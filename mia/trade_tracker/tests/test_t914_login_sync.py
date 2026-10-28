@@ -13,7 +13,7 @@ from trade_tracker.storage import TradeRepository
 
 
 def _tracker(min_seconds: float = 10) -> pt.PersonalTracker:
-    cfg = pt.PersonalConfig(enabled=True)
+    cfg = pt.PersonalConfig()
     cfg.sync_min_seconds = min_seconds
     return pt.PersonalTracker(repo=None, cfg=cfg)
 

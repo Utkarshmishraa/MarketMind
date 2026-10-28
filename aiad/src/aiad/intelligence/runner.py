@@ -136,7 +136,6 @@ def _run_intelligence(
 
     won = _cloud_chain(base, before, prompt + "\n\nReturn the JSON object only.", check_market)
     if won:
-        _shadow_local(req, conn, base, order)
         return finish_market(*won)
     if "local" not in order:
         base.warnings.append("analysis unavailable: no configured provider answered")
@@ -405,31 +404,3 @@ def _cloud_chain(base: IntelligenceResult, names: list[str], prompt: str, check)
 def _label_checks(checks: list[ValidationCheck], provider: str) -> list[ValidationCheck]:
     """Keep each result's validation evidence tied to the provider whose answer was checked."""
     return [check.model_copy(update={"provider": provider}) for check in checks]
-
-
-def _shadow_local(req: IntelligenceRequest, conn: sqlite3.Connection, cloud: IntelligenceResult,
-                  order: list[str]) -> None:
-    """When a cloud provider answered, local Qwen answers the same request in the background and both are
-    stored, so switching to local-only is decided on measured agreement (AIAD_LOCAL_SHADOW=1)."""
-    import os
-    import threading
-    from pathlib import Path
-
-    if os.environ.get("AIAD_LOCAL_SHADOW", "").lower() not in {"1", "true", "yes"} or "local" not in order:
-        return
-    path = conn.execute("PRAGMA database_list").fetchone()[2]
-    cloud_view = cloud.model_dump(mode="json")
-
-    def work() -> None:
-        from aiad.intelligence.comparison import record
-        from aiad.storage.db import connect, migrate
-
-        c = connect(Path(path))
-        migrate(c)
-        try:
-            local = run_intelligence(req, c, providers=["local"])
-            record(c, cloud_view, local.model_dump(mode="json"))
-        finally:
-            c.close()
-
-    threading.Thread(target=work, name="aiad-local-shadow", daemon=True).start()

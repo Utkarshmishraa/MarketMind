@@ -38,7 +38,6 @@ from typing import Optional, Sequence
 import yaml
 
 from . import bars as bars_mod
-from . import filters as filters_mod
 from . import scanner as scanner_mod
 from .bars import to_ist
 from .config import MIA_ROOT, load_config
@@ -361,8 +360,8 @@ def process_symbol(f: Path, bars: Sequence[Bar], cfgs: dict, vcfg: dict, block: 
             if day not in profiles:
                 profiles[day] = scanner_mod.build_rvol_profile([b for d in by_day if d < day for b in by_day[d]], day,
                                                                scan_cfg.rvol_sessions, scan_cfg.rvol_min_sessions)
-            closed = filters_mod._closed_before(by_day[day], close)
-            rec["rvol"] = filters_mod.rvol_at(profiles[day], closed, close)
+            closed = scanner_mod.closed_before(by_day[day], close)
+            rec["rvol"] = scanner_mod.rvol_at(profiles[day], closed, close)
         rec["idx_chg"] = index.change(close) if index is not None else None
         out.append(rec)
     return out, set(res.warm_sessions)

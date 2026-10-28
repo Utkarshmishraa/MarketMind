@@ -269,9 +269,7 @@ def notify_tracker_login() -> bool:
     Tracker the only positions reader (R-110); the Tracker debounces repeated requests. Fire-and-forget on a daemon
     thread with a 2 s timeout and no body (no credentials ever leave this process); any failure is logged and the login
     still succeeds. Returns whether a request was started. TRADE_TRACKER_URL (default the systemd loopback port;
-    compose: http://trades:8002); ENABLE_TRACKER_LOGIN_SYNC=0 turns it off (the test suite does)."""
-    if os.environ.get("ENABLE_TRACKER_LOGIN_SYNC", "1").strip().lower() in {"0", "false", "no", "off"}:
-        return False
+    compose: http://trades:8002). T-2122: the never-set off switch is deleted; the test suite stubs the request."""
     base = (os.environ.get("TRADE_TRACKER_URL") or "http://127.0.0.1:8002").strip().rstrip("/")
     try:
         threading.Thread(target=_post_tracker_sync_request, args=(base,), name="tracker-login-sync",

@@ -206,7 +206,6 @@ domains:
           - {path: mia/replay_lab/sandbox/run_day.py, store: orchestrator.sqlite3, reason: "Test a day: copies an after-close backup of the decisions store into the run folder (read-only source) and runs the live store on that copy", ticket: T-1390}
           - {path: mia/replay_lab/sandbox/day_runs.py, store: orchestrator.sqlite3, reason: "Test a day: reads a finished run's sandbox copy of the decisions store (read-only, in the run folder) for the Desk TEST time slider; never the live store", ticket: T-1392}
           - {path: mia/replay_lab/tools/fetch_session_options.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
-          - {path: mia/replay_lab/tools/opening_block_study.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: mia/replay_lab/tools/scoreboard.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: mia/replay_lab/tools/session_review.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: mia/replay_lab/tools/stop_slippage_study.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
@@ -341,7 +340,6 @@ domains:
           - {path: mia/server/src/services/market_feed.py, reason: "reviewed T-1252, stays: the ROLLBACK news writer only (it runs when MARKETMIND_NEWS_WRITER=server; otherwise AIAD's news clock is the one writer, T-1159) and refreshes the server's in-memory news state that its own routes serve", ticket: T-1252}
           - {path: mia/server/src/services/ticker_intelligence_service.py, reason: "reviewed T-1252, stays: the ticker scanner refreshes the server's in-memory scan state (every TICKER_SCAN_INTERVAL_SECONDS in session, once after the close) that its SSE stream and routes serve; a batches.yaml subprocess cannot feed that stream", ticket: T-1252}
           - {path: mia/signal_engine/service.py, reason: *WORKER, ticket: T-1162}
-          - {path: mia/signal_engine/user_rules/runtime.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/trade_tracker/api.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/trade_tracker/live_ticks.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/trade_tracker/order_history.py, reason: *WORKER, ticket: T-1162}
@@ -525,7 +523,6 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/replay_lab/tools/fo_bhavcopy_iv.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/replay_lab/tools/kite_archive.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/late_trigger_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
-    - {path: mia/replay_lab/tools/opening_block_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/promote.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/replay_gate.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/reverse_engineer.py, imports: orchestrator, reason: *JO, ticket: T-1250}
@@ -538,8 +535,6 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/replay_lab/studies/opening_window_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/vix_history.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/signal_engine/research.py, imports: strategy_lab, reason: *LR, ticket: T-1250}
-    - {path: mia/signal_engine/user_rules/parity.py, imports: orchestrator, reason: *LS, ticket: T-1250}
-    - {path: mia/signal_engine/user_rules/parity.py, imports: replay_lab, reason: *LS, ticket: T-1250}
     - {path: mia/strategy_lab/replay.py, imports: signal_engine, reason: *JS, ticket: T-1250}
     - {path: mia/strategy_lab/user_replay.py, imports: signal_engine, reason: *JS, ticket: T-1250}
     - {path: mia/trade_tracker/api.py, imports: orchestrator, reason: *TO, ticket: T-1250}

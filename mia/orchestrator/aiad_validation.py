@@ -9,7 +9,6 @@ is stored in `ai_validations`, keyed by decision_id, for post-market review.
 Configuration (environment, /etc/mia/orchestrator.env):
   AIAD_CLIENT_TOKEN   bearer token from `ai-router client add mia` (absent = feature off)
   AIAD_URL            default http://127.0.0.1:8766
-  AIAD_VALIDATION     "off" disables without removing the token
 """
 from __future__ import annotations
 
@@ -144,7 +143,7 @@ def settings() -> dict[str, Any]:
     from orchestrator.aiad_text import _token
     token = _token()   # T-795: env or the mounted machine-only token file
     return {
-        "enabled": bool(token) and os.getenv("AIAD_VALIDATION", "on").strip().lower() != "off",
+        "enabled": bool(token),   # T-2122: the token is the one switch (AIAD_VALIDATION is deleted)
         "url": os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/"),
         "token": token,
     }

@@ -32,7 +32,7 @@ async function mock(page:Page) {
     if(p.endsWith('/kite/status')) return json({connected:true,hasCredentials:true});
     if(p.endsWith('/session/mode')) return json({mode:'LIVE',session:'ACTIVE',trading_day:true,calendar_verified:true,label:'LIVE'});
     if(p.endsWith('/market/indices')) return json({...F.INDICES,indices:F.INDICES.indices.map(r=>({...r,timestamp:FUTURE}))});
-    if(p.endsWith('/settings-overview')) return json({settings:[{id:'rules.trading_mode',value:'SHADOW',display:'SHADOW'}]});
+    if(p.endsWith('/settings-overview')) return json({settings:[{id:'engine.mode',value:'observe',display:'observe'}]});
     if(p.endsWith('/market/session')) return json(F.OPEN);
     if(p.endsWith('/fyers/status')) return json(F.PROVIDER);
     if(p.endsWith('/analytics/NIFTY')) return json({...F.OI,timestamp:FUTURE,snapshot_last:FUTURE});

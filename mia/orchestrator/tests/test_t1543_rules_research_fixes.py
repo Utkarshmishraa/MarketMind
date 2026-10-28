@@ -64,10 +64,10 @@ def test_readers_of_the_preopen_still_work():
 
 
 def test_risk_yaml_no_longer_states_the_old_split_as_current():
-    text = (CONFIG / "risk.yaml").read_text(encoding="utf-8")
-    assert "the 09:00-09:08 order entry" not in text and "NSE-CAS-2026-09" in text
-    evidence = ROWS["limits.opening_phase"]["evidence"]
-    assert any("equity-derivatives-pre-open-session" in e["url"] for e in evidence)
+    # T-2122: the opening-phase block (and its pre-open note) left risk.yaml; the split is the schedule's fact
+    assert "the 09:00-09:08 order entry" not in (CONFIG / "risk.yaml").read_text(encoding="utf-8")
+    schedule = (CONFIG / "session_schedule.yaml").read_text(encoding="utf-8")
+    assert "NSE-CAS-2026-09" in schedule and "equity-derivatives-pre-open-session" in schedule
 
 
 # --- T-1544: index freeze quantities ---------------------------------------------------------------------------

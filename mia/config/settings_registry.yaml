@@ -29,7 +29,7 @@ groups:
     blurb: Capital base (the Kite fact), last entry time, broker rules and sizing facts. No personal limits (T-882); the owner's advisory loss warnings (22 Oct 2026) only warn, never block.
   rules:
     title: Trade rules
-    blurb: Idea levels, reward:risk, trailing, the gates and their modes, costs and trading mode.
+    blurb: Idea levels, reward:risk, trailing, the gates and their modes and costs.
   engine:
     title: Signal engine and scanner
     blurb: Mode observe/submit, thresholds, universe and the scanner.
@@ -197,48 +197,6 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Quant review 24 Oct 2026 #9 (T-1589). Page 1954 CUSUM; thresholds tuned on simulated noise only.'
-- id: limits.no_trade_opening
-  group: limits
-  source:
-    kind: yaml
-    file: mia/config/risk.yaml
-    path: session_rules.opening_session_no_trade_minutes
-  default: null
-  label: No-trade opening window
-  meaning: 'Removed (T-874): empty means there is no opening no-trade window. Minutes after the open with no new entries, if it is ever set again; no check reads it now.'
-  unit: minutes
-  range: 0-60
-  risk_class: SAFETY_LIMIT
-  status: UNVALIDATED
-  enforcement: NOT_ENFORCED
-  enforcement_evidence: 'T-874 (owner 16 Oct 2026: no personal rules): the value is null and nothing gates on it. The idea-gate opening_window check is in orchestrator/ideas/risk_gate.py REMOVED_CHECKS (skipped even if listed) and in no risk.yaml idea_gate.checks list; alerts.yaml opening_quiet.minutes is 0, so the alert quiet window does not read it either. orchestrator/risk.py does not read it: its OPENING_SESSION_NO_TRADE block follows the OPENING phase of orchestrator/session.py, whose length is the separate row limits.opening_phase (risk.yaml session_rules.opening_phase_minutes, ENFORCED, T-928).'
-  decided_by: USER
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: limits.opening_phase
-  group: limits
-  source:
-    kind: yaml
-    file: mia/config/risk.yaml
-    path: session_rules.opening_phase_minutes
-  default: 15
-  label: 'Opening phase (no NIFTY entries): house convention'
-  meaning: 'House CONVENTION (T-928), no primary source: the first N minutes after the 09:15 continuous open are the OPENING phase, and the NIFTY decision engine blocks new entries in it. NSE price discovery is the 09:00-09:15 pre-open auction, which ends before 09:15; no NSE or SEBI rule restricts 09:15-09:30. Stock and option ideas are not blocked by it (their own rules start later). Owner decision 24 Oct 2026 (T-928): kept at 15 as a CONVENTION, not a market rule and not calibrated; evidence docs/reviews/2026-10/t928-opening-block.md (NIFTY 10-year replay) and docs/designs/T-928-study.md (recorded sessions: setups, spreads, first-candle data quality). Changed only through a new pre-registered replay study.'
-  unit: minutes
-  range: 0-60 (0 = no opening phase; missing or invalid = market session UNKNOWN, no new entries)
-  risk_class: SAFETY_LIMIT
-  status: UNVALIDATED
-  enforcement: ENFORCED
-  enforcement_evidence: 'T-928: orchestrator/session.py opening_phase_minutes reads it into MarketSessionEngine; session_boundaries ends MarketSession.OPENING that many minutes after the INDEX open (invalid -> UNKNOWN, fail closed); orchestrator/pipeline.py passes is_opening_period to orchestrator/risk.py RiskEngine.evaluate, which adds the hard block OPENING_SESSION_NO_TRADE (not in _SOFT_CODES). Not an idea-gate check (opening_window is in REMOVED_CHECKS of orchestrator/ideas/risk_gate.py).'
-  decided_by: USER
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-874 / D-006: personal timing rules are not gates; the owner decided on 24 Oct 2026 to keep this one as a labelled convention (replay study docs/designs/T-928-study.md). Was the literal session._OPENING_MINUTES. T-1543 (23 Oct 2026): the F&O futures pre-open split since 7 Sep 2026 (09:00-09:05 limit and market orders, 09:05-09:10 limit only, random close 09:08-09:10, matching to 09:12, buffer 09:12-09:15; options excluded) is session_schedule.yaml era NSE-CAS-2026-09 (NSE/FAOP/74970 supersedes the 09:00-09:08 entry of NSE/FAOP/73928 sec. 1.1). The evidence cites the pre-open, not this 15-minute convention.'
-  evidence:
-  - url: https://www.nseindia.com/static/products-services/equity-derivatives-pre-open-session
-    title: 'NSE Pre-Open Session (Equity Derivatives): order entry 09:00-09:05 limit and market, 09:05-09:10 limit only, random close 09:08-09:10, matching to 09:12, buffer to 09:15; options excluded'
-    retrieved: '2026-10-23'
-  - url: https://www.sebi.gov.in/sebi_data/attachdocs/jan-2026/1768576287344.pdf
-    title: 'SEBI circular 16 Jan 2026, Introduction of Closing Auction Session (CAS) in the equity cash segment, para 5.1 (pre-open session)'
-    retrieved: '2026-10-23'
 - id: limits.last_entry_time
   group: limits
   source:
@@ -282,26 +240,6 @@ settings:
     title: 'NSE market timings: Equities normal market open 09:15, Equity Derivatives normal market open 09:15'
     retrieved: '2026-10-22'
   note: 'T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal. CM_CAS.open resolves to 09:15 in config/session_schedule.yaml (NSE-CAS-2026-08 era).'
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: limits.stock_options
-  group: limits
-  source:
-    kind: yaml
-    file: mia/config/risk.yaml
-    path: stock_options
-  default:
-    calibrated: false
-    validation_report_id: null
-    min_risk_reward: null
-  label: Stock-option limits (not calibrated)
-  meaning: 'Stock-option calibration switch and reward:risk for the NIFTY RiskEngine stock path (which cannot alert, L-001). T-362 / D-006: the per-trade and daily rupee limits were removed (personal limits are not gates).'
-  unit: block
-  range: calibrated true/false + limits
-  risk_class: SAFETY_LIMIT
-  status: DECISION_PENDING
-  enforcement: NOT_ENFORCED
-  enforcement_evidence: Read only by the NIFTY RiskEngine stock-option hard gate (orchestrator/risk.py); the idea gate does not read it.
-  decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.min_risk_reward
   group: rules
@@ -497,40 +435,6 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Owner decision 22 Oct 2026 (T-1357): the families held for a negative backtest expectancy are approvable with a written reason, consistent with the thin-contract decision of the same day ("Approvable with a reason"). Switching the mode to enforce needs a fresh owner decision on overrides.'
-- id: rules.trading_mode
-  group: rules
-  source:
-    kind: env
-    name: ORCHESTRATOR_TRADING_MODE
-    service: orchestrator
-  default: SHADOW
-  label: Trading mode
-  meaning: SHADOW calculates everything and sends nothing; PAPER labels alerts [PAPER]; ALERT sends real decision-support alerts. Unset or invalid means SHADOW.
-  unit: mode
-  range: SHADOW | PAPER | ALERT
-  risk_class: SAFETY_LIMIT
-  status: DECISION_PENDING
-  enforcement: ENFORCED
-  decided_by: USER
-  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-  glance: trading_mode
-- id: rules.risk_yaml_mode
-  group: rules
-  source:
-    kind: yaml
-    file: mia/config/risk.yaml
-    path: mode
-  default: SHADOW
-  label: Mode written in risk.yaml (informational)
-  meaning: 'Informational only: the real mode is the environment setting. A mismatch only logs a warning.'
-  unit: mode
-  range: keep equal to the environment
-  risk_class: DISPLAY
-  status: NOT_APPLICABLE
-  enforcement: ADVISORY
-  enforcement_evidence: Legacy NIFTY pipeline mode (SHADOW|PAPER|ALERT); its alert path is unreachable (L-001).
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.trailing
   group: rules
   source:
@@ -1253,70 +1157,6 @@ settings:
   decided_by: USER
   how_to_change: 'Owner decision (it changes paper P&L): add a new cost_bases entry with a later from_session, never edit a past one.'
   note: 'T-1593 (owner approved 24 Oct 2026 ~13:20 IST). MEASURED from recorded local data, not a primary source, so UNCALIBRATED: median spread 1.86 % (Rs 169 per lot) on stock-option entry cards over 5 taped sessions 16-23 Oct, 2 of them a roll week; the paper ledger read 0.21-0.28 R per trade too good below 500 lots OI. Evidence: local-data/perf/liquidity-calibration-2026-10-24.md section 3 and proposal item 5. Re-measure after 5 near-month sessions from 28 Oct. OWNER DECISION 25 Oct 2026: keep 0.9 % now; REVISIT when more recorded quote data exists (a new cost_bases entry, never an edit of this one).'
-- id: rules.nifty_weekly_enabled
-  group: rules
-  source:
-    kind: yaml
-    file: mia/config/risk.yaml
-    path: option_quality.nifty_weekly.enabled
-  default: false
-  label: NIFTY weekly liquidity limits on
-  meaning: 'Switch for the separate NIFTY-index weekly option limits (nothing reads them while off). UNVERIFIED practitioner rule of thumb (advisor, 6 Oct 2026); disabled until live evidence, T-345.'
-  unit: switch
-  range: true/false
-  risk_class: TRADING_RULE
-  status: UNVALIDATED
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: rules.nifty_weekly_min_volume_lots
-  group: rules
-  source:
-    kind: yaml
-    file: mia/config/risk.yaml
-    path: option_quality.nifty_weekly.min_volume_lots
-  default: 1000
-  label: NIFTY weekly smallest volume
-  meaning: 'Proposed minimum day volume in lots for NIFTY ATM +/- 2 strikes. UNVERIFIED practitioner rule of thumb (advisor, 6 Oct 2026); disabled until live evidence, T-345.'
-  unit: lots
-  range: 100-50000
-  risk_class: TRADING_RULE
-  status: UNVALIDATED
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: rules.nifty_weekly_min_oi_lots
-  group: rules
-  source:
-    kind: yaml
-    file: mia/config/risk.yaml
-    path: option_quality.nifty_weekly.min_oi_lots
-  default: 5000
-  label: NIFTY weekly smallest open interest
-  meaning: 'Proposed minimum open interest in lots for NIFTY ATM +/- 2 strikes. UNVERIFIED practitioner rule of thumb (advisor, 6 Oct 2026); disabled until live evidence, T-345.'
-  unit: lots
-  range: 500-200000
-  risk_class: TRADING_RULE
-  status: UNVALIDATED
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: rules.nifty_weekly_max_spread_pct
-  group: rules
-  source:
-    kind: yaml
-    file: mia/config/risk.yaml
-    path: option_quality.nifty_weekly.max_spread_pct
-  default: 1.0
-  label: NIFTY weekly widest spread
-  meaning: 'Proposed maximum bid-ask spread as percent of premium for NIFTY weekly options. UNVERIFIED practitioner rule of thumb (advisor, 6 Oct 2026); disabled until live evidence, T-345.'
-  unit: percent
-  range: 0.2-3.0
-  risk_class: TRADING_RULE
-  status: UNVALIDATED
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.costs_futures
   group: rules
   source:
@@ -1949,39 +1789,6 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'On by owner decision on 15 Oct 2026 (T-775); signals stay observe-only (gateway.mode observe), the EMA44 family is UNPROVEN.'
-- id: engine.user_rules_enabled
-  group: engine
-  source:
-    kind: yaml
-    file: mia/config/user_rules.yaml
-    path: user_rules.enabled
-  default: false
-  label: User NIFTY rules (disabled, unvalidated)
-  meaning: 'Disabled: T-634 found no evidence of edge for the user-proposed EMA44/Supertrend hypotheses. Runtime evaluation remains off even if a machine-local override requests it. Definitions are retained only as research artifacts; no live evaluation, shadow log, alert, inbox item or order is created.'
-  unit: yes/no
-  range: true | false
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  enforcement_evidence: 'signal_engine/user_rules/__init__.py build(): runtime activation is locked off; no hook, database, or rows are created, including when an override requests enabled: true.'
-  decided_by: USER
-  how_to_change: 'Reactivation requires a reviewed validation promotion and code change; machine-local overrides are ignored.'
-  note: T-634 found no evidence of edge; retained definitions are research-only.
-- id: engine.user_rules_definitions
-  group: engine
-  source:
-    kind: yaml
-    file: mia/config/user_rules.yaml
-    path: rules
-  label: 'User NIFTY rules: V1-V3 definitions'
-  meaning: 'Research artifact only: V1 big green 15m candle above a rising 44 EMA; V2 adds opening-range high; V3 widens exits. T-634 found no evidence of edge. These definitions are not evaluated by the live engine.'
-  unit: rule definitions
-  range: 'EMA lengths 9/21/44/200; ATR 2-100; body 0-10 ATR; the file is refused as a whole on any invalid value'
-  risk_class: DISPLAY
-  status: UNVALIDATED
-  enforcement: ADVISORY
-  decided_by: USER
-  how_to_change: 'A reviewed validation promotion is required before these definitions can be evaluated live.'
 - id: engine.max_ideas_per_session
   group: engine
   source:
@@ -2249,22 +2056,6 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-1339 (22 Oct 2026, lead decision): 15 min = 3 x 5-minute bar, chosen after live PRESTIGE entries reached the owner 150-230 min after their bar. No exchange, SEBI or broker source defines it and no replay has calibrated it, so it is UNCALIBRATED.'
-- id: alerts.personal_enabled
-  group: alerts
-  source:
-    kind: env
-    name: PERSONAL_TRADES_ENABLED
-    service: tracker
-  default: 'true'
-  label: Personal trade alerts
-  meaning: Turns the personal-trade poller on or off (alerts about your own Kite positions).
-  unit: yes/no
-  range: true | false
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: alerts.personal_poll
   group: alerts
   source:
@@ -2324,23 +2115,6 @@ settings:
   decided_by: ARCHITECT
   note: 'Load and staleness trade-off; no primary source. Message format of Kite order updates: https://kite.trade/docs/connect/v3/websocket/ (retrieved 2026-10-24).'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant; needs a Tracker restart outside market hours.'
-- id: alerts.personal_plan_exit
-  group: alerts
-  source:
-    kind: env
-    name: PERSONAL_PLAN_EXIT_ALERTS
-    service: tracker
-  default: 'true'
-  label: Plan-exit alerts for your positions
-  meaning: 'T-400 (D-001): PLAN_EXIT_NEAR (action) time_stop.minutes_before the plan exit and PLAN_EXIT_REACHED (critical) at the plan exit while a leg is open; the Zerodha MIS square-off time is named for MIS positions only. STOP_NEAR is now one ATR of the setup timeframe from the underlying invalidation (the old percent-of-risk setting PERSONAL_STOP_NEAR_PCT_OF_RISK is removed).'
-  unit: yes/no
-  range: true | false
-  risk_class: SAFETY_LIMIT
-  status: NOT_APPLICABLE
-  enforcement: ADVISORY
-  enforcement_evidence: Raises alerts only (trade_tracker/personal_trades.py _time_check); never blocks or places anything.
-  decided_by: ARCHITECT
-  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: data.kite_gateway_reads
   group: data
   source:
@@ -2472,22 +2246,6 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-- id: data.insight_record
-  group: data
-  source:
-    kind: env
-    name: INSIGHT_RECORD
-    service: insight
-  default: 'on'
-  label: Insight recording
-  meaning: Whether the Kite-built Insight service records snapshots. Which provider serves each data family is chosen in the selector.
-  unit: on/off
-  range: on | off
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: USER
-  how_to_change: Settings page > Data source selector.
 - id: data.snapshot_days
   group: data
   source:
@@ -5525,13 +5283,10 @@ settings:
     file: mia/config/signal_engine.yaml
     path: reconcile
   default:
-    every_minutes: 30
-    sample: 20
     tolerance_pct: 0.05
     volume_tolerance_pct: 2.0
-    live_enabled: false
   label: Engine bar reconciliation
-  meaning: How often and how closely live bars are compared with Kite history. live_enabled (off by default) runs the 30-minute sample against Kite candles, read-only.
+  meaning: How closely the end-of-day bars are compared with Kite history (T-2122 deleted the never-enabled live sample).
   unit: block
   range: see keys
   risk_class: OPERATIONS
@@ -5809,31 +5564,6 @@ settings:
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: engine.candidate_filters
-  group: engine
-  source:
-    kind: yaml
-    file: mia/config/signal_engine.yaml
-    path: candidate_filters
-  default:
-    vwap_side:
-      enabled: false
-    pdh_pdl:
-      enabled: false
-      proximity_atr: 0.5
-    rvol:
-      enabled: false
-      min_ratio: 1.0
-  label: Optional candidate filters
-  meaning: 'Three optional extra conditions for the CE/PE signal (T-303), all off: price on the right side of VWAP; not within a distance of PDH (CE) / PDL (PE); time-of-day relative volume at least a minimum. An unknown input fails closed. Compare off/on in replay (python -m signal_engine.replay_report --filter-compare) before enabling any.'
-  unit: block
-  range: see keys
-  risk_class: TRADING_RULE
-  status: UNVALIDATED
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: Not part of your specification; offered from your draft. Nothing is enabled until replay and shadow evidence says so.
 - id: rules.picks_board
   group: rules
   source:
@@ -6609,7 +6339,6 @@ settings:
       label: ema44-v1
       keys:
       - signal_engine.yaml:rules
-      - signal_engine.yaml:candidate_filters
       - ideas.yaml:options.min_sessions_to_expiry
   label: Rule set of each strategy family (paper ledger)
   meaning: Which config values are each family's rules; their hash is the family's rule_version on every idea event, so a
@@ -7065,8 +6794,6 @@ code_constants:
      meaning: "invalidation wider than this many ATR is labelled WIDE (label only)"}
   - {file: mia/signal_engine/scanner.py, name: SESSION_MINUTES, class: MARKET_FACT, value: 375, status: UNVALIDATED,
      meaning: "capacity: minutes of the longest continuous session"}
-  - {file: mia/signal_engine/user_rules/evaluator.py, name: WARM_MULTIPLE, class: TRADING_VALUE, value: 3, status: UNCALIBRATED,
-     meaning: "indicator warm-up multiple (the engine's warmup.bars_multiple)"}
   - {file: mia/signal_engine/validation.py, name: ALPHA, class: TRADING_VALUE, value: 0.05, status: UNVALIDATED,
      meaning: "multiple-testing alpha of the validation report (a statistical convention)"}
   - {file: mia/signal_engine/validation.py, name: BOOTSTRAP_SAMPLES, class: TRADING_VALUE, value: 2000, status: UNCALIBRATED,
@@ -7203,8 +6930,6 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/service_restart.py, class: OPERATIONS, names: ["REASON_MAX", "REASON_MIN", "WATCHDOG_STALE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/orchestrator/session.py, class: PROTOCOL, names: ["_OPENING_PHASE_RANGE"],
-     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: mia/orchestrator/session_outcomes.py, class: OPERATIONS, names: ["TAPE_CACHE_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/side_stores.py, class: OPERATIONS, names: ["EVIDENCE_ZLIB_LEVEL"],
@@ -7258,10 +6983,6 @@ code_constants:
   - {file: mia/signal_engine/reconcile_sample.py, class: OPERATIONS, names: ["TOP_EXAMPLES"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/signal_engine/service.py, class: OPERATIONS, names: ["IDLE_RETRY_DEFAULT_S", "INDEX_JOIN_WAIT_S", "RETRY_WINDOW", "SESSIONS_MARGIN", "SKEW_SAMPLES", "TICK_LOOP_S"],
-     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/signal_engine/user_rules/loader.py, class: PROTOCOL, names: ["EMA_LENGTHS", "SCHEMA_VERSION"],
-     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
-  - {file: mia/signal_engine/user_rules/runtime.py, class: OPERATIONS, names: ["FINALIZE_EVERY_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/signal_engine/validation.py, class: MATH, names: ["_PER_UNIT_SCALE"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}

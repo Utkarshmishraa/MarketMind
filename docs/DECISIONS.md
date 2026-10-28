@@ -8,7 +8,7 @@ Requirements are recorded as R-xxx in `docs/BOARD.md`. This file collects the de
 |---|---|
 | No broker order placement, ever. Kite MCP is limited to a read-only allowlist, and order tools are permanently excluded | the user executes manually; the system is decision support |
 | Secrets only in the machine's env files. Never read, printed, logged or committed | credential leak risk; R-004 fix (host allowlist, https only) |
-| Orchestrator approval first; trading mode SHADOW; signal engine observe-only | no validated edge (audit verdict PREVIEW ONLY) |
+| No order code and a read-only Kite allowlist; approval checks every alert's quality before it is shown as takeable; a strategy family goes live only when certified and approved by the owner (owner, 28 Oct 2026; replaces "approval first; trading mode SHADOW; signal engine observe-only") | the SHADOW / PAPER / ALERT mode was a label nothing acted on; the real rails are the missing order path and the certification (T-2122) |
 | AI never approves, sizes or executes trades; AI work lives in AIAD | user 4 Oct; audit confirmed no LLM output reaches trading state |
 | D-004: market rules are verified from primary sources with URL and date; the user's statements are not evidence. The user decides products, the lead decides technical correctness | several believed rules were wrong (15:30 close after 3 Aug 2026) |
 | R-086 (revised by the owner 18 Oct): DONE needs a recorded live check on the live machine; Claude as PM closes tickets | agents marked work DONE on their own review |
@@ -165,3 +165,20 @@ The old framed Desk and its page scripts (`desk-v2.js`, `coach.js`) were removed
 current Desk. The T-1595 development replay view that exposed `replay.sqlite3` in the Desk was retired; replay reports
 remain available in their run folders. The earlier SQLite Codex coordinator, per-ticket branch flow, release PR lane
 and UI ownership lane were replaced by `docs/CODEX_PROMPT.md` and the task board.
+
+## 28 Oct 2026: dead switches and the trading mode are deleted (owner)
+
+The owner approved items 1-4 of the flags trim audit (`docs/reviews/2026-10-28-flags-trim-audit.md`; T-2122):
+"Yes, remove 1-4". Deleted, not switched off: (1) the SHADOW / PAPER / ALERT trading mode (`ORCHESTRATOR_TRADING_MODE`,
+`risk.yaml mode`), the unreachable NIFTY ALERT release gates, the dead decision outbox and tracker hand-off chain and the
+Tracker's option ALERT branch; every screen says the true fact instead: "Decision support only: MarketMind never places
+orders." (2) The old NIFTY risk engine's house rules: the 15-minute OPENING block (no NSE rule; the session is ACTIVE from
+the continuous open), the null opening no-trade window and the stock-options block. (3) The owner's own-rules feature
+(T-643: `user_rules.yaml`, `signal_engine/user_rules/`, `MIA_USER_RULES_OVERRIDE`); the research stays in
+`docs/research/2026-10-t634-*`. (4) Blocks and switches nothing used: `risk.yaml option_quality.nifty_weekly`,
+`signal_engine.yaml candidate_filters` (all off since T-303) and the live `reconcile` sample (`live_enabled`, never on),
+and the never-set kill switches `PERSONAL_TRADES_ENABLED`, `PERSONAL_PLAN_EXIT_ALERTS`, `INSIGHT_RECORD`,
+`ORDER_HISTORY_ENABLED`, `PERSONAL_LIVE_TICKS`, `ENABLE_TRACKER_LOGIN_SYNC`, `IDEAS_BAR_CACHE_PERSIST`, `AIAD_VALIDATION`
+(the AIAD token is the one switch) and `AIAD_LOCAL_SHADOW` (the finished local-vs-cloud experiment). The safe-defaults
+rule in CLAUDE.md now names the real rails. Items 5-6 of the audit (one family status; calibrated thresholds) wait for
+a replay proof.

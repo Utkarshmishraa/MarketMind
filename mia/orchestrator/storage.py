@@ -45,10 +45,6 @@ class Repository:
         with self.connect() as connection:
             connection.executescript(
                 """
-                CREATE TABLE IF NOT EXISTS tracker_handoffs (
-                    trade_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL,
-                    accepted INTEGER NOT NULL DEFAULT 0
-                );
                 CREATE TABLE IF NOT EXISTS provider_health (
                     source TEXT PRIMARY KEY,
                     configured INTEGER NOT NULL,
@@ -59,10 +55,6 @@ class Repository:
                     error_count INTEGER NOT NULL DEFAULT 0,
                     last_error TEXT,
                     upstream_source TEXT
-                );
-                CREATE TABLE IF NOT EXISTS delivery_outbox (
-                    event_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL,
-                    accepted INTEGER NOT NULL DEFAULT 0
                 );
                 CREATE TABLE IF NOT EXISTS observations (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -282,12 +274,6 @@ class Repository:
             )
 
     def save_decision(self, decision: dict[str, Any], evidence: dict[str, Any] | None = None) -> None:
-        approved_setup = None
-        if decision.get('decision') in {'ALERT_CE', 'ALERT_PE'} and decision.get('mode') in {'PAPER', 'ALERT'}:
-            from orchestrator.handoff import tracked_setup
-            approved_setup = tracked_setup(decision)
-            if evidence is None:
-                raise ValueError('Entry handoff requires immutable evidence')
         with self.connect() as connection:
             connection.execute(
                 """
@@ -306,26 +292,10 @@ class Repository:
                     _json(decision),
                 ),
             )
-            if (decision.get("mode") in {"PAPER", "ALERT"}
-                    and decision.get("forecast_id")
-                    and decision["decision"] in {"WATCH_CE", "WATCH_PE"}):
-                event_id = f"{decision['forecast_id']}:{decision['decision']}"
-                payload = {"event_id": event_id, "forecast_id": decision["forecast_id"],
-                    "event_timestamp": decision["created_at"], "decision": decision["decision"],
-                    "mode": decision["mode"], "setup": decision.get("setup"),
-                    "instrument": decision["instrument"], "data_confidence":decision["data_confidence"]}
-                connection.execute("INSERT OR IGNORE INTO delivery_outbox(event_id,payload_json) VALUES (?,?)", (event_id, _json(payload)))
-            if approved_setup is not None:
-                payload = approved_setup.model_dump(mode='json')
-                existing = connection.execute('SELECT payload_json FROM tracker_handoffs WHERE trade_id=?', (approved_setup.trade_id,)).fetchone()
-                if existing and existing['payload_json'] != _json(payload):
-                    raise ValueError('Trade ID cannot replace immutable handoff')
-                connection.execute('INSERT OR IGNORE INTO tracker_handoffs(trade_id,payload_json) VALUES (?,?)',
-                    (approved_setup.trade_id, _json(payload)))
             # Decisions are research records. Paginate reads; evidence is never deleted silently: retention archives
             # it (verified, compressed) before pruning (T-567, Operations.prune). T-567: the evidence goes to its own
             # file. It is written LAST, inside the open trading transaction: if it fails, the decision rolls back
-            # too (an entry handoff never exists without its evidence); only a failed final trading commit can leave
+            # too; only a failed final trading commit can leave
             # an orphan evidence row, which harms nothing.
             # T-489: the payload is stored zlib-compressed (side_stores.encode_evidence; readers use decode_evidence).
             if evidence is not None:
@@ -334,34 +304,6 @@ class Repository:
                         "INSERT INTO decision_evidence (decision_id, created_at, payload_json) VALUES (?, ?, ?)",
                         (decision["decision_id"], decision["created_at"], encode_evidence(_json(evidence))),
                     )
-
-    def pending_tracker_handoffs(self):
-        with self.connect() as conn:
-            return [json.loads(row['payload_json']) for row in conn.execute(
-                'SELECT payload_json FROM tracker_handoffs WHERE accepted=0 ORDER BY rowid LIMIT 20')]
-
-    def accept_tracker_handoff(self, setup):
-        with self.connect() as conn:
-            row = conn.execute('SELECT payload_json FROM tracker_handoffs WHERE trade_id=?', (setup['trade_id'],)).fetchone()
-            if not row or json.loads(row['payload_json']) != setup:
-                raise ValueError('Tracker acknowledgement must match original setup')
-            conn.execute('UPDATE tracker_handoffs SET accepted=1 WHERE trade_id=?', (setup['trade_id'],))
-            event = {'event_id': f"{setup['trade_id']}:ENTRY_TRIGGERED", 'event_type': 'ENTRY_TRIGGERED',
-                'trade_id': setup['trade_id'], 'decision_id': setup['decision_id'], 'forecast_id': setup['forecast_id'],
-                'evidence_bundle_id': setup['decision_id'],
-                'event_timestamp': setup['triggered_at'], 'mode': setup['mode'], 'instrument': setup['underlying'],
-                'underlying': setup['underlying'], 'provider_symbol': setup['provider_symbol'], 'setup': setup}
-            conn.execute('INSERT OR IGNORE INTO delivery_outbox(event_id,payload_json) VALUES (?,?)',
-                (event['event_id'], _json(event)))
-
-    def pending_deliveries(self):
-        with self.connect() as conn:
-            rows = conn.execute("SELECT payload_json FROM delivery_outbox WHERE accepted=0 ORDER BY rowid LIMIT 20").fetchall()
-        return [json.loads(row["payload_json"]) for row in rows]
-
-    def accept_delivery(self, event_id):
-        with self.connect() as conn:
-            conn.execute("UPDATE delivery_outbox SET accepted=1 WHERE event_id=?", (event_id,))
 
     def decision_evidence(self, decision_id: str) -> dict[str, Any] | None:
         with self.evidence.connect() as connection:

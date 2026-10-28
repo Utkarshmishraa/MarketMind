@@ -11,7 +11,7 @@ import Shell, {pageViewportBounds, pageDrawerWidths} from '../components/shell/S
 import Strip, { clockView, istHeaderClock } from '../components/shell/Strip.jsx';
 import { indicesView, openRiskView, sessionView, statusView } from '../components/shell/market-panel.js';
 import { allLinks, documentTitleFor, isTypingTarget, PAGES, pageFor, pageMenuItems, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
-import { countdown, kiteView, phaseShort, readinessModeView, shellPhase } from '../components/shell/model.js';
+import { NO_ORDERS_CHIP, countdown, kiteView, phaseShort, shellPhase } from '../components/shell/model.js';
 import { INDICES_SESSION_MS, kiteBooleans, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
 import { OFF_MARKET_POLL_MS } from '../lib/poll-cadence.js';
 import {datasetQuery, QUERY_KEYS} from '../hooks/query-core';
@@ -27,7 +27,7 @@ const REAL = configContext();   // the Orchestrator's config/context answer over
 const config = {
   schedule: REAL.schedule,
   calendar: REAL.calendar,
-  rules: { openingMinutes: 15, lastEntry: '14:45' },     // risk.yaml session_rules / entry (values asserted below)
+  rules: { lastEntry: '14:45' },     // risk.yaml entry (values asserted below)
   staleSeconds: 120,                                      // ideas.yaml monitoring.quote_stale_seconds
   facts: { misFo: '15:26' },
 };
@@ -205,7 +205,7 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
 describe('shell phase (review must-fix 1)', () => {
   it('reads the config values it relies on (the config/context answer)', () => {
     // T-874: the opening window is removed; the last entry is the sourced boundary
-    expect(REAL.rules).toEqual({ openingMinutes: null, lastEntry: 'INDEX.close' });
+    expect(REAL.rules).toEqual({ lastEntry: 'INDEX.close' });   // T-2122: no openingMinutes
   });
 
   it('08:00 on a trading day is EARLY with the Kite 06:00 expiry', () => {
@@ -223,10 +223,10 @@ describe('shell phase (review must-fix 1)', () => {
     expect(p.label).toBe('PRE-OPEN · F&O pre-open 09:00–09:10 · opens 09:15');
   });
 
-  it('09:16 is OPENING (quiet) until 09:30', () => {
-    const p = shellPhase({ server: server('LIVE', 'OPENING'), config, now: ist('2026-10-08', '09:16') });
-    expect(p.id).toBe('OPENING');
-    expect(p.label).toBe('OPENING (quiet) · no new entries until 09:30');
+  it('T-2122 09:16 is IN SESSION: no OPENING (quiet) phase, the 15-minute opening block is deleted', () => {
+    const p = shellPhase({ server: server('LIVE', 'ACTIVE'), config, now: ist('2026-10-08', '09:16') });
+    expect(p.id).toBe('SESSION');
+    expect(p.label).not.toMatch(/OPENING|no new entries/);
   });
 
   it('11:00 is IN SESSION; LAST HOUR is not shown because no config names its start', () => {
@@ -338,10 +338,11 @@ describe('Kite, quote age, data source and mode (review must-fix 2)', () => {
     expect(() => datasetQuery('dataSources')).toThrow();
   });
 
-  it('T-1283 the mode pill reads the readiness check and always says no orders, never forwarding', () => {
-    const view = readinessModeView({checks: [{name: 'Trading mode SHADOW', status: 'PASS', detail: 'Mode SHADOW'}]});
-    expect(view).toMatchObject({text: 'SHADOW \u00b7 no orders', short: 'SHADOW', phone: 'SHADOW', tone: 'info'});
-    expect(`${view.text} ${view.short} ${view.phone}`).not.toMatch(/forwarding|fwd/i);   // T-1183
+  it('T-2122 the mode chip is the fixed "No orders" fact; no trading mode is read or shown', async () => {
+    expect(NO_ORDERS_CHIP).toEqual({text: 'No orders', full: 'Decision support only: MarketMind never places orders.', tone: 'info'});
+    const model = await import('../components/shell/model.js');
+    expect('readinessModeView' in model || 'readinessMode' in model).toBe(false);
+    expect(`${NO_ORDERS_CHIP.text} ${NO_ORDERS_CHIP.full}`).not.toMatch(/SHADOW|PAPER|forwarding|fwd/i);   // T-1183
   });
 });
 
@@ -355,13 +356,11 @@ describe('T-1399 Market & status panel model (one place for session, mode, Kite,
     expect(live.tone).toBe('ok');
   });
 
-  it('T-1266 / T-1291 / T-1283 the mode comes from the readiness read on every page', () => {
-    expect(statusView({today: null}, now, null).mode).toMatchObject({text: 'Mode —', full: 'mode not known', tone: 'act'});
-    expect(statusView({}, now, null).mode.text).toBe('Mode …');
-    const today = {checks: [{name: 'Trading mode SHADOW', status: 'PASS', detail: 'Mode SHADOW'}]};
-    expect(statusView({today}, now, null).mode).toMatchObject({text: 'SHADOW', tone: 'info'});
-    const paper = {checks: [{name: 'Trading mode SHADOW', status: 'FAIL', detail: 'Mode PAPER'}]};
-    expect(statusView({today: paper}, now, null).mode).toMatchObject({text: 'PAPER', tone: 'act'});
+  it('T-2122 the mode slot says "No orders" on every page, whatever the readiness read holds', () => {
+    expect(statusView({today: null}, now, null).mode).toBe(NO_ORDERS_CHIP);
+    expect(statusView({}, now, null).mode).toBe(NO_ORDERS_CHIP);
+    const old = {checks: [{name: 'Trading mode SHADOW', status: 'FAIL', detail: 'Mode PAPER'}]};
+    expect(statusView({today: old}, now, null).mode).toBe(NO_ORDERS_CHIP);
   });
 
   it('Kite in one word with its full text; logged out is red; WS folds into Data', () => {

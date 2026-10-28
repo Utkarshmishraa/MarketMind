@@ -18,15 +18,14 @@ CFG = ab.load_config()
 
 def _quiet_cfg(minutes: float = 15, tmp: Path | None = None) -> dict:
     """T-874: the live config has NO opening quiet window (the owner's 'first 15 minutes' rule is removed); the window
-    mechanics are tested on an explicit fixture window read from a risk value (alerts.yaml minutes null)."""
+    mechanics are tested on an explicit fixture window (alerts.yaml opening_quiet.minutes, the one source: T-2122)."""
     import tempfile
     raw = yaml.safe_load((CONFIG / "alerts.yaml").read_text(encoding="utf-8"))
-    raw["opening_quiet"]["minutes"] = None
+    raw["opening_quiet"]["minutes"] = minutes
     folder = Path(tmp or tempfile.mkdtemp())
     path = folder / "alerts.yaml"
     path.write_text(yaml.safe_dump(raw), encoding="utf-8")
-    return ab.load_config(path, risk={"idea_gate": {"market_open_ist": "CM_CAS.open"},
-                                      "session_rules": {"opening_session_no_trade_minutes": minutes}})
+    return ab.load_config(path, risk={"idea_gate": {"market_open_ist": "CM_CAS.open"}})
 
 
 QUIET = _quiet_cfg()
@@ -45,7 +44,7 @@ def test_t874_live_config_has_no_opening_quiet_window_and_a_risk_value_still_dri
     raw = yaml.safe_load((CONFIG / "alerts.yaml").read_text(encoding="utf-8"))
     assert raw["opening_quiet"]["minutes"] == 0 and CFG["opening_quiet_minutes"] == 0   # T-874: owner rule removed
     assert ab.quiet_window(DAY, CFG) is None
-    assert QUIET["opening_quiet_minutes"] == 15                                           # null -> the risk value
+    assert QUIET["opening_quiet_minutes"] == 15                                           # the alerts.yaml value
     assert ab.quiet_window(DAY, QUIET)[0].strftime("%H:%M") == "09:15"                   # CM_CAS.open anchor
 
 
@@ -80,10 +79,11 @@ def test_config_validation_rejects(tmp_path, edit, message):
         ab.load_config(path)
 
 
-def test_missing_risk_minutes_is_an_error_and_zero_disables_the_window(tmp_path):
+def test_missing_minutes_is_an_error_and_zero_disables_the_window(tmp_path):
+    """T-2122: a null alerts.yaml value no longer falls back to risk.yaml (its null window is deleted): it is an error."""
     with pytest.raises(ab.AlertConfigError, match="quiet minutes"):
         _quiet_cfg(None, tmp_path)
-    cfg = ab.load_config(risk={"session_rules": {"opening_session_no_trade_minutes": 0}})
+    cfg = ab.load_config(risk={"session_rules": {"opening_session_no_trade_minutes": 15}})   # ignored now
     assert ab.quiet_window(DAY, cfg) is None and not ab.in_quiet_window(at("09:20"), cfg)
 
 

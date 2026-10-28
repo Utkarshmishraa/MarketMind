@@ -178,7 +178,7 @@ def test_endpoint_is_read_only_and_filters(mini, tmp_path, monkeypatch):
 def test_the_real_registry_builds_against_the_real_files():
     data = so.build_overview(environ={"ZERODHA_ACCESS_TOKEN": FAKE_TOKEN, "ZERODHA_API_KEY": FAKE_KEY})
     # T-882: the one_r, daily_budget, max_trades and no_trade_window glance tiles are removed (no personal rules)
-    assert data["count"] >= 60 and len(data["glance"]) == 6   # T-1183: no forwarding tile
+    assert data["count"] >= 60 and len(data["glance"]) == 5   # T-1183: no forwarding tile; T-2122: no trading-mode tile
     assert FAKE_TOKEN not in json.dumps(data, default=str) and FAKE_KEY not in json.dumps(data, default=str)
     tags = {g["tag"]: g for g in data["glance"]}
     risk = yaml.safe_load((so.MIA_DIR / "config" / "risk.yaml").read_text(encoding="utf-8"))

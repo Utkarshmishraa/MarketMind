@@ -109,7 +109,6 @@ def _float_env(name: str, default: float) -> float:
 @dataclass
 class PersonalConfig:
     """Every interval, window and threshold comes from the environment (defaults documented in PERSONAL_TRADES.md)."""
-    enabled: bool = field(default_factory=lambda: _env("PERSONAL_TRADES_ENABLED", "true").lower() in {"1", "true", "yes"})
     # T-374 (M-013): stop/target breach latency budget = poll + quote age (the server stamps the fetch, so about 0) +
     # inbox/dashboard poll (15 s). Live 8 Oct 2026 ("UI shows my trades late"): a 10 s poll put a fill on screen 0-10 s
     # late before any UI poll (p50 5.8 s, max 10.7 s for exits). 3 s = one Kite /portfolio/positions read per 3 s, 0.33
@@ -129,8 +128,6 @@ class PersonalConfig:
     # (`/indicators/{symbol}`, loopback). PERSONAL_STOP_NEAR_PCT_OF_RISK (25 % of the initial risk) is removed.
     signal_engine_base: str = field(default_factory=lambda: _env("SIGNAL_ENGINE_URL", "http://127.0.0.1:8005").rstrip("/"))
     # T-887: no 1R or daily budget is read from the Orchestrator any more (PERSONAL_BUDGET_REFRESH_SECONDS is gone).
-    plan_exit_alerts: bool = field(
-        default_factory=lambda: _env("PERSONAL_PLAN_EXIT_ALERTS", "true").lower() in {"1", "true", "yes"})
     # T-253: price alerts need a quote at most this old, taken inside the session (no alert from a stale or
     # off-session price). The positions read carries one timestamp (the server's fetch time of last_price).
     quote_max_age_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_QUOTE_MAX_AGE_SECONDS", 30))
@@ -407,14 +404,12 @@ def advisory_limits(config_dir: Path | None = None) -> dict:
 
     risk, early, guard = read("risk.yaml"), read("early_exit.yaml"), read("guardrails.yaml")
     per_day = guard.get("trades_per_day")
-    opening = (risk.get("session_rules") or {}).get("opening_session_no_trade_minutes")
     chase = (risk.get("entry") or {}).get("max_premium_chase_percent")
-    # T-1525: the closed-trade rule review reads the same files: the opening minutes (null = no opening window,
-    # T-874) and the chase limit. The session open the window counts from is a market fact: closed_rule_review reads
+    # T-1525: the closed-trade rule review reads the same files: the chase limit (T-2122: the null opening window is
+    # deleted; the entry window starts at the open). The session open is a market fact: closed_rule_review reads
     # it from market_schedule (batch 2 review, 24 Oct: it was risk.yaml idea_gate.market_open_ist, a second owner)
     return {"last_entry": hhmm((risk.get("entry") or {}).get("last_new_entry_time_ist")),
             "plan_exit": hhmm((early.get("time_stop") or {}).get("last_exit_ist")),
-            "opening_minutes": opening if isinstance(opening, int) and not isinstance(opening, bool) else None,
             "chase_pct": float(chase) if isinstance(chase, (int, float)) and not isinstance(chase, bool) else None,
             "trades_per_day": per_day if isinstance(per_day, int) and not isinstance(per_day, bool) else None,
             "guardrails_enabled": guard.get("enabled") is True}
@@ -675,8 +670,7 @@ def closed_rule_review(pos: dict, *, event_types, idea_linked: bool, limits: dic
                        "detail": "entry time unknown"})
     else:
         h, m = (int(x) for x in market_open.split(":"))
-        start_min = h * 60 + m + (limits.get("opening_minutes") or 0)
-        start = f"{start_min // 60:02d}:{start_min % 60:02d}"
+        start = f"{h:02d}:{m:02d}"
         ok = start <= entry_hm < last_entry
         checks.append({"id": "window", "label": f"Entry inside {start}–{last_entry}", "status": "KEPT" if ok else "BROKEN",
                        "detail": f"entry {entry_hm} (risk.yaml last_new_entry_time_ist: the spot freezes at {last_entry})"})
@@ -2237,7 +2231,7 @@ class PersonalTracker(LivePriceMixin):
         """T-400 H6 / H7 (D-001): PLAN_EXIT_NEAR (ACTION) time_stop.minutes_before the plan exit and PLAN_EXIT_REACHED
         (CRITICAL) at the plan exit while the leg is open, once each per leg. Times from early_exit.yaml (plan exit,
         policy) and broker_rules.yaml (Zerodha MIS square-off, MIS only). Unknown times never fire."""
-        if not self.cfg.plan_exit_alerts or pos.get("status") != "OPEN" or not pos.get("quantity"):
+        if pos.get("status") != "OPEN" or not pos.get("quantity"):
             return
         facts = self._time_facts(pos, now)
         # T-2100: a carried plan (NRML / CNC, expiry after today) has no rule plan exit (time_facts.plan_exit_applies,
@@ -2504,7 +2498,7 @@ class PersonalTracker(LivePriceMixin):
         """The order-update stream reader (mode events only; in mode poll it only beats). Not required for readiness:
         while it is down the schedule reads at today's cadence."""
         beat = getattr(self, "orders_beat", None) or (lambda: None)
-        if not self.reads_cfg.events or not self.cfg.enabled:
+        if not self.reads_cfg.events:
             while True:
                 beat()
                 await asyncio.sleep(30)
@@ -2632,9 +2626,9 @@ class PersonalTracker(LivePriceMixin):
                 is_open, reason = market_open(now, self.cfg)
                 self.state["market"] = reason
                 requested, self._sync_requested = self._sync_requested, False   # T-914: a "read now" request
-                if self.cfg.enabled and is_open:
+                if is_open:
                     await self.session_pass(now, requested)
-                elif self.cfg.enabled:
+                else:
                     await self.offhours_pass(now, requested)
                 self.report(None)
             except Exception as exc:

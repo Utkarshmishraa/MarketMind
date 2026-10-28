@@ -30,7 +30,7 @@ export const TOUR = [
   ['Machine and phase', 'Which machine this is (from the environment) and where the morning routine stands; checks go live at 06:00 on a trading day.'],
   ['Checks', 'Eight checks read from the system, each with its time. FAIL says what stops today and how to fix it; UNKNOWN before the open is not a failure.'],
   ['Ban list', 'Fetched from NSE automatically by the timer; paste is a fallback that refuses a list for any other date.'],
-  ['Account facts and controls', 'Today\'s Kite base and cash with their read times and the open risk at the stops, then every control row with who can change it. Engine and trading mode never change from a browser.'],
+  ['Account facts and controls', 'Today\'s Kite base and cash with their read times and the open risk at the stops, then every control row with who can change it. The engine mode never changes from a browser; MarketMind never places orders.'],
 ];
 
 export const LEARN_KEY = 'mia.session.learn';

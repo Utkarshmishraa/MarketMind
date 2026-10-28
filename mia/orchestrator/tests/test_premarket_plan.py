@@ -47,12 +47,12 @@ def test_full_data_plan():
     outcomes = {"session": "2026-10-05", "summary": {"counts": {"triggered": 3, "t1_before_stop": 1, "stop_first": 1, "open": 0, "not_entered": 1}, "win_rate": 0.5},
                 "items": [{"provenance": "LIVE", "r_multiple": 1.5}, {"provenance": "LIVE", "r_multiple": -1.0}, {"provenance": "DEMO", "r_multiple": 9}]}
     risk = {"trading": {"max_risk_per_trade_rupees": 999, "max_daily_loss_rupees": 999, "max_trades_per_day": 5, "max_open_trades": 1, "max_consecutive_losses": 2},
-            "session_rules": {"opening_session_no_trade_minutes": 15}, "idea_gate": {"market_open_ist": "09:15"}}
+            "idea_gate": {"market_open_ist": "09:15"}}
     plan = pp.build_plan({
         "contexts": {"NIFTY": ctx}, "scanner": scanner, "picks": picks, "indices": {"vix": {"current": 13.4}},
         "regime": {"regime": "TRENDING_BULLISH", "confidence": 0.7}, "regime_at": "2026-10-05T10:00:00+05:30",
         "budget": {"equity": 500000, "one_r": 5000, "risk_pct": 1.0, "confirmed": True, "daily_limit_r": 3,
-                   "daily_budget_rupees": 15000, "equity_source": "KITE_MARGINS"}, "risk": risk, "alerts": {},
+                   "daily_budget_rupees": 15000, "equity_source": "KITE_MARGINS"}, "risk": risk, "alerts": {"opening_quiet": {"minutes": 15}},
         "events": [{"date": date(2026, 10, 6), "kind": "RBI_POLICY", "label": "RBI policy", "symbols": [], "source": "rbi"}],
         "banned": ["IDEA"], "holidays": {"2026-10-07"}, "outcomes": outcomes, "outcomes_date": date(2026, 10, 5),
         "kite_state": "VALID", "go_no_go": {"verdict": "GO", "at": "06/10 08:30"}, "mode": {"mode": "PRE_OPEN", "label": "Pre-open"},

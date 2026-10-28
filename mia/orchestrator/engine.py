@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -11,34 +10,6 @@ from orchestrator.contracts import CanonicalMarketSnapshot, DataMode, DataStatus
 from orchestrator.storage import Repository, utc_iso
 
 _log = logging.getLogger(__name__)
-_MODES = ("SHADOW", "PAPER", "ALERT")
-
-
-def risk_yaml_mode_check(settings: Settings) -> dict[str, Any]:
-    """T-220: the trading mode is ONLY the env ORCHESTRATOR_TRADING_MODE (Settings.trading_mode, SHADOW when unset or
-    invalid). risk.yaml `mode:` is read here solely to report a mismatch; it never changes the effective mode, so a
-    config edit can neither raise the mode above SHADOW nor make the operator believe it did."""
-    effective = settings.trading_mode
-    declared: Any = None
-    status = "MATCH"
-    try:
-        import yaml
-        path = Path(settings.config_dir) / "risk.yaml"
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else None
-        declared = data.get("mode") if isinstance(data, dict) else None
-    except Exception:   # unreadable config: report it, the effective mode is unaffected
-        status = "UNREADABLE"
-    if status != "UNREADABLE":
-        if declared is None:
-            status = "ABSENT"
-        elif not isinstance(declared, str) or declared.strip().upper() not in _MODES:
-            status = "INVALID"
-        elif declared.strip().upper() != effective:
-            status = "MISMATCH"
-    return {"effective_mode": effective, "source": "ORCHESTRATOR_TRADING_MODE",
-            "risk_yaml_mode": declared if isinstance(declared, str) or declared is None else repr(declared),
-            "status": status}
-
 
 # T-409 / U1 (user 8 Oct 2026): the token of every usable NIFTY pipeline cycle. Not an entry, not a watch, no sound.
 CONTEXT_DECISION = "CONTEXT"
@@ -122,18 +93,6 @@ class DecisionEngine:
     def __init__(self, settings: Settings, repository: Repository) -> None:
         self.settings = settings
         self.repository = repository
-        self.mode_check = risk_yaml_mode_check(settings)
-        self._mode_check_logged = False
-
-    def _log_mode_check(self) -> None:
-        # Logged on the first decision (after market_observability is configured), once per process.
-        if self._mode_check_logged:
-            return
-        self._mode_check_logged = True
-        check = self.mode_check
-        if check["status"] != "MATCH":
-            _log.warning("Trading mode %s comes from ORCHESTRATOR_TRADING_MODE; risk.yaml mode is %s (%s) and is "
-                         "ignored", check["effective_mode"], check["risk_yaml_mode"], check["status"])
 
     def create_decision(
         self,
@@ -143,7 +102,6 @@ class DecisionEngine:
     ) -> dict[str, Any]:
         """``persist=False`` (T-442, GET /decision on an empty database) builds the same decision and writes nothing:
         no provenance row, no saved decision and no AIAD validation request."""
-        self._log_mode_check()
         created_at = datetime.now(timezone.utc)
         all_snapshots: list[CanonicalMarketSnapshot] = []
         for result in refresh_results or []:
@@ -349,7 +307,6 @@ class DecisionEngine:
             "methodology_version": "pipeline-v1" if analysis_ok else "initial-no-trade-v1",
         }
         decision["evidence_bundle_id"] = decision["decision_id"]
-        decision["mode"] = self.settings.trading_mode
         decision["trade_setup"] = None   # T-409 / U1: the NIFTY pipeline never hands off an entry plan
         decision["source_state"] = {k: v for k, v in source.items() if k != "latest"}
         decision["nifty_context"] = (analysis or {}).get("nifty_context") if analysis_ok else None
@@ -379,7 +336,6 @@ class DecisionEngine:
             "provider_agreement": provider_agreement,
             "source_state": source,
             "conflicts": price_conflicts,
-            "trading_mode": self.settings.trading_mode,
             "freshness_seconds": self.settings.freshness_seconds,
             "max_price_disagreement_pct": self.settings.max_price_disagreement_pct,
         })

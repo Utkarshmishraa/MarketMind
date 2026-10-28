@@ -19,16 +19,16 @@ def _client(monkeypatch, tmp_path):
     from src.controllers import session_controller as sc
     monkeypatch.setattr(sc, "_base_dir", lambda: tmp_path / "session")
     sc._inputs.clear()   # T-451 / T-1693: no reuse of the service checks across tests
-    monkeypatch.setattr(sc, "_orchestrator", lambda path: {"/api/orchestrator/status": {"mode": "SHADOW"},
-                                                           "/health": {"platform": "healthy", "tracker": "healthy"}}.get(path))
+    monkeypatch.setattr(sc, "_orchestrator", lambda path: {"/health": {"platform": "healthy", "tracker": "healthy"}}.get(path))
     return TestClient(create_app())
 
 
 def test_today_reports_checks_without_changing_anything(monkeypatch, tmp_path):
     body = _client(monkeypatch, tmp_path).get("/session/today").json()
     checks = {c["name"]: c["status"] for c in body["checks"]}
-    assert checks["Trading mode SHADOW"] == "PASS" and not any("forwarding" in name.lower() for name in checks)   # T-1183
-    assert checks["Services"] == "PASS" and "never changes trading mode" in body["read_only"]
+    assert not any("forwarding" in name.lower() for name in checks)   # T-1183
+    assert not any("trading mode" in name.lower() for name in checks)   # T-2122: no trading mode exists
+    assert checks["Services"] == "PASS" and "MarketMind never places orders" in body["read_only"]
 
 
 def test_orchestrator_read_uses_shared_internal_service_url(monkeypatch):

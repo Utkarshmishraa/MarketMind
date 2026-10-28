@@ -55,7 +55,7 @@ def compact_decision(d: dict[str, Any] | None) -> dict[str, Any] | None:
         return None
     risk = d.get("risk") or {}
     return {"decision_id": d.get("decision_id"), "time": d.get("created_at"), "instrument": d.get("instrument"),
-            "decision": d.get("decision"), "mode": d.get("mode"), "direction": d.get("direction"),
+            "decision": d.get("decision"), "direction": d.get("direction"),
             "regime": d.get("regime"), "data_confidence": d.get("data_confidence"),
             "independent_live_sources": d.get("independent_live_sources"),
             "blocks": [b for b in (risk.get("reasons") or risk.get("blocks") or []) if isinstance(b, str)][:14],

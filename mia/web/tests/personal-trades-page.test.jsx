@@ -119,7 +119,7 @@ describe('config is read from MIA, not hard-coded', () => {
     expect(config.facts.planExitReminderMin).toBe(20);
     expect(config.facts.misFo).toBe('15:26');
     expect(config.facts.marketOpen).toBe('09:15');
-    expect(config.rules.openingMinutes).toBe(null);   // T-874: the owner's opening window is removed
+    expect('openingMinutes' in config.rules).toBe(false);   // T-874 / T-2122: the opening window is deleted
     expect(config.facts.lastEntry).toBe('15:15');     // T-874: INDEX.close resolved (the spot freezes then)
     expect(config.facts.banExempt).toContain('NIFTY');
     expect(config.calendar.holidays).toContain('2026-10-02');

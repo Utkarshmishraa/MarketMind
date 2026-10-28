@@ -5,14 +5,15 @@ const require = createRequire(import.meta.url);
 const {entryAlertsView, isEntryAlert} = require('../lib/desk-logic/entry-alert-view.js');
 
 describe('shared option entry-alert view', () => {
-  const alert = {decision: 'ALERT_PE', mode: 'PAPER', risk: {status: 'ALLOWED'}, decision_id: 'entry-1', created_at: '2026-10-08T06:11:00Z',
+  const alert = {decision: 'ALERT_PE', risk: {status: 'ALLOWED'}, decision_id: 'entry-1', created_at: '2026-10-08T06:11:00Z',
     trade_setup: {provider_symbol: 'NIFTY26OCT25200PE', underlying: 'NIFTY', option_type: 'PE', strike: 25200, expiry: '2026-10-28',
       entry_trigger_level: 25210, underlying_invalidation: 25120}};
 
-  it('only includes risk-allowed paper or alert contracts', () => {
+  it('only includes risk-allowed entry contracts; no trading mode is read (T-2122)', () => {
     expect(isEntryAlert(alert)).toBe(true);
     expect(isEntryAlert({...alert, risk: {status: 'BLOCKED'}})).toBe(false);
-    expect(isEntryAlert({...alert, mode: 'REPLAY'})).toBe(false);
+    expect(isEntryAlert({...alert, decision: 'CONTEXT'})).toBe(false);
+    expect(entryAlertsView({items: [alert]}).rows[0].title).not.toMatch(/SHADOW|PAPER/);
     expect(entryAlertsView({items: [alert, {...alert, decision_id: null}]}).rows).toHaveLength(1);
   });
 

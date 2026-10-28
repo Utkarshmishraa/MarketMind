@@ -68,7 +68,7 @@ export async function mockSystem(page: Page) {
   await page.route('**/api/operations/data-collection', r => r.fulfill(json(DATA_COLLECTION)));   // T-2124 (fixture)
   await page.route('**/ai/model', r => r.fulfill(json({state: 'loaded', checked_at: iso(30_000), models: [{name: 'qwen2.5:7b-instruct'}]})));
   await page.route('**/api/orchestrator/settings-overview', r => r.fulfill(json({generated_at: iso(1000), settings: [
-    {key: 'rules.trading_mode', label: 'Trading mode', value: 'SHADOW', group: 'Safety'},
+    {key: 'engine.mode', label: 'Signal engine mode', value: 'observe', group: 'Safety'},
     {key: 'ideas.monitoring.quote_stale_seconds', label: 'Quote stale after', value: '60', group: 'Alerts'}]})));
 }
 

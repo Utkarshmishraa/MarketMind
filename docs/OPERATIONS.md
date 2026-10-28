@@ -71,7 +71,7 @@ describe the retired WSL layout and are kept as history until each section is re
 | Goal | Where |
 |---|---|
 | Container health | `docker ps` (health column), `docker logs <container>` |
-| Kite session state, trading mode (must be `"mode":"SHADOW"`), today's risk state | the quick checks in [docs/COMMANDS.md](COMMANDS.md) |
+| Kite session state, today's risk state | the quick checks in [docs/COMMANDS.md](COMMANDS.md) |
 | What restarted and why | the Docker watchdog log and incidents (`deploy/docker/watchdog.py`) |
 
 ## 3. Something is wrong — what to do

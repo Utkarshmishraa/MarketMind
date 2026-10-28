@@ -150,39 +150,11 @@ def test_stale_age_rule_outside_recovery_is_unchanged(tmp_path):
     assert asyncio.run(run()) == (False, True)
 
 
-# ---- live reconcile sample ---------------------------------------------------------------------------------------------------
-def test_reconcile_sample_is_off_by_default_and_read_only_when_on(tmp_path):
-    clock = [at(10, 0, 5)]
-    first_session(tmp_path, clock)
-    clock[0] = at(10, 8, 10)
-    calls = []
-    dirty = {"on": False}                                          # Kite "changes its mind" about 10:03 after the engine installed it
-
-    async def fetch(token, symbol, start, end):
-        calls.append((token, start, end))
-        bars = rest_bars(0, 6)
-        return [Bar(b.symbol, b.tf, b.ts_open, b.o, b.h, b.l, b.c + (5.0 if dirty["on"] and b.ts_open.minute == 3 else 0), b.v,
-                    b.source, 0) for b in bars]
-
-    async def run():
-        eng, port = second_engine(tmp_path, clock, fetch=fetch, gateway=FakeGateway())
-        assert eng.cfg.reconcile.live_enabled is False
-        await eng.start()
-        eng.run_background()
-        assert await until(lambda: eng.warmup["state"] == "done")
-        rt = eng.runtimes["AAA"]
-        before = list(rt.today)
-        n_before = len(calls)
-        dirty["on"] = True
-        await eng._session_tick()
-        assert len(calls) == n_before and eng.reconcile_last is None           # default: no Kite call, nothing recorded
-        report = await eng.reconcile_sample(at(10, 8).date())
-        health = eng.health()
-        await eng.shutdown()
-        return report, health, before, list(rt.today)
-
-    report, health, before, after = asyncio.run(run())
-    assert report is not None and report["symbols"] == 1 and report["status"] == "MISMATCH"
-    assert report["mismatched"] >= 1 and report["worst"][0]["ts"] == "10:03"
-    assert health["reconcile"]["status"] == "MISMATCH" and health["reconcile"]["day"] == "2026-10-06"
-    assert after == before                                                      # read-only: no bar replaced or installed
+# ---- T-2122: the never-enabled live reconcile sample is deleted -----------------------------------------------------------
+def test_t2122_no_live_reconcile_sample():
+    from signal_engine import service
+    from signal_engine.config import load_config
+    assert not hasattr(service.Engine, "reconcile_sample")
+    cfg = load_config().as_dict()
+    assert not {"live_enabled", "every_minutes", "sample"} & set(cfg["reconcile"])
+    assert "candidate_filters" not in cfg   # T-2122: the all-off candidate filters are deleted too

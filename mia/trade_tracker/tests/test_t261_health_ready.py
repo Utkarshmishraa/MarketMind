@@ -1,6 +1,7 @@
 """T-261: Tracker /health/live, /health/ready and a real /api/tracker/status (was a constant "ok")."""
 from __future__ import annotations
 
+import asyncio
 import time
 
 import pytest
@@ -16,7 +17,20 @@ pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release
 def app(tmp_path, monkeypatch):
     monkeypatch.setenv("APPROVAL_INBOX_URL", "")                         # no delivery attempts
     monkeypatch.setenv("ORCHESTRATOR_API_BASE_URL", "http://127.0.0.1:9")  # nothing tracked, never called
-    monkeypatch.setenv("PERSONAL_TRADES_ENABLED", "false")
+    # T-2122: PERSONAL_TRADES_ENABLED is deleted; the Kite readers are stubbed instead (no server in unit tests)
+    from trade_tracker import order_history, personal_trades
+
+    async def _no_pass(*_a, **_k):
+        return None
+
+    async def _beat_only(self):
+        while True:
+            (getattr(self, "tick_beat", None) or (lambda: None))()
+            await asyncio.sleep(30)
+    monkeypatch.setattr(personal_trades.PersonalTracker, "session_pass", _no_pass)
+    monkeypatch.setattr(personal_trades.PersonalTracker, "offhours_pass", _no_pass)
+    monkeypatch.setattr(personal_trades.PersonalTracker, "tick_worker", _beat_only)
+    monkeypatch.setattr(order_history.OrderRecorder, "poll_once", _no_pass)
     return create_app(TradeRepository(tmp_path / "tracker.sqlite3"))
 
 

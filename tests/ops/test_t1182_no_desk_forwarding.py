@@ -13,7 +13,6 @@ from __future__ import annotations
 import re
 import sys
 import time
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -110,7 +109,7 @@ def test_approved_rows_are_never_forwarded_even_with_the_retired_switch_on(tmp_p
     from market_observability.service_token import ENV, HEADER, LOOPBACK_WRITE_HEADER   # T-1190: writes need the token
     (tmp_path / "service-token").write_text("t1182-token", encoding="utf-8")
     monkeypatch.setenv(ENV, str(tmp_path / "service-token"))
-    settings = replace(make_settings(tmp_path / "orchestrator.sqlite3", insight=False), trading_mode="PAPER")
+    settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)
     repo = Repository(settings.database_path)
     repo.initialize()
     posted: list[str] = []

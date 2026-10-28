@@ -11,7 +11,7 @@ from trade_tracker.personal_trades import IST, advisory_limits, closed_rule_revi
 
 from test_personal_net_and_analytics import _closed_pos, _store, tracker  # noqa: F401 - pytest fixture
 
-LIMITS = {"opening_minutes": None, "last_entry": "15:15", "plan_exit": "15:15", "chase_pct": 10.0}
+LIMITS = {"last_entry": "15:15", "plan_exit": "15:15", "chase_pct": 10.0}
 
 
 def _leg(**extra) -> dict:
@@ -83,7 +83,7 @@ def test_unreadable_settings_leave_the_checks_unavailable_never_kept():
 
 def test_the_settings_come_from_the_config_files():
     limits = advisory_limits()
-    assert "market_open" not in limits and limits["chase_pct"] == 10.0 and limits["opening_minutes"] is None
+    assert "market_open" not in limits and limits["chase_pct"] == 10.0 and "opening_minutes" not in limits
     r = _review(_leg(), limits=limits)   # the anchors resolve per trade day through the session schedule
     assert _check(r, "window")["label"] == "Entry inside 09:15–15:15" and _check(r, "plan")["label"] == "Exit before the plan time 15:15"
 

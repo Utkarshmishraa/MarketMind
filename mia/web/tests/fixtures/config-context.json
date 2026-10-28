@@ -1137,7 +1137,6 @@
   "special_sessions_note": "T-1613: 2026-11-08 Muhurat (NSE/FAOP/76940, NSE/CMTR/76941, 19 Oct 2026) and 2026-02-01 Budget (NSE/FAOP/72352, NSE/CMTR/72349) are served from session_schedule.yaml special_sessions with their own windows (mia/market_schedule.py). List a date here only while its timings are not yet notified (not a trading day, no new alerts: fail closed)."
  },
  "rules": {
-  "openingMinutes": null,
   "lastEntry": "INDEX.close"
  },
  "staleSeconds": 120,

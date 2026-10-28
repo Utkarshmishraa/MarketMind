@@ -15,7 +15,7 @@ premiums, not real fills. **Bottom line: no strategy is verified positive after 
 | 6 | Picks board | stock | cash | none | UNTESTED | display rank |
 | 7 | Signal engine INTRADAY_44EMA_PULLBACK | CE/PE signal | indices + F&O stocks | n=890 / 34 sessions: net -0.567R, 36 of 36 cells negative | NEGATIVE | observe-only, never approvable |
 | 8 | S01_ORB, S02_TREND_PULLBACK, S03_VOL_COMPRESSION (strategy lab, T-776) | CE/PE buying + stock | indices + stocks | none yet | UNTESTED | SHADOW, observe-only, ledger |
-| 9 | User rules V1/V2/V3 (`user_rules.yaml`) | NIFTY CE | NIFTY | from T-634; V1 = best of 24 cells, holdout spent; no forward test | UNPROVEN | off (locked in code) |
+| 9 | User rules V1/V2/V3 (T-643) | NIFTY CE | NIFTY | from T-634; V1 = best of 24 cells, holdout spent; no forward test | UNPROVEN | deleted (owner 28 Oct, T-2122; research kept in docs/research/2026-10-t634-*) |
 | 10 | NIFTY ORB (audit reference) | futures | NIFTY | 10y: gross +0.08R, 9 of 10 years positive; below costs after 2026 futures STT | NEGATIVE after costs | not a family |
 | 11 | Regime layer / trend filter | filter | all | adds nothing beyond naive momentum; alignment effect not robust | NEGATIVE as an input | still used by the gate's cells |
 | 12 | `strategies.yaml` classes S1-S5, R1 | literature priors | — | citations unverified | UNPROVEN on MIA data | read by the gate |

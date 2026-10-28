@@ -18,7 +18,7 @@ export async function fetchConfigContext({timeoutMs = 15000} = {}) {
 }
 
 /** What a page renders when the read failed: every value unknown (the page shows UNAVAILABLE), never a guess. */
-export const UNREAD_CONFIG = Object.freeze({schedule: null, calendar: null, rules: {openingMinutes: null, lastEntry: null},
+export const UNREAD_CONFIG = Object.freeze({schedule: null, calendar: null, rules: {lastEntry: null},
   staleSeconds: null, facts: {}, insight: null, problems: ['config/context unreadable (Orchestrator)'], loadedAt: null});
 
 /** Server render: the payload, or UNREAD_CONFIG when the Orchestrator does not answer within 5 s. */

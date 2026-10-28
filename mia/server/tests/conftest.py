@@ -30,8 +30,6 @@ import pytest
 os.environ["ENABLE_TICKER_SCANNER"] = "0"
 os.environ["ENABLE_NEWS_INGESTION"] = "0"
 os.environ["ENABLE_NEWS_INGESTION_SCHEDULER"] = "0"
-# T-914: a test login must never nudge a Tracker that happens to run on this machine (tests that check it opt in).
-os.environ["ENABLE_TRACKER_LOGIN_SYNC"] = "0"
 
 
 def pytest_configure(config):
@@ -89,3 +87,11 @@ def _isolate_server_background_state(monkeypatch):
     market_feed._ingestion_event_publisher = None
     market_feed._ensure_db_done = False
     assert not leaked, f"background threads outlived the test: {leaked}"
+
+
+@pytest.fixture(autouse=True)
+def _no_tracker_login_nudge(monkeypatch):
+    """T-914 / T-2122: a test login must never nudge a Tracker that happens to run on this machine; the sync request is a
+    no-op unless a test restores it (tests/test_t914_tracker_login_sync.py)."""
+    from src.services import kite_auth_service
+    monkeypatch.setattr(kite_auth_service, "_post_tracker_sync_request", lambda base: None)

@@ -38,8 +38,9 @@ problems) → `docs/CURRENT_STATE.md` → `docs/BOARD.md` (status block + your t
 - **No credential exposure.** Secrets live only on the machine, in the server's Kite env file
   (`SERVER_KITE_ENV_FILE`: `/opt/mia/server/data/.env.local` in the server container, on the host
   `local-data/docker/server-state/.env.local`). Never read, print, log or commit them.
-- **Safe defaults stay on.** Orchestrator approval comes first, trading mode is SHADOW, and the signal engine is
-  observe-only.
+- **Safe defaults stay on.** MarketMind has no order code and Kite is limited to a read-only allowlist; approval
+  checks every alert's quality before it is shown as takeable; a strategy family goes live only when certified and
+  approved by the owner.
 - **Honest data.** Demo, replay and simulated data are always labelled.
 - **AI.** AI never approves, sizes or executes trades. Local Qwen is first-class. Claude and Codex CLIs are allowed
   only on machines that opt in via `AIAD_ANALYSIS_PROVIDERS`; they receive evidence only, never credentials, and every

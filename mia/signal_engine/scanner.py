@@ -335,6 +335,28 @@ def rel_volume(profile: Optional[RvolProfile], tr: DayTracker) -> Optional[float
     return tr.cum_vol / base
 
 
+def closed_before(bars_1m: Sequence[Bar], close: datetime) -> list[Bar]:
+    """Today's 1m bars that were CLOSED at ``close`` (bar open + 1 minute <= close): no look-ahead."""
+    uniq = {to_ist(b.ts_open): b for b in bars_1m if to_ist(b.ts_open) + timedelta(minutes=1) <= close}   # one bar per minute
+    return [uniq[k] for k in sorted(uniq)]
+
+
+def rvol_at(profile: Optional[RvolProfile], closed_1m: Sequence[Bar], close: datetime) -> Optional[float]:
+    """Time-of-day relative volume at ``close``: cumulative volume so far / average cumulative volume of the same minute offset."""
+    if profile is None or not closed_1m:
+        return None
+    since_open = minute_offset(close)                    # minutes from the schedule's open of that day (None: no era)
+    if since_open is None:
+        return None
+    offset = since_open - 1                              # last closed minute
+    if not (0 <= offset < SESSION_MINUTES):
+        return None
+    base = profile.avg[offset]
+    if base is None or base <= 0:
+        return None
+    return sum(int(b.v or 0) for b in closed_1m) / base
+
+
 def vwap_from_bars(bars_1m: Iterable[Bar]) -> Optional[float]:
     """Session VWAP: cumulative typical price x volume over cumulative volume of the stock's own 1m bars; None without volume."""
     pv = vol = 0.0

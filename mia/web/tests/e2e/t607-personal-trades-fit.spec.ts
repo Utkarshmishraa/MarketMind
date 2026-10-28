@@ -91,7 +91,7 @@ async function mockBackends(page: Page, status: Status = 'calm') {
   await page.route('**/broker/kite/status*', route => route.fulfill(json(warn ? {connected: false, hasCredentials: true, tokenExpired: true} : {connected: true, hasCredentials: true})));
   await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill(json({indices: [{symbol: 'NIFTY', timestamp: new Date(NOW.getTime() - 3000).toISOString()}]})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/settings-overview*', route => route.fulfill(json({settings: [
-    {id: 'rules.trading_mode', value: 'SHADOW', display: 'SHADOW'}]})));
+    {id: 'engine.mode', value: 'observe', display: 'observe'}]})));
 }
 
 async function open(page: Page, width: number, height: number, path = '/personal-trades', status: Status = 'calm', selectLong = false) {
@@ -144,7 +144,7 @@ for (const [width, height] of SIZES) {
     // realised today is the KPI "Net today" (whole rupees; the exact contract figures are in its drawer)
     await expect(page.locator('[data-card="now"]')).toBeVisible({timeout: 60_000});
     await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('BANKNIFTY OCT 56500 CE');
-    await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode not known');
+    await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'Decision support only: MarketMind never places orders.');   // T-2122
     await expect(page.getByTestId('lane-closed-today').getByTestId('trade-row')).toHaveCount(1);
     await expect(page.getByTestId('history-link')).toContainText('History (9)');
     await expect(page.locator('[data-kpi="net"] .ui-kpi-value')).toHaveText('+₹2,854');   // T-1478: signed, as on the Dashboard
@@ -197,7 +197,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
 test('T-607 no horizontal scroll at any width from 1280 to 1920', async ({page}) => {
   await open(page, 1280, 720);
   await expect(page.locator('[data-card="now"]')).toBeVisible({timeout: 60_000});   // T-1394: the trade file is the cards
-  await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode not known');
+  await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'Decision support only: MarketMind never places orders.');   // T-2122
   for (let width = 1280; width <= 1920; width += 32) {
     await page.setViewportSize({width, height: 760});
     await afterLayoutPaint(page);
@@ -233,7 +233,7 @@ test('T-607 every warning stays visible in the one-row header at 1280', async ({
 for (const path of ['/dashboard', '/portfolio', '/ai/news']) {
   test(`T-607 the shell header is one row at 1280 on ${path}`, async ({page}) => {
     await open(page, 1280, 720, path);
-    await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode not known');
+    await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'Decision support only: MarketMind never places orders.');   // T-2122
     const f = await facts(page);
     expect(f.header).toBeLessThanOrEqual(64);
     expect(f.scrollWidth, f.widest).toBe(f.vw);

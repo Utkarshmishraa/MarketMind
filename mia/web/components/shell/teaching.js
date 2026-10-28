@@ -22,8 +22,6 @@ export function phaseWhy(phase, config) {
       return `${base} Before the pre-open (${at(t.preopen?.[0])}): yesterday's Kite token ended at ${KITE_TOKEN.expiresAt}; log in on the live PC so the start-of-day cash can be read.`;
     case 'PREOPEN':
       return `${base} Pre-open ${at(t.preopen?.[0])}–${at(t.open)} for stocks; the F&O pre-open runs ${at(t.foPreopen?.[0])}–${at(t.foPreopen?.[1])}. Continuous trading starts at ${at(t.open)}.`;
-    case 'OPENING':
-      return `${base} For the first ${t.openingMinutes ?? '?'} minutes after the open no new entries are taken (risk.yaml session_rules.opening_session_no_trade_minutes) and new idea alerts are collected quietly (alerts.yaml opening_quiet). CRITICAL alerts on held trades are unaffected.`;
     case 'SESSION':
     case 'LASTHOUR':
       return `${base} Entries to ${at(t.lastEntry)}, when the index and the stocks with derivatives stop continuous trading and the spot the levels use freezes (NSE/CMTR/73362). Stocks with derivatives stop continuous trading at ${at(t.auction?.[0])} for the closing auction; F&O trades to ${at(t.foCont?.[1])}.`;
@@ -59,8 +57,7 @@ export function quoteWhy(staleSeconds) {
 export const WHY = {
   kite: `The Kite access token expires at ${KITE_TOKEN.expiresAt} the next day (${KITE_TOKEN.source}). Kite allows one session per `
     + 'API key, so log in on the live PC only: the dev PC never logs in, because a login there would log the live PC out.',
-  mode: 'SHADOW: signals are recorded and analysed; nothing is traded. MarketMind never places, '
-    + 'modifies or cancels an order. It cannot be changed from a page.',
+  mode: 'There is no order code and Kite is read through a read-only allowlist, so this never changes.',
   readOnly: 'MarketMind provides decision support only. Approval and settings changes follow their server-side validation rules; '
     + 'the private Tailscale connection gives the same app access as the local PC.',
   data: 'Market data comes from Kite through the market-data service of MIA (the one source). The age is when this page last heard from the server; a stopped Kite stream reads "No feed".',

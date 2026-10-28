@@ -16,7 +16,7 @@ async function mockShell(page: Page, state: 'connected' | 'expired') {
       : {connected: false, hasCredentials: true, tokenExpired: true, tokenUnverified: false}));
     if (url.pathname.endsWith('/api/market/indices')) return route.fulfill(json({status: 'OK', indices: [{timestamp: '2026-10-19T04:29:58Z'}]}));
     if (url.pathname.endsWith('/api/orchestrator/settings-overview')) return route.fulfill(json({settings: [
-      {id: 'rules.trading_mode', value: 'SHADOW'},
+      {id: 'engine.mode', value: 'observe'},
     ]}));
     // T-1208: the stale limit is the Orchestrator's config/context read; the machine role is this web server's route
     if (url.pathname.endsWith(CONFIG_CONTEXT_PATH)) return route.fulfill(json({staleSeconds: 120}));

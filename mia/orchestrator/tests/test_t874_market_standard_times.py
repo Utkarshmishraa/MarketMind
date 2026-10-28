@@ -27,7 +27,7 @@ def check(name, kind, when):
 def test_t874_the_opening_window_is_retired():
     assert "opening_window" in risk_gate.REMOVED_CHECKS
     assert "opening_window" not in CONFIG["idea_gate"]["checks"]["OPTION"]
-    assert CONFIG["session_rules"]["opening_session_no_trade_minutes"] is None
+    assert "session_rules" not in CONFIG   # T-2122: the null window is deleted
     assert alert_budget.load_config()["opening_quiet_minutes"] == 0       # no quiet window tied to the removed rule
 
 

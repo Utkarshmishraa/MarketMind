@@ -103,7 +103,6 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "mia/config/research_strategies.yaml": (10, "G8: research strategy entry / exit windows (offline studies)"),
     "mia/config/signal_engine.yaml": (4, "G4: watch_from / idle_after / rules.window (audit G4 item 2)"),
     "mia/config/signal_variants.yaml": (2, "G4: replay variant time_exit / window_end (research variants of the engine rules)"),
-    "mia/config/user_rules.yaml": (3, "KEEP: user rule active_hours end 14:45 (the user's own rule, already anchored at the open)"),
     "mia/insight_data/history_days.py": (1, "G3: SESSION_OPEN (9, 15) grid (audit G3 item 7, after F5 evidence)"),
     "mia/insight_data/options.py": (1, "G3: time(15, 30) expiry fallback fails open (audit G3 item 6: return None)"),
     "mia/market_events/ban_retry.py": (2, "G8: 16:00 evening cutoff (audit G8 item 7)"),

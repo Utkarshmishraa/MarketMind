@@ -272,7 +272,7 @@ def _ctx():
                        direction_strength="STRONG", data_confidence="HIGH", provider_agreement=True,
                        bid_ask_spread_pct=0.5, option_volume=1000, option_oi=5000, premium=100.0,
                        entry_trigger_level=25000.0, current_price=25010.0, vwap=None, atr=20.0,
-                       is_opening_period=False, is_expiry_day=False, minutes_to_close=200.0,
+                       is_expiry_day=False, minutes_to_close=200.0,
                        now=datetime(2026, 10, 7, 5, 30, tzinfo=timezone.utc),
                        option_stop=85.0, option_target_1=115.0, option_target_2=122.5)
 

@@ -62,7 +62,6 @@ export const CODES = {
   MARKETMIND_ROLE: 'the machine role setting',
   MIA_ROLE: 'the machine role setting',
   MIA_DEVELOPMENT_BOARD_ENABLED: 'the development board switch',
-  ORCHESTRATOR_TRADING_MODE: 'the trading mode setting',
   // field and job names
   time_facts: 'time facts',
   run_local: 'runs on this PC',

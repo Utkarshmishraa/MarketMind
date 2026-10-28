@@ -71,7 +71,7 @@ def test_muhurat_is_a_trading_day_with_its_own_windows():
 
 
 @pytest.mark.parametrize("hhmm,expected", [
-    ((14, 0), MarketSession.CLOSED), ((14, 5), MarketSession.PRE_MARKET), ((14, 21), MarketSession.OPENING),
+    ((14, 0), MarketSession.CLOSED), ((14, 5), MarketSession.PRE_MARKET), ((14, 21), MarketSession.ACTIVE),
     ((14, 40), MarketSession.ACTIVE), ((15, 20), MarketSession.CLOSING_AUCTION), ((15, 41), MarketSession.POST_MARKET)])
 def test_session_clock_on_muhurat_fixed_clock(hhmm, expected):
     engine = MarketSessionEngine()

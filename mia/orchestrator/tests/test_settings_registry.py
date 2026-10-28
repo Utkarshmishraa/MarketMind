@@ -39,8 +39,10 @@ def test_the_limits_at_a_glance_tags_exist_exactly_once(registry):
     tags = [e["glance"] for e in registry["settings"] if e.get("glance")]
     assert sorted(tags) == sorted(set(tags))
     # T-882 / T-874 (owner 16 Oct: no personal rules): 1R, the daily budget, max trades and the opening window are gone
-    assert {"capital_base", "last_entry", "engine_mode", "risk_gate", "backtest_gate", "trading_mode"} <= set(tags)
+    assert {"capital_base", "last_entry", "engine_mode", "risk_gate", "backtest_gate"} <= set(tags)
     assert not {"one_r", "daily_budget", "max_trades", "no_trade_window", "forwarding"} & set(tags)   # T-1183
+    assert "trading_mode" not in tags and not {"rules.trading_mode", "rules.risk_yaml_mode"} & {
+        e["id"] for e in registry["settings"]}   # T-2122: the trading mode is deleted
 
 
 def test_secret_entries_carry_no_value_or_default(registry):

@@ -63,9 +63,9 @@ export async function mockShell(page: Page, o: ShellMockOptions = {}) {
     if (p.endsWith('/api/shell/stream')) return route.fulfill(json({state: 'connected', connected: true, subscribed: 212, lastTickAgeS: 1}));
     if (p.endsWith('/api/orchestrator/session/mode')) return session ? route.fulfill(json(session)) : route.fulfill({status: 503, body: '{}'});
     if (p.endsWith('/broker/kite/status')) return kite ? route.fulfill(json(kite)) : route.fulfill({status: 503, body: '{}'});
-    if (p.endsWith('/session/today')) return route.fulfill(json({checks: [{name: 'Trading mode SHADOW', status: 'PASS', detail: 'Mode SHADOW'}]}));
+    if (p.endsWith('/session/today')) return route.fulfill(json({checks: [{name: 'Session recorder', status: 'PASS', detail: 'SIMULATED: recording'}]}));
     if (p.endsWith('/api/market/indices')) return route.fulfill(json(o.indices === undefined ? indicesBody() : o.indices));
-    if (p.endsWith('/api/orchestrator/settings-overview')) return route.fulfill(json({settings: [{id: 'rules.trading_mode', value: 'SHADOW'}]}));
+    if (p.endsWith('/api/orchestrator/settings-overview')) return route.fulfill(json({settings: [{id: 'engine.mode', value: 'observe'}]}));
     if (p.endsWith('/api/operations/board')) return route.fulfill(json({schema: 'mm.operations_board.v1', header: {overall: 'OK', incidents_today: {count: 0}}, computed_at: iso(5000)}));
     // T-1697: the System pill reads the web server's lean view of that board
     if (p === SHELL_HEALTH_PATH) return route.fulfill(json(shellHealth({schema: 'mm.operations_board.v1', header: {overall: 'OK', incidents_today: {count: 0}}, computed_at: iso(5000)})));

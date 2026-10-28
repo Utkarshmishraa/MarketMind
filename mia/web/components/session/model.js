@@ -428,11 +428,10 @@ export function serviceHealthLines(health, error = '') {
   return lines;
 }
 
-/** 6-8. Services, SHADOW mode and the recorder: GET /session/today. */
+/** 6-7. Services and the recorder: GET /session/today. T-2122: the SHADOW mode check is deleted (no trading mode). */
 export function sessionChecks({today, error = '', readAt = null, serviceHealth = null, serviceHealthError = ''}) {
   const at = today?.checked_at || readAt;
   const svc = fromSessionCheck(today, 'Services');
-  const mode = fromSessionCheck(today, 'Trading mode SHADOW');
   const rec = fromSessionCheck(today, 'Session recorder');
   const unread = !today;
   const services = check('services', 'Services healthy', {readAt: at,
@@ -442,12 +441,6 @@ export function sessionChecks({today, error = '', readAt = null, serviceHealth =
     why: 'Read from each service\'s health. A FAIL names the service. Services up does not mean the data is fresh: see Data health.',
     consequence: svc?.status === 'FAIL' ? 'data from a down service is never shown as live' : '', fix: svc?.status === 'FAIL' ? 'docs/OPERATIONS.md: marketmind status, then marketmind restart outside market hours' : '',
     action: {kind: 'retry', label: 'Re-check'}});
-  const modeState = unread ? 'UNAVAILABLE' : mode ? asState(mode.status) : 'UNKNOWN';
-  const safe = check('mode', 'SHADOW mode', {readAt: at, state: modeState,
-    detail: unread ? 'unreadable' : `${mode?.detail || 'mode not reported'} · no orders in any mode`,
-    why: 'Safe defaults that change only on the machine, never from a browser. SHADOW records and analyses; nothing is sent or traded.',
-    consequence: modeState === 'FAIL' ? 'a safe default is not in place: treat every alert as unapproved until it is restored on the machine' : '',
-    fix: modeState === 'FAIL' ? 'on the machine only (service environment); docs/OPERATIONS.md' : '', action: {kind: 'link', label: 'Open the desk', href: '/orchestrator'}});
   let recDetail = unread ? 'unreadable' : rec?.detail || 'not reported';
   const ago = /Last write (\d+) s ago/.exec(recDetail);
   const checkedT = Date.parse(today?.checked_at);
@@ -456,7 +449,7 @@ export function sessionChecks({today, error = '', readAt = null, serviceHealth =
     why: 'Records the session (reads the Orchestrator inbox only) for the evening review and replay. It starts itself; the age is shown as a clock time.',
     consequence: rec?.status === 'FAIL' ? 'no timing evidence for the evening review; nothing else is affected' : '', fix: rec?.status === 'FAIL' ? 'docs/MONDAY_RUNBOOK.md section 12 (manual start)' : '',
     action: {kind: 'retry', label: 'Re-check'}});
-  return [services, safe, recorder];
+  return [services, recorder];
 }
 
 /** The trading-day checklist's slots (id and title, in order) before any read answers. The System page draws one tile
@@ -466,7 +459,7 @@ export const CHECK_SLOTS = Object.freeze([
   {id: 'kite', title: 'Zerodha Kite login'}, {id: 'ban', title: 'F&O ban list for today'},
   {id: 'cal', title: 'Calendar, expiries and events'}, {id: 'data', title: 'Data health'},
   {id: 'risk', title: 'Start-of-day cash read'}, {id: 'services', title: 'Services healthy'},
-  {id: 'mode', title: 'SHADOW mode'}, {id: 'rec', title: 'Session recorder'},
+  {id: 'rec', title: 'Session recorder'},
 ]);
 
 /** The ordered checklist. On a holiday or weekend only the calendar check is shown (it says why). */
@@ -544,7 +537,7 @@ export function riskRows(risk, day, {riskError = '', dayError = '', routine, now
 
 // ── controls: all of today's rows, honest about who can change them ─────────────────────────────────────────────────
 
-export const NEVER_FROM_BROWSER = Object.freeze(['engine', 'trading-mode']);
+export const NEVER_FROM_BROWSER = Object.freeze(['engine']);
 const HOW = {safety: 'read-only on purpose', 'no-endpoint': 'no safe write endpoint', control: 'control'};
 
 /** lib/session-controls buildControls rows, with the T-396 honesty fixes. */

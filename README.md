@@ -46,5 +46,5 @@ mia/  aiad/                 the two projects
 ## Rules that always apply
 
 No broker order placement · secrets only in the server's Kite env file (`local-data/docker/server-state/.env.local`,
-`SERVER_KITE_ENV_FILE` in the container) · trading mode SHADOW until Orchestrator approval and release gates pass ·
-local AI only.
+`SERVER_KITE_ENV_FILE` in the container) · decision support only: MarketMind never places orders (no order code,
+Kite read-only allowlist) · local AI only.

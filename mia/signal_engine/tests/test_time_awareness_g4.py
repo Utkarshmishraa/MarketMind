@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from signal_engine import collector as collector_mod, rules as rules_mod, service, scanner, filters
+from signal_engine import collector as collector_mod, rules as rules_mod, service, scanner
 from signal_engine.bars import IST, aggregate, grid_note, session_open_at
 from signal_engine.config import ConfigError, _coerce, _leaf
 from signal_engine.leases import ContractRuntime
@@ -71,7 +71,7 @@ def test_muhurat_relative_volume_is_unknown_not_near_zero():
     for b in minutes(MUHURAT, 14, 20, 10):
         tr.on_1m(b)
     assert scanner.rel_volume(profile, tr) is None
-    assert filters.rvol_at(profile, minutes(MUHURAT, 14, 20, 10), at(MUHURAT, 14, 30)) is None
+    assert scanner.rvol_at(profile, minutes(MUHURAT, 14, 20, 10), at(MUHURAT, 14, 30)) is None
 
 
 def test_muhurat_session_stays_out_of_the_next_days_profile():
@@ -82,7 +82,7 @@ def test_muhurat_session_stays_out_of_the_next_days_profile():
     tr = scanner.DayTracker(SimpleNamespace(orb_minutes=15), MONDAY)
     tr.on_1m(bar(at(MONDAY, 9, 15), v=100))
     assert scanner.rel_volume(profile, tr) == pytest.approx(1.0)
-    assert filters.rvol_at(profile, [bar(at(MONDAY, 9, 15), v=100)], at(MONDAY, 9, 16)) == pytest.approx(1.0)
+    assert scanner.rvol_at(profile, [bar(at(MONDAY, 9, 15), v=100)], at(MONDAY, 9, 16)) == pytest.approx(1.0)
 
 
 # --- bucket grid (F5, unverified: anchors kept, failure is explicit) ----------------------------------------------------

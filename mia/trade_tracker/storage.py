@@ -220,8 +220,8 @@ class TradeRepository:
 
     def risk_day(self, trade_date: str) -> dict:
         """Account-wide risk state for one IST trading day (T-020 part 2), rebuilt from tracked setups and
-        their lifecycle events so it survives Orchestrator restarts. Every tracked option setup counts
-        (SHADOW setups are tracked as PAPER, so the limits behave as if the hypothetical trades were taken).
+        their lifecycle events so it survives Orchestrator restarts. Every tracked option setup counts (PAPER
+        setups, so the limits behave as if the hypothetical trades were taken).
         Loss is in option premium points (exit premium - entry) and in rupees (x lot size)."""
         from datetime import timedelta
         ist = timezone(timedelta(hours=5, minutes=30))

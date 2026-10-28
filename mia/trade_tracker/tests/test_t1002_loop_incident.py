@@ -2,6 +2,7 @@
 `worker_failing` incident through the Operations telemetry path, and the first good pass records `worker_recovered`."""
 from __future__ import annotations
 
+import asyncio
 import time
 
 from fastapi.testclient import TestClient
@@ -14,7 +15,20 @@ def test_equity_monitor_failing_in_a_row_raises_one_incident_and_recovery_clears
     import trade_tracker.monitor as monitor
     monkeypatch.setenv("APPROVAL_INBOX_URL", "")
     monkeypatch.setenv("ORCHESTRATOR_API_BASE_URL", "http://127.0.0.1:9")
-    monkeypatch.setenv("PERSONAL_TRADES_ENABLED", "false")
+    # T-2122: PERSONAL_TRADES_ENABLED is deleted; the Kite readers are stubbed instead (no server in unit tests)
+    from trade_tracker import order_history, personal_trades
+
+    async def _no_pass(*_a, **_k):
+        return None
+
+    async def _beat_only(self):
+        while True:
+            (getattr(self, "tick_beat", None) or (lambda: None))()
+            await asyncio.sleep(30)
+    monkeypatch.setattr(personal_trades.PersonalTracker, "session_pass", _no_pass)
+    monkeypatch.setattr(personal_trades.PersonalTracker, "offhours_pass", _no_pass)
+    monkeypatch.setattr(personal_trades.PersonalTracker, "tick_worker", _beat_only)
+    monkeypatch.setattr(order_history.OrderRecorder, "poll_once", _no_pass)
     monkeypatch.setenv("WORKER_INCIDENT_AFTER", "2")
     healthy = {"ok": False}
 

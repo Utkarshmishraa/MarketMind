@@ -13,7 +13,7 @@ CFG = {"enabled": True, "url": "http://aiad.test", "token": "test-token"}
 
 
 def _decision(decision_id: str = "SIMULATED-1", kind: str = "WATCH_CE") -> dict:
-    return {"decision_id": decision_id, "instrument": "NIFTY", "decision": kind, "mode": "SHADOW",
+    return {"decision_id": decision_id, "instrument": "NIFTY", "decision": kind,
             "data_confidence": "HIGH", "data_conflict": False, "created_at": "2026-10-05T04:00:00+00:00",
             "reasons": ["SIMULATED test decision"], "forecast_id": "f-1", "observations": []}
 
@@ -107,8 +107,8 @@ def test_submit_is_off_without_token_and_skips_no_trade(repo, monkeypatch):
     assert av.submit(repo, _decision()) is None
     monkeypatch.setenv("AIAD_CLIENT_TOKEN", "t")
     assert av.submit(repo, _decision(kind="NO_TRADE")) is None
-    monkeypatch.setenv("AIAD_VALIDATION", "off")
-    assert av.submit(repo, _decision()) is None
+    monkeypatch.setenv("AIAD_VALIDATION", "off")   # T-2122: deleted, so it no longer turns validation off
+    assert av.settings()["enabled"] is True
 
 
 def test_submit_never_raises_and_rate_limits(repo, monkeypatch):

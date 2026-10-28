@@ -850,12 +850,3 @@ def providers_check() -> None:
         answer = cli_agents.ask(name, "Reply with the single word OK.", timeout=90)
         typer.echo(f"{name:7} {'OK' if answer.text else answer.failure} ({answer.detail}, {answer.seconds:.1f}s)")
 
-
-@providers_app.command("compare")
-def providers_compare() -> None:
-    """How often local Qwen agrees with the cloud answers it shadowed (basis for cutting cloud)."""
-    import json
-
-    from aiad.intelligence.comparison import summary
-
-    typer.echo(json.dumps(summary(_db()), indent=2))

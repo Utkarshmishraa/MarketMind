@@ -54,18 +54,18 @@ def test_config_id_covers_yaml_json_and_behaviour_env_but_never_secrets(tmp_path
     (cfg / "risk.yaml").write_text("a: 1\n", encoding="utf-8")
     (cfg / "market_calendar.json").write_text("{}", encoding="utf-8")
     env = {"IDEAS_WORKER_ENABLED": "1", "KITE_ACCESS_TOKEN": "secret", "AIAD_CLIENT_TOKEN": "s",
-           "ORCHESTRATOR_DB_PATH": "/x", "ORCHESTRATOR_TRADING_MODE": "SHADOW", "HOME": "/root"}
+           "ORCHESTRATOR_DB_PATH": "/x", "ORCHESTRATOR_UNDERLYING_BARS": "engine", "HOME": "/root"}
     expected = hashlib.sha256()
-    for name, text in (("market_calendar.json", "{}"), ("release_approval.json", "MISSING"), ("risk.yaml", "a: 1\n")):
+    for name, text in (("market_calendar.json", "{}"), ("risk.yaml", "a: 1\n")):
         expected.update(b"F\0" + name.encode() + b"\0" + text.encode() + b"\0")
-    for name, value in (("IDEAS_WORKER_ENABLED", "1"), ("ORCHESTRATOR_TRADING_MODE", "SHADOW")):
+    for name, value in (("IDEAS_WORKER_ENABLED", "1"), ("ORCHESTRATOR_UNDERLYING_BARS", "engine")):
         expected.update(b"E\0" + name.encode() + b"=" + value.encode() + b"\0")
     got = provenance.effective_config(cfg, env)
     assert got["config_id"] == expected.hexdigest()
-    assert got["env_keys"] == ["IDEAS_WORKER_ENABLED", "ORCHESTRATOR_TRADING_MODE"]
+    assert got["env_keys"] == ["IDEAS_WORKER_ENABLED", "ORCHESTRATOR_UNDERLYING_BARS"]
     first = got["config_id"]
     assert provenance.effective_config(cfg, {**env, "IDEAS_WORKER_ENABLED": "0"})["config_id"] != first
-    (cfg / "release_approval.json").write_text('{"approved": true}', encoding="utf-8")
+    (cfg / "market_calendar.json").write_text('{"holidays": []}', encoding="utf-8")
     assert provenance.effective_config(cfg, env)["config_id"] != first
 
 

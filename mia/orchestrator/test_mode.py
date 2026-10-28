@@ -14,7 +14,7 @@ from config_cache import load_yaml
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS_PATH = ROOT / "replay_lab" / "settings.yaml"
 LABEL = "TEST / HISTORICAL REPLAY"   # the one TEST label (settings test_mode.label may override it)
-_LIVE_SESSIONS = {"PRE_MARKET", "OPENING", "ACTIVE", "LATE_SESSION", "CLOSING", "CLOSING_AUCTION", "UNKNOWN"}
+_LIVE_SESSIONS = {"PRE_MARKET", "ACTIVE", "LATE_SESSION", "CLOSING", "CLOSING_AUCTION", "UNKNOWN"}
 _REASON_TEXT = {
     "MARKET_SESSION_LIVE": "TEST data is off while the market session is live (pre-open to the F&O close, or an "
                            "unverified session). It switches on again after the close.",

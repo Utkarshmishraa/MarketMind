@@ -1,4 +1,4 @@
-"""T-928: the first 15 minutes after the open (09:15-09:30, the OPENING phase the NIFTY decision engine blocks) vs the
+"""T-928: the first 15 minutes after the open (09:15-09:30; the old NIFTY OPENING block is deleted, T-2122) vs the
 rest of the session, on recorded data. Pre-registration: docs/designs/T-928-study.md (metrics M1-M4).
 
 REPLAY / RECORDED LIVE DATA, research only: reads a read-only COPY of the decisions database, the cached stock 1-minute

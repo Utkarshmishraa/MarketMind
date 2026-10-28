@@ -612,7 +612,7 @@ def mark_changes(rows: list[dict], prev: dict | None, current: dict | None) -> N
 
 def glance(rows: list[dict]) -> list[dict]:
     # T-887: no personal 1R, daily budget or trades-per-day tile (removed, T-882 / T-874)
-    order = ["capital_base", "last_entry", "engine_mode", "risk_gate", "backtest_gate", "trading_mode"]
+    order = ["capital_base", "last_entry", "engine_mode", "risk_gate", "backtest_gate"]   # T-2122: no trading mode
     by_tag = {r["glance"]: r for r in rows if r.get("glance")}
     out = []
     for tag in order:

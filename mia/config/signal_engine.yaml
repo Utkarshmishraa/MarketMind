@@ -47,11 +47,8 @@ warmup:
   rest_calls_per_second: 2.5
   fut_history_days: 3
 reconcile:
-  every_minutes: 30
-  sample: 20
   tolerance_pct: 0.05
   volume_tolerance_pct: 2.0
-  live_enabled: false         # T-281: true -> every_minutes a `sample` of symbols is compared with Kite 1m candles (read-only REST, never replaces data)
 clock:
   max_skew_s: 15
 gateway:
@@ -84,12 +81,6 @@ scanner:                      # R-088 / T-310..T-312 (docs/designs/T-310-scanner
     top_n: 400                # UNCALIBRATED: size of the liquidity-ranked list
     lookback_sessions: 20     # UNCALIBRATED: sessions averaged for turnover (price x volume of the 1m bars)
     min_sessions: 5           # a stock with fewer sessions of volume history is not ranked (reason shown by the CLI)
-candidate_filters:            # T-303 optional filters from the user's draft. ALL OFF: nothing is forced. Each is one more fail-closed
-                              # condition of the CE/PE rules (unknown input -> not satisfied). UNPROVEN; compare off/on in replay
-                              # (python -m signal_engine.replay_report --filter-compare) and shadow before enabling any.
-  vwap_side: {enabled: false}                       # CE needs the 5m close above session VWAP, PE below
-  pdh_pdl: {enabled: false, proximity_atr: 0.5}     # UNCALIBRATED: no CE within this many ATR below PDH, no PE within it above PDL
-  rvol: {enabled: false, min_ratio: 1.0}            # UNCALIBRATED: time-of-day relative volume at least this (stocks only; indices unknown -> blocked)
 rules:                        # EVERY value below: UNCALIBRATED (T-246); the EMA44 family is UNPROVEN
   enabled: true               # T-775 (owner, 15 Oct): evaluate again; gateway.mode observe keeps signals out of the inbox
   indicators: {ema: [9, 21, 44, 200], rsi: 14, atr: 14, vol_ma: 20}   # UNCALIBRATED

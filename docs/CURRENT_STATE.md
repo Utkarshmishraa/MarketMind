@@ -253,7 +253,8 @@ There is no new tool. Use the three that already exist:
   - MarketMind never places, changes or cancels a broker order.
   - AI never approves, sizes or executes a trade.
 - **Secrets:** they stay on the machine. Never read, print, log or commit them.
-- **Safe defaults:** SHADOW mode, observe-only signals, Orchestrator approval first.
+- **Safe defaults:** no order code and a read-only Kite allowlist; approval checks every alert's quality first; a
+  strategy family goes live only when certified and approved by the owner (the SHADOW trading mode is deleted, T-2122).
   Personal limits advise and never block.
 - **Honest data:** demo and replay data are always labelled.
 - **Change freeze:** 08:15–15:45 IST on trading days. No heavy runs in market hours.
@@ -264,7 +265,7 @@ There is no new tool. Use the three that already exist:
 - **Tooling:** analyse before adding any tool, connector or setting, even when asked.
 - **Dev machine:** it never logs in to Kite.
 - **Deferred, do not start without the owner** (kept from the retired `docs/ROADMAP.md` of 7 Oct):
-  - any trading-mode change away from SHADOW, and signal-engine forwarding;
+  - signal-engine forwarding;
   - device approval with pairing codes for remote devices, and HTTPS for remote write access (read-only until then);
   - paid data vendors or paid tunnels;
   - a personal model trained on the owner's trades, only after enough labelled sessions and a promotion gate the

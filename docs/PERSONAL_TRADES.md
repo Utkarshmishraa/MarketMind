@@ -292,7 +292,7 @@ Each poll does the following:
 | `PERSONAL_CLOSED` | A successful read no longer lists the position (quantity 0 or gone), or its side flipped | Once |
 | `DAILY_BUDGET_LOW` (ACTION) | The daily budget left is less than 1R (open risk included). Information only. Switch: `PERSONAL_DAILY_LIMIT_ALERT` | Once per day |
 | `DAILY_BUDGET_USED` (CRITICAL) | The day's realised net loss (after actual charges, partial exits included) reached the daily budget = `daily_limit_r` x 1R, with 1R = your `risk_pct` x Kite start-of-day cash (T-400). Information only, blocks nothing and places no order (D-006). Replaces `DAILY_LIMIT_REACHED`, which is no longer produced (stored events keep their type and label). Switch: `PERSONAL_DAILY_LIMIT_ALERT` (default on) | Once per day |
-| `PLAN_EXIT_NEAR` (ACTION) / `PLAN_EXIT_REACHED` (CRITICAL) | `time_stop.minutes_before` before the plan exit, then the plan exit itself, while the leg is open (D-001). The Zerodha MIS square-off at 15:26 is named for MIS positions only. Switch: `PERSONAL_PLAN_EXIT_ALERTS` | Once each per leg |
+| `PLAN_EXIT_NEAR` (ACTION) / `PLAN_EXIT_REACHED` (CRITICAL) | `time_stop.minutes_before` before the plan exit, then the plan exit itself, while the leg is open (D-001). The Zerodha MIS square-off at 15:26 is named for MIS positions only. | Once each per leg |
 | `POSITION_ADDED` (info) | The quantity of an open leg was raised (open risk restated in R) | Once per new quantity |
 | `USER_STOP_MOVED` (info) | You changed your recorded stop; R stays measured from the stop recorded first | Once per move |
 | `WATCH_LOST` (ACTION) | The positions read fails while positions are open: nobody is watching money at risk. Nothing is closed | Once per outage |
@@ -429,7 +429,6 @@ the quote age limit, or the stream is switched off, the REST snapshot stays the 
 
 | Variable | Default | Unit | What it does | Set by |
 |---|---|---|---|---|
-| `PERSONAL_LIVE_TICKS` | `true` | on/off | Use the Kite stream for open positions; off = REST snapshot only, labelled delayed (`mia/trade_tracker/live_ticks.py`) | not set in any unit file (code default) |
 | `PERSONAL_TICK_EVAL_MIN_SECONDS` | `0.25` | seconds | A position is re-checked at most this often from ticks; coalesced, the newest tick is always the one checked (a load control, not a market number) | not set in any unit file (code default) |
 | `ws.watch_max` in `mia/config/signal_engine.yaml` (T-1314; the old `SIGNAL_ENGINE_WATCH_MAX` variable is retired) | `1000` | tokens | Most leased instruments (positions, Desk contracts, chart prices) on the engine's Kite connection on top of the always-subscribed universe; more are refused (counted in `/health` `collector.watch.refused`); clamped to Kite's 3000 per connection minus the universe | config file |
 
@@ -437,7 +436,6 @@ the quote age limit, or the stream is switched off, the REST snapshot stays the 
 
 | Variable | Service | Meaning |
 |---|---|---|
-| `PERSONAL_TRADES_ENABLED` [true] | Tracker | Turns the poller on or off |
 | `PERSONAL_TRADES_POLL_SECONDS` [3] | Tracker | Poll interval |
 | `SERVER_API_BASE_URL` [code default http://127.0.0.1:8000; Docker `http://server:8000`] | Tracker | Server base URL (service name inside the stack) |
 | `ORCHESTRATOR_API_BASE_URL` [code default http://127.0.0.1:8001; Docker `http://decisions:8001`] | Tracker | Orchestrator base URL (service name inside the stack) |
@@ -446,7 +444,6 @@ the quote age limit, or the stream is switched off, the REST snapshot stays the 
 | `PERSONAL_BUDGET_REFRESH_SECONDS` [60] | Tracker | How often 1R and the daily budget setting are re-read from the Orchestrator risk budget |
 | `PERSONAL_QUOTE_MAX_AGE_SECONDS` [180] | Tracker | No price alert from a quote older than this (or off-session) |
 | `PERSONAL_DAILY_LIMIT_ALERT` [true] | Tracker | Raise the DAILY_BUDGET_LOW and DAILY_BUDGET_USED information alerts (name kept) |
-| `PERSONAL_PLAN_EXIT_ALERTS` [true] | Tracker | Raise PLAN_EXIT_NEAR / PLAN_EXIT_REACHED |
 | `PERSONAL_LEVELS_RETRY_SECONDS` [300] | Tracker | Wait before asking again after UNAVAILABLE levels |
 | `PERSONAL_PLAN_RECHECK_SECONDS` [30] | Tracker | T-1338: a new leg on rule levels asks this often (`plan_check`, cheap NO_PLAN answer) whether MIA linked it to an idea; once linked it is tracked on that idea's plan |
 | `PERSONAL_PLAN_LINK_WINDOW_SECONDS` [300] | Tracker | T-1338: how long after a leg is first seen the plan check runs (never after a target, stop, trail or own stop acted) |

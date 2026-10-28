@@ -64,7 +64,7 @@ class FakeEnv(go_no_go.Env):
             "/mia-backend/tracker/api/tracker/status": (200, {}),
             "/api/orchestrator/contract-facts": (200, {"symbols": {"NIFTY": {"state": "FRESH"}}}),
             "/api/orchestrator/batch-health": (200, GOOD_BATCH),
-            "/api/orchestrator/test-mode": (200, {"active": False}), "/api/orchestrator/status": (200, {"mode": "SHADOW"}),
+            "/api/orchestrator/test-mode": (200, {"active": False}), "/api/orchestrator/status": (200, {"service": "market-orchestrator"}),
             "/version": (200, {"commit": deployed[:8]}),
         }
         self.routes.update(routes or {})

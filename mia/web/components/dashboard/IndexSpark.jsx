@@ -8,7 +8,7 @@ import { serverBaseUrl } from '@/lib/backend-transport';
 import styles from './Dashboard.module.css';
 
 const W = 120, H = 26;
-export const LIVE_PHASES = ['OPENING', 'SESSION', 'AUCTION', 'POSTAUCTION'];
+export const LIVE_PHASES = ['SESSION', 'AUCTION', 'POSTAUCTION'];
 
 /** {SYMBOL: closes[] | null(loading)} for the index tiles; refreshed every 5 min in session, read once when closed. */
 // T-1145: the lines are kept for SPARK_TTL_MS across mounts, so re-opening a page or tab draws them at once instead of

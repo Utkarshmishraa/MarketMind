@@ -69,21 +69,19 @@ def _gate_and_checks():
     return gate, risk_gate
 
 
-def test_the_no_trade_opening_row_says_what_the_code_does_now():
-    # T-920: the row cited "idea_gate.non_blocking_checks includes opening_window", a check T-874 retired. Now: the value
-    # is null, the check is in REMOVED_CHECKS and in no checks list, and the alert quiet window has its own 0.
+def test_the_retired_opening_window_has_no_value_and_no_row():
+    # T-920 / T-874: the opening_window check is retired (REMOVED_CHECKS, in no checks list) and the alert quiet window
+    # has its own 0. T-2122 (owner 28 Oct 2026): its null risk.yaml value and registry row are deleted too.
     import yaml
     gate, risk_gate = _gate_and_checks()
     risk_yaml = yaml.safe_load((so.MIA_DIR / "config" / "risk.yaml").read_text(encoding="utf-8"))
     alerts = yaml.safe_load((so.MIA_DIR / "config" / "alerts.yaml").read_text(encoding="utf-8"))
-    assert risk_yaml["session_rules"]["opening_session_no_trade_minutes"] is None
+    assert "session_rules" not in risk_yaml   # T-2122: the null window is deleted
     assert "opening_window" in risk_gate.REMOVED_CHECKS
     assert all("opening_window" not in names for names in gate["checks"].values())
     assert alerts["opening_quiet"]["minutes"] == 0
-    row = {e["id"]: e for e in so.load_registry()["settings"]}["limits.no_trade_opening"]
-    assert row["enforcement"] == "NOT_ENFORCED"
-    assert "REMOVED_CHECKS" in row["enforcement_evidence"]
-    assert "non_blocking_checks includes opening_window" not in row["enforcement_evidence"]
+    ids = {e["id"] for e in so.load_registry()["settings"]}
+    assert not {"limits.no_trade_opening", "limits.opening_phase", "limits.stock_options"} & ids
 
 
 def test_enforcement_evidence_names_only_checks_the_code_has():

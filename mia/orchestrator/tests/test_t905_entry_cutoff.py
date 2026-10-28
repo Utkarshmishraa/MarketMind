@@ -21,7 +21,7 @@ def ctx(hh: int, mm: int, day: date = date(2026, 10, 15)) -> RiskContext:
     return RiskContext(instrument="NIFTY", direction="CE", regime="TRENDING_BULLISH", regime_confidence="STRONG",
                        direction_strength="STRONG", data_confidence="HIGH", provider_agreement=True,
                        bid_ask_spread_pct=1, option_volume=1000, option_oi=1000, premium=100,
-                       entry_trigger_level=25000, current_price=25000, vwap=24900, atr=50, is_opening_period=False,
+                       entry_trigger_level=25000, current_price=25000, vwap=24900, atr=50,
                        is_expiry_day=False, minutes_to_close=180,
                        now=datetime(day.year, day.month, day.day, hh, mm, tzinfo=IST))
 
@@ -93,13 +93,21 @@ def test_an_unreadable_schedule_fails_closed(monkeypatch):
     assert "ENTRY_CUTOFF_UNAVAILABLE" in RiskEngine().evaluate(ctx(11, 0)).blocks
 
 
-def test_no_opening_window_fallback_in_the_message():
-    """D-19: opening_session_no_trade_minutes is null since T-874; the message no longer prints 'first None minutes'
-    (nor a made-up 15)."""
-    result = RiskEngine().evaluate(replace(ctx(9, 20), is_opening_period=True))
-    text = " ".join(result.reasons)
-    assert "OPENING_SESSION_NO_TRADE" in result.blocks
-    assert "None" not in text and "first 15 minutes" not in text
+def test_t2122_no_opening_block_and_no_stock_path():
+    """T-2122 (owner 28 Oct 2026): the 15-minute OPENING block (house convention, no NSE rule), the null no-trade window
+    and the stock-options block (calibrated: false) are deleted. At 09:20 nothing says OPENING; a stock gets no
+    STOCK_* block; risk.yaml has neither session_rules nor stock_options."""
+    import yaml
+    from pathlib import Path
+    from orchestrator import risk as risk_module
+    from orchestrator.session import MarketSession, MarketSessionEngine
+    result = RiskEngine().evaluate(ctx(9, 20))
+    assert "OPENING_SESSION_NO_TRADE" not in result.blocks
+    assert not [b for b in RiskEngine().evaluate(replace(ctx(11, 0), instrument="RELIANCE")).blocks if b.startswith("STOCK_")]
+    assert not hasattr(risk_module, "StockRiskEvidence") and "OPENING" not in MarketSession.__members__
+    assert not hasattr(MarketSessionEngine, "is_opening_period")
+    cfg = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "risk.yaml").read_text(encoding="utf-8"))
+    assert "session_rules" not in cfg and "stock_options" not in cfg
 
 
 def test_intraday_option_signal_has_no_1430_fallback(monkeypatch):

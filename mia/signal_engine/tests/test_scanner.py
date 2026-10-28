@@ -470,3 +470,18 @@ def test_t772_index_levels_are_context_before_the_open_without_live_fields():
     bare = mk_state()
     feed(bare, "BANK", 100.0, None, kind="INDEX", token=8, tick_age=10_000)
     assert bare.snapshot(now=NOW, session_open=False)["context"] == []                     # nothing known: no row
+
+
+def test_rvol_at_matches_the_profile_offset_and_is_unknown_without_one():
+    """Moved from the deleted candidate-filter tests (T-2122): the time-of-day relative volume the variants report uses."""
+    from signal_engine.types import Bar
+    ist = timezone(timedelta(hours=5, minutes=30))
+    start = datetime(2026, 10, 6, 9, 15, tzinfo=ist)
+    closed = [Bar("X", "1m", start + timedelta(minutes=i), 100.0, 100.0, 100.0, 100.0, 50, "TICKS") for i in range(5)]
+    avg = tuple(100.0 * (i + 1) if i == 4 else None for i in range(375))        # only minute offset 4 (09:19) is known
+    prof = S.RvolProfile(avg, 5)
+    assert S.rvol_at(prof, closed, datetime(2026, 10, 6, 9, 20, tzinfo=ist)) == pytest.approx(250.0 / 500.0)
+    assert S.rvol_at(None, closed, datetime(2026, 10, 6, 9, 20, tzinfo=ist)) is None
+    assert S.rvol_at(prof, closed, datetime(2026, 10, 6, 9, 25, tzinfo=ist)) is None     # profile has no value there
+    assert S.rvol_at(prof, [], datetime(2026, 10, 6, 9, 20, tzinfo=ist)) is None
+    assert S.closed_before(closed, datetime(2026, 10, 6, 9, 17, tzinfo=ist)) == closed[:2]

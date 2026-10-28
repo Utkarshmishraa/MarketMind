@@ -54,7 +54,7 @@ def render(evidence):
         if plan.get(key) is not None:
             text((35+(i%3)*400,642+(i//3)*32),f'{key}: {plan[key]}')
     text((35,725),f"Regime: {(analysis.get('regime') or {}).get('regime','unavailable')} | Provider agreement: {evidence.get('provider_agreement')}")
-    text((35,761),f"Mode: {evidence.get('trading_mode','UNKNOWN')} | Method: {evidence.get('methodology_version','unknown')}")
+    text((35,761),f"Method: {evidence.get('methodology_version','unknown')}")
     text((35,797),f"Config: {evidence.get('configuration_version','not recorded')}")
     text((35,840),'Image uses only immutable decision-time evidence. No live data was fetched.','#9ccfe9')
     output=BytesIO();image.save(output,format='PNG');return output.getvalue()
