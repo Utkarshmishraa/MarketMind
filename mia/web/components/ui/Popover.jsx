@@ -10,6 +10,11 @@ import {useCallback, useEffect, useId, useLayoutEffect, useRef, useState} from '
 const GAP = 6, EDGE = 8;
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
+/** Whether the opener's current event is the outside click that just closed this drawer. */
+export function closedBySameClick(closed, current, id) {
+  return Boolean(closed && closed.event && closed.id === id && closed.target === current.target && closed.event === current.event);
+}
+
 // T-1942 (owner 26 Oct): typed text is never lost to a stray click. A text field the user typed into that still holds
 // text keeps its modal or drawer open on a click outside (Esc and the Close button still close it on purpose).
 const TEXT_INPUTS = new Set(['', 'text', 'number', 'email', 'url', 'tel']);

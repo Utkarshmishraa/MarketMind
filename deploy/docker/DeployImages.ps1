@@ -84,7 +84,9 @@ function Get-MmRestartPlan {
     $recreate = @(); $candidates = @(); $why = @{}
     foreach ($svc in $Services) {
         $n = "$Prefix-$svc"
-        $running = "$(& docker inspect -f '{{if .State.Running}}{{.Image}}{{end}}' $n 2>$null)".Trim()
+        # A container that does not exist (after `mm rest`: Run-Docker -Action down) is "not running"; in Windows PowerShell
+        # 5.1 inspect's "no such object" on stderr is a terminating NativeCommandError under ErrorAction Stop (26 Oct start)
+        $running = try { "$(& docker inspect -f '{{if .State.Running}}{{.Image}}{{end}}' $n 2>$null)".Trim() } catch { '' }
         $want = Get-MmImageContentId "marketmind/${svc}:$Tag"
         if (-not $running) { $recreate += $svc; $why[$svc] = 'not running'; continue }
         if (-not $want) { $recreate += $svc; $why[$svc] = 'no image to compare'; continue }
@@ -213,7 +215,9 @@ function Get-MmShaMismatch {
     $bad = @()
     foreach ($svc in $Services) {
         $n = "$Prefix-$svc"
-        $running = "$(& docker inspect -f '{{if .State.Running}}{{.Image}}{{end}}' $n 2>$null)".Trim()
+        # A container that does not exist (after `mm rest`: Run-Docker -Action down) is "not running"; in Windows PowerShell
+        # 5.1 inspect's "no such object" on stderr is a terminating NativeCommandError under ErrorAction Stop (26 Oct start)
+        $running = try { "$(& docker inspect -f '{{if .State.Running}}{{.Image}}{{end}}' $n 2>$null)".Trim() } catch { '' }
         if (-not $running) { $bad += "$n is not running (the deploy covers $svc)"; continue }
         $built = Get-MmImageContentId "marketmind/${svc}:$Sha8"
         if (-not $built) { $bad += "$n`: image marketmind/${svc}:$Sha8 is missing"; continue }

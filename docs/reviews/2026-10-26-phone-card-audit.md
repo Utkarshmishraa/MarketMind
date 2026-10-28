@@ -162,3 +162,127 @@ The small, in-scope presentation fixes are on `codex/phone-card-fixes`; develop 
 
 Verification after the merge: 109/109 tests passed across the eight requested Desk rebuild suites and seven phone specs; 23/23 passed for T-1949, T-1992 and T-895; 74/74 passed across `t617-route-coverage` and `t1394-shell`. These are mocked Playwright runs in the disposable Linux checkout. The previously intermittent T-1933/T-1934 failures did not reproduce in that run, so no speculative timing change was made. The first exact-SHA client precheck ran guards (539 passed, 76 warnings), dashboard JS, orchestrator dashboard, production build, 1,201 E2E tests and e2e node tests successfully. Vitest found the stale Desk touch-floor guard (fixed in the follow-up below) plus a separate `t1181-monitor-feed` failure in alert rule ownership. Alert files are protected / Claude-owned; that failure is handed back without changes. The final exact-SHA precheck result will be reported in the handoff message.
 
+## 27 Oct session continuation — provisional, verification still running
+
+Live reads and A04e checks below were in session, approximately 11:05–11:25 IST. They inspected the deployed app, not the new branch. The owner identified its web build as `49f47ed1` and decisions build as `e2d17931`. No live write action was used. The current branch is `codex/ui-handover-27-28`; develop through `14acda4a` was merged into it. Browser builds and the final precheck are reserved for after the market freeze. Follow-ups are scheduled for 16:00 IST on 27 and 28 Oct; production deployment remains unauthorised.
+
+### Six-ticket Desk queue
+
+| Ticket | Measured root / candidate | Verification so far |
+|---|---|---|
+| T-2082 | Live queue stock has `idea_status.status=SKIP` while its approval action is `OK`; the UI classified by action availability and ignored its displayed verdict. `sectionOf` now places the stamped Skip row in Watch only. Numeric R:R thresholds are not recalculated. Candidate `678830b4`. | Anonymised live-shaped fixture: old code fails lane assertion, new Vitest 2/2 passes. Four requested browser widths authored, not run yet. |
+| T-2083 | `entryLaneView` explicitly used a zero-card cut for breakpoint `1366` or a missing breakpoint. It now retains the first three ordered rows; expanding reveals the rest. Candidate `36edea56` plus comment cleanup. | Old code fails two breakpoint cases; new Vitest 5/5 passes. Existing shared Desk test updated to the new first-three contract and passes. Browser cases pending. |
+| T-2086 | Shell template wrapper sets both `overflow:hidden` and `overflow:clip`, while nested lists receive the constrained scroll area. Candidate `c98c8f2f` gives the shell one vertical scroll surface and lets template tracks grow with content. | Old shell contract fails, candidate unit check passes. Ten real routes × four requested viewports have browser scroll regressions authored. This shared-layout candidate requires the browser and existing layout regressions before review. |
+| T-2084 | Below-entry copy was inferred solely from current price, independently of the trigger timestamp shown on the same row. Candidate `f2bc16ef` uses that same recorded trigger state: `Below entry now - wait for …` after triggering; pending triggers retain the not-triggered wording. | Old code fails the contradictory-copy case. New and existing T-2039 unit coverage: 5/5 passes. Browser cases pending. |
+| T-2085 | Position dot follows alert tier only, so positive R without an alert has no green dot. Candidate `b450773e` plus follow-up maps existing R/verdict and T1/STOP_NEAR/critical events into the Desk's `ok/act/crit` tones; T1 chip is green. No new distance or money rule. | Red then green unit regressions, including critical precedence, stale/unknown R and server `good` verdict. Existing T-2009 coverage also passes. Browser cases compare against the app's colour tokens in both themes; pending execution. |
+| T-2087 | The exact strings reported are assistive duplicates: the `Desk` h1 has intentional `srTitle` styling; `Critical: …` is emitted only into `global-alert-announcer`, an assertive screen-reader region. A04e visible Desk nav link is **55×44 CSS px**, `scrollWidth=clientWidth=55`. Hidden h1 is **1×1**, clip `rect(0,0,0,0)`. | No speculative duplicate visual title or announcement added. Two accessibility unit checks pass. Four-width visible title/critical-card regressions authored to distinguish actual clipping from screen-reader-only text. |
+
+Focused verification after these changes: **29/29 Vitest cases** across eight relevant files and **42/42 existing Desk model/shared tests**. These results do not establish browser layout correctness. No production service has been deployed.
+
+### Connected hardware and live A04e portrait coverage
+
+ADB currently exposes only A04e `R9ZWC03M49H` (**384×723 CSS px**). M11 `R9ZR30E7APD` and owner OnePlus `c42ac2e` are unavailable for this pass. Windows detects laptop **1707×1067** and attached portrait display **1080×1920**; visual branch verification on those displays remains pending. The earlier Windows Computer Use attempt stopped because it could not establish the current browser URL; no desktop visual check is claimed from that attempt.
+
+| A04e page / subview | Read-only detail views opened and explicitly closed | Scroll evidence / limits |
+|---|---:|---|
+| Dashboard | 16 | Touch-source scroll changes a scroll container; every measured vertical container reaches its exact bottom. |
+| Desk initial My trades view | 8 KPI/Review/Watching views | No idea case selected in this sweep; initial view has no cards. Every individual idea case remains a separate pending check. |
+| Trades Today / History | 0 / 0 | Owner-data privacy notice; no trade cards exposed. |
+| Options NIFTY / BANKNIFTY / FINNIFTY | 15 / 15 / 15 | Touch-source scroll changes the page container; all measured vertical containers reach bottom. Includes card More views. |
+| Charts | 6 | Both measured vertical containers reach bottom; the chart/Levels area is reachable. All timeframes and crowded-level usability still need a dedicated pass. |
+| Backtest Families / Paper | 13 / 5 | Vertical containers reach bottom. |
+| Backtest Tuning / Test a day / Run | 0 / 0 / 4 | Tuning and Run have scrollable content that reaches bottom. No run/submit action used. |
+| AI | 13 | Vertical container reaches bottom. |
+
+This is **110 opened detail views**, including KPI, card-title and More views, with no failed explicit close among those attempts. Portrait outside-tap closure was not included in this sweep and is not claimed. Landscape, light-theme, remaining nested tabs, individual Desk cases, owner phone and M11 checks are still pending. The DOM scanner now excludes intentionally clipped screen-reader text. It found no `undefined` or `NaN` in this sweep. Freshness/price update continuity was not measured by a timed comparison in this pass.
+
+Additional candidates requiring element-level confirmation: Options expiry warning measures **798px scroll width inside 347px**; context detail lines also clip (for example **199px inside 160px**). These are provisional DOM findings until the visible element and its drawer are checked; screen-reader/help text is not automatically treated as a defect. Scratch DOM measurements were used; no screenshot is claimed for these new rows.
+
+### A04e landscape continuation — incomplete
+
+The seven completed route/subview checks were Dashboard, Desk, Trades Today, Trades History, and Options NIFTY/BANKNIFTY/FINNIFTY at **781×304 CSS px**. Dashboard and all three Options views had **zero vertical page scrollers**; Desk had only its inner list. This confirms the shared T-2086/T-2078 root during the session. All 41 detail-view attempts in those completed routes explicitly closed; outside taps closed 34 and left 7 open. Some open More/case drawers put the close control at **y=-8.13 or -18.13**, so it was partly offscreen. The exceptions need a focused check against intentional typed-text/selection retention before assigning a separate outside-close defect.
+
+The run then stopped with a 30-second `Runtime.evaluate` timeout on Charts. The phone remained awake, but even a later simple state read did not complete; no later landscape route or case is claimed as verified. Only the owned waiting diagnostic process was stopped. Portrait lock (the setting observed at the start of this pass) was restored. The temporary JSON measurement files are retained only until the after-close continuation has incorporated the useful evidence, then must be deleted.
+
+T-2086 now also bounds drawers to the measured visible shell content area, so natural page height cannot put a drawer head above the viewport. This adds no guessed header/rail dimensions. Candidate follow-up `64689c42`: **42/42 Shell unit cases and 1/1 scroll contract case pass**. A four-viewport browser case specifically opens a detail below the fold and checks close visibility and bottom reachability; execution is pending after the freeze.
+
+Follow-up `509929d0` makes selecting a Desk row below the fold reveal its case by moving only the shell content scroll position. This retains the previous visible-case behaviour while the list now grows with the page; it avoids `scrollIntoView` panning clipped outer ancestors. The ticket changes three production files in total: Shell.jsx, Shell.module.css and DeskApp.jsx. Existing React Desk/part-B checks plus Shell and scroll contract checks pass **57/57**. Across the focused runs there are **85 distinct passing Vitest cases and 42 passing existing Node model cases**. Browser execution and final precheck remain pending; the branch is not ready for release. The laptop Chrome browser connector is also unavailable, so no desktop visual verification is claimed from the connector attempt.
+
+
+
+## 27 Oct in-session continuation and 28 Oct release preparation
+
+Phone testing was paused at the owner's request on 28 Oct. Coverage below is evidence of completed checks, not a claim that every action, palette or orientation passed. Live app interaction remained read-only; no Approve, Skip, Sync, acknowledgement, broker action or Kite login was used.
+
+### OWNER — OnePlus CPH2551 (c42ac2e)
+
+In-session dark portrait sweep: 27 Oct 14:19–14:21 IST, 698×616 CSS px, DPR3.25, visual viewport scale1. Initial theme override absent and initial rotation free. The saved sweep contains25 route/subview records and198 detail-opener records. Some controls were unreachable or navigated rather than opening;198 is not a successful-open count. Dashboard/card data also hydrates after initial navigation, so an initial zero-card count does not prove an empty page. No light/landscape completion is claimed. The phone was absent from ADB during the later candidate verification.
+
+| Owner page/subview | Recorded opener attempts | Measured finding | Severity / disposition | Screenshot |
+|---|---:|---|---|---|
+| System overview |17|9 recorded drawer close controls above visible viewport|P1; T2086 candidate, not signed off|DOM only|
+| System checks/settings/accounts/jobs |0 each|Routes inspected; no successful card-detail coverage established|Coverage limit|None|
+| System storage |4|Detail attempts recorded; no final candidate owner verification|Coverage limit|None|
+| News headlines/world/knowledge |12/9/10|4/1/1 close controls offscreen respectively|P1; same T2086 root|DOM only|
+| Holdings/Portfolio |12|Market value figure10px; quote-age line10px|P2; font finding remains open|DOM only|
+| Dashboard |16|Heatmap numeric legend11px; plan timestamps10px;8 close controls offscreen|P2 figures; P1 close reachability|DOM only|
+| Desk initial view |8|KPI/Review/Watching attempts; does not cover every owner position case|Coverage limit|None|
+| Trades Today |12|Contract/status line220px scrollWidth inside203px clientWidth;6 close controls offscreen|P2 clipping; P1 close reachability|DOM only|
+| Trades History |12|History detail379px inside41px;6 close controls offscreen|P2 clipping; T2047 candidate needs real owner retest|DOM only|
+| Options NIFTY/BANKNIFTY/FINNIFTY |15 each|Context190–198px inside137px; expiry warning759px inside660px; each8 close controls offscreen|P2 clipping; P1 close reachability|DOM only|
+| Charts |6|No clipped text in inspected body; full settings/timeframe combinations not established|Coverage limit|None|
+| Backtest Families/Paper |13/5|Families6 close controls offscreen; Paper timestamp11.6667px|P1 close; P2 figure font|DOM only|
+| Backtest Tuning/Test a day/Run |0/0/4|Run2 close controls offscreen; no submit/run actions used|P1 close; partial coverage|DOM only|
+| AI |13|4 close controls offscreen|P1; same T2086 root|DOM only|
+
+### A04e in-session individual Desk cases
+
+27 Oct13:55–14:15 IST,384×723, dark. Combined live cohort95:94 cases selected by verified native touch and1 row left the live feed.956 detail views opened, with2 additional native taps failing to open within the observation window. The scanner found no clipped figures, figures below12px, `undefined` or `NaN` in the inspected case/detail bodies; measured scroll containers reached bottom. This is not proof of every possible state.
+
+A native Idea opener at y653,h44 opened a drawer whose close control was y−271.73; predecessors measured y−663.7 and−1140. Only actual auto/scroll ancestors were scrolled in this corrected harness, so this independently confirms the original T2086 drawer placement problem. Three stock Skip rows remained in Ready on the undeployed live build. Tester showed7 navigation pages and0 owner-position rows; Trades remained private.
+
+Live UI quote update samples:13:58:42 IST NIFTY22693.70,fresh4s;14:00:13 IST NIFTY22697.20,fresh12s. Other displayed index quotes changed too. This demonstrates in-session updates, not full source provenance for every displayed figure.
+
+### After-close localhost candidate (cb056c29)
+
+Only the dev web service was rebuilt through the unchanged official runner. `/api/shell/machine` reported buildcb056c29, roledev, accessowner. Local smoke passed10 pages and its official probe. The dev profile exposes owner pages even on tester hardware; it must not be counted as a tester-privacy check. Missing quotes are explicitly unavailable/dev-no-Kite; no login was attempted. Production had rested at17:12 IST on27 Oct and only dev containers were running.
+
+A04e dark portrait:17 route/subview records,113 successfully inspected detail bodies, plus unreachable/unopened controls recorded separately. Backtest Run had4/4 detail openers and reachable close controls. All inspected opened drawer close controls were reachable in this sweep, but outside closure and later header panning remain unresolved. Horizontal KPI rails and late hydration make the sweep incomplete.
+
+| Device/page | Candidate measurement | Severity / next action | Screenshot name (temporary, not retained artifact) |
+|---|---|---|---|
+| A04e Dashboard |Cards start atx24,width336; neighboring single-column card gaps8px. Heights vary120–1712.73px because heatmap content is long.|No exterior gap defect in this column; desktop packing is separate T2094|mm-candidate-a04e-dashboard.png|
+| A04e Dashboard |Heatmap title116px inside90px; numeric legend11px; recap timestamp10px|P2; unresolved, shared typography/card-content review|same|
+| A04e Charts |Instruction359px inside343px; six44px switches wrap into two rows before picker/plot|P2; crowding not resolved|mm-candidate-a04e-chart.png|
+| A04e Backtest |Unavailable-cache message598px inside347px|P2; unresolved copy wrapping|DOM only|
+| A04e Options |Context358px inside201px; related line318px inside259px; BANK breadth520px inside203px|P2; unresolved text wrapping|DOM only|
+| A04e Desk |Unavailable option-feed explanation1133px inside367px|P2; unresolved text wrapping|DOM only|
+| A04e News |Headline scrollHeight55px inside36px; publisher43px inside34px|P2; verify intended summary vs full drawer|DOM only|
+| A04e Portfolio |Unavailable holdings message649px inside347px|P2; unresolved wrapping|DOM only|
+| M11 Dashboard |411×743: shell client563,total3777,scrollTop3213.71 reaches bottom; inspected close y140,h44|Page scroll/close improved, not full sign-off|mm-m11-candidate-current.png|
+| M11 header/Trades |HTMLscrollTop56; bodyheight799.43 vsinner743; header y−56,h88; native screenshot confirms main nav offscreen|P1; header/root panning unresolved|mm-m11-native-current.png|
+| M11 Desk drawer |Raw INSIGHT_UNREACHABLE and NO_CONTEXT_YET visible|P2; plain-language copy remains open|mm-m11-candidate-current.png|
+| External Chrome1080×1920 Dashboard |Native visual check: natural-height candidate reduces total tall canvas, but unavailable-data cards still stretch and leave large internal blanks|P2; T2094 handed to Claude for shared card packing|Native screenshot observation only|
+
+External Chrome was inspected using the computer-use skill after its existing window became accessible. Browser DOM connector remained unavailable. No complete laptop/external-display all-page action pass, browser-zoom matrix, candidate owner-phone pass, or all-orientation/palette pass is claimed. Separate Chrome audit-window launch had earlier been rejected by automatic approval review as blocked by policy; it was not retried through another launch mechanism.
+
+### Release evidence and blockers (28 Oct)
+
+Initial exact cb056c29 checks:1601 Vitest passed; production build passed;539 guard tests passed across48 manifest entries. Full client browser precheck FAILED:1226 passed,55 failed (1212/54 non-timing;14/1 timing). These failures prevent release sign-off. Controlled live-base49f47ed1 comparison found two chase-warning test failures already present in that base; other listed regressions require correction, not assertion removal.
+
+T2086 follow-up019cb0e3 fixes fixed-drawer percentage width: viewport-relative45% had added125.9875px at1366 because of the280px rail. Widths now derive from measured page width and generated layout percentages;47 Shell unit cases pass. Subsequent bounded-desktop work preserves the established card-fit contract; its final results are recorded in the later ticket notes.
+
+T2082/e60a78eb,T2083/c68e777e,T2084/e1f3d705 correct phone fixture setup to open Ideas before waiting for visible idea rows. All unchanged lane/preview/trigger assertions pass at384×800 coarse,1197×900,1366×768,1920×1080:12/12 browser cases.
+
+Official deployment attempt `mm.ps1 hotfix019cb0e3 web` was REFUSED:2 services(decisions,web) relative to recorded last-good e2d17931. No production deployment occurred. In addition to preserving that live decisions commit in the release ancestry, the required mia/tests node regression file is classified as decisions by the unchanged lane. T2095 records this release blocker for Claude. Protected runner/config/test guards were not changed, and no tests were removed to fit the lane. The bundle is not ready for a success handover until its exact-SHA checks pass and an authorized release lane accepts it.
+
+
+### Checked follow-ups prepared on 28 Oct before the freeze
+
+T2086/17200695 retains bounded desktop card tracks, prevents flex shrinking of the page canvas when long neighboring content appears, and uses overflow:clip on non-user shell ancestors so focus cannot pan hidden containers. Phone page height remains natural. It changes no shared layout configuration. Existing components, News, quick-view, Holdings fit and heatmap assertions plus all48 new scrolling cases pass:77/77 browser cases;47 unit cases pass. Tests use actual long read-only content, fixed clocks and behavioral geometry, without forced clicks, retries or sleeps.
+
+T2096/e912a869 fixes the two baseline chase-test assumptions by observing the real chip/disclosure state and opening extra warnings when folded. All exact money/tone/age/advisory assertions remain. Full t1607 suites32/32 pass. The Charts scrolling regression now inspects the common #shell-content surface while retaining plot/Levels reachability and horizontal-overflow assertions, matching T2086's explicitly requested scroll owner.
+
+Merge48afcafb preserves already-live decisions e2d17931 in release ancestry; backend files exactly match that recorded live version. No backend was deployed. Remaining unchanged hotfix classification blocker: the required mia/tests regression file belongs to decisions, while this bundle also changes web. T2095 remains a Claude handback; T2094 covers independent content-sized desktop card packing. Initial failed precheck results remain disclosed above. The next exact-SHA full client precheck is required before any readiness claim.
+
+Canonical patch commits: T2047 baa66d1c; T2076 83d8712b; T2082 f4163c5e + e60a78eb; T2083 593d7ccf + c68e777e; T2084 8356cc20 + e1f3d705; T2085 c59ba240; T2086 a774ec3e + 019cb0e3 + 17200695; T2087 b76f2b4c; T2088 cb056c29; T2096 e912a869. Tickets are IN REVIEW with implementation SHAs; the release bundle's final checks and production deployment remain separate pending work.

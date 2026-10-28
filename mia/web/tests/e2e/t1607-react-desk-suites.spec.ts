@@ -36,6 +36,12 @@ const note = (page: Page) => page.locator('[data-testid="desk-case"] [data-testi
 test('desk-chase-warning: an entry card shows the chase in rupees per lot, the share of the way to T1 and reward:risk from here', async ({page}) => {
   await withChase(page, 'PAST');
   await selectNew(page, 'q:25100');
+  const extraWarnings = page.getByTestId('desk-case').getByTestId('more-warnings');
+  await expect.poll(async () => await chip(page).count() + await extraWarnings.count()).toBeGreaterThan(0);
+  if (!await chip(page).count()) {
+    await extraWarnings.click();
+    await expect(extraWarnings).toHaveAttribute('aria-expanded', 'true');
+  }
   await expect(chip(page)).toHaveText('Chased ₹643/lot');
   await expect(chip(page)).toHaveAttribute('data-tone', 'act');
   for (const want of ['Live buy price ₹134.00 is ₹12.85 past MIA\'s entry ₹121.15', '₹643 per lot', '60% of the way to T1',
@@ -49,6 +55,12 @@ test('desk-chase-warning: an entry card shows the chase in rupees per lot, the s
 test('desk-chase-warning: a stale quote says "Price 1 min old", never a fresh-looking chase figure; not amber', async ({page}) => {
   await withChase(page, 'STALE');
   await selectNew(page, 'q:25100');
+  const extraWarnings = page.getByTestId('desk-case').getByTestId('more-warnings');
+  await expect.poll(async () => await chip(page).count() + await extraWarnings.count()).toBeGreaterThan(0);
+  if (!await chip(page).count()) {
+    await extraWarnings.click();
+    await expect(extraWarnings).toHaveAttribute('aria-expanded', 'true');
+  }
   await expect(chip(page)).toHaveText('Price 1 min old');
   await expect(chip(page)).not.toHaveAttribute('data-tone', 'act');
   await expect(note(page)).toContainText('Price 1 min old: how far it is past MIA\'s entry ₹121.15 is not worked out from an old price');

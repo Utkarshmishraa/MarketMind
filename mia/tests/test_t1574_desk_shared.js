@@ -68,9 +68,9 @@ test('rowView: at most two chips, the row\'s status chip always among them; line
   assert.equal(M.rowView(desk.byKey.get('pos:p3')).glyph, 'critical');
 });
 
-test('entryLaneView: none at 1366, the nearest 3 wider, all when opened or on a phone', () => {
+test('entryLaneView: first 3 at every desktop width, all when opened or on a phone', () => {
   const rows = [1, 2, 3, 4, 5].map(i => ({name: `NIFTY ${i}`, dist: `${i}%`}));
-  assert.equal(M.entryLaneView(rows, {bp: '1366'}).shown, 0);
+  assert.equal(M.entryLaneView(rows, {bp: '1366'}).shown, 3);
   assert.equal(M.entryLaneView(rows, {bp: '1920'}).shown, 3);
   assert.equal(M.entryLaneView(rows, {bp: '1366', all: true}).shown, 5);
   assert.equal(M.entryLaneView(rows, {phone: true}).shown, 5);
