@@ -13,8 +13,8 @@ for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080
           payload: {...stock.payload, idea_id: `scroll-idea-${i}`}}));
         await openNew(page, fx, {fixedTime: new Date('2026-10-27T11:05:00+05:30'), override: u => u.pathname.endsWith('/monitor')
           ? {...fx.snapshot, active: [], waiting: [], alerts: [], queue: {items, held: [], blocked: [], hard_to_exit: [], notices: [], watch: []}} : undefined});
-        await readyNew(page);
         if (width === 384) await page.getByTestId('desk-phone-tabs').getByRole('button', {name: /^Ideas/}).click();
+        await readyNew(page);
         const row = page.locator('[data-asset="stock"] > section[data-lane="watch"] [data-testid="desk-row"]').last();
         await row.scrollIntoViewIfNeeded();
         const key = await row.getAttribute('data-key');
@@ -31,11 +31,13 @@ for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080
       await page.goto('/dashboard');
       const title = page.locator('.ui-card-title').last();
       await expect(title).toBeVisible();
-      await page.locator('.ui-grid').first().evaluate(root => {
+      expect(await page.locator('.ui-page').first().evaluate(n => getComputedStyle(n).flexShrink), 'long page context cannot collapse the card canvas').toBe('0');
+      await page.locator('.ui-page').first().evaluate(root => {
         const details = document.createElement('section');
         for (let i = 0; i < 120; i++) {
           const p = document.createElement('p'); p.textContent = `SIMULATED page context ${i}`; details.append(p);
         }
+        details.style.flex = 'none';
         root.before(details);
       });
       await title.scrollIntoViewIfNeeded();
@@ -55,32 +57,41 @@ for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080
       await expect(drawer).toHaveCount(0);
     });
     for (const route of routes) test(`T-2086 ${route} scrolls its full page to the final detail`, async ({page}) => {
-      await mockShell(page);
-      await page.clock.setFixedTime(new Date('2026-10-27T11:05:00+05:30'));
-      await page.goto(route);
-      const shell = page.locator('#shell-content');
-      await expect(shell).toBeVisible();
-      // Layout stress fixture: long read-only content in the page, rather than an
-      // artificially tall shell. Every route uses the same shell scroll contract.
-      await shell.evaluate(root => {
-        const page = root.querySelector('.ui-page') || root.firstElementChild || root;
-        const details = document.createElement('section');
-        details.setAttribute('data-testid', 'long-readonly-details');
-        for (let i = 0; i < 120; i++) {
-          const p = document.createElement('p'); p.textContent = `SIMULATED detail ${i + 1}: entry, stop, target and timestamp remain readable.`;
-          details.append(p);
+      const fx = route === '/orchestrator' ? await startDeskFixture() : null;
+      try {
+        if (fx) {
+          await openNew(page, fx, {fixedTime: new Date('2026-10-27T11:05:00+05:30')});
+          await readyNew(page);
+        } else {
+          await mockShell(page);
+          await page.clock.setFixedTime(new Date('2026-10-27T11:05:00+05:30'));
+          await page.goto(route);
         }
-        page.append(details);
-      });
-      const before = await shell.evaluate(n => n.scrollTop);
-      await shell.hover();
-      await page.mouse.wheel(0, height);
-      await expect.poll(() => shell.evaluate(n => n.scrollTop)).toBeGreaterThan(before);
-      await shell.evaluate(n => { n.scrollTop = n.scrollHeight; });
-      await expect(shell.getByTestId('long-readonly-details').locator('p').last()).toBeInViewport();
-      expect(await shell.evaluate(n => n.scrollWidth <= n.clientWidth)).toBe(true);
-      await shell.evaluate(n => { n.scrollTop = 0; });
-      await expect.poll(() => shell.evaluate(n => n.scrollTop)).toBe(0);
+        const shell = page.locator('#shell-content');
+        await expect(shell).toBeVisible();
+        // Layout stress fixture: long read-only content in the page, rather than an
+        // artificially tall shell. Every route uses the same shell scroll contract.
+        await shell.evaluate(root => {
+          const page = root.querySelector('.ui-page') || root.firstElementChild || root;
+          const details = document.createElement('section');
+          details.setAttribute('data-testid', 'long-readonly-details');
+          details.style.flex = 'none';
+          for (let i = 0; i < 120; i++) {
+            const p = document.createElement('p'); p.textContent = `SIMULATED detail ${i + 1}: entry, stop, target and timestamp remain readable.`;
+            details.append(p);
+          }
+          page.append(details);
+        });
+        const before = await shell.evaluate(n => n.scrollTop);
+        await shell.hover();
+        await page.mouse.wheel(0, height);
+        await expect.poll(() => shell.evaluate(n => n.scrollTop)).toBeGreaterThan(before);
+        await shell.evaluate(n => { n.scrollTop = n.scrollHeight; });
+        await expect(shell.getByTestId('long-readonly-details').locator('p').last()).toBeInViewport();
+        expect(await shell.evaluate(n => n.scrollWidth <= n.clientWidth)).toBe(true);
+        await shell.evaluate(n => { n.scrollTop = 0; });
+        await expect.poll(() => shell.evaluate(n => n.scrollTop)).toBe(0);
+      } finally { await fx?.close(); }
     });
   });
 }

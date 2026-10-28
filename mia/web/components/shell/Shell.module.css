@@ -3,7 +3,7 @@
    status panel (min mkt-h, never scrolls) over the Alert box. No footer. Phone (layout.json bp.phone.maxWidth = 779):
    header, then the index ticker, then the page; the Alert box is a bottom bar. */
 .root, .root:global(.viewport-layout) { display: grid; grid-template-columns: minmax(0, 1fr) var(--rail-w); grid-template-rows: minmax(0, 1fr);
-  height: 100dvh; min-height: 0; overflow: hidden; background: var(--bg); color: var(--text); }
+  height: 100dvh; min-height: 0; overflow: clip; background: var(--bg); color: var(--text); }
 
 /* T-1484: links and buttons take the one app-wide ring (app/globals.css; inside clipping boxes lib/ui-core/ui.css) */
 .content:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -45,16 +45,15 @@
 .pageMenuButton { display: none; }
 
 /* ---- page content (the page keeps its own body until its page ticket moves it onto the template) ---- */
-.appContent, .root :global(.app-content) { position: relative; min-height: 0; min-width: 0; height: auto !important; display: flex; flex-direction: column; overflow: hidden; }
+.appContent, .root :global(.app-content) { position: relative; min-height: 0; min-width: 0; height: auto !important; display: flex; flex-direction: column; overflow: clip; }
 .content { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
-/* T-2086: one vertical page scroller. Natural template tracks let long lists grow the
-   page instead of trapping wheel/touch movement in a clipped, viewport-height canvas. */
+/* T-2086: one vertical page scroller. The desktop canvas keeps its bounded card tracks, while
+   overflowing lists extend the page instead of trapping wheel/touch movement in a clipped canvas. */
 .content:has(:global(.ui-page)) { padding: 0 !important; overflow-x: hidden !important; overflow-y: auto !important; }
-.root .content:global(.content-wrap) > :global(main), .root .content:global(.content-wrap) > :global(div) { height: auto; min-height: 100%; overflow: visible; flex: none; }
-.content :global(.ui-page) { height: auto; min-height: 100%; overflow: visible; grid-template-rows: auto auto; align-content: start; }
-.content :global(.ui-page[data-kpis='none']) { grid-template-rows: auto; }
+.root .content:global(.content-wrap) > :global(main), .root .content:global(.content-wrap) > :global(div) { height: 100%; min-height: 0; overflow: visible; flex: none; }
+.content :global(.ui-page) { height: 100%; min-height: 0; overflow: visible; }
+.root .content:global(.content-wrap) :global(.ui-page) { flex: none; }
 .content :global(.ui-list) { overflow: visible; }
-.content :global(.ui-grid) { grid-template-rows: repeat(var(--grid-rows), minmax(min-content, 1fr)); }
 .root :global(.ui-drawer) { position: fixed; top: var(--shell-content-top, var(--top-h)); right: var(--shell-content-right, var(--rail-w));
   bottom: var(--shell-content-bottom, 0px); width: var(--shell-content-drawer-width, var(--drawer-w)); max-width: var(--shell-content-width, 100vw); }
 .root :global(.ui-drawer[data-size="wide"]) { width: var(--shell-content-drawer-wide-width, var(--drawer-w-wide)); }
@@ -159,6 +158,9 @@
 
 /* ---- phone (layout.json bp.phone.maxWidth = 779): header, index ticker, page, Alert bottom bar ---- */
 @media (max-width: 779px) {
+  .root .content:global(.content-wrap) > :global(main), .root .content:global(.content-wrap) > :global(div) { height: auto; min-height: 100%; }
+  .content :global(.ui-page) { height: auto; min-height: 100%; grid-template-rows: auto auto; align-content: start; }
+  .content :global(.ui-page[data-kpis='none']) { grid-template-rows: auto; }
   .root, .root:global(.viewport-layout) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; height: 100dvh; }
   .rail { order: -1; display: contents; }
   .main { grid-row: 1; grid-template-rows: calc(2 * var(--touch-target)) minmax(0, 1fr); }
