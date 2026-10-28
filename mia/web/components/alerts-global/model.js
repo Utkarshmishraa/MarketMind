@@ -5,7 +5,7 @@ import {ageLabel as sharedAgeLabel, clampAge, timestampAge} from '@/lib/ist-form
 import fx from './fx';
 import deskPoll from '@/lib/desk-logic/desk-poll.js';
 import {sessionPeriod} from '@/lib/poll-cadence';
-
+import {planServiceEffects} from './service-alerts';
 // The /monitor URLs: ./monitor-paths.js (the web app's one GET /monitor module).
 export const ACKS_PATH = '/api/orchestrator/alerts/acks';
 export const ACK_PATH = '/api/orchestrator/alerts/ack';
@@ -64,7 +64,12 @@ export function evaluate({monitor, now, fired = new Set(), acked = () => false, 
   const ctx = fxContext({monitor, now, fired, acked, prefs, soundReady});
   // T-911: the Desk checks come from the one alert service (monitor.alerts_derived), with the ids the desk uses
   const effects = fx.plan(fx.classify({now, alerts: monitor.alerts || [], active: monitor.active || [], day: fx.istDayOf(now), derived: monitor.alerts_derived}), ctx);
-  return {effects, ctx};
+  // T-2126: the watchdog's service alerts (all CRITICAL), planned by the same alerts-fx rules (./service-alerts); they
+  // join after the trade CRITICALs, so plan's most-severe-first order holds
+  const service = planServiceEffects(monitor, now, ctx);
+  if (!service.length) return {effects, ctx};
+  const crit = effects.filter((e) => e.severity === 'critical');
+  return {effects: [...crit, ...service, ...effects.filter((e) => e.severity !== 'critical')], ctx};
 }
 
 /** T-1181: the CRITICAL-tier alert ids of a /monitor payload (the Dashboard's count looks their acknowledgements up). */
