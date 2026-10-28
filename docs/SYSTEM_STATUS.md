@@ -117,6 +117,11 @@ Three kinds of item, one rule (`market_observability/page_timing.py judge`):
 - `page`: a page view's settled time, from the web app's beacon (`mia/web/lib/page-timing.js`, one `page_timing`
   event per view, service CLIENT): from the view's start until its last data read finished and none started for 1 s.
 - `read`: one `/api/*` or `/mia-backend/*` read as the browser saw it (PerformanceResourceTiming; path only).
+- Never an item (T-2110): the long-lived streams (`perf-budget.json capture.streams`, one rule read by
+  `mia/web/lib/stream-paths.cjs` and `page_timing.is_stream_path`: the price stream, the decisions event stream, any
+  EventSource or `text/event-stream` answer). They are not reads and do not keep a page loading; the answer's
+  `streams` list is their connection health (`opened`, `no_event`, `errors`, `first_event_p50_ms` / `first_event_p95_ms`,
+  time from opening to the first event), information only, never judged against a read budget.
 - `api`: one service route as the service answered it (the existing `http_request` rows: route template, caller class,
   sample weight). GET/HEAD only; streams, answers tagged as an expected unavailable state (Kite logged out, market
   closed) and `/health` probes are left out. Sampled fast rows weigh 1 / rate.

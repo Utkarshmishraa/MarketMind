@@ -7,6 +7,8 @@
 // text), a Desk list row or the drawn chart, in the page or its Desk frame.
 const QUIET_MS = 500;
 const CAP_MS = 15000;
+// T-2110: the one stream rule, shared with the in-app beacon (mia/web/lib/page-timing.js)
+const {isStreamPath} = require('../mia/web/lib/stream-paths.cjs');
 
 /** A long-lived stream: an EventSource or WebSocket, or one of the app's SSE URLs read with fetch (the price stream,
  * the decisions event stream). /api/shell/stream is NOT one: a plain GET of the WebSocket's health that ends. */
@@ -14,8 +16,9 @@ function isStream(request) {
   let type = '';
   try { type = request.resourceType(); } catch { /* a fake request in tests */ }
   if (type === 'eventsource' || type === 'websocket') return true;
-  const url = String(request.url());
-  return /\/prices\/stream(\?|$)/.test(url) || /\/api\/orchestrator\/events(\?|$)/.test(url);
+  let path = '';
+  try { path = new URL(String(request.url())).pathname; } catch { return false; }
+  return isStreamPath(path);
 }
 
 /** Start tracking a page's requests at once (before goto). wait() resolves {settledMs, timedOut, busy, streams}.

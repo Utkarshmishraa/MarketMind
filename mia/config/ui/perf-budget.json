@@ -65,6 +65,11 @@
     "minSamples": 3,
     "incidentMinSamples": 5,
     "apiMinSamples": 20,
-    "apiIncidentMinSamples": 20
+    "apiIncidentMinSamples": 20,
+    "streams": {
+      "_about": "T-2110 (live 28 Oct: 'Stream read takes 15.4 s (budget 500 ms)', 'Charts takes 60.6 s to finish'): the long-lived streams, the ONE rule (mia/web/lib/stream-paths.cjs for the beacon and the smoke/probe, market_observability.page_timing for GET /api/operations/slow). A request whose path ends with one of pathSuffixes (the price stream behind /mia-backend/server, the decisions event stream behind /mia-backend/orchestrator: mia/web/lib/front-door-routes.json proxies), an EventSource / WebSocket, or an answer of contentType is a stream: never a read, never part of a page's settled time; reported as connection health (time to first event).",
+      "pathSuffixes": ["/zerodha/prices/stream", "/api/orchestrator/events"],
+      "contentType": "text/event-stream"
+    }
   }
 }

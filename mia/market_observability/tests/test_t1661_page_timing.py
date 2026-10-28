@@ -144,3 +144,22 @@ def test_the_real_budget_file_has_the_capture_section():
     assert capture["enabled"] is True and capture["routes"]["/market-insight"] == "options"
     assert capture["defaults"]["readMs"] > 0 and capture["defaults"]["settledMs"] > 0 and capture["apiReads"]
     assert capture["apiP95Ms"]["decisions"] > 0 and capture["windowHours"] <= pt.MAX_DAYS * 24
+
+
+def test_t2110_a_stream_is_never_a_slow_read_and_is_reported_as_connection_health():
+    # live 28 Oct: "Stream read takes 15.4 s (budget 500 ms)", "Charts takes ... slowest read: Stream 15.4 s". Rows the
+    # old beacon logged carry the price stream as a read; the one rule (capture.streams, perf-budget.json) drops it.
+    capture = {**CAPTURE, "streams": pt.load_capture()["streams"]}
+    stream = "/mia-backend/server/zerodha/prices/stream"
+    rows = [view(m, "/chart", 2600, [(stream, 15400), ("/api/market-insight/market/indices", 900)]) for m in (1, 3, 5, 7, 9)]
+    rows[0]["streams"] = [{"path": stream, "first_event_ms": 40, "errors": 0}]
+    rows[1]["streams"] = [{"path": stream, "first_event_ms": None, "errors": 2}]
+    model = pt.slow_model(rows, capture, NOW)
+    assert by_id(model, "read", stream) is None
+    assert by_id(model, "read", "/api/market-insight/market/indices")["p95_ms"] == 900
+    assert by_id(model, "page", "/chart")["slowest_read"]["label"] == "Indices"
+    assert all("Stream" not in i["text"] for i in model["items"])
+    assert model["streams"] == [{"id": stream, "label": "Stream", "opened": 2, "no_event": 1, "errors": 2,
+                                 "first_event_p50_ms": 40.0, "first_event_p95_ms": 40.0}]
+    assert pt.is_stream_path("/mia-backend/orchestrator/api/orchestrator/events?x=1", capture)
+    assert not pt.is_stream_path("/api/shell/stream", capture)
