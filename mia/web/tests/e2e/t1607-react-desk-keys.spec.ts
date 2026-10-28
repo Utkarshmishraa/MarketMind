@@ -34,7 +34,7 @@ test('keys: j / k walk the sections, g then 1-4 jumps to a section (a folded one
   // g then 4 = Finished (T-2111: the last of four lanes), folded by default: it opens (in both the Options and Stocks
   // sections) and its first row is selected
   for (const [n, id] of [['4', 'done']] as const) {
-    const lanes = page.locator(`[data-testid="desk-list"] [data-asset] > section[data-lane="${id}"]`);
+    const lanes = page.locator(`[data-testid="desk-list"] [data-asset] section[data-lane="${id}"]`);
     await expect(lanes).toHaveCount(2);
     for (const l of await lanes.all()) await expect(l).toHaveAttribute('data-folded', 'true');
     await page.locator('body').press('g'); await page.locator('body').press(n);

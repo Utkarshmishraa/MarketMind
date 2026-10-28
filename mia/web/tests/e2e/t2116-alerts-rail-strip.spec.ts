@@ -29,6 +29,13 @@ for (const [w, h] of SIZES) {
     // a waiting critical is never hidden by the closed rail
     await expect(page.getByTestId('critical-notice')).toBeVisible();
     await expect(page.getByTestId('critical-notice')).toContainText('Critical alert');
+    // T-2160: it lies over the Market strip, never over the page (over the page top it blocked drawer heads and card titles)
+    const over = await page.evaluate(() => {
+      const n = document.querySelector('[data-testid="critical-notice"]')!.getBoundingClientRect();
+      const box = document.querySelector('.app-content')!.getBoundingClientRect();
+      return {noticeBottom: n.bottom, pageTop: box.top};
+    });
+    expect(over.noticeBottom, 'the notice ends where the page starts').toBeLessThanOrEqual(over.pageTop + 1);
 
     // the strip: directly under the header, the full content width, thin; nothing of it in the rail
     const f = await page.evaluate(() => {

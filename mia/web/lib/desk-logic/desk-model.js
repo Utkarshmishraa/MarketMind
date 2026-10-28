@@ -11,7 +11,7 @@
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-1655: the Desk list's row model (buildDesk and everything it uses) lives in desk-rows.js, shared with the Charts list
   const R = require('./desk-rows.js');
-  const {stamp, SETTINGS, LANES, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, tierOfAlert, RETIRED_ALERT_TYPES,
+  const {stamp, SETTINGS, LANES, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, tierOfAlert, RETIRED_ALERT_TYPES,
     SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, signedNum, rText, premiumFacts,
     hardToExitLine, levelsOfItem, displayName, istClock, phaseOf, expiryFacts, positionLevels, LEVELS_UNAVAILABLE, positionPriceWord,
     PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, watchingRows, entryWaitRows,
@@ -19,9 +19,6 @@
     INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, VERDICT_WORDS,
     familyEvidence, joinBacktestFamilies, joinSharedFacts, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,
     productTag, HHMM_RE, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow} = R;
-  // T-1348 (owner 22 Oct ~15:00: "redo the entire desk left section"): ONE list, in LANES order, on every layout; the footer
-  // sections fold (folded by default). T-2111: Finished is the one footer section (Take with care is gone).
-  const FOLDABLE_LANES = Object.freeze(['done']);
   // T-1601: a section's empty line, one text for its list and its KPI drawer on both Desks
   const laneEmpty = id => (LANES.find(l => l.id === id) || {}).empty || '';
   // The display order of the sections, which is also the j / k order and the "g then 1-4" numbering
@@ -1123,9 +1120,13 @@
     const answers = plain && plain.answers.length ? plain.answers : [];
     // T-2085: alert urgency stays intact; a position also has a visible trade state.
     // Use only the Tracker's verdict / R and stamped alerts, never a new threshold.
+    // T-2085 live check 29 Oct (a +1.12 R card and a near-stop card stayed grey): the tone reaches every My trades row from
+    // the facts it already has: at or through the stop (critical tier, past SL, bad verdict) red; near the stop (STOP NEAR,
+    // care verdict, or the row's own near-stop distance mark, distTone below) orange; in profit or T1 hit green. A stale
+    // or unknown price is never painted (T-2085): it stays grey and says STALE.
     const positionTone = row.kind !== 'position' || row.stale ? ''
-      : row.tier === 'critical' || row.src?.verdict?.tone === 'bad' ? 'crit'
-      : row.chip?.text === 'STOP NEAR' || row.src?.verdict?.tone === 'care' ? 'act'
+      : row.tier === 'critical' || row.pastSl || row.src?.verdict?.tone === 'bad' ? 'crit'
+      : row.chip?.text === 'STOP NEAR' || row.src?.verdict?.tone === 'care' || (typeof row.distPct === 'number' && row.distPct <= 0.5) ? 'act'
       : row.chip?.text === 'T1 HIT' || row.src?.verdict?.tone === 'good' || row.metricTone === 'up' ? 'ok' : '';
     return {
       weak, line2, subTitle: row.sub || line2, dist: row.dist || '',
@@ -1272,7 +1273,7 @@
     // lib/personal-trades.js) took the sixth place of "Finished", whose exits and ended ideas are the list's Finished section
     return k;
   }
-  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionLevels, positionPriceWord, isLastStreamTrade, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, laneEmpty, SECTION_OF, sectionOf, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, viewRows, assetSections: R.assetSections, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
+  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionLevels, positionPriceWord, isLastStreamTrade, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, laneEmpty, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, ideaStage, endedCounts, laneOrder, lanesInOrder, viewRows, assetSections: R.assetSections, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
     unitOf, instrumentOf, plainOf, PLAIN_TONE, glossaryText, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, dayLine,
     levelsOfItem, displayName, phaseOf, expiryFacts, decidedEntriesToday, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,

@@ -32,10 +32,10 @@
 .ui-kpi { box-sizing: border-box; height: var(--kpi-h); min-width: 0; margin: 0; border: 1px solid var(--line); border-left: 3px solid var(--info);
   border-radius: var(--radius); background: var(--panel); color: var(--text); padding: 6px 10px; display: grid;
   grid-template-rows: 16px 26px; row-gap: 4px; text-align: left; font: inherit; cursor: pointer; }
-.ui-kpi:focus-visible, .ui-card-title:focus-visible, .ui-card-more:focus-visible, .ui-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.ui-kpi:focus-visible, .ui-card-title:focus-visible, .ui-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 /* T-1484 (WCAG 2.4.7): the KPI strip, the list column and the cards clip their content, which hid a ring drawn outside the
    focused control; inside them the ring is drawn inside the control's own box, so it is always seen */
-.ui-kpis :focus-visible, .ui-list :focus-visible, .ui-card :focus-visible, .ui-card-body:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.ui-kpis :focus-visible, .ui-list :focus-visible, .ui-card :focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .ui-kpi-l1, .ui-kpi-l2 { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; white-space: nowrap; min-width: 0; }
 /* T-1667 (851 px: "50 % won" squeezed to 0 px): the change words never shrink; when they do not fit beside the number
    they wrap to a second line that is clipped, so they show in full or not at all (the card's title keeps them) */
@@ -74,14 +74,16 @@
 .ui-tone[data-tone="dec"] { color: var(--dec); }
 .ui-tone[data-tone="info"] { color: var(--muted); }
 
-/* ---- card grid (section 3.3): cols x rows equal half-height rows that fill the grid area; placement from layoutCards ---- */
-/* T-1643: --card-min-w = the narrowest card the grid draws (CardGrid fits its columns to it: lib/ui-core/breakpoint.js
-   fitCols), so a card title of about 22 characters ("To approve on the Desk") and "more" share its head on one line.
-   T-1667: its value is mia/config/ui/layout.json cardMinW (generated into ui-tokens.css by scripts/ui_tokens.py). */
-.ui-grid { flex: 1; min-height: 0; min-width: 0; display: grid; gap: var(--gap); grid-template-columns: repeat(var(--cols, var(--cols-full)), minmax(0, 1fr));
-  grid-template-rows: repeat(var(--grid-rows), minmax(0, 1fr)); }
+/* ---- card grid (section 3.3, T-2115 owner 28-29 Oct): a masonry of one-pixel rows. CardGrid gives each card the rows of
+   its own measured height plus the gap (grid-row-end: span n), so a card is exactly as tall as its content: no stretch,
+   no equal-height rows, align-self start; the next card in a column sits one gap below it. Columns: --cols (CardGrid).
+   T-1643: --card-min-w = the narrowest card the grid draws (CardGrid fits its columns to it: breakpoint.js fitCols);
+   its value is mia/config/ui/layout.json cardMinW (generated into ui-tokens.css by scripts/ui_tokens.py). ---- */
+.ui-grid { flex: none; min-width: 0; display: grid; column-gap: var(--gap); row-gap: 0; grid-template-columns: repeat(var(--cols, var(--cols-full)), minmax(0, 1fr));
+  grid-auto-rows: 1px; grid-auto-flow: row dense; align-items: start; }
 .ui-card { box-sizing: border-box; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text);
-  display: flex; flex-direction: column; overflow: hidden; min-height: 0; min-width: 0; margin: 0; }
+  display: flex; flex-direction: column; min-width: 0; margin: 0; align-self: start; }
+.ui-grid-tools { display: flex; justify-content: flex-end; flex: none; }
 .ui-card-head { display: flex; gap: 6px; align-items: center; padding: 6px 10px 2px; white-space: nowrap; min-width: 0; flex: none; }
 .ui-card-title { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: var(--f14); font-weight: 700;
   overflow: hidden; text-overflow: ellipsis; min-width: 0; text-align: left; cursor: pointer; }
@@ -102,24 +104,29 @@
 .ui-card-head > .ui-card-right { flex: 0 1 auto; min-width: 0; justify-content: flex-end; }
 .ui-card-right > .ui-chip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-card-right > :not(.ui-chip) { flex: none; }
-.ui-card-body { position: relative; padding: 2px 10px 6px; font-size: var(--f14); overflow: hidden; flex: 1; min-height: 0; scrollbar-width: thin; }
-/* T-1513: the one no-inner-scroll rule (lib/ui-core/card-scroll.js) for web and Desk: a collapsed card never scrolls inside;
-   only a list card of the config (layout.json listCards) does, and a box a component makes scroll inside a collapsed card
-   (marked data-noscroll by clipCard) is clipped here; !important so no component stylesheet can opt out */
-.ui-card[data-scroll="list"] .ui-card-body { overflow: auto; }
-[data-scroll="clip"][data-noscroll], [data-scroll="clip"] [data-noscroll] { overflow-y: hidden !important; }
-/* a card that cuts content fades its last line (absolute: appears after the first paint without moving anything) and
-   shows "more" (Show details: the drawer) in its header, never taller than the title line, so nothing below moves (CLS 0) */
-.ui-card[data-clipped] .ui-card-body::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 20px;
-  background: linear-gradient(to bottom, transparent, var(--panel)); pointer-events: none; }
-.ui-card-right .ui-btn[data-card-details] { line-height: 16px; }
-.ui-card-foot { padding: 0 10px 6px; font-size: var(--f12); color: var(--faint); display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; flex: none; }
+.ui-card-body { position: relative; padding: 2px 10px 6px; font-size: var(--f14); min-width: 0; overflow-wrap: anywhere; }
+.ui-card-foot { padding: 0 10px 6px; font-size: var(--f12); color: var(--faint); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; min-width: 0; overflow-wrap: anywhere; flex: none; }   /* T-2141: wraps (a card is as tall as its content), never wider than the card */
 .ui-card[data-state="stale"] .ui-card-title { color: var(--muted); }
 .ui-card[data-state="stale"] .ui-card-body { color: var(--faint); }
 .ui-card[data-state="na"] .ui-card-body { color: var(--muted); font-size: var(--f12); }
-.ui-card-more { align-items: center; justify-content: center; border-style: dashed; color: var(--muted); cursor: pointer; font: inherit; text-align: center; padding: 6px 10px; }
-.ui-card-more-title { font-size: var(--f16); color: var(--text); }
-.ui-card-more-list { font-size: var(--f12); color: var(--muted); overflow: hidden; }
+/* T-2114: the one fold control (FoldHead for lanes and list sections, the card's fold button) and its folded summary;
+   T-2115: a card's drag grip (wide screens). Touch screens get the shared --tap-min floor from the rule below. */
+.ui-fold-head { display: flex; align-items: baseline; gap: var(--space); width: 100%; margin: 0; padding: 2px 0; border: 0; background: none;
+  color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.ui-fold-btn, .ui-card-grip { flex: none; display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin: 0; padding: 0; border: 0;
+  border-radius: var(--r-control); background: none; color: var(--muted); font: inherit; font-size: var(--f12); line-height: 1; cursor: pointer; }
+.ui-card-grip { cursor: grab; touch-action: none; }
+.ui-grid[data-dragging] .ui-card-grip { cursor: grabbing; }
+.ui-card[data-drop] { outline: 2px dashed var(--focus); outline-offset: -2px; }
+.ui-fold-mark { flex: none; width: 1em; color: var(--muted); }
+/* the marks are drawn here, so a header's text is only its title and count */
+.ui-fold-mark::before, .ui-fold-btn::before { content: '\25BE'; }
+[aria-expanded="false"] > .ui-fold-mark::before, .ui-fold-btn[aria-expanded="false"]::before { content: '\25B8'; }
+.ui-card-grip::before { content: '\283F'; }
+.ui-fold-sum { font-size: var(--f12); font-weight: 400; color: var(--muted); white-space: nowrap; text-transform: none; letter-spacing: 0; }
+.ui-fold-head:hover, .ui-fold-btn:hover, .ui-card-grip:hover { color: var(--text); }
+.ui-fold-head:focus-visible, .ui-fold-btn:focus-visible, .ui-card-grip:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.ui-card[data-folded] .ui-card-head { padding-bottom: 6px; }
 .ui-btn { border: 1px solid var(--line); background: var(--panel2); color: var(--muted); border-radius: var(--r-control); font: inherit; font-size: var(--f12);
   line-height: 18px; padding: 0 6px; cursor: pointer; white-space: nowrap; }
 .ui-btn:hover { color: var(--text); border-color: var(--lineStrong); }
@@ -195,7 +202,7 @@
 }
 
 /* ---- phone (layout.json bp.phone.maxWidth = 779): KPIs scroll sideways, cards stack at their natural height ---- */
-@media (max-width: 779px) {
+@media (max-width: 779px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   /* the rows keep their natural height: stretched auto rows grew the KPI strip while the cards loaded (T-452 CLS 0.13) */
   /* T-1727 (T-1481): the page grows down (overflow-y visible) but clips sideways: the closed drawer waits off screen to the
      right (translateX), and clip (not hidden) is no scroll container, so a focus move never pans the page. One rule for every
@@ -212,16 +219,9 @@
   .ui-page .ui-kpis .ui-kpi-l2 { height: auto; overflow: visible; }
   .ui-content, .ui-content[data-list] { grid-template-columns: minmax(0, 1fr); }
   .ui-list { border-right: 0; padding-right: 0; overflow: visible; }
-  .ui-grid { display: flex; flex-direction: column; }
-  .ui-grid > .ui-card { flex: none; min-height: 120px; }
   .ui-drawer { width: 100%; }
 }
 
-/* T-1445: the quiet "Updated HH:MM" in the header, beside the page's tabs */
-/* a card that overflows by a few pixels only: tighter padding instead of a scrollbar (CardGrid TIGHT_PX) */
-.ui-card[data-tight] .ui-card-head { padding-top: 3px; }
-.ui-card[data-tight] .ui-card-body { padding-top: 0; padding-bottom: 0; }
-.ui-card[data-tight] .ui-card-foot { padding-bottom: 2px; }
 /* T-1512: fact rows (lib/ui-core/fact-format.js): label | value in the normal font, aligned columns, tabular figures;
    the KPI drawer (web KpiStrip and Desk ui-kpi.js) and card drawers that list facts (components/ui/FactRows) */
 .ui-facts { display: grid; margin: 8px 0 0; min-width: 0; }

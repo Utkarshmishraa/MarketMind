@@ -65,7 +65,7 @@ export default function ResearchWorkspace() {
   }
 
   const cards = [
-    {id: 'run', title: 'Run a backtest', w: 2, h: 2, chip: <span className="ui-chip" data-tone="info">Historical simulation</span>, body: <div className={styles.workspace}>
+    {id: 'run', title: 'Run a backtest', w: 2, chip: <span className="ui-chip" data-tone="info">Historical simulation</span>, body: <div className={styles.workspace}>
           <form aria-label="Run a backtest" onSubmit={handleRun} className={styles.block}>
             <fieldset disabled={running || opening !== null}>
               <div className={styles.fields}>
@@ -94,7 +94,7 @@ export default function ResearchWorkspace() {
             <details className={styles.details}><summary>Run settings</summary><pre>{shown.settings}</pre></details>
           </section>}
     </div>},
-    {id: 'saved', title: 'Saved runs', h: 2, body: <div className={styles.workspace}>
+    {id: 'saved', title: 'Saved runs', body: <div className={styles.workspace}>
           <section aria-label="Saved runs" className={styles.block}>
             <div className={styles.row}><span className={styles.hint}>Daily engine runs of the typed symbol</span><button type="button" disabled={historyLoading || running} onClick={() => history.refetch()}>Refresh runs</button></div>
             <label className={styles.limit}>History limit<input type="number" min="1" max="100" value={limit} disabled={running} onChange={event => setLimit(Math.min(100, Math.max(1, Number(event.target.value) || 10)))} /></label>
@@ -112,7 +112,7 @@ export default function ResearchWorkspace() {
           </section>
     </div>},
     {id: 'replay', title: 'Test a day', body: <TestDayCard />},
-    {id: 'mine', title: 'My strategies', h: 2, chip: <span className="ui-chip" data-tone="info">RESEARCH / USER</span>, body: <MyStrategies />},
+    {id: 'mine', title: 'My strategies', chip: <span className="ui-chip" data-tone="info">RESEARCH / USER</span>, body: <MyStrategies />},
   ];
   return <main className={own.screen} data-page="backtest-run">
     <h1 className="ui-sr">Backtest · Run a test</h1>

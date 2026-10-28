@@ -84,9 +84,8 @@ async function mockBackend(page: import('@playwright/test').Page, {refuse = fals
 async function openTab(page: import('@playwright/test').Page) {
   // T-1403 P6: My strategies is a card of Backtest › Run a test (the results tabs became header tabs)
   await page.goto('/backtesting?tab=run');
-  // on a phone the grid shows four rows and the rest sits behind "More (n)" (layoutCards), which opens the drawer
-  await expect(page.locator('[data-card="mine"], [data-card="more"]').first()).toBeVisible({timeout: 30_000});
-  if (!(await page.locator('[data-card="mine"]').count())) await page.locator('[data-card="more"]').click();
+  // T-2115: every card is drawn (the phone stacks them all)
+  await expect(page.locator('[data-card="mine"]')).toBeVisible({timeout: 30_000});
   return page.getByTestId('my-strategies');
 }
 

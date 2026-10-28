@@ -17,6 +17,9 @@ import {istDateWeekday} from '@/lib/ist-format';
 import {useTestMode} from '@/hooks/useTestMode';
 import {usePersonalActions, usePersonalTrades} from '@/hooks/usePersonalTrades';
 import {PageLayout, useGridCols} from '@/components/ui';
+import FoldHead from '@/components/ui/FoldHead';
+import {useFold} from '@/components/ui/use-viewer-prefs';
+import {newestTime} from '@/lib/ui-core/viewer-prefs.js';
 import {useDismiss} from '@/components/ui/Popover';
 import {readLearn} from '@/components/shell/teaching';
 import {useNow} from '../ui/use-now';
@@ -128,11 +131,19 @@ function Row({row, ctx, selected, onSelect, viewed}) {
   </button>;
 }
 
+// T-2114 (owner 28-29 Oct): every list section folds (the shared FoldHead), remembered per viewer (scope "trades", the
+// section's testid); folded it shows its count and the newest trade's time (opened, or closed for a closed one)
+const rowTime = row => row.p?.exit_at || row.p?.closed_at || row.p?.opened_at || row.p?.entry_at || null;
 function Section({title, rows, ctx, selectedId, onSelect, viewed, testid, empty}) {
-  return <div role="group" aria-label={title} data-testid={testid}>
-    <div className={styles.sec}><span>{title}</span><span className={styles.num}>{rows.length}</span></div>
-    {rows.map(row => <Row key={row.id} row={row} ctx={ctx} selected={selectedId === row.id} onSelect={onSelect} viewed={viewed} />)}
-    {!rows.length && empty ? <p className={styles.empty}>{empty}</p> : null}
+  const [open, toggle] = useFold('trades', testid, true);
+  return <div role="group" aria-label={title} data-testid={testid} data-folded={open ? undefined : true}>
+    <FoldHead open={open} onToggle={toggle} className={styles.sec} controls={`${testid}-rows`} count={rows.length} newest={open ? null : newestTime(rows.map(rowTime))}>
+      <span>{title}</span>{open ? <span className={styles.num}>{rows.length}</span> : null}
+    </FoldHead>
+    {open ? <div id={`${testid}-rows`}>
+      {rows.map(row => <Row key={row.id} row={row} ctx={ctx} selected={selectedId === row.id} onSelect={onSelect} viewed={viewed} />)}
+      {!rows.length && empty ? <p className={styles.empty}>{empty}</p> : null}
+    </div> : null}
   </div>;
 }
 

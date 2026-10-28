@@ -22,6 +22,13 @@ describe('T-2085 position dots and figures use the Desk legend', () => {
     expect(view('STOP_NEAR').positionTone).toBe('act');
     expect(view('STOP_HIT').positionTone).toBe('crit');
   });
+  it('live check 29 Oct: a card through its stop is red and one at its near-stop distance mark is orange, without an alert', () => {
+    const row = M.buildDesk({monitor: {view: 'desk', config: {}, active: [position], alerts: [], waiting: [], queue: {}}, ideas: [], history: []}, {now})
+      .rows.find(r => r.kind === 'position');
+    expect(M.rowView({...row, pastSl: true}, null, false).positionTone).toBe('crit');
+    expect(M.rowView({...row, distPct: 0.3}, null, false).positionTone).toBe('act');
+    expect(M.rowView({...row, distPct: 3}, null, false).positionTone).toBe(M.rowView(row, null, false).positionTone);
+  });
   it('does not paint stale or unknown performance green', () => {
     expect(view(null, {quote_stale: true}).positionTone).toBe('');
     expect(view(null, {r_multiple_now: null}).positionTone).toBe('');

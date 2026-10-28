@@ -66,8 +66,8 @@ describe('T-2124 Data collection card', () => {
     for (const phase of ['preopen', 'session', 'closed']) expect(ORDER.system[phase]).toContain('data');
   });
 
-  // T-2153: System shows at most LAYOUT.maxCards cards; placed before the service cards, a healthy (information) Data
-  // collection card took a slot and sent the Trades service card under More (t1286). It comes after the seven service
+  // T-2153: placed before the service cards, a healthy (information) Data collection card sent the Trades service card
+  // under More (t1286; T-2115 retired the More card, the order stays: services first). It comes after the seven service
   // cards; an act-now verdict still moves it ahead by urgency.
   it('comes after every service card, so a healthy Data collection never pushes a service card under More', () => {
     for (const phase of ['preopen', 'session', 'closed']) {

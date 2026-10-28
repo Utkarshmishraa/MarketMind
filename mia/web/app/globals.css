@@ -30,10 +30,20 @@
   --font-sans: 'IBM Plex Sans', system-ui, sans-serif; --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 }
 
-/* Fixed workspace canvas; long tables/details scroll within bounded panels. */
+/* T-2141 (owner 29 Oct: "vertical and horizontal scroll bars are visible all across the application"; the standard
+   dashboard app shell): the document never scrolls (html/body 100dvh, overflow hidden); the header, the index strip and
+   the menus stay put, and ONE main content container (.content-wrap, the shell's content box) is the only vertical
+   scroll area of every page: down only, its scroll kept inside it (overscroll contain), a thin bar shown while the
+   pointer is over it. Page layout boxes (main, the page frame, the section deck, the template page) never scroll on
+   their own; only bounded areas do (a chart canvas, a long table's own box, the alerts rail, the drawer). Root cause of
+   the stray bars: the legacy rule `.viewport-layout .content-wrap { overflow:hidden }` outranked the shell's scroller,
+   so each page's own main / section panel / list became a scroller of its own. Guard: tests/e2e/t2141-one-page-scroll. */
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .viewport-layout { position:relative; height:100dvh; min-height:0; overflow:hidden; }
 .viewport-layout .app-content { min-width:0; min-height:0; height:100dvh; display:flex; flex-direction:column; }
-.viewport-layout .content-wrap { flex:1; min-height:0; padding:12px; overflow:auto; scrollbar-width:thin; }
+.viewport-layout .content-wrap { flex:1; min-height:0; padding:12px; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin;
+  scrollbar-color:transparent transparent; padding-bottom:max(12px, env(safe-area-inset-bottom)); }
+.viewport-layout .content-wrap:hover, .viewport-layout .content-wrap:focus-within { scrollbar-color:var(--border-strong) transparent; }
 .viewport-layout .container { padding:8px; max-width:none; }
 .viewport-layout .signal-dashboard { height:100%; display:flex; flex-direction:column; overflow:hidden; }
 .viewport-layout .signal-dashboard-header { margin-bottom:8px; flex-shrink:0; }
@@ -51,13 +61,12 @@
 .research-segments { display:inline-flex; gap:6px; margin-left:6px; padding-left:12px; border-left:1px solid var(--border-strong); }
 .card-guide { display:flex; justify-content:flex-end; margin-top:6px; }
 
-.viewport-layout .content-wrap { overflow:hidden; }
-.viewport-layout .content-wrap>main,.viewport-layout .content-wrap>div { position:relative; height:100%; min-height:0; overflow-x:hidden; overflow-y:auto; }   /* 8 Oct: pages without their own scroll area (v2 pages) scroll here; pages that fill 100% keep their inner scroll. T-1727 (T-1481): down only, never sideways: a closed drawer waiting off screen to the right (translateX) made this box pan sideways at 390 px on every page */
-.viewport-layout .framed-workspace { display:flex; flex-direction:column; overflow:hidden; }
+.viewport-layout .content-wrap>main,.viewport-layout .content-wrap>div { position:relative; min-height:100%; overflow:visible; }   /* 8 Oct: pages without their own scroll area (v2 pages) scroll here; pages that fill 100% keep their inner scroll. T-1727 (T-1481): down only, never sideways: a closed drawer waiting off screen to the right (translateX) made this box pan sideways at 390 px on every page */
+.viewport-layout .framed-workspace { display:flex; flex-direction:column; }
 .viewport-layout .framed-workspace>.page-head { flex-shrink:0; margin-bottom:10px; }
-.viewport-layout .framed-workspace>div { flex:1; min-height:0; overflow:hidden; }
-.section-deck { display:flex; flex-direction:column; flex:1; min-height:0; overflow:hidden; }
-.section-deck-panel { flex:1; min-height:0; overflow:auto; padding:6px 2px; }
+.viewport-layout .framed-workspace>div { flex:1; min-width:0; }
+.section-deck { display:flex; flex-direction:column; flex:1; min-width:0; }
+.section-deck-panel { flex:1; min-width:0; padding:6px 2px; }
 .section-deck-wrapper { display:flex!important; flex-direction:column; }
 .section-deck-panel>[hidden] { display:none!important; }
 .viewport-layout .page-subtitle { display:none; }

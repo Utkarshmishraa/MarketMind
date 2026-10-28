@@ -45,8 +45,8 @@ test('T-2111: a hard-to-exit card is Watch only with its liquidity reason: HARD 
 });
 
 test('T-2111 lanes: My trades, Ready to take, Watch only, then the folded Finished (Take with care and Waiting for entry price are gone)', () => {
-  assert.deepEqual([...M.FOLDABLE_LANES], ['done']);
   assert.deepEqual([...M.FOLDED_BY_DEFAULT], ['done']);
+  assert.deepEqual([...M.FOLDED_ON_PHONE], ['watch', 'done'], 'T-2114: on a phone Watch only is folded too');
   assert.deepEqual(M.LANES.map(l => [l.id, l.title]), [['active', 'My trades'], ['decide', 'Ready to take'], ['watch', 'Watch only'], ['done', 'Finished']]);
   assert.deepEqual(M.LANES.filter(l => l.footer).map(l => l.id), ['done']);
 });

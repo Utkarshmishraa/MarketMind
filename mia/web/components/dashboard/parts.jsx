@@ -25,8 +25,11 @@ export function GlossaryBody() {
 
 // ── an index's day: the line through the day (T-1536: its end dot and last five-minute close), the range bar with
 // its key, low / high / previous close; never the live price (the Market panel has it) ──────────────────────────────
-export function RangeBar({low, high, last, previous, open}) {
+export function RangeBar({low, high, last, previous, open, reading = false}) {
   const ok = [low, high, last].every(isNum) && Number(high) > Number(low);
+  // T-584 / T-2115: while the feed is read, the empty bar keeps its key line, so the card is already its final height
+  if (reading) return <><span className={styles.range} aria-label="Day range: reading" data-viz />
+    <small className={styles.rangeKey} aria-hidden="true"><span>low</span><span className={styles.rangeKeyMarks}>now</span><span>high</span></small></>;
   if (!ok) return <span className={styles.range} aria-label="Day range unavailable" data-testid="index-range" data-viz />;
   const pos = v => `${Math.min(100, Math.max(0, ((Number(v) - Number(low)) / (Number(high) - Number(low))) * 100))}%`;
   const inside = v => isNum(v) && Number(v) >= Number(low) && Number(v) <= Number(high);
@@ -48,7 +51,10 @@ export function RangeBar({low, high, last, previous, open}) {
   </>);
 }
 
-export function IndexToday({row, phase, spark, can, selected, onSelect}) {
+// T-584 / T-2115: `reading` draws the same lines (spark, range, levels, open line) with dashes and the reading state, so
+// the card is already its final height while the index feed is read (cards are as tall as their content: no layout shift)
+export function IndexToday({row, phase, spark, can, selected, onSelect, reading = false}) {
+  if (reading) row = {symbol: '', provider: null};
   if (!row) return <p className="ui-state">Not in the index feed.</p>;
   const fo = fromOpen(row, phase);
   const name = indexName(row);
@@ -61,13 +67,19 @@ export function IndexToday({row, phase, spark, can, selected, onSelect}) {
         Close {price(row.last)} · <span data-dir={dir(row.change)}>{signedPts(row.change)} ({signedPct(row.percent_change)})</span>
         {' '}<span className={styles.dim} data-testid="index-change-basis">vs previous close</span></p> : null}
       <IndexDayLine symbol={row.symbol} closes={spark} previous={row.previous_close} className={styles.spark} />
-      <RangeBar low={row.low} high={row.high} last={row.last} previous={row.previous_close} open={row.open} />
-      <p className={`${styles.line} ${styles.num}`} data-testid="index-levels">
+      <RangeBar low={row.low} high={row.high} last={row.last} previous={row.previous_close} open={row.open} reading={reading} />
+      <p className={`${styles.line} ${styles.num} ${styles.twoLines}`} data-testid="index-levels">
         Low {rangeAvailable ? price(row.low) : '—'} · High {rangeAvailable ? price(row.high) : '—'} · previous close {price(row.previous_close)}</p>
-      <p className={`${styles.line} ${styles.num}`}>
-        {fo ? <span data-dir={dir(fo.pts)} title="Now against today's open">from the open {signedPts(fo.pts)} ({signedPct(fo.pct)})</span> : <span className={styles.dim}>from the open: after trading opens</span>}
+      <p className={`${styles.line} ${styles.num} ${styles.openLine}`}>
+        {/* T-2115: the levels and the move keep two lines of room and the button its own line, the same in the reading
+            skeleton, so the card is its final height before the numbers land (CLS 0 at every card width) */}
+        {reading ? <span className={`${styles.dim} ${styles.openText}`} role="status" aria-label="Loading indices">Reading the index feed…</span>
+          : fo ? <span className={styles.openText} data-dir={dir(fo.pts)} title="Now against today's open">from the open {signedPts(fo.pts)} ({signedPct(fo.pct)})</span>
+            : <span className={`${styles.dim} ${styles.openText}`}>from the open: after trading opens</span>}
         {can ? <button type="button" className="ui-btn" aria-pressed={selected} onClick={() => onSelect(row.provider)} title={`Load the ${name} companies in the heatmap`}>
           {selected ? 'in the heatmap' : 'show its companies'}</button> : null}
+        {/* the reading skeleton keeps the button's room (unseen, not a control), so the line wraps as it will */}
+        {reading ? <span className={`ui-btn ${styles.reserve}`} aria-hidden="true">show its companies</span> : null}
       </p>
     </div>
   );

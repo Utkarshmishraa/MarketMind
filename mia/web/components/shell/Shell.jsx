@@ -24,6 +24,7 @@ import styles from './Shell.module.css';
 import Strip from './Strip';
 import MarketPanel from './MarketPanel';
 import {CLOSED_PHASES, sessionView} from './market-panel';
+import {decisionsDownNotice} from './system-health';
 import {criticalNotice, railInitial, railReducer} from '@/lib/ui-core/rail.js';
 import {quoteStaleLimit} from '@/lib/ui-core/age.js';
 import {ContractQuickViewDrawer, ContractQuickViewProvider} from '../chart/quick-view-context';
@@ -214,6 +215,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   // T-1475: the one Contract quick view of the app (opened from any page, the Alert box and the framed Desk)
   const quoteClosed = CLOSED_PHASES.has(sessionView(status, now).id);
   const notice = criticalNotice(alerts, rail.open);
+  const down = decisionsDownNotice(status);   // T-2132: the front door says decisions (the alert service) is not answering
   // "Skip to alerts" opens the rail, then takes the focus into the Alert box once it is drawn
   const focusAlerts = useRef(false);
   const skipToAlerts = (event) => { event.preventDefault(); focusAlerts.current = true; railDo('open'); };
@@ -238,16 +240,24 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
           onAbout={() => setAbout((open) => !open)} onHelp={() => setHelp((open) => !open)} onTour={() => setTour((open) => !open)} version={status?.machine?.build || 'not read yet'}
           pageMenuOpen={pageMenuOpen} onPageMenu={() => setPageMenuOpen((open) => !open)}
           alerts={alerts} railOpen={rail.open} onAlerts={() => railDo('toggle')} />
-        <MarketPanel status={status} now={now} risk={risk} learn={learn} />
-        <div className={`app-content ${styles.appContent}`}>
-          {/* a waiting CRITICAL is never hidden by the closed rail (owner 29 Oct): one line over the top of the page (it
-              lies over it, so its arrival never moves the page), it opens the rail */}
-          {notice ? (
+        <div className={styles.mktSlot}>
+          <MarketPanel status={status} now={now} risk={risk} learn={learn} />
+          {/* a waiting CRITICAL is never hidden by the closed rail (owner 29 Oct): one line, it opens the rail. T-2160: it
+              lies over the Market & status strip (same height), never over the page: over the page top it covered drawer
+              heads and card titles (t1666: Back and card clicks blocked). Its arrival still never moves the page. */}
+          {/* T-2132: decisions down outranks the critical notice: no alert can arrive while it does not answer */}
+          {down ? (
+            <p className={styles.critNotice} role="status" data-testid="decisions-down" title={down.line}>
+              <b>{down.text}</b><span>{down.line}</span>
+            </p>
+          ) : notice ? (
             <button type="button" className={`${styles.critNotice} ui-plain`} data-testid="critical-notice" data-control="alerts"
               aria-controls="shell-rail" aria-expanded={false} onClick={() => railDo('open')} title={notice.line || notice.text}>
               <b>{notice.text}</b>{notice.line ? <span>{notice.line}</span> : null}<span className={styles.critOpen}>Open alerts</span>
             </button>
           ) : null}
+        </div>
+        <div className={`app-content ${styles.appContent}`}>
           {/* T-1666: the app's ONE drawer (every page's drawers, the quick view) is drawn here, over the page area */}
           <DrawerProvider idle={false}>
           <div ref={content} id="shell-content" tabIndex={-1} data-page-title={hideTitle ? 'strip' : 'page'} className={`content-wrap ${styles.content}${hideTitle ? ` ${styles.hideTitle}` : ''}`}>

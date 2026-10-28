@@ -17,7 +17,7 @@ def equity_quote_problem(setup: EquityIdea, observed_at: datetime, quality: str 
                          now: datetime) -> str | None:
     """T-222 (F-05-4): the option staleness guard applied to equity quotes. A reason means DATA_DEGRADED, never a
     target or stop: quality must be VALID, the quote timezone-aware, 0..max-age seconds old, not before the idea was
-    triggered, and an ALERT idea needs a LIVE quote."""
+    triggered, and a LIVE quote (T-2134: every equity idea; was only an ALERT-mode one, the only mode the hand-off sent)."""
     if observed_at.tzinfo is None:
         return "QUOTE_TIMEZONE_MISSING"
     if quality != "VALID":
@@ -26,7 +26,7 @@ def equity_quote_problem(setup: EquityIdea, observed_at: datetime, quality: str 
         return "QUOTE_STALE"
     if observed_at < setup.triggered_at:
         return "QUOTE_BEFORE_TRIGGER"
-    if setup.mode == "ALERT" and mode != "LIVE":
+    if mode != "LIVE":
         return "QUOTE_NOT_LIVE"
     return None
 

@@ -1,7 +1,6 @@
 import {test, expect, type Page} from './support/test';
 import {BASE_URL} from './support/env';
 import {isConfigContext} from './support/config-context';
-import {emptyAreaRatio} from './support/empty-area';
 
 test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
@@ -64,8 +63,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     }));
     expect(facts.pageScroll, 'the page itself must remain on one screen').toBe(false);
     expect(facts.root && facts.root.bottom).toBeLessThanOrEqual(height + 1);
-    const emptyArea = await emptyAreaRatio(page);
-    expect(emptyArea.ratio, `no empty rectangle exceeds 10% of the viewport; largest is ${JSON.stringify(emptyArea.box)}`).toBeLessThanOrEqual(0.10);
+    // T-2115 (owner 28-29 Oct): cards are as tall as their content and the page scrolls in its main container, so the old fill-the-screen bounds are retired
     // T-1576: every card has a slot of its own (no "More" card hiding one) and the Portfolio summary is not cut.
     // T-1577: the summary's empty state is one sentence under the card's own title (it was "Portfolio summary" three times),
     // and the import note says where imported holdings are kept (the MIA server since T-503, not this browser).

@@ -10,7 +10,7 @@ import {BOARD_AI_OFF, BOARD_AI_ON} from './support/ops-board-fixture';
 // a filter row, a Feed status card with its counts and one scrolling column of story cards, no KPI strip, a Region
 // select instead of India / World tabs. FUNCTIONAL: KPIs from the stories, one story per card with its source labels,
 // newest first (undated last, two India-effect stories pinned), the India default of NSE-linked stories, the World tab,
-// stored headlines while AI is off. UX: one screen, no shift, at most LAYOUT.maxCards cards.
+// stored headlines while AI is off. UX: no shift, every card at its content height (T-2115).
 const iso = (msAgo: number) => new Date(SHELL_NOW.getTime() - msAgo).toISOString();
 const story = (id: string, title: string, msAgo: number | null, extra: Record<string, unknown> = {}) => ({id, title, url: `https://publisher.test/${id}`,
   source: 'Wire | Publisher', ...(msAgo === null ? {} : {publishedAt: iso(msAgo)}), region: 'IN', verification: {sourceCount: 1}, ...extra});
@@ -82,7 +82,6 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
     await expect(page.getByLabel('NSE-linked stories')).toBeChecked();   // T-1097: India + NSE-linked by default
     // pinned India-effect story first, then newest first, undated last; the story with no stock is filtered out
     expect(await titles(page)).toEqual(['Rates and currency update (fixture)', 'Bank results beat estimates (fixture)', 'Older India report (fixture)', 'Undated India report (fixture)']);
-    expect(await page.locator('.ui-card').count()).toBeLessThanOrEqual(LAYOUT.maxCards);
     const f = await page.evaluate(() => ({scroll: document.scrollingElement!.scrollHeight > innerHeight + 1, cls: (window as any).__cls as number,
       cut: [...document.querySelectorAll<HTMLElement>('.ui-kpi:not([data-kpi-hidden]) .ui-kpi-value')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent)}));
     expect(f.scroll, 'nothing scrolls the page').toBe(false);

@@ -32,7 +32,8 @@ def test_with_a_readable_config_the_critical_tier_comes_from_the_yaml(tmp_path):
     for kind in YAML["tiers"]["critical"]["events"]:
         assert acks.is_critical(kind, None), kind
     assert not acks.is_critical("TARGET_1_HIT", None)
-    assert alert_acks._critical_events() == {str(e).upper() for e in YAML["tiers"]["critical"]["events"]}
+    # T-2132: the system tier (SERVICE_DOWN) is critical whatever you hold, so it is never snoozable either
+    assert alert_acks._critical_events() == {str(e).upper() for e in YAML["tiers"]["critical"]["events"] + YAML["tiers"]["system"]["events"]}
 
 
 @pytest.mark.parametrize("kind", ["TIME_EXIT", "EXPIRY_EXIT", "TRAILING_STOP_HIT", "PLAN_EXIT_REACHED", "TARGET_1_HIT",
