@@ -205,9 +205,10 @@ describe('partial exits', () => {
     expect(strip.gross.value).toBeNull();
     expect(strip.charges.value).toBeNull();
     expect(strip.realised.sub).toBe('No trades closed today');
-    // T-1402: the KPI says it once, in words (never ₹0, never "not available"); gross and charges sit in its drawer
+    // T-2113 (29 Oct, lead): a day the Tracker answered with no trades is its day net ₹0, said "no trades today" (never
+    // "not available"); gross and charges sit in its drawer
     const kpis = tradesKpis({day: {...DAY, trades: 0, day_net: {...DAY.day_net, value: 0, legs: 0}}, strip, lanes, ctx: ctxFor({strip})});
-    expect(kpis[0]).toMatchObject({id: 'net', value: 'No trades'});
+    expect(kpis[0]).toMatchObject({id: 'net', value: '₹0', change: 'no trades today'});
     const html = renderToStaticMarkup(<PersonalTradesView kpis={kpis} lanes={lanes} range={{from: '2026-09-08', to: D}} selectedId={null}
       viewed={new Set()} errors={{}} strip={strip} ctx={ctxFor({strip})} />);
     expect(text(html).match(/No trades closed today/g) || []).toHaveLength(1);   // the Closed today section, once

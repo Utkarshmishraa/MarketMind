@@ -45,9 +45,9 @@ test('withCaseDetail merges only the evidence keys of GET /inbox/{id}; list fiel
   assert.equal(merged.status, row.src.status, 'the list field is not overwritten by the detail');
 });
 
-test('deskKpiFacts: the six KPIs in order, from the reads, with their age and reason', () => {
+test('deskKpiFacts: the five own Desk KPIs in order (the page adds the day net second), from the reads, with their age and reason', () => {
   const k = M.deskKpiFacts(desk, {monitor: src.monitor, riskDay: src.riskDay, watch: src.watch, at: {monitor: T0, riskDay: T0, watch: T0}, err: {}}, T0);
-  assert.deepEqual(k.map(x => x.id), ['open', 'decide', 'watch', 'losses', 'nifty', 'done']);   // T-2111: Watch only, not Waiting for entry
+  assert.deepEqual(k.map(x => x.id), ['open', 'decide', 'watch', 'losses', 'nifty']);   // T-2111: Watch only; T-2113: Finished gave its place to the day net
   assert.equal(k[0].value, String(desk.lanes.find(l => l.id === 'active').rows.filter(r => r.lane === 'active').length));   // T-2111: open trades, not the approved ideas
   assert.equal(k[0].state, 'crit', 'an open trade is at its stop');
   const down = M.deskKpiFacts(desk, {monitorError: 'HTTP 503', at: {}, err: {riskDay: 'x'}}, T0);

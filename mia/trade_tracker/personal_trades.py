@@ -221,6 +221,11 @@ def quiet_since(now: datetime, cfg: PersonalConfig) -> datetime | None:
     return market_schedule.quiet_since(now, sched) if sched is not None else None
 
 
+def _closed_words(session: str) -> str:
+    """T-2113: "Closed · 28 Oct", the one off-market label of a session's day net."""
+    return f"Closed · {date.fromisoformat(session).strftime('%d %b').lstrip('0')}"
+
+
 def positions_final_at(now: datetime, cfg: PersonalConfig) -> datetime | None:
     """When the account's positions stopped changing in this quiet spell: the end of that day's last trading phase
     (the CM post-close session) plus the bar settle (market_schedule.bars_final_at, day bars). None: prices can move
@@ -1405,6 +1410,8 @@ class PersonalTracker(LivePriceMixin):
                 summary = await self._apply(client, body, now, price_alerts, fills, quote_at)
             self.state.update(last_sync_at=_iso(now), last_sync_status="OK", last_error=None,
                               last_ok_sync_at=_iso(now), **summary)   # T-261: age of the last successful read
+            if not price_alerts:
+                self._keep_day_net(now)   # T-2113: the read after the close keeps the session's closing day net
             await self.deliver_pending()
             return dict(self.state)
 
@@ -2675,7 +2682,7 @@ class PersonalTracker(LivePriceMixin):
         priced = [self._at_price(p, now) for p in open_now]
         open_now = [p for p, _ in priced]
         self._open_figures(day, open_now, today)
-        day["day_net"] = self._day_net(records, priced, today, now)
+        day["day_net"] = self._served_day_net(self._day_net(records, priced, today, now), today, now)
         return {"as_of": _iso(now), "source": SOURCE, "items": items, "sync": dict(self.state), "filter": status,
                 "superseded": superseded,
                 "day": day, "quote": self.quote_state(now),
@@ -2740,10 +2747,56 @@ class PersonalTracker(LivePriceMixin):
             at = _parse(out["as_of"])
             out.update(stale=False, state="MARKET_CLOSED" if market in ("OUTSIDE_SESSION_HOURS", "MARKET_CLOSED_TODAY")
                        else "SESSION_UNKNOWN",
-                       label=f"market closed · last price {at.astimezone(IST).strftime('%H:%M') if at else 'time unknown'}"
+                       label=f"{_closed_words(today)} · last price "
+                             f"{at.astimezone(IST).strftime('%H:%M') if at else 'time unknown'}"
                        if market in ("OUTSIDE_SESSION_HOURS", "MARKET_CLOSED_TODAY")
                        else f"market session unknown ({market})")
+        if out["legs"] == 0 and out["value"] is not None:
+            out["label"] = f"no trades today · {out['label']}"   # ₹0 is the day, said as such (never "not available")
         return out
+
+    def _served_day_net(self, live: dict, today: str, now: datetime) -> dict:
+        """T-2113 (live 29 Oct 03:20, 776ac4f2: "My day, net: Not available" on every screen): off-market the day net
+        is the one the LAST SESSION closed with, labelled "Closed · <date>". The session comes from market_schedule
+        (``quiet_since``: the F&O close that began the quiet spell), never the calendar date: after midnight, on a
+        weekend or a holiday the calendar day has no session, and a read made then (a process start at 02:56 IST)
+        rebuilt the 29th from no fills, so the recomputed figure was unknown. The kept figure is the one the read
+        after that session's close computed (``_keep_day_net``). While prices can move (``quiet_since`` None) and on
+        the evening of the session itself the live figure is served. No kept figure: unknown with the reason."""
+        quiet = quiet_since(now, self.cfg)
+        session = quiet.astimezone(IST).date().isoformat() if quiet is not None else None
+        if session is None or session == today:
+            return live
+        with self.repo.connect() as conn:
+            row = conn.execute("SELECT payload FROM personal_day_net WHERE session=?", (session,)).fetchone()
+        if row is not None:
+            kept = json.loads(row["payload"])
+            words = _closed_words(session)
+            return {**kept, "date": session, "session": session, "state": "MARKET_CLOSED", "stale": False,
+                    "label": f"{words} · no trades" if kept.get("legs") == 0 and kept.get("value") is not None
+                    else words, "kept": True}
+        return {**live, "date": session, "session": session, "value": None, "stale": True, "state": "NOT_KEPT",
+                "kept": False, "label": f"{_closed_words(session)} · day net not kept",
+                "reason": f"no day net kept for the {session} session (no positions read succeeded after its close)"}
+
+    def _keep_day_net(self, now: datetime) -> None:
+        """T-2113: keep the day net of a read made after the session's close on that session's own IST day (the
+        off-hours read once the positions are final), so the night, weekend and holidays serve it. A known figure is
+        never replaced by an unknown one (a later failed fills read)."""
+        quiet = quiet_since(now, self.cfg)
+        today = now.astimezone(IST).date().isoformat()
+        if quiet is None or quiet.astimezone(IST).date().isoformat() != today:
+            return
+        net = self.positions(now, "open")["day"]["day_net"]
+        if net.get("date") != today:
+            return
+        with self.repo.connect() as conn:
+            old = conn.execute("SELECT payload FROM personal_day_net WHERE session=?", (today,)).fetchone()
+            if net.get("value") is None and old is not None and json.loads(old["payload"]).get("value") is not None:
+                return
+            conn.execute("INSERT INTO personal_day_net(session, payload, kept_at) VALUES (?,?,?) ON CONFLICT(session) "
+                         "DO UPDATE SET payload=excluded.payload, kept_at=excluded.kept_at",
+                         (today, json.dumps(net, sort_keys=True, allow_nan=False), _iso(now)))
 
     @classmethod
     def _today(cls, pos: dict, today: str | None) -> dict:
