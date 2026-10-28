@@ -24,6 +24,7 @@ from orchestrator import test_mode
 from orchestrator.candles import Candle
 from orchestrator.http_perf import etag_matches, json_body, json_off_loop
 from orchestrator.ideas import idea_status as idea_status_mod
+from orchestrator.ideas import monitor_shared
 from orchestrator.ideas import positional_flags
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.service import IdeasService
@@ -543,7 +544,10 @@ def alerts_view(result: dict) -> dict:
 def shape_monitor(result: dict, view: str | None) -> dict:
     """T-1380: one view of a /monitor build as the JSON-able dict FastAPI would encode (jsonable_encoder)."""
     shaped = desk_view(result) if view == "desk" else alerts_view(result) if view == "alerts" else result
-    return jsonable_encoder(shaped)
+    if view == "alerts":
+        return jsonable_encoder(shaped)
+    return monitor_shared.share(   # T-2128 / T-2131: market-wide facts once per body (on the encoded copy)
+        jsonable_encoder(shaped))
 
 
 def encode_monitor(encoded: dict, view: str | None) -> tuple[bytes, str]:
