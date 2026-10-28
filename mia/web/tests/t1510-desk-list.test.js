@@ -20,7 +20,7 @@ export const DESK_FIXTURE = {
     active: [{key: 'P1', position_id: 'P1', tradingsymbol: 'NIFTY26O1325200CE', name: 'NIFTY 13th w OCT 25200 CE (fixture)', exchange: 'NFO', side: 'BUY',
       option_type: 'CE', quantity: 130, lots: 2, avg_price: 118.6, ltp: 121.4, opened_at: at('11:12')}],
     waiting: [],
-    queue: {items: [{event_id: 'E-I2', status: 'PENDING_APPROVAL', category: 'IDEA', event_at: at('11:35'),
+    queue: {items: [{event_id: 'E-I2', status: 'PENDING_APPROVAL', category: 'IDEA', event_at: at('11:35'), desk_action: 'TAKE',
       payload: {idea_id: 'I2', event_type: 'ACTIVATED', symbol: 'NIFTY', side: 'BUY',
         contract: {tradingsymbol: 'NIFTY26O1325300CE', exchange: 'NFO', display_name: 'NIFTY 13th w OCT 25300 CE (fixture)', underlying: 'NIFTY'}}}],
     blocked: [], held: [], hard_to_exit: [], notices: [], watch: []}},
@@ -51,7 +51,7 @@ describe('T-1510 the Charts list is the Desk list', () => {
     // the fixture really fills the lanes the trader reads first (an empty Desk would make the comparison vacuous)
     expect(got.find(s => s.group === 'active').ids).toEqual(['pos:P1']);
     expect(got.find(s => s.group === 'decide').ids.length).toBeGreaterThan(0);
-    expect(got.find(s => s.group === 'entry').ids.length).toBeGreaterThan(0);
+    expect(got.find(s => s.group === 'watch').ids.length).toBeGreaterThan(0);   // T-2111: the approaching idea is Watch only
   });
   it('a Desk row opens its own leg or contract; the footer lanes start folded as on the Desk', () => {
     const rail = railModel({desk: deskSections(DESK_FIXTURE, {now: NOW})});

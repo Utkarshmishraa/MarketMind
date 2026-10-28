@@ -16,7 +16,8 @@ const budget = {one_r: 6000, risk_pct: 2, equity: 300000, live_cash: 285000, dai
 const contract = (sym, type, extra = {}) => ({tradingsymbol: sym, option_type: type, lot_size: 65, underlying: 'NIFTY', strike: 25200, instrument_token: 9100, ...extra});
 const qItem = (id, minAgo, over = {}) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', title: id, event_at: iso(minAgo), message: 'SIMULATED',
   payload: {symbol: 'NIFTY', event_type: 'NEW_IDEA', price: 100, idea_id: `i-${id}`, contract: contract(`NIFTY26O13${id}CE`, 'CE', {display_name: 'NIFTY 13th w OCT 25200 CE', expiry: '2026-10-13'}),
-    detail: {stop: 80, targets: [130, 150], reasons: ['SIMULATED reason']}}, risk_gate: {verdict: 'PASS', checks: [{name: 'premium_chase', status: 'PASS', limit: 10, unit: 'percent'}]}, ...over});
+    detail: {stop: 80, targets: [130, 150], reasons: ['SIMULATED reason']}}, risk_gate: {verdict: 'PASS', checks: [{name: 'premium_chase', status: 'PASS', limit: 10, unit: 'percent'}]},
+  desk_action: 'TAKE', why_take: 'Backtest +₹420/lot after costs · Risk checks pass', risk_1_lot: {rupees: 1300, text: 'Risk 1 lot: ₹1,300 (costs and slippage in)'}, ready_since: iso(minAgo), ...over});
 const pos = (key, minAgo, over = {}) => ({key, position_id: key, name: `NIFTY 13th w OCT ${key} CE`, tradingsymbol: `NIFTY26O13${key}CE`, exchange: 'NFO', kind: 'OPTION', side: 'BUY',
   underlying: 'NIFTY', quantity: 65, lots: 1, lot_size: 65, avg_price: 100, ltp: 110, pnl: 650, stop: 90, current_stop: 90, targets: [130], opened_at: iso(minAgo),
   quote_age_seconds: 3, quote_stale: false, verdict: {action: 'HOLD'}, pnl_basis: 'FILLS_FIFO_V1', alerts: [], ...over, ...withLevels(over)});
@@ -29,8 +30,8 @@ function withLevels(over) {
 function monitor(over = {}) {
   return {version: 'v1', config: {poll_seconds: 15, quote_stale_seconds: 120, closed_linger_seconds: 0},
     active: [pos('25100', 90), pos('25200', 30)], waiting: [{key: 'w1', link_id: 'L1', idea_id: 'i-w1', tradingsymbol: 'NIFTY26O1325300CE', approved_at: iso(20), lapse_at: iso(-30), idea: {name: 'NIFTY 13th w OCT 25300 CE', entry: 90, stop: 70}}],
-    queue: {items: [qItem('A', 5), qItem('B', 15)], blocked: [qItem('C', 10, {blocked_by: ['LIQUIDITY_THIN'], liquidity: {verdict: 'THIN', reasons: ['spread wide']}})],
-      held: [qItem('H', 12, {payload: {...qItem('H', 12).payload, backtest_hold: {code: 'NEG_EXPECTANCY', reason: 'negative expectancy'}}})], watch: [
+    queue: {items: [qItem('A', 5), qItem('B', 15)], blocked: [qItem('C', 10, {blocked_by: ['LIQUIDITY_THIN'], liquidity: {verdict: 'THIN', reasons: ['spread wide']}, desk_action: 'WATCH', watch_reason: 'Spread too wide: 2.4 % (max 2 %)'})],
+      held: [qItem('H', 12, {desk_action: 'WATCH', watch_reason: 'Backtest held it: negative expectancy', payload: {...qItem('H', 12).payload, backtest_hold: {code: 'NEG_EXPECTANCY', reason: 'negative expectancy'}}})], watch: [
         {event_id: 'W1', category: 'INDEX_PLAN', status: 'PENDING_APPROVAL', event_at: iso(200), payload: {symbol: 'NIFTY', event_type: 'WATCHLIST', bullish_above: 25300, bearish_below: 25000}}]},
     alerts: [{event_id: 'al1', event_at: iso(1), event_type: 'STOP_HIT', tier: 'critical', category: 'PERSONAL_TRADE', position_id: '25100', tradingsymbol: 'NIFTY26O1325100CE'},
       {event_id: 'al2', event_at: iso(2), event_type: 'TARGET_1_HIT', tier: 'action', category: 'PERSONAL_TRADE', position_id: '25200', tradingsymbol: 'NIFTY26O1325200CE'}],
@@ -45,17 +46,15 @@ const src = (over = {}) => ({monitor: monitor(), budget, session: session(), lim
   plan: {session: '2026-10-13', as_of: iso(180), backdrop: {indices: {NIFTY: {spot: 25184}}, regime: {canonical: 'TREND_UP'}}, checklist: []}, ...over});
 const laneKeys = desk => Object.fromEntries(desk.lanes.map(l => [l.id, l.rows.map(r => r.key)]));
 
-test('sections: My trades, Ready to take, Waiting for entry price, Watch only, then the folded Finished and Take with care (T-1580, T-2009)', () => {
+test('sections (T-2111): My trades, Ready to take (server TAKE only), Watch only, then the folded Finished', () => {
   const desk = M.buildDesk(src(), {now: NOW});
-  assert.deepEqual(desk.lanes.map(l => l.id), ['active', 'decide', 'entry', 'watch', 'done', 'care']);   // T-2009: Take with care last, folded
+  assert.deepEqual(desk.lanes.map(l => l.id), ['active', 'decide', 'watch', 'done']);   // old code: entry and care lanes too
   const k = laneKeys(desk);
-  assert.deepEqual(k.active, ['pos:25200', 'pos:25100']);   // newest entry first; T-612 (Q4): no closed fold, no closed row on the desk
-  // T-2009 (owner 26 Oct): every lane newest trigger time first (the tracked idea waiting for your buy fired first, so it
-  // is last); T-1580: a BLOCKED card (no approval) is Watch only; the held card is Take with care; the plan waits for its levels
-  assert.deepEqual(k.decide, ['q:A', 'q:B', 'wait:w1']);
-  assert.deepEqual(k.care, ['q:H']);
-  assert.deepEqual(k.entry, ['watch:W1']);
-  assert.deepEqual(k.watch, ['q:C']);
+  // newest entry first; T-612 (Q4): no closed fold, no closed row on the desk; T-2111: the idea you approved waits in My trades
+  assert.deepEqual(k.active, ['pos:25200', 'pos:25100', 'wait:w1']);
+  // every lane newest trigger time first; the BLOCKED card, the held card and the plan levels are Watch only
+  assert.deepEqual(k.decide, ['q:A', 'q:B']);
+  assert.deepEqual(k.watch, ['q:C', 'q:H', 'watch:W1']);
   assert.deepEqual(desk.reviewRows.map(r => r.key), ['plan:today', 'pick:1', 'pick:2', 'obs:o1'], 'plan, picks, observed: Review › Watching');
   assert.deepEqual(desk.closedRows.map(r => r.key), ['closed:x1|' + iso(7)], 'the closed leg is kept for Review only');
   assert.equal(new Set(desk.rows.map(r => r.key)).size, desk.rows.length, 'one row per subject');
@@ -66,7 +65,7 @@ test('sections: My trades, Ready to take, Waiting for entry price, Watch only, t
   assert.equal(M.defaultSelection(desk), 'pos:25100');                // first unacknowledged CRITICAL row
 });
 
-test('ordering is stable across polls: P&L, verdict, alerts and server order never reorder; a gate BLOCK moves the card to Take with care', () => {
+test('ordering is stable across polls: P&L, verdict, alerts and server order never reorder; a WATCH verdict moves the card to Watch only', () => {
   const first = laneKeys(M.buildDesk(src(), {now: NOW}));
   const m = monitor();
   m.active.reverse().forEach(r => { r.pnl = -r.pnl * 3; r.verdict = {action: 'EXIT'}; r.ltp = 81; });
@@ -75,12 +74,12 @@ test('ordering is stable across polls: P&L, verdict, alerts and server order nev
   m.version = 'v2';
   const second = laneKeys(M.buildDesk(src({monitor: m}), {now: NOW + 15000}));
   assert.deepEqual(second, first);
-  // T-1580: approving a BLOCK card needs a written reason, so it is listed under Take with care (the others keep their order)
+  // T-2111: the server's WATCH verdict moves the card to Watch only (the others keep their order)
   const blocked = monitor(); const moved = blocked.queue.items[0];
-  moved.risk_gate = {verdict: 'BLOCK', checks: [{name: 'risk_reward', status: 'FAIL'}], reasons: ['x']};
+  Object.assign(moved, {desk_action: 'WATCH', watch_reason: 'Risk check fails: x', risk_gate: {verdict: 'BLOCK', checks: [{name: 'risk_reward', status: 'FAIL'}], reasons: ['x']}});
   const third = laneKeys(M.buildDesk(src({monitor: blocked}), {now: NOW + 15000}));
   const key = `q:${moved.event_id}`;
-  assert.ok(third.care.includes(key), JSON.stringify(third));
+  assert.ok(third.watch.includes(key), JSON.stringify(third));
   assert.deepEqual(third.decide, first.decide.filter(k => k !== key));
   // acknowledging recolours in place, it does not move a row
   const acked = M.buildDesk(src(), {now: NOW, isAcked: g => g.id === 'al1'});
@@ -101,54 +100,34 @@ test('no Approve on watch, pick, observed, plan, TEST, BLOCKED or HELD rows', ()
   assert.deepEqual(approveActs(desk.byKey.get('q:A')).map(a => a.id), ['approve', 'reject']);
   // TEST data: the same queue is never approvable
   const t = M.buildDesk({...s, testQueue: s.monitor.queue}, {now: NOW, test: true});
-  for (const r of t.lanes.find(l => l.id === 'decide').rows.filter(x => x.lane === 'approve')) { assert.equal(r.approvable, false); assert.equal(r.chip.text, 'TEST'); assert.equal(r.test, true); }
+  assert.deepEqual(t.lanes.find(l => l.id === 'decide').rows.filter(x => x.lane === 'approve'), [], 'T-2111: TEST rows are never Ready to take');
+  for (const r of t.lanes.find(l => l.id === 'watch').rows.filter(x => x.lane === 'approve')) { assert.equal(r.approvable, false); assert.equal(r.chip.text, 'TEST'); assert.equal(r.test, true); }
   // read-only (phone / LAN): no write action at all
   const ro = M.caseSteps(desk.byKey.get('q:A'), s, {now: NOW, readOnly: true}).flatMap(st => st.actions);
   assert.deepEqual(ro, []);
 });
 
-test('T-1578: a backtest-HELD idea is approvable with a written reason; the Desk never says the false "allow_override is off"', () => {
+test('T-2111: a backtest-HELD idea is Watch only with its backtest reason: no Approve, no reason box, never Take with care', () => {
   const NEG = {code: 'NEGATIVE_EXPECTANCY_AFTER_COSTS', reason: 'backtest expectancy after costs -211 rupees per lot is negative (n 406)',
     family: 'STAGED_BREAKDOWN', n: 406, t1_rate: 0.59, break_even_rate: 0.71, expectancy_after_costs: -211, stressed: -391, as_of: '2026-10-22'};
-  const heldDesk = (over, limits) => {
-    const m = monitor(); m.queue.held = [qItem('H', 12, {...over, payload: {...qItem('H', 12).payload, backtest_hold: NEG}})];
-    const s = src({monitor: m, limits: {...src().limits, ...limits}});
-    return {s, row: M.buildDesk(s, {now: NOW}).byKey.get('q:H')};
-  };
-  const allText = (row, s) => [row.approval.reason, ...M.caseSteps(row, s, {now: NOW}).flatMap(st => st.lines.map(l => l.v))].join(' | ');
-  // the /monitor list has no approval state for held cards: the rule is risk.yaml backtest_gate.allow_override (old code: none)
-  for (const [over, limits] of [[{}, {backtest_gate: {allow_override: true}}], [{approval: {state: 'OVERRIDE', never: []}}, {}],
-    [{approval: {state: 'OK', never: []}}, {backtest_gate: {allow_override: true}}]]) {
-    const {s, row} = heldDesk(over, limits);
-    assert.equal(row.chip.text, 'BACKTEST SAYS THIS LOSES');
-    assert.equal(row.approval.mode, 'override', JSON.stringify(over));
-    assert.equal(row.approvable, true);
-    assert.match(row.approval.reason, /^Approve needs a reason: the backtest says this setup loses money after costs \(STAGED_BREAKDOWN · n 406 · T1 59% vs break-even 71% · expectancy −₹211\/lot after costs/);
-    assert.equal(M.sectionOf(row), 'care');
-    const steps = M.caseSteps(row, s, {now: NOW});
-    assert.ok(steps.flatMap(st => st.actions).some(a => a.id === 'override' && a.minChars === 10), 'the reason box');
-    assert.ok(steps[2].lines.some(l => /HELD: approve needs a written reason/.test(l.v)));
-    assert.doesNotMatch(allText(row, s), /allow_override is off|HELD: not approvable/);
-  }
-  // REFUSED by the server: its own reasons, no reason box
-  const refused = heldDesk({approval: {state: 'REFUSED', never: ['INVALID_LEVELS: stop above entry']}}, {backtest_gate: {allow_override: true}});
-  assert.equal(refused.row.approval.mode, 'none');
-  assert.equal(refused.row.approval.reason, 'Not approvable: INVALID_LEVELS: stop above entry.');
-  // switched off in risk.yaml: says exactly that
-  const off = heldDesk({}, {backtest_gate: {allow_override: false}});
-  assert.equal(off.row.approval.mode, 'none');
-  assert.match(off.row.approval.reason, /allow_override is false/);
-  // the rule not loaded yet: not approvable YET, never the false "is off"
-  const s = src();
-  const held = M.buildDesk(s, {now: NOW}).byKey.get('q:H');
-  assert.equal(held.approval.mode, 'none');
-  assert.match(held.approval.reason, /^Not approvable yet: .*not in this answer/);
-  assert.ok(M.caseSteps(held, s, {now: NOW})[2].lines.some(l => /HELD: not approvable/.test(l.v)));
-  const m = monitor(); m.queue.blocked = [qItem('G', 3, {risk_gate: {verdict: 'BLOCK', checks: [{name: 'risk_reward', status: 'FAIL', label: 'R:R'}], reasons: ['R:R below min']}})];
-  const g = M.buildDesk(src({monitor: m}), {now: NOW}).byKey.get('q:G');
-  assert.equal(g.approval.mode, 'override');
-  const hard = monitor(); hard.queue.blocked = [qItem('X', 3, {risk_gate: {verdict: 'BLOCK', checks: [{name: 'fo_ban', status: 'FAIL'}], reasons: ['in ban']}})];
-  assert.equal(M.buildDesk(src({monitor: hard}), {now: NOW}).byKey.get('q:X').approval.mode, 'none');   // non-overridable check
+  const m = monitor();
+  m.queue.held = [qItem('H', 12, {desk_action: 'WATCH', watch_reason: 'Backtest loses: −₹211/lot after costs', approval: {state: 'OVERRIDE', never: []},
+    payload: {...qItem('H', 12).payload, backtest_hold: NEG}})];
+  const s = src({monitor: m, limits: {...src().limits, backtest_gate: {allow_override: true}}});
+  const row = M.buildDesk(s, {now: NOW}).byKey.get('q:H');
+  assert.equal(row.chip.text, 'BACKTEST SAYS THIS LOSES');
+  assert.equal(row.approval.mode, 'none', 'old code: an override with a written reason');
+  assert.equal(row.approvable, false);
+  assert.equal(row.approval.reason, 'Watch only — do not trade: Backtest loses: −₹211/lot after costs.');
+  assert.equal(M.sectionOf(row), 'watch');
+  const steps = M.caseSteps(row, s, {now: NOW});
+  assert.ok(!steps.flatMap(st => st.actions).some(a => ['approve', 'override'].includes(a.id)), 'no Approve and no reason box');
+  assert.ok(steps[2].lines.some(l => /HELD: watch only, not approvable/.test(l.v)));
+  // a gate BLOCK the server judged WATCH is not approvable either
+  const g = monitor(); g.queue.blocked = [qItem('G', 3, {desk_action: 'WATCH', watch_reason: 'Risk check fails: R:R below min',
+    risk_gate: {verdict: 'BLOCK', checks: [{name: 'risk_reward', status: 'FAIL', label: 'R:R'}], reasons: ['R:R below min']}})];
+  const gr = M.buildDesk(src({monitor: g}), {now: NOW}).byKey.get('q:G');
+  assert.equal(gr.approval.mode, 'none'); assert.equal(M.sectionOf(gr), 'watch');
 });
 
 test('N/A steps keep their place: always seven steps in the same order', () => {
@@ -387,7 +366,7 @@ test('T-652 side words: option ideas are BUY CE · bullish / BUY PE · bearish; 
 test('T-652 a stock SELL idea is still a short: SELL label, entry below, profit when the price falls to the target', () => {
   const s = t652Src([stockSell('S')]);
   const row = M.buildDesk(s, {now: NOW}).byKey.get('q:S');
-  assert.match(row.sub, /^SELL · stock idea · /);
+  assert.match(row.sub, /^short · stock idea · /);   // T-2111: a Watch only card names the direction, never the order word
   const idea = M.caseSteps(row, s, {now: NOW}).find(st => st.id === 'idea');
   assert.equal(idea.chip.text, 'SELL · stock idea');
   assert.match(idea.lines.find(l => l.k === 'Entry condition').v, /^only if the price trades below 1,500\.00/);

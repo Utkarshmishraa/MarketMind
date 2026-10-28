@@ -3,7 +3,7 @@ import {type DeskFixture, openNew, readyNew, selectNew, startDeskFixture, noFram
 
 // T-1607 (3, 4, 6): the old Desk's keys, tab title and help / tour in the React Desk (/orchestrator; ?desk=new until T-1645), on the old
 // Desk's SIMULATED fixture (tests/e2e/desk-fixture.cjs) with its fixed clock (11:30 IST, in session). The checks follow
-// desk-v2-cases.cjs (j / k, g then 1-6, a acknowledges the selected row's CRITICAL, the "(N)" tab title). Fails on the old
+// desk-v2-cases.cjs (j / k, g then 1-4 since T-2111, a acknowledges the selected row's CRITICAL, the "(N)" tab title). Fails on the old
 // React Desk: no key but F did anything, the tab title had no CRITICAL count, and there was no ? sheet and no tour.
 
 let fx: DeskFixture;
@@ -16,7 +16,7 @@ const caseKey = (page: Page) => page.getByTestId('react-desk').getAttribute('dat
 const laneKeys = (page: Page, lane: string) => page.locator(`[data-testid="desk-list"] section[data-lane="${lane}"] [data-testid="desk-row"]`)
   .evaluateAll(ns => ns.map(n => n.getAttribute('data-key')));
 
-test('keys: j / k walk the sections, g then 1-6 jumps to a section (a folded one opens), typing in a field is ignored', async ({page}) => {
+test('keys: j / k walk the sections, g then 1-4 jumps to a section (a folded one opens), typing in a field is ignored', async ({page}) => {
   await openNew(page, fx);
   await readyNew(page);
   const active = await laneKeys(page, 'active');
@@ -31,9 +31,9 @@ test('keys: j / k walk the sections, g then 1-6 jumps to a section (a folded one
   await expect.poll(() => caseKey(page)).toBe(active[0]);
   await page.locator('body').press('g'); await page.locator('body').press('2');
   await expect.poll(() => caseKey(page)).toBe(decide[0]);
-  // g then 5 = Finished, g then 6 = Take with care (T-2009: last), both folded by default: each opens (in both the Options
-  // and Stocks sections) and its first row is selected
-  for (const [n, id] of [['5', 'done'], ['6', 'care']] as const) {
+  // g then 4 = Finished (T-2111: the last of four lanes), folded by default: it opens (in both the Options and Stocks
+  // sections) and its first row is selected
+  for (const [n, id] of [['4', 'done']] as const) {
     const lanes = page.locator(`[data-testid="desk-list"] [data-asset] > section[data-lane="${id}"]`);
     await expect(lanes).toHaveCount(2);
     for (const l of await lanes.all()) await expect(l).toHaveAttribute('data-folded', 'true');
