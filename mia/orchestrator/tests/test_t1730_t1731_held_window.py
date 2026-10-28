@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 
 from orchestrator import held_track
 from orchestrator.api import create_app
-from orchestrator.ideas.router import HELD_PREFIX
+from orchestrator.ideas.read_views import HELD_PREFIX
 from orchestrator.ideas.series import IST
 from orchestrator.tests.test_backtest_gate import daily, gate_root, good_cell, idea, live_store  # noqa: F401
 from orchestrator.tests.test_backtest_gate_enforce import set_mode

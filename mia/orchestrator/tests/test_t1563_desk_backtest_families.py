@@ -11,7 +11,8 @@ from __future__ import annotations
 import copy
 import json
 
-from orchestrator.ideas import router as ideas_router
+from fastapi.encoders import jsonable_encoder
+from orchestrator.ideas import read_views
 
 BUDGET_BYTES = 300_000          # the old code sent ~620 KB for this fixture; the 450 KB monitor test does not cover it
 FAMILIES = (("STAGED_BREAKDOWN", "PE", 104), ("INTRADAY_BREAKDOWN", "PE", 17), ("STAGED_BREAKOUT", "CE", 4))
@@ -83,7 +84,7 @@ def result_with_held() -> dict:
 
 
 def body_bytes(view_body: dict) -> int:
-    body, _etag = ideas_router.encode_monitor(ideas_router.jsonable_encoder(view_body), "desk")
+    body, _etag = read_views.encode_monitor(jsonable_encoder(view_body), "desk")
     return len(body)
 
 
@@ -106,7 +107,7 @@ def join(body: dict) -> list[dict]:
 def test_the_desk_body_fits_the_budget_with_125_held_cards():
     """Old code: every held card carried both full records (~620 KB here); new: one map entry per family."""
     result = result_with_held()
-    desk = ideas_router.desk_view(copy.deepcopy(result))
+    desk = read_views.desk_view(copy.deepcopy(result))
     size = body_bytes(desk)
     print(f"T-1563 view=desk with 125 held cards: {size} B")
     assert size < BUDGET_BYTES, size
@@ -118,29 +119,29 @@ def test_the_joined_cards_are_the_old_cards_for_every_field_the_desk_reads():
     """Side-by-side: each held card put back together equals the old card on DESK_HELD_BACKTEST_KEYS, and every other
     field of the card is unchanged."""
     result = result_with_held()
-    old = [ideas_router.desk_row(r) for r in copy.deepcopy(result)["queue"]["held"]]
-    joined = join(ideas_router.desk_view(copy.deepcopy(result)))
+    old = [read_views.desk_row(r) for r in copy.deepcopy(result)["queue"]["held"]]
+    joined = join(read_views.desk_view(copy.deepcopy(result)))
     assert len(joined) == len(old) == 125
     for was, now in zip(old, joined):
         assert {k: v for k, v in now.items() if k != "payload"} == {k: v for k, v in was.items() if k != "payload"}
         for k in was["payload"]:
-            if k not in ideas_router.DESK_HELD_BACKTEST_KEYS:
+            if k not in read_views.DESK_HELD_BACKTEST_KEYS:
                 assert now["payload"][k] == was["payload"][k], k
-        for part, keys in ideas_router.DESK_HELD_BACKTEST_KEYS.items():
+        for part, keys in read_views.DESK_HELD_BACKTEST_KEYS.items():
             assert now["payload"][part] == {k: was["payload"][part][k] for k in keys if k in was["payload"][part]}, part
 
 
 def test_the_full_view_and_the_input_are_unchanged():
     result = result_with_held()
     before = json.dumps(result, sort_keys=True)
-    ideas_router.desk_view(result)
+    read_views.desk_view(result)
     assert json.dumps(result, sort_keys=True) == before                # the shared build is never changed in place
-    assert "backtest_families" not in ideas_router.shape_monitor(result, None)
+    assert "backtest_families" not in read_views.shape_monitor(result, None)
 
 
 def test_a_card_without_a_family_or_alone_in_it_keeps_its_cut_records():
     alone = {"event_id": "z", "payload": {"backtest_hold": {"family": "F", "code": "C", "reason": "SIMULATED", "x": 1}}}
-    rows, families = ideas_router.backtest_families([{"event_id": "x", "payload": {"backtest_hold": {"code": "C", "x": 1}}},
+    rows, families = read_views.backtest_families([{"event_id": "x", "payload": {"backtest_hold": {"code": "C", "x": 1}}},
                                                      {"event_id": "y", "payload": {"symbol": "S"}}, alone])
     assert families == {}
     assert rows[0]["payload"] == {"backtest_hold": {"code": "C"}}
@@ -150,7 +151,7 @@ def test_a_card_without_a_family_or_alone_in_it_keeps_its_cut_records():
 
 def test_figures_share_their_family_values_one_level_down():
     held = result_with_held()["queue"]["held"][:3]
-    rows, families = ideas_router.backtest_families([ideas_router.desk_row(r) for r in held])
+    rows, families = read_views.backtest_families([read_views.desk_row(r) for r in held])
     shared = families["STAGED_BREAKDOWN"]["backtest_hold"]["figures"]
     assert shared["run_id"] == "de16db750986466381a11952695d8061" and "symbol" not in shared
     assert set(rows[0]["payload"]["backtest_hold"]["figures"]) >= {"symbol", "n"}
