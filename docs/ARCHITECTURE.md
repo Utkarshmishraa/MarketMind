@@ -1,34 +1,52 @@
-# Architecture (updated 22 Oct 2026)
+# Architecture (updated 29 Oct 2026, develop `667dc2f3`)
 
-The target is the owner's architecture of 21 Oct (`docs/architecture/target-2026-10/`): every review checks work
-against it, and its "Gap audit and plan" lists where the code differs, each with a ticket. This file describes the
-code as it runs today. `mia/SERVICE_RESPONSIBILITIES.md` (2 Oct) is superseded by section 2 below.
+This file describes the code as it is on `develop`. **Live** today is build `e2d17931` (27 Oct, read from the running
+containers' `MARKETMIND_BUILD_SHA`); everything marked *merged, not yet live* below is on `develop` and reaches the
+live app with the next release. The target is the owner's architecture of 21 Oct (`docs/architecture/target-2026-10/`)
+and the 26 Oct review (`docs/reviews/2026-10-26-architecture-review.md`, Option C: protected collector project plus the
+hardened Python app). Generated pictures of the running system (every box read from its source file):
+`docs/architecture/diagrams/` (`python scripts/architecture_diagrams.py`). Section 2 is generated; never edit it by hand.
 
-## 1. Deployment topology (Docker Desktop on the PC, since 16 Oct)
+## 1. Services and deploy model (Docker Desktop on the PC utkarsh-1)
+```mermaid
+flowchart LR
+  browser["Browser / phone (Tailscale)"] --> web["web :4000 (only published port)"]
+  web --> server & decisions & trades & mdata["market-data"] & ai
+  ls["live-signals (the one Kite WebSocket)"] --> decisions
+  mdata --> decisions
+  server --> trades
+  jobs["jobs (batches.yaml loop)"] -.reads.-> decisions
+  ai -.-> ollama["Ollama on Windows (local Qwen)"]
 ```
-Windows 11 (live PC utkarsh-1)
-|- Docker Desktop (WSL2 backend), compose project deploy/docker/compose.yaml, data under local-data/docker
-|  |- web (the only published port: 127.0.0.1:4000)   |- server   |- decisions   |- trades   |- market-data
-|  |- live-signals (the one Kite WebSocket)   |- jobs (batches.yaml schedule: batches, ban list, recorder)
-|  `- ai (AIAD backend; per-host ai-mode, T-1258: always on this PC (news writer, internet egress), else on demand, T-1172)
-|- Ollama for Windows (:11434, local Qwen; the model unloads itself at the market-window end, T-1169)
-|- Scheduled tasks: Docker watchdog (every minute), nightly snapshot, daily cleanup 16:30
-`- Tailscale Serve: private HTTPS to the web port (no Funnel, no router forwarding)
-```
-One name per service (T-1201, owner 21 Oct): the compose service, its image `marketmind/<role>:<tag>`, its container
-`marketmind-prod-<role>` and its address inside the stack (`http://decisions:8001`, `http://market-data:8004`, ...) are
-the same role name. The WSL/systemd runtime is retired and deleted.
-Deploy: `scripts/mm.ps1 deploy <sha>` after the full gate on that commit; it runs a browser smoke and rolls back by
-itself. Secrets stay in the machine env files; containers get them by mount, never in images or logs.
-One role per component (owner 22 Oct, T-1225): **AIAD is backend only** (models, news ingestion, knowledge/RAG, the AI
-JSON APIs) and serves no page; **every screen is in MIA** (`mia/web`, the AI tab at `/ai` and `/ai/news`). The guard in
-`tests/ops/architecture` (domain `ui` in `docs/architecture/owners.yaml`) fails on a web app or HTML route under `aiad/`.
-Morning check (T-1211): `scripts/go_no_go.py` on Windows, scheduled 08:30 IST on trading days, reads the containers and
-the web origin only, and writes GO / NO-GO to `local-data/docker/orchestrator-state/morning-check/`.
-Two environments only (T-1575, `deploy/docker/environments.json`): production (`marketmind-prod`, 127.0.0.1:4000) and
-the local copy (`marketmind-dev`, localhost:3000, replay or mirrored data, Kite login refused). The web app is the one
-front door: every browser route is in `mia/web/lib/front-door-routes.json`; the list with reasons is
-[routes and environments](architecture/routes-and-environments.md).
+- **Containers (prod, `deploy/docker/services.json`):** web, server, decisions, trades, market-data, live-signals,
+  jobs (tier 1) and ai (tier 3; on this PC `ai-mode always`, it is the news writer). `capture: true` = live-signals and
+  jobs (never rebuilt or restarted in session). One name per service: compose service, image `marketmind/<role>:<tag>`,
+  container `marketmind-prod-<role>` and in-stack address (`http://decisions:8001`, ...) are the same role name.
+- **Roles:** AIAD (`ai`) is backend only; every screen is in MIA (`mia/web`). Two environments only
+  (`deploy/docker/environments.json`): production `marketmind-prod` (127.0.0.1:4000) and the local copy
+  `marketmind-dev` (localhost:3000, replay or mirrored data, Kite login refused). Every browser route is in
+  `mia/web/lib/front-door-routes.json` ([routes and environments](architecture/routes-and-environments.md)).
+- **Deploy model (today):** `scripts/mm.ps1 deploy <sha>` after the full release gate on that commit; it reuses
+  commit-tagged images, recreates only changed services, runs the post-deploy smoke and rolls back by itself. In
+  market hours only `mm hotfix <sha> <service>` (changed-area checks, one service, auto rollback); capture services are
+  refused. Every deploy, rollback and hotfix is a row in `local-data\deploy-smoke\deploy-log.tsv`.
+- **Planned (T-2123, not built):** live-signals and the minute Recorder in their own compose project and image, deployed
+  only off-market (`deploy collector`); the app services deploy any time with change-impact tests and an HTTP health
+  smoke; the full suite moves to a nightly off-market run. Today the Recorder still runs inside market-data
+  (`insight_data/api.py`), so a market-data restart interrupts recording (T-2105).
+- **Day cycle:** `mm start` (morning: last good release, health, readiness checks, waits for the Kite login; a missing
+  or failing Ollama never stops the trading stack, *merged, not yet live*), the after-close chain in jobs from 16:00
+  (T-2063), then `mm rest` stops the stack and the local AI for the night. The watchdog runs the rest only when the
+  chain summary is done and every `critical: true` job in `batches.yaml` (insight and Kite archives, backtest fetch and
+  run) succeeded; otherwise one plain `rest_held` reason and the stack stays up (T-2098, *merged, not yet live*).
+- **Watchdog** (scheduled task, every minute, `deploy/docker/watchdog.py`): restarts unhealthy services within a
+  budget; each problem (unhealthy, down, restarted, restart failed, budget used, collector stream down in session) is
+  one incident in `service-alerts.json` that becomes one CRITICAL `SERVICE_DOWN` alert with sound, resolved when
+  healthy; the alert's Restart button is never offered for the collector in session (T-2126, *merged, not yet live*).
+- **Morning check** (T-1211): `scripts/go_no_go.py`, 08:30 IST on trading days, writes GO / NO-GO to
+  `local-data/docker/orchestrator-state/morning-check/`.
+- **Secrets** stay in the machine env files and the service-token file; containers get them by mount, never in images
+  or logs.
 
 ## 2. Source of truth: one owner per domain
 Each dataset, decision and setting has exactly one owner. Everything else reads it and is non-authoritative.
@@ -40,127 +58,148 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 | Domain | Owner (container) | Store | Readers | GAP / ticket |
 |---|---|---|---|---|
 | Kite session, login, account (holdings, positions, orders, fills) | server | server env + Kite | decisions, trades, web | - |
-| Kite live ticks (one WebSocket) | live-signals (`signal_engine/collector.py`) | Parquet bars/ticks, `engine.sqlite3` | server price stream, decisions option quotes | dropped ticks leave no gap: T-1174 |
-| Kite market REST (quote, instruments, history) | market-data (`insight_data/kite.py`) via the shared limiter (`mia/kite_limiter.py`) | instrument master, snapshots.db | decisions, server charts, live-signals warm-up, jobs | server probe goes direct (P3); history held by day piece (T-1520); direct callers: owners.yaml kite_gateway |
+| Kite live ticks (one WebSocket) | live-signals (`signal_engine/collector.py`) | Parquet bars/ticks, `engine.sqlite3` | server price stream, decisions option quotes | dropped ticks leave no gap: T-1174; a mid-session restart replays the spool on the event loop: T-2067; collector in its own compose project: T-2123 |
+| Kite market REST (quote, instruments, history) | market-data (`insight_data/kite.py`) via the shared limiter (`mia/kite_limiter.py`) | instrument master, snapshots.db | decisions, server charts, live-signals warm-up, jobs | server probe goes direct (P3); one market-data owner stage 3+: T-1520; minute Recorder runs inside market-data: T-2105 / T-2123; direct callers: owners.yaml kite_gateway |
 | Candles | target: live-signals bars + one market-data history endpoint | Parquet `bars_1m`, `minute_history` | all | GAP: 4 builders (decisions ideas/pipeline, server chart cache): T-1176 (owner) |
-| Indicators | target: one module per language (T-958) | - | all | GAP: about 9 copies incl. the browser: T-958, guard T-1180 |
-| Option chain, OI, PCR, walls, max pain | market-data | snapshots.db | decisions, web | per-row freshness: T-1175 |
-| Signals | live-signals (observe-only) | `engine.sqlite3` | decisions (copy in `engine_signals`) | GAP: stored twice (T-904) |
-| Decisions, ideas, risk and alert gates, approval inbox | decisions (`orchestrator/`) | orchestrator SQLite | web, Desk, trades | GAP: second F&O gate and sizing in server: T-1177 (owner) |
-| Alerts, acks, in-app notifications | decisions (T-911 alert service) | orchestrator SQLite | Desk, web | rules copied in 3 browser places: T-1181 |
-| Personal trades (actual fills, P&L) | trades (`trade_tracker/fills_basis.py`) | tracker SQLite | Desk (read-only evidence), web | GAP: link stored 3 ways (T-1044); advice stored with facts: T-1185; notes in server `trade_journal.py` |
+| Indicators | target: one module per language (T-958) | - | all | remaining copies are the listed exceptions below (T-958 DONE); guard T-1180 stops new ones |
+| Option chain, OI, PCR, walls, max pain | market-data | snapshots.db | decisions, web | - |
+| Signals | live-signals (observe-only) | `engine.sqlite3` | decisions (copy in `engine_signals`) | GAP: stored twice (decisions keeps a copy in `engine_signals`); no fix ticket yet |
+| Decisions, ideas, risk and alert gates, approval inbox | decisions (`orchestrator/`) | orchestrator SQLite | web, Desk, trades | - |
+| Alerts, acks, in-app notifications | decisions (T-911 alert service) | orchestrator SQLite | Desk, web | - |
+| Personal trades (actual fills, P&L) | trades (`trade_tracker/fills_basis.py`) | tracker SQLite | Desk (read-only evidence), web | GAP: link stored 3 ways (T-1044, blocked); notes in server `trade_journal.py` |
 | Desk-to-trade association | target: trades, INFERRED/CONFIRMED | tracker SQLite | Desk | T-1044 |
 | Strategy configs, research, certification | jobs (`replay_lab`, `strategy_lab`) + `mia/config` | trial and certification ledgers | decisions (backtest gate) | no single registry; CERTIFIED cell needs owner approval: T-1152 |
 | Settings and risk policy | `mia/config/*.yaml` + `settings_registry.yaml` | git | all | client parses YAML itself (T-1161); code constants outside the registry: T-1192 |
 | Market calendar and session schedule | `mia/market_schedule.py` + `config/session_schedule.yaml` | git | all | read in 15+ client files (T-904) |
-| Schedules (batch jobs) | jobs (`batches.yaml`, its `loop:` section is the only schedule, T-1162) | - | - | AIAD intake and warm-up under Docker: T-1178 |
-| Logs | `market_observability` (one plain-text format) | central collector | System | decision/Desk lines missing: T-1188 |
-| News ingestion, dedup and news store (T-1158/T-1159) | ai (AIAD `aiad.news`), the one writer; switch MARKETMIND_NEWS_WRITER (server = rollback) | AIAD `news.sqlite3` (aiad.news.v1, one dedup key) + RAG | server /news read adapter (`news_reader.py`); AIAD off = last stored server headlines, read-only, labelled STALE | deploy egress T-1258; stored-news copy check T-1257; market_events T-1259 |
+| Schedules (batch jobs) | jobs (`batches.yaml`, its `loop:` section is the only schedule, T-1162) | - | - | AIAD news clock runs in ai outside batches.yaml (listed exception; T-1178 superseded) |
+| Logs | `market_observability` (one plain-text format) | central collector | System | - |
+| News ingestion, dedup and news store (T-1158/T-1159) | ai (AIAD `aiad.news`), the one writer; switch MARKETMIND_NEWS_WRITER (server = rollback) | AIAD `news.sqlite3` (aiad.news.v1, one dedup key) + RAG | server /news read adapter (`news_reader.py`); AIAD off = last stored server headlines, read-only, labelled STALE | stored-news copy check T-1257; market_events from AIAD news T-1259 |
 | AI analysis | ai (AIAD), optional | AIAD stores | server and decisions adapters (degrade when off) | AI-off wording: T-1195 |
 | Screens (every page a person opens; owner 22 Oct: one role per component, no page in two places) | web (mia/web) only; AIAD is backend only (models, news ingestion, knowledge/RAG, AI APIs) | - | the owner (browser, phone over Tailscale) | - |
 | Service token on every write route (decisions, trades, server) | shared (`market_observability/service_token.py`); web server side `lib/server/service-token.server.js` | token file (`MARKETMIND_SERVICE_TOKEN_FILE`, data root `secrets/`) | web, server, decisions, trades, market-data, live-signals, jobs (not ai) | - |
 <!-- /owners-table -->
 
 ## 3. Data flows
+```mermaid
+flowchart LR
+  ws["Kite WS"] --> ls["live-signals: ticks, bars, signals"]
+  rest["Kite REST"] --> md["market-data: quotes, chain, history (limiter lanes)"]
+  acct["Kite account"] --> srv["server: session, holdings, fills"]
+  ls --> dec["decisions: ideas, gates, desk_action"]
+  md --> dec
+  srv --> trd["trades: positions, day net"]
+  dec --> mon["/monitor + alerts"] --> desk["Desk / web"]
+  trd --> desk
 ```
-Kite WS  -> live-signals (bars, signals) -> decisions (ideas, gates) -> inbox -> Desk / web (poll + SSE)
-Kite REST-> market-data (quotes, chain, history; shared limiter) -> decisions, server charts, jobs
-Kite acct-> server (session, holdings, fills) -> trades (fills -> personal trades, P&L)
-jobs (night window ~01:30-04:30, small jobs 16:30-20:00) -> history, backtests, certification, snapshots
-AIAD <- MIA public HTTP API (evidence only, after decisions are final); AIAD never writes trading state
-```
-- **Decisions and ideas** are stamped with `code_commit` and `config_id` (T-365). Past-dated items found in the
-  live store are quarantined as `REPLAYED_INTO_LIVE` and never deleted.
-- **Index option expiry** settles at 15:30. The cash-market closing auction for F&O stocks runs 15:15–15:35, and
-  derivatives trade to 15:40, from 3 Aug 2026 per NSE CMTR/74466 and FAOP/74467. See
-  `docs/designs/T-360-session-schedule.md`.
+- **Desk take or watch** (T-2111, T-2112, *merged, not yet live*): decisions stamps every queue row with `desk_action`
+  `TAKE` only when every check passes (backtest, time window, liquidity, risk gate, entry triggered on the right side),
+  else `WATCH` with its one plain reason and a paper line. The worker pass raises one `READY_TO_TAKE` alert per idea and
+  session (`ready_since`); the Desk shows the lanes My trades, Ready to take, Watch only, Finished, and chimes only on
+  `READY_TO_TAKE`. The browser never decides take or watch.
+- **Shared monitor facts** (T-2131, T-2128, *merged, not yet live*): `/monitor` sends market-wide facts once per body
+  in `body.shared` (India VIX, option-quality limits, risk config stamp, backtest build stamp, guardrails policy,
+  calendar events by id); the Desk's `joinSharedFacts` puts them back on each card. Default body 457.7 -> 437.5 KB,
+  `view=desk` 398.9 -> 377.2 KB.
+- **Day net** (T-2113, *merged, not yet live*): one formula in the Tracker, `day.day_net` = realised today + open P&L at
+  the row's shown price - charges paid today (IST day), labelled LIVE / STALE / MARKET_CLOSED / NO_READ_TODAY with its
+  source and as-of; Dashboard My day, Trades Net today and Desk Today read only that.
+- **Expiry-aware exits** (T-2100, T-2101, *merged, not yet live*): the 15:15 plan exit applies to intraday plans only;
+  a carried NRML option shows its expiry, sessions left, holding cost per lot per day and a gap note. Profit steps per
+  lot (T1-T3, +Rs 1,000 / +Rs 2,500) give the exact premium after charges and the approximate underlying via delta.
+- **Faster reads** (*merged, not yet live*): card-fact inputs (indicators, daily bars, VIX) cached per underlying with
+  as-of; a held option chain is served and refreshed once in the background instead of waited for; ATM signals computed
+  once per quote batch / snapshot minute (single flight, off the event loop); the session recorder reads the light
+  `view=events` inbox; sessions-to-expiry is arithmetic (Desk first build 1,723 -> 179 ms). Streams are timed to their
+  first event only, never as slow reads (T-2110).
+- **Kite limiter** (T-1976, T-1973, *merged, not yet live*): priority lanes per caller tag in `kite_limits.yaml` (urgent
+  capture repair and open-position quotes before bulk candle refreshes, same budget); every Kite-backed market-data read
+  writes one `market_data_upstream` record (caller, key, cache outcome, queue wait, data age).
+- **Data collection** (T-2124, *merged, not yet live*): `GET /api/operations/data-collection` (decisions) gives per
+  dataset (ticks, 1m/5m/15m bars, daily, option quotes, VIX and more) the sessions held, gaps in the last 20 sessions,
+  today's ticks and reject reasons (from live-signals `/health`) and a plain verdict; shown on System > Health.
+- **Trading mode and house rules removed** (T-2122, *merged, not yet live*): the SHADOW / PAPER / ALERT mode, the NIFTY
+  ALERT release gates, the 15-minute opening block, the stock-options block, the owner's own-rules feature and the
+  never-set kill switches are deleted. The rails are: no order code, a read-only Kite allowlist, the alert-quality
+  gates and owner-approved certification.
+- **Decisions and ideas** are stamped with `code_commit` and `config_id` (T-365). Past-dated items found in the live
+  store are quarantined as `REPLAYED_INTO_LIVE` and never deleted.
+- **Index option expiry** settles at 15:30. The cash-market closing auction for F&O stocks runs 15:15-15:35, and
+  derivatives trade to 15:40, from 3 Aug 2026 per NSE CMTR/74466 and FAOP/74467 (`docs/designs/T-360-session-schedule.md`).
+- **AIAD** reads MIA's public HTTP API (evidence only, after decisions are final) and never writes trading state.
 
-## 4. AI routing
-- **MIA:** no direct LLM calls in Orchestrator decision paths (checked by grep, 7 Oct). The server still holds older
-  AI services that are scheduled to move to AIAD (`AI_MIGRATION_PLAN.md`, phases 1–5).
-- **AIAD:** local Qwen (`qwen3:8b`, `qwen3:14b`) through Ollama. Cloud CLIs run only where
-  `AIAD_ANALYSIS_PROVIDERS` opts in, with evidence only and each answer labelled with its provider.
-- **Kite MCP:** the client in Server is limited to a 15-name read-only tool allowlist. Order tools are permanently
-  excluded.
+## 4. Stores and writers
+One writer per store; only the owner mounts its volume read-write (`tests/ops/architecture/test_store_mounts.py`).
+Volumes are listed in `deploy/docker/data-volumes.json`, stores in `mia/config/storage_stores.json`.
 
-## 5. Remote access
-Tailscale Serve runs on Windows and forwards private tailnet HTTPS traffic to `http://127.0.0.1:4000`.
-The app uses the same owner view over localhost and the private `*.ts.net` name. Same-origin checks remain enabled.
-Do not enable Tailscale Funnel or router port forwarding. Setup and checks are in `docs/DOCKER-LOCAL.md`.
-Inside the stack, every write route of decisions, trades and server needs the machine's service token (T-1190): the web
-server attaches it to proxied browser writes, the services attach it to their own writes, ai (internet access) does not
-hold it. Missing token = writes refused. Details: `docs/OPERATIONS.md` (security hardening).
+| Volume | Writer | Main stores | Read-only readers |
+|---|---|---|---|
+| `orchestrator-state` | decisions | decisions/ideas/alerts/inbox, evidence, operations log | jobs |
+| `jobs-state` | jobs | paper ledger, job history, market events, archive | decisions, market-data |
+| `tracker-state` | trades | your trades (`tracker.sqlite3`) | jobs |
+| `insight-data-state` | market-data (jobs for nightly history) | option-chain snapshots, instruments, history-days cache | live-signals |
+| `replay-data` (shared volume; per-store writer in `owners.yaml`) | live-signals (ticks, bars, spool, signals), market-data and decisions (quote tapes), jobs (history, backtest cache, day checks) | Parquet ticks / bars, `engine.sqlite3`, minute history | server |
+| `server-state`, `server-candles` | server | news (rollback writer), broker fills, chart candle cache | - |
+| `aiad-state` | ai | news, knowledge, AI requests | - |
 
-## 6. Release and quality pipeline
-`scripts/release-gate.sh <commit>` runs these against a `git archive` of the commit:
-- orchestrator, insight_data, other mia packages and server pytest
-- AIAD pytest
-- client vitest
-- node `--test` for the dashboard
-- `tests/ops` policy and go/no-go
-- watchdog helpers
-- a headless browser smoke of the Orchestrator dashboard
-- nine panel e2e scripts
-- shell tests
-- the mutation floor (informational)
+- **Indexes** (T-2125, T-2130, *merged, not yet live*): hot queries no longer scan: ideas per session and newest
+  first, inbox event-time order and a status + provenance covering index for `counts()`, engine-signal status, tracker
+  lifecycle / outbox (migration 4) and first_seen / closed_at (migration 5), snapshot day reads range `captured_at`
+  instead of `LIKE 'day%'`, alert acks read the last two sessions on an `acked_at` index, journal idea-id expression
+  index. Before/after in the T-2125 / T-2130 index audit docs.
+- **Copies:** hourly safety copy 09:00-16:00 into `marketmind-prod-safety` (keep 3), after-close copy into
+  `local-data/volume-backup/<date>` (keep 2), nightly snapshot reads the volumes. Secrets, the Kite env file,
+  morning-check, watchdog and archive outbox stay bind mounts. Migration and rollback: `docs/COMMANDS.md` "Data volumes".
 
-The pre-push hook runs the gate for `develop` and `main`. `scripts/mm.ps1 deploy <sha>` deploys with a browser smoke
-and automatic rollback.
+## 5. AI routing
+- **MIA:** no direct LLM calls in Orchestrator decision paths. Older server AI services are scheduled to move to AIAD
+  (`AI_MIGRATION_PLAN.md`).
+- **AIAD:** local Qwen through Ollama. Cloud CLIs run only where `AIAD_ANALYSIS_PROVIDERS` opts in, with evidence only
+  and each answer labelled with its provider.
+- **Kite MCP:** the server's client is limited to a read-only tool allowlist; order tools are permanently excluded.
 
-## 7. UI: one layout for the whole app (owner approved and FROZEN 22 Oct, T-1394)
-Spec `docs/designs/T-1394-layout-system.md`, mockup `docs/designs/T-1394-mockup/index.html` (open "Recommended" and
-"Consistency"). Every screen - the Desk (`mia/web/components/desk`, React, on the shared logic in `mia/web/lib/desk-logic`) and every web page (`mia/web`, React),
-including the AI screens (System > AI, News + Knowledge; AIAD serves no page) - uses the same five zones:
-```
-| header 36 px: app name . 8 pages . current page's tabs                     |                                    |
-|----------------------------------------------------------------------------| right rail (280 px @1366, 320 @1920)|
-| KPI strip: 5 KPI cards @1366, 6 @1920 - page-specific facts only           |  Market & status panel (always on): |
-| (label, big value, unit, change, age, colour state; click -> drawer)       |  NIFTY 50, BANK NIFTY, FIN NIFTY,  |
-|----------------------------------------------------------------------------|  MIDCAP, India VIX (price, %, age), |
-| [list, Desk/Trades/Charts]  equal-height card grid: 4 half-height rows,     |  session + time left, Kite, data   |
-|                             max 10 cards, 'More (n)', grow to fill         |  age, SHADOW, open risk (never P&L)|
-|                             detail drawer slides in from the right         |  Alert box: newest first, CRITICAL |
-|                                                                            |  pinned, Seen, <= 5 s flash        |
-```
-- No footer. No page repeats an index price, session, Kite or risk fact; the shell reads `GET /api/market/indices` once
-  per poll for the whole app (15 s in session, 60 s closed).
-- One source for every visual value: `mia/config/ui/` (tokens, layout, performance budgets) -> generated
-  `mia/web/app/ui-tokens.css`, `mia/web/lib/ui-layout.js`; shared logic in
-  `mia/web/lib/ui-core/` (card layout, money, age, KPI state) used by both web and Desk.
-- Plain-language layer (T-1359): each idea card carries four coloured answers (made money before? gain vs loss? exit
-  easily? still on time?), a "what happens next" line and rupees per lot; jargon behind Show details and "?" glossary.
-  Facts, never a score (D-008/D-009).
-- Performance budgets enforced by the gate: KPI strip visible <= 800 ms, CLS 0 across polls, page weight <= 330 KB (Desk
-  600 -> 400 KB with the one-writer snapshot T-1380), drawer/more <= 100 ms, each API URL read once per poll.
-- Review path: mockup -> preview on the local copy `localhost:3000` (replay or mirrored data, no Kite login) -> gate -> `:4000`.
-- Tests check behaviour and the trader's needs (facts with ages, no overlap, legibility, no layout shift), never frozen
-  pixels; layout values come from the one config (owner rule 22 Oct).
-- Build tickets: F1 freeze guard, B0 tokens/config, B1 shared core, B2+B3 components, B4 shell + Market panel + Alert box,
-  B5 performance harness, P1 Desk, P2-P4 Trades/Dashboard/Options, P5-P8 System/Backtest/News/Charts, F2 live probe.
+## 6. Remote access and service token
+Tailscale Serve forwards private tailnet HTTPS to `http://127.0.0.1:4000` (no Funnel, no router forwarding;
+`docs/DOCKER-LOCAL.md`). Every write route of decisions, trades and server needs the machine's service token (T-1190):
+the web server attaches it to proxied browser writes, ai (internet access) does not hold it.
 
-## 8. Data storage (owner 22 Oct, T-946)
-Live data (SQLite stores, quote tapes, caches, limiter state) lives in Docker named volumes
-`marketmind-prod-<key>` listed in `deploy/docker/data-volumes.json` - Linux ext4 inside Docker Desktop's disk on D:
-(`D:\DockerDesktop\...\docker_data.vhdx`). Measured 22 Oct: 1,000 SQLite commits 2,852 ms on the old D: bind mount vs
-22 ms on a volume. Secrets, the Kite env file (`/var/lib/mia/server-kite/.env.local` in the server container; host path
-unchanged), morning-check, watchdog and archive outbox stay bind mounts. Copies: hourly safety copy 09:00-16:00 into
-`marketmind-prod-safety` (keep 3), after-close copy 16:10 into `local-data/volume-backup/<date>` (keep 2),
-nightly snapshot reads the volumes. Migration and rollback: `docs/COMMANDS.md` "Data volumes".
+## 7. Release and quality pipeline
+- **Dev gate** (`scripts/dev-gate.sh`, every develop push): syntax checks plus the architecture lane, the guard
+  manifest `tests/guards.txt` through `scripts/guards.sh` (ownership, imports, UI maths, citations, store mounts, the
+  architecture-docs guard), budget 60 s. Agents hand back with `scripts\mm.ps1 guards <sha>` (GUARDS PASSED).
+- **Release gate** (`scripts/release-gate.sh <commit>`, once per release on a `git archive`): the Python, AIAD, client,
+  node, ops and shell suites and the browser smoke. T-2123 plans change-impact selection with the full suite nightly.
+
+## 8. UI: one layout for the whole app (T-1394)
+Spec `docs/designs/T-1394-layout-system.md`. Every screen (the React Desk in `mia/web/components/desk` on
+`mia/web/lib/desk-logic`, and every web page including the AI tab) uses the same zones: header with the page tabs, a
+KPI strip, an equal-height card grid with a detail drawer, and the right rail (Market & status panel, Alert box:
+CRITICAL pinned, newest first). The shell reads `GET /api/market/indices` once per poll for the whole app. Visual
+values come from `mia/config/ui/` (generated `ui-tokens.css`, `ui-layout.js`); shared logic in `mia/web/lib/ui-core/`.
+Budgets in `mia/config/ui/perf-budget.json` are enforced by the gate. Tests check behaviour, never pixels.
 
 ## 9. Alert quality loop
-- **Backtest gate** (owner 22 Oct): `risk.yaml backtest_gate.mode: enforce_negative` - an entry is HELD_BACKTEST only when
-  its family's expectancy after costs is negative; on a version mismatch the last complete negative figure still holds
-  (labelled "previous build"), never releases. Held cards are approvable with a written reason. The version
-  fingerprint is the import closure of the backtest build + certification (`replay_lab/backtest/gate_store.py`,
-  threshold rules in `gate_rules.py`), so plumbing deploys no longer blind the gate (T-1357, T-1358).
-- **Alert review** (T-1343): nightly flaw tags per live alert (wick activation, premium-only trigger, levels out of
-  scale, reward:risk failed but shown, regime unmapped, late/very old entry, repeat alert, stale input, chased fill,
-  hard to exit) with paper outcomes; board in Desk Review.
-- **Test a day** (T-1383, building): a sealed sandbox (`replay_lab/sandbox`, audit-hook guard: no network, no
-  subprocess, no live DB, no writes outside the run dir) runs the live engines on a recorded day's snapshot
-  (`live_sessions/<d>/live_day.sqlite3` + manifest of gaps) on a simulated clock; report = rule checks, outcomes,
-  flaw tags, per-strategy/rule breakdown and a diff vs what live did.
-- **Automatic tuning with one-click approval** (owner 22 Oct, T-1346): nightly candidate search through Test a day,
-  holdout scored once, forward paper track on live sessions; only proven winners reach the owner, whose click is the
-  only switch. Candidates today (all off): past-stop cancel, 5-minute-close activation, compression filter, underlying
-  confirmation, minimum trigger volume.
+- **Backtest gate:** `risk.yaml backtest_gate.mode: enforce_negative`: an entry is held only when its family's
+  expectancy after costs is negative; on a version mismatch the last complete negative figure still holds. Held cards
+  are approvable with a written reason (`replay_lab/backtest/gate_store.py`, `gate_rules.py`).
+- **Alert review** (T-1343): nightly flaw tags per live alert with paper outcomes; board in Desk Review.
+- **Test a day** (T-1383): a sealed sandbox (`replay_lab/sandbox`: no network, no subprocess, no live DB) runs the live
+  engines on a recorded day.
+- **Automatic tuning with one-click approval** (T-1346): nightly candidate search, holdout scored once, forward paper
+  track; only proven winners reach the owner, whose click is the only switch.
+- **Option alerts** are on (`OPTION_PAPER_ONLY` default OFF, owner 27 Oct, live).
+
+## 10. Open gaps (29 Oct)
+Closed since 22 Oct: per-row chain freshness (T-1175), the server's second F&O gate (T-1177), one indicator module
+per language (T-958) with the copy guard (T-1180), one alert view-model (T-1181), advice apart from fill facts
+(T-1185), decision and Desk log lines (T-1188), AI egress (T-1258); T-1178 superseded.
+
+| Gap | Why it matters | Ticket |
+|---|---|---|
+| Collector shares the app's compose project; the minute Recorder runs in market-data | an app deploy or market-data restart can interrupt recording | T-2123, T-2105 |
+| Live-signals restart replays the day's spool on the event loop | ticks / latest stall 8-27 s mid-session | T-2067 |
+| Dropped ticks (queue overflow) leave no gap event | a hole in the bars nobody refills | T-1174 (in review) |
+| Four candle builders | two answers for one bar | T-1176 (in review, owner) |
+| One market-data owner, stage 3+ | the same data fetched twice | T-1520 |
+| Signals stored twice (decisions `engine_signals`) | two copies can disagree | no ticket yet |
+| Desk-to-trade link stored three ways | ambiguous association | T-1044 (blocked) |
+| Server news store still kept | rollback copy only | T-1257, T-1259 |
