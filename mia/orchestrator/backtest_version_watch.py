@@ -4,8 +4,8 @@ The gate's config version (replay_lab/backtest/gate_store.py ``gate_config_versi
 the implementation files of the backtest. A deploy that touches one of those files gives the running code a new
 version, while the gate cache still holds cells built for the old one until the next rebuild (after 15:45, or the
 night run). Until then every new entry verdict is HOLD ``CONFIG_VERSION_MISMATCH`` with no current expectancy
-figure; in ``mode: enforce_negative`` only the entries whose last complete (older-version) result was negative are
-held on that older figure (owner, 22 Oct 2026), the others are not held.
+figure; in ``mode: enforce_negative`` the entries whose last complete (older-version) result was negative are held on
+that older figure (owner, 22 Oct 2026), the others as having no backtest figure (T-2077, owner 26 Oct 2026).
 
 This module only makes that visible (System / Operations "batch health" alerts and a startup log line):
 - ``version_status``: is the gate cache built for the version this code computes (``stale_check.status``);
@@ -154,8 +154,9 @@ def assess(*, session: date, version: dict | None, counts: dict | None, mode: st
     share = f"{counts['blind']} of {counts['checked']} of today's entry checks"
     if counts["checked"]:
         share += f" ({counts['blind_share']:.0%})"
+    # T-2077 (owner 26 Oct 2026): in enforce_negative a verdict with no figure is held too
     effect = (f" {counts.get('held_on_older', 0)} of them were held on the older version's negative figure; the "
-              "others were not held (no current figure)." if mode == "enforce_negative"
+              "others were held with no backtest figure." if mode == "enforce_negative"
               else " They carry no backtest figure.")
     if version.get("state") != "CURRENT":
         reason = version_reason(version)

@@ -5,8 +5,8 @@ visible 'Held by backtest' section with the numbers; everything else unchanged."
 
 Pinned here: an entry whose verdict carries a negative expectancy after costs is HELD_BACKTEST (never pending, no
 alert, listed in the Desk's queue.held with its figures in payload.backtest_hold), and later events of that idea are
-held too; an unknown expectancy, a positive cell (ELIGIBLE or not) and the explicit shadow mode keep the shadow
-routing; a held card is approvable only with a written reason. Old code: enforce_negative was not a mode
+held too; a positive cell (ELIGIBLE or not) and the explicit shadow mode keep the shadow routing (T-2077, owner 26
+Oct 2026: a verdict with no figure is held too, test_t2077_no_figure_hold.py); a held card is approvable only with a written reason. Old code: enforce_negative was not a mode
 (INVALID_MODE, nothing held, no figures).
 
 Synthetic bars, cells and ideas only (SIMULATED test data). Nothing reaches Kite or any network and nothing places
@@ -94,8 +94,8 @@ def test_negative_cell_is_held_with_its_figures_and_never_alerts(tmp_path, cells
         "stressed_expectancy": -391.0, "sessions": 120.0, "as_of": "2026-09-30", "source": "SYMBOL"}
     # held from To decide and from sound: not pending, and the one alert service never makes it an alert
     assert {i["event_id"] for i in store.inbox.items("PENDING_APPROVAL")} == {
-        created[k]["event_id"] for k in ("good1:NEW_IDEA", "pos1:NEW_IDEA", "unk1:NEW_IDEA")}
-    assert store.inbox.counts() == {"PENDING_APPROVAL": 3, "HELD_BACKTEST": 1}
+        created[k]["event_id"] for k in ("good1:NEW_IDEA", "pos1:NEW_IDEA")}
+    assert store.inbox.counts() == {"PENDING_APPROVAL": 2, "HELD_BACKTEST": 2}   # T-2077: unk1 (no cell) held too
     assert facts.from_inbox(store.inbox.get(held["event_id"]), alert_service.inbox_tiers()) is None
     with store.connect() as conn:
         assert alert_service.has_tables(conn)
@@ -103,28 +103,33 @@ def test_negative_cell_is_held_with_its_figures_and_never_alerts(tmp_path, cells
     assert not [a for a in alert_events(tmp_path / "live.sqlite3", held["event_id"]) if a[0] != "NOT_ALERT"]
 
 
-def test_unknown_and_positive_expectancy_keep_the_shadow_routing(tmp_path, cells, monkeypatch):
+def test_positive_expectancy_keeps_the_shadow_routing(tmp_path, cells, monkeypatch):
     set_mode(monkeypatch, "enforce_negative", allow_override=True)
     store = negative_store(tmp_path / "live.sqlite3")
     created = by_key(store.save_ideas(scenario()))
-    for key, verdict in (("good1:NEW_IDEA", "ELIGIBLE"), ("pos1:NEW_IDEA", "HOLD"), ("unk1:NEW_IDEA", "HOLD")):
+    for key, verdict in (("good1:NEW_IDEA", "ELIGIBLE"), ("pos1:NEW_IDEA", "HOLD")):
         item = created[key]
         assert item["status"] == "PENDING_APPROVAL", key
         assert "backtest_hold" not in item["payload"], key
         assert item["payload"]["backtest_gate"]["verdict"] == verdict, key
         assert item["payload"]["backtest_gate"]["routing"] == "UNCHANGED", key   # exactly the shadow routing
     assert created["pos1:NEW_IDEA"]["payload"]["backtest_gate"]["expectancy"] > 0
-    assert created["unk1:NEW_IDEA"]["payload"]["backtest_gate"].get("expectancy") is None
+    unknown = created["unk1:NEW_IDEA"]   # T-2077 (owner 26 Oct 2026): no figure is held, never released
+    assert unknown["status"] == "HELD_BACKTEST" and unknown["payload"]["backtest_gate"].get("expectancy") is None
+    assert unknown["payload"]["backtest_hold"]["code"] == backtest_gate.NO_FIGURE_HOLD
 
 
-def test_pure_rule_holds_only_a_negative_figure():
+def test_pure_rule_holds_a_negative_figure_or_none_at_all():
     hold = lambda v: backtest_gate._holds_entry(v, "enforce_negative")   # noqa: E731
     assert hold({"verdict": "HOLD", "expectancy": -0.01}) is True
     assert hold({"verdict": "HOLD", "expectancy": 0.0}) is False
-    assert hold({"verdict": "HOLD", "code": "UNPROVEN_FAMILY"}) is False             # no figure: unknown
-    assert hold({"verdict": "HOLD", "code": "REGIME_INELIGIBLE", "expectancy": None}) is False
-    assert hold({"verdict": "HOLD", "code": "EVALUATION_ERROR"}) is False
-    assert hold({"verdict": "HOLD", "expectancy": float("nan")}) is False
+    assert hold({"verdict": "HOLD", "expectancy": 5.0}) is False                     # positive: shadow routing
+    # T-2077 (owner 26 Oct 2026): a HOLD with no figure fails closed
+    assert hold({"verdict": "HOLD", "code": "UNPROVEN_FAMILY"}) is True
+    assert hold({"verdict": "HOLD", "code": "REGIME_INELIGIBLE", "expectancy": None}) is True
+    assert hold({"verdict": "HOLD", "code": "EVALUATION_ERROR"}) is True
+    assert hold({"verdict": "HOLD", "expectancy": float("nan")}) is True
+    assert hold({"verdict": "N/A"}) is False
     assert backtest_gate._holds_entry({"verdict": "HOLD", "expectancy": 5.0}, "enforce") is True   # enforce as built
 
 
@@ -161,13 +166,14 @@ def test_desk_held_list_carries_the_figures_and_approval_is_refused(tmp_path, ce
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 1, 10, 55, tzinfo=IST))
     set_mode(monkeypatch, "enforce_negative", allow_override=True)
     store = negative_store(tmp_path / "live.sqlite3")
-    held = by_key(store.save_ideas(scenario()))["neg1:NEW_IDEA"]
+    created = by_key(store.save_ideas(scenario()))
+    held, unknown = created["neg1:NEW_IDEA"], created["unk1:NEW_IDEA"]
     settings = make_settings(tmp_path / "live.sqlite3", insight=False)
     with TestClient(create_app(settings)) as client:
         for params in ({}, {"view": "desk"}):
             body = client.get("/api/orchestrator/monitor", params=params).json()
             rows = {r["event_id"]: r for r in body["queue"]["held"]}
-            assert list(rows) == [held["event_id"]], params
+            assert set(rows) == {held["event_id"], unknown["event_id"]}, params   # T-2077: no figure is held too
             figures = rows[held["event_id"]]["payload"]["backtest_hold"]["figures"]
             assert (figures["n"], figures["expectancy"], figures["stressed_expectancy"]) == (406, -211.0, -391.0)
             assert held["event_id"] not in {r["event_id"] for r in body["queue"]["items"] + body["queue"]["blocked"]}

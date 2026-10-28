@@ -139,6 +139,8 @@ def made(tmp_path_factory):
     with pytest.MonkeyPatch.context() as mp:   # five same-side fixture ideas: the T-2014 side cap (its own tests) is off
         mp.setattr(direction_arbiter, "side_cap_settings", lambda params=None: {"enabled": False, "max_open_same_side": 3})
         mp.setenv("OPTION_PAPER_ONLY", "false")   # the fixture's option alerts: the T-2018 switch (its own tests) is off
+        from orchestrator.tests.test_backtest_gate_enforce import committed_gate_mode
+        committed_gate_mode(mp, "shadow")         # no gate cache here: T-2077 (its own tests) would hold every entry
         fx = build_fixture(tmp_path_factory.mktemp("sandbox_report"))
     before = files_outside(fx["root"], fx["run"])
     live_bytes = fx["live_db"].read_bytes()

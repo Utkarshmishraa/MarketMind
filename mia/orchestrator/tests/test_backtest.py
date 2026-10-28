@@ -385,7 +385,9 @@ def test_inbox_items_carry_the_backtest(tmp_path, monkeypatch):
     from orchestrator.ideas.store import IdeaStore
     from orchestrator.tests.test_ideas_engine import option_idea
     from orchestrator.tests.test_runtime import make_settings
+    from orchestrator.tests.test_backtest_gate_enforce import committed_gate_mode
 
+    committed_gate_mode(monkeypatch, "shadow")   # T-2077: no gate cache; enforce_negative would hold the card
     root = tmp_path / "data"
     rows = [dict(trade(f"2026-11-{d:02d}", 10 * d, symbol="X"), family="F", side="PE") for d in range(1, 9)]
     stats.write(stats.build(rows, CONFIG, holdout_fraction=0.25), root / "backtest" / "stats.json")

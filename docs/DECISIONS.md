@@ -166,6 +166,15 @@ current Desk. The T-1595 development replay view that exposed `replay.sqlite3` i
 remain available in their run folders. The earlier SQLite Codex coordinator, per-ticket branch flow, release PR lane
 and UI ownership lane were replaced by `docs/CODEX_PROMPT.md` and the task board.
 
+## 26 Oct 2026: a backtest verdict with no figure is held, not released (owner)
+Owner, ~21:15, on architecture review 26 Oct defect #8 (C-alerts-trading.md 5c: `enforce_negative` failed open): hold.
+In `mode: enforce_negative` a HOLD verdict without an expectancy after costs (NO_CACHE, a config-version mismatch
+without an older negative figure, UNPROVEN with no cell, an evaluation error) is HELD_BACKTEST like a negative one,
+code NO_BACKTEST_FIGURE, reason "no backtest figure: <fault>", approvable with a written reason; a verdict with zero
+or positive figures, the index plan and the release gates stay as in shadow (T-2077). This narrows the 22 Oct
+"unknown expectancy stays as in shadow" clause above. Every verdict also says what it rests on (`evidence_state`
+FIGURE / NO_EVIDENCE / DATA_FAULT, `data_faults`, T-2121), so a data fault is never counted as evidence.
+
 ## 28 Oct 2026: dead switches and the trading mode are deleted (owner)
 
 The owner approved items 1-4 of the flags trim audit (`docs/reviews/2026-10-28-flags-trim-audit.md`; T-2122):

@@ -29,7 +29,9 @@ def test_held_on_older_counts_the_stored_held_verdicts(tmp_path, older_run, monk
     held = [v for v in verdicts if watch.is_blind(v) and v.get("routing") == "HELD_BACKTEST"]
     counts = watch.todays_share(verdicts)
     assert counts["blind"] >= 1
-    assert counts["held_on_older"] == len(held) == 1, (counts, [(v.get("event_id"), v.get("routing")) for v in verdicts])
+    # T-2077 (owner 26 Oct 2026): the other blind entries are held too, as having no figure, not on the older one
+    assert len(held) == counts["blind"] == 4
+    assert counts["held_on_older"] == 1, (counts, [(v.get("event_id"), v.get("routing")) for v in verdicts])
 
 
 def test_a_mismatch_held_for_another_reason_is_not_held_on_the_older_figure(tmp_path, older_run, monkeypatch):  # noqa: F811

@@ -49,6 +49,16 @@ def set_mode(monkeypatch, mode: str, **over):
     return risk
 
 
+def committed_gate_mode(monkeypatch, mode: str = "shadow"):
+    """The committed risk.yaml with only backtest_gate.mode changed, for tests of OTHER rules that save entry cards
+    without a gate cache: in the committed enforce_negative such a card has no figure and is held (T-2077)."""
+    configured, version = risk_gate.load_config()
+    risk = copy.deepcopy(configured)
+    risk["backtest_gate"]["mode"] = mode
+    monkeypatch.setattr(risk_gate, "load_config", lambda *_a, **_k: (risk, version))
+    return risk
+
+
 def rows(path: Path, table: str, drop: tuple[str, ...] = ()) -> list[dict]:
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row

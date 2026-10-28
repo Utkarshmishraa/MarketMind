@@ -45,10 +45,12 @@ def store_with(tmp_path, rows: list[tuple[str, str, dict | None]]) -> IdeaStore:
     return store
 
 
-def test_a_version_mismatch_verdict_has_no_figure_so_enforce_negative_holds_nothing():
+def test_a_version_mismatch_verdict_has_no_figure_so_enforce_negative_holds_it():
     verdict = mismatch_verdict()
     assert watch.is_blind(verdict) and verdict.get("expectancy") is None
-    assert backtest_gate._holds_entry(verdict, "enforce_negative") is False   # the silent gap this ticket reports
+    # T-2077 (owner 26 Oct 2026): the gap this ticket reported (released with no figure) is closed: it is held
+    assert backtest_gate._holds_entry(verdict, "enforce_negative") is True
+    assert verdict["evidence_state"] == backtest_gate.DATA_FAULT
     assert not watch.is_blind(figured_verdict(-211.0))
 
 
