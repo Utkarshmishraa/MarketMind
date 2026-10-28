@@ -12,10 +12,12 @@ test pins every field the desk reads.
 Every row and quote is SIMULATED; no Kite, no network, no orders."""
 from __future__ import annotations
 
+import copy
 import json
 import re
 from pathlib import Path
 
+from orchestrator.ideas import monitor_shared
 from orchestrator.ideas import router as ideas_router
 from orchestrator.tests.test_monitor_links import at, contract
 from orchestrator.tests.test_t566_inbox_diet import gate_record
@@ -74,6 +76,25 @@ def _entry_rows(body: dict) -> list[dict]:
     return body["queue"]["items"] + body["queue"]["blocked"] + body["queue"]["held"]
 
 
+def joined(body: dict) -> dict:
+    """T-2128: the body with body.shared put back into every card, as desk-rows.js joinSharedFacts does (the reader
+    contract of orchestrator/ideas/monitor_shared.py), so field assertions read each card whole."""
+    body = copy.deepcopy(body)
+    shared = body.pop("shared", None) or {}
+    for lane in monitor_shared.QUEUE_LANES:
+        for row in body["queue"].get(lane) or []:
+            for fact in (shared.get("facts") or {}).values():
+                block = row
+                for part in fact["path"]:
+                    block = block.get(part) if isinstance(block, dict) else None
+                if isinstance(block, dict) and fact["key"] not in block:
+                    block[fact["key"]] = copy.deepcopy(fact["value"])
+            ev = row.get("event_check")
+            if isinstance(ev, dict) and isinstance(ev.get("events"), list):
+                ev["events"] = [shared["events"][i] for i in ev["events"]]
+    return body
+
+
 def test_desk_monitor_with_60_pending_cards_is_under_the_budget(realistic):  # noqa: F811
     """Old code: view=desk ~0.43 MB here (live copy of 16 Oct: 0.43 MB); the budget is 0.4 MB."""
     c, store = realistic
@@ -108,8 +129,8 @@ def test_view_desk_rows_keep_every_field_the_desk_reads(realistic):  # noqa: F81
     """Contract: the fields desk-model / desk-view / desk-format / alerts-fx read from a queue row are all present."""
     c, store = realistic
     entry_ids, watch_ids = seed_desk(store, entry=3, watch=2)
-    body = c.get(MONITOR, params={"view": "desk"}).json()
-    full = {r["event_id"]: r for r in (_entry_rows(c.get(MONITOR).json()))}
+    body = joined(c.get(MONITOR, params={"view": "desk"}).json())
+    full = {r["event_id"]: r for r in (_entry_rows(joined(c.get(MONITOR).json())))}
     rows = _entry_rows(body)
     assert len(rows) == 3
     for row in rows:
@@ -141,6 +162,11 @@ def test_view_desk_rows_keep_every_field_the_desk_reads(realistic):  # noqa: F81
         assert row["vix"] == old["vix"]                                  # the India VIX line
         for k in ("flag", "state", "detail", "information_only", "gate", "window", "events"):
             assert row["event_check"][k] == old["event_check"][k], k     # the Events line
+        # T-2128: the shared VIX / limits / events read back equal the case-file detail read, which carries them whole
+        item = c.get(f"{INBOX}/{row['event_id']}", params={"mode": "live"}).json()["item"]
+        assert row["vix"] == item["vix"] and row["vix"]["state"]
+        assert row["liquidity"]["limits"] == item["liquidity"]["limits"]
+        assert row["event_check"]["events"] == item["event_check"]["events"]
     for row in body["queue"]["watch"]:
         assert {"event_id", "category", "event_at", "symbol", "message", "payload", "risk_gate"} <= set(row)
         assert row["payload"]["detail"]["level"] == 1871.1 and row["payload"]["event_type"] == "WATCHLIST"
