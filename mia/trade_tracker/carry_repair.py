@@ -132,7 +132,7 @@ def _close(a, b) -> bool:
 
 def plan_pair(keep: dict, dups: list[dict], fills: list[dict]) -> dict:
     """One carried leg: the corrected KEEP record and the SUPERSEDED duplicates, or a refusal with the reason."""
-    from trade_tracker.personal_trades import lots_of   # same lots rule as the Tracker
+    from trade_tracker.personal_rules import lots_of   # same lots rule as the Tracker
 
     key, side = keep["position_key"], keep.get("side")
     close_day = _day(keep["closed_at"])

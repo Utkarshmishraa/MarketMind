@@ -230,6 +230,10 @@ Structure moves of 29 Oct, half B (no behaviour change, `docs/reviews/2026-10-29
 - the pure view shapers of the ideas HTTP surface (list rows, light / compact shapes, desk and alerts views, the monitor
   body encoding and ETag, the TTL memo) are `orchestrator/ideas/read_views.py`; `ideas/router.py` keeps the routes,
   the request models, its cache windows and every attribute the tests patch (route table unchanged).
+- the pure personal-trade rule and level functions (lots, verdict and sizing, advisory limits and rules, leg anchor,
+  stop in force and its sources, closed-trade R and rule review, give-back, re-entry, entries history, own plan) are
+  `trade_tracker/personal_rules.py`; `personal_trades.py` keeps `PersonalTracker`, its routes, the session calendar
+  functions (T-904) and the patched `market_open` / `quiet_since`.
 
 | Gap | Why it matters | Ticket |
 |---|---|---|
