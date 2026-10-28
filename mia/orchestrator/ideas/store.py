@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS idea_outcomes (
 CREATE TABLE IF NOT EXISTS idea_annotations (
   annotation_id INTEGER PRIMARY KEY AUTOINCREMENT, idea_id TEXT NOT NULL, kind TEXT NOT NULL, note TEXT,
   created_at TEXT NOT NULL, UNIQUE (idea_id, kind));
+-- T-2125: outcomes(session) scanned and sorted every outcome
+CREATE INDEX IF NOT EXISTS idea_outcomes_session ON idea_outcomes(session, entry_bar_time);
 """
 # T-558 (review 9 Oct F5): how the idea actually ended, and the COUNTERFACTUAL "all out at T1" R (never a live result)
 OUTCOME_EXIT_COLUMNS = (("exit_type", "TEXT"), ("exit_at", "TEXT"), ("exit_price", "REAL"), ("realised_r", "REAL"),
@@ -409,6 +411,10 @@ class IdeaStore:
                 CREATE TABLE IF NOT EXISTS ideas (idea_id TEXT PRIMARY KEY, mode TEXT NOT NULL, kind TEXT, symbol TEXT,
                     side TEXT, family TEXT, horizon TEXT, status TEXT, opened_session TEXT, entry_at TEXT,
                     updated_at TEXT, payload_json TEXT NOT NULL);
+                -- T-2125: the per-session reads (save-time sibling check, direction arbiter, /ideas?session, why
+                -- quiet) scanned every idea; the newest-first /ideas page sorted every idea
+                CREATE INDEX IF NOT EXISTS ideas_session_symbol ON ideas(opened_session, symbol);
+                CREATE INDEX IF NOT EXISTS ideas_entry ON ideas(entry_at);
                 CREATE TABLE IF NOT EXISTS idea_events (event_id TEXT PRIMARY KEY, idea_id TEXT NOT NULL,
                     mode TEXT NOT NULL, type TEXT NOT NULL, at TEXT NOT NULL, price REAL, detail_json TEXT NOT NULL,
                     message TEXT NOT NULL);
