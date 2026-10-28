@@ -188,9 +188,11 @@ def evaluate(idea: dict, event: dict, regime_today: dict, cache_row: dict, confi
     out["regime"] = {"market_trend": trend, "market_vol": vol, "alignment": align, "market_regime": market,
                      "regime_key": f"{market}|{align}", "as_of_previous_close": regime_today.get("previous_session"),
                      "vix_percentile": regime_today.get("vix_percentile"), "s1_direction": regime_today.get("s1_direction")}
+    if regime_today.get("vix_source"):
+        out["regime"]["vix_source"] = regime_today["vix_source"]
     regime_ok = True
     for code in regime_today.get("codes") or []:
-        hold(code)
+        hold(code, (regime_today.get("details") or {}).get(code, ""))   # T-2121: which VIX sources were tried
         regime_ok = False
     if trend in (None, "UNAVAILABLE") and "REGIME_UNAVAILABLE" not in (regime_today.get("codes") or []):
         hold("REGIME_UNAVAILABLE")
@@ -551,6 +553,35 @@ def _vix_bars(root: Path | None, config: dict) -> list:
         return bars
 
 
+VIX_SOURCE_CACHE = "backtest Kite cache"
+VIX_SOURCE_STORE = "idea store Kite daily bars (INDIA_VIX)"
+
+
+def vix_series(store, root: Path | None, config: dict) -> tuple[list, str | None, str | None]:
+    """T-2121 (funnel review 28 Oct: 70 VIX_UNAVAILABLE verdicts, all on 15 Oct, when the backtest's own Kite cache held
+    no India VIX yet; the read error was also swallowed into an empty list): India VIX daily bars for today's regime
+    cell as (bars, source, why_missing). The backtest cache first (the series the cells were built on); when it holds
+    none or cannot be read, the idea store's INDIA_VIX daily bars (the same Kite daily closes the cards' VIX context
+    reads, kept with NIFTY by the daily scan). Nothing found: ([], None, the plain reason with each source tried)."""
+    from orchestrator.ideas.vix_context import DAILY_KEY
+    tried: list[str] = []
+    try:
+        bars = _vix_bars(root, config)
+        if bars:
+            return bars, VIX_SOURCE_CACHE, None
+        tried.append(f"{VIX_SOURCE_CACHE}: no bars" if root is not None else f"{VIX_SOURCE_CACHE}: no data root")
+    except Exception as exc:  # noqa: BLE001 - stated in the verdict, then the next source is read
+        tried.append(f"{VIX_SOURCE_CACHE}: unreadable ({type(exc).__name__})")
+    try:
+        bars = list(store.daily_bars(DAILY_KEY) or [])
+        if bars:
+            return bars, VIX_SOURCE_STORE, None
+        tried.append(f"{VIX_SOURCE_STORE}: no bars")
+    except Exception as exc:  # noqa: BLE001 - stated in the verdict (VIX_UNAVAILABLE with this reason)
+        tried.append(f"{VIX_SOURCE_STORE}: unreadable ({type(exc).__name__})")
+    return [], None, f"{TEXT['VIX_UNAVAILABLE']} ({'; '.join(tried)})"
+
+
 def _sectors(root: Path | None, gate_cache: dict) -> dict[str, str]:
     rel = (gate_cache.get("peer") or {}).get("sector_catalogue")
     if root is None or not rel:
@@ -645,10 +676,7 @@ def verdicts_for(store, items: list[tuple[Any, Any]], now: datetime | None = Non
                 run = reader.latest_run("COMPLETE")
             except Exception as exc:
                 status, detail = "LOOKUP_ERROR", f"gate cache unreadable ({type(exc).__name__})"
-        try:
-            vix = _vix_bars(root, bt)
-        except Exception:
-            vix = []
+        vix, vix_source, vix_missing = vix_series(store, root, bt)
         sectors = _sectors(root, gate_cache)
         nifty = store.daily_bars("NIFTY_50")
         own_cache: dict[str, list] = {}
@@ -666,7 +694,10 @@ def verdicts_for(store, items: list[tuple[Any, Any]], now: datetime | None = Non
                 own_cache[who["daily_symbol"]] = store.daily_bars(who["daily_symbol"])
             regime = regime_for(session, nifty, vix, own_cache[who["daily_symbol"]], who["side"], selection,
                                 library, who["family"], calendar, gate_cache)
-            layer = (gate.get("layers") or {}).get(who["kind"])
+            regime["vix_source"] = vix_source
+            if vix_missing and "VIX_UNAVAILABLE" in regime["codes"]:
+                regime["details"] = {"VIX_UNAVAILABLE": vix_missing}
+            layer =(gate.get("layers") or {}).get(who["kind"])
             if status == "OK" and reader is not None:
                 def lookup(symbol, family, side, key, lay, _r=reader, _v=live_version):
                     return _r.cell(symbol, family, side, key, lay, _v)
