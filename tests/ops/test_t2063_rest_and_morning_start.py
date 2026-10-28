@@ -207,6 +207,8 @@ def test_rest_marks_the_night_stops_the_stack_and_the_local_ai(tmp_path):
     assert [c[:3] for c in host.commands[1:]] == [["taskkill", "/IM", "ollama app.exe"], ["taskkill", "/IM", "ollama.exe"]]
     row = json.loads((tmp_path / rc.REST_LOG).read_text(encoding="utf-8").splitlines()[-1])
     assert row["event"] == "rest" and row["docker_down_exit"] == 0 and len(row["ollama"]) == 2
+    # T-2123: the night's full suite (a report, never a blocker) starts once the stack rests
+    assert host.started == [rc.NIGHTLY] and rc.NIGHTLY[-1] == "nightly" and row["nightly"]
 
 
 def test_rest_is_refused_in_the_freeze_and_a_failed_stop_leaves_no_resting_state(tmp_path):

@@ -38,7 +38,7 @@ def test_mm_rollback_only_to_a_smoke_passed_commit():
     rollback = _branch("rollback", "hotfix")
     dry = rollback.index("if ($dry) {")
     good = rollback.index("Test-MmGoodSha -LocalData $localData")
-    assert dry < good < rollback.index("DeployWithSmoke $sha $service '' -Reuse")   # -DryRun changes nothing, no check
+    assert dry < good < rollback.index("DeployWithSmoke $sha $service -Reuse")   # -DryRun changes nothing, no check
 
 
 def test_the_gate_evidence_is_the_line_run_gate_keeps():

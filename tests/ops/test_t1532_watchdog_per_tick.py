@@ -139,8 +139,7 @@ def test_hotfix_plan_service_facts_are_the_services_json_rows():
     assert not hasattr(hp, "ALSO_IN")   # T-1745: no file is copied into two images any more (the Desk logic is in mia/web)
     assert hp.PY_SUITE == {"server": ("mia/server", "tests"), "decisions": ("mia", "orchestrator/tests"),
                            "trades": ("mia", "trade_tracker/tests"), "market-data": ("mia", "insight_data/tests")}
-    assert hp.PAGES["web"] == () and hp.PAGES["trades"] == ("/dashboard", "/personal-trades", "/portfolio")
-    assert set(hp.PAGES) == set(hp.PY_SUITE) | {"web"}
+    assert not hasattr(hp, "PAGES")   # T-2123: no browser smoke after a deploy; the check reads services.json itself
     for s in SERVICES:   # every owned prefix and also-copied file exists in the repository
         assert all((ROOT / prefix).is_dir() for prefix in s["owns"]), s["name"]
         assert all((ROOT / f).is_file() for f in s.get("also_copies", ())), s["name"]

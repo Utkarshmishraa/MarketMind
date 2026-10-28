@@ -12,8 +12,9 @@ This module is the rule book, pure functions over the changed paths and the expo
   and the full gate.
 * plan(): the checks. Python service: its test files that import or name a changed module, the changed test files, the
   service's contract tests (the timing-marked files, T-1709, run one per process afterwards). Web: the vitest
-  files and e2e specs that reach a changed file through the import graph (a spec reaches a component through the page
-  route it opens). Always: the ops guards (tests/ops/*guard*.py, this lane's own tests, changed tests/ops files).
+  files that reach a changed file through the import graph (all of them when none does; T-2123: no Playwright in the
+  release path). Always: the ops guards (tests/ops/*guard*.py, this lane's own tests, changed tests/ops files).
+* impact() (T-2123): the same selection for every area, the default of every release (scripts/impact-gate.sh).
 
   python3 scripts/hotfix_plan.py plan --root <exported tree> --service <svc> --changed <file> [--diff <file>]
       prints the plan as TAB-separated lines (KEY<TAB>item item ...); exit 0, or 3 with REFUSED lines.
@@ -38,12 +39,9 @@ CAPTURE = tuple(s["name"] for s in _SERVICES if s["capture"])
 # T-1532: the per-service hotfix facts live in the services.json rows too (never a second per-service table here):
 #   owns         repository path prefixes whose files enter only that service's image
 #   py_suite     a Python service's (directory pytest runs in, its tests directory relative to that directory)
-#   smoke_pages  the smoke's pages for the service (scripts/post-deploy-smoke.cjs --pages); web's [] = every page
 OWNED = {s["name"]: tuple(s["owns"]) for s in _SERVICES}
 PY_SUITE = {s["name"]: tuple(s["py_suite"]) for s in _SERVICES if "py_suite" in s}
-PAGES = {s["name"]: tuple(s["smoke_pages"]) for s in _SERVICES if "smoke_pages" in s}
 DESK_LOGIC = "mia/web/lib/desk-logic/"   # T-1745: the Desk's shared logic modules (web image; node tests in mia/tests)
-E2E_MAX = 15   # more specs than this = a shared layout / shell change: not a hotfix
 REFUSE_PREFIX = {
     "deploy/": "deploy / compose / Docker files",
     "mia/deploy/": "deploy files",
@@ -240,49 +238,27 @@ def _reach(start: str, rev: dict[str, set[str]]) -> set[str]:
     return seen
 
 
-def _route_of(app_file: str) -> str | None:
-    """'/personal-trades' for app/personal-trades/page.jsx (route groups and the api tree aside); '/' for app/page.jsx;
-    '*' for the root layout (every route)."""
-    p = PurePosixPath(app_file)
-    if not p.parts or p.parts[0] != "app" or (len(p.parts) > 1 and p.parts[1] == "api"):
-        return None
-    segs = [s for s in p.parts[1:-1] if not (s.startswith("(") and s.endswith(")"))]
-    if p.name.startswith(("layout.", "template.")) and not segs:
-        return "*"
-    return "/" + "/".join(segs) if segs else "/"
-
-
-def select_web(changed: list[str], sources: dict[str, str], specs: dict[str, str]) -> tuple[list[str], list[str], list[str]]:
-    """(vitest files, e2e specs, uncovered changed files), all relative to mia/web. ``sources`` = every non-e2e file
-    of mia/web (unit tests included), ``specs`` = tests/e2e/*.spec.ts texts."""
+def select_web(changed: list[str], sources: dict[str, str]) -> tuple[list[str], list[str]]:
+    """(vitest files, uncovered changed files), relative to mia/web / repo-relative. ``sources`` = every non-e2e file of
+    mia/web (unit tests included). T-2123: Playwright specs are not selected (the nightly full suite runs them)."""
     rev = importers(sources)
     unit = {f for f in sources if f.startswith("tests/") and ".test." in f}
     vitest: set[str] = set()
-    e2e: set[str] = set()
     uncovered: list[str] = []
     for full in changed:
-        if not full.startswith("mia/web/"):
+        if not full.startswith("mia/web/") or full.startswith("mia/web/tests/e2e/"):
             continue
         f = full[len("mia/web/"):]
-        if f in specs:
-            e2e.add(f)
-            continue
         if f in unit:
             vitest.add(f)
             continue
         if not f.endswith(SRC_EXT):
             continue
-        reached = _reach(f, rev)
-        v = reached & unit
-        routes = {r for r in (_route_of(x) for x in reached) if r}
-        hits = {s for s, txt in specs.items()
-                if "*" in routes or any(re.search(rf"""goto\(\s*[`'"]{re.escape(r)}(?:[`'"?#]|/[^`'"]*[`'"])""", txt)
-                                        for r in routes)}
+        v = _reach(f, rev) & unit
         vitest |= v
-        e2e |= hits
-        if not v and not hits:
+        if not v:
             uncovered.append(full)
-    return sorted(vitest), sorted(e2e), uncovered
+    return sorted(vitest), uncovered
 
 
 def ops_guards(changed: list[str], ops_files: list[str]) -> list[str]:
@@ -346,7 +322,7 @@ def plan(service: str, changed: list[str], read, listdir, diff: str = "") -> dic
     if refused:
         return {"refused": refused}
     out: dict = {"service": service, "pytest": [], "pytest_timing": [], "run_dir": "", "node": [], "jscheck": [],
-                 "vitest": [], "e2e": [], "pages": list(PAGES.get(service, ()))}
+                 "vitest": [], "vitest_all": False}
     uncovered: list[str] = []
     if service in PY_SUITE:
         run_dir, tdir = PY_SUITE[service]
@@ -369,20 +345,270 @@ def plan(service: str, changed: list[str], read, listdir, diff: str = "") -> dic
         files = listdir("mia/web/", SRC_EXT)
         sources = {f[len("mia/web/"):]: read(f) for f in files
                    if not f.startswith(("mia/web/tests/e2e/", "mia/web/node_modules/", "mia/web/.next/"))}
-        specs = {f[len("mia/web/"):]: read(f) for f in files
-                 if f.startswith("mia/web/tests/e2e/") and f.endswith(".spec.ts")}
-        vitest, e2e, unc = select_web(changed, sources, specs)
-        uncovered += unc
-        if len(e2e) > E2E_MAX:
-            return {"refused": [f"the change reaches {len(e2e)} e2e specs (more than {E2E_MAX}: a shared layout or shell "
-                                "change); it waits for the full gate after the change freeze"]}
-        out["vitest"], out["e2e"] = vitest, e2e
+        vitest, unc = select_web(changed, sources)
+        out["vitest"] = vitest
+        out["vitest_all"] = bool(unc)   # no unit test reaches a changed file: every vitest file runs (never fewer)
     if uncovered:
         return {"refused": [f"{u}: no test reaches this file; a hotfix ships with a test that covers it"
                             for u in uncovered]}
     out["ops"] = ops_guards(changed, listdir("tests/ops/", (".py",)))
     out["warn"] = backtest_warnings(changed, read)
     return out
+
+
+# ================================================================ T-2123: the change-impact gate (every release)
+# Owner 28-29 Oct 2026: "only mandatory tests ... gates and release under minutes; industry standard". The hotfix lane's
+# changed-area selection is the default for every change: impact() maps the changed paths to their areas and selects
+# the tests that reach them (Python through the import graph, web through the import graph to its vitest files, the
+# Desk's node tests and the PowerShell stubbed tests by name), plus the always-run lists of tests/impact-always.txt
+# (safety every time; integrity when a store schema changed; collector continuity when capture code changed). A
+# changed source file no test reaches runs its whole area suite (fail safe: more tests, never fewer). The guard
+# manifest (tests/guards.txt: architecture lane) is run by the runner itself (scripts/impact-gate.sh), so it is left out
+# here. Playwright specs are never selected: the full suite (with them) runs nightly off-market as a report.
+ALWAYS_FILE = "tests/impact-always.txt"
+PY_ROOTS = (("mia/server/", ""), ("mia/", ""), ("aiad/src/", ""))   # repo prefix -> import root (PYTHONPATH order)
+PS_TESTS = "deploy/docker/tests/"
+AREA_PREFIX = (   # path prefix -> area (first match wins); services.json `owns` give the service areas
+    ("mia/config/", "config"), ("mia/requirements/", "config"), ("docs/designs/", "config"),
+    ("deploy/", "deploy tooling"), ("scripts/", "deploy tooling"), ("tests/ops/", "deploy tooling"),
+    (".githooks/", "deploy tooling"), ("mia/deploy/", "deploy tooling"), ("mia/scripts/", "deploy tooling"),
+    ("tests/", "deploy tooling"),
+)
+
+
+def area_of(path: str) -> str:
+    """The one area a changed path belongs to: a service name (services.json owns), config, shared (other MIA code in
+    every Python image), deploy tooling, or '' (docs, notes, the board: nothing runs them)."""
+    for prefix, area in AREA_PREFIX:
+        if path.startswith(prefix):
+            return area
+    if path.startswith("docs/") or PurePosixPath(path).suffix.lower() == ".md" or "/" not in path:
+        return ""
+    for svc, prefixes in OWNED.items():
+        if path.startswith(prefixes):
+            return svc
+    if path.startswith("aiad/"):
+        return "ai"
+    return "shared" if path.startswith("mia/") else ""
+
+
+def _module_of(path: str) -> list[str]:
+    """The import names of a repo .py file under each import root (mia/server/src/x.py is both src.x and server.src.x)."""
+    out = []
+    for prefix, _ in PY_ROOTS:
+        if path.startswith(prefix):
+            parts = list(PurePosixPath(path[len(prefix):]).with_suffix("").parts)
+            if parts and parts[-1] == "__init__":
+                parts = parts[:-1]
+            if parts:
+                out.append(".".join(parts))
+    return out
+
+
+def _imported(text: str, path: str) -> set[str]:
+    """Every dotted name a module imports (absolute, and relative ones resolved against its package), with the
+    `from a import b` member names as a.b candidates. A file that does not parse imports nothing."""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return set()
+    names: set[str] = set()
+    pkg = _module_of(path)
+    here = pkg[0].split(".") if pkg else []
+    is_pkg = PurePosixPath(path).name == "__init__.py"
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names |= {a.name for a in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ""
+            if node.level:
+                up = here if is_pkg else here[:-1]
+                up = up[: len(up) - (node.level - 1)] if node.level > 1 else up
+                base = ".".join(up + ([base] if base else []))
+            if base:
+                names.add(base)
+            names |= {f"{base}.{a.name}" if base else a.name for a in node.names}
+    return names
+
+
+def python_graph(sources: dict[str, str]) -> dict[str, set[str]]:
+    """Reverse import graph over repo .py files: file -> files that import it (or a module inside its package)."""
+    by_name: dict[str, str] = {}
+    for f in sources:
+        for name in _module_of(f):
+            by_name.setdefault(name, f)
+    rev: dict[str, set[str]] = {}
+    for f, text in sources.items():
+        for name in _imported(text, f):
+            parts = name.split(".")
+            for i in range(len(parts), 0, -1):
+                target = by_name.get(".".join(parts[:i]))
+                if target:
+                    for j in range(1, i + 1):   # importing a.b.c runs a/__init__ and a/b/__init__ too
+                        parent = by_name.get(".".join(parts[:j]))
+                        if parent and parent != f:
+                            rev.setdefault(parent, set()).add(f)
+                    break
+    return rev
+
+
+def suite_of(test: str) -> str:
+    """The directory a Python test file runs from (its suite's run dir), as the release gate runs it."""
+    if test.startswith("mia/server/"):
+        return "mia/server"
+    if test.startswith("aiad/"):
+        return "aiad"
+    if test.startswith("mia/"):
+        return "mia"
+    return "."
+
+
+def read_always(text: str) -> dict[str, list[str]]:
+    """tests/impact-always.txt: '<kind> <repo path>' lines (kinds safety, integrity, collector; '#' comments)."""
+    out: dict[str, list[str]] = {"safety": [], "integrity": [], "collector": []}
+    for raw in text.splitlines():
+        line = re.sub(r"(^|\s)#.*$", "", raw).strip()
+        if not line:
+            continue
+        kind, _, path = line.partition(" ")
+        if kind not in out or not path.strip():
+            raise ValueError(f"{ALWAYS_FILE}: bad line {raw!r} (want '<safety|integrity|collector> <path>')")
+        out[kind].append(path.strip())
+    return out
+
+
+def _mentions(text: str, path: str) -> bool:
+    """A test names a changed file: its repo path, or (a non-Python file) its file name, or (Python) parent/name."""
+    p = PurePosixPath(path)
+    if path in text:
+        return True
+    if p.suffix == ".py" and path.startswith(("mia/", "aiad/")):   # import roots: the graph finds the importers
+        return f"{p.parent.name}/{p.name}" in text
+    return bool(re.search(rf"(?<![\w.-]){re.escape(p.name)}(?![\w-])", text))
+
+
+def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str, ...] = ()) -> dict:
+    """The change-impact plan of one change set. ``read``/``listdir`` as in plan(); ``guards`` = the guard manifest's
+    entries (tests/guards.txt, run by the runner first), left out of the selection. Returns
+    {areas, pytest: {run_dir: [test files relative to it]}, timing: {run_dir: [...]}, vitest, vitest_all, node, ps,
+     always: {kind: count}, full: [why a whole suite runs], skipped: [...]}."""
+    changed = [c for c in changed if c]
+    areas = sorted({a for a in (area_of(c) for c in changed) if a})
+    py_files = [f for f in listdir("mia/", (".py",)) + listdir("aiad/", (".py",)) + listdir("tests/", (".py",))
+                if "/node_modules/" not in f]
+    texts = {f: read(f) for f in py_files}
+    tests = {f for f in py_files if _is_test(f) and PurePosixPath(f).name.startswith("test_")
+             and not f.startswith("mia/tests/")}
+    def guarded(t: str) -> bool:
+        return any(t == e or t.startswith(e.rstrip("/") + "/") for e in guards)
+
+    rev = python_graph({f: t for f, t in texts.items() if f.startswith(("mia/", "aiad/"))})
+    chosen: set[str] = set()
+    full: list[str] = []
+    vitest: set[str] = set()
+    vitest_all = False
+    node: set[str] = set()
+    ps: set[str] = set()
+    ps_tests = [f for f in listdir(PS_TESTS, (".ps1",)) if PurePosixPath(f).name.startswith("Test-")]
+    node_tests = {f: read(f) for f in listdir("mia/tests/", (".js",))}
+    web_changed: list[str] = []
+
+    def whole(dir_prefix: str, why: str) -> None:
+        hits = {t for t in tests if t.startswith(dir_prefix)}
+        if hits:
+            chosen.update(hits)
+            full.append(f"{dir_prefix} (all {len(hits)} files): {why}")
+
+    for f in changed:
+        name = PurePosixPath(f).name
+        if f in tests:
+            chosen.add(f)
+            continue
+        if name == "conftest.py":
+            whole(str(PurePosixPath(f).parent) + "/", f"{f} changed")
+            continue
+        if f.startswith("mia/web/"):
+            web_changed.append(f)
+            continue
+        if f.startswith("mia/tests/") and f.endswith(".js"):
+            node.add(f)
+            continue
+        if f.startswith(PS_TESTS) and name.startswith("Test-") and f.endswith(".ps1"):
+            ps.add(f)
+            continue
+        if not area_of(f) or not f.endswith(SRC_EXT + (".ps1", ".sh", ".txt", ".toml", ".sql", ".ini", ".cfg")):
+            continue
+        hits: set[str] = set()
+        if f.endswith(".py") and f.startswith(("mia/", "aiad/")):
+            reached = _reach(f, rev)
+            hits |= {t for t in reached if t in tests}
+        hits |= {t for t in tests if _mentions(texts.get(t, ""), f)}
+        if f.endswith(".ps1"):
+            ps |= {t for t in ps_tests if _mentions(read(t), f)}
+        if f.startswith(DESK_LOGIC):
+            n, _ = select_node([f], node_tests)
+            node |= set(n)
+        chosen |= hits
+        if not hits and not (f.endswith(".ps1") and ps):
+            # fail safe: the file's own area suite runs whole
+            top = PurePosixPath(f).parts
+            if f.startswith("mia/server/"):
+                whole("mia/server/tests/", f"no test reaches {f}")
+            elif f.startswith("aiad/"):
+                whole("aiad/tests/", f"no test reaches {f}")
+            elif f.startswith("mia/") and len(top) > 2 and any(t.startswith(f"mia/{top[1]}/tests/") for t in tests):
+                whole(f"mia/{top[1]}/tests/", f"no test reaches {f}")
+            elif f.startswith("mia/config/"):
+                whole("mia/orchestrator/tests/", f"no test names {f} (the settings registry owner reads mia/config)")
+            elif area_of(f) == "deploy tooling":
+                whole("tests/ops/", f"no test reaches {f}")
+                if f.endswith(".ps1"):
+                    ps |= set(ps_tests)
+            else:
+                full.append(f"{f}: no test reaches it and it has no area suite (covered by the guard manifest only)")
+    if web_changed:
+        files = listdir("mia/web/", SRC_EXT)
+        sources = {x[len("mia/web/"):]: read(x) for x in files
+                   if not x.startswith(("mia/web/tests/e2e/", "mia/web/node_modules/", "mia/web/.next/"))}
+        v, unc = select_web(web_changed, sources)
+        vitest |= set(v)
+        unc_src = unc
+        if unc_src:
+            vitest_all = True
+            full.append(f"mia/web vitest (all files): no unit test reaches {', '.join(unc_src[:5])}"
+                        + (f" and {len(unc_src) - 5} more" if len(unc_src) > 5 else ""))
+        dl = [w for w in web_changed if w.startswith(DESK_LOGIC)]
+        if dl:
+            n, unc_n = select_node(dl, node_tests)
+            node |= set(n)
+            if unc_n:
+                node |= set(node_tests)
+    always = read_always(read(ALWAYS_FILE))
+    triggers = {"safety": True,
+                "integrity": bool(SCHEMA_SQL.search(diff or "")) or any(
+                    not _is_test(c) and ("migrat" in c.lower() or c.lower().endswith(".sql")) for c in changed),
+                "collector": any(c.startswith(OWNED[s]) for c in changed for s in CAPTURE)}
+    counts = {}
+    for kind, paths in always.items():
+        if not triggers[kind]:
+            counts[kind] = 0
+            continue
+        hit = set()
+        for p in paths:
+            hit |= {t for t in tests if t == p or t.startswith(p.rstrip("/") + "/")}
+        chosen |= hit
+        counts[kind] = len(hit)
+    chosen = {t for t in chosen if not guarded(t)}
+    timing = timing_files({t: texts.get(t, "") for t in chosen})
+    by_dir: dict[str, list[str]] = {}
+    by_dir_t: dict[str, list[str]] = {}
+    for t in sorted(chosen):
+        d = suite_of(t)
+        rel = t if d == "." else t[len(d) + 1:]
+        (by_dir_t if t in timing else by_dir).setdefault(d, []).append(rel)
+    skipped = ["Playwright e2e specs and the next build (the deploy builds the images; the full suite runs nightly)"]
+    return {"areas": areas, "pytest": by_dir, "timing": by_dir_t, "vitest": sorted(vitest), "vitest_all": vitest_all,
+            "node": sorted(node), "ps": sorted(ps), "always": counts, "full": full, "skipped": skipped}
 
 
 def _fs(root: Path):
@@ -410,8 +636,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--service", required=True)
     p.add_argument("--changed", required=True, help="file with one changed repo-relative path per line")
     p.add_argument("--diff", help="file with the unified diff base..sha")
+    q = sub.add_parser("impact", help="T-2123: the change-impact gate's plan (every area)")
+    q.add_argument("--root", required=True, help="the exported tree of the commit")
+    q.add_argument("--changed", required=True, help="file with one changed repo-relative path per line")
+    q.add_argument("--diff", help="file with the unified diff base..sha")
     a = ap.parse_args(argv)
     root = Path(a.root)
+    if a.cmd == "impact":
+        return main_impact(root, a)
     changed = [ln.strip() for ln in Path(a.changed).read_text(encoding="utf-8").splitlines() if ln.strip()]
     diff = Path(a.diff).read_text(encoding="utf-8", errors="replace") if a.diff else ""
     read, listdir = _fs(root)
@@ -424,8 +656,37 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{key.upper()}\t{result[key]}")
     for w in result.get("warn", []):
         print(f"WARN\t{w}")
-    for key in ("pytest", "pytest_timing", "node", "jscheck", "vitest", "e2e", "ops", "pages"):
+    for key in ("pytest", "pytest_timing", "node", "jscheck", "ops"):
         print(f"{key.upper()}\t{' '.join(result[key])}")
+    print(f"VITEST\t{'ALL' if result['vitest_all'] else ' '.join(result['vitest'])}")
+    return 0
+
+
+def main_impact(root: Path, a) -> int:
+    """Print the impact plan as TAB-separated lines (scripts/impact-gate.sh reads them):
+    AREAS / FULL / SKIPPED / ALWAYS lines, PYTEST<TAB><run dir><TAB>files, TIMING<TAB><run dir><TAB>files,
+    VITEST<TAB>files | VITEST<TAB>ALL, NODE<TAB>files, PS<TAB>files."""
+    changed = [ln.strip() for ln in Path(a.changed).read_text(encoding="utf-8").splitlines() if ln.strip()]
+    diff = Path(a.diff).read_text(encoding="utf-8", errors="replace") if a.diff else ""
+    read, listdir = _fs(root)
+    entries, errors = _source_scan().manifest_entries(root)
+    if errors:
+        for e in errors:
+            print(f"ERROR\t{e}")
+        return 2
+    r = impact(changed, read, listdir, diff, tuple(entries))
+    print(f"AREAS\t{' '.join(r['areas']) or 'none'}")
+    for why in r["full"]:
+        print(f"FULL\t{why}")
+    for why in r["skipped"]:
+        print(f"SKIPPED\t{why}")
+    print("ALWAYS\t" + " ".join(f"{k}:{v}" for k, v in r["always"].items()))
+    for key, rows in (("PYTEST", r["pytest"]), ("TIMING", r["timing"])):
+        for run_dir, files in sorted(rows.items()):
+            print(f"{key}\t{run_dir}\t{' '.join(files)}")
+    print(f"VITEST\t{'ALL' if r['vitest_all'] else ' '.join(r['vitest'])}")
+    print(f"NODE\t{' '.join(r['node'])}")
+    print(f"PS\t{' '.join(r['ps'])}")
     return 0
 
 

@@ -568,12 +568,16 @@ try {
         if (-not $env:MARKETMIND_KITE_REDIRECT_URL) {
             Write-Host 'Kite redirect not set: Settings shows NOT CONFIGURED. Rerun with -KiteRedirectUrl https://<tailnet name>/kite-callback.' -ForegroundColor Yellow
         }
-        # T-1133 (owner 20 Oct: Playwright on every deployment): read-only smoke of the live pages once the web app is
-        # healthy. scripts/mm.ps1 runs its own smoke (with rollback) and sets MM_SMOKE_BY_CALLER so it runs once.
+        # T-2123 (owner 28-29 Oct 2026: no browser testing after a deploy): the post-deploy check (each covered container
+        # healthy + its key HTTP reads, scripts/post_deploy_check.py). scripts/mm.ps1 runs its own (with rollback) and sets
+        # MM_SMOKE_BY_CALLER so it runs once.
         if ($env:MM_SMOKE_BY_CALLER -ne '1') {
-            for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' "$($env:MARKETMIND_NAME_PREFIX)-web" 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }
-            $wslRepo = '/mnt/' + $repoRoot.Substring(0, 1).ToLower() + ($repoRoot.Substring(2) -replace '\\', '/')
-            & wsl.exe -d Ubuntu-22.04 -u root -- bash "$wslRepo/scripts/wsl-run.sh" "$wslRepo/scripts/post-deploy-smoke.sh" $sha.Substring(0, 8) "http://127.0.0.1:$($env:MARKETMIND_WEB_PORT)" $(if ($Service.Count -eq 0 -or $Service -contains 'web') { $sha.Substring(0, 8) } else { 'none' }) | Out-Host
+            $checkPy = Join-Path $repoRoot '.venv-win\Scripts\python.exe'
+            if (-not (Test-Path -LiteralPath $checkPy)) { $checkPy = 'python' }
+            $checked = if ($Service.Count -gt 0) { $Service } else { $upServices }
+            & $checkPy -X utf8 (Join-Path $repoRoot 'scripts\post_deploy_check.py') --sha $sha.Substring(0, 8) --services ($checked -join ',') `
+                --stamp $(if ($Service.Count -eq 0 -or $Service -contains 'web') { $sha.Substring(0, 8) } else { 'none' }) `
+                --base "http://127.0.0.1:$($env:MARKETMIND_WEB_PORT)" --prefix $env:MARKETMIND_NAME_PREFIX --root $repoRoot | Out-Host
             $smokeExit = $LASTEXITCODE
             if ($smokeExit -ne 0) { $smokeFailed = $true; Write-Host "POST-DEPLOY SMOKE FAILED for $($sha.Substring(0, 8)): see local-data\deploy-smoke; roll back with scripts\mm.ps1 rollback" -ForegroundColor Red }
             # T-1488: a direct Run-Docker deploy writes the same record as scripts\mm.ps1 (which records its own deploys)

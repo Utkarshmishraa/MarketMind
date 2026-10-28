@@ -46,9 +46,11 @@ def test_retag_is_all_or_nothing_and_the_dry_run_changes_nothing():
 def test_mm_rollback_and_the_smoke_rollback_reuse_the_images():
     assert "Deploy $prev $service -Reuse" in MM                                        # failed smoke -> last good, no build
     assert "if ($Reuse) { $a += '-ReuseImages' }" in MM
-    assert "'rollback' {" in MM and "DeployWithSmoke $sha $service '' -Reuse" in MM
+    assert "'rollback' {" in MM and "DeployWithSmoke $sha $service -Reuse" in MM
+    # T-2123: one writer of the rollback history: the post-deploy check (the browser smoke is on demand only)
+    check = (ROOT / "scripts" / "post_deploy_check.py").read_text(encoding="utf-8")
     smoke = (ROOT / "scripts" / "post-deploy-smoke.sh").read_text(encoding="utf-8")
-    assert "good-history.txt" in smoke and "Add-MmGoodSha" not in MM                # one writer: the smoke script
+    assert '"good-history.txt"' in check and 'hist="$DIR/good-history.txt"' not in smoke and "Add-MmGoodSha" not in MM
     assert "mm.ps1 rollback" in COMMANDS
 
 
@@ -71,7 +73,7 @@ def test_t1422_a_deploy_never_reports_success_for_a_build_that_is_not_running():
     mm = (ROOT / "scripts" / "mm.ps1").read_text(encoding="utf-8-sig")
     assert "if ($svc -and $svc -notin $KnownServices)" in mm and "exit 2" in mm
     body = mm[mm.index("function DeployWithSmoke"):mm.index("switch ($Command)")]
-    assert body.index("RunningShaMismatch $sha $service $aiWasRunning") < body.index("Smoke $sha $stamp $pages")
+    assert body.index("RunningShaMismatch $sha $service $aiWasRunning") < body.index("PostDeployCheck $sha $service $stamp $aiWasRunning")
     assert body.index("$aiWasRunning = Test-MmAiRunning") < body.index("Deploy $sha $service")   # read before the up
     assert "if ($mismatch) { Say \"NOT DEPLOYED" in body
     # T-1550: the same coverage rule as Run-Docker, and the image compared by content (platform manifest), not index id

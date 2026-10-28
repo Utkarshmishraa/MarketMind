@@ -47,8 +47,11 @@ def test_claude_and_agents_carry_the_enforcement_rule():
 
 def test_dev_gate_runs_the_architecture_lane_on_every_push_within_budget():
     # T-1704: the lane runs the whole guard manifest (tests/guards.txt) through scripts/guards.sh
-    lane = DEV_GATE.index('bash "$WORK/scripts/guards.sh" "$WORK"')
-    assert lane < DEV_GATE.index('if [ "${DEV_GATE_TESTS:-0}" != 1 ]'), "the lane must run before the syntax-only exit"
+    lane = DEV_GATE.index('bash "$WORK/src/scripts/guards.sh" "$WORK/src"')
+    assert lane < DEV_GATE.index('bash "$WORK/src/scripts/syntax-check.sh"'), "the lane must run before the syntax-only exit"
+    # T-2123: DEV_GATE_TESTS=1 hands over to the change-impact gate, whose first step is the same manifest
+    impact = (ROOT / "scripts" / "impact-gate.sh").read_text(encoding="utf-8")
+    assert impact.index('bash "$S/scripts/guards.sh" "$S"') < impact.index("hotfix_plan.py\" impact")
     assert 'failed+=("architecture lane")' in DEV_GATE[lane:lane + 400]
     manifest = (ROOT / "tests" / "guards.txt").read_text(encoding="utf-8").split()
     for part in ("tests/ops/architecture", "mia/orchestrator/tests/test_settings_registry.py",

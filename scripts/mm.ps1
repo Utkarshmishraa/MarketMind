@@ -9,12 +9,18 @@
   fix it HERE and add a line to Known problems, in the same commit.
 
   Commands
-    gate                      the one lean release gate on HEAD (WSL, ~5 min; once per release; not inside the change freeze, 08:15-15:45 IST on a regular trading day)
+    gate [sha] [-Full]        T-2123: THE release gate, change-impact (scripts/impact-gate.sh: guards + syntax + the tests the
+                              change reaches since what runs live; ~30-70 s; any time, low priority in the change freeze).
+                              -Full = the full suite with Playwright (the nightly report; refused in the change freeze)
+    nightly [sha]             T-2123: the full suite on develop as a report (never a blocker): each failed suite becomes or
+                              updates a board ticket (scripts/nightly_report.py). The night rest starts it. Off-market only.
     guards [worktree|sha]     the guard manifest tests/guards.txt (every repo-wide check, ~1 min) on a commit's LF archive in
                               /dev/shm (T-1704); prints GUARDS PASSED <sha8>, the line agents hand back with. Any time.
     precheck <area>           scripts/precheck.sh client|python|ops|all (WSL)
     test-js                   Desk/dashboard node tests: node --test mia/tests/*.js (WSL)
-    deploy <sha> [service]    Docker deploy of a gated SHA, then the post-deploy smoke; a failed smoke redeploys the last good SHA
+    deploy <sha> [service]    Docker deploy of a gated SHA, then the post-deploy check (T-2123, scripts/post_deploy_check.py:
+                              each covered container healthy + its key HTTP reads, seconds; the "smoke" of the records
+                              below); a failed check redeploys the last good SHA
                               from its commit-tagged images (T-1416: no rebuild when marketmind/<service>:<sha8> exist).
                               T-1488: refused without local-data\gate-logs\<sha8> RELEASE GATE PASSED (one service: or a passed
                               hotfix check); [-NoGate '<reason>'] deploys anyway and records why. Every deploy, rollback and
@@ -27,11 +33,12 @@
     rollback [sha] [service]  start the last good SHA (or <sha>) from its commit-tagged images, no build (T-1416); rebuilds
                               only when a tag is missing; then the smoke. -DryRun says REUSE or BUILD and changes nothing.
                               T-1488: only to a smoke-passed commit (last-good.txt / good-history.txt)
-    smoke [sha]               Playwright smoke of the live stack (T-1133): pages read-only + one no-op write probe (T-1275)
+    smoke [sha]               on demand only (T-2123: never part of a deploy): Playwright smoke of the live stack (T-1133):
+                              pages read-only + one no-op write probe (T-1275)
     cleanup [-DryRun]         daily cleanup (T-1135); skips market hours
     hotfix <sha> <service>    market-hours lane (T-1131, T-1253): changed-area checks at low priority, refusal rules,
-                              that one service only, its pages' smoke, auto rollback; evidence in
-                              local-data\deploy-smoke\hotfix. Any time; the full gate still runs after the freeze.
+                              that one service only, its post-deploy check, auto rollback; evidence in
+                              local-data\deploy-smoke\hotfix. Any time.
     dev up|down [-Mirror]     the local copy (T-1137, T-1575: its one URL is in deploy/docker/environments.json): own
                               containers/data/images, Kite login refused; replay data, or -Mirror = production's live
                               market data read-only. Prints the URL; exit 0 only when the stack came up. Any time.
@@ -110,11 +117,22 @@ function Record([string]$sha, [string]$service, [string]$outcome, [string]$folde
     Add-MmDeployRecord -LocalData $localData -Sha $sha -Services $service -Outcome $outcome -Folder $folder -Lane $lane -Evidence $evidence -Repo $repo
 }
 . (Join-Path $repo 'deploy\docker\DeployImages.ps1')   # T-1416: commit-tagged images and the good-commit history
-function Smoke([string]$sha, [string]$stamp = '', [string]$pages = '') {
+function BrowserSmoke([string]$sha) {
+    # T-1133 / T-2123: the Playwright smoke of the live pages, ON DEMAND only (`mm smoke`); never part of a deploy
+    return (InWsl 'scripts/post-deploy-smoke.sh' @($sha, $ProdEnv.url, $sha))
+}
+function PostDeployCheck([string]$sha, [string]$service, [string]$stamp, [bool]$aiWasRunning) {
+    # T-2123 (owner 28-29 Oct 2026: no browser testing after a deploy): every covered service's container healthy and
+    # its key reads (services.json health_reads) answering over HTTP, in seconds (scripts/post_deploy_check.py, Windows
+    # Python). Pass = this commit is the last good one (and tops good-history.txt, written by the check).
     if (-not $stamp) { $stamp = $sha }   # 'none': the web app was not part of this deploy, its stamp is not checked
-    $smokeArgs = @($sha, $ProdEnv.url, $stamp)
-    if ($pages) { $smokeArgs += $pages }   # T-1253: a hotfix smokes its service's pages
-    $code = InWsl 'scripts/post-deploy-smoke.sh' $smokeArgs
+    $aiHost = AiHostMode
+    $covered = Get-MmDeployServices -AllServices $KnownServices -Service @($service | Where-Object { $_ }) -AiAlways ($aiHost -and $aiHost.Mode -eq 'always') -AiRunning $aiWasRunning
+    $py = Join-Path $repo '.venv-win\Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $py)) { $py = 'python' }
+    & $py -X utf8 (Join-Path $repo 'scripts\post_deploy_check.py') --sha $sha --services ($covered -join ',') --stamp $stamp `
+        --base $ProdEnv.url --prefix $ProdEnv.name --root $repo | Out-Host
+    $code = $LASTEXITCODE
     if ($code -eq 0 -and $sha) {
         New-Item -ItemType Directory -Force -Path (Split-Path $lastGood) | Out-Null; Set-Content -LiteralPath $lastGood -Value $sha -Encoding ascii
     }
@@ -213,17 +231,16 @@ function WatchDecisions([string]$service) {
     foreach ($n in @($v.Notes)) { if ($n) { Say "decisions watch note: $n" } }
     return $v
 }
-function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [switch]$Reuse, [string]$HotfixEvidence = '', [switch]$RestartAll) {
+function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [string]$HotfixEvidence = '', [switch]$RestartAll) {
     $prev = if (Test-Path -LiteralPath $lastGood) { (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim() } else { '' }
     $aiWasRunning = Test-MmAiRunning -Project $ProdEnv.name   # T-1550: read before the up, as Run-Docker reads it
     Deploy $sha $service -Reuse:$Reuse -HotfixEvidence $HotfixEvidence -RestartAll:$RestartAll
-    for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' "$($ProdEnv.name)-web" 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }   # T-972 name
     $stamp = WebStamp $sha $service
     $mismatch = @(RunningShaMismatch $sha $service $aiWasRunning)
     $deployExit = $script:RunDockerExit
     if ($mismatch) { Say "NOT DEPLOYED: $($mismatch -join '; ')"; Record $sha $service "NOT DEPLOYED (Run-Docker exit $deployExit): $($mismatch -join '; ')" }
     else {
-        $code = Smoke $sha $stamp $pages
+        $code = PostDeployCheck $sha $service $stamp $aiWasRunning
         $watch = if ($code -eq 0) { WatchDecisions $service } else { $null }
         if ($watch -and $watch.Rollback) {
             # T-1493: the smoke passed but decisions errored after it: not a good commit, and the rollback below runs
@@ -249,7 +266,7 @@ function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [s
     }
     if ($prev -and $prev -ne $sha) {
         Say "deploy or smoke FAILED on ${sha}: rolling back to last good $prev"; Deploy $prev $service -Reuse
-        $rb = Smoke $prev; Record $prev $service "ROLLBACK after $sha (smoke exit $rb, Run-Docker exit $($script:RunDockerExit))" (LatestSmoke) 'auto-rollback' 'good: last-good.txt'; return 1
+        $rb = PostDeployCheck $prev $service (WebStamp $prev $service) $aiWasRunning; Record $prev $service "ROLLBACK after $sha (smoke exit $rb, Run-Docker exit $($script:RunDockerExit))" (LatestSmoke) 'auto-rollback' 'good: last-good.txt'; return 1
     }
     Say "smoke FAILED on $sha and no earlier good SHA is recorded: check $(LatestSmoke) and local-data\deploy-smoke\deploy-log.tsv"; return 1
 }
@@ -278,13 +295,39 @@ function GateBuildOnce {
 
 switch ($Command) {
     'gate' {
-        if (MarketHours) { Say "refused: no gate $($Freeze.Start)-$($Freeze.End) IST on trading days (use hotfix)"; exit 2 }
-        # T-1921: deploy\ops.conf GATE_BUILD_ONCE=1 builds the release images first and tests the built web image (GateBuildOnce)
-        . (Join-Path $repo 'deploy\docker\MarketHoursHold.ps1')   # Read-MmOpsConf
-        if (Test-MmGateBuildOnce -Conf (Read-MmOpsConf -Path (Join-Path $repo 'deploy\ops.conf'))) { exit (GateBuildOnce) }
-        # owner 24 Oct 2026: the gate builds no Docker images any more (scripts/docker_context_check.py instead), so the
-        # T-1569 post-gate image / build-cache cleanup has nothing to clean; the deploy's own cleanup still runs
-        exit (InWsl 'scripts/run-gate.sh')
+        # T-2123 (owner 28-29 Oct 2026: "only mandatory tests ... gates and release under minutes"): THE release gate is
+        # the change-impact gate (scripts/impact-gate.sh through run-gate.sh --impact): the guard manifest, the syntax of
+        # the changed files and the tests the change reaches since what runs live, in about 30-70 s; any time (in the
+        # change freeze at low priority). -Full = the full suite (Playwright included): the nightly report's run, refused
+        # in the change freeze; it never blocks a release.
+        $full = $Rest -contains '-Full'
+        $ref = @($Rest | Where-Object { $_ -and $_ -ne '-Full' } | Select-Object -First 1)
+        $gateArgs = @()
+        if (-not $full) { $gateArgs += '--impact' }
+        if ($ref) { $gateArgs += $ref }
+        if ($full) {
+            if (MarketHours) { Say "refused: no full suite $($Freeze.Start)-$($Freeze.End) IST on trading days (the change-impact gate runs any time: mm gate)"; exit 2 }
+            # T-1921: deploy\ops.conf GATE_BUILD_ONCE=1 builds the release images first and tests the built web image (GateBuildOnce)
+            . (Join-Path $repo 'deploy\docker\MarketHoursHold.ps1')   # Read-MmOpsConf
+            if (Test-MmGateBuildOnce -Conf (Read-MmOpsConf -Path (Join-Path $repo 'deploy\ops.conf'))) { exit (GateBuildOnce) }
+        }
+        exit (InWsl 'scripts/run-gate.sh' $gateArgs)
+    }
+    'nightly' {
+        # T-2123: the full suite (Playwright included) on develop, off-market, as a REPORT: never a release blocker; each
+        # failed suite becomes (or updates) one board ticket (scripts/nightly_report.py). Started after the night rest
+        # (deploy/docker/rest_cycle.py) or by hand.
+        if (MarketHours) { Say "refused: the nightly full suite runs off-market only (freeze $($Freeze.Start)-$($Freeze.End) IST)"; exit 2 }
+        $target = if ($Rest) { $Rest[0] } else { 'develop' }
+        $sha = "$(& git -C $repo rev-parse --verify --quiet "$target^{commit}")".Trim()
+        if (-not $sha) { Say "nightly: unknown commit '$target'"; exit 2 }
+        $sha8 = $sha.Substring(0, 8)
+        $rc = InWsl 'scripts/run-gate.sh' @($sha)
+        $py = Join-Path $repo '.venv-win\Scripts\python.exe'
+        if (-not (Test-Path -LiteralPath $py)) { $py = 'python' }
+        & $py -X utf8 (Join-Path $repo 'scripts\nightly_report.py') --root $repo --sha $sha --gate-exit $rc `
+            --log (Join-Path $localData "gate-logs\$sha8\gate-$sha8.log") | Out-Host
+        exit 0   # a report, never a blocker: the tickets carry the failures
     }
     'guards' {
         # T-1704: the guard manifest (tests/guards.txt, every repo-wide check, ~1 min) on one commit: a worktree folder
@@ -309,7 +352,7 @@ switch ($Command) {
     }
     'precheck' { exit (InWsl 'scripts/precheck.sh' @($Rest[0])) }
     'test-js' { exit (InWsl 'scripts/test-js.sh') }
-    'smoke' { exit (Smoke ($Rest | Select-Object -First 1)) }
+    'smoke' { exit (BrowserSmoke ($Rest | Select-Object -First 1)) }
     'cleanup' { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') @Rest; exit $LASTEXITCODE }
     'deploy' {
         # T-1488: only a commit with a passed gate log (or, for one service, a passed hotfix check) is deployed; -NoGate
@@ -358,7 +401,7 @@ switch ($Command) {
         EvidenceOnly @{ Lane = 'rollback'; Evidence = 'good-history' }
         if (-not $service -and (MarketHours)) { Say "refused: a full rollback waits until $($Freeze.End) IST on trading days; roll back one service: rollback <sha> <service>"; exit 2 }
         $script:Lane = 'rollback'; $script:LaneEvidence = 'good-history'
-        exit (DeployWithSmoke $sha $service '' -Reuse)
+        exit (DeployWithSmoke $sha $service -Reuse)
     }
     'hotfix' {
         # T-1253: `hotfix <sha> <service>` (the old order <service> <sha> still works). The rules (one service, no compose,
@@ -370,15 +413,9 @@ switch ($Command) {
         $evidence = if (Test-Path -LiteralPath $evidenceFile) { (Get-Content -LiteralPath $evidenceFile -TotalCount 1).Trim() -replace '^/mnt/([a-z])/', '$1:/' } else { '' }
         if ($code -eq 3) { Say "hotfix REFUSED for $sha ($service): it waits for $(FreezeEnd) and the full gate (mm gate, then mm deploy)"; exit 3 }
         if ($code -ne 0) { Say "hotfix checks FAILED for $sha ($service): nothing deployed"; exit 1 }
-        $pages = ''
-        if ($evidence -and (Test-Path -LiteralPath (Join-Path $evidence 'plan.txt'))) {
-            $line = Get-Content -LiteralPath (Join-Path $evidence 'plan.txt') | Where-Object { $_ -like "PAGES`t*" } | Select-Object -First 1
-            if ($line) { $pages = (($line -split "`t", 2)[1].Trim() -split ' ' | Where-Object { $_ }) -join ',' }
-        }
         $script:Lane = 'hotfix'; $script:LaneEvidence = $evidence   # T-1488: the record names the check that allowed it
-        $rc = DeployWithSmoke $sha $service $pages -HotfixEvidence $evidence
-        if ($evidence) { Set-Content -LiteralPath (Join-Path $evidence 'deploy.txt') -Value "deploy+smoke exit $rc at $(Get-Date -Format o) pages=$(if ($pages) { $pages } else { 'all' })" -Encoding ascii }
-        Say "REMINDER: reduced gate only. After $(FreezeEnd) run the FULL gate on $sha (mm gate) before it reaches main."
+        $rc = DeployWithSmoke $sha $service -HotfixEvidence $evidence
+        if ($evidence) { Set-Content -LiteralPath (Join-Path $evidence 'deploy.txt') -Value "deploy+check exit $rc at $(Get-Date -Format o) service=$service" -Encoding ascii }
         exit $rc
     }
     'dev' {

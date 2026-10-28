@@ -30,7 +30,7 @@ def test_dev_stack_has_its_own_project_data_images_port_and_role():
 def test_production_keeps_the_capture_hold_and_dev_never_finds_production_containers():
     # T-1487: the hold is computed for every production up/build/down; -AllowInSession now needs a reason inside it
     assert "if ($Action -in @('up', 'build', 'down') -and $Stack -eq 'prod') {" in RUN
-    assert '"label=com.docker.compose.project=$Project"' in RUN and '"$($env:MARKETMIND_NAME_PREFIX)-web"' in RUN
+    assert '"label=com.docker.compose.project=$Project"' in RUN and '--prefix $env:MARKETMIND_NAME_PREFIX' in RUN
     # T-972: containers say what they do; the prefix keeps the two stacks' names apart
     assert ENVS["prod"]["name"] != ENVS["dev"]["name"]
     for purpose in (s["name"] for s in SERVICES):

@@ -6,7 +6,7 @@
 # shared code, every changed source file reached by a test). Then, on a git archive of the exact commit and at low CPU
 # and I/O priority (nice 15, ionice idle, HOTFIX_JOBS processes) so the live stack keeps its cores, only the changed
 # area runs: the service's selected pytest files (+ contract tests; TIMING files one per process afterwards), desk JS
-# node tests, web: the reached vitest files and e2e specs on a production build, and the ops guards.
+# node tests, web: the reached vitest files (all when none reaches a changed file), and the ops guards.
 # Evidence: local-data/deploy-smoke/hotfix/<UTC stamp>-<sha8>-<service>/ (plan.txt, changed.txt, gate.log) and one row
 # in local-data/deploy-smoke/hotfix/log.tsv. The full release gate still runs on the same SHA after the change freeze.
 set -u
@@ -48,7 +48,7 @@ get() { awk -F'\t' -v k="$1" '$1 == k {print $2}' "$OUT/plan.txt"; }
 while IFS= read -r w; do [ -n "$w" ] && say "[hotfix-check] WARNING: $w"; done < <(get WARN)
 read -r -a PYT <<<"$(get PYTEST)"; read -r -a PYTT <<<"$(get PYTEST_TIMING)"; RUN_DIR="$(get RUN_DIR)"
 read -r -a NODE <<<"$(get NODE)"; read -r -a JSC <<<"$(get JSCHECK)"; read -r -a VIT <<<"$(get VITEST)"
-read -r -a E2E <<<"$(get E2E)"; read -r -a OPS <<<"$(get OPS)"
+read -r -a OPS <<<"$(get OPS)"
 FAILED="$WORK/failed"; : >"$FAILED"   # a file, so checks run in background subshells count too
 fail() { echo "$1" >>"$FAILED"; }
 check() {   # name, dir, command...   at low priority, output to $WORK/<name>.log
@@ -81,24 +81,19 @@ for f in "${PYTT[@]}"; do check "pytest $SERVICE $(basename "$f")" "$S/$RUN_DIR"
 for f in "${JSC[@]}"; do (node --check "$S/$f") >/dev/null 2>&1 && say "[PASS] node --check $f" || { say "[FAIL] node --check $f"; fail js-syntax; }; done
 [ "${#NODE[@]}" -gt 0 ] && check "desk node tests" "$S/mia" node --test "${NODE[@]#mia/}"
 link_modules() { mkdir -p "$2"; for e in "$1"/* "$1"/.bin; do [ -e "$2/$(basename "$e")" ] || ln -sn "$e" "$2/$(basename "$e")"; done; }
-if [ "${#VIT[@]}" -gt 0 ] || [ "${#E2E[@]}" -gt 0 ]; then
+if [ "${#VIT[@]}" -gt 0 ]; then
   [ -f "$S/scripts/nm-cache.sh" ] && { . "$S/scripts/nm-cache.sh"; CLIENT_NM="$(nm_for "$S/mia/web" "$CLIENT_NM")"; }
   link_modules "$CLIENT_NM" "$S/mia/web/node_modules"
 fi
-[ "${#VIT[@]}" -gt 0 ] && check "mia-client vitest (${#VIT[@]} files)" "$S/mia/web" timeout 300 ./node_modules/.bin/vitest run "${VIT[@]}"
-if [ "${#E2E[@]}" -gt 0 ]; then
-  check "mia-client production build" "$S/mia/web" env NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 900 ./node_modules/.bin/next build
-  rel=(); for f in "${E2E[@]}"; do rel+=("${f#tests/e2e/}"); done
-  PW_WORKERS="$JOBS" CLIENT_E2E_LOGDIR="$OUT/client-e2e" "${LOW[@]}" bash "$S/scripts/client-e2e.sh" "$S/mia/web" "${rel[@]}" >"$WORK/e2e.out" 2>&1
-  ec=$?; tee -a "$LOG" <"$WORK/e2e.out"
-  [ "$ec" = 0 ] || fail client-e2e
-fi
+# T-2123: no Playwright and no next build in the release path (the deploy builds the image before it replaces anything;
+# the nightly full suite runs the specs); VITEST ALL = no unit test reaches a changed file, so every vitest file runs
+if [ "${VIT[*]:-}" = ALL ]; then check "mia-client vitest (all files)" "$S/mia/web" timeout 600 ./node_modules/.bin/vitest run
+elif [ "${#VIT[@]}" -gt 0 ]; then check "mia-client vitest (${#VIT[@]} files)" "$S/mia/web" timeout 300 ./node_modules/.bin/vitest run "${VIT[@]}"; fi
 [ "${#OPS[@]}" -gt 0 ] && check "ops guards (${#OPS[@]} files)" "$S" "$MIA_PY" -m pytest "${OPS[@]}" -q -p no:cacheprovider
 secs=$(( $(date +%s) - T0 ))
 failed=(); mapfile -t failed <"$FAILED"
 if [ "${#failed[@]}" = 0 ]; then
   say "HOTFIX CHECK PASSED for ${SHA:0:8} ($SERVICE) in ${secs} s — deploying only $SERVICE. Evidence: $OUT"
-  say "REMINDER: this was a reduced gate. After the freeze end ($(freeze_end)) run the FULL gate on ${SHA:0:8} (scripts/mm.ps1 gate) before it reaches main."
   row PASSED; exit 0
 fi
 say "HOTFIX CHECK FAILED for ${SHA:0:8} ($SERVICE): ${failed[*]} — nothing deployed. Evidence: $OUT"

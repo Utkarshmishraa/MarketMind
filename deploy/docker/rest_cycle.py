@@ -57,6 +57,7 @@ KITE_LOGIN_PAGE = f"{WEB}/system#kite"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_PROCESSES = ("ollama app.exe", "ollama.exe")   # the tray app and its server (Ollama for Windows)
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+NIGHTLY = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "mm.ps1"), "nightly"]
 
 
 def _load_policy():
@@ -299,8 +300,12 @@ def do_rest(host, session: str, *, state_dir: Path = STATE_DIR, freeze_held: boo
         c, _ = host.run(["taskkill", "/IM", name, "/F"], timeout=60)
         stopped.append(f"{name}: {'stopped' if c == 0 else 'not running'}")
     row["ollama"] = stopped
+    # T-2123: the night is the full suite's time (Playwright included, off-market, a report and never a release
+    # blocker): `mm nightly` runs it on develop in the background; its failures become board tickets
+    host.start(NIGHTLY)
+    row["nightly"] = "full suite started (scripts\\mm.ps1 nightly)"
     log_row(state_dir, row)
-    host.say(f"stack stopped; local AI: {'; '.join(stopped)}. Morning: scripts\\mm.ps1 start")
+    host.say(f"stack stopped; local AI: {'; '.join(stopped)}; nightly full suite started. Morning: scripts\\mm.ps1 start")
     return 0
 
 

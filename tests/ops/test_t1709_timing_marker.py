@@ -38,7 +38,7 @@ def test_the_gates_read_the_marker_and_no_hand_kept_list_is_left():
     assert 'mapfile -t TIMING < <("$MIA_PY" "$WORK/tests/ops/architecture/source_scan.py" timing "$WORK")' in GATE
     assert '{ echo "cannot list the timing-marked test files"; exit 2; }' in GATE   # an unreadable list stops the gate
     dev = (ROOT / "scripts" / "dev-gate.sh").read_text(encoding="utf-8")
-    assert 'source_scan.py" timing "$WORK"' in dev and "TIMING=(" not in dev
+    assert "TIMING=(" not in dev   # T-2123: the tested dev gate is the change-impact gate (hotfix_plan reads the marker)
     hotfix = (ROOT / "scripts" / "hotfix_plan.py").read_text(encoding="utf-8")
     assert "has_timing_marker" in hotfix and "TIMING=" not in hotfix
 

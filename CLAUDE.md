@@ -80,19 +80,23 @@ permission allowlist; it does not change Codex application permissions.
 1. **Ticket first** (owner, 9 Oct 2026): every development request becomes a ticket (what, files, acceptance, test
    command, owner) before work starts; the row is updated at every step (IN PROGRESS, then IN REVIEW with the commit
    SHA). Anything noticed along the way becomes a new ticket, not extra code.
-2. **Change code with tests that fail on the old behaviour.** UI changes ship a Playwright test on mocked data with a
-   fixed clock that asserts behaviour (data, states, nothing clipped), never pixels; how a page looks is checked live in
-   Chrome (skill `mm-live-check`). No screenshot baselines or screenshot capture in any test (owner 24 Oct 2026).
+2. **Change code with tests that fail on the old behaviour** (a unit or component test of the changed behaviour, on
+   mocked data with a fixed clock; never pixels). How a page looks is checked live in Chrome (skill `mm-live-check`).
+   No screenshot baselines or screenshot capture in any test (owner 24 Oct 2026).
    A defect closes only with its root cause in the board row and a regression test the release gate runs; no sleeps,
    silent catches or weakened assertions as fixes. A defect that comes back is tagged RECURRING and gets an
    investigation of shared state, data flow and deploy history before any fix.
-3. **Test tiers** (owner 24 Oct 2026, `docs/PROCESS.md` 5b): while developing run only the targeted tests of the
-   changed area (commands in `docs/COMMANDS.md`); a push to `develop` runs the dev gate (syntax + the architecture
-   lane); ONE full release gate per release. Never run heavy test suites in market hours.
+3. **Test tiers** (owner 28-29 Oct 2026, T-2123, `docs/PROCESS.md` 5b): while developing run only the targeted tests
+   of the changed area (commands in `docs/COMMANDS.md`); a push to `develop` runs the dev gate (syntax + the
+   architecture lane); every deploy is gated by the change-impact gate (`scripts/mm.ps1 gate`: the guards, the tests
+   the change reaches, and always the safety tests: no order path, read-only Kite, no secrets; data-integrity tests on
+   a schema change, collector continuity tests on capture code). The full suite (Playwright included) runs nightly
+   off-market as a report, never a blocker; its failures become tickets. After a deploy: the HTTP post-deploy check
+   (container health + key reads), no browser test. Never run heavy test suites in market hours.
 4. **Clean up before you report done** (owner, 18 Oct 2026): delete scratch files, remove your worktree and merged
    branches, delete tests and code your change made dead; `bash scripts/cleanup-check.sh` must pass. Retiring something
    means deleting it (no shims or compatibility aliases). Commit by explicit path.
-5. **Release:** run the full gate on the exact develop SHA, deploy it with `scripts/mm.ps1 deploy <sha>`, check it live,
+5. **Release:** run the gate on the exact develop SHA, deploy it with `scripts/mm.ps1 deploy <sha>`, check it live,
    push `develop` and raise (or update) the develop -> main pull request for the owner to merge. Release after every
    major feature and whenever develop is 10 commits ahead of main.
 

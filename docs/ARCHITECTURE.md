@@ -26,8 +26,10 @@ flowchart LR
   (`deploy/docker/environments.json`): production `marketmind-prod` (127.0.0.1:4000) and the local copy
   `marketmind-dev` (localhost:3000, replay or mirrored data, Kite login refused). Every browser route is in
   `mia/web/lib/front-door-routes.json` ([routes and environments](architecture/routes-and-environments.md)).
-- **Deploy model (today):** `scripts/mm.ps1 deploy <sha>` after the full release gate on that commit; it reuses
-  commit-tagged images, recreates only changed services, runs the post-deploy smoke and rolls back by itself. In
+- **Deploy model (today):** `scripts/mm.ps1 deploy <sha>` after the change-impact release gate on that commit
+  (T-2123); it reuses commit-tagged images, recreates only changed services, runs the post-deploy check (each covered
+  container healthy + its `services.json` `health_reads` over HTTP, `scripts/post_deploy_check.py`; no browser) and
+  rolls back by itself. In
   market hours only `mm hotfix <sha> <service>` (changed-area checks, one service, auto rollback); capture services are
   refused. Every deploy, rollback and hotfix is a row in `local-data\deploy-smoke\deploy-log.tsv`.
 - **Planned (T-2123, not built):** live-signals and the minute Recorder in their own compose project and image, deployed
@@ -166,8 +168,13 @@ the web server attaches it to proxied browser writes, ai (internet access) does 
 - **Dev gate** (`scripts/dev-gate.sh`, every develop push): syntax checks plus the architecture lane, the guard
   manifest `tests/guards.txt` through `scripts/guards.sh` (ownership, imports, UI maths, citations, store mounts, the
   architecture-docs guard), budget 60 s. Agents hand back with `scripts\mm.ps1 guards <sha>` (GUARDS PASSED).
-- **Release gate** (`scripts/release-gate.sh <commit>`, once per release on a `git archive`): the Python, AIAD, client,
-  node, ops and shell suites and the browser smoke. T-2123 plans change-impact selection with the full suite nightly.
+- **Release gate** (T-2123, `scripts/mm.ps1 gate` -> `scripts/impact-gate.sh`, before every deploy, on a `git
+  archive`): the guard manifest, syntax of the changed files, the tests the change reaches since what runs live
+  (`scripts/hotfix_plan.py impact`: Python import graph, web vitest, node, PowerShell stubs) and always
+  `tests/impact-always.txt` (safety; integrity on a schema change; collector continuity on capture code); 26-65 s.
+- **Nightly full suite** (`scripts/mm.ps1 nightly`, started by the night rest): `scripts/release-gate.sh` with every
+  suite incl. Playwright on mocks, as a report; failures become `[nightly] <suite> failed` tickets
+  (`scripts/nightly_report.py`), never a release blocker.
 
 ## 8. UI: one layout for the whole app (T-1394)
 Spec `docs/designs/T-1394-layout-system.md`. Every screen (the React Desk in `mia/web/components/desk` on
