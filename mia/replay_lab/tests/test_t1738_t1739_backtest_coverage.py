@@ -117,6 +117,32 @@ def test_stock_layers_take_the_session_most_series_hold_and_list_the_ones_behind
     assert index["as_of_session"] == THU
 
 
+def test_t2124_record_holds_each_layers_recent_sessions_and_first_session(tmp_path):
+    """T-2124: System > Data collection finds a missing session in the last 20 from the record. Before, each series
+    kept its newest two sessions only, so a hole on Tue 20 Oct (stock 5-minute bars of BBB and CCC) was invisible."""
+    days = ["2026-10-15", "2026-10-16", "2026-10-19", "2026-10-20", "2026-10-21", THU, FRI]
+    _plain(tmp_path, "universe/5minute/AAA.json", [r for d in days for r in _bars(d, 75, 5)])
+    for symbol in ("BBB", "CCC"):
+        _plain(tmp_path, f"universe/5minute/{symbol}.json", [r for d in days if d != "2026-10-20" for r in _bars(d, 75, 5)])
+    _partition(tmp_path, "backtest/day/INDIA_VIX", [r for d in days for r in _bars(d, 1, 0)])
+    _plain(tmp_path, "backtest/options_minute/NIFTY26OCT100CE.json", _bars(THU, 375, 1) + _bars(FRI, 375, 1))
+    _catalogue(tmp_path)
+    config = _config()
+    config["fetch"]["universes"]["5minute"] = ["fo"]
+    cache = bt_data.Cache(tmp_path, config)
+    per = {s: coverage.series_sessions(cache, "5minute", s, coverage.RECENT_SESSIONS) for s in ("AAA", "BBB", "CCC")}
+    recent = coverage._recent(per)
+    assert recent["2026-10-20"] == 1 and recent["2026-10-21"] == 3 and recent["2026-10-15"] == 3
+    assert coverage.series_first(cache, "5minute", "AAA") == "2026-10-15"
+    record = coverage.build(tmp_path, config)
+    vix = record["layers"]["vix_day"]
+    assert vix["first_session"] == "2026-10-15" and sorted(vix["recent_sessions"]) == sorted(days)
+    options = record["layers"]["options"]
+    assert options["recent_sessions"] == {FRI: 1, THU: 1} and options["first_session"] == THU
+    # the older reader (recorded.py, the newest-two rule) is unchanged
+    assert [d for d, _ in coverage.series_sessions(cache, "5minute", "BBB")["universe"]] == [FRI, THU]
+
+
 def test_the_tail_read_equals_a_full_read(tmp_path):
     rows = _bars("2026-10-20", 375, 1) + _bars("2026-10-21", 375, 1) + _bars(THU, 375, 1) + _bars(FRI, 200, 1)
     _plain(tmp_path, "x.json", rows)
