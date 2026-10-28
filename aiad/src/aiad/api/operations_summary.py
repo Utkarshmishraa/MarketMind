@@ -196,12 +196,31 @@ def knowledge_view(metrics_fn: Callable[[], dict], indexed_since_fn: Callable[[s
             "source_types": docs.get("sourceTypes") or []}
 
 
-def jobs_view(conn: sqlite3.Connection, intake_runs: list[dict]) -> list[dict[str, Any]]:
-    """AIAD's scheduled jobs: evidence intake and the daily reference comparison (also GET /v1/operations/jobs)."""
+# T-2142 (owner 29 Oct: the Jobs page held old data): the reference comparison was started by a Windows scheduled task
+# of the frozen AIAD checkout (scripts/run-daily-reference.ps1); nothing starts it in the Docker stack, so "NO_RUNS" read
+# as "waiting for its 16:30 run" for days. Until it has a scheduler (owner decision) it says it has none.
+REFERENCE_NOT_SCHEDULED = ("Not scheduled on this machine: nothing starts it in the Docker stack (its old Windows task "
+                           "belonged to the retired AIAD checkout). Run it by hand with ai-router reference daily.")
+
+
+def news_job(news_runs: list[dict], interval_seconds: int) -> dict[str, Any]:
+    """T-2142: AIAD's news job (the one news writer since T-1159), from its own run records (news_runs)."""
+    return {"id": "aiad-news", "name": "Market news collection", "owner": "AIAD / News",
+            "interval_seconds": interval_seconds, "status": news_runs[0]["status"] if news_runs else "NO_RUNS",
+            "last_run_at": news_runs[0]["at"] if news_runs else None,
+            "result": {k: news_runs[0].get(k) for k in ("sources_ok", "sources_total", "stored", "new")} if news_runs else {},
+            "history": news_runs,
+            "coverage": f"Every {interval_seconds // 60} min, one rotating batch of feeds; new stories are stored once "
+                        "and added to the AI knowledge library."}
+
+
+def jobs_view(conn: sqlite3.Connection, intake_runs: list[dict], *, news: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """AIAD's scheduled jobs: news (when AIAD is the news writer), evidence intake and the daily reference comparison
+    (also GET /v1/operations/jobs)."""
     refs = conn.execute("SELECT session, created_at, status FROM reference_reports "
                         "ORDER BY id DESC LIMIT 20").fetchall()
     runs = intake_runs
-    return [
+    return ([news] if news else []) + [
         {"id": "aiad-knowledge-intake", "name": "Decision evidence intake", "owner": "AIAD / Knowledge",
          "interval_seconds": None, "status": runs[0]["status"] if runs else "NO_RUNS",
          "last_run_at": runs[0]["at"] if runs else None,
@@ -209,10 +228,10 @@ def jobs_view(conn: sqlite3.Connection, intake_runs: list[dict]) -> list[dict[st
                       "indexed": r.get("indexed"), "error_count": len(r.get("errors") or [])} for r in runs],
          "coverage": runs[0]["coverage"] if runs else "No fixed interval is published by AIAD."},
         {"id": "aiad-reference-daily", "name": "Daily reference comparison (Liquide vs MIA)",
-         "owner": "AIAD / Reference", "interval_seconds": 86400,
-         "status": refs[0][2] if refs else "NO_RUNS", "last_run_at": refs[0][1] if refs else None,
+         "owner": "AIAD / Reference", "interval_seconds": None,
+         "status": refs[0][2] if refs else "NOT_SCHEDULED", "last_run_at": refs[0][1] if refs else None,
          "history": [{"at": r[1], "session": r[0], "status": r[2]} for r in refs],
-         "coverage": "One report per session at 16:30 IST on weekdays; NO_REFERENCE means no alerts were recorded."},
+         "coverage": REFERENCE_NOT_SCHEDULED + " NO_REFERENCE means no alerts were recorded."},
     ]
 
 

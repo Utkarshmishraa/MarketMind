@@ -71,7 +71,6 @@ export interface OpsBoardAi {
   usefulness?: Record<string, unknown> | null;
   knowledge?: Record<string, unknown> | null;
   jobs?: unknown;
-  helped: {state: BoardHealth; reason?: string; by_task: Array<{task: string; calls: number; ok: number; failed: number}>; window?: string; source?: string};
 }
 
 export interface OpsBoard {

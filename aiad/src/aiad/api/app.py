@@ -577,16 +577,40 @@ def create_app(
             raise HTTPException(status_code=404, detail="news item not found")
         return story
 
-    @app.get("/v1/operations/jobs")
-    def operations_jobs(client: str = Depends(client_guard)) -> dict:
-        """AIAD's scheduled jobs for a host's batch page: evidence intake and daily reference comparison."""
+    def _aiad_jobs(conn) -> list[dict]:
+        """The one job list (Jobs page and the operations summary): news (when AIAD writes the news), evidence intake,
+        the reference comparison. A locked store leaves a job without history, never fails the read."""
+        import sqlite3
+
         from aiad.api import operations_summary
         from aiad.knowledge.intake import recent_runs
+        from aiad.news import job as news_job_module
+        from aiad.news import store as news_store
+        from aiad.news.writer import aiad_writes
 
-        runs = recent_runs(20)
+        try:
+            runs = recent_runs(20)
+        except Exception:  # noqa: BLE001 - a locked knowledge store leaves the intake job without history
+            runs = []
+        news = None
+        if aiad_writes():
+            try:
+                nconn = news_store.connect()
+                try:
+                    news_runs = news_store.recent_runs(nconn, 20)
+                finally:
+                    nconn.close()
+            except sqlite3.Error:
+                news_runs = []
+            news = operations_summary.news_job(news_runs, news_job_module.interval_seconds())
+        return operations_summary.jobs_view(conn, runs, news=news)
+
+    @app.get("/v1/operations/jobs")
+    def operations_jobs(client: str = Depends(client_guard)) -> dict:
+        """AIAD's scheduled jobs for a host's batch page (T-2142: the news job too, when AIAD writes the news)."""
         conn = open_db()
         try:
-            return {"jobs": operations_summary.jobs_view(conn, runs)}
+            return {"jobs": _aiad_jobs(conn)}
         finally:
             conn.close()
 
@@ -625,7 +649,6 @@ def create_app(
         return {**state, "started": True}
     from aiad.api import operations_summary
     from aiad.hardware import admission
-    from aiad.knowledge.intake import recent_runs
 
     def _models_for(snap):
         return build_registry(discover(include_gguf=should_probe_gguf(snap),
@@ -659,12 +682,8 @@ def create_app(
         know = knowledge_cache.get()
         conn = open_db()
         try:
-            try:
-                runs = recent_runs(20)
-            except Exception:  # noqa: BLE001 - a locked knowledge store leaves the intake job without history
-                runs = []
             return operations_summary.build(conn, queue=jobs.counts(), runtime=runtime, knowledge=know,
-                                            jobs=operations_summary.jobs_view(conn, runs), now=now)
+                                            jobs=_aiad_jobs(conn), now=now)
         finally:
             conn.close()
 

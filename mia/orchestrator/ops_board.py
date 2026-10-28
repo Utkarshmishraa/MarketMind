@@ -537,7 +537,7 @@ def _down_message() -> str:
 
 class OpsBoard:
     def __init__(self, *, status_get: Callable[[], Awaitable[dict]], summary: Callable[[], dict], store: Any,
-                 aiad_cfg: Callable[[], tuple[str, str]], server_base: str | None,
+                 aiad_cfg: Callable[[], tuple[str, str]],
                  http_get: Callable[[str, dict, float], Awaitable[tuple[int, Any]]] = _http_get,
                  ttl: float | None = None, monotonic: Callable[[], float] = time.monotonic,
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
@@ -545,7 +545,7 @@ class OpsBoard:
         self.status_get, self.summary, self.store = status_get, summary, store
         self.slow = slow        # T-1661: the dev perf capture (Operations.slow); None = not wired
         self.jobs = jobs
-        self.aiad_cfg, self.server_base, self.http_get = aiad_cfg, server_base, http_get
+        self.aiad_cfg, self.http_get = aiad_cfg, http_get
         self.ttl = ttl if ttl is not None else CACHE_SECONDS
         self._monotonic, self._now = monotonic, now
         self._history: tuple[float, dict] | None = None
@@ -556,7 +556,6 @@ class OpsBoard:
         # ONE background compute replaces it.
         self.board = _Timed(self._compute, self.ttl, monotonic)
         self.ai = _Timed(self._read_ai, AI_CACHE_SECONDS, monotonic)
-        self.helped = _Timed(self._read_helped, AI_CACHE_SECONDS, monotonic)
 
     async def get(self) -> dict[str, Any]:
         await self.board.get()
@@ -588,24 +587,6 @@ class OpsBoard:
             return _unavailable(f"AIAD HTTP {code}", AI_ERROR_MESSAGE)
         return {"state": OK, "summary": body, "fetched_at": _iso(self._now())}
 
-    async def _read_helped(self) -> dict[str, Any]:
-        if not self.server_base:
-            return {"state": UNAVAILABLE, "reason": "no server URL is configured", "by_task": []}
-        try:
-            code, body = await asyncio.wait_for(
-                self.http_get(f"{self.server_base}/ai/status", {}, AI_TIMEOUT_SECONDS), AI_TIMEOUT_SECONDS + 0.5)
-        except (TimeoutError, asyncio.TimeoutError):
-            return {"state": UNAVAILABLE, "reason": f"the server did not answer within {AI_TIMEOUT_SECONDS:g} s",
-                    "by_task": []}
-        except Exception as exc:  # noqa: BLE001
-            return {"state": UNAVAILABLE, "reason": f"server unreachable: {type(exc).__name__}", "by_task": []}
-        usage = ((body or {}).get("usage") or {}).get("byTask") if code == 200 and isinstance(body, dict) else None
-        if not isinstance(usage, dict):
-            return {"state": UNAVAILABLE, "reason": f"server HTTP {code}: no AI usage snapshot", "by_task": []}
-        rows = [{"task": t, "calls": int(u.get("calls") or 0), "ok": int(u.get("ok") or 0),
-                 "failed": int(u.get("failed") or 0)} for t, u in sorted(usage.items()) if isinstance(u, dict)]
-        return {"state": OK, "by_task": sorted(rows, key=lambda r: -r["calls"]),
-                "window": "since the server started (in memory)", "source": "server ai_gateway usage"}
 
     def _read_history(self, now: datetime) -> dict[str, Any]:
         cached = self._history
@@ -631,10 +612,11 @@ class OpsBoard:
     async def _compute(self) -> dict[str, Any]:
         self.computations += 1
         now = self._now()
-        status, summary, probe, hist, ai, helped, jobs = await asyncio.gather(
+        # T-2142: the "where AI helped" read of the server's in-memory usage (empty after every server restart) is gone;
+        # the AI page reads AIAD's own 7-day request record (ai.requests.by_task) instead.
+        status, summary, probe, hist, ai, jobs = await asyncio.gather(
             self.status_get(), asyncio.to_thread(self.summary), asyncio.to_thread(latest_probe, self.store, now),
-            asyncio.to_thread(self._read_history, now), self.ai.get(), self.helped.get(),
-            asyncio.to_thread(self.jobs, now))
+            asyncio.to_thread(self._read_history, now), self.ai.get(), asyncio.to_thread(self.jobs, now))
         slow = await asyncio.to_thread(self._read_slow)
         cards = [build_card(card, label, service, probe_name, status=status, summary=summary, probe=probe, hist=hist,
                             jobs=jobs) for card, label, service, probe_name in CARDS]
@@ -666,32 +648,21 @@ class OpsBoard:
             },
             "cards": cards,
             "slow": slow,
-            "ai": {**ai_section, "helped": helped},
+            "ai": ai_section,
             "thresholds": {"degrading_ratio": DEGRADING_RATIO, "baseline_days": BASELINE_DAYS,
                            "min_samples": MIN_SAMPLES, "error_rate_floor": ERROR_RATE_FLOOR,
                            "decision_freshness_budget_seconds": DECISION_FRESHNESS_BUDGET_SECONDS,
                            "history_cache_seconds": HISTORY_CACHE_SECONDS, "ai_timeout_seconds": AI_TIMEOUT_SECONDS},
             "sources": {"status": "/api/system/status", "summary": "/api/operations/summary",
                         "history": "operational_events + operational_minutes + operational_reports",
-                        "ai": "AIAD /v1/operations/summary", "helped": "server /ai/status usage"},
+                        "ai": "AIAD /v1/operations/summary"},
         }
-
-
-def server_base(operations_urls: dict[str, str]) -> str | None:
-    """The server's base URL from existing config: SERVER_INTERNAL_URL (Docker: http://server:8000), else the
-    Operations probe's SERVER address."""
-    explicit = os.getenv("SERVER_INTERNAL_URL", "").strip().rstrip("/")
-    if explicit:
-        return explicit
-    probe = operations_urls.get("SERVER")
-    return probe.removesuffix("/api/runtime") if probe else None
 
 
 def wire(*, status_model: Any, operations: Any) -> OpsBoard:
     from orchestrator import aiad_text
     return OpsBoard(status_get=status_model.get, summary=operations.summary, store=operations.store,
-                    aiad_cfg=aiad_text._cfg, server_base=server_base(operations.urls),
-                    slow=getattr(operations, "slow", None))
+                    aiad_cfg=aiad_text._cfg, slow=getattr(operations, "slow", None))
 
 
 def build_router(get_board: Callable[[Any], OpsBoard]) -> APIRouter:

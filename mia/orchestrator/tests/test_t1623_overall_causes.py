@@ -43,7 +43,7 @@ async def test_the_board_header_carries_the_causes(store):  # noqa: F811
     async def status_get():
         return LIVE_STATUS
     board = await ops_board.OpsBoard(status_get=status_get, summary=summary_with({}), store=store,
-                                     aiad_cfg=lambda: ("http://ai:8766", "t"), server_base="http://server:8000",
+                                     aiad_cfg=lambda: ("http://ai:8766", "t"),
                                      http_get=ai_down, ttl=10.0, monotonic=lambda: 0.0, now=lambda: NOW).get()
     assert board["header"]["overall"] == "FAULT"
     assert board["header"]["causes"][0]["label"] == "Kite login"

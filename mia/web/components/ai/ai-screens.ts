@@ -114,12 +114,25 @@ export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelChec
 const byTaskRows = (rows: unknown[], value: (r: Rec) => string, tone?: (r: Rec) => Row['tone']): Row[] =>
   rows.map((r) => rec(r)).map((r) => ({label: plainTask(String(r.task ?? '')), value: value(r), ...(tone ? {tone: tone(r)} : {})}));
 
-// task ids from AIAD's task registry, in plain words (an unknown id is shown as it is)
+// task ids from AIAD's task registry and its request capabilities, in plain words (an unknown id is shown as it is)
 const TASK_WORDS: Record<string, string> = {
   'market-explain-decision': 'Explaining an idea', 'knowledge-publish': 'Publishing knowledge', 'text-generation': 'Writing text',
   'news-summary': 'News summaries', 'market-debrief': 'Day debrief',
+  'market/answer_question': 'Desk answers and explanations', 'market/explain_decision': 'Explaining a decision',
+  'text/generate': 'Writing text', 'knowledge/intake': 'Reading MIA evidence into the library',
+  'knowledge/publish': 'Publishing knowledge', 'knowledge/search': 'Library searches', 'knowledge/purge': 'Library clean-up',
 };
-export const plainTask = (task: string) => TASK_WORDS[task] || task.replace(/[-_]/g, ' ');
+export const plainTask = (task: string) => TASK_WORDS[task] || task.replace(/[-_/]/g, ' ');
+
+/** T-2142: "What it does" from AIAD's own 7-day request record (ai.requests.by_task: {task, count, by_status}). It read
+ * the server's in-memory usage, empty after every server restart (live 29 Oct: no row while AIAD had 1,929 requests). */
+const FAILED_STATUSES = new Set(['error', 'unavailable', 'rejected']);
+function taskRows(ai: OpsBoardAi | undefined | null): Row[] {
+  return list(rec(ai?.requests).by_task).map(rec).map((r) => {
+    const failed = Object.entries(rec(r.by_status)).reduce((n, [s, c]) => n + (FAILED_STATUSES.has(s) ? (num(c) ?? 0) : 0), 0);
+    return {label: plainTask(String(r.task ?? '')), value: `${fmtCount(r.count) ?? 0} calls · ${fmtCount(failed) ?? 0} failed`};
+  });
+}
 
 /** System › AI cards: Start AI is drawn by the page (it has an action); these carry the facts. */
 export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelCheck | null = null): AiCardSpec[] {
@@ -152,8 +165,8 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
       {label: 'Waiting', value: fmtCount(queue.queued) ?? '—'}, {label: 'Running', value: fmtCount(queue.running) ?? '—'},
       {label: 'Timed out, last hour', value: fmtCount(errors.timeouts_expired_jobs) ?? '—'},
     ]},
-    {id: 'tasks', title: 'What it does', rows: byTaskRows(list(ai?.helped?.by_task), (r) => `${fmtCount(r.calls) ?? 0} calls · ${fmtCount(r.failed) ?? 0} failed`),
-      footer: str(ai?.helped?.window) || undefined, h: 2},
+    {id: 'tasks', title: 'What it does', rows: taskRows(ai),
+      footer: `last ${num(rec(ai?.requests).window_days) ?? 7} days · AIAD's own request record`, h: 2},
     {id: 'checked', title: 'Checked answers by task', rows: byTaskRows(list(validation.by_task), (r) => (num(r.pass_rate) === null ? '—' : `${pct(r.pass_rate)} % pass`),
       (r) => (num(r.pass_rate) !== null && (r.pass_rate as number) < 0.5 ? 'crit' : undefined)), footer: 'Pass: every number matches its evidence'},
     {id: 'jobs', title: 'AI jobs', rows: list(ai?.jobs).map(rec).map((j) => ({label: String(j.name ?? j.id ?? ''), value: `${String(j.status ?? '—')} · ${fmtIst(j.last_run_at) || '—'}`}))},

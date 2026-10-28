@@ -40,7 +40,12 @@ describe('System › AI', () => {
     const c = byId(systemAiCards(on));
     expect(Object.keys(c)).toEqual(['model', 'queue', 'tasks', 'checked', 'jobs', 'admission']);
     expect(c.model.rows[0]).toEqual({label: 'Loaded', value: 'qwen2.5:7b-instruct'});
-    expect(c.tasks.rows[0]).toEqual({label: 'alert explain', value: '41 calls · 2 failed'});
+    // T-2142: from AIAD's own 7-day request record, never the server's in-memory usage (empty after a restart)
+    expect(c.tasks.rows).toEqual([{label: 'Desk answers and explanations', value: '41 calls · 2 failed'},
+      {label: 'Reading MIA evidence into the library', value: '12 calls · 0 failed'}]);
+    expect(c.tasks.footer).toBe("last 7 days · AIAD's own request record");
+    expect(systemAiCards({...on, helped: {state: 'OK', by_task: [{task: 'x', calls: 9, ok: 9, failed: 0}]}, requests: {}}).find((x) => x.id === 'tasks')!.rows)
+      .toEqual([]);
     expect(plainTask('market-explain-decision')).toBe('Explaining an idea');
     expect(loadedModel(on)).toBe('qwen2.5:7b-instruct');
     expect(loadedModel(off)).toBe(null);
