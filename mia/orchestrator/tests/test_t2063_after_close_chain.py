@@ -116,6 +116,29 @@ def test_a_kept_later_step_waits_inside_the_chain_and_the_jobs_after_it_wait_too
     assert wait["job"] == "tail" and wait["until"] == datetime(2026, 10, 16, 16, 5, tzinfo=IST).isoformat()
 
 
+class EarlyClock(Clock):
+    """T-2098: the live sleep ended 12 ms before the wall clock reached 16:05:00 (prod chain 27 and 28 Oct)."""
+    def sleep(self, seconds: float) -> None:
+        self.now += timedelta(seconds=max(0.0, seconds - 0.012)) if seconds > 0.012 else timedelta(seconds=seconds)
+
+
+def test_a_16_00_chain_waits_for_the_16_05_day_bars_and_runs_the_step_even_when_the_sleep_wakes_early(tmp_path):
+    # Old code: one sleep of the gap, then a strict re-check at 16:04:59.988 -> DEFERRED "a later pass runs it", and
+    # the night rest stopped the stack before any later pass (backtest_tail never ran on 27 / 28 Oct).
+    s = settings_for(tmp_path, [job("a"), job("tail", not_before=NOT_BEFORE_DAY_BARS), job("b")])
+    clock = EarlyClock(at(FRI, "16:00"))
+    starts = {}
+
+    def executor(job_, argv, timeout):
+        starts[job_.name] = clock.now
+        clock.now += timedelta(minutes=2)
+        return 0, None
+    _, outcomes, _ = chain_runner(s, executor, clock).run()
+    assert [(o.job, o.status) for o in outcomes] == [("a", SUCCESS), ("tail", SUCCESS), ("b", SUCCESS)]
+    final = datetime(2026, 10, 16, 16, 5, tzinfo=IST)
+    assert starts["tail"] >= final and starts["b"] > starts["tail"]            # never early; the order is kept
+
+
 def test_a_wait_longer_than_the_limit_is_deferred_and_the_chain_still_ends(tmp_path):
     s = settings_for(tmp_path, [job("a"), job("late", not_before="20:00"), job("b")], chain_wait_max_minutes=60)
     clock = Clock(at(FRI, "16:00"))

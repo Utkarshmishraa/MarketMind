@@ -424,11 +424,16 @@ class Runner:
         if guard_live:
             wait_until, why_later = not_before_at(self.settings, job, session)
             if wait_until is not None and started < wait_until:
-                # T-2063: a kept-later step whose time has not come (the pass waits for it when it is near, run())
-                when = "an unknown time" if wait_until.year == 9999 else f"{wait_until.astimezone(IST):%d %b %H:%M} IST"
-                return Outcome(job.name, session.isoformat(), DEFERRED, prior_attempts, None,
-                               f"waits until {when} ({why_later}); a later pass runs it",
-                               started.isoformat(), self.clock().isoformat(), **keep)
+                # T-2063 / T-2098: a kept-later step waits for its time HERE, inside the chain, and then runs; only a
+                # wait longer than chain_wait_max_minutes (or an unknown time) is DEFERRED to a later pass.
+                if self.wait_for_step(job, session, wait_until, why_later):
+                    started = self.clock()
+                else:
+                    when = ("an unknown time" if wait_until.year == 9999
+                            else f"{wait_until.astimezone(IST):%d %b %H:%M} IST")
+                    return Outcome(job.name, session.isoformat(), DEFERRED, prior_attempts, None,
+                                   f"waits until {when} ({why_later}); a later pass runs it",
+                                   started.isoformat(), self.clock().isoformat(), **keep)
         ok, reason = self.module_check(job.module)
         if not ok:
             return Outcome(job.name, session.isoformat(), SKIPPED, prior_attempts, None, reason,
@@ -560,16 +565,25 @@ class Runner:
         return Outcome(job.name, session.isoformat(), status, total, code, reason,
                        started.isoformat(), finished.isoformat(), detail if status == SUCCESS else None, **retry)
 
-    def wait_for_step(self, job: Job, session: date) -> None:
-        """T-2063: before a kept-later chain step (``not_before``) sleep until its time when that is at most
-        ``chain_wait_max_minutes`` away, so the chain keeps its order; a longer wait is left to _run_one (DEFERRED)."""
-        until, why = not_before_at(self.settings, job, session)
-        if until is None:
-            return
+    WAIT_RECHECKS = 5   # T-2098: a sleep may end a few ms before the wall clock reaches the time; sleep the rest
+
+    def wait_for_step(self, job: Job, session: date, until: datetime, why: str | None) -> bool:
+        """T-2063 / T-2098: sleep until a kept-later chain step's time (``not_before``) when it is at most
+        ``chain_wait_max_minutes`` away, so the chain keeps its order and the step runs in this pass. True once the clock
+        has reached ``until``; False for a longer (or unknown) wait, which is DEFERRED.
+        Root cause of T-2098 (27/28 Oct): one sleep of the computed gap ended 12 ms before 16:05:00 on the wall clock
+        (WSL2 clock sync), the strict re-check then DEFERRED the step, and the night rest stopped the stack before any
+        later pass. The clock is re-read after every sleep and the remainder slept."""
         gap = (until - self.clock()).total_seconds()
-        if 0 < gap <= self.settings.chain_wait_max_minutes * 60:
-            self.emit("batch_chain_wait", job=job.name, session=session.isoformat(), until=until.isoformat(), reason=why)
-            self.sleep(gap)
+        if gap > self.settings.chain_wait_max_minutes * 60:
+            return False
+        self.emit("batch_chain_wait", job=job.name, session=session.isoformat(), until=until.isoformat(), reason=why)
+        for _ in range(self.WAIT_RECHECKS):
+            remaining = (until - self.clock()).total_seconds()
+            if remaining <= 0:
+                return True
+            self.sleep(remaining)
+        return self.clock() >= until
 
     def _prune(self, state: dict, today: date) -> None:
         cutoff = (today - timedelta(days=self.settings.state_retention_days)).isoformat()
@@ -601,8 +615,6 @@ class Runner:
                 while queue:
                     job, session = queue.pop(0)
                     attempted.add((job.name, session))
-                    if force_session is None:
-                        self.wait_for_step(job, session)   # T-2063: a kept-later step, waited for inside the chain
                     sessions = state["jobs"].setdefault(job.name, {})
                     due = self.due_sessions(job, self.clock()) if force_session is None else []
                     # code review 23 Oct #12: decided on the clock BEFORE the run, so a forced heavy job that starts
