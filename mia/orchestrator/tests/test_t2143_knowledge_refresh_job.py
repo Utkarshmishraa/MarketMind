@@ -9,7 +9,7 @@ import httpx
 
 from batch_scheduler import aiad_intake
 from batch_scheduler.jobs import load_settings
-from orchestrator.tests.test_t1206_aiad_intake_loop import token  # noqa: F401 - the shared token fixture
+from batch_scheduler.tests.test_t1206_aiad_intake_loop import token  # noqa: F401 - the shared token fixture
 
 
 def test_the_chain_refreshes_the_index_after_the_close_and_not_kite_heavy():
