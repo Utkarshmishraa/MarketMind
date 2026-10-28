@@ -42,6 +42,9 @@ for (const [width, height] of [[384, 800], [1366, 768]]) {
       const take = list.locator('section[data-lane="decide"] [data-key="q:t2111take"]');
       await expect(take.getByTestId('why-take')).toHaveText(`Why take: ${TAKE.why_take} · Risk 1 lot: ₹2,380 (costs and slippage in) · Ready since 10:28`);
       await expect(take.getByTestId('watch-only')).toHaveCount(0);
+      // T-2114: on a phone Watch only is folded until the viewer opens it
+      const watchHead = list.locator('[data-asset="option"] section[data-lane="watch"] [data-testid="desk-lane-head"]');
+      if (await watchHead.getAttribute('aria-expanded') === 'false') await watchHead.click();
       for (const [key, reason, paper] of [['q:t2111new', NEW.watch_reason, NEW.paper], ['q:t2111held', HELD.watch_reason, HELD.paper]] as const) {
         const row = list.locator(`section[data-lane="watch"] [data-key="${key}"]`);
         await row.scrollIntoViewIfNeeded();

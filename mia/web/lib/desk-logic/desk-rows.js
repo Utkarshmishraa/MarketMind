@@ -101,7 +101,10 @@
       return {...s, lanes: own, total: own.reduce((n, l) => n + l.total, 0)};
     });
   }
+  // T-1348 / T-2114 (owner 28-29 Oct): every lane folds (DeskList, remembered per viewer); until the viewer chooses,
+  // Finished is folded, and on a phone Watch only too (My trades and Ready to take stay open everywhere).
   const FOLDED_BY_DEFAULT = Object.freeze(['done']);
+  const FOLDED_ON_PHONE = Object.freeze(['watch', 'done']);
   const TIER_RANK = {critical: 4, action: 3, decide: 2, info: 1};
 
   const tierOfAlert = a => {
@@ -1297,7 +1300,7 @@
   const ageText = (seconds, now = deskNow ?? Date.now()) => num(seconds) ? F.ageLabel(seconds, now) : 'age unknown';
   // desk-model.js caseSteps sets the same clock as buildDesk (T-802)
   function setDeskNow(now) { deskNow = now; }
-  const api = Object.freeze({stamp, paperOnlyOf, SETTINGS, LANES, SECTION_OF, sectionOf, deskVerdict, WATCH_ONLY, verdictText, ASSET_SECTIONS, assetOf, assetSections, FOLDED_BY_DEFAULT, tierOfAlert, RETIRED_ALERT_TYPES,
+  const api = Object.freeze({stamp, paperOnlyOf, SETTINGS, LANES, SECTION_OF, sectionOf, deskVerdict, WATCH_ONLY, verdictText, ASSET_SECTIONS, assetOf, assetSections, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, tierOfAlert, RETIRED_ALERT_TYPES,
     SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, signedNum, rText, premiumFacts,
     hardToExitLine, levelsOfItem, displayName, istClock, phaseOf, expiryFacts, positionLevels, positionPriceWord,
     PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, watchingRows, entryWaitRows,
