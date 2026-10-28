@@ -26,7 +26,7 @@ def at(hm: str, day: date = DAY) -> datetime:
 
 
 def contract(symbol: str, token: int) -> dict:
-    return {"tradingsymbol": symbol, "instrument_token": token, "expiry": "2026-10-27", "exchange": "NFO",
+    return {"tradingsymbol": symbol, "instrument_token": token, "expiry": "2099-12-31", "exchange": "NFO",
             "label": symbol, "display_name": symbol, "expiry_display": "27 Oct 2026", "strike_display": "100",
             "option_type": "CE", "lot_size": 100, "strike": 100.0, "underlying": "X"}
 
@@ -43,7 +43,7 @@ def make_idea(idea_id: str, symbol: str, token: int, when: str = "10:00", status
 def position(pid: str, symbol: str, opened: str | None, ltp: float = 11.0, status: str = "OPEN",
              first_seen: str | None = None, day: date = DAY) -> dict:
     return {"id": pid, "source": "PERSONAL", "tradingsymbol": symbol, "display_name": f"{symbol} (SIMULATED)",
-            "exchange": "NFO", "instrument_token": 1, "kind": "OPTION", "underlying": "X", "expiry": "2026-10-27",
+            "exchange": "NFO", "instrument_token": 1, "kind": "OPTION", "underlying": "X", "expiry": "2099-12-31",
             "side": "BUY", "quantity": 100, "lots": 1, "lot_size": 100, "avg_price": 10.0, "ltp": ltp,
             "pnl": (ltp - 10.0) * 100, "pnl_pct": round((ltp - 10.0) * 10, 2),
             "opened_at": at(opened, day).isoformat() if opened else None,
