@@ -7,6 +7,8 @@ import asyncio
 import time
 from datetime import date, datetime, timedelta, timezone
 
+import pytest
+
 from signal_engine.spool import SpoolWriter, read_ack, replay_spool
 from signal_engine.types import Tick
 
@@ -96,6 +98,70 @@ def test_t2067_recover_resumes_after_the_checkpoint(tmp_path):
     assert asyncio.run(c.recover(got.append, DAY, c.checkpoint(DAY))) == 60
     assert [t.volume_cum for t in got] == list(range(941, 1001))
     assert read_ack(tmp_path, DAY) == 1000
+
+
+def _engine(tmp_path, clock):
+    from signal_engine.tests.test_service import make_engine
+    return make_engine(tmp_path, clock)
+
+
+def _spooled(tmp_path):
+    return list(replay_spool(tmp_path / "data", DAY))
+
+
+def test_review1_research_init_failing_still_captures_and_signals_go_on(tmp_path, monkeypatch):
+    """Review #1: an invalid research spec file made Engine.start return before the collector was built, so the
+    ticker never started while the container stayed healthy. Capture is built first; research off is a flag."""
+
+    pytest.importorskip("numba")
+    from signal_engine import research
+    from signal_engine.tests.test_service import at, until
+
+    def broken(*_a, **_k):
+        raise ValueError("bad research spec")
+    monkeypatch.setattr(research, "ResearchLab", broken)
+    clock = [at(10, 0, 5)]
+    eng, port, _gw = _engine(tmp_path, clock)
+
+    async def run():
+        await eng.start()
+        eng.run_background()
+        assert eng.collector is not None and eng.research is None
+        assert await until(lambda: port.running) and await until(lambda: eng.warmup["state"] == "done")
+        port.push([kite_tick(11, at(10, 0, 30), 100.5, 5000)])
+        assert await until(lambda: eng.collector.stats()["ticks_in"] >= 1)
+        health = eng.health()
+        await eng.shutdown()
+        return health
+
+    health = asyncio.run(run())
+    assert len(_spooled(tmp_path)) == 1
+    assert health["research"] == {"enabled": False, "error": "ValueError"}
+
+
+def test_review1_storage_failure_disables_signals_but_capture_keeps_spooling(tmp_path, monkeypatch):
+
+    pytest.importorskip("numba")
+    from signal_engine import state
+    from signal_engine.tests.test_service import at, until
+
+    def broken(*_a, **_k):
+        raise OSError("engine.sqlite3 unreadable")
+    monkeypatch.setattr(state, "StateStore", broken)
+    clock = [at(10, 0, 5)]
+    eng, port, _gw = _engine(tmp_path, clock)
+
+    async def run():
+        await eng.start()
+        eng.run_background()
+        assert eng.disabled and eng.collector is not None and eng.collector.held
+        assert await until(lambda: port.running)
+        port.push([kite_tick(11, at(10, 0, 30), 100.5, 5000)])
+        assert await until(lambda: eng.collector.stats()["ticks_in"] >= 1)
+        await eng.shutdown()
+
+    asyncio.run(run())
+    assert len(_spooled(tmp_path)) == 1                              # on disk; the bar path stays off (DISABLED)
 
 
 def test_t2067_held_ticks_are_spooled_but_never_acked(tmp_path):

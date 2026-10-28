@@ -183,6 +183,7 @@ class Engine:
         self.collector = None
         self.state_store = None
         self.research = None                 # strategy_lab research strategies (observe-only)
+        self.research_error: str | None = None   # why research is off (a degraded flag; capture and signals go on)
         self.parquet = None
         self.spool = None
         self.warmup = {"state": "idle", "done": 0, "total": 0, "rest_calls": 0, "failed": 0}
@@ -229,22 +230,19 @@ class Engine:
             emit("engine_disabled", reason=self.universe_error)
             return
         root = self.cfg.data_root
+        # Capture first (architecture review 26 Oct #1): the collector is built whenever a universe and the spool exist.
+        # A store or research failure turns signals off (DISABLED / a degraded flag) but never stops tick capture; the
+        # research init used to `return` before the collector was built, so capture silently never started.
+        try:
+            self.spool = spool.SpoolWriter(root)
+        except Exception as exc:
+            self.spool = None
+            self._storage_failed(exc)
         try:
             self.state_store = state.StateStore(root / "state" / "engine.sqlite3", self.cfg.rules.cooldown.minutes)
             self.parquet = store.ParquetStore(root, preserve_candle_symbols=self.cfg.universe.indices)
-            self.spool = spool.SpoolWriter(root)
         except Exception as exc:
-            self.store_error = type(exc).__name__
-            self.disabled = True
-            self.universe_error = f"STORAGE_UNAVAILABLE: {type(exc).__name__}"
-        try:   # research strategies: an invalid spec file or ledger leaves them off, never the engine
-            from . import research as research_mod
-            db = root / "state" / "engine.sqlite3"
-            self.research = research_mod.ResearchLab(lambda: state.connect_db(db))
-        except Exception as exc:
-            self.research = None
-            emit("research_disabled", reason=type(exc).__name__)
-            return
+            self._storage_failed(exc)
         self.universe = universe
         self.fut_symbols = {sym + collector.FUT_SUFFIX: sym for sym in universe.volume_token}
         for sym, token in universe.tokens.items():
@@ -267,18 +265,36 @@ class Engine:
         if self.credentials:
             kwargs["credentials"] = self.credentials
         kwargs.update(self.collector_kwargs)      # tests: clock, poll_s, in_session
-        self.collector = collector.Collector(self.cfg, self.port, self.spool, universe, **kwargs)
-        self.collector.on_bar_lease_end = self._on_bar_lease_end
-        self.collector.hold(self.on_held_tick)    # T-2067: ticks are spooled, the bar path waits for start_session
-        emit("engine_started", symbols=len(self.runtimes), backend=self.indicator_backend, mode=self.cfg.gateway.mode)
+        if self.spool is not None:
+            self.collector = collector.Collector(self.cfg, self.port, self.spool, universe, **kwargs)
+            self.collector.on_bar_lease_end = self._on_bar_lease_end
+            self.collector.hold(self.on_held_tick)    # T-2067: ticks are spooled, the bar path waits for start_session
+        try:   # research strategies (observe-only): an invalid spec file or ledger leaves them off, never the engine
+            from . import research as research_mod
+            db = root / "state" / "engine.sqlite3"
+            self.research = research_mod.ResearchLab(lambda: state.connect_db(db))
+        except Exception as exc:
+            self.research = None
+            self.research_error = type(exc).__name__
+            emit("research_disabled", reason=self.research_error)
+        emit("engine_started", symbols=len(self.runtimes), backend=self.indicator_backend, mode=self.cfg.gateway.mode,
+             capture=self.collector is not None, research=self.research is not None)
+
+    def _storage_failed(self, exc: Exception) -> None:
+        self.store_error = type(exc).__name__
+        self.disabled = True
+        self.universe_error = f"STORAGE_UNAVAILABLE: {type(exc).__name__}"
 
     def run_background(self) -> None:
+        """Capture runs whenever a collector exists (it stays held while signals are DISABLED: ticks reach the spool,
+        never the bar path); the session, tick and lease loops only when the engine is not disabled."""
+        if self.collector is not None:
+            self.tasks.append(asyncio.create_task(self._collector_task(), name="collector"))
         if self.disabled:
             return
-        self.tasks = [asyncio.create_task(self._session_loop(), name="session"),
-                      asyncio.create_task(self._collector_task(), name="collector"),
-                      asyncio.create_task(self._tick_loop(), name="ticks"),
-                      asyncio.create_task(self._lease_loop(), name="leases")]
+        self.tasks += [asyncio.create_task(self._session_loop(), name="session"),
+                       asyncio.create_task(self._tick_loop(), name="ticks"),
+                       asyncio.create_task(self._lease_loop(), name="leases")]
 
     async def _collector_task(self) -> None:
         while True:
@@ -1144,6 +1160,8 @@ class Engine:
         out["signal_readiness"] = self.signal_readiness()                                          # T-410
         out["subscriptions"] = (self.collector.stats().get("subscriptions") if self.collector else None)   # DF-4 / T-808
         out["bar_leases"] = self.lease_summary()                                                   # T-1552
+        # architecture review 26 Oct #1: research off is a degraded flag, never a reason to stop capture or signals
+        out["research"] = {"enabled": self.research is not None, "error": self.research_error}
         return out
 
     # -- scanner / per-stock indicators (R-088; display only) -------------------------------------------------------
