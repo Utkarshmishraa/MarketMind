@@ -110,6 +110,9 @@ class Inbox:
                 conn.execute("ALTER TABLE notification_inbox ADD COLUMN decision_snapshot TEXT")
             if "provenance" not in columns:   # T-365: REPLAYED_INTO_LIVE rows are hidden from reads by default
                 conn.execute("ALTER TABLE notification_inbox ADD COLUMN provenance TEXT")
+            # T-2130: counts() groups by status with the T-365 provenance filter; on this index both are in the index,
+            # so the count reads index entries only, never the rows (payload / history JSON); made after the column
+            conn.execute("CREATE INDEX IF NOT EXISTS inbox_status_provenance ON notification_inbox(status, provenance)")
             conn.execute("CREATE TABLE IF NOT EXISTS inbox_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL,"
                          " rows INTEGER NOT NULL)")
             for event_id, category, body in conn.execute("SELECT event_id, category, payload_json FROM notification_inbox"
