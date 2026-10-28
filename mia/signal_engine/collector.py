@@ -1321,7 +1321,7 @@ class Collector:
                     self.acked_seq = chunk[-1][0]
                 if len(chunk) < batch and cursor.last >= self.spool.tip(day):
                     return n                                     # caught up: the hold ends below, in this loop step
-                await asyncio.sleep(0)
+                # the next read (to_thread) suspends this task: the drain and HTTP run between batches
         finally:
             self._held = None
 
