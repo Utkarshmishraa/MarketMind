@@ -289,7 +289,8 @@ export function sizingOf(p = {}) {
 export function riskNowLine(p = {}) {
   const r = p.risk_now;
   if (!r || !isNum(r.stop)) return { text: r?.text || 'Not known: no stop set', unknown: true };
-  const src = r.stop_source === 'USER' ? 'your stop' : r.stop_source === 'MIA_RULE' ? 'MIA rule stop' : null;
+  // T-2050: the Tracker's stop_in_force sources (USER_PLAN / BROKER_GTT / MIA_RULE); USER is the older spelling
+  const src = r.stop_source === 'USER' || r.stop_source === 'USER_PLAN' ? 'your stop' : r.stop_source === 'BROKER_GTT' ? 'your broker GTT stop' : r.stop_source === 'MIA_RULE' ? 'MIA rule stop' : null;
   if (!isNum(r.risk_at_stop)) {
     return { text: `Risk at stop ${fmtPrice(r.stop)}: not known${r.reason ? ` (${r.reason})` : ''}`, unknown: true, source: src };
   }

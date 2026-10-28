@@ -104,11 +104,21 @@ def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fac
                 else {})
 
 
+def row_stop(row: dict) -> float | None:
+    """T-2050: the stop a Desk check measures is the stop IN FORCE the Tracker sends (level_sources.in_force, T-2003: your
+    plan > your GTT > MIA rule with its trail), the one every view shows; never a tighter MIA trail (26 Oct NIFTY 22600 CE:
+    trail 150.60 vs your GTT 120). A row without an in-force answer keeps its own stop (alerts-fx.js rowStop, same rule)."""
+    force = (row.get("level_sources") or {}).get("in_force") if isinstance(row.get("level_sources"), dict) else None
+    if isinstance(force, dict):
+        return _num(force.get("stop"))
+    return _num(row.get("current_stop") if row.get("current_stop") is not None else row.get("stop"))
+
+
 def _is_long(row: dict) -> bool:
     side = str(row.get("side") or "").upper()
     if side in ("BUY", "SELL"):
         return side == "BUY"
-    stop, avg = _num(row.get("current_stop") if row.get("current_stop") is not None else row.get("stop")), _num(row.get("avg_price"))
+    stop, avg = row_stop(row), _num(row.get("avg_price"))
     return stop < avg if stop is not None and avg is not None else True
 
 
@@ -166,7 +176,7 @@ def derived(active: list[dict] | None, now: datetime, cfg: dict, open_ids=frozen
         if stop_hit:   # the plan ended at the stop: STOP_HIT (critical, its own producer) is the alert
             continue
         sgn = 1 if _is_long(r) else -1
-        stop = _num(r.get("current_stop") if r.get("current_stop") is not None else r.get("stop"))
+        stop = row_stop(r)
         if stop is not None:
             left, denom = sgn * (ltp - stop), max(abs(avg - stop), ltp * ap["min_denominator_pct"])
             hold = held("STOP_APPROACHING", key)

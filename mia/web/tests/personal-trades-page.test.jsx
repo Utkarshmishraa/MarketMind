@@ -701,7 +701,7 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     expect((html.match(/data-testid="row-levels"/g) || []).length).toBe(2);
     expect((html.match(/data-testid="trade-row"/g) || []).length).toBe(4);   // T-1402: Open now + Closed today sections
     const row = html.split('</button>').find(r => r.includes('data-row-kind="open"') && r.includes('25200 CE')) || '';   // T-1402: rows are money-at-risk first
-    expect(text(row)).toMatch(/BUY · 1 lot · Premium 131\.60 · last trade · 10 s old .*Avg 118\.20 · Stop 104\.00 · T1 — · R \+1\.31/);
+    expect(text(row)).toMatch(/BUY · 1 lot · Premium 131\.60 · last trade · 10 s old .*Avg 118\.20 · Stop 104\.00 \(your plan\) · T1 — · R \+1\.31/);
     expect(html).toMatch(/data-testid="row-underlying-spot" title="BANKNIFTY spot: underlying price, not the option premium · SIGNAL_ENGINE/);
     // the full spot sentence is on the selected trade's Now card ("more"): the cards draw after mount, so render them here
     const e1 = renderToStaticMarkup(<TradeFile row={lanes.open.find(r => r.id === 'E1')} ctx={ctxFor({ strip, priceQuote: {stream: {connected: true}} })} />);

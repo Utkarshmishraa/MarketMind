@@ -685,7 +685,7 @@
     } else if (kind === 'position') {
       // T-400 review M1: risk at the current stop is measured from the AVERAGE ENTRY (with charges, from /risk-day when it
       // has this leg), never from the LTP; a missing stop is UNKNOWN, never zero.
-      const r = row.src, stop = r.current_stop ?? r.stop;
+      const r = row.src, stop = positionLevels(r).stop;   // T-2050: the stop in force (your plan > GTT > MIA rule)
       const leg = ((src.riskDay || {}).legs || []).find(l => l && (l.name === r.name || l.name === r.tradingsymbol)) || null;
       const sign = r.side === 'SELL' ? -1 : 1;
       const gross = num(stop) && num(r.avg_price) && num(r.quantity) ? sign * (stop - r.avg_price) * Math.abs(r.quantity) : null;
