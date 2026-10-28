@@ -14,6 +14,12 @@
 //   reads       every /api/* and /mia-backend/* read this tab made during the view (PerformanceResourceTiming): path only (the
 //               query and fragment are never kept), duration and size, the slowest per path, slowest first, at most
 //               capture.maxReadsPerView
+//   streams     T-2110 (live 28 Oct: "Stream read takes 15.4 s", "Charts takes 60.6 s to finish"): the long-lived streams
+//               (lib/stream-paths.cjs, the one rule: the price stream, the decisions event stream, any EventSource or
+//               text/event-stream answer) are never reads and never keep a view loading (their resource entry lasts as
+//               long as the connection did). Each stream opened during the view is reported here as connection health:
+//               {path, first_event_ms (from opening to its first event, null while none came), errors}, never judged
+//               against a read budget.
 // and queues ONE page_timing event through lib/telemetry.js (POST /api/operations/events, its T-586 rule: nothing is
 // sent while the tab is hidden). Every view is kept (one trader: a few hundred small events a day). A view the tab spent
 // hidden is dropped (background timers make its timing meaningless). No cookie, token, query value or body is read or
@@ -21,6 +27,7 @@
 // Retire: docs/SYSTEM_STATUS.md "Retire the dev perf capture".
 import budget from '../../config/ui/perf-budget.json';
 import {getDataHub} from './data-hub';
+import {isStreamPath, isStreamType} from './stream-paths.cjs';
 import {flush, recordEvent} from './telemetry';
 
 export const CAPTURE = Object.freeze({settleQuietMs: 1000, minObserveMs: 10000, maxObserveMs: 60000,
@@ -36,6 +43,26 @@ export function readPath(url, origin = typeof window !== 'undefined' ? window.lo
   try { u = new URL(String(url), origin); } catch { return null; }
   if (u.origin !== origin || !READ.test(u.pathname) || u.pathname.includes('/api/operations')) return null;
   return u.pathname;
+}
+
+/** What a resource entry is for the view: {kind: 'read' | 'stream' | 'chunk', path} or null (not timed). A stream (the
+ *  one rule, lib/stream-paths.cjs, or a path this tab saw answer as a stream) is never a read. */
+export function entryKind(e, streamSeen = new Set(), origin) {
+  const path = readPath(e.name, origin);
+  if (path) {
+    const stream = isStreamPath(path) || isStreamType(e.contentType) || streamSeen.has(path);
+    return {kind: stream ? 'stream' : 'read', path};
+  }
+  return CHUNK.has(e.initiatorType) ? {kind: 'chunk', path: null} : null;
+}
+
+/** Connection health of the streams opened at or after viewStart (rows {path, start, firstEventAt, errors}): one row per
+ *  path (its latest opening), first_event_ms from opening to the first event (null while none came), by path. */
+export function streamRows(rows, viewStart) {
+  const by = new Map();
+  for (const r of rows) if (r.start >= viewStart && (!by.has(r.path) || by.get(r.path).start <= r.start)) by.set(r.path, r);
+  return [...by.values()].sort((a, b) => a.path.localeCompare(b.path)).map(r => ({path: r.path,
+    first_event_ms: r.firstEventAt == null ? null : Math.round(r.firstEventAt - r.start), errors: r.errors}));
 }
 
 /** End of the first busy period after viewStart (items {start, end}, ms on the performance clock: reads, hub answers,
@@ -75,6 +102,18 @@ export function readRows(reads, max) {
 
 let view = null, timer = null, installed = false, views = 0;
 const inflight = new Map();   // read id -> {start (performance clock), path}, reads started after the beacon loaded
+const streamSeen = new Set(); // paths this tab saw answer as a stream (text/event-stream) though not on the list
+const streams = [];           // {path, start, firstEventAt, errors}: the streams opened after the beacon loaded
+const MAX_STREAMS = 50;
+
+/** A stream opened now: its health row (time to first event, errors), kept for streamRows. */
+function openStream(path) {
+  const row = {path, start: performance.now(), firstEventAt: null, errors: 0};
+  streams.push(row);
+  if (streams.length > MAX_STREAMS) streams.shift();
+  return row;
+}
+const firstEvent = row => { if (row.firstEventAt == null) row.firstEventAt = performance.now(); };
 
 function install() {
   installed = true;
@@ -83,9 +122,9 @@ function install() {
       if (!view) return;
       for (const e of list.getEntries()) {
         if (e.startTime < view.start) continue;
-        const path = readPath(e.name), end = e.responseEnd || e.startTime + e.duration;
-        if (path) view.reads.push({path, start: e.startTime, end, duration: e.duration, size: e.transferSize || e.encodedBodySize || 0});
-        else if (CHUNK.has(e.initiatorType)) view.other.push({start: e.startTime, end});
+        const what = entryKind(e, streamSeen), end = e.responseEnd || e.startTime + e.duration;
+        if (what?.kind === 'read') view.reads.push({path: what.path, start: e.startTime, end, duration: e.duration, size: e.transferSize || e.encodedBodySize || 0});
+        else if (what?.kind === 'chunk') view.other.push({start: e.startTime, end});
       }
     }).observe({type: 'resource', buffered: true});
   } catch { /* no resource timing: settled time and reads stay unknown */ }
@@ -98,7 +137,8 @@ function install() {
   const hub = getDataHub(), origin = performance.timeOrigin;
   if (hub && Number.isFinite(origin)) {
     hub.onServed((key, from, to) => {
-      if (view && readPath(key)) view.other.push({start: from - origin, end: to - origin});
+      const path = readPath(key);
+      if (view && path && !isStreamPath(path)) view.other.push({start: from - origin, end: to - origin});
     });
   }
   const original = window.fetch;
@@ -107,13 +147,34 @@ function install() {
     window.fetch = function timedFetch(input, init) {
       const path = readPath(typeof input === 'string' ? input : input?.url);
       const result = original.apply(this, arguments);
-      if (path) {
+      if (path && isStreamPath(path)) {
+        // a stream read with fetch: connection health only (its headers are its first event), never a read in flight
+        const row = openStream(path), mark = () => firstEvent(row), fail = () => { row.errors += 1; };
+        Promise.resolve(result).then(mark, fail);
+      } else if (path) {
         const id = ++next;
         inflight.set(id, {start: performance.now(), path});
         const done = () => { inflight.delete(id); };
-        Promise.resolve(result).then(done, done);
+        Promise.resolve(result).then(response => {
+          // an answer that turns out to be a stream stops counting at its headers, and its path is a stream from now on
+          if (isStreamType(response?.headers?.get?.('content-type'))) { streamSeen.add(path); firstEvent(openStream(path)); }
+          done();
+        }, done);
       }
       return result;
+    };
+  }
+  const NativeEventSource = window.EventSource;
+  if (typeof NativeEventSource === 'function') {
+    // every EventSource is a stream: its time to first event and its errors are its health (statics such as CLOSED
+    // are inherited, so callers comparing readyState keep working)
+    window.EventSource = class TimedEventSource extends NativeEventSource {
+      constructor(url, init) {
+        super(url, init);
+        const row = openStream(readPath(url) || readPathless(url));
+        this.addEventListener('message', () => firstEvent(row));
+        this.addEventListener('error', () => { row.errors += 1; });
+      }
     };
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden && view) view.hidden = true; });
@@ -132,7 +193,7 @@ function finish(leaving = false) {
   // a view left (or cut at maxObserveMs) while still loading counts the time it was seen loading: a lower bound
   const settledMs = Math.round(settled ? (end === null ? 0 : end - v.start) : now - v.start);
   recordEvent('page_timing', {page: v.page, view: v.kind, settled, settled_ms: settledMs, reads_total: v.reads.length,
-    reads: readRows(v.reads, CAPTURE.maxReadsPerView), ...(settled ? {} : {pending}), ...(leaving ? {left: true} : {})});
+    reads: readRows(v.reads, CAPTURE.maxReadsPerView), streams: streamRows(streams, v.start), ...(settled ? {} : {pending}), ...(leaving ? {left: true} : {})});
 }
 
 function tick() {

@@ -30,6 +30,10 @@ test('the decisions event stream, the price stream and EventSource requests are 
   assert.equal(isStream(req('http://x/api/orchestrator/events')), true);
   assert.equal(isStream(req('http://x/api/zerodha/prices/stream?symbols=A')), true);
   assert.equal(isStream(req('http://x/anything', 'eventsource')), true);
+  // T-2110: the browser's front-door paths, the one rule shared with the in-app beacon (mia/web/lib/stream-paths.cjs)
+  assert.equal(isStream(req('http://x/mia-backend/server/zerodha/prices/stream?symbols=NSE%3ANIFTY')), true);
+  assert.equal(isStream(req('http://x/mia-backend/orchestrator/api/orchestrator/events')), true);
+  assert.equal(isStream(req('http://x/api/market-insight/stream-health')), false);
   assert.equal(isStream(req('http://x/api/orchestrator/monitor?view=desk')), false);
   assert.equal(isStream(req('http://x/mia-backend/orchestrator/api/operations/events')), false);   // a POST beacon, it ends
   assert.equal(isStream(req('http://x/api/shell/stream')), false);   // a plain GET of the WebSocket's health

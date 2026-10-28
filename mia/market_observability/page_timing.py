@@ -6,7 +6,8 @@ Three kinds of item, one answer (GET /api/operations/slow, contract docs/SYSTEM_
             ``page_timing`` event per view, service CLIENT, through POST /api/operations/events):
                 data = {page: '/market-insight', view: load | route, settled, settled_ms, reads_total,
                         reads: [{path, duration_ms, size_bytes, count}]}   (slowest first, at most maxReadsPerView)
-* ``read``  one /api/* or /mia-backend/* read as the browser saw it (the same events' reads)
+* ``read``  one /api/* or /mia-backend/* read as the browser saw it (the same events' reads); never a long-lived
+            stream (T-2110, ``is_stream_path``: those are the answer's ``streams`` connection health, never judged)
 * ``api``   one service route as the service answered it: the existing ``http_request`` rows every service's
             RequestTelemetry records (route template, caller class, status, duration, sampling weight). GET/HEAD only;
             streams (data.streaming), answers the service tagged as an expected unavailable state (Kite logged out,
@@ -131,6 +132,14 @@ def read_name(path: str) -> str:
     return named[-1] if named else path
 
 
+def is_stream_path(path: str, capture: dict) -> bool:
+    """T-2110, the one stream rule (perf-budget.json capture.streams.pathSuffixes, as mia/web/lib/stream-paths.cjs):
+    a long-lived stream is never a read and never a page's slowest read (rows logged before the beacon knew it)."""
+    suffixes = ((capture.get("streams") or {}).get("pathSuffixes")) or []
+    bare = path.split("?", 1)[0].split("#", 1)[0]
+    return any(isinstance(s, str) and s and bare.endswith(s) for s in suffixes)
+
+
 def _number(value) -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
@@ -234,27 +243,39 @@ def api_rows_since(conn, since: datetime) -> list[tuple]:
     return api_samples(tuple(r) for r in raw)
 
 
-def _samples(rows: list[dict], api_rows: list[tuple]):
-    """(kind, key) -> [(timestamp, ms, weight, caller)]; page -> {read path: [...]} for the slowest read of a page."""
+def _samples(rows: list[dict], api_rows: list[tuple], capture: dict | None = None):
+    """(kind, key) -> [(timestamp, ms, weight, caller)]; page -> {read path: [...]} for the slowest read of a page;
+    stream path -> [(timestamp, first_event_ms or None, errors)] (the beacon's connection health, never a read)."""
     groups: dict[tuple[str, str], list[tuple]] = {}
     page_reads: dict[str, dict[str, list[tuple]]] = {}
+    streams: dict[str, list[tuple]] = {}
+    capture = capture or {}
     for row in rows:
         page, ts = normalise_path(row.get("page")), str(row.get("timestamp", ""))
         if not page:
             continue
         if _num(row.get("settled_ms")):
             groups.setdefault(("page", page), []).append((ts, float(row["settled_ms"]), 1.0, "browser"))
+        for stream in row.get("streams") or []:
+            path = normalise_path(stream.get("path")) if isinstance(stream, dict) else None
+            if not path:
+                continue
+            first = float(stream["first_event_ms"]) if _num(stream.get("first_event_ms")) else None
+            errors = int(stream["errors"]) if _num(stream.get("errors")) else 0
+            streams.setdefault(path, []).append((ts, first, errors))
         for read in row.get("reads") or []:
             if not isinstance(read, dict):
                 continue
             path, ms = normalise_path(read.get("path")), read.get("duration_ms")
+            if path and is_stream_path(path, capture):
+                continue
             if path and _num(ms):
                 sample = (ts, float(ms), 1.0, "browser")
                 groups.setdefault(("read", path), []).append(sample)
                 page_reads.setdefault(page, {}).setdefault(path, []).append(sample)
     for ts, key, ms, weight, caller in api_rows:
         groups.setdefault(("api", key), []).append((ts, ms, weight, caller))
-    return groups, page_reads
+    return groups, page_reads, streams
 
 
 def slow_model(rows: list[dict[str, Any]], capture: dict, now: datetime,
@@ -274,7 +295,7 @@ def slow_model(rows: list[dict[str, Any]], capture: dict, now: datetime,
     short_from_iso = (now - timedelta(minutes=minutes)).astimezone(timezone.utc).isoformat()
     long_from = (now - timedelta(hours=hours)).astimezone(timezone.utc).strftime(_STAMP)
     words = (f"last {minutes} min", f"last {hours} h")
-    groups, page_reads = _samples(rows, api_rows or [])
+    groups, page_reads, streams = _samples(rows, api_rows or [], capture)
     items: list[dict[str, Any]] = []
     for (kind, key), samples in sorted(groups.items()):
         day = [s for s in samples if s[0] >= long_from]
@@ -336,7 +357,25 @@ def slow_model(rows: list[dict[str, Any]], capture: dict, now: datetime,
             "samples": {"page_views_recent": sum(1 for s in day_views if s[0] >= short_from),
                         "page_views_day": len(day_views),
                         "api_requests_day": round(sum(s[2] for s in groups_of(groups, "api") if s[0] >= long_from), 1)},
-            "incidents": sum(1 for i in items if i["incident"]), "items": items}
+            "incidents": sum(1 for i in items if i["incident"]), "items": items,
+            "streams": stream_health(streams, long_from)}
+
+
+def stream_health(streams: dict[str, list[tuple]], since: str) -> list[dict[str, Any]]:
+    """T-2110: the streams' connection health over the long window, by path: how often one was opened, how many never
+    sent an event, their errors and the p50 / p95 time to first event. Information only: never judged against a read
+    budget, never an item or INCIDENT."""
+    out = []
+    for path, rows in sorted(streams.items()):
+        mine = [r for r in rows if r[0] >= since]
+        if not mine:
+            continue
+        firsts = [r[1] for r in mine if r[1] is not None]
+        out.append({"id": path, "label": read_label(path), "opened": len(mine),
+                    "no_event": sum(1 for r in mine if r[1] is None), "errors": sum(r[2] for r in mine),
+                    "first_event_p50_ms": nearest_rank(firsts, 0.50) if firsts else None,
+                    "first_event_p95_ms": nearest_rank(firsts, 0.95) if firsts else None})
+    return out
 
 
 def groups_of(groups: dict, kind: str):
