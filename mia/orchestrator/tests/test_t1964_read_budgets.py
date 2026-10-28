@@ -31,6 +31,7 @@ API_MS = BUDGET["apiP95Ms"]["decisions"]
 ROUTE_MS = {r["route"]: r.get("budgetMs", API_MS) for r in BUDGET["apiReads"] if r["service"] == "decisions"}
 API = "/api/orchestrator"
 INBOX = f"{API}/inbox?mode=live&limit=200"
+HISTORY_READ = f"{API}/inbox?mode=live&limit=200&view=history"   # the Desk / Charts history read (desk-model, query-core)
 MONITOR_DESK = f"{API}/monitor?mode=live&view=desk"
 MONITOR_ALERTS = f"{API}/monitor?mode=live&view=alerts"
 SLOW_INDICATORS_S = 0.64     # review B / deep-scan-decisions.md: card_facts mean per row in session
@@ -94,9 +95,9 @@ def _timed(c, url: str) -> tuple[float, dict]:
 def test_card_facts_inputs_are_kept_across_list_reads_so_no_read_waits_for_them(live_like):
     """Old code: every read waited SLOW_INDICATORS_S for the indicators (inbox ~0.8 s, monitor ~0.8 s per read)."""
     c, store, clock, calls = live_like
-    for url in (INBOX, MONITOR_DESK, MONITOR_ALERTS):   # the first read of the day has no kept value: it waits once
+    for url in (INBOX, HISTORY_READ, MONITOR_DESK, MONITOR_ALERTS):   # the first read: no kept value yet, it waits
         c.get(url)
-    timings: dict[str, list[float]] = {INBOX: [], MONITOR_DESK: [], MONITOR_ALERTS: []}
+    timings: dict[str, list[float]] = {INBOX: [], HISTORY_READ: [], MONITOR_DESK: [], MONITOR_ALERTS: []}
     annotate = []
     n = 0
     for _ in range(ROUNDS):
@@ -112,6 +113,7 @@ def test_card_facts_inputs_are_kept_across_list_reads_so_no_read_waits_for_them(
     report += f"\n  inbox annotate step p95 {_p95(annotate):.0f} ms; indicator reads {len(calls)}"
     print(f"T-1964 list reads, reads {READ_GAP_S:.0f} s apart, indicators {SLOW_INDICATORS_S} s:\n{report}")
     assert _p95(timings[INBOX]) <= ROUTE_MS[f"{API}/inbox"], report
+    assert _p95(timings[HISTORY_READ]) <= ROUTE_MS[f"{API}/inbox"], report
     assert _p95(timings[MONITOR_DESK]) <= ROUTE_MS[f"{API}/monitor"], report
     assert _p95(timings[MONITOR_ALERTS]) <= ROUTE_MS[f"{API}/monitor"], report
     assert _p95(annotate) < SLOW_INDICATORS_S * 1000, report
