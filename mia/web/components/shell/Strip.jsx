@@ -3,7 +3,7 @@
 // top-h tall: name · the 8 pages (T-2117: icon + short label; the long description is the tooltip) · this page's tabs
 // (after a divider) · right end: the IST clock (HH:MM; the refresh age on hover, amber when the status read is stale), the
 // Refresh icon, the alert icon (T-2116: the count of open alerts, critical highlighted; it opens and closes the alerts
-// rail) and the ? menu (Help, Tour, Learn mode, Density, version). No status, no prices, no money here: those live only in
+// rail) and the ? menu (About this page, Help, Tour, Learn mode, Density, version). No status, no prices, no money here: those live only in
 // the Market & status strip under the header.
 // Pure props, so it is tested with fixed inputs. Read-only: nothing here changes a mode, an approval, a setting or an order.
 import Link from 'next/link';
@@ -38,7 +38,7 @@ export function clockView(now, refreshedAt, statusAt, pollMs) {
   return {...c, stale, title: c.time ? `${c.time} IST · ${c.day} · ${ago}${stale ? ' · status not read for over 3 polls' : ''}${skew ? ` · ${skew}` : ''}` : '', ago: skew ? `${ago} · ${skew}` : ago};
 }
 
-function HelpMenu({learn, onLearn, density, onDensity, onHelp, onTour, version}) {
+function HelpMenu({learn, onLearn, density, onDensity, onAbout, onHelp, onTour, version}) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null), button = useRef(null);
   useDismiss(open, () => setOpen(false), [ref], button);   // the shared popover behaviour (Esc, a click outside, focus back)
@@ -46,9 +46,10 @@ function HelpMenu({learn, onLearn, density, onDensity, onHelp, onTour, version})
   return (
     <div className={styles.menuWrap} ref={ref}>
       <button type="button" ref={button} className={`${styles.iconBtn} ui-plain`} data-control="menu" aria-haspopup="menu" aria-expanded={open} aria-controls="shell-help-menu"
-        aria-label="Help menu" title="Help · Tour · Learn mode · Density · version" onClick={() => setOpen((x) => !x)}>?</button>
+        aria-label="Help menu" title="About this page · Help · Tour · Learn mode · Density · version" onClick={() => setOpen((x) => !x)}>?</button>
       {open ? (
         <div id="shell-help-menu" className={styles.menu} role="menu" aria-label="Help and display">
+          <button type="button" className="ui-plain" role="menuitem" data-control="about" onClick={pick(onAbout)}>About this page</button>
           <button type="button" className="ui-plain" role="menuitem" data-control="help" onClick={pick(onHelp)}>Help: keyboard shortcuts</button>
           <button type="button" className="ui-plain" role="menuitem" data-control="tour" onClick={pick(onTour)}>Tour of the screen</button>
           <button type="button" className="ui-plain" role="menuitemcheckbox" aria-checked={learn} data-control="learn" onClick={onLearn}
@@ -83,7 +84,7 @@ export function AlertsButton({alerts, open, onClick}) {
  * alerts: the Alert box's summary ({open, critical, state}); railOpen / onAlerts: the alerts rail.
  */
 export default function Strip({pages, tabs, control = null, now, refreshedAt, statusAt, pollMs, busy, onRefresh, learn, onLearn,
-  density, onDensity, onHelp, onTour, version, pageMenuOpen, onPageMenu, alerts = null, railOpen = false, onAlerts = () => {}}) {
+  density, onDensity, onAbout = () => {}, onHelp, onTour, version, pageMenuOpen, onPageMenu, alerts = null, railOpen = false, onAlerts = () => {}}) {
   const pagesNav = useRef(null);
   // the current page and the list (T-1953: held owner-only links appear in place once the role arrives)
   const pagesKey = pages.map((page) => (page.active ? `[${page.href}]` : page.href)).join(' ');
@@ -126,7 +127,7 @@ export default function Strip({pages, tabs, control = null, now, refreshedAt, st
           <Icon name="refresh" size={14} />
         </button>
         <AlertsButton alerts={alerts} open={railOpen} onClick={onAlerts} />
-        <HelpMenu learn={learn} onLearn={onLearn} density={density} onDensity={onDensity} onHelp={onHelp} onTour={onTour} version={version} />
+        <HelpMenu learn={learn} onLearn={onLearn} density={density} onDensity={onDensity} onAbout={onAbout} onHelp={onHelp} onTour={onTour} version={version} />
         <button type="button" className={`${styles.pageMenuButton} ui-plain`} data-page-menu aria-expanded={pageMenuOpen}
           aria-controls="shell-pages" aria-label="Open page menu" onClick={onPageMenu}>Pages</button>
       </span>

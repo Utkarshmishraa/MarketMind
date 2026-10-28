@@ -3,7 +3,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/dashboard', useRouter: () => ({push: () => {}})}));
-vi.mock('../components/CardGuide', () => ({default: () => null, PageHelp: () => null}));
+vi.mock('../components/CardGuide', () => ({default: () => null, PageAbout: () => null}));
 
 import Shell from '../components/shell/Shell.jsx';
 import Strip, {AlertsButton} from '../components/shell/Strip.jsx';

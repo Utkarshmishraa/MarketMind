@@ -36,16 +36,14 @@ for (const [width, height] of SIZES) {
         // the Market strip is the one other fixed zone (every width); no Alert bottom bar any more
         const ticker = document.querySelector('[data-testid="market-panel"]')!.getBoundingClientRect().height;
         const alertBar = document.querySelectorAll('[data-testid="alert-bar"]').length;
-        const help = document.querySelector('[data-testid="alert-box"] [aria-label="About this page"]')?.getBoundingClientRect();   // T-1576: in the rail foot
         return {bar: bar.height + ticker, alertBar, content: content.getBoundingClientRect().height,
           footers: document.querySelectorAll('[data-shell="app"] > footer, [data-shell="app"] > div > footer').length,
-          docW: document.documentElement.scrollWidth, helpBottom: help ? help.bottom : 0};
+          docW: document.documentElement.scrollWidth};
       });
       if (m.content < height - m.bar - 1) problems.push(`${path}: page gets ${Math.round(m.content)} px of a ${height - m.bar} px screen under the bar`);
       if (m.alertBar) problems.push(`${path}: the retired Alert bottom bar is back`);
       if (m.footers) problems.push(`${path}: a footer is back`);
       if (m.docW > width + 1) problems.push(`${path}: page ${m.docW} px wide in ${width} px`);
-      if (m.helpBottom > height + 1) problems.push(`${path}: help button below the screen`);
       await page.mouse.wheel(0, 400);
       await expect.poll(() => header.evaluate(el => Math.round(el.getBoundingClientRect().top)), {message: `${path}: top bar stays pinned`}).toBe(0);
     }

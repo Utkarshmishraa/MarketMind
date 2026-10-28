@@ -49,8 +49,6 @@
 .compact-view-tabs { display:flex; gap:8px; margin:6px 0; }
 .compact-view-tabs button[aria-pressed=true] { border-color:var(--text); background:var(--surface-soft); }
 .research-segments { display:inline-flex; gap:6px; margin-left:6px; padding-left:12px; border-left:1px solid var(--border-strong); }
-.page-help-popover { position:fixed; z-index:1000; top:12vh; right:24px; width:min(380px,calc(100vw - 32px)); background:var(--surface); color:var(--text); padding:18px; border:1px solid var(--border-strong); border-radius:12px; box-shadow:0 15px 50px #0009; display:grid; gap:10px; font-size:14px; line-height:1.5; }
-.page-help-popover>span { overflow-wrap:anywhere; }
 .card-guide { display:flex; justify-content:flex-end; margin-top:6px; }
 
 .viewport-layout .content-wrap { overflow:hidden; }

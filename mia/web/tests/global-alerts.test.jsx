@@ -6,7 +6,7 @@ import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 let currentPath = '/dashboard';
 let hookState = { items: [], readOnly: false, soundBlocked: false, announce: '', ack: () => {} };
 vi.mock('next/navigation', () => ({ usePathname: () => currentPath, useRouter: () => ({ push: () => {} }) }));
-vi.mock('../components/CardGuide', async (actual) => ({ ...(await actual()), default: () => null }));   // PageHelp stays real
+vi.mock('../components/CardGuide', async (actual) => ({ ...(await actual()), default: () => null }));   // PageAbout stays real
 vi.mock('../components/alerts-global/useGlobalAlerts', () => ({ useGlobalAlerts: () => hookState }));
 // T-1655: in the app the box's code arrives after the first paint (tests/t1655-alerts-after-paint.test.jsx covers the
 // frame drawn until then); here the shell renders the live box at once, so its content can be read from the markup.
@@ -140,12 +140,15 @@ describe('T-1399 the one Alert box (T-1360): on every page; CRITICAL pinned; See
     expect(checkedView(NOW - 60_000, NOW, 15000).stale).toBe(true);
   });
 
-  it('T-1576: the page explanation is "About this page" in the rail foot beside Checked; nothing floats over the page', () => {
+  // 29 Oct: "About this page" moved from the rail foot (the rail is closed on every load, T-2116) to the header ? menu
+  // (tests/e2e/t1576-page-help-rail.spec.ts opens it on every page); the rail foot is the Checked line alone
+  it('T-1576: the rail foot holds only Checked; the page explanation is not in the rail; nothing floats over the page', () => {
     currentPath = '/portfolio';
     const html = renderShell();
     const box = html.slice(html.indexOf('data-testid="alert-box"'));
     const foot = box.slice(box.indexOf('data-testid="alert-checked"'));
-    expect(foot).toMatch(/^[^]*?<\/p><span data-popover="[^"]*"><button type="button" class="[^"]*ui-plain[^"]*" aria-label="About this page"[^>]*>About this page<\/button>/);
+    expect(foot).toMatch(/^[^<]*<\/p><\/div><\/aside>/);
+    expect(box).not.toContain('About this page');
     expect(html).not.toContain('page-learning-help');
     expect(html).not.toContain('Explain this information');
     currentPath = '/dashboard';

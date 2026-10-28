@@ -18,7 +18,7 @@ export const SETTLE_MAX_MS = 1000;
 const now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
 
 /** The box before its code arrives: the same frame as AlertBox in its "checking" state, with nothing to press. */
-function PendingBox({help, failed}) {
+function PendingBox({failed}) {
   return (
     <aside id="shell-alerts" tabIndex={-1} className={styles.box} aria-label="Alerts" aria-busy="true" data-testid="alert-box-pending" data-state={failed ? 'unreadable' : 'loading'}>
       <div className={styles.head}>
@@ -34,7 +34,6 @@ function PendingBox({help, failed}) {
       </div>
       <div className={styles.foot}>
         <p className={styles.checked}>Not checked yet</p>
-        {help ? help(`${styles.help} ui-plain`) : null}
       </div>
     </aside>
   );
@@ -60,5 +59,5 @@ export default function GlobalAlerts(props) {
     };
   }, []);
   const Live = live;
-  return Live ? <Live {...props} startedAt={startedAt.current} /> : <PendingBox help={props.help} failed={failed} />;
+  return Live ? <Live {...props} startedAt={startedAt.current} /> : <PendingBox failed={failed} />;
 }
