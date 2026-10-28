@@ -194,7 +194,9 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
                                       "is named (not verified)"}
         prev = None
         try:
-            prev = ideas_service._prev_context("NIFTY 50", today) if ideas_service is not None else None
+            # T-1974: the stored daily-bar read behind it is SQLite: off the event loop (it ran on it here; T-530)
+            prev = await asyncio.to_thread(ideas_service._prev_context, "NIFTY 50", today) \
+                if ideas_service is not None else None
         except Exception:  # noqa: BLE001
             prev = None
         atr = getattr(prev, "atr", None)
@@ -208,7 +210,9 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
         payload = contract_payload(chosen)
         kind = dw.expiry_kind(chosen.expiry, (c.expiry for c in contracts))
         listed = contract_check(payload, rows, today)
-        q = await quote(payload)
+        from orchestrator.ideas import liquidity
+        with liquidity.build_read():   # T-1974: a GET never waits for a chain it holds (liquidity.fetch_chain)
+            q = await quote(payload)
         truth = dw.truth_checks(contract=payload, listed=listed, today=today,
                                 min_days=int(staged["index_min_sessions_to_expiry"]), quote=q,  # T-597 (sessions <= days)
                                 quote_stale_seconds=quote_stale, spot_age_seconds=spot_age,
