@@ -133,6 +133,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         duration_ms=fields["duration_ms"], caller=fields.get("caller", "unknown"),   # T-1313: who used the budget
         **({"error_type": fields["error_type"]} if fields.get("error_type") else {}),   # T-2064: which Kite refusal
         **{k: fields[k] for k in ("lane", "queue_wait_ms") if k in fields})   # T-1976: its lane and slot wait
+    # T-1976: one market_data_upstream row per Kite-backed read (caller, key, cache outcome, queue wait, data age)
+    data.kite.upstream_observer = lambda **fields: telemetry.emit("market_data_upstream", **fields)
     app.add_middleware(RequestTelemetry, client=telemetry)
     app.add_middleware(_CallerTag)
     # T-446: a session minute without a snapshot is recorded as snapshot_minute_missed {minute}

@@ -60,6 +60,7 @@ COMPLETE_GRACE_SECONDS = 10.0
 TODAY_TTL_SECONDS = market_schedule.BAR_SETTLE_SECONDS
 MAX_MEMORY_CANDLES = 300_000    # ~100 MB worst case as Python lists; least recently used pieces leave memory first
 MAX_EXACT_ENTRIES = 1024        # ambiguous-edge windows kept whole (T-1173 rules)
+OUTCOME_WORD = {"hits": "hit", "coalesced": "coalesced", "misses": "miss"}   # T-1976: a read's upstream record
 MAX_CALLERS = 32                # distinct caller tags counted separately (the rest count as "other")
 DEFAULT_MAX_DISK_MB = 256.0     # INSIGHT_HISTORY_DAYS_MAX_MB; 23 Oct replay: ~1.6 MB per 94 session minutes of decisions reads
 
@@ -329,13 +330,21 @@ class HistoryDays:
                 out.extend(piece.between(max(start, lo_d), min(end, hi_d)))
         return out
 
+    def _outcome(self, caller: str, name: str, record: dict | None) -> None:
+        """Count a read's cache outcome (hits / coalesced / misses) and, T-1976, say it in the caller's ``record``."""
+        self._count(caller, name)
+        if record is not None:
+            record["outcome"] = OUTCOME_WORD[name]
+
     async def get(self, token, interval: str, start: datetime, end: datetime, oi: bool, fetch,
-                  caller: str = "unknown") -> list:
-        """Candles of [start, end] for ``token``; ``fetch(start, end)`` is the ONE upstream Kite call for a range."""
+                  caller: str = "unknown", record: dict | None = None) -> list:
+        """Candles of [start, end] for ``token``; ``fetch(start, end)`` is the ONE upstream Kite call for a range.
+        ``record`` (optional) receives ``outcome``: hit, coalesced or miss (the read's upstream call record, T-1976)."""
         start, end = naive_ist(start), naive_ist(end)
         self._count(caller, "requests")
         if interval not in INTERVALS or not edges_are_clear(interval, start, end):
-            return await self._exact_get((str(token), interval, start, end, int(oi)), interval, end, fetch, caller)
+            return await self._exact_get((str(token), interval, start, end, int(oi)), interval, end, fetch, caller,
+                                         record)
         base = (str(token).strip(), interval, int(bool(oi)))
         days = [start.date() + timedelta(days=k) for k in range((end.date() - start.date()).days + 1)]
         await self._ensure_loaded(base, days)
@@ -368,7 +377,7 @@ class HistoryDays:
                 first_missing = covered_to + ONE_S          # a bar open (or the caller's from / a day start)
             last_missing = need_hi                          # strictly inside a bar, or a day's end
         if first_missing is None:
-            self._count(caller, "hits")
+            self._outcome(caller, "hits", record)
             self._count(caller, "day_piece_hits", hit_days)
             return held
         # ONE Kite call from the first to the last missing point: held days before and after it are not asked again;
@@ -378,10 +387,10 @@ class HistoryDays:
                        if lo <= span[0] and span[1] <= hi and not f.done()
                        and f.get_loop() is asyncio.get_running_loop()), None)
         if shared is not None:
-            self._count(caller, "coalesced")
+            self._outcome(caller, "coalesced", record)
             fetched = await asyncio.shield(shared)
         else:
-            self._count(caller, "misses")
+            self._outcome(caller, "misses", record)
             self._count(caller, "upstream_calls")
             self._count(caller, "day_piece_hits", hit_days)
             task = asyncio.ensure_future(self._fetch_span(base, interval, span, fetch))
@@ -460,7 +469,8 @@ class HistoryDays:
             return False
         return TODAY_TTL_SECONDS if end.date() >= now.date() else None
 
-    async def _exact_get(self, key: tuple, interval: str, end: datetime, fetch, caller: str) -> list:
+    async def _exact_get(self, key: tuple, interval: str, end: datetime, fetch, caller: str,
+                         record: dict | None = None) -> list:
         self.counters["exact_window"] += 1
         entry = self._exact.get(key)
         if entry is not None:
@@ -468,14 +478,14 @@ class HistoryDays:
             if expires is None or self._wall() < expires:
                 self._exact.move_to_end(key)
                 self.counters["exact_hits"] += 1
-                self._count(caller, "hits")
+                self._outcome(caller, "hits", record)
                 return list(candles)
             self._exact.pop(key, None)
         task = self._exact_inflight.get(key)
         if task is not None and not task.done() and task.get_loop() is asyncio.get_running_loop():
-            self._count(caller, "coalesced")
+            self._outcome(caller, "coalesced", record)
         else:
-            self._count(caller, "misses")
+            self._outcome(caller, "misses", record)
             self._count(caller, "upstream_calls")
             policy = self._exact_policy(interval, end)
 

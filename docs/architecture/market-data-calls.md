@@ -94,6 +94,10 @@ not the limiter, is what has to fall (T-1429).
   `mia/config/kite_limits.yaml` `lanes`, the slot spacing (budget) unchanged. A shared quote batch queues in its readers'
   highest lane. Each `kite_market_request` row carries `lane` and `queue_wait_ms` (in-process queue + shared limiter);
   `/health` -> `kite_queue_waits` sums them per family and caller (calls, total and longest wait).
+- **Per-read upstream record (T-1976)**: every Kite-backed read in market-data (historical candles, quotes) emits one
+  `market_data_upstream` row: `caller`, `family`, `key` (`historical:{token}:{interval}`, `quote:{first}+{n}`),
+  `outcome` (hit / coalesced / miss; quotes also joined / partial; error), `queue_wait_ms` (the Kite slot wait this
+  read paid), `data_age_s` (newest bar open, or the cached quote's age) and `duration_ms`. Metadata only.
 - **Engine double reservation removed**: every engine history read took a slot of the shared historical budget AND
   market-data took another for the same Kite call: 1,070 extra slots on 23 Oct, bunched in warm-up and the 12:25 gap
   refill (219 symbols at once), and counted twice on the "Kite API use" card.
