@@ -4724,12 +4724,15 @@ settings:
       - STOCK_IDEA
       events:
       - STOP_HIT
+    system:
+      events:
+      - SERVICE_DOWN
     held:
       categories:
       - PERSONAL_TRADE
       - TRADE
   label: Alert tiers
-  meaning: Which events are CRITICAL (always shown, sound allowed) and which are ACTION (visible, quiet); the rest are INFO and collapsed. CRITICAL / ACTION apply to positions you hold (an MIA idea you entered counts); idea_action makes an activated idea's stop / invalidation visible (ACTION) even when you do not hold it (T-502).
+  meaning: Which events are CRITICAL (always shown, sound allowed) and which are ACTION (visible, quiet); the rest are INFO and collapsed. CRITICAL / ACTION apply to positions you hold (an MIA idea you entered counts); idea_action makes an activated idea's stop / invalidation visible (ACTION) even when you do not hold it (T-502); system events (a service down, T-2132) are CRITICAL whatever you hold.
   unit: block
   range: event names
   risk_class: DISPLAY
