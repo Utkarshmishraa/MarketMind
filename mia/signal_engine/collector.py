@@ -28,6 +28,7 @@ from .bars import IST, current_schedule, in_session, minute_floor
 from .spool import SpoolCursor, SpoolWriter, read_ack, tape_open
 from .tiers import RANK as RANK_OF, eviction_victim, normalise, report as tier_report   # DF-4 / T-808
 from .types import Tick
+from .telemetry import emitter
 
 log = logging.getLogger("signal_engine.collector")
 UTC = timezone.utc
@@ -89,8 +90,7 @@ class NoUniverse(RuntimeError):
     """No minute-history files found: engine DISABLED NO_UNIVERSE (run marketmind data bootstrap)."""
 
 
-def _emit(event: str, **fields) -> None:
-    log.info(event, extra={"log_event": event, "log_fields": fields})
+_emit = emitter(log)
 
 
 def redact(text) -> str:

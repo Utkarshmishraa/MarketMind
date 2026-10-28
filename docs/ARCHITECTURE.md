@@ -219,6 +219,8 @@ Structure moves of 29 Oct (no behaviour change, `docs/reviews/2026-10-29-service
 - the pure helpers of market-data's chain / quotes service (serve and settle windows, Kite timestamps, engine ticks as
   quotes, last-session move, chain-derived OI and ATM views) are `insight_data/domain/chain_view.py`; `chain.py` keeps
   the `InsightData` service, `market_session` and the labels that read it (the T-904 calendar copy stays in one file).
+- live-signals logs its structured events through one helper, `signal_engine/telemetry.py` (`emitter(log)`, read by
+  market_observability's handlers); the 7 copies are deleted, every module keeps its logger name.
 
 | Gap | Why it matters | Ticket |
 |---|---|---|
