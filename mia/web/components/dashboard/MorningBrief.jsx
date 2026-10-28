@@ -4,6 +4,7 @@ import {morningBriefView} from './morningBriefModel';
 import {InfoNote} from './parts';
 import {machineText} from '@/lib/ui-core/fact-format.js';
 import {plain} from '@/lib/plain-words';
+import rFormat from '@/lib/r-format.js';   // T-2155: the one R text
 
 /** T-1536: a service time stamp reads as IST HH:MM ("22 Oct 15:14 IST" on another day) through the shared fact
  * formatter (lib/ui-core/fact-format machineText); the full stamp stays in the tooltip. Words ("09:30 IST") stay. */
@@ -92,7 +93,7 @@ export default function MorningBrief({plan, leaders, laggards, movers, source, a
         </section>
         <section><h2>Yesterday’s recap</h2><FactSource source={brief.yesterday.source} asOf={brief.yesterday.as_of} stale={view.planStale} />
           <p>{brief.yesterday.total_r == null ? `Not available (${brief.yesterday.reason || 'total R not held'})`
-            : `${brief.yesterday.total_r} R · ${brief.yesterday.wins ?? 'Not available'} wins · ${brief.yesterday.losses ?? 'Not available'} losses`}</p>
+            : `${rFormat.rText(brief.yesterday.total_r)} · ${brief.yesterday.wins ?? 'Not available'} wins · ${brief.yesterday.losses ?? 'Not available'} losses`}</p>
           {brief.yesterday.total_r != null && brief.yesterday.wins == null && <p>Not available (outcome counts not held)</p>}
         </section>
       </div>}

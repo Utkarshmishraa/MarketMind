@@ -152,7 +152,7 @@
       if (ex.status === 'NONE') out.push(kv('Related', 'no open position of yours on a related underlying'));
       else if (ex.status === 'RELATED') {
         const rel = (ex.related || []).slice(0, 3).map(r => `you hold ${r.name} (${r.same_direction === false ? 'opposite direction' : r.same_direction ? 'same direction' : 'direction unknown'}${r.same_underlying ? ', same underlying' : ''})${num(r.rho) && !r.same_underlying ? ` · ρ ${r.rho.toFixed(2)}` : ''}`);
-        out.push(kv('Related', `${rel.join(' · ')}${(ex.related || []).length > 3 ? ` · +${ex.related.length - 3} more` : ''}${num(ex.window_sessions) ? ` (${ex.window_sessions} sessions)` : ''} · together ${num(ex.combined_open_risk_r) ? `${ex.combined_open_risk_r.toFixed(2)} R` : `UNAVAILABLE${ex.reason ? ` (${ex.reason})` : ''}`}`, 'act'));
+        out.push(kv('Related', `${rel.join(' · ')}${(ex.related || []).length > 3 ? ` · +${ex.related.length - 3} more` : ''}${num(ex.window_sessions) ? ` (${ex.window_sessions} sessions)` : ''} · together ${num(ex.combined_open_risk_r) ? rText(ex.combined_open_risk_r, {signed: false}) : `UNAVAILABLE${ex.reason ? ` (${ex.reason})` : ''}`}`, 'act'));
       } else out.push(kv('Related', `UNAVAILABLE: ${ex.reason || 'your positions could not be read'}`));
     }
     return out;
@@ -1236,7 +1236,7 @@
     const mon = !d.monitorError && d.monitor ? at.monitor || null : null;
     const monReason = d.monitorError ? `Orchestrator not answering (${d.monitorError})` : '';
     const loading = !d.monitor && !d.monitorError;
-    const act = lane('active'), dec = lane('decide'), wat = lane('watch'), done = lane('done');
+    const act = lane('active'), dec = lane('decide'), wat = lane('watch');
     const atStop = act.rows.filter(r => r.chip?.text === 'STOP REACHED' || r.pastSl).length;
     const near = act.rows.filter(r => r.chip?.text === 'STOP NEAR').length;
     const newest = Math.max(0, ...dec.rows.map(r => r.sortAt || 0));
@@ -1268,10 +1268,8 @@
       change: closedContext ? context.age.text : b && b.since_ist ? `since ${b.since_ist}` : '', state: b && b.state === 'STALE' ? 'act' : 'info',
       asOf: closedContext ? now : watchAt && b && num(b.age_seconds) ? watchAt - b.age_seconds * 1000 : watchAt, staleAfterS: 600,
       source: 'GET /desk/watch bias (NIFTY context, closed 5-minute bars): context, not a price and not a signal', help: 'Which side the NIFTY context favours; context only'});
-    const closed = desk.closedRows ? desk.closedRows.length : 0;
-    k.push({id: 'done', label: 'Finished', loading, value: String(closed + done.total), reason: monReason,
-      change: `${closed} exit${closed === 1 ? '' : 's'} · ${done.total} ended`, state: 'info',
-      asOf: mon, staleAfterS: 120, source: 'closed trades today (Tracker) + ideas that ended today', help: 'Your exits today and the ideas that ended'});
+    // T-2113 (owner request 22, live 29 Oct): the Desk's day net KPI (the page adds it second, from the one dayNetKpi of
+    // lib/personal-trades.js) took the sixth place of "Finished", whose exits and ended ideas are the list's Finished section
     return k;
   }
   const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionLevels, positionPriceWord, isLastStreamTrade, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, laneEmpty, SECTION_OF, sectionOf, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, viewRows, assetSections: R.assetSections, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,

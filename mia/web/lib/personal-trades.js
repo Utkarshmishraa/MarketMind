@@ -2,6 +2,7 @@
 // Read-only towards the broker: the browser only talks to MIA services through the same-origin proxy, never to Kite,
 // and nothing here places, modifies or cancels an order. Unknown values render as "—", never 0.
 import { serverBaseUrl, trackerBaseUrl } from './backend-transport';
+import { kpiMoney } from './ui-core/money.js';
 
 export const PERSONAL_LABEL = 'Personal trade';
 export const LEVELS_LABEL = 'MIA rule levels — decision support, not advice';
@@ -200,6 +201,34 @@ export function dayNetView(day) {
     openLegs: val(d.open_legs), date: d.date || null, state: d.state || null, label: d.label || '', reason: d.reason || null,
     source: d.source || null, basis: d.basis || null, asOf: d.as_of || null, stale, closed,
     age: {asOf: d.as_of || null, closed, stale}};
+}
+
+/**
+ * T-2113 (live 29 Oct 03:20: Trades "Net today: Not available" without an as-of, the Desk with no net at all): THE day
+ * net KPI of Trades and the Desk, from dayNetView. The value is the Tracker's figure, signed like the Dashboard tile;
+ * a day without trades is ₹0 said as "no trades today"; off-market the Tracker sends the last session's figure and its
+ * label ("Closed · 28 Oct") is the change line, so its date is on screen (never the calendar day's counts beside it).
+ */
+export function dayNetKpi(day, { id = 'daynet', label = 'My day, net', loading = false, staleAfterS = 120 } = {}) {
+  const dn = dayNetView(day);
+  const sent = Boolean(day?.day_net && typeof day.day_net === 'object');
+  const noTrades = sent && dn.value !== null && Number(day.day_net.legs) === 0;
+  return { id, label, loading, value: dn.value === null ? null : kpiMoney(dn.value, { sign: true }), numeric: dn.value,
+    reason: dn.value === null ? dn.reason || 'day net not known' : undefined,
+    change: dn.closed ? dn.label : noTrades ? 'no trades today' : '', changeValue: dn.value ?? undefined, changeKind: 'money',
+    staleAfterS, ...(sent ? dn.age : {}), rules: [{ op: '<', value: 0, state: 'crit' }, { op: '>', value: 0, state: 'ok' }],
+    source: `Tracker personal/positions day.day_net: ${dn.source || 'not sent'}`,
+    help: 'Your day: closed trades plus open trades at the latest price, minus the brokerage, taxes and fees paid today. Off-market: the last session\'s figure, with its date.' };
+}
+
+/** T-2113 (owner request 22): the Desk's day net KPI from the /monitor read it already loads (closed_today.day is the
+ *  Tracker day block passed through); `dayNet` feeds its drawer. A read for someone who is not the owner says Private. */
+export function monitorDayNetKpi(monitor, monitorError = '') {
+  const loading = !monitor && !monitorError;
+  if (monitor?.private_to_owner) return { id: 'daynet', label: 'My day, net', loading, value: 'Private', reason: monitor.private_to_owner };
+  const day = monitor?.closed_today?.day || null;
+  const kpi = dayNetKpi(day, { loading });
+  return { ...kpi, dayNet: dayNetView(day), ...(monitorError && kpi.value === null ? { reason: `Orchestrator not answering (${monitorError})` } : {}) };
 }
 
 /** Sum only contract values that Tracker has supplied; an unknown leg makes the aggregate unknown with its reason. */

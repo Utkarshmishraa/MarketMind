@@ -135,10 +135,20 @@ export function ruleLevels(p = {}) {
     return {available: false, reason: why, rows: []};
   }
   const targets = Array.isArray(lv.targets) ? lv.targets : [];
-  const rows = [{key: 'stop', label: 'Stop (MIA rule)', ...levelMeasure(lv.stop, p)}];
-  if (isNum(lv.trailing_stop)) rows.push({key: 'trail', label: 'Trail (MIA rule, now)', ...levelMeasure(lv.trailing_stop, p)});
+  // T-2050 (live 29 Oct, RELIANCE NOV 1200 CE: Trades "MIA's rule stop ₹33.90" beside "Stop 38.15 (MIA rule)"): an OPEN
+  // leg's stop here is THE stop in force (lib/stop-in-force.js, the Tracker's level_sources.in_force), the same as the
+  // Desk and the Chart; a tighter MIA trail is its labelled second line. The MIA stop recorded at entry (33.90 there) is
+  // the "Stop at entry" of trade R (entryStopOf), never a second "rule stop". Closed legs keep their levels at entry.
+  const force = p.status === 'OPEN' ? stopForce.stopInForce(p) : null;
+  const rows = force?.known
+    ? [...(force.stop !== null ? [{key: 'stop', label: `Stop in force (${force.word || 'source unknown'})`, ...levelMeasure(force.stop, p)}] : []),
+      ...(force.trail ? [{key: 'trail', label: `${force.trail.word} (not in force)`, ...levelMeasure(force.trail.stop, p)}] : [])]
+    : [{key: 'stop', label: 'Stop (MIA rule)', ...levelMeasure(lv.stop, p)},
+      ...(isNum(lv.trailing_stop) ? [{key: 'trail', label: 'Trail (MIA rule, now)', ...levelMeasure(lv.trailing_stop, p)}] : [])];
   targets.slice(0, 3).forEach((t, i) => rows.push({key: `t${i + 1}`, label: `T${i + 1}`, ...levelMeasure(t, p)}));
-  return {available: true, rows, invalidation: num(lv.underlying_invalidation), method: lv.method || null,
+  const stopText = !force?.known ? `MIA's rule stop ₹${fmtPrice(lv.stop)}`
+    : force.stop === null ? 'No stop in force' : `Stop in force ₹${fmtPrice(force.stop)} (${force.word || 'source unknown'})`;
+  return {available: true, rows, stopText, invalidation: num(lv.underlying_invalidation), method: lv.method || null,
     configVersion: lv.config_version || null, underlying: p.underlying || null};
 }
 

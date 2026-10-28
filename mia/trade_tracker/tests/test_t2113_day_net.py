@@ -93,21 +93,70 @@ def test_day_net_after_the_close_is_the_same_figure_labelled_market_closed(setup
     live = tracker.positions(at(15, 45, 1), "all")["day"]["day_net"]
     evening = tracker.positions(at(23, 10), "all")["day"]["day_net"]   # 17:40 UTC, still 28 Oct in IST
     assert evening["value"] == live["value"] and evening["value"] is not None
-    assert evening["state"] == "MARKET_CLOSED" and evening["stale"] is False and "market closed" in evening["label"]
+    assert evening["state"] == "MARKET_CLOSED" and evening["stale"] is False
+    assert evening["label"].startswith("Closed · 28 Oct · last price")
 
 
-def test_after_midnight_ist_but_before_midnight_utc_the_old_day_is_never_shown_as_today(setup):
-    """29 Oct 00:20 IST = 28 Oct 18:50 UTC: the UTC date is still the 28th. No positions read on the 29th yet, so the
-    29th has no net yet; the 28th's legs are not re-labelled as today."""
+def test_after_midnight_ist_but_before_midnight_utc_the_closed_session_is_served_never_relabelled_as_today(setup):
+    """29 Oct 00:20 IST = 28 Oct 18:50 UTC: the UTC date is still the 28th. No session on the 29th yet, so the day net
+    is the 28th's closing figure, dated the 28th and labelled closed; the 28th's legs are not re-labelled as today."""
     tracker, upstream, _ = setup
     session_28_oct(tracker, upstream, last=at(15, 45))
+    closing = tracker.positions(at(15, 45, 1), "all")["day"]["day_net"]
     now = at(15, 45) + timedelta(hours=8, minutes=35)
     assert now.astimezone(timezone.utc).date().isoformat() == "2026-10-28"
     body = tracker.positions(now, "all")
     net = body["day"]["day_net"]
-    assert net["date"] == "2026-10-29" and net["value"] is None and net["stale"] is True
-    assert net["state"] == "NO_READ_TODAY" and "no positions read yet" in net["reason"]
+    assert net["date"] == "2026-10-28" and net["value"] == closing["value"] == -13393.64
+    assert net["state"] == "MARKET_CLOSED" and net["stale"] is False and net["label"] == "Closed · 28 Oct"
     assert all(i["status"] == "OPEN" for i in body["items"])   # the 28th's closed leg is not a leg of the 29th
+
+
+def test_live_29_oct_a_night_read_never_wipes_the_closed_sessions_day_net(setup):
+    """Live 29 Oct 03:20 (776ac4f2): the Tracker restarted at 02:56 IST and read the account; Kite still served the
+    28th's fills, which the calendar-day filter dropped as not today's, so every open leg's P&L became unknown and the
+    recomputed day net was "Not available" on Dashboard, Trades and Desk. The 28th's closing figure is served."""
+    tracker, upstream, _ = setup
+    session_28_oct(tracker, upstream, last=at(15, 45))
+    night = at(15, 45) + timedelta(hours=11, minutes=11)   # 29 Oct 02:56 IST, the process-start read
+    run(sync(upstream, tracker, night, price_alerts=False))
+    rows = tracker.positions(night + timedelta(minutes=24), "open")
+    net = rows["day"]["day_net"]
+    by = {i["tradingsymbol"]: i for i in rows["items"]}
+    assert by[A]["unrealised"] is None and by[C]["unrealised"] is None   # the night read's legs (ticketed separately)
+    assert (net["date"], net["value"], net["state"]) == ("2026-10-28", -13393.64, "MARKET_CLOSED")
+    assert net["label"] == "Closed · 28 Oct" and net["as_of"] is not None and net["kept"] is True
+    # a read on the 29th never overwrote the 28th's kept figure
+    run(sync(upstream, tracker, night + timedelta(minutes=30), price_alerts=False))
+    assert tracker.positions(night + timedelta(minutes=31), "open")["day"]["day_net"]["value"] == -13393.64
+
+
+def test_off_market_without_a_kept_close_says_so_never_a_figure(setup):
+    """No read succeeded after the 28th's close (here: the last read at 15:00, in the session): nothing was kept, so
+    the night says the 28th's day net was not kept, with the reason, instead of a recomputed or a zero figure."""
+    tracker, upstream, _ = setup
+    session_28_oct(tracker, upstream, last=at(15, 0))
+    net = tracker.positions(at(15, 0) + timedelta(hours=12), "open")["day"]["day_net"]
+    assert net["date"] == "2026-10-28" and net["value"] is None and net["state"] == "NOT_KEPT"
+    assert net["stale"] is True and "no day net kept for the 2026-10-28 session" in net["reason"]
+
+
+def test_a_day_without_trades_is_zero_said_as_no_trades(setup):
+    tracker, upstream, _ = setup
+    upstream.positions_body, upstream.fills = {"open": [], "net": [], "day": []}, []
+    run(sync(upstream, tracker, at(15, 45), price_alerts=False))
+    live = tracker.positions(at(15, 46), "open")["day"]["day_net"]
+    assert live["value"] == 0.0 and live["legs"] == 0 and live["label"].startswith("no trades today · Closed · 28 Oct")
+    night = tracker.positions(at(15, 46) + timedelta(hours=10), "open")["day"]["day_net"]
+    assert (night["value"], night["label"], night["date"]) == (0.0, "Closed · 28 Oct · no trades", "2026-10-28")
+
+
+def test_an_unknown_evening_read_never_replaces_the_kept_known_close(setup):
+    tracker, upstream, _ = setup
+    session_28_oct(tracker, upstream, last=at(15, 45))
+    upstream.fills = None   # a later evening read whose fills fail
+    run(sync(upstream, tracker, at(21, 0), price_alerts=False))
+    assert tracker.positions(at(15, 45) + timedelta(hours=10), "open")["day"]["day_net"]["value"] == -13393.64
 
 
 def test_day_net_unknown_part_is_unknown_never_a_partial_sum():

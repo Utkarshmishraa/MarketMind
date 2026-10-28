@@ -1,4 +1,5 @@
 import {orchestratorBaseUrl} from '../../lib/backend-transport';
+import rFormat from '../../lib/r-format.js';
 
 export const simulationLabel = kind => kind === 'REPLAY' ? 'REPLAY / SIMULATED' : 'PAPER / SIMULATED';
 
@@ -17,7 +18,7 @@ export function cellView(cell = {}) {
     : null;
   const mean = cell.expectancy_r?.mean;
   return {sample, result: rate, interval: ci,
-    expectancy: Number.isFinite(mean) ? `${Number(mean).toFixed(2)} R after costs` : null};
+    expectancy: Number.isFinite(mean) ? `${rFormat.rText(mean, {signed: false})} after costs` : null};   // T-2155
 }
 
 function kindValue(kind) { return kind === 'REPLAY' ? 'REPLAY' : 'LIVE'; }

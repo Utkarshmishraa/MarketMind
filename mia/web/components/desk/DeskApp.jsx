@@ -15,6 +15,8 @@ import {ALERT_FOCUS_EVENT, focusFromSearch} from '@/components/alerts-global/ale
 import {useQuery} from '@tanstack/react-query';
 import {QUERY_KEYS} from '@/hooks/query-core';
 import {fetchShellMachine} from '@/lib/use-shell-status';
+import {monitorDayNetKpi} from '@/lib/personal-trades';
+import {sentenceMoney} from '@/lib/ui-core/money.js';
 import {M, V, ackState, deskReadOnly} from './desk-core';
 import {useCaseDetail, useDeskNow, useDeskReads, useDeskRefresh} from './useDeskReads';
 import {useDeskActions} from './useDeskActions';
@@ -70,11 +72,19 @@ function kpiDetail(k, desk, reads, now, onSelect) {
       : <><p className={styles.notice}>No loss warning today.</p><p className={styles.advisory}>{M.ADVISORY_TEXT}</p></>}</div>;
   }
   if (k.id === 'nifty') return <NiftyDrawer />;   // T-1601: bias, session plan and context (reads the live Desk)
-  if (k.id === 'done') {
-    const done = lane('done');
-    return <div><p className={styles.notice}>{done.summary || 'No idea has ended today.'}</p><RowButtons rows={done.rows} empty={M.laneEmpty('done')} onSelect={onSelect} /></div>;
+  if (k.id === 'daynet' && k.dayNet) {
+    const dn = k.dayNet;
+    return <div data-testid="desk-day-net-detail"><p className={styles.notice}>{`Day net ${sentenceMoney(dn.value)} = closed ${sentenceMoney(dn.realised)} + open ${sentenceMoney(dn.unrealised)} − charges ${sentenceMoney(dn.charges)} paid that day (${dn.label || 'as of unknown'})`}</p>
+      {dn.reason ? <p className={styles.state}>{dn.reason}</p> : null}<p className={styles.advisory}>{dn.source || ''}</p></div>;
   }
   return null;
+}
+
+/** T-2113 (owner request 22): the Desk KPIs = the Desk's own facts with the one day net KPI second (dayNetKpi, the same
+ *  figure, date and label as Trades and the Dashboard, read from the /monitor day block the Desk already loads). */
+function deskKpis(desk, reads, now) {
+  const [first, ...rest] = M.deskKpiFacts(desk, reads, now);
+  return [first, monitorDayNetKpi(reads.monitor, reads.monitorError), ...rest];
 }
 
 const openReview = (drawer, src, now) => drawer.open({id: 'desk-review', title: 'Review', body: <ReviewDrawer src={src} now={now} />});
@@ -199,7 +209,7 @@ export default function DeskApp() {
   const steps = row ? M.caseSteps(row, src, {now, isAcked, isSnoozed: acks.isSnoozed, readOnly: env.readOnly}) : null;
   const T = row ? V.ticketOf(row, steps, src, now) : null;   // T-1601: the phone opens the same case (full width, ‹ Back)
   const head = row && T ? V.caseHead(row, steps, T, src, {now, phase: desk.phase}) : null;
-  const kpis = M.deskKpiFacts(desk, reads, now).map(k => ({...k, detail: kpiDetail(k, desk, reads, now, setSelected)}));
+  const kpis = deskKpis(desk, reads, now).map(k => ({...k, detail: kpiDetail(k, desk, reads, now, setSelected)}));
   const loading = !reads.monitor && !reads.monitorError;
   // T-1607: the old Desk's state lines; T-1645: + its tools-line pills as lines: the alert load (amber / red), the advisory
   // entry count once reached, "backtest results not current" (T-978)

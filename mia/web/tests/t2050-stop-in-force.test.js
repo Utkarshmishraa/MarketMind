@@ -7,7 +7,7 @@ import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';
 import {chartKpis} from '../components/chart/chart-kpis.js';
 import {tradeLines} from '../components/chart/model.js';
-import {openRowLevels, stopSourceWord} from '../components/personal/model.js';
+import {entryStopOf, openRowLevels, ruleLevels, stopSourceWord} from '../components/personal/model.js';
 import {keyCards, priceLadder} from '../components/personal/plain.js';
 
 const require = createRequire(import.meta.url);
@@ -100,5 +100,38 @@ describe('T-2050 one stop in force on every reader', () => {
     expect(stopSourceWord('USER_PLAN')).toBe('your stop');
     const own = {...TRADE, level_sources: {...SOURCES, in_force: {stop: 125, source: 'USER_PLAN'}}, risk_now: {stop: 125, stop_source: 'USER_PLAN'}};
     expect(openRowLevels(own).find(l => l.key === 'stop')).toMatchObject({value: '125.00', title: 'Stop in force · your stop'});
+  });
+});
+
+// Live 29 Oct 03:20 (776ac4f2), RELIANCE NOV 1200 CE (anonymised STKB, the live read's level fields): bought at 32.15
+// (1,000), MIA's rule stop 33.90 trailed to 38.15, no GTT and no own plan, so the MIA rule stop 38.15 is in force. The
+// Trades "Targets & stop" card said "MIA's rule stop ₹33.90" and its rule table "Stop (MIA rule) 33.90" beside the Desk
+// and Chart 38.15: ruleLevels read levels.stop (the stop at entry) instead of the stop in force.
+const STKB = {status: 'OPEN', side: 'BUY', quantity: 1000, avg_price: 32.15, entry_price: 32.15, anchor_entry: 39.35, ltp: 22.4,
+  lot_size: 500, kind: 'OPTION', exchange: 'NFO',
+  levels: {status: 'AVAILABLE', stop: 33.9, targets: [43.05, 46.4, 49.9], trailing_stop: 38.15, current_stop: 38.15},
+  level_sources: {in_force: {stop: 38.15, source: 'MIA_RULE', label: 'MIA rule stop'},
+    mia: {source: 'MIA_RULE', status: 'AVAILABLE', stop: 38.15, initial_stop: 33.9, trailed: true, targets: [43.05, 46.4, 49.9]},
+    yours: {source: 'BROKER_GTT', gtt_status: 'NO_MATCHING_ACTIVE_EXIT', gtt_stop: null, own_stop: null}},
+  risk_now: {stop: 38.15, stop_source: 'MIA_RULE', risk_at_stop: null, r_multiple_now: -5.57},
+  broker_gtt: {status: 'NO_MATCHING_ACTIVE_EXIT', triggers: []}};
+
+describe('T-2050 live 29 Oct: the Trades rule levels show the stop in force', () => {
+  it('one stop 38.15 (MIA rule) in force; 33.90 is only the stop at entry of trade R', () => {
+    const lv = ruleLevels(STKB);
+    const stops = lv.rows.filter(r => r.key === 'stop' || r.key === 'trail');
+    expect(stops).toHaveLength(1);
+    expect(stops[0]).toMatchObject({key: 'stop', label: 'Stop in force (MIA rule)', value: 38.15});
+    expect(lv.stopText).toBe('Stop in force ₹38.15 (MIA rule)');
+    expect(JSON.stringify(lv)).not.toMatch(/33\.9/);
+    expect(entryStopOf(STKB).stop).toBe(33.9);   // trade R's base, shown as "Stop at entry" only
+  });
+  it('your GTT in force: the tighter MIA trail is the labelled second line; a closed leg keeps its levels at entry', () => {
+    const gtt = {...STKB, level_sources: {...STKB.level_sources, in_force: {stop: 36, source: 'BROKER_GTT'}}};
+    const rows = ruleLevels(gtt).rows.filter(r => r.key === 'stop' || r.key === 'trail');
+    expect(rows.map(r => [r.label, r.value])).toEqual([['Stop in force (GTT)', 36], ['MIA trail (not in force)', 38.15]]);
+    const closed = ruleLevels({...STKB, status: 'CLOSED'});
+    expect(closed.rows[0]).toMatchObject({label: 'Stop (MIA rule)', value: 33.9});
+    expect(closed.stopText).toBe("MIA's rule stop ₹33.90");
   });
 });

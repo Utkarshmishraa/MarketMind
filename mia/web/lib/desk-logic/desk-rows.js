@@ -9,6 +9,7 @@
   const {trackerPriceWord} = require('../position-price-word.js');
   const {carryWords} = require('../carry-words.js');
   const {stopInForce} = require('../stop-in-force.js');   // T-2050: the one stop of an open leg (Tracker in_force)   // T-2100: a carried option's expiry, holding cost and gap note
+  const {rText} = require('../r-format.js');   // T-2155: the one R text (a trade's own R)
   const {num, money, price, signedMoney, words, hhmm, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-802: the desk model's dates follow its own clock (opts.now), so a fixed clock in a test or replay never shows a
@@ -151,7 +152,6 @@
     return out.sort((a, b) => b.first - a.first || String(b.id).localeCompare(String(a.id)));
   }
   const signedNum = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
-  const rText = r => (num(r) ? `${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r).toFixed(2)} R` : 'R unknown');   // a trade's own R
   // Live premium vs entry with its age, and CHASE when the ask is beyond the risk gate's own premium_chase limit
   // (config/risk.yaml entry.max_premium_chase_percent, carried in the check's `limit`; never a number of our own).
   // T-1288: a row the gate never judges (APPROACHING notice, WATCHLIST) carries the server's display-only quote

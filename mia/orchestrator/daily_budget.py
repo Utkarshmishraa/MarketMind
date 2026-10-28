@@ -55,11 +55,15 @@ def fallback_slippage(price: float, quantity: float, costs: dict | None, spread:
 
 
 def leg_at_stop(leg: dict, costs: dict | None) -> dict:
-    """{pnl_at_stop, exit_charges, exit_slippage, entry_charges, reason} for one OPEN leg (see the module formula)."""
+    """{pnl_at_stop, gross_at_stop, exit_charges, exit_slippage, entry_charges, reason} for one OPEN leg (see the module
+    formula). T-2050 (live 29 Oct, RELIANCE NOV 1200 CE: "If the price falls to MIA rule stop 38.15, the loss is not
+    known" while its ladder showed +6,000 there): ``gross_at_stop`` = side x (stop - avg_entry) x open_qty, before
+    charges, for any segment and either side, known whenever the stop, entry, quantity and side are; ``pnl_at_stop``
+    (charges and slippage included) stays None while a charge is unknown."""
     name = leg.get("name") or leg.get("tradingsymbol") or "a position"
     stop, avg, qty = _num(leg.get("current_stop")), _num(leg.get("avg_entry")), _num(leg.get("open_quantity"))
     side = 1 if leg.get("side") == "BUY" else -1 if leg.get("side") == "SELL" else None
-    out = {"name": name, "pnl_at_stop": None, "exit_charges": None, "exit_slippage": None,
+    out = {"name": name, "pnl_at_stop": None, "gross_at_stop": None, "exit_charges": None, "exit_slippage": None,
            "entry_charges": _num(leg.get("entry_charges")), "current_stop": stop, "reason": None}
     if stop is None:
         out["reason"] = f"no stop set on {name}"
@@ -67,6 +71,7 @@ def leg_at_stop(leg: dict, costs: dict | None) -> dict:
     if avg is None or qty is None or qty <= 0 or side is None:
         out["reason"] = f"entry, quantity or side unknown on {name}"
         return out
+    out["gross_at_stop"] = round(side * (stop - avg) * qty, 2)
     if leg.get("kind") != "OPTION":
         out["reason"] = f"exit charges at the stop are modelled for options only ({name})"
         return out
