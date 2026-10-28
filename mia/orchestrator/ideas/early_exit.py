@@ -182,6 +182,11 @@ def trade_from(subject: dict, raw: dict | None = None) -> dict | None:
         underlying = subject.get("underlying")
         token, ltp = subject.get("instrument_token"), _num(subject.get("ltp"))
         is_option = subject.get("kind") == "OPTION"
+        # T-2100: the Tracker's answer of the one plan-exit rule (time_facts.plan_exit_applies); the inputs as fallback
+        applies = (subject.get("time_facts") or {}).get("plan_exit_applies")
+        plan = {"applies": applies if isinstance(applies, bool) else None, "product": subject.get("product"),
+                "expiry": subject.get("expiry") or raw.get("expiry"),
+                "horizon": (raw.get("levels") or {}).get("horizon") or idea.get("horizon")}
     else:
         contract = subject.get("contract") or {}
         entry, initial = _num(subject.get("entry")), _num(subject.get("stop"))
@@ -192,6 +197,7 @@ def trade_from(subject: dict, raw: dict | None = None) -> dict | None:
         option_type, invalidation = contract.get("option_type"), _num(subject.get("underlying_invalidation"))
         underlying, token, ltp = subject.get("symbol"), contract.get("instrument_token"), _num(subject.get("ltp"))
         is_option = bool(contract)
+        plan = {"applies": None, "product": None, "expiry": contract.get("expiry"), "horizon": subject.get("horizon")}
     if not key or entry is None or initial is None or stop is None or entry_at is None or entry == initial:
         return None
     if is_option:   # a long option moves with the underlying for CE and against it for PE
@@ -201,7 +207,7 @@ def trade_from(subject: dict, raw: dict | None = None) -> dict | None:
     return {"key": key, "kind": kind, "name": name, "entry": entry, "initial_stop": initial, "stop": stop,
             "risk": abs(entry - initial), "ltp": ltp, "entry_at": entry_at, "sign": sign, "usign": usign,
             "invalidation": invalidation, "underlying": underlying, "instrument_token": token,
-            "quote_stale": bool(subject.get("quote_stale")) if is_position else False}
+            "quote_stale": bool(subject.get("quote_stale")) if is_position else False, "plan": plan}
 
 
 def r_now(trade: dict, price: float) -> float:
@@ -326,9 +332,27 @@ def last_exit_on(spec, day) -> time:
     return resolved
 
 
+def plan_exit_applies(trade: dict, day: date) -> bool:
+    """T-2100: the time stop is for intraday plans only (option_guide.plan_exit_rule, the one rule): the Tracker's own
+    answer for a position, else the rule on the trade's product, expiry and horizon. A trade without plan facts (an
+    older caller) keeps the reminder (fail closed)."""
+    plan = trade.get("plan") or {}
+    if isinstance(plan.get("applies"), bool):
+        return plan["applies"]
+    from orchestrator import option_guide
+    try:
+        expiry = date.fromisoformat(str(plan["expiry"])[:10]) if plan.get("expiry") else None
+    except ValueError:
+        expiry = None
+    return option_guide.plan_exit_rule(product=plan.get("product"), expiry=expiry, today=day,
+                                       horizon=plan.get("horizon"))["applies"]
+
+
 def _cause_time(trade, bars, ctx):
     cfg, now = ctx["cfg"]["time_stop"], ctx["now"]
     day = now.astimezone(IST).date()
+    if not plan_exit_applies(trade, day):
+        return None   # T-2100: a carried plan (NRML / CNC, expiry after today) gets no 15:15 exit instruction
     exit_t = last_exit_on(cfg["last_exit_spec"], day) if cfg.get("last_exit_spec") is not None else cfg["last_exit"]
     cfg = {**cfg, "last_exit": exit_t}
     last_exit = datetime.combine(day, exit_t, IST)

@@ -183,30 +183,43 @@ def round_trip_costs(buy: float, sell: float, qty: float, costs: dict, exchange:
     return option_charges.round_trip(buy, sell, qty, costs, exchange, symbol)
 
 
-def _break_even_premium(buy: float, qty: float, costs: dict, symbol: str | None = None) -> float | None:
-    """Solve for the sale premium whose modeled proceeds after charges equal the buy premium."""
-    if not _real(buy) or not _real(qty) or buy <= 0 or qty <= 0:
+def premium_for_net(buy: float, qty: float, net: float, costs: dict, symbol: str | None = None,
+                    exchange: str | None = None) -> float | None:
+    """T-2101: the sale premium at which a bought leg of ``qty`` units nets ``net`` rupees after the round-trip charges
+    (option_charges.round_trip): (sell - buy) x qty - charges(buy, sell) = net. Exact arithmetic, solved by bisection
+    (charges grow with the sale premium). None when an input or the costs table is unusable."""
+    if not _real(buy) or not _real(qty) or not _real(net) or buy <= 0 or qty <= 0:
         return None
-    low, high = buy, buy + 1.0
+
+    def reached(sell: float) -> bool | None:
+        charge = round_trip_costs(buy, sell, qty, costs, exchange, symbol)
+        return None if charge is None else (sell - buy) * qty - charge >= net
+
+    low, high = buy, buy + max(1.0, net / qty if net > 0 else 0.0)
     for _ in range(24):
-        charge = round_trip_costs(buy, high, qty, costs, symbol=symbol)
-        if charge is None:
+        ok = reached(high)
+        if ok is None:
             return None
-        if high - buy >= charge / qty:
+        if ok:
             break
         high = buy + (high - buy) * 2
     else:
         return None
     for _ in range(40):
         mid = (low + high) / 2
-        charge = round_trip_costs(buy, mid, qty, costs, symbol=symbol)
-        if charge is None:
+        ok = reached(mid)
+        if ok is None:
             return None
-        if mid - buy >= charge / qty:
+        if ok:
             high = mid
         else:
             low = mid
     return high
+
+
+def _break_even_premium(buy: float, qty: float, costs: dict, symbol: str | None = None) -> float | None:
+    """Solve for the sale premium whose modeled proceeds after charges equal the buy premium."""
+    return premium_for_net(buy, qty, 0.0, costs, symbol=symbol)
 
 
 def budget(day: dict | None) -> dict:
@@ -574,6 +587,44 @@ def _debit_spread(by_strike: dict, side: str, atm: float, step: float, lot: floa
 
 
 # ── T-400.7 option time facts (design 5.8 / 6, review M4 and should-fixes 5, 9, 10) ────────────────────────────
+# T-2100 (owner 28 Oct 2026: "even if I buy monthly expiry the system tells me to exit the trade at 3:15"): THE rule of
+# which plans the plan exit time (early_exit.yaml time_stop.last_exit_ist) applies to. Intraday plans only: product MIS
+# (Zerodha squares it off the same day), a contract expiring today, or an idea whose horizon is intraday. A carried
+# position (NRML / CNC, expiry after today) gets no plan-exit instruction; its card shows days to expiry, the time-decay
+# holding cost and the overnight gap note instead. Unknown product or expiry: the reminder stays on (fail closed).
+INTRADAY_HORIZONS = frozenset({"INTRADAY", "SAME_DAY"})   # ideas lifecycle INTRADAY; levels SAME_DAY (expiry floor)
+CARRY_PRODUCTS = frozenset({"NRML", "CNC"})
+GAP_NOTE = "Overnight gap risk: the stop does not protect against a gap"
+HOLDING_COST_LABEL = ("approximate: Black-Scholes calendar-day time decay (theta) x lot size at the entry implied "
+                      "volatility; changes with IV, price and days left (MODELLED)")
+
+
+def plan_exit_rule(*, product: str | None, expiry: date | None, today: date, horizon: str | None = None) -> dict:
+    """{applies, reason}: does the plan exit time apply to this plan today (T-2100, the one rule)?"""
+    prod = str(product or "").strip().upper() or None
+    hz = str(horizon or "").strip().upper() or None
+    if hz in INTRADAY_HORIZONS:
+        return {"applies": True, "reason": f"intraday idea ({hz.replace('_', ' ').lower()})"}
+    if prod == "MIS":
+        return {"applies": True, "reason": "MIS: an intraday product"}
+    if isinstance(expiry, date) and expiry <= today:
+        return {"applies": True, "reason": "the contract expires today"}
+    if prod in CARRY_PRODUCTS and (isinstance(expiry, date) or prod == "CNC"):
+        return {"applies": False, "reason": f"{prod}: a carried position"
+                + (f" (expiry {expiry.isoformat()})" if isinstance(expiry, date) else "")
+                + "; the plan exit time applies to intraday plans only"}
+    return {"applies": True, "reason": "product or expiry unknown: the plan exit reminder stays on"}
+
+
+def expiry_kind(tradingsymbol: str | None, underlying: str | None = None) -> str | None:
+    """WEEKLY or MONTHLY from the contract's own exchange tradingsymbol (Kite convention, market_contracts.kite_names:
+    a monthly contract carries the month name, a weekly one the day); None when it does not parse."""
+    from market_contracts.kite_names import parse_tradingsymbol
+    parsed = parse_tradingsymbol(tradingsymbol or "", underlying) if tradingsymbol else None
+    style = (parsed or {}).get("style")
+    return style if style in ("WEEKLY", "MONTHLY") else None
+
+
 def _minutes_until(now: datetime, day: date, at: time | None) -> int | None:
     if at is None:
         return None
@@ -583,12 +634,15 @@ def _minutes_until(now: datetime, day: date, at: time | None) -> int | None:
 def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | None = None,
                strike: float | None = None, side: str | None = None, spot: float | None = None,
                iv_pct: float | None = None, premium: float | None = None, lot: float | None = None,
-               one_r: float | None = None, plan_exit: datetime | None = None, schedule=None) -> dict:
+               one_r: float | None = None, plan_exit: datetime | None = None, schedule=None,
+               horizon: str | None = None, tradingsymbol: str | None = None, underlying: str | None = None) -> dict:
     """Facts for one option contract: days to expiry, expiry today, minutes to the plan exit / Zerodha MIS square-off /
     F&O close, and theta to the plan exit (MODELLED, trading-time clock; the calendar-clock figure beside it). Every
     time comes from config (early_exit.yaml time_stop, broker_rules.yaml, session_schedule.yaml). A missing IV or
     leg gives UNAVAILABLE for the Greeks; the times still show. T-927: ``schedule`` (market_schedule.load(), read once
-    by a list annotation) replaces the up to eight schedule file reads of one call."""
+    by a list annotation) replaces the up to eight schedule file reads of one call. T-2100: ``plan_exit_applies`` (the one
+    rule, ``plan_exit_rule``); a carried plan has no plan exit and gets ``carry`` (expiry kind, sessions left, holding
+    cost per lot per day from theta x lot, the gap note) instead."""
     local = now.astimezone(IST)
     today = local.date()
     holiday_set = cfg.get("holidays") or set()
@@ -614,8 +668,18 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
                                   "the money attracts STT on the intrinsic value (costs.yaml stt.exercised_pct_of_intrinsic)")
     else:
         out["unavailable"]["expiry"] = "contract expiry unknown"
-    # plan exit (policy, early_exit.yaml time_stop.last_exit_ist) unless the caller gives one
-    if plan_exit is None:
+    rule = plan_exit_rule(product=product, expiry=expiry if isinstance(expiry, date) else None, today=today,
+                          horizon=horizon)
+    out["plan_exit_applies"], out["plan_exit_rule"] = rule["applies"], rule["reason"]
+    if not rule["applies"] and isinstance(expiry, date):
+        kind = expiry_kind(tradingsymbol, underlying)
+        out["carry"] = {"expiry": expiry.isoformat(), "expiry_kind": kind, "sessions_left": out["dte_trading"],
+                        "holding_cost_rupees_per_lot_day": None, "theta_per_day_points": None,
+                        "holding_cost_label": HOLDING_COST_LABEL, "gap_note": GAP_NOTE, "unavailable": {}}
+        if kind is None:
+            out["carry"]["unavailable"]["expiry_kind"] = "weekly or monthly unknown (the tradingsymbol did not parse)"
+    # plan exit (policy, early_exit.yaml time_stop.last_exit_ist) unless the caller gives one; none for a carried plan
+    if plan_exit is None and rule["applies"]:
         try:
             last = market_schedule.resolve_time((cfg.get("time_stop") or {}).get("last_exit_ist"), today, schedule)
         except Exception:  # noqa: BLE001
@@ -624,7 +688,7 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
     if plan_exit is not None:
         out["plan_exit_at"] = plan_exit.astimezone(IST).isoformat(timespec="minutes")
         out["minutes_to_plan_exit"] = int(round((plan_exit - now).total_seconds() / 60.0))
-    else:
+    elif rule["applies"]:
         out["unavailable"]["plan_exit"] = "early_exit.yaml time_stop.last_exit_ist not readable"
     rules = (cfg.get("broker_rules") or {}).get("zerodha") or {}
     special = (schedule or market_schedule.load()).special_session(today)
@@ -661,16 +725,25 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
         out["unavailable"]["fo_close"] = "session schedule has no F&O close for today"
     # Greeks (MODELLED)
     vol_ok = _num(iv_pct) is not None and cfg["model"]["iv_min_pct"] <= iv_pct <= cfg["model"]["iv_max_pct"]
+    carry = out.get("carry")
     if not (isinstance(expiry, date) and vol_ok and _num(spot) and _num(strike) and side in ("CE", "PE")
             and _num(lot) and lot > 0):
         out["unavailable"]["theta"] = "IV, spot, strike or lot unavailable: Greeks not computed"
+        if carry is not None:
+            carry["unavailable"]["holding_cost"] = out["unavailable"]["theta"]
         return out
     years = years_between(now, expiry, schedule)
     if years <= 0:
         out["unavailable"]["theta"] = "contract already past its expiry instant"
+        if carry is not None:
+            carry["unavailable"]["holding_cost"] = out["unavailable"]["theta"]
         return out
     rate, vol = cfg["model"]["risk_free_rate"], iv_pct / 100.0
-    out["theta_per_day_points"] = round(bs_theta_per_day(spot, strike, years, vol, rate, side), 2)
+    theta = bs_theta_per_day(spot, strike, years, vol, rate, side)
+    out["theta_per_day_points"] = round(theta, 2)
+    if carry is not None:   # T-2100: what holding one lot one more day costs in time decay (a bought leg loses theta)
+        carry["holding_cost_rupees_per_lot_day"] = round(max(0.0, -theta) * lot, 0)
+        carry["theta_per_day_points"] = round(theta, 2)
     if plan_exit is None:
         return out
     now_price = bs_price(spot, strike, years, vol, rate, side)

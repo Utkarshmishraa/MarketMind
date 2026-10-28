@@ -2238,9 +2238,9 @@ class PersonalTracker(LivePriceMixin):
         if not self.cfg.plan_exit_alerts or pos.get("status") != "OPEN" or not pos.get("quantity"):
             return
         facts = self._time_facts(pos, now)
+        # T-2100: a carried plan (NRML / CNC, expiry after today) has no rule plan exit (time_facts.plan_exit_applies,
+        # option_guide.plan_exit_rule): minutes_to_plan_exit is None, so only the owner's own exit time can fire
         minutes, before = facts.get("minutes_to_plan_exit"), _num(facts.get("minutes_before"))
-        if minutes is None or before is None:
-            return
         at = (facts.get("plan_exit_at") or "")[11:16]
         whose, key = "Plan exit", at
         own_exit = _parse((own_plan(pos) or {}).get("exit_at"))
@@ -2248,6 +2248,8 @@ class PersonalTracker(LivePriceMixin):
             minutes = math.ceil((own_exit - now).total_seconds() / 60)
             at = own_exit.astimezone(IST).isoformat()[11:16]
             whose, key = "Your plan exit", f"USER_PLAN|{at}"
+        if minutes is None or before is None:
+            return
         name = pos.get("display_name") or pos["tradingsymbol"]
         if facts.get("mis_applies"):
             charge = facts.get("auto_square_off_charge") or {}
@@ -2281,11 +2283,28 @@ class PersonalTracker(LivePriceMixin):
                 expiry = date.fromisoformat(str(pos.get("expiry"))[:10]) if pos.get("expiry") else None
             except ValueError:
                 expiry = None
-            facts = option_guide.time_facts(expiry=expiry, now=now, cfg=cfg, product=pos.get("product"))
+            facts = option_guide.time_facts(expiry=expiry, now=now, cfg=cfg, product=pos.get("product"),
+                                            **self._greek_inputs(pos))
             facts["minutes_before"] = (cfg.get("time_stop") or {}).get("minutes_before")
             return facts
         except Exception:  # noqa: BLE001 - unknown times never raise an alert
             return {}
+
+    @staticmethod
+    def _greek_inputs(pos: dict) -> dict:
+        """T-2100: the leg's own inputs for option_guide's MODELLED Greeks (time_facts, profit_steps): the contract, the
+        underlying spot now (the Tracker's underlying quote; the spot at entry when there is none), the entry implied
+        volatility the rule levels were priced with (levels.inputs.implied_vol, a fraction) and the levels' horizon.
+        Missing values stay None: option_guide then says the Greeks are UNAVAILABLE, never a guess."""
+        levels = pos.get("levels") or {}
+        inputs = levels.get("inputs") or {}
+        vol = _num(inputs.get("implied_vol"))
+        spot = _num((pos.get("underlying_quote") or {}).get("ltp")) or _num(inputs.get("spot"))
+        return {"horizon": levels.get("horizon"), "tradingsymbol": pos.get("tradingsymbol"),
+                "underlying": pos.get("underlying"), "strike": _num(pos.get("strike")),
+                "side": pos.get("option_type") if pos.get("option_type") in ("CE", "PE") else None,
+                "spot": spot, "iv_pct": vol * 100.0 if vol else None, "premium": _num(pos.get("ltp")),
+                "lot": _num(pos.get("lot_size"))}
 
     def _maintenance(self, now: datetime) -> str | None:
         """T-408: the planned-update flag written by `marketmind update/restart` ($MAINT in scripts/marketmind.sh),

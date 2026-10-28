@@ -264,14 +264,15 @@ def test_plan_exit_near_and_reached_name_the_mis_square_off_for_mis_only(env):
     assert "15:15 plan exit reached" in reached[0]["message"]
 
 
-def test_plan_exit_for_an_nrml_position_says_overnight_carry_not_square_off(env):
-    """Should-fix 5: Zerodha squares off MIS only; an NRML option carries overnight (D-001)."""
+def test_plan_exit_never_fires_for_a_carried_nrml_position(env):
+    """T-2100 (owner 28 Oct: "even if I buy monthly expiry the system tells me to exit the trade at 3:15"): an NRML
+    option expiring after today is a carried plan: no PLAN_EXIT_NEAR / PLAN_EXIT_REACHED (was: both, with "overnight
+    carry" text, should-fix 5). The same poll for MIS fires both (test_plan_exit_near_and_reached_name_the_mis_square_off_for_mis_only)."""
     tracker, up = env
     open_b(up, product="NRML")
-    poll(tracker, up, datetime(2026, 10, 8, 15, 15, tzinfo=IST))
-    reached = [e for e in up.inbox if e["event_type"] == "PLAN_EXIT_REACHED"][0]["message"]
-    assert "NRML: not auto squared off; overnight carry" in reached and "15:26" not in reached
-    assert "D-001" not in reached   # T-1728: no decision id in the alert text (old: "overnight carry (D-001).")
+    for hm in ((14, 56), (15, 15), (15, 16)):
+        poll(tracker, up, datetime(2026, 10, 8, *hm, tzinfo=IST))
+    assert not {"PLAN_EXIT_NEAR", "PLAN_EXIT_REACHED"} & set(up.types())
 
 
 def test_open_position_view_shows_risk_from_entry_in_rupees_and_r(env):
