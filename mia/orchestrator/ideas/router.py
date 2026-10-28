@@ -236,6 +236,12 @@ HISTORY_VIEW: dict = {
                 "detail": {k: True for k in _LEVELS},
                 "backtest_gate": {"family": True}},
 }
+# T-1964 (live 28 Oct: 461 of the 857 daily GET /inbox reads came from a Python service, p95 1.17 s): the jobs loop's
+# session recorder (replay_lab/tools/live_session_recorder.py, one read a minute) logs each new row's identity and
+# delivery lag only, yet read the default list, which annotates every pending card (gate, quotes, backtest, card facts).
+# view=events is the stored rows' identity fields with the lapse projection and no annotation: nothing a gate reads.
+EVENTS_VIEW: dict = {k: True for k in ("event_id", "status", "category", "symbol", "title", "event_at", "received_at",
+                                       "source", "segment", "provenance", "test")}
 
 
 def project(value: Any, spec: Any) -> Any:
@@ -1078,7 +1084,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     @router.get("/api/orchestrator/inbox")
     async def inbox(mode: str = "live", status: str | None = None, category: str | None = None,
                     segment: str | None = None, limit: int = Query(default=100, ge=1, le=500),
-                    view: str | None = Query(default=None, pattern="^(queue|all|full|history)$"),
+                    view: str | None = Query(default=None, pattern="^(queue|all|full|history|events)$"),
                     include_quarantined: bool = False):   # T-365: REPLAYED_INTO_LIVE rows hidden by default
         # T-566: rows the desk can act on (PENDING_APPROVAL, HELD) carry the full annotation with a backtest summary;
         # lapsed / decided rows the light shape. view=full: every row fully annotated with the full backtest block.
@@ -1119,6 +1125,11 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                reverse=True)[:limit]
         steps.lap("rows")
         full = view == "full"
+        if view == "events":   # T-1964: identity fields only (EVENTS_VIEW); no annotation, no quote, no gate
+            items = [project(item, EVENTS_VIEW) for item in items]
+            steps.lap("annotate")
+            steps.lap("shape")
+            return await _inbox_answer(store, mode, items, due, include_quarantined, "events", steps)
         # T-1316 (live 22 Oct: annotate.quote_prefetch sat at the full GET_QUOTE_WAIT_S 0.80 s on every read): this GET
         # reads card quotes like a Desk build (liquidity.build_read: stream + cache, one background batch, no wait);
         # the approval path and the detail read (use_cache=False) still wait for a fresh quote (fail closed)
@@ -1137,6 +1148,13 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         if view == "history":   # T-1723: the Desk / Charts history lanes' fields only
             items = [project(item, HISTORY_VIEW) for item in items]
         steps.lap("shape")
+        return await _inbox_answer(store, mode, items, due, include_quarantined,
+                                   "full" if full else "history" if view == "history" else "list", steps)
+
+    async def _inbox_answer(store: IdeaStore, mode: str, items: list[dict], due: dict, include_quarantined: bool,
+                            view_name: str, steps: StepTimer) -> Response:
+        """The inbox list body: the rows, the counts as they will be once the sweep has stored the due lapses, and
+        the read's steps as Server-Timing (T-1928)."""
         counts, pending = await asyncio.to_thread(lambda: (store.inbox.counts(include_quarantined),
                                                                   store.inbox.pending_by_segment()))
         steps.lap("counts")
@@ -1151,7 +1169,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 pending[row["segment"]] = max(0, pending[row["segment"]] - 1)
         response = await json_off_loop({"mode": mode.upper(), "items": items,   # T-1515
                                         "counts": counts, "pending_by_segment": pending,
-                                        "view": "full" if full else "history" if view == "history" else "list"})
+                                        "view": view_name})
         steps.lap("encode")
         response.headers[SERVER_TIMING] = steps.header()
         return response

@@ -150,3 +150,54 @@ def test_a_failed_indicator_read_is_never_kept(live_like, monkeypatch):
     c.get(INBOX)
     c.get(INBOX)
     assert len(answers) == 2   # unknown is that read's answer only; the next read asks again
+
+
+EVENTS = f"{API}/inbox?mode=live&view=events&limit=100"
+
+
+def test_the_recorders_identity_view_annotates_nothing_and_answers_inside_the_budget(live_like, monkeypatch):
+    """Root cause 2 (live 28 Oct: 461 of 857 daily /inbox reads from a Python service, p95 1.17 s): the jobs loop's
+    session recorder read the default list once a minute, annotating every pending card to log row identities. Old
+    code: no view=events (422), and the default read it made ran the whole annotation."""
+    from orchestrator.ideas import risk_gate
+    c, store, clock, calls = live_like
+    gate_runs = []
+    real = risk_gate.evaluate
+    monkeypatch.setattr(risk_gate, "evaluate", lambda *a, **k: gate_runs.append(1) or real(*a, **k))
+    samples = []
+    for n in range(ROUNDS):
+        _gap(c, clock)
+        _change(store, 500 + n)
+        t = time.perf_counter()
+        r = c.get(EVENTS)
+        samples.append((time.perf_counter() - t) * 1000)
+        assert r.status_code == 200, r.text[:300]
+    body = r.json()
+    print(f"T-1964 inbox view=events: p95 {_p95(samples):.0f} ms, {len(r.content)} B, {len(body['items'])} rows")
+    assert body["view"] == "events" and len(body["items"]) == 100
+    logged = {"event_id", "category", "symbol", "title", "event_at", "source"}   # what the recorder logs
+    assert all(logged <= set(i) for i in body["items"])
+    assert all(set(i) <= set(ideas_router.EVENTS_VIEW) for i in body["items"])
+    assert gate_runs == [] and calls == [], "the identity view ran the card annotation"
+    assert body["counts"]["PENDING_APPROVAL"] == PENDING + ROUNDS   # the counts are the list's (each change is a row)
+    assert _p95(samples) <= ROUTE_MS[f"{API}/inbox"]
+
+
+def test_the_session_recorder_reads_the_identity_view_with_its_caller_tag(tmp_path):
+    import httpx
+
+    from replay_lab.tools import live_session_recorder as rec
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"items": [{"event_id": "e1", "event_at": at("10:00").isoformat(),
+                                                    "category": "OPTION_IDEA", "symbol": "X", "title": "SIMULATED",
+                                                    "source": "IDEAS"}]})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await rec.poll_once(client, "http://decisions:8001", set(), tmp_path / "log.jsonl")
+    assert asyncio.run(run()) == (1, 1)
+    assert seen[0].url.params["view"] == "events"
+    assert seen[0].headers["x-marketmind-caller"] == "session-recorder"
