@@ -1,7 +1,6 @@
 import {test, expect, type Page} from './support/test';
 import {SHELL_MACHINE_PATH, isConfigContext} from './support/config-context';
 import {BASE_URL} from './support/env';
-import {TRADES_ROOT, TRADES_SURFACES, emptyAreaRatio} from './support/empty-area';
 import {boxOf, expectInside, expectNoOverlap, expectSameSize, viewport} from './support/layout-relations';
 import {LAYOUT} from '../../lib/ui-layout.js';
 
@@ -352,7 +351,6 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
         hScroll: document.documentElement.scrollWidth > innerWidth + 1,
         rootH: root.scrollWidth > root.clientWidth + 1,
         documentOverflow: document.documentElement.scrollHeight > innerHeight + 1,
-        rootOverflow: root.scrollHeight > root.clientHeight + 1,
         clipped,
         nested,
       };
@@ -360,15 +358,9 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
     expect(layout.hScroll, 'no horizontal page scroll').toBe(false);
     expect(layout.rootH, 'no horizontal scroll inside the page').toBe(false);
     expect(layout.documentOverflow, 'the page fits in the shell viewport').toBe(false);
-    expect(layout.rootOverflow, 'the page root does not grow past its assigned viewport').toBe(false);
+    // T-2115 / T-2141 (owner 28-29 Oct): cards are as tall as their content and the page scrolls in the shell's one main container, so the old one-screen and empty-region bounds are retired
     expect(layout.clipped, 'no clipped figures').toEqual([]);
     expect(layout.nested, 'no scroller inside another scroller').toEqual([]);
-    if (width === 1366 || width === 1673) {
-      const emptyArea = (await emptyAreaRatio(page, TRADES_ROOT, {surfaces: TRADES_SURFACES})).ratio;
-      // T-1394 port: the bound is 15 %: the template's 4-row grid grows a short card (Events with one line) down into the
-      // free cells below it and the fixed-width list column ends under its few rows (spec 3.3 / 3.4); more is a defect
-      expect(emptyArea, `no empty rectangle exceeds 15% of the viewport at ${width}x${height}`).toBeLessThanOrEqual(0.15);
-    }
   });
 }
 
