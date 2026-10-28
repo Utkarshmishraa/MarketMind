@@ -58,7 +58,10 @@ export const MONITOR = {as_of: AT, counts: {queue: 3, active: 1, waiting: 2},
   queue: {items: [option('RELIANCE', 31.2, 30.1), option('HDFCBANK', 10, 11.28), option('SBIN', 5, 5)]},
   alerts: [{event_id: 'a1', tier: 'critical', name: 'BANKNIFTY 56500 PE (fixture)'}, {event_id: 'a3', tier: 'info'}],
   active: [{display_name: 'NIFTY 25200 CE (fixture)', stop: 80, current_stop: 85, closing: false}],
-  closed_today: {day: {trades: 2, closed_net: -331.96, closed_gross: -200, costs: 131.96, unrealised: 356.75, open_legs: 1}, items: [
+  closed_today: {day: {trades: 2, closed_net: -331.96, closed_gross: -200, costs: 131.96, unrealised: 356.75, open_legs: 1,
+    // T-2113: the Tracker's one day net (closed + open at the latest price - charges paid today)
+    day_net: {value: -331.96, realised: -200, unrealised: 356.75, charges: 488.71, charges_closed: 131.96, charges_open: 356.75, legs: 3, open_legs: 1,
+      state: 'LIVE', stale: false, as_of: AT, label: 'live', source: 'Trade Tracker fills (fixture)'}}, items: [
     {id: 'DASH-C1', gross_since_entry: -500, gross_since_entry_basis: 'FIFO fills, before charges', charges_since_entry: 100,
       charges_since_entry_basis: 'costs.yaml', net_since_entry: -600, net_since_entry_basis: 'gross − charges',
       pnl_today: -500, pnl_today_basis: 'exit-day FIFO fills', charges_today: 100, charges_today_basis: 'today orders', net_today: -600, net_today_basis: 'gross − charges'},

@@ -292,7 +292,7 @@ test('desk-card-format: a KPI drawer lists its basis as label | value rows (no "
   expect(rows.every(([, v]) => !/·/.test(v) && !/_/.test(v)), JSON.stringify(rows)).toBe(true);
 });
 
-// ── desk-left-column-ui (T-1348 / T-1357 / T-1359 / T-1580): the list sections, phases, plain words, Take with care ───
+// ── desk-left-column-ui (T-1348 / T-1357 / T-1359 / T-2111): the list sections, phases, plain words, Watch only ───────
 const isoAgo = (minAgo: number) => new Date(T0 - minAgo * 60000).toISOString();
 const PLAIN = {q: [['GREEN', 'Yes: 58 of 100 past setups reached T1 (SIMULATED)'], ['AMBER', 'About the same: gain Rs 1,950 vs loss Rs 1,433'],
   ['RED', 'No: the spread is wide (2.1%)'], ['GREY', 'Unknown: no live quote']], next: 'Waiting for the option to reach Rs 112.00 (0.8% away).', rs: [-1433, 1950, 3120, 3]};
@@ -303,13 +303,13 @@ function leftColumnSnapshot() {
     payload: {...b.payload, idea_id: 'i-thin1348', contract: {...b.payload.contract, tradingsymbol: 'NIFTY26OCT24900CE', display_name: 'NIFTY OCT 24900 CE'}},
     hard_to_exit: {code: 'LIQUIDITY_THIN', verdict: 'THIN', line: 'hard to exit: volume 2 lots below minimum 100', entry_alert: true},
     risk_gate: {verdict: 'BLOCK', checks: [{name: 'option_volume', label: 'Option volume', status: 'FAIL', limit: 100, unit: 'lots'}], reasons: ['Option volume: volume 2 lots vs minimum 100']},
-    approval: {state: 'OVERRIDE', never: [], min_override_chars: 10},
+    approval: {state: 'OVERRIDE', never: [], min_override_chars: 10}, desk_action: 'WATCH', watch_reason: 'Too little volume: 2 lots (min 100)',
     liquidity: {verdict: 'THIN', bid: 99.5, ask: 100.5, as_of: isoAgo(0.05), lot_size: 65, spread_pct: 1, volume_lots: 2, oi_lots: 900, reasons: ['volume 2 lots below minimum 100']}};
-  const held = {...b, event_id: 'held1348', title: 'SIMULATED HELD', event_at: isoAgo(6), status: 'HELD_BACKTEST',
+  const held = {...b, event_id: 'held1348', title: 'SIMULATED HELD', event_at: isoAgo(6), status: 'HELD_BACKTEST', desk_action: 'WATCH', watch_reason: 'Backtest loses: −₹211/lot after costs',
     payload: {...b.payload, idea_id: 'i-held1348', contract: {...b.payload.contract, tradingsymbol: 'NIFTY26OCT24800CE', display_name: 'NIFTY OCT 24800 CE'},
       backtest_hold: {code: 'NEGATIVE_EXPECTANCY_AFTER_COSTS', reason: 'expectancy below the minimum', family: 'STAGED_BREAKOUT', n: 406, t1_rate: 0.41, break_even_rate: 0.49,
         expectancy_after_costs: -211, stressed: -298, sessions: 120, as_of: '2026-10-21'}}};
-  const past = {...b, event_id: 'pastsl1348', title: 'SIMULATED PAST SL', event_at: isoAgo(2),
+  const past = {...b, event_id: 'pastsl1348', title: 'SIMULATED PAST SL', event_at: isoAgo(2), desk_action: 'WATCH', watch_reason: 'Price is through the stop 80.00: the setup failed',
     payload: {...b.payload, idea_id: 'i-past1348', contract: {...b.payload.contract, tradingsymbol: 'NIFTY26OCT25350CE', display_name: 'NIFTY OCT 25350 CE'}},
     liquidity: {verdict: 'OK', bid: 77, ask: 78, as_of: isoAgo(0.05), lot_size: 65, spread_pct: 1.2, volume_lots: 400, oi_lots: 5200}};
   const watchC = {event_id: 'wc1348', category: 'OPTION_IDEA', status: 'PENDING_APPROVAL', event_at: isoAgo(90), title: 'SIMULATED WATCH',
@@ -336,29 +336,27 @@ async function openLeftColumn(page: Page) {
 }
 const laneRowKeys = (page: Page, lane: string) => page.locator(`[data-testid="desk-list"] section[data-lane="${lane}"] [data-testid="desk-row"]`).evaluateAll(ns => ns.map(n => n.getAttribute('data-key')));
 
-test('desk-left-column: the sections in order, Finished and Take with care folded at the bottom, Take with care holding the thin and held cards', async ({page}) => {
+test('desk-left-column: the sections in order (T-2111), Finished folded at the bottom, Watch only holding the thin and held cards', async ({page}) => {
   await openLeftColumn(page);
-  // T-2009: each section (Options, Stocks (equity)) holds the same lanes in the same order; Take with care is last and folded
+  // T-2009: each section (Options, Stocks (equity)) holds the same lanes in the same order
   for (const asset of ['option', 'stock']) {
     const lanes = page.locator(`[data-testid="desk-list"] [data-asset="${asset}"] > section[data-lane]`);
-    expect(await lanes.evaluateAll(ns => ns.map(n => n.getAttribute('data-lane')))).toEqual(['active', 'decide', 'entry', 'watch', 'done', 'care']);
+    expect(await lanes.evaluateAll(ns => ns.map(n => n.getAttribute('data-lane')))).toEqual(['active', 'decide', 'watch', 'done']);
     const titles = await lanes.evaluateAll(ns => ns.map(n => (n.querySelector('[class*="lanehead"] > span[title]')?.textContent || '')));
-    expect(titles, JSON.stringify(titles)).toEqual(
-      ['My trades', 'Ready to take', 'Waiting for entry price', 'Watch only', 'Finished', 'Take with care']);
-    for (const id of ['done', 'care']) await expect(page.locator(`[data-testid="desk-list"] [data-asset="${asset}"] > section[data-lane="${id}"]`)).toHaveAttribute('data-folded', 'true');
+    expect(titles, JSON.stringify(titles)).toEqual(['My trades', 'Ready to take', 'Watch only', 'Finished']);
+    await expect(page.locator(`[data-testid="desk-list"] [data-asset="${asset}"] > section[data-lane="done"]`)).toHaveAttribute('data-folded', 'true');
   }
-  await page.locator('[data-testid="desk-list"] [data-asset="option"] > section[data-lane="care"] > button[aria-expanded]').click();
-  const care = await laneRowKeys(page, 'care');
-  expect(care).toEqual(expect.arrayContaining(['q:thin1348', 'q:held1348']));
-  for (const lane of ['decide', 'entry']) expect((await laneRowKeys(page, lane)).filter(k => /thin1348|held1348/.test(String(k)))).toEqual([]);
+  const more = page.locator('[data-testid="desk-list"] [data-asset="option"] > section[data-lane="watch"] [data-testid="watch-more"]');
+  if (await more.count() && (await more.getAttribute('aria-expanded')) === 'false') await more.click();
+  expect(await laneRowKeys(page, 'watch')).toEqual(expect.arrayContaining(['q:thin1348', 'q:held1348']));
+  expect((await laneRowKeys(page, 'decide')).filter(k => /thin1348|held1348/.test(String(k)))).toEqual([]);
 });
 
-test('desk-left-column: a card past its stop says PAST SL in red; timed triggers sort before untimed ideas', async ({page}) => {
+test('desk-left-column: a card past its stop says PAST SL in red and is Watch only with that reason', async ({page}) => {
   await openLeftColumn(page);
-  const keys = await laneRowKeys(page, 'decide');
-  expect(keys.indexOf('q:25100')).toBeGreaterThanOrEqual(0);
-  expect(keys.indexOf('q:pastsl1348')).toBeLessThan(keys.indexOf('q:25100'));
-  const past = page.locator('[data-testid="desk-row"][data-key="q:pastsl1348"]');
+  expect(await laneRowKeys(page, 'decide')).toContain('q:25100');
+  const past = page.locator('[data-testid="desk-list"] section[data-lane="watch"] [data-testid="desk-row"][data-key="q:pastsl1348"]');
+  await expect(past.getByTestId('watch-only')).toHaveText('Watch only — do not trade · Price is through the stop 80.00: the setup failed');
   const chipEl = past.locator('[data-field="chip"]', {hasText: 'PAST SL before entry'});
   await expect(chipEl).toHaveAttribute('data-tone', 'crit');
   await expect(page.locator('[data-testid="desk-row"][data-key="q:25100"]')).toContainText(/(WAITING [\d.]+% away|ENTRY REACHED|CHASE [\d.]+% past)/);
@@ -366,8 +364,7 @@ test('desk-left-column: a card past its stop says PAST SL in red; timed triggers
 
 test('desk-left-column: waiting for entry shows the live premium, the event spot with its time and age (never as live), the entry window in the case', async ({page}) => {
   await openLeftColumn(page);
-  const near = page.getByTestId('entry-near');
-  if (await near.count() && (await near.getAttribute('aria-expanded')) === 'false') await near.click();
+  for (const near of await page.getByTestId('watch-more').all()) if ((await near.getAttribute('aria-expanded')) === 'false') await near.click();
   const card = page.locator('[data-testid="desk-row"][data-key="watch:wc1348"]');
   const t = await card.innerText();
   expect(t).toMatch(/premium 41\.50 · ask/);
@@ -408,23 +405,23 @@ test('desk-left-column: plain words — four coloured answers on the card dots a
   expect(await (await caseCard(page, 'money')).innerText()).toMatch(/Lose at the stop\s+−₹1,433 per lot[\s\S]*your cash allows 3 lots/);
 });
 
-test('desk-left-column: Take with care cards show their chip; approving either needs the written reason, said in plain words', async ({page}) => {
+test('desk-left-column (T-2111): the thin and held cards are Watch only with their chip and reason; no Approve, no reason box', async ({page}) => {
   await openLeftColumn(page);
-  await page.locator('[data-testid="desk-list"] [data-asset="option"] > section[data-lane="care"] > button[aria-expanded]').click();   // T-2009: folded by default
-  for (const [key, chipRx, why] of [['q:thin1348', /HARD TO EXIT/, /Approve needs a reason: hard to exit/],
-    ['q:held1348', /BACKTEST SAYS THIS LOSES/, /Approve needs a reason: the backtest says this setup loses money after costs/]] as const) {
-    const row = page.locator(`[data-testid="desk-list"] section[data-lane="care"] [data-testid="desk-row"][data-key="${key}"]`);
+  for (const more of await page.getByTestId('watch-more').all()) if ((await more.getAttribute('aria-expanded')) === 'false') await more.click();
+  for (const [key, chipRx, why] of [['q:thin1348', /HARD TO EXIT/, /Too little volume: 2 lots \(min 100\)/],
+    ['q:held1348', /BACKTEST SAYS THIS LOSES/, /Backtest loses: −₹211\/lot after costs/]] as const) {
+    const row = page.locator(`[data-testid="desk-list"] section[data-lane="watch"] [data-testid="desk-row"][data-key="${key}"]`);
     await expect(row).toContainText(chipRx);
     if (key === 'q:held1348') await expect(row.locator('[data-field="line3"]')).toHaveAttribute('title', /STAGED_BREAKOUT · n 406 · T1 41% vs break-even 49% · expectancy −₹211\/lot after costs \(stressed −₹298\)/);
     await selectNew(page, key);
-    await expect(page.locator('[data-testid="desk-case"] button', {hasText: /write a reason/})).not.toHaveCount(0);
+    await expect(page.locator('[data-testid="desk-case"] button', {hasText: /write a reason|Monitor this idea/})).toHaveCount(0);
     // the old suite read the case's whole text, the cards' details too: open the Decision card's details here
     const dec = await caseCard(page, 'decision');
     if (await dec.locator('[data-card-more]').count()) await dec.locator('[data-card-more]').first().click();
     const text = `${await page.getByTestId('react-desk').textContent()} ${(await page.locator('.ui-drawer[data-open="true"]').allTextContents()).join(' ')}`;
     if (await page.locator('.ui-drawer[data-open="true"]').count()) await page.keyboard.press('Escape');
     expect(text).toMatch(why);
-    expect(text).not.toMatch(/allow_override is off|HELD: not approvable|not approvable/i);
+    expect(text).not.toMatch(/allow_override is off|Approve needs a reason/i);
   }
 });
 
@@ -558,12 +555,12 @@ test('desk-v2 T-863: an approaching idea is ONE waiting row naming the level it 
   try {
     await openNew(page, fx);
     await readyNew(page);
-    const near = page.locator('[data-testid="desk-list"] section[data-lane="entry"] [data-testid="entry-near"]');
+    const near = page.locator('[data-testid="desk-list"] section[data-lane="watch"] [data-testid="watch-more"]');
     for (let i = 0; i < await near.count(); i++) {
       const button = near.nth(i);
       if ((await button.getAttribute('aria-expanded')) === 'false') await button.click();
     }
-    const rows = page.locator('[data-testid="desk-list"] section[data-lane="entry"] [data-testid="desk-row"][data-key*="approach"]');
+    const rows = page.locator('[data-testid="desk-list"] section[data-lane="watch"] [data-testid="desk-row"][data-key*="approach"]');
     await expect(rows).toHaveCount(1);
     await expect(rows).toHaveAttribute('data-key', 'appr:i-approach');
     await expect(rows).toContainText('trigger 1,840.00');
@@ -638,7 +635,7 @@ test('desk-v2 T-1061: an idea with a stored setup score shows it and one bar per
   await openNew(page, fx, {override: u => (u.pathname.endsWith('/api/orchestrator/ideas') && u.searchParams.get('carry') === 'true' ? body : undefined)});
   await readyNew(page);
   let card: import('@playwright/test').Locator | null = null;
-  for (const key of await page.locator('[data-testid="desk-list"] :is(section[data-lane="decide"], section[data-lane="care"], section[data-lane="entry"], section[data-lane="watch"]) [data-testid="desk-row"]').evaluateAll(ns => ns.map(n => n.getAttribute('data-key') || '').slice(0, 12))) {
+  for (const key of await page.locator('[data-testid="desk-list"] :is(section[data-lane="decide"], section[data-lane="watch"]) [data-testid="desk-row"]').evaluateAll(ns => ns.map(n => n.getAttribute('data-key') || '').slice(0, 12))) {
     await selectNew(page, key);
     if (await page.locator('[data-testid="react-desk"] article.ui-card[data-card="score"], [data-testid="react-desk"] .ui-card-more').count()) {
       const c = await caseCard(page, 'score');

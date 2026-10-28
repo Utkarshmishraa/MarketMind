@@ -42,6 +42,7 @@ export const SYSTEM_KEYS = {
   signalEngine: ['orchestrator', '/api/orchestrator/signal-engine'],
   alertCap: ['orchestrator', ALERT_CAP_PATH],
   storage: ['orchestrator', '/api/operations/storage'],
+  dataCollection: ['orchestrator', '/api/operations/data-collection'],
 } as const;
 
 const orch = (path: string, timeoutMs = 8000) => getJson(`${orchestratorBaseUrl()}${path}`, timeoutMs);
@@ -83,6 +84,9 @@ export const useSettingsView = (o?: ReadOptions) => useQuery<Json>({queryKey: SY
 /** T-1516 System › Storage: every data store's size, days held, growth, retention, the copies and disk headroom
  *  (GET /api/operations/storage; the service caches it for 60 s, the sizes are measured by the host every 6 h). */
 export const useStorage = (o: ReadOptions = {pollMs: 60_000}) => useQuery<Json>({queryKey: SYSTEM_KEYS.storage, queryFn: () => orch('/api/operations/storage', 10_000), ...opts(o)});
+/** T-2124 System › Health "Data collection": per dataset sessions held, gaps in the last 20 sessions, today's ticks
+ *  (GET /api/operations/data-collection; the service caches it for 60 s). */
+export const useDataCollection = (o: ReadOptions = {pollMs: 60_000}) => useQuery<Json>({queryKey: SYSTEM_KEYS.dataCollection, queryFn: () => orch('/api/operations/data-collection', 10_000), ...opts(o)});
 
 /** {data, error, at, loading, reload}: the read shape the session and settings models take (null data, '' error). */
 export interface Read<T = Json> { data: T | null; error: string; at: number | null; loading: boolean; reload: () => Promise<unknown> }

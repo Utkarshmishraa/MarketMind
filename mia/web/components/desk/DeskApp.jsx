@@ -51,7 +51,7 @@ function RowButtons({rows, empty, extra, onSelect}) {
 function kpiDetail(k, desk, reads, now, onSelect) {
   const lane = id => desk.lanes.find(l => l.id === id) || {rows: [], total: 0};
   if (k.id === 'open') return <RowButtons rows={lane('active').rows} empty={M.laneEmpty('active')} onSelect={onSelect} />;
-  if (k.id === 'waiting') return <RowButtons rows={lane('entry').rows} empty={M.laneEmpty('entry')} extra={r => r.dist || r.chip?.text || ''} onSelect={onSelect} />;
+  if (k.id === 'watch') return <RowButtons rows={lane('watch').rows} empty={M.laneEmpty('watch')} extra={r => r.desk?.reason || r.chip?.text || ''} onSelect={onSelect} />;
   if (k.id === 'decide') {
     const d = M.dayLine(desk, reads.monitor), s = reads.monitor?.alert_stats;
     return <div><RowButtons rows={lane('decide').rows} empty={M.laneEmpty('decide')} onSelect={onSelect} /><h3>Today</h3><p className={styles.notice}>{d.text}</p>

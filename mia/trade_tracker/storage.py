@@ -71,6 +71,8 @@ class TradeRepository:
                 );
                 CREATE INDEX IF NOT EXISTS idx_pt_created
                     ON paper_trades(created_at DESC);
+                -- T-2125: a setup's events (risk-limit pass, record_event) scanned every lifecycle event
+                CREATE INDEX IF NOT EXISTS idx_lifecycle_trade ON lifecycle_events(trade_id);
                 CREATE TABLE IF NOT EXISTS equity_setups (
                     idea_id TEXT PRIMARY KEY,
                     symbol TEXT NOT NULL,
@@ -97,6 +99,8 @@ class TradeRepository:
                               ("last_error", "TEXT"), ("last_attempt_at", "TEXT")):
                 if name not in columns:
                     conn.execute(f"ALTER TABLE notification_outbox ADD COLUMN {name} {ddl}")
+            # T-2125: pending_notifications (every delivery pass) scanned the whole outbox once nothing was pending
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_outbox_pending ON notification_outbox(delivered, outcome)")
 
     def accept_equity_idea(self, idea: "EquityIdea") -> bool:
         """Idempotent insert; returns True when first accepted, False if already known."""

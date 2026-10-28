@@ -500,6 +500,8 @@ def create_app(
     app.include_router(build_batch_health_router(ban_list_store, operations, idea_store))
     from orchestrator.storage_view import build_router as build_storage_router   # T-1516 System > Storage, read-only
     app.include_router(build_storage_router())
+    from orchestrator.data_collection import build_router as build_data_collection_router   # T-2124 System data collection, read-only
+    app.include_router(build_data_collection_router())
     from orchestrator.market_context import router as market_context_router   # R-089 / T-314: Insight analytics, information only
     app.include_router(market_context_router())
     from orchestrator.option_guide_router import build_router as option_guide_router; app.include_router(option_guide_router(config.insight_data_url))   # R-092 / T-316: information-only option guide

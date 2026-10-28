@@ -1,0 +1,80 @@
+"""T-2125 index audit, ideas store (decisions database). The store's own initialize() builds the schema; the reads are
+captured from the real methods (sqlite3 trace, parameters expanded) where they can run on an empty store, and copied
+from store.py where they need a saved idea. Measured on a 10,000-idea / 50,000-event test copy (best of 7, /dev/shm):
+
+  /ideas newest page (no session)        5.37 ms SCAN ideas + TEMP B-TREE  -> walk of ideas_entry under LIMIT
+  /ideas?session page                    0.33 ms SCAN ideas + TEMP B-TREE  -> SEARCH ideas_session_symbol
+  save-time sibling check / arbiter      0.36 ms SCAN ideas (per saved idea) -> SEARCH ideas_session_symbol
+  outcomes(session)                      0.47 ms SCAN idea_outcomes + TEMP B-TREE -> SEARCH idea_outcomes_session
+"""
+from __future__ import annotations
+
+import sqlite3
+
+import pytest
+
+from orchestrator.ideas.store import IdeaStore
+
+DAY = "2026-10-28"
+
+
+def _plan(conn: sqlite3.Connection, sql: str, args=()) -> str:
+    return " | ".join(str(r[-1]) for r in conn.execute("EXPLAIN QUERY PLAN " + sql, args))
+
+
+@pytest.fixture()
+def store(tmp_path):
+    s = IdeaStore(tmp_path / "ideas.sqlite3", "REPLAY")
+    s.initialize()
+    return s
+
+
+def _captured(monkeypatch, call, prefix: str) -> list[str]:
+    seen: list[str] = []
+    real = sqlite3.connect
+
+    def connect(*args, **kwargs):
+        conn = real(*args, **kwargs)
+        conn.set_trace_callback(seen.append)
+        return conn
+
+    monkeypatch.setattr(sqlite3, "connect", connect)
+    call()
+    monkeypatch.setattr(sqlite3, "connect", real)
+    found = [s for s in seen if s.lstrip().startswith(prefix)]
+    assert found, f"no statement starting {prefix!r} in {seen}"
+    return found
+
+
+def test_the_ideas_list_reads_by_session_and_entry_time_through_an_index(store, monkeypatch):
+    by_day = _captured(monkeypatch, lambda: store.ideas(session=DAY, limit=50), "SELECT payload_json FROM ideas")
+    newest = _captured(monkeypatch, lambda: store.ideas(limit=50), "SELECT payload_json FROM ideas")
+    conn = sqlite3.connect(store.database_path)
+    day_plan, newest_plan = _plan(conn, by_day[0]), _plan(conn, newest[0])
+    conn.close()
+    assert "SCAN ideas" not in day_plan and "ideas_session_symbol" in day_plan, day_plan
+    assert "ideas_entry" in newest_plan, newest_plan   # an ordered walk of the index under LIMIT, never a table scan
+    assert "USE TEMP B-TREE FOR ORDER BY" not in newest_plan, newest_plan
+
+
+def test_per_session_symbol_reads_on_save_use_the_session_index(store):
+    conn = sqlite3.connect(store.database_path)
+    siblings = _plan(conn, "SELECT idea_id, payload_json FROM ideas WHERE mode=? AND opened_session=? AND symbol=? AND kind=?"
+                           " AND side=? AND idea_id<>? AND status IN (?,?)",
+                     ("LIVE", DAY, "INFY", "OPTION", "LONG", "x", "EXPIRED", "STOP_HIT"))   # store.py same-symbol siblings
+    arbiter = _plan(conn, "SELECT idea_id, kind, side, status, payload_json FROM ideas WHERE mode=? AND opened_session=?"
+                          " AND symbol=? AND idea_id<>? AND status IN (?,?)", ("LIVE", DAY, "INFY", "x", "ACTIVE", "NEW"))
+    quiet = _plan(conn, "SELECT idea_id, family, entry_at FROM ideas WHERE mode=? AND opened_session=?", ("LIVE", DAY))
+    conn.close()
+    for plan in (siblings, arbiter, quiet):
+        assert "SCAN ideas" not in plan and "ideas_session_symbol" in plan, plan
+
+
+def test_staged_approaching_and_outcomes_of_a_session_use_an_index(store, monkeypatch):
+    staged = _captured(monkeypatch, lambda: store.staged_approaching(DAY), "SELECT i.idea_id")
+    outcomes = _captured(monkeypatch, lambda: store.outcomes(session=DAY), "SELECT * FROM idea_outcomes")
+    conn = sqlite3.connect(store.database_path)
+    staged_plan, outcome_plan = _plan(conn, staged[0]), _plan(conn, outcomes[0])
+    conn.close()
+    assert "SCAN i" not in staged_plan.split(" | ")[0] and "ideas_session_symbol" in staged_plan, staged_plan
+    assert "idea_outcomes_session" in outcome_plan and "TEMP B-TREE" not in outcome_plan, outcome_plan

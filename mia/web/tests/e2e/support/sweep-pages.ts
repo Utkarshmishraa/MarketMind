@@ -46,6 +46,16 @@ const FAMILIES = {state: 'OK', config_version: 'e19781d65813', run: {run_id: 'r1
 const PAPER = (kind: string) => ({status: 'OK', kind, live_rows: 198, min_n: 30, freshness: {stale: false}, sessions: ['2026-10-21', '2026-10-22'], runs: [{built_at: iso(3600_000)}],
   cells: [{family: kind === 'LIVE' ? 'STAGED_BREAKOUT' : 'REPLAY_BREAKOUT', rule_version: 'r3', gate_verdict: 'PASS', split: kind === 'LIVE' ? 'HOLDOUT' : 'REPLAY', status: 'INSUFFICIENT_SAMPLE', n: 3, hits: 2, min_n: 30}]});
 
+// T-2124: GET /api/operations/data-collection in the service's shape (fixture: off-market, one gap, a stale layer)
+const DATA_COLLECTION = {schema: 'mm.data_collection.v1', computed_at: iso(20_000), phase: 'closed', phase_text: 'Market closed: the last good data',
+  level: 'act', headline: 'Act now: INDIA VIX (daily)', window: {sessions: 20, from: '2026-09-29', to: '2026-10-22', history_to: '2026-10-22'},
+  datasets: [
+    {id: 'ticks', label: 'Ticks (tick tape)', kind: 'live', sessions: 6, count_basis: 'held', first_session: '2026-10-15', newest_session: '2026-10-22', gaps: ['2026-10-21'], word: '1 gap', tone: 'check', text: 'missing Wed 21 Oct in the last 6 sessions'},
+    {id: 'stock_day', label: 'Stock daily bars', kind: 'history', sessions: 2470, count_basis: 'span', first_session: '2016-10-18', newest_session: '2026-10-22', gaps: [], word: 'Healthy', tone: 'ok', text: 'every one of the last 20 sessions held'},
+    {id: 'vix_day', label: 'INDIA VIX (daily)', kind: 'history', sessions: 2469, count_basis: 'span', first_session: '2016-10-18', newest_session: '2026-10-21', gaps: [], word: 'Stale', tone: 'act', text: 'newest session Wed 21 Oct; 1 session not collected yet'}],
+  ticks: {state: 'last_good', session: '2026-10-22', label: 'today', accepted: 812345, rejected: 7, reasons: [{text: 'price missing or not above zero', count: 5}]},
+  record: {written_at: iso(3600_000), error: null}, read_only: true};
+
 export async function mockSystem(page: Page) {
   await mockShell(page);
   await page.route('**/api/operations/board', r => r.fulfill(json({...BOARD_AI_ON, computed_at: iso(5_000)})));
@@ -55,6 +65,7 @@ export async function mockSystem(page: Page) {
   await page.route('**/system/links', r => r.fulfill(json({items: [{name: 'Orchestrator', status: 'UP', ms: 12}], observed_at: iso(20_000)})));
   await page.route('**/api/orchestrator/strategy-register*', r => r.fulfill(json(REGISTER)));
   await page.route('**/api/operations/storage', r => r.fulfill(json(STORAGE)));   // T-1516: the service's real answer (fixture)
+  await page.route('**/api/operations/data-collection', r => r.fulfill(json(DATA_COLLECTION)));   // T-2124 (fixture)
   await page.route('**/ai/model', r => r.fulfill(json({state: 'loaded', checked_at: iso(30_000), models: [{name: 'qwen2.5:7b-instruct'}]})));
   await page.route('**/api/orchestrator/settings-overview', r => r.fulfill(json({generated_at: iso(1000), settings: [
     {key: 'engine.mode', label: 'Signal engine mode', value: 'observe', group: 'Safety'},

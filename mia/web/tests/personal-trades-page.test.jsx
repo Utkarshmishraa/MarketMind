@@ -108,7 +108,10 @@ const RISK_DAY_NO_STOP = {
 };
 const RISK_DAY_OK = { ...RISK_DAY_NO_STOP, realised_net: -331.96, open_risk: 1794, used: 2125.96, used_pct: null, unavailable: { daily_budget: 'removed (T-882): no personal rule' },
   legs: [{ name: 'A', pnl_at_stop: -1794 }] };
-const DAY = { realised: -211.25, closed_gross: -211.25, costs: 120.71, unrealised: 356.75, open_legs: 3, entries_today: 5, minutes_since_last_loss: 113 };
+const DAY = { realised: -211.25, closed_gross: -211.25, costs: 120.71, unrealised: 356.75, open_legs: 3, entries_today: 5, minutes_since_last_loss: 113,
+  // T-2113: the Tracker's one day net (closed + open at the latest price - charges paid today)
+  day_net: { value: -331.96, realised: -211.25, unrealised: 356.75, charges: 477.46, charges_closed: 120.71, charges_open: 356.75, legs: 5, open_legs: 3,
+    state: 'LIVE', stale: false, as_of: '2026-10-28T09:30:00+00:00', label: 'live', source: 'Trade Tracker fills' } };
 
 describe('config is read from MIA, not hard-coded', () => {
   it('plan exit, reminder, MIS square-off, entry window and the NSE holiday calendar', () => {
@@ -203,7 +206,7 @@ describe('partial exits', () => {
     expect(strip.charges.value).toBeNull();
     expect(strip.realised.sub).toBe('No trades closed today');
     // T-1402: the KPI says it once, in words (never ₹0, never "not available"); gross and charges sit in its drawer
-    const kpis = tradesKpis({day: {...DAY, trades: 0}, strip, lanes, ctx: ctxFor({strip})});
+    const kpis = tradesKpis({day: {...DAY, trades: 0, day_net: {...DAY.day_net, value: 0, legs: 0}}, strip, lanes, ctx: ctxFor({strip})});
     expect(kpis[0]).toMatchObject({id: 'net', value: 'No trades'});
     const html = renderToStaticMarkup(<PersonalTradesView kpis={kpis} lanes={lanes} range={{from: '2026-09-08', to: D}} selectedId={null}
       viewed={new Set()} errors={{}} strip={strip} ctx={ctxFor({strip})} />);
@@ -213,7 +216,7 @@ describe('partial exits', () => {
     const lanes = buildLanes({positions: {items: []}, trades: {items: []}, now: NOW});
     const strip = {...stripFigures({day: DAY, positions: [], riskDay: null, now: NOW})};
     for (const v of [1924, -1924]) {
-      const net = tradesKpis({day: {...DAY, trades: 2}, strip: {...strip, realised: {value: v}}, lanes, ctx: ctxFor({strip})}).find(k => k.id === 'net');
+      const net = tradesKpis({day: {...DAY, trades: 2, day_net: {...DAY.day_net, value: v}}, strip, lanes, ctx: ctxFor({strip})}).find(k => k.id === 'net');
       const dash = dashboardKpis({yourDay: {net: v, trades: 2, wins: 1}}).find(k => k.id === 'day');
       expect(net.value).toBe(v > 0 ? '+₹1,924' : '−₹1,924');
       expect(net.value).toBe(dash.value);

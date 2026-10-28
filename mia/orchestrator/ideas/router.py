@@ -453,7 +453,8 @@ def desk_view(result: dict) -> dict:
 # alerts read (mia/web/components/alerts-global/model.js evaluate / criticalAlertKeys / bannerItems, useGlobalAlerts.js,
 # through the Desk's alerts-fx.js classify / plan / newIdeaIds / newIdeaSound), so the shell runs the same rules on it.
 ALERTS_VIEW_ALERT_KEYS = ("event_id", "alert_key", "event_type", "tier", "category", "event_at", "position_id",
-                          "idea_id", "name", "tradingsymbol", "symbol", "title")
+                          "idea_id", "name", "tradingsymbol", "symbol", "title",
+                          "service")   # T-2126: a watchdog service alert's compact block (alerts/ops_facts.VIEW_KEYS)
 ALERTS_VIEW_DERIVED_KEYS = ("alert_key", "kind", "event_type", "position_id", "title", "tradingsymbol")
 ALERTS_VIEW_DERIVED_DETAIL = ("quote_age_seconds", "level")
 # position_id / key / name / tradingsymbol / link.idea_id: alert to position match; current_stop / stop / ltp: the banner
@@ -464,7 +465,9 @@ ALERTS_VIEW_ACTIVE_KEYS = ("position_id", "key", "name", "tradingsymbol", "curre
 TRAIL_EVENT_TYPES = ("STOP_TRAILED", "TRAIL_MOVED", "STOP_TO_COST")   # alerts-fx trailHistory (T-1115 banner detail)
 TRAIL_EVENT_KEYS = ("event_type", "type", "kind", "event_at", "at", "created_at")
 TRAIL_STOP_KEYS = ("previous_stop", "old_stop", "from", "new_stop", "current_stop", "stop", "to")
-ALERTS_VIEW_QUEUE_KEYS = ("event_id", "status", "test", "category", "event_type", "tradingsymbol", "side", "symbol")
+# T-2111: desk_action / ready_alert_key: the shell chimes only a TAKE row whose READY_TO_TAKE alert the server raised
+ALERTS_VIEW_QUEUE_KEYS = ("event_id", "status", "test", "category", "event_type", "tradingsymbol", "side", "symbol",
+                          "desk_action", "ready_alert_key")
 ALERTS_VIEW_PAYLOAD_KEYS = ("event_type", "option_type", "side", "underlying", "symbol")
 ALERTS_VIEW_CONTRACT_KEYS = ("tradingsymbol", "option_type", "underlying")
 

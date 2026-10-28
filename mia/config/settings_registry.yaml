@@ -6830,6 +6830,12 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/backtest_freshness.py, class: OPERATIONS, names: ["_CACHE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/data_collection.py, class: OPERATIONS, names: ["_TTL_SECONDS", "_ENGINE_TIMEOUT_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/data_collection.py, class: DISPLAY, names: ["WINDOW_SESSIONS"],
+     reason: "T-2124: how many recent trading sessions System > Data collection checks for gaps (owner 28 Oct: the last 20); no trading value"}
+  - {file: mia/replay_lab/backtest/coverage.py, class: DISPLAY, names: ["RECENT_SESSIONS"],
+     reason: "T-2124: sessions per layer the data coverage record keeps (the 20-session gap window plus one); no trading value"}
   - {file: mia/orchestrator/backtest_version_watch.py, class: OPERATIONS, names: ["_CACHE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/ban_list.py, class: OPERATIONS, names: ["MAX_SYMBOLS"],

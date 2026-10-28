@@ -100,8 +100,9 @@ export function dashboardKpis(view) {
     {id: 'range', label: 'NIFTY range today', ...range, asOf: indexAsOf, staleAfterS: stale, closed,
       help: 'How far NIFTY 50 has travelled today: high minus low, in points. A range, not the price (the price is in the Market panel).',
       source: 'market/indices indices[NIFTY].high - low'},
-    {id: 'day', label: 'My day, net', ...myDay, asOf: view.monitorAsOf || null, staleAfterS: 120, help: WHY.day,
-      source: 'Trade Tracker day (monitor closed_today net_today contract, after charges) · trades · wins'},
+    // T-2113: the tile's age is the day net's own as-of (its oldest price), closed / STALE as the Tracker says
+    {id: 'day', label: 'My day, net', ...myDay, staleAfterS: 120, ...(day.dayNet?.age || {asOf: view.monitorAsOf || null}), help: WHY.day,
+      source: `Trade Tracker day_net (monitor closed_today.day): ${day.dayNet?.source || 'realised + open P&L - charges paid today'}`},
     {id: 'news', label: 'News on your stocks', ...newsKpi, asOf: news.asOf || null, staleAfterS: 900,
       help: 'Stories in the news feed that name a stock you hold or an idea waiting on the Desk (the feed links a story to a stock when the story names it).',
       source: 'News feed: stories that name your symbols (Desk monitor, active and queued)'},

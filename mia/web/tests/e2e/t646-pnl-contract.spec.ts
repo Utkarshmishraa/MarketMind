@@ -17,9 +17,10 @@ const leg = {
   r_gross: 1.5, r_net: 1.28, r_multiple: 1.5, costs_reason: null, outcome: 'T1_BEFORE_STOP',
   levels_at_entry: {stop: 90, targets: [120]}, events: [],
 };
-const positions = {as_of: asOf, items: [leg], day: {trades: 1, closed_net: 680, closed_gross: 900, costs: 220, unrealised: 0, open_legs: 0}, sync: {market: 'OPEN', last_ok_sync_at: asOf}};
+const dayNet = {value: 680, realised: 900, unrealised: 0, charges: 220, legs: 1, open_legs: 0, state: 'LIVE', stale: false, as_of: asOf, label: 'live'};   // T-2113
+const positions = {as_of: asOf, items: [leg], day: {trades: 1, closed_net: 680, closed_gross: 900, costs: 220, unrealised: 0, open_legs: 0, day_net: dayNet}, sync: {market: 'OPEN', last_ok_sync_at: asOf}};
 const monitor = {as_of: asOf, counts: {queue: 0, active: 0}, queue: {items: []}, alerts: [], active: [],
-  closed_today: {day: {trades: 1, closed_net: 680, closed_gross: 900, costs: 220, unrealised: 0, open_legs: 0}, items: [leg]}};
+  closed_today: {day: {trades: 1, closed_net: 680, closed_gross: 900, costs: 220, unrealised: 0, open_legs: 0, day_net: dayNet}, items: [leg]}};
 
 async function mockBackends(page: Page) {
   await page.clock.setFixedTime(new Date(asOf));

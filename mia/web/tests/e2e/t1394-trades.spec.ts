@@ -38,7 +38,7 @@ for (const [w, h, bp] of SIZES) {
       if (k.state === 'fresh') { expect(k.age, `${k.id} age`).toBe(''); expect(k.title, `${k.id} exact time`).toMatch(/updated \d\d:\d\d:\d\d/); }
       else expect(k.age, `${k.id} age`).toMatch(/^STALE · \d+ (min|h|d)$|^Closed · \d\d:\d\d$/);
     }
-    expect(kpis.find(k => k.id === 'net')!.value).toBe('−₹6,939');
+    expect(kpis.find(k => k.id === 'net')!.value).toBe('−₹7,159');   // T-2113: closed + open - charges
     expect(kpis.find(k => k.id === 'wonlost')!.value).toBe('1 / 1trades');
     const wonChange = page.locator('[data-kpi="wonlost"] .ui-kpi-change');
     await expect(wonChange).toHaveText('50 % won');
@@ -103,7 +103,7 @@ test('T-1402 KPIs open the drawer with their basis: Net today shows gross, charg
   await page.locator('[data-kpi="net"]').click();
   const drawer = page.locator('.ui-drawer[data-open="true"]');
   await expect(drawer).toHaveAttribute('data-drawer', 'kpi:net');
-  await expect(drawer.getByTestId('net-today-detail')).toContainText('Charges today: Rs 139');
+  await expect(drawer.getByTestId('net-today-detail')).toContainText('Charges paid today: Rs 139');
   await expect(drawer.getByTestId('charges-breakdown')).toContainText('brokerage');
   await page.keyboard.press('Escape');
   await expect(page.locator('.ui-drawer[data-open="true"]')).toHaveCount(0);

@@ -96,6 +96,11 @@ class Inbox:
             conn.execute("CREATE INDEX IF NOT EXISTS inbox_status ON notification_inbox(status, received_at)")
             # the alert-service backfill reads WHERE received_at >= ? ORDER BY received_at without a status
             conn.execute("CREATE INDEX IF NOT EXISTS inbox_received ON notification_inbox(received_at)")
+            # T-2125: items() / select() order by event time (else arrival); without these every read sorted the
+            # status's rows (or the whole inbox for the unfiltered newest page) in a temp b-tree
+            conn.execute("CREATE INDEX IF NOT EXISTS inbox_status_time ON notification_inbox"
+                         "(status, COALESCE(event_at, received_at))")
+            conn.execute("CREATE INDEX IF NOT EXISTS inbox_time ON notification_inbox(COALESCE(event_at, received_at))")
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(notification_inbox)")}
             if "segment" not in columns:
                 conn.execute("ALTER TABLE notification_inbox ADD COLUMN segment TEXT")

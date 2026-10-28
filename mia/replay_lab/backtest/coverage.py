@@ -12,7 +12,10 @@ cache) and records, per layer:
 - ``partial``: series whose newest session has fewer bars than their own previous session (23 Oct: NIFTY 1-minute
   360 bars, 09:15-15:14, after 375 on 22 Oct: the evening cache keeps index minutes only to 15:14);
 - ``sources``: per store (``backtest`` = the night Kite fetch, ``universe`` / ``minute_history`` = the evening Kite
-  jobs) the newest session and how many series it gave.
+  jobs) the newest session and how many series it gave;
+- T-2124 (System > Data collection): ``recent_sessions`` (how many series hold each of the layer's newest 21 sessions,
+  so a session missing within the last 20 trading sessions is found) and ``first_session`` (the oldest session any
+  file of the layer holds, from the head of each file).
 
 Layers: index daily / 5-minute / 1-minute (fetch.index_symbols), INDIA VIX daily (fetch.vix_symbol), stock daily /
 5-minute / 15-minute (the EQUITY layer's bars, built from 5-minute plus resampled 1-minute: engine.equity_bars), and
@@ -25,6 +28,7 @@ nothing is fetched, no Kite call. The record is written next to the statistics w
 """
 from __future__ import annotations
 
+import gzip
 import json
 import re
 from datetime import date, datetime, timezone
@@ -94,33 +98,74 @@ def _store(path: Path, root: Path, own: Path) -> tuple[str, str]:
         return path.parent.name, KITE_REPLAY_CACHE
 
 
-def series_sessions(cache: Cache, kind: str, symbol: str) -> dict[str, list[tuple[str, int]]]:
-    """Per store: the last two sessions (and bars) of one series, from every file ``Cache.candles`` merges."""
-    out: dict[str, list[tuple[str, int]]] = {}
+def _series_files(cache: Cache, kind: str, symbol: str) -> tuple[list[Path], list[Path]]:
+    """(plain cache files, the backtest's yearly partitions oldest first) of one series."""
     files = [p for p in cache.existing_paths(kind, symbol) if p.is_file()]
     legacy = cache.own / kind / f"{file_name(symbol)}.json"
     if legacy.is_file():
         files.append(legacy)
-    parts = sorted(cache.partition_dir(kind, symbol).glob("*.json.gz"), reverse=True)
+    return files, sorted(cache.partition_dir(kind, symbol).glob("*.json.gz"))
+
+
+def series_sessions(cache: Cache, kind: str, symbol: str, keep: int = 2) -> dict[str, list[tuple[str, int]]]:
+    """Per store: the last ``keep`` sessions (and bars) of one series, from every file ``Cache.candles`` merges."""
+    out: dict[str, list[tuple[str, int]]] = {}
+    files, parts = _series_files(cache, kind, symbol)
     for path in files:
-        _merge(out, _store(path, cache.root, cache.own)[0], tail_sessions(path))
+        _merge(out, _store(path, cache.root, cache.own)[0], tail_sessions(path, keep), keep)
     got: list[tuple[str, int]] = []
-    for path in parts:   # newest year first; one more when the newest year holds a single session
-        got += tail_sessions(path)
-        if len({d for d, _ in got}) >= 2:
+    for path in reversed(parts):   # newest year first; older years while the newer ones hold fewer than ``keep``
+        got += tail_sessions(path, keep)
+        if len({d for d, _ in got}) >= keep:
             break
     if got:
-        _merge(out, "backtest", got)
+        _merge(out, "backtest", got, keep)
     return out
 
 
-def _merge(out: dict, store: str, sessions: list[tuple[str, int]]) -> None:
+def _head_session(path: Path) -> str | None:
+    """The first session of a cache file (candles are stored in time order): its first 4 KB, at most 64 KB when a
+    header comes first."""
+    try:
+        with (gzip.open(path, "rb") if path.suffix == ".gz" else open(path, "rb")) as handle:
+            head = handle.read(1 << 12)
+            found = _SESSION.search(head)
+            if found is None:
+                head += handle.read((1 << 16) - len(head))
+                found = _SESSION.search(head)
+    except (OSError, EOFError):
+        return None
+    return found.group(1).decode() if found else None
+
+
+def series_first(cache: Cache, kind: str, symbol: str) -> str | None:
+    """T-2124: the oldest session any file of one series holds (the head of each plain file and the oldest partition)."""
+    files, parts = _series_files(cache, kind, symbol)
+    firsts = [d for d in (_head_session(p) for p in files + parts[:1]) if d]
+    return min(firsts) if firsts else None
+
+
+def _merge(out: dict, store: str, sessions: list[tuple[str, int]], keep: int = 2) -> None:
     if not sessions:
         return
     have = dict(out.get(store) or [])
     for day, bars in sessions:
         have[day] = max(bars, have.get(day, 0))
-    out[store] = sorted(have.items(), reverse=True)[:2]
+    out[store] = sorted(have.items(), reverse=True)[:keep]
+
+
+# T-2124 (System > Data collection): per layer, how many of its series hold each of the newest sessions, so a missing
+# session within the last 20 trading sessions is found from the record; one more than 20 so the window's oldest is whole
+RECENT_SESSIONS = 21
+
+
+def _recent(per_series: dict[str, dict[str, list[tuple[str, int]]]]) -> dict[str, int]:
+    """{session: how many series hold it} over the layer's newest RECENT_SESSIONS sessions (any store counts)."""
+    counts: dict[str, int] = {}
+    for per_store in per_series.values():
+        for day in {d for sessions in per_store.values() for d, _ in sessions}:
+            counts[day] = counts.get(day, 0) + 1
+    return dict(sorted(counts.items(), reverse=True)[:RECENT_SESSIONS])
 
 
 def _summary(per_store: dict[str, list[tuple[str, int]]]) -> dict | None:
@@ -230,12 +275,16 @@ def _options_layer(cache: Cache) -> dict:
     """Option prices: the session the backtest's own strike ladder holds (the option layer's main data); the other
     stores (the evening idea contracts) are listed as sources with their own newest session."""
     stores: dict[str, dict] = {}
+    held: dict[str, dict[str, list[tuple[str, int]]]] = {}   # T-2124: per contract file, its newest sessions
+    heads: list[str] = []
     for store, paths in _option_files(cache).items():
         newest: dict[str, int] = {}
         for path in paths:
-            sessions = tail_sessions(path, keep=1)
+            sessions = tail_sessions(path, keep=RECENT_SESSIONS)
             if sessions:
                 newest[sessions[0][0]] = newest.get(sessions[0][0], 0) + 1
+                held[f"{store}/{path.name}"] = {store: sessions}
+                heads += [d for d in (_head_session(path),) if d]
         if newest:
             top = max(newest)
             stores[store] = {"source": KITE_HISTORICAL if store == "backtest" else KITE_REPLAY_CACHE,
@@ -248,7 +297,7 @@ def _options_layer(cache: Cache) -> dict:
             "newest_session": newest_all, "as_of_session": as_of,
             "at_newest": sum(s["at_newest"] for s in stores.values() if s["newest_session"] == newest_all),
             "behind": {"count": 0, "names": []}, "missing": [], "partial": {"count": 0, "series": []},
-            "sources": stores}
+            "sources": stores, "recent_sessions": _recent(held), "first_session": min(heads) if heads else None}
 
 
 def build(root: Path, config: dict, now: datetime | None = None) -> dict:
@@ -260,11 +309,13 @@ def build(root: Path, config: dict, now: datetime | None = None) -> dict:
     underlyings = cache.underlyings()
     group = lambda s: "vix" if s == vix else "index" if s in indices else "stock"   # noqa: E731
     per_kind: dict[str, dict[str, dict]] = {}
+    firsts: dict[str, dict[str, str | None]] = {}
     for kind in ("day", "5minute", "minute"):
         pairs = kind_symbols(Path(root), config, kind, underlyings)
-        per_kind[kind] = {s: series_sessions(cache, kind, s) for s, _ in pairs}
+        per_kind[kind] = {s: series_sessions(cache, kind, s, RECENT_SESSIONS) for s, _ in pairs}
+        firsts[kind] = {s: series_first(cache, kind, s) for s, _ in pairs}
     # the EQUITY layer also resamples 1-minute bars of stocks the 1-minute fetch covers (F&O stocks)
-    stock_minutes = {s: series_sessions(cache, "minute", s) for s in per_kind["5minute"]
+    stock_minutes = {s: series_sessions(cache, "minute", s, RECENT_SESSIONS) for s in per_kind["5minute"]
                      if group(s) == "stock" and s not in per_kind["minute"]}
     stock_minutes.update({s: v for s, v in per_kind["minute"].items() if group(s) == "stock"})
     layers: dict[str, dict] = {}
@@ -284,6 +335,8 @@ def build(root: Path, config: dict, now: datetime | None = None) -> dict:
         summaries = {s: _summary(v) for s, v in series.items()}
         stores = _store_totals(series)
         layers[name] = _layer(label, interval, rule, summaries, stores)
+        heads = [d for d in (firsts["5minute" if interval == "15minute" else interval].get(s) for s in series) if d]
+        layers[name].update(recent_sessions=_recent(series), first_session=min(heads) if heads else None)
     sessions = [v["newest_session"] for v in layers.values() if v["newest_session"]]
     held = [v["as_of_session"] for v in layers.values() if v["as_of_session"]]
     return {"generated_at": (now or datetime.now(timezone.utc)).isoformat(), "data_root": str(root),

@@ -40,7 +40,7 @@
       //   coins    | TARGET_HIT (TARGET_n_HIT, TARGET_REACHED), TRAIL_PROFIT (TRAIL_MOVED,       | time to book / exit as
       //            | STOP_TRAILED, STOP_TO_COST), PLAN_EXIT_NEAR, PLAN_EXIT_REACHED, an idea's   | planned
       //            | TIME_EXIT / EXPIRY_EXIT (T-905)                                          |
-      //   chime    | a NEW idea / ACTIVATED entry waiting for approval (stock and F&O); an       | a decision is waiting /
+      //   chime    | a card that became Ready to take (T-2111: server desk_action TAKE); an     | a decision is waiting /
       //            | APPROACHING notice (staged row nearing its level, user 9 Oct 2026)         | check this row now
       //   (others) | TARGET_APPROACHING rise, QUOTE_STALE consider; INFO events stay silent     |
       // Several sounds inside COALESCE_MS: a lower or equal priority one is skipped (siren > coins > chime); a higher one
@@ -323,24 +323,17 @@
     state.until = now + windowMs; state.prio = prio;
     return true;
   }
-  // New ideas waiting for approval (monitor.queue.items: PENDING_APPROVAL entries; risk-gate BLOCKED and backtest HELD
-  // rows are listed separately and never chime). The first payload only primes `seen` (a reload never chimes). Pure.
-  // Owner 22 Oct ~15:15 (reverses T-1334's chime): "lets skip hard to exit trades as those are risky": a gate BLOCK row
-  // never chimes, a thin-only (hard to exit) card included; the server lists those in queue.hard_to_exit, not in items.
-  // A card whose live quote is NO_QUOTE is not chimed yet and not marked seen: it chimes once a quote judges it (fail
-  // closed for sound; a new contract's first read is often still being fetched).
-  const IDEA_ENTRY = /^(IDEA|NEW_IDEA|ACTIVATED)$/;
+  // T-2111 (owner 28 Oct: "a new card is never an instruction"): the chime is for a card that BECAME Ready to take, never
+  // for a new card. The server decides (orchestrator/ideas/desk_action.py: desk_action TAKE only when every check passes)
+  // and its one alert service records the transition once per idea and session (READY_TO_TAKE, ready_alert_key). This
+  // only plays it: a row chimes once per alert key, a reload never chimes (the first payload primes), and a row without
+  // the server's key (a GET built before the worker pass reported it) waits for it. Pure.
   function newIdeaIds(items, state) {
     const list = Array.isArray(items) ? items : [];
-    const entry = i => i && i.status === 'PENDING_APPROVAL' && i.event_id && !i.test
-      && /_IDEA$/.test(String(i.category || '')) && IDEA_ENTRY.test(String((i.payload && i.payload.event_type) || i.event_type || 'IDEA'))
-      && !(i.risk_gate && i.risk_gate.verdict === 'BLOCK');
-    const ids = list.filter(i => entry(i) && !(i.liquidity && i.liquidity.verdict === 'NO_QUOTE'))
-      .map(i => String(i.event_id));
+    const rows = list.filter(i => i && i.event_id && !i.test && i.desk_action === 'TAKE' && i.ready_alert_key);
     state.seen = state.seen || new Set();
-    if (!state.primed) list.filter(entry).forEach(i => state.seen.add(String(i.event_id)));   // a reload never chimes (NO_QUOTE too)
-    const fresh = state.primed ? ids.filter(id => !state.seen.has(id)) : [];
-    ids.forEach(id => state.seen.add(id));
+    const fresh = state.primed ? rows.filter(i => !state.seen.has(String(i.ready_alert_key))).map(i => String(i.event_id)) : [];
+    rows.forEach(i => state.seen.add(String(i.ready_alert_key)));
     state.primed = true;
     return fresh;
   }

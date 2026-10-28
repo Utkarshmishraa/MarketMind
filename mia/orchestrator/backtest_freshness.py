@@ -28,6 +28,7 @@ from __future__ import annotations
 import threading
 import time as clock
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Callable
 
 CURRENT, STALE, UNAVAILABLE, NOT_SCHEDULED, PARTIAL = "CURRENT", "STALE", "UNAVAILABLE", "NOT_SCHEDULED", "PARTIAL"
@@ -221,6 +222,31 @@ def current(now: datetime | None = None, *, settings=None, state: dict | None = 
         cache_error = f"gate cache unreadable ({type(exc).__name__})"
     return assess(now=now, expected=expected_session(settings, now, is_trading_day), latest_complete=latest_complete,
                   latest_any=latest_any, state=state, cache_error=cache_error, coverage=coverage)
+
+
+def coverage_record() -> tuple[Path | None, dict | None, str | None]:
+    """T-2124 (System > Data collection): (data root, the newest data coverage record, why it is missing), read-only.
+    The record is written by the gate run (replay_lab.backtest.coverage) and holds each layer's recent sessions."""
+    try:
+        from replay_lab.backtest import coverage as data_coverage, data_root, load_config
+        config = load_config()
+        root = data_root(config)
+        if root is None:
+            return None, None, "no backtest data folder on this machine"
+        record = data_coverage.read(data_coverage.path(root, config))
+        return root, record, None if record else "no data coverage record yet (the nightly backtest run writes it)"
+    except Exception as exc:  # noqa: BLE001 - unreadable config / record: stated, never "healthy"
+        return None, None, f"data coverage record unreadable ({type(exc).__name__})"
+
+
+def night_session(now: datetime) -> date | None:
+    """T-2124: the newest session the night data jobs must hold by ``now`` (``expected_session``), None when unknown."""
+    try:
+        from batch_scheduler.jobs import ExchangeCalendar, load_settings
+        settings = load_settings()
+        return expected_session(settings, now, ExchangeCalendar(settings.calendar_file).is_trading_day)
+    except Exception:  # noqa: BLE001 - config unreadable: the caller falls back to the newest closed session
+        return None
 
 
 def version_status() -> dict:

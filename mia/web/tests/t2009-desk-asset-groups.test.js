@@ -1,7 +1,6 @@
 // T-2009 (owner 26 Oct: "option buying and selling option should come under option and we have another section for stock
 // equity"): the Desk list is two top-level sections, Options then Stocks (equity), each holding the same lanes in the same
-// order with its own counts; every lane lists its cards newest trigger time first; Take with care is the last lane, folded
-// by default; the row's plain-answer dots and money lines use tones the Desk's CSS draws. Fails on the old code: lanes
+// order with its own counts; every lane lists its cards newest trigger time first (T-2111: Take with care is gone); the row's plain-answer dots and money lines use tones the Desk's CSS draws. Fails on the old code: lanes
 // carried per-lane `groups` (no assetSections), Ready to take sorted oldest first in distance bands, Take with care sat
 // second and never folded, and the plain tones were good / care / bad, which no Desk rule colours (every dot grey).
 // Every payload is SIMULATED, except LIVE_STOCK_CARD: a card of the live /monitor read of 26 Oct (anonymised).
@@ -18,10 +17,11 @@ const SHARED_UI_CSS = fs.readFileSync(path.resolve(__dirname, '../lib/ui-core/ui
 
 export const NOW = Date.parse('2026-10-26T11:41:58+05:30');
 const at = hm => new Date(Date.parse(`2026-10-26T${hm}:00+05:30`)).toISOString();
-const optionCard = (id, sym, hm, optionType = 'CE') => ({event_id: `E-${id}`, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', event_at: at(hm),
+// T-2111: the cards of Ready to take carry the server's TAKE verdict
+const optionCard = (id, sym, hm, optionType = 'CE') => ({event_id: `E-${id}`, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', event_at: at(hm), desk_action: 'TAKE',
   payload: {idea_id: id, event_type: 'ACTIVATED', symbol: sym, side: optionType === 'PE' ? 'SELL' : 'BUY', price: 100,
     contract: {tradingsymbol: `${sym}26O2725300${optionType}`, exchange: 'NFO', display_name: `${sym} OCT 25300 ${optionType} (SIMULATED)`, underlying: sym, option_type: optionType}}});
-const stockCard = (id, sym, hm) => ({event_id: `E-${id}`, status: 'PENDING_APPROVAL', category: 'STOCK_IDEA', segment: 'STOCK', event_at: at(hm),
+const stockCard = (id, sym, hm) => ({event_id: `E-${id}`, status: 'PENDING_APPROVAL', category: 'STOCK_IDEA', segment: 'STOCK', event_at: at(hm), desk_action: 'TAKE',
   payload: {idea_id: id, event_type: 'ACTIVATED', symbol: sym, side: 'BUY', kind: 'EQUITY', price: 1400}});
 // one mixed source: My trades = 1 option + 1 stock position; Ready to take = a CE card (11:35), a bearish PE card (11:40),
 // a stock card (11:38) and an approved stock idea waiting for your buy (triggered 11:30)
@@ -73,13 +73,13 @@ describe('T-2009 the Desk list in two sections, Options then Stocks (equity)', (
       expect(sectionLane(opt, l.id).rows.every(r => R.assetOf(r) === 'option')).toBe(true);
       expect(sectionLane(stk, l.id).rows.every(r => R.assetOf(r) === 'stock')).toBe(true);
     }
-    expect([sectionLane(opt, 'active').total, sectionLane(stk, 'active').total]).toEqual([1, 1]);
+    // T-2111: the approved stock idea waiting for your buy is in My trades
+    expect([sectionLane(opt, 'active').total, sectionLane(stk, 'active').total]).toEqual([1, 2]);
     expect(sectionLane(opt, 'decide').rows.map(r => r.ideaId)).toEqual(['I-O2', 'I-O1']);
-    expect(sectionLane(stk, 'decide').rows.map(r => r.ideaId)).toEqual(['I-S1', 'I-W1']);
+    expect(sectionLane(stk, 'decide').rows.map(r => r.ideaId)).toEqual(['I-S1']);
     expect([opt.total, stk.total]).toEqual([3, 3]);
     // an empty lane says so in one line: the section's own line when the lane has rows elsewhere, else the lane's line
-    expect(sectionLane(opt, 'watch').empty).toBe('Nothing to watch only.');
-    expect(sectionLane(stk, 'entry').empty).toBe(lane(desk, 'entry').empty);
+    expect(sectionLane(opt, 'watch').empty).toBe(lane(desk, 'watch').empty);
     const onlyOption = R.assetSections([{...lane(desk, 'decide'), rows: lane(desk, 'decide').rows.filter(r => R.assetOf(r) === 'option')}]);
     expect(onlyOption[1].lanes[0].empty).toBe('No stock rows here.');
   });
@@ -105,7 +105,7 @@ describe('T-2009 every lane lists its cards newest trigger time first', () => {
     const decide = lane(R.buildDesk(MIXED, {now: NOW}), 'decide');
     expect(decide.rows.filter(r => R.assetOf(r) === 'option').map(r => r.ideaId)).toEqual(['I-O2', 'I-O1']);   // 11:40, 11:35
     const rows = [{key: 'a', triggerAt: null, sortAt: 9}, {key: 'b', triggerAt: 5, sortAt: 1}, {key: 'c', triggerAt: 7, sortAt: 0}, {key: 'd', triggerAt: null, sortAt: 3}];
-    expect(R.orderLane('entry', rows).map(r => r.key)).toEqual(['c', 'b', 'a', 'd']);
+    expect(R.orderLane('watch', rows).map(r => r.key)).toEqual(['c', 'b', 'a', 'd']);
   });
 
   it('a price refresh never moves a card: the order reads no live price or distance', () => {
@@ -124,15 +124,15 @@ describe('T-2009 every lane lists its cards newest trigger time first', () => {
   });
 });
 
-describe('T-2009 Take with care is the last lane of each section, folded by default', () => {
-  it('is last in every phase order and in the lanes, folds by default and carries its one line', () => {
-    expect(R.LANES.at(-1).id).toBe('care');
+describe('T-2111 Finished is the one folded footer lane; Take with care is gone', () => {
+  it('is last in the lanes, folds by default, and no phase order names care or entry', () => {
+    expect(R.LANES.at(-1).id).toBe('done');
     expect(R.LANES.at(-1).footer).toBe(true);
-    expect(R.LANES.at(-1).note).toBe('Not calibrated yet — shown folded until these ideas are calibrated.');
-    expect(M.FOLDED_BY_DEFAULT).toEqual(expect.arrayContaining(['done', 'care']));
-    expect(M.FOOTER_SHORT.care).toBe('Take with care');
+    expect(M.FOLDED_BY_DEFAULT).toEqual(['done']);
+    expect(M.FOOTER_SHORT).toEqual({done: 'Finished'});
     const order = require('../../config/ui/order.json').desk;
-    for (const phase of Object.keys(order)) expect(order[phase].at(-1)).toBe('care');
+    for (const phase of Object.keys(order)) expect(order[phase]).not.toEqual(expect.arrayContaining(['care']));
+    for (const phase of Object.keys(order)) expect(order[phase]).not.toEqual(expect.arrayContaining(['entry']));
   });
 });
 

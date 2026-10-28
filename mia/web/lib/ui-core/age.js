@@ -20,13 +20,16 @@ export function durationText(seconds) {
   return `${Math.floor(s / 86400)} d`;
 }
 
-export function ageOf({asOf, now, staleAfterS, closed = false} = {}) {
+// T-2113: `stale` = the source's own verdict (e.g. the Tracker day net: a price older than its quote age in the session);
+// true marks the value STALE whatever its age here, so a page never calls a figure fresh that its source calls stale.
+export function ageOf({asOf, now, staleAfterS, closed = false, stale = false} = {}) {
   const at = toMs(asOf);
   const clock = toMs(now);
   if (!Number.isFinite(at) || !Number.isFinite(clock)) return {state: 'unavailable', seconds: null, text: 'Not available', tone: 'info'};
   const seconds = Math.max(0, Math.floor((clock - at) / 1000));
   if (closed) return {state: 'closed', seconds, text: 'close', tone: 'info'};
   const budget = Number.isFinite(staleAfterS) && staleAfterS > 0 ? staleAfterS : Infinity;
+  if (stale === true) return {state: 'stale', seconds, text: `STALE ${durationText(seconds)}`, tone: 'act'};
   if (seconds <= budget) return {state: 'fresh', seconds, text: durationText(seconds), tone: 'info'};
   return {state: 'stale', seconds, text: `STALE ${durationText(seconds)}`, tone: seconds > 3 * budget ? 'crit' : 'act'};
 }

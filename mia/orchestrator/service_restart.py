@@ -31,6 +31,8 @@ from typing import Any, Callable
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from orchestrator import clock as clk
+
 SCHEMA = "mm.owner_restarts.v1"
 RESTARTS_FILE = "restarts.json"
 PENDING_FILE = "pending.json"
@@ -64,7 +66,7 @@ def _read(path: Path, limit: int = 262144) -> dict | None:
 
 class RestartRequests:
     def __init__(self, state_dir: Path | None, requests_dir: Path | None,
-                 now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+                 now: Callable[[], datetime] = clk.now):   # T-2126: the one clock (engine path via alerts)
         self.state_dir, self.requests_dir, self.now = state_dir, requests_dir, now
 
     @classmethod
