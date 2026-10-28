@@ -116,6 +116,29 @@ def test_a_kept_later_step_waits_inside_the_chain_and_the_jobs_after_it_wait_too
     assert wait["job"] == "tail" and wait["until"] == datetime(2026, 10, 16, 16, 5, tzinfo=IST).isoformat()
 
 
+class EarlyClock(Clock):
+    """T-2098: the live sleep ended 12 ms before the wall clock reached 16:05:00 (prod chain 27 and 28 Oct)."""
+    def sleep(self, seconds: float) -> None:
+        self.now += timedelta(seconds=max(0.0, seconds - 0.012)) if seconds > 0.012 else timedelta(seconds=seconds)
+
+
+def test_a_16_00_chain_waits_for_the_16_05_day_bars_and_runs_the_step_even_when_the_sleep_wakes_early(tmp_path):
+    # Old code: one sleep of the gap, then a strict re-check at 16:04:59.988 -> DEFERRED "a later pass runs it", and
+    # the night rest stopped the stack before any later pass (backtest_tail never ran on 27 / 28 Oct).
+    s = settings_for(tmp_path, [job("a"), job("tail", not_before=NOT_BEFORE_DAY_BARS), job("b")])
+    clock = EarlyClock(at(FRI, "16:00"))
+    starts = {}
+
+    def executor(job_, argv, timeout):
+        starts[job_.name] = clock.now
+        clock.now += timedelta(minutes=2)
+        return 0, None
+    _, outcomes, _ = chain_runner(s, executor, clock).run()
+    assert [(o.job, o.status) for o in outcomes] == [("a", SUCCESS), ("tail", SUCCESS), ("b", SUCCESS)]
+    final = datetime(2026, 10, 16, 16, 5, tzinfo=IST)
+    assert starts["tail"] >= final and starts["b"] > starts["tail"]            # never early; the order is kept
+
+
 def test_a_wait_longer_than_the_limit_is_deferred_and_the_chain_still_ends(tmp_path):
     s = settings_for(tmp_path, [job("a"), job("late", not_before="20:00"), job("b")], chain_wait_max_minutes=60)
     clock = Clock(at(FRI, "16:00"))
@@ -184,8 +207,10 @@ def test_the_summary_checks_every_job_and_says_when_the_machine_can_close(tmp_pa
     assert close["typical"] == datetime(2026, 10, 16, 17, 35, tzinfo=IST).isoformat()
     # worst: 16:00 + 2 -> 16:05 + 30 + 90 = 18:05
     assert close["worst"] == datetime(2026, 10, 16, 18, 5, tzinfo=IST).isoformat() and close["sessions_measured"] == 5
-    assert "Machine can close at ~17:35 IST (typical), ~18:05 at the worst" in summary["line"]
-    assert "1 failed (tail)" in summary["line"]
+    # T-2098: done -> the close line gives the chain's real end (fetch 16:06 + 75 min) and keeps the estimate
+    assert summary["close_line"] == ("Machine can close at ~17:21 IST: the chain has ended (estimate ~17:35 IST "
+                                     "(typical), ~18:05 at the worst (measured over the last 5 session(s))).")
+    assert summary["line"].endswith(summary["close_line"]) and "1 failed (tail)" in summary["line"]
     path = chain.write(s, summary)
     assert json.loads(path.read_text(encoding="utf-8"))["session"] == FRI.isoformat()
     assert chain.read_latest(s)["machine_can_close_at"] == close
@@ -197,6 +222,65 @@ def test_a_chain_with_a_job_not_run_yet_is_not_done(tmp_path):
     summary = chain.summarize(s, state, FRI, at(FRI, "16:05"))
     assert not summary["done"] and summary["verdict"] == "INCOMPLETE" and summary["counts"]["not_run"] == 1
     assert chain.read_latest(s) is None                                       # nothing written yet
+
+
+def test_a_chain_with_a_waiting_or_retrying_job_is_not_done_and_its_close_line_is_the_estimate(tmp_path):
+    # T-2098 (prod 27 / 28 Oct): backtest_tail DEFERRED, counts waiting 1, yet done true -> the rest stopped the stack
+    s = settings_for(tmp_path, [job("a"), job("tail", not_before=NOT_BEFORE_DAY_BARS), job("run"),
+                                job(chain.SUMMARY_JOB, "batch_scheduler.chain")])
+    state = {"jobs": {"a": {FRI.isoformat(): _rec(SUCCESS, (FRI, (16, 0)), 1)},
+                      "tail": {FRI.isoformat(): _rec(DEFERRED, (FRI, (16, 4)), 0)},
+                      "run": {FRI.isoformat(): _rec(SUCCESS, (FRI, (16, 5)), 10)}}}
+    summary = chain.summarize(s, state, FRI, at(FRI, "16:20"))
+    assert not summary["done"] and summary["waiting"] == ["tail"] and summary["verdict"] == "INCOMPLETE"
+    assert summary["close_line"].startswith("Machine can close at ~") and "(typical)" in summary["close_line"]
+    assert summary["line"].endswith(summary["close_line"])
+    state["jobs"]["tail"][FRI.isoformat()] = _rec(SUCCESS, (FRI, (16, 5)), 3)
+    state["jobs"]["run"][FRI.isoformat()] = {**_rec(FAILED, (FRI, (16, 8)), 1), "stopped": False,
+                                             "next_attempt_at": at(FRI, "16:24").isoformat()}
+    summary = chain.summarize(s, state, FRI, at(FRI, "16:20"))
+    assert not summary["done"] and summary["retrying"] == ["run"]           # a back-off pass is still to come
+    state["jobs"]["run"][FRI.isoformat()].update(stopped=True, next_attempt_at=None)
+    summary = chain.summarize(s, state, FRI, at(FRI, "16:20"))
+    assert summary["done"] and summary["verdict"] == "FAILED" and summary["retrying"] == []
+    assert summary["close_line"].startswith("Machine can close at ~16:09 IST: the chain has ended")
+
+
+def test_the_real_chain_marks_the_backtest_and_archive_jobs_critical():
+    assert {j.name for j in real().jobs if j.critical} == {"insight_archive", "kite_archive", "backtest_fetch",
+                                                           "backtest_run"}
+
+
+def test_a_failed_critical_job_is_listed_and_the_close_line_says_the_machine_stays_up(tmp_path):
+    s = settings_for(tmp_path, [job("a"), job("run", critical=True), job(chain.SUMMARY_JOB, "batch_scheduler.chain")])
+    state = {"jobs": {"a": {FRI.isoformat(): _rec(SUCCESS, (FRI, (16, 0)), 1)},
+                      "run": {FRI.isoformat(): {**_rec(FAILED, (FRI, (16, 1)), 1), "stopped": True}}}}
+    summary = chain.summarize(s, state, FRI, at(FRI, "16:05"))
+    assert summary["done"] and summary["critical"] == ["run"]
+    assert summary["critical_not_ok"] == [{"job": "run", "status": FAILED, "reason": "exit code 1"}]
+    assert summary["close_line"] == "Machine stays up: run failed (exit code 1)."
+    state["jobs"]["run"][FRI.isoformat()] = _rec(SUCCESS, (FRI, (16, 30)), 10)
+    assert chain.summarize(s, state, FRI, at(FRI, "16:45"))["critical_not_ok"] == []
+
+
+def test_a_job_run_again_in_a_later_pass_writes_the_summary_again(tmp_path):
+    # T-2098 (prod 26 Oct): backtest_run failed in the chain, the 15-minute back-off pass ran it with SUCCESS, but the
+    # summary (SUCCESS, final) still said FAILED, so the night rest would wait for ever / read stale news
+    s = settings_for(tmp_path, [job("a"), job("run", critical=True, max_retries=0),
+                                job(chain.SUMMARY_JOB, "batch_scheduler.chain")])
+    clock = Clock(at(FRI, "16:00"))
+    results = [(0, None), (1, "exit code 1"), (0, None)]
+
+    def executor(job_, argv, timeout):
+        clock.now += timedelta(minutes=1)
+        return results.pop(0) if results else (0, None)
+    _, first, _ = chain_runner(s, executor, clock).run()
+    assert [(o.job, o.status) for o in first] == [("a", SUCCESS), ("run", FAILED), (chain.SUMMARY_JOB, SUCCESS)]
+    clock.now = datetime.fromisoformat(first[1].next_attempt_at)               # the back-off pass
+    _, second, _ = chain_runner(s, executor, clock).run()
+    assert [(o.job, o.status) for o in second] == [("run", SUCCESS), (chain.SUMMARY_JOB, SUCCESS)]
+    _, third, _ = chain_runner(s, executor, clock).run()
+    assert third == []                                                          # up to date: nothing runs again
 
 
 def test_the_summary_job_writes_the_file_the_jobs_read_shows(tmp_path, monkeypatch):

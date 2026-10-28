@@ -6,7 +6,8 @@ After the close the jobs container runs ONE after-close chain (mia/config/batche
 host does it:
 
 * the watchdog (deploy/docker/watchdog.py, every minute) calls ``rest_step``: once the summary of the newest closed
-  session says ``done``, it starts ``scripts\\mm.ps1 rest <session>`` once for that session (never inside the change
+  session says ``done`` and lists no critical job that failed (T-2098; otherwise one ``rest_held`` row in the rest
+  log says why and the stack stays up), it starts ``scripts\\mm.ps1 rest <session>`` once for that session (never inside the change
   freeze, never during a deploy, never for a session the owner already started the machine for, ops.conf
   CHAIN_REST_ENABLED=0 turns it off);
 * ``rest`` writes the resting marker (the watchdog then stays quiet instead of reporting a stack it knows is down),
@@ -151,7 +152,18 @@ def rest_decision(summary: dict | None, *, session: date | None, rested: str | N
     if summary.get("session") != key:
         return no(f"the chain of {key} has not finished (newest summary: {summary.get('session')})")
     if not summary.get("done"):
-        return no(f"the chain of {key} is still running")
+        waiting = (summary.get("waiting") or []) + (summary.get("retrying") or [])
+        return no(f"the chain of {key} is still running"
+                  + (f" (still to run: {', '.join(waiting)})" if waiting else ""))
+    # T-2098: the stack rests only when every critical job (config/batches.yaml critical: true) succeeded
+    if "critical_not_ok" not in summary:
+        return no(f"the chain summary of {key} does not say whether the critical jobs succeeded: the stack stays up")
+    bad = summary.get("critical_not_ok") or []
+    if bad:
+        return no(f"the after-close chain of {key} ended, but " + "; ".join(
+            f"{b.get('job')} did not succeed ({str(b.get('status') or 'not run').lower()}"
+            + (f": {b['reason']}" if b.get("reason") else "") + ")" for b in bad)
+            + ": the stack stays up so it can run again")
     return {"action": "rest", "session": key,
             "reason": f"the after-close chain of {key} is done ({summary.get('verdict')}): stopping the stack for the night"}
 
@@ -180,7 +192,7 @@ def rest_step(state: dict, new_state: dict, conf: dict, now: float, *, dry_run: 
     when = datetime.fromtimestamp(now, timezone.utc)
     session = newest_closed_session(when, schedule)
     awake = (read_marker(state_dir, AWAKE_FILE) or {}).get("session")
-    pre = rest_decision({"session": session.isoformat() if session else None, "done": True},
+    pre = rest_decision({"session": session.isoformat() if session else None, "done": True, "critical_not_ok": []},
                         session=session, rested=rest.get("rested_session"), awake=awake,
                         enabled=conf_flag(conf, "CHAIN_REST_ENABLED", True), freeze_held=freeze_held,
                         maintenance=maintenance)
@@ -197,6 +209,11 @@ def rest_step(state: dict, new_state: dict, conf: dict, now: float, *, dry_run: 
                 "rest", decision["session"]])
         decision["result"] = "rest started"
     else:
+        if decision["action"] != "rest" and not dry_run and rest.get("blocked") != decision["reason"]:
+            # T-2098: one plain line in the rest log per new reason the stack stays up (not one per watchdog minute)
+            rest["blocked"] = decision["reason"]
+            log_row(state_dir, {"at": when.isoformat(), "event": "rest_held", "session": decision["session"],
+                                "reason": decision["reason"]})
         new_state["rest"] = rest
     return decision
 

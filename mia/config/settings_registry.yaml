@@ -3180,7 +3180,7 @@ settings:
     key: CHAIN_REST_ENABLED
   default: '1'
   label: Stop the machine's stack after the after-close chain
-  meaning: T-2063 (owner 26 Oct). 1 = once the after-close chain's summary says done, the host watchdog stops the production Docker stack and the local AI (Ollama) for the night (scripts/mm.ps1 rest; never inside the change freeze, never during a deploy, never for a session the owner started the machine for with scripts/mm.ps1 start). 0 = the stack stays up. The morning command is scripts/mm.ps1 start.
+  meaning: T-2063 (owner 26 Oct). 1 = once the after-close chain's summary says done (no job waiting or still to be retried) and every critical job (marked critical in batches.yaml) succeeded, the host watchdog stops the production Docker stack and the local AI (Ollama) for the night (scripts/mm.ps1 rest; never inside the change freeze, never during a deploy, never for a session the owner started the machine for with scripts/mm.ps1 start). 0 = the stack stays up. The morning command is scripts/mm.ps1 start.
   unit: 0 or 1
   range: 0-1
   risk_class: OPERATIONS
@@ -3647,6 +3647,7 @@ settings:
     timeout_seconds: 1800
     max_retries: 1
     kite_heavy: true
+    critical: true
   - name: signal_outcomes
     module: signal_engine.outcomes
     args:
@@ -3892,6 +3893,7 @@ settings:
     config_error_exit_codes:
     - 3
     require_output: true
+    critical: true
   - name: backtest_fetch
     module: replay_lab.backtest.cli
     depends_on:
@@ -3913,6 +3915,7 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: true
+    critical: true
   - name: backtest_run
     module: replay_lab.backtest.cli
     args:
@@ -3929,6 +3932,7 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: true
+    critical: true
   - name: backtest_certify
     module: replay_lab.backtest.certify
     args: []

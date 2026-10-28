@@ -374,8 +374,13 @@ def main(argv: list[str] | None = None) -> int:
         root = _root(config)
         run_lock = single_run_lock(root)
         if run_lock is None:   # owner 20 Oct: three identical rebuilds (one per deploy) ran at once, 400% CPU
-            print("a backtest run is already in progress: not starting a second one (it writes the same cache)")
-            return 0
+            # T-2098 (26 Oct: the nightly backtest_run found the deploy's stale-cache rebuild holding the lock, exited 0
+            # without a result and was recorded "exited 0 but reported no result"): refusing is a real failure with its
+            # reason, so the scheduler retries it after the back-off and the night rest waits for it.
+            print("backtest run not started: another backtest run (a deploy's stale-cache rebuild or a manual run) holds "
+                  f"{root / '.backtest-run.lock'}; it writes the same cache, this run did nothing",
+                  file=sys.stderr, flush=True)
+            return 1
         started = clock.monotonic()
         # T-1738: which session each data layer holds, read BEFORE the replay (the data this run uses); written for
         # the gate run below so the Backtest page states the data dates, never the run's finish time
