@@ -69,7 +69,8 @@ def test_take_only_when_every_check_passes_with_why_take_and_risk_for_one_lot():
     ({"liquidity__ask": 99.0, "liquidity__bid": 98.6}, "items", "Price is through the stop 100.00: the setup failed"),
     ({"status": "LAPSED"}, "items", "Status lapsed: not open"),
     ({"test": True}, "items", "Test data: never a trade"),
-    ({"already_approved": {"approved_at": "x"}}, "items", "Already approved: this is an update of that idea"),
+    ({"already_approved": {"approved_at": "2026-10-28T04:40:00+00:00"}}, "items",
+     "Already approved at 10:10: this is its update, not a second trade"),
     ({}, "watch", "Plan levels only: no entry yet"),
 ])
 def test_watch_carries_the_one_blocking_reason(over, lane, reason):

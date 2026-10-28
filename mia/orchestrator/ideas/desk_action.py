@@ -49,6 +49,14 @@ def _price(value: float) -> str:
     return f"{value:,.2f}"
 
 
+def _hhmm(value) -> str | None:
+    """HH:MM IST of an ISO time; None when it is not one."""
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).astimezone(IST).strftime("%H:%M")
+    except (TypeError, ValueError):
+        return None
+
+
 def _pay(item: dict) -> dict:
     return item.get("payload") if isinstance(item.get("payload"), dict) else {}
 
@@ -264,7 +272,8 @@ def verdict(item: dict, lane: str) -> dict:
         level = _num((pay.get("detail") or {}).get("level")) if isinstance(pay.get("detail"), dict) else None
         return watch(f"Entry not set yet: approaching its trigger{f' {_price(level)}' if level else ''}")
     if isinstance(item.get("already_approved"), dict):
-        return watch("Already approved: this is an update of that idea")
+        at = _hhmm(item["already_approved"].get("approved_at"))
+        return watch(f"Already approved{f' at {at}' if at else ''}: this is its update, not a second trade")
     passes, bt_words = backtest_figure(item)
     if lane == "held" or status == "HELD_BACKTEST" or not passes:
         return watch(bt_words)
