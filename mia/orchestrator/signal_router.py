@@ -67,6 +67,8 @@ CREATE TABLE IF NOT EXISTS engine_signals (
   bar_open TEXT NOT NULL, received_at TEXT NOT NULL, status TEXT NOT NULL, reason TEXT, idea_id TEXT,
   would_be_json TEXT, payload_json TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS engine_signals_session ON engine_signals(session, bar_open);
+-- T-2125: the observed-signals reads (WHERE status='observed', all sessions) scanned every received signal
+CREATE INDEX IF NOT EXISTS engine_signals_status ON engine_signals(status, session);
 """
 
 

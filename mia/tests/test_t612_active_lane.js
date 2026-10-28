@@ -35,7 +35,7 @@ const src = (over = {}) => ({session: {mode: 'LIVE', calendar_verified: true, sc
 // T-1348: the sections are My trades, ONE Ideas list and the footer; a phase (waiting, approve, entrywait, ended) is the
 // row's own lane inside the Ideas list, so this helper reads a phase from the section that holds it
 const lane = (d, id) => {
-  const sec = d.lanes.find(l => l.id === (M.SECTION_OF[id] || id));
+  const sec = d.lanes.find(l => l.id === (M.SECTION_OF[id] || (d.lanes.some(x => x.id === id) ? id : 'watch')));   // T-2111: other phases are Watch only
   return sec && sec.id === id ? sec : {...sec, id, rows: sec.rows.filter(r => r.lane === id)};
 };
 

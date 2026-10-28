@@ -3,8 +3,8 @@ import {type DeskFixture, T0, openNew, readyNew, startDeskFixture, noFramedDeskP
 
 // T-2009 (owner 26 Oct: "option buying and selling option should come under option and we have another section for stock
 // equity"): the Desk list is two top-level sections, "Options" then "Stocks (equity)", each with the same lanes in the same
-// order and its own counts; every row says "Option" or "Stock"; every lane lists its cards newest trigger first; Take with
-// care is the last lane of each section, folded by default with its one line, and remembers being opened. T-1951: every
+// order and its own counts; every row says "Option" or "Stock"; every lane lists its cards newest trigger first; Finished
+// is the last lane of each section, folded by default (T-2111: Take with care is gone). T-1951: every
 // Desk control is at least 44 px on a touch screen. Fails on the old Desk: each lane held its own Options / Stocks
 // subgroups, Ready to take listed the oldest card first, Take with care sat second and never folded, and on a coarse
 // pointer the Review / Watching buttons were ~20 px. SIMULATED fixture (tests/e2e support desk fixture) on its fixed clock.
@@ -17,7 +17,7 @@ test.use({timezoneId: 'Asia/Kolkata'});
 
 const at = (min: number) => new Date(T0 - min * 60_000).toISOString();
 const card = (id: string, stock: boolean, minAgo = 4, optionType = 'CE') => ({event_id: `E-${id}`, status: 'PENDING_APPROVAL', event_at: at(minAgo), created_at: at(minAgo),
-  category: stock ? 'STOCK_IDEA' : 'OPTION_IDEA', segment: stock ? 'STOCK' : 'FNO', title: `SIMULATED ${id}`, risk_gate: {verdict: 'N/A'},
+  category: stock ? 'STOCK_IDEA' : 'OPTION_IDEA', segment: stock ? 'STOCK' : 'FNO', title: `SIMULATED ${id}`, risk_gate: {verdict: 'N/A'}, desk_action: 'TAKE',   // T-2111
   payload: stock ? {idea_id: id, event_type: 'ACTIVATED', symbol: 'RELIANCE', side: 'BUY', kind: 'EQUITY', price: 1400}
     : {idea_id: id, event_type: 'ACTIVATED', symbol: 'NIFTY', side: optionType === 'PE' ? 'SELL' : 'BUY', price: 100,
       contract: {tradingsymbol: `NIFTY26O2725300${optionType}`, exchange: 'NFO', display_name: `NIFTY OCT 25300 ${optionType} (SIMULATED ${id})`, underlying: 'NIFTY', option_type: optionType}}});
@@ -33,7 +33,7 @@ const PAPER_REASON = 'Paper only: option ideas are being rebuilt; no option idea
 const paperCard = () => ({...card('T2018-P', false), paper_only: {label: 'PAPER ONLY', reason: PAPER_REASON}, approval: {state: 'REFUSED', never: [PAPER_REASON]}});
 const withPaper = () => { const m = mixed(); return {...m, queue: {...m.queue, items: [...m.queue.items, paperCard()]}}; };
 
-const LANE_ORDER = ['active', 'decide', 'entry', 'watch', 'done', 'care'];
+const LANE_ORDER = ['active', 'decide', 'watch', 'done'];   // T-2111
 const section = (page: Page, asset: string) => page.locator(`[data-testid="desk-list"] > [data-testid="desk-asset-section"][data-asset="${asset}"]`);
 const laneIn = (page: Page, asset: string, lane: string) => section(page, asset).locator(`> section[data-lane="${lane}"]`);
 
@@ -105,21 +105,15 @@ test.describe('desktop', () => {
     expect([...new Set(walked)].filter(k => onScreen.includes(k))).toEqual(onScreen);
   });
 
-  test('T-2009 Take with care is the last lane of each section, folded with its one line; opening it is remembered', async ({page}) => {
+  test('T-2111 Finished is the last lane of each section, folded; no Take with care lane', async ({page}) => {
     await open(page);
     for (const asset of ['option', 'stock']) {
-      const care = section(page, asset).locator('> section[data-lane]').last();
-      await expect(care).toHaveAttribute('data-lane', 'care');
-      await expect(care).toHaveAttribute('data-folded', 'true');
-      await expect(care.getByTestId('lane-note')).toHaveText('Not calibrated yet — shown folded until these ideas are calibrated.');
-      await expect(care.locator('> button[aria-expanded="false"]')).toContainText('Take with care');
+      const last = section(page, asset).locator('> section[data-lane]').last();
+      await expect(last).toHaveAttribute('data-lane', 'done');
+      await expect(last).toHaveAttribute('data-folded', 'true');
+      await expect(laneIn(page, asset, 'care')).toHaveCount(0);
+      await expect(laneIn(page, asset, 'entry')).toHaveCount(0);
     }
-    await laneIn(page, 'option', 'care').locator('> button').press('Enter');
-    for (const asset of ['option', 'stock']) await expect(laneIn(page, asset, 'care')).not.toHaveAttribute('data-folded', 'true');
-    await page.reload();
-    await readyNew(page);
-    for (const asset of ['option', 'stock']) await expect(laneIn(page, asset, 'care')).not.toHaveAttribute('data-folded', 'true');
-    await expect(laneIn(page, 'option', 'done')).toHaveAttribute('data-folded', 'true');   // Finished is not remembered open
   });
 
   test('T-2018 a paper-only option idea is Watch only (not Ready to take) with a PAPER ONLY chip, says why in its case and has no approve button', async ({page}) => {

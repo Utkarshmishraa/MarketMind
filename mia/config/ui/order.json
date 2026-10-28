@@ -20,27 +20,21 @@
   "desk": {
     "preopen": [
       "active",
-      "entry",
-      "decide",
       "watch",
-      "done",
-      "care"
+      "decide",
+      "done"
     ],
     "session": [
       "active",
       "decide",
-      "entry",
       "watch",
-      "done",
-      "care"
+      "done"
     ],
     "closed": [
       "active",
       "done",
       "decide",
-      "entry",
-      "watch",
-      "care"
+      "watch"
     ]
   },
   "dashboard": {

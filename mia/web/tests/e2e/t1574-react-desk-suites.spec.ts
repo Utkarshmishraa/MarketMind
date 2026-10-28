@@ -23,7 +23,7 @@ test('desk-case-cards: the six KPIs with a value or a reason; a KPI opens its ba
   await openNew(page, fx);
   await readyNew(page);
   const ids = await page.locator('[data-testid="react-desk"] .ui-kpis [data-kpi]').evaluateAll(ns => ns.map(n => (n as HTMLElement).dataset.kpi));
-  expect(ids).toEqual(['open', 'decide', 'waiting', 'losses', 'nifty', 'done']);
+  expect(ids).toEqual(['open', 'decide', 'watch', 'losses', 'nifty', 'done']);   // T-2111: Watch only, not Waiting for entry
   const open = page.locator('[data-testid="react-desk"] [data-kpi="open"]');
   await expect(open.locator('.ui-kpi-value')).toHaveText('12');
   await open.click();
@@ -127,7 +127,7 @@ test('desk-held-families + T-1572: a held card shows its backtest numbers from b
   await readyNew(page);
   await unfoldAll(page);
   const line3 = page.locator(`[data-testid="desk-row"][data-key="q:${held.event_id}"] [data-field="line3"]`);
-  // T-1580: a held card (Take with care) shows its levels like every card to take; the backtest figures are its tooltip
+  // T-1580: a held card (T-2111: Watch only) shows its levels like every card; the backtest figures are its tooltip
   await expect(line3).toHaveAttribute('title', /STAGED_BREAKDOWN · n 29279 · T1 55% vs break-even 60%/);
   await expect(line3).not.toHaveAttribute('title', /not in this answer/);
   await selectNew(page, `q:${held.event_id}`);

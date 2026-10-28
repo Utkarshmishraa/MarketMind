@@ -16,9 +16,9 @@ describe('T-2082 stamped Skip verdict takes precedence over an available approva
     }
   });
   it('does not infer a Skip from a numeric R:R check or alter active positions', () => {
-    const eligible = {...stock, idea_status: {status: 'ELIGIBLE', word: 'Eligible'}};
+    const eligible = {...stock, idea_status: {status: 'ELIGIBLE', word: 'Eligible'}, desk_action: 'TAKE'};   // T-2111: the server's verdict
     expect(build(eligible).lanes.find(l => l.id === 'decide').rows).toHaveLength(1);
     expect(R.sectionOf({lane: 'active', ideaStatus: {status: 'SKIP'}})).toBe('active');
-    expect(R.sectionOf({lane: 'approve', approval: {mode: 'override'}})).toBe('care');
+    expect(R.sectionOf({lane: 'approve', approval: {mode: 'override'}})).toBe('watch');   // T-2111: no verdict = Watch only
   });
 });

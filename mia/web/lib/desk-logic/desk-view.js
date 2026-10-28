@@ -504,7 +504,7 @@
   const STEP_IDS=Object.freeze(['alert','idea','evidence','risk','decision','trade','outcome']);
   const KEY_HELP=Object.freeze([['j / ↓, k / ↑','next / previous row'],['Enter','into the case file'],['1 … 7',"bring that step's card into view (flash)"],['Esc','clear the flash · back to the list · close the chart or a popover'],
     ['a','acknowledge the selected row\'s alert'],['Shift+A','acknowledge all ACTION alerts (never CRITICAL)'],['s','snooze the selected ACTION alert 15 min (never CRITICAL)'],
-    ['c','copy the Kite symbol'],['f','open the chart (reference only)'],['g then 1-6','jump to a section: 1 My trades, 2 Ready to take, 3 Take with care, 4 Waiting for entry price, 5 Watch only, 6 Finished'],['?','this sheet']]);
+    ['c','copy the Kite symbol'],['f','open the chart (reference only)'],['g then 1-4','jump to a section: 1 My trades, 2 Ready to take, 3 Watch only, 4 Finished'],['?','this sheet']]);
   const SNOOZE_KEY_MIN=15;
   const typingIn=t=>Boolean(t&&(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName||'')||t.isContentEditable));
   function deskKeyOf(k,gPending){
@@ -543,7 +543,7 @@
   }
   // owner 23 Oct ("cards are disappearing"): the line under an idea section when cards wait below the list's edge (both
   // Desks); '' when nothing waits below. BELOW_LANES = the sections that carry it.
-  const BELOW_LANES=Object.freeze(['decide','care','entry','watch','done']);
+  const BELOW_LANES=Object.freeze(['decide','watch','done']);
   const belowText=(shown,total,below)=>(below>0?`Showing ${shown} of ${total} · ${below} more below ↓`:'');
   // T-1607: the Decide KPI drawer's pointer to the rows that left the Desk (both Desks)
   const DECIDE_NOTE="Today's plan, picks and observed signals: open Watching on the Desk. Earlier days: Review › Today.";

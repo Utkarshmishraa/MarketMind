@@ -20,8 +20,8 @@
     familyEvidence, joinBacktestFamilies, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,
     productTag, HHMM_RE, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow} = R;
   // T-1348 (owner 22 Oct ~15:00: "redo the entire desk left section"): ONE list, in LANES order, on every layout; the footer
-  // sections fold (folded by default). T-2009 (owner 26 Oct): Take with care, now the last section, folds too.
-  const FOLDABLE_LANES = Object.freeze(['done', 'care']);
+  // sections fold (folded by default). T-2111: Finished is the one footer section (Take with care is gone).
+  const FOLDABLE_LANES = Object.freeze(['done']);
   // T-1601: a section's empty line, one text for its list and its KPI drawer on both Desks
   const laneEmpty = id => (LANES.find(l => l.id === id) || {}).empty || '';
   // The display order of the sections, which is also the j / k order and the "g then 1-4" numbering
@@ -575,8 +575,8 @@
           losing ? 'crit' : family?.n || dev?.n ? '' : 'act'));
       } else hl.push(kv('Backtest', 'UNAVAILABLE: not in this payload', 'act'));
       const bg = item.payload?.backtest_gate;
-      // T-1578: a held card says what approving it needs (row.approval, heldApproval), never a fixed "not approvable"
-      const heldTag = row.approvable ? 'approve needs a written reason' : 'not approvable';
+      // T-2111: a held card is Watch only (its backtest loses or is unproven): never approvable on the Desk
+      const heldTag = 'watch only, not approvable';
       // T-1586: Skip / Paper / Eligible and its three facts (server-built, display only; the gate line follows)
       // The list row carries the word and reason; the three facts come with the case file's detail read (CASE_DETAIL_KEYS)
       const st = item.idea_status && typeof item.idea_status.word === 'string' ? item.idea_status : null;
@@ -1006,8 +1006,8 @@
       const limitsOn = Boolean(reasons.session_budget || reasons.window || reasons.sector);
       const why = seg === 'FNO'
         ? (limitsOn ? 'F&O count limits are ON (session cap, one per 15-minute window, one per sector), so some ideas were held back. ' : 'F&O has no count limit (your decision, 8 Oct): every idea whose gates all pass is alerted. ')
-          + 'An idea that fails a gate (risk, ban list, backtest, data quality) is never dropped: it stays listed with its reason (Take with care when approving needs a written reason, else Watch only). '
-          + 'An idea whose only failed checks are its thin quote (spread, volume, open interest) is skipped: it never sounds and is listed under Take with care with the chip HARD TO EXIT; approving it needs a written reason. '
+          + 'An idea that fails a check (risk, ban list, backtest, liquidity, entry not reached, time window) is never dropped: it is listed under Watch only with its one blocking reason. '
+          + 'Only an idea that passes every check is Ready to take, and only that change makes a sound. '
           + 'A duplicate is the same underlying and option type already alerted this session. Held-back ideas are still tracked (Review -> Paper ideas). '
           + 'The count-limit switch is notifications.fno_count_limits in config/ideas.yaml (off since 8 Oct). Counts start from when this record was added.'
         : 'Stock ideas need the minimum score in config/ideas.yaml (notifications.min_equity_score); the per-session count cap is off unless notifications.equity_count_limits is on. Held-back ideas are still tracked (Review -> Paper ideas).';
@@ -1130,12 +1130,17 @@
     return {
       weak, line2, subTitle: row.sub || line2, dist: row.dist || '',
       distTone: row.pastSl ? 'crit' : typeof row.distPct === 'number' && row.distPct <= 0.5 ? 'near' : '',
-      // T-1580: a held card sits in Take with care among the cards you can take, so it shows its levels like them; the
-      // chip says the backtest loses, its figures are the tooltip and the case file's Backtest gate line
+      // T-1580: a held card shows its levels like any card; the chip says the backtest loses, its figures are the tooltip
+      // and the case file's Backtest gate line (T-2111: it is Watch only with that reason)
       line3: row.lvl || row.holdLine || '',
       line3Title: row.holdLine ? `Backtest: ${row.holdLine}${row.lvl ? ` · ${row.lvl} (${unitOf(row)})` : ''}` : row.lvl ? `${row.lvl} (${unitOf(row)})` : '',
       metric: row.metric, metricTone: positionTone || row.metricTone || '', positionTone, side: row.side || '',
-      notTriggered: row.notTriggered || '',   // T-2039: "Not triggered — do not buy below <entry>"
+      // T-2111: Ready to take says why (the passing checks), the risk for 1 lot and since when; Watch only says so with its
+      // one blocking reason; T-2112: a watched idea's paper result and distances (labelled paper)
+      take: row.desk && row.desk.action === 'TAKE' && !row.test ? {why: row.desk.why ? `Why take: ${row.desk.why}` : '', risk: row.desk.risk,
+        since: row.desk.readySince ? `Ready since ${hhmm(row.desk.readySince)}` : 'Ready now'} : null,
+      watch: row.desk && row.desk.action !== 'TAKE' ? `${R.WATCH_ONLY} · ${row.desk.reason}` : '',
+      paper: row.desk && row.desk.action !== 'TAKE' ? row.desk.paper || '' : '',
       // T-2100: a carried option (no 15:15 exit): its expiry and sessions left, holding cost per lot per day, gap note
       carry: row.kind === 'position' && row.carry ? [row.carry.expiry, row.carry.cost, row.carry.gap].join(' · ') : '',
       carryTitle: row.kind === 'position' && row.carry ? `${row.carry.noPlanExit}. ${row.carry.costTitle}` : '',
@@ -1150,20 +1155,20 @@
       dim: Boolean(row.dim), test: Boolean(row.test), capped: Boolean(row.capped), pastSl: Boolean(row.pastSl),
       evidence,
       ariaLabel: `${row.name}${row.side ? ` · ${row.side}` : ''}. ${row.chip ? row.chip.text : ''}${evidence ? `. Trade evidence: ${evidence.word}. ${evidence.reason}` : ''}${row.pastSl ? `. ${PAST_SL}` : ''}${weak ? `. ${weak.text}` : ''}`,
-      sig: [row.name, row.side, line2, row.sub, row.dist, row.notTriggered, row.carry && row.carry.expiry, row.carry && row.carry.cost, row.lvl || row.holdLine || '', row.metric, row.metricTone, row.chip, row.ideaStatus && row.ideaStatus.word, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, selected, weak && weak.text, evidence && [evidence.word, evidence.reason], plain && plain.answers.map(a => [a.colour, a.text])],
+      sig: [row.name, row.side, line2, row.sub, row.dist, row.desk && [row.desk.action, row.desk.reason, row.desk.why, row.desk.risk, row.desk.readySince, row.desk.paper], row.carry && row.carry.expiry, row.carry && row.carry.cost, row.lvl || row.holdLine || '', row.metric, row.metricTone, row.chip, row.ideaStatus && row.ideaStatus.word, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, selected, weak && weak.text, evidence && [evidence.word, evidence.reason], plain && plain.answers.map(a => [a.colour, a.text])],
     };
   }
-  // T-2083: keep the first three ordered cards at every desktop width; expanding
-  // reveals only the remainder. Phones retain their complete list.
-  function entryLaneView(rows, {phone, all} = {}) {
+  // T-2083 / T-2111: Watch only keeps its first three cards (newest first) at every desktop width; expanding reveals the
+  // remainder. Phones keep their complete list.
+  const WATCH_SHOWN = 3;
+  function watchLaneView(rows, {phone, all} = {}) {
     const list = Array.isArray(rows) ? rows : [];
-    const shown = phone || all ? list.length : Math.min(list.length, 3);
-    const first = list[0];
-    const head = !list.length ? '' : `${first && first.dist ? `nearest ${String(first.name || '').split(' ')[0]} ${first.dist}` : ''}${shown < list.length ? ` · all (${list.length}) ▸` : all ? ' · fewer ▴' : ''}`;
-    return {shown, head, hidden: !list.length || Boolean(phone && !first?.dist), expanded: shown === list.length};
+    const shown = phone || all ? list.length : Math.min(list.length, WATCH_SHOWN);
+    const head = shown < list.length ? `all (${list.length}) ▸` : all && list.length > WATCH_SHOWN ? 'fewer ▴' : '';
+    return {shown, head, hidden: !head, expanded: shown === list.length};
   }
   // T-1401: a folded footer section's short title (its full title, with the newest time, is the tooltip)
-  const FOOTER_SHORT = Object.freeze({done: 'Finished', care: 'Take with care'});   // T-1580 / T-1601 / T-2009: the folded sections
+  const FOOTER_SHORT = Object.freeze({done: 'Finished'});
   // The read bundle buildDesk / caseSteps / ticketOf take, from the Desk's reads (one shape for both Desks)
   function srcBundle(d) {
     const r = d || {};
@@ -1228,25 +1233,24 @@
   function deskKpiFacts(desk, reads, now) {
     const d = reads || {}, at = d.at || {}, err = d.err || {};
     const lane = id => (desk && desk.lanes ? desk.lanes.find(l => l.id === id) : null) || {rows: [], total: 0};
-    const pct = v => (num(v) ? `${Math.abs(v) < 1 ? v.toFixed(2) : v.toFixed(1)}%` : '');
     const mon = !d.monitorError && d.monitor ? at.monitor || null : null;
     const monReason = d.monitorError ? `Orchestrator not answering (${d.monitorError})` : '';
     const loading = !d.monitor && !d.monitorError;
-    const act = lane('active'), dec = lane('decide'), ent = lane('entry'), done = lane('done');
+    const act = lane('active'), dec = lane('decide'), wat = lane('watch'), done = lane('done');
     const atStop = act.rows.filter(r => r.chip?.text === 'STOP REACHED' || r.pastSl).length;
     const near = act.rows.filter(r => r.chip?.text === 'STOP NEAR').length;
     const newest = Math.max(0, ...dec.rows.map(r => r.sortAt || 0));
-    const nearest = ent.rows[0] || null;
     const k = [];
-    k.push({id: 'open', label: 'Open trades', loading, value: desk.trackerDown ? null : String(act.total), reason: desk.trackerDown ? 'Trade Tracker unavailable: positions UNKNOWN' : monReason,
+    k.push({id: 'open', label: 'Open trades', loading, value: desk.trackerDown ? null : String(act.rows.filter(r => r.lane === 'active').length),   // T-2111: open trades only (My trades also lists approved ideas)
+      reason: desk.trackerDown ? 'Trade Tracker unavailable: positions UNKNOWN' : monReason,
       change: atStop ? `${atStop} at its stop` : near ? `${near} near stop` : '', state: atStop ? 'crit' : near ? 'act' : 'info',
       asOf: mon, staleAfterS: 60, source: 'GET /monitor active (Tracker positions)', help: 'Your open trades; red when one is at its stop'});
     k.push({id: 'decide', label: 'Ready to take', loading, value: String(dec.total), unit: dec.total === 1 ? 'idea' : 'ideas', reason: monReason,
       change: newest ? `newest ${hhmm(new Date(newest).toISOString())}` : '', state: dec.total ? 'dec' : 'info',
-      asOf: mon, staleAfterS: 60, source: 'GET /monitor queue: entry reached, and the ideas you approved (MarketMind monitors them)', help: 'Ideas whose entry is reached and the ideas you approved for monitoring'});
-    k.push({id: 'waiting', label: 'Waiting for entry price', loading, value: String(ent.total), reason: monReason,
-      change: nearest && num(nearest.distPct) ? `nearest ${pct(nearest.distPct)}` : '', state: 'info',
-      asOf: mon, staleAfterS: 60, source: 'GET /monitor watch: ideas waiting for their entry, nearest first', help: 'Ideas still waiting for their trigger or entry price'});
+      asOf: mon, staleAfterS: 60, source: 'GET /monitor queue desk_action TAKE: every check passes (server verdict)', help: 'Ideas on which every check passes; nothing else is ever listed here'});
+    k.push({id: 'watch', label: 'Watch only', loading, value: String(wat.total), reason: monReason,
+      change: '', state: 'info',
+      asOf: mon, staleAfterS: 60, source: 'GET /monitor queue desk_action WATCH: each with its one blocking reason', help: 'Ideas to watch, not to trade: each says what blocks it'});
     const pat = d.riskDay?.pattern || null, streak = (Array.isArray(pat?.checks) ? pat.checks : []).find(c => c && c.name === 'loss_streak') || null;
     const loss = lossPatternBanner(pat, now);
     const lossN = num(pat?.facts?.losses_in_a_row) ? pat.facts.losses_in_a_row : num(streak?.value) ? streak.value : null;
@@ -1277,6 +1281,6 @@
     carryFacts, tradingDaysBetween, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
     niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, familyEvidence, VERDICT_WORDS,
     ADVISORY_TEXT, lossPatternBanner, weakEntryOf, guardWarnings, dayReviewView, chaseOf, joinBacktestFamilies,
-    focusTarget, srcBundle, caseEvents, rowView, entryLaneView, FOOTER_SHORT, API_BASE, SOURCES, CASE_DETAIL_KEYS, caseDetailNeeded, withCaseDetail, deskKpiFacts});
+    focusTarget, srcBundle, caseEvents, rowView, watchLaneView, FOOTER_SHORT, API_BASE, SOURCES, CASE_DETAIL_KEYS, caseDetailNeeded, withCaseDetail, deskKpiFacts});
   module.exports = api;
 })();

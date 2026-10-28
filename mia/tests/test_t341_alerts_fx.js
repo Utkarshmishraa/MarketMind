@@ -227,7 +227,7 @@ test('T-400.10: the new Tracker event types map to the alerts.yaml tiers (critic
 });
 
 // ── user 8 Oct 2026: relevant sounds on the Orchestrator desk (siren / coins / new-idea chime), SIMULATED events ──────
-test('8 Oct: event -> sound mapping (siren for stop-side, coins for book-profit, chime for a new idea)', () => {
+test('8 Oct: event -> sound mapping (siren for stop-side, coins for book-profit, chime for a card that became Ready to take)', () => {
   const sound = (type, extra) => one([alert(type, extra)]).sound;
   for (const t of ['STOP_HIT', 'TRAILING_STOP_HIT', 'STOP_NEAR', 'EARLY_EXIT_WARNING']) assert.equal(sound(t), 'siren', t);
   for (const t of ['TARGET_1_HIT', 'TARGET_REACHED', 'TRAIL_MOVED', 'STOP_TRAILED', 'PLAN_EXIT_NEAR', 'PLAN_EXIT_REACHED']) assert.equal(sound(t), 'coins', t);
@@ -235,12 +235,16 @@ test('8 Oct: event -> sound mapping (siren for stop-side, coins for book-profit,
   const sirenLen = Math.max(...fx.TONES.siren.map(([, at, dur]) => at + dur));
   assert.ok(sirenLen >= 2.0 && sirenLen <= 2.6, `siren lasts about 2.2 s (9 Oct: a bit longer) (${sirenLen})`);
   assert.ok(fx.TONES.siren.every(t => Number.isFinite(t[4])), 'siren rises and falls (glide)');
-  const q = (id, over = {}) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', payload: {event_type: 'IDEA'}, ...over});
+  // T-2111: only a row the server judged TAKE whose READY_TO_TAKE alert exists chimes, once per alert key
+  const q = (id, over = {}) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', payload: {event_type: 'IDEA'},
+    desk_action: 'TAKE', ready_alert_key: `rk-${id}`, ...over});
   const st = {};
   assert.deepEqual(fx.newIdeaIds([q('a')], st), []);                       // the first payload only primes (a reload never chimes)
   assert.deepEqual(fx.newIdeaIds([q('a'), q('b'), q('s', {category: 'STOCK_IDEA', payload: {event_type: 'ACTIVATED'}})], st), ['b', 's']);
-  assert.deepEqual(fx.newIdeaIds([q('a'), q('b'), q('s')], st), []);       // once per idea
-  assert.deepEqual(fx.newIdeaIds([q('x', {risk_gate: {verdict: 'BLOCK'}}), q('w', {category: 'WATCHLIST'}), q('t', {payload: {event_type: 'TARGET_1_HIT'}})], st), []);
+  assert.deepEqual(fx.newIdeaIds([q('a'), q('b'), q('s')], st), []);       // once per alert
+  assert.deepEqual(fx.newIdeaIds([q('x', {desk_action: 'WATCH'}), q('n', {ready_alert_key: null}), q('t', {test: true})], st), [],
+    'old code chimed every new PENDING card: a WATCH card, a TAKE row before its alert, a TEST row never chime');
+  assert.deepEqual(fx.newIdeaIds([q('n2', {event_id: 'n2-activated', ready_alert_key: 'rk-b'})], st), [], 'a new event of the same alert never chimes again');
 });
 test('8 Oct: coalescing plays the highest-priority sound once inside 5 s (siren > coins > chime), never delays a siren', () => {
   const s = {};

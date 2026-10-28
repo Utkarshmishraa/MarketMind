@@ -19,7 +19,7 @@ const sizing = {fit: 'FITS', lots_that_fit: 43, lots_that_fit_by_cash: 43, bindi
 const contract = sym => ({tradingsymbol: sym, option_type: 'CE', lot_size: 65, underlying: 'NIFTY', strike: 25100, instrument_token: 9100, expiry: '2026-10-27'});
 const idea = (id, over = {}) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', title: id, event_at: iso(5), message: 'SIMULATED',
   payload: {symbol: 'NIFTY', event_type: 'NEW_IDEA', price: 100, idea_id: `i-${id}`, contract: contract(`NIFTY26OCT${id}CE`), detail: {stop: 80, targets: [130, 150], reasons: ['SIMULATED']}},
-  risk_gate: {verdict: 'PASS', checks: [{name: 'premium_chase', status: 'PASS', limit: 10, unit: 'percent'}]},
+  risk_gate: {verdict: 'PASS', checks: [{name: 'premium_chase', status: 'PASS', limit: 10, unit: 'percent'}]}, desk_action: 'TAKE',
   backtest: {primary: 'MODELLED', layers: {MODELLED: {symbol: {development: {n: 101, expectancy_rupees: -128}}}}},
   liquidity: {verdict: 'OK', bid: 101, ask: 101.5, as_of: iso(0.05), lot_size: 65, spread_pct: 0.5, volume_lots: 480, oi_lots: 5200, limits: {max_spread_pct: 2.5}},
   sizing, risk_day: riskDay, ...over});
@@ -33,7 +33,7 @@ const linked = pos('25500', {source: 'MIA_IDEA', link: {link_id: 'L9', idea_id: 
 const src = () => ({session: {mode: 'LIVE', calendar_verified: true, schedule}, budget, riskDay, limits: {idea_gate: {mode: 'enforce', min_override_chars: 10}},
   monitor: {version: 'v1', config: {}, alerts_policy: {enabled: false}, active: [pos('25100'), linked],
     waiting: [{key: 'w1', link_id: 'L1', idea_id: 'i-w1', tradingsymbol: 'NIFTY26OCT25300CE', approved_at: iso(20), lapse_at: iso(-30), idea: {name: 'SIM 25300 CE', entry: 90, stop: 70, targets: [110], contract: contract('NIFTY26OCT25300CE')}}],
-    queue: {items: [idea('25000')], blocked: [idea('25200', {blocked_by: ['LIQUIDITY_THIN'], liquidity: {verdict: 'THIN', reasons: ['spread wide'], lot_size: 65}})], held: [], watch: [
+    queue: {items: [idea('25000')], blocked: [idea('25200', {blocked_by: ['LIQUIDITY_THIN'], liquidity: {verdict: 'THIN', reasons: ['spread wide'], lot_size: 65}, desk_action: 'WATCH', watch_reason: 'Hard to exit: spread wide'})], held: [], watch: [
       {event_id: 'W1', category: 'INDEX_PLAN', status: 'PENDING_APPROVAL', event_at: iso(200), payload: {symbol: 'NIFTY', event_type: 'WATCHLIST', bullish_above: 25300, bearish_below: 25000}}]},
     alerts: [{event_id: 'al1', event_at: iso(1), event_type: 'STOP_HIT', tier: 'critical', category: 'PERSONAL_TRADE', position_id: '25100', tradingsymbol: 'NIFTY26O1325100CE', price: 89.5}],
     closed_today: {items: [{key: 'x1', name: 'SIM CLOSED', tradingsymbol: 'X', closed_at: iso(60), avg_price: 100, exit_price: 90, pnl: -650}]}},
@@ -94,10 +94,10 @@ test('idea to approve: Checks PASS, Backtest n= with UNPROVEN, 1 lot loses ... R
   assert.equal(by(st, 'outcome').chipOnly, true); assert.equal(by(st, 'outcome').chipText, 'Outcome · written at the close');
 });
 
-test('a BLOCKED idea: step 5 says why in a short fact (no override); a waiting row: approved time and the lapse', () => {
+test('a BLOCKED idea: step 5 says why in a short fact (watch only, T-2111); a waiting row: approved time and the lapse', () => {
   const b = steps('q:25200');
   assert.equal(fact(by(b, 'decision'), 'Status'), 'BLOCKED');
-  assert.match(fact(by(b, 'decision'), 'Why'), /no override$/);
+  assert.equal(fact(by(b, 'decision'), 'Why'), 'watch only: Hard to exit: spread wide');
   const w = steps('wait:w1');
   assert.equal(fact(by(w, 'decision'), 'Approved'), '11:10');
   assert.equal(fact(by(w, 'trade'), 'Status'), 'NOT ENTERED');

@@ -224,7 +224,7 @@ for (const [width, height] of [[1920, 1080], [1366, 768]] as const) {
     const held = row(page, 'pos:p1');
     await expect(held).toBeVisible();
     const today = row(page, 'appr:today');
-    if (!(await today.count())) await page.getByTestId('entry-near').click();   // "Waiting for entry" opens its rows from its head
+    if (!(await today.count())) await page.getByTestId('watch-more').first().click();   // T-2111: Watch only opens its rows from its head
     await expect(today).toBeAttached();
     await expect(row(page, 'appr:old')).toHaveCount(0);   // an earlier session's watch is not today's
     await expect(held).not.toContainText('NO STOP');
