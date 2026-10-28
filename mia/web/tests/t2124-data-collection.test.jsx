@@ -65,4 +65,16 @@ describe('T-2124 Data collection card', () => {
   it('has its place on System in every market phase', () => {
     for (const phase of ['preopen', 'session', 'closed']) expect(ORDER.system[phase]).toContain('data');
   });
+
+  // T-2153: System shows at most LAYOUT.maxCards cards; placed before the service cards, a healthy (information) Data
+  // collection card took a slot and sent the Trades service card under More (t1286). It comes after the seven service
+  // cards; an act-now verdict still moves it ahead by urgency.
+  it('comes after every service card, so a healthy Data collection never pushes a service card under More', () => {
+    for (const phase of ['preopen', 'session', 'closed']) {
+      const order = ORDER.system[phase];
+      const services = order.filter(id => id.startsWith('svc-'));
+      expect(services).toHaveLength(7);
+      for (const id of services) expect(order.indexOf('data'), `${phase}: data after ${id}`).toBeGreaterThan(order.indexOf(id));
+    }
+  });
 });
