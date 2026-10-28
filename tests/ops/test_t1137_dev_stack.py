@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RUN = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
-COMPOSE = (ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8")
+COMPOSE = (ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8") + (ROOT / "deploy" / "docker" / "compose.feed.yaml").read_text(encoding="utf-8")   # T-2123: both projects
 SERVICES = json.loads((ROOT / "deploy" / "docker" / "services.json").read_text(encoding="utf-8"))["services"]   # T-1495
 ENVS = json.loads((ROOT / "deploy" / "docker" / "environments.json").read_text(encoding="utf-8"))["environments"]   # T-1575
 
@@ -22,7 +22,7 @@ def test_dev_stack_has_its_own_project_data_images_port_and_role():
     assert ENVS["dev"] == {**ENVS["dev"], "name": "marketmind-dev", "image_tag": "dev", "port": 3000, "kite_login": False,
                            "market_source": "replay", "data_dir": "local-data/docker-dev"}
     assert ENVS["prod"]["data_dir"] != ENVS["dev"]["data_dir"] and ENVS["prod"]["image_tag"] != ENVS["dev"]["image_tag"]
-    assert "$DevServices = Get-MmServices -Kind dev" in RUN   # T-1495: services.json; no jobs, no ai in dev
+    assert "$DevServices = @(Get-MmServices -Kind dev | Where-Object { $_ -in $AllServices })" in RUN   # T-1495: services.json; no jobs, no ai in dev
     assert not {s["name"] for s in SERVICES if s["dev"]} & {"jobs", "ai"}
     assert "${MARKETMIND_IMAGE_TAG:-prod}" in COMPOSE and "127.0.0.1:${MARKETMIND_WEB_PORT:-4000}:3000" in COMPOSE
 
@@ -48,8 +48,8 @@ def test_the_mirror_reaches_production_market_data_only():
     holds server, decisions and trades: broker and account reads). Old behaviour: it joined marketmind-prod_backend."""
     import yaml
     mirror = yaml.safe_load((ROOT / "deploy" / "docker" / "compose.dev-mirror.yaml").read_text(encoding="utf-8"))
-    compose = yaml.safe_load(COMPOSE)
-    external = {k: v["name"] for k, v in mirror["networks"].items() if v.get("external")}
+    compose = yaml.safe_load((ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8"))   # the app project
+    external ={k: v["name"] for k, v in mirror["networks"].items() if v.get("external")}
     assert list(external.values()) == ["marketmind-prod_market-mirror"]
     assert "marketmind-prod_backend" not in json.dumps(mirror)
     joined = [n for n in mirror["services"]["web"]["networks"] if n in external]

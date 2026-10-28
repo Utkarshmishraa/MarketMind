@@ -9,7 +9,10 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   try {
     const res = await fetch(`${serverBackend('collector')}/health`, { cache: 'no-store', signal: AbortSignal.timeout(3000) });
-    const h = res.ok ? await res.json() : null;
+    // T-2123: /health answers 503 when capture is expected and off (the ticker down in session, e.g. before the Kite
+    // login); that body still carries the WebSocket state, so it is a state to show, not an unreadable engine
+    const raw = res.ok || res.status === 503 ? await res.json().catch(() => null) : null;
+    const h = raw && (res.ok || raw.capture) ? raw : null;
     if (!h) return NextResponse.json({ state: 'unreadable', reason: `signal engine HTTP ${res.status}` }, { headers: { 'Cache-Control': 'no-store' } });
     const ws = h.ws || {};
     return NextResponse.json({

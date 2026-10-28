@@ -1,0 +1,140 @@
+# T-2123 (owner 28-29 Oct 2026: "make data collection robust so no deployment touches it until a fix is pushed to that
+# service, in off-market hours; rest of the app deploys anytime"): the collector's OWN compose project, <stack>-feed
+# (Run-Docker.ps1 -Action feed-up --project-name marketmind-prod-feed / marketmind-dev-feed).
+#   * its own image and build context: ${MARKETMIND_FEED_CONTEXT} holds only the modules the collector imports
+#     (scripts/feed_context.py: the import closure of signal_engine), mia/config and the requirements, so an app change
+#     outside that closure never changes this image;
+#   * the ONLY way to change it is `scripts/mm.ps1 deploy collector <sha>`, refused 08:15-15:45 IST on trading days
+#     (market_schedule, no override); no app deploy, rollback, --remove-orphans or watchdog restart touches this
+#     project (another project's orphans are never this project's); the night rest after the after-close chain and the
+#     morning start (owner 29 Oct) stop and start it with the app, off-market;
+#   * the SAME data: the app project's named volumes (external here, deploy/docker/data-volumes.json names) and its
+#     internal backend network (external here: in-stack names such as market-data:8004 resolve; the app project
+#     creates it); read-only mounts for what it only reads (insight-data-state, the Kite session, the secrets folder).
+#   * container name and role unchanged (<stack>-live-signals, marketmind/live-signals:<tag>, http://live-signals:8005).
+name: marketmind-feed
+
+services:
+  live-signals:
+    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-live-signals   # T-972: says what it does
+    image: marketmind/live-signals:${MARKETMIND_IMAGE_TAG:-prod}
+    build:
+      context: ${MARKETMIND_FEED_CONTEXT:?Run Run-Docker.ps1 -Action feed-up first}
+      dockerfile_inline: |
+        FROM python:3.11-slim AS source
+        COPY . /src
+        # T-1749: no tests folders (the feed context holds no web app or board)
+        RUN find /src -depth -type d \( -name tests -o -name __pycache__ \) -exec rm -rf {} +
+        FROM python:3.11-slim
+        ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+        WORKDIR /opt/mia
+        COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
+        COPY requirements/signal-engine.optional.txt /tmp/signal-engine.optional.txt
+        # T-1418: requirements before the source, pip downloads in a BuildKit cache mount
+        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore -r /tmp/runtime.lock.txt \
+            && python -m pip install --root-user-action=ignore -c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt \
+            && python -m pip install --root-user-action=ignore setuptools==84.2.1 \
+            && python -c "import pyarrow, polars, duckdb, numba" \
+            && groupadd --gid 10001 mia \
+            && useradd --no-log-init --uid 10001 --gid 10001 --create-home mia \
+            && mkdir -p /var/lib/mia/insight-data /var/lib/mia/insight-session \
+            && chown -R 10001:10001 /var/lib/mia
+        COPY --from=source /src /opt/mia
+        USER 10001:10001
+        ENV PYTHONPATH=/opt/mia
+        CMD ["python", "-c", "import time; time.sleep(3600)"]
+    command: [python, -m, signal_engine]
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,uid=10001,gid=10001,mode=1770
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    environment:
+      PYTHONPATH: /opt/mia
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+      MARKETMIND_DOCKER_NETWORK: "1"
+      MIA_LOG_FORMAT: text
+      MIA_KITE_LIMITER_DIR: /var/lib/mia/kite-limiter
+      MARKET_TELEMETRY_URL: http://decisions:8001/api/operations/events
+      MARKETMIND_BUILD_SHA: ${MARKETMIND_BUILD_SHA:-}
+      MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
+      SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
+      INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
+      MIA_SIGNAL_DATA_DIR: /opt/mia/replay_lab/data/market_minds
+      INSIGHT_DATA_BASE_URL: http://market-data:8004
+      SIGNAL_ENGINE_URL: http://live-signals:8005
+    volumes:
+      # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
+        target: /run/marketmind
+        read_only: true
+        bind:
+          create_host_path: true
+      - type: volume
+        source: kite-limiter
+        target: /var/lib/mia/kite-limiter
+        volume:
+          nocopy: true
+      - type: volume
+        source: replay-data
+        target: /opt/mia/replay_lab/data
+        volume:
+          nocopy: true
+      - type: volume
+        source: insight-data-state
+        target: /var/lib/mia/insight-data
+        read_only: true
+        volume:
+          nocopy: true
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
+        target: /var/lib/mia/insight-session
+        read_only: true
+        bind:
+          create_host_path: true
+    networks: [backend, feed-egress]
+    # T-2123 / T-2067: the healthcheck is LIVENESS (process and event loop answer): a capture-down state (/health 503,
+    # e.g. the ticker down before the Kite login) is the watchdog's stream incident and alert, never a container restart
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8005/health/live', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    # T-1417 (owner 22 Oct: limits on every container), moved here unchanged with the service (T-2123). Peak RSS: no
+    # operational_reports sample (SIGNAL_ENGINE runtime is not polled); docker stats peak 136 MiB after the close, 272 MiB
+    # the highest earlier docker stats reading -> 1g (~3.7x: it captures the live ticks and must never be OOM-killed in
+    # session). Peak CPU 17% of one core after the close -> 2 (tick bursts).
+    mem_limit: 1g
+    cpus: 2
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
+
+networks:
+  # the app project's internal network (compose.yaml `backend`), joined by name: in-stack names resolve both ways
+  backend:
+    external: true
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}_backend
+  # its own egress to the read-only Kite APIs (the WebSocket), like compose.yaml's kite-egress
+  feed-egress:
+    driver: bridge
+
+# the app project's named volumes (deploy/docker/data-volumes.json; Run-Docker.ps1 Initialize-MmDataVolumes creates
+# them before the app's first up): the same data, never a copy
+volumes:
+  kite-limiter:
+    external: true
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-kite-limiter
+  replay-data:
+    external: true
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-replay-data
+  insight-data-state:
+    external: true
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-insight-data-state

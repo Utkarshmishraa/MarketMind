@@ -12,6 +12,8 @@ from pathlib import Path
 
 import yaml
 
+from stack_compose import stack_services   # T-2123: both compose projects
+
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
 MIRROR = ROOT / "deploy" / "docker" / "compose.dev-mirror.yaml"
@@ -32,7 +34,7 @@ ADDRESSING = [
 
 
 def services() -> dict:
-    return yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]
+    return stack_services()
 
 
 def test_service_image_and_container_share_the_role_name():

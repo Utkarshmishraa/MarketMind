@@ -21,4 +21,11 @@ describe('/api/shell/stream', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ ws: { state: 'reconnecting' } }) }));
     expect((await (await GET()).json()).connected).toBe(false);
   });
+  it('T-2123: a 503 with the engine capture body (ticker down, e.g. before the Kite login) is a state, not unreadable', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 503, json: async () => ({ status: 'ok',
+      ws: { state: 'disconnected' }, capture: { healthy: false } }) }));
+    const body = await (await GET()).json();
+    expect(body.state).toBe('disconnected');
+    expect(body.connected).toBe(false);
+  });
 });

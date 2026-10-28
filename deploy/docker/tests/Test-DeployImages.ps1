@@ -85,6 +85,24 @@ $out = (& (Join-Path $dockerDir 'Run-Docker.ps1') -Action up -ReuseImages -DryRu
 Check 'Run-Docker -ReuseImages -DryRun -Service web: REUSE' ($out -match 'REUSE')
 $out = (& (Join-Path $dockerDir 'Run-Docker.ps1') -Action up -DryRun -Service web) | Out-String
 Check 'Run-Docker -DryRun without -ReuseImages: BUILD (a deploy always builds)' ($out -match 'BUILD')
+# T-2123: a web, a decisions and a full app plan never list the collector (its own project is named as untouched);
+# the collector's plan is its own; naming it in an app up is refused
+foreach ($case in @(@{ n = 'web'; s = @('web') }, @{ n = 'decisions'; s = @('decisions') }, @{ n = 'full app'; s = @() })) {
+    $sv = $case.s
+    $out = if ($sv.Count) { (& (Join-Path $dockerDir 'Run-Docker.ps1') -Action up -ReuseImages -DryRun -Service $sv) | Out-String }
+           else { (& (Join-Path $dockerDir 'Run-Docker.ps1') -Action up -ReuseImages -DryRun) | Out-String }
+    $listed = ($out -split 'untouched:')[0]
+    Check "T-2123: the $($case.n) plan never lists live-signals ($($out.Trim()))" ($listed -notmatch 'live-signals' -and $out -match "untouched: live-signals \(project $prodName-feed\)")
+}
+$out = (& (Join-Path $dockerDir 'Run-Docker.ps1') -Action feed-up -ReuseImages -DryRun) | Out-String
+Check "T-2123: the collector plan is the feed project's own ($($out.Trim()))" ($out -match '^DRY RUN feed-up [0-9a-f]{8} \(live-signals\)' -and $out -match 'untouched: the app project')
+$msg = ''; try { & (Join-Path $dockerDir 'Run-Docker.ps1') -Action up -ReuseImages -DryRun -Service live-signals *> $null } catch { $msg = $_.Exception.Message }
+Check "T-2123: an app up naming the collector is refused ($msg)" ($msg -like 'T-2123*deploy collector*')
+# the services a full app deploy covers (Run-Docker and mm.ps1's check read the one rule) never hold the collector
+. (Join-Path $dockerDir 'Services.ps1')
+$appAll = Get-MmServices -Kind app
+Check 'T-2123: the app project has no feed service' (($appAll -notcontains 'live-signals') -and ((Get-MmServices -Kind feed) -join ',') -eq 'live-signals')
+Check 'T-2123: a full deploy covers no collector' (@(Get-MmDeployServices -AllServices $appAll -AiAlways $true) -notcontains 'live-signals')
 
 # 5. T-1550 (23 Oct, four deploys of 7aa6bd1a rolled back): the post-deploy check vs compose's own recreate rule.
 # The containerd store gives every build a new OCI index id (attestation), so an unchanged ai has a new "Id" while its

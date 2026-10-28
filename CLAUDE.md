@@ -64,6 +64,13 @@ problems) → `docs/CURRENT_STATE.md` → `docs/BOARD.md` (status block + your t
   unverified day fails closed.
 - **Change freeze.** No changes 08:15–15:45 IST on trading days (one window: `deploy/ops.conf` FREEZE_START/END);
   releases any other time, night included. The hotfix lane (`scripts/mm.ps1 hotfix`) is for urgent fixes inside it.
+- **Data collection is never touched by a deploy (owner, 28-29 Oct 2026, T-2123).** The collector (live-signals) runs
+  in its own compose project `<stack>-feed` with its own image; `scripts/mm.ps1 deploy collector <sha>` is the ONLY way
+  to change it, refused 08:15–15:45 IST on trading days (market_schedule) with no override. No app deploy, rollback,
+  `--remove-orphans` or watchdog restart touches it; a capture problem is an alert, never an automatic restart. The
+  night rest after the after-close chain stops everything (both projects, Ollama; never the PC) and the host watchdog
+  starts it all again on a trading morning (MORNING_START) or after a PC restart; the owner's only step is the Kite
+  login. The test clock MM_NOW counts only under tests (MM_TEST_CLOCK=1), never in a production change.
 - **DONE needs live evidence.** A ticket moves to DONE only after a recorded live check on the live app (evidence in
   the board row or the day's check list). Code review or passing tests alone means IN REVIEW.
 

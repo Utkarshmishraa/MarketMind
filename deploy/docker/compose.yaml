@@ -76,6 +76,37 @@ x-python-defaults: &python-defaults
       max-size: 10m
       max-file: "3"
 
+# T-2123: the runtime + pyarrow/duckdb/numba recipe of the jobs image (nightly jobs read the engine's Parquet bars,
+# T-780). The collector (live-signals) is no longer in this project: deploy/docker/compose.feed.yaml, its own project
+# <stack>-feed with its own build context, so no app deploy, rest of this project or --remove-orphans touches it.
+x-signal-stack-build: &signal-stack-build
+    context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
+    dockerfile_inline: |
+      FROM python:3.11-slim AS source
+      COPY . /src
+      # T-1749: the same source stage as x-python-defaults (no web app, tests folders or board)
+      RUN rm -rf /src/web /src/docs/BOARD.md && find /src -depth -type d \( -name tests -o -name __pycache__ \) -exec rm -rf {} +
+      FROM python:3.11-slim
+      ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+      WORKDIR /opt/mia
+      COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
+      COPY requirements/signal-engine.optional.txt /tmp/signal-engine.optional.txt
+      # T-1418: requirements before the source, pip downloads in a BuildKit cache mount (see x-python-defaults)
+      RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore -r /tmp/runtime.lock.txt \
+          && python -m pip install --root-user-action=ignore -c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt \
+          && python -m pip install --root-user-action=ignore setuptools==84.2.1 \
+          && python -c "import pyarrow, polars, duckdb, numba" \
+          && groupadd --gid 10001 mia \
+          && useradd --no-log-init --uid 10001 --gid 10001 --create-home mia \
+          && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
+             /opt/mia/server/data/zerodha \
+          && chown -R 10001:10001 /var/lib/mia /opt/mia/server/data
+      COPY --from=source /src /opt/mia
+      RUN chown -R 10001:10001 /opt/mia/server/data
+      USER 10001:10001
+      ENV PYTHONPATH=/opt/mia:/opt/mia/server
+      CMD ["python", "-c", "import time; time.sleep(3600)"]
+
 services:
   web:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-web   # T-972: says what it does
@@ -556,104 +587,14 @@ services:
       start_period: 60s
     logging: *bounded-logging
 
-  live-signals:
-    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-live-signals   # T-972: says what it does
-    <<: *python-defaults
-    image: marketmind/live-signals:${MARKETMIND_IMAGE_TAG:-prod}
-    build: &live-signals-build
-      context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
-      dockerfile_inline: |
-        FROM python:3.11-slim AS source
-        COPY . /src
-        # T-1749: the same source stage as x-python-defaults (no web app, tests folders or board)
-        RUN rm -rf /src/web /src/docs/BOARD.md && find /src -depth -type d \( -name tests -o -name __pycache__ \) -exec rm -rf {} +
-        FROM python:3.11-slim
-        ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-        WORKDIR /opt/mia
-        COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
-        COPY requirements/signal-engine.optional.txt /tmp/signal-engine.optional.txt
-        # T-1418: requirements before the source, pip downloads in a BuildKit cache mount (see x-python-defaults)
-        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore -r /tmp/runtime.lock.txt \
-            && python -m pip install --root-user-action=ignore -c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt \
-            && python -m pip install --root-user-action=ignore setuptools==84.2.1 \
-            && python -c "import pyarrow, polars, duckdb, numba" \
-            && groupadd --gid 10001 mia \
-            && useradd --no-log-init --uid 10001 --gid 10001 --create-home mia \
-            && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
-               /opt/mia/server/data/zerodha \
-            && chown -R 10001:10001 /var/lib/mia /opt/mia/server/data
-        COPY --from=source /src /opt/mia
-        RUN chown -R 10001:10001 /opt/mia/server/data
-        USER 10001:10001
-        ENV PYTHONPATH=/opt/mia:/opt/mia/server
-        CMD ["python", "-c", "import time; time.sleep(3600)"]
-    command: [python, -m, signal_engine]
-    environment:
-      <<: *python-environment
-      MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
-      SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
-      INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
-      MIA_SIGNAL_DATA_DIR: /opt/mia/replay_lab/data/market_minds
-      INSIGHT_DATA_BASE_URL: http://market-data:8004
-      SIGNAL_ENGINE_URL: http://live-signals:8005
-    volumes:
-      # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
-        target: /run/marketmind
-        read_only: true
-        bind:
-          create_host_path: true
-      - type: volume
-        source: kite-limiter
-        target: /var/lib/mia/kite-limiter
-        volume:
-          nocopy: true
-      - type: volume
-        source: replay-data
-        target: /opt/mia/replay_lab/data
-        volume:
-          nocopy: true
-      - type: volume
-        source: insight-data-state
-        target: /var/lib/mia/insight-data
-        read_only: true
-        volume:
-          nocopy: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
-        target: /var/lib/mia/insight-session
-        read_only: true
-        bind:
-          create_host_path: true
-    networks: [backend, kite-egress]
-    depends_on:
-      server: {condition: service_healthy}
-      market-data: {condition: service_healthy}
-    healthcheck:
-      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8005/health', timeout=3)"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 60s
-    # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
-    # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
-    # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
-    # Peak RSS: no operational_reports sample (SIGNAL_ENGINE runtime is not polled); docker stats peak 136 MiB after the close,
-    # 272 MiB the highest earlier docker stats reading -> 1g (~3.7x: it captures the live ticks and must never be OOM-killed
-    # in session, and the in-session load is not sampled yet). Peak CPU 17% of one core after the close -> 2 (tick bursts).
-    mem_limit: 1g
-    cpus: 2
-    logging: *bounded-logging
-
   # T-762 (C-04): the after-close batches, F&O ban list and live-session recorder (the WSL systemd timers) for
   # Docker on any host. batch_scheduler.loop runs each job as a child process on the mia/config/batches.yaml schedule.
   jobs:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-jobs   # T-972: says what it does
     <<: *python-defaults
-    # The live-signals build (runtime + pyarrow/duckdb): nightly jobs read the engine's Parquet bars (T-780).
+    # The signal-stack build (runtime + pyarrow/duckdb): nightly jobs read the engine's Parquet bars (T-780).
     image: marketmind/jobs:${MARKETMIND_IMAGE_TAG:-prod}
-    build: *live-signals-build
+    build: *signal-stack-build
     command: [python, -m, batch_scheduler.loop]
     environment:
       <<: *python-environment

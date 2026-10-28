@@ -32,11 +32,20 @@ flowchart LR
   rolls back by itself. In
   market hours only `mm hotfix <sha> <service>` (changed-area checks, one service, auto rollback); capture services are
   refused. Every deploy, rollback and hotfix is a row in `local-data\deploy-smoke\deploy-log.tsv`.
-- **Planned (T-2123, not built):** live-signals and the minute Recorder in their own compose project and image, deployed
-  only off-market (`deploy collector`); the app services deploy any time with change-impact tests and an HTTP health
-  smoke; the full suite moves to a nightly off-market run. Today the Recorder still runs inside market-data
-  (`insight_data/api.py`), so a market-data restart interrupts recording (T-2105).
-- **Day cycle:** `mm start` (morning: last good release, health, readiness checks, waits for the Kite login; a missing
+- **Collector isolation (T-2123, *merged, not yet live*):** live-signals runs in its own compose project
+  `<stack>-feed` (`deploy/docker/compose.feed.yaml`) with its own image and build context (`scripts/feed_context.py`:
+  the import closure of `signal_engine`, `mia/config`, the requirements), on the app project's `backend` network and
+  named volumes (external there; read-only mounts for what it only reads) and a liveness healthcheck (`/health/live`;
+  capture-down is the watchdog's stream alert, never a restart). Only `mm deploy collector <sha>` changes it, refused in
+  the change freeze with no override; app deploys, rollbacks, `--remove-orphans` and watchdog restarts never touch it.
+  The first `deploy collector` (off-market) moves the old container over; until then a full app up is refused. The
+  minute Recorder still runs inside market-data (`insight_data/api.py`, not contained enough to split): market-data is
+  a capture service (T-2105), so it is not rebuilt or restarted in session either.
+- **Day cycle (owner 29 Oct, T-2099):** the host watchdog starts both projects and Ollama by itself on a trading
+  morning from `deploy/ops.conf` MORNING_START (a schedule anchor, 08:00 on a regular day) and on its first run after a
+  PC restart before that day's rest (`rest_cycle.py start_step`: idempotent, one rest-log line per action, a failed start
+  retried with back-off and reported as service down); the PC itself is never shut down.
+  `mm start` (morning: last good release, health, readiness checks, waits for the Kite login; a missing
   or failing Ollama never stops the trading stack, *merged, not yet live*), the after-close chain in jobs from 16:00
   (T-2063), then `mm rest` stops the stack and the local AI for the night. The watchdog runs the rest only when the
   chain summary is done and every `critical: true` job in `batches.yaml` (insight and Kite archives, backtest fetch and

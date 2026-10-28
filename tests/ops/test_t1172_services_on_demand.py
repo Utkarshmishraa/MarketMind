@@ -57,7 +57,7 @@ def test_run_docker_has_ai_on_and_off_that_never_build_and_never_touch_other_ser
     text = RUNNER.read_text(encoding="utf-8")
     actions = text.split("[ValidateSet('up'", 1)[1].split(")]", 1)[0]
     assert "'ai-on'" in actions and "'ai-off'" in actions
-    assert "$Action -in @('up', 'build', 'down', 'snapshot', 'ai-on', 'ai-off')" in text   # the T-897 lock
+    assert "$Action -in @('up', 'build', 'down', 'snapshot', 'ai-on', 'ai-off', 'feed-up')" in text   # the T-897 lock
     block = text.split("if ($Action -in @('ai-on', 'ai-off')) {", 1)[1].split("        return\n    }", 1)[0]
     assert "$AiServices = @('ai')" in text and "$aiProfile = @('--profile', 'ai')" in text
     assert "& docker @dockerArgs @aiProfile up --detach --no-build @AiServices" in block
@@ -86,7 +86,7 @@ def test_a_deploy_builds_the_ai_images_and_redeploys_ai_only_when_it_is_running(
     # T-1921: the build case first builds one image of each Python recipe when it builds the gate's images (-ImageTag)
     build = text.split("        'build' {", 1)[1].split("        'ps'", 1)[0]
     assert "$dockerArgs += $aiProfile + @('build')" in build and "if ($ImageTag) {" in build
-    for line in ("'down' { $dockerArgs += $aiProfile + @('down', '--remove-orphans') }",
+    for line in ("$dockerArgs += $aiProfile + @('down', '--remove-orphans')",
                  "'ps' { $dockerArgs += $aiProfile + @('ps') }",
                  "'logs' { $dockerArgs += $aiProfile + @('logs', '--follow') }"):
         assert line in text, line

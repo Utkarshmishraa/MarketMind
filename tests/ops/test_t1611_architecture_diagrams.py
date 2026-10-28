@@ -42,8 +42,9 @@ def test_generation_is_deterministic(files):
 def test_drawings_match_their_sources(files):
     summary = json.loads(files["architecture.json"])
     compose = gen._read("compose")
+    compose = {**compose, "services": {**compose["services"], **gen._read("compose_feed")["services"]}}   # T-2123
     # every compose service is a part, with its role; only the web app publishes a port, on the prod port
-    assert [p["name"] for p in summary["parts"]] == list(compose["services"])
+    assert sorted(p["name"] for p in summary["parts"]) == sorted(compose["services"])
     published = [s for s in summary["services"] if s["published"]]
     assert [s["name"] for s in published] == ["web"]
     envs = gen._read("environments")["environments"]

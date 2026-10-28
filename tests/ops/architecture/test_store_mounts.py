@@ -47,7 +47,11 @@ def spec():
 
 @pytest.fixture(scope="module")
 def compose():
-    return yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    # T-2123: the stack is two compose projects (the app and the collector's own, compose.feed.yaml) on the same
+    # volumes: every mount of both is checked
+    app = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    feed = yaml.safe_load(COMPOSE.with_name("compose.feed.yaml").read_text(encoding="utf-8"))
+    return {**app, "services": {**app["services"], **feed["services"]}}
 
 
 def test_every_store_has_one_owner_service(spec, compose):

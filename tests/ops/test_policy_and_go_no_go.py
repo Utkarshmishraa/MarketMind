@@ -268,9 +268,11 @@ def test_holiday_exits_early_without_a_result(capsys, tmp_path, monkeypatch):
 
 
 def test_tier1_matches_compose_minus_the_on_demand_services():
-    compose = (SCRIPTS.parent / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8")
-    body = compose.split("\nservices:\n", 1)[1].split("\nnetworks:", 1)[0]
-    services = set(re.findall(r"^  ([a-z][a-z0-9-]*):\s*$", body, re.M))
+    services = set()
+    for name in ("compose.yaml", "compose.feed.yaml"):   # T-2123: the app project and the collector's own
+        compose = (SCRIPTS.parent / "deploy" / "docker" / name).read_text(encoding="utf-8")
+        body = compose.split("\nservices:\n", 1)[1].split("\nnetworks:", 1)[0]
+        services |= set(re.findall(r"^  ([a-z][a-z0-9-]*):\s*$", body, re.M))
     assert set(go_no_go.TIER1) == services - go_no_go._watchdog().ON_DEMAND
 
 

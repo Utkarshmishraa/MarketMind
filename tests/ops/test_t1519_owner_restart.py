@@ -78,7 +78,7 @@ def test_no_request_runs_nothing_and_publishes_the_allow_list(tmp_path):
     assert names == [s["name"] for s in wd.SERVICES]
     dec = next(s for s in out["body"]["services"] if s["name"] == "decisions")
     assert dec["command"] == "docker restart marketmind-prod-decisions" and dec["session_guarded"] and "warm caches" in dec["cost"]
-    assert {s["name"] for s in out["body"]["services"] if s["session_guarded"]} == {"live-signals", "jobs", "decisions"}
+    assert {s["name"] for s in out["body"]["services"] if s["session_guarded"]} == {"live-signals", "jobs", "decisions", "market-data"}
     assert out["body"]["rules"]["budget_per_hour"] == 2 and out["body"]["rules"]["in_session_now"] is False
 
 
@@ -114,10 +114,11 @@ def test_in_session_guarded_service_is_refused_without_the_confirmation(tmp_path
 
 
 def test_in_session_guarded_service_runs_with_the_owner_confirmation(tmp_path):
-    ask(tmp_path, IN_SESSION, service="live-signals", confirm_in_session=True)
+    # T-2123: the collector (live-signals) is never restarted in session; jobs is still a guarded app service
+    ask(tmp_path, IN_SESSION, service="jobs", confirm_in_session=True)
     docker = FakeDocker()
     out = step(tmp_path, IN_SESSION, docker=docker)
-    assert docker.calls == [("restart", "marketmind-prod-live-signals")]
+    assert docker.calls == [("restart", "marketmind-prod-jobs")]
     assert "in-session cost confirmed" in out["body"]["results"][0]["reason"]
     assert out["action"]["confirm_in_session"] is True
 

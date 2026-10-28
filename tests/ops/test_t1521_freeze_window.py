@@ -36,6 +36,7 @@ EVENING = "2026-10-23T16:00:00+05:30"
 
 def _env(**extra):
     env = dict(os.environ)
+    env["MM_TEST_CLOCK"] = "1"   # T-2123: MM_NOW is honoured only under tests
     env.update(extra)
     return env
 

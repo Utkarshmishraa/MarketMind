@@ -59,6 +59,7 @@ try {
 
     # MM_NOW is the shared test clock (scripts/market_hours_guard.py reads it too)
     $env:MM_NOW = '2026-10-23T08:20:00+05:30'
+    $env:MM_TEST_CLOCK = '1'   # T-2123: MM_NOW is honoured only under tests
     try {
         Check ((Get-ChangeFreezeHold).Held) 'MM_NOW 08:20 on a trading day must hold'
         # T-2123: the full suite (mm gate -Full, the nightly run) refuses at 08:20 and 12:00 (before any WSL call) with the
@@ -70,6 +71,12 @@ try {
             $out = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\mm.ps1') nightly 2>&1 | ForEach-Object { "$_" }
             Check ($LASTEXITCODE -eq 2 -and ((@($out) -join ' ') -match 'off-market only')) "mm nightly at $at must refuse with exit 2 (got $LASTEXITCODE)"
         }
+    } finally { Remove-Item Env:\MM_NOW, Env:\MM_TEST_CLOCK -ErrorAction SilentlyContinue }
+    # T-2123 (review 26 Oct #7): outside tests a test clock left in the environment is ignored (the real clock decides)
+    $env:MM_NOW = '2026-10-23T08:20:00+05:30'
+    try {
+        $real = Get-ChangeFreezeHold
+        Check ($real.ClockIst -notlike '2026-10-23T08:20*') "MM_NOW without MM_TEST_CLOCK=1 must be ignored (got $($real.ClockIst))"
     } finally { Remove-Item Env:\MM_NOW -ErrorAction SilentlyContinue }
 
     # every gate and deploy entry asks the one hold; none carries the window as a literal any more

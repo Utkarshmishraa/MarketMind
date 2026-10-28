@@ -9,6 +9,8 @@ from pathlib import Path
 
 import yaml
 
+from stack_compose import stack_services, stack_text   # T-2123: both compose projects
+
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
 VM_MIB = 8 * 1024          # the owner's WSL VM size (12 CPUs / 8 GB) that holds all eight containers
@@ -29,8 +31,8 @@ PEAKS = {
 VM_CAPPED = {"decisions": 4096}
 
 
-def services():
-    return yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]
+def services() -> dict:
+    return stack_services()
 
 
 def mib(value) -> float:
@@ -66,7 +68,7 @@ def test_the_measured_peaks_together_leave_headroom_in_the_vm():
 
 
 def test_each_new_limit_names_its_source():
-    text = COMPOSE.read_text(encoding="utf-8")
+    text = stack_text()
     for name in PEAKS:
         block = re.split(r"\n  [a-z-]+:\n", text.split(f"\n  {name}:\n", 1)[1], maxsplit=1)[0]
         before = block.split("    mem_limit:", 1)[0]

@@ -30,6 +30,10 @@
                               and recreates only the services whose image or config changed ([-RestartAll]: every one);
                               it prints "backtest fingerprint changes: yes/no". T-1493: a deploy covering decisions then
                               watches it (ops.conf DEPLOY_WATCH_*, 5 min): errors roll back, slowness never does.
+    deploy collector <sha>    T-2123: THE only way to change the collector (live-signals, its own compose project <prod>-feed and
+                              image): refused 08:15-15:45 IST on trading days (market_schedule), no override; a gated SHA;
+                              then its post-deploy check, a failure puts last-good-collector.txt back. No other deploy,
+                              rollback, rest of the app or watchdog restart touches it.
     rollback [sha] [service]  start the last good SHA (or <sha>) from its commit-tagged images, no build (T-1416); rebuilds
                               only when a tag is missing; then the smoke. -DryRun says REUSE or BUILD and changes nothing.
                               T-1488: only to a smoke-passed commit (last-good.txt / good-history.txt)
@@ -121,22 +125,44 @@ function BrowserSmoke([string]$sha) {
     # T-1133 / T-2123: the Playwright smoke of the live pages, ON DEMAND only (`mm smoke`); never part of a deploy
     return (InWsl 'scripts/post-deploy-smoke.sh' @($sha, $ProdEnv.url, $sha))
 }
-function PostDeployCheck([string]$sha, [string]$service, [string]$stamp, [bool]$aiWasRunning) {
+function PostDeployCheck([string]$sha, [string]$service, [string]$stamp, [bool]$aiWasRunning, [string[]]$Services = @(), [string]$GoodFile = $lastGood) {
     # T-2123 (owner 28-29 Oct 2026: no browser testing after a deploy): every covered service's container healthy and
     # its key reads (services.json health_reads) answering over HTTP, in seconds (scripts/post_deploy_check.py, Windows
     # Python). Pass = this commit is the last good one (and tops good-history.txt, written by the check).
     if (-not $stamp) { $stamp = $sha }   # 'none': the web app was not part of this deploy, its stamp is not checked
     $aiHost = AiHostMode
-    $covered = Get-MmDeployServices -AllServices $KnownServices -Service @($service | Where-Object { $_ }) -AiAlways ($aiHost -and $aiHost.Mode -eq 'always') -AiRunning $aiWasRunning
+    $covered = if ($Services) { $Services } else { Get-MmDeployServices -AllServices $KnownServices -Service @($service | Where-Object { $_ }) -AiAlways ($aiHost -and $aiHost.Mode -eq 'always') -AiRunning $aiWasRunning }
     $py = Join-Path $repo '.venv-win\Scripts\python.exe'
     if (-not (Test-Path -LiteralPath $py)) { $py = 'python' }
     & $py -X utf8 (Join-Path $repo 'scripts\post_deploy_check.py') --sha $sha --services ($covered -join ',') --stamp $stamp `
         --base $ProdEnv.url --prefix $ProdEnv.name --root $repo | Out-Host
     $code = $LASTEXITCODE
     if ($code -eq 0 -and $sha) {
-        New-Item -ItemType Directory -Force -Path (Split-Path $lastGood) | Out-Null; Set-Content -LiteralPath $lastGood -Value $sha -Encoding ascii
+        New-Item -ItemType Directory -Force -Path (Split-Path $GoodFile) | Out-Null; Set-Content -LiteralPath $GoodFile -Value $sha -Encoding ascii
     }
     return $code
+}
+function DeployCollector([string]$sha) {
+    # T-2123: the collector's own project (Run-Docker.ps1 -Action feed-up: its own image and context), then the
+    # post-deploy check of the collector; a failed check puts the last good collector commit back
+    $prev = if (Test-Path -LiteralPath $lastGoodCollector) { (Get-Content -LiteralPath $lastGoodCollector -TotalCount 1).Trim() } else { '' }
+    $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'deploy\docker\Run-Docker.ps1'), '-Action', 'feed-up', '-Ref', $sha, '-ReuseImages')
+    $env:MM_SMOKE_BY_CALLER = '1'
+    Say "deploy collector $sha (project $($ProdEnv.name)-feed)"
+    & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|T-2123|Exception' } | ForEach-Object { Write-Host "  $_" }
+    $rd = $LASTEXITCODE
+    if ($rd -ne 0) { Say "collector deploy FAILED (Run-Docker exit $rd): the running collector is unchanged"; Record $sha 'collector' "NOT DEPLOYED (Run-Docker exit $rd)"; return 1 }
+    $code = PostDeployCheck $sha 'live-signals' 'none' $false -Services $FeedServices -GoodFile $lastGoodCollector
+    if ($code -eq 0) { Record $sha 'collector' 'DEPLOYED, smoke passed (collector)' (LatestSmoke); Say "DEPLOYED collector $sha, check PASSED"; return 0 }
+    Record $sha 'collector' "SMOKE FAILED (smoke exit $code)" (LatestSmoke)
+    if ($prev -and $prev -ne $sha) {
+        Say "collector check FAILED on ${sha}: putting back $prev"
+        $a[-2] = $prev
+        & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Error|error:|refus|FAIL|T-2123' } | ForEach-Object { Write-Host "  $_" }
+        $rb = PostDeployCheck $prev 'live-signals' 'none' $false -Services $FeedServices -GoodFile $lastGoodCollector
+        Record $prev 'collector' "ROLLBACK after $sha (smoke exit $rb)" (LatestSmoke) 'auto-rollback' 'good: last-good-collector.txt'
+    }
+    return 1
 }
 function Deploy([string]$sha, [string]$service, [switch]$Reuse, [string]$HotfixEvidence = '', [switch]$RestartAll) {
     # Known problem 3: Run-Docker inside this PowerShell turns docker's stderr progress into errors; run it as a child process.
@@ -193,7 +219,11 @@ function AiStatus {
     Say 'AI is on'; return 0
 }
 . (Join-Path $repo 'deploy\docker\Services.ps1')   # T-1495: the one service list, deploy/docker/services.json
-$KnownServices = Get-MmServices
+# T-2123: every deploy, rollback and hotfix covers the app project only; the collector (services.json project feed)
+# is its own project, changed only by `deploy collector <sha>` (refused in the change freeze, no override)
+$KnownServices = Get-MmServices -Kind app
+$FeedServices = Get-MmServices -Kind feed
+$lastGoodCollector = Join-Path $localData 'deploy-smoke\last-good-collector.txt'
 function RunningShaMismatch([string]$sha, [string]$service, [bool]$aiWasRunning) {
     # 23 Oct 00:15 (T-1422): 'mm deploy <sha> -DryRun' took -DryRun as a service, deployed nothing and said DEPLOYED (the
     # smoke of a non-web deploy does not read the build stamp). Every service the deploy covers must run the image this
@@ -361,8 +391,15 @@ switch ($Command) {
         $opt = TakeOption $Rest '-NoGate'
         $restartAll = @($opt.Rest) -contains '-RestartAll'   # T-1707: recreate every service (default: only changed ones)
         $pos = @($opt.Rest | Where-Object { $_ -ne '-RestartAll' })
-        if (-not $pos) { Say "usage: deploy <gated sha> [service] [-NoGate '<reason>'] [-RestartAll]"; exit 2 }
+        if (-not $pos) { Say "usage: deploy <gated sha> [service] [-NoGate '<reason>'] [-RestartAll]   |   deploy collector <gated sha>"; exit 2 }
+        # T-2123: `deploy collector <sha>` is the ONLY way to change the collector: off-market, no override
+        $collector = $pos[0] -eq 'collector'
+        if ($collector) {
+            $pos = @($pos | Select-Object -Skip 1)
+            if ($pos.Count -ne 1) { Say "usage: deploy collector <gated sha>"; exit 2 }
+        }
         $svc = $pos | Select-Object -Skip 1 -First 1
+        if ($svc -and $svc -in $FeedServices) { Say "refused: $svc is the collector (its own project): scripts\mm.ps1 deploy collector <sha>, off-market"; exit 2 }
         if ($svc -and $svc -notin $KnownServices) { Say "refused: '$svc' is not a service ($($KnownServices -join ', ')); deploy has no -DryRun (use rollback -DryRun)"; exit 2 }
         if ($opt.Found -and -not $opt.Value) { Say "refused: -NoGate needs a reason, e.g. -NoGate 'weekend: targeted tests passed'"; exit 2 }
         $full = Resolve-MmFullSha -Repo $repo -Ref $pos[0]
@@ -373,6 +410,14 @@ switch ($Command) {
             Say "WARNING: $($full.Substring(0, 8)) has no passed gate; deploying on -NoGate ($($opt.Value)), recorded in deploy-log.tsv"
         }
         if (-not $ev.Allowed) { Say $ev.Message; exit 2 }
+        if ($collector) {
+            # T-2123: refused in the change freeze on trading days through the one hold rule (market_schedule), whatever
+            # the evidence; there is no override flag
+            if (MarketHours) { Say "refused: the collector is changed only off-market; it waits until $($Freeze.End) IST (no override)"; exit 2 }
+            EvidenceOnly $ev
+            $script:Lane = "collector/$($ev.Lane)"; $script:LaneEvidence = $ev.Evidence
+            exit (DeployCollector $pos[0])
+        }
         EvidenceOnly $ev
         if (MarketHours) { Say "refused: full deploys wait until $($Freeze.End) IST on trading days; use: hotfix <sha> <service>"; exit 2 }
         $script:Lane = "deploy/$($ev.Lane)"; $script:LaneEvidence = $ev.Evidence
@@ -426,7 +471,13 @@ switch ($Command) {
         & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Removed|Error|error:|refus|Could not|FAIL|URL|MIRROR|smoke' } | ForEach-Object { Write-Host "  $_" }
         $devExit = $LASTEXITCODE   # T-1575: a failed up was reported as success (exit 0) before
         if ($devExit -ne 0) { Say "dev stack $act FAILED (Run-Docker exit $devExit)"; exit 1 }
-        if ($act -eq 'up') { Say "local app: $($DevEnv.url)" }
+        if ($act -eq 'up') {
+            # T-2123: the dev stack's collector runs in its own project too (marketmind-dev-feed), after the app's network
+            $f = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'deploy\docker\Run-Docker.ps1'), '-Action', 'feed-up', '-Stack', 'dev')
+            & powershell.exe @f 2>&1 | Where-Object { "$_" -match 'Started|Error|error:|refus|Could not|FAIL|T-2123' } | ForEach-Object { Write-Host "  $_" }
+            if ($LASTEXITCODE -ne 0) { Say "dev collector FAILED (Run-Docker exit $LASTEXITCODE)"; exit 1 }
+            Say "local app: $($DevEnv.url)"
+        }
         if ($act -eq 'down') {
             # T-1569: the dev stack builds its own marketmind/<service>:dev set (~8 GB of tags); it goes with the stack
             $devImages = @(& docker images --format '{{.Repository}}:{{.Tag}}' 2>$null | Where-Object { $_ -match '^marketmind/[a-z-]+:dev$' })

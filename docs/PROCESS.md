@@ -36,7 +36,7 @@ benchmarks, and no GPU-heavy apps (games, video editors, browser hardware accele
 
 | Window (IST) on an NSE trading day | Rule |
 |---|---|
-| 08:15 - 15:45 | **Frozen.** No deploy, restart, repair or config change. `scripts/mm.ps1 gate` and `deploy` **refuse** (hotfix lane: `scripts/mm.ps1 hotfix`). |
+| 08:15 - 15:45 | **Frozen.** No deploy, restart, repair or config change. `scripts/mm.ps1 deploy` **refuses** (hotfix lane: `scripts/mm.ps1 hotfix`); `mm gate` (change-impact) runs at low priority. **The collector** (live-signals, its own project `<stack>-feed`): `scripts/mm.ps1 deploy collector <sha>` is its only change path and is refused here with **no override**; nothing else ever touches it (T-2123). |
 | 15:45 - 08:15 next morning | **Release allowed** (user 8 Oct 2026: no night or early-morning restriction or warning). |
 | Weekends, exchange holidays | Open. |
 
@@ -88,10 +88,11 @@ or the hotfix lane inside the freeze). A failed post-deploy check already rolls 
 
 A hotfix (T-1253, rules in `scripts/hotfix_plan.py`, tests in `tests/ops/test_t1253_hotfix_lane.py`):
 1. fixes a defect seen live (wrong data, a broken page, a failed service), nothing else, and ships the test that reaches it;
-2. touches ONE hotfixable service (`web`, `server`, `decisions`, `trades`, `market-data`); docs, board and repo tooling
+2. touches ONE hotfixable service (`web`, `server`, `decisions`, `trades`); docs, board and repo tooling
    may ride along. Refused, so it waits for 15:45 and the full gate: two services, compose / Docker / deploy files,
    dependency manifests or locks, schema migrations, `mia/config/` (risk limits, calendars, settings), shared MIA code
-   (it is in every Python image), the capture services `live-signals` / `jobs`, a changed source file no test reaches;
+   (it is in every Python image), the capture services `live-signals` / `jobs` / `market-data` (T-2105: it runs the
+   minute Recorder), a changed source file no test reaches;
 3. passes the reduced gate on a git archive of the exact commit, at nice 15 / ionice idle with 2 processes so the live
    stack keeps its cores: the service's tests that import or name a changed module, its contract tests and its wall-clock
    files (one per process), the desk JS node tests, for `web` the vitest files the import graph reaches (every vitest

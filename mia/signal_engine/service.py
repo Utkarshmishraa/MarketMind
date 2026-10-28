@@ -1315,6 +1315,13 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
     from fastapi import Body, FastAPI, Query
     app = FastAPI(title="Market Minds signal engine", docs_url=None, redoc_url=None, openapi_url=None)
 
+    @app.get("/health/live")
+    async def health_live():
+        """T-2123: liveness for the Docker healthcheck: the process and its event loop answer (always 200 while running).
+        A capture-down state (the ticker off in session, /health 503) is the watchdog's stream incident and alert
+        (T-2126), never a container restart: restarting the collector cannot bring the stream back and loses ticks."""
+        return {"status": "live", "service": "live-signals"}
+
     @app.get("/health")
     async def health():
         """Review 26 Oct #3: 503 while capture is expected and off (in session: no collector, or the ticker down beyond

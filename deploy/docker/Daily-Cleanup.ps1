@@ -96,7 +96,8 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
     $prodProject = (Get-MmEnvironment prod).name
     if ($DryRun) { $removed.Add("docker container prune (stopped, not compose project $prodProject)") }
     else {
-        & docker container prune -f --filter "label!=com.docker.compose.project=$prodProject" 2>&1 | Out-Null
+        # T-2123: nor the collector's own project (<prod>-feed)
+        & docker container prune -f --filter "label!=com.docker.compose.project=$prodProject" --filter "label!=com.docker.compose.project=$prodProject-feed" 2>&1 | Out-Null
         $removed.Add('stopped one-off containers removed')
     }
 }

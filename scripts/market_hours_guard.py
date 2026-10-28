@@ -18,7 +18,7 @@ ops.conf without a valid window, an unknown or pending day's missing timings, or
 
 T-1773: no environment override. The one way to change code inside the freeze is the hotfix lane
 (`scripts/mm.ps1 hotfix <sha> <service>`: reduced checks, its own evidence and deploy-log row), which never runs the
-full gate. MM_NOW (ISO time with offset) fixes the clock for tests. A targeted single-file pytest never comes here, so
+full gate. MM_NOW (ISO time with offset) fixes the clock for tests, only with MM_TEST_CLOCK=1 (T-2123). A targeted single-file pytest never comes here, so
 it stays allowed.
 """
 from __future__ import annotations
@@ -67,8 +67,21 @@ def hold(now: datetime, calendar_file: Path | None = None, conf: dict | None = N
     return h["held"], _why(h), h
 
 
+def test_clock(env=os.environ) -> str:
+    """T-2123 (review 26 Oct #7: the test clock was read by the real freeze check, so an MM_NOW left in a caller's
+    environment let a full deploy recreate capture in session): MM_NOW is honoured only under tests, which say so with
+    MM_TEST_CLOCK=1 (and Run-Docker.ps1 refuses every production change while that marker is set). Otherwise it is
+    ignored, with one line on stderr."""
+    raw = str(env.get("MM_NOW", "")).strip()
+    if raw and str(env.get("MM_TEST_CLOCK", "")).strip() != "1":
+        print("market_hours_guard: MM_NOW is ignored outside tests (MM_TEST_CLOCK=1); the real clock decides",
+              file=sys.stderr)
+        return ""
+    return raw
+
+
 def _now(given: str | None = None) -> datetime:
-    raw = (given or os.environ.get("MM_NOW", "")).strip()
+    raw = (given or test_clock()).strip()
     if raw.endswith(("Z", "z")):   # Python 3.10 fromisoformat does not read the UTC 'Z' the PowerShell callers write
         raw = raw[:-1] + "+00:00"
     now = datetime.fromisoformat(raw) if raw else datetime.now(timezone.utc)

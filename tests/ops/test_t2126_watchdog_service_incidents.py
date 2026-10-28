@@ -67,17 +67,19 @@ def test_unhealthy_trades_restarted_is_one_incident_until_healthy(tmp_path, monk
     assert body(tmp_path)["incidents"] == []
 
 
-def test_failed_restart_of_the_collector_in_session_offers_no_restart(tmp_path, monkeypatch):
+def test_an_unhealthy_collector_is_never_restarted_by_the_watchdog_and_is_one_incident(tmp_path, monkeypatch):
+    # T-2123: the collector is changed only by `mm deploy collector` off-market; an unhealthy one is an alert
     sick = inspect_row("live-signals", health="unhealthy")
     runs = iter([stack(live_signals=sick)] * 3)
-    setup(monkeypatch, runs, held=True, restart_ok=False)
+    calls = setup(monkeypatch, runs, held=True, restart_ok=False)
     reads = []
     for _ in range(3):
         wd.run(data_root=tmp_path, stream_reader=lambda name: reads.append(name) or None)
     out = body(tmp_path)
     (inc,) = out["incidents"]
-    assert inc["service"] == "live-signals" and inc["stage"] == "restart_failed" and inc["capture"] is True
-    assert "restart failed" in inc["reason"] and inc["restart_offer"] is False and out["in_session"] is True
+    assert calls == []                                       # no docker restart of the collector, ever
+    assert inc["service"] == "live-signals" and inc["stage"] == "budget_exhausted" and inc["capture"] is True
+    assert "never restarts the collector" in inc["reason"] and inc["restart_offer"] is False and out["in_session"] is True
     assert reads == []                                       # an unhealthy collector is not read for its stream
 
 
