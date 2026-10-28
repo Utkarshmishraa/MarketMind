@@ -38,6 +38,10 @@ SPEC_7_6 = {
     # 7.6 row; one ACTION per idea and session when its Desk row becomes TAKE
     "ready_to_take": {"kinds": ("READY_TO_TAKE",),
                       "producer": "monitor worker pass (ideas/monitor._desk_actions, desk_action.py) -> service.report_ready_in"},
+    # T-2126 (owner 28 Oct: service down = a critical alert): not a MASTER-SPEC 7.6 row; one CRITICAL alert per watchdog
+    # incident (service unhealthy / down / restarted / restart failed / budget used, collector stream down in session)
+    "service_failure": {"kinds": ("SERVICE_DOWN",),
+                        "producer": "host watchdog service-alerts.json -> alerts/ops_facts.report_from_watchdog (monitor worker)"},
     "plan_exit_overdue": {"kinds": ("PLAN_EXIT_OVERDUE",),
                           "producer": "monitor worker pass (ideas/monitor.report_overdue) -> service.report_plan_exit_overdue_in"},
 }

@@ -1531,6 +1531,9 @@ def _monitor_prepare(store, now: datetime | None, rows, cfg: dict | None = None,
         stage_timing.timed("build.prepare.sweep", sweep, store, now, rows, cfg)
         stage_timing.timed("build.prepare.lapse_waiting", lapse_waiting, store, now, cfg, rows)
         stage_timing.timed("build.prepare.alert_expiry", _expire_alerts, store, now)   # T-911
+        if getattr(store, "mode", "LIVE") == "LIVE":   # T-2126: the watchdog's service incidents -> critical alerts
+            from orchestrator.alerts import ops_facts
+            stage_timing.timed("build.prepare.service_alerts", ops_facts.report_from_watchdog, store, now)
     return cfg, now
 
 
