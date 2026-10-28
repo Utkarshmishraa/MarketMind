@@ -10,7 +10,7 @@ const WORD = {
   STOP_HIT: 'YOUR STOP', PLAN_EXIT_REACHED: 'EXIT TIME', TIME_EXIT: 'EXIT TIME', EXPIRY_EXIT: 'EXIT TIME',
   TARGET_HIT: 'TARGET', STOP_APPROACHING: 'NEAR STOP', TARGET_APPROACHING: 'NEAR TARGET', EARLY_EXIT_WARNING: 'WARNING',
   PLAN_EXIT_NEAR: 'EXIT TIME NEAR', QUOTE_STALE: 'DATA', WATCH_LOST: 'DATA', MONITORING_FAILED: 'DATA', TRAIL_PROFIT: 'TRAIL',
-  APPROACHING: 'NEW IDEA', ENTRY_DETECTED: 'ENTRY FOUND',
+  APPROACHING: 'NEW IDEA', ENTRY_DETECTED: 'ENTRY FOUND', SERVICE_DOWN: 'SERVICE',
 };
 const TIER = {critical: 'crit', warn: 'act', good: 'ok', info: 'info'};
 const str = (v) => (v === null || v === undefined ? '' : String(v));
@@ -41,6 +41,12 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
     const {effects} = evaluate({monitor, now, fired: new Set(), acked: () => false});
     for (const e of effects) {
       if ((e.why || []).includes('too old')) continue;   // a transient event past its hold (alerts-fx rule)
+      if (e.service) {   // T-2126: a service alert (./service-alerts): what is down, no contract, no Desk link
+        put({id: e.id, tier: TIER[e.severity] || 'crit', word: WORD[e.event], event: e.event, severity: e.severity, source: e.source,
+          contract: str(e.service.label || e.service.service), line: str(e.parts?.message || e.label) + str(e.parts?.late),
+          what: str(e.service.what), service: e.service, at: Number.isFinite(e.at) ? e.at : null, desk: false});
+        continue;
+      }
       put({id: e.id, tier: TIER[e.severity] || 'info', word: WORD[e.event] || str(e.label).toUpperCase().slice(0, 14),
         event: e.event, severity: e.severity, source: e.source, symbol: e.symbol, contract: str(e.tradingsymbol || e.symbol),
         quick: {symbol: str(e.tradingsymbol || e.symbol), positionId: e.positionId ?? null},   // T-1475: the contract's quick view

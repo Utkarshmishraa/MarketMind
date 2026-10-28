@@ -43,9 +43,9 @@ def annotate(conn, alerts: list[dict], now: datetime) -> list[dict]:
 
 # T-1270: alert kinds the service raises with no inbox row behind them, listed in the feed so the Desk shows them
 # (MONITORING_FAILED: the monitor pass, subject monitor:desk; T-1335 LIQUIDITY_WORSENED / LIQUIDITY_IMPROVED: the
-# liquidity watch, on the position or the idea card; T-1041 ENTRY_DETECTED: a link entered). Read-only; firing is
-# unchanged.
-SERVICE_ONLY_PRODUCERS = (service.MONITOR, "LIQUIDITY_WATCH", service.LINKS)
+# liquidity watch, on the position or the idea card; T-1041 ENTRY_DETECTED: a link entered; T-2126 SERVICE_DOWN: the
+# watchdog's service incidents, alerts/ops_facts.py, with their compact ``service`` block). Read-only; firing is unchanged.
+SERVICE_ONLY_PRODUCERS = (service.MONITOR, "LIQUIDITY_WATCH", service.LINKS, "watchdog")
 
 
 def service_only(conn, now: datetime, skip: set[str] | None = None) -> list[dict]:
@@ -60,6 +60,9 @@ def service_only(conn, now: datetime, skip: set[str] | None = None) -> list[dict
                      "tradingsymbol": view.get("tradingsymbol"), "name": None,
                      **{k: view.get(k) for k in FEED_FIELDS}, "alert_state": view["state"], "kind": view["kind"],
                      "alert_detail": view.get("detail") or {}})
+        if view.get("producer") == "watchdog":   # T-2126: what failed, restarted or not, the Restart button offer
+            from orchestrator.alerts import ops_facts
+            rows[-1]["service"] = ops_facts.feed_view(view.get("detail") or {})
     return rows
 
 

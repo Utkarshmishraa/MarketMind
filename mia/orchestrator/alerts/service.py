@@ -812,6 +812,26 @@ def report_monitoring_in(conn: sqlite3.Connection, causes: list[str], now: datet
     return out
 
 
+def restage(conn: sqlite3.Connection, aid: str, title: str, detail: dict, now: datetime, *, renotify: bool = False,
+            bus=None) -> bool:
+    """T-2126: an OPEN alert's title and detail follow its incident's new stage ("restarted 18:02" -> "restart failed")
+    without a second alert. ``renotify``: the new stage needs the user again (the acknowledgement is cleared and the
+    firing number rises, so every device alerts once more). False when the alert is not open."""
+    row = get(conn, aid)
+    if row is None or effective_state(row, now) not in OPEN_STATES:
+        return False
+    if renotify:
+        conn.execute("UPDATE alerts SET title=?, detail_json=?, state='FIRING', fire_no=fire_no+1, fired_at=?,"
+                     " last_seen_at=?, acked_at=NULL, acked_by=NULL WHERE alert_id=?",
+                     (title, _json(detail), _iso(now), _iso(now), aid))
+        _event(conn, aid, now, REFIRE, None, f"stage {detail.get('stage')}", row["severity"])
+        _notify(conn, bus, "alert_raised", [aid], kind=row["kind"])
+    else:
+        conn.execute("UPDATE alerts SET title=?, detail_json=?, last_seen_at=? WHERE alert_id=?",
+                     (title, _json(detail), _iso(now), aid))
+    return True
+
+
 LINKS, ENTRY_DETECTED, ENTRY_AGAINST_EVIDENCE = "LINKS", "ENTRY_DETECTED", "ENTRY_AGAINST_EVIDENCE"
 
 
@@ -961,5 +981,5 @@ def derived_view(conn: sqlite3.Connection, active: list[dict] | None, now: datet
 
 
 __all__ = ["report_in", "not_alert_in", "expire_due", "record_ack", "dismiss", "resolve_position_closed", "ack_state", "ack_rows_for", "read", "by_refs",
-           "preview", "report_derived_in", "report_monitoring_in", "report_plan_exit_overdue_in", "report_ready_in", "ready_alerts", "derived_view", "resolve_keys", "is_critical_alert", "view", "get",
+           "preview", "report_derived_in", "report_monitoring_in", "report_plan_exit_overdue_in", "report_ready_in", "ready_alerts", "restage", "derived_view", "resolve_keys", "is_critical_alert", "view", "get",
            "DUPLICATE", "FIRE", "REFIRE", "ESCALATE", "REFRESH", "SUPPRESS", "RESOLVE", "NOOP"]

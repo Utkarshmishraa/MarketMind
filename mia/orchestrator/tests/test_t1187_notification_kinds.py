@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from orchestrator.alerts import facts, service
+from orchestrator.alerts import facts, ops_facts, service
 from orchestrator.alerts.kinds import SPEC_7_6, spec_kind_of
 from orchestrator.ideas import monitor
 from orchestrator.ideas.store import IdeaStore
@@ -76,7 +76,11 @@ def test_every_spec_kind_has_a_producer_and_every_produced_kind_is_mapped(store)
         # T-2111: a Desk row becoming TAKE
         service.report_ready_in(conn, [{"event_id": "ev-take", "payload": {"idea_id": "I-SIM"}}], T0)
         ready = service.get(conn, next(iter(service.ready_alerts(conn, "2026-10-19").values()))["alert_key"])["kind"]
-    produced = _inbox_kinds() | _derived_kinds() | {monitored, entered, overdue, ready} | _liquidity_kinds()
+        # T-2126: a watchdog service incident (alerts/ops_facts.py)
+        down = {"id": "trades-SIM", "service": "trades", "kind": "container", "stage": "down", "since": T0.isoformat()}
+        ops_facts.report_ops_in(conn, {"schema": ops_facts.SCHEMA, "checked_at": T0.isoformat(), "incidents": [down]}, T0)
+        served = {a["kind"] for a in service.read(conn, now=T0) if a["producer"] == ops_facts.WATCHDOG}
+    produced = _inbox_kinds() | _derived_kinds() | {monitored, entered, overdue, ready} | _liquidity_kinds() | served
     covered = {spec_kind_of(k) for k in produced}
     missing = sorted(set(SPEC_7_6) - covered)
     assert not missing, f"spec 7.6 kinds without a producer: {missing}"
