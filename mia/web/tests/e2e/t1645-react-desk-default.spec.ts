@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {openAlerts} from './support/shell-fixtures';
 import {mockConfigContext} from './support/config-context';
 import {type DeskFixture, openNew, readyNew, selectNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 
@@ -84,6 +85,7 @@ test.describe('sound with the React Desk as the default', () => {
     await news.clock.setFixedTime(new Date(NOW));
     await news.goto('/ai/news');
     await gesture(news);
+    await openAlerts(news);   // T-2116: after the gesture (a click outside closes the rail); the header's alert icon opens it
     await expect(alertItem(news, STOP.event_id)).toBeVisible({timeout: 20_000});
     await expect(soundButton(news)).toHaveAttribute('data-sound', 'on');
     const peers = await news.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('mm-sound-peer:')).map(k => JSON.parse(localStorage.getItem(k) || '{}').desk));
@@ -103,6 +105,7 @@ test.describe('sound with the React Desk as the default', () => {
     await expect(page.getByTestId('react-desk')).toBeAttached({timeout: 20_000});
     const btn = soundButton(page);
     await gesture(page);                                   // the browser's audio is unlocked; the saved mute stays
+    await openAlerts(page);   // T-2116: after the gesture (a click outside closes the rail); the header's alert icon opens it
     await expect(btn).toHaveAttribute('data-sound', 'off');
     await expect(alertItem(page, STOP.event_id)).toBeVisible({timeout: 20_000});   // CRITICAL rules unchanged: it shows while muted
     expect(await osc(page), 'sound off: no oscillator starts').toBe(0);

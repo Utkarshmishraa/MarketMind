@@ -54,12 +54,9 @@ describe('T-1474 one urgency scale', () => {
     expect(layoutPhase(null)).toBe('session');                      // not read yet: never a guessed closed market
   });
 
-  it('the urgency colours are one global mapping, and the phone alert bar reads it (no fixed crit colour)', () => {
+  // T-2116: the phone alert bar is retired (the header's alert icon opens the rail on every width)
+  it('the urgency colours are one global mapping', () => {
     const css = fs.readFileSync(path.join(__dirname, '..', 'app', 'globals.css'), 'utf8');
     for (const l of URGENCY) expect(css).toMatch(new RegExp(`\\[data-urgency='${l}'\\] \\{ --u:`));
-    const bar = fs.readFileSync(path.join(__dirname, '..', 'components', 'alerts-global', 'AlertBox.module.css'), 'utf8')
-      .match(/\.phoneBar \{ display: flex;[^}]*\}/)[0];
-    expect(bar).not.toMatch(/--crit/);
-    expect(bar).toMatch(/var\(--uBg\)/);
   });
 });

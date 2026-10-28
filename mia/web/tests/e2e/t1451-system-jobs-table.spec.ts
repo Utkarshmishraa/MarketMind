@@ -61,6 +61,8 @@ for (const [w, h] of [[1366, 768], [1568, 800]] as const) {
     // epoch 0 is "not recorded", never 1970; a duration needs a run time
     const text = await page.locator('body').innerText();
     expect(text).not.toMatch(/1970|1 Jan 1970/);
+    // T-2142: no row for the daily decision report nothing writes (it said "no recorded reports" for weeks)
+    expect(text).not.toContain('Daily decision report');
     const news = table.locator('tr', {hasText: 'Market news collection'});
     await expect(news.locator('td').nth(0)).toHaveText('SUCCESS');
     await expect(news.locator('td').nth(1)).toHaveText('—');

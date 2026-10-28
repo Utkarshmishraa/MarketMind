@@ -19,7 +19,7 @@ import httpx
 from replay_lab.kite_session import KiteSessionInvalid, exit_session_invalid, raise_if_session_invalid
 from replay_lab.tools.catalogue import option_underlyings
 from replay_lab.tools.fetch_universe import IST
-from insight_data.gateway_client import historical, instruments
+from market_contracts.market_data_client import historical, instruments
 
 OUT = Path(__file__).resolve().parents[1] / "data" / "minute_history"
 CHUNK_DAYS = 55  # Kite serves at most 60 days of 1-minute candles per request

@@ -1,8 +1,10 @@
 'use client';
 // T-1399 (T-1394 section 2; owner 22 Oct 19:05 "make sure we are not removing time from header"): the ONE header line,
-// top-h tall, content width only: name · the 8 pages · this page's tabs (after a divider) · right end: the IST clock
-// (HH:MM; the refresh age on hover, amber when the status read is stale), the Refresh icon and the ? menu (Help, Tour,
-// Learn mode, Density, version). No status, no prices, no money here: those live only in the Market & status panel.
+// top-h tall: name · the 8 pages (T-2117: icon + short label; the long description is the tooltip) · this page's tabs
+// (after a divider) · right end: the IST clock (HH:MM; the refresh age on hover, amber when the status read is stale), the
+// Refresh icon, the alert icon (T-2116: the count of open alerts, critical highlighted; it opens and closes the alerts
+// rail) and the ? menu (Help, Tour, Learn mode, Density, version). No status, no prices, no money here: those live only in
+// the Market & status strip under the header.
 // Pure props, so it is tested with fixed inputs. Read-only: nothing here changes a mode, an approval, a setting or an order.
 import Link from 'next/link';
 import {useEffect, useRef, useState} from 'react';
@@ -11,6 +13,7 @@ import {LAYOUT} from '@/lib/ui-layout.js';
 import PageBar from '../ui/PageBar';
 import Icon from '../ui/Icon';
 import {useDismiss} from '../ui/Popover';
+import {alertButtonView} from '@/lib/ui-core/rail.js';
 import styles from './Shell.module.css';
 import {plainText} from '@/lib/plain-words';
 
@@ -62,11 +65,25 @@ function HelpMenu({learn, onLearn, density, onDensity, onHelp, onTour, version})
   );
 }
 
+/** T-2116: the header's alert icon: the open-alert count (critical highlighted); it opens and closes the alerts rail. */
+export function AlertsButton({alerts, open, onClick}) {
+  const b = alertButtonView(alerts, open);
+  return (
+    <button type="button" className={`${styles.iconBtn} ${styles.alertsBtn} ui-plain`} data-control="alerts" data-testid="alerts-button"
+      data-tone={b.tone} aria-expanded={open} aria-controls="shell-rail" aria-label={b.label} title={b.title} onClick={onClick}>
+      <Icon name="bell" size={14} />
+      <span className={styles.alertsCount} data-testid="alerts-button-count" data-zero={b.count ? undefined : 'true'}>{b.count || '0'}</span>
+      <span className={styles.alertsCrit} data-testid="alerts-button-critical" data-zero={b.critText ? undefined : 'true'} aria-hidden="true">{b.critText || '0'}</span>
+    </button>
+  );
+}
+
 /**
- * pages: [{href, label, active}], tabs: page tabs ({href, label, active}), control: one page control or null.
+ * pages: [{href, label, active, icon, desc}], tabs: page tabs ({href, label, active}), control: one page control or null.
+ * alerts: the Alert box's summary ({open, critical, state}); railOpen / onAlerts: the alerts rail.
  */
 export default function Strip({pages, tabs, control = null, now, refreshedAt, statusAt, pollMs, busy, onRefresh, learn, onLearn,
-  density, onDensity, onHelp, onTour, version, pageMenuOpen, onPageMenu}) {
+  density, onDensity, onHelp, onTour, version, pageMenuOpen, onPageMenu, alerts = null, railOpen = false, onAlerts = () => {}}) {
   const pagesNav = useRef(null);
   // the current page and the list (T-1953: held owner-only links appear in place once the role arrives)
   const pagesKey = pages.map((page) => (page.active ? `[${page.href}]` : page.href)).join(' ');
@@ -87,13 +104,14 @@ export default function Strip({pages, tabs, control = null, now, refreshedAt, st
   // shifts at hydration (not a layout.json value: that file is frozen until the owner approves a change, T-1395).
   const tight = (tabs || []).length >= TIGHT_HEADER_TABS || (tabs || []).reduce((n, t) => n + String(t.label || '').length, 0) >= TIGHT_HEADER_CHARS;
   return (
-    <header className={styles.bar} data-testid="shell-header" data-fit={tight ? 'tight' : undefined}>
+    <header className={styles.bar} data-testid="shell-header" data-fit={tight ? 'tight' : undefined} data-tabs={(tabs || []).length > 1 ? 'true' : 'false'}>
       <b className={styles.brand} data-testid="shell-brand">MarketMind</b>
       <nav ref={pagesNav} className={styles.nav} aria-label="Pages">
         {pages.map((p) => (p.held
           // T-1953: an owner-only page while the role is unknown: its space is kept, nothing shows, nothing to click
-          ? <span key={p.href} className={styles.link} data-held="role" aria-hidden="true" aria-current={p.active ? 'page' : undefined}>{p.label}</span>
-          : <Link key={p.href} href={p.href} prefetch={false} className={styles.link} aria-current={p.active ? 'page' : undefined}>{p.label}</Link>
+          ? <span key={p.href} className={styles.link} data-held="role" aria-hidden="true" aria-current={p.active ? 'page' : undefined}>{p.icon ? <Icon name={p.icon} size={14} /> : null}<span>{p.label}</span></span>
+          : <Link key={p.href} href={p.href} prefetch={false} className={styles.link} aria-current={p.active ? 'page' : undefined} title={p.desc || undefined}>
+              {p.icon ? <Icon name={p.icon} size={14} /> : null}<span>{p.label}</span></Link>
         ))}
       </nav>
       <PageBar tabs={tabs} control={control} label="This page's tabs" />
@@ -107,6 +125,7 @@ export default function Strip({pages, tabs, control = null, now, refreshedAt, st
           aria-label="Refresh this page's data (read-only)" title={`Refresh · ${clock.ago}. Re-reads this page's data and the status. Read-only: nothing is changed.`}>
           <Icon name="refresh" size={14} />
         </button>
+        <AlertsButton alerts={alerts} open={railOpen} onClick={onAlerts} />
         <HelpMenu learn={learn} onLearn={onLearn} density={density} onDensity={onDensity} onHelp={onHelp} onTour={onTour} version={version} />
         <button type="button" className={`${styles.pageMenuButton} ui-plain`} data-page-menu aria-expanded={pageMenuOpen}
           aria-controls="shell-pages" aria-label="Open page menu" onClick={onPageMenu}>Pages</button>

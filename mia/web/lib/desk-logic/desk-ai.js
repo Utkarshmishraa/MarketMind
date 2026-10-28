@@ -46,6 +46,24 @@
     return texts.some(t => /^\s*generation unavailable:/i.test(t)) && !texts.some(t => INFRA.test(t));
   }
 
+  // T-2143 (owner 29 Oct: "RAG is not visible"): the knowledge-library documents AIAD sent with the question (title,
+  // date, source; desk_ai_router `sources`), listed under the answer so the reader sees what the AI read besides MIA's
+  // evidence. The list is added after the wording guard ran on the AI's own text; titles are data, shown as text.
+  const SOURCE_WORDS = {news: 'news', market_news: 'news', market_event: 'market event', research: 'research note', note: 'note'};
+  const IST_DAY = new Intl.DateTimeFormat('en-IN', {day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata'});
+  function librarySources(list) {
+    return (Array.isArray(list) ? list : []).filter(s => s && typeof s.title === 'string' && s.title.trim()).slice(0, 5).map(s => {
+      const at = Date.parse(s.published_at);
+      return {title: s.title.trim().replace(/\s+/g, ' ').slice(0, 160), date: Number.isFinite(at) ? IST_DAY.format(at) : 'date not recorded',
+        kind: SOURCE_WORDS[s.source_type] || String(s.source_type || 'document').replace(/_/g, ' '), outlet: s.source_name || null};
+    });
+  }
+  function withSources(text, sources) {
+    if (!sources.length) return text;
+    const lines = sources.map(s => `- ${s.title} · ${s.date} · ${s.kind}${s.outlet ? ` (${s.outlet})` : ''}`);
+    return `${text}\n\n**Sources the AI read from the knowledge library:**\n${lines.join('\n')}`;
+  }
+
   // The AI subject of a desk row: an MIA idea (by id) or an Orchestrator decision; null = nothing to explain.
   function subjectOf(row) {
     if (!row || typeof row !== 'object' || row.test) return null;   // T-1851: TEST rows are never explained (no TEST store)
@@ -98,7 +116,8 @@
       if (!body.available && answerFailedCheck(body)) return {status: 'withheld', validation: true, reason: WITHHELD_VALIDATION};
       if (body.available && typeof body.text === 'string' && body.text.trim()) {
         if (guardHit(body.text)) return {status: 'withheld', reason: 'AI text withheld: it mentioned approving, sizing or placing a trade. You decide; the AI only explains.'};
-        return {status: 'ok', text: body.text.trim(), provider: body.provider || 'AIAD', dataQuality: body.data_quality || null, cached: Boolean(body.cached), at: now()};
+        const sources = librarySources(body.sources);
+        return {status: 'ok', text: withSources(body.text.trim(), sources), sources, provider: body.provider || 'AIAD', dataQuality: body.data_quality || null, cached: Boolean(body.cached), at: now()};
       }
       if (body.withheld) return {status: 'withheld', reason: body.reason || 'AI text withheld by the wording guard'};
       return {status: 'unavailable', reason: body.reason || body.detail || 'no answer', off: body.ai_off === true};   // T-1195: AI stopped
@@ -214,5 +233,5 @@
     } finally { if (t) clearTimeout(t); }
   }
 
-  return {createCore, subjectOf, rowExplain, isAlertRow, guardHit, answerFailedCheck, aiFetchJson, API, WITHHELD_VALIDATION};
+  return {createCore, subjectOf, rowExplain, isAlertRow, guardHit, answerFailedCheck, aiFetchJson, librarySources, withSources, API, WITHHELD_VALIDATION};
 });

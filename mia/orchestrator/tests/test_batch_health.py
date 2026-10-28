@@ -18,7 +18,7 @@ from orchestrator import batch_health
 from orchestrator.ban_list import BanListStore
 from orchestrator.operations import BATCH_ALERT_EVENTS, Operations
 from orchestrator.storage import Repository
-from orchestrator.tests.test_batch_scheduler import Exec, at, job, runner, settings_for
+from batch_scheduler.tests.test_batch_scheduler import Exec, at, job, runner, settings_for
 from orchestrator.tests.test_market_events import FETCHED, Nse, config, http_for
 
 MONDAY = date(2026, 10, 5)

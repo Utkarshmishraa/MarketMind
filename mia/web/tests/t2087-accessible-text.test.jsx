@@ -10,7 +10,8 @@ describe('T-2087 hidden accessible duplicates are distinct from visible text', (
     expect(html).toMatch(/<h1[^>]*class="[^"]*srTitle[^"]*"[^>]*>Desk<\/h1>/);
   });
   it('marks the one-shot critical announcement as a screen-reader live region', () => {
-    const component = fs.readFileSync(path.resolve(__dirname, '../components/alerts-global/AlertBox.jsx'), 'utf8');
+    // T-2116: the shell owns it (outside the alerts rail, so a closed rail never mutes a new critical)
+    const component = fs.readFileSync(path.resolve(__dirname, '../components/shell/Shell.jsx'), 'utf8');
     expect(component).toMatch(/className=\{styles\.sr\}[^>]*data-testid="global-alert-announcer"[^>]*role="alert"[^>]*aria-live="assertive"/);
   });
 });

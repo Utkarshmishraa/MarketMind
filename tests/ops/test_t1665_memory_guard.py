@@ -443,7 +443,7 @@ def test_the_line_reaches_system_health():
             raise OSError("no AI service in this test")
         board = ops_board.OpsBoard(status_get=status_get, summary=lambda: {},
                                    store=Operations(Repository(Path(d) / "ops.db"), {}).store,
-                                   aiad_cfg=lambda: ("http://ai.invalid", "t"), server_base=None, http_get=no_http,
+                                   aiad_cfg=lambda: ("http://ai.invalid", "t"), http_get=no_http,
                                    now=lambda: now, jobs=lambda at: {})
         header = asyncio.run(board.get())["header"]
     assert header["watchdog"]["memory"] == body["memory"]

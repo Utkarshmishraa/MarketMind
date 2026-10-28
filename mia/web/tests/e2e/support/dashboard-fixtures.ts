@@ -7,7 +7,9 @@ import {BASE_URL} from './env';
 // beside the centred heatmap a desktop grid has room for a few side cards; the rest are listed under "More" (one click,
 // never lost). Specs check a moved card as listed there and test its internals where it is drawn: the narrow 2-column
 // window, where the heatmap cannot be centred and the cards keep the old reading order (t1643).
-export const ALL_CARDS_VIEWPORT = {width: 851, height: 900} as const;
+// T-2116: the alerts rail no longer takes 280 px beside the page, so the 2-column window is the narrowest non-phone width
+// (layout.json bp.phone.maxWidth + 1; 851 gave the page 571 px before, 3 columns now)
+export const ALL_CARDS_VIEWPORT = {width: 780, height: 900} as const;
 const CARD_TITLES: Record<string, RegExp> = {n50: /NIFTY 50 today/, bank: /NIFTY BANK today/, breadth: /Breadth/,
   sectors: /Sectors · /, moves: /Biggest moves/, news: /Market news/, heat: /heatmap/, plan: /Levels to watch/};
 async function moreList(page: Page) {

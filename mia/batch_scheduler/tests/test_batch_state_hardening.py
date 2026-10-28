@@ -9,7 +9,7 @@ from datetime import date
 from batch_scheduler.jobs import load_settings
 from batch_scheduler.runner import StateStore
 
-from orchestrator.tests.test_batch_scheduler import Exec, at, job, runner, settings_for
+from batch_scheduler.tests.test_batch_scheduler import Exec, at, job, runner, settings_for
 
 
 def test_missing_state_is_a_quiet_fresh_start(tmp_path, caplog):

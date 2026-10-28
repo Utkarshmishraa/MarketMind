@@ -1,4 +1,5 @@
 import {expect, test} from './support/test';
+import {openAlerts} from './support/shell-fixtures';
 import {mockConfigContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 
@@ -34,6 +35,7 @@ test('T-1115 a STOP_HIT after a trail names the trailing stop and shows its hist
   await page.route('**/api/news**', route => route.fulfill(json({items: [], total: 0, page: {nextOffset: 0, hasMore: false}})));
 
   await page.goto('/ai/news');
+  await openAlerts(page);   // T-2116: the alerts rail is closed on load; the header's alert icon opens it
   // T-1399: the alert is an item in the one Alert box (the CRITICAL banner is retired)
   const visible = page.getByTestId('alert-box').locator('[data-alert="SIM-STOP-1"]');
   await expect(visible).toBeVisible({timeout: 20000});

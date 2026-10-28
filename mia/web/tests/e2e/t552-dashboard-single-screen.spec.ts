@@ -336,9 +336,12 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
     await expect(ranges).toHaveCount(1);
     await expect(page.locator('[data-card="n50"]').getByTestId('index-range')).toBeInViewport({ratio: 1});
     await expectInMore(page, ['bank', 'breadth']);
-    for (const name of ['NIFTY 50', 'BANK NIFTY', 'FIN NIFTY', 'MIDCAP']) await expect(page.getByTestId('market-panel').locator(`tr[data-index="${name}"]`)).toBeInViewport({ratio: 1});
+    // T-2116: the index rows are in the Market strip under the header (a moving / sideways row when they do not all fit)
+    await expect(page.getByTestId('index-ticker')).toBeInViewport({ratio: 1});
+    for (const name of ['NIFTY 50', 'BANK NIFTY', 'FIN NIFTY', 'MIDCAP']) await expect(page.getByTestId('index-ticker').locator(`tr[data-index="${name}"]`)).toBeAttached();
     // the visuals are on the first screen; My day is a KPI and the "Needs you" chips are the Alert box (T-1394 section 2)
-    for (const id of ['heatmap', 'sector-bars', 'alert-box']) await expect(page.getByTestId(id)).toBeInViewport();
+    for (const id of ['heatmap', 'sector-bars']) await expect(page.getByTestId(id)).toBeInViewport();
+    await expect(page.getByTestId('alerts-button'), 'the alerts are one click away (T-2116: the rail is closed on load)').toBeInViewport();
     await expect(page.locator('[data-kpi="day"]')).toBeInViewport({ratio: 1});
   });
 }

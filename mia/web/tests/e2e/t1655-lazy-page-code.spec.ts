@@ -1,5 +1,5 @@
 import {test, expect, type Page} from './support/test';
-import {SHELL_NOW, mockShell} from './support/shell-fixtures';
+import {SHELL_NOW, mockShell, openAlerts} from './support/shell-fixtures';
 import {NOW, mockTrades} from './support/trades-fixtures';
 import {AT, mockBackends} from './support/chart-fixtures';
 
@@ -144,6 +144,7 @@ test('T-1655 a CRITICAL stop shows and sounds on the first read after the rules 
   const scripts = scriptsOf(page);
   await page.goto('/ui-fixture');
   await page.locator('[data-chip="clock"]').click();   // the browser's audio gesture
+  await openAlerts(page);   // T-2116: after the gesture (a click outside closes the rail); the header's alert icon opens it
   // FUNCTIONAL: the stop is in the box, CRITICAL, announced, and the shell (the only tab, no Desk) plays its siren
   const stop = page.getByTestId('alert-box').locator('[data-alert="k-stop"]');
   await expect(stop).toBeVisible({timeout: 20_000});

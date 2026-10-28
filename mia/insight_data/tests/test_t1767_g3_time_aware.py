@@ -17,7 +17,8 @@ import pytest
 
 from insight_data import chain as chain_mod
 from insight_data import kite as kite_mod
-from insight_data.chain import OPTION_QUOTE_TTL, InsightData, last_session_boundary
+from insight_data.chain import OPTION_QUOTE_TTL, InsightData
+from insight_data.domain.chain_view import last_session_boundary
 from insight_data.kite import KiteClient, KiteError, instrument_day
 from insight_data.options import IST
 from insight_data.tests.test_option_quote import StockKite
@@ -130,7 +131,7 @@ def test_instrument_facts_say_which_days_list_they_come_from(instruments):
 # ── #6 rejected token ────────────────────────────────────────────────────────────────────────────────────────
 @pytest.fixture
 def rejecting(monkeypatch, tmp_path):
-    monkeypatch.setattr(kite_mod, "credentials", lambda: ("key", "token-a"))
+    monkeypatch.setattr(kite_mod, "read_session_credentials", lambda: ("key", "token-a"))
     import kite_limiter
 
     async def queued(_family):

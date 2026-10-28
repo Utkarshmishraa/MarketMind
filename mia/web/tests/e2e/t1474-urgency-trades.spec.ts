@@ -31,7 +31,7 @@ for (const phase of ['preopen', 'session', 'closed']) {
     const sections = await openToday(page, phase, {alerts: {...ALERTS_VIEW, alerts: []}});
     await expect(firstSection(sections)).toHaveAttribute('data-testid', SECTION_TESTID[pageOrder('trades', phase)[0]]);
     await expect(page.getByTestId('trade-row').and(page.locator('[data-urgency="act"]'))).toHaveCount(0);
-    await expect(page.getByTestId('alert-bar')).toHaveAttribute('data-urgency', 'info');   // quiet: 0 alerts is never red
+    await expect(page.getByTestId('alerts-button')).toHaveAttribute('data-tone', 'info');   // quiet: 0 alerts is never red (T-2116: the header icon)
   });
 }
 
@@ -47,6 +47,6 @@ test(`T-1474 ${CLOCK[phase]}: an open trade at its stop gives exactly one act ro
   const openRows = page.getByTestId('lane-open').getByTestId('trade-row');
   await expect(openRows.first()).toHaveAttribute('data-urgency', 'act');
   await expect(openRows.nth(1)).toHaveAttribute('data-urgency', 'watch');                       // NO STOP: watch, after act
-  await expect(page.getByTestId('alert-bar')).toHaveAttribute('data-urgency', 'act');          // the fixture's stop alert is critical
+  await expect(page.getByTestId('alerts-button')).toHaveAttribute('data-tone', 'crit');        // the fixture's stop alert is critical (T-2116: the header icon)
 });
 }

@@ -159,8 +159,16 @@ def get(conn: sqlite3.Connection, key: str) -> dict | None:
     return json.loads(row[0]) if row else None
 
 
+def recent_runs(conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
+    """T-2142: the newest news job runs, newest first (the Jobs page's history of the news job)."""
+    rows = conn.execute("SELECT run_at, status, source_ok, source_total, raw, stored, new, errors_json FROM news_runs "
+                        "ORDER BY run_at DESC LIMIT ?", (max(1, int(limit)),)).fetchall()
+    return [{"at": r[0], "status": r[1], "sources_ok": r[2], "sources_total": r[3], "raw": r[4], "stored": r[5],
+             "new": r[6], "error_count": len(json.loads(r[7] or "[]"))} for r in rows]
+
+
 def ingestion(conn: sqlite3.Connection) -> dict:
-    last = conn.execute("SELECT run_at, source_ok, source_total, raw, errors_json FROM news_runs ORDER BY run_at DESC LIMIT 1").fetchone()
+    last =conn.execute("SELECT run_at, source_ok, source_total, raw, errors_json FROM news_runs ORDER BY run_at DESC LIMIT 1").fetchone()
     ok = conn.execute("SELECT MAX(run_at) FROM news_runs WHERE status = 'OK'").fetchone()
     if not last:
         return {"last_run_at": None, "last_ok_at": ok[0] if ok else None}

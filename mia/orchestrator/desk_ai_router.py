@@ -291,6 +291,10 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
             return {**withheld(hits), "label": LABEL}
         return {"available": True, "text": text, "provider": provider_label(out), "label": LABEL, "ai": True,
                 "checks": out.get("checks") or [],
+                # T-2143: what the AI read from the knowledge library (title, date, source), shown under the answer
+                "sources": [{k: s.get(k) for k in ("title", "published_at", "source_type", "source_name", "url")}
+                            for s in (out.get("sources") or []) if isinstance(s, dict)][:5],
+                "retrieval": out.get("retrieval"),
                 "warnings": ((["removed a sentence that called live data test data"] if removed else [])
                              + (out.get("warnings") or []))[:4],
                 "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **(extra or {})}

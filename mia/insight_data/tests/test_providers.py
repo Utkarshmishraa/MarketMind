@@ -32,7 +32,7 @@ def test_the_selector_routes_are_gone(source, tmp_path, monkeypatch):
 
     from insight_data import api as insight_api
     from insight_data.snapshots import SnapshotStore
-    monkeypatch.setattr(insight_api, "credentials", lambda: (None, None))
+    monkeypatch.setattr(insight_api, "read_session_credentials", lambda: (None, None))
     client = TestClient(insight_api.create_app(data=source.data, store=SnapshotStore(tmp_path / "s.db"), record=False,
                                                sources=source))
     assert client.get("/api/sources").status_code == 404                  # old code: 200 with a selection

@@ -13,7 +13,7 @@ import { chartInteractionOptions, wireChartInteraction, wireTouchPan, stepCrossh
 import {createLineSeriesAdder} from '@/lib/chart-line-series';
 import {loadMergedPreference} from '@/lib/load-merged-preference';
 import {
-  LEVEL_GROUPS_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, rangeForTimeframe, timeframeForRange, seriesPoints,
+  CHART_DEFAULT, LEVEL_GROUPS_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, rangeForTimeframe, timeframeForRange, seriesPoints,
 } from '@/lib/chart-history';
 import { deriveChart } from './derive';
 import { chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, emptyState, defaultSelection, fmtPrice, historyRequest, inFreeze, isIntraday, istDate, railModel, readoutText, resolveView } from './model';
@@ -89,8 +89,8 @@ export default function LiveChart({ config }) {
   const pendingFocusRef = useRef(null);
   // T-1510: the bar times both panes of a pair carry (PairedChart tells the main chart; whitespace where it has no candle)
   const [alignTimes, setAlignTimes] = useState(null);
-  const [range, setRange] = useState('1D');
-  const [timeframe, setTimeframe] = useState('5minute');
+  const [range, setRange] = useState(CHART_DEFAULT.range);
+  const [timeframe, setTimeframe] = useState(CHART_DEFAULT.timeframe);   // T-1947: 15-minute candles by default
   const [payload, setPayload] = useState(null);
   const [receivedSec, setReceivedSec] = useState(null);
   const [liveTick, setLiveTick] = useState(null);

@@ -51,8 +51,8 @@ not the limiter, is what has to fall (T-1429).
 | market-data recorder (`insight-recorder`) | `insight_data/snapshots.py` Recorder (minute chain + index snapshots), `chain.py` previous-session day bars | quote 4,521 (4,398); historical 610 | Must be live each minute (snapshot); day bars cacheable |
 | live-signals (`signal-engine`) | `signal_engine/warmup.py:fetch_today_minutes` (warm-up, gap back-fill, reconcile sample) -> `/historical/{t}/minute` | historical | 1,070 (1,064) | Today's completed minutes of engine symbols: day cache (today piece) shares them with decisions. **Also took a second shared-limiter slot per call** (removed, T-1520) |
 | server charts (`server-chart`) | `server/src/services/chart_history_service.py` -> `/historical` 5minute / day / 15minute | historical | 596 (455) | Chart windows: completed days cacheable |
-| jobs, night (`backtest`) | `replay_lab/backtest/*` via `insight_data/gateway_client.py` | historical | 2,489 (0) | Completed days: fully cacheable (and kept on disk) |
-| jobs, night (`replay-lab`) | `replay_lab/tools/fetch_*` via `gateway_client.py` | historical | 2,156 (0) | Completed days: fully cacheable |
+| jobs, night (`backtest`) | `replay_lab/backtest/*` via `market_contracts/market_data_client.py` | historical | 2,489 (0) | Completed days: fully cacheable (and kept on disk) |
+| jobs, night (`replay-lab`) | `replay_lab/tools/fetch_*` via `market_data_client.py` | historical | 2,156 (0) | Completed days: fully cacheable |
 | market-data itself | `insight_data/kite.py:instruments` (NSE, NFO, BSE, BFO dumps) | other | 4 | Once per exchange per day (already) |
 
 ### Not through the gateway (named exceptions in owners.yaml `kite_gateway`; to move)
@@ -70,7 +70,7 @@ not the limiter, is what has to fall (T-1429).
 | server | `server/src/services/kite_auth_service.py` | `POST /session/token`, `GET /user/profile` | 1-2 per day (login) | the owner at login | - | **stays** (owner 23 Oct: login/session stay where they are); the gateway is its only user |
 | live-signals | `signal_engine/collector.py:KiteTickerPort` | WebSocket (KiteTicker, full mode) | 1 connection, 216 engine symbols + 219 tick tapes | engine, server price stream, decisions option quotes (T-1314) | Push | the gateway holds the stream and publishes ticks / bars; consumers lease tokens (stage 3 design) |
 | decisions | `orchestrator/operations.py` | none: reads `kite_limiter.usage()` counts | 0 Kite calls | System "Kite API use" card | - | market-data `/health` (`kite_calls_by_family`, limiter usage) |
-| replay_lab | none direct: every history read goes through `insight_data/gateway_client.py` (HTTP, caller `replay-lab` / `backtest`) | - | (counted above) | - | - | already a gateway read |
+| replay_lab | none direct: every history read goes through `market_contracts/market_data_client.py` (HTTP, caller `replay-lab` / `backtest`) | - | (counted above) | - | - | already a gateway read |
 | trades | none direct: positions / orders through the server routes above | - | (counted above) | - | - | the gateway account snapshot replaces the server hop |
 
 ## What stage 2 changed on these paths (measured where possible)

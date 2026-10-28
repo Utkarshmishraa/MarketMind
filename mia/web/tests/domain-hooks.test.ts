@@ -30,7 +30,7 @@ beforeEach(() => {
   vi.useFakeTimers({now: clock});
   fetchMock = vi.fn(async (url: string) => (String(url).includes('/api/news') ? json({items: [{id: 'n1', title: 'SIMULATED story'}]}) : String(url).includes('/api/operations/board')
     ? json({schema: 'mm.operations_board.v1', computed_at: 'x', read_only: true, cache_age_seconds: 1, header: {overall: 'OK', degrading: []},
-      cards: [], ai: {state: 'UNAVAILABLE', message: 'AI off', helped: {state: 'UNAVAILABLE', by_task: []}}})
+      cards: [], ai: {state: 'UNAVAILABLE', message: 'AI off'}})
     : json(STATUS)));
   vi.stubGlobal('fetch', fetchMock);
   client = new QueryClient({defaultOptions: {queries: {retry: false}}});

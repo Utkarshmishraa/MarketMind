@@ -4,10 +4,10 @@ from datetime import datetime
 
 import httpx
 
-from insight_data import gateway_client
+from market_contracts import market_data_client
 
 
-def test_gateway_client_uses_only_bounded_loopback_read_routes(monkeypatch):
+def test_market_data_client_uses_only_bounded_loopback_read_routes(monkeypatch):
     monkeypatch.setenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004/")
     seen = []
 
@@ -19,8 +19,8 @@ def test_gateway_client_uses_only_bounded_loopback_read_routes(monkeypatch):
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-            rows = await gateway_client.instruments(client, "NFO")
-            candles = await gateway_client.historical(client, 123, "day",
+            rows = await market_data_client.instruments(client, "NFO")
+            candles = await market_data_client.historical(client, 123, "day",
                 datetime(2026, 10, 9, 9, 15), datetime(2026, 10, 9, 15, 30))
             return rows, candles
 

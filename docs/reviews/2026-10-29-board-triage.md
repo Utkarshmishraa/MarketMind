@@ -1,0 +1,690 @@
+# Board triage, 29 Oct 2026
+
+Owner, 29 Oct: old tickets move out of the board, completed tickets are archived, verified tickets closed, duplicates merged, every remaining ticket gets P0-P3.
+All changes made with `python -X utf8 scripts/tasks.py update` (no hand edits). The tool has no archive status: closed rows use `DONE` (done with live evidence) or `SUPERSEDED` (archived / merged) with a note `ARCHIVED 29 Oct: <why>`. Every kept row's free-text status moved into its notes (`status was: ...`), and its status is now one plain word.
+Rows being updated in parallel by other agents were not touched: T-1943, T-1947, T-2114, T-2115, T-2116, T-2117, T-2118, T-2120.
+Rules: DONE only with live evidence in the row (a live check pass, or the live perf probe within budget for 24 h for `[perf]` auto-tickets); IN REVIEW with code in live build 776ac4f2 but no live check stays IN REVIEW with `live check due`.
+
+P0 = money/data loss or broken core flow; P1 = wrong numbers, broken page, major UX; P2 = slow, minor wrong, small UX; P3 = cosmetic/cleanup/research.
+
+## Counts
+
+| | Before | After |
+|---|---|---|
+| Open tickets | 655 | 480 |
+| open TODO | 190 | 111 |
+| open IN PROGRESS | 10 | 6 |
+| open IN REVIEW | 438 | 338 |
+| open BLOCKED | 17 | 25 |
+| DEFERRED (parked, kept; the tool does not count it as open) | 6 | 10 |
+| open P0 | 9 | 4 |
+| open P1 | 60 | 54 |
+| open P2 | 392 | 200 |
+| open P3 | 88 | 222 |
+| open none | 106 | 0 |
+| open rows with a free-text status | 422 | 0 |
+| all tickets DONE/SUPERSEDED | 772 | 950 |
+
+Outcomes for the 648 triaged rows: KEEP 470, MERGE 105, CLOSE as superseded 55, CLOSE as done 18.
+
+## Closed as done (live evidence)
+
+- T-1744 Desk page never went network-idle after the 503 change (gate 79067a76 t452 layout audit /orchestrato - 00e2aa89 in e6c9b794, gate+deploy smoke passed 25 Oct; t452 has run in every gated deploy since, up to 776ac4f2
+- T-1745 Move the 12 shared Desk modules from mia/orchestrator/dashboard into mia/web and drop the dashboard  - Live 25 Oct e6c9b794: mia/orchestrator/dashboard gone, every page passed deploy smoke; later gated deploys to 776ac4f2
+- T-1758 Delete the dead framed-Desk layer still shipped to every page: alerts-fx.js lines ~620-1071, desk-po - Live 25 Oct e6c9b794: dead framed-Desk layer deleted, every page passed deploy smoke; nothing on screen
+- T-1808 Remove the unused Desk back-button style - Live 25 Oct e6c9b794: unused .back CSS deleted, deploy smoke passed; nothing on screen
+- T-1846 Remove unused Desk more style - Live 25 Oct e6c9b794: unused .more CSS deleted, deploy smoke passed; nothing on screen
+- T-1975 [perf] api market-data /api/signals/decision/{symbol} over budget - Live perf probe: within budget for 24 h after 26 Oct 10:31; one 3 ms overshoot, nothing to fix
+- T-1977 [perf] api server /broker/kite/dashboard/quotes over budget - Live perf probe: within budget for 24 h since 26 Oct 10:52 (in-app timing on the live app)
+- T-1979 [perf] api market-data /api/signals/smart-money/{symbol} over budget - Live perf probe: within budget for 24 h after 26 Oct 10:41; one-off overshoot
+- T-1981 Phone: Tester pages expose owner trade history and P&L - Live 26 Oct 20:44: tester Trades shows no trades/Net KPI and the private line; owner sees own list -> pass
+- T-1982 [perf] api decisions /api/orchestrator/alerts/history over budget - Live perf probe: within budget for 24 h since 27 Oct 11:44 (in-app timing on the live app)
+- T-2016 [perf] api decisions /api/orchestrator/paper-ledger over budget - Live watchdog: paper-ledger within budget 24 h since 26 Oct 12:04 (recovered, single 631 ms spike)
+- T-2019 [perf] api decisions /api/orchestrator/desk/ai/explain over budget - Watchdog perf probe on live: within budget for 24 h (last over 27 Oct 13:47 IST)
+- T-2021 [perf] api decisions /api/orchestrator/desk/day-policy over budget - Watchdog perf probe on live: within budget for 24 h (last over 27 Oct 14:24 IST)
+- T-2035 [perf] read family-evidence over budget - Live perf probe: family-evidence within budget for 24 h after 27 Oct 13:43
+- T-2051 [perf] api decisions /api/orchestrator/quote-tape/book over budget - Live perf probe: within budget for 24 h since 26 Oct 16:12 (in-app timing on the live app)
+- T-2054 [perf] api server /broker/kite/margins over budget - Live perf probe: within budget for 24 h since 26 Oct 16:32 (in-app timing on the live app)
+- T-2063 One after-close chain: evening jobs, then the night jobs straight after, then stop Docker and the lo - T-2074 row: 26 Oct 19:52 rest ran as designed after the chain (rest-log.jsonl); morning start fixed and run 20:05
+- T-2107 mm start crashed before starting the stack: Ollama path hard-coded to %LOCALAPPDATA%\Programs\Ollama - Fix 14631db0 LIVE: stack started 8/8 healthy with Ollama in D:; missing-AI test added in 776ac4f2 (live build)
+
+## Closed as superseded / no longer relevant (ARCHIVED)
+
+- T-548 Open stock-option positions priced 16-20 s old (demo check 13:45: AUROPHARMA26OCT1700CE 20.1 s, OIL2 - No bug (9 Oct); live price ages and labels now covered by T-1523 price-state word and T-1600
+- T-561 Research opening-range breakouts without enabling live signals - Opening-range breakout is now family S5_ORB in strategies.yaml, judged by the backtest/certification pipeline
+- T-610 Live chart page layout: side panels wider, chart a bit smaller, text above the charts moves below th - 9 Oct Charts layout replaced by the T-1394/T-1403 template Charts page (80d7ae9d) and UI rethink 28 Oct
+- T-749 Show per-instrument feed health and explicit influence classification in trader UI - Old Desk engine strip (mia/athena client) is gone with the React Desk; no feed-health strip in web code
+- T-891 Desk re-ramp polish after the lead review - Old vanilla Desk (mia/orchestrator/dashboard desk-v2.js, desk-reramp test) deleted; React Desk; card sizing now rule B6 of 28 Oct UI rethink
+- T-892 Desk facts grid: no stretched empty cards on sparse rows - Old desk-v2.js packer deleted with the vanilla Desk; 'cards as tall as content' is rule B6 of docs/reviews/2026-10-28-ui-rethink.md
+- T-949 Check why no NIFTY decision passed the old risk engine on 15-16 Oct (0 of 1,260) - legacy RiskEngine NIFTY house rules removed by T-2122 (ed752484); block reasons now in docs/reviews/2026-10-28-idea-blocking-funnel.md
+- T-1045 AT-11: Approve label, waiting row for any exchange with countdown, "MIA trade · tracked" - 'Waiting for entry price' lane and waiting row retired by T-2111 (Desk lanes My trades/Ready to take/Watch only/Finished)
+- T-1132 Faster, steadier release gate: under 5 min and no load-sensitive flakes - T-2123 (4e9922e2) replaced the 5-min full release gate with the change-impact gate (27-95 s); full suite now nightly
+- T-1184 [owner decision] Desk shows system alerts only and approval means 'monitor' (the spec of 21 Oct vs t - Part 1 live a005f938 ('Monitor this idea'); part 2 (own positions off the Desk) overtaken by T-2111 keeping a My trades lane on the Desk
+- T-1220 Options-to-watch list: show contracts the engine is tracking before entry, with wait/triggered/expir - Desk Watchlist tracking_list panel removed in the Desk redesign (99f859df) and T-2111 lanes; ENDED entry-not-triggered follow-up lives in T-2049
+- T-1279 WSL memory high right after startup: drop the VM page cache once 10 min after logon - Startup cache-drop task removed by T-1700 (folded into the watchdog memory step); Install-StartupCacheDrop.ps1 deleted
+- T-1301 Thin option contracts approvable with a written reason (owner 22 Oct): no longer REFUSED / watch-onl - T-2111/T-2127 (29 Oct): only server TAKE rows are approvable; written-reason approval of THIN cards retired (leftovers T-2138)
+- T-1383 Test a day: pick a recorded date, run the whole app on it in a sandbox at speed, Desk in TEST mode w - Parent plan split into child tickets T-1386..T-1393 and defect T-2080; nothing left on the parent
+- T-1394 One UI layout for the whole app: every page (Desk + web) uses the same shell, page template, KPI car - 23 Oct one-layout build (equal-height grid, market panel in rail) replaced by 28 Oct UI rethink rules B5-B10 (content-height cards, index strip)
+- T-1401 UI P1: Desk on the template - KPI strip, space-optimised List, case card, half-height cards (absorbs - Old Desk template work (Decide now/Waiting for entry lanes) replaced by the React Desk and T-2111 lanes; handed back as no longer reproducing
+- T-1402 UI P2-P4: Trades + Holdings, Dashboard, Options on the template (absorbs W4-W6) - Codex 25 Oct: findings no longer reproduce, one-layout merged; pages since reworked by the 28 Oct UI rethink
+- T-1463 Docker items 1-4: gate and Test-a-day in capped containers, official Playwright image, Compose profi - Row says superseded by T-1832 (8a86e4d4) and T-1835 (685ae46c); those carry the work
+- T-1509 Ideas pass re-parses config YAML on every save (~70% of sandbox pass time) - Config re-parse fixed (6ebfa425; params.py parses via config_cache, T-1669); remaining pass time tracked by T-1429/T-568
+- T-1586 Skip by default: one status word per idea (Skip / Paper / Eligible) with expected rupees per lot aft - Skip/Paper/Eligible words replaced by T-2111 desk_action TAKE/WATCH; per-lot result via T-2112 (no Eligible in web code)
+- T-1595 Replay Fri 23 Oct on the finished code and load its alerts into the local app (localhost:3400) for t - 23 Oct replay delivered (report in dev replay data); Desk lanes changed since (T-2111); gap follow-up T-1754 covered elsewhere
+- T-1601 React Desk: port the remaining pieces then switch over and delete the old Desk - Parts A/B merged; React Desk is the Desk (7e07f9ea, old Desk deleted 50995655); ?desk=new check obsolete, rest in T-1607
+- T-1605 Approve route never quotes a held option card before approval - T-2127 made approve TAKE-only: held (Watch) option cards can no longer be approved, so the held-card quote path is gone
+- T-1634 Decisions and market-data reads over their 500 ms p95 budget (22 Oct: 3162 / 1955 ms) per the new bu - Umbrella of per-route perf tickets: market-data in T-1716/T-1976, decisions in T-1673/T-1680/T-1681 etc.
+- T-1645 React Desk switch-over: reads via the orchestrator proxy (not /api/orchestrator frame rewrite), left - Old Desk deleted (50995655), React Desk is /orchestrator (7e07f9ea), Learn mode ported; watch/replay views rehomed by T-1281/T-1923
+- T-1692 Post-deploy smoke rolled back a good release on cold-start slowness (3x read budget rule); slowness  - Playwright post-deploy smoke replaced by post_deploy_check.py HTTP health (T-2123, 4e9922e2); smoke on demand only
+- T-1694 Lean gate: three test tiers, no screenshot/visual tests, memory-sized jobs, deploy-context check ins - Test tiers and gate shape replaced by the T-2123 change-impact gate (4e9922e2); its removals shipped in e6c9b794
+- T-1754 Investigate replay vs live gap for 23 Oct: live saw signals a median 65 s later (max 77 min) and 12  - Latency root cause found (docs/reviews/2026-10-26-alert-timeliness.md: slow pass + shared limiter); tracked in T-1429/T-568/T-1976
+- T-1756 T-1184 part 2: move own positions and their alerts from the Desk to Personal Trades (Track with this - T-2111/T-2112 kept own positions on the Desk as the 'My trades' lane; moving them to Personal Trades is no longer the plan
+- T-1814 Re-measure market-data minute-read burst in session (23 Oct 12:25-12:50: 1115 reads/10 min, p50 2.7  - Answered: 26 Oct session measured the caller (orchestrator-candles, 1044 of 1271 history reads) in T-1976
+- T-1843 Use plain words for closed-trade review read failures - No defect: ReviewDrawer already said it in plain words before; covered by t1601 spec, no code change
+- T-1885 [perf] api decisions /api/orchestrator/session/mode over budget - Transient: probe says within budget for 24 h, no recurrence since; the perf capture opens a new ticket if it returns
+- T-1912 [perf] read news over budget - Transient: probe says within budget for 24 h, no recurrence since; the perf capture opens a new ticket if it returns
+- T-1913 [perf] read today over budget - Transient: probe says within budget for 24 h, no recurrence since; the perf capture opens a new ticket if it returns
+- T-1924 Run the Python suites inside a test layer of the release images (needs node for the suites that call - Follow-up of build-once (T-1921), which is to be finished or deleted; the T-2123 impact gate replaced the need
+- T-1925 [perf] /dashboard settled over budget - Transient: probe says within budget for 24 h, no recurrence since; the perf capture opens a new ticket if it returns
+- T-1929 Real-phone sweep over adb (Samsung M11, 360 px): every tester page + owner Desk/Trades; console erro - Phone sweep done 25-26 Oct; every defect filed as its own ticket (T-1932, T-2044..T-2048, T-2075, T-2078, T-2086...)
+- T-1991 Desk idea cards show the status word (Skip / Paper) but no expected rupees per lot after costs (T-15 - Skip/Paper words and per-lot line replaced by the T-2111/T-2112 TAKE/WATCH verdict (risk for 1 lot shown on Ready to take)
+- T-1997 [perf] /system settled over budget - Transient: probe says within budget for 24 h, no recurrence since; the perf capture opens a new ticket if it returns
+- T-2012 OWNER DECISION: negative-expectancy option families get no levels and no approve button (override of - Answered by owner's T-2111 rule (backtest loses -> Watch only, no Approve) and T-2127 (approve refuses non-TAKE), 29 Oct
+- T-2015 [perf] api decisions /api/orchestrator/premarket-plan over budget - Transient: probe says within budget for 24 h, no recurrence since; the perf capture opens a new ticket if it returns
+- T-2036 [perf] read day-policy over budget - Transient: probe says within budget for 24 h, no recurrence since; the perf capture opens a new ticket if it returns
+- T-2039 Owner-side card warnings: 'not triggered - do not buy below X' on untriggered cards; warn on a buy 1 - T-2111 retired the not-triggered line; untriggered cards are Watch only with 'entry not triggered: wait for X'
+- T-2041 [perf] api decisions /api/orchestrator/batch-health over budget - Transient: probe says within budget for 24 h, no recurrence since; the perf capture opens a new ticket if it returns
+- T-2081 [perf] api market-data /api/option-chart/candles/{symbol} over budget - Transient: auto perf capture records within budget for 24 h since 27 Oct 09:51; no code cause left
+- T-2082 Desk: stock ideas with Weak R:R 0.50-0.64 and a 'Skip' chip sit in READY TO TAKE (LAURUSLABS, ATHERE - Lane placement rewritten by T-2111: Ready to take is server desk_action TAKE only, so a Skip row can no longer sit there
+- T-2083 Desk: WAITING FOR ENTRY PRICE (Options) shows count 5 but no card until '· all (5) ▸' is opened - 'Waiting for entry price' lane retired by T-2111 (29 Oct)
+- T-2084 Desk: PNB card says 'triggered 09:30 IST' and 'Not triggered — do not buy below 121.68' at the same  - The 'Not triggered - do not buy below' line retired by T-2111; watch reason now says 'entry not triggered: wait for X'
+- T-2087 Desk at 1197 px: page title 'Desk' and the critical alert line ('Critical: BANKNIFTY26OCT54500CE · r - Not a defect: clipped strings are screen-reader-only text (srTitle, aria-live); visible nav measured unclipped; test b76f2b4c
+- T-2089 [perf] read risk-budget over budget - Transient: probe says within budget for 24 h, no recurrence since; the perf capture opens a new ticket if it returns
+- T-2090 [perf] read indices over budget - Transient: probe says within budget for 24 h, no recurrence since; the perf capture opens a new ticket if it returns
+- T-2091 [perf] read config-context over budget - Transient: probe says within budget for 24 h, no recurrence since; the perf capture opens a new ticket if it returns
+- T-2092 [perf] read mode over budget - Transient: probe says within budget for 24 h, no recurrence since; the perf capture opens a new ticket if it returns
+- T-2093 [perf] read premarket-plan over budget - Transient: probe says within budget for 24 h, no recurrence since; the perf capture opens a new ticket if it returns
+- T-2095 Release: phone UI bundle is refused by web-only hotfix ownership checks - Phone bundle (019cb0e3, 17200695, 48afcafb, e912a869) is in live build 776ac4f2; hotfix lane reworked by T-2123
+
+## Merged (closed as merged into the target; target got the acceptance line)
+
+- **T-211** **Validate the strategy research on enough data** (consolidates the validation part of T-184 selecti <- T-294 (Same blocked validation-on-20-sessions work that T-211 consolidates)
+- **T-568** Reduce equity-scan latency with a measured fast lane <- T-523 (Same goal and same 26 Oct FAIL evidence as T-568 (equity sweep latency))
+- **T-831** Paper ledger: tape fills and REPLAY scoring of new rule versions <- T-1517 (paper_replay item is T-831; other sweep items fixed, failed live 24 Oct), T-1602 (Same tape-fill check as T-831 (ledger fills say tape not FALLBACK); 11a6a5e0 LIVE)
+- **T-976** Option alerts show how easy the contract is to exit (bid / ask, spread %, volume, open interest, age <- T-1989 (Same T-976 acceptance failing live 26 Oct)
+- **T-1006** Staged breakout ideas: add the three loss-cutting filters at the next deliberate backtest rebuild (N <- T-1008 (Same staged-filter change as T-1006: the fresh held-out re-score is its proof step)
+- **T-1035** Track trades taken from outside MarketMind (e.g. Liquide suggestions): every Kite position is 'My tr <- T-1906 (Slice 2 of T-1035; one live check covers both), T-1909 (UI half of the same own-trade plan feature (T-1035/T-1906))
+- **T-1195** AI off by default: the server and decisions AI panels say 'AI is off: start it on System' instead of <- T-1873 (Same AI-off state as T-1195; one live check with AI off)
+- **T-1218** Morning brief and evening recap: one readable pre-market summary built from the existing game plan <- T-1944 (lead decision 26 Oct ties it to T-1218: one pre-market home = Morning brief)
+- **T-1263** [Strategy Registry] Approval withdrawal, suspension, rollback and full promotion manifest (T-1152 re <- T-1152 (T-1263 is the remainder of T-1152 (merged bd6f71af); one live check covers both)
+- **T-1265** Performance: Desk monitor and Insight indices slow in market hours; page weight doubled <- T-1134 (Same session-perf goal; watchdog parts live, live 26 Oct 15:16 FAIL on Desk monitor 3.5 s - one perf ticket), T-1316 (Merged 32524788 live; remaining work is the same Desk monitor build perf as T-1265), T-1995 (Same Desk monitor build slowness as T-1265)
+- **T-1474** Every page shows information by relevance and urgency (one urgency scale across the app) <- T-1903 (T-1474 per-page slice (b5979e67 live); one live check of the urgency scale)
+- **T-1475** Contract quick view: see a contract's chart and details without leaving the page <- T-1969 (Live 26 Oct 09:38 gap list of the T-1475 quick view spec)
+- **T-1521** One change-freeze window (08:15-15:45) read from one place and checked on every way into the gate an <- T-1494 (T-1521 moved the guard to every entry incl. run-gate/precheck; same check)
+- **T-1522** One reward:risk per idea everywhere, from the one helper and its basis <- T-1503 (Same one reward:risk rule as T-1522; T-1503 code live (0b55c17a/11b7ce6d))
+- **T-1590** Pre-registered study of targets, stops and holding horizon (payoff shape is the main loser: risk 1 t <- T-502 (Alert-policy slice live (96d9dff0); what is left is exit research, same study as T-1590)
+- **T-1627** Web front door answers 503 with a retry hint (not 500) when a backend is restarting <- T-2069 (Same front-door behaviour during backend restarts as T-1627 (503 + retry hint))
+- **T-1637** Hard-coded colours outside the chart: Desk CSS, Options, Dashboard, Holdings CandleChart -> tokens ( <- T-1486 (Row says remainder moved to T-1637; chart part d75dc1a3 LIVE, one colour live check)
+- **T-1643** 851 px squeezes: Dashboard card titles capped ('Levels to watch', 'Biggest moves'), Trades selected- <- T-1667 (Same 851 px squeeze family; de651e0d LIVE, one 851 live check)
+- **T-1655** Shrink page JS: dynamic-import the shell quick view and alert box rules, load the React Desk only fo <- T-1698 (Same page-weight work and live check; 44d97dff LIVE), T-1724 (Same page-weight work and live check; daefd83f LIVE)
+- **T-1697** Shared shell is ~260-280 KB on every page (176 KB JS + 40 KB CSS + shell reads): slim it under the 3 <- T-1888 (same page-weight budget work (bc181027 live))
+- **T-1714** [perf] api server /zerodha/candles/history over budget <- T-1957 (Same endpoint and budget as T-1714 (auto perf ticket duplicate))
+- **T-1720** Readers use the Tracker's one price-state word and POSITION_CLOSED plain word (web live-prices.js, c <- T-1523 (Same price-state word; Trades/quick view passed 26 Oct, Desk lag tracked in T-1966), T-1762 (Same Tracker price-word reader work; 677019c8 LIVE)
+- **T-1777** Use plain wording for missing option-chain cost data <- T-1785 (Same Options plain-wording change (t1394-options.spec), one live check), T-1794 (Same Options plain-wording change (CheckRow, t1394-options.spec)), T-1795 (Same Options plain-wording change (liquidity visual, t1394-options.spec)), T-1868 (Same Options plain-wording change, one live check)
+- **T-1780** Use plain wording for unavailable status chips <- T-1803 (duplicate of T-1780 (be80df0e live)), T-1804 (same plain-wording family (5714d362 live); one live check), T-1805 (same plain-wording family (f5e2f492 live); one live check), T-1809 (same StatusChip plain-wording family (29ce3ca0 live)), T-1865 (same plain-wording family (ebb763e7 live))
+- **T-1782** Label the stock-analysis symbol retry field <- T-1783 (same StockAnalysisModal.jsx accessibility fix (15487c9f live))
+- **T-1786** Remove unused Run a test layout styles <- T-1840 (Same kind of dead-CSS cleanup, one live check), T-1841 (Same kind of dead-CSS cleanup, one live check)
+- **T-1790** Desk Explain: answer at once (cached or 'pending') and generate in the background; pre-generate when <- T-1984 (Same Desk AI explain read as the T-2019 API ticket)
+- **T-1813** Tracker closed legs carry r_multiple/r_net through positions and /personal/closed; desk-review reads <- T-1755 (Same closed-trade R from the Tracker (cdab2d4b + e3c03dec, LIVE))
+- **T-1829** T-1474 next pages: urgency scale and phase order on Desk, Dashboard, Options, System (one page per s <- T-1876 (Same pages and urgency scale as T-1829 (T-1474 slices); one live check), T-1904 (Desk urgency-tone slice of T-1474; d80b516d LIVE, one Desk urgency live check)
+- **T-1830** Switch on MIA_KITE_GATEWAY_READS after a full-session shadow comparison; delete the direct reads and <- T-1555 (Gateway migration 2 is proven only by the T-1830 switch/shadow), T-1556 (Gateway migration 3 is proven only by the T-1830 switch/shadow)
+- **T-1832** Docker items 1-4 (T-1463 plan): capped test profile with pinned Playwright image, gate/Test-a-day in <- T-1835 (Same unused Docker profile work (T-1463 items 3-4))
+- **T-1856** Disable Day review note submission while saving <- T-1860 (same pending-save behaviour (ee96315d live); one live check)
+- **T-1866** Use plain wording when insight freshness limits fail to load <- T-1796 (Same Market Insight plain-wording live check as T-1866; code live 5568fbc2), T-1797 (Same Market Insight plain-wording live check as T-1866; code live 311fa195), T-1818 (Same Market Insight plain-wording live check as T-1866; code live ae474bb2)
+- **T-1882** News stories tagged with the wrong stocks (e.g. ICICI Bank tagged INFY) <- T-1485 (row says headline-first is live and it closes with T-1882's live check), T-1631 (Fix live but live 26 Oct FAIL; open defect is T-1970), T-1970 (same news tagger defect; failed live 26 Oct 09:46 after T-1882 fix 32524788 (25 Oct))
+- **T-1891** [perf] read ideas over budget <- T-1680 (Same perf ticket as T-1891 (read ideas over budget); T-1891 holds the newest probes to 28 Oct)
+- **T-1894** Avoid the shared Popover server-render warning <- T-1900 (same SSR-warning fix pattern (e53d1438 live)), T-1902 (same SSR-warning fix pattern (43825fcc live))
+- **T-1898** Design P6(a): serve our own live recordings (bars_1m_live) for Day Review, prerequisite of T-1800 <- T-1800 (Same commit 671b2315 as T-1898; only the on-screen label remains)
+- **T-1914** [perf] read history over budget <- T-1675 (Same read history over budget; T-1914 is the active probe ticket)
+- **T-1923** Desk Review cut to 3 views (screen part): move views to their homes per T-1281's table; delete 'Wher <- T-1281 (API/homes table merged bd6f71af; screen part T-1923 live; one live check)
+- **T-1928** Slow pages 25 Oct: Backtest 7.9 s, Dev board 6.1 s, System 5.3 s, Desk 5.1 s to finish (budget 3 s)  <- T-1283 (Row says folded into T-1928 on 25 Oct (same pages, same perf agent))
+- **T-1937** [perf] read acks over budget <- T-2066 (Same acks read as T-1937 (still slow 28 Oct); API side recovered)
+- **T-1951** Mobile page controls below 44px touch target <- T-2046 (same 44 px touch-target defect on the same pages as T-1951 (fix live 49f47ed1))
+- **T-1960** Morning readiness FAIL: minute_history archive counts the renamed ICICIPRULI file, previous-session  <- T-1958 (Exact duplicate of T-1960 (same finding 26 Oct 09:12, no fix in batch_health.py yet)), T-1959 (Exact duplicate of T-1960)
+- **T-1962** RECURRING: entered intraday OPTION ideas from Fri 23 Oct still ACTIVE at 09:22 Mon (6 of 10 left; T- <- T-1113 (Same defect: live checks 22/26 Oct FAILED, recurrence tracked as RECURRING T-1962)
+- **T-1964** [perf] api decisions /api/orchestrator/inbox over budget <- T-1673 (Same inbox read; older ticket, fix carried on by ff59d369/05e8bb9e), T-1681 (Same inbox read and same fix as T-1964), T-1892 (Same read; budget held by a7d60261 under T-1964), T-1893 (Same root cause and fix ff59d369 as T-1964), T-1936 (Same root cause and fix ff59d369 as T-1964), T-2032 (Same fix (ff59d369/a7d60261) and same live check as T-1964)
+- **T-1966** Desk My trades row shows the position price one Desk poll (~8 s) late, still labelled live: differs  <- T-1327 (Live 26 Oct 09:25 FAIL routed to defect T-1966; one ticket for the one-price rule)
+- **T-1972** RECURRING: every Desk 'held by backtest' option card reads 'no live quote' (14 of 14 at 09:56); the  <- T-1437 (Same defect; 34c3075b fix failed live 26 Oct (RECURRING T-1972)), T-1560 (Live 26 Oct 15:41/15:50 FAIL, row says same root as RECURRING T-1972)
+- **T-1973** [perf] api market-data /api/signals/atm-signals over budget <- T-1985 (Same atm-signals read; fix 9321d594 in T-1973)
+- **T-1974** [perf] api decisions /api/orchestrator/desk/watch over budget <- T-2026 (Same fix cd76dc5c and live check as T-1974 desk/watch API)
+- **T-1976** Kite historical calls pinned at the limiter target all session (150/min, ~59 s waited per minute), d <- T-1299 (CPU part met live 26 Oct (6-9.5%); remaining Kite candle-history 83% is the T-1976 defect), T-1713 (Live 26 Oct FAIL; same market-data history slowness as T-1716 (auto ticket T-1956)), T-1716 (Fix live but live 26 Oct FAIL; cause is the same Kite limiter saturation tracked in T-1976), T-1956 (Same route and slow layer as T-1716 (market-data quotes/history); still over budget 28 Oct), T-1961 (Same market-data quotes slowness as T-1716; its live FAIL 26 Oct names T-1961)
+- **T-1978** [perf] api decisions /api/orchestrator/nifty-context over budget <- T-2033 (Same nifty-context read at page level)
+- **T-1983** [perf] api decisions /api/orchestrator/observed-signals over budget <- T-2034 (Same observed-signals read as T-1983)
+- **T-1994** [perf] read alert-cap over budget <- T-1996 (Same alert-cap read as T-1994; API side recovered, probe still slow)
+- **T-1999** [perf] /orchestrator settled over budget <- T-1515 (Its open part is /orchestrator settle time, tracked by the T-1999 probe ticket)
+- **T-2008** [perf] /personal-trades settled over budget <- T-1987 (Same Trades page read path; positions read recovered 27 Oct), T-1988 (Same Trades page read path as T-2008), T-2023 (Same Trades read as T-1988/T-2008), T-2027 (Same positions read as T-1987/T-2008)
+- **T-2022** [perf] read risk-day over budget <- T-2017 (Same risk-day read at API level)
+- **T-2042** decisions 'System status source timeout' still logged in session: the http_5xx source runs out its 2 <- T-1466 (Same defect; T-2042 has the root cause and acceptance; T-1466 failed live 26 Oct)
+- **T-2049** Expired ideas get no 'Entry not triggered' follow-up after the close (T-1222 / T-1220 fail live) <- T-1222 (Only the expiry/close follow-ups still fail (live 26 Oct 15:50), same as T-2049)
+- **T-2064** Market data: a one-off Kite 403 that is not a TokenException is reported as 'session expired' (26 Oc <- T-2062 (Same isolated-403-read-as-session-expired defect; T-2064 holds the market-data fix 686c0fed)
+- **T-2078** Phone: landscape viewport collapses cards into unreadable desktop rows <- T-2094 (Same shared CardGrid/layout policy as T-2078 (28 Oct rule B6))
+- **T-2080** 'Test a day' replay of 26 Oct failed with MemoryError after 28 s (2 GB address-space cap, day_runs.M <- T-1390 (run_day live ffae037f but the 26 Oct run hits MemoryError (T-2080); one ticket), T-1946 (Same blocker: no successful Test a day run exists (T-2080 MemoryError))
+- **T-2098** After-close chain: backtest_tail DEFERRED every night (16:00 start < 16:05 day-bars-final) and never <- T-1740 (Live check effectively failed: backtest_tail DEFERRED every night; fix and check tracked in T-2098), T-1948 (Same after-close chain retry problem T-2098 fixes (critical jobs must succeed before rest))
+- **T-2109** annotate_ideas (ideas/router.py) read the real clock: contracts in fixtures expired on their own onc <- T-2106 (Fixtures moved in b2adc898; remaining follow-up is T-2109's fixed-clock work)
+- **T-2119** SENSEX (BSE) is never scanned for ideas: index_targets is [NIFTY, BANKNIFTY] only <- T-1256 (Only checkable once SENSEX is scanned; owner 28 Oct deferred new segments; code present in simulate.py)
+- **T-2121** Backtest gate data faults: ~300 of 680 HOLD verdicts come from config-version mismatch (227), missin <- T-1358 (Same remaining problem (version mismatch after in-session deploys); fingerprint + older-version hold live 3252)
+- **T-2127** Approve route still accepts a written-reason approval for a WATCH row when called directly; it must  <- T-748 (desk_action.py backtest check gates TAKE; one approval-refusal live check in T-2127), T-1775 (desk_action TAKE needs every check (UNAVAILABLE blocks), so this is the T-2127 rule; fd815248 LIVE)
+- **T-2128** Desk view=desk at 398,896 of 400,000 B: share market-wide events once per response instead of per ca <- T-2131 (Same fix and commits as T-2128 (48697c58/7d674559, LIVE); one live check covers both)
+
+## Kept, per priority
+
+### P0 (4)
+
+- T-1514 [IN REVIEW - live check due] Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10
+- T-2031 [IN REVIEW - live check due] A re-entered leg of the same contract gets levels from a stale anchor entry (NIFTY 22700PE leg 4: bo
+- T-2111 [IN REVIEW - live check due] Desk take vs watch: one 'Ready to take' lane only when every check passes (with Why take); all else 
+- T-2123 [IN REVIEW - live check due] collectors untouchable by deploys (own compose project + image; deploy collector only off-market) an
+
+### P1 (43)
+
+- T-367 [IN REVIEW - live check due] Harden local API mutations and tool access
+- T-757 [IN REVIEW - live check due] RECURRING personal figures: product conversion reconciliation and broker stop risk
+- T-825 [IN REVIEW - live check due] Trades reconcile said MISMATCH before the open (Kite ₹15,100 · MIA ₹0)
+- T-976 [TODO] Option alerts show how easy the contract is to exit (bid / ask, spread %, volume, open interest, age
+- T-1121 [IN REVIEW - live check due] a MarketMind page leaks memory in Chrome: one tab grew to 14.9 GB over a trading day (RAM 29.3/31.4 
+- T-1265 [TODO] Performance: Desk monitor and Insight indices slow in market hours; page weight doubled
+- T-1429 [IN REVIEW - live check due] 5-minute option ideas fall behind through the day (slow pass can't reach all candidates)
+- T-1546 [TODO] SEBI 15 Oct 2026 CAS review: encode the session era that starts 7 Dec 2026, and settle the expiry-in
+- T-1581 [IN REVIEW - live check due] Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term
+- T-1600 [IN REVIEW - live check due] A silently stalled contract tick stream delays stop alerts up to ~30 s
+- T-1610 [IN REVIEW - live check due] Intraday option family: pick the contract by sessions to expiry and exit same day in expiry week (52
+- T-1613 [IN REVIEW - live check due] Special-session reader: Muhurat Sun 8 Nov 2026 (cited in session_schedule.yaml) must open the app's 
+- T-1641 [IN REVIEW - live check due] Special sessions everywhere: dashboard schedule.js, observability prune gate, premarket_plan, scan.n
+- T-1642 [TODO] Muhurat MIS square-off times from a cited Zerodha source (broker_rules.yaml)
+- T-1652 [TODO] Special sessions: watchdog in_freeze/ai_warm_decision, Insight expiry holiday shift and session-page
+- T-1879 [IN REVIEW - live check due] Decisions after-close data copy failed 24 Oct 16:10; last good copy 23 Oct 20:30
+- T-1911 [IN REVIEW - live check due] Trailed stop hit gets no plan-exit-overdue alert and no PLAN_STOP close kind (monitor._PLAN_END_KIND
+- T-1928 [TODO] Slow pages 25 Oct: Backtest 7.9 s, Dev board 6.1 s, System 5.3 s, Desk 5.1 s to finish (budget 3 s) 
+- T-1950 [IN REVIEW - live check due] Index option contract facts stay CONTRACT_FACTS_EARLY all session: market-data keeps the 06:50 Kite 
+- T-1962 [TODO] RECURRING: entered intraday OPTION ideas from Fri 23 Oct still ACTIVE at 09:22 Mon (6 of 10 left; T-
+- T-1966 [TODO] Desk My trades row shows the position price one Desk poll (~8 s) late, still labelled live: differs 
+- T-1976 [TODO] Kite historical calls pinned at the limiter target all session (150/min, ~59 s waited per minute), d
+- T-2029 [IN REVIEW - live check due] Intraday option 5-min exits/entries first in the slow pass (fast pass yields): 9 alerts 84-150 s lat
+- T-2037 [IN REVIEW - live check due] Alerts: auto-clear on position close, snooze, dismiss and quiet-until-new
+- T-2044 [IN REVIEW - live check due] Phone: Chart search Go control is offscreen
+- T-2050 [IN REVIEW - live check due] One position shows three different stops: Desk 150.60 (trail), Trades 120 (GTT), Chart 'to your stop
+- T-2067 [IN REVIEW - live check due] Live signals: a mid-session restart replays the day's spool ON the event loop (26 Oct: 1.16 M ticks 
+- T-2077 [IN REVIEW - live check due] Backtest gate: a verdict with no figure (NO_CACHE, version mismatch, UNPROVEN with no cell) is HELD,
+- T-2086 [IN REVIEW - live check due] Page scroll: body overflow hidden; the Desk only scrolls inside Desk_lists (803 of 1677 px) - blocke
+- T-2088 [IN REVIEW - live check due] Phone: shared drawer cannot reopen from the same opener after toggle-close
+- T-2098 [IN REVIEW - live check due] After-close chain: backtest_tail DEFERRED every night (16:00 start < 16:05 day-bars-final) and never
+- T-2099 [IN REVIEW - live check due] PC restart or evening rest leaves prod down until 'mm start' (owner: prod does not come up after a r
+- T-2100 [IN REVIEW - live check due] Expiry-aware exits: the 15:15 time stop (early_exit.yaml time_stop, INDEX.close) is shown for every 
+- T-2105 [IN REVIEW - live check due] market-data is capture:false in services.json but runs the minute-snapshot Recorder (insight_data/ap
+- T-2109 [IN REVIEW - live check due] annotate_ideas (ideas/router.py) read the real clock: contracts in fixtures expired on their own onc
+- T-2112 [IN REVIEW - live check due] Monitored/watched ideas show a paper result (if bought at trigger: +Rs X / lot, paper) and distance 
+- T-2113 [IN REVIEW - live check due] My day net shows wrong values: must equal the broker day result (realised + unrealised - charges, to
+- T-2121 [IN REVIEW - live check due] Backtest gate data faults: ~300 of 680 HOLD verdicts come from config-version mismatch (227), missin
+- T-2126 [IN REVIEW - live check due] Service down = a critical alert: watchdog incidents (service unhealthy, restarted, restart failed, c
+- T-2127 [IN REVIEW - live check due] Approve route still accepts a written-reason approval for a WATCH row when called directly; it must 
+- T-2132 [TODO] Service alerts: tier stays INFO (Dashboard critical count and tab counter miss them); decisions cann
+- T-2139 [TODO] After T-2050: the Tracker's STOP_HIT / TRAILING_STOP_HIT price alert still fires on MIA's trailed st
+- T-2140 [IN PROGRESS] Trades, Desk and Charts use ONE shared side menu (same component, position, width, collapse and aler
+
+### P2 (197)
+
+- T-366 [IN REVIEW - live check due] Audit P0-7 Alert freshness and delivery (Q-009, red team 2, M-002, M-013): date-filter and freshness
+- T-376 [IN REVIEW - live check due] Verify personal-trade P&L, charges, reconciliation and accuracy
+- T-452 [IN REVIEW - not in live build] Codex: layout-shift and phone-width check (02 FT-28, E-gaps). File: new `tests/e2e/cls-check.cjs`
+- T-492 [IN REVIEW - live check due] Use verified exchange schedules and symbols across engines
+- T-494 [IN REVIEW - live check due] Persist journal, alert timing, overrides and carry outcomes
+- T-495 [IN REVIEW - live check due] Claude: event annotation from `market_events` (results, RBI, Budget) into EVENT_IN_WINDOW and the ca
+- T-496 [BLOCKED] Calibrate option liquidity, slippage and near-ban warnings
+- T-499 [IN REVIEW - live check due] Redesign AI answer guarding and evidence grounding
+- T-500 [IN REVIEW - live check due] Prioritize Desk questions and validate AI freshness and resources
+- T-503 [IN REVIEW - live check due] Persist manual holdings and audit market-news tagging
+- T-568 [TODO] Reduce equity-scan latency with a measured fast lane
+- T-586 [TODO] Push instead of poll for the desk (T-551 C E1): the server already has /api/orchestrator/events (onl
+- T-741 [IN REVIEW - live check due] Per-instrument live-feed health cannot be masked by another ticking symbol
+- T-742 [IN REVIEW - live check due] Candle ordering and incomplete higher-timeframe buckets
+- T-744 [IN REVIEW - live check due] Preserve underlying index candles and make retention deletion truthful and bounded
+- T-745 [IN REVIEW - live check due] Durable user-confirmed idea influence separate from contract matching
+- T-751 [IN REVIEW - live check due] Strategy evidence version must include executable implementation, not YAML alone
+- T-752 [IN REVIEW - live check due] Compare verified first fills with immutable signal activation and entry reference
+- T-820 [IN REVIEW - live check due] Corporate-action re-adjustment for stored minute/candle archives
+- T-831 [IN REVIEW - live check due] Paper ledger: tape fills and REPLAY scoring of new rule versions
+- T-905 [IN REVIEW - live check due] Safety fixes from the single-source audit: entry cut-off check, FINNIFTY name, sound for exit alerts
+- T-906 [IN REVIEW - live check due] Market close 15:40 everywhere; one PCR band
+- T-991 [TODO] Near-ban warning on option alerts: NSE's 60% MWPL alert level and SEBI's 95% ban level, 'unknown' wh
+- T-1002 [IN REVIEW - live check due] A background loop that fails continuously raises one clear incident, and warnings show the error typ
+- T-1005 [IN REVIEW - live check due] One alert per trade: merge idea and own-position alerts for the same instrument
+- T-1006 [TODO] Staged breakout ideas: add the three loss-cutting filters at the next deliberate backtest rebuild (N
+- T-1034 [IN REVIEW - live check due] Signal-engine signal families become trackable only after evidence: 20+ recorded results, a backtest
+- T-1035 [IN REVIEW - live check due] Track trades taken from outside MarketMind (e.g. Liquide suggestions): every Kite position is 'My tr
+- T-1037 [IN REVIEW - live check due] AT-3: Stock ideas get a waiting / entered link
+- T-1038 [IN REVIEW - live check due] AT-4: The close records how the trade ended
+- T-1039 [IN REVIEW - live check due] AT-5: A lesson entry can be written
+- T-1040 [IN REVIEW - live check due] AT-6: Plan-exit overdue reminder
+- T-1041 [IN REVIEW - live check due] AT-7: Entry detected notice
+- T-1046 [IN REVIEW - live check due] AT-12: Plan card in *My trade*
+- T-1066 [IN REVIEW - live check due] One durable market-data store, never touched by deploys, mirrored nightly to the external drive (E:)
+- T-1111 [IN REVIEW - live check due] After a Kite WebSocket drop the signal engine refills the gap one symbol every ~6 s (219 symbols, ~2
+- T-1123 [IN REVIEW - live check due] Charts: draw the session's main trend lines from bigger swings next to the short-term lines
+- T-1137 [IN REVIEW - live check due] Two stacks on one PC: production Docker (owner, :3300, the only Kite login) and a separate dev stack
+- T-1149 [IN REVIEW - live check due] [Market Data] Reject malformed and non-finite packets before draining a tick batch
+- T-1171 [IN REVIEW - live check due] Phone: the app only looks right at 50% zoom in Chrome on a phone (owner 21 Oct)
+- T-1174 [IN REVIEW - live check due] Architecture: a dropped tick (queue overflow) raises a gap event and the existing refill
+- T-1176 [IN REVIEW - live check due] Architecture: one candle owner (Orchestrator reads engine bars + one Insight history endpoint)
+- T-1195 [IN REVIEW - live check due] AI off by default: the server and decisions AI panels say 'AI is off: start it on System' instead of
+- T-1218 [TODO] Morning brief and evening recap: one readable pre-market summary built from the existing game plan
+- T-1253 [IN REVIEW - live check due] Faster full gate + always-available light hotfix lane (mm hotfix <sha> <service>)
+- T-1259 [TODO] [MIA-to-AIAD Migration] Feed the server's news-derived market_events from AIAD news
+- T-1270 [IN REVIEW - live check due] Desk shows the two new alert kinds: signal invalidated and monitoring failed
+- T-1292 [IN REVIEW - live check due] AI assistant on a Desk card contradicts the card: called a BUY PE 'a long-side idea' and said 'data 
+- T-1298 [IN REVIEW - live check due] Every alert sound says where it came from: a 'last sound' line by the sound button and today's sound
+- T-1314 [IN REVIEW - live check due] Live feed: core index/stock subscriptions pinned, watch cap from config (Kite 3000/connection), Desk
+- T-1317 [IN REVIEW - live check due] live-signals /bars claims gap-free coverage for a series that stopped (NIFTY 50 after 11:21): bar_so
+- T-1326 [IN REVIEW - live check due] Desk 'Market context' card stays 'Context: loading...' forever for stock underlyings
+- T-1331 [IN REVIEW - live check due] Freshness labels: chart 'LIVE 4 s ago' with 'WAITING FOR TICK'; underlying panel and Insight SPOT 't
+- T-1344 [IN REVIEW - live check due] Quote tape: record depth and keep quoting THIN contracts until each idea's exit
+- T-1355 [IN REVIEW - live check due] AI explain sends 'time since entry' for an idea that was never entered (DRREDDY: WATCHLIST time 12:1
+- T-1393 [IN REVIEW - live check due] Test a day 8/8: headless candidate mode + nightly batch + forward paper track (feeds T-1346 auto-tun
+- T-1403 [IN REVIEW - live check due] UI P5-P8: System (+AI, Dev board), Backtest (+Paper results, Test a day), News + Knowledge, Charts o
+- T-1405 [IN REVIEW - live check due] UI B6: one data layer and render discipline in the web app - React Query for every poll, one Market 
+- T-1444 [IN REVIEW - live check due] Renamed stock keeps its history: ICICILIFE has 1 day, ICICIPRULI has Aug 31-Oct 22
+- T-1470 [IN REVIEW - live check due] jobs container has no TRADE_TRACKER_URL, so alert_review reads no trades
+- T-1474 [IN REVIEW - live check due] Every page shows information by relevance and urgency (one urgency scale across the app)
+- T-1475 [IN REVIEW - live check due] Contract quick view: see a contract's chart and details without leaving the page
+- T-1487 [IN REVIEW - live check due] One in-session deploy lane: Run-Docker -Service refuses in market hours unless called by mm hotfix
+- T-1490 [IN REVIEW - live check due] Health shows a failing ideas pass (DEGRADED after N failed passes or 3 min without a pass)
+- T-1491 [IN REVIEW - live check due] Stable staged event ids keyed by idea + stage + bar time, not list position
+- T-1506 [IN REVIEW - live check due] Plain words, part 2: single-word status labels, ticket ids and API paths on screen
+- T-1512 [IN REVIEW - live check due] Card details read like a data dump: format every card and its 'Show details' panel for a trader
+- T-1519 [IN REVIEW - live check due] System: a failing service shows what to do and a safe Restart button
+- T-1520 [TODO] One market-data owner: one tick stream, one bar store, one Kite queue; nobody fetches the same data 
+- T-1521 [IN REVIEW - live check due] One change-freeze window (08:15-15:45) read from one place and checked on every way into the gate an
+- T-1522 [IN REVIEW - live check due] One reward:risk per idea everywhere, from the one helper and its basis
+- T-1525 [IN REVIEW - live check due] Closed-trade rule review (KEPT / BROKEN) built once by the Tracker, not three times in the UIs
+- T-1534 [IN REVIEW - live check due] Options charts tell the truth: IV smile scaled to the real smile, change in OI as a true two-way bar
+- T-1547 [BLOCKED] Verify by hand in a browser: market-rule sources the automated fetch could not read (BSE notices, SE
+- T-1548 [IN REVIEW - live check due] Verify the remaining NOT FOUND market rules from primary sources and cite or correct each
+- T-1550 [IN REVIEW - live check due] Deploy on an ai-always host rolls back when the ai container was stopped by hand
+- T-1552 [IN REVIEW - live check due] Stage 3: lease idea/position option contracts into the stream so their minute bars come from the eng
+- T-1553 [IN REVIEW - live check due] Record option-contract tick tapes so stage 3 can be replay-proven
+- T-1554 [IN REVIEW - live check due] Gateway migration 1: limiter counts, MCP fallbacks, diagnostics probe, holdings read through market-
+- T-1566 [IN REVIEW - live check due] Stop ~19,400 stock option-chain requests a session that market-data answers 400 'Unknown symbol'
+- T-1579 [IN REVIEW - live check due] Record each card's quote and risk-gate verdict every session
+- T-1582 [IN REVIEW - live check due] Point-in-time stock universe from NSE daily equity files (unlock 10 years of stock data)
+- T-1583 [IN REVIEW - live check due] Point-in-time option catalogue from captured contracts (use the 102 captured days)
+- T-1587 [IN REVIEW - live check due] Fix the personal-trade links so the chased-entry tag and the owner's weekly scorecard work
+- T-1588 [IN REVIEW - live check due] Held-idea paper track: score every held idea on paper with real exit bids and costs, split by market
+- T-1596 [IN REVIEW - live check due] Backtest stats and card lookup include trades whose holding window has not closed
+- T-1597 [IN REVIEW - live check due] event_check.py:290 reads params.get('flash') instead of params['equity']['flash'] (horizon may be 0)
+- T-1607 [IN REVIEW - live check due] React Desk part C: keyboard, tab title, push re-reads, phone boot hold, help and tour, alert chip st
+- T-1618 [IN REVIEW - live check due] Pass Kite REST market depth through market-data chain._option_quote_body to the quote tape (not the 
+- T-1627 [IN REVIEW - live check due] Web front door answers 503 with a retry hint (not 500) when a backend is restarting
+- T-1643 [IN REVIEW - live check due] 851 px squeezes: Dashboard card titles capped ('Levels to watch', 'Biggest moves'), Trades selected-
+- T-1649 [IN REVIEW - live check due] VACUUM the observability database once after pruning starts (file stays ~1.2 GB on disk without it)
+- T-1655 [IN REVIEW - live check due] Shrink page JS: dynamic-import the shell quick view and alert box rules, load the React Desk only fo
+- T-1668 [IN REVIEW - live check due] Signals: _insufficient(symbol, ..., **meta) raises 'multiple values for argument symbol' when the ne
+- T-1670 [IN REVIEW - live check due] Pre-warm the Options signal model at insight_data start so the first Options open after a deploy is 
+- T-1691 [IN REVIEW - live check due] RECURRING: a console window flashes every minute (owner 24 Oct) - watchdog starts wsl.exe without hi
+- T-1697 [IN REVIEW - live check due] Shared shell is ~260-280 KB on every page (176 KB JS + 40 KB CSS + shell reads): slim it under the 3
+- T-1714 [TODO] [perf] api server /zerodha/candles/history over budget
+- T-1720 [IN REVIEW - live check due] Readers use the Tracker's one price-state word and POSITION_CLOSED plain word (web live-prices.js, c
+- T-1729 [IN REVIEW - live check due] Mark events re-derived by a new rule version (a mid-session rule deploy re-dates the morning's event
+- T-1735 [IN REVIEW - live check due] Batch 1 review fixes 3-5 (backup plaintext cleanup, honest write-failure answers, watch ignores time
+- T-1737 [IN REVIEW - live check due] Batch 1 review fixes 1-2 (candle settle margin, one quiet_since rule)
+- T-1739 [IN REVIEW - live check due] Backtest fetch detects a dead login / unreachable market-data and retries at the next valid-login sl
+- T-1741 [IN REVIEW - live check due] Fill a failed backtest session from Kite data already on disk (1m -> 5m rebuild, 15m stock bars, VIX
+- T-1743 [IN REVIEW - live check due] Own session recordings only on labelled screens (Day Review, Replay day), never in statistics/gate; 
+- T-1748 [IN REVIEW - live check due] Off-market chain rebuilds: every read >3 s after the last build starts a background Kite rebuild of 
+- T-1751 [IN REVIEW - live check due] Backtest coverage record counts sessions filled from on-disk Kite bars; LOGIN_NEEDED wording on Oper
+- T-1753 [TODO] Product CPU in live passes: rvol.build_slot_profile ~32k calls/run and equity.daily_contexts recompu
+- T-1761 [IN REVIEW - live check due] Batch 2 review fixes 2/7/9 (web 'live' word, own-position alerts, rollback snapshot fallback)
+- T-1763 [IN REVIEW - live check due] Batch 2 review fixes 1/3/4/5/8 (day chart file, archive survives an unreadable idea DB, rederived by
+- T-1767 [IN REVIEW - live check due] Time-awareness audit (owner 24 Oct: 'our all process should be aware of time'): every service, job a
+- T-1769 [IN REVIEW - live check due] Review MM-03: MCP SSE call can block forever: ThreadPoolExecutor context exit waits for the coroutin
+- T-1790 [TODO] Desk Explain: answer at once (cached or 'pending') and generate in the background; pre-generate when
+- T-1813 [IN REVIEW - live check due] Tracker closed legs carry r_multiple/r_net through positions and /personal/closed; desk-review reads
+- T-1825 [IN REVIEW - live check due] Pass market phase to the remaining live polls
+- T-1828 [IN REVIEW - live check due] T-1185 slices 2+3: move payload readers (ideas router, server broker positions, carry_repair, consol
+- T-1829 [IN REVIEW - live check due] T-1474 next pages: urgency scale and phase order on Desk, Dashboard, Options, System (one page per s
+- T-1830 [TODO] Switch on MIA_KITE_GATEWAY_READS after a full-session shadow comparison; delete the direct reads and
+- T-1850 [IN REVIEW - live check due] Alert review loop phase 3: forward paper track for candidates, staged.py params (one ticket each), p
+- T-1856 [IN REVIEW - live check due] Disable Day review note submission while saving
+- T-1858 [IN REVIEW - live check due] T-1393 rest: 02:00 batches.yaml entry for sandbox candidates + forward paper track (with T-1850 phas
+- T-1872 [IN REVIEW - live check due] Cover stop urgency across all three market phases
+- T-1877 [IN REVIEW - not in live build] T-1405 slices d+e: lazy chart pages with next/dynamic + Suspense fixed-size skeletons, useTransition
+- T-1882 [IN REVIEW - live check due] News stories tagged with the wrong stocks (e.g. ICICI Bank tagged INFY)
+- T-1884 [IN REVIEW - live check due] Backtest cache rebuild (stale_check --rebuild, 1 worker) holds 4.3 GB RSS steady - profile and cut (
+- T-1889 [IN REVIEW - live check due] mia/server market_feed.py:354 tags stocks by raw substring - second copy of the news tagger; retire 
+- T-1890 [IN REVIEW - live check due] save_ideas crashes when params.load_params or rule_version.versions fails - fail closed with a reaso
+- T-1891 [TODO] [perf] read ideas over budget
+- T-1895 [IN REVIEW - live check due] 14 client e2e specs fail on develop at every worker count (session-research-tools, t1536 dashboard v
+- T-1898 [IN REVIEW - live check due] Design P6(a): serve our own live recordings (bars_1m_live) for Day Review, prerequisite of T-1800
+- T-1910 [IN REVIEW - live check due] Keep-the-gains cards on Desk/Trades: 'kept today' line, 5-minute 'just exited' card, gave-back histo
+- T-1914 [TODO] [perf] read history over budget
+- T-1920 [IN REVIEW - live check due] Desk: 'Earlier today' and 'Previous session' alerts section with each alert's result
+- T-1922 [IN REVIEW - live check due] Nightly batches.yaml job for the paper-trial recorder (T-1342/T-1839), after the session closes
+- T-1930 [TODO] alerts.personal_quote_age: code default 30 s vs settings registry 180 s - keep 30 s (stricter, what 
+- T-1931 [TODO] Ideas API returns the stored close_kind (T-1038) so the Desk 'ended today' card can show how a trade
+- T-1933 [IN REVIEW - live check due] Flaky e2e: t617 /portfolio at 1280x720 hydration errors #425/#422 (1 of 4 runs, 25 Oct)
+- T-1937 [TODO] [perf] read acks over budget
+- T-1938 [IN REVIEW - not in live build] Phone shell actions stay visible and reachable beside long page tabs
+- T-1939 [IN REVIEW - live check due] Charts manual watch tools stay usable on a phone
+- T-1949 [IN REVIEW - live check due] Dashboard Morning brief shows raw codes and an ISO time: 'as of UNAVAILABLE', 'KITE_CLOSED', calenda
+- T-1951 [IN REVIEW - live check due] Mobile page controls below 44px touch target
+- T-1954 [TODO] [perf] api market-data /api/market/option-chain/{symbol} over budget
+- T-1955 [TODO] [perf] api market-data /api/oi/analytics/{symbol} over budget
+- T-1960 [TODO] Morning readiness FAIL: minute_history archive counts the renamed ICICIPRULI file, previous-session 
+- T-1963 [TODO] [perf] api decisions /api/orchestrator/ideas over budget
+- T-1964 [IN REVIEW - live check due] [perf] api decisions /api/orchestrator/inbox over budget
+- T-1965 [TODO] [perf] api market-data /api/confluence/{symbol} over budget
+- T-1967 [TODO] [perf] api market-data /api/market/option-quotes over budget
+- T-1972 [TODO] RECURRING: every Desk 'held by backtest' option card reads 'no live quote' (14 of 14 at 09:56); the 
+- T-1973 [IN REVIEW - live check due] [perf] api market-data /api/signals/atm-signals over budget
+- T-1974 [IN REVIEW - live check due] [perf] api decisions /api/orchestrator/desk/watch over budget
+- T-1978 [TODO] [perf] api decisions /api/orchestrator/nifty-context over budget
+- T-1980 [TODO] NIFTY plan Bias reads 'Not available: regime value is not one of the supported labels' on Dashboard 
+- T-1983 [TODO] [perf] api decisions /api/orchestrator/observed-signals over budget
+- T-1986 [TODO] [perf] /chart settled over budget
+- T-1990 [TODO] Desk stop watch still logs 'Idea stop watch degraded' every few minutes in session, with no named ca
+- T-1994 [TODO] [perf] read alert-cap over budget
+- T-1998 [TODO] [perf] read market-context over budget
+- T-1999 [TODO] [perf] /orchestrator settled over budget
+- T-2007 [TODO] Some idea alerts reach the user 2-17 minutes after the bar
+- T-2008 [TODO] [perf] /personal-trades settled over budget
+- T-2020 [TODO] [perf] /market-insight settled over budget
+- T-2022 [TODO] [perf] read risk-day over budget
+- T-2024 [TODO] [perf] read test-mode over budget
+- T-2025 [IN REVIEW - live check due] [perf] read monitor?view=alerts over budget
+- T-2028 [TODO] Staged option 1-min bars from the engine stream (option_bars_source: stream) after replay proof: 37 
+- T-2030 [IN REVIEW - live check due] Link a new position to its idea when the trades service reports it (30 s early-exit worker as safety
+- T-2042 [TODO] decisions 'System status source timeout' still logged in session: the http_5xx source runs out its 2
+- T-2043 [TODO] One-off 'report' job container exit (code 0) is counted as an incident (14 incidents 12:31-12:44 on 
+- T-2045 [IN REVIEW - live check due] Phone: KPI strip clips values and cards
+- T-2047 [IN REVIEW - live check due] Phone: Trade summary truncates risk and contract details
+- T-2048 [IN REVIEW - live check due] Phone: Chart price status label is ellipsized
+- T-2049 [TODO] Expired ideas get no 'Entry not triggered' follow-up after the close (T-1222 / T-1220 fail live)
+- T-2052 [TODO] First click on an Alert box button is lost when it is the page's first gesture (audio unlock swallow
+- T-2053 [IN REVIEW - live check due] After close 26 Oct: 1,006 Kite history requests in 15 min from orchestrator-candles slow every read 
+- T-2057 [IN REVIEW - live check due] Server direct Kite reads turn an empty list into {}: a day with no trades/orders yet reads {} direct
+- T-2064 [IN REVIEW - live check due] Market data: a one-off Kite 403 that is not a TokenException is reported as 'session expired' (26 Oc
+- T-2068 [TODO] Live signals: pre-open and closing-auction ticks counted as 'volume glitches' (26 Oct: 543 lines 09:
+- T-2074 [TODO] mm start failed after mm rest: docker inspect of a removed container stopped Run-Docker (NativeComma
+- T-2076 [IN REVIEW - live check due] Phone: put main navigation above page sub-tabs
+- T-2078 [TODO] Phone: landscape viewport collapses cards into unreadable desktop rows
+- T-2079 [TODO] Desk says 'Backtest results from 26 Oct · not current' when results ARE current: a PARTIAL verdict (
+- T-2101 [IN REVIEW - live check due] Trades: profit-per-lot levels - show the premium (and approximate underlying spot via delta) at whic
+- T-2102 [TODO] Desk perf budget has blind spots: jsKB/cssKB/dataKB are null for /orchestrator in perf-budget.json; 
+- T-2103 [TODO] /chart: 361 KB JS (230), 593 KB transfer (330), 191 KB data (60) on the 28 Oct probe
+- T-2108 [IN REVIEW - live check due] Days-to-expiry walked the calendar day by day for every Desk card on every build (2099 fixture: 27,0
+- T-2110 [IN REVIEW - live check due] Slow-page capture counts live streams as slow reads (Stream 15.4 s, Charts 60.6 s)
+- T-2122 [IN REVIEW - live check due] Remove approved dead switches (owner 28 Oct, audit items 1-4): SHADOW/PAPER/ALERT trading mode, old 
+- T-2124 [IN REVIEW - live check due] System page: Data collection card - per dataset (ticks, 1m/5m/15m bars, daily, option quotes, VIX): 
+- T-2125 [IN REVIEW - live check due] Database index audit: EXPLAIN QUERY PLAN for the hot queries of every store (40 of 74 tables have on
+- T-2128 [IN REVIEW - live check due] Desk view=desk at 398,896 of 400,000 B: share market-wide events once per response instead of per ca
+- T-2130 [IN REVIEW - live check due] Queries that scan by design (need code changes, not indexes): snapshot day LIKE 'day%', inbox counts
+- T-2134 [TODO] Trading-mode leftovers: router.py ideas/config serves risk.get('mode') (now None), the SHADOW skip o
+- T-2135 [TODO] Gate env: Vitest portfolio-xlsx needs xlsx 0.20 but the shared WSL node_modules has 0.18.5 (fails ou
+- T-2136 [TODO] Signals are stored twice in decisions (found while refreshing ARCHITECTURE.md 29 Oct)
+- T-2138 [TODO] After T-2127: retire the written-reason approval leftovers (approval_decision OVERRIDE lines for hel
+
+### P3 (226)
+
+- T-211 [BLOCKED] **Validate the strategy research on enough data** (consolidates the validation part of T-184 selecti
+- T-298 [BLOCKED] Legal and terms checks by a professional: personal-use boundary, Liquide content terms, Kite API ter
+- T-368 [IN REVIEW - live check due] Make replay and backtest evidence chronological and reproducible
+- T-373 [IN REVIEW - live check due] Correct options exit labels and premium-stop mechanics
+- T-493 [IN REVIEW - live check due] Flag conflicting directions across signal engines
+- T-498 [BLOCKED] Claude: provenance and data hygiene (audit K5, K7): staged level inputs (ATR, IV, buffer, spot) stor
+- T-501 [IN REVIEW - live check due] Claude: risk and sizing records: ordered alternatives when a lot does not fit (lower delta, farther 
+- T-508 [IN REVIEW - live check due] AIAD answers fail "validation failure" (user 9 Oct 07:26: market/answer_question and text-generate, 
+- T-516 [IN REVIEW - live check due] AIAD grounding checks numbers with letters attached (re-review E-02, E-03, E-04, E-05): 24500CE, Rs9
+- T-588 [IN REVIEW - live check due] Show price ladders and evidence clearly on idea cards
+- T-590 [IN REVIEW - live check due] Show immediate feedback for safe Desk actions
+- T-604 [DEFERRED] Research safe rules for option-selling ideas
+- T-813 [IN REVIEW - live check due] Indicator tally: a date-only signal date is not a clock skew
+- T-824 [TODO] Research metrics: daily IV series from the NSE F&O bhavcopy; exit efficiency
+- T-828 [IN REVIEW - live check due] Paper ledger: a rule version per strategy family
+- T-857 [BLOCKED] Strategy: a burst of same-direction ideas at the open is one market bet (16 Oct: 26 option ideas 09:
+- T-862 [IN REVIEW - live check due] Signal engine: the scanner is empty for 17+ minutes after a restart (warm-up backfill)
+- T-880 [TODO] Remaining indicator / data deviations
+- T-903 [BLOCKED] Upgrade the web app from Next.js 14 to the patched 15.5.x line
+- T-935 [IN REVIEW - live check due] Desk: a backtest with 1 or a few trades says 'too few trades to judge' instead of '100%'
+- T-942 [TODO] Re-cite the E-4 margin rule in the staged family and check the three practitioner books (at the next
+- T-943 [IN REVIEW - live check due] Family mappings marked UNPROVEN change backtest-gate verdicts: decide and apply as its own change
+- T-955 [IN REVIEW - live check due] Option charges in one place (SENSEX trades get the BSE fee everywhere, including the paper ledger)
+- T-987 [BLOCKED] Development page comes alive: how Claude and Codex built the app, what is pending, where the app is 
+- T-989 [IN REVIEW - live check due] A missed 04:30 backup snapshot must not run during market hours when the laptop wakes late
+- T-993 [BLOCKED] Help the trader keep the day's gains: a 'kept today' line, a 5-minute 'just exited' card with his ow
+- T-995 [TODO] All-indices summary card: NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY side by side (spot, PCR, OI walls, 
+- T-996 [TODO] Direction meter per index (bullish / neutral / bearish scale) from our own evidence, shown on Insigh
+- T-1003 [IN REVIEW - live check due] Snapshot retention must also wait outside market hours (it runs after the snapshot in the same task)
+- T-1023 [TODO] Calibrate the 71 UNCALIBRATED settings: classify each, fit the market thresholds on our recorded dat
+- T-1044 [BLOCKED] AT-10: Retire the Tracker equity engine and the second link record (after AT-3 has been live for a w
+- T-1047 [TODO] AT-13: Ended today close kind + one-tap lesson
+- T-1062 [IN REVIEW - live check due] Option alerts open Insight Price vs OI at the alert's day, strike and minute (cursor on the alert ti
+- T-1067 [TODO] News as evidence, not a news archive: keep company events, 90 days of headlines, 7 days of article b
+- T-1082 [TODO] AI help on/off for client demos: one switch shows or hides everything that comes from the local AI (
+- T-1098 [TODO] Empty and waiting states differ page to page ('No priced companies rising', 'Needs company quotes', 
+- T-1116 [IN REVIEW - live check due] Small live-review leftovers: gate reason calls 09:15-15:40 'FO continuous session'; batch page keeps
+- T-1151 [IN REVIEW - live check due] [Risk Governance] Verify the deployed effective policy and configuration precedence
+- T-1153 [IN REVIEW - live check due] [Optimization] Record bounded experiment manifests and every attempted trial
+- T-1154 [BLOCKED] [Optimization] Run resumable bounded searches through the existing scheduler
+- T-1155 [IN REVIEW - live check due] [Quantitative Research] Evaluate experiment selection without reusing holdout evidence
+- T-1156 [IN REVIEW - live check due] [Quantitative Research] Audit EMA44 usage and preregister a neutral comparison
+- T-1157 [IN REVIEW - live check due] [Backtesting] Resolve historical fee schedules by trade date
+- T-1160 [IN REVIEW - live check due] [Testing] Prove the full deterministic path survives optional AIAD failure
+- T-1161 [BLOCKED] [Configuration] Version mutable regime thresholds without changing their values
+- T-1164 [BLOCKED] [Observability] Carry durable market-event lineage through decisions and delivery
+- T-1172 [TODO] Services on demand: tier limits, AIAD and Ollama start when needed, core never lost (owner 21 Oct)
+- T-1191 [BLOCKED] [owner OK needed, after 15 Nov] Cloud: single live Kite writer lease across hosts
+- T-1192 [TODO] Research: historical lot sizes for MODELLED backtest trades
+- T-1193 [IN REVIEW - live check due] Configuration: registry guard covers trading-relevant code constants
+- T-1203 [IN REVIEW - live check due] Session page: read the F&O ban-list times from mia/config/batches.yaml loop.ban_list_slots_ist, then
+- T-1245 [IN REVIEW - live check due] User strategies sandbox 4/4: My strategies tab on /backtesting
+- T-1250 [TODO] Shrink the service import-boundary exceptions in owners.yaml
+- T-1251 [IN REVIEW - live check due] Shrink the ownership exceptions in owners.yaml (cross-service SQLite reads, foreign routes, Desk /mo
+- T-1257 [IN REVIEW - live check due] [MIA-to-AIAD Migration] Verify the stored-news copy before retiring the server news store and collec
+- T-1261 [BLOCKED] Alerts button opens the Desk on the alerted card (scroll + flash; 'No active alerts' when none)
+- T-1262 [IN REVIEW - live check due] [Quantitative Research] PBO via CSCV for certification (MASTER-SPEC 11.7)
+- T-1263 [IN REVIEW - live check due] [Strategy Registry] Approval withdrawal, suspension, rollback and full promotion manifest (T-1152 re
+- T-1264 [BLOCKED] Backtest gate: retire shadow mode, enforce once the owner has approved the certified cells
+- T-1271 [IN REVIEW - live check due] Start AI follow-ups: respect a manual 'mm ai off' in market hours, holiday keep-alive, docs for /ai/
+- T-1336 [BLOCKED] Backtest study: do MIA's rules make money on hard-to-exit contracts after real exit costs?
+- T-1342 [IN REVIEW - live check due] Staged breakdown activates on a one-bar wick out of a tight afternoon range, with daily-ATR stop/tar
+- T-1346 [IN REVIEW - live check due] Alert review loop phase 2: holdout-once ledger, staged_params replay candidates, append-only owner d
+- T-1350 [BLOCKED] Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY
+- T-1362 [IN REVIEW - live check due] Web alert shell: delete the dead watch_only handling (T-1334/T-1301 follow-up)
+- T-1375 [IN REVIEW - live check due] UI tests: assert behaviour and the trader's needs, not a frozen layout; layout values in one config 
+- T-1379 [IN REVIEW - live check due] cleanup-check run in WSL reports Codex's live Windows worktrees as debris (would prune them)
+- T-1386 [IN REVIEW - live check due] Test a day 1/8: day snapshot export (live_day.sqlite3 + manifest with gaps), backfill 15-22 Oct
+- T-1391 [IN REVIEW - live check due] Test a day 6/8: report - rule check, outcomes/ledger, flaw tags (mode param), diff vs live (classes)
+- T-1392 [IN REVIEW - live check due] Test a day 7/8: runner via jobs spool + read-only TEST API + Desk Review 'Test a day' section and De
+- T-1399 [TODO] UI B4 + B4b: shell - one header, right rail (Market & status panel on one /api/market/indices poll +
+- T-1400 [IN REVIEW - live check due] UI B5: performance harness - per-page budgets from config, CLS across polls, interaction marks, dupl
+- T-1425 [BLOCKED] UI feature inventory and no-loss guard for T-1394
+- T-1432 [IN REVIEW - live check due] Options Rules table wraps 'NEUTRAL' mid-word
+- T-1449 [BLOCKED] Encrypted backups (snapshot + volume copies)
+- T-1451 [BLOCKED] Delete the 594 duplicate news.db copies on C: (owner action)
+- T-1456 [TODO] Raise the long-term portfolio optimizer (takes an account value) for owner review
+- T-1458 [TODO] Spoken alerts and NLP (talk to the app): recommendation and first slice
+- T-1465 [IN REVIEW - live check due] jobs logs 'Market events ban push failed' (nse_fo_ban)
+- T-1469 [IN REVIEW - live check due] Trim CLAUDE.md to current rules and add a read-only permission allowlist
+- T-1478 [IN REVIEW - live check due] One number for one fact: Desk vs Backtest family stats, Charts vs shell % change basis
+- T-1480 [IN REVIEW - live check due] Desk: stop, loss at stop and distance to trigger always visible in the idea header
+- T-1498 [IN REVIEW - live check due] UI specs check relations, not pixels (24 boundingBox specs)
+- T-1524 [IN REVIEW - live check due] One clock hook and one age rule for web and Desk (delete the duplicate useNow stores and hand-writte
+- T-1529 [TODO] Delete the old levels fallbacks (broker_gtt when level_sources is missing, positionTargets wrapper, 
+- T-1532 [IN REVIEW - live check due] Watchdog does less per tick: cache the redactor, one ops.conf parser, ready probe without docker exe
+- T-1537 [IN REVIEW - live check due] Trade file price ladder: one unit per column (index levels in their own row), labels never wrap
+- T-1542 [BLOCKED] Owner check (15 min, three times on Monday): what you look at first before the open, in session and 
+- T-1549 [IN REVIEW - live check due] Backtest rebuild restarts from symbol 1 after every deploy; make it resumable
+- T-1558 [IN REVIEW - live check due] Decide: keep or exclude history_days.sqlite3 (up to 256 MB) in the nightly snapshot
+- T-1576 [IN REVIEW - live check due] Holdings 1673 empty band (13.6 %): the floating page '?' reserves 56 px at the bottom of every page
+- T-1584 [IN REVIEW - live check due] Certify per family and side with market type as a consistency check
+- T-1585 [IN REVIEW - live check due] One trial ledger across all studies and a yearly trial budget feeding deflated Sharpe and an overfit
+- T-1589 [IN REVIEW - live check due] Family ladder with automatic demotion when forward results decay; promotion stays certification plus
+- T-1590 [IN REVIEW - live check due] Pre-registered study of targets, stops and holding horizon (payoff shape is the main loser: risk 1 t
+- T-1591 [TODO] Positional stocks: dated red-flag facts (results day, pledges, bans), never a score; calibrate model
+- T-1593 [IN REVIEW - live check due] Decide: raise the paper-cost spread fallback from 0.5 % to the measured ~0.9 % per side
+- T-1604 [IN REVIEW - live check due] Holdings: '1 shares' plural, Kite holdings card cut at 1366, 11% empty at 1920
+- T-1609 [IN REVIEW - live check due] Options: 'Change in open interest today' card cuts its third strike row at 1366; ladder 'spot' label
+- T-1615 [IN REVIEW - live check due] backtest_version_watch.todays_share: held_on_older may always be 0 (checks routing HELD_BACKTEST, ve
+- T-1628 [IN REVIEW - live check due] Tests that run git (test_collaboration, collaboration-smoke) must never touch the real repo's config
+- T-1629 [IN REVIEW - live check due] Delete journal.record_new_card_verdicts' own held-card quote workaround (T-1605 made approvals quote
+- T-1632 [IN REVIEW - live check due] AI page Knowledge card shows 'AI busy' (not the board's slow-read text) like News
+- T-1637 [BLOCKED] Hard-coded colours outside the chart: Desk CSS, Options, Dashboard, Holdings CandleChart -> tokens (
+- T-1653 [BLOCKED] Terminal-event set duplicated (store.TERMINAL, review.CLOSING, messages.CLOSING_EVENTS, replay_ideas
+- T-1657 [IN REVIEW - live check due] Desk form to write process notes on an idea (POST /api/orchestrator/ideas/{id}/process exists since 
+- T-1662 [DEFERRED] Decide when development ends: switch off and delete the dev performance capture (beacon, probe, slow
+- T-1663 [IN REVIEW - live check due] Draw VWAP dashed on the live chart (light theme: VWAP amber vs down candle 3.8 under deuteranopia)
+- T-1664 [IN REVIEW - live check due] Special sessions: AIAD keep-alive window (aiad/core/warm.py) and the Personal trades calendar still 
+- T-1687 [IN REVIEW - live check due] Agent merges keep breaking repo-wide guards (settings registry, T-400 reviewed numbers, T-1530 one-I
+- T-1695 [IN REVIEW - live check due] Remove old process layers: retire the Codex coordinator, one current rule set (CLAUDE.md/AGENTS.md),
+- T-1699 [IN REVIEW - live check due] Local copy 'dev up' reports FAILED although it serves: its smoke fails on Kite-only 503s (index cata
+- T-1700 [IN REVIEW - live check due] Remove old ops tooling (owner 24 Oct: everything old removed)
+- T-1705 [IN REVIEW - live check due] Generated files never hand-edited: one regen entry point + pre-commit regeneration; one ui-tokens.cs
+- T-1706 [IN REVIEW - live check due] Text-scanning guards ignore comments and ticket ids (shared code_lines helper); fixes the '1530 in a
+- T-1707 [IN REVIEW - live check due] Gate evidence keyed by git tree + deploy reuses the gate's images (no second build); gate prints whe
+- T-1708 [IN REVIEW - live check due] Incremental release gate: skip suites whose inputs did not change since a passing run (content-hash 
+- T-1709 [IN REVIEW - live check due] Timing-sensitive tests found automatically (pytest 'timing' marker + meta-check) instead of the hand
+- T-1715 [IN REVIEW - live check due] Dashboard/Desk refetch the premarket plan a few seconds after a 'rebuilding: true' answer instead of
+- T-1718 [BLOCKED] Owner step: compact Docker's disk file (docker_data.vhdx 66.5 GB holds 22.7 GB; ~44 GB back)
+- T-1719 [IN REVIEW - live check due] Remove two leftover copies after A3: backtest_gate.live_gate_version() repeats gate_store.current_ve
+- T-1721 [IN REVIEW - live check due] Docs leftovers from T-1538: watchdog repeat rows, ideas DEGRADED symptom row, bar-cache warm restart
+- T-1726 [TODO] Watch: stock ideas entering 09:30-09:45 averaged -0.36 R (n 26, below the 30-trade minimum) - re-run
+- T-1732 [IN REVIEW - live check due] Slow tests to speed up (fixed clock instead of waits): t568 equity latency 42.6 s, ideas latency t26
+- T-1733 [IN REVIEW - live check due] Register the 'timing' pytest marker in mia/server and aiad configs (they warn 'unknown mark')
+- T-1734 [IN REVIEW - live check due] Review nits batch 1: market_context shared failed answer keeps a frozen cache_age_seconds; SWRCache 
+- T-1746 [IN REVIEW - live check due] Batch runner: a night job that failed on a dead Kite login (exit 77) runs again at the next loop pas
+- T-1749 [IN REVIEW - live check due] Python images copy the whole mia/ tree + BOARD.md and the web image bakes the commit in, so every de
+- T-1750 [IN REVIEW - live check due] Comment leftovers naming run-docker.sh as a deploy runner (compose.yaml ~10 comments, environments.j
+- T-1757 [IN REVIEW - live check due] Delete same_origin_api once PaperLedger fetchLedgerSession reads through the proxy
+- T-1764 [IN REVIEW - live check due] AIAD stream test raced a 50 ms heartbeat under gate load (gate ce78ec3d): the reader now skips 'work
+- T-1774 [IN REVIEW - live check due] Review MM-08 + MM-10: measure Kite bar revisions after the 5-min settle; inventory every secret/sess
+- T-1777 [IN REVIEW - live check due] Use plain wording for missing option-chain cost data
+- T-1778 [IN REVIEW - live check due] Fix archived review evidence link
+- T-1779 [IN REVIEW - live check due] Explain the stock trigger score status in plain words
+- T-1780 [IN REVIEW - live check due] Use plain wording for unavailable status chips
+- T-1781 [IN REVIEW - live check due] Use trader wording for Batch jobs incident severity
+- T-1782 [IN REVIEW - live check due] Label the stock-analysis symbol retry field
+- T-1784 [IN REVIEW - live check due] Keep the keyboard focus ring on the stock symbol retry field
+- T-1786 [IN REVIEW - live check due] Remove unused Run a test layout styles
+- T-1787 [IN REVIEW - live check due] Remove unused Backtest module selectors
+- T-1788 [IN REVIEW - live check due] Keep cached stock analysis age current
+- T-1789 [IN REVIEW - live check due] Remove unused My Strategies tab styles
+- T-1792 [IN REVIEW - live check due] Advance the news newest-story age label
+- T-1793 [IN REVIEW - live check due] Use trader wording in the index day popover
+- T-1798 [IN REVIEW - live check due] Remove unused retired System layout styles
+- T-1799 [IN REVIEW - live check due] Use plain wording when the trade journal schedule is missing
+- T-1801 [IN REVIEW - live check due] Use trader wording for the System watchdog status
+- T-1802 [IN REVIEW - live check due] Hide unknown strategy run status enums
+- T-1806 [IN REVIEW - live check due] Keep session days private to the Insight fixture
+- T-1807 [IN REVIEW - live check due] Remove unused retired AI board styles
+- T-1810 [IN REVIEW - live check due] Web build stamp at run time so web is not rebuilt on every commit (from T-1749)
+- T-1811 [IN REVIEW - live check due] Delete server market_state_service.settled_at duplicate of market_schedule.settled_since
+- T-1812 [IN REVIEW - live check due] Server AI panels (news, ticker analysis) use mia/ai_state off wording; capture decisions event loop 
+- T-1815 [IN REVIEW - live check due] Regressions on develop: test_t1610_intraday_expiry_week (simulate.profile_for missing after T-1753) 
+- T-1816 [IN REVIEW - live check due] Trades list status buttons 36 px in comfort density stick out of the list top (globals.css min-heigh
+- T-1817 [IN REVIEW - live check due] Desk NIFTY card: replace internal unavailable wording
+- T-1819 [IN REVIEW - live check due] Glossary freeze wording follows session schedule
+- T-1820 [IN REVIEW - live check due] Restart model says no freeze on closed days
+- T-1822 [IN REVIEW - live check due] Make operations summary duration text accurate
+- T-1824 [IN REVIEW - live check due] Sweep docs for removed settings
+- T-1826 [IN REVIEW - live check due] DevelopmentBoard.jsx HANDOFF_FREEZE '08:15-15:45' is a typed freeze time; word it from the ops.freez
+- T-1827 [IN REVIEW - live check due] Flaky e2e t1269-alerts-etag: counts requests once with no settle, fails on a busy machine
+- T-1831 [TODO] Switch on PERSONAL_ADVICE_TABLE_ONLY after a live check of the advice table
+- T-1832 [TODO] Docker items 1-4 (T-1463 plan): capped test profile with pinned Playwright image, gate/Test-a-day in
+- T-1833 [IN REVIEW - live check due] Split desk-model.js along its seams (after the Codex round)
+- T-1836 [IN REVIEW - live check due] BREAKOUT family (S3 'variant') makes the same over-claim as T-943; family_basis already says UNPROVE
+- T-1837 [DEFERRED] Rule version hash only real rule keys (not class/mapping labels) at the next intended version bump
+- T-1838 [IN REVIEW - live check due] Equity backtest 2-session horizon (backtest.yaml horizon_sessions null): positional families need th
+- T-1839 [IN REVIEW - live check due] [Owner decision] Forward paper check of T1 >= 1.0R and hold-to-15:15 (T-1590: +17/idea modelled, not
+- T-1844 [IN REVIEW - live check due] Explain safe system defaults in plain words
+- T-1845 [IN REVIEW - live check due] Remove unused live chart keys style
+- T-1847 [IN REVIEW - live check due] Remove unused retired Trades styles
+- T-1849 [IN REVIEW - live check due] Group large strategy prices with Indian separators
+- T-1852 [IN REVIEW - live check due] day_snapshot.py keeps its own fixed IST constant - use orchestrator.clock / market_schedule
+- T-1854 [IN REVIEW - live check due] Remove internal ticket IDs and status codes from the checks glossary
+- T-1855 [IN REVIEW - live check due] Remove the ticket ID from the Options reference disclosure
+- T-1857 [IN REVIEW - live check due] Remove remaining replay.sqlite3 references (backtest.yaml:43, selection.yaml:13, data-volumes.json, 
+- T-1859 [IN REVIEW - live check due] Guards from T-1447 audit: 22 fixed IST constants outside orchestrator; 46 raw sqlite3.connect calls;
+- T-1862 [IN REVIEW - live check due] scripts/dev-replay-day.ps1 still links replay.sqlite3 for the dev test view (retired by T-1851); run
+- T-1863 [IN REVIEW - live check due] Use plain wording for missing Trades reads
+- T-1864 [IN REVIEW - live check due] Explain a failed closed-trades read in Desk Review
+- T-1866 [IN REVIEW - live check due] Use plain wording when insight freshness limits fail to load
+- T-1869 [IN REVIEW - live check due] Use plain words when chart prices are unavailable
+- T-1871 [IN REVIEW - live check due] Cover all Desk idea status words and facts
+- T-1878 [IN REVIEW - live check due] Doc sweep: remove references to deleted files and retired layers from docs (old framed Desk, coach.j
+- T-1894 [IN REVIEW - live check due] Avoid the shared Popover server-render warning
+- T-1897 [IN REVIEW - live check due] ENTRY_DETECTED labels in alert-box.js and desk-rows.js (plain words)
+- T-1899 [IN REVIEW - live check due] Avoid CardGrid server-render warnings
+- T-1901 [IN REVIEW - live check due] Avoid Dashboard server-render warning
+- T-1905 [IN REVIEW - live check due] T-1474 News: quiet fetched data after close
+- T-1907 [IN REVIEW - live check due] Desk/Day Review words: 'your own trade', 'no plan set', engine family readiness numbers, Day Review 
+- T-1908 [IN REVIEW - live check due] observed_signals.py keeps its own IST constant - use orchestrator.clock
+- T-1915 [IN REVIEW - live check due] Policy check (settings_overview --verify-live) reads Tracker settings and ops.conf freeze/restart bu
+- T-1916 [TODO] user_conditions_study.py keeps its own ema - use the shared one
+- T-1921 [TODO] Build once, test the artifact, ship it: gate runs its suites against the release Docker images (web 
+- T-1923 [IN REVIEW - live check due] Desk Review cut to 3 views (screen part): move views to their homes per T-1281's table; delete 'Wher
+- T-1932 [IN REVIEW - not in live build] Desk tour controls below the 44 px phone target
+- T-1934 [IN REVIEW - live check due] Flaky e2e: t1394-shell 'Market panel honest states' - 'Route is already handled' in tests/e2e/suppor
+- T-1935 [TODO] desk-review.js holds ~10 views nothing draws (auditView, releaseView, paperView, scannerView, engine
+- T-1968 [TODO] Desk case drawer Market context line shows raw codes: 'KITE_LIVE · 09:34 today · exp 2026-10-27 · in
+- T-1971 [TODO] Delete the unreachable phone page-menu code in Shell.jsx/Shell.module.css (hidden at every width sin
+- T-1992 [IN REVIEW - live check due] Options 'NIFTY today' breadth says '● LIVE time n/a' (live badge without a time)
+- T-1993 [TODO] live-signals logs ~106 'Pdc mismatch' WARNs at each start (tick previous close vs stored close ~0.3 
+- T-2040 [TODO] Record per-condition near misses for index staged ideas (which condition failed each pass)
+- T-2055 [TODO] [perf] read session-outcomes over budget
+- T-2056 [IN REVIEW - live check due] Backtest gate logs the same verdict for a held entry event on every 5-min pass (3,889 rows for ~290 
+- T-2058 [IN REVIEW - live check due] Backtest fetch counts symbols that are not in Kite's instrument list (DUMMY*, REITs, renamed) as fai
+- T-2059 [IN REVIEW - live check due] backtest_tail job result says 'backfill 0% of 1744 series complete, 2,356 requests left' after a com
+- T-2060 [TODO] Server SWR refresh warning names only the exception class: 'Swr refresh failed: cache aiad-news, err
+- T-2061 [TODO] paper_replay re-runs every recovery session (19 sessions 25 Sep-23 Oct) on each batch pass although 
+- T-2065 [IN REVIEW - live check due] Live signals: our own market-quiet WebSocket close logs a library ERROR 'Connection closed: None - N
+- T-2070 [TODO] instruments.py KITE_FACTS_READY (08:35) duplicates market_schedule.instrument_list_day: call the one
+- T-2071 [TODO] Retire backtest_tail (duplicates backtest_fetch in the same chain)
+- T-2072 [TODO] Show the after-close chain summary (batch-health chain field) on the System page
+- T-2073 [TODO] Re-read the newest session's daily tail in the next night's chain (late VIX close correction)
+- T-2075 [IN REVIEW - live check due] Phone: Desk Watching keeps price and state readable
+- T-2080 [TODO] 'Test a day' replay of 26 Oct failed with MemoryError after 28 s (2 GB address-space cap, day_runs.M
+- T-2085 [IN REVIEW - live check due] Desk: legend colours still grey - +0.41 R / T1 HIT positions draw grey, only red appears (12 grey, 4
+- T-2096 [IN REVIEW - live check due] Tests: chase warning regression never opens the existing extra-warning disclosure
+- T-2097 [TODO] [perf] api decisions /api/orchestrator/picks over budget
+- T-2104 [IN REVIEW - live check due] docs: ARCHITECTURE.md (22 Oct) and CURRENT_STATE.md (24 Oct) are stale - per-row option freshness an
+- T-2119 [DEFERRED] SENSEX (BSE) is never scanned for ideas: index_targets is [NIFTY, BANKNIFTY] only
+- T-2129 [TODO] Leftover 'Take with care' wording in day_review.py history labels and the 384 px phone tab label 'Id
+- T-2133 [TODO] Three remaining raw lookups: alerts/service.py:825 raw idea-id json_extract (use the shared indexed 
+- T-2137 [TODO] queue_spilled log event has no plain phrase in market_observability/console_text.py
+
+## Owner decisions (not decided here; status BLOCKED)
+
+- T-298 (P3) Legal and terms checks by a professional: personal-use boundary, Liquide content terms, Kite API ter - Owner arranges a professional legal review
+- T-498 (P3) Claude: provenance and data hygiene (audit K5, K7): staged level inputs (ATR, IV, buffer, spot) stor - Slices 1-2 live; remaining audit says 'do not implement without owner approval'
+- T-903 (P3) Upgrade the web app from Next.js 14 to the patched 15.5.x line - OWNER 25 Oct: hold the Next.js major upgrade; needs owner approval + fresh advisory scan
+- T-993 (P3) Help the trader keep the day's gains: a 'kept today' line, a 5-minute 'just exited' card with his ow - Owner picks next part; slice 1 live 740a0e99, cards in T-1910; part 6 (own morning rules) hit by T-2122 own-rules removal
+- T-1154 (P3) [Optimization] Run resumable bounded searches through the existing scheduler - Audit backlog; implementation needs owner approval
+- T-1161 (P3) [Configuration] Version mutable regime thresholds without changing their values - audit backlog; row says implementation needs owner approval, none recorded
+- T-1164 (P3) [Observability] Carry durable market-event lineage through decisions and delivery - audit backlog; row says implementation needs owner approval, none recorded
+- T-1191 (P3) [owner OK needed, after 15 Nov] Cloud: single live Kite writer lease across hosts - Owner OK needed after 15 Nov when the cloud move resumes
+- T-1261 (P3) Alerts button opens the Desk on the alerted card (scroll + flash; 'No active alerts' when none) - Owner decision: should action-tier alerts drive the Alerts chip/focus; code ready
+- T-1264 (P3) Backtest gate: retire shadow mode, enforce once the owner has approved the certified cells - Owner 25 Oct: gate leaves shadow only after a family is certified and owner-approved; none yet
+- T-1350 (P3) Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY - owner decides on switching on cancel-below-stop (99f859df, default off)
+- T-1425 (P3) UI feature inventory and no-loss guard for T-1394 - owner must decide 110 MISSING IN SPEC items before the no-loss guard is authoritative
+- T-1449 (P3) Encrypted backups (snapshot + volume copies) - Owner deferred the backup key 24 and 25 Oct; encryption code live, backups unencrypted and labelled
+- T-1451 (P3) Delete the 594 duplicate news.db copies on C: (owner action) - owner action: delete 594 duplicate news.db copies on C:
+- T-1542 (P3) Owner check (15 min, three times on Monday): what you look at first before the open, in session and  - waits on owner answers to four use questions (asked for Mon 26 Oct, none recorded)
+- T-1547 (P2) Verify by hand in a browser: market-rule sources the automated fetch could not read (BSE notices, SE - owner action: download BSE/SEBI/CBIC files so rows can be cited
+- T-1637 (P3) Hard-coded colours outside the chart: Desk CSS, Options, Dashboard, Holdings CandleChart -> tokens ( - 1321d21f LIVE (colour live check due); waits on owner choice of default chart indicators
+- T-1653 (P3) Terminal-event set duplicated (store.TERMINAL, review.CLOSING, messages.CLOSING_EVENTS, replay_ideas - Waits on owner: percentile basis per view and IST constant style; terminal-event set already merged fa24c426
+- T-1718 (P3) Owner step: compact Docker's disk file (docker_data.vhdx 66.5 GB holds 22.7 GB; ~44 GB back) - Owner step off-market: compact docker_data.vhdx (66.5 GB); owner said next week
+- T-2012 (closed as superseded): the owner's 28 Oct take-vs-watch rule (T-2111) answers it - owner may confirm.
+
+## Follow-ups for the lead
+
+- Fixes that exist only on unmerged Codex branches (kept IN REVIEW, not in live build): T-1877 (codex/t1877-chart-retry-root-fix-s1), T-1932 (codex/t1932-desk-tour-tap-targets), T-1938 (codex/t1938-shell-phone-actions), T-452 (codex/t452-*). T-1098 commit b84c3c00 never reached develop (now TODO).
+- Test/config-only rows T-1733, T-1764, T-1806, T-1807, T-1845 and repo/doc-only rows T-1469, T-1498, T-1695, T-1705, T-1778, T-1798, T-1824, T-1859 only need a confirm-and-close.
+- Rows with a recorded live FAIL moved back to TODO (e.g. T-976, T-1218, T-1753, T-1259, T-1967, T-1790).
