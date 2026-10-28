@@ -983,6 +983,44 @@
     return out;
   }
 
+  // T-2128 / T-2131: GET /monitor (default and view=desk) sends market-wide facts ONCE (body.shared, the rule in
+  // orchestrator/ideas/monitor_shared.py): facts[name] = {path, key, value} is the value a card block without `key`
+  // carries (a block with the key keeps its own; null = the card has none), and event_check.events lists ids of
+  // body.shared.events. This puts every queue card back together, so the VIX line, the Events line and the quote limits
+  // read the card as before. A body without `shared` (replay queue, older server) is returned as it is. Pure; one join
+  // per body object (memo), the body itself is never changed.
+  const SHARED_LANES = ['items', 'blocked', 'hard_to_exit', 'held', 'notices', 'watch'];
+  const sharedBodies = new WeakMap();
+  function joinSharedFacts(body) {
+    const sh = body && typeof body === 'object' ? body.shared : null;
+    if (!sh || typeof sh !== 'object' || !body.queue || typeof body.queue !== 'object') return body;
+    if (sharedBodies.has(body)) return sharedBodies.get(body);
+    const facts = Object.values(sh.facts && typeof sh.facts === 'object' ? sh.facts : {}).filter(f => f && typeof f.key === 'string' && Array.isArray(f.path));
+    const events = sh.events && typeof sh.events === 'object' ? sh.events : {};
+    const fill = (block, path, key, value) => {   // a copy of the blocks on the path, the key put back where it was left out
+      if (!block || typeof block !== 'object' || Array.isArray(block)) return block;
+      if (!path.length) return key in block ? block : {...block, [key]: value};
+      const inner = block[path[0]];
+      const next = fill(inner, path.slice(1), key, value);
+      return next === inner ? block : {...block, [path[0]]: next};
+    };
+    const joinRow = item => {
+      if (!item || typeof item !== 'object') return item;
+      let out = item;
+      for (const f of facts) out = fill(out, f.path, f.key, f.value);
+      const ev = out.event_check;
+      if (ev && Array.isArray(ev.events) && ev.events.some(e => typeof e === 'string')) {
+        out = {...out, event_check: {...ev, events: ev.events.map(e => (typeof e === 'string' ? events[e] : e)).filter(Boolean)}};
+      }
+      return out;
+    };
+    const queue = {...body.queue};
+    for (const lane of SHARED_LANES) if (Array.isArray(queue[lane])) queue[lane] = queue[lane].map(joinRow);
+    const out = {...body, queue};
+    sharedBodies.set(body, out);
+    return out;
+  }
+
   // src = {monitor, testQueue, picks, observed, plan, ideas, history, budget, session, limits}; opts = {now, filter, segment,
   // test, isAcked(group), isSnoozed(groupId)}
   // T-1510 (owner 23 Oct 22:30: "the list of Desk ... in the charts, same; both should get the same data"): today's
@@ -1009,7 +1047,8 @@
     // T-612 (Q2 / Q4): open positions only; a closed (or closing) leg leaves the desk for Personal trades
     (m.active || []).filter(r => !r.closing).forEach(r => rows.push(positionRow(r, m.config || {}, now, phase, ideasById.get(r.link?.idea_id))));
     (m.waiting || []).forEach(w => rows.push(waitingRow(w, ideasById)));
-    const q = o.test ? src.testQueue : joinBacktestFamilies(m).queue;   // T-1563: held cards with their family's backtest values
+    // T-1563: held cards with their family's backtest values; T-2128: every card with the body's shared market-wide facts
+    const q = o.test ? src.testQueue : joinBacktestFamilies(joinSharedFacts(m)).queue;
     const tctx = {...ctx, test: Boolean(o.test)};
     const seen = new Set();
     // T-1356: queue.notices = the server's APPROACHING cards (one card per idea; listed under Waiting for entry by ideaRow)
@@ -1244,7 +1283,7 @@
     PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, watchingRows, entryWaitRows,
     ideaStage, endedCounts, closedRows, orderLane, OPTION_SYM, FUTURE_SYM, sellMarked, ideaSideOf,
     INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, VERDICT_WORDS,
-    familyEvidence, joinBacktestFamilies, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,
+    familyEvidence, joinBacktestFamilies, joinSharedFacts, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,
     LEVELS_UNAVAILABLE, MONITORING, isPersonalAlert, productTag, HHMM_RE, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow, ideaTimeLabel});
   module.exports = api;
 })();
