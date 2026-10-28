@@ -16,8 +16,8 @@ for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080
     test('T-2083 newest cards are present before expanding the rest', async ({page}) => {
       await openNew(page, fx, {fixedTime: new Date('2026-10-27T11:05:00+05:30'), override: u => u.pathname.endsWith('/monitor')
         ? {...fx.snapshot, active: [], waiting: [], alerts: [], queue: {items: [], held: [], blocked: [], hard_to_exit: [], notices: [], watch}} : undefined});
-      await readyNew(page);
       if (width === 384) await page.getByTestId('desk-phone-tabs').getByRole('button', {name: /^Ideas/}).click();
+      await readyNew(page);
       const lane = page.locator('[data-asset="option"] > section[data-lane="entry"]');
       const rows = lane.getByTestId('desk-row');
       await expect(rows).toHaveCount(width === 384 ? 5 : 3);
