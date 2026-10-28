@@ -121,6 +121,15 @@ def summarize(settings: Settings, state: dict, session: date, now: datetime) -> 
         close_line = f"Machine can close at ~{ended.astimezone(IST):%H:%M} IST: the chain has ended (estimate {estimate})."
     else:
         close_line = f"Machine can close at {estimate}."
+    # T-2098: the critical jobs (config/batches.yaml critical: true) that are not SUCCESS: the night rest waits for them
+    critical = [job.name for job in chain_jobs(settings) if job.critical]
+    by_name = {r["job"]: r for r in rows}
+    critical_not_ok = [{"job": name, "status": by_name[name]["status"], "reason": by_name[name]["reason"]}
+                       for name in critical if by_name[name]["status"] not in OK_STATES]
+    if done and critical_not_ok:
+        close_line = ("Machine stays up: " + "; ".join(
+            f"{c['job']} {c['status'].lower().replace('_', ' ')}" + (f" ({c['reason']})" if c["reason"] else "")
+            for c in critical_not_ok) + ".")
     day = f"{session:%a} {session.day} {session:%b}"
     line = (f"After-close chain for {day}: {counts['ok']} of {len(rows)} jobs succeeded"
             + (f", {len(failed)} failed ({', '.join(failed)})" if failed else "")
@@ -132,6 +141,7 @@ def summarize(settings: Settings, state: dict, session: date, now: datetime) -> 
             "started_at": chain_start(settings, session).isoformat(),
             "finished_at": max(finished) if finished else None, "counts": counts, "jobs": rows,
             "failed": failed, "waiting": waiting, "retrying": retrying,
+            "critical": critical, "critical_not_ok": critical_not_ok,
             "machine_can_close_at": {"typical": typical.isoformat(), "worst": worst.isoformat(),
                                      "sessions_measured": sessions_measured},
             "close_line": close_line, "line": line}

@@ -52,6 +52,7 @@ from typing import Callable, Iterator
 import market_schedule
 from batch_scheduler import result as job_result
 from batch_scheduler import retry_policy
+from batch_scheduler.chain import SUMMARY_JOB
 from batch_scheduler.jobs import (IST, MIA_ROOT, ExchangeCalendar, Job, Settings, night_hold_reason,
                                   night_hold_starts, not_before_at)
 from replay_lab.kite_session import EXIT_KITE_SESSION, MESSAGE as KITE_SESSION_MESSAGE
@@ -266,6 +267,8 @@ class Runner:
                 continue
             due = self.due_sessions(job, now)
             done = state["jobs"].get(job.name, {})
+            if job.name == SUMMARY_JOB:   # T-2098: a job of the session ran after the summary: write it again
+                done = {key: (None if self.summary_outdated(state, key) else record) for key, record in done.items()}
             latest = due[-1] if due else None
             runnable = lambda d: self.runnable(done.get(d.isoformat()), now, latest)  # noqa: E731
             if job.catch_up == "latest":
@@ -275,6 +278,23 @@ class Runner:
         # Oldest session first, then config order, so dependent jobs of one session run in sequence.
         order = {job.name: i for i, job in enumerate(self.settings.jobs)}
         return sorted(work, key=lambda item: (item[1], order[item[0].name]))
+
+    @staticmethod
+    def summary_outdated(state: dict, session_key: str) -> bool:
+        """T-2098: the chain summary of ``session_key`` was written before another job of that session finished (a
+        back-off pass ran a failed job again, or a deferred one ran): it is out of date, so the next plan runs it again
+        and the night rest reads the new result."""
+        record = (state["jobs"].get(SUMMARY_JOB) or {}).get(session_key) or {}
+        if record.get("status") != SUCCESS:
+            return False
+        try:
+            written = datetime.fromisoformat(record["finished_at"])
+            later = [datetime.fromisoformat(sessions[session_key]["finished_at"])
+                     for name, sessions in state["jobs"].items()
+                     if name != SUMMARY_JOB and (sessions.get(session_key) or {}).get("finished_at")]
+        except (KeyError, TypeError, ValueError):
+            return True   # unreadable times: write the summary again rather than trust an old one
+        return any(at > written for at in later)
 
     def due_sessions(self, job: Job, now: datetime) -> list[date]:
         today = now.astimezone(IST).date()

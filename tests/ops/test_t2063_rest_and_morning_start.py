@@ -56,7 +56,8 @@ def test_an_unreadable_schedule_never_rests():
                             enabled=True, freeze_held=False, maintenance=False)["action"] == "none"
 
 
-DONE = {"session": "2026-10-16", "done": True, "verdict": "OK"}
+DONE = {"session": "2026-10-16", "done": True, "verdict": "OK", "critical": ["backtest_fetch", "backtest_run"],
+        "critical_not_ok": []}
 
 
 @pytest.mark.parametrize("kw,summary,why", [
@@ -98,6 +99,32 @@ def test_the_watchdog_step_starts_the_rest_once_and_reads_the_summary_from_the_j
     again = rc.rest_step(new, {}, {}, now + 60, dry_run=False, maintenance=False, freeze_held=False,
                          schedule=SCHEDULE, docker=docker, launch=launched.append, state_dir=tmp_path)
     assert again["action"] == "none" and len(launched) == 1 and len(calls) == 1   # no second read, no second rest
+
+
+def test_a_done_chain_with_a_failed_critical_job_keeps_the_stack_up_and_says_why_once(tmp_path):
+    # T-2098 (prod 26 Oct): backtest_run FAILED in the chain and only a later retry succeeded; the rest must wait for it
+    failed = {**DONE, "verdict": "FAILED", "critical_not_ok": [
+        {"job": "backtest_run", "status": "FAILED", "reason": "another backtest run holds the lock"}]}
+    decision = rc.rest_decision(failed, session=FRI, rested=None, awake=None, enabled=True, freeze_held=False,
+                                maintenance=False)
+    assert decision["action"] == "none"
+    assert decision["reason"] == ("the after-close chain of 2026-10-16 ended, but backtest_run did not succeed "
+                                  "(failed: another backtest run holds the lock): the stack stays up so it can run again")
+    old = {k: v for k, v in DONE.items() if k not in ("critical", "critical_not_ok")}   # no critical check: fail closed
+    assert rc.rest_decision(old, session=FRI, rested=None, awake=None, enabled=True, freeze_held=False,
+                            maintenance=False)["action"] == "none"
+    waiting = {"session": "2026-10-16", "done": False, "waiting": ["backtest_tail"]}
+    assert "still to run: backtest_tail" in rc.rest_decision(waiting, session=FRI, rested=None, awake=None, enabled=True,
+                                                             freeze_held=False, maintenance=False)["reason"]
+    docker = lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(failed), "")   # noqa: E731
+    launched, state = [], {}
+    for minute in range(3):                                  # the watchdog runs every minute
+        new = {}
+        rc.rest_step(state, new, {}, at(FRI, 18, 10 + minute).timestamp(), dry_run=False, maintenance=False,
+                     freeze_held=False, schedule=SCHEDULE, docker=docker, launch=launched.append, state_dir=tmp_path)
+        state = new
+    rows = [json.loads(line) for line in (tmp_path / rc.REST_LOG).read_text(encoding="utf-8").splitlines()]
+    assert launched == [] and [r["event"] for r in rows] == ["rest_held"] and rows[0]["reason"] == decision["reason"]
 
 
 def test_a_morning_catch_up_chain_never_stops_the_machine_the_owner_started(tmp_path):

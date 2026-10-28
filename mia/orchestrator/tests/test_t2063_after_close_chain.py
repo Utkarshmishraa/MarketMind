@@ -246,6 +246,43 @@ def test_a_chain_with_a_waiting_or_retrying_job_is_not_done_and_its_close_line_i
     assert summary["close_line"].startswith("Machine can close at ~16:09 IST: the chain has ended")
 
 
+def test_the_real_chain_marks_the_backtest_and_archive_jobs_critical():
+    assert {j.name for j in real().jobs if j.critical} == {"insight_archive", "kite_archive", "backtest_fetch",
+                                                           "backtest_run"}
+
+
+def test_a_failed_critical_job_is_listed_and_the_close_line_says_the_machine_stays_up(tmp_path):
+    s = settings_for(tmp_path, [job("a"), job("run", critical=True), job(chain.SUMMARY_JOB, "batch_scheduler.chain")])
+    state = {"jobs": {"a": {FRI.isoformat(): _rec(SUCCESS, (FRI, (16, 0)), 1)},
+                      "run": {FRI.isoformat(): {**_rec(FAILED, (FRI, (16, 1)), 1), "stopped": True}}}}
+    summary = chain.summarize(s, state, FRI, at(FRI, "16:05"))
+    assert summary["done"] and summary["critical"] == ["run"]
+    assert summary["critical_not_ok"] == [{"job": "run", "status": FAILED, "reason": "exit code 1"}]
+    assert summary["close_line"] == "Machine stays up: run failed (exit code 1)."
+    state["jobs"]["run"][FRI.isoformat()] = _rec(SUCCESS, (FRI, (16, 30)), 10)
+    assert chain.summarize(s, state, FRI, at(FRI, "16:45"))["critical_not_ok"] == []
+
+
+def test_a_job_run_again_in_a_later_pass_writes_the_summary_again(tmp_path):
+    # T-2098 (prod 26 Oct): backtest_run failed in the chain, the 15-minute back-off pass ran it with SUCCESS, but the
+    # summary (SUCCESS, final) still said FAILED, so the night rest would wait for ever / read stale news
+    s = settings_for(tmp_path, [job("a"), job("run", critical=True, max_retries=0),
+                                job(chain.SUMMARY_JOB, "batch_scheduler.chain")])
+    clock = Clock(at(FRI, "16:00"))
+    results = [(0, None), (1, "exit code 1"), (0, None)]
+
+    def executor(job_, argv, timeout):
+        clock.now += timedelta(minutes=1)
+        return results.pop(0) if results else (0, None)
+    _, first, _ = chain_runner(s, executor, clock).run()
+    assert [(o.job, o.status) for o in first] == [("a", SUCCESS), ("run", FAILED), (chain.SUMMARY_JOB, SUCCESS)]
+    clock.now = datetime.fromisoformat(first[1].next_attempt_at)               # the back-off pass
+    _, second, _ = chain_runner(s, executor, clock).run()
+    assert [(o.job, o.status) for o in second] == [("run", SUCCESS), (chain.SUMMARY_JOB, SUCCESS)]
+    _, third, _ = chain_runner(s, executor, clock).run()
+    assert third == []                                                          # up to date: nothing runs again
+
+
 def test_the_summary_job_writes_the_file_the_jobs_read_shows(tmp_path, monkeypatch):
     s = settings_for(tmp_path, [job("a"), job(chain.SUMMARY_JOB, "batch_scheduler.chain")])
     (tmp_path / "state.json").write_text(json.dumps({"jobs": {"a": {FRI.isoformat(): _rec(SUCCESS, (FRI, (16, 0)), 1)}}}))
