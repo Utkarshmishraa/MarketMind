@@ -269,6 +269,7 @@ class Engine:
         kwargs.update(self.collector_kwargs)      # tests: clock, poll_s, in_session
         self.collector = collector.Collector(self.cfg, self.port, self.spool, universe, **kwargs)
         self.collector.on_bar_lease_end = self._on_bar_lease_end
+        self.collector.hold(self.on_held_tick)    # T-2067: ticks are spooled, the bar path waits for start_session
         emit("engine_started", symbols=len(self.runtimes), backend=self.indicator_backend, mode=self.cfg.gateway.mode)
 
     def run_background(self) -> None:
@@ -499,7 +500,9 @@ class Engine:
         return self.schedule_check
 
     async def start_session(self, day: date) -> None:
-        """Warm-up: prior-session history (thread), today's missing minutes by REST, then today's spool."""
+        """Warm-up: prior-session history (thread), today's missing minutes by REST, then today's spool from the
+        checkpoint (``_replay_from``). Live ticks are held (spooled, kept from the bar path) until the replay catches up."""
+        self.collector.hold(self.on_held_tick)
         self.session_day = day
         self.eod_done = None
         self._warm_cred_missing = bool(self.auto_backfill and not self._credential_ready())
@@ -538,18 +541,51 @@ class Engine:
         self.warmup["state"] = "backfilling today"
         if self.auto_backfill:
             await self._backfill(list(self.runtimes), day, full_day=True)
+        after = self._replay_from(day)
+        self.warmup["state"] = "replaying spool"
         self.recovering = True
-        try:
-            replayed = self.collector.recover(self.on_tick, day)        # on the loop: no race with live ticks
+        try:   # T-2067: off the loop in batches; ends the hold in the step it catches up (no tick missed or doubled)
+            replayed = await self.collector.recover(self.on_tick, day, after)
         finally:
             self.recovering = False
-        emit("session_started", day=day.isoformat(), replayed_ticks=replayed)
+        emit("session_started", day=day.isoformat(), replayed_ticks=replayed, replay_from_seq=after)
         self.warmup["state"] = "done"
         ready = self.signal_readiness()
         if self.cfg.rules.enabled and ready["symbols"] and ready["evaluable"] < ready["symbols"]:
             # T-410: say it once per session instead of staying silently blind (such bars all end in WARMUP)
             emit("signal_warmup_short", day=day.isoformat(), symbols=ready["symbols"], evaluable=ready["evaluable"],
                  warm=ready["warm"], history_sessions=ready["history_sessions"], reason=ready["reason"])
+
+    def _replay_from(self, day: date) -> int:
+        """T-2067: the spool seq the restart replay starts after. Every tick up to the spool's ack reached the bar path
+        of the previous process, and the minutes it built are closed by now and were restored by the REST back-fill,
+        so only the tail after the ack is replayed. Without a complete REST restore (no back-fill, before the first
+        closed minute, a symbol that failed to warm or to fill) the spool is the only source of today's bars: replay
+        it all (still off the loop)."""
+        opened = _session_open_at(day)
+        restored = (self.auto_backfill and opened is not None
+                    and self.now().astimezone(IST) >= opened + timedelta(minutes=1)
+                    and all(rt.warm and not rt.gap_pending for rt in self.runtimes.values()))
+        return self.collector.checkpoint(day) if restored else 0
+
+    def on_held_tick(self, t) -> None:
+        """T-2067: a live tick while the collector holds the bar path (warm-up, restart replay). It is spooled already
+        and reaches ``on_tick`` through the replay; here only what never waits for warm-up: a leased contract's own
+        series and the display price (T-791)."""
+        contract = self.contract_symbols.get(t.symbol)
+        if contract is not None:
+            contract.on_tick(t)
+            return
+        self._note_display_tick(t)
+
+    def _note_display_tick(self, t) -> None:
+        """T-791: the newest tick price for display, kept even while warm-up holds the bar path. A replayed spool tick
+        older than the price already held never moves it back."""
+        rt = self.runtimes.get(t.symbol)
+        if rt is not None and t.ltp and t.ltp > 0:
+            at = t.ts_exchange or t.ts_recv
+            if rt.last_tick is None or rt.last_tick[1] is None or at is None or at >= rt.last_tick[1]:
+                rt.last_tick = (float(t.ltp), at)
 
     async def end_session(self, day: date) -> None:
         self.eod_done = day
@@ -868,11 +904,7 @@ class Engine:
             if not self.recovering:            # a replayed spool tick belongs to an earlier lease, never this series
                 contract.on_tick(t)
             return
-        held = self.runtimes.get(t.symbol)
-        if held is not None and t.ltp and t.ltp > 0:   # T-791: display price even while warm-up holds the bar path
-            held.last_tick = (float(t.ltp), t.ts_exchange or t.ts_recv)
-        if self.warmup["state"] != "done" and not self.recovering:
-            return                                  # spooled already; start_session replays the day after warm-up
+        self._note_display_tick(t)
         if t.ts_exchange is not None:
             self.skews.append((t.ts_recv - t.ts_exchange).total_seconds())
         sym = self.fut_symbols.get(t.symbol)

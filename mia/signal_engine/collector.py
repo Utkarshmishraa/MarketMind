@@ -25,7 +25,7 @@ import market_schedule
 from market_contracts.kite_names import INDEX_SPOT_NAMES
 
 from .bars import IST, current_schedule, in_session, minute_floor
-from .spool import SpoolWriter, read_ack, replay_spool_seq, tape_open
+from .spool import SpoolCursor, SpoolWriter, read_ack, tape_open
 from .tiers import RANK as RANK_OF, eviction_victim, normalise, report as tier_report   # DF-4 / T-808
 from .types import Tick
 
@@ -67,6 +67,9 @@ ORDER_UPDATE_FIELDS = ("order_id", "exchange_order_id", "parent_order_id", "stat
                        "average_price", "filled_quantity", "pending_quantity", "cancelled_quantity", "market_protection",
                        "tag", "tags")
 ORDER_UPDATES_KEPT = 500
+# T-2067: restart recovery reads the spool off the event loop in batches of this many ticks and applies each batch on the
+# loop between yields (a few microseconds per tick: tens of ms per batch), so HTTP reads and the live drain keep running.
+RECOVER_BATCH = 5000
 
 
 def order_update_view(data) -> Optional[dict]:
@@ -623,6 +626,14 @@ class Collector:
         # T-2124: the same counts for ONE IST day (System > Data collection "ticks today"); the totals run since start
         self._day_ticks: dict = {"session": None, "accepted": 0, "rejected": 0, "reasons": {}}
         self.ticks_in = 0
+        # T-2067: a full queue (loop busy) spills its oldest batches straight to the spool from the ticker thread, so no
+        # tick is lost before disk; ``dropped`` counts only ticks that could not even be written there.
+        self.spilled = 0
+        self._spool_lock = threading.Lock()        # order: _spool_lock before _lock (drain and spill both take both)
+        # T-2067: while held (warm-up and restart recovery) drained ticks are spooled but kept from the bar path: they
+        # reach ``_held`` (display price, leased contracts) and are replayed from the spool by ``recover`` in seq order.
+        self._held: Optional[Callable[[Tick], None]] = None
+        self.acked_seq = 0                          # the newest seq whose tick reached the bar path (this process)
         self._stopping = False
         self._pending_state: List[Tuple[str, str]] = []
         self._last_emit: Dict[str, float] = {}
@@ -682,15 +693,40 @@ class Collector:
         with self._lock:
             self._q.put((now, raws))
             self._depth += len(raws)
-            while self._depth > self._max_queue:                # drop oldest, count, stay alive (design 3.9)
-                try:
-                    _t, old = self._q.get_nowait()
-                except queue.Empty:
-                    break
-                self._depth -= len(old)
-                self.dropped += len(old)
-                self._note_dropped(_t, old)
-                self._emit_limited("queue_overflow", 60, dropped=self.dropped)
+            over = self._depth > self._max_queue
+        if over:
+            self._spill()
+
+    def _spill(self) -> None:
+        """Ticker thread, queue over ``max_queue`` (the loop is not draining): write the oldest batches straight to the
+        spool, so every tick reaches disk (T-2067; it used to drop them, a hole in the tick tape for good). They skip the
+        live bar path, so their minutes become a queue_overflow gap that the REST refill repairs (T-1174)."""
+        with self._spool_lock:
+            batches = []
+            with self._lock:
+                while self._depth > self._max_queue:
+                    try:
+                        batch = self._q.get_nowait()
+                    except queue.Empty:
+                        break
+                    self._depth -= len(batch[1])
+                    self._note_dropped(*batch)
+                    batches.append(batch)
+            if not batches:
+                return
+            ticks, _watched = self._accept(batches, note_watch=False)
+            tape = [t for t in ticks if self._tape_open(t.ts_recv.timestamp())]
+            self.off_tape_ticks += len(ticks) - len(tape)
+            try:
+                if tape:
+                    self.spool.append_many(tape)
+            except Exception as exc:                            # disk failure: these ticks are lost, counted and logged
+                self.dropped += len(tape)
+                self._emit_limited("queue_overflow", 60, dropped=self.dropped, error=type(exc).__name__)
+                return
+            self.spilled += len(tape)
+            self.ticks_in += len(ticks)
+            self._emit_limited("queue_spilled", 60, spilled=self.spilled)
 
     def _note_dropped(self, recv_epoch: float, raws: List[dict]) -> None:
         """Ticker thread, lock held: widen each dropped token's [first, last] tick time. No I/O, no allocation per
@@ -1136,15 +1172,9 @@ class Collector:
         return {"session": day, "accepted": cur["accepted"], "rejected": cur["rejected"], "reasons": dict(cur["reasons"])}
 
     # -- drain: spool first, then sink, then ack ---------------------------------------------------
-    def _drain_once(self, sink: Callable[[Tick], None]) -> int:
-        batches = []
-        with self._lock:
-            while True:
-                try:
-                    batches.append(self._q.get_nowait())
-                except queue.Empty:
-                    break
-            self._depth = 0
+    def _accept(self, batches, note_watch: bool = True) -> Tuple[List[Tick], bool]:
+        """Validate raw packets into Ticks (bad ones counted by reason). ``note_watch``: keep watched tokens' latest
+        quote (loop only: the spill path in the ticker thread skips it). Returns (ticks, a watched token ticked)."""
         ticks: List[Tick] = []
         watched = False
         for epoch, raws in batches:
@@ -1154,7 +1184,8 @@ class Collector:
                 if reason == "bad_token":
                     self._reject(reason, epoch)
                     continue
-                watched = self._note_watch(d, epoch) or watched
+                if note_watch:
+                    watched = self._note_watch(d, epoch) or watched
                 sym = self._token_symbol.get(d.get("instrument_token")) or self._bar_symbol.get(d.get("instrument_token"))
                 if reason is not None:
                     self._reject(reason, epoch)
@@ -1165,6 +1196,31 @@ class Collector:
                     continue
                 ticks.append(tick_from_kite(d, sym, recv))
                 self._day_of(epoch)["accepted"] += 1
+        return ticks, watched
+
+    def _drain_once(self, sink: Callable[[Tick], None]) -> int:
+        with self._spool_lock:                  # spool order = queue order, also against a concurrent spill
+            batches = []
+            with self._lock:
+                while True:
+                    try:
+                        batches.append(self._q.get_nowait())
+                    except queue.Empty:
+                        break
+                self._depth = 0
+            ticks, watched = self._accept(batches)
+            # T-1606: a tick outside the day's tape window (weekend, holiday, night) is not market evidence: never
+            # spooled. It still reaches the sink as before (display price, live-tick reads); bars keep their session rule.
+            tape = [t for t in ticks if self._tape_open(t.ts_recv.timestamp())]
+            self.off_tape_ticks += len(ticks) - len(tape)
+            seq = None
+            try:
+                if tape:
+                    seq = self.spool.append_many(tape)           # durable BEFORE anything else sees them
+            except Exception as exc:                             # spec 16: logged once, then the run stops as before
+                log.warning("tick_persist_failed", extra={"log_event": "tick_persist_failed",
+                                                          "log_fields": {"error": type(exc).__name__, "ticks": len(tape)}})
+                raise
         if watched:
             self.watch_seq += 1
             ev, self._watch_event = self._watch_event, None
@@ -1172,19 +1228,8 @@ class Collector:
                 ev.set()
         if not ticks:
             return 0
-        # T-1606: a tick outside the day's tape window (weekend, holiday, night) is not market evidence: never spooled.
-        # It still reaches the sink as before (display price, live-tick reads); bars keep their own session rule.
-        tape = [t for t in ticks if self._tape_open(t.ts_recv.timestamp())]
-        self.off_tape_ticks += len(ticks) - len(tape)
-        seq = None
-        try:
-            if tape:
-                seq = self.spool.append_many(tape)               # durable BEFORE anything else sees them
-        except Exception as exc:                                 # spec 16: logged once, then the run stops as before
-            log.warning("tick_persist_failed", extra={"log_event": "tick_persist_failed",
-                                                      "log_fields": {"error": type(exc).__name__, "ticks": len(tape)}})
-            raise
         self.ticks_in += len(ticks)
+        held = self._held                       # T-2067: held = spooled, kept from the bar path, replayed by recover
         for t in ticks:
             self._seen.add(t.symbol)
             # Only validated, durably spooled live packets establish freshness.
@@ -1194,9 +1239,10 @@ class Collector:
                 self._live_ticks[t.symbol] = t
             received = t.ts_recv.timestamp()
             self._last_tick_at = max(self._last_tick_at or received, received)
-            sink(t)
-        if seq is not None:
+            (held or sink)(t)
+        if seq is not None and held is None:
             self.spool.ack(seq)                                  # only now: processed
+            self.acked_seq = seq
         self._backoff = self._base_backoff                       # data flows: reset the back-off
         return len(ticks)
 
@@ -1219,16 +1265,44 @@ class Collector:
     def stop(self) -> None:
         self._stopping = True
 
-    def recover(self, sink: Callable[[Tick], None], day: date, only_unacked: bool = False) -> int:
-        """Feed today's spooled ticks to ``sink`` (crash recovery). Default replays the whole day (rebuilds
-        the in-memory bars); ``only_unacked`` replays just the tail the sink never confirmed."""
-        after = read_ack(self.spool.root, day) if only_unacked else 0
+    def hold(self, on_held: Callable[[Tick], None]) -> None:
+        """T-2067: keep drained ticks from the bar path (they are still spooled first) until ``recover`` catches up;
+        each held tick goes to ``on_held`` instead (display-only work). No ack is written while held."""
+        self._held = on_held
+
+    @property
+    def held(self) -> bool:
+        return self._held is not None
+
+    def checkpoint(self, day: date) -> int:
+        """The spool's ack of ``day``: the newest seq whose tick reached the bar path (0: none)."""
+        return read_ack(self.spool.root, day)
+
+    async def recover(self, sink: Callable[[Tick], None], day: date, after_seq: int = 0,
+                      batch: int = RECOVER_BATCH) -> int:
+        """T-2067: feed ``day``'s spooled ticks after ``after_seq`` to ``sink`` in seq order, then release the hold.
+        Reading and decoding run in a worker thread, ``batch`` ticks at a time; each batch is applied on the loop and
+        the loop is yielded between batches, so the live drain keeps spooling (held) and HTTP keeps answering. The
+        cursor follows the spool while live ticks are appended; once it has reached the spool's tip the hold ends in the
+        same loop step, so the next drained tick follows the last replayed one with no gap and no duplicate. Returns the
+        ticks replayed. It used to replay the whole day synchronously on the loop (26 Oct: 3.95 M ticks, 27 s blocked)."""
+        cursor = SpoolCursor(self.spool.root, day, after_seq)
         n = 0
-        for seq, t in replay_spool_seq(self.spool.root, day, after):
-            sink(t)
-            self._seen.add(t.symbol)
-            n += 1
-        return n
+        try:
+            while True:
+                chunk = await asyncio.to_thread(cursor.read, batch)
+                for _seq, t in chunk:
+                    sink(t)
+                    self._seen.add(t.symbol)
+                n += len(chunk)
+                if chunk:
+                    self.spool.ack(chunk[-1][0], day)
+                    self.acked_seq = chunk[-1][0]
+                if len(chunk) < batch and cursor.last >= self.spool.tip(day):
+                    return n                                     # caught up: the hold ends below, in this loop step
+                await asyncio.sleep(0)
+        finally:
+            self._held = None
 
     def clear_gap(self, symbols: Sequence[str]) -> None:
         """Called by the lead's back-fill code once REST minutes are merged."""
@@ -1263,7 +1337,8 @@ class Collector:
                             "seen": len(self._seen),
                             "gap_open": len(self._gaps.open_symbols)},
                 "instruments": instruments,
-                "queue": {"depth": self._depth, "dropped": self.dropped, "overflow_gaps": self.overflow_gaps},
+                "queue": {"depth": self._depth, "dropped": self.dropped, "spilled": self.spilled,
+                          "overflow_gaps": self.overflow_gaps},
                 "gaps": len(self.gaps), "unknown_tokens": self.unknown_tokens, "bad_ticks": self.bad_ticks,
             "bad_tick_reasons": dict(self.bad_tick_reasons), "ticks_today": self.ticks_today(),
             "ticks_latest_day": ({**self._day_ticks, "reasons": dict(self._day_ticks["reasons"])}   # off-market: last good
