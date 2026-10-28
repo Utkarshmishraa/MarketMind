@@ -3,6 +3,8 @@
 // runs into the words and formatted numbers the page shows. Formatting only: every figure, verdict and state arrives
 // from the server; unknown stays "unknown" (never 0). Replay / research figures only; nothing here approves a trade.
 
+import {backtestStatus} from '@/lib/ui-core/backtest-status.js';
+
 // ── nightly results per idea family (T-1021, T-1056, T-1063) ─────────────────────────────────────────────────────────
 const FAMILY_NAMES = {
   STAGED_BREAKOUT: 'Staged breakout', STAGED_BREAKDOWN: 'Staged breakdown',
@@ -56,10 +58,13 @@ export function exampleRows(ex) {
 /** The nightly results card: state notes, the run stamp and one row per family and side. */
 export function familiesView(data, istStamp) {
   if (!data) return null;
-  const stale = data.freshness?.stale !== false;
+  // T-2079: one wording with the Desk banner (lib/ui-core/backtest-status.js)
+  const status = backtestStatus(data.freshness, {olderRules: data.state === 'OLDER_VERSION'});
+  const stale = status.kind !== 'current';
   const families = Array.isArray(data.families) ? data.families : [];
   return {
-    runStamp: data.run?.finished_at ? {text: `${stale ? 'Not current · ' : ''}run ${istStamp(data.run.finished_at)}`, stale, title: data.freshness?.message || undefined} : null,
+    status,
+    runStamp: data.run?.finished_at ? {text: `${stale ? `${status.short[0].toUpperCase()}${status.short.slice(1)} · ` : ''}run ${istStamp(data.run.finished_at)}`, stale, title: data.freshness?.message || undefined} : null,
     unavailable: data.state === 'UNAVAILABLE' ? `Backtest results unavailable: ${data.reason}` : null,
     empty: data.state === 'EMPTY',
     older: data.state === 'OLDER_VERSION' ? String(data.older_note || '') : null,

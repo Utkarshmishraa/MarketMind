@@ -6705,6 +6705,8 @@ code_constants:
   # GUARD: orchestrator/tests/test_settings_registry.py (settings_overview.code_constant_problems).
   scope: ["mia/orchestrator", "mia/signal_engine", "mia/strategy_lab", "mia/replay_lab/backtest", "mia/replay_lab/sandbox", "mia/replay_lab/kite_session.py"]
   constants:
+  - {file: mia/orchestrator/backtest_freshness.py, name: PARTIAL_CURRENT_MAX_SHORT_SERIES, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
+     meaning: "T-2079: up to this many series a few bars short in the newest session, backtest results read current with a note"}
   - {file: mia/orchestrator/alert_review.py, name: TAPE_WINDOW_S, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
      meaning: "seconds around an event a recorded quote may price it"}
   - {file: mia/orchestrator/alerts/config.py, name: SAFE_APPROACH, class: TRADING_VALUE, value: {"stop_fraction": 0.25, "target_fraction": 0.15, "min_denominator_pct": 0.03}, status: UNCALIBRATED,

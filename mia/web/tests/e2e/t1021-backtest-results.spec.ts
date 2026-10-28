@@ -111,6 +111,6 @@ test('T-1063 after a version change the last results show, labelled as an older 
   await page.goto('/backtesting');
   const results = page.getByTestId('backtest-families');
   await expect(results.locator('[data-card="version"]')).toContainText('OLDER VERSION');
-  await expect(results.getByTestId('backtest-older')).toContainText('These results were built for an older version');
+  await expect(results.getByTestId('backtest-older')).toHaveText('Rules changed since the last run: rebuild not running yet (it runs after the close).');   // T-2079
   await expect(results.locator('[data-card="fam-STAGED_BREAKOUT-CE"]')).toContainText('49,514');
 });

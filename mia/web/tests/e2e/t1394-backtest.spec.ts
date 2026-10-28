@@ -78,7 +78,7 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
 test('T-1403 Backtest › Idea families: the examples open in the drawer; an older rules version is labelled', async ({page}) => {
   await open(page, '/backtesting', {state: 'OLDER_VERSION'});
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 30_000});
-  await expect(page.locator('[data-kpi="through"]')).toContainText('older rules');
+  await expect(page.locator('[data-kpi="through"]')).toContainText('rules changed');   // T-2079: the shared wording (lib/ui-core/backtest-status.js)
   await expect(page.locator('[data-kpi="through"]')).toHaveAttribute('data-state', 'act');
   await expect(page.locator('[data-card="version"]')).toContainText('OLDER VERSION');
   await page.locator('[data-card="fam-STAGED_BREAKOUT-CE"] .ui-card-title').click();
