@@ -388,7 +388,7 @@ class _CapExec:
 
 
 def _batch(tmp_path, job_kwargs, hhmm, result=(0, None)):
-    from orchestrator.tests.test_batch_scheduler import at, job, runner, settings_for
+    from batch_scheduler.tests.test_batch_scheduler import at, job, runner, settings_for
     ex = _CapExec(result)
     s = settings_for(tmp_path, [job("heavy", "mod.heavy", catch_up="latest", timeout_seconds=5400, **job_kwargs)])
     _, outcomes, _ = runner(s, ex, at(date(2026, 10, 6), hhmm)).run()

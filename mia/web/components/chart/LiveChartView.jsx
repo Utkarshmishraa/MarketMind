@@ -264,7 +264,9 @@ function LevelsCard({ groupsOn, show, onFocusLevel, lines, mineNotes, hasTrade, 
           <li key={l.id} data-group={l.group}>
             <button type="button" className={styles.levelButton} data-testid="live-chart-level" aria-label={`Focus chart on ${l.title} at ${fmtPrice(l.price)}`} onClick={() => onFocusLevel(l)}>
               <i className={styles.swatch} style={{ borderTopColor: l.color, borderTopStyle: LINE_STYLE_CSS[l.lineStyle] || 'solid', borderTopWidth: (l.lineWidth || 1) + 1 }} />
-              <span className={styles.num}>{l.title}</span><span className={styles.levelPrice}>{fmtPrice(l.price)}</span>
+              <span className={styles.levelName}><span className={styles.num}>{l.title}</span>
+                {l.source ? <small className={styles.levelSource} data-testid="live-chart-level-source">{l.source}</small> : null}</span>
+              <span className={styles.levelPrice}>{fmtPrice(l.price)}</span>
             </button>
           </li>
         ))}
@@ -395,6 +397,7 @@ function CandleTable({ closed, lines, timeframe, indexSeries }) {
  */
 export function LiveChartView(p) {
   const { d, view } = p;
+  const [sideOpen, setSideOpen] = useState(false);
   const why = whyTexts({ freezeStart: hmText(p.d.times?.indexFrozen?.[0] ?? p.d.times?.auction?.[0]), freezeEnd: hmText(p.d.times?.indexFrozen?.[1] ?? p.d.times?.auction?.[1]), foClose: hmText(p.d.times?.foCont?.[1]) });
   const z = d.zones.at(-1);
   const show = p.show || SHOW_DEFAULT;
@@ -474,7 +477,9 @@ export function LiveChartView(p) {
             {p.showTable && <CandleTable closed={d.closed} lines={shownLines} timeframe={p.timeframe} indexSeries={d.indexSeries} />}
           </div>
         </section>
-        <aside className={`${styles.context} ${styles.side}`} aria-label="Context" data-side="context">
+        <aside className={`${styles.context} ${styles.side}`} aria-label="Context" data-side="context" data-folded={sideOpen ? undefined : 'true'}>
+          {/* T-2118: on a phone the context folds under the chart (the button shows only there; wider screens show the cards) */}
+          <button type="button" className={styles.sideFold} aria-expanded={sideOpen} onClick={() => setSideOpen(v => !v)}>Session, levels and symbol notes</button>
           <SessionCard facts={sessionFacts(d.closed, d.indexSeries, p.timeframe)} indexSeries={d.indexSeries} />
           <LevelsCard trendReason={d.trend?.reason || ''} groupsOn={p.groupsOn} show={show} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why} />
           <OnSymbolCard view={view} fills={d.fills} fillsAsOfText={d.fillsAsOf} symbolIdeas={p.symbolIdeas || []}

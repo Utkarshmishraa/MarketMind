@@ -6,7 +6,11 @@
 //     zooms, arrows pan, + / - zoom, R resets, Esc releases. Focus is never taken automatically.
 // Display only: nothing here touches data, orders or storage (the hint counter is a per-browser convenience).
 
-export const CHART_SCROLL = { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: false, vertTouchDrag: false };
+// T-2118 (owner 28 Oct: "changing timeframe and scrolling the chart breaks the page"): the chart owns its touch area. One
+// finger dragged sideways pans the chart (horzTouchDrag); a vertical swipe still scrolls the page, because the chart box
+// is `touch-action: pan-y` with `overscroll-behavior: contain` (LiveChart.module.css .frame), so no gesture on the chart
+// drags the page sideways or chains into the document.
+export const CHART_SCROLL = { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false };
 export const CHART_SCALE = { mouseWheel: false, pinch: true, axisPressedMouseMove: true };
 export const WHEEL_HINT_KEY = 'mia.chart.wheelHintShown';
 export const WHEEL_HINT_MAX = 3;
@@ -57,8 +61,8 @@ export function stepCrosshairIndex(current, key, length) {
   return null;
 }
 
-// T-398 (additive): two-finger horizontal pan on touch. One finger keeps scrolling the page (CHART_SCROLL keeps
-// horzTouchDrag off) and a long press shows the crosshair (the library's default touch tracking).
+// T-398 (additive): two-finger horizontal pan on touch (one finger: CHART_SCROLL.horzTouchDrag, T-2118); a long press
+// shows the crosshair (the library's default touch tracking).
 export function wireTouchPan(chart, container) {
   if (!chart || !container?.addEventListener) return () => {};
   let lastX = null;

@@ -14,7 +14,7 @@ from datetime import date, datetime
 from batch_scheduler import retry_policy
 from batch_scheduler.loop import earliest_retry
 from batch_scheduler.runner import FAILED, SUCCESS, Runner
-from orchestrator.tests.test_batch_scheduler import Exec, at, job, runner, settings_for
+from batch_scheduler.tests.test_batch_scheduler import Exec, at, job, runner, settings_for
 from replay_lab.kite_session import EXIT_KITE_SESSION
 
 BLACKOUT = {"start": "08:45", "end": "15:45"}

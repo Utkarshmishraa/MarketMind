@@ -75,21 +75,22 @@ test('T-1146 range round-trip keeps underlying history and 15m pair data aligned
   await page.getByTestId('live-chart-more-menu').getByRole('button', {name: 'More chart settings'}).click();   // T-1510: the range sits in More
   const range = page.getByTestId('live-chart-range');
   await range.selectOption('5D');
-  await expect.poll(() => requests.some(r => r.symbol === 'NIFTY' && r.range === '5D' && r.interval === '5minute')).toBe(true);
-  await expect.poll(() => requests.some(r => r.symbol === 'NIFTY26O1325200CE' && r.range === '5D' && r.interval === '5minute')).toBe(true);
+  // T-1947: the page opens on 15-minute candles, which 5D keeps
+  await expect.poll(() => requests.some(r => r.symbol === 'NIFTY' && r.range === '5D' && r.interval === '15minute')).toBe(true);
+  await expect.poll(() => requests.some(r => r.symbol === 'NIFTY26O1325200CE' && r.range === '5D' && r.interval === '15minute')).toBe(true);
   await expect(underlying).toHaveAttribute('data-range', '5D');
   await expect.poll(async () => Number(await underlying.getAttribute('data-candle-count'))).toBeGreaterThan(100);
 
   await range.selectOption('1D');
-  await expect.poll(() => requests.some(r => r.symbol === 'NIFTY' && r.range === '1D' && r.interval === '5minute')).toBe(true);
-  await expect.poll(async () => Number(await underlying.getAttribute('data-candle-count'))).toBeGreaterThan(1);
-  expect(await underlying.getAttribute('data-timeframe')).toBe('5minute');
-
-  await page.getByTestId('live-chart-timeframe').selectOption('15minute');
   await expect.poll(() => requests.some(r => r.symbol === 'NIFTY' && r.range === '1D' && r.interval === '15minute')).toBe(true);
-  await expect.poll(() => requests.some(r => r.symbol === 'NIFTY26O1325200CE' && r.range === '1D' && r.interval === '15minute')).toBe(true);
-  await expect(underlying).toHaveAttribute('data-timeframe', '15minute');
-  await expect(option).toHaveAttribute('data-timeframe', '15minute');
+  await expect.poll(async () => Number(await underlying.getAttribute('data-candle-count'))).toBeGreaterThan(1);
+  expect(await underlying.getAttribute('data-timeframe')).toBe('15minute');
+
+  await page.getByTestId('live-chart-timeframe').selectOption('5minute');
+  await expect.poll(() => requests.some(r => r.symbol === 'NIFTY' && r.range === '1D' && r.interval === '5minute')).toBe(true);
+  await expect.poll(() => requests.some(r => r.symbol === 'NIFTY26O1325200CE' && r.range === '1D' && r.interval === '5minute')).toBe(true);
+  await expect(underlying).toHaveAttribute('data-timeframe', '5minute');
+  await expect(option).toHaveAttribute('data-timeframe', '5minute');
   await expect(underlying).toHaveAttribute('data-candle-count', /^[1-9]\d*$/);
   await expect(option).toHaveAttribute('data-candle-count', /^[1-9]\d*$/);
   expect(await underlying.getAttribute('data-first-candle')).toBe(await option.getAttribute('data-first-candle'));

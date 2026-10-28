@@ -23,7 +23,8 @@ import pytest
 from insight_data import chain as chain_mod
 from insight_data import history_days as hd
 from insight_data import kite as kite_mod
-from insight_data.chain import FEED_REST, InsightData
+from insight_data.chain import InsightData
+from insight_data.domain.chain_view import FEED_REST
 from insight_data.kite import KiteClient, KiteError
 from insight_data.options import IST
 
@@ -113,7 +114,7 @@ def test_a_body_from_a_moving_market_or_a_read_in_one_keeps_the_60_s_window(cloc
 # ── 2. kite.quote: concurrent readers share batches ─────────────────────────────────────────────────────────────
 @pytest.fixture
 def mock_kite(tmp_path, monkeypatch):
-    monkeypatch.setattr(kite_mod, "credentials", lambda: ("SIMULATED-key", "SIMULATED-token"))
+    monkeypatch.setattr(kite_mod, "read_session_credentials", lambda: ("SIMULATED-key", "SIMULATED-token"))
 
     async def no_wait(_family):
         return None

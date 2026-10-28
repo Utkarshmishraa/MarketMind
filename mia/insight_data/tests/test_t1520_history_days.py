@@ -58,7 +58,7 @@ async def until(condition, steps: int = 2000) -> None:
 
 @pytest.fixture
 def kite(tmp_path, monkeypatch):
-    monkeypatch.setattr(kite_mod, "credentials", lambda: ("SIMULATED-key", "SIMULATED-token"))
+    monkeypatch.setattr(kite_mod, "read_session_credentials", lambda: ("SIMULATED-key", "SIMULATED-token"))
 
     async def acquire(_family):
         return None
@@ -261,7 +261,7 @@ def test_the_limiter_queues_callers_instead_of_refusing_them(tmp_path, monkeypat
 
 def test_a_slow_kite_answer_does_not_hold_the_next_grant_of_its_class(tmp_path, monkeypatch):
     """Old: the family lock was held across the HTTP call, so the next historical grant waited for the slow answer."""
-    monkeypatch.setattr(kite_mod, "credentials", lambda: ("SIMULATED-key", "SIMULATED-token"))
+    monkeypatch.setattr(kite_mod, "read_session_credentials", lambda: ("SIMULATED-key", "SIMULATED-token"))
     order: list[str] = []
 
     async def acquire(family):

@@ -6,7 +6,7 @@
 // Index prices, India VIX, session, Kite and open risk are NOT here: the Market & status panel shows them once.
 // The index answer is the shell's one /api/market/indices read (hooks/useMarketIndices, no timer of this page).
 // Decides nothing: no Approve/Reject, no buy/sell words; the research drawer opens on demand only.
-import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {PageLayout, Chip, useDrawer, AgeChip, useAgeNow, useNow} from '@/components/ui';
 import {ageOf} from '@/components/ui/KpiStrip';
@@ -336,14 +336,9 @@ function DashboardLive({config}) {
   const [heatMode, setHeatMode] = useState('sector');
   const [moversBasis, setMoversBasis] = useState('prev');
   const [research, setResearch] = useState('');
-  const [phone, setPhone] = useState(false);
 
   useEffect(() => {
     setSelected(readPref(INDEX_KEY, 'NSE:NIFTY 50'));
-    const mq = window.matchMedia?.('(max-width: 779px)');
-    const sync = () => setPhone(Boolean(mq?.matches));
-    sync(); mq?.addEventListener?.('change', sync);
-    return () => mq?.removeEventListener?.('change', sync);
   }, []);
 
   const phase = phaseAt(config, now);
@@ -374,10 +369,9 @@ function DashboardLive({config}) {
   }, [lastCloseCache, observedCloseRows, phase.date, universe.name]);
 
   const ui = {selected, heatMode, moversBasis, research};
-  const openResearch = useCallback(symbol => { if (!phone) setResearch(symbol); }, [phone]);
   const set = {
     selected: v => { setSelected(v); writePref(INDEX_KEY, v); }, heatMode: setHeatMode, moversBasis: setMoversBasis,
-    research: v => (v ? openResearch(v) : setResearch('')),
+    research: v => setResearch(v || ''),   // T-2120: a tap opens the company details on a phone too
   };
   const liveToday = universe.items.some(item => item.quoteStatus === 'VALID' && istNow(item.quoteTimestamp)?.date === phase.date);
   const cached = lastCloseCache.indices[universe.name];

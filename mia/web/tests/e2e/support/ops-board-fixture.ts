@@ -41,29 +41,30 @@ const header = {
   incidents_today: {status: 'WARN', count: 2, needs_human: 1, latest: [{title: 'Insight data restarted (fixture)', at: '2026-10-22T04:12:00Z', needs_human: true}]},
 };
 
-const HELPED = {state: 'OK', window: 'since the server started (in memory)', source: 'server ai_gateway usage',
-  by_task: [{task: 'alert_explain', calls: 41, ok: 39, failed: 2}, {task: 'news_summary', calls: 12, ok: 12, failed: 0}]};
-
 const AI_ON = {
   state: 'OK', fetched_at: '2026-10-22T05:29:50Z',
   runtime: {state: 'READY', loaded: ['qwen2.5:7b-instruct'], installed: ['qwen2.5:7b-instruct', 'qwen2.5:14b'],
     gpus: [{name: 'RTX 5070', vram_total: 12 * 1024 ** 3, vram_free: 4.5 * 1024 ** 3, utilization_percent: 37}],
     admission: {'market/explain': {action: 'run_local', model_id: 'qwen2.5:7b-instruct'}}},
   queue: {queued: 1, running: 1, by_status: {queued: 1, running: 1, expired: 0}, window_seconds: 3600},
-  requests: {window_days: 7, total: 512, by_day: [], by_task: [], by_client: []},
+  requests: {window_days: 7, total: 512, by_day: [], by_client: [],
+    by_task: [{task: 'market/answer_question', count: 41, by_status: {ok: 39, error: 2}}, {task: 'knowledge/intake', count: 12, by_status: {ok: 12}}]},
   latency: {window_hours: 24, sample_size: 80, p50_seconds: 2.1, p95_seconds: 6.4},
   errors: {window_hours: 24, requests: 96, errors: 2, error_rate: 0.0208, timeouts_expired_jobs: 0},
   usefulness: {ratings: {state: 'NOT_RECORDED', count: 0, note: 'No usefulness rating is collected yet; the validator pass rate is shown instead.'},
     validation: {window_days: 7, judged: 50, passed: 44, pass_rate: 0.88,
       by_task: [{task: 'market_explain', runs: 50, validated_pass: 44, validated_fail: 6, pass_rate: 0.88}]}},
   knowledge: {state: 'OK', documents: 1840, chunks: 9120, indexed_today: 64, last_ingest_at: '2026-10-22T05:28:00Z',
-    last_ingest_age_seconds: 120, source_types: ['news', 'market_event', 'orchestrator_evidence']},
+    last_ingest_age_seconds: 120, source_types: ['news', 'market_event', 'orchestrator_evidence'],
+    index: {engine: 'FTS5 BM25 + hashed token vectors (CPU; no learned embedding model)', device: 'cpu', fts_enabled: true,
+      newest_document_at: '2026-10-22T05:20:00Z', last_refresh_at: '2026-10-21T11:05:00Z', last_refresh_status: 'OK', last_refresh_seconds: 1.4, last_refresh_fixed: 0}},
+  retrieval: {window_days: 7, answers: 12, with_sources: 5, latest: [{at: '2026-10-22T05:10:00Z',
+    sources: [{title: 'SIMULATED Ltd wins order', published_at: '2026-10-21T09:00:00Z', source_type: 'news'}]}]},
   jobs: [{id: 'aiad-knowledge-intake', name: 'Decision evidence intake', status: 'OK', last_run_at: '2026-10-22T05:28:00Z', interval_seconds: 120}],
-  helped: HELPED,
 };
 
 const AI_OFF = {state: 'UNAVAILABLE', message: 'AI is off (on demand; trading never waits on it)',
-  reason: 'AIAD unreachable: ConnectError', helped: {state: 'UNAVAILABLE', reason: 'server unreachable: ConnectError', by_task: []}};
+  reason: 'AIAD unreachable: ConnectError'};
 
 const board = (ai: Record<string, unknown>, aiCard: Record<string, unknown>) => ({
   schema: 'mm.operations_board.v1', computed_at: BOARD_AT, read_only: true, cache_ttl_seconds: 10, cache_age_seconds: 2, refreshing: false,

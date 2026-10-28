@@ -32,7 +32,7 @@ CANDLES = [["2026-10-22T10:15:00+0530", 1, 2, 0.5, 1.5, 100]]
 
 @pytest.fixture
 def kite(tmp_path, monkeypatch):
-    monkeypatch.setattr(kite_mod, "credentials", lambda: ("SIMULATED-key", "SIMULATED-token"))
+    monkeypatch.setattr(kite_mod, "read_session_credentials", lambda: ("SIMULATED-key", "SIMULATED-token"))
 
     async def acquire(_family):
         return None
@@ -150,8 +150,8 @@ def test_the_caller_header_reaches_the_kite_market_request_event(tmp_path, monke
 
     sink = Sink()
     monkeypatch.setattr("market_observability.client.configure", lambda _service: sink)
-    monkeypatch.setattr(kite_mod, "credentials", lambda: ("SIMULATED-key", "SIMULATED-token"))
-    monkeypatch.setattr(api_mod, "credentials", lambda: (None, None))     # /health: no token check call
+    monkeypatch.setattr(kite_mod, "read_session_credentials", lambda: ("SIMULATED-key", "SIMULATED-token"))
+    monkeypatch.setattr(api_mod, "read_session_credentials", lambda: (None, None))     # /health: no token check call
 
     async def acquire(_family):
         return None

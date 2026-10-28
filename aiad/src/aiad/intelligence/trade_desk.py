@@ -405,7 +405,9 @@ SYSTEM = (
     "trailing; in a STOP_TRAILED event the stop is new_stop (bar_close is only the candle close). price_basis says "
     "whether levels are option premiums or stock prices. MarketMind never places orders and does not trade MIA's "
     "ideas; personal_trades holds the user's own trades (read-only), and its budget, limits and rules_broken are "
-    "advisory, never gates. If the evidence does not contain the answer, say exactly what is missing. Describe what "
+    "advisory, never gates. 'library' (when present) holds related stored news and notes from the knowledge library: "
+    "background only, not MIA's evidence; when you use one, name its title and date. "
+    "If the evidence does not contain the answer, say exactly what is missing. Describe what "
     "the evidence shows as facts and conditions. Never tell the user to buy, sell, enter, exit, go long or go short, "
     "never present a target or level as advice, never give advice and never predict prices. Write in plain words: "
     "never write the evidence's field names (no words joined by underscores such as decisions_today, and not the key "
@@ -456,7 +458,8 @@ PROMPT_CHARS = 12000          # the prompt cap the runner relies on (4096-token 
 # T-500 / E-06: sections that are never shortened or dropped (the question's subject and the user's own trades). The
 # old [:12000] cut ended the evidence JSON mid-object and dropped the tail first ("no user trades", rehearsal 9 Oct).
 KEEP_SECTIONS = ("note", "focus_note", "ideas_note", "data_mode", "session", "is_today", "how_to_read", "focus",
-                 "personal_trades", "session_totals", "sample_sizes")
+                 "personal_trades", "session_totals", "sample_sizes",
+                 "library_note", "library")   # T-2143: the sources the answer names are the ones actually sent
 
 
 def _dump(value: Any) -> str:
