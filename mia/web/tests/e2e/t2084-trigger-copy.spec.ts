@@ -11,8 +11,8 @@ for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080
     test('T-2084 triggered stock below entry has no contradictory not-triggered message', async ({page}) => {
       await openNew(page, fx, {fixedTime: new Date('2026-10-27T11:05:00+05:30'), override: u => u.pathname.endsWith('/monitor')
         ? {...fx.snapshot, active: [], waiting: [], alerts: [], queue: {items: [stock], held: [], blocked: [], hard_to_exit: [], notices: [], watch: []}} : undefined});
-      await readyNew(page);
       if (width === 384) await page.getByTestId('desk-phone-tabs').getByRole('button', {name: /^Ideas/}).click();
+      await readyNew(page);
       const row = page.locator('[data-testid="desk-row"][data-key="q:oct27-stock-skip"]');
       await row.scrollIntoViewIfNeeded();
       await expect(row).toContainText('triggered 09:30');
