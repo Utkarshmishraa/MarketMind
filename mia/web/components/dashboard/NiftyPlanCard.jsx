@@ -10,7 +10,7 @@ import {Bias, Level} from './MorningBrief';
 import {biasStale, historyStatus, planLevel as levelText, planStatus} from '@/lib/ui-core/nifty-plan.js';
 import {useAgeNow} from '@/components/ui';
 
-const SOURCE = 'NIFTY plan (Orchestrator inbox)';
+const SOURCE = 'Orchestrator inbox';   // said in words by the shared map (lib/ui-core/plain-words.js)
 
 /** Pure: the card's words from GET /premarket-plan `session_plan` and the page clock (fixed in tests). */
 export function niftyPlanView(sessionPlan, now) {
@@ -20,7 +20,7 @@ export function niftyPlanView(sessionPlan, now) {
   const setAt = t?.set_at_ist ? `set ${t.set_at_ist} IST` : '';
   const status = planStatus(t);   // T-1528: the same words as the Desk's NIFTY drawer (lib/ui-core/nifty-plan.js)
   const lv = t?.levels || {};
-  const stamp = t?.set_at_ist ? `${t.set_at_ist} IST` : 'Not available (set time not recorded)';
+  const stamp = t?.set_at ? t.set_at : null;   // T-1943: an ISO time (said as IST HH:MM) or "not read yet"
   const level = (label, value) => ({label, value, text: levelText(value), source: SOURCE, as_of: stamp, stale: false,
     reason: `${label} not in today's plan`});
   return {
@@ -46,7 +46,7 @@ export function PlanHistory({history}) {
   </li>)}</ul>;
 }
 
-export default function NiftyPlanCard({sessionPlan, full = false}) {
+export default function NiftyPlanCard({sessionPlan}) {
   const now = useAgeNow();
   const v = niftyPlanView(sessionPlan, now);
   return (
@@ -64,7 +64,6 @@ export default function NiftyPlanCard({sessionPlan, full = false}) {
           {v.contracts.map(c => <small key={c.side} className={styles.path}>{c.side}: {c.label ? `${c.label}${c.lot ? ` (lot ${c.lot})` : ''}` : c.reason}</small>)}
         </> : <p data-testid="nifty-plan-status">Not available ({v.reason ||'no NIFTY plan recorded today'})</p>}
       </div>
-      {full ? <><h3 className={styles.h3}>Last sessions</h3><PlanHistory history={v.history} /></> : null}
       <small className={styles.note}>Levels from the 09:30 plan; context, not a signal · never an order</small>
     </section>
   );

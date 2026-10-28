@@ -8,7 +8,7 @@
 // Decides nothing: no Approve/Reject, no buy/sell words; the research drawer opens on demand only.
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {LAYOUT} from '@/lib/ui-layout.js';
-import {PageLayout, Chip, useDrawer, AgeChip, useAgeNow, useNow} from '@/components/ui';
+import {PageLayout, Chip, useDrawer, AgeChip, useAgeNow, useNow, FactTiles} from '@/components/ui';
 import {ageOf} from '@/components/ui/KpiStrip';
 import {useNews} from '@/hooks/useNews';
 import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightIndices} from './useDashboardData';
@@ -32,7 +32,8 @@ import PnlContractFigures from '../personal/PnlContractFigures';
 import ResearchDrawer from './ResearchDrawer';
 import MorningBrief from './MorningBrief';
 import EveningRecap from './EveningRecap';
-import NiftyPlanCard from './NiftyPlanCard';
+import NiftyPlanCard, {niftyPlanView, PlanHistory} from './NiftyPlanCard';
+import {briefTiles, indexTiles, niftyPlanTiles, recapTiles} from './drawerTiles';
 
 const FAVOURITES = ['NIFTY 50', 'NIFTY BANK', 'NIFTY NEXT 50', 'NIFTY 100'];
 const INDEX_KEY = 'mia.dash.index';
@@ -216,7 +217,7 @@ function useDrawnGridCols(ref) {
  * The cards of this page in reading order (the template places them; at most LAYOUT.maxCards, the rest under More).
  * With the heatmap centred (heatPlacement(cols)) the side cards follow CENTRED_ORDER and the heatmap is the second card.
  */
-export function dashboardCards({view, ui, set, universe, sparks = {}, cols = null, pagePhase = 'session'}) {
+export function dashboardCards({view, ui, set, universe, sparks = {}, cols = null, pagePhase = 'session', now = Date.now()}) {
   const {phase} = view;
   const stale = view.staleSeconds ?? undefined;
   const closed = view.closed;
@@ -235,13 +236,15 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
     const can = Boolean(row?.provider) && view.selectable.has(row.provider);
     return {id, title, h: 2, ...indexAge(row), ...(row ? {} : {state: 'na', reason: view.indexError || 'not in the index feed'}),
       body: <IndexToday row={row} phase={phase} spark={row ? sparks[row.symbol] : undefined} can={can} selected={can && row.provider === ui.selected} onSelect={set.selected} />,
-      detail: <><IndexToday row={row} phase={phase} spark={row ? sparks[row.symbol] : undefined} can={false} /><p className="ui-state">The price itself is in the Market panel on the right.</p></>};
+      // T-1943: the drawer shows the day's figures as KPI tiles (the card keeps the day line and range bar)
+      detail: <><FactTiles tiles={indexTiles(row, now)} label={`${title}: figures`} testId="index-tiles" /><p className="ui-state">The live price is in the Market panel on the right.</p></>};
   };
   const cards = [];
   if (view.showPre && view.plan?.morning_brief) {
     cards.push({id: 'brief', title: 'Morning brief', w: 2, h: 2, ...(view.planAsOf ? {asOf: view.planAsOf, staleAfterS: 900} : {}),
       body: <MorningBrief plan={view.plan} leaders={view.sectorLeaders} laggards={view.sectorLaggards} movers={view.briefMovers}
-        source={view.dashboardSource} asOf={view.dashboardAsOf} stale={view.dashboardStale} loading={view.dashboardLoading} error={view.planError} />});
+        source={view.dashboardSource} asOf={view.dashboardAsOf} stale={view.dashboardStale} loading={view.dashboardLoading} error={view.planError} />,
+      detail: <FactTiles tiles={briefTiles(view.plan, now)} label="Morning brief: figures" testId="brief-tiles" />});
   } else if (view.showPre) {
     cards.push({id: 'pre', title: 'Before you trade', body: <PreOpenBody phaseId={phase.id} gaps={view.gaps} />});
   }
@@ -249,9 +252,11 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   // own UNAVAILABLE states come from the service; a failed plan read is already the Levels to watch card's state line.
   if (view.plan?.session_plan) {
     cards.push({id: 'niftyplan', title: 'NIFTY plan · today', body: <NiftyPlanCard sessionPlan={view.plan.session_plan} />,
-      detail: <NiftyPlanCard sessionPlan={view.plan.session_plan} full />});
+      detail: <><FactTiles tiles={niftyPlanTiles(niftyPlanView(view.plan.session_plan, now), now)} label="NIFTY plan: figures" testId="nifty-plan-tiles" />
+        <h3>Last sessions</h3><PlanHistory history={niftyPlanView(view.plan.session_plan, now).history} /></>});
   }
-  if (view.plan?.evening_recap?.visible) cards.push({id: 'recap', title: 'Evening recap', w: 2, body: <EveningRecap plan={view.plan} />});
+  if (view.plan?.evening_recap?.visible) cards.push({id: 'recap', title: 'Evening recap', w: 2, body: <EveningRecap plan={view.plan} />,
+    detail: <FactTiles tiles={recapTiles(view.plan.evening_recap, now)} label="Evening recap: figures" testId="recap-tiles" />});
   const where = heatPlacement(cols);
   cards.push(
     indexCard('n50', view.nifty, 'NIFTY 50 today'),
@@ -295,7 +300,7 @@ export function DashboardView({view, ui, set, universe, now, sparks = {}}) {
   // CLS 0: the grid area is reserved and filled once, when the reads that decide which cards exist have answered
   const mainRef = useRef(null);
   const cols = useDrawnGridCols(mainRef);
-  const cards = view.cardsPending ? [] : dashboardCards({view, ui, set, universe, sparks, cols, pagePhase});
+  const cards = view.cardsPending ? [] : dashboardCards({view, ui, set, universe, sparks, cols, pagePhase, now: now ?? Date.now()});
   return (
     <main ref={mainRef} className={`${styles.scope} ${styles.screen}`} data-page="dashboard" data-phase={view.phase.id}>
       <h1 className="ui-sr">Dashboard</h1>

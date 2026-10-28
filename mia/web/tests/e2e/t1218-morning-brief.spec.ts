@@ -14,7 +14,7 @@ test('T-1218 pre-open brief shows bias and existing levels, sourced unavailable 
   await expect(brief.getByTestId('brief-bias')).toHaveText('RANGE');
   await expect(brief.getByTestId('brief-above')).toContainText('above 25,250 -> next 25,300 / 25,400');
   await expect(brief).toContainText('Not available (option data not published yet)');
-  await expect(brief).toContainText('STALE');
+  await expect(brief).toContainText('older than the session');   // T-1943: a stale fact in words, never STALE
   await expect(brief).toContainText('Kite daily candle');
   await expect(page.getByTestId('evening-recap')).toHaveCount(0);
 });
@@ -33,6 +33,6 @@ test('T-1218 evening recap renders only after 15:30 with sourced session outcome
   await expect(recap).toContainText('4');
   await expect(recap).toContainText('1.25 R');
   await expect(recap).toContainText('NIFTY · 1.5 R');
-  await expect(recap).toContainText('Orchestrator session outcomes');
+  await expect(recap).toContainText("MIA's idea results");   // T-1943: the source in words
   await expect(recap).toContainText('as of');
 });

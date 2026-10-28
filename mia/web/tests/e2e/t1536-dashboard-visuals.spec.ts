@@ -58,7 +58,7 @@ test('T-1536 the Evening recap and the NIFTY plan show IST HH:MM, never a raw IS
   const recap = page.getByTestId('evening-recap');
   await expect(recap).toContainText('as of 11:41 IST');
   await expect(recap).toContainText('as of 11:30 IST');
-  await expect(page.getByTestId('nifty-plan')).toContainText('Orchestrator regime snapshot · as of 10:55 IST');
+  await expect(page.getByTestId('nifty-plan')).toContainText("MIA's market trend check · as of 10:55 IST");
   const text = await page.evaluate(() => document.body.innerText);
   expect(text, 'no raw ISO stamp anywhere on the page').not.toMatch(ISO);
 });
