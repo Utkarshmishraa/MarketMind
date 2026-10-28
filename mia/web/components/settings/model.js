@@ -77,7 +77,7 @@ export const KITE_DOC = Object.freeze({
   read: '8 Oct 2026',
 });
 
-const IN_MARKET = new Set(['OPENING', 'SESSION', 'AUCTION', 'POSTAUCTION']);
+const IN_MARKET = new Set(['SESSION', 'AUCTION', 'POSTAUCTION']);
 
 /** "06:00 tomorrow" or "06:00 today" (before 06:00 IST a session from yesterday still runs until 06:00 today). */
 export function sessionValidUntil(now) {
@@ -177,7 +177,6 @@ export function probeCause(check, status) {
 // Registry id -> the idea-gate check it feeds (orchestrator/ideas/risk_gate.py). Whether a check can be overridden is
 // read from risk.yaml idea_gate (non_overridable_checks / non_blocking_checks / min_override_chars), never from here.
 export const CHECK_FOR = Object.freeze({
-  'limits.no_trade_opening': 'opening_window',
   'limits.last_entry_time': 'last_entry_time',
   'rules.max_premium_chase_pct': 'premium_chase',
   'rules.max_spread_pct': 'bid_ask_spread',

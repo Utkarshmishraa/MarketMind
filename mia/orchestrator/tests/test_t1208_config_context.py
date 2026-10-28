@@ -32,8 +32,7 @@ def test_payload_carries_the_config_files_values():
     assert body["schedule"]["eras"] == ms.parse_yaml_subset((CONFIG / "session_schedule.yaml").read_text(encoding="utf-8"))["eras"]
     assert body["schedule"]["session_days"]["days"] == sched.session_days()["days"]
     assert body["calendar"] == json.loads((CONFIG / "market_calendar.json").read_text(encoding="utf-8"))
-    assert body["rules"] == {"openingMinutes": risk["session_rules"]["opening_session_no_trade_minutes"],
-                             "lastEntry": risk["entry"]["last_new_entry_time_ist"]}
+    assert body["rules"] == {"lastEntry": risk["entry"]["last_new_entry_time_ist"]}   # T-2122: no openingMinutes
     assert body["staleSeconds"] == ideas["monitoring"]["quote_stale_seconds"]
     facts = body["facts"]
     # anchors are resolved in the day's era by the schedule's own resolver

@@ -69,8 +69,8 @@ sound:
 opening_quiet:
   # Minutes from market open during which NEW IDEA alerts and approval-queue arrivals are collected silently (visible in
   # the queue / alerts, no badge, no sound, no highlight). T-874 (owner 16 Oct: no personal rules): this followed the
-  # owner's "no entries in the first 15 minutes", which is removed, so 0 = no quiet window (null would read
-  # risk.yaml session_rules.opening_session_no_trade_minutes). CRITICAL alerts for held positions are never affected.
+  # owner's "no entries in the first 15 minutes", which is removed, so 0 = no quiet window (T-2122: the old risk.yaml
+  # fallback is deleted; this is the one source). CRITICAL alerts for held positions are never affected.
   minutes: 0
 
 queue:

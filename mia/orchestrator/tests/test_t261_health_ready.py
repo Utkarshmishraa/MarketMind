@@ -180,7 +180,7 @@ def test_a_gap_beyond_interval_plus_tolerance_is_recorded_as_a_fault():
     assert len(faults) == 1 and scheduler.gap_faults == 1
     fault = faults[0]
     assert fault["gap_seconds"] == 36.0 and fault["interval_seconds"] == 30.0 and fault["tolerance_seconds"] == 5.0
-    assert fault["previous_cycle_at"] < fault["cycle_at"] and fault["session"] in {"ACTIVE", "LATE_SESSION", "OPENING"}
+    assert fault["previous_cycle_at"] < fault["cycle_at"] and fault["session"] in {"ACTIVE", "LATE_SESSION"}
     assert scheduler.status()["gap_faults"] == 1 and scheduler.status()["last_gap_fault"]["gap_seconds"] == 36.0
 
 

@@ -5,13 +5,13 @@ import {ageSeconds, ageText, istClock as formatIstClock, timestampAge} from '@/l
 //     ideas.yaml) -- to print the boundaries and to split phases the server reports as one (auction vs after-auction,
 //     early vs overnight);
 //   - the browser clock -- for the countdown and the IST clock only.
-// The review's must-fix 1 phase model: EARLY · PRE-OPEN · OPENING (quiet) · IN SESSION · [LAST HOUR] · AUCTION ·
+// The review's must-fix 1 phase model: EARLY · PRE-OPEN · IN SESSION · [LAST HOUR] · AUCTION ·
 // AFTER AUCTION · CLOSED · HOLIDAY · NO CALENDAR (id UNVERIFIED). A failure reads NO CALENDAR, never "open" (T-1728:
 // the chip says it in words; the id stays UNVERIFIED for the code).
 import {dayLabel, hm, hmText, istNow, nearestSession, phaseAt} from '../dashboard/schedule';
 import {KITE_TOKEN} from '@/lib/kite-token';
 
-const TONE = {EARLY: 'decide', PREOPEN: 'decide', OPENING: 'action', SESSION: 'ok', LASTHOUR: 'action', AUCTION: 'action',
+const TONE = {EARLY: 'decide', PREOPEN: 'decide', SESSION: 'ok', LASTHOUR: 'action', AUCTION: 'action',
   POSTAUCTION: 'action', CLOSED: 'info', HOLIDAY: 'info', UNVERIFIED: 'critical'};
 
 const KITE_EXPIRY_MIN = hm(KITE_TOKEN.expiresAt);
@@ -55,7 +55,6 @@ export function shellPhase({server, config, now}) {
   }
   const session = String(server.session || '');
   if (session === 'PRE_MARKET') return out('PREOPEN');
-  if (session === 'OPENING') return out('OPENING');
   if (session === 'ACTIVE' || session === 'LATE_SESSION' || session === 'CLOSING') {
     const lh = lastHourStart(config);
     return out(lh !== null && minutes !== null && minutes >= lh ? 'LASTHOUR' : 'SESSION');
@@ -80,8 +79,6 @@ function phaseText(id, {t = {}, date, minutes, next, weekend, overnight, afterCl
     case 'PREOPEN':
       return 'PRE-OPEN' + (t.foPreopen ? ` · F&O pre-open ${at(t.foPreopen[0])}–${at(t.foPreopen[1])}` : '')
         + (t.open !== null && t.open !== undefined ? ` · opens ${at(t.open)}` : '');
-    case 'OPENING':
-      return 'OPENING (quiet)' + (t.openingEnd !== null && t.openingEnd !== undefined ? ` · no new entries until ${at(t.openingEnd)}` : '');
     case 'SESSION':
     case 'LASTHOUR': {
       const head = id === 'LASTHOUR' ? `LAST HOUR from ${at(lastHourStart(config))}` : 'IN SESSION';

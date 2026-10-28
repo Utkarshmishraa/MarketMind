@@ -14,7 +14,7 @@ def context():
         data_confidence="HIGH", provider_agreement=True,
         bid_ask_spread_pct=1, option_volume=1000, option_oi=1000,
         premium=100, entry_trigger_level=25000, current_price=25000,
-        vwap=24900, atr=50, is_opening_period=False, is_expiry_day=False,
+        vwap=24900, atr=50, is_expiry_day=False,
         minutes_to_close=180, now=datetime(2026, 10, 2, 6, tzinfo=timezone.utc))
 
 

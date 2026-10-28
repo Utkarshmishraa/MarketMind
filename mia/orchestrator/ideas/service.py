@@ -56,7 +56,7 @@ from orchestrator.ideas.store import ABSENT_REASON, WITHDRAWN, IdeaStore
 from orchestrator import clock as clk
 
 UNIVERSE_SOURCE = "https://niftyindices.com/IndexConstituent/ind_niftytotalmarket_list.csv"
-LIVE_SESSIONS = {"OPENING", "ACTIVE", "LATE_SESSION", "CLOSING"}
+LIVE_SESSIONS = {"ACTIVE", "LATE_SESSION", "CLOSING"}
 CREDENTIAL_RETRY_S = float(__import__("os").environ.get("IDEAS_CREDENTIAL_RETRY_SECONDS") or 60)   # R-095: was 300; a login at 08:50 is noticed within a minute
 
 

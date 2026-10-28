@@ -896,7 +896,7 @@ def create_app(
         # MIA-T-105: say what a row means — pass-through vs direct, and closed market vs a failing provider.
         from orchestrator.session import MarketSession, MarketSessionEngine
         session_now = MarketSessionEngine().current_session(now)
-        market_open = session_now in {MarketSession.PRE_MARKET, MarketSession.OPENING, MarketSession.ACTIVE,
+        market_open = session_now in {MarketSession.PRE_MARKET, MarketSession.ACTIVE,
                                       MarketSession.LATE_SESSION, MarketSession.CLOSING, MarketSession.CLOSING_AUCTION}
         for row in health_rows:
             upstream = str(row.get("upstream_source") or "")

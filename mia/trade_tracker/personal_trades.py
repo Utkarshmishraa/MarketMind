@@ -407,14 +407,12 @@ def advisory_limits(config_dir: Path | None = None) -> dict:
 
     risk, early, guard = read("risk.yaml"), read("early_exit.yaml"), read("guardrails.yaml")
     per_day = guard.get("trades_per_day")
-    opening = (risk.get("session_rules") or {}).get("opening_session_no_trade_minutes")
     chase = (risk.get("entry") or {}).get("max_premium_chase_percent")
-    # T-1525: the closed-trade rule review reads the same files: the opening minutes (null = no opening window,
-    # T-874) and the chase limit. The session open the window counts from is a market fact: closed_rule_review reads
+    # T-1525: the closed-trade rule review reads the same files: the chase limit (T-2122: the null opening window is
+    # deleted; the entry window starts at the open). The session open is a market fact: closed_rule_review reads
     # it from market_schedule (batch 2 review, 24 Oct: it was risk.yaml idea_gate.market_open_ist, a second owner)
     return {"last_entry": hhmm((risk.get("entry") or {}).get("last_new_entry_time_ist")),
             "plan_exit": hhmm((early.get("time_stop") or {}).get("last_exit_ist")),
-            "opening_minutes": opening if isinstance(opening, int) and not isinstance(opening, bool) else None,
             "chase_pct": float(chase) if isinstance(chase, (int, float)) and not isinstance(chase, bool) else None,
             "trades_per_day": per_day if isinstance(per_day, int) and not isinstance(per_day, bool) else None,
             "guardrails_enabled": guard.get("enabled") is True}
@@ -675,8 +673,7 @@ def closed_rule_review(pos: dict, *, event_types, idea_linked: bool, limits: dic
                        "detail": "entry time unknown"})
     else:
         h, m = (int(x) for x in market_open.split(":"))
-        start_min = h * 60 + m + (limits.get("opening_minutes") or 0)
-        start = f"{start_min // 60:02d}:{start_min % 60:02d}"
+        start = f"{h:02d}:{m:02d}"
         ok = start <= entry_hm < last_entry
         checks.append({"id": "window", "label": f"Entry inside {start}–{last_entry}", "status": "KEPT" if ok else "BROKEN",
                        "detail": f"entry {entry_hm} (risk.yaml last_new_entry_time_ist: the spot freezes at {last_entry})"})

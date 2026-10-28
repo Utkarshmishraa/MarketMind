@@ -8,7 +8,7 @@ parses nothing:
   schedule      config/session_schedule.yaml as written (market_schedule's reader) + ``session_days`` (that reader's day
                 answers, T-1641: the client applies no calendar rule of its own)
   calendar      config/market_calendar.json as written
-  rules         risk.yaml session_rules.opening_session_no_trade_minutes, entry.last_new_entry_time_ist (as written)
+  rules         risk.yaml entry.last_new_entry_time_ist (as written)
   staleSeconds  ideas.yaml monitoring.quote_stale_seconds (the quote stale limit of the shell and the pages)
   facts         the labelled facts: plan exit (early_exit.yaml time_stop), broker F&O MIS square-off and its charge
                 (broker_rules.yaml), ban-exempt indices, min days to expiry, market open, last entry, chase limit
@@ -196,8 +196,7 @@ def build_context(config_dir: Path | None = None, today: date | None = None, loa
         "day": day.isoformat(),
         "schedule": schedule,
         "calendar": calendar if isinstance(calendar, dict) and isinstance(calendar.get("holidays"), list) else None,
-        "rules": {"openingMinutes": _num(_get(risk, "session_rules", "opening_session_no_trade_minutes")),
-                  "lastEntry": last_entry},
+        "rules": {"lastEntry": last_entry},
         "staleSeconds": _num(_get(ideas, "monitoring", "quote_stale_seconds")),
         "facts": facts,
         "insight": _insight(market, risk, sched.session_days()["days"] or None, _era_times(sched, day), problems),

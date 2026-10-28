@@ -50,7 +50,7 @@ describe('schedule and config are read, not hard-coded', () => {
   });
   it('reads the labelled limits from risk.yaml and ideas.yaml', () => {
     // T-874: the owner's opening window is removed; the last entry is the sourced anchor (resolved by the schedule)
-    expect(config.rules).toEqual({ openingMinutes: null, lastEntry: 'INDEX.close' });
+    expect(config.rules).toEqual({ lastEntry: 'INDEX.close' });   // T-2122: no openingMinutes
     expect(config.staleSeconds).toBe(120);
   });
   it('moves with the schedule: a shifted auction window moves the freeze', () => {
@@ -98,10 +98,11 @@ describe('Dashboard live feel', () => {
 });
 
 describe('phase states', () => {
-  it('EARLY before the pre-open, PREOPEN, OPENING, SESSION, AUCTION, POSTAUCTION, CLOSED', () => {
+  it('EARLY before the pre-open, PREOPEN, SESSION, AUCTION, POSTAUCTION, CLOSED', () => {
     expect(at('08:55:00').id).toBe('EARLY');
     expect(at('09:05:00').id).toBe('PREOPEN');
-    expect(at('09:16:00').id).toBe('SESSION');   // T-874: no OPENING phase (no opening no-trade window)
+    expect(at('09:15:00').id).toBe('SESSION');   // T-874 / T-2122: no OPENING phase (no opening no-trade window)
+    expect(at('09:16:00').id).toBe('SESSION');
     expect(at('13:00:00').id).toBe('SESSION');
     expect(at('15:20:00').id).toBe('AUCTION');
     expect(at('15:37:00').id).toBe('POSTAUCTION');
@@ -131,7 +132,7 @@ describe('phase states', () => {
     // T-1641: the day answer is the server reader's (session_days); without it every day is UNVERIFIED
     expect(dayStatus(schedule, '2026-11-08').state).toBe('OPEN');               // Sunday Muhurat session, served
     expect(dayStatus({ ...schedule, session_days: null }, D).state).toBe('UNVERIFIED');
-    const noRule = phaseAt({ ...config, rules: { openingMinutes: null, lastEntry: null } }, ist(D, '09:16:00'));
+    const noRule = phaseAt({ ...config, rules: { lastEntry: null } }, ist(D, '09:16:00'));
     expect(noRule.id).toBe('SESSION');
     expect(phaseLabel(noRule)).toContain('entry cut-off not known');
   });

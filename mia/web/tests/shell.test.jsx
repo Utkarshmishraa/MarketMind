@@ -27,7 +27,7 @@ const REAL = configContext();   // the Orchestrator's config/context answer over
 const config = {
   schedule: REAL.schedule,
   calendar: REAL.calendar,
-  rules: { openingMinutes: 15, lastEntry: '14:45' },     // risk.yaml session_rules / entry (values asserted below)
+  rules: { lastEntry: '14:45' },     // risk.yaml entry (values asserted below)
   staleSeconds: 120,                                      // ideas.yaml monitoring.quote_stale_seconds
   facts: { misFo: '15:26' },
 };
@@ -205,7 +205,7 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
 describe('shell phase (review must-fix 1)', () => {
   it('reads the config values it relies on (the config/context answer)', () => {
     // T-874: the opening window is removed; the last entry is the sourced boundary
-    expect(REAL.rules).toEqual({ openingMinutes: null, lastEntry: 'INDEX.close' });
+    expect(REAL.rules).toEqual({ lastEntry: 'INDEX.close' });   // T-2122: no openingMinutes
   });
 
   it('08:00 on a trading day is EARLY with the Kite 06:00 expiry', () => {
@@ -223,10 +223,10 @@ describe('shell phase (review must-fix 1)', () => {
     expect(p.label).toBe('PRE-OPEN · F&O pre-open 09:00–09:10 · opens 09:15');
   });
 
-  it('09:16 is OPENING (quiet) until 09:30', () => {
-    const p = shellPhase({ server: server('LIVE', 'OPENING'), config, now: ist('2026-10-08', '09:16') });
-    expect(p.id).toBe('OPENING');
-    expect(p.label).toBe('OPENING (quiet) · no new entries until 09:30');
+  it('T-2122 09:16 is IN SESSION: no OPENING (quiet) phase, the 15-minute opening block is deleted', () => {
+    const p = shellPhase({ server: server('LIVE', 'ACTIVE'), config, now: ist('2026-10-08', '09:16') });
+    expect(p.id).toBe('SESSION');
+    expect(p.label).not.toMatch(/OPENING|no new entries/);
   });
 
   it('11:00 is IN SESSION; LAST HOUR is not shown because no config names its start', () => {

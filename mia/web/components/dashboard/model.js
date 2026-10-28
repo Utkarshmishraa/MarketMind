@@ -119,7 +119,7 @@ const todayIst = (stamp, phase) => {
 export function gapFor(row, phase) {
   const t = phase?.times || {};
   if (!row) return {value: null, text: `${NOT_AVAILABLE} · index not in the feed`};
-  if (!['EARLY', 'PREOPEN', 'OPENING', 'SESSION', 'AUCTION', 'POSTAUCTION', 'CLOSED'].includes(phase?.id)) {
+  if (!['EARLY', 'PREOPEN', 'SESSION', 'AUCTION', 'POSTAUCTION', 'CLOSED'].includes(phase?.id)) {
     return {value: null, text: `${NOT_AVAILABLE} · no session today`};
   }
   if (!t.foPreopen) return {value: null, text: `${NOT_AVAILABLE} · this schedule era has no F&O pre-open`};
@@ -154,7 +154,7 @@ export function indexPercentText(row) {
 }
 
 /** Last vs today's open (review must-fix 3): only once the session has opened and the open is today's. */
-const OPEN_PHASES = ['OPENING', 'SESSION', 'AUCTION', 'POSTAUCTION', 'CLOSED'];
+const OPEN_PHASES = ['SESSION', 'AUCTION', 'POSTAUCTION', 'CLOSED'];
 export function fromOpen(row, phase) {
   if (!OPEN_PHASES.includes(phase?.id)) return null;
   if (!todayIst(row?.timestamp, phase) || !isNum(row?.open) || n(row.open) <= 0 || !isNum(row?.last) || n(row.last) <= 0) return null;

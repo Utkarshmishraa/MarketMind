@@ -475,7 +475,6 @@ async def run_analysis(
         current_price=tech.close,
         vwap=tech.vwap,
         atr=tech.atr,
-        is_opening_period=sess.is_opening_period(),
         # The contract's real expiry (Kite); without it the expiry-day rules could never apply (T-157).
         is_expiry_day=sess.is_expiry_caution_period(expiry_date=option_expiry),
         minutes_to_close=sess.minutes_to_close(),

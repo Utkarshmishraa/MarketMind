@@ -20,7 +20,7 @@ C2  Supertrend(period, multiplier) in {(10, 3), (7, 3)} on 5-minute AND 15-minut
     15-minute state sampled at this close differs from the one sampled at the previous 5-minute close). Entry: next
     5-minute open.
 Both: entry inside the session window of mia/market_schedule.py (INDEX segment, per date: 09:15-15:30 before the
-    closing-auction era, 09:15-15:15 since 3 Aug 2026), not before open + risk.yaml opening_session_no_trade_minutes,
+    closing-auction era, 09:15-15:15 since 3 Aug 2026), from the open (no opening no-trade window, T-874 / T-2122),
     not after risk.yaml last_new_entry_time_ist. Frequency variants: (i) the first eligible trigger of the day,
     (ii) every trigger with a COOLDOWN_MINUTES gap between taken entries (to calibrate).
 Indicators are computed on the continuous series across sessions (as a chart does), exactly as TradingView documents
@@ -232,14 +232,14 @@ def _find(d, key):
 
 @functools.lru_cache(maxsize=1)
 def rules() -> dict:
-    """Repo values: risk.yaml opening_session_no_trade_minutes and last_new_entry_time_ist, early_exit.yaml
+    """Repo values: risk.yaml last_new_entry_time_ist, early_exit.yaml
     last_exit_ist, ideas.yaml staged.index_min_sessions_to_expiry."""
     risk = _yaml("risk.yaml")
     # T-873 / T-874: anchors ('INDEX.close') resolved for today's schedule era; the opening no-trade window is removed
     import market_schedule
     from market_contracts.session_date import ist_today
     today = ist_today()   # F4: the IST day
-    return {"no_trade_min": int(_find(risk, "opening_session_no_trade_minutes") or 0),
+    return {"no_trade_min": 0,   # T-2122: the null opening window is deleted from risk.yaml
             "last_entry": market_schedule.resolve_time(_find(risk, "last_new_entry_time_ist"), today),
             "last_exit": market_schedule.resolve_time(_find(_yaml("early_exit.yaml"), "last_exit_ist"), today),
             "min_sessions_expiry": int(_find(_yaml("ideas.yaml").get("staged") or {}, "index_min_sessions_to_expiry"))}

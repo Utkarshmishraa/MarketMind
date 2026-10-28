@@ -49,27 +49,6 @@ option_quality:
   # (only the expired-contract FAIL is a fact; the 1-day margin is the house's)
   min_days_to_expiry: 1
 
-session_rules:
-  # T-874: REMOVED (was the owner's "no entries in the first 15 minutes"; no exchange rule; idea_gate check opening_window
-  # is retired in risk_gate.REMOVED_CHECKS). null = no opening no-trade window in the idea gate (T-928: the legacy NIFTY
-  # RiskEngine still blocks the OPENING phase, see opening_phase_minutes below).
-  opening_session_no_trade_minutes: null
-  # UNVALIDATED — some strategies avoid the opening 30 min
-  # T-928: CONVENTION (house rule, no primary source; not calibrated). Length of the OPENING phase of orchestrator/session.py,
-  # counted from the INDEX continuous open of config/session_schedule.yaml (09:15). The legacy NIFTY RiskEngine
-  # (orchestrator/risk.py) hard-blocks new entries in that phase (OPENING_SESSION_NO_TRADE). Was the literal
-  # session._OPENING_MINUTES = 15. NSE's opening price discovery is the pre-open call auction, which ends before the
-  # 09:15 continuous open (config/session_schedule.yaml). T-1543 (23 Oct 2026): the F&O futures pre-open split since
-  # 7 Sep 2026 is era NSE-CAS-2026-09 there: 09:00-09:05 limit and market orders, 09:05-09:10 limit only, random close
-  # 09:08-09:10, matching to 09:12, buffer 09:12-09:15; options have no pre-open (NSE "Pre-Open Session" Equity
-  # Derivatives page https://www.nseindia.com/static/products-services/equity-derivatives-pre-open-session; SEBI 16 Jan
-  # 2026 CAS circular para 5.1; NSE/FAOP/74970 supersedes the 09:00-09:08 entry of NSE/FAOP/73928 sec. 1.1; retrieved
-  # 2026-10-23). No NSE / SEBI rule restricts or flags 09:15-09:30 (none found, 17 Oct 2026).
-  # T-874 / D-006: personal timing rules are not gates. Kept at 15 (no behaviour change) until the owner decides from
-  # docs/reviews/2026-10/t928-opening-block.md; change only through a recorded replay study. Whole minutes 0..60;
-  # missing or invalid -> every session is UNKNOWN (fail closed). 0 = no OPENING phase (no block).
-  opening_phase_minutes: 15
-
 # T-181 idea risk gate, T-362 (audit 6 Oct 2026, D-006): every stock / option idea card in the approval inbox is
 # checked for ALERT QUALITY only (fresh live quote, liquidity/spread, live price vs the card, ban list, market session,
 # entry time, contract expiry). Each check reads its limit from this file; a missing limit or input makes that check
@@ -87,7 +66,7 @@ idea_gate:
   mode: enforce
   min_override_chars: 10
   market_open_ist: "CM_CAS.open"  # T-873: the continuous-session open from config/session_schedule.yaml (09:15 in every
-                                  # era so far, NSE circulars; was a literal) that opening_session_no_trade_minutes counts from
+                                  # era so far, NSE circulars; was a literal)
   entry_events: [NEW_IDEA, IDEA, ACTIVATED, WATCHLIST]   # events the gate evaluates; every other event gets N/A
   # I-003: notices that are shown in the queue but are not an entry; they can never be approved (409).
   not_approvable_events: [APPROACHING]
@@ -193,10 +172,3 @@ family_ladder:
   min_sessions: 10
   drift_r: 0.2
   cusum_h: 7.0
-stock_options:
-  calibrated: false
-  validation_report_id: null
-  min_risk_reward: null
-# SHADOW:  calculate everything, send no trade alerts
-# PAPER:   generate alerts labelled [PAPER], track paper results
-# ALERT:   real decision-support alerts in the app

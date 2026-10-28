@@ -139,7 +139,7 @@ def test_decision_scheduler_is_idle_when_the_calendar_year_is_unverified(monkeyp
     assert runs == []
 
 
-@pytest.mark.parametrize("hh,mm,expected", [(8, 59, "CLOSED"), (9, 0, "PRE_MARKET"), (9, 14, "PRE_MARKET"), (9, 15, "OPENING"),
+@pytest.mark.parametrize("hh,mm,expected", [(8, 59, "CLOSED"), (9, 0, "PRE_MARKET"), (9, 14, "PRE_MARKET"), (9, 15, "ACTIVE"),
                                             (9, 30, "ACTIVE"), (14, 44, "ACTIVE"), (14, 45, "LATE_SESSION"), (15, 4, "LATE_SESSION"),
                                             (15, 5, "CLOSING"), (15, 14, "CLOSING"), (15, 15, "CLOSING_AUCTION"),
                                             (15, 39, "CLOSING_AUCTION"), (15, 40, "POST_MARKET")])
@@ -149,7 +149,7 @@ def test_session_engine_boundaries(hh, mm, expected):
     assert MarketSessionEngine().current_session(at(TRADING, hh, mm)).value == expected
 
 
-@pytest.mark.parametrize("hh,mm,expected", [(8, 59, "CLOSED"), (9, 0, "PRE_MARKET"), (9, 15, "OPENING"), (9, 30, "ACTIVE"),
+@pytest.mark.parametrize("hh,mm,expected", [(8, 59, "CLOSED"), (9, 0, "PRE_MARKET"), (9, 15, "ACTIVE"), (9, 30, "ACTIVE"),
                                             (14, 59, "ACTIVE"), (15, 0, "LATE_SESSION"), (15, 20, "CLOSING"),
                                             (15, 29, "CLOSING"), (15, 30, "POST_MARKET")])
 def test_session_engine_boundaries_before_the_closing_auction(hh, mm, expected):
@@ -392,7 +392,7 @@ def test_opening_quiet_window_is_off_now_that_the_owner_rule_is_removed():
     ab = pytest.importorskip("orchestrator.alert_budget")
     cfg = ab.load_config()
     risk = yaml.safe_load((ROOT / "mia" / "config" / "risk.yaml").read_text(encoding="utf-8"))
-    assert risk["session_rules"]["opening_session_no_trade_minutes"] is None and cfg["opening_quiet_minutes"] == 0
+    assert "session_rules" not in risk and cfg["opening_quiet_minutes"] == 0
     for day in DAYS.values():
         for hh, mm in ((9, 15), (9, 20), (12, 0)):
             assert not ab.in_quiet_window(at(day, hh, mm), cfg)

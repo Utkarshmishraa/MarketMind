@@ -22,24 +22,6 @@ _SOFT_CODES = frozenset({"EXPIRY_DAY_CAUTION"})
 
 
 @dataclass(frozen=True)
-class StockRiskEvidence:
-    underlying: str
-    membership_version: str
-    membership_fresh: bool
-    contract_identity_verified: bool
-    option_mode: str
-    expiry: datetime
-    exit_before: datetime
-    lot_size: int
-    lots: int
-    option_stop: float
-    target_1: float
-    daily_loss_rupees: float
-    derivatives_ban_status: str
-    event_risk_status: str
-
-
-@dataclass(frozen=True)
 class RiskContext:
     instrument: str
     direction: str
@@ -56,11 +38,9 @@ class RiskContext:
     current_price: float
     vwap: float | None
     atr: float | None
-    is_opening_period: bool
     is_expiry_day: bool
     minutes_to_close: float | None
     now: datetime = field(default_factory=clk.now)
-    stock_evidence: StockRiskEvidence | None = None
     # T-220: the selected contract's planned option stop and first target (premium levels). The index (NIFTY)
     # path checks reward:risk, one-trade rupee risk and the daily loss remaining from these, the premium and the
     # Kite lot size. None (no plan) blocks with a named reason; levels are never inferred here.
@@ -164,19 +144,15 @@ class RiskEngine:
         cfg = self._config
         entry = cfg.get("entry", {})
         option = cfg.get("option_quality", {})
-        session = cfg.get("session_rules", {})
 
         issues: list[str] = []
         human: list[str] = []
 
-        if ctx.instrument != 'NIFTY':
-            stock_blocks = self._stock_blocks(ctx)
-            issues.extend(stock_blocks)
-            human.extend(f'Stock-specific hard gate: {code}' for code in stock_blocks)
-        else:
-            for code, message in self._index_plan_blocks(ctx):
-                issues.append(code)
-                human.append(message)
+        # T-2122 (owner 28 Oct 2026): the stock-options path (risk.yaml stock_options, calibrated: false) is deleted;
+        # this engine serves the NIFTY context card only (T-409)
+        for code, message in self._index_plan_blocks(ctx):
+            issues.append(code)
+            human.append(message)
 
         # Missing mandatory contract evidence is a block, never an exemption.
         required = (
@@ -214,17 +190,7 @@ class RiskEngine:
         if ctx.direction_strength == "WEAK":
             issues.append("WEAK_DIRECTION_SIGNAL")
             human.append("Directional signal strength is WEAK — no edge identified")
-        # T-905 / D-19: no '15' fallback. T-928: the block follows the OPENING phase of orchestrator/session.py, whose length
-        # is risk.yaml session_rules.opening_phase_minutes, a house CONVENTION (no primary source; kept unchanged until the
-        # owner decides from docs/reviews/2026-10/t928-opening-block.md). opening_session_no_trade_minutes (null since
-        # T-874) is a different, removed setting and is not read here.
-        opening_minutes = session.get("opening_phase_minutes")
-        if ctx.is_opening_period:
-            issues.append("OPENING_SESSION_NO_TRADE")
-            window = (f"the opening phase ({opening_minutes} minutes after the open; house CONVENTION, "
-                      f"risk.yaml session_rules.opening_phase_minutes)" if opening_minutes is not None
-                      else "the opening phase")
-            human.append(f"Within {window} — no entries allowed")
+        # T-2122 (owner 28 Oct 2026): the 15-minute OPENING block (a house convention, no NSE rule) is deleted.
 
         if minutes_to_close is not None:
             if minutes_to_close < 15:
@@ -357,56 +323,6 @@ class RiskEngine:
                 out.append(("RISK_REWARD_BELOW_MIN",
                             f"Reward:risk {m['value']:.2f} to {m['used']} is below the minimum {min_rr:g}{m['note']}"))
         return out
-
-    def _stock_blocks(self, ctx: RiskContext) -> list[str]:
-        cfg = self._config.get('stock_options', {})
-        blocks = []
-        if cfg.get('calibrated') is not True or not cfg.get('validation_report_id'):
-            blocks.append('STOCK_STRATEGY_UNVALIDATED')
-        evidence = ctx.stock_evidence
-        if evidence is None:
-            return blocks + ['STOCK_RISK_EVIDENCE_MISSING']
-        if evidence.underlying != ctx.instrument:
-            blocks.append('STOCK_UNDERLYING_MISMATCH')
-        if not evidence.membership_version or evidence.membership_fresh is not True:
-            blocks.append('STOCK_MEMBERSHIP_UNVERIFIED')
-        if evidence.contract_identity_verified is not True or evidence.option_mode != 'LIVE':
-            blocks.append('STOCK_CONTRACT_UNVERIFIED')
-        if evidence.derivatives_ban_status != 'CLEAR':
-            blocks.append('STOCK_DERIVATIVES_BAN_UNKNOWN_OR_ACTIVE')
-        if evidence.event_risk_status != 'CLEAR':
-            blocks.append('STOCK_EVENT_RISK_UNKNOWN_OR_ACTIVE')
-        timestamps = (evidence.expiry, evidence.exit_before, ctx.now)
-        if any(not isinstance(t, datetime) or t.tzinfo is None or t.utcoffset() is None for t in timestamps):
-            blocks.append('STOCK_EXPIRY_POLICY_INVALID')
-        elif not ctx.now < evidence.exit_before < evidence.expiry:
-            blocks.append('STOCK_EXPIRY_EXIT_CUTOFF')
-        def finite(value, positive=True):
-            return (not isinstance(value, bool) and isinstance(value, (int, float))
-                and math.isfinite(value) and (value > 0 if positive else value >= 0))
-        if any(isinstance(value, bool) or not isinstance(value, int) or value <= 0
-                for value in (evidence.lot_size, evidence.lots)):
-            blocks.append('STOCK_QUANTITY_INVALID')
-        else:
-            # T-189: the evidence lot must be today's Kite lot; missing/stale/early facts block (fail closed).
-            kite_lot, reason = self._facts.lot_size(evidence.underlying, now=ctx.now)
-            if kite_lot is None:
-                blocks.append(f'STOCK_LOT_SIZE_UNVERIFIED_{reason}')
-            elif evidence.lot_size != kite_lot:
-                blocks.append('STOCK_LOT_SIZE_MISMATCH_KITE')
-        levels = (evidence.option_stop, ctx.premium, evidence.target_1)
-        valid_levels = all(finite(value) for value in levels) and levels[0] < levels[1] < levels[2]
-        if not valid_levels:
-            blocks.append('STOCK_PREMIUM_LEVELS_INVALID')
-        # T-362 / D-006: no rupee per-trade or daily cash limit here (personal limits are not gates).
-        min_rr = cfg.get('min_risk_reward')
-        if not finite(min_rr):
-            blocks.append('STOCK_RISK_REWARD_UNCONFIGURED')
-        elif valid_levels:
-            from orchestrator import reward_risk   # T-1522: the one helper; the stock evidence carries T1 only
-            if reward_risk.value(ctx.premium, evidence.option_stop, [evidence.target_1], "t1", side="BUY") < min_rr:
-                blocks.append('STOCK_RISK_REWARD_INSUFFICIENT')
-        return blocks
 
     def daily_stats(self) -> DailyStats:
         self._reset_if_new_day()

@@ -118,11 +118,6 @@ def test_missing_or_invalid_limit_blocks(section, key, code, value):
     assert code in result.blocks
 
 
-def test_stock_path_is_not_given_index_plan_blocks():
-    blocks = engine().evaluate(replace(context(), instrument="RELIANCE")).blocks
-    assert not set(blocks) & set(T220_CODES)
-
-
 def _today_like_context():
     # What the live pipeline produces today: no option plan and no provider agreement.
     return replace(context(), provider_agreement=False)

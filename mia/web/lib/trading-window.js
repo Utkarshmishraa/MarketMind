@@ -34,7 +34,7 @@ export function inTradingWindow(hhmm, window) {
 // phaseAt. The old checks were clock literals (Personal trades: >= '15:30:00'; the header: 09:15-15:30 weekdays;
 // Portfolio: 9.25-15.5 h), so a holiday counted as "in session" and the close was named 15:30 although F&O trades to
 // 15:40 and the cash closing auction runs to 15:35 since 3 Aug 2026 (era NSE-CAS-2026-08).
-const IN_SESSION = new Set(['OPENING', 'SESSION', 'AUCTION', 'POSTAUCTION']);
+const IN_SESSION = new Set(['SESSION', 'AUCTION', 'POSTAUCTION']);
 const OUT_OF_SESSION = new Set(['EARLY', 'PREOPEN', 'CLOSED', 'WEEKEND', 'HOLIDAY']);
 const sessionDay = iso => (/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))
   ? new Date(`${iso}T12:00:00+05:30`).toLocaleDateString('en-IN', {weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata'}) : null);

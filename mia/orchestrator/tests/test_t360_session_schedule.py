@@ -126,7 +126,7 @@ def test_missing_or_broken_schedule_fails_closed(tmp_path):
 
 # --- Orchestrator session engine ---------------------------------------------------------------------------------
 @pytest.mark.parametrize("hhmm,expected", [
-    ((8, 59), "CLOSED"), ((9, 0), "PRE_MARKET"), ((9, 15), "OPENING"), ((9, 30), "ACTIVE"), ((14, 59), "ACTIVE"),
+    ((8, 59), "CLOSED"), ((9, 0), "PRE_MARKET"), ((9, 15), "ACTIVE"), ((9, 30), "ACTIVE"), ((14, 59), "ACTIVE"),
     ((15, 0), "LATE_SESSION"), ((15, 20), "CLOSING"), ((15, 29), "CLOSING"), ((15, 30), "POST_MARKET")])
 def test_pre_cas_phases_equal_the_old_fixed_table(hhmm, expected):
     assert MarketSessionEngine().current_session(at(PRE, *hhmm)).value == expected

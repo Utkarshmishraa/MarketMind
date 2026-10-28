@@ -194,7 +194,7 @@ def test_the_stored_live_leg_4_review_shows_no_wrong_stop():
     slip = exit_slip(pos, ["STOP_HIT"], 65, None)
     assert slip is None   # was: "Exit 79.75 was 70.05 beyond the stop 149.8: Rs 4,553 slip"
     review = closed_rule_review(pos, event_types=["STOP_HIT"], idea_linked=False, slip=slip,
-                                limits={"opening_minutes": None, "last_entry": "15:15", "plan_exit": "15:15"})
+                                limits={"last_entry": "15:15", "plan_exit": "15:15"})
     stop_check = next(c for c in review["checks"] if c["id"] == "stop")
     assert stop_check["status"] == "UNAVAILABLE" and "149.8 is at or above the entry 79.2" in stop_check["detail"]
     assert review["verdict"] != "RULES_BROKEN" and "exitStop" not in review["broken"]
