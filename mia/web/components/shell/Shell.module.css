@@ -74,9 +74,17 @@
 .content :global(.ui-page) { height: 100%; min-height: 0; overflow: visible; }
 .root .content:global(.content-wrap) :global(.ui-page) { flex: none; }
 .content :global(.ui-list) { overflow: visible; }
+/* T-2160: no `bottom` here: every drawer carries data-open and role, so ui.css `.ui-drawer[data-open][role]` (bottom auto,
+   height to content, T-1943) always won and a bottom here was dead */
 .root :global(.ui-drawer) { position: fixed; top: var(--shell-content-top, var(--top-h)); right: var(--shell-content-right, 0px);
-  bottom: var(--shell-content-bottom, 0px); width: var(--shell-content-drawer-width, var(--drawer-w)); max-width: var(--shell-content-width, 100vw); }
+  width: var(--shell-content-drawer-width, var(--drawer-w)); max-width: var(--shell-content-width, 100vw); }
 .root :global(.ui-drawer[data-size="wide"]) { width: var(--shell-content-drawer-wide-width, var(--drawer-w-wide)); }
+/* T-2160 (t1666 Back timed out on Holdings, News India, Backtest run): the critical notice (z 50) lies over the top of
+   the page area, and the drawer (z 30) starts at that same top, so the notice covered the drawer's head: its Back and
+   Close could not be clicked. While a notice shows, the drawer starts under it and stays within the visible page. */
+.appContent:has(> .critNotice) { --notice-h: max(var(--strip-h), var(--tap-min)); }
+.root .appContent:has(> .critNotice) :global(.ui-drawer[data-open][role]) { top: calc(var(--shell-content-top, var(--top-h)) + var(--notice-h));
+  max-height: calc(100% - var(--shell-content-top, 0px) - var(--shell-content-bottom, 0px) - var(--notice-h)); }
 
 /* Page name rule (in the shell): the header names the page, so a page's own visible h1 is kept for screen readers only. */
 .hideTitle :global(main h1) { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
