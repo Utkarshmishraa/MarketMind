@@ -1,5 +1,5 @@
 import {test, expect} from './support/test';
-import {SHELL_NOW, indicesBody, mockShell} from './support/shell-fixtures';
+import {SHELL_NOW, indicesBody, mockShell, openAlerts} from './support/shell-fixtures';
 
 // T-1616: nothing in the right rail moves on load or on a poll. Before: the Market panel's index numbers shifted when the
 // first prices replaced the placeholders (~0.0005 CLS) and the rail foot's "About this page" moved 1241 <-> 1247 px on every
@@ -49,6 +49,7 @@ test('T-1616 the rail does not move across load and three polls (index numbers, 
     }).observe({type: 'layout-shift', buffered: true});
   });
   await page.goto('/ui-fixture');
+  await openAlerts(page);   // T-2116: the alerts rail is closed on load; the header's alert icon opens it
   const rows = page.getByTestId('market-panel');
   const vix = rows.locator('tr[data-index="India VIX"] td').first();
   const about = page.getByTestId('alert-box').getByRole('button', {name: 'About this page'});

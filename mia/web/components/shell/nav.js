@@ -5,16 +5,26 @@
 // footer"). Old routes keep working: a tab links its existing route until its page ticket (P1-P8) moves the body.
 import {PAGE_NAMES} from '../../lib/page-names';
 
-/** The eight pages, in header order. `key` = the `g` + key shortcut; `match` = the routes that belong to the page. */
+/** The eight pages, in header order. `key` = the `g` + key shortcut; `match` = the routes that belong to the page.
+ * T-2117 (owner 28-29 Oct): the menu is compact: an `icon` (components/ui/Icon) and the short `label`; the long
+ * description `desc` is only the link's tooltip, never text in the menu. */
 export const PAGES = Object.freeze([
-  {id: 'dashboard', href: '/dashboard', label: PAGE_NAMES['/dashboard'], key: 'h', match: ['/dashboard', '/']},
-  {id: 'desk', href: '/orchestrator', label: PAGE_NAMES['/orchestrator'], key: 'd', match: ['/orchestrator']},
-  {id: 'trades', href: '/personal-trades', label: PAGE_NAMES['/personal-trades'], key: 't', match: ['/personal-trades', '/portfolio']},
-  {id: 'options', href: '/market-insight', label: PAGE_NAMES['/market-insight'], key: 'i', match: ['/market-insight', '/insight']},
-  {id: 'charts', href: '/chart', label: PAGE_NAMES['/chart'], key: 'c', match: ['/chart']},
-  {id: 'news', href: '/news', label: PAGE_NAMES['/news'], key: 'n', match: ['/news', '/ai/news']},
-  {id: 'backtest', href: '/backtesting', label: PAGE_NAMES['/backtesting'], key: 'b', match: ['/backtesting', '/paper-ledger']},
-  {id: 'system', href: '/system', label: PAGE_NAMES['/system'], key: 's', match: ['/system', '/ai', '/development', '/kite-callback', '/settings']},
+  {id: 'dashboard', href: '/dashboard', label: PAGE_NAMES['/dashboard'], key: 'h', match: ['/dashboard', '/'], icon: 'grid',
+    desc: 'Dashboard: the market, your day and what needs you now'},
+  {id: 'desk', href: '/orchestrator', label: PAGE_NAMES['/orchestrator'], key: 'd', match: ['/orchestrator'], icon: 'bolt',
+    desc: 'Desk: trade ideas ready to take and ideas to watch'},
+  {id: 'trades', href: '/personal-trades', label: PAGE_NAMES['/personal-trades'], key: 't', match: ['/personal-trades', '/portfolio'], icon: 'trades',
+    desc: 'Trades: your open trades, stops, history and holdings'},
+  {id: 'options', href: '/market-insight', label: PAGE_NAMES['/market-insight'], key: 'i', match: ['/market-insight', '/insight'], icon: 'layers',
+    desc: 'Options: NIFTY and BANKNIFTY option chain facts'},
+  {id: 'charts', href: '/chart', label: PAGE_NAMES['/chart'], key: 'c', match: ['/chart'], icon: 'pulse',
+    desc: 'Charts: one contract or index chart with its levels'},
+  {id: 'news', href: '/news', label: PAGE_NAMES['/news'], key: 'n', match: ['/news', '/ai/news'], icon: 'news',
+    desc: 'News: India and world market stories'},
+  {id: 'backtest', href: '/backtesting', label: PAGE_NAMES['/backtesting'], key: 'b', match: ['/backtesting', '/paper-ledger'], icon: 'play',
+    desc: 'Backtest: idea families, paper results and replays'},
+  {id: 'system', href: '/system', label: PAGE_NAMES['/system'], key: 's', match: ['/system', '/ai', '/development', '/kite-callback', '/settings'], icon: 'settings',
+    desc: 'System: Kite login, services, checks, jobs and storage'},
 ]);
 
 // Each page's tabs (short labels so the header fits at 1366; System has six, its Accounts view stays one click away in
@@ -50,7 +60,8 @@ const queryOf = (href) => { const i = String(href || '').indexOf('?'); return i 
 // refused by middleware.js; the header shows only these.
 const TESTER_PAGE_IDS = ['dashboard', 'desk', 'trades', 'options', 'charts', 'backtest'];
 const TESTER_HIDDEN_ROUTES = ['/portfolio'];
-export const TESTER_AI = Object.freeze({id: 'ai', href: '/system?tab=ai', label: 'AI', key: 'a', match: []});
+export const TESTER_AI = Object.freeze({id: 'ai', href: '/system?tab=ai', label: 'AI', key: 'a', match: [], icon: 'info',
+  desc: 'AI: is the local AI ready and how fast it answers'});
 const TESTER_ROUTES = PAGES.filter((p) => TESTER_PAGE_IDS.includes(p.id)).flatMap((p) => p.match)
   .filter((r) => !TESTER_HIDDEN_ROUTES.includes(r));
 

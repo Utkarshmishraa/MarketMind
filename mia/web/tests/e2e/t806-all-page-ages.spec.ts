@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {openAlerts} from './support/shell-fixtures';
 import {CONFIG_CONTEXT_PATH, SHELL_MACHINE_PATH, configContextFixture} from './support/config-context';
 import * as F from '../market-insight-fixtures.js';
 const NOW='2026-10-15T07:00:00Z';
@@ -96,6 +97,7 @@ test('T-806 the Alert box explains a future event stamp',async({page})=>{
     active:[{position_id:'fixture',tradingsymbol:'NIFTY26O1922900CE',side:'BUY',avg_price:100,current_stop:99,ltp:98}],queue:{items:[]}}}));
   await page.route('**/api/orchestrator/alerts/acks**',route=>route.fulfill({json:{acks:[]}}));
   await page.goto('/ai/news');
+  await openAlerts(page);   // T-2116: the alerts rail is closed on load; the header's alert icon opens it
   // T-1399: the alert is an item in the one Alert box; its time line clamps to 0 s and says why
   const item=page.getByTestId('alert-box').locator('[data-alert="future-stop-fixture"]');
   const when=item.locator('[title]').filter({hasText:/0 s/}).first();

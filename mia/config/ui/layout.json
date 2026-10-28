@@ -1,7 +1,8 @@
 {
   "_about": "T-1394 section 4 / T-1396: the ONE source of layout values (the mockup's LAYOUT object). Code and tests read these numbers, never literal pixels (owner 22 Oct). Generated into the two ui-tokens.css files and mia/web/lib/ui-layout.js by scripts/ui_tokens.py.",
   "topH": 36,
-  "mktH": 186,
+  "stripH": 28,
+  "_stripH": "T-2116 (owner 29 Oct): the ONE thin market strip directly under the header on every page and width: session, mode, Kite, data age, open risk and the index prices (NIFTY 50, BANK NIFTY, FIN NIFTY, MIDCAP, India VIX). Height px with a mouse; on a touch screen it grows to --tap-min (lib/ui-core/ui.css).",
   "kpiH": 60,
   "gap": 8,
   "pad": 8,
@@ -19,19 +20,31 @@
   "header": {
     "_about": "owner 22 Oct 19:05: the IST clock stays in the header and nothing from the footer is lost",
     "gap": 8,
-    "end": ["clock", "refresh", "help"],
+    "end": ["clock", "refresh", "alerts", "help"],
     "clock": {"format": "HH:MM", "timeZone": "Asia/Kolkata", "hover": "refresh age"},
     "helpMenu": ["help", "learn", "density", "version"]
   },
   "marketPanel": {
-    "_about": "session + time left, mode, Kite, data age, open risk, indices; no second clock (it is in the header)",
+    "_about": "T-2116: the market strip under the header (no longer in the right rail): session + time left, mode, Kite, data age, open risk, indices; no second clock (it is in the header)",
     "slots": ["session", "status", "openRisk", "indices"]
+  },
+  "ticker": {
+    "_about": "T-2116 (owner 29 Oct): the index part of the market strip. A static row when it fits; when it does not, it scrolls by itself at pxPerSec (paused on hover, focus or touch); with prefers-reduced-motion it is a static row the user scrolls sideways. gap = px between the two copies of the moving row; minSeconds = the shortest loop. Rule: lib/ui-core/ticker.js.",
+    "pxPerSec": 40,
+    "gap": 32,
+    "minSeconds": 12,
+    "_cellCh": "the widest value of each index cell in characters (last 54,925.70; change \u25bc \u22120.54%; age 1 min), so a placeholder that becomes a price never moves the row (no layout shift)",
+    "cellCh": {"last": 9, "change": 8, "age": 5}
+  },
+  "alertsRail": {
+    "_about": "T-2116 (owner 29 Oct): the right alerts rail is CLOSED on every page and width when a page loads (nothing remembers it open). It opens only from the alert icon in the header (the count of open alerts, critical highlighted); the icon again, Esc, a click outside or a page change close it. Open, it lies over the page at the breakpoint's box width (bp.*.box; the full width on a phone). Rule: lib/ui-core/rail.js.",
+    "openOnLoad": false
   },
   "bp": {
     "1366": {"box": 280, "list": 400, "picker": 260, "cols": {"full": 3, "list": 2}, "kpis": 5},
     "1600": {"box": 320, "list": 440, "picker": 280, "cols": {"full": 4, "list": 3}, "kpis": 6},
     "1920": {"box": 320, "list": 480, "picker": 300, "cols": {"full": 4, "list": 3}, "kpis": 6},
-    "phone": {"maxWidth": 779, "kpiWidth": 150, "cols": 1}
+    "phone": {"maxWidth": 779, "kpiWidth": 150, "cols": 1, "gap": 6, "pad": 6}
   },
   "viewports": {
     "laptop": {"w": 1366, "h": 768},

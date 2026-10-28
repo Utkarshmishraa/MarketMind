@@ -4,7 +4,7 @@
 const deepFreeze = o => { Object.values(o).forEach(v => v && typeof v === 'object' && deepFreeze(v)); return Object.freeze(o); };
 export const LAYOUT = deepFreeze({
   "topH": 36,
-  "mktH": 186,
+  "stripH": 28,
   "kpiH": 60,
   "gap": 8,
   "pad": 8,
@@ -24,6 +24,7 @@ export const LAYOUT = deepFreeze({
     "end": [
       "clock",
       "refresh",
+      "alerts",
       "help"
     ],
     "clock": {
@@ -39,13 +40,29 @@ export const LAYOUT = deepFreeze({
     ]
   },
   "marketPanel": {
-    "_about": "session + time left, mode, Kite, data age, open risk, indices; no second clock (it is in the header)",
+    "_about": "T-2116: the market strip under the header (no longer in the right rail): session + time left, mode, Kite, data age, open risk, indices; no second clock (it is in the header)",
     "slots": [
       "session",
       "status",
       "openRisk",
       "indices"
     ]
+  },
+  "ticker": {
+    "_about": "T-2116 (owner 29 Oct): the index part of the market strip. A static row when it fits; when it does not, it scrolls by itself at pxPerSec (paused on hover, focus or touch); with prefers-reduced-motion it is a static row the user scrolls sideways. gap = px between the two copies of the moving row; minSeconds = the shortest loop. Rule: lib/ui-core/ticker.js.",
+    "pxPerSec": 40,
+    "gap": 32,
+    "minSeconds": 12,
+    "_cellCh": "the widest value of each index cell in characters (last 54,925.70; change ▼ −0.54%; age 1 min), so a placeholder that becomes a price never moves the row (no layout shift)",
+    "cellCh": {
+      "last": 9,
+      "change": 8,
+      "age": 5
+    }
+  },
+  "alertsRail": {
+    "_about": "T-2116 (owner 29 Oct): the right alerts rail is CLOSED on every page and width when a page loads (nothing remembers it open). It opens only from the alert icon in the header (the count of open alerts, critical highlighted); the icon again, Esc, a click outside or a page change close it. Open, it lies over the page at the breakpoint's box width (bp.*.box; the full width on a phone). Rule: lib/ui-core/rail.js.",
+    "openOnLoad": false
   },
   "bp": {
     "1366": {
@@ -81,7 +98,9 @@ export const LAYOUT = deepFreeze({
     "phone": {
       "maxWidth": 779,
       "kpiWidth": 150,
-      "cols": 1
+      "cols": 1,
+      "gap": 6,
+      "pad": 6
     }
   },
   "viewports": {

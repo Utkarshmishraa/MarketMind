@@ -1,9 +1,9 @@
-/* T-1399 (T-1394 section 2): the one shell on the generated layout tokens (app/ui-tokens.css from mia/config/ui):
-   header top-h over the page content, a full-height right rail of rail-w (280 at 1366, 320 from 1600): the Market &
-   status panel (min mkt-h, never scrolls) over the Alert box. No footer. Phone (layout.json bp.phone.maxWidth = 779):
-   header, then the index ticker, then the page; the Alert box is a bottom bar. */
-.root, .root:global(.viewport-layout) { display: grid; grid-template-columns: minmax(0, 1fr) var(--rail-w); grid-template-rows: minmax(0, 1fr);
-  height: 100dvh; min-height: 0; overflow: clip; background: var(--bg); color: var(--text); }
+/* T-1399 / T-2116 (owner 29 Oct): the one shell on the generated layout tokens (app/ui-tokens.css from mia/config/ui):
+   the header, the thin Market & status strip under it (strip-h; touch-tall on a touch screen), the critical notice when a
+   CRITICAL waits, then the page at the FULL width. The right alerts rail (rail-w: 280 at 1366, 320 from 1600; the full
+   width on a phone) is closed on load and lies over the page when the header's alert icon opens it. No footer. */
+.root, .root:global(.viewport-layout) { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+  height: 100dvh; min-height: 0; overflow: clip; background: var(--bg); color: var(--text); --rail-top: var(--top-h); }
 
 /* T-1484: links and buttons take the one app-wide ring (app/globals.css; inside clipping boxes lib/ui-core/ui.css) */
 .content:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -12,16 +12,20 @@
 .skip { position: absolute; left: 8px; top: -60px; z-index: 200; padding: 10px 14px; border-radius: 6px; background: var(--panel2);
   color: var(--text); font-weight: 600; text-decoration: none; }
 .skip:focus { top: 8px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-.main { display: grid; grid-template-rows: var(--top-h) minmax(0, 1fr); min-height: 0; min-width: 0; }
+/* header, market strip, page */
+.main { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-height: 0; min-width: 0; }
 
 /* ---- the one header line ---- */
 .bar { position: relative; z-index: 60; display: flex; align-items: center; gap: var(--header-gap); height: var(--top-h); box-sizing: border-box;
   padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--text); white-space: nowrap; min-width: 0; overflow: hidden; }
 .brand { flex: none; font-size: var(--f16); font-weight: 700; letter-spacing: .2px; }
 .nav { display: flex; flex: none; align-items: center; gap: 2px; }
-.link { display: inline-flex; align-items: center; padding: 4px 4px; border-radius: var(--r-control); color: var(--muted); font-size: var(--f14);
+/* T-2117: compact menu: a 14 px icon and the short label; the long description is the tooltip (nav.js desc) */
+.link { display: inline-flex; align-items: center; gap: 4px; padding: 4px 4px; border-radius: var(--r-control); color: var(--muted); font-size: var(--f14);
   line-height: 18px; text-decoration: none; }
+.link > svg { flex: none; opacity: .8; }
 .link:hover { color: var(--text); background: var(--panel2); }
 .link[aria-current='page'] { color: var(--text); background: var(--panel2); font-weight: 600; box-shadow: inset 0 -2px 0 var(--text); }
 .end { margin-left: auto; display: flex; align-items: center; gap: 4px; flex: none; }
@@ -32,6 +36,14 @@
   background: none; color: var(--muted); font: inherit; font-size: var(--f14); font-weight: 700; cursor: pointer; }
 .iconBtn:hover { color: var(--text); background: var(--panel2); border-color: var(--line); }
 .iconBtn:disabled { opacity: .6; cursor: progress; }
+/* T-2116: the alert icon with the open count; a critical one is highlighted (and its own count shown) */
+.alertsBtn { display: inline-flex; gap: 3px; width: auto; min-width: 26px; padding: 0 5px; font-size: var(--f12); font-variant-numeric: tabular-nums; }
+.alertsCount[data-zero='true'] { color: var(--faint); font-weight: 400; }
+.alertsBtn[data-tone='watch'] { color: var(--act); border-color: var(--actL); }
+.alertsBtn[data-tone='crit'] { color: var(--crit); background: var(--critBg); border-color: var(--critL); }
+.alertsBtn[aria-expanded='true'] { color: var(--text); background: var(--panel2); border-color: var(--lineStrong); }
+.alertsCrit[data-zero='true'] { visibility: hidden; }   /* its place is kept: a critical arriving never moves the header */
+.alertsCrit { min-width: 14px; padding: 0 3px; border-radius: var(--r-pill); background: var(--crit); color: var(--bg); line-height: 14px; font-size: var(--f12); }
 .menuWrap { position: relative; }
 .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 120; display: grid; gap: 2px; min-width: 230px; padding: 6px;
   background: var(--panel); border: 1px solid var(--lineStrong); border-radius: var(--radius); box-shadow: 0 10px 30px rgba(0, 0, 0, .4); }
@@ -44,6 +56,14 @@
 .menuVersion { padding: 6px 8px 2px; font-family: var(--font-mono); font-size: var(--f12); color: var(--faint); border-top: 1px solid var(--line); }
 .pageMenuButton { display: none; }
 
+/* ---- the critical notice: a waiting CRITICAL is never hidden by the closed rail (one line over the page top; it opens
+   the rail). It lies over the page, so its arrival never moves the page (no layout shift) ---- */
+.critNotice { position: absolute; z-index: 50; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: max(var(--strip-h), var(--tap-min)); box-sizing: border-box;
+  padding: 0 12px; border: 0; border-bottom: 1px solid var(--critL); background: var(--critBg); color: var(--crit); font: inherit; font-size: var(--f12);
+  text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; }
+.critNotice > span:not(.critOpen) { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.critOpen { margin-left: auto; flex: none; text-decoration: underline; }
+
 /* ---- page content (the page keeps its own body until its page ticket moves it onto the template) ---- */
 .appContent, .root :global(.app-content) { position: relative; min-height: 0; min-width: 0; height: auto !important; display: flex; flex-direction: column; overflow: clip; }
 .content { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
@@ -54,7 +74,7 @@
 .content :global(.ui-page) { height: 100%; min-height: 0; overflow: visible; }
 .root .content:global(.content-wrap) :global(.ui-page) { flex: none; }
 .content :global(.ui-list) { overflow: visible; }
-.root :global(.ui-drawer) { position: fixed; top: var(--shell-content-top, var(--top-h)); right: var(--shell-content-right, var(--rail-w));
+.root :global(.ui-drawer) { position: fixed; top: var(--shell-content-top, var(--top-h)); right: var(--shell-content-right, 0px);
   bottom: var(--shell-content-bottom, 0px); width: var(--shell-content-drawer-width, var(--drawer-w)); max-width: var(--shell-content-width, 100vw); }
 .root :global(.ui-drawer[data-size="wide"]) { width: var(--shell-content-drawer-wide-width, var(--drawer-w-wide)); }
 
@@ -62,39 +82,60 @@
 .hideTitle :global(main h1) { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
-/* ---- the right rail: Market & status panel over the Alert box ---- */
-.rail { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-left: 1px solid var(--line); background: var(--panel); }
-.mkt { position: relative; flex: none; height: var(--mkt-h); overflow: visible; box-sizing: border-box; padding: 6px 10px; border-bottom: 1px solid var(--line);
-  background: var(--bg); font-family: var(--font-sans); font-size: var(--f12); line-height: 20px; color: var(--muted); }
-.mktHead { display: flex; align-items: center; height: 24px; white-space: nowrap; min-width: 0; }
-.mktHead { justify-content: space-between; gap: 6px; }
-.mktHead > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* ---- T-2116: the alerts rail: closed on load (still mounted: alerts are read and sounded), over the page when open ---- */
+/* one place on every page: under the header's first row (the row with the alert icon), so Desk, Trades and Charts
+   (with or without a tab row) show the same box; it scrolls on its own */
+.rail { position: fixed; z-index: 85; top: var(--rail-top); right: 0; bottom: 0; width: var(--rail-w); display: flex; flex-direction: column;
+  min-height: 0; min-width: 0; border-left: 1px solid var(--lineStrong); background: var(--panel); box-shadow: -10px 0 30px rgba(0, 0, 0, .35); }
+.rail[data-open='false'] { display: none; }
+
+/* ---- T-2116: the Market & status strip: one thin row under the header on every page and width ---- */
+.mkt { position: relative; z-index: 55; display: flex; align-items: center; gap: 10px; min-width: 0; height: max(var(--strip-h), var(--tap-min));
+  box-sizing: border-box; padding: 0 6px; border-bottom: 1px solid var(--line); background: var(--bg); font-family: var(--font-sans);
+  font-size: var(--f12); line-height: 18px; color: var(--muted); white-space: nowrap; }
+.mktFixed { flex: none; display: flex; align-items: center; gap: 5px; min-width: 0; }
+.mktFixed > * { flex: none; }
 .sys { flex: none; box-sizing: border-box; width: 32px; padding: 0; text-align: center; text-decoration: none; } /* one width: systemPillText */
-.mktStatus { display: flex; align-items: center; gap: 4px; height: 20px; white-space: nowrap; min-width: 0; overflow: hidden; }
-.mktStatus { position: relative; padding-right: 20px; }
-.mktStatus > span { overflow: hidden; text-overflow: ellipsis; flex: none; }
-/* fixed slots: a word that changes (Mode …, SHADOW; Kite …, Kite OK, Kite logged out; Data 2 s, Data 12 s) never moves its neighbours */
+/* fixed slots: a word that changes (SHADOW; Kite …, Kite OK, Kite logged out; Data 2 s, Data 12 s) never moves its neighbours */
 .slotMode { width: 66px; }
-/* T-1643: the Kite slot is wide only for a long word (Kite logged out / unverified, dev PC: no Kite), so the data slot fits
-   "Data 59 min" (it was 61 px: "Data 12 min" cut); market-panel.js KITE_SHORT_MAX picks the word class */
-.slotKite { width: 72px; }
+/* T-1643: the Kite slot is wide only for a long word (market-panel.js KITE_SHORT_MAX picks the word class) */
+.slotKite { width: 72px; overflow: hidden; text-overflow: ellipsis; }
 .slotKite[data-long='true'] { width: 104px; }
-.slotData { flex: 1 1 auto !important; min-width: 0; }
+.slotData { width: 76px; overflow: hidden; text-overflow: ellipsis; }
 .slotMode::after, .slotKite::after { content: ' ·'; color: var(--faint); }
-.why { position: absolute; right: 0; top: -2px; min-width: 24px; min-height: 24px; display: inline-grid; place-items: center; }   /* the 14 px "?" with a 24 px target */
-.mktRisk { display: flex; align-items: center; height: 24px; margin: 4px 0 2px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r-control);
-  color: var(--text); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.why { min-width: 24px; min-height: 24px; display: inline-grid; place-items: center; }   /* the 14 px "?" with a 24 px target */
+/* fixed widths in the strip: the session words, the risk line and a warning that change as reads arrive never move the
+   index row (no layout shift); the full words are each item's title */
+.mktFixed > [data-chip='phase'] { box-sizing: border-box; min-width: 204px; }
+.mktRisk { display: inline-block; box-sizing: border-box; width: 226px; height: 20px; line-height: 18px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r-control);
+  color: var(--text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; }
 .mktRisk[data-tone='crit'] { border-color: var(--critL); }
 .mktRisk:hover { border-color: var(--lineStrong); }
-.mktTable { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--f12); }
-.mktTable th, .mktTable td { height: 20px; padding: 0; font-size: var(--f12); line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
+.mktWarn { max-width: 260px; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; line-height: 18px; border: 1px solid var(--actL);
+  border-radius: var(--r-control); background: var(--actBg); color: var(--act); }
+.mktWarn[data-tone='crit'] { border-color: var(--critL); background: var(--critBg); color: var(--crit); }
+.mktWarn a { color: inherit; }
+/* the index row: static when it fits; else it moves (two copies, lib/ui-core/ticker.js); held on hover, focus or touch */
+.ticker { flex: 1 1 auto; min-width: 0; height: 100%; display: flex; align-items: center; overflow: hidden; }
+.ticker[data-ticker='scroll'] { overflow-x: auto; scrollbar-width: thin; }
+.tickerTrack { display: flex; align-items: center; gap: var(--ticker-gap); width: max-content; }
+.ticker[data-ticker='marquee'] .tickerTrack { animation: ticker var(--ticker-s, 20s) linear infinite; }
+.ticker:hover .tickerTrack, .ticker:focus-within .tickerTrack, .ticker:focus .tickerTrack, .ticker[data-paused='true'] .tickerTrack { animation-play-state: paused; }
+@keyframes ticker { to { transform: translateX(calc(-50% - var(--ticker-gap) / 2)); } }
+@media (prefers-reduced-motion: reduce) { .ticker .tickerTrack { animation: none !important; } .ticker { overflow-x: auto; } }
+.mktTable { flex: none; border-collapse: collapse; font-size: var(--f12); }
+.mktTable, .mktTable tbody { display: flex; gap: 9px; }
+.mktTable tr { display: flex; align-items: baseline; gap: 2px; }
+.mktTable th, .mktTable td { padding: 0; font-size: var(--f12); line-height: 18px; white-space: nowrap; font-weight: 400; }
 .mktTable th { text-align: left; color: var(--text); }
-.cName { width: 32%; } .cLast { width: 29%; } .cChg { width: 25%; } .cAge { width: 14%; }
 .num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); }
 .age { text-align: right; color: var(--faint); }
-/* T-1616: a right-aligned number that gains a digit (9.98 -> 10.02, "—" -> 22,687.65, 7 s -> 1 min) moved its text start,
-   a layout shift on every poll. The cell runs right-to-left, so its text starts at the fixed right edge; the inner span takes
-   its order from its own characters (unicode-bidi: plaintext), so "▼ −0.54%" still reads left to right */
+/* each cell keeps the width of its widest value (layout.json ticker.cellCh): a first price never moves the row */
+.mktTable td:nth-of-type(1) { min-width: var(--ticker-last-w); }
+.mktTable td:nth-of-type(2) { min-width: var(--ticker-change-w); }
+.mktTable td.age { min-width: var(--ticker-age-w); }
+/* T-1616: a right-aligned number that gains a digit moved its text start; the cell runs right-to-left and the inner span
+   takes its order from its own characters (unicode-bidi: plaintext), so "▼ −0.54%" still reads left to right */
 .num, .age { direction: rtl; }
 .cell { unicode-bidi: plaintext; }
 .mkt[data-state='stale'] .num, .mkt[data-state='unreadable'] .num, .mktTable tr[data-age-state='stale'] .num { color: var(--faint); }
@@ -102,19 +143,14 @@
 .mktTable td[data-tick='up'] { color: var(--up); text-decoration: underline; }
 .mktTable td[data-tick='down'] { color: var(--down); text-decoration: underline; }
 .mktTable .age[data-age-tone='crit'] { color: var(--crit); }
-.mkt[data-warn] .mktTable th, .mkt[data-warn] .mktTable td { height: 16px; line-height: 16px; }
-.mktWarn { margin: 2px 0 0; padding: 1px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 16px; border: 1px solid var(--actL); border-radius: var(--r-control); background: var(--actBg); color: var(--act);
-  font-size: var(--f12); line-height: 16px; }
-.mktWarn[data-tone='crit'] { border-color: var(--critL); background: var(--critBg); color: var(--crit); }
-.mktWarn a { color: inherit; }
-.mktWhy { position: absolute; left: 6px; right: 6px; top: calc(100% - 2px); z-index: 50; display: grid; gap: 4px; padding: 8px 10px; background: var(--panel);
-  border: 1px solid var(--lineStrong); border-radius: var(--radius); box-shadow: 0 10px 30px rgba(0, 0, 0, .4); color: var(--text); line-height: 16px;
-  max-height: 60vh; overflow: auto; }
+.mktWhy { position: absolute; left: 8px; top: calc(100% + 2px); z-index: 70; width: min(440px, calc(100vw - 16px)); display: grid; gap: 4px; padding: 8px 10px;
+  background: var(--panel); border: 1px solid var(--lineStrong); border-radius: var(--radius); box-shadow: 0 10px 30px rgba(0, 0, 0, .4); color: var(--text);
+  line-height: 16px; white-space: normal; max-height: 60vh; overflow: auto; }
 .mktWhy p { margin: 0; }
 .mktWhy a { color: var(--up); }
 
 /* ---- dialogs: keyboard help, tour, phone page menu ---- */
-.help { position: fixed; right: calc(var(--rail-w) + 16px); top: calc(var(--top-h) + 8px); z-index: 120; width: min(340px, calc(100vw - 32px));
+.help { position: fixed; right: 16px; top: calc(var(--top-h) + 8px); z-index: 120; width: min(340px, calc(100vw - 32px));
   padding: 12px 14px; display: grid; gap: 8px; background: var(--panel); color: var(--text); border: 1px solid var(--lineStrong); border-radius: var(--radius);
   box-shadow: 0 10px 30px rgba(0, 0, 0, .4); font-size: var(--f14); }
 .help dl { margin: 0; display: grid; gap: 4px; }
@@ -140,56 +176,37 @@
   .bar[data-fit='tight'] :global(.ui-tab) { padding: 4px 3px; }
 }
 
-/* Narrow screens keep the main navigation first, with page tabs below it. */
-@media (min-width: 780px) and (max-width: 1279px) {
-  .main { grid-template-rows: calc(max(var(--top-h), var(--touch-target)) + var(--touch-target)) minmax(0, 1fr); }
-  .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: max(var(--top-h), var(--touch-target)) var(--touch-target); height: calc(max(var(--top-h), var(--touch-target)) + var(--touch-target)); gap: 0; }
+/* Narrow screens keep the main navigation first, with page tabs below it (a second row only when the page has tabs). */
+@media (max-width: 1279px) {
+  .root, .root:global(.viewport-layout) { --rail-top: max(var(--top-h), var(--touch-target)); }
+  .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: max(var(--top-h), var(--touch-target)); height: auto; gap: 0; }
+  .bar[data-tabs='true'] { grid-template-rows: max(var(--top-h), var(--touch-target)) var(--touch-target); }
   .brand { display: none; }
   .nav { grid-column: 1; grid-row: 1; display: flex; align-items: stretch; width: 100%; min-width: 0; overflow-x: auto; overflow-y: hidden;
     overscroll-behavior-x: contain; scrollbar-width: thin; }
-  .link { flex: none; min-height: var(--touch-target); padding: 0 12px; }
+  .link { flex: none; min-height: var(--touch-target); padding: 0 10px; }
   .bar :global(.ui-tabs) { grid-column: 1 / -1; grid-row: 2; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
   .end { grid-column: 2; grid-row: 1; margin-left: 0; }
   .pageMenuButton { display: none; }
-  .pageMenu { display: grid; gap: 10px; position: fixed; top: calc(var(--top-h) + 4px); right: calc(var(--rail-w) + 8px); z-index: 95; width: min(320px, calc(100vw - 16px));
+  .pageMenu { display: grid; gap: 10px; position: fixed; top: calc(var(--top-h) + 4px); right: 8px; z-index: 95; width: min(320px, calc(100vw - 16px));
     max-height: calc(100dvh - 64px); overflow-y: auto; padding: 12px; background: var(--panel); color: var(--text);
     border: 1px solid var(--lineStrong); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .4); }
 }
 
-/* ---- phone (layout.json bp.phone.maxWidth = 779): header, index ticker, page, Alert bottom bar ---- */
+/* ---- phone (layout.json bp.phone.maxWidth = 779): header, market strip, page first; the rail opens full width ---- */
 @media (max-width: 779px) {
   .root .content:global(.content-wrap) > :global(main), .root .content:global(.content-wrap) > :global(div) { height: auto; min-height: 100%; }
   .content :global(.ui-page) { height: auto; min-height: 100%; grid-template-rows: auto auto; align-content: start; }
   .content :global(.ui-page[data-kpis='none']) { grid-template-rows: auto; }
-  .root, .root:global(.viewport-layout) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; height: 100dvh; }
-  .rail { order: -1; display: contents; }
-  .main { grid-row: 1; grid-template-rows: calc(2 * var(--touch-target)) minmax(0, 1fr); }
-  .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: repeat(2, var(--touch-target)); height: calc(2 * var(--touch-target)); gap: 0; padding: 0 8px; }
-  .brand { display: none; }
-  .nav { grid-column: 1; grid-row: 1; display: flex; align-items: stretch; width: 100%; min-width: 0; overflow-x: auto; overflow-y: hidden;
-    overscroll-behavior-x: contain; scrollbar-width: thin; }
-  .link { flex: none; min-height: var(--touch-target); padding: 0 12px; }
-  .bar :global(.ui-tabs) { grid-column: 1 / -1; grid-row: 2; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
-  .end { grid-column: 2; grid-row: 1; margin-left: 0; }
-  .pageMenuButton { display: none; }
+  .bar { padding: 0 8px; }
+  .link { padding: 0 8px; }
   .iconBtn { width: 40px; height: 40px; }
-  /* the Market panel becomes one sideways ticker row under the header (session + indices) */
-  .mkt { grid-row: 1; position: fixed; top: calc(2 * var(--touch-target)); left: 0; right: 0; z-index: 55; min-height: 0; height: max(28px, var(--tap-min)); padding: 0 8px; display: flex; gap: 12px;
-    align-items: center; overflow-x: auto; overflow-y: hidden; white-space: nowrap; }
-  .mktRisk, .mktWarn, .mktWhy { display: none; }
-  .mktStatus { flex: none; padding-right: 0; } .mktStatus .why { display: none; }
-  .mktHead, .mktStatus, .mktTable { flex: none; }
-  .mktStatus > span, .mktHead > span { flex: none !important; overflow: visible; min-width: auto; max-width: none; text-overflow: clip; }
-  .mktTable, .mktTable tbody { display: flex; gap: 12px; }
-  .mktTable tr { display: flex; gap: 4px; }
-  .mktTable th, .mktTable td { width: auto !important; overflow: visible; }
-  .main > :global(.app-content) { margin-top: max(28px, var(--tap-min)); }   /* the ticker: touch-tall on a touch screen (ui.css --tap-min) */
-  .rail > [data-testid='alert-box'] { grid-row: 2; }
-  .pageMenu { display: grid; gap: 10px; position: fixed; top: 50px; right: 8px; z-index: 95; width: min(320px, calc(100vw - 16px));
-    max-height: calc(100dvh - 64px); overflow-y: auto; padding: 12px; background: var(--panel); color: var(--text);
-    border: 1px solid var(--lineStrong); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .4); }
+  .alertsBtn { width: auto; padding: 0 8px; }
+  .rail { left: 0; width: auto; border-left: 0; }
+  /* T-2117: the strip keeps the session, the system pill and Kite; mode, data and risk are in its "?" (the content comes first) */
+  .slotMode, .slotData, .mktRisk, .mktWarn { display: none; }
+  .mktFixed > [data-chip='phase'] { min-width: 0; }
   .help { right: 8px; }
-  /* T-1951: the header clips (overflow hidden, 88 px), so the ? menu hung below it was cut after its first item; on a
-     phone it opens fixed under the header like the page menu */
+  /* T-1951: the header clips (overflow hidden), so the ? menu opens fixed under the header like the page menu */
   .menu { position: fixed; top: 50px; right: 8px; max-height: calc(100dvh - 64px); overflow-y: auto; }
 }
