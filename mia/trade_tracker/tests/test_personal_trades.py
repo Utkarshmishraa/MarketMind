@@ -861,7 +861,12 @@ def test_personal_poll_reads_kite_every_3_seconds_by_default(monkeypatch):
     monkeypatch.delenv("PERSONAL_TRADES_POLL_SECONDS", raising=False)
     assert pt.PersonalConfig().poll_seconds == 3
     monkeypatch.setenv("PERSONAL_TRADES_POLL_SECONDS", "0.1")
-    tracker = pt.PersonalTracker(repo=None, cfg=pt.PersonalConfig(enabled=False))
+    tracker = pt.PersonalTracker(repo=None, cfg=pt.PersonalConfig())
+
+    async def no_pass(*_a, **_k):
+        return None
+    monkeypatch.setattr(tracker, "session_pass", no_pass)
+    monkeypatch.setattr(tracker, "offhours_pass", no_pass)
     slept = []
 
     async def fake_sleep(seconds):

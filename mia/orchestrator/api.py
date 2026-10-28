@@ -407,12 +407,9 @@ def create_app(
     from orchestrator.ideas.service import IdeasService
     from orchestrator.ideas.router import build_router as build_ideas_router
     # T-1429: the day's closed bars persist next to the decisions database, so a restart starts warm
-    # (IDEAS_BAR_CACHE_PERSIST=false keeps the cache in memory only, as before)
     from orchestrator.ideas.service import BAR_CACHE_FILE
-    persist_bars = os.getenv("IDEAS_BAR_CACHE_PERSIST", "true").strip().lower() not in ("0", "false", "no", "off")
     ideas_service = IdeasService(config, manager, watch_market, idea_store, ban_list=ban_list_store,
-                                 bar_cache_path=Path(config.database_path).with_name(BAR_CACHE_FILE)
-                                 if persist_bars else None)
+                                 bar_cache_path=Path(config.database_path).with_name(BAR_CACHE_FILE))
     app.state.ideas_service = ideas_service
     # T-250 ADR-1: one single-flight cycle runner shared by the server-side scheduler and POST /refresh.
     from orchestrator.decision_scheduler import CycleRunner, DecisionScheduler

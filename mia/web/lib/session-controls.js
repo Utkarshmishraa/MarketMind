@@ -106,16 +106,6 @@ export function buildControls({overview = null, today = null, testMode = null, e
     selected: capKnown && alertCap.value != null ? String(alertCap.value) : '',
   });
 
-  // Personal trade alerts (your own Kite positions).
-  const personal = s['alerts.personal_enabled'];
-  add({
-    id: 'personal-alerts', name: 'Personal trade alerts', state: switchState(personal?.value ?? personal?.display),
-    value: personal?.display || 'not reported',
-    affects: 'Trade Tracker: alerts about your own Kite positions (stop near, daily limit). Information only.',
-    change: how(personal, 'Service environment on the machine; restart outside market hours.'),
-    detail: personal?.meaning || '',
-  });
-
   // Replay / test mode.
   const tst = s['safety.test_mode'];
   add({

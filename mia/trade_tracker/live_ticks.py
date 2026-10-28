@@ -52,10 +52,6 @@ def _env_float(name: str, default: float) -> float:
         return default
 
 
-def live_ticks_enabled() -> bool:
-    return os.getenv("PERSONAL_LIVE_TICKS", "true").strip().lower() in {"1", "true", "yes"}
-
-
 # The tick path re-checks a position at most this often (coalesced: the newest tick is always the one checked, none is
 # dropped). A load control, not a market number.
 TICK_EVAL_MIN_SECONDS = _env_float("PERSONAL_TICK_EVAL_MIN_SECONDS", 0.25)
@@ -331,10 +327,6 @@ class LivePriceMixin:
     async def tick_worker(self) -> None:
         """Run the feed and a coalescing evaluator; keep the leased tokens = open positions' contracts."""
         beat = getattr(self, "tick_beat", None) or (lambda: None)
-        if not live_ticks_enabled() or not self.cfg.enabled:
-            while True:   # switched off: the REST snapshot stays the price (labelled delayed)
-                beat()
-                await asyncio.sleep(30)
         if self.feed is None:
             self.feed = TickFeed(self.cfg.signal_engine_base)
         feed, dirty, wake = self.feed, {}, asyncio.Event()

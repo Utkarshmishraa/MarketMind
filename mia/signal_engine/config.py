@@ -87,11 +87,8 @@ SCHEMA: dict[str, Any] = {
         "fut_history_days": _leaf("int", _pos),
     },
     "reconcile": {
-        "every_minutes": _leaf("int", _pos),
-        "sample": _leaf("int", _nonneg),
         "tolerance_pct": _leaf("float", _nonneg),
         "volume_tolerance_pct": _leaf("float", _nonneg),
-        "live_enabled": _leaf("bool"),           # T-281: run the sample against Kite candles (read-only REST); OFF by default
     },
     "clock": {"max_skew_s": _leaf("float", _pos)},
     "gateway": {
@@ -124,11 +121,6 @@ SCHEMA: dict[str, Any] = {
             "lookback_sessions": _leaf("int", lambda x: 1 <= x <= 120),
             "min_sessions": _leaf("int", lambda x: 1 <= x <= 120),
         },
-    },
-    "candidate_filters": {                        # T-303: optional filters, each OFF by default, UNPROVEN (see filters.py)
-        "vwap_side": {"enabled": _leaf("bool")},
-        "pdh_pdl": {"enabled": _leaf("bool"), "proximity_atr": _leaf("float", _nonneg)},
-        "rvol": {"enabled": _leaf("bool"), "min_ratio": _leaf("float", _pos)},
     },
     "rules": {
         "enabled": _leaf("bool"),
@@ -269,9 +261,6 @@ def config_hash(cfg: "Node | dict") -> str:
     """sha256 over the normalised ``rules`` and ``gateway`` blocks (stamped on every signal)."""
     src = cfg.as_dict() if isinstance(cfg, Node) else cfg
     body = {"rules": src["rules"], "gateway": src["gateway"]}
-    cf = src.get("candidate_filters")
-    if cf and any(isinstance(v, dict) and v.get("enabled") for v in cf.values()):
-        body["candidate_filters"] = cf        # only when a filter is on: with all off the hash is the pre-T-303 value
     blob = json.dumps(body, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
 

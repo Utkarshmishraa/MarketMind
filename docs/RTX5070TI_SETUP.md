@@ -52,7 +52,6 @@ Edit `/etc/aiad/aiad.env` (or re-run `bash scripts/install-suite.sh --analysis-p
 | `AIAD_ANALYSIS_PROVIDERS=claude,codex,local` | Claude first; if limited, Codex; then local Qwen |
 | `AIAD_ANALYSIS_PROVIDERS=local,claude,codex` | Local first; cloud only when local fails validation |
 | `AIAD_ANALYSIS_PROVIDERS=local` | Local only — the end state once `ai compare` is good enough |
-| `AIAD_LOCAL_SHADOW=1` | Local also answers every cloud-answered request (for the comparison) |
 | `AIAD_PREFERRED_LOCAL_MODEL=qwen3.5:9b-q8_0` | The session model on a 10 GB+ GPU (installer sets it when unset or `auto`). `auto`: largest installed instruct Qwen that fits the GPU fully; a tag pins one. Used when it fits in free memory |
 | `AIAD_NUM_THREAD=6` | CPU threads for model layers that do not fit on the GPU: half the CPUs WSL sees (`processors=` in `.wslconfig`), so MIA keeps CPU headroom |
 | Retired AIAD market-window override | No longer read (G9, 24 Oct 2026): the host watchdog tells AIAD the session end (`ai-router warm --until HH:MM`); each request keeps the model until it, so Ollama unloads it by itself at the close. The former keep-alive override is not read either |

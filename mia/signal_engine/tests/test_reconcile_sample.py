@@ -41,18 +41,6 @@ def test_upto_excludes_the_forming_minute_and_unknown_symbols_are_reported():
     assert set(R.summary(r)) == {"status", "symbols", "compared", "matched", "mismatched", "missing_in_engine", "difference_rate"}
 
 
-def test_pick_sample_is_deterministic_rotates_and_is_bounded():
-    syms = [f"S{i:03d}" for i in range(100)]
-    a = R.pick_sample(syms, 20, "2026-10-06", 1)
-    assert a == R.pick_sample(list(reversed(syms)), 20, "2026-10-06", 1) and len(set(a)) == 20
-    assert a != R.pick_sample(syms, 20, "2026-10-06", 2)
-    assert R.pick_sample(syms, 0, "d", 1) == [] and len(R.pick_sample(syms[:3], 20, "d", 1)) == 3
-    seen = set()
-    for slot in range(1, 30):
-        seen.update(R.pick_sample(syms, 20, "2026-10-06", slot))
-    assert len(seen) > 80                                             # the whole universe is covered over a day
-
-
 def _write(path, data):
     path.write_text(json.dumps(data), encoding="utf-8")
 

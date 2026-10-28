@@ -109,7 +109,6 @@ def _float_env(name: str, default: float) -> float:
 @dataclass
 class PersonalConfig:
     """Every interval, window and threshold comes from the environment (defaults documented in PERSONAL_TRADES.md)."""
-    enabled: bool = field(default_factory=lambda: _env("PERSONAL_TRADES_ENABLED", "true").lower() in {"1", "true", "yes"})
     # T-374 (M-013): stop/target breach latency budget = poll + quote age (the server stamps the fetch, so about 0) +
     # inbox/dashboard poll (15 s). Live 8 Oct 2026 ("UI shows my trades late"): a 10 s poll put a fill on screen 0-10 s
     # late before any UI poll (p50 5.8 s, max 10.7 s for exits). 3 s = one Kite /portfolio/positions read per 3 s, 0.33
@@ -129,8 +128,6 @@ class PersonalConfig:
     # (`/indicators/{symbol}`, loopback). PERSONAL_STOP_NEAR_PCT_OF_RISK (25 % of the initial risk) is removed.
     signal_engine_base: str = field(default_factory=lambda: _env("SIGNAL_ENGINE_URL", "http://127.0.0.1:8005").rstrip("/"))
     # T-887: no 1R or daily budget is read from the Orchestrator any more (PERSONAL_BUDGET_REFRESH_SECONDS is gone).
-    plan_exit_alerts: bool = field(
-        default_factory=lambda: _env("PERSONAL_PLAN_EXIT_ALERTS", "true").lower() in {"1", "true", "yes"})
     # T-253: price alerts need a quote at most this old, taken inside the session (no alert from a stale or
     # off-session price). The positions read carries one timestamp (the server's fetch time of last_price).
     quote_max_age_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_QUOTE_MAX_AGE_SECONDS", 30))
@@ -2232,7 +2229,7 @@ class PersonalTracker(LivePriceMixin):
         """T-400 H6 / H7 (D-001): PLAN_EXIT_NEAR (ACTION) time_stop.minutes_before the plan exit and PLAN_EXIT_REACHED
         (CRITICAL) at the plan exit while the leg is open, once each per leg. Times from early_exit.yaml (plan exit,
         policy) and broker_rules.yaml (Zerodha MIS square-off, MIS only). Unknown times never fire."""
-        if not self.cfg.plan_exit_alerts or pos.get("status") != "OPEN" or not pos.get("quantity"):
+        if pos.get("status") != "OPEN" or not pos.get("quantity"):
             return
         facts = self._time_facts(pos, now)
         # T-2100: a carried plan (NRML / CNC, expiry after today) has no rule plan exit (time_facts.plan_exit_applies,
@@ -2499,7 +2496,7 @@ class PersonalTracker(LivePriceMixin):
         """The order-update stream reader (mode events only; in mode poll it only beats). Not required for readiness:
         while it is down the schedule reads at today's cadence."""
         beat = getattr(self, "orders_beat", None) or (lambda: None)
-        if not self.reads_cfg.events or not self.cfg.enabled:
+        if not self.reads_cfg.events:
             while True:
                 beat()
                 await asyncio.sleep(30)
@@ -2627,9 +2624,9 @@ class PersonalTracker(LivePriceMixin):
                 is_open, reason = market_open(now, self.cfg)
                 self.state["market"] = reason
                 requested, self._sync_requested = self._sync_requested, False   # T-914: a "read now" request
-                if self.cfg.enabled and is_open:
+                if is_open:
                     await self.session_pass(now, requested)
-                elif self.cfg.enabled:
+                else:
                     await self.offhours_pass(now, requested)
                 self.report(None)
             except Exception as exc:

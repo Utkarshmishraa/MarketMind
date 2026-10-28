@@ -23,7 +23,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from . import ENGINE_VERSION, capabilities, filters as filters_mod, scanner as scanner_mod
+from . import ENGINE_VERSION, capabilities, scanner as scanner_mod
 from .config import MIA_ROOT, Config, ConfigError, load_config
 from .guard import apply_cpu_guard, gpu_evidence
 from .health import build_health, count_signals, disabled_config_health, disk_free_mb
@@ -199,10 +199,7 @@ class Engine:
         self._mods: dict = {}
         self.backfills = 0
         self.scanner = None              # scanner.ScannerState (R-088); display/observe only
-        self.reconcile_last: dict | None = None      # T-281: summary of the last reconcile sample (reconcile.live_enabled)
         self.schedule_check: dict | None = None      # T-360: last data-vs-schedule validation (start of session)
-        self._reconcile_at = 0.0
-        self._reconcile_slot = 0
         self._warm_cred_missing = False  # R-095: start_session ran with no usable Kite credential; re-warm once on login
         # T-1552 / T-1553 stage 3: option contracts leased into the stream (signal_engine/leases.py), by token / symbol
         self.contracts: dict = {}
@@ -355,10 +352,6 @@ class Engine:
             await self.flush_bars(today)
         free = await asyncio.to_thread(disk_free_mb, self.cfg.data_root)
         self.disk.update(free_mb=free, low=free is not None and free < self.cfg.data.disk.min_free_mb)
-        rc = self.cfg.reconcile
-        if rc.live_enabled and self.session_day == today and self.eod_done != today and self.warmup["state"] == "done"                 and session_open(now, self.calendar)                 and (self._reconcile_at == 0.0 or time.monotonic() - self._reconcile_at >= rc.every_minutes * 60):
-            self._reconcile_at = time.monotonic()
-            await self.reconcile_sample(today)
 
     def _credential_ready(self) -> bool:
         """True when shared Insight data reports an active Kite session."""
@@ -388,46 +381,6 @@ class Engine:
         self._warm_cred_missing = False
         emit("rewarm_after_late_login", day=today.isoformat())
         await self._backfill(list(self.runtimes), today, full_day=True)
-
-    async def reconcile_sample(self, day: date) -> dict | None:
-        """T-281: compare the engine's 1m bars of ``reconcile.sample`` symbols (rotating each run) with Kite's candles through the
-        engine's own REST helper. Read-only: nothing stored or installed is changed; the summary goes to /health and the log.
-        Off unless ``reconcile.live_enabled``; never raises."""
-        from . import reconcile_sample as rs
-        rc = self.cfg.reconcile
-        now = self.now().astimezone(IST)
-        open_at = _session_open_at(day)                                              # schedule open (None: no era)
-        end = now.replace(second=0, microsecond=0) - timedelta(minutes=1)            # closed minutes only
-        if open_at is None or end < open_at or not self.runtimes:
-            return None
-        warm = [s for s, r in self.runtimes.items() if r.warm and getattr(r, "builder", None) is not None and not r.gap_pending]
-        self._reconcile_slot += 1
-        sample = rs.pick_sample(warm, int(rc.sample), day.isoformat(), self._reconcile_slot)
-        if not sample:
-            return None
-        limiter = self._mods["warmup"].RateLimiter(self.cfg.warmup.rest_calls_per_second)
-        kite: dict[str, list[Bar]] = {}
-        engine: dict[str, list[Bar]] = {}
-        try:
-            for sym in sample:
-                rt = self.runtimes[sym]
-                hist = await self._fetch(rt.token, sym, open_at, end, limiter)
-                if rt.has_fut:                  # index volume comes from the FUT, as in the back-fill
-                    futs = await self._fetch(self.universe.volume_token[sym], sym, open_at, end, limiter)
-                    vols = {b.ts_open: b.v for b in futs}
-                    hist = [Bar(b.symbol, b.tf, b.ts_open, b.o, b.h, b.l, b.c, vols.get(b.ts_open, 0), b.source, b.n_ticks) for b in hist]
-                kite[sym] = hist
-                engine[sym] = list(rt.today)
-        except Exception as exc:
-            emit("reconcile_sample_failed", error=type(exc).__name__)
-            if getattr(exc, "session_invalid", False):       # Kite 401/403 or gateway TOKEN_EXPIRED (T-763)
-                emit("kite_session_invalid", where="reconcile_sample")
-            return None
-        report = rs.compare_bar_sets(engine, kite, tolerance_pct=rc.tolerance_pct, volume_tolerance_pct=rc.volume_tolerance_pct,
-                                     upto=end + timedelta(minutes=1))
-        self.reconcile_last = {**rs.summary(report), "at": now.isoformat(), "day": day.isoformat()}
-        emit("reconcile_sample", **self.reconcile_last)
-        return report
 
     def _history_path(self, symbol: str) -> Path:
         base = self.history_dir or (self.mia_root / "replay_lab" / "data" / "minute_history" / "minute")
@@ -1029,16 +982,6 @@ class Engine:
         known = lv.get("pdh") is not None or tr.orb_formed
         return scanner_mod.prefilter_for(self.cfg.scanner, price=bar5.c, pdc=rt.pdc, tags=tags, tags_known=known)
 
-    def _filters(self, rt: SymbolRuntime, bar5: Bar) -> dict | None:
-        """T-303: inputs of the optional candidate filters (None while every filter is OFF, the default)."""
-        fcfg = self.cfg.candidate_filters
-        if not filters_mod.any_enabled(fcfg):
-            return None
-        lv = rt.scan.levels if rt.scan is not None else {}
-        return filters_mod.build_inputs(fcfg, today_1m=rt.today, close=bar5.ts_open + timedelta(minutes=5),
-                                        profile=rt.scan.profile if rt.scan is not None else None,
-                                        pdh=lv.get("pdh"), pdl=lv.get("pdl"))
-
     def _on_5m(self, rt: SymbolRuntime, bar5: Bar) -> None:
         snap = rt.ind5.push(bar5)
         prev = rt.bars5[-1] if rt.bars5 else None
@@ -1053,7 +996,7 @@ class Engine:
         ctx = MarketContext(symbol=rt.symbol, ts_close=close, bar5=bar5, prev5=prev, snaps5=snaps,
                             snap15=s15[-1] if s15 else None, snap60=s60[-1] if s60 else None, pdc=rt.pdc,
                             bars5=tuple(rt.bars5), gap_open=gap, volume_known=self._volume_known(rt, bar5),
-                            prefilter=self._prefilter(rt, bar5), filters=self._filters(rt, bar5))
+                            prefilter=self._prefilter(rt, bar5))
         if self.research is not None:   # strategy_lab: independent of rules.enabled, always observe-only
             research_signals = self.research.on_5m(ctx, rt.kind, rt.token, rt.ind5.snapshots(12), s15[-1] if s15 else None,
                                                    close, self._emit_allowed(rt, close))
@@ -1163,7 +1106,7 @@ class Engine:
             warmup=dict(self.warmup), disk={**self.disk, "spool_mb": self._spool_mb()}, clock_skew_s=skew,
             indicator_backend=self.indicator_backend, store_error=self.store_error,
             gateway=getattr(self.gateway, "stats", None),
-            scanner=self.scanner.stats() if self.scanner is not None else None, reconcile=self.reconcile_last)
+            scanner=self.scanner.stats() if self.scanner is not None else None)
         out["session_schedule"] = {**current_schedule().health(now), "data_check": self.schedule_check,  # T-360
                                    "bucket_grid": grid_note(now.astimezone(IST).date())}             # audit F5
         out["signal_readiness"] = self.signal_readiness()                                          # T-410
@@ -1215,7 +1158,7 @@ class Engine:
                              prev5=rt.bars5[-2] if len(rt.bars5) > 1 else None, snaps5=snaps,
                              snap15=s15[-1] if s15 else None, snap60=s60[-1] if s60 else None, pdc=rt.pdc,
                              bars5=tuple(rt.bars5), gap_open=gap, volume_known=self._volume_known(rt, bar5),
-                             prefilter=self._prefilter(rt, bar5), filters=self._filters(rt, bar5))
+                             prefilter=self._prefilter(rt, bar5))
 
     @staticmethod
     def _display_price(rt: SymbolRuntime, v: dict) -> dict:

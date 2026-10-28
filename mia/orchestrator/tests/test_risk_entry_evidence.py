@@ -79,9 +79,9 @@ def test_missing_lot_size_makes_volume_and_oi_unavailable():
     assert "OPTION_VOLUME_UNAVAILABLE" in blocks and "OPTION_OI_UNAVAILABLE" in blocks
 
 
-def test_risk_yaml_lot_limits_unchanged_and_nifty_weekly_is_disabled_by_default():
+def test_risk_yaml_lot_limits_unchanged_and_no_nifty_weekly_block():
     from orchestrator.ideas.risk_gate import load_config
     cfg, _ = load_config()
     oq = cfg["option_quality"]
     assert oq["min_option_volume"] == 100 and oq["min_option_oi"] == 250
-    assert oq["nifty_weekly"] == {"enabled": False, "min_volume_lots": 1000, "min_oi_lots": 5000, "max_spread_pct": 1.0}
+    assert "nifty_weekly" not in oq   # T-2122 (owner 28 Oct 2026): the never-read disabled block is deleted

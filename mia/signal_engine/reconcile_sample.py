@@ -1,9 +1,9 @@
-"""Engine bars versus Kite candles: the 30-minute reconcile SAMPLE report (T-281, design 3.5 / ``reconcile:`` block).
+"""Engine bars versus Kite candles: the offline reconcile report (T-281, design 3.5 / ``reconcile:`` block).
 
 ``compare_bar_sets`` is pure: it takes two sets of 1-minute bars (the engine's own and Kite's) and says how far they differ. It
 never calls Kite, never writes anything and never changes a bar; ``bars.reconcile`` (the per-symbol comparison used by the
-back-fill) does the minute-by-minute work. The live wiring (``Engine.reconcile_sample``, ``reconcile.live_enabled``, default OFF)
-only feeds it the engine's own REST candle helper and keeps the last summary for /health; stored data is never replaced by it.
+back-fill) does the minute-by-minute work. T-2122 (owner 28 Oct 2026): the never-enabled live sample (``reconcile.live_enabled``)
+is deleted; this module is the offline comparison only.
 
 CLI (offline, two files, no network):
 
@@ -16,7 +16,6 @@ and a difference exists, 2 = unreadable input.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sys
 from datetime import datetime
@@ -27,15 +26,6 @@ from .bars import reconcile, to_ist
 from .types import Bar
 
 TOP_EXAMPLES = 5
-
-
-def pick_sample(symbols: Sequence[str], n: int, day: str, slot: int) -> list[str]:
-    """Deterministic, rotating sample of ``n`` symbols: every ``slot`` (e.g. each 30-minute window) picks another set, so the whole
-    universe is covered over a day instead of the same 20 symbols being checked every time. ``n <= 0`` -> none."""
-    if n <= 0:
-        return []
-    keyed = sorted(set(symbols), key=lambda s: (hashlib.sha256(f"{day}|{slot}|{s}".encode()).hexdigest(), s))
-    return keyed[: int(n)]
 
 
 def _worst_pct(live: Bar, hist: Bar) -> float:

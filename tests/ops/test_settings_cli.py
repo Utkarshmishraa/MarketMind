@@ -36,7 +36,7 @@ def test_json_group_filter_and_secret_flags(capsys):
     data = json.loads(capsys.readouterr().out)
     assert data["read_only"] is True and {r["group"] for r in data["settings"]} == {"safety"}
     assert FAKE not in json.dumps(data)
-    assert len(data["glance"]) == 6   # T-882 / T-874: 1R, daily budget, trades per day, opening window removed; T-1183: forwarding
+    assert len(data["glance"]) == 5   # T-882 / T-874: 1R, daily budget, trades per day, opening window removed; T-1183: forwarding; T-2122: trading mode
 
 
 def test_changed_without_a_baseline_falls_back_to_the_documented_default(capsys, monkeypatch):
@@ -135,12 +135,12 @@ def test_t1151_missing_reads_rows_or_wrong_commit_are_never_ok():
 
 
 # --- T-1915: the Tracker's own settings and the host ops.conf values are verified, not UNVERIFIED ----------------
-TRACKER_IDS = ("alerts.tracker_quote_age", "alerts.personal_quote_age", "alerts.personal_plan_exit")
+TRACKER_IDS = ("alerts.tracker_quote_age", "alerts.personal_quote_age")   # T-2122: personal_plan_exit deleted
 HOST_IDS = ("ops.owner_restart_budget", "ops.freeze_start", "ops.freeze_end")
 
 
 def _as_deployed(source, tracker=None):
-    """The live Orchestrator cannot see the Tracker's environment or deploy/ops.conf (what made these six UNVERIFIED)."""
+    """The live Orchestrator cannot see the Tracker's environment or deploy/ops.conf (what made these rows UNVERIFIED)."""
     hidden = {i: {"value": None, "origin": "not visible here", "observable": False} for i in TRACKER_IDS}
     hidden.update({i: {"value": None, "origin": "missing from file"} for i in HOST_IDS})
     live = _live_from(source, **hidden)
@@ -154,7 +154,7 @@ def _tracker_defaults(source):
     return {i: {"value": str(rows[i]["default"]), "origin": "environment"} for i in TRACKER_IDS}
 
 
-def test_t1915_tracker_answer_and_host_file_make_the_six_rows_verifiable():
+def test_t1915_tracker_answer_and_host_file_make_the_rows_verifiable():
     source = cli.overview(environ={})
     before = cli.verify_policy(_as_deployed(source), source)
     assert {_result(before, i) for i in TRACKER_IDS} == {"UNVERIFIED"} and before["ok"] is False   # no Tracker read
@@ -170,9 +170,9 @@ def test_t1915_tracker_answer_and_host_file_make_the_six_rows_verifiable():
 def test_t1915_a_tracker_value_off_its_default_differs():
     source = cli.overview(environ={})
     tracker = _tracker_defaults(source)
-    tracker["alerts.personal_plan_exit"] = {"value": "false", "origin": "environment"}
+    tracker["alerts.personal_quote_age"] = {"value": "999", "origin": "environment"}
     report = cli.verify_policy(_as_deployed(source, tracker), source)
-    assert _result(report, "alerts.personal_plan_exit") == "DIFFERS" and report["ok"] is False
+    assert _result(report, "alerts.personal_quote_age") == "DIFFERS" and report["ok"] is False
 
 
 def test_t1915_the_live_check_reads_the_tracker_through_the_web_proxy(monkeypatch):

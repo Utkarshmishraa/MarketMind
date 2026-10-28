@@ -427,7 +427,7 @@ describe('controls: every row of today, honest', () => {
     today: TODAY_OK, alertCap: { value: 5, choices: [3, 5, 10] }, remoteViewer: false, batch: HEALTH_OK };
   it('keeps all 11 current rows without obsolete Wi-Fi access or forwarding controls', () => {
     const rows = controlRows(input);
-    expect(rows).toHaveLength(10);
+    expect(rows).toHaveLength(9);
     expect(rows.map(r => r.id)).not.toContain('forwarding');   // T-1183
     for (const id of ['alert-budget', 'study']) expect(rows.map(r => r.id)).toContain(id);
     expect(rows.find(r => r.id === 'alert-budget').affects).toMatch(/tracked, never shown/);

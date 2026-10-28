@@ -75,9 +75,6 @@ class MarketContext:
     # T-312 price-action pre-filter of THIS closed bar: {"enabled", "ce", "pe" (True/False/None=unknown), "change_pct", "tag",
     # "min_move_pct", "require_tag"}; None = not supplied (rules unchanged). Built by scanner.prefilter_for.
     prefilter: Optional[dict] = None
-    # T-303 optional candidate filters (VWAP side / PDH-PDL proximity / relative volume) inputs of THIS closed bar, built by
-    # filters.build_inputs; None = every filter off (rules unchanged).
-    filters: Optional[dict] = None
 
 
 @dataclass

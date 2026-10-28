@@ -1157,70 +1157,6 @@ settings:
   decided_by: USER
   how_to_change: 'Owner decision (it changes paper P&L): add a new cost_bases entry with a later from_session, never edit a past one.'
   note: 'T-1593 (owner approved 24 Oct 2026 ~13:20 IST). MEASURED from recorded local data, not a primary source, so UNCALIBRATED: median spread 1.86 % (Rs 169 per lot) on stock-option entry cards over 5 taped sessions 16-23 Oct, 2 of them a roll week; the paper ledger read 0.21-0.28 R per trade too good below 500 lots OI. Evidence: local-data/perf/liquidity-calibration-2026-10-24.md section 3 and proposal item 5. Re-measure after 5 near-month sessions from 28 Oct. OWNER DECISION 25 Oct 2026: keep 0.9 % now; REVISIT when more recorded quote data exists (a new cost_bases entry, never an edit of this one).'
-- id: rules.nifty_weekly_enabled
-  group: rules
-  source:
-    kind: yaml
-    file: mia/config/risk.yaml
-    path: option_quality.nifty_weekly.enabled
-  default: false
-  label: NIFTY weekly liquidity limits on
-  meaning: 'Switch for the separate NIFTY-index weekly option limits (nothing reads them while off). UNVERIFIED practitioner rule of thumb (advisor, 6 Oct 2026); disabled until live evidence, T-345.'
-  unit: switch
-  range: true/false
-  risk_class: TRADING_RULE
-  status: UNVALIDATED
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: rules.nifty_weekly_min_volume_lots
-  group: rules
-  source:
-    kind: yaml
-    file: mia/config/risk.yaml
-    path: option_quality.nifty_weekly.min_volume_lots
-  default: 1000
-  label: NIFTY weekly smallest volume
-  meaning: 'Proposed minimum day volume in lots for NIFTY ATM +/- 2 strikes. UNVERIFIED practitioner rule of thumb (advisor, 6 Oct 2026); disabled until live evidence, T-345.'
-  unit: lots
-  range: 100-50000
-  risk_class: TRADING_RULE
-  status: UNVALIDATED
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: rules.nifty_weekly_min_oi_lots
-  group: rules
-  source:
-    kind: yaml
-    file: mia/config/risk.yaml
-    path: option_quality.nifty_weekly.min_oi_lots
-  default: 5000
-  label: NIFTY weekly smallest open interest
-  meaning: 'Proposed minimum open interest in lots for NIFTY ATM +/- 2 strikes. UNVERIFIED practitioner rule of thumb (advisor, 6 Oct 2026); disabled until live evidence, T-345.'
-  unit: lots
-  range: 500-200000
-  risk_class: TRADING_RULE
-  status: UNVALIDATED
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: rules.nifty_weekly_max_spread_pct
-  group: rules
-  source:
-    kind: yaml
-    file: mia/config/risk.yaml
-    path: option_quality.nifty_weekly.max_spread_pct
-  default: 1.0
-  label: NIFTY weekly widest spread
-  meaning: 'Proposed maximum bid-ask spread as percent of premium for NIFTY weekly options. UNVERIFIED practitioner rule of thumb (advisor, 6 Oct 2026); disabled until live evidence, T-345.'
-  unit: percent
-  range: 0.2-3.0
-  risk_class: TRADING_RULE
-  status: UNVALIDATED
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.costs_futures
   group: rules
   source:
@@ -2120,22 +2056,6 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-1339 (22 Oct 2026, lead decision): 15 min = 3 x 5-minute bar, chosen after live PRESTIGE entries reached the owner 150-230 min after their bar. No exchange, SEBI or broker source defines it and no replay has calibrated it, so it is UNCALIBRATED.'
-- id: alerts.personal_enabled
-  group: alerts
-  source:
-    kind: env
-    name: PERSONAL_TRADES_ENABLED
-    service: tracker
-  default: 'true'
-  label: Personal trade alerts
-  meaning: Turns the personal-trade poller on or off (alerts about your own Kite positions).
-  unit: yes/no
-  range: true | false
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: alerts.personal_poll
   group: alerts
   source:
@@ -2195,23 +2115,6 @@ settings:
   decided_by: ARCHITECT
   note: 'Load and staleness trade-off; no primary source. Message format of Kite order updates: https://kite.trade/docs/connect/v3/websocket/ (retrieved 2026-10-24).'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant; needs a Tracker restart outside market hours.'
-- id: alerts.personal_plan_exit
-  group: alerts
-  source:
-    kind: env
-    name: PERSONAL_PLAN_EXIT_ALERTS
-    service: tracker
-  default: 'true'
-  label: Plan-exit alerts for your positions
-  meaning: 'T-400 (D-001): PLAN_EXIT_NEAR (action) time_stop.minutes_before the plan exit and PLAN_EXIT_REACHED (critical) at the plan exit while a leg is open; the Zerodha MIS square-off time is named for MIS positions only. STOP_NEAR is now one ATR of the setup timeframe from the underlying invalidation (the old percent-of-risk setting PERSONAL_STOP_NEAR_PCT_OF_RISK is removed).'
-  unit: yes/no
-  range: true | false
-  risk_class: SAFETY_LIMIT
-  status: NOT_APPLICABLE
-  enforcement: ADVISORY
-  enforcement_evidence: Raises alerts only (trade_tracker/personal_trades.py _time_check); never blocks or places anything.
-  decided_by: ARCHITECT
-  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: data.kite_gateway_reads
   group: data
   source:
@@ -2343,22 +2246,6 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-- id: data.insight_record
-  group: data
-  source:
-    kind: env
-    name: INSIGHT_RECORD
-    service: insight
-  default: 'on'
-  label: Insight recording
-  meaning: Whether the Kite-built Insight service records snapshots. Which provider serves each data family is chosen in the selector.
-  unit: on/off
-  range: on | off
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: USER
-  how_to_change: Settings page > Data source selector.
 - id: data.snapshot_days
   group: data
   source:
@@ -5396,13 +5283,10 @@ settings:
     file: mia/config/signal_engine.yaml
     path: reconcile
   default:
-    every_minutes: 30
-    sample: 20
     tolerance_pct: 0.05
     volume_tolerance_pct: 2.0
-    live_enabled: false
   label: Engine bar reconciliation
-  meaning: How often and how closely live bars are compared with Kite history. live_enabled (off by default) runs the 30-minute sample against Kite candles, read-only.
+  meaning: How closely the end-of-day bars are compared with Kite history (T-2122 deleted the never-enabled live sample).
   unit: block
   range: see keys
   risk_class: OPERATIONS
@@ -5680,31 +5564,6 @@ settings:
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: engine.candidate_filters
-  group: engine
-  source:
-    kind: yaml
-    file: mia/config/signal_engine.yaml
-    path: candidate_filters
-  default:
-    vwap_side:
-      enabled: false
-    pdh_pdl:
-      enabled: false
-      proximity_atr: 0.5
-    rvol:
-      enabled: false
-      min_ratio: 1.0
-  label: Optional candidate filters
-  meaning: 'Three optional extra conditions for the CE/PE signal (T-303), all off: price on the right side of VWAP; not within a distance of PDH (CE) / PDL (PE); time-of-day relative volume at least a minimum. An unknown input fails closed. Compare off/on in replay (python -m signal_engine.replay_report --filter-compare) before enabling any.'
-  unit: block
-  range: see keys
-  risk_class: TRADING_RULE
-  status: UNVALIDATED
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: Not part of your specification; offered from your draft. Nothing is enabled until replay and shadow evidence says so.
 - id: rules.picks_board
   group: rules
   source:
@@ -6480,7 +6339,6 @@ settings:
       label: ema44-v1
       keys:
       - signal_engine.yaml:rules
-      - signal_engine.yaml:candidate_filters
       - ideas.yaml:options.min_sessions_to_expiry
   label: Rule set of each strategy family (paper ledger)
   meaning: Which config values are each family's rules; their hash is the family's rule_version on every idea event, so a
@@ -7066,8 +6924,6 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/service_restart.py, class: OPERATIONS, names: ["REASON_MAX", "REASON_MIN", "WATCHDOG_STALE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/orchestrator/session.py, class: PROTOCOL, names: ["_OPENING_PHASE_RANGE"],
-     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: mia/orchestrator/session_outcomes.py, class: OPERATIONS, names: ["TAPE_CACHE_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/side_stores.py, class: OPERATIONS, names: ["EVIDENCE_ZLIB_LEVEL"],

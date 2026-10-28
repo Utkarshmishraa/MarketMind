@@ -188,6 +188,14 @@ entries:
     to_version: ema44-v1@744e9b76bd7a
     what: The signal router's contract floor is now declared as this family's rule (rule_sets.yaml adds ideas.yaml options.min_sessions_to_expiry) and changes from options.min_days_to_expiry 7 calendar days to 3 NSE trading sessions (options.choose_contract) - in the expiry week the router prices the current month on E-4 and E-3. Its signals, gates and exits are unchanged.
     why: The router names its contract with the intraday family's chooser, so the T-1610 floor applies to it; the value was read but not declared, so a change to it never started a new sample. The family is observe-only (SHADOW) and was not replayed here.
+  - family: INTRADAY_44EMA_PULLBACK
+    from_version: ema44-v1@744e9b76bd7a
+    to_version: ema44-v1@d31c0c5f2acc
+    date: "2026-10-28"
+    what: signal_engine.yaml candidate_filters (VWAP side, PDH/PDL proximity, relative volume; all three OFF since T-303) is deleted and leaves this family's rule set (rule_sets.yaml). No signal, gate or exit changes - the filters were never on.
+    why: Owner 28 Oct 2026 approved removing the blocks nothing used (flags trim audit item 5, docs/reviews/2026-10-28-flags-trim-audit.md); the declared rule set must match the config, so the version moves.
+    evidence: T-2122; signal_engine/tests/test_restart.py test_t2122_no_live_reconcile_sample
+    approval_ref: 'owner 28 Oct 2026: "Yes, remove 1-4" (T-2122)'
 
   # ---- research strategies (config/research_strategies.yaml), 15 Oct 2026 (T-776)
   - &research

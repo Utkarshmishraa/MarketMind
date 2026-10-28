@@ -3,7 +3,7 @@ check can verify them. Old behaviour: no such read, so these rows were UNVERIFIE
 from trade_tracker import api
 from trade_tracker.storage import TradeRepository
 
-NAMES = ("TRACKER_QUOTE_MAX_AGE_SECONDS", "PERSONAL_QUOTE_MAX_AGE_SECONDS", "PERSONAL_PLAN_EXIT_ALERTS")
+NAMES = ("TRACKER_QUOTE_MAX_AGE_SECONDS", "PERSONAL_QUOTE_MAX_AGE_SECONDS")
 
 
 def test_unset_environment_reports_the_code_defaults(monkeypatch):
@@ -12,17 +12,16 @@ def test_unset_environment_reports_the_code_defaults(monkeypatch):
     got = api.effective_settings()["settings"]
     assert got["alerts.tracker_quote_age"] == {"name": "TRACKER_QUOTE_MAX_AGE_SECONDS", "value": "60",
                                                "origin": "code default (not set)"}
-    assert got["alerts.personal_plan_exit"]["value"] == "true"
+    assert "alerts.personal_plan_exit" not in got   # T-2122: the never-set off switch is deleted
     assert got["alerts.personal_quote_age"]["value"] == "30"
 
 
 def test_environment_values_are_the_ones_acted_on(monkeypatch):
     monkeypatch.setenv("TRACKER_QUOTE_MAX_AGE_SECONDS", "90")
     monkeypatch.setenv("PERSONAL_QUOTE_MAX_AGE_SECONDS", "180")
-    monkeypatch.setenv("PERSONAL_PLAN_EXIT_ALERTS", "no")
     got = api.effective_settings()["settings"]
     assert got["alerts.tracker_quote_age"]["value"] == "90" and got["alerts.tracker_quote_age"]["origin"] == "environment"
-    assert got["alerts.personal_quote_age"]["value"] == "180" and got["alerts.personal_plan_exit"]["value"] == "false"
+    assert got["alerts.personal_quote_age"]["value"] == "180"
 
 
 def test_the_route_is_a_get(tmp_path):

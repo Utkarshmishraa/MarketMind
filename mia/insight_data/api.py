@@ -77,8 +77,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     recorder = Recorder(data, store)   # T-164 records Kite snapshots
     # Kite through this service is the one provider (owner 20 Oct); T-1166 removed the source selector
     sources = sources or KiteSource(data)
-    if record is None:
-        record = os.getenv("INSIGHT_RECORD", "on").strip().lower() != "off"
+    if record is None:   # T-2122: the never-set INSIGHT_RECORD off switch is deleted; tests pass record=False
+        record = True
 
     @asynccontextmanager
     async def lifespan(_app):
