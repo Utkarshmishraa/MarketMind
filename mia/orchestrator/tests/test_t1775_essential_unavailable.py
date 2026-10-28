@@ -56,10 +56,12 @@ def test_a_card_without_an_event_time_refuses_approval(app):  # noqa: F811
     assert any("event time missing" in line for line in shown["approval"]["never"])
 
 
-def test_a_quality_check_that_cannot_run_keeps_the_written_reason_override(app, monkeypatch):  # noqa: F811
+def test_a_quality_check_that_cannot_run_is_watch_only_and_never_approvable(app, monkeypatch):  # noqa: F811
+    """T-2127 (29 Oct): approval accepts only a TAKE card; the written-reason override path is retired, so a card whose
+    quality check cannot run is refused with or without a reason."""
     client, store, _ = app
     monkeypatch.setitem(risk_gate.CHECKS, "option_volume", _cannot_run)
     seed(store, "quality")
-    assert card(client, "quality")["approval"]["state"] == "OVERRIDE"
     assert approve(client, "quality").status_code == 409
-    assert approve(client, "quality", OVERRIDE).status_code == 200
+    refused = approve(client, "quality", OVERRIDE)
+    assert refused.status_code == 409 and "Watch only" in refused.text
