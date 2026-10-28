@@ -7139,6 +7139,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/ideas/barcache.py, class: MATH, names: ["INTERVAL_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
+  - {file: mia/orchestrator/ideas/card_risk.py, class: OPERATIONS, names: ["DAILY_REUSE_SECONDS", "INDICATORS_FRESH_SECONDS", "INDICATORS_STALE_SECONDS", "_REUSE_MAX"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/ideas/desk_snapshot.py, class: OPERATIONS, names: ["PUSH_COALESCE_SECONDS", "REFRESH_LEAD_SECONDS", "VIEWER_LEASE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/ideas/intraday_regime.py, class: PROTOCOL, names: ["TREND_DIRECTION"],

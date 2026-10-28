@@ -176,6 +176,19 @@ async def fetch_chain(symbol: str, expiry: str | None, client_factory=None) -> d
         chain = chain if isinstance(chain, dict) and chain.get("symbol") in (None, symbol) else None
         CACHE[key] = (clk.monotonic(), chain)   # a failure is cached too: Insight down costs one timeout per TTL
         return chain
+    if _BUILD_READ.get():
+        # T-1974 / T-2026 (live 28 Oct in session: GET /desk/watch 4.2 s; the NIFTY chain read waits up to 3 s once its
+        # 10 s TTL has run out): a Desk read (build_read) never waits for a chain it already holds. A chain past the TTL
+        # but younger than _ttl_stale() is answered as it is, while ONE background read (the shared flight) refreshes
+        # it; build_quote still judges it by the chain's own timestamp (IDEAS_QUOTE_MAX_AGE_SECONDS), so an old chain
+        # is NO_QUOTE, never fresh. No chain held, a failed read held, or an approval / worker read: as before (waits).
+        hit = CACHE.get(key)
+        age = clk.monotonic() - hit[0] if hit else None
+        if hit and hit[1] is not None and _ttl() <= age < _ttl_stale():
+            if key not in _INFLIGHT:
+                task = _INFLIGHT[key] = asyncio.ensure_future(load())
+                task.add_done_callback(lambda _t, k=key: _INFLIGHT.pop(k, None))
+            return hit[1]
     return await _shared(key, load)
 
 
