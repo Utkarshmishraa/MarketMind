@@ -73,7 +73,7 @@ param(
 . (Join-Path $PSScriptRoot 'Services.ps1')   # T-1495: the one service list, services.json
 # T-2123: the app project's services; the collector (services.json project feed) is its own project, never in this list
 $AllServices = Get-MmServices -Kind app
-$FeedServices = Get-MmServices -Kind feed
+$FeedServices = @(Get-MmServices -Kind feed)   # always an array: one service would splat letter by letter (29 Oct "no such service: n")
 $DevServices = @(Get-MmServices -Kind dev | Where-Object { $_ -in $AllServices })
 $feedNamed = @($Service | Where-Object { $_ -in $FeedServices })
 if ($feedNamed) { throw "T-2123: $($feedNamed -join ', ') is the collector (its own project): only scripts\mm.ps1 deploy collector <sha> changes it, off-market" }
