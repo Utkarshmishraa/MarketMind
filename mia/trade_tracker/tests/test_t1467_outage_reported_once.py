@@ -51,9 +51,7 @@ def test_t1467_positions_outage_warns_once_and_logs_recovery(tmp_path, caplog):
 def test_t1467_order_history_outage_warns_once_and_logs_recovery(tmp_path, caplog, monkeypatch):
     up = Down()
     repo, cfg, _ = make(tmp_path, up)
-    cfg.enabled = True
     recorder = order_history.OrderRecorder(repo, cfg)
-    recorder.enabled = True
     results = iter([httpx.ConnectError("refused"), httpx.ReadTimeout("slow"), httpx.ConnectError("refused"), None])
 
     async def poll_once(now=None):

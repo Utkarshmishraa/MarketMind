@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {mockShell} from './support/shell-fixtures';
 
 // T-1942 (owner 26 Oct session: "clicking outside an open modal/drawer must close it, Esc too"). FIXTURE page
 // /ui-fixture (no backend read), fixed clock, 1366x768, real clicks. One behaviour for every drawer (components/ui/Drawer,
@@ -17,6 +18,31 @@ async function open(page: Page) {
 }
 /** A click on the page beside the drawer, on nothing that opens anything (the page's own padding). */
 const clickOutside = (page: Page) => page.locator('#shell-content').click({position: {x: 4, y: 4}});
+
+for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080]]) {
+  test.describe(`T-2088 ${width}x${height}`, () => {
+    test.use({viewport: {width, height}, hasTouch: width === 384, isMobile: width === 384});
+    test('a retained card opener reopens after its toggle-close click', async ({page}) => {
+      await mockShell(page);
+      await page.clock.setFixedTime(new Date(AT));
+      await page.goto('/ui-fixture');
+      const opener = page.locator('[data-card="events"] .ui-card-title');
+      await expect(opener).toBeVisible();
+      const retained = await opener.elementHandle();
+      await opener.click();
+      await expect(page.locator(OPEN)).toHaveAttribute('data-drawer', 'card:events');
+      // The phone's drawer covers its opener. Dispatch only the deliberate toggle
+      // click through the same native DOM event path; reopening uses a real click.
+      await opener.dispatchEvent('click');
+      await expect(page.locator(OPEN)).toHaveCount(0);
+      expect(await opener.evaluate((node, saved) => node === saved, retained)).toBe(true);
+      await opener.click();
+      await expect(page.locator(OPEN)).toHaveAttribute('data-drawer', 'card:events');
+      await page.keyboard.press('Escape');
+      await expect(page.locator(OPEN)).toHaveCount(0);
+    });
+  });
+}
 
 test('T-1942 drawers: outside click and Esc close; inside clicks keep it; a click on another opener switches', async ({page}) => {
   await open(page);

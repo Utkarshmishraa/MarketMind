@@ -29,7 +29,7 @@ from orchestrator.config import trading_db_path  # noqa: E402  T-1251: the decis
 GROUPS = ("limits", "rules", "engine", "alerts", "data", "ops", "safety")
 # T-887: no 1R, daily budget, trades-per-day or opening-window tile (personal rules removed, T-882 / T-874)
 LABELS = {"capital_base": "Capital base", "last_entry": "Last entry time", "engine_mode": "Signal engine mode",
-          "risk_gate": "Risk gate", "backtest_gate": "Backtest gate", "trading_mode": "Trading mode"}
+          "risk_gate": "Risk gate", "backtest_gate": "Backtest gate"}
 
 
 def data_dir() -> Path:
@@ -130,7 +130,6 @@ def render(data: dict, only_changed: bool) -> str:
 # web app read-proxy paths (mia/web/lib/front-door-routes.json); T-1915: the Tracker's own effective settings
 LIVE_READS = {"version": "/mia-backend/orchestrator/version",
               "overview": "/mia-backend/orchestrator/api/orchestrator/settings-overview",
-              "status": "/mia-backend/orchestrator/api/orchestrator/status",
               "tracker": "/mia-backend/tracker/api/tracker/settings-effective"}
 HOST_FILE = "deploy/ops.conf"   # T-1915: read by the host scripts (freeze, restart budget), not by any container
 
@@ -153,8 +152,8 @@ def verify_policy(live: dict, source: dict, expect_sha: str | None = None) -> di
     """T-1151: compare the deployed EFFECTIVE policy with the repo source, read-only.
 
     Checked: every SAFETY_LIMIT setting (live value must equal its documented default, else DIFFERS with the live origin
-    as the reason), every removed personal limit (NOT_ENFORCED with a null default must still be null), the trading mode
-    the Orchestrator reports, and the running commit. A missing read or row is UNVERIFIED. ``ok`` is False on any
+    as the reason), every removed personal limit (NOT_ENFORCED with a null default must still be null) and the running
+    commit (T-2122: no trading mode exists any more). A missing read or row is UNVERIFIED. ``ok`` is False on any
     DIFFERS or UNVERIFIED (fail closed). Secrets are never read: the overview reports them as set / not set only."""
     rows: list[dict] = []
     live_rows = {r["id"]: r for r in (live.get("overview") or {}).get("settings") or []}
@@ -185,10 +184,6 @@ def verify_policy(live: dict, source: dict, expect_sha: str | None = None) -> di
         rows.append({"id": src["id"], "result": result, "unit": src.get("unit"), "where": src.get("where"),
                      "source_value": src.get("value"), "expected": expected, "live": got.get("value"),
                      "live_origin": got.get("origin"), "kind": "removed limit" if removed else "safety"})
-    mode = (live.get("status") or {}).get("mode")
-    mode_default = next((r.get("default") for r in source.get("settings") or [] if r["id"] == "rules.trading_mode"), None)
-    rows.append({"id": "status.mode", "result": "UNVERIFIED" if mode is None else "OK" if mode == mode_default else "DIFFERS",
-                 "expected": mode_default, "live": mode})
     commit = (live.get("version") or {}).get("commit")
     if commit is None:
         sha_result = "UNVERIFIED"

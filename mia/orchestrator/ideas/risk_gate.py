@@ -262,30 +262,6 @@ def _last_entry_time(subject, context, config, gate):
                   f"{word} at {at:%H:%M} IST {'before' if ok else 'after'} the {cutoff:%H:%M} last-entry cut-off")
 
 
-def _opening_window(subject, context, config, gate):
-    minutes = _num((config.get("session_rules") or {}).get("opening_session_no_trade_minutes"))
-    if minutes is None:
-        return _missing("opening_window", "session_rules.opening_session_no_trade_minutes")
-    when = _eval_time(subject, context, "opening_window")
-    if isinstance(when, dict):
-        return when
-    at, word = when
-    # T-873: the open is a session-schedule anchor ('CM_CAS.open', NSE circulars) resolved for the day (or 'HH:MM')
-    import market_schedule
-    try:
-        start = (market_schedule.resolve_time(gate.get("market_open_ist"), at.date(), context.get("schedule"))
-                 if gate.get("market_open_ist") else None)
-    except Exception:  # noqa: BLE001 - an unreadable value: the check cannot run (UNAVAILABLE, never PASS)
-        start = None
-    if start is None:
-        return _missing("opening_window", "idea_gate.market_open_ist")
-    opens = datetime.combine(at.date(), start, IST) + timedelta(minutes=minutes)
-    ok = at >= opens
-    return _check("opening_window", "PASS" if ok else "FAIL", at.strftime("%H:%M"), opens.strftime("%H:%M"), "IST",
-                  f"{word} at {at:%H:%M} IST {'after' if ok else 'inside'} the first {minutes:g} minutes "
-                  f"(no new entries before {opens:%H:%M})")
-
-
 def _market_session(subject, context, config, gate):
     """The exchange must be in its continuous session at the evaluation instant (a weekday that is not a holiday, a
     verified calendar year, inside the segment's continuous window). An unverified day is UNAVAILABLE."""
@@ -530,7 +506,7 @@ def _fo_ban(subject, context, config, gate):
 
 
 CHECKS = {"risk_reward": _risk_reward, "fo_ban": _fo_ban, "last_entry_time": _last_entry_time,
-          "opening_window": _opening_window, "market_session": _market_session, "expiry": _expiry,
+          "market_session": _market_session, "expiry": _expiry,
           "bid_ask_spread": _bid_ask_spread,
           "option_volume": _minimum("option_volume", "min_option_volume", "volume", "volume"),
           "option_oi": _minimum("option_oi", "min_option_oi", "oi", "open interest"),

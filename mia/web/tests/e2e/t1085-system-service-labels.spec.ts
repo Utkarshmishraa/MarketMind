@@ -20,7 +20,6 @@ test('T-1085 System names each service and explains pre-open degraded states fro
     if (url.pathname.endsWith('/health')) return route.fulfill({json: HEALTH});
     if (url.pathname.endsWith('/session/today')) return route.fulfill({json: {checked_at: '2026-10-22T08:29:00+05:30', checks: [
       {name: 'Services', status: 'FAIL', detail: 'platform degraded, orchestrator healthy, server healthy, insight degraded, tracker healthy'},
-      {name: 'Trading mode SHADOW', status: 'PASS', detail: 'Mode SHADOW'},
       {name: 'Session recorder', status: 'PASS', detail: 'Last write 1 s ago'},
       {name: 'AI analysis (AIAD)', status: 'PASS', detail: 'Available'},
     ]}});

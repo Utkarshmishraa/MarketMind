@@ -26,7 +26,7 @@ from typing import Any, Awaitable, Callable
 from orchestrator.session import MarketSession, MarketSessionEngine
 
 _log = logging.getLogger(__name__)
-_LIVE = {MarketSession.OPENING, MarketSession.ACTIVE, MarketSession.LATE_SESSION, MarketSession.CLOSING}
+_LIVE = {MarketSession.ACTIVE, MarketSession.LATE_SESSION, MarketSession.CLOSING}
 
 
 def _env_float(name: str, default: float) -> float:

@@ -37,7 +37,7 @@ import NiftyPlanCard from './NiftyPlanCard';
 const FAVOURITES = ['NIFTY 50', 'NIFTY BANK', 'NIFTY NEXT 50', 'NIFTY 100'];
 const INDEX_KEY = 'mia.dash.index';
 const LAST_CLOSE_KEY = 'mia.dash.last-close.v1';
-const PRE_PHASES = new Set(['EARLY', 'PREOPEN', 'OPENING']);
+const PRE_PHASES = new Set(['EARLY', 'PREOPEN']);
 const CLOSE_CACHE_PHASES = new Set(['POSTAUCTION', 'CLOSED']);
 const CLOSED_PHASES = new Set(['EARLY', 'CLOSED', 'POSTAUCTION', 'HOLIDAY', 'WEEKEND']);
 // the news the Dashboard reads: one day, the newest 20 (GET /api/news, hooks/useNews; its own one-minute cadence)
@@ -144,6 +144,7 @@ function MyDayDetail({yourDay}) {
   if (yourDay.private) return <div data-testid="dashboard-pnl-contract"><p className="ui-state" data-testid="owner-trades-private">{yourDay.sub}</p></div>;
   return <div data-testid="dashboard-pnl-contract">
     <p>Open trades (gross, before exit charges): {yourDay.openText ?? '—'}</p>
+    {yourDay.partsText ? <p data-testid="day-net-parts">{yourDay.partsText}</p> : null}
     {yourDay.contractItems?.length ? yourDay.contractItems.map((item, index) => <PnlContractFigures key={item.id || index} items={item} testid="pnl-contract" />)
       : <p className="ui-state">No closed legs today.</p>}
     <p className="ui-state">Trades in full: Trades › Today.</p>
@@ -242,7 +243,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
       body: <MorningBrief plan={view.plan} leaders={view.sectorLeaders} laggards={view.sectorLaggards} movers={view.briefMovers}
         source={view.dashboardSource} asOf={view.dashboardAsOf} stale={view.dashboardStale} loading={view.dashboardLoading} error={view.planError} />});
   } else if (view.showPre) {
-    cards.push({id: 'pre', title: phase.id === 'OPENING' ? 'The open' : 'Before you trade', body: <PreOpenBody phaseId={phase.id} gaps={view.gaps} />});
+    cards.push({id: 'pre', title: 'Before you trade', body: <PreOpenBody phaseId={phase.id} gaps={view.gaps} />});
   }
   // T-1448: the day's NIFTY plan in every phase (the brief leaves at the open, the 09:30 plan row lapses at 15:40). Its
   // own UNAVAILABLE states come from the service; a failed plan read is already the Levels to watch card's state line.

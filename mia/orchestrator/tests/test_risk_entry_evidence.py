@@ -14,7 +14,7 @@ def context():
         data_confidence="HIGH", provider_agreement=True,
         bid_ask_spread_pct=1, option_volume=1000, option_oi=1000,
         premium=100, entry_trigger_level=25000, current_price=25000,
-        vwap=24900, atr=50, is_opening_period=False, is_expiry_day=False,
+        vwap=24900, atr=50, is_expiry_day=False,
         minutes_to_close=180, now=datetime(2026, 10, 2, 6, tzinfo=timezone.utc))
 
 
@@ -79,9 +79,9 @@ def test_missing_lot_size_makes_volume_and_oi_unavailable():
     assert "OPTION_VOLUME_UNAVAILABLE" in blocks and "OPTION_OI_UNAVAILABLE" in blocks
 
 
-def test_risk_yaml_lot_limits_unchanged_and_nifty_weekly_is_disabled_by_default():
+def test_risk_yaml_lot_limits_unchanged_and_no_nifty_weekly_block():
     from orchestrator.ideas.risk_gate import load_config
     cfg, _ = load_config()
     oq = cfg["option_quality"]
     assert oq["min_option_volume"] == 100 and oq["min_option_oi"] == 250
-    assert oq["nifty_weekly"] == {"enabled": False, "min_volume_lots": 1000, "min_oi_lots": 5000, "max_spread_pct": 1.0}
+    assert "nifty_weekly" not in oq   # T-2122 (owner 28 Oct 2026): the never-read disabled block is deleted

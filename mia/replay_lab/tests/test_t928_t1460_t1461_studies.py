@@ -137,12 +137,3 @@ def test_load_reads_a_database_copy_into_timelines(tmp_path):
     assert row["entered"] and row["realised_r"] == -1.0 and rules.align_view_a(row) == "WITH"
     assert rules.align_view_b(row) == ("WITH", True)
 
-
-def test_t928_registry_row_records_the_owner_decision_as_a_convention_with_the_study():
-    registry = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "settings_registry.yaml")
-                              .read_text(encoding="utf-8"))
-    row = next(r for r in registry["settings"] if r["id"] == "limits.opening_phase")
-    assert row["default"] == 15 and row["enforcement"] == "ENFORCED"          # behaviour unchanged
-    assert row["status"] == "UNVALIDATED"                                      # no primary source: never VALIDATED
-    assert "convention" in row["label"].lower()
-    assert "Owner decision 24 Oct 2026" in row["meaning"] and "docs/designs/T-928-study.md" in row["meaning"]

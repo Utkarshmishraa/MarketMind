@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS index_snapshots (
     source TEXT NOT NULL, PRIMARY KEY (symbol, captured_at)
 );
 CREATE INDEX IF NOT EXISTS chain_snapshots_day ON chain_snapshots(symbol, captured_at);
+-- T-2130: the day counts of every symbol (day_counts, summary, prune) range over captured_at without a symbol
+CREATE INDEX IF NOT EXISTS index_snapshots_captured ON index_snapshots(captured_at);
 """
 # T-1415: the option guide's ATM-IV history (orchestrator option_guide.stored_atm_iv) finds each day's last snapshot
 # with a correlated MAX(captured_at) per (symbol, substr(captured_at, 1, 10)); without this index every snapshot row
@@ -50,6 +52,28 @@ CREATE INDEX IF NOT EXISTS chain_snapshots_day ON chain_snapshots(symbol, captur
 # expiry-key migration, which rebuilds chain_snapshots and would otherwise drop it with the old table.
 DAY_INDEX = ("CREATE INDEX IF NOT EXISTS chain_snapshots_symbol_day "
              "ON chain_snapshots(symbol, substr(captured_at, 1, 10), captured_at)")
+# T-2130: the all-symbol day reads (day_counts, summary, prune) need captured_at first; made after the migration too.
+CAPTURED_INDEX = "CREATE INDEX IF NOT EXISTS chain_snapshots_captured ON chain_snapshots(captured_at)"
+
+
+def day_range(day: str) -> tuple[str, str]:
+    """T-2130: half-open text bounds [lo, hi) of every captured_at that starts with ``day`` (an IST date): exactly the
+    rows ``captured_at LIKE 'day%'`` matched, but on the indexed column (SQLite never uses an index for that LIKE: the
+    column is not NOCASE). hi is ``day`` with its last character raised by one ('2026-10-29' -> '2026-10-2:'), the
+    first text after every string with that prefix."""
+    day = str(day)
+    if not day:
+        raise ValueError("day is required")
+    return day, day[:-1] + chr(ord(day[-1]) + 1)
+
+
+def _days_clause(column: str, days: list[str]) -> tuple[str, list[str]]:
+    """``(column in day 1 OR ...)`` inside the envelope [first lo, last hi), so the planner can range the index."""
+    bounds = [day_range(d) for d in days]
+    terms = " OR ".join(f"({column} >= ? AND {column} < ?)" for _ in bounds)
+    args = [v for pair in bounds for v in pair]
+    return (f"{column} >= ? AND {column} < ? AND ({terms})",
+            [min(lo for lo, _ in bounds), max(hi for _, hi in bounds), *args])
 
 
 def keep_days() -> int:
@@ -77,6 +101,7 @@ class SnapshotStore:
         conn.executescript(SCHEMA)
         self._migrate_expiry_key(conn)
         conn.execute(DAY_INDEX)
+        conn.execute(CAPTURED_INDEX)
         conn.execute("PRAGMA foreign_keys=ON")
         # Additive upgrade; serialize concurrent first connections and preserve
         # legacy rows as unknown rather than reconstructing quote identities.
@@ -231,11 +256,12 @@ class SnapshotStore:
                     kept[day] = reason
                     continue
             # Only the part of the day before the cutoff: a day straddling the cutoff loses nothing newer.
+            lo, hi = day_range(day)
             with self.connect() as conn:
-                n = conn.execute("DELETE FROM chain_snapshots WHERE captured_at LIKE ? AND captured_at < ?",
-                                 (f"{day}%", cutoff)).rowcount
-                conn.execute("DELETE FROM index_snapshots WHERE captured_at LIKE ? AND captured_at < ?",
-                             (f"{day}%", cutoff))
+                n = conn.execute("DELETE FROM chain_snapshots WHERE captured_at >= ? AND captured_at < ? AND captured_at < ?",
+                                 (lo, hi, cutoff)).rowcount
+                conn.execute("DELETE FROM index_snapshots WHERE captured_at >= ? AND captured_at < ? AND captured_at < ?",
+                             (lo, hi, cutoff))
             deleted += n
             pruned.append(day)
         if days:
@@ -250,12 +276,16 @@ class SnapshotStore:
 
     def day_counts(self, day: str) -> dict:
         """Row counts for one IST day: snapshots and rows per symbol, index rows."""
+        bounds = day_range(day)
         with self.connect() as conn:
-            snaps = conn.execute("SELECT symbol, COUNT(*) FROM chain_snapshots WHERE captured_at LIKE ? GROUP BY symbol",
-                                 (f"{day}%",)).fetchall()
-            rows = conn.execute("SELECT s.symbol, COUNT(*) FROM chain_rows r JOIN chain_snapshots s ON s.id = r.snapshot_id "
-                                "WHERE s.captured_at LIKE ? GROUP BY s.symbol", (f"{day}%",)).fetchall()
-            idx = conn.execute("SELECT COUNT(*) FROM index_snapshots WHERE captured_at LIKE ?", (f"{day}%",)).fetchone()[0]
+            snaps = conn.execute("SELECT symbol, COUNT(*) FROM chain_snapshots WHERE captured_at >= ? AND captured_at < ?"
+                                 " GROUP BY symbol", bounds).fetchall()
+            # the day's snapshots first (CROSS JOIN keeps that order; +symbol stops the planner walking the whole
+            # (symbol, captured_at) index to skip the GROUP BY sort), then each one's rows by primary key
+            rows = conn.execute("SELECT s.symbol, COUNT(*) FROM chain_snapshots s CROSS JOIN chain_rows r ON s.id = r.snapshot_id "
+                                "WHERE s.captured_at >= ? AND s.captured_at < ? GROUP BY +s.symbol", bounds).fetchall()
+            idx = conn.execute("SELECT COUNT(*) FROM index_snapshots WHERE captured_at >= ? AND captured_at < ?",
+                               bounds).fetchone()[0]
         return {"chain_snapshots": dict(snaps), "chain_rows": dict(rows), "index_snapshots": idx}
 
     def timeline(self, symbol: str, day: str, expiry: str | None = None) -> list[dict]:
@@ -265,10 +295,11 @@ class SnapshotStore:
         day, so each minute had a front-expiry and a next-expiry point: the Options OI timeline zigzagged between the two
         totals (drawn as a flat block with spikes). `expiry` is the chain the page shows; without it the day's front
         (earliest recorded) expiry is used, like the other default analytics."""
+        lo, hi = day_range(day)
         with self.connect() as conn:
             if expiry is None:
-                row = conn.execute("SELECT MIN(expiry) FROM chain_snapshots WHERE symbol = ? AND captured_at LIKE ?",
-                                   (symbol.upper(), f"{day}%")).fetchone()
+                row = conn.execute("SELECT MIN(expiry) FROM chain_snapshots WHERE symbol = ? AND captured_at >= ?"
+                                   " AND captured_at < ?", (symbol.upper(), lo, hi)).fetchone()
                 expiry = row[0] if row else None
             if expiry is None:
                 return []
@@ -276,8 +307,8 @@ class SnapshotStore:
                 "SELECT s.captured_at, s.spot, s.total_ce_oi, s.total_pe_oi, s.pcr, "
                 "SUM(CASE WHEN r.side='CE' THEN r.oi_change END), SUM(CASE WHEN r.side='PE' THEN r.oi_change END) "
                 "FROM chain_snapshots s LEFT JOIN chain_rows r ON r.snapshot_id = s.id "
-                "WHERE s.symbol = ? AND s.captured_at LIKE ? AND s.expiry = ? GROUP BY s.id ORDER BY s.captured_at",
-                (symbol.upper(), f"{day}%", str(expiry))).fetchall()
+                "WHERE s.symbol = ? AND s.captured_at >= ? AND s.captured_at < ? AND s.expiry = ? GROUP BY s.id"
+                " ORDER BY s.captured_at", (symbol.upper(), lo, hi, str(expiry))).fetchall()
         out = []
         for at, spot, ce, pe, pcr, ce_chg, pe_chg in rows:
             out.append({"time": at[11:16], "timestamp": at, "expiry": str(expiry), "spot": spot, "ce_oi": ce, "pe_oi": pe,
@@ -293,22 +324,31 @@ class SnapshotStore:
                 "SELECT DISTINCT substr(captured_at, 1, 10) FROM chain_snapshots WHERE symbol = ? ORDER BY 1 DESC LIMIT ?",
                 (symbol.upper(), limit))]
 
-    def chain_version(self, symbol: str) -> tuple:
-        """(newest snapshot id, snapshot count) for the symbol: changes whenever a snapshot is recorded or pruned
-        (T-1660: the closed-market signal cache's key; one indexed read)."""
+    def chain_versions(self, symbols) -> dict[str, tuple]:
+        """{symbol: (newest snapshot id, snapshot count)}: changes whenever a snapshot of the symbol is recorded or pruned
+        (T-1660: the signal model cache's key). T-1973: every symbol of a read in ONE query on one connection (the
+        atm-signals read asks four; one connection each cost more than the read itself)."""
+        wanted = [str(s).upper() for s in symbols]
+        out = {s: (None, 0) for s in wanted}
+        if not wanted:
+            return out
+        marks = ",".join("?" for _ in wanted)
         with self.connect() as conn:
-            row = conn.execute("SELECT max(id), count(*) FROM chain_snapshots WHERE symbol = ?", (symbol.upper(),)).fetchone()
-        return (row[0], row[1]) if row else (None, 0)
+            for symbol, newest, count in conn.execute(
+                    f"SELECT symbol, max(id), count(*) FROM chain_snapshots WHERE symbol IN ({marks}) GROUP BY symbol",
+                    wanted):
+                out[symbol] = (newest, count)
+        return out
 
     def chain_headers(self, symbol: str, days: list[str]) -> list[dict]:
         """Snapshot headers (no rows) for the given IST days, oldest first."""
         if not days:
             return []
-        marks = " OR ".join("captured_at LIKE ?" for _ in days)
+        clause, args = _days_clause("captured_at", days)
         with self.connect() as conn:
             rows = conn.execute(
                 "SELECT id, captured_at, spot, atm, expiry, source FROM chain_snapshots "
-                f"WHERE symbol = ? AND ({marks}) ORDER BY captured_at", (symbol.upper(), *[f"{d}%" for d in days])).fetchall()
+                f"WHERE symbol = ? AND {clause} ORDER BY captured_at", (symbol.upper(), *args)).fetchall()
         return [{"id": i, "at": at, "spot": spot, "atm": atm, "expiry": exp, "source": src} for i, at, spot, atm, exp, src in rows]
 
     def chain_rows(self, symbol: str, ids: list[int] | None = None, days: list[str] | None = None,
@@ -322,8 +362,9 @@ class SnapshotStore:
             where.append(f"s.id IN ({','.join('?' * len(ids))})")
             args += list(ids)
         if days:
-            where.append("(" + " OR ".join("s.captured_at LIKE ?" for _ in days) + ")")
-            args += [f"{d}%" for d in days]
+            clause, day_args = _days_clause("s.captured_at", days)
+            where.append(clause)
+            args += day_args
         if expiry:
             where.append("s.expiry = ?")
             args.append(expiry)
@@ -343,7 +384,7 @@ class SnapshotStore:
     def summary(self, day: str) -> dict:
         with self.connect() as conn:
             rows = conn.execute("SELECT symbol, COUNT(*), MIN(captured_at), MAX(captured_at) FROM chain_snapshots "
-                                "WHERE captured_at LIKE ? GROUP BY symbol", (f"{day}%",)).fetchall()
+                                "WHERE captured_at >= ? AND captured_at < ? GROUP BY symbol", day_range(day)).fetchall()
         return {"date": day, "keep_days": keep_days(), "path": str(self.path),
                 "symbols": {s: {"snapshots": n, "first": a, "last": b} for s, n, a, b in rows}}
 

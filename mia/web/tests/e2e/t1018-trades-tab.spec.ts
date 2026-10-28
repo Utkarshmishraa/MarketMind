@@ -91,7 +91,7 @@ async function mockBackends(page: Page, status: Status = 'calm') {
   await page.route('**/broker/kite/status*', route => route.fulfill(json(warn ? {connected: false, hasCredentials: true, tokenExpired: true} : {connected: true, hasCredentials: true})));
   await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill(json({indices: [{symbol: 'NIFTY', timestamp: new Date(NOW.getTime() - 3000).toISOString()}]})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/settings-overview*', route => route.fulfill(json({settings: [
-    {id: 'rules.trading_mode', value: 'SHADOW', display: 'SHADOW'}]})));
+    {id: 'engine.mode', value: 'observe', display: 'observe'}]})));
 }
 
 async function open(page: Page, width: number, height: number, path = '/personal-trades', status: Status = 'calm') {
@@ -103,8 +103,9 @@ async function open(page: Page, width: number, height: number, path = '/personal
 }
 
 // T-1394 port (spec 6.3): Performance is a view of Trades › History (header tab History, then the "Performance" view
-// button); the realised node is the KPI "Net today" of the strip. Kept: switching views keeps the page box, the same KPI
-// node at the same place, no sideways scroll, and switching back shows the selected trade's cards again.
+// button); the realised node is the KPI "Net today" of the strip. Kept: switching views keeps the shell viewport,
+// desktop canvas and the same KPI node/figure at the same place. Phone content grows naturally (T-2086); its final
+// cards stay reachable through the page scroller. No sideways scroll; switching back restores the selected trade cards.
 for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
   test(`T-1018 FUNCTIONAL and UX: stable tab geometry and realised node at ${width}`, async ({page}) => {
     await open(page, width, height, '/personal-trades?tab=history');
@@ -114,6 +115,9 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
     await expect(realised.locator('.ui-kpi-value')).not.toHaveText('…');
     const original = await realised.elementHandle();
     const before = await root.boundingBox();
+    const shell = page.locator('#shell-content');
+    const shellBefore = await shell.boundingBox();
+    const netBefore = await realised.locator('.ui-kpi-value').innerText();
     // the KPI's box relative to the page root: on a phone the shell's content box scrolls to reach the view buttons under
     // the list column, so viewport coordinates move with that scroll; its place in the page must not
     const pageBox = () => realised.evaluate(el => { const r = el.getBoundingClientRect(), o = el.closest('[data-testid="pt-page"]')!.getBoundingClientRect();
@@ -127,15 +131,31 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
     expect(await realised.evaluate((node, old) => node === old, original)).toBe(true);
     const after = await root.boundingBox();
     expect(after!.width).toBeCloseTo(before!.width, 0);
-    expect(after!.height).toBeCloseTo(before!.height, 0);
+    // Desktop keeps its bounded canvas; phone views have different natural content heights.
+    if (width >= 780) expect(after!.height).toBeCloseTo(before!.height, 0);
+    const shellAfter = await shell.boundingBox();
+    for (const dimension of ['x', 'y', 'width', 'height'] as const) {
+      expect(shellAfter![dimension], `the shell viewport keeps its ${dimension} across views`).toBeCloseTo(shellBefore![dimension], 0);
+    }
+    await expect(realised.locator('.ui-kpi-value')).toHaveText(netBefore);
     expect(after!.x).toBeCloseTo(before!.x, 0);
     // on a phone the content scrolls to reach the view buttons, so only the place across and the size must stay
     const stripAfter = await pageBox();
     expect(width < 780 ? {...stripAfter, y: 0} : stripAfter).toEqual(width < 780 ? {...stripBefore, y: 0} : stripBefore);
     await expect(views.getByRole('button', {name: 'Selected trade', exact: true})).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (width < 780) {
+      await shell.evaluate(n => { n.scrollTop = n.scrollHeight; });
+      await expect(root.getByTestId('trades-day-review'), 'the final Performance review card is reachable by scrolling the page').toBeInViewport();
+      expect(await shell.evaluate(n => n.scrollWidth <= n.clientWidth)).toBe(true);
+    }
     await views.getByRole('button', {name: 'Selected trade', exact: true}).click();
     await expect(root.locator('.ui-grid')).toBeVisible();
+    await expect(realised.locator('.ui-kpi-value')).toHaveText(netBefore);
+    if (width < 780) {
+      await shell.evaluate(n => { n.scrollTop = n.scrollHeight; });
+      await expect(root.locator('.ui-grid .ui-card').last(), 'the last selected-trade card remains reachable after returning').toBeInViewport();
+    }
     expect(await realised.evaluate((node, old) => node === old, original)).toBe(true);
   });
 }

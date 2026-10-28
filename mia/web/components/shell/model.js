@@ -5,13 +5,13 @@ import {ageSeconds, ageText, istClock as formatIstClock, timestampAge} from '@/l
 //     ideas.yaml) -- to print the boundaries and to split phases the server reports as one (auction vs after-auction,
 //     early vs overnight);
 //   - the browser clock -- for the countdown and the IST clock only.
-// The review's must-fix 1 phase model: EARLY · PRE-OPEN · OPENING (quiet) · IN SESSION · [LAST HOUR] · AUCTION ·
+// The review's must-fix 1 phase model: EARLY · PRE-OPEN · IN SESSION · [LAST HOUR] · AUCTION ·
 // AFTER AUCTION · CLOSED · HOLIDAY · NO CALENDAR (id UNVERIFIED). A failure reads NO CALENDAR, never "open" (T-1728:
 // the chip says it in words; the id stays UNVERIFIED for the code).
 import {dayLabel, hm, hmText, istNow, nearestSession, phaseAt} from '../dashboard/schedule';
 import {KITE_TOKEN} from '@/lib/kite-token';
 
-const TONE = {EARLY: 'decide', PREOPEN: 'decide', OPENING: 'action', SESSION: 'ok', LASTHOUR: 'action', AUCTION: 'action',
+const TONE = {EARLY: 'decide', PREOPEN: 'decide', SESSION: 'ok', LASTHOUR: 'action', AUCTION: 'action',
   POSTAUCTION: 'action', CLOSED: 'info', HOLIDAY: 'info', UNVERIFIED: 'critical'};
 
 const KITE_EXPIRY_MIN = hm(KITE_TOKEN.expiresAt);
@@ -55,7 +55,6 @@ export function shellPhase({server, config, now}) {
   }
   const session = String(server.session || '');
   if (session === 'PRE_MARKET') return out('PREOPEN');
-  if (session === 'OPENING') return out('OPENING');
   if (session === 'ACTIVE' || session === 'LATE_SESSION' || session === 'CLOSING') {
     const lh = lastHourStart(config);
     return out(lh !== null && minutes !== null && minutes >= lh ? 'LASTHOUR' : 'SESSION');
@@ -80,8 +79,6 @@ function phaseText(id, {t = {}, date, minutes, next, weekend, overnight, afterCl
     case 'PREOPEN':
       return 'PRE-OPEN' + (t.foPreopen ? ` · F&O pre-open ${at(t.foPreopen[0])}–${at(t.foPreopen[1])}` : '')
         + (t.open !== null && t.open !== undefined ? ` · opens ${at(t.open)}` : '');
-    case 'OPENING':
-      return 'OPENING (quiet)' + (t.openingEnd !== null && t.openingEnd !== undefined ? ` · no new entries until ${at(t.openingEnd)}` : '');
     case 'SESSION':
     case 'LASTHOUR': {
       const head = id === 'LASTHOUR' ? `LAST HOUR from ${at(lastHourStart(config))}` : 'IN SESSION';
@@ -183,31 +180,9 @@ export function kiteView({kite, machine, phase, stamps, staleSeconds, now}) {
   return {text: 'Kite not logged in · log in on the live PC', short: 'Kite not logged in', tone: 'action', kind: 'none'};
 }
 
-/** One mode pill for a reported trading mode. "no orders" is a fixed fact of the system. */
-function modePill(mode) {
-  // T-607: the one-row header shows the short form. T-1183: nothing is forwarded, so the pill names no forwarding.
-  const modeText = mode || 'Mode not reported';
-  return {text: `${modeText} · no orders`, short: modeText, phone: modeText, tone: mode === 'SHADOW' ? 'info' : 'action', mode};
-}
-
-/**
- * T-1291: the trading mode as the readiness read reports it. GET /session/today is already polled by the shell on every
- * page (once a minute); the server's "Trading mode SHADOW" check carries the Orchestrator's own mode as "Mode <MODE>"
- * (mia/server session_controller). Copied, never inferred: null when the check or its mode is missing or unknown.
- */
-export function readinessMode(today) {
-  const check = (Array.isArray(today?.checks) ? today.checks : []).find((c) => /^trading mode\b/i.test(String(c?.name || '')));
-  const match = /^Mode\s+([A-Z_]+)$/i.exec(String(check?.detail || '').trim());
-  const mode = match ? match[1].toUpperCase() : null;
-  return mode && mode !== 'UNKNOWN' ? mode : null;
-}
-
-/** T-1291 / T-1283: the mode pill of every page, from the readiness read (the one source of the mode in the shell). */
-export function readinessModeView(today) {
-  if (today === undefined) return {text: 'mode …', tone: 'info'};
-  const mode = readinessMode(today);
-  return mode ? modePill(mode) : {text: 'mode not known', tone: 'info'};
-}
+/** T-2122 (owner 28 Oct 2026): the SHADOW / PAPER / ALERT trading mode is deleted. The chip says the one fixed fact,
+ *  true by construction (no order code; Kite read-only allowlist); nothing is read for it. */
+export const NO_ORDERS_CHIP = Object.freeze({text: 'No orders', full: 'Decision support only: MarketMind never places orders.', tone: 'info'});
 
 /** T-607: the phase pill's short form for the one-row header (the head of the label, e.g. "IN SESSION", "NO CALENDAR"). */
 export const phaseShort = (phase) => String(phase?.label || '').split(' · ')[0];

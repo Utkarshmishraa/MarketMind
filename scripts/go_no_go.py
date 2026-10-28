@@ -105,7 +105,7 @@ class Env:
             ids = wd._docker("ps", "-aq", "--filter", f"label=com.docker.compose.project={wd.PROJECT}", timeout=30)
             if ids.returncode != 0:
                 return None
-            return wd.containers(wd.inspect_project())
+            return wd.containers(wd.inspect_project())   # T-2123: both projects (app and the collector's feed)
         except Exception:  # noqa: BLE001 - Docker not running / not installed: fail closed in the caller
             return None
 
@@ -379,15 +379,14 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
     # 10. Orchestrator in Live mode
     code, tm = env.http(f"{ORCH}/api/orchestrator/test-mode", 8)
     code2, st = env.http(f"{ORCH}/api/orchestrator/status", 8)
-    mode = _get(st, "mode")
     if code == 200 and isinstance(tm, dict) and not tm.get("active") and code2 == 200:
-        add("Orchestrator mode", PASS, f"LIVE data, trading mode {mode}")
+        add("Orchestrator mode", PASS, "LIVE data")
     elif (code == 200 and isinstance(tm, dict) and tm.get("active") and code2 == 200
           and tm.get("market_session") in ("CLOSED", "POST_MARKET", "HOLIDAY")):
         # replay_lab/settings.yaml ships test_mode.enabled with allow_during_market_hours false: the Orchestrator
         # turns replay off by itself from 09:00 IST (orchestrator/test_mode.py), so a closed-market read is expected.
         add("Orchestrator mode", PASS, f"replay mode is on while the market is {tm.get('market_session')}; it switches itself off "
-            f"from 09:00 IST (trading mode {mode}). Re-check after 09:00: it must read LIVE")
+            "from 09:00 IST. Re-check after 09:00: it must read LIVE")
     else:
         add("Orchestrator mode", FAIL, "TEST/REPLAY mode is active" if _get(tm, "active") else f"mode unreadable (HTTP {code}/{code2})",
             "switch off test mode in replay_lab/settings.yaml (after the close), then restart")

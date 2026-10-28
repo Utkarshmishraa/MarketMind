@@ -9,13 +9,14 @@
 // Phone (< 780 px, read-only): a bottom bar "ALERTS n · Open n · risk" that opens the list as a sheet.
 import Link from 'next/link';
 import {timestampAge} from '@/lib/ist-format';
-import {memo, useCallback, useMemo, useRef, useState} from 'react';
+import {lazy, memo, Suspense, useCallback, useMemo, useRef, useState} from 'react';
 import {sameData} from '@/lib/ui-core/same-data.js';
 import {alertBox, checkedView} from './alert-box';
 import {ACKED_KEY, activeSnoozes, alertsPollMs, canAcknowledge, canDismiss, canSnooze, clearAllPlan, readDaySet,
   snoozeChoices} from './model';
 import {useShellSession} from '@/lib/shell-session';
 import {useMonitorFeed} from './monitor-feed';
+import {restartOffer} from './service-alerts';
 import {alertsHref, ALERT_FOCUS_EVENT} from './alert-count';
 import {useSoundToggle} from './sound-toggle';
 import fx from './fx';
@@ -44,6 +45,24 @@ export function SoundButton() {
   );
 }
 
+// T-2126: the owner's Restart button inside a service alert: System's own restart help (T-1519: why, cost, command, a
+// confirmed request the host watchdog decides), loaded only when opened. Never offered for the collector in session.
+const RestartHelp = lazy(() => import('../system/ServiceRestart').then((m) => ({default: m.RestartHelp})));
+export function ServiceRestartControl({service, readOnly}) {
+  const session = useShellSession();
+  const [open, setOpen] = useState(false);
+  const name = restartOffer(service, {readOnly, session});
+  if (!name) return null;
+  return (
+    <div data-testid="alert-service-restart">
+      <button type="button" className={`${styles.btn} ui-plain`} data-control="restart" aria-expanded={open}
+        onClick={() => setOpen((x) => !x)} title="Why it is down, what a restart costs, the command, and Restart">
+        Restart {service.label || name}…</button>
+      {open ? <Suspense fallback={<p className={styles.line}>Loading the restart help…</p>}><RestartHelp name={name} /></Suspense> : null}
+    </div>
+  );
+}
+
 function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, choices = []}) {
   const focus = () => { try { window.dispatchEvent(new CustomEvent(ALERT_FOCUS_EVENT, {detail: {id: item.focus || item.id}})); } catch { /* the link still opens the Desk */ } };
   // T-2037: Snooze (never on a CRITICAL alert) and Dismiss (never on a CRITICAL alert of a position: Seen only)
@@ -54,6 +73,8 @@ function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, choices = [
       <div className={styles.itemHead}><b>{item.word}</b><span title={item.at ? timestampAge(item.at, now).title || undefined : undefined}>{item.at ? `${hm(item.at)} · ${ago(item.at, now)}` : ''}</span></div>
       {item.contract ? <div className={styles.contract}>{item.quick ? <ContractLink contract={item.quick} data-testid="alert-quick-view">{item.contract}</ContractLink> : item.contract}</div> : null}
       <div className={styles.line}>{item.line}</div>
+      {item.what ? <div className={styles.line} data-testid="alert-service-what">{item.what}</div> : null}
+      {item.service ? <ServiceRestartControl service={item.service} readOnly={readOnly} /> : null}
       {item.snoozedUntil ? <div className={styles.line} data-testid="alert-snoozed-until">Snoozed until {hm(item.snoozedUntil)} IST</div> : null}
       <div className={styles.actions}>
         {item.desk ? <Link href={alertsHref(item.focus || item.id)} prefetch={false} onClick={focus} className={styles.btn}>Open on Desk</Link> : <span />}

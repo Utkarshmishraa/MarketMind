@@ -49,6 +49,16 @@ def set_mode(monkeypatch, mode: str, **over):
     return risk
 
 
+def committed_gate_mode(monkeypatch, mode: str = "shadow"):
+    """The committed risk.yaml with only backtest_gate.mode changed, for tests of OTHER rules that save entry cards
+    without a gate cache: in the committed enforce_negative such a card has no figure and is held (T-2077)."""
+    configured, version = risk_gate.load_config()
+    risk = copy.deepcopy(configured)
+    risk["backtest_gate"]["mode"] = mode
+    monkeypatch.setattr(risk_gate, "load_config", lambda *_a, **_k: (risk, version))
+    return risk
+
+
 def rows(path: Path, table: str, drop: tuple[str, ...] = ()) -> list[dict]:
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
@@ -72,13 +82,13 @@ def without_gate(text: str) -> dict:
 
 def test_committed_config_is_enforce_negative_and_keeps_the_enforce_settings_ready():
     """T-1357 (owner, 22 Oct 2026; replaces the T-775 shadow of 15 Oct for negative families only): enforce_negative
-    holds, approvable with a written reason; the index plan and the pipeline release gate stay as in shadow."""
+    holds, approvable with a written reason; the index plan stays as in shadow."""
     from orchestrator.tests.test_backtest_gate import RISK
     gate = RISK["backtest_gate"]
     assert gate["mode"] == "enforce_negative" and gate["allow_override"] is True and gate["index_plan"] == "info_only"
     assert backtest_gate.enforce_mode() is True
     assert backtest_gate.index_plan_policy() is None          # info_only exists only in enforce
-    assert backtest_gate.pipeline_release_gate() is None     # the release gate exists only in enforce
+    assert not hasattr(backtest_gate, "pipeline_release_gate")   # T-2122: the NIFTY ALERT release gate is deleted
 
 
 def test_gate_config_version_is_unchanged_by_routing_policy(tmp_path):
@@ -172,18 +182,6 @@ def test_shadow_budget_and_silencing_ignore_the_gate():
     silence_duplicate_options(plain)
     silence_duplicate_options(explicit, set())
     assert [sorted(i.silent_events) for i in plain] == [sorted(i.silent_events) for i in explicit]
-
-
-def test_explicit_shadow_release_gates_unchanged(tmp_path, monkeypatch):
-    set_mode(monkeypatch, "shadow")
-    from orchestrator.release import release_status
-    from orchestrator.storage import Repository
-    repo = Repository(tmp_path / "t.db")
-    repo.initialize()
-    result = release_status(make_settings(tmp_path / "t.db"), repo)
-    assert [g["code"] for g in result["gates"]] == ["STRATEGY_VALIDATION_REPORT_MISSING", "LIVE_PROVIDER_AGREEMENT",
-                                                    "COMPLETE_APPROVED_PLAN", "IMMUTABLE_TRIGGER_CANDLES",
-                                                    "EXCHANGE_CALENDAR"]
 
 
 def plan_service(store):
@@ -294,13 +292,12 @@ def test_enforce_approve_is_refused_and_override_is_a_config_key(tmp_path, gate_
         assert refused.status_code == 409 and "allow_override is false" in refused.json()["detail"]
         assert client.post(f"/api/orchestrator/inbox/{held['event_id']}/reject", json={}).status_code == 409
         set_mode(monkeypatch, "enforce", allow_override=True)
-        short = client.post(f"/api/orchestrator/inbox/{held['event_id']}/approve", json={"override_reason": "x"})
-        assert short.status_code == 409 and "override reason" in short.json()["detail"]
-        ok = client.post(f"/api/orchestrator/inbox/{held['event_id']}/approve",
-                         json={"override_reason": "SIMULATED: user accepts the unproven family"})
-        assert ok.status_code == 200 and ok.json()["status"] == "APPROVED"
-        assert "OVERRIDE of" in ok.json()["decision_note"]   # the risk gate may prepend its own BLOCK override
-        assert "forward_status" not in ok.json()   # T-1183: no forwarder
+        # T-2127: a held card is a WATCH row (desk_action.py); no written reason releases it, allow_override or not
+        for reason in ("x", "SIMULATED: user accepts the unproven family"):
+            refused = client.post(f"/api/orchestrator/inbox/{held['event_id']}/approve", json={"override_reason": reason})
+            assert refused.status_code == 409, refused.text
+            assert "Watch only - do not trade: Backtest held it" in refused.json()["detail"]
+        assert store.inbox.get(held["event_id"])["status"] == "HELD_BACKTEST"
 
 
 def test_enforce_budget_skips_held_ideas(tmp_path, gate_root, monkeypatch):
@@ -375,27 +372,6 @@ def test_enforce_index_plan_is_information_only_and_idempotent(tmp_path, stub_pl
     set_mode(monkeypatch, "enforce")
     asyncio.run(plan_service(other)._post_index_plan(None, opening, date(2026, 10, 1), {"staged": {}}, []))
     assert other.inbox.get("INDEX_PLAN:NIFTY:2026-10-01")["status"] == "PENDING_APPROVAL"
-
-
-def test_enforce_release_gate_needs_a_pipeline_certification(tmp_path, gate_root, monkeypatch):
-    from orchestrator.release import release_status
-    from orchestrator.storage import Repository
-    repo = Repository(tmp_path / "t.db")
-    repo.initialize()
-    settings = make_settings(tmp_path / "t.db")
-    set_mode(monkeypatch, "enforce")
-    gate = [g for g in release_status(settings, repo)["gates"] if g["code"] == "BACKTEST_GATE"]
-    assert gate and gate[0]["passed"] is False
-    gate_root["store"].record_certification({"family": backtest_gate.PIPELINE_FAMILY, "side": "CE",
-                                             "market_regime": "TREND_UP|NORMAL_VOL", "layer": "PIPELINE|5minute",
-                                             "config_version": gate_root["version"], "verdict": "CERTIFIED",
-                                             "evaluated_at": "2026-09-30T14:00:00+00:00"})
-    # T-1152: certified but not owner-approved still fails the release gate
-    assert backtest_gate.pipeline_release_gate(None, {"decision": "ALERT_CE"})["passed"] is False
-    gate_root["store"].record_approval(backtest_gate.PIPELINE_FAMILY, "CE", "TREND_UP|NORMAL_VOL", "PIPELINE|5minute",
-                                       gate_root["version"], "SIMULATED-OWNER-OK")
-    assert backtest_gate.pipeline_release_gate(None, {"decision": "ALERT_CE"})["passed"] is True
-    assert backtest_gate.pipeline_release_gate(None, {"decision": "ALERT_PE"})["passed"] is False
 
 
 def test_no_order_calls_in_the_changed_files():

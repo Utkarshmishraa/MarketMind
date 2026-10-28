@@ -78,7 +78,6 @@ class Settings:
     insight_data_url: str = "http://127.0.0.1:8004"
     config_dir: Path = Path("config")
     trade_tracker_url: str | None = None
-    trading_mode: str = "SHADOW"         # SHADOW | PAPER | ALERT
     candle_history_minutes: int = 200
     candle_refresh_interval_seconds: int = 60
     # Phase 5: AI explanation (local Ollama only — never call remote LLM APIs)
@@ -110,10 +109,6 @@ def load_settings() -> Settings:
     config_dir = Path(
         os.getenv("ORCHESTRATOR_CONFIG_DIR", str(_project_root / "config"))
     ).expanduser()
-
-    _raw_mode = os.getenv("ORCHESTRATOR_TRADING_MODE", "SHADOW").strip().upper()
-    if _raw_mode not in ("SHADOW", "PAPER", "ALERT"):
-        _raw_mode = "SHADOW"
 
     return Settings(
         host=os.getenv("ORCHESTRATOR_HOST", "127.0.0.1").strip(),
@@ -151,7 +146,6 @@ def load_settings() -> Settings:
         trade_tracker_url=(
             os.getenv("TRADE_TRACKER_URL", "http://127.0.0.1:8002").strip() or None
         ),
-        trading_mode=_raw_mode,
         candle_history_minutes=int(os.getenv("CANDLE_HISTORY_MINUTES", "200")),
         candle_refresh_interval_seconds=int(
             os.getenv("CANDLE_REFRESH_INTERVAL_SECONDS", "60")

@@ -7,13 +7,15 @@ from pathlib import Path
 
 import yaml
 
+from stack_compose import feed_compose   # T-2123: the collector's own project
+
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = yaml.safe_load((ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8"))
 
 
 def recipes() -> dict[str, str]:
     out = {"python (server, decisions, trades, market-data)": COMPOSE["x-python-defaults"]["build"]["dockerfile_inline"]}
-    for name, svc in COMPOSE["services"].items():
+    for name, svc in {**COMPOSE["services"], **feed_compose()["services"]}.items():
         build = svc.get("build") or {}
         if build.get("dockerfile_inline"):
             out[name] = build["dockerfile_inline"]
@@ -39,7 +41,8 @@ def lines(dockerfile: str) -> list[str]:
 def test_every_service_build_is_one_of_the_four_recipes():
     built = {name for name, s in COMPOSE["services"].items() if s.get("build")}
     assert built == set(COMPOSE["services"])                      # every service is built from the commit
-    assert len(set(recipes().values())) == 4                      # python, live-signals/jobs, web, ai
+    # python, jobs (signal stack), web, ai, and the collector's own (T-2123: its own context, so its own recipe)
+    assert len(set(recipes().values())) == 5
 
 
 def test_packages_are_installed_before_the_source_is_copied_and_use_a_cache_mount():
@@ -71,4 +74,6 @@ def test_same_requirement_files_and_pins():
     ai = recipes()["ai"].replace(" --root-user-action=ignore", "")   # the locked dependencies first, then the package itself without re-resolving them
     assert "COPY requirements/runtime.lock.txt /tmp/aiad-runtime.lock.txt" in ai and "['project']['dependencies']" not in ai
     assert "pip install --no-deps /opt/aiad" in ai
-    assert COMPOSE["services"]["jobs"]["build"] == COMPOSE["services"]["live-signals"]["build"]   # one recipe
+    jobs = recipes()["jobs"].replace(" --root-user-action=ignore", "")   # T-2123: the same pins as the collector
+    assert "-c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt" in jobs
+    assert COMPOSE["services"]["jobs"]["build"] == COMPOSE["x-signal-stack-build"]

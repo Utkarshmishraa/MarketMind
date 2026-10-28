@@ -47,3 +47,12 @@ def test_contract_identity_and_original_setup_cannot_change(tmp_path):
         spot=25000, quality="VALID", mode="SIMULATED")
     with pytest.raises(ValueError, match="match"):
         repo.observe("trade1", quote, now)
+
+
+def test_t2122_a_tracked_setup_can_no_longer_be_an_alert_mode_setup():
+    """T-2122 (owner 28 Oct 2026): the SHADOW / PAPER / ALERT trading mode is deleted; the ALERT hand-off that once
+    produced ALERT tracked setups is gone, so the contract refuses one and the Tracker has no ALERT branch."""
+    from pydantic import ValidationError
+    now = datetime.now(timezone.utc)
+    with pytest.raises(ValidationError):
+        TrackedSetup.model_validate({**setup(now).model_dump(), "mode": "ALERT"})

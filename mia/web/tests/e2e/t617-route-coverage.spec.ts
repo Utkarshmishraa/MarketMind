@@ -162,7 +162,7 @@ test('Market insight keeps the OI ladder legend at the 12 px floor on a phone', 
 test('T-985 settings are searchable on the unified System page', async ({page}) => {
   await mockBackends(page, APP_BASE);
   await page.route('**/api/orchestrator/settings-overview', route => route.fulfill(json({settings: [
-    {id: 'rules.trading_mode', key: 'MARKET_DATA_MODE', display: 'SIMULATED', group: 'Market data'},
+    {id: 'data.market_mode', key: 'MARKET_DATA_MODE', display: 'SIMULATED', group: 'Market data'},
   ]})));
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date('2026-10-08T10:00:00+05:30'));

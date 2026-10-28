@@ -45,4 +45,16 @@ MIGRATIONS = (
     # T-1185 slice 1: a trade's advisory levels (rule levels, levels at entry, trailed stop, trail state, your plan) in
     # their own versioned table, copied from every stored payload (the payloads stay as they are)
     Migration(3, "advisory trade levels apart from fill facts (T-1185)", apply=migrate_payload_advice),
+    # T-2125: deliver_pending (every pass) read WHERE delivered=0 ORDER BY at by scanning and sorting every event;
+    # a partial index holds only the undelivered rows. Index only, no data rewrite.
+    Migration(4, "undelivered personal events index (T-2125)", sql=(
+        "CREATE INDEX IF NOT EXISTS idx_personal_events_undelivered ON personal_events(at) WHERE delivered=0",
+    )),
+    # T-2130: today's leg records (PersonalTracker._records_today, every sync) read first_seen >= ? OR status='OPEN' OR
+    # closed_at >= ?; with these two (and idx_personal_open) each term is an index search. Index only, no data rewrite;
+    # applied under the same pre-migration backup as migration 4 (both undeployed on 29 Oct).
+    Migration(5, "personal positions by first seen and close time (T-2130)", sql=(
+        "CREATE INDEX IF NOT EXISTS idx_personal_first_seen ON personal_positions(first_seen)",
+        "CREATE INDEX IF NOT EXISTS idx_personal_closed ON personal_positions(closed_at)",
+    )),
 )

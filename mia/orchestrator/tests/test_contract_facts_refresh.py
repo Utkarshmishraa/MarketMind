@@ -10,8 +10,6 @@ from orchestrator import instruments as inst_mod
 from orchestrator.instruments import (IST, ContractFactsStore, InstrumentRegistry, contract_facts_worker,
                                       parse_contract_facts)
 from orchestrator.risk import RiskEngine
-from orchestrator.tests.test_risk_entry_evidence import context
-from orchestrator.tests.test_stock_risk import configured_engine, evidence
 
 DAY = datetime(2026, 10, 5, tzinfo=IST)
 
@@ -131,22 +129,6 @@ def test_registry_lot_comes_only_from_fresh_kite_facts():
 def test_hardcoded_fallback_has_no_contract_facts(tmp_path):
     inst = InstrumentRegistry(tmp_path / 'missing.yaml', facts=ContractFactsStore()).config_instrument('NIFTY')
     assert inst.lot_size is None and inst.strike_step is None
-
-
-def test_stock_risk_checks_evidence_lot_against_kite():
-    ctx = replace(context(), instrument='RELIANCE', stock_evidence=evidence())
-    engine = configured_engine()
-    engine._facts = ContractFactsStore()
-    assert 'STOCK_LOT_SIZE_UNVERIFIED_CONTRACT_FACTS_MISSING' in engine.evaluate(ctx).blocks
-    now = ctx.now.astimezone(IST)
-    expiries = ((now + timedelta(days=5)).date().isoformat(),)
-    fetched = now - timedelta(minutes=1)
-    asyncio.run(engine._facts.refresh(Fetch({'RELIANCE': body('RELIANCE', lot=500, step=10.0, fetched=fetched,
-                                                               expiries=expiries)}), ['RELIANCE'], now=fetched))
-    assert 'STOCK_LOT_SIZE_MISMATCH_KITE' in engine.evaluate(ctx).blocks
-    asyncio.run(engine._facts.refresh(Fetch({'RELIANCE': body('RELIANCE', lot=250, step=10.0, fetched=fetched,
-                                                               expiries=expiries)}), ['RELIANCE'], now=fetched))
-    assert engine.evaluate(ctx).decision.value == 'ALLOWED'
 
 
 def test_global_singletons_are_wired():

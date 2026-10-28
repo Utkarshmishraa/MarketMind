@@ -135,7 +135,7 @@ class DecisionEvents:
         seq = self._publish("decision", lambda _seq: decision)
         if isinstance(decision, dict):
             self.change("decision_recorded", [decision.get("decision_id")] if decision.get("decision_id") else [],
-                        decision=decision.get("decision"), mode=decision.get("mode"))
+                        decision=decision.get("decision"))
         return seq
 
     def change(self, type_: str, ids=(), **extra) -> int | None:

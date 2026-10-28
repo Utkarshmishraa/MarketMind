@@ -24,7 +24,7 @@ from fastapi.testclient import TestClient
 from orchestrator.api import create_app
 from orchestrator.ideas import monitor
 from orchestrator.ideas.store import IdeaStore
-from orchestrator.tests.test_monitor_links import Tracker, at, make_idea, position, simulated_eligible_evidence
+from orchestrator.tests.test_monitor_links import Tracker, at, make_idea, position, simulated_eligible_evidence, take_ready
 from orchestrator.tests.test_runtime import make_settings
 
 SYMBOL = "X26OCT100CE"
@@ -100,7 +100,8 @@ def _alerts_for(body: dict, symbol: str) -> list[str]:
     return [a["event_type"] for a in body["alerts"] if a.get("tradingsymbol") == symbol]
 
 
-def test_pending_to_approved_to_tracked_to_closed(demo):
+def test_pending_to_approved_to_tracked_to_closed(demo, monkeypatch):
+    take_ready(monkeypatch)   # T-2127: approval mechanics; the take-or-watch rule is tested on its own
     c, store, tracker, clock, sent = demo
     idea = make_idea("demo", SYMBOL, 1)                       # IDEA at 10:00, entry 10, stop 8, T 11/12/13
     event_id = _entry_event(store.save_ideas([idea]))
@@ -163,7 +164,7 @@ def test_pending_to_approved_to_tracked_to_closed(demo):
                                                  "basis": "AUTO_SYMBOL"}
     desk_queue = _desk_rows(body, at("10:12"))
     dup = next(r for r in desk_queue["queue"] if r["key"] == f"q:{activated_id}")
-    assert dup["approvable"] is False and dup["chip"]["text"] == "APPROVED" and "already approved" in dup["reason"]
+    assert dup["approvable"] is False and dup["chip"]["text"] == "APPROVED" and "already approved" in dup["reason"].lower()
     assert _approve(c, activated_id).status_code == 200
     assert len(store.links()) == 1 and store.link(link["link_id"])["state"] == "ENTERED"
 
@@ -205,7 +206,8 @@ def test_pending_to_approved_to_tracked_to_closed(demo):
     _desk_model_check(monitor_open, at("10:52"))
 
 
-def test_user_skip_is_never_overwritten_by_auto_link(demo):
+def test_user_skip_is_never_overwritten_by_auto_link(demo, monkeypatch):
+    take_ready(monkeypatch)   # T-2127: approval mechanics; the take-or-watch rule is tested on its own
     c, store, tracker, clock, _ = demo
     event_id = _entry_event(store.save_ideas([make_idea("skip", SYMBOL, 1)]))
     link = _approve(c, event_id).json()["link"]
@@ -318,10 +320,11 @@ def test_approval_after_the_window_is_refused_with_its_reason(demo):
     assert "Already REJECTED" in _approve(c, other).json()["detail"]
 
 
-def test_idea_closing_before_the_monitor_read_still_links_the_users_earlier_buy(demo):
+def test_idea_closing_before_the_monitor_read_still_links_the_users_earlier_buy(demo, monkeypatch):
     """The user buys the approved contract; the idea stops out before the next /monitor read (3 s Tracker poll + 15 s
     desk poll, and the 60 s background sweep never sees positions). The buy happened while the link was waiting, so it
     is the approved trade: it must link, not show as a personal leg 'matches MIA idea (not approved)'."""
+    take_ready(monkeypatch)   # T-2127: approval mechanics; the take-or-watch rule is tested on its own
     c, store, tracker, clock, _ = demo
     idea = make_idea("fast", SYMBOL, 1)
     event_id = _entry_event(store.save_ideas([idea]))
@@ -341,7 +344,8 @@ def test_idea_closing_before_the_monitor_read_still_links_the_users_earlier_buy(
     assert store.link(link["link_id"])["state"] == "ENTERED"
 
 
-def test_a_buy_after_the_link_lapsed_is_personal_and_says_the_idea_was_approved(demo):
+def test_a_buy_after_the_link_lapsed_is_personal_and_says_the_idea_was_approved(demo, monkeypatch):
+    take_ready(monkeypatch)   # T-2127: approval mechanics; the take-or-watch rule is tested on its own
     c, store, tracker, clock, _ = demo
     idea = make_idea("gone", SYMBOL, 1)
     link = _approve(c, _entry_event(store.save_ideas([idea]))).json()["link"]

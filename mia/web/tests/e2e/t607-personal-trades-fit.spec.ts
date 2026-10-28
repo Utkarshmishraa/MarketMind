@@ -60,7 +60,10 @@ const closed = (i: number, day: string) => ({
 });
 const POSITIONS = {
   as_of: NOW.toISOString(), items: [OPEN_LEVELS, OPEN_NO_LEVELS, closed(0, today)],
-  day: {realised: 2930.5, closed_gross: 3000, costs: 69.5, unrealised: -77, open_legs: 2, entries_today: 3},
+  day: {realised: 2930.5, closed_gross: 3000, costs: 69.5, unrealised: -77, open_legs: 2, entries_today: 3,
+    // T-2113: the Tracker's one day net: 2,930.50 closed net - 77 open (no entry charges today in this fixture)
+    day_net: {value: 2853.5, realised: 3000, unrealised: -77, charges: 69.5, legs: 3, open_legs: 2, state: 'LIVE', stale: false,
+      as_of: NOW.toISOString(), label: 'live'}},
   sync: {last_ok_sync_at: NOW.toISOString(), last_sync_status: 'OK', market: 'OPEN'}, quote: {stream: {connected: true}},
 };
 const TRADES = {items: [closed(0, today), ...Array.from({length: 9}, (_, i) => closed(i + 1, daysAgo(i + 1)))], totals: null};
@@ -88,7 +91,7 @@ async function mockBackends(page: Page, status: Status = 'calm') {
   await page.route('**/broker/kite/status*', route => route.fulfill(json(warn ? {connected: false, hasCredentials: true, tokenExpired: true} : {connected: true, hasCredentials: true})));
   await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill(json({indices: [{symbol: 'NIFTY', timestamp: new Date(NOW.getTime() - 3000).toISOString()}]})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/settings-overview*', route => route.fulfill(json({settings: [
-    {id: 'rules.trading_mode', value: 'SHADOW', display: 'SHADOW'}]})));
+    {id: 'engine.mode', value: 'observe', display: 'observe'}]})));
 }
 
 async function open(page: Page, width: number, height: number, path = '/personal-trades', status: Status = 'calm', selectLong = false) {
@@ -141,10 +144,10 @@ for (const [width, height] of SIZES) {
     // realised today is the KPI "Net today" (whole rupees; the exact contract figures are in its drawer)
     await expect(page.locator('[data-card="now"]')).toBeVisible({timeout: 60_000});
     await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('BANKNIFTY OCT 56500 CE');
-    await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode not known');
+    await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'Decision support only: MarketMind never places orders.');   // T-2122
     await expect(page.getByTestId('lane-closed-today').getByTestId('trade-row')).toHaveCount(1);
     await expect(page.getByTestId('history-link')).toContainText('History (9)');
-    await expect(page.locator('[data-kpi="net"] .ui-kpi-value')).toHaveText('+₹2,931');   // T-1478: signed, as on the Dashboard
+    await expect(page.locator('[data-kpi="net"] .ui-kpi-value')).toHaveText('+₹2,854');   // T-1478: signed, as on the Dashboard
     await expect(page.locator('[data-card="now"]')).toContainText('−₹165.00');
     await page.mouse.move(0, 0);
     await afterLayoutPaint(page);
@@ -194,7 +197,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
 test('T-607 no horizontal scroll at any width from 1280 to 1920', async ({page}) => {
   await open(page, 1280, 720);
   await expect(page.locator('[data-card="now"]')).toBeVisible({timeout: 60_000});   // T-1394: the trade file is the cards
-  await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode not known');
+  await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'Decision support only: MarketMind never places orders.');   // T-2122
   for (let width = 1280; width <= 1920; width += 32) {
     await page.setViewportSize({width, height: 760});
     await afterLayoutPaint(page);
@@ -230,7 +233,7 @@ test('T-607 every warning stays visible in the one-row header at 1280', async ({
 for (const path of ['/dashboard', '/portfolio', '/ai/news']) {
   test(`T-607 the shell header is one row at 1280 on ${path}`, async ({page}) => {
     await open(page, 1280, 720, path);
-    await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'mode not known');
+    await expect(page.locator('[data-chip="mode"]')).toHaveAttribute('title', 'Decision support only: MarketMind never places orders.');   // T-2122
     const f = await facts(page);
     expect(f.header).toBeLessThanOrEqual(64);
     expect(f.scrollWidth, f.widest).toBe(f.vw);
@@ -268,7 +271,7 @@ test('T-1012 no closed trades has one reason across the today totals', async ({p
   await expect(page.getByTestId('pt-page').getByText('No trades closed today')).toHaveCount(1);
   await net.click();
   const detail = page.locator('.ui-drawer[data-open="true"]').getByTestId('net-today-detail');
-  await expect(detail).toContainText('Charges today: not available');
+  await expect(detail).toContainText('Charges paid today: not available');
 });
 
 

@@ -10,7 +10,7 @@ def test_run_docker_takes_the_lock_for_every_mutating_action_before_any_work():
     text = (DOCKER / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
     lock_at = text.index("Enter-RunDockerLock")
     assert ". (Join-Path $PSScriptRoot 'RunDockerLock.ps1')" in text
-    assert "$Action -in @('up', 'build', 'down', 'snapshot', 'ai-on', 'ai-off')" in text   # T-1172: AI on/off too
+    assert "$Action -in @('up', 'build', 'down', 'snapshot', 'ai-on', 'ai-off', 'feed-up')" in text   # T-1172: AI on/off too
     assert lock_at < text.index("Push-Location $PSScriptRoot")   # before any compose call
 
 

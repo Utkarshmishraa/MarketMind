@@ -14,7 +14,7 @@ are no longer true). Repo on the live laptop LAPTOP-33V4IGM1: `C:\DONOTDELETE\Ma
 ## 1. Ten rules (no exceptions; reasons in `docs/DECISIONS.md`, `docs/PROCESS.md` §9)
 1. **No orders.** Never call or add code that can call `place_order`, `modify_order`, `cancel_order`. Kite is read-only.
 2. **No secrets.** Never open, print, log or commit `/opt/mia/server/.env.local`, `/etc/mia/*.env`, tokens, `.env*`.
-3. **Safe defaults stay on:** trading mode SHADOW, Orchestrator approval first, signal engine observe-only.
+3. **Safe defaults stay on:** no order code and a read-only Kite allowlist; approval checks every alert's quality before it is shown as takeable; a strategy family goes live only when certified and approved by the owner.
 4. **Freeze 08:15–15:45 IST on trading days** (`deploy/ops.conf FREEZE_START=08:15`): no deploy/restart/config change. Hotfix lane (trial 8–15 Oct, `PROCESS.md` §5a) is the lead's, never yours.
 5. **Release gate:** `git push` runs `.githooks/pre-push` → `scripts/release-gate.sh`. Never `--no-verify`.
 6. **Push by exact SHA, deploy only what GitHub has** (`git ls-remote` shows it on main). You do neither: the lead does.

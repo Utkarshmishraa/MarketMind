@@ -14,6 +14,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = yaml.safe_load((ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8"))
+FEED = yaml.safe_load((ROOT / "deploy" / "docker" / "compose.feed.yaml").read_text(encoding="utf-8"))   # T-2123
 PRUNE = re.compile(r"rm -rf /src/web /src/docs/BOARD\.md && find /src -depth -type d \\\( -name tests -o -name __pycache__ \\\)")
 
 
@@ -36,6 +37,7 @@ def test_only_the_server_gets_the_board():
     assert "FROM api AS server\nCOPY docs/BOARD.md /opt/mia/docs/BOARD.md" in builds["server"]["dockerfile_inline"]
     for name in ("decisions", "trades", "market-data"):
         assert builds[name].get("target") == "api", name             # the last stage would be the server's
+    builds["live-signals"] = FEED["services"]["live-signals"]["build"]   # T-2123: its own project and context
     for name in ("live-signals", "jobs"):
         assert "BOARD.md /opt" not in builds[name]["dockerfile_inline"], name
     assert builds["server"]["dockerfile_inline"] == COMPOSE["x-python-defaults"]["build"]["dockerfile_inline"]

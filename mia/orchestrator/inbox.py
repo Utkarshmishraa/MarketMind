@@ -47,6 +47,10 @@ def _json(value: Any) -> str:
 
 
 ALERT_CATEGORIES = ("TRADE", "PERSONAL_TRADE")   # T-586 (T-911: the alert service now decides what is an alert)
+# T-2130: an inbox row's idea (payload idea_id), as one indexed expression (inbox_idea): every reader that selects rows
+# by idea uses this exact text, so SQLite matches it to the index instead of decoding every row's payload. json_valid
+# first: a malformed payload (none is written by accept_in) must never make an insert or the index build fail.
+IDEA_ID_EXPR = "(CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.idea_id') END)"
 
 
 class Inbox:
@@ -96,6 +100,11 @@ class Inbox:
             conn.execute("CREATE INDEX IF NOT EXISTS inbox_status ON notification_inbox(status, received_at)")
             # the alert-service backfill reads WHERE received_at >= ? ORDER BY received_at without a status
             conn.execute("CREATE INDEX IF NOT EXISTS inbox_received ON notification_inbox(received_at)")
+            # T-2125: items() / select() order by event time (else arrival); without these every read sorted the
+            # status's rows (or the whole inbox for the unfiltered newest page) in a temp b-tree
+            conn.execute("CREATE INDEX IF NOT EXISTS inbox_status_time ON notification_inbox"
+                         "(status, COALESCE(event_at, received_at))")
+            conn.execute("CREATE INDEX IF NOT EXISTS inbox_time ON notification_inbox(COALESCE(event_at, received_at))")
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(notification_inbox)")}
             if "segment" not in columns:
                 conn.execute("ALTER TABLE notification_inbox ADD COLUMN segment TEXT")
@@ -105,6 +114,12 @@ class Inbox:
                 conn.execute("ALTER TABLE notification_inbox ADD COLUMN decision_snapshot TEXT")
             if "provenance" not in columns:   # T-365: REPLAYED_INTO_LIVE rows are hidden from reads by default
                 conn.execute("ALTER TABLE notification_inbox ADD COLUMN provenance TEXT")
+            # T-2130: counts() groups by status with the T-365 provenance filter; on this index both are in the index,
+            # so the count reads index entries only, never the rows (payload / history JSON); made after the column
+            conn.execute("CREATE INDEX IF NOT EXISTS inbox_status_provenance ON notification_inbox(status, provenance)")
+            # T-2130: journal.load (an idea's cards, e.g. its process-notes click) found rows by payload idea_id
+            # through a scan of the whole inbox
+            conn.execute(f"CREATE INDEX IF NOT EXISTS inbox_idea ON notification_inbox({IDEA_ID_EXPR})")
             conn.execute("CREATE TABLE IF NOT EXISTS inbox_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL,"
                          " rows INTEGER NOT NULL)")
             for event_id, category, body in conn.execute("SELECT event_id, category, payload_json FROM notification_inbox"

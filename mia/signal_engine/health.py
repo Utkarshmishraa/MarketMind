@@ -1,6 +1,8 @@
 """Engine status model for ``GET /health`` (design 3.4 / 3.9). Pure: ``build_health`` turns facts into the document.
 
-Status rules (``/health`` always answers HTTP 200 so supervision sees the service as up; the body says why):
+HTTP status (review 26 Oct #3): 200 unless capture is expected and off (``capture_state``: in session, engine enabled,
+no collector or the ticker down beyond the grace): then 503, so the Docker healthcheck and the watchdog see it.
+Status rules (the body says why):
 * DISABLED: config off, a required package missing, no universe, invalid config. Nothing is collected or emitted.
 * DEGRADED: the engine runs but must not be trusted for signals right now (session invalid, WebSocket down or
   silent in session, queue overflow, disk low, clock skew, GPU evidence, warm-up/back-fill in progress).
@@ -14,6 +16,7 @@ from typing import Any
 from .capabilities import status_reason
 
 FAMILY_STATUS = "UNPROVEN"
+CAPTURE_DOWN_GRACE_S = 120.0        # review 26 Oct #3: a ticker down this long in session = capture off (HTTP 503)
 
 
 def rss_mb() -> float | None:
@@ -40,7 +43,7 @@ def disk_free_mb(path) -> float | None:
 def build_health(*, cfg, packages: dict, universe_error: str | None, config_error: str | None, session_open: bool,
                  collector: dict | None, signals: dict, cpu_guard: dict, warmup: dict, disk: dict,
                  clock_skew_s: float | None, indicator_backend: str | None, store_error: str | None,
-                 gateway: dict | None, scanner: dict | None = None, reconcile: dict | None = None) -> dict:
+                 gateway: dict | None, scanner: dict | None = None) -> dict:
     status, reason = "READY", "OK"
     reasons: list[str] = []
 
@@ -115,12 +118,41 @@ def build_health(*, cfg, packages: dict, universe_error: str | None, config_erro
         "symbols": collector.get("symbols", {"subscribed": 0, "ticking": 0, "gap_open": 0}),
         "signals_today": signals,
         "queue": collector.get("queue", {"depth": 0, "dropped": 0}),
+        "ticks_today": collector.get("ticks_today"),   # T-2124: accepted / rejected packets today, by reason
+        "ticks_latest_day": collector.get("ticks_latest_day"),   # T-2124: the same for the newest day with packets
         "disk": disk, "rss_mb": rss_mb(), "packages": packages, "cpu_guard": cpu_guard,
         "indicator_backend": indicator_backend, "warmup": warmup, "clock_skew_s": clock_skew_s,
-        "gateway": gateway or {}, "scanner": scanner or {}, "reconcile": reconcile or {},
+        "gateway": gateway or {}, "scanner": scanner or {},
         "config_hash": cfg.hash if cfg is not None else None,
         "calibrated": False, "family_status": FAMILY_STATUS,
     }
+
+
+def capture_state(cfg, in_session: bool, collector: dict | None) -> dict:
+    """Review 26 Oct #3: is market data being captured? ``in_session`` is the market_schedule answer (service.session_open).
+    In session, with the engine enabled in config, capture is expected: no collector, or a ticker not connected for
+    longer than ``CAPTURE_DOWN_GRACE_S`` (a reconnect takes seconds, the back-off tops at 60 s), is unhealthy and
+    ``GET /health`` answers 503. Off-market the ticker idles by design: healthy, and the last tick age is the last good
+    data. ``spool_lag_ticks``: spooled ticks the bar path has not taken yet (held during warm-up / restart replay)."""
+    cap = (collector or {}).get("capture")
+    age = (collector or {}).get("last_tick_age_s")
+    expected = bool(in_session and (cfg is None or cfg.enabled_effective))
+    down_s = cap.get("down_s") if cap else None
+    if not expected:
+        state = "OFF_MARKET" if not in_session else "CONFIG_DISABLED"
+    elif cap is None:
+        state = "NO_COLLECTOR"
+    elif cap.get("connected"):
+        state = "CAPTURING"
+    elif down_s is not None and down_s <= CAPTURE_DOWN_GRACE_S:
+        state = "TICKER_RECONNECTING"
+    else:
+        state = "TICKER_DOWN"
+    return {"state": state, "healthy": state not in ("NO_COLLECTOR", "TICKER_DOWN"), "in_session": in_session,
+            "ticker_connected": bool(cap and cap.get("connected")), "down_s": down_s, "grace_s": CAPTURE_DOWN_GRACE_S,
+            "last_tick_age_s": age,
+            "ticks_stale": bool(expected and (age is None or age > float(cfg.ws.stale_after_s))) if cfg else None,
+            "held": bool(cap and cap.get("held")), "spool_lag_ticks": cap.get("spool_lag_ticks") if cap else None}
 
 
 def disabled_config_health(error: str, cpu_guard: dict) -> dict:

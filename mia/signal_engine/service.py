@@ -23,10 +23,10 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from . import ENGINE_VERSION, capabilities, filters as filters_mod, scanner as scanner_mod
+from . import ENGINE_VERSION, capabilities, scanner as scanner_mod
 from .config import MIA_ROOT, Config, ConfigError, load_config
 from .guard import apply_cpu_guard, gpu_evidence
-from .health import build_health, count_signals, disabled_config_health, disk_free_mb
+from .health import build_health, capture_state, count_signals, disabled_config_health, disk_free_mb
 from .types import Bar, MarketContext, Signal, SymbolState
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -159,8 +159,6 @@ class _Series:
 class Engine:
     """All engine state. ``port`` / ``fetch`` / ``now`` / ``history_dir`` are injectable so tests need no Kite."""
 
-    bar_hook = None    # T-643: user_rules.attach sets it only when user_rules.enabled; None = feature off, no effect
-
     def __init__(self, cfg: Config, *, mia_root: Path | None = None, port=None, credentials: Callable | None = None,
                  now: Callable[[], datetime] | None = None, fetch=None, gateway=None, history_dir: Path | None = None,
                  calendar: dict | None = None, insight_cache: Path | None = None, auto_backfill: bool = True,
@@ -185,6 +183,9 @@ class Engine:
         self.collector = None
         self.state_store = None
         self.research = None                 # strategy_lab research strategies (observe-only)
+        self.research_error: str | None = None   # why research is off (a degraded flag; capture and signals go on)
+        self.tick_loop_errors = 0            # review 26 Oct #2: exceptions caught in the quiet-minute closer
+        self._tick_loop_logged = -1e18
         self.parquet = None
         self.spool = None
         self.warmup = {"state": "idle", "done": 0, "total": 0, "rest_calls": 0, "failed": 0}
@@ -201,10 +202,7 @@ class Engine:
         self._mods: dict = {}
         self.backfills = 0
         self.scanner = None              # scanner.ScannerState (R-088); display/observe only
-        self.reconcile_last: dict | None = None      # T-281: summary of the last reconcile sample (reconcile.live_enabled)
         self.schedule_check: dict | None = None      # T-360: last data-vs-schedule validation (start of session)
-        self._reconcile_at = 0.0
-        self._reconcile_slot = 0
         self._warm_cred_missing = False  # R-095: start_session ran with no usable Kite credential; re-warm once on login
         # T-1552 / T-1553 stage 3: option contracts leased into the stream (signal_engine/leases.py), by token / symbol
         self.contracts: dict = {}
@@ -234,22 +232,19 @@ class Engine:
             emit("engine_disabled", reason=self.universe_error)
             return
         root = self.cfg.data_root
+        # Capture first (architecture review 26 Oct #1): the collector is built whenever a universe and the spool exist.
+        # A store or research failure turns signals off (DISABLED / a degraded flag) but never stops tick capture; the
+        # research init used to `return` before the collector was built, so capture silently never started.
+        try:
+            self.spool = spool.SpoolWriter(root)
+        except Exception as exc:
+            self.spool = None
+            self._storage_failed(exc)
         try:
             self.state_store = state.StateStore(root / "state" / "engine.sqlite3", self.cfg.rules.cooldown.minutes)
             self.parquet = store.ParquetStore(root, preserve_candle_symbols=self.cfg.universe.indices)
-            self.spool = spool.SpoolWriter(root)
         except Exception as exc:
-            self.store_error = type(exc).__name__
-            self.disabled = True
-            self.universe_error = f"STORAGE_UNAVAILABLE: {type(exc).__name__}"
-        try:   # research strategies: an invalid spec file or ledger leaves them off, never the engine
-            from . import research as research_mod
-            db = root / "state" / "engine.sqlite3"
-            self.research = research_mod.ResearchLab(lambda: state.connect_db(db))
-        except Exception as exc:
-            self.research = None
-            emit("research_disabled", reason=type(exc).__name__)
-            return
+            self._storage_failed(exc)
         self.universe = universe
         self.fut_symbols = {sym + collector.FUT_SUFFIX: sym for sym in universe.volume_token}
         for sym, token in universe.tokens.items():
@@ -272,17 +267,36 @@ class Engine:
         if self.credentials:
             kwargs["credentials"] = self.credentials
         kwargs.update(self.collector_kwargs)      # tests: clock, poll_s, in_session
-        self.collector = collector.Collector(self.cfg, self.port, self.spool, universe, **kwargs)
-        self.collector.on_bar_lease_end = self._on_bar_lease_end
-        emit("engine_started", symbols=len(self.runtimes), backend=self.indicator_backend, mode=self.cfg.gateway.mode)
+        if self.spool is not None:
+            self.collector = collector.Collector(self.cfg, self.port, self.spool, universe, **kwargs)
+            self.collector.on_bar_lease_end = self._on_bar_lease_end
+            self.collector.hold(self.on_held_tick)    # T-2067: ticks are spooled, the bar path waits for start_session
+        try:   # research strategies (observe-only): an invalid spec file or ledger leaves them off, never the engine
+            from . import research as research_mod
+            db = root / "state" / "engine.sqlite3"
+            self.research = research_mod.ResearchLab(lambda: state.connect_db(db))
+        except Exception as exc:
+            self.research = None
+            self.research_error = type(exc).__name__
+            emit("research_disabled", reason=self.research_error)
+        emit("engine_started", symbols=len(self.runtimes), backend=self.indicator_backend, mode=self.cfg.gateway.mode,
+             capture=self.collector is not None, research=self.research is not None)
+
+    def _storage_failed(self, exc: Exception) -> None:
+        self.store_error = type(exc).__name__
+        self.disabled = True
+        self.universe_error = f"STORAGE_UNAVAILABLE: {type(exc).__name__}"
 
     def run_background(self) -> None:
+        """Capture runs whenever a collector exists (it stays held while signals are DISABLED: ticks reach the spool,
+        never the bar path); the session, tick and lease loops only when the engine is not disabled."""
+        if self.collector is not None:
+            self.tasks.append(asyncio.create_task(self._collector_task(), name="collector"))
         if self.disabled:
             return
-        self.tasks = [asyncio.create_task(self._session_loop(), name="session"),
-                      asyncio.create_task(self._collector_task(), name="collector"),
-                      asyncio.create_task(self._tick_loop(), name="ticks"),
-                      asyncio.create_task(self._lease_loop(), name="leases")]
+        self.tasks += [asyncio.create_task(self._session_loop(), name="session"),
+                       asyncio.create_task(self._tick_loop(), name="ticks"),
+                       asyncio.create_task(self._lease_loop(), name="leases")]
 
     async def _collector_task(self) -> None:
         while True:
@@ -357,10 +371,6 @@ class Engine:
             await self.flush_bars(today)
         free = await asyncio.to_thread(disk_free_mb, self.cfg.data_root)
         self.disk.update(free_mb=free, low=free is not None and free < self.cfg.data.disk.min_free_mb)
-        rc = self.cfg.reconcile
-        if rc.live_enabled and self.session_day == today and self.eod_done != today and self.warmup["state"] == "done"                 and session_open(now, self.calendar)                 and (self._reconcile_at == 0.0 or time.monotonic() - self._reconcile_at >= rc.every_minutes * 60):
-            self._reconcile_at = time.monotonic()
-            await self.reconcile_sample(today)
 
     def _credential_ready(self) -> bool:
         """True when shared Insight data reports an active Kite session."""
@@ -390,46 +400,6 @@ class Engine:
         self._warm_cred_missing = False
         emit("rewarm_after_late_login", day=today.isoformat())
         await self._backfill(list(self.runtimes), today, full_day=True)
-
-    async def reconcile_sample(self, day: date) -> dict | None:
-        """T-281: compare the engine's 1m bars of ``reconcile.sample`` symbols (rotating each run) with Kite's candles through the
-        engine's own REST helper. Read-only: nothing stored or installed is changed; the summary goes to /health and the log.
-        Off unless ``reconcile.live_enabled``; never raises."""
-        from . import reconcile_sample as rs
-        rc = self.cfg.reconcile
-        now = self.now().astimezone(IST)
-        open_at = _session_open_at(day)                                              # schedule open (None: no era)
-        end = now.replace(second=0, microsecond=0) - timedelta(minutes=1)            # closed minutes only
-        if open_at is None or end < open_at or not self.runtimes:
-            return None
-        warm = [s for s, r in self.runtimes.items() if r.warm and getattr(r, "builder", None) is not None and not r.gap_pending]
-        self._reconcile_slot += 1
-        sample = rs.pick_sample(warm, int(rc.sample), day.isoformat(), self._reconcile_slot)
-        if not sample:
-            return None
-        limiter = self._mods["warmup"].RateLimiter(self.cfg.warmup.rest_calls_per_second)
-        kite: dict[str, list[Bar]] = {}
-        engine: dict[str, list[Bar]] = {}
-        try:
-            for sym in sample:
-                rt = self.runtimes[sym]
-                hist = await self._fetch(rt.token, sym, open_at, end, limiter)
-                if rt.has_fut:                  # index volume comes from the FUT, as in the back-fill
-                    futs = await self._fetch(self.universe.volume_token[sym], sym, open_at, end, limiter)
-                    vols = {b.ts_open: b.v for b in futs}
-                    hist = [Bar(b.symbol, b.tf, b.ts_open, b.o, b.h, b.l, b.c, vols.get(b.ts_open, 0), b.source, b.n_ticks) for b in hist]
-                kite[sym] = hist
-                engine[sym] = list(rt.today)
-        except Exception as exc:
-            emit("reconcile_sample_failed", error=type(exc).__name__)
-            if getattr(exc, "session_invalid", False):       # Kite 401/403 or gateway TOKEN_EXPIRED (T-763)
-                emit("kite_session_invalid", where="reconcile_sample")
-            return None
-        report = rs.compare_bar_sets(engine, kite, tolerance_pct=rc.tolerance_pct, volume_tolerance_pct=rc.volume_tolerance_pct,
-                                     upto=end + timedelta(minutes=1))
-        self.reconcile_last = {**rs.summary(report), "at": now.isoformat(), "day": day.isoformat()}
-        emit("reconcile_sample", **self.reconcile_last)
-        return report
 
     def _history_path(self, symbol: str) -> Path:
         base = self.history_dir or (self.mia_root / "replay_lab" / "data" / "minute_history" / "minute")
@@ -548,7 +518,9 @@ class Engine:
         return self.schedule_check
 
     async def start_session(self, day: date) -> None:
-        """Warm-up: prior-session history (thread), today's missing minutes by REST, then today's spool."""
+        """Warm-up: prior-session history (thread), today's missing minutes by REST, then today's spool from the
+        checkpoint (``_replay_from``). Live ticks are held (spooled, kept from the bar path) until the replay catches up."""
+        self.collector.hold(self.on_held_tick)
         self.session_day = day
         self.eod_done = None
         self._warm_cred_missing = bool(self.auto_backfill and not self._credential_ready())
@@ -587,18 +559,51 @@ class Engine:
         self.warmup["state"] = "backfilling today"
         if self.auto_backfill:
             await self._backfill(list(self.runtimes), day, full_day=True)
+        after = self._replay_from(day)
+        self.warmup["state"] = "replaying spool"
         self.recovering = True
-        try:
-            replayed = self.collector.recover(self.on_tick, day)        # on the loop: no race with live ticks
+        try:   # T-2067: off the loop in batches; ends the hold in the step it catches up (no tick missed or doubled)
+            replayed = await self.collector.recover(self.on_tick, day, after)
         finally:
             self.recovering = False
-        emit("session_started", day=day.isoformat(), replayed_ticks=replayed)
+        emit("session_started", day=day.isoformat(), replayed_ticks=replayed, replay_from_seq=after)
         self.warmup["state"] = "done"
         ready = self.signal_readiness()
         if self.cfg.rules.enabled and ready["symbols"] and ready["evaluable"] < ready["symbols"]:
             # T-410: say it once per session instead of staying silently blind (such bars all end in WARMUP)
             emit("signal_warmup_short", day=day.isoformat(), symbols=ready["symbols"], evaluable=ready["evaluable"],
                  warm=ready["warm"], history_sessions=ready["history_sessions"], reason=ready["reason"])
+
+    def _replay_from(self, day: date) -> int:
+        """T-2067: the spool seq the restart replay starts after. Every tick up to the spool's ack reached the bar path
+        of the previous process, and the minutes it built are closed by now and were restored by the REST back-fill,
+        so only the tail after the ack is replayed. Without a complete REST restore (no back-fill, before the first
+        closed minute, a symbol that failed to warm or to fill) the spool is the only source of today's bars: replay
+        it all (still off the loop)."""
+        opened = _session_open_at(day)
+        restored = (self.auto_backfill and opened is not None
+                    and self.now().astimezone(IST) >= opened + timedelta(minutes=1)
+                    and all(rt.warm and not rt.gap_pending for rt in self.runtimes.values()))
+        return self.collector.checkpoint(day) if restored else 0
+
+    def on_held_tick(self, t) -> None:
+        """T-2067: a live tick while the collector holds the bar path (warm-up, restart replay). It is spooled already
+        and reaches ``on_tick`` through the replay; here only what never waits for warm-up: a leased contract's own
+        series and the display price (T-791)."""
+        contract = self.contract_symbols.get(t.symbol)
+        if contract is not None:
+            contract.on_tick(t)
+            return
+        self._note_display_tick(t)
+
+    def _note_display_tick(self, t) -> None:
+        """T-791: the newest tick price for display, kept even while warm-up holds the bar path. A replayed spool tick
+        older than the price already held never moves it back."""
+        rt = self.runtimes.get(t.symbol)
+        if rt is not None and t.ltp and t.ltp > 0:
+            at = t.ts_exchange or t.ts_recv
+            if rt.last_tick is None or rt.last_tick[1] is None or at is None or at >= rt.last_tick[1]:
+                rt.last_tick = (float(t.ltp), at)
 
     async def end_session(self, day: date) -> None:
         self.eod_done = day
@@ -917,11 +922,7 @@ class Engine:
             if not self.recovering:            # a replayed spool tick belongs to an earlier lease, never this series
                 contract.on_tick(t)
             return
-        held = self.runtimes.get(t.symbol)
-        if held is not None and t.ltp and t.ltp > 0:   # T-791: display price even while warm-up holds the bar path
-            held.last_tick = (float(t.ltp), t.ts_exchange or t.ts_recv)
-        if self.warmup["state"] != "done" and not self.recovering:
-            return                                  # spooled already; start_session replays the day after warm-up
+        self._note_display_tick(t)
         if t.ts_exchange is not None:
             self.skews.append((t.ts_recv - t.ts_exchange).total_seconds())
         sym = self.fut_symbols.get(t.symbol)
@@ -998,8 +999,6 @@ class Engine:
             rt.ind60.push(b)
         for b in closed.get("5m", []):
             self._on_5m(rt, b)
-        if self.bar_hook is not None:      # T-643 user rules (SHADOW rows only); skipped while the feature is off
-            self.bar_hook(self, rt, closed)
 
     def _volume_known(self, rt: SymbolRuntime, bar5: Bar) -> bool:
         if rt.kind == "INDEX" and not rt.has_fut:
@@ -1033,16 +1032,6 @@ class Engine:
         known = lv.get("pdh") is not None or tr.orb_formed
         return scanner_mod.prefilter_for(self.cfg.scanner, price=bar5.c, pdc=rt.pdc, tags=tags, tags_known=known)
 
-    def _filters(self, rt: SymbolRuntime, bar5: Bar) -> dict | None:
-        """T-303: inputs of the optional candidate filters (None while every filter is OFF, the default)."""
-        fcfg = self.cfg.candidate_filters
-        if not filters_mod.any_enabled(fcfg):
-            return None
-        lv = rt.scan.levels if rt.scan is not None else {}
-        return filters_mod.build_inputs(fcfg, today_1m=rt.today, close=bar5.ts_open + timedelta(minutes=5),
-                                        profile=rt.scan.profile if rt.scan is not None else None,
-                                        pdh=lv.get("pdh"), pdl=lv.get("pdl"))
-
     def _on_5m(self, rt: SymbolRuntime, bar5: Bar) -> None:
         snap = rt.ind5.push(bar5)
         prev = rt.bars5[-1] if rt.bars5 else None
@@ -1057,7 +1046,7 @@ class Engine:
         ctx = MarketContext(symbol=rt.symbol, ts_close=close, bar5=bar5, prev5=prev, snaps5=snaps,
                             snap15=s15[-1] if s15 else None, snap60=s60[-1] if s60 else None, pdc=rt.pdc,
                             bars5=tuple(rt.bars5), gap_open=gap, volume_known=self._volume_known(rt, bar5),
-                            prefilter=self._prefilter(rt, bar5), filters=self._filters(rt, bar5))
+                            prefilter=self._prefilter(rt, bar5))
         if self.research is not None:   # strategy_lab: independent of rules.enabled, always observe-only
             research_signals = self.research.on_5m(ctx, rt.kind, rt.token, rt.ind5.snapshots(12), s15[-1] if s15 else None,
                                                    close, self._emit_allowed(rt, close))
@@ -1088,23 +1077,35 @@ class Engine:
         emit("signal_delivered", symbol=sig.symbol, side=sig.side, delivery=result.get("delivery"))
 
     async def _tick_loop(self) -> None:
-        """Flush quiet minutes/buckets so a bar closes without waiting for the next tick (design 3.5)."""
+        """Flush quiet minutes/buckets so a bar closes without waiting for the next tick (design 3.5). Review 26 Oct #2:
+        a strategy/scanner exception raised from a flushed close is counted and logged (once a minute) and the loop goes
+        on; it used to end the loop for the rest of the day (quiet minutes never closed again)."""
         while True:
             now = self.now().astimezone(IST)
-            if closer_active(now, self.calendar) and self.warmup["state"] in ("done", "backfilling today"):
-                for rt in self.runtimes.values():
-                    if getattr(rt, "builder", None) is None:
-                        continue
-                    for bar in rt.builder.flush(now):
-                        self._on_1m(rt, bar)
-                    if rt.has_fut:
-                        for bar in rt.fut_builder.flush(now):
-                            rt.fut_vol[bar.ts_open] = bar.v
-                        self._release_join(rt)
-                    self._dispatch(rt, rt.stack.flush(now, self.cfg.sessions.close_grace_seconds))
-                for contract in list(self.contracts.values()):   # T-1552: quiet minutes of leased contracts close too
-                    contract.flush(now)
+            try:
+                if closer_active(now, self.calendar) and self.warmup["state"] in ("done", "backfilling today"):
+                    self._flush_quiet(now)
+            except Exception as exc:
+                self.tick_loop_errors += 1
+                if time.monotonic() - self._tick_loop_logged >= 60:
+                    self._tick_loop_logged = time.monotonic()
+                    log.error("tick_loop_error", exc_info=True, extra={"log_event": "tick_loop_error", "log_fields": {
+                        "error": type(exc).__name__, "count": self.tick_loop_errors}})
             await asyncio.sleep(TICK_LOOP_S)
+
+    def _flush_quiet(self, now: datetime) -> None:
+        for rt in self.runtimes.values():
+            if getattr(rt, "builder", None) is None:
+                continue
+            for bar in rt.builder.flush(now):
+                self._on_1m(rt, bar)
+            if rt.has_fut:
+                for bar in rt.fut_builder.flush(now):
+                    rt.fut_vol[bar.ts_open] = bar.v
+                self._release_join(rt)
+            self._dispatch(rt, rt.stack.flush(now, self.cfg.sessions.close_grace_seconds))
+        for contract in list(self.contracts.values()):   # T-1552: quiet minutes of leased contracts close too
+            contract.flush(now)
 
     # -- reporting ------------------------------------------------------------------------------------------------
     def signal_readiness(self) -> dict:
@@ -1159,20 +1160,27 @@ class Engine:
         now = self.now()
         skew = round(statistics.median(self.skews), 3) if len(self.skews) >= 20 else None
         from .bars import current_schedule, grid_note
+        stats = self.collector.stats() if self.collector else None
+        in_session = session_open(now, self.calendar)
         out = build_health(
             cfg=self.cfg, packages=self.packages, universe_error=self.universe_error, config_error=None,
-            session_open=session_open(now, self.calendar),
-            collector=self.collector.stats() if self.collector else None,
+            session_open=in_session, collector=stats,
             signals=count_signals(self.signals_today()), cpu_guard=gpu_evidence(self.cfg.cpu.threads),
             warmup=dict(self.warmup), disk={**self.disk, "spool_mb": self._spool_mb()}, clock_skew_s=skew,
             indicator_backend=self.indicator_backend, store_error=self.store_error,
             gateway=getattr(self.gateway, "stats", None),
-            scanner=self.scanner.stats() if self.scanner is not None else None, reconcile=self.reconcile_last)
+            scanner=self.scanner.stats() if self.scanner is not None else None)
         out["session_schedule"] = {**current_schedule().health(now), "data_check": self.schedule_check,  # T-360
                                    "bucket_grid": grid_note(now.astimezone(IST).date())}             # audit F5
         out["signal_readiness"] = self.signal_readiness()                                          # T-410
-        out["subscriptions"] = (self.collector.stats().get("subscriptions") if self.collector else None)   # DF-4 / T-808
+        out["subscriptions"] = stats.get("subscriptions") if stats else None                       # DF-4 / T-808
         out["bar_leases"] = self.lease_summary()                                                   # T-1552
+        # architecture review 26 Oct #1: research off is a degraded flag, never a reason to stop capture or signals
+        out["research"] = {"enabled": self.research is not None, "error": self.research_error}
+        # review 26 Oct #2: consumer bugs are counted here; they never reach the WebSocket
+        out["consumer_errors"] = {"ticks": self.collector.consumer_errors if self.collector else 0,
+                                  "tick_loop": self.tick_loop_errors}
+        out["capture"] = capture_state(self.cfg, in_session, stats)
         return out
 
     # -- scanner / per-stock indicators (R-088; display only) -------------------------------------------------------
@@ -1219,7 +1227,7 @@ class Engine:
                              prev5=rt.bars5[-2] if len(rt.bars5) > 1 else None, snaps5=snaps,
                              snap15=s15[-1] if s15 else None, snap60=s60[-1] if s60 else None, pdc=rt.pdc,
                              bars5=tuple(rt.bars5), gap_open=gap, volume_known=self._volume_known(rt, bar5),
-                             prefilter=self._prefilter(rt, bar5), filters=self._filters(rt, bar5))
+                             prefilter=self._prefilter(rt, bar5))
 
     @staticmethod
     def _display_price(rt: SymbolRuntime, v: dict) -> dict:
@@ -1307,11 +1315,25 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
     from fastapi import Body, FastAPI, Query
     app = FastAPI(title="Market Minds signal engine", docs_url=None, redoc_url=None, openapi_url=None)
 
+    @app.get("/health/live")
+    async def health_live():
+        """T-2123: liveness for the Docker healthcheck: the process and its event loop answer (always 200 while running).
+        A capture-down state (the ticker off in session, /health 503) is the watchdog's stream incident and alert
+        (T-2126), never a container restart: restarting the collector cannot bring the stream back and loses ticks."""
+        return {"status": "live", "service": "live-signals"}
+
     @app.get("/health")
     async def health():
+        """Review 26 Oct #3: 503 while capture is expected and off (in session: no collector, or the ticker down beyond
+        the grace), so the Docker healthcheck, the watchdog and the deploy smoke stop counting it healthy."""
+        from fastapi.encoders import jsonable_encoder
+        from fastapi.responses import JSONResponse
         if engine is None:
-            return disabled_config_health(config_error or "unknown", gpu_evidence())
-        return await asyncio.to_thread(engine.health)
+            body = disabled_config_health(config_error or "unknown", gpu_evidence())
+            body["capture"] = capture_state(None, session_open(datetime.now(timezone.utc), load_calendar()), None)
+        else:
+            body = await asyncio.to_thread(engine.health)
+        return JSONResponse(jsonable_encoder(body), status_code=200 if body["capture"]["healthy"] else 503)
 
     @app.get("/state")
     async def state():
@@ -1521,8 +1543,6 @@ async def serve(cfg: "Config | None", config_error: str | None = None) -> None:
             else cfg.service.host if cfg else "127.0.0.1")
     port = cfg.service.port if cfg else 8005
     app = create_app(engine, config_error)
-    from .user_rules import attach as attach_user_rules
-    attach_user_rules(engine, app)     # T-643: off by default (config/user_rules.yaml); off = endpoint only
     server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level="warning",
                                            access_log=False, timeout_graceful_shutdown=3))
     loop = asyncio.get_running_loop()

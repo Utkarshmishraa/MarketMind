@@ -37,7 +37,7 @@ def _seed_ideas(db) -> IdeaStore:
                        "horizon": "OPTION", "entry": 10.0, "entry_at": when.isoformat(), "stop": 8.0, "targets": [11.0],
                        "reasons": ["SIMULATED"], "opened_session": day.isoformat(), "status": status,
                        "contract": {"tradingsymbol": f"X26OCT{1100 + n}CE", "instrument_token": 9000 + n,
-                                    "underlying": "X", "expiry": "2026-10-27", "option_type": "CE", "lot_size": 100}}
+                                    "underlying": "X", "expiry": "2099-12-31", "option_type": "CE", "lot_size": 100}}
             conn.execute("INSERT INTO ideas (idea_id, mode, kind, symbol, side, family, horizon, status, opened_session,"
                          " entry_at, updated_at, payload_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                          (idea_id, "LIVE", "OPTION", "X", "BUY", "STAGED_BREAKOUT", "OPTION", status, day.isoformat(),

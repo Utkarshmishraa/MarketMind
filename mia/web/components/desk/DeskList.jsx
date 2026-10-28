@@ -1,7 +1,6 @@
 'use client';
 // T-1574: the Desk's list column in React, in two sections, Options then Stocks (equity) (T-2009), each with My trades,
-// Ready to take, Waiting for entry price, Watch only, then the footer sections Finished and Take with care (folded by
-// default; T-1580 / T-1601 names). Rows, lanes, their order and every word come from the
+// Ready to take, Watch only, then the footer section Finished (folded by default; T-2111 lanes). Rows, lanes, their order and every word come from the
 // Desk's model (desk-model.js buildDesk lanes, rowView, entryLaneView); this file only draws them. Selecting a row never
 // reorders the list.
 import {useEffect, useRef, useState} from 'react';
@@ -81,13 +80,16 @@ export function DeskRow({row, asset = null, selected, glossary, onSelect}) {
     <button type="button" className={styles.row} role="option" data-key={row.key} data-urgency={rowUrgency(row)} data-pos={row.kind === 'position' ? row.positionId : undefined}
       aria-selected={selected} aria-label={asset ? `${asset} · ${v.ariaLabel}` : v.ariaLabel} data-dim={v.dim || undefined} data-test={v.test || undefined} data-pastsl={v.pastSl || undefined}
       data-capped={row.capped || undefined} data-testid="desk-row" onClick={() => onSelect(row.key)}>
-      <span className={styles.glyph} data-tier={v.glyph} title={v.glyphTitle} />
+      <span className={styles.glyph} data-tier={v.glyph} data-tone={v.positionTone || undefined} title={v.glyphTitle} />
       <span className={styles.rname} title={row.name} data-field="name">{row.name}</span>
       <span className={styles.rmetric} data-tone={v.metricTone || undefined} data-field="metric">{v.metric}</span>
       <span className={styles.rsub}>
         <span title={v.subTitle} data-field="line2">{v.line2}</span>
         {v.dist ? <span className={styles.rdist} data-tone={v.distTone || undefined} data-testid="row-dist">{v.dist}</span> : null}
-        {v.notTriggered ? <span className={styles.rwait} data-testid="not-triggered">{v.notTriggered}</span> : null}
+        {v.watch ? <span className={styles.rwait} data-testid="watch-only">{v.watch}</span> : null}
+        {v.paper ? <span className={styles.rpaper} data-testid="paper-result">{v.paper}</span> : null}
+        {v.take ? <span className={styles.rtake} data-testid="why-take">{[v.take.why, v.take.risk, v.take.since].filter(Boolean).join(' · ')}</span> : null}
+        {v.carry ? <span className={styles.rwait} data-testid="row-carry" title={v.carryTitle || undefined}>{v.carry}</span> : null}
       </span>
       <span className={styles.rlvl} title={v.line3Title} data-field="line3">{v.line3}</span>
       <span className={styles.rchips}>
@@ -105,27 +107,9 @@ export function DeskRow({row, asset = null, selected, glossary, onSelect}) {
 }
 
 /** The footer sections' folds ({laneId: folded}), folded by default (desk-model.js FOLDED_BY_DEFAULT); owned by DeskApp so
- * the keys g then 1-6 can open a folded section (T-1607). */
-// T-2009 (owner 26 Oct): Take with care's open or folded state is remembered per viewer (a preference only: a blocked
-// store leaves it folded)
-export const FOLD_PREF = 'mia-desk-folds';
-const REMEMBERED_FOLDS = Object.freeze(['care']);
-function readFoldPref() {
-  try { const v = JSON.parse(localStorage.getItem(FOLD_PREF) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
-}
+ * the keys g then 1-4 can open a folded section (T-1607). T-2111: the remembered Take with care fold left with its lane. */
 export function useDeskFolds() {
-  const [folds, setFoldsState] = useState(() => Object.fromEntries((M.FOLDED_BY_DEFAULT || []).map(id => [id, true])));
-  useEffect(() => {   // after the first paint, so the server-drawn list and the first client one agree
-    const saved = readFoldPref();
-    const own = Object.fromEntries(REMEMBERED_FOLDS.filter(id => typeof saved[id] === 'boolean').map(id => [id, saved[id]]));
-    if (Object.keys(own).length) setFoldsState(f => ({...f, ...own}));
-  }, []);
-  const setFolds = update => setFoldsState(prev => {
-    const next = typeof update === 'function' ? update(prev) : update;
-    try { localStorage.setItem(FOLD_PREF, JSON.stringify(Object.fromEntries(REMEMBERED_FOLDS.map(id => [id, Boolean(next[id])])))); } catch { /* preference only */ }
-    return next;
-  });
-  return [folds, setFolds];
+  return useState(() => Object.fromEntries((M.FOLDED_BY_DEFAULT || []).map(id => [id, true])));
 }
 
 /** {"asset:laneId": rows below the list's visible edge} for the idea sections (desk-view.js BELOW_LANES) of the Options
@@ -180,7 +164,7 @@ export default function DeskList({desk, selected, glossary, onSelect, bp, phone,
   const drawLane = (sec, first) => lane => {
     const folded = Boolean(lane.footer && folds[lane.id]);
     let rows = lane.rows;
-    const ev = lane.id === 'entry' ? M.entryLaneView(rows, {bp, phone, all: entryAll}) : null;
+    const ev = lane.id === 'watch' ? M.watchLaneView(rows, {bp, phone, all: entryAll}) : null;
     if (ev) rows = rows.slice(0, ev.shown);
     const foldedAlerts = folded ? lane.rows.filter(r => (r.alerts || []).some(g => !isAcked(g) && (g.tier === 'critical' || g.tier === 'action'))).length : 0;
     const title = folded ? M.FOOTER_SHORT[lane.id] || lane.title : lane.title;
@@ -195,7 +179,7 @@ export default function DeskList({desk, selected, glossary, onSelect, bp, phone,
         {lane.note ? <p className={styles.lanesum} data-testid="lane-note">{lane.note}</p> : null}
         {folded ? null : <>
           {first && lane.summary ? <p className={styles.lanesum}>{lane.summary}</p> : null}
-          {ev && !ev.hidden ? <button type="button" className="ui-btn" aria-expanded={ev.expanded} data-testid="entry-near" onClick={() => setEntryAll(a => !a)}>{ev.head}</button> : null}
+          {ev && !ev.hidden ? <button type="button" className="ui-btn" aria-expanded={ev.expanded} data-testid="watch-more" onClick={() => setEntryAll(a => !a)}>{ev.head}</button> : null}
           {!lane.rows.length ? <p className={styles.laneempty} data-tone={lane.id === 'active' && desk.trackerDown ? 'bad' : undefined}>{lane.empty}</p> : null}
           {rows.length ? <div className={styles.lanerows} role="listbox" aria-label={`${sec.title} · ${lane.title}`}>
             {rows.map(r => <DeskRow key={r.key} row={r} asset={sec.label} selected={selected === r.key} glossary={glossary} onSelect={pick} />)}</div> : null}

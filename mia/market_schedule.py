@@ -750,7 +750,7 @@ def trading_sessions_to_expiry(day: date, expiry: date, schedule: Schedule | Non
     Convention (expert panel, docs/reviews/2026-10/postsession-2026-10-09/expert-D19-D22.md §0): the entry day is
     NOT counted and the expiry day IS counted, i.e. the number of trading days d with ``day < d <= expiry``. For a
     Tuesday weekly: Wed = 4, Thu = 3, Fri = 2, Mon = 1, Tue (expiry day) = 0. An expiry on or before ``day`` is 0.
-    Same convention as ``orchestrator.option_guide.trading_days_between`` and the stock E-n notation (E-4 = 4 sessions
+    Same convention as ``sessions_between`` (the one counter) and the stock E-n notation (E-4 = 4 sessions
     before expiry day = 4 here), so T-598's ">= 5 sessions" rule can use this helper too.
 
     A trading day is a weekday not in the exchange holiday list (``holidays``: year -> ISO dates, default
@@ -761,12 +761,44 @@ def trading_sessions_to_expiry(day: date, expiry: date, schedule: Schedule | Non
         return 0
     if holidays is None:
         holidays = (schedule or load()).holidays
-    count, cursor = 0, day
-    while cursor < expiry:
-        cursor += timedelta(days=1)
-        if may_be_session(cursor, holidays, schedule):
-            count += 1
+    return sessions_between(day, expiry, holidays, schedule)
+
+
+def sessions_between(start: date, end: date, closed=None, schedule: Schedule | None = None) -> int:
+    """The days d with ``start < d <= end`` that ``may_be_session`` counts (the one session-COUNT rule): the entry day
+    is not counted, the end day is. ``closed`` as in ``may_be_session`` (a set of ISO dates or year -> ISO dates).
+
+    T-2107: counted from the weekday arithmetic plus the closed and special-session lists, so the cost does not grow
+    with the span. The day-by-day walk it replaces cost one ``may_be_session`` per calendar day for every card on every
+    Desk build (a contract expiring in 2099 made the first /monitor build 1.1-1.7 s). Without ``closed`` the schedule's
+    own per-day rule (``Schedule.may_be_session``, UNKNOWN days included) is walked."""
+    if end <= start:
+        return 0
+    if closed is None:
+        sched = schedule or load()
+        return sum(1 for n in range(1, (end - start).days + 1) if sched.may_be_session(start + timedelta(days=n)))
+    weeks, rest = divmod((end - start).days, 7)
+    count = 5 * weeks + sum(1 for n in range(1, rest + 1) if (start + timedelta(days=7 * weeks + n)).weekday() < 5)
+    if isinstance(closed, dict):   # a year's list applies to that year's days only, as in may_be_session
+        closed_days = {d for year in range(start.year, end.year + 1)
+                       for d in (_span_day(iso, start, end) for iso in closed.get(year) or ()) if d and d.year == year}
+    else:
+        closed_days = {d for d in (_span_day(iso, start, end) for iso in closed) if d}
+    count -= sum(1 for d in closed_days if d.weekday() < 5)
+    for d in (_span_day(iso, start, end) for iso in (schedule or _current()).special):
+        if d and (d.weekday() >= 5 or d in closed_days):
+            count += 1   # a served special session counts, also on a weekend or a listed closed day
     return count
+
+
+def _span_day(iso, start: date, end: date) -> date | None:
+    """The date an ISO entry names when it is exactly YYYY-MM-DD (``may_be_session`` compares ISO text) and lies in
+    ``(start, end]``; None otherwise."""
+    try:
+        day = date.fromisoformat(iso) if isinstance(iso, str) else None
+    except ValueError:
+        return None
+    return day if day is not None and day.isoformat() == iso and start < day <= end else None
 
 
 def may_be_session(day: date, closed=None, schedule: Schedule | None = None) -> bool:

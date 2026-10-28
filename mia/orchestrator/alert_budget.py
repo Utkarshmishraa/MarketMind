@@ -140,12 +140,9 @@ def load_config(alerts_path: Path | None = None, risk: dict | None = None) -> di
         raise AlertConfigError(f"load.count_tiers must be a non-empty subset of {TIERS}")
     if not cfg["green_max"] < cfg["amber_max"] <= cfg["flood_threshold"]:
         raise AlertConfigError("load thresholds need green_max < amber_max <= flood_threshold")
-    if quiet_minutes is None:   # the risk gate's own "no new entries" window; one source of truth
-        quiet_minutes = (risk.get("session_rules") or {}).get("opening_session_no_trade_minutes")
     gate = risk.get("idea_gate") or {}
     if isinstance(quiet_minutes, bool) or not isinstance(quiet_minutes, (int, float)) or quiet_minutes < 0:
-        raise AlertConfigError("opening quiet minutes unavailable: set opening_quiet.minutes or "
-                               "risk.yaml session_rules.opening_session_no_trade_minutes")
+        raise AlertConfigError("opening quiet minutes unavailable: set alerts.yaml opening_quiet.minutes")
     cfg["entry_events"] = {str(e).upper() for e in gate.get("entry_events") or []}
     cfg["opening_quiet_minutes"] = float(quiet_minutes)
     # T-874: only a configured quiet window needs the open (the live config has none: minutes 0)

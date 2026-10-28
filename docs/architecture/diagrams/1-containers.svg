@@ -31,6 +31,7 @@
 <text class="mm-t mm-small mm-muted" x="214" y="257" text-anchor="start" font-size="12" fill="currentColor">and target checks</text>
 <rect class="mm-box" x="206" y="288" width="242" height="72" rx="6" fill="none" stroke="currentColor"/>
 <text class="mm-t mm-strong" x="214" y="305" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">market-data :8004</text>
+<text class="mm-t mm-small mm-muted" x="440" y="305" text-anchor="end" font-size="12" fill="currentColor">capture</text>
 <text class="mm-t mm-small mm-muted" x="214" y="322" text-anchor="start" font-size="12" fill="currentColor">the one Kite REST owner: quotes,</text>
 <text class="mm-t mm-small mm-muted" x="214" y="337" text-anchor="start" font-size="12" fill="currentColor">option chains, OI, candle history</text>
 <rect class="mm-box" x="206" y="368" width="242" height="72" rx="6" fill="none" stroke="currentColor"/>
@@ -63,7 +64,6 @@
 <line class="mm-edge mm-edge-crit" x1="448" y1="72" x2="494" y2="72" stroke="currentColor" marker-end="url(#arch-containers-arrow)"/>
 <line class="mm-edge mm-edge-crit" x1="448" y1="152" x2="494" y2="152" stroke="currentColor" marker-end="url(#arch-containers-arrow)"/>
 <line class="mm-edge mm-edge-crit" x1="448" y1="312" x2="494" y2="312" stroke="currentColor" marker-end="url(#arch-containers-arrow)"/>
-<line class="mm-edge mm-edge-crit" x1="448" y1="392" x2="494" y2="392" stroke="currentColor" marker-end="url(#arch-containers-arrow)"/>
 <line class="mm-edge mm-edge-crit" x1="448" y1="472" x2="494" y2="472" stroke="currentColor" marker-end="url(#arch-containers-arrow)"/>
 <rect class="mm-box mm-box-soft" x="496" y="528" width="94" height="72" rx="6" fill="none" stroke="currentColor"/>
 <text class="mm-t mm-strong" x="543" y="545" text-anchor="middle" font-size="13" font-weight="600" fill="currentColor">Ollama</text>

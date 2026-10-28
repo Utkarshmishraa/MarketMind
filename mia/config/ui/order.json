@@ -20,27 +20,21 @@
   "desk": {
     "preopen": [
       "active",
-      "entry",
-      "decide",
       "watch",
-      "done",
-      "care"
+      "decide",
+      "done"
     ],
     "session": [
       "active",
       "decide",
-      "entry",
       "watch",
-      "done",
-      "care"
+      "done"
     ],
     "closed": [
       "active",
       "done",
       "decide",
-      "entry",
-      "watch",
-      "care"
+      "watch"
     ]
   },
   "dashboard": {
@@ -133,6 +127,7 @@
       "kite",
       "slow",
       "jobs",
+      "data",
       "svc-decisions",
       "svc-live-signals",
       "svc-market-data",
@@ -147,6 +142,7 @@
       "kite",
       "jobs",
       "slow",
+      "data",
       "svc-decisions",
       "svc-live-signals",
       "svc-market-data",
@@ -159,6 +155,7 @@
     ],
     "closed": [
       "jobs",
+      "data",
       "kite",
       "slow",
       "svc-decisions",

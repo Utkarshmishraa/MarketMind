@@ -125,7 +125,7 @@ def test_plan_runs_timing_files_separately_and_always_adds_the_ops_guards():
     assert "orchestrator/tests/test_t262_monitor_load.py" in res["pytest_timing"]
     assert "orchestrator/tests/test_t262_monitor_load.py" not in res["pytest"]
     assert res["ops"] == ["tests/ops/test_t1253_hotfix_lane.py", "tests/ops/test_t929_gate_selection_guard.py"]
-    assert res["pages"] == ["/dashboard", "/orchestrator", "/backtesting"]
+    assert "pages" not in res and "e2e" not in res   # T-2123: no browser smoke or Playwright in the release path
 
 
 def test_the_plan_reads_the_timing_marker_of_the_real_files():
@@ -149,50 +149,35 @@ WEB = {
     "lib/format.js": "export const fmt = 1;\n",
     "tests/format.test.js": "import {fmt} from '../lib/format.js';\n",
 }
-SPECS = {
-    "tests/e2e/trades.spec.ts": "await page.goto('/personal-trades');\n",
-    "tests/e2e/trades-q.spec.ts": "await page.goto(`/personal-trades?x=1`);\n",
-    "tests/e2e/news.spec.ts": "await page.goto('/news');\n",
-    "tests/e2e/newsletter.spec.ts": "await page.goto('/newsletter');\n",
-}
 
 
-def test_web_component_reaches_specs_through_its_page_route_and_unit_tests_through_imports():
-    vit, e2e, unc = hp.select_web(["mia/web/lib/format.js"], WEB, SPECS)
-    assert unc == []
-    assert vit == ["tests/format.test.js"]
-    assert e2e == ["tests/e2e/trades-q.spec.ts", "tests/e2e/trades.spec.ts"]
-    _, e2e, _ = hp.select_web(["mia/web/components/NewsList.jsx"], WEB, SPECS)
-    assert e2e == ["tests/e2e/news.spec.ts"]          # '/news' never matches '/newsletter'
+def test_web_unit_tests_are_reached_through_imports_and_no_playwright_spec_is_selected():
+    vit, unc = hp.select_web(["mia/web/lib/format.js"], WEB)
+    assert unc == [] and vit == ["tests/format.test.js"]
+    assert hp.select_web(["mia/web/tests/e2e/news.spec.ts"], WEB) == ([], [])   # T-2123: specs run nightly only
 
 
-def test_web_layout_change_reaches_every_spec_and_unreached_file_is_uncovered():
-    _, e2e, _ = hp.select_web(["mia/web/components/Shell.jsx"], WEB, SPECS)
-    assert e2e == sorted(SPECS)
-    _, _, unc = hp.select_web(["mia/web/components/Orphan.jsx"], WEB, SPECS)
+def test_web_file_no_unit_test_reaches_runs_every_vitest_file_instead_of_a_refusal():
+    _, unc = hp.select_web(["mia/web/components/Orphan.jsx"], WEB)
     assert unc == ["mia/web/components/Orphan.jsx"]
-
-
-def test_web_plan_refuses_a_shell_wide_change():
-    many = {f"tests/e2e/s{i}.spec.ts": "await page.goto('/news');\n" for i in range(hp.E2E_MAX + 1)}
-    files = {f"mia/web/{k}": v for k, v in {**WEB, **many}.items()}
-    res = hp.plan("web", ["mia/web/components/Shell.jsx"], lambda p: files.get(p, ""),
+    files = {f"mia/web/{k}": v for k, v in WEB.items()}
+    res = hp.plan("web", ["mia/web/components/Orphan.jsx"], lambda p: files.get(p, ""),
                   lambda pre, suf: sorted(f for f in files if f.startswith(pre) and f.endswith(suf)))
-    assert "refused" in res and "e2e specs" in res["refused"][0]
+    assert "refused" not in res and res["vitest_all"] is True
 
 
 # ---------------------------------------------------------------- the lane's runner and the command
-def test_runner_is_low_priority_records_evidence_and_reminds_of_the_full_gate():
+def test_runner_is_low_priority_and_records_evidence():
     assert "LOW=(nice -n 15); command -v ionice >/dev/null 2>&1 && LOW+=(ionice -c 3)" in CHECK
     assert 'JOBS="${HOTFIX_JOBS:-$( [ "$(nproc 2>/dev/null || echo 2)" -ge 16 ] && echo 4 || echo 2)}"' in CHECK
     # T-1253: the parts are balanced by the gate's per-file seconds, and every selected file still runs
     assert 'gate_shards.py" plan --files "$WORK/pyt.txt" --shards "$JOBS"' in CHECK
     assert "local-data/deploy-smoke/hotfix/" in CHECK and "log.tsv" in CHECK
-    assert "After the freeze end ($(freeze_end)) run the FULL gate" in CHECK   # G9: computed, never a typed 15:45
+    assert "next build" not in CHECK.replace("no next build", "") and "client-e2e.sh" not in CHECK   # T-2123
     assert "market_hours_guard.py\" --json" in CHECK and "15:45" not in CHECK
     assert 'row REFUSED; exit 3' in CHECK
-    assert "'hotfix' {" in MM and "hotfix-check.sh" in MM and "After $(FreezeEnd) run the FULL gate" in MM
-    assert "DeployWithSmoke $sha $service $pages" in MM
+    assert "'hotfix' {" in MM and "hotfix-check.sh" in MM
+    assert "DeployWithSmoke $sha $service -HotfixEvidence $evidence" in MM
 
 
 # ---------------------------------------------------------------- the faster full gate

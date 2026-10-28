@@ -74,7 +74,7 @@ async function mockBackends(page: Page) {
   await page.route('**/mia-backend/tracker/api/tracker/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'LIVE', label: 'live (simulated)'}})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/session/mode*', route => route.fulfill(json({mode: 'LIVE', session: 'ACTIVE', trading_day: true, calendar_verified: true, label: 'LIVE', closes_in_seconds: 13_000})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/settings-overview*', route => route.fulfill(json({settings: [
-    {id: 'rules.trading_mode', value: 'SHADOW', display: 'SHADOW', enforcement: 'ENFORCED'}, {id: 'engine.mode', value: 'observe', display: 'observe', enforcement: 'ENFORCED'}]})));
+    {id: 'engine.mode', value: 'observe', display: 'observe', enforcement: 'ENFORCED'}]})));
 }
 
 async function open(page: Page, path: string) {
@@ -139,8 +139,6 @@ test('T-885 System settings stay grouped and show only the existing account mode
   await open(page, '/system');
   await page.getByRole('button', {name: 'Search every setting'}).click({timeout: 30_000});
   const settings = page.locator('.ui-drawer[data-open="true"]').getByTestId('system-settings');
-  await settings.getByRole('searchbox', {name: 'Search settings'}).fill('rules.trading_mode');
-  await expect(settings).toContainText('SHADOW');
   await settings.getByRole('searchbox', {name: 'Search settings'}).fill('engine.mode');
   await expect(settings).toContainText('observe');
   await expect(page.getByRole('textbox', {name: /risk/i})).toHaveCount(0);

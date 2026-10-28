@@ -39,8 +39,7 @@ def _patch(monkeypatch, tmp_path, calls, clock=None):
             return value
         return run
 
-    orchestrator = {"/api/orchestrator/status": {"mode": "SHADOW"},
-                    "/health": {"platform": "healthy"}}
+    orchestrator = {"/health": {"platform": "healthy"}}
     monkeypatch.setattr(sc, "_inputs", SWRCache("session-today", sc._read_inputs, sc.CACHE_SECONDS, sc.STALE_SECONDS,
                                                  clock=clock or time.monotonic))
     monkeypatch.setattr(sc, "_base_dir", lambda: tmp_path / "session")
@@ -55,10 +54,10 @@ def test_checks_run_concurrently_total_time_is_about_the_slowest(monkeypatch, tm
     started = time.monotonic()
     body = sc.session_today()
     elapsed = time.monotonic() - started
-    assert len(calls) == 4
-    assert elapsed < DELAY * 2.5, f"4 checks of {DELAY}s took {elapsed:.2f}s (sequential would be {4 * DELAY}s)"
+    assert sorted(calls) == ["/health", "aiad", "kite"]     # T-2122: no Orchestrator status read (no mode check)
+    assert elapsed < DELAY * 2, f"3 checks of {DELAY}s took {elapsed:.2f}s (sequential would be {3 * DELAY}s)"
     statuses = {c["name"]: c["status"] for c in body["checks"]}
-    assert statuses["Trading mode SHADOW"] == "PASS" and statuses["Zerodha session"] == "PASS"
+    assert statuses["Zerodha session"] == "PASS" and not any("trading mode" in n.lower() for n in statuses)
 
 
 def test_two_calls_within_15_seconds_run_the_checks_once(monkeypatch, tmp_path):
@@ -66,7 +65,7 @@ def test_two_calls_within_15_seconds_run_the_checks_once(monkeypatch, tmp_path):
     _patch(monkeypatch, tmp_path, calls)
     first = sc.session_today()
     second = sc.session_today()
-    assert len(calls) == 4
+    assert len(calls) == 3
     assert first["checks"] == second["checks"]
 
 
@@ -89,7 +88,7 @@ def test_after_15_seconds_the_old_checks_are_served_at_once_and_refreshed_once_i
     assert elapsed < DELAY / 2, f"a stale read waited {elapsed:.2f}s for the checks (old: always waited {DELAY}s)"
     assert second["checked_at"] == first["checked_at"] == third["checked_at"]   # labelled with when it was measured
     _join_refresh()
-    assert len(calls) == 8                                   # exactly one background refresh, not one per read
+    assert len(calls) == 6                                   # exactly one background refresh, not one per read
     assert sc.session_today()["checked_at"] >= first["checked_at"]
 
 
@@ -102,7 +101,7 @@ def test_checks_older_than_the_stale_window_are_measured_again_while_the_read_wa
     started = time.monotonic()
     sc.session_today()
     assert time.monotonic() - started >= DELAY * 0.9
-    assert len(calls) == 8
+    assert len(calls) == 6
 
 
 def test_confirmations_are_never_cached(monkeypatch, tmp_path):
@@ -111,4 +110,4 @@ def test_confirmations_are_never_cached(monkeypatch, tmp_path):
     assert sc.session_today()["confirmations"] == {}
     sc.session_confirm(sc.Confirmation(step="mode_check"))
     assert "mode_check" in sc.session_today()["confirmations"]
-    assert len(calls) == 4
+    assert len(calls) == 3

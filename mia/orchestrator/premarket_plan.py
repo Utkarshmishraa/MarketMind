@@ -589,8 +589,6 @@ def quiet_window(risk: dict | None, alerts: dict | None, day: date | None = None
     T-873) resolved with market_schedule.resolve_time for ``day``'s era; the old HH:MM-only match swallowed the anchor
     and always read "not configured". None when the window is 0 minutes or the open cannot be resolved."""
     minutes = _num(((alerts or {}).get("opening_quiet") or {}).get("minutes"))
-    if minutes is None:
-        minutes = _num(((risk or {}).get("session_rules") or {}).get("opening_session_no_trade_minutes"))
     start = (((risk or {}).get("idea_gate") or {}).get("market_open_ist"))
     if minutes is None or minutes <= 0 or start in (None, ""):
         return None

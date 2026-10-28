@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import sqlite3
 import threading
-from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -122,7 +121,7 @@ def test_migration_is_idempotent_and_adds_the_column_to_a_legacy_table(tmp_path)
 
 
 def test_api_approval_stores_the_snapshot_that_matches_the_response(tmp_path):
-    settings = replace(make_settings(tmp_path / "o.sqlite3", insight=False), trading_mode="PAPER")
+    settings = make_settings(tmp_path / "o.sqlite3", insight=False)
     event = {"event_id": "trade-9:TARGET_1_HIT", "event_type": "TARGET_1_HIT", "mode": "PAPER", "underlying": "NIFTY",
              "provider_symbol": "NFO:NIFTY26OCT25000CE", "event_timestamp": "2026-10-01T06:00:00+00:00",
              "setup": {"entry": 100, "target_1": 120}, "entry": 100, "stop": 90, "targets": [120, 130]}

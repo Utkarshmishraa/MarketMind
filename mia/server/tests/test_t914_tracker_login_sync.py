@@ -15,6 +15,8 @@ for candidate in (AI_APP_ROOT,):
 
 from src.services import kite_auth_service as kas  # noqa: E402
 
+_REAL_SYNC_REQUEST = kas._post_tracker_sync_request   # tests/conftest.py stubs it for every other test
+
 FAKE_KEY, FAKE_SECRET, FAKE_TOKEN = "fixturekey1", "fixture-secret-1", "fixture-access-token-1"
 
 
@@ -38,7 +40,7 @@ def login(monkeypatch, tmp_path):
     for name in ("ZERODHA_API_KEY", "ZERODHA_API_SECRET", "ZERODHA_ACCESS_TOKEN", "KITE_API_KEY", "KITE_API_SECRET",
                  "KITE_ACCESS_TOKEN", "ZERODHA_LOGIN_AT"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("ENABLE_TRACKER_LOGIN_SYNC", "1")
+    monkeypatch.setattr(kas, "_post_tracker_sync_request", _REAL_SYNC_REQUEST)   # undo the conftest stub
     monkeypatch.setenv("TRADE_TRACKER_URL", "http://trades:8002")
     monkeypatch.setattr(kas.httpx, "post", lambda *a, **k: httpx.Response(
         200, json={"status": "success", "data": {"access_token": FAKE_TOKEN, "user_id": "AB1234", "user_name": "T"}},
@@ -96,8 +98,6 @@ def test_t914_reused_token_sends_no_tracker_request(login, monkeypatch):
     assert seen == []
 
 
-def test_t914_switch_off_sends_nothing(login, monkeypatch):
-    seen, _ = login
-    monkeypatch.setenv("ENABLE_TRACKER_LOGIN_SYNC", "0")
-    assert kas.exchange_request_token(FAKE_KEY, FAKE_SECRET, "fixture-request-token")["connected"] is True
-    assert seen == []
+def test_t2122_there_is_no_off_switch_any_more():
+    source = Path(kas.__file__).read_text(encoding="utf-8")
+    assert "ENABLE_TRACKER_LOGIN_SYNC" not in source

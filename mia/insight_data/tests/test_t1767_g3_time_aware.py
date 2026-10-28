@@ -121,7 +121,7 @@ def test_instrument_facts_say_which_days_list_they_come_from(instruments):
     client, state, _, cache = instruments
     (cache / "instruments-NFO-2026-10-22.csv").write_text(
         "instrument_token,tradingsymbol,name,instrument_type,segment,expiry,strike,lot_size,tick_size\n"
-        "1,RELIANCE26OCT1400CE,RELIANCE,CE,NFO-OPT,2026-10-27,1400,500,0.05\n", encoding="utf-8")
+        "1,RELIANCE26OCT1400CE,RELIANCE,CE,NFO-OPT,2099-12-31,1400,500,0.05\n", encoding="utf-8")
     state["answer"] = KiteError(kite_mod.SESSION_EXPIRED, "TOKEN_EXPIRED")
     facts = asyncio.run(InsightData(client, ttl=0).instrument_facts("RELIANCE"))
     assert facts["list_day"] == "2026-10-22" and facts["list_fallback_reason"] == kite_mod.SESSION_EXPIRED

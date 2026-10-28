@@ -131,7 +131,6 @@ class OrderRecorder:
 
     def __init__(self, repo, personal_cfg, transport: httpx.AsyncBaseTransport | None = None):
         self.repo, self.pcfg, self.transport = repo, personal_cfg, transport
-        self.enabled = os.getenv("ORDER_HISTORY_ENABLED", "true").strip().lower() in {"1", "true", "yes"}
         # "every few minutes" (owner, T-977). One GET /orders per pass plus one history read per changed order, spaced
         # by the server's shared kite_limiter (10 req/s "other" family, https://kite.trade/docs/connect/v3/exceptions/).
         self.poll_seconds = max(30.0, _env_float("ORDER_HISTORY_POLL_SECONDS", 120))
@@ -292,15 +291,14 @@ class OrderRecorder:
     async def worker(self) -> None:
         while True:
             self.beat()
-            if self.enabled and getattr(self.pcfg, "enabled", True):
-                try:
-                    await self.poll_once()
-                    self._incident.recovered("")
-                    self.report(None)
-                except Exception as exc:   # noqa: BLE001 - reported (class only), the loop goes on
-                    self.state.update(last_status="DEGRADED", last_error=type(exc).__name__)
-                    self._incident.failed("", type(exc).__name__, next_try_s=f"{self.poll_seconds:g}")
-                    self.report(exc)
+            try:
+                await self.poll_once()
+                self._incident.recovered("")
+                self.report(None)
+            except Exception as exc:   # noqa: BLE001 - reported (class only), the loop goes on
+                self.state.update(last_status="DEGRADED", last_error=type(exc).__name__)
+                self._incident.failed("", type(exc).__name__, next_try_s=f"{self.poll_seconds:g}")
+                self.report(exc)
             if await sleep_or_wake(self._wake, self.poll_seconds):   # T-1556: an order update reads the book now
                 await asyncio.sleep(WAKE_MIN_SECONDS)   # updates of one burst share one book read
 

@@ -47,8 +47,8 @@ test('withCaseDetail merges only the evidence keys of GET /inbox/{id}; list fiel
 
 test('deskKpiFacts: the six KPIs in order, from the reads, with their age and reason', () => {
   const k = M.deskKpiFacts(desk, {monitor: src.monitor, riskDay: src.riskDay, watch: src.watch, at: {monitor: T0, riskDay: T0, watch: T0}, err: {}}, T0);
-  assert.deepEqual(k.map(x => x.id), ['open', 'decide', 'waiting', 'losses', 'nifty', 'done']);
-  assert.equal(k[0].value, String(desk.lanes.find(l => l.id === 'active').total));
+  assert.deepEqual(k.map(x => x.id), ['open', 'decide', 'watch', 'losses', 'nifty', 'done']);   // T-2111: Watch only, not Waiting for entry
+  assert.equal(k[0].value, String(desk.lanes.find(l => l.id === 'active').rows.filter(r => r.lane === 'active').length));   // T-2111: open trades, not the approved ideas
   assert.equal(k[0].state, 'crit', 'an open trade is at its stop');
   const down = M.deskKpiFacts(desk, {monitorError: 'HTTP 503', at: {}, err: {riskDay: 'x'}}, T0);
   assert.match(down[1].reason, /Orchestrator not answering \(HTTP 503\)/);
@@ -68,14 +68,16 @@ test('rowView: at most two chips, the row\'s status chip always among them; line
   assert.equal(M.rowView(desk.byKey.get('pos:p3')).glyph, 'critical');
 });
 
-test('entryLaneView: none at 1366, the nearest 3 wider, all when opened or on a phone', () => {
+test('watchLaneView (T-2111): Watch only shows its first 3 at every desktop width, all when opened or on a phone', () => {
   const rows = [1, 2, 3, 4, 5].map(i => ({name: `NIFTY ${i}`, dist: `${i}%`}));
-  assert.equal(M.entryLaneView(rows, {bp: '1366'}).shown, 0);
-  assert.equal(M.entryLaneView(rows, {bp: '1920'}).shown, 3);
-  assert.equal(M.entryLaneView(rows, {bp: '1366', all: true}).shown, 5);
-  assert.equal(M.entryLaneView(rows, {phone: true}).shown, 5);
-  assert.equal(M.entryLaneView(rows, {bp: '1366'}).head, 'nearest NIFTY 1% · all (5) ▸');
-  assert.equal(M.entryLaneView([], {}).hidden, true);
+  assert.equal(M.watchLaneView(rows, {bp: '1366'}).shown, 3);
+  assert.equal(M.watchLaneView(rows, {bp: '1920'}).shown, 3);
+  assert.equal(M.watchLaneView(rows, {bp: '1366', all: true}).shown, 5);
+  assert.equal(M.watchLaneView(rows, {phone: true}).shown, 5);
+  assert.equal(M.watchLaneView(rows, {bp: '1366'}).head, 'all (5) ▸', 'newest first: no "nearest" claim');
+  assert.equal(M.watchLaneView(rows, {bp: '1366', all: true}).head, 'fewer ▴');
+  assert.equal(M.watchLaneView(rows.slice(0, 2), {}).hidden, true);
+  assert.equal(M.watchLaneView([], {}).hidden, true);
 });
 
 test('caseEvents: this row\'s alert groups newest first, in words', () => {

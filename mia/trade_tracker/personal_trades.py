@@ -109,7 +109,6 @@ def _float_env(name: str, default: float) -> float:
 @dataclass
 class PersonalConfig:
     """Every interval, window and threshold comes from the environment (defaults documented in PERSONAL_TRADES.md)."""
-    enabled: bool = field(default_factory=lambda: _env("PERSONAL_TRADES_ENABLED", "true").lower() in {"1", "true", "yes"})
     # T-374 (M-013): stop/target breach latency budget = poll + quote age (the server stamps the fetch, so about 0) +
     # inbox/dashboard poll (15 s). Live 8 Oct 2026 ("UI shows my trades late"): a 10 s poll put a fill on screen 0-10 s
     # late before any UI poll (p50 5.8 s, max 10.7 s for exits). 3 s = one Kite /portfolio/positions read per 3 s, 0.33
@@ -129,8 +128,6 @@ class PersonalConfig:
     # (`/indicators/{symbol}`, loopback). PERSONAL_STOP_NEAR_PCT_OF_RISK (25 % of the initial risk) is removed.
     signal_engine_base: str = field(default_factory=lambda: _env("SIGNAL_ENGINE_URL", "http://127.0.0.1:8005").rstrip("/"))
     # T-887: no 1R or daily budget is read from the Orchestrator any more (PERSONAL_BUDGET_REFRESH_SECONDS is gone).
-    plan_exit_alerts: bool = field(
-        default_factory=lambda: _env("PERSONAL_PLAN_EXIT_ALERTS", "true").lower() in {"1", "true", "yes"})
     # T-253: price alerts need a quote at most this old, taken inside the session (no alert from a stale or
     # off-session price). The positions read carries one timestamp (the server's fetch time of last_price).
     quote_max_age_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_QUOTE_MAX_AGE_SECONDS", 30))
@@ -407,14 +404,12 @@ def advisory_limits(config_dir: Path | None = None) -> dict:
 
     risk, early, guard = read("risk.yaml"), read("early_exit.yaml"), read("guardrails.yaml")
     per_day = guard.get("trades_per_day")
-    opening = (risk.get("session_rules") or {}).get("opening_session_no_trade_minutes")
     chase = (risk.get("entry") or {}).get("max_premium_chase_percent")
-    # T-1525: the closed-trade rule review reads the same files: the opening minutes (null = no opening window,
-    # T-874) and the chase limit. The session open the window counts from is a market fact: closed_rule_review reads
+    # T-1525: the closed-trade rule review reads the same files: the chase limit (T-2122: the null opening window is
+    # deleted; the entry window starts at the open). The session open is a market fact: closed_rule_review reads
     # it from market_schedule (batch 2 review, 24 Oct: it was risk.yaml idea_gate.market_open_ist, a second owner)
     return {"last_entry": hhmm((risk.get("entry") or {}).get("last_new_entry_time_ist")),
             "plan_exit": hhmm((early.get("time_stop") or {}).get("last_exit_ist")),
-            "opening_minutes": opening if isinstance(opening, int) and not isinstance(opening, bool) else None,
             "chase_pct": float(chase) if isinstance(chase, (int, float)) and not isinstance(chase, bool) else None,
             "trades_per_day": per_day if isinstance(per_day, int) and not isinstance(per_day, bool) else None,
             "guardrails_enabled": guard.get("enabled") is True}
@@ -675,8 +670,7 @@ def closed_rule_review(pos: dict, *, event_types, idea_linked: bool, limits: dic
                        "detail": "entry time unknown"})
     else:
         h, m = (int(x) for x in market_open.split(":"))
-        start_min = h * 60 + m + (limits.get("opening_minutes") or 0)
-        start = f"{start_min // 60:02d}:{start_min % 60:02d}"
+        start = f"{h:02d}:{m:02d}"
         ok = start <= entry_hm < last_entry
         checks.append({"id": "window", "label": f"Entry inside {start}–{last_entry}", "status": "KEPT" if ok else "BROKEN",
                        "detail": f"entry {entry_hm} (risk.yaml last_new_entry_time_ist: the spot freezes at {last_entry})"})
@@ -1615,8 +1609,10 @@ class PersonalTracker(LivePriceMixin):
         leg). An earlier session's OPEN record that Kite did not show as carried (a stale row) is NOT a leg of today,
         so it can never blank today's figures. SUPERSEDED records (audited repair T-407) are never counted."""
         floor = (datetime.fromisoformat(today) - timedelta(days=2)).date().isoformat()
-        rows = conn.execute("SELECT payload FROM personal_positions WHERE substr(first_seen,1,10) >= ? "
-                            "OR status='OPEN' OR substr(closed_at,1,10) >= ?", (floor, floor)).fetchall()
+        # T-2130: the raw ISO text against the date (substr(x,1,10) >= 'YYYY-MM-DD' is exactly x >= 'YYYY-MM-DD'), so
+        # each OR term has its index (migration 5, idx_personal_open) instead of substr() hiding the columns: no scan
+        rows = conn.execute("SELECT payload FROM personal_positions WHERE first_seen >= ? "
+                            "OR status='OPEN' OR closed_at >= ?", (floor, floor)).fetchall()
         out = []
         for payload in trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in rows]):
             if payload.get("status") not in ("OPEN", "CLOSED"):
@@ -2235,12 +2231,12 @@ class PersonalTracker(LivePriceMixin):
         """T-400 H6 / H7 (D-001): PLAN_EXIT_NEAR (ACTION) time_stop.minutes_before the plan exit and PLAN_EXIT_REACHED
         (CRITICAL) at the plan exit while the leg is open, once each per leg. Times from early_exit.yaml (plan exit,
         policy) and broker_rules.yaml (Zerodha MIS square-off, MIS only). Unknown times never fire."""
-        if not self.cfg.plan_exit_alerts or pos.get("status") != "OPEN" or not pos.get("quantity"):
+        if pos.get("status") != "OPEN" or not pos.get("quantity"):
             return
         facts = self._time_facts(pos, now)
+        # T-2100: a carried plan (NRML / CNC, expiry after today) has no rule plan exit (time_facts.plan_exit_applies,
+        # option_guide.plan_exit_rule): minutes_to_plan_exit is None, so only the owner's own exit time can fire
         minutes, before = facts.get("minutes_to_plan_exit"), _num(facts.get("minutes_before"))
-        if minutes is None or before is None:
-            return
         at = (facts.get("plan_exit_at") or "")[11:16]
         whose, key = "Plan exit", at
         own_exit = _parse((own_plan(pos) or {}).get("exit_at"))
@@ -2248,6 +2244,8 @@ class PersonalTracker(LivePriceMixin):
             minutes = math.ceil((own_exit - now).total_seconds() / 60)
             at = own_exit.astimezone(IST).isoformat()[11:16]
             whose, key = "Your plan exit", f"USER_PLAN|{at}"
+        if minutes is None or before is None:
+            return
         name = pos.get("display_name") or pos["tradingsymbol"]
         if facts.get("mis_applies"):
             charge = facts.get("auto_square_off_charge") or {}
@@ -2281,11 +2279,50 @@ class PersonalTracker(LivePriceMixin):
                 expiry = date.fromisoformat(str(pos.get("expiry"))[:10]) if pos.get("expiry") else None
             except ValueError:
                 expiry = None
-            facts = option_guide.time_facts(expiry=expiry, now=now, cfg=cfg, product=pos.get("product"))
+            facts = option_guide.time_facts(expiry=expiry, now=now, cfg=cfg, product=pos.get("product"),
+                                            **self._greek_inputs(pos))
             facts["minutes_before"] = (cfg.get("time_stop") or {}).get("minutes_before")
             return facts
         except Exception:  # noqa: BLE001 - unknown times never raise an alert
             return {}
+
+    def _profit_steps(self, pos: dict, costs_cfg, now: datetime) -> dict | None:
+        """T-2101: the premium (exact) and the approximate underlying spot at which one lot reaches T1-T3 and the
+        option_guide.yaml rupee steps (option_guide.profit_steps, the one builder). None when it cannot be built."""
+        try:
+            from orchestrator import option_guide
+            if PersonalTracker._tf_cfg is None:
+                PersonalTracker._tf_cfg = option_guide.load_config()
+            try:
+                expiry = date.fromisoformat(str(pos.get("expiry"))[:10]) if pos.get("expiry") else None
+            except ValueError:
+                expiry = None
+            g = self._greek_inputs(pos)
+            return option_guide.profit_steps(
+                avg=_num(pos.get("avg_price")), lot=g["lot"], ltp=g["premium"],
+                targets=(pos.get("levels") or {}).get("targets") or [], costs=costs_cfg or {},
+                cfg=PersonalTracker._tf_cfg, now=now, side=pos.get("side"), option_type=g["side"], strike=g["strike"],
+                expiry=expiry, spot=g["spot"], iv_pct=g["iv_pct"], symbol=pos.get("underlying"),
+                exchange=pos.get("exchange"), tick=_num(pos.get("tick_size")))
+        except Exception:  # noqa: BLE001 - information only: a failed build leaves the card without steps
+            log.warning("profit_steps_failed id=%s", pos.get("id"), exc_info=True)
+            return None
+
+    @staticmethod
+    def _greek_inputs(pos: dict) -> dict:
+        """T-2100: the leg's own inputs for option_guide's MODELLED Greeks (time_facts, profit_steps): the contract, the
+        underlying spot now (the Tracker's underlying quote; the spot at entry when there is none), the entry implied
+        volatility the rule levels were priced with (levels.inputs.implied_vol, a fraction) and the levels' horizon.
+        Missing values stay None: option_guide then says the Greeks are UNAVAILABLE, never a guess."""
+        levels = pos.get("levels") or {}
+        inputs = levels.get("inputs") or {}
+        vol = _num(inputs.get("implied_vol"))
+        spot = _num((pos.get("underlying_quote") or {}).get("ltp")) or _num(inputs.get("spot"))
+        return {"horizon": levels.get("horizon"), "tradingsymbol": pos.get("tradingsymbol"),
+                "underlying": pos.get("underlying"), "strike": _num(pos.get("strike")),
+                "side": pos.get("option_type") if pos.get("option_type") in ("CE", "PE") else None,
+                "spot": spot, "iv_pct": vol * 100.0 if vol else None, "premium": _num(pos.get("ltp")),
+                "lot": _num(pos.get("lot_size"))}
 
     def _maintenance(self, now: datetime) -> str | None:
         """T-408: the planned-update flag written by `marketmind update/restart` ($MAINT in scripts/marketmind.sh),
@@ -2461,7 +2498,7 @@ class PersonalTracker(LivePriceMixin):
         """The order-update stream reader (mode events only; in mode poll it only beats). Not required for readiness:
         while it is down the schedule reads at today's cadence."""
         beat = getattr(self, "orders_beat", None) or (lambda: None)
-        if not self.reads_cfg.events or not self.cfg.enabled:
+        if not self.reads_cfg.events:
             while True:
                 beat()
                 await asyncio.sleep(30)
@@ -2589,9 +2626,9 @@ class PersonalTracker(LivePriceMixin):
                 is_open, reason = market_open(now, self.cfg)
                 self.state["market"] = reason
                 requested, self._sync_requested = self._sync_requested, False   # T-914: a "read now" request
-                if self.cfg.enabled and is_open:
+                if is_open:
                     await self.session_pass(now, requested)
-                elif self.cfg.enabled:
+                else:
                     await self.offhours_pass(now, requested)
                 self.report(None)
             except Exception as exc:
@@ -2634,11 +2671,79 @@ class PersonalTracker(LivePriceMixin):
             if pos.get("carried_into") == today:
                 pos = {**pos, "carried": True}   # an earlier session's leg carried into today (T-405)
             items.append(self._view(pos, now=now, entries_today=entries_today))
+        # T-2113: the day's open figures at the same price the rows show (position_price), not the stored sync price
+        priced = [self._at_price(p, now) for p in open_now]
+        open_now = [p for p, _ in priced]
         self._open_figures(day, open_now, today)
+        day["day_net"] = self._day_net(records, priced, today, now)
         return {"as_of": _iso(now), "source": SOURCE, "items": items, "sync": dict(self.state), "filter": status,
                 "superseded": superseded,
                 "day": day, "quote": self.quote_state(now),
                 "label": "Your positions (personal trades) — MIA rule levels, decision support only, no orders placed"}
+
+    def _at_price(self, pos: dict, now: datetime) -> tuple[dict, dict]:
+        """An OPEN leg re-marked at THE price every row shows (position_price, T-1327) and that price block."""
+        price = self.position_price(pos, now)
+        un = self._unrealised(pos, price["ltp"]) if price["ltp"] is not None else None
+        if un is not None and price["ltp"] != pos.get("ltp"):
+            pos = {**pos, "ltp": price["ltp"], "unrealised": un, "pnl": un}
+        return pos, price
+
+    def _day_net(self, records: list[dict], priced: list[tuple[dict, dict]], today: str, now: datetime) -> dict:
+        """T-2113: THE day net (fills_basis.day_net) with its source and as-of time; every screen reads this block.
+        Closed legs of today: the contract's pnl_today - charges_today. Open legs: today's realised + open P&L at the
+        row price - the charges of today's executed orders. An open record of an earlier session that was not carried
+        into today adds only its open P&L (its orders and realised part belong to its own day). The figure is as
+        current as its oldest price; in the session a price or a positions read older than the quote age is STALE;
+        before the first positions read of the IST day there is no figure for that day (never yesterday's legs)."""
+        costs_cfg = self._costs_cfg()
+        legs = []
+        for r in records:
+            if r.get("status") != "CLOSED":
+                continue
+            c = self._contract(r, costs_cfg, self._carried_on(r, today))
+            legs.append({"name": r.get("display_name") or r.get("tradingsymbol"), "status": "CLOSED",
+                         "realised_today": c["pnl_today"], "unrealised_today": 0.0,
+                         "charges_today": c["charges_today"], "reason": c["net_today_reason"]})
+        for pos, _ in priced:
+            tf = self._today(pos, today)
+            of_today = self._session_day(pos) == today or self._carried_on(pos, today)
+            paid = fills_basis.open_leg_charges(pos.get("kind"), pos.get("product"), pos.get("side"),
+                                                _num(pos.get("entry_value_today")), pos.get("entry_order_values"),
+                                                _num(pos.get("exit_value")), pos.get("exit_order_values"), costs_cfg,
+                                                exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"))
+            charges = (None if paid["entry"] is None or paid["partial_exit"] is None
+                       else round(paid["entry"] + paid["partial_exit"], 2)) if of_today else 0.0
+            legs.append({"name": pos.get("display_name") or pos.get("tradingsymbol"), "status": "OPEN",
+                         "realised_today": tf["realised_today"] if of_today else 0.0,
+                         "unrealised_today": tf["unrealised_today"], "charges_today": charges,
+                         "reason": tf["pnl_today_reason"] or paid["reason"]})
+        out = {"date": today, **fills_basis.day_net(legs)}
+        last_ok = _parse(self.state.get("last_ok_sync_at"))
+        times = [_parse(price.get("price_at")) for _, price in priced]
+        out["as_of"] = (_iso(min(times)) if priced and all(times) else _iso(last_ok))
+        open_, market = market_open(now, self.cfg)
+        stale_legs = [pos.get("display_name") or pos.get("tradingsymbol") for pos, price in priced if price["stale"]]
+        read_old = last_ok is None or (now - last_ok).total_seconds() > self.cfg.quote_max_age_seconds
+        if last_ok is None or last_ok.astimezone(IST).date().isoformat() != today:
+            when = last_ok.astimezone(IST).strftime("%d %b %H:%M IST") if last_ok else "never"
+            out.update(value=None, stale=True, state="NO_READ_TODAY",
+                       reason=f"no positions read yet on {today} (last read {when}): today's net starts at the first "
+                              "read", label=f"no read yet today · last read {when}")
+        elif open_ and (stale_legs or read_old):
+            out.update(stale=True, state="STALE", label=(
+                f"stale · price older than {self.cfg.quote_max_age_seconds:g} s on {', '.join(stale_legs[:3])}"
+                if stale_legs else f"stale · last positions read older than {self.cfg.quote_max_age_seconds:g} s"))
+        elif open_:
+            out.update(stale=False, state="LIVE", label="live")
+        else:
+            at = _parse(out["as_of"])
+            out.update(stale=False, state="MARKET_CLOSED" if market in ("OUTSIDE_SESSION_HOURS", "MARKET_CLOSED_TODAY")
+                       else "SESSION_UNKNOWN",
+                       label=f"market closed · last price {at.astimezone(IST).strftime('%H:%M') if at else 'time unknown'}"
+                       if market in ("OUTSIDE_SESSION_HOURS", "MARKET_CLOSED_TODAY")
+                       else f"market session unknown ({market})")
+        return out
 
     @classmethod
     def _today(cls, pos: dict, today: str | None) -> dict:
@@ -2865,6 +2970,8 @@ class PersonalTracker(LivePriceMixin):
         view["risk_inputs"] = self._risk_inputs(pos, costs_cfg, day_basis=True)
         view["risk_now"] = self._risk_now(pos, self._risk_inputs(pos, costs_cfg), costs_cfg) if is_open else None
         view["time_facts"] = self._time_facts(pos, datetime.now(timezone.utc)) if is_open else None
+        view["profit_steps"] = (self._profit_steps(pos, costs_cfg, datetime.now(timezone.utc))
+                                if is_open and pos.get("kind") == "OPTION" else None)
         view.update(self._fills_view(pos))
         # T-620: THE per-leg P&L contract (fills_basis.pnl_contract); pnl_since_entry / pnl_today below are aliases
         contract = self._contract(pos, costs_cfg, bool(pos.get("carried")))

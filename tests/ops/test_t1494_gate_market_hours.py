@@ -45,6 +45,7 @@ def _repo(tmp_path: Path) -> Path:
 
 def _env(**extra):
     env = dict(os.environ)
+    env["MM_TEST_CLOCK"] = "1"   # T-2123: MM_NOW is honoured only under tests
     env.update(extra)
     return env
 

@@ -38,7 +38,7 @@ const GATE = {
 const row = (id, value, enforcement, extra = {}) => ({ id, value, display: typeof value === 'object' ? JSON.stringify(value) : String(value), enforcement, group: id.split('.')[0], label: id, where: `fixture : ${id}`, ...extra });
 const SETTINGS = [
   row('limits.capital_base', { collateral_in_opening_balance: 'UNVERIFIED' }, 'ADVISORY'),
-  row('limits.guardrails_enabled', false, 'ADVISORY'), row('limits.no_trade_opening', 15, 'ENFORCED'),
+  row('limits.guardrails_enabled', false, 'ADVISORY'),
   row('limits.last_entry_time', '14:45', 'ENFORCED'), row('rules.risk_gate_mode', 'enforce', 'ENFORCED'),
   row('rules.risk_gate_details', GATE, 'ENFORCED'), row('rules.min_days_to_expiry_option', 1, 'ENFORCED'),
   row('rules.approval_quote', { max_entry_drift_percent: 10, max_quote_age_seconds: 60 }, 'ENFORCED'),
@@ -48,7 +48,7 @@ const SETTINGS = [
   row('rules.backtest_gate_mode', 'shadow', 'ADVISORY'), row('alerts.quote_stale', 120, 'ADVISORY'),
   row('alerts.early_exit.time_stop', { enabled: true, last_exit_ist: '15:15', minutes_before: 20 }, 'ADVISORY'),
   row('limits.broker_rules', { verified_on: '2026-10-08', mis_square_off_ist: { fo: '15:26' } }, 'ADVISORY'),
-  row('rules.trading_mode', 'SHADOW', 'ENFORCED'), row('engine.mode', 'observe', 'ENFORCED'),
+  row('engine.mode', 'observe', 'ENFORCED'),
   row('rules.stock_options', {}, 'NOT_ENFORCED'),
 ];
 const OVERVIEW = { generated_at: '2026-10-08T18:00:00+05:30', settings: SETTINGS };
@@ -141,7 +141,6 @@ describe('T-397 must-fix 6: chips say whether an override is possible', () => {
     expect(chip('rules.approval_quote').code).toBe('NEVER');
     expect(chip('rules.max_premium_chase_pct')).toMatchObject({ code: 'OVERRIDE', label: 'ENFORCED · override with written reason (10+ characters)' });
     expect(chip('rules.max_spread_pct').code).toBe('OVERRIDE');
-    expect(chip('limits.no_trade_opening').code).toBe('OVERRIDE');
   });
   it('advisory, advisory off, not blocking, not enforced, broker fact, environment only, fail closed', () => {
     expect(chip('limits.capital_base')).toMatchObject({ code: 'ADVISORY', label: 'ADVISORY' });
@@ -149,7 +148,6 @@ describe('T-397 must-fix 6: chips say whether an override is possible', () => {
     expect(chip('rules.min_risk_reward').code).toBe('NOT_BLOCKING');
     expect(chip('rules.stock_options')).toMatchObject({ code: 'NOT_ENFORCED', label: 'NOT ENFORCED' });
     expect(chip('limits.broker_rules').label).toBe('BROKER FACT');
-    expect(chip('rules.trading_mode').label).toBe('ENFORCED · environment only');
     expect(chip('rules.risk_gate_mode').label).toBe('ENFORCED · fail closed');
     expect(enforcementChip({ id: 'x.y' }, gate).code).toBe('UNKNOWN');
   });

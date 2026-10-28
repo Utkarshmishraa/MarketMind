@@ -111,7 +111,7 @@ def test_the_three_tiers_are_written_once_and_the_dev_gate_keeps_its_architectur
     for tier in ("While developing", "Push to `develop`", "Release"):
         assert tier in process, tier
     dev = (ROOT / "scripts" / "dev-gate.sh").read_text(encoding="utf-8")
-    assert 'bash "$WORK/scripts/guards.sh" "$WORK"' in dev   # T-1704: the lane is the guard manifest
+    assert 'bash "$WORK/src/scripts/guards.sh" "$WORK/src"' in dev   # T-1704: the lane is the guard manifest
     manifest = (ROOT / "tests" / "guards.txt").read_text(encoding="utf-8").split()
     for guard in ("tests/ops/architecture", "mia/orchestrator/tests/test_settings_registry.py",
                   "mia/orchestrator/tests/test_t400_no_test_limits.py", "tests/ops/test_t1530_one_set_per_concept.py"):

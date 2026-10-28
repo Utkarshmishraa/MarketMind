@@ -6,7 +6,7 @@ import {ageOf, durationText, quoteStaleLimit} from '../../lib/ui-core/age.js';
 import {ageText, timestampAge} from '../../lib/ist-format';
 import {kpiMoney} from '../../lib/ui-core/money.js';
 import {changeTone} from '../../lib/ui-core/kpi-state.js';
-import {countdown, kiteView, phaseShort, readinessModeView, shellPhase} from './model';
+import {NO_ORDERS_CHIP, countdown, kiteView, phaseShort, shellPhase} from './model';
 import {wsView} from './ws-view';
 import {LAST_SESSION_SOURCE, lastSessionLabel} from '../../lib/last-session';
 
@@ -35,10 +35,9 @@ export function sessionView(status, now) {
 /** The longest Kite word the narrow Kite slot holds ("Kite STALE"); longer words widen it (T-1643). */
 export const KITE_SHORT_MAX = 10;
 
-/** "SHADOW · Kite OK · Data 2 s" with the full words of each part (the "?" details) */
+/** "No orders · Kite OK · Data 2 s" with the full words of each part (the "?" details) */
 export function statusView(status, now, phase) {
   const ctx = status?.context || null;
-  const mode = readinessModeView(status?.today);   // T-1283: one source of the mode on every page
   const kite = kiteView({kite: status?.kite, machine: status?.machine?.role ?? null, phase, stamps: status?.stamps, staleSeconds: quoteStaleLimit(ctx), now});
   const ws = wsView(status?.stream);
   const kiteWord = kite.kind === 'dev' ? 'dev PC: no Kite' : kite.kind === 'checking' ? 'Kite …' : kite.kind === 'unknown' ? 'Kite —'
@@ -61,9 +60,7 @@ export function statusView(status, now, phase) {
   const dataTone = wsDown || (kiteLong && dataAge >= 60) ? 'act' : 'info';
   const dataAgeWords = dataAge === null ? null : `last status read ${durationText(dataAge)} ago`;
   return {
-    // a mode the server did not report reads "Mode —" here (the full words are its title); a reported mode is shown as is
-    mode: {text: mode.mode ? (mode.short || mode.mode) : /…/.test(mode.text) ? 'Mode …' : 'Mode —', full: mode.text,
-      tone: mode.tone === 'action' || (!mode.mode && !/…/.test(mode.text)) ? 'act' : 'info'},
+    mode: NO_ORDERS_CHIP,   // T-2122: a fixed fact, no trading mode exists
     kite: {text: kiteWord, full: kite.title || kite.text, tone: kiteTone, loggedOut: kite.kind === 'expired' || kite.kind === 'none', long: kiteLong},
     data: {text: dataWord, full: [ws.title, dataWord === 'Data old' ? dataAgeWords : null].filter(Boolean).join(' · '), tone: dataTone},
     ws,

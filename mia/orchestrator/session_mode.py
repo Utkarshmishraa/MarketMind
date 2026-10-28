@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from orchestrator import clock as clk
 from orchestrator.session import IST, MarketSession, MarketSessionEngine
 
-_LIVE = {MarketSession.OPENING, MarketSession.ACTIVE, MarketSession.LATE_SESSION}
+_LIVE = {MarketSession.ACTIVE, MarketSession.LATE_SESSION}
 
 
 def mode(engine: MarketSessionEngine | None = None, now: datetime | None = None) -> dict:

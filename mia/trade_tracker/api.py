@@ -76,8 +76,7 @@ def effective_settings() -> dict[str, Any]:
     from trade_tracker.personal_trades import PersonalConfig
     personal = PersonalConfig()
     rows = {"alerts.tracker_quote_age": ("TRACKER_QUOTE_MAX_AGE_SECONDS", quote_max_age_seconds()),
-            "alerts.personal_quote_age": ("PERSONAL_QUOTE_MAX_AGE_SECONDS", personal.quote_max_age_seconds),
-            "alerts.personal_plan_exit": ("PERSONAL_PLAN_EXIT_ALERTS", personal.plan_exit_alerts)}
+            "alerts.personal_quote_age": ("PERSONAL_QUOTE_MAX_AGE_SECONDS", personal.quote_max_age_seconds)}
     return {"service": "tracker", "settings": {
         sid: {"name": name, "value": _setting_text(value),
               "origin": "environment" if (os.environ.get(name) or "").strip() else "code default (not set)"}
@@ -197,7 +196,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
                 "failing_workers": [w["name"] for w in detail["failing"]], "failing": detail["failing"],
                 "required_workers": detail["required"], "workers": supervisor.states(),
                 "database_reachable": db_ok, "database_error": db_error,
-                "personal_sync": {"enabled": _personal.cfg.enabled, "market": sync.get("market"),
+                "personal_sync": {"market": sync.get("market"),
                                   "last_sync_at": sync.get("last_sync_at"),
                                   "last_sync_status": sync.get("last_sync_status"),
                                   "last_ok_sync_at": sync.get("last_ok_sync_at"),

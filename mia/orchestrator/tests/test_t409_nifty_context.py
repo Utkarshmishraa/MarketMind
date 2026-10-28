@@ -87,8 +87,8 @@ def _analysis(forecast_status="WATCH_CE", risk_decision="BLOCKED", **extra):
             "warnings": []}, "regime": {}, "nifty_context": {"kind": nc.KIND}, **extra}
 
 
-def _decide(tmp_path, results, analysis, mode="SHADOW"):
-    settings = replace(make_settings(tmp_path / "d.db"), trading_mode=mode, config_dir=tmp_path)
+def _decide(tmp_path, results, analysis):
+    settings = replace(make_settings(tmp_path / "d.db"), config_dir=tmp_path)
     repo = Repository(settings.database_path)
     repo.initialize()
     return DecisionEngine(settings, repo).create_decision(results, analysis), repo
@@ -116,11 +116,11 @@ def test_real_disagreement_records_no_context(tmp_path):
 
 # ── U1 + U5: no NIFTY alert path, permanently ─────────────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("mode", ["SHADOW", "PAPER", "ALERT"])
 @pytest.mark.parametrize("state", ["ENTRY_TRIGGERED", "ARMED", "WATCH_CE", "WATCH_PE", "NO_SETUP"])
-def test_nifty_engine_has_no_alert_path(tmp_path, mode, state):
-    """U5 guard: whatever the forecast state, risk verdict and mode, and even with a full trade_setup injected, the
-    NIFTY engine records CONTEXT (or NO_TRADE), never ALERT/ARMED/WATCH, never a hand-off or a notification."""
+def test_nifty_engine_has_no_alert_path(tmp_path, state):
+    """U5 guard: whatever the forecast state and risk verdict, and even with a full trade_setup injected, the NIFTY
+    engine records CONTEXT (or NO_TRADE), never ALERT/ARMED/WATCH, never a hand-off or a notification. T-2122: the
+    hand-off and outbox tables are deleted, so the database has nowhere to put one."""
     now = datetime.now(UTC)
     setup = {"trade_id": "t", "forecast_id": "f", "underlying": "NIFTY", "provider_symbol": "x", "instrument_token":
              "1", "option_type": "CE", "expiry": (now + timedelta(days=1)).isoformat(), "triggered_at":
@@ -130,12 +130,12 @@ def test_nifty_engine_has_no_alert_path(tmp_path, mode, state):
     analysis = _analysis(state, "ALLOWED", trade_setup=setup,
                          underlying_candles={"5m": [{"open_time": now.isoformat(), "close": 25000}]})
     analysis["forecast"]["forecast_id"] = "f"
-    decision, repo = _decide(tmp_path, agree, analysis, mode)
+    decision, repo = _decide(tmp_path, agree, analysis)
     assert decision["decision"] == "CONTEXT"
-    assert decision["trade_setup"] is None
+    assert decision["trade_setup"] is None and "mode" not in decision
     with repo.connect() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM tracker_handoffs").fetchone()[0] == 0
-        assert conn.execute("SELECT COUNT(*) FROM delivery_outbox").fetchone()[0] == 0
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert not {"tracker_handoffs", "delivery_outbox"} & tables
 
 
 def test_pipeline_flag_and_sources_carry_no_alert_token():

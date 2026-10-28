@@ -26,7 +26,7 @@ NOW = datetime(2026, 10, 26, 10, 30, tzinfo=IST)
 
 @pytest.fixture(autouse=True)
 def switch_on(monkeypatch):
-    monkeypatch.delenv(paper_only.ENV, raising=False)   # the default: ON
+    monkeypatch.setenv(paper_only.ENV, "true")   # these tests check the switch ON (default OFF since 27 Oct)
 
 
 def _row(event_type, category, status="PENDING_APPROVAL", **payload):
@@ -104,3 +104,11 @@ def test_every_desk_list_read_labels_option_ideas_paper_only(tmp_path, cells, mo
         queue = client.get("/api/orchestrator/monitor", params={"mode": "live", "view": "desk"}).json()["queue"]
         held = [i for rows in queue.values() if isinstance(rows, list) for i in rows if paper_only.is_option_idea(i)]
         assert held and all((i.get("paper_only") or {}).get("label") == "PAPER ONLY" for i in held)
+
+
+def test_default_is_off_since_27_oct(monkeypatch):
+    """Owner 27 Oct 09:35 IST: option alerts back on; with the env var unset an option idea alerts again."""
+    monkeypatch.delenv(paper_only.ENV, raising=False)
+    assert paper_only.enabled() is False
+    fact = facts.from_inbox(_row("ACTIVATED", "OPTION_IDEA"), alert_budget.load_config(), NOW)
+    assert fact is not None and fact.severity == "action"

@@ -56,7 +56,8 @@ def test_an_unreadable_schedule_never_rests():
                             enabled=True, freeze_held=False, maintenance=False)["action"] == "none"
 
 
-DONE = {"session": "2026-10-16", "done": True, "verdict": "OK"}
+DONE = {"session": "2026-10-16", "done": True, "verdict": "OK", "critical": ["backtest_fetch", "backtest_run"],
+        "critical_not_ok": []}
 
 
 @pytest.mark.parametrize("kw,summary,why", [
@@ -98,6 +99,32 @@ def test_the_watchdog_step_starts_the_rest_once_and_reads_the_summary_from_the_j
     again = rc.rest_step(new, {}, {}, now + 60, dry_run=False, maintenance=False, freeze_held=False,
                          schedule=SCHEDULE, docker=docker, launch=launched.append, state_dir=tmp_path)
     assert again["action"] == "none" and len(launched) == 1 and len(calls) == 1   # no second read, no second rest
+
+
+def test_a_done_chain_with_a_failed_critical_job_keeps_the_stack_up_and_says_why_once(tmp_path):
+    # T-2098 (prod 26 Oct): backtest_run FAILED in the chain and only a later retry succeeded; the rest must wait for it
+    failed = {**DONE, "verdict": "FAILED", "critical_not_ok": [
+        {"job": "backtest_run", "status": "FAILED", "reason": "another backtest run holds the lock"}]}
+    decision = rc.rest_decision(failed, session=FRI, rested=None, awake=None, enabled=True, freeze_held=False,
+                                maintenance=False)
+    assert decision["action"] == "none"
+    assert decision["reason"] == ("the after-close chain of 2026-10-16 ended, but backtest_run did not succeed "
+                                  "(failed: another backtest run holds the lock): the stack stays up so it can run again")
+    old = {k: v for k, v in DONE.items() if k not in ("critical", "critical_not_ok")}   # no critical check: fail closed
+    assert rc.rest_decision(old, session=FRI, rested=None, awake=None, enabled=True, freeze_held=False,
+                            maintenance=False)["action"] == "none"
+    waiting = {"session": "2026-10-16", "done": False, "waiting": ["backtest_tail"]}
+    assert "still to run: backtest_tail" in rc.rest_decision(waiting, session=FRI, rested=None, awake=None, enabled=True,
+                                                             freeze_held=False, maintenance=False)["reason"]
+    docker = lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(failed), "")   # noqa: E731
+    launched, state = [], {}
+    for minute in range(3):                                  # the watchdog runs every minute
+        new = {}
+        rc.rest_step(state, new, {}, at(FRI, 18, 10 + minute).timestamp(), dry_run=False, maintenance=False,
+                     freeze_held=False, schedule=SCHEDULE, docker=docker, launch=launched.append, state_dir=tmp_path)
+        state = new
+    rows = [json.loads(line) for line in (tmp_path / rc.REST_LOG).read_text(encoding="utf-8").splitlines()]
+    assert launched == [] and [r["event"] for r in rows] == ["rest_held"] and rows[0]["reason"] == decision["reason"]
 
 
 def test_a_morning_catch_up_chain_never_stops_the_machine_the_owner_started(tmp_path):
@@ -180,6 +207,8 @@ def test_rest_marks_the_night_stops_the_stack_and_the_local_ai(tmp_path):
     assert [c[:3] for c in host.commands[1:]] == [["taskkill", "/IM", "ollama app.exe"], ["taskkill", "/IM", "ollama.exe"]]
     row = json.loads((tmp_path / rc.REST_LOG).read_text(encoding="utf-8").splitlines()[-1])
     assert row["event"] == "rest" and row["docker_down_exit"] == 0 and len(row["ollama"]) == 2
+    # T-2123: the night's full suite (a report, never a blocker) starts once the stack rests
+    assert host.started == [rc.NIGHTLY] and rc.NIGHTLY[-1] == "nightly" and row["nightly"]
 
 
 def test_rest_is_refused_in_the_freeze_and_a_failed_stop_leaves_no_resting_state(tmp_path):
@@ -196,6 +225,8 @@ def morning(tmp_path, monkeypatch):
     (data / "watchdog").mkdir(parents=True)
     (data / "ai-mode").write_text("always", encoding="utf-8")
     monkeypatch.setattr(rc, "last_good", lambda root=rc.ROOT: "1234567890abcdef")
+    # the host's Ollama install is not part of the test: a fixed tray-app path (PATH differs per machine and gate)
+    monkeypatch.setattr(rc, "ollama_app", lambda: Path("C:/Ollama/ollama app.exe"))
     rc.write_marker(data / "watchdog", rc.RESTING_FILE, {"session": "2026-10-16"})
     return data / "watchdog"
 
@@ -217,7 +248,8 @@ def test_the_morning_start_brings_everything_up_and_waits_for_the_kite_login(mor
     assert text.index("every service is healthy") < text.index("NEXT: log in to Kite") < text.index("Kite connected")
     assert "http://127.0.0.1:4000/system#kite" in text and "contract facts: FRESH" in text
     assert "backtest results: Backtest results are current" in text and "last chain: After-close chain" in text
-    assert host.clock == at(MON, 8, 0) + timedelta(seconds=15 * 4)                  # 2 health waits + 2 login waits
+    # T-2123: each health poll reads both projects (the app and the collector's own), so the fake turns healthy a poll sooner
+    assert host.clock == at(MON, 8, 0) + timedelta(seconds=15 * 3)                  # 1 health wait + 2 login waits
 
 
 def test_a_login_before_the_instrument_list_exists_waits_for_it_and_says_so(morning):
@@ -256,3 +288,11 @@ def test_a_resting_stack_is_one_plain_row_never_an_incident():
     report = {"at": "20261016T131000Z", "actions": [action], "disk": {"level": "ok"}, "resting": True}
     body = wd.status_body(report, interval_seconds=60)
     assert body["resting"] is True and body["required_failing"] == "" and body["platform"] == "ok"
+
+
+def test_a_missing_ollama_never_stops_the_morning_start(morning, monkeypatch):
+    """28 Oct: the start crashed with FileNotFoundError looking for Ollama in the default folder; the AI is optional."""
+    monkeypatch.setattr(rc, "ollama_app", lambda: None)
+    host = Host(at(MON, 8, 0), healthy_after=2, login_after=2)
+    assert rc.do_start(host, state_dir=morning, session="2026-10-16", poll_seconds=15) == 0
+    assert not [a for a in host.started if str(a[0]).endswith("ollama app.exe")]

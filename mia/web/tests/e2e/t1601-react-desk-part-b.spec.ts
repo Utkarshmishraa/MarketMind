@@ -50,7 +50,8 @@ test('TEST data: Live | TEST switch, a TEST DATA line, no rows until a Test-a-da
   await sw.getByRole('button', {name: 'TEST data'}).click();
   await expect(page.getByTestId('react-desk')).toHaveAttribute('data-test', 'true');
   await expect(page.getByTestId('desk-test-banner')).toContainText('TEST DATA · TEST / HISTORICAL REPLAY (SIMULATED) (2026-10-05) · never forwarded, never approvable');
-  await expect(page.locator('[data-testid="desk-list"] [data-asset="option"] section[data-lane="decide"] > [class*="lanehead"]')).toContainText('choose a recorded session on Backtest · Test a day');
+  // T-2111: TEST rows are never Ready to take; the Watch only lane says what to do
+  await expect(page.locator('[data-testid="desk-list"] [data-asset="option"] section[data-lane="watch"] > [class*="lanehead"]')).toContainText('choose a recorded session on Backtest · Test a day');
   await expect(page.locator('[data-testid="desk-row"][data-test="true"]')).toHaveCount(0);
   await expect(page.locator('[data-testid="react-desk"] button', {hasText: /^(Monitor this idea|Approve)$/})).toHaveCount(0);   // never approvable
   await sw.getByRole('button', {name: 'Live'}).click();
@@ -64,7 +65,7 @@ test('R-101 alert cap: today\'s later ideas fold into "+N more today (cap reache
   await openNew(page, fx, {override: u => (u.pathname.endsWith('/ui-prefs/alert-cap') ? {value: 1, choices: [1, 5, 10, 20]} : u.pathname.endsWith('/alerts/history/marks') ? {ok: true} : undefined)});
   await readyNew(page);
   const cap = page.getByTestId('cap-line');
-  // 2 ideas ready to take today, cap 1 (T-1580: the blocked card is Watch only, the held one Take with care: never capped)
+  // 2 ideas ready to take today, cap 1 (T-2111: the blocked and the held card are Watch only: never capped)
   await expect(cap).toHaveText('+1 more today (cap reached)');
   await expect(cap).toHaveAttribute('title', /never capped/);
   await expect(page.locator('[data-testid="desk-row"][data-capped="true"]')).toHaveCount(0);

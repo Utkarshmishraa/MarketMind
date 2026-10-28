@@ -54,8 +54,8 @@ def test_the_old_architecture_lane_and_these_checks_stay_listed():
 
 
 def test_the_dev_gate_lane_and_release_gate_step_0_run_the_manifest_and_stop_on_failure():
-    lane = DEV.index('bash "$WORK/scripts/guards.sh" "$WORK"')
-    assert lane < DEV.index('if [ "${DEV_GATE_TESTS:-0}" != 1 ]')
+    lane = DEV.index('bash "$WORK/src/scripts/guards.sh" "$WORK/src"')
+    assert lane < DEV.index('bash "$WORK/src/scripts/syntax-check.sh"')
     assert '-gt "$ARCH_LANE_BUDGET_S"' in DEV and 'ARCH_LANE_BUDGET_S="${ARCH_LANE_BUDGET_S:-' in DEV
     step0 = GATE.index('bash "$WORK/scripts/guards.sh" "$WORK" "$sha"')
     assert step0 < GATE.index("# ---------------------------------------------------------------- job table")

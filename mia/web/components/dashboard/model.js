@@ -2,7 +2,7 @@ import {ageSeconds, ageText, timestampAge} from '@/lib/ist-format';
 // T-395 Dashboard: pure read models. Every figure comes from an existing endpoint; a missing input reads
 // UNAVAILABLE with its reason, never 0 and never an assumed number. No risk is computed here (T-400 is server-side).
 import {istClock} from '@/lib/ist-format';
-import {aggregatePnlContract} from '@/lib/personal-trades';
+import {dayNetView} from '@/lib/personal-trades';
 import {dayLabel, hmText, istNow, isAfterClose, isBeforeOpen} from './schedule';
 import {UNAVAILABLE as UNAVAILABLE_WORDS, UNAVAILABLE_VALUE} from '@/components/personal/model';
 
@@ -119,7 +119,7 @@ const todayIst = (stamp, phase) => {
 export function gapFor(row, phase) {
   const t = phase?.times || {};
   if (!row) return {value: null, text: `${NOT_AVAILABLE} · index not in the feed`};
-  if (!['EARLY', 'PREOPEN', 'OPENING', 'SESSION', 'AUCTION', 'POSTAUCTION', 'CLOSED'].includes(phase?.id)) {
+  if (!['EARLY', 'PREOPEN', 'SESSION', 'AUCTION', 'POSTAUCTION', 'CLOSED'].includes(phase?.id)) {
     return {value: null, text: `${NOT_AVAILABLE} · no session today`};
   }
   if (!t.foPreopen) return {value: null, text: `${NOT_AVAILABLE} · this schedule era has no F&O pre-open`};
@@ -154,7 +154,7 @@ export function indexPercentText(row) {
 }
 
 /** Last vs today's open (review must-fix 3): only once the session has opened and the open is today's. */
-const OPEN_PHASES = ['OPENING', 'SESSION', 'AUCTION', 'POSTAUCTION', 'CLOSED'];
+const OPEN_PHASES = ['SESSION', 'AUCTION', 'POSTAUCTION', 'CLOSED'];
 export function fromOpen(row, phase) {
   if (!OPEN_PHASES.includes(phase?.id)) return null;
   if (!todayIst(row?.timestamp, phase) || !isNum(row?.open) || n(row.open) <= 0 || !isNum(row?.last) || n(row.last) <= 0) return null;
@@ -225,17 +225,21 @@ export function yourDayView(monitor, monitorError = '') {
   const contractItems = Array.isArray(monitor?.closed_today?.items) ? monitor.closed_today.items : [];
   if (!monitor) return {main: NOT_AVAILABLE, sub: monitorError || 'desk monitor unreadable'};
   if (!day) return {main: NOT_AVAILABLE, sub: monitor.active_reason || 'Trade Tracker day summary not available'};
-  const contractNet = aggregatePnlContract(contractItems, 'net_today');
-  const net = contractNet.value != null ? signedDeskRupees(contractNet.value)
-    : day.trades ? `${NOT_AVAILABLE}: ${contractNet.reason}` : signedDeskRupees(0);
+  // T-2113: the net is the Tracker's ONE day net (realised + open P&L - charges paid today), never a sum of the closed
+  // rows here (that left out the open legs: 28 Oct showed -2,472.37 for a -13,393.64 day)
+  const dn = dayNetView(day);
+  const net = dn.value != null ? signedDeskRupees(dn.value) : `${NOT_AVAILABLE}: ${dn.reason || 'day net not known'}`;
   const open = isNum(day.unrealised) ? `open ${signedDeskRupees(day.unrealised)} gross` : day.open_legs ? `open ${UNAVAILABLE_WORDS}` : `open ${signedDeskRupees(0)} gross`;
   // T-552: the same figures split for the KPI tiles (nothing recomputed)
   const openText = isNum(day.unrealised) ? signedDeskRupees(day.unrealised) : day.open_legs ? NOT_AVAILABLE : signedDeskRupees(0);
   const wins = contractItems.filter(item => isNum(item?.net_today) && n(item.net_today) > 0).length;
-  return {main: net, sub: `realised net · ${open}`, tone: dir(contractNet.value),
-    net: contractNet.value != null ? n(contractNet.value) : day.trades ? null : 0, wins: contractItems.length ? wins : null,
+  const charges = dn.charges != null ? `charges ${signedDeskRupees(-dn.charges)}` : `charges ${UNAVAILABLE_WORDS}`;
+  return {main: net, sub: `day net incl. open · ${open} · ${charges}${dn.label ? ` · ${dn.label}` : ''}`, tone: dir(dn.value),
+    net: dn.value, dayNet: dn,
+    partsText: `Day net ${net} = realised ${dn.realised != null ? signedDeskRupees(dn.realised) : NOT_AVAILABLE} + open ${dn.unrealised != null ? signedDeskRupees(dn.unrealised) : NOT_AVAILABLE} + ${charges} paid today (${dn.label || 'as of unknown'})`,
+    wins: contractItems.length ? wins : null,
     open: isNum(day.unrealised) ? n(day.unrealised) : null, openText, trades: isNum(day.trades) ? n(day.trades) : null,
-    contractItems, contractBasis: contractNet.basis, contractReason: contractNet.reason};
+    contractItems, contractBasis: dn.basis, contractReason: dn.value == null ? dn.reason : null};
 }
 
 /** Previous day's high and low (to judge the gap) from the pre-market plan backdrop; its own reason when not held. */

@@ -23,8 +23,7 @@ class MarketSession(StrEnum):
     # Boundaries come from config/session_schedule.yaml for the day's era (T-360). "close" below is the
     # continuous close of the published index (NIFTY decisions): 15:30 before 3 Aug 2026, 15:15 from then on.
     PRE_MARKET = "PRE_MARKET"      # pre-open start .. open
-    OPENING = "OPENING"            # open .. open + risk.yaml session_rules.opening_phase_minutes (CONVENTION, T-928)
-    ACTIVE = "ACTIVE"              # open+15 .. close-30
+    ACTIVE = "ACTIVE"              # open .. close-30 (T-2122: no OPENING phase; it was a house 15-minute block)
     LATE_SESSION = "LATE_SESSION"  # close-30 .. close-10
     CLOSING = "CLOSING"            # close-10 .. close
     CLOSING_AUCTION = "CLOSING_AUCTION"  # close .. F&O close (CAS era 15:15-15:40: index frozen, derivatives trade;
@@ -37,14 +36,6 @@ class MarketSession(StrEnum):
 
 # Offsets (policy, not exchange facts) applied to the scheduled times of the day's era. Before 3 Aug 2026 they give
 # exactly the old fixed table 09:00 / 09:15 / 09:30 / 15:00 / 15:20 / 15:30.
-# T-928: the OPENING phase length is no longer a literal here. It is risk.yaml session_rules.opening_phase_minutes, a
-# house CONVENTION with no primary source (NSE's opening price discovery is the 09:00-09:15 pre-open call auction, which
-# ends before the continuous open; no NSE/SEBI rule restricts 09:15-09:30). The legacy NIFTY RiskEngine blocks new
-# entries in this phase (OPENING_SESSION_NO_TRADE in orchestrator/risk.py). Missing or invalid -> no boundaries ->
-# UNKNOWN (fail closed), exactly as a day with no schedule era.
-_RISK_CONFIG = Path(__file__).resolve().parents[1] / "config" / "risk.yaml"
-OPENING_PHASE_KEY = "opening_phase_minutes"
-_OPENING_PHASE_RANGE = (0, 60)
 _LATE_BEFORE_CLOSE = 30
 _CLOSING_BEFORE_CLOSE = 10
 _DECISION_SEGMENT = "INDEX"
@@ -54,33 +45,15 @@ def _shift(day: date, t: time, minutes: int) -> time:
     return (datetime.combine(day, t) + timedelta(minutes=minutes)).time()
 
 
-def opening_phase_minutes(path: Path | None = None) -> int | None:
-    """risk.yaml session_rules.opening_phase_minutes (CONVENTION, T-928) as a whole number in 0..60; None when the file,
-    the key or the value is missing or invalid (the caller fails closed)."""
-    try:
-        from config_cache import load_yaml   # T-1515: parsed once per file content
-        cfg = load_yaml(path or _RISK_CONFIG) or {}
-        value = (cfg.get("session_rules") or {}).get(OPENING_PHASE_KEY)
-    except Exception:  # noqa: BLE001 - OSError, yaml.YAMLError, a non-mapping file: "unknown", never a default
-        return None
-    if isinstance(value, bool) or not isinstance(value, int):
-        return None
-    low, high = _OPENING_PHASE_RANGE
-    return value if low <= value <= high else None
-
-
-def session_boundaries(schedule: "market_schedule.Schedule", day: date,
-                       opening_minutes: int | None) -> tuple[tuple[time, MarketSession], ...] | None:
-    """Phase boundaries for ``day`` from the schedule; None when no era covers the day or the opening phase length is
-    unknown (fail closed: UNKNOWN)."""
+def session_boundaries(schedule: "market_schedule.Schedule", day: date) -> tuple[tuple[time, MarketSession], ...] | None:
+    """Phase boundaries for ``day`` from the schedule; None when no era covers the day (fail closed: UNKNOWN)."""
     window = schedule.window(day, _DECISION_SEGMENT)
     fo_close = schedule.close_time(day, "FO")
-    if window is None or fo_close is None or opening_minutes is None:
+    if window is None or fo_close is None:
         return None
     open_, close = window
     pre = schedule.window(day, "CM_CAS", "preopen")
-    out = [(pre[0] if pre else open_, MarketSession.PRE_MARKET), (open_, MarketSession.OPENING),
-           (_shift(day, open_, opening_minutes), MarketSession.ACTIVE),
+    out = [(pre[0] if pre else open_, MarketSession.PRE_MARKET), (open_, MarketSession.ACTIVE),
            (_shift(day, close, -_LATE_BEFORE_CLOSE), MarketSession.LATE_SESSION),
            (_shift(day, close, -_CLOSING_BEFORE_CLOSE), MarketSession.CLOSING)]
     if fo_close > close:
@@ -93,8 +66,7 @@ _EXPIRY_CAUTION_END = time(11, 0)
 
 
 class MarketSessionEngine:
-    def __init__(self, calendar_path: Path | None = None, schedule_path: Path | None = None,
-                 risk_config_path: Path | None = None):
+    def __init__(self, calendar_path: Path | None = None, schedule_path: Path | None = None):
         path = calendar_path or Path(__file__).resolve().parents[1] / 'config' / 'market_calendar.json'
         try:   # raw calendar facts for display / legacy readers only; no rule is applied to them here (T-956)
             self.calendar = json.loads(path.read_text(encoding='utf-8'))
@@ -106,8 +78,6 @@ class MarketSessionEngine:
         # cache entry (an explicit path was another key: the two evicted each other and the schedule YAML was parsed
         # again on the event loop at every engine construction, 'session.py:107 __init__' in the 23 Oct stalls).
         self.schedule = market_schedule.load(schedule_path, calendar_path=calendar_path)
-        # T-928: the OPENING phase length (CONVENTION) from risk.yaml; None makes every session UNKNOWN (fail closed).
-        self.opening_minutes = opening_phase_minutes(risk_config_path)
 
     def calendar_verified(self, day: date) -> bool:
         """Holiday year verified AND a verified schedule era covers the day AND no special session is pending
@@ -145,7 +115,7 @@ class MarketSessionEngine:
             return MarketSession.CLOSED
 
         t = dt_ist.time()
-        boundaries = session_boundaries(self.schedule, dt_ist.date(), self.opening_minutes)
+        boundaries = session_boundaries(self.schedule, dt_ist.date())
         if boundaries is None:
             return MarketSession.UNKNOWN
 
@@ -163,7 +133,6 @@ class MarketSessionEngine:
         """Some instrument MIA follows is trading (derivatives trade through the closing auction). New decisions
         use their own LIVE sets, which exclude CLOSING_AUCTION."""
         return self.current_session(now) in (
-            MarketSession.OPENING,
             MarketSession.ACTIVE,
             MarketSession.LATE_SESSION,
             MarketSession.CLOSING,
@@ -214,9 +183,6 @@ class MarketSessionEngine:
         close_utc = self.session_close_time(dt_ist.date())
         delta = close_utc - dt_ist.astimezone(UTC)
         return max(0.0, delta.total_seconds() / 60.0)
-
-    def is_opening_period(self, now: datetime | None = None) -> bool:
-        return self.current_session(now) is MarketSession.OPENING
 
     def is_expiry_caution_period(self, now: datetime | None = None, expiry_date: date | None = None) -> bool:
         """Use the selected contract's expiry; never infer a weekday schedule."""

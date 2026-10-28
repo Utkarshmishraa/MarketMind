@@ -956,7 +956,7 @@ def _idea_summary(idea: dict | None) -> dict | None:
         return None
     contract = idea.get("contract") or {}
     return {"idea_id": idea["idea_id"], "symbol": idea.get("symbol"), "family": idea.get("family"),
-            "status": idea.get("status"), "entry": idea.get("entry"), "stop": idea.get("stop"),
+            "status": idea.get("status"), "horizon": idea.get("horizon"), "entry": idea.get("entry"), "stop": idea.get("stop"),
             "targets": idea.get("targets") or [], "reasons": idea.get("reasons") or [],
             "underlying_invalidation": idea.get("underlying_invalidation"),
             "name": contract.get("display_name") or contract.get("label") or idea.get("symbol"),
@@ -1419,6 +1419,34 @@ def record_shown_cards(store, state: dict, cfg: dict, now: datetime) -> int:
     return written
 
 
+def _desk_actions(store, lanes: dict[str, list[dict]], now: datetime, writes: bool) -> None:
+    """T-2111: stamp every queue row with its desk_action (orchestrator/ideas/desk_action.py, the one rule). A TAKE row's
+    ready_since is the first firing of its READY_TO_TAKE alert (read here on every build); the worker pass (``writes``,
+    LIVE only, never a GET: T-442) reports new TAKE rows to the one alert service first, so the transition sounds once.
+    An unreadable alert store leaves ready_since None and never changes a row's action."""
+    from orchestrator.alerts import service as alert_service
+    from orchestrator.ideas import desk_action
+    session = now.astimezone(IST).date().isoformat()
+
+    def ready() -> dict:
+        try:
+            with store.connect() as conn:
+                return alert_service.ready_alerts(conn, session) if alert_service.has_tables(conn) else {}
+        except Exception:  # noqa: BLE001 - "Ready since" is unknown, the row's action is unchanged
+            _log.warning("ready_alerts_unreadable", exc_info=True)
+            return {}
+    takes = desk_action.stamp(lanes, ready())
+    if not (writes and takes and getattr(store, "mode", "LIVE") == "LIVE"):
+        return
+    try:
+        with store.connect() as conn:
+            alert_service.report_ready_in(conn, takes, now, getattr(store, "change_bus", None))
+    except Exception:  # noqa: BLE001 - retried on the next pass (one alert per idea and session)
+        _log.warning("ready_to_take_report_failed", exc_info=True)
+        return
+    desk_action.stamp(lanes, ready())
+
+
 def _report_liquidity(store, subjects: list[dict] | None, now: datetime) -> None:
     """T-1335: the liquidity watch reported to the one alert service (worker pass only, never a GET)."""
     from orchestrator.alerts import service as alert_service
@@ -1483,6 +1511,7 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
                                     state.get("liquidity_watch"), now)
     if writes and getattr(store, "mode", "LIVE") == "LIVE":   # T-1345: the worker pass only, never a GET (T-442)
         await asyncio.to_thread(stage_timing.timed, "build.alert_snapshots", record_shown_cards, store, state, cfg, now)
+    state["writes"] = writes   # T-2111: only the worker pass reports a TAKE transition to the alert service
     if writes:
         await annotate(state["pending"])
     else:   # T-1501 / T-1148: a Desk build's card quotes come from the stream and the cache, never a REST wait
@@ -1502,6 +1531,9 @@ def _monitor_prepare(store, now: datetime | None, rows, cfg: dict | None = None,
         stage_timing.timed("build.prepare.sweep", sweep, store, now, rows, cfg)
         stage_timing.timed("build.prepare.lapse_waiting", lapse_waiting, store, now, cfg, rows)
         stage_timing.timed("build.prepare.alert_expiry", _expire_alerts, store, now)   # T-911
+        if getattr(store, "mode", "LIVE") == "LIVE":   # T-2126: the watchdog's service incidents -> critical alerts
+            from orchestrator.alerts import ops_facts
+            stage_timing.timed("build.prepare.service_alerts", ops_facts.report_from_watchdog, store, now)
     return cfg, now
 
 
@@ -1665,6 +1697,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                 "anchor_entry": position.get("anchor_entry"), "sizing": position.get("sizing"),
                 # 8 Oct 2026: passed through (additive) so the desk can say NRML / carried overnight
                 "product": position.get("product"), "time_facts": position.get("time_facts"),
+                # T-2100: the contract expiry (the carried-plan facts and the early-exit time stop rule read it)
+                "expiry": position.get("expiry"),
                 "display_name": position.get("display_name"),
                 "broker_gtt": position.get("broker_gtt"),
                 "risk_now": position.get("risk_now"), "product_reconciliation": position.get("product_reconciliation"),
@@ -1848,6 +1882,8 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     lanes = one_card_per_idea({"items": items, "blocked": blocked, "hard_to_exit": hard_to_exit, "held": held,
                                "notices": notices, "watch": watch})
     items, blocked, hard_to_exit, held, notices, watch = (lanes[k] for k in QUEUE_LANES)
+    # T-2111: the Desk's one take-or-watch rule on every queue row (desk_action.py); the worker pass reports TAKE rows
+    stage_timing.timed("build.finish.desk_action", _desk_actions, store, lanes, now, bool(state.get("writes")))
     by_segment = {s: 0 for s in ("FNO", "STOCK")}
     for item in items:   # every segment (the filter below narrows the lists only)
         by_segment[item.get("segment") or "FNO"] = by_segment.get(item.get("segment") or "FNO", 0) + 1

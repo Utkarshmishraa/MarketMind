@@ -35,35 +35,35 @@ const src = (queue, active = [], limits = {}) => ({session: {mode: 'LIVE', calen
   monitor: {version: 'v1', view: 'desk', config: {}, alerts_policy: {enabled: false}, active, waiting: [], alerts: [],
     queue: {items: [], blocked: [], held: [], watch: [], ...queue}}});
 
-test('a THIN card is an entry under Take with care, approvable with a written reason, with the hard-to-exit warning', () => {
-  const d = M.buildDesk(src({blocked: [thinCard]}, [], GATE), {now: NOW});
+test('T-2111: a THIN card is Watch only with the server reason and keeps the hard-to-exit warning', () => {
+  const thinWatch = {...thinCard, desk_action: 'WATCH', watch_reason: 'Spread too wide: 3.49 % (max 2 %)'};
+  const d = M.buildDesk(src({blocked: [thinWatch]}, [], GATE), {now: NOW});
   const row = d.byKey.get('q:THIN1');
   assert.ok(row);
   assert.equal(row.chip.text, 'GATE BLOCK');
   assert.equal(row.lane, 'approve');
-  assert.equal(row.approvable, true);
-  assert.equal(row.approval.mode, 'override');
+  assert.equal(row.approvable, false, 'old code: approvable with a written reason (Take with care)');
+  assert.equal(row.approval.mode, 'none');
   assert.ok(row.flags.includes('HARD TO EXIT'));
   assert.equal(row.hardToExit, thinLine, 'old code read item.watch_only only (the server sent THIN cards in queue.watch_only)');
-  assert.match(row.approval.reason, /^Approve needs a reason: hard to exit \(/);   // T-1580: plain words first
-  assert.match(row.approval.reason, /Hard to exit: spread 3\.49% above maximum 2%.*exits may not fill at the last price.*Write at least 10 characters/);
-  assert.equal(M.sectionOf(row), 'care', 'T-1580: listed under Take with care');
-  const steps = M.caseSteps(row, src({blocked: [thinCard]}, [], GATE), {now: NOW});
+  assert.equal(row.approval.reason, 'Watch only — do not trade: Spread too wide: 3.49 % (max 2 %).');
+  assert.equal(M.sectionOf(row), 'watch');
+  const steps = M.caseSteps(row, src({blocked: [thinWatch]}, [], GATE), {now: NOW});
   const ev = JSON.stringify(steps.find(s => s.id === 'evidence'));
   assert.match(ev, /Hard to exit/);
-  assert.doesNotMatch(ev, /Watch only/);
   assert.match(ev, /Exit bid.*2\.25 · as of 10:54/);
   assert.match(ev, /Last trade.*11 min ago at 10:44 · as of 10:54/);
-  assert.match(JSON.stringify(steps.find(s => s.id === 'decision')), /Hard to exit: spread/);
+  assert.match(JSON.stringify(steps.find(s => s.id === 'decision')), /Spread too wide: 3\.49 %/);
 });
 
-test('a NO_QUOTE card stays BLOCKED with no override; an OK card carries no hard-to-exit flag', () => {
-  const noQuote = card('NQ0', {blocked_by: ['LIQUIDITY_NO_QUOTE'], liquidity: {verdict: 'NO_QUOTE', reasons: ['no live quote']}});
+test('a NO_QUOTE card stays BLOCKED and Watch only; an OK card carries no hard-to-exit flag', () => {
+  const noQuote = card('NQ0', {blocked_by: ['LIQUIDITY_NO_QUOTE'], liquidity: {verdict: 'NO_QUOTE', reasons: ['no live quote']},
+    desk_action: 'WATCH', watch_reason: 'No live quote: no live quote'});
   const d = M.buildDesk(src({items: [noQuote, card('OK0')]}, [], GATE), {now: NOW});
   const nq = d.byKey.get('q:NQ0');
   assert.equal(nq.chip.text, 'BLOCKED');
   assert.equal(nq.approvable, false);
-  assert.match(nq.approval.reason, /No usable live quote: no live quote\. No override\./);
+  assert.equal(nq.approval.reason, 'Watch only — do not trade: No live quote: no live quote.');
   const ok = d.byKey.get('q:OK0');
   assert.ok(!ok.flags.includes('HARD TO EXIT') && !ok.hardToExit);
 });
@@ -71,24 +71,6 @@ test('a NO_QUOTE card stays BLOCKED with no override; an OK card carries no hard
 test('missing exit facts read UNAVAILABLE with the server reason', () => {
   const lines = M.exitFactLines([{key: 'minutes_since_last_trade', label: 'Since the last trade', value: null, state: 'UNAVAILABLE', reason: 'the quote (source KITE_WS_LIVE) carries no last-trade time'}]);
   assert.deepEqual(lines, [{label: 'Last trade', full: 'Since the last trade', text: 'UNAVAILABLE: the quote (source KITE_WS_LIVE) carries no last-trade time', tone: 'act'}]);
-});
-
-test('a gate-BLOCK THIN card without the server entry_alert never chimes; a NO_QUOTE card waits for its quote; an OK card chimes once', () => {
-  const state = {};
-  FX.newIdeaIds([], state);   // the first payload primes
-  assert.deepEqual(FX.newIdeaIds([thinCard], state), [], 'a BLOCK row chimes only with hard_to_exit.entry_alert (T-1334)');
-  const noQuote = card('NQ1', {blocked_by: ['LIQUIDITY_NO_QUOTE'], liquidity: {verdict: 'NO_QUOTE', reasons: ['Insight is still fetching this quote from Kite (next read)']}});
-  assert.deepEqual(FX.newIdeaIds([noQuote], state), [], 'no chime before a quote judges the contract');
-  assert.deepEqual(FX.newIdeaIds([{...noQuote, blocked_by: [], liquidity: {verdict: 'OK'}}], state), ['NQ1'], 'it chimes once a quote reads OK');
-  assert.deepEqual(FX.newIdeaIds([card('OK1')], state), ['OK1']);
-  assert.deepEqual(FX.newIdeaIds([card('OK1')], state), []);
-});
-
-test('a reload never chimes a NO_QUOTE card that was already listed', () => {
-  const state = {};
-  const noQuote = card('NQ2', {liquidity: {verdict: 'NO_QUOTE', reasons: ['no live quote']}});
-  FX.newIdeaIds([noQuote], state);   // priming payload
-  assert.deepEqual(FX.newIdeaIds([{...noQuote, liquidity: {verdict: 'OK'}}], state), []);
 });
 
 test('an open option leg shows its exit at the fresh best bid with the basis, else the LTP labelled with why', () => {

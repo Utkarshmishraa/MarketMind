@@ -16,6 +16,21 @@ def _utc_iso(dt: datetime | None = None) -> str:
     return t.astimezone(timezone.utc).isoformat()
 
 
+def _utc_day_where(day: str) -> tuple[str, tuple[str, str, str]] | None:
+    """T-2130: ``date(created_at) = day`` (the UTC date of the stored ISO time) with a range on the raw text in front,
+    so idx_pt_created serves it instead of a scan (a function on the column hides it from the index). A stored time's
+    own date is at most one day from its UTC date (offsets stay under 24 h), so [day - 1, day + 2) holds every match
+    and date() keeps the answer exactly as before. None: ``day`` is not a date (the old filter matched nothing)."""
+    try:
+        d = date.fromisoformat(str(day))
+    except ValueError:
+        return None
+    if d.isoformat() != day:   # e.g. '20261029': date() never returns that spelling, so nothing matched
+        return None
+    lo, hi = (date.fromordinal(d.toordinal() + k).isoformat() for k in (-1, 2))
+    return "created_at >= ? AND created_at < ? AND date(created_at) = ?", (lo, hi, d.isoformat())
+
+
 def _parse_time(value: str) -> datetime:
     """ISO timestamps as stored by pydantic ("...Z") on Python 3.10, whose fromisoformat rejects "Z"."""
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -71,6 +86,8 @@ class TradeRepository:
                 );
                 CREATE INDEX IF NOT EXISTS idx_pt_created
                     ON paper_trades(created_at DESC);
+                -- T-2125: a setup's events (risk-limit pass, record_event) scanned every lifecycle event
+                CREATE INDEX IF NOT EXISTS idx_lifecycle_trade ON lifecycle_events(trade_id);
                 CREATE TABLE IF NOT EXISTS equity_setups (
                     idea_id TEXT PRIMARY KEY,
                     symbol TEXT NOT NULL,
@@ -97,6 +114,8 @@ class TradeRepository:
                               ("last_error", "TEXT"), ("last_attempt_at", "TEXT")):
                 if name not in columns:
                     conn.execute(f"ALTER TABLE notification_outbox ADD COLUMN {name} {ddl}")
+            # T-2125: pending_notifications (every delivery pass) scanned the whole outbox once nothing was pending
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_outbox_pending ON notification_outbox(delivered, outcome)")
 
     def accept_equity_idea(self, idea: "EquityIdea") -> bool:
         """Idempotent insert; returns True when first accepted, False if already known."""
@@ -201,8 +220,8 @@ class TradeRepository:
 
     def risk_day(self, trade_date: str) -> dict:
         """Account-wide risk state for one IST trading day (T-020 part 2), rebuilt from tracked setups and
-        their lifecycle events so it survives Orchestrator restarts. Every tracked option setup counts
-        (SHADOW setups are tracked as PAPER, so the limits behave as if the hypothetical trades were taken).
+        their lifecycle events so it survives Orchestrator restarts. Every tracked option setup counts (PAPER
+        setups, so the limits behave as if the hypothetical trades were taken).
         Loss is in option premium points (exit premium - entry) and in rupees (x lot size)."""
         from datetime import timedelta
         ist = timezone(timedelta(hours=5, minutes=30))
@@ -398,12 +417,12 @@ class TradeRepository:
     ) -> list[dict[str, Any]]:
         with self.connect() as conn:
             if trade_date:
+                where = _utc_day_where(trade_date)
                 rows = conn.execute(
-                    "SELECT payload_json FROM paper_trades "
-                    "WHERE date(created_at) = ? "
+                    f"SELECT payload_json FROM paper_trades WHERE {where[0]} "
                     "ORDER BY created_at DESC LIMIT ? OFFSET ?",
-                    (trade_date, limit, offset),
-                ).fetchall()
+                    (*where[1], limit, offset),
+                ).fetchall() if where else []
             else:
                 rows = conn.execute(
                     "SELECT payload_json FROM paper_trades "
@@ -416,12 +435,13 @@ class TradeRepository:
         """Calculate P&L for a given date (ISO date string) or today."""
         from market_contracts.session_date import ist_today
         d = trade_date or ist_today().isoformat()   # T-443: the IST session date
+        where = _utc_day_where(d)
         with self.connect() as conn:
             rows = conn.execute(
                 "SELECT state, direction, pnl_points, entry_price, exit_price "
-                "FROM paper_trades WHERE date(created_at) = ?",
-                (d,),
-            ).fetchall()
+                f"FROM paper_trades WHERE {where[0]}",
+                where[1],
+            ).fetchall() if where else []
         total = len(rows)
         closed = [r for r in rows if r["state"] == "CLOSED" and r["pnl_points"] is not None]
         winning = [r for r in closed if (r["pnl_points"] or 0) > 0]

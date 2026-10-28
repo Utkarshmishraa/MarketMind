@@ -20,7 +20,7 @@ const card = (id, extra = {}) => ({event_id: `E-${id}`, status: 'PENDING_APPROVA
     detail: {stop: 80, targets: [130]}}, risk_gate: {verdict: 'PASS', checks: []}, ...extra});
 const PAPER = card('I-P', {paper_only: {label: 'PAPER ONLY', reason: REASON}, approval: {state: 'REFUSED', never: [REASON]}});
 const src = {session: {mode: 'LIVE', calendar_verified: true},
-  monitor: {config: {}, active: [], waiting: [], alerts: [], queue: {items: [PAPER, card('I-S')]}}};
+  monitor: {config: {}, active: [], waiting: [], alerts: [], queue: {items: [PAPER, card('I-S', {desk_action: 'TAKE'})]}}};   // T-2111: the server's TAKE
 
 describe('T-2018 a paper-only option idea on the Desk', () => {
   const desk = M.buildDesk(src, {now: NOW});
@@ -35,11 +35,11 @@ describe('T-2018 a paper-only option idea on the Desk', () => {
     expect(M.rowView(plain, null, false).chips.map(c => c.text)).not.toContain('PAPER ONLY');
   });
 
-  it('is listed in Watch only, never in Ready to take or Take with care, whatever its phase', () => {
+  it('is listed in Watch only, never in Ready to take, whatever its phase', () => {
     expect(M.sectionOf(paper)).toBe('watch');
     const lanes = id => desk.lanes.find(l => l.id === id).rows.map(r => r.ideaId);
     expect(lanes('watch')).toContain('I-P');
-    expect([...lanes('decide'), ...lanes('care')]).not.toContain('I-P');
+    expect(lanes('decide')).not.toContain('I-P');
     expect(lanes('decide')).toContain('I-S');
     for (const lane of ['approve', 'held', 'hardexit', 'waiting']) {
       expect(M.sectionOf({...paper, lane, approval: {mode: 'override', reason: 'x'}})).toBe('watch');

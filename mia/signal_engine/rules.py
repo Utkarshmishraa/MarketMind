@@ -15,7 +15,6 @@ from typing import Any, Optional, Sequence
 
 import market_schedule
 
-from . import filters as filters_mod
 from .bars import current_schedule
 from .types import Bar, Condition, MarketContext, Side, Snapshot, SymbolState
 
@@ -308,13 +307,7 @@ def evaluate(side: Side, ctx: MarketContext, st: SymbolState, rules_cfg) -> Eval
         conds["prefilter"] = Condition("prefilter", lbl, ok if isinstance(ok, bool) else None, chg,
                                        (mv if s > 0 else -mv))
 
-    # T-303 optional candidate filters (all OFF by default -> no extra condition). Trigger-time only, so arming is unchanged.
-    extra = filters_mod.conditions(ctx.filters, s, b.c, a)
-    for c in extra:
-        conds[c.id] = c
-
-    ordered = (tuple(conds[k] for k in CONDITION_ORDER) + ((conds["prefilter"],) if "prefilter" in conds else ())
-               + tuple(extra))
+    ordered = tuple(conds[k] for k in CONDITION_ORDER) + ((conds["prefilter"],) if "prefilter" in conds else ())
     unknown = tuple(c.id for c in ordered if c.ok is None)
 
     def yes(*ids: str) -> bool:
@@ -338,7 +331,7 @@ def evaluate(side: Side, ctx: MarketContext, st: SymbolState, rules_cfg) -> Eval
 
     base = yes("macro_ema200_15m", "macro_rsi_60m", "pdc", *(("prefilter",) if "prefilter" in conds else ()))
     arm_ok = base and touch_seen and zone_seen and not bad_bar
-    trigger_ok = (arm_ok and yes("big_candle", "rsi_cross", "volume", "atr", "window", "cooldown", *(c.id for c in extra)))
+    trigger_ok = arm_ok and yes("big_candle", "rsi_cross", "volume", "atr", "window", "cooldown")
 
     # invalidation = structural extreme of the pullback: CE lowest low / PE highest high from the first touch bar through
     # the evaluated bar (plus the extreme the state already holds while ARMED). Never moved by the engine.

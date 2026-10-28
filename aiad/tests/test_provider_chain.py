@@ -2,12 +2,10 @@
 import json
 import os
 import stat
-import threading
 
 import pytest
 
 from aiad.intelligence import runner
-from aiad.intelligence.comparison import summary
 from aiad.intelligence.contracts import IntelligenceRequest
 from aiad.intelligence.runner import run_intelligence
 from aiad.providers import cli_agents
@@ -72,25 +70,11 @@ def test_default_order_is_local_only(monkeypatch):
     assert cli_agents.provider_order() == ["claude", "local"]
 
 
-def test_local_shadow_records_agreement_for_the_cutover_decision(conn, monkeypatch):
-    fake_cloud(monkeypatch, {"claude": json.dumps(GOOD)})
-    original = runner.run_intelligence
-
-    def local_only(req, c, providers=None, **kw):  # the shadow thread's local run, served by fake Ollama
-        t = ollama(capture_handler([json.dumps(GOOD)], []))
-        return original(req, c, now=NOW, transport=t, snap=snap(12), providers=["local"])
-    r, _ = run(conn, [], ["claude", "local"])  # shadow off: nothing recorded yet
-    assert summary(conn)["comparisons"] == 0
-    monkeypatch.setenv("AIAD_LOCAL_SHADOW", "1")
-    monkeypatch.setattr(runner, "run_intelligence", local_only)
-    runner._shadow_local(IntelligenceRequest(domain="market", task="explain_decision", context=FIXTURE), conn, r,
-                         ["claude", "local"])
-    for t in threading.enumerate():
-        if t.name == "aiad-local-shadow":
-            t.join(timeout=30)
-    s = summary(conn)
-    assert s["comparisons"] == 1 and s["local_answer_rate"] == 1.0
-    assert s["contradictions_presence_agreement"] == 1.0
+def test_t2122_the_local_shadow_experiment_is_deleted():
+    """T-2122 (owner 28 Oct 2026): the finished local-vs-cloud shadow experiment (AIAD_LOCAL_SHADOW) is deleted."""
+    import importlib.util
+    assert not hasattr(runner, "_shadow_local")
+    assert importlib.util.find_spec("aiad.intelligence.comparison") is None
 
 
 def _fake_cli(tmp_path, name, script):

@@ -45,7 +45,7 @@ def _ctx():
                        direction_strength="STRONG", data_confidence="HIGH", provider_agreement=True,
                        bid_ask_spread_pct=0.5, option_volume=1000, option_oi=5000, premium=100.0,
                        entry_trigger_level=22400.0, current_price=22400.0, vwap=22390.0, atr=40.0,
-                       is_opening_period=False, is_expiry_day=False, minutes_to_close=200.0)
+                       is_expiry_day=False, minutes_to_close=200.0)
 
 
 PERSONAL = {"DAILY_RISK_STATE_UNAVAILABLE", "MAX_TRADES_PER_DAY_REACHED", "MAX_CONSECUTIVE_LOSSES_REACHED", "COOLDOWN_ACTIVE", "MAX_DAILY_LOSS_REACHED", "DAILY_LOSS_LIMIT_UNCONFIGURED"}

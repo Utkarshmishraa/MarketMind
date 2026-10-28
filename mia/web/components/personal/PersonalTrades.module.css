@@ -312,5 +312,13 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .alertList { list-style: none; margin: 0; padding: 0 12px; display: grid; gap: 2px; font-size: 13px; }
 .alertList li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 3px 0; border-top: 1px solid var(--line); }
 .alertList li strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 779px) {
+  .lrow > .lsub, .lrow > .ltags { grid-column: 1 / -1; white-space: normal; overflow: visible; }
+  .lrow > .lsub { overflow-wrap: anywhere; }
+  .lrow > .ltags { flex-wrap: wrap; justify-content: flex-start; }
+  .alertList li { grid-template-columns: 44px minmax(0, 1fr); }
+  .alertList li strong { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+  .alertList li > span:last-child { grid-column: 2; }
+}
 .alertList li[data-tone="crit"] { color: var(--crit); }
 .alertList li[data-tone="act"] { color: var(--act); }

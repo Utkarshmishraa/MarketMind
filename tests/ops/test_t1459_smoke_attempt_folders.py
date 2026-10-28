@@ -70,17 +70,13 @@ def test_a_second_smoke_of_the_same_sha_keeps_the_first_attempt(repo):
     assert latest == str(second)
 
 
-def test_good_history_still_records_passed_live_smokes_only(repo):
+def test_the_on_demand_browser_smoke_no_longer_writes_the_rollback_history(repo):
+    # T-2123: the post-deploy check is the one writer (tests/ops/test_t2123_release_in_minutes.py)
     hist = repo / "local-data" / "deploy-smoke" / "good-history.txt"
     hist.parent.mkdir(parents=True)
-    hist.write_text("aaaa1111\r\nbbbb2222\n", encoding="utf-8")
-    assert smoke(repo, "cccc3333dddd", 1) == 1
-    assert hist.read_text().split() == ["aaaa1111", "bbbb2222"]               # a failed smoke is not good
-    assert smoke(repo, "eeee5555", 0, base=ENVS["dev"]["url"]) == 0
-    assert hist.read_text().split() == ["aaaa1111", "bbbb2222"]               # the dev stack is not the live stack
+    hist.write_text("aaaa1111\n", encoding="utf-8")
     assert smoke(repo, "bbbb2222", 0) == 0
-    assert hist.read_text().split() == ["bbbb2222", "aaaa1111"]               # newest first, no duplicate
-    assert len(attempts(repo)) == 3
+    assert hist.read_text().split() == ["aaaa1111"]
 
 
 def test_mm_logs_every_attempt_and_points_at_the_attempt_folder():

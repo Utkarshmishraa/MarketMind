@@ -13,6 +13,7 @@
 (function () {
   // T-1724: only price and hhmm are used here, so the small fmt-core.js, not the whole Desk formatting file
   const F = require('./fmt-core.js');
+  const {stopInForce} = require('../stop-in-force.js');   // T-2050: the one stop of an open leg
   // UNCALIBRATED defaults: every number below is a first guess, not tuned to any data. Edit here. Nothing here is a trading value or a stop / target rule.
   const DEFAULT_CONFIG = {
     uncalibrated: true,
@@ -40,7 +41,7 @@
       //   coins    | TARGET_HIT (TARGET_n_HIT, TARGET_REACHED), TRAIL_PROFIT (TRAIL_MOVED,       | time to book / exit as
       //            | STOP_TRAILED, STOP_TO_COST), PLAN_EXIT_NEAR, PLAN_EXIT_REACHED, an idea's   | planned
       //            | TIME_EXIT / EXPIRY_EXIT (T-905)                                          |
-      //   chime    | a NEW idea / ACTIVATED entry waiting for approval (stock and F&O); an       | a decision is waiting /
+      //   chime    | a card that became Ready to take (T-2111: server desk_action TAKE); an     | a decision is waiting /
       //            | APPROACHING notice (staged row nearing its level, user 9 Oct 2026)         | check this row now
       //   (others) | TARGET_APPROACHING rise, QUOTE_STALE consider; INFO events stay silent     |
       // Several sounds inside COALESCE_MS: a lower or equal priority one is skipped (siren > coins > chime); a higher one
@@ -128,8 +129,11 @@
     const levels = Number.isFinite(from) && Number.isFinite(to) ? ` ${F.price(from)} → ${F.price(to)}` : '';
     return `Trail history:${levels}${movedAt ? ` at ${movedAt}` : ''}`;
   }
+  // T-2050: the stop an approach / loss-at-stop alert measures is the stop IN FORCE (the Tracker's level_sources.in_force:
+  // your plan > your GTT > MIA rule), never a tighter MIA trail; a row without an in-force answer keeps its own stop.
+  const rowStop = row => (row && row.level_sources && row.level_sources.in_force ? num(stopInForce(row).stop) : num(row.current_stop ?? row.stop));
   function isLong(row) {
-    const side = str(row.side).toUpperCase(), stop = num(row.current_stop ?? row.stop), avg = num(row.avg_price);
+    const side = str(row.side).toUpperCase(), stop = rowStop(row), avg = num(row.avg_price);
     if (side === 'BUY') return true;
     if (side === 'SELL') return false;
     return Number.isFinite(stop) && Number.isFinite(avg) ? stop < avg : true;
@@ -223,7 +227,7 @@
       }
       if (!fin(r.ltp) || !fin(r.avg_price)) continue;
       const key = str(r.position_id || r.key), ltp = num(r.ltp), avg = num(r.avg_price), sgn = isLong(r) ? 1 : -1;
-      const stop = num(r.current_stop ?? r.stop);
+      const stop = rowStop(r);
       if (Number.isFinite(stop)) {
         const left = sgn * (ltp - stop), denom = Math.max(Math.abs(avg - stop), ltp * ap.min_denominator_pct);
         if (left > 0 && left / denom <= ap.stop_fraction) {
@@ -323,24 +327,17 @@
     state.until = now + windowMs; state.prio = prio;
     return true;
   }
-  // New ideas waiting for approval (monitor.queue.items: PENDING_APPROVAL entries; risk-gate BLOCKED and backtest HELD
-  // rows are listed separately and never chime). The first payload only primes `seen` (a reload never chimes). Pure.
-  // Owner 22 Oct ~15:15 (reverses T-1334's chime): "lets skip hard to exit trades as those are risky": a gate BLOCK row
-  // never chimes, a thin-only (hard to exit) card included; the server lists those in queue.hard_to_exit, not in items.
-  // A card whose live quote is NO_QUOTE is not chimed yet and not marked seen: it chimes once a quote judges it (fail
-  // closed for sound; a new contract's first read is often still being fetched).
-  const IDEA_ENTRY = /^(IDEA|NEW_IDEA|ACTIVATED)$/;
+  // T-2111 (owner 28 Oct: "a new card is never an instruction"): the chime is for a card that BECAME Ready to take, never
+  // for a new card. The server decides (orchestrator/ideas/desk_action.py: desk_action TAKE only when every check passes)
+  // and its one alert service records the transition once per idea and session (READY_TO_TAKE, ready_alert_key). This
+  // only plays it: a row chimes once per alert key, a reload never chimes (the first payload primes), and a row without
+  // the server's key (a GET built before the worker pass reported it) waits for it. Pure.
   function newIdeaIds(items, state) {
     const list = Array.isArray(items) ? items : [];
-    const entry = i => i && i.status === 'PENDING_APPROVAL' && i.event_id && !i.test
-      && /_IDEA$/.test(String(i.category || '')) && IDEA_ENTRY.test(String((i.payload && i.payload.event_type) || i.event_type || 'IDEA'))
-      && !(i.risk_gate && i.risk_gate.verdict === 'BLOCK');
-    const ids = list.filter(i => entry(i) && !(i.liquidity && i.liquidity.verdict === 'NO_QUOTE'))
-      .map(i => String(i.event_id));
+    const rows = list.filter(i => i && i.event_id && !i.test && i.desk_action === 'TAKE' && i.ready_alert_key);
     state.seen = state.seen || new Set();
-    if (!state.primed) list.filter(entry).forEach(i => state.seen.add(String(i.event_id)));   // a reload never chimes (NO_QUOTE too)
-    const fresh = state.primed ? ids.filter(id => !state.seen.has(id)) : [];
-    ids.forEach(id => state.seen.add(id));
+    const fresh = state.primed ? rows.filter(i => !state.seen.has(String(i.ready_alert_key))).map(i => String(i.event_id)) : [];
+    rows.forEach(i => state.seen.add(String(i.ready_alert_key)));
     state.primed = true;
     return fresh;
   }
@@ -591,7 +588,7 @@
   // T-1181: the app-wide CRITICAL banner rule (web shell banner and the top-bar count): a critical event, or a stop
   // approaching on a held trade. Here, in the one alert rule module, so no page keeps its own copy. Pure.
   const isBannerEffect = e => Boolean(e) && e.visual !== 'none' && (e.severity === 'critical' || e.event === 'STOP_APPROACHING');
-  const api = {isBannerEffect, PREFS_KEY, readSoundPrefs, soundPrefsValue, soundAction, soundButton, approachingIds, armRepeats, outputBus, toneLength, soundTimes, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
+  const api = {rowStop, isBannerEffect, PREFS_KEY, readSoundPrefs, soundPrefsValue, soundAction, soundButton, approachingIds, armRepeats, outputBus, toneLength, soundTimes, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
     SOUND_PRIORITY, COALESCE_MS, coalesce, newIdeaIds, chimeAllowed, istHHMM, ideaSubject, rankOf, newIdeaSound, ideaSoundNote, chimeSuppressionReason,
     OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, electSoundOwner, createSoundOwner, synth,
     MERGE_WINDOW_MS, sameEvent, mergeAlertLines, capLines};

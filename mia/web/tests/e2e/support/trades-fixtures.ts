@@ -53,6 +53,9 @@ export const POSITIONS = {
   as_of: iso(5000), items: [OPEN_A, OPEN_B, closedLeg(0), closedLeg(1, '2026-10-23', -9870)],
   day: {date: '2026-10-23', trades: 2, wins: 1, losses: 1, open_legs: 2, entries_today: 4, realised: -6800, unrealised: -220,
     closed_gross: -6800, costs: 139, closed_net: -6939, charges_breakdown: {brokerage: 80, stt: 36, exchange: 12, gst: 11},
+    // T-2113: the Tracker's one day net: -6,800 realised - 220 open - 139 charges paid today
+    day_net: {value: -7159, realised: -6800, unrealised: -220, charges: 139, charges_closed: 139, charges_open: 0, legs: 4, open_legs: 2,
+      state: 'LIVE', stale: false, as_of: iso(11_000), label: 'live', source: 'Trade Tracker fills (fixture)'},
     peak_realised_net: 2930.5, given_back_from_peak: 9869.5, peak_realised_net_at: at('10:40:00')},
   sync: {last_ok_sync_at: iso(11_000), last_sync_status: 'OK', market: 'OPEN'},
 };

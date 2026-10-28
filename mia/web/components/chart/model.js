@@ -9,6 +9,7 @@ import {ageLabel, ageReading, istClock, istDateKey} from '@/lib/ist-format';
 import { RANGE_TIMEFRAMES, TIMEFRAMES, RANGES, aggregateWeeks, ideaLevelsFor, serverInterval } from '@/lib/chart-history';
 import { eraFor, sessionTimes, hmText, dayLabel } from '@/components/dashboard/schedule';
 import { chartColor } from '@/lib/chart-palette';
+import stopForce from '@/lib/stop-in-force.js';   // T-2050: the one stop of an open leg
 
 export const INDEX_SYMBOLS = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'];
 // The rail's indices (Fin NIFTY kept from today's page, review should-fix).
@@ -43,8 +44,8 @@ export function contractLabel(p) {
 export const isOptionTrade = p => p?.kind === 'OPTION' || p?.option_type === 'CE' || p?.option_type === 'PE';
 
 /**
- * The symbol rail: the indices, then the Desk's own lanes (desk-list.deskSections: My trades, Ready to take, Take with
- * care, Waiting for entry price, Watch only, Finished), in the Desk's order with the Desk's rows. T-1510: the Charts page
+ * The symbol rail: the indices, then the Desk's own lanes (desk-list.deskSections: My trades, Ready to take, Watch
+ * only, Finished), in the Desk's order with the Desk's rows. T-1510: the Charts page
  * built its own trades and ideas lists (another read with other filters, another grouping) and is now the Desk's list.
  */
 export function railModel({ desk = [] } = {}) {
@@ -366,19 +367,26 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   const src = trade.level_sources && typeof trade.level_sources === 'object' ? trade.level_sources : null;
   const mia = src?.mia || null, yours = src?.yours || null;
   const owner = 'MIA';
+  // T-2050: the line of the stop IN FORCE (level_sources.in_force: your plan > your GTT > MIA rule) says so; a MIA trail
+  // that is not in force says that too, so no line reads as "the stop" by mistake.
+  const force = src?.in_force ? stopForce.stopInForce(trade) : null;
+  const tag = (source, v) => (force && force.stop !== null && force.source === source && force.stop === v ? ' · IN FORCE' : '');
   const stopEntry = num(atEntry.stop ?? (mia ? mia.initial_stop : null) ?? (lv.status === 'AVAILABLE' ? lv.stop : null));
-  if (stopEntry !== null) add('stopEntry', `${owner} STOP AT ENTRY ${fmtPrice(stopEntry)}`, stopEntry, MINE.stopEntry);
+  if (stopEntry !== null) add('stopEntry', `${owner} STOP AT ENTRY ${fmtPrice(stopEntry)}${tag('MIA_RULE', stopEntry)}`, stopEntry, MINE.stopEntry);
   else notes.push('No stop recorded at entry in the Tracker data: not drawn.');
   const stopNow = num(mia ? mia.stop : lv.current_stop);
-  if (stopNow !== null && stopNow !== stopEntry) add('stopNow', `${owner} STOP NOW ${fmtPrice(stopNow)}${mia?.trailed ? ' (trailed)' : ''}`, stopNow, MINE.stopNow);
+  if (stopNow !== null && stopNow !== stopEntry) {
+    add('stopNow', force?.trail && force.trail.stop === stopNow ? `${force.trail.word.toUpperCase()} ${fmtPrice(stopNow)} (not in force)`
+      : `${owner} STOP NOW ${fmtPrice(stopNow)}${mia?.trailed ? ' (trailed)' : ''}${tag('MIA_RULE', stopNow)}`, stopNow, MINE.stopNow);
+  }
   else if (stopNow === null && trade.status === 'OPEN') notes.push('No current stop in the Tracker data: not drawn.');
   const own = num(yours ? yours.own_stop : trade.user_plan?.stop);
-  if (own !== null) add('own', `YOUR OWN STOP ${fmtPrice(own)} (your plan)`, own, MINE.ownStop);
+  if (own !== null) add('own', `YOUR OWN STOP ${fmtPrice(own)} (your plan)${tag('USER_PLAN', own)}`, own, MINE.ownStop);
   const targets = mia ? mia.targets : lv.targets;
   (Array.isArray(targets) ? targets : []).slice(0, 3).forEach((t, i) => add(`t${i}`, `${owner} T${i + 1} ${fmtPrice(t)}`, t, MINE.target));
   if (yours) {
     const gs = num(yours.gtt_stop), gt = num(yours.gtt_target);
-    if (gs !== null) add('gttStop', `YOUR GTT STOP ${fmtPrice(gs)}`, gs, MINE.ownStop);
+    if (gs !== null) add('gttStop', `YOUR GTT STOP ${fmtPrice(gs)}${tag('BROKER_GTT', gs)}`, gs, MINE.ownStop);
     if (gt !== null) add('gttTarget', `YOUR GTT TARGET ${fmtPrice(gt)}`, gt, { ...MINE.target, lineStyle: 4 });
   }
   return { lines, notes };

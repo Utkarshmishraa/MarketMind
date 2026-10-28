@@ -6,7 +6,8 @@ After the close the jobs container runs ONE after-close chain (mia/config/batche
 host does it:
 
 * the watchdog (deploy/docker/watchdog.py, every minute) calls ``rest_step``: once the summary of the newest closed
-  session says ``done``, it starts ``scripts\\mm.ps1 rest <session>`` once for that session (never inside the change
+  session says ``done`` and lists no critical job that failed (T-2098; otherwise one ``rest_held`` row in the rest
+  log says why and the stack stays up), it starts ``scripts\\mm.ps1 rest <session>`` once for that session (never inside the change
   freeze, never during a deploy, never for a session the owner already started the machine for, ops.conf
   CHAIN_REST_ENABLED=0 turns it off);
 * ``rest`` writes the resting marker (the watchdog then stays quiet instead of reporting a stack it knows is down),
@@ -35,6 +36,7 @@ import os
 import re
 import subprocess
 import sys
+import shutil
 import time
 import urllib.error
 import urllib.request
@@ -55,6 +57,12 @@ KITE_LOGIN_PAGE = f"{WEB}/system#kite"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_PROCESSES = ("ollama app.exe", "ollama.exe")   # the tray app and its server (Ollama for Windows)
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+FEED_PROJECT = f"{PROJECT}-feed"   # T-2123: the collector's own compose project (compose.feed.yaml)
+START_GRACE_S = 20 * 60                 # T-2099: an attempt that has not brought every tier-1 service up by then failed
+START_BACKOFF_S = (0, START_GRACE_S, 30 * 60, 60 * 60)   # the next try: after the grace, then 30 min, then hourly
+START_ARGV = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "mm.ps1"),
+              "start", "-NoWait"]
+NIGHTLY = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "mm.ps1"), "nightly"]
 
 
 def _load_policy():
@@ -151,7 +159,18 @@ def rest_decision(summary: dict | None, *, session: date | None, rested: str | N
     if summary.get("session") != key:
         return no(f"the chain of {key} has not finished (newest summary: {summary.get('session')})")
     if not summary.get("done"):
-        return no(f"the chain of {key} is still running")
+        waiting = (summary.get("waiting") or []) + (summary.get("retrying") or [])
+        return no(f"the chain of {key} is still running"
+                  + (f" (still to run: {', '.join(waiting)})" if waiting else ""))
+    # T-2098: the stack rests only when every critical job (config/batches.yaml critical: true) succeeded
+    if "critical_not_ok" not in summary:
+        return no(f"the chain summary of {key} does not say whether the critical jobs succeeded: the stack stays up")
+    bad = summary.get("critical_not_ok") or []
+    if bad:
+        return no(f"the after-close chain of {key} ended, but " + "; ".join(
+            f"{b.get('job')} did not succeed ({str(b.get('status') or 'not run').lower()}"
+            + (f": {b['reason']}" if b.get("reason") else "") + ")" for b in bad)
+            + ": the stack stays up so it can run again")
     return {"action": "rest", "session": key,
             "reason": f"the after-close chain of {key} is done ({summary.get('verdict')}): stopping the stack for the night"}
 
@@ -180,7 +199,7 @@ def rest_step(state: dict, new_state: dict, conf: dict, now: float, *, dry_run: 
     when = datetime.fromtimestamp(now, timezone.utc)
     session = newest_closed_session(when, schedule)
     awake = (read_marker(state_dir, AWAKE_FILE) or {}).get("session")
-    pre = rest_decision({"session": session.isoformat() if session else None, "done": True},
+    pre = rest_decision({"session": session.isoformat() if session else None, "done": True, "critical_not_ok": []},
                         session=session, rested=rest.get("rested_session"), awake=awake,
                         enabled=conf_flag(conf, "CHAIN_REST_ENABLED", True), freeze_held=freeze_held,
                         maintenance=maintenance)
@@ -197,7 +216,89 @@ def rest_step(state: dict, new_state: dict, conf: dict, now: float, *, dry_run: 
                 "rest", decision["session"]])
         decision["result"] = "rest started"
     else:
+        if decision["action"] != "rest" and not dry_run and rest.get("blocked") != decision["reason"]:
+            # T-2098: one plain line in the rest log per new reason the stack stays up (not one per watchdog minute)
+            rest["blocked"] = decision["reason"]
+            log_row(state_dir, {"at": when.isoformat(), "event": "rest_held", "session": decision["session"],
+                                "reason": decision["reason"]})
         new_state["rest"] = rest
+    return decision
+
+
+def start_decision(now: datetime, *, window: dict | None, rested: str | None, stack_up: bool, maintenance: bool,
+                   attempts: list[float]) -> dict:
+    """Pure (T-2099, owner 29 Oct 2026: "start AUTOMATICALLY in the morning; the owner's only step is the Kite login"):
+    may the watchdog start the stack now? ``window``: the day's answer of the one hold rule over ops.conf
+    MORNING_START (day_window: session, verified, start). From that time on a session day, until the night rest of the
+    day's chain, a stack that is not up is started (also on the first run after a PC restart); an unverified day starts
+    anyway (starting is safe) and says so. Never inside a deploy. ``attempts``: today's start times (epoch s): a start
+    that did not bring the stack up is tried again after START_BACKOFF_S. {"action": "start"|"none", "reason", "note"}."""
+    def no(why: str) -> dict:
+        return {"action": "none", "reason": why}
+    if window is None:
+        return no("the session schedule could not be read")
+    day = window.get("day")
+    if not window.get("session"):
+        return no(f"{day} is not a trading day ({window.get('state')})")
+    if not window.get("start"):
+        return no(f"no morning start time for {day} (deploy/ops.conf MORNING_START)")
+    clock = window.get("clock") or ""
+    if clock < window["start"]:
+        return no(f"before the morning start {window['start']} IST")
+    if rested and rested >= day:
+        return no(f"rested after the after-close chain of {day}: it starts again on the next session morning")
+    if maintenance:
+        return no("a deploy is running (maintenance flag)")
+    if stack_up:
+        return no("the stack is up")
+    ts = now.timestamp()
+    if attempts:   # back-off: never before the last attempt had its grace, then 30 / 60 min apart
+        n = len(attempts)
+        wait = max(START_GRACE_S, START_BACKOFF_S[min(n, len(START_BACKOFF_S) - 1)])
+        if ts - attempts[-1] < wait:
+            return no(f"start attempt {n} is still being given its time (the next try {wait // 60} min after it)")
+    note = "" if window.get("verified", True) else "the calendar does not verify today: starting anyway (starting is safe)"
+    return {"action": "start", "reason": f"session day {day}, after the morning start {window['start']} IST, stack not up"
+            + (f" (attempt {len(attempts) + 1})" if attempts else ""), "note": note}
+
+
+def start_step(state: dict, new_state: dict, now: float, *, window: dict | None, rested: str | None,
+               rows: list[dict], maintenance: bool, dry_run: bool, launch, state_dir: Path = STATE_DIR) -> dict:
+    """The watchdog's part of the morning start (every run, also while resting). Idempotent: one start per attempt
+    slot, recorded in the watchdog state before the launch; one rest-log line per start and per failed attempt.
+    Returns the decision plus ``actions``: a failed attempt reports each missing tier-1 service as a container incident
+    (the T-2126 service-down alert)."""
+    up = {r.get("service") for r in rows if r.get("status") == "running" and r.get("health") in ("healthy", None, "")}
+    missing = [s for s in TIER1 if s not in up]
+    mine = dict(state.get("start") or {})
+    day = (window or {}).get("day")
+    if mine.get("day") != day:
+        mine = {"day": day, "attempts": []}
+    attempts = [float(t) for t in mine.get("attempts") or []]
+    when = datetime.fromtimestamp(now, timezone.utc)
+    decision = start_decision(when, window=window, rested=rested, stack_up=not missing, maintenance=maintenance,
+                              attempts=attempts)
+    decision["actions"] = []
+    if attempts and missing and now - attempts[-1] >= START_GRACE_S and mine.get("failed_logged") != len(attempts):
+        mine["failed_logged"] = len(attempts)
+        decision["actions"] = [{"service": s, "action": "report",
+                                "reason": f"container not running after the automatic morning start (attempt {len(attempts)})"}
+                               for s in missing]
+        if not dry_run:
+            log_row(state_dir, {"at": when.isoformat(), "event": "start_failed", "attempt": len(attempts),
+                                "missing": missing})
+    if decision["action"] == "start" and not dry_run:
+        mine["attempts"] = attempts + [now]
+        new_state["start"] = mine
+        log_row(state_dir, {"at": when.isoformat(), "event": "start", "attempt": len(attempts) + 1,
+                            "reason": decision["reason"], "note": decision.get("note", "")})
+        launch(START_ARGV)
+        decision["result"] = "start launched"
+        return decision
+    if not missing and attempts and not mine.get("up_logged") and not dry_run:
+        mine["up_logged"] = True
+        log_row(state_dir, {"at": when.isoformat(), "event": "started", "attempts": len(attempts)})
+    new_state["start"] = mine
     return decision
 
 
@@ -281,21 +382,35 @@ def do_rest(host, session: str, *, state_dir: Path = STATE_DIR, freeze_held: boo
         c, _ = host.run(["taskkill", "/IM", name, "/F"], timeout=60)
         stopped.append(f"{name}: {'stopped' if c == 0 else 'not running'}")
     row["ollama"] = stopped
+    # T-2123: the night is the full suite's time (Playwright included, off-market, a report and never a release
+    # blocker): `mm nightly` runs it on develop in the background; its failures become board tickets
+    host.start(NIGHTLY)
+    row["nightly"] = "full suite started (scripts\\mm.ps1 nightly)"
     log_row(state_dir, row)
-    host.say(f"stack stopped; local AI: {'; '.join(stopped)}. Morning: scripts\\mm.ps1 start")
+    host.say(f"stack stopped; local AI: {'; '.join(stopped)}; nightly full suite started. Morning: scripts\\mm.ps1 start")
     return 0
 
 
 def _healthy(host) -> tuple[bool, list[str]]:
-    code, out = host.run(["docker", "ps", "--filter", f"label=com.docker.compose.project={PROJECT}",
-                          "--format", "{{.Label \"com.docker.compose.service\"}} {{.Status}}"], timeout=60)
     status = {}
-    for line in out.splitlines() if code == 0 else []:
-        name, _, rest = line.strip().partition(" ")
-        if name:
-            status[name] = rest
+    for project in (PROJECT, FEED_PROJECT):   # T-2123: the app project and the collector's own project
+        code, out = host.run(["docker", "ps", "--filter", f"label=com.docker.compose.project={project}",
+                              "--format", "{{.Label \"com.docker.compose.service\"}} {{.Status}}"], timeout=60)
+        for line in out.splitlines() if code == 0 else []:
+            name, _, rest = line.strip().partition(" ")
+            if name:
+                status[name] = rest
     missing = [s for s in TIER1 if "(healthy)" not in status.get(s, "")]
     return not missing, missing
+
+
+def ollama_app() -> Path | None:
+    """The Ollama tray app: on PATH (the installer adds its folder), else the per-user default install; None if absent."""
+    found = shutil.which("ollama app.exe") or shutil.which("ollama app")
+    if found:
+        return Path(found)
+    default = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama app.exe"
+    return default if default.is_file() else None
 
 
 def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, login_wait_minutes: float = 180,
@@ -306,9 +421,15 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
     if session:   # the newest closed session: no automatic rest for its (catch-up) chain, the owner started the machine
         write_marker(state_dir, AWAKE_FILE, {"session": session, "since": host.now().isoformat(), "by": "mm start"})
     if ai_always(state_dir.parent) and host.http(f"{OLLAMA_URL}/api/version", 5)[0] != 200:
-        app = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama app.exe"
-        host.say("starting the local AI (Ollama)")
-        host.start([str(app)])
+        app = ollama_app()
+        if app is None:   # 28 Oct: Ollama lives in D:\Programs\Ollama here; a missing AI never blocks the trading stack
+            host.say("local AI (Ollama) not found: starting the stack without it (AI is optional)")
+        else:
+            host.say("starting the local AI (Ollama)")
+            try:
+                host.start([str(app)])
+            except OSError as exc:
+                host.say(f"local AI (Ollama) did not start ({type(exc).__name__}): starting the stack without it")
     sha = last_good()
     if not sha:
         host.say("no last good release recorded (local-data\\deploy-smoke\\last-good.txt): run a deploy first")
@@ -318,6 +439,13 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
                                     "-Reason", "mm start: the morning start of the stopped stack (same images)"))
     if code != 0:
         host.say(f"stack start FAILED (Run-Docker exit {code}): {out.strip().splitlines()[-1][:200] if out.strip() else ''}")
+        return 1
+    # T-2123: the collector's own project, started from its existing image (-StartOnly: never a build, never a
+    # recreate of a running collector, so allowed at any time); it joins the app network started just above
+    host.say("starting the collector (its own project, existing image)")
+    code, out = host.run(run_docker("feed-up", "-Ref", sha, "-StartOnly"))
+    if code != 0:
+        host.say(f"collector start FAILED (Run-Docker exit {code}): {out.strip().splitlines()[-1][:200] if out.strip() else ''}")
         return 1
     deadline = host.now() + timedelta(minutes=healthy_wait_minutes)
     ok, missing = _healthy(host)

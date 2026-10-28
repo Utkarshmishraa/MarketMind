@@ -22,7 +22,7 @@ USER_MODULES = ("strategy_lab.user_spec", "strategy_lab.user_store", "strategy_l
 MOUNT = "orchestrator.api"
 # The live system: anything here reached from a user strategy would be a path to ideas, alerts, inbox, Desk or orders.
 LIVE_PREFIXES = ("orchestrator", "trade_tracker", "telegram_bot", "insight_data", "server", "kite_limiter",
-                 "signal_engine.service", "signal_engine.gateway", "signal_engine.research", "signal_engine.user_rules",
+                 "signal_engine.service", "signal_engine.gateway", "signal_engine.research",
                  "signal_engine.delivery", "signal_engine.state", "signal_engine.feed", "signal_engine.kite")
 ALLOWED_ORCHESTRATOR = {"orchestrator.user_strategies_router"}
 
@@ -166,3 +166,14 @@ def test_router_serves_only_its_own_prefix_and_writes_only_the_user_store(client
                       (prefix + "/{strategy_id}/deactivate", "POST")}
     spec = tc.get(prefix + "/catalogue").json()   # a read never writes
     assert spec["max_active"] == 5 and not store.list()
+
+
+def test_t2122_the_old_user_rules_feature_is_deleted():
+    """T-2122 (owner 28 Oct 2026): the owner's own-rules feature (T-643) is deleted, not switched off: no package, no
+    yaml, no engine hook and no override variable (the runtime already refused it). Research stays in docs/research."""
+    assert not (MIA / "signal_engine" / "user_rules").exists()
+    assert not (MIA / "config" / "user_rules.yaml").exists()
+    service = (MIA / "signal_engine" / "service.py").read_text(encoding="utf-8")
+    assert "bar_hook" not in service and "user_rules" not in service
+    for path in (MIA / "signal_engine").rglob("*.py"):
+        assert "MIA_USER_RULES_OVERRIDE" not in path.read_text(encoding="utf-8", errors="ignore"), path

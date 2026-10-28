@@ -23,7 +23,7 @@
 // Presentation only: the caller passes the title, the state chip and the body.
 import {createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
-import {holdsTypedText} from './Popover';
+import {closedBySameClick, holdsTypedText} from './Popover';
 
 export interface DrawerContent {
   title: ReactNode;
@@ -84,9 +84,9 @@ function DrawerStack({children}: {children: ReactNode}) {
   const [stack, setStack] = useState<Entry[]>([]);
   const ref = useRef<Entry[]>([]);
   const asides = useRef(new Map<string, HTMLElement>());
-  const last = useRef<{target: EventTarget | null; at: number}>({target: null, at: 0});
+  const last = useRef<{target: EventTarget | null; at: number; event: Event | null}>({target: null, at: 0, event: null});
   const focus = useRef<{el: Element | null; reveal: Entry | null; push: boolean} | null>(null);
-  const outside = useRef<{id: string; target: EventTarget | null} | null>(null);
+  const outside = useRef<{id: string; target: EventTarget | null; event: Event} | null>(null);
 
   const openAside = useCallback(() => { const top = ref.current[ref.current.length - 1]; return top ? asides.current.get(top.place) || null : null; }, []);
   const commit = useCallback((next: Entry[], dropped: Entry[]) => {
@@ -109,7 +109,7 @@ function DrawerStack({children}: {children: ReactNode}) {
       el.dataset.drawerPanel = meta.id;
       const entry: Entry = {...meta, key, el, onClosed, opener: document.activeElement, scroll: []};
       const fromInside = inside();
-      last.current = {target: null, at: 0};
+      last.current = {target: null, at: 0, event: null};
       let next: Entry[];
       let dropped: Entry[] = [];
       if (fromInside && now.length) {
@@ -155,15 +155,14 @@ function DrawerStack({children}: {children: ReactNode}) {
     topId: () => ref.current[ref.current.length - 1]?.id || null,
     fromInside: inside,
     closedByOutside(id) {   // this very click closed drawer `id` from outside (its opener: a toggle)
-      const hit = outside.current;
-      return Boolean(hit && hit.id === id && hit.target === last.current.target);
+      return closedBySameClick(outside.current, last.current, id);
     },
     setAside(place, el) { if (el) asides.current.set(place, el); else asides.current.delete(place); },
   }), [commit, inside]);
 
   // what was clicked or keyed last (capture: before the page's own handler opens a drawer)
   useEffect(() => {
-    const mark = (event: Event) => { last.current = {target: event.target, at: Date.now()}; };
+    const mark = (event: Event) => { last.current = {target: event.target, at: Date.now(), event}; };
     document.addEventListener('click', mark, true);
     document.addEventListener('keydown', mark, true);
     return () => { document.removeEventListener('click', mark, true); document.removeEventListener('keydown', mark, true); };
@@ -195,7 +194,7 @@ function DrawerStack({children}: {children: ReactNode}) {
       const top = ref.current[ref.current.length - 1];
       const box = top ? asides.current.get(top.place) : null;
       if (!target || !top || !box || box.contains(target) || holdsTypedText(box) || keeps(target, top.id)) return;
-      outside.current = {id: top.id, target};
+      outside.current = {id: top.id, target, event};
       api.closeAll();
       focus.current = null;   // focus stays where the click went (the shared useDismiss rule), not back on the opener
     };

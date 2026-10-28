@@ -1,10 +1,10 @@
 #!/bin/sh
 # T-209: every commit pushed to develop or main must pass a gate on the exact commit. Installed per clone with:
 #   git config core.hooksPath .githooks
-# User, 8 Oct 2026 (development phase): `develop` gets the quick gate (scripts/dev-gate.sh: only the suites of the
-# areas the pushed commits touch); `main` — what the live machine deploys — keeps the FULL release gate
-# (scripts/release-gate.sh). A push to both runs the full gate. Never bypass with --no-verify (AGENTS.md).
-# Passed commits are remembered: .git/release-gate-passed (full) and .git/dev-gate-passed (quick).
+# User, 8 Oct 2026 (development phase): `develop` gets the quick gate (scripts/dev-gate.sh: architecture lane + syntax);
+# `main` — what the live machine deploys — gets the release gate, the change-impact gate (T-2123,
+# scripts/impact-gate.sh; the full suite runs nightly as a report). Never bypass with --no-verify (AGENTS.md).
+# Passed commits are remembered: .git/release-gate-passed (release) and .git/dev-gate-passed (quick).
 root=$(git rev-parse --show-toplevel)
 gitdir=$(git rev-parse --git-dir)
 status=0
@@ -29,8 +29,11 @@ echo "$refs" | while read -r local_ref local_sha remote_ref remote_sha; do
   case "$local_sha" in 0000000000000000000000000000000000000000) continue ;; esac
   if [ "$full" = 1 ]; then
     grep -qx "$local_sha" "$gitdir/release-gate-passed" 2>/dev/null && continue
-    echo "pre-push: FULL release gate for $(git rev-parse --short "$local_sha") -> $remote_ref (main is deployed; the one release gate, ~5 min)"
-    if gate release-gate.sh "$local_sha"; then echo "$local_sha" >> "$gitdir/release-gate-passed"
+    # T-2123: the release gate is the change-impact gate (what this push changes on main; ~30-70 s)
+    echo "pre-push: change-impact release gate for $(git rev-parse --short "$local_sha") -> $remote_ref (main is deployed)"
+    base=""; case "$remote_sha" in 0000000000000000000000000000000000000000) ;; *) base="--base $remote_sha" ;; esac
+    # shellcheck disable=SC2086
+    if gate impact-gate.sh "$local_sha" $base; then echo "$local_sha" >> "$gitdir/release-gate-passed"
     else echo "pre-push: BLOCKED — the release gate failed for $local_sha"; exit 1; fi
   else
     grep -qx "$local_sha" "$gitdir/dev-gate-passed" 2>/dev/null && continue

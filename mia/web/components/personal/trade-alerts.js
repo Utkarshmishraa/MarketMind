@@ -6,6 +6,7 @@
 import deskRows from '@/lib/desk-logic/desk-rows.js';
 import {istClock, istDateKey} from '@/lib/ist-format';
 import {plainLabel} from '@/lib/ui-core/plain-words.js';
+import {kiteDisplayName} from '@/lib/personal-trades';
 
 const TONE = {critical: 'crit', action: 'act', info: 'calm'};
 export const TRADE_ALERTS_MAX = 20;
@@ -21,7 +22,8 @@ export function tradeAlertsView(feed, now) {
     .sort((a, b) => Date.parse(b.event_at || 0) - Date.parse(a.event_at || 0));
   const rows = mine.slice(0, TRADE_ALERTS_MAX).map(a => ({
     id: String(a.event_id || a.alert_key || `${a.event_type}:${a.event_at}`),
-    time: istClock(a.event_at) || '—', name: a.name || a.tradingsymbol || a.symbol || 'your position',
+    time: istClock(a.event_at) || '—',
+    name: a.display_name || kiteDisplayName({tradingsymbol: a.name || a.tradingsymbol || a.symbol}) || 'your position',
     what: plainLabel(a.event_type || a.kind || 'alert'), tone: TONE[String(a.tier || '').toLowerCase()] || 'calm',
   }));
   return {rows, more: Math.max(0, mine.length - rows.length), state: 'ok', reason: f.error ? `last answer kept (${f.error})` : ''};

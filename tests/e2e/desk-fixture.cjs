@@ -100,7 +100,7 @@ const paperIdea = () => ({idea_id: 'i-paper', status: 'CLOSED', symbol: 'NIFTY',
   events: [{type: 'NEW_IDEA', at: iso(45)}, {type: 'TARGET_1_HIT', at: iso(5)}], approval: {inbox_status: 'LAPSED', approved: false, link_state: null}});
 const stockIdea = (id, minAgo, side) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'STOCK_IDEA', segment: 'STOCK', title: `SIMULATED ${id}`, event_at: iso(minAgo), message: `SIMULATED stock idea ${id}`,
   payload: {symbol: `SIM${id}`, event_type: 'NEW_IDEA', side, kind: 'EQUITY', price: 1500, entry: 1500, idea_id: `i-${id}`, detail: {stop: side === 'BUY' ? 1480 : 1520, targets: [side === 'BUY' ? 1540 : 1460], reasons: ['SIMULATED reason'], horizon: side === 'BUY' ? 'FLASH' : 'INTRADAY'}},
-  risk_gate: {verdict: 'PASS', checks: []}, sizing, risk_day: riskDay});
+  risk_gate: {verdict: 'PASS', checks: []}, sizing, risk_day: riskDay, ...take(minAgo)});
 // T-409 / U1: the NIFTY market-context card (shape of GET /api/orchestrator/nifty-context, nifty_context.assemble), SIMULATED
 let niftyCtx = 'ok';
 let marketCtx = 'off', marketCtxCalls = 0;   // T-1559 (route below)
@@ -144,7 +144,11 @@ const qItem = (id, minAgo, over = {}) => ({event_id: id, status: 'PENDING_APPROV
   liquidity: {verdict: 'OK', bid: 101, ask: 101.5, as_of: iso(0.05), lot_size: 65, spread_pct: 0.5, volume_lots: 480, oi_lots: 5200, limits: {max_spread_pct: 2.5, min_volume_lots: 50, min_oi_lots: 500}},
   sizing, risk_day: riskDay, stop_check: {label: 'OK', text: 'Stop 20 pts = 1.20 ATR(15m): OK.'},
   time_facts: {plan_exit_at: iso(-60), minutes_to_plan_exit: 60, fo_close_at: '15:40', dte_calendar: 14, unavailable: {theta: 'IV unavailable: Greeks not computed'}},
-  exposure: {status: 'NONE', related: []}, ...over});
+  exposure: {status: 'NONE', related: []}, ...take(minAgo), ...over});
+// T-2111: the server's take-or-watch verdict (orchestrator/ideas/desk_action.py); a fixture card is TAKE unless it says WATCH
+const take = minAgo => ({desk_action: 'TAKE', why_take: 'Backtest +₹420/lot after costs · Risk checks pass · Liquid (spread 0.5 %) · Entry reached (101.50 ≥ 100.00) · Inside the entry window',
+  risk_1_lot: {rupees: 1300, text: 'Risk 1 lot: ₹1,300 (costs and slippage in)'}, ready_since: iso(minAgo)});
+const watchOnly = (reason, paper = '') => ({desk_action: 'WATCH', watch_reason: reason, why_take: undefined, risk_1_lot: undefined, ready_since: undefined, ...(paper ? {paper} : {})});
 const pos = (i, minAgo, over = {}) => ({key: `p${i}`, position_id: `p${i}`, name: `SIMULATED NIFTY 13th w OCT ${25000 + i * 50} CE`, tradingsymbol: `NIFTY26O13${25000 + i * 50}CE`, exchange: 'NFO', kind: 'OPTION', side: 'BUY',
   underlying: 'NIFTY', quantity: 65, lots: 1, lot_size: 65, avg_price: 100, ltp: 110, pnl: 650, stop: 90, current_stop: 90, targets: [130], r_multiple_now: 1.0, opened_at: iso(minAgo), instrument_token: 4000 + i,
   quote_age_seconds: 3, quote_stale: false, verdict: {action: 'HOLD', headline: 'Hold (SIMULATED)'}, pnl_basis: 'FILLS_FIFO_V1', source: 'PERSONAL', alerts: [], ...over, ...withLevels(over)});
@@ -166,14 +170,17 @@ function monitor() {
     active, waiting: [{key: 'w1', link_id: 'L1', idea_id: 'i-w1', tradingsymbol: 'NIFTY26OCT25300CE', approved_at: iso(20), lapse_at: iso(-30), idea: {name: 'SIMULATED NIFTY OCT 25300 CE', entry: 90, stop: 70, targets: [110], events: [{type: 'ACTIVATED', at: iso(40)}]}}],
     queue: {items: [stagedIdea(qItem('25100', 5)), qItem('25150', 15, {liquidity: {verdict: 'OK', bid: 111, ask: 112, as_of: iso(0.05), lot_size: 65}}),
       ...(t603 ? [stockIdea('S1', 6, 'BUY'), stockIdea('S2', 8, 'SELL')] : []), ...(t603 && t603More ? [stockIdea('S3', 0.5, 'BUY')] : []),
-      ...(approachDup ? [qItem('apdup', 3, {category: 'STOCK_IDEA', segment: 'STOCK', title: 'SIMULATED APPROACHING SBILIFE', risk_gate: {verdict: 'N/A', checks: []},
+      ...(approachDup ? [qItem('apdup', 3, {category: 'STOCK_IDEA', segment: 'STOCK', title: 'SIMULATED APPROACHING SBILIFE', risk_gate: {verdict: 'N/A', checks: []}, ...watchOnly('Entry not set yet: approaching its trigger 1,840.00'),
         payload: {symbol: 'SBILIFE', event_type: 'APPROACHING', price: 1850.5, idea_id: 'i-approach', contract: null, detail: {level: 1840, spot: 1850.5, distance_atr: 0.2}}})] : []),   // T-863
       ...(newIdea ? [qItem('25350', 0.5)] : []),   // T-586
       ...(dupIdea ? [qItem('25100b', 2, {payload: {...qItem('25100', 2).payload, idea_id: 'i-25100', event_type: 'ACTIVATED'}})] : []),   // T-856
       ...(t652 ? [qItem('PE652', 3, {payload: {...qItem('PE652', 3).payload, side: 'SELL', contract: contract('NIFTY26OCT25000PE', 'PE', {strike: 25000, display_name: 'NIFTY OCT 25000 PE'})}})] : [])],
-      blocked: [qItem('25200', 10, {blocked_by: ['LIQUIDITY_THIN'], liquidity: {verdict: 'THIN', bid: 99, ask: 104, reasons: ['spread 5% above the 2.5% limit'], lot_size: 65}})],
-      held: [qItem('25250', 12, {payload: {...qItem('25250', 12).payload, backtest_hold: {code: 'NEG_EXPECTANCY', reason: 'SIMULATED negative expectancy'}}})],
-      watch: [{event_id: 'W1', category: 'INDEX_PLAN', status: 'PENDING_APPROVAL', event_at: iso(200), payload: {symbol: 'NIFTY', event_type: 'WATCHLIST', bullish_above: 25300, bearish_below: 25000}}],
+      blocked: [qItem('25200', 10, {blocked_by: ['LIQUIDITY_THIN'], liquidity: {verdict: 'THIN', bid: 99, ask: 104, reasons: ['spread 5% above the 2.5% limit'], lot_size: 65},
+        ...watchOnly('Spread too wide: 4.9 % (max 2.5 %)', 'If bought at the trigger: −₹65 / lot (paper) · entry 4.0 % passed · stop 23.1 % away · T1 25.0 % away')})],
+      held: [qItem('25250', 12, {payload: {...qItem('25250', 12).payload, backtest_hold: {code: 'NEG_EXPECTANCY', reason: 'SIMULATED negative expectancy'}},
+        ...watchOnly('Backtest held it: SIMULATED negative expectancy', 'If bought at the trigger: +₹97 / lot (paper) · entry 1.5 % passed · stop 21.2 % away · T1 28.1 % away')})],
+      watch: [{event_id: 'W1', category: 'INDEX_PLAN', status: 'PENDING_APPROVAL', event_at: iso(200), payload: {symbol: 'NIFTY', event_type: 'WATCHLIST', bullish_above: 25300, bearish_below: 25000},
+        ...watchOnly('Plan levels only: no entry yet')}],
       counts: {pending_by_segment: {FNO: 2, STOCK: 0}}},
     alerts: [{event_id: 'al-crit', event_at: iso(1), event_type: 'STOP_HIT', tier: 'critical', category: 'PERSONAL_TRADE', position_id: 'p3', tradingsymbol: 'NIFTY26O1325150CE', price: 89.5},
       {event_id: 'al-act', event_at: iso(2), event_type: 'TARGET_1_HIT', tier: 'action', category: 'PERSONAL_TRADE', position_id: 'p5', tradingsymbol: 'NIFTY26O1325250CE'},
@@ -343,9 +350,7 @@ function handle(req, res) {
     {decision_id: 'SIM-e1', created_at: iso(12), decision: 'ALERT_CE', mode: 'PAPER', risk: {status: 'ALLOWED'},
       trade_setup: {provider_symbol: 'NIFTY26OCT25200CE', display_name: 'SIMULATED NIFTY 28 OCT 25200 CE', underlying: 'NIFTY', option_type: 'CE', strike: 25200, expiry: '2026-10-28',
         entry_trigger_level: 25210, underlying_invalidation: 25120, instrument_token: 111}},
-    {decision_id: 'SIM-e0', created_at: iso(40), decision: 'CONTEXT', mode: 'SHADOW', risk: {status: 'ALLOWED'}, trade_setup: null}]});   // T-1607
-  if (p === '/api/orchestrator/release') return json(res, {mode: 'SHADOW', status: 'BLOCKED', sample: {market_session: 'ACTIVE'}, observation: {status: 'OBSERVING', detail: 'SIMULATED observation'},
-    gates: [{code: 'MARKET_DATA_FRESH', passed: true, detail: 'SIMULATED quotes fresh'}, {code: 'SESSION_SIGN_OFF', passed: false, detail: 'SIMULATED owner sign-off missing'}], warning: 'SIMULATED: no alert is released.'});
+    {decision_id: 'SIM-e0', created_at: iso(40), decision: 'CONTEXT', risk: {status: 'ALLOWED'}, trade_setup: null}]});   // T-1607
   if (p === '/api/orchestrator/health') return json(res, {orchestrator: 'healthy', server: 'healthy', insight: 'disabled', tracker: 'unavailable'});
   if (p === '/api/orchestrator/batch-health') return json(res, {alerts: [{severity: 'WARNING', job: 'SIMULATED bhavcopy', at: iso(600), attempts: 2, message: 'SIMULATED source late'}]});
   if (p === '/api/operations/summary') return json(res, {latest_batch: {services: [{service: 'decisions', status: 'UP', probe_ms: 12, runtime: {working_set_bytes: 104857600}, cpu_percent_one_core: 3}, {service: 'notifier', status: 'NOT_DEPLOYED'}]},
@@ -405,7 +410,7 @@ function handle(req, res) {
     // T-863: as staged.py stores an APPROACHING idea: entry and stop 0.0, the trigger level in the event detail
     {idea_id: 'i-approach', status: 'APPROACHING', symbol: 'SBILIFE', entry: 0, stop: 0, events: [{type: 'APPROACHING', at: iso(12), detail: {level: 1840, spot: 1850.5}}]},
     {idea_id: 'i-watch', status: 'WATCHLIST', symbol: 'DABUR', events: [{type: 'WATCHLIST', at: iso(22)}]}] : []});
-  if (p === '/api/orchestrator/ideas/config') return json(res, {risk_limits: {mode: 'SHADOW', idea_gate: {mode: 'enforce', min_override_chars: 10, non_overridable_checks: ['fo_ban']}}, backtest_gate: {mode: 'shadow', allow_override: false}});
+  if (p === '/api/orchestrator/ideas/config') return json(res, {risk_limits: {idea_gate: {mode: 'enforce', min_override_chars: 10, non_overridable_checks: ['fo_ban']}}, backtest_gate: {mode: 'shadow', allow_override: false}});
   if (p === '/api/orchestrator/inbox') return json(res, u.searchParams.get('view') === 'queue' ? {items: []} : history());
   if (p === '/api/orchestrator/test-mode') return json(res, {enabled: true, active: true, label: 'TEST / HISTORICAL REPLAY (SIMULATED)', replay: {default_sessions: ['2026-10-05']}});
   if (p === '/api/orchestrator/alerts/acks') return json(res, {as_of: iso(0), snooze_minutes: [5, 15], acks: [...acks.values()]});

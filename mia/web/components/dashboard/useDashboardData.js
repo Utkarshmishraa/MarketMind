@@ -12,7 +12,7 @@ export const ORCHESTRATOR_URL = orchestratorBaseUrl();
 
 /** Dashboard quote cadence follows the market phase: fast during the session, quiet when closed. */
 export function dashboardPollIntervals(phaseId) {
-  return ['OPENING', 'SESSION', 'AUCTION'].includes(phaseId)
+  return ['SESSION', 'AUCTION'].includes(phaseId)
     ? {indices: 5_000, companies: 15_000}
     : {indices: 60_000, companies: 60_000};
 }

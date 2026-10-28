@@ -51,7 +51,9 @@ def test_the_desk_card_reason_carries_the_previous_build_figure(tmp_path, older_
     store = negative_store(tmp_path / "live.sqlite3")
     created = by_key(store.save_ideas(scenario()))
     pending = created["pos1:NEW_IDEA"]
-    assert pending["status"] == "PENDING_APPROVAL"   # an older positive figure holds nothing and releases nothing
+    # an older positive figure releases nothing: T-2077 (owner 26 Oct 2026) holds it as having no current figure
+    assert pending["status"] == "HELD_BACKTEST"
+    assert pending["payload"]["backtest_hold"]["code"] == backtest_gate.NO_FIGURE_HOLD
     with TestClient(create_app(make_settings(tmp_path / "live.sqlite3", insight=False))) as client:
         body = client.get("/api/orchestrator/monitor", params={"view": "desk"}).json()
         cards = {r["event_id"]: r for lane in body["queue"].values() if isinstance(lane, list) for r in lane

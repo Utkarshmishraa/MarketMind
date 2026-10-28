@@ -1,0 +1,340 @@
+"""T-2124 (owner 28 Oct 2026): GET /api/operations/data-collection, the read behind System > Health "Data collection".
+
+Per dataset (ticks, 1-minute bars built live, index 1-minute, index and stock 5-minute, stock 15-minute, stock and
+index daily bars, the live option-quote tape, option 1-minute prices, INDIA VIX): how many sessions are held (first and
+newest), which of the last 20 trading sessions are missing, and one plain verdict (Healthy / N gaps / Collecting now /
+Not collecting / Stale); plus today's ticks accepted and rejected with the top reasons in words.
+
+Where the facts come from (read-only; nothing here writes, fetches or calls Kite):
+  * our own recordings, listed from the shared data volume (MIA_BACKTEST_DATA_DIR): the engine's Parquet store
+    ``market_minds/ticks|bars_1m/symbol=X/date=D`` (signal_engine/store.py) plus the day spool not yet compacted
+    (``market_minds/spool/D``), and the option-quote tape ``<MIA_QUOTE_TAPE_DIR>/D`` (quote_tape.py). Directory names
+    only: the sessions held are exact;
+  * the Kite history layers from the backtest data-coverage record (replay_lab/backtest/coverage.py, written by the
+    nightly gate run, read through orchestrator.backtest_freshness.coverage_record): each layer's newest 21 sessions
+    with how many series hold them and its first session. Its session count is the trading sessions from the first to
+    the newest (``count_basis: span``); gaps are judged inside the 20-session window by the layer's own rule (index /
+    VIX: every series, stocks: at least half, options: any contract);
+  * the signal engine's GET /health ``ticks_today`` / ``ticks_latest_day`` (signal_engine/collector.py): packets
+    accepted and rejected today by reason (T-1149 tick_reject_reason).
+
+Time-aware (market_schedule, the one session owner): in session the live datasets say Collecting now / Not collecting
+from the engine and the window ends at the previous session; off-market the window ends at the session whose close began
+the quiet spell, the tick counts are the last day with packets, labelled; an unverified day fails closed (no verdict
+of Healthy, "Calendar not verified"). The history window ends at the session the night jobs must hold by now
+(backtest_freshness.night_session), so the evening before the night run is not called stale.
+Built in a worker thread, cached ``_TTL_SECONDS``, one build at a time; a part that cannot be read is that dataset's
+row with the reason, never a failed page.
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+import time
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+from fastapi import APIRouter
+
+SCHEMA = "mm.data_collection.v1"
+WINDOW_SESSIONS = 20
+_TTL_SECONDS = 60.0
+_ENGINE_TIMEOUT_S = 3.0
+LEVELS = ("act", "check", "ok")
+TONE_LEVEL = {"act": "act", "check": "check", "ok": "ok", "info": "ok"}
+
+# T-1149's reject reasons (signal_engine/collector.py tick_reject_reason) in plain words
+REASON_WORDS = {"bad_token": "no instrument number", "bad_ltp": "price missing or not above zero",
+                "bad_volume": "day volume not a whole number", "bad_quantity": "traded quantity not a whole number"}
+
+# (id, label, where it comes from); order = the card's order
+LIVE = {"ticks": ("Ticks (tick tape)", "the engine's own Kite WebSocket ticks, stored per stock and day"),
+        "bars_1m": ("1-minute bars (built live)", "built by the engine from its own ticks"),
+        "quote_tape": ("Option quotes (live tape)", "every live option quote the app used, taped per day")}
+HISTORY = {"index_minute": "Index 1-minute bars", "index_5minute": "Index 5-minute bars",
+           "stock_5minute": "Stock 5-minute bars", "stock_15minute": "Stock 15-minute bars",
+           "stock_day": "Stock daily bars", "index_day": "Index daily bars", "options": "Option prices (1-minute)",
+           "vix_day": "INDIA VIX (daily)"}
+ORDER = ("ticks", "bars_1m", "index_minute", "index_5minute", "stock_5minute", "stock_15minute", "stock_day",
+         "index_day", "quote_tape", "options", "vix_day")
+
+
+def _is_day(name: str) -> bool:
+    try:
+        date.fromisoformat(name)
+        return len(name) == 10
+    except ValueError:
+        return False
+
+
+def hive_sessions(base: Path) -> dict[str, int] | None:
+    """{session: how many symbols hold it} of a ``symbol=X/date=D`` store; None when the folder is not there."""
+    if not base.is_dir():
+        return None
+    out: dict[str, int] = {}
+    with os.scandir(base) as symbols:
+        for sym in symbols:
+            if not sym.is_dir() or not sym.name.startswith("symbol="):
+                continue
+            with os.scandir(sym.path) as days:
+                for entry in days:
+                    day = entry.name.removeprefix("date=")
+                    if entry.is_dir() and entry.name.startswith("date=") and _is_day(day):
+                        out[day] = out.get(day, 0) + 1
+    return out
+
+
+def day_folders(base: Path | None) -> dict[str, int] | None:
+    """{session: files in it} of a ``<base>/YYYY-MM-DD/`` folder (the spool, the quote tape); None when absent."""
+    if base is None or not base.is_dir():
+        return None
+    out: dict[str, int] = {}
+    with os.scandir(base) as days:
+        for entry in days:
+            if entry.is_dir() and _is_day(entry.name):
+                out[entry.name] = sum(1 for f in os.scandir(entry.path) if f.is_file())
+    return out
+
+
+def read_live(root: Path | None, tape_root: Path | None) -> dict[str, dict]:
+    """The live datasets' sessions from the data volume: {id: {"held": {session: n} | None, "error": str | None}}."""
+    if root is None:
+        return {k: {"held": None, "error": "no data folder on this machine"} for k in LIVE}
+    store = root / "market_minds"
+    ticks, spool = hive_sessions(store / "ticks"), day_folders(store / "spool")
+    if ticks is not None or spool is not None:
+        merged = dict(ticks or {})
+        for day, files in (spool or {}).items():   # the day's spool before the close compacts it into the store
+            if files:
+                merged.setdefault(day, 1)
+        ticks = merged
+    bars = hive_sessions(store / "bars_1m")
+    tape = day_folders(tape_root)
+    missing = "nothing recorded on this machine yet"
+    return {"ticks": {"held": ticks, "error": None if ticks is not None else missing},
+            "bars_1m": {"held": bars, "error": None if bars is not None else missing},
+            "quote_tape": {"held": tape, "error": None if tape is not None else
+                           ("the quote tape is off (MIA_QUOTE_TAPE_DIR not set)" if tape_root is None else missing)}}
+
+
+def _day_text(iso: str | None) -> str | None:
+    if not iso:
+        return None
+    day = date.fromisoformat(iso)
+    return f"{day:%a} {day.day} {day:%b}"
+
+
+def phase_of(now: datetime, schedule) -> tuple[str, date | None]:
+    """('session' | 'closed' | 'unverified', the newest session whose close has passed)."""
+    import market_schedule
+    since = market_schedule.quiet_since(now, schedule)
+    if since is not None:
+        return "closed", since.date()
+    today = now.astimezone(market_schedule.IST).date()
+    if schedule.day_state(today) == market_schedule.OPEN:
+        return "session", market_schedule.previous_session(today, schedule=schedule)
+    return "unverified", None
+
+
+def window_of(end: date | None, schedule, n: int = WINDOW_SESSIONS) -> list[str]:
+    """The ``n`` trading sessions ending at ``end`` (inclusive), oldest first."""
+    import market_schedule
+    if end is None:
+        return []
+    days, cursor = [], end
+    if not schedule.may_be_session(cursor):
+        cursor = market_schedule.previous_session(cursor, schedule=schedule)
+    while len(days) < n:
+        days.append(cursor.isoformat())
+        cursor = market_schedule.previous_session(cursor, schedule=schedule)
+    return days[::-1]
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def _span_count(first: str, newest: str, schedule) -> int:
+    import market_schedule
+    start, end = date.fromisoformat(first), date.fromisoformat(newest)
+    return 1 + market_schedule.sessions_between(start, end, closed=schedule.closed_days(), schedule=schedule)
+
+
+def _verdict(*, kind: str, phase: str, window: list[str], newest: str | None, gaps: list[str],
+             collecting: bool | None, error: str | None) -> tuple[str, str, str]:
+    """(word, tone, plain line) of one dataset."""
+    gap_text = f"missing {', '.join(_day_text(d) for d in gaps[-3:])}{' and more' if len(gaps) > 3 else ''}" if gaps else ""
+    if error and newest is None:
+        return "Unavailable", "check", error
+    behind = [d for d in window if newest is None or d > newest]
+    if phase == "session" and kind == "live" and collecting is not None:
+        extra = "; ".join(t for t in ((f"{_plural(len(behind), 'earlier session')} not held" if behind else ""), gap_text) if t)
+        if collecting:
+            return "Collecting now", "ok", "receiving data this session" + (f"; {extra}" if extra else "")
+        return "Not collecting", "act", "no data received this session yet" + (f"; {extra}" if extra else "")
+    if phase == "unverified":
+        return "Calendar not verified", "check", "today's session calendar is not verified, so gaps are not judged"
+    if behind:
+        return "Stale", "act", (f"newest session {_day_text(newest)}" if newest else "no session held") + \
+            f"; {_plural(len(behind), 'session')} not collected yet" + (f"; {gap_text}" if gap_text else "")
+    if gaps:
+        return _plural(len(gaps), "gap"), "check", f"{gap_text} in the last {len(window)} sessions"
+    return "Healthy", "ok", f"every one of the last {len(window)} sessions held"
+
+
+def live_row(key: str, entry: dict, window: list[str], phase: str, collecting: bool | None) -> dict:
+    label, what = LIVE[key]
+    held = entry.get("held") or {}
+    days = sorted(held)
+    first, newest = (days[0], days[-1]) if days else (None, None)
+    complete = [d for d in days if not window or d <= window[-1]]   # today's partial session is not a "newest held"
+    newest_complete = complete[-1] if complete else None
+    gaps = [d for d in window if first and d >= first and d <= (newest_complete or "") and d not in held]
+    word, tone, text = _verdict(kind="live", phase=phase, window=[d for d in window if not first or d >= first],
+                                newest=newest_complete, gaps=gaps, collecting=collecting, error=entry.get("error"))
+    if key == "quote_tape" and word == "Not collecting":   # the tape grows only when quotes are read: a check, not act
+        word, tone = "Nothing taped yet today", "check"
+    return {"id": key, "label": label, "what": what, "kind": "live", "sessions": len(days) or None,
+            "count_basis": "held", "first_session": first, "newest_session": newest, "gaps": gaps,
+            "word": word, "tone": tone, "text": text}
+
+
+def history_row(key: str, layer: dict | None, window: list[str], phase: str, schedule, error: str | None) -> dict:
+    label = HISTORY[key]
+    layer = layer or {}
+    recent = layer.get("recent_sessions") or {}
+    first, newest = layer.get("first_session"), layer.get("newest_session")
+    with_data = int(layer.get("with_data") or 0)
+    rule = layer.get("rule")
+    need = (lambda n: n >= with_data) if rule == "all" else (lambda n: 2 * n >= with_data) if rule == "median" \
+        else (lambda n: n >= 1)
+    known_from = min(recent) if recent else None
+    gaps = [d for d in window if known_from and first and d >= max(first, known_from) and newest and d <= newest
+            and not need(int(recent.get(d) or 0))]
+    reason = error if not layer else (None if recent else "this layer's recent sessions are not in the record yet")
+    as_window = [d for d in window if not first or d >= first]
+    word, tone, text = _verdict(kind="history", phase=phase, window=as_window, newest=newest, gaps=gaps,
+                                collecting=None, error=reason)
+    if reason and newest is not None and not recent:
+        word, tone, text = "Unknown gaps", "check", f"newest session {_day_text(newest)}; {reason}"
+    count = _span_count(first, newest, schedule) if first and newest else None
+    return {"id": key, "label": label, "what": "Kite history, fetched by the evening and night jobs", "kind": "history",
+            "sessions": count, "count_basis": "span", "first_session": first, "newest_session": newest, "gaps": gaps,
+            "series": with_data or None, "word": word, "tone": tone, "text": text}
+
+
+def ticks_block(engine: dict | None, engine_error: str | None, phase: str, today: str) -> dict:
+    """Today's packets accepted / rejected with the top reasons in words; off-market the last day with packets."""
+    if engine is None:
+        return {"state": "unavailable", "text": f"the signal engine did not answer ({engine_error or 'no reply'})"}
+    day = engine.get("ticks_today") if phase == "session" else (engine.get("ticks_latest_day") or engine.get("ticks_today"))
+    if not isinstance(day, dict):
+        return {"state": "unavailable", "text": "the signal engine does not report tick counts yet (older version)"}
+    reasons = sorted(((REASON_WORDS.get(k, "other problem"), int(v)) for k, v in (day.get("reasons") or {}).items()),
+                     key=lambda r: -r[1])[:3]
+    session = day.get("session")
+    label = ("today so far" if phase == "session" else "today" if session == today
+             else f"{_day_text(session)}, the last day with ticks (market closed)" if session else "no ticks yet")
+    return {"state": "live" if phase == "session" else "last_good", "session": session, "label": label,
+            "accepted": int(day.get("accepted") or 0), "rejected": int(day.get("rejected") or 0),
+            "reasons": [{"text": t, "count": n} for t, n in reasons],
+            "ws": (engine.get("ws") or {}).get("state"), "last_tick_age_s": engine.get("last_tick_age_s")}
+
+
+def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict | None, record_error: str | None,
+               engine: dict | None, engine_error: str | None, night: date | None) -> dict:
+    """The page body (pure: every fact is passed in)."""
+    import market_schedule
+    phase, newest_closed = phase_of(now, schedule)
+    today = now.astimezone(market_schedule.IST).date().isoformat()
+    live_window = window_of(newest_closed, schedule) if phase != "unverified" else []
+    history_end = min(night, newest_closed) if night and newest_closed else newest_closed
+    history_window = window_of(history_end, schedule) if phase != "unverified" else []
+    ticks = ticks_block(engine, engine_error, phase, today)
+    flowing = engine is not None and ticks.get("session") == today and ticks.get("accepted", 0) > 0 \
+        and (engine.get("ws") or {}).get("state") == "connected"
+    collecting = {"ticks": flowing, "bars_1m": flowing,
+                  "quote_tape": bool(((live.get("quote_tape") or {}).get("held") or {}).get(today))}
+    layers = (record or {}).get("layers") or {}
+    rows = {k: live_row(k, live.get(k) or {"held": None, "error": "not read"}, live_window, phase,
+                        collecting[k] if phase == "session" else None) for k in LIVE}
+    rows.update({k: history_row(k, layers.get(k), history_window, phase, schedule,
+                                record_error or "not in the data coverage record") for k in HISTORY})
+    datasets = [rows[k] for k in ORDER]
+    level = next((lv for lv in LEVELS if any(TONE_LEVEL.get(r["tone"]) == lv for r in datasets)), "ok")
+    act = [r["label"] for r in datasets if r["tone"] == "act"]
+    check = [r["label"] for r in datasets if r["tone"] == "check"]
+    headline = (f"Act now: {', '.join(act)}" if act else f"Check: {', '.join(check)}" if check
+                else "Every dataset holds the last 20 sessions" + (" and is collecting now" if phase == "session" else ""))
+    phase_text = {"session": "Market open: live counts", "closed": "Market closed: the last good data",
+                  "unverified": "Session calendar not verified: verdicts held back"}[phase]
+    return {"schema": SCHEMA, "computed_at": now.astimezone(timezone.utc).isoformat(), "phase": phase,
+            "phase_text": phase_text, "level": level, "headline": headline,
+            "window": {"sessions": WINDOW_SESSIONS, "from": live_window[0] if live_window else None,
+                       "to": live_window[-1] if live_window else None,
+                       "history_to": history_window[-1] if history_window else None},
+            "datasets": datasets, "ticks": ticks,
+            "record": {"written_at": (record or {}).get("written_at"), "error": record_error},
+            "read_only": True}
+
+
+def _engine_health() -> tuple[dict | None, str | None]:
+    import httpx
+    from orchestrator.loopback_url import require_loopback
+    base = require_loopback(os.environ.get("SIGNAL_ENGINE_URL"), "http://127.0.0.1:8005", "SIGNAL_ENGINE_URL")
+    try:
+        response = httpx.get(f"{base}/health", timeout=_ENGINE_TIMEOUT_S)
+        if response.status_code != 503:   # T-2067: 503 = capture down in session, its body still holds the counts
+            response.raise_for_status()
+        body = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        return None, type(exc).__name__
+    return (body, None) if isinstance(body, dict) else (None, "unexpected reply")
+
+
+def collect(now: datetime) -> dict:
+    """Read every source (worker thread) and build the view."""
+    import market_schedule
+    import quote_tape
+    from orchestrator import backtest_freshness
+    root, record, record_error = backtest_freshness.coverage_record()
+    if root is None and os.getenv("MIA_BACKTEST_DATA_DIR"):
+        root = Path(os.environ["MIA_BACKTEST_DATA_DIR"])
+    engine, engine_error = _engine_health()
+    return build_view(now, schedule=market_schedule.load(), live=read_live(root, quote_tape.tape_dir()),
+                      record=record, record_error=record_error, engine=engine, engine_error=engine_error,
+                      night=backtest_freshness.night_session(now))
+
+
+class DataCollectionView:
+    """Cached, single-flight, off-loop build (as orchestrator.storage_view.StorageView)."""
+
+    def __init__(self, build: Callable[[datetime], dict] = collect, *, ttl: float = _TTL_SECONDS,
+                 now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+                 monotonic: Callable[[], float] = time.monotonic):
+        self._build, self.ttl, self._now, self._monotonic = build, ttl, now, monotonic
+        self._lock = asyncio.Lock()
+        self._cached: tuple[float, dict] | None = None
+
+    async def get(self) -> dict:
+        async with self._lock:
+            cached = self._cached
+            if cached and self._monotonic() - cached[0] < self.ttl:
+                return {**cached[1], "cache_age_seconds": round(self._monotonic() - cached[0], 1)}
+            view = await asyncio.to_thread(self._build, self._now())
+            self._cached = (self._monotonic(), view)
+            return {**view, "cache_age_seconds": 0.0}
+
+
+def build_router(view: DataCollectionView | None = None) -> APIRouter:
+    router = APIRouter()
+    reader = view or DataCollectionView()
+
+    @router.get("/api/operations/data-collection")
+    async def get_data_collection() -> dict[str, Any]:
+        """T-2124: per dataset sessions held, gaps in the last 20 sessions, today's ticks and a plain verdict."""
+        return await reader.get()
+
+    router.data_collection_view = reader
+    return router

@@ -3,13 +3,13 @@
 //
 // READ-ONLY. Every value comes from an EXISTING read endpoint:
 //   GET /api/orchestrator/settings-overview  (settings registry rows: label, meaning, effective value, how_to_change)
-//   GET /api/session/today                    (live checks: trading mode, recorder, AI)
+//   GET /api/session/today                    (live checks: services, recorder, AI)
 //   GET /api/orchestrator/test-mode           (replay/test mode active + reason)
 //   GET /api/orchestrator/signal-engine       (engine health)
 //   GET /api/orchestrator/batch-health        (after-close batch incidents)
 // No write endpoint exists for these switches, and none is invented here: each row says where the change is made
 // (Settings, a Windows Tools script, or the service environment) and WHY it is read-only (`readOnly`):
-//   'safety'      - a safe default from CLAUDE.md (SHADOW mode, observe-only engine): deliberately not
+//   'safety'      - a safe default from CLAUDE.md (the observe-only engine): deliberately not
 //                   switchable from a browser, even if an endpoint existed;
 //   'no-endpoint' - no safe write endpoint exists yet.
 // T-385 (user 7 Oct): the ONE real control is the alerts-per-day display cap, backed by the EXISTING
@@ -37,7 +37,7 @@ export function switchState(value) {
 }
 
 export const ALERT_CAP_PATH = '/api/orchestrator/ui-prefs/alert-cap';
-const SAFETY_ROWS = new Set(['engine', 'trading-mode']);
+const SAFETY_ROWS = new Set(['engine']);
 
 /** Choices for the alert-cap select: '' (no cap) first, then the server's choices, plus the stored value if odd. */
 export function alertCapChoices(cap) {
@@ -104,27 +104,6 @@ export function buildControls({overview = null, today = null, testMode = null, e
     writable: capKnown, readOnly: capKnown ? null : 'no-endpoint',
     choices: capKnown ? alertCapChoices(alertCap) : [],
     selected: capKnown && alertCap.value != null ? String(alertCap.value) : '',
-  });
-
-  // Personal trade alerts (your own Kite positions).
-  const personal = s['alerts.personal_enabled'];
-  add({
-    id: 'personal-alerts', name: 'Personal trade alerts', state: switchState(personal?.value ?? personal?.display),
-    value: personal?.display || 'not reported',
-    affects: 'Trade Tracker: alerts about your own Kite positions (stop near, daily limit). Information only.',
-    change: how(personal, 'Service environment on the machine; restart outside market hours.'),
-    detail: personal?.meaning || '',
-  });
-
-  // Trading mode (SHADOW / PAPER / ALERT).
-  const tmCheck = c['Trading mode SHADOW'];
-  const tm = s['rules.trading_mode'];
-  add({
-    id: 'trading-mode', name: 'Trading mode', state: tmCheck?.status === 'PASS' ? 'off' : tmCheck?.status === 'FAIL' ? 'on' : 'unknown',
-    value: tm?.display || (tmCheck?.status === 'PASS' ? 'SHADOW' : tmCheck?.detail || 'not reported'),
-    affects: 'Orchestrator: SHADOW calculates and sends nothing; PAPER labels alerts; ALERT sends decision-support alerts. Never places orders.',
-    change: how(tm, 'Service environment on the machine; restart outside market hours.'),
-    detail: tmCheck?.detail || tm?.meaning || '',
   });
 
   // Replay / test mode.

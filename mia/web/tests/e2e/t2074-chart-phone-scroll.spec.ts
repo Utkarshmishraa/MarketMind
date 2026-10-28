@@ -11,22 +11,22 @@ for (const viewport of [{width: 384, height: 723}, {width: 698, height: 616}]) {
     await page.goto('/chart');
 
     await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
-    const chartPage = page.locator('.ui-page[data-ui-page="Charts"]');
+    const chartPage = page.locator('#shell-content');
     const scrollState = await chartPage.evaluate(el => ({
       overflowY: getComputedStyle(el).overflowY,
       clientHeight: el.clientHeight,
       scrollHeight: el.scrollHeight,
     }));
-    expect(['auto', 'scroll'], 'the phone Charts page must own vertical overflow').toContain(scrollState.overflowY);
+    expect(['auto', 'scroll'], 'the shared page surface must own vertical overflow').toContain(scrollState.overflowY);
     expect(scrollState.scrollHeight, 'the phone Charts page contains content below its viewport').toBeGreaterThan(scrollState.clientHeight + 1);
 
     const plot = page.getByTestId('live-chart-frame');
     await plot.evaluate(target => {
-      const container = target.closest<HTMLElement>('.ui-page[data-ui-page="Charts"]')!;
+      const container = target.closest<HTMLElement>('#shell-content')!;
       container.scrollTop += target.getBoundingClientRect().top - container.getBoundingClientRect().top;
     });
     const plotGeometry = await page.evaluate(() => {
-      const pageEl = document.querySelector<HTMLElement>('.ui-page[data-ui-page="Charts"]')!;
+      const pageEl = document.querySelector<HTMLElement>('#shell-content')!;
       const plotEl = document.querySelector<HTMLElement>('[data-testid="live-chart-frame"]')!;
       const pageRect = pageEl.getBoundingClientRect();
       const plotRect = plotEl.getBoundingClientRect();
@@ -44,11 +44,11 @@ for (const viewport of [{width: 384, height: 723}, {width: 698, height: 616}]) {
 
     const levels = page.getByRole('button', {name: 'Levels and last 20 candles'});
     await levels.evaluate(target => {
-      const container = target.closest<HTMLElement>('.ui-page[data-ui-page="Charts"]')!;
+      const container = target.closest<HTMLElement>('#shell-content')!;
       container.scrollTop += target.getBoundingClientRect().top - container.getBoundingClientRect().top;
     });
     const levelsGeometry = await page.evaluate(() => {
-      const pageEl = document.querySelector<HTMLElement>('.ui-page[data-ui-page="Charts"]')!;
+      const pageEl = document.querySelector<HTMLElement>('#shell-content')!;
       const levelsEl = [...document.querySelectorAll<HTMLButtonElement>('button')]
         .find(button => button.textContent?.trim() === 'Levels and last 20 candles')!;
       const pageRect = pageEl.getBoundingClientRect();

@@ -18,11 +18,13 @@ from market_observability.step_timing import SERVER_TIMING, StepTimer
 from pydantic import BaseModel, Field
 
 
+from orchestrator import clock as clk
 from orchestrator import stage_timing
 from orchestrator import test_mode
 from orchestrator.candles import Candle
 from orchestrator.http_perf import etag_matches, json_body, json_off_loop
 from orchestrator.ideas import idea_status as idea_status_mod
+from orchestrator.ideas import monitor_shared
 from orchestrator.ideas import positional_flags
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.service import IdeasService
@@ -235,6 +237,12 @@ HISTORY_VIEW: dict = {
                 "detail": {k: True for k in _LEVELS},
                 "backtest_gate": {"family": True}},
 }
+# T-1964 (live 28 Oct: 461 of the 857 daily GET /inbox reads came from a Python service, p95 1.17 s): the jobs loop's
+# session recorder (replay_lab/tools/live_session_recorder.py, one read a minute) logs each new row's identity and
+# delivery lag only, yet read the default list, which annotates every pending card (gate, quotes, backtest, card facts).
+# view=events is the stored rows' identity fields with the lapse projection and no annotation: nothing a gate reads.
+EVENTS_VIEW: dict = {k: True for k in ("event_id", "status", "category", "symbol", "title", "event_at", "received_at",
+                                       "source", "segment", "provenance", "test")}
 
 
 def project(value: Any, spec: Any) -> Any:
@@ -446,7 +454,8 @@ def desk_view(result: dict) -> dict:
 # alerts read (mia/web/components/alerts-global/model.js evaluate / criticalAlertKeys / bannerItems, useGlobalAlerts.js,
 # through the Desk's alerts-fx.js classify / plan / newIdeaIds / newIdeaSound), so the shell runs the same rules on it.
 ALERTS_VIEW_ALERT_KEYS = ("event_id", "alert_key", "event_type", "tier", "category", "event_at", "position_id",
-                          "idea_id", "name", "tradingsymbol", "symbol", "title")
+                          "idea_id", "name", "tradingsymbol", "symbol", "title",
+                          "service")   # T-2126: a watchdog service alert's compact block (alerts/ops_facts.VIEW_KEYS)
 ALERTS_VIEW_DERIVED_KEYS = ("alert_key", "kind", "event_type", "position_id", "title", "tradingsymbol")
 ALERTS_VIEW_DERIVED_DETAIL = ("quote_age_seconds", "level")
 # position_id / key / name / tradingsymbol / link.idea_id: alert to position match; current_stop / stop / ltp: the banner
@@ -457,7 +466,9 @@ ALERTS_VIEW_ACTIVE_KEYS = ("position_id", "key", "name", "tradingsymbol", "curre
 TRAIL_EVENT_TYPES = ("STOP_TRAILED", "TRAIL_MOVED", "STOP_TO_COST")   # alerts-fx trailHistory (T-1115 banner detail)
 TRAIL_EVENT_KEYS = ("event_type", "type", "kind", "event_at", "at", "created_at")
 TRAIL_STOP_KEYS = ("previous_stop", "old_stop", "from", "new_stop", "current_stop", "stop", "to")
-ALERTS_VIEW_QUEUE_KEYS = ("event_id", "status", "test", "category", "event_type", "tradingsymbol", "side", "symbol")
+# T-2111: desk_action / ready_alert_key: the shell chimes only a TAKE row whose READY_TO_TAKE alert the server raised
+ALERTS_VIEW_QUEUE_KEYS = ("event_id", "status", "test", "category", "event_type", "tradingsymbol", "side", "symbol",
+                          "desk_action", "ready_alert_key")
 ALERTS_VIEW_PAYLOAD_KEYS = ("event_type", "option_type", "side", "underlying", "symbol")
 ALERTS_VIEW_CONTRACT_KEYS = ("tradingsymbol", "option_type", "underlying")
 
@@ -533,7 +544,10 @@ def alerts_view(result: dict) -> dict:
 def shape_monitor(result: dict, view: str | None) -> dict:
     """T-1380: one view of a /monitor build as the JSON-able dict FastAPI would encode (jsonable_encoder)."""
     shaped = desk_view(result) if view == "desk" else alerts_view(result) if view == "alerts" else result
-    return jsonable_encoder(shaped)
+    if view == "alerts":
+        return jsonable_encoder(shaped)
+    return monitor_shared.share(   # T-2128 / T-2131: market-wide facts once per body (on the encoded copy)
+        jsonable_encoder(shaped))
 
 
 def encode_monitor(encoded: dict, view: str | None) -> tuple[bytes, str]:
@@ -978,7 +992,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         rewritten) and approval {inbox_status, link_state}. UNVERIFIED keeps the status but is never called valid."""
         from orchestrator.contract_validity import NOT_LIVE, contract_check, prime_kept
         rows, _ = catalogue_snapshot()
-        today = datetime.now(IST).date()
+        today = clk.today()   # T-2108: the engine clock (live: the wall clock), so a test can pin the day
         prime_kept((i.get("contract") for i in items), today)   # T-1680: one read for every kept check below
         event_ids = [e["event_id"] for i in items for e in i.get("events") or []]
         inbox_status = live.inbox.statuses(event_ids) if event_ids else {}   # T-1680: the status column only
@@ -1077,7 +1091,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     @router.get("/api/orchestrator/inbox")
     async def inbox(mode: str = "live", status: str | None = None, category: str | None = None,
                     segment: str | None = None, limit: int = Query(default=100, ge=1, le=500),
-                    view: str | None = Query(default=None, pattern="^(queue|all|full|history)$"),
+                    view: str | None = Query(default=None, pattern="^(queue|all|full|history|events)$"),
                     include_quarantined: bool = False):   # T-365: REPLAYED_INTO_LIVE rows hidden by default
         # T-566: rows the desk can act on (PENDING_APPROVAL, HELD) carry the full annotation with a backtest summary;
         # lapsed / decided rows the light shape. view=full: every row fully annotated with the full backtest block.
@@ -1118,6 +1132,11 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                reverse=True)[:limit]
         steps.lap("rows")
         full = view == "full"
+        if view == "events":   # T-1964: identity fields only (EVENTS_VIEW); no annotation, no quote, no gate
+            items = [project(item, EVENTS_VIEW) for item in items]
+            steps.lap("annotate")
+            steps.lap("shape")
+            return await _inbox_answer(store, mode, items, due, include_quarantined, "events", steps)
         # T-1316 (live 22 Oct: annotate.quote_prefetch sat at the full GET_QUOTE_WAIT_S 0.80 s on every read): this GET
         # reads card quotes like a Desk build (liquidity.build_read: stream + cache, one background batch, no wait);
         # the approval path and the detail read (use_cache=False) still wait for a fresh quote (fail closed)
@@ -1136,6 +1155,13 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         if view == "history":   # T-1723: the Desk / Charts history lanes' fields only
             items = [project(item, HISTORY_VIEW) for item in items]
         steps.lap("shape")
+        return await _inbox_answer(store, mode, items, due, include_quarantined,
+                                   "full" if full else "history" if view == "history" else "list", steps)
+
+    async def _inbox_answer(store: IdeaStore, mode: str, items: list[dict], due: dict, include_quarantined: bool,
+                            view_name: str, steps: StepTimer) -> Response:
+        """The inbox list body: the rows, the counts as they will be once the sweep has stored the due lapses, and
+        the read's steps as Server-Timing (T-1928)."""
         counts, pending = await asyncio.to_thread(lambda: (store.inbox.counts(include_quarantined),
                                                                   store.inbox.pending_by_segment()))
         steps.lap("counts")
@@ -1150,7 +1176,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 pending[row["segment"]] = max(0, pending[row["segment"]] - 1)
         response = await json_off_loop({"mode": mode.upper(), "items": items,   # T-1515
                                         "counts": counts, "pending_by_segment": pending,
-                                        "view": "full" if full else "history" if view == "history" else "list"})
+                                        "view": view_name})
         steps.lap("encode")
         response.headers[SERVER_TIMING] = steps.header()
         return response
@@ -1294,6 +1320,17 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             return (f"No fresh live price for {name} ({why}): a stock idea is approved only after its "
                     "live price is checked against the card's entry and stop. Try again in a minute, in market hours.")
         return None
+
+    def desk_watch_reason(item: dict, gate: dict) -> str | None:
+        """T-2127: the card's watch_reason from the Desk's one take-or-watch rule (desk_action.verdict), None for TAKE.
+        The queue lane the rule needs is the monitor's own (monitor.queue_kind: a watchlist / index plan is "watch"; a
+        risk.yaml not_approvable_events notice is "notices"; a held card is judged by its status)."""
+        from orchestrator.ideas import desk_action, monitor
+        event_type = (item.get("payload") or {}).get("event_type")
+        lane = ("watch" if monitor.queue_kind(item, {"entry_events": set(gate.get("entry_events") or [])}) == "watch"
+                else "notices" if event_type in set(gate.get("not_approvable_events") or []) else "items")
+        out = desk_action.verdict(item, lane)
+        return None if out.get("desk_action") == desk_action.TAKE else str(out.get("watch_reason") or "not ready to take")
 
     def approval_decision(item: dict, gate: dict, mode: str, config_ok: bool,
                           backtest_policy: dict | None = None, live_gate_version: str | None = None) -> dict:
@@ -1676,7 +1713,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             shared: dict[Any, asyncio.Future] = {}
             # T-1297: the card facts' per-underlying / per-build reads (indicators, daily bars, VIX) are shared by every
             # card of this call through one memo (card_risk._once), never re-read per card
-            card_shared = {"schedule": schedule, "events": per_call["events"], "memo": {}}
+            # T-1964: a live list read keeps each underlying's indicators / daily bars across reads (card_risk._reused);
+            # the detail and approval reads (use_cache False) read them fresh
+            card_shared = {"schedule": schedule, "events": per_call["events"], "memo": {},
+                           "reuse": use_cache and mode == "live"}
 
             def once(key, factory):
                 """One computation per annotate call for what every card shares (ban list per day, sizing, guardrails)."""
@@ -1946,37 +1986,19 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 raise HTTPException(409, f"Lapsed: {lapsed}. This item is no longer actionable.")
         risk, risk_version = await asyncio.to_thread(risk_gate.load_config)
         gate = risk.get("idea_gate") if isinstance(risk.get("idea_gate"), dict) else {}
-        also_from = None
         current = await asyncio.to_thread(store_for(mode).inbox.get, event_id)   # T-564: SQLite off the loop
         status = (current or {}).get("status")
         if status == INFO_ONLY:   # T-225 enforce, backtest_gate.index_plan: info_only
             raise HTTPException(409, "Information only (risk.yaml backtest_gate.index_plan: info_only): the NIFTY "
                                      "09:30 plan has no backtest and cannot be approved.")
-        if status == HELD_BACKTEST:   # T-225 Batch 3 enforce: held before approval (design D3)
-            bt = risk.get("backtest_gate") if isinstance(risk.get("backtest_gate"), dict) else {}
-            hold = (current.get("payload") or {}).get("backtest_hold") or {}
-            why = hold.get("reason") or hold.get("code") or "no reason recorded"
-            if bt.get("allow_override") is not True:
-                raise HTTPException(409, f"Held by backtest gate: {why}. risk.yaml backtest_gate.allow_override is "
-                                         "false, so a held idea cannot be approved.")
-            minimum = int(gate.get("min_override_chars") or 10)
-            reason = body.override_reason.strip()
-            if len(reason) < minimum:
-                raise HTTPException(409, f"Held by backtest gate: {why}. Approving needs an override reason "
-                                         f"(at least {minimum} characters).")
-            note = (f"OVERRIDE of backtest gate HOLD ({why}): {reason}" + (f" | {body.note}" if body.note else ""))
-            body = Decision(note=note[:500], override_reason=body.override_reason)
-            also_from = HELD_BACKTEST
-        # T-250 ADR-9: the verdicts shown at this moment are always evaluated so they are stored with the approval.
+        # T-250 ADR-9: the verdicts shown at this moment are always evaluated (fresh) so they are stored with the approval.
         # T-362 (fail closed, I-001/Q-001..Q-003/Q-011/X-R-001): approval needs a positive result, not the absence of
         # a negative one. REFUSED (no live quote on an option, INVALID_LEVELS, a hard FAIL such as the ban list or a
-        # live price past the stop, a notice, risk.yaml unreadable) is never approvable; BLOCK or UNAVAILABLE needs a
-        # written override reason, which is stored with the approval.
+        # live price past the stop, a notice, risk.yaml unreadable) is never approvable.
         store = store_for(mode)
-        item = await asyncio.to_thread(store.inbox.get, event_id)   # T-564: SQLite off the loop
         annotated = None
-        if item is not None:
-            annotated = [dict(item)]
+        if current is not None:
+            annotated = [dict(current)]
             await annotate_gate(store, annotated, mode, full=lambda _item: True, use_cache=False)   # T-566: fresh
             from replay_lab.backtest.gate_store import gate_config_version
             try:
@@ -1989,23 +2011,16 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                           risk.get("backtest_gate"), live_gate_version)
             if decision["never"]:
                 raise HTTPException(409, "Not approvable: " + "; ".join(decision["never"]) + ".")
-            if decision["override"]:
-                minimum = decision["min_override_chars"]
-                reason = body.override_reason.strip()
-                if len(reason) < minimum:
-                    raise HTTPException(409, "; ".join(decision["override"]) + f". Approving needs an override reason "
-                                             f"(at least {minimum} characters) that says what you checked yourself.")
-                # T-1578: the held line is already in the HELD_BACKTEST note above (stored once, in one form)
-                others = [o for o in decision["override"] if not o.startswith(HELD_PREFIX)]
-                if others and also_from == HELD_BACKTEST:
-                    # T-1605: a held option card now also carries its quote / gate overrides; the held line (which
-                    # already holds the reason) stays first so the 500-character cut never removes it
-                    note = f"{body.note} | OVERRIDE ({' | '.join(others)})"
-                    body = Decision(note=note[:500], override_reason=body.override_reason)
-                elif others:
-                    note = (f"OVERRIDE ({' | '.join(others)}): {reason}" + (f" | {body.note}" if body.note else ""))
-                    body = Decision(note=note[:500], override_reason=body.override_reason)
-        snapshot = decision_snapshot(annotated[0], gate_mode=gate.get("mode"), also_from=also_from,
+            if (status in FULL_STATUSES and (current.get("payload") or {}).get("idea_id")
+                    and (watch := desk_watch_reason(annotated[0], gate)) is not None):
+                # T-2127 (from T-2111, owner 28 Oct): ONE rule for approving: only a card the Desk's take-or-watch rule
+                # (desk_action.py, never re-implemented here) judges TAKE is approvable. A WATCH card (held by the
+                # backtest, a risk-gate BLOCK or UNAVAILABLE, a thin quote, not triggered, unproven) is refused with its
+                # watch_reason and no written reason releases it. Before, a direct POST approved a WATCH row with a
+                # written override reason (the HELD_BACKTEST and OVERRIDE paths, deleted here: a TAKE card has no
+                # override line) although the Desk showed it as "Watch only - do not trade" with no Approve.
+                raise HTTPException(409, f"Not approvable: Watch only - do not trade: {watch}.")
+        snapshot = decision_snapshot(annotated[0], gate_mode=gate.get("mode"), also_from=None,
                                      risk_version=risk_version, gate_version=live_gate_version) if annotated else None
         extra = None
         if mode == "live" and (current or {}).get("category") == "STOCK_IDEA":
@@ -2018,7 +2033,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             if handoff is not None:   # same transaction as the approval: no approval without its outbox row
                 extra = lambda conn, h=handoff: conn.execute(
                     "INSERT OR IGNORE INTO equity_handoffs(idea_id, payload_json) VALUES (?,?)", h)
-        result = await asyncio.to_thread(decide, event_id, mode, True, body, also_from, snapshot, extra)
+        result = await asyncio.to_thread(decide, event_id, mode, True, body, None, snapshot, extra)
         if mode == "live":   # T-229: an approved F&O entry waits for the user's own entry (bookkeeping only)
             try:
                 link = await asyncio.to_thread(monitor.create_link_on_approval, live, result)

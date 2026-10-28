@@ -25,7 +25,7 @@ describe('approval reads Monitoring on the Desk', () => {
   it('the approve button is "Monitor this idea" and says it is no order and not your trade', () => {
     const item = {event_id: 'E1', status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', event_at: at(2),
       payload: {symbol: 'NIFTY', event_type: 'NEW_IDEA', price: 100, idea_id: 'i2', contract: {tradingsymbol: 'NIFTY26O2725200CE', option_type: 'CE', lot_size: 65},
-        detail: {stop: 80, targets: [130]}}, risk_gate: {verdict: 'PASS', checks: []}};
+        detail: {stop: 80, targets: [130]}}, risk_gate: {verdict: 'PASS', checks: []}, desk_action: 'TAKE'};   // T-2111: only a TAKE card is approvable
     const s = {...src, monitor: {...src.monitor, waiting: [], queue: {items: [item]}}};
     const desk = M.buildDesk(s, {now: NOW});
     const row = desk.rows.find(r => r.kind === 'idea');
@@ -49,8 +49,15 @@ describe('Personal Trades: alerts on your trades today', () => {
     ]), NOW);
     expect(v.state).toBe('ok');
     expect(v.rows.map(r => [r.id, r.time, r.name, r.tone])).toEqual([
-      ['a2', '11:25', 'BANKNIFTY26OCT56500CE', 'act'], ['a1', '11:00', 'NIFTY 24500 CE', 'crit']]);
+      ['a2', '11:25', 'BANKNIFTY OCT 56500 CE', 'act'], ['a1', '11:00', 'NIFTY 24500 CE', 'crit']]);
     expect(v.rows[1].what).toMatch(/^Stop/);
+  });
+  it('formats a compact contract supplied as the alert name, preserving readable names', () => {
+    const v = tradeAlertsView(feed([
+      {event_id: 'raw', category: 'PERSONAL_TRADE', name: 'HDFCBANK26NOV680PE', event_at: at(1)},
+      {event_id: 'named', category: 'PERSONAL_TRADE', name: 'HDFCBANK NOV 680 PE (SIMULATED)', event_at: at(2)},
+    ]), NOW);
+    expect(v.rows.map(r => r.name)).toEqual(['HDFCBANK NOV 680 PE', 'HDFCBANK NOV 680 PE (SIMULATED)']);
   });
   // batch 2 review #7: category TRADE also carries the Orchestrator's own decision deliveries (orchestrator/api.py
   // deliver_outbox, source ORCHESTRATOR) and approved-idea monitoring events; old code counted every TRADE row as yours

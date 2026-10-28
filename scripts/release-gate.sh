@@ -468,47 +468,12 @@ fi
 # checks with a fake app on a local port); Playwright from the client's node_modules
 e2e_node=("$WORK"/tests/e2e/*.test.cjs)
 [ "${#e2e_node[@]}" -gt 0 ] && job e2enode 1 "" "e2e node tests (tests/e2e/*.test.cjs)" run "e2e node tests (tests/e2e/*.test.cjs)" "$WORK" env NODE_PATH="$CLIENT_NM" timeout 600 node --test "${e2e_node[@]}"
-# T-1531: the Windows deploy scripts' behaviour tests (stubbed docker, temp folders; tests/ops checks only their wiring)
-# ran in no gate. They run on Windows PowerShell through WSL interop, one after another, on this commit's deploy/,
-# scripts/ and mia/config/ extracted to a Windows temp folder: run from \\wsl.localhost their $PSScriptRoot is
-# provider-qualified and the scripts they start with -File refuse it ("The given path's format is not supported").
+# T-1531: the Windows deploy scripts' behaviour tests (stubbed docker, temp folders; tests/ops checks only their wiring),
+# every deploy/docker/tests/Test-*.ps1 of this commit through the one runner scripts/win-script-tests.sh (T-2123: the
+# change-impact gate runs the selected ones through it too)
 win_script_tests() {
-  local ps="${GATE_POWERSHELL:-/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe}" log="$LOGS/windows-script-tests.log"
-  local f n=0 bad=0 want wtmp wdir=""
-  if [ ! -x "$ps" ] || ! command -v wslpath >/dev/null 2>&1; then
-    echo "[FAIL] Windows script tests — powershell.exe or wslpath not reachable ($ps): the gate needs WSL interop"; fail "windows-script-tests"; return 0
-  fi
-  wtmp="$("$ps" -NoProfile -NonInteractive -Command '[IO.Path]::GetTempPath()' </dev/null 2>/dev/null | tr -d '\r')"
-  [ -n "$wtmp" ] && wdir="$(mktemp -d "$(wslpath -u "$wtmp")/mm-gate-ps.XXXXXX" 2>/dev/null)"
-  # a one-commit git repo: Run-Docker.ps1 (Test-DeployImages) reads the commit id of the folder it runs from.
-  # mia/market_schedule.py: the ops tools' one hold rule (scripts/mm_policy.py, G9) reads it; without it every day is held
-  # aiad/requirements: the deploy record's AIAD lock digest (T-1791, DeployEvidence.ps1) is read from this copy's commit
-  if [ -z "$wdir" ] || ! tar -C "$WORK" -cf - deploy scripts mia/config mia/market_schedule.py aiad/requirements | tar -x -C "$wdir" \
-     || ! { git -C "$wdir" init -q && git -C "$wdir" add -A \
-            && git -C "$wdir" -c user.name=gate -c user.email=gate@localhost commit -qm "gate copy of $sha"; } >/dev/null 2>&1; then
-    echo "[FAIL] Windows script tests — could not extract the commit to a Windows temp folder (${wtmp:-no TEMP})"; fail "windows-script-tests"
-    [ -n "$wdir" ] && rm -rf "$wdir"; return 0
-  fi
-  : >"$log"
-  # each script takes seconds; 300 s is a hang (24 Oct: a test waited on the machine-wide Run-Docker lock held by the
-  # nightly snapshot), named in the log instead of a cut-off output with no verdict line
-  local rc
-  for f in "$wdir"/deploy/docker/tests/Test-*.ps1; do
-    n=$((n + 1)); echo "== $(basename "$f")" >>"$log"
-    timeout 300 "$ps" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(wslpath -w "$f")" </dev/null >>"$log" 2>&1
-    rc=$?
-    if [ "$rc" != 0 ]; then
-      bad=$((bad + 1))
-      if [ "$rc" = 124 ]; then echo "TIMEOUT: $(basename "$f") still running after 300 s, stopped" >>"$log"; echo "  $(basename "$f") timed out (300 s)"
-      else echo "  $(basename "$f") failed"; fi
-    fi
-  done
-  rm -rf "$wdir"
-  want=$(ls "$WORK"/deploy/docker/tests/Test-*.ps1 2>/dev/null | wc -l)
-  if [ "$n" = 0 ] || [ "$n" != "$want" ]; then
-    echo "[FAIL] Windows script tests — ran $n of the commit's $want deploy/docker/tests/Test-*.ps1"; fail "windows-script-tests"
-  elif [ "$bad" = 0 ]; then echo "[PASS] Windows script tests — $n scripts passed"
-  else echo "[FAIL] Windows script tests — $bad of $n scripts failed"; tail -25 "$log"; fail "windows-script-tests"; fi
+  bash "$WORK/scripts/win-script-tests.sh" "$WORK" "$LOGS/windows-script-tests.log" || fail "windows-script-tests"
+  return 0
 }
 job winps 1 "" "Windows script tests (deploy/docker/tests)" win_script_tests
 # vitest is shorter than the build: they fill the slots after the long suites.

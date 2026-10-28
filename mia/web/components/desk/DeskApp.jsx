@@ -51,7 +51,7 @@ function RowButtons({rows, empty, extra, onSelect}) {
 function kpiDetail(k, desk, reads, now, onSelect) {
   const lane = id => desk.lanes.find(l => l.id === id) || {rows: [], total: 0};
   if (k.id === 'open') return <RowButtons rows={lane('active').rows} empty={M.laneEmpty('active')} onSelect={onSelect} />;
-  if (k.id === 'waiting') return <RowButtons rows={lane('entry').rows} empty={M.laneEmpty('entry')} extra={r => r.dist || r.chip?.text || ''} onSelect={onSelect} />;
+  if (k.id === 'watch') return <RowButtons rows={lane('watch').rows} empty={M.laneEmpty('watch')} extra={r => r.desk?.reason || r.chip?.text || ''} onSelect={onSelect} />;
   if (k.id === 'decide') {
     const d = M.dayLine(desk, reads.monitor), s = reads.monitor?.alert_stats;
     return <div><RowButtons rows={lane('decide').rows} empty={M.laneEmpty('decide')} onSelect={onSelect} /><h3>Today</h3><p className={styles.notice}>{d.text}</p>
@@ -184,6 +184,15 @@ export default function DeskApp() {
   selectedKind.current = base?.kind || null;
   const detail = useCaseDetail(M.caseDetailNeeded(base, reads.monitor?.view) ? base.src.event_id : null);
   const row = base ? {...M.withCaseDetail(base, detail, reads.monitor?.view), gone: !desk.byKey.has(base.key)} : null;
+  useEffect(() => {
+    if (!selected) return;
+    const surface = rootRef.current?.closest('#shell-content');
+    const head = rootRef.current?.querySelector('[data-testid="desk-case"]');
+    if (!surface || !head) return;
+    // T-2086: a row selected below the fold must reveal its case. Move only the
+    // shell's page scroller; scrollIntoView can also pan clipped outer ancestors.
+    surface.scrollTop += head.getBoundingClientRect().top - surface.getBoundingClientRect().top;
+  }, [selected]);
   const glossary = reads.dayPolicy && typeof reads.dayPolicy.glossary === 'object' ? reads.dayPolicy.glossary : null;
   const openIdea = useCallback(ideaId => { const hit = desk.rows.find(r => r.ideaId === ideaId && r.key !== selected); if (hit) setSelected(hit.key); }, [desk, selected]);
 

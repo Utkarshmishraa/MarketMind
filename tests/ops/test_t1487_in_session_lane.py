@@ -39,7 +39,7 @@ def test_the_hold_is_the_change_freeze_and_runs_the_one_lane_rule():
 
 def test_mm_hotfix_passes_its_evidence_and_the_rule_reads_the_passed_line():
     hotfix = MM[MM.index("'hotfix' {"):MM.index("'dev' {")]
-    assert "DeployWithSmoke $sha $service $pages -HotfixEvidence $evidence" in hotfix
+    assert "DeployWithSmoke $sha $service -HotfixEvidence $evidence" in hotfix
     assert "if ($HotfixEvidence) { $a += @('-HotfixEvidence', $HotfixEvidence) }" in MM
     check = (ROOT / "scripts" / "hotfix-check.sh").read_text(encoding="utf-8")
     assert 'say "HOTFIX CHECK PASSED for ${SHA:0:8} ($SERVICE)' in check     # the line the rule matches

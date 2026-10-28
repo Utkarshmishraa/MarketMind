@@ -12,7 +12,7 @@
 - [ ] **Citations:** every market rule or trading value marked VALIDATED cites a primary source (SEBI, NSE, BSE,
       Kite / Zerodha docs, RBI, DOI) with URL and retrieval date; otherwise it is UNVALIDATED / UNCALIBRATED.
 - [ ] **No order path, no auto-promotion:** no `place_order` / `modify_order` / `cancel_order`, no automatic merge,
-      deploy or promotion; trading mode stays SHADOW and approval stays first.
+      deploy or promotion; approval checks alert quality before an alert is shown as takeable.
 - [ ] **Tests:** a test that fails on the old behaviour; UI changes carry a Playwright test on mocked data.
 
 ## Gate result

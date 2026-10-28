@@ -3,7 +3,7 @@
 // component ui/KpiStrip). Nothing is computed that the services did not send: counts of the rows on the page, and
 // formatting. Open risk at the stops is NOT here (it lives once, in the Market panel); Kite cash is on Trades › Holdings.
 import {kpiMoney, sentenceMoney} from '@/lib/ui-core/money.js';
-import {isNum} from '@/lib/personal-trades';
+import {dayNetView, isNum} from '@/lib/personal-trades';
 import {allRows, matchesFilter} from './model';
 
 const num = v => (isNum(v) ? Number(v) : null);
@@ -59,7 +59,10 @@ export function tradesKpis({day, strip, lanes, ctx, riskDay, riskDayAt, riskDayE
   const base = {asOf: at, staleAfterS, closed};
   const why = error ? `Trade Tracker positions not readable (${error})` : !at && !loading ? 'Kite fills not synced yet' : null;
   const na = (k) => (why && k.value === null ? {...k, reason: why} : k);
-  const net = num(day?.closed_net) ?? num(strip?.realised?.value);
+  // T-2113: Net today is the Tracker's ONE day net (closed + open at the latest price - charges paid today), the same
+  // figure as the Dashboard "My day, net"; its own as-of and STALE / closed state (the closed-legs-only sum is gone)
+  const dn = dayNetView(day);
+  const net = dn.value;
   const trades = num(day?.trades);
   const wins = num(day?.wins), losses = num(day?.losses);
   const open = [...(lanes?.open || []), ...(lanes?.carried || [])];
@@ -68,22 +71,23 @@ export function tradesKpis({day, strip, lanes, ctx, riskDay, riskDayAt, riskDayE
   const give = strip?.discipline?.giveBack || null;
   const gains = strip?.discipline?.keepGains || {};
   const streak = lossStreak(riskDay);
-  const charges = num(day?.costs) ?? num(strip?.charges?.value);
+  const charges = dn.charges;
   const breakdown = day?.charges_breakdown && typeof day.charges_breakdown === 'object' ? Object.entries(day.charges_breakdown) : [];
   return [
     // an empty day is no trades closed, not zero and not "not available". T-1012 (root cause of the e2e failure): the
     // Tracker's answer with no closed rows and no day block (no `trades`, no sync stamp) read "Not available: Kite fills not
     // synced yet", three-way like the old band; the old band and this list both say "No trades closed today" for it, so the
     // KPI does too once the positions read answered without an error (the age stays empty: no sync time is claimed)
-    na({id: 'net', label: 'Net today', ...base, loading, value: net === null && (trades === 0 || (trades === null && !error && !loading && !(lanes?.closedToday || []).length)) ? 'No trades' : money(net), change: trades === null ? '' : `${trades} trade${trades === 1 ? '' : 's'}`,
+    na({id: 'net', label: 'Net today', ...base, ...(day?.day_net ? dn.age : {}), loading, value: (day?.day_net ? day.day_net.legs === 0 : net === null && (trades === 0 || (trades === null && !error && !loading && !(lanes?.closedToday || []).length))) ? 'No trades' : money(net),
+      reason: net === null && dn.reason ? dn.reason : undefined, change: trades === null ? '' : `${trades} trade${trades === 1 ? '' : 's'}`,
       changeValue: net ?? undefined, changeKind: 'money', numeric: net, rules: [{op: '<', value: 0, state: 'crit'}, {op: '>', value: 0, state: 'ok'}],
-      help: 'Money from the trades you closed today, after brokerage, taxes and fees.', source: 'Tracker personal/positions day.closed_net (after charges) · day.trades',
+      help: 'Your day: closed trades plus open trades at the latest price, minus the brokerage, taxes and fees paid today.', source: `Tracker personal/positions day.day_net: ${dn.source || 'not sent'}`,
       detail: <div data-testid="net-today-detail">
-        <p>Gross today: <b>{sentenceMoney(num(strip?.gross?.value) ?? num(day?.closed_gross))}</b> · {strip?.gross?.sub || 'Tracker pnl_today contract'}</p>
-        <p>Charges today: <b>{charges === null ? 'not available' : sentenceMoney(charges)}</b> · {strip?.charges?.sub || 'Tracker day.costs'}</p>
-        {breakdown.length ? <table className="ui-table" data-testid="charges-breakdown"><tbody>{breakdown.map(([k, v]) => <tr key={k}><th scope="row">{k.replaceAll('_', ' ')}</th><td>{sentenceMoney(num(v))}</td></tr>)}</tbody></table> : null}
+        <p>Gross today: <b>{sentenceMoney(dn.gross)}</b> · closed <b>{sentenceMoney(dn.realised)}</b> + open <b>{sentenceMoney(dn.unrealised)}</b></p>
+        <p>Charges paid today: <b>{charges === null ? 'not available' : sentenceMoney(charges)}</b> · closed trades {sentenceMoney(dn.chargesClosed)}, open trades' entries {sentenceMoney(dn.chargesOpen)}</p>
+        {breakdown.length ? <table className="ui-table" data-testid="charges-breakdown"><caption>Closed trades' charges</caption><tbody>{breakdown.map(([k, v]) => <tr key={k}><th scope="row">{k.replaceAll('_', ' ')}</th><td>{sentenceMoney(num(v))}</td></tr>)}</tbody></table> : null}
         <p>Trades opened today: {num(strip?.trades?.value) ?? '—'} (count only, no limit). {strip?.discipline?.entries?.basis || ''}</p>
-        <p>Net = gross minus charges, closed legs only; the open trades are in “Open now”.</p>
+        <p data-testid="net-today-asof">Net = gross minus charges paid today; {dn.label || 'as-of unknown'}.</p>
       </div>}),
     na({id: 'wonlost', label: 'Won / lost', ...base, loading, value: wins === null || losses === null ? null : `${wins} / ${losses}`, unit: 'trades',
       reason: wins === null || losses === null ? 'the Tracker day block has no wins / losses' : undefined,

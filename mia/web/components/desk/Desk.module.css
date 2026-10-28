@@ -27,16 +27,24 @@ button.lanehead { cursor: pointer; }
 .glyph[data-tier="action"] { background: var(--act); }
 .glyph[data-tier="info"] { background: var(--info); }
 .glyph[data-tier="acked"] { border: 1px solid var(--muted); }
+.glyph[data-tone="ok"] { background: var(--ok); }
+.glyph[data-tone="act"] { background: var(--act); }
+.glyph[data-tone="crit"] { background: var(--crit); }
 .rname { grid-area: name; font-size: var(--f14); font-weight: 600; overflow-wrap: anywhere; }
 .rmetric { grid-area: metric; font-variant-numeric: tabular-nums; }
 /* T-2009: the row metric's tone (desk-rows.js metricTone: R or P&L up = green, down = red, stale = muted) */
 .rmetric[data-tone="up"] { color: var(--ok); }
 .rmetric[data-tone="down"] { color: var(--crit); }
 .rmetric[data-tone="stale"] { color: var(--muted); }
+.rmetric[data-tone="ok"] { color: var(--ok); }
+.rmetric[data-tone="act"] { color: var(--act); }
+.rmetric[data-tone="crit"] { color: var(--crit); }
 .rsub { grid-area: sub; display: flex; flex-wrap: wrap; gap: 0 6px; color: var(--muted); }
 .rdist[data-tone="crit"] { color: var(--crit); }
 .rdist[data-tone="near"] { color: var(--act); }
-.rwait { flex-basis: 100%; color: var(--act); font-weight: 600; }   /* T-2039: the entry is not reached yet: one line of its own */
+.rwait { flex-basis: 100%; color: var(--act); font-weight: 600; }   /* T-2111: Watch only and its one reason: a line of its own */
+.rtake { flex-basis: 100%; color: var(--ok); font-weight: 600; }    /* T-2111: Why take, the risk for 1 lot, Ready since */
+.rpaper { flex-basis: 100%; color: var(--muted); }                  /* T-2112: the paper result, never read as real P&L */
 .rlvl { grid-area: lvl; font-variant-numeric: tabular-nums; color: var(--muted); overflow-wrap: anywhere; }
 .rchips { grid-area: chips; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .dots { display: inline-flex; gap: 2px; }

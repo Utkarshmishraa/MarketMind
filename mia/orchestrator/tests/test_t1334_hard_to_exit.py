@@ -118,18 +118,15 @@ def test_hard_to_exit_no_quote_is_never_an_entry_alert_and_stays_refused(desk):
     assert "hard_to_exit" not in card and card["approval"]["state"] == "REFUSED"
 
 
-def test_hard_to_exit_approve_needs_the_written_reason(desk):
+def test_hard_to_exit_approve_is_refused_even_with_the_written_reason(desk):
+    """T-2127: a hard-to-exit card is a WATCH row (desk_action.py); no written reason releases it any more."""
     client, store, state = desk
     state["chain"] = _chain(_leg(volume=1_000))
     assert _card(client.get(MONITOR).json())[0] == "hard_to_exit"
-    bare = client.post("/api/orchestrator/inbox/hte-1/approve", json={})
-    assert bare.status_code == 409 and store.inbox.get("hte-1")["status"] == "PENDING_APPROVAL"
-    short = client.post("/api/orchestrator/inbox/hte-1/approve", json={"override_reason": "ok"})
-    assert short.status_code in (409, 422) and store.inbox.get("hte-1")["status"] == "PENDING_APPROVAL"
-    ok = client.post("/api/orchestrator/inbox/hte-1/approve",
-                     json={"override_reason": "SIMULATED: thin book accepted, one lot, limit exit"})
-    assert ok.status_code == 200, ok.text
-    assert store.inbox.get("hte-1")["status"] == "APPROVED"
+    for body in ({}, {"override_reason": "ok"}, {"override_reason": "SIMULATED: thin book accepted, one lot, limit exit"}):
+        refused = client.post("/api/orchestrator/inbox/hte-1/approve", json=body)
+        assert refused.status_code in (409, 422) and store.inbox.get("hte-1")["status"] == "PENDING_APPROVAL"
+    assert "Watch only - do not trade" in refused.json()["detail"]
 
 
 def _thin_item(**over) -> dict:

@@ -108,7 +108,10 @@ const RISK_DAY_NO_STOP = {
 };
 const RISK_DAY_OK = { ...RISK_DAY_NO_STOP, realised_net: -331.96, open_risk: 1794, used: 2125.96, used_pct: null, unavailable: { daily_budget: 'removed (T-882): no personal rule' },
   legs: [{ name: 'A', pnl_at_stop: -1794 }] };
-const DAY = { realised: -211.25, closed_gross: -211.25, costs: 120.71, unrealised: 356.75, open_legs: 3, entries_today: 5, minutes_since_last_loss: 113 };
+const DAY = { realised: -211.25, closed_gross: -211.25, costs: 120.71, unrealised: 356.75, open_legs: 3, entries_today: 5, minutes_since_last_loss: 113,
+  // T-2113: the Tracker's one day net (closed + open at the latest price - charges paid today)
+  day_net: { value: -331.96, realised: -211.25, unrealised: 356.75, charges: 477.46, charges_closed: 120.71, charges_open: 356.75, legs: 5, open_legs: 3,
+    state: 'LIVE', stale: false, as_of: '2026-10-28T09:30:00+00:00', label: 'live', source: 'Trade Tracker fills' } };
 
 describe('config is read from MIA, not hard-coded', () => {
   it('plan exit, reminder, MIS square-off, entry window and the NSE holiday calendar', () => {
@@ -116,7 +119,7 @@ describe('config is read from MIA, not hard-coded', () => {
     expect(config.facts.planExitReminderMin).toBe(20);
     expect(config.facts.misFo).toBe('15:26');
     expect(config.facts.marketOpen).toBe('09:15');
-    expect(config.rules.openingMinutes).toBe(null);   // T-874: the owner's opening window is removed
+    expect('openingMinutes' in config.rules).toBe(false);   // T-874 / T-2122: the opening window is deleted
     expect(config.facts.lastEntry).toBe('15:15');     // T-874: INDEX.close resolved (the spot freezes then)
     expect(config.facts.banExempt).toContain('NIFTY');
     expect(config.calendar.holidays).toContain('2026-10-02');
@@ -203,7 +206,7 @@ describe('partial exits', () => {
     expect(strip.charges.value).toBeNull();
     expect(strip.realised.sub).toBe('No trades closed today');
     // T-1402: the KPI says it once, in words (never ₹0, never "not available"); gross and charges sit in its drawer
-    const kpis = tradesKpis({day: {...DAY, trades: 0}, strip, lanes, ctx: ctxFor({strip})});
+    const kpis = tradesKpis({day: {...DAY, trades: 0, day_net: {...DAY.day_net, value: 0, legs: 0}}, strip, lanes, ctx: ctxFor({strip})});
     expect(kpis[0]).toMatchObject({id: 'net', value: 'No trades'});
     const html = renderToStaticMarkup(<PersonalTradesView kpis={kpis} lanes={lanes} range={{from: '2026-09-08', to: D}} selectedId={null}
       viewed={new Set()} errors={{}} strip={strip} ctx={ctxFor({strip})} />);
@@ -213,7 +216,7 @@ describe('partial exits', () => {
     const lanes = buildLanes({positions: {items: []}, trades: {items: []}, now: NOW});
     const strip = {...stripFigures({day: DAY, positions: [], riskDay: null, now: NOW})};
     for (const v of [1924, -1924]) {
-      const net = tradesKpis({day: {...DAY, trades: 2}, strip: {...strip, realised: {value: v}}, lanes, ctx: ctxFor({strip})}).find(k => k.id === 'net');
+      const net = tradesKpis({day: {...DAY, trades: 2, day_net: {...DAY.day_net, value: v}}, strip, lanes, ctx: ctxFor({strip})}).find(k => k.id === 'net');
       const dash = dashboardKpis({yourDay: {net: v, trades: 2, wins: 1}}).find(k => k.id === 'day');
       expect(net.value).toBe(v > 0 ? '+₹1,924' : '−₹1,924');
       expect(net.value).toBe(dash.value);
@@ -698,7 +701,7 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     expect((html.match(/data-testid="row-levels"/g) || []).length).toBe(2);
     expect((html.match(/data-testid="trade-row"/g) || []).length).toBe(4);   // T-1402: Open now + Closed today sections
     const row = html.split('</button>').find(r => r.includes('data-row-kind="open"') && r.includes('25200 CE')) || '';   // T-1402: rows are money-at-risk first
-    expect(text(row)).toMatch(/BUY · 1 lot · Premium 131\.60 · last trade · 10 s old .*Avg 118\.20 · Stop 104\.00 · T1 — · R \+1\.31/);
+    expect(text(row)).toMatch(/BUY · 1 lot · Premium 131\.60 · last trade · 10 s old .*Avg 118\.20 · Stop 104\.00 \(your plan\) · T1 — · R \+1\.31/);
     expect(html).toMatch(/data-testid="row-underlying-spot" title="BANKNIFTY spot: underlying price, not the option premium · SIGNAL_ENGINE/);
     // the full spot sentence is on the selected trade's Now card ("more"): the cards draw after mount, so render them here
     const e1 = renderToStaticMarkup(<TradeFile row={lanes.open.find(r => r.id === 'E1')} ctx={ctxFor({ strip, priceQuote: {stream: {connected: true}} })} />);

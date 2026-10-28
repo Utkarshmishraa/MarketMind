@@ -51,12 +51,6 @@ def test_outbox_conflict_keeps_both_payload_hashes(tmp_path):
     assert record["existing_payload_hash"] == canon(first) and record["incoming_payload_hash"] == canon(second)
 
 
-def test_deliver_outbox_records_the_conflict_instead_of_dropping_it():
-    src = (ROOT / "api.py").read_text(encoding="utf-8")
-    block = src.split("async def deliver_outbox")[1].split("async def deliver_equity_handoffs")[0]
-    assert "conflict_record" in block and 'telemetry.emit("outbox_conflict"' in block
-
-
 # -- snapshot_minute_missed {minute} --------------------------------------------------------------------------------
 
 def _recorder(monkeypatch, fail=False):

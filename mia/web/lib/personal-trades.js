@@ -180,6 +180,28 @@ export function sortedEvents(events) {
   });
 }
 
+/**
+ * T-2113 (owner 28 Oct: "My day net is showing wrong values"): THE day net for every screen (Dashboard "My day, net",
+ * Trades "Net today", Desk Today), read from the Tracker day block `day_net` (realised + open P&L at the latest price -
+ * charges paid today, today's IST session). Nothing is summed here. `age` = the KPI age props: the figure's own as-of,
+ * "closed" after the session, and `stale` = the Tracker's own verdict (KPI tiles show STALE whatever the age).
+ */
+export function dayNetView(day) {
+  const d = day?.day_net && typeof day.day_net === 'object' ? day.day_net : null;
+  const val = v => (isNum(v) ? Number(v) : null);
+  if (!d) {
+    const reason = 'this Trade Tracker build sends no day net (T-2113)';
+    return {value: null, gross: null, realised: null, unrealised: null, charges: null, chargesClosed: null, chargesOpen: null,
+      openLegs: null, date: null, state: null, reason, stale: true, closed: false, asOf: null, label: reason, source: null, basis: null, age: {asOf: null}};
+  }
+  const closed = d.state === 'MARKET_CLOSED', stale = d.stale === true;
+  return {value: val(d.value), gross: val(d.gross), realised: val(d.realised), unrealised: val(d.unrealised),
+    charges: val(d.charges), chargesClosed: val(d.charges_closed), chargesOpen: val(d.charges_open),
+    openLegs: val(d.open_legs), date: d.date || null, state: d.state || null, label: d.label || '', reason: d.reason || null,
+    source: d.source || null, basis: d.basis || null, asOf: d.as_of || null, stale, closed,
+    age: {asOf: d.as_of || null, closed, stale}};
+}
+
 /** Sum only contract values that Tracker has supplied; an unknown leg makes the aggregate unknown with its reason. */
 export function aggregatePnlContract(items, field) {
   const rows = Array.isArray(items) ? items : [];
@@ -267,7 +289,8 @@ export function sizingOf(p = {}) {
 export function riskNowLine(p = {}) {
   const r = p.risk_now;
   if (!r || !isNum(r.stop)) return { text: r?.text || 'Not known: no stop set', unknown: true };
-  const src = r.stop_source === 'USER' ? 'your stop' : r.stop_source === 'MIA_RULE' ? 'MIA rule stop' : null;
+  // T-2050: the Tracker's stop_in_force sources (USER_PLAN / BROKER_GTT / MIA_RULE); USER is the older spelling
+  const src = r.stop_source === 'USER' || r.stop_source === 'USER_PLAN' ? 'your stop' : r.stop_source === 'BROKER_GTT' ? 'your broker GTT stop' : r.stop_source === 'MIA_RULE' ? 'MIA rule stop' : null;
   if (!isNum(r.risk_at_stop)) {
     return { text: `Risk at stop ${fmtPrice(r.stop)}: not known${r.reason ? ` (${r.reason})` : ''}`, unknown: true, source: src };
   }

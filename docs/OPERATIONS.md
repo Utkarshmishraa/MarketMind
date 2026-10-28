@@ -53,7 +53,10 @@ describe the retired WSL layout and are kept as history until each section is re
   scheduler state): ok / failed / waiting / not run, when it ended, and "Machine can close at ~HH:MM IST (typical),
   ~HH:MM at the worst" from the measured run times of the last 10 sessions.
 - **The rest.** The host watchdog (every minute) reads that summary from the jobs container; once the newest closed
-  session's chain is done it runs `scripts\mm.ps1 rest <session>` once: the production stack stops
+  session's chain is done (no job waiting, deferred or due for a retry) AND every `critical: true` job in
+  `mia/config/batches.yaml` succeeded (insight_archive, kite_archive, backtest_fetch, backtest_run; T-2098), it runs
+  `scripts\mm.ps1 rest <session>` once; otherwise it writes one `rest_held` reason to the rest log and the stack stays up.
+  The rest: the production stack stops
   (`Run-Docker.ps1 -Action down`: containers only, volumes and images stay) and the local AI (Ollama) stops. Never
   inside the change freeze, never during a deploy, never for a session you started the machine for with `mm start` (a
   morning catch-up). While it rests the watchdog shows one "resting" row (no incident, no healing, no perf probe). The
@@ -68,7 +71,7 @@ describe the retired WSL layout and are kept as history until each section is re
 | Goal | Where |
 |---|---|
 | Container health | `docker ps` (health column), `docker logs <container>` |
-| Kite session state, trading mode (must be `"mode":"SHADOW"`), today's risk state | the quick checks in [docs/COMMANDS.md](COMMANDS.md) |
+| Kite session state, today's risk state | the quick checks in [docs/COMMANDS.md](COMMANDS.md) |
 | What restarted and why | the Docker watchdog log and incidents (`deploy/docker/watchdog.py`) |
 
 ## 3. Something is wrong — what to do

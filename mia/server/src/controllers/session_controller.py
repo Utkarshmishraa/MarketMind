@@ -1,6 +1,6 @@
 """Session control: the operator's daily actions in one place (pre-open checks, notes, reference screenshots).
 
-Read-only towards trading: this never changes trading mode, approvals or forwarding and never calls a
+Read-only towards trading: this never changes approvals or forwarding and never calls a
 broker write API. Notes and screenshots are evidence files under the server's data directory (never inside
 the deployed code checkout). Screenshots follow the screenshot-intake skill: hashed, timestamped, and
 marked as comparison evidence, not verified executions.
@@ -128,15 +128,15 @@ STALE_SECONDS = 120.0
 
 
 def _read_inputs(_key=None) -> dict:
-    """T-451 (02 FT-51, 03 V14): the four slow reads (Kite status, Orchestrator status / health, AIAD) run
-    concurrently, so the page waits for the slowest one rather than their sum."""
+    """T-451 (02 FT-51, 03 V14): the slow reads (Kite status, Orchestrator health, AIAD) run concurrently, so the
+    page waits for the slowest one rather than their sum. T-2122: the Orchestrator status read fed only the deleted
+    trading-mode check."""
     from concurrent.futures import ThreadPoolExecutor
 
     from src.controllers import news_controller
     from src.services import ai_gateway
 
     jobs = {"kite": news_controller.kite_auth_service.get_status,
-            "status": lambda: _orchestrator("/api/orchestrator/status") or {},
             "health": lambda: _orchestrator("/health") or {},
             "aiad": ai_gateway.status}
     with ThreadPoolExecutor(max_workers=len(jobs), thread_name_prefix="session-today") as pool:
@@ -164,18 +164,16 @@ def session_today() -> dict:
     folder = _day_dir(day)
     measured = _session_inputs()
     inputs = measured.value
-    kite, status, health, aiad = (inputs[k] for k in ("kite", "status", "health", "aiad"))
+    kite, health, aiad = (inputs[k] for k in ("kite", "health", "aiad"))
     recorder = MIA_ROOT / "replay_lab" / "data" / "live_sessions" / day / "session_log.jsonl"
     recorder_age = (datetime.now(timezone.utc).timestamp() - recorder.stat().st_mtime) if recorder.exists() else None
     recorder_last = _last_record_type(recorder) if recorder_age is not None else None
-    mode = str(status.get("mode") or status.get("trading_mode") or "").upper() or None
     services = {k: v for k, v in health.items() if k in {"platform", "orchestrator", "server", "insight", "tracker"}}
     checks = [
         _check("Zerodha session", bool(kite.get("tokenValid")),
                "Valid for today" if kite.get("tokenValid") else ("Expired: log in again" if kite.get("hasAccessToken") else "Not logged in")),
         _check("Services", bool(services) and all(v == "healthy" for v in services.values()) if services else None,
                ", ".join(f"{k} {v}" for k, v in services.items()) or "Orchestrator health unavailable"),
-        _check("Trading mode SHADOW", mode == "SHADOW" if mode else None, f"Mode {mode or 'unknown'}"),
         _check("AI analysis (AIAD)", bool(aiad.get("available")), "Available" if aiad.get("available") else aiad.get("error") or "Unavailable (market features unaffected)"),
         _recorder_check(datetime.now(IST), recorder_age, recorder_last),
     ]
@@ -183,7 +181,7 @@ def session_today() -> dict:
     return {"date": day, "checked_at": measured.measured_at.astimezone(IST).isoformat(), "checks": checks,
             "confirmations": confirmations, "notes": len(_read_jsonl(folder / "notes.jsonl")),
             "screenshots": len(_read_jsonl(folder / "screenshots.jsonl")),
-            "read_only": "This page never changes trading mode or approvals."}
+            "read_only": "This page never changes approvals. Decision support only: MarketMind never places orders."}
 
 
 class Confirmation(BaseModel):

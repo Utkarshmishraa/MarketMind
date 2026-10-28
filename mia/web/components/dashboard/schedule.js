@@ -118,7 +118,6 @@ export function resolveTime(era, text) {
 export function sessionTimes(era, rules = {}) {
   const s = era?.segments || {};
   const cmCont = win(s, 'CM_CAS', 'continuous');
-  const openingMinutes = Number.isFinite(rules.openingMinutes) ? rules.openingMinutes : null;
   return {
     preopen: win(s, 'CM_CAS', 'preopen'),
     foPreopen: win(s, 'FO', 'preopen'),
@@ -130,8 +129,6 @@ export function sessionTimes(era, rules = {}) {
     indexCloseKnown: at(s, 'INDEX', 'official_close_known_at'),
     cmCloseKnown: at(s, 'CM_CAS', 'official_close_known_at'),
     foCloseKnown: at(s, 'FO', 'official_close_known_at'),
-    openingMinutes,
-    openingEnd: cmCont && openingMinutes !== null ? cmCont[0] + openingMinutes : null,
     lastEntry: resolveTime(era, rules.lastEntry),   // T-874: 'INDEX.close' (the spot freezes then), resolved per era
   };
 }
@@ -140,12 +137,11 @@ export function sessionTimes(era, rules = {}) {
  * The dashboard phase at `now`.
  *   EARLY       trading day, before the pre-open (gap UNAVAILABLE, VIX = previous close)
  *   PREOPEN     CM pre-open window (the gap appears once the F&O pre-open ends and a pre-open price arrives)
- *   OPENING     the first risk.yaml opening_session_no_trade_minutes after the open
  *   SESSION     continuous trading
  *   AUCTION     CM_CAS closing auction: stock and index spot frozen (options still trade)
  *   POSTAUCTION auction over, official index/stock close known, F&O still trading
  *   CLOSED      after the F&O close
- * `config` = {schedule (with session_days), rules: {openingMinutes, lastEntry}}.
+ * `config` = {schedule (with session_days), rules: {lastEntry}}. T-2122: no OPENING phase (the opening window is deleted).
  */
 export function phaseAt(config, now) {
   const clock = istNow(now);
@@ -168,7 +164,6 @@ export function phaseAt(config, now) {
   let id;
   if (m < t.preopen[0]) id = 'EARLY';
   else if (m < t.open) id = 'PREOPEN';
-  else if (t.openingEnd !== null && m < t.openingEnd) id = 'OPENING';
   else if (t.auction ? m < t.auction[0] : m < t.cmClose) id = 'SESSION';
   else if (t.auction && m < t.auction[1]) id = 'AUCTION';
   else if (m < t.foCont[1]) id = t.auction ? 'POSTAUCTION' : 'SESSION';
@@ -185,7 +180,6 @@ export function phaseLabel(phase) {
   switch (phase.id) {
     case 'EARLY': return `EARLY · pre-open from ${hmText(t.preopen?.[0])} · opens ${hmText(t.open)}`;
     case 'PREOPEN': return `PRE-OPEN · opens ${hmText(t.open)}${t.foPreopen ? ` · pre-open prices from about ${hmText(t.foPreopen[1])}` : ''}`;
-    case 'OPENING': return `OPENING · no new entries until ${hmText(t.openingEnd)} (risk.yaml opening_session_no_trade_minutes ${t.openingMinutes})`;
     case 'SESSION': return `IN SESSION${t.lastEntry !== null ? ` · entries to ${hmText(t.lastEntry)}` : ' · entry cut-off not known'} · F&O to ${hmText(t.foCont?.[1])}`;
     case 'AUCTION': return `CLOSING AUCTION ${hmText(t.auction?.[0])}–${hmText(t.auction?.[1])} · options trade to ${hmText(t.foCont?.[1])} · spot frozen`;
     case 'POSTAUCTION': return `CLOSING · index close known ${hmText(t.indexCloseKnown)} · options trade to ${hmText(t.foCont?.[1])}`;
