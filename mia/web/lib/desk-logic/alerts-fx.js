@@ -13,6 +13,7 @@
 (function () {
   // T-1724: only price and hhmm are used here, so the small fmt-core.js, not the whole Desk formatting file
   const F = require('./fmt-core.js');
+  const {stopInForce} = require('../stop-in-force.js');   // T-2050: the one stop of an open leg
   // UNCALIBRATED defaults: every number below is a first guess, not tuned to any data. Edit here. Nothing here is a trading value or a stop / target rule.
   const DEFAULT_CONFIG = {
     uncalibrated: true,
@@ -128,8 +129,11 @@
     const levels = Number.isFinite(from) && Number.isFinite(to) ? ` ${F.price(from)} → ${F.price(to)}` : '';
     return `Trail history:${levels}${movedAt ? ` at ${movedAt}` : ''}`;
   }
+  // T-2050: the stop an approach / loss-at-stop alert measures is the stop IN FORCE (the Tracker's level_sources.in_force:
+  // your plan > your GTT > MIA rule), never a tighter MIA trail; a row without an in-force answer keeps its own stop.
+  const rowStop = row => (row && row.level_sources && row.level_sources.in_force ? num(stopInForce(row).stop) : num(row.current_stop ?? row.stop));
   function isLong(row) {
-    const side = str(row.side).toUpperCase(), stop = num(row.current_stop ?? row.stop), avg = num(row.avg_price);
+    const side = str(row.side).toUpperCase(), stop = rowStop(row), avg = num(row.avg_price);
     if (side === 'BUY') return true;
     if (side === 'SELL') return false;
     return Number.isFinite(stop) && Number.isFinite(avg) ? stop < avg : true;
@@ -223,7 +227,7 @@
       }
       if (!fin(r.ltp) || !fin(r.avg_price)) continue;
       const key = str(r.position_id || r.key), ltp = num(r.ltp), avg = num(r.avg_price), sgn = isLong(r) ? 1 : -1;
-      const stop = num(r.current_stop ?? r.stop);
+      const stop = rowStop(r);
       if (Number.isFinite(stop)) {
         const left = sgn * (ltp - stop), denom = Math.max(Math.abs(avg - stop), ltp * ap.min_denominator_pct);
         if (left > 0 && left / denom <= ap.stop_fraction) {
@@ -584,7 +588,7 @@
   // T-1181: the app-wide CRITICAL banner rule (web shell banner and the top-bar count): a critical event, or a stop
   // approaching on a held trade. Here, in the one alert rule module, so no page keeps its own copy. Pure.
   const isBannerEffect = e => Boolean(e) && e.visual !== 'none' && (e.severity === 'critical' || e.event === 'STOP_APPROACHING');
-  const api = {isBannerEffect, PREFS_KEY, readSoundPrefs, soundPrefsValue, soundAction, soundButton, approachingIds, armRepeats, outputBus, toneLength, soundTimes, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
+  const api = {rowStop, isBannerEffect, PREFS_KEY, readSoundPrefs, soundPrefsValue, soundAction, soundButton, approachingIds, armRepeats, outputBus, toneLength, soundTimes, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
     SOUND_PRIORITY, COALESCE_MS, coalesce, newIdeaIds, chimeAllowed, istHHMM, ideaSubject, rankOf, newIdeaSound, ideaSoundNote, chimeSuppressionReason,
     OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, electSoundOwner, createSoundOwner, synth,
     MERGE_WINDOW_MS, sameEvent, mergeAlertLines, capLines};

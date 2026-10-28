@@ -282,13 +282,12 @@ def test_enforce_approve_is_refused_and_override_is_a_config_key(tmp_path, gate_
         assert refused.status_code == 409 and "allow_override is false" in refused.json()["detail"]
         assert client.post(f"/api/orchestrator/inbox/{held['event_id']}/reject", json={}).status_code == 409
         set_mode(monkeypatch, "enforce", allow_override=True)
-        short = client.post(f"/api/orchestrator/inbox/{held['event_id']}/approve", json={"override_reason": "x"})
-        assert short.status_code == 409 and "override reason" in short.json()["detail"]
-        ok = client.post(f"/api/orchestrator/inbox/{held['event_id']}/approve",
-                         json={"override_reason": "SIMULATED: user accepts the unproven family"})
-        assert ok.status_code == 200 and ok.json()["status"] == "APPROVED"
-        assert "OVERRIDE of" in ok.json()["decision_note"]   # the risk gate may prepend its own BLOCK override
-        assert "forward_status" not in ok.json()   # T-1183: no forwarder
+        # T-2127: a held card is a WATCH row (desk_action.py); no written reason releases it, allow_override or not
+        for reason in ("x", "SIMULATED: user accepts the unproven family"):
+            refused = client.post(f"/api/orchestrator/inbox/{held['event_id']}/approve", json={"override_reason": reason})
+            assert refused.status_code == 409, refused.text
+            assert "Watch only - do not trade: Backtest held it" in refused.json()["detail"]
+        assert store.inbox.get(held["event_id"])["status"] == "HELD_BACKTEST"
 
 
 def test_enforce_budget_skips_held_ideas(tmp_path, gate_root, monkeypatch):

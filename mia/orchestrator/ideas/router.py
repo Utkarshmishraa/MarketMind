@@ -1321,6 +1321,17 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     "live price is checked against the card's entry and stop. Try again in a minute, in market hours.")
         return None
 
+    def desk_watch_reason(item: dict, gate: dict) -> str | None:
+        """T-2127: the card's watch_reason from the Desk's one take-or-watch rule (desk_action.verdict), None for TAKE.
+        The queue lane the rule needs is the monitor's own (monitor.queue_kind: a watchlist / index plan is "watch"; a
+        risk.yaml not_approvable_events notice is "notices"; a held card is judged by its status)."""
+        from orchestrator.ideas import desk_action, monitor
+        event_type = (item.get("payload") or {}).get("event_type")
+        lane = ("watch" if monitor.queue_kind(item, {"entry_events": set(gate.get("entry_events") or [])}) == "watch"
+                else "notices" if event_type in set(gate.get("not_approvable_events") or []) else "items")
+        out = desk_action.verdict(item, lane)
+        return None if out.get("desk_action") == desk_action.TAKE else str(out.get("watch_reason") or "not ready to take")
+
     def approval_decision(item: dict, gate: dict, mode: str, config_ok: bool,
                           backtest_policy: dict | None = None, live_gate_version: str | None = None) -> dict:
         """T-362 (fail closed): what approving this card needs, shown on the card (item["approval"]) and applied by the
@@ -1975,37 +1986,19 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 raise HTTPException(409, f"Lapsed: {lapsed}. This item is no longer actionable.")
         risk, risk_version = await asyncio.to_thread(risk_gate.load_config)
         gate = risk.get("idea_gate") if isinstance(risk.get("idea_gate"), dict) else {}
-        also_from = None
         current = await asyncio.to_thread(store_for(mode).inbox.get, event_id)   # T-564: SQLite off the loop
         status = (current or {}).get("status")
         if status == INFO_ONLY:   # T-225 enforce, backtest_gate.index_plan: info_only
             raise HTTPException(409, "Information only (risk.yaml backtest_gate.index_plan: info_only): the NIFTY "
                                      "09:30 plan has no backtest and cannot be approved.")
-        if status == HELD_BACKTEST:   # T-225 Batch 3 enforce: held before approval (design D3)
-            bt = risk.get("backtest_gate") if isinstance(risk.get("backtest_gate"), dict) else {}
-            hold = (current.get("payload") or {}).get("backtest_hold") or {}
-            why = hold.get("reason") or hold.get("code") or "no reason recorded"
-            if bt.get("allow_override") is not True:
-                raise HTTPException(409, f"Held by backtest gate: {why}. risk.yaml backtest_gate.allow_override is "
-                                         "false, so a held idea cannot be approved.")
-            minimum = int(gate.get("min_override_chars") or 10)
-            reason = body.override_reason.strip()
-            if len(reason) < minimum:
-                raise HTTPException(409, f"Held by backtest gate: {why}. Approving needs an override reason "
-                                         f"(at least {minimum} characters).")
-            note = (f"OVERRIDE of backtest gate HOLD ({why}): {reason}" + (f" | {body.note}" if body.note else ""))
-            body = Decision(note=note[:500], override_reason=body.override_reason)
-            also_from = HELD_BACKTEST
-        # T-250 ADR-9: the verdicts shown at this moment are always evaluated so they are stored with the approval.
+        # T-250 ADR-9: the verdicts shown at this moment are always evaluated (fresh) so they are stored with the approval.
         # T-362 (fail closed, I-001/Q-001..Q-003/Q-011/X-R-001): approval needs a positive result, not the absence of
         # a negative one. REFUSED (no live quote on an option, INVALID_LEVELS, a hard FAIL such as the ban list or a
-        # live price past the stop, a notice, risk.yaml unreadable) is never approvable; BLOCK or UNAVAILABLE needs a
-        # written override reason, which is stored with the approval.
+        # live price past the stop, a notice, risk.yaml unreadable) is never approvable.
         store = store_for(mode)
-        item = await asyncio.to_thread(store.inbox.get, event_id)   # T-564: SQLite off the loop
         annotated = None
-        if item is not None:
-            annotated = [dict(item)]
+        if current is not None:
+            annotated = [dict(current)]
             await annotate_gate(store, annotated, mode, full=lambda _item: True, use_cache=False)   # T-566: fresh
             from replay_lab.backtest.gate_store import gate_config_version
             try:
@@ -2018,23 +2011,16 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                           risk.get("backtest_gate"), live_gate_version)
             if decision["never"]:
                 raise HTTPException(409, "Not approvable: " + "; ".join(decision["never"]) + ".")
-            if decision["override"]:
-                minimum = decision["min_override_chars"]
-                reason = body.override_reason.strip()
-                if len(reason) < minimum:
-                    raise HTTPException(409, "; ".join(decision["override"]) + f". Approving needs an override reason "
-                                             f"(at least {minimum} characters) that says what you checked yourself.")
-                # T-1578: the held line is already in the HELD_BACKTEST note above (stored once, in one form)
-                others = [o for o in decision["override"] if not o.startswith(HELD_PREFIX)]
-                if others and also_from == HELD_BACKTEST:
-                    # T-1605: a held option card now also carries its quote / gate overrides; the held line (which
-                    # already holds the reason) stays first so the 500-character cut never removes it
-                    note = f"{body.note} | OVERRIDE ({' | '.join(others)})"
-                    body = Decision(note=note[:500], override_reason=body.override_reason)
-                elif others:
-                    note = (f"OVERRIDE ({' | '.join(others)}): {reason}" + (f" | {body.note}" if body.note else ""))
-                    body = Decision(note=note[:500], override_reason=body.override_reason)
-        snapshot = decision_snapshot(annotated[0], gate_mode=gate.get("mode"), also_from=also_from,
+            if (status in FULL_STATUSES and (current.get("payload") or {}).get("idea_id")
+                    and (watch := desk_watch_reason(annotated[0], gate)) is not None):
+                # T-2127 (from T-2111, owner 28 Oct): ONE rule for approving: only a card the Desk's take-or-watch rule
+                # (desk_action.py, never re-implemented here) judges TAKE is approvable. A WATCH card (held by the
+                # backtest, a risk-gate BLOCK or UNAVAILABLE, a thin quote, not triggered, unproven) is refused with its
+                # watch_reason and no written reason releases it. Before, a direct POST approved a WATCH row with a
+                # written override reason (the HELD_BACKTEST and OVERRIDE paths, deleted here: a TAKE card has no
+                # override line) although the Desk showed it as "Watch only - do not trade" with no Approve.
+                raise HTTPException(409, f"Not approvable: Watch only - do not trade: {watch}.")
+        snapshot = decision_snapshot(annotated[0], gate_mode=gate.get("mode"), also_from=None,
                                      risk_version=risk_version, gate_version=live_gate_version) if annotated else None
         extra = None
         if mode == "live" and (current or {}).get("category") == "STOCK_IDEA":
@@ -2047,7 +2033,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             if handoff is not None:   # same transaction as the approval: no approval without its outbox row
                 extra = lambda conn, h=handoff: conn.execute(
                     "INSERT OR IGNORE INTO equity_handoffs(idea_id, payload_json) VALUES (?,?)", h)
-        result = await asyncio.to_thread(decide, event_id, mode, True, body, also_from, snapshot, extra)
+        result = await asyncio.to_thread(decide, event_id, mode, True, body, None, snapshot, extra)
         if mode == "live":   # T-229: an approved F&O entry waits for the user's own entry (bookkeeping only)
             try:
                 link = await asyncio.to_thread(monitor.create_link_on_approval, live, result)

@@ -134,7 +134,7 @@ def test_expiry_is_taken_from_the_contract_display_date():
     assert liquidity._expiry_iso({}) is None
 
 
-def test_approve_is_refused_without_a_quote_and_needs_a_reason_when_thin(tmp_path, monkeypatch):
+def test_approve_is_refused_without_a_quote_and_when_thin(tmp_path, monkeypatch):
     from orchestrator.tests.test_t1775_essential_unavailable import essentials_verified
     essentials_verified(monkeypatch)   # T-1775: this test isolates the liquidity rule; the essentials are verified
     from orchestrator.ideas import monitor
@@ -179,10 +179,11 @@ def test_approve_is_refused_without_a_quote_and_needs_a_reason_when_thin(tmp_pat
         assert good["liquidity"]["verdict"] == "OK" and "blocked_by" not in good and "hard_to_exit" not in good
         assert good["liquidity"]["volume_lots"] == 200
         state["chain"] = chain(ce=leg(volume=1_000), ts=fresh)
-        ok = client.post("/api/orchestrator/inbox/liq-1/approve",
-                         json={"override_reason": "SIMULATED: accept the thin book, small size"})
-        assert ok.status_code == 200, ok.text
-        assert store.inbox.get("liq-1")["status"] == "APPROVED"
+        # T-2127: a thin card is a WATCH row (desk_action.py), so the written reason no longer releases it
+        refused = client.post("/api/orchestrator/inbox/liq-1/approve",
+                              json={"override_reason": "SIMULATED: accept the thin book, small size"})
+        assert refused.status_code == 409 and "Watch only - do not trade" in refused.json()["detail"], refused.text
+        assert store.inbox.get("liq-1")["status"] == "PENDING_APPROVAL"
 
 
 # ── T-526: stock underlyings have no Insight chain; the one contract is quoted instead ──────────────────────────

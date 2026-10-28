@@ -244,7 +244,7 @@
     const phase=M.phaseOf(src?.session,src?.dayPolicy,now);
     let closed=phase.id==='closed';
     let entry=null,stop=null,targets=[],unit='price',lot=null,side='UNKNOWN',sideLabel='UNKNOWN',premium=null;
-    let plain=null,contract=null,appr=null,yours=null,itemLv=null;
+    let plain=null,contract=null,appr=null,yours=null,itemLv=null,posLv=null;
     if(isIdea){
       if(kind!=='waiting')itemLv=M.levelsOfItem(s,idea);   // T-1529: read once (the act-now facts reuse it)
       const lv=kind==='waiting'?{entry:idea?.entry,stop:idea?.stop,targets:idea?.targets||[],c:idea?.contract}:itemLv;
@@ -253,7 +253,7 @@
       /* T-1288: an APPROACHING row has no premium entry or stop yet; the ticket shows the underlying trigger instead */appr=kind!=='waiting'&&M.approachPlan?M.approachPlan(s,idea):null;
     }else if(isPosition){
       /* T-1311 follow-up: SL and targets are MIA's (level_sources.mia), the same as the row; your GTT rides along as yours */
-      const lv=M.positionLevels(s);entry=s.avg_price;stop=lv.stop;targets=lv.targets;yours=lv.yoursText?{label:/^your GTT/.test(lv.yoursText)?'Your GTT':'Yours',text:lv.yoursText.replace(/^your GTT /,''),...lv.yours}:null;unit=s.kind==='OPTION'?'premium':'price';side=s.side||'UNKNOWN';lot=s.lot_size;
+      const lv=M.positionLevels(s);posLv=lv;entry=s.avg_price;stop=lv.stop;targets=lv.targets;yours=lv.yoursText?{label:/^your GTT/.test(lv.yoursText)?'Your GTT':'Yours',text:lv.yoursText.replace(/^your GTT /,''),...lv.yours}:null;unit=s.kind==='OPTION'?'premium':'price';side=s.side||'UNKNOWN';lot=s.lot_size;
       const lots=numeric(s.quantity)&&numeric(lot)&&lot>0&&s.quantity%lot===0?` (${s.quantity/lot} lot${s.quantity/lot===1?'':'s'})`:'';
       sideLabel=`${side} ${s.quantity??'UNKNOWN'}${lots}`;
       plain=F.plainPosition(s,{noPnl:true});
@@ -297,7 +297,8 @@
       /* T-1480: the stop cell's sub is the loss at the stop for every open or near-entry card (a position's too); a
          position's trailed-from note rides in `note` (the Levels card and the cell's tooltip) */
       stop:{label:isPosition?'CURRENT STOP':'STOP',value:numeric(stop)?price(stop):appr?'not set yet':isPosition?'NO STOP':'none set',sub:act?act.loss.text:isPosition?'current stop':appr&&!numeric(stop)?'set with the entry':perLot('SL'),
-        note:isPosition&&s.stop_trailed&&numeric(s.initial_stop)?`initial ${price(s.initial_stop)}`:''},
+        /* T-2050: a position's stop is the one in force; its source and a tighter MIA trail are said beside it, never as the stop */
+        note:isPosition?[posLv&&posLv.sourceText?posLv.sourceText.replace(/^ \((.*)\)$/,'$1'):'',posLv&&posLv.trailText,(!posLv||posLv.source==='MIA_RULE')&&s.stop_trailed&&numeric(s.initial_stop)?`initial ${price(s.initial_stop)}`:''].filter(Boolean).join(' · '):''},
       act,
       targets:(targets||[]).filter(numeric).slice(0,3).map((v,i)=>({label:`T${i+1}`,value:price(v),sub:perLot(`T${i+1}`)})),
       now:{label:'NOW',value:price(current),sub:isIdea&&act&&!appr?nowSub:short(compact(nowSub))},
@@ -408,7 +409,7 @@
   function chartLevelsOf(row){
     const s=(row&&row.src)||{};
     if(!row)return {};
-    if(row.kind==='position')return {entry:s.avg_price,stop:s.current_stop??s.stop,targets:s.targets||[]};
+    if(row.kind==='position'){const lv=M.positionLevels(s);return {entry:s.avg_price,stop:lv.unavailable?s.current_stop??s.stop:lv.stop,targets:s.targets||[]};}   // T-2050: the stop in force (a row without a level block keeps its own stop)
     if(row.kind==='idea'){const l=M.levelsOfItem(s,row.idea);return {entry:l.entry,stop:l.stop,targets:l.targets||[]};}
     if(row.kind==='waiting')return {entry:s.idea&&s.idea.entry,stop:s.idea&&s.idea.stop,targets:(s.idea&&s.idea.targets)||[]};
     if(row.kind==='pick')return {entry:s.levels&&s.levels.entry,stop:s.levels&&s.levels.stop,targets:(s.levels&&s.levels.targets)||[]};

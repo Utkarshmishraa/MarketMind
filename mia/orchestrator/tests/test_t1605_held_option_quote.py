@@ -98,14 +98,15 @@ def test_held_option_card_with_a_live_price_past_its_stop_is_refused(held):
     assert store.inbox.get("held-1")["status"] == "HELD_BACKTEST"
 
 
-def test_held_option_card_with_a_fresh_quote_approves_with_the_reason(held):
+def test_held_option_card_with_a_fresh_quote_is_still_refused_as_watch_only(held):
+    """T-2127 (owner 28 Oct, T-2111): a held card is a WATCH row (desk_action.py), so even with a fresh, liquid quote
+    and a written reason the approve route refuses it with its watch reason (it used to approve it)."""
     client, store, state = held
     state["chain"] = _chain(_leg())
     card = client.get("/api/orchestrator/inbox/held-1", params={"fresh": "true"}).json()["item"]
-    assert card["liquidity"]["verdict"] == "OK" and card["approval"]["state"] == "OVERRIDE", card["approval"]
+    assert card["liquidity"]["verdict"] == "OK"
     calls = state["calls"]
     r = _approve(client)
-    assert r.status_code == 200, r.text
+    assert r.status_code == 409 and "Watch only - do not trade: Backtest held it" in r.text, r.text
     assert state["calls"] > calls, "approval must take its own fresh quote, not the earlier read's"
-    assert store.inbox.get("held-1")["status"] == "APPROVED"
-    assert "OVERRIDE of backtest gate HOLD" in r.json()["decision_note"]
+    assert store.inbox.get("held-1")["status"] == "HELD_BACKTEST"

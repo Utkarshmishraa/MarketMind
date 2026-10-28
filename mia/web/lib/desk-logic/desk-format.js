@@ -9,6 +9,7 @@
   // T-1724: num, dateOf, price, hhmm and the test-mode gate live in fmt-core.js (the alert rules and the test-mode hook load
   // only that file); read here, never copied, and re-exported below.
   const {num, dateOf, price, hhmm, TEST_TITLE, TEST_LABEL, testGate} = require('./fmt-core.js');
+  const {stopInForce} = require('../stop-in-force.js');   // T-2050: the one stop of an open leg
   // T-389 performance: the formatters are built once (Intl objects are costly to create). Same locales and options as
   // the toLocale*String calls they replace, so the output is identical (ECMA-402: toLocaleString = Intl.*Format.format).
   const NF_MONEY = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 2});
@@ -245,7 +246,11 @@
   function plainPosition(r, {leg, stale, asOf, marketClosed, noPnl} = {}) {   // T-924: no oneR (no personal 1R, T-882)
     const o = r || {};
     const sell = String(o.side || '').toUpperCase() === 'SELL';
-    const stop = num(o.current_stop) ? o.current_stop : num(o.stop) ? o.stop : null;
+    // T-2050: the stop in force (Tracker level_sources.in_force: your plan > your GTT > MIA rule); a tighter MIA trail is
+    // its own labelled fact. A row without an in-force answer keeps its own stop.
+    const force = o.level_sources && o.level_sources.in_force ? stopInForce(o) : null;
+    const stop = force ? force.stop : num(o.current_stop) ? o.current_stop : num(o.stop) ? o.stop : null;
+    const ruleStop = !force || force.source === 'MIA_RULE';
     const stop0 = num(o.initial_stop) ? o.initial_stop : num(o.stop) && !o.stop_trailed ? o.stop : null;
     const t = Array.isArray(o.targets) ? o.targets.filter(num) : [];
     const sign = sell ? -1 : 1;
@@ -273,7 +278,8 @@
     const cards = [
       keyCard('Entry ₹', num(o.avg_price) ? price(o.avg_price) : UNK, 'your average price'),
       keyCard('Now ₹', num(o.ltp) ? price(o.ltp) : UNK, stale ? `STALE${asOf ? ` · ${asOf}` : ''}` : marketClosed ? 'last price at the close' : 'Kite price', stale ? 'stale' : ''),
-      keyCard('Stop ₹', num(stop) ? price(stop) : UNK, num(stop) ? (o.stop_trailed && num(o.initial_stop) ? `trailed · at entry ${price(o.initial_stop)}` : 'current stop') : 'no stop set', num(stop) ? '' : 'act'),
+      keyCard('Stop ₹', num(stop) ? price(stop) : UNK, num(stop) ? [ruleStop ? (o.stop_trailed && num(o.initial_stop) ? `trailed · at entry ${price(o.initial_stop)}` : 'current stop') : `in force · ${force.word}`,
+        force && force.trail ? `${force.trail.word} ${price(force.trail.stop)}` : ''].filter(Boolean).join(' · ') : 'no stop set', num(stop) ? '' : 'act'),
       keyCard('Target ₹', t.length ? price(t[0]) : '—', t.length ? `T1${t[1] != null ? ` · T2 ${price(t[1])}` : ''}` : 'no target'),
       ...(noPnl ? [] : [keyCard('P&L now', num(o.pnl) ? signedMoney(o.pnl) : UNK, 'before charges', stale ? 'stale' : toneOf(o.pnl))]),
       keyCard('Trade R now', num(tradeR) ? signR(tradeR) : UNK, num(tradeR) ? 'from the stop at entry' : 'Tracker: no stop at entry', num(tradeR) ? '' : 'act'),
@@ -282,7 +288,8 @@
       ...t.slice(0, 2).map((v, i) => ({key: `t${i + 1}`, label: `Target ${i + 1}`, price: v, kind: 'target', note: 'if reached'})),
       {key: 'now', label: 'Now', price: o.ltp, kind: 'now', note: stale ? 'STALE' : 'last price'},
       {key: 'entry', label: 'Entry', price: o.avg_price, kind: 'entry', note: 'your average'},
-      {key: 'stop', label: 'Stop', price: stop, kind: 'stop', note: o.stop_trailed ? 'trailed' : 'current'},
+      {key: 'stop', label: 'Stop', price: stop, kind: 'stop', note: ruleStop ? (o.stop_trailed ? 'trailed' : 'current') : `in force · ${force.word}`},
+      ...(force && force.trail ? [{key: 'trail', label: force.trail.word, price: force.trail.stop, kind: 'stop', note: 'not the stop in force'}] : []),
       ...(num(stop0) && stop0 !== stop ? [{key: 'stop0', label: 'Stop at entry', price: stop0, kind: 'stop', note: '−1 trade R here'}] : []),
     ];
     const ladder = priceLadder(pts, {entry: o.avg_price, qty: pnlKnown ? o.quantity : null, side: sell ? 'SELL' : 'BUY'});

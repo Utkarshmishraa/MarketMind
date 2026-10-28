@@ -4,6 +4,7 @@
 // Nothing new is computed that the file did not already show; unknown stays UNKNOWN with its reason, never zero.
 import {DASH, displayNameOf, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum} from '@/lib/personal-trades';
 import {plainText} from './plain-basis';
+import stopForce from '@/lib/stop-in-force.js';   // T-2050: the one stop of an open leg
 import {entryStopOf, fmtTradeR, isOption, istHM, stopSourceWord, underlyingLine, UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE} from './model';
 import {isIndexSymbol} from '@/components/chart/model';
 
@@ -75,14 +76,19 @@ export function keyCards(p = {}, {open, stale, lastSync, now = Date.now()} = {})
     const brokerStops = (p.broker_gtt?.status === 'AVAILABLE' ? p.broker_gtt.triggers || [] : []).filter(t => t.label === 'STOP_TRIGGER' && t.covers_position);
     const t = brokerTargets.length ? brokerTargets : ruleTargets;
     const pnl = p.gross_since_entry;
-    const stop = p.risk_now?.stop;
+    // T-2050: the Stop card is the one stop IN FORCE (your plan > your GTT > MIA rule) with its source; the GTT limit and a
+    // tighter MIA trail are facts beside it, never the stop
+    const force = stopForce.stopInForce(p);
+    const stop = force.stop;
     const moved = isNum(stop) && entryStop.stop != null && Number(stop) !== entryStop.stop;
+    const gttLimit = force.source === 'BROKER_GTT' ? brokerStops.filter(t => Number(t.trigger) === stop).map(t => t.price).find(isNum) : undefined;
     return [
       card('entry', 'Entry ₹', isNum(p.avg_price) ? fmtPrice(p.avg_price) : UNKNOWN_VALUE, opt ? 'your average premium' : 'your average price', undefined, !isNum(p.avg_price)),
       {...card('now', opt ? 'Premium now ₹' : 'Now ₹', isNum(p.ltp) ? fmtPrice(p.ltp) : UNKNOWN_VALUE, stale ? `STALE · as of ${istHM(lastSync) || DASH}` : lastSync ? `Kite · ${istHM(lastSync)}` : 'Kite price', stale ? 'act' : undefined, !isNum(p.ltp)),
         spot: opt ? underlyingLine(p, now) : null},
-      card('stop', 'Stop ₹', brokerStops.length ? brokerStops.map(t=>fmtPrice(t.trigger)).join(' / ') : isNum(stop) ? fmtPrice(stop) : UNKNOWN_VALUE,
-        brokerStops.length ? `broker GTT trigger · limit ${brokerStops.map(t=>fmtPrice(t.price)).join(' / ')} · risk uses ${fmtPrice(stop)}` : isNum(stop) ? `${stopSourceWord(p.risk_now.stop_source)}${moved ? ` · at entry ${fmtPrice(entryStop.stop)}` : ''}` : 'no stop set', brokerStops.length || isNum(stop) ? undefined : 'act', !brokerStops.length && !isNum(stop)),
+      card('stop', 'Stop ₹', isNum(stop) ? fmtPrice(stop) : UNKNOWN_VALUE,
+        isNum(stop) ? [`in force · ${stopSourceWord(force.source)}`, isNum(gttLimit) ? `limit ${fmtPrice(gttLimit)}` : '', moved ? `at entry ${fmtPrice(entryStop.stop)}` : '',
+          force.trail ? `${force.trail.word} ${fmtPrice(force.trail.stop)} (not in force)` : ''].filter(Boolean).join(' · ') : 'no stop set', isNum(stop) ? undefined : 'act', !isNum(stop)),
       card('target', 'Target ₹', t[0] != null ? fmtPrice(t[0]) : DASH, t[0] != null ? `T1 (${brokerTargets.length ? 'broker GTT trigger' : 'MIA rule'})${t[1] != null ? ` · T2 ${fmtPrice(t[1])}` : ''}` : 'no MIA rule target'),
       card('pnl', 'P&L now', isNum(pnl) ? fmtRupees(pnl) : UNKNOWN_VALUE, `before charges${isNum(p.pnl_pct) ? ` · ${fmtPct(p.pnl_pct)}` : ''}`, stale ? undefined : tone(pnl), !isNum(pnl)),
       card('r', 'Trade R now', isNum(p.risk_now?.r_multiple_now) ? fmtTradeR(p.risk_now.r_multiple_now).replace(' trade R', '') : UNKNOWN_VALUE, isNum(p.risk_now?.r_multiple_now) ? 'from the stop at entry' : 'no stop recorded at entry', undefined, !isNum(p.risk_now?.r_multiple_now)),
@@ -129,8 +135,10 @@ export function priceLadder(p = {}, {open} = {}) {
   if (open && isNum(p.ltp)) rungs.push({key: 'now', label: 'Now', price: Number(p.ltp), kind: 'now', note: 'open now'});
   if (!open && isNum(p.exit_price)) rungs.push({key: 'exit', label: 'Exit', price: Number(p.exit_price), kind: 'now', note: 'you exited here'});
   if (entry != null) rungs.push({key: 'entry', label: 'Entry', price: entry, kind: 'entry', note: open ? 'your average price' : 'you entered here'});
-  const cur = open ? n(p.risk_now?.stop) : null;
-  if (cur != null) rungs.push({key: 'stop', label: 'Stop', price: cur, kind: 'stop', note: stopSourceWord(p.risk_now?.stop_source)});
+  const force = open ? stopForce.stopInForce(p) : null;   // T-2050: the stop in force; a tighter MIA trail is its own rung
+  const cur = force ? n(force.stop) : null;
+  if (cur != null) rungs.push({key: 'stop', label: 'Stop', price: cur, kind: 'stop', note: `in force · ${stopSourceWord(force.source)}`});
+  if (cur != null && force.trail) rungs.push({key: 'trail', label: force.trail.word, price: force.trail.stop, kind: 'stop', note: 'not the stop in force'});
   if (entryStop.stop != null && entryStop.stop !== cur) rungs.push({key: 'stop0', label: 'Stop at entry', price: entryStop.stop, kind: 'stop', note: '−1 trade R here'});
   if (rungs.length < 3) return null;
   rungs.sort((a, b) => b.price - a.price);

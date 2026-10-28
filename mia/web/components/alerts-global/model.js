@@ -88,7 +88,7 @@ export function bannerItems(effects, monitor, now) {
       // T-1115: alerts-fx sets a STOP_HIT's detail only after a trail ("Trailing stop reached: … · Trail history: …")
       ...(e.event === 'STOP_HIT' && e.detail ? {trail: e.detail} : {}),
       contract: str(e.tradingsymbol || row?.tradingsymbol || e.symbol), symbol: e.symbol,
-      stop: num(row?.current_stop ?? row?.stop), ltp: num(row?.ltp),
+      stop: num(row ? fx.rowStop(row) : null), ltp: num(row?.ltp),   // T-2050: the stop in force (alerts-fx rowStop)
       ...(timestampAge(t, now).title ? {ageTitle: timestampAge(t, now).title} : {}),
       ageS: Number.isFinite(t) ? clampAge(Math.round((now - t) / 1000)) : null,
     };

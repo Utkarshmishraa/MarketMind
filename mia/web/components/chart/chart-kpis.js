@@ -3,7 +3,8 @@
 // (unit-tested in tests/t1403-page-screens.test.js). Levels in rupees for the position's quantity; never an index price
 // beyond the chart's own series (index prices are in the Market & status panel). Read-only: nothing here is a signal.
 import {fmtPrice, fmtQty} from './model';
-import {kpiQty} from '@/lib/ui-core/money.js';   // T-1533: compact counts (79.8 L), the full number in help
+import {kpiQty} from '@/lib/ui-core/money.js';
+import stopForce from '@/lib/stop-in-force.js';   // T-2050: the one stop of an open leg   // T-1533: compact counts (79.8 L), the full number in help
 
 const finite = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const rupees = v => `${v < 0 ? '-' : '+'}₹${Math.abs(Math.round(v)).toLocaleString('en-IN')}`;
@@ -46,7 +47,12 @@ export function chartKpis({d, view, staleSeconds, loading = false}) {
   const t = view?.trade || null;
   const qty = finite(Number(t?.quantity)) || 0;
   const sign = t?.side === 'SELL' ? -1 : 1;
-  const stop = finite(t?.levels?.current_stop ?? (t?.levels?.status === 'AVAILABLE' ? t?.levels?.stop : null));
+  // T-2050 (26 Oct: this tile said ~107.3 while the Desk said 150.60 and Trades 120): the stop IN FORCE from the Tracker
+  // (level_sources.in_force / risk_now: your plan > your GTT > MIA rule); a tighter MIA trail is named in the help only.
+  const force = t ? stopForce.stopInForce(t) : null;
+  const stop = force && force.known ? finite(force.stop) : finite(t?.levels?.current_stop ?? (t?.levels?.status === 'AVAILABLE' ? t?.levels?.stop : null));
+  const stopWhat = force && force.known && force.text ? `Stop in force ${force.text}` : `Stop now ${fmtPrice(stop)}`;
+  const STOP_SOURCE = 'Tracker level_sources.in_force (your plan > your GTT > MIA rule) × quantity';
   const t1 = finite(Array.isArray(t?.levels?.targets) ? t.levels.targets[0] : null);
   const open = t && t.status === 'OPEN';
   const noTrade = !t ? 'no trade of yours on this symbol today' : !open ? 'your trade on this symbol is closed' : null;
@@ -59,10 +65,10 @@ export function chartKpis({d, view, staleSeconds, loading = false}) {
       state: AGE_STATE[age.tone] || 'info', help: `${help} ${age.text || ''} Change: ${CHANGE_BASIS_HELP}`.replace(/\s+/g, ' ').trim(),
       source: 'candles last · price stream · change from the session open', ...base},
     noTrade || stop === null || last === null
-      ? {id: 'stop', label: 'To your stop', value: null, reason: noTrade || (stop === null ? 'your trade has no stop recorded' : 'no price yet'), help: 'How far the price is above your stop, and the rupees it costs if it fills there', source: 'Tracker positions levels.current_stop × quantity'}
+      ? {id: 'stop', label: 'To your stop', value: null, reason: noTrade || (stop === null ? 'your trade has no stop recorded' : 'no price yet'), help: 'How far the price is above your stop, and the rupees it costs if it fills there', source: STOP_SOURCE}
       : {id: 'stop', label: 'To your stop', value: fmtPrice(Math.abs(last - stop)), unit: (last - stop) * sign >= 0 ? 'away' : 'past',
         change: rupees(-(last - stop) * sign * qty), changeValue: -1, changeKind: 'money', state: closed ? 'info' : (last - stop) * sign <= 0 ? 'crit' : 'info',
-        help: `Stop now ${fmtPrice(stop)}; rupees for ${fmtQty(qty)} at the stop`, source: 'Tracker positions levels.current_stop × quantity', ...base},
+        help: `${stopWhat}; rupees for ${fmtQty(qty)} at the stop`, source: STOP_SOURCE, ...base},
     noTrade || t1 === null || last === null
       ? {id: 't1', label: 'To Target 1', value: null, reason: noTrade || (t1 === null ? 'your trade has no Target 1 recorded' : 'no price yet'), help: 'How far Target 1 is, and the rupees there', source: 'Tracker positions levels.targets[0] × quantity'}
       : {id: 't1', label: 'To Target 1', value: fmtPrice(Math.abs(t1 - last)), unit: (t1 - last) * sign > 0 ? 'to go' : 'reached',
