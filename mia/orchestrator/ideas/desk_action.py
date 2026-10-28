@@ -1,0 +1,335 @@
+"""T-2111 / T-2112 (owner 28 Oct 2026, docs/reviews/2026-10-28-ui-rethink.md section A): the Desk's ONE take-or-watch
+rule. Every Desk queue row gets ``desk_action``:
+
+* TAKE  only when every check passes: the card is a live PENDING entry (not a test, paper-only, notice, watch or update
+        row), the backtest verdict is ELIGIBLE or its expectancy after costs is above zero, the time checks of the risk
+        gate pass (market session, last entry time, contract expiry), the live quote is liquid, the risk gate says PASS,
+        the entry is triggered (side-signed: a long at or above its entry, a short at or below it) and the price is not
+        already through the stop. A TAKE row carries ``why_take`` (the passing checks, short), ``risk_1_lot`` (the loss
+        at the stop for one lot, from the card's sizing) and ``ready_since`` (when it became TAKE: the first firing of
+        its READY_TO_TAKE alert in the one alert service).
+* WATCH everything else, with ``watch_reason``: the ONE blocking reason in plain words, first failing check in the
+        order above. Held-by-backtest ideas are WATCH rows with that reason, never hidden.
+
+T-2112: a WATCH row also carries ``paper``: the paper result "if bought at the trigger" (side-signed, per lot, from
+the live exit-side price, labelled PAPER, never mixed with real P&L) and the distance of the live price to the entry,
+stop and T1. Kinds whose result is not modelled say so.
+
+Segment-generic: the side comes from the card (``payload.side`` / ``payload.position``), so a short (option selling,
+futures short, cash short) is judged with the signs reversed. The live price is the side's own fill price (the ask to
+buy, the bid to sell) for an option or future, the last price for cash.
+
+Pure except ``ready_alerts`` / ``report_ready`` (the alert service read and the worker-pass report). Decision support
+only: nothing here approves, sizes or orders anything; the approve route keeps its own checks.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+
+from orchestrator.clock import ist_hhmm
+from orchestrator.ideas.series import IST
+from orchestrator.numeric import finite_number as _num
+
+
+TAKE, WATCH = "TAKE", "WATCH"
+READY_KIND, PRODUCER = "READY_TO_TAKE", "DESK_ACTION"
+WINDOW_CHECKS = ("market_session", "last_entry_time", "expiry")
+QUOTED_KINDS = ("OPTION", "FUTURE")   # judged on the live bid / ask of their contract
+MODELLED_KINDS = ("OPTION", "FUTURE", "EQUITY")
+LANES = ("items", "blocked", "hard_to_exit", "held", "notices", "watch")
+
+
+def rupees(value: float, signed: bool = False) -> str:
+    sign = ("+" if value > 0 else "−" if value < 0 else "") if signed else ("−" if value < 0 else "")
+    return f"{sign}₹{abs(round(value)):,.0f}"
+
+
+def _price(value: float) -> str:
+    return f"{value:,.2f}"
+
+
+def _hhmm(value) -> str | None:
+    """HH:MM IST of an ISO time (orchestrator.clock.ist_hhmm, the one formatter); None when it is not one."""
+    try:
+        return ist_hhmm(datetime.fromisoformat(str(value).replace("Z", "+00:00")))
+    except (TypeError, ValueError):
+        return None
+
+
+def _pay(item: dict) -> dict:
+    return item.get("payload") if isinstance(item.get("payload"), dict) else {}
+
+
+def kind_of(item: dict) -> str:
+    """OPTION / FUTURE / EQUITY / the card's own kind word (upper case); '' when the card names none."""
+    pay = _pay(item)
+    kind = str(pay.get("kind") or "").upper()
+    if kind.startswith("OPTION") or item.get("category") in ("OPTION_IDEA", "OPTION_SELL_IDEA"):
+        return "OPTION"
+    if item.get("category") == "STOCK_IDEA" or kind in ("STOCK", "EQUITY", "CASH"):
+        return "EQUITY"
+    return kind
+
+
+def sign_of(item: dict) -> int:
+    """+1 for a long (BUY), -1 for a short (SELL / SHORT / an option-selling marker): every distance is side-signed."""
+    pay = _pay(item)
+    short = (str(pay.get("position") or "").upper() == "SHORT" or item.get("category") == "OPTION_SELL_IDEA"
+             or str(pay.get("kind") or "").upper() == "OPTION_SELL" or str(pay.get("side") or "").upper() in ("SELL", "SHORT"))
+    return -1 if short else 1
+
+
+def _quote(item: dict) -> dict | None:
+    q = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else None
+    return q if q and q.get("verdict") in ("OK", "THIN") else None
+
+
+def live_prices(item: dict) -> tuple[float | None, float | None]:
+    """(entry-side price, exit-side price): what a new position would fill at now and what it would close at now.
+    Option / future: the ask and the bid (reversed for a short); cash: the last price for both."""
+    sign = sign_of(item)
+    if kind_of(item) in QUOTED_KINDS:
+        q = _quote(item) or {}
+        bid, ask, ltp = _num(q.get("bid")), _num(q.get("ask")), _num(q.get("ltp"))
+        buy, sell = (ask or ltp), (bid or ltp)
+        return (buy, sell) if sign > 0 else (sell, buy)
+    eq = item.get("equity_quote") if isinstance(item.get("equity_quote"), dict) else {}
+    ltp = _num(eq.get("ltp"))
+    return ltp, ltp
+
+
+def levels_of(item: dict) -> dict:
+    pay = _pay(item)
+    detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
+    contract = pay.get("contract") if isinstance(pay.get("contract"), dict) else {}
+    pos = lambda v: v if v is not None and v > 0 else None  # noqa: E731 - an unset level is stored as 0
+    targets = detail.get("targets") if isinstance(detail.get("targets"), list) else []
+    lot = _num(contract.get("lot_size")) if kind_of(item) in QUOTED_KINDS else 1.0
+    return {"entry": pos(_num(pay.get("price"))), "stop": pos(_num(detail.get("stop"))),
+            "t1": pos(_num(targets[0])) if targets else None, "lot": lot}
+
+
+def _check(item: dict, name: str) -> dict | None:
+    gate = item.get("risk_gate") if isinstance(item.get("risk_gate"), dict) else {}
+    return next((c for c in gate.get("checks") or [] if isinstance(c, dict) and c.get("name") == name), None)
+
+
+def backtest_figure(item: dict) -> tuple[bool, str]:
+    """(passes, words): ELIGIBLE or a positive expectancy after costs passes; a negative or missing figure blocks."""
+    pay = _pay(item)
+    hold = pay.get("backtest_hold") if isinstance(pay.get("backtest_hold"), dict) else None
+    verdict = pay.get("backtest_gate") if isinstance(pay.get("backtest_gate"), dict) else {}
+    figures = hold.get("figures") if hold and isinstance(hold.get("figures"), dict) else {}
+    exp = _num(figures.get("expectancy"))
+    if exp is None:
+        exp = _num((hold or {}).get("expectancy_after_costs"))
+    if exp is None:
+        exp = _num(verdict.get("expectancy"))
+    if hold is None and verdict.get("verdict") == "ELIGIBLE":
+        return True, "Backtest eligible" + (f" ({rupees(exp, True)}/lot)" if exp is not None else "")
+    if exp is not None and exp < 0:
+        return False, f"Backtest loses: {rupees(exp)}/lot after costs"
+    if hold is not None:
+        return False, f"Backtest held it: {hold.get('reason') or hold.get('code') or 'no reason recorded'}"
+    if exp is not None and exp > 0:
+        return True, f"Backtest {rupees(exp, True)}/lot after costs"
+    why = verdict.get("reason") or verdict.get("code") or "no backtest verdict on this card"
+    return False, f"Backtest unproven: {why}"
+
+
+def _liquidity(item: dict) -> tuple[bool, str]:
+    """(passes, words) for the card's live quote; cash is judged on its live price only."""
+    if kind_of(item) not in QUOTED_KINDS:
+        eq = item.get("equity_quote") if isinstance(item.get("equity_quote"), dict) else {}
+        return (True, "Live price") if _num(eq.get("ltp")) else (False, f"No live price: {eq.get('reason') or 'no quote'}")
+    q = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else None
+    if not q or q.get("verdict") == "NO_QUOTE":
+        why = "; ".join((q or {}).get("reasons") or []) or "no live quote on this card"
+        return False, f"No live quote: {why}"
+    spread, lim = _num(q.get("spread_pct")), q.get("limits") if isinstance(q.get("limits"), dict) else {}
+    if q.get("verdict") == "THIN":
+        max_spread, min_vol, min_oi = (_num(lim.get(k)) for k in ("max_spread_pct", "min_volume_lots", "min_oi_lots"))
+        if spread is not None and max_spread is not None and spread > max_spread:
+            return False, f"Spread too wide: {spread:g} % (max {max_spread:g} %)"
+        vol, oi = _num(q.get("volume_lots")), _num(q.get("oi_lots"))
+        if vol is not None and min_vol is not None and vol < min_vol:
+            return False, f"Too little volume: {vol:,.0f} lots (min {min_vol:,.0f})"
+        if oi is not None and min_oi is not None and oi < min_oi:
+            return False, f"Open interest too low: {oi:,.0f} lots (min {min_oi:,.0f})"
+        return False, f"Hard to exit: {'; '.join(q.get('reasons') or []) or 'thin quote'}"
+    return True, f"Liquid (spread {spread:g} %)" if spread is not None else "Liquid"
+
+
+def _window(item: dict) -> str | None:
+    """The blocking time check of the risk gate (it reads the one session owner, market_schedule), else None."""
+    for name in WINDOW_CHECKS:
+        c = _check(item, name)
+        if c and c.get("status") == "FAIL":
+            label = {"market_session": "Market closed", "last_entry_time": "Entry window closed",
+                     "expiry": "Contract expiring"}[name]
+            return f"{label}: {c.get('reason') or c.get('label') or name}"
+    return None
+
+
+def _gate(item: dict) -> str | None:
+    gate = item.get("risk_gate") if isinstance(item.get("risk_gate"), dict) else {}
+    verdict = gate.get("verdict")
+    if verdict == "PASS":
+        return None
+    if verdict == "BLOCK":
+        first = next(iter(gate.get("reasons") or []), None)
+        return f"Risk check fails: {first or 'see the case file'}"
+    if verdict == "UNAVAILABLE":
+        names = [c.get("label") or c.get("name") for c in gate.get("checks") or []
+                 if isinstance(c, dict) and c.get("status") == "UNAVAILABLE"]
+        return f"Risk checks could not run: {', '.join(n for n in names if n) or 'no live inputs'}"
+    return "Risk checks have not run on this card"
+
+
+def _trigger(item: dict, lv: dict) -> tuple[bool, str]:
+    """(passes, words): the entry reached and the stop not passed, side-signed, at the side's own live fill price."""
+    sign = sign_of(item)
+    entry, stop = lv["entry"], lv["stop"]
+    now_in, _ = live_prices(item)
+    if entry is None:
+        return False, "No entry level on this card"
+    if now_in is None:
+        return False, f"No live price: cannot confirm the entry {_price(entry)}"
+    if stop is not None and sign * (now_in - stop) <= 0:
+        return False, f"Price is through the stop {_price(stop)}: the setup failed"
+    if sign * (now_in - entry) < 0:
+        return False, f"Entry not triggered: wait for {_price(entry)}"
+    return True, f"Entry reached ({_price(now_in)} {'≥' if sign > 0 else '≤'} {_price(entry)})"
+
+
+def risk_1_lot(item: dict, lv: dict) -> dict | None:
+    """The loss at the stop for one lot: the card's sizing (costs and slippage in) else entry-to-stop x lot (before
+    costs). None when the card has neither."""
+    sizing = item.get("sizing") if isinstance(item.get("sizing"), dict) else {}
+    all_in, at_stop = _num(sizing.get("loss_per_lot_all_in")), _num(sizing.get("loss_per_lot_at_stop"))
+    if all_in is not None or at_stop is not None:
+        value = all_in if all_in is not None else at_stop
+        basis = "costs and slippage in" if all_in is not None else "before costs"
+    elif lv["entry"] is not None and lv["stop"] is not None and lv["lot"]:
+        value, basis = abs(lv["entry"] - lv["stop"]) * lv["lot"], "entry to stop, before costs"
+    else:
+        return None
+    unit = "1 lot" if kind_of(item) in QUOTED_KINDS else "1 share"
+    return {"rupees": round(abs(value), 2), "text": f"Risk {unit}: {rupees(abs(value))} ({basis})"}
+
+
+def paper_block(item: dict, lv: dict | None = None) -> str | None:
+    """T-2112: the paper result if entered at the trigger (side-signed, exit-side live price) and the distance of the
+    live price to the entry, stop and T1, as one line ("(paper)" is in it, so it is never read as real P&L; one string
+    keeps the T-566 view=desk budget). None when the card has no entry level."""
+    lv = lv or levels_of(item)
+    kind, sign, entry = kind_of(item), sign_of(item), lv["entry"]
+    if entry is None:
+        return None
+    if kind not in MODELLED_KINDS:
+        return f"Paper result not modelled for {kind.lower() or 'this kind'} (paper)"
+    now_in, now_out = live_prices(item)
+    ref = now_in if now_in is not None else now_out
+    if ref is None:
+        return "Paper result unknown: no live price (paper)"
+    unit = "lot" if kind in QUOTED_KINDS else "share"
+    verb = "bought" if sign > 0 else "sold"
+
+    def away(level):
+        return None if level is None else round(sign * (level - ref) / ref * 100, 2)
+    dist = {"entry": away(entry), "stop": None if lv["stop"] is None else round(sign * (ref - lv["stop"]) / ref * 100, 2),
+            "t1": away(lv["t1"])}
+    parts = [f"{k.upper() if k == 't1' else k} {abs(v):.1f} % {'away' if v > 0 else 'passed'}"
+             for k, v in dist.items() if v is not None]
+    triggered = sign * (ref - entry) >= 0
+    per_lot = None
+    if triggered and now_out is not None and lv["lot"]:
+        per_lot = round(sign * (now_out - entry) * lv["lot"], 2)
+        head = f"If {verb} at the trigger: {rupees(per_lot, True)} / {unit} (paper)"
+    elif triggered:
+        head = f"If {verb} at the trigger: result unknown (lot size or exit price missing) (paper)"
+    else:
+        head = "Not triggered yet (paper)"
+    return " · ".join([head, *parts])
+
+
+def verdict(item: dict, lane: str) -> dict:
+    """{desk_action, watch_reason | why_take, risk_1_lot} for one queue row in ``lane`` (a monitor queue lane)."""
+    from orchestrator.ideas import paper_only
+    pay, lv = _pay(item), levels_of(item)
+    status = str(item.get("status") or "").upper()
+
+    def watch(reason: str) -> dict:
+        return {"desk_action": WATCH, "watch_reason": reason}
+    if item.get("test"):
+        return watch("Test data: never a trade")
+    if paper_only.applies(item):
+        return watch(paper_only.REASON)
+    if lane == "watch":
+        return watch("Plan levels only: no entry yet")
+    if lane == "notices":
+        level = _num((pay.get("detail") or {}).get("level")) if isinstance(pay.get("detail"), dict) else None
+        return watch(f"Entry not set yet: approaching its trigger{f' {_price(level)}' if level else ''}")
+    if isinstance(item.get("already_approved"), dict):
+        at = _hhmm(item["already_approved"].get("approved_at"))
+        return watch(f"Already approved{f' at {at}' if at else ''}: this is its update, not a second trade")
+    passes, bt_words = backtest_figure(item)
+    if lane == "held" or status == "HELD_BACKTEST" or not passes:
+        return watch(bt_words)
+    if status != "PENDING_APPROVAL":
+        return watch(f"Status {status.lower().replace('_', ' ') or 'unknown'}: not open")
+    if item.get("held_window_passed"):
+        return watch(str(item["held_window_passed"]))
+    if (why := _window(item)) is not None:
+        return watch(why)
+    liquid, liq_words = _liquidity(item)
+    if not liquid:
+        return watch(liq_words)
+    if (why := _gate(item)) is not None:
+        return watch(why)
+    triggered, trig_words = _trigger(item, lv)
+    if not triggered:
+        return watch(trig_words)
+    out = {"desk_action": TAKE, "why_take": " · ".join([bt_words, "Risk checks pass", liq_words, trig_words,
+                                                         "Inside the entry window"])}
+    risk = risk_1_lot(item, lv)
+    if risk is not None:
+        out["risk_1_lot"] = risk
+    return out
+
+
+def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None) -> list[dict]:
+    """Stamp every queue row of ``lanes`` in place (desk_action and its fields; a WATCH row its paper block; a TAKE row
+    its ready_since / ready_alert_key from ``ready`` {idea_id: {at, alert_key}}). Returns the TAKE rows."""
+    takes = []
+    for lane in LANES:
+        for item in lanes.get(lane) or []:
+            if not isinstance(item, dict):
+                continue
+            for key in ("desk_action", "watch_reason", "why_take", "risk_1_lot", "ready_since", "ready_alert_key", "paper"):
+                item.pop(key, None)
+            item.update(verdict(item, lane))
+            if item["desk_action"] == TAKE:
+                hit = (ready or {}).get(str(_pay(item).get("idea_id") or ""))
+                item["ready_since"] = hit["at"] if hit else None
+                item["ready_alert_key"] = hit["alert_key"] if hit else None
+                takes.append(item)
+            elif (paper := paper_block(item)) is not None:
+                item["paper"] = paper
+    return takes
+
+
+def fact_of(item: dict, now: datetime):
+    """The one alert service fact of a TAKE row: READY_TO_TAKE, one per idea and IST session (its producer_ref is per
+    idea and session, so a repeat report is a DUPLICATE and the transition sounds once)."""
+    from orchestrator.alerts.model import Fact
+    pay = _pay(item)
+    contract = pay.get("contract") if isinstance(pay.get("contract"), dict) else {}
+    idea_id = str(pay.get("idea_id"))
+    session = now.astimezone(IST).date().isoformat()
+    name = contract.get("tradingsymbol") or pay.get("symbol") or item.get("symbol")
+    return Fact(kind=READY_KIND, subject=f"idea:{idea_id}", severity="action", producer=PRODUCER,
+                producer_ref=f"ready:{idea_id}:{session}", at=now, symbol=pay.get("symbol") or item.get("symbol"),
+                title=f"Ready to take: {name}", category=item.get("category"), idea_id=idea_id,
+                tradingsymbol=contract.get("tradingsymbol"), detail={"why_take": item.get("why_take"),
+                                                                      "event_id": item.get("event_id")})

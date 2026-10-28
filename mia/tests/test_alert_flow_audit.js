@@ -33,11 +33,11 @@ test('an APPROACHING notice is shown as a notice, never as DECIDE with an Approv
 });
 
 test('the notice rule follows the server even without the limits list, and a real entry is still DECIDE', () => {
-  const s = src([item('A2', 'APPROACHING'), item('N1', 'IDEA', {risk_gate: {verdict: 'PASS', checks: []}})]);
+  const s = src([item('A2', 'APPROACHING'), item('N1', 'IDEA', {risk_gate: {verdict: 'PASS', checks: []}, desk_action: 'TAKE'})]);
   s.limits = {idea_gate: {mode: 'enforce'}};   // older payload: no not_approvable_events -> APPROACHING by default
   const desk = M.buildDesk(s, {now: NOW});
   assert.equal(desk.byKey.get('q:A2').approvable, false);
-  assert.equal(desk.byKey.get('q:N1').chip.text, 'DECIDE');
+  assert.equal(desk.byKey.get('q:N1').chip.text, 'READY TO TAKE');   // T-2111: the server's TAKE verdict
   assert.equal(desk.byKey.get('q:N1').approvable, true);
 });
 

@@ -916,6 +916,35 @@ def report_plan_exit_overdue_in(conn: sqlite3.Connection, link: dict, plan_end: 
     return report_in(conn, fact, now, bus, cfg)
 
 
+READY_TO_TAKE = "READY_TO_TAKE"   # T-2111: orchestrator/ideas/desk_action.py (its producer DESK_ACTION)
+
+
+def ready_alerts(conn: sqlite3.Connection, session: str) -> dict[str, dict]:
+    """T-2111: {idea_id: {at, alert_key}} of the session's READY_TO_TAKE alerts (when each idea first became TAKE on
+    the Desk). Read only, so the GET build can show "Ready since" without writing."""
+    rows = _dicts(conn.execute("SELECT idea_id, first_fired_at, alert_id, fire_no FROM alerts WHERE kind=? AND session=?",
+                               (READY_TO_TAKE, session)))
+    return {str(r["idea_id"]): {"at": r["first_fired_at"], "alert_key": alert_key(r["alert_id"], r["fire_no"])}
+            for r in rows if r.get("idea_id")}
+
+
+def report_ready_in(conn: sqlite3.Connection, takes: list[dict], now: datetime | None = None, bus=None) -> dict:
+    """T-2111 worker pass: one READY_TO_TAKE ACTION alert per idea and IST session when its Desk row becomes TAKE
+    (desk_action.fact_of: the producer ref is per idea and session, so a repeat report is a DUPLICATE and the
+    transition sounds once). A row that later drops back to WATCH does not resolve it: the alert says when the idea
+    first qualified, until its TTL. Returns decision counts."""
+    from orchestrator.ideas.desk_action import fact_of
+    now = now or _now()
+    cfg = load_config()
+    counts: dict[str, int] = {}
+    for item in takes:
+        if not (item.get("payload") or {}).get("idea_id") or item.get("test"):
+            continue
+        out = report_in(conn, fact_of(item, now), now, bus, cfg)
+        counts[out["decision"]] = counts.get(out["decision"], 0) + 1
+    return counts
+
+
 def derived_view(conn: sqlite3.Connection, active: list[dict] | None, now: datetime | None = None) -> list[dict]:
     """GET path: the Desk-check alerts that hold now, with the ids, acknowledgement and cooldown the service gives
     them (nothing written)."""
@@ -932,5 +961,5 @@ def derived_view(conn: sqlite3.Connection, active: list[dict] | None, now: datet
 
 
 __all__ = ["report_in", "not_alert_in", "expire_due", "record_ack", "dismiss", "resolve_position_closed", "ack_state", "ack_rows_for", "read", "by_refs",
-           "preview", "report_derived_in", "report_monitoring_in", "report_plan_exit_overdue_in", "derived_view", "resolve_keys", "is_critical_alert", "view", "get",
+           "preview", "report_derived_in", "report_monitoring_in", "report_plan_exit_overdue_in", "report_ready_in", "ready_alerts", "derived_view", "resolve_keys", "is_critical_alert", "view", "get",
            "DUPLICATE", "FIRE", "REFIRE", "ESCALATE", "REFRESH", "SUPPRESS", "RESOLVE", "NOOP"]
