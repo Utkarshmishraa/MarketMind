@@ -1442,8 +1442,6 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         event_id = event.get("event_id")
         if not isinstance(event_id, str) or not event_id.strip():
             raise HTTPException(422, "A stable event_id is required")
-        if event.get("mode") == "SHADOW":
-            return {"status": "skipped", "reason": "SHADOW mode events are not notifications"}
         title, message = trade_event_text(event)
         try:
             item = await asyncio.to_thread(lambda: live.inbox.accept(   # T-564: SQLite write off the loop
@@ -1628,7 +1626,6 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 stop=idea["stop"],
                 targets=idea["targets"],
                 triggered_at=idea["entry_at"],
-                mode="ALERT",
                 instrument_token=int(token),
                 score=idea.get("score"),
                 reasons=idea.get("reasons") or [],
@@ -1659,7 +1656,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                   "limits_enforcement": "ADVISORY", "guardrails_enabled": on,
                   "min_risk_reward": (risk.get("entry") or {}).get("min_risk_reward"),
                   "rr_basis": (risk.get("entry") or {}).get("rr_basis") or "t1",
-                  "mode": risk.get("mode"), "idea_gate": risk.get("idea_gate"), "config_version": risk_version,
+                  "idea_gate": risk.get("idea_gate"), "config_version": risk_version,   # T-2134: no trading mode
                   # 8 Oct 2026: advisory facts on the desk (D-006, never a gate): trades/day and the last entry time
                   "max_trades_per_day": guard.get("trades_per_day") if on else None,
                   "last_entry_time": (risk.get("entry") or {}).get("last_new_entry_time_ist")}
