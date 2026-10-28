@@ -7081,7 +7081,7 @@ code_constants:
      meaning: "ATR length (Wilder's 14, a convention)"}
   - {file: mia/orchestrator/aiad_validation.py, class: OPERATIONS, names: ["COOLDOWN_SECONDS", "DEADLINE_SECONDS", "IDEA_FRESHNESS_SLACK_SECONDS", "MAX_PENDING"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/orchestrator/alert_acks.py, class: OPERATIONS, names: ["DEFAULT_LOOKBACK_HOURS", "DEFAULT_SNOOZE_MINUTES", "MAX_DISMISS", "MAX_FIELD"],
+  - {file: mia/orchestrator/alert_acks.py, class: OPERATIONS, names: ["ACK_WINDOW_MAX_DAYS", "ACK_WINDOW_SESSIONS", "DEFAULT_LOOKBACK_HOURS", "DEFAULT_SNOOZE_MINUTES", "MAX_DISMISS", "MAX_FIELD"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/budget_report.py, class: OPERATIONS, names: ["EXIT_CONFIG_ERROR", "MIN_PATH_READS", "TOP_PATHS"],
      reason: "process exit code and report sizes (minimum reads per path, paths listed): plumbing with no trading value"}

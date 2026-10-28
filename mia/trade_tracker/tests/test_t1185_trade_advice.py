@@ -34,7 +34,7 @@ def test_migration_3_copies_the_advice_of_every_payload_and_leaves_the_payload_a
     with sqlite3.connect(path) as conn:
         conn.execute("INSERT INTO personal_positions VALUES ('P1', 'NFO|X|NRML', 'CLOSED', NULL, "
                      "'2026-10-20T04:00:00+00:00', '2026-10-20T06:00:00+00:00', '2026-10-20T06:00:00+00:00', ?)", (raw,))
-    assert ensure_personal_schema(path).applied == [3, 4]
+    assert ensure_personal_schema(path).applied == [3, 4, 5]   # 4-5: indexes (T-2125, T-2130)
     rows = _advice_rows(path)
     assert [(r[0], r[1], r[2]) for r in rows] == [("P1", 1, trade_advice.MIGRATED)]
     assert json.loads(rows[0][3]) == trade_advice.advice_of(payload)

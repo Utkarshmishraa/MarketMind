@@ -6,6 +6,8 @@ acknowledgement hides nothing from the feed, approves nothing, sends nothing and
 * The same on the phone and the desktop and across a reload: the dashboard reads GET /alerts/acks.
 * A CRITICAL alert (stop hit / exit / daily limit on a held position: alerts.yaml tiers.critical.events) can be
   acknowledged but never snoozed; the server refuses it even if a client mislabels the tier.
+* T-2130: the list without keys (GET /alerts/acks) holds the last two sessions' acks (``ack_window_start``) and every ack
+  of an alert that is still open; it used to return every row ever written.
 * T-366 (audit X4a): an ACKNOWLEDGEMENT never expires: the state of an alert key is looked up by key with no age limit
   (the old 36-hour window let a Friday acknowledgement lapse so the alert re-escalated on Monday). ``ALERT_ACK_LOOKBACK_HOURS``
   now bounds only the optional ``events`` listing and snoozes.
@@ -60,6 +62,33 @@ def session_end_at(now: datetime) -> datetime | None:
     window = schedule.trading_window(day)
     end = schedule.at(day, window[1]) if window else None
     return end.astimezone(timezone.utc) if end is not None and end > now else None
+
+
+ACK_WINDOW_SESSIONS = 2   # T-2130: the unkeyed list holds the acks of the last started session and the one before
+ACK_WINDOW_MAX_DAYS = 14  # how far back the window looks for those sessions (a long holiday spell, an unverified year)
+
+
+def ack_window_start(now: datetime) -> datetime:
+    """T-2130: where the unkeyed ack list starts: 00:00 IST of the trading day before the last session that has opened
+    (market_schedule). A Friday acknowledgement is still listed all of Monday; an older one is listed while its alert is
+    still open (``AlertAcks.current``) and is always found by key. A day the schedule cannot verify does not count as a
+    session, so the window only grows (never more than ACK_WINDOW_MAX_DAYS)."""
+    import market_schedule
+    schedule = market_schedule.load()
+    today = now.astimezone(market_schedule.IST).date()
+    found: list = []
+    for back in range(ACK_WINDOW_MAX_DAYS + 1):
+        day = today - timedelta(days=back)
+        if schedule.is_trading_day(day) is not True:
+            continue
+        window = schedule.trading_window(day)
+        opened = schedule.at(day, window[0]) if window else None
+        if opened is not None and opened <= now:
+            found.append(day)
+            if len(found) == ACK_WINDOW_SESSIONS:
+                break
+    first = found[-1] if len(found) == ACK_WINDOW_SESSIONS else today - timedelta(days=ACK_WINDOW_MAX_DAYS)
+    return datetime(first.year, first.month, first.day, tzinfo=market_schedule.IST).astimezone(timezone.utc)
 
 
 def lookback_hours() -> int:
@@ -117,6 +146,8 @@ class AlertAcks:
                 by TEXT NOT NULL DEFAULT 'operator',
                 source TEXT NOT NULL DEFAULT 'dashboard')""")
             c.execute("CREATE INDEX IF NOT EXISTS idx_alert_acks_key ON alert_acks(alert_key, id)")
+            # T-2130: the unkeyed list reads a time window (ack_window_start / the snooze lookback), not the whole table
+            c.execute("CREATE INDEX IF NOT EXISTS idx_alert_acks_at ON alert_acks(acked_at)")
         self._ready = True
 
     def is_critical(self, kind: str, tier: str | None) -> bool:
@@ -203,8 +234,19 @@ class AlertAcks:
                 rows = alert_service.ack_rows_for(c, wanted)
                 names = alert_service.key_names(c, wanted)
                 listed = [{**r, "alert_key": k} for k in wanted for r in rows if r["alert_key"] in names[k]]
-            else:        # acknowledgements never expire; only snoozes are bounded by the lookback
-                rows = [dict(r) for r in c.execute("SELECT * FROM alert_acks WHERE action='ACK' OR acked_at >= ? ORDER BY id", (since,))]
+            else:
+                # T-2130: this read returned every acknowledgement ever written (the table). It now holds the window
+                # (acks since ack_window_start, snoozes since the lookback) plus every ack of the alerts still open,
+                # however old, so an open alert's acknowledgement never lapses (T-366); by key stays unbounded.
+                start = min(ack_window_start(now), now - timedelta(hours=lookback_hours())).isoformat()
+                # no ORDER BY in SQL (sorted by id below): with it the planner walks the whole table in id order
+                rows = [dict(r) for r in c.execute("SELECT * FROM alert_acks WHERE acked_at >= ? AND (action='ACK' OR"
+                                                   " acked_at >= ?)", (start, since))]
+                open_ids = [a["alert_id"] for a in alert_service.read(c, open_only=True, now=now, limit=5000)]
+                seen = {r["id"] for r in rows}
+                rows += [r for r in alert_service.ack_rows_for(c, open_ids) if r["id"] not in seen
+                         and (r["action"] == "ACK" or r["acked_at"] >= since)] if open_ids else []
+                rows.sort(key=lambda r: r["id"])
                 # T-911: an acknowledgement stored under another key of the same alert (an old per-event key, or the
                 # first firing's id) is also listed under the alert's current key, the one the desk and alerts-fx use
                 mapped = alert_service.resolve_keys(c, {r["alert_key"] for r in rows}) if rows else {}

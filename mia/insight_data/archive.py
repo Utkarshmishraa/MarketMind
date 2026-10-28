@@ -51,7 +51,7 @@ from file_integrity import sha256_file
 
 import market_schedule
 from insight_data.options import IST
-from insight_data.snapshots import SnapshotStore
+from insight_data.snapshots import SnapshotStore, day_range
 
 log = logging.getLogger(__name__)
 FORMAT = "mia-insight-archive/1"
@@ -195,13 +195,13 @@ def prune_blocker(store: SnapshotStore, day: str, root: Path | None = None) -> s
 
 # ── export ───────────────────────────────────────────────────────────────────
 def _export_snapshots(store: SnapshotStore, day: str, out: Path) -> tuple[dict, dict]:
-    like = f"{day}%"
+    bounds = day_range(day)   # T-2130: a range on the indexed captured_at, never LIKE 'day%' (a full scan)
     files = {}
     with store.connect() as conn:
         cols = ("id", "captured_at", "quote_time", "symbol", "expiry", "source", "spot", "atm", "pcr", "pcr_atm_5",
                 "max_pain", "total_ce_oi", "total_pe_oi")
-        cur = conn.execute(f"SELECT {', '.join(cols)} FROM chain_snapshots WHERE captured_at LIKE ? "
-                           "ORDER BY captured_at, symbol", (like,))
+        cur = conn.execute(f"SELECT {', '.join(cols)} FROM chain_snapshots WHERE captured_at >= ? "
+                           "AND captured_at < ? ORDER BY captured_at, symbol", bounds)
         files["chain_snapshots"] = _write_jsonl_gz(
             out / "chain_snapshots.jsonl.gz",
             ({("snapshot_id" if k == "id" else k): v for k, v in zip(cols, row)} for row in cur))
@@ -210,12 +210,12 @@ def _export_snapshots(store: SnapshotStore, day: str, out: Path) -> tuple[dict, 
         cur = conn.execute("SELECT r.snapshot_id, s.symbol, s.captured_at, r.strike, r.side, r.ltp, r.bid, r.ask, "
                            "r.oi, r.oi_change, r.volume, r.iv, r.tradingsymbol, r.instrument_token, "
                            "r.quote_time, r.iv_source FROM chain_rows r JOIN chain_snapshots s "
-                           "ON s.id = r.snapshot_id WHERE s.captured_at LIKE ? "
-                           "ORDER BY s.captured_at, s.symbol, r.strike, r.side", (like,))
+                           "ON s.id = r.snapshot_id WHERE s.captured_at >= ? AND s.captured_at < ? "
+                           "ORDER BY s.captured_at, s.symbol, r.strike, r.side", bounds)
         files["chain_rows"] = _write_jsonl_gz(out / "chain_rows.jsonl.gz", (dict(zip(rcols, row)) for row in cur))
         icols = ("captured_at", "symbol", "last", "change", "percent_change", "source")
-        cur = conn.execute(f"SELECT {', '.join(icols)} FROM index_snapshots WHERE captured_at LIKE ? "
-                           "ORDER BY captured_at, symbol", (like,))
+        cur = conn.execute(f"SELECT {', '.join(icols)} FROM index_snapshots WHERE captured_at >= ? "
+                           "AND captured_at < ? ORDER BY captured_at, symbol", bounds)
         files["index_snapshots"] = _write_jsonl_gz(out / "index_snapshots.jsonl.gz", (dict(zip(icols, row)) for row in cur))
     return files, store.day_counts(day)
 
