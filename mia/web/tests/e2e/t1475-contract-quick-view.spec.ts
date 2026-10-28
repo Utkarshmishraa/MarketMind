@@ -1,6 +1,6 @@
 import {test, expect, type Page} from './support/test';
 import {mockInsightContext} from './support/config-context';
-import {mockShell} from './support/shell-fixtures';
+import {mockShell, openAlerts} from './support/shell-fixtures';
 import {NOW, OPEN_A, OPEN_B, POSITIONS, mockTrades} from './support/trades-fixtures';
 import * as F from '../market-insight-fixtures.js';
 
@@ -137,6 +137,7 @@ test('T-1475 Alert box: the alerted contract opens its quick view (your leg foun
   await mockTrades(page, {positions: {...POSITIONS, items: [leg]}});
   await mockQuickReads(page, '2026-10-23', '12:00');
   await page.goto('/personal-trades');
+  await openAlerts(page);   // T-2116: the alerts rail is closed on load; the header's alert icon opens it
   const link = page.getByTestId('shell-rail').getByTestId('alert-quick-view').filter({hasText: 'AXISBANK25NOV1200PE'}).first();
   await expect(link).toHaveText('AXISBANK25NOV1200PE', {timeout: 40_000});
   await link.click();

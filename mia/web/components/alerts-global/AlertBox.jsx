@@ -6,10 +6,12 @@
 // through the shell hook; never offered on a read-only session). Nothing here approves, orders or changes a trade.
 // T-2037: a non-critical alert can be snoozed (5 / 15 min, or to the session close) and dismissed (kept in history; it
 // stays quiet until something new happens); each section has "Clear all". A critical alert on a position is Seen only.
-// Phone (< 780 px, read-only): a bottom bar "ALERTS n · Open n · risk" that opens the list as a sheet.
+// T-2116 (owner 29 Oct): the box lives in the shell's alerts rail, closed until the header's alert icon opens it; the box
+// reports its count, critical count, newest critical and the one-shot announcement up (onSummary) so the icon, the critical
+// notice and the screen-reader announcement work while the rail is closed. The phone's bottom bar and sheet are retired.
 import Link from 'next/link';
 import {timestampAge} from '@/lib/ist-format';
-import {lazy, memo, Suspense, useCallback, useMemo, useRef, useState} from 'react';
+import {lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {sameData} from '@/lib/ui-core/same-data.js';
 import {alertBox, checkedView} from './alert-box';
 import {ACKED_KEY, activeSnoozes, alertsPollMs, canAcknowledge, canDismiss, canSnooze, clearAllPlan, readDaySet,
@@ -126,12 +128,11 @@ export const AlertRow = memo(ItemView, (a, b) => a.readOnly === b.readOnly && a.
   && a.onDismiss === b.onDismiss && choiceText(a.choices) === choiceText(b.choices) && sameData(a.item, b.item)
   && (a.now === b.now || ageText(a.item, a.now) === ageText(b.item, b.now)));
 
-export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = null, soundBlocked = false, announce = '', sounds = [], risk = null, help = null}) {
+export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = null, soundBlocked = false, announce = '', sounds = [], help = null, onSummary = null}) {
   const feed = useMonitorFeed();
   const now = useNow();
   const [version, setVersion] = useState(0);
   const [fold, setFold] = useState({seen: false, info: false, snoozed: false});
-  const [sheet, setSheet] = useState(false);
   const firstSeen = useRef(new Map());
   const box = useMemo(() => {
     if (now === null) return null;
@@ -151,15 +152,14 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
   const n = box?.needYou ?? 0;
   const todaysSounds = sounds.filter(sound => fx.istDayOf(sound.at) === fx.istDayOf(now));
   const lastSound = todaysSounds[0] && now - todaysSounds[0].at < 60_000 ? todaysSounds[0] : null;
-  // T-1474: the phone bar is quiet (info) at 0 alerts, watch while alerts need you, act only with a critical one
-  const barUrgency = box?.critical ? 'act' : n ? 'watch' : 'info';
+  const crit = box?.critical ?? 0, state = box?.state || 'loading';
+  const top = box?.items.find((item) => item.tier === 'crit') || null;
+  const topKey = top ? `${top.id}|${top.word}|${top.contract || ''}|${top.line || ''}` : '';
+  useEffect(() => {
+    onSummary?.({open: n, critical: crit, state, announce, top: top ? {id: top.id, word: top.word, contract: top.contract || '', line: top.line || ''} : null});
+  }, [n, crit, state, announce, topKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <aside id="shell-alerts" tabIndex={-1} className={styles.box} aria-label="Alerts" data-testid="alert-box" data-state={box?.state || 'loading'} data-sheet={sheet ? 'open' : 'closed'}>
-      {/* the live region changes only when a NEW critical alert arrives (never on a route change) */}
-      <div className={styles.sr} data-testid="global-alert-announcer" role="alert" aria-live="assertive">{announce}</div>
-      <button type="button" className={`${styles.phoneBar} ui-plain`} aria-expanded={sheet} onClick={() => setSheet((x) => !x)} data-testid="alert-bar" data-urgency={barUrgency}>
-        <b>ALERTS {n}</b>{risk?.text ? <span>{risk.text}</span> : null}<span aria-hidden="true">{sheet ? '▾' : '▴'}</span>
-      </button>
+    <aside id="shell-alerts" tabIndex={-1} className={styles.box} aria-label="Alerts" data-testid="alert-box" data-state={state}>
       <div className={styles.head}>
         <strong>ALERTS</strong>
         {/* the count keeps its place when it is 0 (hidden), so the line never shifts when an alert arrives */}

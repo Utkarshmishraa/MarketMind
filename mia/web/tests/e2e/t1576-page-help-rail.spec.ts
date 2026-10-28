@@ -1,5 +1,5 @@
 import {test, expect} from './support/test';
-import {SHELL_NOW, mockShell} from './support/shell-fixtures';
+import {SHELL_NOW, mockShell, openAlerts} from './support/shell-fixtures';
 
 // T-1576 (lead decision 24 Oct, last web gate failure: t595 Holdings at 1673 had a 13.6 % empty band). The page's
 // explanation was a floating "?" over the bottom-right of every page, and every template page reserved 56 px of empty
@@ -13,6 +13,7 @@ for (const path of ['/portfolio', '/dashboard', '/backtesting']) {
     await mockShell(page);
     await page.setViewportSize({width: 1366, height: 768});
     await page.goto(path);
+    await openAlerts(page);   // T-2116: the alerts rail is closed on load; the header's alert icon opens it
     const box = page.getByTestId('alert-box');
     const help = box.getByRole('button', {name: 'About this page'});
     await expect(help).toBeVisible({timeout: 30_000});

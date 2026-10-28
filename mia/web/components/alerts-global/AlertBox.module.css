@@ -1,7 +1,5 @@
 /* T-1399: the one Alert box (T-1361 section 1.3) on the generated layout tokens (app/ui-tokens.css). */
 .box { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--panel); color: var(--text); font-family: var(--font-sans); }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.phoneBar { display: none; }
 .head { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .head strong { font-size: var(--f14); letter-spacing: .04em; }
 .count[data-zero='true'] { visibility: hidden; }
@@ -52,10 +50,3 @@
 @keyframes flash { 50% { background: var(--panel2); } }
 @media (prefers-reduced-motion: reduce) { .item[data-tier='crit'] { animation: none; } }
 
-/* phone (layout.json bp.phone.maxWidth = 779): a bottom bar that opens the list as a sheet */
-@media (max-width: 779px) {
-  .phoneBar { display: flex; align-items: center; justify-content: center; gap: 10px; flex: none; height: 48px; border: 0; border-top: 1px solid var(--uL);
-    background: var(--uBg); color: var(--u); font: inherit; font-weight: 700; width: 100%; cursor: pointer; }
-  .box[data-sheet='closed'] > :not(.phoneBar):not(.sr) { display: none; }
-  .box[data-sheet='open'] { position: fixed; inset: 20% 0 0 0; z-index: 90; border-top: 1px solid var(--lineStrong); }
-}

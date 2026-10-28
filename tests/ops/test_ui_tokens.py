@@ -62,6 +62,9 @@ def test_layout_values_the_spec_relies_on():
     layout = json.loads((CONFIG / "layout.json").read_text(encoding="utf-8"))
     tokens = json.loads((CONFIG / "tokens.json").read_text(encoding="utf-8"))
     assert sorted(tokens["type"].values()) == [12, 14, 16, 20]   # the one type scale
+    # T-2157 (owner 29 Oct: "UI looks bigger on phones"): every type size has a smaller phone end, written as one clamp()
+    assert set(tokens["typePhone"]) == set(tokens["type"])
+    assert all(tokens["typePhone"][k] < v for k, v in tokens["type"].items())
     bp = layout["bp"]
     assert {"1366", "1920", "phone"} <= set(bp)
     for key in (k for k in bp if k.isdigit()):
@@ -69,6 +72,8 @@ def test_layout_values_the_spec_relies_on():
         assert bp[key]["kpis"] <= layout["kpiMax"], key
     assert layout["rows"] >= 1 and layout["maxCards"] >= 1
     css = _vars(_text(ui_tokens.WEB_CSS), ":root")
+    assert css["f14"] == "clamp(13px, calc(13px + 1 * (100vw - 384px) / 982), 14px)"
+    assert css["body-fs"].startswith("clamp(13.5px,") and css["body-fs"].endswith(", 15px)")
     assert css["top-h"] == f"{layout['topH']}px" and css["grid-rows"] == str(layout["rows"])
     assert css["rail-w"] == f"{bp['1366']['box']}px" and css["kpis"] == str(bp["1366"]["kpis"])
     assert f"@media (max-width: {bp['phone']['maxWidth']}px)" in _text(ui_tokens.WEB_CSS)
@@ -78,10 +83,13 @@ def test_layout_values_the_spec_relies_on():
     # owner 22 Oct 19:05: the IST clock stays in the header (right end with Refresh and the ? menu holding Help, Learn,
     # Density and version from the old footer); the Market panel has no second clock
     header = layout["header"]
-    assert header["end"] == ["clock", "refresh", "help"]
+    assert header["end"] == ["clock", "refresh", "alerts", "help"]   # T-2116: the alert icon opens the closed rail
     assert {"help", "learn", "density", "version"} <= set(header["helpMenu"])
     assert header["clock"]["timeZone"] == "Asia/Kolkata" and css["header-gap"] == f"{header['gap']}px"
     assert "clock" not in layout["marketPanel"]["slots"]
+    # T-2116 (owner 29 Oct): the alerts rail never opens on load; the market strip is one thin row under the header
+    assert layout["alertsRail"]["openOnLoad"] is False
+    assert css["strip-h"] == f"{layout['stripH']}px" and "mktH" not in layout
 
 
 def test_layout_module_carries_the_layout_config():

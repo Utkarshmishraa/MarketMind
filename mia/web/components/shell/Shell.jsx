@@ -1,15 +1,18 @@
 'use client';
 // The one app shell (T-394, T-1198; T-1399 = T-1394 section 2, owner froze it 22 Oct ~20:50), rendered by app/layout.jsx
-// on every page. One layout: a top-h header over the page content (content width only), and a full-height right rail
-// with the Market & status panel on top (session, SHADOW, Kite, data age, open risk, the index prices: always visible)
-// and the one Alert box under it (its foot: "Checked HH:MM" and the page's "About this page"). No footer: every footer item has a home (owner 22 Oct 19:05): the status pills are in
-// the Market panel; the clock, Refresh + refreshed time, Help, Tour, Learn, Density and version are at the header's right
-// end and in its ? menu; the Other pages links are page tabs (Trades > Holdings, Backtest > Paper, System > AI / Dev
-// board). Also here: the page name rule, keyboard (skip link, `g` shortcuts, ? help), the UI preferences (density,
-// trusted location). The phone (< 780 px) shows the index ticker under the header and the Alert box as a bottom bar.
+// on every page. One layout (T-2116, owner 29 Oct): the top-h header, the thin Market & status strip directly under it
+// (session, SHADOW, Kite, data age, open risk and the index prices: always visible, every width), then the page at the
+// full width. The right alerts rail (the one Alert box; its foot: "Checked HH:MM" and the page's "About this page") is
+// CLOSED on load on every page and width and opens over the page only from the header's alert icon (count of open
+// alerts, critical highlighted); the icon again, Esc, a click outside or a page change close it (lib/ui-core/rail.js).
+// It stays mounted while closed, so alerts are still read and sounded; a waiting CRITICAL shows the critical notice
+// under the strip and is announced to screen readers from here. No footer: every footer item has a home (owner 22 Oct
+// 19:05): the status pills are in the Market strip; the clock, Refresh + refreshed time, Help, Tour, Learn, Density and
+// version are at the header's right end and in its ? menu; the Other pages links are page tabs. Also here: the page name
+// rule, keyboard (skip link, `g` shortcuts, ? help), the UI preferences (density, trusted location).
 import Link from 'next/link';
 import {usePathname, useRouter, useSearchParams} from 'next/navigation';
-import {Suspense, useCallback, useEffect, useRef, useState} from 'react';
+import {Suspense, useCallback, useEffect, useReducer, useRef, useState} from 'react';
 import {LAYOUT} from '@/lib/ui-layout';
 import {isTrustedAppLocation} from '@/lib/app-access';
 import {requestRefresh, MIA_REFRESHED_EVENT} from '@/lib/mia-refresh';
@@ -20,7 +23,8 @@ import CardGuide, {PageHelp} from '../CardGuide';
 import styles from './Shell.module.css';
 import Strip from './Strip';
 import MarketPanel from './MarketPanel';
-import {CLOSED_PHASES, openRiskView, sessionView} from './market-panel';
+import {CLOSED_PHASES, sessionView} from './market-panel';
+import {criticalNotice, railInitial, railReducer} from '@/lib/ui-core/rail.js';
 import {quoteStaleLimit} from '@/lib/ui-core/age.js';
 import {ContractQuickViewDrawer, ContractQuickViewProvider} from '../chart/quick-view-context';
 import {DrawerProvider} from '../ui/Drawer';
@@ -78,6 +82,9 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
     const measure = () => {
       const box = pageViewportBounds(surface.getBoundingClientRect(), {width: window.innerWidth, height: window.innerHeight});
       for (const [key, value] of Object.entries({...box, ...pageDrawerWidths(box.width, window.innerWidth)})) host.style.setProperty(`--shell-content-${key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`, `${value}px`);
+      // owner 29 Oct: html/body never scroll; the header + Market strip are fixed above the ONE
+      // page scroller (#shell-content). Their measured height, for the main container and anything sized under them.
+      host.style.setProperty('--shell-chrome-h', `${box.top}px`);
     };
     const observer = new ResizeObserver(measure);
     observer.observe(surface);
@@ -99,6 +106,11 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const [tour, setTour] = useState(false);
   const [learn, setLearn] = useState(false);
   const [refreshedAt, setRefreshedAt] = useState(null);
+  // T-2116: the alerts rail (closed on every load) and what the Alert box reports while it is closed
+  const [rail, railDo] = useReducer(railReducer, undefined, railInitial);
+  const [alerts, setAlerts] = useState({open: 0, critical: 0, state: 'loading', announce: '', top: null});
+  const onAlertSummary = useCallback((next) => setAlerts((old) => (old.open === next.open && old.critical === next.critical && old.state === next.state
+    && old.announce === next.announce && old.top?.id === next.top?.id && old.top?.line === next.top?.line ? old : next)), []);
   const page = pageFor(pathname);
   const documentName = documentTitleFor(pathname, search);
   // T-1917: a tester (the server's answer from the request headers, /api/shell/machine access) sees only seven pages.
@@ -109,7 +121,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const roleKnown = access != null;
   const tester = access === 'tester';
   const hold = (items) => (roleKnown ? items : items.map((x) => (testerPageAllowed(x.href) ? x : {...x, held: true})));
-  const pages = (tester ? pagesFor('tester') : hold(pagesFor('owner'))).map((p) => ({href: p.href, label: p.label, held: p.held,
+  const pages = (tester ? pagesFor('tester') : hold(pagesFor('owner'))).map((p) => ({href: p.href, label: p.label, held: p.held, icon: p.icon, desc: p.desc,
     active: page?.id === p.id || (p.id === TESTER_AI.id && page?.id === 'system')}));
   // the this-PC-only tabs are drawn until the location says otherwise, so the header never grows after load on this PC
   const allTabs = pageTabs(pathname, search, local !== false && !tester);
@@ -137,7 +149,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
     return () => { clearInterval(tick); window.removeEventListener(MIA_REFRESHED_EVENT, onRefreshed); };
   }, []);
   useEffect(() => { setBaseTitle(tabTitle(documentName)); }, [documentName]);   // T-1607: the one title writer (alerts-global/tab-title.js)
-  useEffect(() => { setPageMenuOpen(false); setHelp(false); setTour(false); }, [pathname]);
+  useEffect(() => { setPageMenuOpen(false); setHelp(false); setTour(false); railDo('route'); }, [pathname]);
   // T-1661 dev perf capture: the page-timing beacon, loaded after the first paint (its own small chunk) only while the
   // switch is on (deploy/ops.conf PERF_CAPTURE_ENABLED -> /api/shell/machine perfCapture; retire: docs/SYSTEM_STATUS.md
   // "Retire the dev perf capture")
@@ -153,7 +165,24 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
 
   // Esc or a click outside closes the phone page menu / help / tour (T-1942: the shared useDismiss; Esc puts focus back
   // on the trigger). The trigger of each counts as inside, so its own click toggles.
-  const pagesBox = useRef(null), helpBox = useRef(null), tourBox = useRef(null);
+  const pagesBox = useRef(null), helpBox = useRef(null), tourBox = useRef(null), railBox = useRef(null);
+  // T-2116: the alerts rail closes on a press outside it and on Esc. A drawer, dialog or popover opened from it (the
+  // contract quick view, "About this page") counts as inside; Esc is heard in the bubble phase, so the popover or drawer
+  // that handles it first (useDismiss / Drawer stop it) closes alone and the rail stays open.
+  useEffect(() => {
+    if (!rail.open) return undefined;
+    const keep = (target) => target instanceof Element && (railBox.current?.contains(target)
+      || Boolean(target.closest('[data-control="alerts"], .ui-drawer, [role="dialog"], [data-popover]')));
+    const onDown = (event) => { if (!keep(event.target)) railDo('outside'); };
+    const onKey = (event) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      railDo('escape');
+      document.querySelector('[data-testid="alerts-button"]')?.focus({preventScroll: true});
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onDown, true); window.removeEventListener('keydown', onKey); };
+  }, [rail.open]);
   useDismiss(pageMenuOpen, () => setPageMenuOpen(false), [pagesBox, '[data-page-menu]'], '[data-page-menu]');
   useDismiss(help, () => setHelp(false), [helpBox], '[data-control="menu"]');
   useDismiss(tour, () => setTour(false), [tourBox], '[data-control="menu"]');
@@ -182,6 +211,15 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const hideTitle = !KEEP_TITLE.has(pathname);
   // T-1475: the one Contract quick view of the app (opened from any page, the Alert box and the framed Desk)
   const quoteClosed = CLOSED_PHASES.has(sessionView(status, now).id);
+  const notice = criticalNotice(alerts, rail.open);
+  // "Skip to alerts" opens the rail, then takes the focus into the Alert box once it is drawn
+  const focusAlerts = useRef(false);
+  const skipToAlerts = (event) => { event.preventDefault(); focusAlerts.current = true; railDo('open'); };
+  useEffect(() => {
+    if (!rail.open || !focusAlerts.current) return;
+    focusAlerts.current = false;
+    document.getElementById('shell-alerts')?.focus();
+  }, [rail.open]);
 
   return (
     <ContractQuickViewProvider staleSeconds={quoteStaleLimit(status.context)} closed={quoteClosed}>
@@ -189,14 +227,25 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
       data-local={local === null ? 'unknown' : String(local === true)}>   {/* T-1051 gate 18 Oct: the nav settles once this is known */}
       <Suspense fallback={null}><SearchReader onSearch={setSearch} /></Suspense>
       <a href="#shell-content" className={styles.skip}>Skip to content</a>
-      {/* T-1484: the alert rail is the most urgent area but comes last in tab order; one key press takes focus there */}
-      <a href="#shell-alerts" className={styles.skip}>Skip to alerts</a>
+      {/* T-1484: the alert rail is the most urgent area but comes last in tab order; one key press takes focus there
+          (T-2116: it opens the closed rail first) */}
+      <a href="#shell-alerts" className={styles.skip} onClick={skipToAlerts}>Skip to alerts</a>
       <div className={styles.main}>
         <Strip pages={pages} tabs={tabs} now={now} refreshedAt={refreshedAt} statusAt={status.at} pollMs={status.pollMs} busy={status.busy}
           onRefresh={() => requestRefresh('shell')} learn={learn} onLearn={toggleLearn} density={density} onDensity={chooseDensity}
           onHelp={() => setHelp((open) => !open)} onTour={() => setTour((open) => !open)} version={status?.machine?.build || 'not read yet'}
-          pageMenuOpen={pageMenuOpen} onPageMenu={() => setPageMenuOpen((open) => !open)} />
+          pageMenuOpen={pageMenuOpen} onPageMenu={() => setPageMenuOpen((open) => !open)}
+          alerts={alerts} railOpen={rail.open} onAlerts={() => railDo('toggle')} />
+        <MarketPanel status={status} now={now} risk={risk} learn={learn} />
         <div className={`app-content ${styles.appContent}`}>
+          {/* a waiting CRITICAL is never hidden by the closed rail (owner 29 Oct): one line over the top of the page (it
+              lies over it, so its arrival never moves the page), it opens the rail */}
+          {notice ? (
+            <button type="button" className={`${styles.critNotice} ui-plain`} data-testid="critical-notice" data-control="alerts"
+              aria-controls="shell-rail" aria-expanded={false} onClick={() => railDo('open')} title={notice.line || notice.text}>
+              <b>{notice.text}</b>{notice.line ? <span>{notice.line}</span> : null}<span className={styles.critOpen}>Open alerts</span>
+            </button>
+          ) : null}
           {/* T-1666: the app's ONE drawer (every page's drawers, the quick view) is drawn here, over the page area */}
           <DrawerProvider idle={false}>
           <div ref={content} id="shell-content" tabIndex={-1} data-page-title={hideTitle ? 'strip' : 'page'} className={`content-wrap ${styles.content}${hideTitle ? ` ${styles.hideTitle}` : ''}`}>
@@ -207,9 +256,10 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
           </DrawerProvider>
         </div>
       </div>
-      <div className={styles.rail} data-testid="shell-rail">
-        <MarketPanel status={status} now={now} risk={risk} learn={learn} />
-        <GlobalAlerts pathname={pathname} readOnly={status.machine?.readOnly} risk={openRiskView(risk.data, risk)}
+      {/* the one critical announcement for screen readers (a NEW critical only), outside the rail so a closed rail never mutes it */}
+      <div className={styles.sr} data-testid="global-alert-announcer" role="alert" aria-live="assertive">{alerts.announce}</div>
+      <div id="shell-rail" ref={railBox} className={styles.rail} data-testid="shell-rail" data-open={rail.open ? 'true' : 'false'}>
+        <GlobalAlerts pathname={pathname} readOnly={status.machine?.readOnly} onSummary={onAlertSummary}
           help={(className) => <PageHelp pathname={pathname} className={className} />} />
       </div>
       {pageMenuOpen ? (
