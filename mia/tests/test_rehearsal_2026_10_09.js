@@ -53,7 +53,7 @@ test('TEST lane: "Loading the Test-a-day run…" while the queue loads, the repl
   const NOW = Date.parse('2026-10-09T14:00:00Z');
   const base = {monitor: {version: 'v1', config: {}, active: [], waiting: [], queue: {items: [], blocked: [], held: [], watch: []}, alerts: [], closed_today: {count: 0, items: []}},
     session: {mode: 'CLOSED', label: 'Closed', calendar_verified: true}, limits: {}};
-  const lane = (desk) => desk.lanes.find(l => l.id === 'decide');   // T-1401: the TEST rows are ideas to decide
+  const lane = (desk) => desk.lanes.find(l => l.id === 'watch');   // T-2111: TEST rows are never Ready to take: Watch only
   const loading = lane(M.buildDesk({...base, testQueue: null}, {now: NOW, test: true, testLoading: true}));
   assert.match(loading.empty, /^Loading the Test-a-day run…/);   // T-1851: TEST shows Test-a-day runs only
   const failed = lane(M.buildDesk({...base, testQueue: null}, {now: NOW, test: true, testError: 'HTTP 503'}));
@@ -63,5 +63,5 @@ test('TEST lane: "Loading the Test-a-day run…" while the queue loads, the repl
   assert.match(shown.title, /TEST of Thu 8 Oct \(latest replay; none today\)$/);
   const none = lane(M.buildDesk({...base, testQueue: F.testQueueRows({items: []}, '2026-10-09')}, {now: NOW, test: true}));
   assert.match(none.empty, /^No TEST rows in this run at this time\./);   // T-1851: a Test-a-day run with no rows
-  assert.equal(lane(M.buildDesk(base, {now: NOW})).title, 'Ready to take', 'live title unchanged');   // T-1580
+  assert.equal(lane(M.buildDesk(base, {now: NOW})).title, 'Watch only', 'live title unchanged');
 });

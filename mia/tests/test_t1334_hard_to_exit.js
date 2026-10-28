@@ -27,49 +27,28 @@ const src = queue => ({session: {mode: 'LIVE', calendar_verified: true, schedule
   monitor: {version: 'v1', view: 'desk', config: {}, alerts_policy: {enabled: false}, active: [], waiting: [], alerts: [],
     queue: {items: [], blocked: [], hard_to_exit: [], held: [], watch: [], ...queue}}});
 
-test('newIdeaIds never chimes a hard-to-exit card (owner 22 Oct ~15:15 reversal); an ordinary idea chimes once', () => {
-  const state = {};
-  FX.newIdeaIds([], state);   // the first payload primes
-  assert.deepEqual(FX.newIdeaIds([thin('H1')], state), [], 'old code (T-1334) chimed the thin-only card');
-  assert.deepEqual(FX.newIdeaIds([thin('H1'), card('OK1')], state), ['OK1']);
-  assert.deepEqual(FX.newIdeaIds([thin('H1'), card('OK1')], state), [], 'once per card');
-});
-
-test('newIdeaIds never chimes a BLOCK row without the server flag, nor a NO_QUOTE card', () => {
-  const state = {};
-  FX.newIdeaIds([], state);
-  const blocked = thin('B1', {hard_to_exit: {code: 'LIQUIDITY_THIN', line: thinLine}});   // THIN + another failure
-  assert.deepEqual(FX.newIdeaIds([blocked], state), []);
-  const noQuote = thin('N1', {liquidity: {verdict: 'NO_QUOTE', reasons: ['no live quote']}});
-  assert.deepEqual(FX.newIdeaIds([noQuote], state), [], 'NO_QUOTE stays deferred, flag or not');
-});
-
-test('a hard-to-exit card sits in Take with care (never folded) with the HARD TO EXIT chip, no sound, and needs a written reason (T-1580)', () => {
-  const d = M.buildDesk({...src({items: [card('OK3')], hard_to_exit: [thin('H3')]}), soundNote: () => 'top-ranked'}, {now: NOW});
+test('T-2111: a hard-to-exit card is Watch only with its liquidity reason: HARD TO EXIT chip, no sound, no Approve', () => {
+  const take = card('OK3', {desk_action: 'TAKE', why_take: 'Backtest +₹420/lot after costs · Risk checks pass'});
+  const h3 = thin('H3', {desk_action: 'WATCH', watch_reason: 'Too little volume: 2 lots (min 100)'});
+  const d = M.buildDesk({...src({items: [take], hard_to_exit: [h3]}), soundNote: () => 'top-ranked'}, {now: NOW});
   const row = d.byKey.get('q:H3');
-  assert.equal(row.lane, 'hardexit');
   assert.deepEqual(row.chip, {text: 'HARD TO EXIT', tone: 'act'});
-  assert.equal(row.approval.mode, 'override');
-  assert.match(row.approval.reason, /^Approve needs a reason: hard to exit \(/);
-  assert.match(row.approval.reason, /Hard to exit: volume 2 lots below minimum 100.*Write at least 10 characters/);
+  assert.equal(row.approval.mode, 'none', 'old code: approvable with a written reason (Take with care)');
+  assert.equal(row.approval.reason, 'Watch only — do not trade: Too little volume: 2 lots (min 100).');
   assert.equal(row.hardToExit, thinLine);
   assert.equal(row.soundNote, 'hard to exit: skipped, no sound');
-  assert.equal(d.byKey.get('q:OK3').lane, 'approve');
   const lane = id => d.lanes.find(l => l.id === id);
-  assert.deepEqual(lane('care').rows.map(r => r.key), ['q:H3']);
-  assert.deepEqual(lane('decide').rows.map(r => r.key), ['q:OK3'], 'not in Ready to take');
-  assert.equal(lane('decide').toDecide, 1, 'not in the to-decide count');
-  assert.match(lane('care').title, /^Take with care · newest \d\d:\d\d$/);   // T-2009: a footer section's head says when the newest came
-  assert.ok(M.FOLDABLE_LANES.includes('care'), 'T-2009: Take with care folds (folded by default until calibrated)');
+  assert.deepEqual(lane('watch').rows.map(r => r.key), ['q:H3']);
+  assert.deepEqual(lane('decide').rows.map(r => r.key), ['q:OK3'], 'only the TAKE card is Ready to take');
+  assert.equal(lane('decide').toDecide, 1);
   assert.equal(M.dayLine(d, src({}).monitor).decide, 1, 'the day line counts only the Ideas to decide');
 });
 
-test('T-2009 lanes: Ready to take, Waiting for entry price, Watch only, then the folded Finished and Take with care (last, folded until calibrated)', () => {
-  assert.deepEqual([...M.FOLDABLE_LANES], ['done', 'care']);
-  assert.deepEqual([...M.FOLDED_BY_DEFAULT], ['done', 'care']);
-  assert.deepEqual(M.LANES.map(l => [l.id, l.title]), [['active', 'My trades'], ['decide', 'Ready to take'],
-    ['entry', 'Waiting for entry price'], ['watch', 'Watch only'], ['done', 'Finished'], ['care', 'Take with care']]);
-  assert.deepEqual(M.LANES.filter(l => l.footer).map(l => l.id), ['done', 'care']);
+test('T-2111 lanes: My trades, Ready to take, Watch only, then the folded Finished (Take with care and Waiting for entry price are gone)', () => {
+  assert.deepEqual([...M.FOLDABLE_LANES], ['done']);
+  assert.deepEqual([...M.FOLDED_BY_DEFAULT], ['done']);
+  assert.deepEqual(M.LANES.map(l => [l.id, l.title]), [['active', 'My trades'], ['decide', 'Ready to take'], ['watch', 'Watch only'], ['done', 'Finished']]);
+  assert.deepEqual(M.LANES.filter(l => l.footer).map(l => l.id), ['done']);
 });
 
 test('a skipped hard-to-exit card counts as failed a gate, never as alerted', () => {
@@ -77,5 +56,5 @@ test('a skipped hard-to-exit card counts as failed a gate, never as alerted', ()
   const line = M.silencedLine(silenced, 'FNO', {items: [card('OK4')], hard_to_exit: [thin('H4')], blocked: [card('G4', {risk_gate: {verdict: 'BLOCK', checks: []}})], held: []});
   assert.equal(line[0].gateFailed, 2, 'old code counted the thin card as alerted');
   assert.equal(line[0].alerted, 1);
-  assert.match(line[0].why, /only failed checks are its thin quote .* skipped: it never sounds/);
+  assert.match(line[0].why, /listed under Watch only with its one blocking reason\. Only an idea that passes every check is Ready to take/);
 });

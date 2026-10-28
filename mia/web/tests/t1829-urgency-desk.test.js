@@ -10,12 +10,12 @@ const lanes = ids => ids.map(id => ({id, rows: []}));
 describe('T-1829 Desk section order', () => {
   it('names every Desk section once in every phase', () => {
     for (const phase of ['preopen', 'session', 'closed']) {
-      expect([...pageOrder('desk', phase)].sort()).toEqual(['active', 'care', 'decide', 'done', 'entry', 'watch']);
+      expect([...pageOrder('desk', phase)].sort()).toEqual(['active', 'decide', 'done', 'watch']);   // T-2111 lanes
     }
   });
 
   it('follows the phase order, moves an act section first and keeps an unnamed one', () => {
-    const given = lanes(['active', 'decide', 'care', 'entry', 'watch', 'done', 'newlane']);
+    const given = lanes(['active', 'decide', 'watch', 'done', 'newlane']);
     const quiet = orderedSections('desk', 'closed', given, () => false).map(l => l.id);
     expect(quiet).toEqual([...ORDER.desk.closed, 'newlane']);
     const last = ORDER.desk.session[ORDER.desk.session.length - 1];

@@ -122,7 +122,7 @@ test('a mapping both sides carry (backtest_hold.figures) is joined one level dow
 test('the held card says the same with the family map as with the old full records', () => {
   const NOW = Date.parse('2026-10-23T06:00:00.000Z');
   const src = body => ({monitor: body, session: {mode: 'LIVE'}, limits: {}});
-  const lineOf = desk => desk.lanes.find(l => l.id === 'care').rows.map(r => [r.key, r.chip && r.chip.text, r.approval && r.approval.reason, M.backtestHoldLine(r.src)]);
+  const lineOf = desk => desk.lanes.find(l => l.id === 'watch').rows.map(r => [r.key, r.chip && r.chip.text, r.approval && r.approval.reason, M.backtestHoldLine(r.src)]);
   const oldDesk = M.buildDesk(src({view: 'desk', queue: {held: [card('a', 'SIM1'), card('b', 'SIM2')]}}), {now: NOW});
   const newDesk = M.buildDesk(src({view: 'desk', backtest_families: {STAGED_BREAKDOWN: shared}, queue: {held: [slim('a', 'SIM1'), slim('b', 'SIM2')]}}), {now: NOW});
   assert.equal(lineOf(oldDesk).length, 2);

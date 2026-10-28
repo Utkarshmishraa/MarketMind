@@ -20,7 +20,7 @@ const gate = (extra = []) => ({verdict: 'PASS', checks: [{name: 'premium_chase',
   {name: 'last_entry_time', status: 'PASS', value: '10:00', limit: '14:45'}, ...extra]});
 const qItem = (id, minAgo, over = {}) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', event_at: iso(minAgo),
   payload: {symbol: 'NIFTY', event_type: 'NEW_IDEA', price: 100, idea_id: `i-${id}`, contract: {tradingsymbol: `NIFTY26O13${id}CE`, option_type: 'CE', lot_size: 65, underlying: 'NIFTY', expiry: '2026-10-20'},
-    detail: {stop: 80, targets: [130]}}, risk_gate: gate(), ...over});
+    detail: {stop: 80, targets: [130]}}, risk_gate: gate(), desk_action: 'TAKE', ...over});   // T-2111: the server's verdict
 const riskDay = {daily_budget: 18000, daily_limit_r: 3, one_r: 6000, realised_net: -1410.87, open_risk: 1724.28, used: 3135.15, remaining: 14864.85, used_pct: 17.4,
   unavailable: {}, legs: [{name: 'SIM NIFTY 25100 CE', pnl_at_stop: -1724.28, current_stop: 90}]};
 const monitor = (over = {}) => ({config: {quote_stale_seconds: 120}, active: [{key: 'p1', position_id: 'p1', name: 'SIM NIFTY 25100 CE', tradingsymbol: 'NIFTY26O1325100CE', side: 'BUY',
