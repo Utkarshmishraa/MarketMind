@@ -8,7 +8,8 @@ computed from the same option chain. Read-only market-data GETs only; no order e
 """
 from __future__ import annotations
 
-from insight_data.chain import InsightData, active_strikes_from_chain, oi_analytics_from_chain
+from insight_data.chain import InsightData
+from insight_data.domain.chain_view import active_strikes_from_chain, oi_analytics_from_chain
 
 KITE = "KITE"
 

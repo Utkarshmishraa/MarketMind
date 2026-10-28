@@ -23,7 +23,8 @@ import pytest
 from insight_data import chain as chain_mod
 from insight_data import history_days as hd
 from insight_data import kite as kite_mod
-from insight_data.chain import FEED_REST, InsightData
+from insight_data.chain import InsightData
+from insight_data.domain.chain_view import FEED_REST
 from insight_data.kite import KiteClient, KiteError
 from insight_data.options import IST
 

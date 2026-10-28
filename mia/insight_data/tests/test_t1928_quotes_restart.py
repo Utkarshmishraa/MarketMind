@@ -13,7 +13,9 @@ from types import SimpleNamespace
 import pytest
 
 from insight_data import chain as chain_mod
-from insight_data.chain import FEED_REST, REST_QUOTES_FILE, InsightData
+from insight_data.chain import REST_QUOTES_FILE, InsightData
+from insight_data.domain import chain_view
+from insight_data.domain.chain_view import FEED_REST
 from insight_data.options import IST
 
 SAT = datetime(2026, 10, 24, 13, 17, 5, tzinfo=IST)        # weekend: quiet since Friday's close
@@ -93,5 +95,5 @@ def test_quiet_rows_keeps_only_this_quiet_spell():
     since = SAT - timedelta(days=1)
     rows = {"A": {"wall": SAT.isoformat(), "body": {}}, "B": {"wall": (since - timedelta(seconds=1)).isoformat(), "body": {}},
             "C": {"wall": "not a time", "body": {}}, "D": {"wall": SAT.isoformat(), "body": None}}
-    assert list(chain_mod.quiet_rows(rows, since)) == ["A"]
-    assert chain_mod.quiet_rows(rows, None) == {}
+    assert list(chain_view.quiet_rows(rows, since)) == ["A"]
+    assert chain_view.quiet_rows(rows, None) == {}

@@ -216,6 +216,9 @@ Structure moves of 29 Oct (no behaviour change, `docs/reviews/2026-10-29-service
   Kite session file with one reader, `market_contracts/kite_session.read_session_credentials` (two copies deleted).
 - the server's one router aggregator is `mia/server/src/api/routes.py` (was the tail of `controllers/news_controller.py`;
   route table and order unchanged).
+- the pure helpers of market-data's chain / quotes service (serve and settle windows, Kite timestamps, engine ticks as
+  quotes, last-session move, chain-derived OI and ATM views) are `insight_data/domain/chain_view.py`; `chain.py` keeps
+  the `InsightData` service, `market_session` and the labels that read it (the T-904 calendar copy stays in one file).
 
 | Gap | Why it matters | Ticket |
 |---|---|---|
