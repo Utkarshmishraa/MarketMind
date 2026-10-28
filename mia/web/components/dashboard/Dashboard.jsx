@@ -251,7 +251,8 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   // T-1448: the day's NIFTY plan in every phase (the brief leaves at the open, the 09:30 plan row lapses at 15:40). Its
   // own UNAVAILABLE states come from the service; a failed plan read is already the Levels to watch card's state line.
   if (view.plan?.session_plan) {
-    cards.push({id: 'niftyplan', title: 'NIFTY plan · today', body: <NiftyPlanCard sessionPlan={view.plan.session_plan} />,
+    // T-1944: before the open the Morning brief is the one home of the market bias; the plan keeps its NIFTY levels
+    cards.push({id: 'niftyplan', title: 'NIFTY plan · today', body: <NiftyPlanCard sessionPlan={view.plan.session_plan} briefShown={Boolean(view.showPre && view.plan?.morning_brief)} />,
       detail: <><FactTiles tiles={niftyPlanTiles(niftyPlanView(view.plan.session_plan, now), now)} label="NIFTY plan: figures" testId="nifty-plan-tiles" />
         <h3>Last sessions</h3><PlanHistory history={niftyPlanView(view.plan.session_plan, now).history} /></>});
   }

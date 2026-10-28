@@ -46,14 +46,23 @@ export function PlanHistory({history}) {
   </li>)}</ul>;
 }
 
-export default function NiftyPlanCard({sessionPlan}) {
+/** T-1944 (lead decision 26 Oct): ONE pre-market home, the Dashboard Morning brief. While the brief is on the page
+ * (`briefShown`) the market bias is there only and this card links to it; in the session (the brief has left) the bias
+ * is shown here, so it is never on screen twice. */
+export function BriefLink() {
+  const go = () => document.querySelector('[data-card="brief"]')?.scrollIntoView({block: 'start'});
+  return <p className={styles.meta} data-testid="nifty-plan-brief-link">Market bias and the day's overview:{' '}
+    <button type="button" className="ui-btn" onClick={go}>Morning brief</button></p>;
+}
+
+export default function NiftyPlanCard({sessionPlan, briefShown = false}) {
   const now = useAgeNow();
   const v = niftyPlanView(sessionPlan, now);
   return (
     <section className={styles.card} data-testid="nifty-plan" data-closed={v.closed || undefined} aria-label="NIFTY plan today">
-      <Bias bias={v.bias} testid="nifty-plan-bias">
+      {briefShown ? <BriefLink /> : <Bias bias={v.bias} testid="nifty-plan-bias">
         {v.biasStale ? <small className={styles.stale} data-testid="nifty-plan-bias-age">{v.biasStale}</small> : null}
-      </Bias>
+      </Bias>}
       <div className={styles.plan}>
         {v.available ? <>
           <p className={styles.meta}><span data-testid="nifty-plan-set">{v.setAt}</span>
