@@ -104,11 +104,17 @@ def test_one_connection_is_asserted(tmp_path):
         make(tmp_path, cfg=make_cfg(connections=2))
 
 
-def test_queue_overflow_drops_oldest_and_counts(tmp_path):
+def test_queue_overflow_spills_the_oldest_to_the_spool_and_loses_nothing(tmp_path):
+    """T-2067: a full queue (the loop busy, e.g. a restart replay) used to DROP its oldest batches before they reached
+    disk: a hole in the tick tape for good. They are written straight to the spool now, in arrival order."""
     c, fake, _ = make(tmp_path, max_queue=10)
     for i in range(5):
-        c._on_tick([kite_tick(11, ist(2026, 10, 6, 9, 15, i), 100.0 + i, i) for i in range(4)])
-    assert c.dropped == 12 and c._depth == 8
+        c._on_tick([kite_tick(11, ist(2026, 10, 6, 9, 15, i), 100.0 + i, 4 * i + j) for j in range(4)])
+    assert c.dropped == 0 and c.spilled == 12 and c._depth == 8
+    assert c._drain_once(lambda t: None) == 8
+    spooled = [t.volume_cum for t in replay_spool(tmp_path, datetime.now(IST).date())]
+    assert spooled == list(range(20))                                          # every tick on disk, in order
+    assert c.stats()["queue"]["spilled"] == 12
 
 
 # T-1174 (W1-E E-006): a queue-overflow drop becomes a gap that the REST refill picks up, never silent loss
@@ -121,8 +127,8 @@ def test_queue_overflow_records_gap_for_the_dropped_minutes_and_requests_refill(
     c = _overflow_collector(tmp_path, clock, events)
     c._on_tick([kite_tick(11, ist(2026, 10, 6, 9, 15, 5), 100.0), kite_tick(77, ist(2026, 10, 6, 9, 15, 7), 24000.0)])
     c._on_tick([kite_tick(11, ist(2026, 10, 6, 9, 16, 50), 101.0), kite_tick(22, ist(2026, 10, 6, 9, 16, 1), 50.0)])
-    c._on_tick([kite_tick(11, ist(2026, 10, 6, 9, 17, 2), 102.0)] * 4)           # overflow: both older batches drop
-    assert c.dropped == 4 and c._depth == 4
+    c._on_tick([kite_tick(11, ist(2026, 10, 6, 9, 17, 2), 102.0)] * 4)           # overflow: both older batches spill
+    assert c.spilled == 4 and c.dropped == 0 and c._depth == 4
     (early,) = c._flush_overflow()                                             # 09:15 closed; 09:16 still forming
     assert early.symbols == ("NIFTY 50",) and events == [early]
     clock[0] = ist(2026, 10, 6, 9, 17, 0, 1).timestamp()
@@ -141,7 +147,8 @@ def test_no_overflow_means_no_gap_and_no_refill(tmp_path):
     events, clock = [], [ist(2026, 10, 6, 9, 30).timestamp()]
     c = _overflow_collector(tmp_path, clock, events)
     c._on_tick([kite_tick(11, ist(2026, 10, 6, 9, 15, 5), 100.0)] * 4)          # exactly at the cap: nothing drops
-    assert c._flush_overflow() == [] and events == [] and c.dropped == 0 and c.stats()["queue"]["overflow_gaps"] == 0
+    assert c._flush_overflow() == [] and events == [] and c.dropped == 0 and c.spilled == 0
+    assert c.stats()["queue"]["overflow_gaps"] == 0
 
 
 def test_overflow_refill_dedupes_overlapping_ranges(tmp_path):
@@ -360,9 +367,9 @@ def test_crash_between_spool_write_and_ack_loses_nothing(tmp_path):
     c2, _f2, spool2 = make(tmp_path)
     assert spool2.last_seq == 0
     tail = []
-    assert c2.recover(tail.append, day, only_unacked=True) == len(walk) - 30
+    assert asyncio.run(c2.recover(tail.append, day, c2.checkpoint(day))) == len(walk) - 30
     full = []
-    assert c2.recover(full.append, day) == len(walk)
+    assert asyncio.run(c2.recover(full.append, day)) == len(walk)
     assert spool2.append(full[0]) == len(walk) + 1                                # sequence resumes, not restarts
     bb = BarBuilder("AAA")
     rebuilt = []

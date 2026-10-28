@@ -192,7 +192,8 @@ def test_disabled_without_packages_keeps_service_up(tmp_path, monkeypatch):
 
     reply, state = asyncio.run(run())
     body = reply.json()
-    assert reply.status_code == 200 and body["status"] == "DISABLED"
+    # review 26 Oct #3: the process stays up and says why, but at 10:00 in session nothing is captured: 503
+    assert reply.status_code == 503 and body["status"] == "DISABLED" and body["capture"]["state"] == "NO_COLLECTOR"
     assert body["reason"] == "MISSING_PACKAGE: polars, numba" and state["count"] == 0
     assert body["family_status"] == "UNPROVEN" and body["calibrated"] is False
 
