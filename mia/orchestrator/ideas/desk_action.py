@@ -24,13 +24,12 @@ only: nothing here approves, sizes or orders anything; the approve route keeps i
 """
 from __future__ import annotations
 
-import logging
 from datetime import datetime
 
+from orchestrator.clock import ist_hhmm
 from orchestrator.ideas.series import IST
 from orchestrator.numeric import finite_number as _num
 
-_log = logging.getLogger(__name__)
 
 TAKE, WATCH = "TAKE", "WATCH"
 READY_KIND, PRODUCER = "READY_TO_TAKE", "DESK_ACTION"
@@ -50,9 +49,9 @@ def _price(value: float) -> str:
 
 
 def _hhmm(value) -> str | None:
-    """HH:MM IST of an ISO time; None when it is not one."""
+    """HH:MM IST of an ISO time (orchestrator.clock.ist_hhmm, the one formatter); None when it is not one."""
     try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).astimezone(IST).strftime("%H:%M")
+        return ist_hhmm(datetime.fromisoformat(str(value).replace("Z", "+00:00")))
     except (TypeError, ValueError):
         return None
 
