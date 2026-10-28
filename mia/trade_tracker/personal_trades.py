@@ -2290,6 +2290,28 @@ class PersonalTracker(LivePriceMixin):
         except Exception:  # noqa: BLE001 - unknown times never raise an alert
             return {}
 
+    def _profit_steps(self, pos: dict, costs_cfg, now: datetime) -> dict | None:
+        """T-2101: the premium (exact) and the approximate underlying spot at which one lot reaches T1-T3 and the
+        option_guide.yaml rupee steps (option_guide.profit_steps, the one builder). None when it cannot be built."""
+        try:
+            from orchestrator import option_guide
+            if PersonalTracker._tf_cfg is None:
+                PersonalTracker._tf_cfg = option_guide.load_config()
+            try:
+                expiry = date.fromisoformat(str(pos.get("expiry"))[:10]) if pos.get("expiry") else None
+            except ValueError:
+                expiry = None
+            g = self._greek_inputs(pos)
+            return option_guide.profit_steps(
+                avg=_num(pos.get("avg_price")), lot=g["lot"], ltp=g["premium"],
+                targets=(pos.get("levels") or {}).get("targets") or [], costs=costs_cfg or {},
+                cfg=PersonalTracker._tf_cfg, now=now, side=pos.get("side"), option_type=g["side"], strike=g["strike"],
+                expiry=expiry, spot=g["spot"], iv_pct=g["iv_pct"], symbol=pos.get("underlying"),
+                exchange=pos.get("exchange"), tick=_num(pos.get("tick_size")))
+        except Exception:  # noqa: BLE001 - information only: a failed build leaves the card without steps
+            log.warning("profit_steps_failed id=%s", pos.get("id"), exc_info=True)
+            return None
+
     @staticmethod
     def _greek_inputs(pos: dict) -> dict:
         """T-2100: the leg's own inputs for option_guide's MODELLED Greeks (time_facts, profit_steps): the contract, the
@@ -2884,6 +2906,8 @@ class PersonalTracker(LivePriceMixin):
         view["risk_inputs"] = self._risk_inputs(pos, costs_cfg, day_basis=True)
         view["risk_now"] = self._risk_now(pos, self._risk_inputs(pos, costs_cfg), costs_cfg) if is_open else None
         view["time_facts"] = self._time_facts(pos, datetime.now(timezone.utc)) if is_open else None
+        view["profit_steps"] = (self._profit_steps(pos, costs_cfg, datetime.now(timezone.utc))
+                                if is_open and pos.get("kind") == "OPTION" else None)
         view.update(self._fills_view(pos))
         # T-620: THE per-leg P&L contract (fills_basis.pnl_contract); pnl_since_entry / pnl_today below are aliases
         contract = self._contract(pos, costs_cfg, bool(pos.get("carried")))

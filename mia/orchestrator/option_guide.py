@@ -47,7 +47,7 @@ def _yaml(name: str) -> dict:
 
 DEFAULTS: dict[str, Any] = {
     "model": {"risk_free_rate": market_rates.risk_free_rate(), "iv_min_pct": 5.0, "iv_max_pct": 80.0},
-    "plan": {"default_exit_minutes": 60, "spread_width_steps": 2},
+    "plan": {"default_exit_minutes": 60, "spread_width_steps": 2, "profit_steps_rupees_per_lot": [1000, 2500]},
     "flags": {"delta_low": 0.2, "delta_high": 0.7, "iv_percentile_high": 80},
     "iv_history": {"min_days": 20, "db": ""},
 }
@@ -767,4 +767,63 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
     base = _num(premium) if _num(premium) else now_price
     out["theta_to_plan_exit_pct_of_premium"] = round(100.0 * rupees / (base * lot), 1) if base else None
     out["model_premium_now"] = round(now_price, 2)
+    return out
+
+
+# ── T-2101 profit steps per lot (owner 28 Oct 2026) ──────────────────────────────────────────────────────────────
+PROFIT_STEP_APPROX = "approx., changes with IV and time"
+
+
+def profit_steps(*, avg: float | None, lot: float | None, ltp: float | None, targets: list | None, costs: dict,
+                 cfg: dict, now: datetime, side: str | None = None, option_type: str | None = None,
+                 strike: float | None = None, expiry: date | None = None, spot: float | None = None,
+                 iv_pct: float | None = None, symbol: str | None = None, exchange: str | None = None,
+                 tick: float | None = None, schedule=None) -> dict:
+    """For one bought option leg, per lot: the premium at which each profit step is reached (the rule targets T1-T3
+    and option_guide.yaml plan.profit_steps_rupees_per_lot, net of the round-trip charges) and the underlying spot that
+    would roughly give it. The premium is exact arithmetic (average, lot size, option_charges.round_trip); the
+    underlying is a delta approximation (spot + (premium - LTP) / delta, Black-Scholes delta at the entry IV),
+    labelled PROFIT_STEP_APPROX. Information only; a sold leg or a missing input is UNAVAILABLE with a reason."""
+    out: dict[str, Any] = {"steps": [], "basis": "premium per unit at which ONE lot nets the step after the round-trip "
+                           "charges (option_charges.round_trip) from your average; underlying = delta approximation",
+                           "underlying_label": PROFIT_STEP_APPROX, "delta": None, "unavailable": {}}
+    if str(side or "BUY").upper() != "BUY" or option_type not in ("CE", "PE"):
+        out["unavailable"]["steps"] = "profit steps are shown for a bought option leg only"
+        return out
+    if not (_num(avg) and avg > 0 and _num(lot) and lot > 0):
+        out["unavailable"]["steps"] = "average price or lot size unknown"
+        return out
+    step = tick if _num(tick) and tick > 0 else 0.05   # NSE option tick (the fallback the rule levels use, T-876)
+    delta = None
+    vol_ok = _num(iv_pct) is not None and cfg["model"]["iv_min_pct"] <= iv_pct <= cfg["model"]["iv_max_pct"]
+    if isinstance(expiry, date) and vol_ok and _num(spot) and _num(strike) and _num(ltp):
+        years = years_between(now, expiry, schedule)
+        if years > 0:
+            delta = bs_delta(spot, strike, years, iv_pct / 100.0, cfg["model"]["risk_free_rate"], option_type)
+    if delta is None or abs(delta) < 0.01:
+        out["unavailable"]["underlying"] = "IV, spot, strike, LTP or expiry unavailable (or delta ~0): no underlying level"
+        delta = None
+    out["delta"] = _round(delta, 3)
+
+    def underlying_at(premium: float) -> float | None:
+        return None if delta is None else round(spot + (premium - ltp) / delta, 1)
+
+    def net_at(premium: float) -> float | None:
+        charge = round_trip_costs(avg, premium, lot, costs, exchange, symbol)
+        return None if charge is None else round((premium - avg) * lot - charge, 2)
+
+    for n, target in enumerate([t for t in (targets or []) if _num(t)][:3]):
+        out["steps"].append({"label": f"T{n + 1}", "kind": "TARGET", "premium": round(target, 2),
+                             "net_per_lot": net_at(target), "underlying_approx": underlying_at(target)})
+    for rupees in (cfg.get("plan") or {}).get("profit_steps_rupees_per_lot") or []:
+        if not _num(rupees) or rupees <= 0:
+            continue
+        exact = premium_for_net(avg, lot, float(rupees), costs, symbol=symbol, exchange=exchange)
+        if exact is None:
+            out["unavailable"]["costs"] = "costs table unreadable: rupee steps not computed"
+            continue
+        premium = round(math.ceil(round(exact / step, 6)) * step, 2)   # the first tradable premium at or above it
+        out["steps"].append({"label": f"+₹{rupees:,.0f} / lot", "kind": "RUPEES", "rupees_per_lot": rupees,
+                             "premium": premium, "net_per_lot": net_at(premium),
+                             "underlying_approx": underlying_at(premium)})
     return out

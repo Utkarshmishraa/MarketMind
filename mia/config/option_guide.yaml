@@ -9,6 +9,7 @@ model:
 plan:
   default_exit_minutes: 60     # planned exit = now + this many minutes when the caller gives none (research 5.3)
   spread_width_steps: 2        # debit-spread short leg = this many strike steps beyond the long leg (NIFTY: 2 x 50 = 100 points)
+  profit_steps_rupees_per_lot: [1000, 2500]   # T-2101 (owner 28 Oct): the Trades card shows the premium (and approx. spot) at which one lot nets these rupees after charges; display only
 flags:
   delta_low: 0.2               # DELTA_TOO_LOW below this absolute delta
   delta_high: 0.7              # DELTA_HIGH above this absolute delta
