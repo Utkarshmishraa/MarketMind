@@ -25,6 +25,14 @@ families:
   other:          # every other read: /instruments, /portfolio/*, /orders (GET), /trades, /user/*, /gtt/triggers
     limit_per_second: 10.0
     target_per_second: 8.0
+# Priority lanes (T-1976, 28 Oct 2026): the ORDER in which waiting callers of one endpoint family take the next slot
+# inside market-data (kite_limiter.LaneGate); the budget above is unchanged. Keys are X-MarketMind-Caller tags. urgent:
+# the signal engine's capture warm-up and gap refills, the minute chain recorder, and decisions' market provider (the
+# /api/market/quotes the server's portfolio live prices read for open positions). bulk: candle refreshes, history
+# backfills, research and start-up warm-ups. Every other tag is normal. An ARCHITECT choice, not a Kite rule.
+lanes:
+  urgent: [signal-engine, insight-recorder, orchestrator]
+  bulk: [orchestrator-candles, backtest, replay-lab, jobs, insight-last-session, insight-signal-warm, insight-chain-warm]
 # Historical candles: the most calendar days asked of Kite in ONE request, by interval (T-1548, 24 Oct 2026). The one
 # place this cap lives: read through market_contracts/kite_history.py by the server's live-chart pager
 # (chart_history_service) and replay_lab/tools/fetch_history.py; the other fetchers keep smaller chunk sizes of their

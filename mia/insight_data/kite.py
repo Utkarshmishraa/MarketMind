@@ -53,7 +53,30 @@ REFUSED = "REFUSED"
 # (coalesced) Kite call runs in the context of the request that started it.
 CALLER_HEADER = "X-MarketMind-Caller"
 CALLER: contextvars.ContextVar[str] = contextvars.ContextVar("marketmind_caller", default="unknown")
+# T-1976: the limiter lane of a Kite call made for several callers at once (a shared quote batch takes the highest lane
+# among its readers); None = the lane of CALLER (kite_limiter.lane_for).
+LANE: contextvars.ContextVar[str | None] = contextvars.ContextVar("marketmind_kite_lane", default=None)
+# T-1976: the read in progress's upstream call record (outcome, queue wait); a Kite call made for it adds its slot wait.
+# A shared call (a coalesced history fetch, a quote batch) runs in the context of the read that started it.
+UPSTREAM: contextvars.ContextVar[dict | None] = contextvars.ContextVar("marketmind_upstream_record", default=None)
+MAX_WAIT_CALLERS = 32           # distinct caller tags counted separately per family in queue_waits (the rest: "other")
 _CALLER_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,39}")
+
+
+def _newest_bar_age(candles: list) -> float | None:
+    """Seconds from the newest candle's open (Kite's IST stamp) to now: the age of the newest data a read served."""
+    if not candles:
+        return None
+    try:
+        from insight_data.history_days import bar_open, naive_ist
+        return (naive_ist(datetime.now(IST)) - bar_open(candles[-1][0])).total_seconds()
+    except (ValueError, TypeError, IndexError):
+        return None
+
+
+def _lane_of_caller() -> str:
+    import kite_limiter
+    return kite_limiter.lane_for(CALLER.get())
 
 
 def caller_tag(value: str | None) -> str:
@@ -134,8 +157,13 @@ class KiteClient:
         # waiting ~1.25 s for its shared-limiter slot held every historical call behind it (15-16 Oct: historical
         # requests queued p50 2.6 s / p90 4.9 s while the historical budget was 35 % used; the orchestrator's 5 s
         # candle reads timed out). Kite's limits are per family; the shared limiter (kite_limiter) still spaces each.
-        self._locks: dict[str, asyncio.Lock] = {}
+        # T-1976: the per-family queue is ordered by lane (urgent, normal, bulk; kite_limiter.LaneGate), so capture
+        # repair and open-position quotes go before bulk candle refreshes; the shared budget is unchanged.
+        self._gates: dict = {}
         self.queue_granted: dict[str, int] = {}     # T-1520: Kite calls granted per endpoint class since start
+        # T-1976: per family, per caller: lane, calls, total and longest wait for the slot (in-process queue + shared
+        # limiter), on /health -> kite_queue_waits; every kite_market_request event carries its own queue_wait_ms
+        self.queue_waits: dict[str, dict[str, dict]] = {}
         self._quote_lock = asyncio.Lock()
         self._quote_cache: dict[str, tuple[float, dict]] = {}
         # T-1716: the quote batch in flight or queued per instrument, and the batch still collecting names behind it
@@ -162,19 +190,51 @@ class KiteClient:
         # T-1520: history held by (token, interval, day): completed days kept on disk, today's completed bars only,
         # one Kite call per missing range, identical misses in flight share it.
         self.candle_cache = HistoryDays(cache_dir / "history_days.sqlite3")
-        # Optional, deliberately metadata-only observer installed by the service app.
+        # Optional, deliberately metadata-only observers installed by the service app: one per Kite call
+        # (request_observer) and, T-1976, one per historical / quote read (upstream_observer: caller, key, cache
+        # outcome, queue wait, data age).
         self.request_observer = None
+        self.upstream_observer = None
 
-    def _observe_request(self, family: str, status: int, duration_ms: float, error_type: str | None = None) -> None:
+    def _observe_request(self, family: str, status: int, duration_ms: float, error_type: str | None = None,
+                         queued: tuple[str, float] | None = None) -> None:
         observer = self.request_observer
         if observer is None:
             return
         extra = {"error_type": error_type} if error_type else {}   # 26 Oct: which Kite refusal an error answer was
+        if queued:                                                  # T-1976: the lane and the wait for the slot
+            extra.update(lane=queued[0], queue_wait_ms=round(queued[1], 1))
         try:
             observer(family=family, status=status, duration_ms=round(duration_ms, 2), caller=CALLER.get(), **extra)
         except Exception:
             # Telemetry must never make a read-only market-data request fail.
             pass
+
+    def _count_wait(self, family: str, lane: str, wait_ms: float) -> None:
+        rows = self.queue_waits.setdefault(family, {})
+        caller = CALLER.get()
+        if caller not in rows and len(rows) >= MAX_WAIT_CALLERS:
+            caller = "other"
+        row = rows.setdefault(caller, {"lane": lane, "calls": 0, "wait_ms_total": 0.0, "wait_ms_max": 0.0})
+        row["lane"], row["calls"] = lane, row["calls"] + 1
+        row["wait_ms_total"] = round(row["wait_ms_total"] + wait_ms, 1)
+        row["wait_ms_max"] = round(max(row["wait_ms_max"], wait_ms), 1)
+
+    def _observe_upstream(self, family: str, key: str, record: dict, started: float, data_age_s: float | None) -> None:
+        """T-1976 (architecture review 26 Oct, B section 5 P2 / A-12): one record per market-data read that Kite backs:
+        who asked (caller), what (key), how it was met (outcome: hit, coalesced, miss; quotes also joined / partial),
+        the wait for a Kite slot this read paid (queue_wait_ms), how old the newest data served is (data_age_s), and
+        the read's own duration. Metadata only (no prices, no account data). Never raises."""
+        observer = self.upstream_observer
+        if observer is None:
+            return
+        try:
+            observer(caller=CALLER.get(), family=family, key=key, outcome=record.get("outcome", "error"),
+                     queue_wait_ms=round(record.get("queue_wait_ms", 0.0), 1),
+                     data_age_s=None if data_age_s is None else round(data_age_s, 1),
+                     duration_ms=round((time.perf_counter() - started) * 1000, 1))
+        except Exception:
+            pass        # telemetry must never fail a read-only market-data request
 
     def _skip_rejected(self, fingerprint: str) -> None:
         """TOKEN_EXPIRED at once, with no Kite call, for the token Kite rejected within REJECTED_TOKEN_RECHECK_S."""
@@ -220,22 +280,29 @@ class KiteClient:
         family = kite_limiter.family_for_path(path)
         # T-1520: one queue per endpoint class; the queue covers the slot grant only. Spacing is the shared limiter's
         # alone (the per-process MIN_INTERVAL second limiter is gone), and the HTTP call runs after the grant, so a slow
-        # Kite answer no longer stretches the spacing of the calls queued behind it.
-        async with self._locks.setdefault(family, asyncio.Lock()):
+        # Kite answer no longer stretches the spacing of the calls queued behind it. T-1976: the queue is ordered by
+        # lane, and the wait for the slot is measured per caller.
+        lane = LANE.get() or kite_limiter.lane_for(CALLER.get())
+        asked = time.perf_counter()
+        async with self._gates.setdefault(family, kite_limiter.LaneGate()).slot(lane):
             await kite_limiter.acquire(family)
             self.queue_granted[family] = self.queue_granted.get(family, 0) + 1
             # G3 #6: a read queued behind the call that got the 403 is answered at once, not sent with the same token
             self._skip_rejected(fingerprint)
         started = time.perf_counter()
+        queued = (lane, (started - asked) * 1000)
+        self._count_wait(family, *queued)
+        if (record := UPSTREAM.get()) is not None:
+            record["queue_wait_ms"] = record.get("queue_wait_ms", 0.0) + queued[1]
         try:
             r = await self.client.get(f"{KITE_BASE}{path}", params=params,
                                       headers={"X-Kite-Version": "3", "Authorization": f"token {api_key}:{token}"})
         except httpx.HTTPError as exc:
-            self._observe_request(family, 0, (time.perf_counter() - started) * 1000)
+            self._observe_request(family, 0, (time.perf_counter() - started) * 1000, queued=queued)
             self.last_error = f"Kite request failed: {type(exc).__name__}"
             raise KiteError(self.last_error, "DISCONNECTED") from exc
         self._observe_request(family, r.status_code, (time.perf_counter() - started) * 1000,
-                              _error_type(r) if r.status_code != 200 else None)
+                              _error_type(r) if r.status_code != 200 else None, queued=queued)
         return r, fingerprint
 
     async def _get(self, path: str, params=None, *, raw: bool = False):
@@ -288,29 +355,51 @@ class KiteClient:
         call (QUOTE_BATCH names each) for all of them once the running one ends. Fewer Kite calls, never more; a caller
         that goes away does not cancel a batch others wait for; a failed batch raises its error to each of its readers
         and is not stored (the next read asks again)."""
+        record, started = {}, time.perf_counter()
+        token = UPSTREAM.set(record)
+        try:
+            out = await self._quote(instruments, record)
+        except BaseException:
+            record["outcome"] = "error"
+            raise
+        finally:
+            UPSTREAM.reset(token)
+            names, ages = list(dict.fromkeys(instruments)), record.get("ages")
+            key = f"quote:{names[0] if names else ''}" + (f"+{len(names) - 1}" if len(names) > 1 else "")
+            self._observe_upstream("quote", key, record, started, max(ages) if ages else None)
+        return out
+
+    async def _quote(self, instruments: list[str], record: dict) -> dict[str, dict]:
         loop = asyncio.get_running_loop()
         requested = list(dict.fromkeys(instruments))
         now = time.monotonic()
         out: dict[str, dict] = {}
+        ages: list[float] = record.setdefault("ages", [])
         for symbol in requested:
             entry = self._quote_cache.get(symbol)
             if entry is not None and now - entry[0] < QUOTE_CACHE_TTL:
                 out[symbol] = entry[1]
+                ages.append(now - entry[0])          # T-1976: how long ago Kite gave this answer
         missing = [symbol for symbol in requested if symbol not in out]
         self.quote_batches["reads"] += 1
+        record["outcome"] = "hit"
         if not missing:
             return out
         batches: dict[int, asyncio.Future] = {}
+        started = 0
         for symbol in missing:
             batch = self._quote_batch_of.get(symbol)
             if batch is None or batch.done() or batch.get_loop() is not loop:
                 batch = self._queued_quote_batch(loop, symbol)
+                started += 1
             else:
                 self.quote_batches["joined"] += 1
             batches[id(batch)] = batch
+        record["outcome"] = "partial" if out else "joined" if not started else "miss"
         for batch in batches.values():
             fetched = await asyncio.shield(batch)
             out.update({symbol: fetched[symbol] for symbol in missing if symbol in fetched})
+        ages.extend(0.0 for symbol in missing if symbol in out)
         return out
 
     def _queued_quote_batch(self, loop, symbol: str) -> asyncio.Future:
@@ -319,21 +408,26 @@ class KiteClient:
         if queued is None or queued[0].done() or queued[0].get_loop() is not loop:
             future = loop.create_future()
             future.add_done_callback(lambda f: f.cancelled() or f.exception())   # never an unretrieved exception
-            queued = self._quote_next = (future, [])
-            runner = loop.create_task(self._run_quote_batch(future, queued[1]))
+            queued = self._quote_next = (future, [], [])
+            runner = loop.create_task(self._run_quote_batch(future, queued[1], queued[2]))
             self._quote_runners.add(runner)
             runner.add_done_callback(self._quote_runners.discard)
         queued[1].append(symbol)
+        queued[2].append(LANE.get() or _lane_of_caller())
         self._quote_batch_of[symbol] = queued[0]
         return queued[0]
 
-    async def _run_quote_batch(self, future: asyncio.Future, names: list[str]) -> None:
+    async def _run_quote_batch(self, future: asyncio.Future, names: list[str], lanes: list[str]) -> None:
         """One batch: waits for the batch before it, closes the name list (later names start the next batch), then one
-        Kite /quote call per QUOTE_BATCH names; the bodies are cached and handed to every reader of the batch."""
+        Kite /quote call per QUOTE_BATCH names; the bodies are cached and handed to every reader of the batch. T-1976:
+        the batch queues for its slot in the highest lane among its readers (an open-position quote that joined a bulk
+        reader's batch is not held back by it)."""
         try:
             async with self._quote_lock:
                 if self._quote_next is not None and self._quote_next[0] is future:
                     self._quote_next = None           # names asked from here on go to the next batch
+                import kite_limiter
+                LANE.set(min(lanes or [kite_limiter.DEFAULT_LANE], key=kite_limiter.LANES.index))
                 self.quote_batches["batches"] += 1
                 fetched: dict[str, dict] = {}
                 for start in range(0, len(names), QUOTE_BATCH):
@@ -453,4 +547,17 @@ class KiteClient:
                       "oi": int(oi)}
             data = await self._get(f"/instruments/historical/{token}/{interval}", params=params)
             return (data or {}).get("candles") or []
-        return await self.candle_cache.get(token, interval, start, end, oi, fetch, caller=CALLER.get())
+        record, started = {}, time.perf_counter()
+        context = UPSTREAM.set(record)
+        candles: list = []
+        try:
+            candles = await self.candle_cache.get(token, interval, start, end, oi, fetch, caller=CALLER.get(),
+                                                  record=record)
+        except BaseException:
+            record["outcome"] = "error"
+            raise
+        finally:
+            UPSTREAM.reset(context)
+            self._observe_upstream("historical", f"historical:{token}:{interval}", record, started,
+                                   _newest_bar_age(candles))
+        return candles
