@@ -11,6 +11,7 @@
 (function () {
   const F = require('./desk-format.js');
   const PLAN = require('../ui-core/nifty-plan.js');
+  const {rText} = require('../r-format.js');   // T-2155: the one R text
   const str = v => (v === null || v === undefined ? '' : String(v));
   const fin = v => typeof v === 'number' && Number.isFinite(v);
   const money = v => (fin(v) ? `₹${v.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : '—');
@@ -34,7 +35,7 @@
     const verified = Boolean(t.verified);
     const prem = verified ? `premium ${money(p.ltp)} · age ${ageText(p.age_seconds)}` : `not verified: ${str(t.reason) || 'checks failed'}`;
     const r = rc.risk || {};
-    const risk = verified && r.available ? `1 lot (${r.lot_size}) risks ${money(r.risk_per_lot)} at the rule's stop ${money(r.stop)}${fin(r.r) ? ` = ${r.r.toFixed(2)} R` : ` (R unavailable: ${str(r.r_reason)})`}`
+    const risk = verified && r.available ? `1 lot (${r.lot_size}) risks ${money(r.risk_per_lot)} at the rule's stop ${money(r.stop)}${fin(r.r) ? ` = ${rText(r.r, {signed: false})}` : ` (R unavailable: ${str(r.r_reason)})`}`
       : verified ? `R not computed: ${str(r.reason)}` : 'no R figure (not verified)';
     return {line: `${str(rc.text)} · ${prem}`, verified, tone: verified ? '' : 'mute', label: str(rc.label), risk, lot: rc.lot_size,
       checks: (t.checks || []).map(c => ({name: str(c.name), status: str(c.status), detail: str(c.detail), tone: STATUS_TONE[c.status] || 'mute'})),

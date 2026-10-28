@@ -10,6 +10,7 @@
   // only that file); read here, never copied, and re-exported below.
   const {num, dateOf, price, hhmm, TEST_TITLE, TEST_LABEL, testGate} = require('./fmt-core.js');
   const {stopInForce} = require('../stop-in-force.js');   // T-2050: the one stop of an open leg
+  const {rText} = require('../r-format.js');   // T-2155: the one R text
   // T-389 performance: the formatters are built once (Intl objects are costly to create). Same locales and options as
   // the toLocale*String calls they replace, so the output is identical (ECMA-402: toLocaleString = Intl.*Format.format).
   const NF_MONEY = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 2});
@@ -217,7 +218,7 @@
   // only ever the trade's own multiple, written "trade R".
   const UNK = 'UNKNOWN';
   const rs = v => (num(v) ? `₹${price(v)}` : `a price ${UNK}`);
-  const signR = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}`;
+  const signR = v => rText(v, {unit: false});   // T-2155: the one R text (lib/r-format.js)
   const lotWords = (qty, lot, lots) => {
     const q = num(qty) ? Math.abs(qty) : null;
     const l = num(lots) ? lots : q != null && num(lot) && lot > 0 && Number.isInteger(q / lot) ? q / lot : null;

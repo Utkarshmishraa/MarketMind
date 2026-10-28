@@ -4,6 +4,7 @@
 import {kpiMoney, sentenceMoney, NO_VALUE} from '../../lib/ui-core/money.js';
 import {istClock, istDateWeekday, istDateTime} from '../../lib/ist-format.js';
 import {plainText} from '../../lib/plain-words.js';
+import rFormat from '../../lib/r-format.js';
 import {familyName} from './model';
 
 const list = v => (Array.isArray(v) ? v : []);
@@ -74,7 +75,7 @@ export function cardRow(c) {
 }
 
 const price = v => (num(v) === null ? NO_VALUE : Number(v).toFixed(2));
-const r = v => (num(v) === null ? 'not measured' : `${v > 0 ? '+' : ''}${Number(v).toFixed(2)} R`);
+const r = v => (num(v) === null ? 'not measured' : rFormat.rText(v));   // T-2155: the one R text
 
 /** The drawer's facts, in words. */
 export function cardDetail(c, barSources = null) {
