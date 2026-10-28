@@ -111,8 +111,12 @@ def data_line(record: dict | None) -> tuple[str | None, list[dict]]:
 
 
 def coverage_for(run: dict | None, record: dict | None) -> dict | None:
-    """The coverage record if it was written by ``run`` (written after that gate run started), else None."""
+    """The coverage record if it was written by ``run`` (written after that gate run started), else None. T-2148: a
+    record of the after-close chain's data_coverage job describes the data on disk, not a gate run: never used here."""
     if not run or not record or not record.get("written_at") or not run.get("started_at"):
+        return None
+    from replay_lab.backtest.coverage import SOURCE_DATA_JOBS
+    if record.get("source") == SOURCE_DATA_JOBS:
         return None
     try:
         written = datetime.fromisoformat(str(record["written_at"]).replace("Z", "+00:00"))
@@ -281,7 +285,8 @@ def rules_status(now: datetime | None = None) -> dict:
 
 def coverage_record() -> tuple[Path | None, dict | None, str | None]:
     """T-2124 (System > Data collection): (data root, the newest data coverage record, why it is missing), read-only.
-    The record is written by the gate run (replay_lab.backtest.coverage) and holds each layer's recent sessions."""
+    The record is written after the day's data jobs (the chain's data_coverage job, T-2148) and by the gate run
+    (replay_lab.backtest.coverage); it holds each layer's recent sessions."""
     try:
         from replay_lab.backtest import coverage as data_coverage, data_root, load_config
         config = load_config()
@@ -289,7 +294,7 @@ def coverage_record() -> tuple[Path | None, dict | None, str | None]:
         if root is None:
             return None, None, "no backtest data folder on this machine"
         record = data_coverage.read(data_coverage.path(root, config))
-        return root, record, None if record else "no data coverage record yet (the nightly backtest run writes it)"
+        return root, record, None if record else "no data coverage record yet (the after-close chain's data_coverage job writes it)"
     except Exception as exc:  # noqa: BLE001 - unreadable config / record: stated, never "healthy"
         return None, None, f"data coverage record unreadable ({type(exc).__name__})"
 

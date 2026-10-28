@@ -438,6 +438,21 @@ jobs:
     require_output: true
     critical: true                 # T-2098: the night rest waits for its SUCCESS
 
+  - name: data_coverage
+    # T-2148 (28 Oct: System > Data collection said "Unknown gaps" for every Kite-history layer after the chain): the
+    # coverage record was written only by backtest_run --gate, so it was as old as the newest gate run. Listed right
+    # after backtest_fetch, the last job that adds Kite history, so the card shows the day's real gaps even when the
+    # night run is deferred or fails; backtest_run rewrites it for its own run. Reads file tails only (seconds), no Kite.
+    module: replay_lab.backtest.coverage
+    args: []
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 1
+    config_error_exit_codes: [2]   # "no replay data root found": not retried
+    require_output: true
+
   - name: backtest_run
     # T-190: replay the idea families on the cached history and write the statistics the approval card shows
     # (REAL_OPTION and MODELLED layers, development / holdout separately). No Kite calls.

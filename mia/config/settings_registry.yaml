@@ -3703,6 +3703,18 @@ settings:
     - 2
     require_output: true
     critical: true
+  - name: data_coverage
+    module: replay_lab.backtest.coverage
+    args: []
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 1
+    config_error_exit_codes:
+    - 2
+    require_output: true
   - name: backtest_run
     module: replay_lab.backtest.cli
     args:
