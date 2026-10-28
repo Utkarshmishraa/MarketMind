@@ -12,6 +12,9 @@ import {positionPriceStatus} from './live-prices';
 import {plainText} from './plain-basis';
 import {marketSession} from '@/lib/trading-window';
 import {specialSession} from '@/components/dashboard/schedule';
+import carryWordsModule from '@/lib/carry-words.js';
+
+const {carryWords} = carryWordsModule;
 
 const num = v => (isNum(v) ? Number(v) : null);
 const openPnlOf = p => num(p?.gross_since_entry);
@@ -194,7 +197,10 @@ export function timeState(p = {}, now = Date.now(), config = {}) {
   const foAt = t.fo_close_at ? atIst(t.fo_close_at, now) : null;
   const before = num(t.minutes_before) ?? num(config?.facts?.planExitReminderMin);
   const parts = [];
-  parts.push(t.plan_exit_at ? `plan exit ${istHM(t.plan_exit_at)}` : unavailableText(t.unavailable?.plan_exit || 'plan exit time not readable'));
+  // T-2100: a carried plan (NRML / CNC, expiry after today) has no plan exit; the Tracker says so (plan_exit_applies)
+  const carry = carryWords(t);
+  if (carry) parts.push(carry.noPlanExit);
+  else parts.push(t.plan_exit_at ? `plan exit ${istHM(t.plan_exit_at)}` : unavailableText(t.unavailable?.plan_exit || 'plan exit time not readable'));
   if (t.mis_applies === true && t.mis_square_off_at) parts.push(`Zerodha MIS square-off ${t.mis_square_off_at} (MIS only)`);
   else if (t.mis_applies === false) parts.push(t.mis_note ? plainText(t.mis_note) : `${p.product}: not auto squared off`);
   else parts.push(`product ${UNKNOWN}: the MIS square-off applies to MIS only`);
@@ -204,7 +210,7 @@ export function timeState(p = {}, now = Date.now(), config = {}) {
   else if (toPlan != null && before != null && toPlan <= before) { tier = 'action'; word = `PLAN EXIT IN ${toPlan} MIN`; }
   const charge = t.auto_square_off_charge;
   return {
-    tier, word, toPlan, line: parts.join(' · '),
+    tier, word, toPlan, line: parts.join(' · '), carry,
     misMinutes: misAt == null ? null : Math.round((misAt - now) / 60000),
     foMinutes: foAt == null ? null : Math.round((foAt - now) / 60000),
     expiresToday: t.expires_today === true, expiryNote: t.expiry_note || null, dte: num(t.dte_trading),

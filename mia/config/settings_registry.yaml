@@ -6079,8 +6079,9 @@ settings:
   default:
     default_exit_minutes: 60
     spread_width_steps: 2
-  label: 'Option guide: planned exit and spread width'
-  meaning: Minutes from now to the planned exit when none is given (time decay, called theta, is the premium lost to time; this sets the minutes used to estimate it) and the debit-spread short leg distance in strike steps (multi-day horizon only).
+    profit_steps_rupees_per_lot: [1000, 2500]
+  label: 'Option guide: planned exit, spread width and profit steps'
+  meaning: Minutes from now to the planned exit when none is given (time decay, called theta, is the premium lost to time; this sets the minutes used to estimate it), the debit-spread short leg distance in strike steps (multi-day horizon only) and the rupees per lot whose premium level the Trades card shows (T-2101, display only).
   unit: block
   range: minutes 1-1440; steps 1-10
   risk_class: DISPLAY

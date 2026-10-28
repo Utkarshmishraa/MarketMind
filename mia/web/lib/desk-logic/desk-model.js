@@ -1136,6 +1136,9 @@
       line3Title: row.holdLine ? `Backtest: ${row.holdLine}${row.lvl ? ` · ${row.lvl} (${unitOf(row)})` : ''}` : row.lvl ? `${row.lvl} (${unitOf(row)})` : '',
       metric: row.metric, metricTone: positionTone || row.metricTone || '', positionTone, side: row.side || '',
       notTriggered: row.notTriggered || '',   // T-2039: "Not triggered — do not buy below <entry>"
+      // T-2100: a carried option (no 15:15 exit): its expiry and sessions left, holding cost per lot per day, gap note
+      carry: row.kind === 'position' && row.carry ? [row.carry.expiry, row.carry.cost, row.carry.gap].join(' · ') : '',
+      carryTitle: row.kind === 'position' && row.carry ? `${row.carry.noPlanExit}. ${row.carry.costTitle}` : '',
       // T-1586: the one status word (Skip / Paper / Eligible) with its reason as the tooltip; display only
       status: row.ideaStatus ? {word: row.ideaStatus.word, tone: STATUS_TONE[row.ideaStatus.status] || 'mute', title: row.ideaStatus.reason || 'meets every backtest minimum'} : null,
       glyph: row.tier === 'acked' ? 'acked' : row.tier || 'none',
@@ -1147,7 +1150,7 @@
       dim: Boolean(row.dim), test: Boolean(row.test), capped: Boolean(row.capped), pastSl: Boolean(row.pastSl),
       evidence,
       ariaLabel: `${row.name}${row.side ? ` · ${row.side}` : ''}. ${row.chip ? row.chip.text : ''}${evidence ? `. Trade evidence: ${evidence.word}. ${evidence.reason}` : ''}${row.pastSl ? `. ${PAST_SL}` : ''}${weak ? `. ${weak.text}` : ''}`,
-      sig: [row.name, row.side, line2, row.sub, row.dist, row.notTriggered, row.lvl || row.holdLine || '', row.metric, row.metricTone, row.chip, row.ideaStatus && row.ideaStatus.word, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, selected, weak && weak.text, evidence && [evidence.word, evidence.reason], plain && plain.answers.map(a => [a.colour, a.text])],
+      sig: [row.name, row.side, line2, row.sub, row.dist, row.notTriggered, row.carry && row.carry.expiry, row.carry && row.carry.cost, row.lvl || row.holdLine || '', row.metric, row.metricTone, row.chip, row.ideaStatus && row.ideaStatus.word, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, selected, weak && weak.text, evidence && [evidence.word, evidence.reason], plain && plain.answers.map(a => [a.colour, a.text])],
     };
   }
   // T-2083: keep the first three ordered cards at every desktop width; expanding

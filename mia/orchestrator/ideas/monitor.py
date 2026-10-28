@@ -956,7 +956,7 @@ def _idea_summary(idea: dict | None) -> dict | None:
         return None
     contract = idea.get("contract") or {}
     return {"idea_id": idea["idea_id"], "symbol": idea.get("symbol"), "family": idea.get("family"),
-            "status": idea.get("status"), "entry": idea.get("entry"), "stop": idea.get("stop"),
+            "status": idea.get("status"), "horizon": idea.get("horizon"), "entry": idea.get("entry"), "stop": idea.get("stop"),
             "targets": idea.get("targets") or [], "reasons": idea.get("reasons") or [],
             "underlying_invalidation": idea.get("underlying_invalidation"),
             "name": contract.get("display_name") or contract.get("label") or idea.get("symbol"),
@@ -1665,6 +1665,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                 "anchor_entry": position.get("anchor_entry"), "sizing": position.get("sizing"),
                 # 8 Oct 2026: passed through (additive) so the desk can say NRML / carried overnight
                 "product": position.get("product"), "time_facts": position.get("time_facts"),
+                # T-2100: the contract expiry (the carried-plan facts and the early-exit time stop rule read it)
+                "expiry": position.get("expiry"),
                 "display_name": position.get("display_name"),
                 "broker_gtt": position.get("broker_gtt"),
                 "risk_now": position.get("risk_now"), "product_reconciliation": position.get("product_reconciliation"),

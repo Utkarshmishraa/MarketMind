@@ -199,11 +199,16 @@ def test_m4_trading_clock_decay_is_about_five_times_the_calendar_clock_on_a_6_dt
     now = datetime(2026, 10, 7, 14, 5, tzinfo=og.IST)
     end = og.market_schedule.option_expiry_at(date(2026, 10, 13))
     assert og.trading_minutes(now, end, c["holidays"]) == 1585
-    facts = og.time_facts(expiry=date(2026, 10, 13), now=now, cfg=c, product="NRML", strike=25000, side="CE",
+    facts = og.time_facts(expiry=date(2026, 10, 13), now=now, cfg=c, product="MIS", strike=25000, side="CE",
                           spot=25000, iv_pct=12, lot=65, one_r=3000)
     cal, trd = facts["theta_to_plan_exit_rupees_per_lot_calendar"], facts["theta_to_plan_exit_rupees_per_lot"]
     assert 4.5 <= trd / cal <= 6.5
-    assert facts["mis_applies"] is False and "not auto squared off" in facts["mis_note"]
+    # T-2100: the same contract held NRML is a carried plan: no plan exit, so no theta to it either
+    nrml = og.time_facts(expiry=date(2026, 10, 13), now=now, cfg=c, product="NRML", strike=25000, side="CE",
+                         spot=25000, iv_pct=12, lot=65, one_r=3000)
+    assert nrml["mis_applies"] is False and "not auto squared off" in nrml["mis_note"]
+    assert nrml["plan_exit_applies"] is False and nrml["plan_exit_at"] is None
+    assert nrml["theta_to_plan_exit_rupees_per_lot"] is None
 
 
 def test_example_6_theta_on_expiry_day_and_the_times_at_14_05():

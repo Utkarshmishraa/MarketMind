@@ -86,6 +86,34 @@ function FillsTable({p}) {
   </>;
 }
 
+// T-2101: profit steps per lot from the Tracker (option_guide.profit_steps): the premium is exact (average, lot, charges),
+// the underlying level is a delta approximation and says so
+function ProfitSteps({p}) {
+  const ps = p.profit_steps;
+  if (!ps || !Array.isArray(ps.steps) || !ps.steps.length) return null;
+  const under = p.underlying || 'Underlying';
+  return <div data-testid="profit-steps">
+    <p className={styles.note}>Profit steps per lot: premium needed (exact, after charges from your average) · {under} level ({ps.underlying_label || 'approx.'})</p>
+    <ul className={styles.facts}>{ps.steps.map(s => <li key={s.label} data-testid={`profit-step-${s.kind === 'TARGET' ? s.label : s.rupees_per_lot}`}>
+      {s.label}: premium ₹{fmtPrice(s.premium)}{isNum(s.net_per_lot) ? ` · nets ${fmtRupees(s.net_per_lot)} per lot` : ''}
+      {isNum(s.underlying_approx) ? ` · ${under} ≈ ${Number(s.underlying_approx).toLocaleString('en-IN', {maximumFractionDigits: 1})}` : ''}
+    </li>)}</ul>
+    {ps.unavailable?.underlying ? <p className={styles.dim}>{under} levels: {UNAVAILABLE} ({ps.unavailable.underlying})</p> : null}
+  </div>;
+}
+
+// T-2100: a carried option's time facts (the Tracker's time_facts.carry, in words by lib/carry-words.js): expiry and
+// sessions left, the approximate time-decay holding cost per lot per day, and the overnight gap note
+function CarryFacts({ts}) {
+  const c = ts?.carry;
+  if (!c) return null;
+  return <ul className={styles.facts} data-testid="carry-facts">
+    <li data-testid="carry-expiry">{c.expiry}</li>
+    <li data-testid="carry-cost" title={c.costTitle || undefined}>{c.cost}</li>
+    <li data-testid="carry-gap">{c.gap}</li>
+  </ul>;
+}
+
 function OpenTrade({p, ctx}) {
   const qty = isNum(p.quantity) ? Math.abs(Number(p.quantity)) : null;
   const lot = isNum(p.lot_size) ? Number(p.lot_size) : null;
@@ -119,6 +147,7 @@ function OpenTrade({p, ctx}) {
       t[1] != null ? ['T2', `${fmtPrice(t[1])}${qty != null && isNum(p.avg_price) ? ` · ${fmtRupees((Number(t[1]) - Number(p.avg_price)) * qty * (p.side === 'SELL' ? -1 : 1))}` : ''}`] : null,
     ]} />
     {urgentTime ? null : timeLine}
+    <CarryFacts ts={ts} />
     {verdict ? <p className={styles.note} title={`Tracker rule state ${verdict.reason || verdict.action}: from the MIA rule stop, trail and targets only (R-083)`}>MIA rule levels state: {verdict.headline} <span className={styles.dim}>(why: {String(verdict.reason || verdict.action).replace(/_/g, ' ').toLowerCase()}; decision support, not advice)</span></p> : null}
     <Facts p={p} day={ctx.day} />
     <FillsTable p={p} />
@@ -348,7 +377,7 @@ export function tradeCards(row, ctx) {
     // two rows beside the list in two columns (1366: the 4-row grid keeps every card on screen); three in three columns
     // (1673 and wider), where the ladder fills its column instead of leaving the cells below it empty
     {id: 'targets', title: 'Targets & stop', h: (ctx.gridCols || 0) >= 3 ? 3 : 2, body: targetsBody,
-      detail: <>{targetsBody}<RuleLevels p={p} />{learn.idea ? <p className={styles.learnLine}>{learn.idea}</p> : null}</>},
+      detail: <>{targetsBody}{open ? <ProfitSteps p={p} /> : null}<RuleLevels p={p} />{learn.idea ? <p className={styles.learnLine}>{learn.idea}</p> : null}</>},
     {id: 'now', title: open ? 'Now' : 'Result and outcome', ...age, body: resultBody,
       detail: <>{resultBody}<KeyFigures p={p} ctx={ctx} open={open} />{open ? null : <Review p={p} ctx={ctx} />}</>},
     {id: 'stop', title: 'At the stop', chip: open && !isNum(p.risk_now?.stop) ? <Tag tier="act">NO STOP</Tag> : null,
@@ -368,6 +397,7 @@ export function tradeCards(row, ctx) {
           : String(gtt.status).replaceAll('_', ' ')}. Separate from MIA rule risk; execution is not guaranteed.</p> : null}
         {ts ? <p className={ts.tier === 'critical' ? styles.crit : ts.tier === 'action' ? styles.warn : styles.note} data-testid="time-state">{ts.word ? <b>{ts.word} · </b> : null}{ts.line}{ts.squareOffCharge ? ` · ${ts.squareOffCharge}` : ''}</p>
           : open ? <p className={styles.note}>Time facts: {UNAVAILABLE} (the Tracker sent no entry or exit times for this trade)</p> : null}
+        <CarryFacts ts={ts} />
         {ts?.expiresToday ? <p className={styles.warn} data-testid="expires-today">EXPIRES TODAY{ts.expiryNote ? `: ${ts.expiryNote.replace(/^EXPIRES TODAY:\s*/, '')}` : ''}{physicalSettlementNote(p, ctx.config) ? ` · ${physicalSettlementNote(p, ctx.config)}` : ''}</p> : null}
         {partial ? <p className={styles.note} data-testid="partial-exit">{partial.text}{partial.chargesNote ? ` · ${partial.chargesNote}` : ''}</p> : null}
         {p.product_reconciliation ? <p className={styles.note} data-testid="product-reconciliation">Product reconciled: {p.product_reconciliation.from_product} → {p.product_reconciliation.to_product}. Average and P&amp;L use the original executed fills; the execution records are unchanged.</p> : null}
