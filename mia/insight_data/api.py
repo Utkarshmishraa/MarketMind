@@ -131,7 +131,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     data.kite.request_observer = lambda **fields: telemetry.emit(
         "kite_market_request", endpoint_family=fields["family"], status=fields["status"],
         duration_ms=fields["duration_ms"], caller=fields.get("caller", "unknown"),   # T-1313: who used the budget
-        **({"error_type": fields["error_type"]} if fields.get("error_type") else {}))   # T-2064: which Kite refusal
+        **({"error_type": fields["error_type"]} if fields.get("error_type") else {}),   # T-2064: which Kite refusal
+        **{k: fields[k] for k in ("lane", "queue_wait_ms") if k in fields})   # T-1976: its lane and slot wait
     app.add_middleware(RequestTelemetry, client=telemetry)
     app.add_middleware(_CallerTag)
     # T-446: a session minute without a snapshot is recorded as snapshot_minute_missed {minute}
@@ -172,6 +173,9 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 "historical_cache": cache.stats() if (cache := getattr(data.kite, "candle_cache", None)) else None,
                 # T-1520: Kite calls this process was granted per endpoint class (one queue each, shared limiter)
                 "kite_calls_by_family": dict(getattr(data.kite, "queue_granted", {}) or {}),
+                # T-1976: per family, per caller: lane, calls, total / longest wait for the slot (where the time goes)
+                "kite_queue_waits": {f: {c: dict(r) for c, r in rows.items()}
+                                     for f, rows in (getattr(data.kite, "queue_waits", {}) or {}).items()},
                 # T-1554: the shared limiter's per-family use (every service's Kite call), for the System Kite-use card
                 "kite_limiter_usage": _limiter_usage(),
                 # T-1716: quote reads, the shared batches that met them, their Kite calls, names that joined a call

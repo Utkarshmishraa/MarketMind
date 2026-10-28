@@ -6647,6 +6647,25 @@ settings:
     title: 'Kite Connect 3 / API documentation: Exceptions and errors, API rate limit (Quote 1req/second, Historical candle 3req/second, All other endpoints 10req/second; 429 Too many requests)'
     retrieved: '2026-10-23'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change. KITE_LIMIT_<FAMILY>_PER_SECOND overrides a target on one machine.'
+- id: data.kite_limiter_lanes
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/kite_limits.yaml
+    path: lanes
+  default:
+    urgent: [signal-engine, insight-recorder, orchestrator]
+    bulk: [orchestrator-candles, backtest, replay-lab, jobs, insight-last-session, insight-signal-warm, insight-chain-warm]
+  label: Kite request priority lanes
+  meaning: 'Which callers (X-MarketMind-Caller tags) take the next Kite slot first when several wait in market-data for the same endpoint class: urgent (capture warm-up and gap refills, the chain recorder, open-position quotes) before normal (every other tag) before bulk (candle refreshes, backfills, research, warm-ups). The per-class budget (data.kite_limits) is unchanged; only the order of waiting callers changes (T-1976).'
+  unit: caller tags per lane
+  range: urgent or bulk; a tag in one lane only
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: 'mia/kite_limiter.py lane_for / LaneGate (a malformed block is an import error); insight_data/kite.py KiteClient._send queues each Kite call in its family gate by lane; insight_data/tests/test_t1976_limiter_lanes.py.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.kite_history_max_days
   group: data
   source:

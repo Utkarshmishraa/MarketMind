@@ -88,6 +88,12 @@ not the limiter, is what has to fall (T-1429).
   queue covers the slot grant only (a slow answer no longer delays the next grant), limits live in
   `mia/config/kite_limits.yaml` with the citation. At 53 ms p50 these change throughput only for slow answers
   (p99 183 ms; the 0.4 s historical slot is longer).
+- **Priority lanes per class (T-1976, 28 Oct)**: the class queue in market-data is ordered urgent (signal-engine
+  warm-up and gap refills, insight-recorder, decisions' market provider `orchestrator`: open-position quotes) before
+  normal (every other tag) before bulk (orchestrator-candles, backtest, replay-lab, jobs, warm-ups); lanes in
+  `mia/config/kite_limits.yaml` `lanes`, the slot spacing (budget) unchanged. A shared quote batch queues in its readers'
+  highest lane. Each `kite_market_request` row carries `lane` and `queue_wait_ms` (in-process queue + shared limiter);
+  `/health` -> `kite_queue_waits` sums them per family and caller (calls, total and longest wait).
 - **Engine double reservation removed**: every engine history read took a slot of the shared historical budget AND
   market-data took another for the same Kite call: 1,070 extra slots on 23 Oct, bunched in warm-up and the 12:25 gap
   refill (219 symbols at once), and counted twice on the "Kite API use" card.
