@@ -20,6 +20,7 @@ from insight_data import chain as chain_mod
 from insight_data import history_days as hd
 from insight_data.api import create_app
 from insight_data.chain import IST, InsightData
+from insight_data.domain import chain_view
 from insight_data.snapshots import SnapshotStore
 from insight_data.tests.test_insight_data import FakeKite
 
@@ -58,7 +59,7 @@ def _chain_after_prev_oi(data: InsightData) -> dict:
 
 
 def test_previous_session_oi_window_is_whole_days():
-    start, end = chain_mod.completed_days(MONDAY.date(), chain_mod.LAST_SESSION_LOOKBACK_DAYS)
+    start, end = chain_view.completed_days(MONDAY.date(), chain_mod.LAST_SESSION_LOOKBACK_DAYS)
     assert hd.edges_are_clear("day", start, end)
     assert (start.isoformat(), end.isoformat()) == ("2026-09-21T00:00:00", "2026-10-04T23:59:59")
 

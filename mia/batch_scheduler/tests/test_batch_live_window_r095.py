@@ -5,7 +5,7 @@ import json
 from datetime import date
 
 from batch_scheduler.runner import DEFERRED, EXIT_OK, SUCCESS
-from orchestrator.tests.test_batch_scheduler import Exec, at, job, runner, settings_for
+from batch_scheduler.tests.test_batch_scheduler import Exec, at, job, runner, settings_for
 
 HEAVY = dict(kite_heavy=True)
 

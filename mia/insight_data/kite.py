@@ -21,6 +21,8 @@ from pathlib import Path
 
 import httpx
 
+from market_contracts.kite_session import read_session_credentials
+
 KITE_BASE = os.getenv("ZERODHA_API_BASE_URL", "https://api.kite.trade").rstrip("/")
 QUOTE_BATCH = 400          # Kite allows up to 500 instruments per /quote call
 QUOTE_CACHE_TTL = 1.5      # collapse Dashboard / Insight overlap at the shared quote budget (T-1104)
@@ -126,27 +128,6 @@ class KiteError(RuntimeError):
     def __init__(self, message: str, status: str = "ERROR"):
         super().__init__(message)
         self.status = status
-
-
-def _kite_env_file() -> Path:
-    default = Path(__file__).resolve().parent.parent / "server" / ".env.local"
-    return Path(os.getenv("SERVER_KITE_ENV_FILE", str(default)))
-
-
-def credentials() -> tuple[str | None, str | None]:
-    """(api_key, access_token) from one snapshot of the server's session file, else the environment."""
-    path = _kite_env_file()
-    values: dict[str, str] = {}
-    if path.is_file():
-        for line in path.read_text(encoding="utf-8").splitlines():
-            key, sep, value = line.partition("=")
-            if sep:
-                values[key.strip().removeprefix("export ").strip()] = value.strip().strip("\"'")
-    else:
-        values = dict(os.environ)
-    api_key = values.get("ZERODHA_API_KEY") or values.get("KITE_API_KEY") or None
-    token = values.get("ZERODHA_ACCESS_TOKEN") or values.get("KITE_ACCESS_TOKEN") or None
-    return api_key, token
 
 
 class KiteClient:
@@ -271,7 +252,7 @@ class KiteClient:
     async def _send(self, path: str, params=None) -> tuple[httpx.Response, str]:
         """One Kite GET through this process's queue for its endpoint class and the shared limiter; the response and
         the token fingerprint. Raises KiteError when not logged in, the token was just rejected, or no answer came."""
-        api_key, token = credentials()
+        api_key, token = read_session_credentials()
         if not api_key or not token:
             raise KiteError("Kite is not logged in (log in from MIA Settings)", "UNCONFIGURED")
         fingerprint = hashlib.sha256(token.encode()).hexdigest()[:16]   # a one-way prefix, never logged

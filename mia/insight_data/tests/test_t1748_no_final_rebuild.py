@@ -11,7 +11,7 @@ from datetime import datetime
 
 import pytest
 
-from insight_data.chain import build_is_final
+from insight_data.domain.chain_view import build_is_final
 from insight_data.options import IST
 from insight_data.tests.test_t1175_chain_freshness import _router, clock  # noqa: F401 - fixture
 from insight_data.tests.test_t1690_quiet_market_serve import SAT, QuietKite

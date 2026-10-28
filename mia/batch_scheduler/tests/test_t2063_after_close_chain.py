@@ -15,7 +15,7 @@ import market_schedule
 from batch_scheduler import chain, loop
 from batch_scheduler.jobs import IST, NOT_BEFORE_DAY_BARS, load_settings, not_before_at
 from batch_scheduler.runner import DEFERRED, FAILED, SUCCESS, Runner
-from orchestrator.tests.test_batch_scheduler import CALENDAR, Exec, at, job, runner, settings_for
+from batch_scheduler.tests.test_batch_scheduler import CALENDAR, Exec, at, job, runner, settings_for
 
 FRI, SAT, MON, TUE = date(2026, 10, 16), date(2026, 10, 17), date(2026, 10, 19), date(2026, 10, 20)  # Tue: test holiday
 MUHURAT = date(2026, 11, 8)                     # Sun, served special session (F&O 14:20-15:40, post-close to 16:00)

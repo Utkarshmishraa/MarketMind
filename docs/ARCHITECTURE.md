@@ -209,6 +209,21 @@ Closed since 22 Oct: per-row chain freshness (T-1175), the server's second F&O g
 per language (T-958) with the copy guard (T-1180), one alert view-model (T-1181), advice apart from fill facts
 (T-1185), decision and Desk log lines (T-1188), AI egress (T-1258); T-1178 superseded.
 
+Structure moves of 29 Oct (no behaviour change, `docs/reviews/2026-10-29-service-structure-A.md` section 7):
+- the jobs' market-data HTTP client is `market_contracts/market_data_client.py` (was `insight_data/gateway_client.py`;
+  replay_lab no longer imports the market-data package, 7 import exceptions deleted).
+- market-data (`insight_data/kite.py`, `api.py`) and the collector (`signal_engine/collector.py`) read the server's
+  Kite session file with one reader, `market_contracts/kite_session.read_session_credentials` (two copies deleted).
+- the server's one router aggregator is `mia/server/src/api/routes.py` (was the tail of `controllers/news_controller.py`;
+  route table and order unchanged).
+- the pure helpers of market-data's chain / quotes service (serve and settle windows, Kite timestamps, engine ticks as
+  quotes, last-session move, chain-derived OI and ATM views) are `insight_data/domain/chain_view.py`; `chain.py` keeps
+  the `InsightData` service, `market_session` and the labels that read it (the T-904 calendar copy stays in one file).
+- live-signals logs its structured events through one helper, `signal_engine/telemetry.py` (`emitter(log)`, read by
+  market_observability's handlers); the 7 copies are deleted, every module keeps its logger name.
+- the jobs scheduler's own tests are `mia/batch_scheduler/tests` (12 files moved from `orchestrator/tests`; the release
+  gate runs the folder as its own suite). Tests that mainly check decisions code reading batch results stay there.
+
 | Gap | Why it matters | Ticket |
 |---|---|---|
 | Collector shares the app's compose project; the minute Recorder runs in market-data | an app deploy or market-data restart can interrupt recording | T-2123, T-2105 |

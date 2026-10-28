@@ -13,7 +13,7 @@ from market_observability import web_guard
 
 @pytest.fixture
 def insight_client(source, monkeypatch, tmp_path):  # noqa: F811
-    monkeypatch.setattr(insight_api, "credentials", lambda: ("key", "token"))
+    monkeypatch.setattr(insight_api, "read_session_credentials", lambda: ("key", "token"))
     app = insight_api.create_app(data=source.data, store=SnapshotStore(tmp_path / "s.db"),
                                  record=False, sources=source)
     return TestClient(app)

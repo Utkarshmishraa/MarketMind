@@ -12,9 +12,10 @@ import pytest
 from signal_engine import collector as col
 from signal_engine.bars import BarBuilder, IST
 from signal_engine.collector import (Collector, GapTracker, KiteTickerAdapter, NoUniverse, Universe, load_universe,
-                                     read_credentials, tick_from_kite)
+                                     tick_from_kite)
 from signal_engine.spool import SpoolWriter, read_ack, replay_spool
 from signal_engine.types import Tick
+from market_contracts.kite_session import read_session_credentials
 
 try:
     from .fake_ticker import FakeTicker, ist, kite_tick, random_walk
@@ -407,7 +408,7 @@ def test_adapter_rereads_the_token_file_on_every_connect_and_never_logs_it(tmp_p
     env.write_text("ZERODHA_API_KEY=k1\nZERODHA_ACCESS_TOKEN=tok-one\n")
     FakeKT.instances.clear()
     states = []
-    ad = KiteTickerAdapter(credentials=lambda: read_credentials(env), ticker_factory=FakeKT, reconnect_interval_s=5)
+    ad = KiteTickerAdapter(credentials=lambda: read_session_credentials(env), ticker_factory=FakeKT, reconnect_interval_s=5)
     with caplog.at_level(logging.DEBUG):
         ad.start([1, 2], lambda t: None, lambda s, d: states.append((s, d)))
         kt1 = FakeKT.instances[-1]
@@ -458,10 +459,10 @@ def test_stats_and_logs_never_contain_the_token(tmp_path, caplog):
 def test_read_credentials_reads_file_and_falls_back_to_environment(tmp_path, monkeypatch):
     f = tmp_path / "e"
     f.write_text("export ZERODHA_API_KEY='abc'\nKITE_ACCESS_TOKEN=\"xyz\"\n")
-    assert read_credentials(f) == ("abc", "xyz")
+    assert read_session_credentials(f) == ("abc", "xyz")
     monkeypatch.setenv("KITE_API_KEY", "ek")
     monkeypatch.delenv("KITE_ACCESS_TOKEN", raising=False)
-    assert read_credentials(tmp_path / "missing") == ("ek", None)
+    assert read_session_credentials(tmp_path / "missing") == ("ek", None)
 
 
 # ------------------------------------------------------------------ universe

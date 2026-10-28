@@ -25,7 +25,7 @@ from insight_data.tests.test_insight_data import NOW, FakeKite
 # ── per-family Kite queue ─────────────────────────────────────────────────────────────────────────────────────────
 
 def _client(tmp_path, monkeypatch, acquire):
-    monkeypatch.setattr(kite_mod, "credentials", lambda: ("SIMULATED-key", "SIMULATED-token"))
+    monkeypatch.setattr(kite_mod, "read_session_credentials", lambda: ("SIMULATED-key", "SIMULATED-token"))
     monkeypatch.setattr(kite_limiter, "acquire", acquire)
 
     def handler(request: httpx.Request):

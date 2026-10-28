@@ -28,6 +28,7 @@ from .config import MIA_ROOT, Config, ConfigError, load_config
 from .guard import apply_cpu_guard, gpu_evidence
 from .health import build_health, capture_state, count_signals, disabled_config_health, disk_free_mb
 from .types import Bar, MarketContext, Signal, SymbolState
+from .telemetry import emitter
 
 IST = timezone(timedelta(hours=5, minutes=30))
 CALENDAR_PATH = MIA_ROOT / "config" / "market_calendar.json"
@@ -43,8 +44,7 @@ log = logging.getLogger("signal_engine.service")
 _SYMBOL_RE = re.compile(r"(?=.{1,40}$)[A-Z0-9&-]+(?: [A-Z0-9&-]+)*")
 
 
-def emit(event: str, **fields) -> None:
-    log.info(event, extra={"log_event": event, "log_fields": fields})
+emit = emitter(log)
 
 
 # --- exchange calendar (read directly: the engine must not import another service) -------------------------------
