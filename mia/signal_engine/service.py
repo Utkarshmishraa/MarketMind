@@ -184,6 +184,8 @@ class Engine:
         self.state_store = None
         self.research = None                 # strategy_lab research strategies (observe-only)
         self.research_error: str | None = None   # why research is off (a degraded flag; capture and signals go on)
+        self.tick_loop_errors = 0            # review 26 Oct #2: exceptions caught in the quiet-minute closer
+        self._tick_loop_logged = -1e18
         self.parquet = None
         self.spool = None
         self.warmup = {"state": "idle", "done": 0, "total": 0, "rest_calls": 0, "failed": 0}
@@ -1075,23 +1077,35 @@ class Engine:
         emit("signal_delivered", symbol=sig.symbol, side=sig.side, delivery=result.get("delivery"))
 
     async def _tick_loop(self) -> None:
-        """Flush quiet minutes/buckets so a bar closes without waiting for the next tick (design 3.5)."""
+        """Flush quiet minutes/buckets so a bar closes without waiting for the next tick (design 3.5). Review 26 Oct #2:
+        a strategy/scanner exception raised from a flushed close is counted and logged (once a minute) and the loop goes
+        on; it used to end the loop for the rest of the day (quiet minutes never closed again)."""
         while True:
             now = self.now().astimezone(IST)
-            if closer_active(now, self.calendar) and self.warmup["state"] in ("done", "backfilling today"):
-                for rt in self.runtimes.values():
-                    if getattr(rt, "builder", None) is None:
-                        continue
-                    for bar in rt.builder.flush(now):
-                        self._on_1m(rt, bar)
-                    if rt.has_fut:
-                        for bar in rt.fut_builder.flush(now):
-                            rt.fut_vol[bar.ts_open] = bar.v
-                        self._release_join(rt)
-                    self._dispatch(rt, rt.stack.flush(now, self.cfg.sessions.close_grace_seconds))
-                for contract in list(self.contracts.values()):   # T-1552: quiet minutes of leased contracts close too
-                    contract.flush(now)
+            try:
+                if closer_active(now, self.calendar) and self.warmup["state"] in ("done", "backfilling today"):
+                    self._flush_quiet(now)
+            except Exception as exc:
+                self.tick_loop_errors += 1
+                if time.monotonic() - self._tick_loop_logged >= 60:
+                    self._tick_loop_logged = time.monotonic()
+                    log.error("tick_loop_error", exc_info=True, extra={"log_event": "tick_loop_error", "log_fields": {
+                        "error": type(exc).__name__, "count": self.tick_loop_errors}})
             await asyncio.sleep(TICK_LOOP_S)
+
+    def _flush_quiet(self, now: datetime) -> None:
+        for rt in self.runtimes.values():
+            if getattr(rt, "builder", None) is None:
+                continue
+            for bar in rt.builder.flush(now):
+                self._on_1m(rt, bar)
+            if rt.has_fut:
+                for bar in rt.fut_builder.flush(now):
+                    rt.fut_vol[bar.ts_open] = bar.v
+                self._release_join(rt)
+            self._dispatch(rt, rt.stack.flush(now, self.cfg.sessions.close_grace_seconds))
+        for contract in list(self.contracts.values()):   # T-1552: quiet minutes of leased contracts close too
+            contract.flush(now)
 
     # -- reporting ------------------------------------------------------------------------------------------------
     def signal_readiness(self) -> dict:
@@ -1162,6 +1176,9 @@ class Engine:
         out["bar_leases"] = self.lease_summary()                                                   # T-1552
         # architecture review 26 Oct #1: research off is a degraded flag, never a reason to stop capture or signals
         out["research"] = {"enabled": self.research is not None, "error": self.research_error}
+        # review 26 Oct #2: consumer bugs are counted here; they never reach the WebSocket
+        out["consumer_errors"] = {"ticks": self.collector.consumer_errors if self.collector else 0,
+                                  "tick_loop": self.tick_loop_errors}
         return out
 
     # -- scanner / per-stock indicators (R-088; display only) -------------------------------------------------------

@@ -181,3 +181,56 @@ def test_t2067_held_ticks_are_spooled_but_never_acked(tmp_path):
     day = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
     assert sunk == [] and len(held) == 1 and len(list(replay_spool(tmp_path, day))) == 1
     assert read_ack(tmp_path, day) == 0 and c.acked_seq == 0
+
+
+def test_review2_a_consumer_exception_never_drops_the_websocket_or_a_tick(tmp_path, caplog):
+    """Review #2: strategy/scanner/research code runs inside the tick drain; an exception there propagated out of
+    ``run``, which stopped the WebSocket and restarted it 5 s later (a gap at every 5m close if it repeated)."""
+    c, fake, _spool = make(tmp_path)
+    got = []
+
+    def sink(t):
+        if t.volume_cum % 100 == 0:
+            raise ZeroDivisionError("strategy bug")
+        got.append(t.volume_cum)
+
+    async def drive():
+        task = asyncio.create_task(c.run(sink))
+        assert await _wait(lambda: fake.running)
+        for k in range(1, 301):
+            fake.push([kite_tick(11, ist(2026, 10, 6, 9, 15 + k // 60, k % 60), 100.0, k)])
+        assert await _wait(lambda: len(got) == 297)
+        assert fake.running and fake.stopped == 0                   # the socket was never stopped
+        c.stop()
+        await asyncio.wait_for(task, 5)
+
+    with caplog.at_level("ERROR"):
+        asyncio.run(drive())
+    assert fake.started == 1 and c.consumer_errors == 3 and c.stats()["consumer_errors"] == 3
+    day = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+    assert len(list(replay_spool(tmp_path, day))) == 300            # every tick on disk, the failed ones included
+    failed = [r for r in caplog.records if getattr(r, "log_event", None) == "tick_consumer_failed"]
+    assert len(failed) == 1 and failed[0].exc_info is not None      # logged once a minute, with its traceback
+
+
+def test_review2_the_quiet_minute_closer_survives_an_exception(tmp_path, monkeypatch):
+    from signal_engine import service
+    from signal_engine.tests.test_service import at
+    clock = [at(10, 0, 5)]
+    eng, _port, _gw = _engine(tmp_path, clock)
+    asyncio.run(eng.start())
+    eng.warmup["state"] = "done"
+    calls = []
+
+    def flush(now):
+        calls.append(now)
+        if len(calls) == 1:
+            raise KeyError("scanner bug")
+        if len(calls) == 3:
+            raise asyncio.CancelledError()
+    eng._flush_quiet = flush
+    monkeypatch.setattr(service, "TICK_LOOP_S", 0)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(eng._tick_loop())
+    assert len(calls) == 3 and eng.tick_loop_errors == 1            # it went on after the first failure
+    asyncio.run(eng.shutdown())

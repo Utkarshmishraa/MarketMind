@@ -629,6 +629,7 @@ class Collector:
         # T-2067: a full queue (loop busy) spills its oldest batches straight to the spool from the ticker thread, so no
         # tick is lost before disk; ``dropped`` counts only ticks that could not even be written there.
         self.spilled = 0
+        self.consumer_errors = 0                    # exceptions raised by the tick consumer (bars/strategies), counted
         self._spool_lock = threading.Lock()        # order: _spool_lock before _lock (drain and spill both take both)
         # T-2067: while held (warm-up and restart recovery) drained ticks are spooled but kept from the bar path: they
         # reach ``_held`` (display price, leased contracts) and are replayed from the spool by ``recover`` in seq order.
@@ -1198,6 +1199,21 @@ class Collector:
                 self._day_of(epoch)["accepted"] += 1
         return ticks, watched
 
+    def _consume(self, fn: Callable[[Tick], None], t: Tick) -> None:
+        """Architecture review 26 Oct #2: hand one spooled tick to the bar/strategy/scanner/research code. An exception
+        there is that consumer's bug: counted, logged with its traceback at most once a minute, and the tick stays on
+        disk. It used to propagate out of the drain, and ``run`` stopped the WebSocket (a gap every 5 min if it
+        repeated at each 5m close)."""
+        try:
+            fn(t)
+        except Exception as exc:
+            self.consumer_errors += 1
+            now = self._clock()
+            if now - self._last_emit.get("tick_consumer_failed", -1e18) >= 60:
+                self._last_emit["tick_consumer_failed"] = now
+                log.error("tick_consumer_failed", exc_info=True, extra={"log_event": "tick_consumer_failed", "log_fields": {
+                    "error": type(exc).__name__, "symbol": t.symbol, "count": self.consumer_errors}})
+
     def _drain_once(self, sink: Callable[[Tick], None]) -> int:
         with self._spool_lock:                  # spool order = queue order, also against a concurrent spill
             batches = []
@@ -1239,7 +1255,7 @@ class Collector:
                 self._live_ticks[t.symbol] = t
             received = t.ts_recv.timestamp()
             self._last_tick_at = max(self._last_tick_at or received, received)
-            (held or sink)(t)
+            self._consume(held or sink, t)
         if seq is not None and held is None:
             self.spool.ack(seq)                                  # only now: processed
             self.acked_seq = seq
@@ -1292,7 +1308,7 @@ class Collector:
             while True:
                 chunk = await asyncio.to_thread(cursor.read, batch)
                 for _seq, t in chunk:
-                    sink(t)
+                    self._consume(sink, t)
                     self._seen.add(t.symbol)
                 n += len(chunk)
                 if chunk:
@@ -1340,6 +1356,7 @@ class Collector:
                 "queue": {"depth": self._depth, "dropped": self.dropped, "spilled": self.spilled,
                           "overflow_gaps": self.overflow_gaps},
                 "gaps": len(self.gaps), "unknown_tokens": self.unknown_tokens, "bad_ticks": self.bad_ticks,
+                "consumer_errors": self.consumer_errors,
             "bad_tick_reasons": dict(self.bad_tick_reasons), "ticks_today": self.ticks_today(),
             "ticks_latest_day": ({**self._day_ticks, "reasons": dict(self._day_ticks["reasons"])}   # off-market: last good
                                  if self._day_ticks["session"] else None),
