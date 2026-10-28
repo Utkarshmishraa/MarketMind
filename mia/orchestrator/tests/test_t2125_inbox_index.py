@@ -1,7 +1,7 @@
 """T-2125 index audit, approval inbox (decisions database). Reads captured from the real Inbox methods (sqlite3 trace,
 parameters expanded) on the schema Inbox.initialize() builds. Measured on a 10,000-row test copy (best of 7, /dev/shm):
 
-  items() newest 50, no filter           3.98 ms SCAN + TEMP B-TREE -> SEARCH inbox_time, no sort
+  items() newest 50, no filter           3.98 ms SCAN + TEMP B-TREE -> walk of inbox_time under LIMIT, no sort
   items(status=PENDING_APPROVAL)         1.56 ms SEARCH inbox_status + TEMP B-TREE -> SEARCH inbox_status_time, no sort
   select() approval queue (one status)   1.01 ms SEARCH inbox_status + TEMP B-TREE -> SEARCH inbox_status_time, no sort
 """
@@ -45,4 +45,6 @@ def test_inbox_reads_in_event_time_order_without_a_sort(tmp_path, monkeypatch):
     assert "inbox_time" in plans["newest"], plans
     assert "inbox_status_time" in plans["pending"] and "inbox_status_time" in plans["queue"], plans
     for plan in plans.values():
-        assert "SCAN notification_inbox" not in plan and "TEMP B-TREE" not in plan, plans
+        # an ordered walk of an index under LIMIT reads "SCAN ... USING INDEX"; a full table scan has no index
+        assert "notification_inbox" not in [step.strip().removeprefix("SCAN ") for step in plan.split("|")], plans
+        assert "TEMP B-TREE" not in plan, plans

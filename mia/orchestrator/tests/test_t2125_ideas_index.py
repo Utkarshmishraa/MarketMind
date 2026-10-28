@@ -2,7 +2,7 @@
 captured from the real methods (sqlite3 trace, parameters expanded) where they can run on an empty store, and copied
 from store.py where they need a saved idea. Measured on a 10,000-idea / 50,000-event test copy (best of 7, /dev/shm):
 
-  /ideas newest page (no session)        5.37 ms SCAN ideas + TEMP B-TREE  -> SEARCH via ideas_entry
+  /ideas newest page (no session)        5.37 ms SCAN ideas + TEMP B-TREE  -> walk of ideas_entry under LIMIT
   /ideas?session page                    0.33 ms SCAN ideas + TEMP B-TREE  -> SEARCH ideas_session_symbol
   save-time sibling check / arbiter      0.36 ms SCAN ideas (per saved idea) -> SEARCH ideas_session_symbol
   outcomes(session)                      0.47 ms SCAN idea_outcomes + TEMP B-TREE -> SEARCH idea_outcomes_session
@@ -53,7 +53,7 @@ def test_the_ideas_list_reads_by_session_and_entry_time_through_an_index(store, 
     day_plan, newest_plan = _plan(conn, by_day[0]), _plan(conn, newest[0])
     conn.close()
     assert "SCAN ideas" not in day_plan and "ideas_session_symbol" in day_plan, day_plan
-    assert "SCAN ideas" not in newest_plan and "ideas_entry" in newest_plan, newest_plan
+    assert "ideas_entry" in newest_plan, newest_plan   # an ordered walk of the index under LIMIT, never a table scan
     assert "USE TEMP B-TREE FOR ORDER BY" not in newest_plan, newest_plan
 
 
