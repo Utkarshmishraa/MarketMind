@@ -59,10 +59,13 @@ export function SystemAi() {
   const model = useAiModel().data ?? null;   // the same React Query key as Start AI: one read
   const ai = query.data;
   const at = (ai?.fetched_at as string) || null;
-  const cards: GridCard[] = [
+  // T-2115 (cards as tall as their content): the grid is filled once the operations board has answered or failed, so
+  // the cards never grow (and push the ones below) when their rows land after the first paint (CLS 0)
+  const placed = Boolean(ai) || query.isError;
+  const cards: GridCard[] = placed ? [
     {id: 'start', title: 'Local model', chip: label(ai, model), body: <StartAi />},
     ...systemAiCards(ai, model).map((c) => toCard(c, at)),
-  ];
+  ] : [];
   const kpis = systemAiKpis(ai, model).map(toKpi);
   if (query.isError && !ai) kpis.forEach((k) => { k.value = null; k.reason = 'the operations board did not answer'; });
   return (

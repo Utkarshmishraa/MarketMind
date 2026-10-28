@@ -143,7 +143,7 @@ describe('the core is loadable by the Desk as plain static ES modules', () => {
     // its sibling plain-words.js)
     // T-1528: + the NIFTY plan words (it imports its sibling age.js); T-1405 c: + the memo comparators' one equality
     // T-2115: - layout-cards.js and card-scroll.js (retired); T-2114: + viewer-prefs.js (folds and card order; storage passed in)
-    expect(files.sort()).toEqual(['age.js', 'breakpoint.js', 'fact-format.js', 'kpi-state.js', 'money.js', 'nifty-plan.js', 'plain-words.js', 'same-data.js', 'viewer-prefs.js']);
+    expect(files.sort()).toEqual(['age.js', 'backtest-status.js', 'breakpoint.js', 'fact-format.js', 'kpi-state.js', 'money.js', 'nifty-plan.js', 'plain-words.js', 'rail.js', 'same-data.js', 'ticker.js', 'viewer-prefs.js']);
     for (const f of files) {
       const src = readFileSync(join(CORE, f), 'utf8');
       // the one import form a static Desk page can load: a sibling file of this folder by its relative path

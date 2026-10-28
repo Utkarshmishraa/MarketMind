@@ -423,4 +423,5 @@ p.dim { line-height: 16px; }
 }
 /* T-584 / T-2115: room kept for a control that arrives with the data (the index card's reading skeleton) */
 .reserve { visibility: hidden; }
-.openText { min-height: 2lh; }
+.openText, .twoLines { min-height: 2lh; }
+.openLine { flex-direction: column; align-items: flex-start; }

@@ -68,10 +68,11 @@ export function IndexToday({row, phase, spark, can, selected, onSelect, reading 
         {' '}<span className={styles.dim} data-testid="index-change-basis">vs previous close</span></p> : null}
       <IndexDayLine symbol={row.symbol} closes={spark} previous={row.previous_close} className={styles.spark} />
       <RangeBar low={row.low} high={row.high} last={row.last} previous={row.previous_close} open={row.open} reading={reading} />
-      <p className={`${styles.line} ${styles.num}`} data-testid="index-levels">
+      <p className={`${styles.line} ${styles.num} ${styles.twoLines}`} data-testid="index-levels">
         Low {rangeAvailable ? price(row.low) : '—'} · High {rangeAvailable ? price(row.high) : '—'} · previous close {price(row.previous_close)}</p>
-      <p className={`${styles.line} ${styles.num}`}>
-        {/* openText: two lines of room (the move wraps beside the button in a narrow card), the same in the reading skeleton */}
+      <p className={`${styles.line} ${styles.num} ${styles.openLine}`}>
+        {/* T-2115: the levels and the move keep two lines of room and the button its own line, the same in the reading
+            skeleton, so the card is its final height before the numbers land (CLS 0 at every card width) */}
         {reading ? <span className={`${styles.dim} ${styles.openText}`} role="status" aria-label="Loading indices">Reading the index feed…</span>
           : fo ? <span className={styles.openText} data-dir={dir(fo.pts)} title="Now against today's open">from the open {signedPts(fo.pts)} ({signedPct(fo.pct)})</span>
             : <span className={`${styles.dim} ${styles.openText}`}>from the open: after trading opens</span>}

@@ -308,11 +308,12 @@ test('T-895/T-1145 OI unavailable: the ladder keeps its column and shows the rea
   // layout.json bp cols). T-2115: the card is as tall as what it shows (the reason), not 21 strikes of empty room.
   const card = page.locator('[data-card="ladder"]');
   const fill = await card.evaluate(el => {
-    const body = el.querySelector('.ui-card-body')!.getBoundingClientRect(), ladder = el.querySelector('[data-testid="mi-ladder"]')!.getBoundingClientRect();
+    const bodyEl = el.querySelector('.ui-card-body') as HTMLElement, cs = getComputedStyle(bodyEl);
+    const body = bodyEl.getBoundingClientRect(), ladder = el.querySelector('[data-testid="mi-ladder"]')!.getBoundingClientRect();
     const grid = el.closest('.ui-grid')!.getBoundingClientRect();
-    return {height: ladder.height / body.height, share: el.getBoundingClientRect().width / grid.width, px: el.getBoundingClientRect().height};
+    return {slack: body.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - ladder.height, share: el.getBoundingClientRect().width / grid.width};
   });
-  expect(fill.height, 'the ladder keeps its full card').toBeGreaterThanOrEqual(0.9);
+  expect(fill.slack, 'the ladder fills its card body (no empty room under it)').toBeLessThanOrEqual(2);
   expect(fill.share, 'the ladder keeps one column, the others keep theirs').toBeLessThanOrEqual(1 / bp(LAPTOP.w).cols.full + 0.03);
   await expect(page.getByTestId('mi-ladder')).toContainText('Could not load open interest: ');   // T-1804: the reason in plain words
   await expect(page.locator('[data-testid="mi-ladder"] [data-fresh]')).toContainText('UNAVAILABLE');
