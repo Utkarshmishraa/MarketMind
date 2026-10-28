@@ -1266,6 +1266,8 @@ class Collector:
                 "queue": {"depth": self._depth, "dropped": self.dropped, "overflow_gaps": self.overflow_gaps},
                 "gaps": len(self.gaps), "unknown_tokens": self.unknown_tokens, "bad_ticks": self.bad_ticks,
             "bad_tick_reasons": dict(self.bad_tick_reasons), "ticks_today": self.ticks_today(),
+            "ticks_latest_day": ({**self._day_ticks, "reasons": dict(self._day_ticks["reasons"])}   # off-market: last good
+                                 if self._day_ticks["session"] else None),
                 "off_tape_ticks": self.off_tape_ticks, "ticks_in": self.ticks_in,
                 "watch": {"subscribed": len(self._watch_on), "cap": self.watch_max, "refused": self.watch_refused},
                 "bar_leases": {"leased": len(self._bar_lease), "cap": self.bar_lease_max, "enabled": self.bar_lease_enabled,

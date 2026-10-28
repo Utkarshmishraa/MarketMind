@@ -217,6 +217,7 @@ def test_t2124_ticks_today_counts_accepted_and_rejected_by_reason_and_starts_afr
                                         "reasons": {"bad_ltp": 1, "bad_token": 1}}
     clock["t"] = ist(2026, 10, 29, 9, 0, 0).timestamp()                # next IST day, no packet yet: zeros, never yesterday's
     assert c.ticks_today() == {"session": "2026-10-29", "accepted": 0, "rejected": 0, "reasons": {}}
+    assert c.stats()["ticks_latest_day"]["session"] == "2026-10-28"   # off-market: the last day with packets, labelled
     c._on_tick([kite_tick(22, ist(2026, 10, 29, 9, 15, 1), 200.0, 20), {"instrument_token": 22, "last_price": -1}])
     assert c._drain_once(lambda t: None) == 1
     assert c.ticks_today() == {"session": "2026-10-29", "accepted": 1, "rejected": 1, "reasons": {"bad_ltp": 1}}
