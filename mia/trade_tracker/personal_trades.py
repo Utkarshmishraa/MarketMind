@@ -1615,8 +1615,10 @@ class PersonalTracker(LivePriceMixin):
         leg). An earlier session's OPEN record that Kite did not show as carried (a stale row) is NOT a leg of today,
         so it can never blank today's figures. SUPERSEDED records (audited repair T-407) are never counted."""
         floor = (datetime.fromisoformat(today) - timedelta(days=2)).date().isoformat()
-        rows = conn.execute("SELECT payload FROM personal_positions WHERE substr(first_seen,1,10) >= ? "
-                            "OR status='OPEN' OR substr(closed_at,1,10) >= ?", (floor, floor)).fetchall()
+        # T-2130: the raw ISO text against the date (substr(x,1,10) >= 'YYYY-MM-DD' is exactly x >= 'YYYY-MM-DD'), so
+        # each OR term has its index (migration 5, idx_personal_open) instead of substr() hiding the columns: no scan
+        rows = conn.execute("SELECT payload FROM personal_positions WHERE first_seen >= ? "
+                            "OR status='OPEN' OR closed_at >= ?", (floor, floor)).fetchall()
         out = []
         for payload in trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in rows]):
             if payload.get("status") not in ("OPEN", "CLOSED"):
