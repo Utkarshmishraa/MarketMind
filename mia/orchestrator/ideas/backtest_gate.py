@@ -17,10 +17,11 @@ ELIGIBLE / N/A is accepted as ``HELD_BACKTEST`` (never pending, takes no notific
 approved unless ``allow_override``), later events of a held idea are held too, the NIFTY 09:30 index plan becomes
 information only (``index_plan: info_only``) and pipeline ALERT decisions need a ``BACKTEST_GATE`` release gate.
 
-T-1357 (``mode: enforce_negative``, owner 22 Oct 2026, the committed setting): only an entry event whose verdict
+T-1357 (``mode: enforce_negative``, owner 22 Oct 2026, the committed setting): an entry event whose verdict
 carries a backtest expectancy after costs below zero is held (``HELD_BACKTEST``, the same holding path, approvable
-with a written reason when ``allow_override``); every other entry, the index plan and the release gates stay
-exactly as in shadow. T-1358 (owner, 22 Oct 2026): while the cache is built for an older config version, an entry
+with a written reason when ``allow_override``). T-2077 (owner 26 Oct 2026): so is a HOLD verdict with NO figure
+(NO_CACHE, version mismatch, no cell), its hold reason "no backtest figure: <fault>". Only an entry with zero or
+positive figures, the index plan and the release gates stay exactly as in shadow. T-1358 (owner, 22 Oct 2026): while the cache is built for an older config version, an entry
 whose cell had a negative expectancy in that last complete run is held too, labelled 'previous build <v> (as of
 <date>)'; an old figure never releases an entry or makes anything ELIGIBLE. Every such verdict (any mode) also names
 that previous-build figure in its reason, so a card shows the last figure instead of a bare version mismatch.
@@ -825,8 +826,9 @@ def _event_dict(event) -> dict:
 #
 # Nothing below changes anything in mode off / shadow: every entry point returns "not enforcing" first, and the
 # callers then take exactly the Batch 2 path. enforce_negative (owner, 22 Oct 2026, docs/DECISIONS.md) uses the same
-# holding path but holds only an entry whose verdict carries a negative expectancy after costs; every other entry
-# keeps the shadow routing (pending, sound), and the index plan and the pipeline release gate stay as in shadow.
+# holding path but holds only an entry whose verdict carries a negative expectancy after costs, or (T-2077) no figure
+# at all; an entry with zero or positive figures keeps the shadow routing (pending, sound), and the index plan and the
+# pipeline release gate stay as in shadow.
 
 from orchestrator.inbox import HELD_BACKTEST, INFO_ONLY  # noqa: E402  (one definition: the inbox owns statuses)
 
@@ -973,6 +975,9 @@ def hold_record(entry_event_id: str, verdict: dict, mode: str = "enforce") -> di
         record.update(code=NEGATIVE_EXPECTANCY_HOLD,
                       reason=f"{what} {value:,.0f} rupees per lot is negative "
                              f"(n {figures.get('n')}{_rate_text(figures)})" + (f"; {label}" if label else ""))
+    elif mode == "enforce_negative" and no_figure(verdict):
+        state, faults = evidence_state(verdict)   # T-2077: held for having no figure, the fault named
+        record.update(code=NO_FIGURE_HOLD, reason=no_figure_reason(verdict), evidence_state=state, data_faults=faults)
     return record
 
 
@@ -989,13 +994,48 @@ def hold_plain_line(hold: dict | None) -> str:
     return f"Backtest: held back by the past-results check ({hold.get('reason') or hold.get('code') or 'no reason recorded'})"
 
 
+NO_FIGURE_HOLD = "NO_BACKTEST_FIGURE"   # T-2077 hold code (mode enforce_negative)
+# T-2077: the plain words of the fault that left a held card without a figure; other codes use the reason's detail
+FAULT_TEXT = {
+    "CONFIG_VERSION_MISMATCH": "the backtest results were built for an older code version (rebuilt after the close)",
+    "NO_CACHE": "no backtest results on this machine yet",
+    "NO_COMPLETE_RUN": "no backtest run has finished yet",
+    "LOOKUP_ERROR": "the backtest results could not be read",
+    "STALE": "the backtest results are too old",
+    "VIX_UNAVAILABLE": "India VIX history unavailable, so today's market cell is unknown",
+    "EVALUATION_ERROR": "the backtest check could not run",
+}
+
+
+def no_figure(verdict: dict | None) -> bool:
+    """T-2077: a HOLD verdict without an expectancy after costs (a data fault, no cell, too few trades)."""
+    return (isinstance(verdict, dict) and verdict.get("verdict") == HOLD
+            and finite(verdict.get("expectancy")) is None)
+
+
+def no_figure_reason(verdict: dict) -> str:
+    """T-2077: "no backtest figure: <why>": the first data fault (plain words, then its detail), else the first reason
+    (no regime-matched cell, too few trades, ...)."""
+    reasons = [r for r in verdict.get("reasons") or [] if isinstance(r, dict)]
+    first = next((r for r in reasons if r.get("code") in DATA_FAULT_CODES), reasons[0] if reasons else None)
+    if first is None:
+        return "no backtest figure: no reason recorded"
+    code, detail = first.get("code"), str(first.get("detail") or "")
+    plain = FAULT_TEXT.get(code)
+    if plain is None:
+        return f"no backtest figure: {detail or TEXT.get(code, code)}"
+    return f"no backtest figure: {plain}" + (f" ({detail})" if detail and detail != TEXT.get(code) else "")
+
+
 def _holds_entry(verdict: dict, mode: str) -> bool:
     """Does this new entry event's verdict hold its idea? enforce: anything not ELIGIBLE / N/A. enforce_negative
-    (T-1357): only a negative expectancy after costs, upper bound or stressed figure (T-2010, ``negative_figure``);
-    unknown, zero or positive figures keep the shadow routing.
-    T-1358: on a version mismatch, also the older run's negative figure (the old figure never releases anything)."""
+    (T-1357): a negative expectancy after costs, upper bound or stressed figure (T-2010, ``negative_figure``);
+    T-1358: on a version mismatch, also the older run's negative figure (the old figure never releases anything);
+    T-2077 (owner 26 Oct 2026): also a HOLD verdict with no figure at all (data fault, no cell): fails closed.
+    Only a verdict with zero or positive figures keeps the shadow routing."""
     if mode == "enforce_negative":
-        return negative_figure(verdict) is not None or older_negative_expectancy(verdict) is not None
+        return (negative_figure(verdict) is not None or older_negative_expectancy(verdict) is not None
+                or no_figure(verdict))
     return verdict.get("verdict") not in (ELIGIBLE, NOT_APPLICABLE)
 
 
@@ -1005,8 +1045,8 @@ def holds_for(ideas: list, verdicts: dict[str, dict], stored: dict[str, dict], k
     verdict holds (``_holds_entry``) holds itself and every later event of that idea (a user is never sent a target
     or stop of a trade they were never offered). Already-saved events keep their routing: a saved entry event holds
     the idea only when it was itself saved as HELD_BACKTEST (its stored verdict says ``routing: HELD_BACKTEST``).
-    A new entry event without a verdict gets HOLD EVALUATION_ERROR (added to ``verdicts``): in enforce that holds it
-    (fail closed); in enforce_negative it carries no expectancy figure, so it keeps the shadow routing. The new
+    A new entry event without a verdict gets HOLD EVALUATION_ERROR (added to ``verdicts``): it holds in both modes
+    (fail closed; in enforce_negative as a verdict with no figure, T-2077). The new
     verdicts' ``routing`` is set to HELD_BACKTEST, else RELEASED (enforce) or UNCHANGED (enforce_negative: the
     shadow routing, exactly as before); ``verdicts`` is updated in place."""
     holds: dict[str, dict] = {}
