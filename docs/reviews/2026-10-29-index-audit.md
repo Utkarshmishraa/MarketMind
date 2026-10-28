@@ -46,7 +46,7 @@ day / open / producer+session / refs by alert, alert history by session, engine 
 positions, personal events per position, chain snapshot header and chain rows (T-1415 indexes), signal-engine `signals`
 and `transitions` by session.
 
-## Reads that need a code change, not an index (not done here; follow-up)
+## Reads that need a code change, not an index (follow-up T-2130: done, see below)
 
 | Read | Why an index cannot help |
 |---|---|
@@ -56,6 +56,22 @@ and `transitions` by session.
 | `trade_tracker/personal_trades.py` 1618 `substr(first_seen,1,10) >= ?`, `trade_tracker/storage.py` 422 `date(created_at) = ?` | a function on the column hides it from any index; compare the raw ISO text with a range |
 | `ideas/journal.py` 390 `json_extract(payload_json,'$.idea_id') IN` | one idea's process notes (one click) scan the inbox; pass the event ids (primary key) as the other caller does |
 | `alerts/service.py` 247 `alerts WHERE position_id=?` | scans alerts (1.2 ms at 20,000) but runs only when a position closes, so not hot. An `alerts(position_id)` index belongs in the next numbered decisions migration (on its own it would trigger a full backup of the decisions file) |
+
+### Done (T-2130, 29 Oct)
+
+Same method (test stores built by each store's own initialize code in `/dev/shm`, fake rows at the sizes above, best
+of 7, Python 3.11 / SQLite 3.37.2 in WSL). Tests capture the real statements, assert the plan uses the index and that
+the answers equal the old SQL's; they fail on the old code.
+
+| Read | Change | Before: plan, ms | After: plan, ms |
+|---|---|---|---|
+| snapshot day counts / summary / timeline / chain headers and rows / prune / archive export | `snapshots.day_range(day)`: `captured_at >= day AND < day-prefix end` ('2026-10-29' -> '2026-10-2:', exactly the LIKE rows); new `chain_snapshots_captured`, `index_snapshots_captured (captured_at)` for the all-symbol reads | summary SCAN 0.89, snapshot counts SCAN 1.02, index counts SCAN 0.46, timeline expiry SEARCH (symbol) 0.29 | SEARCH 0.072 / 0.050 / 0.005 / 0.006 (day-rows count 1.32 -> 0.95: the day's own rows dominate) |
+| inbox `counts()` | covering index `inbox_status_provenance (status, provenance)`: the count reads index entries, never the rows | SCAN (rows with payload JSON), 6.39 | covering index walk, 0.26 |
+| GET `/alerts/acks` without keys | bounded: acks since `alert_acks.ack_window_start` (00:00 IST of the trading day before the last opened session, `market_schedule`), snoozes since the lookback, plus every ack of an alert still open (T-366 kept); `idx_alert_acks_at (acked_at)`; keys lookup unchanged | SCAN, 2.05, 3,782 of 5,000 rows | SEARCH, 0.074, 128 rows |
+| tracker leg records (`personal_trades._records_today`) | `first_seen >= ? OR status='OPEN' OR closed_at >= ?` (identical to the substr() form); tracker migration 5 indexes first_seen and closed_at (shares migration 4's pending backup) | SCAN, 0.93 | MULTI-INDEX OR of three SEARCHes, 0.14 |
+| paper trades of a day / daily performance (`storage.py`) | range `[day - 1, day + 2)` on idx_pt_created in front of the unchanged `date(created_at) = ?` | SCAN 0.28 / 0.80 | SEARCH 0.012 / 0.013 |
+| `journal.load` without event ids, `held_track.held_ideas` | the inbox indexes the idea id expression (`inbox_idea` on `inbox.IDEA_ID_EXPR`, json_valid-guarded); both readers use that one text. Event ids alone would drop rows that name the idea under another id (early-exit warnings), so the results would change | SCAN, 7.25 | SEARCH inbox_idea, 0.008 |
+| `alerts WHERE position_id=?` | not changed: decisions migration 6 is live, so a migration for this index alone forces a full backup; TODO line in `persistence_migrations.py` for the next migration | | |
 
 ## Not SQLite
 
