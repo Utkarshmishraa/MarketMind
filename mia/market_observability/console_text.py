@@ -50,6 +50,8 @@ PHRASES = {
     'watch_subscription_changed': 'Live price watch changed: {added} added, {dropped} dropped ({watching} watched)',
     'tick_persist_failed': 'Market data could not be saved ({error})',
     'queue_overflow': 'Market data queue full: {dropped} ticks dropped (refill follows)',
+    # T-2137: the queue was full, so ticks went to the disk spool instead (none lost); {spilled} counts since start
+    'queue_spilled': 'Market data queue full: {spilled} ticks saved to disk instead (none lost)',
     'worker_failing': 'Service degraded: {worker} is failing',
     'worker_recovered': 'Service recovered: {worker} works again',
     'desk_monitoring': 'Desk monitoring of {symbol}: {from_state} -> {to_state}',
