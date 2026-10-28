@@ -111,7 +111,8 @@
 .legend { margin: 0; font-size: 13px; color: var(--mu); overflow-wrap: anywhere; }
 .freeze { margin: 0; font-size: 13px; color: var(--info); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .hatch { display: inline-block; width: 22px; height: 12px; border: 1px solid var(--info); background: repeating-linear-gradient(135deg, var(--infoBg) 0 4px, transparent 4px 8px); }
-.frame { isolation: isolate; position: relative; height: var(--chartH); background: var(--plot); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.frame { isolation: isolate; position: relative; height: var(--chartH); background: var(--plot); border: 1px solid var(--line); border-radius: 6px; overflow: hidden;
+  touch-action: pan-y; overscroll-behavior: contain; }   /* T-2118: the chart owns its touch area (a sideways drag pans it, lib/chart-interaction CHART_SCROLL); a vertical swipe scrolls the page */
 .frame :global(.chart-focused) { outline: 2px solid var(--focus); outline-offset: -2px; }
 .frame :global(.mia-chart-chip) { position: absolute; right: 8px; top: 8px; z-index: 5; background: var(--s3); border: 1px solid var(--line2); border-radius: 999px; padding: 2px 10px; font-size: 13px; }
 .readout { margin: 0; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 13.5px; color: var(--tx); min-height: 18px; }
@@ -196,6 +197,10 @@
   .railSection[data-rail^='desk-'][open] { flex: none; width: 100%; min-width: 0; max-width: 100%; }   /* T-1510: the Desk lanes */
   .tables { grid-template-columns: minmax(0, 1fr); }
   .context { grid-template-columns: minmax(0, 1fr); }
+  /* T-2118 (owner 28 Oct, B10): one chart fills the width; the symbol list and the context fold under it */
+  .main { order: -1; padding: 4px 0; border: 0; background: transparent; }
+  .context > .sideFold { display: flex; }
+  .context[data-folded] > :not(.sideFold) { display: none; }
 }
 
 
@@ -277,6 +282,11 @@
 .quick button[aria-disabled='true'] { border-style: dashed; color: var(--dim); cursor: not-allowed; }
 .toolPanel > .card { padding: 8px 10px; }
 @media (max-width: 1180px) { .quick { flex-wrap: wrap; flex: 1 1 100%; min-width: 0; } }   /* a narrow screen wraps the switches, never past the edge */
+/* T-2118: the phone's fold button for the context cards (hidden on wider screens, where the cards stand beside the chart) */
+.sideFold { display: none; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 8px 12px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--s1); color: var(--tx); font-size: 14px; font-weight: 600; cursor: pointer; }
+.sideFold::after { content: '▸'; color: var(--dim); }
+.sideFold[aria-expanded='true']::after { content: '▾'; }
 /* T-1947: a level's source and session under its name (the line on the chart carries the short name) */
 .levelName { display: flex; flex-direction: column; min-width: 0; }
 .levelSource { font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }

@@ -36,6 +36,14 @@ describe('chart interaction policy', () => {
     expect(o.height).toBe(100);
   });
 
+  // T-2118: the chart owns its touch area: one finger dragged sideways pans the chart (the page keeps vertical swipes
+  // through the frame's touch-action: pan-y). Fails on the old policy (horzTouchDrag off: the drag scrolled the page).
+  it('T-2118 a sideways finger drag pans the chart, a vertical one never does', () => {
+    const o = chartInteractionOptions({ handleScroll: { horzTouchDrag: false, vertTouchDrag: true } });
+    expect(o.handleScroll.horzTouchDrag).toBe(true);
+    expect(o.handleScroll.vertTouchDrag).toBe(false);
+  });
+
   it('plain wheel is not consumed and does not change the range', () => {
     const f = fixture();
     const e = f.wheel();
