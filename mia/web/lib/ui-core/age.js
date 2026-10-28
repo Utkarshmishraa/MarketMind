@@ -40,7 +40,7 @@ export function ageOf({asOf, now, staleAfterS, closed = false, stale = false} = 
 // the clock for these once a minute (AGE_TICK_MS), so nothing ticks. ONE place for web and Desk; card and KPI both call it.
 export const AGE_TICK_MS = 60000;
 
-/** "14:05" IST (T-2114: also the folded lane's newest time, viewer-prefs.js foldSummary). */
+/** HH:MM in IST (T-2114: also the folded lane's newest time, viewer-prefs.js foldSummary). */
 export const ist = (ms, seconds) => new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   ...(seconds ? {second: '2-digit'} : {})}).format(ms);
 

@@ -98,7 +98,7 @@ export function newestTime(values) {
   return best;
 }
 
-/** A folded lane's summary: "3 · newest 14:05" (IST), or '' when there is nothing to say. */
+/** A folded lane's summary: "3 · newest HH:MM" (IST), or '' when there is nothing to say. */
 export function foldSummary(count, newest) {
   const n = typeof count === 'number' ? String(count) : '';
   const t = Number.isFinite(newest) && newest > 0 ? ist(newest) : '';
