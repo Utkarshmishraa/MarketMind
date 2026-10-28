@@ -108,7 +108,7 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
     const {effects, ctx} = evaluate({monitor, now, fired, acked, prefs, soundReady: soundReady()});
     const plays = Boolean(s.coord && s.coord.shellPlays());
     const ideas = Array.isArray(monitor.queue?.items) ? monitor.queue.items : [];
-    // Primes on the first payload; the shared alert engine owns new-idea eligibility.
+    // T-2111: only a card the server moved to Ready to take chimes (once per READY_TO_TAKE alert); primes on the first payload.
     const freshIdeas = fx.newIdeaIds(ideas, s.ideaState).filter((id) => !fired.has(`idea:${id}`));
     if (plays) {
       for (const e of soundsToPlay(effects)) {
@@ -122,7 +122,7 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
           && fx.soundBudget(s.budget, now, 'warn', null) && fx.coalesce(s.coal, now, 'chime', coalesceMs())
           && fx.synth(s.audio, 'chime', 1)) {
           const item = byId.get(loud[0]), payload = item?.payload || {}, contract = payload.contract || item?.contract || {};
-          recordSound('chime', {id: loud[0], focus: loud[0], label: 'New idea',
+          recordSound('chime', {id: loud[0], focus: loud[0], label: 'Ready to take',
             contract: contract.display_name || contract.tradingsymbol || item?.title || item?.symbol, severity: 'warn'});
         }
       }
