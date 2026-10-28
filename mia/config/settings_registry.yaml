@@ -1853,39 +1853,6 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'On by owner decision on 15 Oct 2026 (T-775); signals stay observe-only (gateway.mode observe), the EMA44 family is UNPROVEN.'
-- id: engine.user_rules_enabled
-  group: engine
-  source:
-    kind: yaml
-    file: mia/config/user_rules.yaml
-    path: user_rules.enabled
-  default: false
-  label: User NIFTY rules (disabled, unvalidated)
-  meaning: 'Disabled: T-634 found no evidence of edge for the user-proposed EMA44/Supertrend hypotheses. Runtime evaluation remains off even if a machine-local override requests it. Definitions are retained only as research artifacts; no live evaluation, shadow log, alert, inbox item or order is created.'
-  unit: yes/no
-  range: true | false
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  enforcement_evidence: 'signal_engine/user_rules/__init__.py build(): runtime activation is locked off; no hook, database, or rows are created, including when an override requests enabled: true.'
-  decided_by: USER
-  how_to_change: 'Reactivation requires a reviewed validation promotion and code change; machine-local overrides are ignored.'
-  note: T-634 found no evidence of edge; retained definitions are research-only.
-- id: engine.user_rules_definitions
-  group: engine
-  source:
-    kind: yaml
-    file: mia/config/user_rules.yaml
-    path: rules
-  label: 'User NIFTY rules: V1-V3 definitions'
-  meaning: 'Research artifact only: V1 big green 15m candle above a rising 44 EMA; V2 adds opening-range high; V3 widens exits. T-634 found no evidence of edge. These definitions are not evaluated by the live engine.'
-  unit: rule definitions
-  range: 'EMA lengths 9/21/44/200; ATR 2-100; body 0-10 ATR; the file is refused as a whole on any invalid value'
-  risk_class: DISPLAY
-  status: UNVALIDATED
-  enforcement: ADVISORY
-  decided_by: USER
-  how_to_change: 'A reviewed validation promotion is required before these definitions can be evaluated live.'
 - id: engine.max_ideas_per_session
   group: engine
   source:
@@ -6969,8 +6936,6 @@ code_constants:
      meaning: "invalidation wider than this many ATR is labelled WIDE (label only)"}
   - {file: mia/signal_engine/scanner.py, name: SESSION_MINUTES, class: MARKET_FACT, value: 375, status: UNVALIDATED,
      meaning: "capacity: minutes of the longest continuous session"}
-  - {file: mia/signal_engine/user_rules/evaluator.py, name: WARM_MULTIPLE, class: TRADING_VALUE, value: 3, status: UNCALIBRATED,
-     meaning: "indicator warm-up multiple (the engine's warmup.bars_multiple)"}
   - {file: mia/signal_engine/validation.py, name: ALPHA, class: TRADING_VALUE, value: 0.05, status: UNVALIDATED,
      meaning: "multiple-testing alpha of the validation report (a statistical convention)"}
   - {file: mia/signal_engine/validation.py, name: BOOTSTRAP_SAMPLES, class: TRADING_VALUE, value: 2000, status: UNCALIBRATED,
@@ -7156,10 +7121,6 @@ code_constants:
   - {file: mia/signal_engine/reconcile_sample.py, class: OPERATIONS, names: ["TOP_EXAMPLES"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/signal_engine/service.py, class: OPERATIONS, names: ["IDLE_RETRY_DEFAULT_S", "INDEX_JOIN_WAIT_S", "RETRY_WINDOW", "SESSIONS_MARGIN", "SKEW_SAMPLES", "TICK_LOOP_S"],
-     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/signal_engine/user_rules/loader.py, class: PROTOCOL, names: ["EMA_LENGTHS", "SCHEMA_VERSION"],
-     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
-  - {file: mia/signal_engine/user_rules/runtime.py, class: OPERATIONS, names: ["FINALIZE_EVERY_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/signal_engine/validation.py, class: MATH, names: ["_PER_UNIT_SCALE"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
