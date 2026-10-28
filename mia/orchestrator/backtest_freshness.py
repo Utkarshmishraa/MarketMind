@@ -35,6 +35,11 @@ CURRENT, STALE, UNAVAILABLE, NOT_SCHEDULED, PARTIAL = "CURRENT", "STALE", "UNAVA
 RUN_JOB = "backtest_run"
 NIGHT_JOBS = ("backtest_fetch", "backtest_run", "backtest_certify")
 _CACHE_SECONDS = 60
+# T-2079 (27 Oct: a run whose every layer holds the newest session, with 7 stock series 1-3 bars short of 75, read
+# "not current" on the Desk): up to this many short series in the newest session the results are current with a note
+# (state PARTIAL, stale False); more, or a layer that stops before the newest session, is PARTIAL and not current.
+# UNCALIBRATED (settings_registry code_constants).
+PARTIAL_CURRENT_MAX_SHORT_SERIES = 10
 _cache: dict = {"at": 0.0, "value": None}
 _lock = threading.Lock()
 
@@ -169,6 +174,16 @@ def assess(*, now: datetime, expected: date | None, latest_complete: dict | None
                 "message": f"Backtest results unavailable: {why}. Backtest evidence on ideas is not current."}
     if expected is None or covered >= expected.isoformat():
         if line:
+            short = sorted({r["symbol"] for lag in lagging for r in lag.get("short_series") or []})
+            minor = (all(lag.get("as_of_session") == data_newest for lag in lagging)
+                     and len(short) <= PARTIAL_CURRENT_MAX_SHORT_SERIES)
+            base["partial_series"] = {"symbols": short, "count": len(short), "layers": [lag["label"] for lag in lagging],
+                                      "minor": minor}
+            if minor:   # T-2079: every layer holds the newest session; a few series a few bars short
+                through = day_text(date.fromisoformat(covered))
+                return {**base, "state": PARTIAL, "stale": False,
+                        "message": f"Backtest results are current (through {through}); {len(short)} "
+                                   f"{'series is' if len(short) == 1 else 'series are'} a few bars short: {line}."}
             message = f"Backtest results are partial: {line}."
             if detail:
                 message += f" Night jobs: {detail}."
@@ -220,8 +235,48 @@ def current(now: datetime | None = None, *, settings=None, state: dict | None = 
             coverage = data_coverage.read(data_coverage.path(root, config))
     except Exception as exc:  # noqa: BLE001 - unreadable cache: UNAVAILABLE with the reason, never "current"
         cache_error = f"gate cache unreadable ({type(exc).__name__})"
-    return assess(now=now, expected=expected_session(settings, now, is_trading_day), latest_complete=latest_complete,
-                  latest_any=latest_any, state=state, cache_error=cache_error, coverage=coverage)
+    verdict = assess(now=now, expected=expected_session(settings, now, is_trading_day), latest_complete=latest_complete,
+                     latest_any=latest_any, state=state, cache_error=cache_error, coverage=coverage)
+    verdict["rules"] = rules_status(now)
+    return verdict
+
+
+def rebuild_eta(progress: dict | None) -> str | None:
+    """T-2079: when a running rebuild should finish (ISO), from its progress file (stale_check.rebuild_progress: started_at,
+    updated_at and done/total of the F&O and equity passes) at the pace so far; None before the first progress line."""
+    if not progress:
+        return None
+    parts = [p for p in (progress.get("fo"), progress.get("equity")) if isinstance(p, dict)]
+    done = sum(int(p.get("done") or 0) for p in parts)
+    total = sum(int(p.get("total") or 0) for p in parts)
+    try:
+        started = datetime.fromisoformat(str(progress["started_at"]).replace("Z", "+00:00"))
+        updated = datetime.fromisoformat(str(progress["updated_at"]).replace("Z", "+00:00"))
+    except (KeyError, ValueError):
+        return None
+    if done <= 0 or total <= 0 or updated <= started:
+        return None
+    left = (updated - started).total_seconds() / done * max(0, total - done)
+    return (updated + timedelta(seconds=left)).isoformat()
+
+
+def rules_status(now: datetime | None = None) -> dict:
+    """T-2079: were the results built for the rules this code runs ("CURRENT"), or did the rules change since the last
+    run ("CHANGED", with the rebuild's progress and finish estimate while one runs)? "UNKNOWN" when unreadable. Read-only."""
+    try:
+        st = version_status()
+    except Exception as exc:  # noqa: BLE001 - unreadable cache / config: stated, never "current"
+        return {"state": "UNKNOWN", "reason": f"rules version unreadable ({type(exc).__name__})"}
+    if st.get("state") == "CURRENT":
+        return {"state": "CURRENT"}
+    progress = st.get("rebuild") if isinstance(st.get("rebuild"), dict) and st["rebuild"].get("state") == "RUNNING" else None
+    rebuild = None
+    if progress:
+        parts = [p for p in (progress.get("fo"), progress.get("equity")) if isinstance(p, dict)]
+        rebuild = {"started_at": progress.get("started_at"), "done": sum(int(p.get("done") or 0) for p in parts),
+                   "total": sum(int(p.get("total") or 0) for p in parts), "eta": rebuild_eta(progress)}
+    return {"state": "CHANGED", "built_for": st.get("built_for"), "finished_at": st.get("finished_at"),
+            "changed": st.get("changed"), "rebuild": rebuild}
 
 
 def coverage_record() -> tuple[Path | None, dict | None, str | None]:

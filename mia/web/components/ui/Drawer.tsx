@@ -13,6 +13,9 @@
 // itself opened, replaced or toggled a drawer, or the drawer holds text the user typed (a reason): then it stays open.
 // A selection list that drives an open drawer marks itself `data-drawer-keep="<drawer ids>"`: a click there keeps those
 // drawers open so they follow the selection (the Desk chart, T-1607), every other drawer still closes.
+// T-1943 (owner 26 Oct; live 29 Oct: every drawer 489x732 even for 3 lines): the drawer is as tall as its content, at
+// most the visible page area, and then its body scrolls (lib/ui-core/ui.css `.ui-drawer[data-open][role]`); facts in a
+// drawer are KPI tiles (components/ui/FactTiles on lib/ui-core/fact-format.js factTile), never raw rows.
 // Each DrawerProvider is also a place the drawer is drawn (the page's positioned box, so the page's own styles apply);
 // only the place of the drawer on top draws one, so the DOM never holds two `.ui-drawer`.
 //

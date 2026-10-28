@@ -2,18 +2,18 @@
 import styles from './MorningBrief.module.css';
 import {morningBriefView} from './morningBriefModel';
 import {InfoNote} from './parts';
-import {machineText} from '@/lib/ui-core/fact-format.js';
+import {sourceWords, stampWords} from '@/lib/ui-core/fact-format.js';
 import {plain} from '@/lib/plain-words';
 import rFormat from '@/lib/r-format.js';   // T-2155: the one R text
 
-/** T-1536: a service time stamp reads as IST HH:MM ("22 Oct 15:14 IST" on another day) through the shared fact
- * formatter (lib/ui-core/fact-format machineText); the full stamp stays in the tooltip. Words ("09:30 IST") stay. */
-export function stampText(asOf) {
-  return asOf ? machineText(String(asOf)) : 'Not available (source timestamp not held)';
-}
+/** T-1536 / T-1943: a service time stamp reads as IST HH:MM ("22 Oct 15:14 IST" on another day), a stored daily value
+ * as "close of 28 Oct", anything else as "not read yet" (lib/ui-core/fact-format stampWords); the raw stamp stays in the
+ * tooltip. */
+export const stampText = asOf => stampWords(asOf);
 
+/** One source line: where the fact came from and when, in words (never a raw code such as KITE_CLOSED). */
 export function FactSource({source, asOf, stale}) {
-  return <small className={styles.source} title={asOf ? String(asOf) : undefined}>{source || 'Source unavailable'} · as of {stampText(asOf)}{stale ? ' · STALE' : ''}</small>;
+  return <small className={styles.source} title={[source, asOf].filter(Boolean).join(' · ') || undefined}>{sourceWords(source)} · as of {stampText(asOf)}{stale ? ' · older than the session' : ''}</small>;
 }
 
 /** The bias block (T-1448: the Dashboard's NIFTY plan card shows the same block all session). */
@@ -54,12 +54,12 @@ export default function MorningBrief({plan, leaders, laggards, movers, source, a
   const leader = view.leaders[0], laggard = view.laggards[0];
   const gainers = view.movers?.rising || [], losers = view.movers?.falling || [];
   const dashboardUnavailable = view.loading ? 'Loading Dashboard company quotes…'
-    : view.dashboardReason || (view.dashboardStale ? 'STALE Dashboard company quotes' : 'Not available: no priced Dashboard companies');
+    : view.dashboardReason || (view.dashboardStale ? 'Dashboard company quotes are old' : 'Not available: no priced Dashboard companies');
   const stampFor = row => row?.quoteTimestamp || view.dashboardAsOf;
   return (
     <section className={styles.card} aria-labelledby="morning-brief-title" data-testid="morning-brief">
       <header className={styles.header}><div><p className={styles.eyebrow}>Market overview</p><h1 id="morning-brief-title">Morning brief</h1></div>
-        <span className={styles.badge}>{view.planStale ? 'STALE plan' : 'Decision support'}</span></header>
+        <span className={styles.badge}>{view.planStale ? 'Plan being rebuilt' : 'Decision support'}</span></header>
       <div className={styles.lead}>
         <Bias bias={brief?.bias} />
         <div className={styles.levels}>
@@ -72,10 +72,10 @@ export default function MorningBrief({plan, leaders, laggards, movers, source, a
       </div>
       {brief && <div className={styles.columns}>
         <section><h2>Market signals</h2><Metric label="India VIX" item={brief.india_vix} /><Metric label="PCR · NIFTY" item={brief.pcr} /></section>
-        <section><h2>Today’s calendar</h2><small className={styles.source} title={brief.events.as_of || undefined}>Calendar · as of {stampText(brief.events.as_of)}{view.planStale ? ' · STALE' : ''}</small>
+        <section><h2>Today’s calendar</h2><small className={styles.source} title={brief.events.as_of || undefined}>Calendar · as of {stampText(brief.events.as_of)}{view.planStale ? ' · older than the session' : ''}</small>
           {view.calendar.kind === 'listed' ? <ul>{brief.events.items.map((item, i) => <li key={`${item.kind}-${i}`}>{item.label}{item.symbols?.length ? ` · ${item.symbols.join(', ')}` : ''}</li>)}</ul>
             : <p>{view.calendar.text}</p>}
-          <InfoNote id="brief-events" label="Calendar details" text={`Source: ${brief.events.source || 'Not available'} · as of ${stampText(brief.events.as_of)} · ${brief.events.reason || 'Calendar event details are not supplied.'}`} />
+          <InfoNote id="brief-events" label="Calendar details" text={`Source: ${sourceWords(brief.events.source)} · as of ${stampText(brief.events.as_of)} · ${brief.events.reason || 'Calendar event details are not supplied.'}`} />
           <h3>F&amp;O ban list</h3><FactSource source={brief.fno_ban.source} asOf={brief.fno_ban.as_of} stale={view.planStale} />
           {brief.fno_ban.items == null ? <p>Not available ({brief.fno_ban.reason || 'ban list not loaded'})</p>
             : brief.fno_ban.items.length ? <p>{brief.fno_ban.items.join(', ')}</p> : <p>No symbols listed</p>}

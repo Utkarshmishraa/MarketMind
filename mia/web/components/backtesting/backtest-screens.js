@@ -5,6 +5,7 @@
 // figure, verdict and state comes from the server; unknown stays unknown (never 0). Replay / paper figures are labelled
 // as such; nothing here approves, sizes or places a trade.
 import {familiesView, familyName, pct, rupees} from './model';
+import {backtestStatus} from '@/lib/ui-core/backtest-status.js';
 import {axisPct, niceAxis} from '@/lib/chart-scale';
 
 const list = v => (Array.isArray(v) ? v : []);
@@ -48,8 +49,8 @@ export function familyKpis({families, paper, errors = {}}) {
   const trades = rows.reduce((n, r) => n + (num(r.trades) || 0), 0);
   const years = rows.flatMap(r => [r.from_session, r.to_session]).filter(Boolean).map(s => String(s).slice(0, 4)).sort();
   const older = families.state === 'OLDER_VERSION';
-  // T-1738: some data layers stop before the newest session: the date is the data's, and the word says partial
-  const partial = fresh.state === 'PARTIAL';
+  // T-1738 / T-2079: the one wording of the Desk banner and this page (lib/ui-core/backtest-status.js)
+  const status = backtestStatus(fresh, {olderRules: older});
   const base = {asOf: runAt, staleAfterS: STALE_AFTER_S};
   return [
     {id: 'families', label: 'Idea families', value: String(rows.length), change: 'family and side', state: 'info', ...base,
@@ -62,9 +63,9 @@ export function familyKpis({families, paper, errors = {}}) {
     {id: 'trades', label: 'Trades tested', value: trades.toLocaleString('en-IN'), change: years.length ? `${years[0]}-${years[years.length - 1]}` : undefined, state: 'info', ...base,
       help: 'Modelled trades in the latest run, all families.', source: 'sum families[].trades, from_session / to_session'},
     {id: 'through', label: 'Results through', value: shortDay(fresh.covered_through) || (fresh.state ? 'Unknown' : null),
-      change: older ? 'older rules' : partial ? 'partial' : fresh.stale ? 'not current' : 'current', state: older || fresh.stale ? 'act' : 'ok', ...base,
+      change: status.short, state: status.tone, ...base,
       reason: fresh.covered_through ? undefined : fresh.message || 'no covered session reported',
-      help: `${fresh.message || 'The last session the latest complete run covers.'}${older ? ` ${families.older_note || ''}` : ''}`,
+      help: `${status.text}.${older ? ` ${families.older_note || ''}` : ''}`,
       source: 'freshness.covered_through, freshness.state, run.finished_at; state OLDER_VERSION'},
     paperKpi(paper, errors),
   ];

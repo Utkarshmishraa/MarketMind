@@ -540,11 +540,6 @@ def run(args) -> dict:
         os.close(os.open(out / "run.lock", os.O_CREAT | os.O_EXCL | os.O_WRONLY))
     except FileExistsError:
         raise SystemExit(f"{out} is taken by another run (run.lock); pick a new --out") from None
-    if args.memory_cap_mb:
-        import resource
-        cap = int(args.memory_cap_mb) * 1024 * 1024
-        resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
-
     # everything the run imports is loaded BEFORE the guard (an import after it could not write its bytecode)
     sys.dont_write_bytecode = True
     from orchestrator import clock as clk
@@ -688,7 +683,6 @@ def main(argv=None) -> int:
     parser.add_argument("--start", default=DEFAULT_START, help="IST start, HH:MM (default 09:15)")
     parser.add_argument("--end", default=DEFAULT_END, help="IST end, HH:MM (default 15:45)")
     parser.add_argument("--speed", type=float, default=0, help="simulated seconds per wall second (0 = flat out)")
-    parser.add_argument("--memory-cap-mb", type=int, help="address-space cap of the run process (RLIMIT_AS)")
     parser.add_argument("--memory-budget-mb", type=float, default=DEFAULT_BUDGET_MB,
                         help=f"stop after the pass that takes resident memory past this (default {DEFAULT_BUDGET_MB:.0f})")
     parser.add_argument("--resume-from", metavar="RUN",

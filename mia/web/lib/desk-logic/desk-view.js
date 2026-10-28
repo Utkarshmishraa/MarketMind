@@ -4,8 +4,9 @@
 // web).
 (function(factory){
   const facts=require('../ui-core/fact-format.js');
-  module.exports=factory(require('./desk-model.js'),require('./desk-format.js'),()=>facts);
-})(function(M,F,FX){
+  const backtest=require('../ui-core/backtest-status.js');
+  module.exports=factory(require('./desk-model.js'),require('./desk-format.js'),()=>facts,backtest);
+})(function(M,F,FX,BT){
   const numeric=v=>typeof v==='number'&&Number.isFinite(v);
   const UNKNOWN='UNKNOWN';
   const forbidden=/\b1R\b|1 R =|daily budget|risk percent/i;
@@ -584,12 +585,14 @@
     if(!e||!e.reached)return null;
     return {key:'entries',tone:'warn',text:e.text,title:e.title};
   }
-  function backtestLine(dayPolicy){
+  // T-2079: the words are the Backtest page's (lib/ui-core/backtest-status.js): current says nothing; rules changed (with
+  // the rebuild's finish time), partial (which series) or not current say exactly that.
+  function backtestLine(dayPolicy,now){
     const bt=dayPolicy&&dayPolicy.backtest_results;
-    if(!bt||!bt.stale)return null;
-    const from=/^\d{4}-\d{2}-\d{2}$/.test(bt.covered_through||'')?new Date(`${bt.covered_through}T00:00:00Z`).toLocaleDateString('en-IN',{timeZone:'UTC',day:'numeric',month:'short'}):null;
-    const text=from?`⚠ Backtest results from ${from} · not current`:'⚠ Backtest results unavailable';
-    return {key:'backtest',tone:'warn',text,title:bt.message||text};
+    if(!bt)return null;
+    const st=BT.backtestStatus(bt,{now:now||Date.now()});
+    if(st.kind==='current')return null;
+    return {key:'backtest',tone:'warn',text:`⚠ ${st.text}`,title:bt.message||st.text};
   }
   return Object.freeze({fmtAge,fmtRupees,fmtPct,ticketOf,factCards,wordCount,phraseCut,caseHead,kindLabel,WARN_RANK,levelsCardOf,CARD_ORDER,CARD_NAMES,
     chartSourceOf,chartLevelsOf,chartLevelList,chartStatus,CHART_TFS,chartDefaultTf,chartRequest,testBanner,monitorDownLine,capLineOf,looseTagOf,looseAckRow,alertLineOf,displayMarks,PHONE_TABS,phoneTabOf,phoneTabCounts,

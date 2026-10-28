@@ -1154,7 +1154,8 @@
       if (def.id === 'watch' && o.test) {   // T-2111: TEST rows are never Ready to take
         if (o.testLoading) empty = 'Loading the Test-a-day run…';
         else if (o.testError) empty = `TEST data unavailable: ${o.testError}. Nothing is inferred.`;
-        else if (!src.testQueue) { empty = 'No Test-a-day run on the desk yet. Choose a recorded session on Backtest · Test a day.'; title = `${def.title} · choose a recorded session on Backtest · Test a day`; }
+        // T-1946: no finished run to show: why (useDeskTest testNoRun: the last run's failure in words) and how to start one
+        else if (!src.testQueue) { empty = o.testNoRun || 'No finished Test-a-day run yet. To start one: Backtest › Test a day, pick a recorded day and press Run this day.'; title = `${def.title} · no finished Test-a-day run`; }
         else if (!src.testQueue.day) empty = 'No TEST rows in this run at this time.';
         const tq = src.testQueue;
         if (tq?.day && !tq.today) title = `${def.title} · TEST of ${dayLabel(tq.day)} (latest replay; none today)`;

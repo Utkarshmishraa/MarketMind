@@ -106,9 +106,9 @@ export function BacktestFamilies() {
           Per trade after costs, on past sessions. Not a forecast. {view.runStamp ? <span title={view.runStamp.title}>{view.runStamp.text}.</span> : null}</p>,
           full: view.basis ? <p className={own.line}>{view.basis}</p> : null},
         ...(older ? [{id: 'version', title: 'Rules version', state: 'stale', chip: <Chip tone="act">OLDER VERSION</Chip>,
-          body: <p className={own.line} data-testid="backtest-older">{view.older || 'These results were built for an older version of the rules.'}</p>}] : []),
+          body: <p className={own.line} data-testid="backtest-older">{view.status.kind === 'rules' ? `${view.status.text}.` : view.older || 'These results were built for an older version of the rules.'}</p>}] : []),
         ...(view.partial ? [{id: 'data-dates', title: 'Data dates', state: 'stale', chip: <Chip tone="act">PARTIAL DATA</Chip>,
-          body: <p className={own.line} data-testid="backtest-partial">Data in these results: {view.partial}.</p>}] : []),
+          body: <p className={own.line} data-testid="backtest-partial">{view.status.kind === 'partial' || view.status.kind === 'current' ? `${view.status.text}.` : `Data in these results: ${view.partial}.`}</p>}] : []),
       ];
   return <main className={own.screen} data-page="backtest-families" data-testid="backtest-families">
     <h1 className="ui-sr">Backtest · Idea families</h1>

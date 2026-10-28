@@ -8,7 +8,6 @@
 .path { display: block; padding-left: 8px; color: var(--mu, var(--muted)); font-size: 12px; overflow-wrap: anywhere; }
 .stale { color: var(--act); font-weight: 600; }   /* token defined for both themes in globals.css */
 .note { color: var(--dim, var(--muted)); font-size: 12px; }
-.h3 { margin: 6px 0 2px; font-size: 13px; }
 .history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
 .history li { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 2px 8px; align-items: baseline; }
 .history strong { font-family: var(--font-mono, ui-monospace), monospace; overflow-wrap: anywhere; }

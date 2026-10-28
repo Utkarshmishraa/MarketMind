@@ -26,6 +26,16 @@ export const CODES = {
   T1_BEFORE_STOP: 'target 1 before the stop',
   STOP_FIRST: 'stop hit first',
   KITE_LIVE: 'live Kite data',
+  // T-1943 / T-1944 (live 29 Oct: "KITE_CLOSED", "Orchestrator regime snapshot" on the Dashboard): where a fact came
+  // from, in words (the source names the premarket-plan read model and the cards send)
+  KITE_CLOSED: 'Kite, last values at the close',
+  KITE_LAST_SESSION: 'Kite, last session',
+  'Orchestrator regime snapshot': "MIA's market trend check",
+  'Orchestrator session outcomes': "MIA's idea results",
+  'Orchestrator inbox': "MIA's 09:30 NIFTY plan",
+  'GET /api/orchestrator/premarket-plan': "MIA's pre-market plan",
+  'F&O ban list': 'NSE F&O ban list',
+  MemoryError: 'ran out of its memory allowance',   // T-2080: a Test-a-day run's failure (status.json error)
   KITE_REST_POSITIONS: 'Kite positions snapshot (delayed)',
   NOT_MEASURED: 'not yet tested on past data',
   FORWARD_TRACK_MISSING: 'not ready',   // T-1850: a tuning candidate's Approve refusal (tuning_decisions.approve_block)

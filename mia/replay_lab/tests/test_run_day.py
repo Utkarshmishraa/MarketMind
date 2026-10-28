@@ -219,7 +219,7 @@ def test_run_day_refuses_in_the_freeze(day, tmp_path, monkeypatch):
                         lambda now: {"held": True, "start": "08:15", "end": "15:45"})
     args = SimpleNamespace(date=SESSION.isoformat(), out=str(tmp_path / "run"), source=None,
                            orchestrator_db=str(day.db), data_dir=str(day.data), start="09:15", end="09:20", speed=0,
-                           memory_cap_mb=None, allow_during_freeze=False)
+                           allow_during_freeze=False)
     with pytest.raises(run_day.RefusedInFreeze):
         run_day.run(args)
     assert not (tmp_path / "run").exists()

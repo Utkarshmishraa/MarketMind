@@ -36,13 +36,20 @@ export function useDeskTest() {
   const dq = useQuery({queryKey: [DESK_KEY, 'testDay', run?.id || '', atIso], enabled: Boolean(on && run && atIso), retry: false,
     refetchOnWindowFocus: false, staleTime: Infinity,   // a finished run never changes
     queryFn: () => getJson(`${deskApi()}/test-day/runs/${encodeURIComponent(run.id)}/desk?at=${encodeURIComponent(atIso)}`)});
+  // T-1946 (live 29 Oct: TEST data on, every lane 0): TEST with no run picked showed nothing. It now opens the newest
+  // finished Test-a-day run; with none, the lane says why (the last run's failure, in words) and how to start one.
+  const runsQ = useQuery({queryKey: [DESK_KEY, 'testDayRuns'], enabled: Boolean(on && !run), retry: false, refetchOnWindowFocus: false,
+    queryFn: () => getJson(`${deskApi()}/test-day/runs`)});
+  const latest = on && !run && runsQ.data ? REVIEW.testDayLatest(runsQ.data) : null;
+  const noRun = on && !run && runsQ.data && !latest ? REVIEW.testDayNoRun(runsQ.data) : null;
   const capQ = useQuery(read('alertCap'));
   const v = capQ.data?.value;
   const cap = Number.isInteger(v) && v > 0 ? v : null;
   // a Test-a-day run: its own day at the slider time; TEST without a run shows no rows (desk-rows says where to start one)
   const queue = on && run && dq.data ? F.testQueueRows(dq.data, run.session) : null;
-  const error = on && run && !dq.data && dq.error ? dq.error.message || 'unavailable' : null;
-  const loading = Boolean(on && run && !dq.data && !dq.error);
+  const error = on && run && !dq.data && dq.error ? dq.error.message || 'unavailable'
+    : on && !run && runsQ.error ? `the Test-a-day runs could not be read (${runsQ.error.message || 'unavailable'})` : null;
+  const loading = Boolean(on && ((run && !dq.data && !dq.error) || (!run && !runsQ.data && !runsQ.error)));
   const client = useQueryClient();
   // A toggle re-reads the gate at once: off-market it polls slowly (lib/poll-cadence).
   const set = useCallback(next => {
@@ -56,6 +63,7 @@ export function useDeskTest() {
     setRun({id: r.id, session: r.session, window: r.window}); setAt(first); setWant(true);
     refreshTestMode(client);
   }, [client]);
+  useEffect(() => { if (latest) pick(latest); }, [latest?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (deepLinked || typeof window === 'undefined') return;
     const id = new URLSearchParams(window.location.search).get('testRun');
@@ -69,6 +77,6 @@ export function useDeskTest() {
   const toggleCap = useCallback(() => setCapOpen(o => !o), []);
   const capAnswered = Boolean(capQ.dataUpdatedAt || capQ.errorUpdatedAt);   // T-1607: the phone boot hold waits for it
   return {on, set, gate, mode: status ?? null, queue, loading, error, cap, capOpen, toggleCap, capAnswered,
-    run: on ? run : null, at, steps, pick, setAt,
-    opts: {test: on, alertCap: cap, capOpen, testLoading: loading, testError: error}};
+    run: on ? run : null, at, steps, pick, setAt, noRun,
+    opts: {test: on, alertCap: cap, capOpen, testLoading: loading, testError: error, testNoRun: noRun}};
 }

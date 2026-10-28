@@ -148,14 +148,19 @@
 /* T-1666: one drawer in the app; a chart or a wide table takes the wide size, and the page still shows beside it */
 .ui-drawer[data-size="wide"] { width: var(--drawer-w-wide); }
 /* every stacked drawer stays mounted (its state kept for Back); only the top panel is attached */
+/* T-1943 (owner 26 Oct, live 29 Oct: every drawer 489x732 for 3 lines): the drawer is as tall as its content, at most the
+   visible page area (the shell's measured box, else its own positioned box), then its body scrolls. [data-open][role]
+   outranks the shell's fixed top/bottom placement, which keeps its top and width. */
+.ui-drawer[data-open][role] { bottom: auto; height: auto;
+  max-height: calc(100% - var(--shell-content-top, 0px) - var(--shell-content-bottom, 0px)); }
 .ui-drawer-panels { display: contents; }
-.ui-drawer-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--gap); }
+.ui-drawer-panel { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--gap); }
 .ui-drawer-back { flex: none; }
 .ui-drawer-head .ui-state { font-weight: 400; }   /* a line of state beside the title (the Options chart source) */
 .ui-drawer-head { display: flex; gap: 8px; align-items: center; font-size: var(--f16); font-weight: 700; white-space: nowrap; min-width: 0; }
 .ui-drawer-title { overflow: hidden; text-overflow: ellipsis; min-width: 0; margin: 0; font-size: var(--f16); }
 .ui-drawer-close { margin-left: auto; }
-.ui-drawer-body { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel);
+.ui-drawer-body { flex: 0 1 auto; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel);
   padding: 10px; font-size: var(--f14); }
 /* the drawer is the whole view: a one-line state there wraps instead of being cut (live 23 Oct, Options Near-the-money) */
 .ui-drawer-body .ui-state { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
