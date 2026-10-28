@@ -84,6 +84,9 @@ _MIGRATIONS = [Migration(1, "journal and alert history", sql=(
     )),
     # T-1038 (approve-to-track AT-4): how a tracked trade ended (monitor.close_kind); nullable, no CHECK change
     Migration(6, "idea links: close kind (T-1038)", apply=lambda conn: _links_close_kind(conn))]
+# TODO(T-2130): add "CREATE INDEX IF NOT EXISTS alerts_position ON alerts(position_id)" to the next numbered migration
+# that ships for another reason (alerts/service.py _linked_ideas scans alerts by position_id when a position closes; not
+# hot). Migration 6 is live, so a migration 7 for this index alone would force a full pre-migration backup of the file.
 
 
 def _links_close_kind(conn) -> None:
