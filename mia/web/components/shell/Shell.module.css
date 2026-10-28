@@ -3,7 +3,7 @@
    status panel (min mkt-h, never scrolls) over the Alert box. No footer. Phone (layout.json bp.phone.maxWidth = 779):
    header, then the index ticker, then the page; the Alert box is a bottom bar. */
 .root, .root:global(.viewport-layout) { display: grid; grid-template-columns: minmax(0, 1fr) var(--rail-w); grid-template-rows: minmax(0, 1fr);
-  height: 100dvh; min-height: 0; overflow: hidden; background: var(--bg); color: var(--text); }
+  height: 100dvh; min-height: 0; overflow: clip; background: var(--bg); color: var(--text); }
 
 /* T-1484: links and buttons take the one app-wide ring (app/globals.css; inside clipping boxes lib/ui-core/ui.css) */
 .content:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -45,10 +45,18 @@
 .pageMenuButton { display: none; }
 
 /* ---- page content (the page keeps its own body until its page ticket moves it onto the template) ---- */
-.appContent, .root :global(.app-content) { position: relative; min-height: 0; min-width: 0; height: auto !important; display: flex; flex-direction: column; overflow: hidden; }
-.content { position: relative; flex: 1; min-height: 0; }
-/* a page on the one-layout template (ui/PageLayout) fills the area itself: no extra padding, no scroll of its own */
-.content:has(:global(.ui-page)) { padding: 0 !important; overflow: hidden !important; overflow: clip !important; }   /* clip: never scrolled sideways by a focus move (ui.css .ui-page) */
+.appContent, .root :global(.app-content) { position: relative; min-height: 0; min-width: 0; height: auto !important; display: flex; flex-direction: column; overflow: clip; }
+.content { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+/* T-2086: one vertical page scroller. The desktop canvas keeps its bounded card tracks, while
+   overflowing lists extend the page instead of trapping wheel/touch movement in a clipped canvas. */
+.content:has(:global(.ui-page)) { padding: 0 !important; overflow-x: hidden !important; overflow-y: auto !important; }
+.root .content:global(.content-wrap) > :global(main), .root .content:global(.content-wrap) > :global(div) { height: 100%; min-height: 0; overflow: visible; flex: none; }
+.content :global(.ui-page) { height: 100%; min-height: 0; overflow: visible; }
+.root .content:global(.content-wrap) :global(.ui-page) { flex: none; }
+.content :global(.ui-list) { overflow: visible; }
+.root :global(.ui-drawer) { position: fixed; top: var(--shell-content-top, var(--top-h)); right: var(--shell-content-right, var(--rail-w));
+  bottom: var(--shell-content-bottom, 0px); width: var(--shell-content-drawer-width, var(--drawer-w)); max-width: var(--shell-content-width, 100vw); }
+.root :global(.ui-drawer[data-size="wide"]) { width: var(--shell-content-drawer-wide-width, var(--drawer-w-wide)); }
 
 /* Page name rule (in the shell): the header names the page, so a page's own visible h1 is kept for screen readers only. */
 .hideTitle :global(main h1) { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
@@ -132,15 +140,15 @@
   .bar[data-fit='tight'] :global(.ui-tab) { padding: 4px 3px; }
 }
 
-/* ---- narrow desktops / tablets: the page links move into the page menu (the header stays one line) ---- */
+/* Narrow screens keep the main navigation first, with page tabs below it. */
 @media (min-width: 780px) and (max-width: 1279px) {
-  .main { grid-template-rows: calc(var(--top-h) + 44px) minmax(0, 1fr); }
-  .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: var(--top-h) 44px; height: calc(var(--top-h) + 44px); gap: 0; }
+  .main { grid-template-rows: calc(max(var(--top-h), var(--touch-target)) + var(--touch-target)) minmax(0, 1fr); }
+  .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: max(var(--top-h), var(--touch-target)) var(--touch-target); height: calc(max(var(--top-h), var(--touch-target)) + var(--touch-target)); gap: 0; }
   .brand { display: none; }
-  .nav { grid-column: 1 / -1; grid-row: 2; display: flex; align-items: stretch; width: 100%; min-width: 0; overflow-x: auto; overflow-y: hidden;
+  .nav { grid-column: 1; grid-row: 1; display: flex; align-items: stretch; width: 100%; min-width: 0; overflow-x: auto; overflow-y: hidden;
     overscroll-behavior-x: contain; scrollbar-width: thin; }
-  .link { flex: none; min-height: 44px; padding: 0 12px; }
-  .bar :global(.ui-tabs) { grid-column: 1; grid-row: 1; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+  .link { flex: none; min-height: var(--touch-target); padding: 0 12px; }
+  .bar :global(.ui-tabs) { grid-column: 1 / -1; grid-row: 2; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
   .end { grid-column: 2; grid-row: 1; margin-left: 0; }
   .pageMenuButton { display: none; }
   .pageMenu { display: grid; gap: 10px; position: fixed; top: calc(var(--top-h) + 4px); right: calc(var(--rail-w) + 8px); z-index: 95; width: min(320px, calc(100vw - 16px));
@@ -150,20 +158,23 @@
 
 /* ---- phone (layout.json bp.phone.maxWidth = 779): header, index ticker, page, Alert bottom bar ---- */
 @media (max-width: 779px) {
+  .root .content:global(.content-wrap) > :global(main), .root .content:global(.content-wrap) > :global(div) { height: auto; min-height: 100%; }
+  .content :global(.ui-page) { height: auto; min-height: 100%; grid-template-rows: auto auto; align-content: start; }
+  .content :global(.ui-page[data-kpis='none']) { grid-template-rows: auto; }
   .root, .root:global(.viewport-layout) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; height: 100dvh; }
   .rail { order: -1; display: contents; }
-  .main { grid-row: 1; grid-template-rows: 88px minmax(0, 1fr); }
-  .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 44px 44px; height: 88px; gap: 0; padding: 0 8px; }
+  .main { grid-row: 1; grid-template-rows: calc(2 * var(--touch-target)) minmax(0, 1fr); }
+  .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: repeat(2, var(--touch-target)); height: calc(2 * var(--touch-target)); gap: 0; padding: 0 8px; }
   .brand { display: none; }
-  .nav { grid-column: 1 / -1; grid-row: 2; display: flex; align-items: stretch; width: 100%; min-width: 0; overflow-x: auto; overflow-y: hidden;
+  .nav { grid-column: 1; grid-row: 1; display: flex; align-items: stretch; width: 100%; min-width: 0; overflow-x: auto; overflow-y: hidden;
     overscroll-behavior-x: contain; scrollbar-width: thin; }
-  .link { flex: none; min-height: 44px; padding: 0 12px; }
-  .bar :global(.ui-tabs) { grid-column: 1; grid-row: 1; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+  .link { flex: none; min-height: var(--touch-target); padding: 0 12px; }
+  .bar :global(.ui-tabs) { grid-column: 1 / -1; grid-row: 2; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
   .end { grid-column: 2; grid-row: 1; margin-left: 0; }
   .pageMenuButton { display: none; }
   .iconBtn { width: 40px; height: 40px; }
   /* the Market panel becomes one sideways ticker row under the header (session + indices) */
-  .mkt { grid-row: 1; position: fixed; top: 88px; left: 0; right: 0; z-index: 55; min-height: 0; height: max(28px, var(--tap-min)); padding: 0 8px; display: flex; gap: 12px;
+  .mkt { grid-row: 1; position: fixed; top: calc(2 * var(--touch-target)); left: 0; right: 0; z-index: 55; min-height: 0; height: max(28px, var(--tap-min)); padding: 0 8px; display: flex; gap: 12px;
     align-items: center; overflow-x: auto; overflow-y: hidden; white-space: nowrap; }
   .mktRisk, .mktWarn, .mktWhy { display: none; }
   .mktStatus { flex: none; padding-right: 0; } .mktStatus .why { display: none; }

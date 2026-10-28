@@ -159,7 +159,8 @@ async function openHoldingAnalysis(page: Page, board: unknown) {
   const boardResponse = page.waitForResponse(response => response.url().includes('/api/operations/board'));
   await page.goto('/portfolio');
   await boardResponse;
-  await page.getByRole('button', {name: /Show details of Imported list/}).click();
+  // A naturally sized page may show every row without an overflow footer; its title always opens the details.
+  await page.locator('[data-card="imported"] .ui-card-title').click();
   await page.locator('.ui-drawer').getByRole('button', {name: 'Analyze RELIANCE', exact: true}).click();
 }
 

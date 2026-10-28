@@ -5,7 +5,7 @@ PULLBACK, ...) are still generated, stored and tracked as paper outcomes, but th
 are never in Ready to take / Take with care and cannot be approved. Stock ideas and the user's own position alerts
 (stop / target / trail / exit of a taken trade) are unchanged.
 
-The switch is ``OPTION_PAPER_ONLY`` (environment of the decisions service), ON unless set to a false word. It lives in
+The switch is ``OPTION_PAPER_ONLY`` (environment of the decisions service), OFF unless set to a true word (owner 27 Oct). It lives in
 code, not shared config, so it can change in a one-service hotfix. docs/OPERATIONS.md says how to turn it off.
 """
 from __future__ import annotations
@@ -19,8 +19,9 @@ _OFF = {"0", "false", "no", "off"}
 
 
 def enabled() -> bool:
-    """The switch, read on every call (ON by default; only an explicit false word turns it off)."""
-    return str(os.environ.get(ENV, "true")).strip().lower() not in _OFF
+    """The switch, read on every call (OFF by default since 27 Oct; a non-false word turns it on)."""
+    # owner 27 Oct 09:35 IST: option alerts back on (OFF by default) although R-111/R-112/R-113/T-2038 found no edge
+    return str(os.environ.get(ENV, "false")).strip().lower() not in _OFF
 
 
 def is_option_idea(item: dict) -> bool:
