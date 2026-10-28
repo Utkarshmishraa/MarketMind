@@ -154,7 +154,7 @@ def test_explicit_shadow_holds_nothing(tmp_path, cells, monkeypatch):
     assert created["neg1:NEW_IDEA"]["payload"]["backtest_gate"]["expectancy"] == -211.0
 
 
-def test_desk_held_list_carries_the_figures_and_approval_needs_a_reason(tmp_path, cells, monkeypatch):
+def test_desk_held_list_carries_the_figures_and_approval_is_refused(tmp_path, cells, monkeypatch):
     from orchestrator.tests.test_t1775_essential_unavailable import essentials_verified
     essentials_verified(monkeypatch)   # T-1775: this test isolates the held-card rule; the essentials are verified
     from orchestrator.ideas import monitor
@@ -171,13 +171,12 @@ def test_desk_held_list_carries_the_figures_and_approval_needs_a_reason(tmp_path
             figures = rows[held["event_id"]]["payload"]["backtest_hold"]["figures"]
             assert (figures["n"], figures["expectancy"], figures["stressed_expectancy"]) == (406, -211.0, -391.0)
             assert held["event_id"] not in {r["event_id"] for r in body["queue"]["items"] + body["queue"]["blocked"]}
-        short = client.post(f"/api/orchestrator/inbox/{held['event_id']}/approve", json={"override_reason": "x"})
-        assert short.status_code == 409 and "override reason" in short.json()["detail"]
+        # T-2127: a held card is a WATCH row (desk_action.py): refused with its watch reason, written reason or not
+        for reason in ("x", "SIMULATED: owner takes the negative family knowingly"):
+            refused = client.post(f"/api/orchestrator/inbox/{held['event_id']}/approve", json={"override_reason": reason})
+            assert refused.status_code == 409, refused.text
+            assert "Watch only - do not trade: Backtest loses: −₹211/lot after costs" in refused.json()["detail"]
         assert store.inbox.get(held["event_id"])["status"] == "HELD_BACKTEST"
-        ok = client.post(f"/api/orchestrator/inbox/{held['event_id']}/approve",
-                         json={"override_reason": "SIMULATED: owner takes the negative family knowingly"})
-        assert ok.status_code == 200 and ok.json()["status"] == "APPROVED", ok.text
-        assert "OVERRIDE of backtest gate HOLD (backtest expectancy after costs -211" in ok.json()["decision_note"]
 
 
 def test_mode_switch_keeps_the_gate_cache_valid():

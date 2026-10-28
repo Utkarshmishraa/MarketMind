@@ -88,7 +88,7 @@ def test_pure_rule_uses_the_older_figure_only_on_a_version_mismatch():
     assert hold({"verdict": "HOLD", "reasons": mismatch}) is False
 
 
-def test_held_on_the_older_figure_is_approvable_only_with_a_reason(tmp_path, older_run, monkeypatch):
+def test_held_on_the_older_figure_is_refused(tmp_path, older_run, monkeypatch):
     from orchestrator.tests.test_t1775_essential_unavailable import essentials_verified
     essentials_verified(monkeypatch)   # T-1775: this test isolates the held-card rule; the essentials are verified
     from orchestrator.ideas import monitor
@@ -101,8 +101,8 @@ def test_held_on_the_older_figure_is_approvable_only_with_a_reason(tmp_path, old
         body = client.get("/api/orchestrator/monitor", params={"view": "desk"}).json()
         rows = {r["event_id"]: r for r in body["queue"]["held"]}
         assert LABEL in rows[held["event_id"]]["payload"]["backtest_hold"]["reason"]
-        short = client.post(f"/api/orchestrator/inbox/{held['event_id']}/approve", json={"override_reason": "x"})
-        assert short.status_code == 409 and store.inbox.get(held["event_id"])["status"] == "HELD_BACKTEST"
-        ok = client.post(f"/api/orchestrator/inbox/{held['event_id']}/approve",
-                         json={"override_reason": "SIMULATED: owner takes the older negative figure knowingly"})
-        assert ok.status_code == 200 and ok.json()["status"] == "APPROVED", ok.text
+        # T-2127: a held card is a WATCH row (desk_action.py): no written reason releases it
+        for reason in ("x", "SIMULATED: owner takes the older negative figure knowingly"):
+            refused = client.post(f"/api/orchestrator/inbox/{held['event_id']}/approve", json={"override_reason": reason})
+            assert refused.status_code == 409 and "Watch only - do not trade: Backtest loses" in refused.json()["detail"]
+        assert store.inbox.get(held["event_id"])["status"] == "HELD_BACKTEST"

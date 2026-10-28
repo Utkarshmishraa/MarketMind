@@ -235,7 +235,7 @@ def test_inbox_items_carry_the_verdict_and_config_exposes_the_limits(tmp_path: P
         assert response.json()["items"][0]["risk_gate"]["verdict"] == "UNAVAILABLE"
 
 
-def test_enforce_mode_requires_an_override_reason_to_approve_a_blocked_idea(tmp_path, monkeypatch):
+def test_enforce_mode_refuses_a_blocked_idea_even_with_a_written_reason(tmp_path, monkeypatch):
     """T-198: with idea_gate.mode enforce, approving a BLOCKed idea needs a written reason; it is recorded."""
     from orchestrator.tests.test_t1775_essential_unavailable import essentials_verified
     essentials_verified(monkeypatch)   # T-1775: this test isolates the override path; the essentials are verified
@@ -268,12 +268,12 @@ def test_enforce_mode_requires_an_override_reason_to_approve_a_blocked_idea(tmp_
                                                   "config_version": gate_config_version()},
                                 "contract": contract, "detail": {"stop": 8.0, "targets": [10.5, 11.0, 12.0]}})
     with TestClient(create_app(settings)) as client:
-        refused = client.post("/api/orchestrator/inbox/blocked-1/approve", json={"note": ""})
-        assert refused.status_code == 409 and "override reason" in refused.json()["detail"]
-        ok = client.post("/api/orchestrator/inbox/blocked-1/approve",
-                         json={"override_reason": "SIMULATED: testing the override path"})
-        assert ok.status_code == 200
-        assert store.inbox.get("blocked-1")["decision_note"].startswith("OVERRIDE (Risk gate")
+        # T-2127: a gate that cannot pass makes the card a WATCH row (desk_action.py); the written reason that used to
+        # release it is refused with the watch reason, and the card stays pending
+        for body in ({"note": ""}, {"override_reason": "SIMULATED: testing the override path"}):
+            refused = client.post("/api/orchestrator/inbox/blocked-1/approve", json=body)
+            assert refused.status_code == 409 and "Watch only - do not trade: Risk checks" in refused.json()["detail"]
+        assert store.inbox.get("blocked-1")["status"] == "PENDING_APPROVAL"
 
 
 def test_fo_ban_check_unknown_when_list_not_loaded_and_fails_for_a_banned_stock(tmp_path):

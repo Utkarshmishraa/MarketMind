@@ -384,8 +384,9 @@ def test_shadow_hold_routes_exactly_as_with_the_gate_off(tmp_path, gate_root, mo
     assert off_list["counts"] == on_list["counts"] and off_list["pending_by_segment"] == on_list["pending_by_segment"]
     assert off_list["items"][0]["risk_gate"]["verdict"] == on_list["items"][0]["risk_gate"]["verdict"]
     assert off_refused.status_code == on_refused.status_code
-    assert off_ok.status_code == on_ok.status_code == 200
-    assert off_ok.json()["status"] == on_ok.json()["status"] == "APPROVED"
+    # T-2127: neither card is TAKE (no backtest proof, no live quote), so both refuse the written reason alike
+    assert off_ok.status_code == on_ok.status_code == 409
+    assert "Watch only - do not trade" in off_ok.json()["detail"] and "Watch only - do not trade" in on_ok.json()["detail"]
 
 
 def test_exit_events_get_no_verdict(tmp_path, gate_root):
