@@ -451,6 +451,40 @@ def day_summary(items: list[dict], day: str, entries_limit: int | None = None) -
             "note": "gross, FIFO from fills; trade = a completed leg; unknown figures are null (shown as a dash)"}
 
 
+# T-2113 (owner 28 Oct: "My day net is showing wrong values"): THE day net, the one figure Dashboard "My day, net",
+# Trades "Net today" and the Desk read. Before, each screen summed only the CLOSED legs' net_today (Dashboard from the
+# monitor rows, Trades / Desk from day.closed_net), so an open leg's P&L and the charges already paid on its entry
+# orders were missing: 28 Oct showed -2,472.37 while the account's day was -13,222.50 before charges.
+DAY_NET_VERSION = "DAY_NET_V1"
+DAY_NET_BASIS = ("day net = realised today + open P&L today at the latest price - charges paid today (closed legs: "
+                 "charges_today incl. a square-off charge; open legs: today's entry and partial-exit orders); today's "
+                 "IST session, a carried quantity marked from the previous session close (Kite's day / M2M view)")
+DAY_NET_SOURCE = ("Trade Tracker: your Kite fills (FIFO legs), the latest Kite price of each open leg, charges from "
+                  "config/costs.yaml (MIA estimate, not the broker contract note)")
+
+
+def day_net(legs: list[dict]) -> dict:
+    """The day's net over today's legs (pure). Each leg: {"name", "status", "realised_today", "unrealised_today",
+    "charges_today", "reason"}; a closed leg's unrealised_today is 0, an open leg's charges_today are the charges of
+    today's orders already executed (its exit is not paid yet). Any unknown part makes the net None with the legs'
+    reasons, never a partial sum shown as the day."""
+    unknown = [f"{leg.get('name') or 'a leg'}: {leg.get('reason') or 'figure unknown'}" for leg in legs
+               if any(leg.get(k) is None for k in ("realised_today", "unrealised_today", "charges_today"))]
+
+    def total(key: str, status: str | None = None) -> float | None:
+        parts = [leg.get(key) for leg in legs if status is None or leg.get("status") == status]
+        return None if any(p is None for p in parts) else round(sum(parts), 2)
+    realised, unreal, charges_all = total("realised_today"), total("unrealised_today"), total("charges_today")
+    gross = None if realised is None or unreal is None else round(realised + unreal, 2)
+    net = None if unknown or gross is None or charges_all is None else round(gross - charges_all, 2)
+    return {"version": DAY_NET_VERSION, "value": net, "gross": gross, "realised": realised, "unrealised": unreal,
+            "charges": charges_all, "charges_closed": total("charges_today", "CLOSED"),
+            "charges_open": total("charges_today", "OPEN"), "legs": len(legs),
+            "open_legs": sum(1 for leg in legs if leg.get("status") == "OPEN"),
+            "reason": "; ".join(unknown[:3]) if net is None else None,
+            "basis": DAY_NET_BASIS, "source": DAY_NET_SOURCE}
+
+
 def parse_fill(raw: dict) -> dict | None:
     """The server trade-journal fill -> internal fill (None when it is unusable; never guessed)."""
     try:
