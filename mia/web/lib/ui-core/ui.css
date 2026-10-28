@@ -182,8 +182,11 @@
 @media (pointer: coarse) {
   :root { --tap-min: var(--touch-target); }
   :where(a[href], button, summary, select, input:not([type='hidden'], [type='checkbox'], [type='radio']), [role='button'], [role='tab'],
-    [role='switch'], [role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox']) {
+    [role='switch'], [role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox']):not(:where(.ui-chip, [data-chip], .ui-badge)) {
     min-height: var(--tap-min) !important; min-width: var(--tap-min) !important; }
+  /* T-2157 (owner 29 Oct): a chip, badge or label is not grown to 44 px (it made phones look oversized); a chip that is a
+     link or button keeps the WCAG 2.5.8 AA minimum of 24 x 24 px (https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html, retrieved 29 Oct 2026) */
+  :where(a[href], button, [role='button']):where(.ui-chip, [data-chip], .ui-badge) { min-height: 24px !important; min-width: 24px !important; }
 }
 
 /* ---- phone (layout.json bp.phone.maxWidth = 779): KPIs scroll sideways, cards stack at their natural height ---- */

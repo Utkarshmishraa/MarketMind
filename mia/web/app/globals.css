@@ -2594,7 +2594,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid va
 /* ---------- Comfort density (default) ---------- */
 html[data-density='comfort'] { --muted: #a9b2bf; }   /* >= 9:1 on --page-bg: secondary text no dimmer than WCAG AA */
 html[data-density='comfort'][data-theme='light'] { --muted: #4a5462; }
-html[data-density='comfort'] body { font-size: 15px; line-height: 1.5; }
+html[data-density='comfort'] body { font-size: var(--body-fs, 15px); line-height: 1.5; }   /* T-2157: fluid, smaller on a phone (mia/config/ui/tokens.json body) */
 html[data-density='comfort'] table, html[data-density='comfort'] .data-table { font-variant-numeric: tabular-nums; font-size: 14.5px; }
 html[data-density='comfort'] .data-table th, html[data-density='comfort'] .data-table td { padding: 10px 12px; line-height: 1.4; }
 html[data-density='comfort'] .workspace-modal td, html[data-density='comfort'] .workspace-modal th { padding: 10px; font-size: 14px; }
