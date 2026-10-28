@@ -293,12 +293,21 @@ class SnapshotStore:
                 "SELECT DISTINCT substr(captured_at, 1, 10) FROM chain_snapshots WHERE symbol = ? ORDER BY 1 DESC LIMIT ?",
                 (symbol.upper(), limit))]
 
-    def chain_version(self, symbol: str) -> tuple:
-        """(newest snapshot id, snapshot count) for the symbol: changes whenever a snapshot is recorded or pruned
-        (T-1660: the closed-market signal cache's key; one indexed read)."""
+    def chain_versions(self, symbols) -> dict[str, tuple]:
+        """{symbol: (newest snapshot id, snapshot count)}: changes whenever a snapshot of the symbol is recorded or pruned
+        (T-1660: the signal model cache's key). T-1973: every symbol of a read in ONE query on one connection (the
+        atm-signals read asks four; one connection each cost more than the read itself)."""
+        wanted = [str(s).upper() for s in symbols]
+        out = {s: (None, 0) for s in wanted}
+        if not wanted:
+            return out
+        marks = ",".join("?" for _ in wanted)
         with self.connect() as conn:
-            row = conn.execute("SELECT max(id), count(*) FROM chain_snapshots WHERE symbol = ?", (symbol.upper(),)).fetchone()
-        return (row[0], row[1]) if row else (None, 0)
+            for symbol, newest, count in conn.execute(
+                    f"SELECT symbol, max(id), count(*) FROM chain_snapshots WHERE symbol IN ({marks}) GROUP BY symbol",
+                    wanted):
+                out[symbol] = (newest, count)
+        return out
 
     def chain_headers(self, symbol: str, days: list[str]) -> list[dict]:
         """Snapshot headers (no rows) for the given IST days, oldest first."""

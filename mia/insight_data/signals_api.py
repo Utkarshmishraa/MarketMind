@@ -272,25 +272,41 @@ def install(app: FastAPI, data, store, cfg: dict | None = None) -> None:
     cache: dict = {}
     inflight: dict = {}
 
-    async def model_for(symbol: str, show: int) -> dict:
-        """compute() behind a cache, one computation per key at a time.
+    async def model_versions(symbols) -> tuple:
+        """What the symbol's model is a pure function of, read cheaply (no compute): the stamp the model cache is keyed on.
 
-        T-1660 (owner 24 Oct: Options settled at 6.5 s; atm-signals 1.5 s, smart-money 1.2 s, decision 1.0 s live, off-market):
-        the old 3-second cache missed on every page open, and the page's parallel reads each computed the same symbol again
-        (atm-signals computes all four, smart-money and decision NIFTY once more), all on threads behind one GIL. Now:
-        - market open: the 3-second cache as before (the UI polls every 2.5 s; a live chain changes every read);
-        - market closed: the model is a pure function of the recorded snapshots, so it is kept until a snapshot is
-          recorded or pruned for the symbol (store.chain_version), the IST date changes (the "today" wording) or the
-          market opens;
-        - concurrent callers of one key share one computation instead of each starting their own."""
+        T-1973 / T-1985 (live 26-28 Oct: atm-signals 3.1-5.3 s in session against its 500 ms budget): in session the
+        model sat behind a 3-second clock window, so every window recomputed every symbol whether or not anything had
+        changed. Now the model is computed once per input, judged by the one session owner (chain.market_session ->
+        market_schedule):
+        - market closed: (IST date, recorded-snapshot version): kept until a snapshot is recorded or pruned, the date
+          changes (the "today" wording) or the market opens (T-1660);
+        - market open: also the served chain's build (``built_at`` and its live/stale label: one quote batch) and the
+          IST minute (the recorder's snapshot bar), so a model built from recorded snapshots alone still re-judges its
+          freshness label once a minute while the live chain cannot be read."""
+        syms = [str(s).strip().upper() for s in symbols]
+        now = datetime.now(sg.IST)
+        recorded = await asyncio.to_thread(store.chain_versions, syms)
+        if not market_session(now)["is_market_open"]:
+            return tuple(("closed", now.date().isoformat(), recorded[s]) for s in syms)
+
+        async def batch(sym: str) -> tuple:
+            try:
+                chain = await data.option_chain_served(sym)
+                return chain.get("built_at"), chain.get("source")
+            except (KiteError, KeyError, ValueError, TypeError) as exc:
+                return "unavailable", type(exc).__name__
+        batches = await asyncio.gather(*[batch(s) for s in syms])
+        return tuple(("open", now.date().isoformat(), recorded[s], b, now.strftime("%H:%M")) for s, b in zip(syms, batches))
+
+    async def model_for(symbol: str, show: int, version: tuple | None = None) -> dict:
+        """compute() behind a cache keyed on ``model_versions`` (pass it when already read), one computation per key at a
+        time: concurrent callers of one key share one computation instead of each starting their own (T-1660)."""
         key = (symbol.strip().upper(), show)
-        session_open = bool(market_session()["is_market_open"])
-        stamp = None
-        if not session_open:
-            stamp = (datetime.now(sg.IST).date().isoformat(), await asyncio.to_thread(store.chain_version, key[0]))
+        stamp = version if version is not None else (await model_versions([key[0]]))[0]
         hit = cache.get(key)
-        if hit and hit[1] == stamp and (stamp is not None or time.monotonic() - hit[0] < 3.0):
-            return hit[2]
+        if hit and hit[0] == stamp:
+            return hit[1]
         task = inflight.get((key, stamp))
         if task is None:
             task = asyncio.ensure_future(_model(symbol, show))
@@ -299,7 +315,7 @@ def install(app: FastAPI, data, store, cfg: dict | None = None) -> None:
             def _done(t, k=key, st=stamp):
                 inflight.pop((k, st), None)
                 if not t.cancelled() and t.exception() is None:
-                    cache[k] = (time.monotonic(), st, t.result())
+                    cache[k] = (st, t.result())
             task.add_done_callback(_done)
         return await asyncio.shield(task)
 
@@ -334,7 +350,7 @@ def install(app: FastAPI, data, store, cfg: dict | None = None) -> None:
         return smart_money_payload(await model_for(symbol, 2), cfg)
 
     from insight_data import atm_api, history_api
-    atm_api.install(app, model_for, cfg)
+    atm_api.install(app, model_for, model_versions, cfg)
     history_api.install(app, store, cfg)
 
     async def warm(symbols=atm_api.SYMBOLS, show: int = 2) -> list[str]:
@@ -342,10 +358,10 @@ def install(app: FastAPI, data, store, cfg: dict | None = None) -> None:
         deploy or restart is not the ~1.1 s computation. The page's atm-signals read computes atm_api.SYMBOLS at
         show 2, and its default index (NIFTY, web InsightScreen) reads decision / smart-money / confluence(range 2)
         with the same key. Goes through model_for itself (same cache, same in-flight sharing; no second compute path).
-        Market closed only: the model then comes from the recorded snapshots alone (no Kite read, no login), and with
-        the market open the 3-second cache would expire before any reader. Returns the symbols warmed."""
+        Market closed only: the model then comes from the recorded snapshots alone (no Kite read, no login); with the
+        market open the next quote batch changes the model's version before any reader. Returns the symbols warmed."""
         if market_session()["is_market_open"]:
-            log.info("insight signals warm-up skipped: market open (3-second live cache; nothing to keep)",
+            log.info("insight signals warm-up skipped: market open (the model follows each quote batch; nothing to keep)",
                      extra={"log_event": "insight_signal_warm_skipped", "log_fields": {"reason": "market_open"}})
             return []
         done, started = [], time.monotonic()

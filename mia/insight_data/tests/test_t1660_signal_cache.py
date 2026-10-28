@@ -63,7 +63,12 @@ def test_parallel_page_reads_compute_each_symbol_once_and_a_closed_market_keeps_
     before = len(computed)
     again = asyncio.run(_gather(app, OPTIONS_READS))
     assert len(computed) == before, f"a closed market recomputed {computed[before:]}"
-    assert [r.json() for r in again] == [r.json() for r in first]
+    # T-1973: atm-signals also says how it was served (computed first, from memory again); the bodies are the same
+    served = ("served", "age_seconds", "refreshing")
+    def body(r):
+        return {k: v for k, v in r.json().items() if k not in served}
+    assert [body(r) for r in again] == [body(r) for r in first]
+    assert again[0].json()["served"] == "cached" and again[0].json()["as_of"] == first[0].json()["as_of"]
 
 
 def test_a_new_recorded_snapshot_or_the_market_opening_recomputes(closed_app, monkeypatch):

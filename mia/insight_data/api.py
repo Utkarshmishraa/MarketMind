@@ -178,6 +178,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 "kite_quote_batches": dict(getattr(data.kite, "quote_batches", {}) or {}),
                 # reads answered TOKEN_EXPIRED without a Kite call (the token Kite rejected is not sent again)
                 "kite_rejected_token_skips": getattr(data.kite, "rejected_skips", 0),
+                # T-1973: atm-signals reads answered from memory (cached / previous batch) vs computed, refreshes run
+                "atm_signals_board": dict(board.counters) if (board := getattr(app.state, "atm_board", None)) else None,
                 # T-1148: /quotes instruments answered by the stream (live / quiet) vs Kite REST vs still pending
                 "quotes_answered_by": dict(getattr(data, "quote_counts", {}) or {})}
 
