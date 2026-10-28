@@ -497,8 +497,10 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
     py_files = [f for f in listdir("mia/", (".py",)) + listdir("aiad/", (".py",)) + listdir("tests/", (".py",))
                 if "/node_modules/" not in f]
     texts = {f: read(f) for f in py_files}
+    # tests/fixtures/** are sample projects (aiad bugfix trials: broken on purpose); pytest's norecursedirs skips them in
+    # the full gate (aiad/pyproject.toml), so the impact selection never lists them either (29 Oct gate failure)
     tests = {f for f in py_files if _is_test(f) and PurePosixPath(f).name.startswith("test_")
-             and not f.startswith("mia/tests/")}
+             and not f.startswith("mia/tests/") and "/fixtures/" not in f and not f.startswith("tests/fixtures/")}
     def guarded(t: str) -> bool:
         return any(t == e or t.startswith(e.rstrip("/") + "/") for e in guards)
 

@@ -228,3 +228,16 @@ def test_a_green_night_files_nothing_and_a_crashed_gate_is_never_green(tmp_path)
     ok.write_text("RELEASE GATE PASSED for abcdef12 — safe\nEXIT=0\n", encoding="utf-8")
     assert nr.report(tmp_path, "abcdef12", 0, ok, tasks=lambda *a: (0, ""), open_ticket=lambda *a: None)["failed"] == []
     assert nr.failed_suites("", 1) == ["gate run (no verdict line; see the gate log)"]
+
+
+def test_fixture_sample_projects_are_never_selected_as_tests():
+    """29 Oct gate: aiad/tests/fixtures/bugfix* (sample projects broken on purpose, skipped by pytest norecursedirs in
+    the full gate) were selected and failed the release gate."""
+    tree = {**TREE, "aiad/src/aiad/__init__.py": "", "aiad/src/aiad/core.py": "",
+            "aiad/tests/test_core.py": "import aiad.core\n",
+            "aiad/tests/fixtures/bugfix/chunks/test_listutil.py": "def test_broken(): assert False\n",
+            "tests/fixtures/sample/test_x.py": "def test_broken(): assert False\n"}
+    read, listdir = fs(tree)
+    r = hp.impact(["aiad/src/aiad/core.py"], read, listdir, "", ())
+    picked = [f for files in r["pytest"].values() for f in files]
+    assert not [f for f in picked if "fixtures" in f], picked

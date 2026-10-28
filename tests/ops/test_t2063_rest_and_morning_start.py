@@ -225,6 +225,8 @@ def morning(tmp_path, monkeypatch):
     (data / "watchdog").mkdir(parents=True)
     (data / "ai-mode").write_text("always", encoding="utf-8")
     monkeypatch.setattr(rc, "last_good", lambda root=rc.ROOT: "1234567890abcdef")
+    # the host's Ollama install is not part of the test: a fixed tray-app path (PATH differs per machine and gate)
+    monkeypatch.setattr(rc, "ollama_app", lambda: Path("C:/Ollama/ollama app.exe"))
     rc.write_marker(data / "watchdog", rc.RESTING_FILE, {"session": "2026-10-16"})
     return data / "watchdog"
 
@@ -286,3 +288,11 @@ def test_a_resting_stack_is_one_plain_row_never_an_incident():
     report = {"at": "20261016T131000Z", "actions": [action], "disk": {"level": "ok"}, "resting": True}
     body = wd.status_body(report, interval_seconds=60)
     assert body["resting"] is True and body["required_failing"] == "" and body["platform"] == "ok"
+
+
+def test_a_missing_ollama_never_stops_the_morning_start(morning, monkeypatch):
+    """28 Oct: the start crashed with FileNotFoundError looking for Ollama in the default folder; the AI is optional."""
+    monkeypatch.setattr(rc, "ollama_app", lambda: None)
+    host = Host(at(MON, 8, 0), healthy_after=2, login_after=2)
+    assert rc.do_start(host, state_dir=morning, session="2026-10-16", poll_seconds=15) == 0
+    assert not [a for a in host.started if str(a[0]).endswith("ollama app.exe")]
