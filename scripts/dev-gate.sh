@@ -76,9 +76,14 @@ ps_parse() {   # T-1136 (20 Oct: a broken scripts/mm.ps1 was committed): a .ps1 
 ARCH_LANE_BUDGET_S="${ARCH_LANE_BUDGET_S:-60}"
 arch_started="$(date +%s)"
 guards_log="$WORK/guards.log"
-if MIA_PY="$MIA_PY" bash "$WORK/scripts/guards.sh" "$WORK" "${sha:0:8}" >"$guards_log" 2>&1; then
+# T-2104: the archive has no history, so the branch record (diff since the merge base with main) is read here
+arch_rec="$(mktemp /tmp/arch-docs.XXXXXX)"
+"$MIA_PY" "$WORK/scripts/arch_docs_check.py" record --repo "$REPO" --commit "$sha" --out "$arch_rec" \
+  || { echo "[FAIL] architecture docs record"; failed+=("architecture docs record"); }
+if MM_ARCH_DIFF="$arch_rec" MIA_PY="$MIA_PY" bash "$WORK/scripts/guards.sh" "$WORK" "${sha:0:8}" >"$guards_log" 2>&1; then
   echo "[PASS] architecture lane — $(grep -E '^\[PASS\] guards' "$guards_log" | sed 's/^\[PASS\] guards — //')"
 else echo "[FAIL] architecture lane"; tail -60 "$guards_log"; failed+=("architecture lane"); fi
+rm -f "$arch_rec"
 arch_seconds=$(( $(date +%s) - arch_started ))
 if [ "$arch_seconds" -gt "$ARCH_LANE_BUDGET_S" ]; then
   echo "[FAIL] architecture lane took ${arch_seconds} s (budget ${ARCH_LANE_BUDGET_S} s)"; failed+=("architecture lane budget")
