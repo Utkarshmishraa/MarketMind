@@ -401,8 +401,8 @@ class LivePriceMixin:
         tick inside today's session); a stored tick it cannot vouch for is KITE_WS_TICK_OLD, delayed with its own age.
         `stale` is the server's one answer for every reader (the Desk follows it): in the session, a price older than
         the quote age, or any price not live while the last positions sync is older than it (the staleness ceiling).
-        After the close the label is the last price and its time (market closed), never live or stale."""
-        from trade_tracker.personal_trades import market_open
+        After the close the label is the closed session, the last price and its time, never live or stale."""
+        from trade_tracker.personal_trades import _closed_words, market_open, session_day
         tick = self.live_tick(pos.get("instrument_token"), now)
         why = None
         if tick is not None:
@@ -427,7 +427,10 @@ class LivePriceMixin:
         stale = bool(open_ and source != WS_SOURCE and (sync_old or (source != WS_LAST_SOURCE and too_old)))
         if not open_ and market in ("OUTSIDE_SESSION_HOURS", "MARKET_CLOSED_TODAY"):
             word = "market closed"
-            label = f"last price {at.astimezone(IST).strftime('%H:%M') if at else 'time unknown'} (market closed)"
+            # T-2158: overnight the open leg keeps its P&L at the last price, labelled with the session it closed
+            # (market_schedule via session_day: 00:20 / 06:30 IST -> the previous session, never the calendar date)
+            label = (f"{_closed_words(session_day(now, self.cfg))} · last price "
+                     f"{at.astimezone(IST).strftime('%H:%M') if at else 'time unknown'}")
         else:
             word = "live" if source == WS_SOURCE else "last trade" if source == WS_LAST_SOURCE else "delayed"
             label = ("live · Kite stream" if source == WS_SOURCE else
