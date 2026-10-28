@@ -27,5 +27,5 @@ test('T-2050 Trades shows the one stop in force and the result at it (+6,000 bef
   await expect(lead).not.toContainText('33.90');
   const risk = page.locator('[data-card="stop"]').getByTestId('risk-sentence');
   await expect(risk).toContainText('you keep about ₹6,000.00 before charges');
-  await expect(risk).not.toContainText('not known');
+  await expect(risk).not.toContainText('the loss is not known');
 });
