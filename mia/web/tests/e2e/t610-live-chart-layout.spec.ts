@@ -87,7 +87,7 @@ test('chart subscribes to Kite WebSocket ticks and paints the live forming bar',
   await expect(page.getByTestId('live-chart-last-price')).toContainText('Kite WebSocket');
   await expect(page.getByTestId('live-chart-last-price')).toContainText('123.45');
   await expect(page.getByTestId('live-chart-last-price')).toHaveAttribute('data-age', 'LIVE');
-  await expect(page.getByTestId('live-chart-frame')).toHaveAttribute('data-live-candle', String(sec('11:40:00')));
+  await expect(page.getByTestId('live-chart-frame')).toHaveAttribute('data-live-candle', String(sec('11:30:00')));   // T-1947: the 15-minute bar of 11:41:55
   // T-1107: the underlying pane opens its own stream (NSE:NIFTY) too; the main chart's stream is the option's
   const streams = await page.evaluate(() => (window as any).__miaSseUrls.filter((url: string) => url.includes('/zerodha/prices/stream')));
   expect(streams.map((url: string) => new URL(url, BASE_URL).searchParams.get('symbols'))).toContain('NFO:NIFTY26O1325200CE');
@@ -153,9 +153,9 @@ test('T-1146 the second chart of a pair follows the toolbar timeframe', async ({
   await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE');   // T-1510: the idea's row in the Desk list (Decide now)
   await expect(page.getByTestId('paired-chart-contract')).toBeVisible({timeout: 60_000});
   const option = (interval: string) => requestedHistory.some(x => x.symbol === 'NIFTY26O1325200CE' && x.interval === interval);
-  await expect.poll(() => option('5minute')).toBe(true);
-  await page.getByTestId('live-chart-timeframe').selectOption('15minute');
-  await expect.poll(() => option('15minute'), {message: 'the option chart re-reads 15-minute candles'}).toBe(true);
+  await expect.poll(() => option('15minute')).toBe(true);   // T-1947: the page opens on 15-minute candles
+  await page.getByTestId('live-chart-timeframe').selectOption('5minute');
+  await expect.poll(() => option('5minute'), {message: 'the option chart re-reads 5-minute candles'}).toBe(true);
 });
 
 // T-1146 root cause: a focused level pinned the price scale (auto-scale off) and outlived the symbol it belonged to, so a

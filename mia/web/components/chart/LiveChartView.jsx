@@ -264,7 +264,9 @@ function LevelsCard({ groupsOn, show, onFocusLevel, lines, mineNotes, hasTrade, 
           <li key={l.id} data-group={l.group}>
             <button type="button" className={styles.levelButton} data-testid="live-chart-level" aria-label={`Focus chart on ${l.title} at ${fmtPrice(l.price)}`} onClick={() => onFocusLevel(l)}>
               <i className={styles.swatch} style={{ borderTopColor: l.color, borderTopStyle: LINE_STYLE_CSS[l.lineStyle] || 'solid', borderTopWidth: (l.lineWidth || 1) + 1 }} />
-              <span className={styles.num}>{l.title}</span><span className={styles.levelPrice}>{fmtPrice(l.price)}</span>
+              <span className={styles.levelName}><span className={styles.num}>{l.title}</span>
+                {l.source ? <small className={styles.levelSource} data-testid="live-chart-level-source">{l.source}</small> : null}</span>
+              <span className={styles.levelPrice}>{fmtPrice(l.price)}</span>
             </button>
           </li>
         ))}
