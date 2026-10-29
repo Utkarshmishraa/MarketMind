@@ -29,9 +29,28 @@ export function pageOrder(page, phase) {
   return [...(p[phase] || p.session || [])];
 }
 
-/** The sections ordered for the phase: ids holding an act item first, then the phase order. */
+// T-2196 (owner 29 Oct 09:35: "My trades comes at the bottom — it should be on top of the list on all pages, specially
+// on the Charts page"): the trader's own open trades lead every page's list, in every phase and ahead of any other
+// section's urgency (an act idea lane on the Desk, Closed today after the close on Trades). The one rule: per page, the
+// section ids that hold the trader's own open trades.
+export const OWN_TRADES_FIRST = Object.freeze({
+  desk: Object.freeze(['active']),            // the Desk's My trades lane (desk-rows LANES)
+  trades: Object.freeze(['open', 'carried']), // Trades: Open now, Open · carried
+  chart: Object.freeze(['desk-active']),      // the Charts rail's copy of the Desk's My trades lane (desk-list.js)
+});
+
+/** The items (section ids, or sections with `idOf`) with the page's own-trades sections first; otherwise the incoming
+ *  order stays (a stable split). */
+export function ownTradesFirst(page, items, idOf = x => (x && typeof x === 'object' ? x.id : x)) {
+  const own = OWN_TRADES_FIRST[page] || [];
+  const list = [...(items || [])];
+  return [...list.filter(x => own.includes(idOf(x))), ...list.filter(x => !own.includes(idOf(x)))];
+}
+
+/** The sections ordered for the phase: the trader's own open trades first (T-2196), then ids holding an act item, then
+ *  the phase order. */
 export function orderSections(page, phase, levelOfSection, configuredOrder = pageOrder(page, phase)) {
-  return byUrgency(configuredOrder, id => urgencyLevel(levelOfSection(id)));
+  return ownTradesFirst(page, byUrgency(configuredOrder, id => urgencyLevel(levelOfSection(id))));
 }
 
 /** The page's sections (objects with an `id`) ordered by orderSections; a section the config does not name keeps its

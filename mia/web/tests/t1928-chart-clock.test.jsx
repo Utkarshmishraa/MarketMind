@@ -19,13 +19,18 @@ vi.mock('../components/chart/derive.js', async (original) => {
   return {...real, deriveChart: (...args) => { count.derive += 1; return real.deriveChart(...args); }};
 });
 vi.mock('../components/chart/LiveChartView.jsx', () => ({LiveChartView: (p) => { count.view += 1; return p.chartSlot; }}));
+// The page creates its chart after `await import('lightweight-charts')`. Even with the module already loaded, Vitest's
+// module runner answers that import through real I/O (an id resolve with the main process), which fake time cannot
+// advance: on a slow disk (a run from /mnt/d) a fake-time wait loop ran out in ~1 ms of real time before the chart existed,
+// so the page had not subscribed yet. The test waits on the real event instead: the stub's createChart settles `made`.
+const made = vi.hoisted(() => { let resolve; const promise = new Promise(r => { resolve = r; }); return {promise, resolve}; });
 // a chart library stub: every call answers the stub (the page only draws through it)
 vi.mock('lightweight-charts', () => {
   const stub = new Proxy(function stubFn() {}, {
     get: (_t, k) => (k === 'then' ? undefined : k === Symbol.toPrimitive ? () => 0 : k === Symbol.iterator ? function* none() {} : stub),
     apply: () => stub,
   });
-  return {createChart: () => stub, CandlestickSeries: {}, HistogramSeries: {}, LineSeries: {}, createSeriesMarkers: () => stub};
+  return {createChart: () => { made.resolve(); return stub; }, CandlestickSeries: {}, HistogramSeries: {}, LineSeries: {}, createSeriesMarkers: () => stub};
 });
 const DATA = vi.hoisted(() => ({personalPositions: {data: {items: []}, isSuccess: true}, other: {data: undefined, isSuccess: true}}));
 vi.mock('../hooks/query-core', () => ({useDataset: (name) => DATA[name] || DATA.other}));
@@ -57,7 +62,6 @@ beforeAll(async () => {
   ({createRoot} = await import('react-dom/client'));
   ({QueryClient, QueryClientProvider} = await import('@tanstack/react-query'));
   ({default: LiveChart} = await import('../components/chart/LiveChart.jsx'));
-  await import('lightweight-charts');   // loaded once here, so the page's dynamic import answers at once
   ({chartNow, deriveChart} = await import('../components/chart/derive.js'));
   ({resolveView} = await import('../components/chart/model.js'));
 });
@@ -70,8 +74,9 @@ describe('T-1928: the Charts page goes quiet once drawn', () => {
     const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
     const root = createRoot(document.createElement('div'));
     act(() => root.render(<QueryClientProvider client={client}><LiveChart config={config} /></QueryClientProvider>));
-    // the positions answer picks NIFTY, the stub chart is created (a dynamic import), the history read answers
-    // (or the page's 4 s fallback picks it)
+    // the positions answer picks NIFTY and the stub chart is created (a dynamic import: real I/O, awaited as such);
+    // then the history read answers and the page subscribes to the price stream (fake time and microtasks only)
+    await act(async () => { await made.promise; });
     for (let n = 0; n < 40 && typeof count.onTick !== 'function'; n += 1) await flush(200);
     expect(count.derive).toBeGreaterThan(0);
     expect(typeof count.onTick).toBe('function');

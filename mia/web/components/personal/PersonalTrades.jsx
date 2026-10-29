@@ -204,7 +204,7 @@ function TradesList(props) {
   const earlierSum = closedSummary(pick(lanes.earlier));
   const sel = {ctx, selectedId, onSelect, viewed};
   const phase = layoutPhase(useShellSession());
-  // T-1474: Today's sections in the phase order of mia/config/ui/order.json (Closed today first after the close); a
+  // T-1474: Today's sections in the phase order of mia/config/ui/order.json (T-2196: your open trades always lead, lib/urgency ownTradesFirst); a
   // section holding an act row (stop reached) moves first whatever the phase
   const open = riskFirst(pick(lanes.open), ctx), carried = riskFirst(pick(lanes.carried), ctx);
   const actIn = {open, carried, closedToday: []};
