@@ -262,7 +262,7 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
                            "lots_that_fit": None, "lots_that_fit_by_cash": None,
                            "lots_that_fit_by_margin": None, "binding": None,
                            "at_most": None, "one_lot_notional": None, "cash_per_lot": None,
-                           "worst_case_per_lot": None, "fit": None,
+                           "worst_case_per_lot": None, "break_even_premium": None, "fit": None,
                            "break_even_hit_rate_after_costs": None, "break_even_hit_rate_before_costs": None,
                            "break_even_target": None, "win_net_per_lot": None, "required_reward_risk": None,
                            "reward_risk": None, "rr_used": None, "reward_risk_t1": None, "hit_rate_lb": None, "kelly_full": None, "kelly_fractional": None,
@@ -326,6 +326,11 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
                 parts["cash"] = None
             else:
                 parts["cash"] = int(live // out["cash_per_lot"])
+        # T-373: the sale premium at which 1 lot bought at the entry nets zero after the round-trip charges (the one
+        # helper option_facts.premium_for_net on option_charges.round_trip); None when the costs table is unusable
+        from market_contracts import option_facts
+        be = option_facts.premium_for_net(entry, lot, 0.0, costs, symbol=symbol, exchange=exchange)
+        out["break_even_premium"] = math.ceil(round(be * 100, 6)) / 100 if be is not None else None   # never understated
     else:
         unavailable["margin"] = ("futures and short options need SPAN + exposure margin; Kite's order-margin "
                                  "calculation is outside the read-only allowlist (design open question 5)")
