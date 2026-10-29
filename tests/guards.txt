@@ -28,6 +28,7 @@ mia/orchestrator/tests/test_t1263_approval_manifest.py
 mia/orchestrator/tests/test_t1343_alert_review.py
 mia/orchestrator/tests/test_t1381_shared_tls_clients.py
 mia/orchestrator/tests/test_t1522_one_reward_risk.py
+mia/orchestrator/tests/test_t1964_web_inbox_reads.py
 mia/orchestrator/tests/test_t360_session_schedule.py
 mia/orchestrator/tests/test_t492_session_time_literals.py
 mia/orchestrator/tests/test_t905_index_names.py

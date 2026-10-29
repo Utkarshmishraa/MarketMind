@@ -7,7 +7,7 @@ lane. Now every history row gets the light shape; the full card stays on the def
 GET /inbox/{event_id}. Every row and quote is SIMULATED; no Kite, no network, no orders."""
 from __future__ import annotations
 
-import re
+import json
 from pathlib import Path
 
 import replay_lab.backtest.lookup as lookup
@@ -15,10 +15,9 @@ from orchestrator.ideas import liquidity
 from orchestrator.ideas import router as ideas_router
 from orchestrator.tests.test_t566_inbox_diet import INBOX, backtest_block, client, seed  # noqa: F401 (fixture)
 
-REPO = Path(__file__).resolve().parents[3]
-# T-1964 hotfix: the history body's size per row, in code here; on develop it moves to mia/config/ui/perf-budget.json.
-# Live 29 Oct: 433,000 B for 200 rows (~2.2 KB a row with the fixture-like long messages the case file reads).
-HISTORY_ROW_MAX_BYTES = 2600
+# the history body's size per row (mia/config/ui/perf-budget.json, the inbox apiReads entry's maxBytesPerRow)
+BUDGET = json.loads((Path(__file__).resolve().parents[2] / "config" / "ui" / "perf-budget.json").read_text("utf-8"))
+HISTORY_ROW_MAX_BYTES = next(r["maxBytesPerRow"] for r in BUDGET["apiReads"] if r["route"] == "/api/orchestrator/inbox")
 # what desk-rows.js decidedEntriesToday / endedRows and the closed-trade review read from a history row
 SCREEN_FIELDS = ("event_id", "status", "category", "event_at", "received_at", "title", "symbol", "segment", "source")
 
@@ -69,15 +68,3 @@ def test_history_view_never_fully_annotates_and_keeps_the_screen_fields(client, 
     detail = c.get(f"{INBOX}/{pending[0]}", params={"mode": "live"}).json()["item"]
     assert detail["risk_gate"].get("view") != "light" and len(detail["backtest"]["layers"]) == 3
 
-
-def test_every_web_inbox_list_read_names_a_view():
-    """No screen reads the default list (the 0.8-1 MB fully annotated body): each /inbox list read in the web app names
-    the view its screen uses (history for the Desk / Charts; a single row is GET /inbox/{event_id})."""
-    sources = [p for d in ("lib", "components", "hooks", "app") for p in (REPO / "mia" / "web" / d).rglob("*")
-               if p.suffix in {".js", ".mjs", ".cjs", ".ts", ".tsx"} and "tests" not in p.parts]
-    reads = []
-    for path in sources:
-        for m in re.finditer(r"[`'\"][^`'\"\n]*/inbox\?([^`'\"\n]*)[`'\"]", path.read_text("utf-8", errors="ignore")):
-            reads.append((path.name, m.group(1)))
-    assert reads, "the Desk's history read was not found"
-    assert all("view=" in q for _, q in reads), reads
