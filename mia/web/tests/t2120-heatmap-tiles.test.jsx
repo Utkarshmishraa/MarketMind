@@ -7,8 +7,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { HeatBody, heatVars } from '../components/dashboard/parts.jsx';
 import { LAYOUT } from '../lib/ui-layout.js';
 
-const item = (symbol, pct, quoteStatus, price = 812.4) => ({ symbol, companyName: symbol, sector: 'Financial Services', currentPrice: price,
-  dayChangePct: pct, quoteStatus, quoteTimestamp: '2026-10-16T15:29:59+05:30' });
+const item = (symbol, pct, quoteStatus, price = 812.4, quoteTimestamp = '2026-10-16T15:29:59+05:30') => ({ symbol, companyName: symbol, sector: 'Financial Services', currentPrice: price,
+  dayChangePct: pct, quoteStatus, quoteTimestamp });
 const render = items => renderToStaticMarkup(<HeatBody universe={{ name: 'NIFTY 50', items, status: 'READY' }} mode="move" onOpen={() => {}}
   groups={[{ name: '', items }]} fresh={{ stale: false }} />);
 
@@ -20,6 +20,13 @@ describe('T-2120 heatmap tiles', () => {
     expect(html).toMatch(/aria-label="HDFCBANK last close ₹812\.40/);
     expect(html).toMatch(/TCS<\/span><span[^>]*>[^<]*1\.25%/);
     expect((html.match(/<button type="button"/g) || []).length).toBe(2);   // each tile opens its details
+  });
+  it('replaces the cached close tile with the first current-session quote', () => {
+    const html = render([item('HDFCBANK', 0.5, 'VALID', 816.46, '2026-10-19T09:16:00+05:30')]);
+    expect(html).toContain('HDFCBANK');
+    expect(html).toContain('0.50%');
+    expect(html).not.toContain('₹812.40');
+    expect(html).not.toContain('last close');
   });
   it('takes its sizes from layout.json: a 44 px phone tile, fewer wider tiles per row on a phone, 12 px text floor', () => {
     const tile = LAYOUT.dashboardHeat.tile;
