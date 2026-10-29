@@ -380,6 +380,16 @@
   }
   // T-1762: the Desk uses the same answer-age check as Personal Trades; a stale `live` word becomes `last trade`.
   function positionPriceWord(r, now = deskNow ?? Date.now()) { return trackerPriceWord(r, now); }
+  // Keep the established price word intact; the client-clock age is its own row field.
+  function positionPriceAge(r, now = deskNow ?? Date.now()) {
+    if (positionPriceWord(r, now) !== 'last trade') return '';
+    const block = r && r.price && typeof r.price === 'object' ? r.price : {};
+    const answered = num(r?.price_answered_at) ? r.price_answered_at : Date.parse(r?.price_at || block.price_at || '');
+    if (!Number.isFinite(answered) || !Number.isFinite(now)) return '';
+    const ageS = Math.max(0, (now - answered) / 1000);
+    const age = ageS < 60 ? `${Math.floor(ageS)} s` : F.coarseDuration(ageS);
+    return `${age} old`;
+  }
   // T-1445: a position's age shows only once it is stale, as STALE · N min (whole minutes, never seconds)
   const staleWord = F.staleAge;
   function positionRow(r, cfg, now, phase, linkedIdea) {
@@ -389,7 +399,7 @@
     const asOf = num(r.quote_age_seconds) ? new Date(now - r.quote_age_seconds * 1000).toISOString() : null;
     const carried = r.opened_at_basis === 'CARRIED_FROM_EARLIER_SESSION' || !r.opened_at;
     const levels = positionLevels(r), stopNow = levels.stop;
-    const priceWord = positionPriceWord(r);
+    const priceWord = positionPriceWord(r, now), priceAge = positionPriceAge(r, now);
     const priceTail = closed ? ' · market closed' : `${stale ? ` · ${staleWord(r.quote_age_seconds)}` : ''}${priceWord ? ` · ${priceWord}` : ''}`;
     const rNow = num(r.r_multiple_now) ? r.r_multiple_now : null;
     return baseRow({key: `pos:${r.key}`, lane: 'active', kind: 'position', src: r, approvedPlan: linkedIdea, positionId: String(r.position_id || r.key), symbol: r.tradingsymbol,
@@ -407,7 +417,7 @@
           `T1 ${num(levels.targets[0]) ? price(levels.targets[0]) : '—'}`, levels.trailText, levels.yoursText]),
       // T-612 (Q3): no P&L figure on the desk; the row shows the Tracker's trade R now (how far towards target or stop)
       metric: num(rNow) ? rText(rNow) : 'R —', metricTone: stale ? 'stale' : num(rNow) ? (rNow > 0 ? 'up' : rNow < 0 ? 'down' : '') : '',
-      stale, marketClosed: closed, asOf, dim: Boolean(r.closing), closing: Boolean(r.closing), stopNow, priceWord, product: productTag(r, now),
+      stale, marketClosed: closed, asOf, dim: Boolean(r.closing), closing: Boolean(r.closing), stopNow, priceWord, priceAge, product: productTag(r, now),
       noStop: !levels.unavailable && !num(stopNow), levelsUnavailable: levels.unavailable, carry: carryWords(r.time_facts)});
   }
   const MONITORING = 'MONITORING';   // T-1184: the chip of an approved idea (spec 7.3)
@@ -1331,7 +1341,7 @@
   function setDeskNow(now) { deskNow = now; }
   const api = Object.freeze({stamp, paperOnlyOf, SETTINGS, LANES, SECTION_OF, sectionOf, deskVerdict, WATCH_ONLY, verdictText, ASSET_SECTIONS, assetOf, assetSections, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, tierOfAlert, RETIRED_ALERT_TYPES,
     SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, signedNum, rText, premiumFacts,
-    hardToExitLine, levelsOfItem, displayName, istClock, phaseOf, expiryFacts, positionLevels, positionPriceWord,
+    hardToExitLine, levelsOfItem, displayName, istClock, phaseOf, expiryFacts, positionLevels, positionPriceWord, positionPriceAge,
     PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, watchingRows, entryWaitRows,
     ideaStage, endedCounts, closedRows, orderLane, OPTION_SYM, FUTURE_SYM, sellMarked, ideaSideOf,
     INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, VERDICT_WORDS,
