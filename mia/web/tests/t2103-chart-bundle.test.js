@@ -60,6 +60,29 @@ describe('T-2103 the Charts page first bundle', () => {
     expect(graph).not.toContain('components/chart/ContractQuickView.jsx');      // the quick view opens on a click
   });
 
+  // T-2288: the Charts list runs the Desk's row model (desk-rows.js), which required the whole Desk formatting file
+  // (desk-format.js: plain-words layer, copy helper, backtest stats, AI chip, served-session walk) for ~25 helpers, so
+  // /chart shipped all 66 exports in one chunk. Old code: the page graph reached desk-format.js.
+  it('the Charts list reads the small desk-format-core.js, never the whole Desk formatting file', async () => {
+    const graph = staticGraph(join(WEB, 'app', 'chart', 'page.jsx'));
+    expect(graph).toContain('lib/desk-logic/desk-rows.js');
+    expect(graph).toContain('lib/desk-logic/desk-format-core.js');
+    expect(graph).not.toContain('lib/desk-logic/desk-format.js');
+    // one source: desk-format re-exports the moved helpers (the same answers) and defines none of them again
+    const core = (await import('../lib/desk-logic/desk-format-core.js')).default;
+    const fmt = (await import('../lib/desk-logic/desk-format.js')).default;
+    for (const k of ['money', 'signedMoney', 'istDay', 'stampAt', 'queueKind', 'gateVerdict', 'approveBlockReason', 'sideLabel', 'tradeSide', 'reviewLines', 'leftText', 'staleAge']) {
+      expect(typeof fmt[k], k).toBe('function');
+    }
+    expect(fmt.money(-1234.5)).toBe(core.money(-1234.5));
+    expect(core.signedMoney(-1234.5)).toBe('−₹1,235');
+    expect(fmt.stampAt('2026-10-24T04:05:00Z', Date.parse('2026-10-25T04:00:00Z'))).toBe('24 Oct 09:35');
+    expect(core.sideLabel({option: true, optionType: 'PE'})).toBe(fmt.sideLabel({option: true, optionType: 'PE'}));
+    expect(fmt.gateVerdict({verdict: 'PASS', checks: [{status: 'UNAVAILABLE'}]}).text).toBe('UNAVAILABLE');
+    expect(withoutComments(read(join(WEB, 'lib', 'desk-logic', 'desk-format.js')))).not.toMatch(/NF_MONEY|NF_WHOLE|DT_DAY|function (gateVerdict|tradeSide|sideLabel|reviewLines)|const (money|istDay|stampAt|queueKind) = /);
+    expect('AI_CHIP' in core).toBe(false);
+  });
+
   it('one loader: no namespace or dynamic import of the chart library anywhere else', () => {
     const offenders = APP_SOURCES.filter(f => f !== LOADER).filter(f => {
       const src = withoutComments(read(f));
