@@ -46,16 +46,18 @@ export function contractLabel(p) {
 export const isOptionTrade = p => p?.kind === 'OPTION' || p?.option_type === 'CE' || p?.option_type === 'PE';
 
 /**
- * The symbol rail: My trades first (T-2196, the one rule lib/urgency ownTradesFirst), then the indices, then the rest of
- * the Desk's own lanes (desk-list.deskSections: Ready to take, Watch only, Finished), in the Desk's order with the
- * Desk's rows. T-1510: the Charts page built its own trades and ideas lists (another read with other filters, another
- * grouping) and is now the Desk's list.
+ * The symbol rail: My trades first (T-2196, the one rule lib/urgency ownTradesFirst), then the rest of the Desk's own
+ * lanes (desk-list.deskSections: Ready to take, Watch only, Finished), in the Desk's order with the Desk's rows. T-1510:
+ * the Charts page built its own trades and ideas lists and is now the Desk's list. T-2340 (owner 29 Oct): the indices
+ * left the rail for the pick bar above the charts (indexPicks).
  */
 export function railModel({ desk = [] } = {}) {
-  return ownTradesFirst('chart', [
-    { id: 'indices', title: 'Indices', open: true, items: INDICES.map(i => ({ key: `index:${i.symbol}`, kind: 'index', symbol: i.symbol, label: i.label })) },
-    ...(Array.isArray(desk) ? desk : []),
-  ]);
+  return ownTradesFirst('chart', Array.isArray(desk) ? desk : []);
+}
+
+/** T-2340: the index buttons of the pick bar above the charts (same keys as a rail row, so the chosen one is marked). */
+export function indexPicks() {
+  return INDICES.map(i => ({ key: `index:${i.symbol}`, kind: 'index', symbol: i.symbol, label: i.label }));
 }
 
 /** Q2 (review): open on the most recent open trade, else NIFTY. */
@@ -338,13 +340,12 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   const lines = [], notes = [];
   if (!trade) return { lines, notes };
   const lv = trade.levels || {};
-  const atEntry = trade.levels_at_entry || {};
   // T-1510 (live f314c097: "MY T1 229.25 / MY STOP AT ENTRY 145.85" where Trades says "MIA's rule stop"): the Tracker's
   // rule levels (stop, targets, underlying invalidation) are MIA's in every payload; only your fills, your own stop and
   // your broker GTT are YOUR. Each line says whose it is (owner 'mia' | 'yours'), so the Show menu can switch them apart.
   const add = (key, title, price, { tone, ...style }) => { const p = num(price); if (p !== null) lines.push({ id: `mine:${key}:${p}`, group: 'mine', owner: /^YOUR\b/.test(title) ? 'yours' : 'mia', title, price: p, color: chartColor(tone), ...style }); };
   if (basis === 'underlying') {
-    const inv = num(lv.underlying_invalidation ?? atEntry.underlying_invalidation);
+    const inv = num(lv.underlying_invalidation);
     if (inv !== null) add('inv', `MIA INVALIDATION ${fmtPrice(inv)} (underlying points)`, inv, MINE.inv);
     else notes.push('No underlying invalidation in the Tracker data for this trade: not drawn.');
     notes.push('Entry, stop and target lines are premium prices: they are drawn on the contract chart.');
@@ -366,32 +367,34 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   if (first !== null && first !== avg) add('first', `YOUR FIRST ENTRY ${fmtPrice(first)}${carriedTag}`, first, MINE.first);
   else if (first === null) notes.push('First entry price not in the Tracker data: anchor not drawn.');
   // T-1311 (owner 22 Oct: "system should keep its own sl and mine for reference"): the rule's stop and targets are MIA's;
-  // the broker GTT triggers and your own stop are YOUR (level_sources when the Tracker sends it, else the leg's levels).
+  // the broker GTT triggers and your own stop are YOUR. T-1529: ONE source, the Tracker's level_sources (every leg, open
+  // or closed, carries it); without it the levels are UNAVAILABLE and nothing is drawn, never a guess from other fields.
   const src = trade.level_sources && typeof trade.level_sources === 'object' ? trade.level_sources : null;
-  const mia = src?.mia || null, yours = src?.yours || null;
+  if (!src) {
+    notes.push('Levels UNAVAILABLE (no level block from the Tracker): stop and target lines not drawn.');
+    return { lines, notes };
+  }
+  const mia = src.mia || {}, yours = src.yours || {};
   const owner = 'MIA';
   // T-2050: the line of the stop IN FORCE (level_sources.in_force: your plan > your GTT > MIA rule) says so; a MIA trail
   // that is not in force says that too, so no line reads as "the stop" by mistake.
-  const force = src?.in_force ? stopForce.stopInForce(trade) : null;
+  const force = src.in_force ? stopForce.stopInForce(trade) : null;
   const tag = (source, v) => (force && force.stop !== null && force.source === source && force.stop === v ? ' · IN FORCE' : '');
-  const stopEntry = num(atEntry.stop ?? (mia ? mia.initial_stop : null) ?? (lv.status === 'AVAILABLE' ? lv.stop : null));
+  const stopEntry = num(mia.initial_stop);
   if (stopEntry !== null) add('stopEntry', `${owner} STOP AT ENTRY ${fmtPrice(stopEntry)}${tag('MIA_RULE', stopEntry)}`, stopEntry, MINE.stopEntry);
   else notes.push('No stop recorded at entry in the Tracker data: not drawn.');
-  const stopNow = num(mia ? mia.stop : lv.current_stop);
+  const stopNow = num(mia.stop);
   if (stopNow !== null && stopNow !== stopEntry) {
     add('stopNow', force?.trail && force.trail.stop === stopNow ? `${force.trail.word.toUpperCase()} ${fmtPrice(stopNow)} (not in force)`
-      : `${owner} STOP NOW ${fmtPrice(stopNow)}${mia?.trailed ? ' (trailed)' : ''}${tag('MIA_RULE', stopNow)}`, stopNow, MINE.stopNow);
+      : `${owner} STOP NOW ${fmtPrice(stopNow)}${mia.trailed ? ' (trailed)' : ''}${tag('MIA_RULE', stopNow)}`, stopNow, MINE.stopNow);
   }
   else if (stopNow === null && trade.status === 'OPEN') notes.push('No current stop in the Tracker data: not drawn.');
-  const own = num(yours ? yours.own_stop : trade.user_plan?.stop);
+  const own = num(yours.own_stop);
   if (own !== null) add('own', `YOUR OWN STOP ${fmtPrice(own)} (your plan)${tag('USER_PLAN', own)}`, own, MINE.ownStop);
-  const targets = mia ? mia.targets : lv.targets;
-  (Array.isArray(targets) ? targets : []).slice(0, 3).forEach((t, i) => add(`t${i}`, `${owner} T${i + 1} ${fmtPrice(t)}`, t, MINE.target));
-  if (yours) {
-    const gs = num(yours.gtt_stop), gt = num(yours.gtt_target);
-    if (gs !== null) add('gttStop', `YOUR GTT STOP ${fmtPrice(gs)}${tag('BROKER_GTT', gs)}`, gs, MINE.ownStop);
-    if (gt !== null) add('gttTarget', `YOUR GTT TARGET ${fmtPrice(gt)}`, gt, { ...MINE.target, lineStyle: 4 });
-  }
+  (Array.isArray(mia.targets) ? mia.targets : []).slice(0, 3).forEach((t, i) => add(`t${i}`, `${owner} T${i + 1} ${fmtPrice(t)}`, t, MINE.target));
+  const gs = num(yours.gtt_stop), gt = num(yours.gtt_target);
+  if (gs !== null) add('gttStop', `YOUR GTT STOP ${fmtPrice(gs)}${tag('BROKER_GTT', gs)}`, gs, MINE.ownStop);
+  if (gt !== null) add('gttTarget', `YOUR GTT TARGET ${fmtPrice(gt)}`, gt, { ...MINE.target, lineStyle: 4 });
   return { lines, notes };
 }
 

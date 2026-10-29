@@ -7,6 +7,7 @@
 // nothing is ordered; Track / Reject record a decision.
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import PageLayout from '@/components/ui/PageLayout';
+import {usePremarketPlan} from '@/components/dashboard/useDashboard';
 import {useDrawer} from '@/components/ui/Drawer';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {breakpointFor} from '@/lib/ui-core/breakpoint.js';
@@ -41,6 +42,7 @@ import {DeskHelp, DeskTour, TourChip, useDeskKeys, useDeskTour} from './DeskKeys
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import {readLearn, writeLearn} from '@/components/shell/teaching';
 import DeskPriorAlerts from './DeskPriorAlerts';
+import TodayPlanStrip from './TodayPlanStrip';
 
 function RowButtons({rows, empty, extra, onSelect}) {
   const drawer = useDrawer();
@@ -126,6 +128,7 @@ function HelpButton({tour, src, now}) {
 
 export default function DeskApp() {
   const now = useDeskNow();
+  const plan = usePremarketPlan(true);
   const [phase, setPhase] = useState(null);
   const [selected, setSelected] = useState(null);
   const selectedKind = useRef(null);
@@ -234,6 +237,7 @@ export default function DeskApp() {
     isAcked={isAcked} laneFoot={lane => <CapLine lane={lane} test={test} />} />;
   const top = (
     <>
+      <TodayPlanStrip sessionPlan={plan.data?.session_plan || null} error={plan.error} />
       <div className={styles.switchbar} data-testid="desk-switch">
         <ReviewButton src={src} now={now} />
         <WatchingButton />
@@ -251,7 +255,8 @@ export default function DeskApp() {
       <AlertLine desk={desk} isAcked={isAcked} actions={actions} readOnly={env.readOnly} onSelect={setSelected} />
       <DeskChartKeys row={row} test={test.on} />
       {env.phone && !row ? <><PhoneTabs desk={desk} tab={phoneTab.tab} onTab={phoneTab.setTab} />{list}</> : null}
-      {row && head ? <DeskCase row={row} head={head} steps={steps} readOnly={env.readOnly} actions={actions} test={test.on} onBack={env.phone ? back : null} />
+      {row && head ? <DeskCase row={row} head={head} steps={steps} readOnly={env.readOnly} actions={actions} test={test.on} onBack={env.phone ? back : null}
+        now={now} staleAfterS={reads.monitor?.config?.quote_stale_seconds ?? null} learn={learn} />
         : env.phone ? null : <p className={styles.empty} data-testid="desk-case-empty">{loading ? 'Loading desk…' : 'Select a row'}</p>}
       {row && row.src?._detail === 'error' ? <p className={styles.note} title={`GET /inbox/${row.src.event_id}: ${row.src._detail_reason || 'network'}`}>Evidence read failed · retrying</p> : null}
     </>

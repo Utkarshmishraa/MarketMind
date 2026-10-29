@@ -17,6 +17,8 @@ test('T-1919 Charts browses and filters the existing ticker universe and opens t
   await page.goto('/chart');
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
   const search = page.getByRole('searchbox', {name: /Search stocks/});
+  await expect(page.getByTestId('chart-pick-bar')).toContainElement(search);   // T-2340: above the charts
+  await search.fill('t');
   await expect(page.getByTestId('chart-stock-results')).toContainText('Tata Consultancy Services');
   await search.fill('tata');
   const results = page.getByRole('list', {name: 'Available stocks'});
@@ -24,7 +26,8 @@ test('T-1919 Charts browses and filters the existing ticker universe and opens t
   await expect(results).toContainText('TCS');
   await expect(results).not.toContainText('INFY');
   await results.getByRole('button', {name: /TCS/}).click();
-  await expect(page.locator('[data-testid="live-chart-toolbar"] h2').first()).toHaveText('TCS');
+  await expect(page.getByTestId('paired-chart-title').first()).toContainText('TCS');
+  await expect(search).toHaveValue('');   // a pick closes the list
   expect(universeReads).toContain('GET');
   expect(universeReads).not.toContain('POST');
 });

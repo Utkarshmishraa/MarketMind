@@ -3,6 +3,7 @@
 // side, status, horizon and at most two warnings (+n), the levels inline with the act-now facts (stop, loss at the stop,
 // distance), the advisory guard / chase sentences, line 2 the quote age, the Kite symbol with Copy, Open Kite (where YOU
 // place the order), Quick view (the shell's one Contract quick view), why?, the measured edge and the decision buttons.
+// T-2322: an option card adds one line placing its strike and underlying stop against today's OI walls (OptionWallsLine).
 // Every word is desk-view.js caseHead / ticketOf on desk-model.js caseSteps. Decision support only: the buttons record a
 // decision through the same endpoints as the old Desk; nothing is ordered.
 import {useState} from 'react';
@@ -11,9 +12,10 @@ import {contractOf} from './desk-core';
 import {hasChart, useDeskChartOpen} from './DeskChart';
 import {Chip} from './DeskList';
 import StepActions from './StepActions';
+import OptionWallsLine from './OptionWallsLine';
 import styles from './Desk.module.css';
 
-export default function DeskCase({row, head, steps, readOnly, actions, test = false, onBack = null}) {
+export default function DeskCase({row, head, steps, readOnly, actions, test = false, onBack = null, now = Date.now(), staleAfterS = null, learn = false}) {
   const openChart = useDeskChartOpen(test);   // T-1601: the quick view, or the drawer chart for a TEST row / a row with no contract
   const [whyOpen, setWhyOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -49,6 +51,8 @@ export default function DeskCase({row, head, steps, readOnly, actions, test = fa
       {head.paperNote ? <p className={styles.note} role="status" data-testid="paper-only-note">{head.paperNote}</p> : null}
       {head.guardNote ? <p className={styles.note} role="status" data-testid="guard-note"><strong>⚠ </strong>{head.guardNote} · <span className={styles.advisory}>{head.advisory}</span></p> : null}
       {head.chaseNote ? <p className={styles.note} role="status" data-testid="chase-note" data-tone={head.chaseNote.tone}>{head.chaseNote.tone === 'act' ? <strong>⚠ </strong> : null}{head.chaseNote.text} · <span className={styles.advisory}>{head.advisory}</span></p> : null}
+      {/* T-2322: where an option's strike and underlying stop sit against today's OI walls (context only, lib/option-context.js) */}
+      {test ? null : <OptionWallsLine row={row} now={now} staleAfterS={staleAfterS} learn={learn} />}
       <div className={styles.l2} data-testid="case-line2">
         {head.age.text ? <span className={styles.state} data-field="age" data-state={head.age.state} title={head.age.title || undefined}>{head.age.text}</span> : null}
         {readOnly ? <Chip text="READ-ONLY" tone="mute" title="This screen is read-only (phone or LAN): no acknowledge, snooze, approve or reject here; act on the desk PC." /> : null}

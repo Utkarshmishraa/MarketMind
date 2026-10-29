@@ -1448,7 +1448,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         start_note = REST.start_step(state, new_state, now, window=window,
                                      rested=(state.get("rest") or {}).get("rested_session"), rows=rows,
                                      maintenance=bool(paused), dry_run=dry_run or data_root != DATA_ROOT,
-                                     launch=REST.launch_hidden, state_dir=state_dir)
+                                     launch=REST.launch_hidden, state_dir=state_dir,
+                                     collector_rested=(state.get("rest") or {}).get("collector_rested_session"))
         actions += start_note.get("actions") or []
     except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
         start_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
@@ -1526,6 +1527,11 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                                        freeze_held=freeze_held,
                                        schedule=_load_schedule(), docker=_docker, launch=REST.launch_hidden,
                                        state_dir=state_dir)
+            # T-2344: the collector rests on its own once its after-close work is done (not when the whole stack does)
+            if rest_note.get("result") != "rest started":
+                rest_note["collector"] = REST.collector_rest_step(
+                    state, new_state, conf, now, dry_run=dry_run, maintenance=bool(paused), freeze_held=freeze_held,
+                    schedule=_load_schedule(), docker=_docker, launch=REST.launch_hidden, state_dir=state_dir)
         except Exception as exc:   # noqa: BLE001
             rest_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),

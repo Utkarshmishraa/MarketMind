@@ -48,6 +48,15 @@ describe('browser writes are routed to the token-attaching proxy', () => {
     expect(serviceWritePath('POST', '/api/broker/kite/credentials')).toBeNull();
   });
 
+  it.each([
+    ['/mia-backend/server/ai/model/warm', '/api/service-write/server/ai/model/warm'],
+    ['/mia-backend/orchestrator/api/orchestrator/alerts/a1/ack', '/api/service-write/orchestrator/api/orchestrator/alerts/a1/ack'],
+    ['/mia-backend/tracker/api/trades', '/api/service-write/tracker/api/trades'],
+    ['/mia-backend/orchestrator/api/orchestrator/refresh', '/api/service-write/orchestrator/api/orchestrator/refresh'],
+  ])('T-1273 routes the browser write %s through the service proxy', (path, expected) => {
+    expect(serviceWritePath('POST', path)).toBe(expected);
+  });
+
   it('middleware rewrites a same-origin desk write to the Node proxy and strips a browser-sent token', async () => {
     const response = await middleware(request('/mia-backend/orchestrator/api/orchestrator/inbox/1/approve', {
       method: 'POST', headers: { origin: 'http://localhost:3000', [SERVICE_TOKEN_HEADER]: 'forged' },

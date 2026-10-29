@@ -11,6 +11,11 @@ import {LAYOUT} from '@/lib/ui-layout.js';
 import {PageLayout, Chip, useDrawer, AgeChip, useAgeNow, useNow, FactTiles} from '@/components/ui';
 import {ageOf} from '@/components/ui/KpiStrip';
 import {useNews} from '@/hooks/useNews';
+import {useQueries} from '@tanstack/react-query';
+import {INSIGHT_QUERIES} from '@/hooks/useMarketInsight';
+import {CHAIN_INDICES} from '@/lib/option-context';
+import {readLearn} from '@/components/shell/teaching';
+import {CHAIN_POLL_MS, OptionChainBody, chainColumns} from './OptionChainCard';
 import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightIndices} from './useDashboardData';
 import {LIVE_PHASES, useIndexSparks} from './IndexSpark';
 import styles from './Dashboard.module.css';
@@ -65,7 +70,7 @@ const readPref = (key, fallback) => { try { return window.localStorage.getItem(k
 const writePref = (key, value) => { try { window.localStorage.setItem(key, value); } catch { /* preference only */ } };
 
 /** Pure: everything the page shows, from the raw endpoint bodies, the config and the clock. */
-export function buildView({config, now, insight, universe, catalogue, monitor, plan, news, ui}) {
+export function buildView({config, now, insight, universe, catalogue, monitor, plan, news, ui, chains = [], learn = false}) {
   const phase = phaseAt(config, now);
   const staleSeconds = config?.staleSeconds ?? null;
   const indexRows = (insight?.data?.indices || []).map(r => {
@@ -129,6 +134,8 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
     sectors, breadth, yourDay, monitorAsOf: monitor?.data?.as_of || null, desk: toApprove(monitor?.data, now),
     // which cards exist depends on the monitor (To approve) and the plan (brief / recap): place them once both answered
     cardsPending: isLoading(monitor) || (!plan?.data && !plan?.error) || universe?.status === 'LOADING',
+    // T-2322: the four indices' option chains (lib/option-context.js), context only
+    chains: chainColumns(chains, {nowMs: now, staleAfterS: staleSeconds}), learn,
     news: newsView(news, monitor?.data), gap: gaps[0], gaps, prevRanges, events,
     showPre: PRE_PHASES.has(phase.id), plan: plan?.data, planError: plan?.error || '', planAsOf: plan?.data?.as_of || null,
     dashboardSource: `Dashboard company quotes · ${universe?.source || 'Kite quote snapshot'}`,
@@ -264,6 +271,8 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
     indexCard('n50', view.nifty, 'NIFTY 50 today'),
     indexCard('bank', view.bank, 'NIFTY BANK today'),
     {id: 'breadth', title: 'Breadth', ...indexAge(view.nifty), body: view.indexLoading ? reading : <BreadthBody breadth={view.breadth} frozen={view.frozen} />},
+    // T-2322 (folds T-995): PCR, walls and max pain of every index chain side by side; each column carries its own time
+    {id: 'oichain', title: 'Option chain · all indices', body: <OptionChainBody columns={view.chains || []} learn={Boolean(view.learn)} />},
     {id: 'plan', title: 'Levels to watch', ...(view.planAsOf ? {asOf: view.planAsOf, staleAfterS: 24 * 3600} : {}),
       ...(view.plan || !view.planError ? {} : {state: 'na', reason: `pre-market plan: ${view.planError}`}),
       body: <LevelsBody prevRanges={view.prevRanges} events={view.events} />},
@@ -355,6 +364,11 @@ function DashboardLive({config}) {
   const monitor = useMonitor();
   const plan = usePremarketPlan(true);
   const newsQuery = useNews(DASHBOARD_NEWS);
+  // T-2322: the four index chains through the Insight relay key the chart reads, once a minute here
+  const chainReads = useQueries({queries: CHAIN_INDICES.map(s => INSIGHT_QUERIES.oi(s, {intervalMs: CHAIN_POLL_MS}))});
+  const chains = chainReads.map(q => ({data: q.data ?? null, error: q.error ? q.error.message || 'unavailable' : '', loading: q.isLoading}));
+  const [learn, setLearn] = useState(false);   // the shell's Learn mode (header ? menu), read once on mount
+  useEffect(() => setLearn(readLearn()), []);
   const news = {data: newsQuery.data ?? null, error: newsQuery.error ? newsQuery.error.message || 'unavailable' : ''};
 
   const observedCloseRows = useMemo(() => CLOSE_CACHE_PHASES.has(phaseId)
@@ -389,7 +403,7 @@ function DashboardLive({config}) {
     items: closeSnapshot.items.map(item => ({...item, quoteStatus: 'LAST_CLOSE'})),
     closeDate: closeSnapshot.date,
   } : universe;
-  const view = buildView({config, now, insight, universe: displayUniverse, catalogue, monitor, plan, news, ui});
+  const view = buildView({config, now, insight, universe: displayUniverse, catalogue, monitor, plan, news, ui, chains, learn});
   if (showLastClose) view.heatFresh = {...view.heatFresh, stale: false, closed: true,
     text: `last close · ${dayLabel(closeSnapshot.date)}`, title: `Company values from the last session close · ${dayLabel(closeSnapshot.date)}`};
   // T-1412: the day lines load after the page (their own read), drawn into a reserved box, so nothing shifts

@@ -57,7 +57,7 @@ def test_run_docker_has_ai_on_and_off_that_never_build_and_never_touch_other_ser
     text = RUNNER.read_text(encoding="utf-8")
     actions = text.split("[ValidateSet('up'", 1)[1].split(")]", 1)[0]
     assert "'ai-on'" in actions and "'ai-off'" in actions
-    assert "$Action -in @('up', 'build', 'down', 'snapshot', 'ai-on', 'ai-off', 'feed-up')" in text   # the T-897 lock
+    assert "$Action -in @('up', 'build', 'down', 'snapshot', 'ai-on', 'ai-off', 'feed-up', 'feed-down')" in text   # the T-897 lock
     block = text.split("if ($Action -in @('ai-on', 'ai-off')) {", 1)[1].split("        return\n    }", 1)[0]
     assert "$AiServices = @('ai')" in text and "$aiProfile = @('--profile', 'ai')" in text
     assert "& docker @dockerArgs @aiProfile up --detach --no-build @AiServices" in block
@@ -83,9 +83,8 @@ def test_a_deploy_builds_the_ai_images_and_redeploys_ai_only_when_it_is_running(
     assert text.index("$aiRunning = $true") < text.index("        'up' {")
     # down, build, ps and logs include the AI services (T-1575: the one-time switch from the old project is retired)
     assert "marketmind-local" not in text
-    # T-1921: the build case first builds one image of each Python recipe when it builds the gate's images (-ImageTag)
     build = text.split("        'build' {", 1)[1].split("        'ps'", 1)[0]
-    assert "$dockerArgs += $aiProfile + @('build')" in build and "if ($ImageTag) {" in build
+    assert "$dockerArgs += $aiProfile + @('build')" in build
     for line in ("$dockerArgs += $aiProfile + @('down', '--remove-orphans')",
                  "'ps' { $dockerArgs += $aiProfile + @('ps') }",
                  "'logs' { $dockerArgs += $aiProfile + @('logs', '--follow') }"):

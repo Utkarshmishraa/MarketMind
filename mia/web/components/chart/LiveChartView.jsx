@@ -3,9 +3,8 @@ import {chartKpis} from './chart-kpis';
 // T-398 Live chart: the presentational layer (no effects, no network), so the server renderer and the tests can
 // render every state. The chart canvas itself is passed in as `chartSlot` by LiveChart.
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import Popover from '@/components/ui/Popover';
 import styles from './LiveChart.module.css';
-import { RANGES, LEVEL_GROUPS, TIMEFRAMES, indicatorColor, rangeForTimeframe } from '@/lib/chart-history';
+import { RANGES, TIMEFRAMES, indicatorColor, rangeForTimeframe } from '@/lib/chart-history';
 import { CHART_INDICATORS as INDICATORS } from './catalogue';
 import { hmText } from '@/components/dashboard/schedule';
 import PairedChart from './PairedChart';
@@ -15,7 +14,8 @@ import {
 import { whyTexts } from './teaching';
 import { plain } from '@/lib/plain-words';
 import { positionPriceStatus } from '../personal/live-prices';
-import { SHOW_DEFAULT, SHOW_GROUPS } from './display';
+import { SHOW_DEFAULT } from './display';
+import { learnNotes, toolbarButtons } from './toolbar-model';
 import {stockChoices, stockResultsView} from './stock-search';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import stopForce from '@/lib/stop-in-force.js';   // T-2050: the one stop of an open leg
@@ -46,16 +46,12 @@ export function Why({ text, label }) {
   );
 }
 
-// T-1510: the rail is the indices, then the Desk's own list (same lanes, rows and order as the Desk; footer lanes folded)
-function Rail({ sections, listError, listLoading = false, selectedKey, onSelect, stockValue, onStockChange, onStockSubmit, stockRef, stockChoices: availableStocks = [], stockListLoading = false, stockListError = '', onStockPick = () => {}, onOpenSection, historyNote = '', currentWatchItem, manualWatchMessage, onAddCurrentToWatch, onRemoveFromWatch }) {
+// T-1510: the rail is the Desk's own list (same lanes, rows and order as the Desk; footer lanes folded). T-2340 (owner 29
+// Oct): the indices and the search moved to the pick bar above the charts; the rail is My trades, your manual watch list
+// and the rest of the Desk list.
+function Rail({ sections, listError, listLoading = false, selectedKey, onSelect, onOpenSection, historyNote = '', currentWatchItem, manualWatchMessage, onAddCurrentToWatch, onRemoveFromWatch }) {
   const [heldSections, setHeldSections] = useState(null);
   const shown = heldSections || sections;
-  const stockResults = useMemo(() => stockChoices({items: availableStocks}, stockValue), [availableStocks, stockValue]);
-  // T-2170: a short list (layout.json chartSearch.shown) plus "Show more" (chartSearch.step); a new search starts short again
-  const {shown: firstShown, step: moreStep} = LAYOUT.chartSearch;
-  const [more, setMore] = useState({query: '', shown: firstShown});
-  const shownCount = more.query === stockValue ? more.shown : firstShown;
-  const stockView = stockResultsView(stockResults, shownCount, moreStep);
   // the list is held still under the pointer, except for the answer the trader asked for by opening a waiting lane
   useEffect(() => { setHeldSections(held => {
     if (!held) return null;
@@ -65,7 +61,7 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
     return liveWatch && currentWatch?.items !== liveWatch.items
       ? held.map(s => s.id === 'manual-watch' ? liveWatch : s) : held;
   }); }, [sections]);
-  // T-2196: a Desk lane drawn above the search (My trades) says it is reading until the Desk list answers, never "No open trades."
+  // T-2196: a Desk lane drawn above the watch list (My trades) says it is reading until the Desk list answers, never "No open trades."
   const section = sec => (sec.lane && listLoading
     ? <details key={sec.id} className={styles.railSection} data-rail={sec.id} open={Boolean(sec.open)}>
       <summary className={styles.railHead}>{sec.title}</summary>
@@ -81,8 +77,10 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
       {items(sec.items)}
     </details>
   );
-  // T-2196: everything up to the indices sits above the search (My trades first: railModel), the rest of the Desk list below
-  const cut = Math.max(1, shown.findIndex(s => s.id === 'indices') + 1);
+  // T-2196: everything up to the manual watch list (My trades first: railModel) is drawn from the first paint, the rest
+  // of the Desk list once its read answered
+  const watchAt = shown.findIndex(s => s.id === 'manual-watch');
+  const cut = (watchAt >= 0 ? watchAt : shown.findIndex(s => s.id === 'desk-active')) + 1;
   const head = shown.slice(0, cut), tail = shown.slice(cut);
   const release = event => { if (!event.currentTarget.contains(document.activeElement)) setHeldSections(null); };
   const items = rows => <ul className={styles.railList}>
@@ -104,27 +102,6 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
       onFocusCapture={() => setHeldSections(current => current || sections)}
       onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) setHeldSections(null); }}>
       {head.map(section)}
-      {/* T-1510: the symbol search sits under the indices and the rest of the Desk list comes last, drawn once its read
-          answered; T-2196: My trades leads the rail, drawn from the first paint with a reading line until the list answers */}
-      <form className={styles.stockForm} onSubmit={onStockSubmit} role="search">
-        <label htmlFor="live-chart-stock" className={styles.railHead}>Search stocks <kbd>Ctrl K</kbd></label>
-        <div className={styles.row}>
-          <input id="live-chart-stock" type="search" ref={stockRef} value={stockValue} maxLength={30} placeholder="Type a symbol or company" onChange={onStockChange} autoComplete="off" aria-controls="chart-stock-results" />
-          <button type="submit" className={styles.btn}>Go</button>
-        </div>
-        <div className={styles.stockResults} id="chart-stock-results" data-testid="chart-stock-results">
-          {stockListLoading ? <p className={styles.dim} role="status">Loading stocks…</p>
-            : stockListError ? <p className={styles.dim} role="status">{stockListError}</p>
-              : stockResults.length ? <><ul className={styles.stockList} aria-label="Available stocks">{stockView.visible.map(item => <li key={item.symbol}>
-                <button type="button" className={styles.stockChoice} onClick={() => onStockPick(item.symbol)}><strong>{item.symbol}</strong>{item.companyName ? <small>{item.companyName}</small> : null}</button>
-              </li>)}</ul>
-                {stockView.hidden > 0 ? <p className={styles.stockMore} data-testid="chart-stock-more">
-                  <button type="button" className={styles.stockMoreBtn} onClick={() => setMore({query: stockValue, shown: shownCount + moreStep})}>Show {stockView.next} more</button>
-                  <span className={styles.dim}>{stockView.hidden} more · type to narrow</span>
-                </p> : null}</>
-                : <p className={styles.dim} role="status">{stockValue.trim() ? 'No stocks match.' : 'No stocks listed.'}</p>}
-        </div>
-      </form>
       <div className={styles.watchTools} data-testid="manual-watch-tools">
         {/* drawn from the first paint (disabled until a chart is chosen) so its arrival never moves the rail (T-1648) */}
         <button type="button" className={styles.btn} onClick={onAddCurrentToWatch} disabled={!currentWatchItem}>Add current chart to manual watch</button>
@@ -137,76 +114,86 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
   );
 }
 
-// T-1142 (owner 20 Oct: "dropdown for time frame instead of utilizing full space on top and also move indicators and
-// other tools to top of the chart"): one compact row of controls on top of the chart.
+// T-2340 (owner 29 Oct: "move the indices selection & search stocks on top of the charts"): ONE bar above the charts with
+// the index buttons and the stock / option search (Ctrl K). The matches float under the search while it holds text.
+function PickBar({ indices = [], selectedKey, onSelect, stockValue = '', onStockChange, onStockSubmit, onStockClear, stockRef, stockChoices: availableStocks = [],
+  stockListLoading = false, stockListError = '', onStockPick = () => {} }) {
+  const query = String(stockValue || '');
+  const stockResults = useMemo(() => stockChoices({items: availableStocks}, query), [availableStocks, query]);
+  // T-2170: a short list (layout.json chartSearch.shown) plus "Show more" (chartSearch.step); a new search starts short again
+  const {shown: firstShown, step: moreStep} = LAYOUT.chartSearch;
+  const [more, setMore] = useState({query: '', shown: firstShown});
+  const shownCount = more.query === query ? more.shown : firstShown;
+  const stockView = stockResultsView(stockResults, shownCount, moreStep);
+  const open = query.trim() !== '';
+  return (
+    <div className={styles.pickBar} data-testid="chart-pick-bar">
+      <div className={styles.indexPick} role="group" aria-label="Indices" data-rail="indices">
+        {indices.map(it => <button key={it.key} type="button" className={styles.pickBtn} aria-pressed={selectedKey === it.key} onClick={() => onSelect(it)}>{it.label}</button>)}
+      </div>
+      <form className={styles.stockForm} onSubmit={onStockSubmit} role="search" onKeyDown={e => { if (e.key === 'Escape' && open) { e.preventDefault(); onStockClear?.(); } }}>
+        <label htmlFor="live-chart-stock" className="ui-sr">Search stocks or options</label>
+        <div className={styles.row}>
+          <input id="live-chart-stock" type="search" ref={stockRef} value={query} maxLength={30} placeholder="Stock or option symbol (Ctrl K)" onChange={onStockChange} autoComplete="off"
+            aria-controls="chart-stock-results" aria-expanded={open} />
+          <button type="submit" className={styles.btn}>Go</button>
+        </div>
+        {open ? <div className={styles.stockResults} id="chart-stock-results" data-testid="chart-stock-results">
+          {stockListLoading ? <p className={styles.dim} role="status">Loading stocks…</p>
+            : stockListError ? <p className={styles.dim} role="status">{stockListError}</p>
+              : stockResults.length ? <><ul className={styles.stockList} aria-label="Available stocks">{stockView.visible.map(item => <li key={item.symbol}>
+                <button type="button" className={styles.stockChoice} onClick={() => onStockPick(item.symbol)}><strong>{item.symbol}</strong>{item.companyName ? <small>{item.companyName}</small> : null}</button>
+              </li>)}</ul>
+                {stockView.hidden > 0 ? <p className={styles.stockMore} data-testid="chart-stock-more">
+                  <button type="button" className={styles.stockMoreBtn} onClick={() => setMore({query, shown: shownCount + moreStep})}>Show {stockView.next} more</button>
+                  <span className={styles.dim}>{stockView.hidden} more · type to narrow</span>
+                </p> : null}</>
+                : <p className={styles.dim} role="status">No stocks match. Go opens the symbol as typed (an option opens with its underlying).</p>}
+        </div> : null}
+      </form>
+    </div>
+  );
+}
 
-// T-1510 (owner 23 Oct 22:30: "simplify the selectors and other indicators on chart"): one row a trader uses: the
-// timeframe (it drives both panes; a timeframe the range cannot give picks a range that can), the switches read most
-// (VWAP, EMA 20, volume, previous-day high / low, MIA levels, your levels) and ONE More menu for the rest (range, the
-// other indicators and level groups, labels, session markers, refresh). Nothing is offered twice.
-export const QUICK_SWITCHES = [
-  { id: 'vwap', kind: 'ind', label: 'VWAP' },
-  { id: 'ema20', kind: 'ind', label: 'EMA 20' },
-  { id: 'volume', kind: 'ind', label: 'Volume' },
-  { id: 'prev', kind: 'group', label: 'Prev day H/L', title: 'Previous day high, low and close' },
-  { id: 'ideas', kind: 'show', label: 'MIA levels', title: 'MIA idea levels and the rule stop / targets of your trade' },
-  { id: 'mine', kind: 'show', label: 'Your levels', title: 'Your fills, your own stop and your broker GTT' },
-];
-const QUICK_IDS = new Set(QUICK_SWITCHES.map(s => s.id));
-
-function Toolbar({ view, d, liveStatus, range, onRange, timeframe, onTimeframe, loading, onRefresh, show = SHOW_DEFAULT, onToggleShow,
-  indOn, onToggleInd, onAllOff, groupsOn, onToggleGroup, why }) {
-  const unavailable = id => (d && (id === 'vwap' || id === 'volume') && d.indexSeries ? 'indices have no traded volume' : '');
-  const pressed = s => (s.kind === 'ind' ? !!indOn?.[s.id] && !unavailable(s.id) : s.kind === 'group' ? !!groupsOn?.[s.id] : !!show[s.id]);
-  const toggle = s => (s.kind === 'ind' ? onToggleInd?.(s.id) : s.kind === 'group' ? onToggleGroup?.(s.id) : onToggleShow?.(s.id));
-  const moreOn = (indOn ? INDICATORS.filter(i => !QUICK_IDS.has(i.id) && indOn[i.id]).length : 0)
-    + (groupsOn ? LEVEL_GROUPS.filter(g => g.id !== 'idea' && !QUICK_IDS.has(g.id) && groupsOn[g.id]).length : 0);
+// T-1142 / T-1510 / T-2340: the one toolbar: timeframe, range, refresh and the last price on the first row, then every
+// line, pane and level as its own on / off switch (toolbar-model.js), grouped, all in one place. Nothing is offered twice
+// and nothing sits in a menu. The chart titles are the panes' own headings (PairedChart), never cut here.
+function Toolbar({ pick = null, d, liveStatus, range, onRange, timeframe, onTimeframe, loading, onRefresh, buttons = [], onToggle }) {
+  const reasons = d && !d.indexSeries ? [...new Set(buttons.flatMap(g => g.items).filter(b => b.on && b.reason).map(b => b.reason))] : [];
   return (
     <div className={styles.toolbar} data-testid="live-chart-toolbar">
-      <h2 className={styles.symbol} title={view.title}>{view.title}</h2>
-      <label className={styles.segWrap}><span className={styles.segLabel}>Timeframe</span>
-        <select className={styles.select} aria-label="Timeframe" value={timeframe} onChange={e => onTimeframe(e.target.value)} data-testid="live-chart-timeframe">
-          {TIMEFRAMES.map(t => <option key={t.id} value={t.id}>{timeframeLabel(t.id).split(' (')[0]}</option>)}
-        </select></label>
-      <div className={styles.quick} role="group" aria-label="On the chart" data-testid="live-chart-quick">
-        {QUICK_SWITCHES.map(s => {
-          const off = s.kind === 'ind' ? unavailable(s.id) : '';
-          return <button key={s.id} type="button" data-quick={s.id} data-ind={s.kind === 'ind' ? s.id : undefined} aria-pressed={pressed(s)}
-            aria-disabled={off ? 'true' : undefined} title={off || s.title || undefined} onClick={() => { if (!off) toggle(s); }}>{s.label}</button>;
-        })}
+      <div className={styles.toolRow}>
+        {pick}
+        <label className={styles.segWrap}><span className={styles.segLabel}>Timeframe</span>
+          <select className={styles.select} aria-label="Timeframe" value={timeframe} onChange={e => onTimeframe(e.target.value)} data-testid="live-chart-timeframe">
+            {TIMEFRAMES.map(t => <option key={t.id} value={t.id}>{timeframeLabel(t.id).split(' (')[0]}</option>)}
+          </select></label>
+        <label className={styles.segWrap}><span className={styles.segLabel}>Range</span>
+          <select className={styles.select} aria-label="Range" value={range} onChange={e => onRange(e.target.value)} data-testid="live-chart-range">
+            {RANGES.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
+          </select></label>
+        <button type="button" className={`${styles.btn} ${styles.refreshBtn}`} onClick={onRefresh} aria-busy={loading} data-testid="live-chart-refresh">{loading ? 'Loading…' : 'Refresh'}</button>
+        {/* 22 Oct night: the late-arriving price pill sits AFTER the fixed controls, so nothing moves under the pointer while
+            data loads (root cause of the T-1147 gate flake) */}
+        {d ? <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone} data-stream-status={liveStatus || 'CONNECTING'} data-testid="live-chart-last-price" title={[`Last ${d.lastPrice === null ? "—" : fmtPrice(d.lastPrice)} · ${d.age.text}`, d.age.title].filter(Boolean).join(" · ")}>
+          Last {d.lastPrice === null ? '—' : fmtPrice(d.lastPrice)} · {d.age.text}</span>
+          : <span className={styles.pill} data-age="loading" data-testid="live-chart-last-price" title="Loading the chart data">Last — · loading</span>}
       </div>
-      {/* 22 Oct night: the late-arriving price pill sits AFTER the fixed controls, so nothing moves under the pointer while
-          data loads (root cause of the T-1147 gate flake) */}
-      {d ? <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone} data-stream-status={liveStatus || 'CONNECTING'} data-testid="live-chart-last-price" title={[`Last ${d.lastPrice === null ? "—" : fmtPrice(d.lastPrice)} · ${d.age.text}`, d.age.title].filter(Boolean).join(" · ")}>
-        Last {d.lastPrice === null ? '—' : fmtPrice(d.lastPrice)} · {d.age.text}</span>
-        : <span className={styles.pill} data-age="loading" data-testid="live-chart-last-price" title="Loading the chart data">Last — · loading</span>}
-      <span className={styles.grow} />
-      {/* the shared Popover (ui/Popover.jsx): Esc closes it and returns focus, a press outside closes it, it floats above
-          the cards (live f314c097: the old Levels menu stayed open). keepMounted: its controls stay in the page */}
-      <Popover label="More chart settings" title="Range, the other indicators and level groups, labels, sessions, refresh"
-        trigger={<>More{moreOn ? <span className={styles.menuCount}> {moreOn} on</span> : null}</>} triggerClassName={styles.moreBtn}
-        wrapClassName={styles.moreWrap} wrapProps={{'data-testid': 'live-chart-more-menu'}} panelClassName={styles.morePanel}
-        role="group" align="end" width={380} keepMounted>
-        <span className={styles.toolPanel}>
-          <section className={styles.card} aria-label="Range">
-            <label className={styles.segWrap}><span className={styles.segLabel}>Range</span>
-              <select className={styles.select} aria-label="Range" value={range} onChange={e => onRange(e.target.value)} data-testid="live-chart-range">
-                {RANGES.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
-              </select></label>
-            <button type="button" className={`${styles.btn} ${styles.refreshBtn}`} onClick={onRefresh} aria-busy={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
-          </section>
-          {onToggleInd && (d ? <IndicatorsCard indOn={indOn} onToggle={onToggleInd} onAllOff={onAllOff} rules={d.rules} why={why} indexSeries={d.indexSeries} />
-            : <p className={styles.menuNote}>Indicators appear when the chart data has loaded.</p>)}
-          {onToggleGroup && <LevelGroups groupsOn={groupsOn} onToggle={onToggleGroup} why={why} />}
-          {onToggleShow && (
-            <section className={styles.card} aria-label="Show on the chart">
-              <ul className={styles.toggles}>
-                {SHOW_GROUPS.map(g => <li key={g.id}><button type="button" className={styles.chip} data-show={g.id} title={g.title} aria-pressed={!!show[g.id]} onClick={() => onToggleShow(g.id)}>{g.label}</button></li>)}
-              </ul>
-            </section>
-          )}
-        </span>
-      </Popover>
+      <div className={styles.toggleBar} role="group" aria-label="On the chart" data-testid="live-chart-toggles">
+        {buttons.map(g => (
+          <div key={g.id} className={styles.toggleGroup} role="group" aria-label={g.label} data-toggle-group={g.id}>
+            <span className={styles.toggleGroupLabel} aria-hidden="true">{g.label}</span>
+            {g.items.map(b => (
+              <button key={b.key} type="button" className={styles.toggle} data-toggle={b.key} data-ind={b.kind === 'ind' ? b.id : undefined}
+                aria-pressed={b.pressed} aria-disabled={b.reason ? 'true' : undefined} data-on={b.on ? 'true' : 'false'} title={b.title}
+                onClick={() => { if (!b.reason) onToggle?.(b); }}>
+                {b.kind === 'ind' ? <i className={styles.swatch} style={{ borderTopColor: indicatorColor(INDICATORS.find(i => i.id === b.id)) }} /> : null}{b.label}
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
+      {reasons.map(r => <p key={r} className={styles.reason} data-ind-reason>{r}</p>)}
     </div>
   );
 }
@@ -225,61 +212,14 @@ function TimeframeWhy({ range }) {
   );
 }
 
-function IndicatorsCard({ indOn, onToggle, onAllOff, rules, why, indexSeries }) {
-  const reasonFor = id => indexSeries && (id === 'volume' || id === 'vwap')
-    ? {ok: false, reason: 'indices have no traded volume'}
-    : (id === 'volume' ? rules.volume : id === 'vwap' ? (rules.vwap.ok ? rules.other : rules.vwap) : rules.other);
-  const whyKey = id => (id.startsWith('ema') ? 'ema' : id);
-  const shown = INDICATORS.filter(i => !QUICK_IDS.has(i.id));   // T-1510: the quick switches are not repeated here
-  const reasons = indexSeries ? [] : [...new Set(shown.map(i => reasonFor(i.id)).filter(r => !r.ok).map(r => r.reason))];
-  return (
-    <section className={styles.card} aria-labelledby="live-chart-ind">
-      <h2 id="live-chart-ind" className={styles.cardHead}>Indicators <span className={styles.dim}>closed candles only</span></h2>
-      <ul className={styles.toggles}>
-        {shown.map(i => {
-          const r = reasonFor(i.id);
-          return (
-            <li key={i.id}>
-              <button type="button" className={styles.chip} aria-pressed={!!indOn[i.id] && r.ok} aria-disabled={r.ok ? undefined : 'true'}
-                data-off={r.ok ? undefined : 'true'} data-ind={i.id}
-                title={indexSeries && (i.id === 'volume' || i.id === 'vwap') ? 'indices have no traded volume' : undefined}
-                onClick={() => { if (r.ok) onToggle(i.id); }}>
-                <i className={styles.swatch} style={{ borderTopColor: indicatorColor(i) }} />{i.label}{r.ok ? '' : ' (unavailable)'}
-              </button>
-              {(i.id === 'ema9' || !i.id.startsWith('ema')) && <Why label={i.label} text={why[whyKey(i.id)]} />}
-            </li>
-          );
-        })}
-        <li><button type="button" className={styles.chip} onClick={onAllOff}>All off</button></li>
-      </ul>
-      {reasons.map(r => <p key={r} className={styles.reason} data-ind-reason>{r}</p>)}
-    </section>
-  );
-}
-
-function LevelGroups({ groupsOn, onToggle, why }) {
-  const groups = LEVEL_GROUPS.filter(g => g.id !== 'idea' && !QUICK_IDS.has(g.id));
-  return (
-    <section className={styles.card} aria-labelledby="live-chart-lvg">
-      <h2 id="live-chart-lvg" className={styles.cardHead}>Level groups <span className={styles.dim}>read-only</span> <Why label="levels" text={why.levels} /></h2>
-      <ul className={styles.toggles}>
-        {groups.map(g => (
-          <li key={g.id}><button type="button" className={styles.chip} aria-pressed={!!groupsOn[g.id]} title={g.label}
-            onClick={() => onToggle(g.id)}>{g.label.split(' (')[0]}</button></li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
 function LevelsCard({ groupsOn, show, onFocusLevel, lines, mineNotes, hasTrade, why, trendReason = '' }) {
   return (
     // T-1394 (t617 axe "scrollable-region-focusable"): in the context column this card scrolls (overflow-y auto) and,
     // with no level drawn, holds no button, so a keyboard user could not scroll it; the card itself takes focus
     <section className={styles.card} aria-labelledby="live-chart-lv" tabIndex={0}>
-      <h2 id="live-chart-lv" className={styles.cardHead}>Levels <span className={styles.dim}>read-only · groups in the Levels menu</span></h2>
+      <h2 id="live-chart-lv" className={styles.cardHead}>Levels <span className={styles.dim}>read-only · switch groups in the toolbar</span></h2>
       <ul className={styles.levelList} aria-label="Levels drawn">
-        {lines.length === 0 && <li className={styles.dim}>No levels drawn. Switch a level group on in the Levels menu.</li>}
+        {lines.length === 0 && <li className={styles.dim}>No levels drawn. Switch a level group on in the toolbar.</li>}
         {lines.map(l => (
           <li key={l.id} data-group={l.group}>
             <button type="button" className={styles.levelButton} data-testid="live-chart-level" aria-label={`Focus chart on ${l.title} at ${fmtPrice(l.price)}`} onClick={() => onFocusLevel(l)}>
@@ -298,6 +238,24 @@ function LevelsCard({ groupsOn, show, onFocusLevel, lines, mineNotes, hasTrade, 
   );
 }
 const styleWord = s => (s.lineStyle === 0 ? 'solid' : 'dashed');
+
+// T-2320: the option chain's figures behind the OI lines, as market-data served them (context, not a signal)
+function OiCard({ oi }) {
+  const f = oi.facts;
+  const sideText = x => (x ? `${fmtQty(x.strike)}${x.change === null ? '' : ` · ${x.change > 0 ? '+' : x.change < 0 ? '-' : ''}${fmtQty(x.change)} today`}${x.weak ? ' · weak' : ''}` : 'not served');
+  return (
+    <section className={styles.card} aria-labelledby="live-chart-oi" data-testid="live-chart-oi-card">
+      <h2 id="live-chart-oi" className={styles.cardHead}>Option chain <span className={styles.dim}>context · walls held no more often than other strikes (10 sessions)</span></h2>
+      <dl className={styles.kv}>
+        <div><dt>Most put OI</dt><dd>{sideText(f.support)}</dd></div>
+        <div><dt>Most call OI</dt><dd>{sideText(f.resist)}</dd></div>
+        <div><dt>Max pain</dt><dd>{f.maxPain === null ? 'not served' : fmtQty(f.maxPain)}</dd></div>
+        <div><dt>PCR (OI)</dt><dd>{f.pcr === null ? 'not served' : f.pcr.toFixed(2)}</dd></div>
+      </dl>
+      <p className={styles.dim}>{oi.lines[0]?.source || oi.note.split(' · ')[0]}</p>
+    </section>
+  );
+}
 
 // T-1142: the space the toggles used now shows the shown session in numbers, from closed candles (never a signal).
 export function sessionFacts(closed, indexSeries = false, timeframe = '5minute') {
@@ -358,8 +316,11 @@ function OnSymbolCard({ view, fills, fillsAsOfText, symbolIdeas, lastPrice, nowM
             {t.status === 'OPEN' && t.price && Number.isFinite(Number(t.price.ltp)) ? <div data-testid="live-chart-position-price"><dt>Price</dt><dd>{fmtPrice(t.price.ltp)} <PositionPriceWord trade={t} nowMs={nowMs} /></dd></div> : null}
             {/* T-2050: the stop in force first (your plan > your GTT > MIA rule, with its source); MIA's levels stay as reference */}
             {t.status === 'OPEN' && t.level_sources?.in_force ? <div data-testid="live-chart-stop-in-force"><dt>Stop in force</dt><dd>{stopForce.stopInForce(t).text || 'none set'}</dd></div> : null}
-            <div><dt>{t.level_sources ? 'MIA stop at entry' : 'Stop at entry'}</dt><dd>{fmtPrice(t.levels_at_entry?.stop ?? t.level_sources?.mia?.initial_stop ?? (t.levels?.status === 'AVAILABLE' ? t.levels?.stop : null))}</dd></div>
-            <div><dt>{t.level_sources ? 'MIA stop now' : 'Stop now'}</dt><dd>{fmtPrice(t.level_sources ? t.level_sources.mia?.stop : t.levels?.current_stop)}</dd></div>
+            {/* T-1529: MIA's levels from the one level block (level_sources); without it they are UNAVAILABLE, never a guess */}
+            {t.level_sources ? <>
+              <div><dt>MIA stop at entry</dt><dd>{fmtPrice(t.level_sources.mia?.initial_stop)}</dd></div>
+              <div><dt>MIA stop now</dt><dd>{fmtPrice(t.level_sources.mia?.stop)}</dd></div>
+            </> : <div data-testid="live-chart-levels-unavailable"><dt>MIA levels</dt><dd>UNAVAILABLE (no level block from the Tracker)</dd></div>}
             {t.level_sources?.yours && (Number.isFinite(Number(t.level_sources.yours.gtt_stop)) || Number.isFinite(Number(t.level_sources.yours.gtt_target)) || Number.isFinite(Number(t.level_sources.yours.own_stop))) ? <div data-testid="live-chart-your-levels"><dt>Yours</dt><dd>{[
               Number.isFinite(Number(t.level_sources.yours.gtt_stop)) ? `GTT stop ${fmtPrice(t.level_sources.yours.gtt_stop)}` : null,
               Number.isFinite(Number(t.level_sources.yours.gtt_target)) ? `GTT target ${fmtPrice(t.level_sources.yours.gtt_target)}` : null,
@@ -426,6 +387,9 @@ export function LiveChartView(p) {
   // T-1403 P8 (T-1394 3.2, 6.5): the one template's KPI strip over the chart workspace; the KPIs open the one drawer
   const firstLoad = d.empty?.kind === 'loading' || (d.closed.length > 0 && p.painted === false);   // T-1648
   const kpis = chartKpis({ d, view, staleSeconds: p.staleSeconds, loading: p.loading || d.empty?.kind === 'loading' });
+  // T-2340: every switch of the toolbar with its state (toolbar-model.js); T-2320: the option-chain group needs an index chain
+  const buttons = toolbarButtons({ indOn: p.indOn, groupsOn: p.groupsOn, show, oiOn: p.oiOn || {} }, { rules: d.rules, indexSeries: d.indexSeries, oiSymbol: p.oiSymbol ?? null });
+  const notes = p.learn ? learnNotes(buttons, why) : [];
   return (
     <div className={`ui-page ${styles.page}`} data-ui-page="Charts" data-kpis="yes">
     <DrawerProvider>
@@ -436,14 +400,15 @@ export function LiveChartView(p) {
         and the context cards are laid out hidden under the loading line; the notes that come with the candles (Kite
         expired, weekend, the closing auction) then never shrink a drawn chart or move the readout row */}
     <div className={styles.root} data-testid="chart" data-first-load={firstLoad ? (p.pair ? p.pair.main : 'single') : undefined}>
-      {/* T-1141: session, Kite and read-only state live once in the app shell; T-1142: one compact toolbar row */}
-      <Toolbar view={view} d={d} liveStatus={p.liveStatus} range={p.range} onRange={p.onRange} timeframe={p.timeframe}
-        onTimeframe={p.onTimeframe} loading={p.loading} onRefresh={p.onRefresh} show={show} onToggleShow={p.onToggleShow}
-        indOn={p.indOn} onToggleInd={p.onToggleInd} onAllOff={p.onAllOff} groupsOn={p.groupsOn} onToggleGroup={p.onToggleGroup} why={why} />
+      {/* T-1141: session, Kite and read-only state live once in the app shell. T-2340: the pick bar (indices + search),
+          then the chart controls on the same top row, and every switch on the next: one toolbar above the charts */}
+      <Toolbar pick={<PickBar indices={p.indices} selectedKey={p.selectedKey} onSelect={p.onSelect} stockValue={p.stockValue} onStockChange={p.onStockChange}
+        onStockSubmit={p.onStockSubmit} onStockClear={p.onStockClear} stockRef={p.stockRef} stockChoices={p.stockChoices} stockListLoading={p.stockListLoading}
+        stockListError={p.stockListError} onStockPick={p.onStockPick} />} d={d} liveStatus={p.liveStatus} range={p.range} onRange={p.onRange} timeframe={p.timeframe}
+        onTimeframe={p.onTimeframe} loading={p.loading} onRefresh={p.onRefresh} buttons={buttons} onToggle={p.onToggle} />
       <div className={styles.grid}>
-        <Rail sections={p.sections} listError={p.listError} listLoading={p.listLoading} selectedKey={p.selectedKey} onSelect={p.onSelect} stockValue={p.stockValue}
-          onStockChange={p.onStockChange} onStockSubmit={p.onStockSubmit} stockRef={p.stockRef} onOpenSection={p.onOpenSection} historyNote={p.historyNote}
-          stockChoices={p.stockChoices} stockListLoading={p.stockListLoading} stockListError={p.stockListError} onStockPick={p.onStockPick}
+        <Rail sections={p.sections} listError={p.listError} listLoading={p.listLoading} selectedKey={p.selectedKey} onSelect={p.onSelect}
+          onOpenSection={p.onOpenSection} historyNote={p.historyNote}
           currentWatchItem={p.currentWatchItem} manualWatchMessage={p.manualWatchMessage} onAddCurrentToWatch={p.onAddCurrentToWatch} onRemoveFromWatch={p.onRemoveFromWatch} />
         <section className={styles.main} aria-label="Chart">
           {/* T-610/T-641: controls live in one full-width row above the grid; only an honest empty state may precede
@@ -461,7 +426,7 @@ export function LiveChartView(p) {
                 marketClosed={p.marketClosed} indOn={p.indOn} groupsOn={p.groupsOn} show={show} timeSync={p.timeSync} levels={p.peerLevels || {}}
                 words={p.pair ? { contract: p.pair.source === 'idea' ? 'suggested option' : p.pair.source === 'trade' ? 'your trade' : undefined } : {}}
                 panes={{ [p.pair ? p.pair.main : 'single']: { node: p.chartSlot, closed: d.closed, lines: shownLines, liveTime: p.liveCandleTime,
-                  title: p.pair ? (p.pair.main === 'contract' ? view.title : undefined) : '', onAligned: p.onAligned } }} />}
+                  title: p.pair ? (p.pair.main === 'contract' ? view.title : undefined) : view.title, onAligned: p.onAligned } }} />}
             </div>
           </div>
           <div className={styles.below} data-testid="live-chart-below">
@@ -485,6 +450,9 @@ export function LiveChartView(p) {
             </div>
             {d.underlyingNote && <div className={styles.banner} data-kind="frozen" role="status">{d.underlyingNote} <Why label="frozen zone" text={why.frozen} /></div>}
             {p.note && <div className={styles.banner} data-kind="info" role="status">{p.note}</div>}
+            {/* T-2320: the option chain's OI levels say where they come from, how old they are and that they are untested context */}
+            {p.oi?.note ? <div className={styles.banner} data-kind={p.oi.stale ? 'frozen' : 'info'} role="status" data-testid="live-chart-oi-note"
+              data-oi-state={p.oi.state} data-oi-stale={p.oi.stale ? 'true' : undefined} data-oi-closed={p.oi.closed ? 'true' : undefined}>{p.oi.note}</div> : null}
             {d.closedNote && <div className={styles.banner} data-kind="info" role="status">{d.closedNote}</div>}
             {z && (
               <p className={styles.freeze} data-testid="live-chart-freeze">
@@ -504,6 +472,12 @@ export function LiveChartView(p) {
           <LevelsCard trendReason={d.trend?.reason || ''} groupsOn={p.groupsOn} show={show} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why} />
           <OnSymbolCard view={view} fills={d.fills} fillsAsOfText={d.fillsAsOf} symbolIdeas={p.symbolIdeas || []}
             lastPrice={d.lastPrice} nowMs={p.nowMs} />
+          {p.oi?.state === 'ready' && p.oi.facts ? <OiCard oi={p.oi} /> : null}
+          {/* T-2340: the shell's Learn mode explains every line that is switched on */}
+          {notes.length ? <section className={styles.card} aria-labelledby="live-chart-learn" data-testid="live-chart-learn">
+            <h2 id="live-chart-learn" className={styles.cardHead}>Learn <span className={styles.dim}>the lines switched on</span></h2>
+            {notes.map(n => <p key={n.key} className={styles.learn} role="note" data-learn={n.key}><b>{n.label}</b> {n.text}</p>)}
+          </section> : null}
           <OptionAlertDisclosure />
         </aside>
       </div>

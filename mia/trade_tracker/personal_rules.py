@@ -707,13 +707,15 @@ def level_sources(pos: dict) -> dict:
     the ONE level block of an open leg, read by every view (Desk row, Trades, /chart, alerts). ``mia`` is the SL and
     targets (MIA_RULE: the rule or adopted-plan levels, the trailed stop as current_stop); ``yours`` is the owner's own
     broker GTT triggers and own stop with their source and time. Before, the Desk row mixed them (SL = MIA 4.05, T1 =
-    GTT 11.00) and the Orchestrator monitor's current_stop was the risk stop (the farther of MIA / own / GTT stop)."""
+    GTT 11.00) and the Orchestrator monitor's current_stop was the risk stop (the farther of MIA / own / GTT stop).
+    T-1529: every leg carries it, a closed one too (its MIA rule stop at entry and targets for the chart lines, which
+    had no other source but a fallback to the raw ``levels``); a closed leg has no stop IN FORCE, so ``in_force`` is None."""
     levels = pos.get("levels") or {}
     available = levels.get("status") == "AVAILABLE"
     initial, current = (_num(levels.get("stop")), _num(pos.get("current_stop"))) if available else (None, None)
     broker = pos.get("broker_gtt") or {}
     user = pos.get("user_plan") or {}
-    return {"rule": LEVEL_RULE, "in_force": stop_in_force(pos),
+    return {"rule": LEVEL_RULE, "in_force": None if pos.get("status") == "CLOSED" else stop_in_force(pos),
             "mia": {"source": "MIA_RULE", "status": levels.get("status"), "basis": levels.get("basis"),
                     "method": levels.get("method"), "stop": current, "initial_stop": initial,
                     "trailed": None not in (current, initial) and current != initial,

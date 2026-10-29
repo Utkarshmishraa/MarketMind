@@ -127,7 +127,7 @@ it); it drops the WSL page cache when it ends. `mm deploy` refuses a SHA without
 A required service down and not self-healed in 5 minutes, wrong or stale data shown as live, or a safety rule at risk.
 The **user declares it**; the first action is rollback or stop; the fix is built after 15:45 and released in the
 normal window. Self-healing (watchdog restart on failed readiness with back-off, then hand-over to a human) is not an
-incident by itself; AIAD and the optional signal collector are advisory and never make the platform "degraded".
+incident by itself; AIAD is advisory and never makes the platform "degraded"; the signal collector is a capture service (its own project, `mm deploy collector` off-market only) and a capture problem is an alert.
 
 ## 7. WIP limits
 

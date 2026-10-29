@@ -10,7 +10,7 @@ Development page); this file never copies ticket rows.
 Contents:
 1. Where things stand (29 Oct)
 2. What runs today
-3. What changed on 26-29 Oct (merged, not yet live)
+3. What changed on 26-29 Oct (live since the 29-30 Oct releases)
 4. Open problems
 5. Design: services on demand
 6. How progress is tracked
@@ -25,13 +25,13 @@ Contents:
 
 | Item | State |
 |---|---|
-| Live build | `e2d17931` (27 Oct: option alerts back on, `OPTION_PAPER_ONLY` default OFF), on every prod container |
+| Live build | `0b38e0b99` (30 Oct 01:00: Charts redesign + OI, option context, Backtest page, Desk plan strip); collector `480efe80b` (29 Oct 21:46, its own project) |
 | `main` | `23159b8a` (PR #101) |
 | `develop` | `667dc2f3`, pushed, 141 commits ahead of `main`; no develop -> main PR open yet |
 | Next release | one full gate on the develop SHA, deploy, live checks, then the develop -> main PR for the owner |
 | Next big piece | T-2123: collectors untouchable by deploys (own compose project and image, deploy only off-market) and releases in minutes (change-impact tests, nightly full suite, HTTP health smoke) |
 
-Everything in section 3 is **merged, not yet live** until that release.
+Section 3 is **live** since the 29-30 Oct releases (PRs #105-#108).
 
 ---
 
@@ -65,7 +65,7 @@ Everything in section 3 is **merged, not yet live** until that release.
 
 ---
 
-## 3. What changed on 26-29 Oct (merged, not yet live)
+## 3. What changed on 26-29 Oct (live since the 29-30 Oct releases)
 
 **Desk and alerts**
 - **Take or watch is decided on the server.** Each idea gets `desk_action` TAKE only when every check passes (backtest,

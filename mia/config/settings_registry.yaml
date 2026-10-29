@@ -552,7 +552,7 @@ settings:
     service: orchestrator
   default: kite_history
   label: Index and stock bars from (one candle owner)
-  meaning: 'Where decisions read the intraday (1m / 5m / 15m) bars of NIFTY and the stocks (the ideas passes and the NIFTY pipeline). kite_history = the market-data history endpoint only (today''s behaviour). measure = the same answers, plus the signal engine''s bars of each window read alongside and compared, with history calls per hour and how many the engine could have answered (GET /api/orchestrator/ideas/status, timeliness.bar_source; log line bar_source_hour). engine = the signal engine''s completed 1-minute bars first; any window the engine cannot prove complete and current falls through to history. Unset or unknown means kite_history.'
+  meaning: 'Where decisions read the intraday (1m / 5m / 15m) bars of NIFTY and the stocks (the ideas passes and the NIFTY pipeline). kite_history = the market-data history endpoint only (the code default when unset). The live stack sets engine in deploy/docker/compose.yaml (since 21 Oct, T-1176): index and stock bars come from the signal engine first; option bars still come from Kite history (ideas.option_bars_source, T-2204). measure = the same answers, plus the signal engine''s bars of each window read alongside and compared, with history calls per hour and how many the engine could have answered (GET /api/orchestrator/ideas/status, timeliness.bar_source; log line bar_source_hour). engine = the signal engine''s completed 1-minute bars first; any window the engine cannot prove complete and current falls through to history. Unset or unknown means kite_history.'
   unit: choice
   range: kite_history | measure | engine
   risk_class: OPERATIONS
@@ -3299,38 +3299,6 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf; the next release gate reads it.
-- id: ops.gate_build_once
-  group: ops
-  source:
-    kind: conf
-    file: deploy/ops.conf
-    key: GATE_BUILD_ONCE
-  default: '0'
-  label: Release gate builds the release images once
-  meaning: 1 = mm gate builds the commit's Docker images (tagged by tree), runs the client e2e against the built web image and records the image ids; the deploy then reuses exactly those images. 0 = the gate and deploy as before.
-  unit: flag (0/1)
-  range: 0-1
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: USER
-  how_to_change: Edit deploy/ops.conf after a measured full gate with it on; the next mm gate reads it.
-- id: ops.gate_image_web_mb
-  group: ops
-  source:
-    kind: conf
-    file: deploy/ops.conf
-    key: GATE_IMAGE_WEB_MB
-  default: '768'
-  label: Memory cap of the gate's web container
-  meaning: With GATE_BUILD_ONCE=1 the client e2e runs against the built web image in a container capped at this many MB; the gate's systemd scope limits are lowered by the same amount so the total stays inside GATE_MEMORY_MAX. UNCALIBRATED until a measured run.
-  unit: MB
-  range: 256-2048
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: Edit deploy/ops.conf; the next release gate reads it.
 - id: ops.perf_capture_enabled
   group: ops
   source:
@@ -3515,6 +3483,7 @@ settings:
     timeout_seconds: 900
     max_retries: 1
     kite_heavy: false
+    collector: true
   - name: minute_history
     module: replay_lab.tools.fetch_minute_history
     depends_on:
@@ -3570,6 +3539,7 @@ settings:
     timeout_seconds: 900
     max_retries: 1
     kite_heavy: false
+    collector: true
   - name: settle_reconcile
     module: insight_data.settle_reconcile
     args:
@@ -3751,6 +3721,7 @@ settings:
     - 3
     require_output: true
     critical: true
+    collector: true
   - name: backtest_fetch
     module: replay_lab.backtest.cli
     depends_on:
@@ -7020,6 +6991,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/data_collection.py, class: DISPLAY, names: ["WINDOW_SESSIONS"],
      reason: "T-2124: how many recent trading sessions System > Data collection checks for gaps (owner 28 Oct: the last 20); no trading value"}
+  - {file: mia/orchestrator/backtest_summary.py, class: DISPLAY, names: ["WINDOWS"],
+     reason: "T-2341: the recent tested-session windows the Backtest page shows next to the long run (owner 29 Oct: last 20 / 60 sessions); evidence for reading, no trading value, the gate never reads them"}
   - {file: mia/replay_lab/backtest/coverage.py, class: DISPLAY, names: ["RECENT_SESSIONS"],
      reason: "T-2124: sessions per layer the data coverage record keeps (the 20-session gap window plus one); no trading value"}
   - {file: mia/replay_lab/backtest/regime_report.py, class: DISPLAY, names: ["LOOKBACK_DAYS"],

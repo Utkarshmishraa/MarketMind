@@ -23,10 +23,10 @@ describe('T-2196: My trades leads every list', () => {
     expect(orderSections('trades', 'session', id => (id === 'carried' ? 'act' : 'info'))).toEqual(['carried', 'open', 'closedToday']);
   });
 
-  it('Charts: the rail starts with My trades, above the indices and the other Desk lanes', () => {
+  it('Charts: the rail starts with My trades, above the other Desk lanes (T-2340: the indices are in the pick bar)', () => {
     const desk = [{id: 'desk-decide', lane: 'decide', items: []}, {id: 'desk-active', lane: 'active', items: []}, {id: 'desk-done', lane: 'done', items: []}];
-    expect(railModel({desk}).map(s => s.id)).toEqual(['desk-active', 'indices', 'desk-decide', 'desk-done']);   // old code: indices first
-    expect(railModel({}).map(s => s.id)).toEqual(['indices']);
+    expect(railModel({desk}).map(s => s.id)).toEqual(['desk-active', 'desk-decide', 'desk-done']);
+    expect(railModel({}).map(s => s.id)).toEqual([]);
   });
 
   it('the rule is one table and a stable split', () => {

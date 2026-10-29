@@ -19,7 +19,7 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
     });
     await mockBackends(page);
     await page.goto('/chart');
-    await expect(page.getByTestId('live-chart-toolbar').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 60_000});
+    await expect(page.getByTestId('live-chart-frame').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 60_000});
     await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 30_000});
     await expect(page.locator('.ui-kpi:not([data-kpi-hidden])')).toHaveCount(LAYOUT.bp[bp].kpis);
     await expect(page.locator('[data-kpi="price"]')).toContainText('Premium now');
@@ -38,9 +38,8 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
     // the old page title row is gone (the header names the page); every toolbar tool is still there, controls first
     await expect(page.getByRole('heading', {level: 1, name: 'Charts'})).toHaveClass(/ui-sr/);
     const order = await page.getByTestId('live-chart-toolbar').evaluate(t => [...t.querySelectorAll('[data-testid]')].map(e => e.getAttribute('data-testid')));
-    // T-1510: timeframe, the quick switches, the price, then ONE More menu (range, other indicators and levels, refresh)
-    expect(order.slice(0, 4)).toEqual(['live-chart-timeframe', 'live-chart-quick', 'live-chart-last-price', 'live-chart-more-menu']);
-    await page.getByTestId('live-chart-more-menu').getByRole('button', {name: 'More chart settings'}).click();
+    // T-2340: the pick bar (indices + search), timeframe, range, refresh, the price, then every switch (no menu)
+    expect(order.slice(0, 6)).toEqual(['chart-pick-bar', 'live-chart-timeframe', 'live-chart-range', 'live-chart-refresh', 'live-chart-last-price', 'live-chart-toggles']);
     await expect(page.getByTestId('live-chart-toolbar').getByRole('button', {name: /Refresh|Loading/})).toBeVisible();
     // the KPI drawer explains a figure
     await page.locator('[data-kpi="range"]').click();

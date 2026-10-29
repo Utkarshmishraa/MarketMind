@@ -166,8 +166,8 @@ router (`orchestrator/signal_router.py`), all for a decision the certification a
    `alerts.personal_plan_exit`, `data.insight_record`, `ops.decision_scheduler`, `ops.ideas_worker`). Risk low: check
    `conftest.py` files first.
 10. **Half-built or one-sided modes:** `idea_gate.mode` enforce / annotate (annotate unused since T-362: hard-code
-    enforce), `GATE_BUILD_ONCE=0` (T-1921: finish the sizing fix and make it the only gate path, or delete
-    `GateImages.ps1` use and `GATE_IMAGE_WEB_MB`), and test mode's `enabled` + `MIA_TEST_MODE` (keep only the fixed
+    enforce), `GATE_BUILD_ONCE=0` (T-1921; DONE 30 Oct, T-2315: the build-once path, `GateImages.ps1`,
+    `GATE_BUILD_ONCE` and `GATE_IMAGE_WEB_MB` are deleted), and test mode's `enabled` + `MIA_TEST_MODE` (keep only the fixed
     "never in session" rule and the label; `test_mode.py` drops `DISABLED_IN_SETTINGS` and
     `FORCED_OFF_BY_ENVIRONMENT`; 23 test files mention test_mode). Risk low.
 
@@ -395,8 +395,8 @@ architect TRADING_RULE -> KEEP and calibrate.
 | `ops.gate_min_free_mb` | NOT_APPLICABLE | OPERATIONS | ENFORCED | ARCHITECT | `deploy/ops.conf:GATE_MIN_FREE_MB` | **KEEP** | operations plumbing |
 | `ops.gate_memory_high` | NOT_APPLICABLE | OPERATIONS | ENFORCED | ARCHITECT | `deploy/ops.conf:GATE_MEMORY_HIGH` | **KEEP** | operations plumbing |
 | `ops.gate_memory_max` | NOT_APPLICABLE | OPERATIONS | ENFORCED | ARCHITECT | `deploy/ops.conf:GATE_MEMORY_MAX` | **KEEP** | operations plumbing |
-| `ops.gate_build_once` | NOT_APPLICABLE | OPERATIONS | ENFORCED | USER | `deploy/ops.conf:GATE_BUILD_ONCE` | **REMOVE** | T-1921 OFF, last ON run refused: finish and make it the only path, or delete |
-| `ops.gate_image_web_mb` | NOT_APPLICABLE | OPERATIONS | ENFORCED | ARCHITECT | `deploy/ops.conf:GATE_IMAGE_WEB_MB` | **KEEP** | operations plumbing |
+| `ops.gate_build_once` | NOT_APPLICABLE | OPERATIONS | ENFORCED | USER | `deploy/ops.conf:GATE_BUILD_ONCE` | **REMOVED** | T-2315 (30 Oct): deleted with the build-once path |
+| `ops.gate_image_web_mb` | NOT_APPLICABLE | OPERATIONS | ENFORCED | ARCHITECT | `deploy/ops.conf:GATE_IMAGE_WEB_MB` | **REMOVED** | T-2315 (30 Oct): only the build-once path used it |
 | `ops.perf_capture_enabled` | NOT_APPLICABLE | OPERATIONS | ENFORCED | USER | `deploy/ops.conf:PERF_CAPTURE_ENABLED` | **KEEP** | owner: till 30 Nov 2026, then REMOVE with the probe |
 | `ops.perf_probe_every_minutes` | NOT_APPLICABLE | OPERATIONS | ENFORCED | ARCHITECT | `deploy/ops.conf:PERF_PROBE_EVERY_MINUTES` | **KEEP** | operations plumbing |
 | `ops.perf_probe_keep` | NOT_APPLICABLE | OPERATIONS | ENFORCED | ARCHITECT | `deploy/ops.conf:PERF_PROBE_KEEP` | **KEEP** | operations plumbing |

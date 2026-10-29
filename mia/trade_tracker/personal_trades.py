@@ -2486,7 +2486,7 @@ class PersonalTracker(LivePriceMixin):
                 "carry_outcomes": self.carry_outcomes_for(pos["id"]),
                 "idea_link": self.idea_link_for(pos["id"])}
         view["user_plan"] = pos.get("user_plan")
-        view["level_sources"] = level_sources(pos) if is_open else None   # T-1311: one level source, MIA vs yours
+        view["level_sources"] = level_sources(pos)   # T-1311: one level source, MIA vs yours (T-1529: closed legs too)
         view["price_source"], view["price_at"] = pos.get("price_source"), pos.get("price_at")   # live tick vs REST
         if price is not None:   # T-1327: the price block every reader shows: source, its own time, age, label
             view["price"] = price

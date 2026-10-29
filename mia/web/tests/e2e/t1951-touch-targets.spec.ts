@@ -65,17 +65,16 @@ test.describe('T-1951 one touch-target floor on a phone (coarse pointer, 384x800
     await expectAllTappable(page, 'body', 20);
   });
 
-  test('Charts: the indicator chips (VWAP, EMA 20), toolbar and More menu are 44 px touch targets', async ({page}) => {
+  test('Charts: the toolbar switches (VWAP, EMA 20 ...), the pick bar and the toolbar are 44 px touch targets', async ({page}) => {
     await page.clock.setFixedTime(new Date(CHART_AT));
     await mockChart(page);
     await page.goto('/chart');
-    await expect(page.getByTestId('live-chart-toolbar').getByRole('heading', {level: 2})).toBeVisible({timeout: 60_000});
-    const quick = page.getByTestId('live-chart-quick');
+    await expect(page.getByTestId('live-chart-frame').getByRole('heading', {level: 2})).toBeVisible({timeout: 60_000});
+    const quick = page.getByTestId('live-chart-toggles');
     await expect(quick.getByRole('button', {name: /VWAP/})).toBeVisible();
-    await expectAllTappable(page, '[data-testid="live-chart-quick"]', 2);
+    await expectAllTappable(page, '[data-testid="live-chart-toggles"]', 20);
+    await expectAllTappable(page, '[data-testid="chart-pick-bar"]', 5);
     await expectAllTappable(page, 'body', 20);
-    await page.getByTestId('live-chart-more-menu').getByRole('button', {name: 'More chart settings'}).click();
-    await expectAllTappable(page, '[data-testid="live-chart-more-menu"]', 4);
   });
 
   test("Shell: a page's own tabs and the help menu actions are 44 px touch targets", async ({page}) => {

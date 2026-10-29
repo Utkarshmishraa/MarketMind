@@ -84,14 +84,6 @@ if [ "${GATE_NO_SCOPE:-0}" != 1 ] && grep -qw memory "${GATE_CGROUP_CONTROLLERS:
   read -r _hi _max <<<"$(heavy_gate_memory)" || true
   case "${_hi:-}${_max:-}" in ''|*[!0-9]*) echo "cannot size the gate scope (deploy/ops.conf GATE_MEMORY_HIGH/MAX)"; exit 2 ;; esac
   scope=(systemd-run --scope --quiet -p "MemoryHigh=${_hi}M" -p "MemoryMax=${_max}M")
-  # T-1921 (build once): the client e2e's web container (GATE_IMAGE_TAG, from mm gate) runs outside this scope, so the
-  # scope gives up its cap (deploy/ops.conf GATE_IMAGE_WEB_MB): scope + container stay inside GATE_MEMORY_MAX
-  if [ -n "${GATE_IMAGE_TAG:-}" ]; then
-    _web_mb="$(heavy__conf GATE_IMAGE_WEB_MB 768)"
-    case "$_web_mb" in ''|*[!0-9]*) false ;; esac && [ "$_max" -gt $(( _web_mb + 1024 )) ] \
-      || { echo "T-1921: cannot size the gate scope beside its web container (GATE_MEMORY_HIGH/MAX, GATE_IMAGE_WEB_MB)"; exit 2; }
-    scope=(systemd-run --scope --quiet -p "MemoryHigh=$(( _hi - _web_mb ))M" -p "MemoryMax=$(( _max - _web_mb ))M")
-  fi
 fi
 { [ "${#scope[@]}" -gt 0 ] && echo "memory limit: ${scope[*]:3}" || echo "memory limit: none (no cgroup memory controller or systemd)"; } >"$log"
 if [ "$MODE" = impact ]; then

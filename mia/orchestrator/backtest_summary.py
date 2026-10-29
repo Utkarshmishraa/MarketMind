@@ -17,13 +17,29 @@ session-clustered bootstrap (backtest.yaml gate_cache.bootstrap, two-sided at it
 trades, so the trade-weighted average's half-width is sqrt(sum (w_i * h_i)^2) with w_i = n_i / N and h_i the cell's
 half-width (normal approximation; the level is the cells' own, so it cancels). One cell is passed through exactly. A
 cell without an interval (under the bootstrap's min_trades) leaves the family range unknown (None), never guessed.
+
+T-2341 (owner 29 Oct: "the cards look unchanged since inception"): the cells hold the DEVELOPMENT sessions only
+(backtest.yaml gate_cache.development_only), so a new session never moves the long-run figure: it lands in the holdout.
+Each row therefore also carries (additive; older readers ignore them):
+* ``by_regime``: the long-run figure split by the NIFTY daily trend of the cells' regime_key (the gate's own regime,
+  the ``daily`` source of replay_lab.backtest.regime_report), trade-weighted over the cells like the family figure;
+* ``recent`` (page route only, :func:`attach_recent`): from the last run's ``trades.jsonl`` /
+  ``rejected_candidates.jsonl`` through :func:`replay_lab.backtest.regime_report.build` (one computation, no copy):
+  the last 20 and 60 tested sessions, the sessions the newest run added since the previous COMPLETE run
+  (``covered_through`` of each, the gate's one rule), the T-1006 loss-filter effect over the last 60 sessions (rule in
+  force vs the old rule) and the REAL_OPTION sample. Memoised by the two files' stat (they change once per night
+  run); never part of the submit check's build_summary. Unreadable files: ``recent.state`` UNAVAILABLE with the
+  reason, the rest of the read unchanged.
 """
 from __future__ import annotations
 
 from collections import defaultdict
 from typing import Any, Callable
 
+import json
 import logging
+import re
+from pathlib import Path
 
 from fastapi import APIRouter
 
@@ -52,6 +68,38 @@ def _family_ci(group: list[dict], mean: float | None) -> list[float] | None:
     return [round(mean - half, 2), round(mean + half, 2)]
 
 
+def combine(group: list[dict]) -> dict:
+    """Trade-weighted figures of disjoint cells (``n``, ``expectancy``, ``t1_rate``): the one weighting of the family
+    row, its regimes and the recent windows. Unknown stays None."""
+    n = sum(int(c.get("n") or 0) for c in group)
+    exp_w = [(int(c.get("n") or 0), _num(c.get("expectancy"))) for c in group]
+    exp_w = [(k, v) for k, v in exp_w if k and v is not None]
+    t1_w = [(int(c.get("n") or 0), _num(c.get("t1_rate"))) for c in group if c.get("n") and _num(c.get("t1_rate")) is not None]
+    froms = [c["from_session"] for c in group if c.get("from_session")]
+    tos = [c["to_session"] for c in group if c.get("to_session")]
+    return {"trades": n,
+            "expectancy_rs": round(sum(k * v for k, v in exp_w) / sum(k for k, _ in exp_w), 4) if exp_w else None,
+            "t1_rate": round(sum(k * v for k, v in t1_w) / sum(k for k, _ in t1_w), 4) if t1_w else None,
+            "from_session": min(froms) if froms else None, "to_session": max(tos) if tos else None,
+            # cells of one family can share sessions: the largest cell's count is a lower bound of the union
+            "sessions": max((int(c.get("sessions") or 0) for c in group), default=0) or None}
+
+
+TRENDS = ("TREND_UP", "RANGE", "TREND_DOWN")
+
+
+def by_regime(group: list[dict]) -> list[dict]:
+    """The family's cells split by the NIFTY daily trend (first part of regime_key), TRENDS order, then unknown."""
+    split: dict[str, list[dict]] = defaultdict(list)
+    for c in group:
+        trend = str(c.get("regime_key") or "").split("|")[0]
+        split[trend if trend in TRENDS else "unknown"].append(c)
+    order = {t: i for i, t in enumerate(TRENDS)}
+    keep = ("trades", "expectancy_rs", "t1_rate", "sessions")
+    return [{"regime": k, **{f: v for f, v in combine(split[k]).items() if f in keep}}
+            for k in sorted(split, key=lambda k: (order.get(k, 9), k))]
+
+
 def summarize(cells: list[dict], certifications: list[dict]) -> list[dict]:
     """One row per (family, side) from UNIVERSE cells; pure, so it is tested without a cache."""
     groups: dict[tuple, list[dict]] = defaultdict(list)
@@ -66,19 +114,14 @@ def summarize(cells: list[dict], certifications: list[dict]) -> list[dict]:
         verdicts[key] = cert
     rows = []
     for (family, side), group in sorted(groups.items()):
-        n = sum(int(c.get("n") or 0) for c in group)
-        weighted = [(int(c.get("n") or 0), _num(c.get("expectancy"))) for c in group]
-        exp_w = [(k, v) for k, v in weighted if k and v is not None]
-        t1_w = [(int(c.get("n") or 0), _num(c.get("t1_rate"))) for c in group if c.get("n") and _num(c.get("t1_rate")) is not None]
-        froms = [c["from_session"] for c in group if c.get("from_session")]
-        tos = [c["to_session"] for c in group if c.get("to_session")]
+        whole = combine(group)
         cert = verdicts.get((family, side))
-        expectancy = round(sum(k * v for k, v in exp_w) / sum(k for k, _ in exp_w), 4) if exp_w else None
+        expectancy = whole["expectancy_rs"]
         rows.append({
-            "family": family, "side": side, "trades": n, "cells": len(group),
+            "family": family, "side": side, "trades": whole["trades"], "cells": len(group),
             "expectancy_rs": expectancy, "expectancy_ci": _family_ci(group, expectancy),
-            "t1_rate": round(sum(k * v for k, v in t1_w) / sum(k for k, _ in t1_w), 4) if t1_w else None,
-            "from_session": min(froms) if froms else None, "to_session": max(tos) if tos else None,
+            "t1_rate": whole["t1_rate"], "from_session": whole["from_session"], "to_session": whole["to_session"],
+            "by_regime": by_regime(group),
             "certification": (cert or {}).get("verdict") or "NOT_CERTIFIED",
             "certified_at": (cert or {}).get("evaluated_at"),
             # T-1152: a CERTIFIED cell needs the owner's approval reference before the gate can route it ELIGIBLE
@@ -162,6 +205,163 @@ def build_summary(open_store: Callable[[], tuple[Any, str]] | None = None) -> di
                      "(unknown when a cell has too few trades for one). Replay data, not live results."}
 
 
+# ── T-2341: recent windows, since the previous run, loss filters, real options ─────────────────────────────────────
+WINDOWS = (20, 60)
+REAL_OPTION = "REAL_OPTION|minute"
+_SESSION = re.compile(r'"session":\s*"(\d{4}-\d{2}-\d{2})"')
+
+
+def _figure(cells: list[dict], minimum: dict | None) -> dict | None:
+    """One family figure from regime_report cells (regime ALL) of any layers; None when there is no trade."""
+    out = combine(cells) if cells else None
+    if not out or not out["trades"]:
+        return None
+    out["enough"] = (None if minimum is None else
+                     out["trades"] >= minimum["min_trades"] and (out["sessions"] or 0) >= minimum["min_sessions"])
+    return out
+
+
+def _families(report: dict | None, rule_set: str, layers: tuple[str, ...] | None = None) -> dict[tuple, list[dict]]:
+    from replay_lab.backtest.regime_report import ALL
+    out: dict[tuple, list[dict]] = defaultdict(list)
+    for c in ((report or {}).get("rule_sets") or {}).get(rule_set) or []:
+        if c.get("regime") == ALL and (layers is None or c.get("layer") in layers):
+            out[(c["family"], c["side"])].append({**c, "from_session": None, "to_session": None})
+    return out
+
+
+def recent_report(trades: list[dict], cf: list[dict], sessions: list[str], previous: str | None,
+                  gate_cache: dict, minimum: dict | None) -> dict:
+    """Pure: per (family, side) the last 20 / 60 tested sessions, the sessions after ``previous`` (the previous run's
+    covered_through), the loss-filter effect over the last 60 sessions and the REAL_OPTION sample, each one
+    regime_report.build of the same rows (daily regime, the gate's own)."""
+    from replay_lab.backtest import regime_report as rr
+    if not sessions:
+        return {"state": "UNAVAILABLE", "reason": "no tested session in the last run's trades", "families": {}}
+    # the windows show no likely range: no bootstrap here (the long-run row keeps the gate's intervals)
+    cache = {k: v for k, v in (gate_cache or {}).items() if k != "bootstrap"}
+    limit = minimum or {"min_trades": 0, "min_sessions": 0}
+    span = max(WINDOWS)
+    starts = {w: sessions[-w] if len(sessions) >= w else sessions[0] for w in WINDOWS}
+
+    def run(rows: list[dict], cf_rows: list[dict], since: str | None = None) -> dict:
+        return rr.build(rows, cf_rows, rr.daily_regime, cache, limit, since=since)
+
+    reports = {w: run(trades, cf if w == span else [], starts[w]) for w in WINDOWS}
+    new_sessions = [s for s in sessions if previous and s > previous]
+    since_prev = run(trades, [], new_sessions[0]) if new_sessions else None
+    real = run([t for t in trades if t.get("layer") == "REAL_OPTION"], [])
+    current = {w: _families(reports[w], rr.CURRENT) for w in WINDOWS}
+    old = _families(reports[span], rr.OLD)
+    prev = _families(since_prev, rr.CURRENT)
+    reals = _families(real, rr.CURRENT, (REAL_OPTION,))
+    families = {}
+    for key in sorted(set().union(*current.values(), old, prev, reals)):
+        kept, before = _figure(current[span].get(key, []), minimum), _figure(old.get(key, []), minimum)
+        kept_n = (kept or {}).get("trades", 0)
+        loss_filter = None
+        if before and before["trades"] > kept_n:
+            held = before["trades"] - kept_n
+            kept_sum = ((kept or {}).get("expectancy_rs") or 0) * kept_n
+            loss_filter = {"sessions": span, "kept": kept, "old_rule": before, "filtered_trades": held,
+                           "filtered_expectancy_rs": (round((before["expectancy_rs"] * before["trades"] - kept_sum) / held, 4)
+                                                      if before["expectancy_rs"] is not None else None)}
+        families["|".join(key)] = {
+            **{f"last_{w}": _figure(current[w].get(key, []), minimum) for w in WINDOWS},
+            "since_previous_run": _figure(prev.get(key, []), minimum) if new_sessions else None,
+            "loss_filter": loss_filter, "real_option": _figure(reals.get(key, []), minimum)}
+    return {"state": "OK", "windows": {str(w): {"sessions": min(w, len(sessions)), "from_session": starts[w],
+                                                  "to_session": sessions[-1]} for w in WINDOWS},
+            "previous_run": {"covered_through": previous, "new_sessions": new_sessions},
+            "minimum": minimum, "families": families,
+            "basis": "The last run's trades of every layer, trade-weighted like the long-run figure, on the newest tested "
+                     "sessions (development and holdout); the loss-filter effect compares the rule in force with the old "
+                     "rule on the same sessions. Replay data, not live results."}
+
+
+def read_recent_inputs(trades_path: Path, rejected_path: Path, previous: str | None) -> tuple[list, list, list]:
+    """(trades, loss-filter counterfactuals, every tested session). Only rows from the oldest window start (or the first
+    session after ``previous``) and real-option rows are parsed: the session is read from the line text first, so the
+    10-year rows are never decoded."""
+    from replay_lab.backtest import regime_report as rr
+    with open(trades_path, encoding="utf-8") as handle:
+        sessions = sorted({m.group(1) for line in handle if (m := _SESSION.search(line))})
+    if not sessions:
+        return [], [], []
+    span = max(WINDOWS)
+    first = min([sessions[-span] if len(sessions) >= span else sessions[0]]
+                + [s for s in sessions if previous and s > previous][:1])
+    trades = []
+    with open(trades_path, encoding="utf-8") as handle:
+        for line in handle:
+            m = _SESSION.search(line)
+            if m and (m.group(1) >= first or '"layer":"REAL_OPTION"' in line):
+                trades.append(json.loads(line))
+    rejected: list[dict] = []
+    if rejected_path.is_file():
+        # 30 Oct 00:50 live: decoding every 10-year loss-filter row pinned decisions at 3.95 of 4 GB; only the window's
+        # rows are decoded now (the session read from the line text first, like the trades above)
+        with open(rejected_path, encoding="utf-8") as handle:
+            for line in handle:
+                if rr.LOSS_FILTER not in line:
+                    continue
+                m = _SESSION.search(line)
+                if m and m.group(1) >= first:
+                    rejected.append(json.loads(line))
+    cf = [c for c in rr.counterfactuals(rejected) if str(c.get("session") or "") >= first]
+    return trades, cf, sessions
+
+
+def previous_covered(reader: Any, latest: dict | None) -> str | None:
+    """``covered_through`` (the gate's one rule) of the COMPLETE run before ``latest``; None when there is none."""
+    from orchestrator.ideas.backtest_gate import covered_through
+    if not latest or not latest.get("started_at") or not hasattr(reader, "connect"):
+        return None
+    with reader.connect() as conn:
+        row = conn.execute("SELECT * FROM runs WHERE status = 'COMPLETE' AND started_at < ? "
+                           "ORDER BY started_at DESC LIMIT 1", (latest["started_at"],)).fetchone()
+    return covered_through(dict(row)) if row else None
+
+
+def _recent_files() -> tuple[Path, Path, dict]:
+    from replay_lab.backtest import data_root, load_config as backtest_config
+    bt = backtest_config()
+    root, data = data_root(bt), bt.get("data") or {}
+    if root is None:
+        raise FileNotFoundError("no replay data root")
+    return (Path(root) / data.get("trades_file", "backtest/trades.jsonl"),
+            Path(root) / data.get("rejected_candidates_file", "backtest/rejected_candidates.jsonl"),
+            bt.get("gate_cache") or {})
+
+
+def attach_recent(summary: dict, reader: Any = None, files: Callable[[], tuple[Path, Path, dict]] | None = None,
+                  minimum: Callable[[], dict | None] | None = None) -> dict:
+    """Adds ``recent`` to the summary and to each family row; any failure is stated, never zero, never raised."""
+    from config_cache import memo_by_stat
+    from replay_lab.backtest import regime_report as rr
+    try:
+        trades_path, rejected_path, gate_cache = (files or _recent_files)()
+        if not trades_path.is_file():
+            raise FileNotFoundError(f"no trades file at {trades_path}")
+        least = (minimum or rr.certification_minimum)()
+        previous = previous_covered(reader, summary.get("run")) if reader is not None else None
+
+        def compute() -> dict:
+            trades, cf, sessions = read_recent_inputs(trades_path, rejected_path, previous)
+            return recent_report(trades, cf, sessions, previous, gate_cache, least)
+
+        recent = memo_by_stat(("t2341_recent", str(trades_path), previous, json.dumps(least, sort_keys=True)),
+                              [trades_path, rejected_path], compute)
+    except Exception as exc:  # noqa: BLE001 - the long-run read stays; the recent rows say why they are missing
+        log.warning("backtest_recent_unreadable error=%s", type(exc).__name__)
+        recent = {"state": "UNAVAILABLE", "reason": f"recent sessions unreadable ({type(exc).__name__})", "families": {}}
+    by_key = recent.get("families") or {}
+    for row in summary.get("families") or []:
+        row["recent"] = by_key.get(f"{row['family']}|{row['side']}")
+    summary["recent"] = {k: v for k, v in recent.items() if k != "families"}
+    return summary
+
+
 def _open_store() -> tuple[Any, str]:
     from replay_lab.backtest import data_root, gate_store, load_config as backtest_config
     bt = backtest_config()
@@ -177,6 +377,17 @@ def build_router() -> APIRouter:
 
     @router.get("/api/orchestrator/backtest/families")
     def backtest_families():   # sync def: threadpool (SQLite reads)
-        return build_summary()
+        opened: list = []
+
+        def store() -> tuple[Any, str]:
+            got = _open_store()
+            opened.append(got[0])
+            return got
+
+        summary = build_summary(store)
+        # T-2341: the recent windows come with this page read only (never with the submit check's build_summary)
+        if summary.get("state") not in ("OK", "OLDER_VERSION"):
+            return summary
+        return attach_recent(summary, opened[0] if opened else None)
 
     return router

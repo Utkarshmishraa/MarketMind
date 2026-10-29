@@ -522,6 +522,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/replay_lab/tools/option_bar_shadow.py, imports: orchestrator, reason: "option bar shadow: builds 5m from stream 1m with the ONE resampler and compares with the ONE bar comparison of decisions' bar path (orchestrator.bar_source.resample / price_diff)", ticket: T-2204}
     - {path: mia/replay_lab/tools/promote.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/replay_gate.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/tools/strategy_research_study.py, imports: orchestrator, reason: *JO, ticket: T-2350}
     - {path: mia/replay_lab/tools/reverse_engineer.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/scoreboard.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/stop_slippage_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}

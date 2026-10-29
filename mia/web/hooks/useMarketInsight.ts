@@ -64,7 +64,10 @@ export const INSIGHT_QUERIES = {
   // page no longer reads market/indices (index prices live in the Market panel; Index move reads the shell's one copy)
   // or fyers/status (shown nowhere since T-1141). The 135 KB OI read and the ATM ±2 read poll every 15 s, the same
   // cadence as the shell's index poll in session (was 5 s: three reads of each in the first 10 s, 692 KB measured 22 Oct).
-  oi: (s: string) => insightQuery('oi/analytics', {symbol: sym(s)}, () => insightApi.oiAnalytics(s), {intervalMs: OPTIONS_POLL_MS, keep: keepList('strike_comparison')}),
+  // T-2322: the Desk's option line and the Dashboard's all-indices card read the same key; a page may switch it off or poll
+  // it slower (the Dashboard: once a minute for four indices)
+  oi: (s: string, {enabled = true, intervalMs = OPTIONS_POLL_MS}: {enabled?: boolean; intervalMs?: number} = {}) =>
+    insightQuery('oi/analytics', {symbol: sym(s)}, () => insightApi.oiAnalytics(s), {enabled, intervalMs, keep: keepList('strike_comparison')}),
   atm: () => insightQuery('signals/atm-signals', {}, () => insightApi.atmSignals(), {intervalMs: OPTIONS_POLL_MS, keep: keepList('data')}),
   // T-1283 (live 24 Oct: the 42 KB chain, smart money and the rule decision read twice in the first 10 s at the 5 s
   // default): the cards' reads follow the OI read's cadence, as T-1402 set it for OI and ATM ±2

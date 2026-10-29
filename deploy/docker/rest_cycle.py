@@ -10,6 +10,13 @@ host does it:
   log says why and the stack stays up), it starts ``scripts\\mm.ps1 rest <session>`` once for that session (never inside the change
   freeze, never during a deploy, never for a session the owner already started the machine for, ops.conf
   CHAIN_REST_ENABLED=0 turns it off);
+* T-2344 (owner 29 Oct 2026: "why we need to run collector post 4PM after market?"): the collector rests earlier, on
+  its own. ``collector_rest_step`` (the watchdog, every minute) starts ``scripts\\mm.ps1 rest-collector <session>``
+  once, on a verified trading day after its close (today's session only, never inside the change freeze), when the
+  collector's own end of day is done (the spool day's ``.compacted`` marker) and every job of the chain that reads its
+  data (config/batches.yaml ``collector: true``) is SUCCESS for the session. Only the collector's project stops
+  (Run-Docker.ps1 -Action feed-down, the command ``down`` runs first); the app stack still rests after the whole chain;
+  the morning start brings both projects up again;
 * ``rest`` writes the resting marker (the watchdog then stays quiet instead of reporting a stack it knows is down),
   stops the production stack (Run-Docker.ps1 -Action down: containers stop, volumes and images stay) and the local AI
   (Ollama on Windows; the AIAD container goes with the stack);
@@ -25,6 +32,7 @@ one session schedule (mia/market_schedule.py through scripts/mm_policy.py): a no
 rests by itself on it.
 
     python deploy/docker/rest_cycle.py rest [--session YYYY-MM-DD]
+    python deploy/docker/rest_cycle.py rest-collector [YYYY-MM-DD]
     python deploy/docker/rest_cycle.py start [--no-wait] [--login-wait-minutes N]
 """
 from __future__ import annotations
@@ -52,6 +60,10 @@ RESTING_FILE, AWAKE_FILE, REST_LOG = "resting", "awake", "rest-log.jsonl"
 JOBS_CONTAINER = f"{PROJECT}-jobs"
 SERVICES = json.loads((ROOT / "deploy" / "docker" / "services.json").read_text(encoding="utf-8"))["services"]
 TIER1 = tuple(s["name"] for s in SERVICES if s["tier"] == 1)
+FEED = frozenset(s["name"] for s in SERVICES if s.get("project") == "feed")   # T-2123: the collector's own project
+BATCHES = ROOT / "mia" / "config" / "batches.yaml"
+COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
+SPOOL_DIR, COMPACTED_MARKER = "spool", ".compacted"   # signal_engine.spool day_dir / COMPACTED_MARKER (test-checked)
 ORCH = f"{WEB}/mia-backend/orchestrator"
 KITE_LOGIN_PAGE = f"{WEB}/system#kite"
 OLLAMA_URL = "http://127.0.0.1:11434"
@@ -83,6 +95,37 @@ def summary_path(compose: Path = ROOT / "deploy" / "docker" / "compose.yaml") ->
     if not found:
         raise ValueError("compose.yaml has no x-batch-state-file anchor")
     return found.group(1).rsplit("/", 1)[0] + "/chain/latest.json"
+
+
+def state_path(compose: Path = COMPOSE) -> str:
+    """The scheduler state (per job and session: status) inside the jobs container: the compose anchor x-batch-state-file."""
+    found = re.search(r"^x-batch-state-file:\s*&batch-state-file\s+(\S+)", compose.read_text(encoding="utf-8"), re.M)
+    if not found:
+        raise ValueError("compose.yaml has no x-batch-state-file anchor")
+    return found.group(1)
+
+
+def compacted_marker_path(day: str, compose: Path = COMPOSE) -> str:
+    """T-2344: the collector's end-of-day mark inside the jobs container: <MIA_SIGNAL_DATA_DIR>/spool/<day>/.compacted
+    (the jobs service mounts the collector's data volume at the same path; signal_engine.service end_session writes it
+    once the day's tick tape is compacted and verified)."""
+    found = re.search(r"^\s+MIA_SIGNAL_DATA_DIR:\s*(\S+)", compose.read_text(encoding="utf-8"), re.M)
+    if not found:
+        raise ValueError("compose.yaml sets no MIA_SIGNAL_DATA_DIR for the jobs service")
+    return f"{found.group(1).rstrip('/')}/{SPOOL_DIR}/{day}/{COMPACTED_MARKER}"
+
+
+def collector_jobs(path: Path = BATCHES) -> tuple[str, ...]:
+    """T-2344: the jobs flagged ``collector: true`` in config/batches.yaml (standard library only: the host has no
+    YAML parser; tests compare it with batch_scheduler.jobs.parse_config)."""
+    names, current = [], None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        found = re.match(r"^\s*-\s+name:\s*(\S+)", line)
+        if found:
+            current = found.group(1)
+        elif current and re.match(r"^\s+collector:\s*true\b", line):
+            names.append(current)
+    return tuple(names)
 
 
 def conf_flag(conf: dict, key: str, default: bool) -> bool:
@@ -225,6 +268,111 @@ def rest_step(state: dict, new_state: dict, conf: dict, now: float, *, dry_run: 
     return decision
 
 
+def collector_rest_decision(jobs_state: dict | None, compacted: bool | None, *, session: date | None, today: date,
+                            collector_rested: str | None, rested: str | None, awake: str | None, enabled: bool,
+                            freeze_held: bool, maintenance: bool, jobs: tuple[str, ...]) -> dict:
+    """Pure (T-2344): may the host stop the collector now, before the rest of the chain ends?
+    ``jobs_state``: the scheduler state's ``jobs`` ({job: {session: {status}}}); ``compacted``: the collector's
+    end-of-day mark of the session exists (None = could not be read). {"action": "rest-collector"|"none", ...}."""
+    def no(why: str) -> dict:
+        return {"action": "none", "reason": why, "session": session.isoformat() if session else None}
+    if not enabled:
+        return no("automatic rest is off (deploy/ops.conf CHAIN_REST_ENABLED=0)")
+    if session is None:
+        return no("no closed trading session (or the session schedule is unreadable)")
+    key = session.isoformat()
+    if session != today:   # only right after today's close: never a morning stop for yesterday's session
+        return no(f"the newest closed session {key} is not today: the collector stays as it is")
+    if collector_rested and collector_rested >= key:
+        return no(f"the collector already rested after its work of {key}")
+    if rested and rested >= key:
+        return no(f"the whole stack rested after the chain of {key}")
+    if awake and awake >= key:
+        return no(f"the owner started the machine after the close of {key} (mm start): it stays up")
+    if freeze_held:
+        return no("inside the change freeze: the collector keeps running")
+    if maintenance:
+        return no("a deploy is running (maintenance flag)")
+    if not jobs:
+        return no("config/batches.yaml flags no collector job: the collector rests with the stack")
+    if jobs_state is None:
+        return no("the scheduler state could not be read: the collector stays up")
+    if compacted is not True:
+        return no(f"the collector's end of day of {key} is not done yet (tick tape not compacted)")
+    waiting = []
+    for name in jobs:
+        status = (((jobs_state.get(name) or {}).get(key)) or {}).get("status")
+        if status != "SUCCESS":
+            waiting.append(f"{name} ({str(status or 'not run').lower()})")
+    if waiting:
+        return no(f"collector jobs of {key} not yet succeeded: {', '.join(waiting)}")
+    return {"action": "rest-collector", "session": key,
+            "reason": f"the collector's work of {key} is done ({', '.join(jobs)} succeeded, tick tape compacted): "
+                      "stopping the collector; the app stack rests after the whole chain"}
+
+
+def read_state_jobs(docker, path: str | None = None) -> dict | None:
+    """The scheduler state's per-job results from the jobs container (read-only `docker exec cat`; no secret in it)."""
+    try:
+        out = docker("exec", JOBS_CONTAINER, "cat", path or state_path(), timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    try:
+        body = json.loads(out.stdout)
+    except ValueError:
+        return None
+    jobs = body.get("jobs") if isinstance(body, dict) else None
+    return jobs if isinstance(jobs, dict) else None
+
+
+def read_compacted(docker, day: str) -> bool | None:
+    """True when the collector's end-of-day mark of ``day`` exists (read-only `docker exec test -f`)."""
+    try:
+        out = docker("exec", JOBS_CONTAINER, "test", "-f", compacted_marker_path(day), timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out.returncode == 0
+
+
+def collector_rest_step(state: dict, new_state: dict, conf: dict, now: float, *, dry_run: bool, maintenance: bool,
+                        freeze_held: bool, schedule, docker, launch, state_dir: Path = STATE_DIR,
+                        jobs: tuple[str, ...] | None = None) -> dict:
+    """The watchdog's part (every run, after ``rest_step``): start ``mm rest-collector <session>`` once when the
+    collector's own after-close work is done. Cheap checks first; the container is read only when a rest could follow.
+    The session is recorded in the watchdog state before the launch, so it starts at most once."""
+    rest = dict(new_state.get("rest") or state.get("rest") or {})
+    when = datetime.fromtimestamp(now, timezone.utc)
+    session = newest_closed_session(when, schedule)
+    ms = POLICY.market_schedule()
+    today = when.astimezone(ms.IST).date() if ms is not None else when.date()
+    awake = (read_marker(state_dir, AWAKE_FILE) or {}).get("session")
+    jobs = collector_jobs() if jobs is None else jobs
+    args = dict(session=session, today=today, collector_rested=rest.get("collector_rested_session"),
+                rested=rest.get("rested_session"), awake=awake, enabled=conf_flag(conf, "CHAIN_REST_ENABLED", True),
+                freeze_held=freeze_held, maintenance=maintenance, jobs=jobs)
+    assumed_done = {j: {session.isoformat(): {"status": "SUCCESS"}} for j in jobs} if session else {}
+    pre = collector_rest_decision(assumed_done, True, **args)
+    if pre["action"] != "rest-collector":
+        new_state["rest"] = rest
+        return pre
+    decision = collector_rest_decision(read_state_jobs(docker), read_compacted(docker, session.isoformat()), **args)
+    if decision["action"] == "rest-collector" and not dry_run:
+        rest["collector_rested_session"] = decision["session"]
+        new_state["rest"] = rest
+        launch(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "mm.ps1"),
+                "rest-collector", decision["session"]])
+        decision["result"] = "collector rest started"
+        return decision
+    if decision["action"] != "rest-collector" and not dry_run and rest.get("collector_blocked") != decision["reason"]:
+        rest["collector_blocked"] = decision["reason"]   # one rest-log line per new reason, not one per minute
+        log_row(state_dir, {"at": when.isoformat(), "event": "collector_rest_held", "session": decision["session"],
+                            "reason": decision["reason"]})
+    new_state["rest"] = rest
+    return decision
+
+
 def start_decision(now: datetime, *, window: dict | None, rested: str | None, stack_up: bool, maintenance: bool,
                    attempts: list[float]) -> dict:
     """Pure (T-2099, owner 29 Oct 2026: "start AUTOMATICALLY in the morning; the owner's only step is the Kite login"):
@@ -263,15 +411,18 @@ def start_decision(now: datetime, *, window: dict | None, rested: str | None, st
 
 
 def start_step(state: dict, new_state: dict, now: float, *, window: dict | None, rested: str | None,
-               rows: list[dict], maintenance: bool, dry_run: bool, launch, state_dir: Path = STATE_DIR) -> dict:
+               rows: list[dict], maintenance: bool, dry_run: bool, launch, state_dir: Path = STATE_DIR,
+               collector_rested: str | None = None) -> dict:
     """The watchdog's part of the morning start (every run, also while resting). Idempotent: one start per attempt
     slot, recorded in the watchdog state before the launch; one rest-log line per start and per failed attempt.
     Returns the decision plus ``actions``: a failed attempt reports each missing tier-1 service as a container incident
     (the T-2126 service-down alert)."""
     up = {r.get("service") for r in rows if r.get("status") == "running" and r.get("health") in ("healthy", None, "")}
-    missing = [s for s in TIER1 if s not in up]
-    mine = dict(state.get("start") or {})
     day = (window or {}).get("day")
+    # T-2344: a collector that rested after today's own work is down on purpose until the next morning start
+    resting_feed = FEED if collector_rested and day and collector_rested >= day else frozenset()
+    missing = [s for s in TIER1 if s not in up and s not in resting_feed]
+    mine = dict(state.get("start") or {})
     if mine.get("day") != day:
         mine = {"day": day, "attempts": []}
     attempts = [float(t) for t in mine.get("attempts") or []]
@@ -388,6 +539,26 @@ def do_rest(host, session: str, *, state_dir: Path = STATE_DIR, freeze_held: boo
     row["nightly"] = "full suite started (scripts\\mm.ps1 nightly)"
     log_row(state_dir, row)
     host.say(f"stack stopped; local AI: {'; '.join(stopped)}; nightly full suite started. Morning: scripts\\mm.ps1 start")
+    return 0
+
+
+def do_collector_rest(host, session: str, *, state_dir: Path = STATE_DIR, freeze_held: bool) -> int:
+    """T-2344: stop only the collector's project once its after-close work is done (the app stack keeps running and
+    rests after the whole chain; the morning start brings both up). Run-Docker refuses it in the freeze as well."""
+    if freeze_held:
+        host.say("refused: the collector is never stopped inside the change freeze (market hours)")
+        return 2
+    host.say(f"the collector's after-close work of {session} is done: stopping its project {FEED_PROJECT} "
+             "(the app stack keeps running until the chain ends)")
+    code, out = host.run(run_docker("feed-down"))
+    row = {"at": host.now().isoformat(), "event": "collector_rest", "session": session, "docker_down_exit": code}
+    if code != 0:
+        row["detail"] = out.strip().splitlines()[-1][:200] if out.strip() else ""
+        log_row(state_dir, row)
+        host.say(f"collector stop FAILED (Run-Docker exit {code})")
+        return 1
+    log_row(state_dir, row)
+    host.say("collector stopped. Morning: scripts\\mm.ps1 start (starts both projects)")
     return 0
 
 
@@ -518,6 +689,8 @@ def main(argv: list[str] | None = None) -> int:   # pragma: no cover - CLI wirin
     sub = ap.add_subparsers(dest="command", required=True)
     r = sub.add_parser("rest")
     r.add_argument("session", nargs="?")
+    rc = sub.add_parser("rest-collector")
+    rc.add_argument("session", nargs="?")
     s = sub.add_parser("start")
     s.add_argument("--no-wait", action="store_true", help="do not wait for the Kite login")
     s.add_argument("--login-wait-minutes", type=float, default=180)
@@ -530,6 +703,9 @@ def main(argv: list[str] | None = None) -> int:   # pragma: no cover - CLI wirin
     if args.command == "rest":
         session = args.session or (newest.isoformat() if newest else now.date().isoformat())
         return do_rest(Host(), session, freeze_held=held)
+    if args.command == "rest-collector":
+        session = args.session or (newest.isoformat() if newest else now.date().isoformat())
+        return do_collector_rest(Host(), session, freeze_held=held)
     return do_start(Host(), wait_login=not args.no_wait, login_wait_minutes=args.login_wait_minutes,
                     session=newest.isoformat() if newest else None)
 
