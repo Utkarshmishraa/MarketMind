@@ -2,7 +2,7 @@
 // Why: on 24 Oct the smoke measured first content only (Options frame 0.2 s while its data took 6 s), over-budget lines
 // were warnings, and nothing measured the live app between deploys. Old behaviour these tests fail on: no settled time
 // over data reads, no per-read figures, no probe files, and a read 3x over budget passed the deploy.
-// Run in WSL: NODE_PATH=/opt/marketmind/mia/web/node_modules node --test tests/e2e/perf-probe.test.cjs
+// Run in WSL: node --test tests/e2e/perf-probe.test.cjs   (node_modules: nm_for, or NODE_PATH from the gate)
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const fs = require('node:fs');
@@ -13,6 +13,9 @@ const {EventEmitter} = require('node:events');
 const {execFile} = require('node:child_process');
 const ROOT = path.join(__dirname, '..', '..');
 const SMOKE = path.join(ROOT, 'scripts', 'post-deploy-smoke.cjs');
+// T-2290: Playwright from the install matching mia/web/package-lock.json (scripts/nm-cache.sh nm_for), never a shared folder
+const NODE_MODULES = process.env.NODE_PATH || require('node:child_process').execFileSync('bash',
+  ['-c', '. "$0/scripts/nm-cache.sh" && nm_for "$0/mia/web"', ROOT], {encoding: 'utf8'}).trim();
 const smoke = require(SMOKE);
 const {trackQuiet} = require(path.join(ROOT, 'scripts', 'page-timing.cjs'));
 const REAL = JSON.parse(fs.readFileSync(path.join(ROOT, 'mia', 'config', 'ui', 'perf-budget.json'), 'utf8'));
@@ -147,7 +150,7 @@ function fakeApp() {
 }
 
 function run(args) {
-  const env = {...process.env, NODE_PATH: process.env.NODE_PATH || '/opt/marketmind/mia/web/node_modules'};
+  const env = {...process.env, NODE_PATH: NODE_MODULES};
   return new Promise(resolve => {
     execFile(process.execPath, [SMOKE, ...args], {env, timeout: 90000},
       (err, stdout, stderr) => resolve({code: err ? err.code : 0, stdout: stdout + stderr}));

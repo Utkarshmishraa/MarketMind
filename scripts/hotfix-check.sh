@@ -14,7 +14,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"; SHA_IN="${1:?usage: hotfix-check.sh <sha> <service>}"; SERVICE="${2:?service}"
 export PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/dev/shm
 MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
-CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/web/node_modules}"
+CLIENT_NM="${CLIENT_NM:-}"   # T-2290: an override only; nm_for resolves the lock's install
 # T-1253: 4 low-priority processes on a machine with 16+ CPUs (the reduced gate took 140 + 184 s on 2), else 2
 JOBS="${HOTFIX_JOBS:-$( [ "$(nproc 2>/dev/null || echo 2)" -ge 16 ] && echo 4 || echo 2)}"
 G=(git -c safe.directory='*' -C "$REPO")
@@ -87,7 +87,7 @@ for f in "${JSC[@]}"; do (node --check "$S/$f") >/dev/null 2>&1 && say "[PASS] n
 link_modules() { mkdir -p "$2"; for e in "$1"/* "$1"/.bin; do [ -e "$2/$(basename "$e")" ] || ln -sn "$e" "$2/$(basename "$e")"; done; }
 if [ "${#VIT[@]}" -gt 0 ]; then
   [ -f "$S/scripts/nm-cache.sh" ] && { . "$S/scripts/nm-cache.sh"; CLIENT_NM="$(nm_for "$S/mia/web" "$CLIENT_NM")"; }
-  link_modules "$CLIENT_NM" "$S/mia/web/node_modules"
+  [ -n "$CLIENT_NM" ] && link_modules "$CLIENT_NM" "$S/mia/web/node_modules"
 fi
 # T-2123: no Playwright and no next build in the release path (the deploy builds the image before it replaces anything;
 # the nightly full suite runs the specs); VITEST ALL = no unit test reaches a changed file, so every vitest file runs

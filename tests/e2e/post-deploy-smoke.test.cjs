@@ -2,7 +2,7 @@
 // requests with the last good run. Old smoke: 5xx and net::ERR_FAILED were console warnings only, so a deploy with a
 // broken API passed (a mocked /monitor?view=alerts answering 503 every time gave [PASS]).
 // The end-to-end cases run the real smoke script (Playwright) against a fake app on a local port. Run in WSL:
-//   NODE_PATH=/opt/marketmind/mia/web/node_modules node --test tests/e2e/post-deploy-smoke*.test.cjs
+//   node --test tests/e2e/post-deploy-smoke*.test.cjs   (node_modules: nm_for, or NODE_PATH from the gate)
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const fs = require('node:fs');
@@ -12,6 +12,9 @@ const http = require('node:http');
 const {execFile} = require('node:child_process');
 const ROOT = path.join(__dirname, '..', '..');
 const SMOKE = path.join(ROOT, 'scripts', 'post-deploy-smoke.cjs');
+// T-2290: Playwright from the install matching mia/web/package-lock.json (scripts/nm-cache.sh nm_for), never a shared folder
+const NODE_MODULES = process.env.NODE_PATH || require('node:child_process').execFileSync('bash',
+  ['-c', '. "$0/scripts/nm-cache.sh" && nm_for "$0/mia/web"', ROOT], {encoding: 'utf8'}).trim();
 const smoke = require(SMOKE);
 
 // --- the page check without a browser --------------------------------------------------------------------------
@@ -124,7 +127,7 @@ function fakeApp(monitor) {
 }
 
 function runSmoke(base, out, extra = [], pages = '/dashboard') {
-  const env = {...process.env, NODE_PATH: process.env.NODE_PATH || '/opt/marketmind/mia/web/node_modules'};
+  const env = {...process.env, NODE_PATH: NODE_MODULES};
   return new Promise(resolve => {
     execFile(process.execPath, [SMOKE, '--base', base, '--pages', pages, '--stamp', 'none', '--out', out, ...extra], {env, timeout: 90000},
       (err, stdout, stderr) => resolve({code: err ? err.code : 0, stdout: stdout + stderr}));

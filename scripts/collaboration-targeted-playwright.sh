@@ -13,8 +13,7 @@ done
 
 source "$(dirname "$0")/nm-cache.sh"
 source "$(dirname "$0")/e2e-orchestrator-stub.sh"
-CLIENT_NM="$(nm_for "$C" /opt/marketmind/mia/web/node_modules)"
-CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/web/node_modules}"
+CLIENT_NM="$(nm_for "$C" "${CLIENT_NM:-}")"
 
 link_modules() {
   mkdir -p "$2"
