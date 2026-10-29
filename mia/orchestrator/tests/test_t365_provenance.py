@@ -126,8 +126,7 @@ def test_the_registry_row_records_the_callers_clock(tmp_path):
     keeps simulated time), and the wall clock in UTC only when none is given."""
     cfg = tmp_path / "config"
     cfg.mkdir()
-    (cfg / "risk.yaml").write_text("max_loss: 1000
-", encoding="utf-8")
+    (cfg / "risk.yaml").write_text("max_loss: 1000\n", encoding="utf-8")
     effective = provenance.effective_config(cfg, environ={})
     simulated = datetime(2026, 10, 5, 4, 0, tzinfo=timezone.utc)
     conn = sqlite3.connect(":memory:")
@@ -147,7 +146,7 @@ def test_the_tracker_reads_no_decisions_code():
     from pathlib import Path
     text = (Path(provenance.__file__).resolve().parents[1] / "trade_tracker" / "personal_trades.py").read_text(
         encoding="utf-8")
-    assert not re.search(r"^\s*(from|import)\s+orchestrator", text, re.M)
+    assert not re.search(r"^\s*(from|import)\s+orchestrator\b", text, re.M)
     assert "from market_observability.provenance import stamp" in text
 
 
