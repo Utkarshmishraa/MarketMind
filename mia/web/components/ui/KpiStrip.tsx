@@ -8,6 +8,7 @@
 import {memo, useEffect, useRef, useState, type ReactNode, type RefObject} from 'react';
 import {sameData} from '@/lib/ui-core/same-data.js';
 import {LAYOUT} from '@/lib/ui-layout.js';
+import {phoneMediaQuery} from '@/lib/ui-core/breakpoint.js';
 import {ageOf as ageOfJs} from '@/lib/ui-core/age.js';
 import {changeTone, kpiState as kpiStateJs} from '@/lib/ui-core/kpi-state.js';
 import {useDrawer} from './Drawer';
@@ -169,7 +170,7 @@ function useVisibleCount(ref: RefObject<HTMLDivElement | null>, n: number) {
     if (!el) return undefined;
     const read = () => {
       const cols = parseInt(getComputedStyle(el).getPropertyValue('--kpis'), 10);
-      const phone = window.matchMedia(`(max-width: ${LAYOUT.bp.phone.maxWidth}px)`).matches;
+      const phone = window.matchMedia(phoneMediaQuery(LAYOUT)).matches;
       setCount(!phone && Number.isFinite(cols) && cols > 0 ? Math.min(cols, n) : n);
     };
     read();

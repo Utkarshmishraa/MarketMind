@@ -82,7 +82,7 @@ test('T-1402 Dashboard before the open: the Morning brief is a card (DASH-05)', 
   await expect(page.locator('[data-card="brief"]')).toBeVisible();
 });
 
-test('T-1926 Dashboard at 360x780: KPI labels stay whole and the scrollable strip signals more tiles', async ({page}) => {
+test('T-1926 / T-2173 Dashboard at 360x780: KPI labels stay whole and the strip wraps, no sideways scroll', async ({page}) => {
   await openDashboard(page, {w: 360, h: 780});
   const strip = page.locator('.ui-kpis');
   const state = await strip.evaluate(el => {
@@ -92,14 +92,11 @@ test('T-1926 Dashboard at 360x780: KPI labels stay whole and the scrollable stri
       cut: labels.filter(label => label.scrollWidth > label.clientWidth + 1 || label.scrollHeight > label.clientHeight + 1)
         .map(label => label.textContent),
       scrollable: el.scrollWidth > el.clientWidth + 1,
-      swipeHint: document.querySelector('[data-testid="dashboard-kpi-swipe-hint"]')?.textContent?.trim() || '',
     };
   });
   expect(state.count).toBe(6);
   expect(state.cut, 'every KPI label is shown in full').toEqual([]);
-  expect(state.scrollable, 'the phone KPI strip can reach every tile').toBe(true);
-  await expect(page.getByTestId('dashboard-kpi-swipe-hint')).toBeVisible();
-  expect(state.swipeHint).toBe('Swipe for more →');
+  expect(state.scrollable, 'T-2173: the phone KPI strip wraps instead of scrolling sideways').toBe(false);
 });
 
 test('T-1402 Dashboard: no layout shift on load and across three polls (CLS 0; was 0.32)', async ({page}) => {

@@ -201,18 +201,23 @@
   :where(a[href], button, [role='button']):where(.ui-chip, [data-chip], .ui-badge) { min-height: 24px !important; min-width: 24px !important; }
 }
 
-/* ---- phone (layout.json bp.phone.maxWidth = 779): KPIs scroll sideways, cards stack at their natural height ---- */
+/* ---- phone (layout.json bp.phone.maxWidth = 779): KPIs wrap into rows, cards stack at their natural height ---- */
 @media (max-width: 779px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   /* the rows keep their natural height: stretched auto rows grew the KPI strip while the cards loaded (T-452 CLS 0.13) */
   /* T-1727 (T-1481): the page grows down (overflow-y visible) but clips sideways: the closed drawer waits off screen to the
      right (translateX), and clip (not hidden) is no scroll container, so a focus move never pans the page. One rule for every
      template page (the four page-level copies in Dashboard / Trades / Holdings / News are deleted). */
   .ui-page { height: auto; overflow: visible; overflow-x: clip; grid-template-rows: auto auto; align-content: start; }
-  .ui-kpis { grid-template-columns: none; grid-template-rows: max-content; grid-auto-flow: column; grid-auto-columns: var(--kpi-w); grid-auto-rows: max-content; height: auto; overflow-x: auto; overflow-y: visible; }
+  /* T-2173 (live 29 Oct, phones 384 / 698 px and 800 x 384: the sideways KPI strip scrolled with a scrollbar on every page):
+     the KPIs wrap into rows of tiles no narrower than --kpi-w (layout.json bp.phone.kpiWidth; 2 a row at 384 px), never
+     a sideways scroll */
+  .ui-kpis { grid-template-columns: repeat(auto-fit, minmax(min(var(--kpi-w), 100%), 1fr)); grid-template-rows: none; grid-auto-flow: row;
+    grid-auto-rows: max-content; height: auto; overflow: visible; }
   .ui-kpi { height: auto; min-height: max-content; grid-template-rows: max-content max-content; align-content: start; }
   .ui-kpi-l1, .ui-kpi-l2 { white-space: normal; }
   .ui-kpi-l1 { flex-wrap: wrap; }
   .ui-kpi-l2 { height: auto; min-height: 26px; overflow: visible; }
+  .ui-kpi-change { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
   .ui-kpi-label, .ui-kpi-age { overflow: visible; text-overflow: clip; }
   /* Page modules can set their own rows; the shared mobile rule wins so every KPI has room for wrapped copy. */
   .ui-page .ui-kpis .ui-kpi { height: auto; min-height: calc(var(--kpi-h) + 48px); grid-template-rows: auto auto; }
