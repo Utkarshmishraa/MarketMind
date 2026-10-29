@@ -1,6 +1,8 @@
 """T-659 (10 Oct 2026): the gate/precheck test a commit's OWN dependencies when its package-lock differs from the
 deployed one (T-648 added @axe-core/playwright; the linked deployed node_modules lacked it, so every client e2e spec
-aborted). nm_for (scripts/nm-cache.sh) returns the deployed folder for an unchanged lock, else a cached `npm ci`."""
+aborted). nm_for (scripts/nm-cache.sh) returns the deployed folder when its INSTALLED packages match the lock (T-2135,
+scripts/nm-check.cjs: xlsx 0.18.5 installed, 0.20.3 locked), else a cached `npm ci`."""
+import json
 import os
 import shutil
 import subprocess
@@ -10,20 +12,37 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 HELPER = ROOT / "scripts" / "nm-cache.sh"
+CHECK = ROOT / "scripts" / "nm-check.cjs"
+NODE = shutil.which("node") or ("/opt/node/bin/node" if Path("/opt/node/bin/node").exists() else None)
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None or os.name == "nt", reason="needs POSIX bash")
+needs_node = pytest.mark.skipif(NODE is None, reason="needs node")
 
 
-def setup(tmp_path, same_lock):
+def lock(**pkgs):
+    return json.dumps({"lockfileVersion": 3, "packages": {"": {"name": "client"},
+                       **{f"node_modules/{n}": v if isinstance(v, dict) else {"version": v} for n, v in pkgs.items()}}})
+
+
+def install(nm, name, version):
+    (nm / name).mkdir(parents=True, exist_ok=True)
+    (nm / name / "package.json").write_text(json.dumps({"name": name, "version": version}))
+
+
+def setup(tmp_path, app_lock, deployed_xlsx="0.20.3"):
     deploy = tmp_path / "deploy" / "client"; (deploy / "node_modules" / ".bin").mkdir(parents=True)
-    (deploy / "package-lock.json").write_text('{"lock": 1}')
+    (deploy / "package-lock.json").write_text(app_lock)            # T-2135: an identical lock beside stale modules
+    install(deploy / "node_modules", "xlsx", deployed_xlsx)
     app = tmp_path / "work" / "client"; app.mkdir(parents=True)
     (app / "package.json").write_text("{}")
-    (app / "package-lock.json").write_text('{"lock": 1}' if same_lock else '{"lock": 2, "axe": true}')
+    (app / "package-lock.json").write_text(app_lock)
     stub = tmp_path / "bin"; stub.mkdir()
-    (stub / "npm").write_text("#!/bin/sh\nmkdir -p node_modules/.bin && touch node_modules/.bin/vitest && chmod +x node_modules/.bin/vitest\necho ci >> \"$NPM_CALLS\"\n")
+    (stub / "npm").write_text("#!/bin/sh
+mkdir -p node_modules/.bin && touch node_modules/.bin/vitest && chmod +x node_modules/.bin/vitest
+echo ci >> \"$NPM_CALLS\"
+")
     (stub / "npm").chmod(0o755)
-    env = {**os.environ, "PATH": f"{stub}:{os.environ['PATH']}", "NM_CACHE_ROOT": str(tmp_path / "cache"),
-           "NPM_CALLS": str(tmp_path / "calls")}
+    path = f"{stub}:{Path(NODE).parent}:{os.environ['PATH']}" if NODE else f"{stub}:{os.environ['PATH']}"
+    env = {**os.environ, "PATH": path, "NM_CACHE_ROOT": str(tmp_path / "cache"), "NPM_CALLS": str(tmp_path / "calls")}
     return app, deploy / "node_modules", env
 
 
@@ -33,20 +52,58 @@ def nm_for(app, deployed, env):
     return out.stdout.strip()
 
 
-def test_unchanged_lock_uses_the_deployed_modules(tmp_path):
-    app, deployed, env = setup(tmp_path, same_lock=True)
+@needs_node
+def test_matching_installed_modules_use_the_deployed_folder(tmp_path):
+    app, deployed, env = setup(tmp_path, lock(xlsx="0.20.3"))
     assert nm_for(app, deployed, env) == str(deployed)
     assert not (tmp_path / "calls").exists()
 
 
+@needs_node
+def test_stale_installed_version_gets_a_clean_install_although_the_locks_are_identical(tmp_path):
+    app, deployed, env = setup(tmp_path, lock(xlsx="0.20.3"), deployed_xlsx="0.18.5")
+    assert nm_for(app, deployed, env).startswith(str(tmp_path / "cache"))
+    assert (tmp_path / "calls").read_text().count("ci") == 1
+
+
+@needs_node
 def test_changed_lock_gets_a_cached_clean_install_once(tmp_path):
-    app, deployed, env = setup(tmp_path, same_lock=False)
+    app, deployed, env = setup(tmp_path, lock(xlsx="0.20.3", **{"@axe-core/playwright": "4.13.0"}))
     first = nm_for(app, deployed, env)
     assert first.startswith(str(tmp_path / "cache")) and first.endswith("/node_modules")
     assert Path(first, ".bin", "vitest").exists()
     assert nm_for(app, deployed, env) == first                       # cached: npm ran once
     assert (tmp_path / "calls").read_text().count("ci") == 1
-    assert not any(deployed.iterdir()) or list(deployed.iterdir()) == [deployed / ".bin"]   # deploy untouched
+    assert sorted(p.name for p in deployed.iterdir()) == [".bin", "xlsx"]   # deploy untouched
+
+
+def check(tmp_path, lock_text, nm):
+    (tmp_path / "package-lock.json").write_text(lock_text)
+    return subprocess.run([NODE, str(CHECK), str(tmp_path / "package-lock.json"), str(nm)], capture_output=True, text=True)
+
+
+@needs_node
+def test_nm_check_fails_clearly_on_a_version_that_differs_from_the_lock(tmp_path):
+    nm = tmp_path / "node_modules"; install(nm, "xlsx", "0.18.5"); install(nm, "react", "19.0.0")
+    r = check(tmp_path, lock(xlsx="0.20.3", react="19.0.0"), nm)
+    assert r.returncode == 1
+    assert "[FAIL]" in r.stderr and "xlsx installed 0.18.5, lock 0.20.3" in r.stderr and "react" not in r.stderr
+
+
+@needs_node
+def test_nm_check_passes_matching_nested_and_skips_absent_optional(tmp_path):
+    nm = tmp_path / "node_modules"; install(nm, "xlsx", "0.20.3"); install(nm / "a" / "node_modules", "b", "2.0.0")
+    install(nm, "a", "1.0.0")
+    r = check(tmp_path, lock(xlsx="0.20.3", a="1.0.0", **{"a/node_modules/b": "2.0.0",
+                                                          "fsevents": {"version": "2.3.3", "optional": True}}), nm)
+    assert r.returncode == 0, r.stderr
+    r = check(tmp_path, lock(xlsx="0.20.3", missing="1.0.0"), nm)
+    assert r.returncode == 1 and "missing installed MISSING, lock 1.0.0" in r.stderr
+
+
+@needs_node
+def test_nm_check_refuses_a_lock_without_packages(tmp_path):
+    assert check(tmp_path, '{"lockfileVersion": 1}', tmp_path).returncode == 2
 
 
 def test_gate_and_precheck_use_the_helper():

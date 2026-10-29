@@ -61,6 +61,7 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 | 20 | `test_t229_dashboard` LF-endings test fails only in a Linux copy made with Windows `git archive` | Windows git writes CRLF for `text=auto` files in an archive (e.g. `mia/web/lib/desk-logic/desk-model.js`) | make copies with `git -c core.eol=lf archive <sha>`; the gate's own copy (collaboration-wsl-check) is not affected |
 | 12 | An agent says "No python on Windows" and edits by hand instead of running `scripts/tasks.py` or a test | `python3` on Windows is the Microsoft Store alias stub (`WindowsApps\python3.exe`), which runs nothing | on Windows always call `python` (Python 3.10, `C:\Users\utkar\AppData\Local\Programs\Python\Python310`) or `.venv-win\Scripts\python.exe`; never `python3`. Tests still run in WSL (`/opt/marketmind/mia/.venv/bin/python`) |
 | 11 | A good deploy reports exit code 127 in Git Bash (255 / -1 in PowerShell) when Run-Docker.ps1 is called as `powershell.exe -Command "& ...; exit $LASTEXITCODE"` | not a missing command: `& docker ... \| Select-Object -First 1` cuts the pipe, so PowerShell 5.1 sets `$LASTEXITCODE = -1`, and the wrapper exits with it | Run-Docker.ps1 takes `@(& docker ...)[0]` and ends with `exit 0`; `mm.ps1` runs it with `-File` and was never affected; guard `tests/ops/test_t1468_native_exit_code.py` |
+| 21 | Vitest `portfolio-xlsx.test.jsx` fails "expected 0.18.5 to match /^0\.20\./" outside any change (29 Oct, T-2135) | the shared WSL `/opt/marketmind/mia/web/node_modules` (a 15 Oct install, no provisioning script) has xlsx 0.18.5; the lock pins the SheetJS 0.20.3 tarball from cdn.sheetjs.com. Linking it by hand skips the lock check | never link `/opt/marketmind/mia/web/node_modules` by hand: `nm_for` (`scripts/nm-cache.sh`) checks the installed versions against the commit's lock (`node scripts/nm-check.cjs <lock> <node_modules>`, `[FAIL]` names each differing package) and otherwise uses a cached `npm ci` of the lock; one Vitest file runs through `scripts/collaboration-targeted.sh` |
 
 ## Which shell runs what
 
@@ -189,8 +190,9 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/
   checkout of that commit. Do not export `GIT_DIR` / `GIT_WORK_TREE` into tests or rewrite the native pointer.
 - **One client unit-test file (Vitest), without the 20-minute precheck:** in a script file, copy the client to
   `/dev/shm` without its Windows `node_modules` (`tar -C /mnt/d/MarketMind/mia/web --exclude=./node_modules
-  --exclude=./.next -cf - . | tar -C /dev/shm/vt -xf -`), link `/opt/marketmind/mia/web/node_modules`
-  into it, then `./node_modules/.bin/vitest run tests/<file>.test.js` and delete the copy.
+  --exclude=./.next -cf - . | tar -C /dev/shm/vt -xf -`), then `PATH=/opt/node/bin:$PATH bash
+  /mnt/d/MarketMind/scripts/collaboration-targeted.sh /dev/shm/vt tests/<file>.test.js` (it links node_modules that
+  match the lock, known problem 21) and delete the copy.
 - **T-1434 Backtest sample wording (verified 23 Oct; WSL, isolated Linux source copy, `mia/web`):**
   `./node_modules/.bin/vitest run tests/t1403-page-screens.test.js --maxWorkers=2 --minWorkers=1`.
   The old `vitest run components/backtesting` filter selects no tests. For the mocked browser checks, from the
