@@ -21,7 +21,7 @@ from orchestrator.forecast import ForecastEngine
 from orchestrator.indicators import compute_snapshot
 from orchestrator.instruments import get_contract_facts, get_registry
 from orchestrator.levels import LevelTracker
-from orchestrator.regime import classify_regime
+from orchestrator.ideas.regime import classify_regime
 from orchestrator.risk import RiskContext, RiskEngine
 from orchestrator.session import MarketSessionEngine
 from orchestrator.storage import Repository, utc_iso
@@ -185,6 +185,7 @@ async def run_analysis(
     provider_agreement: bool,
     provider_manager: Any | None = None,
     source_state: dict[str, Any] | None = None,
+    day_risk: Any | None = None,
 ) -> dict[str, Any]:
     """Fetch 5m candles and run the full indicator→regime→direction→forecast→risk chain.
 
@@ -487,7 +488,9 @@ async def run_analysis(
         option_target_1=None,
     )
     # T-362 / D-006: the Tracker day state now feeds only the ADVISORY risk_today meter (no entry is blocked on it).
-    risk_engine.sync_daily_state(await _tracker_day_state(settings.trade_tracker_url) if settings.trade_tracker_url else None)
+    # T-2144: the meter is ideas.risk_gate.DayRiskMeter (None in tests that do not read the meter).
+    if day_risk is not None:
+        day_risk.sync_daily_state(await _tracker_day_state(settings.trade_tracker_url) if settings.trade_tracker_url else None)
     risk_result = risk_engine.evaluate(risk_ctx)
     context = broader_context(closed, now)
     context["15m"]["regime"] = higher_tf_regime

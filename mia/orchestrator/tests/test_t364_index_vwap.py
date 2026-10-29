@@ -11,7 +11,7 @@ from orchestrator.ideas import staged
 from orchestrator.ideas.equity import DailyContext
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.series import IST, Bar
-from orchestrator.regime import RegimeEvidence
+from orchestrator.ideas.regime import RegimeEvidence
 
 STAGED = dict(load_params()["staged"])
 D = datetime(2026, 10, 1, 9, 15, tzinfo=IST)

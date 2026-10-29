@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, model_validator
 import market_schedule
 from orchestrator.candles import Candle
 from orchestrator.indicators import compute_snapshot
-from orchestrator.regime import classify_regime
+from orchestrator.ideas.regime import classify_regime
 
 from orchestrator.clock import IST
 

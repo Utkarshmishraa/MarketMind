@@ -16,16 +16,18 @@ judged at the APPROVAL time (`context["now"]`, I-004), contract expiry sanity, r
 """
 from __future__ import annotations
 
+import math
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
+from typing import Any
 
 import yaml
 
 from config_cache import load_yaml, parse_yaml
 from orchestrator import reward_risk
 from orchestrator.ideas.series import IST
-from orchestrator.risk import _RISK_CONFIG as RISK_CONFIG  # one path for the RiskEngine and the idea gate
 from orchestrator import clock as clk
 
 LABELS = {"risk_reward": "Reward : risk", "last_entry_time": "Last entry time",
@@ -41,6 +43,114 @@ REMOVED_CHECKS = frozenset({"per_trade_risk", "daily_loss_remaining", "trades_pe
 # A FAIL of these can never be approved, with or without an override reason (exchange rule / the card is void).
 DEFAULT_NON_OVERRIDABLE = ("fo_ban", "quote_vs_levels", "expiry", "market_session")
 IDEAS_CONFIG = Path(__file__).resolve().parents[2] / "config" / "ideas.yaml"
+# T-2144: the one path of risk.yaml (the idea gate, picks and the NIFTY RiskEngine all read it from here).
+RISK_CONFIG = Path(__file__).resolve().parents[2] / "config" / "risk.yaml"
+
+
+@dataclass
+class DailyStats:
+    date: str
+    trades_taken: int = 0
+    consecutive_losses: int = 0
+    daily_loss_points: float = 0.0
+    daily_loss_rupees: float = 0.0
+    last_stop_at: datetime | None = None
+    last_trade_at: datetime | None = None
+
+
+class DayRiskMeter:
+    """The ADVISORY day meter of GET /api/orchestrator/status `risk_today` (T-340 polish; T-2144 moved it here from
+    the old NIFTY RiskEngine). It holds the Trade Tracker's account-wide day state and never blocks an entry
+    (T-362 / D-006: personal limits are advisory)."""
+
+    def __init__(self) -> None:
+        self._stats = DailyStats(date=self._today())
+        # Until the first successful sync_daily_state the meter reads unavailable (T-362: not a gate).
+        self._day_state_unavailable = True
+        # T-220: True only when the Tracker's day state carried daily_loss_rupees; otherwise the loss is unknown.
+        self._daily_rupees_reported = False
+
+    @staticmethod
+    def _today() -> str:
+        return clk.now(IST).strftime("%Y-%m-%d")
+
+    def _reset_if_new_day(self) -> None:
+        today = self._today()
+        if self._stats.date != today:
+            self._stats = DailyStats(date=today)
+
+    def sync_daily_state(self, state: dict[str, Any] | None) -> None:
+        """Replace today's counters with the Trade Tracker's account-wide day state (T-020 part 2). None = the Tracker
+        could not be read: the meter then reads unavailable (never a clean day)."""
+        self._reset_if_new_day()
+        # Codex re-review of T-020: anything but a JSON object (list, string, number) is unavailable, not a crash.
+        if not isinstance(state, dict) or state.get("trade_date") != self._stats.date:
+            self._day_state_unavailable = True
+            self._daily_rupees_reported = False
+            return
+        def stamp(value):
+            return datetime.fromisoformat(value) if value else None
+        def count(value):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError("count must be a non-negative integer")
+            return value
+        try:
+            trades, losses = count(state["trades_taken"]), count(state["consecutive_losses"])
+            loss = state["daily_loss_premium_points"]
+            rupees = state.get("daily_loss_rupees", 0.0)
+            for value in (loss, rupees):
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+                    raise ValueError("daily loss must be a finite non-negative number")
+            last_stop, last_trade = stamp(state.get("last_stop_at")), stamp(state.get("last_trade_at"))
+            if any(t is not None and t.tzinfo is None for t in (last_stop, last_trade)):
+                raise ValueError("timestamps need a timezone")
+        except (KeyError, TypeError, ValueError):
+            self._day_state_unavailable = True
+            self._daily_rupees_reported = False
+            return
+        self._stats.trades_taken, self._stats.consecutive_losses = trades, losses
+        self._stats.daily_loss_points = float(loss)   # option premium points (the Tracker records premiums)
+        self._stats.daily_loss_rupees = float(rupees)
+        self._stats.last_stop_at, self._stats.last_trade_at = last_stop, last_trade
+        self._daily_rupees_reported = "daily_loss_rupees" in state
+        self._day_state_unavailable = False
+
+    def daily_stats(self) -> DailyStats:
+        self._reset_if_new_day()
+        return self._stats
+
+    def risk_today(self, daily_budget_rupees: float | None = None) -> dict[str, Any]:
+        """Read-only snapshot for the top-bar meter (no decision). T-400: there is no rupee ceiling; the meter's scale
+        is the computed daily budget when the caller passes it, else null (the status strip reads GET
+        /api/orchestrator/risk-day). The trades guardrail is ADVISORY (D-006). `available` is False until the Trade
+        Tracker's day state was read (never shows a clean day as fact)."""
+        stats = self.daily_stats()
+        from orchestrator import guardrails
+        guard = guardrails.load()
+        on = guard.get("enabled") is True
+        def limit(key):
+            value = guard.get(key) if on else None
+            return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
+        max_trades = limit("trades_per_day")
+        budget = daily_budget_rupees if isinstance(daily_budget_rupees, (int, float)) and not isinstance(
+            daily_budget_rupees, bool) and daily_budget_rupees > 0 else None
+        available = not self._day_state_unavailable
+        used = float(stats.daily_loss_rupees) if available and self._daily_rupees_reported else None
+        trades = int(stats.trades_taken) if available else None
+        pct = lambda a, b: round(100.0 * a / b, 1) if a is not None and b else None
+        return {
+            "available": available,
+            "date": stats.date,
+            "daily_loss_rupees": used,
+            "daily_budget_rupees": budget,
+            "daily_loss_pct": pct(used, budget),
+            "trades_taken": trades,
+            "max_trades_per_day": int(max_trades) if max_trades is not None else None,
+            "enforcement": "ADVISORY",
+            "guardrails_enabled": on,
+        }
+
+
 
 
 def load_config(path: Path | None = None) -> tuple[dict, str | None]:

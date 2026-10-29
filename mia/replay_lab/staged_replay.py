@@ -115,13 +115,13 @@ def run(sessions: list[date], symbols: list[str], params: dict, options: OptionM
 
 
 def intraday_regimes(sessions: list[date], warmup: int = 260) -> dict[str, list[tuple[datetime, str]]]:
-    """T-1354 replay: the live regime classifier (orchestrator.regime.classify_regime on orchestrator.indicators
+    """T-1354 replay: the live regime classifier (orchestrator.ideas.regime.classify_regime on orchestrator.indicators
     compute_snapshot of NIFTY 5-minute candles, as the live pass) at every completed 5-minute bar of ``sessions``,
     from the cached NIFTY 1-minute bars. {session: [(bar close time, MarketRegime value)]}. Breadth is not recorded
     in the cache, so it is INSUFFICIENT here (the live snapshot also used breadth): a REPLAY approximation."""
     from orchestrator.candles import Candle
     from orchestrator.indicators import compute_snapshot
-    from orchestrator.regime import classify_regime
+    from orchestrator.ideas.regime import classify_regime
     buckets: dict[datetime, list[Bar]] = {}
     for bar in underlying_minutes("NIFTY 50"):
         local = bar.ts.astimezone(IST)

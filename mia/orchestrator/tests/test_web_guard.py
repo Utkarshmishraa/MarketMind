@@ -21,7 +21,7 @@ def test_rule():
 def test_orchestrator_refuses_cross_site_posts(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(api, "load_settings", lambda: make_settings(tmp_path / "o.sqlite3", insight=False))
     with TestClient(api.create_app()) as client:
-        evil = client.post("/api/orchestrator/refresh", headers={"Origin": "https://evil.example"})
+        evil = client.post("/api/orchestrator/ban-list", json={"symbols": ["X"]}, headers={"Origin": "https://evil.example"})
         form = client.post("/api/orchestrator/ban-list", data={"symbols": "X"}, headers={"Sec-Fetch-Site": "cross-site"})
         read = client.get("/health", headers={"Origin": "https://evil.example"})
     assert evil.status_code == 403 and form.status_code == 403 and read.status_code == 200
