@@ -62,6 +62,17 @@ class Provenance(BaseModel):
     verified: Literal[False] = False                         # source count is not fact verification
 
 
+class SymbolEvidence(BaseModel):
+    """T-1882: why a story carries a stock tag. `name` is the company name or alias found as a whole phrase, `where`
+    the field it was found in; `confidence` is about the TAG only (high: named in the headline, medium: only in the
+    article's own lede), never about the market or a trade."""
+    model_config = ConfigDict(extra="forbid")
+    symbol: str
+    name: str
+    where: Literal["headline", "summary"]
+    confidence: Literal["high", "medium"]
+
+
 class AiSummary(BaseModel):
     """T-2151: a story's AI summary, written after the close by the news_summaries job from the story's own title and
     source text only. Always labelled with the provider and model that wrote it; a reading aid, never a trade signal.
@@ -87,6 +98,7 @@ class NewsEvidence(BaseModel):
     last_seen_at: str
     region: str = "GLOBAL"
     symbols: list[str] = Field(default_factory=list)
+    symbol_evidence: list[SymbolEvidence] = Field(default_factory=list)   # T-1882: one row per tag in `symbols`
     summary: str = ""
     provenance: Provenance = Field(default_factory=Provenance)
     macro_factors: list[str] = Field(default_factory=list)

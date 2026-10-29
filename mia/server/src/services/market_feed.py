@@ -567,6 +567,12 @@ def _infer_market_cap_bucket(region: str, tickers: list[str], body: str) -> str:
     return "LARGE"
 
 
+# T-1882: a short company name followed by one of these words names a different company ("SBI Securities" is a broker,
+# not SBIN). The same words as AIAD's collector._OTHER_ENTITY (pinned by tagger_cases_v1.json).
+_OTHER_ENTITY = re.compile(r"\s+(securities|life|cards?|mutual funds?|mf|amc|general insurance|capital|power|"
+                           r"infrastructure|infra|home finance|asset management|caps|foundation|funds?)(?![a-z0-9])")
+
+
 def _infer_tickers(body: str) -> list[str]:
     """NSE symbols named in a story, in the order they appear: the same rule as AIAD's collector._infer_tickers (both
     pinned by aiad/tests/fixtures/news/tagger_cases_v1.json). Aliases such as "LT" and asset names such as "gold" must
@@ -580,6 +586,8 @@ def _infer_tickers(body: str) -> list[str]:
             if any(m.start() < end and start < m.end() for start, end in taken):
                 continue
             taken.append((m.start(), m.end()))
+            if _OTHER_ENTITY.match(n, m.end()):
+                continue
             found.append((m.start(), ticker))
     return list(dict.fromkeys(t for _, t in sorted(found)))[:8]
 
