@@ -521,17 +521,21 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             raise HTTPException(404, "Idea not found")
         return found
 
-    async def idea_bars(idea: dict, mode: str, use_contract: bool, timeframe: str,
-                        since: datetime | None = None) -> tuple[list[Bar], int, str]:
-        """Bars for the idea's own instrument from Kite (live ideas only; T-1851 retired the replay store)."""
+    async def idea_token(idea: dict, use_contract: bool) -> int:
         contract = idea.get("contract") or {}
-        minutes = {"5m": 5, "15m": 15, "60m": 60, "day": 375}[timeframe]
         token = contract.get("instrument_token") if use_contract else None
         if token is None:
             tokens, _ = await service.catalogue()
             token = tokens.get(idea["symbol"])
         if token is None:
             raise HTTPException(503, "Instrument token unavailable")
+        return int(token)
+
+    async def idea_bars(idea: dict, mode: str, use_contract: bool, timeframe: str,
+                        since: datetime | None = None) -> tuple[list[Bar], int, str]:
+        """Bars for the idea's own instrument from Kite (live ideas only; T-1851 retired the replay store)."""
+        minutes = {"5m": 5, "15m": 15, "60m": 60, "day": 375}[timeframe]
+        token = await idea_token(idea, use_contract)
         now = datetime.now(timezone.utc)
         start = since if since is not None else now - timedelta(days=365 if timeframe == "day" else 20)
         bars = await service._history(int(token), timeframe, start, now)
@@ -543,6 +547,12 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     # bar it was computed on (bars only change when a new bar closes); an idea closed on an earlier day is final.
     review_memo: dict[tuple, dict] = {}
     REVIEW_MEMO_MAX = 128
+    # T-2267 (live 29 Oct in session: review p50 2.3 s, its one history read queued on the shared 2/s history limiter
+    # behind the ideas passes): the review first takes the bars the ideas passes already hold for that instrument
+    # (BarCache.held: the same series, the same bar path), so a cached review makes no Kite call and the one queue
+    # stays the only way to Kite. Up to this many newest closed bars may still be missing (shown as "bars as of HH:MM");
+    # more than that, or nothing cached, reads history once as before. Display-only performance knob (UNCALIBRATED).
+    REVIEW_CACHE_MAX_LAG_BARS = 2
 
     def review_key(idea: dict, minutes: int, now: datetime) -> tuple:
         events = idea.get("events") or []
@@ -578,10 +588,27 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     since = datetime.fromisoformat(idea["entry_at"]) - timedelta(minutes=minutes)
                 except (KeyError, TypeError, ValueError):
                     since = None
-                bars, bar_minutes, _ = await idea_bars(idea, mode, option, "5m" if option else "15m", since)
-                steps.lap("bars")
+                interval = "5m" if option else "15m"
+                held = (service.cache.held(await idea_token(idea, option), interval, since, clk.now())
+                        if since is not None else None)
+                if held is not None and held[2] <= REVIEW_CACHE_MAX_LAG_BARS:
+                    bars, as_of, missing = held
+                    bar_minutes = minutes
+                    steps.lap("cached_bars")
+                else:
+                    bars, bar_minutes, _ = await idea_bars(idea, mode, option, interval, since)
+                    as_of, missing = None, 0
+                    steps.lap("bars")
                 built = review_idea(idea, bars, bar_minutes)
                 built["mode"] = mode.upper()
+                if missing:
+                    # honest data: the newest closed bar(s) are not in the pass's cache yet; never kept in the memo,
+                    # so the next read takes them once the pass has them
+                    stamp = clk.ist_hhmm(as_of)
+                    built["bars_as_of"] = stamp
+                    built["flags"] = [*built.get("flags", []), f"Bars as of {stamp} IST: the {missing} newest "
+                                      f"closed bar{'s are' if missing > 1 else ' is'} not in yet."]
+                    return built
                 if len(review_memo) >= REVIEW_MEMO_MAX:
                     review_memo.pop(next(iter(review_memo)))
                 review_memo[key] = dict(built)
