@@ -482,38 +482,38 @@ export function KiteHoldingsTable({rows = [], showRupees = false, checkedAt = nu
   const mappedRows = mapKiteHoldings(rows).valued;
   return (
     <div className={styles.kiteCards} data-testid="kite-holding-tiles">
-        <table aria-label="Kite holdings from Kite" data-testid="kite-holdings-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+        <table aria-label="Kite holdings from Kite" data-testid="kite-holdings-table">
           <thead><tr>
-            <th scope="col" style={{ textAlign: 'left', padding: 9 }}>INSTRUMENT</th>
-            <th scope="col" style={{ textAlign: 'right', padding: 9 }}>QTY</th>
-            {showRupees && <th scope="col" style={{ textAlign: 'right', padding: 9 }}>AVG COST</th>}
-            {showRupees && <th scope="col" style={{ textAlign: 'right', padding: 9 }}>LTP</th>}
-            <th scope="col" style={{ textAlign: 'right', padding: 9 }}>DAY CHG%</th>
-            {showRupees && <th scope="col" style={{ textAlign: 'right', padding: 9 }}>P&amp;L</th>}
+            <th scope="col">INSTRUMENT</th>
+            <th scope="col">QTY</th>
+            {showRupees && <th scope="col">AVG COST</th>}
+            {showRupees && <th scope="col">LTP</th>}
+            <th scope="col">DAY CHG%</th>
+            {showRupees && <th scope="col">P&amp;L</th>}
           </tr></thead>
           <tbody>{mappedRows.map((row, i) => <tr data-testid="kite-holding-tile" key={`${row.symbol || row.tradingsymbol || 'holding'}-${i}`}>
-            <td style={{ textAlign: 'left', padding: 9 }}>
+            <td>
               <ContractLink contract={{symbol: row.symbol || row.tradingsymbol, exchange: row.exchange || 'NSE', kind: 'EQUITY'}} data-testid="holding-quick-view">{row.symbol || row.tradingsymbol || 'Symbol not known'}</ContractLink>
               {showRupees && <small data-testid="kite-market-value" style={{ display: 'block', color: 'var(--muted)' }}>
                 Market value {holdingRupees(row.marketValue)}
               </small>}
             </td>
-            <td style={{ textAlign: 'right', padding: 9 }}>
+            <td data-label="QTY">
               {row.sharesText}
               {row.t1Visible && <small style={{ display: 'block', color: 'var(--muted)' }}>T1 {holdingNumber(row.t1Quantity)}</small>}
               {row.pledgedVisible && <small style={{ display: 'block', color: 'var(--muted)' }}>pledged {holdingNumber(row.pledgedQuantity)}</small>}
             </td>
-            {showRupees && <td style={{ textAlign: 'right', padding: 9 }}>{holdingRupees(row.avgPrice)}</td>}
-            {showRupees && <td style={{ textAlign: 'right', padding: 9 }}>{holdingRupees(row.ltp)}<QuoteAge
+            {showRupees && <td data-label="AVG COST">{holdingRupees(row.avgPrice)}</td>}
+            {showRupees && <td data-label="LTP">{holdingRupees(row.ltp)}<QuoteAge
               at={row.priceAt || row.price_at || row.priceAsOf || row.price_as_of} checkedAt={checkedAt}
               basis={row.priceBasis || row.price_basis} asOf={row.priceAsOf || row.price_as_of} /></td>}
-            <td data-dir={row.dayDirection} style={{ textAlign: 'right', padding: 9 }}>
+            <td data-label="DAY CHG%" data-dir={row.dayDirection}>
               {row.dayChangeText}
               {row.dayChange !== null && <span className={styles.pnlTrack} role="img" aria-label={row.dayChangeAccessible}>
                 <i data-dir={row.dayDirection} style={{width: `${row.dayChangeBar}%`}} />
               </span>}
             </td>
-            {showRupees && <td data-dir={row.pnlDirection} style={{ textAlign: 'right', padding: 9 }}>
+            {showRupees && <td data-label="P&L" data-dir={row.pnlDirection}>
               {row.pnl == null ? '—' : fmtRupees(row.pnl)}
             </td>}
           </tr>)}</tbody>

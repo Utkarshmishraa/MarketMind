@@ -132,7 +132,7 @@ test('T-1398 with a list column the grid uses the list column count and the list
   expect(Math.abs(list!.width - LAYOUT.bp['1366'].list)).toBeLessThanOrEqual(1);
 });
 
-test('T-1398 phone: KPIs scroll sideways at the phone width, cards stack', async ({page}) => {
+test('T-1398 / T-2173 phone: KPIs wrap into rows (no sideways scroll), cards stack', async ({page}) => {
   await open(page, LAYOUT.viewports.phone.w, LAYOUT.viewports.phone.h);
   const f = await page.evaluate(() => {
     const strip = document.querySelector('.ui-kpis') as HTMLElement;
@@ -140,8 +140,8 @@ test('T-1398 phone: KPIs scroll sideways at the phone width, cards stack', async
     return {scrolls: strip.scrollWidth > strip.clientWidth, kpiW: k.getBoundingClientRect().width,
       cols: document.querySelector<HTMLElement>('.ui-grid')!.dataset.gridCols, all: strip.querySelectorAll('.ui-kpi:not([data-kpi-hidden])').length};
   });
-  expect(f.scrolls).toBe(true);
-  expect(Math.abs(f.kpiW - LAYOUT.bp.phone.kpiWidth)).toBeLessThanOrEqual(1);
-  expect(f.all, 'the phone shows every KPI in the sideways row').toBe(6);
+  expect(f.scrolls, 'T-2173: the KPI strip never scrolls sideways').toBe(false);
+  expect(f.kpiW).toBeGreaterThanOrEqual(LAYOUT.bp.phone.kpiWidth - 1);   // auto-fit tiles no narrower than the layout width
+  expect(f.all, 'the phone shows every KPI').toBe(6);
   expect(f.cols, 'cards stack in one column').toBe('1');
 });

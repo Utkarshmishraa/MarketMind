@@ -435,17 +435,9 @@ describe('teaching and phone', () => {
     expect(html).toMatch(/aria-label="Dashboard sections"/);
     expect(text(html)).toMatch(/Indices Movers Desk/);
   });
-  it('T-2169 phone: the KPI swipe hint is its own line after the section tabs, never placed over a tab', () => {
+  it('T-2173 phone: no swipe hint (the KPI tiles wrap, nothing scrolls sideways)', () => {
     const html = renderToStaticMarkup(<DashboardView view={buildView(inputs(ist(D, '11:00:00')))} ui={ui} set={set} universe={universe} now={ist(D, '11:00:00')} />);
-    const tabsEnd = html.indexOf('</nav>', html.indexOf('aria-label="Dashboard sections"'));
-    const hint = html.indexOf('data-testid="dashboard-kpi-swipe-hint"');
-    expect(tabsEnd).toBeGreaterThan(0);
-    expect(hint).toBeGreaterThan(tabsEnd);   // after the tabs (not inside them) ...
-    expect(hint).toBeLessThan(html.indexOf('ui-kpis'));   // ... and directly above the KPI strip it explains
-    const here = path.dirname(fileURLToPath(import.meta.url));
-    const css = readFileSync(path.resolve(here, '../components/dashboard/Dashboard.module.css'), 'utf8');
-    const hintRule = css.match(/\.scope \.phoneKpiHint\s*\{([^}]*)\}/)[1];
-    expect(hintRule).not.toMatch(/position:\s*absolute|\btop:|\bright:/);   // in the flow: it cannot cover the Desk tab
+    expect(html).not.toMatch(/dashboard-kpi-swipe-hint|Swipe for more/);
   });
   it('uses NSE index names', () => {
     expect(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'].map(s => indexName({ symbol: s })))

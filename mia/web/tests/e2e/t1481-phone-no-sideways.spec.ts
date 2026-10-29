@@ -7,8 +7,8 @@ import LAYOUT from '../../lib/ui-layout.js';
 // T-1481 (design review 23 Oct, A8 / ticket 7): at phone width the Dashboard, Trades and News screens scrolled sideways
 // inside the page (screen container 380 px wide holding 722-771 px of content; the KPI strip pushed it wider). A trader
 // on a phone must never pan sideways to read a page: the document and every box in the page fit the viewport, and the
-// only things that may scroll sideways are the KPI strip (it scrolls on its own, inside the viewport width) and a data
-// table's own scroll box (T-1081). SIMULATED data, fixed clock, at the phone and laptop sizes.
+// only thing that may scroll sideways is a data
+// table's own scroll box (T-1081; T-2173: the KPI strip wraps into rows). SIMULATED data, fixed clock, at the phone and laptop sizes.
 const MINE = ['Dashboard', 'Trades › Today', 'Trades › History', 'Holdings', 'News › India', 'News › World'];
 const VIEWS = PAGES.filter(p => MINE.includes(p.name));
 
@@ -18,10 +18,10 @@ type Problem = string;
 async function sideways(page: Page): Promise<{doc: number; vw: number; problems: Problem[]}> {
   return page.evaluate(() => {
     const vw = innerWidth;
-    // the KPI strip, and a data table's own scroll box (T-1081), may scroll sideways
+    // only a data table's own scroll box (T-1081) may scroll sideways; T-2173: the KPI strip wraps, it no longer pans
     const root = document.querySelector('[data-shell="app"] .app-content') || document.body;
     const pageLevel = (b: Element) => b === root || b.matches('main, .ui-page, .ui-content, .ui-main, .ui-grid, .app-content');
-    const scroller = (el: Element) => el.matches('.ui-kpis') || (!pageLevel(el) && /(auto|scroll)/.test(getComputedStyle(el).overflowX) && !!el.querySelector('table'));
+    const scroller = (el: Element) => (!pageLevel(el) && /(auto|scroll)/.test(getComputedStyle(el).overflowX) && !!el.querySelector('table'));
     const fits = (el: Element) => { const b = el.getBoundingClientRect(); return b.left >= -1 && b.right <= vw + 1; };
     const name = (el: Element) => `${el.tagName.toLowerCase()}${el.getAttribute('data-card') ? `[data-card=${el.getAttribute('data-card')}]` : ''}${el.getAttribute('data-testid') ? `[data-testid=${el.getAttribute('data-testid')}]` : ''}.${String(el.className).slice(0, 50)}${el.closest('[data-card]') ? ` in card ${el.closest('[data-card]')!.getAttribute('data-card')}` : ''} "${(el.textContent || '').trim().slice(0, 30)}"`;
     const problems: string[] = [];
@@ -52,7 +52,7 @@ async function sideways(page: Page): Promise<{doc: number; vw: number; problems:
 
 for (const size of [LAYOUT.viewports.phone, LAYOUT.viewports.laptop]) {
   for (const p of VIEWS) {
-    test(`T-1481 ${p.name} at ${size.w}x${size.h}: never scrolls sideways, only the KPI strip pans inside the screen`, async ({page}) => {
+    test(`T-1481 ${p.name} at ${size.w}x${size.h}: never scrolls sideways; the KPI strip wraps on the screen`, async ({page}) => {
       test.setTimeout(90_000);
       await page.setViewportSize({width: size.w, height: size.h});
       await page.clock.setFixedTime(new Date(p.when));
@@ -62,7 +62,7 @@ for (const size of [LAYOUT.viewports.phone, LAYOUT.viewports.laptop]) {
       const m = await sideways(page);
       expect(m.doc, `${p.name}: the document is no wider than the screen`).toBeLessThanOrEqual(m.vw);
       expect(m.problems, `${p.name}: boxes wider than the screen`).toEqual([]);
-      // the KPI strip stays inside the screen; on the phone it is the one sideways scroller, and it says so by its box
+      // the KPI strip stays inside the screen (T-2173: it wraps into rows on the phone)
       const strip = page.locator('.ui-kpis').first();
       if (await strip.count()) {
         await expectInside(strip, viewport(page), `${p.name}: the KPI strip starts and ends on screen`, 'x');
