@@ -180,6 +180,28 @@ def test_runner_is_low_priority_and_records_evidence():
     assert "DeployWithSmoke $sha $service -HotfixEvidence $evidence" in MM
 
 
+def test_t1253_ops_node_and_vitest_run_in_the_parallel_phase_and_timing_files_stay_serial():
+    """29 Oct: decisions 139 s / trades 121 s: the ops guards (24 s) ran last on their own after the timing files. Now
+    they start with the Python parts (as scripts/impact-gate.sh), and the timing files still run one process each, one
+    after the other, once everything else of the lane has finished. Every plan key is still run."""
+    body = CHECK[CHECK.index("T_PAR=$(date +%s)"):CHECK.index("secs=$(( $(date +%s) - T0 ))")]
+    lines = body.splitlines()
+    barrier = lines.index("wait")   # the one barrier between the parallel phase and the timing files
+    assert lines.count("wait") == 1
+    before, after = "\n".join(lines[:barrier]), "\n".join(lines[barrier + 1:])
+    for job in ('check "pytest $SERVICE part $k"', 'check "ops guards', 'check "desk node tests"',
+                'check "mia-client vitest (all files)"', 'check "mia-client vitest (${#VIT[@]} files)"'):
+        line = next(ln for ln in lines[:barrier] if job in ln)
+        assert line.rstrip().endswith(("&", "& fi")), line   # started in the background, before the barrier
+    assert "node --check" in before
+    timing = [ln for ln in lines[barrier + 1:] if '"${PYTT[@]}"' in ln]
+    assert len(timing) == 1 and '-m pytest "$f"' in timing[0] and not timing[0].rstrip().endswith("&")
+    assert 'check "' not in after.replace(timing[0], "")   # nothing else runs beside the timing files
+    for key in ("PYTEST", "PYTEST_TIMING", "NODE", "JSCHECK", "VITEST", "OPS"):   # no plan key is dropped
+        assert f"$(get {key})" in CHECK
+    assert '"${DUR[@]}"' in before and '"${DUR[@]}"' in after   # the evidence names the slowest tests
+
+
 # ---------------------------------------------------------------- the faster full gate
 def test_gate_speedups_change_only_order_and_slots():
     # one archive of the commit, extracted once (owner 24 Oct 2026: web/ is a hard-link copy of src/)

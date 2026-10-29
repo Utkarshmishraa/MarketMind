@@ -93,10 +93,12 @@ A hotfix (T-1253, rules in `scripts/hotfix_plan.py`, tests in `tests/ops/test_t1
    dependency manifests or locks, schema migrations, `mia/config/` (risk limits, calendars, settings), shared MIA code
    (it is in every Python image), the capture services `live-signals` / `jobs` / `market-data` (T-2105: it runs the
    minute Recorder), a changed source file no test reaches;
-3. passes the reduced gate on a git archive of the exact commit, at nice 15 / ionice idle with 2 processes so the live
-   stack keeps its cores: the service's tests that import or name a changed module, its contract tests and its wall-clock
-   files (one per process), the desk JS node tests, for `web` the vitest files the import graph reaches (every vitest
-   file when none does; no Playwright, no next build: T-2123), and the ops guards (`tests/ops/*guard*`);
+3. passes the reduced gate on a git archive of the exact commit, at nice 15 / ionice idle (HOTFIX_JOBS Python parts: 4
+   on 16+ CPUs, else 2) so the live stack keeps its cores: at once, the service's tests that import or name a changed
+   module and its contract tests, the desk JS node tests, for `web` the vitest files the import graph reaches (every
+   vitest file when none does; no Playwright, no next build: T-2123), and the ops guards (`tests/ops/*guard*`); then its
+   wall-clock files (`pytest.mark.timing`, T-1709), one process each, one after the other, with nothing else running
+   (T-1253: `gate.log` prints the set-up / parallel / timing seconds, `checks.log` each run's slowest tests);
 4. deploys only that service (`Run-Docker.ps1 -Service`), runs the post-deploy check for it, and rolls back by itself
    when the check fails; evidence in `local-data/deploy-smoke/hotfix/` (plan, reduced-gate log, deploy result, one
    `log.tsv` row);
