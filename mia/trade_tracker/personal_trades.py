@@ -1418,19 +1418,33 @@ class PersonalTracker(LivePriceMixin):
                               f"{stop}.{loss} No SL-M on options: exit with a limit order."):
                     pos["events_seen"].append("STOP_HIT")
                 stop_hit = True
-            # STOP_NEAR is about MIA's underlying invalidation and MIA's stop (unchanged by T-2139)
-            elif not stop_hit and near and near.get("touched"):
+            # T-2183 (lead 29 Oct, same rule as T-2139: the warning is about the stop the trader runs): STOP_NEAR
+            # (ACTION) is about the stop IN FORCE and names its source. The underlying invalidation is MIA's level,
+            # so it warns only while MIA's rule stop is the stop in force. With your plan / GTT stop in force, a
+            # touch of MIA's invalidation is the informational MIA_STOP_REACHED notice (no tier, no sound), and
+            # nearing it is no alert at all (nearing your own stop is the alert service's STOP_APPROACHING on the
+            # stop in force, T-2050).
+            elif not stop_hit and yours and near and near.get("touched"):
+                self._emit(conn, pos, MIA_STOP_REACHED, f"INVALIDATION_TOUCH|{near['level']}", ltp, now,
+                           f"{name}: {near['symbol']} {near['spot']:,.2f} touched MIA's underlying invalidation "
+                           f"{near['level']:,.2f} (no {near['timeframe']} bar has closed through it); "
+                           f"{force['label']} {stop} is the stop in force and still holds. Information only: "
+                           f"MIA's level is a reference, not your stop.",
+                           {"stop_source": force["source"], "stop_in_force": stop})
+            elif not stop_hit and not yours and near and near.get("touched"):
                 self._emit(conn, pos, "STOP_NEAR", f"{near['path']}|{near['level']}", ltp, now,
                            f"{name}: {near['symbol']} {near['spot']:,.2f} touched the invalidation "
                            f"{near['level']:,.2f}; no {near['timeframe']} bar has closed through it and the premium "
-                           f"{ltp} is above the stop {mia_stop}. Watch it: a close through is your stop."
-                           f"{self._loss_text(pos, mia_stop) if yours else loss}")
-            elif not stop_hit and near and near.get("near"):
+                           f"{ltp} is {'above' if sign > 0 else 'below'} the stop in force, the MIA rule stop "
+                           f"{stop}. Watch it: a close through is the MIA rule stop.{loss}",
+                           {"stop_source": force["source"] or "MIA_RULE", "stop_in_force": stop})
+            elif not stop_hit and not yours and near and near.get("near"):
                 self._emit(conn, pos, "STOP_NEAR", f"{near['path']}|{near['level']}", ltp, now,
                            f"{name}: {near['symbol']} {near['spot']:,.2f} is {near['distance']:g} pts "
                            f"({near['distance_atr']:.1f} ATR {near['timeframe']}) from the invalidation "
-                           f"{near['level']:,.2f}: one average bar from your stop."
-                           f"{self._loss_text(pos, mia_stop) if yours else loss}")
+                           f"{near['level']:,.2f}: one average bar from the stop in force, the MIA rule stop "
+                           f"{stop}.{loss}",
+                           {"stop_source": force["source"] or "MIA_RULE", "stop_in_force": stop})
             self._save(conn, pos, now)
         trailing = levels.get("trailing") or {}
         if stop_hit or not mia_ok or pos.get("kind") != "OPTION" or pos["side"] != "BUY" \
