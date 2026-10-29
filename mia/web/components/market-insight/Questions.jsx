@@ -6,7 +6,7 @@ import { DrawerLauncher, Facts, Fresh, Info, Pill, Seg, Tag, Term } from './part
 import { TEACH } from './teach';
 import { ladderRows } from './OiLadder';
 import {
-  BUILDUP_GLYPH, BUILDUP_ORDER, BUILDUP_WORD, QUESTIONS, ageText, buildupCounts, cardState, chainLeg, countsWords, liquidity, liquidityChecks, lotsText, pcrWindows,
+  BUILDUP_GLYPH, BUILDUP_ORDER, BUILDUP_WORD, QUESTIONS, ageText, buildupCounts, cardState, chainLeg, indicesWithSourceTime, countsWords, liquidity, liquidityChecks, lotsText, pcrWindows,
   pickerContracts,
 } from './model';
 import { SOURCE_PANELS } from './source-panels';
@@ -536,13 +536,14 @@ export function Q5View({ ctx }) {
   const { data, walls, frozen, symbol } = ctx;
   // T-1402 (T-1394 2.1): the index price, its change, India VIX and the list of all indices are in the Market & status
   // panel only; this answer reads the shell's one copy of /api/market/indices for the day's range, open and breadth.
-  const idx = data.indices?.data || {};
+  const indices = indicesWithSourceTime(data.indices, symbol);   // T-2233: the card states the source time it has
+  const idx = indices?.data || {};
   const row = (idx.indices || []).find(r => r?.symbol === symbol) || null;
   // Live 23 Oct: the "BANKNIFTY today" card drew NIFTY 50 breadth. The index feed has ONE breadth, counted over the NIFTY 50
   // constituents (insight_data/chain.py _build_indices), so it belongs to NIFTY only; another index says it is not served.
   const b = breadthFor(symbol, idx.breadth);
   const noBreadth = symbol === BREADTH_INDEX ? 'breadth not reported' : `${symbol} breadth: not in the index feed (its breadth counts NIFTY 50 stocks only)`;
-  const st = cardState(data.indices, ctx);
+  const st = cardState(indices, ctx);
   const gap = row && isNum(row.open) && isNum(row.previous_close) ? row.open - row.previous_close : null;
   const facts = [
     { label: 'Day range', value: row && isNum(row.low) && isNum(row.high) ? `${Math.round(row.high - row.low)} pts` : DASH, sub: row ? `${price(row.low)} – ${price(row.high)}` : DASH,
@@ -551,7 +552,7 @@ export function Q5View({ ctx }) {
     { label: 'Breadth', value: b ? `${b.advances ?? DASH} / ${b.declines ?? DASH}` : DASH, sub: b ? `up / down${isNum(b.constituents_quoted) ? ` of ${b.constituents_quoted}` : ''}` : symbol === BREADTH_INDEX ? DASH : noBreadth, title: b || symbol === BREADTH_INDEX ? 'NIFTY 50 advances / declines' : noBreadth },
   ];
   return (
-    <View ctx={ctx} glance={<><RangeBar row={row} frozen={frozen.frozen} /><BreadthBar breadth={b} empty={noBreadth} /></>} answer={<AnswerCard id="q5" ctx={ctx} facts={facts} drawers={['indexChart']} query={data.indices}
+    <View ctx={ctx} glance={<><RangeBar row={row} frozen={frozen.frozen} /><BreadthBar breadth={b} empty={noBreadth} /></>} answer={<AnswerCard id="q5" ctx={ctx} facts={facts} drawers={['indexChart']} query={indices}
       extra={<Link className={s.toolBtn} href="/chart">↗ Open in Live chart</Link>} />} side={
       <MiCard name="range" className={s.grow1} title={`${symbol} today`} st={st} data={idx} staleAfter={ctx.staleAfter}
         info={<>Open / high / low today: {row ? `${price(row.open)} / ${price(row.high)} / ${price(row.low)}` : DASH}. Previous session high and low are not available; close: {row ? price(row.previous_close) : DASH} (the index feed supplies the close only). Futures prices and basis are not in this feed. An index has no traded volume, so VWAP does not apply; futures VWAP comes later. Today&apos;s events are listed on the Desk.{walls?.put && walls?.call ? ` Largest OI strikes ${fmtStrike(walls.put.strike)} and ${fmtStrike(walls.call.strike)}.` : ''}</>}>
