@@ -121,6 +121,16 @@ export const LAYOUT = deepFreeze({
     "kpiValueMax": 10,
     "kpiChangeMax": 12
   },
+  "chartFill": {
+    "_about": "T-2205 (owner 29 Oct 09:50: 'on charts page when opening two charts it gets squeezed and doesn't use the full height available in the viewport'): outside the phone window size class (bp.phone) the Charts page's chart area fills the height the page has under the KPI row and the chart toolbar (CSS: the chart grid is a size container, the frame is 100cqh minus belowH); a pair splits that height underlying / contract by split (percent, from the top); a pane never gets shorter than paneMinH and one chart never shorter than singleMinH, so a short window scrolls the page in the shell's one main scroller, never an inner scroll. belowH = px kept under the chart for the readout row and the chart column's padding and border, so the readout stays on the first screen.",
+    "split": {
+      "underlying": 55,
+      "contract": 45
+    },
+    "paneMinH": 320,
+    "singleMinH": 360,
+    "belowH": 56
+  },
   "chartSearch": {
     "_about": "T-2170 (owner 29 Oct: one scroll area per page, the shell's main content container): the Charts page's stock search list never scrolls inside. shown = the matches listed at first (the list is as tall as its rows); step = how many more each 'Show more' press adds; typing narrows the list and starts again at shown.",
     "shown": 8,
