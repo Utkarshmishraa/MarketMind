@@ -11,6 +11,10 @@
 # Evidence: local-data/deploy-smoke/hotfix/<UTC stamp>-<sha8>-<service>/ (plan.txt, changed.txt, gate.log) and one row
 # in local-data/deploy-smoke/hotfix/log.tsv. The full release gate still runs on the same SHA after the change freeze.
 set -u
+# owner 29 Oct 2026 (heat: 98 % memory, 85 C): every gate process runs at nice 10 or lower priority (children inherit)
+if [ "$(nice 2>/dev/null || echo 10)" -lt 10 ] && [ -z "${MM_GATE_NICED:-}" ]; then
+  export MM_GATE_NICED=1; exec nice -n $(( 10 - $(nice) )) bash "$0" "$@"
+fi
 REPO="$(cd "$(dirname "$0")/.." && pwd)"; SHA_IN="${1:?usage: hotfix-check.sh <sha> <service>}"; SERVICE="${2:?service}"
 export PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/dev/shm
 MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"

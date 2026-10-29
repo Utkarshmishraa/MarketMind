@@ -17,6 +17,10 @@
 # leaves a stamp $GATE_CACHE/guards-passed/<key>; the same key again answers from that stamp ("passed before on this
 # tree") without a run. Only a pass writes one, so a failed or never-run tree is always checked.
 set -uo pipefail
+# owner 29 Oct 2026 (heat: 98 % memory, 85 C): every gate process runs at nice 10 or lower priority (children inherit)
+if [ "$(nice 2>/dev/null || echo 10)" -lt 10 ] && [ -z "${MM_GATE_NICED:-}" ]; then
+  export MM_GATE_NICED=1; exec nice -n $(( 10 - $(nice) )) bash "$0" "$@"
+fi
 
 # --tar <archive.tar> [label]: `mm guards` hands an LF git archive made on Windows; it is unpacked into /dev/shm (RAM),
 # checked, and removed again

@@ -13,6 +13,9 @@
 #                                       MemAvailable, at least 1, at most the default (PW_WORKERS or 4)
 #   heavy_gate_jobs <cpu cap>           release gate slots from free memory (GATE_MB_PER_SLOT after GATE_MEM_RESERVE_MB)
 #   heavy_mem_low                       0 while free memory is below GATE_MIN_FREE_MB (the gate starts no new job then)
+#   heavy_cpu_cap <jobs>                min(jobs, available CPUs / 2), at least 1 (owner 29 Oct 2026, heat)
+#   heavy_gate_memory                   "<MemoryHigh MB> <MemoryMax MB>" of the gate's systemd scope, sized from the WSL
+#                                       memory limit (MemTotal): GATE_MEMORY_HIGH / _MAX, at most 3.5 / 4.5 GB below 10 GB
 # CLI (the host watchdog runs it through scripts/wsl-run.sh, which drops the page cache after the run):
 #   bash scripts/heavy-run.sh hold "<reason>"   new heavy runs wait (expires HOLD_MAX_MIN after the last refresh)
 #   bash scripts/heavy-run.sh release           lift the hold
@@ -137,6 +140,37 @@ heavy_gate_jobs() {   # cpu_cap -> release gate slots: (MemAvailable - GATE_MEM_
   [ "$n" -lt 3 ] && n=3
   [ "$n" -gt "$cap" ] && n="$cap"
   echo "$n"
+}
+
+heavy_cpu_cap() {   # jobs -> min(jobs, available CPUs / 2), at least 1. Owner 29 Oct 2026 ("its time for system
+  # performance": the machine ran at 98 % memory and 85 C while a gate and a live backtest rebuild shared it)
+  local n="${1:-1}" half
+  half=$(( ${MM_NPROC:-$(nproc 2>/dev/null || echo 2)} / 2 )); [ "$half" -lt 1 ] && half=1
+  case "$n" in ''|*[!0-9]*) n="$half" ;; esac
+  [ "$n" -gt "$half" ] && n="$half"; [ "$n" -lt 1 ] && n=1
+  echo "$n"
+}
+
+heavy__mb() {   # systemd size (1234, 512M, 5G, 1T) -> MB, or nothing and exit 1
+  case "$1" in
+    *[0-9]T) echo $(( ${1%T} * 1024 * 1024 )) ;; *[0-9]G) echo $(( ${1%G} * 1024 )) ;; *[0-9]M) echo "${1%M}" ;;
+    *[0-9]K) echo $(( ${1%K} / 1024 )) ;; *) case "$1" in ''|*[!0-9]*) return 1 ;; *) echo $(( $1 / 1048576 )) ;; esac ;;
+  esac
+}
+
+# owner 29 Oct 2026: the gate's scope keeps deploy/ops.conf GATE_MEMORY_HIGH / GATE_MEMORY_MAX (5 / 6 GB, fine on the
+# 12 GB WSL), but a WSL below 10 GB caps it at 3.5 / 4.5 GB so the live stack keeps its memory
+HEAVY_SMALL_WSL_MB=10240 HEAVY_SMALL_HIGH_MB=3584 HEAVY_SMALL_MAX_MB=4608
+heavy_gate_memory() {   # -> "<high MB> <max MB>" (exit 1 when ops.conf holds no valid size)
+  local hi max total
+  hi="$(heavy__mb "$(heavy__conf GATE_MEMORY_HIGH 5G)")" && max="$(heavy__mb "$(heavy__conf GATE_MEMORY_MAX 6G)")" || return 1
+  total="$(awk '/^MemTotal:/{print int($2 / 1024)}' "${MM_MEMINFO:-/proc/meminfo}" 2>/dev/null)"
+  if [ -n "$total" ] && [ "$total" -lt "$HEAVY_SMALL_WSL_MB" ]; then
+    [ "$max" -gt "$HEAVY_SMALL_MAX_MB" ] && max="$HEAVY_SMALL_MAX_MB"
+    [ "$hi" -gt "$HEAVY_SMALL_HIGH_MB" ] && hi="$HEAVY_SMALL_HIGH_MB"
+  fi
+  [ "$hi" -gt "$max" ] && hi="$max"
+  echo "$hi $max"
 }
 
 heavy_mem_low() {   # 0 when free WSL memory is below GATE_MIN_FREE_MB (0 = never): the gate then starts no new job

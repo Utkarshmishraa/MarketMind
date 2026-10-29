@@ -20,6 +20,10 @@
 # exit 2 = setup. scripts/run-gate.sh runs it (lock, evidence in local-data/gate-logs/<sha8>, the deploy reads it).
 # In the change freeze it runs at low CPU and I/O priority with few processes (the live stack keeps its cores).
 set -uo pipefail
+# owner 29 Oct 2026 (heat: 98 % memory, 85 C): every gate process runs at nice 10 or lower priority (children inherit)
+if [ "$(nice 2>/dev/null || echo 10)" -lt 10 ] && [ -z "${MM_GATE_NICED:-}" ]; then
+  export MM_GATE_NICED=1; exec nice -n $(( 10 - $(nice) )) bash "$0" "$@"
+fi
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMMIT="${1:-HEAD}"; [ "$#" -gt 0 ] && shift
 BASE_IN=""; CHANGED_IN=""
@@ -62,9 +66,11 @@ if [ "$IN_SESSION" = 1 ]; then
   LOW=(nice -n 15); command -v ionice >/dev/null 2>&1 && LOW+=(ionice -c 3)
   [ -n "$JOBS" ] || JOBS=$( [ "$(nproc 2>/dev/null || echo 2)" -ge 16 ] && echo 4 || echo 2)
 else
-  LOW=(nice -n 5)
+  LOW=()   # already at nice 10 (the top of this script)
   [ -n "$JOBS" ] || JOBS="$(source "$S/scripts/heavy-run.sh" && heavy_gate_jobs $(( $(nproc 2>/dev/null || echo 8) * 3 / 4 )))"
 fi
+# owner 29 Oct 2026 (heat): never more processes than half the CPUs, whatever the setting
+JOBS="$(source "$S/scripts/heavy-run.sh" && heavy_cpu_cap "$JOBS")"
 echo "Change-impact gate for $sha8 against ${BASE:0:8} (what runs live): $(grep -c . "$W/changed.txt") changed file(s), $JOBS processes$([ "$IN_SESSION" = 1 ] && echo ', in the change freeze: low priority')"
 failed=()
 

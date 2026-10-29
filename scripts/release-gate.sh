@@ -75,6 +75,8 @@ if [ -z "${GATE_JOBS:-}" ]; then
   # memory helper; deploy/ops.conf GATE_MB_PER_SLOT / GATE_MEM_RESERVE_MB); never fewer than 3 slots.
   GATE_JOBS="$(source "$REPO/scripts/heavy-run.sh" && heavy_gate_jobs "$GATE_JOBS")"
 fi
+# owner 29 Oct 2026 (heat): never more slots than half the CPUs, whatever the setting
+GATE_JOBS="$(source "$REPO/scripts/heavy-run.sh" && heavy_cpu_cap "$GATE_JOBS")"
 # owner 24 Oct 2026: while the gate runs, no new job starts when free memory is below deploy/ops.conf GATE_MIN_FREE_MB
 # (the running jobs finish first and free it); GATE_MIN_FREE_MB=0 switches it off
 GATE_MIN_FREE_MB="${GATE_MIN_FREE_MB:-$(source "$REPO/scripts/heavy-run.sh" && heavy__conf GATE_MIN_FREE_MB 1024)}"
