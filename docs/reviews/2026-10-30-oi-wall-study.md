@@ -122,6 +122,10 @@ Command (throwaway container, no network, volume and source read-only, `nice -n 
 
     docker run --rm --network none -w /src -e PYTHONPATH=/src -v marketmind-prod-insight-data-state:/data:ro       -v <worktree>/mia:/src:ro marketmind/market-data:prod nice -n 19       python -m replay_lab.tools.oi_wall_study --db /data/snapshots.db --archive /data/archive --format json
 
+The store opened in SQLite `mode=ro` (not the immutable fallback). After the guards asked for the shared read-only
+opener (`replay_lab.selection.news_features.open_read_only`), the script was re-run once more: the result is
+identical to the first run.
+
 ### Coverage (honest)
 
 - **10 sessions**: 15, 16, 19, 21, 22, 23, 26, 27, 28, 29 Oct 2026 (two weeks; 20 Oct has no snapshots).

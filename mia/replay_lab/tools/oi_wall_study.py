@@ -24,11 +24,11 @@ import argparse
 import gzip
 import json
 import random
-import sqlite3
 from pathlib import Path
 
 from market_contracts.kite_names import INDEX_SPOT_NAMES
 from replay_lab.baseline import wilson_interval
+from replay_lab.selection.news_features import open_read_only   # the replay_lab read-only SQLite opener
 
 INDICES = ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY")
 TOUCH_PCT, HOLD_PCT, BREAK_PCT = 0.001, 0.002, 0.001
@@ -60,10 +60,6 @@ def lead_bucket(lead: float | None) -> str:
 
 
 # ── data ────────────────────────────────────────────────────────────────────────────────────────────────────────
-def connect_ro(db: str) -> sqlite3.Connection:
-    return sqlite3.connect(f"file:{Path(db).as_posix()}?mode=ro", uri=True, timeout=30)
-
-
 def sessions(conn) -> list[str]:
     """IST dates with chain snapshots of every index."""
     rows = conn.execute("SELECT substr(captured_at, 1, 10), COUNT(DISTINCT symbol) FROM chain_snapshots "
@@ -290,7 +286,7 @@ def score(events: list[dict]) -> dict:
 
 
 def run(db: str, archive: Path | None) -> dict:
-    conn = connect_ro(db)
+    conn, _mode = open_read_only(Path(db))
     days = sessions(conn)
     skipped = {"no_chain": 0, "not_live": 0, "no_price": 0, "thin_side": 0}
     primary, robust, robust_days, marks = [], [], set(), {}
@@ -304,7 +300,7 @@ def run(db: str, archive: Path | None) -> dict:
             if bars:
                 robust_days.add(day)
                 robust += session_events(day, symbol, books, bars, path, {k: 0 for k in skipped})
-    return {"sessions": days, "usable_marks": marks, "skipped": skipped, "primary": score(primary),
+    return {"sessions": days, "store_open": _mode, "usable_marks": marks, "skipped": skipped, "primary": score(primary),
             "robustness_minute_bars": {"sessions": sorted(robust_days), **(score(robust) if robust else {})}}
 
 
