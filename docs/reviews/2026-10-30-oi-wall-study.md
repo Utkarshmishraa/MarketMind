@@ -222,8 +222,8 @@ Same method, scored only to 15:14 (market_schedule `INDEX.close-1m`; last mark 1
 usable marks; 85 wall touches, 57 resolved at 30 minutes (still below the floor of 100). Pooled 30 minutes: walls held
 **42.1 %** (30.2 to 55.0), placebo **46.6 %** (28.9 to 63.5), difference **-4.4 points** (-29.5 to +27.6); 60
 minutes: 43.5 % vs 55.2 %, -11.7 points (-35.0 to +24.1). The registered and amended windows agree: **NOT SHOWN** in
-both. The minute-bar robustness rows are the same as in the registered window (the archived bars of 15-22 Oct give
-the same events up to 15:14). Main rows (full tables: run the script with `--format md`):
+both. The pooled minute-bar robustness rows are the same as in the registered window (41 touches; 30 min -25.2 points,
+60 min -29.1 points); only the phase split moves (one touch more in the earlier last hour). Main rows (full tables: run the script with `--format md`):
 
 
 **30 minutes**
