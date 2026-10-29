@@ -42,12 +42,14 @@ def test_volume_delta_and_ohlc():
     assert all(b.source == "TICKS" and b.tf == "1m" for b in out)
 
 
-def test_pre_open_volume_is_the_baseline_not_part_of_the_first_bar():
+def test_pre_open_matched_volume_lands_in_the_first_bar():
+    # T-2068: the pre-open tick's (indicative) quantity is not the baseline; the day starts at 0, so the opening
+    # auction's matched quantity in the first continuous tick's day volume is the open bar's (old: 200).
     bb = BarBuilder("X")
     assert bb.on_tick(tk("X", at(9, 8), 100, 5000)) == []
     bb.on_tick(tk("X", at(9, 15, 1), 101, 5200))
     out = bb.flush(at(9, 16, 3))
-    assert [b.v for b in out] == [200]
+    assert [b.v for b in out] == [5200]
     assert bb.out_of_session == 1
 
 

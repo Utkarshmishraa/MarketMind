@@ -7,6 +7,11 @@ Rules (all from the design):
 * 1m volume = delta of the cumulative day volume. A decrease on the first tick of a NEW session day is a reset (the
   new cumulative value is the delta); a decrease mid-session is a feed glitch (E-005): delta 0, the baseline is kept
   (never lowered), counted in ``volume_resets``/``volume_glitches`` and logged, so no day-sized volume spike;
+* T-2068: auction ticks never feed the cumulative baseline. A tick before the continuous open (pre-open call auction)
+  only starts the day at baseline 0, so the opening auction's matched quantity lands in the first continuous bar (as
+  in Kite's minute history); a tick at or after the continuous close (closing auction, post-close) is ignored for
+  volume, so closing-auction quantity is in no continuous bar (Kite's minute history leaves it out too). Rule and
+  sources: the T-2068 comment below;
 * minutes without ticks produce no bar (Kite history omits them too);
 * higher timeframes are aggregated from CLOSED 1m bars only, anchored at 09:15 IST; 60m buckets are
   09:15, 10:15 ... 14:15 and, before 3 Aug 2026, a 15-minute 15:15 bucket (the same as Kite's ``60minute``); every
@@ -94,6 +99,21 @@ def grid_note(day: date) -> Optional[dict]:
 
 
 _emit = emitter(log)
+
+# T-2068 (read 29 Oct 2026; NSE texts from the copies in docs/audit/2026-10/tools/X-data). In the call auctions the
+# exchange disseminates INDICATIVE values, not trades: "Indicative equilibrium price of the security and indicative
+# tradable quantity at that price", and the order-book total buy / sell quantities "as per current practice ... in
+# pre-open session" (NSE/CMTR/73362 sec. 6.1-6.2, https://nsearchives.nseindia.com/content/circulars/CMTR73362.pdf;
+# NSE CAS FAQ Q28, annexure of NSE/CMTR/74466, https://nsearchives.nseindia.com/content/circulars/CMTR74466.zip).
+# Kite's tick volume is "Volume traded for the day" (https://kite.trade/docs/connect/v3/websocket/). So a cumulative
+# value seen inside an auction phase may rise and fall (26 Oct: 543 'volume_glitch' lines in the pre-open; LT
+# 1,112,179 -> 32,017 in the closing auction) and is never a baseline. Attribution, measured on Kite's history
+# (docs/audit/2026-10/X-data-temporal-crossexam.md and W1-E-market-data.md E-003, 14,271 stock symbol-days): the day
+# open equals the first 1m open on every day (the pre-open equilibrium price opens the first continuous bar) and
+# before 3 Aug 2026 the 1m volumes add up to the day volume (median shortfall 0.27%), so the opening auction's matched
+# quantity sits in the first continuous bar; since the closing auction the 1m bars miss its volume (median shortfall
+# 2.26%). The phase times come only from the session schedule. Rule: a pre-open tick starts the day at baseline 0 (its
+# matched quantity lands in the open bar); a tick at or after the continuous close is ignored for volume.
 
 
 def to_ist(dt: datetime) -> datetime:
@@ -228,6 +248,23 @@ class BarBuilder:
         self.no_exchange_ts += 1
         return to_ist(t.ts_recv)
 
+    def _before_open(self, ts: datetime) -> bool:
+        """The tick lies before the day's continuous open (pre-open call auction) by the session schedule."""
+        w = session_window(ts.date(), self.segment)
+        return w is not None and ts.timetz().replace(tzinfo=None) < w[0]
+
+    def _start_day(self, day: date) -> None:
+        """T-2068: a pre-open tick starts ``day`` at cumulative baseline 0 (once per day). The opening auction's
+        matched quantity is in the first continuous tick's day volume, so it lands in the first continuous bar;
+        the auction's indicative quantities never become a baseline and are never read as a feed glitch."""
+        if self._last_cum_day == day:
+            return
+        if self._last_cum is not None:
+            self.volume_resets += 1               # the previous day's baseline is replaced: a genuine day reset
+            if self.volume_resets == 1:
+                _emit("volume_reset", symbol=self.symbol, previous=self._last_cum, value=0)
+        self._last_cum, self._last_cum_day = 0, day
+
     def _volume_delta(self, cum: Optional[int], day: Optional[date] = None) -> int:
         """Volume traded since the previous accepted tick; never larger than the cumulative jump."""
         if cum is None:
@@ -266,7 +303,8 @@ class BarBuilder:
         ts = self._tick_time(t)
         if not in_session(ts, self.segment):
             self.out_of_session += 1
-            self._volume_delta(t.volume_cum, ts.date())  # pre-open volume is the baseline of the 09:15 bar
+            if t.volume_cum is not None and self._before_open(ts):
+                self._start_day(ts.date())       # T-2068: an auction quantity is never the baseline
             return []
         minute = minute_floor(ts)
         closed: List[Bar] = []
