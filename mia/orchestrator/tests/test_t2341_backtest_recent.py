@@ -130,3 +130,16 @@ def test_an_unreadable_trades_file_is_stated_and_the_long_run_stays(tmp_path):
                            minimum=lambda: MIN)
     assert out["recent"]["state"] == "UNAVAILABLE" and "FileNotFoundError" in out["recent"]["reason"]
     assert out["families"][0] == {"family": "F", "side": "CE", "trades": 3, "recent": None}
+
+
+def test_old_loss_filter_rows_are_never_decoded(tmp_path, monkeypatch):
+    # 30 Oct 00:50 live: decoding every 10-year loss-filter row pinned decisions at 3.95 of 4 GB
+    trades, cf, days = _book(200)
+    old = [{**c, "session": days[0]} for c in cf] * 50
+    t, r = _files(tmp_path, trades, cf + old)
+    decoded: list[str] = []
+    real_loads = json.loads
+    monkeypatch.setattr(bs.json, "loads", lambda s, *a, **k: decoded.append(s) or real_loads(s, *a, **k))
+    _got, got_cf, _sessions = bs.read_recent_inputs(t, r, None)
+    assert len(got_cf) == 10
+    assert not any(days[0] in s and "LOSS_FILTER" in s for s in decoded)

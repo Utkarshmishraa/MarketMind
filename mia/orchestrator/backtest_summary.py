@@ -299,8 +299,15 @@ def read_recent_inputs(trades_path: Path, rejected_path: Path, previous: str | N
                 trades.append(json.loads(line))
     rejected: list[dict] = []
     if rejected_path.is_file():
+        # 30 Oct 00:50 live: decoding every 10-year loss-filter row pinned decisions at 3.95 of 4 GB; only the window's
+        # rows are decoded now (the session read from the line text first, like the trades above)
         with open(rejected_path, encoding="utf-8") as handle:
-            rejected = [json.loads(line) for line in handle if rr.LOSS_FILTER in line]
+            for line in handle:
+                if rr.LOSS_FILTER not in line:
+                    continue
+                m = _SESSION.search(line)
+                if m and m.group(1) >= first:
+                    rejected.append(json.loads(line))
     cf = [c for c in rr.counterfactuals(rejected) if str(c.get("session") or "") >= first]
     return trades, cf, sessions
 
