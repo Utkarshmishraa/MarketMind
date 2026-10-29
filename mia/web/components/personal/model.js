@@ -53,6 +53,14 @@ export function istDay(v) {
 export function shortIstDay(v) {
   return istDate(v) || null;
 }
+/** T-2228 (live 29 Oct, RELIANCE NOV 1200 CE: a leg carried from 28 Oct said "opened 09:27"): when an open leg was
+ * opened, naming the carry; today's leg keeps its time only. '' when nothing is known. */
+export function openedWords(p = {}, now = Date.now()) {
+  if (!p.opened_at) return p.carried ? 'carried from an earlier session' : '';
+  const day = istDay(p.opened_at);
+  if (p.carried || (day && day !== istDay(now))) return `carried from ${shortIstDay(p.opened_at) || 'an earlier session'} (opened ${istHM(p.opened_at) || DASH} that day)`;
+  return `opened ${istHM(p.opened_at) || DASH}`;
+}
 export function istHM(v) {
   return istClock(v) || null;
 }
@@ -766,7 +774,8 @@ export function kiteReconcile(kiteBody, positionsBody, read = {}) {
     kiteTotal += atLive ?? 0;
     bySymbol[sym] = {avg: isNum(r.average_price) && Number(r.average_price) > 0 ? Number(r.average_price) : null,
       pnl: atLive, pnlAtKitePrice: pnl, qty, bought: isNum(r.buy_quantity) ? Number(r.buy_quantity) : null,
-      sold: isNum(r.sell_quantity) ? Number(r.sell_quantity) : null, repriced: atLive !== pnl};
+      sold: isNum(r.sell_quantity) ? Number(r.sell_quantity) : null, repriced: atLive !== pnl,
+      overnight: isNum(r.overnight_quantity) ? Number(r.overnight_quantity) : null};
   }
   const carried = rows.some(r => isNum(r.overnight_quantity) && Number(r.overnight_quantity) !== 0);
   const day = positionsBody?.day || {};
@@ -791,7 +800,10 @@ export function kitePositionLine(kite, p) {
   const k = kite?.bySymbol?.[String(p?.tradingsymbol || '').toUpperCase()];
   if (!k || k.avg == null) return null;
   const sold = isNum(k.sold) && k.sold > 0 ? `; includes ${fmtInt(k.sold)} sold today` : '';
-  return `Kite position: average ₹${fmtPrice(k.avg)}${isNum(k.pnl) ? `, P&L ${fmtRupees(k.pnl)}${k.repriced ? ' at the live price' : ''}` : ''} (all of today's buys${sold}). MIA shows the lots still open (FIFO).`;
+  // T-2228: a carried position's Kite average also counts the lots carried from an earlier session, never "today's buys" only
+  const carried = Boolean(p?.carried) || (isNum(k.overnight) && k.overnight !== 0);
+  const what = carried ? "the lots carried from an earlier session and today's buys" : "all of today's buys";
+  return `Kite position: average ₹${fmtPrice(k.avg)}${isNum(k.pnl) ? `, P&L ${fmtRupees(k.pnl)}${k.repriced ? ' at the live price' : ''}` : ''} (${what}${sold}). MIA shows the lots still open (FIFO).`;
 }
 
 

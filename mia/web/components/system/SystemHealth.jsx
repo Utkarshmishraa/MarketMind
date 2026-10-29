@@ -129,7 +129,7 @@ export default function SystemHealth({config, kiteConfig = null}) {
     const head = mapBoard(board.data).header;
     const parts = overallParts(board.data);
     overallKpi.detail = <div data-testid="board-overall">
-      <p className={styles.line}>{parts.names.length ? `${parts.heading}: ${parts.names.join(', ')}` : 'No part is slow.'}{head.computedAt ? ` · as of ${head.computedAt}` : ''}</p>
+      <p className={styles.line}>{parts.names.length ? `${parts.heading}: ${parts.names.join(', ')}` : `${parts.none.charAt(0).toUpperCase()}${parts.none.slice(1)}.`}{head.computedAt ? ` · as of ${head.computedAt}` : ''}</p>
       {parts.reasons.map(r => <p key={r} className={styles.line} data-testid="board-overall-reason">{r}</p>)}
       <p className={styles.line} data-testid="board-watchdog" data-state={head.watchdog.state} title={head.watchdog.title || undefined}>
         Watchdog: {WATCHDOG_WORDS[head.watchdog.state] || plainCode(head.watchdog.state)}{head.watchdog.detail ? ` · ${head.watchdog.detail}` : ''}{head.watchdog.title ? ` · ${head.watchdog.title}` : ''}</p>

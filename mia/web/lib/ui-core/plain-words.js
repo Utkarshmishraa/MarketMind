@@ -220,11 +220,26 @@ const SCREAM_RX = /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g;
 const SNAKE_RX = /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g;
 const WORD_RX = /\b(?:UNCALIBRATED|UNVALIDATED)\b/g;
 
+// T-2229 (live 29 Oct, Charts and Desk: "... (cache b7a6a1a128cc vs live 20a15a3c6553; previous build b7a6a1a128cc (as
+// of 2026-10-28): ...)"): the backtest gate's version-mismatch reason names build hashes. In words: the results are from
+// before today's rule change and are rebuilt after the close; the older figure is "the last backtest before the change".
+const HASH = String.raw`[0-9a-f]{7,40}`;
+const STALE_RESULTS = "the backtest results are from before today's rule change; rebuilt after the close";
+export const PHRASES = [
+  [/the backtest results were built for an older code version \(rebuilt after the close\)/g, STALE_RESULTS],
+  [new RegExp(String.raw`\s*\(cache ${HASH} vs live ${HASH}\)`, 'g'), ''],
+  [new RegExp(String.raw`\bcache ${HASH} vs live ${HASH};\s*`, 'g'), ''],
+  [new RegExp(String.raw`\bcache ${HASH} vs live ${HASH}\b`, 'g'), STALE_RESULTS],
+  [new RegExp(String.raw`\bprevious build ${HASH}\b`, 'g'), 'the last backtest before the change'],
+];
+const HASH_PHRASE_SOURCE = String.raw`\bcache ${HASH} vs live ${HASH}\b|\bprevious build ${HASH}\b`;
+
 /** A sentence with every internal code, file and field name said in words (the rest of the sentence unchanged). */
 export function plainText(raw) {
   if (raw === null || raw === undefined) return raw;
   if (typeof raw !== 'string') return raw;
   let s = raw;
+  for (const [rx, words] of PHRASES) s = s.replace(rx, words);
   if (!/[_.]|UNCALIBRATED|UNVALIDATED|not measured|name match|unversioned/.test(s) && !s.match(STATUS_RX)) return s;
   s = s.replace(FILE_RX, (m, path) => {
     const file = path ? m.slice(0, m.length - path.length).trim() : m;
@@ -263,7 +278,7 @@ export const FORBIDDEN_SOURCE = FORBIDDEN_RX.source;
 // a ticket or decision id (T-400, T-391.BE4, D-006), an API path (/api/...) and a raw status word (STATUS_WORDS). Ids and
 // paths may stay in a title tooltip. The Development board shows ticket ids by design and is swept with FORBIDDEN_SOURCE.
 export const ID_SOURCE = String.raw`\b[TD]-\d{3,}(?:\.[A-Z0-9]+)?\b`;
-export const SCREEN_FORBIDDEN_SOURCE = `${FORBIDDEN_SOURCE}|${ID_SOURCE}|\/api\/|${RAW_STATUS_SOURCE}`;
+export const SCREEN_FORBIDDEN_SOURCE = `${FORBIDDEN_SOURCE}|${ID_SOURCE}|\/api\/|${RAW_STATUS_SOURCE}|${HASH_PHRASE_SOURCE}`;
 const SCREEN_RX = new RegExp(SCREEN_FORBIDDEN_SOURCE, 'g');
 /** The tokens no page may show in a text (empty when it reads plainly). */
 export function screenTokens(text) {

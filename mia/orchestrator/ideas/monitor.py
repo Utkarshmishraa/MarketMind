@@ -1816,7 +1816,31 @@ def held_rows(store, cfg: dict, now: datetime) -> list[dict]:
                   key=newest, reverse=True)
 
 
-HELD_QUOTE_BUDGET_S = 0.8   # the held cards' display-quote read never holds a Desk build longer (the no-wait read is ms)
+def held_card_rr(rows: list[dict], risk: dict | None = None) -> None:
+    """T-1522 (live 29 Oct 10:47, AXISBANK NOV 1230 CE): the held lane is read here, not through the router's
+    annotation, so its cards never got the router's reward:risk fields and the plain answer "Is the possible gain bigger
+    than the possible loss?" said "Unknown: levels missing" beside the card's own entry, stop, T1 and T2. Each held card
+    gets the one helper's card fields (reward_risk.card_fields) from its own levels on the gate's basis (risk.yaml
+    entry.rr_basis), as the router attaches them; plain_facts only reads them. Display only; never raises."""
+    from orchestrator import reward_risk
+    from orchestrator.ideas import risk_gate
+    try:
+        basis = reward_risk.basis_of(((risk if risk is not None else risk_gate.load_config()[0]) or {}).get("entry"))
+    except Exception:  # noqa: BLE001 - display only: the answer stays Unknown, never a guessed figure
+        _log.warning("held_card_rr_config_unreadable", exc_info=True)
+        return
+    for item in rows:
+        if "reward_risk" in item:
+            continue
+        try:
+            subject = risk_gate.subject_from_item(item, None)
+            item.update(reward_risk.card_fields(subject.get("entry"), subject.get("stop"), subject.get("targets"),
+                                                basis))
+        except Exception:  # noqa: BLE001 - a malformed payload has no figure (the answer stays Unknown)
+            continue
+
+
+HELD_QUOTE_BUDGET_S = 0.8  # the held cards' display-quote read never holds a Desk build longer (the no-wait read is ms)
 
 
 async def held_display_quotes(store, cfg: dict, now: datetime) -> dict[str, dict]:
@@ -1926,6 +1950,7 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     for item in held:
         if isinstance(quoted.get(item.get("event_id")), dict):
             item["quote_display"] = quoted[item["event_id"]]
+    held_card_rr(held)
     stage_timing.lap("build.finish.held", t)
     t = stage_timing.clock()
     watch.sort(key=newest, reverse=True)
