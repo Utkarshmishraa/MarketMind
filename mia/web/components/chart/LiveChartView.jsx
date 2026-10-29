@@ -245,10 +245,10 @@ function OiCard({ oi }) {
   const sideText = x => (x ? `${fmtQty(x.strike)}${x.change === null ? '' : ` · ${x.change > 0 ? '+' : x.change < 0 ? '-' : ''}${fmtQty(x.change)} today`}${x.weak ? ' · weak' : ''}` : 'not served');
   return (
     <section className={styles.card} aria-labelledby="live-chart-oi" data-testid="live-chart-oi-card">
-      <h2 id="live-chart-oi" className={styles.cardHead}>Option chain <span className={styles.dim}>context · not yet tested</span></h2>
+      <h2 id="live-chart-oi" className={styles.cardHead}>Option chain <span className={styles.dim}>context · walls held no more often than other strikes (10 sessions)</span></h2>
       <dl className={styles.kv}>
-        <div><dt>Most put OI (support)</dt><dd>{sideText(f.support)}</dd></div>
-        <div><dt>Most call OI (resistance)</dt><dd>{sideText(f.resist)}</dd></div>
+        <div><dt>Most put OI</dt><dd>{sideText(f.support)}</dd></div>
+        <div><dt>Most call OI</dt><dd>{sideText(f.resist)}</dd></div>
         <div><dt>Max pain</dt><dd>{f.maxPain === null ? 'not served' : fmtQty(f.maxPain)}</dd></div>
         <div><dt>PCR (OI)</dt><dd>{f.pcr === null ? 'not served' : f.pcr.toFixed(2)}</dd></div>
       </dl>

@@ -10,8 +10,8 @@ import {INDEX_SYMBOLS, fmtQty} from './model';
 
 /** The switches of the toolbar's "Option chain" group (kind 'oi'; all off until the viewer turns one on). */
 export const OI_TOGGLES = [
-  {kind: 'oi', id: 'support', label: 'Put OI support', title: 'The strike with the most put open interest, with today\'s change', learn: OI_LEARN.support},
-  {kind: 'oi', id: 'resist', label: 'Call OI resistance', title: 'The strike with the most call open interest, with today\'s change', learn: OI_LEARN.resist},
+  {kind: 'oi', id: 'support', label: 'Put OI wall', title: 'The strike with the most put open interest, with today\'s change', learn: OI_LEARN.support},
+  {kind: 'oi', id: 'resist', label: 'Call OI wall', title: 'The strike with the most call open interest, with today\'s change', learn: OI_LEARN.resist},
   {kind: 'oi', id: 'maxPain', label: 'Max pain', title: 'The option chain\'s max-pain strike', learn: OI_LEARN.maxPain},
   {kind: 'oi', id: 'pcr', label: 'PCR', title: 'Put-call ratio of open interest', learn: OI_LEARN.pcr},
 ];

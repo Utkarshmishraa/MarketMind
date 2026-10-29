@@ -61,12 +61,12 @@ describe('T-2322 the shared option-context module', () => {
 
   it('places a level against the walls in words: above, under, at, between, one wall only', () => {
     const f = chainContext(CHAIN).facts;
-    expect(wallPlacement(25400, f).text).toBe("above today's 25,300 call wall (resistance)");
-    expect(wallPlacement(24900, f).text).toBe("under today's 25,000 put wall (support)");
-    expect(wallPlacement(25300, f).text).toBe("at today's 25,300 call wall (resistance)");
-    expect(wallPlacement(25150, f).text).toBe("between today's 25,000 put wall (support) and 25,300 call wall (resistance)");
-    expect(wallPlacement(25200, {resist: f.resist}).text).toBe("under today's 25,300 call wall (resistance)");
-    expect(wallPlacement(25200, {support: f.support}).text).toBe("above today's 25,000 put wall (support)");
+    expect(wallPlacement(25400, f).text).toBe("above today's 25,300 call wall (most call OI)");
+    expect(wallPlacement(24900, f).text).toBe("under today's 25,000 put wall (most put OI)");
+    expect(wallPlacement(25300, f).text).toBe("at today's 25,300 call wall (most call OI)");
+    expect(wallPlacement(25150, f).text).toBe("between today's 25,000 put wall (most put OI) and 25,300 call wall (most call OI)");
+    expect(wallPlacement(25200, {resist: f.resist}).text).toBe("under today's 25,300 call wall (most call OI)");
+    expect(wallPlacement(25200, {support: f.support}).text).toBe("above today's 25,000 put wall (most put OI)");
     expect(wallPlacement(null, f)).toBeNull();
     expect(wallPlacement(25200, {})).toBeNull();
   });
@@ -75,11 +75,11 @@ describe('T-2322 the shared option-context module', () => {
 describe('T-2322 the Desk option-card line', () => {
   it('says where the strike and the underlying stop sit against today\'s walls, with the time and "not yet tested"', () => {
     expect(optionCardLine(option(25400, 'CE'), CHAIN, {nowMs: NOW, staleAfterS: 120})).toEqual({state: 'ready', asOf: Date.parse(CHAIN.timestamp),
-      text: `NIFTY option chain: your 25,400 CE strike is above today's 25,300 call wall (resistance) · as of 11:40 · context, not a signal · ${NOT_TESTED}`});
+      text: `NIFTY option chain: your 25,400 CE strike is above today's 25,300 call wall (most call OI) · as of 11:40 · context, not a signal · ${NOT_TESTED}`});
     const put = optionCardLine(option(24900, 'PE', 24950), CHAIN, {nowMs: NOW, staleAfterS: 120});
-    expect(put.text).toBe("NIFTY option chain: your 24,900 PE strike is under today's 25,000 put wall (support) · underlying stop NIFTY 24,950 sits "
-      + `under today's 25,000 put wall (support) · as of 11:40 · ${CONTEXT_NOTE}`);
-    expect(optionCardLine(option(25200, 'CE', 25310), CHAIN, {nowMs: NOW}).text).toContain("strike is between today's 25,000 put wall (support) and 25,300 call wall (resistance) · underlying stop NIFTY 25,310 sits above today's 25,300 call wall");
+    expect(put.text).toBe("NIFTY option chain: your 24,900 PE strike is under today's 25,000 put wall (most put OI) · underlying stop NIFTY 24,950 sits "
+      + `under today's 25,000 put wall (most put OI) · as of 11:40 · ${CONTEXT_NOTE}`);
+    expect(optionCardLine(option(25200, 'CE', 25310), CHAIN, {nowMs: NOW}).text).toContain("strike is between today's 25,000 put wall (most put OI) and 25,300 call wall (most call OI) · underlying stop NIFTY 25,310 sits above today's 25,300 call wall");
   });
 
   it('labels a stale and a last-session chain, a failed read, a chain without walls, and a stock option (no chain)', () => {
@@ -115,7 +115,7 @@ describe('T-2322 the Desk option-card line', () => {
     const row = {kind: 'waiting', src: {idea: {contract}}};
     const html = renderToStaticMarkup(<QueryClientProvider client={client}><OptionWallsLine row={row} now={NOW} staleAfterS={120} learn /></QueryClientProvider>);
     expect(html).toMatch(/data-testid="option-walls-line"[^>]*data-state="ready"/);
-    expect(text(html)).toContain("your 25,400 CE strike is above today's 25,300 call wall (resistance) · as of 11:40");
+    expect(text(html)).toContain("your 25,400 CE strike is above today's 25,300 call wall (most call OI) · as of 11:40");
     expect(text(html)).toContain(text(OI_LEARN.support));
     expect(text(html)).toContain(text(OI_LEARN.resist));
     const plain = renderToStaticMarkup(<QueryClientProvider client={client}><OptionWallsLine row={row} now={NOW} /></QueryClientProvider>);
@@ -133,8 +133,8 @@ describe('T-2322 the Dashboard "Option chain · all indices" card', () => {
     const cols = chainColumns(reads, {nowMs: NOW, staleAfterS: 120});
     expect(cols.map(c => [c.symbol, c.state])).toEqual([['NIFTY', 'ready'], ['BANKNIFTY', 'ready'], ['FINNIFTY', 'unavailable'], ['MIDCPNIFTY', 'unavailable']]);
     expect(CHAIN_INDICES).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY']);
-    expect(cols[0].rows.map(r => [r.label, r.value])).toEqual([['PCR', '0.87'], ['Put wall (support)', '25,000 (+4,12,300 today)'],
-      ['Call wall (resistance)', '25,300 (−2,30,500 today) · weak'], ['Max pain', '25,150']]);
+    expect(cols[0].rows.map(r => [r.label, r.value])).toEqual([['PCR', '0.87'], ['Put wall (most put OI)', '25,000 (+4,12,300 today)'],
+      ['Call wall (most call OI)', '25,300 (−2,30,500 today) · weak'], ['Max pain', '25,150']]);
     expect(cols[0].when).toBe('as of 11:40');
     expect(cols[2].reason).toBe('chain read failed (HTTP 503)');
     expect(cols[3].reason).toMatch(/last session's chain carries no walls, PCR or max pain/);

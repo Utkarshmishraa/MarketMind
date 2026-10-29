@@ -80,7 +80,7 @@ describe('T-2320 the OI overlay from a chain answer', () => {
       {on: ALL_ON, symbol: 'NIFTY', nowMs: at('2026-10-07', '22:00')});
     expect(fallback.lines).toEqual([]);
     expect(fallback.missing).toEqual(['support', 'resist', 'maxPain', 'pcr']);
-    expect(fallback.note).toContain('not in this chain answer: Put OI support, Call OI resistance, Max pain, PCR');
+    expect(fallback.note).toContain('not in this chain answer: Put OI wall, Call OI wall, Max pain, PCR');
   });
 
   it('nothing on reads nothing; a stock has no chain; loading and a failed read are said, never drawn', () => {
@@ -119,7 +119,9 @@ describe('T-2320 the Option chain switches of the toolbar', () => {
     const notes = learnNotes(buttons, {});
     for (const t of OI_TOGGLES) expect(notes.find(n => n.key === `oi:${t.id}`)?.text).toBe(OI_LEARN[t.id]);
     for (const t of Object.values(OI_LEARN)) expect(t).toMatch(/not a signal/);
-    for (const t of Object.values(OI_LEARN)) expect(t).toContain(NOT_TESTED);
+    // T-2323 (30 Oct study): the walls carry the measured result; the other figures were not measured
+    for (const k of ['support', 'resist']) expect(OI_LEARN[k]).toContain(NOT_TESTED);
+    for (const t of Object.values(OI_LEARN)) expect(t).toMatch(/not a signal/);
     expect(notes.some(n => n.key.startsWith('oi:'))).toBe(true);
     const src = read('lib/option-context.js');   // T-2322: the definitions moved with the derivation
     expect(src).toContain('https://nsearchives.nseindia.com/global/content/regulations/NSEFOregulations.pdf');
@@ -144,7 +146,7 @@ describe('T-2320 the Option chain switches of the toolbar', () => {
       onFocusLevel={noop} onToggleTable={noop} onToggle={noop} chartSlot={<div />} />);
     expect(html).toMatch(/data-testid="live-chart-oi-note"[^>]*data-oi-state="ready"/);
     expect(text(html)).toContain('OI levels of NIFTY (expiry 2026-10-13) from the option chain, as of 11:40');
-    expect(text(html)).toMatch(/Option chain context · not yet tested.*Most put OI \(support\) 25,000 · \+4,12,300 today.*Most call OI \(resistance\) 25,300 · -2,30,500 today · weak.*Max pain 25,150.*PCR \(OI\) 0\.87/);
+    expect(text(html)).toMatch(/Option chain context · walls held no more often than other strikes \(10 sessions\).*Most put OI 25,000 · \+4,12,300 today.*Most call OI 25,300 · -2,30,500 today · weak.*Max pain 25,150.*PCR \(OI\) 0\.87/);
     expect(html).toMatch(/data-testid="live-chart-level"[^>]*aria-label="Focus chart on PUT OI 25,000/);
     expect(text(html)).toContain('from the option chain, as of 11:40');   // the Levels card names the source under each OI line
     for (const t2 of OI_TOGGLES) {

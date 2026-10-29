@@ -24,7 +24,9 @@ import {ageOf, durationText, ist} from './ui-core/age.js';
 import {numberText} from './ui-core/fact-format.js';
 import {INDEX_SYMBOLS, isIndexSymbol} from '../components/chart/quick-contract.js';
 
-export const NOT_TESTED = 'not yet tested';   // until the study T-2323 reports
+// T-2323 (30 Oct study, docs/reviews/2026-10-30-oi-wall-study.md): on our first 10 recorded sessions a wall held no more
+// often than an ordinary strike at the same distance (42% vs 46%), so no page calls a wall support or resistance
+export const NOT_TESTED = 'on our first 10 sessions walls held no more often than ordinary strikes';
 export const CONTEXT_NOTE = `context, not a signal · ${NOT_TESTED}`;
 export const OI_NO_CHAIN = 'option chain built for indices only';
 /** The indices market-data builds an option chain for (the Dashboard card shows each, side by side). */
@@ -35,16 +37,16 @@ export const OI_LEARN = {
   support: 'Put OI "support": the strike with the most open put contracts in the option chain (open interest = contracts not yet closed out, '
     + 'counted once; NSE). Many traders read it as a floor because put writers there lose if price falls below it. The figure after it is '
     + 'today\'s change in that strike\'s put OI. Who holds the puts cannot be seen from OI, so this is context from the option chain, '
-    + `not a signal, and ${NOT_TESTED} on our data.`,
+    + `not a signal: ${NOT_TESTED}.`,
   resist: 'Call OI "resistance": the strike with the most open call contracts in the option chain (NSE\'s open interest). Many traders read '
     + 'it as a ceiling because call writers there lose if price rises above it. The figure after it is today\'s change in that strike\'s '
-    + `call OI. Context from the option chain, not a signal; ${NOT_TESTED} on our data.`,
+    + `call OI. Context from the option chain, not a signal: ${NOT_TESTED}.`,
   maxPain: 'Max pain: the strike at which the summed intrinsic value of all the chain\'s calls and puts (open interest x payoff) at expiry '
     + 'would be smallest, so option holders would collect the least. It moves as OI changes; there is no evidence that it pulls an index '
-    + `to it. Context, not a signal; ${NOT_TESTED} on our data.`,
+    + `to it. Context, not a signal; not measured on our data yet.`,
   pcr: 'Put-call ratio (PCR): total put open interest divided by total call open interest over the strikes the chain quotes (about the '
     + 'at-the-money strike +-20). Above 1, more puts are open than calls; below 1, more calls. Context from the option chain, not a '
-    + `signal; ${NOT_TESTED} on our data.`,
+    + 'signal; not measured on our data yet.',
 };
 
 const CLOSED_SOURCES = new Set(['KITE_CLOSED', 'KITE_LAST_SESSION']);
@@ -82,8 +84,8 @@ export function chainContext(body, {nowMs = Date.now(), staleAfterS = null} = {}
   return {stale, closed, asOf: known ? at : null, when, label: `from the option chain, ${when}`, facts};
 }
 
-const putWall = s => `today's ${level(s.strike)} put wall (support)`;
-const callWall = r => `today's ${level(r.strike)} call wall (resistance)`;
+const putWall = s => `today's ${level(s.strike)} put wall (most put OI)`;
+const callWall = r => `today's ${level(r.strike)} call wall (most call OI)`;
 
 /** Where a level sits against today's walls, in words ("above today's 25,300 call wall (resistance)"); null when no
  *  wall is known or the level is not a number. */
@@ -151,8 +153,8 @@ export function indexChainSummary(symbol, body, {nowMs = Date.now(), staleAfterS
   const na = 'n/a';
   const rows = [
     {key: 'pcr', label: 'PCR', value: f.pcr === null ? na : f.pcr.toFixed(2)},
-    {key: 'support', label: 'Put wall (support)', value: f.support ? `${level(f.support.strike)}${changeText(f.support.change)}${f.support.weak ? ' · weak' : ''}` : na},
-    {key: 'resist', label: 'Call wall (resistance)', value: f.resist ? `${level(f.resist.strike)}${changeText(f.resist.change)}${f.resist.weak ? ' · weak' : ''}` : na},
+    {key: 'support', label: 'Put wall (most put OI)', value: f.support ? `${level(f.support.strike)}${changeText(f.support.change)}${f.support.weak ? ' · weak' : ''}` : na},
+    {key: 'resist', label: 'Call wall (most call OI)', value: f.resist ? `${level(f.resist.strike)}${changeText(f.resist.change)}${f.resist.weak ? ' · weak' : ''}` : na},
     {key: 'maxPain', label: 'Max pain', value: f.maxPain === null ? na : level(f.maxPain)},
   ];
   return {symbol: sym, state: readState(ctx), rows, when: ctx.when, expiry: f.expiry, reason: ''};
