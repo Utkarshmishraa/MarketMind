@@ -21,7 +21,7 @@ describe("T-2319 Desk Today's plan strip", () => {
   it('renders the shared plan words, NIFTY levels, watch list, and as-of time from the fixture', () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
-    const html = renderToStaticMarkup(<TodayPlanStrip sessionPlan={PLAN} />);
+    const html = renderToStaticMarkup(<TodayPlanStrip sessionPlan={PLAN} />).replaceAll('&#x27;', "'");
     expect(html).toContain('desk-today-plan');
     expect(html).toContain('Trend up');
     expect(html).toContain('Levels to watch · NIFTY');
