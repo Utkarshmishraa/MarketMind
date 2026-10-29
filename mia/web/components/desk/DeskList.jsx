@@ -96,7 +96,7 @@ export function DeskRow({row, asset = null, selected, glossary, onSelect}) {
       <span className={styles.rname} title={row.name} data-field="name">{row.name}</span>
       <span className={styles.rmetric} data-tone={v.metricTone || undefined} data-field="metric">{v.metric}</span>
       <span className={styles.rsub}>
-        <span title={v.subTitle} data-field="line2">{v.line2}</span>
+        <span title={v.subTitle} data-field="line2" data-price-word={row.priceWord || undefined}>{v.line2}</span>
         {v.dist ? <span className={styles.rdist} data-tone={v.distTone || undefined} data-testid="row-dist">{v.dist}</span> : null}
         {v.watch ? <span className={styles.rwait} data-testid="watch-only">{v.watch}</span> : null}
         {v.paper ? <span className={styles.rpaper} data-testid="paper-result">{v.paper}</span> : null}

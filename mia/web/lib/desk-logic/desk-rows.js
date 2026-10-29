@@ -379,7 +379,16 @@
     return {stop, source, sourceText, trail, trailText, targets, yours: gtt, yoursText, unavailable: !mia};
   }
   // T-1762: the Desk uses the same answer-age check as Personal Trades; a stale `live` word becomes `last trade`.
-  function positionPriceWord(r, now = deskNow ?? Date.now()) { return trackerPriceWord(r, now); }
+  function positionPriceWord(r, now = deskNow ?? Date.now()) {
+    const word = trackerPriceWord(r, now);
+    if (word !== 'last trade') return word;
+    const block = r && r.price && typeof r.price === 'object' ? r.price : {};
+    const answered = num(r?.price_answered_at) ? r.price_answered_at : Date.parse(r?.price_at || block.price_at || '');
+    if (!Number.isFinite(answered) || !Number.isFinite(now)) return word;
+    const ageS = Math.max(0, (now - answered) / 1000);
+    const age = ageS < 60 ? `${Math.floor(ageS)} s` : F.coarseDuration(ageS);
+    return `last trade · ${age} old`;
+  }
   // T-1445: a position's age shows only once it is stale, as STALE · N min (whole minutes, never seconds)
   const staleWord = F.staleAge;
   function positionRow(r, cfg, now, phase, linkedIdea) {
@@ -389,7 +398,7 @@
     const asOf = num(r.quote_age_seconds) ? new Date(now - r.quote_age_seconds * 1000).toISOString() : null;
     const carried = r.opened_at_basis === 'CARRIED_FROM_EARLIER_SESSION' || !r.opened_at;
     const levels = positionLevels(r), stopNow = levels.stop;
-    const priceWord = positionPriceWord(r);
+    const priceWord = positionPriceWord(r, now);
     const priceTail = closed ? ' · market closed' : `${stale ? ` · ${staleWord(r.quote_age_seconds)}` : ''}${priceWord ? ` · ${priceWord}` : ''}`;
     const rNow = num(r.r_multiple_now) ? r.r_multiple_now : null;
     return baseRow({key: `pos:${r.key}`, lane: 'active', kind: 'position', src: r, approvedPlan: linkedIdea, positionId: String(r.position_id || r.key), symbol: r.tradingsymbol,
