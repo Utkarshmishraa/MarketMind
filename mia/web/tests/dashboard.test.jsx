@@ -38,7 +38,8 @@ const eraCovering = (sched, iso) => sched.eras.find(e => e.valid_from <= iso && 
 describe('schedule and config are read, not hard-coded', () => {
   it('parses the real session_schedule.yaml (eras, CAS auction, FO pre-open)', () => {
     // T-1543: the modified F&O pre-open call auction from 7 Sep 2026 (NSE/FAOP/74970) is its own era
-    expect(schedule.eras.map(e => e.id)).toEqual(['NSE-PRE-CAS', 'NSE-CAS-2026-08', 'NSE-CAS-2026-09']);
+    // T-1546: the SEBI 15 Oct 2026 CAS review is its own era from 7 Dec 2026
+    expect(schedule.eras.map(e => e.id)).toEqual(['NSE-PRE-CAS', 'NSE-CAS-2026-08', 'NSE-CAS-2026-09', 'NSE-CAS-2026-12']);
     const era = eraCovering(schedule, D);
     expect(era.id).toBe('NSE-CAS-2026-09');
     const cas = era.segments;
