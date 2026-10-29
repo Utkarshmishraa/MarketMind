@@ -274,14 +274,68 @@ export async function getPersonalPositions(fetcher) {
   return { as_of: data.as_of || null, items: Array.isArray(data.items) ? data.items : [], day: data.day || null, sync: data.sync || null };
 }
 
-export async function getPersonalTrades({ from, to } = {}, fetcher) {
+// T-2241: the last ETag + body of each conditional read (memory only, this tab), sent back as If-None-Match; a 304 is
+// that body again, so an unchanged closed-trades list re-read every 30 s in session costs no body.
+const VALIDATORS = new Map();
+const VALIDATORS_MAX = 32;
+export function clearTradeValidators() { VALIDATORS.clear(); }
+
+async function conditionalCall(fetcher, url, service) {
+  const memo = VALIDATORS.get(url);
+  let res;
+  try { res = await (fetcher || globalThis.fetch)(url, { cache: 'no-store', headers: memo ? { 'If-None-Match': memo.etag } : {} }); }
+  catch { throw new Error(`${service} unreachable`); }
+  if (res.status === 304 && memo) return memo.data;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error(problem(data, res.status, service)); e.status = res.status; throw e; }
+  const etag = res.headers?.get?.('ETag');
+  if (etag) {
+    VALIDATORS.delete(url);
+    VALIDATORS.set(url, { etag, data: data || {} });
+    while (VALIDATORS.size > VALIDATORS_MAX) VALIDATORS.delete(VALIDATORS.keys().next().value);
+  }
+  return data || {};
+}
+
+/** T-2241: a list leg's review checks carry id + status; their label is sent once per check (`check_labels`). */
+function withCheckLabels(items, labels) {
+  if (!labels || typeof labels !== 'object') return items;
+  return items.map(t => (Array.isArray(t?.review?.checks)
+    ? { ...t, review: { ...t.review, checks: t.review.checks.map(c => (c && c.label == null && labels[c.id] != null ? { ...c, label: labels[c.id] } : c)) } }
+    : t));
+}
+
+/** Closed legs of the range. `view: 'list'` (T-2241, the Trades page) = each leg's list facts (`view: 'list'` on the leg);
+ * its whole file (execution, fills, full review, levels, charges) is getPersonalTrade(id). */
+export async function getPersonalTrades({ from, to, view } = {}, fetcher) {
   const q = new URLSearchParams();
   if (from) q.set('from', from);
   if (to) q.set('to', to);
-  const data = await call(fetcher, `${trackerBaseUrl()}/api/tracker/personal/trades${q.toString() ? `?${q}` : ''}`, undefined, 'Trade Tracker');
+  if (view === 'list') q.set('view', 'list');
+  const url = `${trackerBaseUrl()}/api/tracker/personal/trades${q.toString() ? `?${q}` : ''}`;
+  const data = view === 'list' ? await conditionalCall(fetcher, url, 'Trade Tracker') : await call(fetcher, url, undefined, 'Trade Tracker');
   // T-977: execution_summary = how often exits waited, by contract liquidity, over this range (Tracker, facts only)
-  return { items: Array.isArray(data.items) ? data.items : [], totals: data.totals || null,
+  return { items: withCheckLabels(Array.isArray(data.items) ? data.items : [], data.check_labels), totals: data.totals || null,
     executionSummary: data.execution_summary || null };
+}
+
+/** T-2241: one closed leg's whole file from the Tracker (the same leg the full closed-trades read sends). */
+export async function getPersonalTrade(id, fetcher) {
+  const data = await conditionalCall(fetcher, `${trackerBaseUrl()}/api/tracker/personal/trades/${encodeURIComponent(id)}`, 'Trade Tracker');
+  return data?.item || null;
+}
+
+/** T-2241: the list body with the selected leg's whole file over its list facts (the detail's `rev` must match the
+ * row's: an older file is not shown over a newer row). */
+export function withTradeDetail(trades, detail) {
+  if (!trades || !detail?.id || !Array.isArray(trades.items)) return trades;
+  let hit = false;
+  const items = trades.items.map(t => {
+    if (t?.id !== detail.id || (t.rev && detail.rev && t.rev !== detail.rev)) return t;
+    hit = true;
+    return { ...t, ...detail, view: 'full' };
+  });
+  return hit ? { ...trades, items } : trades;
 }
 
 export async function syncPersonal(fetcher) {

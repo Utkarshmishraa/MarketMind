@@ -37,6 +37,7 @@ export const QUERY_KEYS = {
   // T-1227: Personal trades (hooks/usePersonalTrades.ts) and Market insight (hooks/useMarketInsight.ts); the positions and
   // prices are datasets (DATASET keys below)
   personalTrades: (range: {from?: string; to?: string}) => ['tracker-personal-trades', range] as const,
+  personalTrade: (id: string, rev: string) => ['tracker-personal-trades', 'trade', id, rev] as const,   // T-2241: one closed trade's file
   personalAnalytics: (period: string) => ['tracker-personal-analytics', period] as const,
   kitePositions: ['broker-kite-positions'] as const,
   contractFacts: ['orchestrator-contract-facts'] as const,
