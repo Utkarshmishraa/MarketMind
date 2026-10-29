@@ -269,7 +269,7 @@ export function keyRows(rows, {times = null, eraId = null} = {}) {
     out.push({
       key: spec.key || spec.id, label: spec.label, group: spec.group,
       value: value ?? `${UNAVAILABLE} (not in the registry answer)`,
-      rec: spec.rec ? spec.rec(row) : '', meaning: spec.meaning, source: spec.source,
+      rec: spec.rec ? spec.rec(row) : '', meaning: spec.meaning, source: spec.source, evidence: row?.evidence || [],
       ...(spec.title && row ? {title: spec.title(row)} : {}), ...(spec.refs ? {refs: spec.refs} : {}),
       chip: missing && !spec.chipRow ? enforcementChip(null, gate) : enforcementChip(chipRow || {}, gate, spec.check ?? CHECK_FOR[spec.id]),
     });
@@ -357,13 +357,30 @@ export function keyRows(rows, {times = null, eraId = null} = {}) {
     rec: r => (r?.value?.verified_on ? `verified ${r.value.verified_on}` : ''),
     meaning: "The broker's time, not MarketMind's; Zerodha may change it. MIS positions only.", source: 'broker_rules.yaml zerodha.mis_square_off_ist.fo'});
 
+  // Market facts (T-1548): each with the primary source it was read from (title, link, retrieved date) on screen
+  add({id: 'rules.costs_slippage', key: 'option_tick', label: 'Option tick size', group: 'Market facts',
+    value: r => (num(r.value?.min_rupees_per_unit_per_side) !== null
+      ? `each contract's own Kite tick size; ₹${r.value.min_rupees_per_unit_per_side} when it is not known` : shown(r)),
+    meaning: 'Prices and the one-tick slippage floor use the contract\'s tick: ₹0.05 for index options and for stock options on an underlying at ₹250 or above, ₹0.01 below.',
+    source: 'costs.yaml slippage.min_rupees_per_unit_per_side'});
+  add({id: 'data.kite_history_max_days', label: 'Kite history days per request', group: 'Market facts',
+    value: r => (r.value && typeof r.value === 'object' ? `${Object.entries(r.value).map(([k, v]) => `${k} ${v}`).join(' · ')} days` : shown(r)),
+    rec: r => (String(r?.status || '') === 'VALIDATED' ? 'validated' : 'not validated: Kite publishes no limit'),
+    meaning: 'The most calendar days asked of Kite in one history request, by candle size; at or below the limits Kite\'s own error text reports.',
+    source: 'kite_limits.yaml history_max_days'});
+  for (const r of (rows || []).filter(x => x && String(x.id || '').startsWith('schedule.special_session.'))) {
+    add({id: r.id, label: r.label, group: 'Market facts', chipRow: () => ({source_kind: 'schedule'}),
+      rec: x => (String(x?.status || '') === 'VALIDATED' ? 'NSE circular' : 'not served by the schedule'),
+      meaning: r.meaning, source: 'session_schedule.yaml special_sessions'});
+  }
+
   // Safety
   add({id: 'engine.mode', label: 'Signal engine mode', group: 'Safety', rec: () => 'watch only',
     meaning: 'observe records signals and sends nothing.', source: 'signal engine mode'});
   return out;
 }
 
-export const KEY_GROUPS = ['All', 'Risk and sizing', 'Idea gate', 'Alerts', 'Session', 'Safety'];
+export const KEY_GROUPS = ['All', 'Risk and sizing', 'Idea gate', 'Alerts', 'Session', 'Market facts', 'Safety'];
 
 /** The base line (facts only, T-885): "Base ₹x · Kite opening balance ₹y − collateral ₹z (collateral relation …)". */
 export function baseLine(budget) {
