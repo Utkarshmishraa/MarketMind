@@ -64,7 +64,7 @@
 
 
 
-@media (max-width: 600px) {
+@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .section { padding: 10px; }
 }
 
