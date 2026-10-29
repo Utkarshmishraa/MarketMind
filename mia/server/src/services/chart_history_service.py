@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import numpy as np
+from market_observability.step_timing import StepTimer
 
 from src.services import wilder_indicators as wi
 
@@ -76,6 +77,17 @@ MAX_CACHED_ROWS = 80_000          # per symbol+interval file (minute candles: ~ 
 # calls (8-11 s per 1D chart on 15 Oct while the shared historical budget was busy).
 # Value: (monotonic time, the request's UTC clock) of the last read that asked insight_data for the tail.
 _TAIL_FETCHED: dict[tuple, tuple[float, datetime]] = {}
+# T-1928: how long a chart read waits for its tail top-up (the forming bar, bars closed since the last read) before it
+# answers with the closed bars it holds; the top-up then finishes in the background for the next read. UNCALIBRATED
+# (a quarter of the server's 500 ms read budget, mia/config/ui/perf-budget.json apiP95Ms.server, for the rest of the read).
+TAIL_WAIT_SECONDS = 0.25
+_TAIL_TASKS: dict[tuple, asyncio.Future] = {}   # one top-up in flight per (cache dir, symbol, interval)
+
+
+def _settle_tail_task(task: asyncio.Future) -> None:
+    """A background top-up's failure is logged (the next read asks again), never left unretrieved."""
+    if not task.cancelled() and task.exception() is not None:
+        _log.warning("chart_tail_topup_failed error=%s", type(task.exception()).__name__)
 LEVELS_DAY_TAIL_SECONDS = 300.0
 
 
@@ -584,7 +596,8 @@ def moved_closes(cached: list[dict], fresh: list[dict], tol: float = READJUST_TO
 async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: datetime, *, client_factory: Callable[[], Any] | None = None,
                       cache_base: Path | None = None, token: int | None = None, exchange: str = "",
                       instruments_loader: Callable[[str, str, str], dict[int, dict]] | None = None,
-                      tail_fresh_seconds: float = 0.0, now: datetime | None = None) -> dict[str, Any]:
+                      tail_fresh_seconds: float = 0.0, now: datetime | None = None,
+                      tail_wait_seconds: float = 0.0) -> dict[str, Any]:
     """Candles for [from, to]: cache first, Kite for the missing parts, cache updated. Never raises on a partial
     failure once some data exists: the payload says ``partial`` and ``error`` instead so the chart still draws.
     ``exchange`` (NSE/BSE/NFO/BFO, optional) steers the token lookup; F&O contracts resolve from Kite's dump.
@@ -609,7 +622,11 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
     error = ""
     source = "cache"
     tok: int | None = None
-    if windows:
+    tail_pending = False
+
+    async def top_up() -> None:
+        """Kite (through market-data) for the missing windows, the cache updated: the read as it always was."""
+        nonlocal cached, windows, fetched, error, source, tok
         tok, why = token, ""
         if tok is None and is_index(symbol):   # T-916: every index through the one name map, by its spot name
             tok, why = await asyncio.to_thread(resolve_index_token, symbol, "", "", loader=instruments_loader)
@@ -683,11 +700,45 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                 if not cached:
                     raise
                 error = f"{exc} Showing cached candles only."
+
+    if windows:
+        last_open = datetime.fromtimestamp(cached[-1]["time"], timezone.utc) if cached else None
+        tail_only = (tail_wait_seconds > 0 and interval != "day" and bool(cached) and len(windows) == 1
+                     and windows[0][0] == last_open)
+        if not tail_only:
+            await top_up()
+        else:
+            # T-1928 (live 28-29 Oct: candles/history p95 2.0 s while its p50 was 13-110 ms): in session every chart read
+            # asked market-data for the tail, and the forming bar is never held there, so EVERY read waited for a Kite
+            # call queued behind the shared history limiter. The closed bars already held are the answer; the top-up
+            # (forming bar, bars closed since) is waited for at most tail_wait_seconds and otherwise finishes in the
+            # background for the next read (one top-up per symbol and interval at a time).
+            task = _TAIL_TASKS.get(tail_key)
+            mine = task is None or task.done()
+            if mine:
+                task = asyncio.ensure_future(top_up())
+                _TAIL_TASKS[tail_key] = task
+                task.add_done_callback(_settle_tail_task)
+            done, _pending = await asyncio.wait({task}, timeout=tail_wait_seconds)
+            if done:
+                task.result()                      # a failure that was raised before is raised now
+                if not mine:                       # another read's top-up: its rows are in the cache now
+                    cached = await asyncio.to_thread(load_cache, symbol, interval, cache_base)
+                    source = "cache"
+            else:
+                # only bars that were final when they were stored: a bar still forming at the last tail read is left
+                # out (the live ticks draw it), never shown with the values it had then
+                fetched_at = fetched_before[1] if fetched_before else None
+                step = INTERVAL_MINUTES[interval] * 60
+                keep = [c for c in cached if fetched_at is not None and c["time"] + step <= fetched_at.timestamp()]
+                if fetched_at is None:
+                    keep = cached[:-1]
+                cached, tail_pending = keep or cached[:0], True
     lo, hi = int(from_dt.timestamp()), int(to_dt.timestamp())
     times = [c["time"] for c in cached]
     rows = cached[bisect.bisect_left(times, lo):bisect.bisect_right(times, hi)]
     return {"symbol": symbol, "interval": interval, "candles": rows, "source": source, "fetched": fetched,
-            "partial": bool(error), "error": error,
+            "partial": bool(error), "error": error, "tail_pending": tail_pending,
             "earliest_cached": cached[0]["date"] if cached else None, "is_index": is_index(symbol)}
 
 
@@ -796,10 +847,13 @@ def compute_levels(candles: list[dict], daily: list[dict], interval: str) -> dic
 # ----------------------------------------------------------------------------- endpoint payload
 
 async def chart_history(symbol: str, interval: str, range_key: str | None = None, *, before: int | None = None,
-                        days: int | None = None, now: datetime | None = None, exchange: str = "", **deps) -> dict[str, Any]:
+                        days: int | None = None, now: datetime | None = None, exchange: str = "",
+                        steps: StepTimer | None = None, **deps) -> dict[str, Any]:
     """Payload for GET /zerodha/candles/history. ``range_key`` picks the window (1D..MAX); ``before`` (epoch s)
     asks for candles ending there (scroll-back), ``days`` overrides the range length; ``exchange`` (optional,
-    NSE/BSE/NFO/BFO) steers the instrument lookup (an option's premium chart sends NFO/BFO)."""
+    NSE/BSE/NFO/BFO) steers the instrument lookup (an option's premium chart sends NFO/BFO). ``steps`` (T-1928) gets
+    the read's Server-Timing steps: candles and day_candles (each read's own time; they run at once), reads (both
+    done), levels (indicators and levels)."""
     now = now or datetime.now(timezone.utc)
     if interval not in INTERVAL_MINUTES:
         raise KiteHistoryError("Unsupported interval", 422)
@@ -812,20 +866,43 @@ async def chart_history(symbol: str, interval: str, range_key: str | None = None
         from src.services import market_state_service as ms
         since = ms.previous_session(ms.ist_today(to_dt))   # the session before today; today's bars follow it
         from_dt = datetime.combine(since, datetime.min.time(), IST).astimezone(timezone.utc)
-    data = await get_candles(symbol, interval, from_dt, to_dt, exchange=exchange, now=now, **deps)
+    steps = steps if steps is not None else StepTimer()
+
+    async def timed(name, read):
+        start = time.perf_counter()
+        try:
+            return await read
+        finally:
+            steps.steps[name] = round((time.perf_counter() - start) * 1000, 1)
+
+    async def day_candles():
+        try:   # 52-week / 20-day levels need day candles: cached day file, or one Kite request (cached afterwards)
+            return (await get_candles(symbol, "day", now - timedelta(days=400), now, exchange=exchange,
+                                      tail_fresh_seconds=LEVELS_DAY_TAIL_SECONDS, now=now, **deps))["candles"]
+        except KiteHistoryError:
+            return None
+
+    if interval == "day":
+        data, day_rows = await timed("candles", get_candles(symbol, interval, from_dt, to_dt, exchange=exchange, now=now, **deps)), None
+    else:
+        # T-1928 (live 28 Oct: candles/history p95 2.1 s, the Charts and Trades pages' slowest read): the day candles of
+        # the levels were read only after the chart's own candles answered, two gateway round trips one after the other.
+        # They do not depend on each other, so both are read at once (a failed chart read still fails the answer).
+        reads = await asyncio.gather(timed("candles", get_candles(symbol, interval, from_dt, to_dt, exchange=exchange, now=now,
+                                                                  tail_wait_seconds=TAIL_WAIT_SECONDS, **deps)),
+                                     timed("day_candles", day_candles()), return_exceptions=True)
+        if isinstance(reads[0], BaseException):
+            raise reads[0]
+        data, day_rows = reads[0], (None if isinstance(reads[1], BaseException) else reads[1])
+    steps.lap("reads")
     candles = data["candles"]
     if range_key == "1D" and not before and candles:
         last_session = _session(candles[-1])
         candles = [c for c in candles if _session(c) == last_session]
-    daily = candles if interval == "day" else None
-    if interval != "day" and candles:
-        try:   # 52-week / 20-day levels need day candles: cached day file, or one Kite request (cached afterwards)
-            daily = (await get_candles(symbol, "day", now - timedelta(days=400), now, exchange=exchange,
-                                       tail_fresh_seconds=LEVELS_DAY_TAIL_SECONDS, now=now, **deps))["candles"]
-        except KiteHistoryError:
-            daily = None
+    daily = candles if interval == "day" else (day_rows if candles else None)
     indicators, levels = await asyncio.to_thread(   # T-1675: CPU work off the loop (the server's other reads go on)
         lambda: (compute_indicators(candles, index=data["is_index"]), compute_levels(candles, daily or [], interval)))
+    steps.lap("levels")
     return {**data, "candles": candles, "range": range_key, "from": from_dt.isoformat(), "to": to_dt.isoformat(),
             "count": len(candles), "has_more": bool(candles),
             "indicators": indicators,

@@ -1,6 +1,8 @@
 // T-398: everything the chart draws, derived in one pure function from the payloads, the clock and the schedule, so
 // the component only paints it and tests can check it without a canvas.
 import { buildLevelLines, trendLines } from '@/lib/chart-history';
+import { clampAge, sourceClockSkewTitle } from '@/lib/ist-format';
+import { coarseDuration } from '@/lib/ui-core/age.js';
 import { phaseAt, sessionTimes, eraFor, hmText } from '@/components/dashboard/schedule';
 import { computeIndicators } from './indicators';
 import {
@@ -75,9 +77,41 @@ export function deriveChart({
     phase, times, closed, forming, formingEnd: split.formingEnd, zones, frozenNow, indexSeries, indicators, rules, weekly, intraday,
     trend,
     lines: [...levelLines, ...ideaLines, ...closeLines, ...mineLines], mineNotes: mine.notes, fills, markers, fillsAsOf: fillsAsOf(journal),
-    underlyingNote, age, lastPrice: lastBar ? lastBar.close : null,
+    underlyingNote, age, asOf, marketShut, lastPrice: lastBar ? lastBar.close : null,
     legend: legendLine({ closed, forming, formingEnd: split.formingEnd, timeframe, weekly }),
     empty: emptyState({ error, count: raw.length, phase, symbol: view.chartSymbol }),
     closedNote: raw.length ? closedDayNote(phase) : '',
   };
+}
+
+/**
+ * T-1928 (live 28-29 Oct: Charts "takes 60 s to finish", a 50-85 ms long task every second while nothing changed): the
+ * parts of the chart that follow the wall clock and the live tick, laid over deriveChart's answer. deriveChart (levels,
+ * trend lines, freeze zones, the closed-candle split; ~25 ms on 200 candles) runs on the data and the minute clock only;
+ * this cheap step gives the last-price age at `nowSec`, the retry countdown, the loading line and the live tick's price.
+ * `staleAt` is the second a LIVE price turns STALE (the page re-reads the clock then, so no age waits for the minute).
+ */
+export function chartNow(derived, { nowSec, config = {}, view = {}, liveTick = null, symbol = '', exchange = '', error = '', retryAt = null, loaded = true }) {
+  const out = { ...derived };
+  if (Number.isFinite(nowSec) && derived.asOf !== undefined) {
+    out.age = ageState(derived.asOf, nowSec, config?.staleSeconds, { frozen: derived.frozenNow && Boolean(view?.freezeKind), closed: derived.marketShut });
+  }
+  if (error) out.empty = emptyState({ error, retrySeconds: retryAt === null ? null : Math.max(0, Math.ceil(retryAt / 1000 - nowSec)) });
+  // T-844 / T-1648: until this chart's history arrives, say so (never "No candles in this window")
+  else if (!loaded) out.empty = { kind: 'loading', reconnect: false, text: 'Loading candle history from Kite… (the live candle shows until it arrives)' };
+  const snapshotStale = out.age?.tone === 'LIVE' && Number.isFinite(out.age.secs) && Number.isFinite(config?.staleSeconds)
+    ? nowSec - out.age.secs + config.staleSeconds : null;
+  if (!liveTick || liveTick.symbol !== symbol || liveTick.exchange !== (exchange || 'NSE')) {
+    return out.age?.tone === 'LIVE' ? { ...out, staleAt: snapshotStale, age: { ...out.age, tone: 'DELAYED',
+      text: `${out.age.text.replace(/^LIVE/, 'SNAPSHOT')} · waiting for ticks` } } : { ...out, staleAt: snapshotStale };
+  }
+  // T-1051: a closed or frozen market keeps the derived CLOSED / FROZEN state; only the last price is taken from the tick
+  if (out.age?.tone === 'CLOSED' || out.age?.tone === 'FROZEN') return { ...out, staleAt: null, lastPrice: liveTick.ltp };
+  const limit = config?.staleSeconds || 120;
+  const priceAge = clampAge(nowSec - liveTick.received);
+  const tone = liveTick.connected && priceAge < limit ? 'LIVE' : 'STALE';
+  // T-1445 / T-1510: no ticking seconds on the pill; a fresh price says LIVE, a stale one its age in whole minutes
+  const words = tone === 'LIVE' ? 'LIVE · Kite WebSocket' : `STALE · Kite WebSocket · ${coarseDuration(priceAge)}`;
+  return { ...out, lastPrice: liveTick.ltp, staleAt: tone === 'LIVE' ? liveTick.received + limit : null, age: { tone, text: words, secs: priceAge,
+    title: [`${priceAge} s since the last tick`, sourceClockSkewTitle(nowSec - liveTick.at)].filter(Boolean).join(' · ') } };
 }
