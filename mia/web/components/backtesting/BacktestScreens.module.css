@@ -6,8 +6,9 @@
 .line { margin: 0; color: var(--muted); font-size: var(--f12); }
 .line a { color: var(--up); }
 .sub { margin: 8px 0 4px; font-size: var(--f14); }
-/* a tab whose main column is a workspace (Paper, Run a test): one scroll owner inside the content zone */
-.body { min-height: 0; height: 100%; overflow: auto; scrollbar-width: thin; }
+/* T-2170 (owner 29 Oct: one scroll area per page, the shell's main content container): the Paper tab's ledger is as tall
+   as its content; it never scrolls inside (it was a fixed-height box scrolling 2210 px in 617 px at 1366 and 1920) */
+.body { min-width: 0; }
 
 /* the example trades in a family's drawer: the full drawer width, cells wrap at spaces (never inside a figure) */
 table.examples { width: 100%; min-width: 0; }

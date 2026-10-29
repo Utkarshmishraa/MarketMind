@@ -17,6 +17,7 @@ import { pairForIdea, pairForTrade } from '../components/chart/pairing.js';
 import { INDICATORS_DEFAULT, LEVEL_GROUPS_DEFAULT } from '../lib/chart-history.js';
 import { themeTokens } from '../lib/chart-palette.js';
 import { configContext } from './support/config-context.js';
+import { LAYOUT } from '../lib/ui-layout.js';
 
 // T-398 Live chart. Config is the Orchestrator's config/context answer over MIA's REAL files (session_schedule.yaml,
 // market_calendar.json, ideas.yaml; T-1208), so a
@@ -426,9 +427,10 @@ describe('T-610 layout (user 9 Oct ~19:05): wider side panels, the chart directl
     expect(css).toMatch(/\.grid \{[^}]*grid-template-columns: minmax\(250px, 23%\) minmax\(0, 1fr\) minmax\(280px, 23%\)/);
     expect(css).not.toMatch(/grid-template-columns: 240px minmax\(0, 1fr\) 280px/);
     // T-2163 (owner: one scroll area per page, the shell's main content container): the page, its columns and its cards
-    // grow with their content at every width; only bounded boxes (the chart frame, the stock search list) clip or scroll.
+    // grow with their content at every width; only the chart frame is a bounded box. T-2170: the stock search list too
+    // grows with its rows (a short list + Show more), it never scrolls inside.
     // Fails on the old CSS: from 1181 px .root clipped, .side / .main and every context card scrolled inside.
-    const LAYOUT_BOXES = new Set(['.page', '.root', '.grid', '.side', '.main', '.stage', '.context', '.card', '.rail', '.below']);
+    const LAYOUT_BOXES = new Set(['.page', '.root', '.grid', '.side', '.main', '.stage', '.context', '.card', '.rail', '.below', '.stockResults', '.stockList']);
     const scrollers = [];
     for (const [, selectors, body] of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       const boxes = selectors.split(',').map(sel => sel.trim().split(/[\s>+~]+/).pop().replace(/:global\([^)]*\)/g, '').replace(/\[[^\]]*\]|:[\w-]+(\([^)]*\))?/g, ''));
@@ -437,6 +439,23 @@ describe('T-610 layout (user 9 Oct ~19:05): wider side panels, the chart directl
     expect(scrollers).toEqual([]);
     // T-509 floor: no font size under 12 px in the module
     for (const [, px] of css.matchAll(/font-size: ([\d.]+)px/g)) expect(Number(px)).toBeGreaterThanOrEqual(12);
+  });
+  it('T-2170: the stock search lists layout.json chartSearch.shown matches and a Show more line, never the whole list', () => {
+    const view = resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []);
+    const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
+    const stocks = Array.from({length: 20}, (_, i) => ({symbol: `STK${String(i).padStart(2, '0')}`, companyName: `Company ${i}`}));
+    const {shown, step} = LAYOUT.chartSearch;
+    expect(shown).toBeLessThan(stocks.length);   // the fixture is longer than the short list
+    const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, {stockChoices: stocks})} />);
+    const results = html.slice(html.indexOf('data-testid="chart-stock-results"'), html.indexOf('data-testid="manual-watch-tools"'));
+    expect(results.match(/<li>/g)).toHaveLength(shown);
+    expect(results).toContain('STK00');
+    expect(results).not.toContain(`STK${String(shown).padStart(2, '0')}`);
+    expect(text(results)).toContain(`Show ${Math.min(step, stocks.length - shown)} more`);
+    expect(text(results)).toContain(`${stocks.length - shown} more · type to narrow`);
+    // a short match list draws every row and no Show more line
+    const few = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, {stockChoices: stocks.slice(0, 3)})} />);
+    expect(few).not.toContain('data-testid="chart-stock-more"');
   });
 });
 
