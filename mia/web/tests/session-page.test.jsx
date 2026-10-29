@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { machineRole } from '../components/session/server-config.js';
 import { configContext } from './support/config-context.js';
+import { SYSTEM_KEYS } from '../hooks/useSystem';
 import {
   attemptLine, banCheck, buildChecks, calendarCheck, CHECK_SLOTS, cashCheck, controlRows, dataCheck, expiryKind, kiteCheck, NEVER_FROM_BROWSER,
   readiness, readMark, READ_STEPS, riskRows, routineAt, sessionChecks, serviceHealthLines, serviceSummary, SERVICE_LABELS, tradingDaysTo, validateBanPaste,
@@ -379,6 +380,7 @@ describe('4. Data health', () => {
   });
   it('reports the latest chain capture and fails closed when live snapshots go stale or missing', () => {
     const now = ist(D, '10:00:05');
+    expect(SYSTEM_KEYS.chainSnapshots(D)).toEqual(['next', '/api/market-insight/snapshots/status', D]);
     const fresh = dataCheck({...base, routine: R('10:00:05'), now});
     expect(fresh.lines.join(' | ')).toContain('chain snapshot 5 s old (captured 10:00:00; stale after 120 s)');
     const stale = dataCheck({...base, routine: R('10:03:00'), now: ist(D, '10:03:00'),
