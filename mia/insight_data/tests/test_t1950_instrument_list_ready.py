@@ -39,13 +39,13 @@ def test_todays_list_is_fetched_after_the_ready_time_not_at_the_pre_open(instrum
     os.utime(friday, (datetime(2026, 10, 23, 8, 40, tzinfo=IST).timestamp(),) * 2)
     state["now"] = MON_0830
     asyncio.run(client.instruments("NFO"))
-    assert calls == [] and client.instruments_fetched_at.startswith("2026-10-23T08:40")   # old: "now" (Monday 08:30)
+    assert calls == [] and client.instruments_fetched_at["NFO"].startswith("2026-10-23T08:40")   # old: "now" (Monday 08:30)
     state["now"] = MON_0836
     rows = asyncio.run(client.instruments("NFO"))
     assert rows[0]["lot_size"] == "65" and len(calls) == 1      # old code: Friday's list, no Kite call until 09:00
     assert client.instruments_list["NFO"] == {"day": "2026-10-26", "fallback_reason": None}
     assert (cache / "instruments-NFO-2026-10-26.csv").is_file()
-    assert client.instruments_fetched_at.startswith("2026-10-26T08:36")
+    assert client.instruments_fetched_at["NFO"].startswith("2026-10-26T08:36")
 
 
 def test_a_list_kite_has_not_regenerated_yet_is_not_stored_as_todays(instruments):
@@ -58,7 +58,7 @@ def test_a_list_kite_has_not_regenerated_yet_is_not_stored_as_todays(instruments
     assert rows[0]["lot_size"] == "75" and len(calls) == 1
     assert not (cache / "instruments-NFO-2026-10-26.csv").exists()   # old code: stored as Monday's, kept all day
     assert client.instruments_list["NFO"]["day"] == "2026-10-23"
-    assert client.instruments_fetched_at.startswith("2026-10-23T08:40")  # contract facts stay EARLY (fail closed)
+    assert client.instruments_fetched_at["NFO"].startswith("2026-10-23T08:40")  # contract facts stay EARLY (fail closed)
     asyncio.run(client.instruments("NFO"))
     assert len(calls) == 1                                       # asked again only after INSTRUMENTS_RETRY_S
     client._instruments_retry_at["NFO"] = 0.0                    # the retry window has passed
