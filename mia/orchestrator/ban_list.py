@@ -154,7 +154,6 @@ def near_ban_fact(symbol: str | None, level: dict | None) -> dict | None:
 
 
 MWPL_SYMBOL = re.compile(r"[A-Z0-9&\-]{1,32}")
-MWPL_MAX_ROWS = 2000   # NSE has ~200-250 F&O stocks; far more rows is not the combined OI file
 
 
 def normalise_mwpl_rows(raw) -> list[dict]:
@@ -162,8 +161,6 @@ def normalise_mwpl_rows(raw) -> list[dict]:
     file, so a half-read file never understates how close a stock is to the ban). Raises ValueError."""
     if not isinstance(raw, list) or not raw:
         raise ValueError("rows must be a non-empty list")
-    if len(raw) > MWPL_MAX_ROWS:
-        raise ValueError(f"more than {MWPL_MAX_ROWS} rows")
     out, seen = [], set()
     for row in raw:
         if not isinstance(row, dict):
