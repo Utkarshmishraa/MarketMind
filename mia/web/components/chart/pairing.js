@@ -93,10 +93,13 @@ export function alignedTimes(...lists) {
   return [...set].sort((a, b) => a - b);
 }
 
-/** `candles` plus a whitespace bar {time, whitespace: true} at each of `times` it has no candle for, in time order. */
+/** `candles` plus a whitespace bar {time, whitespace: true} at each of `times` it has no candle for, in time order.
+ * T-2161: a pane with no candles yet draws nothing, never a whitespace-only series. lightweight-charts 5.2 then drops
+ * the whitespace points on the next repaints (time scale 6 points instead of 9), so a sparse option's candles stood
+ * under the underlying's candles of other times and the shared crosshair named the wrong bar. */
 export function withWhitespace(candles, times) {
   const list = Array.isArray(candles) ? candles : [];
-  if (!Array.isArray(times) || !times.length) return list;
+  if (!list.length || !Array.isArray(times) || !times.length) return list;
   const have = new Set(list.map(c => c.time));
   const gaps = times.filter(t => !have.has(t)).map(time => ({time, whitespace: true}));
   return gaps.length ? [...list, ...gaps].sort((a, b) => a.time - b.time) : list;
