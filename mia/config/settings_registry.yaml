@@ -6861,6 +6861,14 @@ code_constants:
      meaning: "fewest outcomes before a strategy family's evidence is judged"}
   - {file: mia/orchestrator/ideas/equity.py, name: LONG_HIGH_SESSIONS, class: TRADING_VALUE, value: 252, status: UNVALIDATED,
      meaning: "sessions in the 52-week high/low window (one NSE year, a convention)"}
+  - {file: mia/orchestrator/ban_list.py, name: NEAR_BAN_ALERT_PCT, class: MARKET_FACT, value: 60.0, status: VALIDATED,
+     meaning: "T-991: NSE broadcasts an MWPL utilisation alert once a stock's Future Equivalent OI exceeds 60% of its MWPL; the option card's near-ban line starts here (advice only)",
+     evidence: [{"url": "https://nsearchives.nseindia.com/content/circulars/SURV71090.pdf", "title": "NSE/SURV/71090 (Ref. 849/2025), 31 Oct 2025, Annexure 1 item 1.4: MWPL utilisation message above 60% of MWPL", "retrieved": "2026-10-29"}]}
+  - {file: mia/orchestrator/ban_list.py, name: BAN_PCT, class: MARKET_FACT, value: 95.0, status: VALIDATED,
+     meaning: "T-991: a stock enters the F&O ban period when market wide Future Equivalent OI exceeds 95% of MWPL (end of day); then trades may only reduce positions",
+     evidence: [{"url": "https://www.sebi.gov.in/sebi_data/attachdocs/may-2025/1748521484014.pdf", "title": "SEBI/HO/MRD/TPD-1/P/CIR/2025/79, 29 May 2025, paras 5.2.6, 5.3.1, 5.3.2", "retrieved": "2026-10-29"}]}
+  - {file: mia/orchestrator/ban_list.py, name: MWPL_MAX_AGE_DAYS, class: TRADING_VALUE, value: 5, status: UNCALIBRATED,
+     meaning: "T-991: an MWPL / FutEq OI file older than this many calendar days is unknown (the card shows no near-ban line)"}
   - {file: mia/orchestrator/ideas/equity.py, name: NSE_EQUITY_TICK_ABOVE, class: MARKET_FACT, value: 5.0, status: VALIDATED,
      meaning: "NSE equity tick above Rs 20,000",
      evidence: [{"url": "https://nsearchives.nseindia.com/content/circulars/CMTR67133.pdf", "title": "NSE/CMTR/67133 Revision in tick size of securities in CM segment - Update", "retrieved": "2026-10-24"}]}
