@@ -148,4 +148,12 @@ describe('a frozen price feed never reads live', () => {
     expect(trackerPriceWord(leg, t0 + 60_000)).toBe('last trade');
     expect(trackerPriceWord({price: {state: 'live'}}, t0)).toBe('last trade');   // no time at all: not vouched for
   });
+  it('T-1311: the chart position price uses its Tracker source word and 40 s exchange age', async () => {
+    const {positionPriceStatus} = await import('../components/personal/live-prices.js');
+    const now = Date.parse('2026-10-08T11:41:58+05:30');
+    const row = {price_source: 'KITE_WS_TICK_LAST', price_state: 'last trade',
+      price_at: new Date(now - 40_000).toISOString(), price_stale: false, price_delayed: false};
+    expect(positionPriceStatus(row, {state: 'LIVE', stream: {connected: true}}, now))
+      .toMatchObject({delayed: false, text: 'last trade · 40 s old'});
+  });
 });
