@@ -1,7 +1,7 @@
 """T-957 (T-912 #4): The server reads the market regime from its one owner, the Orchestrator, over HTTP.
 
 The server used to classify a volatility regime itself from yfinance ^NSEI (ATR% >= 2% = HIGH), which disagreed with
-orchestrator/regime.py and added a non-Kite NIFTY source. These tests pin the consumer side of the contract
+orchestrator/ideas/regime.py and added a non-Kite NIFTY source. These tests pin the consumer side of the contract
 (mia/tests/fixtures/t957_orchestrator_market_regime.json, SIMULATED) and that server no longer computes a regime.
 """
 from __future__ import annotations

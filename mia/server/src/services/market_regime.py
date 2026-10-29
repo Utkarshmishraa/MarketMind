@@ -2,7 +2,7 @@
 Market regime, read from its one owner: the Orchestrator (T-957, T-912 #4).
 
 The server used to classify a Nifty "volatility regime" itself from yfinance ^NSEI daily ATR% (HIGH at >= 2%), while the
-Orchestrator classifies the live regime from Kite NIFTY 5m evidence (orchestrator/regime.py, ATR% buckets 0.3 / 0.8 /
+Orchestrator classifies the live regime from Kite NIFTY 5m evidence (orchestrator/ideas/regime.py, ATR% buckets 0.3 / 0.8 /
 1.5). The two disagreed (ATR 1.2% was LOW here and HIGH there) and the server brought in a second, non-Kite NIFTY source.
 The server no longer computes a regime: it reads the Orchestrator's current verdict over HTTP from
 ``GET {ORCHESTRATOR_API_BASE_URL}/api/orchestrator/market/regime`` and passes it on with its ``as_of`` and source.
@@ -19,7 +19,7 @@ import httpx
 
 REGIME_PATH = "/api/orchestrator/market/regime"
 SOURCE = "ORCHESTRATOR"
-SOURCE_DETAIL = "Orchestrator live regime (Kite NIFTY 5m, orchestrator/regime.py)"
+SOURCE_DETAIL = "Orchestrator live regime (Kite NIFTY 5m, orchestrator/ideas/regime.py)"
 UNAVAILABLE = "UNAVAILABLE"
 # Kept for the RegimeDTO response shape only; nothing varies by regime (D-005).
 DEFAULT_DECAY_RATE = 0.01
