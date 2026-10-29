@@ -86,6 +86,9 @@ export function caseCards(row, ctx) {
   const L = T ? V.levelsCardOf(T) : null;
   if (L) out.push({key: 'levels', card: {id: 'levels', title: 'Levels', body: levelsBody(L, row, ctx.test)}});
   const plain = row.kind === 'idea' ? M.plainOf(row.src, ctx.glossary) : null;
+  if (row.hardToExit && Array.isArray(row.hardToExitFacts)) {
+    out.push({key: 'exit-liquidity', card: {id: 'exit-liquidity', title: 'Exit liquidity', body: <FactRows rows={rows(row.hardToExitFacts)} label="Exit liquidity" testId="thin-exit-facts" />}});
+  }
   if (T && plain) {
     out.push({key: 'plain', card: {id: 'plain', title: 'Four questions', body: plainBody(plain)}});
     out.push({key: 'money', card: {id: 'money', title: 'Money', body: moneyBody(plain)}});

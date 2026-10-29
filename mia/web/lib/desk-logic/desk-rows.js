@@ -217,6 +217,28 @@
     return `hard to exit: ${why || 'the live quote is thin'}`;
   }
 
+  // T-976: preserve the monitor's exit facts as a complete, named set on THIN rows.
+  // A missing field stays visible as UNAVAILABLE; never infer liquidity from another quote.
+  function hardToExitFacts(item) {
+    const q = item && item.liquidity && typeof item.liquidity === 'object' ? item.liquidity : {};
+    const facts = Array.isArray(q.facts) ? q.facts : [];
+    const byKey = new Map(facts.map(f => [f.key, f]));
+    const fields = [
+      ['bid', 'Bid', q.bid, '₹'], ['ask', 'Ask', q.ask, '₹'],
+      ['spread_pct', 'Spread', q.spread_pct, '%'], ['volume_lots', 'Volume', q.volume_lots, ' lots'],
+      ['oi_lots', 'Open interest', q.oi_lots, ' lots'], ['minutes_since_last_trade', 'Last trade', null, ''],
+    ];
+    return fields.map(([key, label, fallback, suffix]) => {
+      const fact = byKey.get(key);
+      const value = fact ? fact.value : fallback;
+      const available = value !== null && value !== undefined && value !== '' && (fact ? fact.state === 'OK' && Number.isFinite(Number(value)) : Number.isFinite(Number(value)));
+      const rendered = key === 'minutes_since_last_trade' && available
+        ? `${Number(value) < 1 ? 'under 1' : `${Number(value).toFixed(Number(value) < 10 ? 1 : 0)}`} min ago`
+        : available ? `${suffix === '₹' ? '₹' : ''}${Number(value).toLocaleString('en-IN', {maximumFractionDigits: 2})}${suffix === '₹' ? '' : suffix}` : '';
+      return {key, label, value: available ? rendered : `UNAVAILABLE: ${fact?.reason || `monitor did not supply ${label.toLowerCase()}`}`, tone: available ? '' : 'act'};
+    });
+  }
+
   // T-863: what an APPROACHING idea is approaching (the PDH for a CE, the PDL for a PE: staged.py), never an entry.
   function approachText(trigger, spot, atr) {
     return [num(trigger) && `trigger ${price(trigger)}`, num(spot) && `spot ${price(spot)}`, num(atr) && `${atr.toFixed(2)} ATR away`,
@@ -543,7 +565,7 @@
     const whenAt = idea ? ideaTime(idea, String(item.payload?.event_type || idea.status).toUpperCase())
       : timeOf(/^APPROACHING$/i.test(String(item.payload?.event_type || '')) ? 'approaching at' : ENTRY_EVENT.test(String(item.payload?.event_type || '')) ? 'triggered' : 'updated', itemTimeIso(item));
     const when = ideaTimeText(whenAt.label, whenAt.at);
-    return baseRow({soundNote, desk, key: `q:${item.event_id}`, lane: notice ? 'entrywait' : held ? 'held' : entryAlert ? 'hardexit' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, hardToExit: thin ? hardToExitLine(item) : '',
+    return baseRow({soundNote, desk, key: `q:${item.event_id}`, lane: notice ? 'entrywait' : held ? 'held' : entryAlert ? 'hardexit' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, hardToExit: thin ? hardToExitLine(item) : '', hardToExitFacts: thin ? hardToExitFacts(item) : [],
       side: sideText, pastSl, dist: notice ? approachDist(lv.trigger, lv.spot) : toEntryText(prem.vsEntry), distPct: notice ? approachPct(lv.trigger, lv.spot) : (num(prem.vsEntry) ? Math.abs(prem.vsEntry) : null),
       holdLine: held ? backtestHoldLine(item) : '',
       ideaStatus: item.idea_status && typeof item.idea_status === 'object' ? item.idea_status : null,   // T-1586 (display only)
