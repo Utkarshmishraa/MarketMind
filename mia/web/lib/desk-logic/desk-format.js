@@ -491,6 +491,8 @@
   // T-1559: why /market-context had no context (orchestrator/market_context.py reasons; context-panel.js waitState adds
   // NO_ANSWER / NETWORK / HTTP_<status>), in words; an unknown code is shown in words as it came
   const CONTEXT_REASON_WORDS = Object.freeze({NO_OPTION_DATA: 'it has no option data for this symbol',
+    // T-2231: a stock's options trade, but market-data builds the option chain for index underlyings only
+    CHAIN_NOT_SERVED: 'the option chain is not built for this stock (market-data builds index chains only)',
     KITE_SESSION_EXPIRED: 'the Kite session has expired; log in to Kite again', INSIGHT_UNREACHABLE: 'the Insight data service is not answering',
     INVALID_SYMBOL: 'the symbol is not valid', NOT_READ_YET: 'the first read is still running; the card reads again every 30 s',
     NO_ANSWER: 'no answer within 6 s; the card reads again every 30 s', NETWORK: 'the request did not reach the Orchestrator'});
