@@ -2,12 +2,12 @@
    mia/config/ui/tokens.json; dark default, light under [data-theme='light']), never a value of its own. The short names
    below are this module's aliases of those tokens; --s3 and --plot have no token and are mixed from tokens (--plot is
    the same midpoint lib/chart-palette.js gives the chart canvas). Up/down are blue/orange; status is a word first.
-   The chart frame has a FIXED height (panes share it): CLS 0. */
+   The chart frame's height never depends on the data (CLS 0): on a phone a fixed --chartH, elsewhere the page height
+   (T-2205 below). */
 .root {
   --s1: var(--panel); --s2: var(--panel2); --s3: color-mix(in srgb, var(--panel2), var(--lineStrong) 12%);
   --plot: color-mix(in srgb, var(--bg), var(--panel)); --line2: var(--lineStrong);
   --tx: var(--text); --mu: var(--muted); --dim: var(--faint);
-  --chartH: 560px;
   background: var(--bg); color: var(--tx); font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 1.42;
   max-width: 1880px; margin: 0 auto; padding: 8px 16px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0;
 }
@@ -161,13 +161,34 @@
 .disclaimer { margin: 0; font-size: 13px; color: var(--dim); }
 
 .pairedFrame { overflow: visible; }
-@media (max-width: 900px) {
+/* the phone window size class (layout.json bp.phone, as in app/ui-tokens.css): each pane of a pair is as tall as
+   PairedChart gives it, one under the other */
+@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .pairedFrame { height: auto; min-height: 0; }
 }
 
-/* T-2163 (owner 29 Oct, T-2141: one scroll area per page, the shell's main content container): from 1181 px the chart
-   keeps its fixed frame height (--chartH, CLS 0) and the symbol rail, the chart column and the context cards are as tall
-   as their content; none of them scrolls inside (the old T-610 one-screen rule scrolled each column and each card). */
+/* T-2205 (owner 29 Oct 09:50: 'on charts page when opening two charts it gets squeezed and doesn't use the full height
+   available in the viewport'; root cause: one fixed 560 px frame for both panes at every window height). Outside the
+   phone class (width >= 600 px and not a phone held sideways) the chart grid takes the page height left under the KPI row
+   and the toolbar and is a size container; the frame fills it (100cqh) less the readout row (--chart-below-h). A pair
+   splits that height underlying / contract (--chart-split-*), each pane at least --chart-pane-min-h, one chart at least
+   --chart-single-min-h: a short window scrolls the page in the shell's one main scroller, never inside. The side columns
+   keep their content height (they overflow the container box into the same scroller). The chart canvases follow
+   through their ResizeObserver (LiveChart, CandlesChart). All numbers: layout.json chartFill. */
+@media (min-width: 1024px), (min-width: 600px) and (min-height: 501px), (min-width: 600px) and (orientation: portrait) {
+  .grid { flex: 1 1 0; min-height: 0; container-type: size; }
+  .frame { height: max(var(--chart-single-min-h), calc(100cqh - var(--chart-below-h))); }
+  .frame.pairedFrame { height: max(calc(2 * var(--chart-pane-min-h) + 8px), calc(100cqh - var(--chart-below-h))); }
+  /* the selectors outweigh PairedChart's own narrow-window rules (fixed 460 px panes in an auto-height root up to 900 px) */
+  .root .frame.frame > * { height: 100%; }
+  .root .frame.pairedFrame > * > [data-pane='underlying'] { flex: var(--chart-split-underlying) 1 0; height: auto; min-height: var(--chart-pane-min-h); }
+  .root .frame.pairedFrame > * > [data-pane='contract'] { flex: var(--chart-split-contract) 1 0; height: auto; min-height: var(--chart-pane-min-h); }
+  .root .pairedFrame :global(.liveChartCanvas) { min-height: 0; }
+}
+
+/* T-2163 (owner 29 Oct, T-2141: one scroll area per page, the shell's main content container): from 1181 px the symbol
+   rail, the chart column and the context cards are as tall as their content; none of them scrolls inside (the old T-610
+   one-screen rule scrolled each column and each card). */
 @media (min-width: 1181px) {
   .toolbar { flex: none; min-height: 32px; gap: 4px; }
   .main { padding: 4px 8px; }
