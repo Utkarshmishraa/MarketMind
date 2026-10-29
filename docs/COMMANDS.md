@@ -441,6 +441,11 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/
 # One arm alone: run_day ... --option-bars stream (default kite_history)
 # Tests: engine leases / contract bars / order updates, decisions switch, harness (fixture day)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider signal_engine/tests/test_t1552_leases.py signal_engine/tests/test_t1552_contract_bars.py orchestrator/tests/test_t1552_option_bars_switch.py replay_lab/tests/test_t1552_stage3_compare.py'
+# T-2204 bar shadow (read-only, seconds, off-market): the leased contracts' stream-built 1m / 5m candles (tick tapes)
+# vs the Kite bars market-data held that day (history_days.sqlite3, no Kite call); verdict vs the UNCALIBRATED
+# option_bar_shadow threshold in replay_lab/settings.yaml. In the jobs container (inputs are its volumes):
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m replay_lab.tools.option_bar_shadow --session 2026-10-29 --out /tmp/option_bar_shadow"
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider replay_lab/tests/test_t2204_option_bar_shadow.py'
 ```
 - **Run and read a replay report (T-1595, PowerShell):**
   `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\dev-replay-day.ps1 -Date 2026-10-23` runs the

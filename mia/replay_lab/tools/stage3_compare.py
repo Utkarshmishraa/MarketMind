@@ -33,6 +33,7 @@ from collections import Counter
 from datetime import date
 from pathlib import Path
 
+from orchestrator.bar_source import price_diff
 from replay_lab.sandbox.ports import TICKS, RecordedBars, ReplayCatalogue, tape_minutes
 
 SCHEMA = "stage3_compare/1"
@@ -84,8 +85,7 @@ def bar_diff(data_dir: Path, session: date, names: list[str], examples: int = 5)
                 row["equal"] += 1
             else:
                 row["different"] += 1
-                worst.append((max(abs(h.open - s.open), abs(h.high - s.high), abs(h.low - s.low), abs(h.close - s.close)),
-                              ts.isoformat(), [h.open, h.high, h.low, h.close, h.volume],
+                worst.append((price_diff(h, s), ts.isoformat(), [h.open, h.high, h.low, h.close, h.volume],
                               [s.open, s.high, s.low, s.close, s.volume]))
         worst.sort(reverse=True)
         out["contracts"][name] = {**row, "stream_from": cut.isoformat(), "ticks": tape["ticks"],

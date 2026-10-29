@@ -19,14 +19,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import sqlite3
 import sys
-import zlib
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import market_schedule
-from insight_data.history_days import IST, bar_open
+from insight_data.history_days import IST, bar_open, read_day_pieces
 
 MIA = Path(__file__).resolve().parents[1]
 DATA = Path(os.getenv("MIA_BACKTEST_DATA_DIR") or MIA / "replay_lab" / "data")
@@ -38,17 +36,12 @@ def held_bars(db: Path, session: date) -> dict[str, dict[datetime, tuple[list, f
     """token -> bar open -> (Kite candle row, capture age upper bound in s) of the session's held minute pieces.
     Read only (``mode=ro``): this job never writes market-data's store."""
     out: dict[str, dict[datetime, tuple[list, float]]] = {}
-    conn = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=30)
-    try:
-        rows = conn.execute("SELECT token, fetched_at, candles FROM history_days WHERE interval = 'minute' AND oi = 0 "
-                            "AND day = ?", (session.isoformat(),)).fetchall()
-    finally:
-        conn.close()
-    for token, fetched_at, blob in rows:
-        fetched = datetime.fromtimestamp(float(fetched_at), IST).replace(tzinfo=None)
-        bars = out.setdefault(str(token), {})
-        for row in json.loads(zlib.decompress(blob)):
-            opened = bar_open(row[0])
+    for token, oi, piece in read_day_pieces(db, session, "minute"):
+        if oi:
+            continue
+        fetched = datetime.fromtimestamp(piece.fetched_at, IST).replace(tzinfo=None)
+        bars = out.setdefault(token, {})
+        for opened, row in zip(piece.opens, piece.candles):
             bars[opened] = (row, (fetched - (opened + ONE_MINUTE)).total_seconds())
     return out
 
