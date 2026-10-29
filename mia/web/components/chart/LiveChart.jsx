@@ -557,7 +557,8 @@ export default function LiveChart({ config }) {
   const sections = useMemo(() => {
     const all = railModel({ desk: deskSections({ monitor: deskMonitor.data, ideas, history: deskHistory.data ?? undefined, session: deskSession },
       { now: (nowMinute || Math.floor(Date.now() / 60000)) * 60000 }) });
-    all.splice(1, 0, { id: 'manual-watch', title: 'Manual watch', open: true, empty: 'No charts saved yet. Add an index, stock or listed contract to watch it here.',
+    // the manual watch list follows the indices (My trades leads the rail: T-2196)
+    all.splice(all.findIndex(s => s.id === 'indices') + 1, 0, { id: 'manual-watch', title: 'Manual watch', open: true, empty: 'No charts saved yet. Add an index, stock or listed contract to watch it here.',
       items: manualWatch.map(item => ({ ...item, kind: 'watch', selection: item, key: manualWatchKey(item) })) });
     return all;
   }, [deskMonitor.data, ideas, deskHistory.data, deskSession, nowMinute, manualWatch]);
