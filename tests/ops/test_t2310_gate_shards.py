@@ -96,9 +96,9 @@ def test_the_impact_gate_plans_every_suite_on_its_own_recorded_seconds():
 
 def _queue_code() -> str:
     """The impact gate's job queue and planner (from the queue to the first suite loop), as it runs."""
-    start = IMPACT.index("# ---- the job queue")
+    queue = IMPACT[IMPACT.index("# ---- the job queue"):IMPACT.index("# ---- end of the job queue")]
     end = IMPACT.index("k=0\nwhile IFS=$'\\t' read -r key run_dir files; do\n  [ \"$key\" = PYTEST ]")
-    return IMPACT[start:end]
+    return queue + IMPACT[IMPACT.index("pycmd() {"):end]
 
 
 def _run(tmp_path, snippet: str, jobs: int = 1) -> subprocess.CompletedProcess:

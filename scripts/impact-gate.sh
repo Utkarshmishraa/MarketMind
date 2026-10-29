@@ -2,7 +2,8 @@
 # T-2123 (owner 28-29 Oct 2026: "only mandatory tests ... gates and release under minutes; industry standard"): the ONE
 # release gate. It tests what a deploy of <commit> changes against what runs live, on a git archive of the exact commit:
 #   1. the guard manifest (tests/guards.txt through scripts/guards.sh: the architecture lane, settings registry, the
-#      repo-walking guards) - always, first; a failure stops here
+#      repo-walking guards) - always; T-2312: the first job of the queue, beside the steps below; a failure fails the
+#      gate; a tree whose guards passed before (same branch record) is not checked twice
 #   2. the syntax of every changed file (scripts/syntax-check.sh)
 #   3. the change-impact selection (scripts/hotfix_plan.py impact): the Python tests that reach a changed file through
 #      the import graph (or name it), the vitest files a web change reaches, the Desk's node tests, the PowerShell stubbed
@@ -67,28 +68,6 @@ fi
 echo "Change-impact gate for $sha8 against ${BASE:0:8} (what runs live): $(grep -c . "$W/changed.txt") changed file(s), $JOBS processes$([ "$IN_SESSION" = 1 ] && echo ', in the change freeze: low priority')"
 failed=()
 
-# 1. the guard manifest, alone and first (T-2104: with the branch record, read here because the archive has no history)
-"$MIA_PY" "$S/scripts/arch_docs_check.py" record --repo "$REPO" --commit "$SHA" --out "$W/arch-docs.json" >/dev/null 2>&1 \
-  || echo "[INFO] no architecture docs record (the docs-follow-changes guard skips)"
-if TMPDIR="$W/tmp" MIA_PY="$MIA_PY" MM_ARCH_DIFF="$([ -s "$W/arch-docs.json" ] && echo "$W/arch-docs.json")" \
-   bash "$S/scripts/guards.sh" "$S" "$sha8" >"$W/guards.log" 2>&1; then
-  grep -E '^\[PASS\] guards' "$W/guards.log"
-else
-  grep -vE '^GUARDS (PASSED|FAILED)' "$W/guards.log" | tail -60
-  echo "[FAIL] guards — tests/guards.txt"
-  echo "RELEASE GATE FAILED for $sha8: guards — do not deploy."; exit 1
-fi
-# 2. syntax of the changed files
-MIA_PY="$MIA_PY" bash "$S/scripts/syntax-check.sh" "$S" "$W/changed.txt" || failed+=(syntax)
-# 3. the selection
-if ! "$MIA_PY" "$S/scripts/hotfix_plan.py" impact --root "$S" --changed "$W/changed.txt" --diff "$W/diff.txt" >"$W/plan.txt" 2>&1; then
-  cat "$W/plan.txt"; echo "RELEASE GATE FAILED for $sha8: the change-impact plan failed — do not deploy."; exit 1
-fi
-cp "$W/plan.txt" "${IMPACT_PLAN_OUT:-/dev/null}" 2>/dev/null || true
-get() { awk -F'\t' -v k="$1" '$1 == k {print $2}' "$W/plan.txt"; }
-echo "Areas: $(get AREAS); always-run: $(get ALWAYS)"
-while IFS= read -r why; do [ -n "$why" ] && echo "  whole suite: $why"; done < <(get FULL)
-
 # ---- the job queue: at most $JOBS processes; each job leaves <id>.rc and <id>.log
 declare -A LABEL=()
 n_jobs=0
@@ -100,6 +79,30 @@ queue() {   # id label dir command...
     echo $(( $(date +%s) - t0 )) >"$W/res/$id.secs"; exit "$rc" ) >"$W/res/$id.log" 2>&1 </dev/null \
     && echo 0 >"$W/res/$id.rc" || echo $? >"$W/res/$id.rc" &
 }
+# ---- end of the job queue
+# 1. the guard manifest (T-2104: with the branch record, read here because the archive has no history). T-2312 (T-2308
+# review: guards ran alone first, ~95 s of CPU over 6 processes, and again on the develop push): it starts here as the
+# first job of the queue and runs beside the syntax check, the plan and the tests (half the processes, at least 2); its
+# result counts like every job's, so a guard failure still fails the gate (fail closed: no result file = FAIL). The same
+# tree with the same branch record is checked once (scripts/guards.sh GUARDS_TREE_KEY: a stamp of its last pass).
+"$MIA_PY" "$S/scripts/arch_docs_check.py" record --repo "$REPO" --commit "$SHA" --out "$W/arch-docs.json" >/dev/null 2>&1 \
+  || echo "[INFO] no architecture docs record (the docs-follow-changes guard skips)"
+TREE="$("${G[@]}" rev-parse "$SHA^{tree}")"
+GKEY="$TREE-$( { [ -s "$W/arch-docs.json" ] && sha256sum "$W/arch-docs.json" || echo none; } | cut -c1-16)"
+queue guards "guards — tests/guards.txt" "$S" env MIA_PY="$MIA_PY" GUARDS_JOBS="$(( JOBS / 2 > 2 ? JOBS / 2 : 2 ))" \
+  GUARDS_TREE_KEY="$GKEY" MM_ARCH_DIFF="$([ -s "$W/arch-docs.json" ] && echo "$W/arch-docs.json")" \
+  bash "$S/scripts/guards.sh" "$S" "$sha8"
+# 2. syntax of the changed files
+MIA_PY="$MIA_PY" bash "$S/scripts/syntax-check.sh" "$S" "$W/changed.txt" || failed+=(syntax)
+# 3. the selection
+if ! "$MIA_PY" "$S/scripts/hotfix_plan.py" impact --root "$S" --changed "$W/changed.txt" --diff "$W/diff.txt" >"$W/plan.txt" 2>&1; then
+  cat "$W/plan.txt"; echo "RELEASE GATE FAILED for $sha8: the change-impact plan failed — do not deploy."; exit 1
+fi
+cp "$W/plan.txt" "${IMPACT_PLAN_OUT:-/dev/null}" 2>/dev/null || true
+get() { awk -F'\t' -v k="$1" '$1 == k {print $2}' "$W/plan.txt"; }
+echo "Areas: $(get AREAS); always-run: $(get ALWAYS)"
+while IFS= read -r why; do [ -n "$why" ] && echo "  whole suite: $why"; done < <(get FULL)
+
 pycmd() {   # run dir -> CMD: the pytest command of that suite, as the full gate runs it
   case "$1" in
     aiad) CMD=(env "PYTHONPATH=$S/aiad/src" "$AIAD_PY" -m pytest -q -p no:cacheprovider) ;;
