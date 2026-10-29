@@ -19,6 +19,9 @@ class Tick:
     volume_cum: Optional[int]            # day cumulative volume_traded; None for indices
     ltq: Optional[int]
     prev_close: Optional[float]          # packet ohlc.close = previous session close
+    # T-2275: the contract's own last trade (Kite full-mode tick ``last_trade_time``, quote packet bytes 44-48), tz-aware
+    # UTC like ts_exchange; None when the packet had none (ltp/quote mode, indices) and on tapes written before it.
+    last_trade_time: Optional[datetime] = None
 
 
 @dataclass(frozen=True, slots=True)

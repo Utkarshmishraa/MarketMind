@@ -54,6 +54,8 @@ flowchart LR
   budget; each problem (unhealthy, down, restarted, restart failed, budget used, collector stream down in session) is
   one incident in `service-alerts.json` that becomes one CRITICAL `SERVICE_DOWN` alert with sound, resolved when
   healthy; the alert's Restart button is never offered for the collector in session (T-2126, *merged, not yet live*).
+- **Web image inputs** (T-2311, 29 Oct night): the web build stage copies no `docs/` at all (the web reads the board
+  only through the server API), so a board-only commit no longer rebuilds or restarts the web container.
 - **Morning check** (T-1211): `scripts/go_no_go.py`, 08:30 IST on trading days, writes GO / NO-GO to
   `local-data/docker/orchestrator-state/morning-check/`.
 - **Secrets** stay in the machine env files and the service-token file; containers get them by mount, never in images

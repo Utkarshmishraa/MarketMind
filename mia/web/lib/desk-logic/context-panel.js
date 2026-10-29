@@ -75,9 +75,15 @@
       title: `${h.reasons.join('\n')}\n\n${h.note || ''}`};
   }
   function metaText(data) {
+    const rawSource = String(data.source || '?');
+    const source = /^[A-Z0-9_]+$/.test(rawSource) ? words(rawSource).replace(/^\w/, ch => ch.toUpperCase()) : rawSource;
     const when = data.as_of ? whenText(data.as_of) : 'time unknown';
     const age = ageText(data.age_seconds);
-    return `${data.source || '?'} · ${when}${age ? ` · ${age}` : ''}${data.expiry ? ` · exp ${data.expiry}` : ''} · information only, UNCALIBRATED`;
+    const expiryDay = typeof data.expiry === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.expiry) ? data.expiry : '';
+    const expiryDate = expiryDay ? new Date(`${expiryDay}T00:00:00Z`) : null;
+    const validExpiry = expiryDate && Number.isFinite(expiryDate.getTime()) && expiryDate.toISOString().slice(0, 10) === expiryDay;
+    const expiry = validExpiry ? ` · exp ${F.sessionDay(expiryDay)}` : '';
+    return `${source} · ${when}${age ? ` · ${age}` : ''}${expiry} · information only, not yet calibrated`;
   }
   // T-836: say why (not live / too old / last refresh failed), never a bare STALE
   const staleText = (data, closed = false) => (data.stale ? (closed

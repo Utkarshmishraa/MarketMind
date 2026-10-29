@@ -19,7 +19,8 @@ import httpx
 
 from orchestrator.ideas.options import Contract
 from market_contracts.market_data_client import instruments
-from market_contracts.minute_universe import fno_underlyings
+from market_contracts.minute_universe import fno_underlyings, fno_underlyings_of
+from market_contracts.session_date import ist_today
 
 CATALOGUE_DIR = Path(__file__).resolve().parents[1] / "data" / "catalogue"
 SNAPSHOT_DIR = CATALOGUE_DIR / "snapshots"
@@ -167,10 +168,12 @@ def _contracts_for_underlying(payload: dict, underlying: str) -> list[Contract]:
 
 
 def option_underlyings(*, as_of: datetime | None = None) -> set[str]:
-    if as_of is None:   # T-2262: today's names come from the one minute-history universe reader
+    """F&O stock underlyings by the one definition (market_contracts.minute_universe, T-2262 / T-2280): today's
+    catalogue, or the snapshot known at ``as_of`` (contracts expired by its IST date ignored)."""
+    if as_of is None:
         return set(fno_underlyings(CATALOGUE_DIR / "nfo_options.json"))
     payload = _snapshot_as_of(as_of)
-    return {str(row["name"]) for row in payload.get("rows") or [] if row.get("name")} if payload else set()
+    return set(fno_underlyings_of(payload.get("rows") or [], ist_today(as_of))) if payload else set()
 
 
 if __name__ == "__main__":

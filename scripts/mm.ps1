@@ -189,11 +189,19 @@ function Deploy([string]$sha, [string]$service, [switch]$Reuse, [string]$HotfixE
     if ($HotfixEvidence) { $a += @('-HotfixEvidence', $HotfixEvidence) }
     $env:MM_SMOKE_BY_CALLER = '1'   # Run-Docker skips its own smoke; ours below adds the rollback
     Say "deploy $sha $service"
-    & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Illegal|Exception|T-1416|T-1707|T-1921|backtest fingerprint' } | ForEach-Object { Write-Host "  $_" }
+    # T-2314 (29 Oct night: two deploys failed "docker compose build failed" and the filter hid the cause): the whole
+    # Run-Docker output goes to one log next to the smoke folders; the console keeps the short filtered view, and a
+    # failure prints the log's last lines.
+    $rdLog = Join-Path $repo ("local-data\deploy-smoke\run-docker-{0}-{1}.log" -f ($sha.Substring(0, [Math]::Min(8, $sha.Length))), (Get-Date -Format 'yyyyMMddTHHmmss'))
+    & powershell.exe @a 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $rdLog | Where-Object { $_ -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Illegal|Exception|T-1416|T-1707|T-1921|backtest fingerprint' } | ForEach-Object { Write-Host "  $_" }
     $script:RunDockerExit = $LASTEXITCODE   # T-1459: goes into deploy-log.tsv
     # T-1272 (22 Oct): Run-Docker stopped on a bad folder name before building anything, and this said nothing; the
     # smoke then failed on the old build and the "rollback" stopped the same way. Say it plainly.
-    if ($LASTEXITCODE -ne 0) { Say "Run-Docker FAILED (exit $LASTEXITCODE) for $sha before or during start: the running containers may be unchanged" }
+    if ($LASTEXITCODE -ne 0) {
+        Say "Run-Docker FAILED (exit $LASTEXITCODE) for $sha before or during start: the running containers may be unchanged"
+        Say "full Run-Docker output: $rdLog (last lines below)"
+        Get-Content -LiteralPath $rdLog -Tail 40 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "    $_" }
+    }
     $bad =@(& docker ps --format '{{.Names}} {{.Status}}' | Where-Object { $_ -notmatch '\(healthy\)' -and $_ -notmatch 'health: starting' })
     if ($bad) { Say "unhealthy after deploy: $($bad -join '; ')" }
 }
@@ -268,9 +276,14 @@ function WatchDecisions([string]$service) {
     $num = { param($k, $d) $v = "$($conf[$k])".Trim(); if ($v -match '^\d+$') { [int]$v } else { $d } }
     $seconds = & $num 'DEPLOY_WATCH_SECONDS' 300
     if ($seconds -le 0) { Say 'decisions watch off (DEPLOY_WATCH_SECONDS=0)'; return $null }
-    Say "watching decisions for $seconds s (errors roll back, slowness does not)"
+    # T-2309: the market schedule (the one hold rule, default window: cash open-30m to F&O close+5m) says in or off
+    # session; an unanswered rule counts as in session (Held), so the watch waits for fast passes, never less
+    $session = if ((Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json')).Held) { 'in' } else { 'off' }
+    Say "watching decisions for up to $seconds s, $session session (errors roll back, slowness does not; stops early when clean)"
     $v = Invoke-MmDecisionsWatch -BaseUrl $ProdEnv.url -Container "$($ProdEnv.name)-decisions" -Seconds $seconds `
-        -EverySeconds (& $num 'DEPLOY_WATCH_EVERY_SECONDS' 20) -ErrorReads (& $num 'DEPLOY_WATCH_ERROR_READS' 3) -FastFailures (& $num 'DEPLOY_WATCH_FAST_FAILURES' 2)
+        -EverySeconds (& $num 'DEPLOY_WATCH_EVERY_SECONDS' 20) -ErrorReads (& $num 'DEPLOY_WATCH_ERROR_READS' 3) -FastFailures (& $num 'DEPLOY_WATCH_FAST_FAILURES' 2) `
+        -Session $session -OffCleanSeconds (& $num 'DEPLOY_WATCH_OFF_CLEAN_SECONDS' 60) -InPasses (& $num 'DEPLOY_WATCH_IN_PASSES' 2)
+    if ($v.Stopped) { Say "decisions watch stopped early: $($v.Stopped)" }
     foreach ($n in @($v.Notes)) { if ($n) { Say "decisions watch note: $n" } }
     return $v
 }

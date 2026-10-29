@@ -15,6 +15,11 @@ universe:
   max_symbols: 300
   subscribe_options: false    # option-contract ticks are out of scope for the first release
   index_volume_from: FUT      # indices carry no volume; nearest-expiry FUT supplies it
+  # T-1314 (T-2276, 29 Oct): the CORE set is pinned on the one socket at connect: never leased, never counted against
+  # ws.watch_max, never unsubscribed. Names outside the universe above are quote-only (latest packet, no bars / scanner);
+  # tokens come from market-data's cached Kite instrument master (instruments-NSE / -NFO), never a Kite call.
+  core_indices: ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "INDIA VIX"]   # F&O root (market_contracts.kite_names) or NSE index name
+  core_fno_underlyings: true  # every stock with NFO options in the cached master (the ideas option lane's candidates)
 ws:
   connections: 1              # hard-asserted <= 1 (Kite allows 3 per key)
   mode: full

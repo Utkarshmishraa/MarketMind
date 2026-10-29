@@ -5,12 +5,13 @@ import logging
 import math
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
-from datetime import date, datetime, time as dtime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote as _url_quote
 from orchestrator import clock as clk
 from orchestrator.clock import IST
+import market_schedule
 
 try:
     import yaml  # type: ignore[import-untyped]
@@ -199,19 +200,15 @@ def get_registry() -> InstrumentRegistry:
 # Lot size, strike step, tick size and expiries come from Kite's instrument list, served by MIA's Kite-backed
 # Insight data service at /api/instruments/{symbol}. config/instruments.yaml values are compared against them
 # (config drift) but never used to size a position. Facts are loaded at start-up and again each trading day;
-# a copy whose Kite list predates KITE_FACTS_READY is "early" and is replaced once that time has passed.
+# a copy whose Kite list predates the shared instrument-list boundary is "early" and is replaced once that time has passed.
 #
 # G6 #11 (time-awareness audit, owner 24 Oct 2026): freshness is keyed by the SESSION day, not the calendar day. The
-# facts must come from a Kite list fetched after the ready time of the latest trading day that has reached it
-# (today's once a trading day passes KITE_FACTS_READY, else the previous session's, market_schedule). So Friday's
+# facts must come from a Kite list fetched after the ready time of the latest session day that has reached it
+# (today's once market_schedule says the list is ready, else the previous session's). So Friday's
 # list stays fresh all weekend, on a holiday and from midnight to 08:35 of the next session (contracts cannot change
 # while nothing trades); the nearest expiry is still checked. An UNKNOWN day (no verified calendar) fails closed.
 
 _log = logging.getLogger(__name__)
-# Kite fact, not a session time: Kite Connect generates the instrument dump "once everyday"
-# (https://kite.trade/docs/connect/v3/market-quotes/#instrument-list, retrieved 2026-10-24); the ready time itself is
-# UNVALIDATED (observed ~08:30 IST), the same boundary as insight_data.kite.INSTRUMENTS_READY.
-KITE_FACTS_READY = dtime(8, 35)
 
 FactsFetch = Callable[[str], Awaitable[Mapping[str, Any]]]
 
@@ -326,16 +323,11 @@ class ContractFactsStore:
 
     @staticmethod
     def _boundary(now_ist: datetime) -> datetime | None:
-        """KITE_FACTS_READY of the latest trading day that has reached it at ``now_ist`` (session-day key): today's on
-        a trading day from KITE_FACTS_READY, else the previous session's. None when today is UNKNOWN (fail closed)."""
-        import market_schedule
-        today = now_ist.date()
-        answer = market_schedule.load().is_trading_day(today)
-        if answer is None:
+        """The shared instrument-list boundary for the newest session day available at ``now_ist``."""
+        session_day = market_schedule.instrument_list_day(now_ist)
+        if session_day is None:
             return None
-        if not (answer and now_ist.time().replace(tzinfo=None) >= KITE_FACTS_READY):
-            today = market_schedule.previous_session(today)
-        return datetime.combine(today, KITE_FACTS_READY, IST)
+        return datetime.combine(session_day, market_schedule.INSTRUMENT_LIST_READY, IST)
 
     def put(self, facts: ContractFacts) -> None:
         self._facts[facts.symbol] = facts
@@ -374,7 +366,7 @@ class ContractFactsStore:
         """Symbols needing a (re)load: not fresh, and not attempted within retry_seconds — except that an
         attempt made before the current ready boundary never delays its replacement. G6 #11: retries every
         retry_seconds only on a trading day after its ready time; otherwise (weekend, holiday, UNKNOWN, a trading
-        day before KITE_FACTS_READY) a failed load is tried once per boundary: no newer Kite list can exist before the
+        day before the shared ready boundary) a failed load is tried once per boundary: no newer Kite list can exist before the
         next ready time, so a weekend reload after a token lapse no longer polls Insight every two minutes."""
         now = _aware(now or clk.now())
         now_ist = now.astimezone(IST)
@@ -429,7 +421,7 @@ class ContractFactsStore:
                             "state": reason or "FRESH", "last_error": self._errors.get(symbol),
                             "last_attempt_at": attempted.isoformat() if attempted else None}
         return {"source": "KITE", "via": "Insight /api/instruments/{symbol}",
-                "ready_time_ist": KITE_FACTS_READY.strftime("%H:%M"), "symbols": rows,
+                "ready_time_ist": market_schedule.INSTRUMENT_LIST_READY.strftime("%H:%M"), "symbols": rows,
                 "config_drift": {s: r["config_drift"] for s, r in rows.items() if r.get("config_drift")}}
 
 

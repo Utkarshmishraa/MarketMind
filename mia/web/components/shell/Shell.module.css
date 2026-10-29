@@ -54,7 +54,6 @@
 .menuRow { display: flex; align-items: center; gap: 4px; padding: 2px 8px; font-size: var(--f12); color: var(--muted); }
 .menuRow > span { margin-right: auto; }
 .menuVersion { padding: 6px 8px 2px; font-family: var(--font-mono); font-size: var(--f12); color: var(--faint); border-top: 1px solid var(--line); }
-.pageMenuButton { display: none; }
 
 /* ---- the critical notice: a waiting CRITICAL is never hidden by the closed rail (one line; it opens the rail). T-2160:
    it lies over the Market & status strip (.mktSlot, the same height), so its arrival never moves the page and it never
@@ -171,12 +170,6 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 .dim { color: var(--faint); font-size: var(--f12); }
 .btn { justify-self: start; border: 1px solid var(--line); background: var(--panel2); color: var(--text); border-radius: var(--r-control); font: inherit;
   font-size: var(--f12); padding: 3px 10px; cursor: pointer; }
-.pageMenu { display: none; }
-.moreItems { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.sheetHead { display: flex; align-items: center; justify-content: space-between; }
-.sheetClose, .sheetLink { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius);
-  background: var(--panel2); color: var(--text); font: inherit; text-decoration: none; cursor: pointer; }
-.sheetSub { margin-left: 16px; color: var(--muted); }
 
 /* T-1561: a page with many tabs (Strip.jsx TIGHT_HEADER_TABS; System since Storage) at the 1366 breakpoint: the links and
    tabs keep every word and lose side padding, so the header stays one line and no tab is hidden */
@@ -198,10 +191,6 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
   .link { flex: none; min-height: var(--touch-target); padding: 0 10px; }
   .bar :global(.ui-tabs) { grid-column: 1 / -1; grid-row: 2; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .end { grid-column: 2; grid-row: 1; margin-left: 0; }
-  .pageMenuButton { display: none; }
-  .pageMenu { display: grid; gap: 10px; position: fixed; top: calc(var(--top-h) + 4px); right: 8px; z-index: 95; width: min(320px, calc(100vw - 16px));
-    max-height: calc(100dvh - 64px); overflow-y: auto; padding: 12px; background: var(--panel); color: var(--text);
-    border: 1px solid var(--lineStrong); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .4); }
 }
 
 /* ---- phone (layout.json bp.phone, lib/ui-core/breakpoint.js phoneMediaQuery: portrait or a short landscape screen): header, market strip, page first; the rail opens full width ---- */

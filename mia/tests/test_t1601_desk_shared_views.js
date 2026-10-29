@@ -54,7 +54,7 @@ test('Market context: what a row asks for, the chips with their basis, the hint,
   assert.deepEqual(C.CHIP_ORDER.filter(k => chips[k]), ['spot', 'pcr']);
   assert.equal(C.hintView(d.position_hint).text, 'long CE 25,150 (bullish) — SIMULATED reason');
   assert.equal(C.hintView({}), null);
-  assert.match(C.metaText(d), /^Insight \(SIMULATED\) · \d\d:\d\d today · 1 min ago · exp 2026-10-13 · information only, UNCALIBRATED$/);
+  assert.match(C.metaText(d), /^Insight \(SIMULATED\) · \d\d:\d\d today · 1 min ago · exp Tue 13 Oct · information only, not yet calibrated$/);
   assert.equal(C.staleText(d), 'STALE · not live (SIMULATED)');
   assert.equal(C.usable({available: false}), false);
 });

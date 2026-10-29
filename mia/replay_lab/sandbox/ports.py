@@ -142,8 +142,10 @@ def tape_minutes(data_dir: Path | str, session: date, name: str) -> dict | None:
     dropped as possibly partial). T-2265: each lease of the day (``_lease_segments``) gets its own runtime, as live;
     the minute a lease ended in is never a bar (live drops the open bar with the runtime). None when the session has
     no tape for ``name``. Returns ``{"bars": [Candle], "stream_from": datetime, "ticks": int, "partial_dropped": int,
-    "token": int, "last_tick": datetime, "leases": [{"stream_from", "last_tick"}]}`` (UTC; ``stream_from`` /
-    ``last_tick`` of the first / last lease); every bar is final (the tape is the whole day)."""
+    "token": int, "last_tick": datetime, "leases": [{"stream_from", "last_tick"}], "tape": [Tick]}`` (UTC;
+    ``stream_from`` / ``last_tick`` of the first / last lease; ``tape`` the day's ticks in seq order, each with its
+    ``last_trade_time`` (T-2275; None on a tape written before that column); every bar is final (the tape is the whole
+    day). The bars never read ``last_trade_time``: they are built exactly as before."""
     folder = Path(data_dir) / TICKS / f"symbol={file_name(name)}" / f"date={session.isoformat()}"
     files = sorted(folder.glob("*.parquet")) if folder.is_dir() else []
     if not files:
@@ -154,13 +156,16 @@ def tape_minutes(data_dir: Path | str, session: date, name: str) -> dict | None:
     rows = []
     for path in files:
         t = pq.read_table(path).to_pydict()
+        traded = t.get("last_trade_time") or [None] * len(t["seq"])     # T-2275: absent in older part files
         rows += [(t["seq"][i], Tick(token=int(t["token"][i]), symbol=name, ts_exchange=t["ts_exchange"][i],
                                     ts_recv=t["ts_recv"][i], ltp=float(t["ltp"][i]), volume_cum=t["volume_cum"][i],
-                                    ltq=t["ltq"][i], prev_close=t["prev_close"][i])) for i in range(len(t["seq"]))]
+                                    ltq=t["ltq"][i], prev_close=t["prev_close"][i], last_trade_time=traded[i]))
+                 for i in range(len(t["seq"]))]
     if not rows:
         return None
     rows.sort(key=lambda r: r[0])
-    segments = _lease_segments([tick for _, tick in rows])
+    tape = [tick for _, tick in rows]
+    segments = _lease_segments(tape)
     bars, leases, partial = [], [], 0
     for n, segment in enumerate(segments):
         first = segment[0]
@@ -175,7 +180,7 @@ def tape_minutes(data_dir: Path | str, session: date, name: str) -> dict | None:
         leases.append({"stream_from": runtime.stream_from.astimezone(UTC),
                        "last_tick": max(t.ts_recv for t in segment).astimezone(UTC)})
     return {"bars": bars, "stream_from": leases[0]["stream_from"], "ticks": len(rows), "partial_dropped": partial,
-            "token": segments[0][0].token, "last_tick": leases[-1]["last_tick"], "leases": leases}
+            "token": segments[0][0].token, "last_tick": leases[-1]["last_tick"], "leases": leases, "tape": tape}
 
 
 class TapeOptionBars(RecordedBars):

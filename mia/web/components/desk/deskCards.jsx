@@ -102,7 +102,7 @@ export function caseCards(row, ctx) {
   out.push({key: 'ai', card: {id: 'ai', title: V.CARD_NAMES.ai, body: <AiNote core={ctx.aiCore} row={row} />}});
   out.push({key: 'context', card: {id: 'context', title: CONTEXT_TITLE, body: <MarketContextCard key={row.key} row={row} />}});   // T-1601
   // T-1657: the user's process note on the selected idea (not on TEST rows: replay ideas are not the user's trades)
-  if (row.ideaId && !row.test && !ctx.test) out.push({key: 'process', card: {id: 'process', title: PROCESS_TITLE, body: <ProcessNote key={row.ideaId} ideaId={row.ideaId} readOnly={ctx.readOnly} save={ctx.actions.saveProcess} />}});
+  if (row.ideaId && !row.test && !ctx.test) out.push({key: 'process', card: {id: 'process', title: row.kind === 'ended' ? 'One lesson' : PROCESS_TITLE, body: <ProcessNote key={row.ideaId} ideaId={row.ideaId} readOnly={ctx.readOnly} save={ctx.actions.saveProcess} lessonOnly={row.kind === 'ended'} closeKind={row.idea?.approval?.close_kind} />}});
   out.push({key: 'events', card: {id: 'events', title: V.CARD_NAMES.events, body: eventsBody(M.caseEvents(row, ctx.isAcked))}});
   const sp = row.idea && row.idea.score_parts;
   if (sp && Array.isArray(sp.parts) && sp.parts.length) out.push({key: 'score', card: {id: 'score', title: V.CARD_NAMES.score, body: scoreBody(sp)}});

@@ -121,7 +121,9 @@
     },
     {
      "id": "SHELL-30",
-     "sel": "[data-page-menu]"
+     "sel": "[data-page-menu]",
+     "absent": true,
+     "retired": "T-1971 (29 Oct 2026): the phone page menu was never reachable (its button was display:none at every width since T-1940 put the page tabs in the header); every page is reached from the nav tabs"
     }
    ]
   },

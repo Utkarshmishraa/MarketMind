@@ -72,7 +72,9 @@ test('T-1601 Market context (Insight) card: the same chips, hint and source line
       expect(await card.locator('[data-testid="market-context"] li').allTextContents(), `${key}: chips`).toEqual(want.chips);
       const hint = card.getByTestId('ctx-hint');
       expect([await hint.locator('[data-field="hint-status"]').textContent(), await hint.locator('[data-field="hint-text"]').textContent()], `${key}: hint`).toEqual(want.hint);
-      expect(await card.getByTestId('ctx-meta').textContent(), `${key}: source and age`).toBe(want.meta);
+      const meta = await card.getByTestId('ctx-meta').textContent();
+      expect(meta, `${key}: source, age, expiry and calibration`).toBe('Insight (SIMULATED) · 11:29 today · 1 min ago · exp Tue 13 Oct · information only, not yet calibrated');
+      expect(meta).not.toMatch(/[A-Z]+_[A-Z]+|\b\d{4}-\d{2}-\d{2}\b/);
       await expect(card.locator('a', {hasText: 'Open Market insights'})).toHaveAttribute('href', '/market-insight');
       if (await newPage.locator('.ui-drawer[data-open="true"]').count()) await newPage.keyboard.press('Escape');
     }

@@ -18,6 +18,12 @@ data already on disk; it makes NO Kite call, writes nothing but its report and c
   ``outside_lease``, never as missing: live had no lease there and served Kite history), bar by bar on open time: identical bars, OHLC mismatches (count, largest absolute
   and % difference, how many within the configured number of ticks), volume mismatches, bars missing on either side,
   the worst contracts. The bar comparison is bar_source.price_diff (one definition with the decisions measurement).
+* **T-2275 minute-boundary diagnostic (1m, a count only, no rule change):** of the OHLC mismatches, how many have a
+  tick whose exchange stamp is at second :59 of that minute or of the minute before (the ticks a "move :59 to the next
+  minute" rule would shift into or out of the bar, T-2265), and of those how many such ticks carry a Kite
+  ``last_trade_time`` in the minute BEFORE their exchange stamp's (``ltt_previous_minute``), only some other minute
+  (``ltt_other_minute``: the same one, or a trade older than the minute before), or none (``ltt_unknown``: tapes
+  written before T-2275, or a packet without it).
 * **Verdict:** per interval MATCH / DIFFERENT / NO_DATA against ``option_bar_shadow`` in replay_lab/settings.yaml,
   UNCALIBRATED; the owner decides the switch.
 
@@ -120,8 +126,36 @@ def stream_bars(tape: dict, interval: str) -> tuple[dict, list[tuple[datetime, d
     return kept, windows
 
 
+BOUNDARY_KEYS = ("mismatches", "with_59_stamp", "ltt_previous_minute", "ltt_other_minute", "ltt_unknown")
+BOUNDARY_LABEL = "DIAGNOSTIC (T-2275): a count only; bars are built and compared exactly as without it"
+
+
+def boundary_stamps(tape: dict) -> dict[datetime, list]:
+    """{exchange-stamp minute (naive IST): [last_trade_time (naive IST) | None]} of the tape's ticks stamped at
+    second :59 (T-2265 / T-2275). Ticks without an exchange stamp are bucketed by receive time live and left out."""
+    out: dict[datetime, list] = {}
+    for t in tape.get("tape") or ():
+        if t.ts_exchange is not None and t.ts_exchange.second == 59:
+            at = naive_ist(t.ts_exchange)
+            out.setdefault(at.replace(second=0, microsecond=0), []).append(
+                naive_ist(t.last_trade_time) if t.last_trade_time is not None else None)
+    return out
+
+
+def boundary_class(at: datetime, stamps: dict[datetime, list]) -> str | None:
+    """How a mismatched 1m bar opening ``at`` relates to the :59 boundary: None (no :59 tick in it or the minute
+    before), else "ltt_previous_minute" when one of those ticks' last trade lies in the minute before its exchange
+    stamp's, "ltt_other_minute" when some carry one but none there, "ltt_unknown" when none carries one."""
+    found = [(minute, ltt) for minute in (at - STEP["1m"], at) for ltt in stamps.get(minute, ())]
+    if not found:
+        return None
+    if any(ltt is not None and minute - STEP["1m"] <= ltt < minute for minute, ltt in found):
+        return "ltt_previous_minute"
+    return "ltt_other_minute" if any(ltt is not None for _, ltt in found) else "ltt_unknown"
+
+
 def compare_contract(stream: dict, windows: list[tuple[datetime, datetime]], kite: dict, tick: float,
-                     cfg: dict) -> dict | None:
+                     cfg: dict, stamps: dict | None = None) -> dict | None:
     """One contract: the stream's and Kite's bars on the overlap of Kite's piece with the stream's lease windows (a
     minute between two leases is no stream minute: live served Kite history there, T-2265). None when they do not
     overlap."""
@@ -141,6 +175,8 @@ def compare_contract(stream: dict, windows: list[tuple[datetime, datetime]], kit
            "ohlc_mismatch": 0, "within_tolerance": 0, "volume_mismatch": 0, "missing_in_stream": 0,
            "missing_in_kite": 0, "max_abs": 0.0, "max_pct": 0.0, "max_volume_abs": 0, "max_volume_pct": 0.0,
            "largest": []}
+    if stamps is not None:
+        row["minute_boundary"] = dict.fromkeys(BOUNDARY_KEYS, 0)
     tolerance = cfg["within_ticks"] * tick + EPS
     for at in sorted(set(mine) | set(theirs)):
         k, s = theirs.get(at), mine.get(at)
@@ -162,6 +198,12 @@ def compare_contract(stream: dict, windows: list[tuple[datetime, datetime]], kit
             row["max_pct"] = max(row["max_pct"], round(pct, 3))
             row["largest"].append({"at": at.isoformat(), "kite": [k.open, k.high, k.low, k.close, k.volume],
                                    "stream": [s.open, s.high, s.low, s.close, s.volume], "max_abs": diff})
+            if stamps is not None:
+                mb = row["minute_boundary"]
+                mb["mismatches"] += 1
+                if (kind := boundary_class(at, stamps)) is not None:
+                    mb["with_59_stamp"] += 1
+                    mb[kind] += 1
         if volume:
             row["volume_mismatch"] += 1
             row["max_volume_abs"] = max(row["max_volume_abs"], volume)
@@ -188,6 +230,9 @@ def summarise(rows: dict[str, dict], cfg: dict) -> dict:
     totals = {k: sum(r[k] for r in rows.values()) for k in keys}
     totals["outside_lease"] = sum(r.get("outside_lease", 0) for r in rows.values())   # not compared (T-2265)
     totals["re_leased_contracts"] = sum(1 for r in rows.values() if r.get("leases", 1) > 1)
+    if any("minute_boundary" in r for r in rows.values()):
+        totals["minute_boundary"] = {"label": BOUNDARY_LABEL, **{k: sum(r.get("minute_boundary", {}).get(k, 0)
+                                                                        for r in rows.values()) for k in BOUNDARY_KEYS}}
     overlap = totals["bars_compared"] + totals["missing_in_stream"] + totals["missing_in_kite"]
     totals.update(
         windows=len(rows), windows_identical=sum(1 for r in rows.values() if r["identical"] == r["bars_compared"]
@@ -238,6 +283,7 @@ def shadow(session: date, data_dir: Path, cache_dir: Path, cfg: dict) -> dict:
             contracts["not_an_option"].append(name)     # an engine universe symbol (index / stock), not a lease
             continue
         tick = (nfo.get(token) or ("", None))[1]
+        stamps = boundary_stamps(tape)
         if not any(token in kite[iv] for iv in KITE_INTERVAL):
             contracts["no_kite_bars"].append(name)
             continue
@@ -245,7 +291,8 @@ def shadow(session: date, data_dir: Path, cache_dir: Path, cfg: dict) -> dict:
             if token not in kite[iv]:
                 continue
             bars, windows = stream_bars(tape, iv)
-            row = compare_contract(bars, windows, kite[iv][token], tick or cfg["tick_fallback"], cfg)
+            row = compare_contract(bars, windows, kite[iv][token], tick or cfg["tick_fallback"], cfg,
+                                   stamps if iv == "1m" else None)
             if row is None:
                 contracts["no_overlap"][iv].append(name)
                 continue
@@ -277,6 +324,11 @@ def verdict_line(report: dict) -> str:
                      f"kite {t['missing_in_kite']}")
     rule = (f"threshold {cfg['status']}: >= {cfg['min_within_share_pct']}% of bars within {cfg['within_ticks']} tick, "
             f"<= {cfg['max_missing_share_pct']}% missing")
+    mb = ((report.get("intervals") or {}).get("1m") or {}).get("totals", {}).get("minute_boundary")
+    if mb:
+        parts.append(f"1m :59 boundary (diagnostic): {mb['with_59_stamp']} of {mb['mismatches']} OHLC diffs have a :59 "
+                     f"stamp, {mb['ltt_previous_minute']} with last_trade_time in the previous minute, "
+                     f"{mb['ltt_unknown']} without last_trade_time")
     return f"VERDICT {report['verdict']} ({rule}) " + ("; ".join(parts) if parts else report.get("reason", ""))
 
 

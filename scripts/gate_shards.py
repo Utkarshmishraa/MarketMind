@@ -10,6 +10,11 @@ that ran do not add up to the number the collection selected, so speed can never
 
   gate_shards.py plan --collect-log LOG --shards N --out-prefix P [--weights FILE ...]   -> P.1 .. P.N, P.expected
   gate_shards.py plan --files LIST --shards N --out-prefix P [--weights FILE ...]        -> P.1 .. P.N (hotfix lane)
+      [--max-shards M --target-seconds S]   T-2310: more shards (up to M) when the estimate needs them (S per shard)
+      [--split-over S --collect-cwd D -- CMD...]   T-2310: a file estimated over S seconds (and over one shard's share)
+          is split by test: CMD --collect-only -q <file> in D lists its node ids, which go to the shards in contiguous,
+          weight-balanced pieces (every collected id exactly once; a failed collection keeps the file whole)
+      [--loads FILE]   each shard's estimated seconds, one per line (the change-impact gate starts the heaviest first)
   gate_shards.py summarize --expected FILE --out LOG --codes C1,C2,.. SHARD_LOG ...       -> exit code of the suite
   gate_shards.py durations --cache FILE --files-prefix P --shards N XML ...               -> merges per-file seconds
 
@@ -19,7 +24,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
+import subprocess
 import re
 import sys
 import tempfile
@@ -53,7 +60,8 @@ def collected_files(collect_log: str) -> tuple[list[str], int]:
     return files, selected
 
 
-def load_weights(paths: list[str]) -> dict[str, float]:
+def load_weights(paths: list[str], section: str = "files") -> dict[str, float]:
+    """Per-file seconds (section 'files'), or per-test seconds keyed by node id (section 'tests', T-2310)."""
     weights: dict[str, float] = {}
     for p in paths:   # later files win (the machine's cache over the committed seed)
         try:
@@ -61,10 +69,71 @@ def load_weights(paths: list[str]) -> dict[str, float]:
                 data = json.load(fh)
         except (OSError, ValueError):
             continue
-        for k, v in (data.get("files", data) if isinstance(data, dict) else {}).items():
+        table = data.get(section, data if section == "files" else {}) if isinstance(data, dict) else {}
+        for k, v in (table if isinstance(table, dict) else {}).items():
             if isinstance(v, (int, float)) and v >= 0:
                 weights[k] = float(v)
     return weights
+
+
+def item_file(item: str) -> str:
+    """The test file of a plan item: a file path, or a node id 'file.py::test'."""
+    return item.split("::", 1)[0]
+
+
+def shard_count(files: list[str], shards: int, weights: dict[str, float], max_shards: int = 0,
+                target_seconds: float = 0.0) -> int:
+    """T-2310: the asked shard count, raised (up to max_shards) until each shard's estimate is about target_seconds."""
+    shards = max(1, shards)
+    if max_shards > shards and target_seconds > 0:
+        total = sum(weights.get(f, DEFAULT_WEIGHT_S) for f in files)
+        shards = min(max_shards, max(shards, math.ceil(total / target_seconds)))
+    return shards
+
+
+def node_ids(collect_log: str, file: str) -> list[str]:
+    """The node ids of one file from `pytest -q --collect-only <file>` output, in collection order."""
+    out: list[str] = []
+    for line in collect_log.splitlines():
+        line = line.rstrip()
+        if line.startswith(file + "::") and line not in out:
+            out.append(line)
+    return out
+
+
+def split_items(files: list[str], shards: int, weights: dict[str, float], test_weights: dict[str, float],
+                split_over: float, collect) -> list[str]:
+    """T-2310: the plan's items. Every file, except that a file estimated over max(split_over, one shard's share) is
+    replaced by contiguous pieces of its collected tests (one item = node ids joined by a space, its estimate added to
+    `weights`) that the LPT plan can put on different shards. collect(file) -> its node ids; fewer than 2 keeps the
+    file whole, so a split can only ever run the same tests."""
+    if shards < 2 or split_over <= 0:
+        return list(files)
+    total = sum(weights.get(f, DEFAULT_WEIGHT_S) for f in files)
+    limit = max(split_over, total / shards)
+    items: list[str] = []
+    for f in files:
+        w = weights.get(f, DEFAULT_WEIGHT_S)
+        ids = collect(f) if w > limit else []
+        if len(ids) < 2:
+            items.append(f)
+            continue
+        per = [test_weights.get(i, w / len(ids)) for i in ids]
+        pieces = min(shards, len(ids), math.ceil(w / limit))
+        goal = sum(per) / pieces
+        group: list[str] = []
+        acc = 0.0
+        made = 0
+        for i, (nid, sec) in enumerate(zip(ids, per)):
+            group.append(nid)
+            acc += sec
+            if acc >= goal and i < len(ids) - 1 and made < pieces - 1:
+                items.append(" ".join(group))
+                weights[items[-1]] = acc
+                group, acc, made = [], 0.0, made + 1
+        items.append(" ".join(group))
+        weights[items[-1]] = acc
+    return items
 
 
 def plan(files: list[str], shards: int, weights: dict[str, float]) -> list[list[str]]:
@@ -129,8 +198,27 @@ def summarize(expected: int, codes: list[int], logs: list[str]) -> tuple[int, st
 
 def file_seconds(xml_paths: list[str], files: set[str]) -> dict[str, float]:
     """Per-file seconds from junit xml: a testcase's classname is the dotted module path (+ class)."""
-    by_module = {f[:-3].replace("/", "."): f for f in files}
+    return file_and_test_seconds(xml_paths, files)[0]
+
+
+def file_and_test_seconds(xml_paths: list[str], files: set[str]) -> tuple[dict[str, float], dict[str, float]]:
+    """(per-file seconds, per-test seconds by node id 'file.py::Class::name') from junit xml (T-2310: the tests too,
+    so a heavy file can be split by test)."""
+    # pytest names a case by its module path from ITS rootdir, which (no ini file) is the common folder of the shard's
+    # arguments: match the file whose dotted path ends with it; a name two files share is left out
+    by_module: dict[str, str] = {}
+    shared: set[str] = set()
+    for f in files:
+        parts = f[:-3].split("/")
+        for i in range(len(parts)):
+            key = ".".join(parts[i:])
+            if by_module.get(key, f) != f:
+                shared.add(key)
+            by_module.setdefault(key, f)
+    for key in shared:
+        by_module.pop(key, None)
     out: dict[str, float] = {}
+    tests: dict[str, float] = {}
     for p in xml_paths:
         try:
             root = ET.parse(p).getroot()
@@ -142,9 +230,12 @@ def file_seconds(xml_paths: list[str], files: set[str]) -> dict[str, float]:
             for i in range(len(parts), 0, -1):
                 f = by_module.get(".".join(parts[:i]))
                 if f:
-                    out[f] = out.get(f, 0.0) + float(case.get("time") or 0)
+                    sec = float(case.get("time") or 0)
+                    out[f] = out.get(f, 0.0) + sec
+                    nid = "::".join([f, *parts[i:], case.get("name") or ""])
+                    tests[nid] = tests.get(nid, 0.0) + sec
                     break
-    return out
+    return out, tests
 
 
 def _write_atomic(path: str, text: str) -> None:
@@ -165,6 +256,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--shards", type=int, required=True)
     p.add_argument("--out-prefix", required=True)
     p.add_argument("--weights", action="append", default=[])
+    p.add_argument("--max-shards", type=int, default=0)
+    p.add_argument("--target-seconds", type=float, default=0.0)
+    p.add_argument("--split-over", type=float, default=0.0)
+    p.add_argument("--collect-cwd", default=".")
+    p.add_argument("--loads")
+    p.add_argument("collect_cmd", nargs="*", help="after --: the suite's pytest command (for --split-over)")
     s = sub.add_parser("summarize")
     s.add_argument("--expected", required=True)
     s.add_argument("--codes", required=True)
@@ -184,9 +281,26 @@ def main(argv: list[str] | None = None) -> int:
         else:
             with open(a.collect_log, encoding="utf-8", errors="replace") as fh:
                 files, selected = collected_files(fh.read())
-        groups = plan(files, a.shards, load_weights(a.weights))
+        weights = load_weights(a.weights)
+        n = shard_count(files, a.shards, weights, a.max_shards, a.target_seconds)
+
+        def collect(f: str) -> list[str]:
+            if not a.collect_cmd:
+                return []
+            try:
+                quiet = [] if "-q" in a.collect_cmd else ["-q"]   # exactly one -q: one node id per line
+                r = subprocess.run([*a.collect_cmd, "--collect-only", *quiet, "--rootdir", a.collect_cwd, f], cwd=a.collect_cwd, text=True,
+                                   capture_output=True, timeout=300)
+            except (OSError, subprocess.SubprocessError):
+                return []
+            return node_ids(r.stdout, f) if r.returncode == 0 else []
+
+        items = split_items(files, n, weights, load_weights(a.weights, "tests"), a.split_over, collect)
+        groups = plan(items, n, weights)
         for i, g in enumerate(groups, 1):
-            _write_atomic(f"{a.out_prefix}.{i}", "".join(f + "\n" for f in g))
+            _write_atomic(f"{a.out_prefix}.{i}", "".join(x.replace(" ", "\n") + "\n" for x in g))
+        if a.loads:
+            _write_atomic(a.loads, "".join(f"{sum(weights.get(x, DEFAULT_WEIGHT_S) for x in g):.1f}\n" for g in groups))
         if selected is not None:
             _write_atomic(f"{a.out_prefix}.expected", f"{selected}\n")
         return 0
@@ -213,15 +327,19 @@ def main(argv: list[str] | None = None) -> int:
     for i in range(1, a.shards + 1):
         try:
             with open(f"{a.files_prefix}.{i}", encoding="utf-8") as fh:
-                files.update(x.strip() for x in fh if x.strip())
+                files.update(item_file(x.strip()) for x in fh if x.strip())
         except OSError:
             pass
-    fresh = file_seconds(a.xml, files)
+    fresh, fresh_tests = file_and_test_seconds(a.xml, files)
     if not fresh:
         return 0
-    cache = load_weights([a.cache])
-    cache.update({k: round(v, 2) for k, v in fresh.items()})
-    _write_atomic(a.cache, json.dumps({"files": dict(sorted(cache.items()))}, indent=0, sort_keys=False) + "\n")
+    cache, cache_tests = load_weights([a.cache]), load_weights([a.cache], "tests")
+    cache.update({k: round(v, 2) for k, v in fresh.items()})   # a split file's pieces add up across the xml files
+    ran = set(fresh)
+    cache_tests = {k: v for k, v in cache_tests.items() if item_file(k) not in ran}
+    cache_tests.update({k: round(v, 3) for k, v in fresh_tests.items()})
+    _write_atomic(a.cache, json.dumps({"files": dict(sorted(cache.items())), "tests": dict(sorted(cache_tests.items()))},
+                                      indent=0, sort_keys=False) + "\n")
     return 0
 
 

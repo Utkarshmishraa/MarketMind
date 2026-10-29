@@ -11,6 +11,10 @@
 # Evidence: local-data/deploy-smoke/hotfix/<UTC stamp>-<sha8>-<service>/ (plan.txt, changed.txt, gate.log) and one row
 # in local-data/deploy-smoke/hotfix/log.tsv. The full release gate still runs on the same SHA after the change freeze.
 set -u
+# owner 29 Oct 2026 (heat: 98 % memory, 85 C): every gate process runs at nice 10 or lower priority (children inherit)
+if [ "$(nice 2>/dev/null || echo 10)" -lt 10 ] && [ -z "${MM_GATE_NICED:-}" ]; then
+  export MM_GATE_NICED=1; exec nice -n $(( 10 - $(nice) )) bash "$0" "$@"
+fi
 REPO="$(cd "$(dirname "$0")/.." && pwd)"; SHA_IN="${1:?usage: hotfix-check.sh <sha> <service>}"; SERVICE="${2:?service}"
 export PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/dev/shm
 MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
@@ -73,8 +77,12 @@ DUR=(--durations=5 --durations-min=2)
 T_PAR=$(date +%s)
 if [ "${#PYT[@]}" -gt 0 ]; then
   printf '%s\n' "${PYT[@]}" >"$WORK/pyt.txt"
+  # T-2310: also the change-impact gate's per-file and per-test seconds of this suite; a file over 30 s splits by test
   if ! "$MIA_PY" "$S/scripts/gate_shards.py" plan --files "$WORK/pyt.txt" --shards "$JOBS" --out-prefix "$WORK/pyt.part" \
-       --weights "$S/scripts/gate-shard-weights.json" --weights "$GATE_CACHE/durations-orch.json" >/dev/null 2>&1; then
+       --weights "$S/scripts/gate-shard-weights.json" --weights "$GATE_CACHE/durations-orch.json" \
+       --weights "$GATE_CACHE/durations-impact-${RUN_DIR//\//_}.json" --split-over 30 --collect-cwd "$S/$RUN_DIR" \
+       -- "$MIA_PY" -m pytest -p no:cacheprovider -k "not native_windows" >/dev/null 2>&1; then
+    rm -f "$WORK/pyt.part."*
     for ((k = 0; k < JOBS; k++)); do   # planner unavailable: every k-th file, as before
       for ((i = k; i < ${#PYT[@]}; i += JOBS)); do echo "${PYT[$i]}"; done >"$WORK/pyt.part.$((k+1))"
     done

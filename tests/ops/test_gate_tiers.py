@@ -97,7 +97,8 @@ def test_a_gate_run_hands_the_page_cache_back_once():
 
 def test_the_gate_runs_under_a_memory_scope_when_the_cgroup_has_one_and_shares_one_tree():
     run_gate = (ROOT / "scripts" / "run-gate.sh").read_text(encoding="utf-8")
-    assert "systemd-run --scope --quiet -p \"MemoryHigh=$(heavy__conf GATE_MEMORY_HIGH 5G)\"" in run_gate
+    assert 'read -r _hi _max <<<"$(heavy_gate_memory)"' in run_gate   # owner 29 Oct: sized from the WSL limit
+    assert 'systemd-run --scope --quiet -p "MemoryHigh=${_hi}M" -p "MemoryMax=${_max}M"' in run_gate
     assert "grep -qw memory" in run_gate and '"${scope[@]}" bash scripts/release-gate.sh' in run_gate
     # one extraction of the commit; web/ is a hard-link copy; one shared Next cache (worker caps: test_t1665_memory_guard)
     assert 'archive "$COMMIT" | tar -x -C "$WORK"' in GATE and 'tar -x -C "$WEB"' not in GATE
