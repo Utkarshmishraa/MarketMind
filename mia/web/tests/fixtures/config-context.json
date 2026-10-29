@@ -1154,6 +1154,15 @@
   "planExit": "15:15",
   "planExitReminderMin": 20,
   "misFo": "15:26",
+  "misToday": {
+   "day": "2026-10-23",
+   "special": false,
+   "fo": "15:26",
+   "cas_stocks": "15:12",
+   "non_cas_stocks": "15:25",
+   "evidence": [],
+   "source": "mia/config/broker_rules.yaml zerodha.mis_square_off_ist"
+  },
   "squareOffCharge": 50,
   "squareOffGstPct": 18,
   "marketOpen": "09:15",
