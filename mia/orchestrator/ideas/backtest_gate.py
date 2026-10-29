@@ -75,6 +75,7 @@ TEXT = {
     "VIX_UNAVAILABLE": "India VIX unavailable as of the previous close",
     "VIX_STALE": "India VIX does not include the previous session",
     "ALIGNMENT_UNAVAILABLE": "symbol's own daily trend unavailable",
+    "OWN_BARS_STALE": "symbol's own daily bars do not include the previous session",   # T-2270
     "REGIME_INELIGIBLE": "family not eligible in today's regime",
     "DIRECTION_FILTER_UNAVAILABLE": "trend filter (S1) needs more daily history",
     "DIRECTION_FILTER_DISAGREES": "trend filter (S1) disagrees with the idea's direction",
@@ -118,6 +119,7 @@ FIGURE, NO_EVIDENCE, DATA_FAULT = "FIGURE", "NO_EVIDENCE", "DATA_FAULT"
 DATA_FAULT_CODES = frozenset({
     "NO_CACHE", "LOOKUP_ERROR", "NO_COMPLETE_RUN", "CONFIG_VERSION_MISMATCH", "CACHE_AFTER_DECISION", "STALE",
     "REGIME_UNAVAILABLE", "REGIME_STALE", "VIX_UNAVAILABLE", "VIX_STALE", "ALIGNMENT_UNAVAILABLE",
+    "OWN_BARS_STALE",   # T-2270: the symbol's own daily bars miss the previous session (REGIME_STALE is NIFTY's)
     "DIRECTION_FILTER_UNAVAILABLE", "MISSING_STAT", "THRESHOLD_MISSING", "INVALID_MODE", "UNKNOWN_KIND",
     "EVALUATION_ERROR"})
 
@@ -474,7 +476,8 @@ def regime_for(session: date, nifty: list, vix: list, own: list, side: str, sele
         direction = DIRECTION.get(side, 0)
         alignment = "NEUTRAL" if sign == 0 or direction == 0 else "ALIGNED" if sign == direction else "AGAINST"
         if own_before[-1].session != prev:
-            codes.append("REGIME_STALE")
+            # T-2270: the symbol's OWN bars are stale (REGIME_STALE is NIFTY's): its own code and plain words
+            codes.append("OWN_BARS_STALE")
     fam = (library.get("families") or {}).get(family or "") or {}
     s1 = None
     if fam.get("direction_filter"):
@@ -1032,6 +1035,7 @@ FAULT_TEXT = {
     "REGIME_STALE": "the daily bars miss the previous session, so today's market cell is uncertain",
     "VIX_STALE": "India VIX misses the previous session, so today's market cell is uncertain",
     "ALIGNMENT_UNAVAILABLE": "too little daily history for this symbol to place it in a market cell",
+    "OWN_BARS_STALE": "this symbol's own daily prices are out of date (they miss the previous session)",   # T-2270
     "DIRECTION_FILTER_UNAVAILABLE": "too little daily history for the trend filter",
     "MISSING_STAT": "a past-results figure is missing from the backtest cell",
     "THRESHOLD_MISSING": "a backtest check setting is missing",

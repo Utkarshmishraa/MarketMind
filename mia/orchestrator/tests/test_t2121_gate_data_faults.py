@@ -131,7 +131,7 @@ def test_the_advisory_line_of_a_data_fault_card_names_the_fault_not_the_first_st
 
 @pytest.mark.parametrize("code", sorted(backtest_gate.DATA_FAULT_CODES))
 def test_every_data_fault_has_plain_words_and_never_passes(code):
-    """Old code: 10 of the 17 fault codes had no plain words, so the card showed the raw code or another reason."""
+    """Old code: 10 of the 17 fault codes (18 since T-2270) had no plain words, so the card showed the raw code or another reason."""
     assert backtest_gate.FAULT_TEXT.get(code), code
     gate = {"verdict": "HOLD", "code": "UNPROVEN_FAMILY",
             "reasons": [{"code": "UNPROVEN_FAMILY", "detail": "x"}, {"code": code, "detail": "y"}],
@@ -160,3 +160,30 @@ def test_the_held_card_facts_say_not_available_in_amber_for_a_previous_builds_fi
     assert answer["colour"] == plain_facts.AMBER and answer["answer_text"] == line
     current = {**OLD_HOLD, "older_version": None}
     assert backtest_gate.hold_plain_line(current).startswith("Backtest: this setup lost money - 114 past trades")
+
+
+# ── T-2270: a symbol's OWN stale daily bars are not NIFTY's stale bars ────────────────────────────────────────────
+
+def _regime_for(nifty_end, own_end):
+    from replay_lab.selection import load_config as selection_config
+    from orchestrator.tests.test_backtest_gate import DECISION, LIBRARY
+    return backtest_gate.regime_for(DECISION, daily(20000, -5, end=nifty_end), _vix_closes(), daily(500, -1, end=own_end),
+                                    "PE", selection_config(), LIBRARY, "INTRADAY_BREAKDOWN")
+
+
+def test_a_symbols_own_stale_daily_bars_get_their_own_code_and_words_never_a_pass():
+    """Old code: own bars ending a session early raised REGIME_STALE, so the card blamed the market (NIFTY) regime."""
+    from datetime import date
+    fresh, early = date(2026, 9, 30), date(2026, 9, 29)
+    assert _regime_for(fresh, fresh)["codes"] == []
+    own = _regime_for(fresh, early)
+    assert own["codes"] == ["OWN_BARS_STALE"], own["codes"]
+    assert _regime_for(early, fresh)["codes"] == ["REGIME_STALE"]           # the NIFTY case is unchanged
+    assert set(_regime_for(early, early)["codes"]) == {"REGIME_STALE", "OWN_BARS_STALE"}
+    v = verdict(reg=regime(codes=own["codes"]))
+    assert v["verdict"] != "ELIGIBLE" and "OWN_BARS_STALE" in v["data_faults"]   # fail-closed
+    gate = {**v, "expectancy": None}
+    passes, words = desk_action.backtest_figure(take_card(payload__backtest_gate=gate))
+    assert passes is False
+    assert words.startswith("Backtest not available: this symbol's own daily prices are out of date"), words
+    assert "NIFTY" not in words and "market cell" not in words and "OWN_BARS_STALE" not in words
