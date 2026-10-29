@@ -18,6 +18,11 @@ verdict in plain words ("Backtest: loses ₹186 / lot after costs (604 past trad
 not a block"), tone ``warn`` (amber) unless the expectancy after costs is above zero (``good``, green). A card stored
 HELD_BACKTEST before the switch stays Watch only: stored statuses are history and are never rewritten.
 
+T-2121 (live 29 Oct: every verdict of the day rested on a previous build, yet 97 held cards read "Backtest loses:
+-Rs 634/lot after costs" and new cards "no figure yet (<family> is UNPROVEN ...)"): a verdict with no figure of the
+running code because of missing or faulty data reads "Backtest not available: <plain reason>" (backtest_gate.
+unavailable_text, the one wording), a previous build's figure only labelled as such; it still never passes a check.
+
 T-2112: a WATCH row also carries ``paper``: the paper result "if bought at the trigger" (side-signed, per lot, from
 the live exit-side price, labelled PAPER, never mixed with real P&L) and the distance of the live price to the entry,
 stop and T1. Kinds whose result is not modelled say so.
@@ -157,14 +162,35 @@ def _check(item: dict, name: str) -> dict | None:
     return next((c for c in gate.get("checks") or [] if isinstance(c, dict) and c.get("name") == name), None)
 
 
-def backtest_figure(item: dict) -> tuple[bool, str]:
-    """(passes, words): ELIGIBLE or a positive expectancy after costs passes; a negative or missing figure blocks."""
+def _backtest_inputs(item: dict) -> tuple[dict | None, dict, dict]:
+    """(hold, verdict, figures of the RUNNING code's build): T-2121, a hold that rests on a previous build's cells
+    (backtest_gate.previous_build_hold) contributes no figure, so its old numbers never read as a current result."""
+    from orchestrator.ideas.backtest_gate import previous_build_hold
     pay = _pay(item)
     hold = pay.get("backtest_hold") if isinstance(pay.get("backtest_hold"), dict) else None
     verdict = pay.get("backtest_gate") if isinstance(pay.get("backtest_gate"), dict) else {}
     figures = hold.get("figures") if hold and isinstance(hold.get("figures"), dict) else {}
+    return hold, verdict, ({} if previous_build_hold(hold) else figures)
+
+
+def _no_evidence_why(verdict: dict) -> str:
+    """The plain reason a verdict without a data fault has no figure (no regime-matched cell, too few trades)."""
+    from orchestrator.ideas.backtest_gate import TEXT
+    reasons = [r for r in verdict.get("reasons") or [] if isinstance(r, dict)]
+    first = next((r for r in reasons if r.get("code") in ("NO_CELL", "INSUFFICIENT_TRADES")), None)
+    if first is not None:
+        return TEXT.get(first["code"], first["code"])
+    return verdict.get("reason") or verdict.get("code") or "no backtest verdict on this card"
+
+
+def backtest_figure(item: dict) -> tuple[bool, str]:
+    """(passes, words): ELIGIBLE or a positive expectancy after costs passes; a negative or missing figure blocks.
+    T-2121: a card whose verdict rests on missing or faulty data says "Backtest not available: <why>" (still blocks:
+    unknown stays unknown), never a loss or a hold reason that reads like a strategy result."""
+    from orchestrator.ideas.backtest_gate import previous_build_hold, unavailable_text
+    hold, verdict, figures = _backtest_inputs(item)
     exp = _num(figures.get("expectancy"))
-    if exp is None:
+    if exp is None and not previous_build_hold(hold):
         exp = _num((hold or {}).get("expectancy_after_costs"))
     if exp is None:
         exp = _num(verdict.get("expectancy"))
@@ -172,12 +198,13 @@ def backtest_figure(item: dict) -> tuple[bool, str]:
         return True, "Backtest eligible" + (f" ({rupees(exp, True)}/lot)" if exp is not None else "")
     if exp is not None and exp < 0:
         return False, f"Backtest loses: {rupees(exp)}/lot after costs"
+    if exp is None and (text := unavailable_text(verdict, hold)) is not None:
+        return False, text
     if hold is not None:
         return False, f"Backtest held it: {hold.get('reason') or hold.get('code') or 'no reason recorded'}"
     if exp is not None and exp > 0:
         return True, f"Backtest {rupees(exp, True)}/lot after costs"
-    why = verdict.get("reason") or verdict.get("code") or "no backtest verdict on this card"
-    return False, f"Backtest unproven: {why}"
+    return False, f"Backtest unproven: {_no_evidence_why(verdict)}"
 
 
 def _rate(value) -> float | None:
@@ -189,11 +216,11 @@ def _rate(value) -> float | None:
 def backtest_advisory(item: dict) -> dict:
     """T-2261: the card's backtest verdict as one advisory line {text, tone}: expectancy after costs per lot, the
     number of past trades, T1 against the break-even T1 rate and the double-cost (stressed) figure, each only when the
-    card has it (never invented). tone ``good`` when the expectancy after costs is above zero, else ``warn``."""
-    pay = _pay(item)
-    hold = pay.get("backtest_hold") if isinstance(pay.get("backtest_hold"), dict) else {}
-    gate = pay.get("backtest_gate") if isinstance(pay.get("backtest_gate"), dict) else {}
-    figures = hold.get("figures") if isinstance(hold.get("figures"), dict) else {}
+    card has it (never invented). tone ``good`` when the expectancy after costs is above zero, else ``warn``.
+    T-2121: with no figure of the running code the line is "Backtest not available: <plain reason>" when a data fault
+    caused it (a previous build's figure follows, labelled), else "Backtest: no past evidence (<why>)"."""
+    from orchestrator.ideas.backtest_gate import FAULT_TEXT, unavailable_text, verdict_faults
+    hold, gate, figures = _backtest_inputs(item)
 
     def fig(key):
         value = figures.get(key)
@@ -207,10 +234,12 @@ def backtest_advisory(item: dict) -> dict:
         facts.append(f"T1 {t1:.0%}" + (f" vs {be:.0%} needed" if be is not None else ""))
     if stressed is not None:
         facts.append(f"with double costs {rupees(stressed, True)}")
+    if exp is not None and (faults := verdict_faults(gate)):   # T-2121: a figure resting on a faulty input says so
+        facts.append(f"data note: {FAULT_TEXT.get(faults[0], faults[0])}")
     detail = f" ({', '.join(facts)})" if facts else ""
-    if exp is None:
-        why = gate.get("reason") or gate.get("code") or "no backtest verdict on this card"
-        return {"text": f"Backtest: no figure yet ({why}) — advisory, not a block", "tone": "warn"}
+    if exp is None:   # T-2121: a data fault is "not available", never worded like a strategy result
+        text = unavailable_text(gate, hold) or f"Backtest: no past evidence ({_no_evidence_why(gate)})"
+        return {"text": f"{text} — advisory, not a block", "tone": "warn"}
     if exp > 0:
         return {"text": f"Backtest: makes {rupees(exp, True)} / lot after costs{detail} — advisory", "tone": "good"}
     if exp < 0:

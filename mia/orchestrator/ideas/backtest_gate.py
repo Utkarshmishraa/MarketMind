@@ -75,6 +75,7 @@ TEXT = {
     "VIX_UNAVAILABLE": "India VIX unavailable as of the previous close",
     "VIX_STALE": "India VIX does not include the previous session",
     "ALIGNMENT_UNAVAILABLE": "symbol's own daily trend unavailable",
+    "OWN_BARS_STALE": "symbol's own daily bars do not include the previous session",   # T-2270
     "REGIME_INELIGIBLE": "family not eligible in today's regime",
     "DIRECTION_FILTER_UNAVAILABLE": "trend filter (S1) needs more daily history",
     "DIRECTION_FILTER_DISAGREES": "trend filter (S1) disagrees with the idea's direction",
@@ -118,6 +119,7 @@ FIGURE, NO_EVIDENCE, DATA_FAULT = "FIGURE", "NO_EVIDENCE", "DATA_FAULT"
 DATA_FAULT_CODES = frozenset({
     "NO_CACHE", "LOOKUP_ERROR", "NO_COMPLETE_RUN", "CONFIG_VERSION_MISMATCH", "CACHE_AFTER_DECISION", "STALE",
     "REGIME_UNAVAILABLE", "REGIME_STALE", "VIX_UNAVAILABLE", "VIX_STALE", "ALIGNMENT_UNAVAILABLE",
+    "OWN_BARS_STALE",   # T-2270: the symbol's own daily bars miss the previous session (REGIME_STALE is NIFTY's)
     "DIRECTION_FILTER_UNAVAILABLE", "MISSING_STAT", "THRESHOLD_MISSING", "INVALID_MODE", "UNKNOWN_KIND",
     "EVALUATION_ERROR"})
 
@@ -474,7 +476,8 @@ def regime_for(session: date, nifty: list, vix: list, own: list, side: str, sele
         direction = DIRECTION.get(side, 0)
         alignment = "NEUTRAL" if sign == 0 or direction == 0 else "ALIGNED" if sign == direction else "AGAINST"
         if own_before[-1].session != prev:
-            codes.append("REGIME_STALE")
+            # T-2270: the symbol's OWN bars are stale (REGIME_STALE is NIFTY's): its own code and plain words
+            codes.append("OWN_BARS_STALE")
     fam = (library.get("families") or {}).get(family or "") or {}
     s1 = None
     if fam.get("direction_filter"):
@@ -1008,6 +1011,8 @@ def hold_plain_line(hold: dict | None) -> str:
     hold = hold if isinstance(hold, dict) else {}
     figures = hold.get("figures") if isinstance(hold.get("figures"), dict) else {}
     ex = finite(figures.get("expectancy"))
+    if (text := unavailable_text(None, hold)) is not None:   # T-2121: a data fault or a previous build's figure
+        return text
     if hold.get("code") == NEGATIVE_EXPECTANCY_HOLD and ex is not None and ex < 0:
         trades = f"{figures['n']} past trades, " if figures.get("n") is not None else ""
         return f"Backtest: this setup lost money - {trades}-Rs {abs(ex):,.0f} each on average"
@@ -1024,7 +1029,78 @@ FAULT_TEXT = {
     "STALE": "the backtest results are too old",
     "VIX_UNAVAILABLE": "India VIX history unavailable, so today's market cell is unknown",
     "EVALUATION_ERROR": "the backtest check could not run",
+    # T-2121: every other data-fault code in plain words too (no internal code ever reaches a card)
+    "CACHE_AFTER_DECISION": "the backtest results already include today's session, so they are not used",
+    "REGIME_UNAVAILABLE": "NIFTY daily history unavailable, so today's market cell is unknown",
+    "REGIME_STALE": "the daily bars miss the previous session, so today's market cell is uncertain",
+    "VIX_STALE": "India VIX misses the previous session, so today's market cell is uncertain",
+    "ALIGNMENT_UNAVAILABLE": "too little daily history for this symbol to place it in a market cell",
+    "OWN_BARS_STALE": "this symbol's own daily prices are out of date (they miss the previous session)",   # T-2270
+    "DIRECTION_FILTER_UNAVAILABLE": "too little daily history for the trend filter",
+    "MISSING_STAT": "a past-results figure is missing from the backtest cell",
+    "THRESHOLD_MISSING": "a backtest check setting is missing",
+    "INVALID_MODE": "the backtest check setting is invalid",
+    "UNKNOWN_KIND": "this kind of idea has no backtest layer",
 }
+UNAVAILABLE = "Backtest not available"   # T-2121: the one prefix of a verdict that rests on missing or faulty data
+
+
+def verdict_faults(verdict: dict | None) -> list[str]:
+    """T-2121: the data-fault codes of a stored verdict: its ``data_faults`` when recorded, else the fault codes of its
+    reasons, else its own code when that is one (a verdict stored before ``data_faults`` existed)."""
+    if not isinstance(verdict, dict):
+        return []
+    if isinstance(verdict.get("data_faults"), list):
+        return [str(c) for c in verdict["data_faults"]]
+    faults = [r["code"] for r in verdict.get("reasons") or [] if isinstance(r, dict) and r.get("code") in DATA_FAULT_CODES]
+    return faults or ([verdict["code"]] if verdict.get("code") in DATA_FAULT_CODES else [])
+
+
+def previous_build_hold(hold: dict | None) -> dict | None:
+    """T-2121 (live 29 Oct: 97 held cards read "Backtest loses: -Rs 634/lot after costs" from the PREVIOUS build's cells
+    while the running code had no figure): the older-version stamp of a hold whose figures are a previous build's
+    (hold_record, T-1358), else None. Such figures are never a result of the running code."""
+    if not isinstance(hold, dict):
+        return None
+    older = hold.get("older_version")
+    return older if isinstance(older, dict) and older.get("config_version") else None
+
+
+def _signed_rupees(value: float) -> str:
+    return f"{'−' if value < 0 else '+' if value > 0 else ''}₹{abs(value):,.0f}"
+
+
+def previous_build_note(older: dict) -> str:
+    """'previous build <v> (as of <d>): -Rs 634 / lot after costs, 114 past trades; not a result of the running code'."""
+    ex = finite(older.get("expectancy"))
+    parts = [f"{_signed_rupees(ex)} / lot after costs"] if ex is not None else []
+    if older.get("n") is not None:
+        parts.append(f"{older['n']} past trades")
+    return (f"{older.get('label') or older_version_label(older)}: {', '.join(parts) or 'no figure'}; "
+            "not a result of the running code")
+
+
+def unavailable_text(verdict: dict | None, hold: dict | None = None) -> str | None:
+    """T-2121: "Backtest not available: <plain reason>" when the card has no backtest figure of the running code because
+    an input was missing, unreadable or built for other code; the previous build's figure, when there is one, follows
+    labelled as such. None when the verdict carries a figure of the running code or has no data fault (no regime-matched
+    cell / too few trades is evidence, not a fault). Fails closed: a fault never becomes a figure or a pass."""
+    verdict = verdict if isinstance(verdict, dict) else {}
+    older_hold = previous_build_hold(hold)
+    if finite(verdict.get("expectancy")) is not None and older_hold is None:
+        return None
+    faults = verdict_faults(verdict) or (verdict_faults(hold) if isinstance(hold, dict) else [])
+    if not faults and older_hold is not None:
+        faults = ["CONFIG_VERSION_MISMATCH"]   # figures of a previous build: the running code has none
+    if not faults:
+        return None
+    text = f"{UNAVAILABLE}: {FAULT_TEXT.get(faults[0]) or TEXT.get(faults[0]) or 'an input was missing'}"
+    older = verdict.get("older_version") if isinstance(verdict.get("older_version"), dict) else None
+    if older is None and older_hold is not None:
+        older = {**((hold or {}).get("figures") or {}), **older_hold}
+    if older is not None and finite(older.get("expectancy")) is not None:
+        text += f" ({previous_build_note(older)})"
+    return text
 
 
 def no_figure(verdict: dict | None) -> bool:

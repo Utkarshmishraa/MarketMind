@@ -139,9 +139,11 @@ def q_made_money(item: dict, lim: dict) -> dict:
     if c is None:
         hold = (item.get("payload") or {}).get("backtest_hold") if isinstance(item.get("payload"), dict) else None
         if isinstance(hold, dict) and hold:
-            from orchestrator.ideas.backtest_gate import hold_plain_line
+            from orchestrator.ideas.backtest_gate import hold_plain_line, previous_build_hold
             why = str(hold.get("reason") or hold.get("code") or "held by the backtest check")
-            return _answer("made_money", RED if "NEGATIVE" in str(hold.get("code") or "").upper() else AMBER,
+            # T-2121: a previous build's figure is not a result of the running code: amber, never red
+            lost = "NEGATIVE" in str(hold.get("code") or "").upper() and not previous_build_hold(hold)
+            return _answer("made_money", RED if lost else AMBER,
                            hold_plain_line(hold), f"backtest hold: {why}")
         return _unknown("made_money", "past results not read for this card",
                         "the backtest expectancy check did not run on this card")
