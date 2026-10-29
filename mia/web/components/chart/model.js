@@ -365,19 +365,19 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   }
   if (first !== null && first !== avg) add('first', `YOUR FIRST ENTRY ${fmtPrice(first)}${carriedTag}`, first, MINE.first);
   else if (first === null) notes.push('First entry price not in the Tracker data: anchor not drawn.');
-  // T-1311 (owner 22 Oct: "system should keep its own sl and mine for reference"): the rule's stop and targets are MIA's;
-  // the broker GTT triggers and your own stop are YOUR (level_sources when the Tracker sends it, else the leg's levels).
+  // T-1529: rule stops and targets require explicit Tracker provenance; never infer a source from legacy levels.
   const src = trade.level_sources && typeof trade.level_sources === 'object' ? trade.level_sources : null;
   const mia = src?.mia || null, yours = src?.yours || null;
+  if (!mia) notes.push('Levels UNAVAILABLE (the Tracker did not provide level sources): MIA stop and target lines not drawn.');
   const owner = 'MIA';
   // T-2050: the line of the stop IN FORCE (level_sources.in_force: your plan > your GTT > MIA rule) says so; a MIA trail
   // that is not in force says that too, so no line reads as "the stop" by mistake.
   const force = src?.in_force ? stopForce.stopInForce(trade) : null;
   const tag = (source, v) => (force && force.stop !== null && force.source === source && force.stop === v ? ' · IN FORCE' : '');
-  const stopEntry = num(atEntry.stop ?? (mia ? mia.initial_stop : null) ?? (lv.status === 'AVAILABLE' ? lv.stop : null));
+  const stopEntry = num(mia ? (atEntry.stop ?? mia.initial_stop) : null);
   if (stopEntry !== null) add('stopEntry', `${owner} STOP AT ENTRY ${fmtPrice(stopEntry)}${tag('MIA_RULE', stopEntry)}`, stopEntry, MINE.stopEntry);
   else notes.push('No stop recorded at entry in the Tracker data: not drawn.');
-  const stopNow = num(mia ? mia.stop : lv.current_stop);
+  const stopNow = num(mia ? mia.stop : null);
   if (stopNow !== null && stopNow !== stopEntry) {
     add('stopNow', force?.trail && force.trail.stop === stopNow ? `${force.trail.word.toUpperCase()} ${fmtPrice(stopNow)} (not in force)`
       : `${owner} STOP NOW ${fmtPrice(stopNow)}${mia?.trailed ? ' (trailed)' : ''}${tag('MIA_RULE', stopNow)}`, stopNow, MINE.stopNow);
@@ -385,7 +385,7 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   else if (stopNow === null && trade.status === 'OPEN') notes.push('No current stop in the Tracker data: not drawn.');
   const own = num(yours ? yours.own_stop : trade.user_plan?.stop);
   if (own !== null) add('own', `YOUR OWN STOP ${fmtPrice(own)} (your plan)${tag('USER_PLAN', own)}`, own, MINE.ownStop);
-  const targets = mia ? mia.targets : lv.targets;
+  const targets = mia ? mia.targets : null;
   (Array.isArray(targets) ? targets : []).slice(0, 3).forEach((t, i) => add(`t${i}`, `${owner} T${i + 1} ${fmtPrice(t)}`, t, MINE.target));
   if (yours) {
     const gs = num(yours.gtt_stop), gt = num(yours.gtt_target);

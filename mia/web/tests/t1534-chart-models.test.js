@@ -2,6 +2,9 @@ import {describe, expect, it} from 'vitest';
 import {niceAxis, niceStep, quantile} from '../lib/chart-scale';
 import {addCutWords, doiBar, ivSmileModel} from '../components/market-insight/lib/charts';
 import {familyResultChart} from '../components/backtesting/backtest-screens';
+import {tradeLines} from '../components/chart/model';
+import {priceLadder} from '../components/personal/plain';
+import {levelMeasure} from '../components/personal/model';
 
 // T-1534 / T-1535: the pure models behind the Options charts and the Backtest expectancy chart. Fails on the old code:
 // the smile's scale came from the whole chain (one 61 % quote flattened a 10-21 % smile), negative change-in-OI bars grew
@@ -79,5 +82,23 @@ describe('Backtest expectancy chart (T-1535)', () => {
     expect(gain.line).toContain('likely range not reported');
     expect(c.headline).toBe('Best: Staged breakout · CE, +₹140 per trade');
     expect(c.untested).toBe(1);
+  });
+});
+
+describe('T-1529 chart levels and per-lot ladder', () => {
+  it('does not infer MIA stop or target lines without Tracker level sources', () => {
+    const trade = {status: 'OPEN', side: 'BUY', quantity: 50, avg_price: 100, anchor_entry: 100, lot_size: 25,
+      levels: {status: 'AVAILABLE', stop: 90, current_stop: 95, targets: [120]}};
+    const {lines, notes} = tradeLines(trade, []);
+    expect(lines.map(line => line.title).filter(title => /STOP|T\d/.test(title))).toEqual([]);
+    expect(notes).toContain('Levels UNAVAILABLE (the Tracker did not provide level sources): MIA stop and target lines not drawn.');
+  });
+
+  it('uses the shared level measure for rupees per lot', () => {
+    const trade = {status: 'OPEN', side: 'BUY', quantity: 50, avg_price: 100, anchor_entry: 99, lot_size: 25,
+      levels: {status: 'AVAILABLE', stop: 90, targets: [120]}};
+    const target = priceLadder(trade, {open: true}).find(row => row.key === 't1');
+    expect(target.perLotN).toBe(levelMeasure(120, {...trade, anchor_entry: 100}).perLot);
+    expect(target.perLotN).toBe(500);
   });
 });
