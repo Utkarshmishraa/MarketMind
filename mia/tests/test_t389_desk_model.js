@@ -286,7 +286,7 @@ function summaryFixture() {
       silenced: {by_segment: {FNO: {shown: 10, silenced: 2, by_reason: {duplicate_option: 2}}, STOCK: {shown: 3, silenced: 1, by_reason: {session_budget: 1}}}},
       queue: {items: [], blocked: [{event_id: 'b1', segment: 'FNO'}], held: [{event_id: 'h1', segment: 'FNO'}, {event_id: 'h2', segment: 'STOCK'}]},
       closed_today: {day: {trades: 33, entries_today: 32, entries_limit: 5, open_legs: 0, wins: 12, losses: 21, closed_gross: -1500.5, costs: 4800, closed_net: -6300.5, note: 'gross, FIFO from fills',
-        day_net: {value: -6300.5, realised: -1500.5, unrealised: 0, charges: 4800, legs: 33, open_legs: 0, state: 'MARKET_CLOSED', stale: false, label: 'market closed · last price 15:30'}}},
+        day_net: {version: 'DAY_NET_V2', value: -6300.5, gross: -1500.5, closed_gross: -1500.5, open_gross: 0, charges: 4800, legs: 33, open_legs: 0, state: 'MARKET_CLOSED', stale: false, label: 'market closed · last price 15:30'}}},
       active: [],
     },
     outcomes: {items: [

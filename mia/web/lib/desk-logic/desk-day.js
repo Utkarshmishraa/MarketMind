@@ -150,10 +150,11 @@
       const dn = day.day_net && typeof day.day_net === 'object' ? day.day_net : null;
       out.mine = {entries: num(day.entries_today) ? day.entries_today : null, completed: num(day.trades) ? day.trades : null, openLegs: num(day.open_legs) ? day.open_legs : null,
         wins: num(day.wins) ? day.wins : null, losses: num(day.losses) ? day.losses : null,
-        gross: num(day.closed_gross) ? day.closed_gross : null,
-        // T-2113: the day net is the Tracker's ONE figure (day.day_net: closed + open at the latest price - charges paid
-        // today), the same as the Dashboard and Trades; read as sent, never summed here
-        open: dn && num(dn.unrealised) ? dn.unrealised : null, charges: dn && num(dn.charges) ? dn.charges : null,
+        gross: dn ? (num(dn.closed_gross) ? dn.closed_gross : null) : num(day.closed_gross) ? day.closed_gross : null,
+        // T-2113: the day net is the Tracker's ONE figure (day.day_net V2: Kite positions P&L from each leg's entry -
+        // charges paid today; m2m = the move from the previous close, apart), the same as the Dashboard and Trades
+        open: dn && num(dn.open_gross) ? dn.open_gross : null,
+        m2m: dn && dn.m2m && num(dn.m2m.gross) ? dn.m2m.gross : null, charges: dn && num(dn.charges) ? dn.charges : null,
         net: dn && num(dn.value) ? dn.value : null, netReason: dn ? dn.reason || null : 'this Trade Tracker build sends no day net (T-2113)',
         netLabel: dn ? dn.label || '' : '', netAsOf: dn ? dn.as_of || null : null, netStale: dn ? dn.stale === true : true,
         basis, source: `${day.note || 'Trade Tracker day block (FIFO from fills)'}${dn && dn.source ? ` · day net: ${dn.source}` : ''}`};
