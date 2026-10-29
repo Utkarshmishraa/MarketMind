@@ -36,10 +36,7 @@ def setup(tmp_path, app_lock, deployed_xlsx="0.20.3"):
     (app / "package.json").write_text("{}")
     (app / "package-lock.json").write_text(app_lock)
     stub = tmp_path / "bin"; stub.mkdir()
-    (stub / "npm").write_text("#!/bin/sh
-mkdir -p node_modules/.bin && touch node_modules/.bin/vitest && chmod +x node_modules/.bin/vitest
-echo ci >> \"$NPM_CALLS\"
-")
+    (stub / "npm").write_text("#!/bin/sh\nmkdir -p node_modules/.bin && touch node_modules/.bin/vitest && chmod +x node_modules/.bin/vitest\necho ci >> \"$NPM_CALLS\"\n")
     (stub / "npm").chmod(0o755)
     path = f"{stub}:{Path(NODE).parent}:{os.environ['PATH']}" if NODE else f"{stub}:{os.environ['PATH']}"
     env = {**os.environ, "PATH": path, "NM_CACHE_ROOT": str(tmp_path / "cache"), "NPM_CALLS": str(tmp_path / "calls")}
