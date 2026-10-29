@@ -687,8 +687,16 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         # reads card quotes like a Desk build (liquidity.build_read: stream + cache, one background batch, no wait);
         # the approval path and the detail read (use_cache=False) still wait for a fresh quote (fail closed)
         from orchestrator.ideas import liquidity as _liq
+        # T-1964 (live 29 Oct 11:10: view=history 3.3 s with annotate 3,234 ms, browser p95 3.5 s): the history view's
+        # readers (desk-rows decidedEntriesToday: the Desk's Done lane, the Charts Finished lane) drop PENDING_APPROVAL
+        # rows and list an in-window held card from /monitor's held lane, and HISTORY_VIEW keeps no backtest, approval,
+        # sizing or card fact. So every row gets the light shape here (rule limits on risk_gate.checks, display quote):
+        # the ~70 in-window held cards no longer get the full annotation (backtest, quote batch, card facts) per read.
+        # The full card stays on GET /inbox/{event_id}, /monitor and the default list.
+        light = view == "history"
         with _liq.build_read():
-            await annotate_gate(store, items, mode, full=(lambda _item: True) if full else None)
+            await annotate_gate(store, items, mode, full=(lambda _item: True) if full
+                                else (lambda _item: False) if light else None)
         steps.lap("annotate")
         if not full:
             for item in items:

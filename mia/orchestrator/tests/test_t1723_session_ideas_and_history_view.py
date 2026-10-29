@@ -107,6 +107,10 @@ def test_inbox_history_view_keeps_every_field_its_readers_use_and_is_smaller(cli
     # reads them), so its cut is smaller
     assert len(lean.content) < 0.75 * len(listed.content), (len(lean.content), len(listed.content))
     for row, full in zip(body["items"], ref["items"]):
+        if full["event_id"] in pending:   # T-1964: an actionable row gets the light shape here (test below)
+            assert "liquidity" not in row
+            row = {k: v for k, v in row.items() if k != "risk_gate"}
+            full = {k: v for k, v in full.items() if k not in ("risk_gate", "liquidity")}
         assert row == read_views.project(full, read_views.HISTORY_VIEW)
         for key in ("status", "category", "event_at", "received_at", "title", "symbol", "source"):
             assert row.get(key) == full.get(key), key
