@@ -8,20 +8,20 @@ import { serverBaseUrl } from '@/lib/backend-transport';
 import { getJson } from '@/lib/get-json';
 import { useDataset } from '@/hooks/query-core';
 import { subscribeLivePricesStream } from '@/lib/api-client';
-import { istDateTimeLong, clampAge, sourceClockSkewTitle, istTickFormatter } from '@/lib/ist-format';
+import { istDateTimeLong, istTickFormatter } from '@/lib/ist-format';
+import { useAgeNow } from '@/components/ui/use-now';
 import { chartInteractionOptions, wireChartInteraction, wireTouchPan, stepCrosshairIndex } from '@/lib/chart-interaction';
 import {createLineSeriesAdder} from '@/lib/chart-line-series';
 import {loadMergedPreference} from '@/lib/load-merged-preference';
 import {
   CHART_DEFAULT, LEVEL_GROUPS_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, rangeForTimeframe, timeframeForRange, seriesPoints,
 } from '@/lib/chart-history';
-import { deriveChart } from './derive';
-import { chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, emptyState, defaultSelection, fmtPrice, historyRequest, inFreeze, isIntraday, istDate, railModel, readoutText, resolveView } from './model';
+import { chartNow, deriveChart } from './derive';
+import { chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, defaultSelection, fmtPrice, historyRequest, inFreeze, isIntraday, istDate, railModel, readoutText, resolveView } from './model';
 import { pairForTrade, paneLevels, resolvePair, timesSignature, withWhitespace } from './pairing';
 import { deskSections } from './desk-list';
 import { useShellSession } from '@/lib/shell-session';
 import { liveResult } from '@/lib/use-live-query';
-import { coarseDuration } from '@/lib/ui-core/age.js';
 import { PRICE_AXIS_PX, RIGHT_OFFSET, createTimeSync } from './time-sync';
 import { liveBar, nextLiveCandle, liveIntervalSeconds, liveOhlcText } from './live-candle';
 import { LiveChartView } from './LiveChartView';
@@ -113,9 +113,17 @@ export default function LiveChart({ config }) {
   const [showTable, setShowTable] = useState(false);
   const [readout, setReadout] = useState('');
   const [stock, setStock] = useState('');
-  // Keep the server render and the first browser render deterministic. Reading Date.now() in
-  // the state initializer produced different chart markup during hydration on /chart.
-  const [nowSec, setNowSec] = useState(0);
+  // T-1928 (live 28-29 Oct: Charts never "finished", a 50-85 ms long task every second): the page used its own 1 s
+  // interval and re-derived the whole chart (levels, trend lines, zones) and re-rendered every pane on every tick of it.
+  // The heavy derivation now follows the app's minute clock (use-now useAgeNow, T-1445: ages change at most once a
+  // minute; every candle, session and freeze boundary is a whole minute, so the split is the same); the cheap clock parts
+  // (chartNow) read the wall clock whenever the page renders: on the minute, on a live tick, on the second a LIVE price
+  // turns STALE (staleAt below) and every second only while a retry countdown is shown. Null before mount (no
+  // hydration mismatch: the server and the first browser render both see 0).
+  const ageNow = useAgeNow();
+  const [, setClockRead] = useState(0);
+  const minuteSec = ageNow === null ? 0 : Math.floor(ageNow / 1000);
+  const nowSec = ageNow === null ? 0 : Math.max(minuteSec, Math.floor(Date.now() / 1000));
 
   // display preferences only; they never affect ideas, trades, or order state.
   const prefsLoaded = useRef(false);
@@ -133,12 +141,6 @@ export default function LiveChart({ config }) {
     try { window.localStorage.setItem('mia.chart.v2.indicators', JSON.stringify(indOn)); window.localStorage.setItem('mia.chart.v2.levelGroups', JSON.stringify(groupsOn)); } catch { /* preference only */ }
     saveShow(show);
   }, [indOn, groupsOn, show]);
-
-  useEffect(() => {
-    setNowSec(Math.floor(Date.now() / 1000));
-    const t = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
-    return () => window.clearInterval(t);
-  }, []);
 
   // T-1055 (owner 18 Oct: "jump to the timestamp the alert was generated to see all the details"): /chart?symbol=&kind=&at=
   // &entry=&stop=&t1=&t2=&replay= (the Backtest page's Replay a day card) opens that symbol on 5-minute candles around the
@@ -437,31 +439,29 @@ export default function LiveChart({ config }) {
   loadOlderRef.current = loadOlder;
 
   // ── derive and paint ───────────────────────────────────────────────────────────────────────────────────────
-  const d = useMemo(() => {
-    const derived = deriveChart({ payload: payload?.__key === key ? payload : null, timeframe, nowSec, receivedSec, config, view, journal, ideas, groupsOn, visible: visibleRef.current, error });   // visibleTick (deps) re-runs this on pan / zoom
+  // T-1928: the heavy part runs on the data and the minute clock only (never on a live tick or a second)
+  const loaded = Boolean(payload && payload.__key === key);
+  const base = useMemo(() => {
+    const derived = deriveChart({ payload: loaded ? payload : null, timeframe, nowSec: minuteSec, receivedSec, config, view, journal, ideas, groupsOn, visible: visibleRef.current, error });   // visibleTick (deps) re-runs this on pan / zoom
     if (replayLink && replayLink.symbol === view?.chartSymbol) derived.lines = [...(derived.lines || []), ...replayLines(replayLink)];
-    if (error) derived.empty = emptyState({ error, retrySeconds: retryAt === null ? null : Math.max(0, Math.ceil(retryAt / 1000 - nowSec)) });
-    // T-844 (owner 16 Oct: "it keeps showing me one candle for few mins"): until this chart's history arrives, say so;
-    // never "No candles in this window", and the lone live candle is not presented as the chart
-    // T-1648: from the first render, not only once the read is under way (before the chart had loaded, the empty chart said
-    // "No candles: ... weekend" and the KPIs "Not available" for a moment, then changed: the KPI values moved)
-    else if (!(payload && payload.__key === key)) derived.empty = { kind: 'loading', reconnect: false, text: 'Loading candle history from Kite… (the live candle shows until it arrives)' };
-    if (!liveTick || liveTick.symbol !== symbol || liveTick.exchange !== (exchange || 'NSE')) {
-      return derived.age?.tone === 'LIVE' ? {...derived, age: {...derived.age, tone: 'DELAYED',
-        text: `${derived.age.text.replace(/^LIVE/, 'SNAPSHOT')} · waiting for ticks`}} : derived;
-    }
-    // T-1051 (owner 18 Oct: 'LIVE · Kite WebSocket · 2 s ago' on a Sunday): a relayed last price after the close is not
-    // live. A closed or frozen market keeps the derived CLOSED / FROZEN state; only the last price is taken from the tick.
-    if (derived.age?.tone === 'CLOSED' || derived.age?.tone === 'FROZEN') return { ...derived, lastPrice: liveTick.ltp };
-    const priceAge = clampAge(nowSec - liveTick.received);
-    const tone = liveTick.connected && priceAge < (config?.staleSeconds || 120) ? 'LIVE' : 'STALE';
-    // T-1445 / T-1510: no ticking seconds on the pill; a fresh price says LIVE, a stale one its age in whole minutes; the
-    // exact age is the tooltip
-    const words = tone === 'LIVE' ? 'LIVE · Kite WebSocket' : `STALE · Kite WebSocket · ${coarseDuration(priceAge)}`;
-    return { ...derived, lastPrice: liveTick.ltp, age: { tone, text: words, secs: priceAge,
-      title: [`${priceAge} s since the last tick`, sourceClockSkewTitle(nowSec - liveTick.at)].filter(Boolean).join(' · ') } };
+    return derived;
   },
-    [payload, key, timeframe, nowSec, receivedSec, config, view, journal, ideas, groupsOn, error, retryAt, liveTick, symbol, exchange, visibleTick, replayLink]); // eslint-disable-line react-hooks/exhaustive-deps
+    [payload, loaded, timeframe, minuteSec, receivedSec, config, view, journal, ideas, groupsOn, error, visibleTick, replayLink]); // eslint-disable-line react-hooks/exhaustive-deps
+  // T-844 / T-1648 / T-1051 / T-1445: the loading line, the retry countdown and the last price's age and tone (chartNow)
+  const d = useMemo(() => chartNow(base, { nowSec, config, view, liveTick, symbol, exchange, error, retryAt, loaded }),
+    [base, nowSec, config, view, liveTick, symbol, exchange, error, retryAt, loaded]);
+  // the second a LIVE price turns STALE the page reads the clock (the minute clock alone would say so up to 59 s late)
+  useEffect(() => {
+    if (!Number.isFinite(d.staleAt)) return undefined;
+    const t = window.setTimeout(() => setClockRead(Date.now()), Math.max(0, d.staleAt * 1000 - Date.now()) + 50);
+    return () => window.clearTimeout(t);
+  }, [d.staleAt]);
+  // the retry countdown ("retrying in 4 s") is the one text that counts seconds: it alone keeps a 1 s clock, while shown
+  useEffect(() => {
+    if (retryAt === null) return undefined;
+    const t = window.setInterval(() => setClockRead(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [retryAt]);
   derivedRef.current = { ...d, timeframe, raw: payload?.__key === key ? payload.candles : [] };
   stretchRef.current = { on: indOn, other: d.rules.other.ok };   // T-1648: read when the chart is created
   const selectedLiveTick = liveTick?.symbol === symbol && liveTick?.exchange === (exchange || 'NSE') ? liveTick : null;
@@ -553,7 +553,7 @@ export default function LiveChart({ config }) {
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 
-  const nowMinute = Math.floor(nowSec / 60);
+  const nowMinute = Math.floor(minuteSec / 60);
   const sections = useMemo(() => {
     const all = railModel({ desk: deskSections({ monitor: deskMonitor.data, ideas, history: deskHistory.data ?? undefined, session: deskSession },
       { now: (nowMinute || Math.floor(Date.now() / 60000)) * 60000 }) });
