@@ -57,6 +57,8 @@ SCHEMA: dict[str, Any] = {
         "max_symbols": _leaf("int", _pos),
         "subscribe_options": _leaf("bool"),
         "index_volume_from": _leaf("str", choices=("FUT",)),
+        "core_indices": _leaf("list_str"),         # T-1314: pinned index quotes (F&O root or NSE index tradingsymbol)
+        "core_fno_underlyings": _leaf("bool"),     # T-1314: pin every F&O stock underlying of the instrument master
     },
     "ws": {
         "connections": _leaf("int", lambda x: x == 1),
