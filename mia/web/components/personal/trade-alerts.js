@@ -1,9 +1,9 @@
 // T-1184 (owner 24 Oct 2026, spec 7.1): the alerts about your own positions live here, on Personal Trades, not on the
 // Desk (the Desk is system alerts only). Read from the shell's one alerts feed (alerts-global/monitor-feed.js, the
 // compact GET /monitor?view=alerts answer the header already polls): no request of its own. Which alert is about your
-// own trade is the Desk's own rule (lib/desk-logic/desk-rows.js isPersonalAlert), so the two pages can never disagree.
-// Display only: acknowledging stays in the header's Alert box; nothing here is an order.
-import deskRows from '@/lib/desk-logic/desk-rows.js';
+// own trade is the one rule (lib/personal-alert.js isPersonalAlert; T-1697: its own file, so this page no longer
+// downloads the Desk's row model for it). Display only: acknowledging stays in the header's Alert box; nothing here is an order.
+import personalAlert from '@/lib/personal-alert.js';
 import {istClock, istDateKey} from '@/lib/ist-format';
 import {plainLabel} from '@/lib/ui-core/plain-words.js';
 import {kiteDisplayName} from '@/lib/personal-trades';
@@ -18,7 +18,7 @@ export function tradeAlertsView(feed, now) {
   if (!f.data) return {rows: [], more: 0, state: f.error ? 'unavailable' : 'loading', reason: f.error || ''};
   const today = istDateKey(now);
   const mine = (Array.isArray(f.data.alerts) ? f.data.alerts : [])
-    .filter(a => a && deskRows.isPersonalAlert({latest: a}) && istDateKey(a.event_at) === today)
+    .filter(a => a && personalAlert.isPersonalAlert({latest: a}) && istDateKey(a.event_at) === today)
     .sort((a, b) => Date.parse(b.event_at || 0) - Date.parse(a.event_at || 0));
   const rows = mine.slice(0, TRADE_ALERTS_MAX).map(a => ({
     id: String(a.event_id || a.alert_key || `${a.event_type}:${a.event_at}`),

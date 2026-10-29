@@ -14,7 +14,8 @@ import {marketSession} from '@/lib/trading-window';
 import {misOfDay, specialSession} from '@/components/dashboard/schedule';
 import carryWordsModule from '@/lib/carry-words.js';
 import stopForce from '@/lib/stop-in-force.js';
-import {formatNumber} from '@/lib/ui-core/intl-cache.js';   // T-2050: the one stop of an open leg
+import {formatNumber} from '@/lib/ui-core/intl-cache.js';
+import {UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE, unavailableText} from '@/lib/missing-words';   // T-2050: the one stop of an open leg
 
 const {carryWords} = carryWordsModule;
 
@@ -25,13 +26,9 @@ const openPnlSnapshot = positions => {
   const values = open.map(openPnlOf);
   return {value: values.every(v => v !== null) ? values.reduce((sum, v) => sum + v, 0) : null, count: open.length};
 };
-// T-1506: the words a trader reads for a missing figure (inside a sentence; a line or a value starts with a capital).
-// Status codes the page compares (a rule check's 'UNAVAILABLE', an exit source's 'UNKNOWN') stay codes and are never shown.
-export const UNAVAILABLE = 'not available';
-export const UNKNOWN = 'not known';
-/** The same words as a whole value or the start of a line. */
-export const UNAVAILABLE_VALUE = 'Not available';
-export const UNKNOWN_VALUE = 'Not known';
+// T-1506: the words a trader reads for a missing figure: the one copy is lib/missing-words.js (T-1697), read here and
+// passed on to this page's modules.
+export {UNAVAILABLE, UNKNOWN, UNAVAILABLE_VALUE, UNKNOWN_VALUE, unavailableText};
 
 // Backend fields this page needs and the Tracker does not send yet. Each is shown as "not available" where it applies;
 // the ticket ids are for developers and never appear on screen (T-1506).
@@ -45,7 +42,6 @@ export const BACKEND_TICKETS = Object.freeze([
   {id: 'T-391.BE6', field: 'sizing at entry (lots the cash allowed) stored with each closed leg', where: 'rule check "size within the lots the cash allowed"'},
 ]);
 export const ticket = id => BACKEND_TICKETS.find(t => t.id === id);
-export const unavailableText = reason => `${UNAVAILABLE_VALUE}: ${reason}`;
 /** A rule check's status code (KEPT / BROKEN / N/A / UNAVAILABLE) in words; the code stays the row's data-status. */
 const CHECK_WORDS = {KEPT: 'Kept', BROKEN: 'Broken', 'N/A': 'Not judged', UNAVAILABLE: 'Not checked'};
 export const checkWord = status => CHECK_WORDS[status] || status;

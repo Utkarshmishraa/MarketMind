@@ -3,6 +3,9 @@
 // (./quick-view-context.jsx: the provider and <ContractLink>), so it imports nothing; the full view model (with the
 // Charts model and the candle-history rules, ~14 KB gzip) loads only with the quick view's drawer or the Charts page.
 // Pure, no DOM, no network.
+export const INDEX_SYMBOLS = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'];
+/** NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY (an NSE: prefix and case ignored). */
+export const isIndexSymbol = s => INDEX_SYMBOLS.includes(String(s || '').trim().toUpperCase().replace(/^NSE:/, ''));
 const SYMBOL = /^[A-Z0-9&_.-]{1,40}$/;
 const EXCHANGES = new Set(['NSE', 'BSE', 'NFO', 'BFO', 'MCX', 'CDS']);
 export const num = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
