@@ -31,7 +31,7 @@ function Get-MmBuildCacheBytes {
 function Format-MmGB($bytes) { if ($null -eq $bytes) { return 'unknown' }; return ('{0:0.0} GB' -f ($bytes / 1e9)) }
 
 function Invoke-MmBuildCacheTrim {
-    param([int]$KeepGB = 4, [switch]$DryRun)
+    param([int]$KeepGB = 10, [switch]$DryRun)
     $cap = [double]$KeepGB * 1e9
     $before = Get-MmBuildCacheBytes
     if ($DryRun) {
@@ -40,7 +40,9 @@ function Invoke-MmBuildCacheTrim {
     }
     $steps = New-Object System.Collections.Generic.List[string]
     $failed = $null
-    $passes = @(@('--max-used-space', "${KeepGB}gb"), @('--filter', 'until=72h'), @('--filter', 'until=24h'), @('--filter', 'until=6h'), @())
+    # T-2315 (owner 29 Oct: cap 10 GB, no 'all unused' pass): the last pass used to wipe every unused record, the pip/npm
+    # download layers included, so the next dependency change downloaded everything again; age passes only now
+    $passes = @(@('--max-used-space', "${KeepGB}gb"), @('--filter', 'until=72h'), @('--filter', 'until=24h'), @('--filter', 'until=6h'))
     $now = $before
     foreach ($pass in $passes) {
         if ($steps.Count -gt 0 -and $null -ne $now -and $now -le $cap) { break }

@@ -38,7 +38,7 @@ def test_one_off_containers_go_but_the_stack_containers_stay_and_a_running_gate_
 
 
 def test_owner_22_oct_limits_and_a_second_nightly_run():
-    assert "[int]$KeepImageHours = 2," in SCRIPT and "KeepImageDays" not in SCRIPT and "[int]$KeepCacheGB = 4," in SCRIPT
+    assert "[int]$KeepImageHours = 2," in SCRIPT and "KeepImageDays" not in SCRIPT and "[int]$KeepCacheGB = 10," in SCRIPT
     installer = (ROOT / "deploy" / "docker" / "Install-DailyCleanup.ps1").read_text(encoding="utf-8-sig")
     assert "[string]$AtNight = '23:30'" in installer and "-Clock $AtNight" in installer
 

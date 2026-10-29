@@ -41,7 +41,7 @@ Check 'under the cap after pass 1: one prune only' ((Prunes).Count -eq 1 -and $r
 # 3. still above the cap after every pass (cache held by images): all passes run and the line warns
 Reset @('9GB')
 $r = Invoke-MmBuildCacheTrim -KeepGB 4
-Check 'stuck above the cap: last pass prunes all unused cache' ((Prunes).Count -eq 5 -and (Prunes)[4] -eq 'builder prune -f')
+Check 'stuck above the cap: age passes only, never all unused (T-2315)' ((Prunes).Count -eq 4 -and -not ((Prunes) -contains 'builder prune -f'))
 Check 'stuck above the cap: WARN with the measured size' ($r.Over -and $r.Line -like 'WARN: still above the cap*9.0 GB -> 9.0 GB measured*')
 
 # 4. a prune that fails is reported, and the passes stop

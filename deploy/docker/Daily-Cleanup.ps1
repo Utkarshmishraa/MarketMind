@@ -3,7 +3,7 @@
   T-1135 (owner, 20 Oct 2026: "perform system cleanup everyday so nothing piles up"): one daily cleanup after the close.
 
   Removes only rebuildable debris:
-    - Docker build cache above -KeepCacheGB (default 4 GB, measured with docker system df: BuildCache.ps1) and dangling images
+    - Docker build cache above -KeepCacheGB (default 10 GB, owner 29 Oct T-2315, measured with docker system df: BuildCache.ps1) and dangling images
     - MarketMind images no container uses: gate leftovers, and marketmind/* older
       than -KeepImageHours (default 2; was 1 day until 23 Oct; owner 22 Oct: "images are getting build up on docker... cleanup everyday is
       necessary for everything on docker" - retired names like aiad-web / client / python-api / signal-engine held ~5 GB)
@@ -23,7 +23,7 @@
   local-data\cleanup\cleanup.jsonl. -DryRun lists what would go and removes nothing.
 #>
 param(
-    [int]$KeepCacheGB = 4,
+    [int]$KeepCacheGB = 10,
     [int]$KeepContexts = 3,
     [int]$KeepDays = 7,
     [int]$KeepImageHours = 2,
