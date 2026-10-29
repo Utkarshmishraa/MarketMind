@@ -47,13 +47,13 @@ export function usePaneHistory({identity, range, timeframe, historyStart, enable
         source: body?.source || body?.provider || 'source unavailable'};
     }}), retry: 2, retryDelay: n => historyRetryDelay(n)});
   const base = q.data && q.data.key === dataKey ? q.data : null;
-  const first = base?.candles[0]?.time;
-  const olderNeeded = Boolean(enabled && symbol && Number.isFinite(historyStart) && Number.isFinite(first) && historyStart < first);
+  const rangeStart = base?.candles[0]?.time;
+  const olderNeeded = Boolean(enabled && symbol && Number.isFinite(historyStart) && Number.isFinite(rangeStart) && historyStart < rangeStart);
   // closed history before the range: read once for this first bar and start (the range read above polls the forming end)
-  const older = useQuery({queryKey: ['paired-pane-older', symbol, exchange, timeframe, first, historyStart], enabled: olderNeeded,
+  const older = useQuery({queryKey: ['paired-pane-older', symbol, exchange, timeframe, rangeStart, historyStart], enabled: olderNeeded,
     staleTime: Infinity, retry: 2, retryDelay: n => historyRetryDelay(n), refetchOnWindowFocus: false,
     queryFn: async ({signal}) => cleanHistory(await getJson(`${serverBaseUrl()}/zerodha/candles/history?${historyRequest(identity, {timeframe, range: 'MAX',
-      before: first, days: Math.max(1, Math.ceil((first - historyStart) / 86400))})}`, signal, HISTORY_TIMEOUT_MS))});
+      before: rangeStart, days: Math.max(1, Math.ceil((rangeStart - historyStart) / 86400))})}`, signal, HISTORY_TIMEOUT_MS))});
   const olderCandles = olderNeeded ? older.data : null;
   // the older page joins the range's candles (an older page that failed leaves the range drawn, as the main chart does)
   const merged = useMemo(() => (base && olderCandles?.length ? {...base, candles: mergeCandles(olderCandles, base.candles)} : base), [base, olderCandles]);
