@@ -197,12 +197,30 @@ def containers(inspect: list[dict]) -> list[dict]:
 # that policy was stopped (docker stop / compose stop / Docker Desktop): an intended state, not an incident.
 SELF_RESTART_POLICIES = ("unless-stopped", "always")
 STOPPED_ACTION = "stopped"
+# T-2043 (live 26 Oct 12:31-12:44 IST: 14 incident rows "decisions: container exited (exit code 0) ... restart policy
+# no"): a throwaway `docker run` of a service image (no --rm, or caught while --rm removes it) inherits the image's
+# compose project / service labels but not the oneoff label, so containers() reads it as that service. It is not the
+# service's own container (compose names that one <project>-<service>, restart unless-stopped) and Docker never restarts
+# it: a one-off job. Its clean exit (0, not OOM) is a finished job, never an incident; a non-zero exit still reports.
+FINISHED_ACTION = "finished"
+JOB_POLICIES = ("no", "on-failure")      # Docker's explicit non-restarting policies ("" = unknown: not judged)
+JOB_DONE_STATUSES = ("exited", "removing")
+
+
+def finished_job(svc: str, row: dict) -> bool:
+    """True for a one-off job container of ``svc`` that ended cleanly (T-2043). Never the service's own container."""
+    own = str(row.get("name") or "") in {f"{PROJECT}-{svc}", f"{FEED_PROJECT}-{svc}"}
+    return (not own and row.get("status") in JOB_DONE_STATUSES and row.get("restart_policy") in JOB_POLICIES
+            and row.get("exit_code") == 0 and not row.get("oom_killed"))
 
 
 def not_running_action(svc: str, row: dict) -> dict:
     """The watchdog's reading of one container that is not running, from Docker's own state fields."""
     status, code = row.get("status"), row.get("exit_code")
     exit_text = f"exit code {code}" if code is not None else "exit code unknown"
+    if finished_job(svc, row):
+        return {"service": svc, "name": row.get("name"), "action": FINISHED_ACTION,
+                "reason": f"one-off job container {row.get('name')} finished ({exit_text}): not the service, not an incident"}
     if row.get("oom_killed"):
         return {"service": svc, "action": "report",
                 "reason": f"container {status}: killed for running out of memory ({exit_text})"}
@@ -234,6 +252,9 @@ def decide(rows: list[dict], state: dict, now: float, *, fail_limit: int = 3, bu
     for row in rows:
         svc = row["service"] or row["name"]
         if row["status"] != "running":
+            if finished_job(svc, row):   # T-2043: a finished one-off job; the service's own count is left alone
+                actions.append(not_running_action(svc, row))
+                continue
             fails.pop(svc, None)
             if svc in on_demand:   # T-1172: stopped AI is "AI off" (mm ai off), not an incident
                 continue
