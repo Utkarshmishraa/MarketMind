@@ -885,6 +885,10 @@ class PersonalTracker(LivePriceMixin):
                        entry_value_today=leg.get("entry_value_today"),
                        exit_order_values=leg.get("exit_order_values"), exit_value=leg.get("exit_value"),
                        fill_list=leg.get("fill_list"))
+            # T-2168: the realised figure a fills read gave for its session, kept apart from `realised` (which a later
+            # no-fills read sets to unknown): what the carry-in takes as booked in that session (_booked_in)
+            pos["session_realised"] = {"session": leg.get("session"), "realised": pnl["realised"],
+                                       "open_quantity": leg["open_quantity"], "at": _iso(now) if now else None}
         else:
             # Fills missing or disagreeing with Kite's net quantity: Kite's blended average can be wrong for a
             # re-entered contract (the 5 Oct fault), so no P&L is computed from it. Unknown stays unknown ("—");
@@ -941,7 +945,7 @@ class PersonalTracker(LivePriceMixin):
                 continue
             prior = pos.get("carry_in") or {}
             before = prior.get("realised_before", 0.0) if prior else 0.0
-            booked = _num(pos.get("realised"))
+            booked = self._booked_in(pos, prior.get("day") or self._session_day(pos), overnight)
             pos["carry_in"] = {
                 "day": today, "from_session": self._session_day(pos), "from_leg_no": pos.get("leg_no"),
                 "overnight_quantity": overnight, "basis": "KITE_OVERNIGHT_QUANTITY",
@@ -950,6 +954,104 @@ class PersonalTracker(LivePriceMixin):
             pos.update(carried_into=today, leg_no=1)
             with self.repo.connect() as conn:
                 self._save(conn, pos, now)
+
+    @staticmethod
+    def _booked_in(pos: dict, session: str, overnight: int) -> float | None:
+        """T-2168 (RELIANCE 1200 CE, 29 Oct): the realised part a leg booked in ``session``, from the last FILLS read of
+        that session (``session_realised``), never from ``realised`` a later no-fills read set to unknown (the pre-T-2158
+        overnight reads wrote None at 00:00-06:55, and the 06:55 carry-in copied it). Unknown (None) when that read was of
+        another session or held another quantity than Kite carried overnight (an exit after it is not in it). A record
+        stored before T-2168 has no session figure: its ``realised`` is used, as before."""
+        known = pos.get("session_realised")
+        if known is None:
+            return _num(pos.get("realised"))
+        if known.get("session") != session or int(_num(known.get("open_quantity")) or 0) != abs(int(overnight)):
+            return None
+        return _num(known.get("realised"))
+
+    CARRY_REPAIR_MAX_SESSIONS = 10   # sessions of stored fills one carry-in repair reads (a load bound, not a market rule)
+
+    async def _repair_carry_in(self, client: httpx.AsyncClient, stored: dict[str, dict], now: datetime,
+                               today: str) -> None:
+        """T-2168 (b): a leg carried into ``today`` whose realised part from earlier sessions is unknown gets it from
+        the server's stored broker fills of those sessions (read-only GET /broker/kite/trade-journal?session_date=),
+        FIFO from the leg's first fill (fills_basis.build_legs), once, audited in ``repair_history`` (the T-407 way:
+        the previous value is kept; nothing is hand-edited). Only when the fills identify the leg: one OPEN leg on the
+        record's side whose open quantity is Kite's overnight quantity and which started in the record's session at or
+        before the Tracker first saw it. Otherwise the figure stays unknown and ``realised_before_repair`` says why. A
+        failed read is retried at the next sync."""
+        for key, pos in stored.items():
+            carry = pos.get("carry_in") or {}
+            if pos.get("carried_into") != today or carry.get("day") != today \
+                    or carry.get("realised_before") is not None or carry.get("realised_before_repair"):
+                continue
+            found = await self._realised_from_store(client, key, pos, carry, today)
+            if found is None:
+                continue
+            if found.get("realised_before") is None:
+                carry["realised_before_repair"] = {"at": _iso(now), "status": "NOT_REPAIRABLE",
+                                                   "reason": found["reason"], "ticket": "T-2168"}
+            else:
+                value = found["realised_before"]
+                pos.setdefault("repair_history", []).append({
+                    "type": "CARRY_IN_REALISED_BEFORE", "at": _iso(now), "ticket": "T-2168",
+                    "sessions": found["sessions"], "basis": "FILLS_FIFO_V1 on the server's stored broker fills",
+                    "previous": {"realised_before": carry.get("realised_before")}, "realised_before": value})
+                carry.update(realised_before=value, realised_before_basis="STORED_SESSION_FILLS_FIFO_V1",
+                             realised_before_repair={"at": _iso(now), "status": "REPAIRED", "ticket": "T-2168"})
+            pos["carry_in"] = carry
+            with self.repo.connect() as conn:
+                self._save(conn, pos, now)
+
+    async def _realised_from_store(self, client: httpx.AsyncClient, key: str, pos: dict, carry: dict,
+                                   today: str) -> dict | None:
+        """{realised_before, sessions} or {realised_before: None, reason}; None when the store could not be read."""
+        def unknown(reason: str) -> dict:
+            return {"realised_before": None, "reason": reason}
+
+        first = carry.get("from_session") or self._session_day(pos)
+        if pos.get("carried"):
+            return unknown("the leg was already carried into its first session: its entry is not in the stored fills")
+        sched = tracker_schedule(self.cfg)
+        if sched is None:
+            return unknown("no trading calendar to list the sessions the leg was held")
+        sessions, day = [], date.fromisoformat(first)
+        while day.isoformat() < today:
+            if len(sessions) >= self.CARRY_REPAIR_MAX_SESSIONS:
+                return unknown(f"the leg was held more than {self.CARRY_REPAIR_MAX_SESSIONS} sessions")
+            sessions.append(day.isoformat())
+            day = market_schedule.next_session(day, schedule=sched)
+        if not sessions:
+            return unknown("no earlier session")
+        fills: list[dict] = []
+        for session in sessions:
+            try:
+                _local(self.cfg.server_base)
+                response = await client.get(self.cfg.server_base + "/broker/kite/trade-journal",
+                                            params={"session_date": session})
+                body = response.json() if response.status_code == 200 else None
+            except (httpx.HTTPError, ValueError):
+                return None
+            if not isinstance(body, dict) or not isinstance(body.get("items"), list):
+                return None
+            parsed = [fills_basis.parse_fill(r) for r in body["items"]]
+            if any(f is None for f in parsed):
+                return unknown(f"a stored fill of {session} is unusable")
+            mine = [f for f in parsed if fills_basis.contract_key(f) == key
+                    and session_day(_parse(f["at"]), self.cfg) == session]
+            if session == first and not mine:
+                return unknown(f"the server's store has no fills of this contract for {session}")
+            fills += mine
+        legs = fills_basis.build_legs(fills).get(key) or []
+        leg = legs[-1] if legs else None
+        seen = _parse(pos.get("first_seen"))
+        entry = _parse(leg.get("entry_at")) if leg else None
+        if leg is None or leg["status"] != "OPEN" or leg["side"] != pos.get("side") \
+                or leg["open_quantity"] != abs(int(_num(carry.get("overnight_quantity")) or 0)) \
+                or entry is None or seen is None or entry > seen or session_day(entry, self.cfg) != first \
+                or not leg.get("realised_known"):
+            return unknown("the stored fills do not match this leg (side, carried quantity or entry)")
+        return {"realised_before": leg["realised"], "sessions": sessions}
 
     def _backfill_closed(self, legs: dict[str, list[dict]], net: dict, now: datetime, today: str) -> None:
         """Completed legs of today that have no record yet (first run mid-day, a missed poll): stored silently
@@ -1100,6 +1202,7 @@ class PersonalTracker(LivePriceMixin):
         today = self._read_day(fills, net, stored, now)   # T-2158: the broker day of this read, never the calendar's
         legs = self._legs(body, fills, now, today)
         self._mark_carried_in(stored, net, now, today)
+        await self._repair_carry_in(client, stored, now, today)
         for key in [k for k in self._missing if k in current or k not in stored]:
             del self._missing[key]
         # Closed: stored OPEN positions missing from a successful read, whose side flipped, or whose leg ended
