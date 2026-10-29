@@ -24,7 +24,7 @@ import json
 import os
 import re
 import sys
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -546,6 +546,71 @@ def code_constant_problems(registry: dict, root: Path | None = None) -> list[str
 
 # ── the overview ──────────────────────────────────────────────────────────────────────────────────────────
 
+_NOTE_CITATION = re.compile(r"(https?://[^\s,;()]+)[^()]{0,80}?retrieved (\d{4}-\d{2}-\d{2})")
+
+
+def citations(entry: dict) -> list[dict]:
+    """T-1548 (live 29 Oct: the citations were in the registry but never on screen): the row's primary sources as
+    [{url, title, retrieved}] from its ``evidence`` block; a row without one gets the sources its note cites as
+    '(URL, retrieved YYYY-MM-DD' (title None), so an UNVALIDATED row still shows what was read and when."""
+    out = [{"url": str(e.get("url") or ""), "title": e.get("title"), "retrieved": str(e.get("retrieved") or "") or None}
+           for e in (entry.get("evidence") or []) if isinstance(e, dict) and e.get("url")]
+    if out:
+        return out
+    return [{"url": url, "title": None, "retrieved": day} for url, day in _NOTE_CITATION.findall(str(entry.get("note") or ""))]
+
+
+SCHEDULE_FILE = "mia/config/session_schedule.yaml"
+_SEGMENT_WORDS = (("FO", "F&O"), ("CM_CAS", "cash market (F&O stocks)"))
+
+
+def special_session_rows(files: Files) -> list[dict]:
+    """T-1548: one read-only row per special session of the one schedule (Muhurat Sun 8 Nov 2026, Budget Sun 1 Feb
+    2026): its hours by segment, whether the schedule serves it (market_schedule) and the circulars it was read from.
+    Not a registry setting: the exchange decides it; the row only shows it with its citation."""
+    raw = files.load(SCHEDULE_FILE)
+    try:
+        if str(MIA_DIR) not in sys.path:
+            sys.path.append(str(MIA_DIR))
+        import market_schedule
+        sched = market_schedule.load(files.resolve(SCHEDULE_FILE))
+        served, problems = sched.special, sched.special_problems
+    except Exception:  # noqa: BLE001 - display only: the row then says the schedule could not confirm it
+        served, problems = {}, {}
+    rows = []
+    for sp in (raw.get("special_sessions") or []) if isinstance(raw, dict) else []:
+        if not isinstance(sp, dict) or not sp.get("date"):
+            continue
+        day = str(sp["date"])
+        try:
+            weekday = date.fromisoformat(day).strftime("%a %d %b %Y")
+        except ValueError:
+            weekday = day
+        segs = sp.get("segments") or {}
+        hours = [f"{word} {segs[k]['continuous'][0]}-{segs[k]['continuous'][1]}" for k, word in _SEGMENT_WORDS
+                 if isinstance(segs.get(k), dict) and segs[k].get("continuous")]
+        auction = (segs.get("CM_CAS") or {}).get("auction")
+        if auction:
+            hours.append(f"closing auction {auction[0]}-{auction[1]}")
+        span = sp.get("session_span") or []
+        text = "; ".join(hours) + (f" (whole session {span[0]}-{span[1]} IST)" if len(span) == 2 else "")
+        state = ("served by the session schedule" if day in served
+                 else f"not served: {problems[day]}" if day in problems else "not confirmed by the session schedule")
+        rows.append({
+            "id": f"schedule.special_session.{day}", "group": "rules",
+            "label": f"Special session: {sp.get('name') or sp.get('id')} ({weekday})",
+            "meaning": (f"An NSE trading session on an otherwise closed day, with its own hours (IST); {state}. "
+                        "Alerts, approvals, square-off reminders and the change freeze follow these hours that day."),
+            "unit": "IST", "range": None, "risk_class": "TRADING_RULE",
+            "status": "VALIDATED" if day in served else "UNVALIDATED", "decided_by": None,
+            "how_to_change": "Only from the NSE circular (URL, title, read date) in session_schedule.yaml special_sessions.",
+            "note": sp.get("notes"), "glance": None, "enforcement": "ENFORCED" if day in served else "NOT_ENFORCED",
+            "enforcement_evidence": "mia/market_schedule.py Schedule.special_session", "evidence": citations(sp),
+            "where": f"{SCHEDULE_FILE} : special_sessions {sp.get('id')}", "default": None, "value": text,
+            "display": text, "origin": "file", "observable": True, "secret": False, "differs_from_default": False})
+    return rows
+
+
 def build_rows(registry: dict, files: Files, environ: dict[str, str], environ_scope: str = "orchestrator") -> list[dict]:
     rows = []
     for entry in registry["settings"]:
@@ -557,6 +622,7 @@ def build_rows(registry: dict, files: Files, environ: dict[str, str], environ_sc
         row = {k: entry.get(k) for k in ("id", "group", "label", "meaning", "unit", "range", "risk_class", "status",
                                          "decided_by", "how_to_change", "note", "glance", "enforcement",
                                          "enforcement_evidence")}
+        row["evidence"] = citations(entry)
         row.update({"where": where, "default": entry.get("default") if not src.get("secret") else None,
                     "value": eff.get("value"), "display": eff.get("display"), "origin": eff.get("origin"),
                     "observable": eff.get("observable", True), "secret": bool(src.get("secret")),
@@ -650,7 +716,7 @@ def build_overview(registry: dict | None = None, files: Files | None = None, env
     registry = registry or load_registry()
     files = files or Files()
     environ = os.environ if environ is None else environ
-    rows = build_rows(registry, files, environ, environ_scope)
+    rows = build_rows(registry, files, environ, environ_scope) + special_session_rows(files)
     resolve_anchors(rows, files, now)
     config_dir = files.config_dir or (files.root / "mia" / "config")
     versions = config_versions(config_dir)
