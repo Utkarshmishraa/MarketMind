@@ -698,16 +698,16 @@ def main_backtest(a) -> int:
                                        encoding="utf-8", errors="replace")
     diff, store = git("diff", "--name-only", a.base, a.sha), git("show", f"{a.sha}:{GATE_STORE}")
     if diff.returncode or store.returncode:
-        print(f"ERROR	git: {(diff.stderr or store.stderr).strip()}")
+        print(f"ERROR\tgit: {(diff.stderr or store.stderr).strip()}")
         return 2
     changed = [ln.strip() for ln in diff.stdout.splitlines() if ln.strip()]
     refused, notes = backtest_check(changed, lambda rel: store.stdout if rel == GATE_STORE else "", not a.off_market)
     for r in refused:
-        print(f"REFUSED	{r}")
+        print(f"REFUSED\t{r}")
     for n in notes:
-        print(f"NOTE	{n}")
+        print(f"NOTE\t{n}")
     if not refused and not notes:
-        print("NOTE	no backtest fingerprint file changed since the last good deploy")
+        print("NOTE\tno backtest fingerprint file changed since the last good deploy")
     return 3 if refused else 0
 
 
