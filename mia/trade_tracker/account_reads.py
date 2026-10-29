@@ -62,7 +62,34 @@ class AccountReadsConfig:
         return self.mode == "events"
 
 
-def load_config(path: Path | None = None, quote_max_age_seconds: float = 30.0) -> AccountReadsConfig:
+QUOTE_AGE_ENV = "PERSONAL_QUOTE_MAX_AGE_SECONDS"
+QUOTE_AGE_KEY = "personal_quote_max_age_seconds"
+
+
+def personal_quote_max_age_seconds(path: Path | None = None) -> float:
+    """T-1930: the oldest quote a personal price alert acts on, from its one source: config/tracker.yaml
+    `tracker.personal_quote_max_age_seconds` (registry alerts.personal_quote_age), which the environment
+    PERSONAL_QUOTE_MAX_AGE_SECONDS overrides on one machine. Before, the code held its own 30 s default while the
+    registry said 180 s. There is no default here: a missing or invalid file value raises (fail closed, no price alert
+    on a guessed age); an invalid environment value is ignored with a warning."""
+    env = (os.getenv(QUOTE_AGE_ENV) or "").strip()
+    if env:
+        try:
+            value = float(env)
+            if value > 0:
+                return value
+        except ValueError:
+            pass
+        log.warning("tracker_quote_age_env_invalid name=%s using=config/tracker.yaml", QUOTE_AGE_ENV)
+    from config_cache import load_yaml
+    raw = ((load_yaml(path or CONFIG_PATH) or {}).get("tracker")) or {}
+    value = float(raw[QUOTE_AGE_KEY])
+    if value <= 0:
+        raise ValueError(f"config/tracker.yaml tracker.{QUOTE_AGE_KEY} must be above 0, got {value}")
+    return value
+
+
+def load_config(path: Path | None = None, quote_max_age_seconds: float | None = None) -> AccountReadsConfig:
     """config/tracker.yaml `tracker` block; TRACKER_ACCOUNT_READS overrides the mode. Anything unreadable or unknown is
     mode poll (today's design): a broken file can only make the Tracker read MORE, never less."""
     raw: dict[str, Any] = {}
@@ -90,6 +117,8 @@ def load_config(path: Path | None = None, quote_max_age_seconds: float = 30.0) -
             return getattr(base, key)
         return value if value > 0 else getattr(base, key)
     # the positions snapshot must never age into STALE (quote age limit) between two reconcile reads
+    if quote_max_age_seconds is None:
+        quote_max_age_seconds = personal_quote_max_age_seconds()
     positions = min(num("positions_reconcile_seconds"), quote_max_age_seconds * 2 / 3)
     return AccountReadsConfig(mode=mode, positions_reconcile_seconds=positions,
                               gtts_reconcile_seconds=num("gtts_reconcile_seconds"),
