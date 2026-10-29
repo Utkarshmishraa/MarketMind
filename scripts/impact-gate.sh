@@ -32,7 +32,7 @@ done
 export PATH="/opt/node/bin:$PATH"
 MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
 AIAD_PY="${AIAD_PY:-$( [ -x /var/tmp/aiad-test/bin/python ] && echo /var/tmp/aiad-test/bin/python || echo /opt/marketmind/aiad/.venv/bin/python)}"
-CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/web/node_modules}"
+CLIENT_NM="${CLIENT_NM:-}"   # T-2290: an override only; nm_for resolves the lock's install
 export SIGNAL_ENGINE_REQUIRE_STACK=1   # T-867: the signal-engine tests fail (not skip) without their stack
 G=(git -c safe.directory='*' -C "$REPO")
 T0=$(date +%s)
@@ -124,9 +124,9 @@ while IFS=$'\t' read -r key run_dir files; do
 done <"$W/plan.txt"
 vit="$(get VITEST)"; node_t="$(get NODE)"; ps_t="$(get PS)"
 if [ -n "$vit" ]; then
-  [ -f "$S/scripts/nm-cache.sh" ] && { . "$S/scripts/nm-cache.sh"; CLIENT_NM="$(nm_for "$S/mia/web" "$CLIENT_NM")"; CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/web/node_modules}"; }
+  [ -f "$S/scripts/nm-cache.sh" ] && { . "$S/scripts/nm-cache.sh"; CLIENT_NM="$(nm_for "$S/mia/web" "$CLIENT_NM")"; }
   mkdir -p "$S/mia/web/node_modules"
-  for e in "$CLIENT_NM"/* "$CLIENT_NM"/.bin; do [ -e "$S/mia/web/node_modules/$(basename "$e")" ] || ln -sn "$e" "$S/mia/web/node_modules/$(basename "$e")"; done
+  [ -n "$CLIENT_NM" ] && for e in "$CLIENT_NM"/* "$CLIENT_NM"/.bin; do [ -e "$S/mia/web/node_modules/$(basename "$e")" ] || ln -sn "$e" "$S/mia/web/node_modules/$(basename "$e")"; done
   if [ "$vit" = ALL ]; then queue vitest "mia-client vitest (all files)" "$S/mia/web" timeout 600 ./node_modules/.bin/vitest run
   else read -r -a V <<<"$vit"; queue vitest "mia-client vitest (${#V[@]} files)" "$S/mia/web" timeout 300 ./node_modules/.bin/vitest run "${V[@]#mia/web/}"; fi
 fi

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from gate_harness import fake_repo, job_table
+from gate_harness import NM_SCRIPTS, fake_repo, job_table, nm_cached_install
 
 pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
 
@@ -220,10 +220,12 @@ def _probe_copy(tmp_path):
     repo = tmp_path / "repo"
     (repo / "scripts").mkdir(parents=True)
     (repo / "deploy").mkdir()
-    for n in ("perf-probe.sh", "heavy-run.sh"):
+    for n in ("perf-probe.sh", "heavy-run.sh", *(Path(r).name for r in NM_SCRIPTS)):
         (repo / "scripts" / n).write_bytes((ROOT / "scripts" / n).read_bytes().replace(b"\r\n", b"\n"))
+    nm_cached_install(repo, repo / "nmcache")                       # T-2290: the probe takes node_modules from nm_for
     (repo / "scripts" / "post-deploy-smoke.cjs").write_text(
-        "require('fs').writeFileSync(require('path').join(__dirname, 'ran'), process.argv.slice(2).join(' '))\n",
+        "require('fs').writeFileSync(require('path').join(__dirname, 'ran'), process.argv.slice(2).join(' ')"
+        " + '\\nNODE_PATH=' + process.env.NODE_PATH)\n",
         encoding="utf-8")
     (repo / "deploy" / "ops.conf").write_text("DEV_MEMORY_GUARD=1\nHEAVY_RUN_SLOTS=2\nHOLD_MAX_MIN=15\nPERF_PROBE_KEEP=7\n",
                                               encoding="utf-8")
@@ -235,7 +237,7 @@ def test_the_perf_probe_skips_at_once_while_memory_is_held(lim):
     repo = _probe_copy(lim.tmp)
     lim.lock.mkdir(parents=True, exist_ok=True)
     (lim.lock / "hold").write_text("Windows free 12%\n", encoding="utf-8")
-    env = {**lim.env, "MM_OPS_CONF": str(repo / "deploy" / "ops.conf")}
+    env = {**lim.env, "MM_OPS_CONF": str(repo / "deploy" / "ops.conf"), "NM_CACHE_ROOT": str(repo / "nmcache")}
     t0 = time.time()
     r = subprocess.run(["bash", str(repo / "scripts" / "perf-probe.sh")], env=env, capture_output=True, text=True,
                        timeout=20)
@@ -248,7 +250,7 @@ def test_the_perf_probe_skips_at_once_while_memory_is_held(lim):
 @bash_only
 def test_the_perf_probe_waits_for_a_slot_like_every_browser_run(lim):
     repo = _probe_copy(lim.tmp)
-    env = {**lim.env, "MM_OPS_CONF": str(repo / "deploy" / "ops.conf")}
+    env = {**lim.env, "MM_OPS_CONF": str(repo / "deploy" / "ops.conf"), "NM_CACHE_ROOT": str(repo / "nmcache")}
     lim.start("A"); lim.start("B")
     assert lim.got("A") and lim.got("B")
     p = subprocess.Popen(["bash", str(repo / "scripts" / "perf-probe.sh")], env=env, stdout=subprocess.PIPE,
@@ -266,6 +268,8 @@ def test_the_perf_probe_waits_for_a_slot_like_every_browser_run(lim):
     if not Path("/opt/node/bin/node").exists() and not Path("/usr/bin/node").exists():
         pytest.skip("no node on this machine: the slot wait is proven, the browser start is not")
     assert ran.exists() and "--probe --keep 7" in ran.read_text(encoding="utf-8")
+    # T-2290: Playwright comes from nm_for's install of the lock, never the shared /opt folder
+    assert f"NODE_PATH={repo / 'nmcache'}/web-" in ran.read_text(encoding="utf-8")
 
 
 # ── 2. the orphan reaper ──────────────────────────────────────────────────────────────────────────────────────────

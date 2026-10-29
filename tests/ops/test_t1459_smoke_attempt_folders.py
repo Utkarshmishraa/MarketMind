@@ -14,6 +14,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from gate_harness import NM_SCRIPTS, nm_cached_install
 
 ROOT = Path(__file__).resolve().parents[2]
 SMOKE_SH = ROOT / "scripts" / "post-deploy-smoke.sh"
@@ -38,11 +39,14 @@ def repo(tmp_path):
     (tmp_path / "deploy" / "docker").mkdir(parents=True)
     shutil.copy(ENV_FILE, tmp_path / "deploy" / "docker" / "environments.json")
     (tmp_path / "scripts" / "post-deploy-smoke.cjs").write_text(FAKE_CJS, encoding="utf-8")
+    for rel in NM_SCRIPTS:                    # T-2290: the smoke takes its node_modules from nm_for
+        shutil.copy(ROOT / rel, tmp_path / rel)
+    nm_cached_install(tmp_path, tmp_path / "nmcache")
     return tmp_path
 
 
 def smoke(repo, sha, exit_code, base=ENVS["prod"]["url"]):
-    env = dict(os.environ, FAKE_SMOKE_EXIT=str(exit_code))
+    env = dict(os.environ, FAKE_SMOKE_EXIT=str(exit_code), NM_CACHE_ROOT=str(repo / "nmcache"))
     return subprocess.run(["bash", str(repo / "scripts" / "post-deploy-smoke.sh"), sha, base, sha], env=env,
                           capture_output=True, text=True, timeout=60).returncode
 
