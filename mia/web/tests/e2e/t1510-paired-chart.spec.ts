@@ -186,35 +186,71 @@ test('T-1510 quick view: an option shows its underlying on top in compact height
   await expect(under.getByTestId('paired-chart-meta')).not.toContainText(/\d+ s ago/);   // T-1445: no ticking age
 });
 
-// T-1510 (owner 22:30: "simplify the selectors"; live f314c097: the Levels menu stayed open on Esc and an outside click):
-// one row (timeframe, six switches, the price) and ONE More popover (the shared ui/Popover) that Esc and an outside
-// press close. Fails on the old toolbar: Range / Indicators / Levels / Show were four menus that ignored both.
-test('T-1510 the chart toolbar: one timeframe, six switches, one More popover that Esc and an outside press close', async ({page}) => {
+// T-1510 / T-2340 (owner 29 Oct 23:05: "options name is getting hidden on top ... the options to show hide trends and all
+// others are sitting under one menu, it should be displayed as independent buttons"): the index picker and the search sit
+// in one bar above the charts; every line and level is its own switch in one toolbar (no menu); each pane's title
+// (contract and underlying) is never cut on a phone, a phone held sideways or a laptop. Fails on the old page: the switches
+// sat in a More popover and the toolbar title was cut with an ellipsis at 1366 px.
+async function expectTitlesWhole(page: Page, label: string) {
+  const titles = page.getByTestId('paired-chart-title');
+  await expect(titles).toHaveCount(2);
+  for (const t of await titles.all()) {
+    await t.scrollIntoViewIfNeeded();
+    const m = await t.evaluate(el => {
+      const r = el.getBoundingClientRect(), pane = el.closest('[data-pane]')!.getBoundingClientRect();
+      return {text: el.textContent || '', cutX: el.scrollWidth > el.clientWidth + 1, cutY: el.scrollHeight > el.clientHeight + 1,
+        inside: r.left >= pane.left - 0.5 && r.right <= pane.right + 0.5 && r.top >= pane.top - 0.5 && r.bottom <= pane.bottom + 0.5,
+        inScreen: r.left >= -0.5 && r.right <= innerWidth + 0.5, style: getComputedStyle(el).textOverflow + '/' + getComputedStyle(el).whiteSpace};
+    });
+    expect(m.cutX || m.cutY, `${label}: "${m.text}" is cut`).toBe(false);
+    expect(m.inside, `${label}: "${m.text}" stays inside its pane`).toBe(true);
+    expect(m.inScreen, `${label}: "${m.text}" stays on the screen`).toBe(true);
+    expect(m.style, `${label}: no ellipsis, the title wraps`).toBe('clip/normal');
+  }
+  await expect(titles.filter({hasText: 'NIFTY 13th w OCT 25200 CE'})).toContainText('on NIFTY 50');
+  await expect(titles.filter({hasText: /^NIFTY 50/})).toContainText('underlying');
+}
+
+test('T-2340 the chart toolbar: pick bar on top, every switch a button with its state, pane titles never cut', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
   await mockBackends(page);
   await page.goto('/chart');
   await expect(page.locator('[data-shell="app"]:not([data-local="unknown"])')).toBeAttached({timeout: 30_000});
+  await expect(page.getByTestId('paired-chart')).toHaveAttribute('data-mode', 'pair', {timeout: 60_000});
   const bar = page.getByTestId('live-chart-toolbar');
-  await expect(bar.getByTestId('live-chart-quick').getByRole('button')).toHaveText(['VWAP', 'EMA 20', 'Volume', 'Prev day H/L', 'MIA levels', 'Your levels']);
-  for (const gone of ['live-chart-indicators-menu', 'live-chart-levels-menu', 'live-chart-overlay-menu']) await expect(page.getByTestId(gone)).toHaveCount(0);
-  const more = page.getByTestId('live-chart-more-menu');
-  const button = more.getByRole('button', {name: 'More chart settings'});
-  const panel = more.locator('[data-popover-panel]');
-  await button.click();
-  await expect(panel).toBeVisible();
-  await expect(panel.getByRole('combobox', {name: 'Range'})).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(panel).toBeHidden();
-  await expect(button).toBeFocused();
-  await button.click();
-  await expect(panel).toBeVisible();
-  await page.getByTestId('live-chart-frame').click({position: {x: 40, y: 40}});
-  await expect(panel).toBeHidden();
+  const pick = page.getByTestId('chart-pick-bar');
+  await expect(pick.getByRole('group', {name: 'Indices'}).getByRole('button')).toHaveText(['NIFTY 50', 'Bank NIFTY', 'Fin NIFTY', 'Midcap NIFTY']);
+  await expect(pick.getByRole('searchbox', {name: 'Search stocks or options'})).toBeVisible();
+  await expect(page.locator('nav[aria-label="Symbols"]').getByRole('searchbox')).toHaveCount(0);
+  await expectBelow(page.getByTestId('live-chart-frame'), pick, 'the pick bar sits above the charts');
+  for (const gone of ['live-chart-more-menu', 'live-chart-quick', 'live-chart-indicators-menu', 'live-chart-levels-menu']) await expect(page.getByTestId(gone)).toHaveCount(0);
+  // a switch is pressed and released on its own, and it keeps its state for this viewer after a reload
+  const trend = bar.getByRole('button', {name: 'Trend lines', exact: true});
+  const rsi = bar.getByRole('button', {name: 'RSI 14', exact: true});
+  await expect(trend).toHaveAttribute('aria-pressed', 'true');
+  await expect(rsi).toHaveAttribute('aria-pressed', 'false');
+  await trend.click();
+  await rsi.click();
+  await expect(trend).toHaveAttribute('aria-pressed', 'false');
+  await expect(rsi).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('live-chart-frame')).toHaveAttribute('data-panes', '1');
+  await page.reload();
+  await expect(page.getByTestId('paired-chart')).toHaveAttribute('data-mode', 'pair', {timeout: 60_000});
+  await expect(trend).toHaveAttribute('aria-pressed', 'false');
+  await expect(rsi).toHaveAttribute('aria-pressed', 'true');
+  await rsi.click();
+  await trend.click();
   // picking 1W on a 1D range switches the range instead of refusing the timeframe
   await page.getByTestId('live-chart-timeframe').selectOption('week');
   await expect(page.getByTestId('live-chart-range')).toHaveValue('3M');
-  // a phone wraps the switches inside the screen (they ran past the edge on one line)
-  await page.setViewportSize({width: 390, height: 844});
-  await expectInside(bar.getByTestId('live-chart-quick'), viewport(page), 'the switches end inside the phone screen', 'x');
+  await page.getByTestId('live-chart-timeframe').selectOption('15minute');
+  await expectTitlesWhole(page, '1366x768');
+  // a phone and a phone held sideways: the switches wrap inside the screen and the titles stay whole
+  for (const [w, h] of [[384, 853], [800, 384]]) {
+    await page.setViewportSize({width: w, height: h});
+    await expectInside(page.getByTestId('live-chart-toggles'), viewport(page), `${w}x${h}: the switches end inside the screen`, 'x');
+    await expectInside(pick, viewport(page), `${w}x${h}: the pick bar ends inside the screen`, 'x');
+    await expectTitlesWhole(page, `${w}x${h}`);
+  }
 });

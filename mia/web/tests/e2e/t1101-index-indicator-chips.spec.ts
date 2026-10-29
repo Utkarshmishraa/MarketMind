@@ -25,13 +25,13 @@ test('T-1101 index VWAP and Volume chips give one-line reason without repeated p
   await mockIndexChart(page);
   await page.goto('/chart');
 
-  // T-1510: VWAP and Volume are toolbar switches (the rest of the indicators sit in More)
-  const indicators = page.getByTestId('live-chart-quick');
+  // T-2340: every indicator is a toolbar switch
+  const indicators = page.getByTestId('live-chart-toolbar');
   await expect(indicators).toBeVisible();
   for (const id of ['vwap', 'volume']) {
     const chip = indicators.locator(`[data-ind="${id}"]`);
     await expect(chip).toHaveAttribute('aria-disabled', 'true');
-    await expect(chip).toHaveAttribute('title', 'indices have no traded volume');
+    await expect(chip).toHaveAttribute('title', /: indices have no traded volume$/);
   }
   await expect(indicators.locator('[data-ind-reason]')).toHaveCount(0);
 });

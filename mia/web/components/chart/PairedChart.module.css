@@ -7,7 +7,8 @@
 .root[data-mode='single'] > .pane { padding: 0; background: transparent; border: 0; border-radius: 0; }
 .root[data-compact='true'] { height: auto; }
 .root[data-compact='true'] > .pane { flex: none; padding: 6px; }
-.head { margin: 0; color: var(--tx, var(--text)); font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; font-weight: 600; }
+/* T-2340: the title takes its own height first (flex: none) and wraps; nothing may cut it (no nowrap, ellipsis or clip) */
+.head { flex: none; margin: 0; color: var(--tx, var(--text)); font-size: 13px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; font-weight: 600; }
 .word { font-weight: 400; color: var(--dim, var(--muted)); }
 .meta { margin: 0; color: var(--dim, var(--muted)); font-size: 12px; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; }
 .ltp { color: var(--tx, var(--text)); font-variant-numeric: tabular-nums; }

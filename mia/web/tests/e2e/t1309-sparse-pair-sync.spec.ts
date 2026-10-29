@@ -68,11 +68,11 @@ for (const [width, height] of [[1366, 768], [1568, 950]]) {
     await expect(page.getByTestId('live-chart-last-price')).toHaveAttribute('data-age', 'DELAYED'); // T-1331: no tick means snapshot, never LIVE
     await expect(page.getByTestId('live-chart-last-price')).toContainText('SNAPSHOT');
     await expect(follower.getByTestId('paired-chart-meta')).toContainText('last closed candle · SIMULATED');
-    const show = page.getByTestId('live-chart-quick');   // T-1510: MIA levels is a toolbar switch
+    const show = page.getByTestId('live-chart-toggles');   // T-1510 / T-2340: MIA levels is a toolbar switch
 
-    await show.locator('[data-quick="ideas"]').click();
+    await show.locator('[data-toggle="show:ideas"]').click();
     await expect.poll(ideaLevels).toEqual([]);
-    await show.locator('[data-quick="ideas"]').click();
+    await show.locator('[data-toggle="show:ideas"]').click();
     await expect.poll(ideaLevels).toEqual(IDEA_LEVELS);
   });
 }

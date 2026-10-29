@@ -46,16 +46,18 @@ export function contractLabel(p) {
 export const isOptionTrade = p => p?.kind === 'OPTION' || p?.option_type === 'CE' || p?.option_type === 'PE';
 
 /**
- * The symbol rail: My trades first (T-2196, the one rule lib/urgency ownTradesFirst), then the indices, then the rest of
- * the Desk's own lanes (desk-list.deskSections: Ready to take, Watch only, Finished), in the Desk's order with the
- * Desk's rows. T-1510: the Charts page built its own trades and ideas lists (another read with other filters, another
- * grouping) and is now the Desk's list.
+ * The symbol rail: My trades first (T-2196, the one rule lib/urgency ownTradesFirst), then the rest of the Desk's own
+ * lanes (desk-list.deskSections: Ready to take, Watch only, Finished), in the Desk's order with the Desk's rows. T-1510:
+ * the Charts page built its own trades and ideas lists and is now the Desk's list. T-2340 (owner 29 Oct): the indices
+ * left the rail for the pick bar above the charts (indexPicks).
  */
 export function railModel({ desk = [] } = {}) {
-  return ownTradesFirst('chart', [
-    { id: 'indices', title: 'Indices', open: true, items: INDICES.map(i => ({ key: `index:${i.symbol}`, kind: 'index', symbol: i.symbol, label: i.label })) },
-    ...(Array.isArray(desk) ? desk : []),
-  ]);
+  return ownTradesFirst('chart', Array.isArray(desk) ? desk : []);
+}
+
+/** T-2340: the index buttons of the pick bar above the charts (same keys as a rail row, so the chosen one is marked). */
+export function indexPicks() {
+  return INDICES.map(i => ({ key: `index:${i.symbol}`, kind: 'index', symbol: i.symbol, label: i.label }));
 }
 
 /** Q2 (review): open on the most recent open trade, else NIFTY. */

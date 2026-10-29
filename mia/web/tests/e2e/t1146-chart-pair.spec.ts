@@ -72,7 +72,6 @@ test('T-1146 range round-trip keeps underlying history and 15m pair data aligned
   await expect(underlying).toHaveAttribute('data-range', '1D');
   await expect.poll(async () => Number(await underlying.getAttribute('data-candle-count'))).toBeGreaterThan(1);
 
-  await page.getByTestId('live-chart-more-menu').getByRole('button', {name: 'More chart settings'}).click();   // T-1510: the range sits in More
   const range = page.getByTestId('live-chart-range');
   await range.selectOption('5D');
   // T-1947: the page opens on 15-minute candles, which 5D keeps

@@ -24,7 +24,6 @@
 .pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 13px; color: var(--mu); background: var(--s2); }
 /* 22 Oct night: room for the loaded price from the first paint, so the toolbar never shifts when data arrives */
 .pill[data-testid='live-chart-last-price'] { flex: none; width: 30ch; display: inline-block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }   /* T-1510: a fixed width, so the price arriving never moves the toolbar (CLS); the full words are its tooltip */
-.menuNote { margin: 0; padding: 6px 2px; font-size: 12px; color: var(--mu); }
 /* one width for 'Loading…' and 'Refresh', so the label change never re-wraps the toolbar (phone CLS 0.46) */
 .refreshBtn { min-width: 11ch; justify-content: center; }
 .pill[data-tone='ok'] { color: var(--ok); border-color: var(--ok); }
@@ -59,7 +58,6 @@
 .railList li:has(.watchRemove) .railItem { flex: 1; }
 .watchRemove { flex: none; min-height: 28px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--dim); cursor: pointer; font-size: 12px; }
 .watchRemove:hover { color: var(--tx); background: var(--s2); }
-.stockForm { display: flex; flex-direction: column; gap: 4px; }
 /* T-2170 (owner 29 Oct: one scroll area per page): as tall as its rows, layout.json chartSearch.shown matches, then "Show more" */
 .stockResults { min-width: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--s1); }
 .stockMore { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; padding: 4px 8px 6px; font-size: 12px; }
@@ -77,30 +75,11 @@
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; position: relative; z-index: 20; }   /* T-1142: its menus open over the chart, never under it */
 /* T-1142 root cause (menu clicks fell through to the chart): lightweight-charts' pane separators are absolute divs with
    z-index 50; isolating the frame keeps every chart layer inside it, under the toolbar menus. */
-.symbol { margin: 0; font-size: 17px; font-weight: 700; flex: 0 1 auto; overflow-wrap: anywhere; }
 .segWrap { display: flex; align-items: center; gap: 6px; }   /* T-610: label beside the group, one row tall */
 .segLabel { font-size: 12px; color: var(--dim); letter-spacing: .04em; }
-/* T-1142 / T-1510: the timeframe dropdown; the More popover (ui/Popover) floats over the chart */
-.moreWrap { position: relative; flex: none; }
-.moreBtn { cursor: pointer; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; min-height: 28px; background: var(--s2); color: var(--mu); font-size: 12.5px; }
-.moreBtn::after { content: " ▾"; }
-.moreBtn[aria-expanded="true"] { color: var(--tx); border-color: var(--line2); }
-.morePanel:not([hidden]) { display: block; }
-.morePanel { padding: 0; background: var(--s2); border: 1px solid var(--line2); border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
-.morePanel button { border: 1px solid var(--line); border-radius: 999px; padding: 4px 9px; background: var(--bg); color: var(--mu); cursor: pointer; min-height: 30px; }
-.morePanel button[aria-pressed="true"] { color: var(--tx); background: var(--s3); border-color: var(--decL); }
-.toolPanel { display: block; }
 .select { min-height: 28px; padding: 2px 6px; border: 1px solid var(--line2); border-radius: 6px; background: var(--s2); color: var(--tx); font-size: 12.5px; }
 .select option:disabled { color: var(--dim); }
-.menuCount { color: var(--dec); font-weight: 600; }
-.toolPanel .whyWrap { position: static; }
-.toolPanel .whyText { position: static; display: block; width: auto; margin: 4px 0 0; flex-basis: 100%; }   /* flows in the menu: never covers its own button */
-.toolPanel li:has(.whyText) { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.toolPanel li:has(.whyText) .whyWrap { display: contents; }   /* the open note drops onto its own line under the indicator */
-.toolPanel .card { position: relative; }
 @media (max-width: 1799px) { .toolbar label.segWrap > .segLabel { display: none; } }   /* T-1142: the selects keep their names (aria-label) */
-.toolPanel .card { border: 0; background: transparent; }
-.toolPanel button { border-radius: 999px; }
 .kv dd[data-dir='up'] { color: var(--up); }
 .kv dd[data-dir='down'] { color: var(--down); }
 .tfWhy { display: flex; flex-direction: column; gap: 1px; font-size: 12px; color: var(--dim); }
@@ -198,8 +177,6 @@
   .disclaimer { padding-bottom: 4px; }
 }
 @media (min-width: 1536px) {
-  .toolbar { flex-wrap: nowrap; }
-  .symbol { flex: 0 1 200px; min-width: 100px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .segWrap { flex: none; gap: 4px; }
 }
 /* below 1180 px the context panel moves under the chart */
@@ -214,7 +191,7 @@
   .pill[data-testid='live-chart-last-price'] { flex: 0 1 auto; width: auto; max-width: 100%; white-space: normal; overflow: visible; overflow-wrap: anywhere; text-overflow: clip; }
   .grid { grid-template-columns: minmax(0, 1fr); }
   .rail { flex-direction: column; overflow: visible; gap: 12px; }
-  .railSection, .stockForm, .watchTools { flex: none; min-width: 0; width: 100%; }
+  .railSection, .watchTools { flex: none; min-width: 0; width: 100%; }
   .railSection[data-rail^='desk-'][open] { flex: none; width: 100%; min-width: 0; max-width: 100%; }   /* T-1510: the Desk lanes */
   .tables { grid-template-columns: minmax(0, 1fr); }
   .context { grid-template-columns: minmax(0, 1fr); }
@@ -231,8 +208,6 @@
    1181 px; narrower side panels; compact indicator chips; the 'why?' buttons are a small (i) with the same name. */
 @media (min-width: 1181px) {
   .grid { grid-template-columns: minmax(180px, 15%) minmax(0, 1fr) minmax(210px, 18%); }   /* T-1403: floors = the T-1020 minimums (rail 180, context 210), so the 280 px Alert box rail still leaves the chart 60 % */
-  .toolbar { flex-wrap: nowrap; }
-  .symbol { flex: 0 0 180px; width: 180px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }   /* fixed: the title arriving with the data never moves Range ... Show (t610) */
   .segWrap { flex: none; gap: 4px; }
   .main { display: flex; flex-direction: column; }
   /* T-1051 (owner 18 Oct: 'details at the bottom not visible, scroll at a very small area'): the notes show in full and the
@@ -257,15 +232,9 @@
    names stay for screen readers (role=group aria-label), only the visible words go, and the title is shorter */
 @media (min-width: 1181px) and (max-width: 1535px) {
   .segLabel { display: none; }
-  /* T-1394 (t610 "the chart toolbar does not move when the data arrives", 49-58 px at 1366): root cause: the option's
-     Price switch (Premium / Underlying) appears only once the data says the chart is an option; the one-row toolbar then
-     overflowed and the only shrinkable item before Show was the title, so the title shrank and Range ... Show slid left.
-     The title keeps its width now; the late status at the END of the row (the last-price pill) gives up the room. */
-  .symbol { flex: 0 0 150px; }
   .toolbar > [data-testid='live-chart-last-price'] { flex: 0 1 auto; min-width: 0; }
   .toolbar { gap: 4px; }
 }
-@media (min-width: 1181px) and (max-width: 1365px) { .toolbar { flex-wrap: wrap; } }   /* below 1366 px a second toolbar row beats a sideways page scroll */
 /* T-1051: the reference text under the chart folds into one line */
 .about { font-size: 12px; color: var(--mu); }
 .about > summary { cursor: pointer; }
@@ -286,13 +255,6 @@
 /* the closed drawer waits off screen to the right: the chart page clips it, so it never makes the page a sideways scroller
    (clip is not a scroll box: the page grows in the shell's one main content container) */
 :global(.viewport-layout .content-wrap) > .page { overflow: clip; }
-/* T-1510: the switches a trader reads most, one row with the timeframe (the rest sit in More) */
-.quick { display: flex; flex-wrap: nowrap; gap: 4px; align-items: center; flex: none; }
-.quick button { border: 1px solid var(--line); border-radius: 999px; padding: 3px 7px; min-height: 28px; background: var(--s2); color: var(--mu); font-size: 12px; cursor: pointer; white-space: nowrap; }
-.quick button[aria-pressed='true'] { color: var(--tx); background: var(--s3); border-color: var(--decL); }   /* no bold: a switch never changes width (CLS) */
-.quick button[aria-disabled='true'] { border-style: dashed; color: var(--dim); cursor: not-allowed; }
-.toolPanel > .card { padding: 8px 10px; }
-@media (max-width: 1180px) { .quick { flex-wrap: wrap; flex: 1 1 100%; min-width: 0; } }   /* a narrow screen wraps the switches, never past the edge */
 /* T-2118: the phone's fold button for the context cards (hidden on wider screens, where the cards stand beside the chart) */
 .sideFold { display: none; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 8px 12px;
   border: 1px solid var(--line); border-radius: 8px; background: var(--s1); color: var(--tx); font-size: 14px; font-weight: 600; cursor: pointer; }
@@ -301,3 +263,29 @@
 /* T-1947: a level's source and session under its name (the line on the chart carries the short name) */
 .levelName { display: flex; flex-direction: column; min-width: 0; }
 .levelSource { font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }
+/* T-2340 (owner 29 Oct): ONE toolbar above the charts. Row 1: the pick bar (index buttons + the stock / option search,
+   out of the left menu) with timeframe, range, refresh and the last price; row 2: every line, pane and level as its own
+   on / off switch, in labelled groups. Both rows wrap inside the page, never sideways. A switch shows its state twice:
+   aria-pressed and a filled / hollow dot before its name. */
+.toolbar { flex-direction: column; align-items: stretch; flex-wrap: nowrap; }
+.toolRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.pickBar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; flex: 1 1 auto; }
+.indexPick { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.pickBtn { border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; min-height: 28px; background: var(--s2); color: var(--mu); font-size: 13px; cursor: pointer; white-space: nowrap; }
+.pickBtn[aria-pressed='true'] { color: var(--tx); background: var(--s3); border-color: var(--decL); }
+.stockForm { position: relative; display: flex; flex-direction: column; gap: 4px; flex: 1 1 220px; min-width: 0; max-width: 360px; }
+.stockForm .stockResults { position: absolute; top: 100%; left: 0; right: 0; margin-top: 4px; z-index: 40; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+.toggleBar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+.toggleGroup { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.toggleGroupLabel { font-size: 12px; letter-spacing: .05em; text-transform: uppercase; color: var(--dim); margin-right: 2px; }
+.toggle { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; min-height: 26px; background: var(--s2); color: var(--mu); font-size: 12px; cursor: pointer; white-space: nowrap; }
+.toggle::before { content: ''; width: 7px; height: 7px; border-radius: 50%; border: 1px solid currentColor; flex: none; }
+.toggle[aria-pressed='true'] { color: var(--tx); background: var(--s3); border-color: var(--decL); }   /* no bold: a switch never changes width (CLS) */
+.toggle[aria-pressed='true']::before { background: currentColor; }
+.toggle[aria-disabled='true'] { border-style: dashed; color: var(--dim); cursor: not-allowed; }
+.learn { margin: 6px 0 0; font-size: 13px; color: var(--learn, var(--tx)); background: var(--learnBg, var(--s2)); border: 1px solid var(--learnL, var(--line)); border-radius: 6px; padding: 6px 10px; }
+.learn b { margin-right: 6px; }
+@media (max-width: 760px) {
+  .stockForm { max-width: none; flex-basis: 100%; }
+  .toggleBar { gap: 6px 10px; }
+}
