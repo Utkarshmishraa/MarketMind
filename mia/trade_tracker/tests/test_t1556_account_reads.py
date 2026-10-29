@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 
 import httpx
+import market_schedule
 import pytest
 
 from trade_tracker import account_reads
@@ -178,10 +180,13 @@ class SimResult:
     max_positions_gap: float = 0.0                          # longest time between two positions reads in session
 
 
-async def _simulate(tracker, upstream, clock, trades, seconds, outage=(), update_delay=0.5, missed=()):
+async def _simulate(tracker, upstream, clock, trades, seconds, outage=(), update_delay=0.5, missed=(),
+                    every_second=False):
     """1 s steps: stream ticks (each held contract at its trade frequency), order-update heartbeats every 5 s (none in
     an outage), the owner's order updates `update_delay` after each fill (none for the trades in `missed`), and the
-    Tracker's worker: a pass every 3 s, or at once after an update (never < 2 s after the last positions read)."""
+    Tracker's worker: a pass every 3 s, or at once after an update (never < 2 s after the last positions read).
+    T-2310: the clock jumps straight to the next 1 s step at which any of these can happen (`next_step`); every step it
+    skips would have done nothing, so the reads, passes and latencies are the same as walking every second."""
     passes, next_pass, last_pos, gap = 0, 0.0, None, 0.0
     sent = set()
     by_symbol = {tr.symbol: tr for tr in trades}
@@ -196,7 +201,28 @@ async def _simulate(tracker, upstream, clock, trades, seconds, outage=(), update
         for tr in trades:
             if tr.k not in seen_open and tr.token in tracker.open_tokens():
                 seen_open[tr.k] = t - tr.opened
-    for step in range(int(seconds) + 1):
+    end = int(seconds)
+
+    def next_step(step: int) -> int:
+        """The first 1 s step after `step` at which the loop below does anything (a heartbeat, an order update, a tick,
+        a due pass, a pending wake), capped at the last step. Any doubt (a fractional tick grid) is the next step."""
+        if every_second or tracker._account_wake.is_set():
+            return step + 1
+        cands = [end, step + 5 - step % 5, math.ceil(next_pass)]
+        for tr in trades:
+            for at, tag in ((tr.opened, "open"), (tr.exit, "exit")):
+                if (tr.k, tag) not in sent:
+                    cands.append(math.ceil(at + update_delay))
+            if tr.tick_every is not None and step + 1 < tr.exit:
+                if not (float(tr.opened).is_integer() and float(tr.tick_every).is_integer()):
+                    return step + 1
+                first = max(step + 1, math.ceil(tr.opened))
+                k = math.ceil((first - tr.opened) / tr.tick_every)
+                cands.append(int(tr.opened + k * tr.tick_every))
+        return max(step + 1, min(cands))
+
+    step = 0
+    while step <= end:
         t = float(step)
         clock.t = upstream.t = t
         now = clock.now()
@@ -226,6 +252,7 @@ async def _simulate(tracker, upstream, clock, trades, seconds, outage=(), update
             passes += 1
             next_pass = t + 3
             observe(t)
+        step = next_step(step)
     result = SimResult(reads={p.rsplit("/", 1)[-1]: upstream.count(p) for p in SERVER_PATHS}, kite=dict(upstream.kite),
                        passes=passes, max_positions_gap=gap)
     result.stop_latency, result.fill_seen_after = alerted, seen_open
@@ -234,11 +261,30 @@ async def _simulate(tracker, upstream, clock, trades, seconds, outage=(), update
 
 def simulate(tmp_path, cfg, trades, seconds, name="t", **kw) -> SimResult:
     tracker, upstream, clock = build(tmp_path, cfg, trades, name)
-    return asyncio.run(_simulate(tracker, upstream, clock, trades, seconds, **kw))
+    # T-2310: one simulated session reads one schedule (as a batch replay pins it, T-971): no stat of the schedule
+    # files on each of the ~14 schedule reads per pass (91 s for this file from /mnt/d, most of it in posix.stat)
+    market_schedule.pin()
+    try:
+        return asyncio.run(_simulate(tracker, upstream, clock, trades, seconds, **kw))
+    finally:
+        market_schedule.unpin()
 
 
 def account_reads_of(result: SimResult) -> int:
     return sum(result.kite.values())
+
+
+def test_event_stepping_matches_walking_every_second(tmp_path):
+    """T-2310: jumping to the next event step gives exactly the reads, passes, gaps and latencies of the 1 s walk
+    (an outage, a missed update, a slow tick stream and a REST-only contract included)."""
+    trades = [Trade(1, opened=10, stop_cross=160, exit=250, tick_every=45.0),
+              Trade(2, opened=31, stop_cross=200, exit=290, tick_every=None),
+              Trade(3, opened=62, stop_cross=150, exit=280)]
+    for cfg in (EVENTS, POLL):
+        kw = dict(outage=((100, 170),), missed=(2,))
+        fast = simulate(tmp_path, cfg, trades, 320, f"fast-{cfg.mode}", **kw)
+        walk = simulate(tmp_path, cfg, trades, 320, f"walk-{cfg.mode}", every_second=True, **kw)
+        assert fast == walk
 
 
 # ── the switch ───────────────────────────────────────────────────────────────────────────────────────────────────

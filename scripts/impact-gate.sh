@@ -96,7 +96,8 @@ queue() {   # id label dir command...
   local id="$1" label="$2" dir="$3"; shift 3
   LABEL[$id]="$label"; n_jobs=$((n_jobs + 1))
   while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n 2>/dev/null || true; done
-  ( cd "$dir" && TMPDIR="$W/tmp" PYTHONDONTWRITEBYTECODE=1 "${LOW[@]}" "$@" ) >"$W/res/$id.log" 2>&1 </dev/null \
+  ( t0=$(date +%s); cd "$dir" && TMPDIR="$W/tmp" PYTHONDONTWRITEBYTECODE=1 "${LOW[@]}" "$@"; rc=$?
+    echo $(( $(date +%s) - t0 )) >"$W/res/$id.secs"; exit "$rc" ) >"$W/res/$id.log" 2>&1 </dev/null \
     && echo 0 >"$W/res/$id.rc" || echo $? >"$W/res/$id.rc" &
 }
 pycmd() {   # run dir -> CMD: the pytest command of that suite, as the full gate runs it
@@ -107,41 +108,107 @@ pycmd() {   # run dir -> CMD: the pytest command of that suite, as the full gate
   esac
 }
 GATE_CACHE="${GATE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/marketmind-gate}"
+mkdir -p "$GATE_CACHE" 2>/dev/null || true
+# T-2310 (T-2308 review: one shard at 115-151 s beside a ~40 s median; the weights knew only 71 orchestrator files):
+# every job is first described (estimate, id, label, dir, command), then queued heaviest first. Python suites are planned
+# on the committed seed + this machine's per-file AND per-test seconds of every suite (durations-impact-<dir>.json,
+# written from each run's junit xml below); a suite gets more shards (up to $JOBS) when its estimate needs them, and a
+# file heavier than SPLIT_OVER seconds (and one shard's share) is split by test from its own collection (every
+# collected test exactly once). Vitest / node / PowerShell jobs are estimated from their last wall time.
+SPLIT_OVER="${IMPACT_SPLIT_OVER:-30}"; SHARD_TARGET="${IMPACT_SHARD_TARGET:-30}"
+JOBS_DUR="$GATE_CACHE/durations-impact-jobs.json"
+SPEC_EST=(); SPEC_ID=(); SPEC_LABEL=(); SPEC_DIR=()
+spec() {   # estimate id label dir command...
+  local n=${#SPEC_ID[@]}
+  SPEC_EST[n]="$1"; SPEC_ID[n]="$2"; SPEC_LABEL[n]="$3"; SPEC_DIR[n]="$4"; shift 4
+  declare -ga "SPEC_CMD_$n=()"; local -n _c="SPEC_CMD_$n"; _c=("$@")
+}
+queue_spec() { local -n _c="SPEC_CMD_$1"; queue "${SPEC_ID[$1]}" "${SPEC_LABEL[$1]}" "${SPEC_DIR[$1]}" "${_c[@]}"; }
+queue_heaviest_first() {
+  local i
+  for i in $(for i in "${!SPEC_ID[@]}"; do echo "${SPEC_EST[$i]:-0} $i"; done | sort -k1,1gr -k2,2n | awk '{print $2}'); do
+    queue_spec "$i"
+  done
+  SPEC_EST=(); SPEC_ID=(); SPEC_LABEL=(); SPEC_DIR=()
+}
+job_est() {   # key default -> the last recorded wall seconds of that job kind
+  "$MIA_PY" -c 'import json,sys
+try: print(float(json.load(open(sys.argv[1]))["files"][sys.argv[2]]))
+except Exception: print(sys.argv[3])' "$JOBS_DUR" "$1" "$2" 2>/dev/null || echo "$2"
+}
+REC=()   # "<prefix>|<shards>|<cache>|<xml glob prefix>" per planned Python suite, for the durations after the run
+plan_suite() {   # k run_dir list-file kind(par|tim) ask-shards
+  local k="$1" run_dir="$2" list="$3" kind="$4" ask="$5" slug durf p n est
+  slug="${run_dir//\//_}"; durf="$GATE_CACHE/durations-impact-$slug.json"
+  pycmd "$run_dir"
+  local max="$JOBS"; [ "$kind" = tim ] && max=1
+  TMPDIR="$W/tmp" "${LOW[@]}" "$MIA_PY" "$S/scripts/gate_shards.py" plan --files "$list" --shards "$ask" --out-prefix "$W/$kind$k.part" \
+    --max-shards "$max" --target-seconds "$SHARD_TARGET" --split-over "$([ "$kind" = tim ] && echo 0 || echo "$SPLIT_OVER")" \
+    --collect-cwd "$S/$run_dir" --loads "$W/$kind$k.loads" \
+    --weights "$S/scripts/gate-shard-weights.json" --weights "$GATE_CACHE/durations-orch.json" --weights "$durf" \
+    -- "${CMD[@]}" >/dev/null 2>&1 \
+    || { rm -f "$W/$kind$k.part."* "$W/$kind$k.loads"; for ((p = 0; p < ask; p++)); do awk -v p="$p" -v n="$ask" '(NR - 1) % n == p' "$list" >"$W/$kind$k.part.$((p + 1))"; done; }
+  n=$(ls "$W/$kind$k.part."[0-9]* 2>/dev/null | wc -l)
+  REC+=("$W/$kind$k.part|$n|$durf|$W/res/$kind$k-")
+  for ((p = 1; p <= n; p++)); do
+    mapfile -t part <"$W/$kind$k.part.$p"; [ "${#part[@]}" -gt 0 ] || continue
+    est="$(sed -n "${p}p" "$W/$kind$k.loads" 2>/dev/null)"
+    local nf; nf=$(printf '%s\n' "${part[@]}" | cut -d: -f1 | sort -u | wc -l)
+    if [ "$kind" = tim ]; then
+      spec "${est:-0}" "$kind$k-$p" "pytest $run_dir $(basename "${part[0]%%::*}") (timing)" "$S/$run_dir" "${CMD[@]}" --junitxml "$W/res/$kind$k-$p.xml" "${part[@]}"
+    else
+      spec "${est:-0}" "$kind$k-$p" "pytest $run_dir (part $p/$n, $nf files$([ "$nf" != "${#part[@]}" ] && echo ", ${#part[@]} items"))" "$S/$run_dir" "${CMD[@]}" --junitxml "$W/res/$kind$k-$p.xml" "${part[@]}"
+    fi
+  done
+}
 k=0
 while IFS=$'\t' read -r key run_dir files; do
   [ "$key" = PYTEST ] && [ -n "$files" ] || continue
   read -r -a F <<<"$files"
   shards=$(( (${#F[@]} + 9) / 10 )); [ "$shards" -gt "$JOBS" ] && shards="$JOBS"; [ "$shards" -lt 1 ] && shards=1
   k=$((k + 1)); printf '%s\n' "${F[@]}" >"$W/py$k.txt"
-  "$MIA_PY" "$S/scripts/gate_shards.py" plan --files "$W/py$k.txt" --shards "$shards" --out-prefix "$W/py$k.part" \
-    --weights "$S/scripts/gate-shard-weights.json" --weights "$GATE_CACHE/durations-orch.json" >/dev/null 2>&1 \
-    || for ((p = 0; p < shards; p++)); do awk -v p="$p" -v n="$shards" '(NR - 1) % n == p' "$W/py$k.txt" >"$W/py$k.part.$((p + 1))"; done
-  pycmd "$run_dir"
-  for ((p = 1; p <= shards; p++)); do
-    mapfile -t part <"$W/py$k.part.$p"; [ "${#part[@]}" -gt 0 ] || continue
-    queue "py$k-$p" "pytest $run_dir (part $p/$shards, ${#part[@]} files)" "$S/$run_dir" "${CMD[@]}" "${part[@]}"
-  done
+  plan_suite "$k" "$run_dir" "$W/py$k.txt" py "$shards"
 done <"$W/plan.txt"
 vit="$(get VITEST)"; node_t="$(get NODE)"; ps_t="$(get PS)"
 if [ -n "$vit" ]; then
   [ -f "$S/scripts/nm-cache.sh" ] && { . "$S/scripts/nm-cache.sh"; CLIENT_NM="$(nm_for "$S/mia/web" "$CLIENT_NM")"; }
   mkdir -p "$S/mia/web/node_modules"
   [ -n "$CLIENT_NM" ] && for e in "$CLIENT_NM"/* "$CLIENT_NM"/.bin; do [ -e "$S/mia/web/node_modules/$(basename "$e")" ] || ln -sn "$e" "$S/mia/web/node_modules/$(basename "$e")"; done
-  if [ "$vit" = ALL ]; then queue vitest "mia-client vitest (all files)" "$S/mia/web" timeout 600 ./node_modules/.bin/vitest run
-  else read -r -a V <<<"$vit"; queue vitest "mia-client vitest (${#V[@]} files)" "$S/mia/web" timeout 300 ./node_modules/.bin/vitest run "${V[@]#mia/web/}"; fi
+  if [ "$vit" = ALL ]; then spec "$(job_est vitest-all 120)" vitest "mia-client vitest (all files)" "$S/mia/web" timeout 600 ./node_modules/.bin/vitest run
+  else read -r -a V <<<"$vit"; spec "$(job_est vitest 20)" vitest "mia-client vitest (${#V[@]} files)" "$S/mia/web" timeout 300 ./node_modules/.bin/vitest run "${V[@]#mia/web/}"; fi
 fi
-if [ -n "$node_t" ]; then read -r -a N <<<"$node_t"; queue node "desk node tests (${#N[@]} files)" "$S/mia" node --test "${N[@]#mia/}"; fi
-if [ -n "$ps_t" ]; then read -r -a P <<<"$ps_t"; queue winps "Windows script tests (${#P[@]})" "$S" bash "$S/scripts/win-script-tests.sh" "$S" "$W/res/winps.detail.log" "${P[@]}"; fi
+if [ -n "$node_t" ]; then read -r -a N <<<"$node_t"; spec "$(job_est node 10)" node "desk node tests (${#N[@]} files)" "$S/mia" node --test "${N[@]#mia/}"; fi
+if [ -n "$ps_t" ]; then read -r -a P <<<"$ps_t"; spec "$(job_est winps 30)" winps "Windows script tests (${#P[@]})" "$S" bash "$S/scripts/win-script-tests.sh" "$S" "$W/res/winps.detail.log" "${P[@]}"; fi
+queue_heaviest_first
 wait
-# the timing-marked files (T-1709), one process each, after the parallel phase (4 at a time off-market, 1 in session)
+# the timing-marked files (T-1709), one process each, after the parallel phase (4 at a time off-market, 1 in session),
+# heaviest first as well
 TJOBS=4; [ "$IN_SESSION" = 1 ] && TJOBS=1
+[ "$TJOBS" -gt "$JOBS" ] && TJOBS="$JOBS"
 JOBS="$TJOBS"
 while IFS=$'\t' read -r key run_dir files; do
   [ "$key" = TIMING ] && [ -n "$files" ] || continue
-  pycmd "$run_dir"
-  for f in $files; do k=$((k + 1)); queue "t$k" "pytest $run_dir $(basename "$f") (timing)" "$S/$run_dir" "${CMD[@]}" "$f"; done
+  for f in $files; do k=$((k + 1)); echo "$f" >"$W/tim$k.txt"; plan_suite "$k" "$run_dir" "$W/tim$k.txt" tim 1; done
 done <"$W/plan.txt"
+queue_heaviest_first
 wait
+# T-2310: this run's seconds for the next plan - per file and per test of every Python suite, wall time of the others
+for r in "${REC[@]}"; do
+  IFS='|' read -r prefix n durf xmls <<<"$r"
+  compgen -G "${xmls}*.xml" >/dev/null || continue
+  "$MIA_PY" "$S/scripts/gate_shards.py" durations --cache "$durf" --files-prefix "$prefix" --shards "$n" "${xmls}"*.xml >/dev/null 2>&1 || true
+done
+for id in vitest node winps; do
+  [ -s "$W/res/$id.secs" ] && [ "$(cat "$W/res/$id.rc" 2>/dev/null)" = 0 ] || continue
+  key="$id"; [ "$id" = vitest ] && [ "$vit" = ALL ] && key=vitest-all
+  "$MIA_PY" -c 'import json,os,sys,tempfile
+p,k,v=sys.argv[1],sys.argv[2],float(sys.argv[3])
+try: d=json.load(open(p))
+except Exception: d={}
+d.setdefault("files",{})[k]=v
+fd,t=tempfile.mkstemp(dir=os.path.dirname(p)); os.write(fd,json.dumps(d,indent=0).encode()); os.close(fd); os.replace(t,p)' \
+    "$JOBS_DUR" "$key" "$(cat "$W/res/$id.secs")" 2>/dev/null || true
+done
 
 # ---- verdict: fail closed (a job without its result file failed)
 for id in "${!LABEL[@]}"; do

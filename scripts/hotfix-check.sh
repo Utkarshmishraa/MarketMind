@@ -73,8 +73,12 @@ DUR=(--durations=5 --durations-min=2)
 T_PAR=$(date +%s)
 if [ "${#PYT[@]}" -gt 0 ]; then
   printf '%s\n' "${PYT[@]}" >"$WORK/pyt.txt"
+  # T-2310: also the change-impact gate's per-file and per-test seconds of this suite; a file over 30 s splits by test
   if ! "$MIA_PY" "$S/scripts/gate_shards.py" plan --files "$WORK/pyt.txt" --shards "$JOBS" --out-prefix "$WORK/pyt.part" \
-       --weights "$S/scripts/gate-shard-weights.json" --weights "$GATE_CACHE/durations-orch.json" >/dev/null 2>&1; then
+       --weights "$S/scripts/gate-shard-weights.json" --weights "$GATE_CACHE/durations-orch.json" \
+       --weights "$GATE_CACHE/durations-impact-${RUN_DIR//\//_}.json" --split-over 30 --collect-cwd "$S/$RUN_DIR" \
+       -- "$MIA_PY" -m pytest -p no:cacheprovider -k "not native_windows" >/dev/null 2>&1; then
+    rm -f "$WORK/pyt.part."*
     for ((k = 0; k < JOBS; k++)); do   # planner unavailable: every k-th file, as before
       for ((i = k; i < ${#PYT[@]}; i += JOBS)); do echo "${PYT[$i]}"; done >"$WORK/pyt.part.$((k+1))"
     done
