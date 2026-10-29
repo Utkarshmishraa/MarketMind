@@ -453,8 +453,12 @@ jobs:
     # T-190: replay the idea families on the cached history and write the statistics the approval card shows
     # (REAL_OPTION and MODELLED layers, development / holdout separately). No Kite calls.
     # T-225 Batch 2: --gate also rebuilds the regime-matched gate cache (gate.sqlite3) the shadow verdict reads.
-    module: replay_lab.backtest.cli
-    args: ["run", "--gate"]
+    # Live 29 Oct (no night rest: a deploy's stale-cache rebuild held the run lock, this job refused and ended FAILED
+    # although that rebuild left the results current): replay_lab.backtest.run_wait waits for a lock holder within
+    # settings.chain_wait_max_minutes, exits 0 when the results are then CURRENT for {session} (version, data
+    # coverage, freshness rule), else runs `cli run` itself; still held after the budget: exit 1, retried.
+    module: replay_lab.backtest.run_wait
+    args: ["--session", "{session}", "--gate"]
     # T-2063: listed after backtest_fetch, so it starts when the fetch has finished (measured 15-26 Oct: 9-55 min).
     schedule: {after_close_minutes: 30, hold: night}   # T-2063: in the after-close chain (was a fixed night time)
     trading_days_only: true
