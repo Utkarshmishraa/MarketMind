@@ -416,7 +416,7 @@ describe('T-610 layout (user 9 Oct ~19:05): wider side panels, the chart directl
     expect(empty).toBeLessThan(at(html, 'data-testid="live-chart-frame"'));
     expect(text(html)).toMatch(/NSE trading holiday/);
   });
-  it('marks the rail and context as the wide side panels; the CSS gives each 23% and fits the shell from 1181 px', () => {
+  it('marks the rail and context as the wide side panels; the CSS gives each 23%; no page box or card scrolls inside', () => {
     const view = resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []);
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
     const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view)} />);
@@ -425,11 +425,16 @@ describe('T-610 layout (user 9 Oct ~19:05): wider side panels, the chart directl
     const css = readFileSync(path.resolve(here, '../components/chart/LiveChart.module.css'), 'utf8');
     expect(css).toMatch(/\.grid \{[^}]*grid-template-columns: minmax\(250px, 23%\) minmax\(0, 1fr\) minmax\(280px, 23%\)/);
     expect(css).not.toMatch(/grid-template-columns: 240px minmax\(0, 1fr\) 280px/);
-    const fit = css.slice(css.indexOf('@media (min-width: 1181px)'));
-    expect(fit).toMatch(/\.root \{ height: 100%;/);
-    expect(fit).toMatch(/\.stage \{[^}]*height: 100%/);
-    expect(fit).toMatch(/\.frame \{ flex: 1 1 auto; height: auto;/);
-    expect(fit).toMatch(/\.side, \.main \{[^}]*overflow-y: auto/);
+    // T-2163 (owner: one scroll area per page, the shell's main content container): the page, its columns and its cards
+    // grow with their content at every width; only bounded boxes (the chart frame, the stock search list) clip or scroll.
+    // Fails on the old CSS: from 1181 px .root clipped, .side / .main and every context card scrolled inside.
+    const LAYOUT_BOXES = new Set(['.page', '.root', '.grid', '.side', '.main', '.stage', '.context', '.card', '.rail', '.below']);
+    const scrollers = [];
+    for (const [, selectors, body] of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const boxes = selectors.split(',').map(sel => sel.trim().split(/[\s>+~]+/).pop().replace(/:global\([^)]*\)/g, '').replace(/\[[^\]]*\]|:[\w-]+(\([^)]*\))?/g, ''));
+      if (boxes.some(b => LAYOUT_BOXES.has(b)) && /overflow(-y)?:\s*(auto|scroll|hidden)/.test(body)) scrollers.push(selectors.trim());
+    }
+    expect(scrollers).toEqual([]);
     // T-509 floor: no font size under 12 px in the module
     for (const [, px] of css.matchAll(/font-size: ([\d.]+)px/g)) expect(Number(px)).toBeGreaterThanOrEqual(12);
   });

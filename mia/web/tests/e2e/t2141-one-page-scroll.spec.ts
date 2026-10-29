@@ -10,17 +10,14 @@ import {PAGES} from './support/sweep-pages';
 // may scroll inside: a chart canvas, a table's own box, the alerts rail, the drawer, a menu, and the header / nav /
 // KPI strip sideways. SIMULATED data, fixed clock, at 384, 768, 1366 and 1920 px.
 const SIZES = [{w: 384, h: 800}, {w: 768, h: 1024}, {w: 1366, h: 768}, {w: 1920, h: 1080}];
-// Reasoned exception for the owner to review: the Charts page's side cards (components/chart, owned by the Charts agent
-// in this round, 29 Oct) still scroll inside their own box; the Charts layout change moves them onto the page scroll.
-const OWNED_ELSEWHERE = '[class*="LiveChart_card"]';
 
 async function scrollFacts(page: Page) {
-  return page.evaluate((owned) => {
+  return page.evaluate(() => {
     const vw = innerWidth;
     const main = document.querySelector<HTMLElement>('.content-wrap')!;
     // bounded areas that may scroll inside (their own box), never the page layout
     const allowed = (el: Element) => el === main || Boolean(el.closest('.ui-drawer, [data-testid="alert-box"], [role="dialog"], [role="menu"], header, nav, .ui-kpis'))
-      || Boolean(el.querySelector(':scope table, :scope canvas')) || el.matches('table, canvas, textarea, select, pre, code') || el.matches(owned);
+      || Boolean(el.querySelector(':scope table, :scope canvas')) || el.matches('table, canvas, textarea, select, pre, code');
     const name = (el: Element) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}${el.getAttribute('data-testid') ? `[data-testid=${el.getAttribute('data-testid')}]` : ''}${el.getAttribute('data-card') ? `[data-card=${el.getAttribute('data-card')}]` : ''}.${String(el.className).slice(0, 60)}`;
     const vertical: string[] = [], sideways: string[] = [];
     for (const el of document.querySelectorAll<HTMLElement>('[data-shell="app"] *')) {
@@ -45,7 +42,7 @@ async function scrollFacts(page: Page) {
       || (e.children.length === 0 && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX === 'visible'))
       && !e.closest('.ui-drawer:not([data-open="true"])') && (() => { for (let x = e.parentElement; x && x !== main; x = x.parentElement) if (getComputedStyle(x).overflowX !== 'visible') return false; return true; })()).slice(0, 8).map(e => `${name(e)} right ${Math.round(e.getBoundingClientRect().right)} (content ${e.scrollWidth} in ${e.clientWidth}) > ${Math.round(mb.right)}`) : [];
     return {vw, docW: doc.scrollWidth, scrollY: window.scrollY, mainW: main.scrollWidth - main.clientWidth, wide, reach, vertical: [...new Set(vertical)].slice(0, 12), sideways: [...new Set(sideways)].slice(0, 12)};
-  }, OWNED_ELSEWHERE);
+  });
 }
 
 for (const size of SIZES) {

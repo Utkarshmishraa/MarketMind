@@ -16,6 +16,14 @@ export function breakpointFor(width, layout, height) {
   return String(key);
 }
 
+// T-2163: the one phone media query (portrait up to bp.phone.maxWidth, or a short landscape screen), built from the layout
+// so JS matchMedia and the CSS phone blocks use the same rule as breakpointFor (the CSS copies are checked against this
+// string by tests/t2163-phone-query.test.js; app/ui-tokens.css is generated with it by scripts/ui_tokens.py).
+export function phoneMediaQuery(layout) {
+  const p = layout.bp.phone;
+  return `(max-width: ${p.maxWidth}px), (max-width: ${p.landscapeMaxWidth}px) and (max-height: ${p.landscapeMaxHeight}px) and (orientation: landscape)`;
+}
+
 // KPIs shown at this width (a page defines up to kpiMax in priority order; the phone shows all in a sideways row)
 export function kpiCount(width, layout, height) {
   const key = breakpointFor(width, layout, height);

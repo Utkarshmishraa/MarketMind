@@ -28,7 +28,7 @@ const WATCHDOG_WORDS = {OK: 'checking every service', WARN: 'running, but report
 import {useRestartState} from '@/hooks/useServiceRestart';
 import {RestartOpener} from './ServiceRestart';
 import {restartPanel} from './restart-model';
-import {healthKpis, healthTone, healthWord, jobsCard, kiteUseRows, overallParts, serviceCards} from './system-screens';
+import {healthKpis, healthPlaced, healthTone, healthWord, jobsCard, kiteUseRows, overallParts, serviceCards} from './system-screens';
 import {kiteUsageSummary} from './kite-usage';
 import {slowCard} from './SlowPages';
 import {layoutPhase} from '@/lib/poll-cadence';
@@ -192,13 +192,9 @@ export default function SystemHealth({config, kiteConfig = null}) {
     return {...card, urgency: level};
   });
   const orderedCards = orderedSections('system', phase, cards, card => card.urgency);
-  // CLS 0 (was 0.39 live): the grid is placed once the board (which says how many service cards there are) and the Kite
-  // status have answered or failed; the cards then never move. A slow nightly-jobs read only fills its own card.
-  // isFetched stays true once a read has answered or failed: with `status` a failed Kite read that a mounting card retried
-  // went back to pending, unplaced the grid, unmounted the card, and looped (about 120 reads a second, found by t1284)
-  // T-1519: the restart rules are NOT waited for: a failing card's Restart… is drawn from the board alone (the rules only
-  // fill its drawer), and waiting for that extra read moved the Kite card's late line into a measured shift (t1394)
-  const placed = (board.isFetched || board.status !== 'pending') && (dev || kite.isFetched || kite.status !== 'pending');
+  // CLS 0 (was 0.39 live; T-2163 0.06-0.25): the grid is placed once every read that decides a card's place or height has
+  // answered or failed (system-screens healthPlaced); the cards then never move on load.
+  const placed = healthPlaced({board, kite, batch, collection, dev});
   return (
     <main className={styles.screen} data-page="system-health" data-system-page>
       <h1 className="ui-sr">System · Health</h1>
