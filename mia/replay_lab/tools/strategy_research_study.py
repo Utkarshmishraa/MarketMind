@@ -21,7 +21,7 @@ from statistics import median
 from replay_lab.backtest import data_root, load_config
 from replay_lab.backtest.regime_report import cell, intraday_regime, read_jsonl, scored
 from replay_lab.backtest.stats import layer_key
-from replay_lab.splits import embargoed_split, horizon_embargo, load_validation, calibration_sessions, \
+from replay_lab.splits import chronological_split, embargoed_split, horizon_embargo, load_validation, calibration_sessions, \
     embargo_sessions, widen_embargo
 
 FAMILIES = (("STAGED_BREAKOUT", "CE"), ("STAGED_BREAKDOWN", "PE"), ("INTRADAY_BREAKOUT", "CE"),
@@ -158,12 +158,10 @@ def split_sets(trades: list[dict]) -> dict[str, tuple[set, set]]:
         out[layer] = (set(s["development"]), set(s["holdout"]))
     out["_meta"] = base
     # S2 (amendment A1): the most recent holdout_fraction of sessions, a 2-session gap, calibration sessions dropped
-    import math
     seen = set(calibration_sessions(validation))
     ordered = [s for s in sorted({t["session"] for t in trades}) if s not in seen]
-    k = math.ceil(len(ordered) * float(validation["split"]["holdout_fraction"]) - 1e-9)
-    gap = horizon_embargo(trades, validation)
-    out["S2"] = (set(ordered[: len(ordered) - k - gap]), set(ordered[len(ordered) - k:]))
+    dev2, hold2 = chronological_split(ordered, float(validation["split"]["holdout_fraction"]), calibration=[])
+    out["S2"] = (set(dev2[: len(dev2) - horizon_embargo(trades, validation)]), set(hold2))
     return out
 
 
