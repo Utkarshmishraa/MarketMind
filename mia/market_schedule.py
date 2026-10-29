@@ -826,11 +826,28 @@ _SESSION_SEARCH_DAYS = 15   # longer than any NSE closure run (weekend + consecu
 
 def previous_session(day: date, closed=None, schedule: Schedule | None = None, *, inclusive: bool = False) -> date:
     """T-1641: the one previous-session walk (``may_be_session``: weekends and closed days skipped, a served special
-    session such as Muhurat Sun 8 Nov 2026 counts). ``inclusive``: ``day`` itself when it is a session (the T-377
-    expiry rule: an expiry on a holiday moves to the previous trading day). ``closed`` as in ``may_be_session``."""
+    session such as Muhurat Sun 8 Nov 2026 counts). ``inclusive``: ``day`` itself when it is a session. The expiry
+    holiday shift is ``expiry_day`` (it never lands on a special session). ``closed`` as in ``may_be_session``."""
     cursor = day if inclusive else day - timedelta(days=1)
     for _ in range(_SESSION_SEARCH_DAYS):
         if may_be_session(cursor, closed, schedule):
+            return cursor
+        cursor -= timedelta(days=1)
+    return cursor
+
+
+def expiry_day(day: date, closed=None, schedule: Schedule | None = None) -> date:
+    """T-1652: the day a derivatives contract scheduled to expire on ``day`` expires: ``day`` itself when it is a
+    regular session, else the previous regular session (the T-377 holiday rule). A special session on an otherwise
+    closed day (Muhurat) is never an expiry day: NSE moved the NIFTY weekly due Tue 21 Oct 2025 (Diwali Laxmi Pujan
+    holiday with that evening's Muhurat session) to Mon 20 Oct 2025, not onto the Muhurat session (NSE F&O bhavcopies
+    BhavCopy_NSE_FO_0_0_0_20251017_F_0000.csv.zip / ..._20251023_..., read 29 Oct 2026). For 2026 the NSE F&O bhavcopy
+    of 28 Oct 2026 lists the NIFTY weeklies 3, 9, 17, 23 Nov and the monthlies on Mon 23 Nov: none on Sun 8 Nov.
+    ``closed`` as in ``may_be_session``."""
+    special = (schedule or _current()).special
+    cursor = day
+    for _ in range(_SESSION_SEARCH_DAYS):
+        if cursor.isoformat() not in special and may_be_session(cursor, closed, schedule):
             return cursor
         cursor -= timedelta(days=1)
     return cursor

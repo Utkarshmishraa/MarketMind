@@ -27,6 +27,7 @@ from pathlib import Path
 import yaml
 
 import market_schedule
+from market_contracts import broker_mis
 from orchestrator.ideas.series import IST
 
 SELL_NOT_OFFERED = "SELL_NOT_OFFERED"
@@ -56,13 +57,12 @@ def is_cash_short(kind: str | None, side: str | None) -> bool:
 
 
 @lru_cache(maxsize=4)
-def _broker_cas_mis(path: str) -> str | None:
+def _broker_zerodha(path: str) -> dict:
     try:
         data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError):
-        return None
-    value = (((data.get("zerodha") or {}).get("mis_square_off_ist") or {}).get("cas_stocks"))
-    return str(value) if value else None
+        return {}
+    return data.get("zerodha") or {}
 
 
 def square_off_time(session: date, params: dict | None = None, schedule=None,
@@ -73,15 +73,14 @@ def square_off_time(session: date, params: dict | None = None, schedule=None,
     close = sched.close_time(session, "CM_CAS", any_day=True)   # F1: the session the short was opened in
     if close is None:
         raise ValueError(f"no session schedule row covers {session.isoformat()} (cash short square-off unknown)")
-    if sched.special_session(session) is not None:
-        # T-1642: Zerodha's MIS times are for regular sessions; none is cited for a special session (Muhurat 8 Nov
-        # 2026), so no cash short is planned that day (fail closed)
+    # T-1642: the broker MIS time of the day (market_contracts/broker_mis.py); a special session without its own cited
+    # Zerodha row has none, and then no cash short is planned that day (fail closed)
+    broker = broker_mis.mis_square_off(_broker_zerodha(str(broker_rules or BROKER_RULES)), session, "cas_stocks", sched)
+    if broker is None and sched.special_session(session) is not None:
         raise ValueError(f"no cited Zerodha MIS square-off for the special session on {session.isoformat()}")
-    candidates = [close]
-    for value in (_broker_cas_mis(str(broker_rules or BROKER_RULES)),
-                  ((params or {}).get("equity") or {}).get("cash_short_square_off")):
-        if not value:
-            continue
+    candidates = [close] + ([broker] if broker is not None else [])
+    value = ((params or {}).get("equity") or {}).get("cash_short_square_off")
+    if value:
         try:
             resolved = market_schedule.resolve_time(value, session, sched)
         except ValueError:

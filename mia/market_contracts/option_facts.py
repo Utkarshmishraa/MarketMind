@@ -20,6 +20,7 @@ from config_cache import load_yaml
 
 import market_rates
 import market_schedule
+from market_contracts import broker_mis
 import option_charges
 from market_schedule import IST   # the one IST zone
 
@@ -349,13 +350,9 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
         out["unavailable"]["plan_exit"] = "early_exit.yaml time_stop.last_exit_ist not readable"
     rules = (cfg.get("broker_rules") or {}).get("zerodha") or {}
     special = (schedule or market_schedule.load()).special_session(today)
-    try:
-        # T-1642: the regular-day times are Zerodha's for regular sessions only; no cited Zerodha notice gives them for
-        # a special session (Muhurat Sun 8 Nov 2026), so there the square-off is UNAVAILABLE (fail closed), never guessed
-        mis = None if special is not None else market_schedule.resolve_time(
-            ((rules.get("mis_square_off_ist") or {}).get("fo")), today, schedule)
-    except Exception:  # noqa: BLE001
-        mis = None
+    # T-1642: a special session (Muhurat Sun 8 Nov 2026) uses only its own cited broker_rules.yaml row; without one the
+    # square-off is UNAVAILABLE (fail closed), never the regular-day time guessed onto it
+    mis = broker_mis.mis_square_off(rules, today, "fo", schedule)
     prod = str(product or "").upper() or None
     out["mis_applies"] = None if prod is None else prod == "MIS"
     charge = rules.get("auto_square_off_charge") or {}
