@@ -42,7 +42,8 @@
     cleanup [-DryRun]         daily cleanup (T-1135); skips market hours
     hotfix <sha> <service>    market-hours lane (T-1131, T-1253): changed-area checks at low priority, refusal rules,
                               that one service only, its post-deploy check, auto rollback; evidence in
-                              local-data\deploy-smoke\hotfix. Any time.
+                              local-data\deploy-smoke\hotfix. Any time. T-2269: in the freeze a change to a backtest
+                              fingerprint file (gate_store.py) is refused; off-market deploy/hotfix note the rebuild.
     dev up|down [-Mirror]     the local copy (T-1137, T-1575: its one URL is in deploy/docker/environments.json): own
                               containers/data/images, Kite login refused; replay data, or -Mirror = production's live
                               market data read-only. Prints the URL; exit 0 only when the stack came up. Any time.
@@ -141,6 +142,18 @@ function PostDeployCheck([string]$sha, [string]$service, [string]$stamp, [bool]$
         New-Item -ItemType Directory -Force -Path (Split-Path $GoodFile) | Out-Null; Set-Content -LiteralPath $GoodFile -Value $sha -Encoding ascii
     }
     return $code
+}
+function BacktestFingerprint([string]$full) {
+    # T-2269: does the change since the last good deploy (the hotfix lane's diff) touch a backtest fingerprint file? The
+    # list is gate_store.py's own (scripts/hotfix_plan.py backtest_inputs). In the freeze: refused (3); off-market: a note.
+    $base = if (Test-Path -LiteralPath $lastGood) { (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim() } else { '' }
+    if (-not $base -or -not $full) { Say 'backtest fingerprint: no last good deploy recorded, not checked'; return 0 }
+    $py = Join-Path $repo '.venv-win\Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $py)) { $py = 'python' }
+    $a = @('-X', 'utf8', (Join-Path $repo 'scripts\hotfix_plan.py'), 'backtest', '--repo', $repo, '--base', $base, '--sha', $full)
+    if (-not (MarketHours)) { $a += '--off-market' }
+    & $py @a 2>&1 | ForEach-Object { Say ('backtest fingerprint: ' + ("$_" -replace '^(REFUSED|NOTE|ERROR)\t', '')) }
+    return $LASTEXITCODE
 }
 function DeployCollector([string]$sha) {
     # T-2123: the collector's own project (Run-Docker.ps1 -Action feed-up: its own image and context), then the
@@ -420,6 +433,7 @@ switch ($Command) {
         }
         EvidenceOnly $ev
         if (MarketHours) { Say "refused: full deploys wait until $($Freeze.End) IST on trading days; use: hotfix <sha> <service>"; exit 2 }
+        if ((BacktestFingerprint $full) -eq 3) { exit 3 }
         $script:Lane = "deploy/$($ev.Lane)"; $script:LaneEvidence = $ev.Evidence
         # T-1707: the gated images when they exist (this commit's, or a same-tree commit's such as develop's for the main
         # merge commit); a missing image builds as before
