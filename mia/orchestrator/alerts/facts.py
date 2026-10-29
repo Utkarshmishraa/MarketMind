@@ -19,6 +19,11 @@ DERIVED_KINDS = ("QUOTE_STALE", "STOP_APPROACHING", "TARGET_APPROACHING")
 SIGNAL_INVALIDATED = "SIGNAL_INVALIDATED"
 INVALIDATION_REASON = "UNDERLYING_INVALIDATION"
 NOT_ALERT_STATUSES = ("HELD_BACKTEST", "INFO_ONLY")
+# T-2049 (live 26 Oct: 45 ideas EXPIRED, no 'Entry not triggered' in alert history): every follow-up of a held idea is
+# stored HELD_BACKTEST (backtest_gate.holds_for), and a held row was never an alert, so the end of a watch card the
+# Desk showed never reached history. The expiry note of a held idea is an INFO alert (no sound, no banner); the row
+# keeps HELD_BACKTEST and every other held row (its entry, target, stop) stays out of the alerts, as before.
+HELD_END_NOTES = ("IDEA_EXPIRED",)
 
 
 def _num(value) -> float | None:
@@ -76,7 +81,9 @@ def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fac
     invalidated = kind == "IDEA_CANCELLED" and detail.get("reason") == INVALIDATION_REASON
     if invalidated:   # T-1187 (spec 7.6 "signal invalidation"): the setup broke before its entry traded
         kind = SIGNAL_INVALIDATED
-    if status in NOT_ALERT_STATUSES or category in ("INDEX_PLAN", "WATCHLIST") or kind == "WATCHLIST" or not kind:
+    held_end = status == "HELD_BACKTEST" and kind in HELD_END_NOTES
+    if (status in NOT_ALERT_STATUSES and not held_end) or category in ("INDEX_PLAN", "WATCHLIST") \
+            or kind == "WATCHLIST" or not kind:
         return None
     if acfg is not None and kind in acfg["retired_events"]:
         return None
@@ -88,7 +95,8 @@ def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fac
         return None
     view = {"category": category, "event_type": kind, "position_id": payload.get("position_id"),
             "idea_id": payload.get("idea_id"), "status": status}
-    severity = "critical" if acfg is None else "action" if entry else alert_budget.tier_of(view, acfg)
+    severity = ("info" if held_end else "critical" if acfg is None else "action" if entry
+                else alert_budget.tier_of(view, acfg))
     when = parse_time(item.get("event_at")) or parse_time(item.get("received_at")) or at
     as_of, source = data_time(item, payload)
     return Fact(kind=kind, subject=subject_of(payload, kind, item["event_id"]), severity=severity,

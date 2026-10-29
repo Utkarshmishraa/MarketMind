@@ -261,7 +261,7 @@ test('T-1012 no closed trades has one reason across the today totals', async ({p
   const net = page.locator('[data-kpi="net"]');
   await expect(net.locator('.ui-kpi-value')).toHaveText('No trades', {timeout: 30_000});
   await expect(net).not.toContainText('Not available');
-  await expect(page.getByTestId('lane-closed-today')).toContainText('No trades closed today.');
+  await expect(page.getByTestId('lane-closed-today')).toContainText('No trades closed today');
   await expect(page.getByTestId('pt-page').getByText('No trades closed today')).toHaveCount(1);
   await net.click();
   const detail = page.locator('.ui-drawer[data-open="true"]').getByTestId('net-today-detail');

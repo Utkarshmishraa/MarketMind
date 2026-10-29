@@ -125,7 +125,9 @@ domains:
     gap: "server probe goes direct (P3); one market-data owner stage 3+: T-1520; minute Recorder runs inside market-data: T-2105 / T-2123; direct callers: owners.yaml kite_gateway"
     checks:
       - {fact: kite, allowed: [mia/insight_data/kite.py]}
-      - {fact: sqlite_store}
+      - fact: sqlite_store
+        exceptions:
+          - {path: mia/replay_lab/tools/option_bar_shadow.py, store: history_days.sqlite3, reason: "after-close option bar shadow reads market-data's held Kite day pieces read-only (mode=ro, history_days.read_day_pieces) from the jobs container's mount; no Kite call, never writes", ticket: T-2204}
 
   - id: candles
     domain: "Candles"
@@ -467,7 +469,6 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/orchestrator/ban_list_router.py, imports: market_events, reason: *ME, ticket: T-1250}
     - {path: mia/orchestrator/batch_health.py, imports: batch_scheduler, reason: *BS, ticket: T-1250}
     - {path: mia/orchestrator/batch_health.py, imports: market_events, reason: *ME, ticket: T-1250}
-    - {path: mia/orchestrator/batch_health.py, imports: replay_lab, reason: "readiness counts the archive files of the one universe the minute_history job archives (replay_lab.tools.fetch_minute_history.minute_history_symbols), so a renamed symbol's old file never fails it", ticket: T-1960}
     - {path: mia/orchestrator/ideas/backtest_gate.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/ideas/ban_gate.py, imports: batch_scheduler, reason: *BS, ticket: T-1250}
     - {path: mia/orchestrator/ideas/event_check.py, imports: market_events, reason: *ME, ticket: T-1250}
@@ -517,6 +518,8 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/replay_lab/tools/fo_bhavcopy_iv.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/replay_lab/tools/kite_archive.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/late_trigger_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/tools/option_bar_shadow.py, imports: insight_data, reason: "option bar shadow: reads market-data's held Kite day pieces with the store's own read-only reader (insight_data.history_days.read_day_pieces), never a copy of its format", ticket: T-2204}
+    - {path: mia/replay_lab/tools/option_bar_shadow.py, imports: orchestrator, reason: "option bar shadow: builds 5m from stream 1m with the ONE resampler and compares with the ONE bar comparison of decisions' bar path (orchestrator.bar_source.resample / price_diff)", ticket: T-2204}
     - {path: mia/replay_lab/tools/promote.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/replay_gate.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/reverse_engineer.py, imports: orchestrator, reason: *JO, ticket: T-1250}

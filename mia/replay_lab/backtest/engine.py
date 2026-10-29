@@ -45,7 +45,7 @@ from orchestrator.ideas.params import load_params
 from market_contracts.indicators import ema
 from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.simulate import fo_close_at, simulate_equity
-from orchestrator.ideas.rvol import profile_for
+from orchestrator.ideas.rvol import SessionProfiles
 from orchestrator.ideas import loss_filters
 from orchestrator.ideas.staged import simulate_staged
 from replay_lab.backtest import MODELLED, REAL_OPTION, data_root, load_config
@@ -339,13 +339,14 @@ def _loss_filter_fields(event) -> dict:
     return {} if not lf else {"loss_filters_mode": lf["mode"], "loss_filters_failed": ",".join(lf["failed"])}
 
 
-def _volume_profile(sessions_bars: dict, sessions: list[date], session: date, params: dict):
+def _volume_profile(sessions_bars: dict, sessions: list[date], session: date, params: dict,
+                    profiles: SessionProfiles | None = None):
     """T-876: the time-of-day volume profile from the last ``relative_volume.sessions`` sessions before ``session`` of
-    the same underlying series (None = unknown: no intraday option signal / no immediate staged entry)."""
-    n = int((params.get("relative_volume") or {}).get("sessions") or 0)
-    k = bisect_left(sessions, session)   # sorted, unique: == [s for s in sessions if s < session][-n:]
-    earlier = sessions[max(0, k - n):k] if n > 0 else []
-    return profile_for([b for s in earlier for b in sessions_bars[s]], session, params)
+    the same underlying series (None = unknown: no intraday option signal / no immediate staged entry). T-1753: the
+    caller passes one ``SessionProfiles`` per series, so each session's slot totals are summed once, not per session."""
+    if profiles is None:
+        profiles = SessionProfiles(sessions_bars, params, sessions)
+    return profiles.profile(session)
 
 
 def _activated(idea) -> tuple[datetime, Any] | None:
@@ -497,6 +498,7 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
     ctx_by_session = {c.session: c for c in contexts}
     sessions_bars = by_session(raw)
     sessions = sorted(sessions_bars)
+    profiles = SessionProfiles(sessions_bars, ctx.params, sessions)   # T-1753
     daily_sessions = [c.session for c in contexts]
     daily_days = [b.session for b in daily]
     ordered = _non_decreasing(daily_sessions) and _non_decreasing(daily_days)
@@ -550,7 +552,7 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
                               + ("" if minutes <= 1 else f"; pullback entry above the last completed {minutes}-minute bar high"),
                  "strike_basis": "CONFIGURED_FALLBACK_PERCENT_OF_SPOT",
                  **_horizon_fields(window, ctx.horizon), **bar_fill(filled, window)}
-        profile = _volume_profile(sessions_bars, sessions, session, ctx.params)   # T-876
+        profile = _volume_profile(sessions_bars, sessions, session, ctx.params, profiles)   # T-876
         if ctx.families & set(STAGED.values()):
             engine_bars = as_last_minute(bars, minutes)
             shifted = lambda c: as_last_minute(session_premium(c), minutes)
@@ -712,6 +714,7 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
     ctx_by_session = {c.session: c for c in contexts}
     sessions_bars = by_session(minutes_bars)
     sessions = sorted(sessions_bars)
+    profiles = SessionProfiles(sessions_bars, ctx.params, sessions)   # T-1753
     loaded: dict[str, list[Bar]] = {}
     current: dict = {"session": None}
     uncaptured: set[date] = set()
@@ -783,7 +786,7 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
         current["session"] = session   # a placeholder asked for from here on makes this session CONTRACT_NOT_CAPTURED
         base = {"iv_source": "MARKET", "regime": regime(session), "data_basis": "real Kite option 1-minute bars",
                 "catalogue_basis": basis[session], **_horizon_fields(window, ctx.horizon)}
-        profile = _volume_profile(sessions_bars, sessions, session, ctx.params)   # T-876
+        profile = _volume_profile(sessions_bars, sessions, session, ctx.params, profiles)   # T-876
         if ctx.families & set(STAGED.values()):
             for idea in _staged_ideas(ctx, underlying, prev, bars, contracts, option_bars, profile,
                                       market_bars=market_bars(ctx, "minute", session)):

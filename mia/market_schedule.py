@@ -1178,17 +1178,20 @@ def _current() -> Schedule:
 
 
 def load(path: Path | str | None = None, calendar_path: Path | str | None = None) -> Schedule:
-    """Parse the schedule (cached by file path + mtimes). Never raises: problems yield an UNVERIFIED schedule."""
+    """Parse the schedule (cached by file path + mtimes). Never raises: problems yield an UNVERIFIED schedule.
+
+    T-2286: a call with unchanged files only stats them; the schedule text is read only when the key (path, mtimes)
+    misses. It used to read the whole file on every call before the cache lookup: ~75k calls in the T-568 + T-267
+    passes, ~3.8 ms each from /mnt/d (286 of 404 s under cProfile). An edited schedule or calendar still applies on
+    the next call (its mtime changes the key)."""
     if _PINNED and path is None and calendar_path is None:
         return _PINNED[0]
     p = Path(path) if path else default_path()
+    cal = Path(calendar_path) if calendar_path else None
     try:
-        text = p.read_text(encoding="utf-8")
         mtime = p.stat().st_mtime_ns
     except OSError as exc:
-        return _calendar_only(f"session schedule unreadable: {type(exc).__name__}",
-                              Path(calendar_path) if calendar_path else None, str(p))
-    cal = Path(calendar_path) if calendar_path else None
+        return _calendar_only(f"session schedule unreadable: {type(exc).__name__}", cal, str(p))
     try:
         cal_m = (cal or p.parent / "market_calendar.json").stat().st_mtime_ns
     except OSError:
@@ -1196,6 +1199,10 @@ def load(path: Path | str | None = None, calendar_path: Path | str | None = None
     key = (str(p), mtime, str(cal), cal_m)
     hit = _CACHE.get(key)
     if hit is None:
+        try:
+            text = p.read_text(encoding="utf-8")
+        except OSError as exc:
+            return _calendar_only(f"session schedule unreadable: {type(exc).__name__}", cal, str(p))
         hit = parse_schedule(text, cal, str(p))
         _CACHE.clear()
         _CACHE[key] = hit

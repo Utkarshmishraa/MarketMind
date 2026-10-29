@@ -1,11 +1,12 @@
 import s from './MarketInsight.module.css';
 import { isNum } from './lib/format';
+import EmptyState from '@/components/ui/EmptyState';
 
 // Small SVG line chart with an optional right axis and a hover index shared between panels (the original price-vs-OI
 // and smart-OI views synchronised their crosshair across panes). Missing values break the line; nothing is filled in.
 export default function MultiLine({ times, series, hover, onHover, height = 170, label, fmtLeft = v => v.toFixed(1), fmtRight = v => v.toFixed(2) }) {
   const n = (times || []).length;
-  if (!n) return <div className={s.empty}>No points</div>;
+  if (!n) return <EmptyState state="waiting" what={label ? `points for ${label}` : 'chart points'} />;
   const W = 520, H = height, L = 48, R = 48, T = 10, B = 22, cw = W - L - R, ch = H - T - B;
   const bounds = axis => {
     const vals = series.filter(x => (x.axis || 'left') === axis).flatMap(x => x.values).filter(isNum);

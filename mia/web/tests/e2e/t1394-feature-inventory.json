@@ -336,11 +336,6 @@
    "page": "Desk",
    "desk": true,
    "path": "/orchestrator",
-   "steps": [
-    {
-     "click": "[data-testid=\"desk-list\"] [data-asset=\"option\"] section[data-lane=\"care\"] > button[aria-expanded=\"false\"]"
-    }
-   ],
    "items": [
     {
      "id": "DESK-01",
@@ -372,7 +367,7 @@
     },
     {
      "id": "DESK-57",
-     "sel": "[data-testid=\"react-desk\"] [data-kpi=\"waiting\"]"
+     "sel": "[data-testid=\"react-desk\"] [data-kpi=\"watch\"]"
     },
     {
      "id": "DESK-38",
@@ -384,7 +379,9 @@
     },
     {
      "id": "DESK-38e",
-     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"entry\"]"
+     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"entry\"]",
+     "absent": true,
+     "retired": "T-2111 / T-2112 (owner 28 Oct 2026, docs/reviews/2026-10-28-ui-rethink.md A1-A4; commit 001aaae2a): Waiting for entry price is gone, its rows are Watch only (DESK-38d)"
     },
     {
      "id": "DESK-58",
@@ -392,11 +389,13 @@
     },
     {
      "id": "DESK-38c",
-     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"care\"]"
+     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"care\"]",
+     "absent": true,
+     "retired": "T-2111 / T-2112 (owner 28 Oct 2026, docs/reviews/2026-10-28-ui-rethink.md A1-A4; commit 001aaae2a): the folded Take with care section is gone; a held card is Watch only with its blocking reason (DESK-38d)"
     },
     {
      "id": "DESK-38d",
-     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"care\"] [data-testid=\"desk-row\"]:has-text(\"BACKTEST SAYS THIS LOSES\")"
+     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"watch\"] [data-testid=\"desk-row\"] [data-testid=\"watch-only\"]:has-text(\"Backtest held it\")"
     },
     {
      "id": "DESK-40",

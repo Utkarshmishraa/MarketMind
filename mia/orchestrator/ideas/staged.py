@@ -40,8 +40,8 @@ INSTRUMENTS_PATH = Path(__file__).resolve().parents[2] / "config" / "instruments
 # T-364 (D-002): shown on index cards instead of a VWAP value; the VWAP condition is not applied to an index.
 INDEX_VWAP_NOTE = "VWAP: not available for the index (an index has no traded volume); VWAP condition not applied"
 STOCK_OPTION_CARRY_NOTICE = (
-    "Stock options are physically settled. Avoid carrying through E-4: NSE Clearing circular 109/2018 starts "
-    "delivery margins four trading days before expiry."
+    "Stock options are physically settled. Avoid carrying through E-4: NSE Clearing circular 009/2020 charges "
+    "delivery margin from four trading days before expiry."
 )
 # G7 (time-awareness audit #25): the staged rule's opening range and its session-high start were 09:45 / 09:20 literals;
 # they are now minutes after the day's CM_CAS open from the session schedule (identical on every regular session).
@@ -251,10 +251,10 @@ def expiry_eligible(contracts: list[Contract], side: str, session: date, params:
     Stock options (T-1592, was T-598's five): at least ``staged.stock_min_sessions_to_expiry`` trading sessions (3):
     the current month on E-4 and E-3, the next month from E-2. In the 21-23 Oct 2026 roll week the next-month
     contracts were thin while the current month traded about 23x the volume (docs/reviews/2026-10/
-    t1592-expiry-week-contract.md). NSE Clearing circular 109/2018 (4 Sep 2018,
-    https://nsearchives.nseindia.com/content/circulars/CMPT38807.pdf) starts delivery margins on potential ITM long
-    options four trading days before expiry, so a card inside that window says so (``stock_card_notices``). A missing
-    key fails (no code default).
+    t1592-expiry-week-contract.md). NSE Clearing circular 009/2020 (NCL/CMPT/43262, 17 Jan 2020,
+    https://nsearchives.nseindia.com/content/circulars/CMPT43262.pdf, retrieved 29 Oct 2026) levies delivery margins
+    from Expiry-4 EOD (10 %, rising to 70 % at E-1) on contracts settled by delivery, i.e. potential ITM long options,
+    so a card inside that window says so (``stock_card_notices``). A missing key fails (no code default).
     """
     minimum = expiry_floor(params, index)
     return session_eligible(contracts, side, session, minimum), minimum   # T-1610: the one floor helper (options.py)

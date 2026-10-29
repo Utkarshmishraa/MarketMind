@@ -20,25 +20,13 @@ from replay_lab.kite_session import KiteSessionInvalid, exit_session_invalid, ra
 from replay_lab.tools.catalogue import option_underlyings
 from replay_lab.tools.fetch_universe import IST
 from market_contracts.market_data_client import historical, instruments
+from market_contracts.minute_universe import SECTOR_INDICES  # T-2262: the one universe (minute_history_symbols)
 
 OUT = Path(__file__).resolve().parents[1] / "data" / "minute_history"
 CHUNK_DAYS = 55  # Kite serves at most 60 days of 1-minute candles per request
 ATTEMPTS = 4                 # DF-3: per chunk; 429, 5xx and network errors back off exponentially
 BACKOFF_S = 2.0
 RETRYABLE = {429, 500, 502, 503, 504}
-SECTOR_INDICES = ["NIFTY 50", "NIFTY BANK", "NIFTY AUTO", "NIFTY FIN SERVICE", "NIFTY FMCG", "NIFTY IT",
-                  "NIFTY MEDIA", "NIFTY METAL", "NIFTY PHARMA", "NIFTY PSU BANK", "NIFTY PVT BANK", "NIFTY REALTY",
-                  "NIFTY ENERGY", "NIFTY INFRA", "NIFTY COMMODITIES", "NIFTY CONSUMPTION", "NIFTY HEALTHCARE",
-                  "NIFTY OIL AND GAS", "NIFTY CONSR DURBL", "NIFTY CHEMICALS", "NIFTY CAPITAL MKT", "NIFTY IND DEFENCE"]
-
-
-def minute_history_symbols() -> dict[str, str]:
-    """The one universe the minute_history job archives: file stem -> kind (F&O stocks + sector indices).
-    Readiness (orchestrator.batch_health) counts exactly these, so a renamed or delisted symbol's old file stays as
-    history without failing the previous-session check (T-1960)."""
-    stems = {s.replace(" ", "_"): "STOCK" for s in option_underlyings()}
-    stems.update({s.replace(" ", "_"): "INDEX" for s in SECTOR_INDICES})
-    return stems
 
 
 async def fetch(client, settings, headers, limiter, token: int, interval: str, start: datetime, end: datetime,

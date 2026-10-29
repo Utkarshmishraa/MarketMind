@@ -94,9 +94,9 @@ options:                      # D-001: carry is allowed; cards show overnight/we
   # Expiry exit (T-1610, replaces exit_days_before_expiry 7 calendar days, which closed a current-month idea at its next
   # bar): in the expiry week (E-4 on) an idea is not carried; it exits at that session's F&O close (FO.close, the last
   # 5-minute bar ending by it), because a carried ITM long pays delivery margin from E-4 and 25 % of contract value on
-  # E-1 (NSE Clearing circular 109/2018; Zerodha physical-settlement policy, retrieved 24 Oct 2026). An E-5 idea may be
-  # carried one night and exits at the E-4 close. A market rule, not a setting: options.same_day_exit_due /
-  # EXPIRY_WEEK_SESSIONS (the staged cards' expiry-week window). The card says so (options.expiry_week_notice).
+  # E-1 (NSE Clearing circular 009/2020, NCL/CMPT/43262; Zerodha physical-settlement policy; both retrieved 29 Oct
+  # 2026). An E-5 idea may be carried one night and exits at the E-4 close. A market rule, not a setting:
+  # options.same_day_exit_due / EXPIRY_WEEK_SESSIONS (the staged cards' expiry-week window). The card says so (options.expiry_week_notice).
 
 ranking:
   top_n: 6                   # display shortlist only; notification budgets below are unchanged

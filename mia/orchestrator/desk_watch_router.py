@@ -56,6 +56,26 @@ class _History:
                 self.contexts[str(ctx["as_of"])] = ctx
 
 
+_NIFTY_CONTRACTS: tuple | None = None   # (rows list, its length, the NIFTY contracts built from it)
+
+
+def _nifty_contracts(rows: list[dict] | None) -> list:
+    """T-1974 (live 29 Oct in session: watch p95 2.4-2.9 s while its own steps answer in 13-23 ms alone): every watch read
+    with a side shown built a Contract for every NFO row of the day's catalogue (~85,000 rows, ~0.1 s on this PC, more on
+    the 2-CPU container) on the event loop, to keep the ~400 NIFTY ones, so every read in flight waited behind it. The
+    catalogue list is replaced (a new list) when it reloads, so the contracts are built once per list, as
+    contract_validity._listed keeps its index: the same contracts, in the same order, from the same rows."""
+    global _NIFTY_CONTRACTS
+    if rows is None:
+        return []
+    cached = _NIFTY_CONTRACTS
+    if cached is not None and cached[0] is rows and cached[1] == len(rows):
+        return cached[2]
+    contracts = _contracts_from(rows).get("NIFTY", [])
+    _NIFTY_CONTRACTS = (rows, len(rows), contracts)
+    return contracts
+
+
 def _contracts_from(rows: list[dict] | None):
     from orchestrator.ideas.options import Contract
     out = defaultdict(list)
@@ -188,7 +208,7 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
         wm = getattr(ideas_service, "watch_market", None)
         if wm is not None and hasattr(wm, "snapshot"):
             rows, loaded_at = wm.snapshot()
-        contracts = _contracts_from(rows).get("NIFTY", [])
+        contracts = _nifty_contracts(rows)
         if not contracts:
             return {**base, "reason": "today's Kite instrument list is not loaded in the Orchestrator: no contract "
                                       "is named (not verified)"}

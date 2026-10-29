@@ -30,7 +30,7 @@ function Block({res, label}) {
     <div data-testid="ai-block">
       {label ? <p className={styles.state}>{label}</p> : null}
       {!res || res.status === 'queued' ? <p className={styles.state}>AI explanation queued (one request at a time; held during a critical alert).</p>
-        : res.status === 'loading' ? <p className={styles.state}>Asking the AI assistant…</p>
+        : res.status === 'loading' ? <p className={styles.state}>{res.pending ? 'The AI is writing this explanation; it appears here when ready.' : 'Asking the AI assistant…'}</p>
           : res.status === 'unavailable' ? <p className={styles.note}>AI assistant unavailable: {res.reason}</p>
             : res.status === 'withheld' ? <p className={styles.note}>{res.reason}</p>
               : <div className={styles.ai}><AiLabel provider={String(res.provider || 'AIAD').replace(/^.*?\bvia\b/i, 'via')} /> <AiText text={res.text} />

@@ -6,7 +6,7 @@ import {ageLabel, istClock, istDate, istDateKey, istStamp, timestampAge} from '@
 // arithmetic on those numbers, each labelled with its basis. A missing input is UNAVAILABLE or UNKNOWN, never 0.
 // Decision support only: nothing here places, modifies or cancels an order.
 import {
-  DASH, IN, aggregatePnlContract, displayNameOf, fmtInt, fmtPrice, fmtRMultiple, fmtRupees, isNum, kiteSymbol,
+  DASH, IN, aggregatePnlContract, displayNameOf, fmtInt, fmtPrice, fmtRMultiple, fmtRupees, isNum, kiteDisplayName, kiteSymbol,
 } from '@/lib/personal-trades';
 import {positionPriceStatus} from './live-prices';
 import {plainText} from './plain-basis';
@@ -835,20 +835,24 @@ export function kiteBreakdown(reconcile, positionsBody) {
     const open = row.legs.filter(leg => leg.state === 'Open');
     const bought = row.kite?.bought;
     const sold = row.kite?.sold;
+    const carried = isNum(row.kite?.overnight) && row.kite.overnight !== 0;
+    const quantityBasis = carried
+      ? `${fmtInt(row.kite.overnight)} units carried from an earlier session${bought ? `; also bought ${fmtInt(bought)} today` : ''}`
+      : `all ${bought ?? 'reported'} units bought today`;
     const explanation = [row.kite
-      ? `Kite averages all ${bought ?? 'reported'} units bought today${sold ? `; includes ${sold} sold today` : ''}.`
+      ? `Kite averages ${quantityBasis}${sold ? `; includes ${fmtInt(sold)} sold today` : ''}.`
       : 'Kite did not return this contract.',
       open.length ? `MIA shows ${open.length} open FIFO leg${open.length === 1 ? '' : 's'}${open.map(leg => leg.avg === null ? '' : ` at ${fmtPrice(leg.avg)}`).join('')}, after earlier lots were sold.` : 'MIA shows the closed FIFO legs separately.',
       'Day P&L adds closed legs and open lots at the same live prices, before charges.',
       row.kite?.repriced ? 'Kite P&L is re-priced from its lagging position quote to MIA’s live price.' : '',
       !row.legs.length ? 'MIA leg details have not been returned; see the unallocated total below.' : '',
       known.length !== row.legs.length ? 'Some leg inputs are missing; their P&L cannot be assigned.' : ''].filter(Boolean).join(' ');
-    return {...row, kitePnl, miaPnl, difference: cleanDifference(miaPnl - kitePnl), explanation};
+    return {...row, name: kiteDisplayName({tradingsymbol: row.symbol}), kitePnl, miaPnl, difference: cleanDifference(miaPnl - kitePnl), explanation};
   });
   const kiteTotal = num(reconcile?.kiteTotal), miaTotal = num(reconcile?.miaTotal);
   const kiteGap = kiteTotal === null ? 0 : kiteTotal - rows.reduce((sum, row) => sum + row.kitePnl, 0);
   const miaGap = miaTotal === null ? 0 : miaTotal - rows.reduce((sum, row) => sum + row.miaPnl, 0);
-  if (Math.abs(kiteGap) > 0.000001 || Math.abs(miaGap) > 0.000001) rows.push({symbol: 'Unallocated day P&L', kite: null, legs: [],
+  if (Math.abs(kiteGap) > 0.000001 || Math.abs(miaGap) > 0.000001) rows.push({symbol: 'Unallocated day P&L', name: 'Unallocated day P&L', kite: null, legs: [],
     kitePnl: kiteGap, miaPnl: miaGap, difference: miaGap - kiteGap,
     explanation: 'The day total includes amounts not assignable to the returned contract legs. This is an explicit remainder, not an inferred trade; Sync now to refresh the details.'});
   return {rows, kiteTotal, miaTotal, difference: kiteTotal === null || miaTotal === null ? null : cleanDifference(miaTotal - kiteTotal),

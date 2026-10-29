@@ -340,7 +340,9 @@ pysuite() {   # id label dir target nprefix prefix... args...   (a pytest suite,
 }
 
 # --- web clients (T-209, T-618), in web/: vitest, the production build, client e2e (T-1225: no AIAD web app)
-CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/web/node_modules}"
+# T-2290: no default folder: nm_for (scripts/nm-cache.sh) gives the cached `npm ci` of the commit's lock; CLIENT_NM
+# is only an override that nm_for checks against the lock first.
+CLIENT_NM="${CLIENT_NM:-}"
 link_modules() {   # per-entry links: tools write caches (node_modules/.vite) into the work copy, not the deploy
   # 9 Oct 2026: `ln -s` onto an existing directory link writes INSIDE the deploy's node_modules (it left
   # @types/@types self-links that broke `next build`); -n never follows an existing link, and existing entries are skipped.
@@ -362,7 +364,7 @@ WEB_C="$WEB/mia/web"
 # T-659: a commit whose package-lock differs from the deployed one gets its own cached `npm ci` (scripts/nm-cache.sh).
 if [ -f "$WEB/scripts/nm-cache.sh" ]; then
   . "$WEB/scripts/nm-cache.sh"
-  CLIENT_NM="$(nm_for "$WEB_C" "$CLIENT_NM")"; CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/web/node_modules}"
+  CLIENT_NM="$(nm_for "$WEB_C" "$CLIENT_NM")"
 fi
 web_deps=""
 if [ -x "$CLIENT_NM/.bin/vitest" ]; then

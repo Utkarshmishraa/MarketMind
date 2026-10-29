@@ -78,8 +78,9 @@ TESTS = {
 }
 
 
-def test_a_hotfix_of_a_backtest_input_warns_and_still_plans():
-    """T-1358: a hotfix that changes a backtest fingerprint file is planned as usual and carries one warning."""
+def test_an_off_market_hotfix_of_a_backtest_input_plans_with_a_rebuild_note():
+    """T-1358 / T-2269: off-market, a hotfix that changes a backtest fingerprint file is planned as usual and carries
+    one note (the refusal inside the change freeze: tests/ops/test_t2269_backtest_freeze.py)."""
     files = {f"mia/{k}": v for k, v in TESTS.items()}
     files[hp.GATE_STORE] = (ROOT / hp.GATE_STORE).read_text(encoding="utf-8")
     files["mia/orchestrator/tests/test_lifecycle.py"] = "from orchestrator.ideas import lifecycle\n"
@@ -87,7 +88,7 @@ def test_a_hotfix_of_a_backtest_input_warns_and_still_plans():
     ls = lambda pre, suf: sorted(f for f in files if f.startswith(pre) and f.endswith(suf))   # noqa: E731
     inputs = hp.backtest_inputs(read)
     assert "mia/orchestrator/ideas/lifecycle.py" in inputs and "mia/orchestrator/ideas/policy.py" not in inputs
-    res = hp.plan("decisions", ["mia/orchestrator/ideas/lifecycle.py"], read, ls, "")
+    res = hp.plan("decisions", ["mia/orchestrator/ideas/lifecycle.py"], read, ls, "", held=False)
     assert "refused" not in res
     assert len(res["warn"]) == 1 and "mia/orchestrator/ideas/lifecycle.py" in res["warn"][0]
     assert hp.plan("decisions", ["mia/orchestrator/risk_gate.py"], read, ls, "")["warn"] == []
@@ -229,3 +230,10 @@ def test_t1253_hotfix_parts_are_balanced_and_keep_every_file(tmp_path):
     parts = [(tmp_path / f"p.{k}").read_text(encoding="utf-8").split() for k in (1, 2)]
     assert sorted(parts[0] + parts[1]) == sorted(files) and not (tmp_path / "p.expected").exists()
     assert files[0] in parts[0] and files[2] in parts[1] and files[4] in parts[1]   # 50 | 40 + 30, not 50+40+30 | ~1
+
+
+def test_a_node_test_the_change_deleted_is_not_selected():
+    # 29 Oct night gate: T-1935 deleted mia/tests/test_desk_review_closed_tracker.js and the gate tried to run it
+    present = {"mia/tests/test_t389_review.js": "require('../web/lib/desk-logic/desk-review.js')"}
+    chosen, _ = hp.select_node(["mia/tests/test_desk_review_closed_tracker.js", "mia/tests/test_t389_review.js"], present)
+    assert chosen == ["mia/tests/test_t389_review.js"]

@@ -2,7 +2,7 @@
 // requests with the last good run. Old smoke: 5xx and net::ERR_FAILED were console warnings only, so a deploy with a
 // broken API passed (a mocked /monitor?view=alerts answering 503 every time gave [PASS]).
 // The end-to-end cases run the real smoke script (Playwright) against a fake app on a local port. Run in WSL:
-//   NODE_PATH=/opt/marketmind/mia/web/node_modules node --test tests/e2e/post-deploy-smoke*.test.cjs
+//   node --test tests/e2e/post-deploy-smoke*.test.cjs   (node_modules: nm_for, or NODE_PATH from the gate)
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const fs = require('node:fs');
@@ -12,6 +12,9 @@ const http = require('node:http');
 const {execFile} = require('node:child_process');
 const ROOT = path.join(__dirname, '..', '..');
 const SMOKE = path.join(ROOT, 'scripts', 'post-deploy-smoke.cjs');
+// T-2290: Playwright from the install matching mia/web/package-lock.json (scripts/nm-cache.sh nm_for), never a shared folder
+const NODE_MODULES = process.env.NODE_PATH || require('node:child_process').execFileSync('bash',
+  ['-c', '. "$0/scripts/nm-cache.sh" && nm_for "$0/mia/web"', ROOT], {encoding: 'utf8'}).trim();
 const smoke = require(SMOKE);
 
 // --- the page check without a browser --------------------------------------------------------------------------
@@ -124,7 +127,7 @@ function fakeApp(monitor) {
 }
 
 function runSmoke(base, out, extra = [], pages = '/dashboard') {
-  const env = {...process.env, NODE_PATH: process.env.NODE_PATH || '/opt/marketmind/mia/web/node_modules'};
+  const env = {...process.env, NODE_PATH: NODE_MODULES};
   return new Promise(resolve => {
     execFile(process.execPath, [SMOKE, '--base', base, '--pages', pages, '--stamp', 'none', '--out', out, ...extra], {env, timeout: 90000},
       (err, stdout, stderr) => resolve({code: err ? err.code : 0, stdout: stdout + stderr}));
@@ -195,7 +198,10 @@ test('each page is held to its own budget from the one config (defaults overridd
   const desk = smoke.pageBudget('/orchestrator');
   assert.equal(desk.name, 'desk');
   assert.equal(desk.transferKB, BUDGET.pages.desk.transferKB);
-  assert.equal(desk.jsKB, null);
+  assert.equal(desk.jsKB, BUDGET.pages.desk.jsKB);   // T-2102: the Desk's JS and data are budgeted (were null)
+  assert.equal(typeof desk.jsKB, 'number');
+  assert.equal(desk.dataKB, BUDGET.pages.desk.dataKB);
+  assert.equal(desk.cssKB, BUDGET.defaults.cssKB);
   assert.equal(desk.kpiReadyMs, BUDGET.defaults.kpiReadyMs);
   assert.equal(smoke.pageBudget('/dashboard').name, 'dashboard');
   assert.deepEqual({...smoke.pageBudget('/portfolio'), name: undefined}, {...BUDGET.defaults, name: undefined});
@@ -204,22 +210,29 @@ test('each page is held to its own budget from the one config (defaults overridd
 
 test('the report names every figure over its budget with both numbers and skips unbudgeted or unmeasured ones', () => {
   const perf = {firstContentMs: 2609, lcpMs: 900, cls: 0.2, transferKB: 700, jsKB: 500, cssKB: null, dataKB: 10, domNodes: 100};
-  const {checks, warnings} = smoke.budgetReport(perf, smoke.pageBudget('/orchestrator'));
+  const desk = smoke.pageBudget('/orchestrator');
+  const {checks, warnings} = smoke.budgetReport(perf, {...desk, domNodes: null});
   assert.deepEqual(warnings, [
     `first content 2609 ms over budget ${BUDGET.defaults.kpiReadyMs} ms`,
     `CLS 0.2 over budget ${BUDGET.defaults.cls}`,
     `transfer 700 KB over budget ${BUDGET.pages.desk.transferKB} KB`,
+    `JS 500 KB over budget ${BUDGET.pages.desk.jsKB} KB`,   // T-2102: was skipped (the Desk's JS was null)
   ]);
-  assert.equal(checks.find(c => c.metric === 'jsKB'), undefined);   // the Desk's JS is not budgeted
+  assert.equal(checks.find(c => c.metric === 'domNodes'), undefined);   // a figure not budgeted is skipped
   assert.equal(checks.find(c => c.metric === 'cssKB'), undefined);  // not measured
   assert.deepEqual(checks.find(c => c.metric === 'lcpMs'), {metric: 'lcpMs', value: 900, budget: BUDGET.defaults.lcpMs, over: false});
 });
 
 test('a page with a frame: bytes, shift and DOM nodes add up; load time and LCP come from the top frame', () => {
-  const top = {loadMs: 400, lcpMs: 500, cls: 0.01, transferB: 2048, jsB: 1024, cssB: 0, dataB: 512, domNodes: 100};
-  const frame = {loadMs: 900, lcpMs: 950, cls: 0.02, transferB: 1024, jsB: 1024, cssB: 1024, dataB: 512, domNodes: 50};
+  const top = {loadMs: 400, lcpMs: 500, cls: 0.01, transferB: 2048, jsB: 1024, cssB: 0, dataB: 512, domNodes: 100,
+    largest: [{path: '/a.js', kind: 'js', B: 1024}], shifts: [{value: 0.01, atMs: 40, nodes: ['div']}]};
+  const frame = {loadMs: 900, lcpMs: 950, cls: 0.02, transferB: 1024, jsB: 1024, cssB: 1024, dataB: 512, domNodes: 50,
+    largest: [{path: '/b.css', kind: 'css', B: 1536}], shifts: [{value: 0.02, atMs: 90, nodes: ['section']}]};
   assert.deepEqual(smoke.mergeFrames([top, frame], 300),
-    {firstContentMs: 300, loadMs: 400, lcpMs: 500, cls: 0.03, transferKB: 3, jsKB: 2, cssKB: 1, dataKB: 1, domNodes: 150});
+    {firstContentMs: 300, loadMs: 400, lcpMs: 500, cls: 0.03, transferKB: 3, jsKB: 2, cssKB: 1, dataKB: 1, domNodes: 150,
+      // T-2102: the largest files and shifts over every frame, largest first (the frame index names where it moved)
+      largest: [{path: '/b.css', kind: 'css', KB: 1.5}, {path: '/a.js', kind: 'js', KB: 1}],
+      shifts: [{value: 0.02, atMs: 90, nodes: ['section'], frame: 1}, {value: 0.01, atMs: 40, nodes: ['div'], frame: 0}]});
 });
 
 test('smoke: every page records its read-only speed figures against its budget, over budget = a warning', async () => {

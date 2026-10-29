@@ -218,14 +218,17 @@ def main(argv: list[str] | None = None) -> int:
                 writer.finish("STOPPED")
             os.killpg(os.getpgrp(), signal.SIGTERM)   # this rebuild and its worker processes only
         threading.Timer(stop_at, _stop).start()
-    from replay_lab.backtest import cli
+    from replay_lab.backtest import cli, run_wait
     print("rebuilding the backtest gate cache for the new version (replay_lab.backtest.cli run --gate)")
+    # live 29 Oct: when another run holds the run lock (the deploy's rebuild while this after-close job runs, or the
+    # reverse), wait for it within the chain's budget and exit 0 when it left the cache CURRENT (run_wait.run)
+    budget = run_wait.budget_seconds()
     if writer is None:
-        return cli.main(run_args)
+        return run_wait.run(run_args, None, budget, main=cli.main)
     original, sys.stdout = sys.stdout, writer
     code = 1
     try:
-        code = cli.main(run_args)
+        code = run_wait.run(run_args, None, budget, root=root, main=cli.main)
     finally:
         sys.stdout = original
         writer.finish("FINISHED" if code == 0 else "FAILED")

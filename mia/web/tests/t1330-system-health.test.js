@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {decisionsDownNotice, systemHealthLine, systemPillText} from '../components/shell/system-health';
+import {afterCloseChainView} from '../components/system/model';
 
 // T-2132: decisions holds the alert service, so its own outage raised nothing (old code: no such line at all)
 describe('the decisions-down line from the web front door', () => {
@@ -34,5 +35,25 @@ describe('one server verdict for System and the footer', () => {
   it('the panel pill keeps one short form per verdict (fixed width, never a bare word that grows)', () => {
     expect(['System …', 'System OK', 'System DEGRADED', 'System FAULT', 'System UNAVAILABLE', 'System STALE'].map(systemPillText))
       .toEqual(['…', 'OK', '!', '✕', '—', '!']);
+  });
+});
+
+describe('T-2072 after-close chain summary', () => {
+  it('maps every job result, the chain end time, and the server close line', () => {
+    const view = afterCloseChainView({
+      jobs: [{job: 'history_archive', status: 'SUCCESS', finished_at: '2026-10-29T12:05:00Z'}],
+      finished_at: '2026-10-29T12:05:00Z',
+      close_line: 'Machine can close at ~17:35 IST: the chain has ended.',
+    });
+    expect(view.available).toBe(true);
+    expect(view.jobs).toHaveLength(1);
+    expect(view.jobs[0]).toMatchObject({name: 'history archive', tone: 'ok'});
+    expect(view.jobs[0].ran).toContain('Last run');
+    expect(view.finished).toContain('29 Oct 2026, 17:35 IST');
+    expect(view.closeLine).toBe('Machine can close at ~17:35 IST: the chain has ended.');
+  });
+
+  it('says not run yet when the chain summary is missing', () => {
+    expect(afterCloseChainView(null)).toEqual({available: false, jobs: [], finished: null, closeLine: null});
   });
 });

@@ -14,10 +14,14 @@ This module is the rule book, pure functions over the changed paths and the expo
   service's contract tests (the timing-marked files, T-1709, run one per process afterwards). Web: the vitest
   files that reach a changed file through the import graph (all of them when none does; T-2123: no Playwright in the
   release path). Always: the ops guards (tests/ops/*guard*.py, this lane's own tests, changed tests/ops files).
+* backtest_check() (T-2269): a change to a backtest fingerprint file (gate_store.py's own lists) is refused inside the
+  change freeze (every Desk verdict would be a version mismatch until the night rebuild); off-market it is a note.
 * impact() (T-2123): the same selection for every area, the default of every release (scripts/impact-gate.sh).
 
   python3 scripts/hotfix_plan.py plan --root <exported tree> --service <svc> --changed <file> [--diff <file>]
-      prints the plan as TAB-separated lines (KEY<TAB>item item ...); exit 0, or 3 with REFUSED lines.
+      [--off-market]  prints the plan as TAB-separated lines (KEY<TAB>item item ...); exit 0, or 3 with REFUSED lines.
+  python3 scripts/hotfix_plan.py backtest --repo <repo> --base <last good sha> --sha <sha> [--off-market]
+      T-2269 (scripts/mm.ps1 deploy): REFUSED / NOTE lines for a backtest fingerprint change; exit 0, 3 refused.
 Standard library only.
 """
 from __future__ import annotations
@@ -180,7 +184,8 @@ def select_node(changed: list[str], node_tests: dict[str, str]) -> tuple[list[st
     uncovered: list[str] = []
     for f in changed:
         if f.startswith("mia/tests/") and f.endswith(".js"):
-            chosen.add(f)
+            if f in node_tests:   # a node test this change deleted is not run (29 Oct: the gate ran a deleted file)
+                chosen.add(f)
         elif f.startswith(DESK_LOGIC) and f.endswith(".js"):
             stem = PurePosixPath(f).stem
             hits = {t for t, txt in node_tests.items() if re.search(rf"\b{re.escape(stem)}(\.js)?\b", txt)}
@@ -288,37 +293,51 @@ GATE_STORE = "mia/replay_lab/backtest/gate_store.py"
 
 
 def backtest_inputs(read) -> set[str]:
-    """T-1358: the repo paths of the backtest fingerprint (gate_store IMPLEMENTATION_FILES, relative to mia/), read from
-    the exported tree's own gate_store.py with ast (standard library only). Empty when the file cannot be parsed."""
+    """T-1358: the repo paths of the backtest fingerprint, read from the tree's own gate_store.py with ast (standard
+    library only): IMPLEMENTATION_FILES (relative to mia/) and, T-2269, VERSIONED_CONFIG (mia/config/). The one place
+    the list is read; never copied. Empty when the file cannot be parsed."""
     try:
         tree = ast.parse(read(GATE_STORE))
     except SyntaxError:
         return set()
+    out: set[str] = set()
     for node in tree.body:
-        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "IMPLEMENTATION_FILES" for t in node.targets):
+        name = next((t.id for t in getattr(node, "targets", []) if isinstance(t, ast.Name)), "")
+        if name in ("IMPLEMENTATION_FILES", "VERSIONED_CONFIG"):
             try:
-                return {f"mia/{name}" for name in ast.literal_eval(node.value)}
+                out |= {f"mia/{n}" if name == "IMPLEMENTATION_FILES" else f"mia/config/{n}" for n in ast.literal_eval(node.value)}
             except ValueError:
                 return set()
-    return set()
+    return out
 
 
-def backtest_warnings(changed: list[str], read) -> list[str]:
-    """T-1358 (live 23 Oct: in-session hotfixes left every gate verdict CONFIG_VERSION_MISMATCH until the night): a
-    hotfix that changes a backtest input gives the code a new backtest version, so until the after-close rebuild
-    (batches.yaml backtest_stale_rebuild) the gate verdicts carry no figure and negatives are held on the older run.
-    A warning only (owner 22 Oct: gates warn, the owner decides); it never refuses the hotfix."""
+REBUILD_NOTE = ("the deploy starts the same-day rebuild when decisions or jobs restarts (python -m "
+                "replay_lab.backtest.stale_check --rebuild in the jobs service, deploy/docker/Run-Docker.ps1); otherwise "
+                "the after-close chain's backtest_stale_rebuild rebuilds it")
+
+
+def backtest_check(changed: list[str], read, held: bool) -> tuple[list[str], list[str]]:
+    """T-2269 (29 Oct: in-session hotfixes changed fingerprinted files, so 112/112 Desk verdicts were a version mismatch
+    until the night rebuild): (refusals, notes) for a change that touches a backtest fingerprint file. ``held`` = inside
+    the change freeze on a trading day (scripts/market_hours_guard.py): refused, naming the files. Off-market: a note
+    that the backtest is rebuilt. No override (none exists in the lane)."""
     hit = sorted(set(changed) & backtest_inputs(read))
     if not hit:
-        return []
-    return [f"changes the backtest version ({', '.join(hit)}): until the rebuild after today's close every gate "
-            "verdict has no backtest figure (CONFIG_VERSION_MISMATCH; negatives stay held on the older run)"]
+        return [], []
+    files = ", ".join(hit)
+    if held:
+        return [f"{files}: in the backtest fingerprint (mia/replay_lab/backtest/gate_store.py); changing it in session "
+                "makes every backtest result stale (every Desk verdict a version mismatch, no backtest figure) until the "
+                "night rebuild"], []
+    return [], [f"changes the backtest fingerprint ({files}): {REBUILD_NOTE}"]
 
 
-def plan(service: str, changed: list[str], read, listdir, diff: str = "") -> dict:
+def plan(service: str, changed: list[str], read, listdir, diff: str = "", held: bool = True) -> dict:
     """The whole decision. ``read(path)`` -> text of a repo-relative file (or ''); ``listdir(prefix, suffixes)`` ->
-    repo-relative files under prefix. Returns {'refused': [...]} or the checks."""
-    refused = refusals(service, changed, diff)
+    repo-relative files under prefix; ``held`` = inside the change freeze (default: held, fail closed). Returns
+    {'refused': [...]} or the checks."""
+    bt_refused, bt_notes = backtest_check(changed, read, held)
+    refused = refusals(service, changed, diff) + bt_refused
     if refused:
         return {"refused": refused}
     out: dict = {"service": service, "pytest": [], "pytest_timing": [], "run_dir": "", "node": [], "jscheck": [],
@@ -352,7 +371,7 @@ def plan(service: str, changed: list[str], read, listdir, diff: str = "") -> dic
         return {"refused": [f"{u}: no test reaches this file; a hotfix ships with a test that covers it"
                             for u in uncovered]}
     out["ops"] = ops_guards(changed, listdir("tests/ops/", (".py",)))
-    out["warn"] = backtest_warnings(changed, read)
+    out["warn"] = bt_notes
     return out
 
 
@@ -533,7 +552,8 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
             web_changed.append(f)
             continue
         if f.startswith("mia/tests/") and f.endswith(".js"):
-            node.add(f)
+            if f in node_tests:   # a node test the change deleted is not run (29 Oct gate)
+                node.add(f)
             continue
         if f.startswith(PS_TESTS) and name.startswith("Test-") and f.endswith(".ps1"):
             ps.add(f)
@@ -638,18 +658,26 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--service", required=True)
     p.add_argument("--changed", required=True, help="file with one changed repo-relative path per line")
     p.add_argument("--diff", help="file with the unified diff base..sha")
+    p.add_argument("--off-market", action="store_true", help="T-2269: outside the change freeze (default: held)")
+    b = sub.add_parser("backtest", help="T-2269: does base..sha touch the backtest fingerprint (scripts/mm.ps1 deploy)")
+    b.add_argument("--repo", required=True)
+    b.add_argument("--base", required=True, help="the last good deployed SHA (local-data/deploy-smoke/last-good.txt)")
+    b.add_argument("--sha", required=True)
+    b.add_argument("--off-market", action="store_true", help="outside the change freeze (default: held)")
     q = sub.add_parser("impact", help="T-2123: the change-impact gate's plan (every area)")
     q.add_argument("--root", required=True, help="the exported tree of the commit")
     q.add_argument("--changed", required=True, help="file with one changed repo-relative path per line")
     q.add_argument("--diff", help="file with the unified diff base..sha")
     a = ap.parse_args(argv)
-    root = Path(a.root)
+    root = Path(getattr(a, "root", None) or ".")
     if a.cmd == "impact":
         return main_impact(root, a)
+    if a.cmd == "backtest":
+        return main_backtest(a)
     changed = [ln.strip() for ln in Path(a.changed).read_text(encoding="utf-8").splitlines() if ln.strip()]
     diff = Path(a.diff).read_text(encoding="utf-8", errors="replace") if a.diff else ""
     read, listdir = _fs(root)
-    result = plan(a.service, changed, read, listdir, diff)
+    result = plan(a.service, changed, read, listdir, diff, held=not a.off_market)
     if "refused" in result:
         for r in result["refused"]:
             print(f"REFUSED\t{r}")
@@ -662,6 +690,27 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{key.upper()}\t{' '.join(result[key])}")
     print(f"VITEST\t{'ALL' if result['vitest_all'] else ' '.join(result['vitest'])}")
     return 0
+
+
+def main_backtest(a) -> int:
+    """T-2269: the deploy's question, on the same diff as the hotfix lane (last good deploy .. sha) and the commit's own
+    gate_store.py. Prints REFUSED / NOTE lines; exit 3 refused, 0 otherwise, 2 git failed."""
+    import subprocess
+    git = lambda *args: subprocess.run(["git", "-C", a.repo, *args], capture_output=True, text=True,  # noqa: E731
+                                       encoding="utf-8", errors="replace")
+    diff, store = git("diff", "--name-only", a.base, a.sha), git("show", f"{a.sha}:{GATE_STORE}")
+    if diff.returncode or store.returncode:
+        print(f"ERROR\tgit: {(diff.stderr or store.stderr).strip()}")
+        return 2
+    changed = [ln.strip() for ln in diff.stdout.splitlines() if ln.strip()]
+    refused, notes = backtest_check(changed, lambda rel: store.stdout if rel == GATE_STORE else "", not a.off_market)
+    for r in refused:
+        print(f"REFUSED\t{r}")
+    for n in notes:
+        print(f"NOTE\t{n}")
+    if not refused and not notes:
+        print("NOTE\tno backtest fingerprint file changed since the last good deploy")
+    return 3 if refused else 0
 
 
 def main_impact(root: Path, a) -> int:

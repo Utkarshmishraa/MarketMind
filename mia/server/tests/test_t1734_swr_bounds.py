@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import threading
 
-from src.core.swr import SWRCache
+from src.core.swr import SWRCache, SafeReason
+from src.services.news_reader import _NoPage
 
 
 class Clock:
@@ -64,3 +65,47 @@ def test_concurrent_cold_callers_still_share_one_load_with_counted_key_locks():
     for t in threads:
         t.join(5)
     assert out == [1, 1, 1, 1] and calls == ["k"] and cache._key_locks == {}
+
+
+def test_refresh_logs_only_a_declared_safe_reason(caplog):
+    cache = SWRCache("t-safe-reason", lambda key: None, fresh_seconds=10, stale_seconds=60)
+    cache._load = lambda key: (_ for _ in ()).throw(_NoPage("remote text must not enter logs"))
+
+    cache._refresh("k")
+
+    assert "error=AIAD news page unavailable" in caplog.text
+    assert "remote text must not enter logs" not in caplog.text
+
+
+def test_refresh_never_formats_an_arbitrary_exception(caplog):
+    class PrivateFailure(Exception):
+        def __str__(self):
+            raise AssertionError("arbitrary exception text must not be formatted")
+
+    cache = SWRCache("t-unsafe-reason", lambda key: None, fresh_seconds=10, stale_seconds=60)
+    cache._load = lambda key: (_ for _ in ()).throw(PrivateFailure())
+
+    cache._refresh("k")
+
+    assert "error=PrivateFailure" in caplog.text
+
+
+def test_refresh_logs_safe_reason_declared_by_exception_type(caplog):
+    class AIADUnavailable(SafeReason):
+        safe_reason = "AIAD down"
+
+    cache = SWRCache("t-explicit-reason", lambda key: None, fresh_seconds=10, stale_seconds=60)
+    cache._load = lambda key: (_ for _ in ()).throw(AIADUnavailable())
+
+    cache._refresh("k")
+
+    assert "error=AIAD down" in caplog.text
+
+
+def test_refresh_falls_back_to_exception_class_when_safe_reason_is_not_declared(caplog):
+    cache = SWRCache("t-empty-reason", lambda key: None, fresh_seconds=10, stale_seconds=60)
+    cache._load = lambda key: (_ for _ in ()).throw(SafeReason())
+
+    cache._refresh("k")
+
+    assert "error=SafeReason" in caplog.text

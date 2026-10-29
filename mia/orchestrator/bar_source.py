@@ -192,7 +192,8 @@ def parse_engine_bars(payload) -> tuple[list[Candle], datetime | None, datetime]
 
 # ----------------------------------------------------------------------------- measurement mode (old vs new)
 
-def _price_diff(a: Candle, b: Candle) -> float:
+def price_diff(a: Candle, b: Candle) -> float:
+    """The largest absolute open/high/low/close difference of two bars (the one bar comparison, T-1176 / T-2204)."""
     return max(abs(a.open - b.open), abs(a.high - b.high), abs(a.low - b.low), abs(a.close - b.close))
 
 
@@ -237,7 +238,7 @@ class BarMeter:
         missing, extra = len(set(theirs) - set(mine)), len(set(mine) - set(theirs))
         prices = volumes = 0
         for at in common:
-            diff = round(_price_diff(mine[at], theirs[at]), 2)
+            diff = round(price_diff(mine[at], theirs[at]), 2)
             if diff > 0:
                 prices += 1
                 stats["max_price_diff"] = max(stats["max_price_diff"], diff)

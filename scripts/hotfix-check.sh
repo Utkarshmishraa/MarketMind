@@ -14,7 +14,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"; SHA_IN="${1:?usage: hotfix-check.sh <sha> <service>}"; SERVICE="${2:?service}"
 export PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/dev/shm
 MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
-CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/web/node_modules}"
+CLIENT_NM="${CLIENT_NM:-}"   # T-2290: an override only; nm_for resolves the lock's install
 # T-1253: 4 low-priority processes on a machine with 16+ CPUs (the reduced gate took 140 + 184 s on 2), else 2
 JOBS="${HOTFIX_JOBS:-$( [ "$(nproc 2>/dev/null || echo 2)" -ge 16 ] && echo 4 || echo 2)}"
 G=(git -c safe.directory='*' -C "$REPO")
@@ -35,8 +35,11 @@ freeze_end() { python3 "$REPO/scripts/market_hours_guard.py" --json | python3 -c
 "${G[@]}" diff "$BASE" "$SHA" >"$WORK/diff.txt"
 mkdir -p "$WORK/src" && "${G[@]}" archive "$SHA" | tar -x -C "$WORK/src" || { say "[hotfix-check] git archive failed"; exit 2; }
 say "[hotfix-check] $SERVICE ${SHA:0:8}: $(grep -c . "$OUT/changed.txt") changed file(s) since ${BASE:0:8} (last good deploy)"
+# T-2269: inside the change freeze (the one hold rule; exit 1 = not held, anything else holds: fail closed) a change to
+# a backtest fingerprint file is refused; off-market the plan only notes the rebuild
+OFF=(); python3 "$REPO/scripts/market_hours_guard.py" --held >/dev/null 2>&1; [ "$?" = 1 ] && OFF=(--off-market)
 python3 "$WORK/src/scripts/hotfix_plan.py" plan --root "$WORK/src" --service "$SERVICE" --changed "$OUT/changed.txt" \
-  --diff "$WORK/diff.txt" >"$OUT/plan.txt" 2>&1
+  --diff "$WORK/diff.txt" "${OFF[@]}" >"$OUT/plan.txt" 2>&1
 pc=$?
 row() { printf '%s\t%s\t%s\t%s\t%s\t%ss\t%s\n' "$(date -u +%FT%TZ)" "${SHA:0:8}" "$SERVICE" "${BASE:0:8}" "$1" "$(( $(date +%s) - T0 ))" "$OUT" \
           >>"$REPO/local-data/deploy-smoke/hotfix/log.tsv"; }
@@ -45,7 +48,7 @@ if [ "$pc" = 3 ]; then
   row REFUSED; exit 3
 elif [ "$pc" != 0 ]; then say "[hotfix-check] planning failed:"; tee -a "$LOG" <"$OUT/plan.txt"; row ERROR; exit 2; fi
 get() { awk -F'\t' -v k="$1" '$1 == k {print $2}' "$OUT/plan.txt"; }
-# T-1358: a warning, never a refusal (the hotfix still goes ahead)
+# T-1358 / T-2269: off-market a backtest fingerprint change is a note (the rebuild follows); in the freeze it was refused
 while IFS= read -r w; do [ -n "$w" ] && say "[hotfix-check] WARNING: $w"; done < <(get WARN)
 read -r -a PYT <<<"$(get PYTEST)"; read -r -a PYTT <<<"$(get PYTEST_TIMING)"; RUN_DIR="$(get RUN_DIR)"
 read -r -a NODE <<<"$(get NODE)"; read -r -a JSC <<<"$(get JSCHECK)"; read -r -a VIT <<<"$(get VITEST)"
@@ -87,7 +90,7 @@ for f in "${JSC[@]}"; do (node --check "$S/$f") >/dev/null 2>&1 && say "[PASS] n
 link_modules() { mkdir -p "$2"; for e in "$1"/* "$1"/.bin; do [ -e "$2/$(basename "$e")" ] || ln -sn "$e" "$2/$(basename "$e")"; done; }
 if [ "${#VIT[@]}" -gt 0 ]; then
   [ -f "$S/scripts/nm-cache.sh" ] && { . "$S/scripts/nm-cache.sh"; CLIENT_NM="$(nm_for "$S/mia/web" "$CLIENT_NM")"; }
-  link_modules "$CLIENT_NM" "$S/mia/web/node_modules"
+  [ -n "$CLIENT_NM" ] && link_modules "$CLIENT_NM" "$S/mia/web/node_modules"
 fi
 # T-2123: no Playwright and no next build in the release path (the deploy builds the image before it replaces anything;
 # the nightly full suite runs the specs); VITEST ALL = no unit test reaches a changed file, so every vitest file runs

@@ -75,14 +75,16 @@ def test_t487_amend_adds_the_link_id_but_never_rewrites_what_was_seen(tmp_path):
     assert inbox.amend_snapshot("missing", {"link_id": "x"}) is False
 
 
-def test_status_predicate_and_override_cases_are_unchanged(tmp_path):
-    inbox = _inbox(tmp_path, status="HELD_BACKTEST")
+def test_status_predicate_only_admits_pending_approval(tmp_path):
+    (tmp_path / "held").mkdir()
+    held = _inbox(tmp_path / "held", status="HELD_BACKTEST")
     with pytest.raises(ValueError, match="Already HELD_BACKTEST"):
-        inbox.decide("e1", True)                                  # held: not approvable without the override flag
-    approved = inbox.decide("e1", True, "override", also_from="HELD_BACKTEST")
+        held.decide("e1", True)                                   # T-2138: a held row is never approved here
+    inbox = _inbox(tmp_path)
+    approved = inbox.decide("e1", True, "n")
     assert approved["status"] == "APPROVED" and approved["decision_snapshot"] is None
     with pytest.raises(ValueError, match="Already APPROVED"):
-        inbox.decide("e1", True, also_from="HELD_BACKTEST")       # the extra source status never re-opens a decided row
+        inbox.decide("e1", True)                                  # a decided row is never re-opened
     with pytest.raises(KeyError):
         inbox.decide("missing", True)
     alert = Inbox(tmp_path / "a.sqlite3")

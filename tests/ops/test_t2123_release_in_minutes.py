@@ -241,3 +241,11 @@ def test_fixture_sample_projects_are_never_selected_as_tests():
     r = hp.impact(["aiad/src/aiad/core.py"], read, listdir, "", ())
     picked = [f for files in r["pytest"].values() for f in files]
     assert not [f for f in picked if "fixtures" in f], picked
+
+
+def test_a_node_test_the_change_deleted_is_not_queued():
+    # 29 Oct night: T-1935 deleted mia/tests/test_desk_review_closed_tracker.js and the release gate tried to run it
+    tree = {**TREE, "mia/tests/test_kept.js": "require('x')\n"}
+    read, listdir = fs(tree)
+    r = hp.impact(["mia/tests/test_gone.js", "mia/tests/test_kept.js"], read, listdir, "", ())
+    assert r["node"] == ["mia/tests/test_kept.js"]

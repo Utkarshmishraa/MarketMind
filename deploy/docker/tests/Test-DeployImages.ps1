@@ -32,7 +32,12 @@ function docker {
         return $r.Id
     }
     if ($args[0] -eq 'inspect') {
-        $c = $global:Ctrs[$last]; if (-not $c) { return }
+        $c = $global:Ctrs[$last]
+        if (-not $c) {   # T-2074: real docker, a removed container: "Error: No such object" on stderr, exit 1
+            $global:LASTEXITCODE = 1
+            if ($global:InspectMissingIsError) { Write-Error "Error: No such object: $last" }
+            return
+        }
         if ("$($args[2])" -match 'State\.Running') { if ($c.Running) { return $c.Image }; return '' }
         if ("$($args[2])" -match 'index \.Config\.Labels') { $global:LASTEXITCODE = 1; return }   # PowerShell 5.1 drops its quotes
         if ("$($args[2])" -match 'json \.Config\.Labels') { return (@{ 'com.docker.compose.image' = $c.Label; 'com.docker.compose.config-hash' = $c.Hash } | ConvertTo-Json -Compress) }
@@ -258,6 +263,20 @@ $env:MARKETMIND_BUILD_SHA = 'bbbb2222'
 $plan = Get-MmRestartPlan -Services @('decisions') -Prefix $prodName -Tag 'prod' -ComposeArgs @('compose')
 Check 'restart plan: a container with no build stamp is recreated and the deploy stamp survives (deploy of 14f9eebe stopped here)' ((@($plan.Recreate) -join ',') -eq 'decisions' -and $env:MARKETMIND_BUILD_SHA -eq 'bbbb2222')
 Remove-Item Env:\MARKETMIND_BUILD_SHA
+
+# 8b. T-2074: after `mm rest` (Run-Docker -Action down) the containers do not exist. Real docker then writes "Error: No
+# such object" to stderr, which Run-Docker's ErrorAction Stop turned into a terminating error in Windows PowerShell 5.1
+# (mm start stopped on 26 Oct 19:58). The stub does the same; a removed container must read as "not running".
+$global:InspectMissingIsError = $true
+$global:Ctrs.Remove('marketmind-prod-decisions')
+$savedEap = $ErrorActionPreference; $ErrorActionPreference = 'Stop'
+$plan = $null; $planErr = ''
+try { $plan = Get-MmRestartPlan -Services @('decisions') -Prefix $prodName -Tag 'prod' -ComposeArgs @('compose') } catch { $planErr = "$_" }
+Check "removed container after mm rest: restart plan recreates it as 'not running' ($planErr)" (-not $planErr -and (@($plan.Recreate) -join ',') -eq 'decisions' -and $plan.Why['decisions'] -eq 'not running')
+$m = @(); $mErr = ''
+try { $m = @(Get-MmShaMismatch -Sha8 'aaaa1111' -Prefix $prodName -Services @('decisions')) } catch { $mErr = "$_" }
+Check "removed container: the deploy check names it not running ($mErr)" (-not $mErr -and $m.Count -eq 1 -and $m[0] -match 'is not running')
+$ErrorActionPreference = $savedEap; $global:InspectMissingIsError = $false
 
 # 9. T-1707: the one backtest line of the deploy summary
 Check 'backtest line: decisions/jobs not restarted = no' ((Format-MmBacktestLine -Covered $false) -eq 'backtest fingerprint changes: no (neither decisions nor jobs was restarted)')

@@ -236,7 +236,7 @@ test('T-637 a closed trade appears without reload after the in-session 30 s poll
   await page.goto('/personal-trades');
   // T-1394 port: the closed group is the "Closed today" section of the list (always open; earlier trades are History)
   const closedToday = page.getByTestId('lane-closed-today');
-  await expect(closedToday).toContainText('No trades closed today.', {timeout: 30_000});
+  await expect(closedToday).toContainText('No trades closed today', {timeout: 30_000});
   await expect(closedToday.getByTestId('trade-row')).toHaveCount(0);
   await expect.poll(() => tradeRequests).toBe(1);
   await page.clock.fastForward(30_000);

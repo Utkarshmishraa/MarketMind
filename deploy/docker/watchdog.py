@@ -47,7 +47,7 @@ import stat
 import subprocess
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -197,12 +197,30 @@ def containers(inspect: list[dict]) -> list[dict]:
 # that policy was stopped (docker stop / compose stop / Docker Desktop): an intended state, not an incident.
 SELF_RESTART_POLICIES = ("unless-stopped", "always")
 STOPPED_ACTION = "stopped"
+# T-2043 (live 26 Oct 12:31-12:44 IST: 14 incident rows "decisions: container exited (exit code 0) ... restart policy
+# no"): a throwaway `docker run` of a service image (no --rm, or caught while --rm removes it) inherits the image's
+# compose project / service labels but not the oneoff label, so containers() reads it as that service. It is not the
+# service's own container (compose names that one <project>-<service>, restart unless-stopped) and Docker never restarts
+# it: a one-off job. Its clean exit (0, not OOM) is a finished job, never an incident; a non-zero exit still reports.
+FINISHED_ACTION = "finished"
+JOB_POLICIES = ("no", "on-failure")      # Docker's explicit non-restarting policies ("" = unknown: not judged)
+JOB_DONE_STATUSES = ("exited", "removing")
+
+
+def finished_job(svc: str, row: dict) -> bool:
+    """True for a one-off job container of ``svc`` that ended cleanly (T-2043). Never the service's own container."""
+    own = str(row.get("name") or "") in {f"{PROJECT}-{svc}", f"{FEED_PROJECT}-{svc}"}
+    return (not own and row.get("status") in JOB_DONE_STATUSES and row.get("restart_policy") in JOB_POLICIES
+            and row.get("exit_code") == 0 and not row.get("oom_killed"))
 
 
 def not_running_action(svc: str, row: dict) -> dict:
     """The watchdog's reading of one container that is not running, from Docker's own state fields."""
     status, code = row.get("status"), row.get("exit_code")
     exit_text = f"exit code {code}" if code is not None else "exit code unknown"
+    if finished_job(svc, row):
+        return {"service": svc, "name": row.get("name"), "action": FINISHED_ACTION,
+                "reason": f"one-off job container {row.get('name')} finished ({exit_text}): not the service, not an incident"}
     if row.get("oom_killed"):
         return {"service": svc, "action": "report",
                 "reason": f"container {status}: killed for running out of memory ({exit_text})"}
@@ -234,6 +252,9 @@ def decide(rows: list[dict], state: dict, now: float, *, fail_limit: int = 3, bu
     for row in rows:
         svc = row["service"] or row["name"]
         if row["status"] != "running":
+            if finished_job(svc, row):   # T-2043: a finished one-off job; the service's own count is left alone
+                actions.append(not_running_action(svc, row))
+                continue
             fails.pop(svc, None)
             if svc in on_demand:   # T-1172: stopped AI is "AI off" (mm ai off), not an incident
                 continue
@@ -393,16 +414,19 @@ def ai_state(rows: list[dict]) -> str:
 # ── T-1221: the local model is loaded in market hours on trading days ─────────────────────────────────────────────────
 # Owner 22 Oct: "default should be on in market hours and need basis when required". Under Docker nothing loaded the
 # model at the window start (the 08:55 warm-up was a WSL timer), so every run checks: a verified session day, inside the
-# warm window, the ai container running, and Ollama on this host not already holding a model until the window end ->
+# warm window, the ai container running, Ollama answering on this host, and no successful load yet this IST day ->
 # `ai-router warm --until <end>` in the container (the same load as `mm ai on`). G9 (24 Oct 2026): the window is the one
 # hold rule (scripts/mm_policy.py day_window) over schedule anchors, so it is 08:55-15:45 on a regular day and
-# 14:00-15:50 on Muhurat Sun 8 Nov 2026 (widened to the special session's span); --until tells AIAD that end, so its
-# keep-alive lasts exactly to it (aiad/core/warm.py has no clock rule of its own) and Ollama unloads by itself after.
-# An unknown or pending day is never warmed (fails closed); outside the window the board's Start AI loads it on need.
+# 14:00-15:50 on Muhurat Sun 8 Nov 2026 (widened to the special session's span); --until tells AIAD that end, so no
+# keep-alive lasts beyond it (aiad/core/warm.py has no clock rule of its own).
+# Owner decision 29 Oct 2026 (T-2206: the model held ~8.3 GB of host RAM all session): the model is loaded ONCE per
+# verified session day, so the first answer at the open is fast, and then unloads after the idle keep-alive
+# (AIAD_KEEP_ALIVE, 30m) like any other time; the watchdog never loads it again that day (state `ai_warm_day`). The next
+# question, or the board's Start AI, loads it when needed. A failed load is retried after AI_WARM_RETRY_S until one
+# succeeds. An unknown or pending day is never warmed (fails closed).
 AI_WARM_START = "CM_CAS.open-20m"    # 08:55 on a regular day: loaded before the 09:00 pre-open
 AI_WARM_END = "FO.close+5m"          # 15:45 on a regular day: the change-freeze end
 AI_WARM_RETRY_S = 600          # a failed load is retried after 10 minutes, not every run
-WARM_UNTIL_SLACK_S = 300       # a model that stays loaded to within 5 minutes of the window end counts as warm
 IST = POLICY.market_schedule().IST   # the reader's zone (no second IST constant)
 # T-1271: `mm ai off` (scripts/mm.ps1 -> deploy/docker/AiMode.ps1 Set-AiManualOff) writes this marker with the IST day;
 # while it names today the market-hours load leaves the model unloaded for the rest of the window. `mm ai on` and the board's
@@ -430,28 +454,14 @@ def _load_schedule():
         return None
 
 
-def _expires(raw) -> datetime | None:
-    """Ollama's expires_at ('2026-10-22T15:45:00.123456789+05:30'); year < 2000 = never expires (keep_alive -1)."""
-    import re
-    if not isinstance(raw, str) or not raw:
-        return None
-    text = re.sub(r"(\.\d+)", "", raw.strip()).replace("Z", "+00:00")
-    try:
-        at = datetime.fromisoformat(text)
-    except ValueError:
-        return None
-    if at.year < 2000:
-        return datetime.max.replace(tzinfo=timezone.utc)
-    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
-
-
 def ai_warm_decision(now: datetime, rows: list[dict], models: list[dict] | None, *, window: dict,
                      last_try: float | None = None, now_epoch: float | None = None,
-                     manual_off: str | None = None) -> dict:
+                     manual_off: str | None = None, warmed_day: str | None = None) -> dict:
     """Pure. {"action": "warm" | "none", "reason", "name"?, "until"?}. ``window``: POLICY.day_window over
     AI_WARM_START / AI_WARM_END for the IST day (warm only on a verified session day: ``verified``). ``models``: Ollama
     /api/ps models, None = Ollama not answering. ``manual_off``: the IST day of the last `mm ai off` (T-1271); today's
-    means no load for the rest of the window."""
+    means no load for the rest of the window. ``warmed_day``: the IST day of the last successful load (T-2206); today's
+    means no second load, so a model that unloaded from being idle stays unloaded until someone asks."""
     local = now.astimezone(IST)
     ai = next((r for r in rows if r.get("service") in ON_DEMAND and r.get("status") == "running"), None)
     if ai is None:
@@ -466,16 +476,13 @@ def ai_warm_decision(now: datetime, rows: list[dict], models: list[dict] | None,
         return {"action": "none", "reason": "outside the market window"}
     if manual_off == local.date().isoformat():
         return {"action": "none", "reason": "turned off by hand today (mm ai off); mm ai on or Start AI loads it again"}
+    if warmed_day == local.date().isoformat():
+        return {"action": "none", "reason": "loaded once today already; the next question or Start AI loads it again"}
     if models is None:
         return {"action": "none", "reason": "Ollama not answering on this host"}
-    for m in models:
-        exp = _expires(m.get("expires_at"))
-        if exp is not None and exp >= end - timedelta(seconds=WARM_UNTIL_SLACK_S):
-            return {"action": "none", "reason": f"model {m.get('name', '?')} loaded to the window end"}
     if last_try is not None and now_epoch is not None and now_epoch - last_try < AI_WARM_RETRY_S:
         return {"action": "none", "reason": "load tried under 10 minutes ago"}
-    reason = "no model loaded" if not models else "model would unload before the window end"
-    return {"action": "warm", "name": ai["name"], "until": window["end"], "reason": f"market window, {reason}"}
+    return {"action": "warm", "name": ai["name"], "until": window["end"], "reason": "market window, first load today"}
 def ollama_models(url: str = "http://127.0.0.1:11434", timeout: float = 3.0) -> list[dict] | None:
     import urllib.request
     try:
@@ -1077,12 +1084,16 @@ def warm_step(rows: list[dict], state: dict, new_state: dict, conf: dict, now: f
     """T-1221 side effects around ai_warm_decision: Ollama is only asked when the ai container runs inside the day's
     warm window (POLICY.day_window over AI_WARM_START / AI_WARM_END: a special session's span included, G9); the load
     runs `ai-router warm --until <window end>` in the ai container. ``new_state['ai_warm_try']`` carries the last
-    attempt so a failure is retried after AI_WARM_RETRY_S."""
+    attempt so a failure is retried after AI_WARM_RETRY_S; ``new_state['ai_warm_day']`` carries the IST day of the last
+    successful load, so the model is loaded once per session day (T-2206)."""
     docker = docker or _docker
     models_fn = models_fn or (lambda: ollama_models(conf.get("OLLAMA_HOST_URL", "http://127.0.0.1:11434")))
     last_try = state.get("ai_warm_try")
     if last_try is not None:
         new_state["ai_warm_try"] = last_try
+    warmed_day = state.get("ai_warm_day")
+    if warmed_day is not None:
+        new_state["ai_warm_day"] = warmed_day
     at = datetime.fromtimestamp(now, timezone.utc)
     off = manual_off_day(data_root)
     if not any(r.get("service") in ON_DEMAND and r.get("status") == "running" for r in rows):
@@ -1094,16 +1105,19 @@ def warm_step(rows: list[dict], state: dict, new_state: dict, conf: dict, now: f
         window = POLICY.day_window(at.astimezone(IST).date(), AI_WARM_START, AI_WARM_END, schedule)
     except Exception:   # noqa: BLE001 - a reader that cannot answer means "no automatic load", never a crash
         return {"action": "none", "reason": "market calendar could not answer for today (mia/market_schedule.py)"}
-    pre = ai_warm_decision(at, rows, [], window=window, manual_off=off)
+    pre = ai_warm_decision(at, rows, [], window=window, manual_off=off, warmed_day=warmed_day)
     if pre["action"] == "none":
-        return pre                                       # Ollama is not asked outside the window
-    decision = ai_warm_decision(at, rows, models_fn(), window=window, last_try=last_try, now_epoch=now, manual_off=off)
+        return pre                           # Ollama is not asked outside the window or after the day's load
+    decision = ai_warm_decision(at, rows, models_fn(), window=window, last_try=last_try, now_epoch=now, manual_off=off,
+                                warmed_day=warmed_day)
     if decision["action"] != "warm":
         return decision
     if dry_run:
         return {**decision, "skipped": "dry run or maintenance"}
     new_state["ai_warm_try"] = now
     result = docker("exec", decision["name"], "ai-router", "warm", "--until", decision["until"], timeout=240)
+    if result.returncode == 0:
+        new_state["ai_warm_day"] = at.astimezone(IST).date().isoformat()
     decision["result"] = "loaded" if result.returncode == 0 else f"load failed: {redact(result.stderr.strip()[:200])}"
     return decision
 

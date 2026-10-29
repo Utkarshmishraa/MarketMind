@@ -28,6 +28,12 @@ V = TypeVar("V")
 _log = logging.getLogger(__name__)
 
 
+class SafeReason(Exception):
+    """An exception whose class declares a fixed, reviewed reason safe for logs."""
+
+    safe_reason: str = ""
+
+
 class Entry(Generic[V]):
     __slots__ = ("value", "at", "measured_at")
 
@@ -90,7 +96,9 @@ class SWRCache(Generic[V]):
             with self._key_lock(key):
                 self._store(key, self._load(key))
         except Exception as exc:  # noqa: BLE001 - the served value stays; the next stale read tries again
-            _log.warning("swr_refresh_failed cache=%s error=%s", self.name, type(exc).__name__)
+            safe_reason = getattr(exc, "safe_reason", "") if isinstance(exc, SafeReason) else ""
+            reason = safe_reason if isinstance(safe_reason, str) and safe_reason else type(exc).__name__
+            _log.warning("swr_refresh_failed cache=%s error=%s", self.name, reason)
         finally:
             with self._lock:
                 self._refreshing.discard(key)

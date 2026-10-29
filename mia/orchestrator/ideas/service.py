@@ -104,6 +104,11 @@ def exits_only(fresh: list[Idea], open_ids: frozenset | None) -> list[Idea]:
     return fresh if open_ids is None else [i for i in fresh if i.idea_id in open_ids]
 BAR_CACHE_FILE = "ideas-bar-cache.sqlite3"   # T-1429: next to the decisions database (decisions state volume)
 STOP_WATCH_REPORT_S = 900.0   # T-1464: an open stop-watch incident is summarised (info) at most this often
+# T-1990: an open stop-watch incident ends only after every watched idea stayed fresh this long. Live 26 Oct 10:33-11:05:
+# 9 WARN + 8 'recovered' lines in ~30 min, because ONE clean pass closed the incident and the next degraded pass a minute
+# or two later opened a new one (stock option quotes cross the 60 s limit and back all session, T-1464). Ops logging
+# value, not a trading rule: the view (state.timeliness.stop_watch) still shows every pass's verdicts as they are.
+STOP_WATCH_RECOVER_S = 300.0
 
 
 def stop_watch_incidents() -> IncidentLog:
@@ -319,6 +324,7 @@ class IdeasService:
         self._stop_crossed: dict[str, str] = {}   # T-939: ACTIVE idea id -> time of the fresh quote that crossed its stop
         # T-1464 / T-1834: one stop-watch incident (one WARN, a summary every STOP_WATCH_REPORT_S, one recovery line)
         self._stop_watch_incidents = stop_watch_incidents()
+        self._stop_watch_clean_since: float | None = None   # T-1990: start of the current clean spell (epoch s)
         self._profiles = PriorProfiles()   # T-1753: one volume profile per underlying while its earlier bars hold
         self._profile_fetched: set[int] = set()   # T-1339: underlyings whose 7-day 5m series the staged lane fetched today
         self._started_at = clk.monotonic()
@@ -1377,6 +1383,15 @@ class IdeasService:
             cache=self.cache.stats(),
             bar_source=self.engine_bars.report() if self.engine_bars is not None else None,   # T-1176
             option_bars_source=self.option_bars, stream_leases=dict(self.stream_leases.counters))   # T-1552
+        view = self.state["timeliness"]
+        # T-2007: one line per fast pass with its stage timings, so a late first sight is explained from the log after
+        # a restart (the in-memory timeliness block resets; the slow pass already logs idea_slow_pass)
+        _log.info("idea_fast_pass seconds=%.1f armed=%d armed_seconds=%s screen=%s screen_skipped=%s"
+                  " screen_oldest_wait_s=%s checked=%s skipped=%s history_calls=%d no_liquid_strike=%s",
+                  view["last_fast_pass_seconds"], view.get("fast_armed", 0), view.get("armed_lane_seconds"),
+                  view.get("fast_screen"), view.get("fast_screen_skipped"), view.get("screen_oldest_wait_s"),
+                  view.get("fast_checked"), view.get("fast_skipped"), view["fast_history_calls"],
+                  view.get("no_liquid_strike"))
         return created
 
     async def _renew_stream_leases(self, today: date, params: dict) -> None:
@@ -1623,13 +1638,22 @@ class IdeasService:
         IncidentLog made in __init__ (was an uninitialised getattr copy of it)."""
         incident, at = self._stop_watch_incidents, now.timestamp()
         if not stale_ids and not unavailable_ids:
-            incident.recovered("", at=at)
+            # T-1990: recovered only once clean for STOP_WATCH_RECOVER_S (one clean pass between degraded ones is
+            # still the same incident); the first clean pass starts that clock
+            clean_since = self._stop_watch_clean_since
+            if clean_since is None:
+                self._stop_watch_clean_since = clean_since = at
+            if at - clean_since >= STOP_WATCH_RECOVER_S:
+                incident.recovered("", at=at)
             return
-        reasons: dict[str, int] = defaultdict(int)
+        self._stop_watch_clean_since = None
+        reasons: dict[str, list[str]] = defaultdict(list)
         for row in view["ideas"]:
             if row["state"] in (STOP_STALE, STOP_UNAVAILABLE):
-                reasons[re.sub(r"\d+s old", "Ns old", str(row.get("reason") or "-"))] += 1
-        top = "; ".join(f"{n} x {r}" for r, n in sorted(reasons.items(), key=lambda kv: -kv[1])[:3])
+                reasons[re.sub(r"\d+s old", "Ns old", str(row.get("reason") or "-"))].append(row["idea_id"])
+        # T-1990: every degraded idea is named under its cause (the 26 Oct line listed ids with no reason per id)
+        top = "; ".join(f"{len(ids)} x {r} ({','.join(sorted(ids))})"
+                        for r, ids in sorted(reasons.items(), key=lambda kv: (-len(kv[1]), kv[0])))
         line = (f"active={view['active']} stale={len(stale_ids)} unavailable={len(unavailable_ids)} "
                 f"limit_s={view['max_age_s']:.0f} reasons={top} stale_ids={','.join(stale_ids) or '-'} "
                 f"unavailable_ids={','.join(unavailable_ids) or '-'}")
@@ -1755,6 +1779,10 @@ class IdeasService:
                                                    watch_open=cutoff is None or now < cutoff, index_symbols=index_syms,
                                                    stop_first=stop_first)
         head = sum(1 for symbol, _, root in lane_armed if symbol in stop_first or root in stop_first)
+        # T-2007: a symbol's first sight (WATCHLIST / immediate entry) waits for the screen lane to reach it; this is
+        # how long its least recently checked symbol has waited at the start of this pass (29 Oct: up to 10 min)
+        mono = clk.monotonic()
+        screen_waits = [mono - self._staged_seen.get(symbol, self._started_at) for symbol, _, _ in lane_screen]
         began = clk.monotonic()
         deadline = began + self.tuning.fast_budget_s
         counts = {"processed": 0, "skipped": 0}
@@ -1856,11 +1884,16 @@ class IdeasService:
         if live:   # the screen lane yields to the next minute's armed lane
             screen_deadline = min(deadline, clk.monotonic()
                                   + seconds_to_next_pass(clock(), 1, self.tuning.bar_settle_s))
+        armed_skipped = counts["skipped"]
         screen_ideas = await run_lane(lane_screen, False, screen_deadline, True)
+        refused = (self.state.get("strike_liquidity") or {}).get("refused") or {}
         self.state.setdefault("timeliness", {}).update(
             fast_universe=len(targets), fast_checked=counts["processed"], fast_skipped=counts["skipped"],
             fast_hot=len(lane_armed) + len(lane_screen), fast_screened=screened, fast_armed=len(lane_armed),
-            armed_lane_seconds=round(armed_seconds, 1))
+            armed_lane_seconds=round(armed_seconds, 1), fast_screen=len(lane_screen),
+            fast_screen_skipped=counts["skipped"] - armed_skipped,
+            screen_oldest_wait_s=round(max(screen_waits), 1) if screen_waits else None,
+            no_liquid_strike=sum(1 for v in refused.values() if v.get("session") == today.isoformat()))
         return [] if commit is not None else armed_ideas + screen_ideas
 
     def _card_failed(self, symbol: str, stage: str, exc: BaseException, today: date) -> None:

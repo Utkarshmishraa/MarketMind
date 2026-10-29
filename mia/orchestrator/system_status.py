@@ -17,12 +17,14 @@ Rules this module keeps:
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import inspect
 import json
 import logging
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -75,9 +77,30 @@ def unavailable(reason: str) -> dict[str, Any]:
     return {"status": UNAVAILABLE, "observed_at": None, "reason": _clean(reason, 300)}
 
 
+# T-2042 (live 26 Oct 14:28-15:27: 'System status source timeout: source http_5xx, timeout s 2, ran s 2.0' with no
+# 'source late' line after it): a blocking source ran through asyncio.to_thread, i.e. the loop's DEFAULT executor, which
+# the Desk's reads share in session. When that pool was busy the read waited in its queue and the 2 s budget ran out
+# before it started (ran_s = the budget, never a late line); the read itself takes ~15 ms. The status sources now have
+# their own small pool (one thread per blocking source; a source still running is never started twice, see _busy), so
+# the budget measures the read, not the Desk's queue.
+_STATUS_THREADS = 8
+_executor: ThreadPoolExecutor | None = None
+_executor_lock = threading.Lock()
+
+
+def status_executor() -> ThreadPoolExecutor:
+    """The system-status sources' own worker threads (created once, on first use)."""
+    global _executor
+    with _executor_lock:
+        if _executor is None:
+            _executor = ThreadPoolExecutor(max_workers=_STATUS_THREADS, thread_name_prefix="system-status")
+        return _executor
+
+
 class Source:
     """One named evidence source. ``fn`` returns a dict with at least ``status`` (one of STATUSES) and
-    ``observed_at`` (ISO time of the evidence, or None). ``blocking=True`` runs it in a worker thread; an async
+    ``observed_at`` (ISO time of the evidence, or None). ``blocking=True`` runs it in a worker thread of the status
+    sources' own pool (status_executor, T-2042); an async
     ``fn`` (or ``blocking=False``) runs on the loop and must not block."""
 
     def __init__(self, name: str, fn: SourceFn, *, blocking: bool = True, timeout: float | None = None,
@@ -95,7 +118,9 @@ class Source:
             return unavailable(f"the previous read is still running (more than {timeout:g} s); not started again")
         try:
             if self.blocking:
-                result = await asyncio.wait_for(asyncio.to_thread(self._run_blocking), timeout)
+                ctx = contextvars.copy_context()   # as asyncio.to_thread, on the status pool (T-2042)
+                work = asyncio.get_running_loop().run_in_executor(status_executor(), ctx.run, self._run_blocking)
+                result = await asyncio.wait_for(work, timeout)
             else:
                 value = self.fn()
                 result = await asyncio.wait_for(value, timeout) if inspect.isawaitable(value) else value
@@ -108,7 +133,8 @@ class Source:
             ran = (self._monotonic() - self._started) if running and self._started is not None else timeout
             _log.warning("system_status_source_timeout source=%s timeout_s=%g ran_s=%.1f state=%s", self.name, timeout,
                          ran, "UNAVAILABLE until a later refresh; the read is still running and its duration is logged "
-                         "when it ends" if running else "UNAVAILABLE until a later refresh")
+                         "when it ends" if running else "UNAVAILABLE until a later refresh; the read had not started "
+                         "(it waited for a worker thread)" if self.blocking else "UNAVAILABLE until a later refresh")
             return unavailable(f"did not answer within {timeout:g} s")
         except asyncio.CancelledError:
             raise

@@ -20,9 +20,16 @@ invalid schedule refuses startup). On any host (the Windows laptop and the Linux
   login file changes (its modification time only; the file is never read), not only at the next fixed slot;
 - ban list: ``market_events.cli download --source nse_fo_ban --scheduled-retry`` at the ban-list slots (session days);
   slots missed while the container was down run once on start;
+- combined OI (T-2284): ``market_events.combined_oi --previous-session`` at the morning combined-OI slots (session
+  days, schedule anchors before the day hold): NSE Clearing's MWPL file of the previous session; missed slots run
+  once on start, a stored file is skipped;
 - recorder: ``replay_lab.tools.live_session_recorder --stop <stop>`` inside its window on verified trading days only
   (G8 #20: never on a holiday or an UNKNOWN day), the window from the day's era (start CM_CAS.open-25m, stop the F&O
   close), restarted after a crash at most ``max_starts`` times a day, never started after its stop time;
+- T-2162 recorder watch: inside that window on a verified trading day, a session log with no write for
+  ``RECORDER_SILENT_AFTER_SECONDS`` (dead, hung, or out of restarts) fails the supervised pass ``session_recorder``; the
+  shared supervisor turns the streak into ONE Operations incident (``worker_failing``) and clears it at the next write
+  or at the window's end. Off-market, on a holiday or an UNKNOWN day it says nothing;
 - T-1392 Test a day: ``replay_lab.sandbox.day_runs work`` while a run request waits in the decisions-owned spool (read
   only here), outside the change freeze (market_schedule.change_freeze), one run at a time.
 
@@ -64,7 +71,47 @@ BATCH = ("batch", [sys.executable, "-m", "batch_scheduler.cli", "run"])
 BAN = ("ban_list", [sys.executable, "-m", "market_events.cli", "download", "--source", "nse_fo_ban",
                     "--scheduled-retry"])
 AIAD_INTAKE = ("aiad_intake", [sys.executable, "-m", "batch_scheduler.aiad_intake"])
+# T-2284: NSE Clearing's combined OI (MWPL) file of the previous session, at the morning slots (skips once stored)
+COMBINED_OI = ("combined_oi", [sys.executable, "-m", "market_events.combined_oi", "--previous-session"])
 TEST_DAY = ("test_day", [sys.executable, "-m", "replay_lab.sandbox.day_runs", "work"])
+
+
+# T-2162: the recorder appends a HEARTBEAT every poll (T-1103; its default --interval is 60 s, recorder_command passes
+# none). 3 missed polls = silent. UNCALIBRATED (an ARCHITECT choice: alert latency against a slow poll).
+RECORDER_SILENT_AFTER_SECONDS = 180
+RECORDER_WORKER = "session_recorder"
+
+
+class RecorderSilent(RuntimeError):
+    """The session recorder stopped writing in session (T-2162)."""
+
+
+def recorder_last_write(day: date) -> datetime | None:
+    """When the recorder last wrote ``day``'s session log (file modification time), or None without one."""
+    from replay_lab.tools.live_session_recorder import log_file
+    try:
+        return datetime.fromtimestamp(log_file(day).stat().st_mtime, IST)
+    except OSError:
+        return None
+
+
+def recorder_silence(now: datetime, last_write: datetime | None) -> RecorderSilent | None:
+    """T-2162: a RecorderSilent when, inside the recorder window of a verified trading day (market_schedule via the
+    loop schedule), the session log has not been written for RECORDER_SILENT_AFTER_SECONDS; None otherwise (off-market,
+    holiday, UNKNOWN day, the first minutes of the window, or a fresh write). Pure: fixed clock in tests."""
+    now = now.astimezone(IST)
+    today = now.date()
+    window = SCHEDULE.on(today).recorder
+    if window is None or not recording_day(today) or not window[0] <= now.time() < window[1]:
+        return None
+    limit = RECORDER_SILENT_AFTER_SECONDS
+    if (now - datetime.combine(today, window[0], IST)).total_seconds() < limit:
+        return None                               # just started: its first poll is still coming
+    if last_write is not None and (now - last_write.astimezone(IST)).total_seconds() <= limit:
+        return None
+    seen = f"last write {last_write.astimezone(IST):%H:%M} IST" if last_write else "nothing written today"
+    return RecorderSilent(f"the live-session recorder has written nothing for over {limit // 60} min in session "
+                          f"({seen}); the session log has a gap until it writes again")
 
 
 def recorder_command(day: date) -> list[str] | None:
@@ -82,6 +129,7 @@ class LoopState:
     batch_on_start_done: bool = False
     batch_slots_done: set[tuple[date, time]] = field(default_factory=set)
     ban_slots_done: set[tuple[date, time]] = field(default_factory=set)
+    combined_oi_slots_done: set[tuple[date, time]] = field(default_factory=set)   # T-2284
     recorder_starts: dict[date, int] = field(default_factory=dict)
     recorder_running: bool = False
     retries_done: set[str] = field(default_factory=set)     # T-930: next_attempt_at values a pass was started for
@@ -184,6 +232,13 @@ def due_actions(now: datetime, state: LoopState, retry_at: datetime | None = Non
         if passed:                               # one run covers every slot missed so far today
             actions.append("ban_list")
             state.ban_slots_done.update((today, slot) for slot in passed)
+        # T-2284: the previous session's combined OI file before the pre-open; a slot missed while the container was
+        # down runs once on start (the job skips when that file's rows are already stored)
+        missed = [slot for slot in times.combined_oi_slots
+                  if slot <= clock and (today, slot) not in state.combined_oi_slots_done]
+        if missed:
+            actions.append("combined_oi")
+            state.combined_oi_slots_done.update((today, slot) for slot in missed)
     window = times.aiad_window
     in_session = open_day and window is not None and window[0] <= clock < window[1]
     every = SCHEDULE.aiad_session_minutes if in_session else SCHEDULE.aiad_other_minutes
@@ -228,7 +283,7 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
     telemetry = configure("BATCH_SCHEDULER")
     _emit = telemetry.emit
     state = LoopState()
-    commands = dict((BATCH, BAN, AIAD_INTAKE, TEST_DAY))
+    commands = dict((BATCH, BAN, AIAD_INTAKE, COMBINED_OI, TEST_DAY))
     running: dict[str, subprocess.Popen] = {}
     try:
         from batch_scheduler.jobs import load_settings
@@ -260,6 +315,8 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
             keeper.refresh()
             tick(state, running, commands, state_file, _emit)
             supervisor.report("scheduler_loop")
+            now = datetime.now(IST)   # T-2162: one incident while the recorder is silent in session
+            supervisor.report(RECORDER_WORKER, recorder_silence(now, recorder_last_write(now.date())))
         except Exception as error:  # noqa: BLE001 - logged + counted; one bad tick never ends the schedule
             logging.getLogger(__name__).warning("scheduler_tick_failed", exc_info=True,
                                                 extra={"error_class": type(error).__name__})

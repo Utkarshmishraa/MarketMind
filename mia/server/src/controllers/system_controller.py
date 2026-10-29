@@ -84,8 +84,8 @@ def ai_model():
 
 def _session_today(now=None) -> dict:
     """T-1271: MIA owns the market calendar (mia/market_schedule.py via market_state_service), so the Start AI relay
-    tells AIAD whether today is a session; AIAD keeps the model to its window end only then (an NSE holiday that is a
-    weekday no longer keeps it to 15:45). trading_day None = the calendar does not cover today (AIAD fails closed)."""
+    tells AIAD whether today is a session; only then does the session end bound AIAD's keep-alive (T-2206: the idle
+    keep-alive, never beyond that end). trading_day None = the calendar does not cover today (AIAD fails closed)."""
     from datetime import datetime, timedelta, timezone
 
     from src.services import market_state_service

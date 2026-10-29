@@ -84,7 +84,7 @@ def test_a_card_inside_the_e4_window_carries_the_expiry_week_notice():
     assert "E-3" in stock_card_notices(oct_pe, THU_22)[1]
     assert stock_card_notices(oct_pe, MON_19) == [STOCK_OPTION_CARRY_NOTICE]   # E-5: outside the window
     assert stock_card_notices(nov_pe, FRI_23) == [STOCK_OPTION_CARRY_NOTICE]   # next month: far from expiry
-    assert EXPIRY_WEEK_SESSIONS == 4                                           # NSE Clearing 109/2018: from E-4
+    assert EXPIRY_WEEK_SESSIONS == 4                                           # NSE Clearing 009/2020: from E-4
 
 
 def test_an_approaching_card_on_e4_names_october_and_says_exit_the_same_day():

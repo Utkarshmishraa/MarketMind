@@ -16,6 +16,7 @@ import { INDICES_SESSION_MS, kiteBooleans, shellIndicesPollMs, SHELL_POLL_MS } f
 import { OFF_MARKET_POLL_MS } from '../lib/poll-cadence.js';
 import {datasetQuery, QUERY_KEYS} from '../hooks/query-core';
 import {LAYOUT} from '../lib/ui-layout.js';
+import {breakpointFor} from '../lib/ui-core/breakpoint.js';
 import { configContext } from './support/config-context.js';
 
 function renderShell(props = {}, children = 'content') {
@@ -35,10 +36,11 @@ const ist = (date, hhmm) => Date.parse(`${date}T${hhmm}:00+05:30`);
 const server = (mode, session, extra = {}) => ({ mode, session, trading_day: true, calendar_verified: true, label: mode, ...extra });
 
 describe('T-2086 drawers remain in the visible page area while its contents scroll', () => {
-  it.each([[384, 800], [1197, 900], [1366, 768], [1920, 1080]])('sizes fixed drawers against the measured page rather than viewport at %sx%s', (width, height) => {
+  // T-2078: 800 x 384 and 781 x 304 are phones held sideways (the one window size class), 1366 x 420 a short desktop
+  it.each([[384, 800], [800, 384], [781, 304], [1197, 900], [1366, 768], [1366, 420], [1920, 1080]])('sizes fixed drawers against the measured page rather than viewport at %sx%s', (width, height) => {
     const bounds = pageViewportBounds({top: 100, bottom: height, left: 0, right: width * 0.75}, {width, height});
-    const sizes = pageDrawerWidths(bounds.width, width);
-    const phone = width <= LAYOUT.bp.phone.maxWidth;
+    const sizes = pageDrawerWidths(bounds.width, {width, height});
+    const phone = breakpointFor(width, LAYOUT, height) === 'phone';
     expect(sizes.drawerWidth).toBe(bounds.width * (phone ? 1 : LAYOUT.drawerPct / 100));
     expect(sizes.drawerWideWidth).toBe(bounds.width * (phone ? 1 : LAYOUT.drawerWidePct / 100));
   });

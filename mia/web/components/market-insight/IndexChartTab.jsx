@@ -3,7 +3,8 @@ import { useState } from 'react';
 import s from './MarketInsight.module.css';
 import CandlesChart, { cleanCandles, istEpoch } from './CandlesChart';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
-import { BtnGroup, DataStateBar, Empty, Panel, Pill } from './ui';
+import { BtnGroup, DataStateBar, Panel, Pill } from './ui';
+import EmptyState from '@/components/ui/EmptyState';
 import { fixed } from './lib/format';
 import { SYMBOLS } from './lib/labels';
 
@@ -39,7 +40,7 @@ export function IndexChartView({ symbol, setSymbol, interval, setInterval, data,
       </Panel>
       <Panel>
         {candles.length ? <CandlesChart candles={candles} contractKey={`${symbol}|${interval}`} height={420} label={`${symbol} ${interval}-minute candles`} />
-          : <Empty>{data?.reason || `No recorded candles for ${symbol} yet.`}</Empty>}
+          : <EmptyState state="waiting" what={`recorded candles for ${symbol}`} reason={data?.reason} />}
       </Panel>
     </div>
   );

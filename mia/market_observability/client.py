@@ -385,15 +385,22 @@ def _route_and_caller(scope, headers) -> dict:
     template = getattr(scope.get('route'), 'path', None)
     if isinstance(template, str) and template.startswith('/'):
         out['route'] = (scope.get('root_path') or '') + template
-    tag = headers.get(b'x-marketmind-caller', b'').decode('ascii', errors='ignore').strip().lower()
-    if _CALLER.fullmatch(tag):
-        out['caller'] = tag
-    else:
-        agent = headers.get(b'user-agent', b'').decode('ascii', errors='ignore').lower()
-        out['caller'] = ('browser' if agent.startswith('mozilla') else
-                         'service' if agent.startswith(('python-httpx', 'python-requests', 'python-urllib', 'aiohttp')) else
-                         'web-server' if agent.startswith(('node', 'undici', 'next.js')) else 'other')
+    out['caller'] = caller_class(headers.get(b'x-marketmind-caller', b'').decode('ascii', errors='ignore'),
+                                 headers.get(b'user-agent', b'').decode('ascii', errors='ignore'))
     return out
+
+
+def caller_class(tag: str | None, agent: str | None) -> str:
+    """The one caller rule (T-1661; T-2258: also the Tracker's shared positions build for other services): the explicit
+    X-MarketMind-Caller tag when valid, else 'browser' / 'service' (a Python HTTP client) / 'web-server' / 'other' from
+    the user agent."""
+    tag = (tag or '').strip().lower()
+    if _CALLER.fullmatch(tag):
+        return tag
+    agent = (agent or '').lower()
+    return ('browser' if agent.startswith('mozilla') else
+            'service' if agent.startswith(('python-httpx', 'python-requests', 'python-urllib', 'aiohttp')) else
+            'web-server' if agent.startswith(('node', 'undici', 'next.js')) else 'other')
 
 
 def _request_sample(method, status, duration_ms, identifier):

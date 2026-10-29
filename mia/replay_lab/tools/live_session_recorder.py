@@ -41,10 +41,15 @@ def _now_ist() -> datetime:
     return datetime.now(IST)
 
 
+def log_file(session_date: date) -> Path:
+    """The session log of ``session_date`` (not created here; the jobs loop reads its last write, T-2162)."""
+    return ROOT / "data" / "live_sessions" / session_date.isoformat() / "session_log.jsonl"
+
+
 def _log_path(session_date: date) -> Path:
-    p = ROOT / "data" / "live_sessions" / session_date.isoformat()
-    p.mkdir(parents=True, exist_ok=True)
-    return p / "session_log.jsonl"
+    path = log_file(session_date)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 async def poll_once(client: httpx.AsyncClient, base_url: str, seen_ids: set[str],

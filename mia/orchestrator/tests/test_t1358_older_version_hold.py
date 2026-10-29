@@ -116,5 +116,7 @@ def test_held_on_the_older_figure_is_refused(tmp_path, older_run, monkeypatch):
         # T-2127: a held card is a WATCH row (desk_action.py): no written reason releases it
         for reason in ("x", "SIMULATED: owner takes the older negative figure knowingly"):
             refused = client.post(f"/api/orchestrator/inbox/{held['event_id']}/approve", json={"override_reason": reason})
-            assert refused.status_code == 409 and "Watch only - do not trade: Backtest loses" in refused.json()["detail"]
+            # T-2121: an older build's figure is "not available" for the running code, never "Backtest loses"
+            detail = refused.json()["detail"]
+            assert refused.status_code == 409 and "Watch only - do not trade: Backtest not available" in detail, detail
         assert store.inbox.get(held["event_id"])["status"] == "HELD_BACKTEST"

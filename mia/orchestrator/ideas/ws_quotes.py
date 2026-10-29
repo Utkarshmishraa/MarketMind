@@ -73,11 +73,13 @@ def to_quote(tradingsymbol: str, contract: dict, tick: dict, max_age: float) -> 
                     **({"lastTradeTime": tick["last_trade_ts"]} if tick.get("last_trade_ts") else {})}}
 
 
-def quiet_quote(tradingsymbol: str, contract: dict, tick: dict, now) -> dict | None:
+def quiet_quote(tradingsymbol: str, contract: dict, tick: dict, now, kind: str = stream_quote.QUIET) -> dict | None:
     """T-1148 (pure): a QUIET contract (stream_quote: connected, held, no packet since) as an Insight option quote with
     the last price and the book as last sent, its own exchange ``timestamp`` and the ``stream`` block ("last trade
     HH:MM"). A DISPLAY answer only: liquidity never stores it in the gate cache (approving needs a LIVE book or a fresh
-    REST read). Fields the packet lacks are left out, never invented."""
+    REST read). Fields the packet lacks are left out, never invented.
+    T-1972 ``kind`` LIVE: a fresh packet whose book is not complete (block state LIVE, "live · Kite stream"); the same
+    display-only answer."""
     if not isinstance(tick, dict) or _num(tick.get("ltp")) is None or not tick.get("exchange_ts"):
         return None
     leg = {"tradingsymbol": tradingsymbol, "lastPrice": _num(tick.get("ltp"))}
@@ -89,14 +91,15 @@ def quiet_quote(tradingsymbol: str, contract: dict, tick: dict, now) -> dict | N
     return {"tradingsymbol": tradingsymbol, "source": SOURCE, "timestamp": tick["exchange_ts"],
             "lot_size": contract.get("lot_size"), "strike": contract.get("strike"),
             "option_type": contract.get("option_type"), "leg": leg,
-            "stream": stream_quote.block(stream_quote.QUIET, tick, now)}
+            "stream": stream_quote.block(kind, tick, now)}
 
 
 async def fetch(contracts: dict[str, dict], client_factory=None, timeout: float = 1.5,
                 quiet: bool = False) -> dict[str, dict]:
     """{tradingsymbol: quote} for the contracts the WebSocket can answer now. Never raises; {} on any trouble.
     T-1148 ``quiet`` (display reads only): a contract the stream holds with no packet since (stream_quote QUIET) is
-    answered too, by quiet_quote (its ``stream`` block says so); without it only a fresh complete book answers."""
+    answered too, by quiet_quote (its ``stream`` block says so); T-1972: so is a fresh packet with an incomplete book
+    (block state LIVE). Without ``quiet`` only a fresh complete book answers (every gate read)."""
     by_token: dict[int, str] = {}
     for symbol, contract in contracts.items():
         if isinstance(contract, dict) and (tok := _token(contract)) is not None and len(by_token) < MAX_TOKENS:
@@ -124,7 +127,11 @@ async def fetch(contracts: dict[str, dict], client_factory=None, timeout: float 
     for tok, symbol in by_token.items():
         if (quote := to_quote(symbol, contracts[symbol], ticks.get(str(tok)), max_age)) is not None:
             out[symbol] = quote
-        elif quiet and stream_quote.state(body, tok, now, max_age)[0] == stream_quote.QUIET \
-                and (quote := quiet_quote(symbol, contracts[symbol], ticks.get(str(tok)), now)) is not None:
+        elif quiet and (kind := stream_quote.state(body, tok, now, max_age)[0]) is not None \
+                and (quote := quiet_quote(symbol, contracts[symbol], ticks.get(str(tok)), now, kind)) is not None:
+            # T-1972 (display reads only): a QUIET contract, or a FRESH packet whose book is not complete (to_quote
+            # refused it: one side of the depth empty, the usual shape of a thin stock option). Before, that fresh
+            # packet was dropped, the card waited on the REST batch and said "no live quote" while the engine held its
+            # price; it is now shown, labelled, and never stored in the gate cache (liquidity.stream_display).
             out[symbol] = quote
     return out

@@ -70,6 +70,18 @@ export function jobRow(job) {
   };
 }
 
+/** The after-close chain summary, when batch-health has one. The server owns its results, end time and close estimate. */
+export function afterCloseChainView(chain) {
+  const jobs = Array.isArray(chain?.jobs) ? chain.jobs : [];
+  if (!jobs.length) return {available: false, jobs: [], finished: null, closeLine: null};
+  return {
+    available: true,
+    jobs: jobs.map(jobRow),
+    finished: chain.finished_at ? istStamp(chain.finished_at) : null,
+    closeLine: chain.close_line || null,
+  };
+}
+
 /** The overview's jobs, warnings and per-section read stamps. Platform services come from the shared operations board. */
 export function overviewView({batch = null, settings = null} = {}) {
   const stale = (batch?.alerts || []).find(alert => alert.kind === 'BACKTEST_RESULTS_STALE');

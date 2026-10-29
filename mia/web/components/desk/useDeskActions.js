@@ -32,12 +32,12 @@ export function useDeskActions(readOnly) {
     try { await fn(); } finally { busy.current.delete(key); }
   };
   const API = deskApi();
-  const decide = (item, action, reason) => once(`decide:${item.event_id}`, async () => {
+  const decide = (item, action) => once(`decide:${item.event_id}`, async () => {
     const key = `decide:${item.event_id}`;
     if (readOnly || item.test) return;
     say(key, '…');
     try {
-      const d = await post(`${API}/inbox/${encodeURIComponent(item.event_id)}/${action}?mode=live`, {note: '', override_reason: reason || ''});
+      const d = await post(`${API}/inbox/${encodeURIComponent(item.event_id)}/${action}?mode=live`, {note: ''});
       say(key, `✓ ${d.status || action.toUpperCase()} · recorded only, nothing is ordered${d.link ? ' · now in Approved · waiting' : ''}`);
       setTimeout(() => refresh('monitor'), 800);
     } catch (e) {
@@ -106,7 +106,7 @@ export function useDeskActions(readOnly) {
 
 /** The feedback key of one step action (the text shown beside its buttons). */
 export function feedbackKey(act, row) {
-  if (act.id === 'approve' || act.id === 'reject' || act.id === 'override') return `decide:${act.item?.event_id}`;
+  if (act.id === 'approve' || act.id === 'reject') return `decide:${act.item?.event_id}`;
   if (act.id === 'ack') return `ack:${act.group}`;
   if (act.id === 'snooze') return `snooze:${act.group}`;
   if (act.id === 'took') return `link:enter:${act.link ?? row?.src?.link_id}`;

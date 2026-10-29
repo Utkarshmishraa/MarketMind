@@ -1,9 +1,6 @@
 import styles from './ui.module.css';
 import Icon from './Icon';
 
-// T-1212: the one empty state lives in EmptyState.tsx; re-exported so existing imports keep working.
-export {EmptyState} from './EmptyState';
-
 // Collapsed secondary detail: key numbers stay above, the rest opens on demand.
 export function Details({summary = 'Details', children, open}) {
   return <details className="details-fold" open={open}><summary>{summary}</summary><div>{children}</div></details>;
