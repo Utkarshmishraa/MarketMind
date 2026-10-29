@@ -79,7 +79,7 @@ def test_the_explain_route_sends_the_quote_inside_the_card_state(monkeypatch):
         return {"available": True, "closed_count": 0}
 
     app = FastAPI()
-    app.include_router(desk_ai_router.build_router(_Repo(), _Store(), None, answer_fn=answer_fn, personal_fn=personal_fn))
+    app.include_router(desk_ai_router.build_router(_Repo(), _Store(), None, answer_fn=answer_fn, personal_fn=personal_fn, inline_wait_s=2.0))
     c = TestClient(app)
     assert c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "sim-w"}).json()["available"]
     question, evidence = seen[0]

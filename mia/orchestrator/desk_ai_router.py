@@ -5,7 +5,9 @@ Three read-only routes, all advisory and labelled "AI-written - please verify":
 * ``GET  /api/orchestrator/desk/ai/explain?idea_id=..|decision_id=..`` - why this row fired, what to check, data
   quality. Ideas go to AIAD's grounded Q&A (``market/answer_question``, every figure checked against the evidence);
   decisions go to ``market/explain_decision`` (data quality computed in code, the model cannot upgrade it).
-  Cached per subject and per state (an idea's status and event count), so a new event explains again.
+  Cached per subject and per evidence fingerprint (``idea_fingerprint``: what the card shows), so a changed card
+  explains again and an event that changes nothing on the card does not. T-1790: answered at once from that cache, else
+  ``pending`` while one background generation per key runs; the desk asks again for that one card.
 * ``POST /api/orchestrator/desk/ai/ask`` - a question about the selected row (focus) and today's session, answered
   by AIAD's trade-desk task (``market/answer_question``) from MIA's own evidence.
 * ``GET  /api/orchestrator/desk/ai/debrief`` - after-close session debrief: today's ideas, decisions and the user's
@@ -19,6 +21,7 @@ unavailable the route answers ``available: false`` with the reason (never a blan
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -38,10 +41,12 @@ LABEL = "AI-written - please verify. Advisory only: AI never approves, sizes or 
 CACHE_SECONDS = 20 * 60
 CACHE_MAX = 300
 ASK_LOCK_WAIT_S = 25.0
-# T-1790 (live 24 Oct: GET explain p95 17 s against its 500 ms budget, the request waited for the local model): an
-# explanation not cached is generated in the background, one at a time; the route waits at most EXPLAIN_INLINE_WAIT_S
-# for it and otherwise answers "pending" so the desk asks again after PENDING_RETRY_S.
-EXPLAIN_INLINE_WAIT_S = 0.3
+# T-1790 (live 24 Oct: GET explain p95 17 s against its 500 ms budget, the request waited for the local model; live
+# 26 Oct: still 460-696 ms in session because a miss waited 300 ms inline): an explanation not cached is generated in
+# the background, one at a time, and the route answers "pending" AT ONCE (no inline wait: EXPLAIN_INLINE_WAIT_S = 0)
+# so the desk asks again after PENDING_RETRY_S. T-2206: the first answer after 30 idle minutes is a cold model load,
+# which now costs the reader nothing but a few polls.
+EXPLAIN_INLINE_WAIT_S = 0.0
 PENDING_RETRY_S = 5
 GENERATION_QUEUE_MAX = 12       # queued explanations beyond this drop the oldest (the desk asks again for its own)
 FAILED_HOLD_S = 60.0            # a failed generation's reason is answered once within this window
@@ -102,6 +107,20 @@ def plain_words(text: str) -> str:
         return words[:1].upper() + words[1:] if m.group(0)[:1].isupper() else words
     return _SNAKE.sub(lambda m: PLAIN_KEYS.get(m.group(0), m.group(0).replace("_", " ")),
                       _QUOTED_KEY.sub(quoted, text or ""))
+
+
+# T-1790: the fields of an idea that its explanation describes (what the card shows). A change to any of them is a new
+# card, so a new explanation; a quote tick, the user's trades or an event that changes none of them is not.
+FINGERPRINT_FIELDS = ("status", "kind", "side", "entry", "stop", "targets", "targets_hit", "horizon", "family")
+
+
+def idea_fingerprint(idea: dict[str, Any]) -> str:
+    from orchestrator.explain import idea_direction, idea_entered, initial_stop
+    contract = idea.get("contract") if isinstance(idea.get("contract"), dict) else {}
+    card = {k: idea.get(k) for k in FINGERPRINT_FIELDS}
+    card.update(entered=idea_entered(idea), initial_stop=initial_stop(idea), direction=idea_direction(idea),
+                contract=contract.get("tradingsymbol"), realised=len(idea.get("realised_legs") or []))
+    return hashlib.sha1(json.dumps(card, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
 def guard_hits(text: str) -> list[str]:
@@ -237,7 +256,8 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
                  answer_fn: Callable[..., Awaitable[dict]] | None = None,
                  explain_fn: Callable[[dict], Awaitable[dict]] | None = None,
                  personal_fn: Callable[[str | None], Awaitable[dict]] | None = None,
-                 clock: Callable[[], float] = time.monotonic) -> APIRouter:
+                 clock: Callable[[], float] = time.monotonic,
+                 inline_wait_s: float = EXPLAIN_INLINE_WAIT_S) -> APIRouter:
     router = APIRouter()
     cache: dict[tuple, tuple[float, dict]] = {}
     lock = asyncio.Lock()   # one AI request at a time from the desk (the local GPU runs one model request at a time)
@@ -261,8 +281,14 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
             return store.ideas(None, DAY_IDEAS_MAX, day)
 
     def cached(key: tuple) -> dict | None:
+        """The cached answer, checked by the wording guard again on every read (T-2227 style: the one guard on
+        every read, so a rule added later also covers answers written before it)."""
         hit = cache.get(key)
         if hit and clock() - hit[0] < CACHE_SECONDS:
+            hits = guard_hits(hit[1].get("text") or "") if hit[1].get("available") else []
+            if hits:
+                log.warning("desk_ai_withheld_cached hits=%s", hits[:3])
+                return {**withheld(hits), "label": LABEL, "cached": True}
             return {**hit[1], "cached": True}
         return None
 
@@ -323,7 +349,7 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
     state: dict[str, Any] = {"loop": None, "worker": None, "ai_ok_at": None, "ai_tried": False}
 
     def idea_key(mode: str, idea: dict) -> tuple:
-        return ("idea", mode, idea["idea_id"], idea.get("status"))   # 24 Oct perf: a new event is not a new explanation
+        return ("idea", mode, idea["idea_id"], idea_fingerprint(idea))   # T-1790: a changed card, a new explanation
 
     async def explain_idea(idea: dict, mode: str) -> dict:
         from orchestrator.explain import idea_evidence
@@ -449,8 +475,9 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
     async def desk_ai_explain(idea_id: str | None = Query(default=None, max_length=120),
                               decision_id: str | None = Query(default=None, max_length=120),
                               mode: str = Query(default="live", pattern="^live$")):
-        """The cached explanation, else at most EXPLAIN_INLINE_WAIT_S for the background one, else ``pending`` (T-1790:
-        the route never waits for the model; the desk asks again after ``retry_after_s``)."""
+        """The cached explanation, else ``pending`` at once while ONE background generation per key runs (T-1790: the
+        route never waits for the model; the desk asks again after ``retry_after_s``). ``inline_wait_s`` (default 0)
+        exists only for tests whose fake provider answers in the same loop turn."""
         if not idea_id and not decision_id:
             raise HTTPException(422, "idea_id or decision_id is required")
         state["loop"] = asyncio.get_running_loop()
@@ -476,10 +503,15 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         if failed and clock() - failed[0] < FAILED_HOLD_S:
             return failed[1]
         fut = submit(key, make, asked=True)
-        try:
-            body = await asyncio.wait_for(asyncio.shield(fut), EXPLAIN_INLINE_WAIT_S)
-        except asyncio.TimeoutError:
-            return pending()
+        if fut.done():
+            body = fut.result()
+        elif inline_wait_s <= 0:
+            return pending()   # T-1790: never wait for the model; the generation runs on after this answer
+        else:
+            try:
+                body = await asyncio.wait_for(asyncio.shield(fut), inline_wait_s)
+            except asyncio.TimeoutError:
+                return pending()
         if body is None:
             return pending()
         failures.pop(key, None)   # answered here: not again
