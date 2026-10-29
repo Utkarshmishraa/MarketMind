@@ -1,7 +1,7 @@
 """DF-4 / T-808 phase 2: option-idea quotes from the signal engine's Kite WebSocket (tier C, contracts).
 
 The engine holds the ONE Kite WebSocket (https://kite.trade/docs/connect/v3/websocket/, read 8 Oct 2026). Reading
-``/ticks/latest?tokens=...&tier=C`` leases the contracts on it for 330 s (renewed by every Desk read) in full mode, whose
+``/ticks/latest?tokens=...&tier=C`` leases the contracts on it for 30 s (renewed by every Desk read) in full mode, whose
 packets carry the best bid / ask (market depth), day volume and open interest. A contract whose latest packet has all
 four, received within ``IDEAS_WS_QUOTE_MAX_AGE_SECONDS`` (default 10 s), is returned in the Insight option-quote shape
 with source ``KITE_WS_LIVE``, so ``build_quote`` runs every liquidity check unchanged on it (live source, exchange-time
