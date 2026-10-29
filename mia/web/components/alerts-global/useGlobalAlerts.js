@@ -25,6 +25,8 @@ import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, alertsPollMs, DAY_POLICY
   SNOOZE_PATH, ackBody, activeSnoozes, bannerItems, bannerLine, clearAllPlan, criticalAlertKeys, dismissBody, evaluate,
   isServerAlert, readDaySet, readPrefs, snoozeBody, soundsToPlay, writeDaySet, writePrefs} from './model';
 import {isSoundToggleEvent, soundToggle} from './sound-toggle';
+import {LAYOUT} from '@/lib/ui-layout';
+import {phoneMediaQuery} from '@/lib/ui-core/breakpoint';
 
 const POLICY_MS = 300000;
 const storage = () => { try { return window.localStorage; } catch { return null; } };
@@ -48,6 +50,13 @@ export function firstReadDelay(startedAt, at) {
   return Number.isFinite(startedAt) && Number.isFinite(at) ? Math.max(0, Math.min(FIRST_READ_MS, FIRST_READ_MS - (at - startedAt))) : FIRST_READ_MS;
 }
 const perfNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : NaN);
+
+
+// T-2163: a touch phone never plays alert sounds; a phone is the one phone rule (portrait, or held sideways: 800 x 384),
+// the same media query as the CSS phone blocks (lib/ui-core/breakpoint.js phoneMediaQuery from layout.json bp.phone)
+export function touchPhone(win) {
+  try { return win.matchMedia('(pointer: coarse)').matches && win.matchMedia(phoneMediaQuery(LAYOUT)).matches; } catch { return false; }
+}
 
 export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
   const [items, setItems] = useState([]);
@@ -259,7 +268,7 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
   // Mount: the coordinator, window listeners, the 1-second tick (heartbeat, polling schedule, repeats, title).
   useEffect(() => {
     const coord = createShellSound({
-      isPhone: () => { try { return window.matchMedia('(pointer: coarse) and (max-width: 779px)').matches; } catch { return false; } },
+      isPhone: () => touchPhone(window),
       storage: storage(),
       deskInPage,   // T-1601: the React Desk in this page: a desk tab in the election; the shell plays the Desk's sounds itself
       id: `s-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`,

@@ -199,8 +199,8 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
     border: 1px solid var(--lineStrong); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .4); }
 }
 
-/* ---- phone (layout.json bp.phone.maxWidth = 779): header, market strip, page first; the rail opens full width ---- */
-@media (max-width: 779px) {
+/* ---- phone (layout.json bp.phone, lib/ui-core/breakpoint.js phoneMediaQuery: portrait or a short landscape screen): header, market strip, page first; the rail opens full width ---- */
+@media (max-width: 779px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .root .content:global(.content-wrap) > :global(main), .root .content:global(.content-wrap) > :global(div) { height: auto; min-height: 100%; }
   .content :global(.ui-page) { height: auto; min-height: 100%; grid-template-rows: auto auto; align-content: start; }
   .content :global(.ui-page[data-kpis='none']) { grid-template-rows: auto; }

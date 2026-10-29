@@ -414,7 +414,7 @@ p.dim { line-height: 16px; }
 /* T-2120 (owner 28 Oct: heatmap tiles too small to read on phones): on a phone a tile is a full touch target
    (layout.json dashboardHeat.tile.phoneMinH), the 'By move' grid has fewer, wider tiles (phoneMoveMin), and the symbol and
    % change are a size up; a tap opens the company details. The colour scale is unchanged. */
-@media (max-width: 779px) {
+@media (max-width: 779px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .scope :global(.ui-card-body) .sector[data-sector] .tile, .scope :global(.ui-card-body) .tile { height: var(--heat-tile-phone-h, 44px); padding: 2px 6px; }   /* a height: the shared tap rule sets min-height !important */
   .scope :global(.ui-card-body) .heatScroll[data-mode='move'] { grid-template-columns: repeat(auto-fill, minmax(var(--heat-move-min-phone, 150px), 1fr)); gap: 4px; }
   .sector[data-sector] .tileSym, .tileSym { font-size: 14px; line-height: 18px; }
