@@ -58,7 +58,7 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .seg { display: flex; gap: 4px; flex-wrap: wrap; }
 .btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--s2); color: var(--tx); border-radius: 6px; padding: 5px 11px; cursor: pointer; text-decoration: none; font-size: 14px; min-height: 32px; }
 .btn:hover { background: var(--s3); }
-@media (min-width: 780px) {
+@media (min-width: 600px) {
   /* T-1018: tabs share page and KPI geometry; the persistent strip never moves on a view switch. */
   /* T-595: keep the page inside the shell viewport; list and trade file own their scrolling. */
   /* T-885: the final band has one note (Kite cash, up to two lines) since the daily-budget note was removed, so its height
@@ -199,7 +199,7 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 @media (max-width: 1279px) { }
 @media (max-width: 1599px) { }
 @media (max-width: 1180px) { }
-@media (max-width: 779px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .chip, .seg button, .btn { min-height: 44px; }
   .kv { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
   .table { display: block; width: 100%; min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
@@ -244,16 +244,16 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .performanceCard .cal { width: 100%; table-layout: fixed; }
 .performanceCard .cal td { min-width: 0; height: 24px; padding: 2px; overflow-wrap: anywhere; }
 .performanceCard .calendars { gap: 6px; }
-@media (min-width: 780px) {
+@media (min-width: 600px) {
   .performance > .panelHead, .performance > p { flex: none; }
   .performanceColumns { flex: 0 0 auto; min-height: auto; }
   .performanceColumn { min-height: auto; }
   .performanceCard { flex: 0 0 auto; min-height: auto; }
 }
-@media (max-width: 779px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .performanceColumns { grid-template-columns: minmax(0, 1fr); }
   .performanceCard { overflow: visible; }
-}@media (max-width: 779px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+}@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
 }
 
 /* T-1402 (T-1394 spec 6.3): Trades on the one-layout template. `.scope` carries this page's colour words into the shared
@@ -312,7 +312,7 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .alertList { list-style: none; margin: 0; padding: 0 12px; display: grid; gap: 2px; font-size: 13px; }
 .alertList li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 3px 0; border-top: 1px solid var(--line); }
 .alertList li strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 779px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .lrow > .lsub, .lrow > .ltags { grid-column: 1 / -1; white-space: normal; overflow: visible; }
   .lrow > .lsub { overflow-wrap: anywhere; }
   .lrow > .ltags { flex-wrap: wrap; justify-content: flex-start; }

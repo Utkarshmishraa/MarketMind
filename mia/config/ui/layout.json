@@ -42,7 +42,7 @@
     "1366": {"box": 280, "list": 400, "picker": 260, "cols": {"full": 3, "list": 2}, "kpis": 5},
     "1600": {"box": 320, "list": 440, "picker": 280, "cols": {"full": 4, "list": 3}, "kpis": 6},
     "1920": {"box": 320, "list": 480, "picker": 300, "cols": {"full": 4, "list": 3}, "kpis": 6},
-    "phone": {"maxWidth": 779, "landscapeMaxHeight": 500, "landscapeMaxWidth": 1023, "kpiWidth": 150, "cols": 1, "gap": 6, "pad": 6}
+    "phone": {"maxWidth": 599, "landscapeMaxHeight": 500, "landscapeMaxWidth": 1023, "kpiWidth": 150, "cols": 1, "gap": 6, "pad": 6}
   },
   "viewports": {
     "laptop": {"w": 1366, "h": 768},

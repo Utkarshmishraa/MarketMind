@@ -94,7 +94,7 @@ export const LAYOUT = deepFreeze({
       "kpis": 6
     },
     "phone": {
-      "maxWidth": 779,
+      "maxWidth": 599,
       "landscapeMaxHeight": 500,
       "landscapeMaxWidth": 1023,
       "kpiWidth": 150,

@@ -108,7 +108,7 @@
     --kpis: 6;
   }
 }
-@media (max-width: 779px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   :root {
     --kpi-w: 150px;
     --cols-full: 1;

@@ -180,7 +180,7 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 
 /* T-1561: a page with many tabs (Strip.jsx TIGHT_HEADER_TABS; System since Storage) at the 1366 breakpoint: the links and
    tabs keep every word and lose side padding, so the header stays one line and no tab is hidden */
-@media (min-width: 780px) and (max-width: 1599px) {
+@media (min-width: 600px) and (max-width: 1599px) {
   .bar[data-fit='tight'] .link { padding: 4px 2px; }
   .bar[data-fit='tight'] :global(.ui-tab) { padding: 4px 3px; }
 }
@@ -205,7 +205,7 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 }
 
 /* ---- phone (layout.json bp.phone, lib/ui-core/breakpoint.js phoneMediaQuery: portrait or a short landscape screen): header, market strip, page first; the rail opens full width ---- */
-@media (max-width: 779px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .root .content:global(.content-wrap) > :global(main), .root .content:global(.content-wrap) > :global(div) { height: auto; min-height: 100%; }
   .content :global(.ui-page) { height: auto; min-height: 100%; grid-template-rows: auto auto; align-content: start; }
   .content :global(.ui-page[data-kpis='none']) { grid-template-rows: auto; }

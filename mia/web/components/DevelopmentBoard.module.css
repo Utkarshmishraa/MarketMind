@@ -90,7 +90,7 @@
 .architecture summary { cursor:pointer; }
 
 /* phone (the shell's phone width, T-1171): one document scroll, the flow in two rows, one column of cards */
-@media (max-width:779px) {
+@media (max-width:599px) {
   .page { height:auto; overflow:visible; }
   .metaLong { display:none; }
   .metaShort { display:inline; }

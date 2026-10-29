@@ -2,7 +2,7 @@
    imports it once (app/layout.jsx); the stand-alone Desk loads the same file as /ui-core/ui.css. Both render the same
    class names on the same tokens (ui-tokens.css, generated from mia/config/ui/*.json), so the two can never drift
    (parity test: mia/web/tests/e2e/t1394-ui-parity.spec.ts). Layout values come only from the tokens; the few media
-   queries below mirror layout.json bp (phone maxWidth 779) and are checked against it by tests/ui-core-css.test.js. */
+   queries below mirror layout.json bp (phone maxWidth 599) and are checked against it by tests/ui-core-css.test.js. */
 
 /* the components size from their own tokens, never from the host page (web body 15/1.5, Desk dashboard.css) */
 .ui-page, .ui-page *, .ui-page *::before, .ui-page *::after { box-sizing: border-box; }
@@ -203,8 +203,8 @@
   :where(a[href], button, [role='button']):where(.ui-chip, [data-chip], .ui-badge) { min-height: 24px !important; min-width: 24px !important; }
 }
 
-/* ---- phone (layout.json bp.phone.maxWidth = 779): KPIs wrap into rows, cards stack at their natural height ---- */
-@media (max-width: 779px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+/* ---- phone (layout.json bp.phone.maxWidth = 599): KPIs wrap into rows, cards stack at their natural height ---- */
+@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   /* the rows keep their natural height: stretched auto rows grew the KPI strip while the cards loaded (T-452 CLS 0.13) */
   /* T-1727 (T-1481): the page grows down (overflow-y visible) but clips sideways: the closed drawer waits off screen to the
      right (translateX), and clip (not hidden) is no scroll container, so a focus move never pans the page. One rule for every
