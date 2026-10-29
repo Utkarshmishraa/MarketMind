@@ -6,10 +6,11 @@ import {afterCloseChainView} from '../components/system/model';
 describe('the decisions-down line from the web front door', () => {
   const down = {status: 503, message: 'The decisions service is not answering (it may be restarting). Retrying in 5 s.'};
   it('shows when the health read gets the front door 503 naming decisions', () => {
-    expect(decisionsDownNotice({operationsErrorInfo: down})).toMatchObject({text: 'The decisions service is not answering'});
+    expect(decisionsDownNotice({operationsErrorInfo: down})).toEqual({text: 'The decisions service is not answering', line: 'ideas, alerts and the Desk are not updating until it answers again (retrying; System > Health has the restart)'});
   });
   it('stays away on an answer, a bad answer, or another service', () => {
     expect(decisionsDownNotice({operationsErrorInfo: null})).toBeNull();
+    expect(decisionsDownNotice({operationsErrorInfo: {status: 500, message: 'The decisions service failed'}})).toBeNull();
     expect(decisionsDownNotice({operationsErrorInfo: {status: 502, message: 'Operations board answered an unknown schema'}})).toBeNull();
     expect(decisionsDownNotice({operationsErrorInfo: {status: 503, message: 'The MarketMind server is not answering'}})).toBeNull();
     expect(decisionsDownNotice(undefined)).toBeNull();

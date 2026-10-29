@@ -133,6 +133,15 @@ function viewProps(d, view, extra = {}) {
 
 describe('indicators: no volume and no VWAP on any index series; closed candles only', () => {
   const cs = candles5m('11:45:00');
+  it('index quick switches carry one plain reason and no repeated paragraph', () => {
+    const view = resolveView({ kind: 'index', symbol: 'NIFTY' }, []);
+    const d = deriveChart({ payload: payloadOf(cs, { is_index: true }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
+    const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view)} />);
+    for (const id of ['vwap', 'volume']) {
+      expect(html).toMatch(new RegExp(`data-ind="${id}"[^>]*aria-disabled="true"[^>]*title="[^"]*: indices have no traded volume"`));   // T-2340: "<label>: <reason>"
+    }
+    expect(html).not.toContain('data-ind-reason');
+  });
   it('an index has no VWAP and no volume; a stock has session VWAP intraday and none on day candles', () => {
     const idx = deriveChart({ payload: payloadOf(cs, { is_index: true }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view: resolveView({ kind: 'index', symbol: 'NIFTY' }, []), groupsOn });
     expect(idx.indicators.vwap).toBeNull();
@@ -203,6 +212,7 @@ describe('the closing-auction freeze (schedule era NSE-CAS-2026-08)', () => {
     expect(pre.zones).toEqual([]);
   });
   it('the last-price age counts up and turns STALE at quote_stale_seconds (120 from ideas.yaml)', () => {
+    expect(ageState(null, sec('11:02:00'), 120)).toMatchObject({tone: 'UNAVAILABLE', text: 'Last price is not available'});  // T-1869
     expect(config.staleSeconds).toBe(120);
     expect(ageState(sec('11:00:00'), sec('11:01:59'), 120).tone).toBe('LIVE');
     expect(ageState(sec('11:00:00'), sec('11:02:00'), 120)).toMatchObject({ tone: 'STALE', secs: 120 });
@@ -318,11 +328,11 @@ describe('my trade lines from fills (FILLS_FIFO_V1), read-only', () => {
   });
   it('T-1311: with level_sources the rule stop and targets are labelled MIA and the broker GTT and your own stop YOUR', () => {
     const sources = { mia: { source: 'MIA_RULE', initial_stop: 108, stop: 112, trailed: true, targets: [131.6, 140] },
-      yours: { source: 'BROKER_GTT', gtt_stop: 105, gtt_target: 150, own_stop: 110 } };
+      yours: { source: 'BROKER_GTT', gtt_stop: 104.5, gtt_target: 150, own_stop: 110 } };
     const { lines } = tradeLines({ ...OPT, level_sources: sources, user_plan: { stop: 99 } }, []);
     const titles = lines.map(l => l.title);
     expect(titles).toEqual(expect.arrayContaining(['MIA STOP AT ENTRY 108.00', 'MIA STOP NOW 112.00 (trailed)', 'MIA T1 131.60', 'MIA T2 140.00',
-      'YOUR OWN STOP 110.00 (your plan)', 'YOUR GTT STOP 105.00', 'YOUR GTT TARGET 150.00']));
+      'YOUR OWN STOP 110.00 (your plan)', 'YOUR GTT STOP 104.50', 'YOUR GTT TARGET 150.00']));
     expect(titles.some(t => t.startsWith('MY STOP') || /^MY T\d/.test(t))).toBe(false);   // nothing of MIA's is called "MY"
     expect(titles.some(t => t.startsWith('YOUR OPEN AVG'))).toBe(true);   // the fills are yours
   });

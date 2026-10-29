@@ -15,4 +15,15 @@ describe('Desk position price word', () => {
     expect(desk.positionPriceWord(fresh, now)).toBe('live');
     expect(rows.positionPriceAge(fresh, now)).toBe('');
   });
+
+  it('T-1966 separates the stale-trade age from the live word at the Desk row threshold', () => {
+    const now = Date.parse('2026-10-23T11:30:00+05:30');
+    const trackerRow = ageSeconds => ({price_state: 'live', price_at: new Date(now - ageSeconds * 1000).toISOString(),
+      price_answered_at: now - ageSeconds * 1000, ltp: 110});
+    const old = trackerRow(8), fresh = trackerRow(4);
+    expect(desk.positionPriceWord(old, now)).toBe('last trade');
+    expect(rows.positionPriceAge(old, now)).toBe('8 s old');
+    expect(desk.positionPriceWord(fresh, now)).toBe('live');
+    expect(rows.positionPriceAge(fresh, now)).toBe('');
+  });
 });
