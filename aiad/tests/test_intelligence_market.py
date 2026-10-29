@@ -300,3 +300,113 @@ def test_t2177_the_prompt_example_paths_exist_and_it_states_the_driver_limit_and
     assert "Do not use the words buy, sell or short" in prompt
     ev_full, _ = evidence_for()
     assert "for example setup.state or reasons[0]" in market.build_prompt(ev_full)
+
+
+# ---- T-2179: Desk answers get the same side words and word rule; the think retry's budget fits the context ----
+
+DESK_DAY = "2026-10-28"
+DESK_IDEAS = [
+    {"idea_id": "o-1", "symbol": "KALYANKJIL", "kind": "OPTION", "side": "BUY", "status": "ACTIVE", "entry": 33.6,
+     "stop": 25.2, "targets": [42.0], "contract": {"tradingsymbol": "KALYANKJIL26NOV500CE", "option_type": "CE"}},
+    {"idea_id": "w-1", "symbol": "NIFTY", "kind": "OPTION", "side": "SELL", "status": "ACTIVE", "entry": 120.5,
+     "stop": 160.0, "targets": [80.0]},
+    {"idea_id": "e-1", "symbol": "SIMULATED", "kind": "EQUITY", "side": "SELL", "status": "ACTIVE", "entry": 544.8,
+     "stop": 569.8, "targets": [531.2]},
+    {"idea_id": "f-1", "symbol": "SIMFUT", "kind": "FUTURES", "side": "BUY", "status": "ACTIVE", "entry": 2210.0,
+     "stop": 2180.0, "targets": [2260.0]},
+]
+
+
+def test_t2179_every_side_in_desk_evidence_is_shown_in_words_and_the_input_is_not_changed():
+    from aiad.intelligence import trade_desk
+    ev = trade_desk.gather([], DESK_IDEAS, {"idea": DESK_IDEAS[0]}, DESK_DAY)
+    ev["personal_trades"] = {"available": True, "open_legs": [{"tradingsymbol": "NIFTY26NOV24500PE", "side": "BUY"}]}
+    before = json.dumps(ev, sort_keys=True)
+    out = market.neutral_sides(ev)
+    assert json.dumps(ev, sort_keys=True) == before                     # a copy: the caller's evidence is unchanged
+    sides = {i["idea_id"]: i["side"] for i in out["ideas_sample"]}
+    assert sides == {"o-1": "long (option held, premium paid)", "w-1": "written (option sold to open, premium received)",
+                     "e-1": "bearish-side", "f-1": "long-side"}
+    assert out["focus"]["idea"]["side"] == "long (option held, premium paid)"
+    assert out["personal_trades"]["open_legs"][0]["side"] == "long (option held, premium paid)"   # read from the symbol
+    assert '"side": "BUY"' not in json.dumps(out) and '"side": "SELL"' not in json.dumps(out)
+
+
+def test_t2179_a_desk_answer_gets_side_words_and_the_word_rule_and_passes_when_it_quotes_them(tmp_path):
+    # live 22-29 Oct: 14 Desk answers unavailable; the evidence carried side BUY and the guard withholds a repeated "buy"
+    from aiad.intelligence import trade_desk
+    from aiad.intelligence.contracts import IntelligenceRequest
+    from aiad.intelligence.runner import run_intelligence
+    from aiad.storage.db import connect, migrate
+    from tests.test_agent import capture_handler
+    from tests.test_phase2 import ollama, snap
+
+    conn = connect(tmp_path / "desk.sqlite3")
+    migrate(conn)
+    ev = trade_desk.gather([], DESK_IDEAS, {"idea": DESK_IDEAS[0]}, DESK_DAY)
+    bodies: list = []
+    answer = "Idea o-1 is long (option held, premium paid) on KALYANKJIL at an entry of 33.6 with a stop at entry of 25.2."
+    r = run_intelligence(
+        IntelligenceRequest(domain="market", task="answer_question", context={"question": "Why idea o-1?", "evidence": ev}),
+        conn, transport=ollama(capture_handler([answer], bodies)), snap=snap(12), providers=["local"])
+    assert r.status == "ok", r.warnings
+    prompt = bodies[0]["messages"][0]["content"]
+    assert '"side":"BUY"' not in prompt and '"side":"SELL"' not in prompt
+    assert '"side":"long (option held, premium paid)"' in prompt
+    assert market.word_rule("each item's side field") in prompt
+    assert ev["ideas_sample"][0]["side"] == "BUY"                         # the caller's evidence is unchanged
+
+
+def test_t2179_the_explanation_and_the_desk_share_one_word_rule():
+    from aiad.intelligence import trade_desk
+    ev, _ = evidence_for()
+    assert market.word_rule("setup.side") in market.build_prompt(ev)
+    assert market.word_rule("each item's side field") in trade_desk.SYSTEM
+
+
+def test_t2179_the_think_budget_fits_prompt_and_output_into_the_session_context():
+    from math import ceil
+
+    from aiad.core import staging
+    from aiad.hardware.planner import SESSION_CTX
+    ev, _ = evidence_for()
+    explain = len(market.build_prompt(ev))
+    assert staging.think_budget(explain) == staging.THINK_MAX_TOKENS > 2500    # live: 2,500 cut the answers off
+    for chars in (explain, 9000, 15000, 20000):
+        budget = staging.think_budget(chars)
+        assert ceil(chars / staging.CHARS_PER_TOKEN) + staging.THINK_REPAIR_TOKENS + budget <= SESSION_CTX
+    assert staging.think_options(explain)["max_tokens"] == staging.think_budget(explain)
+
+
+def test_t2179_a_replayed_long_think_attempt_is_no_longer_cut_off(tmp_path):
+    # replay of live 22 Oct (8 of 27): two fast attempts fail, the think attempt needs ~3,100 output tokens (thinking +
+    # JSON); with the old 2,500 budget Ollama stopped at the limit ("Output was truncated at 2500 tokens")
+    import httpx
+
+    from aiad.intelligence.contracts import IntelligenceRequest
+    from aiad.intelligence.runner import run_intelligence
+    from aiad.storage.db import connect, migrate
+    from tests.test_phase2 import ollama, snap
+
+    conn = connect(tmp_path / "think.sqlite3")
+    migrate(conn)
+    wrong = json.dumps({**GOOD, "summary": "Price is 99999."})
+    bodies: list = []
+
+    def chat(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        if not body["think"]:
+            return httpx.Response(200, json={"message": {"content": wrong}, "eval_count": 400, "done_reason": "stop"})
+        budget = body["options"]["num_predict"]
+        if budget < 3100:
+            return httpx.Response(200, json={"message": {"content": ""}, "eval_count": budget, "done_reason": "length"})
+        return httpx.Response(200, json={"message": {"content": json.dumps(GOOD)}, "eval_count": 3100,
+                                         "done_reason": "stop"})
+
+    r = run_intelligence(IntelligenceRequest(domain="market", task="explain_decision", context=FIXTURE), conn,
+                         now=NOW, transport=ollama(chat), snap=snap(12), providers=["local"],
+                         max_attempts=2, think_attempts=1)
+    assert [b["think"] for b in bodies] == [False, False, True]
+    assert r.status == "ok", r.warnings
+    assert not any("truncated" in w for w in r.warnings)

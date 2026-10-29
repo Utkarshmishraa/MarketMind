@@ -174,7 +174,7 @@ def _run_intelligence(
         return outcome.errors
 
     def options(n: int) -> dict[str, Any]:
-        return think_options() if think_ok and n > max_attempts else {}
+        return think_options(len(prompt)) if think_ok and n > max_attempts else {}
 
     trial = run_trial(
         conn, prompt, validate, category=market.CATEGORY_EXPLAIN,
@@ -367,6 +367,9 @@ def _run_desk(req: IntelligenceRequest, conn: sqlite3.Connection, *, search: lib
     if library_rows:
         ctx = trade_desk.DeskContext(question=ctx.question,
                                      evidence={**ctx.evidence, "library_note": library.NOTE, "library": library_rows})
+    # T-2179: every BUY / SELL side in the evidence (AIAD's own gather or MIA's) is shown in the words the output guard
+    # accepts, as for the explanation (T-2177); the guard is unchanged
+    ctx = trade_desk.DeskContext(question=ctx.question, evidence=market.neutral_sides(ctx.evidence))
     # T-500 / E-06: build_prompt keeps the prompt within trade_desk.PROMPT_CHARS by whole evidence sections; a character
     # cut here ended the evidence JSON mid-object and dropped the user's own trades first (rehearsal 9 Oct)
     text_ctx = text.TextContext(purpose="trade_desk", prompt=trade_desk.build_prompt(ctx), max_tokens=700)

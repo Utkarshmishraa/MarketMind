@@ -231,13 +231,42 @@ _SIDE_WORDS = {("OPTION", "BUY"): "long (option held, premium paid)",
                ("", "BUY"): "long-side", ("", "SELL"): "bearish-side"}
 
 
+_OPTION_SYMBOL = re.compile(r"\d(?:CE|PE)$")
+
+
+def _is_option(item: dict[str, Any]) -> bool:
+    """An option position, read from its kind, its option type (CE / PE) or its contract's tradingsymbol."""
+    contract = item.get("contract") if isinstance(item.get("contract"), dict) else {}
+    symbol = str(contract.get("tradingsymbol") or item.get("tradingsymbol") or "").upper()
+    return (str(item.get("kind") or "").upper() == "OPTION"
+            or str(item.get("option_type") or contract.get("option_type") or "").upper() in ("CE", "PE")
+            or bool(_OPTION_SYMBOL.search(symbol)))
+
+
 def _neutral_side(setup: Any) -> Any:
+    """One item (a setup, an idea, a trade) with its BUY / SELL side shown in words; any other side is unchanged."""
     if not isinstance(setup, dict) or not isinstance(setup.get("side"), str):
         return setup
     side = setup["side"].strip().upper()
-    kind = "OPTION" if str(setup.get("kind") or "").upper() == "OPTION" else ""
-    word = _SIDE_WORDS.get((kind, side))
+    word = _SIDE_WORDS.get(("OPTION" if _is_option(setup) else "", side))
     return {**setup, "side": word} if word else setup
+
+
+def neutral_sides(value: Any) -> Any:
+    """T-2179: the same side words for every item of a nested evidence payload (the Desk's ideas, decisions' trade
+    setups, the row in focus, the user's own trades). Live 22-29 Oct: Desk answers were withheld for repeating an
+    idea's side "BUY". Returns a copy; the caller's object is never changed."""
+    if isinstance(value, dict):
+        return _neutral_side({k: neutral_sides(v) for k, v in value.items()})
+    if isinstance(value, list):
+        return [neutral_sides(v) for v in value]
+    return value
+
+
+def word_rule(side_field: str) -> str:
+    """The one prompt line that keeps the model clear of the output guard's instruction words (T-2177, T-2179)."""
+    return (f"Do not use the words buy, sell or short: describe a side with the words in {side_field}, and say "
+            "buyers, sellers, buying or selling pressure for market activity.")
 
 
 # T-2177: the old fixed example "setup.state" was copied by the model when the setup had no state (6 of 27 failures
@@ -264,8 +293,7 @@ def build_prompt(evidence: dict[str, Any]) -> str:
         "- Use only facts and numbers that appear in the evidence. Never compute or invent a number.\n"
         f"- Give 1 to {MAX_DRIVERS} drivers. Every driver must cite at least one evidence path that exists in the "
         "evidence above; never cite a path that is not there.\n"
-        "- Do not use the words buy, sell or short: describe the setup's side with the words in setup.side, and "
-        "say buyers, sellers, buying or selling pressure for market activity.\n"
+        f"- {word_rule('setup.side')}\n"
         "- Explain why the software issued this decision using only the reasons, setup, risk, regime and "
         "direction fields; those are the software's own basis.\n"
         "- data_quality was judged separately, now, by the analysis service. It says how old or reliable "
