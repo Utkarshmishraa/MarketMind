@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 
 from orchestrator import system_status as ss
 from orchestrator.api import create_app
-from orchestrator.providers import ProviderManager
+from orchestrator.market_client import MarketClient
 from orchestrator.storage import Repository
 from orchestrator.tests.test_runtime import make_settings
 
@@ -373,9 +373,9 @@ def test_route_is_served_by_the_orchestrator_and_never_reports_ok_without_eviden
     monkeypatch.setenv("MARKETMIND_STATE_DIR", str(tmp_path / "no-state"))
     settings = replace(make_settings(tmp_path / "o.sqlite3"), insight_data_url="http://127.0.0.1:9")
     repo = Repository(settings.database_path)
-    manager = ProviderManager(settings, repo, httpx.AsyncClient(
+    market = MarketClient(settings, httpx.AsyncClient(
         transport=httpx.MockTransport(lambda r: httpx.Response(404, json={}))))
-    app = create_app(settings, repo, manager)
+    app = create_app(settings, repo, market=market)
     with TestClient(app) as client:
         response = client.get("/api/system/status")
         again = client.get("/api/system/status")

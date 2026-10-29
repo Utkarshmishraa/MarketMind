@@ -78,7 +78,19 @@ def _reasoned(values: dict, defaults: dict[str, str]) -> dict:
 
 
 # -- (a) backdrop ----------------------------------------------------------------------------------------------------------
-def backdrop_index(symbol: str, ctx: Any, scan_ctx: dict | None, prev: dict | None = None) -> dict:
+def closed_session(now: datetime, schedule: Any = None) -> str | None:
+    """T-2176: the session (IST date) whose close began the current quiet spell (market_schedule.quiet_since), i.e. the
+    session that closed option-chain values belong to off-market. None while prices can move or the calendar cannot
+    say (fail closed: the level then keeps no as-of)."""
+    try:
+        since = market_schedule.quiet_since(now, schedule)
+    except Exception:   # noqa: BLE001 - an unreadable schedule means no as-of, never an error
+        return None
+    return since.astimezone(IST).date().isoformat() if since is not None else None
+
+
+def backdrop_index(symbol: str, ctx: Any, scan_ctx: dict | None, prev: dict | None = None,
+                   close_session: str | None = None) -> dict:
     # T-1648: the reason of an unavailable context is kept (it was dropped with the context, so every one read
     # "Insight data service not answering", an expired Kite session and a first read still running included)
     ctx_reason = ctx.get("reason") if isinstance(ctx, dict) and not ctx.get("available") else None
@@ -103,12 +115,15 @@ def backdrop_index(symbol: str, ctx: Any, scan_ctx: dict | None, prev: dict | No
     mp = (ctx or {}).get("max_pain") if isinstance((ctx or {}).get("max_pain"), dict) else None
     ctx_source = (ctx or {}).get("source") or "market context"
     ctx_as_of = (ctx or {}).get("as_of")
+    # T-2176 (live 29 Oct 07:15: KITE_CLOSED context, as_of null): closed values with no read time are stamped with the
+    # session they belong to (the one whose close began the quiet spell); a live context never borrows it
+    ctx_session = close_session if ctx and not ctx_as_of and not ctx.get("live") else None
     scanner_stale = bool((scan_ctx or {}).get("stale"))
     out = {
         "symbol": symbol, "spot": spot, "pdc": pdc, "pdh": pdh, "pdl": pdl,
         "levels_source": levels_source, "levels_session": prev.get("session") if prev.get("pdh") is not None else None,
         "pdc_source": ctx_source if ctx and _num(ctx.get("previous_close")) is not None else levels_source or ("signal-engine scanner (previous session)" if _num(sc.get("pdc")) is not None else None),
-        "pdc_as_of": ctx_as_of if ctx and _num(ctx.get("previous_close")) is not None else prev.get("session") or sc.get("as_of") or sc.get("timestamp"),
+        "pdc_as_of": (ctx_as_of or ctx_session) if ctx and _num(ctx.get("previous_close")) is not None else prev.get("session") or sc.get("as_of") or sc.get("timestamp"),
         "pdh_source": levels_source, "pdh_as_of": prev.get("session") if prev.get("pdh") is not None else sc.get("as_of") or sc.get("timestamp"),
         "pdl_source": levels_source, "pdl_as_of": prev.get("session") if prev.get("pdl") is not None else sc.get("as_of") or sc.get("timestamp"),
         "spot_vs_pdc_pct": round((spot - pdc) / pdc * 100, 2) if spot is not None and pdc else None,
@@ -117,7 +132,7 @@ def backdrop_index(symbol: str, ctx: Any, scan_ctx: dict | None, prev: dict | No
         "resistance_wall": walls.get("resistance") if isinstance(walls.get("resistance"), dict) else None,
         "support_wall": walls.get("support") if isinstance(walls.get("support"), dict) else None,
         "max_pain": _num(mp.get("strike")) if mp else None,
-        "source": (ctx or {}).get("source"), "as_of": (ctx or {}).get("as_of"),
+        "source": (ctx or {}).get("source"), "as_of": (ctx or {}).get("as_of"), "close_session": ctx_session,
         "stale": bool((ctx or {}).get("stale")) if ctx else None,
         "scanner_stale": scanner_stale,
     }
@@ -352,7 +367,7 @@ def morning_brief_block(backdrop: dict, calendar: dict, yesterday: dict, now: da
                         idx.get("pdh_as_of") or stamp, pdh_stale, idx.get("reasons", {}).get("pdh"))
     pdl = _source_level("previous-day low", idx.get("pdl"), idx.get("pdl_source") or source,
                         idx.get("pdl_as_of") or stamp, pdl_stale, idx.get("reasons", {}).get("pdl"))
-    oi_source, oi_stamp = idx.get("source") or "Insight option context", idx.get("as_of")
+    oi_source, oi_stamp = idx.get("source") or "Insight option context", idx.get("as_of") or idx.get("close_session")
     resistance = idx.get("resistance_wall") or {}
     support = idx.get("support_wall") or {}
     upper = [pdh, _source_level("OI resistance", resistance.get("strike"), oi_source, oi_stamp, bool(idx.get("stale")), idx.get("reasons", {}).get("resistance_wall")),
@@ -377,7 +392,7 @@ def morning_brief_block(backdrop: dict, calendar: dict, yesterday: dict, now: da
 
     vix = backdrop["india_vix"]
     pcr = idx
-    pcr_value = _source_level("NIFTY PCR", pcr.get("pcr"), pcr.get("source"), pcr.get("as_of"), bool(pcr.get("stale")), pcr.get("reasons", {}).get("pcr"))
+    pcr_value = _source_level("NIFTY PCR", pcr.get("pcr"), pcr.get("source"), pcr.get("as_of") or pcr.get("close_session"), bool(pcr.get("stale")), pcr.get("reasons", {}).get("pcr"))
     vix_value = _source_level("India VIX", vix.get("value"), vix.get("source"), vix.get("as_of"), bool(vix.get("stale")), vix.get("reasons", {}).get("value"))
     events = {"items": calendar.get("events_today") or [], "source": "config/event_calendar.yaml", "as_of": now.isoformat(),
               "reason": calendar.get("events_reason")}
@@ -630,8 +645,9 @@ def build_plan(inp: dict, now: datetime | None = None) -> dict:
     scanner = inp.get("scanner") if isinstance(inp.get("scanner"), dict) else None
     scan_ctx = {r.get("symbol"): r for r in (scanner or {}).get("context") or [] if isinstance(r, dict)}
     daily = inp.get("daily") if isinstance(inp.get("daily"), dict) else {}
+    close = closed_session(now)
     backdrop = {s: backdrop_index(s, (inp.get("contexts") or {}).get(s), scan_ctx.get(SCANNER_INDEX_NAMES.get(s, s)) or scan_ctx.get(s),
-                                  previous_session_levels(daily.get(s), today))
+                                  previous_session_levels(daily.get(s), today), close)
                 for s in INDICES}
     risk, banned = inp.get("risk"), inp.get("banned")
     yesterday = recap_block(inp.get("outcomes"), inp.get("outcomes_date"))

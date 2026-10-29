@@ -72,7 +72,8 @@ async def _max_loop_gap(work, db_path) -> tuple[float, object]:
 
 def test_provider_refresh_writes_never_freeze_the_loop(tmp_path):
     from orchestrator.contracts import DataStatus, Source
-    from orchestrator.providers import ProviderError, ProviderManager
+    from orchestrator.market_client import ProviderError
+    from orchestrator.providers import ProviderManager
     from orchestrator.storage import Repository
     from orchestrator.tests.test_runtime import make_settings
 
@@ -89,7 +90,7 @@ def test_provider_refresh_writes_never_freeze_the_loop(tmp_path):
         try:
             return await _max_loop_gap(lambda: manager._fetch_one(Source.ZERODHA, fetcher), settings.database_path)
         finally:
-            await manager.close()
+            await manager.market.close()
 
     gap, result = asyncio.run(main())
     assert result["status"] == DataStatus.DISCONNECTED.value
@@ -208,15 +209,15 @@ def test_orchestrator_lifespan_supervises_the_loop_watchdog(tmp_path, monkeypatc
     from dataclasses import replace
     from fastapi.testclient import TestClient
     from orchestrator.api import create_app
-    from orchestrator.providers import ProviderManager
+    from orchestrator.market_client import MarketClient
     from orchestrator.storage import Repository
     from orchestrator.tests.test_runtime import make_settings
     monkeypatch.setenv("CONTRACT_FACTS_WORKER_ENABLED", "false")
     settings = replace(make_settings(tmp_path / "o.sqlite3"), insight_data_url="http://127.0.0.1:9")
     repo = Repository(settings.database_path)
-    manager = ProviderManager(settings, repo, httpx.AsyncClient(
+    market = MarketClient(settings, httpx.AsyncClient(
         transport=httpx.MockTransport(lambda r: httpx.Response(404, json={}))))
-    app = create_app(settings, repo, manager)
+    app = create_app(settings, repo, market=market)
     with TestClient(app) as client:
         client.get("/health")
         states = app.state.supervisor.states()

@@ -602,7 +602,7 @@ class Operations:
             state = request.app.state
             model = getattr(state, 'system_status', None)
             if model is None:
-                manager = state.providers
+                manager = state.market
                 model = status_module.wire(supervisor=state.supervisor, repo=state.repository, manager=manager,
                                            operations=self, config=manager.settings)
                 state.system_status = model

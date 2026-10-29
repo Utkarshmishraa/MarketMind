@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from orchestrator.api import create_app
 from orchestrator.contracts import DataStatus, Source
-from orchestrator.providers import AUTH_FAILED, ProviderManager, kite_reset_at, kite_token_state
+from orchestrator.market_client import AUTH_FAILED, MarketClient, kite_reset_at, kite_token_state
 from orchestrator.storage import Repository
 from orchestrator.tests.test_runtime import make_settings
 
@@ -74,8 +74,8 @@ def app_factory(monkeypatch, tmp_path: Path):
     def build(handler, *, insight_url: str = "http://127.0.0.1:8004"):
         settings = replace(make_settings(tmp_path / "o.sqlite3"), insight_data_url=insight_url)
         repo = Repository(settings.database_path)
-        manager = ProviderManager(settings, repo, httpx.AsyncClient(transport=httpx.MockTransport(handler)))
-        return create_app(settings, repo, manager), repo
+        market = MarketClient(settings, httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+        return create_app(settings, repo, market=market), repo
     return build
 
 
@@ -123,8 +123,8 @@ def test_health_probes_compose_service_urls(monkeypatch, app_factory, tmp_path):
                        trade_tracker_url="http://trades:8002",
                        insight_data_url="http://market-data:8004")
     repo = Repository(settings.database_path)
-    manager = ProviderManager(settings, repo, httpx.AsyncClient(transport=httpx.MockTransport(handler)))
-    app = create_app(settings, repo, manager)
+    market = MarketClient(settings, httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    app = create_app(settings, repo, market=market)
     with TestClient(app) as client:
         health = client.get("/health").json()
 

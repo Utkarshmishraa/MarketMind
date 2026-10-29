@@ -12,7 +12,7 @@ from orchestrator.config import _kite_credentials, current_kite_credentials
 from orchestrator.forecast import ForecastEngine
 from orchestrator.levels import LevelTracker
 from orchestrator.pipeline import run_analysis
-from orchestrator.providers import ProviderManager
+from orchestrator.market_client import MarketClient
 from orchestrator.replay import fetch_replay_session
 from orchestrator.risk import RiskEngine
 from orchestrator.storage import Repository
@@ -65,9 +65,7 @@ async def test_provider_requests_refresh_without_restart(tmp_path):
             "ohlc": {}}}})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        repository = Repository(settings.database_path)
-        repository.initialize()
-        manager = ProviderManager(settings, repository, client)
+        manager = MarketClient(settings, client)
         await manager.fetch_zerodha_quotes(["NSE:INFY"])
         save_session(settings.server_kite_env_file, "rotated-token")
         await manager.fetch_zerodha_quotes(["NSE:INFY"])

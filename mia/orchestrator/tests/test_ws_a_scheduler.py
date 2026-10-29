@@ -155,7 +155,7 @@ def test_status_and_health_expose_the_scheduler_in_the_real_app(tmp_path, monkey
     from dataclasses import replace
     from fastapi.testclient import TestClient
     from orchestrator.api import create_app
-    from orchestrator.providers import ProviderManager
+    from orchestrator.market_client import MarketClient
     from orchestrator.storage import Repository
     from orchestrator.tests.test_runtime import make_settings
     import time
@@ -165,7 +165,7 @@ def test_status_and_health_expose_the_scheduler_in_the_real_app(tmp_path, monkey
     monkeypatch.setenv("CONTRACT_FACTS_WORKER_ENABLED", "false")
     settings = replace(make_settings(tmp_path / "o.sqlite3"), insight_data_url="http://127.0.0.1:9")
     repo = Repository(settings.database_path)
-    manager = ProviderManager(settings, repo, httpx.AsyncClient(
+    market = MarketClient(settings, httpx.AsyncClient(
         transport=httpx.MockTransport(lambda r: httpx.Response(503, json={"detail": "simulated"}))))
     # Pretend it is 10:30 IST on a trading day so the calendar allows cycles.
     import orchestrator.decision_scheduler as ds
@@ -174,7 +174,7 @@ def test_status_and_health_expose_the_scheduler_in_the_real_app(tmp_path, monkey
     def patched(self, *a, **k):
         real(self, *a, clock=lambda: MONDAY_ACTIVE, **k)
     monkeypatch.setattr(ds.DecisionScheduler, "__init__", patched)
-    app = create_app(settings, repo, manager)
+    app = create_app(settings, repo, market=market)
     with TestClient(app) as client:                      # no browser, no POST /refresh
         deadline = time.time() + 8
         status = {}
