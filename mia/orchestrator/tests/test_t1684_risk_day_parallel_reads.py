@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from orchestrator import guardrails, risk_budget as rb, risk_budget_router as rbr
+from market_contracts import risk_config
 
 
 def _paired_fakes(monkeypatch):
@@ -24,7 +25,7 @@ def _paired_fakes(monkeypatch):
 
     async def budget():
         await meet("margins", "positions")
-        cfg = rb.load_config()
+        cfg = risk_config.load_config()
         return cfg, rb.build_budget(cfg, None)
 
     async def legs(url):

@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Query
 
 from orchestrator import option_guide
+from market_contracts import option_facts
 
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
 CALLER = "orchestrator-option-guide"   # T-1620: the X-MarketMind-Caller tag of this route's market-data reads
@@ -30,7 +31,7 @@ async def _daily_block() -> dict | None:
 def build_router(insight_base_url: str | None = None, client_factory=None, cfg: dict | None = None, clock=None,
                  day_source=_daily_block) -> APIRouter:
     api = APIRouter()
-    config = cfg if cfg is not None else option_guide.load_config()
+    config = cfg if cfg is not None else option_facts.load_config()
     now_fn = clock or (lambda: datetime.now(timezone.utc))
 
     def base() -> str:

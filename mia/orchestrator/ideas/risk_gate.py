@@ -10,7 +10,7 @@ NOT gate checks any more: their names are in REMOVED_CHECKS and are skipped even
 They live on only as OPTIONAL ADVISORY personal guardrails (config/guardrails.yaml, orchestrator/guardrails.py),
 which warn and never block. T-400 (8 Oct 2026): the per-trade and daily rupee helpers are deleted with the old test
 values; the per-trade figure is the computed 1R and the daily one the computed daily budget (orchestrator/risk_budget.py,
-orchestrator/daily_budget.py). Their names stay in REMOVED_CHECKS so an old config cannot revive them. What stays here: fresh live quote, liquidity/spread, live price vs the card (stop already
+market_contracts/daily_budget.py). Their names stay in REMOVED_CHECKS so an old config cannot revive them. What stays here: fresh live quote, liquidity/spread, live price vs the card (stop already
 breached, T2 already reached, entry drift, premium chase), ban list, market session, last entry and opening window
 judged at the APPROVAL time (`context["now"]`, I-004), contract expiry sanity, reward:risk (display).
 """

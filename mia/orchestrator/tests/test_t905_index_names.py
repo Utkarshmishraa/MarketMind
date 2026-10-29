@@ -49,7 +49,8 @@ def test_signal_router_routes_the_engine_finnifty_name_to_its_root():
 
 
 def test_the_python_readers_use_the_one_map():
-    from orchestrator import desk_watch, premarket_plan, stop_check
+    from orchestrator import desk_watch, premarket_plan
+    from market_contracts import stop_check
     from orchestrator.ideas import ban_gate, event_check, messages, staged
     assert premarket_plan.SCANNER_INDEX_NAMES == {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK"}
     assert premarket_plan.DAILY_SYMBOLS == {"NIFTY": "NIFTY_50", "BANKNIFTY": "BANKNIFTY"}

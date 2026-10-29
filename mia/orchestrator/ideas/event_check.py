@@ -274,12 +274,12 @@ def shared_inputs(*, events_dir: Path | None = None, calendar_path: Path | None 
     (the caller then lets each card read and report it, as before)."""
     from market_events import store as me_store
     from market_events.sources import load_universe
-    from orchestrator import option_guide
+    from market_contracts import option_facts
     config = me_store.load_config()
     directory = Path(events_dir) if events_dir else me_store.data_dir(config)
     sources = {name: _read_json(directory / f"{name}.json") for name in (*RESULTS_SOURCES, RBI_SOURCE)}
     catalogue = catalogue_path or me_store.resolve(config.get("kite_catalogue_file") or "")
-    holiday_set = option_guide.holidays() if holidays is None else holidays
+    holiday_set = option_facts.holidays() if holidays is None else holidays
     if horizon_sessions is None:
         # T-1597: the one source of the live time limit (ideas.yaml equity.flash / equity.short_term max_sessions); the
         # old top-level params.get("flash") read found nothing, so every Flash / Short Term window shrank to today only
@@ -288,7 +288,7 @@ def shared_inputs(*, events_dir: Path | None = None, calendar_path: Path | None 
         params = load_params()
         horizon_sessions = {h: time_limit_sessions(h, params) for h in ("FLASH", "SHORT_TERM")}
     return {"sources": sources, "holidays": holiday_set, "horizon_sessions": horizon_sessions,
-            "calendar": read_calendar(calendar_path or option_guide.CONFIG_DIR / "event_calendar.yaml"),
+            "calendar": read_calendar(calendar_path or option_facts.CONFIG_DIR / "event_calendar.yaml"),
             "universe": load_universe(catalogue), "schedule": schedule}
 
 

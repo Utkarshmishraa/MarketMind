@@ -1,4 +1,4 @@
-"""Small numeric parsers shared by Orchestrator decision and reporting modules."""
+"""Small numeric parsers shared by every service (decisions, trades); T-2145 moved them here from orchestrator."""
 
 from __future__ import annotations
 

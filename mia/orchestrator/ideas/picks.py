@@ -728,7 +728,7 @@ class PicksStore:
         now = clk.monotonic()
         if self._stamp is None or now - self._stamp[0] > self.STAMP_TTL_S:
             try:
-                from orchestrator import provenance
+                from market_observability import provenance
                 self._stamp = (now, provenance.stamp("PICKS"))
             except Exception:  # noqa: BLE001 - a missing stamp must never stop a save
                 self._stamp = (now, {"code_commit": "unknown", "config_id": "unknown"})

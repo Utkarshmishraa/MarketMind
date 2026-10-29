@@ -3,7 +3,7 @@ from pathlib import Path
 
 import yaml
 
-from orchestrator.option_guide import load_events
+from market_contracts.option_facts import load_events
 
 PATH = Path(__file__).resolve().parents[2] / "config" / "event_calendar.yaml"
 

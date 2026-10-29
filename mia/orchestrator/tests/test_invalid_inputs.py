@@ -428,7 +428,7 @@ def _capital(base, live=100_000.0):
 
 def _daily(budget):
     """A clean-day daily budget block for sizing (one_r_available = 1R)."""
-    from orchestrator import daily_budget
+    from market_contracts import daily_budget
     return daily_budget.compute(budget.get("one_r"), budget.get("daily_limit_r"), [], {}, None)
 
 

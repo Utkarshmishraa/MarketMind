@@ -7,7 +7,8 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from orchestrator import capital_snapshot, daily_budget, premarket_plan, risk_budget as rb
+from orchestrator import capital_snapshot, premarket_plan, risk_budget as rb
+from market_contracts import daily_budget
 from orchestrator.tests.test_risk_budget import CFG, _router_client, cap
 
 REMOVED_VOCABULARY = re.compile(

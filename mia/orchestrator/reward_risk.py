@@ -13,7 +13,7 @@ level directions are checked separately by INVALID_LEVELS).
 """
 from __future__ import annotations
 
-from orchestrator.numeric import finite_number as _num
+from market_contracts.numeric import finite_number as _num
 
 RR_BASES = ("t1", "t2", "blended")
 

@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from orchestrator import guardrails
+from market_contracts import risk_config
 
 IST = timezone(timedelta(hours=5, minutes=30))
 NOW = datetime(2026, 10, 22, 13, 0, tzinfo=IST)
@@ -211,7 +212,7 @@ def test_risk_day_serves_the_pattern(monkeypatch):
                           "option_type": "PE", "side": "BUY"} for r in (100.0, 200.0, 300.0)], "day": {}}
 
     async def budget():
-        cfg = rb.load_config()
+        cfg = risk_config.load_config()
         return cfg, rb.build_budget(cfg, None)
 
     async def positions(url):

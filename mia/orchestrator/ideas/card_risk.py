@@ -14,7 +14,9 @@ import time
 from datetime import date, datetime
 from typing import Any
 
-from orchestrator import exposure, option_guide, stop_check
+from orchestrator import exposure
+from market_contracts import option_facts
+from market_contracts import stop_check
 from orchestrator.ideas import event_check
 
 log = logging.getLogger(__name__)
@@ -201,7 +203,7 @@ async def card_facts(service, *, subject: dict, idea: dict | None, budget: dict,
                 expiry = date.fromisoformat(str(contract.get("expiry"))[:10]) if contract.get("expiry") else None
             except ValueError:
                 expiry = None
-            out["time_facts"] = option_guide.time_facts(
+            out["time_facts"] = option_facts.time_facts(
                 expiry=expiry, now=now, cfg=og_cfg, product=None, strike=_num(contract.get("strike")),
                 side=str(contract.get("option_type") or "").upper() or None, spot=(ind or {}).get("ltp"),
                 iv_pct=_num(contract.get("iv_pct")), premium=_num(subject.get("entry")),

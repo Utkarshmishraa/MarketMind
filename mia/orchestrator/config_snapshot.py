@@ -65,7 +65,8 @@ class ConfigSnapshot:
         try:
             files = read_config(self._dir)
             sha = digest(files)
-            from orchestrator import provenance
+            from market_observability import provenance
+            from orchestrator import clock as clk
             effective = provenance.effective_config(self._dir)
             moment = self._clock()
             session = moment.astimezone(IST).date().isoformat()
@@ -73,7 +74,7 @@ class ConfigSnapshot:
                 self._ensure(conn)
                 row = conn.execute("SELECT sha256 FROM config_snapshots WHERE session_date=? ORDER BY snapshot_id DESC LIMIT 1",
                                    (session,)).fetchone()
-                provenance.record_in(conn, effective)   # T-365: files + env behind the config_id
+                provenance.record_in(conn, effective, clk.now())   # T-365: files + env behind the config_id
                 if row is not None and row[0] == sha:
                     return None
                 kind = "BASELINE" if row is None else "CHANGED"

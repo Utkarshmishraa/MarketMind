@@ -39,7 +39,7 @@ from urllib.parse import quote as _url_quote
 from datetime import date, datetime
 
 from orchestrator.ideas import ports
-from orchestrator.numeric import finite_number as _num
+from market_contracts.numeric import finite_number as _num
 from quote_tape import DESK_TAPE_FILE, TAPE_FILES, QuoteTape, TapeReplay
 from orchestrator import chain_symbols, clock as clk
 from market_observability.incidents import IncidentLog

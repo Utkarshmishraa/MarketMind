@@ -1,6 +1,6 @@
 """T-828 (paper ledger): a per-strategy-family rule version, stamped on every idea event.
 
-config_id (orchestrator/provenance.py) hashes ALL config, so any edit anywhere starts a "new" sample for every family.
+config_id (market_observability/provenance.py) hashes ALL config, so any edit anywhere starts a "new" sample for every family.
 A family's rule_version hashes only the values config/rule_sets.yaml declares as that family's rules (parsed values, so
 comments and unrelated edits never change it), plus the family's strategies.yaml entry (its status excluded: a status
 is a verdict about the rules, not a rule) and the ``params`` of its class and direction-filter class. The scorer

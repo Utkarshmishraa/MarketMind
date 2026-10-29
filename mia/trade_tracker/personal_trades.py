@@ -87,7 +87,7 @@ log = logging.getLogger(__name__)
 def _provenance() -> dict:
     """T-365: {code_commit, config_id} of this process (the shared, stdlib-only stamp module; never raises)."""
     try:
-        from orchestrator.provenance import stamp
+        from market_observability.provenance import stamp
         return {k: v for k, v in stamp("TRACKER").items() if k != "data_source"}
     except Exception:  # noqa: BLE001 - a stamp must never stop tracking
         return {"code_commit": "unknown", "config_id": "unknown"}
@@ -1345,8 +1345,8 @@ class PersonalTracker(LivePriceMixin):
     @staticmethod
     def _rb_cfg() -> dict:
         try:
-            from orchestrator import risk_budget
-            return risk_budget.load_config()
+            from market_contracts import risk_config
+            return risk_config.load_config()
         except Exception:  # noqa: BLE001 - unknown config: the ATR checks are UNAVAILABLE
             return {}
 
@@ -1363,7 +1363,7 @@ class PersonalTracker(LivePriceMixin):
             return None   # the stop was trailed: it is a premium level now (path b), not the invalidation
         cfg = self._rb_cfg()
         timeframe = levels.get("setup_timeframe") or (cfg.get("stop_check") or {}).get("personal_setup_timeframe")
-        from orchestrator import stop_check
+        from market_contracts import stop_check
         if not timeframe or stop_check.index_frozen(pos.get("underlying"), now):
             return None
         data = pos.get("underlying_quote")
@@ -1397,7 +1397,7 @@ class PersonalTracker(LivePriceMixin):
         return self._costs_cfg()
 
     def _risk_inputs(self, pos: dict, costs_cfg, day_basis: bool = False, today: str | None = None) -> dict:
-        """The per-leg inputs of the daily budget (orchestrator/daily_budget.py, review M1).
+        """The per-leg inputs of the daily budget (market_contracts/daily_budget.py, review M1).
         T-539 (user 9 Oct): `day_basis` = TODAY's basis, as the day totals: a carried quantity counts from the previous
         session close (realised, and the open leg's average entry to the stop), and a carried leg's charges are only
         today's orders. Unknown previous close -> realised_gross / avg_entry None with `realised_reason` (the budget
@@ -1464,7 +1464,7 @@ class PersonalTracker(LivePriceMixin):
     def _loss_text(self, pos: dict, stop: float | None) -> str:
         """' Loss if the stop fills now: Rs x.' from the average entry with all charges (review M1); '' when unknown.
         T-887: rupees only (no R against a personal 1R)."""
-        from orchestrator import daily_budget
+        from market_contracts import daily_budget
         inputs = self._risk_inputs({**pos, "current_stop": stop, "user_plan": None}, self._costs())
         # T-2004 (26 Oct NIFTY 22600CE leg 3: the message named the trailing stop 150.6 but said Rs 7,009.76, the loss
         # at the broker GTT stop 120, the farther stop the risk read then picked): the loss is at THIS stop only
@@ -1481,7 +1481,7 @@ class PersonalTracker(LivePriceMixin):
         realised net, open risk at the current stops and the worst-case day (`used`). A carried quantity counts from the
         previous session close and a carried leg's charges are today's orders only. An unknown previous close leaves
         realised_net / used None with the reason. The key stays `budget` in the day block (clients read it)."""
-        from orchestrator import daily_budget
+        from market_contracts import daily_budget
         costs_cfg = self._costs()
         legs = [self._risk_inputs(r, costs_cfg, day_basis=True, today=today) for r in records]
         out = daily_budget.day_facts(legs, costs_cfg)
@@ -1539,7 +1539,7 @@ class PersonalTracker(LivePriceMixin):
             return
         facts = self._time_facts(pos, now)
         # T-2100: a carried plan (NRML / CNC, expiry after today) has no rule plan exit (time_facts.plan_exit_applies,
-        # option_guide.plan_exit_rule): minutes_to_plan_exit is None, so only the owner's own exit time can fire
+        # option_facts.plan_exit_rule): minutes_to_plan_exit is None, so only the owner's own exit time can fire
         minutes, before = facts.get("minutes_to_plan_exit"), _num(facts.get("minutes_before"))
         at = (facts.get("plan_exit_at") or "")[11:16]
         whose, key = "Plan exit", at
@@ -1574,16 +1574,16 @@ class PersonalTracker(LivePriceMixin):
 
     def _time_facts(self, pos: dict, now: datetime) -> dict:
         try:
-            from orchestrator import option_guide
+            from market_contracts import option_facts
             if PersonalTracker._tf_cfg is None:
-                PersonalTracker._tf_cfg = option_guide.load_config()
+                PersonalTracker._tf_cfg = option_facts.load_config()
             cfg = PersonalTracker._tf_cfg
             expiry = None
             try:
                 expiry = date.fromisoformat(str(pos.get("expiry"))[:10]) if pos.get("expiry") else None
             except ValueError:
                 expiry = None
-            facts = option_guide.time_facts(expiry=expiry, now=now, cfg=cfg, product=pos.get("product"),
+            facts = option_facts.time_facts(expiry=expiry, now=now, cfg=cfg, product=pos.get("product"),
                                             **self._greek_inputs(pos))
             facts["minutes_before"] = (cfg.get("time_stop") or {}).get("minutes_before")
             return facts
@@ -1592,17 +1592,17 @@ class PersonalTracker(LivePriceMixin):
 
     def _profit_steps(self, pos: dict, costs_cfg, now: datetime) -> dict | None:
         """T-2101: the premium (exact) and the approximate underlying spot at which one lot reaches T1-T3 and the
-        option_guide.yaml rupee steps (option_guide.profit_steps, the one builder). None when it cannot be built."""
+        option_guide.yaml rupee steps (option_facts.profit_steps, the one builder). None when it cannot be built."""
         try:
-            from orchestrator import option_guide
+            from market_contracts import option_facts
             if PersonalTracker._tf_cfg is None:
-                PersonalTracker._tf_cfg = option_guide.load_config()
+                PersonalTracker._tf_cfg = option_facts.load_config()
             try:
                 expiry = date.fromisoformat(str(pos.get("expiry"))[:10]) if pos.get("expiry") else None
             except ValueError:
                 expiry = None
             g = self._greek_inputs(pos)
-            return option_guide.profit_steps(
+            return option_facts.profit_steps(
                 avg=_num(pos.get("avg_price")), lot=g["lot"], ltp=g["premium"],
                 targets=(pos.get("levels") or {}).get("targets") or [], costs=costs_cfg or {},
                 cfg=PersonalTracker._tf_cfg, now=now, side=pos.get("side"), option_type=g["side"], strike=g["strike"],
@@ -2394,9 +2394,9 @@ class PersonalTracker(LivePriceMixin):
     def _square_off_charge_cfg() -> dict | None:
         """zerodha.auto_square_off_charge from config/broker_rules.yaml (verified from Zerodha support, dated there)."""
         try:
-            from orchestrator import option_guide
+            from market_contracts import option_facts
             if PersonalTracker._tf_cfg is None:
-                PersonalTracker._tf_cfg = option_guide.load_config()
+                PersonalTracker._tf_cfg = option_facts.load_config()
             return ((PersonalTracker._tf_cfg.get("broker_rules") or {}).get("zerodha") or {}).get("auto_square_off_charge")
         except Exception:  # noqa: BLE001 - unknown stays unknown
             return None
@@ -2405,7 +2405,7 @@ class PersonalTracker(LivePriceMixin):
         """Design 9.2 for an open leg: risk at the current stop (from the average entry, all charges and the exit
         slippage, review M1) in rupees (T-887: no R against a personal 1R), the trade's own R-multiple now and the stop
         used. Unknown -> null + reason."""
-        from orchestrator import daily_budget
+        from market_contracts import daily_budget
         at = daily_budget.leg_at_stop(inputs, costs_cfg)
         # T-512 (re-review D-01): trade R is measured from the AVERAGE entry of the quantity held (the same FIFO
         # average the P&L uses), against the stop recorded at entry (T-391 MF2). The first lot's price (anchor_entry)

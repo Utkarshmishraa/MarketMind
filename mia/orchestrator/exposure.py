@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from orchestrator.numeric import finite_number as _num
+from market_contracts.numeric import finite_number as _num
 
 
 def direction(kind: str | None, option_type: str | None, side: str | None) -> int | None:
