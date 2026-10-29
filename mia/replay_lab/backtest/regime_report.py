@@ -77,14 +77,17 @@ def rule_sets(trades: list[dict], cf: list[dict]) -> dict[str, list[dict]]:
     return sets
 
 
-def canonical(native: str | None, source: str) -> str:
-    from orchestrator import regime_vocab
-    label = regime_vocab.to_canonical(native, source)["canonical"]
+def live_canonical(native: str | None) -> str:
+    """A live MarketRegime value in the gate vocabulary (orchestrator.regime_vocab, through staged_replay)."""
+    from replay_lab.staged_replay import regime_alignment
+    label = regime_alignment({}, native)[0] if native else None
     return label if label in REGIMES else "unknown"
 
 
 def daily_regime(row: dict) -> str:
-    return canonical(row.get("regime"), "BACKTEST_GATE")
+    """The row's ``regime``: already the gate vocabulary (TREND_UP / TREND_DOWN / RANGE; None = unavailable)."""
+    label = row.get("regime")
+    return label if label in REGIMES else "unknown"
 
 
 class IntradayRegime:
@@ -100,7 +103,7 @@ class IntradayRegime:
         i = bisect_right(self.times, at) - 1
         if i < 0 or at - self.times[i] > timedelta(days=LOOKBACK_DAYS):
             return "unknown"
-        return canonical(self.values[i], "ORCHESTRATOR_LIVE")
+        return live_canonical(self.values[i])
 
 
 def intraday_regime(rows: Iterable[dict]) -> IntradayRegime:
@@ -218,7 +221,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--format", choices=("md", "json"), default="md", help="what is printed to stdout")
     args = parser.parse_args(argv)
 
-    from orchestrator.ideas.risk_gate import load_config as risk_config
+    from replay_lab.backtest import gate_store
     from replay_lab.paths import reports_dir
     config = load_config()
     root = args.root or data_root(config)
@@ -228,7 +231,7 @@ def main(argv: list[str] | None = None) -> int:
     data = config.get("data") or {}
     trades_path = Path(root) / data.get("trades_file", "backtest/trades.jsonl")
     rejected_path = Path(root) / data.get("rejected_candidates_file", "backtest/rejected_candidates.jsonl")
-    gate = (risk_config()[0] or {}).get("backtest_gate") or {}
+    gate = (gate_store._blocks_source(gate_store.CONFIG_DIR)[0] or {}).get("backtest_gate") or {}   # the gate's parse
     if "min_trades" not in gate or "min_sessions" not in gate:
         print("risk.yaml backtest_gate min_trades / min_sessions unreadable: refusing a report without the "
               "certification minimum", file=sys.stderr)
