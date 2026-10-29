@@ -20,6 +20,9 @@ invalid schedule refuses startup). On any host (the Windows laptop and the Linux
   login file changes (its modification time only; the file is never read), not only at the next fixed slot;
 - ban list: ``market_events.cli download --source nse_fo_ban --scheduled-retry`` at the ban-list slots (session days);
   slots missed while the container was down run once on start;
+- combined OI (T-2284): ``market_events.combined_oi --previous-session`` at the morning combined-OI slots (session
+  days, schedule anchors before the day hold): NSE Clearing's MWPL file of the previous session; missed slots run
+  once on start, a stored file is skipped;
 - recorder: ``replay_lab.tools.live_session_recorder --stop <stop>`` inside its window on verified trading days only
   (G8 #20: never on a holiday or an UNKNOWN day), the window from the day's era (start CM_CAS.open-25m, stop the F&O
   close), restarted after a crash at most ``max_starts`` times a day, never started after its stop time;
@@ -68,6 +71,8 @@ BATCH = ("batch", [sys.executable, "-m", "batch_scheduler.cli", "run"])
 BAN = ("ban_list", [sys.executable, "-m", "market_events.cli", "download", "--source", "nse_fo_ban",
                     "--scheduled-retry"])
 AIAD_INTAKE = ("aiad_intake", [sys.executable, "-m", "batch_scheduler.aiad_intake"])
+# T-2284: NSE Clearing's combined OI (MWPL) file of the previous session, at the morning slots (skips once stored)
+COMBINED_OI = ("combined_oi", [sys.executable, "-m", "market_events.combined_oi", "--previous-session"])
 TEST_DAY = ("test_day", [sys.executable, "-m", "replay_lab.sandbox.day_runs", "work"])
 
 
@@ -124,6 +129,7 @@ class LoopState:
     batch_on_start_done: bool = False
     batch_slots_done: set[tuple[date, time]] = field(default_factory=set)
     ban_slots_done: set[tuple[date, time]] = field(default_factory=set)
+    combined_oi_slots_done: set[tuple[date, time]] = field(default_factory=set)   # T-2284
     recorder_starts: dict[date, int] = field(default_factory=dict)
     recorder_running: bool = False
     retries_done: set[str] = field(default_factory=set)     # T-930: next_attempt_at values a pass was started for
@@ -226,6 +232,13 @@ def due_actions(now: datetime, state: LoopState, retry_at: datetime | None = Non
         if passed:                               # one run covers every slot missed so far today
             actions.append("ban_list")
             state.ban_slots_done.update((today, slot) for slot in passed)
+        # T-2284: the previous session's combined OI file before the pre-open; a slot missed while the container was
+        # down runs once on start (the job skips when that file's rows are already stored)
+        missed = [slot for slot in times.combined_oi_slots
+                  if slot <= clock and (today, slot) not in state.combined_oi_slots_done]
+        if missed:
+            actions.append("combined_oi")
+            state.combined_oi_slots_done.update((today, slot) for slot in missed)
     window = times.aiad_window
     in_session = open_day and window is not None and window[0] <= clock < window[1]
     every = SCHEDULE.aiad_session_minutes if in_session else SCHEDULE.aiad_other_minutes
@@ -270,7 +283,7 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
     telemetry = configure("BATCH_SCHEDULER")
     _emit = telemetry.emit
     state = LoopState()
-    commands = dict((BATCH, BAN, AIAD_INTAKE, TEST_DAY))
+    commands = dict((BATCH, BAN, AIAD_INTAKE, COMBINED_OI, TEST_DAY))
     running: dict[str, subprocess.Popen] = {}
     try:
         from batch_scheduler.jobs import load_settings

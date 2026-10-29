@@ -63,28 +63,42 @@ def _transient(exc: httpx.HTTPError) -> bool:
     return isinstance(exc, httpx.TransportError)
 
 
-def push_ban_list(url: str, trade_date, symbols: list[str], transport: httpx.BaseTransport | None = None,
-                  gaps: tuple[float, ...] = PUSH_RETRY_GAPS_SECONDS, sleep: Callable[[float], None] = time.sleep) -> int:
-    """Reuse the Orchestrator ban-list store (orchestrator/ban_list.py) through its API; no second store. Returns the
-    attempts used. T-1465 (live 23 Oct 18:57 and 19:00 IST: the push hit ConnectError 1 s before the restarting
-    decisions container accepted connections; one try, so a WARN and a list that waited for the next slot): a transient
-    failure is retried after each of ``gaps`` seconds; the last failure raises BanPushFailed (error class, attempts)."""
+def post_to_decisions(url: str, body: dict, *, source: str, transport: httpx.BaseTransport | None = None,
+                      gaps: tuple[float, ...] = PUSH_RETRY_GAPS_SECONDS,
+                      sleep: Callable[[float], None] = time.sleep) -> int:
+    """The one push of a market_events result into the decisions service (service token, T-1190). Returns the attempts
+    used. T-1465 (live 23 Oct 18:57 and 19:00 IST: the push hit ConnectError 1 s before the restarting decisions
+    container accepted connections; one try, so a WARN and a list that waited for the next slot): a transient failure
+    is retried after each of ``gaps`` seconds; the last failure raises BanPushFailed (error class, attempts).
+    T-2284: the ban list and NSE Clearing's MWPL levels both go through here."""
     attempts = 0
     for gap in (*gaps, None):
         attempts += 1
         try:
             with httpx.Client(timeout=10, transport=transport) as client:
-                response = client.post(url, json={"symbols": symbols, "as_of": trade_date.isoformat(), "source": "NSE"},
-                                       headers=service_headers())   # T-1190
+                response = client.post(url, json=body, headers=service_headers())   # T-1190
                 response.raise_for_status()
             return attempts
         except httpx.HTTPError as exc:
             if gap is None or not _transient(exc):
                 raise BanPushFailed(type(exc).__name__, attempts) from exc
-            _event("market_events_ban_push_retry", source="nse_fo_ban", error=type(exc).__name__, attempt=attempts,
+            _event("market_events_ban_push_retry", source=source, error=type(exc).__name__, attempt=attempts,
                    retry_in_s=gap)
             sleep(gap)
     raise AssertionError("unreachable")   # pragma: no cover
+
+
+def push_ban_list(url: str, trade_date, symbols: list[str], transport: httpx.BaseTransport | None = None,
+                  gaps: tuple[float, ...] = PUSH_RETRY_GAPS_SECONDS, sleep: Callable[[float], None] = time.sleep) -> int:
+    """Reuse the Orchestrator ban-list store (orchestrator/ban_list.py) through its API; no second store."""
+    return post_to_decisions(url, {"symbols": symbols, "as_of": trade_date.isoformat(), "source": "NSE"},
+                             source="nse_fo_ban", transport=transport, gaps=gaps, sleep=sleep)
+
+
+def ban_push_url(config: dict) -> str:
+    """The decisions ban-list route the jobs push to (env MARKET_EVENTS_BAN_PUSH_URL overrides market_events.yaml)."""
+    cfg = (config.get("sources") or {}).get("nse_fo_ban") or {}
+    return os.getenv("MARKET_EVENTS_BAN_PUSH_URL", cfg.get("push_url") or "")
 
 
 def attempts_url(push_url: str) -> str:
@@ -156,7 +170,7 @@ def download(config: dict, *, only: list[str] | None = None, http: src.PoliteHtt
                                                                    fetched_at=fetched, source_url=url)
                     meta = {"trade_date": trade_date.isoformat(), "symbols": symbols, "pushed": False,
                             "fetched_at": fetched.isoformat()}
-                    push_url = os.getenv("MARKET_EVENTS_BAN_PUSH_URL", cfg.get("push_url") or "")
+                    push_url = ban_push_url(config)
                     if push and push_url:
                         try:
                             meta["push_attempts"] = push_ban_list(push_url, trade_date, symbols, push_transport,
@@ -223,7 +237,7 @@ def download(config: dict, *, only: list[str] | None = None, http: src.PoliteHtt
                     fields["action"] = _manual_ban_action(cfg)
                 _event("market_events_source_unavailable", **fields)
             if name == "nse_fo_ban":
-                ban_push = os.getenv("MARKET_EVENTS_BAN_PUSH_URL", cfg.get("push_url") or "")
+                ban_push = ban_push_url(config)
                 if push and ban_push and name in results:
                     r = results[name]
                     ok = r["status"] == "OK"

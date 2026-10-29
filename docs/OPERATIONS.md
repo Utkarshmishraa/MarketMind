@@ -413,6 +413,14 @@ days, exits 0 when NSE is unreachable), the nightly `market_events` batch, and t
 `docker logs --tail 200 marketmind-prod-jobs` (the `ban_list` runs). The incident `FO_BAN_LIST_NOT_LOADED` clears as soon
 as a list (even an empty one) is stored for the day.
 
+**MWPL levels for the near-ban line (T-2284 / T-991).** NSE Clearing publishes the combined OI file
+(`combineoi_<DDMMYYYY>.zip`: MWPL and Future Equivalent OI per stock) around 18:30-19:00 IST, after the chain and the
+night rest, so the jobs container fetches the PREVIOUS session's file on a session-day morning at
+`combined_oi_slots_ist` (08:10 and 08:35 on a regular day; schedule anchors), one request each, and pushes it to
+decisions (`POST /api/orchestrator/ban-list/mwpl`, labelled with the file's own trade date). A bad or missing file
+writes nothing; the second slot skips a stored file. Check: `GET /api/orchestrator/ban-list/mwpl` (newest as_of and
+row count) or the `combined_oi` runs in `docker logs marketmind-prod-jobs`.
+
 ## Scanner, per-stock indicators and the price-action pre-filter (R-088, T-310..T-312)
 
 Display and observe only: no alert, no approvable item, no order. UNPROVEN, every threshold UNCALIBRATED (`scanner:` block of

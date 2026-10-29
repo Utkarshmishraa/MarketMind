@@ -599,6 +599,12 @@
         rf.lines.forEach(l => lines.push({...kv(l.k, l.v, l.label === 'Red flag' ? 'act' : ''), label: l.label || l.k, whole: true}));
         if (rf.flags && rf.flags.length) hl.push(kv('Red flag', rf.flags[0].text, 'act'));
       }
+      // T-991: NSE's MWPL level of the underlying (server-built, dated, advice only); absent = unknown, nothing shown
+      const nb = item.near_ban && typeof item.near_ban.text === 'string' ? item.near_ban : null;
+      if (nb) {
+        lines.push({...kv('F&O ban level', nb.text, 'act'), whole: true});
+        hl.push(kv('F&O ban level', nb.text, 'act'));
+      }
       if (bg && bg.verdict !== 'N/A') lines.push(kv('Backtest gate', `${bg.verdict} · ${bg.reason || bg.code || ''} · mode ${bg.mode || '?'}${row.queueKind === 'held' ? ` · HELD: ${heldTag}` : ''}`, row.queueKind === 'held' ? 'info' : ''));
       else if (row.queueKind === 'held') {
         const hold = item.payload?.backtest_hold || {};

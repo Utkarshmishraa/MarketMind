@@ -90,6 +90,13 @@ loop:
   # Session-day F&O ban-list download at NSE's publication times (market_events.cli download --source nse_fo_ban
   # --scheduled-retry); a slot missed while the container was down runs once on start
   ban_list_slots_ist: ["07:30", "07:50", "08:05", "08:20", "08:40", "08:55", "17:30", "19:00", "21:30"]
+  # T-2284 (T-991 near-ban line): session-day mornings, NSE Clearing's combined OI (MWPL) file of the PREVIOUS
+  # session (python -m market_events.combined_oi --previous-session; market_events.yaml sources.nse_combined_oi).
+  # Not in the after-close chain: NSE publishes the file ~18:24-18:58 IST (Last-Modified 23-28 Oct 2026), after the
+  # chain and the night rest. Schedule anchors only (10 and 35 min after the MORNING_START of deploy/ops.conf, before
+  # the day hold and the 09:00 pre-open): 08:10 and 08:35 on a regular day. A slot missed while the container was down
+  # runs once on start; the second slot is skipped when the first stored the file. UNCALIBRATED.
+  combined_oi_slots_ist: ["CM_CAS.open-65m", "CM_CAS.open-40m"]
   # Live-session recorder, verified trading days only (G8 #20: no fake session log on a holiday or UNKNOWN day):
   # started in this window (08:50 = 10 min before the pre-open; Muhurat 13:55), stopped at the F&O close (15:40: the
   # last 5 minutes of F&O were never recorded at the old 15:35), restarted after a crash at most max_starts times a day

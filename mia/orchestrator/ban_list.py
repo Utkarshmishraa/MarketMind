@@ -54,6 +54,18 @@ CREATE TABLE IF NOT EXISTS fno_ban_list_attempts (
     fetched_at      TEXT
 );
 CREATE INDEX IF NOT EXISTS fno_ban_list_attempts_at ON fno_ban_list_attempts (attempted_at);
+-- T-991: NSE Clearing's per-stock MWPL and Future Equivalent OI of one trade date (combineoi file), for the near-ban
+-- warning on option cards. Display only: no gate or approval reads it.
+CREATE TABLE IF NOT EXISTS fno_mwpl_levels (
+    symbol             TEXT    NOT NULL,
+    as_of_date         TEXT    NOT NULL,
+    mwpl               REAL    NOT NULL,
+    futeq_oi           REAL    NOT NULL,
+    no_fresh_positions INTEGER NOT NULL,
+    source_url         TEXT,
+    fetched_at         TEXT,
+    PRIMARY KEY (symbol, as_of_date)
+);
 """
 # T-396: provenance of a loaded list, added to ledgers created before it existed.
 _LOAD_COLUMNS = {"file_trade_date": "TEXT", "fetched_at": "TEXT", "source_url": "TEXT"}
@@ -93,6 +105,80 @@ def normalise_symbols(raw) -> list[str]:
 
 
 from orchestrator.clock import IST
+
+
+# T-991 near-ban warning levels (market rules, primary sources; also data.events_fo_ban in settings_registry.yaml):
+# - 60 %: NSE circular NSE/SURV/71090 (Ref. 849/2025), 31 Oct 2025, Annexure 1 item 1.4: exchanges broadcast an MWPL
+#   utilisation message once FutEq OI in a security "exceeds 60% of the MWPL",
+#   https://nsearchives.nseindia.com/content/circulars/SURV71090.pdf (retrieved 29 Oct 2026).
+# - 95 %: SEBI/HO/MRD/TPD-1/P/CIR/2025/79, 29 May 2025, para 5.2.6 (end-of-day test of market wide FutEq OI against
+#   95% of MWPL) and 5.3.1 / 5.3.2 (ban period: trade only to reduce positions, FutEq OI must fall end of day),
+#   https://www.sebi.gov.in/sebi_data/attachdocs/may-2025/1748521484014.pdf (retrieved 29 Oct 2026).
+NEAR_BAN_ALERT_PCT = 60.0
+BAN_PCT = 95.0
+MWPL_MAX_AGE_DAYS = 5   # calendar days; an older file is unknown, never shown as today's level
+NEAR_BAN_SOURCE = "NSE Clearing combined OI (MWPL, Future Equivalent OI)"
+
+
+def near_ban_fact(symbol: str | None, level: dict | None) -> dict | None:
+    """T-991: the plain near-ban warning for an option card from NSE's published MWPL and FutEq OI, with its as_of date.
+    Advice only: no gate, approval or size reads it. None (the card shows nothing) when the level is unknown or below
+    NSE's 60% alert level; never a made-up 0."""
+    if not isinstance(level, dict) or not level.get("as_of_date"):
+        return None
+    try:
+        mwpl, futeq = float(level.get("mwpl")), float(level.get("futeq_oi"))
+    except (TypeError, ValueError):
+        return None
+    if not mwpl > 0 or futeq < 0:
+        return None
+    pct = futeq / mwpl * 100
+    no_fresh = level.get("no_fresh_positions") is True
+    if pct < NEAR_BAN_ALERT_PCT and not no_fresh:
+        return None
+    shown = int(pct * 10) / 10   # rounded down: 94.97 never reads as 95.0
+    as_of = str(level["as_of_date"])
+    if no_fresh or pct > BAN_PCT:
+        state = "BAN"
+        text = (f"In the F&O ban: open interest at {shown:g}% of the market-wide limit (NSE, as of {as_of}); "
+                f"new positions are barred above {BAN_PCT:g}%, trades may only reduce a position")
+    else:
+        state = "NEAR"
+        text = (f"Near the F&O ban: open interest at {shown:g}% of the market-wide limit (NSE, as of {as_of}); "
+                f"new positions are barred at {BAN_PCT:g}%")
+    return {"state": state, "text": text, "pct": shown, "as_of": as_of,
+            "symbol": str(symbol or level.get("symbol") or "").upper() or None,
+            "no_fresh_positions": no_fresh, "source": NEAR_BAN_SOURCE, "source_url": level.get("source_url"),
+            "levels": {"alert_pct": NEAR_BAN_ALERT_PCT, "ban_pct": BAN_PCT},
+            "information_only": True, "basis": "delta-adjusted (Future Equivalent) OI / MWPL; advice only"}
+
+
+MWPL_SYMBOL = re.compile(r"[A-Z0-9&\-]{1,32}")
+
+
+def normalise_mwpl_rows(raw) -> list[dict]:
+    """T-2284: the pushed MWPL rows checked before anything is written (fail closed: one bad row refuses the whole
+    file, so a half-read file never understates how close a stock is to the ban). Raises ValueError."""
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("rows must be a non-empty list")
+    out, seen = [], set()
+    for row in raw:
+        if not isinstance(row, dict):
+            raise ValueError("every row must be an object")
+        symbol = str(row.get("symbol") or "").upper().strip()
+        if not MWPL_SYMBOL.fullmatch(symbol) or symbol in seen:
+            raise ValueError(f"bad or repeated symbol {symbol[:32]!r}")
+        try:
+            mwpl, futeq = float(row["mwpl"]), float(row["futeq_oi"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"{symbol}: mwpl and futeq_oi must be numbers") from exc
+        if not (0 < mwpl < float("inf")) or not (0 <= futeq < float("inf")):
+            raise ValueError(f"{symbol}: mwpl must be > 0 and futeq_oi >= 0")
+        if not isinstance(row.get("no_fresh_positions"), bool):
+            raise ValueError(f"{symbol}: no_fresh_positions must be true or false")
+        seen.add(symbol)
+        out.append({"symbol": symbol, "mwpl": mwpl, "futeq_oi": futeq, "no_fresh_positions": row["no_fresh_positions"]})
+    return out
 
 
 def ist_today() -> date:
@@ -242,6 +328,47 @@ class BanListStore:
     def is_banned(self, symbol: str, as_of: date | None = None) -> bool:
         """Return True if *symbol* is in the F&O ban list for *as_of*."""
         return symbol.upper().strip() in self.banned_symbols(as_of)
+
+    def set_mwpl_levels(self, as_of: date, rows: list[dict], *, source_url: str | None = None,
+                        fetched_at: datetime | str | None = None) -> int:
+        """T-991: replace the MWPL / FutEq OI rows of *as_of* (market_events.sources.parse_combined_oi rows)."""
+        stamp = _utc_iso(fetched_at) if fetched_at else None
+        values = [(str(r["symbol"]).upper().strip(), as_of.isoformat(), float(r["mwpl"]), float(r["futeq_oi"]),
+                   1 if r.get("no_fresh_positions") else 0, source_url or None, stamp) for r in rows]
+        with self._connect() as conn:
+            self._schema(conn)
+            conn.execute("DELETE FROM fno_mwpl_levels WHERE as_of_date = ?", (as_of.isoformat(),))
+            conn.executemany("INSERT INTO fno_mwpl_levels (symbol, as_of_date, mwpl, futeq_oi, no_fresh_positions, "
+                             "source_url, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?)", values)
+        return len(values)
+
+    def mwpl_summary(self) -> dict:
+        """T-2284: the newest stored MWPL trade date, its row count and provenance (System / live check read)."""
+        with self._connect() as conn:
+            self._schema(conn)
+            row = conn.execute("SELECT as_of_date, COUNT(*) AS rows, MAX(source_url) AS source_url, "
+                               "MAX(fetched_at) AS fetched_at FROM fno_mwpl_levels GROUP BY as_of_date "
+                               "ORDER BY as_of_date DESC LIMIT 1").fetchone()
+        if row is None:
+            return {"as_of": None, "rows": 0, "source_url": None, "fetched_at": None, "source": NEAR_BAN_SOURCE}
+        return {"as_of": row["as_of_date"], "rows": int(row["rows"]), "source_url": row["source_url"],
+                "fetched_at": row["fetched_at"], "source": NEAR_BAN_SOURCE}
+
+    def mwpl_level(self, symbol: str, today: date, max_age_days: int = MWPL_MAX_AGE_DAYS) -> dict | None:
+        """T-991: the newest stored MWPL row of *symbol* dated on or before *today* and at most *max_age_days*
+        calendar days old; None when none (unknown: the card then shows nothing)."""
+        with self._connect() as conn:
+            self._schema(conn)
+            row = conn.execute("SELECT symbol, as_of_date, mwpl, futeq_oi, no_fresh_positions, source_url, fetched_at "
+                               "FROM fno_mwpl_levels WHERE symbol = ? AND as_of_date <= ? AND as_of_date >= ? "
+                               "ORDER BY as_of_date DESC LIMIT 1",
+                               (str(symbol or "").upper().strip(), today.isoformat(),
+                                (today - timedelta(days=max_age_days)).isoformat())).fetchone()
+        if row is None:
+            return None
+        out = dict(row)
+        out["no_fresh_positions"] = bool(out["no_fresh_positions"])
+        return out
 
     def list_all(self, limit: int = 90) -> list[dict]:
         """Return recent ban list entries, newest date first."""

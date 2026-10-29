@@ -83,6 +83,7 @@ class LoopDay:
     retry_hold_start: time
     recorder: tuple[time, time] | None     # None: no era that day, no recorder
     aiad_window: tuple[time, time] | None = None   # T-1206: the intake's session cadence window (None: no era)
+    combined_oi_slots: tuple[time, ...] = ()        # T-2284: a slot with no era that day is dropped (no fetch on a guess)
 
 
 @dataclass(frozen=True)
@@ -104,6 +105,9 @@ class LoopSchedule:
     # on a session day, every aiad_other_minutes otherwise
     aiad_session_from: str = "CM_CAS.open-30m"
     aiad_session_to: str = "FO.close+5m"
+    # T-2284: session-day mornings, NSE Clearing's combined OI (MWPL) file of the previous session
+    # (market_events.combined_oi --previous-session); schedule anchors only, before the day hold
+    combined_oi_slots: tuple[str, ...] = ()
     aiad_session_minutes: int = 2
     aiad_other_minutes: int = 30
 
@@ -115,7 +119,9 @@ class LoopSchedule:
         return LoopDay(batch_slots=slots, day_hold_start=at(self.day_hold_start) or time.min,
                        retry_hold_start=at(self.retry_hold_start) or time.min,
                        recorder=(start, stop) if start is not None and stop is not None else None,
-                       aiad_window=(a_from, a_to) if a_from is not None and a_to is not None else None)
+                       aiad_window=(a_from, a_to) if a_from is not None and a_to is not None else None,
+                       combined_oi_slots=tuple(sorted(t for t in (at(s) for s in self.combined_oi_slots)
+                                                      if t is not None)))
 
 
 def _spec(value, what: str) -> str:
@@ -157,7 +163,7 @@ def _loop_schedule(raw) -> LoopSchedule | None:
     if not isinstance(raw, dict):
         raise ConfigError("loop: a mapping")
     known = {"batch_slots_ist", "day_hold_start_ist", "retry_hold_start_ist", "start_delay_minutes",
-             "ban_list_slots_ist", "recorder", "aiad_intake"}
+             "ban_list_slots_ist", "recorder", "aiad_intake", "combined_oi_slots_ist"}
     unknown = set(raw) - known
     if unknown:
         raise ConfigError(f"loop: unknown key(s) {sorted(unknown)}")
@@ -172,7 +178,10 @@ def _loop_schedule(raw) -> LoopSchedule | None:
                                                    "other_every_minutes"}:
         raise ConfigError("loop.aiad_intake: {session_from_ist, session_to_ist, session_every_minutes, "
                           "other_every_minutes}")
-    schedule = LoopSchedule(batch_slots=_spec_slots(raw["batch_slots_ist"], "batch_slots_ist"),
+    combined = _spec_slots(raw["combined_oi_slots_ist"], "combined_oi_slots_ist")
+    if not all(market_schedule.is_anchor(v) for v in combined):
+        raise ConfigError("loop.combined_oi_slots_ist: schedule anchors only (e.g. CM_CAS.open-65m), never a clock time")
+    schedule = LoopSchedule(combined_oi_slots=combined, batch_slots=_spec_slots(raw["batch_slots_ist"], "batch_slots_ist"),
                             day_hold_start=_spec(raw["day_hold_start_ist"], "loop.day_hold_start_ist"),
                             retry_hold_start=_spec(raw["retry_hold_start_ist"], "loop.retry_hold_start_ist"),
                             start_delay_minutes=_bounded(raw["start_delay_minutes"], "start_delay_minutes", 0, 120),
@@ -197,6 +206,8 @@ def _loop_schedule(raw) -> LoopSchedule | None:
         raise ConfigError("loop: retry_hold_start_ist <= day_hold_start_ist < the first batch slot")
     if today.recorder is None or not today.recorder[0] < today.recorder[1]:
         raise ConfigError("loop.recorder: start_ist before stop_ist")
+    if list(today.combined_oi_slots) != sorted(set(today.combined_oi_slots)) or             any(t >= today.day_hold_start for t in today.combined_oi_slots):
+        raise ConfigError("loop.combined_oi_slots_ist: ascending, unique and before day_hold_start_ist")
     return schedule
 
 

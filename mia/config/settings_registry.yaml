@@ -2716,7 +2716,7 @@ settings:
   risk_class: SAFETY_LIMIT
   status: VALIDATED
   enforcement: ENFORCED
-  enforcement_evidence: 'orchestrator/ideas/ban_gate.py (new stock F&O setups), orchestrator/ideas/risk_gate.py fo_ban (approval, not overridable), orchestrator/signal_router.py (gateway); a list not loaded for the day fails closed.'
+  enforcement_evidence: 'orchestrator/ideas/ban_gate.py (new stock F&O setups), orchestrator/ideas/risk_gate.py fo_ban (approval, not overridable), orchestrator/signal_router.py (gateway); a list not loaded for the day fails closed. T-991 (advice only, no gate): orchestrator/ban_list.py near_ban_fact puts a dated near-ban line on option entry cards from NSE Clearing''s combined OI file (FutEq OI / MWPL at or above the NSE/SURV/71090 60 percent alert level; 95 percent ban test from SEBI CIR/2025/79 5.2.6); no stored level = no line.'
   decided_by: ARCHITECT
   evidence:
   - url: https://www.sebi.gov.in/legal/circulars/may-2025/measures-for-enhancing-trading-convenience-and-strengthening-risk-monitoring-in-equity-derivatives_94293.html
@@ -2725,6 +2725,9 @@ settings:
   - url: https://nsearchives.nseindia.com/content/circulars/SURV71090.pdf
     title: 'NSE circular NSE/SURV/71090, 31 Oct 2025: SOP for intraday MWPL monitoring on FutEq basis'
     retrieved: '2026-10-22'
+  - url: https://nsearchives.nseindia.com/archives/nsccl/mwpl/combineoi_28102026.zip
+    title: 'NSE Clearing combined open interest across exchanges (combineoi_DDMMYYYY.zip): per stock MWPL, Open Interest, Future Equivalent Open Interest, Limit for Next Day (No Fresh Positions in the ban period)'
+    retrieved: '2026-10-29'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.events_calendar
   group: data
@@ -2961,6 +2964,9 @@ settings:
     - '17:30'
     - '19:00'
     - '21:30'
+    combined_oi_slots_ist:
+    - CM_CAS.open-65m
+    - CM_CAS.open-40m
     recorder:
       start_ist: CM_CAS.open-25m
       stop_ist: FO.close
@@ -2971,7 +2977,7 @@ settings:
       session_every_minutes: 2
       other_every_minutes: 30
   label: Jobs container schedule
-  meaning: When the jobs container starts each action on session days (IST; a trading day, a special session such as Muhurat, or a weekday the calendar cannot verify yet). Times tied to the market are schedule anchors worked out for each day (regular days, the after-close chain at 16:00 (T-2063, one pass, no night passes); hold from 08:45; retry hold from 08:15; recorder 08:50-15:40). Batch passes run at the batch slots (the runner decides what is due) and once a few minutes after the container starts, but not from the day-hold start until the first slot; no back-off retry pass from the retry-hold start until the first slot. A job waiting for a Kite login runs again as soon as the login changes. The F&O ban list is downloaded at its slots. The live-session recorder runs only on verified trading days, inside its window up to the F&O close, and is restarted after a crash at most max_starts times a day. (T-1206) AIAD's knowledge intake is asked every session_every_minutes inside its session window on a session day and every other_every_minutes otherwise; with AI off it is skipped.
+  meaning: When the jobs container starts each action on session days (IST; a trading day, a special session such as Muhurat, or a weekday the calendar cannot verify yet). Times tied to the market are schedule anchors worked out for each day (regular days, the after-close chain at 16:00 (T-2063, one pass, no night passes); hold from 08:45; retry hold from 08:15; recorder 08:50-15:40). Batch passes run at the batch slots (the runner decides what is due) and once a few minutes after the container starts, but not from the day-hold start until the first slot; no back-off retry pass from the retry-hold start until the first slot. A job waiting for a Kite login runs again as soon as the login changes. The F&O ban list is downloaded at its slots. (T-2284) NSE Clearing's combined OI (MWPL) file of the previous session is fetched at the morning combined-OI slots (schedule anchors before the day hold, 08:10 and 08:35 on a regular day), skipped once stored. The live-session recorder runs only on verified trading days, inside its window up to the F&O close, and is restarted after a crash at most max_starts times a day. (T-1206) AIAD's knowledge intake is asked every session_every_minutes inside its session window on a session day and every other_every_minutes otherwise; with AI off it is skipped.
   unit: IST times
   range: HH:MM or a schedule anchor such as CM_CAS.open-30m (invalid values stop the container from starting)
   risk_class: OPERATIONS
@@ -6858,6 +6864,14 @@ code_constants:
      meaning: "fewest outcomes before a strategy family's evidence is judged"}
   - {file: mia/orchestrator/ideas/equity.py, name: LONG_HIGH_SESSIONS, class: TRADING_VALUE, value: 252, status: UNVALIDATED,
      meaning: "sessions in the 52-week high/low window (one NSE year, a convention)"}
+  - {file: mia/orchestrator/ban_list.py, name: NEAR_BAN_ALERT_PCT, class: MARKET_FACT, value: 60.0, status: VALIDATED,
+     meaning: "T-991: NSE broadcasts an MWPL utilisation alert once a stock's Future Equivalent OI exceeds 60% of its MWPL; the option card's near-ban line starts here (advice only)",
+     evidence: [{"url": "https://nsearchives.nseindia.com/content/circulars/SURV71090.pdf", "title": "NSE/SURV/71090 (Ref. 849/2025), 31 Oct 2025, Annexure 1 item 1.4: MWPL utilisation message above 60% of MWPL", "retrieved": "2026-10-29"}]}
+  - {file: mia/orchestrator/ban_list.py, name: BAN_PCT, class: MARKET_FACT, value: 95.0, status: VALIDATED,
+     meaning: "T-991: a stock enters the F&O ban period when market wide Future Equivalent OI exceeds 95% of MWPL (end of day); then trades may only reduce positions",
+     evidence: [{"url": "https://www.sebi.gov.in/sebi_data/attachdocs/may-2025/1748521484014.pdf", "title": "SEBI/HO/MRD/TPD-1/P/CIR/2025/79, 29 May 2025, paras 5.2.6, 5.3.1, 5.3.2", "retrieved": "2026-10-29"}]}
+  - {file: mia/orchestrator/ban_list.py, name: MWPL_MAX_AGE_DAYS, class: TRADING_VALUE, value: 5, status: UNCALIBRATED,
+     meaning: "T-991: an MWPL / FutEq OI file older than this many calendar days is unknown (the card shows no near-ban line)"}
   - {file: mia/orchestrator/ideas/equity.py, name: NSE_EQUITY_TICK_ABOVE, class: MARKET_FACT, value: 5.0, status: VALIDATED,
      meaning: "NSE equity tick above Rs 20,000",
      evidence: [{"url": "https://nsearchives.nseindia.com/content/circulars/CMTR67133.pdf", "title": "NSE/CMTR/67133 Revision in tick size of securities in CM segment - Update", "retrieved": "2026-10-24"}]}
