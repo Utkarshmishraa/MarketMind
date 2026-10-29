@@ -115,9 +115,32 @@ Primary: pooled over the four indices, both sides, H = 30 min.
 - Even a PASS here is "worth collecting more", not a rule: any use of walls in a rule needs a fresh pre-registration
   on sessions after 29 Oct 2026 (out of sample), at least 40 sessions.
 
+## Part 1a: amendment 1 (session window from market_schedule)
+
+Written 2026-10-29 19:42 IST, AFTER the first scoring run (Part 2, first table set). Part 1 is unchanged and its
+result stays the registered result; this amendment adds a second, time-aware scoring beside it, nothing replaces it.
+
+Why: the architecture guard (`test_t492_session_time_literals`) refused the script's hard-coded clock times, and the
+one session owner `mia/market_schedule.py` says what Part 1 missed: in the current era (NSE-CAS, from 3 Aug 2026,
+`config/session_schedule.yaml` INDEX segment, citing NSE/CMTR/73362 sec. 6.5,
+https://nsearchives.nseindia.com/content/circulars/CMTR73362.pdf, re-read 24 Oct 2026) NIFTY, BANKNIFTY, FINNIFTY and
+MIDCPNIFTY are made only of closing-auction stocks, so the published index is **frozen from 15:15**. Part 1's window
+to 15:29 therefore scored 15 minutes of a price that cannot move (a touch there can neither hold nor break).
+
+Change (the only one): every clock time is read per session from market_schedule anchors.
+
+- Registered window (reproduces Part 1 exactly, now as anchors): first minute `INDEX.open` (09:15), open hour ends
+  `INDEX.open+60m` (10:15), last hour starts `CM_NONCAS.close-60m` (14:30), last mark `CM_NONCAS.close-5m` (15:25),
+  last minute `CM_NONCAS.close-1m` (15:29).
+- **Amended window** (time-aware): first minute `INDEX.open` (09:15), open hour ends `INDEX.open+60m` (10:15), last
+  hour starts `INDEX.close-60m` (14:15), last mark `INDEX.close-5m` (15:10), last minute `INDEX.close-1m` (15:14).
+  Everything else (walls, placebo, touch, outcome, cooldown, metrics, pass rule) is Part 1 unchanged.
+- Reporting: both windows are shown; the pass rule is applied to both; if they disagree, the verdict is the weaker
+  (NOT SHOWN).
+
 ## Part 2: results
 
-Run 2026-10-29 ~19:55 IST, once, on the pre-registered method unchanged (commit 0331b248f holds Part 1).
+Run 2026-10-29 ~19:38 IST, once, on the pre-registered method unchanged (commit 0331b248f holds Part 1).
 Command (throwaway container, no network, volume and source read-only, `nice -n 19`):
 
     docker run --rm --network none -w /src -e PYTHONPATH=/src -v marketmind-prod-insight-data-state:/data:ro       -v <worktree>/mia:/src:ro marketmind/market-data:prod nice -n 19       python -m replay_lab.tools.oi_wall_study --db /data/snapshots.db --archive /data/archive --format json
