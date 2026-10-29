@@ -482,14 +482,14 @@
       if (!readOnly && !isAcked(newest) && newest.tier === 'action') { acts.push({id: 'snooze', label: 'Snooze 5 min', minutes: 5, group: newest.id}); acts.push({id: 'snooze', label: 'Snooze 15 min', minutes: 15, group: newest.id}); }
       steps.push({n: 1, id: 'alert', title: 'Alert', state: crit && !isAcked(newest) ? 'now' : newest.tier === 'action' && !isAcked(newest) ? 'warn' : 'done',
         chip: {text: isAcked(newest) ? 'ACKNOWLEDGED' : newest.tier.toUpperCase(), tone: crit ? 'crit' : newest.tier === 'action' ? 'act' : 'info'},
-        lines: [kv('Event', `${words(a.event_type)}${newest.count > 1 ? ` ×${newest.count}` : ''}`, crit ? 'crit' : ''), kv('Time', stamp(a.event_at)), ...(num(a.price) ? [kv('Price', price(a.price))] : [])],
+        lines: [kv('Event', `${F.eventWords(a.event_type)}${newest.count > 1 ? ` ×${newest.count}` : ''}`, crit ? 'crit' : ''), kv('Time', stamp(a.event_at)), ...(num(a.price) ? [kv('Price', price(a.price))] : [])],
         notes: [crit ? 'Rule stop reached. Your decision; MarketMind places no orders.' + (readOnly ? '' : ' A CRITICAL alert can be acknowledged, never snoozed.') : '',
           isSnoozed(newest.id) ? 'Snoozed: quiet until the snooze ends.' : '', row.alerts.length > 1 ? `${row.alerts.length} alert groups on this row; all are in "this row's events".` : ''].filter(Boolean),
         actions: acts, group: newest,
-        headline: [kv('Event', `${words(a.event_type)}${newest.count > 1 ? ` ×${newest.count}` : ''}`, crit ? 'crit' : newest.tier === 'action' ? 'act' : ''), kv('Time', hhmm(a.event_at)),
+        headline: [kv('Event', `${F.eventWords(a.event_type)}${newest.count > 1 ? ` ×${newest.count}` : ''}`, crit ? 'crit' : newest.tier === 'action' ? 'act' : ''), kv('Time', hhmm(a.event_at)),
           ...(num(a.price) ? [kv('Price', price(a.price))] : []), ...(isAcked(newest) ? [kv('Status', 'ACKNOWLEDGED')] : isSnoozed(newest.id) ? [kv('Status', 'SNOOZED')] : [])]});
-    } else if (kind === 'idea') steps.push({n: 1, id: 'alert', title: 'Alert', state: row.approvable ? 'dec' : 'done', chip: {text: row.chip.text, tone: row.chip.tone}, lines: [kv('Event', `${words(row.src.payload?.event_type || 'new idea')} · ${stamp(itemTimeIso(row.src))}`)], notes: [row.approvable ? 'New idea to approve (needs decision; no sound).' : 'Information.'], actions: [],
-      headline: [kv('Event', words(row.src.payload?.event_type || 'new idea')), kv('Detected', hhmm(itemTimeIso(row.src))),
+    } else if (kind === 'idea') steps.push({n: 1, id: 'alert', title: 'Alert', state: row.approvable ? 'dec' : 'done', chip: {text: row.chip.text, tone: row.chip.tone}, lines: [kv('Event', `${F.eventWords(row.src.payload?.event_type || 'new idea')} · ${stamp(itemTimeIso(row.src))}`)], notes: [row.approvable ? 'New idea to approve (needs decision; no sound).' : 'Information.'], actions: [],
+      headline: [kv('Event', F.eventWords(row.src.payload?.event_type || 'new idea')), kv('Detected', hhmm(itemTimeIso(row.src))),
         kv('Tier', row.approvable ? 'DECIDE (no siren)' : row.chip.text, row.approvable ? '' : row.chip.tone === 'crit' ? 'crit' : row.chip.tone === 'act' ? 'act' : ''),
         ...(row.soundNote ? [kv('Sound', row.soundNote)] : [])]});
     else if (row.lane === 'ended' && row.stage) steps.push({n: 1, id: 'alert', title: 'Ended', state: 'done', chip: {text: row.stage.label, tone: row.chip.tone}, lines: [kv('Ended', `${row.stage.label}${row.stage.at ? ` ${hhmm(row.stage.at)}` : ''}`), ...(row.stage.reason ? [kv('Reason', row.stage.reason)] : []), ...(row.stage.paperText ? [kv('Paper', row.stage.paperText)] : [])],

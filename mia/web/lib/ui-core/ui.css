@@ -102,7 +102,9 @@
 .ui-card-head:has(> .ui-card-right):not(:has(> .ui-card-right > .ui-chip)) > .ui-card-title { flex-shrink: 1; }
 .ui-card-head:not(:has(> .ui-card-right > .ui-chip)) > .ui-card-right { min-width: auto; }
 .ui-card-head > .ui-card-right { flex: 0 1 auto; min-width: 0; justify-content: flex-end; }
-.ui-card-right > .ui-chip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* live 29 Oct ("ACKNOWL…", "AT C…" on the Desk): a state chip is never cut; the head wraps it to its own line instead */
+.ui-card-right > .ui-chip { flex: none; white-space: nowrap; }
+.ui-card-head:has(> .ui-card-right > .ui-chip) { flex-wrap: wrap; }
 .ui-card-right > :not(.ui-chip) { flex: none; }
 .ui-card-body { position: relative; padding: 2px 10px 6px; font-size: var(--f14); min-width: 0; overflow-wrap: anywhere; }
 .ui-card-foot { padding: 0 10px 6px; font-size: var(--f12); color: var(--faint); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; min-width: 0; overflow-wrap: anywhere; flex: none; }   /* T-2141: wraps (a card is as tall as its content), never wider than the card */
