@@ -263,10 +263,12 @@ def neutral_sides(value: Any) -> Any:
     return value
 
 
-def word_rule(side_field: str) -> str:
-    """The one prompt line that keeps the model clear of the output guard's instruction words (T-2177, T-2179)."""
-    return (f"Do not use the words buy, sell or short: describe a side with the words in {side_field}, and say "
-            "buyers, sellers, buying or selling pressure for market activity.")
+def word_rule(side_field: str | None = None) -> str:
+    """The one prompt line that keeps the model clear of the output guard's instruction words (T-2177, T-2179).
+    T-2227: a text with no side field (a news summary) gets the same rule without the side clause."""
+    side = f": describe a side with the words in {side_field}, and" if side_field else "; for market activity"
+    return (f"Do not use the words buy, sell or short{side} say buyers, sellers, buying or selling pressure"
+            + (" for market activity." if side_field else "."))
 
 
 # T-2177: the old fixed example "setup.state" was copied by the model when the setup had no state (6 of 27 failures

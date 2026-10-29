@@ -13,6 +13,7 @@ import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from aiad.intelligence.safety import WITHHELD_TRADE_WORDS, forbidden_content
 from aiad.knowledge.store import connect_db
 from aiad.news.contracts import RETENTION_DAYS_DEFAULT, STALE_AFTER_SECONDS, NewsEvidence
 
@@ -172,7 +173,8 @@ def save_summary(conn: sqlite3.Connection, key: str, text: str, *, provider: str
 
 
 def with_summaries(conn: sqlite3.Connection, stories: list[dict]) -> list[dict]:
-    """Each story with its stored AI summary (`ai_summary`), or None when it has not been summarised yet."""
+    """Each story with its stored AI summary (`ai_summary`), or None when it has not been summarised yet. A summary the
+    output guard rejects (trade words, advice, a price level to act on) is shown as withheld, never as itself."""
     keys = [s["dedup_key"] for s in stories if s.get("dedup_key")]
     found: dict[str, dict] = {}
     for i in range(0, len(keys), 500):
@@ -181,6 +183,8 @@ def with_summaries(conn: sqlite3.Connection, stories: list[dict]) -> list[dict]:
                 "SELECT dedup_key, text, provider, model, created_at FROM news_ai_summaries WHERE dedup_key IN "
                 f"({','.join('?' * len(part))})", part):
             found[key] = {"text": text, "provider": provider, "model": model, "created_at": at}
+            if forbidden_content(text, levels=True):   # T-2227: the one output guard, on every summary read
+                found[key] = {**found[key], "text": WITHHELD_TRADE_WORDS, "withheld": True}
     return [{**s, "ai_summary": found.get(s.get("dedup_key"))} for s in stories]
 
 

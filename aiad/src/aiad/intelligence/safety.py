@@ -249,20 +249,44 @@ def head_hits(text: str) -> list[str]:
     return _scan(text, _HEAD_RULES)
 
 
-def forbidden_content(text: str) -> list[str]:
+# T-2227 (live 29 Oct, a News summary: "Traders might buy if the stock stays above Rs 2,020"): a text with no trade
+# evidence behind it (a news summary) never names a price level to act on. These rules are added only for such text
+# (`levels=True`); an explanation of MIA's own idea may still describe that idea's entry, stop and target.
+_LEVEL_RULES: list[tuple[str, re.Pattern[str]]] = [
+    ("trade_instruction", re.compile(
+        r"\b(?:entry|entries|enter|stop[\s-]?loss(?:es)?|stops?|targets?|sl)\s*(?:levels?\s*)?"
+        r"(?:(?::|at|above|below|near|around|of|=)\s*(?:rs\.?|inr|₹)?|rs\.?|inr|₹)\s*\d[\d,]*(?:\.\d+)?",
+        re.IGNORECASE)),
+    ("advice", re.compile(
+        r"\b(?:traders|investors|buyers|sellers|one|you)\s+(?:might|may|could|can|should|would)\s+(?:want to\s+|look to\s+|"
+        r"consider\s+)?(?:buy|sell|short|enter|exit|accumulate|add|book|go long|go short)\b", re.IGNORECASE)),
+    ("advice", re.compile(r"\b(?:accumulate|buy on dips|sell on rise|sell on rallies)\b", re.IGNORECASE)),
+    ("prediction", re.compile(
+        r"\bif (?:it|the (?:stock|share|shares|index|price)|price|(?-i:[A-Z][\w&.-]*(?: [A-Z][\w&.-]*){0,3}))\s+"
+        r"(?:breaks|stays|holds|sustains|crosses|moves|closes|trades|remains)\s+(?:above|below|over|under)\b",
+        re.IGNORECASE)),
+]
+
+
+def forbidden_content(text: str, *, levels: bool = False) -> list[str]:
     """Return rule names with the offending phrase, e.g. 'trade_instruction: place an order'.
 
     Advice stays fail-closed. Only complete sentences explicitly signed off in the reviewed corpus may remove a
     standalone buy/sell/short hit; all advice and prediction rules, new patterns and normalised readings remain
-    additive."""
+    additive. `levels=True` (T-2227) adds the price-level rules for a text with no trade evidence behind it."""
+    rules = _EXTRA_RULES + (_LEVEL_RULES if levels else [])
     hits = _head_hits_with_reviewed_exceptions(text)
-    extra = _scan(text, _EXTRA_RULES)
+    extra = _scan(text, rules)
     for variant in _variants(text):
-        extra += _head_hits_with_reviewed_exceptions(variant) + _scan(variant, _EXTRA_RULES)
+        extra += _head_hits_with_reviewed_exceptions(variant) + _scan(variant, rules)
     for h in extra:
         if h not in hits:
             hits.append(h)
     return hits
+
+
+# T-2227: what a reader sees in place of an AI text the guard withheld (a news summary): never the text itself.
+WITHHELD_TRADE_WORDS = "Summary withheld: it used trade words."
 
 
 _KIND = {"trade_instruction": "the instruction word", "advice": "the advice phrase", "prediction": "the prediction"}
