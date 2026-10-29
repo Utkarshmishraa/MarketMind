@@ -11,6 +11,8 @@ import asyncio
 import logging
 import os
 import sqlite3
+import threading
+from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -86,9 +88,24 @@ def keep_days() -> int:
         return 0
 
 
+# T-2191 / T-2202 (live 29 Oct: confluence p95 1.8 s, atm-signals p95 4.4 s in session): every signal model computation
+# (signals.compute, once per chain build per symbol and strike range: every ~30 s since T-1954) re-read and re-built the
+# option series of the warm-up days (warmup_days, two earlier sessions) from SQLite although those rows cannot change:
+# two thirds of the rows of every computation by the close (synthetic 3-day store: chain_rows 54 of 106 ms per compute).
+# One day's read (headers, or rows of one expiry and strike range) is now held in memory keyed on that day's snapshot
+# version (count, newest id: it changes with every recorded, restored or pruned snapshot of the day, read in the same
+# transaction as the rows), so an unchanged day is never read twice; a changed day is read again. Technical bound, no
+# trading value: at most this many held option-leg rows (least recently used day reads leave first).
+DAY_READ_MAX_ROWS = 200_000
+
+
 class SnapshotStore:
     def __init__(self, path: Path):
         self.path = path
+        self._day_reads: OrderedDict[tuple, tuple[tuple, object, int]] = OrderedDict()   # key -> (version, value, rows)
+        self._day_rows = 0
+        self._day_lock = threading.Lock()   # compute runs in worker threads
+        self.day_read_counts = {"hits": 0, "reads": 0}
 
     def connect(self) -> sqlite3.Connection:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -342,21 +359,44 @@ class SnapshotStore:
         return out
 
     def chain_headers(self, symbol: str, days: list[str]) -> list[dict]:
-        """Snapshot headers (no rows) for the given IST days, oldest first."""
+        """Snapshot headers (no rows) for the given IST days, oldest first (each day's read held while that day is
+        unchanged: _day_read)."""
         if not days:
             return []
-        clause, args = _days_clause("captured_at", days)
-        with self.connect() as conn:
+        symbol = symbol.upper()
+
+        def read(conn, day):
             rows = conn.execute(
                 "SELECT id, captured_at, spot, atm, expiry, source FROM chain_snapshots "
-                f"WHERE symbol = ? AND {clause} ORDER BY captured_at", (symbol.upper(), *args)).fetchall()
-        return [{"id": i, "at": at, "spot": spot, "atm": atm, "expiry": exp, "source": src} for i, at, spot, atm, exp, src in rows]
+                "WHERE symbol = ? AND captured_at >= ? AND captured_at < ? ORDER BY captured_at, id",
+                (symbol, *day_range(day))).fetchall()
+            out = [{"id": i, "at": at, "spot": spot, "atm": atm, "expiry": exp, "source": src}
+                   for i, at, spot, atm, exp, src in rows]
+            return out, len(out)
+        with self.connect() as conn:
+            return [h for day in sorted(set(days)) for h in self._day_read(conn, ("headers", symbol, day), symbol, day, read)]
 
     def chain_rows(self, symbol: str, ids: list[int] | None = None, days: list[str] | None = None,
                    expiry: str | None = None, strikes: tuple[float, float] | None = None) -> dict[int, dict]:
         """{snapshot_id: {strike: {"CE": {...}, "PE": {...}}}} for explicit snapshot ids or whole days, optionally one
-        expiry and a strike range (inclusive)."""
-        where, args = ["s.symbol = ?"], [symbol.upper()]
+        expiry and a strike range (inclusive). A read of whole days (no ids) is held per day while that day is unchanged
+        (_day_read); the returned rows are shared: callers read them, never change them."""
+        symbol = symbol.upper()
+        if ids is None and days:
+            def read(conn, day):
+                part = self._select_rows(conn, symbol, None, [day], expiry, strikes)
+                return part, sum(len(sides) for legs in part.values() for sides in legs.values())
+            out: dict[int, dict] = {}
+            with self.connect() as conn:
+                for day in sorted(set(days)):
+                    out.update(self._day_read(conn, ("rows", symbol, day, expiry, strikes), symbol, day, read))
+            return out
+        with self.connect() as conn:
+            return self._select_rows(conn, symbol, ids, days, expiry, strikes)
+
+    @staticmethod
+    def _select_rows(conn, symbol: str, ids, days, expiry, strikes) -> dict[int, dict]:
+        where, args = ["s.symbol = ?"], [symbol]
         if ids is not None:
             if not ids:
                 return {}
@@ -373,14 +413,46 @@ class SnapshotStore:
             where.append("r.strike BETWEEN ? AND ?")
             args += list(strikes)
         out: dict[int, dict] = {}
-        with self.connect() as conn:
-            cur = conn.execute(
-                "SELECT s.id, r.strike, r.side, r.ltp, r.bid, r.ask, r.oi, r.oi_change, r.volume, r.iv FROM chain_rows r "
-                "JOIN chain_snapshots s ON s.id = r.snapshot_id WHERE " + " AND ".join(where), args)
-            for sid, strike, side, ltp, bid, ask, oi, oi_chg, volume, iv in cur:
-                out.setdefault(sid, {}).setdefault(strike, {})[side] = {
-                    "ltp": ltp, "bid": bid, "ask": ask, "oi": oi, "oi_chg": oi_chg, "volume": volume, "iv": iv}
+        cur = conn.execute(
+            "SELECT s.id, r.strike, r.side, r.ltp, r.bid, r.ask, r.oi, r.oi_change, r.volume, r.iv FROM chain_rows r "
+            "JOIN chain_snapshots s ON s.id = r.snapshot_id WHERE " + " AND ".join(where), args)
+        for sid, strike, side, ltp, bid, ask, oi, oi_chg, volume, iv in cur:
+            out.setdefault(sid, {}).setdefault(strike, {})[side] = {
+                "ltp": ltp, "bid": bid, "ask": ask, "oi": oi, "oi_chg": oi_chg, "volume": volume, "iv": iv}
         return out
+
+    def _day_read(self, conn, key: tuple, symbol: str, day: str, read):
+        """``read(conn, day)`` -> (value, rows) for one day, held while the day's snapshot version is unchanged
+        (T-2191, DAY_READ_MAX_ROWS). The version and the read share one read transaction, so a held value always
+        belongs to the version it is held under."""
+        own = not conn.in_transaction
+        if own:
+            conn.execute("BEGIN")
+        try:
+            version = conn.execute("SELECT count(*), max(id) FROM chain_snapshots WHERE symbol = ? AND captured_at >= ? "
+                                   "AND captured_at < ?", (symbol, *day_range(day))).fetchone()
+            version = tuple(version)
+            with self._day_lock:
+                hit = self._day_reads.get(key)
+                if hit is not None and hit[0] == version:
+                    self._day_reads.move_to_end(key)
+                    self.day_read_counts["hits"] += 1
+                    return hit[1]
+            value, rows = read(conn, day)
+        finally:
+            if own:
+                conn.rollback()
+        with self._day_lock:
+            self.day_read_counts["reads"] += 1
+            old = self._day_reads.pop(key, None)
+            if old is not None:
+                self._day_rows -= old[2]
+            if rows <= DAY_READ_MAX_ROWS:
+                self._day_reads[key] = (version, value, rows)
+                self._day_rows += rows
+            while self._day_rows > DAY_READ_MAX_ROWS and self._day_reads:
+                self._day_rows -= self._day_reads.popitem(last=False)[1][2]
+        return value
 
     def summary(self, day: str) -> dict:
         with self.connect() as conn:
