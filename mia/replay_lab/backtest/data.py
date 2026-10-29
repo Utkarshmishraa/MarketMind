@@ -516,16 +516,14 @@ def in_blackout(now: datetime, config: dict) -> bool:
 
 
 class Pacer:
-    """Rate limit + blackout + runtime cap (+ the evening tail's finish time), checked before every request."""
+    """Rate limit + blackout + runtime cap, checked before every request."""
 
-    def __init__(self, config: dict, now: Callable[[], datetime] | None = None,
-                 stop_at: datetime | None = None) -> None:
+    def __init__(self, config: dict, now: Callable[[], datetime] | None = None) -> None:
         fetch = config.get("fetch") or {}
         self.config = config
         self.interval = 1.0 / float(fetch.get("rate_limit_per_second", 2.0))
         self.deadline = clock.monotonic() + float(fetch.get("max_runtime_minutes", 300)) * 60
         self.now = now or (lambda: datetime.now(timezone.utc))
-        self.stop_at = stop_at
         self.next_at, self.requests = 0.0, 0
 
     async def wait(self) -> None:
@@ -533,9 +531,6 @@ class Pacer:
             raise BlackoutReached("Kite fetch blackout window reached")
         if clock.monotonic() > self.deadline:
             raise BlackoutReached("max_runtime_minutes reached")
-        if self.stop_at is not None and self.now() >= self.stop_at:
-            raise BlackoutReached(f"finish time {self.stop_at.astimezone(IST):%H:%M} IST reached "
-                                  "(the night fetch brings the rest)")
         current = clock.monotonic()
         if current < self.next_at:
             await asyncio.sleep(self.next_at - current)
@@ -546,7 +541,7 @@ class Pacer:
 
 # ── bar finality (T-1740) ─────────────────────────────────────────────────────────────────────────────────────
 
-def coverage_end(now: datetime, kind: str, tail_session: date | None = None) -> datetime:
+def coverage_end(now: datetime, kind: str, provisional: date | None = None) -> datetime:
     """The latest moment a fetch made at ``now`` may record as covered (``meta.json`` / file ``to``), so coverage is
     never sealed past bar finality (market_schedule.bars_final_at: intraday bars at the F&O close + the settle, day bars
     at the end of the CM post-close session + the settle, ~16:05 IST in the CAS era):
@@ -554,45 +549,19 @@ def coverage_end(now: datetime, kind: str, tail_session: date | None = None) -> 
     - bars final (or no session since): ``now``;
     - not final yet, or the calendar cannot say (fail closed): the open of the session that is not final, so the next
       run re-reads that whole session and Kite's final bars replace the early ones (later wins on equal timestamps);
-    - ``tail_session`` (the evening tail fetch, T-1740): that session's open even though its bars are final, so the
-      night fetch re-reads the session once and catches late corrections (INDIA VIX closed 22 Oct at 15.73 in the
-      evening, 15.76 at night)."""
-    if tail_session is not None:
-        return market_schedule.fetch_start(tail_session)
+    - day bars of ``provisional`` (T-2073: the chain's session, ``fetch --session``): at most that session's open, so
+      the next night's chain re-reads its day bar once and a late correction replaces it (INDIA VIX closed 22 Oct at
+      15.73 in the evening, 15.76 at 01:30; no Kite or NSE document says when a day close settles). One bar more in a
+      window the next run requests anyway: no extra request."""
     final = market_schedule.bars_final_at(now, day_bars=kind == "day")
     if final is not None and now >= final:
-        return now
-    since = market_schedule.quiet_since(now)
-    return market_schedule.fetch_start(since.date() if since is not None else now.astimezone(IST).date())
-
-
-def finish_time(session: date, finish_by: str) -> datetime:
-    """The evening tail's finish time on ``session``: a fixed 'HH:MM' (owner 24 Oct: 'after market at 5 max') or a
-    schedule anchor (market_schedule.resolve_time). An anchor the schedule cannot resolve is a configuration error."""
-    resolved = market_schedule.resolve_time(finish_by, session)
-    if resolved is None:
-        raise ValueError(f"finish time {finish_by!r} has no schedule row for {session}")
-    return datetime.combine(session, resolved, IST)
-
-
-def tail_decision(session: date, now: datetime, stop_at: datetime) -> dict:
-    """T-1740: may the evening tail fetch of ``session`` run at ``now``? RUN only once the session's day bars are final
-    (market_schedule.bars_final_at, day bars) and before ``stop_at``; NOT_FINAL (deferred, the next batch pass tries
-    again) before that; TOO_LATE at or after ``stop_at`` or once a newer session has closed (the night fetch brings
-    it). Pure."""
-    if now >= stop_at:
-        return {"state": "TOO_LATE", "detail": f"after the {stop_at.astimezone(IST):%H:%M} IST finish time of "
-                                               f"{session}: the night fetch brings this session"}
-    since = market_schedule.quiet_since(now)
-    if since is not None and since.date() > session:
-        return {"state": "TOO_LATE", "detail": f"a newer session than {session} has closed: the night fetch brings it"}
-    final = market_schedule.bars_final_at(now, day_bars=True)
-    if since is None or final is None or since.date() < session or now < final:
-        when = f" at {final.astimezone(IST):%H:%M} IST" if final is not None and since and since.date() == session \
-            else " after its close"
-        return {"state": "NOT_FINAL", "detail": f"day bars of {session} are final only{when} "
-                                                "(market_schedule.bars_final_at); evening fetch deferred"}
-    return {"state": "RUN", "stop_at": stop_at}
+        end = now
+    else:
+        since = market_schedule.quiet_since(now)
+        end = market_schedule.fetch_start(since.date() if since is not None else now.astimezone(IST).date())
+    if provisional is not None and kind == "day":
+        return min(end, market_schedule.fetch_start(provisional))
+    return end
 
 
 # ── fetching ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -898,20 +867,15 @@ def _later(a: str | None, b: datetime, pick) -> str:
 
 async def _fetch_partitioned(client, base: str, headers: dict, pacer: Pacer, cache: Cache, kind: str, symbol: str,
                              underlying: str, token: int, want_start: datetime, end: datetime, spec: dict,
-                             gap: timedelta, config: dict, cap: datetime | None = None, tail: bool = False) -> str:
+                             gap: timedelta, config: dict, cap: datetime | None = None) -> str:
     """gzip_yearly storage: fetch the missing spans chunk by chunk, writing partitions + coverage after each chunk
     (older history newest-first, so the recorded coverage is always one contiguous range). Returns
     'written', 'skipped' or 'failed'; BlackoutReached / SessionExpired propagate (the run is resumable).
-    T-1740: the recorded ``to`` never passes ``cap`` (``coverage_end``); ``tail`` fetches only forward from the
-    recorded coverage (the newest sessions; no backfill, a series without coverage is left to the night)."""
+    T-1740: the recorded ``to`` never passes ``cap`` (``coverage_end``)."""
     import httpx
 
     meta = cache.own_meta(kind, symbol)
     covered = meta if meta.get("from") else _span_from_existing(cache, kind, symbol)
-    if tail:
-        if not covered.get("to"):
-            return "skipped"
-        want_start = max(want_start, datetime.fromisoformat(covered["to"]))
     spans = [(a, b) for a, b in missing_spans(covered, want_start, end) if b - a >= gap]
     if not spans:
         return "skipped"
@@ -1050,13 +1014,12 @@ def format_plan(result: dict) -> str:
 async def fetch(config: dict | None = None, root: Path | None = None, symbols: list[str] | None = None,
                 only: list[str] | None = None, now: Callable[[], datetime] | None = None,
                 client_factory: Callable[[], Any] | None = None, settings: Any = None,
-                session: str | None = None, tail: date | None = None, stop_at: datetime | None = None) -> dict:
+                session: str | None = None) -> dict:
     """Incremental fetch for the F&O universe. Returns a summary; stops cleanly at the blackout / runtime cap, and at
     once (T-1739) with SESSION_EXPIRED for a dead Kite login or SOURCE_DOWN when market-data cannot serve history.
     ``session`` (the batch session, YYYY-MM-DD) is recorded as missed when the run stops for either reason.
-    T-1740: coverage is recorded only up to bar finality (``coverage_end``). ``tail`` (the evening tail fetch of that
-    session, ``tail_decision`` said RUN) requests only forward from each series' coverage, records the session as
-    provisional (the night fetch re-reads it) and stops at ``stop_at`` (the finish time)."""
+    T-1740: coverage is recorded only up to bar finality (``coverage_end``); T-2073: the day bars of ``session`` only
+    to its open (provisional: the next night's chain re-reads them)."""
     import httpx
 
     config = config or load_config()
@@ -1065,7 +1028,8 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
         raise SystemExit("no replay data root found (data.roots in config/backtest.yaml or MIA_BACKTEST_DATA_DIR)")
     cache = Cache(root, config)
     fetch_cfg = config.get("fetch") or {}
-    pacer = Pacer(config, now, stop_at=stop_at)
+    pacer = Pacer(config, now)
+    provisional = date.fromisoformat(session) if session else None
     clock_now = pacer.now()
     if in_blackout(clock_now, config):
         return {"status": "BLACKOUT", "detail": "inside the Kite fetch blackout window; nothing fetched", "requests": 0}
@@ -1074,8 +1038,7 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
     progress_path = root / (config.get("data") or {}).get("progress_file", "backtest/fetch_progress.json")
     started = datetime.now(timezone.utc)
     summary: dict[str, Any] = {"status": "COMPLETE", "started_at": started.isoformat(), "written": {}, "skipped": {},
-                               "failed": {}, "not_listed": {}, "requests": 0, "data_root": str(root),
-                               "mode": "TAIL" if tail is not None else "FULL"}
+                               "failed": {}, "not_listed": {}, "requests": 0, "data_root": str(root)}
     priority = priority_symbols(root, config)
     universe = cache.underlyings()
     if symbols:
@@ -1096,7 +1059,7 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                     tokens.setdefault(r["tradingsymbol"], int(r["instrument_token"]))
             for kind in order:
                 written = skipped = failed = 0
-                cap = coverage_end(end, kind, tail)
+                cap = coverage_end(end, kind, provisional)
                 if kind == "options":
                     opts = fetch_cfg.get("options") or {}
                     if not opts.get("enabled", True):
@@ -1149,7 +1112,7 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                     if storage_format(config) == "gzip_yearly":
                         status = await _fetch_partitioned(client, base, headers, pacer, cache, kind, symbol,
                                                           underlying, token, want_start, end, spec, gap, config,
-                                                          cap=cap, tail=tail is not None)
+                                                          cap=cap)
                         if status == "skipped":
                             skipped += 1
                             continue
@@ -1167,14 +1130,8 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                     path = cache.own / kind / f"{file_name(symbol)}.json"
                     meta = _read_meta(path) if path.is_file() else {}
                     covered = meta if meta.get("from") else _span_from_existing(cache, kind, symbol)
-                    start_at = want_start
-                    if tail is not None:   # T-1740: forward from the coverage only; no coverage = the night's job
-                        if not covered.get("to"):
-                            skipped += 1
-                            continue
-                        start_at = max(want_start, datetime.fromisoformat(covered["to"]))
                     # Gaps shorter than fetch.min_gap_minutes are not worth a request (a re-run seconds later).
-                    spans = [(a, b) for a, b in missing_spans(covered, start_at, end) if b - a >= gap]
+                    spans = [(a, b) for a, b in missing_spans(covered, want_start, end) if b - a >= gap]
                     if not spans:
                         skipped += 1
                         continue

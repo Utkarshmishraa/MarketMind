@@ -21,7 +21,8 @@ from orchestrator import clock as clk
 from orchestrator import stage_timing
 from orchestrator import test_mode
 from orchestrator.candles import Candle
-from orchestrator.http_perf import READ_REVALIDATE_SECONDS, ReadFlights, etag_matches, json_body, json_off_loop
+from orchestrator.http_perf import READ_REVALIDATE_SECONDS, etag_matches, json_body, json_off_loop
+from orchestrator.read_flights import ReadFlights
 from orchestrator.startup_warm import WARM_HEADER
 from orchestrator.ideas import idea_status as idea_status_mod
 from orchestrator.ideas import positional_flags
@@ -87,8 +88,6 @@ DETAIL_CACHE_SECONDS = FACTS_CACHE_SECONDS   # T-602: the case-file read reuses 
 
 class Decision(BaseModel):
     note: str = Field(default="", max_length=500)
-    # T-198: approving an idea the risk gate BLOCKs (idea_gate.mode: enforce) needs a written reason.
-    override_reason: str = Field(default="", max_length=500)
 
 
 class LinkEnter(BaseModel):
@@ -488,7 +487,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     def annotate_ideas(items: list[dict]) -> None:
         """T-229 2.5: contract_state on each live idea, a display status (an ACTIVE / PENDING idea on an EXPIRED or
         INVALID_CONTRACT contract is reported with that state; the stored status is kept as stored_status and never
-        rewritten) and approval {inbox_status, link_state}. UNVERIFIED keeps the status but is never called valid."""
+        rewritten) and approval {inbox_status, link_state, close_kind}. UNVERIFIED keeps the status but is never called valid."""
         from orchestrator.contract_validity import NOT_LIVE, contract_check, prime_kept
         rows, _ = catalogue_snapshot()
         today = clk.today()   # T-2108: the engine clock (live: the wall clock), so a test can pin the day
@@ -512,7 +511,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             item["approval"] = {"inbox_status": statuses[-1] if statuses else None,
                                 "approved": "APPROVED" in statuses,
                                 "link_state": link["state"] if link else None,
-                                "link_id": link["link_id"] if link else None}
+                                "link_id": link["link_id"] if link else None,
+                                # T-1931: how a tracked trade ended (T-1038, set when the link closes; None otherwise)
+                                "close_kind": link.get("close_kind") if link else None}
 
     def find_idea(store: IdeaStore, idea_id: str) -> dict:
         found = store.idea(idea_id)   # T-252: indexed lookup (was a scan of the newest 1000 ideas)
@@ -520,17 +521,21 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             raise HTTPException(404, "Idea not found")
         return found
 
-    async def idea_bars(idea: dict, mode: str, use_contract: bool, timeframe: str,
-                        since: datetime | None = None) -> tuple[list[Bar], int, str]:
-        """Bars for the idea's own instrument from Kite (live ideas only; T-1851 retired the replay store)."""
+    async def idea_token(idea: dict, use_contract: bool) -> int:
         contract = idea.get("contract") or {}
-        minutes = {"5m": 5, "15m": 15, "60m": 60, "day": 375}[timeframe]
         token = contract.get("instrument_token") if use_contract else None
         if token is None:
             tokens, _ = await service.catalogue()
             token = tokens.get(idea["symbol"])
         if token is None:
             raise HTTPException(503, "Instrument token unavailable")
+        return int(token)
+
+    async def idea_bars(idea: dict, mode: str, use_contract: bool, timeframe: str,
+                        since: datetime | None = None) -> tuple[list[Bar], int, str]:
+        """Bars for the idea's own instrument from Kite (live ideas only; T-1851 retired the replay store)."""
+        minutes = {"5m": 5, "15m": 15, "60m": 60, "day": 375}[timeframe]
+        token = await idea_token(idea, use_contract)
         now = datetime.now(timezone.utc)
         start = since if since is not None else now - timedelta(days=365 if timeframe == "day" else 20)
         bars = await service._history(int(token), timeframe, start, now)
@@ -542,6 +547,12 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     # bar it was computed on (bars only change when a new bar closes); an idea closed on an earlier day is final.
     review_memo: dict[tuple, dict] = {}
     REVIEW_MEMO_MAX = 128
+    # T-2267 (live 29 Oct in session: review p50 2.3 s, its one history read queued on the shared 2/s history limiter
+    # behind the ideas passes): the review first takes the bars the ideas passes already hold for that instrument
+    # (BarCache.held: the same series, the same bar path), so a cached review makes no Kite call and the one queue
+    # stays the only way to Kite. Up to this many newest closed bars may still be missing (shown as "bars as of HH:MM");
+    # more than that, or nothing cached, reads history once as before. Display-only performance knob (UNCALIBRATED).
+    REVIEW_CACHE_MAX_LAG_BARS = 2
 
     def review_key(idea: dict, minutes: int, now: datetime) -> tuple:
         events = idea.get("events") or []
@@ -562,7 +573,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     async def idea_review(idea_id: str, response: Response, mode: str = "live", narrative: bool = False):
         from orchestrator.ideas.review import review_idea, review_prompt
         steps = StepTimer()
-        idea = find_idea(store_for(mode), idea_id)
+        # the stored idea is a SQLite read: off the event loop (T-530), as the list reads already are
+        idea = await asyncio.to_thread(find_idea, store_for(mode), idea_id)
         steps.lap("idea")
         option = idea["kind"] == "OPTION"
         minutes = 5 if option else 15
@@ -571,17 +583,40 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         if kept is not None:
             review = dict(kept)
         else:
-            try:
-                since = datetime.fromisoformat(idea["entry_at"]) - timedelta(minutes=minutes)
-            except (KeyError, TypeError, ValueError):
-                since = None
-            bars, minutes, _ = await idea_bars(idea, mode, option, "5m" if option else "15m", since)
-            steps.lap("bars")
-            review = review_idea(idea, bars, minutes)
-            review["mode"] = mode.upper()
-            if len(review_memo) >= REVIEW_MEMO_MAX:
-                review_memo.pop(next(iter(review_memo)))
-            review_memo[key] = dict(review)
+            async def build() -> dict:
+                try:
+                    since = datetime.fromisoformat(idea["entry_at"]) - timedelta(minutes=minutes)
+                except (KeyError, TypeError, ValueError):
+                    since = None
+                interval = "5m" if option else "15m"
+                held = (service.cache.held(await idea_token(idea, option), interval, since, clk.now())
+                        if since is not None else None)
+                if held is not None and held[2] <= REVIEW_CACHE_MAX_LAG_BARS:
+                    bars, as_of, missing = held
+                    bar_minutes = minutes
+                    steps.lap("cached_bars")
+                else:
+                    bars, bar_minutes, _ = await idea_bars(idea, mode, option, interval, since)
+                    as_of, missing = None, 0
+                    steps.lap("bars")
+                built = review_idea(idea, bars, bar_minutes)
+                built["mode"] = mode.upper()
+                if missing:
+                    # honest data: the newest closed bar(s) are not in the pass's cache yet; never kept in the memo,
+                    # so the next read takes them once the pass has them
+                    stamp = clk.ist_hhmm(as_of)
+                    built["bars_as_of"] = stamp
+                    built["flags"] = [*built.get("flags", []), f"Bars as of {stamp} IST: the {missing} newest "
+                                      f"closed bar{'s are' if missing > 1 else ' is'} not in yet."]
+                    return built
+                if len(review_memo) >= REVIEW_MEMO_MAX:
+                    review_memo.pop(next(iter(review_memo)))
+                review_memo[key] = dict(built)
+                return built
+            # T-2097 follow-up (live 29 Oct: review p50 2.3 s; its Kite history read queues on the shared history
+            # limiter behind the engine's pass): the same review asked for again while it is being built (the Desk's
+            # case file and its card open together) waits for that one build instead of a second history read
+            review = dict(await read_flights.run(("review", mode, key), build))
         steps.lap("review")
         response.headers[SERVER_TIMING] = steps.header()
         if narrative:
@@ -855,6 +890,18 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         # nothing from the last 3 trading days -> unknown (fail closed). ideas/ban_gate.py status().
         from orchestrator.ideas import ban_gate
         return ban_gate.status(getattr(service, "ban_list", None), day)
+
+    def near_ban_status(day: date, symbol: str | None) -> dict | None:
+        """T-991: the near-ban warning of *symbol* on *day* (orchestrator.ban_list.near_ban_fact), None when unknown."""
+        from orchestrator import ban_list as _ban_list
+        store = getattr(service, "ban_list", None)
+        if store is None or not symbol or not hasattr(store, "mwpl_level"):
+            return None
+        try:
+            level = store.mwpl_level(symbol, day)
+        except Exception:  # noqa: BLE001 - display only: an unreadable level is unknown (nothing shown), never a gate error
+            return None
+        return _ban_list.near_ban_fact(symbol, level)
 
     async def _sizing_budget(risk: dict):
         """(risk_budget config, computed budget, daily budget block) for the information-only sizing block (T-400:
@@ -1387,6 +1434,14 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     _attach_rr(item, subject, risk)
                     _flag_invalid_levels(item, subject, idea)
                     entry_card = subject.get("event_type") in set(gate.get("entry_events") or [])
+                    if entry_card and _option_entry(item, gate) and ban_day is not None:
+                        # T-991: NSE's MWPL level of the underlying as a plain warning (advice only, never a gate);
+                        # no stored level or below NSE's 60% alert level -> no key at all
+                        near = await once(("near_ban", ban_day, (idea or {}).get("symbol") or payload.get("symbol")),
+                                          lambda: asyncio.to_thread(near_ban_status, ban_day,
+                                                                    (idea or {}).get("symbol") or payload.get("symbol")))
+                        if near is not None:
+                            item["near_ban"] = near
                     sizing_budget = None
                     # T-1120 (root cause): a HELD_BACKTEST entry card (the 22 Oct negative-expectancy hold) is an entry
                     # card the desk shows and can approve with a reason, but the sizing block was built for
@@ -1615,8 +1670,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 # written override reason (the HELD_BACKTEST and OVERRIDE paths, deleted here: a TAKE card has no
                 # override line) although the Desk showed it as "Watch only - do not trade" with no Approve.
                 raise HTTPException(409, f"Not approvable: Watch only - do not trade: {watch}.")
-        snapshot = decision_snapshot(annotated[0], gate_mode=gate.get("mode"), also_from=None,
-                                     risk_version=risk_version, gate_version=live_gate_version) if annotated else None
+        snapshot = decision_snapshot(annotated[0], gate_mode=gate.get("mode"), risk_version=risk_version,
+                                     gate_version=live_gate_version) if annotated else None
         extra = None
         if mode == "live" and (current or {}).get("category") == "STOCK_IDEA":
             from orchestrator.ideas import cash_short
@@ -1628,7 +1683,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             if handoff is not None:   # same transaction as the approval: no approval without its outbox row
                 extra = lambda conn, h=handoff: conn.execute(
                     "INSERT OR IGNORE INTO equity_handoffs(idea_id, payload_json) VALUES (?,?)", h)
-        result = await asyncio.to_thread(decide, event_id, mode, True, body, None, snapshot, extra)
+        result = await asyncio.to_thread(decide, event_id, mode, True, body, snapshot, extra)
         if mode == "live":   # T-229: an approved F&O entry waits for the user's own entry (bookkeeping only)
             try:
                 link = await asyncio.to_thread(monitor.create_link_on_approval, live, result)
@@ -1655,14 +1710,15 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     async def reject(event_id: str, mode: str = "live", body: Decision | None = None):
         return await asyncio.to_thread(decide, event_id, mode, False, body)   # T-564: SQLite write off the loop
 
-    def decision_snapshot(item: dict, gate_mode: str | None, also_from: str | None, risk_version=None,
-                          gate_version=None, now: datetime | None = None) -> dict:
+    def decision_snapshot(item: dict, gate_mode: str | None, risk_version=None, gate_version=None,
+                          now: datetime | None = None) -> dict:
         """T-250 ADR-9: what the person saw when approving (risk-gate verdict + reasons + config version,
         backtest verdict, the levels/contract/message of the card). Stored in the approval row itself.
 
         T-487 (schema 2): also the live quote the gate judged with its age at approval, the config versions the gate
         ran on (risk.yaml, backtest gate) and the code commit that evaluated it, so the record is read back as stored
-        and never recomputed. The link id is added once the link exists (Inbox.amend_snapshot)."""
+        and never recomputed. The link id is added once the link exists (Inbox.amend_snapshot). T-2138: the
+        release-source key of the deleted HELD_BACKTEST path is no longer written; older rows keep theirs, unread."""
         from market_observability.version import build_info
         payload = item.get("payload") or {}
         keep = ("idea_id", "kind", "symbol", "underlying", "side", "decision", "mode", "contract", "entry", "stop",
@@ -1687,7 +1743,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             "modelled_risk_per_lot", "costs_per_lot", "slippage_per_lot", "slippage_basis",   # T-950: no 1R fields
             "lots_that_fit", "fit", "binding", "unavailable")}
         return {"schema": 2, "captured_at": at.isoformat(), "sizing": sizing,
-                "gate_mode": gate_mode, "released_from": also_from,
+                "gate_mode": gate_mode,
                 "risk_gate": item.get("risk_gate"), "backtest": item.get("backtest"),
                 "quote": quote,
                 "config": {"risk_yaml_version": risk_version, "backtest_gate_version": gate_version},
@@ -1696,11 +1752,11 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 "card": {"title": item.get("title"), "message": item.get("message"), "event_at": item.get("event_at"),
                          "category": item.get("category"), "segment": item.get("segment")}}
 
-    def decide(event_id: str, mode: str, approve_it: bool, body: Decision | None, also_from: str | None = None,
-               snapshot: dict | None = None, extra=None):
+    def decide(event_id: str, mode: str, approve_it: bool, body: Decision | None, snapshot: dict | None = None,
+               extra=None):
         store = store_for(mode)
         try:
-            return store.inbox.decide(event_id, approve_it, (body or Decision()).note, also_from, snapshot, extra)
+            return store.inbox.decide(event_id, approve_it, (body or Decision()).note, snapshot, extra)
         except KeyError as exc:
             raise HTTPException(404, "Inbox item not found") from exc
         except ValueError as exc:
@@ -2044,8 +2100,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         at = monitor.clock().astimezone(timezone.utc).isoformat()
         session = current_session
         note = "adopted after entry" + (f" · override: {override}" if override else "")
-        snapshot = decision_snapshot(annotated[0], gate_mode=gate.get("mode"), also_from=None,
-                                     risk_version=risk_version, gate_version=live_gate_version)
+        snapshot = decision_snapshot(annotated[0], gate_mode=gate.get("mode"), risk_version=risk_version,
+                                     gate_version=live_gate_version)
         snapshot["adopted_after_entry"] = True
         snapshot["approved_alert_quality_eligible"] = False
         def write_adoption(conn):
@@ -2053,7 +2109,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                      reason=note)
 
         try:
-            result = await asyncio.to_thread(live.inbox.decide, item["event_id"], True, note, None, snapshot,
+            result = await asyncio.to_thread(live.inbox.decide, item["event_id"], True, note, snapshot,
                                              write_adoption)
         except KeyError as exc:
             raise HTTPException(404, "Inbox item not found") from exc

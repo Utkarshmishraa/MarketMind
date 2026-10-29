@@ -63,7 +63,7 @@ def test_one_floor_helper_for_both_families():
 
 
 def test_same_day_exit_window_is_the_expiry_week():
-    assert EXPIRY_WEEK_SESSIONS == 4   # NSE Clearing 109/2018: delivery margin from E-4
+    assert EXPIRY_WEEK_SESSIONS == 4   # NSE Clearing 009/2020: delivery margin from E-4
     assert [same_day_exit_due(d, OCT) for d in (FRI_16, MON_19, WED_21, THU_22)] == [False, False, True, True]
     assert not same_day_exit_due(FRI_23, NOV)
 

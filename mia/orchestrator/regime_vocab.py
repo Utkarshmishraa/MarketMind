@@ -45,6 +45,20 @@ def to_canonical(label: str | None, source: str = "ORCHESTRATOR_LIVE", as_of: st
     return out
 
 
+def no_trend_reason(block: dict[str, Any]) -> str | None:
+    """T-1980: the plain reason a mapped block has no trend word (None when it has one). An UNMAPPED live label is
+    named in words (e.g. LOW VOLATILITY) and says why: the vocabulary keeps it without a direction, never guessed."""
+    canonical = block.get("canonical")
+    if canonical in ("TREND_UP", "TREND_DOWN", "RANGE"):
+        return None
+    native = block.get("native")
+    if not native:
+        return "no regime label in the snapshot"
+    words = str(native).replace("_", " ")
+    return (f"the live regime is {words}: it gives no up, down or range direction, so no bias is derived from it"
+            if canonical == UNMAPPED else f"the regime {words} is not available")
+
+
 def evidence_regime(snapshot: dict | None, captured_at: str | None) -> dict[str, Any] | None:
     """Idea-evidence regime block: the live snapshot expressed in the canonical vocabulary, dated by its capture
     time, with the native label kept. None when there is no snapshot (never fabricated)."""

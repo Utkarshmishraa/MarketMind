@@ -410,13 +410,13 @@ def check_pdc(tick_pdc: Optional[float], stored_close: Optional[float], warn_pct
     T-360 / E-003. The last stored 1m close is never a substitute: the official close was a 30-minute VWAP before
     3 Aug 2026 and is the closing-auction price since (15.1 / 38.9 percent of days differed by >0.3 percent). A missing
     tick value gives None (the pdc condition reports 'previous day close unavailable' and fails closed). A deviation
-    from the stored 1m close above ``warn_pct`` is still reported as a data diagnostic (``pdc_mismatch``)."""
+    from the stored 1m close above ``warn_pct`` is returned as ``mismatch_pct``; pure, the caller reports it once
+    (T-1993: this function's own INFO line doubled the service's line for every symbol at each start)."""
     if tick_pdc is None or tick_pdc <= 0:
         return None, None
     if stored_close and stored_close > 0:
         pct = abs(tick_pdc - stored_close) / stored_close * 100.0
         if pct > warn_pct:
-            _emit("pdc_mismatch", tick_pdc=tick_pdc, stored_close=stored_close, pct=round(pct, 4))
             return tick_pdc, pct
     return tick_pdc, None
 

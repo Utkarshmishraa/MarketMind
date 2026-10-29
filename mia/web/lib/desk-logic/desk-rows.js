@@ -5,7 +5,7 @@
 // desk-model.js reads these bindings from here (never a copy) and re-exports them, so its API is unchanged; the framed
 // Desk loads this file before desk-model.js. Decision support only: nothing here approves, sizes or orders anything.
 (function () {
-  const F = require('./desk-format.js');
+  const F = require('./desk-format-core.js');   // T-2288: only the helpers the row model uses (not the whole desk-format.js)
   const {trackerPriceWord} = require('../position-price-word.js');
   const {carryWords} = require('../carry-words.js');
   const {stopInForce} = require('../stop-in-force.js');   // T-2050: the one stop of an open leg (Tracker in_force)   // T-2100: a carried option's expiry, holding cost and gap note
@@ -215,6 +215,28 @@
     if (w && w.line) return String(w.line);
     const why = (item?.liquidity?.reasons || []).filter(Boolean).join('; ');
     return `hard to exit: ${why || 'the live quote is thin'}`;
+  }
+
+  // T-976: preserve the monitor's exit facts as a complete, named set on THIN rows.
+  // A missing field stays visible as UNAVAILABLE; never infer liquidity from another quote.
+  function hardToExitFacts(item) {
+    const q = item && item.liquidity && typeof item.liquidity === 'object' ? item.liquidity : {};
+    const facts = Array.isArray(q.facts) ? q.facts : [];
+    const byKey = new Map(facts.map(f => [f.key, f]));
+    const fields = [
+      ['bid', 'Bid', q.bid, '₹'], ['ask', 'Ask', q.ask, '₹'],
+      ['spread_pct', 'Spread', q.spread_pct, '%'], ['volume_lots', 'Volume', q.volume_lots, ' lots'],
+      ['oi_lots', 'Open interest', q.oi_lots, ' lots'], ['minutes_since_last_trade', 'Last trade', null, ''],
+    ];
+    return fields.map(([key, label, fallback, suffix]) => {
+      const fact = byKey.get(key);
+      const value = fact ? fact.value : fallback;
+      const available = value !== null && value !== undefined && value !== '' && (fact ? fact.state === 'OK' && Number.isFinite(Number(value)) : Number.isFinite(Number(value)));
+      const rendered = key === 'minutes_since_last_trade' && available
+        ? `${Number(value) < 1 ? 'under 1' : `${Number(value).toFixed(Number(value) < 10 ? 1 : 0)}`} min ago`
+        : available ? `${suffix === '₹' ? '₹' : ''}${Number(value).toLocaleString('en-IN', {maximumFractionDigits: 2})}${suffix === '₹' ? '' : suffix}` : '';
+      return {key, label, value: available ? rendered : `UNAVAILABLE: ${fact?.reason || `monitor did not supply ${label.toLowerCase()}`}`, tone: available ? '' : 'act'};
+    });
   }
 
   // T-863: what an APPROACHING idea is approaching (the PDH for a CE, the PDL for a PE: staged.py), never an entry.
@@ -497,6 +519,7 @@
     else if (item.already_approved) chip = {text: 'APPROVED', tone: 'info'};   // 9 Oct: the update of an idea you approved
     else if (ctx.quoteFeed?.state === 'UNAVAILABLE' && item.liquidity?.verdict === 'NO_QUOTE') chip = {text: 'NO QUOTE · KITE SESSION', tone: 'act'};   // T-826: the shared quote feed
     else if (blockWhy || hardFail.length) chip = {text: 'BLOCKED', tone: 'crit'};
+    else if (kind === 'held' && item.after_close?.text) chip = {text: 'RUNNING ON PAPER', tone: 'info'};   // T-2049: after the close
     else if (kind === 'held') chip = {text: 'BACKTEST SAYS THIS LOSES', tone: 'act'};   // T-1357
     else if (item.status !== 'PENDING_APPROVAL') chip = {text: words(item.status), tone: 'mute'};
     else if (kind === 'blocked' || item.risk_gate?.verdict === 'BLOCK') chip = {text: entryAlert ? 'HARD TO EXIT' : 'GATE BLOCK', tone: 'act'};   // T-1334
@@ -542,7 +565,7 @@
     const whenAt = idea ? ideaTime(idea, String(item.payload?.event_type || idea.status).toUpperCase())
       : timeOf(/^APPROACHING$/i.test(String(item.payload?.event_type || '')) ? 'approaching at' : ENTRY_EVENT.test(String(item.payload?.event_type || '')) ? 'triggered' : 'updated', itemTimeIso(item));
     const when = ideaTimeText(whenAt.label, whenAt.at);
-    return baseRow({soundNote, desk, key: `q:${item.event_id}`, lane: notice ? 'entrywait' : held ? 'held' : entryAlert ? 'hardexit' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, hardToExit: thin ? hardToExitLine(item) : '',
+    return baseRow({soundNote, desk, key: `q:${item.event_id}`, lane: notice ? 'entrywait' : held ? 'held' : entryAlert ? 'hardexit' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, hardToExit: thin ? hardToExitLine(item) : '', hardToExitFacts: thin ? hardToExitFacts(item) : [],
       side: sideText, pastSl, dist: notice ? approachDist(lv.trigger, lv.spot) : toEntryText(prem.vsEntry), distPct: notice ? approachPct(lv.trigger, lv.spot) : (num(prem.vsEntry) ? Math.abs(prem.vsEntry) : null),
       holdLine: held ? backtestHoldLine(item) : '',
       ideaStatus: item.idea_status && typeof item.idea_status === 'object' ? item.idea_status : null,   // T-1586 (display only)
@@ -666,7 +689,9 @@
     if (link === 'CLOSED') return out('ended', exit ? exit.label : 'CLOSED', {sub: exit && STOPPED_LABELS.has(exit.label) ? 'stopped' : 'win/exit', at: exit ? exit.at : null});
     if (link === 'WAITING_ENTRY') return out('waiting', 'WAITING');
     if (link === 'LAPSED' || link === 'SKIPPED') return out('ended', link, {sub: 'did not happen'});
-    if (inbox === 'PENDING_APPROVAL' || inbox === 'HELD_BACKTEST') return out('approve', 'TO APPROVE');
+    // T-2049: a held card whose idea has ended (expired, closed, cancelled, ...) is Finished, not a watch card
+    const ended = st === 'CLOSED' || st === 'CONVERTED' || Boolean(ENDED_STATUS[st]);
+    if (inbox === 'PENDING_APPROVAL' || (inbox === 'HELD_BACKTEST' && !ended)) return out('approve', 'TO APPROVE');
     // not approved: whatever the engine tracked afterwards is a PAPER result (Q8), shown with the decision, never as Active
     const paperOf = () => {
       if (approved) return {};
@@ -683,7 +708,7 @@
       const label = exit ? exit.label : st === 'CONVERTED' ? 'CONVERTED' : 'CLOSED';
       return out('ended', label, {sub: STOPPED_LABELS.has(label) ? 'stopped' : 'win/exit', at: exit ? exit.at : null, ...(approved ? {} : {paper: true, paperText: `paper: ${label}${exit && exit.at ? ` ${hhmm(exit.at)}` : ''}`})});
     }
-    if (ENDED_STATUS[st]) return out('ended', ENDED_STATUS[st], {sub: 'did not happen', at: exit ? exit.at : null});
+    if (ENDED_STATUS[st]) return out('ended', ENDED_STATUS[st], {sub: 'did not happen', at: exit ? exit.at : null, ...(st === 'EXPIRED' ? {reason: 'entry not triggered'} : {})});
     if (inbox) return out('approve', inbox || 'UNKNOWN', {sub: 'UNKNOWN STATE'});
     return out('watch', st || 'UNKNOWN', {sub: 'UNKNOWN STATE'});
   }

@@ -22,7 +22,8 @@ from orchestrator.ideas.equity import daily_contexts
 from orchestrator.ideas.messages import render
 from orchestrator.ideas.options import Contract
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
-from orchestrator.ideas.rvol import profile_for
+from orchestrator.ideas.rvol import SessionProfiles
+from orchestrator.ideas.simulate import by_session
 from orchestrator.ideas.staged import index_levels, simulate_staged, staged_defaults
 from orchestrator.test_mode import LABEL
 from replay_lab.outcomes import load_costs
@@ -96,6 +97,7 @@ def run(sessions: list[date], symbols: list[str], params: dict, options: OptionM
         if not daily or not minutes:
             continue
         contexts = daily_contexts(symbol, daily)
+        profiles = SessionProfiles(by_session(minutes), params)   # T-1753: slot totals once per session, not per ask
         for session in sessions:
             prev = [c for c in contexts if c.session < session]
             bars = [b for b in minutes if b.session == session]
@@ -109,34 +111,44 @@ def run(sessions: list[date], symbols: list[str], params: dict, options: OptionM
             if symbol == "NIFTY 50":
                 opening = [b for b in bars if b.ts.astimezone(IST).time() < index_plan.PLAN_AT]   # T-1528: the live window
                 levels.append({"session": session.isoformat(), **index_levels(index_plan.INDEX_PLAN_SYMBOL, prev[-1], opening, params, contracts, session)})
-            # T-876: time-of-day relative volume from the earlier sessions of the same minute series
-            keep = int((params.get("relative_volume") or {}).get("sessions") or 0)
-            days = set(sorted({b.session for b in minutes if b.session < session})[-keep:]) if keep > 0 else set()
-            profile = profile_for([b for b in minutes if b.session in days], session, params)
+            # T-876: time-of-day relative volume from the last relative_volume.sessions earlier sessions of the same
+            # minute series
+            profile = profiles.profile(session)
             ideas += simulate_staged(symbol, prev[-1], bars, contracts, options, params, volume_profile=profile,
                                      market_bars=[b for b in market or [] if b.session == session], costs=costs)
     return ideas, levels
 
 
-def intraday_regimes(sessions: list[date], warmup: int = 260) -> dict[str, list[tuple[datetime, str]]]:
-    """T-1354 replay: the live regime classifier (orchestrator.ideas.regime.classify_regime on orchestrator.indicators
-    compute_snapshot of NIFTY 5-minute candles, as the live pass) at every completed 5-minute bar of ``sessions``,
-    from the cached NIFTY 1-minute bars. {session: [(bar close time, MarketRegime value)]}. Breadth is not recorded
-    in the cache, so it is INSUFFICIENT here (the live snapshot also used breadth): a REPLAY approximation."""
-    from orchestrator.candles import Candle
-    from orchestrator.indicators import compute_snapshot
-    from orchestrator.ideas.regime import classify_regime
+def five_minute_bars(minutes: list[Bar]) -> list[Bar]:
+    """1-minute bars resampled to 5-minute bars (open time = the IST 5-minute boundary)."""
     buckets: dict[datetime, list[Bar]] = {}
-    for bar in underlying_minutes("NIFTY 50"):
+    for bar in minutes:
         local = bar.ts.astimezone(IST)
         start = local.replace(minute=local.minute - local.minute % 5, second=0, microsecond=0)
         buckets.setdefault(start, []).append(bar)
-    candles = []
+    out = []
     for start in sorted(buckets):
         group = sorted(buckets[start], key=lambda b: b.ts)
-        candles.append(Candle(start.astimezone(timezone.utc), (start + timedelta(minutes=5)).astimezone(timezone.utc),
-                              group[0].open, max(b.high for b in group), min(b.low for b in group), group[-1].close,
-                              int(sum(b.volume for b in group)), True, "5m"))
+        out.append(Bar(start, group[0].open, max(b.high for b in group), min(b.low for b in group), group[-1].close,
+                       sum(b.volume for b in group)))
+    return out
+
+
+def intraday_regimes(sessions: list[date], warmup: int = 260,
+                     five_minute: list[Bar] | None = None) -> dict[str, list[tuple[datetime, str]]]:
+    """T-1354 replay: the live regime classifier (orchestrator.ideas.regime.classify_regime on orchestrator.indicators
+    compute_snapshot of NIFTY 5-minute candles, as the live pass) at every completed 5-minute bar of ``sessions``.
+    ``five_minute``: NIFTY 5-minute bars (T-2272: the backtest passes its own 10-year cache); default the cached NIFTY
+    1-minute bars of this module's reference history, resampled. {session: [(bar close time, MarketRegime value)]}.
+    Breadth is not recorded in the cache, so it is INSUFFICIENT here (the live snapshot also used breadth): a REPLAY
+    approximation."""
+    from orchestrator.candles import Candle
+    from orchestrator.indicators import compute_snapshot
+    from orchestrator.ideas.regime import classify_regime
+    bars = five_minute if five_minute is not None else five_minute_bars(underlying_minutes("NIFTY 50"))
+    candles = [Candle(b.ts.astimezone(timezone.utc), (b.ts + timedelta(minutes=5)).astimezone(timezone.utc),
+                      b.open, b.high, b.low, b.close, int(b.volume), True, "5m")
+               for b in sorted(bars, key=lambda b: b.ts)]
     wanted = {d.isoformat() for d in sessions}
     out: dict[str, list[tuple[datetime, str]]] = {d: [] for d in sorted(wanted)}
     for index, candle in enumerate(candles):

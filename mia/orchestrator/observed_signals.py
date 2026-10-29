@@ -590,13 +590,13 @@ class ObservedSignals:
         now = self.clock()
         today = to_ist(now).date().isoformat()
         session = session or today
-        if today != self._today:                         # T-1194: day roll -> only today's samples stay in memory
-            self.cache.evict_except(today)
-            self._today = today
         memo = self._memo.get(session)
-        if memo and time.monotonic() - memo[0] < MEMO_SECONDS:
+        if memo and today == self._today and time.monotonic() - memo[0] < MEMO_SECONDS:
             return memo[1]
         async with self._lock:
+            if today != self._today:                     # T-1194: day roll -> only today's samples stay in memory
+                self.cache.evict_except(today)           # (under the lock: no build thread reads the cache meanwhile)
+                self._today = today
             memo = self._memo.get(session)
             if memo and time.monotonic() - memo[0] < MEMO_SECONDS:
                 return memo[1]
@@ -628,38 +628,9 @@ class ObservedSignals:
                          "stop": float(payload["invalidation"]), "entry_at": opened + timedelta(minutes=5)})
         return recs
 
-    async def _build(self, session: str, today: str, now: datetime) -> dict:
-        rows = await asyncio.to_thread(self._rows, session)
-        day = date.fromisoformat(session)
-        exit_at = _hhmm_on(day, self.window_end())
-        live_day = session == today and now < exit_at
-        recs = self._recs(rows)
-        # one engine call per distinct symbol that still needs a price (open session, signal bar closed, not yet stopped)
-        reasons: dict[str, str] = {}
-        engine_state = "NOT_NEEDED"
-        if live_day and recs:
-            wanted = [r for r in recs if r["entry_at"] <= now and not self._stopped(r)]
-            need = sorted({r["row"]["symbol"] for r in wanted})
-            if need:
-                got = await asyncio.gather(*(self.ltp_fetch(s) for s in need), return_exceptions=True)
-                ok = False
-                for sym, res in zip(need, got):
-                    if isinstance(res, BaseException):
-                        reasons[sym] = "ENGINE_UNREACHABLE"
-                    elif res[0] is not None:
-                        ok = True
-                        age = res[2] if len(res) > 2 and isinstance(res[2], (int, float)) and not isinstance(res[2], bool) else None
-                        for r in wanted:
-                            if r["row"]["symbol"] == sym:
-                                self.cache.add(r["row"]["signal_id"], res[0], now, age, session=session)
-                    else:
-                        reasons[sym] = res[1] or "NO_LTP"
-                engine_state = "OK" if ok else "UNREACHABLE" if "ENGINE_UNREACHABLE" in reasons.values() else "NO_PRICE"
-            else:
-                engine_state = "OK"
-        stored = {o["signal_id"]: o for o in await asyncio.to_thread(self._outcomes, session)}
-        computed, bar_missing = await self._bar_outcomes(session, recs, exit_at, now, stored) if recs else ([], {})
-        stored.update({row["signal_id"]: row for row in computed})   # shown now, stored by the worker (T-953)
+    def _rows_view(self, recs: list[dict], reasons: dict[str, str], stored: dict[str, dict],
+                   bar_missing: dict[str, str], exit_at: datetime, now: datetime, live_day: bool) -> list[dict]:
+        """The board's rows, newest first (pure CPU over the build's inputs and the sample cache; a worker thread)."""
         out_rows = []
         for r in recs:
             row, sid = r["row"], r["row"]["signal_id"]
@@ -704,13 +675,55 @@ class ObservedSignals:
                 "tracking": tracking, "tracking_reason": reason,
                 "outcome": _outcome_view(outcome), "outcome_reason": None if outcome else bar_missing.get(sid)})
         out_rows.sort(key=lambda x: (x["signal_at"], x["id"]), reverse=True)           # newest first, stable on ties
+        return out_rows
+
+    async def _build(self, session: str, today: str, now: datetime) -> dict:
+        # T-2251 (live 29 Oct: observed-signals p95 1.5 s while it answers alone in ~0.1 s, and ~15 Desk reads finishing
+        # together at ~1 s): the payload decode, the stop walks, the row assembly and the hit rates over every session
+        # ran ON the event loop, so every other read waited for them. They run in worker threads now, in the same order
+        # with the same inputs; only the engine price reads and the bar reads (async I/O) stay on the loop. The build
+        # lock (view) keeps one build at a time, so no thread reads the sample cache while the loop writes it.
+        day = date.fromisoformat(session)
+        exit_at = _hhmm_on(day, self.window_end())
+        live_day = session == today and now < exit_at
+        recs = await asyncio.to_thread(lambda: self._recs(self._rows(session)))
+        # one engine call per distinct symbol that still needs a price (open session, signal bar closed, not yet stopped)
+        reasons: dict[str, str] = {}
+        engine_state = "NOT_NEEDED"
+        if live_day and recs:
+            wanted = await asyncio.to_thread(lambda: [r for r in recs if r["entry_at"] <= now and not self._stopped(r)])
+            need = sorted({r["row"]["symbol"] for r in wanted})
+            if need:
+                got = await asyncio.gather(*(self.ltp_fetch(s) for s in need), return_exceptions=True)
+                ok = False
+                for sym, res in zip(need, got):
+                    if isinstance(res, BaseException):
+                        reasons[sym] = "ENGINE_UNREACHABLE"
+                    elif res[0] is not None:
+                        ok = True
+                        age = res[2] if len(res) > 2 and isinstance(res[2], (int, float)) and not isinstance(res[2], bool) else None
+                        for r in wanted:
+                            if r["row"]["symbol"] == sym:
+                                self.cache.add(r["row"]["signal_id"], res[0], now, age, session=session)
+                    else:
+                        reasons[sym] = res[1] or "NO_LTP"
+                engine_state = "OK" if ok else "UNREACHABLE" if "ENGINE_UNREACHABLE" in reasons.values() else "NO_PRICE"
+            else:
+                engine_state = "OK"
+        stored = {o["signal_id"]: o for o in await asyncio.to_thread(self._outcomes, session)}
+        computed, bar_missing = await self._bar_outcomes(session, recs, exit_at, now, stored) if recs else ([], {})
+        stored.update({row["signal_id"]: row for row in computed})   # shown now, stored by the worker (T-953)
+        out_rows = await asyncio.to_thread(self._rows_view, recs, reasons, stored, bar_missing, exit_at, now, live_day)
         counts = {"total": len(out_rows), "running": sum(1 for x in out_rows if not x["closed"]),
                   "closed": sum(1 for x in out_rows if x["closed"])}
-        everything = {o["signal_id"]: o for o in await asyncio.to_thread(self._outcomes, None)}
-        everything = list({**everything, **{row["signal_id"]: row for row in computed}}.values())
-        rates = {"basis": HIT_RATE_BASIS, "label": LABEL, "min_judge_n": MIN_JUDGE_N,
-                 "all_sessions": hit_rate(everything), "session": hit_rate(list(stored.values()))}
-        ready = await asyncio.to_thread(lambda: self._readiness(everything, self._families()))
+
+        def rates_and_readiness() -> tuple[dict, dict]:
+            everything = {o["signal_id"]: o for o in self._outcomes(None)}
+            everything = list({**everything, **{row["signal_id"]: row for row in computed}}.values())
+            rates = {"basis": HIT_RATE_BASIS, "label": LABEL, "min_judge_n": MIN_JUDGE_N,
+                     "all_sessions": hit_rate(everything), "session": hit_rate(list(stored.values()))}
+            return rates, self._readiness(everything, self._families())
+        rates, ready = await asyncio.to_thread(rates_and_readiness)
         for row in out_rows:   # T-1034: read side only; approvable stays False whatever the readiness says
             row["trackable"] = (ready["families"].get(row["family"]) or {}).get("trackable", False)
         return {"session": session, "as_of": now.astimezone(IST).replace(microsecond=0).isoformat(),

@@ -78,8 +78,9 @@ TESTS = {
 }
 
 
-def test_a_hotfix_of_a_backtest_input_warns_and_still_plans():
-    """T-1358: a hotfix that changes a backtest fingerprint file is planned as usual and carries one warning."""
+def test_an_off_market_hotfix_of_a_backtest_input_plans_with_a_rebuild_note():
+    """T-1358 / T-2269: off-market, a hotfix that changes a backtest fingerprint file is planned as usual and carries
+    one note (the refusal inside the change freeze: tests/ops/test_t2269_backtest_freeze.py)."""
     files = {f"mia/{k}": v for k, v in TESTS.items()}
     files[hp.GATE_STORE] = (ROOT / hp.GATE_STORE).read_text(encoding="utf-8")
     files["mia/orchestrator/tests/test_lifecycle.py"] = "from orchestrator.ideas import lifecycle\n"
@@ -87,7 +88,7 @@ def test_a_hotfix_of_a_backtest_input_warns_and_still_plans():
     ls = lambda pre, suf: sorted(f for f in files if f.startswith(pre) and f.endswith(suf))   # noqa: E731
     inputs = hp.backtest_inputs(read)
     assert "mia/orchestrator/ideas/lifecycle.py" in inputs and "mia/orchestrator/ideas/policy.py" not in inputs
-    res = hp.plan("decisions", ["mia/orchestrator/ideas/lifecycle.py"], read, ls, "")
+    res = hp.plan("decisions", ["mia/orchestrator/ideas/lifecycle.py"], read, ls, "", held=False)
     assert "refused" not in res
     assert len(res["warn"]) == 1 and "mia/orchestrator/ideas/lifecycle.py" in res["warn"][0]
     assert hp.plan("decisions", ["mia/orchestrator/risk_gate.py"], read, ls, "")["warn"] == []

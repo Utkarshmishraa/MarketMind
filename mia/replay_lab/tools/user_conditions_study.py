@@ -65,6 +65,7 @@ import yaml
 
 from orchestrator.ideas.options import bs_price
 from orchestrator.ideas.series import IST, Bar
+from market_contracts.indicators import ema
 
 MIA = Path(__file__).resolve().parents[2]
 SYMBOL, UNDERLYING = "NIFTY 50", "NIFTY"
@@ -118,10 +119,6 @@ def _seeded(values: list, n: int, alpha: float) -> list:
             acc = alpha * v + (1 - alpha) * acc
             out[i] = acc
     return out
-
-
-def ema(values: list, n: int) -> list:
-    return _seeded(values, n, 2.0 / (n + 1))
 
 
 def rma(values: list, n: int) -> list:

@@ -109,6 +109,7 @@ def test_an_entered_thin_idea_is_quoted_and_taped_until_its_exit_then_stops(tmp_
     service = IdeasService.__new__(IdeasService)
     service.tuning, service.state, service._stop_crossed = PassTuning(), {}, {}
     service._stop_watch_incidents = stop_watch_incidents()   # T-1834: made in __init__, which __new__ skips
+    service._stop_watch_clean_since = None   # T-1990: made in __init__ too
     idea = {"idea_id": "I1", "symbol": "AAA", "status": "ACTIVE", "family": "STAGED_BREAKDOWN", "stop": 12.0,
             "contract": {"tradingsymbol": SYMBOL, "lot_size": 600, "strike": 100.0, "option_type": "PE"}}
     try:

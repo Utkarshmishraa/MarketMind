@@ -330,6 +330,58 @@ def parse_fo_ban(text: str, *, fetched_at: datetime, source_url: str) -> tuple[d
     return trade_date, symbols, events
 
 
+# T-991: NSE Clearing's "combined open interest across exchanges" file (combineoi_DDMMYYYY.zip holds
+# combineoi_DDMMYYYY.csv / .xml), e.g. https://nsearchives.nseindia.com/archives/nsccl/mwpl/combineoi_28102026.zip
+# (read 29 Oct 2026). One row per stock with F&O: MWPL, open interest, Future Equivalent (delta-adjusted) OI and the
+# "Limit for Next Day" (a number, or "No Fresh Positions" when the stock is in the ban period next day). SEBI
+# SEBI/HO/MRD/TPD-1/P/CIR/2025/79 para 5.1.3: clearing corporations disseminate FutEq OI on their websites.
+COMBINED_OI_COLUMNS = ("Date", "ISIN", "Scrip Name", "NSE Symbol", "MWPL", "Open Interest",
+                       "Future Equivalent Open Interest", "Limit for Next Day")
+NO_FRESH_POSITIONS = "No Fresh Positions"
+
+
+def parse_combined_oi(text: str) -> tuple[date, list[dict]]:
+    """combineoi_DDMMYYYY.csv -> (trade date, [{symbol, mwpl, oi, futeq_oi, no_fresh_positions, next_day_limit}]).
+    Fails closed (SourceUnavailable) on an unknown header, a row it cannot read or more than one trade date: a
+    half-read file would understate how close a stock is to the ban. Rows without an NSE symbol are skipped."""
+    import csv
+    import io
+    reader = csv.reader(io.StringIO(text.lstrip("﻿")))
+    header = [h.strip() for h in next(reader, [])]
+    if tuple(header[:len(COMBINED_OI_COLUMNS)]) != COMBINED_OI_COLUMNS:
+        raise SourceUnavailable("combined OI header not recognised")
+    days: set[date] = set()
+    rows: list[dict] = []
+    for raw in reader:
+        cells = [c.strip() for c in raw]
+        if not any(cells):
+            continue
+        if len(cells) < len(COMBINED_OI_COLUMNS):
+            raise SourceUnavailable("combined OI row not recognised")
+        day_text, _isin, _name, symbol, mwpl, oi, futeq, limit = cells[:len(COMBINED_OI_COLUMNS)]
+        symbol = symbol.upper()
+        if not symbol:
+            continue
+        try:
+            day = _nse_date(day_text.title())
+            mwpl_v, oi_v, futeq_v = float(mwpl), float(oi), float(futeq)
+        except ValueError as exc:
+            raise SourceUnavailable(f"combined OI row for {symbol[:32]!r} not recognised") from exc
+        if not re.fullmatch(r"[A-Z0-9&\-]{1,32}", symbol) or mwpl_v <= 0 or oi_v < 0 or futeq_v < 0:
+            raise SourceUnavailable(f"combined OI row for {symbol[:32]!r} not recognised")
+        no_fresh = limit.lower() == NO_FRESH_POSITIONS.lower()
+        try:
+            next_limit = None if no_fresh else float(limit)
+        except ValueError as exc:
+            raise SourceUnavailable(f"combined OI limit for {symbol} not recognised") from exc
+        days.add(day)
+        rows.append({"symbol": symbol, "mwpl": mwpl_v, "oi": oi_v, "futeq_oi": futeq_v,
+                     "no_fresh_positions": no_fresh, "next_day_limit": next_limit})
+    if len(days) != 1:
+        raise SourceUnavailable(f"combined OI file has {len(days)} trade dates (expected 1)")
+    return days.pop(), rows
+
+
 def rbi_mpc_events(config: dict, *, fetched_at: datetime) -> list[dict]:
     """Reviewed RBI MPC schedule from config (source_url + published_on). One MEETING event on the first day
     and one DECISION event on the last day of each meeting."""

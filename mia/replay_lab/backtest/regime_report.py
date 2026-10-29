@@ -21,10 +21,11 @@ that have LOSS_FILTER rows. Cycle-2 re-entries after a filtered cycle 1 are not 
 
 Regime source:
 * ``intraday`` (default): ``orchestrator.ideas.regime.classify_regime`` on NIFTY 5-minute candles, the live pass's
-  classifier, through ``replay_lab.staged_replay.intraday_regimes`` (breadth is not cached: INSUFFICIENT, a REPLAY
-  approximation), at the last completed 5-minute bar closed by the trade's entry time (the previous session's last bar
+  classifier, through ``replay_lab.staged_replay.intraday_regimes`` on the backtest cache's own NIFTY 5-minute bars
+  under the data root (T-2272; breadth is not cached: INSUFFICIENT, a REPLAY approximation), at the last completed 5-minute bar closed by the trade's entry time (the previous session's last bar
   before 09:20); mapped to the gate vocabulary by ``orchestrator.regime_vocab``. Labels with no trend equivalent
-  (volatility, uncertain, event risk) and entries without NIFTY minute bars are ``unknown``.
+  (volatility, uncertain, event risk) and entries without NIFTY 5-minute bars are ``unknown``. No classified bar at
+  all is refused (exit 2), never a report of only ``unknown``.
 * ``daily``: the row's ``regime`` (NIFTY daily trend as of the previous close, ``replay_lab.selection.regime``).
 """
 from __future__ import annotations
@@ -106,15 +107,16 @@ class IntradayRegime:
         return live_canonical(self.values[i])
 
 
-def intraday_regime(rows: Iterable[dict]) -> IntradayRegime:
-    """The live classifier's labels for every session of ``rows`` (and the days before, for entries before 09:20)."""
+def intraday_regime(rows: Iterable[dict], five_minute: list) -> IntradayRegime:
+    """The live classifier's labels on ``five_minute`` (NIFTY 5-minute bars) for every session of ``rows`` (and the
+    days before, for entries before 09:20)."""
     from replay_lab.staged_replay import intraday_regimes
     wanted: set[date] = set()
     for row in rows:
         day = date.fromisoformat(str(row["session"]))
         wanted.update(day - timedelta(days=k) for k in range(LOOKBACK_DAYS + 1))
     print(f"classifying NIFTY 5-minute regimes for {len(wanted)} calendar days ...", file=sys.stderr, flush=True)
-    labels = intraday_regimes(sorted(wanted))
+    labels = intraday_regimes(sorted(wanted), five_minute=five_minute)
     return IntradayRegime(pair for series in labels.values() for pair in series)
 
 
@@ -246,7 +248,13 @@ def main(argv: list[str] | None = None) -> int:
         regime_of: Callable[[dict], str] = daily_regime
         basis = "the row's regime: NIFTY daily trend as of the previous close (replay_lab.selection.regime, the gate's)"
     else:
-        regime_of = intraday_regime(trades + cf)
+        from replay_lab.backtest.data import Cache
+        benchmark = (config.get("stats") or {}).get("regime_benchmark", "NIFTY 50")
+        regime_of = intraday_regime(trades + cf, Cache(Path(root), config).bars("5minute", benchmark))
+        if not regime_of.times:
+            print(f"no {benchmark} 5-minute bar classified under {root} (backtest cache 5minute): refusing a report "
+                  "with every trade 'unknown'", file=sys.stderr)
+            return 2
         basis = ("live classifier orchestrator.ideas.regime.classify_regime on NIFTY 5-minute candles at the last bar "
                  "closed by the entry (breadth INSUFFICIENT: REPLAY approximation), mapped by orchestrator.regime_vocab")
     report = build(trades, cf, regime_of, config.get("gate_cache") or {}, minimum, args.since, args.until)

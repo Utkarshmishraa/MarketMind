@@ -25,6 +25,10 @@ async function open(page: Page, path: string, size = LAYOUT.viewports.laptop, se
   const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/api/operations/board', route => route.fulfill(json({...BOARD_AI_ON, computed_at: iso(5_000)})));
   await page.route('**/api/orchestrator/batch-health', route => route.fulfill(json(BATCH)));
+  // T-2124 (ac9c23216) added the Data collection card and its read; a healthy SIMULATED answer keeps it information, so
+  // the warnings below stay the jobs and services this fixture degrades (unmocked, the read fails and the card warns)
+  await page.route('**/api/operations/data-collection', route => route.fulfill(json({level: 'ok', headline: 'Every dataset is complete (SIMULATED)',
+    datasets: [], computed_at: iso(5_000)})));
   await page.route('**/api/orchestrator/settings-overview', route => route.fulfill(json({generated_at: iso(1000),
     settings: Array.from({length: 30}, (_, i) => ({key: `SETTING_${i}`, label: i === 7 ? 'Signal engine mode' : `Setting ${i}`, value: i === 7 ? 'observe' : String(i), group: `Group ${i % 3}`}))})));
   await page.addInitScript(() => {

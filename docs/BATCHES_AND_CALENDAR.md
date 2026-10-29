@@ -102,7 +102,6 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `market_events` | `market_events.cli` | close + 30 min | trading days | latest | 10 min | decisions |
 | `insight_archive` | `insight_data.archive` | close + 30 min | trading days | latest | 30 min | - |
 | `signal_outcomes` | `signal_engine.outcomes` | close + 30 min | trading days | each | 15 min | - |
-| `backtest_tail` | `replay_lab.backtest.cli` | close + 30 min | trading days | latest | 60 min | market-data |
 | `minute_history` | `replay_lab.tools.fetch_minute_history` | close + 30 min | trading days | each | 90 min | market-data |
 | `session_options` | `replay_lab.tools.fetch_session_options` | close + 30 min | trading days | each | 60 min | - |
 | `traded_contracts` | `replay_lab.tools.fetch_traded_contracts` | close + 30 min | trading days | each | 30 min | - |
@@ -121,7 +120,7 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `kite_archive` | `replay_lab.tools.kite_archive` | close + 30 min | trading days | each | 10 min | - |
 | `backtest_fetch` | `replay_lab.backtest.cli` | close + 30 min | trading days | latest | 90 min | market-data |
 | `data_coverage` | `replay_lab.backtest.coverage` | close + 30 min | trading days | latest | 15 min | - |
-| `backtest_run` | `replay_lab.backtest.cli` | close + 30 min | trading days | latest | 120 min | - |
+| `backtest_run` | `replay_lab.backtest.run_wait` | close + 30 min | trading days | latest | 120 min | - |
 | `backtest_certify` | `replay_lab.backtest.certify` | close + 30 min | trading days | latest | 60 min | - |
 | `backtest_stale_rebuild` | `replay_lab.backtest.stale_check` | close + 30 min | trading days | latest | 90 min | - |
 | `alert_candidates` | `orchestrator.alert_candidates` | close + 30 min | trading days | latest | 60 min | - |

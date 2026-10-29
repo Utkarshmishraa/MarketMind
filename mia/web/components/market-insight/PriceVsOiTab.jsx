@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import s from './MarketInsight.module.css';
 import MultiLine from './MultiLine';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
-import { BtnGroup, DataStateBar, Empty, Panel, Pill } from './ui';
+import { BtnGroup, DataStateBar, Panel, Pill } from './ui';
+import EmptyState from '@/components/ui/EmptyState';
 import { DASH, fixed, isNum, lakhs, price, rupees, strike as fmtStrike } from './lib/format';
 import { SYMBOLS } from './lib/labels';
 
@@ -89,7 +90,7 @@ export function PriceVsOiView(p) {
             <span className={s.muted}>💡 {pointReading(pt)}</span>
           </div> : null}
         </Panel>
-        {!series.length ? <Empty>{d.reason || `No recorded points for ${symbol} ${fmtStrike(k)}.`}</Empty> : (
+        {!series.length ? <EmptyState state="waiting" what={`recorded points for ${symbol} ${fmtStrike(k)}`} reason={d.reason} /> : (
           <div className={s.grid6}>
             <Panel title="📈 Price (call vs put)">
               <MultiLine times={times} hover={shown} onHover={setHover} label="Price call vs put" series={[{ name: 'ce', values: col('ce_price'), colour: C.ce }, { name: 'pe', values: col('pe_price'), colour: C.pe }, { name: 'pcr', values: col('pcr'), colour: C.pcr, axis: 'right', dashed: true }]} />

@@ -113,8 +113,8 @@ def test_a_done_chain_with_a_failed_critical_job_keeps_the_stack_up_and_says_why
     old = {k: v for k, v in DONE.items() if k not in ("critical", "critical_not_ok")}   # no critical check: fail closed
     assert rc.rest_decision(old, session=FRI, rested=None, awake=None, enabled=True, freeze_held=False,
                             maintenance=False)["action"] == "none"
-    waiting = {"session": "2026-10-16", "done": False, "waiting": ["backtest_tail"]}
-    assert "still to run: backtest_tail" in rc.rest_decision(waiting, session=FRI, rested=None, awake=None, enabled=True,
+    waiting = {"session": "2026-10-16", "done": False, "waiting": ["vix_history"]}
+    assert "still to run: vix_history" in rc.rest_decision(waiting, session=FRI, rested=None, awake=None, enabled=True,
                                                              freeze_held=False, maintenance=False)["reason"]
     docker = lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(failed), "")   # noqa: E731
     launched, state = [], {}

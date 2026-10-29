@@ -62,7 +62,7 @@ DEFAULT_MINUTE_DIR = Path(__file__).resolve().parents[1] / "replay_lab" / "data"
 TAPE_WINDOW_S = 60
 ENTRY_TYPES = ("ACTIVATED", "NEW_IDEA")
 PREMIUM_RULES = {"last_5m_high"}
-STALE_GATE_CODES = {"REGIME_STALE", "VIX_STALE"}
+STALE_GATE_CODES = {"REGIME_STALE", "VIX_STALE", "OWN_BARS_STALE"}   # T-2270: own bars split from NIFTY's
 
 
 def _minute_file_name(symbol) -> str:

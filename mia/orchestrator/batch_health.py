@@ -58,12 +58,13 @@ def minute_history_coverage(session: date, *, data_dir: Path | None = None) -> d
 
 
 def _minute_history_universe() -> set[str] | None:
-    """File stems of today's minute_history universe (the job's own list); None when it cannot be read, so the old
-    count over every file applies rather than a silent pass (T-1960)."""
+    """File stems of today's minute_history universe (the one list in market_contracts.minute_universe, T-2262);
+    None when the catalogue cannot be read, so the old count over every file applies rather than a silent pass
+    (T-1960)."""
+    from market_contracts.minute_universe import minute_history_symbols
     try:
-        from replay_lab.tools.fetch_minute_history import minute_history_symbols
         return set(minute_history_symbols()) or None
-    except Exception:   # the catalogue is missing here: fall back to all files, never to an empty universe
+    except (OSError, ValueError, KeyError, TypeError):   # no readable catalogue: all files, never an empty universe
         return None
 
 

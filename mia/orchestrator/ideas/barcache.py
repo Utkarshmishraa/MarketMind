@@ -159,6 +159,27 @@ class BarCache:
             return []
         return [rows[ts] for ts in keys[bisect_left(keys, start):]]   # no re-sort of the whole series per read
 
+    def held(self, token: int, interval: str, start: datetime, now: datetime
+             ) -> tuple[list[Bar], datetime, int] | None:
+        """T-2267: what a display read (the idea review) can take from this cache without a Kite call: (closed bars
+        from ``start``, the open of the first bar not yet known = "bars as of", how many bars that can have closed by
+        ``now`` are not in yet). 0 missing = exactly the bars a fresh read would return (every closed bar of the
+        window is known, present or absent). None when this cache does not hold the series from ``start`` (the caller
+        reads history as before). Reads only; never changes what a pass asks Kite for."""
+        key = (token, interval)
+        if key not in self._since or self._since[key] > start:
+            return None
+        step = timedelta(minutes=INTERVAL_MINUTES[interval])
+        known = [self._keys[key][-1] + step] if self._bars.get(key) else []
+        if key in self._answered:
+            known.append(self._answered[key])
+        if not known:
+            return None
+        first = max(known)
+        closed = last_possible_open(interval, now)
+        missing = 0 if first > closed else (closed - first) // step + 1
+        return self.bars(token, interval, start), first, missing
+
     def fetch_window(self, token: int, interval: str, start: datetime, now: datetime) -> tuple[datetime, datetime] | None:
         """(from, to) still worth requesting, or None when no new bar can have closed since the known ones. ``to`` is
         ``completed_end`` (T-1313): the window ends inside the last closed bar, so it never holds the forming bar.

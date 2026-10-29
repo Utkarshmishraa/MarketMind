@@ -7,7 +7,6 @@ import {
   KeyValueRows,
 } from '../components/ui';
 import type {ChipState, Column} from '../components/ui';
-import {EmptyState as LegacyEmptyState} from '../components/ui/PageHeader';
 import {sortRows, visibleWindow} from '../components/ui/DataTable';
 
 // T-1212 (owner 22 Oct): the shared dumb primitives. Fixture data only.
@@ -99,10 +98,9 @@ describe('StatTile and Sparkline', () => {
 });
 
 describe('Empty, error and loading states', () => {
-  it('EmptyState is the one empty state (PageHeader re-exports it) and takes an action', () => {
-    expect(LegacyEmptyState).toBe(EmptyState);
-    const out = html(<EmptyState kind="closed" title="Market closed" action={<a href="/x">Open</a>}>Opens 09:15 IST</EmptyState>);
-    for (const part of ['class="empty-state"', 'data-kind="closed"', 'role="status"', 'Market closed', 'Opens 09:15 IST', 'href="/x"']) expect(out).toContain(part);
+  it('EmptyState takes an action (its three states: tests/t1098-empty-state.test.jsx)', () => {
+    const out = html(<EmptyState title="No strategies saved yet" action={<a href="/x">Open</a>}>Build one above</EmptyState>);
+    for (const part of ['class="empty-state"', 'data-state="none"', 'role="status"', 'No strategies saved yet', 'Build one above', 'href="/x"']) expect(out).toContain(part);
   });
   it('ErrorState is an alert with a message and retry slot', () => {
     const out = html(<ErrorState message="Orchestrator answered HTTP 503" action={<button type="button">Retry</button>} />);

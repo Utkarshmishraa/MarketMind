@@ -44,6 +44,11 @@ SESSION_SLOTS_CACHE_SIZE = 2048
 @lru_cache(maxsize=SESSION_SLOTS_CACHE_SIZE)
 def _session_slots(rows: tuple[Bar, ...], slot_minutes: int) -> dict[time, float] | None:
     """Volume per slot of one session's bars (read-only to callers); None when the session has no volume."""
+    return _slot_totals(rows, slot_minutes)
+
+
+def _slot_totals(rows, slot_minutes: int) -> dict[time, float] | None:
+    """``_session_slots`` uncached: the one summation both the cache and ``SessionProfiles`` use."""
     if not any((b.volume or 0) > 0 for b in rows):
         return None
     slots: dict[time, float] = defaultdict(float)
@@ -73,6 +78,10 @@ def _profile(by_day: dict[date, tuple[Bar, ...]], day: date, slot_minutes: int, 
         slots = _session_slots(by_day[session], int(slot_minutes))
         if slots is not None:
             per_session.append(slots)
+    return _average(per_session, slot_minutes, min_sessions)
+
+
+def _average(per_session: list[dict], slot_minutes: int, min_sessions: int) -> SlotProfile | None:
     if len(per_session) < int(min_sessions):
         return None
     avg = {}
@@ -96,6 +105,40 @@ def profiles_for(history: list[Bar] | None, days, params: dict, slot_minutes: in
         return {d: None for d in days}   # no bars, or no configuration: unknown, never a guessed window
     by_day = _by_session(history)
     return {d: _profile(by_day, d, slot_minutes, int(cfg["sessions"]), int(cfg["min_sessions"])) for d in days}
+
+
+class SessionProfiles:
+    """T-1753: the backtest engine and the staged replay asked, for every session of a series, ``profile_for`` of the
+    flattened bars of the ``relative_volume.sessions`` sessions before it: each ask regrouped those bars by session (an
+    IST conversion per bar) and re-hashed every earlier session's bar tuple for the slot cache, the same work for each of
+    the next sessions. This holds one series already grouped by session (``by_session``: day -> its bars in time order)
+    and sums each session's slots once, for this object's life only (bounded by the series, nothing shared between runs
+    or tests). ``profile(day)`` is exactly ``profile_for([bars of the last n sessions before day], day, params)``, with
+    n <= 0 (or no ``sessions`` key) unknown, as both callers chose the window."""
+
+    def __init__(self, by_day, params: dict, days=None, slot_minutes: int = 5) -> None:
+        self._by_day = by_day
+        self._days = sorted(by_day) if days is None else list(days)   # the callers' sorted, unique session list
+        cfg = params.get("relative_volume") or {}
+        self._sessions = int(cfg.get("sessions") or 0)
+        self._min_sessions = int(cfg["min_sessions"]) if "sessions" in cfg and "min_sessions" in cfg else None
+        self._slot_minutes = int(slot_minutes)
+        self._slots: dict = {}
+
+    def _totals(self, day: date):
+        if day not in self._slots:
+            self._slots[day] = _slot_totals(self._by_day[day], self._slot_minutes)
+        return self._slots[day]
+
+    def profile(self, day: date) -> SlotProfile | None:
+        if self._sessions <= 0 or self._min_sessions is None:
+            return None   # no window or no configuration: unknown, never a guessed window
+        k = bisect_left(self._days, day)
+        window = [d for d in self._days[max(0, k - self._sessions):k] if self._by_day[d]]
+        if not window:
+            return None   # no earlier bars (profile_for of an empty history)
+        per_session = [slots for slots in map(self._totals, window) if slots is not None]
+        return _average(per_session, self._slot_minutes, self._min_sessions)
 
 
 class PriorProfiles:

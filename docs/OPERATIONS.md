@@ -43,8 +43,7 @@ describe the retired WSL layout and are kept as history until each section is re
   the heavy backtest and research jobs that used to wait for 01:30 / 02:00, then `chain_summary`. Each job starts when
   the one before it ends, under its own timeout; a failed job is recorded and the chain goes on. A non-trading day has
   no session, so no chain.
-- **What still waits.** Only the jobs that read the day's daily candles (`backtest_tail`, `vix_history`,
-  `replay_universe`) wait inside the chain until the day bars are final (`not_before: day_bars_final`, about 16:05).
+- **What still waits.** Only the jobs that read the day's daily candles (`vix_history`, `replay_universe`) wait inside the chain until the day bars are final (`not_before: day_bars_final`, about 16:05).
   The heavy jobs (`hold: night`) never start inside the 08:45-15:45 market-day hold. Why the night times went: see the
   header of `mia/config/batches.yaml` (office hours replaced by the owner's 26 Oct decision; one job at a time, so no
   shared Kite history budget; the Kite token is safest the same evening).
@@ -413,6 +412,14 @@ days, exits 0 when NSE is unreachable), the nightly `market_events` batch, and t
 (paste NSE's text, symbols per line or comma-separated; tick "No stocks in ban" for an empty list). Check:
 `docker logs --tail 200 marketmind-prod-jobs` (the `ban_list` runs). The incident `FO_BAN_LIST_NOT_LOADED` clears as soon
 as a list (even an empty one) is stored for the day.
+
+**MWPL levels for the near-ban line (T-2284 / T-991).** NSE Clearing publishes the combined OI file
+(`combineoi_<DDMMYYYY>.zip`: MWPL and Future Equivalent OI per stock) around 18:30-19:00 IST, after the chain and the
+night rest, so the jobs container fetches the PREVIOUS session's file on a session-day morning at
+`combined_oi_slots_ist` (08:10 and 08:35 on a regular day; schedule anchors), one request each, and pushes it to
+decisions (`POST /api/orchestrator/ban-list/mwpl`, labelled with the file's own trade date). A bad or missing file
+writes nothing; the second slot skips a stored file. Check: `GET /api/orchestrator/ban-list/mwpl` (newest as_of and
+row count) or the `combined_oi` runs in `docker logs marketmind-prod-jobs`.
 
 ## Scanner, per-stock indicators and the price-action pre-filter (R-088, T-310..T-312)
 

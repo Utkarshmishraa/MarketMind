@@ -6,7 +6,10 @@ set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 SHA="${1:-}"
 export PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin TMPDIR=/dev/shm
-export NODE_PATH=/opt/marketmind/mia/web/node_modules
+# T-2290: Playwright from the install that matches mia/web/package-lock.json (scripts/nm-cache.sh nm_for: the cached
+# `npm ci` the gate uses; the first run after a lock change installs it once), never a shared folder
+. "$REPO/scripts/nm-cache.sh"
+NODE_PATH="$(nm_for "$REPO/mia/web")"; export NODE_PATH
 # T-1575: production's URL from the one list of environments (deploy/docker/environments.json); the dev stack passes its own
 PROD_URL="$(node -p 'require(process.argv[1]).environments.prod.url' "$REPO/deploy/docker/environments.json")"
 BASE="${2:-${SMOKE_BASE:-$PROD_URL}}"
@@ -28,9 +31,13 @@ if [ "$BASE" = "$PROD_URL" ] && [ -f "$DIR/last-good-run.txt" ]; then
   [ -f "$prev/result.json" ] && BASELINE="$prev/result.json"
 fi
 # T-1253: $4 = the pages to smoke, comma separated (a one-service hotfix passes its service's pages); empty = every page
-node "$REPO/scripts/post-deploy-smoke.cjs" --base "$BASE" ${SHA:+--sha "$SHA"} --stamp "${3:-$SHA}" ${4:+--pages "$4"} \
-  ${BASELINE:+--baseline "$BASELINE"} --out "$OUT"
-code=$?
+if [ -z "$NODE_PATH" ]; then
+  echo "[FAIL] post-deploy smoke: no node_modules matching mia/web/package-lock.json (scripts/nm-cache.sh nm_for)"; code=1
+else
+  node "$REPO/scripts/post-deploy-smoke.cjs" --base "$BASE" ${SHA:+--sha "$SHA"} --stamp "${3:-$SHA}" ${4:+--pages "$4"} \
+    ${BASELINE:+--baseline "$BASELINE"} --out "$OUT"
+  code=$?
+fi
 printf 'exit\t%s\nended\t%s\n' "$code" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$OUT/attempt.txt"
 # T-2123: this browser smoke is on demand only (`mm smoke`), never part of a deploy; the rollback history
 # (good-history.txt) is written by the post-deploy check (scripts/post_deploy_check.py), its one writer.

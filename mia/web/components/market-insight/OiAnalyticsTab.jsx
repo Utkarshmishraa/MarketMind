@@ -1,7 +1,8 @@
 'use client';
 import { useState } from 'react';
 import s from './MarketInsight.module.css';
-import { BtnGroup, DataStateBar, Empty, Panel, Stat } from './ui';
+import { BtnGroup, DataStateBar, Panel, Stat } from './ui';
+import EmptyState from '@/components/ui/EmptyState';
 import { DASH, enumLabel, fixed, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
 import { OI_ANALYTICS_PCR5_WINDOW, OI_ANALYTICS_PCR_WINDOW, TIMELINE_PCR_WINDOW, pcrBand } from './lib/labels';
 import { hmText } from '@/components/dashboard/schedule';
@@ -75,7 +76,7 @@ export function OiTimeline({ points, mode, symbol, expiry = null }) {
   const schedule = useServedSchedule();
   const win = timelineWindow(schedule, points);
   const pts = sessionPoints(points, expiry, schedule ? win : null);
-  if (!pts.length || !win) return <Empty>Awaiting intraday snapshots of the session for {symbol}…</Empty>;
+  if (!pts.length || !win) return <EmptyState state="waiting" what={`intraday snapshots of the session for ${symbol}`} />;
   const START = win.start, END = win.end, TICKS = timelineTicks(win);
   const W = 640, H = 210, L = 52, R = 52, T = 22, B = 32, cw = W - L - R, ch = H - T - B;
   const series = timelineSeries(pts, mode);
@@ -161,7 +162,7 @@ export function visibleStrikes(rows, atm, range) {
 export function StrikeOiBars({ rows, atm, spot, maxPain, mode, range, symbol }) {
   const [hover, setHover] = useState(null);
   const vis = visibleStrikes(rows, atm, range);
-  if (!vis.length) return <Empty>Awaiting strike option data for {symbol}…</Empty>;
+  if (!vis.length) return <EmptyState state="waiting" what={`strike option data for ${symbol}`} />;
   const val = (v) => (isNum(v) ? v : 0);
   let max = 1;
   vis.forEach(r => {

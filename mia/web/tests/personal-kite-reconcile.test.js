@@ -105,4 +105,15 @@ describe('T-805 per-contract breakdown', () => {
     expect(unknown.rows[0].legs[0].pnl).toBeNull();
     expect(unknown.rows.at(-1).miaPnl).toBe(5);
   });
+
+  it('names carried units as carried and uses a readable contract name', () => {
+    const symbol = 'NIFTY26NOV22500CE';
+    const kite = {net: [{tradingsymbol: symbol, quantity: 130, average_price: 120, buy_quantity: 0, sell_quantity: 0,
+      last_price: 125, pnl: 650, overnight_quantity: 130}]};
+    const positions = {items: [{tradingsymbol: symbol, status: 'OPEN', side: 'BUY', quantity: 130, avg_price: 120, ltp: 125}]};
+    const breakdown = kiteBreakdown(kiteReconcile(kite, positions), positions);
+    expect(breakdown.rows[0].name).toBe('NIFTY NOV 22500 CE');
+    expect(breakdown.rows[0].explanation).toContain('130 units carried from an earlier session');
+    expect(breakdown.rows[0].explanation).not.toContain('bought today');
+  });
 });

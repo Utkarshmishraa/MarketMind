@@ -254,6 +254,12 @@ def stream_quiet(quote) -> bool:
     return isinstance(quote, dict) and isinstance(quote.get("stream"), dict) and quote["stream"].get("state") == "QUIET"
 
 
+def stream_display(quote) -> bool:
+    """T-1972: a display-only stream answer (ws_quotes.quiet_quote, it carries a ``stream`` block): QUIET, or a fresh
+    packet whose book is not complete. Never stored in the gate cache and never a fresh read (NOT_FRESH_READS)."""
+    return isinstance(quote, dict) and isinstance(quote.get("stream"), dict)
+
+
 async def _stream_answers(symbols: list[str], contracts: dict[str, dict], ws_factory=None,
                           timeout: float | None = None, quiet: bool = False) -> tuple[dict[str, dict], str | None]:
     """T-1501: THE engine-stream read of every quote path (waiting and no-wait): the contracts the signal engine's
@@ -273,7 +279,7 @@ async def _stream_answers(symbols: list[str], contracts: dict[str, dict], ws_fac
     failed = ws_quotes.LAST_FAILURE.get()
     now = clk.monotonic()
     for s, quote in streamed.items():
-        if not stream_quiet(quote):
+        if not stream_display(quote):   # T-1972: a display-only answer (QUIET, or an incomplete book) is never cached
             _store(s, now, (quote, None))
     return streamed, failed
 
@@ -485,7 +491,7 @@ async def read_without_waiting(symbols: list[str], contracts: dict[str, dict], c
     got: dict[str, tuple[dict | None, str | None]] = {}
     quiet: dict[str, dict] = {}
     for s, quote in streamed.items():
-        if stream_quiet(quote):
+        if stream_display(quote):   # T-1972: QUIET, or a fresh packet with an incomplete book (display only)
             quiet[s] = quote
             continue
         got[s] = (_with_read(quote, "WEBSOCKET", 0.0), None)
@@ -500,7 +506,7 @@ async def read_without_waiting(symbols: list[str], contracts: dict[str, dict], c
             got[s] = (_with_read(answer[0], "CACHE", age), None) if isinstance(answer[0], dict) else answer
             continue
         if s in quiet:
-            got[s] = (_with_read(quiet[s], "STREAM_QUIET", 0.0), None)
+            got[s] = (_with_read(quiet[s], "STREAM_QUIET" if stream_quiet(quiet[s]) else "STREAM_PARTIAL", 0.0), None)
             continue
         misses.append(s)
         if answer is not None and isinstance(answer[0], dict) and age < _ttl_stale():
@@ -894,30 +900,32 @@ THIN_CHECKS = frozenset({"bid_ask_spread", "option_volume", "option_oi"})
 
 
 def thin_only(item: dict | None) -> bool:
-    """T-1334 (pure): True only when the card's sole problem is thin liquidity: its live quote is THIN, the risk gate
+    """T-1334: True only when an entry card's sole problem is thin liquidity: its live quote is THIN, the risk gate
     BLOCKs on nothing but the spread / volume / OI checks (no other FAIL, no UNAVAILABLE check, no hard failure), no
-    blocked_by code, and approval is OVERRIDE for liquidity only (the written-reason path; the server still checks
-    min_override_chars). NO_QUOTE, INVALID_LEVELS, quote_vs_levels, premium_chase, fo_ban... all return False."""
+    blocked_by code, and the Desk's one take-or-watch rule (desk_action.verdict, T-2138: never the retired approval
+    OVERRIDE state) holds it for that thin quote and for nothing it checks first (test data, paper only, already
+    approved, backtest, status, window). NO_QUOTE, INVALID_LEVELS, quote_vs_levels, premium_chase, fo_ban... all
+    return False."""
     if not isinstance(item, dict) or not isinstance(item.get("hard_to_exit"), dict):
         return False
     quote, gate = item.get("liquidity"), item.get("risk_gate")
-    approval = item.get("approval")
     if not (isinstance(quote, dict) and quote.get("verdict") == THIN and isinstance(gate, dict)
-            and gate.get("verdict") == "BLOCK" and isinstance(approval, dict) and approval.get("state") == "OVERRIDE"):
+            and gate.get("verdict") == "BLOCK"):
         return False
-    if item.get("blocked_by") or gate.get("hard_failures") or gate.get("unavailable") or approval.get("never"):
+    if item.get("blocked_by") or gate.get("hard_failures") or gate.get("unavailable"):
         return False
     checks = [c for c in gate.get("checks") or [] if isinstance(c, dict) and not c.get("non_blocking")]
     failed = {c.get("name") for c in checks if c.get("status") == "FAIL"}
     if not failed or not failed <= THIN_CHECKS or any(c.get("status") == "UNAVAILABLE" for c in checks):
         return False
-    # every override line is the liquidity one or the gate BLOCK it caused (approval_decision), nothing else
-    return all(str(r).startswith(("Liquidity THIN:", "Risk gate BLOCK:")) for r in approval.get("override") or [])
+    from orchestrator.ideas import desk_action
+    out = desk_action.verdict(item, "items")
+    return out.get("desk_action") == desk_action.WATCH and out.get("watch_reason") == desk_action.liquidity_check(item)[1]
 
 
 # T-1335: a copy of an older answer, never a fresh read. T-1148: STREAM_QUIET (the stream's last book of a contract with
 # no update since) is a display answer only: never a fresh read for the liquidity watch, a card verdict or approval.
-NOT_FRESH_READS = frozenset({"STALE_CACHE", "LAST_LIVE", "STREAM_QUIET"})
+NOT_FRESH_READS = frozenset({"STALE_CACHE", "LAST_LIVE", "STREAM_QUIET", "STREAM_PARTIAL"})   # T-1972: partial book
 
 
 def quote_freshness(quote: dict, now: datetime, max_age_s: float | None = None) -> tuple[str | None, float | None,

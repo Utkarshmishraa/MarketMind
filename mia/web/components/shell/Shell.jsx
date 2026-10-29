@@ -27,8 +27,10 @@ import {CLOSED_PHASES, sessionView} from './market-panel';
 import {decisionsDownNotice} from './system-health';
 import {criticalNotice, railInitial, railReducer} from '@/lib/ui-core/rail.js';
 import {quoteStaleLimit} from '@/lib/ui-core/age.js';
+import {breakpointFor} from '@/lib/ui-core/breakpoint.js';
 import {ContractQuickViewDrawer, ContractQuickViewProvider} from '../chart/quick-view-context';
 import {DrawerProvider} from '../ui/Drawer';
+import {EmptySessionContext} from '../ui/EmptyState';
 import {useDismiss} from '../ui/Popover';
 import {tabTitle} from './model';
 import {setBaseTitle} from '@/components/alerts-global/tab-title';
@@ -63,9 +65,11 @@ export function pageViewportBounds(rect, viewport) {
   return {top, right: viewport.width - right, bottom: viewport.height - bottom, width: right - left};
 }
 
-/** Fixed drawers use the visible page width, preserving the generated layout proportions. */
-export function pageDrawerWidths(pageWidth, viewportWidth) {
-  const phone = viewportWidth <= LAYOUT.bp.phone.maxWidth;
+/** Fixed drawers use the visible page width, preserving the generated layout proportions. T-2078: the phone test is the
+ * one window size class (breakpointFor with the height), so a phone held sideways (800 x 384) gets the full-width drawer
+ * the CSS phone block gives it (old: portrait width only, the sideways drawer was a desktop fraction of a 384 px screen). */
+export function pageDrawerWidths(pageWidth, viewport) {
+  const phone = breakpointFor(viewport.width, LAYOUT, viewport.height) === 'phone';
   return {drawerWidth: pageWidth * (phone ? 1 : LAYOUT.drawerPct / 100),
     drawerWideWidth: pageWidth * (phone ? 1 : LAYOUT.drawerWidePct / 100)};
 }
@@ -82,7 +86,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
     // occupies the measured visible page area, leaving the header and rail usable.
     const measure = () => {
       const box = pageViewportBounds(surface.getBoundingClientRect(), {width: window.innerWidth, height: window.innerHeight});
-      for (const [key, value] of Object.entries({...box, ...pageDrawerWidths(box.width, window.innerWidth)})) host.style.setProperty(`--shell-content-${key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`, `${value}px`);
+      for (const [key, value] of Object.entries({...box, ...pageDrawerWidths(box.width, {width: window.innerWidth, height: window.innerHeight})})) host.style.setProperty(`--shell-content-${key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`, `${value}px`);
       // owner 29 Oct: html/body never scroll; the header + Market strip are fixed above the ONE
       // page scroller (#shell-content). Their measured height, for the main container and anything sized under them.
       host.style.setProperty('--shell-chrome-h', `${box.top}px`);
@@ -260,9 +264,12 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
         <div className={`app-content ${styles.appContent}`}>
           {/* T-1666: the app's ONE drawer (every page's drawers, the quick view) is drawn here, over the page area */}
           <DrawerProvider idle={false}>
+          {/* T-1098: every page's empty / waiting state words follow this one session/mode answer */}
+          <EmptySessionContext.Provider value={status.session || null}>
           <div ref={content} id="shell-content" tabIndex={-1} data-page-title={hideTitle ? 'strip' : 'page'} className={`content-wrap ${styles.content}${hideTitle ? ` ${styles.hideTitle}` : ''}`}>
             {children}
           </div>
+          </EmptySessionContext.Provider>
           <CardGuide pathname={pathname} />
           <ContractQuickViewDrawer />
           </DrawerProvider>

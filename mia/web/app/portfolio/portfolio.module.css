@@ -99,14 +99,11 @@
   .importedPanel, .kiteVisual { overflow: visible; }
 }
 
-@media (max-width: 600px) {
-  .toolbar { align-items: stretch; }
-}
-
 /* T-2173 (live 29 Oct, phone 384 px: the Kite holdings table was 688 px wide in a 327 px box and scrolled sideways): on a
    phone (the one phone query, lib/ui-core/breakpoint.js) each holding is a card of label / value pairs that wrap, never a
    sideways scroll */
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+  .toolbar { align-items: stretch; }
   .kiteVisual { grid-template-columns: minmax(0, 1fr); }
   .kiteCards, .allocation { grid-column: 1; grid-row: auto; }
   .allocation { padding-left: 0; border-left: 0; }

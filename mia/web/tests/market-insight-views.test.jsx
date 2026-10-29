@@ -69,7 +69,7 @@ describe('OI analytics', () => {
     const t = R(<OiSymbolBlock symbol="NIFTY" data={null} error="Kite session expired" loading={false} {...base} />);
     expect(t).toContain('Unavailable Kite session expired');
     expect(t).not.toMatch(/\b1\.00\b|50% PE/);
-    expect(t).toContain('Awaiting intraday snapshots');
+    expect(t).toContain('Waiting for intraday snapshots');
   });
 });
 
@@ -178,7 +178,7 @@ describe('index and option charts', () => {
     const t = R(<OptionChartView symbol="NIFTY" setSymbol={noop} optionType="CE" setOptionType={noop} strike={25000} setStrike={noop}
       active={F.q(F.ACTIVE)} candles={F.q(F.CANDLES)} atm={atm} {...base} />);
     for (const part of ['25000', 'ATM', '₹120.5', '▲ OTT', 'NIFTY 25000 CE (5-min option chart)', 'Distance from OTT', '+3.25 pts', 'Long buildup',
-      'OTT line: not available', 'Option ADX', 'Not available: MIA', 'Contract NIFTY26O1325000CE']) expect(t).toContain(part);
+      'OTT line: not available', 'Option ADX', 'ADX not available per option', 'Contract NIFTY26O1325000CE']) expect(t).toContain(part);
     expect(ottFor(F.ATM, 'NIFTY', 25000, 'PE').opt_above_ott).toBe(false);
     expect(optionCandles(F.CANDLES)).toHaveLength(2);
     // T-1510: the option is never shown alone: its index sits on top in the one paired chart

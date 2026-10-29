@@ -2,7 +2,8 @@
 import { useState } from 'react';
 import s from './MarketInsight.module.css';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
-import { BtnGroup, BuildupPill, DataStateBar, Empty, Panel, Pill } from './ui';
+import { BtnGroup, BuildupPill, DataStateBar, Panel, Pill } from './ui';
+import EmptyState from '@/components/ui/EmptyState';
 import { DASH, enumLabel, fixed, isNum, price, strike as fmtStrike } from './lib/format';
 import { SCORE_NOTE, SYMBOLS, modelIvNote } from './lib/labels';
 import { plainCode } from '@/lib/plain-words';
@@ -159,7 +160,7 @@ export function ConfluenceView({ symbol, setSymbol, range, setRange, filter, set
         </div>
         <DataStateBar data={data} error={error} loading={loading} session={session} now={now} />
       </Panel>
-      {!data ? <Empty>Waiting for confluence data for {symbol}…</Empty> : <>
+      {!data ? <EmptyState state="waiting" what={`confluence data for ${symbol}`} /> : <>
         <Panel><ConfluenceSummary data={data} /></Panel>
         <Panel><ConfluenceTable data={data} filter={filter} onOpenChart={onOpenChart} compact={compact} /></Panel>
       </>}

@@ -76,7 +76,8 @@ def test_a_positive_backtest_is_green_and_a_missing_figure_is_amber_never_a_bloc
     none = desk_action.verdict(take_card(payload__backtest_gate={"verdict": "HOLD", "code": "NO_CACHE"}), "items",
                                advisory=True)
     assert none["desk_action"] == "TAKE"
-    assert none["backtest_advisory"] == {"text": "Backtest: no figure yet (NO_CACHE) — advisory, not a block",
+    assert none["backtest_advisory"] == {"text": "Backtest not available: no backtest results on this machine yet "
+                                                 "— advisory, not a block",   # T-2121
                                          "tone": "warn"}
 
 

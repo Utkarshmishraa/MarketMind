@@ -72,6 +72,17 @@ RANGE_INTERVALS: dict[str, list[str]] = {
     "MAX": ["day"],
 }
 MAX_CACHED_ROWS = 80_000          # per symbol+interval file (minute candles: ~ 200 sessions)
+# T-2184 / T-2197 (live 29 Oct: candles/history p95 0.8-1.7 s in session while its p50 was ~250 ms): every NEW intraday
+# bar rewrote the whole display file (NIFTY 5minute / minute: 11 MB, 80 000 rows; json.dumps ~100 ms of GIL-held CPU on
+# the dev host, several times that under load, stalling every read of the server), i.e. once a minute per open minute
+# chart and once per 5 minutes per open 5-minute chart, for each symbol. The file is only this service's restart copy
+# (the day files, shared with data_fetcher / candle_sync, are still written on every change): a restart reads the tail
+# again from the newest bar on disk (missing_windows), so a file a few bars behind loses nothing. An intraday file is now
+# written at most once per this many seconds; in between, the merged rows are kept as the parsed copy (remember_cache,
+# the T-1714 forming-bar path). Technical bound, no trading value: one 5-minute bar.
+INTRADAY_FILE_WRITE_EVERY_S = 300.0
+_FILE_WRITTEN: dict[str, float] = {}   # cache file -> monotonic time this process last wrote it
+_write_clock = time.monotonic          # the clock of _FILE_WRITTEN (a test replaces it; asyncio keeps the real one)
 # T-794: when the cache's tail was last refetched from Kite, per (cache dir, symbol, interval). The chart's 52-week /
 # 20-day levels need day candles, and refetching today's day-candle tail on every chart read doubled each read's Kite
 # calls (8-11 s per 1D chart on 15 Oct while the shared historical budget was busy).
@@ -536,6 +547,7 @@ def save_cache(symbol: str, interval: str, rows: list[dict], base: Path | None =
         tmp = p.with_suffix(".tmp")
         tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, p)
+        _FILE_WRITTEN[str(p)] = _write_clock()
         stamp = _stamp(p)
         if interval != "day" and stamp is not None:   # intraday rows are stored as-is: the next read needs no parse
             _PARSED[str(p)] = (stamp, list(rows))
@@ -555,6 +567,39 @@ def remember_cache(symbol: str, interval: str, rows: list[dict], base: Path | No
         stamp = _stamp(p)
         if stamp is not None:
             _PARSED[str(p)] = (stamp, list(rows[-MAX_CACHED_ROWS:]))
+
+
+def intraday_write_due(symbol: str, interval: str, base: Path | None = None) -> bool:
+    """T-2184: whether a changed intraday file is written now (never written by this process, or last written at least
+    INTRADAY_FILE_WRITE_EVERY_S ago); otherwise its rows stay the parsed copy until the next due write."""
+    written = _FILE_WRITTEN.get(str(cache_path(symbol, interval, base)))
+    return written is None or _write_clock() - written >= INTRADAY_FILE_WRITE_EVERY_S
+
+
+def merge_fetched(cached: list[dict], fresh: list[dict]) -> tuple[list[dict], bool, set]:
+    """``cached`` (oldest first, unique times) with the ``fresh`` Kite rows laid over it: (rows, a new time was added,
+    the times whose row changed). T-2184: only the part of ``cached`` from the oldest fresh time on is merged and sorted;
+    the rows before it are kept as they are (before: every top-up rebuilt and sorted a dict of the whole 80 000-row
+    cache on the event loop, for a tail of one or two bars). The result is the same as merging everything."""
+    if not fresh:
+        return cached, False, set()
+    start = bisect.bisect_left(cached, min(c["time"] for c in fresh), key=_time)
+    merged = {c["time"]: c for c in cached[start:]}
+    added, moved_at = False, set()
+    for c in fresh:
+        old = merged.get(c["time"])
+        if old != c:
+            added = added or old is None
+            if old is not None:
+                moved_at.add(c["time"])
+            merged[c["time"]] = c
+    if not added and not moved_at:
+        return cached, False, set()
+    return cached[:start] + [merged[t] for t in sorted(merged)], added, moved_at
+
+
+def _time(c: dict) -> int:
+    return c["time"]
 
 
 def missing_windows(cached: list[dict], interval: str, from_dt: datetime, to_dt: datetime,
@@ -671,7 +716,7 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                 factory = client_factory or _default_client
                 client = factory()
                 try:
-                    merged = {c["time"]: c for c in cached}
+                    reset = False
                     equity = not is_index(symbol) and not (exchange in DERIVATIVE_EXCHANGES or looks_like_derivative(symbol))
                     check_key = (str(cache_base or CANDLE_DIR), symbol, interval)
                     today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
@@ -686,33 +731,31 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                         moved = moved_closes(cached, overlap)
                         if moved:   # Kite re-adjusted the history: the old cached candles must not survive
                             _log.warning("chart_candles_readjusted symbol=%s interval=%s first_moved=%s", symbol, interval, moved[0])
-                            merged = {}
+                            reset = True
                             windows = [(from_dt, to_dt)]
-                    reset = not merged            # a re-adjusted (reset) cache is always rewritten
-                    added, moved_at = False, set()
+                    fresh: dict[int, dict] = {}
                     for start, end in windows:
                         for c in await fetch_kite_pages(client, tok, interval, start, end):
                             if interval == "day":   # T-1714: the stored day-row shape, or every unchanged row "moved"
                                 c["date"] = c["date"][:10]
-                            old = merged.get(c["time"])
-                            if old != c:
-                                added = added or old is None
-                                if old is not None:
-                                    moved_at.add(c["time"])
-                                merged[c["time"]] = c
+                            fresh[c["time"]] = c   # a later window's row wins, as in the one merged dict before
                             fetched += 1
+                    # a re-adjusted (reset) cache starts empty and is always rewritten
+                    rows, added, moved_at = merge_fetched([] if reset else cached, list(fresh.values()))
                 finally:
                     close = getattr(client, "aclose", None)
                     if close:
                         await close()
                 if reset or added or moved_at:   # T-1660: an unchanged tail (a closed market's last candle) rewrites nothing
-                    cached = [merged[t] for t in sorted(merged)]
+                    cached = rows
                     # A day file is shared (data_fetcher and candle_sync read candles_<SYM>_day.json) and its forming bar
                     # is the whole day, so a moved day bar is always written: memory-only left the file on the first
-                    # read's value all session for every other reader. Day files are small; intraday files are not.
-                    if reset or added or interval == "day" or moved_at - {cached[-1]["time"]}:
+                    # read's value all session for every other reader. Day files are small; intraday files are not, and
+                    # T-2184: a changed intraday file is written at most once per INTRADAY_FILE_WRITE_EVERY_S.
+                    if reset or interval == "day" or ((added or moved_at - {cached[-1]["time"]})
+                                                      and intraday_write_due(symbol, interval, cache_base)):
                         await asyncio.to_thread(save_cache, symbol, interval, cached, cache_base)
-                    else:   # T-1714: only the forming intraday bar moved: kept in memory, written once per new bar
+                    else:   # T-1714 / T-2184: kept in memory until the next due write (the forming bar alone never writes)
                         await asyncio.to_thread(remember_cache, symbol, interval, cached, cache_base)
                 if any(end == to_dt for _start, end in windows):   # only a read that asked for the tail refreshes it
                     _TAIL_FETCHED[tail_key] = (time.monotonic(), now or datetime.now(timezone.utc))
@@ -766,8 +809,7 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                     keep = cached[:-1]
                 cached, tail_pending = keep or cached[:0], True
     lo, hi = int(from_dt.timestamp()), int(to_dt.timestamp())
-    times = [c["time"] for c in cached]
-    rows = cached[bisect.bisect_left(times, lo):bisect.bisect_right(times, hi)]
+    rows = cached[bisect.bisect_left(cached, lo, key=_time):bisect.bisect_right(cached, hi, key=_time)]
     return {"symbol": symbol, "interval": interval, "candles": rows, "source": source, "fetched": fetched,
             "partial": bool(error), "error": error, "tail_pending": tail_pending,
             "earliest_cached": cached[0]["date"] if cached else None, "is_index": is_index(symbol)}

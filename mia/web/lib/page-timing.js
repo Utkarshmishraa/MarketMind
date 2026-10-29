@@ -28,6 +28,7 @@
 import budget from '../../config/ui/perf-budget.json';
 import {getDataHub} from './data-hub';
 import {isStreamPath, isStreamType} from './stream-paths.cjs';
+import {loadingReads} from './poll-repeat.cjs';   // T-1928 / T-2008: the one poll-repeat rule (also the probe's)
 import {flush, recordEvent} from './telemetry';
 
 export const CAPTURE = Object.freeze({settleQuietMs: 1000, minObserveMs: 10000, maxObserveMs: 60000,
@@ -77,16 +78,6 @@ export function busyEnd(items, viewStart, quietMs) {
     end = Math.max(end ?? r.end, r.end);
   }
   return end;
-}
-
-/** T-1928 (live 29 Oct: Trades 6.5-11.6 s to finish while its slowest read took 290 ms): a read of a path this view
- *  already had answered is that path's poll repeating (the open positions' live prices every 1 s start within the 1 s
- *  quiet gap of the last answer, so the busy period ran on until a timer slipped), not the page loading. Only the first
- *  answer of each path counts, plus any read of it started before that answer came (a duplicate read still loads). */
-export function loadingReads(reads) {
-  const answered = new Map();   // path -> end of its first answer
-  for (const r of reads) answered.set(r.path, Math.min(answered.get(r.path) ?? Infinity, r.end));
-  return reads.filter(r => r.start <= answered.get(r.path));
 }
 
 /** The view's busy items: its loading reads, the hub's answers, chunks and long tasks. */

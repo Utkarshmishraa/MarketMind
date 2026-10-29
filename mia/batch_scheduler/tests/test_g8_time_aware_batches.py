@@ -122,7 +122,7 @@ def test_muhurat_moves_the_hold_and_the_recorder_window_with_its_era():
     assert loop.day_held(ist(MUHURAT, 10, 0)) is False and loop.day_held(ist(MUHURAT, 13, 50)) is True
 
 
-# ── item 4: a login re-runs a LOGIN_NEEDED job at once; backtest_tail first in its pass ─────────────────────────────
+# ── item 4: a login re-runs a LOGIN_NEEDED job at once ────────────────────────────────────────────────────────────
 
 def test_a_login_while_a_job_waits_for_it_starts_one_pass():
     state = loop.LoopState(started_at=ist(TUE, 17, 0), batch_on_start_done=True)
@@ -142,13 +142,6 @@ def test_login_waiting_reads_open_login_needed_rounds(tmp_path):
     assert loop.login_waiting(path, ist(TUE, 20, 0)) is True
     assert loop.login_waiting(path, ist(TUE, 20, 0) + timedelta(hours=11)) is False
     assert loop.login_waiting(tmp_path / "missing.json", ist(TUE, 20, 0)) is False
-
-
-def test_backtest_tail_runs_before_the_long_evening_fetches():
-    """Old: listed after minute_history (90 min) and session_options (60 min), the tail reached its 17:00 finish time
-    in the 16:20 pass having fetched nothing."""
-    names = [j.name for j in load_settings(CONFIG_PATH).jobs]
-    assert names.index("backtest_tail") < names.index("minute_history") < names.index("session_options")
 
 
 # ── #20: the recorder itself ──────────────────────────────────────────────────────────────────────────────────────

@@ -13,8 +13,9 @@ data already on disk; it makes NO Kite call, writes nothing but its report and c
 * **Kite side:** the bars market-data held for the same tokens and day in ``history_days.sqlite3`` (the Kite
   ``minute`` / ``5minute`` reads the ideas made that day, insight_data.history_days.read_day_pieces, read-only). A
   piece covers bar opens [lo, hi]; only that range is Kite's answer.
-* **Compared:** per contract and interval, the overlap of the two (from the stream start, minus the minute of the last
-  tick, inside the piece's range), bar by bar on open time: identical bars, OHLC mismatches (count, largest absolute
+* **Compared:** per contract and interval, the overlap of the two (per lease of the day: from its stream start, minus
+  the minute of its last tick, inside the piece's range; T-2265: Kite minutes between two leases are counted as
+  ``outside_lease``, never as missing: live had no lease there and served Kite history), bar by bar on open time: identical bars, OHLC mismatches (count, largest absolute
   and % difference, how many within the configured number of ticks), volume mismatches, bars missing on either side,
   the worst contracts. The bar comparison is bar_source.price_diff (one definition with the decisions measurement).
 * **Verdict:** per interval MATCH / DIFFERENT / NO_DATA against ``option_bar_shadow`` in replay_lab/settings.yaml,
@@ -103,28 +104,40 @@ def held(db: Path, session: date, interval: str) -> dict[str, dict]:
     return out
 
 
-def stream_bars(tape: dict, interval: str) -> tuple[dict, datetime, datetime]:
-    """({open (naive IST): Candle}, first open, last open) the stream proves for ``interval``: bars opening at or after
-    ``stream_from`` that ended by the minute of the last tick (that minute may be cut by the lease end)."""
-    last_minute = tape["last_tick"].replace(second=0, microsecond=0)
-    if interval == "1m":
-        bars = [c for c in tape["bars"] if c.close_time <= last_minute]
-    else:
-        bars = resample(tape["bars"], interval, last_minute)
-    kept = {naive_ist(c.open_time): c for c in bars if c.open_time >= tape["stream_from"]}
-    first = naive_ist(tape["stream_from"])
-    last = naive_ist(last_minute) - STEP[interval]
-    return kept, first, last
+def stream_bars(tape: dict, interval: str) -> tuple[dict, list[tuple[datetime, datetime]]]:
+    """({open (naive IST): Candle}, [(first open, last open)] per lease) the stream proves for ``interval``: per lease
+    (T-2265: a contract can be leased more than once a day), the bars opening at or after its ``stream_from`` that
+    ended by the minute of its last tick (that minute may be cut by the lease end). A bucket never spans two leases."""
+    kept, windows = {}, []
+    for lease in tape["leases"]:
+        last_minute = lease["last_tick"].replace(second=0, microsecond=0)
+        mine = [c for c in tape["bars"] if lease["stream_from"] <= c.open_time and c.close_time <= last_minute]
+        bars = mine if interval == "1m" else resample(mine, interval, last_minute)
+        kept.update({naive_ist(c.open_time): c for c in bars if c.open_time >= lease["stream_from"]})
+        first, last = naive_ist(lease["stream_from"]), naive_ist(last_minute) - STEP[interval]
+        if first <= last:
+            windows.append((first, last))
+    return kept, windows
 
 
-def compare_contract(stream: dict, first: datetime, last: datetime, kite: dict, tick: float, cfg: dict) -> dict | None:
-    """One contract's window: the stream's and Kite's bars on their overlap. None when they do not overlap."""
-    lo, hi = max(first, kite["lo"]), min(last, kite["hi"])
-    if lo > hi:
+def compare_contract(stream: dict, windows: list[tuple[datetime, datetime]], kite: dict, tick: float,
+                     cfg: dict) -> dict | None:
+    """One contract: the stream's and Kite's bars on the overlap of Kite's piece with the stream's lease windows (a
+    minute between two leases is no stream minute: live served Kite history there, T-2265). None when they do not
+    overlap."""
+    spans = [(max(a, kite["lo"]), min(b, kite["hi"])) for a, b in windows]
+    spans = [(a, b) for a, b in spans if a <= b]
+    if not spans:
         return None
-    mine = {t: c for t, c in stream.items() if lo <= t <= hi}
-    theirs = {t: c for t, c in kite["bars"].items() if lo <= t <= hi}
-    row = {"overlap_from": lo.isoformat(), "overlap_to": hi.isoformat(), "bars_compared": 0, "identical": 0,
+    lo, hi = spans[0][0], spans[-1][1]
+
+    def inside(t: datetime) -> bool:
+        return any(a <= t <= b for a, b in spans)
+    mine = {t: c for t, c in stream.items() if inside(t)}
+    theirs = {t: c for t, c in kite["bars"].items() if inside(t)}
+    row = {"overlap_from": lo.isoformat(), "overlap_to": hi.isoformat(), "leases": len(spans),
+           "outside_lease": sum(1 for t in kite["bars"] if lo <= t <= hi and not inside(t)), "bars_compared": 0,
+           "identical": 0,
            "ohlc_mismatch": 0, "within_tolerance": 0, "volume_mismatch": 0, "missing_in_stream": 0,
            "missing_in_kite": 0, "max_abs": 0.0, "max_pct": 0.0, "max_volume_abs": 0, "max_volume_pct": 0.0,
            "largest": []}
@@ -173,6 +186,8 @@ def summarise(rows: dict[str, dict], cfg: dict) -> dict:
     keys = ("bars_compared", "identical", "ohlc_mismatch", "within_tolerance", "volume_mismatch", "missing_in_stream",
             "missing_in_kite")
     totals = {k: sum(r[k] for r in rows.values()) for k in keys}
+    totals["outside_lease"] = sum(r.get("outside_lease", 0) for r in rows.values())   # not compared (T-2265)
+    totals["re_leased_contracts"] = sum(1 for r in rows.values() if r.get("leases", 1) > 1)
     overlap = totals["bars_compared"] + totals["missing_in_stream"] + totals["missing_in_kite"]
     totals.update(
         windows=len(rows), windows_identical=sum(1 for r in rows.values() if r["identical"] == r["bars_compared"]
@@ -229,8 +244,8 @@ def shadow(session: date, data_dir: Path, cache_dir: Path, cfg: dict) -> dict:
         for iv in KITE_INTERVAL:
             if token not in kite[iv]:
                 continue
-            bars, first, last = stream_bars(tape, iv)
-            row = compare_contract(bars, first, last, kite[iv][token], tick or cfg["tick_fallback"], cfg)
+            bars, windows = stream_bars(tape, iv)
+            row = compare_contract(bars, windows, kite[iv][token], tick or cfg["tick_fallback"], cfg)
             if row is None:
                 contracts["no_overlap"][iv].append(name)
                 continue

@@ -21,6 +21,7 @@ import { useTestMode } from '@/hooks/useTestMode';
 import {createLearnPreference} from '@/components/ui/learn-preference';
 import dynamic from 'next/dynamic';
 import Loading from '@/components/ui/Loading';
+import EmptyState from '@/components/ui/EmptyState';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {orderedSections} from '@/lib/urgency';
 import {useShellSession} from '@/lib/shell-session';
@@ -222,13 +223,13 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   const pending = !placed && Boolean(data.oi && !data.oi.data && !data.oi.error);
   const atmPending = data.atm?.loading ? `Loading the ATM ±2 rows for ${symbol}…` : `Not available: no ATM ±2 row for ${symbol} yet.`;
   const cards = pending ? [] : !demoView.show ? [
-    { id: 'nolive', title: 'No live data', w: 3, body: <p className="ui-state" role="status" data-testid="no-live-data">NO LIVE DATA: {demoView.empty}</p> },
+    { id: 'nolive', title: 'No live data', w: 3, body: <div data-testid="no-live-data"><EmptyState state="unavailable" title="No live data" reason={String(demoView.empty || '').replace(/^No live data:\s*/i, '')} /></div> },
   ] : [
     { id: 'ladder', title: 'Open interest by strike', ...age, chip: chips.length ? <>{chips}</> : null,
       body: <OiLadder ctx={ctx} />, detail: <>{notices}<OiTable ctx={ctx} /></> },
     { id: 'change', title: 'Change in open interest today', w: 2, ...atmAge, body: compactView('q2'), detail: view('q2') },
     { id: 'means', title: 'What this means', ...age,
-      body: words ? <><p className={s.cardLead} data-sentence>{words.lead}</p><p className={s.cardNote} data-sentence>{words.caveat}</p></> : <p className="ui-state">Needs the OI read: largest put and call open interest.</p>,
+      body: words ? <><p className={s.cardLead} data-sentence>{words.lead}</p><p className={s.cardNote} data-sentence>{words.caveat}</p></> : <EmptyState state="waiting" what="the open interest read" reason="This card is drawn from the largest put and call open interest." />,
       full: view('q1') },
     { id: 'pain', title: 'Max pain', ...age,
       body: <><p className="ui-kpi-value">{isNum(oi?.max_pain) ? fmtStrike(oi.max_pain) : '—'}</p><p className="ui-state">{isNum(oi?.max_pain) ? (frozen.frozen ? 'distance n/a' : pts(oi.max_pain)) : 'not in the OI payload'} · descriptive only; not a forecast.</p></>,

@@ -2,7 +2,8 @@
 import { useState } from 'react';
 import s from './MarketInsight.module.css';
 import { actionLabel } from './AtmSignalsTable';
-import { BtnGroup, BuildupPill, DataStateBar, Empty, Panel, Pill } from './ui';
+import { BtnGroup, BuildupPill, DataStateBar, Panel, Pill } from './ui';
+import EmptyState from '@/components/ui/EmptyState';
 import { DASH, fixed, isNum, lakhs, oiChangePct, price, strike as fmtStrike } from './lib/format';
 import { MODEL_IV_LABEL, OI_ANALYTICS_PCR5_WINDOW, OI_ANALYTICS_PCR_WINDOW, modelIvNote } from './lib/labels';
 import { ContractLink } from '@/components/chart/quick-view-context';
@@ -107,7 +108,7 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
       </div>
       <DataStateBar data={chain.data} error={chain.error} loading={chain.loading} session={session} now={now}
         extra={c.oi_change_status && c.oi_change_status !== 'READY' ? <span className={s.watch}>OI change: {c.oi_change_status}</span> : null} />
-      {!rows.length ? <Empty>Awaiting option chain data for {active}…</Empty> : view === 'TABLE' ? (
+      {!rows.length ? <EmptyState state="waiting" what={`the option chain for ${active}`} /> : view === 'TABLE' ? (
         <div className={s.tableWrap}>
           <table className={s.table}>
             <thead>

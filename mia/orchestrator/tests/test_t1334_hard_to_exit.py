@@ -1,9 +1,10 @@
 """T-1334, revised by the owner 22 Oct ~15:15 (T-1348): "lets skip hard to exit trades as those are risky, keep on left
 menu but folded at the footer bar". A pending option entry whose ONLY problem is its thin live quote (risk.yaml
 option_quality spread / volume / OI checks FAIL, nothing else) is stamped hard_to_exit.entry_alert and listed in its own
-queue.hard_to_exit: never in queue.items (so the alert shell never chimes it) and never in the counts. Approving it still
-needs the written reason (approval OVERRIDE, the server checks min_override_chars). Any other failure keeps the card in
-queue.blocked: quote_vs_levels, premium_chase, fo_ban, INVALID_LEVELS, and NO_QUOTE stays REFUSED.
+queue.hard_to_exit: never in queue.items (so the alert shell never chimes it) and never in the counts. It is never
+approvable (T-2127), and T-2138: the lane reads the Desk's take-or-watch rule (desk_action.verdict), not the retired
+approval OVERRIDE state. Any other failure keeps the card in queue.blocked: quote_vs_levels, premium_chase, fo_ban,
+INVALID_LEVELS, and NO_QUOTE stays REFUSED.
 
 Old code (T-1334 13:45): the thin-only card was in queue.items, counted and chimed.
 Every quote and card here is SIMULATED; no Kite, no network, no orders."""
@@ -133,11 +134,11 @@ def _thin_item(**over) -> dict:
     checks = [{"name": "bid_ask_spread", "status": "FAIL"}, {"name": "option_volume", "status": "FAIL"},
               {"name": "option_oi", "status": "PASS"}, {"name": "quote_vs_levels", "status": "PASS"},
               {"name": "risk_reward", "status": "FAIL", "non_blocking": True}]
-    item = {"liquidity": {"verdict": "THIN"}, "hard_to_exit": {"code": "LIQUIDITY_THIN", "line": "hard to exit: x"},
-            "risk_gate": {"verdict": "BLOCK", "checks": checks, "hard_failures": [], "unavailable": []},
-            "approval": {"state": "OVERRIDE", "never": [],
-                         "override": ["Liquidity THIN: spread 3% above maximum 2% (hard to exit: ...)",
-                                      "Risk gate BLOCK: Bid-ask spread: ..."]}}
+    item = {"status": "PENDING_APPROVAL", "category": "OPTION_IDEA",
+            "payload": {"idea_id": "i", "kind": "OPTION", "event_type": "IDEA",
+                        "backtest_gate": {"verdict": "ELIGIBLE", "expectancy": 120.0}},
+            "liquidity": {"verdict": "THIN"}, "hard_to_exit": {"code": "LIQUIDITY_THIN", "line": "hard to exit: x"},
+            "risk_gate": {"verdict": "BLOCK", "checks": checks, "hard_failures": [], "unavailable": []}}
     for key, value in over.items():
         item[key] = value
     return item
@@ -154,6 +155,9 @@ def test_hard_to_exit_thin_only_rule():
     assert liquidity.thin_only(_thin_item(blocked_by=["INVALID_LEVELS"])) is False
     assert liquidity.thin_only(_thin_item(liquidity={"verdict": "NO_QUOTE"})) is False
     assert liquidity.thin_only(_thin_item(hard_to_exit=None)) is False
-    assert liquidity.thin_only(_thin_item(approval={"state": "REFUSED", "never": ["x"], "override": []})) is False
-    extra = {"state": "OVERRIDE", "never": [], "override": ["Liquidity THIN: x", "event time missing: ..."]}
-    assert liquidity.thin_only(_thin_item(approval=extra)) is False
+    # T-2138: the Desk's take-or-watch rule decides what else holds the card, never the retired approval OVERRIDE state
+    assert liquidity.thin_only(_thin_item(approval={"state": "REFUSED", "never": ["x"], "override": []})) is True
+    assert liquidity.thin_only(_thin_item(test=True)) is False                       # Test data: never a trade
+    assert liquidity.thin_only(_thin_item(status="APPROVED")) is False               # not open
+    assert liquidity.thin_only(_thin_item(held_window_passed="Entry window passed")) is False
+    assert liquidity.thin_only(_thin_item(already_approved={"approved_at": None})) is False

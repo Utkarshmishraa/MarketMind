@@ -949,3 +949,109 @@ def test_clean_entry_stays_within_rules_and_trade_count_rule_is_checked():
     over = advisory_rules(clean, {"flag": None}, limits, entries_today=32, after_close=False)
     assert [r["rule"] for r in over] == ["trades_today_over_limit"]
     assert over[0]["text"] == "32 entries today, limit 5 (guardrail cards are off; shown as information)"
+
+
+# ── T-2258: the positions read's per-request recompute (costs.yaml parsed per leg) and other services' shared build ──
+def _counting_positions(tracker):
+    calls = []
+    real = tracker.positions
+
+    def counted(now=None, status="open"):
+        calls.append(status)
+        return real(now, status)
+    tracker.positions = counted
+    return calls
+
+
+def test_t2258_costs_yaml_is_parsed_once_per_content_not_per_leg(setup, monkeypatch):
+    """Old code: replay_lab.outcomes.load_costs ran yaml.safe_load on every call (~6 ms each), once per leg view plus
+    the day block, day net and budget on every positions read. Same content -> one parse; the figures are unchanged."""
+    import yaml
+    import config_cache
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker))
+    config_cache.clear()
+    parses = []
+    real = yaml.safe_load
+    costs_text = (Path(__file__).resolve().parents[2] / "config" / "costs.yaml").read_bytes()
+
+    def counted(content, *a, **k):
+        if content == costs_text or content == costs_text.decode("utf-8"):
+            parses.append(1)
+        return real(content, *a, **k)
+    monkeypatch.setattr(yaml, "safe_load", counted)
+    first = tracker.positions(None, "all")
+    second = tracker.positions(None, "all")
+    from replay_lab.outcomes import load_costs
+    assert load_costs()["config_version"] == load_costs()["config_version"]
+    costs_parses = len(parses)
+    assert costs_parses <= 1, f"costs.yaml parsed {costs_parses} times for two positions reads (old: once per call)"
+    assert first["day"]["day_net"]["value"] == second["day"]["day_net"]["value"]
+    assert [i["net_since_entry"] for i in first["items"]] == [i["net_since_entry"] for i in second["items"]]
+
+
+def test_t2258_other_services_share_one_positions_build_per_window(setup):
+    """Old code: every service read (decisions monitor, risk-day, closed / summary pass-throughs) rebuilt the whole
+    body. Now service reads of one filter share one build per PERSONAL_POSITIONS_SHARED_SECONDS (fixed clock); a browser
+    read is built for itself; the shared body is the bytes of a per-request build."""
+    from trade_tracker.personal_trades import json_bytes
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker))
+    clock = [1000.0]
+    tracker._monotonic = lambda: clock[0]
+    tracker.cfg.positions_shared_seconds = 3
+    calls = _counting_positions(tracker)
+    app = FastAPI()
+    app.include_router(personal_router(tracker))
+    client = TestClient(app)
+    service = {"user-agent": "python-httpx/0.27.0"}
+    bodies = [client.get("/api/tracker/personal/positions", params={"status": "all"}, headers=service).content
+              for _ in range(4)]
+    assert calls == ["all"]                      # four service reads, one build
+    assert len(set(bodies)) == 1
+    assert json.loads(bodies[0])["items"] and json.loads(bodies[0])["filter"] == "all"
+    client.get("/api/tracker/personal/positions", params={"status": "open"}, headers=service)
+    assert calls == ["all", "open"]              # one build per filter
+    tagged = {"x-marketmind-caller": "orchestrator-monitor", "user-agent": "python-httpx/0.27.0"}
+    client.get("/api/tracker/personal/positions", params={"status": "all"}, headers=tagged)
+    assert calls == ["all", "open"]              # an explicit caller tag is a service too
+    for _ in range(2):                           # the browser: a build per read, as before
+        client.get("/api/tracker/personal/positions", params={"status": "all"},
+                   headers={"user-agent": "Mozilla/5.0"})
+    assert calls == ["all", "open", "all", "all"]
+    clock[0] += 3.0                              # the window is over: the next service read builds again
+    client.get("/api/tracker/personal/positions", params={"status": "all"}, headers=service)
+    assert calls[-1] == "all" and len(calls) == 5
+    # the shared answer is the per-request answer's exact bytes (FastAPI's own encoding)
+    raw = run(tracker.shared_positions("all"))
+    assert raw == json_bytes(json.loads(raw))
+    # a plan the user sets is in the very next service read
+    position_id = json.loads(raw)["items"][0]["id"]
+    tracker.set_plan(position_id, 40.0)
+    client.get("/api/tracker/personal/positions", params={"status": "all"}, headers=service)
+    assert len(calls) == 6
+
+
+def test_t2258_concurrent_service_reads_wait_for_one_build(setup):
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker))
+    tracker._monotonic = lambda: 50.0
+    calls = _counting_positions(tracker)
+
+    async def many():
+        return await asyncio.gather(*(tracker.shared_positions("all") for _ in range(6)))
+    out = run(many())
+    assert calls == ["all"] and len(set(out)) == 1
+
+
+def test_t2258_window_zero_builds_every_service_read(setup):
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker))
+    tracker.cfg.positions_shared_seconds = 0
+    calls = _counting_positions(tracker)
+    app = FastAPI()
+    app.include_router(personal_router(tracker))
+    client = TestClient(app)
+    for _ in range(3):
+        client.get("/api/tracker/personal/positions", headers={"user-agent": "python-httpx/0.27.0"})
+    assert calls == ["open", "open", "open"]

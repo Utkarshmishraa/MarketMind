@@ -79,6 +79,9 @@ if [ "$rc" = 0 ]; then
 fi
 echo "[FAIL] guards — $summary"
 grep -hE '^(FAILED|ERROR) ' "${logs[@]}" | head -40
+# T-2292: the exception lines and any crashed process first: the section dump below is cut at 120 lines, and on 29 Oct
+# it ended mid-traceback, so the BrokenProcessPool line (a SIGSEGV in a pool worker) was never shown
+grep -hE '^E  |^Fatal Python error|BrokenProcessPool' "${logs[@]}" | head -20
 grep -hE -B2 -A25 '^_{5,} .* _{5,}$' "${logs[@]}" | head -120
 echo "GUARDS FAILED $LABEL (${secs} s)"
 exit 1

@@ -210,9 +210,11 @@ def test_seed_resumes_open_buckets_and_respects_caps():
 
 
 # ---------------------------------------------------------------- PDC and reconciliation
-def test_pdc_tick_wins_and_mismatch_is_reported():
+def test_pdc_tick_wins_and_mismatch_is_reported(caplog):
     assert check_pdc(100.0, 100.1) == (100.0, None)
-    pdc, pct = check_pdc(100.0, 101.0, warn_pct=0.3)
+    with caplog.at_level("DEBUG", logger="signal_engine.bars"):
+        pdc, pct = check_pdc(100.0, 101.0, warn_pct=0.3)
+    assert not caplog.records    # T-1993: pure; the service reports it once (old: one more line per symbol per start)
     assert pdc == 100.0 and pct == pytest.approx(0.990099, rel=1e-4)
     # T-360 / E-003: PDC is the official close (tick prev_close) only; the last stored 1m close is never a substitute
     # (it differed from the official close by >0.3 percent on 15.1 percent of pre-CAS and 38.9 percent of CAS days).

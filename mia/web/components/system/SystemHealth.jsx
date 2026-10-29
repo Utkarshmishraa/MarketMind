@@ -19,7 +19,7 @@ import DataCollectionBody from './DataCollection';
 import {banListHint} from '@/lib/batch-health';
 import BanListPanel from '@/components/BanListPanel';
 import KiteLoginSection from './KiteLoginSection';
-import {settingsGroups} from './model';
+import {afterCloseChainView, settingsGroups} from './model';
 import {SourceLinks} from '@/components/ui/SourceLinks';
 import {plainCode} from '@/lib/plain-words';
 
@@ -121,6 +121,7 @@ export default function SystemHealth({config, kiteConfig = null}) {
   });
   const boardAt = board.data?.computed_at || null;
   const jobs = jobsCard(batch.data, board.data);
+  const chain = afterCloseChainView(batch.data?.chain);
   const usage = board.data?.header?.kite_usage || null;
   const services = serviceCards(board.data);
   const restarts = useRestartState();
@@ -165,6 +166,12 @@ export default function SystemHealth({config, kiteConfig = null}) {
         {batch.isError ? <p role="alert" className={styles.warn}>Nightly job status is unavailable.</p> : null}
         {jobs.staleBacktest ? <p className={styles.warn} role="status" title={jobs.staleBacktest.title}>{jobs.staleBacktest.text}</p> : null}
         {batch.isPending ? <p role="status" className="ui-state">Checking nightly jobs…</p> : batch.isError ? null : <Rows rows={jobs.rows} />}
+        {batch.isError ? null : chain.available ? <div data-testid="after-close-chain" aria-label="After-close chain">
+          <h3 className={styles.sub}>After-close chain</h3>
+          <Rows rows={chain.jobs} />
+          {chain.finished ? <p className={styles.line}>Chain ended {chain.finished}</p> : <p className={styles.line}>Chain has not ended yet.</p>}
+          {chain.closeLine ? <p className={styles.line}>{chain.closeLine}</p> : null}
+        </div> : <p className={styles.line} data-testid="after-close-chain-not-run">After-close chain: not run yet.</p>}
       </>,
       // the research scans (run a scan, its progress, service health) need room: they open in the drawer
       footer: <OpenScans />},

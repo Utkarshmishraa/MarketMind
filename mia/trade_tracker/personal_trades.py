@@ -98,6 +98,11 @@ def _provenance() -> dict:
         return {"code_commit": "unknown", "config_id": "unknown"}
 
 
+def _monotonic() -> float:
+    import time as _time
+    return _time.monotonic()
+
+
 def _env(name: str, default: str) -> str:
     return os.getenv(name, default).strip()
 
@@ -133,7 +138,8 @@ class PersonalConfig:
     # T-887: no 1R or daily budget is read from the Orchestrator any more (PERSONAL_BUDGET_REFRESH_SECONDS is gone).
     # T-253: price alerts need a quote at most this old, taken inside the session (no alert from a stale or
     # off-session price). The positions read carries one timestamp (the server's fetch time of last_price).
-    quote_max_age_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_QUOTE_MAX_AGE_SECONDS", 30))
+    # T-1930: one source, config/tracker.yaml (environment override), no default of its own here.
+    quote_max_age_seconds: float = field(default_factory=lambda: account_reads.personal_quote_max_age_seconds())
     # T-1828 (T-1185 slice 3): the advisory levels are stored only in personal_trade_advice, not in the payload too.
     # Default off (owner: a data-path change ships switched off until proven live).
     advice_table_only: bool = field(
@@ -148,6 +154,12 @@ class PersonalConfig:
     plan_link_window_seconds: float = field(
         default_factory=lambda: _float_env("PERSONAL_PLAN_LINK_WINDOW_SECONDS", 300))
     sync_min_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_SYNC_MIN_SECONDS", 10))
+    # T-2258 (live 29 Oct: /personal/positions p95 401 ms, 172 of 188 reads in 15 min from other services): the
+    # positions answer other MIA services read is built at most once per this many seconds per filter and shared by
+    # every service reader of that window (its as_of says when it was built); browser reads are built per request.
+    # Default = one Tracker poll (poll_seconds); 0 = off.
+    positions_shared_seconds: float = field(
+        default_factory=lambda: _float_env("PERSONAL_POSITIONS_SHARED_SECONDS", 3))
     http_timeout: float = field(default_factory=lambda: _float_env("PERSONAL_TRADES_HTTP_TIMEOUT_SECONDS", 10))
     # T-408 (live 8 Oct 2026: WATCH_LOST at 12:44:34, 12:58:10 and 12:58:31 IST, each a `marketmind update` restart):
     # the update restarts the server and the Tracker together, so the new Tracker's first poll (and the old one's last poll
@@ -362,6 +374,10 @@ class PersonalTracker(LivePriceMixin):
         self._lock = asyncio.Lock()
         self._ready = False
         self._closed_wire: dict[tuple, tuple] = {}   # T-2241: (days, view) -> (change marker, bytes, ETag)
+        # T-2258: the positions answer shared by other services' reads: filter -> (built at, bytes) / the build running
+        self._shared_positions: dict[str, tuple[float, bytes]] = {}
+        self._shared_builds: dict[str, asyncio.Future] = {}
+        self._monotonic = _monotonic
         self._last_manual: float | None = None
         # T-914: a pending "read now" request (the server after a Kite login) and when the last one was accepted.
         self._sync_requested = False
@@ -501,6 +517,7 @@ class PersonalTracker(LivePriceMixin):
             conn.execute("INSERT INTO personal_idea_link_events(event_id, position_id, action, idea_id, "
                          "recorded_at) VALUES (?,?,?,?,?)",
                          (uuid.uuid4().hex, position_id, action, idea_id, _iso(datetime.now(timezone.utc))))
+        self._shared_positions.clear()   # T-2258: the new link is in the next service read
         return self.idea_link_for(position_id)
 
     # ── upstream HTTP (local MIA services only) ──
@@ -2139,6 +2156,26 @@ class PersonalTracker(LivePriceMixin):
                 "day": day, "quote": self.quote_state(now),
                 "label": "Your positions (personal trades) — MIA rule levels, decision support only, no orders placed"}
 
+    async def shared_positions(self, status: str = "open") -> bytes:
+        """T-2258: ``positions(status)`` as JSON bytes for the other MIA services' reads: built at most once per
+        ``positions_shared_seconds`` per filter, and readers arriving while it is built wait for that one build. The
+        body is exactly the per-request one of its build time (its as_of says when); browser reads never come here."""
+        window = self.cfg.positions_shared_seconds
+        kept = self._shared_positions.get(status)
+        if kept is not None and self._monotonic() - kept[0] < window:
+            return kept[1]
+        running = self._shared_builds.get(status)
+        if running is None or running.done() or running.get_loop() is not asyncio.get_running_loop():
+            running = self._shared_builds[status] = asyncio.ensure_future(self._build_shared(status))
+        return await asyncio.shield(running)
+
+    async def _build_shared(self, status: str) -> bytes:
+        started = self._monotonic()
+        body = await asyncio.to_thread(self.positions, None, status)
+        raw = json_bytes(body)
+        self._shared_positions[status] = (started, raw)
+        return raw
+
     def _at_price(self, pos: dict, now: datetime) -> tuple[dict, dict]:
         """An OPEN leg re-marked at THE price every row shows (position_price, T-1327) and that price block."""
         price = self.position_price(pos, now)
@@ -2646,6 +2683,7 @@ class PersonalTracker(LivePriceMixin):
                            f"{pos['tradingsymbol']}: your stop moved from {prior.get('stop')} to {stop} "
                            f"(R stays measured from the stop recorded first, {initial}).")
             self._save(conn, pos, now)
+        self._shared_positions.clear()   # T-2258: a plan the user just set is in the next service read
         return {"id": position_id, "user_plan": pos["user_plan"]}
 
     def closed_trades(self, start: date, end: date, view: str = "full") -> dict:
@@ -2898,15 +2936,39 @@ def conditional_json(request: Request, body: dict, name: str) -> Response:
     return conditional_wire(request, *wire_of(body, name))
 
 
+def json_bytes(body: dict) -> bytes:
+    """T-2258: the exact bytes FastAPI sends for a dict answer (jsonable_encoder + JSONResponse), so a kept answer is
+    byte-for-byte the one a per-request build sends."""
+    from fastapi.encoders import jsonable_encoder
+    from fastapi.responses import JSONResponse
+    return JSONResponse(jsonable_encoder(body)).body
+
+
+SHARED_CALLERS_EXCLUDED = frozenset({"browser", "web-server", "other"})
+
+
+def service_reader(request: Request) -> bool:
+    """T-2258: another MIA service's read (a Python HTTP client or an explicit X-MarketMind-Caller tag), by the one
+    caller rule of the request log (market_observability.client.caller_class)."""
+    from market_observability.client import caller_class
+    return caller_class(request.headers.get("x-marketmind-caller"),
+                        request.headers.get("user-agent")) not in SHARED_CALLERS_EXCLUDED
+
+
 def personal_router(tracker: PersonalTracker) -> APIRouter:
     router = APIRouter()
 
     @router.get("/api/tracker/personal/positions")
-    async def personal_positions(status: str = Query(default="open", pattern="^(open|closed|all)$"),
-                                 open_only: bool = False) -> dict[str, Any]:
+    async def personal_positions(request: Request, status: str = Query(default="open", pattern="^(open|closed|all)$"),
+                                 open_only: bool = False) -> Any:
         """``status=open`` (default, T-253: live views show open positions only) | closed | all, or
-        ``open_only=true`` (= status=open). The ``day`` block is the single source of the day's numbers."""
-        return await asyncio.to_thread(tracker.positions, None, "open" if open_only else status)
+        ``open_only=true`` (= status=open). The ``day`` block is the single source of the day's numbers.
+        T-2258: other services' reads share one build per ``PERSONAL_POSITIONS_SHARED_SECONDS``; a browser read is
+        built for it."""
+        status = "open" if open_only else status
+        if tracker.cfg.positions_shared_seconds > 0 and service_reader(request):
+            return Response(content=await tracker.shared_positions(status), media_type="application/json")
+        return await asyncio.to_thread(tracker.positions, None, status)
 
     @router.get("/api/tracker/personal/prices")
     async def personal_prices() -> dict[str, Any]:

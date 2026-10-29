@@ -227,8 +227,9 @@ def test_universe_missing_keeps_everything(tmp_path):
 def test_shipped_config_is_complete():
     from market_events.store import load_config
     shipped = load_config()
-    assert set(shipped["sources"]) == set(cli.SOURCE_ORDER)
-    assert all(s.get("url") or s.get("source_url") for s in shipped["sources"].values())
+    # T-2284: nse_combined_oi is its own job (market_events.combined_oi), not part of `download`
+    assert set(shipped["sources"]) == set(cli.SOURCE_ORDER) | {"nse_combined_oi"}
+    assert all(s.get("url") or s.get("source_url") or s.get("url_template") for s in shipped["sources"].values())
     assert shipped["sources"]["rbi_mpc"]["meetings"] and shipped["sources"]["rbi_mpc"]["published_on"]
 
 

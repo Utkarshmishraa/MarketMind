@@ -2,7 +2,8 @@
 import { useEffect, useState } from 'react';
 import s from './MarketInsight.module.css';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
-import { BtnGroup, BuildupPill, DataStateBar, Empty, Panel, Pill } from './ui';
+import { BtnGroup, BuildupPill, DataStateBar, Panel, Pill } from './ui';
+import EmptyState from '@/components/ui/EmptyState';
 import { DASH, fixed, isNum, lakhs, rupees, price, strike as fmtStrike } from './lib/format';
 import { BUILDUP_KEYS, buildupLabel } from './lib/labels';
 
@@ -21,7 +22,7 @@ export function countBuildups(strikes) {
 export const filterSide = (strikes, filter) => (filter === 'ALL' ? strikes || [] : (strikes || []).filter(x => x.option_type === filter));
 
 export function QuadrantChart({ strikes, symbol, onPick, emptyText }) {
-  if (!strikes.length) return <Empty>{emptyText}</Empty>;
+  if (!strikes.length) return <EmptyState state="waiting" what="strike data" reason={emptyText} />;
   const W = 560, H = 400, m = { t: 30, r: 35, b: 40, l: 50 }, iw = W - m.l - m.r, ih = H - m.t - m.b;
   let mo = 15, mp = 25;
   strikes.forEach(x => { mo = Math.max(mo, Math.abs(x.oi_pchange || 0)); mp = Math.max(mp, Math.abs(x.price_pchange || 0)); });

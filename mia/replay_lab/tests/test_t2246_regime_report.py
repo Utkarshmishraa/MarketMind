@@ -104,3 +104,47 @@ def test_main_writes_json_and_markdown(tmp_path, capsys):
     assert printed["regime_source"] == "daily" and printed["loss_filter_rows"] == 2
     assert (tmp_path / "out" / "regime_report.md").read_text(encoding="utf-8").startswith("# Backtest by market regime")
     assert {p.name: p.read_bytes() for p in bt.iterdir()} == before   # read-only on the cache
+
+
+# T-2272: the intraday source read only staged_replay's reference history (replay_lab/data/history, the code tree), not
+# the backtest data root, so in the jobs container it classified no bar and every trade came out "unknown".
+def nifty_5minute(sessions, bars_per_session=75):
+    rows, price = [], 25000.0
+    for session in sessions:
+        start = datetime.fromisoformat(f"{session}T09:15:00+05:30")
+        for k in range(bars_per_session):
+            at = start + timedelta(minutes=5 * k)
+            rows.append([at.strftime("%Y-%m-%dT%H:%M:%S+0530"), price, price + 12.0, price - 3.0, price + 10.0, 0])
+            price += 10.0 + (2.0 if k % 3 else -1.0)
+    return rows
+
+
+def write_root(tmp_path, trades, cf, five_minute):
+    bt = tmp_path / "backtest"
+    (bt / "5minute").mkdir(parents=True)
+    (bt / "trades.jsonl").write_text("\n".join(json.dumps(t) for t in trades), encoding="utf-8")
+    (bt / "rejected_candidates.jsonl").write_text(
+        "\n".join(json.dumps({"reason_code": "LOSS_FILTER", "counterfactual": c}) for c in cf), encoding="utf-8")
+    if five_minute:
+        (bt / "5minute" / "NIFTY_50.json").write_text(json.dumps({"candles": five_minute}), encoding="utf-8")
+
+
+def test_intraday_source_reads_the_backtest_cache_nifty_5minute(tmp_path, capsys, monkeypatch):
+    from replay_lab import staged_replay
+    empty = tmp_path / "code_tree_history"
+    empty.mkdir()
+    monkeypatch.setattr(staged_replay, "HISTORY", empty)   # the code tree of the jobs image has no NIFTY minute file
+    sessions = ["2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09"]
+    trades = [trade("2026-10-09", 500.0, minute=m) for m in (30, 40)] + [trade("2026-10-08", 400.0)]
+    write_root(tmp_path, trades, [], nifty_5minute(sessions))
+    assert rr.main(["--root", str(tmp_path), "--out", str(tmp_path / "out"), "--format", "json"]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["regime_source"] == "intraday"
+    assert printed["trades_by_regime"] == {"TREND_UP": 3}
+
+
+def test_intraday_source_without_nifty_bars_is_refused(tmp_path, capsys):
+    write_root(tmp_path, [trade("2026-10-09", 500.0)], [], None)
+    assert rr.main(["--root", str(tmp_path), "--out", str(tmp_path / "out")]) == 2
+    assert "refusing" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
