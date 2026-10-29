@@ -467,6 +467,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/orchestrator/ban_list_router.py, imports: market_events, reason: *ME, ticket: T-1250}
     - {path: mia/orchestrator/batch_health.py, imports: batch_scheduler, reason: *BS, ticket: T-1250}
     - {path: mia/orchestrator/batch_health.py, imports: market_events, reason: *ME, ticket: T-1250}
+    - {path: mia/orchestrator/batch_health.py, imports: replay_lab, reason: "readiness counts the archive files of the one universe the minute_history job archives (replay_lab.tools.fetch_minute_history.minute_history_symbols), so a renamed symbol's old file never fails it", ticket: T-1960}
     - {path: mia/orchestrator/ideas/backtest_gate.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/ideas/ban_gate.py, imports: batch_scheduler, reason: *BS, ticket: T-1250}
     - {path: mia/orchestrator/ideas/event_check.py, imports: market_events, reason: *ME, ticket: T-1250}

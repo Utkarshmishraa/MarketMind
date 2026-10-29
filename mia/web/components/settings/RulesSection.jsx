@@ -5,6 +5,7 @@
 import {useMemo, useState} from 'react';
 import {KEY_GROUPS, UNAVAILABLE, baseLine, enforcementChip, gateBlock, liveCashLine, plainWords, refsTitle} from './model';
 import {Banner, Chip, LearnLine} from './parts';
+import {SourceLinks} from '../ui/SourceLinks';
 import {LEARN} from './teaching';
 import styles from './Settings.module.css';
 
@@ -74,7 +75,7 @@ export function RulesRegistry({overview, overviewError = '', rows, learn}) {
               <tr key={r.key} data-key={r.key}>
                 <td><b>{r.label}</b><div className={styles.mu}>{r.group}</div></td>
                 <td className={styles.val} title={r.title || undefined}>{r.value}{r.rec ? <div className={styles.mu}>{r.rec}</div> : null}</td>
-                <td title={refsTitle(r.refs) || undefined}><Plain as="div" text={r.meaning} /><Chip chip={r.chip} /> <span className={styles.src}>{r.source}</span></td>
+                <td title={refsTitle(r.refs) || undefined}><Plain as="div" text={r.meaning} /><Chip chip={r.chip} /> <span className={styles.src}>{r.source}</span><SourceLinks evidence={r.evidence} className={styles.mu} /></td>
               </tr>
             ))}
           </tbody>
@@ -99,7 +100,7 @@ export function RulesRegistry({overview, overviewError = '', rows, learn}) {
                       <td><Plain as="b" text={r.label} /><Plain as="div" className={styles.mu} text={r.meaning} /></td>
                       <td className={styles.val} title={registryTitle(r)}>{r.secret ? (r.secret_set ? 'set' : 'not set') : registryValue(r)}{r.unit ? ` ${r.unit}` : ''}
                         {r.changed_since_start ? <div><span className={styles.tag}>RESTART NEEDED · outside market hours</span></div> : null}</td>
-                      <td><Chip chip={enforcementChip(r, gate)} /> <span className={styles.src}>{r.where}</span></td>
+                      <td><Chip chip={enforcementChip(r, gate)} /> <span className={styles.src}>{r.where}</span><SourceLinks evidence={r.evidence} className={styles.mu} /></td>
                     </tr>
                   ))}
                 </tbody>

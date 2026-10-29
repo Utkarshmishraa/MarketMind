@@ -92,24 +92,71 @@ class CachedView:
                     "refreshing": self._running is not None}
 
 
+# T-2177 (live 29 Oct: 28 of 100 decision explanations 'unavailable', the reason only inside each row): why a request
+# ended without an answer, read from its own stored result (runner.py: withheld, model_path, warnings; compacted rows
+# keep model_path and the first warnings). The AI page says each code in words (mia/web/lib/ui-core/plain-words.js).
+FAILURE_REASONS = ("answer_withheld", "answer_failed_checks", "answer_too_long", "model_timeout", "model_busy",
+                   "model_down", "request_cancelled", "request_rejected", "service_error", "unknown_reason")
+_LAST_FAILURE = {"VALIDATION_FAILURE": "answer_failed_checks", "CONTEXT_FAILURE": "answer_too_long",
+                 "ENVIRONMENT_FAILURE": "model_down"}
+
+
+def failure_reason(status: str, result: Any) -> str:
+    """One reason code (FAILURE_REASONS) for a request that ended error / unavailable / rejected."""
+    if status == "rejected":
+        return "request_rejected"
+    if not isinstance(result, dict):
+        return "service_error" if status == "error" else "unknown_reason"
+    warnings = [str(w) for w in result.get("warnings") or []]
+    said = " ".join(warnings).lower()
+    # the output guard's verdict comes first: a later truncated retry does not change why the answer was refused
+    if result.get("withheld") or any(w.startswith("Answer withheld") for w in warnings):
+        return "answer_withheld"
+    if status == "error" or result.get("error"):
+        return "service_error"
+    if ": cancelled" in said:
+        return "request_cancelled"
+    path = [p for p in result.get("model_path") or [] if isinstance(p, dict)]
+    last = next((p.get("failure_type") for p in reversed(path) if p.get("failure_type")), None)
+    if last == "RESOURCE_FAILURE":
+        return "model_timeout" if ("no response within" in said or "no data for" in said) else "model_busy"
+    if last in _LAST_FAILURE:
+        return _LAST_FAILURE[last]
+    if "can run safely now" in said or "exceeds limit" in said:
+        return "model_busy"          # the admission planner refused to start the model (CPU / GPU too busy)
+    if "unavailable" in said:
+        return "model_down"          # no model or provider could answer at all
+    return "unknown_reason"
+
+
 def requests_view(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
     since = now - timedelta(days=WINDOW_DAYS)
+    # T-2177: result_json is read only for failed rows (a successful answer's text is never loaded here)
+    marks = ",".join("?" * len(ERROR_STATUSES))
     rows = conn.execute(
-        "SELECT created_at, client, capability, status, seconds FROM intelligence_requests WHERE created_at >= ?",
-        (since.isoformat(),)).fetchall()
+        "SELECT created_at, client, capability, status, seconds, "
+        f"CASE WHEN status IN ({marks}) THEN result_json END FROM intelligence_requests WHERE created_at >= ?",
+        (*sorted(ERROR_STATUSES), since.isoformat())).fetchall()
     by_day: Counter[str] = Counter()
     by_task: dict[str, Counter[str]] = defaultdict(Counter)
+    by_reason: dict[str, Counter[str]] = defaultdict(Counter)
     by_client: Counter[str] = Counter()
     latency: list[float] = []
     errors_24h = total_24h = 0
     latency_since = now - timedelta(hours=LATENCY_WINDOW_HOURS)
-    for created, client, capability, status, seconds in rows:
+    for created, client, capability, status, seconds, raw in rows:
         at = _parse(created)
         if at is None:
             continue
         by_day[at.astimezone(IST).date().isoformat()] += 1
         by_task[capability][status] += 1
         by_client[client] += 1
+        if status in ERROR_STATUSES:
+            try:
+                result = json.loads(raw) if raw else None
+            except ValueError:
+                result = None
+            by_reason[capability][failure_reason(status, result)] += 1
         if at >= latency_since:
             total_24h += 1
             errors_24h += status in ERROR_STATUSES
@@ -120,7 +167,8 @@ def requests_view(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
         "window_days": WINDOW_DAYS,
         "total": len(rows),
         "by_day": [{"day": d, "count": by_day.get(d, 0)} for d in days],
-        "by_task": [{"task": t, "count": sum(c.values()), "by_status": dict(c)}
+        "by_task": [{"task": t, "count": sum(c.values()), "by_status": dict(c),
+                     "by_reason": dict(by_reason[t].most_common())}
                     for t, c in sorted(by_task.items(), key=lambda kv: -sum(kv[1].values()))],
         "by_client": [{"client": c, "count": n} for c, n in by_client.most_common()],
         "latency": {"window_hours": LATENCY_WINDOW_HOURS, "sample_size": len(latency),

@@ -281,6 +281,10 @@ def _staged(idea: Idea, event: IdeaEvent) -> list[str] | None:
                 f"The option premium closed at {money(d['premium'])}, at or below the idea's own stop"
                 f" {money(d['stop'])}, before the entry {money(event.price)} traded.",
                 "The idea is no longer a rule match; any pending order for it no longer matches the plan."]
+    if event.type == "IDEA_CANCELLED" and d.get("reason") == "LOSS_FILTER":   # T-1006 (staged.loss_filters)
+        return [f"❌ Idea not taken at entry — {c['label']}",
+                f"The entry {money(event.price)} traded, but the idea fails a loss filter: {d.get('why') or 'see detail'}.",
+                "The idea is no longer a rule match; any pending order for it no longer matches the plan."]
     if event.type == "IDEA_CANCELLED":   # T-361 (H-004): the setup failed before the entry traded
         side = "below" if c["option_type"] == "CE" else "above"
         return [f"❌ Idea cancelled before entry — {c['label']}",

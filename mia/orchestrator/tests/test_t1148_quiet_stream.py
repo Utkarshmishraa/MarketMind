@@ -145,7 +145,7 @@ def test_every_contract_a_reader_quotes_is_leased():
 
 
 def test_the_decisions_quote_reader_keeps_a_quiet_stock_valid_with_its_label(tmp_path, monkeypatch):
-    from orchestrator.providers import ProviderManager
+    from orchestrator.market_client import MarketClient
     from orchestrator.storage import Repository
     from orchestrator.tests.test_ws_a_supervisor import make_settings
     monkeypatch.setenv("KITE_LIMITER_DIR", str(tmp_path / "lim"))
@@ -162,7 +162,7 @@ def test_the_decisions_quote_reader_keeps_a_quiet_stock_valid_with_its_label(tmp
     async def main():
         repo = Repository(settings.database_path)
         repo.initialize()
-        manager = ProviderManager(settings, repo, httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+        manager = MarketClient(settings, httpx.AsyncClient(transport=httpx.MockTransport(handler)))
         manager.zerodha_credentials = lambda: ("k", "t")
         return await manager.fetch_zerodha_quotes(["NSE:QUIET", "NSE:OLD"])
     rows = {r["instrument"]: r for r in asyncio.run(main())}

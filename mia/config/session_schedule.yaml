@@ -104,7 +104,7 @@ eras:
         close_method: "INDEX_FROM_CAS_CLOSES"
   - id: "NSE-CAS-2026-09"
     valid_from: "2026-09-07"
-    valid_to: null
+    valid_to: "2026-12-06"
     verified_on: "2026-10-23"
     verified_by: "T-1543 (rules research local-data/plugin-reviews/rules-research-2026-10-23.md, owner approved 23 Oct 2026 23:25)"
     circulars: ["NSE/CMTR/74466", "NSE/FAOP/74467", "NSE/CMTR/73362", "NSE/FAOP/74970", "NSE/FAOP/76186"]
@@ -134,12 +134,7 @@ eras:
     # sec. 2.3 / 3.2 (futures reference price and +/-3 % band 15:15-15:40, index futures included from 7 Sep 2026).
     # NSE/CMTR/76963 (16 Oct 2026, https://nsearchives.nseindia.com/content/circulars/CMTR76963.zip, read 24 Oct 2026)
     # only forwards the SEBI 15 Oct 2026 circular below; NSE's implementing SOP with the 7 Dec 2026 timings is not out yet.
-    # T-1546 (dated note, no value change): SEBI circular 15 Oct 2026 "Review of certain aspects of the CAS, market
-    # timings and settlement methodology" (https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf,
-    # retrieved 2026-10-23) changes this era from 7 Dec 2026: F&O continuous to 15:45 (expiring index contracts stop at
-    # 15:30 on expiry day), CAS 15:30-15:40 (ref price 15:30, entry 15:31-15:36, limit only 15:36-15:40, random close
-    # 15:38-15:40), CAS-stock continuous to 15:30 (so INDEX.close and the last entry move to 15:30), expiry settlement
-    # on a last-30-minute VWAP. Add it as a NEW era valid_from 2026-12-07 once NSE's implementing circular is read.
+    # T-1546 (29 Oct 2026): this era ends on 6 Dec 2026; era NSE-CAS-2026-12 below (SEBI 15 Oct 2026 CAS review) follows.
     notes: "Modified pre-open call auction from 7 Sep 2026 (NSE/FAOP/74970); everything else as era NSE-CAS-2026-08. F&O futures pre-open: 09:00-09:05 limit and market orders, 09:05-09:10 limit orders only, order entry closes at a random time 09:08-09:10, matching to 09:12, buffer 09:12-09:15. Options have no pre-open (they open at 09:15)."
     # Index options settle on the index closing value, which comes from the CAS closing prices (determined about
     # 15:28-15:30, matched 15:30-15:35). Options keep trading to 15:40 at intrinsic: the variance clock ends at
@@ -183,6 +178,99 @@ eras:
         continuous: ["09:15", "15:15"]
         frozen: ["15:15", "15:35"]
         official_close_known_at: "15:35"
+        close_method: "INDEX_FROM_CAS_CLOSES"
+  - id: "NSE-CAS-2026-12"
+    valid_from: "2026-12-07"
+    valid_to: null
+    verified_on: "2026-10-29"
+    verified_by: "T-1546 (SEBI circular of 15 Oct 2026 read in full 29 Oct 2026; NSE/CMTR/76963 and NCL/CMPT/76951 read the same day)"
+    circulars: ["SEBI HO/47/11/11(3)2025-MRD-POD2/I/23843/2026", "NSE/CMTR/76963", "NCL/CMPT/76951", "NSE/FAOP/74970", "NSE/CMTR/73362"]
+    sources:
+      - "https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf"
+      - "https://nsearchives.nseindia.com/content/circulars/CMTR76963.zip"
+      - "https://nsearchives.nseindia.com/content/circulars/CMPT76951.zip"
+      - "https://nsearchives.nseindia.com/content/circulars/FAOP74970.zip"
+      - "https://nsearchives.nseindia.com/content/circulars/CMTR73362.pdf"
+    # T-1546 evidence (every row retrieved 2026-10-29):
+    #   SEBI circular HO/47/11/11(3)2025-MRD-POD2/I/23843/2026, 15 Oct 2026, "Review of certain aspects of the Closing
+    #   Auction Session, market timings and settlement methodology for derivatives contracts"
+    #   (https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf). Para 6.1: in effect from 7 Dec 2026
+    #   (para 4.8, the carry-over and time priority of CTS orders in the CAS, from 8 Feb 2027: an order-book rule, no
+    #   time here). NSE/CMTR/76963 (16 Oct 2026, F&O and Capital Market) and NCL/CMPT/76951 (16 Oct 2026, NSE Clearing)
+    #   only enclose the SEBI circular. NSE's own SOP (SEBI para 5: within 7 days of 15 Oct) is NOT out on 29 Oct 2026
+    #   (every NSE circular of 15-29 Oct 2026 listed through https://www.nseindia.com/api/circulars).
+    # What SEBI states, encoded below:
+    #   para 4.2.1 CAS 15:30-15:40 in the cash segment: reference price / transition from CTS 15:30 (1 min), limit and
+    #     market order entry 15:31 (5 min), limit only 15:36 (4 min); 4.2.2 order entry closes at random 15:38-15:40.
+    #     So continuous trading (CTS) of CAS stocks ends at 15:30.
+    #   para 4.3.1 CAS reference price = VWAP of the last 15 minutes of CTS (15:15-15:30).
+    #   para 4.2.4 index derivatives trade to 15:45; on expiry day the EXPIRING index contracts stop at 15:30
+    #     (FO.expiring_index_continuous_end); 4.2.5 stock derivatives to 15:45 every day, expiry day included.
+    #   para 4.2.6 cash post-close session 15:50-16:00 at the closing price.
+    #   para 4.9.1 (Master Circular ch. 5 para 1.1.9) expiring index derivatives settle on the index value from the
+    #     constituents' VWAP over the last 30 minutes of CTS (15:00-15:30), an indicative value disseminated live;
+    #     (para 3.1.2.7) expiring stock derivatives settle on the underlying's VWAP over the last 30 minutes of CTS.
+    #   para 4.2.7 special sessions: a CAS of the same 10 minutes, derivatives close 5 minutes after the CAS, a
+    #     10-minute post-close 5 minutes after that (a special_sessions row from 7 Dec 2026 must follow this).
+    # UNVALIDATED (dated 29 Oct 2026; re-check NSE's SOP / implementing circulars in Nov 2026, before 7 Dec 2026):
+    #   * CAS matching end and the time the official close is published: SEBI 4.2.3 says only "as soon as practicable"
+    #     after order entry closes. CM_CAS.official_close_known_at and the INDEX.frozen end are 15:50, the post-close
+    #     start (4.2.6): the latest instant by which the close must exist, because post-close trades at it. A bound
+    #     from the source, not NSE's stated time.
+    #   * F&O daily (non-expiry) close / settlement price method and its window: not in the SEBI circular, so FO has no
+    #     close_method / official_close_known_at in this era until NSE states it.
+    #   * F&O trade modification end (16:15) and the F&O / cash pre-open windows: not changed by the SEBI circular,
+    #     carried from era NSE-CAS-2026-09 (NSE/FAOP/74970, NSE/FAOP/74467).
+    #   * INDEX continuous end 15:30: from 4.2.1 (CTS of CAS stocks ends 15:30) with the dissemination rule of
+    #     NSE/CMTR/73362 sec. 6.5 (actual index on the CTS LTP of CAS stocks), which the SEBI circular does not change.
+    # Expiry instant: SEBI 4.2.4 (expiring index contracts stop trading at 15:30) and 4.9.1 (settlement on the last 30
+    # minutes of CTS, which ends 15:30) both put the end of an expiring index option at 15:30, so in this era the
+    # variance clock ends at 15:30 by the source itself (not by the XD-007 argument of the eras above).
+    notes: "SEBI CAS review from 7 Dec 2026: CAS stocks trade continuously to 15:30, then a 10-minute closing auction 15:30-15:40 (random close 15:38-15:40); F&O trades to 15:45, but expiring index contracts stop at 15:30 on their expiry day; expiry settlement on a last-30-minute VWAP (15:00-15:30). NSE SOP pending on 29 Oct 2026: official close time and F&O daily close method UNVALIDATED."
+    unvalidated:
+      - "CM_CAS.official_close_known_at 15:50 = post-close start (SEBI para 4.2.6), a bound; NSE SOP not out (29 Oct 2026)"
+      - "INDEX.frozen end 15:50: the same bound as CM_CAS.official_close_known_at (29 Oct 2026)"
+      - "FO close_method / official_close_known_at: not stated by SEBI; NSE SOP not out (29 Oct 2026)"
+      - "FO trade_modification_end and the pre-open windows: carried from NSE-CAS-2026-09, not restated (29 Oct 2026)"
+    index_option_expiry_instant: "15:30"
+    segments:
+      CM_CAS:
+        preopen: ["09:00", "09:15"]
+        continuous: ["09:15", "15:30"]
+        auction: ["15:30", "15:40"]
+        auction_phases:
+          reference_price: ["15:30", "15:31"]
+          order_entry: ["15:31", "15:36"]
+          limit_only: ["15:36", "15:40"]
+          random_close: ["15:38", "15:40"]
+        postclose: ["15:50", "16:00"]
+        official_close_known_at: "15:50"
+        close_method: "CAS_EQUILIBRIUM_PRICE"
+      CM_NONCAS:
+        preopen: ["09:00", "09:15"]
+        continuous: ["09:15", "15:30"]
+        official_close_known_at: "15:30"
+        close_method: "VWAP_LAST_30_MIN"
+      FO:
+        # preopen = the futures order-entry window (NSE/FAOP/74970; not changed by the SEBI circular)
+        preopen: ["09:00", "09:10"]
+        preopen_phases:
+          order_entry: ["09:00", "09:05"]
+          limit_only: ["09:05", "09:10"]
+          random_close: ["09:08", "09:10"]
+          matching: ["09:10", "09:12"]
+          buffer: ["09:12", "09:15"]
+        continuous: ["09:15", "15:45"]
+        # SEBI para 4.2.4: on its expiry day an expiring INDEX derivative stops trading at 15:30 (stock derivatives and
+        # non-expiring index contracts trade to the FO continuous end). Read through Schedule.contract_close_time.
+        expiring_index_continuous_end: "15:30"
+        trade_modification_end: "16:15"
+      INDEX:
+        # Actual index on the CTS LTP of CAS stocks (NSE/CMTR/73362 sec. 6.5): it moves to 15:30 and stays frozen
+        # through the CAS until the official close (end UNVALIDATED, see above).
+        continuous: ["09:15", "15:30"]
+        frozen: ["15:30", "15:50"]
+        official_close_known_at: "15:50"
         close_method: "INDEX_FROM_CAS_CLOSES"
 # Special sessions (T-1548, 24 Oct 2026; served by mia/market_schedule.py since T-1613): exchange sessions on a day
 # that is otherwise closed (a Sunday), with their own timings from the NSE circular. A row is SERVED (the day is a

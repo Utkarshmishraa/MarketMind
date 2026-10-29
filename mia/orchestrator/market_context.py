@@ -400,6 +400,14 @@ def build_context(symbol: str, analytics: Any, chain: Any, index_row: Any, conf_
     return out
 
 
+def not_served(symbol: str) -> dict:
+    """T-2231: the answer for an underlying market-data builds no option chain for (chain_symbols: not in its served
+    list, or refused "Unknown symbol" today): said as that, with the plain line the option guide uses."""
+    from orchestrator import chain_symbols
+    return {"symbol": symbol, "available": False, "reason": chain_symbols.NOT_SERVED,
+            "detail": chain_symbols.NOT_SERVED_TEXT.format(symbol=symbol)}
+
+
 class MarketContext:
     """Fetches from Insight (and optionally the engine) with short timeouts and a small per-symbol cache; never raises."""
 
@@ -463,9 +471,12 @@ class MarketContext:
             # its served list only (each is read from the symbol's chain); any other symbol is a 400 "Unknown symbol" on
             # all three (23 Oct: ~1,500 analytics + confluence 400s a session). An unserved symbol is not asked at all:
             # the answer is the one the three 400s gave (no option data), without the requests.
+            # T-2231 (29 Oct live: RELIANCE options trade but the card said "no option data"): an unserved symbol is
+            # answered CHAIN_NOT_SERVED with its plain line (the chain is not built for it), never NO_OPTION_DATA. A
+            # per-contract quote cannot stand in: the context (PCR, walls, max pain, ATM build-up) needs the whole chain.
             from orchestrator import chain_symbols
             if not chain_symbols.may_ask(symbol, base, self._client):
-                return {"symbol": symbol, "available": False, "reason": "NO_OPTION_DATA"}
+                return not_served(symbol)
             if self._login.waiting():   # Kite logged out: no market-data read until its Retry-After has passed
                 return {"symbol": symbol, "available": False, "reason": "KITE_SESSION_EXPIRED"}
             refused: list = []
@@ -482,6 +493,8 @@ class MarketContext:
             elif any(isinstance(block, dict) for block in (analytics, chain, indices, conf)):
                 self._login.clear()
             if not isinstance(analytics, dict) or not _real(analytics.get("spot_price")):
+                if not expired and not chain_symbols.may_ask(symbol, base, self._client):   # refused just now (400)
+                    return not_served(symbol)
                 reason = ("KITE_SESSION_EXPIRED" if expired else
                           "INSIGHT_UNREACHABLE" if analytics is None and chain is None and indices is None else "NO_OPTION_DATA")
                 return {"symbol": symbol, "available": False, "reason": reason}

@@ -14,6 +14,7 @@ tests/ops/architecture
 mia/orchestrator/tests/test_settings_registry.py
 mia/orchestrator/tests/test_settings_enforcement.py
 mia/orchestrator/tests/test_t400_no_test_limits.py
+mia/orchestrator/tests/test_t2245_desk_active_list.py   # no mia/web script reads a cut position field (walks mia/web)
 
 # the manifest, the timing marker check and the gate cache inputs check (T-1704, T-1709, T-1708)
 tests/ops/test_t1704_guard_manifest.py
@@ -28,6 +29,7 @@ mia/orchestrator/tests/test_t1263_approval_manifest.py
 mia/orchestrator/tests/test_t1343_alert_review.py
 mia/orchestrator/tests/test_t1381_shared_tls_clients.py
 mia/orchestrator/tests/test_t1522_one_reward_risk.py
+mia/orchestrator/tests/test_t1964_web_inbox_reads.py
 mia/orchestrator/tests/test_t360_session_schedule.py
 mia/orchestrator/tests/test_t492_session_time_literals.py
 mia/orchestrator/tests/test_t905_index_names.py

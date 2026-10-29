@@ -15,7 +15,7 @@ from orchestrator.ideas.series import Bar
 from orchestrator.tests.test_t361_closed_bar_staged import (CONTRACTS, PREV, SESSIONS, STAGED, h4_session, minute,
                                                             option_series, random_session)
 
-ON = dict(STAGED, cancel_premium_below_stop=True)
+ON = dict(STAGED, cancel_premium_below_stop=True, loss_filters={"mode": "off"})   # T-1006 filters: own test
 
 
 def _pending_case():

@@ -326,3 +326,27 @@ def test_evening_recap_total_r_reads_the_session_outcomes_summary_shape():
     assert recap["total_r"] == 0.5 and recap["reasons"] == {}
     none_settled = {**outcomes, "summary": {**outcomes["summary"], "realised_r": {"sum": None, "n": 0}}}
     assert pp.evening_recap_block(none_settled, date(2026, 10, 28), NOW)["reasons"]["total_r"]
+
+
+def test_t2176_closed_option_levels_carry_the_session_they_belong_to():
+    """Live 29 Oct 07:15: a KITE_CLOSED context with as_of null left the OI walls, max pain, PCR and previous close
+    with no as-of ('time not recorded'). Off-market they are stamped with the session whose close began the quiet
+    spell (market_schedule.quiet_since: Wed 28 Oct), which the web reads as 'close of 28 Oct'."""
+    now = datetime(2026, 10, 29, 1, 45, tzinfo=timezone.utc)   # Thu 29 Oct 07:15 IST, before the pre-open
+    ctx = {"available": True, "spot": 24600.0, "previous_close": 24500.0, "source": "KITE_CLOSED", "as_of": None,
+           "live": False, "stale": True, "pcr": {"value": 1.1}, "max_pain": {"strike": 24700},
+           "walls": {"support": {"strike": 24300}, "resistance": {"strike": 24900}}}
+    plan = pp.build_plan({"contexts": {"NIFTY": ctx}}, now)
+    nifty = plan["backdrop"]["indices"]["NIFTY"]
+    assert nifty["as_of"] is None and nifty["close_session"] == "2026-10-28" and nifty["pdc_as_of"] == "2026-10-28"
+    brief = plan["morning_brief"]
+    levels = brief["levels"]["above"]["next"] + brief["levels"]["below"]["next"]
+    assert {lv["label"] for lv in levels} >= {"OI resistance", "OI support", "max pain"}
+    for lv in levels + [brief["pcr"], brief["levels"]["above"]["trigger"]]:
+        assert lv["as_of"] == "UNAVAILABLE (session date 2026-10-28; close time not recorded)", lv
+    # in session a closed context borrows no date (prices can move: fail closed), and a live one never does
+    in_session = pp.build_plan({"contexts": {"NIFTY": ctx}}, datetime(2026, 10, 29, 5, 0, tzinfo=timezone.utc))
+    assert in_session["backdrop"]["indices"]["NIFTY"]["close_session"] is None
+    assert in_session["morning_brief"]["pcr"]["as_of"] is None
+    live = pp.build_plan({"contexts": {"NIFTY": {**ctx, "live": True, "source": "KITE_LIVE"}}}, now)
+    assert live["backdrop"]["indices"]["NIFTY"]["close_session"] is None

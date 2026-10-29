@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
 from market_contracts.event_kinds import TERMINAL_EVENT_KINDS
+from market_contracts.kite_names import is_index
 from orchestrator.ideas import cash_short
 from orchestrator.ideas.equity import daily_contexts, find_setups, find_trigger, flash_levels
 from orchestrator.ideas.evidence import entry_evidence
@@ -33,10 +34,12 @@ def session_close_at(session: date) -> datetime:
     return datetime.combine(session, known, IST)
 
 
-def fo_close_at(session: date) -> datetime:
-    """T-1610: end of continuous F&O trading on ``session`` (config/session_schedule.yaml FO.close: 15:40 in the CAS
-    eras). The same-day expiry-week exit of an intraday option idea uses the last 5-minute bar ending by then."""
-    close = market_schedule.resolve_time("FO.close", session)
+def fo_close_at(session: date, expiry: date | None = None, underlying: str | None = None) -> datetime:
+    """T-1610: end of continuous trading of the idea's F&O contract on ``session`` (config/session_schedule.yaml: the FO
+    close, 15:40 in the CAS eras). T-1546: on the expiry day of an INDEX contract the era's earlier stop applies (from
+    7 Dec 2026 15:30 while F&O trades to 15:45, SEBI CAS review para 4.2.4). The same-day expiry-week exit of an
+    intraday option idea uses the last 5-minute bar ending by then."""
+    close = market_schedule.load().contract_close_time(session, expiry, index=is_index(underlying), any_day=True)
     if close is None:
         raise ValueError(f"no session schedule row covers {session.isoformat()}")
     return datetime.combine(session, close, IST)
@@ -240,8 +243,9 @@ def simulate_options(symbol: str, daily_bars: list[Bar], underlying_5m: list[Bar
                   and b.ts >= after]
         # T-1610 (was options.exit_days_before_expiry 7 calendar days, closed at the latest bar: at once in a live pass
         # on a current-month idea): in the expiry week (E-4 on) the idea is not carried; it exits at this F&O close
-        due = same_day_exit_due(session, date.fromisoformat(idea.contract["expiry"]))
-        close = fo_close_at(session) if due else None
+        expiry = date.fromisoformat(idea.contract["expiry"])
+        due = same_day_exit_due(session, expiry)
+        close = fo_close_at(session, expiry, idea.contract.get("underlying") or idea.symbol) if due else None
         spot = {b.ts: b for b in underlying.get(session) or []}
         for bar in series:
             if idea.status != "ACTIVE":

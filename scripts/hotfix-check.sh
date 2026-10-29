@@ -5,8 +5,9 @@
 # (scripts/hotfix_plan.py: one hotfixable service, no compose / deploy / dependency / migration / shared config or
 # shared code, every changed source file reached by a test). Then, on a git archive of the exact commit and at low CPU
 # and I/O priority (nice 15, ionice idle, HOTFIX_JOBS processes) so the live stack keeps its cores, only the changed
-# area runs: the service's selected pytest files (+ contract tests; TIMING files one per process afterwards), desk JS
-# node tests, web: the reached vitest files (all when none reaches a changed file), and the ops guards.
+# area runs: the service's selected pytest files (+ contract tests), desk JS node tests, web: the reached vitest files
+# (all when none reaches a changed file), and the ops guards, all at once in the parallel phase (T-1253, 29 Oct: the ops
+# guards ran last on their own, 24 s on every hotfix); then the TIMING files one per process, one after the other.
 # Evidence: local-data/deploy-smoke/hotfix/<UTC stamp>-<sha8>-<service>/ (plan.txt, changed.txt, gate.log) and one row
 # in local-data/deploy-smoke/hotfix/log.tsv. The full release gate still runs on the same SHA after the change freeze.
 set -u
@@ -60,9 +61,13 @@ check() {   # name, dir, command...   at low priority, output to $WORK/<name>.lo
   cat "$l" >>"$OUT/checks.log"
 }
 S="$WORK/src"
-# Python: the selected files in JOBS processes (whole files, balanced by the gate's per-file seconds: the committed seed
-# and this machine's gate cache, longest first; scripts/gate_shards.py), then the TIMING files one process each.
+# Parallel phase (as scripts/impact-gate.sh): the selected Python files in JOBS processes (whole files, balanced by the
+# gate's per-file seconds: the committed seed and this machine's gate cache, longest first; scripts/gate_shards.py), the
+# ops guards, the desk node tests and the vitest files. Then the TIMING files (T-1709), one process each and one after
+# the other, with nothing else of the lane running. --durations names each run's slowest tests in checks.log.
 GATE_CACHE="${GATE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/marketmind-gate}"
+DUR=(--durations=5 --durations-min=2)
+T_PAR=$(date +%s)
 if [ "${#PYT[@]}" -gt 0 ]; then
   printf '%s\n' "${PYT[@]}" >"$WORK/pyt.txt"
   if ! "$MIA_PY" "$S/scripts/gate_shards.py" plan --files "$WORK/pyt.txt" --shards "$JOBS" --out-prefix "$WORK/pyt.part" \
@@ -73,13 +78,12 @@ if [ "${#PYT[@]}" -gt 0 ]; then
   fi
   for ((k = 1; k <= JOBS; k++)); do
     part=(); while IFS= read -r f; do [ -n "$f" ] && part+=("$f"); done <"$WORK/pyt.part.$k"
-    [ "${#part[@]}" -gt 0 ] && check "pytest $SERVICE part $k" "$S/$RUN_DIR" "$MIA_PY" -m pytest "${part[@]}" -q -p no:cacheprovider -k "not native_windows" &
+    [ "${#part[@]}" -gt 0 ] && check "pytest $SERVICE part $k" "$S/$RUN_DIR" "$MIA_PY" -m pytest "${part[@]}" -q -p no:cacheprovider "${DUR[@]}" -k "not native_windows" &
   done
-  wait
 fi
-for f in "${PYTT[@]}"; do check "pytest $SERVICE $(basename "$f")" "$S/$RUN_DIR" "$MIA_PY" -m pytest "$f" -q -p no:cacheprovider; done
+[ "${#OPS[@]}" -gt 0 ] && check "ops guards (${#OPS[@]} files)" "$S" "$MIA_PY" -m pytest "${OPS[@]}" -q -p no:cacheprovider &
 for f in "${JSC[@]}"; do (node --check "$S/$f") >/dev/null 2>&1 && say "[PASS] node --check $f" || { say "[FAIL] node --check $f"; fail js-syntax; }; done
-[ "${#NODE[@]}" -gt 0 ] && check "desk node tests" "$S/mia" node --test "${NODE[@]#mia/}"
+[ "${#NODE[@]}" -gt 0 ] && check "desk node tests" "$S/mia" node --test "${NODE[@]#mia/}" &
 link_modules() { mkdir -p "$2"; for e in "$1"/* "$1"/.bin; do [ -e "$2/$(basename "$e")" ] || ln -sn "$e" "$2/$(basename "$e")"; done; }
 if [ "${#VIT[@]}" -gt 0 ]; then
   [ -f "$S/scripts/nm-cache.sh" ] && { . "$S/scripts/nm-cache.sh"; CLIENT_NM="$(nm_for "$S/mia/web" "$CLIENT_NM")"; }
@@ -87,9 +91,12 @@ if [ "${#VIT[@]}" -gt 0 ]; then
 fi
 # T-2123: no Playwright and no next build in the release path (the deploy builds the image before it replaces anything;
 # the nightly full suite runs the specs); VITEST ALL = no unit test reaches a changed file, so every vitest file runs
-if [ "${VIT[*]:-}" = ALL ]; then check "mia-client vitest (all files)" "$S/mia/web" timeout 600 ./node_modules/.bin/vitest run
-elif [ "${#VIT[@]}" -gt 0 ]; then check "mia-client vitest (${#VIT[@]} files)" "$S/mia/web" timeout 300 ./node_modules/.bin/vitest run "${VIT[@]}"; fi
-[ "${#OPS[@]}" -gt 0 ] && check "ops guards (${#OPS[@]} files)" "$S" "$MIA_PY" -m pytest "${OPS[@]}" -q -p no:cacheprovider
+if [ "${VIT[*]:-}" = ALL ]; then check "mia-client vitest (all files)" "$S/mia/web" timeout 600 ./node_modules/.bin/vitest run &
+elif [ "${#VIT[@]}" -gt 0 ]; then check "mia-client vitest (${#VIT[@]} files)" "$S/mia/web" timeout 300 ./node_modules/.bin/vitest run "${VIT[@]}" & fi
+wait
+T_TIM=$(date +%s)
+for f in "${PYTT[@]}"; do check "pytest $SERVICE $(basename "$f")" "$S/$RUN_DIR" "$MIA_PY" -m pytest "$f" -q -p no:cacheprovider "${DUR[@]}"; done
+say "[hotfix-check] set-up $((T_PAR - T0)) s, parallel phase $((T_TIM - T_PAR)) s, timing files (${#PYTT[@]}, one after the other) $(( $(date +%s) - T_TIM )) s"
 secs=$(( $(date +%s) - T0 ))
 failed=(); mapfile -t failed <"$FAILED"
 if [ "${#failed[@]}" = 0 ]; then

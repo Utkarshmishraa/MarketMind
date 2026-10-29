@@ -2,7 +2,8 @@
 // Read-only towards the broker: the browser only talks to MIA services through the same-origin proxy, never to Kite,
 // and nothing here places, modifies or cancels an order. Unknown values render as "—", never 0.
 import { serverBaseUrl, trackerBaseUrl } from './backend-transport';
-import { kpiMoney } from './ui-core/money.js';
+import { kpiMoney, sentenceMoney } from './ui-core/money.js';
+import { formatDate, formatNumber } from './ui-core/intl-cache.js';
 
 export const PERSONAL_LABEL = 'Personal trade';
 export const LEVELS_LABEL = 'MIA rule levels — decision support, not advice';
@@ -11,7 +12,8 @@ export const DASH = '—';
 export const isNum = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
 const num = v => (isNum(v) ? Number(v) : null);
 
-const IN = (v, digits = 2) => Number(v).toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+// T-1928: kept formatters (lib/ui-core/intl-cache.js; the same text as toLocaleString)
+export const IN = (v, digits = 2) => formatNumber(v, 'en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const sign = v => (v > 0 ? '+' : v < 0 ? '−' : '');
 
 export function fmtPrice(v) { return isNum(v) ? IN(v) : DASH; }
@@ -24,20 +26,20 @@ export function fmtPct(v) { return isNum(v) ? `${sign(Number(v))}${IN(Math.abs(N
 // T-885 (T-882 client half): there is no personal account unit. "R" is only ever a trade's OWN risk at its entry stop;
 // a multiple of it is an "R-multiple", written as a bare signed number ("+0.06") beside that label.
 export function fmtRMultiple(v) { return isNum(v) ? `${sign(Number(v))}${IN(Math.abs(Number(v)))}` : DASH; }
-export function fmtInt(v) { return isNum(v) ? Number(v).toLocaleString('en-IN') : DASH; }
+export function fmtInt(v) { return isNum(v) ? formatNumber(v, 'en-IN') : DASH; }
 export function toneOf(v) { return !isNum(v) ? undefined : Number(v) > 0 ? 'up' : Number(v) < 0 ? 'down' : undefined; }
 
 const IST = { timeZone: 'Asia/Kolkata' };
 export function fmtTime(v) {
   if (!v) return DASH;
   const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? DASH : d.toLocaleTimeString('en-IN', { ...IST, hour: '2-digit', minute: '2-digit', hour12: false });
+  return Number.isNaN(d.getTime()) ? DASH : formatDate(d, 'en-IN', { ...IST, hour: '2-digit', minute: '2-digit', hour12: false });
 }
 export function fmtDateTime(v) {
   if (!v) return DASH;
   const d = new Date(v);
   if (Number.isNaN(d.getTime())) return DASH;
-  return `${d.toLocaleDateString('en-IN', { ...IST, day: '2-digit', month: 'short' })} ${fmtTime(v)}`;
+  return `${formatDate(d, 'en-IN', { ...IST, day: '2-digit', month: 'short' })} ${fmtTime(v)}`;
 }
 export function fmtHold(minutes) {
   if (!isNum(minutes)) return DASH;
@@ -183,8 +185,9 @@ export function sortedEvents(events) {
 
 /**
  * T-2113 (owner 28 Oct: "My day net is showing wrong values"): THE day net for every screen (Dashboard "My day, net",
- * Trades "Net today", Desk Today), read from the Tracker day block `day_net` (realised + open P&L at the latest price -
- * charges paid today, today's IST session). Nothing is summed here. `age` = the KPI age props: the figure's own as-of,
+ * Trades "Net today", Desk Today), read from the Tracker day block `day_net` (DAY_NET_V2: Kite positions P&L, each leg
+ * from its own entry, minus today's charges; `m2m` = the move from the previous close, a separate figure). Nothing is
+ * summed here: `partsLine` / `m2mLine` only put the Tracker's own figures into words. `age` = the KPI age props: the figure's own as-of,
  * "closed" after the session, and `stale` = the Tracker's own verdict (KPI tiles show STALE whatever the age).
  */
 export function dayNetView(day) {
@@ -192,12 +195,20 @@ export function dayNetView(day) {
   const val = v => (isNum(v) ? Number(v) : null);
   if (!d) {
     const reason = 'this Trade Tracker build sends no day net (T-2113)';
-    return {value: null, gross: null, realised: null, unrealised: null, charges: null, chargesClosed: null, chargesOpen: null,
+    return {value: null, gross: null, closedGross: null, openGross: null, charges: null, chargesClosed: null, chargesOpen: null,
+      m2m: null, partsLine: '', m2mLine: '', version: null,
       openLegs: null, date: null, state: null, reason, stale: true, closed: false, asOf: null, label: reason, source: null, basis: null, age: {asOf: null}};
   }
   const closed = d.state === 'MARKET_CLOSED', stale = d.stale === true;
-  return {value: val(d.value), gross: val(d.gross), realised: val(d.realised), unrealised: val(d.unrealised),
-    charges: val(d.charges), chargesClosed: val(d.charges_closed), chargesOpen: val(d.charges_open),
+  // T-2113 V2 (owner 29 Oct): the headline is Kite's positions P&L (each leg from its own entry) minus today's charges;
+  // the move from the previous close (Kite's M2M view) is the Tracker's separate `m2m` figure, shown apart, never mixed
+  const m = d.m2m && typeof d.m2m === 'object' ? d.m2m : null;
+  const m2m = m ? {gross: val(m.gross), label: m.label || "today's move from the previous close", reason: m.reason || null, basis: m.basis || null} : null;
+  const gross = val(d.gross), closedGross = val(d.closed_gross), openGross = val(d.open_gross), charges = val(d.charges);
+  const partsLine = `Kite positions P&L ${sentenceMoney(gross, {sign: true})} (closed ${sentenceMoney(closedGross, {sign: true})}, open ${sentenceMoney(openGross, {sign: true})}) − charges ${sentenceMoney(charges)} paid today`;
+  const m2mLine = m2m ? `${m2m.label[0].toUpperCase()}${m2m.label.slice(1)}: ${m2m.gross === null ? `not available${m2m.reason ? ` (${m2m.reason})` : ''}` : sentenceMoney(m2m.gross, {sign: true})} before charges (not the day net)` : '';
+  return {value: val(d.value), gross, closedGross, openGross, charges, chargesClosed: val(d.charges_closed), chargesOpen: val(d.charges_open),
+    m2m, partsLine, m2mLine, version: d.version || null,
     openLegs: val(d.open_legs), date: d.date || null, state: d.state || null, label: d.label || '', reason: d.reason || null,
     source: d.source || null, basis: d.basis || null, asOf: d.as_of || null, stale, closed,
     age: {asOf: d.as_of || null, closed, stale}};
@@ -217,8 +228,8 @@ export function dayNetKpi(day, { id = 'daynet', label = 'My day, net', loading =
     reason: dn.value === null ? dn.reason || 'day net not known' : undefined,
     change: dn.closed ? dn.label : noTrades ? 'no trades today' : '', changeValue: dn.value ?? undefined, changeKind: 'money',
     staleAfterS, ...(sent ? dn.age : {}), rules: [{ op: '<', value: 0, state: 'crit' }, { op: '>', value: 0, state: 'ok' }],
-    source: `Tracker personal/positions day.day_net: ${dn.source || 'not sent'}`,
-    help: 'Your day: closed trades plus open trades at the latest price, minus the brokerage, taxes and fees paid today. Off-market: the last session\'s figure, with its date.' };
+    source: `Tracker personal/positions day.day_net: ${sent && dn.value !== null ? `${dn.partsLine}${dn.m2mLine ? `; ${dn.m2mLine}` : ''} · ` : ''}${dn.source || 'not sent'}`,
+    help: `Your day as Kite's positions P&L shows it: every trade closed today or open now, from its own entry, at the latest price, minus the brokerage, taxes and fees paid today. Off-market: the last session's figure, with its date.${dn.m2mLine ? ` ${dn.m2mLine}.` : ''}` };
 }
 
 /** T-2113 (owner request 22): the Desk's day net KPI from the /monitor read it already loads (closed_today.day is the
@@ -272,14 +283,68 @@ export async function getPersonalPositions(fetcher) {
   return { as_of: data.as_of || null, items: Array.isArray(data.items) ? data.items : [], day: data.day || null, sync: data.sync || null };
 }
 
-export async function getPersonalTrades({ from, to } = {}, fetcher) {
+// T-2241: the last ETag + body of each conditional read (memory only, this tab), sent back as If-None-Match; a 304 is
+// that body again, so an unchanged closed-trades list re-read every 30 s in session costs no body.
+const VALIDATORS = new Map();
+const VALIDATORS_MAX = 32;
+export function clearTradeValidators() { VALIDATORS.clear(); }
+
+async function conditionalCall(fetcher, url, service) {
+  const memo = VALIDATORS.get(url);
+  let res;
+  try { res = await (fetcher || globalThis.fetch)(url, { cache: 'no-store', headers: memo ? { 'If-None-Match': memo.etag } : {} }); }
+  catch { throw new Error(`${service} unreachable`); }
+  if (res.status === 304 && memo) return memo.data;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error(problem(data, res.status, service)); e.status = res.status; throw e; }
+  const etag = res.headers?.get?.('ETag');
+  if (etag) {
+    VALIDATORS.delete(url);
+    VALIDATORS.set(url, { etag, data: data || {} });
+    while (VALIDATORS.size > VALIDATORS_MAX) VALIDATORS.delete(VALIDATORS.keys().next().value);
+  }
+  return data || {};
+}
+
+/** T-2241: a list leg's review checks carry id + status; their label is sent once per check (`check_labels`). */
+function withCheckLabels(items, labels) {
+  if (!labels || typeof labels !== 'object') return items;
+  return items.map(t => (Array.isArray(t?.review?.checks)
+    ? { ...t, review: { ...t.review, checks: t.review.checks.map(c => (c && c.label == null && labels[c.id] != null ? { ...c, label: labels[c.id] } : c)) } }
+    : t));
+}
+
+/** Closed legs of the range. `view: 'list'` (T-2241, the Trades page) = each leg's list facts (`view: 'list'` on the leg);
+ * its whole file (execution, fills, full review, levels, charges) is getPersonalTrade(id). */
+export async function getPersonalTrades({ from, to, view } = {}, fetcher) {
   const q = new URLSearchParams();
   if (from) q.set('from', from);
   if (to) q.set('to', to);
-  const data = await call(fetcher, `${trackerBaseUrl()}/api/tracker/personal/trades${q.toString() ? `?${q}` : ''}`, undefined, 'Trade Tracker');
+  if (view === 'list') q.set('view', 'list');
+  const url = `${trackerBaseUrl()}/api/tracker/personal/trades${q.toString() ? `?${q}` : ''}`;
+  const data = view === 'list' ? await conditionalCall(fetcher, url, 'Trade Tracker') : await call(fetcher, url, undefined, 'Trade Tracker');
   // T-977: execution_summary = how often exits waited, by contract liquidity, over this range (Tracker, facts only)
-  return { items: Array.isArray(data.items) ? data.items : [], totals: data.totals || null,
+  return { items: withCheckLabels(Array.isArray(data.items) ? data.items : [], data.check_labels), totals: data.totals || null,
     executionSummary: data.execution_summary || null };
+}
+
+/** T-2241: one closed leg's whole file from the Tracker (the same leg the full closed-trades read sends). */
+export async function getPersonalTrade(id, fetcher) {
+  const data = await conditionalCall(fetcher, `${trackerBaseUrl()}/api/tracker/personal/trades/${encodeURIComponent(id)}`, 'Trade Tracker');
+  return data?.item || null;
+}
+
+/** T-2241: the list body with the selected leg's whole file over its list facts (the detail's `rev` must match the
+ * row's: an older file is not shown over a newer row). */
+export function withTradeDetail(trades, detail) {
+  if (!trades || !detail?.id || !Array.isArray(trades.items)) return trades;
+  let hit = false;
+  const items = trades.items.map(t => {
+    if (t?.id !== detail.id || (t.rev && detail.rev && t.rev !== detail.rev)) return t;
+    hit = true;
+    return { ...t, ...detail, view: 'full' };
+  });
+  return hit ? { ...trades, items } : trades;
 }
 
 export async function syncPersonal(fetcher) {

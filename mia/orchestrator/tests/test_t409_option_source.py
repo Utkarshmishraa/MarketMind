@@ -19,7 +19,7 @@ from orchestrator.direction import DirectionBias
 from orchestrator.forecast import ForecastEngine
 from orchestrator.instruments import IST, insight_contract_fetch
 from orchestrator.levels import LevelTracker
-from orchestrator.providers import INSIGHT_DATA_DEFAULT, ProviderManager, insight_data_base
+from orchestrator.market_client import INSIGHT_DATA_DEFAULT, MarketClient, insight_data_base
 from orchestrator.risk import RiskEngine
 from orchestrator.storage import Repository
 from orchestrator.tests.test_contract_facts_refresh import _fresh_nifty_store
@@ -67,7 +67,7 @@ def _run(tmp_path, monkeypatch, settings):
 
     async def go():
         client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-        manager = ProviderManager(settings, repo, client)
+        manager = MarketClient(settings, client)
         with patch("orchestrator.candles.fetch_zerodha_candles", AsyncMock(return_value=candles)), \
              patch("orchestrator.pipeline.fetch_zerodha_batch_quotes", AsyncMock(return_value=[])):
             try:

@@ -71,21 +71,26 @@ describe('the chart route always renders the current chart v2', () => {
   });
 });
 
-// T-1510: the rail is the indices, then the Desk's lanes (t1510-desk-list.test.js proves they are the Desk's)
-describe('the rail: indices first, then the Desk list', () => {
-  it('renders an open Indices section with Fin NIFTY and Midcap NIFTY, then the given Desk lanes; opens on your newest open trade', () => {
+// T-1510: the rail is the Desk's lanes and the indices (t1510-desk-list.test.js proves they are the Desk's); T-2196 (owner
+// 29 Oct: "My trades comes at the bottom — it should be on top"): My trades leads, above the indices and the search
+describe('the rail: My trades first, then the indices, then the rest of the Desk list', () => {
+  it('renders My trades on top, an open Indices section with Fin NIFTY and Midcap NIFTY, then the other Desk lanes; opens on your newest open trade', () => {
     const desk = [{ id: 'desk-active', lane: 'active', title: 'My trades', open: true, items: [{ key: 'trade:P1', kind: 'trade', id: 'P1', label: 'NIFTY 13th w OCT 25200 CE' }] },
       { id: 'desk-done', lane: 'done', title: 'Done today', open: false, empty: 'No idea has ended today.', items: [] }];
     const secs = railModel({ desk });
-    expect(secs.map(s => s.id)).toEqual(['indices', 'desk-active', 'desk-done']);
-    expect(secs[0].items.map(i => i.symbol)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY']);
+    expect(secs.map(s => s.id)).toEqual(['desk-active', 'indices', 'desk-done']);   // old code: indices, desk-active, ...
+    expect(secs[1].items.map(i => i.symbol)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY']);
     const view = resolveView({ kind: 'trade', id: 'P1' }, [OPT]);
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
     const markup = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { sections: secs })} />);
     expect(markup).toMatch(/<details[^>]*data-rail="indices"[^>]*open=""/);
     expect(markup).toMatch(/<details[^>]*data-rail="desk-active"[^>]*open=""/);
     expect(markup).not.toMatch(/<details[^>]*data-rail="desk-done"[^>]*open=""/);   // a footer lane starts folded, as on the Desk
-    expect(text(markup)).toMatch(/Fin NIFTY.*Midcap NIFTY.*My trades.*NIFTY 13th w OCT 25200 CE.*Done today.*No idea has ended today/);
+    expect(text(markup)).toMatch(/My trades.*NIFTY 13th w OCT 25200 CE.*Fin NIFTY.*Midcap NIFTY.*Search stocks.*Done today.*No idea has ended today/);
+    // until the Desk list answers, the top lane says it is reading (never "No open trades.")
+    const reading = text(renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { sections: railModel({ desk: [{ ...desk[0], items: [] }, desk[1]] }), listLoading: true })} />));
+    expect(reading).toMatch(/My trades.*Reading your trades….*Indices.*Search stocks.*Loading the Desk list…/);
+    expect(reading).not.toMatch(/Done today/);
     expect(defaultSelection([CLOSED_EQ, OPT, { ...OPT, id: 'P2', opened_at: iso('10:00:00') }])).toEqual({ kind: 'trade', id: 'P1' });
     expect(defaultSelection([CLOSED_EQ])).toEqual({ kind: 'index', symbol: 'NIFTY' });
   });

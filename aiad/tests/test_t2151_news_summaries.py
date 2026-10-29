@@ -43,14 +43,14 @@ def test_a_run_summarises_only_unsummarised_stories_labelled_with_provider_and_m
 
     def runner(prompt):
         prompts.append(prompt)
-        return "qwen3:8b", "A short summary.", None
+        return "qwen3:8b", "A brief summary.", None
     out = summaries.run_once(conn, runner, now=NOW)
     assert out["status"] == "OK" and out["pending"] == 2 and out["summarised"] == 2
     assert len(prompts) == 2 and not any("story number 1 " in p.lower() for p in prompts)
     assert all("Source text of story" in p for p in prompts)       # grounded in the story's own text
     assert summaries.run_once(conn, runner, now=NOW)["pending"] == 0   # a second run finds nothing new
     got = store.get(conn, keys[1])["ai_summary"]
-    assert got == {"text": "A short summary.", "provider": "local", "model": "qwen3:8b", "created_at": NOW.isoformat()}
+    assert got == {"text": "A brief summary.", "provider": "local", "model": "qwen3:8b", "created_at": NOW.isoformat()}
     assert store.get(conn, keys[0])["ai_summary"]["text"] == "Already summarised."
 
 

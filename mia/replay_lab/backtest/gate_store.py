@@ -55,8 +55,10 @@ IMPLEMENTATION_FILES = (
     "market_contracts/event_kinds.py",   # T-1530: the one stop-hit kind set (evidence, lifecycle readers)
     "market_contracts/indicators.py", "market_contracts/kite_names.py", "market_contracts/session_date.py",
     "market_contracts/strikes.py", "market_rates.py",
+    "market_contracts/broker_mis.py",   # T-2235: cash_short reads the MIS square-off times through it (T-1642)
     "market_schedule.py", "option_charges.py", "orchestrator/ideas/cash_short.py", "orchestrator/ideas/equity.py",
     "orchestrator/ideas/evidence.py", "orchestrator/ideas/lifecycle.py", "orchestrator/ideas/messages.py",
+    "orchestrator/ideas/loss_filters.py",   # T-1006: the staged loss filters (simulate_staged, live and backtest)
     "orchestrator/ideas/options.py", "orchestrator/ideas/params.py", "orchestrator/ideas/rvol.py",
     "orchestrator/ideas/series.py", "orchestrator/ideas/simulate.py", "orchestrator/ideas/staged.py",
     "orchestrator/clock.py",   # T-2164: ideas/series.py reads clock.IST (the backtest's session times)
@@ -191,7 +193,8 @@ def _verdict_inputs(block):
     if not isinstance(block, dict):
         return block
     out = {k: v for k, v in block.items() if k not in ROUTING_ONLY_KEYS}
-    if out.get("mode") in ("enforce", "enforce_negative"):   # T-1357: enforce_negative is routing policy too
+    # T-1357: enforce_negative is routing policy too; T-2261: so is advisory (it changes no cell and no verdict)
+    if out.get("mode") in ("advisory", "enforce", "enforce_negative"):
         out["mode"] = "shadow"
     if "allow_override" in out:
         out["allow_override"] = False

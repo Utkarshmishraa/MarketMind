@@ -23,9 +23,9 @@ entry:
   # 14:45 was a personal rule. An option idea's levels are built from the underlying's spot, which is frozen from the
   # index / CAS-stock continuous close until the official close (NSE/CMTR/73362 s.6.5; config/session_schedule.yaml), so
   # the last new entry is that sourced boundary, resolved per day (15:15 since 3 Aug 2026; 15:30 before).
-  # T-1546 (dated note, no value change): SEBI circular 15 Oct 2026 (CAS review, effective 7 Dec 2026,
-  # https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf, retrieved 2026-10-23) moves the CAS start
-  # and so INDEX.close to 15:30 from 7 Dec 2026; this anchor follows once that schedule era is added.
+  # T-1546 (29 Oct 2026): SEBI circular 15 Oct 2026 (CAS review, para 4.2.1, effective 7 Dec 2026,
+  # https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf, retrieved 2026-10-29) moves the CAS start
+  # and so INDEX.close to 15:30 from 7 Dec 2026: schedule era NSE-CAS-2026-12; this anchor follows it with no change here.
   last_new_entry_time_ist: "INDEX.close"
 
 option_quality:
@@ -116,16 +116,23 @@ backtest_gate:
   #          that idea are held too. Unknown expectancy (UNPROVEN or REGIME_INELIGIBLE without a figure, no cell, a
   #          stale cache), zero and positive cells keep the shadow routing (pending, sound); the index plan and the
   #          release gates are as in shadow and historical_expectancy stays a non-blocking check.
+  # advisory: T-2261: the verdict is computed, stored and shown on every card exactly as in shadow; nothing is ever
+  #          HELD_BACKTEST, and the Desk's Ready-to-take rule (orchestrator/ideas/desk_action.py) shows it as an
+  #          advisory line instead of blocking on it. Every other check (risk gate, liquidity, entry triggered, entry
+  #          window, loss filters, honest data) still gates Ready.
   # mode, allow_override and index_plan are routing policy: they are not part of the gate config_version, so
-  # changing them does not invalidate the cache (gate_store._verdict_inputs hashes enforce / enforce_negative as
-  # shadow and allow_override as false).
+  # changing them does not invalidate the cache (gate_store._verdict_inputs hashes advisory / enforce /
+  # enforce_negative as shadow and allow_override as false).
   # T-775 (owner, 15 Oct 2026): shadow, as before 13 Oct (fb9f4599 switched to enforce without a recorded owner
   # approval). Verdicts stay visible on every card; enforcing again needs the owner's approval.
   # T-1357 (owner, 22 Oct 2026 ~15:00, docs/DECISIONS.md): "Yes: families whose backtest expectancy after costs is
   # negative are held from sound and To decide, shown in a visible 'Held by backtest' section with the numbers;
   # everything else unchanged. Keep improving those families with replay-tested fixes." Replaces T-775's shadow for
   # the negative families only.
-  mode: enforce_negative
+  # T-2261 (owner, 29 Oct 2026 ~16:30 IST, docs/DECISIONS.md D-011): "flip the switch today", ALL FAMILIES: the
+  # backtest is advisory for every family. Supersedes T-1357 / T-1358 / T-2077 holding and the 28 Oct UI-rethink rule
+  # A1 "backtest not negative" for Ready to take. Cards held before the switch keep their stored status (history).
+  mode: advisory
   applies_to: [OPTION, EQUITY, INDEX_PLAN]   # INDEX_PLAN (NIFTY 09:30 levels): see index_plan
   allow_override: true                       # D3: holding modes only; true = a HELD_BACKTEST idea may be approved
   #                                            with a written reason (idea_gate.min_override_chars), else 409.

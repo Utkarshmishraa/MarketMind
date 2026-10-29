@@ -58,7 +58,7 @@ def _recorder(monkeypatch, fail=False):
     from insight_data.kite import KiteError
 
     class Data:
-        async def option_chain(self, symbol):
+        async def option_chain(self, symbol, expiry=None, recorded=False):   # T-1954: the Recorder reads recorded=True
             if fail:
                 raise KiteError("SIMULATED outage")
             return {"symbol": symbol}

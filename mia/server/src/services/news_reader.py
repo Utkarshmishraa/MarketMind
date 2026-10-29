@@ -72,6 +72,14 @@ def ai_preview(summary: dict | None, counted: list[str]) -> dict:
     takeaways = [f"We checked {len(counted)} sources for this story: {', '.join(counted)}.",
                  "Informational coverage; possible India effects require confirmation from market data."]
     text = str((summary or {}).get("text") or "").strip()
+    # T-2227: a summary is shown only when AIAD's one trade-words guard has checked it (``withheld`` False); a withheld one
+    # says so, and one from an AIAD without the guard (no ``withheld`` field) is not shown at all (AI never suggests trades)
+    if text and (summary or {}).get("withheld") is True:
+        return {"model": str(summary.get("model") or "unknown"), "runId": "", "keyTakeaways": takeaways,
+                "status": "WITHHELD", "provider": str(summary.get("provider") or "unknown"),
+                "summary": "Summary withheld: it used trade words.", "summarisedAt": summary.get("created_at")}
+    if text and (summary or {}).get("withheld") is not False:
+        text = ""
     if not text:
         return {"model": "NOT_RUN", "runId": "", "keyTakeaways": takeaways, "status": "NOT_SUMMARISED_YET",
                 "provider": None, "summary": None, "summarisedAt": None}

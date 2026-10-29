@@ -78,6 +78,9 @@ class DecisionContext(BaseModel):
     direction: dict[str, Any] | None = None
 
 
+MAX_DRIVERS = 6
+
+
 class Driver(BaseModel):
     model_config = ConfigDict(extra="forbid")
     statement: str = Field(min_length=1, max_length=300)
@@ -88,7 +91,7 @@ class ExplainOutput(BaseModel):
     """Strict output. There is deliberately no field for an action, price target, stop or size."""
     model_config = ConfigDict(extra="forbid")
     summary: str = Field(min_length=1, max_length=600)
-    drivers: list[Driver] = Field(min_length=1, max_length=6)
+    drivers: list[Driver] = Field(min_length=1, max_length=MAX_DRIVERS)
     contradictions: list[str] = Field(default_factory=list, max_length=5)
     risk_flags: list[str] = Field(default_factory=list, max_length=5)
     missing_information: list[str] = Field(default_factory=list, max_length=5)
@@ -209,7 +212,7 @@ def build_evidence(
         "observations": observations,
         "conflicts": compact(ctx.conflicts, max_list=4),
         "reasons": [compact(r) for r in ctx.reasons[:12]],
-        "setup": compact(ctx.setup),
+        "setup": _neutral_side(compact(ctx.setup)),
         "risk": compact(ctx.risk),
         "regime": compact(ctx.regime),
         "direction": compact(ctx.direction),
@@ -219,19 +222,80 @@ def build_evidence(
     return {k: v for k, v in evidence.items() if v not in (None, [], {})}, quality
 
 
+# T-2177 (live 22-28 Oct, MIA's ai_validations): 17 of 27 failed explanations were withheld by the output guard
+# because the model repeated the evidence's own setup.side "BUY" ("the setup is an option BUY ..."): every option-buy
+# idea carries it, so three bounded attempts kept failing. The side is shown in words the guard accepts; the guard
+# itself is unchanged. Segment-generic: an option is held or written, any other kind is long-side or bearish-side.
+_SIDE_WORDS = {("OPTION", "BUY"): "long (option held, premium paid)",
+               ("OPTION", "SELL"): "written (option sold to open, premium received)",
+               ("", "BUY"): "long-side", ("", "SELL"): "bearish-side"}
+
+
+_OPTION_SYMBOL = re.compile(r"\d(?:CE|PE)$")
+
+
+def _is_option(item: dict[str, Any]) -> bool:
+    """An option position, read from its kind, its option type (CE / PE) or its contract's tradingsymbol."""
+    contract = item.get("contract") if isinstance(item.get("contract"), dict) else {}
+    symbol = str(contract.get("tradingsymbol") or item.get("tradingsymbol") or "").upper()
+    return (str(item.get("kind") or "").upper() == "OPTION"
+            or str(item.get("option_type") or contract.get("option_type") or "").upper() in ("CE", "PE")
+            or bool(_OPTION_SYMBOL.search(symbol)))
+
+
+def _neutral_side(setup: Any) -> Any:
+    """One item (a setup, an idea, a trade) with its BUY / SELL side shown in words; any other side is unchanged."""
+    if not isinstance(setup, dict) or not isinstance(setup.get("side"), str):
+        return setup
+    side = setup["side"].strip().upper()
+    word = _SIDE_WORDS.get(("OPTION" if _is_option(setup) else "", side))
+    return {**setup, "side": word} if word else setup
+
+
+def neutral_sides(value: Any) -> Any:
+    """T-2179: the same side words for every item of a nested evidence payload (the Desk's ideas, decisions' trade
+    setups, the row in focus, the user's own trades). Live 22-29 Oct: Desk answers were withheld for repeating an
+    idea's side "BUY". Returns a copy; the caller's object is never changed."""
+    if isinstance(value, dict):
+        return _neutral_side({k: neutral_sides(v) for k, v in value.items()})
+    if isinstance(value, list):
+        return [neutral_sides(v) for v in value]
+    return value
+
+
+def word_rule(side_field: str | None = None) -> str:
+    """The one prompt line that keeps the model clear of the output guard's instruction words (T-2177, T-2179).
+    T-2227: a text with no side field (a news summary) gets the same rule without the side clause."""
+    side = f": describe a side with the words in {side_field}, and" if side_field else "; for market activity"
+    return (f"Do not use the words buy, sell or short{side} say buyers, sellers, buying or selling pressure"
+            + (" for market activity." if side_field else "."))
+
+
+# T-2177: the old fixed example "setup.state" was copied by the model when the setup had no state (6 of 27 failures
+# "these evidence paths do not exist"); the examples are now paths that exist in this evidence.
+_EXAMPLE_PATHS = ("setup.state", "setup.kind", "reasons[0]", "observations[0].price", "risk.status", "decision")
+
+
+def _example_paths(evidence: dict[str, Any]) -> list[str]:
+    return [p for p in _EXAMPLE_PATHS if resolve(evidence, p)][:2] or ["decision"]
+
+
 def build_prompt(evidence: dict[str, Any]) -> str:
     shown = json.dumps(evidence, separators=(",", ":"), default=str)
+    examples = " or ".join(_example_paths(evidence))
     return (
         "You explain a market decision using structured evidence produced by deterministic software. "
         "The software already decided; you only describe what its evidence shows.\n\n"
-        f"Evidence (JSON). Cite fields by their path, for example setup.state or observations[0].price:\n{shown}\n\n"
+        f"Evidence (JSON). Cite fields by their path, for example {examples}:\n{shown}\n\n"
         "Reply with ONE JSON object only, in this shape:\n"
         '{"summary": "<2-3 sentences>", "drivers": [{"statement": "<one fact>", "evidence": ["<path>"]}], '
         '"contradictions": ["<text>"], "risk_flags": ["<text>"], "missing_information": ["<text>"], '
         '"uncertainty": "<one sentence>"}\n\n'
         "Rules:\n"
         "- Use only facts and numbers that appear in the evidence. Never compute or invent a number.\n"
-        "- Every driver must cite at least one evidence path that exists.\n"
+        f"- Give 1 to {MAX_DRIVERS} drivers. Every driver must cite at least one evidence path that exists in the "
+        "evidence above; never cite a path that is not there.\n"
+        f"- {word_rule('setup.side')}\n"
         "- Explain why the software issued this decision using only the reasons, setup, risk, regime and "
         "direction fields; those are the software's own basis.\n"
         "- data_quality was judged separately, now, by the analysis service. It says how old or reliable "

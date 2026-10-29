@@ -30,26 +30,35 @@ import styles from './PairedChart.module.css';
 
 const ROLE_WORD = {underlying: 'underlying', option: 'option', future: 'future', single: ''};
 
-/** The pane's own candle history: the toolbar's range and timeframe, back to `historyStart` when the other pane has more. */
-function usePaneHistory({identity, range, timeframe, historyStart, enabled}) {
+/** The pane's own candle history: the toolbar's range and timeframe, back to `historyStart` when the other pane has more.
+ *  T-1405 (live 29 Oct: Charts read the underlying's candles/history twice with the identical URL ~600 ms apart on load):
+ *  `historyStart` (the main chart's first bar) arrives after this pane's first read and was part of the one read's key,
+ *  so its arrival re-read the same range before reading the older page. The range read and the older page are two
+ *  reads now: the range read never depends on `historyStart`; the older page is read once per (first bar, start). */
+export function usePaneHistory({identity, range, timeframe, historyStart, enabled}) {
   const {symbol, exchange} = identity || {};
   const dataKey = `${symbol}|${exchange || ''}|${range}|${timeframe}`;
   // T-1510 (live f314c097: the NIFTY pane said "timed out", its read answered 503): a failed read is retried twice with
   // the Charts back-off (5 s, 10 s) before the pane says so, and the pane offers Retry; the last good candles stay drawn.
-  const q = useQuery({...liveQueryOptions({key: ['paired-pane-history', symbol, exchange, range, timeframe, historyStart], enabled: Boolean(enabled && symbol),
+  const q = useQuery({...liveQueryOptions({key: ['paired-pane-history', symbol, exchange, range, timeframe], enabled: Boolean(enabled && symbol),
     intervalMs: 60_000, market: true, queryFn: async ({signal}) => {
       const body = await getJson(`${serverBaseUrl()}/zerodha/candles/history?${historyRequest(identity, {timeframe, range})}`, signal, HISTORY_TIMEOUT_MS);
-      let candles = cleanHistory(body);
-      if (Number.isFinite(historyStart) && candles.length && historyStart < candles[0].time) {
-        const older = await getJson(`${serverBaseUrl()}/zerodha/candles/history?${historyRequest(identity, {timeframe, range: 'MAX',
-          before: candles[0].time, days: Math.max(1, Math.ceil((candles[0].time - historyStart) / 86400))})}`, signal, HISTORY_TIMEOUT_MS);
-        candles = mergeCandles(cleanHistory(older), candles);
-      }
-      return {key: dataKey, candles, levels: body?.levels || null, index: Boolean(body?.is_index), error: body?.error || '',
+      return {key: dataKey, candles: cleanHistory(body), levels: body?.levels || null, index: Boolean(body?.is_index), error: body?.error || '',
         source: body?.source || body?.provider || 'source unavailable'};
     }}), retry: 2, retryDelay: n => historyRetryDelay(n)});
+  const base = q.data && q.data.key === dataKey ? q.data : null;
+  const rangeStart = base?.candles[0]?.time;
+  const olderNeeded = Boolean(enabled && symbol && Number.isFinite(historyStart) && Number.isFinite(rangeStart) && historyStart < rangeStart);
+  // closed history before the range: read once for this first bar and start (the range read above polls the forming end)
+  const older = useQuery({queryKey: ['paired-pane-older', symbol, exchange, timeframe, rangeStart, historyStart], enabled: olderNeeded,
+    staleTime: Infinity, retry: 2, retryDelay: n => historyRetryDelay(n), refetchOnWindowFocus: false,
+    queryFn: async ({signal}) => cleanHistory(await getJson(`${serverBaseUrl()}/zerodha/candles/history?${historyRequest(identity, {timeframe, range: 'MAX',
+      before: rangeStart, days: Math.max(1, Math.ceil((rangeStart - historyStart) / 86400))})}`, signal, HISTORY_TIMEOUT_MS))});
+  const olderCandles = olderNeeded ? older.data : null;
+  // the older page joins the range's candles (an older page that failed leaves the range drawn, as the main chart does)
+  const merged = useMemo(() => (base && olderCandles?.length ? {...base, candles: mergeCandles(olderCandles, base.candles)} : base), [base, olderCandles]);
   const error = q.error ? q.error.message || 'unavailable' : '';
-  const data = q.data && q.data.key === dataKey ? q.data : null;
+  const data = merged;
   return {data, loading: !data && !error, error: data ? data.error : error, refreshError: data ? error : '',
     retrying: q.isFetching && q.failureCount > 0, refetch: () => q.refetch()};
 }

@@ -10,6 +10,7 @@
   const {carryWords} = require('../carry-words.js');
   const {stopInForce} = require('../stop-in-force.js');   // T-2050: the one stop of an open leg (Tracker in_force)   // T-2100: a carried option's expiry, holding cost and gap note
   const {rText} = require('../r-format.js');   // T-2155: the one R text (a trade's own R)
+  const {plainText: plainWords} = require('../ui-core/plain-words.js');   // T-2229: a server reason in words (no build hashes)
   const {num, money, price, signedMoney, words, hhmm, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-802: the desk model's dates follow its own clock (opts.now), so a fixed clock in a test or replay never shows a
@@ -50,12 +51,21 @@
   // T-2111: the server's verdict on a queue row (desk_action.py): {action: 'TAKE' | 'WATCH', reason, why, risk, readySince,
   // paper}. A row without one (an older server) is Watch only: fails closed, never Ready to take.
   const NO_VERDICT = 'no take-or-watch verdict from the server on this card';
+  // T-2261 (owner 29 Oct 2026: the backtest gate is advisory for every family): the server's backtest_advisory line
+  // {text, tone}: "Backtest: loses ₹186 / lot after costs (…) — advisory, not a block" in amber (tone warn), a positive
+  // expectancy in green (tone good). Shown, never a reason to keep a card out of Ready to take (the server decides that).
+  function backtestAdvisory(s) {
+    const a = s && s.backtest_advisory;
+    if (!a || typeof a !== 'object' || typeof a.text !== 'string' || !a.text) return null;
+    return {text: plainWords(a.text), tone: a.tone === 'good' ? 'ok' : 'act'};
+  }
   function deskVerdict(item) {
     const s = item && typeof item === 'object' ? item : {};
     const take = s.desk_action === 'TAKE';
-    return {action: take ? 'TAKE' : 'WATCH', reason: take ? '' : String(s.watch_reason || NO_VERDICT),
+    return {action: take ? 'TAKE' : 'WATCH', reason: take ? '' : plainWords(String(s.watch_reason || NO_VERDICT)),
       why: take ? String(s.why_take || '') : '', risk: take && s.risk_1_lot && typeof s.risk_1_lot.text === 'string' ? s.risk_1_lot.text : '',
-      readySince: take && s.ready_since ? String(s.ready_since) : null, paper: !take && typeof s.paper === 'string' ? s.paper : ''};
+      readySince: take && s.ready_since ? String(s.ready_since) : null, paper: !take && typeof s.paper === 'string' ? s.paper : '',
+      backtest: backtestAdvisory(s)};
   }
   const WATCH_ONLY = 'Watch only — do not trade';
   // T-2152: the one take-or-watch wording of a card, for the Desk card and the Charts rail alike: a Ready to take card says
@@ -379,12 +389,6 @@
       noStop: !levels.unavailable && !num(stopNow), levelsUnavailable: levels.unavailable, carry: carryWords(r.time_facts)});
   }
   const MONITORING = 'MONITORING';   // T-1184: the chip of an approved idea (spec 7.3)
-  // T-1184 (owner 24 Oct, spec 7.1): an alert about the owner's own position: a PERSONAL_TRADE event, one naming a
-  // Tracker position id, or an idea alert the feed stamped held_link_id (the owner had entered that idea at the event
-  // time, alert_budget.mark_held_ideas). Category TRADE alone is not enough: it also carries the Orchestrator's own
-  // decision deliveries (orchestrator/api.py deliver_outbox) and approved-idea monitoring events, which are MIA's ideas,
-  // not the owner's trades (batch 2 review #7). Personal Trades lists these (components/personal/trade-alerts.js).
-  const isPersonalAlert = g => { const a = (g && g.latest) || {}; return String(a.category || '').toUpperCase() === 'PERSONAL_TRADE' || Boolean(a.position_id) || Boolean(a.held_link_id); };
   function waitingRow(w, ideasById) {
     const idea = (ideasById && ideasById.get(w.idea_id)) || w.idea || {};
     // T-2009: an approved stock idea is a Stock row (the default segment is FNO)
@@ -455,7 +459,7 @@
     const ex = pick(g.expectancy, h.expectancy_after_costs, cell.expectancy);
     const st = pick(g.stressed_expectancy, h.stressed, cell.stressed_expectancy);
     const asOf = g.as_of || h.as_of || cell.to_session || null;
-    if (n === null && !num(t1) && !num(ex)) return `${fam || 'family not stated'} · backtest numbers not in this answer (${h.reason || h.code || p.backtest_gate?.code || 'no reason recorded'})`;
+    if (n === null && !num(t1) && !num(ex)) return `${fam || 'family not stated'} · backtest numbers not in this answer (${plainWords(String(h.reason || h.code || p.backtest_gate?.code || 'no reason recorded'))})`;
     return `${fam || 'family not stated'} · n ${n ?? '—'} · T1 ${pctOf(t1)} vs break-even ${pctOf(be)} · expectancy ${rupeesLot(ex)}/lot after costs (stressed ${rupeesLot(st)}) · as of ${asOf ? String(asOf).slice(0, 10) : '—'}${holdScope(g)}`;
   }
   // T-1478 (one number for one fact): the held card's figures are the verdict's DECIDING cell (this symbol, or the
@@ -1307,6 +1311,6 @@
     ideaStage, endedCounts, closedRows, orderLane, OPTION_SYM, FUTURE_SYM, sellMarked, ideaSideOf,
     INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, VERDICT_WORDS,
     familyEvidence, joinBacktestFamilies, joinSharedFacts, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,
-    LEVELS_UNAVAILABLE, MONITORING, isPersonalAlert, productTag, HHMM_RE, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow, ideaTimeLabel});
+    LEVELS_UNAVAILABLE, MONITORING, productTag, HHMM_RE, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow, ideaTimeLabel});
   module.exports = api;
 })();

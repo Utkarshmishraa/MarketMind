@@ -38,6 +38,13 @@ export const dayLabel = iso => (iso ? `${DAY_NAMES[weekdayOf(iso)]} ${String(Num
 /** The served special session on `iso` (its own era, e.g. Muhurat Sun 8 Nov 2026), or null: the server reader's answer. */
 export const specialSession = (schedule, iso) => schedule?.session_days?.special?.[iso] || null;
 
+/** T-2180: the server's cited special-session Zerodha MIS answer (config/context facts.misToday, the one reader
+ *  market_contracts/broker_mis.py) for ``iso``, else null (fail closed: no citation, another day or not special). */
+export function misOfDay(config, iso) {
+  const m = config?.facts?.misToday;
+  return m && m.day === iso && m.special === true && Array.isArray(m.evidence) && m.evidence.length ? m : null;
+}
+
 /** The era whose windows apply on `iso`: a served special session's own era, else the effective-dated era. */
 export function eraFor(schedule, iso) {
   const special = specialSession(schedule, iso);

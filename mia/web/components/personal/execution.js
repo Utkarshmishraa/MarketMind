@@ -2,15 +2,17 @@
 // read-only, and the Orchestrator's recorded quote tape at placement). Pure view model: plain facts and the Tracker's
 // lesson line, never advice; nothing here places, modifies or cancels an order.
 
+import {formatDate, formatNumber} from '@/lib/ui-core/intl-cache.js';
+
 const DASH = '—';
 const num = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
-const rs = v => (num(v) ? `₹${Number(v).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : DASH);
+const rs = v => (num(v) ? `₹${formatNumber(v, 'en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : DASH);
 
 export function istHMS(iso) {
   if (!iso) return DASH;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return DASH;
-  return d.toLocaleTimeString('en-GB', {timeZone: 'Asia/Kolkata', hour12: false});
+  return formatDate(d, 'en-GB', {timeZone: 'Asia/Kolkata', hour12: false, hour: 'numeric', minute: 'numeric', second: 'numeric'});
 }
 
 export function fmtWait(seconds) {

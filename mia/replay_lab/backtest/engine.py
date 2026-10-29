@@ -46,6 +46,7 @@ from market_contracts.indicators import ema
 from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.simulate import fo_close_at, simulate_equity
 from orchestrator.ideas.rvol import profile_for
+from orchestrator.ideas import loss_filters
 from orchestrator.ideas.staged import simulate_staged
 from replay_lab.backtest import MODELLED, REAL_OPTION, data_root, load_config
 from replay_lab.backtest.data import (INTERVAL_MINUTES, Cache, by_session, intraday_bars, liquidity_universe,
@@ -116,9 +117,9 @@ def previous_trading_day(day: date, holidays: dict | None = None) -> date:
     exchange holiday moves to the previous trading day (NSE equity derivatives contract specifications, 'Expiry Day' row,
     and NSE/FAOP/68747 of 25 Jun 2025; verified 7 Oct 2026. SEBI CIR/2025/76 only limits expiries to Tue/Thu). ``holidays`` maps year -> ISO dates for VERIFIED years only (default: config/market_calendar.json via
     market_schedule); a day in a year without a verified list is only moved off weekends (documented approximation).
-    A served special session (Muhurat Sun 8 Nov 2026) is a trading day (T-1641, market_schedule.previous_session)."""
+    A special session (Muhurat Sun 8 Nov 2026) is never an expiry day (T-1652, market_schedule.expiry_day, NSE evidence there)."""
     import market_schedule
-    return market_schedule.previous_session(day, holidays, inclusive=True)   # T-1641: the one session walk
+    return market_schedule.expiry_day(day, holidays)   # T-1652: the one expiry-day walk
 
 
 def modelled_expiries(underlying: str, session: date, model: dict, months: int = 3,
@@ -251,7 +252,7 @@ def expiry_week_cut(bars: list[Bar], contract: Contract, session: date, minutes:
     F&O close and its horizon is that one session. Otherwise the bars and horizon are unchanged ({} = keep the caller's horizon)."""
     if not same_day_exit_due(session, contract.expiry):
         return bars, {}
-    close = fo_close_at(session)
+    close = fo_close_at(session, contract.expiry, contract.underlying)
     step = timedelta(minutes=minutes)
     return [b for b in bars if b.session == session and b.ts + step <= close], _horizon_fields([session], 1)
 
@@ -285,6 +286,23 @@ class Context:
         self.members_memo: dict = {}   # T-971: point-in-time universe per session cutoff (shared by every stock)
 
 
+def market_bars(ctx, interval: str, session: date) -> list[Bar] | None:
+    """T-1006: the market index's bars (staged.loss_filters.market_agrees.index_underlying, NIFTY) of ``session`` at
+    ``interval`` ("5minute" | "minute"), presented like the underlying's (``as_last_minute``), memoised on ``ctx``.
+    None when the market filter is off or the cache has no such session (the filter then fails closed)."""
+    cfg = loss_filters.settings(getattr(ctx, "staged", None) or {}).get("market_agrees")
+    cache = getattr(ctx, "cache", None)
+    if not cfg or cache is None:
+        return None
+    memo = ctx.__dict__.setdefault("market_memo", {})
+    if interval not in memo:
+        name = nse_symbol(str(cfg.get("index_underlying", "NIFTY")), getattr(ctx, "config", None) or {})
+        raw = intraday_bars(cache, interval, name)[0] if interval != "minute" else cache.bars("minute", name)
+        memo[interval] = by_session(raw or [])
+    bars = memo[interval].get(session)
+    return as_last_minute(bars, INTERVAL_MINUTES[interval]) if bars else None
+
+
 def staged_params_for_bars(staged: dict, minutes: int) -> dict:
     """T-1007: the staged parameters for bars of ``minutes`` minutes. ``entry_rule: last_5m_high`` builds its reference
     from five consecutive 1-minute bars (``staged._five_minute_highs``); coarse bars presented as one "last minute"
@@ -299,10 +317,26 @@ def staged_params_for_bars(staged: dict, minutes: int) -> dict:
 
 
 def _staged_ideas(ctx: Context, underlying: str, prev: DailyContext, bars: list[Bar], contracts: list[Contract],
-                  option_bars: Callable[[Contract], list[Bar]], profile=None, minutes: int = 1) -> list:
+                  option_bars: Callable[[Contract], list[Bar]], profile=None, minutes: int = 1,
+                  market_bars: list[Bar] | None = None) -> list:
     symbol = "NIFTY 50" if underlying == "NIFTY" else underlying
     return simulate_staged(symbol, prev, bars, contracts, option_bars, staged_params_for_bars(ctx.staged, minutes),
-                           volume_profile=profile)
+                           volume_profile=profile, market_bars=market_bars, costs=ctx.costs)
+
+
+def _loss_filtered(idea):
+    """T-1006: (would-be activation time, IDEA event, cancel event) of an idea the loss filters cancelled, else None."""
+    plan = next((e for e in idea.events if e.type == "IDEA"), None)
+    last = idea.events[-1] if idea.events else None
+    if plan is None or last is None or last.type != "IDEA_CANCELLED" or last.detail.get("reason") != loss_filters.REASON:
+        return None
+    return last.at, plan, last
+
+
+def _loss_filter_fields(event) -> dict:
+    """T-1006: the loss-filter verdict a trade row carries (failed filter names, comma-joined; empty = all passed)."""
+    lf = (event.detail or {}).get(loss_filters.DETAIL_KEY)
+    return {} if not lf else {"loss_filters_mode": lf["mode"], "loss_filters_failed": ",".join(lf["failed"])}
 
 
 def _volume_profile(sessions_bars: dict, sessions: list[date], session: date, params: dict):
@@ -323,7 +357,8 @@ def _activated(idea) -> tuple[datetime, Any] | None:
 
 
 def _record_rejection(rows: list[dict] | None, layer: str, interval: str, symbol: str, candidate: Any,
-                      reason_code: str, reason: str, at: datetime | None = None) -> None:
+                      reason_code: str, reason: str, at: datetime | None = None,
+                      counterfactual: dict | None = None) -> None:
     """Append one deterministic row for a concrete simulator candidate rejected by a backtest filter.
 
     This deliberately does not turn a missing signal into a candidate: only an object emitted by an idea/signal
@@ -355,7 +390,9 @@ def _record_rejection(rows: list[dict] | None, layer: str, interval: str, symbol
                  "layer": layer, "interval": interval, "symbol": symbol, "family": family, "side": side,
                  "session": (when.astimezone(IST).date().isoformat() if when else None),
                  "at": when.isoformat() if when else None, "record_type": "CANDIDATE_REJECTED", "status": "REJECTED",
-                 "reason_code": reason_code, "reason": reason, "inputs": inputs})
+                 "reason_code": reason_code, "reason": reason, "inputs": inputs,
+                 # T-1006: the labelled trade the rule would have made (study data only; never in stats or the gate)
+                 **({"counterfactual": counterfactual} if counterfactual is not None else {})})
 
 
 NO_POINT_IN_TIME_CATALOGUE = "NO_POINT_IN_TIME_CATALOGUE"
@@ -517,8 +554,21 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
         if ctx.families & set(STAGED.values()):
             engine_bars = as_last_minute(bars, minutes)
             shifted = lambda c: as_last_minute(session_premium(c), minutes)
-            for idea in _staged_ideas(ctx, underlying, prev, engine_bars, contracts, shifted, profile, minutes):
+            market = market_bars(ctx, interval, session)
+            for idea in _staged_ideas(ctx, underlying, prev, engine_bars, contracts, shifted, profile, minutes, market):
                 hit = _activated(idea)
+                cut = _loss_filtered(idea) if hit is None else None
+                if cut is not None and idea.family in ctx.families:
+                    at, plan, ev = cut
+                    contract = next(c for c in contracts if c.tradingsymbol == idea.contract["tradingsymbol"])
+                    labelled = premium_bars(horizon_bars, contract, vol, ctx.rate, minutes)
+                    _record_rejection(rejected_candidates, MODELLED, interval, underlying, idea, loss_filters.REASON,
+                                      ev.detail.get("why") or "loss filter", at, counterfactual=_trade(
+                                          MODELLED, interval, underlying, idea.family, contract.option_type, session,
+                                          at, plan.price, plan.detail["stop"], list(plan.detail["targets"]), contract,
+                                          labelled, minutes, ctx.costs, ctx.labelling, ctx.lots,
+                                          {**extra, **_loss_filter_fields(ev)}))
+                    continue
                 if hit is None:
                     _record_rejection(rejected_candidates, MODELLED, interval, underlying, idea,
                                       "NOT_ACTIVATED", "staged simulator emitted an idea without an ACTIVATED event")
@@ -530,9 +580,11 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
                 at, plan = hit
                 contract = next(c for c in contracts if c.tradingsymbol == idea.contract["tradingsymbol"])
                 labelled = premium_bars(horizon_bars, contract, vol, ctx.rate, minutes)
+                act = next(e for e in idea.events if e.type == "ACTIVATED")
                 trades.append(_trade(MODELLED, interval, underlying, idea.family, contract.option_type, session, at,
                                      plan.price, plan.detail["stop"], list(plan.detail["targets"]), contract,
-                                     labelled, minutes, ctx.costs, ctx.labelling, ctx.lots, extra))
+                                     labelled, minutes, ctx.costs, ctx.labelling, ctx.lots,
+                                     {**extra, **_loss_filter_fields(act)}))
         if ctx.families & set(INTRADAY.values()):
             five = bars if minutes == 5 else resample(bars, 5)
             signal = find_intraday_signal(prev, five, ctx.params, profile=profile)
@@ -733,8 +785,21 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
                 "catalogue_basis": basis[session], **_horizon_fields(window, ctx.horizon)}
         profile = _volume_profile(sessions_bars, sessions, session, ctx.params)   # T-876
         if ctx.families & set(STAGED.values()):
-            for idea in _staged_ideas(ctx, underlying, prev, bars, contracts, option_bars, profile):
+            for idea in _staged_ideas(ctx, underlying, prev, bars, contracts, option_bars, profile,
+                                      market_bars=market_bars(ctx, "minute", session)):
                 hit = _activated(idea)
+                cut = _loss_filtered(idea) if hit is None else None
+                if cut is not None and idea.family in ctx.families:
+                    at, plan, ev = cut
+                    contract = next(c for c in contracts if c.tradingsymbol == idea.contract["tradingsymbol"])
+                    premium = [b for b in option_bars(contract) if session <= b.session <= last_day]
+                    _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, idea, loss_filters.REASON,
+                                      ev.detail.get("why") or "loss filter", at, counterfactual=_trade(
+                                          REAL_OPTION, "minute", underlying, idea.family, contract.option_type,
+                                          session, at, plan.price, plan.detail["stop"], list(plan.detail["targets"]),
+                                          contract, premium, 1, ctx.costs, ctx.labelling, ctx.lots,
+                                          {**base, **_loss_filter_fields(ev)}))
+                    continue
                 if hit is None:
                     _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, idea,
                                       "NOT_ACTIVATED", "staged simulator emitted an idea without an ACTIVATED event")
@@ -751,10 +816,12 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
                                       CONTRACT_NOT_CAPTURED, NOT_EVALUATED_REASONS[CONTRACT_NOT_CAPTURED], at)
                     continue
                 premium = [b for b in option_bars(contract) if session <= b.session <= last_day]
+                act = next(e for e in idea.events if e.type == "ACTIVATED")
                 trades.append(_trade(REAL_OPTION, "minute", underlying, idea.family, contract.option_type, session,
                                      at, plan.price, plan.detail["stop"], list(plan.detail["targets"]), contract,
                                      premium, 1, ctx.costs, ctx.labelling, ctx.lots,
-                                     {**base, "months_to_expiry": round((contract.expiry - session).days / 30, 1)}))
+                                     {**base, "months_to_expiry": round((contract.expiry - session).days / 30, 1),
+                                      **_loss_filter_fields(act)}))
         if ctx.families & set(INTRADAY.values()):
             signal = find_intraday_signal(prev, resample(bars, 5), ctx.params, profile=profile)
             if signal is None:

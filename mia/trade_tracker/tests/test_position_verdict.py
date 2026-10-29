@@ -35,14 +35,18 @@ def test_exits_at_the_stop_and_at_the_trailing_stop():
 def test_t1_on_a_single_lot_is_never_book_part():
     a = verdict_for(at(190))
     assert a["action"] == "HOLD" and a["reason"] == "TARGET_REACHED_SINGLE_LOT"
-    assert a["headline"] == "T1 reached: trail stop at 152.75 · next T2 220.00" and a["stop"] == 152.75
+    # T-2225: the stop is the stop in force (106 here); the move to cost after T1 is advice, never the stop
+    assert a["headline"] == "T1 reached: stop 106.00 · advice: move it to cost 152.75 · next T2 220.00"
+    assert a["stop"] == 106 and a["advised_stop"] == 152.75
     trailed = verdict_for(at(190, {"trailing_stop": 160}))
-    assert trailed["stop"] == 160 and "trail stop at 160.00" in trailed["headline"]
+    assert trailed["stop"] == 160 and trailed["advised_stop"] is None
+    assert trailed["headline"] == "T1 reached: stop 160.00 · next T2 220.00"
 
 
 def test_book_part_only_with_two_or_more_lots():
     a = verdict_for(at(190, quantity=130, lots=2))
-    assert a["action"] == "BOOK" and a["headline"] == "Book part at T1; keep the rest with stop 152.75 · next T2 220.00"
+    assert a["action"] == "BOOK"
+    assert a["headline"] == "Book part at T1; keep the rest with stop 106.00 · advice: move it to cost 152.75 · next T2 220.00"
 
 
 def test_all_targets_reached_exits():
@@ -53,7 +57,29 @@ def test_levels_stay_anchored_to_the_first_entry_when_size_is_added():
     """Averaging up moves avg_price, never the stop or targets: T1 'keep' stays the first entry, not the new average."""
     one = verdict_for(at(190))
     added = verdict_for(at(190, avg_price=170.0, quantity=130, lots=2))
-    assert one["stop"] == 152.75 and added["stop"] == 152.75
+    assert one["advised_stop"] == 152.75 and added["advised_stop"] == 152.75
+
+
+def test_t2225_the_verdict_names_the_stop_in_force_and_the_move_to_cost_as_advice():
+    """Live 29 Oct, NIFTY NOV 22500 CE (2 lots, first entry 548.90, MIA trail 529.80 in force, T1 601.30 reached at
+    644.55): the verdict said "keep the rest with stop 548.90" while Trades and the Desk showed 529.80. SIMULATED."""
+    p = {"avg_price": 504.95, "anchor_entry": 548.9, "quantity": 130, "lots": 2, "lot_size": 65, "ltp": 644.55,
+         "levels": {"stop": 471.9, "trailing_stop": 529.8, "targets": [601.3, 648.25, 697.0]},
+         "level_sources": {"in_force": {"stop": 529.8, "source": "MIA_RULE", "label": "MIA rule stop"}}}
+    a = verdict_for(p)
+    assert a["action"] == "BOOK" and a["stop"] == 529.8 and a["advised_stop"] == 548.9
+    assert a["headline"] == "Book part at T1; keep the rest with stop 529.80 · advice: move it to cost 548.90 · next T2 648.25"
+    # your own plan stop is the stop in force: the verdict measures it and the exit names it
+    mine = {**p, "ltp": 560.0, "level_sources": {"in_force": {"stop": 565.0, "source": "USER_PLAN", "label": "your plan stop"}}}
+    out = verdict_for(mine)
+    assert out["action"] == "EXIT" and out["stop"] == 565.0
+    assert out["headline"] == "Exit — LTP 560.00 is at or through your plan stop 565.00"
+    # a short: the stop is above the price, cost below the stop
+    short = {"avg_price": 100.0, "anchor_entry": 100.0, "quantity": -130, "lots": 2, "ltp": 85.0,
+             "levels": {"stop": 120.0, "targets": [90.0, 80.0]},
+             "level_sources": {"in_force": {"stop": 120.0, "source": "MIA_RULE"}}}
+    sv = verdict_for(short)
+    assert sv["stop"] == 120.0 and sv["advised_stop"] == 100.0 and "advice: move it to cost 100.00" in sv["headline"]
 
 
 def test_unknown_inputs_give_no_verdict():

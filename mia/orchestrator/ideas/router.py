@@ -16,11 +16,13 @@ from market_observability.step_timing import SERVER_TIMING, StepTimer
 from pydantic import BaseModel, Field
 
 
+from market_contracts.event_kinds import TERMINAL_EVENT_KINDS
 from orchestrator import clock as clk
 from orchestrator import stage_timing
 from orchestrator import test_mode
 from orchestrator.candles import Candle
-from orchestrator.http_perf import etag_matches, json_body, json_off_loop
+from orchestrator.http_perf import READ_REVALIDATE_SECONDS, ReadFlights, etag_matches, json_body, json_off_loop
+from orchestrator.startup_warm import WARM_HEADER
 from orchestrator.ideas import idea_status as idea_status_mod
 from orchestrator.ideas import positional_flags
 from orchestrator.ideas.params import load_params
@@ -43,7 +45,7 @@ from orchestrator.ideas.read_views import (
 # the full, desk and alerts views of one (mode, segment) share ONE build; only the rendering differs per view.
 GET_QUOTE_WAIT_S = 0.8   # T-1296: a GET never waits longer than this for option quotes
 MONITOR_REUSE_SECONDS = 5.0
-MONITOR_VIEWS = "^(desk|alerts)$"
+MONITOR_VIEWS = "^(desk|alerts|dashboard)$"
 # T-570 (desk polling load): a GET /monitor that names the last body's ETag (If-None-Match) is answered 304 at once,
 # with no SQLite read, no Tracker read and no annotation, while (1) no change hint was published on the T-586 bus,
 # (2) no write went through this router, (3) the last body held no open or closing position (prices move without a
@@ -77,6 +79,7 @@ LIGHT_CACHE_SECONDS = 300.0
 # T-1680: an unchanged live idea list (same store version, date and instrument list) is reused at most this long;
 # technical bound only (the version key decides), so a forgotten input can never keep a body longer than this
 IDEAS_LIST_CACHE_SECONDS = 300.0
+warm_clock = time.monotonic   # T-2198: the inbox warm body's age (a test pins it)
 FACTS_CACHE_SECONDS = 15.0
 LIGHT_RULE_CHECKS = ("last_entry_time", "premium_chase")   # desk-model rulesFromItems reads these (T-874: no opening_window)
 DETAIL_CACHE_SECONDS = FACTS_CACHE_SECONDS   # T-602: the case-file read reuses the card-facts window (technical)
@@ -410,7 +413,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         return await asyncio.to_thread(profiles, wanted)
 
     @router.get("/api/orchestrator/ideas")
-    def ideas(request: Request, mode: str = "live", status: str | None = None, limit: int = Query(default=100, ge=1, le=500),   # T-250 V2: threadpool
+    async def ideas(request: Request, mode: str = "live", status: str | None = None, limit: int = Query(default=100, ge=1, le=500),
                     notified_only: bool = False, segment: str | None = None,
                     session: str | None = Query(default=None, pattern=SESSION_PATTERN),
                     carry: bool = False,
@@ -436,14 +439,22 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             hit = ideas_list_cache.get(query)
             if hit is not None and hit[0] == stamp:
                 return Response(content=hit[1], media_type="application/json")
-            response = _ideas_body(store, mode, status, limit, notified_only, segment, session, include_quarantined,
-                                   offset, events, carry)
-            ideas_list_cache.put(query, (stamp, response.body))
-            return response
-        return _ideas_body(store, mode, status, limit, notified_only, segment, session, include_quarantined, offset,
-                           events, carry)
+
+            async def build() -> bytes:
+                response = await asyncio.to_thread(_ideas_body, store, mode, status, limit, notified_only, segment,
+                                                   session, include_quarantined, offset, events, carry)
+                ideas_list_cache.put(query, (stamp, response.body))
+                return response.body
+            # T-1963: the same list asked for again while it is being built (a page load's web-server and browser
+            # reads arrive together) waits for that one build instead of building it again
+            body = await read_flights.run(("ideas", query, stamp), build)
+            return Response(content=body, media_type="application/json")
+        # T-250 V2 / T-1963: the build runs in a worker thread, never on the event loop
+        return await asyncio.to_thread(_ideas_body, store, mode, status, limit, notified_only, segment, session,
+                                       include_quarantined, offset, events, carry)
 
     ideas_list_cache = _TTLCache(IDEAS_LIST_CACHE_SECONDS, max_entries=16)
+    read_flights = ReadFlights()   # T-1963: one build per identical concurrent list read (ideas and inbox)
 
     def _ideas_body(store: IdeaStore, mode: str, status, limit, notified_only, segment, session, include_quarantined,
                     offset, events, carry: bool = False) -> Response:
@@ -509,7 +520,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             raise HTTPException(404, "Idea not found")
         return found
 
-    async def idea_bars(idea: dict, mode: str, use_contract: bool, timeframe: str) -> tuple[list[Bar], int, str]:
+    async def idea_bars(idea: dict, mode: str, use_contract: bool, timeframe: str,
+                        since: datetime | None = None) -> tuple[list[Bar], int, str]:
         """Bars for the idea's own instrument from Kite (live ideas only; T-1851 retired the replay store)."""
         contract = idea.get("contract") or {}
         minutes = {"5m": 5, "15m": 15, "60m": 60, "day": 375}[timeframe]
@@ -520,17 +532,58 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         if token is None:
             raise HTTPException(503, "Instrument token unavailable")
         now = datetime.now(timezone.utc)
-        bars = await service._history(int(token), timeframe, now - timedelta(days=365 if timeframe == "day" else 20), now)
+        start = since if since is not None else now - timedelta(days=365 if timeframe == "day" else 20)
+        bars = await service._history(int(token), timeframe, start, now)
         return bars, minutes, timeframe
 
+    # T-2247 (live 29 Oct: review p50 2.3 s, all in the service): every review read asked Kite history for the 20 days
+    # before now although the review only looks at the bars from the idea's entry on, and the same idea was reviewed
+    # again on every call. The read now asks for the window from the entry only, and keeps the computed review for the
+    # bar it was computed on (bars only change when a new bar closes); an idea closed on an earlier day is final.
+    review_memo: dict[tuple, dict] = {}
+    REVIEW_MEMO_MAX = 128
+
+    def review_key(idea: dict, minutes: int, now: datetime) -> tuple:
+        events = idea.get("events") or []
+        last = events[-1] if events else {}
+        closed_day = None
+        for event in events:
+            if event.get("type") in TERMINAL_EVENT_KINDS or (str(event.get("type", "")).startswith("TARGET_")
+                                                            and (event.get("detail") or {}).get("final")):
+                try:
+                    closed_day = datetime.fromisoformat(event["at"]).astimezone(IST).date()
+                except (KeyError, TypeError, ValueError):
+                    closed_day = None
+        final = closed_day is not None and closed_day < now.astimezone(IST).date()
+        bucket = "final" if final else int(now.timestamp() // (minutes * 60))
+        return (idea.get("idea_id"), len(events), last.get("at"), last.get("type"), bucket)
+
     @router.get("/api/orchestrator/ideas/{idea_id}/review")
-    async def idea_review(idea_id: str, mode: str = "live", narrative: bool = False):
+    async def idea_review(idea_id: str, response: Response, mode: str = "live", narrative: bool = False):
         from orchestrator.ideas.review import review_idea, review_prompt
+        steps = StepTimer()
         idea = find_idea(store_for(mode), idea_id)
+        steps.lap("idea")
         option = idea["kind"] == "OPTION"
-        bars, minutes, _ = await idea_bars(idea, mode, option, "5m" if option else "15m")
-        review = review_idea(idea, bars, minutes)
-        review["mode"] = mode.upper()
+        minutes = 5 if option else 15
+        key = review_key(idea, minutes, datetime.now(timezone.utc))
+        kept = review_memo.get(key)
+        if kept is not None:
+            review = dict(kept)
+        else:
+            try:
+                since = datetime.fromisoformat(idea["entry_at"]) - timedelta(minutes=minutes)
+            except (KeyError, TypeError, ValueError):
+                since = None
+            bars, minutes, _ = await idea_bars(idea, mode, option, "5m" if option else "15m", since)
+            steps.lap("bars")
+            review = review_idea(idea, bars, minutes)
+            review["mode"] = mode.upper()
+            if len(review_memo) >= REVIEW_MEMO_MAX:
+                review_memo.pop(next(iter(review_memo)))
+            review_memo[key] = dict(review)
+        steps.lap("review")
+        response.headers[SERVER_TIMING] = steps.header()
         if narrative:
             # T-178: AIAD's grounded Q&A over this idea and its computed review (every figure checked).
             from orchestrator.aiad_text import AiadUnavailable, answer
@@ -577,10 +630,57 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         return projection
 
     @router.get("/api/orchestrator/inbox")
-    async def inbox(mode: str = "live", status: str | None = None, category: str | None = None,
+    async def inbox(request: Request, mode: str = "live", status: str | None = None, category: str | None = None,
                     segment: str | None = None, limit: int = Query(default=100, ge=1, le=500),
                     view: str | None = Query(default=None, pattern="^(queue|all|full|history|events)$"),
                     include_quarantined: bool = False):   # T-365: REPLAYED_INTO_LIVE rows hidden by default
+        store_for(mode)
+        if segment is not None and segment.upper() not in SEGMENTS:
+            raise HTTPException(422, "segment must be STOCK or FNO")
+        args = (mode, status, category, segment, limit, view, include_quarantined)
+        version_fn = getattr(request.app.state, "read_version", None)
+        if not callable(version_fn):
+            return await inbox_read(*args)
+        version = version_fn()
+        # T-2198: the start-up warm's body of this read (startup_warm.py) answers it while the store version and the due
+        # lapses it was built with are unchanged, for READ_REVALIDATE_SECONDS: the window a 304 of this read already
+        # reuses a body for (T-1564), so a row's quote or lapse shows no later than it would there
+        kept = warm_inbox.get(args)
+        if kept is not None:
+            if kept["version"] == version and warm_clock() - kept["at"] < READ_REVALIDATE_SECONDS:
+                due = await asyncio.to_thread(due_lapses, store_for(mode))
+                if sorted(due) == kept["due"]:
+                    warm_stats["hits"] += 1
+                    return _inbox_response(kept["body"], kept["timing"])
+            else:
+                warm_inbox.pop(args, None)
+        warming = request.headers.get(WARM_HEADER) == "1"
+
+        async def build() -> tuple[bytes, str | None]:
+            due = await asyncio.to_thread(due_lapses, store_for(mode)) if warming else None
+            response = await inbox_read(*args, due=due)
+            body, timing = response.body, response.headers.get(SERVER_TIMING)
+            if warming:
+                warm_inbox[args] = {"version": version, "at": warm_clock(), "due": sorted(due), "body": body,
+                                    "timing": timing}
+            return body, timing
+        # T-1963 (live 29 Oct 09:10: one Inbox read 2.2 s while ~30 reads arrived together): the same inbox read asked
+        # for again while it is being built, at the same store version, waits for that one build (the start-up warm's
+        # build too: a browser read arriving during it joins it)
+        body, timing = await read_flights.run(("inbox", args, version), build)
+        return _inbox_response(body, timing)
+
+    def _inbox_response(body: bytes, timing: str | None) -> Response:
+        response = Response(content=body, media_type="application/json")
+        if timing:
+            response.headers[SERVER_TIMING] = timing
+        return response
+
+    warm_inbox: dict[tuple, dict] = {}   # T-2198: inbox read args -> the start-up warm's body (one per Desk read shape)
+    warm_stats = {"hits": 0}
+
+    async def inbox_read(mode: str, status: str | None, category: str | None, segment: str | None, limit: int,
+                         view: str | None, include_quarantined: bool, due: dict | None = None) -> Response:
         # T-566: rows the desk can act on (PENDING_APPROVAL, HELD) carry the full annotation with a backtest summary;
         # lapsed / decided rows the light shape. view=full: every row fully annotated with the full backtest block.
         # T-1928 (live 25 Oct: p95 738 ms over 142 reads while a cold run takes 35-110 ms off-market): each step's time
@@ -590,7 +690,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         if segment is not None and segment.upper() not in SEGMENTS:
             raise HTTPException(422, "segment must be STOCK or FNO")
         # T-442: read-only. Due lapses are shown as the background sweep will store them; nothing is written here.
-        due = await asyncio.to_thread(due_lapses, store)
+        if due is None:   # T-2198: the warm build computed it already (its body is kept against it)
+            due = await asyncio.to_thread(due_lapses, store)
         steps.lap("lapses")
         if view == "queue":   # T-229: actionable pending ideas only, oldest first (fixed order)
             from orchestrator.ideas.monitor import MonitoringConfigError, load_monitoring
@@ -629,8 +730,16 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         # reads card quotes like a Desk build (liquidity.build_read: stream + cache, one background batch, no wait);
         # the approval path and the detail read (use_cache=False) still wait for a fresh quote (fail closed)
         from orchestrator.ideas import liquidity as _liq
+        # T-1964 (live 29 Oct 11:10: view=history 3.3 s with annotate 3,234 ms, browser p95 3.5 s): the history view's
+        # readers (desk-rows decidedEntriesToday: the Desk's Done lane, the Charts Finished lane) drop PENDING_APPROVAL
+        # rows and list an in-window held card from /monitor's held lane, and HISTORY_VIEW keeps no backtest, approval,
+        # sizing or card fact. So every row gets the light shape here (rule limits on risk_gate.checks, display quote):
+        # the ~70 in-window held cards no longer get the full annotation (backtest, quote batch, card facts) per read.
+        # The full card stays on GET /inbox/{event_id}, /monitor and the default list.
+        light = view == "history"
         with _liq.build_read():
-            await annotate_gate(store, items, mode, full=(lambda _item: True) if full else None)
+            await annotate_gate(store, items, mode, full=(lambda _item: True) if full
+                                else (lambda _item: False) if light else None)
         steps.lap("annotate")
         if not full:
             for item in items:
@@ -839,10 +948,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 never.append(f"{event_type} is a notice, not an entry: it cannot be approved")
             policy = backtest_policy or {}
             if (mode == "live" and event_type in set(gate.get("entry_events") or [])
-                    and policy.get("mode") not in {"off", "shadow", "enforce_negative"}
+                    and policy.get("mode") not in {"off", "shadow", "advisory", "enforce_negative"}
                     and policy.get("allow_override") is not True):
                 # T-1357: enforce_negative leaves every entry it does not hold exactly as in shadow (its held cards go
-                # through the HELD_BACKTEST override path of the approve route)
+                # through the HELD_BACKTEST override path of the approve route); T-2261: advisory never needs ELIGIBLE
                 evidence = pay.get("backtest_gate")
                 if not isinstance(evidence, dict) or evidence.get("verdict") != "ELIGIBLE":
                     never.append("Strategy eligibility evidence is missing or not ELIGIBLE; risk overrides cannot release it")

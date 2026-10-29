@@ -44,15 +44,25 @@ export function freezeWindowWords(rows) {
   const start = freezeBoundWords(byId['ops.freeze_start']?.value), end = freezeBoundWords(byId['ops.freeze_end']?.value);
   return start && end ? `from ${start} to ${end}` : null;
 }
+/** T-1819: the clock times the server resolved for the next session (market_schedule), "today 08:15 to 15:45 IST". */
+function freezeClockWords(rows) {
+  const byId = Object.fromEntries((rows || []).filter(r => r && r.id).map(r => [r.id, r]));
+  const at = (id) => byId[id]?.resolved?.fields?.['']?.time || null;
+  const start = at('ops.freeze_start'), end = at('ops.freeze_end');
+  if (!start || !end) return null;
+  const day = byId['ops.freeze_start'].resolved.session_is_today ? 'today' : 'next session';
+  return `${day} ${start} to ${end} IST`;
+}
 export function releaseRule(rows) {
-  const window = freezeWindowWords(rows);
-  const freeze = window ? `No changes ${window} on trading days`
-    : 'No changes during the trading-day freeze (freeze times not available: settings registry unreadable)';
+  const window = freezeWindowWords(rows), clock = window && freezeClockWords(rows);
+  const freeze = window ? `No changes ${window} on trading days${clock ? ` (${clock})` : ''}`
+    // T-1819: honest words when the window did not reach this page; the schedule then holds the whole trading day
+    : 'No changes during the trading-day freeze (its times did not reach this page, so the whole trading day counts as frozen)';
   return {
     term: 'Release window',
-    plain: `${freeze}; releases any other time, after a passed full release gate.`,
-    product: 'The deploy tools refuse inside the freeze; after a release the owner clicks Update MarketMind on the live machine.',
-    source: 'deploy/ops.conf FREEZE_START / FREEZE_END (session-schedule anchors); docs/PROCESS.md',
+    plain: `${freeze}; releases any other time, after the release checks pass.`,
+    product: 'The deploy tools refuse inside the freeze; only an urgent fix goes through the hotfix lane. A special session such as Muhurat is frozen for its whole span.',
+    source: 'deploy/ops.conf FREEZE_START / FREEZE_END, resolved each day by the session schedule; docs/PROCESS.md',
   };
 }
 

@@ -6,7 +6,8 @@ wrong. Every item below is a rule for the whole app, not one page.
 
 ## A. Take vs watch (Desk) — design decision
 1. **One action lane only: "Ready to take".** A card is there only if every check passes: risk gate, backtest not
-   negative, liquidity, entry triggered, inside the entry window. It shows a plain "Why take" line (the passing checks)
+   negative, liquidity, entry triggered, inside the entry window. (Superseded for the backtest by D-011, owner 29 Oct 2026: the backtest is
+   advisory, shown on every card, never a block of Ready to take.) It shows a plain "Why take" line (the passing checks)
    and the size and rupees at risk for 1 lot.
 2. **Everything else is "Watch only".** The card says "Watch only — do not trade" with its one blocking reason
    ("entry not triggered: wait for 121.68", "backtest loses", "spread too wide"). It has no buy wording and no Approve.

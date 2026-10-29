@@ -286,14 +286,14 @@ def test_history_list_compacts_the_nifty_context_and_full_view_keeps_it(tmp_path
 
     import httpx
 
-    from orchestrator.providers import ProviderManager
+    from orchestrator.market_client import MarketClient
     from orchestrator.storage import Repository
     monkeypatch.setenv("CONTRACT_FACTS_WORKER_ENABLED", "false")
     settings = replace(make_settings(tmp_path / "h.sqlite3"), insight_data_url="http://127.0.0.1:9")
     repo = Repository(settings.database_path)
-    manager = ProviderManager(settings, repo, httpx.AsyncClient(
+    market = MarketClient(settings, httpx.AsyncClient(
         transport=httpx.MockTransport(lambda r: httpx.Response(404, json={}))))
-    app = create_app(settings, repo, manager)
+    app = create_app(settings, repo, market=market)
     checks = [{"name": f"CHECK_{i}", "status": "PASS", "mode": "blocking", "detail": "SIMULATED integrity detail " * 6}
               for i in range(6)]
     ctx = {"as_of": "2026-10-05T04:30:00+00:00", "kind": "NIFTY_MARKET_CONTEXT", "information_only": True,

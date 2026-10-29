@@ -65,7 +65,11 @@ def render_css(tokens: dict, layout: dict) -> str:
              ("kpi-max", str(layout["kpiMax"])),   # T-2115: the fixed card rows and the More cap are retired (content-height cards)
              ("kpi-w", _px(layout["bp"]["phone"]["kpiWidth"])),   # T-2178: the narrowest KPI tile (phone and medium wrap)
              ("card-min-w", _px(layout["cardMinW"])),   # T-1667: the narrowest card the grid draws (CardGrid fitCols)
-             ("touch-target", _px(layout["touchTarget"]))]   # T-1951: the coarse-pointer tap floor (lib/ui-core/ui.css)
+             ("touch-target", _px(layout["touchTarget"])),   # T-1951: the coarse-pointer tap floor (lib/ui-core/ui.css)
+             # T-2205: the Charts page's chart area fills the page height; a pair splits it (LiveChart.module.css)
+             ("chart-split-underlying", str(layout["chartFill"]["split"]["underlying"])), ("chart-split-contract", str(layout["chartFill"]["split"]["contract"])),
+             ("chart-pane-min-h", _px(layout["chartFill"]["paneMinH"])), ("chart-single-min-h", _px(layout["chartFill"]["singleMinH"])),
+             ("chart-below-h", _px(layout["chartFill"]["belowH"]))]
     bps = layout["bp"]
     widths = sorted(int(k) for k in bps if k.isdigit())
     base += _bp_decls(bps[str(widths[0])])

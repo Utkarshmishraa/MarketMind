@@ -74,6 +74,34 @@ describe('T-1697 the shell loads only what every page needs', () => {
     expect(core.testGate(null)).toMatchObject({available: false, label: 'TEST / HISTORICAL REPLAY'});
   });
 
+  // T-1697 (live 29 Oct 10:48, first 10 s: Dashboard 333, Trades 441, Backtest 419 KB vs 330; Backtest 297 on 26 Oct).
+  // Old code: Trades downloaded the Desk's row model (desk-rows + desk-format, one 37 KB gzip chunk) for the one-line
+  // "your own position" alert rule and the Charts model (+ candle-history rules) for the index list; the Dashboard
+  // downloaded the whole Trades model (~20 KB gzip source) for the "Not available" words; Backtest's server page called
+  // next/dynamic, which did not split its client tabs, so Idea families downloaded Alert review's Desk logic.
+  it('Trades and the Dashboard read small shared rules, not another page\'s model', () => {
+    const trades = staticClosure('app/personal-trades/page.jsx');
+    expect(trades).toContain('lib/personal-alert.js');
+    expect(trades).toContain('lib/missing-words.js');
+    for (const heavy of ['lib/desk-logic/desk-rows.js', 'lib/desk-logic/desk-format.js', 'components/chart/model.js', 'lib/chart-history.js']) {
+      expect(trades, heavy).not.toContain(heavy);
+    }
+    const dashboard = staticClosure('app/dashboard/page.jsx');
+    expect(dashboard).toContain('lib/missing-words.js');
+    expect(dashboard).not.toContain('components/personal/model.js');
+  });
+
+  it('Backtest\'s other tabs are split in a client module; its server page calls no next/dynamic', () => {
+    const page = fs.readFileSync(path.join(WEB, 'app/backtesting/page.jsx'), 'utf8');
+    expect(page).not.toMatch(/from 'next\/dynamic'/);
+    const tabs = fs.readFileSync(path.join(WEB, 'components/backtesting/BacktestTabs.jsx'), 'utf8');
+    expect(tabs.startsWith("'use client';")).toBe(true);
+    for (const tab of ['BacktestAlertReview', 'BacktestTestDayRuns', 'ResearchWorkspace']) expect(tabs).toMatch(new RegExp(`import\\('[./]+${tab}'\\)`));
+    const closure = staticClosure('app/backtesting/page.jsx');
+    for (const lazy of ['components/backtesting/BacktestAlertReview.jsx', 'components/backtesting/BacktestTestDayRuns.jsx', 'components/ResearchWorkspace.jsx',
+      'components/desk/desk-core.js']) expect(closure, lazy).not.toContain(lazy);
+  });
+
   it("the production build keeps each page's CSS modules to that page (no cross-page CSS chunking)", async () => {
     const {default: nextConfig} = await import('../next.config.js');
     class CssChunkingPlugin {}

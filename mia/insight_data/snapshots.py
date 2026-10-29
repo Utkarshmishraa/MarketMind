@@ -14,7 +14,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from insight_data.chain import InsightData, market_session
+from insight_data.chain import RECORD_EVERY, InsightData, market_session
 from insight_data.domain.chain_view import kite_time
 from insight_data.kite import KiteError
 from insight_data.options import IST
@@ -440,11 +440,11 @@ class Recorder:
         saved, failed = 0, 0
         for symbol in SYMBOLS:
             try:
-                chain = await self.data.option_chain(symbol)
+                chain = await self.data.option_chain(symbol, recorded=True)
                 chains = [chain]
                 expiries = sorted({str(expiry) for expiry in chain.get("expiry_list", []) if expiry})
                 if chain.get("expiry") and len(expiries) > 1:
-                    second = await self.data.option_chain(symbol, expiries[1])
+                    second = await self.data.option_chain(symbol, expiries[1], recorded=True)
                     if second.get("expiry") != expiries[1]:
                         raise ValueError(f"{symbol} returned an unexpected second expiry")
                     chains.append(second)
@@ -474,7 +474,18 @@ class Recorder:
                 if pruned_on != now.date():
                     await asyncio.to_thread(self.store.prune, now)
                     pruned_on = now.date()
+                await self.refresh_at_half_minute()
             except Exception as exc:  # noqa: BLE001 — the loop must survive anything and keep recording
                 self.last_error = f"{type(exc).__name__}: {exc}"[:200]
                 log.exception("snapshot loop error")
-            await asyncio.sleep(60 - datetime.now(IST).second + 2)   # a couple of seconds into each minute
+            await asyncio.sleep(RECORD_EVERY - datetime.now(IST).second + 2)   # a couple of seconds into each minute
+
+    async def refresh_at_half_minute(self, sleep=asyncio.sleep) -> list[str]:
+        """T-1954: half a minute after this minute's builds, the chains readers asked for are rebuilt once more (no
+        snapshot is saved), each ~30 s after its own minute build, so a read never finds its chain past the 30 s serve
+        window and waits for an inline Kite build. Skipped when this minute's pass ran past the half-minute."""
+        delay = RECORD_EVERY / 2 + 2 - datetime.now(IST).second
+        if delay <= 0:
+            return []
+        await sleep(delay)
+        return await self.data.refresh_read_chains()

@@ -201,6 +201,7 @@ def test_an_expired_quote_is_served_while_its_refetch_runs(monkeypatch):
         kite.release = asyncio.Event()                           # hold the refetch
         again = await data.option_quotes(["STOCK126OCT100PE"], wait=0.05)
         assert again["pending"] == [] and again["quotes"]["STOCK126OCT100PE"]["timestamp"] == body["timestamp"]
+        await asyncio.sleep(0)                                   # T-2194: answered before the started fetch first runs
         assert len(kite.quotes) == 2                             # the refetch was started
         data._cache[key] = (at - 120.0, body)                    # beyond the serve window: no longer served
         old = await data.option_quotes(["STOCK126OCT100PE"], wait=0.05)

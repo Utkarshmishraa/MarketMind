@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from orchestrator.api import create_app
 from orchestrator.decision_scheduler import CycleRunner, DecisionScheduler
-from orchestrator.providers import ProviderManager
+from orchestrator.market_client import MarketClient
 from orchestrator.session import MarketSessionEngine
 from orchestrator.storage import Repository
 from market_observability.supervisor import Supervisor, SupervisorConfig
@@ -33,9 +33,9 @@ def build_app(monkeypatch, tmp_path: Path):
     def build(**overrides):
         settings = replace(make_settings(tmp_path / "o.sqlite3"), insight_data_url="http://127.0.0.1:9", **overrides)
         repo = Repository(settings.database_path)
-        manager = ProviderManager(settings, repo, httpx.AsyncClient(
+        market = MarketClient(settings, httpx.AsyncClient(
             transport=httpx.MockTransport(lambda r: httpx.Response(404, json={}))))
-        return create_app(settings, repo, manager), repo
+        return create_app(settings, repo, market=market), repo
     return build
 
 
@@ -213,7 +213,8 @@ def test_ready_names_each_check_and_the_failed_one(build_app, monkeypatch):
         ok = client.get("/health/ready").json()
         monkeypatch.setattr(repo, "readable", lambda timeout=0.5: (False, "OperationalError: database is locked"))
         bad = client.get("/health/ready")
-    assert ok["checks"] == {"workers": True, "database": True, "config": True} and ok["failed_checks"] == []
+    # T-2198: `warm` (the start-up warm of the Desk's reads; switched off in unit tests, so ready at once)
+    assert ok["checks"] == {"workers": True, "database": True, "config": True, "warm": True} and ok["failed_checks"] == []
     assert bad.status_code == 503 and bad.json()["failed_checks"] == ["database"]
 
 

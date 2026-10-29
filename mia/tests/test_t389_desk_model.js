@@ -286,7 +286,7 @@ function summaryFixture() {
       silenced: {by_segment: {FNO: {shown: 10, silenced: 2, by_reason: {duplicate_option: 2}}, STOCK: {shown: 3, silenced: 1, by_reason: {session_budget: 1}}}},
       queue: {items: [], blocked: [{event_id: 'b1', segment: 'FNO'}], held: [{event_id: 'h1', segment: 'FNO'}, {event_id: 'h2', segment: 'STOCK'}]},
       closed_today: {day: {trades: 33, entries_today: 32, entries_limit: 5, open_legs: 0, wins: 12, losses: 21, closed_gross: -1500.5, costs: 4800, closed_net: -6300.5, note: 'gross, FIFO from fills',
-        day_net: {value: -6300.5, realised: -1500.5, unrealised: 0, charges: 4800, legs: 33, open_legs: 0, state: 'MARKET_CLOSED', stale: false, label: 'market closed · last price 15:30'}}},
+        day_net: {version: 'DAY_NET_V2', value: -6300.5, gross: -1500.5, closed_gross: -1500.5, open_gross: 0, charges: 4800, legs: 33, open_legs: 0, state: 'MARKET_CLOSED', stale: false, label: 'market closed · last price 15:30'}}},
       active: [],
     },
     outcomes: {items: [
@@ -598,8 +598,8 @@ test('T-1572 backtestHoldLine reads backtest_hold.figures (the server shape)', (
   assert.match(line, /^STAGED_BREAKDOWN · n 29279 · T1 55% vs break-even 60% · expectancy −₹355\/lot after costs \(stressed −₹420\) · as of 2026-10-22$/);
   // the old top-level keys still read (older stored events)
   assert.match(M.backtestHoldLine({payload: {backtest_hold: {family: 'X', n: 12, t1_rate: 0.5, break_even_rate: 0.4, expectancy_after_costs: 10, stressed: 5, as_of: '2026-10-01'}}}), /^X · n 12 · T1 50% vs break-even 40%/);
-  // no figures anywhere: says so with the reason
-  assert.match(M.backtestHoldLine({payload: {backtest_hold: {family: 'Y', code: 'NO_CELL', figures: {}}}}), /^Y · backtest numbers not in this answer \(NO_CELL\)$/);
+  // no figures anywhere: says so with the reason (T-2229: in plain words)
+  assert.match(M.backtestHoldLine({payload: {backtest_hold: {family: 'Y', code: 'NO_CELL', figures: {}}}}), /^Y · backtest numbers not in this answer \(no cell\)$/);
 });
 
 // T-1478: Desk "n 29279 · −₹355/lot" vs Backtest "−₹360, 55,320 trades" for Staged breakdown PE were two facts read as

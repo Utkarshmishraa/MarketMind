@@ -48,7 +48,7 @@
     {"service": "market-data", "route": "/api/market/indices", "path": "/api/market-insight/market/indices"},
     {"service": "market-data", "route": "/api/oi/analytics/{symbol}", "path": "/api/market-insight/oi/analytics/NIFTY"},
     {"service": "decisions", "route": "/api/orchestrator/risk-day", "path": "/mia-backend/orchestrator/api/orchestrator/risk-day"},
-    {"service": "decisions", "route": "/api/orchestrator/inbox", "path": "/mia-backend/orchestrator/api/orchestrator/inbox?mode=live"},
+    {"service": "decisions", "route": "/api/orchestrator/inbox", "path": "/mia-backend/orchestrator/api/orchestrator/inbox?mode=live&limit=200&view=history", "maxBytesPerRow": 2600, "_about": "T-1964: the read the Desk and Charts make (desk-model / query-core history); no screen reads the default list. maxBytesPerRow: the history body budget per row (live 29 Oct ~2.2 KB)"},
     {"service": "decisions", "route": "/api/orchestrator/monitor", "path": "/mia-backend/orchestrator/api/orchestrator/monitor", "budgetMs": 1000},
     {"service": "decisions", "route": "/api/orchestrator/market-context", "path": "/mia-backend/orchestrator/api/orchestrator/market-context", "budgetMs": 1500},
     {"service": "decisions", "route": "/api/orchestrator/session/mode", "path": "/mia-backend/orchestrator/api/orchestrator/session/mode"},

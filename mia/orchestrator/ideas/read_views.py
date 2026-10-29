@@ -62,7 +62,7 @@ _STATS_KEYS = ("n", "t1_rate", "expectancy_rupees", "total_rupees", "worst_trade
                "max_drawdown_rupees", "avg_time_to_t1_minutes", "from", "to", "sessions")
 _BACKTEST_GATE_KEYS = ("schema", "verdict", "code", "reason", "mode", "routing", "layer", "thresholds", "session",
                        "event_type", "n", "expectancy", "ci_level", "ci_low", "ci_high", "stressed_expectancy", "max_dd",
-                       "t1_rate")
+                       "t1_rate", "break_even_t1_rate")   # T-2261: the advisory line's "vs X% needed"
 
 
 def _stats(block, keys=_STATS_KEYS) -> dict | None:
@@ -265,11 +265,60 @@ def desk_row(item: dict) -> dict:
 # older-version figures, cache keys) stay on GET /api/orchestrator/inbox/{event_id}, which the case file reads on open
 # (T-602), and on the default /monitor body.
 DESK_HELD_BACKTEST_KEYS = {
-    "backtest_gate": ("verdict", "code", "reason", "mode", "routing", "family", "cell", "view"),
-    # T-1357 contract: the held card carries its compact figures (payload.backtest_hold.figures)
+    # T-2243: no `reason` (the case file's "Backtest gate" line takes it from the full record on GET /inbox/{event_id})
+    "backtest_gate": ("verdict", "code", "mode", "routing", "family", "cell", "view"),
+    # T-1357 contract: the held card carries its compact figures (payload.backtest_hold.figures); `reason` only when it
+    # has no figures (desk-rows.js backtestHoldLine says "numbers not in this answer (reason)"), DESK_HELD_LIST_CUT
     "backtest_hold": ("family", "code", "reason", "status", "gate", "mode", "figures", "n", "t1_rate",
                       "break_even_rate", "expectancy_after_costs", "stressed", "as_of"),
 }
+# T-2243 (live 29 Oct 12:36: view=desk 416,924 B with 89 held cards, ~4 KB each, budget 400,000 B): what else a held card
+# carried that its list card never shows (pinned by test_t2243_desk_held_list):
+# - no reader in mia/web at all: the market-alignment block (~455 B), the side-cap block, the late-detection block
+#   (~200 B), the display quote's own bookkeeping (display_only, age_s, source, read, cache_age_s);
+# - read only by the case file, which takes the card's full records from GET /inbox/{event_id} when it opens
+#   (desk-model.js withCaseDetail: payload.detail / backtest_gate / backtest_hold, plain, idea_status): every idea reason
+#   after the first (the list's basis line reads the first), the hold reason next to its figures, three figures the held
+#   line never shows (the interval and the session count), the plain block's next step and rupees (the list card draws
+#   its four answers and the chase warning), the status reason (the held chip's tooltip is the card's own backtest line).
+# The default /monitor body keeps everything; the lanes and their rows are not changed (T-1972).
+DESK_HELD_LIST_CUT = {"payload": ("intraday_regime", "side_cap"),
+                      "payload.detail": ("late_detection",),
+                      "backtest_hold.figures": ("ci_high", "ci_low", "sessions"),
+                      "quote_display": ("display_only", "age_s", "source", "read", "cache_age_s"),
+                      "plain": ("next", "rs"),
+                      "idea_status": ("reason",)}
+
+
+def held_list_row(row: dict) -> dict:
+    """T-2243: a held card of view=desk without DESK_HELD_LIST_CUT (a copy; the default body is not changed)."""
+    if not isinstance(row, dict):
+        return row
+    out = dict(row)
+    for key in ("quote_display", "plain", "idea_status"):
+        if isinstance(out.get(key), dict):
+            out[key] = _without(out[key], DESK_HELD_LIST_CUT[key])
+    # the list counts an idea's earlier events (desk-rows.js "+n earlier events"); their ids stay, their facts are on
+    # the default body
+    if isinstance(out.get("earlier_events"), list):
+        out["earlier_events"] = [e.get("event_id") if isinstance(e, dict) else e for e in out["earlier_events"]]
+    pay = out.get("payload")
+    if not isinstance(pay, dict):
+        return out
+    pay = _without(pay, DESK_HELD_LIST_CUT["payload"])
+    detail = pay.get("detail")
+    if isinstance(detail, dict):
+        detail = _without(detail, DESK_HELD_LIST_CUT["payload.detail"])
+        if isinstance(detail.get("reasons"), list):
+            detail["reasons"] = detail["reasons"][:1]
+        pay["detail"] = detail
+    hold = pay.get("backtest_hold")
+    if isinstance(hold, dict) and isinstance(hold.get("figures"), dict):
+        hold = {k: v for k, v in hold.items() if k != "reason"}
+        hold["figures"] = _without(hold["figures"], DESK_HELD_LIST_CUT["backtest_hold.figures"])
+        pay["backtest_hold"] = hold
+    out["payload"] = pay
+    return out
 
 
 # T-1578: the approval line of a HELD_BACKTEST card (approval_decision). Plain words first, then the hold's own figures
@@ -340,14 +389,14 @@ def backtest_families(rows: list) -> tuple[list, dict]:
     for row in rows:
         pay = row.get("payload") if isinstance(row, dict) else None
         if not isinstance(pay, dict) or not any(isinstance(pay.get(p), dict) for p in DESK_HELD_BACKTEST_KEYS):
-            cut.append(row)
+            cut.append(held_list_row(row))
             continue
         pay = dict(pay)
         for part, keys in DESK_HELD_BACKTEST_KEYS.items():
             if isinstance(pay.get(part), dict):
                 pay[part] = {k: pay[part][k] for k in keys if k in pay[part]}
         family = _family_of(pay)
-        out = {**row, "payload": pay}
+        out = held_list_row({**row, "payload": pay})
         cut.append(out)
         if family:
             groups.setdefault(family, []).append(out)
@@ -364,11 +413,47 @@ def backtest_families(rows: list) -> tuple[list, dict]:
             if shared:
                 entry[part] = shared
                 for m in members:
-                    m["payload"][part] = _residue(m["payload"][part], shared)
+                    own = _residue(m["payload"][part], shared)
+                    if own:
+                        m["payload"][part] = own
+                    else:   # T-2243: nothing of its own (the join reads a missing part as {})
+                        del m["payload"][part]
         for m in members:
             m["payload"]["backtest_family"] = family
         families[family] = entry
     return cut, families
+
+
+# T-2245 (live 29 Oct 13:36: an open position row is 5-10 KB, `active` 44,704 B for 5 positions): fields of a position
+# row that NO script in mia/web reads (pinned by test_t2245_desk_active_list: a reader of one fails the test). Unlike an
+# entry card, a position has no detail read on open (the case file draws the row itself), so only fields with no reader
+# anywhere can go; every field a list row, the case file, the KPI strip or the alert rules read stays. The rows
+# themselves (which positions, their order) are never touched (T-1972); the default /monitor body keeps everything.
+DESK_ACTIVE_LIST_CUT = {"": ("execution_comparison", "last_alert", "link_candidates", "levels_status", "plan_state",
+                             "plan_words", "current_stop_source"),
+                        "time_facts": ("information_only", "minutes_to_fo_close", "minutes_to_mis_square_off",
+                                       "plan_exit_rule", "theta_label", "theta_per_day_label",
+                                       "theta_to_plan_exit_pct_of_premium", "theta_to_plan_exit_r",
+                                       "theta_to_plan_exit_rupees_per_lot_calendar"),
+                        "evidence": ("association", "inputs_hash"),
+                        "early_exit": ("not_evaluated",),
+                        "verdict": ("advised_stop", "rules_basis", "rules_broken"),
+                        "risk_now": ("r_multiple_basis",),
+                        "exit_value": ("quote_ltp", "quote_read", "vs_ltp")}
+DESK_ACTIVE_ALERT_CUT = ("latency_seconds", "retired_label")
+
+
+def active_list_row(row: dict) -> dict:
+    """T-2245: an open position of view=desk without DESK_ACTIVE_LIST_CUT (a copy; the default body is not changed)."""
+    if not isinstance(row, dict):
+        return row
+    out = _without(row, DESK_ACTIVE_LIST_CUT[""])
+    for key, keys in DESK_ACTIVE_LIST_CUT.items():
+        if key and isinstance(out.get(key), dict):
+            out[key] = _without(out[key], keys)
+    if isinstance(out.get("alerts"), list):
+        out["alerts"] = [_without(a, DESK_ACTIVE_ALERT_CUT) for a in out["alerts"]]
+    return out
 
 
 def desk_view(result: dict) -> dict:
@@ -383,6 +468,8 @@ def desk_view(result: dict) -> dict:
     queue["held"], families = backtest_families(queue["held"])
     if isinstance(queue.get("watch"), list):
         queue["watch"] = [desk_trim(i) for i in queue["watch"]]
+    if isinstance(result.get("active"), list):
+        result = {**result, "active": [active_list_row(r) for r in result["active"]]}
     return {**result, "queue": queue, "view": "desk", "backtest_families": families,
             "detail": {"path": "/api/orchestrator/inbox/{event_id}", "omitted": list(DESK_DETAIL_KEYS),
                        "lanes": ["queue.items", "queue.blocked", "queue.hard_to_exit", "queue.held", "queue.notices"],
@@ -390,7 +477,9 @@ def desk_view(result: dict) -> dict:
                        "trimmed_lanes": ["queue.items", "queue.blocked", "queue.hard_to_exit", "queue.held",
                                          "queue.notices", "queue.watch"],
                        "backtest_families": {"lane": "queue.held", "ref": "payload.backtest_family",
-                                             "kept": {p: list(k) for p, k in DESK_HELD_BACKTEST_KEYS.items()}}}}
+                                             "kept": {p: list(k) for p, k in DESK_HELD_BACKTEST_KEYS.items()}},
+                       "held_cut": {p: list(k) for p, k in DESK_HELD_LIST_CUT.items()},
+                       "active_cut": {p: list(k) for p, k in DESK_ACTIVE_LIST_CUT.items()}}}
 
 
 # T-1269 contract: view=alerts carries, under the FULL body's own key names, only the fields the app shell's global
@@ -484,10 +573,54 @@ def alerts_view(result: dict) -> dict:
             "alert_stats": {"flood": bool(stats.get("flood")) if isinstance(stats, dict) else False}}
 
 
+# T-2128 contract: view=dashboard carries, under the FULL body's own key names, only what the Dashboard reads
+# (mia/web/components/dashboard: model.js yourDayView / toApprove / premiumFacts / itemName, template.js mySymbols /
+# newsView, Dashboard.jsx buildView): the Tracker's day summary whole (closed_today), the open positions' underlyings,
+# every queue.items row's name / entry / live quote / premium_chase check, counts and the reasons. The default body
+# (~600-700 KB with the held lane's evidence) stays for its other readers (probe, smoke); the lanes are not changed.
+DASHBOARD_VIEW_TOP_KEYS = ("mode", "as_of", "counts", "active_reason", "closed_today")
+DASHBOARD_VIEW_ACTIVE_KEYS = ("position_id", "key", "underlying", "symbol", "tradingsymbol", "quote_age_seconds",
+                              "quote_state")   # quote age / state: the snapshot ages every view's active rows
+DASHBOARD_VIEW_QUEUE_KEYS = ("event_id", "symbol", "title", "segment")
+DASHBOARD_VIEW_CONTRACT_KEYS = ("display_name", "tradingsymbol", "underlying")
+DASHBOARD_VIEW_QUOTE_KEYS = ("ask", "ltp", "bid", "as_of")
+DASHBOARD_VIEW_CHECK_KEYS = ("name", "status", "limit")
+DASHBOARD_VIEW_CHECKS = ("premium_chase",)
+
+
+def _dashboard_queue_row(item: dict) -> dict:
+    out = _pick(item, DASHBOARD_VIEW_QUEUE_KEYS)
+    pay = item.get("payload")
+    if isinstance(pay, dict):
+        out["payload"] = _pick(pay, ("price",))
+        if isinstance(pay.get("contract"), dict):
+            out["payload"]["contract"] = _pick(pay["contract"], DASHBOARD_VIEW_CONTRACT_KEYS)
+    if isinstance(item.get("liquidity"), dict):
+        out["liquidity"] = _pick(item["liquidity"], DASHBOARD_VIEW_QUOTE_KEYS)
+    gate = item.get("risk_gate")
+    if isinstance(gate, dict):
+        out["risk_gate"] = {"checks": [_pick(c, DASHBOARD_VIEW_CHECK_KEYS) for c in gate.get("checks") or []
+                                       if isinstance(c, dict) and c.get("name") in DASHBOARD_VIEW_CHECKS]}
+    return out
+
+
+def dashboard_view(result: dict) -> dict:
+    """T-2128: the /monitor body for view=dashboard (the Dashboard's monitorDashboard read): DASHBOARD_VIEW_* above.
+    `active` null stays null (Tracker unreadable); the other queue lanes and every card's evidence are left out. Same
+    build as every other view; nothing in the build is changed."""
+    queue = result.get("queue") or {}
+    active = result.get("active")
+    return {**_pick(result, DASHBOARD_VIEW_TOP_KEYS), "view": "dashboard",
+            "active": [_pick(r, DASHBOARD_VIEW_ACTIVE_KEYS) for r in active if isinstance(r, dict)]
+            if isinstance(active, list) else active,
+            "queue": {"items": [_dashboard_queue_row(i) for i in queue.get("items") or [] if isinstance(i, dict)]}}
+
+
 def shape_monitor(result: dict, view: str | None) -> dict:
     """T-1380: one view of a /monitor build as the JSON-able dict FastAPI would encode (jsonable_encoder)."""
-    shaped = desk_view(result) if view == "desk" else alerts_view(result) if view == "alerts" else result
-    if view == "alerts":
+    shaped = (desk_view(result) if view == "desk" else alerts_view(result) if view == "alerts"
+              else dashboard_view(result) if view == "dashboard" else result)
+    if view in ("alerts", "dashboard"):
         return jsonable_encoder(shaped)
     return monitor_shared.share(   # T-2128 / T-2131: market-wide facts once per body (on the encoded copy)
         jsonable_encoder(shaped))

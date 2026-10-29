@@ -100,7 +100,7 @@
         byCap: null, binding, atMost: s.at_most || null, lossAtStop: s.loss_per_lot_at_stop ?? null, costs: s.costs_per_lot ?? null,
         slippage: s.slippage_per_lot ?? null, slippageBasis: s.slippage_basis || null, lossPerLot: s.loss_per_lot_all_in ?? null, lossR: null,
         planned: s.planned_risk_per_lot ?? null, sizedOn: s.sized_on || null, modelled: s.modelled_risk_per_lot ?? null, notional: s.one_lot_notional ?? null,
-        cashPerLot: s.cash_per_lot ?? null, worstCase: s.worst_case_per_lot ?? null, worstCaseR: null,
+        cashPerLot: s.cash_per_lot ?? null, worstCase: s.worst_case_per_lot ?? null, worstCaseR: null, breakEvenPremium: s.break_even_premium ?? null,
         beAfter: s.break_even_hit_rate_after_costs ?? null, beBefore: s.break_even_hit_rate_before_costs ?? null, beTarget: s.break_even_target || null,
         oneR, oneRAvailable: null, cap, unavailable: un, notes: s.notes || [], source: src, oneRText, capText,
         text: text || `Lots that fit: ${num(s.lots_that_fit) ? s.lots_that_fit : 'UNAVAILABLE'}${parts ? ` (${parts})` : ''}${binding ? ` · binding: ${binding}` : ''}`};
@@ -111,9 +111,21 @@
     const byCap = null;
     const atMost = null;
     return {server: false, fit: 'UNAVAILABLE', fits: null, byRisk: null, byCash: null, byCap, binding: null, atMost, lossAtStop, costs: null, slippage: null,
-      lossPerLot: null, lossR: null, notional, cashPerLot: null, worstCase: null, worstCaseR: null, beAfter: null, beBefore: null, beTarget: null,
+      lossPerLot: null, lossR: null, notional, cashPerLot: null, worstCase: null, worstCaseR: null, breakEvenPremium: null, beAfter: null, beBefore: null, beTarget: null,
       oneR, oneRAvailable: null, cap, unavailable: {sizing: 'no server sizing block for this row'}, notes: [], source: src, oneRText, capText,
       text: 'Lots that fit: UNAVAILABLE (no server sizing for this row: Kite cash and charges unknown)'};
+  }
+  // T-373: the round trip at the stop and the premium break-even of 1 lot, in plain words, from the server's sizing block
+  // only (risk_budget.idea_sizing: loss_per_lot_at_stop, costs_per_lot = option_charges.round_trip entry -> stop,
+  // break_even_premium = option_facts.premium_for_net); no charge is computed here. Slippage stays on the "1 lot" line.
+  function stopFillFacts(sz) {
+    const z = sz || {};
+    const be = num(z.breakEvenPremium) ? ` · break-even premium ${price(z.breakEvenPremium)}` : '';
+    if (num(z.lossAtStop) && num(z.costs)) {
+      return {text: `−${money(z.lossAtStop + z.costs)} after charges (${money(z.costs)} round-trip charges)${be}`, tone: ''};
+    }
+    if (num(z.lossAtStop)) return {text: `−${money(z.lossAtStop)} before charges; charges UNAVAILABLE${be}`, tone: 'act'};
+    return {text: `UNAVAILABLE${z.server === false ? ' (no server sizing)' : ''}${be}`, tone: 'act'};
   }
   // T-882 (owner 16 Oct: no personal rules): no daily budget. The desk shows the open risk at the current stops of your
   // tracked trades (GET /api/orchestrator/risk-day) and never a P&L figure (owner decision Q3, T-612.7: P&L is on Trades).
@@ -668,6 +680,7 @@
           ...(num(sz.modelled) ? [kv('Sized on', `${sz.sizedOn || 'the larger loss'} · modelled invalidation loss ${money(sz.modelled)} (MODELLED)`)] : []),
           kv('Lots that fit', sz.text, sz.fit === 'DOES_NOT_FIT' ? 'act' : sz.fit === 'UNAVAILABLE' ? 'act' : ''),
           kv('Worst case', num(sz.worstCase) ? `${money(sz.worstCase)} per lot if the premium goes to zero` : `UNAVAILABLE${sz.server ? ' (buy charges unknown)' : ' (no server sizing)'}`),
+          ...(it.c ? [(f => kv('If the stop fills', f.text, f.tone))(stopFillFacts(sz))] : []),   // T-373
           kv('Break-even', be),
           ...cardFactLines(row.src),
           kv('Capital', `1 lot ${money(sz.notional)}`)],
@@ -1003,7 +1016,7 @@
       const limitsOn = Boolean(reasons.session_budget || reasons.window || reasons.sector);
       const why = seg === 'FNO'
         ? (limitsOn ? 'F&O count limits are ON (session cap, one per 15-minute window, one per sector), so some ideas were held back. ' : 'F&O has no count limit (your decision, 8 Oct): every idea whose gates all pass is alerted. ')
-          + 'An idea that fails a check (risk, ban list, backtest, liquidity, entry not reached, time window) is never dropped: it is listed under Watch only with its one blocking reason. '
+          + 'An idea that fails a check (risk, ban list, liquidity, entry not reached, time window) is never dropped: it is listed under Watch only with its one blocking reason. The backtest result is shown on every card as advice, never as a block (owner, 29 Oct). '
           + 'Only an idea that passes every check is Ready to take, and only that change makes a sound. '
           + 'A duplicate is the same underlying and option type already alerted this session. Held-back ideas are still tracked (Review -> Paper ideas). '
           + 'The count-limit switch is notifications.fno_count_limits in config/ideas.yaml (off since 8 Oct). Counts start from when this record was added.'
@@ -1142,11 +1155,15 @@
         since: row.desk.readySince ? `Ready since ${hhmm(row.desk.readySince)}` : 'Ready now'} : null,
       watch: R.verdictText(row).watch,
       paper: row.desk && row.desk.action !== 'TAKE' ? row.desk.paper || '' : '',
+      // T-2261 (owner 29 Oct 2026): the backtest verdict as advice on every card (amber when it loses or has no figure,
+      // green when it makes money after costs); it never decides the lane
+      backtest: row.desk && row.desk.backtest && !row.test ? row.desk.backtest : null,
       // T-2100: a carried option (no 15:15 exit): its expiry and sessions left, holding cost per lot per day, gap note
       carry: row.kind === 'position' && row.carry ? [row.carry.expiry, row.carry.cost, row.carry.gap].join(' · ') : '',
       carryTitle: row.kind === 'position' && row.carry ? `${row.carry.noPlanExit}. ${row.carry.costTitle}` : '',
       // T-1586: the one status word (Skip / Paper / Eligible) with its reason as the tooltip; display only
-      status: row.ideaStatus ? {word: row.ideaStatus.word, tone: STATUS_TONE[row.ideaStatus.status] || 'mute', title: row.ideaStatus.reason || 'meets every backtest minimum'} : null,
+      // T-2243: a held list card has no status reason (case file only); its tooltip is the card's own backtest line
+      status: row.ideaStatus ? {word: row.ideaStatus.word, tone: STATUS_TONE[row.ideaStatus.status] || 'mute', title: row.ideaStatus.reason || (row.holdLine ? `Backtest: ${row.holdLine}` : 'meets every backtest minimum')} : null,
       glyph: row.tier === 'acked' ? 'acked' : row.tier || 'none',
       glyphTitle: row.tier === 'acked' ? 'alert acknowledged' : row.tier ? `${row.tier} tier` : 'no alert',
       dots: answers.map(a => ({id: a.id, tone: a.tone})),
@@ -1156,7 +1173,7 @@
       dim: Boolean(row.dim), test: Boolean(row.test), capped: Boolean(row.capped), pastSl: Boolean(row.pastSl),
       evidence,
       ariaLabel: `${row.name}${row.side ? ` · ${row.side}` : ''}. ${row.chip ? row.chip.text : ''}${evidence ? `. Trade evidence: ${evidence.word}. ${evidence.reason}` : ''}${row.pastSl ? `. ${PAST_SL}` : ''}${weak ? `. ${weak.text}` : ''}`,
-      sig: [row.name, row.side, line2, row.sub, row.dist, row.desk && [row.desk.action, row.desk.reason, row.desk.why, row.desk.risk, row.desk.readySince, row.desk.paper], row.carry && row.carry.expiry, row.carry && row.carry.cost, row.lvl || row.holdLine || '', row.metric, row.metricTone, row.chip, row.ideaStatus && row.ideaStatus.word, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, selected, weak && weak.text, evidence && [evidence.word, evidence.reason], plain && plain.answers.map(a => [a.colour, a.text])],
+      sig: [row.name, row.side, line2, row.sub, row.dist, row.desk && [row.desk.action, row.desk.reason, row.desk.why, row.desk.risk, row.desk.readySince, row.desk.paper, row.desk.backtest && row.desk.backtest.text], row.carry && row.carry.expiry, row.carry && row.carry.cost, row.lvl || row.holdLine || '', row.metric, row.metricTone, row.chip, row.ideaStatus && row.ideaStatus.word, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, selected, weak && weak.text, evidence && [evidence.word, evidence.reason], plain && plain.answers.map(a => [a.colour, a.text])],
     };
   }
   // T-2083 / T-2111: Watch only keeps its first three cards (newest first) at every desktop width; expanding reveals the
@@ -1206,9 +1223,13 @@
     alertCap: {url: `${API_BASE}/ui-prefs/alert-cap`, ms: 60000},
   });
   const CASE_DETAIL_KEYS = Object.freeze(['sizing', 'risk_day', 'time_facts', 'stop_check', 'exposure', 'guardrails', 'message', 'history', 'backtest', 'idea_status']);   // idea_status: the list row has its word only (T-1586)
+  // T-373 / T-2243 (live 29 Oct): a view=desk entry row carries idea_status in its list form (word and reason, no
+  // `lines`), so since 25 Oct no case file of an entry card read its detail (no sizing, charges or break-even shown).
+  // idea_status counts as detail only with its lines.
+  const hasCaseDetail = s => CASE_DETAIL_KEYS.some(k => k in s && (k !== 'idea_status' || Array.isArray(s.idea_status?.lines)));
   function caseDetailNeeded(row, monitorView) {
     const s = row && row.kind === 'idea' ? row.src : null;
-    return Boolean(s && s.event_id && monitorView === 'desk' && !CASE_DETAIL_KEYS.some(k => k in s));
+    return Boolean(s && s.event_id && monitorView === 'desk' && !hasCaseDetail(s));
   }
   function withCaseDetail(row, detail, monitorView) {
     if (!caseDetailNeeded(row, monitorView)) return row;
@@ -1217,10 +1238,14 @@
       const merged = {...s, _detail: 'ok'};
       for (const k of CASE_DETAIL_KEYS) if (k in detail.body) merged[k] = detail.body[k];
       const dp = detail.body.payload;
-      if (s.payload && typeof s.payload.backtest_family === 'string' && dp && typeof dp === 'object') {
+      // a held card's list form is cut (T-1563 backtest records; T-2243 read_views DESK_HELD_LIST_CUT: the idea's later
+      // reasons, the plain block's next step and rupees): the case file takes the full ones
+      const held = row.queueKind === 'held';
+      if (s.payload && (held || typeof s.payload.backtest_family === 'string') && dp && typeof dp === 'object') {
         merged.payload = {...s.payload};
-        for (const k of ['backtest_gate', 'backtest_hold']) if (dp[k] && typeof dp[k] === 'object') merged.payload[k] = dp[k];
+        for (const k of ['backtest_gate', 'backtest_hold', ...(held ? ['detail'] : [])]) if (dp[k] && typeof dp[k] === 'object') merged.payload[k] = dp[k];
       }
+      if (held && detail.body.plain && typeof detail.body.plain === 'object') merged.plain = detail.body.plain;
       return {...row, src: merged};
     }
     return {...row, src: {...s, _detail: (detail && detail.state) || 'loading', _detail_reason: (detail && detail.reason) || null}};
@@ -1273,7 +1298,7 @@
     // lib/personal-trades.js) took the sixth place of "Finished", whose exits and ended ideas are the list's Finished section
     return k;
   }
-  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionLevels, positionPriceWord, isLastStreamTrade, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, laneEmpty, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, ideaStage, endedCounts, laneOrder, lanesInOrder, viewRows, assetSections: R.assetSections, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
+  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionLevels, positionPriceWord, isLastStreamTrade, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, laneEmpty, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, ideaStage, endedCounts, laneOrder, lanesInOrder, viewRows, assetSections: R.assetSections, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, stopFillFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
     unitOf, instrumentOf, plainOf, PLAIN_TONE, glossaryText, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, dayLine,
     levelsOfItem, displayName, phaseOf, expiryFacts, decidedEntriesToday, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,

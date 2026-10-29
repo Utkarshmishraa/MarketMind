@@ -115,10 +115,10 @@ def take_ready(monkeypatch):
     from orchestrator.ideas import desk_action
     real = desk_action.verdict
 
-    def verdict(item, lane):
+    def verdict(item, lane, advisory=None):   # T-2261: the advisory switch, passed through
         if lane == "items" and item.get("status") == "PENDING_APPROVAL" and not item.get("already_approved"):
             return {"desk_action": desk_action.TAKE, "why_take": "SIMULATED: approval mechanics only"}
-        return real(item, lane)
+        return real(item, lane, advisory)
     monkeypatch.setattr(desk_action, "verdict", verdict)
 
 

@@ -55,6 +55,11 @@
   --kpi-w: 150px;
   --card-min-w: 250px;
   --touch-target: 44px;
+  --chart-split-underlying: 55;
+  --chart-split-contract: 45;
+  --chart-pane-min-h: 320px;
+  --chart-single-min-h: 360px;
+  --chart-below-h: 56px;
   --rail-w: 280px;
   --list-w: 400px;
   --picker-w: 260px;

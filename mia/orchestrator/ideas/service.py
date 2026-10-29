@@ -24,13 +24,13 @@ import httpx
 import market_schedule
 
 from market_observability.incidents import IncidentLog
-from orchestrator import bar_source
+from orchestrator import bar_source, risk_budget
 from orchestrator.candles import KiteHistoryError, fetch_zerodha_batch_quotes
-from orchestrator.ideas import backtest_gate, ban_gate, index_plan, liquidity, ports
+from orchestrator.ideas import backtest_gate, ban_gate, index_plan, liquidity, loss_filters, ports
 from orchestrator.ideas.barcache import BarCache, BarCacheStore
 from orchestrator.ideas.equity import daily_contexts, find_setups
 from orchestrator.ideas.evidence import compute_outcome, entry_event
-from orchestrator.ideas.index_targets import index_targets
+from orchestrator.ideas.index_targets import NIFTY as NIFTY_TARGET, index_targets
 from orchestrator.ideas.lifecycle import STAGED_FAMILIES, TRACKING_ENDED, Idea, IdeaEvent
 from orchestrator.ideas.options import Contract, option_bias
 from orchestrator.ideas.messages import render_index_levels
@@ -87,6 +87,10 @@ OPTION_TRACKING_ENDED_REASON = ("tracking ended at the {last} close: later live 
 # T-1429: which pass a history read belongs to (set at the start of each pass; the tasks it starts inherit it), so each
 # pass reports its own history calls (the engine reader's counters are process-wide)
 _PASS_LANE: contextvars.ContextVar[str] = contextvars.ContextVar("ideas_pass_lane", default="other")
+# T-2166: when the current task's last history read was sent (its limiter grant, service clock); None = no history read
+# (an engine or sandbox answer). Set by _history's slot, read by _bars in the same task (each prefetch read is its own
+# task, so concurrent reads never see each other's time)
+HISTORY_SENT: contextvars.ContextVar[datetime | None] = contextvars.ContextVar("ideas_history_sent", default=None)
 # G7 / time-awareness audit #21: in the closing auction (INDEX close .. F&O close, CAS era 15:15-15:40) F&O still trades,
 # but no live pass ran, so ACTIVE ideas got no stop / target / trail / expiry-week FO.close exit until the next session
 # (and a past-session event is never routed as a live alert). An EXITS-ONLY pass now runs then: this pass's open idea
@@ -455,6 +459,7 @@ class IdeasService:
         async def slot() -> None:
             await self.limiter.wait(urgent, deadline)
             self.history_calls[_PASS_LANE.get()] += 1
+            HISTORY_SENT.set(self.clock())     # T-2166: the read goes out now (read back by _bars, same task)
 
         # T-1552: an option contract's read carries the switch; an underlying's call is exactly as before
         option = ({"option_contract": True, "option_source": getattr(self, "option_bars", bar_source.KITE_HISTORY)}
@@ -473,9 +478,11 @@ class IdeasService:
         bars (an empty "replace" merge would have wiped them) and the caller skips the symbol for this pass."""
         window = self.cache.fetch_window(token, interval, start, now)
         if window is not None:
+            HISTORY_SENT.set(None)
             fresh = await self._history(token, interval, window[0], window[1], urgent, deadline)
             self.cache.merge(token, interval, start, fresh, replace=window[0] == start)
-            self.cache.answered(token, interval, start, window, now)   # T-1976: closed bars are asked for once
+            # T-1976: closed bars are asked for once; T-2166: counted from when the read was sent, not the pass start
+            self.cache.answered(token, interval, start, window, now, HISTORY_SENT.get())
         return self.cache.bars(token, interval, start)
 
     async def _prefetch(self, requests: list[tuple[int, str, datetime]], now: datetime, urgent: bool,
@@ -1388,7 +1395,16 @@ class IdeasService:
         except Exception as exc:  # noqa: BLE001 - leasing is an optimisation
             _log.warning("stream_lease_targets_failed error=%s", type(exc).__name__)
             return
-        targets = lease_targets(active, waiting, links, ENTRY_PENDING_STATUSES)
+        try:   # T-1314 / T-2112: the option cards the Desk shows today (pending and held queue rows), newest first
+            from orchestrator.ideas.monitor import held_floor
+            from orchestrator.inbox import HELD_BACKTEST
+            cards = await asyncio.to_thread(self.store.inbox.select, statuses=["PENDING_APPROVAL", HELD_BACKTEST],
+                                            categories=["OPTION_IDEA"], oldest_first=False, limit=5000,
+                                            not_before=held_floor(today))
+        except Exception as exc:  # noqa: BLE001 - the ideas' own leases still go out
+            _log.warning("stream_lease_cards_failed error=%s", type(exc).__name__)
+            cards = []
+        targets = lease_targets(active, waiting, links, ENTRY_PENDING_STATUSES, desk_cards=cards)
         if targets["D"] or targets["C"]:
             await self.stream_leases.renew(self.manager.client, targets)
 
@@ -1714,6 +1730,13 @@ class IdeasService:
         # an index other than NIFTY needs NFO series in today's catalogue (nothing to quote otherwise; NIFTY as before)
         index_list = [t for t in index_list if t.root == "NIFTY" or contracts.get(t.root)]
         index_syms = frozenset(t.symbol for t in index_list)
+        # T-1006: the market index the staged loss filter compares with (NIFTY 50 spot), read with each chunk's options
+        market_cfg = loss_filters.settings(params.get("staged") or {}).get("market_agrees")
+        market_root = str(market_cfg.get("index_underlying", "NIFTY")) if market_cfg else None
+        costs = risk_budget.load_costs() if loss_filters.settings(params.get("staged") or {}).get("cost_share") else None
+        market_token = None if market_root is None else next(
+            (t.token for t in index_list if t.root == market_root),
+            NIFTY_TARGET.token if market_root == NIFTY_TARGET.root else None)
         targets = [(t.symbol, t.token, t.root) for t in index_list] + [
             (s, tokens[s], s) for s in sorted(contracts)
             if s in tokens and s in members and s not in index_syms and (s not in ban_blocked or s in monitored)]
@@ -1796,14 +1819,18 @@ class IdeasService:
                     picked.append((symbol, root, prev, bars, picks, profile))
                 plans = picked
                 await self._prefetch([(p.instrument_token, "1m", session_start) for _, _, _, _, ps, _ in plans
-                                      for p in ps], at, urgent, lane_deadline)
+                                      for p in ps] + ([(market_token, "1m", session_start)]
+                                                      if market_token is not None and plans else []),
+                                     at, urgent, lane_deadline)
+                market = self.cache.bars(market_token, "1m", session_start) if market_token is not None else None
                 derived_by: dict[str, tuple[list[Idea], list[str]]] = {}
                 for symbol, root, prev, bars, _, profile in plans:
                     try:
                         derived = simulate_staged(symbol, prev, bars, contracts.get(root, []),
                                                   lambda c: self.cache.bars(c.instrument_token, "1m", session_start),
                                                   params["staged"], now=at, volume_profile=profile,
-                                                  stored_approaching=approached, strike_liquidity=strike_liq.get(root))
+                                                  stored_approaching=approached, strike_liquidity=strike_liq.get(root),
+                                                  market_bars=market, costs=costs)
                         if symbol in ban_blocked:   # exits of a stored idea only; never a new entry (see above)
                             derived = [i for i in derived if i.idea_id in stored_today]
                         vanished = [] if open_ids is not None else self._vanished_triggers(

@@ -13,7 +13,7 @@ import pytest
 
 from orchestrator import clock as clk
 from orchestrator.ideas.pacing import PassTuning
-from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
+from orchestrator.tests.fake_kite import SESSION, at_ist, build_service, lifecycle_only
 
 UTC = timezone.utc
 
@@ -160,6 +160,7 @@ def test_one_failing_symbol_never_stops_the_pass_but_a_rejected_token_does(tmp_p
 
 def test_an_entry_trigger_is_recorded_within_the_latency_target(tmp_path, monkeypatch):
     service, kite, _ = build_service(tmp_path, symbols=40, watch=8, scale=200.0, monkeypatch=monkeypatch)
+    lifecycle_only(monkeypatch)   # entry timing alone: the T-1006 loss filters have their own test
     kite.breakout, kite.prices = {1}, {"S000": 101.5}
     tuned(service, latency_target_s=90.0)
     clock = {"now": at_ist(SESSION, "10:50")}

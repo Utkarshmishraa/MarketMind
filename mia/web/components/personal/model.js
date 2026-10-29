@@ -6,14 +6,16 @@ import {ageLabel, istClock, istDate, istDateKey, istStamp, timestampAge} from '@
 // arithmetic on those numbers, each labelled with its basis. A missing input is UNAVAILABLE or UNKNOWN, never 0.
 // Decision support only: nothing here places, modifies or cancels an order.
 import {
-  DASH, aggregatePnlContract, displayNameOf, fmtInt, fmtPrice, fmtRMultiple, fmtRupees, isNum, kiteSymbol,
+  DASH, IN, aggregatePnlContract, displayNameOf, fmtInt, fmtPrice, fmtRMultiple, fmtRupees, isNum, kiteSymbol,
 } from '@/lib/personal-trades';
 import {positionPriceStatus} from './live-prices';
 import {plainText} from './plain-basis';
 import {marketSession} from '@/lib/trading-window';
-import {specialSession} from '@/components/dashboard/schedule';
+import {misOfDay, specialSession} from '@/components/dashboard/schedule';
 import carryWordsModule from '@/lib/carry-words.js';
-import stopForce from '@/lib/stop-in-force.js';   // T-2050: the one stop of an open leg
+import stopForce from '@/lib/stop-in-force.js';
+import {formatNumber} from '@/lib/ui-core/intl-cache.js';
+import {UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE, unavailableText} from '@/lib/missing-words';   // T-2050: the one stop of an open leg
 
 const {carryWords} = carryWordsModule;
 
@@ -24,14 +26,9 @@ const openPnlSnapshot = positions => {
   const values = open.map(openPnlOf);
   return {value: values.every(v => v !== null) ? values.reduce((sum, v) => sum + v, 0) : null, count: open.length};
 };
-const IN = (v, digits = 2) => Number(v).toLocaleString('en-IN', {minimumFractionDigits: digits, maximumFractionDigits: digits});
-// T-1506: the words a trader reads for a missing figure (inside a sentence; a line or a value starts with a capital).
-// Status codes the page compares (a rule check's 'UNAVAILABLE', an exit source's 'UNKNOWN') stay codes and are never shown.
-export const UNAVAILABLE = 'not available';
-export const UNKNOWN = 'not known';
-/** The same words as a whole value or the start of a line. */
-export const UNAVAILABLE_VALUE = 'Not available';
-export const UNKNOWN_VALUE = 'Not known';
+// T-1506: the words a trader reads for a missing figure: the one copy is lib/missing-words.js (T-1697), read here and
+// passed on to this page's modules.
+export {UNAVAILABLE, UNKNOWN, UNAVAILABLE_VALUE, UNKNOWN_VALUE, unavailableText};
 
 // Backend fields this page needs and the Tracker does not send yet. Each is shown as "not available" where it applies;
 // the ticket ids are for developers and never appear on screen (T-1506).
@@ -45,7 +42,6 @@ export const BACKEND_TICKETS = Object.freeze([
   {id: 'T-391.BE6', field: 'sizing at entry (lots the cash allowed) stored with each closed leg', where: 'rule check "size within the lots the cash allowed"'},
 ]);
 export const ticket = id => BACKEND_TICKETS.find(t => t.id === id);
-export const unavailableText = reason => `${UNAVAILABLE_VALUE}: ${reason}`;
 /** A rule check's status code (KEPT / BROKEN / N/A / UNAVAILABLE) in words; the code stays the row's data-status. */
 const CHECK_WORDS = {KEPT: 'Kept', BROKEN: 'Broken', 'N/A': 'Not judged', UNAVAILABLE: 'Not checked'};
 export const checkWord = status => CHECK_WORDS[status] || status;
@@ -56,6 +52,14 @@ export function istDay(v) {
 }
 export function shortIstDay(v) {
   return istDate(v) || null;
+}
+/** T-2228 (live 29 Oct, RELIANCE NOV 1200 CE: a leg carried from 28 Oct said "opened 09:27"): when an open leg was
+ * opened, naming the carry; today's leg keeps its time only. '' when nothing is known. */
+export function openedWords(p = {}, now = Date.now()) {
+  if (!p.opened_at) return p.carried ? 'carried from an earlier session' : '';
+  const day = istDay(p.opened_at);
+  if (p.carried || (day && day !== istDay(now))) return `carried from ${shortIstDay(p.opened_at) || 'an earlier session'} (opened ${istHM(p.opened_at) || DASH} that day)`;
+  return `opened ${istHM(p.opened_at) || DASH}`;
 }
 export function istHM(v) {
   return istClock(v) || null;
@@ -121,10 +125,10 @@ export function levelMeasure(level, p = {}) {
   const entry = num(p.anchor_entry) ?? num(p.avg_price) ?? num(p.entry_price);
   const lot = num(p.lot_size);
   const {stop} = entryStopOf(p);
-  if (!isNum(level) || entry == null) return {value: num(level), pts: null, perLot: null, tradeR: null};
+  if (!isNum(level) || entry == null) return {value: num(level), entry, pts: null, perLot: null, tradeR: null};
   const pts = sideSign(p) * (Number(level) - entry);
   const risk = stop == null ? null : Math.abs(entry - stop);
-  return {value: Number(level), pts, perLot: lot == null ? null : pts * lot, tradeR: risk ? pts / risk : null};
+  return {value: Number(level), entry, pts, perLot: lot == null ? null : pts * lot, tradeR: risk ? pts / risk : null};
 }
 
 /** MIA rule levels for this position (not an idea), in points, ₹/lot and trade R; UNAVAILABLE with the Tracker's reason. */
@@ -170,13 +174,14 @@ export function partialExit(p = {}) {
     chargesNote: charges != null ? `partial-exit charges ${fmtRupees(charges, {signed: false})} (₹20 + GST brokerage per exit order, costs.yaml)` : null};
 }
 
-/** Stop reached on an open leg: how far past the stop, the damage, the time since, qty still to exit. */
-export function stopReached(p = {}) {
+/** Stop reached on an open leg NOW (T-2219: lib/stop-in-force.js stopReachedNow, the one rule; an old hit the price has
+ *  recovered from is not reached): how far past the stop, the damage, the time since, qty still to exit. */
+export function stopReached(p = {}, now = Date.now()) {
   if (p.status !== 'OPEN') return null;
-  const stop = num(p.risk_now?.stop), ltp = num(p.ltp), qty = num(p.quantity) == null ? null : Math.abs(Number(p.quantity));
-  const hit = firstEvent(p, 'STOP_HIT');
-  const through = stop != null && ltp != null && sideSign(p) * (ltp - stop) <= 0;
-  if (!hit && !through) return null;
+  const today = istDay(now);
+  const state = stopForce.stopReachedNow(p, {sameSession: at => Boolean(today) && istDay(at) === today});
+  if (!state.reached) return null;
+  const {stop, ltp, hit} = state, qty = num(p.quantity) == null ? null : Math.abs(Number(p.quantity));
   const pts = stop != null && ltp != null ? Math.max(0, sideSign(p) * (stop - ltp)) : null;
   return {pts, rupees: pts != null && qty != null ? pts * qty : null, tradeR: num(p.risk_now?.r_multiple_now), since: hit?.at || null, qty,
     option: isOption(p)};
@@ -461,7 +466,7 @@ export const FILTERS = [['all', 'All'], ['open', 'Open'], ['closed', 'Closed'], 
 export function rowChip(row, ctx = {}) {
   const p = row.p;
   if (row.kind === 'open') {
-    if (stopReached(p)) return {word: 'STOP REACHED', tier: 'critical', why: 'stopReached'};
+    if (stopReached(p, ctx.now)) return {word: 'STOP REACHED', tier: 'critical', why: 'stopReached'};
     const ts = timeState(p, ctx.now, ctx.config);
     if (ts?.tier === 'critical') return {word: 'TIME EXIT', tier: 'critical', why: 'timeExit'};
     if (!isNum(p.risk_now?.stop)) return {word: 'NO STOP', tier: 'action', why: 'noStop'};
@@ -602,16 +607,31 @@ export function exitSourceOf(t = {}) {
 
 /** A closed MIS leg that ended at or after the MIS square-off time may be the broker square-off. With the Tracker's
  * exit source (T-391.BE3) the fact states it; without one (UNKNOWN or an older payload) it stays "possibly". */
+// T-2181: the MIS square-off segment of a leg (market_contracts/broker_mis.py SEGMENTS): F&O contracts, else a stock,
+// whose time depends on whether it has F&O (not on the leg): known only when both stock times are the same.
+function misOfLeg(t, m) {
+  const kind = String(t.kind || '').toUpperCase();
+  if (kind === 'OPTION' || kind === 'FUTURE') return m.fo || null;
+  return m.cas_stocks && m.cas_stocks === m.non_cas_stocks ? m.cas_stocks : null;
+}
 export function squareOffFact(t = {}, config = {}) {
   const src = exitSourceOf(t);
   if (src?.broker === true) return src.text;
   if (src?.broker === false) return null;
-  const mis = config?.facts?.misFo;
-  if (String(t.product || '').toUpperCase() !== 'MIS' || !mis || !t.exit_at) return null;
+  if (String(t.product || '').toUpperCase() !== 'MIS' || !t.exit_at) return null;
+  const why = src ? src.text : unavailableText('exit source not recorded');
+  // T-2181: a leg closed on a special session is judged only against that day's own cited Zerodha time (config/context
+  // facts.misToday, T-2180); without one the square-off time is not known, never the regular-day time.
+  const exitDay = istDay(t.exit_at), special = specialSession(config?.schedule, exitDay);
+  const day = special ? misOfDay(config, exitDay) : null;
+  const mis = special ? (day ? misOfLeg(t, day) : null) : config?.facts?.misFo;
+  if (special && !mis) {
+    return `Closed at ${istHM(t.exit_at)} on a special session (${special.name || exitDay}): the Zerodha MIS square-off time for it is ${UNKNOWN} (Zerodha has not published it; the regular-day time does not apply), so a broker square-off cannot be ruled out (${why}).`;
+  }
+  if (!mis) return null;
   if (istHM(t.exit_at) < mis) return null;
   const f = config.facts;
-  const why = src ? src.text : unavailableText('exit source not recorded');
-  return `Closed at ${istHM(t.exit_at)}, at or after the Zerodha MIS square-off ${mis}: possibly an exit by broker square-off (${why}). Charges model may be incomplete${isNum(f.squareOffCharge) ? ` (RMS ₹${f.squareOffCharge} + ${f.squareOffGstPct ?? DASH}% GST per order is not in costs.yaml)` : ''}.`;
+  return `Closed at ${istHM(t.exit_at)}, at or after the Zerodha MIS square-off ${mis}${day ? ` (${special.name || 'special session'}, ${day.evidence[0].title})` : ''}: possibly an exit by broker square-off (${why}). Charges model may be incomplete${isNum(f.squareOffCharge) ? ` (RMS ₹${f.squareOffCharge} + ${f.squareOffGstPct ?? DASH}% GST per order is not in costs.yaml)` : ''}.`;
 }
 
 // ── Performance ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -754,7 +774,8 @@ export function kiteReconcile(kiteBody, positionsBody, read = {}) {
     kiteTotal += atLive ?? 0;
     bySymbol[sym] = {avg: isNum(r.average_price) && Number(r.average_price) > 0 ? Number(r.average_price) : null,
       pnl: atLive, pnlAtKitePrice: pnl, qty, bought: isNum(r.buy_quantity) ? Number(r.buy_quantity) : null,
-      sold: isNum(r.sell_quantity) ? Number(r.sell_quantity) : null, repriced: atLive !== pnl};
+      sold: isNum(r.sell_quantity) ? Number(r.sell_quantity) : null, repriced: atLive !== pnl,
+      overnight: isNum(r.overnight_quantity) ? Number(r.overnight_quantity) : null};
   }
   const carried = rows.some(r => isNum(r.overnight_quantity) && Number(r.overnight_quantity) !== 0);
   const day = positionsBody?.day || {};
@@ -765,7 +786,7 @@ export function kiteReconcile(kiteBody, positionsBody, read = {}) {
   const diff = miaTotal - kiteTotal;
   const tolerance = 1 + rows.length * 0.5;   // rupee rounding only: both sides now use the same prices
   const ok = Math.abs(diff) <= tolerance;
-  const r0 = v => Math.round(v).toLocaleString('en-IN');
+  const r0 = v => formatNumber(Math.round(v), 'en-IN');
   return {state: ok ? 'match' : 'mismatch', bySymbol, kiteTotal, miaTotal, diff,
     text: `Reconcile: Kite ₹${r0(kiteTotal)} · MIA ₹${r0(miaTotal)} · ${ok ? 'match' : `MISMATCH (Δ ₹${r0(Math.abs(diff))})`}`,
     // the pill's words (live 23 Oct: "Reconcile: Kite ₹3,990 · N…" was cut in its 160 px slot): the verdict and the gap;
@@ -779,7 +800,10 @@ export function kitePositionLine(kite, p) {
   const k = kite?.bySymbol?.[String(p?.tradingsymbol || '').toUpperCase()];
   if (!k || k.avg == null) return null;
   const sold = isNum(k.sold) && k.sold > 0 ? `; includes ${fmtInt(k.sold)} sold today` : '';
-  return `Kite position: average ₹${fmtPrice(k.avg)}${isNum(k.pnl) ? `, P&L ${fmtRupees(k.pnl)}${k.repriced ? ' at the live price' : ''}` : ''} (all of today's buys${sold}). MIA shows the lots still open (FIFO).`;
+  // T-2228: a carried position's Kite average also counts the lots carried from an earlier session, never "today's buys" only
+  const carried = Boolean(p?.carried) || (isNum(k.overnight) && k.overnight !== 0);
+  const what = carried ? "the lots carried from an earlier session and today's buys" : "all of today's buys";
+  return `Kite position: average ₹${fmtPrice(k.avg)}${isNum(k.pnl) ? `, P&L ${fmtRupees(k.pnl)}${k.repriced ? ' at the live price' : ''}` : ''} (${what}${sold}). MIA shows the lots still open (FIFO).`;
 }
 
 

@@ -32,6 +32,15 @@ SECTOR_INDICES = ["NIFTY 50", "NIFTY BANK", "NIFTY AUTO", "NIFTY FIN SERVICE", "
                   "NIFTY OIL AND GAS", "NIFTY CONSR DURBL", "NIFTY CHEMICALS", "NIFTY CAPITAL MKT", "NIFTY IND DEFENCE"]
 
 
+def minute_history_symbols() -> dict[str, str]:
+    """The one universe the minute_history job archives: file stem -> kind (F&O stocks + sector indices).
+    Readiness (orchestrator.batch_health) counts exactly these, so a renamed or delisted symbol's old file stays as
+    history without failing the previous-session check (T-1960)."""
+    stems = {s.replace(" ", "_"): "STOCK" for s in option_underlyings()}
+    stems.update({s.replace(" ", "_"): "INDEX" for s in SECTOR_INDICES})
+    return stems
+
+
 async def fetch(client, settings, headers, limiter, token: int, interval: str, start: datetime, end: datetime,
                 sleep=asyncio.sleep) -> list:
     """Chunked history. DF-3 (the old loop never retried): a rate limit, server error or network failure is retried

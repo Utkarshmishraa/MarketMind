@@ -33,7 +33,7 @@ export async function fetchStaged(load, {hasData = false, stages = STAGED_MS.len
   }
 }
 
-/** T-1269: the Dashboard keeps the full monitor payload (the monitorDashboard dataset); the shell reads only view=alerts. */
+/** T-2128: the Dashboard reads view=dashboard (the monitorDashboard dataset: only the fields it shows); the shell reads view=alerts. */
 export function useMonitor() {
   const query = liveResult(useDataset('monitorDashboard'));
   return {...query, at: query.updatedAt, loading: !query.data && !query.error, reload: query.refetch};

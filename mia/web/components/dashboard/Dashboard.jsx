@@ -146,6 +146,7 @@ function MyDayDetail({yourDay}) {
   return <div data-testid="dashboard-pnl-contract">
     <p>Open trades (gross, before exit charges): {yourDay.openText ?? '—'}</p>
     {yourDay.partsText ? <p data-testid="day-net-parts">{yourDay.partsText}</p> : null}
+    {yourDay.m2mText ? <p className="ui-state" data-testid="day-net-m2m">{yourDay.m2mText}</p> : null}
     {yourDay.contractItems?.length ? yourDay.contractItems.map((item, index) => <PnlContractFigures key={item.id || index} items={item} testid="pnl-contract" />)
       : <p className="ui-state">No closed legs today.</p>}
     <p className="ui-state">Trades in full: Trades › Today.</p>

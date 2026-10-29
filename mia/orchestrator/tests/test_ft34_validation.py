@@ -15,7 +15,7 @@ def client(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("IDEAS_WORKER_ENABLED", "false")
     app = create_app(make_settings(tmp_path / "ft34.db", insight=False))
     with TestClient(app) as test_client:
-        monkeypatch.setattr(app.state.providers, "zerodha_credentials", lambda: ("k", "t"), raising=False)
+        monkeypatch.setattr(app.state.market, "zerodha_credentials", lambda: ("k", "t"), raising=False)
         yield test_client
 
 

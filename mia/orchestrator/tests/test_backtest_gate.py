@@ -151,8 +151,9 @@ def enforce_policy(monkeypatch):
     return policy
 
 
-def test_config_is_enforce_negative_by_owner_decision_and_every_threshold_comes_from_risk_yaml():
-    assert RISK["backtest_gate"]["mode"] == "enforce_negative"   # T-1357 (owner, 22 Oct 2026; T-775 shadow before)
+def test_config_is_advisory_by_owner_decision_and_every_threshold_comes_from_risk_yaml():
+    # T-2261 (owner, 29 Oct 2026, D-011: "flip the switch today", all families); enforce_negative (T-1357) before
+    assert RISK["backtest_gate"]["mode"] == "advisory"
     assert RISK["backtest_gate"]["on_missing"] == "HOLD" and RISK["backtest_gate"]["allow_override"] is True
     assert all(GATE.get(k) is not None for k in backtest_gate.REQUIRED)
     assert load_validation()["backtest_gate"]["certification_ledger"].endswith(".jsonl")

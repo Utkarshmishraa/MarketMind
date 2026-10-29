@@ -356,11 +356,18 @@ describe('owner 17 Oct: Settings shows times and plain words', () => {
     expect(by.equity_cutoff.value).not.toMatch(/cash close|0 min/);
   });
   it('the release rule is one text, built from deploy/ops.conf through the registry (HH:MM or G9 schedule anchors)', () => {
-    expect(releaseRule(ANCHORED).plain).toBe('No changes from 08:15 IST to 15:45 IST on trading days; releases any other time, after a passed full release gate.');
+    expect(releaseRule(ANCHORED).plain).toBe('No changes from 08:15 IST to 15:45 IST on trading days; releases any other time, after the release checks pass.');
     const anchors = [{id: 'ops.freeze_start', value: 'CM_CAS.open-60m'}, {id: 'ops.freeze_end', value: 'FO.close+5m'}];
-    expect(releaseRule(anchors).plain).toBe('No changes from 60 min before the cash open to 5 min after the F&O close on trading days; releases any other time, after a passed full release gate.');
-    expect(releaseRule([]).plain).toMatch(/not available/);
-    expect(releaseRule([{id: 'ops.freeze_start', value: 'XX.open-60m'}, anchors[1]]).plain).toMatch(/not available/);
+    expect(releaseRule(anchors).plain).toBe('No changes from 60 min before the cash open to 5 min after the F&O close on trading days; releases any other time, after the release checks pass.');
+    // T-1819 (live 29 Oct): the window the server resolved is shown as clock times; a missing window never says 'unreadable'
+    const TODAY = (time) => ({ session_date: '2026-10-29', session_is_today: true, era: 'NSE-CAS-2026-08', fields: { '': { anchor: 'x', time } } });
+    const resolved = [{ ...anchors[0], resolved: TODAY('08:15') }, { ...anchors[1], resolved: TODAY('15:45') }];
+    expect(releaseRule(resolved).plain).toBe('No changes from 60 min before the cash open to 5 min after the F&O close on trading days (today 08:15 to 15:45 IST); releases any other time, after the release checks pass.');
+    for (const missing of [[], [{id: 'ops.freeze_start', value: 'XX.open-60m'}, anchors[1]], [{id: 'ops.freeze_start', value: null}, {id: 'ops.freeze_end', value: null}]]) {
+      const rule = releaseRule(missing);
+      expect(rule.plain).toMatch(/whole trading day counts as frozen/);
+      expect(JSON.stringify(rule)).not.toMatch(/unreadable|not available|Update MarketMind/);
+    }
     const items = glossaryItems(ANCHORED);
     expect(items.filter(([t]) => t === 'Release window')).toHaveLength(1);
     const all = JSON.stringify([GLOSSARY, items]);

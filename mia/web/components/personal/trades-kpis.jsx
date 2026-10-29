@@ -59,7 +59,7 @@ export function tradesKpis({day, strip, lanes, ctx, riskDay, riskDayAt, riskDayE
   const base = {asOf: at, staleAfterS, closed};
   const why = error ? `Trade Tracker positions not readable (${error})` : !at && !loading ? 'Kite fills not synced yet' : null;
   const na = (k) => (why && k.value === null ? {...k, reason: why} : k);
-  // T-2113: Net today is the Tracker's ONE day net (closed + open at the latest price - charges paid today), the same
+  // T-2113: Net today is the Tracker's ONE day net (Kite positions P&L from each leg's entry - charges paid today), the same
   // figure as the Dashboard "My day, net"; its own as-of and STALE / closed state (the closed-legs-only sum is gone)
   const dn = dayNetView(day);
   const net = dn.value;
@@ -85,7 +85,8 @@ export function tradesKpis({day, strip, lanes, ctx, riskDay, riskDayAt, riskDayE
         value: net === null && (trades === 0 || (trades === null && !error && !loading && !(lanes?.closedToday || []).length)) ? 'No trades' : money(net)}),
       ...(day?.day_net && (dn.closed || day.day_net.legs === 0) ? {} : {change: trades === null ? '' : `${trades} trade${trades === 1 ? '' : 's'}`}),
       detail: <div data-testid="net-today-detail">
-        <p>Gross today: <b>{sentenceMoney(dn.gross)}</b> · closed <b>{sentenceMoney(dn.realised)}</b> + open <b>{sentenceMoney(dn.unrealised)}</b></p>
+        <p data-testid="net-today-parts">{dn.partsLine}</p>
+        {dn.m2mLine ? <p data-testid="net-today-m2m">{dn.m2mLine}</p> : null}
         <p>Charges paid today: <b>{charges === null ? 'not available' : sentenceMoney(charges)}</b> · closed trades {sentenceMoney(dn.chargesClosed)}, open trades' entries {sentenceMoney(dn.chargesOpen)}</p>
         {breakdown.length ? <table className="ui-table" data-testid="charges-breakdown"><caption>Closed trades' charges</caption><tbody>{breakdown.map(([k, v]) => <tr key={k}><th scope="row">{k.replaceAll('_', ' ')}</th><td>{sentenceMoney(num(v))}</td></tr>)}</tbody></table> : null}
         <p>Trades opened today: {num(strip?.trades?.value) ?? '—'} (count only, no limit). {strip?.discipline?.entries?.basis || ''}</p>

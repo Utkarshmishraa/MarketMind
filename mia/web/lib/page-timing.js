@@ -79,8 +79,18 @@ export function busyEnd(items, viewStart, quietMs) {
   return end;
 }
 
-/** The view's busy items: its reads, the hub's answers, chunks and long tasks. */
-const busyItems = v => [...v.reads, ...v.other];
+/** T-1928 (live 29 Oct: Trades 6.5-11.6 s to finish while its slowest read took 290 ms): a read of a path this view
+ *  already had answered is that path's poll repeating (the open positions' live prices every 1 s start within the 1 s
+ *  quiet gap of the last answer, so the busy period ran on until a timer slipped), not the page loading. Only the first
+ *  answer of each path counts, plus any read of it started before that answer came (a duplicate read still loads). */
+export function loadingReads(reads) {
+  const answered = new Map();   // path -> end of its first answer
+  for (const r of reads) answered.set(r.path, Math.min(answered.get(r.path) ?? Infinity, r.end));
+  return reads.filter(r => r.start <= answered.get(r.path));
+}
+
+/** The view's busy items: its loading reads, the hub's answers, chunks and long tasks. */
+const busyItems = v => [...loadingReads(v.reads), ...v.other];
 
 /** The paths of reads in flight that started inside the busy period (ending at `end`, or the view's start). */
 export function pendingPaths(inflightRows, viewStart, end, quietMs) {

@@ -418,4 +418,4 @@ def test_idea_explain_reads_personal_trades_and_the_quote_side_by_side(monkeypat
     assert body["available"], body
     # run one after the other, the first read times out waiting for the second and is reported as failed
     assert seen[0]["personal_trades"] == {"available": True, "closed_count": 0}
-    assert started["quote_done"].is_set() and "quote read failed" not in str(seen[0]["quote_now"].get("reason"))
+    assert started["quote_done"].is_set() and "quote read failed" not in seen[0]["idea"]["card_state"]["quote_words"]

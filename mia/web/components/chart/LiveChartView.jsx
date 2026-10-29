@@ -65,8 +65,13 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
     return liveWatch && currentWatch?.items !== liveWatch.items
       ? held.map(s => s.id === 'manual-watch' ? liveWatch : s) : held;
   }); }, [sections]);
-  const section = sec => (
-    <details key={sec.id} className={styles.railSection} data-rail={sec.id} open={Boolean(sec.open)} data-pending={sec.pending ? 'true' : undefined}
+  // T-2196: a Desk lane drawn above the search (My trades) says it is reading until the Desk list answers, never "No open trades."
+  const section = sec => (sec.lane && listLoading
+    ? <details key={sec.id} className={styles.railSection} data-rail={sec.id} open={Boolean(sec.open)}>
+      <summary className={styles.railHead}>{sec.title}</summary>
+      <p className={styles.dim} role="status">Reading your trades…</p>
+    </details>
+    : <details key={sec.id} className={styles.railSection} data-rail={sec.id} open={Boolean(sec.open)} data-pending={sec.pending ? 'true' : undefined}
       onToggle={event => { if (event.currentTarget.open) onOpenSection?.(sec); }}>
       {/* T-1698: a lane whose read waits for it to be opened (Finished) shows no final count until then */}
       <summary className={styles.railHead}>{sec.title}<span className={styles.railCount}
@@ -76,6 +81,9 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
       {items(sec.items)}
     </details>
   );
+  // T-2196: everything up to the indices sits above the search (My trades first: railModel), the rest of the Desk list below
+  const cut = Math.max(1, shown.findIndex(s => s.id === 'indices') + 1);
+  const head = shown.slice(0, cut), tail = shown.slice(cut);
   const release = event => { if (!event.currentTarget.contains(document.activeElement)) setHeldSections(null); };
   const items = rows => <ul className={styles.railList}>
     {rows.map(it => (
@@ -95,9 +103,9 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
       onPointerEnter={() => setHeldSections(current => current || sections)} onPointerLeave={release}
       onFocusCapture={() => setHeldSections(current => current || sections)}
       onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) setHeldSections(null); }}>
-      {section(shown[0])}
-      {/* T-1510: the symbol search sits under the indices and the Desk list comes last, drawn once its read answered, so
-          the list arriving never moves anything above it (a 0.03 layout shift on load) */}
+      {head.map(section)}
+      {/* T-1510: the symbol search sits under the indices and the rest of the Desk list comes last, drawn once its read
+          answered; T-2196: My trades leads the rail, drawn from the first paint with a reading line until the list answers */}
       <form className={styles.stockForm} onSubmit={onStockSubmit} role="search">
         <label htmlFor="live-chart-stock" className={styles.railHead}>Search stocks <kbd>Ctrl K</kbd></label>
         <div className={styles.row}>
@@ -124,7 +132,7 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
         {manualWatchMessage ? <span className={styles.dim} role="status">{manualWatchMessage}</span> : null}
       </div>
       {listError && <p className={styles.dim} role="status" data-testid="live-chart-list-error">{listError}</p>}
-      {listLoading ? <p className={styles.dim} role="status" data-testid="live-chart-list-loading">Loading the Desk list…</p> : shown.slice(1).map(section)}
+      {listLoading ? <p className={styles.dim} role="status" data-testid="live-chart-list-loading">Loading the Desk list…</p> : tail.map(section)}
     </nav>
   );
 }

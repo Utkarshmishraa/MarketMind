@@ -4,9 +4,9 @@ import {ageSeconds, ageText, timestampAge} from '@/lib/ist-format';
 import {istClock} from '@/lib/ist-format';
 import {dayNetView} from '@/lib/personal-trades';
 import {dayLabel, hmText, istNow, isAfterClose, isBeforeOpen} from './schedule';
-import {UNAVAILABLE as UNAVAILABLE_WORDS, UNAVAILABLE_VALUE} from '@/components/personal/model';
+import {UNAVAILABLE as UNAVAILABLE_WORDS, UNAVAILABLE_VALUE} from '@/lib/missing-words';
 
-// T-1506: the one wording of a missing figure (components/personal/model.js), as a value or the start of a line
+// T-1506: the one wording of a missing figure (lib/missing-words.js), as a value or the start of a line
 export const NOT_AVAILABLE = UNAVAILABLE_VALUE;
 /** A missing-figure text without its leading "Not available" word (the KPI shows the word itself). */
 export const withoutUnavailable = s => { const t = String(s); return t.startsWith(NOT_AVAILABLE) ? t.slice(NOT_AVAILABLE.length).replace(/^\s*[:·]?\s*/, '') : t; };
@@ -229,14 +229,15 @@ export function yourDayView(monitor, monitorError = '') {
   // rows here (that left out the open legs: 28 Oct showed -2,472.37 for a -13,393.64 day)
   const dn = dayNetView(day);
   const net = dn.value != null ? signedDeskRupees(dn.value) : `${NOT_AVAILABLE}: ${dn.reason || 'day net not known'}`;
-  const open = isNum(day.unrealised) ? `open ${signedDeskRupees(day.unrealised)} gross` : day.open_legs ? `open ${UNAVAILABLE_WORDS}` : `open ${signedDeskRupees(0)} gross`;
+  // T-2113 V2: the open part of the headline is the open legs' P&L from their own entry (the Tracker's open_gross)
+  const open = dn.openGross != null ? `open ${signedDeskRupees(dn.openGross)} gross` : day.open_legs ? `open ${UNAVAILABLE_WORDS}` : `open ${signedDeskRupees(0)} gross`;
   // T-552: the same figures split for the KPI tiles (nothing recomputed)
   const openText = isNum(day.unrealised) ? signedDeskRupees(day.unrealised) : day.open_legs ? NOT_AVAILABLE : signedDeskRupees(0);
   const wins = contractItems.filter(item => isNum(item?.net_today) && n(item.net_today) > 0).length;
   const charges = dn.charges != null ? `charges ${signedDeskRupees(-dn.charges)}` : `charges ${UNAVAILABLE_WORDS}`;
   return {main: net, sub: `day net incl. open · ${open} · ${charges}${dn.label ? ` · ${dn.label}` : ''}`, tone: dir(dn.value),
     net: dn.value, dayNet: dn,
-    partsText: `Day net ${net} = realised ${dn.realised != null ? signedDeskRupees(dn.realised) : NOT_AVAILABLE} + open ${dn.unrealised != null ? signedDeskRupees(dn.unrealised) : NOT_AVAILABLE} + ${charges} paid today (${dn.label || 'as of unknown'})`,
+    partsText: `Day net ${net} = ${dn.partsLine} (${dn.label || 'as of unknown'})`, m2mText: dn.m2mLine,
     wins: contractItems.length ? wins : null,
     open: isNum(day.unrealised) ? n(day.unrealised) : null, openText, trades: isNum(day.trades) ? n(day.trades) : null,
     contractItems, contractBasis: dn.basis, contractReason: dn.value == null ? dn.reason : null};

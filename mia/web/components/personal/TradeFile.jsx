@@ -5,9 +5,10 @@
 // (PC only), which records a stop for R and the outcome and places no order.
 import Popover from '../ui/Popover';
 import {
-  DASH, LEVELS_LABEL, displayNameOf, eventLabel, fmtHold, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum,
+  DASH, IN, LEVELS_LABEL, displayNameOf, eventLabel, fmtHold, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum,
   kiteExpiryLabel, outcomeLabel, riskNowLine, sizingOf, sortedEvents, verdictOf,
 } from '@/lib/personal-trades';
+import {formatNumber} from '@/lib/ui-core/intl-cache.js';
 import CopyKiteSymbol from './CopyKiteSymbol';
 import PnlContractFigures from './PnlContractFigures';
 import {plainBasis} from './plain-basis';
@@ -16,7 +17,7 @@ import {
   closedReview, entryStopOf, eventsOf, exitAfterStop, exitSourceOf, fillsTable, fmtTradeR, istDay, istHM, partialExit,
   physicalSettlementNote, rowChip, ruleLevels, shortIstDay, squareOffFact, stopMoves, stopReached, stopReachedText, stopSourceWord,
   isOption, timeState, unavailableText, checkWord, UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE,
-  kitePositionLine,
+  kitePositionLine, openedWords,
 } from './model';
 import {closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor} from './plain';
 import {LEARN, WHY} from './teaching';
@@ -25,8 +26,8 @@ import {executionOf} from './execution';
 import {istEventTime} from '@/lib/ist-format';
 import {ContractLink} from '@/components/chart/quick-view-context';
 import styles from './PersonalTrades.module.css';
+import Loading from '@/components/ui/Loading';
 
-const IN = v => Number(v).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
 
 export function Tag({tier, children}) {
@@ -47,13 +48,14 @@ export function Details({label = 'Details', children}) {
   </details>;
 }
 
-const level = r => [r.label, `${fmtPrice(r.value)} · ${isNum(r.pts) ? `${r.pts >= 0 ? '+' : '−'}${IN(Math.abs(r.pts))} pts` : 'pts ' + UNKNOWN} · ${isNum(r.perLot) ? `${fmtRupees(r.perLot)}/lot` : `₹/lot ${UNKNOWN}`} · ${isNum(r.tradeR) ? fmtTradeR(r.tradeR) : `trade R ${UNKNOWN}`}`];
+/** A rule level row: price, points FROM THE ENTRY (named, T-2225: "−19.10 pts" read as measured from a second stop), ₹/lot, trade R. */
+export const levelRow = r => [r.label, `${fmtPrice(r.value)} · ${isNum(r.pts) ? `${r.pts >= 0 ? '+' : '−'}${IN(Math.abs(r.pts))} pts${isNum(r.entry) ? ` from entry ${fmtPrice(r.entry)}` : ''}` : 'pts ' + UNKNOWN} · ${isNum(r.perLot) ? `${fmtRupees(r.perLot)}/lot` : `₹/lot ${UNKNOWN}`} · ${isNum(r.tradeR) ? fmtTradeR(r.tradeR) : `trade R ${UNKNOWN}`}`];
 
 function RuleLevels({p}) {
   const lv = ruleLevels(p);
   if (!lv.available) return <p className={styles.note} data-testid="levels-unavailable">MIA rule levels: {unavailableText(lv.reason)}</p>;
   return <>
-    <KV items={[...lv.rows.map(level),
+    <KV items={[...lv.rows.map(levelRow),
       lv.invalidation != null ? [`${lv.underlying || 'Underlying'} invalidation`, fmtPrice(lv.invalidation)] : null]} />
     <p className={styles.note}>{LEVELS_LABEL}{lv.method ? ` · method ${lv.method}` : ''}{lv.configVersion ? ` · config ${lv.configVersion}` : ''}. Measured from the entry; trade R from the stop recorded at entry.</p>
   </>;
@@ -96,7 +98,7 @@ function ProfitSteps({p}) {
     <p className={styles.note}>Profit steps per lot: premium needed (exact, after charges from your average) · {under} level ({ps.underlying_label || 'approx.'})</p>
     <ul className={styles.facts}>{ps.steps.map(s => <li key={s.label} data-testid={`profit-step-${s.kind === 'TARGET' ? s.label : s.rupees_per_lot}`}>
       {s.label}: premium ₹{fmtPrice(s.premium)}{isNum(s.net_per_lot) ? ` · nets ${fmtRupees(s.net_per_lot)} per lot` : ''}
-      {isNum(s.underlying_approx) ? ` · ${under} ≈ ${Number(s.underlying_approx).toLocaleString('en-IN', {maximumFractionDigits: 1})}` : ''}
+      {isNum(s.underlying_approx) ? ` · ${under} ≈ ${formatNumber(s.underlying_approx, 'en-IN', {maximumFractionDigits: 1})}` : ''}
     </li>)}</ul>
     {ps.unavailable?.underlying ? <p className={styles.dim}>{under} levels: {UNAVAILABLE} ({ps.unavailable.underlying})</p> : null}
   </div>;
@@ -119,7 +121,7 @@ function OpenTrade({p, ctx}) {
   const lot = isNum(p.lot_size) ? Number(p.lot_size) : null;
   const ts = timeState(p, ctx.now, ctx.config);
   const partial = partialExit(p);
-  const reached = stopReached(p);
+  const reached = stopReached(p, ctx.now);
   const lv = p.levels || {};
   const t = Array.isArray(lv.targets) ? lv.targets : [];
   const verdict = verdictOf(p);
@@ -304,7 +306,7 @@ function KeyFigures({p, ctx, open}) {
 
 // whole rupees in the ladder, signed, the ₹ said once in the header (the paise are in the drawer's figures), so every
 // level is one short line in the narrow card (T-1472)
-const wholeRupees = v => (isNum(v) ? `${Number(v) > 0 ? '+' : Number(v) < 0 ? '−' : ''}${Math.round(Math.abs(Number(v))).toLocaleString('en-IN')}` : '');
+const wholeRupees = v => (isNum(v) ? `${Number(v) > 0 ? '+' : Number(v) < 0 ? '−' : ''}${formatNumber(Math.round(Math.abs(Number(v))), 'en-IN')}` : '');
 
 function Ladder({p, open}) {
   const ladder = priceLadder(p, {open});
@@ -340,13 +342,21 @@ function Ladder({p, open}) {
 export function tradeCards(row, ctx) {
   if (!row) return [];
   const p = row.p, open = row.kind === 'open';
+  // T-2241: a closed leg of the lean list (view=list) shows its cards once its whole file (execution, fills, full review,
+  // levels, charges) is read from the per-trade route; until then one card says so (or why it failed), never a card
+  // drawn from the list facts as if the rest were missing
+  if (!open && p?.view === 'list') {
+    return [{id: 'file', title: 'Trade file', body: ctx?.tradeFileError
+      ? <p className={styles.crit} role="alert" data-testid="trade-file-error">This trade&apos;s file: {UNAVAILABLE} ({ctx.tradeFileError})</p>
+      : <Loading label="Reading this trade's file" />}];
+  }
   const learn = ctx.learn ? LEARN : {};
   const stale = ctx.strip?.stale;
   const at = ctx.strip?.lastSync || null;
   const age = open && at ? {asOf: at, staleAfterS: ctx.config?.staleSeconds || 60, closed: Boolean(ctx.strip?.marketClosed)} : {};
   const qtyAbs = isNum(p.quantity) ? Math.abs(Number(p.quantity)) : null;
   const lot = isNum(p.lot_size) ? Number(p.lot_size) : null;
-  const reached = open ? stopReached(p) : null;
+  const reached = open ? stopReached(p, ctx.now) : null;
   const ts = open ? timeState(p, ctx.now, ctx.config) : null;
   const partial = open ? partialExit(p) : null;
   const verdict = open ? verdictOf(p) : null;
@@ -405,7 +415,7 @@ export function tradeCards(row, ctx) {
       </>,
       full: verdict ? <p className={styles.note} title={`Tracker rule state ${verdict.reason || verdict.action}: from the MIA rule stop, trail and targets only (R-083)`}>MIA rule levels state: {verdict.headline} <span className={styles.dim}>(why: {String(verdict.reason || verdict.action).replace(/_/g, ' ').toLowerCase()}; decision support, not advice)</span></p> : null}] : []),
     {id: 'trade', title: 'Fills and orders',
-      body: <p className={styles.lead} data-testid="trade-lead">{open ? `Open lots (FIFO from your fills): ${p.side || DASH} ${qtyAbs != null ? fmtInt(qtyAbs) : DASH}${qtyAbs != null && lot ? ` (${fmtInt(qtyAbs / lot)} × ${fmtInt(lot)})` : ''} at an average ₹${fmtPrice(p.avg_price)}${p.opened_at ? `, opened ${istHM(p.opened_at)}` : p.carried ? ', carried from an earlier session' : ''}.${kiteLine ? ` ${kiteLine}` : ''}`
+      body: <p className={styles.lead} data-testid="trade-lead">{open ? `Open lots (FIFO from your fills): ${p.side || DASH} ${qtyAbs != null ? fmtInt(qtyAbs) : DASH}${qtyAbs != null && lot ? ` (${fmtInt(qtyAbs / lot)} × ${fmtInt(lot)})` : ''} at an average ₹${fmtPrice(p.avg_price)}${openedWords(p, ctx.now) ? `, ${openedWords(p, ctx.now)}` : ''}.${kiteLine ? ` ${kiteLine}` : ''}`
         : `In at ${istHM(p.entry_at) || DASH}, out at ${istHM(p.exit_at) || DASH}${isNum(p.hold_minutes) ? ` (held ${fmtHold(p.hold_minutes)})` : ''}${exitSourceOf(p) ? ` · ${exitSourceOf(p).text}` : ''}.`}</p>,
       full: <>{open ? <OpenTrade p={p} ctx={ctx} /> : <ClosedTrade p={p} />}{learn.trade ? <p className={styles.learnLine}>{learn.trade}</p> : null}</>},
     {id: 'events', title: 'Events', body: <div data-testid="trade-events"><EventsList p={p} now={ctx.now} /></div>},

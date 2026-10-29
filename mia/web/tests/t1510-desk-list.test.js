@@ -45,8 +45,9 @@ describe('T-1510 the Charts list is the Desk list', () => {
       session: null, limits: {}}, {now: NOW});
     const want = desk.lanes.map(l => ({group: l.id, title: l.title, ids: l.rows.map(r => r.key)}));
     const rail = railModel({desk: deskSections(DESK_FIXTURE, {now: NOW})});
-    expect(rail[0].id).toBe('indices');   // the indices stay first
-    const got = rail.slice(1).map(s => ({group: s.lane, title: s.title, ids: s.items.map(i => i.deskKey)}));
+    // T-2196: My trades leads the rail, then the indices, then the Desk's other lanes in the Desk's order
+    expect(rail.map(s => s.id).slice(0, 2)).toEqual(['desk-active', 'indices']);
+    const got = rail.filter(s => s.id !== 'indices').map(s => ({group: s.lane, title: s.title, ids: s.items.map(i => i.deskKey)}));
     expect(got).toEqual(want);
     // the fixture really fills the lanes the trader reads first (an empty Desk would make the comparison vacuous)
     expect(got.find(s => s.group === 'active').ids).toEqual(['pos:P1']);

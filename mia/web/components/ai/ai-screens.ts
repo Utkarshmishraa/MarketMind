@@ -5,6 +5,7 @@
 import type {OpsBoardAi} from '@/hooks/useOpsBoard';
 import {AI_OFF_TEXT, aiStatus, fmtAge, fmtBytes, fmtCount, type AiStatusView} from './model';
 import {istDate, istDateTime} from '@/lib/ist-format';
+import {plainCode} from '@/lib/plain-words';
 
 const when = (v: unknown) => (istDateTime(v) ? `${istDateTime(v)} IST` : '');
 
@@ -130,10 +131,21 @@ export const plainTask = (task: string) => TASK_WORDS[task] || task.replace(/[-_
 /** T-2142: "What it does" from AIAD's own 7-day request record (ai.requests.by_task: {task, count, by_status}). It read
  * the server's in-memory usage, empty after every server restart (live 29 Oct: no row while AIAD had 1,929 requests). */
 const FAILED_STATUSES = new Set(['error', 'unavailable', 'rejected']);
+const SHOWN_REASONS = 3;
+/** T-2177: why the failed calls got no answer (by_reason: code -> count, most first), in words from the one map. */
+function reasonWords(byReason: unknown): string {
+  const parts = Object.entries(rec(byReason)).map(([code, n]) => [code, num(n) ?? 0] as const).filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1]);
+  if (!parts.length) return '';
+  const shown = parts.slice(0, SHOWN_REASONS).map(([code, n]) => `${fmtCount(n)} ${plainCode(code)}`);
+  const rest = parts.slice(SHOWN_REASONS).reduce((s, [, n]) => s + n, 0);
+  return ` — ${[...shown, ...(rest ? [`${fmtCount(rest)} other`] : [])].join(', ')}`;
+}
 function taskRows(ai: OpsBoardAi | undefined | null): Row[] {
   return list(rec(ai?.requests).by_task).map(rec).map((r) => {
     const failed = Object.entries(rec(r.by_status)).reduce((n, [s, c]) => n + (FAILED_STATUSES.has(s) ? (num(c) ?? 0) : 0), 0);
-    return {label: plainTask(String(r.task ?? '')), value: `${fmtCount(r.count) ?? 0} calls · ${fmtCount(failed) ?? 0} failed`};
+    const why = failed ? reasonWords(r.by_reason) : '';
+    return {label: plainTask(String(r.task ?? '')), value: `${fmtCount(r.count) ?? 0} calls · ${fmtCount(failed) ?? 0} failed${why}`};
   });
 }
 

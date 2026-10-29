@@ -14,8 +14,10 @@ import { rankOf } from '../lib/desk-logic/alerts-fx.js';
 
 const AS_OF = '2026-10-28T09:29:58+00:00';            // 14:59:58 IST, the oldest open-leg price
 const NOW = Date.parse('2026-10-28T10:30:00+00:00');  // 16:00 IST (fixed clock, after the summary opens)
-const DAY_NET = { version: 'DAY_NET_V1', date: '2026-10-28', value: -13393.64, gross: -13222.5, realised: -2400,
-  unrealised: -10822.5, charges: 171.14, charges_closed: 72.37, charges_open: 98.77, legs: 4, open_legs: 3, reason: null,
+// V2 (owner 29 Oct): the headline is each leg from its own entry (-10,859.75) - charges; the M2M move apart (m2m)
+const DAY_NET = { version: 'DAY_NET_V2', date: '2026-10-28', value: -11030.89, gross: -10859.75, closed_gross: -2400,
+  open_gross: -8459.75, m2m: { label: "today's move from the previous close", gross: -13222.5, realised: -2400, unrealised: -10822.5, reason: null },
+  charges: 171.14, charges_closed: 72.37, charges_open: 98.77, legs: 4, open_legs: 3, reason: null,
   basis: 'day net = realised today + open P&L today at the latest price - charges paid today', source: 'Trade Tracker: your Kite fills',
   as_of: AS_OF, stale: false, state: 'LIVE', label: 'live' };
 // the Tracker day block as sent: the closed-legs-only figures are still there (closed_net), the screens must not use them
@@ -32,11 +34,11 @@ const POLICY = { new_idea_sound: { mode: 'top_ranked', until_ist: '14:45', summa
 describe('T-2113 one day net on every screen (28 Oct shape)', () => {
   it('Dashboard, Trades and Desk show the same day net, not the closed-legs-only -2,472', () => {
     const dash = dashTile(), trades = tradesTile();
-    expect(dash.value).toBe('−₹13,394');
+    expect(dash.value).toBe('−₹11,031');
     expect(trades.value).toBe(dash.value);
     const desk = M.dailySummary({ monitor: monitor() }, POLICY, NOW, rankOf);
-    expect(desk.mine.net).toBe(-13393.64);
-    expect(desk.mine.open).toBe(-10822.5);
+    expect(desk.mine.net).toBe(-11030.89);
+    expect(desk.mine.open).toBe(-8459.75);
     expect(desk.mine.charges).toBe(171.14);
     for (const t of [dash, trades]) expect(JSON.stringify(t.value)).not.toMatch(/2,472/);
   });
@@ -46,7 +48,8 @@ describe('T-2113 one day net on every screen (28 Oct shape)', () => {
     expect(trades.asOf).toBe(AS_OF);
     expect(dash.source).toMatch(/day_net/);
     expect(trades.source).toMatch(/day\.day_net/);
-    expect(yourDayView(monitor()).partsText).toBe('Day net −₹13,393.64 = realised −₹2,400.00 + open −₹10,822.50 + charges −₹171.14 paid today (live)');
+    expect(yourDayView(monitor()).partsText).toBe('Day net −₹11,030.89 = Kite positions P&L −Rs 10,860 (closed −Rs 2,400, open −Rs 8,460) − charges Rs 171 paid today (live)');
+    expect(yourDayView(monitor()).m2mText).toBe("Today's move from the previous close: −Rs 13,223 before charges (not the day net)");
   });
   it('a stale figure says so (the Tracker verdict), after the close it is labelled closed', () => {
     const stale = { ...DAY_NET, stale: true, state: 'STALE', label: 'stale · price older than 30 s on IDXA NOV 22500 CE' };
@@ -79,7 +82,7 @@ describe('T-2113 one day net on every screen (28 Oct shape)', () => {
     const trades = tradesKpis({ day: night, strip: { lastSync: '2026-10-28T21:26:52+00:00', marketClosed: true },
       lanes: { open: [], carried: [], closedToday: [], earlier: [] }, ctx: { now: NOW } }).find(k => k.id === 'net');
     const desk = monitorDayNetKpi(mon);
-    expect(dash.value).toBe('−₹13,394');
+    expect(dash.value).toBe('−₹11,031');
     expect(trades.value).toBe(dash.value);
     expect(desk.value).toBe(dash.value);
     for (const t of [dash, trades, desk]) { expect(t.asOf).toBe(AS_OF); expect(t.closed).toBe(true); }
@@ -100,5 +103,42 @@ describe('T-2113 one day net on every screen (28 Oct shape)', () => {
     const view = yourDayView({ closed_today: { day: { ...day(), day_net: undefined }, items: [closedLeg] } });
     expect(view.net).toBeNull();
     expect(view.main).toMatch(/sends no day net/);
+  });
+});
+
+// T-2113 V2 (owner 29 Oct ~16:00: "I am seeing 19603 as my P&L ... the values are wrong on the board"): the live 29 Oct
+// Tracker block (3 carried legs closed today + 11 intraday closed + 1 open short): Kite positions P&L 19,603.15 - charges
+// 2,671.78 = 16,931.37; the M2M move 27,909.40 (old headline 25,237.62) is a separate, labelled line, never the headline.
+describe('T-2113 V2 headline = Kite positions P&L minus charges (29 Oct shape)', () => {
+  const V2 = { version: 'DAY_NET_V2', date: '2026-10-29', value: 16931.37, gross: 19603.15, closed_gross: 19612.75, open_gross: -9.6,
+    charges: 2671.78, charges_closed: 2647.6, charges_open: 24.18, legs: 15, open_legs: 1, reason: null,
+    m2m: { label: "today's move from the previous close", gross: 27909.4, realised: 27919, unrealised: -9.6, reason: null, basis: 'M2M' },
+    basis: "Kite positions P&L (from each leg's entry) minus today's charges", source: 'Trade Tracker: your Kite fills',
+    as_of: AS_OF, stale: false, state: 'LIVE', label: 'live' };
+  const day29 = { ...day(V2), date: '2026-10-29', trades: 14, open_legs: 1, unrealised: -9.6 };
+  it('Dashboard, Trades and Desk show 16,931 as the headline, never the M2M 25,238', () => {
+    const dash = dashboardKpis({ yourDay: yourDayView({ closed_today: { day: day29, items: [] } }), monitorAsOf: AS_OF }).find(k => k.id === 'day');
+    const trades = tradesKpis({ day: day29, strip: { lastSync: AS_OF, marketClosed: false }, lanes: { open: [], carried: [], closedToday: [], earlier: [] }, ctx: { now: NOW } }).find(k => k.id === 'net');
+    const desk = monitorDayNetKpi({ closed_today: { day: day29, items: [] } });
+    for (const t of [dash, trades, desk]) { expect(t.value).toBe('+₹16,931'); expect(JSON.stringify(t.value)).not.toMatch(/25,23/); }
+  });
+  it('the secondary line says the M2M move and the charges, apart from the headline', () => {
+    const dn = dayNetView(day29);
+    expect(dn.partsLine).toBe('Kite positions P&L +Rs 19,603 (closed +Rs 19,613, open −Rs 10) − charges Rs 2,672 paid today');
+    expect(dn.m2mLine).toBe("Today's move from the previous close: +Rs 27,909 before charges (not the day net)");
+    const kpi = monitorDayNetKpi({ closed_today: { day: day29, items: [] } });
+    expect(kpi.source).toContain(dn.partsLine);
+    expect(kpi.source).toContain(dn.m2mLine);
+    expect(kpi.help).toContain(dn.m2mLine);
+    const summary = M.dailySummary({ monitor: { closed_today: { day: day29, items: [] } } }, POLICY, NOW, rankOf);
+    expect([summary.mine.net, summary.mine.m2m, summary.mine.charges]).toEqual([16931.37, 27909.4, 2671.78]);
+  });
+  it('an unknown carried since-entry figure: the headline is unknown with its reason, not the M2M figure', () => {
+    const unknown = { ...V2, value: null, gross: null, closed_gross: null,
+      reason: 'RELIANCE 26 NOV 1200 CE: the realised part booked in an earlier session is unknown (carried leg)' };
+    const kpi = monitorDayNetKpi({ closed_today: { day: { ...day29, day_net: unknown }, items: [] } });
+    expect(kpi.value).toBeNull();
+    expect(kpi.reason).toMatch(/earlier session is unknown/);
+    expect(kpi.source).not.toMatch(/27,909/);   // the M2M line is not put in the headline's place
   });
 });

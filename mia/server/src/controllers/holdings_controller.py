@@ -166,18 +166,25 @@ async def candle_history(
     before: int | None = Query(default=None, ge=0),
     days: int | None = Query(default=None, ge=1, le=7305),
     exchange: str | None = Query(default=None, pattern=r"^(NSE|BSE|NFO|BFO)$"),
+    *,
+    response: Response,
 ) -> dict:
     """Live chart history: paged Kite candles with indicators and key levels.
 
     range: 1D 5D 1M 3M 6M 1Y 5Y MAX; before: epoch seconds, returns the window ending there (scroll-back).
     exchange (optional): NFO/BFO for an option or future tradingsymbol (resolved from Kite's instrument dump).
+    T-1928: the answer's Server-Timing names its steps (chart_history_service.chart_history), recorded per request.
     """
+    from market_observability.step_timing import SERVER_TIMING, StepTimer
     from src.services import chart_history_service as svc
 
+    steps = StepTimer()
     try:
-        return await svc.chart_history(symbol, interval, range, before=before, days=days, exchange=exchange or "")
+        body = await svc.chart_history(symbol, interval, range, before=before, days=days, exchange=exchange or "", steps=steps)
     except svc.KiteHistoryError as exc:
-        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+        raise HTTPException(status_code=exc.status, detail=str(exc), headers={SERVER_TIMING: steps.header()}) from exc
+    response.headers[SERVER_TIMING] = steps.header()
+    return body
 
 
 @router.get("/zerodha/candles/report")

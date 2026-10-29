@@ -24,7 +24,7 @@ import {useSettingsOverview} from '@/hooks/useSystem';
 export const HANDOFF_WHERE = 'Work in the MarketMind repository in your own git worktree on a temporary local branch; the lead merges finished work into develop (GitHub has only main and develop).';
 export function handoffFreeze(rows) {
   const window = freezeWindowWords(rows);
-  return window ? `No deploys ${window} on trading days.` : 'No deploys during the trading-day freeze (freeze times not available: settings registry unreadable).';
+  return window ? `No deploys ${window} on trading days.` : 'No deploys during the trading-day freeze (its times did not reach this page, so the whole trading day counts as frozen).';
 }
 // Owner 21 Oct 2026: the target architecture is the reference for every board and review meeting, one click away on this
 // page (the Architecture view). One copy of the images (public/architecture); the index and the owner's full

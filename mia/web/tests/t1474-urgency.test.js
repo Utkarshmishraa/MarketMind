@@ -28,14 +28,15 @@ describe('T-1474 one urgency scale', () => {
     expect(pageOrder('trades', 'closed')).toEqual(ORDER.trades.closed);
     expect(pageOrder('trades', 'nonsense')).toEqual(ORDER.trades.session);
     expect(pageOrder('nopage', 'session')).toEqual([]);
-    const closed = ORDER.trades.closed, last = closed[closed.length - 1];
-    expect(orderSections('trades', 'closed', id => (id === last ? 'act' : 'info'))).toEqual([last, ...closed.slice(0, -1)]);
+    // a page with no own-trades list (T-2196 pins those first: t2196-own-trades-first.test.js)
+    const closed = ORDER.dashboard.closed, last = closed[closed.length - 1];
+    expect(orderSections('dashboard', 'closed', id => (id === last ? 'act' : 'info'))).toEqual([last, ...closed.slice(0, -1)]);
   });
 
   it('orders the full urgency scale first and then follows the phase order', () => {
-    const ids = pageOrder('trades', 'session');
-    expect(orderSections('trades', 'session', id => id === ids[2] ? 'act' : id === ids[1] ? 'watch' : 'info'))
-      .toEqual([ids[2], ids[1], ids[0]]);
+    const ids = pageOrder('dashboard', 'session');
+    expect(orderSections('dashboard', 'session', id => id === ids[2] ? 'act' : id === ids[1] ? 'watch' : 'info'))
+      .toEqual([ids[2], ids[1], ids[0], ...ids.slice(3)]);
   });
 
   it('defines every Dashboard card once for each market phase', () => {

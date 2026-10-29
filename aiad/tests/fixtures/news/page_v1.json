@@ -15,6 +15,7 @@
       "last_seen_at": "2026-10-21T09:55:00+00:00",
       "region": "IN",
       "symbols": ["RELIANCE"],
+      "symbol_evidence": [{"symbol": "RELIANCE", "name": "reliance industries", "where": "headline", "confidence": "high"}],
       "summary": "Reliance Industries reported quarterly profit above analyst estimates.",
       "provenance": {
         "collector": "aiad.news.collector",

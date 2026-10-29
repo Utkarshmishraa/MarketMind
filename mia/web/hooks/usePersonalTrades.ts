@@ -11,15 +11,18 @@
 // - Kite positions every 15 s, risk-day every 60 s;
 // - off-market (the shell's session/mode answer, lib/poll-cadence) every read above at most every 15 min (time-awareness
 //   G10 #1: 1 s prices + 5 s positions all night with a carried position were ~4,300 requests an hour per browser);
-// - closed trades every 30 s only while the exchange session is open (PERSONAL_TRADES_SESSION_POLL_MS);
+// - closed trades every 30 s only while the exchange session is open (PERSONAL_TRADES_SESSION_POLL_MS), as the lean
+//   list (T-2241: view=list, ETag / 304: an unchanged list sends no body); the selected closed trade's whole file
+//   (execution, fills, full review) once per selection and again only when its row's rev changes;
 // - analytics only on the Performance view.
 // Every poll pauses while the tab is hidden and re-reads when it is visible again. A failed refresh keeps the last
 // rows and reports the reason (pollState).
+import {useMemo} from 'react';
 import {keepPreviousData, useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {backendFetch} from '@/lib/api-client';
 import {serverBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
-import {getPersonalAnalytics, getPersonalTrades, importTradebook, setPersonalPlan, syncPersonal} from '@/lib/personal-trades';
+import {getPersonalAnalytics, getPersonalTrade, getPersonalTrades, importTradebook, setPersonalPlan, syncPersonal, withTradeDetail} from '@/lib/personal-trades';
 import {PERSONAL_TRADES_SESSION_POLL_MS} from '@/lib/personal-poll';
 import {marketPhase, sessionPeriod} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
@@ -45,17 +48,25 @@ export function rangeProblem(range: Range | null | undefined) {
   return range?.from && range?.to && range.from > range.to ? '"From" must be on or before "To".' : '';
 }
 export function personalTradesQuery(range: Range, sessionOpen: boolean) {
-  return {queryKey: QUERY_KEYS.personalTrades({from: range?.from, to: range?.to}), queryFn: () => getPersonalTrades(range, backendFetch),
+  return {queryKey: QUERY_KEYS.personalTrades({from: range?.from, to: range?.to}), queryFn: () => getPersonalTrades({...range, view: 'list'}, backendFetch),
     ...PERSONAL_POLL, enabled: !rangeProblem(range), placeholderData: keepPreviousData, refetchOnWindowFocus: sessionOpen,
     refetchInterval: sessionOpen ? PERSONAL_TRADES_SESSION_POLL_MS : (false as const)};
+}
+/** T-2241: the selected closed trade's whole file; keyed by its row's rev, so a changed leg is read again and an
+ * unchanged one never (no poll of its own). */
+export function personalTradeQuery(id: string | null, rev: string | null) {
+  return {queryKey: QUERY_KEYS.personalTrade(id || '', rev || ''), queryFn: () => getPersonalTrade(id as string, backendFetch),
+    ...PERSONAL_POLL, enabled: Boolean(id), refetchOnWindowFocus: false, staleTime: Infinity};
 }
 export function personalAnalyticsQuery(period: string, enabled: boolean) {
   return {queryKey: QUERY_KEYS.personalAnalytics(period), queryFn: () => getPersonalAnalytics(period, backendFetch),
     ...PERSONAL_POLL, refetchOnWindowFocus: false, enabled, placeholderData: keepPreviousData};
 }
 
-/** All reads of the page. `plan` is model.readPlan({view}); `range` the Earlier lane's dates; `period` Performance's. */
-export function usePersonalTrades({plan, range, period}: {plan: {analytics: boolean; riskDay: boolean}; range: Range; period: string}) {
+/** All reads of the page. `plan` is model.readPlan({view}); `range` the Earlier lane's dates; `period` Performance's;
+ * `selectedId` the selected trade: when it is a closed leg of the lean list, its whole file is read and laid over it. */
+export function usePersonalTrades({plan, range, period, selectedId = null}: {plan: {analytics: boolean; riskDay: boolean}; range: Range; period: string;
+  selectedId?: string | null}) {
   // the positions, prices and risk-day datasets (query-core DATASETS): the same reads as the shell, Charts and Portfolio
   const positionsQ = useQuery(datasetQuery<Body>('personalPositions') as any) as any;
   const positions = pollState<Body>(positionsQ);
@@ -65,9 +76,16 @@ export function usePersonalTrades({plan, range, period}: {plan: {analytics: bool
   const sessionOpen = marketPhase(useShellSession()) === 'session';   // the shell's one session/mode answer
   const tradesQ = useQuery(personalTradesQuery(range, sessionOpen));
   const problem = rangeProblem(range);
-  const trades = {...pollState(tradesQ), error: problem || (tradesQ.error ? (tradesQ.error as Error).message || 'unavailable' : '')};
+  const listed = pollState(tradesQ);
+  // T-2241: the selected closed leg's whole file over its list facts (only while the row is a lean list row)
+  const row = selectedId ? ((listed.data as Body | null)?.items as Array<{id?: string; rev?: string; view?: string}> | undefined)?.find(t => t?.id === selectedId) : undefined;
+  const tradeQ = useQuery(personalTradeQuery(row?.view === 'list' ? selectedId : null, row?.rev || null));
+  const trade = pollState(tradeQ);
+  const merged = useMemo(() => withTradeDetail(listed.data, trade.data), [listed.data, trade.data]);   // one body per answer
+  const trades = {...listed, data: merged,
+    error: problem || (tradesQ.error ? (tradesQ.error as Error).message || 'unavailable' : '')};
   const analytics = pollState(useQuery(personalAnalyticsQuery(period, plan.analytics)));
-  return {positions, live, riskDay, kitePositions, trades, analytics};
+  return {positions, live, riskDay, kitePositions, trades, analytics, trade};
 }
 
 /** Writes: Sync now, my own-trade plan, the Console tradebook import. Each re-reads what it changed. */

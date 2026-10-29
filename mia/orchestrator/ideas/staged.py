@@ -20,6 +20,7 @@ import market_rates
 import market_schedule
 from market_contracts.kite_names import INDEX_ROOT_ALIASES
 from orchestrator.ideas.equity import DailyContext
+from orchestrator.ideas import loss_filters
 from orchestrator.ideas.evidence import entry_evidence
 from orchestrator.ideas.lifecycle import Idea, IdeaEvent, stable_id, step_option
 from orchestrator.ideas.messages import DERIVATION_KEY
@@ -698,8 +699,14 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
                     future_option_bars: Callable[[Contract], list[Bar]] | None = None,
                     now: datetime | None = None, volume_profile: SlotProfile | None = None,
                     stored_approaching: Mapping[str, datetime | None] | None = None,
-                    strike_liquidity: StrikeLiquidity | None = None) -> list[Idea]:
+                    strike_liquidity: StrikeLiquidity | None = None, market_bars: list[Bar] | None = None,
+                    costs: dict | None = None) -> list[Idea]:
     """One session for one underlying. Returns ideas (pending, active or closed) with staged events.
+
+    T-1006: ``market_bars`` = the market index's (NIFTY 50) bars of the session and ``costs`` = config/costs.yaml for
+    the loss filters (``loss_filters``, staged.loss_filters), decided at the activation instant on bars closed by it.
+    None market bars with the market filter on = direction unknown, None costs with the cost filter on = cost unknown:
+    either way the idea is not taken (fails closed); every caller passes both.
 
     T-2013: ``strike_liquidity`` (live pass): the contract chooser takes only a strike that passes it (None: replay,
     backtest, no quotes: the strike rule alone, as before).
@@ -718,8 +725,12 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
         bars = [b for b in bars if b.ts + timedelta(minutes=1) <= now]
         raw_option_bars = option_bars
         option_bars = lambda c: [b for b in raw_option_bars(c) if b.ts + timedelta(minutes=1) <= now]  # noqa: E731
+        market_bars = None if market_bars is None else [b for b in market_bars if b.ts + timedelta(minutes=1) <= now]
     if not bars:
         return ideas
+    guard = loss_filters.settings(params)
+    if not loss_filters.applies(guard, index):
+        guard = {}
     timing = params.get("entry_timing") or {}
     retest = timing.get("retest") or {}
     approaching = timing.get("approaching") or {}
@@ -846,8 +857,24 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
                 idea.emit("IDEA_EXPIRED", expiry, entry, reason="entry level did not trade before the cut-off")
                 break
             activation_at = activated_at
+            filtered = {}
+            if guard:   # T-1006: the loss filters at the activation instant (bars closed by it), live == backtest
+                checks = loss_filters.verdicts(guard, at=activation_at, direction=loss_filters.exposure(side, "BUY"),
+                                               entry=entry, t1=targets[0], lot_size=contract.lot_size,
+                                               market_bars=market_bars, costs=costs, exchange=contract.kite_exchange,
+                                               symbol=contract.tradingsymbol, tick=contract.tick_size)
+                filtered = {loss_filters.DETAIL_KEY: {"mode": guard["mode"], "failed": loss_filters.failed(checks),
+                                                      "checks": checks}}
+                if guard["mode"] == "enforce" and filtered[loss_filters.DETAIL_KEY]["failed"]:
+                    why = loss_filters.plain(checks)
+                    idea.status = "CANCELLED"
+                    idea.reasons.append(f"not taken: {why}")
+                    idea.emit("IDEA_CANCELLED", activation_at, entry, reason=loss_filters.REASON, stop=stop,
+                              targets=list(targets), why=why, **filtered)
+                    break
             idea.status, idea.entry_at, idea.leg_entry = "ACTIVE", activation_at, entry
             idea.emit("ACTIVATED", activation_at, entry, stop=stop, targets=list(targets), level_inputs=level_inputs,
+                      **filtered,
                       evidence=entry_evidence(entry=entry, stop=stop, targets=list(targets),
                                               lot_size=contract.lot_size,
                                               underlying_price=spot_at(bars, activation_at)))

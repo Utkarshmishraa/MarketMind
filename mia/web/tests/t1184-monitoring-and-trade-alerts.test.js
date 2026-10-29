@@ -8,7 +8,7 @@ import {tradeAlertsView, TRADE_ALERTS_MAX} from '../components/personal/trade-al
 
 const require = createRequire(import.meta.url);
 const M = require('../lib/desk-logic/desk-model.js');
-const R = require('../lib/desk-logic/desk-rows.js');
+const R = require('../lib/personal-alert.js');
 const NOW = Date.parse('2026-10-26T06:00:00Z');   // 11:30 IST
 const at = min => new Date(NOW - min * 60000).toISOString();
 

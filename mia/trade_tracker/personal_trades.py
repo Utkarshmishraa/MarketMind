@@ -19,6 +19,7 @@ import json
 import logging
 import math
 import os
+import sqlite3
 import uuid
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
@@ -30,7 +31,7 @@ from urllib.parse import quote, urlparse
 import httpx
 from market_observability.incidents import IncidentLog
 from market_observability.service_token import service_headers   # T-1190
-from fastapi import APIRouter, Body, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query, Request, Response
 
 import market_schedule
 from market_contracts.event_kinds import STOP_HIT_KINDS
@@ -61,7 +62,8 @@ def _signal_engine_symbol(symbol: str) -> str:
 # R-083 / T-253: LIMIT_STOP_ADVISED and LIMIT_LOSS_EXIT are retired (the rupee budget is sizing information, never a
 # stop). They are no longer produced; stored events keep their type and the UI labels them "retired rule".
 EVENT_TYPES = ("PERSONAL_OPENED", "STOP_NEAR", "STOP_HIT", "TRAILING_STOP_HIT", "TARGET_n_HIT", "TRAIL_MOVED",
-               "PERSONAL_CLOSED", "POSITION_ADDED", "PLAN_EXIT_NEAR", "PLAN_EXIT_REACHED", "USER_STOP_MOVED", "WATCH_LOST")
+               "PERSONAL_CLOSED", "POSITION_ADDED", "PLAN_EXIT_NEAR", "PLAN_EXIT_REACHED", "USER_STOP_MOVED", "WATCH_LOST",
+               "MIA_STOP_REACHED")
 # T-905 / SSOT-04: retired types (LIMIT_STOP_ADVISED, LIMIT_LOSS_EXIT, and the DAILY_LIMIT_* / DAILY_BUDGET_* types of
 # the removed personal limits, T-400 / T-887) have ONE home, config/alerts.yaml `retired.events`, read through
 # market_contracts.alert_types (was LEGACY_EVENT_TYPES + RETIRED_EVENT_TYPES here and a different copy on the Desk).
@@ -77,9 +79,12 @@ def retired_event_types() -> frozenset[str]:
         log.warning("retired alert types unavailable (events shown without the retired label): %s", exc)
         return frozenset()
 # T-400 alert classes (design 7): only STOP_HIT and PLAN_EXIT_REACHED interrupt (CRITICAL).
+# T-2139: MIA's (trailed) stop crossed while YOUR stop (plan / GTT) is the one in force: a labelled notice, never critical
+# (no alerts.yaml tier: the alert service files it as INFO, no sound)
+MIA_STOP_REACHED = "MIA_STOP_REACHED"
 ALERT_CLASS = {"STOP_HIT": "CRITICAL", "TRAILING_STOP_HIT": "CRITICAL", "PLAN_EXIT_REACHED": "CRITICAL",
                "STOP_NEAR": "ACTION", "PLAN_EXIT_NEAR": "ACTION",
-               "POSITION_ADDED": "INFO", "USER_STOP_MOVED": "INFO", "WATCH_LOST": "ACTION"}
+               "POSITION_ADDED": "INFO", "USER_STOP_MOVED": "INFO", "WATCH_LOST": "ACTION", MIA_STOP_REACHED: "INFO"}
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 log = logging.getLogger(__name__)
 
@@ -294,7 +299,7 @@ def position_key(row: dict) -> str:
 
 
 def stable_id(key: str, opened_day: str) -> str:
-    return sha256(f"{SOURCE}|{key}|{opened_day}".encode()).hexdigest()[:16]
+    return sha256(f"{SOURCE}|{key}|{opened_day}".encode()).hexdigest()[:12]
 
 
 def broker_gtt_for(position: dict, snapshot: dict) -> dict:
@@ -356,6 +361,7 @@ class PersonalTracker(LivePriceMixin):
                                       "market": None}
         self._lock = asyncio.Lock()
         self._ready = False
+        self._closed_wire: dict[tuple, tuple] = {}   # T-2241: (days, view) -> (change marker, bytes, ETag)
         self._last_manual: float | None = None
         # T-914: a pending "read now" request (the server after a Kite login) and when the last one was accepted.
         self._sync_requested = False
@@ -885,6 +891,10 @@ class PersonalTracker(LivePriceMixin):
                        entry_value_today=leg.get("entry_value_today"),
                        exit_order_values=leg.get("exit_order_values"), exit_value=leg.get("exit_value"),
                        fill_list=leg.get("fill_list"))
+            # T-2168: the realised figure a fills read gave for its session, kept apart from `realised` (which a later
+            # no-fills read sets to unknown): what the carry-in takes as booked in that session (_booked_in)
+            pos["session_realised"] = {"session": leg.get("session"), "realised": pnl["realised"],
+                                       "open_quantity": leg["open_quantity"], "at": _iso(now) if now else None}
         else:
             # Fills missing or disagreeing with Kite's net quantity: Kite's blended average can be wrong for a
             # re-entered contract (the 5 Oct fault), so no P&L is computed from it. Unknown stays unknown ("—");
@@ -941,7 +951,7 @@ class PersonalTracker(LivePriceMixin):
                 continue
             prior = pos.get("carry_in") or {}
             before = prior.get("realised_before", 0.0) if prior else 0.0
-            booked = _num(pos.get("realised"))
+            booked = self._booked_in(pos, prior.get("day") or self._session_day(pos), overnight)
             pos["carry_in"] = {
                 "day": today, "from_session": self._session_day(pos), "from_leg_no": pos.get("leg_no"),
                 "overnight_quantity": overnight, "basis": "KITE_OVERNIGHT_QUANTITY",
@@ -950,6 +960,104 @@ class PersonalTracker(LivePriceMixin):
             pos.update(carried_into=today, leg_no=1)
             with self.repo.connect() as conn:
                 self._save(conn, pos, now)
+
+    @staticmethod
+    def _booked_in(pos: dict, session: str, overnight: int) -> float | None:
+        """T-2168 (RELIANCE 1200 CE, 29 Oct): the realised part a leg booked in ``session``, from the last FILLS read of
+        that session (``session_realised``), never from ``realised`` a later no-fills read set to unknown (the pre-T-2158
+        overnight reads wrote None at 00:00-06:55, and the 06:55 carry-in copied it). Unknown (None) when that read was of
+        another session or held another quantity than Kite carried overnight (an exit after it is not in it). A record
+        stored before T-2168 has no session figure: its ``realised`` is used, as before."""
+        known = pos.get("session_realised")
+        if known is None:
+            return _num(pos.get("realised"))
+        if known.get("session") != session or int(_num(known.get("open_quantity")) or 0) != abs(int(overnight)):
+            return None
+        return _num(known.get("realised"))
+
+    CARRY_REPAIR_MAX_SESSIONS = 10   # sessions of stored fills one carry-in repair reads (a load bound, not a market rule)
+
+    async def _repair_carry_in(self, client: httpx.AsyncClient, stored: dict[str, dict], now: datetime,
+                               today: str) -> None:
+        """T-2168 (b): a leg carried into ``today`` whose realised part from earlier sessions is unknown gets it from
+        the server's stored broker fills of those sessions (read-only GET /broker/kite/trade-journal?session_date=),
+        FIFO from the leg's first fill (fills_basis.build_legs), once, audited in ``repair_history`` (the T-407 way:
+        the previous value is kept; nothing is hand-edited). Only when the fills identify the leg: one OPEN leg on the
+        record's side whose open quantity is Kite's overnight quantity and which started in the record's session at or
+        before the Tracker first saw it. Otherwise the figure stays unknown and ``realised_before_repair`` says why. A
+        failed read is retried at the next sync."""
+        for key, pos in stored.items():
+            carry = pos.get("carry_in") or {}
+            if pos.get("carried_into") != today or carry.get("day") != today \
+                    or carry.get("realised_before") is not None or carry.get("realised_before_repair"):
+                continue
+            found = await self._realised_from_store(client, key, pos, carry, today)
+            if found is None:
+                continue
+            if found.get("realised_before") is None:
+                carry["realised_before_repair"] = {"at": _iso(now), "status": "NOT_REPAIRABLE",
+                                                   "reason": found["reason"], "ticket": "T-2168"}
+            else:
+                value = found["realised_before"]
+                pos.setdefault("repair_history", []).append({
+                    "type": "CARRY_IN_REALISED_BEFORE", "at": _iso(now), "ticket": "T-2168",
+                    "sessions": found["sessions"], "basis": "FILLS_FIFO_V1 on the server's stored broker fills",
+                    "previous": {"realised_before": carry.get("realised_before")}, "realised_before": value})
+                carry.update(realised_before=value, realised_before_basis="STORED_SESSION_FILLS_FIFO_V1",
+                             realised_before_repair={"at": _iso(now), "status": "REPAIRED", "ticket": "T-2168"})
+            pos["carry_in"] = carry
+            with self.repo.connect() as conn:
+                self._save(conn, pos, now)
+
+    async def _realised_from_store(self, client: httpx.AsyncClient, key: str, pos: dict, carry: dict,
+                                   today: str) -> dict | None:
+        """{realised_before, sessions} or {realised_before: None, reason}; None when the store could not be read."""
+        def unknown(reason: str) -> dict:
+            return {"realised_before": None, "reason": reason}
+
+        first = carry.get("from_session") or self._session_day(pos)
+        if pos.get("carried"):
+            return unknown("the leg was already carried into its first session: its entry is not in the stored fills")
+        sched = tracker_schedule(self.cfg)
+        if sched is None:
+            return unknown("no trading calendar to list the sessions the leg was held")
+        sessions, day = [], date.fromisoformat(first)
+        while day.isoformat() < today:
+            if len(sessions) >= self.CARRY_REPAIR_MAX_SESSIONS:
+                return unknown(f"the leg was held more than {self.CARRY_REPAIR_MAX_SESSIONS} sessions")
+            sessions.append(day.isoformat())
+            day = market_schedule.next_session(day, schedule=sched)
+        if not sessions:
+            return unknown("no earlier session")
+        fills: list[dict] = []
+        for session in sessions:
+            try:
+                _local(self.cfg.server_base)
+                response = await client.get(self.cfg.server_base + "/broker/kite/trade-journal",
+                                            params={"session_date": session})
+                body = response.json() if response.status_code == 200 else None
+            except (httpx.HTTPError, ValueError):
+                return None
+            if not isinstance(body, dict) or not isinstance(body.get("items"), list):
+                return None
+            parsed = [fills_basis.parse_fill(r) for r in body["items"]]
+            if any(f is None for f in parsed):
+                return unknown(f"a stored fill of {session} is unusable")
+            mine = [f for f in parsed if fills_basis.contract_key(f) == key
+                    and session_day(_parse(f["at"]), self.cfg) == session]
+            if session == first and not mine:
+                return unknown(f"the server's store has no fills of this contract for {session}")
+            fills += mine
+        legs = fills_basis.build_legs(fills).get(key) or []
+        leg = legs[-1] if legs else None
+        seen = _parse(pos.get("first_seen"))
+        entry = _parse(leg.get("entry_at")) if leg else None
+        if leg is None or leg["status"] != "OPEN" or leg["side"] != pos.get("side") \
+                or leg["open_quantity"] != abs(int(_num(carry.get("overnight_quantity")) or 0)) \
+                or entry is None or seen is None or entry > seen or session_day(entry, self.cfg) != first \
+                or not leg.get("realised_known"):
+            return unknown("the stored fills do not match this leg (side, carried quantity or entry)")
+        return {"realised_before": leg["realised"], "sessions": sessions}
 
     def _backfill_closed(self, legs: dict[str, list[dict]], net: dict, now: datetime, today: str) -> None:
         """Completed legs of today that have no record yet (first run mid-day, a missed poll): stored silently
@@ -1100,6 +1208,7 @@ class PersonalTracker(LivePriceMixin):
         today = self._read_day(fills, net, stored, now)   # T-2158: the broker day of this read, never the calendar's
         legs = self._legs(body, fills, now, today)
         self._mark_carried_in(stored, net, now, today)
+        await self._repair_carry_in(client, stored, now, today)
         for key in [k for k in self._missing if k in current or k not in stored]:
             del self._missing[key]
         # Closed: stored OPEN positions missing from a successful read, whose side flipped, or whose leg ended
@@ -1239,28 +1348,35 @@ class PersonalTracker(LivePriceMixin):
 
     async def _check(self, client, pos: dict, now: datetime) -> None:
         """STOP_HIT / STOP_NEAR / TARGET_n_HIT / TRAIL_MOVED against the leg's own anchor entry and current stop.
-        Each at most once per leg per level (event_id = leg id + type + level). Only the technical rule stop and its
-        trail are ever alerted (R-083). T-400: STOP_HIT also fires when the underlying invalidation breaks first
-        (should-fix 4; the premium check keeps working after 15:15 when spot-based checks are UNAVAILABLE); STOP_NEAR
+        Each at most once per leg per level (event_id = leg id + type + level). The stop alerted is the stop in force
+        (T-2139: your plan / GTT when in force, else MIA's rule stop and its trail; never a rupee budget, R-083).
+        T-400: STOP_HIT also fires when the underlying invalidation breaks first (should-fix 4; the premium check keeps working after 15:15 when spot-based checks are UNAVAILABLE); STOP_NEAR
         is one ATR of the setup timeframe from the stop in the same units (review M2), never a percent of the risk.
         T-1906: an own trade with the owner's plan is checked against that plan instead (``_check_own_plan``)."""
         if own_plan(pos) is not None:
             self._check_own_plan(pos, now)
             return
         levels, ltp = pos.get("levels") or {}, pos.get("ltp")
-        stop, targets = pos.get("current_stop"), levels.get("targets") or []
+        mia_stop, targets = pos.get("current_stop"), levels.get("targets") or []
         entry, initial = pos.get("anchor_entry"), levels.get("stop")
-        if levels.get("status") != "AVAILABLE" or ltp is None or stop is None or entry is None or initial is None:
+        mia_ok = levels.get("status") == "AVAILABLE" and None not in (mia_stop, entry, initial)
+        # T-2139 (lead 29 Oct, industry practice: the stop that fires is the one the trader runs): the critical stop
+        # alert is on the stop IN FORCE (level_sources.in_force, T-2050: your plan > your broker GTT > MIA's rule
+        # stop with its trail). When yours is in force, MIA's (trailed) stop is reference only: crossing it while yours
+        # holds is one informational MIA_STOP_REACHED notice, never a critical STOP_HIT.
+        force = stop_in_force(pos)
+        yours = force["source"] in ("USER_PLAN", "BROKER_GTT") and force["stop"] is not None
+        if ltp is None or not (mia_ok or yours):
             with self.repo.connect() as conn:
                 self._save(conn, pos, now)
             return
-        sign = 1 if pos["side"] == "BUY" else -1
-        risk = abs(entry - initial)
+        stop = force["stop"] if yours else mia_stop
+        sign = 1 if pos["side"] == "BUY" else -1   # directional: long stops sit below the price, short stops above
         name = pos["tradingsymbol"]
-        near = await self._stop_near_inputs(client, pos, now)
+        near = await self._stop_near_inputs(client, pos, now) if mia_ok else None
         with self.repo.connect() as conn:
             stop_hit = any(e in STOP_HIT_KINDS for e in pos.get("events_seen", []))
-            for n, target in enumerate(targets, start=1):
+            for n, target in enumerate(targets if mia_ok else [], start=1):
                 if n > pos.get("targets_hit", 0) and sign * (ltp - target) >= 0 and not stop_hit:
                     pos["targets_hit"] = n
                     if self._emit(conn, pos, f"TARGET_{n}_HIT", str(target), ltp, now,
@@ -1268,16 +1384,35 @@ class PersonalTracker(LivePriceMixin):
                         pos["events_seen"].append(f"TARGET_{n}_HIT")
             loss = self._loss_text(pos, stop)
             if not stop_hit and sign * (ltp - stop) <= 0:
-                trail = self._trail_detail(conn, pos, initial, stop)
-                if trail:   # T-1115: the stop hit is the trailed one: say so and show where it came from
-                    kind, what = "TRAILING_STOP_HIT", f"the MIA trailing stop {stop} ({trail['text']})"
+                trail = None if yours else self._trail_detail(conn, pos, initial, stop)
+                if yours:
+                    kind, what, key = "STOP_HIT", f"{force['label']} {stop}", f"{force['source']}|{stop}"
+                elif trail:   # T-1115: the stop hit is the trailed one: say so and show where it came from
+                    kind, what, key = "TRAILING_STOP_HIT", f"the MIA trailing stop {stop} ({trail['text']})", ""
                 else:
-                    kind, what = "STOP_HIT", f"the MIA rule stop {stop}"
-                if self._emit(conn, pos, kind, "", ltp, now,
+                    kind, what, key = "STOP_HIT", f"the MIA rule stop {stop}", ""
+                extra = {"stop_source": force["source"]}
+                if trail:
+                    extra["detail"] = {"trail": trail}
+                if self._emit(conn, pos, kind, key, ltp, now,
                               f"{name} traded {ltp} — at or through {what}.{loss} No SL-M on "
-                              f"options: exit with a limit order.", {"detail": {"trail": trail}} if trail else None):
+                              f"options: exit with a limit order.", extra):
                     pos["events_seen"].append(kind)
                 stop_hit = True
+            elif not stop_hit and yours and mia_ok and sign * (ltp - mia_stop) <= 0:
+                trail = self._trail_detail(conn, pos, initial, mia_stop)
+                what = f"MIA trail {mia_stop} crossed" if trail else f"MIA rule stop {mia_stop} crossed"
+                self._emit(conn, pos, MIA_STOP_REACHED, str(mia_stop), ltp, now,
+                           f"{name} traded {ltp} — {what}; {force['label']} {stop} is the stop in force and still "
+                           f"holds. Information only: MIA's level is a reference, not your stop.",
+                           {"stop_source": force["source"], "stop_in_force": stop, "mia_stop": mia_stop,
+                            "detail": {"trail": trail} if trail else None})
+            elif not stop_hit and yours and near and near.get("broken"):
+                self._emit(conn, pos, MIA_STOP_REACHED, f"INVALIDATION|{near['level']}", ltp, now,
+                           f"{name}: {near['symbol']} closed a {near['timeframe']} bar at {near['bar_close']:,.2f}, "
+                           f"through MIA's underlying invalidation {near['level']:,.2f}; {force['label']} {stop} is "
+                           f"the stop in force and still holds. Information only: MIA's level is a reference.",
+                           {"stop_source": force["source"], "stop_in_force": stop})
             elif not stop_hit and near and near.get("broken"):
                 if self._emit(conn, pos, "STOP_HIT", "INVALIDATION", ltp, now,
                               f"{name}: {near['symbol']} closed a {near['timeframe']} bar at {near['bar_close']:,.2f}, "
@@ -1285,20 +1420,39 @@ class PersonalTracker(LivePriceMixin):
                               f"{stop}.{loss} No SL-M on options: exit with a limit order."):
                     pos["events_seen"].append("STOP_HIT")
                 stop_hit = True
-            elif not stop_hit and near and near.get("touched"):
+            # T-2183 (lead 29 Oct, same rule as T-2139: the warning is about the stop the trader runs): STOP_NEAR
+            # (ACTION) is about the stop IN FORCE and names its source. The underlying invalidation is MIA's level,
+            # so it warns only while MIA's rule stop is the stop in force. With your plan / GTT stop in force, a
+            # touch of MIA's invalidation is the informational MIA_STOP_REACHED notice (no tier, no sound), and
+            # nearing it is no alert at all (nearing your own stop is the alert service's STOP_APPROACHING on the
+            # stop in force, T-2050).
+            elif not stop_hit and yours and near and near.get("touched"):
+                self._emit(conn, pos, MIA_STOP_REACHED, f"INVALIDATION_TOUCH|{near['level']}", ltp, now,
+                           f"{name}: {near['symbol']} {near['spot']:,.2f} touched MIA's underlying invalidation "
+                           f"{near['level']:,.2f} (no {near['timeframe']} bar has closed through it); "
+                           f"{force['label']} {stop} is the stop in force and still holds. Information only: "
+                           f"MIA's level is a reference, not your stop.",
+                           {"stop_source": force["source"], "stop_in_force": stop})
+            elif not stop_hit and not yours and near and near.get("touched"):
                 self._emit(conn, pos, "STOP_NEAR", f"{near['path']}|{near['level']}", ltp, now,
                            f"{name}: {near['symbol']} {near['spot']:,.2f} touched the invalidation "
                            f"{near['level']:,.2f}; no {near['timeframe']} bar has closed through it and the premium "
-                           f"{ltp} is above the stop {stop}. Watch it: a close through is your stop.{loss}")
-            elif not stop_hit and near and near.get("near"):
+                           f"{ltp} is {'above' if sign > 0 else 'below'} the stop in force, the MIA rule stop "
+                           f"{stop}. Watch it: a close through is the MIA rule stop.{loss}",
+                           {"stop_source": force["source"] or "MIA_RULE", "stop_in_force": stop})
+            elif not stop_hit and not yours and near and near.get("near"):
                 self._emit(conn, pos, "STOP_NEAR", f"{near['path']}|{near['level']}", ltp, now,
                            f"{name}: {near['symbol']} {near['spot']:,.2f} is {near['distance']:g} pts "
                            f"({near['distance_atr']:.1f} ATR {near['timeframe']}) from the invalidation "
-                           f"{near['level']:,.2f}: one average bar from your stop.{loss}")
+                           f"{near['level']:,.2f}: one average bar from the stop in force, the MIA rule stop "
+                           f"{stop}.{loss}",
+                           {"stop_source": force["source"] or "MIA_RULE", "stop_in_force": stop})
             self._save(conn, pos, now)
         trailing = levels.get("trailing") or {}
-        if stop_hit or pos.get("kind") != "OPTION" or pos["side"] != "BUY" or trailing.get("mode") != "apply":
+        if stop_hit or not mia_ok or pos.get("kind") != "OPTION" or pos["side"] != "BUY" \
+                or trailing.get("mode") != "apply":
             return
+        stop, risk = mia_stop, abs(entry - initial)   # MIA's own trail moves MIA's stop only
         state = dict(pos.get("trail_state") or {})
         peak = max(_num(state.get("peak")) or entry, ltp)
         step = _num(trailing.get("step_r"))
@@ -1994,10 +2148,12 @@ class PersonalTracker(LivePriceMixin):
         return pos, price
 
     def _day_net(self, records: list[dict], priced: list[tuple[dict, dict]], today: str, now: datetime) -> dict:
-        """T-2113: THE day net (fills_basis.day_net) with its source and as-of time; every screen reads this block.
-        Closed legs of today: the contract's pnl_today - charges_today. Open legs: today's realised + open P&L at the
-        row price - the charges of today's executed orders. An open record of an earlier session that was not carried
-        into today adds only its open P&L (its orders and realised part belong to its own day). The figure is as
+        """T-2113: THE day net (fills_basis.day_net, DAY_NET_V2) with its source and as-of time; every screen reads
+        this block. Headline = Kite positions P&L: every leg closed today or open now adds its gross_since_entry (the
+        contract's realised + open P&L at the row price, from the leg's own entry), minus today's charges (closed legs:
+        charges_today; open legs: the charges of today's executed orders; an open record of an earlier session not
+        carried into today: none). The M2M move (pnl_today: a carried lot from the previous close) is reported apart
+        in ``m2m``; an open record not carried into today adds only its open P&L there. The figure is as
         current as its oldest price; in the session a price or a positions read older than the quote age is STALE;
         before the first positions read of the IST day there is no figure for that day (never yesterday's legs)."""
         costs_cfg = self._costs_cfg()
@@ -2007,10 +2163,14 @@ class PersonalTracker(LivePriceMixin):
                 continue
             c = self._contract(r, costs_cfg, self._carried_on(r, today))
             legs.append({"name": r.get("display_name") or r.get("tradingsymbol"), "status": "CLOSED",
-                         "realised_today": c["pnl_today"], "unrealised_today": 0.0,
-                         "charges_today": c["charges_today"], "reason": c["net_today_reason"]})
+                         "gross_since_entry": c["gross_since_entry"],
+                         "since_entry_reason": c["gross_since_entry_reason"],
+                         "realised_today": c["pnl_today"], "unrealised_today": 0.0, "reason": c["pnl_today_reason"],
+                         "charges_today": c["charges_today"], "charges_reason": c["charges_today_reason"]})
         for pos, _ in priced:
             tf = self._today(pos, today)
+            # V2 (owner 29 Oct): the headline is the leg's P&L from its own entry (Kite positions P&L)
+            since = self._contract(pos, costs_cfg, self._carried_on(pos, today))
             of_today = self._session_day(pos) == today or self._carried_on(pos, today)
             paid = fills_basis.open_leg_charges(pos.get("kind"), pos.get("product"), pos.get("side"),
                                                 _num(pos.get("entry_value_today")), pos.get("entry_order_values"),
@@ -2019,9 +2179,11 @@ class PersonalTracker(LivePriceMixin):
             charges = (None if paid["entry"] is None or paid["partial_exit"] is None
                        else round(paid["entry"] + paid["partial_exit"], 2)) if of_today else 0.0
             legs.append({"name": pos.get("display_name") or pos.get("tradingsymbol"), "status": "OPEN",
+                         "gross_since_entry": since["gross_since_entry"],
+                         "since_entry_reason": since["gross_since_entry_reason"],
                          "realised_today": tf["realised_today"] if of_today else 0.0,
-                         "unrealised_today": tf["unrealised_today"], "charges_today": charges,
-                         "reason": tf["pnl_today_reason"] or paid["reason"]})
+                         "unrealised_today": tf["unrealised_today"], "reason": tf["pnl_today_reason"],
+                         "charges_today": charges, "charges_reason": paid["reason"]})
         out = {"date": today, **fills_basis.day_net(legs)}
         last_ok = _parse(self.state.get("last_ok_sync_at"))
         times = [_parse(price.get("price_at")) for _, price in priced]
@@ -2069,6 +2231,8 @@ class PersonalTracker(LivePriceMixin):
         if row is not None:
             kept = json.loads(row["payload"])
             words = _closed_words(session)
+            if kept.get("version") != fills_basis.DAY_NET_VERSION:   # a row kept before V2 stays as it was, said so
+                words = f"{words} · older basis: move from the previous close"
             return {**kept, "date": session, "session": session, "state": "MARKET_CLOSED", "stale": False,
                     "label": f"{words} · no trades" if kept.get("legs") == 0 and kept.get("value") is not None
                     else words, "kept": True}
@@ -2484,7 +2648,72 @@ class PersonalTracker(LivePriceMixin):
             self._save(conn, pos, now)
         return {"id": position_id, "user_plan": pos["user_plan"]}
 
-    def closed_trades(self, start: date, end: date) -> dict:
+    def closed_trades(self, start: date, end: date, view: str = "full") -> dict:
+        """The closed legs of [start, end] (IST exit day). ``view="list"`` (T-2241, the Trades page) sends each leg's
+        list facts only (``list_item``) with its ``rev``; the whole leg (execution, fills, full review, levels, charge
+        parts) is the per-trade read ``closed_trade``. The default stays the whole leg for the server-side readers."""
+        body = self._closed_trades(start, end)
+        if view == "list":
+            body["check_labels"] = check_labels(body["items"])
+            body["items"] = [list_item(i) for i in body["items"]]
+            body["view"] = "list"
+        return body
+
+    def _closed_marker(self) -> tuple:
+        """T-2241: a cheap change marker of everything the closed-trades read is built from (closed positions, their
+        versioned advice, events, idea links and the recorded orders): row counts and newest rowid / stamp, a few
+        indexed aggregates. Any write to those stores moves it, so a kept answer is never served stale."""
+        self.initialize()
+        queries = ("SELECT COUNT(*), MAX(updated_at) FROM personal_positions WHERE status='CLOSED'",
+                   "SELECT COUNT(*), MAX(rowid) FROM personal_trade_advice",
+                   "SELECT COUNT(*), MAX(rowid) FROM personal_events",
+                   "SELECT COUNT(*), MAX(rowid) FROM personal_idea_link_events",
+                   "SELECT COUNT(*), MAX(rowid) FROM broker_orders",
+                   "SELECT COUNT(*), MAX(rowid) FROM broker_order_events")
+        out = []
+        with self.repo.connect() as conn:
+            for q in queries:
+                try:
+                    out.append(tuple(conn.execute(q).fetchone()))
+                except sqlite3.OperationalError:   # a table not made yet (before its migration): no rows
+                    out.append(())
+        return tuple(out)
+
+    def closed_trades_wire(self, start: date, end: date, view: str = "full") -> tuple[bytes, str]:
+        """T-2241: ``closed_trades`` as (bytes, ETag), kept per (days, view) while the store's change marker is the
+        same, so an unchanged re-read neither rebuilds the answer nor re-serialises it."""
+        key = (start, end, view)
+        marker = self._closed_marker()
+        kept = self._closed_wire.get(key)
+        if kept is not None and kept[0] == marker:
+            return kept[1], kept[2]
+        raw, etag = wire_of(self.closed_trades(start, end, view), f"trades-{view}")
+        if len(self._closed_wire) >= 16:
+            self._closed_wire.clear()
+        self._closed_wire[key] = (marker, raw, etag)
+        return raw, etag
+
+    def closed_trade(self, position_id: str) -> dict | None:
+        """T-2241: ONE closed leg exactly as the full closed-trades read builds it (execution facts included), with its
+        ``rev``; None when no closed record has this id."""
+        self.initialize()
+        costs_cfg = self._costs_cfg()
+        with self.repo.connect() as conn:
+            row = conn.execute("SELECT payload FROM personal_positions WHERE id=? AND status='CLOSED'",
+                               (position_id,)).fetchone()
+            if row is None:
+                return None
+            pos = trade_advice.hydrate(conn, [json.loads(row["payload"])])[0]
+        item = self._closed_view(pos, costs_cfg, None)
+        from trade_tracker import order_history
+        with self.repo.connect() as conn:
+            orders = order_history.load_orders(conn, {item["tradingsymbol"]})
+        item["execution"] = order_history.execution(item, orders, order_history.thin_lots_limit())
+        item["rev"] = leg_rev(item)
+        return {"source": SOURCE, "view": "detail", "item": item,
+                "costs_config_version": (costs_cfg or {}).get("config_version")}
+
+    def _closed_trades(self, start: date, end: date) -> dict:
         self.initialize()
         costs_cfg = self._costs_cfg()
         costs_for = None
@@ -2516,6 +2745,7 @@ class PersonalTracker(LivePriceMixin):
         thin_limit = order_history.thin_lots_limit()
         for item in items:
             item["execution"] = order_history.execution(item, orders, thin_limit)
+            item["rev"] = leg_rev(item)
         return {"from": start.isoformat(), "to": end.isoformat(), "source": SOURCE, "items": items,
                 "execution_summary": order_history.summary(items),
                 "superseded": superseded,
@@ -2594,6 +2824,80 @@ class PersonalTracker(LivePriceMixin):
                 **self._fills_view(pos)}
 
 
+# T-2241 (live 29 Oct: the 30-day closed-trades read was 1.14 MB / 87 KB gzip for 140 legs, re-read every 30 s in
+# session; execution facts alone 430 KB): the Trades list reads `view=list` = these list facts of each leg (the row,
+# its chips, the closed summary, the KPIs' rule counts, the contract quick view and Performance's R buckets and rule
+# adherence, mia/web/components/personal), the review as its verdict and checks' id / status (each check's label once,
+# in the body's `check_labels`). Everything else (execution, fills, the review's details and lesson, levels at entry,
+# charges and their parts, today's contract, every basis text, events) is in the per-trade read
+# GET /api/tracker/personal/trades/{id}. `rev` = the hash of the whole leg: the web re-reads a trade's file only when it
+# changed. Acceptance: 140 legs <= 15 KB gzip.
+LIST_FIELDS = (
+    "id", "source", "tradingsymbol", "name", "kind", "underlying", "side", "product", "entry_at", "exit_at",
+    "option_type", "expiry", "strike", "exchange", "carried", "r_multiple", "r_net", "stop", "stop_source",
+    "gross_since_entry", "gross_since_entry_reason", "net_since_entry", "net_since_entry_reason",
+    "charges_since_entry_reason", "rev")
+LIST_CHECK_KEYS = ("id", "status")
+
+
+def check_labels(items: list[dict]) -> dict[str, str]:
+    """T-2241: each review check's label from the first leg (exit order) that has it: what Performance's rule adherence
+    names a check by (it keeps the first label per check)."""
+    out: dict[str, str] = {}
+    for item in items:
+        for c in ((item.get("review") or {}).get("checks") or []) if isinstance(item.get("review"), dict) else []:
+            if isinstance(c, dict) and c.get("id") and c.get("label") is not None:
+                out.setdefault(str(c["id"]), c["label"])
+    return out
+
+
+def leg_rev(item: dict) -> str:
+    """T-2241: a short hash of the whole closed-leg view (sorted keys), the same in the list and the per-trade read."""
+    return sha256(json.dumps(item, sort_keys=True, default=str).encode()).hexdigest()[:12]
+
+
+def list_item(item: dict) -> dict:
+    """T-2241: one closed leg's list facts (LIST_FIELDS) with the review cut to its verdict and checks' id / status."""
+    out = {k: item.get(k) for k in LIST_FIELDS}
+    review = item.get("review")
+    if isinstance(review, dict):
+        out["review"] = {"verdict": review.get("verdict"),
+                         "checks": [{k: c.get(k) for k in LIST_CHECK_KEYS} for c in review.get("checks") or []
+                                    if isinstance(c, dict)]}
+    else:
+        out["review"] = review
+    out["view"] = "list"
+    return out
+
+
+def _etag_matches(if_none_match: str | None, etag: str) -> bool:
+    """RFC 9110 weak comparison: any listed tag (or *) equal to ``etag`` ignoring the W/ prefix."""
+    if not if_none_match:
+        return False
+    want = etag.removeprefix("W/")
+    return any(t.strip() == "*" or t.strip().removeprefix("W/") == want for t in if_none_match.split(","))
+
+
+def wire_of(body: dict, name: str) -> tuple[bytes, str]:
+    """T-2241: the body's bytes and its strong ETag over them."""
+    raw = json.dumps(body, sort_keys=True, separators=(",", ":"), default=str, allow_nan=False).encode()
+    return raw, f'"{name}-{sha256(raw).hexdigest()[:24]}"'
+
+
+def conditional_wire(request: Request, raw: bytes, etag: str) -> Response:
+    """T-2241: the bytes with their ETag, or 304 with no body when If-None-Match names it (an unchanged closed-trades
+    list re-read every 30 s in session then costs ~200 bytes instead of the whole list).
+    ``Cache-Control: no-cache``: the browser may keep it but must ask again each time."""
+    headers = {"ETag": etag, "Cache-Control": "no-cache"}
+    if _etag_matches(request.headers.get("if-none-match"), etag):
+        return Response(status_code=304, headers=headers)
+    return Response(content=raw, media_type="application/json", headers=headers)
+
+
+def conditional_json(request: Request, body: dict, name: str) -> Response:
+    return conditional_wire(request, *wire_of(body, name))
+
+
 def personal_router(tracker: PersonalTracker) -> APIRouter:
     router = APIRouter()
 
@@ -2617,10 +2921,22 @@ def personal_router(tracker: PersonalTracker) -> APIRouter:
         return {"as_of": body["as_of"], "source": SOURCE, **body["day"]}
 
     @router.get("/api/tracker/personal/trades")
-    async def personal_trades(from_: date = Query(alias="from"), to: date = Query()) -> dict[str, Any]:
+    async def personal_trades(request: Request, from_: date = Query(alias="from"), to: date = Query(),
+                              view: str = Query(default="full", pattern="^(full|list)$")) -> Response:
+        """Closed legs of the range; ``view=list`` (T-2241, the Trades page) = each leg's list facts only, the whole
+        leg is GET /api/tracker/personal/trades/{id}. ETag / 304 on both."""
         if to < from_:
             raise HTTPException(422, "'to' is before 'from'")
-        return await asyncio.to_thread(tracker.closed_trades, from_, to)
+        raw, etag = await asyncio.to_thread(tracker.closed_trades_wire, from_, to, view)
+        return conditional_wire(request, raw, etag)
+
+    @router.get("/api/tracker/personal/trades/{position_id}")
+    async def personal_trade(request: Request, position_id: str) -> Response:
+        """T-2241: one closed leg's whole file (execution facts, fills, full review, levels at entry, charge parts)."""
+        body = await asyncio.to_thread(tracker.closed_trade, position_id)
+        if body is None:
+            raise HTTPException(404, "closed trade not found")
+        return conditional_json(request, body, "trade")
 
     @router.post("/api/tracker/personal/positions/{position_id}/plan")
     async def personal_plan(position_id: str, body: dict = Body(...)) -> dict[str, Any]:

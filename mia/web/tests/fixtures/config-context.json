@@ -169,7 +169,7 @@
    {
     "id": "NSE-CAS-2026-09",
     "valid_from": "2026-09-07",
-    "valid_to": null,
+    "valid_to": "2026-12-06",
     "verified_on": "2026-10-23",
     "verified_by": "T-1543 (rules research local-data/plugin-reviews/rules-research-2026-10-23.md, owner approved 23 Oct 2026 23:25)",
     "circulars": [
@@ -283,6 +283,133 @@
        "15:35"
       ],
       "official_close_known_at": "15:35",
+      "close_method": "INDEX_FROM_CAS_CLOSES"
+     }
+    }
+   },
+   {
+    "id": "NSE-CAS-2026-12",
+    "valid_from": "2026-12-07",
+    "valid_to": null,
+    "verified_on": "2026-10-29",
+    "verified_by": "T-1546 (SEBI circular of 15 Oct 2026 read in full 29 Oct 2026; NSE/CMTR/76963 and NCL/CMPT/76951 read the same day)",
+    "circulars": [
+     "SEBI HO/47/11/11(3)2025-MRD-POD2/I/23843/2026",
+     "NSE/CMTR/76963",
+     "NCL/CMPT/76951",
+     "NSE/FAOP/74970",
+     "NSE/CMTR/73362"
+    ],
+    "sources": [
+     "https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf",
+     "https://nsearchives.nseindia.com/content/circulars/CMTR76963.zip",
+     "https://nsearchives.nseindia.com/content/circulars/CMPT76951.zip",
+     "https://nsearchives.nseindia.com/content/circulars/FAOP74970.zip",
+     "https://nsearchives.nseindia.com/content/circulars/CMTR73362.pdf"
+    ],
+    "notes": "SEBI CAS review from 7 Dec 2026: CAS stocks trade continuously to 15:30, then a 10-minute closing auction 15:30-15:40 (random close 15:38-15:40); F&O trades to 15:45, but expiring index contracts stop at 15:30 on their expiry day; expiry settlement on a last-30-minute VWAP (15:00-15:30). NSE SOP pending on 29 Oct 2026: official close time and F&O daily close method UNVALIDATED.",
+    "unvalidated": [
+     "CM_CAS.official_close_known_at 15:50 = post-close start (SEBI para 4.2.6), a bound; NSE SOP not out (29 Oct 2026)",
+     "INDEX.frozen end 15:50: the same bound as CM_CAS.official_close_known_at (29 Oct 2026)",
+     "FO close_method / official_close_known_at: not stated by SEBI; NSE SOP not out (29 Oct 2026)",
+     "FO trade_modification_end and the pre-open windows: carried from NSE-CAS-2026-09, not restated (29 Oct 2026)"
+    ],
+    "index_option_expiry_instant": "15:30",
+    "segments": {
+     "CM_CAS": {
+      "preopen": [
+       "09:00",
+       "09:15"
+      ],
+      "continuous": [
+       "09:15",
+       "15:30"
+      ],
+      "auction": [
+       "15:30",
+       "15:40"
+      ],
+      "auction_phases": {
+       "reference_price": [
+        "15:30",
+        "15:31"
+       ],
+       "order_entry": [
+        "15:31",
+        "15:36"
+       ],
+       "limit_only": [
+        "15:36",
+        "15:40"
+       ],
+       "random_close": [
+        "15:38",
+        "15:40"
+       ]
+      },
+      "postclose": [
+       "15:50",
+       "16:00"
+      ],
+      "official_close_known_at": "15:50",
+      "close_method": "CAS_EQUILIBRIUM_PRICE"
+     },
+     "CM_NONCAS": {
+      "preopen": [
+       "09:00",
+       "09:15"
+      ],
+      "continuous": [
+       "09:15",
+       "15:30"
+      ],
+      "official_close_known_at": "15:30",
+      "close_method": "VWAP_LAST_30_MIN"
+     },
+     "FO": {
+      "preopen": [
+       "09:00",
+       "09:10"
+      ],
+      "preopen_phases": {
+       "order_entry": [
+        "09:00",
+        "09:05"
+       ],
+       "limit_only": [
+        "09:05",
+        "09:10"
+       ],
+       "random_close": [
+        "09:08",
+        "09:10"
+       ],
+       "matching": [
+        "09:10",
+        "09:12"
+       ],
+       "buffer": [
+        "09:12",
+        "09:15"
+       ]
+      },
+      "continuous": [
+       "09:15",
+       "15:45"
+      ],
+      "expiring_index_continuous_end": "15:30",
+      "trade_modification_end": "16:15"
+     },
+     "INDEX": {
+      "continuous": [
+       "09:15",
+       "15:30"
+      ],
+      "frozen": [
+       "15:30",
+       "15:50"
+      ],
+      "official_close_known_at": "15:50",
       "close_method": "INDEX_FROM_CAS_CLOSES"
      }
     }
@@ -1154,6 +1281,15 @@
   "planExit": "15:15",
   "planExitReminderMin": 20,
   "misFo": "15:26",
+  "misToday": {
+   "day": "2026-10-23",
+   "special": false,
+   "fo": "15:26",
+   "cas_stocks": "15:12",
+   "non_cas_stocks": "15:25",
+   "evidence": [],
+   "source": "mia/config/broker_rules.yaml zerodha.mis_square_off_ist"
+  },
   "squareOffCharge": 50,
   "squareOffGstPct": 18,
   "marketOpen": "09:15",

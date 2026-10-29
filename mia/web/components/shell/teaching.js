@@ -39,7 +39,9 @@ export function phaseWhy(phase, config) {
 
 export function auctionWhy(phase, config) {
   const t = phase?.times || {};
-  const mis = config?.facts?.misFo;
+  // T-2180: on a special session only that day's cited time (server facts.misToday); none = the sentence is left out
+  const day = config?.facts?.misToday;
+  const mis = day?.special ? (day.evidence?.length ? day.fo : null) : config?.facts?.misFo;
   return `Closing auction ${at(t.auction?.[0])}–${at(t.auction?.[1])}: stocks with derivatives stop continuous trading, so their `
     + `last price stops, and the published index (computed from those prices) is frozen until the official close is known at `
     + `${at(t.indexCloseKnown)} (NSE/CMTR/73362 section 6.5; RULES-VERIFICATION R-39). Spot-derived values after ${at(t.auction?.[0])} `

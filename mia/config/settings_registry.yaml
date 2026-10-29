@@ -207,7 +207,7 @@ settings:
   label: Last entry time
   meaning: 'The last time a new option entry is allowed (IST): when the index spot freezes for the closing auction (session-schedule anchor INDEX.close, resolved per day). At or after it the Orchestrator blocks new entries and the idea gate blocks approval unless you write a reason; a value that cannot be resolved blocks too (fails closed).'
   unit: IST HH:MM
-  range: 09:30-15:15
+  range: 09:30-15:30
   risk_class: SAFETY_LIMIT
   status: UNVALIDATED
   enforcement: ENFORCED
@@ -215,11 +215,11 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   glance: last_entry
-  note: 'T-1546 (dated, no value change): the SEBI circular of 15 Oct 2026 (CAS review, effective 7 Dec 2026) moves the CAS start, and so INDEX.close and this last entry time, from 15:15 to 15:30 from 7 Dec 2026. It takes effect when that schedule era is added to session_schedule.yaml.'
+  note: 'T-1546 (29 Oct 2026): the SEBI circular of 15 Oct 2026 (CAS review, para 4.2.1, effective 7 Dec 2026) moves the CAS start, and so INDEX.close and this last entry time, from 15:15 to 15:30 from 7 Dec 2026. Encoded as session_schedule.yaml era NSE-CAS-2026-12; the anchor follows it per day (range widened to 15:30 for it). NSE SOP not out on 29 Oct 2026: re-check in Nov 2026.'
   evidence:
   - url: https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf
     title: 'SEBI circular 15 Oct 2026, Review of certain aspects of the Closing Auction Session (CAS), market timings and settlement methodology, para 4.2'
-    retrieved: '2026-10-23'
+    retrieved: '2026-10-29'
 - id: limits.market_open
   group: limits
   source:
@@ -404,18 +404,18 @@ settings:
     kind: yaml
     file: mia/config/risk.yaml
     path: backtest_gate.mode
-  default: enforce_negative
+  default: advisory
   label: Backtest gate mode
-  meaning: 'off: nothing. shadow: a verdict is stored and shown, routing unchanged. enforce: only backtest-eligible ideas enter the approval inbox; missing or unproven evidence is held. enforce_negative: only an idea whose backtest expectancy after costs is negative is held (no sound, not in To decide, listed under Held by backtest with its numbers); every other idea is routed as in shadow.'
+  meaning: 'off: nothing. shadow: a verdict is stored and shown, routing unchanged. enforce: only backtest-eligible ideas enter the approval inbox; missing or unproven evidence is held. enforce_negative: only an idea whose backtest expectancy after costs is negative is held (no sound, not in To decide, listed under Held by backtest with its numbers); every other idea is routed as in shadow. advisory: the verdict is stored and shown on every card, nothing is held and the Desk''s Ready to take never waits on it (shown as an advisory line); every other check still gates Ready.'
   unit: mode
-  range: off | shadow | enforce | enforce_negative
+  range: off | shadow | advisory | enforce | enforce_negative
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  enforcement_evidence: 'backtest_gate.mode is enforce_negative: an entry whose verdict carries a negative expectancy after costs is stored HELD_BACKTEST (orchestrator/ideas/backtest_gate.py holds_for; tests mia/orchestrator/tests/test_t1357_negative_expectancy_hold.py).'
+  enforcement_evidence: 'backtest_gate.mode is advisory: no entry is stored HELD_BACKTEST (backtest_gate.enforce_mode is False) and the Desk''s take-or-watch rule skips the backtest check, adding a backtest_advisory line to every card (orchestrator/ideas/desk_action.py verdict, backtest_gate.advisory_mode; tests mia/orchestrator/tests/test_t2261_backtest_advisory.py).'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Owner decision 22 Oct 2026 ~15:00 (T-1357, docs/DECISIONS.md): "Yes: families whose backtest expectancy after costs is negative are held from sound and To decide, shown in a visible ''Held by backtest'' section with the numbers; everything else unchanged. Keep improving those families with replay-tested fixes." Replaces the T-775 shadow (owner, 15 Oct 2026) for the negative families only; unproven families and unknown expectancy are unchanged. A routing policy chosen by the owner, not a market fact, so validation does not apply (NOT_APPLICABLE).'
+  note: 'Owner decision 29 Oct 2026 ~16:30 IST (T-2261, docs/DECISIONS.md D-011): "flip the switch today", ALL FAMILIES: the backtest gate is advisory for every idea family; its verdict is shown on every card but never holds a card or blocks Ready to take. Supersedes the 22 Oct 2026 enforce_negative hold (T-1357, T-1358, T-2077), the 28 Oct UI-rethink rule A1 "backtest not negative" for the Ready lane and the 25 Oct decision that the gate leaves shadow only after a certified family. A routing policy chosen by the owner, not a market fact, so validation does not apply (NOT_APPLICABLE).'
   glance: backtest_gate
 - id: rules.backtest_gate_allow_override
   group: rules
@@ -645,6 +645,23 @@ settings:
       compression_range_atr: 0.0
       underlying_confirm: false
       min_trigger_volume_lots: 0
+    loss_filters:
+      mode: enforce
+      apply_to:
+      - STOCK
+      market_agrees:
+        enabled: true
+        index_underlying: NIFTY
+        index: NIFTY 50
+        max_bar_age_minutes: 5
+      cost_share:
+        enabled: true
+        max_pct: 15.0
+      late_cutoff:
+        enabled: true
+        after: CM_CAS.open+285m
+        exposures:
+        - BEARISH
   label: Staged option alert levels
   meaning: 'How staged option ideas are timed and levelled: watch hold, pullback, ATR targets and stop, minimum risk, expiry window, and which indices the rule scans. Expiry window: stock options stock_min_sessions_to_expiry (3 NSE trading sessions: the current month on E-4 and E-3, the next month from E-2; T-1592, was 5 = E-5 under T-598; own row rules.staged_stock_min_sessions_to_expiry); index options index_min_sessions_to_expiry in NSE trading sessions (T-597). Stock option idea reasons include a physical-settlement carry notice citing NSE Clearing circular 109/2018. Strikes (T-876): stock options strike_rule (first_otm); index options index_strike_rule (first_itm, the nearest in-the-money 100-point strike; UNCALIBRATED until the moneyness replay). tick is the 0.05 fallback; a contract''s own Kite tick_size is used when known. at_volume_ratio is time-of-day relative volume (relative_volume).'
   unit: block
@@ -721,6 +738,39 @@ settings:
   decided_by: USER
   how_to_change: 'Owner decision after the replay study (docs/reviews/2026-10/t1342-staged-activation-results.md): ask your developer or assistant to make the change.'
   note: 'T-1342 (22 Oct 2026 HDFCBANK, TMPV, OBEROIRLTY). Candidate values are house hypotheses, not market rules; no exchange source applies. PROVISIONAL replay on four sessions only.'
+- id: rules.staged_loss_filters
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: staged.loss_filters
+  default:
+    mode: enforce
+    apply_to:
+    - STOCK
+    market_agrees:
+      enabled: true
+      index_underlying: NIFTY
+      index: NIFTY 50
+      max_bar_age_minutes: 5
+    cost_share:
+      enabled: true
+      max_pct: 15.0
+    late_cutoff:
+      enabled: true
+      after: CM_CAS.open+285m
+      exposures:
+      - BEARISH
+  label: Staged loss-cutting filters
+  meaning: 'T-1006: three filters decided when a staged stock idea would activate (live and backtest, one definition orchestrator/ideas/loss_filters.py). A failing idea is cancelled ("not taken", reason LOSS_FILTER). (1) market_agrees: the NIFTY 50 has moved the trade''s way since the open (bullish exposure needs a rise, bearish a fall; unknown = not taken). (2) cost_share: the round-trip cost of a T1 exit (charges + slippage) is at most max_pct % of the T1 reward. (3) late_cutoff: no bearish (PE-buy) activation after 285 minutes from the cash open (14:00 IST in every schedule era). mode shadow stamps the verdicts without dropping anything.'
+  unit: block
+  range: 'mode enforce | shadow | off; each filter enabled true | false'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Only through a recorded backtest rebuild that reports each filter and the combination (ticket T-1006): ask your developer or assistant to make the change.'
+  note: 'T-869 study (docs/reviews/2026-10/t869-improvement-study.md, 18 Oct 2026, pre-registered; 614 held-out sessions 2024-04-23..2026-10-16, MODELLED 5-minute premiums): all four filters together cut the loss from Rs 479 to Rs 243 per CE trade (-0.115 to -0.064 R) and PE to -0.029 R (interval includes zero). Harm reduction only, never an edge: the family stays UNPROVEN and held by the backtest gate until a rebuilt backtest is not negative. Thresholds read from development tables; house hypotheses, no exchange source applies.'
 - id: rules.direction_arbiter
   group: rules
   source:
@@ -5482,7 +5532,7 @@ settings:
     file: mia/config/risk.yaml
     path: backtest_gate
   default:
-    mode: enforce_negative
+    mode: advisory
     applies_to:
     - OPTION
     - EQUITY
@@ -5519,7 +5569,7 @@ settings:
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   enforcement: ADVISORY
-  enforcement_evidence: 'Thresholds of the backtest gate verdict, which is shown on every card; in mode enforce_negative (T-1357) only a negative expectancy after costs holds an entry, the other thresholds block nothing.' 
+  enforcement_evidence: 'Thresholds of the backtest gate verdict, which is shown on every card; in mode advisory (T-2261, owner 29 Oct 2026) they hold nothing and never keep a card out of Ready to take (the verdict is an advisory line); in mode enforce_negative (T-1357) only a negative expectancy after costs held an entry.'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: engine.rules_all
@@ -5749,7 +5799,7 @@ settings:
     file: mia/config/broker_rules.yaml
     path: zerodha
   default:
-    verified_on: '2026-10-24'
+    verified_on: '2026-10-29'
     sources:
     - https://support.zerodha.com/category/trading-and-markets/trading-faqs/market-sessions/articles/intraday-auto-square-off-timings
     - https://support.zerodha.com/category/account-opening/resident-individual/ri-charges/articles/auto-square-off
@@ -5757,6 +5807,21 @@ settings:
       fo: '15:26'
       cas_stocks: '15:12'
       non_cas_stocks: '15:25'
+    special_sessions:
+      '2026-11-08':
+        session: NSE-MUHURAT-2026
+        verified_on: '2026-10-29'
+        evidence:
+        - url: https://zerodha.com/marketintel/bulletin/461711/muhurat-trading-session-on-account-of-diwali-november-2026
+          title: 'Zerodha bulletin 461711, 27 Oct 2026: Muhurat Trading session on account of Diwali, November 2026 (F&O stocks MIS/CO square-off 3:12 PM; non-F&O stocks and F&O contracts unchanged)'
+          retrieved: '2026-10-29'
+        - url: https://zerodha.com/marketintel/bulletin/249809/latest-intraday-leverages-mis-bo-co
+          title: 'Zerodha bulletin 249809, updated 29 Oct 2026: Latest Intraday leverages and Square-off timings (standard times: CAS stocks 3:12 PM, non-CAS 3:25 PM, F&O 3:26 PM)'
+          retrieved: '2026-10-29'
+        mis_square_off_ist:
+          fo: '15:26'
+          cas_stocks: '15:12'
+          non_cas_stocks: '15:25'
     auto_square_off_charge:
       rupees_per_order: 50
       gst_pct: 18
@@ -5777,6 +5842,9 @@ settings:
   - url: https://support.zerodha.com/category/account-opening/resident-individual/ri-charges/articles/auto-square-off
     title: 'Zerodha support: Rs 50 + 18 % GST per order when Zerodha squares off intraday (MIS, CO) positions'
     retrieved: '2026-10-24'
+  - url: https://zerodha.com/marketintel/bulletin/461711/muhurat-trading-session-on-account-of-diwali-november-2026
+    title: 'Zerodha bulletin 461711, 27 Oct 2026: Muhurat (Sun 8 Nov 2026) MIS/CO square-off 3:12 PM for F&O (CAS) stocks; standard times unchanged for non-F&O stocks and F&O contracts'
+    retrieved: '2026-10-29'
   note: 'T-400.7 (8 Oct 2026). T-1548 (24 Oct 2026): both pages re-read against the CAS timings, every value equal. T-1546 (dated, no value change): the SEBI 15 Oct 2026 CAS review moves the CAS to 15:30-15:40 and the F&O close to 15:45 from 7 Dec 2026; re-check these Zerodha square-off times before then. T-1544: the exchange rejects an index order above the freeze quantity (rules.exchange_freeze_quantity); splitting is a broker feature, not verified.'
 - id: rules.exchange_freeze_quantity
   group: limits
@@ -6477,6 +6545,24 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Change only after reading Kite''s own error text for a longer request on the live machine, off-market (never from the dev machine).'
   note: 'T-1548 (24 Oct 2026): Kite publishes no per-request cap (https://kite.trade/docs/connect/v3/historical/, retrieved 2026-10-24, lists the intervals and no range limit). The values are at or below the working caps reported from Kite error text on the Kite forum (secondary: minute 60, 3/5/10minute 100, 15/30minute 200, 60minute 400, day 2000); 15/30minute 100 is conservative. Before T-1548 the server used these values and fetch_history its own smaller set (15minute 190, 60minute 390).'
+- id: data.kite_history_complete_grace_seconds
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/kite_limits.yaml
+    path: history_complete_grace_seconds
+  default: 10.0
+  label: History bar complete after
+  meaning: 'Seconds after a bar''s end from which a Kite history bar counts as complete: market-data stores it in its day pieces only then, and the decisions bar cache counts a bar as answered (present or absent) by a history read sent at least this long after its end (T-2166: one value, was two 10 s literals in history_days.py and barcache.py).'
+  unit: seconds
+  range: number >= 0
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'market_contracts/kite_history.py HISTORY_COMPLETE_GRACE_SECONDS, its one reader (a missing or malformed value is an import error); insight_data/history_days.py, orchestrator/ideas/barcache.py; orchestrator/tests/test_t2166_bar_complete_grace.py.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-2166 (29 Oct 2026): engineering margin for late ticks / late publication of a just-closed bar; Kite documents no publication delay (https://kite.trade/docs/connect/v3/historical/, retrieved 2026-10-29). Not aligned with the pass start (pacing bar_settle_s 5 s): moving the passes to 10 s made alerts later than the 90 s target.'
 ignored:
 - file: mia/config/kite_limits.yaml
   pattern: source.*
@@ -6940,10 +7026,12 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/ideas/liquidity.py, class: OPERATIONS, names: ["EQUITY_QUOTE_TIMEOUT_S", "MAX_BATCH", "QUOTE_FEED_TTL_SECONDS", "TAPE_LOOKBACK_SESSIONS", "WS_NOWAIT_TIMEOUT"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/orchestrator/ideas/monitor.py, class: OPERATIONS, names: ["FEED_REUSE_MAX_SECONDS", "QUALITY_TTL_SECONDS"],
+  - {file: mia/orchestrator/ideas/monitor.py, class: OPERATIONS, names: ["FEED_REUSE_MAX_SECONDS", "HELD_QUOTE_BUDGET_S", "QUALITY_TTL_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/ideas/monitor.py, class: PROTOCOL, names: ["EVENT_STAGE"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/orchestrator/session_outcomes_router.py, class: OPERATIONS, names: ["KEEP_MAX", "KEEP_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/ideas/router.py, class: OPERATIONS, names: ["ANNOTATE_CONCURRENCY", "ANNOT_CONFIG_TTL", "FACTS_CACHE_SECONDS", "GET_QUOTE_WAIT_S", "IDEAS_LIST_CACHE_SECONDS", "LIGHT_CACHE_SECONDS", "MONITOR_IDLE_REVALIDATE_SECONDS", "MONITOR_REUSE_SECONDS", "MONITOR_SLOW_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/ideas/service.py, class: OPERATIONS, names: ["EQUITY_COMMIT_CHUNK", "FIVE_MINUTE_WINDOW_DAYS", "OPTION_LANE_CHUNK", "OPTION_LANE_SESSIONS", "STOP_WATCH_REPORT_S", "UNTRACKED_SWEEP_S"],

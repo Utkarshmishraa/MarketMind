@@ -10,7 +10,7 @@ import {
   cashLine, marketSession,
 } from '../components/personal/model.js';
 import { LEARN_KEY, readLearn, writeLearn } from '../components/personal/teaching.js';
-import { TradeHead, tradeCards } from '../components/personal/TradeFile.jsx';
+import { TradeHead, levelRow, tradeCards } from '../components/personal/TradeFile.jsx';
 // T-1402: the trade's detail is the template's cards now; this renders the head and every card (body, more, drawer) in one
 // piece so the content checks below read all of it, as the old seven-step file did.
 function TradeFile({ row, ctx }) {
@@ -265,6 +265,41 @@ describe('stops, time and the closed-trade review', () => {
       events: [{ type: 'STOP_HIT', at: at('11:41:00'), price: 103.9 }] };
     expect(stopReachedText(stopReached(p))).toBe('past the stop 1.60 pts · ₹48.00 · −1.07 trade R · since 11:41 · qty to exit 30 · exit is a limit order (no SL-M on options)');
     expect(rowChip({ kind: 'open', p }, ctxFor()).word).toBe('STOP REACHED');
+  });
+  // T-2219 (live 29 Oct, NIFTY NOV 22700 CE): a STOP_HIT from an earlier session with the price back above the stop in
+  // force is NOT reached now (the Desk said HOLD); the old rule counted any past hit forever. SIMULATED, fixed clock.
+  it('stop reached is the current state: an old hit the price recovered from is not reached', () => {
+    const now = Date.parse('2026-10-29T05:15:00Z');   // 29 Oct 10:45 IST
+    const sources = { in_force: { stop: 400.65, source: 'MIA_RULE', label: 'MIA rule stop' } };
+    const p = { ...T2, user_plan: null, ltp: 506.9, avg_price: 472.8, anchor_entry: 472.8, level_sources: sources,
+      risk_now: { ...T2.risk_now, stop: 400.65, stop_source: 'MIA_RULE', r_multiple_now: 0.47 },
+      events: [{ type: 'PERSONAL_OPENED', at: '2026-10-27T09:24:25Z', price: 472.8 }, { type: 'STOP_HIT', at: '2026-10-28T03:45:00Z', price: 376 }] };
+    expect(stopReached(p, now)).toBeNull();
+    expect(rowChip({ kind: 'open', p }, ctxFor({ now })).word).not.toBe('STOP REACHED');
+    // the price back through the stop: reached again (the time shown is that last hit)
+    expect(stopReached({ ...p, ltp: 398 }, now)).toMatchObject({ since: '2026-10-28T03:45:00Z' });
+    // a stop change after the hit supersedes it: no "since" from before the move
+    const moved = { ...p, ltp: 398, events: [...p.events, { type: 'TRAIL_MOVED', at: '2026-10-28T05:00:00Z', price: 400.65 }] };
+    expect(stopReached(moved, now)).toMatchObject({ since: null });
+    expect(stopReached(moved, now).pts).toBeCloseTo(2.65, 6);
+    // no price: only a hit from the current session counts (the Desk's earlier-day rule)
+    expect(stopReached({ ...p, ltp: null }, now)).toBeNull();
+    expect(stopReached({ ...p, ltp: null, events: [{ type: 'STOP_HIT', at: '2026-10-29T04:00:00Z', price: 399 }] }, now)).toMatchObject({ pts: null });
+    // a short is reached at or ABOVE its stop, never below it
+    const short = { ...p, side: 'SELL', quantity: -65, ltp: 380, events: [], level_sources: { in_force: { stop: 400.65, source: 'MIA_RULE' } } };
+    expect(stopReached(short, now)).toBeNull();
+    expect(stopReached({ ...short, ltp: 402 }, now).pts).toBeCloseTo(1.35, 6);
+  });
+  // T-2225 (live 29 Oct, NIFTY NOV 22500 CE): "Stop in force 529.80 · −19.10 pts" was read as measured from the
+  // verdict's 548.90; it is points from the first entry 548.90, now said on the row. SIMULATED.
+  it('a rule level row names what its points are measured from (the entry)', () => {
+    const p = { ...T2, user_plan: null, anchor_entry: 548.9, avg_price: 504.95, quantity: 130, lots: 2, lot_size: 65, ltp: 644.55,
+      levels: { status: 'AVAILABLE', stop: 471.9, targets: [601.3, 648.25, 697.0] },
+      level_sources: { in_force: { stop: 529.8, source: 'MIA_RULE', label: 'MIA rule stop' } },
+      risk_now: { ...T2.risk_now, stop: 529.8, stop_source: 'MIA_RULE' } };
+    const [label, text] = levelRow(ruleLevels(p).rows.find(r => r.key === 'stop'));
+    expect(label).toBe('Stop in force (MIA rule)');
+    expect(text).toMatch(/^529\.80 · −19\.10 pts from entry 548\.90 · /);
   });
   it('15:15 TIME EXIT is critical; the MIS square-off shows for MIS only; F&O close from the payload', () => {
     const mis = timeState(T3, ist('15:20:00'), config);
@@ -869,5 +904,39 @@ describe('T-855 trade file layout', () => {
   it('does not call a set personal stop plan missing', () => {
     const html = renderToStaticMarkup(<TradeFile row={{ id: 'T2', kind: 'open', p: T2 }} ctx={ctxFor()} />);
     expect(text(html)).not.toContain('Plan · none set.');
+  });
+});
+
+// T-2181: on a special session the MIS hint is judged against that day's own cited Zerodha time (config/context
+// facts.misToday, T-2180), never the regular F&O time (facts.misFo); without a cited time it says not known. Fixed clock
+// Sun 8 Nov 2026 14:30 IST (the served Muhurat session). SIMULATED misToday bodies (a cited 14:20 that differs from the
+// regular 15:26 so the old code, which compared with 15:26, misses it).
+describe('T-2181 MIS square-off hint on a special session reads facts.misToday', () => {
+  const MUHURAT = '2026-11-08';
+  const NOW_8NOV = ist('14:30:00', MUHURAT);
+  const CITED = { day: MUHURAT, special: true, fo: '14:20', cas_stocks: '14:10', non_cas_stocks: '14:15',
+    evidence: [{ url: 'https://zerodha.com/marketintel/bulletin/000000/simulated', title: 'SIMULATED Zerodha bulletin', retrieved: '2026-10-29' }],
+    source: 'mia/config/broker_rules.yaml zerodha.special_sessions' };
+  const cfg = misToday => { const c = configContext(); c.day = MUHURAT; c.facts.misToday = misToday; return c; };
+  const leg = { ...C1, entry_at: at('14:06:00', MUHURAT), exit_at: at('14:25:00', MUHURAT) };   // before 15:26, after 14:20
+  it('the fixed clock is the served Muhurat session', () => {
+    expect(new Date(NOW_8NOV).toISOString()).toBe('2026-11-08T09:00:00.000Z');
+    expect(config.schedule.session_days.special[MUHURAT]).toBeTruthy();
+  });
+  it('a cited special-session time is the one the exit is compared with, with its citation', () => {
+    const fact = squareOffFact(leg, cfg(CITED));
+    expect(fact).toMatch(/^Closed at 14:25, at or after the Zerodha MIS square-off 14:20 \(Diwali Muhurat trading, SIMULATED Zerodha bulletin\): possibly an exit by broker square-off/);
+    expect(squareOffFact({ ...leg, exit_at: at('14:15:00', MUHURAT) }, cfg(CITED))).toBeNull();   // before the cited time
+  });
+  it('without a cited time it says not known, never the regular 15:26', () => {
+    for (const m of [null, undefined, { ...CITED, evidence: [] }, { ...CITED, day: '2026-10-23' }, { ...CITED, fo: null }]) {
+      const late = squareOffFact({ ...leg, exit_at: at('15:30:00', MUHURAT) }, cfg(m));
+      expect(late).toMatch(/Zerodha MIS square-off time for it is not known/);
+      expect(late).not.toMatch(/15:26/);
+    }
+  });
+  it('a regular day keeps the regular F&O time (broker_rules.yaml)', () => {
+    expect(squareOffFact({ ...C1, exit_at: at('15:27:00') }, cfg(CITED))).toMatch(/at or after the Zerodha MIS square-off 15:26:/);
+    expect(squareOffFact({ ...C1, exit_at: at('15:20:00') }, cfg(CITED))).toBeNull();
   });
 });

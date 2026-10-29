@@ -38,7 +38,7 @@ describe('one alert rule module', () => {
 });
 
 describe('one /monitor reader per tab', () => {
-  it('the Dashboard reads the full monitor through its own query key; the shell owns acknowledgements', () => {
+  it('the Dashboard reads its own monitor view through its own query key; the shell owns acknowledgements', () => {
     expect(Object.values(POLL_PATHS).some((p) => /\/monitor|\/alerts\/acks/.test(p))).toBe(false);
     const hook = read('../components/dashboard/useDashboard.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
     expect(hook).toMatch(/useDataset\('monitorDashboard'\)/);   // the shared dataset (hooks/query-core DATASETS, its URL in alerts-global/model.js)

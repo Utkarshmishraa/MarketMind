@@ -38,13 +38,14 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import market_schedule
+from market_contracts.kite_history import HISTORY_COMPLETE_GRACE_SECONDS
 from orchestrator.ideas.series import IST, Bar
 
 INTERVAL_MINUTES = {"1m": 1, "3m": 3, "5m": 5, "15m": 15, "60m": 60}
 _LAST_SECOND = timedelta(seconds=1)
-# T-1976: a bar counts as answered by a read made at least this long after its end (UNCALIBRATED engineering margin;
-# the same 10 s market-data's day pieces use before storing a bar as completed, history_days.COMPLETE_GRACE_SECONDS)
-ANSWERED_GRACE = timedelta(seconds=10)
+# T-1976: a bar counts as answered by a read made at least this long after its end. T-2166: the one value market-data's
+# day pieces also use before storing a bar as completed (market_contracts.kite_history, UNCALIBRATED; was a 10 s copy)
+ANSWERED_GRACE = timedelta(seconds=HISTORY_COMPLETE_GRACE_SECONDS)
 
 
 def last_completed_open(interval: str, now: datetime) -> datetime:
@@ -64,26 +65,46 @@ def completed_end(interval: str, now: datetime) -> datetime:
     return last_completed_open(interval, now) + timedelta(minutes=INTERVAL_MINUTES[interval]) - _LAST_SECOND
 
 
-_QUIET_MEMO: list[tuple[datetime, datetime | None]] = []   # (now, quiet_since(now)): a pass asks with one ``now``
+_QUIET_MEMO: list[tuple[datetime, tuple]] = []   # (now, its session answers): a pass asks with one ``now``
 
 
-def _quiet_since(now: datetime) -> datetime | None:
-    """``market_schedule.quiet_since`` once per pass time (its ``load()`` reads the schedule file on every call)."""
+def _session_times(now: datetime) -> tuple[datetime | None, datetime | None, datetime | None]:
+    """(``market_schedule.quiet_since(now)``, today's first continuous open, the previous session's close) once per
+    pass time (``load()`` reads the schedule file on every call). The open is the earlier of the cash and F&O opens;
+    the previous close is ``quiet_since`` at today's midnight (the one quiet rule: the F&O close of the last session
+    before today). Either is None when the calendar cannot say (not a verified session day, no era)."""
     if _QUIET_MEMO and _QUIET_MEMO[0][0] == now:
         return _QUIET_MEMO[0][1]
-    quiet = market_schedule.quiet_since(now if now.tzinfo else now.replace(tzinfo=IST))
-    _QUIET_MEMO[:] = [(now, quiet)]
-    return quiet
+    local = now.astimezone(IST) if now.tzinfo else now.replace(tzinfo=IST)
+    quiet = market_schedule.quiet_since(local)
+    opens = [t for t in (market_schedule.session_open_at(local.date(), segment) for segment in ("CM_CAS", "FO"))
+             if t is not None]
+    first_open = min(opens) if opens else None
+    previous_close = (market_schedule.quiet_since(local.replace(hour=0, minute=0, second=0, microsecond=0))
+                      if first_open is not None else None)
+    answer = (quiet, first_open, previous_close)
+    _QUIET_MEMO[:] = [(now, answer)]
+    return answer
 
 
 def last_possible_open(interval: str, now: datetime) -> datetime:
     """T-1976: open (IST) of the last bar of ``interval`` that can have closed by ``now``: the last completed bar in
     session; off-market (``market_schedule.quiet_since``: the close that began the quiet spell) the last bar closed by
     that close, since no bar opens after it until the next pre-open. While the calendar cannot say (None) the in-session
-    rule applies: asking is the fail-closed side (never a missing bar)."""
+    rule applies: asking is the fail-closed side (never a missing bar).
+    T-2189 (live 29 Oct 09:15-09:30: market-data history p95 12.6 s, 149 Kite history calls in the minute after the
+    open): in the pre-open and until today's first bar has closed, the grid's "last completed" bar opens BEFORE today's
+    continuous open (09:00 for 15m at 09:15:05), a bar that cannot exist. Every cold series of the day's first pass
+    (the cache starts empty each day: 765 series today) then asked [window start, 09:14:59], and market-data, holding
+    every earlier day, still asked Kite for today's empty pre-open part, one call per series for no bar, and each such
+    series asked again once its first real bar closed. Now the last bar that can exist there is the previous session's
+    last bar (``quiet_since`` at today's midnight), so that first read is served from the held days and the first Kite
+    read of today asks for today's first real bar. The same bars either way (no bar opens before the open)."""
     closed = last_completed_open(interval, now)
-    quiet = _quiet_since(now)
+    quiet, first_open, previous_close = _session_times(now)
     if quiet is None:
+        if first_open is not None and previous_close is not None and closed < first_open:
+            return min(closed, last_completed_open(interval, previous_close))
         return closed
     return min(closed, last_completed_open(interval, quiet))
 
@@ -164,14 +185,21 @@ class BarCache:
         return start, end
 
     def answered(self, token: int, interval: str, start: datetime, window: tuple[datetime, datetime],
-                 now: datetime) -> None:
+                 now: datetime, sent_at: datetime | None = None) -> None:
         """T-1976: a read of ``window`` made at pass time ``now`` succeeded (its bars are merged). Every bar of the
-        window that had ended ``ANSWERED_GRACE`` before ``now`` is known from now on, present or absent."""
+        window that had ended ``ANSWERED_GRACE`` before the read is known from now on, present or absent.
+        T-2166: ``sent_at`` = when the read was actually sent (its history-limiter grant; None: not known, e.g. an
+        engine or sandbox answer), used instead of the pass time when later. A pass starts ``bar_settle_s`` (5 s) after
+        the close but is limiter-bound, so most of its reads are sent after the complete margin; counting them from the
+        pass start kept the just-closed bar unanswered and a series with no trade in it asked Kite for it again on the
+        next pass. Never earlier than market-data's own rule: it stores a bar as complete by the time its Kite answer
+        arrived (history_days._store), which is after the read was sent."""
         key = (token, interval)
         if key not in self._since or self._since[key] > start:
             return
         step = timedelta(minutes=INTERVAL_MINUTES[interval])
-        local = now.astimezone(IST) if now.tzinfo else now.replace(tzinfo=IST)
+        read = sent_at if sent_at is not None and sent_at > now else now
+        local = read.astimezone(IST) if read.tzinfo else read.replace(tzinfo=IST)
         complete = last_completed_open(interval, local - ANSWERED_GRACE) + step   # first bar not complete at ``now``
         through = min(window[1] + _LAST_SECOND, complete)
         if through > window[0]:

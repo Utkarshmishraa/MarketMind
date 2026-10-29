@@ -7,6 +7,11 @@ Qwen, the resource plan, one bounded chat, an observation row) and stores the an
 and the model id. Grounded: the prompt holds only the story's own text, and the answer is a short plain reading aid,
 never a trade signal, a recommendation, a confidence or a size.
 
+T-2227 (live 29 Oct: "Traders might buy if the stock stays above Rs 2,020"): the prompt carries the market explain
+path's word rule (market.word_rule) and says no price levels; the one output guard (safety.forbidden_content with the
+level rules) is applied when a summary is read (store.with_summaries), so a summary with trade words is shown as
+"Summary withheld: it used trade words." and never as itself. A run counts the summaries the guard withholds.
+
 A failed model call (Ollama off, no suitable local model, out of memory, timeout, truncated or empty answer) stores
 nothing for that story: it stays "not summarised yet" and the next run tries it again. The run stops at the first
 environment failure (the model is not there, so the rest would fail the same way) and says why in `reason`.
@@ -18,13 +23,16 @@ import sqlite3
 from collections.abc import Callable
 from datetime import UTC, datetime
 
+from aiad.intelligence.market import word_rule
+from aiad.intelligence.safety import forbidden_content
 from aiad.news import store
 
 PROVIDER = "local"
 MAX_TEXT = 1200
 PROMPT = (
     "Summarise this news story for a market reader in at most two short sentences of plain English. Use only the "
-    "text below; do not add facts, prices, forecasts or advice, and never say whether to buy or sell.\n\n"
+    "text below; do not add facts, prices, forecasts or advice. " + word_rule() + " Never name a price level to "
+    "enter, exit, stop or target, and never say what traders or investors might do.\n\n"
     "Title: {title}\nPublisher: {publisher}\nText: {text}\n")
 Runner = Callable[[str], tuple[str | None, str | None, str | None]]   # prompt -> (model, text, failure)
 
@@ -60,7 +68,7 @@ def run_once(conn: sqlite3.Connection, runner: Runner, *, now: datetime | None =
     """Summarise up to `limit` unsummarised stories. Never raises on a model failure: the story stays unsummarised."""
     now = now or datetime.now(UTC)
     pending = store.unsummarised(conn, limit or batch_size())
-    done, failed, reason, model = 0, 0, None, None
+    done, failed, withheld, reason, model = 0, 0, 0, None, None
     for story in pending:
         try:
             model, text, failure = runner(prompt_for(story))
@@ -75,8 +83,9 @@ def run_once(conn: sqlite3.Connection, runner: Runner, *, now: datetime | None =
             continue
         store.save_summary(conn, story["dedup_key"], text, provider=PROVIDER, model=model, now=now)
         done += 1
+        withheld += bool(forbidden_content(text, levels=True))   # stored as evidence; read back as withheld
     status = "OK" if not failed else ("PARTIAL" if done else "FAILED")
     if not pending:
         status = "OK"
-    return {"status": status, "pending": len(pending), "summarised": done, "failed": failed,
+    return {"status": status, "pending": len(pending), "summarised": done, "failed": failed, "withheld": withheld,
             "provider": PROVIDER, "model": model, "reason": reason}

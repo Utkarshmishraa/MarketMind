@@ -236,6 +236,7 @@ class Era:
     special: bool = False                          # T-1613: a one-day special session, not an effective-dated era
     name: str = ""
     span: tuple[time, time] | None = None          # special session only: earliest pre-open .. latest trading end
+    unvalidated: tuple[str, ...] = ()              # T-1546: dated notes on values the primary source does not state
 
     def covers(self, day: date) -> bool:
         return self.valid_from <= day and (self.valid_to is None or day <= self.valid_to)
@@ -269,7 +270,9 @@ def _parse_segments(segs: dict, label: str) -> dict:
         for key in ("preopen", "auction", "postclose", "frozen"):
             if body.get(key) is not None:
                 seg[key] = _window(body[key])
-        for key in ("official_close_known_at", "trade_modification_end"):
+        # T-1546: expiring_index_continuous_end = trading end of an EXPIRING index derivative on its expiry day
+        # (FO, from 7 Dec 2026, SEBI CAS review para 4.2.4); absent in older eras (the FO continuous end applies)
+        for key in ("official_close_known_at", "trade_modification_end", "expiring_index_continuous_end"):
             if body.get(key) is not None:
                 seg[key] = _hm(body[key])
         seg["close_method"] = body.get("close_method")
@@ -291,7 +294,8 @@ def _parse_era(raw: dict) -> Era:
               valid_to=_day(valid_to) if valid_to is not None else None,
               verified_on=raw.get("verified_on"), sources=tuple(raw.get("sources") or ()),
               circulars=tuple(raw.get("circulars") or ()),
-              index_option_expiry_instant=_hm(raw.get("index_option_expiry_instant")), segments=parsed)
+              index_option_expiry_instant=_hm(raw.get("index_option_expiry_instant")), segments=parsed,
+              unvalidated=tuple(str(u) for u in raw.get("unvalidated") or ()))
     if not era.id:
         raise ScheduleError("era without id")
     if era.valid_to is not None and era.valid_to < era.valid_from:
@@ -320,6 +324,8 @@ def era_json(era: Era) -> dict:
             "valid_to": era.valid_to.isoformat() if era.valid_to else None, "verified_on": era.verified_on,
             "sources": list(era.sources), "circulars": list(era.circulars),
             "index_option_expiry_instant": hm(era.index_option_expiry_instant), "segments": segments}
+    if era.unvalidated:
+        body["unvalidated"] = list(era.unvalidated)
     if era.special:
         body.update({"special": True, "name": era.name, "session_span": [hm(era.span[0]), hm(era.span[1])]})
     return body
@@ -481,6 +487,18 @@ class Schedule:
         w = self.window(day, segment, any_day=any_day)
         return w[1] if w else None
 
+    def contract_close_time(self, day: date, expiry: date | None, *, index: bool, any_day: bool = False) -> time | None:
+        """T-1546: end of continuous trading of ONE F&O contract on ``day``: the FO continuous end, except on the
+        contract's expiry day for an index derivative when the era states an earlier stop (from 7 Dec 2026 expiring
+        index contracts stop at 15:30 while F&O trades to 15:45, SEBI CAS review para 4.2.4). Stock derivatives trade
+        to the FO end on expiry day too (para 4.2.5). None: no session that day."""
+        seg = self._seg(day, "FO", any_day)
+        if seg is None:
+            return None
+        if index and expiry is not None and expiry == day and seg.get("expiring_index_continuous_end"):
+            return seg["expiring_index_continuous_end"]
+        return seg["continuous"][1]
+
     def last_bar_open(self, day: date, segment: str, *, any_day: bool = False) -> time | None:
         """Open time of the last continuous-session 1-minute bar."""
         c = self.close_time(day, segment, any_day=any_day)
@@ -631,7 +649,8 @@ class Schedule:
         out = st.as_dict()
         out.update({"schedule_file": self.path, "new_alerts_allowed": st.state != UNVERIFIED,
                     "verified_on": era.verified_on if era else None,
-                    "circulars": list(era.circulars) if era else []})
+                    "circulars": list(era.circulars) if era else [],
+                    "unvalidated": list(era.unvalidated) if era else []})
         if era is not None and era.special:
             out["special_session"] = {"id": era.id, "name": era.name,
                                       "span": [era.span[0].strftime("%H:%M"), era.span[1].strftime("%H:%M")]}
@@ -826,11 +845,28 @@ _SESSION_SEARCH_DAYS = 15   # longer than any NSE closure run (weekend + consecu
 
 def previous_session(day: date, closed=None, schedule: Schedule | None = None, *, inclusive: bool = False) -> date:
     """T-1641: the one previous-session walk (``may_be_session``: weekends and closed days skipped, a served special
-    session such as Muhurat Sun 8 Nov 2026 counts). ``inclusive``: ``day`` itself when it is a session (the T-377
-    expiry rule: an expiry on a holiday moves to the previous trading day). ``closed`` as in ``may_be_session``."""
+    session such as Muhurat Sun 8 Nov 2026 counts). ``inclusive``: ``day`` itself when it is a session. The expiry
+    holiday shift is ``expiry_day`` (it never lands on a special session). ``closed`` as in ``may_be_session``."""
     cursor = day if inclusive else day - timedelta(days=1)
     for _ in range(_SESSION_SEARCH_DAYS):
         if may_be_session(cursor, closed, schedule):
+            return cursor
+        cursor -= timedelta(days=1)
+    return cursor
+
+
+def expiry_day(day: date, closed=None, schedule: Schedule | None = None) -> date:
+    """T-1652: the day a derivatives contract scheduled to expire on ``day`` expires: ``day`` itself when it is a
+    regular session, else the previous regular session (the T-377 holiday rule). A special session on an otherwise
+    closed day (Muhurat) is never an expiry day: NSE moved the NIFTY weekly due Tue 21 Oct 2025 (Diwali Laxmi Pujan
+    holiday with that evening's Muhurat session) to Mon 20 Oct 2025, not onto the Muhurat session (NSE F&O bhavcopies
+    BhavCopy_NSE_FO_0_0_0_20251017_F_0000.csv.zip / ..._20251023_..., read 29 Oct 2026). For 2026 the NSE F&O bhavcopy
+    of 28 Oct 2026 lists the NIFTY weeklies 3, 9, 17, 23 Nov and the monthlies on Mon 23 Nov: none on Sun 8 Nov.
+    ``closed`` as in ``may_be_session``."""
+    special = (schedule or _current()).special
+    cursor = day
+    for _ in range(_SESSION_SEARCH_DAYS):
+        if cursor.isoformat() not in special and may_be_session(cursor, closed, schedule):
             return cursor
         cursor -= timedelta(days=1)
     return cursor

@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from orchestrator.insight_options import option_metrics
-from orchestrator.providers import ProviderManager
+from orchestrator.market_client import MarketClient
 from orchestrator.storage import Repository
 from orchestrator.tests.test_runtime import make_settings
 
@@ -83,7 +83,7 @@ async def test_insight_request_uses_published_symbol_route(tmp_path):
         return httpx.Response(200,json=payload())
     settings=make_settings(tmp_path/'test.db')
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        manager=ProviderManager(settings,Repository(settings.database_path),client)
+        manager=MarketClient(settings,client)
         assert (await manager.fetch_insight_options(22400))['strikes']
     assert seen == ['/api/market/option-chain/NIFTY']
 

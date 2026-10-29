@@ -51,6 +51,17 @@ describe('System › Health', () => {
     // live 24 Oct: FAULT from the expired Kite login (header.causes), cards OK but slowing -> the Kite login, not a card
     expect(overallChange(LIVE_BOARD)).toBe('Kite login');
     expect(overallParts(LIVE_BOARD)).toMatchObject({heading: 'Fault', reasons: ['Kite login: Kite rejected the access token: log in again']});
+    // T-2232 (live 29 Oct: tile "Slow · no part named", drawer "No part is slow"): DEGRADED with every card OK and nothing
+    // slowing names the server's own WARN causes, tile and drawer from the one overallParts. Old code: 'no part named'.
+    const okCards = BOARD_AI_ON.cards.map(c => ({...c, health: 'OK'}));
+    const causes = [{id: 'http_5xx', label: 'Server errors', status: 'WARN', reason: '9 HTTP 5xx answer(s) in the window'},
+      {id: 'slow', label: 'Slow pages and APIs', status: 'WARN', reason: 'Market data: Option quotes answers in 2.0 s (budget 500 ms)'}];
+    const degraded = {...BOARD_AI_ON, cards: okCards, header: {...BOARD_AI_ON.header, overall: 'DEGRADED', degrading: [], causes}};
+    expect(overallChange(degraded)).toBe('Server errors +1');
+    expect(overallParts(degraded)).toMatchObject({heading: 'To check', names: ['Server errors', 'Slow pages and APIs'],
+      reasons: ['Server errors: 9 HTTP 5xx answer(s) in the window', 'Slow pages and APIs: Market data: Option quotes answers in 2.0 s (budget 500 ms)']});
+    const bare = {...degraded, header: {...degraded.header, causes: []}};
+    expect([overallChange(bare), overallParts(bare).none]).toEqual(['no part named', 'no part named']);   // one text, tile and drawer
   });
   it('a logged-out Kite is red; the development PC never reads it; reads not answered yet are loading, failed ones say why', () => {
     expect(byId(healthKpis({board: BOARD_AI_ON, batch, kite: {connected: false}, now: NOW})).kite).toMatchObject({value: 'Logged out', state: 'crit'});

@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from aiad.intelligence.contracts import ValidationCheck
 from aiad.intelligence.grounding import TRIVIAL_INTEGERS, _matches, figures_in, ungrounded
+from aiad.intelligence.market import compact, word_rule
 
 DOMAIN = "market"
 TASK_ANSWER = "answer_question"
@@ -411,8 +412,13 @@ SYSTEM = (
     "the evidence shows as facts and conditions. Never tell the user to buy, sell, enter, exit, go long or go short, "
     "never present a target or level as advice, never give advice and never predict prices. Write in plain words: "
     "never write the evidence's field names (no words joined by underscores such as decisions_today, and not the key "
-    "names focus or personal_trades); say 'today's decisions', 'the row you have open', 'your own trades'. Keep it "
-    "under 180 words."
+    "names focus or personal_trades); say 'today's decisions', 'the row you have open', 'your own trades'. "
+    # T-1292 / T-1355: an idea's card_state is what its card shows; card_state_check rejects an answer against it
+    "An idea's card_state is what its card shows: say it entered only when card_state.entered is true, otherwise say "
+    "it has not entered; call its price live only when card_state.quote is live, and when the quote is missing or "
+    "stale say so with quote_words. "
+    # T-2179: the evidence's sides are words (neutral_sides in the runner); the same word rule as the explanation
+    + word_rule("each item's side field") + " Keep it under 180 words."
 )
 
 # Rehearsal 9 Oct 2026: the desk answer echoed raw evidence keys ("decisions_today", "focus"). The prompt says not to;
@@ -470,7 +476,6 @@ def fit_evidence(evidence: Any, room: int) -> tuple[Any, list[str]]:
     """Evidence that serialises within ``room`` characters, shortened by whole sections (never cut inside the JSON):
     first the lists of sections not in KEEP_SECTIONS are shortened (largest first), then those sections are dropped
     (largest first), then KEEP sections are compacted as a last resort. Returns (evidence, notes on what changed)."""
-    from aiad.intelligence.market import compact
     if len(_dump(evidence)) <= room or not isinstance(evidence, dict):
         return evidence, []
     work, notes = dict(evidence), []
@@ -565,3 +570,68 @@ def grounding_check(answer: str, ctx: DeskContext) -> tuple[ValidationCheck, lis
                       f"{', '.join(wrong_stop[:3])}; an idea's stops are initial_stop, current_stop and an event's "
                       "new_stop (bar_close is the candle close, not a stop)")
     return check, errors
+
+
+# T-1292 / T-1355 (reopened live 29 Oct 10:37): Desk explanations said "The data is live" for a card with no live quote
+# and "The idea has entered" for a card the Desk shows as "no entry yet", although MIA's evidence said otherwise. MIA
+# sends the explained idea's real state as idea.card_state (entered true/false; quote live / last trade / stale /
+# missing / market closed / not an option / not read, with its age); an answer that contradicts it fails validation
+# (the model is asked again with the reason, then the answer is not shown). Only the explained idea's own card_state is
+# enforced (evidence.idea): an ask about the whole day may rightly say that other ideas entered.
+_CLAIMS_ENTRY = re.compile(
+    r"\b(?:has|have|had|is|was)\s+(?:already\s+|now\s+|been\s+)*(?:entered|activated|triggered|filled)\b"
+    r"|\b(?:idea|trade|position)\s+(?:entered|activated)\b"
+    r"|\bactive\s+trade(?:s|\s+list)?\b|\b(?:open|active|running)\s+position\b", re.IGNORECASE)
+_CLAIMS_LIVE = re.compile(
+    r"\b(?:data|quote|quotes|price|prices|premium|feed)\s+(?:is|are|was|were)\s+(?:all\s+|fully\s+)?"
+    r"(?:live|fresh|real[- ]time|up[- ]to[- ]date|current)\b"
+    r"|\b(?:live|real[- ]time)\s+(?:quote|price|premium)\s+(?:is|was)\s+(?:available|shown|present)\b"
+    r"|\bno\s+missing\s+(?:information|data)\b|\bnothing\s+(?:is\s+)?missing\b"
+    r"|\bno\s+(?:information|data)\s+(?:is\s+)?missing\b", re.IGNORECASE)
+_QUOTE_WORD = r"(?:quote|quotes|price|prices|premium|bid|ask)"
+_NAMES_MISSING = re.compile(
+    rf"\bno\s+(?:live\s+|current\s+|fresh\s+|option\s+)*{_QUOTE_WORD}\b"
+    rf"|\b{_QUOTE_WORD}\b[^.;\n]{{0,40}}\b(?:missing|unavailable|not\s+available|absent|not\s+live)\b"
+    rf"|\b(?:missing|unavailable|absent)\b[^.;\n]{{0,25}}\b{_QUOTE_WORD}\b", re.IGNORECASE)
+_NAMES_STALE = re.compile(r"\b(?:stale|delayed|outdated|not\s+fresh|old)\b", re.IGNORECASE)
+NOT_LIVE_QUOTES = {"stale", "missing", "market closed", "not read"}
+
+
+def subject_card_state(evidence: Any) -> dict[str, Any] | None:
+    """The explained idea's card state (evidence.idea.card_state), else None."""
+    idea = evidence.get("idea") if isinstance(evidence, dict) else None
+    state = idea.get("card_state") if isinstance(idea, dict) else None
+    return state if isinstance(state, dict) else None
+
+
+def card_state_check(answer: str, evidence: Any) -> tuple[ValidationCheck, list[str]]:
+    """The answer must not contradict the card: no entry claim when it has not entered; no 'live' claim, and the gap
+    named, when its quote is missing or stale."""
+    state = subject_card_state(evidence)
+    if state is None:
+        return ValidationCheck(name="matches_card_state", passed=True, detail="no card state in the evidence"), []
+    text, errors = answer or "", []
+    if state.get("entered") is False:
+        hit = _CLAIMS_ENTRY.search(text)
+        if hit:
+            errors.append(f"the idea has NOT entered ({state.get('entry') or 'no entry yet'}), but the answer says "
+                          f"'{hit.group(0)}'; say it has not entered and has no entry yet")
+    quote = str(state.get("quote") or "").lower()
+    words = state.get("quote_words") or quote
+    if quote in NOT_LIVE_QUOTES:
+        hit = _CLAIMS_LIVE.search(text)
+        if hit:
+            errors.append(f"the option's quote is {quote} ({words}), but the answer says '{hit.group(0)}'; "
+                          "do not call the data live or say nothing is missing")
+    if quote == "missing" and not _NAMES_MISSING.search(text):
+        errors.append(f"the option has no live quote ({words}); say so in the data quality part")
+    if quote == "stale" and not _NAMES_STALE.search(text):
+        errors.append(f"the option's quote is stale ({words}); say so in the data quality part")
+    return ValidationCheck(name="matches_card_state", passed=not errors, detail="; ".join(errors)[:300] or None), errors
+
+
+def answer_checks(answer: str, ctx: DeskContext) -> tuple[list[ValidationCheck], list[str]]:
+    """Every Desk-specific check on an answer after AIAD's own text checks: grounding (figures, stops), card state."""
+    grounded, errors = grounding_check(answer, ctx)
+    card, more = card_state_check(answer, ctx.evidence)
+    return [grounded, card], errors + more

@@ -104,8 +104,10 @@ const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'u
 export function riskFirst(rows, ctx) {
   // T-1474: the one urgency scale (lib/urgency.js): act (stop reached, time exit) before watch before info; within a
   // level the biggest loss first
-  const byMoney = [...rows].sort((a, b) => (Number(rowView(a, ctx).metricValue) || 0) - (Number(rowView(b, ctx).metricValue) || 0));
-  return byUrgency(byMoney, r => urgencyOf(rowView(r, ctx).chip.tier));
+  // T-1928: each row's view is built once here (the sort used to rebuild two of them on every comparison)
+  const views = new Map(rows.map(r => [r, rowView(r, ctx)]));
+  const byMoney = [...rows].sort((a, b) => (Number(views.get(a).metricValue) || 0) - (Number(views.get(b).metricValue) || 0));
+  return byUrgency(byMoney, r => urgencyOf(views.get(r).chip.tier));
 }
 
 /** One list row: 2 lines (name + money; state + tags), an open row adds its levels as a third line. */
@@ -204,7 +206,7 @@ function TradesList(props) {
   const earlierSum = closedSummary(pick(lanes.earlier));
   const sel = {ctx, selectedId, onSelect, viewed};
   const phase = layoutPhase(useShellSession());
-  // T-1474: Today's sections in the phase order of mia/config/ui/order.json (Closed today first after the close); a
+  // T-1474: Today's sections in the phase order of mia/config/ui/order.json (T-2196: your open trades always lead, lib/urgency ownTradesFirst); a
   // section holding an act row (stop reached) moves first whatever the phase
   const open = riskFirst(pick(lanes.open), ctx), carried = riskFirst(pick(lanes.carried), ctx);
   const actIn = {open, carried, closedToday: []};
@@ -263,7 +265,7 @@ export function PersonalTradesView(props) {
   const selected = rows.find(r => r.id === selectedId) || null;
   // T-1472: the grid's column count (beside the list) sizes the Targets & stop card: 2 rows in 2 columns, 3 in 3
   const gridCols = useGridCols(true);
-  const cards = useMemo(() => tradeCards(selected, {...ctx, gridCols}), [selected, ctx, gridCols]);
+  const cards = useMemo(() => tradeCards(selected, {...ctx, gridCols, tradeFileError: props.tradeFileError}), [selected, ctx, gridCols, props.tradeFileError]);
   const glossary = <section data-testid="pt-glossary"><h3>Words on this page</h3><dl>{GLOSSARY.map(([term, what, why, src]) => <div key={term}><dt>{term}</dt><dd>{plainText(what)} {plainText(why)} <span className={styles.dim} title={plainText(src) !== src ? src : undefined}>{plainText(src)}</span></dd></div>)}</dl></section>;
   const withGlossary = cards.map(c => (c.id === 'basis' ? {...c, detail: <>{c.detail}{glossary}</>} : c));
   const showTrade = tab === 'today' || view === 'trade';
@@ -312,8 +314,8 @@ function OwnerPersonalTrades({config}) {
   // risk-day feeds "Losses in a row"; analytics only on History › Performance
   const plan = {...readPlan({view: tab === 'history' && view === 'performance' ? 'performance' : 'trades'}), riskDay: true};
 
-  const reads = usePersonalTrades({plan, range, period});
-  const {positions, live, riskDay, kitePositions, trades, analytics} = reads;
+  const reads = usePersonalTrades({plan, range, period, selectedId});
+  const {positions, live, riskDay, kitePositions, trades, analytics, trade} = reads;
   const acts = usePersonalActions();
   const historyViews = useHistoryViews(tab === 'history');
   useMiaRefresh(() => {
@@ -370,6 +372,7 @@ function OwnerPersonalTrades({config}) {
     onImport={acts.importTradebook}
     historyViews={historyViews}
     execPattern={screen.execPattern}
+    tradeFileError={trade.error}
     positionsNotice={screen.positionsNotice}
     errors={screen.errors}
     demo={screen.demo} />;
