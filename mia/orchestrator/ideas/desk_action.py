@@ -84,12 +84,48 @@ def _quote(item: dict) -> dict | None:
     return q if q and q.get("verdict") in ("OK", "THIN") else None
 
 
-def live_prices(item: dict) -> tuple[float | None, float | None]:
+DISPLAY_PRICED = ("LIVE", "STALE", "LAST_TRADE", "MARKET_CLOSED")   # liquidity.display_quote states that carry a price
+
+
+def _display(item: dict) -> dict | None:
+    """T-2112 / T-2190: the card's display-only premium (item["quote_display"], liquidity.attach_display_quotes: held,
+    watch and notice option cards, which have no gate quote) when it carries a price. MARKET_CLOSED: the last premium
+    only (its ltp), never a book. For the PAPER line only: TAKE never reads it (it needs the gate's item["liquidity"])."""
+    q = item.get("quote_display") if isinstance(item.get("quote_display"), dict) else None
+    if not q or q.get("state") not in DISPLAY_PRICED:
+        return None
+    if q["state"] == "MARKET_CLOSED":
+        return {"ltp": q.get("ltp")} if _num(q.get("ltp")) else None
+    return q if any(_num(q.get(k)) for k in ("bid", "ask", "ltp")) else None
+
+
+def _paper_basis(item: dict) -> str | None:
+    """How the paper line's price was read, when it is not the live gate quote or a LIVE display quote (one short
+    phrase on the same line): a stale copy with its age, the last trade, or the market-closed last premium."""
+    if _quote(item) is not None or kind_of(item) not in QUOTED_KINDS:
+        return None
+    q = _display(item)
+    if q is None:
+        return None
+    shown = item["quote_display"]
+    state, at = shown.get("state"), _hhmm(shown.get("as_of"))
+    if state == "MARKET_CLOSED":
+        return f"market closed: last premium{f' {at}' if at else ''}"
+    if state == "LAST_TRADE":
+        return f"last trade{f' {at}' if at else ''}, no update since"
+    if state == "STALE":
+        age = _num(shown.get("age_s"))
+        return f"price {age:.0f} s old" if age is not None else "stale price"
+    return None
+
+
+def live_prices(item: dict, display: bool = False) -> tuple[float | None, float | None]:
     """(entry-side price, exit-side price): what a new position would fill at now and what it would close at now.
-    Option / future: the ask and the bid (reversed for a short); cash: the last price for both."""
+    Option / future: the ask and the bid (reversed for a short); cash: the last price for both. ``display`` (the paper
+    line only, T-2190): a card without a gate quote reads its display quote (_display); TAKE never passes it."""
     sign = sign_of(item)
     if kind_of(item) in QUOTED_KINDS:
-        q = _quote(item) or {}
+        q = _quote(item) or (_display(item) if display else None) or {}
         bid, ask, ltp = _num(q.get("bid")), _num(q.get("ask")), _num(q.get("ltp"))
         buy, sell = (ask or ltp), (bid or ltp)
         return (buy, sell) if sign > 0 else (sell, buy)
@@ -228,9 +264,9 @@ def paper_block(item: dict, lv: dict | None = None) -> str | None:
         return None
     if kind not in MODELLED_KINDS:
         return f"Paper result not modelled for {kind.lower() or 'this kind'} (paper)"
-    now_in, now_out = live_prices(item)
+    now_in, now_out = live_prices(item, display=True)
     ref = now_in if now_in is not None else now_out
-    if ref is None:
+    if ref is None:   # the card's quote_display carries the reason (one short string keeps the T-566 budget)
         return "Paper result unknown: no live price (paper)"
     unit = "lot" if kind in QUOTED_KINDS else "share"
     verb = "bought" if sign > 0 else "sold"
@@ -250,7 +286,8 @@ def paper_block(item: dict, lv: dict | None = None) -> str | None:
         head = f"If {verb} at the trigger: result unknown (lot size or exit price missing) (paper)"
     else:
         head = "Not triggered yet (paper)"
-    return " · ".join([head, *parts])
+    basis = _paper_basis(item)
+    return " · ".join([head, *parts, *([basis] if basis else [])])
 
 
 def verdict(item: dict, lane: str) -> dict:

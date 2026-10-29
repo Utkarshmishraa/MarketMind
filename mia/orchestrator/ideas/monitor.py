@@ -1514,10 +1514,12 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
     state["writes"] = writes   # T-2111: only the worker pass reports a TAKE transition to the alert service
     if writes:
         await annotate(state["pending"])
+        state["held_quotes"] = await held_display_quotes(store, cfg, now)
     else:   # T-1501 / T-1148: a Desk build's card quotes come from the stream and the cache, never a REST wait
         from orchestrator.ideas import liquidity
         with liquidity.build_read():
             await annotate(state["pending"])
+            state["held_quotes"] = await held_display_quotes(store, cfg, now)
     return await asyncio.to_thread(stage_timing.timed, "build.finish", _monitor_finish, store, cfg, now, rows, loaded_at,
                                    segment, tracker_reason, state)
 
@@ -1801,6 +1803,53 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
             "lapsed_links": lapsed_links}
 
 
+def held_rows(store, cfg: dict, now: datetime) -> list[dict]:
+    """queue.held: today's HELD_BACKTEST entry rows, newest first. T-1703: held cards never lapse, so every build decoded
+    every held row ever stored (639 on 24 Oct, growing each session) to keep today's. T-1736: the read starts at today's
+    IST midnight (held_floor), not at the whole day before it; today's rows are still picked exactly by the IST-date
+    test. The ONE held-lane read: _monitor_finish builds the lane from it and held_display_quotes quotes the same rows."""
+    today = now.astimezone(IST).date()
+    newest = lambda i: (_event_time(i).timestamp() if _event_time(i) else 0.0, i["event_id"])  # noqa: E731
+    return sorted((i for i in store.inbox.select(statuses=[HELD_BACKTEST], categories=cfg["queue_categories"],
+                                                 limit=100000, not_before=held_floor(today))
+                   if (_event_time(i) or now).astimezone(IST).date() == today and queue_kind(i, cfg) == "entry"),
+                  key=newest, reverse=True)
+
+
+HELD_QUOTE_BUDGET_S = 0.8   # the held cards' display-quote read never holds a Desk build longer (the no-wait read is ms)
+
+
+async def held_display_quotes(store, cfg: dict, now: datetime) -> dict[str, dict]:
+    """T-2112 / T-1314 (redo of T-1972, reverted 29 Oct): {event_id: quote_display} for the held lane's option cards
+    (Watch only on the Desk), from the SAME function the watch / notice cards use (liquidity.attach_display_quotes: one
+    no-wait read of the stream and the cache, LIVE / STALE / LAST_TRADE with bid, ask and age, UNAVAILABLE with the
+    reason; off-market MARKET_CLOSED with the last premium and its time, nothing fetched). Root cause of "no live quote"
+    on every held card: the lane was read in _monitor_finish after the cards were quoted, so no held card ever reached a
+    quote read. This reads the held rows with held_rows into its OWN copies and returns only the quote blocks;
+    _monitor_finish still reads the lane itself and joins them by event id, so the quote step can never add, drop or
+    move a lane row (T-1972 changed which rows the lane read and the Desk lanes emptied live). Display only (no gate,
+    approval, alert or journal reads quote_display); bounded by HELD_QUOTE_BUDGET_S; never raises. Timed as
+    build.held_quotes."""
+    from orchestrator.ideas import liquidity
+    t = stage_timing.clock()
+    rows: list[dict] = []
+    try:
+        rows = await asyncio.to_thread(held_rows, store, cfg, now)
+        if not rows:
+            return {}
+        await asyncio.wait_for(liquidity.attach_display_quotes(rows, {HELD_BACKTEST}, now), HELD_QUOTE_BUDGET_S)
+    except asyncio.TimeoutError:
+        why = f"the quote read did not answer within {HELD_QUOTE_BUDGET_S:g} s on this refresh"
+        for item in rows:
+            if not isinstance(item.get("quote_display"), dict) and liquidity._display_contract(item, liquidity.market_closed(now)) is not None:
+                item["quote_display"] = liquidity.display_quote((None, why), now)
+    except Exception:  # noqa: BLE001 - display only: the held cards then show no premium, the lanes are unchanged
+        _log.warning("held_display_quotes_failed", exc_info=True)
+    finally:
+        stage_timing.lap("build.held_quotes", t)
+    return {i["event_id"]: i["quote_display"] for i in rows if isinstance(i.get("quote_display"), dict)}
+
+
 def held_floor(day: date) -> str:
     """T-1736: the lowest stored event / arrival time string of ``day`` (IST): its IST midnight as a UTC time without
     offset ('2026-10-23T18:30:00' for 24 Oct). Rows are stored with +05:30 (event_at) or +00:00 (received_at); a time of
@@ -1870,10 +1919,13 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     # before it: every build still decoded the previous session's held rows only to drop them (live copy, Sat 24 Oct:
     # build.finish.held 20-25 ms of a 35-40 ms warm build, 69-83 ms cold). Today's rows are still picked exactly by
     # the IST-date test below.
-    held = sorted((i for i in store.inbox.select(statuses=[HELD_BACKTEST], categories=cfg["queue_categories"], limit=100000,
-                                                  not_before=held_floor(today))
-                   if (_event_time(i) or now).astimezone(IST).date() == today and queue_kind(i, cfg) == "entry"),
-                  key=newest, reverse=True)
+    held = held_rows(store, cfg, now)
+    # T-2112 / T-1314: the display premium quoted for these same rows before this step (held_display_quotes), joined by
+    # event id; the lane's rows are read here exactly as before (the T-1972 lesson: a quote never changes a lane)
+    quoted = state.get("held_quotes") or {}
+    for item in held:
+        if isinstance(quoted.get(item.get("event_id")), dict):
+            item["quote_display"] = quoted[item["event_id"]]
     stage_timing.lap("build.finish.held", t)
     t = stage_timing.clock()
     watch.sort(key=newest, reverse=True)
