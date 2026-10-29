@@ -122,7 +122,8 @@ def tape_minutes(data_dir: Path | str, session: date, name: str) -> dict | None:
     recorded tick tape (``<data>/market_minds/ticks/symbol=<name>/date=<d>/*.parquet``) by the engine's own code
     (signal_engine.leases.ContractRuntime: the FO-session BarBuilder; the minute the first tick was received is
     dropped as possibly partial). None when the session has no tape for ``name``. Returns ``{"bars": [Candle],
-    "stream_from": datetime, "ticks": int}``; every bar is final (the tape is the whole day)."""
+    "stream_from": datetime, "ticks": int, "partial_dropped": int, "token": int, "last_tick": datetime}`` (UTC);
+    every bar is final (the tape is the whole day)."""
     folder = Path(data_dir) / TICKS / f"symbol={file_name(name)}" / f"date={session.isoformat()}"
     files = sorted(folder.glob("*.parquet")) if folder.is_dir() else []
     if not files:
@@ -147,7 +148,8 @@ def tape_minutes(data_dir: Path | str, session: date, name: str) -> dict | None:
     bars = [Candle(b.ts_open.astimezone(UTC), b.ts_open.astimezone(UTC) + timedelta(minutes=1), b.o, b.h, b.l, b.c,
                    int(b.v), True, "1m") for b in runtime.stack.series("1m")]
     return {"bars": bars, "stream_from": runtime.stream_from.astimezone(UTC), "ticks": len(rows),
-            "partial_dropped": runtime.partial_dropped}
+            "partial_dropped": runtime.partial_dropped, "token": first.token,
+            "last_tick": max(r[1].ts_recv for r in rows).astimezone(UTC)}
 
 
 class TapeOptionBars(RecordedBars):

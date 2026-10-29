@@ -4217,6 +4217,29 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.option_bar_shadow
+  group: data
+  source:
+    kind: yaml
+    file: mia/replay_lab/settings.yaml
+    path: option_bar_shadow
+  default:
+    status: UNCALIBRATED
+    within_ticks: 1
+    min_within_share_pct: 99.5
+    max_missing_share_pct: 0.5
+    tick_fallback: 0.05
+    worst_contracts: 10
+  label: Option bar shadow verdict threshold
+  meaning: 'The after-close report python -m replay_lab.tools.option_bar_shadow compares option contracts'' candles built from the recorded stream with the Kite candles market-data held that day. Its verdict says MATCH when, per interval (1m, 5m), at least min_within_share_pct % of compared bars have every open/high/low/close within within_ticks ticks of Kite''s and at most max_missing_share_pct % of the overlap minutes are missing on either side. tick_fallback is used only when the day''s NFO instrument list does not name the contract; worst_contracts is how many contracts the report lists.'
+  unit: block
+  range: see keys
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Ask your developer or assistant; the verdict only informs the owner''s decision on data.option_bars_source and changes nothing by itself.'
+  note: 'T-2204 (29 Oct 2026): a lead''s proposal for the first shadow, no recorded day fitted to it, so UNCALIBRATED. tick_fallback 0.05 is the tick of index options and stock options at Rs 250 or above (NSE/FAOP/70382, see the option charges slippage row).'
 - id: ops.selection_model
   group: ops
   source:

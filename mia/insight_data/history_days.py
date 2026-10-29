@@ -159,6 +159,23 @@ def _day_bounds(day: date) -> tuple[datetime, datetime]:
     return start, start + timedelta(days=1) - ONE_S
 
 
+def read_day_pieces(db: Path, day: date, interval: str) -> list[tuple[str, int, Piece]]:
+    """(token, oi flag, Piece) of every held ``interval`` piece of ``day`` in a ``history_days.sqlite3`` file, opened
+    READ-ONLY (``mode=ro``): the after-close reports (settle_reconcile, replay_lab.tools.option_bar_shadow) read
+    market-data's store this way and never write it, never ask Kite."""
+    import sqlite3
+    conn = sqlite3.connect(f"file:{Path(db).as_posix()}?mode=ro", uri=True, timeout=30)
+    try:
+        rows = conn.execute("SELECT token, oi, lo, hi, settled, fetched_at, candles FROM history_days WHERE interval = ? "
+                            "AND day = ?", (interval, day.isoformat())).fetchall()
+    finally:
+        conn.close()
+    return [(str(token), int(oi), Piece(datetime.fromisoformat(lo), datetime.fromisoformat(hi),
+                                        datetime.fromisoformat(settled), float(fetched_at),
+                                        json.loads(zlib.decompress(blob))))
+            for token, oi, lo, hi, settled, fetched_at, blob in rows]
+
+
 class DiskStore:
     """Held pieces in SQLite (shared pool: WAL, synchronous=NORMAL, busy_timeout). One worker thread does all I/O, so
     writes are ordered and never contend with each other."""

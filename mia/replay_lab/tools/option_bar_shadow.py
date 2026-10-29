@@ -1,0 +1,286 @@
+"""T-2204: do option-contract candles built from the recorded stream match Kite history? (report only)
+
+    python -m replay_lab.tools.option_bar_shadow --session 2026-10-29 [--out /tmp/option_bar_shadow]
+
+The proof for the default-off switch ``ideas.option_bars_source`` (orchestrator.bar_source, T-1552 stage 3), from
+data already on disk; it makes NO Kite call, writes nothing but its report and changes no setting.
+
+* **Stream side:** each option contract the fast pass leased into the signal engine (tier C/D: the contracts of open
+  positions and active / waiting option ideas) has a recorded tick tape ``<data>/market_minds/ticks/symbol=<name>/
+  date=<session>``. Its 1m bars are rebuilt by the engine's own lease code (replay_lab.sandbox.ports.tape_minutes:
+  signal_engine.leases.ContractRuntime, the minute of the first tick dropped as partial) and its 5m bars by the one
+  resampler (orchestrator.bar_source.resample, 09:15-anchored, a bucket only when it ended).
+* **Kite side:** the bars market-data held for the same tokens and day in ``history_days.sqlite3`` (the Kite
+  ``minute`` / ``5minute`` reads the ideas made that day, insight_data.history_days.read_day_pieces, read-only). A
+  piece covers bar opens [lo, hi]; only that range is Kite's answer.
+* **Compared:** per contract and interval, the overlap of the two (from the stream start, minus the minute of the last
+  tick, inside the piece's range), bar by bar on open time: identical bars, OHLC mismatches (count, largest absolute
+  and % difference, how many within the configured number of ticks), volume mismatches, bars missing on either side,
+  the worst contracts. The bar comparison is bar_source.price_diff (one definition with the decisions measurement).
+* **Verdict:** per interval MATCH / DIFFERENT / NO_DATA against ``option_bar_shadow`` in replay_lab/settings.yaml,
+  UNCALIBRATED; the owner decides the switch.
+
+Report ``<out>/option_bar_shadow-<session>.json``; exit 0 when written, 2 when an input is missing (status
+UNAVAILABLE says which). Decision support only: nothing here places, modifies or cancels an order.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import yaml
+
+import replay_lab
+from insight_data.history_days import bar_open, naive_ist, read_day_pieces
+from orchestrator.bar_source import price_diff, resample
+from orchestrator.candles import UTC, Candle
+from replay_lab.sandbox.ports import TICKS, tape_minutes
+
+SCHEMA = "option_bar_shadow/1"
+LABEL = "REPORT ONLY: recorded stream candles vs Kite history held by market-data (no Kite call, nothing changed)"
+MIA = Path(replay_lab.__file__).resolve().parents[1]   # also when the module is piped in (python - ...)
+SETTINGS = MIA / "replay_lab" / "settings.yaml"
+KITE_INTERVAL = {"1m": "minute", "5m": "5minute"}
+STEP = {"1m": timedelta(minutes=1), "5m": timedelta(minutes=5)}
+EXAMPLES = 3
+EPS = 1e-9
+
+
+def settings(path: Path = SETTINGS) -> dict:
+    return dict(yaml.safe_load(Path(path).read_text(encoding="utf-8"))["option_bar_shadow"])
+
+
+def taped_names(data_dir: Path, session: date) -> list[str]:
+    base = Path(data_dir) / TICKS
+    day = f"date={session.isoformat()}"
+    return sorted(f.name.removeprefix("symbol=") for f in base.glob("symbol=*") if (f / day).is_dir()) \
+        if base.is_dir() else []
+
+
+def nfo_list(cache_dir: Path, session: date) -> tuple[dict[str, tuple[str, float | None]], str | None]:
+    """token -> (tradingsymbol, Kite tick_size) of the NFO options in the newest instrument list on or before
+    ``session`` (market-data's dumps), and that list's file name; ({}, None) when there is none."""
+    import csv
+    import gzip
+    import io
+    found = []
+    for path in Path(cache_dir).glob("instruments-NFO-*.csv*"):
+        day = path.name.removeprefix("instruments-NFO-").split(".")[0]
+        if day <= session.isoformat():
+            found.append((day, path.suffix != ".gz", path))
+    if not found:
+        return {}, None
+    path = max(found)[2]
+    out = {}
+    for row in csv.DictReader(io.StringIO(gzip.decompress(path.read_bytes()).decode("utf-8")
+                                          if path.suffix == ".gz" else path.read_text(encoding="utf-8"))):
+        if row.get("instrument_type") in ("CE", "PE") and row.get("instrument_token"):
+            try:
+                tick = float(row.get("tick_size") or 0) or None
+            except ValueError:
+                tick = None
+            out[str(row["instrument_token"])] = (row.get("tradingsymbol") or "", tick)
+    return out, path.name
+
+
+def held(db: Path, session: date, interval: str) -> dict[str, dict]:
+    """token -> {"lo", "hi", "bars": {open (naive IST): Candle}} of market-data's held Kite pieces (an oi=0 piece
+    first; an oi=1 read carries the same OHLCV)."""
+    out: dict[str, dict] = {}
+    for token, oi, piece in sorted(read_day_pieces(db, session, KITE_INTERVAL[interval]), key=lambda r: r[1]):
+        if token in out:
+            continue
+        bars = {}
+        for opened, row in zip(piece.opens, piece.candles):
+            at = opened
+            bars[at] = Candle(at, at + STEP[interval], float(row[1]), float(row[2]), float(row[3]), float(row[4]),
+                              int(float(row[5] or 0)), True, interval)
+        out[token] = {"lo": piece.lo, "hi": piece.hi, "bars": bars}
+    return out
+
+
+def stream_bars(tape: dict, interval: str) -> tuple[dict, datetime, datetime]:
+    """({open (naive IST): Candle}, first open, last open) the stream proves for ``interval``: bars opening at or after
+    ``stream_from`` that ended by the minute of the last tick (that minute may be cut by the lease end)."""
+    last_minute = tape["last_tick"].replace(second=0, microsecond=0)
+    if interval == "1m":
+        bars = [c for c in tape["bars"] if c.close_time <= last_minute]
+    else:
+        bars = resample(tape["bars"], interval, last_minute)
+    kept = {naive_ist(c.open_time): c for c in bars if c.open_time >= tape["stream_from"]}
+    first = naive_ist(tape["stream_from"])
+    last = naive_ist(last_minute) - STEP[interval]
+    return kept, first, last
+
+
+def compare_contract(stream: dict, first: datetime, last: datetime, kite: dict, tick: float, cfg: dict) -> dict | None:
+    """One contract's window: the stream's and Kite's bars on their overlap. None when they do not overlap."""
+    lo, hi = max(first, kite["lo"]), min(last, kite["hi"])
+    if lo > hi:
+        return None
+    mine = {t: c for t, c in stream.items() if lo <= t <= hi}
+    theirs = {t: c for t, c in kite["bars"].items() if lo <= t <= hi}
+    row = {"overlap_from": lo.isoformat(), "overlap_to": hi.isoformat(), "bars_compared": 0, "identical": 0,
+           "ohlc_mismatch": 0, "within_tolerance": 0, "volume_mismatch": 0, "missing_in_stream": 0,
+           "missing_in_kite": 0, "max_abs": 0.0, "max_pct": 0.0, "max_volume_abs": 0, "max_volume_pct": 0.0,
+           "largest": []}
+    tolerance = cfg["within_ticks"] * tick + EPS
+    for at in sorted(set(mine) | set(theirs)):
+        k, s = theirs.get(at), mine.get(at)
+        if k is None:
+            row["missing_in_kite"] += 1
+            continue
+        if s is None:
+            row["missing_in_stream"] += 1
+            continue
+        row["bars_compared"] += 1
+        diff = round(price_diff(k, s), 4)
+        pct = max(abs(a - b) / a * 100 for a, b in ((k.open, s.open), (k.high, s.high), (k.low, s.low),
+                                                     (k.close, s.close)) if a > 0) if k.low > 0 else 0.0
+        volume = abs(int(k.volume) - int(s.volume))
+        row["within_tolerance"] += diff <= tolerance
+        if diff > EPS:
+            row["ohlc_mismatch"] += 1
+            row["max_abs"] = max(row["max_abs"], diff)
+            row["max_pct"] = max(row["max_pct"], round(pct, 3))
+            row["largest"].append({"at": at.isoformat(), "kite": [k.open, k.high, k.low, k.close, k.volume],
+                                   "stream": [s.open, s.high, s.low, s.close, s.volume], "max_abs": diff})
+        if volume:
+            row["volume_mismatch"] += 1
+            row["max_volume_abs"] = max(row["max_volume_abs"], volume)
+            if k.volume > 0:
+                row["max_volume_pct"] = max(row["max_volume_pct"], round(volume / k.volume * 100, 2))
+        if diff <= EPS and not volume:
+            row["identical"] += 1
+    row["largest"] = sorted(row["largest"], key=lambda r: -r["max_abs"])[:EXAMPLES]
+    return row
+
+
+def verdict(totals: dict, cfg: dict) -> str:
+    overlap = totals["bars_compared"] + totals["missing_in_stream"] + totals["missing_in_kite"]
+    if not totals["bars_compared"]:
+        return "NO_DATA"
+    within = totals["within_tolerance"] / totals["bars_compared"] * 100
+    missing = (totals["missing_in_stream"] + totals["missing_in_kite"]) / overlap * 100
+    return "MATCH" if within >= cfg["min_within_share_pct"] and missing <= cfg["max_missing_share_pct"] else "DIFFERENT"
+
+
+def summarise(rows: dict[str, dict], cfg: dict) -> dict:
+    keys = ("bars_compared", "identical", "ohlc_mismatch", "within_tolerance", "volume_mismatch", "missing_in_stream",
+            "missing_in_kite")
+    totals = {k: sum(r[k] for r in rows.values()) for k in keys}
+    overlap = totals["bars_compared"] + totals["missing_in_stream"] + totals["missing_in_kite"]
+    totals.update(
+        windows=len(rows), windows_identical=sum(1 for r in rows.values() if r["identical"] == r["bars_compared"]
+                                                 and not r["missing_in_stream"] and not r["missing_in_kite"]),
+        max_abs=max((r["max_abs"] for r in rows.values()), default=0.0),
+        max_pct=max((r["max_pct"] for r in rows.values()), default=0.0),
+        max_volume_abs=max((r["max_volume_abs"] for r in rows.values()), default=0),
+        max_volume_pct=max((r["max_volume_pct"] for r in rows.values()), default=0.0),
+        within_share_pct=round(totals["within_tolerance"] / totals["bars_compared"] * 100, 3)
+        if totals["bars_compared"] else None,
+        missing_share_pct=round((totals["missing_in_stream"] + totals["missing_in_kite"]) / overlap * 100, 3)
+        if overlap else None)
+    worst = sorted(rows.items(), key=lambda kv: (-(kv[1]["bars_compared"] - kv[1]["within_tolerance"]
+                                                   + kv[1]["missing_in_stream"] + kv[1]["missing_in_kite"]),
+                                                  -kv[1]["max_abs"], kv[0]))
+    totals["worst_contracts"] = [{"contract": name, **{k: r[k] for k in keys + ("max_abs", "max_pct")},
+                                  "largest": r["largest"]} for name, r in worst[:int(cfg["worst_contracts"])]
+                                 if r["ohlc_mismatch"] or r["missing_in_stream"] or r["missing_in_kite"]
+                                 or r["volume_mismatch"]]
+    totals["verdict"] = verdict(totals, cfg)
+    return totals
+
+
+def shadow(session: date, data_dir: Path, cache_dir: Path, cfg: dict) -> dict:
+    """The report body. Pure apart from reading the two inputs."""
+    db = Path(cache_dir) / "history_days.sqlite3"
+    report: dict = {"schema": SCHEMA, "label": LABEL, "session": session.isoformat(),
+                    "inputs": {"ticks": str(Path(data_dir) / TICKS), "kite_history": str(db)},
+                    "threshold": {**cfg, "status": cfg.get("status", "UNCALIBRATED")}}
+    missing = [p for p in (db, Path(data_dir) / TICKS) if not p.exists()]
+    if missing:
+        return {**report, "status": "UNAVAILABLE", "reason": f"input missing: {', '.join(map(str, missing))}",
+                "verdict": "NO_DATA"}
+    names = taped_names(data_dir, session)
+    nfo, nfo_file = nfo_list(cache_dir, session)
+    kite = {iv: held(db, session, iv) for iv in KITE_INTERVAL}
+    contracts: dict = {"taped": len(names), "instrument_list": nfo_file, "not_an_option": [], "no_kite_bars": [],
+                       "no_overlap": {iv: [] for iv in KITE_INTERVAL}}
+    rows: dict[str, dict] = {iv: {} for iv in KITE_INTERVAL}
+    taped_tokens = set()
+    for name in names:
+        tape = tape_minutes(data_dir, session, name)
+        if tape is None:
+            continue
+        token = str(tape["token"])
+        taped_tokens.add(token)
+        if (token not in nfo) if nfo else not name.endswith(("CE", "PE")):
+            contracts["not_an_option"].append(name)     # an engine universe symbol (index / stock), not a lease
+            continue
+        tick = (nfo.get(token) or ("", None))[1]
+        if not any(token in kite[iv] for iv in KITE_INTERVAL):
+            contracts["no_kite_bars"].append(name)
+            continue
+        for iv in KITE_INTERVAL:
+            if token not in kite[iv]:
+                continue
+            bars, first, last = stream_bars(tape, iv)
+            row = compare_contract(bars, first, last, kite[iv][token], tick or cfg["tick_fallback"], cfg)
+            if row is None:
+                contracts["no_overlap"][iv].append(name)
+                continue
+            rows[iv][name] = {"token": int(token), "tick": tick or cfg["tick_fallback"],
+                              "tick_source": "kite tick_size" if tick else "fallback (UNCALIBRATED)",
+                              "stream_from": tape["stream_from"].isoformat(), "ticks": tape["ticks"], **row}
+    held_options = {t for iv in KITE_INTERVAL for t in kite[iv] if t in nfo}
+    contracts["kite_option_tokens_held"] = len(held_options) if nfo else None
+    contracts["kite_option_tokens_without_tape"] = len(held_options - taped_tokens) if nfo else None
+    intervals = {iv: {"totals": summarise(rows[iv], cfg), "contracts": rows[iv]} for iv in KITE_INTERVAL}
+    verdicts = {iv: body["totals"]["verdict"] for iv, body in intervals.items()}
+    overall = ("NO_DATA" if all(v == "NO_DATA" for v in verdicts.values()) else
+               "MATCH" if all(v in ("MATCH", "NO_DATA") for v in verdicts.values()) else "DIFFERENT")
+    return {**report, "status": "OK" if overall != "NO_DATA" else "UNAVAILABLE",
+            **({"reason": "no taped option contract has Kite bars held by market-data for this day"}
+               if overall == "NO_DATA" else {}),
+            "contracts": contracts, "intervals": intervals, "verdict": overall}
+
+
+def verdict_line(report: dict) -> str:
+    cfg = report["threshold"]
+    parts = []
+    for iv, body in (report.get("intervals") or {}).items():
+        t = body["totals"]
+        parts.append(f"{iv} {t['verdict']}: {t['bars_compared']} bars in {t['windows']} windows, "
+                     f"{t['within_share_pct']}% within {cfg['within_ticks']} tick, identical {t['identical']}, "
+                     f"OHLC diff {t['ohlc_mismatch']} (max {t['max_abs']} / {t['max_pct']}%), "
+                     f"volume diff {t['volume_mismatch']}, missing stream {t['missing_in_stream']} / "
+                     f"kite {t['missing_in_kite']}")
+    rule = (f"threshold {cfg['status']}: >= {cfg['min_within_share_pct']}% of bars within {cfg['within_ticks']} tick, "
+            f"<= {cfg['max_missing_share_pct']}% missing")
+    return f"VERDICT {report['verdict']} ({rule}) " + ("; ".join(parts) if parts else report.get("reason", ""))
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--session", type=date.fromisoformat, required=True)
+    ap.add_argument("--data-dir", default=os.getenv("MIA_BACKTEST_DATA_DIR") or str(MIA / "replay_lab" / "data"))
+    ap.add_argument("--cache-dir", default=os.getenv("INSIGHT_DATA_CACHE") or str(MIA / "insight_data" / ".cache"))
+    ap.add_argument("--out", default="/tmp/option_bar_shadow")
+    args = ap.parse_args(argv)
+    report = shadow(args.session, Path(args.data_dir), Path(args.cache_dir), settings())
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"option_bar_shadow-{args.session.isoformat()}.json"
+    path.write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
+    print(verdict_line(report))
+    print(f"report: {path}")
+    return 2 if report["status"] == "UNAVAILABLE" and "input missing" in report.get("reason", "") else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
