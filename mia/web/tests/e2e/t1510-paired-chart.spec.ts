@@ -68,6 +68,9 @@ async function expectAligned(page: Page) {
   }, {timeout: 20_000}).toBe(true);
 }
 async function hoverSync(page: Page, from: Locator, to: Locator) {
+  // T-2141 made the main container the page's one scroller: picking the idea in the rail scrolls the page, so the pane
+  // is brought into view first, as a trader scrolls to it (the mouse cannot hover a pane above the viewport)
+  await canvasOf(from).scrollIntoViewIfNeeded();
   const box = (await canvasOf(from).boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.5);
   await expect.poll(async () => {
