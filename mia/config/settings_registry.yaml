@@ -2236,19 +2236,19 @@ settings:
 - id: alerts.personal_quote_age
   group: alerts
   source:
-    kind: env
-    name: PERSONAL_QUOTE_MAX_AGE_SECONDS
-    service: tracker
-  default: '180'
+    kind: yaml
+    file: mia/config/tracker.yaml
+    path: tracker.personal_quote_max_age_seconds
+  default: 30
   label: Personal quote maximum age
-  meaning: No price alert from a quote older than this.
+  meaning: No price alert from a quote older than this. The environment PERSONAL_QUOTE_MAX_AGE_SECONDS overrides it on one machine.
   unit: seconds
   range: 30-600
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
-  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+  how_to_change: 'In config/tracker.yaml (one value; or the machine environment PERSONAL_QUOTE_MAX_AGE_SECONDS); ask Claude: changes are logged and need a Tracker restart outside market hours.'
 - id: alerts.personal_session_open
   group: alerts
   source:

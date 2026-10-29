@@ -75,12 +75,13 @@ def effective_settings() -> dict[str, Any]:
     from trade_tracker.lifecycle import quote_max_age_seconds
     from trade_tracker.personal_trades import PersonalConfig
     personal = PersonalConfig()
-    rows = {"alerts.tracker_quote_age": ("TRACKER_QUOTE_MAX_AGE_SECONDS", quote_max_age_seconds()),
-            "alerts.personal_quote_age": ("PERSONAL_QUOTE_MAX_AGE_SECONDS", personal.quote_max_age_seconds)}
+    rows = {"alerts.tracker_quote_age": ("TRACKER_QUOTE_MAX_AGE_SECONDS", quote_max_age_seconds(), "code default"),
+            "alerts.personal_quote_age": ("PERSONAL_QUOTE_MAX_AGE_SECONDS", personal.quote_max_age_seconds,
+                                          "config/tracker.yaml")}   # T-1930: its one source
     return {"service": "tracker", "settings": {
         sid: {"name": name, "value": _setting_text(value),
-              "origin": "environment" if (os.environ.get(name) or "").strip() else "code default (not set)"}
-        for sid, (name, value) in rows.items()}}
+              "origin": "environment" if (os.environ.get(name) or "").strip() else f"{unset} (not set)"}
+        for sid, (name, value, unset) in rows.items()}}
 
 
 def create_app(repo: TradeRepository | None = None) -> FastAPI:

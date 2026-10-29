@@ -138,7 +138,8 @@ class PersonalConfig:
     # T-887: no 1R or daily budget is read from the Orchestrator any more (PERSONAL_BUDGET_REFRESH_SECONDS is gone).
     # T-253: price alerts need a quote at most this old, taken inside the session (no alert from a stale or
     # off-session price). The positions read carries one timestamp (the server's fetch time of last_price).
-    quote_max_age_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_QUOTE_MAX_AGE_SECONDS", 30))
+    # T-1930: one source, config/tracker.yaml (environment override), no default of its own here.
+    quote_max_age_seconds: float = field(default_factory=lambda: account_reads.personal_quote_max_age_seconds())
     # T-1828 (T-1185 slice 3): the advisory levels are stored only in personal_trade_advice, not in the payload too.
     # Default off (owner: a data-path change ships switched off until proven live).
     advice_table_only: bool = field(
