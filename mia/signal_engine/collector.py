@@ -23,6 +23,7 @@ from typing import Callable, Dict, List, Optional, Protocol, Sequence, Set, Tupl
 import market_schedule
 from market_contracts.kite_names import INDEX_SPOT_NAMES, index_spot_name
 from market_contracts.kite_session import read_session_credentials
+from market_contracts.minute_universe import master_fno_underlyings
 
 from .bars import IST, current_schedule, in_session, minute_floor
 from .spool import SpoolCursor, SpoolWriter, read_ack, tape_open
@@ -178,8 +179,8 @@ def core_instruments(cfg, insight_cache: Optional[Path], tokens: Dict[str, int],
     """T-1314: the pinned CORE instruments outside the universe ``tokens`` (symbol -> token), from the cached Kite
     instrument master only (no Kite call, D6). ``universe.core_indices``: F&O roots or NSE index names, resolved by the
     one index-name home (``index_spot_name``: MIDCPNIFTY -> "NIFTY MID SELECT"), matched to segment INDICES rows.
-    ``universe.core_fno_underlyings``: every name with an unexpired NFO-OPT contract that is an NSE equity, i.e. the
-    stocks the ideas option lane can scan (its candidates are the catalogue's option underlyings with an NSE token).
+    ``universe.core_fno_underlyings``: every F&O stock underlying (``market_contracts.minute_universe``, T-2280) of the
+    live NFO master that is an NSE equity, i.e. the stocks the ideas option lane can scan (its candidates are the catalogue's option underlyings with an NSE token).
     A core name already in the universe stays there (pinned with it); a name missing from the master is a WARN."""
     ucfg = cfg.universe
     roots = tuple(getattr(ucfg, "core_indices", ()) or ())
@@ -194,14 +195,9 @@ def core_instruments(cfg, insight_cache: Optional[Path], tokens: Dict[str, int],
                 if row.get("segment") in ("INDICES", "NSE") and row.get("instrument_token"):
                     nse[(row["segment"], row.get("tradingsymbol", ""))] = int(row["instrument_token"])
     wanted: List[Tuple[str, str]] = [("INDICES", index_spot_name(r) or r) for r in roots]
-    if want_fno:
-        names: Set[str] = set()
+    if want_fno:   # T-2280: the one F&O-underlying definition, over today's live master (not the catalogue)
         path = _latest_master(insight_cache, "NFO")
-        if path is not None:
-            with open(path, newline="", encoding="utf-8") as fh:
-                for row in csv.DictReader(fh):
-                    if row.get("segment") == "NFO-OPT" and (row.get("expiry") or "") >= today.isoformat():
-                        names.add(row.get("name", ""))
+        names = master_fno_underlyings(path, today) if path is not None else frozenset()
         wanted += [("NSE", n) for n in sorted(names) if ("NSE", n) in nse]
     held = set(tokens.values())
     core: Dict[str, int] = {}

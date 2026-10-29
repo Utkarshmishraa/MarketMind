@@ -3,13 +3,27 @@
 T-2262 (T-1960 follow-up): the jobs' minute_history fetch archives exactly these symbols and decisions' morning
 readiness (orchestrator.batch_health) counts exactly these files, so both read this one list; decisions no longer
 imports replay_lab for it. The catalogue file is written by the jobs' catalogue step (replay_lab.tools.catalogue).
+
+T-2280: the ONE definition of an F&O underlying (``fno_underlyings_of``): the NSE symbol (index roots through
+``kite_names.index_spot_name``) of every name with an unexpired NFO option (Kite segment NFO-OPT, CE/PE; Kite's dump
+has no OPTIDX/OPTSTK column: an index option is one whose root is in ``kite_names.INDEX_SPOT_NAMES``). Two inputs feed
+it, and the caller names its input, because they legitimately differ by up to a day:
+  * the NFO option catalogue (``fno_underlyings``): what the minute-history fetch archived and readiness counts, and
+    what replay reads by snapshot; it is rewritten by the jobs' catalogue step, so it can lag the live list;
+  * the live Kite instrument master market-data caches (``master_fno_underlyings``): the collector's pinned core set
+    at connect (T-1314), which must follow today's list and cannot depend on the replay data folder.
+Same input, same set: both callers apply this one function (mia/signal_engine/tests/test_t2280_fno_underlyings.py).
 """
 from __future__ import annotations
 
+import csv
 import json
+from datetime import date
 from pathlib import Path
+from typing import Iterable, Mapping
 
 from config_cache import memo_by_stat
+from market_contracts.kite_names import INDEX_SPOT_NAMES, index_spot_name
 
 CATALOGUE_FILE = Path(__file__).resolve().parents[1] / "replay_lab" / "data" / "catalogue" / "nfo_options.json"
 SECTOR_INDICES = ("NIFTY 50", "NIFTY BANK", "NIFTY AUTO", "NIFTY FIN SERVICE", "NIFTY FMCG", "NIFTY IT",
@@ -18,16 +32,40 @@ SECTOR_INDICES = ("NIFTY 50", "NIFTY BANK", "NIFTY AUTO", "NIFTY FIN SERVICE", "
                   "NIFTY OIL AND GAS", "NIFTY CONSR DURBL", "NIFTY CHEMICALS", "NIFTY CAPITAL MKT", "NIFTY IND DEFENCE")
 
 
-def fno_underlyings(catalogue: Path | None = None) -> frozenset[str]:
-    """Underlying names of today's NFO option catalogue (re-read when the file changes). Raises OSError / ValueError
-    when the catalogue is missing or unreadable; the caller decides the fallback."""
+_INDEX_SPOTS = frozenset(INDEX_SPOT_NAMES.values())
+
+
+def fno_underlyings_of(rows: Iterable[Mapping], day: date | None = None, *, stocks_only: bool = True) -> frozenset[str]:
+    """THE F&O-underlying definition over instrument rows of either input: a Kite instrument-master row (``segment``
+    NFO-OPT, ``instrument_type`` CE/PE) or an option-catalogue row (all NFO-OPT, ``option_type`` CE/PE). ``day``: a
+    contract expiring before it is ignored (None: the input lists only live contracts, as Kite publishes its dump).
+    ``stocks_only`` (default) drops the index underlyings (NIFTY -> "NIFTY 50" ...)."""
+    cutoff = day.isoformat() if day else ""
+    names: set[str] = set()
+    for row in rows:
+        name = str(row.get("name") or "").strip()
+        if not name or (row.get("segment") or "NFO-OPT") != "NFO-OPT":
+            continue
+        if (row.get("instrument_type") or row.get("option_type")) not in ("CE", "PE"):
+            continue
+        if cutoff and str(row.get("expiry") or "") < cutoff:
+            continue
+        names.add(index_spot_name(name))
+    return frozenset(n for n in names if n not in _INDEX_SPOTS) if stocks_only else frozenset(names)
+
+
+def fno_underlyings(catalogue: Path | None = None, day: date | None = None) -> frozenset[str]:
+    """F&O stock underlyings of the NFO option catalogue (re-read when the file changes). Raises OSError / ValueError /
+    KeyError when the catalogue is missing or unreadable; the caller decides the fallback."""
     path = Path(catalogue or CATALOGUE_FILE)
-    return memo_by_stat(("fno_underlyings", str(path)), [path], lambda: _read_underlyings(path))
+    return memo_by_stat(("fno_underlyings", str(path), day), [path],
+                        lambda: fno_underlyings_of(json.loads(path.read_text(encoding="utf-8"))["rows"], day))
 
 
-def _read_underlyings(path: Path) -> frozenset[str]:
-    payload = json.loads(path.read_text(encoding="utf-8"))
-    return frozenset(str(row["name"]) for row in payload["rows"] if row.get("name"))
+def master_fno_underlyings(master_csv: Path, day: date) -> frozenset[str]:
+    """F&O stock underlyings of one cached Kite NFO instrument master (``instruments-NFO-<day>.csv``) on ``day``."""
+    with open(master_csv, newline="", encoding="utf-8") as fh:
+        return fno_underlyings_of(csv.DictReader(fh), day)
 
 
 def minute_history_symbols(catalogue: Path | None = None) -> dict[str, str]:
