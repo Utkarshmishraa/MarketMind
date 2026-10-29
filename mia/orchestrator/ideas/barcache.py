@@ -18,6 +18,17 @@ limiter the warm-up took ~40 minutes, during which the slow option lane reached 
 at 13:36). The store keeps exactly what the cache merged (closed bars are final; the merges are written in order and a
 failed write is retried first, so the file always holds an earlier state of this cache, never one with a hole), for
 one trading day only (a file of another day is wiped: Kite re-adjusts history on an ex-date, T-498).
+
+T-1976 (live 26 Oct: decisions' candle reads kept Kite history at the 150/min limiter target all session): the next
+window started at the last CACHED bar, so a series whose newest bars do not exist (an option contract or stock with no
+trade in those minutes, Kite returns no bar for them) or that has no bar at all today asked Kite for the same closed,
+already-answered range again on every pass, the empty series from the window start each time; and after the close
+the bar grid kept advancing, so every series was asked for bars that cannot exist. Now each series also keeps
+``answered``: the open of the first bar not yet known, advanced after a successful read over the bars that were
+COMPLETE when it was asked for (ended ``ANSWERED_GRACE`` before the read; market-data stores a bar as completed by the
+same margin), so a closed bar is asked for once, present or absent; an identical window asked again at the same pass
+time is not sent twice; and no bar is asked for after the last one the session owner (``market_schedule.quiet_since``)
+says can exist. A forming or just-closed bar is still asked for again, exactly as before.
 """
 from __future__ import annotations
 
@@ -26,10 +37,14 @@ from bisect import bisect_left
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+import market_schedule
 from orchestrator.ideas.series import IST, Bar
 
 INTERVAL_MINUTES = {"1m": 1, "3m": 3, "5m": 5, "15m": 15, "60m": 60}
 _LAST_SECOND = timedelta(seconds=1)
+# T-1976: a bar counts as answered by a read made at least this long after its end (UNCALIBRATED engineering margin;
+# the same 10 s market-data's day pieces use before storing a bar as completed, history_days.COMPLETE_GRACE_SECONDS)
+ANSWERED_GRACE = timedelta(seconds=10)
 
 
 def last_completed_open(interval: str, now: datetime) -> datetime:
@@ -49,11 +64,39 @@ def completed_end(interval: str, now: datetime) -> datetime:
     return last_completed_open(interval, now) + timedelta(minutes=INTERVAL_MINUTES[interval]) - _LAST_SECOND
 
 
+_QUIET_MEMO: list[tuple[datetime, datetime | None]] = []   # (now, quiet_since(now)): a pass asks with one ``now``
+
+
+def _quiet_since(now: datetime) -> datetime | None:
+    """``market_schedule.quiet_since`` once per pass time (its ``load()`` reads the schedule file on every call)."""
+    if _QUIET_MEMO and _QUIET_MEMO[0][0] == now:
+        return _QUIET_MEMO[0][1]
+    quiet = market_schedule.quiet_since(now if now.tzinfo else now.replace(tzinfo=IST))
+    _QUIET_MEMO[:] = [(now, quiet)]
+    return quiet
+
+
+def last_possible_open(interval: str, now: datetime) -> datetime:
+    """T-1976: open (IST) of the last bar of ``interval`` that can have closed by ``now``: the last completed bar in
+    session; off-market (``market_schedule.quiet_since``: the close that began the quiet spell) the last bar closed by
+    that close, since no bar opens after it until the next pre-open. While the calendar cannot say (None) the in-session
+    rule applies: asking is the fail-closed side (never a missing bar)."""
+    closed = last_completed_open(interval, now)
+    quiet = _quiet_since(now)
+    if quiet is None:
+        return closed
+    return min(closed, last_completed_open(interval, quiet))
+
+
 class BarCache:
     def __init__(self, record: bool = False) -> None:
         self._since: dict[tuple[int, str], datetime] = {}
         self._bars: dict[tuple[int, str], dict[datetime, Bar]] = {}
         self._keys: dict[tuple[int, str], list[datetime]] = {}    # T-1194: each series' open times, kept sorted on merge
+        # T-1976: per series, the open of the first bar not yet known (every earlier bar was answered by a read made
+        # after it completed, present or absent), and the (window end, pass time) of the last answered read
+        self._answered: dict[tuple[int, str], datetime] = {}
+        self._polled: dict[tuple[int, str], tuple[datetime, datetime]] = {}
         # T-1429: merges not yet written to disk; kept only when a store drains them (``record``), never in memory-only
         # use (tests, replay, persistence off), where nothing would ever take them
         self.record = record
@@ -63,6 +106,8 @@ class BarCache:
         self._since.clear()
         self._bars.clear()
         self._keys.clear()
+        self._answered.clear()
+        self._polled.clear()
         self._ops.clear()
 
     def take_pending(self) -> list[tuple[int, str, datetime, bool, list[Bar]]]:
@@ -94,21 +139,44 @@ class BarCache:
         return [rows[ts] for ts in keys[bisect_left(keys, start):]]   # no re-sort of the whole series per read
 
     def fetch_window(self, token: int, interval: str, start: datetime, now: datetime) -> tuple[datetime, datetime] | None:
-        """(from, to) still worth requesting, or None when no new bar can have closed since the cached ones. ``to`` is
-        ``completed_end`` (T-1313): the window ends inside the last closed bar, so it never holds the forming bar."""
+        """(from, to) still worth requesting, or None when no new bar can have closed since the known ones. ``to`` is
+        ``completed_end`` (T-1313): the window ends inside the last closed bar, so it never holds the forming bar.
+        T-1976: ``from`` is the first bar not yet known (after the last cached bar AND after the bars already answered
+        as absent), and no window reaches past the last bar that can exist (off-market: the session's last bar)."""
         key = (token, interval)
         step = timedelta(minutes=INTERVAL_MINUTES[interval])
-        closed = last_completed_open(interval, now)
+        closed = last_possible_open(interval, now)
         end = closed + step - _LAST_SECOND
         rows = self._bars.get(key)
-        if rows and self._since.get(key, start) <= start:
-            last = self._keys[key][-1]
-            if last + step > closed:          # the bar after the last cached one has not closed yet
-                return None
-            return last + step, end
+        if key in self._since and self._since[key] <= start:
+            known = [self._keys[key][-1] + step] if rows else []
+            if key in self._answered:
+                known.append(self._answered[key])
+            if known:
+                first = max(known)
+                if first > closed:            # the bar after the known ones has not closed yet (or cannot exist)
+                    return None
+                if self._polled.get(key) == (end, now):
+                    return None               # this very window was answered at this very pass time
+                return first, end
         if end < start:                       # no bar of the window has closed yet (first bar still forming)
             return None
         return start, end
+
+    def answered(self, token: int, interval: str, start: datetime, window: tuple[datetime, datetime],
+                 now: datetime) -> None:
+        """T-1976: a read of ``window`` made at pass time ``now`` succeeded (its bars are merged). Every bar of the
+        window that had ended ``ANSWERED_GRACE`` before ``now`` is known from now on, present or absent."""
+        key = (token, interval)
+        if key not in self._since or self._since[key] > start:
+            return
+        step = timedelta(minutes=INTERVAL_MINUTES[interval])
+        local = now.astimezone(IST) if now.tzinfo else now.replace(tzinfo=IST)
+        complete = last_completed_open(interval, local - ANSWERED_GRACE) + step   # first bar not complete at ``now``
+        through = min(window[1] + _LAST_SECOND, complete)
+        if through > window[0]:
+            self._answered[key] = max(self._answered.get(key, through), through)
+        self._polled[key] = (window[1], now)
 
     def merge(self, token: int, interval: str, start: datetime, fresh: list[Bar], replace: bool) -> None:
         key = (token, interval)
@@ -117,6 +185,8 @@ class BarCache:
             self._bars[key] = {}
             self._keys[key] = []
             self._since[key] = start
+            self._answered.pop(key, None)
+            self._polled.pop(key, None)
         if self.record and (reset or fresh):
             self._ops.append((token, interval, self._since[key], reset, list(fresh)))
         rows, keys = self._bars[key], self._keys[key]

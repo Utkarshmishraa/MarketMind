@@ -475,6 +475,7 @@ class IdeasService:
         if window is not None:
             fresh = await self._history(token, interval, window[0], window[1], urgent, deadline)
             self.cache.merge(token, interval, start, fresh, replace=window[0] == start)
+            self.cache.answered(token, interval, start, window, now)   # T-1976: closed bars are asked for once
         return self.cache.bars(token, interval, start)
 
     async def _prefetch(self, requests: list[tuple[int, str, datetime]], now: datetime, urgent: bool,
