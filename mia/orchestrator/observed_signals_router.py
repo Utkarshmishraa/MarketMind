@@ -7,6 +7,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Query, Request
 
+from orchestrator.http_perf import json_off_loop
 from orchestrator.observed_signals import DEFAULT_EXIT, Bar, ObservedSignals
 
 
@@ -43,7 +44,8 @@ def build_router(live, *, settings_path: Path | None = None, engine_url: str | N
             ideas = getattr(request.app.state, "ideas_service", None)
             if ideas is not None:
                 service.bars_fetch = kite_bars_fetch(ideas)
-        return await service.view(date)
+        # T-2251: the ~180 KB body encoded in a worker thread (FastAPI encodes a returned dict on the event loop)
+        return await json_off_loop(await service.view(date))
 
     router.observed_service = service   # T-953: the lifespan's outcome worker stores what this read only shows
     router.observed_bars = lambda ideas: kite_bars_fetch(ideas)   # ... with the same 1m bar source as this read

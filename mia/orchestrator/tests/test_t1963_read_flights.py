@@ -2,7 +2,7 @@
 answers alone in 10-150 ms and the event loop never lagged over 150 ms): a Desk page load sends ~30 reads at once and
 the web server and the browser ask for the same lists at the same instant. Every identical read rebuilt its list, all
 of them in one Python process (one GIL), so the last answer waited for the sum of every build and even a 10 ms read
-queued behind them. Identical concurrent list reads now share one build (http_perf.ReadFlights).
+queued behind them. Identical concurrent list reads now share one build (read_flights.ReadFlights).
 
 Every idea and row is SIMULATED; no Kite, no network, no orders. No sleeps: the build is held on an Event until the
 other reads have joined it (bounded waits only)."""
@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from fastapi.testclient import TestClient
 
-from orchestrator import http_perf
+from orchestrator import read_flights
 from orchestrator.api import create_app
 from orchestrator.ideas import router as ideas_router
 from orchestrator.ideas.store import IdeaStore
@@ -32,7 +32,7 @@ INBOX = "/api/orchestrator/inbox"
 # ---------------------------------------------------------------- the helper
 def test_t1963_concurrent_identical_reads_share_one_build():
     async def main():
-        flights = http_perf.ReadFlights()
+        flights = read_flights.ReadFlights()
         release, builds = asyncio.Event(), []
 
         async def build(tag):
@@ -54,7 +54,7 @@ def test_t1963_concurrent_identical_reads_share_one_build():
 
 def test_t1963_a_failed_build_fails_every_joined_read_and_a_gone_reader_never_cancels_it():
     async def main():
-        flights = http_perf.ReadFlights()
+        flights = read_flights.ReadFlights()
         release = asyncio.Event()
 
         async def failing():
@@ -77,7 +77,7 @@ def test_t1963_a_failed_build_fails_every_joined_read_and_a_gone_reader_never_ca
 
 
 # ---------------------------------------------------------------- the routes
-class _CountedFlights(http_perf.ReadFlights):
+class _CountedFlights(read_flights.ReadFlights):
     """ReadFlights that says when the expected number of reads joined the build in flight."""
     expected = READERS - 1
     all_joined = threading.Event()

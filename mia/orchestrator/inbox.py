@@ -15,7 +15,7 @@ from orchestrator import clock as clk
 
 STATUSES = ("PENDING_APPROVAL", "APPROVED", "REJECTED", "HELD_BACKTEST", "INFO_ONLY", "ALERT_ONLY", "LAPSED")
 # T-225 Batch 3 (risk.yaml backtest_gate.mode: enforce only): HELD_BACKTEST = an idea event the backtest gate held
-# before approval (listed with its reason, never pending, not approvable unless backtest_gate.allow_override);
+# before approval (listed with its reason, never pending, never approvable: T-2127 / T-2138, Watch only);
 # INFO_ONLY = the NIFTY 09:30 index plan under backtest_gate.index_plan: info_only (shown, never approvable).
 # Neither is counted as pending. With the committed config (mode: shadow) no row ever gets either status.
 HELD_BACKTEST, INFO_ONLY = "HELD_BACKTEST", "INFO_ONLY"
@@ -322,10 +322,9 @@ class Inbox:
         found = {row["segment"]: row["n"] for row in rows}
         return {segment: found.get(segment, 0) for segment in SEGMENTS}
 
-    def decide(self, event_id: str, approve: bool, note: str = "", also_from: str | None = None,
-               snapshot: dict | None = None, extra=None) -> dict:
-        """Approve or reject a PENDING_APPROVAL item. ``also_from`` admits one more source status (only an
-        approval of a HELD_BACKTEST item with backtest_gate.allow_override true and a written reason uses it)."""
+    def decide(self, event_id: str, approve: bool, note: str = "", snapshot: dict | None = None,
+               extra=None) -> dict:
+        """Approve or reject a PENDING_APPROVAL item (T-2138: only that status; a HELD_BACKTEST row is never approved)."""
         # T-250 ADR-9: ONE transaction. BEGIN IMMEDIATE takes the write lock before the read, the UPDATE is a
         # compare-and-swap on the status, and `snapshot` (what the person saw: gate verdicts, levels) plus the optional
         # `extra(conn)` writes (the equity hand-off outbox row) commit or roll back together with the approval.
@@ -335,7 +334,7 @@ class Inbox:
                                (event_id,)).fetchone()
             if row is None:
                 raise KeyError(event_id)
-            if row["status"] != "PENDING_APPROVAL" and not (also_from and row["status"] == also_from):
+            if row["status"] != "PENDING_APPROVAL":
                 raise ValueError(f"Already {row['status']}")
             status = "APPROVED" if approve else "REJECTED"
             at = _now()
@@ -343,9 +342,9 @@ class Inbox:
             history.append({"at": at, "from": row["status"], "to": status, "note": note[:500], "by": "person"})
             cursor = conn.execute(
                 "UPDATE notification_inbox SET status=?, decided_at=?, decision_note=?,"
-                " history_json=?, decision_snapshot=? WHERE event_id=? AND status IN ('PENDING_APPROVAL', ?)",
+                " history_json=?, decision_snapshot=? WHERE event_id=? AND status='PENDING_APPROVAL'",
                 (status, at, note[:500], _json(history),
-                 _json(snapshot) if snapshot is not None else None, event_id, also_from or "PENDING_APPROVAL"))
+                 _json(snapshot) if snapshot is not None else None, event_id))
             if cursor.rowcount != 1:
                 raise ValueError(f"Already {row['status']}")
             if extra is not None:

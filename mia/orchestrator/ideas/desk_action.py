@@ -219,7 +219,7 @@ def backtest_advisory(item: dict) -> dict:
     return {"text": f"Backtest: breaks even after costs{detail} — advisory, not a block", "tone": "warn"}
 
 
-def _liquidity(item: dict) -> tuple[bool, str]:
+def liquidity_check(item: dict) -> tuple[bool, str]:
     """(passes, words) for the card's live quote; cash is judged on its live price only."""
     if kind_of(item) not in QUOTED_KINDS:
         eq = item.get("equity_quote") if isinstance(item.get("equity_quote"), dict) else {}
@@ -369,6 +369,8 @@ def _verdict(item: dict, lane: str, advisory: bool) -> dict:
     if isinstance(item.get("already_approved"), dict):
         at = _hhmm(item["already_approved"].get("approved_at"))
         return watch(f"Already approved{f' at {at}' if at else ''}: this is its update, not a second trade")
+    if lane == "held" and isinstance(item.get("after_close"), dict) and item["after_close"].get("text"):
+        return watch(str(item["after_close"]["text"]))   # T-2049: after the close, an entered held idea on paper
     passes, bt_words = backtest_figure(item)
     # T-2261: a card stored HELD_BACKTEST stays Watch only (history); in advisory mode the figure itself never blocks
     if lane == "held" or status == "HELD_BACKTEST" or (not passes and not advisory):
@@ -379,7 +381,7 @@ def _verdict(item: dict, lane: str, advisory: bool) -> dict:
         return watch(str(item["held_window_passed"]))
     if (why := _window(item)) is not None:
         return watch(why)
-    liquid, liq_words = _liquidity(item)
+    liquid, liq_words = liquidity_check(item)
     if not liquid:
         return watch(liq_words)
     if (why := _gate(item)) is not None:
