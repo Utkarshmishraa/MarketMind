@@ -1,5 +1,5 @@
 {
-  "_about": "T-1394 section 7.2 / T-1396: performance budgets per page; the gate fails above them (owner may approve a thin, reasoned per-page exception in the ticket). Page budget = defaults overridden by pages[name]; null = not budgeted for that page.",
+  "_about": "T-1394 section 7.2 / T-1396: performance budgets per page; the gate fails above them (owner may approve a thin, reasoned per-page exception in the ticket). Page budget = defaults overridden by pages[name]; null = not budgeted for that page. T-2102 (29 Oct): the Desk's JS / CSS / data were null, so no probe or smoke ever compared them; live 29 Oct 19:40 IST off-market (perf probe of the live app): JS 378 KB (the shared app floor ~200 KB + the framed Desk), CSS 28 KB, data 193 KB (monitor?view=desk 43 KB, ideas 36 KB, session-outcomes 29 KB gzip). Budgets: jsKB 400 and dataKB 200 = today's Desk with a little headroom, so growth warns (in session the monitor read is larger, T-1893, and warns); cssKB the default 40; the 400 KB transfer target stays transferKBAfterT1380.",
   "defaults": {
     "kpiReadyMs": 800,
     "kpiReadyMsDevPc": 1500,
@@ -24,9 +24,8 @@
     "desk": {
       "transferKB": 600,
       "transferKBAfterT1380": 400,
-      "jsKB": null,
-      "cssKB": null,
-      "dataKB": null,
+      "jsKB": 400,
+      "dataKB": 200,
       "refreshP95Ms": 1000
     },
     "trades": {},
