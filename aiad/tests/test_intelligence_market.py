@@ -254,3 +254,49 @@ def test_the_prompt_separates_the_softwares_basis_from_the_analysis_time_data_qu
     assert "judged separately" in prompt and "Do not say the software's decision was caused by data_quality" in prompt
     assert "Do not give advice, instructions to trade, or predictions" in prompt
     assert json.dumps(ev, separators=(",", ":")) in prompt  # the model sees exactly the grounded evidence
+
+
+# ---- T-2177: the explain prompt no longer leads the model into the guard or into missing paths ----
+
+def _idea(kind, side, **setup):
+    raw = deepcopy(FIXTURE)
+    raw["setup"] = {"kind": kind, "side": side, "family": "STAGED_BREAKDOWN", **setup}
+    return raw
+
+
+def test_t2177_the_setup_side_is_shown_in_words_the_output_guard_accepts():
+    # live 22-28 Oct: 17 of 27 failed explanations repeated setup.side "BUY" and were withheld by the guard
+    from aiad.intelligence.safety import forbidden_content
+    cases = {("OPTION", "BUY"): "long (option held, premium paid)",
+             ("OPTION", "SELL"): "written (option sold to open, premium received)",
+             ("EQUITY", "BUY"): "long-side", ("FUTURES", "SELL"): "bearish-side"}
+    for (kind, side), words in cases.items():
+        ev, _ = evidence_for(_idea(kind, side))
+        assert ev["setup"]["side"] == words and ev["setup"]["kind"] == kind
+        assert forbidden_content(f"The setup side is {words}.") == []
+        assert "BUY" not in json.dumps(ev["setup"]) and "SELL" not in json.dumps(ev["setup"])
+    ev, _ = evidence_for(_idea("OPTION", "HOLD"))
+    assert ev["setup"]["side"] == "HOLD"          # an unknown side is passed through unchanged
+
+
+def test_t2177_an_answer_that_quotes_the_setup_side_passes_every_check():
+    raw = _idea("OPTION", "BUY", state="WATCH_CE", direction="CE_BIAS", entry_trigger=24535.0)
+    ev, _ = evidence_for(raw)
+    answer = mutated(drivers=[{"statement": f"The setup side is {ev['setup']['side']}.", "evidence": ["setup.side"]},
+                              *GOOD["drivers"][:1]])
+    outcome, _ = run(answer, raw)
+    assert outcome.errors == [], outcome.errors
+
+
+def test_t2177_the_prompt_example_paths_exist_and_it_states_the_driver_limit_and_the_word_rule():
+    raw = _idea("OPTION", "BUY")                  # no setup.state: the old fixed example made the model cite it
+    ev, _ = evidence_for(raw)
+    prompt = market.build_prompt(ev)
+    head = prompt.split("Evidence (JSON).")[1].split(":\n", 1)[0]
+    assert "setup.state" not in head
+    cited = head.split("for example ", 1)[1].split(" or ")
+    assert cited and all(market.resolve(ev, p) for p in cited)
+    assert f"Give 1 to {market.MAX_DRIVERS} drivers" in prompt
+    assert "Do not use the words buy, sell or short" in prompt
+    ev_full, _ = evidence_for()
+    assert "for example setup.state or reasons[0]" in market.build_prompt(ev_full)

@@ -1,4 +1,5 @@
 """T-1215: GET /v1/operations/summary for the host AI admin board (client token, shape, empty database)."""
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -100,11 +101,70 @@ def test_requests_are_counted_by_day_task_client_with_latency_and_errors(tmp_pat
     out = operations_summary.requests_view(conn, now)
     assert out["total"] == 5
     assert {r["client"]: r["count"] for r in out["by_client"]} == {"mia": 4, "orchestrator": 1}
-    assert out["by_task"][0] == {"task": "text/generate", "count": 3, "by_status": {"ok": 3}}
+    assert out["by_task"][0] == {"task": "text/generate", "count": 3, "by_status": {"ok": 3}, "by_reason": {}}
     assert out["by_day"][-1] == {"day": "2026-10-22", "count": 4}
     assert out["latency"]["sample_size"] == 3 and out["latency"]["p50_seconds"] == 4.0   # knowledge excluded
     assert out["latency"]["p95_seconds"] == 10.0
     assert out["errors"]["requests"] == 4 and out["errors"]["errors"] == 1 and out["errors"]["error_rate"] == 0.25
+
+
+# T-2177: result shapes as runner.py / request_log.py store them (live 22-28 Oct explain failures)
+def _path(*steps):
+    return [{"model_id": "qwen3:8b", "mode": "fast", "outcome": o, "failure_type": f, "location": "local"} for o, f in steps]
+
+
+WITHHELD = {"status": "unavailable", "withheld": {"reason": "Answer withheld: ...", "rule": "trade instruction"},
+            "model_path": _path(("fail", "VALIDATION_FAILURE"), ("fail", "VALIDATION_FAILURE"), ("error", "CONTEXT_FAILURE")),
+            "warnings": ["Answer withheld: the model's answer contained a trade instruction (\"buy\").",
+                         "analysis unavailable: Output was truncated at 2500 tokens; raise the budget or split the task."]}
+BAD_PATH = {"status": "unavailable", "model_path": _path(*[("fail", "VALIDATION_FAILURE")] * 3),
+            "warnings": ["analysis unavailable: these evidence paths do not exist: setup.state"]}
+TRUNCATED = {"status": "unavailable", "model_path": _path(("fail", "VALIDATION_FAILURE"), ("error", "CONTEXT_FAILURE")),
+             "warnings": ["analysis unavailable: Output was truncated at 2500 tokens"]}
+TIMEOUT = {"status": "unavailable", "model_path": _path(("error", "RESOURCE_FAILURE")),
+           "warnings": ["analysis unavailable: no response within 300s"]}
+BUSY = {"status": "unavailable", "model_path": [],
+        "warnings": ["local analysis unavailable: no local model can run safely now (qwen3:8b: CPU load 96% exceeds "
+                     "limit 85%); LOCAL_ONLY forbids cloud escalation"]}
+DOWN = {"status": "unavailable", "model_path": _path(("error", "ENVIRONMENT_FAILURE")),
+        "warnings": ["generation unavailable: Ollama is not reachable"]}
+CANCELLED = {"status": "unavailable", "model_path": _path(("fail", "VALIDATION_FAILURE")),
+             "warnings": ["analysis unavailable: cancelled"]}
+COMPACTED_WITHHELD = {"compacted": True, "status": "unavailable", "model_path": _path(("fail", "VALIDATION_FAILURE")),
+                      "warnings": ["Answer withheld: the model's answer contained a trade instruction (\"buy\")."]}
+
+
+@pytest.mark.parametrize("status,result,reason", [
+    ("unavailable", WITHHELD, "answer_withheld"), ("unavailable", COMPACTED_WITHHELD, "answer_withheld"),
+    ("unavailable", BAD_PATH, "answer_failed_checks"), ("unavailable", TRUNCATED, "answer_too_long"),
+    ("unavailable", TIMEOUT, "model_timeout"), ("unavailable", BUSY, "model_busy"), ("unavailable", DOWN, "model_down"),
+    ("unavailable", CANCELLED, "request_cancelled"), ("rejected", {"status": "rejected"}, "request_rejected"),
+    ("error", {"error": "the analysis failed unexpectedly"}, "service_error"), ("error", None, "service_error"),
+    ("unavailable", {"status": "unavailable"}, "unknown_reason")])
+def test_t2177_each_stored_failure_shape_has_one_reason_code(status, result, reason):
+    assert operations_summary.failure_reason(status, result) == reason
+    assert reason in operations_summary.FAILURE_REASONS
+
+
+def test_t2177_by_task_counts_failure_reasons_from_the_request_records_and_never_reads_good_answers(tmp_path):
+    conn = connect(tmp_path / "r.sqlite3")
+    migrate(conn)
+    now = datetime(2026, 10, 29, 2, 0, tzinfo=UTC)
+    rows = ([("market/explain_decision", "unavailable", WITHHELD)] * 3 + [("market/explain_decision", "unavailable", BAD_PATH)] * 2
+            + [("market/explain_decision", "unavailable", TIMEOUT), ("market/explain_decision", "ok", "not json at all"),
+               ("market/answer_question", "unavailable", BUSY), ("knowledge/intake", "error", {"error": "boom"})])
+    for i, (cap, status, result) in enumerate(rows):
+        conn.execute("INSERT INTO intelligence_requests (created_at, client, request_id, capability, priority, status,"
+                     " seconds, context_json, result_json) VALUES (?,?,?,?,?,?,?,?,?)",
+                     ((now - timedelta(hours=i + 1)).isoformat(), "orchestrator", "r", cap, "normal", status, 3.0, "{}",
+                      result if isinstance(result, str) else json.dumps(result)))
+    by_task = {t["task"]: t for t in operations_summary.requests_view(conn, now)["by_task"]}
+    explain = by_task["market/explain_decision"]
+    assert explain["by_status"] == {"unavailable": 6, "ok": 1}
+    assert explain["by_reason"] == {"answer_withheld": 3, "answer_failed_checks": 2, "model_timeout": 1}
+    assert list(explain["by_reason"]) == ["answer_withheld", "answer_failed_checks", "model_timeout"]   # most first
+    assert by_task["market/answer_question"]["by_reason"] == {"model_busy": 1}
+    assert by_task["knowledge/intake"]["by_reason"] == {"service_error": 1}
 
 
 def test_a_failing_hardware_probe_is_a_state_not_an_error():
