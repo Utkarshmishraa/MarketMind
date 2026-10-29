@@ -517,6 +517,8 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/replay_lab/tools/fo_bhavcopy_iv.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/replay_lab/tools/kite_archive.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/late_trigger_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/tools/option_bar_shadow.py, imports: insight_data, reason: "option bar shadow: reads market-data's held Kite day pieces with the store's own read-only reader (insight_data.history_days.read_day_pieces), never a copy of its format", ticket: T-2204}
+    - {path: mia/replay_lab/tools/option_bar_shadow.py, imports: orchestrator, reason: "option bar shadow: builds 5m from stream 1m with the ONE resampler and compares with the ONE bar comparison of decisions' bar path (orchestrator.bar_source.resample / price_diff)", ticket: T-2204}
     - {path: mia/replay_lab/tools/promote.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/replay_gate.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/reverse_engineer.py, imports: orchestrator, reason: *JO, ticket: T-1250}
