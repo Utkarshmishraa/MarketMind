@@ -59,6 +59,7 @@ IMPLEMENTATION_FILES = (
     "orchestrator/ideas/evidence.py", "orchestrator/ideas/lifecycle.py", "orchestrator/ideas/messages.py",
     "orchestrator/ideas/options.py", "orchestrator/ideas/params.py", "orchestrator/ideas/rvol.py",
     "orchestrator/ideas/series.py", "orchestrator/ideas/simulate.py", "orchestrator/ideas/staged.py",
+    "orchestrator/clock.py",   # T-2164: ideas/series.py reads clock.IST (the backtest's session times)
     "market_contracts/numeric.py", "orchestrator/reward_risk.py",   # T-1522: the backtest now calls the one parser / R:R helper
     "replay_lab/backtest/__init__.py", "replay_lab/backtest/certify.py", "replay_lab/backtest/cli.py",
     "replay_lab/backtest/data.py", "replay_lab/backtest/engine.py", "replay_lab/backtest/gate_rules.py",
