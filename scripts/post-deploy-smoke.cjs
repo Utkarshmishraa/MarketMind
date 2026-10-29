@@ -178,18 +178,26 @@ function budgetReport(perf, budget) {
   return {checks, warnings};
 }
 
-/** In each frame of the page (read-only): load time, bytes moved by kind, LCP, layout shift and DOM size. */
+/** In each frame of the page (read-only): load time, bytes moved by kind, LCP, layout shift and DOM size. T-2102: plus
+ * the largest files moved ({path, kind, B}) and the largest layout shifts with the elements that moved ({value, nodes}),
+ * so a page over its byte or CLS budget names its cause in the probe file. */
 async function framePerf() {
   const nav = performance.getEntriesByType('navigation')[0];
   let transferB = nav ? nav.transferSize || 0 : 0, jsB = 0, cssB = 0, dataB = 0;
+  const files = [];
   for (const e of performance.getEntriesByType('resource')) {
     const size = e.transferSize || 0;   // 0 for a cached file or a cross-origin one without Timing-Allow-Origin
     const file = e.name.split('?')[0];
     transferB += size;
-    if (e.initiatorType === 'script' || /\.m?js$/.test(file)) jsB += size;
-    else if (e.initiatorType === 'css' || /\.css$/.test(file)) cssB += size;
-    else if (e.initiatorType === 'fetch' || e.initiatorType === 'xmlhttprequest') dataB += size;
+    let kind = 'other';
+    if (e.initiatorType === 'script' || /\.m?js$/.test(file)) { jsB += size; kind = 'js'; }
+    else if (e.initiatorType === 'css' || /\.css$/.test(file)) { cssB += size; kind = 'css'; }
+    else if (e.initiatorType === 'fetch' || e.initiatorType === 'xmlhttprequest') { dataB += size; kind = 'data'; }
+    let at = e.name;
+    try { const u = new URL(e.name); at = u.pathname + u.search; } catch { /* keep the raw name */ }
+    files.push({path: at.slice(0, 200), kind, B: size});
   }
+  const largest = files.sort((a, b) => b.B - a.B).slice(0, 8);
   const buffered = type => new Promise(resolve => {
     try {
       const got = [];
@@ -200,23 +208,36 @@ async function framePerf() {
   });
   const lcp = await buffered('largest-contentful-paint');
   const shifts = await buffered('layout-shift');
+  const nodeName = n => {
+    if (!n || n.nodeType !== 1) return n && n.nodeName ? n.nodeName.toLowerCase() : '?';
+    const tid = n.getAttribute('data-testid');
+    const cls = typeof n.className === 'string' ? n.className.trim().split(/\s+/)[0] : '';
+    return `${n.tagName.toLowerCase()}${tid ? `[data-testid=${tid}]` : n.id ? `#${n.id}` : cls ? `.${cls}` : ''}`;
+  };
+  const counted = shifts ? shifts.filter(s => !s.hadRecentInput) : null;
+  const shiftList = counted ? [...counted].sort((a, b) => b.value - a.value).slice(0, 5).map(s => ({
+    value: Math.round(s.value * 10000) / 10000, atMs: Math.round(s.startTime), nodes: (s.sources || []).map(x => nodeName(x.node)).slice(0, 4),
+  })) : null;
   return {
     loadMs: nav && nav.loadEventEnd ? Math.round(nav.loadEventEnd) : null, transferB, jsB, cssB, dataB,
     lcpMs: lcp && lcp.length ? Math.round(lcp[lcp.length - 1].startTime) : null,
-    cls: shifts ? shifts.filter(s => !s.hadRecentInput).reduce((a, s) => a + s.value, 0) : null,
-    domNodes: document.getElementsByTagName('*').length,
+    cls: counted ? counted.reduce((a, s) => a + s.value, 0) : null,
+    domNodes: document.getElementsByTagName('*').length, largest, shifts: shiftList,
   };
 }
 
 /** The page's figures: bytes, layout shift and DOM nodes summed over its frames (the Desk runs in one); load time and
- * LCP from the top frame. */
+ * LCP from the top frame. T-2102: plus the largest files (KB) and layout shifts over all frames, largest first. */
 function mergeFrames(frames, firstContent) {
   const top = frames[0];
   const sum = k => frames.reduce((a, f) => a + (f[k] || 0), 0);
   const kb = k => Math.round(sum(k) / 1024);
   const cls = frames.some(f => f.cls != null) ? Math.round(sum('cls') * 1000) / 1000 : null;
+  const largest = frames.flatMap(f => f.largest || []).sort((a, b) => b.B - a.B).slice(0, 8)
+    .map(f => ({path: f.path, kind: f.kind, KB: Math.round(f.B / 102.4) / 10}));
+  const shifts = frames.flatMap((f, i) => (f.shifts || []).map(s => ({...s, frame: i}))).sort((a, b) => b.value - a.value).slice(0, 5);
   return {firstContentMs: firstContent, loadMs: top ? top.loadMs : null, lcpMs: top ? top.lcpMs : null, cls,
-    transferKB: kb('transferB'), jsKB: kb('jsB'), cssKB: kb('cssB'), dataKB: kb('dataB'), domNodes: sum('domNodes')};
+    transferKB: kb('transferB'), jsKB: kb('jsB'), cssKB: kb('cssB'), dataKB: kb('dataB'), domNodes: sum('domNodes'), largest, shifts};
 }
 
 async function measurePerf(page, firstContent) {
@@ -512,11 +533,18 @@ async function main() {
 function reportProbe(results, apiRows = []) {
   const over = probeOver(results, apiRows);
   const body = {schema: 'mm.perf_probe.v1', base: BASE, at: new Date().toISOString(),
+    // T-2102: the page's weights (transfer / JS / CSS / data KB), LCP, CLS and DOM size against its budget (perf.checks),
+    // the largest files and layout shifts. The probe measured them and dropped them: every page read null in the file.
     results: results.map(r => ({page: r.page, ms: r.ms, firstContentMs: r.firstContentMs, settledMs: r.settledMs,
-      settledBudgetMs: r.settledBudgetMs, timedOut: !!r.timedOut, streams: r.streams, reads: r.reads, fails: r.fails, warnings: r.warnings})),
+      settledBudgetMs: r.settledBudgetMs, timedOut: !!r.timedOut, streams: r.streams, reads: r.reads, perf: r.perf || null,
+      fails: r.fails, warnings: r.warnings})),
     apiReads: apiRows, over};
   writeProbeFiles(OUT, body);
   for (const r of results) console.log(`probe ${r.page.padEnd(17)} settled ${r.settledMs ?? '-'} ms (budget ${r.settledBudgetMs ?? '-'}), ${(r.reads || []).length} reads`);
+  for (const r of results.filter(x => x.perf)) {
+    const p = r.perf;
+    console.log(`weight ${r.page.padEnd(16)} [${p.budget}] transfer ${p.transferKB} KB, JS ${p.jsKB}, CSS ${p.cssKB}, data ${p.dataKB}, CLS ${p.cls ?? '-'}${p.checks.some(c => c.over) ? ` (over: ${p.checks.filter(c => c.over).map(c => c.metric).join(' ')})` : ''}`);
+  }
   for (const o of over) console.log(`over  ${o.key}: ${o.ms} ms, budget ${o.budgetMs} ms`);
   for (const a of apiRows) console.log(`api   ${a.service} ${a.route}: ${a.status ?? a.error} in ${a.ms} ms (budget ${a.budgetMs})`);
   console.log(`[DONE] perf probe — ${results.length} pages, ${apiRows.length} API reads, ${over.length} over budget (${OUT})`);

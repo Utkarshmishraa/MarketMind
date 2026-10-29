@@ -1,0 +1,88 @@
+// T-2103 (Codex probe 28 Oct: /chart moved 361 KB of JavaScript, budget 230): what the Charts page ships first.
+// Old behaviour these tests fail on: LiveChart and CandlesChart loaded the chart library as a namespace
+// (`mod = await import('lightweight-charts')`), which marks every export used, so the build shipped the whole library
+// (yield-curve and options charts, area / bar / baseline series, watermarks) to draw candles, lines and histograms.
+import {readFileSync, readdirSync, statSync, existsSync} from 'node:fs';
+import {dirname, join, relative} from 'node:path';
+import {describe, expect, it, vi} from 'vitest';
+
+vi.mock('lightweight-charts', () => ({
+  createChart: () => 'chart', createSeriesMarkers: () => 'markers', CandlestickSeries: {k: 'candle'}, HistogramSeries: {k: 'hist'},
+  LineSeries: {k: 'line'}, AreaSeries: {k: 'area'}, createOptionsChart: () => 'options',
+}));
+
+const WEB = join(__dirname, '..');
+const LOADER = join(WEB, 'lib', 'chart-library.js');
+const read = f => readFileSync(f, 'utf8');
+const withoutComments = src => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
+function sourceFiles(dir) {
+  return readdirSync(dir).flatMap(name => {
+    const f = join(dir, name);
+    if (statSync(f).isDirectory()) return name === 'node_modules' || name === 'tests' || name.startsWith('.') ? [] : sourceFiles(f);
+    return /\.(jsx?|tsx?|cjs|mjs)$/.test(name) ? [f] : [];
+  });
+}
+const APP_SOURCES = ['app', 'components', 'hooks', 'lib'].flatMap(d => sourceFiles(join(WEB, d)));
+
+// the static (first-bundle) import graph of one entry: `import ... from`, `export ... from` and `require(...)`, never
+// `import(...)` / React.lazy / next/dynamic (those load after mount, in their own chunk)
+const EXT = ['', '.js', '.jsx', '.ts', '.tsx', '.cjs', '/index.ts', '/index.js', '/index.jsx', '/index.tsx'];
+const STATIC = /(?:^|\n)\s*(?:import|export)\s(?:[^'"()]*?\sfrom\s*)?['"]([^'"]+)['"]|\brequire\(\s*['"]([^'"]+)['"]\s*\)/g;
+function resolve(from, spec) {
+  if (!spec.startsWith('.') && !spec.startsWith('@/')) return `npm:${spec}`;
+  const base = spec.startsWith('@/') ? join(WEB, spec.slice(2)) : join(dirname(from), spec);
+  const hit = EXT.map(e => base + e).find(p => existsSync(p) && statSync(p).isFile());
+  return hit || null;
+}
+function staticGraph(entry) {
+  const seen = new Set(), todo = [entry];
+  while (todo.length) {
+    const f = todo.pop();
+    if (seen.has(f)) continue;
+    seen.add(f);
+    if (f.startsWith('npm:') || /\.(css|json)$/.test(f)) continue;
+    for (const m of withoutComments(read(f)).matchAll(STATIC)) {
+      const r = resolve(f, m[1] || m[2]);
+      if (r) todo.push(r);
+    }
+  }
+  return [...seen].map(f => (f.startsWith('npm:') ? f : relative(WEB, f).replace(/\\/g, '/')));
+}
+
+describe('T-2103 the Charts page first bundle', () => {
+  it('the chart library and the panels not shown by default stay out of the page first bundle', () => {
+    const graph = staticGraph(join(WEB, 'app', 'chart', 'page.jsx'));
+    expect(graph).toContain('components/chart/LiveChart.jsx');            // the walker follows the page
+    expect(graph).toContain('lib/chart-library.js');
+    expect(graph).not.toContain('npm:lightweight-charts');                 // loaded after mount, through the loader
+    expect(graph).not.toContain('components/chart/OptionAlertWorkspace.jsx');   // the folded option-alert workspace
+    expect(graph).not.toContain('components/chart/ContractQuickView.jsx');      // the quick view opens on a click
+  });
+
+  it('one loader: no namespace or dynamic import of the chart library anywhere else', () => {
+    const offenders = APP_SOURCES.filter(f => f !== LOADER).filter(f => {
+      const src = withoutComments(read(f));
+      return /import\s*\(\s*(?:\/\*[\s\S]*?\*\/\s*)?['"]lightweight-charts['"]/.test(src) || /import\s+\*\s+as\s+\w+\s+from\s+['"]lightweight-charts['"]/.test(src);
+    }).map(f => relative(WEB, f));
+    expect(offenders).toEqual([]);
+  });
+
+  it('the loader names only the library parts MIA draws with, and every part a chart uses is named', async () => {
+    const {CHART_LIBRARY_EXPORTS, loadChartLibrary} = await import('../lib/chart-library.js');
+    const comment = read(LOADER).match(/webpackExports:\s*\[([^\]]*)\]/);
+    expect(comment, 'webpackExports magic comment').toBeTruthy();
+    expect(JSON.parse(`[${comment[1]}]`)).toEqual([...CHART_LIBRARY_EXPORTS]);
+    // a part a chart reads from the loaded library but the loader does not name would be undefined in the build
+    const used = new Set();
+    for (const f of ['components/chart/LiveChart.jsx', 'components/market-insight/CandlesChart.jsx']) {
+      const src = read(join(WEB, f));
+      for (const m of src.matchAll(/\bmod\.([A-Za-z]\w*)/g)) used.add(m[1]);
+      for (const m of src.matchAll(/const\s*\{([^}]*)\}\s*=\s*mod\b/g)) m[1].split(',').map(x => x.trim()).filter(Boolean).forEach(x => used.add(x));
+    }
+    expect(used.size).toBeGreaterThanOrEqual(4);
+    expect([...used].filter(x => !CHART_LIBRARY_EXPORTS.includes(x))).toEqual([]);
+    const lib = await loadChartLibrary();
+    for (const name of CHART_LIBRARY_EXPORTS) expect(lib[name], name).toBeTruthy();
+  });
+});
