@@ -563,7 +563,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     async def idea_review(idea_id: str, response: Response, mode: str = "live", narrative: bool = False):
         from orchestrator.ideas.review import review_idea, review_prompt
         steps = StepTimer()
-        idea = find_idea(store_for(mode), idea_id)
+        # the stored idea is a SQLite read: off the event loop (T-530), as the list reads already are
+        idea = await asyncio.to_thread(find_idea, store_for(mode), idea_id)
         steps.lap("idea")
         option = idea["kind"] == "OPTION"
         minutes = 5 if option else 15
@@ -572,17 +573,23 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         if kept is not None:
             review = dict(kept)
         else:
-            try:
-                since = datetime.fromisoformat(idea["entry_at"]) - timedelta(minutes=minutes)
-            except (KeyError, TypeError, ValueError):
-                since = None
-            bars, minutes, _ = await idea_bars(idea, mode, option, "5m" if option else "15m", since)
-            steps.lap("bars")
-            review = review_idea(idea, bars, minutes)
-            review["mode"] = mode.upper()
-            if len(review_memo) >= REVIEW_MEMO_MAX:
-                review_memo.pop(next(iter(review_memo)))
-            review_memo[key] = dict(review)
+            async def build() -> dict:
+                try:
+                    since = datetime.fromisoformat(idea["entry_at"]) - timedelta(minutes=minutes)
+                except (KeyError, TypeError, ValueError):
+                    since = None
+                bars, bar_minutes, _ = await idea_bars(idea, mode, option, "5m" if option else "15m", since)
+                steps.lap("bars")
+                built = review_idea(idea, bars, bar_minutes)
+                built["mode"] = mode.upper()
+                if len(review_memo) >= REVIEW_MEMO_MAX:
+                    review_memo.pop(next(iter(review_memo)))
+                review_memo[key] = dict(built)
+                return built
+            # T-2097 follow-up (live 29 Oct: review p50 2.3 s; its Kite history read queues on the shared history
+            # limiter behind the engine's pass): the same review asked for again while it is being built (the Desk's
+            # case file and its card open together) waits for that one build instead of a second history read
+            review = dict(await read_flights.run(("review", mode, key), build))
         steps.lap("review")
         response.headers[SERVER_TIMING] = steps.header()
         if narrative:

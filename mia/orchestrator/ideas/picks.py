@@ -941,10 +941,26 @@ class PicksService:
             cfg = load_config(*self.paths)
         except PicksConfigError as exc:
             return self._disabled(exc)
-        now = self.clock()
-        for body, at, evaluated in ((self.cached, self.cached_at, self.cached_now),
-                                    (self.projected, self.projected_at, self.projected_now)):
-            if body and (loop.time() - at < cfg["evaluate_seconds"] or _quiet_hit(evaluated, now)):
+        def fresh() -> dict | None:
+            now = self.clock()
+            for body, at, evaluated in ((self.cached, self.cached_at, self.cached_now),
+                                        (self.projected, self.projected_at, self.projected_now)):
+                if body and (loop.time() - at < cfg["evaluate_seconds"] or _quiet_hit(evaluated, now)):
+                    return body
+            return None
+        body = fresh()
+        if body is not None:
+            return body
+        # T-2097 (live 29 Oct in session: picks p95 2.4 s): the worker sleeps evaluate_seconds AFTER its evaluation, so
+        # its board turns stale exactly when its next evaluation starts, and a read during that evaluation waited for
+        # the lock (the worker's whole evaluation) and then ran a second full evaluation of its own: twice the engine
+        # reads, twice the wait. An evaluation already running (the worker's, or another read's) now answers it: the
+        # read waits for it and serves the board it stores, as fresh as an evaluation of its own would be.
+        if self.lock.locked():
+            async with self.lock:
+                pass
+            body = fresh()
+            if body is not None:
                 return body
         return await self.evaluate(force=True, persist=False)
 
@@ -1057,6 +1073,7 @@ class PicksService:
             levels[r["symbol"]] = (r["side"], r["levels"]["entry"], r["phase"] == "PRE")
         for (symbol, side), src in sources.items():
             levels.setdefault(symbol, (side, src["levels"]["entry"], True))
+        wanted: list[str] = []
         for symbol in sorted(symbols):
             if budget <= 0:
                 break
@@ -1066,8 +1083,13 @@ class PicksService:
             beyond = ltp is not None and entry is not None and side_sign(side) * (ltp - entry) >= 0
             if have is not None and not refresh and not (cfg["confirm_on_close"] and pre and beyond):
                 continue
-            reply = await self.fetch(f"/indicators/{quote(symbol, safe='')}")
+            wanted.append(symbol)
             budget -= 1
+        # T-2097: the lookups (at most indicator_lookups_max) run together instead of one after another, so an
+        # evaluation waits for the slowest engine answer, not their sum. Which symbols are asked and how each answer
+        # lands are unchanged: a symbol's decision reads only its own live row, and the answers apply in symbol order.
+        replies = await asyncio.gather(*(self.fetch(f"/indicators/{quote(symbol, safe='')}") for symbol in wanted))
+        for symbol, reply in zip(wanted, replies):
             if not reply or reply[0] != 200 or not isinstance(reply[1], dict):
                 continue
             price = reply[1].get("price") or {}
