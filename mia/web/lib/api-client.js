@@ -289,39 +289,117 @@ export async function getZerodhaPortfolioAnalysis(portfolioId = 'utkarsh') {
   return response.json();
 }
 
+// T-1928 (live 28-29 Oct: reads the services answer in 0.7 s took 3.6 s in the browser): the app is served over HTTP/1.1,
+// where the browser keeps at most 6 connections to the app for ALL its tabs, and every price stream holds one open. Each
+// caller used to open its own EventSource (the Charts page 2: the main chart and the paired pane; each quick view one
+// more), so a tab or two left the page's reads queueing for a free connection. Now a tab has ONE price stream for all
+// its callers: the union of their symbols (at most PRICE_STREAM_MAX, the server's limit; more opens a second stream), each
+// caller handed only its own symbols' prices. A caller asking for a symbol the stream lacks reopens it with the new union
+// (once per burst of subscribes); one whose symbols it already has gets the last prices of them at once.
+const PRICE_STREAM_MAX = 50;
+const priceChannels = new Set();
+/** "EXCHANGE:SYMBOL" as the server reads a requested symbol (no exchange: an option or future is NFO, else NSE). */
+export function priceStreamKey(symbol, exchange = '') {
+  const raw = String(symbol || '').trim().toUpperCase();
+  if (!raw) return '';
+  if (raw.includes(':')) return raw;
+  const market = String(exchange || '').trim().toUpperCase() || (/(CE|PE|FUT)$/.test(raw) ? 'NFO' : 'NSE');
+  return `${market}:${raw}`;
+}
+const rowKey = row => priceStreamKey(row?.symbol, row?.exchange);
+
+function openPriceChannel(channel) {
+  // T-1209: one path, the web app's /mia-backend/server rewrite (front-door-routes.json), like every other server read;
+  // the server's SSE answer says Cache-Control: no-transform, so the proxy passes each message as sent (measured 25 Oct
+  // on the live app: first message 0.036 s, the same as the retired Next handler's 0.039 s). A non-200 answer (the
+  // server restarting -> proxy 503) closes an EventSource for good, so the price froze until a page reload (T-786).
+  // Reopen a CLOSED stream with backoff (1 s .. 30 s).
+  if (channel.closed) return;
+  const spellings = [...channel.keys.values()];
+  const qs = spellings.length ? `?symbols=${spellings.map(encodeURIComponent).join(',')}` : '';
+  const es = new EventSource(`${serverBaseUrl()}/zerodha/prices/stream${qs}`);
+  channel.es = es;
+  es.onmessage = (evt) => {
+    if (channel.es !== es) return;
+    channel.retryMs = 1000;
+    let packet;
+    try { packet = JSON.parse(evt.data); } catch { return; /* ignore parse errors */ }
+    if (Array.isArray(packet?.prices)) {
+      for (const row of packet.prices) channel.last.set(rowKey(row), row);
+      const {prices: _rows, ...meta} = packet;
+      channel.meta = meta;
+    }
+    for (const sub of [...channel.subs]) deliverPrices(sub, packet);
+  };
+  es.onerror = () => {
+    if (channel.es !== es) return;
+    for (const sub of [...channel.subs]) sub.onPrice({source: 'none', prices: [], ws: {connected: false}, error: 'ticker_stream_unavailable'});
+    if (channel.closed || es.readyState !== (EventSource.CLOSED ?? 2) || channel.retryTimer) return;
+    es.close();
+    channel.retryTimer = setTimeout(() => { channel.retryTimer = null; openPriceChannel(channel); }, channel.retryMs);
+    channel.retryMs = Math.min(channel.retryMs * 2, 30_000);
+  };
+}
+
+/** A caller's view of a packet: only its own symbols' prices (a caller without symbols takes the whole packet). */
+function deliverPrices(sub, packet) {
+  if (!sub.keys.size || !Array.isArray(packet?.prices)) { sub.onPrice(packet); return; }
+  sub.onPrice({...packet, prices: packet.prices.filter(row => sub.keys.has(rowKey(row)))});
+}
+
+function reopenPriceChannel(channel) {
+  channel.reopenQueued = false;
+  if (channel.closed) return;
+  const keys = new Map();
+  for (const sub of channel.subs) for (const [key, spelling] of sub.wanted) if (!keys.has(key)) keys.set(key, spelling);
+  channel.keys = keys;
+  channel.es?.close();
+  if (channel.retryTimer) clearTimeout(channel.retryTimer);
+  channel.retryTimer = null;
+  channel.retryMs = 1000;
+  openPriceChannel(channel);
+}
+
 /**
- * Subscribe to the live prices SSE stream.
- * @param {(payload: object) => void} onPrice  called on each price update
- * @param {string[]=}                 symbols  optional symbol filter
+ * Subscribe to the live prices SSE stream (one stream per tab for every caller, T-1928).
+ * @param {(payload: object) => void} onPrice  called on each price update (only this caller's symbols' prices)
+ * @param {string[]=}                 symbols  the symbols ("NSE:NIFTY", "NFO:NIFTY26N0425200CE" or a bare symbol)
  * @returns {{ close: () => void }}  call .close() to unsubscribe
  */
 export function subscribeLivePricesStream(onPrice, symbols) {
-  const qs = symbols?.length ? `?symbols=${symbols.map(encodeURIComponent).join(',')}` : '';
-  // T-1209: one path, the web app's /mia-backend/server rewrite (front-door-routes.json), like every other server read;
-  // the server's SSE answer says Cache-Control: no-transform, so the proxy passes each message as sent (measured 25 Oct
-  // on the live app: first message 0.036 s, the same as the retired Next handler's 0.039 s). A non-200 answer (the server restarting -> proxy 503) closes an EventSource for good, so the
-  // price froze until a page reload (T-786). Reopen a CLOSED stream with backoff (1 s .. 30 s).
-  let es = null;
-  let closedByCaller = false;
-  let retryMs = 1000;
-  let retryTimer = null;
-  const open = () => {
-    if (closedByCaller) return;
-    es = new EventSource(`${serverBaseUrl()}/zerodha/prices/stream${qs}`);
-    es.onmessage = (evt) => {
-      retryMs = 1000;
-      try { onPrice(JSON.parse(evt.data)); } catch { /* ignore parse errors */ }
-    };
-    es.onerror = () => {
-      onPrice({source: 'none', prices: [], ws: {connected: false}, error: 'ticker_stream_unavailable'});
-      if (closedByCaller || es.readyState !== (EventSource.CLOSED ?? 2) || retryTimer) return;
-      es.close();
-      retryTimer = setTimeout(() => { retryTimer = null; open(); }, retryMs);
-      retryMs = Math.min(retryMs * 2, 30_000);
-    };
-  };
-  open();
-  return { close: () => { closedByCaller = true; if (retryTimer) clearTimeout(retryTimer); retryTimer = null; es?.close(); } };
+  const wanted = new Map();
+  for (const s of symbols || []) { const key = priceStreamKey(s); if (key && !wanted.has(key)) wanted.set(key, String(s).trim()); }
+  const sub = {onPrice, wanted, keys: new Set(wanted.keys())};
+  const covers = c => [...wanted.keys()].every(k => c.keys.has(k));
+  // the symbols a stream will carry: its open ones and those of callers waiting for its reopen
+  const fits = c => new Set([...c.keys.keys(), ...[...c.subs].flatMap(s => [...s.wanted.keys()]), ...wanted.keys()]).size <= PRICE_STREAM_MAX;
+  let channel = wanted.size ? [...priceChannels].find(c => c.keys.size && covers(c)) || [...priceChannels].find(c => c.keys.size && fits(c)) : null;
+  if (!channel) {
+    channel = {keys: new Map(wanted), subs: new Set([sub]), es: null, retryMs: 1000, retryTimer: null, last: new Map(), meta: null, closed: false, reopenQueued: false};
+    priceChannels.add(channel);
+    openPriceChannel(channel);
+  } else if (covers(channel)) {
+    channel.subs.add(sub);
+    // the stream already carries these symbols: hand over their last prices now (an off-market stream sends its one
+    // snapshot only when it opens)
+    if (channel.meta) {
+      const rows = [...wanted.keys()].map(k => channel.last.get(k)).filter(Boolean);
+      const meta = channel.meta;
+      setTimeout(() => { if (channel.subs.has(sub)) sub.onPrice({...meta, prices: rows}); }, 0);
+    }
+  } else {
+    channel.subs.add(sub);
+    if (!channel.reopenQueued) { channel.reopenQueued = true; queueMicrotask(() => reopenPriceChannel(channel)); }
+  }
+  const owner = channel;
+  return { close: () => {
+    if (!owner.subs.delete(sub) || owner.subs.size) return;
+    owner.closed = true;
+    priceChannels.delete(owner);
+    if (owner.retryTimer) clearTimeout(owner.retryTimer);
+    owner.retryTimer = null;
+    owner.es?.close();
+  } };
 }
 
 /**
