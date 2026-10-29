@@ -46,7 +46,7 @@ def take_card(**over) -> dict:
 
 
 def test_take_only_when_every_check_passes_with_why_take_and_risk_for_one_lot():
-    out = desk_action.verdict(take_card(), "items")
+    out = desk_action.verdict(take_card(), "items", advisory=False)   # the pre-T-2261 rule (modes other than advisory)
     assert out["desk_action"] == "TAKE"
     assert "Backtest +₹420/lot after costs" in out["why_take"] and "Risk checks pass" in out["why_take"]
     assert "Entry reached" in out["why_take"] and "Liquid (spread 0.33 %)" in out["why_take"]
@@ -74,7 +74,7 @@ def test_take_only_when_every_check_passes_with_why_take_and_risk_for_one_lot():
     ({}, "watch", "Plan levels only: no entry yet"),
 ])
 def test_watch_carries_the_one_blocking_reason(over, lane, reason):
-    out = desk_action.verdict(take_card(**over), lane)
+    out = desk_action.verdict(take_card(**over), lane, advisory=False)
     assert out == {"desk_action": "WATCH", "watch_reason": reason}
 
 
