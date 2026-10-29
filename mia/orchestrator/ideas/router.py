@@ -20,7 +20,8 @@ from orchestrator import clock as clk
 from orchestrator import stage_timing
 from orchestrator import test_mode
 from orchestrator.candles import Candle
-from orchestrator.http_perf import ReadFlights, etag_matches, json_body, json_off_loop
+from orchestrator.http_perf import READ_REVALIDATE_SECONDS, ReadFlights, etag_matches, json_body, json_off_loop
+from orchestrator.startup_warm import WARM_HEADER
 from orchestrator.ideas import idea_status as idea_status_mod
 from orchestrator.ideas import positional_flags
 from orchestrator.ideas.params import load_params
@@ -77,6 +78,7 @@ LIGHT_CACHE_SECONDS = 300.0
 # T-1680: an unchanged live idea list (same store version, date and instrument list) is reused at most this long;
 # technical bound only (the version key decides), so a forgotten input can never keep a body longer than this
 IDEAS_LIST_CACHE_SECONDS = 300.0
+warm_clock = time.monotonic   # T-2198: the inbox warm body's age (a test pins it)
 FACTS_CACHE_SECONDS = 15.0
 LIGHT_RULE_CHECKS = ("last_entry_time", "premium_chase")   # desk-model rulesFromItems reads these (T-874: no opening_window)
 DETAIL_CACHE_SECONDS = FACTS_CACHE_SECONDS   # T-602: the case-file read reuses the card-facts window (technical)
@@ -596,20 +598,46 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         version_fn = getattr(request.app.state, "read_version", None)
         if not callable(version_fn):
             return await inbox_read(*args)
+        version = version_fn()
+        # T-2198: the start-up warm's body of this read (startup_warm.py) answers it while the store version and the due
+        # lapses it was built with are unchanged, for READ_REVALIDATE_SECONDS: the window a 304 of this read already
+        # reuses a body for (T-1564), so a row's quote or lapse shows no later than it would there
+        kept = warm_inbox.get(args)
+        if kept is not None:
+            if kept["version"] == version and warm_clock() - kept["at"] < READ_REVALIDATE_SECONDS:
+                due = await asyncio.to_thread(due_lapses, store_for(mode))
+                if sorted(due) == kept["due"]:
+                    warm_stats["hits"] += 1
+                    return _inbox_response(kept["body"], kept["timing"])
+            else:
+                warm_inbox.pop(args, None)
+        warming = request.headers.get(WARM_HEADER) == "1"
 
         async def build() -> tuple[bytes, str | None]:
-            response = await inbox_read(*args)
-            return response.body, response.headers.get(SERVER_TIMING)
+            due = await asyncio.to_thread(due_lapses, store_for(mode)) if warming else None
+            response = await inbox_read(*args, due=due)
+            body, timing = response.body, response.headers.get(SERVER_TIMING)
+            if warming:
+                warm_inbox[args] = {"version": version, "at": warm_clock(), "due": sorted(due), "body": body,
+                                    "timing": timing}
+            return body, timing
         # T-1963 (live 29 Oct 09:10: one Inbox read 2.2 s while ~30 reads arrived together): the same inbox read asked
-        # for again while it is being built, at the same store version, waits for that one build
-        body, timing = await read_flights.run(("inbox", args, version_fn()), build)
+        # for again while it is being built, at the same store version, waits for that one build (the start-up warm's
+        # build too: a browser read arriving during it joins it)
+        body, timing = await read_flights.run(("inbox", args, version), build)
+        return _inbox_response(body, timing)
+
+    def _inbox_response(body: bytes, timing: str | None) -> Response:
         response = Response(content=body, media_type="application/json")
         if timing:
             response.headers[SERVER_TIMING] = timing
         return response
 
+    warm_inbox: dict[tuple, dict] = {}   # T-2198: inbox read args -> the start-up warm's body (one per Desk read shape)
+    warm_stats = {"hits": 0}
+
     async def inbox_read(mode: str, status: str | None, category: str | None, segment: str | None, limit: int,
-                         view: str | None, include_quarantined: bool) -> Response:
+                         view: str | None, include_quarantined: bool, due: dict | None = None) -> Response:
         # T-566: rows the desk can act on (PENDING_APPROVAL, HELD) carry the full annotation with a backtest summary;
         # lapsed / decided rows the light shape. view=full: every row fully annotated with the full backtest block.
         # T-1928 (live 25 Oct: p95 738 ms over 142 reads while a cold run takes 35-110 ms off-market): each step's time
@@ -619,7 +647,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         if segment is not None and segment.upper() not in SEGMENTS:
             raise HTTPException(422, "segment must be STOCK or FNO")
         # T-442: read-only. Due lapses are shown as the background sweep will store them; nothing is written here.
-        due = await asyncio.to_thread(due_lapses, store)
+        if due is None:   # T-2198: the warm build computed it already (its body is kept against it)
+            due = await asyncio.to_thread(due_lapses, store)
         steps.lap("lapses")
         if view == "queue":   # T-229: actionable pending ideas only, oldest first (fixed order)
             from orchestrator.ideas.monitor import MonitoringConfigError, load_monitoring

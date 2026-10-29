@@ -200,6 +200,10 @@ def create_app(
                              extra={"error_class": type(exc).__name__})
                 supervisor.report("lapse_sweeper", exc)
 
+    # T-2198: the Desk's reads are built once at start-up (off the request path); /health/ready waits for it, bounded
+    from orchestrator import startup_warm
+    warm = startup_warm.StartupWarm(getattr(config, "startup_warm_seconds", 20.0), on=startup_warm.enabled())
+
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         import asyncio
@@ -277,9 +281,12 @@ def create_app(
         from market_observability.supervisor import stop_tasks
         from orchestrator.shutdown import on_exit_signal
         restore_signals = on_exit_signal(decision_events.close)
+        # T-2198: last, so the warm reads find every loop and cache they read already in place
+        warm.start(startup_warm.asgi_getter(app))
         try:
             yield
         finally:
+            warm.stop()
             restore_signals()
             sentinel.stop()
             decision_events.close()
@@ -319,6 +326,7 @@ def create_app(
     app.add_middleware(SelectiveGZip, minimum_size=1024)
     # T-1564: the live store's write version for the list reads' 304 (every announced change + any commit to the file)
     app.state.read_version = lambda: (decision_events.seq, sqlite_version(config.database_path))
+    app.state.startup_warm = warm
 
     # T-442: a GET / HEAD never writes. While one is answered the kept contract check (contract_validity memory) is
     # only read; the background lapse sweep and the write paths keep it current. Pure ASGI, so the flag reaches the
@@ -664,7 +672,8 @@ def create_app(
         except (TimeoutError, _asyncio.TimeoutError):
             db_ok, db_error = False, "database read did not answer within 2 s"
         config_ok, config_error = _config_check(config)
-        checks = {"workers": bool(detail["ready"]), "database": db_ok, "config": config_ok}
+        # T-2198: not ready until the start-up warm of the Desk's reads answered or its bound passed
+        checks = {"workers": bool(detail["ready"]), "database": db_ok, "config": config_ok, "warm": warm.ready()}
         ready = all(checks.values())
         body = {"ready": ready, "service": "orchestrator", "checks": checks,
                 "failed_checks": [name for name, ok in checks.items() if not ok], "config_error": config_error,
@@ -672,7 +681,7 @@ def create_app(
                 "failing": detail["failing"], "required_workers": detail["required"],
                 "degraded": detail["degraded"], "degraded_detail": detail["degraded_detail"],   # P4: not a gate
                 "workers_without_heartbeat": detail["without_heartbeat"],
-                "database_readable": db_ok, "database_error": db_error,
+                "database_readable": db_ok, "database_error": db_error, "startup_warm": warm.snapshot(),
                 "scheduler_gap_faults": decision_scheduler.gap_faults,
                 "last_scheduler_gap_fault": decision_scheduler.last_gap_fault,
                 "as_of": datetime.now(timezone.utc).isoformat()}
