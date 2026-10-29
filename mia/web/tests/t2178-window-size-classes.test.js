@@ -19,11 +19,12 @@ describe('window size classes', () => {
   it('a phone held sideways (800 x 384) stays a phone', () => {
     expect(breakpointFor(800, LAYOUT, 384)).toBe('phone');
   });
-  it('medium screens wrap the KPI tiles (never narrower than the configured tile), bounds from the phone config', () => {
+  it('up to the phone landscape bound (phones and medium screens) the KPI tiles wrap at their minimum width, label and age wrap', () => {
     const css = fs.readFileSync(path.join(__dirname, '..', 'lib/ui-core/ui.css'), 'utf8');
-    const {maxWidth, landscapeMaxWidth} = LAYOUT.bp.phone;
-    const m = css.match(/@media \(min-width: (\d+)px\) and \(max-width: (\d+)px\) \{\s*\.ui-kpis \{ grid-template-columns: repeat\(auto-fit, minmax\(min\(var\(--kpi-w\)/);
+    const m = css.match(/@media \(max-width: (\d+)px\) \{\s*\.ui-kpis \{ grid-template-columns: repeat\(auto-fit, minmax\(min\(var\(--kpi-w\)[\s\S]*?\n\}/);
     expect(m).not.toBeNull();
-    expect([Number(m[1]), Number(m[2])]).toEqual([maxWidth + 1, landscapeMaxWidth]);
+    expect(Number(m[1])).toBe(LAYOUT.bp.phone.landscapeMaxWidth);
+    expect(m[0]).toMatch(/\.ui-kpi-label, \.ui-kpi-age \{ overflow: visible; text-overflow: clip; \}/);
+    expect(css.match(/\.ui-kpis \{ grid-template-columns: repeat\(auto-fit/g)).toHaveLength(1);   // one copy
   });
 });

@@ -30,6 +30,12 @@ function phoneBlock(css) {
   }
   return css.slice(at);
 }
+// T-2178: the KPI wrap rules are one block for every width up to the phone landscape bound (phones and medium screens)
+function kpiBlock(css) {
+  const at = css.indexOf(`@media (max-width: ${LAYOUT.bp.phone.landscapeMaxWidth}px) {`);
+  expect(at, 'ui.css has the one KPI wrap block').toBeGreaterThan(-1);
+  return css.slice(at, css.indexOf('\n}', at));
+}
 const rule = (block, selector) => {
   const m = block.match(new RegExp(`(?:^|\\n)\\s*${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`));
   return m ? m[1] : '';
@@ -42,7 +48,7 @@ const cssFiles = dir => readdirSync(dir, {withFileTypes: true}).flatMap(e => {
 
 describe('T-2173 phone: KPI tiles wrap, no sideways scroll', () => {
   it('the shared phone KPI strip wraps into auto-fit columns of the layout tile width, never a sideways row', () => {
-    const kpis = rule(phoneBlock(read('lib/ui-core/ui.css')), '.ui-kpis');
+    const kpis = rule(kpiBlock(read('lib/ui-core/ui.css')), '.ui-kpis');
     expect(kpis).toMatch(/grid-template-columns:\s*repeat\(auto-fit, minmax\(min\(var\(--kpi-w\), 100%\), 1fr\)\)/);
     expect(kpis).toMatch(/grid-auto-flow:\s*row/);
     expect(kpis).not.toMatch(/grid-auto-flow:\s*column|overflow-x:\s*auto|grid-auto-columns/);
@@ -69,7 +75,7 @@ describe('T-2173 phone: KPI tiles wrap, no sideways scroll', () => {
   });
 
   it('a phone KPI change line may wrap; it is never forced onto one line past its tile', () => {
-    expect(rule(phoneBlock(read('lib/ui-core/ui.css')), '.ui-kpi-change')).toMatch(/min-width:\s*0;[^}]*overflow-wrap:\s*anywhere/);
+    expect(rule(kpiBlock(read('lib/ui-core/ui.css')), '.ui-kpi-change')).toMatch(/min-width:\s*0;[^}]*overflow-wrap:\s*anywhere/);
   });
 });
 
