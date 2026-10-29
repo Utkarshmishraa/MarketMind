@@ -10,7 +10,7 @@ import { deriveChart } from '../components/chart/derive.js';
 import { drawnLines, SHOW_DEFAULT } from '../components/chart/display.js';
 import { computeIndicators, ema } from '../components/chart/indicators.js';
 import {
-  ageState, chartAriaLabel, defaultSelection, emptyState, fillMarkers, fillsForTrade, historyQuery, historyRequest, inFreeze, isKiteReason, railModel, resolveView, timeframeButtons, tradeLines,
+  ageState, chartAriaLabel, defaultSelection, emptyState, fillMarkers, fillsForTrade, historyQuery, historyRequest, inFreeze, indexPicks, isKiteReason, railModel, resolveView, timeframeButtons, tradeLines,
 } from '../components/chart/model.js';
 import { stepCrosshairIndex } from '../lib/chart-interaction.js';
 import { pairForIdea, pairForTrade } from '../components/chart/pairing.js';
@@ -71,25 +71,28 @@ describe('the chart route always renders the current chart v2', () => {
   });
 });
 
-// T-1510: the rail is the Desk's lanes and the indices (t1510-desk-list.test.js proves they are the Desk's); T-2196 (owner
-// 29 Oct: "My trades comes at the bottom — it should be on top"): My trades leads, above the indices and the search
-describe('the rail: My trades first, then the indices, then the rest of the Desk list', () => {
-  it('renders My trades on top, an open Indices section with Fin NIFTY and Midcap NIFTY, then the other Desk lanes; opens on your newest open trade', () => {
+// T-1510: the rail is the Desk's lanes (t1510-desk-list.test.js proves they are the Desk's); T-2196 (owner 29 Oct: "My
+// trades comes at the bottom — it should be on top"): My trades leads. T-2340: the indices and the search are in the pick
+// bar above the charts, not in the rail
+describe('the rail: My trades first, then the rest of the Desk list; the indices in the pick bar', () => {
+  it('renders My trades on top, then the other Desk lanes; the pick bar has Fin NIFTY and Midcap NIFTY; opens on your newest open trade', () => {
     const desk = [{ id: 'desk-active', lane: 'active', title: 'My trades', open: true, items: [{ key: 'trade:P1', kind: 'trade', id: 'P1', label: 'NIFTY 13th w OCT 25200 CE' }] },
       { id: 'desk-done', lane: 'done', title: 'Done today', open: false, empty: 'No idea has ended today.', items: [] }];
     const secs = railModel({ desk });
-    expect(secs.map(s => s.id)).toEqual(['desk-active', 'indices', 'desk-done']);   // old code: indices, desk-active, ...
-    expect(secs[1].items.map(i => i.symbol)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY']);
+    expect(secs.map(s => s.id)).toEqual(['desk-active', 'desk-done']);   // T-2340 old code: desk-active, indices, ...
+    expect(indexPicks().map(i => i.symbol)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY']);
     const view = resolveView({ kind: 'trade', id: 'P1' }, [OPT]);
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
-    const markup = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { sections: secs })} />);
-    expect(markup).toMatch(/<details[^>]*data-rail="indices"[^>]*open=""/);
+    const markup = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { sections: secs, indices: indexPicks() })} />);
+    expect(markup).toMatch(/data-testid="chart-pick-bar"[\s\S]*data-rail="indices"[\s\S]*Fin NIFTY[\s\S]*Midcap NIFTY[\s\S]*role="search"/);
     expect(markup).toMatch(/<details[^>]*data-rail="desk-active"[^>]*open=""/);
     expect(markup).not.toMatch(/<details[^>]*data-rail="desk-done"[^>]*open=""/);   // a footer lane starts folded, as on the Desk
-    expect(text(markup)).toMatch(/My trades.*NIFTY 13th w OCT 25200 CE.*Fin NIFTY.*Midcap NIFTY.*Search stocks.*Done today.*No idea has ended today/);
+    const rail = markup.slice(markup.indexOf('aria-label="Symbols"'));
+    expect(text(rail)).toMatch(/My trades.*NIFTY 13th w OCT 25200 CE.*Add current chart to manual watch.*Done today.*No idea has ended today/);
+    expect(rail).not.toMatch(/Search stocks|data-rail="indices"/);
     // until the Desk list answers, the top lane says it is reading (never "No open trades.")
     const reading = text(renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { sections: railModel({ desk: [{ ...desk[0], items: [] }, desk[1]] }), listLoading: true })} />));
-    expect(reading).toMatch(/My trades.*Reading your trades….*Indices.*Search stocks.*Loading the Desk list…/);
+    expect(reading).toMatch(/My trades.*Reading your trades….*Loading the Desk list…/);
     expect(reading).not.toMatch(/Done today/);
     expect(defaultSelection([CLOSED_EQ, OPT, { ...OPT, id: 'P2', opened_at: iso('10:00:00') }])).toEqual({ kind: 'trade', id: 'P1' });
     expect(defaultSelection([CLOSED_EQ])).toEqual({ kind: 'index', symbol: 'NIFTY' });
@@ -125,7 +128,7 @@ function viewProps(d, view, extra = {}) {
   return { d, view, sections: railModel({}), selectedKey: '', range: '1D', timeframe: '5minute', basis: view.basis === 'underlying' ? 'underlying' : 'premium',
     indOn: INDICATORS_DEFAULT, groupsOn, loading: false, note: '', readout: '', showTable: false, symbolIdeas: [], stockValue: '',
     onSelect: noop, onStockChange: noop, onStockSubmit: noop, onBasis: noop, onRange: noop, onTimeframe: noop, onRefresh: noop, onFocusLevel: noop,
-    onToggleTable: noop, onToggleInd: noop, onAllOff: noop, onToggleGroup: noop, chartSlot: <div />, ...extra };
+    onToggleTable: noop, onToggle: noop, chartSlot: <div />, ...extra };
 }
 
 describe('indicators: no volume and no VWAP on any index series; closed candles only', () => {
@@ -214,16 +217,17 @@ describe('timeframes: the code matrix, the disabled reason as visible text', () 
     expect(one.find(t => t.id === 'week').label).toBe('1W (built from daily)');
     expect(timeframeButtons('MAX').filter(t => t.ok).map(t => t.id)).toEqual(['day', 'week']);
   });
-  it('T-1510: one timeframe switch offers every timeframe (one the range cannot give switches the range, and says so); the rest is in More', () => {
+  it('T-1510: one timeframe switch offers every timeframe (one the range cannot give switches the range, and says so); T-2340: no More menu', () => {
     const view = resolveView({ kind: 'index', symbol: 'NIFTY' }, []);
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00'), { is_index: true }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
     const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view)} />);
     expect(html).toMatch(/<select[^>]*aria-label="Timeframe"/);
     expect(html).not.toMatch(/<option[^>]*disabled/);
     expect(html).toMatch(/<option value="week">1W<\/option>/);
-    expect(html).toMatch(/data-testid="live-chart-more-menu"[\s\S]*<select[^>]*aria-label="Range"/);   // the range lives in More
-    for (const id of ['vwap', 'ema20', 'volume', 'prev', 'ideas', 'mine']) expect(html).toMatch(new RegExp(`data-quick="${id}"`));
-    expect(html).toMatch(/data-quick="vwap"[^>]*aria-disabled="true"[^>]*title="indices have no traded volume"/);
+    expect(html).toMatch(/data-testid="live-chart-toolbar"[\s\S]*<select[^>]*aria-label="Range"/);   // T-2340: the range is on the toolbar
+    expect(html).not.toContain('live-chart-more-menu');
+    for (const id of ['ind:vwap', 'ind:ema20', 'ind:volume', 'group:prev', 'show:ideas', 'show:mine']) expect(html).toMatch(new RegExp(`data-toggle="${id}"`));
+    expect(html).toMatch(/data-toggle="ind:vwap"[^>]*aria-pressed="false"[^>]*aria-disabled="true"[^>]*title="VWAP: indices have no traded volume"/);
     expect(html).not.toContain('data-testid="live-chart-indicators-menu"');
     expect(html).not.toContain('data-testid="live-chart-levels-menu"');
     expect(html).not.toContain('data-testid="live-chart-overlay-menu"');
@@ -360,18 +364,17 @@ describe('text alternative', () => {
     expect(html).toMatch(/data-testid="live-chart-level"[^>]*aria-label="Focus chart on PDH 1,412\.5 at 1,412\.50"/);
     expect(chartAriaLabel('RELIANCE', '5minute', d.lines)).toMatch(/Levels: PDH 1,412\.5; PDL 1,390./);
   });
-  it('T-1510: MIA levels and Your levels are toolbar switches; Labels and Sessions sit in More', () => {
+  it('T-1510 / T-2340: MIA levels, Your levels, Labels and Sessions are toolbar switches', () => {
     const view = resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []);
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00'), { levels: { pdh: 1412.5, pdl: 1390 } }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
-    const on = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { show: { ideas: true, mine: true, labels: true, sessions: true }, shownLines: d.lines, onToggleShow: () => {} })} />);
-    expect(on).toMatch(/data-testid="live-chart-more-menu"[\s\S]*aria-label="Show on the chart"/);
-    for (const id of ['labels', 'sessions']) expect(on).toMatch(new RegExp(`data-show="${id}"[^>]*aria-pressed="true"`));
-    expect(on).toMatch(/data-quick="ideas"[^>]*aria-pressed="true"[^>]*>MIA levels</);
-    expect(on).toMatch(/data-quick="mine"[^>]*aria-pressed="true"[^>]*>Your levels</);
-    expect(on).not.toMatch(/data-show="(levels|indicators)"/);   // the duplicate master switches are gone
+    const on = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { show: { ideas: true, mine: true, labels: true, sessions: true }, shownLines: d.lines })} />);
+    for (const id of ['labels', 'sessions']) expect(on).toMatch(new RegExp(`data-toggle="show:${id}"[^>]*aria-pressed="true"`));
+    expect(on).toMatch(/data-toggle="show:ideas"[^>]*aria-pressed="true"[^>]*>MIA levels</);
+    expect(on).toMatch(/data-toggle="show:mine"[^>]*aria-pressed="true"[^>]*>Your levels</);
+    expect(on).not.toMatch(/data-toggle="show:(levels|indicators)"/);   // the duplicate master switches are gone
     expect(text(on)).toMatch(/PDH 1,412\.5/);
-    const off = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { show: { ideas: false, mine: false, labels: true, sessions: true }, onToggleShow: () => {} })} />);
-    expect(off).toMatch(/data-quick="ideas"[^>]*aria-pressed="false"/);
+    const off = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { show: { ideas: false, mine: false, labels: true, sessions: true } })} />);
+    expect(off).toMatch(/data-toggle="show:ideas"[^>]*aria-pressed="false"/);
   });
   it('renders the option and underlying charts inside the center chart area without a modal', () => {
     const view = resolveView({ kind: 'idea', id: 'I-OPT', symbol: 'NIFTY' }, []);
@@ -451,15 +454,17 @@ describe('T-610 layout (user 9 Oct ~19:05): wider side panels, the chart directl
     const stocks = Array.from({length: 20}, (_, i) => ({symbol: `STK${String(i).padStart(2, '0')}`, companyName: `Company ${i}`}));
     const {shown, step} = LAYOUT.chartSearch;
     expect(shown).toBeLessThan(stocks.length);   // the fixture is longer than the short list
-    const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, {stockChoices: stocks})} />);
-    const results = html.slice(html.indexOf('data-testid="chart-stock-results"'), html.indexOf('data-testid="manual-watch-tools"'));
+    // T-2340: the matches float under the search while it holds text (none while it is empty)
+    expect(renderToStaticMarkup(<LiveChartView {...viewProps(d, view, {stockChoices: stocks})} />)).not.toContain('data-testid="chart-stock-results"');
+    const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, {stockChoices: stocks, stockValue: 'STK'})} />);
+    const results = html.slice(html.indexOf('data-testid="chart-stock-results"'), html.indexOf('</form>', html.indexOf('data-testid="chart-stock-results"')));
     expect(results.match(/<li>/g)).toHaveLength(shown);
     expect(results).toContain('STK00');
     expect(results).not.toContain(`STK${String(shown).padStart(2, '0')}`);
     expect(text(results)).toContain(`Show ${Math.min(step, stocks.length - shown)} more`);
     expect(text(results)).toContain(`${stocks.length - shown} more · type to narrow`);
     // a short match list draws every row and no Show more line
-    const few = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, {stockChoices: stocks.slice(0, 3)})} />);
+    const few = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, {stockChoices: stocks.slice(0, 3), stockValue: 'STK'})} />);
     expect(few).not.toContain('data-testid="chart-stock-more"');
   });
 });

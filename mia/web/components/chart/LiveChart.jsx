@@ -13,12 +13,11 @@ import { useAgeNow } from '@/components/ui/use-now';
 import { chartInteractionOptions, wireChartInteraction, wireTouchPan, stepCrosshairIndex } from '@/lib/chart-interaction';
 import {createLineSeriesAdder} from '@/lib/chart-line-series';
 import {loadChartLibrary} from '@/lib/chart-library';   // T-2103: only the library parts MIA draws with
-import {loadMergedPreference} from '@/lib/load-merged-preference';
 import {
-  CHART_DEFAULT, LEVEL_GROUPS_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, rangeForTimeframe, timeframeForRange, seriesPoints,
+  CHART_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, rangeForTimeframe, timeframeForRange, seriesPoints,
 } from '@/lib/chart-history';
 import { chartNow, deriveChart } from './derive';
-import { chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, defaultSelection, fmtPrice, historyRequest, inFreeze, isIntraday, istDate, railModel, readoutText, resolveView } from './model';
+import { chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, defaultSelection, fmtPrice, historyRequest, inFreeze, isIntraday, indexPicks, istDate, railModel, readoutText, resolveView } from './model';
 import { pairForTrade, paneLevels, resolvePair, timesSignature, withWhitespace } from './pairing';
 import { deskSections } from './desk-list';
 import { useShellSession } from '@/lib/shell-session';
@@ -26,8 +25,12 @@ import { liveResult } from '@/lib/use-live-query';
 import { PRICE_AXIS_PX, RIGHT_OFFSET, createTimeSync } from './time-sync';
 import { liveBar, nextLiveCandle, liveIntervalSeconds, liveOhlcText } from './live-candle';
 import { LiveChartView } from './LiveChartView';
-import { SHOW_DEFAULT, drawnLines, drawnMarkers, sessionDividers, loadShow, paintPriceLines, parseChartLink, parseReplayLink, replayLines, replayNote, saveShow } from './display';
-import { CHART_INDICATORS as INDICATORS, CHART_INDICATORS_DEFAULT as INDICATORS_DEFAULT, supertrendColor } from './catalogue';
+import { drawnLines, drawnMarkers, sessionDividers, paintPriceLines, parseChartLink, parseReplayLink, replayLines, replayNote } from './display';
+import { chartToggleDefaults, flipToggle, readChartToggles, writeChartToggles } from './toolbar-model';
+import { readLearn } from '@/components/shell/teaching';
+import { oiOverlay, oiSymbol } from './oi-levels';
+import { INSIGHT_QUERIES } from '@/hooks/useMarketInsight';
+import { CHART_INDICATORS as INDICATORS, supertrendColor } from './catalogue';
 import { indicatorColor } from '@/lib/chart-history';
 import { candleColors, chartColor, chartPalette } from '@/lib/chart-palette';
 import { addManualWatchItem, manualWatchKey, readManualWatch, removeManualWatchItem, writeManualWatch } from './manual-watch';
@@ -44,6 +47,7 @@ const frozenEdge = () => chartColor('info');
 // T-586 follow-up: the rail's legs, the ideas and the Desk list are the query-core datasets (one read per browser,
 // re-read on their change events): personalPositions (5 s while a session or position is open, else 15 s), deskIdeas,
 // monitorDesk and deskInbox.
+const NO_LINES = Object.freeze([]);   // a stable empty list (a memo dependency)
 const itemsOf = (body) => (Array.isArray(body) ? body : body?.ideas || body?.items || []);
 
 // The indicator panes' share of the fixed chart height: the price pane 3 : 1 per shown pane; an off pane all but nothing
@@ -108,9 +112,10 @@ export default function LiveChart({ config }) {
   const ideasRead = useDataset('deskIdeas', { select: itemsOf });
   const ideas = useMemo(() => ideasRead.data || [], [ideasRead.data]);
   const ideasError = ideasRead.error ? 'Idea refresh failed; listed rows may be stale.' : '';
-  const [indOn, setIndOn] = useState(INDICATORS_DEFAULT);
-  const [groupsOn, setGroupsOn] = useState({ ...LEVEL_GROUPS_DEFAULT, mine: true });
-  const [show, setShow] = useState(SHOW_DEFAULT);   // T-521 "Show:" toggles (display preference only)
+  // T-2340: the toolbar's switches (toolbar-model.js): indicators, level groups and the show groups, kept per viewer
+  const [toggles, setToggles] = useState(chartToggleDefaults);
+  const { indOn, groupsOn, show, oiOn } = toggles;
+  const [learn, setLearn] = useState(false);   // the shell's Learn mode (header ? menu), read once on mount
   const [showTable, setShowTable] = useState(false);
   const [readout, setReadout] = useState('');
   const [stock, setStock] = useState('');
@@ -129,9 +134,8 @@ export default function LiveChart({ config }) {
   // display preferences only; they never affect ideas, trades, or order state.
   const prefsLoaded = useRef(false);
   useEffect(() => {
-    setIndOn(loadMergedPreference('mia.chart.v2.indicators', INDICATORS_DEFAULT));
-    setGroupsOn(loadMergedPreference('mia.chart.v2.levelGroups', { ...LEVEL_GROUPS_DEFAULT, mine: true }));
-    setShow(loadShow());
+    setToggles(readChartToggles(window.localStorage));
+    setLearn(readLearn());
     prefsLoaded.current = 'loading';
   }, []);
   useEffect(() => {
@@ -139,9 +143,8 @@ export default function LiveChart({ config }) {
     // as the read above with the DEFAULT state and wrote it over the stored choice; a re-run of the read (React strict
     // mode, a remount) then read the defaults back. The commit that reads the preferences never writes them.
     if (prefsLoaded.current !== true) { if (prefsLoaded.current === 'loading') prefsLoaded.current = true; return; }
-    try { window.localStorage.setItem('mia.chart.v2.indicators', JSON.stringify(indOn)); window.localStorage.setItem('mia.chart.v2.levelGroups', JSON.stringify(groupsOn)); } catch { /* preference only */ }
-    saveShow(show);
-  }, [indOn, groupsOn, show]);
+    writeChartToggles(window.localStorage, toggles);
+  }, [toggles]);
 
   // T-1055 (owner 18 Oct: "jump to the timestamp the alert was generated to see all the details"): /chart?symbol=&kind=&at=
   // &entry=&stop=&t1=&t2=&replay= (the Backtest page's Replay a day card) opens that symbol on 5-minute candles around the
@@ -442,12 +445,21 @@ export default function LiveChart({ config }) {
   // ── derive and paint ───────────────────────────────────────────────────────────────────────────────────────
   // T-1928: the heavy part runs on the data and the minute clock only (never on a live tick or a second)
   const loaded = Boolean(payload && payload.__key === key);
+  // T-2320: the option chain's OI levels (market-data's /api/oi/analytics, the Insight relay's one shared read), read only
+  // while an Option chain switch is on and the chart is an index or a contract on one; drawn on the index pane
+  const oiSym = oiSymbol(view, pair);
+  const oiWanted = Boolean(oiSym && Object.values(oiOn || {}).some(Boolean));
+  const oiRead = useQuery({ ...INSIGHT_QUERIES.oi(oiSym || 'NIFTY'), enabled: oiWanted });
+  const oi = useMemo(() => oiOverlay(oiWanted ? oiRead.data : null, { on: oiOn, symbol: oiSym, nowMs: minuteSec * 1000, staleAfterS: config?.staleSeconds ?? null,
+    error: oiRead.error ? oiRead.error.message || 'unavailable' : '' }), [oiWanted, oiRead.data, oiRead.error, oiOn, oiSym, minuteSec, config?.staleSeconds]);
+  const oiMain = pair ? NO_LINES : oi.lines;   // a pair draws them on its underlying pane (peerLevels below)
   const base = useMemo(() => {
     const derived = deriveChart({ payload: loaded ? payload : null, timeframe, nowSec: minuteSec, receivedSec, config, view, journal, ideas, groupsOn, visible: visibleRef.current, error });   // visibleTick (deps) re-runs this on pan / zoom
     if (replayLink && replayLink.symbol === view?.chartSymbol) derived.lines = [...(derived.lines || []), ...replayLines(replayLink)];
+    if (oiMain.length) derived.lines = [...(derived.lines || []), ...oiMain];
     return derived;
   },
-    [payload, loaded, timeframe, minuteSec, receivedSec, config, view, journal, ideas, groupsOn, error, visibleTick, replayLink]); // eslint-disable-line react-hooks/exhaustive-deps
+    [payload, loaded, timeframe, minuteSec, receivedSec, config, view, journal, ideas, groupsOn, error, visibleTick, replayLink, oiMain]); // eslint-disable-line react-hooks/exhaustive-deps
   // T-844 / T-1648 / T-1051 / T-1445: the loading line, the retry countdown and the last price's age and tone (chartNow)
   const d = useMemo(() => chartNow(base, { nowSec, config, view, liveTick, symbol, exchange, error, retryAt, loaded }),
     [base, nowSec, config, view, liveTick, symbol, exchange, error, retryAt, loaded]);
@@ -558,8 +570,8 @@ export default function LiveChart({ config }) {
   const sections = useMemo(() => {
     const all = railModel({ desk: deskSections({ monitor: deskMonitor.data, ideas, history: deskHistory.data ?? undefined, session: deskSession },
       { now: (nowMinute || Math.floor(Date.now() / 60000)) * 60000 }) });
-    // the manual watch list follows the indices (My trades leads the rail: T-2196)
-    all.splice(all.findIndex(s => s.id === 'indices') + 1, 0, { id: 'manual-watch', title: 'Manual watch', open: true, empty: 'No charts saved yet. Add an index, stock or listed contract to watch it here.',
+    // the manual watch list follows My trades (My trades leads the rail: T-2196; T-2340: the indices are in the pick bar)
+    all.splice(all.findIndex(s => s.id === 'desk-active') + 1, 0, { id: 'manual-watch', title: 'Manual watch', open: true, empty: 'No charts saved yet. Add an index, stock or listed contract to watch it here.',
       items: manualWatch.map(item => ({ ...item, kind: 'watch', selection: item, key: manualWatchKey(item) })) });
     return all;
   }, [deskMonitor.data, ideas, deskHistory.data, deskSession, nowMinute, manualWatch]);
@@ -568,8 +580,10 @@ export default function LiveChart({ config }) {
   const peerRole = pair ? (pair.main === 'underlying' ? 'contract' : 'underlying') : null;
   const peerTrade = pair ? (view.trade || positions.find(p => p.status === 'OPEN' && String(p.tradingsymbol || '').toUpperCase() === pair.contract.symbol) || null) : null;
   const journalOk = journal?.status === 'AVAILABLE';
-  const peerLevels = useMemo(() => (pair ? { [peerRole]: paneLevels({ role: peerRole, symbol: pair[peerRole].symbol, trade: peerTrade, fills: d.fills, journalOk, ideas }).lines } : {}),
-    [pair, peerRole, peerTrade, d.fills, journalOk, ideas]);
+  const peerLevels = useMemo(() => (pair ? { [peerRole]: [...paneLevels({ role: peerRole, symbol: pair[peerRole].symbol, trade: peerTrade, fills: d.fills, journalOk, ideas }).lines,
+    ...(peerRole === 'underlying' ? oi.lines : [])] } : {}),
+    [pair, peerRole, peerTrade, d.fills, journalOk, ideas, oi.lines]);
+  const pickIndices = useMemo(() => indexPicks(), []);
   const selectedKey = selection ? (selection.key || (selection.kind === 'trade' ? `trade:${selection.id}` : `index:${selection.symbol}`)) : '';
   const symbolIdeas = useMemo(() => ideas.filter(i => String(i?.underlying || i?.symbol || '').toUpperCase() === String(view.ideasSymbol || view.underlying || '').toUpperCase()), [ideas, view]);
   const onSelect = it => {
@@ -619,13 +633,13 @@ export default function LiveChart({ config }) {
       liveStatus={chartStreamStatus} liveCandleTime={liveCandle?.time} liveOhlc={liveOhlcText(drawnLive)} staleSeconds={config?.staleSeconds ?? null}
       sessionDividerDate={(() => { const dates = [...new Set(d.closed.map(c => istDate(c.time)))]; return dates.length > 1 ? dates[0] : undefined; })()}
       trendState={(d.trend?.lines || []).map(l => `${l.id}:${l.broken ? 'broken' : 'intact'}`).join(' ') || undefined}
-      indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggleShow={id => setShow(prev => ({ ...prev, [id]: !prev[id] }))} loading={loading} painted={paintedKey === key} note={[replayLink && view?.chartSymbol === replayLink.symbol ? replayNote(replayLink) : '', note].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
+      indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggle={b => setToggles(prev => flipToggle(prev, b.kind, b.id))} learn={learn} oiOn={oiOn} oiSymbol={oiSym} oi={oi} loading={loading} painted={paintedKey === key} note={[replayLink && view?.chartSymbol === replayLink.symbol ? replayNote(replayLink) : '', note].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
       pair={pair} peerLevels={peerLevels} decided={decided} onFocusLevel={focusLevel} timeSync={timeSync}
       onAligned={times => setAlignTimes(prev => (prev?.key === `${key}|${pairKey}` && timesSignature(prev.times) === timesSignature(times) ? prev : { key: `${key}|${pairKey}`, times }))}
       historyStart={d.closed[0]?.time} nowMs={nowSec * 1000} marketClosed={marketShut}
-      stockValue={stock} stockRef={stockRef} onStockChange={e => setStock(e.target.value)} stockChoices={tickerUniverse.data?.items || []}
+      indices={pickIndices} stockValue={stock} stockRef={stockRef} onStockChange={e => setStock(e.target.value)} onStockClear={() => setStock('')} stockChoices={tickerUniverse.data?.items || []}
       stockListLoading={tickerUniverse.isLoading} stockListError={tickerUniverse.error ? 'Stock list unavailable.' : ''}
-      onStockPick={sym => { setStock(sym); setSelection({kind: 'stock', symbol: sym}); }} currentWatchItem={currentWatchItem}
+      onStockPick={sym => { setStock(''); setSelection({kind: 'stock', symbol: sym}); }} currentWatchItem={currentWatchItem}
       manualWatchMessage={manualWatchMessage} onAddCurrentToWatch={addCurrentToWatch} onRemoveFromWatch={removeFromWatch}
       onStockSubmit={e => {
         e.preventDefault();
@@ -634,12 +648,11 @@ export default function LiveChart({ config }) {
         // T-1510: a typed option / future symbol opens on its exchange, paired with its underlying
         const typed = resolvePair({ symbol: sym });
 
+        setStock('');
         setSelection({ kind: 'stock', symbol: sym, ...(typed?.mode === 'pair' ? { exchange: typed.contract.exchange } : {}) });
       }}
       onSelect={onSelect} onRange={id => { setTimeframe(tf => timeframeForRange(id, tf)); setRange(id); }} onTimeframe={tf => { setRange(r => rangeForTimeframe(tf, r)); setTimeframe(tf); }}
       onRefresh={() => fetchCandles()} onToggleTable={() => setShowTable(v => !v)}
-      onToggleInd={id => setIndOn(prev => ({ ...prev, [id]: !prev[id] }))} onAllOff={() => setIndOn(Object.fromEntries(INDICATORS.map(i => [i.id, false])))}
-      onToggleGroup={id => setGroupsOn(prev => ({ ...prev, [id]: !prev[id] }))}
       focusedLevel={focusedLevel?.label || ''}
       chartSlot={<div ref={containerRef} className="liveChartCanvas" data-testid="live-chart-canvas" data-vwap-line-style={VWAP_LINE_STYLE === 2 ? 'dashed' : 'other'} role="group" aria-roledescription="chart" aria-label={ariaLabel} aria-busy={loading} style={{ width: '100%', height: '100%' }}>
         {loading && !d.closed.length && <span style={{ position: 'absolute', left: 12, top: 12 }}>Loading candles…</span>}

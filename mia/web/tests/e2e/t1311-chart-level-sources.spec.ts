@@ -19,7 +19,7 @@ test('T-1311 Charts: MIA levels and your GTT levels carry their owner; the posit
     price: {ltp: 121.4, price_at: new Date(Date.parse(AT) - 40_000).toISOString(), source: 'KITE_WS_TICK_LAST', state: 'last trade', age_seconds: 40, delayed: false, label: 'last trade 11:20:05 · Kite stream (no trade since)'}};
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json({items: [open, ...POSITIONS.slice(1)]})));
   await page.goto('/chart');
-  await expect(page.getByTestId('live-chart-toolbar').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 60_000});
+  await expect(page.getByTestId('live-chart-frame').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 60_000});
   // the levels list: every MIA level says MIA, the GTT and own stop say YOUR, the fills stay MY
   const levels = page.getByTestId('live-chart-level');
   await expect(levels.filter({hasText: 'MIA STOP NOW'}).first()).toBeAttached({timeout: 30_000});

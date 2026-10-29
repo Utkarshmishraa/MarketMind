@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  SHOW_DEFAULT, SHOW_GROUPS, SHOW_KEY, drawnLines, drawnMarkers, sessionDividers, dividerUnit, labelledLineIds, loadShow, paintPriceLines, priceLineOptions, saveShow,
+  SHOW_DEFAULT, SHOW_GROUPS, drawnLines, drawnMarkers, sessionDividers, dividerUnit, labelledLineIds, paintPriceLines, priceLineOptions,
 } from '../components/chart/display.js';
 import { fillMarkers } from '../components/chart/model.js';
 
@@ -84,23 +84,6 @@ describe('T-521 "Show:" toggles', () => {
     const levels = [100, 200, 300, 400, 500].map(p => ({ id: `l${p}`, group: 'prev', title: `L ${p}`, price: p }));
     const ids = labelledLineIds([...levels, { id: 'mine', group: 'mine', title: 'MY T1', price: 900 }], 310);
     expect([...ids].sort()).toEqual(['l200', 'l300', 'l400', 'mine']);
-  });
-  it('remembers the choice per browser and survives a broken or blocked storage', () => {
-    const store = new Map();
-    const storage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
-    expect(loadShow(storage)).toEqual(SHOW_DEFAULT);
-    saveShow({ ...SHOW_DEFAULT, labels: false }, storage);
-    expect(JSON.parse(store.get(SHOW_KEY))).toEqual({ ideas: true, mine: true, labels: false, sessions: true });
-    expect(loadShow(storage)).toEqual({ ideas: true, mine: true, labels: false, sessions: true });
-    store.set(SHOW_KEY, JSON.stringify({ levels: false, indicators: false }));   // a retired switch stored earlier is ignored
-    expect(loadShow(storage)).toEqual(SHOW_DEFAULT);
-    store.set(SHOW_KEY, '{not json');
-    expect(loadShow(storage)).toEqual(SHOW_DEFAULT);
-    store.set(SHOW_KEY, JSON.stringify({ levels: 'no', mine: false }));
-    expect(loadShow(storage)).toEqual({ ...SHOW_DEFAULT, mine: false });
-    const blocked = { getItem: () => { throw new Error('SecurityError'); }, setItem: () => { throw new Error('SecurityError'); } };
-    expect(loadShow(blocked)).toEqual(SHOW_DEFAULT);
-    expect(() => saveShow(SHOW_DEFAULT, blocked)).not.toThrow();
   });
 });
 

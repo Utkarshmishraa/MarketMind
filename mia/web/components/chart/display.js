@@ -1,31 +1,17 @@
 // T-521 Live chart readability (user 9 Oct 2026: "too crowded with all the marking ... text appears twice").
 // The "Show:" toggles on the toolbar decide which drawn groups reach the canvas. They are display preferences only
-// (remembered per browser); turning a group off removes its series data / price lines without refetching anything.
+// (T-2340: kept per viewer by the toolbar, toolbar-model.js); turning a group off removes its series data / price lines without refetching anything.
 import { chartColor } from '@/lib/chart-palette';
 
-export const SHOW_KEY = 'mia.chart.v2.show';
 // T-1510 (owner 23 Oct 22:30: "simplify the selectors and other indicators on chart", no duplicate controls): the old
 // master switches "Levels" and "Indicators" duplicated the per-group and per-indicator switches and are gone. MIA levels
-// (ideas) and Your levels (mine) are toolbar switches; Labels and Sessions sit in the More menu.
+// (ideas), Your levels (mine), Labels and Sessions are toolbar switches (T-2340: the More menu is gone).
 export const SHOW_GROUPS = [
   { id: 'labels', label: 'Labels', title: 'Text on the price lines and fill markers (the price box on the axis stays)' },
   // T-1147 (owner 20 Oct: "when we scroll the chart, it fills up with session ... can we have button to turn it off")
   { id: 'sessions', label: 'Sessions', title: 'A SESSION marker at the first candle of each earlier day (scrolling back adds one per day)' },
 ];
 export const SHOW_DEFAULT = Object.freeze({ ideas: true, mine: true, labels: true, sessions: true });
-
-/** Reads the remembered choice; anything missing or unreadable falls back to the default (all on). */
-export function loadShow(storage) {
-  try {
-    const raw = JSON.parse((storage ?? window.localStorage).getItem(SHOW_KEY) || '{}');
-    const out = { ...SHOW_DEFAULT };
-    for (const k of Object.keys(SHOW_DEFAULT)) if (typeof raw?.[k] === 'boolean') out[k] = raw[k];
-    return out;
-  } catch { return { ...SHOW_DEFAULT }; }
-}
-export function saveShow(show, storage) {
-  try { (storage ?? window.localStorage).setItem(SHOW_KEY, JSON.stringify(show)); } catch { /* preference only */ }
-}
 
 /**
  * The lines that reach the canvas. T-1510: "MIA levels" (show.ideas) switches MIA's lines, the idea levels and your leg's
@@ -80,7 +66,8 @@ export function sessionDividers(closed, dateOf, show = SHOW_DEFAULT, timeframe =
 // and a long title on the canvas. Now only idea / my-trade lines and the AXIS_LABELS levels nearest the last price get an
 // axis label, and only idea / my-trade lines carry a title; the Levels list names the rest.
 export const AXIS_LABELS = 3;
-const PERSONAL = new Set(['mine', 'idea']);
+// T-2320: the option chain's OI lines (group 'oi') are few and named, so they keep their title and axis label too
+const PERSONAL = new Set(['mine', 'idea', 'oi']);
 export function priceLineOptions(l, show = SHOW_DEFAULT, labelled = true) {
   return { price: l.price, color: l.color, lineWidth: l.lineWidth, lineStyle: l.lineStyle, axisLabelVisible: labelled,
     title: show.labels && PERSONAL.has(l.group) ? l.title : '' };

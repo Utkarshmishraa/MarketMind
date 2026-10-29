@@ -109,15 +109,16 @@ test('indices stay above the Desk list; an option idea shows both charts inline'
   await page.goto('/chart');
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
 
-  const indices = page.locator('[data-rail="indices"]');
-  await expect.poll(() => indices.evaluate(el => (el as HTMLDetailsElement).open)).toBe(true);
+  const indices = page.locator('[data-rail="indices"]');   // T-2340: the index buttons of the pick bar above the charts
+  await expect(indices).toBeVisible();
   for (const [label, heading] of [['NIFTY 50', 'NIFTY 50'], ['Bank NIFTY', 'Bank NIFTY'], ['Fin NIFTY', 'Fin NIFTY'], ['Midcap NIFTY', 'Midcap NIFTY']]) {
     await indices.getByRole('button', {name: label, exact: true}).click();
-    await expect(page.getByRole('heading', {name: heading, exact: true})).toBeVisible();
+    await expect(indices.getByRole('button', {name: label, exact: true})).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('paired-chart-title').first()).toHaveText(new RegExp(`^${heading} `));
   }
   expect(await indices.evaluate(el => Boolean(el.compareDocumentPosition(document.querySelector('[data-rail="desk-active"]')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBeTruthy();
 
-  const overlays = page.getByTestId('live-chart-quick');   // T-1510: MIA levels and Your levels are toolbar switches
+  const overlays = page.getByTestId('live-chart-toggles');   // T-1510 / T-2340: MIA levels and Your levels are toolbar switches
 
   const tradesToggle = overlays.getByRole('button', {name: 'Your levels', exact: true});
   const ideasToggle = overlays.getByRole('button', {name: 'MIA levels', exact: true});
@@ -192,17 +193,17 @@ test('the chart toolbar does not move when the data arrives', async ({page}) => 
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
   await page.goto('/chart', {waitUntil: 'commit'});
-  const summary = page.getByTestId('live-chart-more-menu').getByRole('button', {name: 'More chart settings'});
+  // T-2340: the last switch of the toolbar (every switch is drawn from the first paint)
+  const summary = page.getByTestId('live-chart-toggles').getByRole('button', {name: 'Sessions', exact: true});
   await summary.waitFor();
-  const first = await boxOf(summary, 'More chart settings while loading');
+  const first = await boxOf(summary, 'Sessions switch while loading');
   await expect(page.getByTestId('live-chart-last-price')).not.toHaveAttribute('data-age', 'loading');
-  await expect(page.getByTestId('live-chart-quick')).toBeVisible();
   // a 1 px row-height settle is allowed (cannot move a click off the control); the 287 px jump is not
-  expectSamePlace(first, await boxOf(summary, 'More chart settings loaded'), 'the toolbar holds still', 2);
+  expectSamePlace(first, await boxOf(summary, 'Sessions switch loaded'), 'the toolbar holds still', 2);
 });
 
-// T-1147 (owner 20 Oct: scrolling back "fills up with session ... button to turn it off"): a Sessions switch in Show.
-test('T-1147 the More menu has a Sessions switch that is remembered', async ({page}) => {
+// T-1147 (owner 20 Oct: scrolling back "fills up with session ... button to turn it off"): a Sessions switch (T-2340: on the toolbar).
+test('T-1147 the toolbar has a Sessions switch that is remembered', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
@@ -210,16 +211,14 @@ test('T-1147 the More menu has a Sessions switch that is remembered', async ({pa
   // T-1403: a click on the server-drawn menu before React hydrates does nothing (root cause of this test failing on the
   // one-layout shell, whose header renders first): wait until the app shell has hydrated
   await expect(page.locator('[data-shell="app"]:not([data-local="unknown"])')).toBeAttached({timeout: 30_000});
-  const show = page.getByTestId('live-chart-more-menu');
-  await show.getByRole('button', {name: 'More chart settings'}).click();
+  const show = page.getByTestId('live-chart-toggles');
   const sessions = show.getByRole('button', {name: 'Sessions', exact: true});
   await expect(sessions).toHaveAttribute('aria-pressed', 'true');
   await sessions.click();
   await expect(sessions).toHaveAttribute('aria-pressed', 'false');
 
   await page.reload();
-  await page.getByTestId('live-chart-more-menu').getByRole('button', {name: 'More chart settings'}).click();
-  await expect(page.getByTestId('live-chart-more-menu').getByRole('button', {name: 'Sessions', exact: true})).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('live-chart-toggles').getByRole('button', {name: 'Sessions', exact: true})).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('clicking a level focuses the chart price scale on that level', async ({page}) => {
@@ -286,7 +285,7 @@ for (const [width, height] of [[1536, 730], [1673, 908], [1280, 720], [1920, 108
     await mockBackends(page);
     await page.goto('/chart');
     await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
-    await expect(page.getByTestId('live-chart-toolbar').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 30_000});
+    await expect(page.getByTestId('live-chart-frame').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 30_000});
     await expect(page.getByTestId('live-chart-legend')).toContainText('closed', {timeout: 30_000});
     await page.addStyleTag({content: 'nextjs-portal { display: none !important; }'});   // dev-only error overlay
     await page.mouse.move(0, 0);
@@ -377,9 +376,9 @@ for (const [width, height] of [[1720, 800], [1366, 768], [1280, 720]] as const) 
     // loaded chart, as the visual test does, so the panel layout is final before any note is opened.
     await expect(page.getByTestId('live-chart-legend')).toContainText('closed', {timeout: 30_000});
     let total = 0;
-    for (const where of ['aside', 'more']) {
-      if (where !== 'aside') await page.getByTestId(`live-chart-${where}-menu`).getByRole('button', {name: 'More chart settings'}).click();
-      const context = where === 'aside' ? page.locator('aside[data-side="context"]') : page.getByTestId(`live-chart-${where}-menu`).locator('[data-popover-panel]');
+    // T-2340: the More menu is gone; its indicator notes are Learn notes in the side panel now
+    for (const where of ['aside']) {
+      const context = page.locator(`${where}[data-side="context"]`);
       const buttons = context.getByRole('button', {name: /^why\? /});
       const count = await buttons.count();
       total += count;

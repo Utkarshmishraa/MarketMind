@@ -31,9 +31,7 @@ for (const theme of ['dark', 'light'] as const) {
     expect(await page.evaluate(() => document.documentElement.dataset.theme || 'dark')).toBe(theme);
     expect(await swatch(page, /^Focus chart on PDH /), 'PDH: the one market-level grey').toBe(TOKENS[theme].lineStrong);
     expect(await swatch(page, /^Focus chart on PDL /), 'PDL: the same grey, told apart by its name').toBe(TOKENS[theme].lineStrong);
-    const more = page.getByTestId('live-chart-more-menu');
-    await more.getByRole('button', {name: 'More chart settings'}).click();
-    const ema9 = more.locator('button[data-ind="ema9"] i');
+    const ema9 = page.getByTestId('live-chart-toggles').locator('button[data-ind="ema9"] i');   // T-2340: a toolbar switch
     await expect(ema9).toBeVisible();
     expect(await ema9.evaluate(el => getComputedStyle(el).borderTopColor), 'EMA 9: muted').toBe(TOKENS[theme].muted);
   });

@@ -86,7 +86,7 @@ function useLiveBar({identity, timeframe, staleSeconds, historyRef}) {
 
 const ORDER = {underlying: 0, contract: 1, single: 0};
 
-function PaneFrame({role, identity, word, title, timeframe, range, closed, lines, live, liveOhlc, bars, overlays, meta, children, compact}) {
+function PaneFrame({role, identity, word, under, title, timeframe, range, closed, lines, live, liveOhlc, bars, overlays, meta, children, compact}) {
   return (
     <section className={styles.pane} style={{order: ORDER[role]}} aria-label={role === 'underlying' ? 'Underlying chart' : role === 'single' ? 'Price chart' : 'Contract chart'}
       data-testid={`paired-chart-${role}`} data-pane={role} data-symbol={identity?.symbol} data-timeframe={timeframe} data-range={range}
@@ -94,7 +94,10 @@ function PaneFrame({role, identity, word, title, timeframe, range, closed, lines
       data-bars={bars.length} data-last-bar={bars.at(-1)?.time ?? undefined} data-levels={lines.length} data-level-keys={levelKeys(lines)} data-overlays={overlays}
       data-live-candle={live || undefined} data-live-ohlc={liveOhlc} data-compact={compact ? 'true' : undefined}>
       {/* the unit of the price axis is named (dataviz review 23 Oct: premium in ₹, an index in points, a stock in ₹) */}
-      {role !== 'single' || title ? <h2 className={styles.head}>{title || identity?.label}{word ? <span className={styles.word}> · {word}</span> : null}
+      {/* T-2340 (owner 29 Oct: "options name is getting hidden on top"): the pane's title names its contract and, on the
+          contract pane, its underlying; it wraps and is never cut (PairedChart.module.css .head) */}
+      {role !== 'single' || title ? <h2 className={styles.head} data-testid="paired-chart-title">{title || identity?.label}{word ? <span className={styles.word}> · {word}</span> : null}
+        {under ? <span className={styles.word} data-testid="paired-chart-under"> · on {under}</span> : null}
         <span className={styles.word} data-testid="paired-chart-unit"> · {identity?.index ? 'index points' : '₹'}</span></h2> : null}
       {meta}
       {children}
@@ -103,7 +106,7 @@ function PaneFrame({role, identity, word, title, timeframe, range, closed, lines
 }
 
 /** A pane that reads its own candles (the other pane of the Charts page, either pane of the quick view). */
-function LoadedPane({role, identity, word, title, range, timeframe, historyStart, staleSeconds, times, nowMs, marketClosed, own,
+function LoadedPane({role, identity, word, under, title, range, timeframe, historyStart, staleSeconds, times, nowMs, marketClosed, own,
   indOn, groupsOn, show, timeSync, align, onTimes, paneHeight, compact}) {
   const hist = usePaneHistory({identity, range, timeframe, historyStart, enabled: true});
   const nowSec = Math.floor((nowMs ?? Date.now()) / 1000);
@@ -136,7 +139,7 @@ function LoadedPane({role, identity, word, title, range, timeframe, historyStart
     </p>
   );
   return (
-    <PaneFrame role={role} identity={identity} word={word} title={title} timeframe={timeframe} range={range} closed={closed} lines={drawn.lines}
+    <PaneFrame role={role} identity={identity} word={word} under={under} title={title} timeframe={timeframe} range={range} closed={closed} lines={drawn.lines}
       live={live.candle?.time} liveOhlc={liveOhlcText(drawnLive)} bars={withWhitespace(closed, align)} overlays={drawn.overlays.length} meta={meta} compact={compact}>
       {shown.length ? <CandlesChart candles={shown} contractKey={`paired:${role}:${identity.symbol}|${identity.exchange || ''}|${range}|${timeframe}`}
         height={paneHeight === 'fill' ? '100%' : paneHeight} volume={!compact} label={`${identity.label} candles`} overlays={drawn.overlays} lines={drawn.lines} timeSync={timeSync} />
@@ -146,14 +149,14 @@ function LoadedPane({role, identity, word, title, range, timeframe, historyStart
 }
 
 /** A pane whose candles the caller reads (the quick view's contract): drawn with the shared bar times and lines. */
-function GivenPane({role, identity, word, title, range, timeframe, spec, timeSync, align, onTimes, paneHeight, compact}) {
+function GivenPane({role, identity, word, under, title, range, timeframe, spec, timeSync, align, onTimes, paneHeight, compact}) {
   const closed = spec.closed || [];
   const sig = timesSignature(closed.map(c => c.time));
   useEffect(() => { onTimes(role, closed.map(c => c.time)); }, [sig, role]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = useMemo(() => withWhitespace(spec.candles || closed, align), [spec.candles, closed, align]);
   const lines = spec.lines || [];
   return (
-    <PaneFrame role={role} identity={identity} word={word} title={title} timeframe={timeframe} range={range} closed={closed} lines={lines}
+    <PaneFrame role={role} identity={identity} word={word} under={under} title={title} timeframe={timeframe} range={range} closed={closed} lines={lines}
       live={spec.liveTime} bars={withWhitespace(closed, align)} overlays={(spec.overlays || []).length} meta={spec.meta} compact={compact}>
       {shown.length ? <CandlesChart candles={shown} contractKey={`paired:${role}:${spec.key || identity.symbol}|${range}|${timeframe}`} height={paneHeight === 'fill' ? '100%' : paneHeight}
         volume={!compact} label={spec.label || `${identity.label} candles`} lines={lines} overlays={spec.overlays || null} timeSync={timeSync} />
@@ -198,6 +201,7 @@ export default function PairedChart({pair, range = '1D', timeframe = '5minute', 
   useEffect(() => { if (!timeSync) ownSync.reset(); }, [range, timeframe, pair?.underlying?.symbol, pair?.contract?.symbol, timeSync, ownSync]);
 
   const identityOf = r => (r === 'single' ? pair?.single : pair?.[r]);
+  const underOf = r => (r === 'contract' ? pair?.underlying?.label || pair?.underlying?.symbol || null : null);
   const wordOf = r => words[r] ?? (r === 'underlying' ? ROLE_WORD.underlying : r === 'contract' ? ROLE_WORD[pair?.contract?.kind] || 'contract' : '');
   return (
     <div className={styles.root} data-testid={testId} data-mode={mode} data-timeframe={timeframe} data-range={range}
@@ -211,16 +215,16 @@ export default function PairedChart({pair, range = '1D', timeframe = '5minute', 
         if (spec?.node) {
           const closed = spec.closed || [];
           return (
-            <PaneFrame key="main" role={r} identity={identity} word={wordOf(r)} title={spec.title} timeframe={timeframe} range={range} closed={closed}
+            <PaneFrame key="main" role={r} identity={identity} word={wordOf(r)} under={underOf(r)} title={spec.title} timeframe={timeframe} range={range} closed={closed}
               lines={spec.lines || []} live={spec.liveTime} bars={withWhitespace(closed, align)}
               overlays={spec.overlays} meta={spec.meta} compact={compact}>
               {spec.node}
             </PaneFrame>
           );
         }
-        if (spec) return <GivenPane key={r} role={r} identity={identity} word={wordOf(r)} title={spec.title} range={range} timeframe={timeframe}
+        if (spec) return <GivenPane key={r} role={r} identity={identity} word={wordOf(r)} under={underOf(r)} title={spec.title} range={range} timeframe={timeframe}
           spec={spec} timeSync={sync} align={align} onTimes={onTimes} paneHeight={paneHeight} compact={compact} />;
-        return <LoadedPane key={`${r}:${identity.symbol}`} role={r} identity={identity} word={wordOf(r)} range={range} timeframe={timeframe}
+        return <LoadedPane key={`${r}:${identity.symbol}`} role={r} identity={identity} word={wordOf(r)} under={underOf(r)} range={range} timeframe={timeframe}
           historyStart={historyStart} staleSeconds={staleSeconds} times={times} nowMs={nowMs} marketClosed={marketClosed} own={levels[r] || []}
           indOn={indOn} groupsOn={groupsOn} show={show} timeSync={sync} align={align} onTimes={onTimes} paneHeight={paneHeight} compact={compact} />;
       })}

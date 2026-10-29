@@ -736,15 +736,17 @@
     },
     {
      "id": "CHART-05",
-     "sel": "data-testid=live-chart-quick"
+     "sel": "data-testid=live-chart-toggles"
     },
     {
      "id": "CHART-06",
-     "sel": "data-testid=live-chart-more-menu"
+     "sel": "data-testid=live-chart-more-menu",
+     "absent": true,
+     "retired": "T-2340 (owner 29 Oct 2026): the More menu is gone; every line, pane and level is its own switch in the toolbar (CHART-05)"
     },
     {
      "id": "CHART-07",
-     "sel": "[data-quick=\"ideas\"]"
+     "sel": "[data-toggle=\"show:ideas\"]"
     },
     {
      "id": "CHART-08",

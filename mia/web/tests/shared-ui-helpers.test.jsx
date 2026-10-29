@@ -4,7 +4,6 @@ import WarningTooltip from '../components/ui/WarningTooltip';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {getJson} from '../lib/get-json';
 import {createLineSeriesAdder} from '../lib/chart-line-series';
-import {loadMergedPreference} from '../lib/load-merged-preference';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -56,16 +55,12 @@ describe('shared page helpers', () => {
     expect(fetch).toHaveBeenCalledWith('/fixture', expect.objectContaining({signal: expect.any(AbortSignal)}));
   });
 
-  it('shares chart line defaults and safely merges local chart preferences', () => {
+  it('shares chart line defaults', () => {
     const chart = {addSeries: vi.fn((type, options, pane) => ({type, options, pane}))};
     const addLine = createLineSeriesAdder(chart, 'LineSeries');
     expect(addLine('#abc', 2, 3, {lineStyle: 2})).toEqual({
       type: 'LineSeries', options: {color: '#abc', lineWidth: 2, priceLineVisible: false,
         lastValueVisible: false, crosshairMarkerVisible: false, lineStyle: 2}, pane: 3,
     });
-    expect(loadMergedPreference('chart', {range: '1D', overlays: []}, {
-      getItem: () => '{"range":"1W"}',
-    })).toEqual({range: '1W', overlays: []});
-    expect(loadMergedPreference('chart', {range: '1D'}, {getItem: () => '{bad'})).toEqual({range: '1D'});
   });
 });
