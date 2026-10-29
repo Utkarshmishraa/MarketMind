@@ -107,3 +107,19 @@ def test_held_rows_stay_bounded(tmp_path, monkeypatch):
     store.chain_rows("NIFTY", days=["2026-10-27"], expiry="2026-11-04")
     store.chain_rows("NIFTY", days=["2026-10-27"], expiry="2026-11-04", strikes=(24950.0, 25050.0))   # 18 rows: held
     assert store._day_rows <= 60 and len(store._day_reads) == 1
+
+
+def test_oi_timeline_is_summed_once_per_recorded_minute(tmp_path, traced):
+    """T-2187 (OI analytics p95 2.0 s): every read summed the day's chain rows again; old code fails the count."""
+    path = tmp_path / "s.db"
+    store = SnapshotStore(path)
+    _seed(store)
+    first = store.timeline("NIFTY", "2026-10-29")
+    traced.clear()
+    assert store.timeline("NIFTY", "2026-10-29") == first
+    assert not [sql for sql, _ in traced if "FROM chain_snapshots s LEFT JOIN chain_rows" in sql], \
+        "old: the day's rows were summed again on every read"
+    store.save_chain(datetime.fromisoformat("2026-10-29T09:55:00+05:30"), _chain("2026-11-04", 41))
+    after = store.timeline("NIFTY", "2026-10-29")
+    assert len(after) == len(first) + 1 and after == SnapshotStore(path).timeline("NIFTY", "2026-10-29", None)
+    assert store.timeline("NIFTY", "2026-10-29", "2026-11-04") == after

@@ -312,27 +312,35 @@ class SnapshotStore:
         The recorder stores the two nearest expiries every minute (T-599). Before 23 Oct this read every snapshot of the
         day, so each minute had a front-expiry and a next-expiry point: the Options OI timeline zigzagged between the two
         totals (drawn as a flat block with spikes). `expiry` is the chain the page shows; without it the day's front
-        (earliest recorded) expiry is used, like the other default analytics."""
-        lo, hi = day_range(day)
-        with self.connect() as conn:
-            if expiry is None:
+        (earliest recorded) expiry is used, like the other default analytics. T-2187 (live 29 Oct: OI analytics p95
+        2.0 s in session): every OI-analytics read summed the day's chain rows again (by the close ~30 000 rows per
+        read, several reads a minute per open page); the answer is now held while the day is unchanged (_day_read:
+        read again after each recorded minute). The returned list is shared: callers never change it."""
+        symbol = symbol.upper()
+
+        def read(conn, day):
+            lo, hi = day_range(day)
+            chosen = expiry
+            if chosen is None:
                 row = conn.execute("SELECT MIN(expiry) FROM chain_snapshots WHERE symbol = ? AND captured_at >= ?"
-                                   " AND captured_at < ?", (symbol.upper(), lo, hi)).fetchone()
-                expiry = row[0] if row else None
-            if expiry is None:
-                return []
+                                   " AND captured_at < ?", (symbol, lo, hi)).fetchone()
+                chosen = row[0] if row else None
+            if chosen is None:
+                return [], 0
             rows = conn.execute(
                 "SELECT s.captured_at, s.spot, s.total_ce_oi, s.total_pe_oi, s.pcr, "
                 "SUM(CASE WHEN r.side='CE' THEN r.oi_change END), SUM(CASE WHEN r.side='PE' THEN r.oi_change END) "
                 "FROM chain_snapshots s LEFT JOIN chain_rows r ON r.snapshot_id = s.id "
                 "WHERE s.symbol = ? AND s.captured_at >= ? AND s.captured_at < ? AND s.expiry = ? GROUP BY s.id"
-                " ORDER BY s.captured_at", (symbol.upper(), lo, hi, str(expiry))).fetchall()
-        out = []
-        for at, spot, ce, pe, pcr, ce_chg, pe_chg in rows:
-            out.append({"time": at[11:16], "timestamp": at, "expiry": str(expiry), "spot": spot, "ce_oi": ce, "pe_oi": pe,
-                        "ce_oi_chg": ce_chg, "pe_oi_chg": pe_chg,
-                        "diff_oi": (ce - pe) if ce is not None and pe is not None else None, "pcr": pcr})
-        return out
+                " ORDER BY s.captured_at", (symbol, lo, hi, str(chosen))).fetchall()
+            out = []
+            for at, spot, ce, pe, pcr, ce_chg, pe_chg in rows:
+                out.append({"time": at[11:16], "timestamp": at, "expiry": str(chosen), "spot": spot, "ce_oi": ce,
+                            "pe_oi": pe, "ce_oi_chg": ce_chg, "pe_oi_chg": pe_chg,
+                            "diff_oi": (ce - pe) if ce is not None and pe is not None else None, "pcr": pcr})
+            return out, len(out)
+        with self.connect() as conn:
+            return self._day_read(conn, ("timeline", symbol, day, expiry), symbol, day, read)
 
     # ── read paths for the computed analytics (insight_data.signals) ─────────────────────────────────────────
     def recorded_days(self, symbol: str, limit: int = 5) -> list[str]:
