@@ -13,7 +13,6 @@ import threading
 from dataclasses import replace
 from pathlib import Path
 
-import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -22,8 +21,6 @@ from orchestrator.api import create_app
 from orchestrator.ideas import router as ideas_router
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.inbox import Inbox
-from orchestrator.market_client import MarketClient
-from orchestrator.storage import Repository
 from orchestrator.tests import test_t927_ideas_desk_list as t927
 from orchestrator.tests.test_runtime import make_settings
 from orchestrator.tests.test_t566_inbox_diet import seed
@@ -91,10 +88,8 @@ def warm_on(monkeypatch):
 
 
 def _app(db: Path):
-    settings = replace(make_settings(db, insight=False), trade_tracker_url=None)
-    market = MarketClient(settings, httpx.AsyncClient(
-        transport=httpx.MockTransport(lambda r: httpx.Response(404, json={}))))
-    return create_app(settings, Repository(settings.database_path), market=market)
+    # the market-data service is a closed local port (insight=False): every market read fails at once, no network
+    return create_app(replace(make_settings(db, insight=False), trade_tracker_url=None))
 
 
 def _wait_warm(c: TestClient) -> None:
