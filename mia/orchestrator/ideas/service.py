@@ -1377,6 +1377,15 @@ class IdeasService:
             cache=self.cache.stats(),
             bar_source=self.engine_bars.report() if self.engine_bars is not None else None,   # T-1176
             option_bars_source=self.option_bars, stream_leases=dict(self.stream_leases.counters))   # T-1552
+        view = self.state["timeliness"]
+        # T-2007: one line per fast pass with its stage timings, so a late first sight is explained from the log after
+        # a restart (the in-memory timeliness block resets; the slow pass already logs idea_slow_pass)
+        _log.info("idea_fast_pass seconds=%.1f armed=%d armed_seconds=%s screen=%s screen_skipped=%s"
+                  " screen_oldest_wait_s=%s checked=%s skipped=%s history_calls=%d no_liquid_strike=%s",
+                  view["last_fast_pass_seconds"], view.get("fast_armed", 0), view.get("armed_lane_seconds"),
+                  view.get("fast_screen"), view.get("fast_screen_skipped"), view.get("screen_oldest_wait_s"),
+                  view.get("fast_checked"), view.get("fast_skipped"), view["fast_history_calls"],
+                  view.get("no_liquid_strike"))
         return created
 
     async def _renew_stream_leases(self, today: date, params: dict) -> None:
@@ -1755,6 +1764,10 @@ class IdeasService:
                                                    watch_open=cutoff is None or now < cutoff, index_symbols=index_syms,
                                                    stop_first=stop_first)
         head = sum(1 for symbol, _, root in lane_armed if symbol in stop_first or root in stop_first)
+        # T-2007: a symbol's first sight (WATCHLIST / immediate entry) waits for the screen lane to reach it; this is
+        # how long its least recently checked symbol has waited at the start of this pass (29 Oct: up to 10 min)
+        mono = clk.monotonic()
+        screen_waits = [mono - self._staged_seen.get(symbol, self._started_at) for symbol, _, _ in lane_screen]
         began = clk.monotonic()
         deadline = began + self.tuning.fast_budget_s
         counts = {"processed": 0, "skipped": 0}
@@ -1856,11 +1869,16 @@ class IdeasService:
         if live:   # the screen lane yields to the next minute's armed lane
             screen_deadline = min(deadline, clk.monotonic()
                                   + seconds_to_next_pass(clock(), 1, self.tuning.bar_settle_s))
+        armed_skipped = counts["skipped"]
         screen_ideas = await run_lane(lane_screen, False, screen_deadline, True)
+        refused = (self.state.get("strike_liquidity") or {}).get("refused") or {}
         self.state.setdefault("timeliness", {}).update(
             fast_universe=len(targets), fast_checked=counts["processed"], fast_skipped=counts["skipped"],
             fast_hot=len(lane_armed) + len(lane_screen), fast_screened=screened, fast_armed=len(lane_armed),
-            armed_lane_seconds=round(armed_seconds, 1))
+            armed_lane_seconds=round(armed_seconds, 1), fast_screen=len(lane_screen),
+            fast_screen_skipped=counts["skipped"] - armed_skipped,
+            screen_oldest_wait_s=round(max(screen_waits), 1) if screen_waits else None,
+            no_liquid_strike=sum(1 for v in refused.values() if v.get("session") == today.isoformat()))
         return [] if commit is not None else armed_ideas + screen_ideas
 
     def _card_failed(self, symbol: str, stage: str, exc: BaseException, today: date) -> None:

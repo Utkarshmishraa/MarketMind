@@ -242,3 +242,26 @@ def test_a_partial_pass_cannot_hand_out_a_notification_slot_twice(tmp_path, monk
     assert stored["a1"]["silent_events"] == [] and len(stored["b1"]["silent_events"]) == 1
     with service.store.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM notification_inbox WHERE category='OPTION_IDEA'").fetchone()[0] == 1
+
+
+def test_t2007_each_fast_pass_logs_its_stage_timings_and_the_screen_lane_wait(tmp_path, monkeypatch, caplog):
+    """T-2007 (29 Oct): every late staged entry was a FIRST sight (screen lane), never an armed one, and the
+    in-memory timeliness block was gone after the restart. Each fast pass now logs one line with the armed / screen
+    lane sizes, the screen lane's longest wait and the no-liquid-strike count. The old code logged nothing."""
+    import logging
+    service, kite, names = build_service(tmp_path, symbols=30, watch=5, scale=100.0, monkeypatch=monkeypatch)
+    kite.breakout = {1}
+    kite.prices = {"S000": 101.5, **{n: 100.6 for n in names[10:20]}}     # S000 beyond; ten near the level
+    tuned(service)
+    with caplog.at_level(logging.INFO, logger="orchestrator.ideas.service"):
+        asyncio.run(service.fast_pass(at_ist(SESSION, "11:00").astimezone(UTC)))
+        # the screen symbols were last checked two minutes ago (a lane that did not reach them for two passes)
+        service._staged_seen = {symbol: seen - 120.0 for symbol, seen in service._staged_seen.items()}
+        asyncio.run(service.fast_pass(at_ist(SESSION, "11:01").astimezone(UTC)))
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("idea_fast_pass ")]
+    assert len(lines) == 2, lines
+    view = service.state["timeliness"]
+    assert view["fast_screen"] == 10 and f"screen_skipped={view['fast_screen_skipped']} " in lines[-1]
+    assert view["screen_oldest_wait_s"] >= 120.0
+    assert f"screen={view['fast_screen']} " in lines[-1] and "screen_oldest_wait_s=" in lines[-1]
+    assert f"armed={view['fast_armed']} " in lines[-1] and "no_liquid_strike=" in lines[-1]
