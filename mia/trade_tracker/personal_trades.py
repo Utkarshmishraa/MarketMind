@@ -219,6 +219,15 @@ def quiet_since(now: datetime, cfg: PersonalConfig) -> datetime | None:
     return market_schedule.quiet_since(now, sched) if sched is not None else None
 
 
+def session_day(at: datetime, cfg: PersonalConfig) -> str:
+    """T-2158: the trading session (ISO date) an instant belongs to, market_schedule.session_of on the Tracker's
+    calendar: a fill at 10:54 IST is that day's, a read at 00:20 / 06:30 IST is the previous session's. An unverified
+    day (session_of None) keeps the IST calendar date, the date Kite files the order book under (no session is guessed)."""
+    sched = tracker_schedule(cfg)
+    found = market_schedule.session_of(at, sched) if sched is not None else None
+    return (found or at.astimezone(IST).date()).isoformat()
+
+
 def _closed_words(session: str) -> str:
     """T-2113: "Closed · 28 Oct", the one off-market label of a session's day net."""
     return f"Closed · {date.fromisoformat(session).strftime('%d %b').lstrip('0')}"
@@ -707,13 +716,35 @@ class PersonalTracker(LivePriceMixin):
         fills = [fills_basis.parse_fill(r) for r in body["items"]]
         return None if any(f is None for f in fills) else fills
 
-    def _legs(self, body: dict, fills: list[dict] | None, now: datetime) -> dict[str, list[dict]] | None:
-        """Legs per contract for today. A contract whose fills do not add up to Kite's net quantity is left out
-        (its figures fall back to Kite's and the leg figures are unknown)."""
+    def _read_day(self, fills: list[dict] | None, net: dict, stored: dict[str, dict], now: datetime) -> str:
+        """T-2158: the broker day a positions + fills read describes (the session of its fills, legs and records).
+
+        Kite Connect serves the account as one day's book: GET /trades is "all executed trades for the day", the order
+        book "only lives for a day in the system", positions `day` is "a snapshot of the buying and selling activity
+        for that particular day" and `overnight_quantity` the "quantity held previously and carried forward over
+        night" (https://kite.trade/docs/connect/v3/orders/ and https://kite.trade/docs/connect/v3/portfolio/,
+        retrieved 2026-10-29). The docs give NO time at which the day's book resets, so no clock is assumed: between a
+        session's close and the reset Kite still serves that session's fills (live 29 Oct 02:56 IST). The day is
+        therefore read from the data: the session (market_schedule) of the newest fill; with no fills, the session
+        ``now`` belongs to (00:20 / 06:30 IST -> the previous session), moved to the next session once Kite shows an
+        open leg of that session as carried overnight (its book was reset). Never the calendar date (the old filter
+        dropped every fill after midnight IST, so each open leg's P&L was unknown until the next session)."""
+        if fills:
+            return max(session_day(_parse(f["at"]), self.cfg) for f in fills)
+        day = session_day(now, self.cfg)
+        rolled = any(self._session_day(pos) == day and not pos.get("carried") and not pos.get("carried_into")
+                     and (net.get(key) or {}).get("overnight_quantity") for key, pos in stored.items())
+        if not rolled:
+            return day
+        sched = tracker_schedule(self.cfg)
+        return market_schedule.next_session(date.fromisoformat(day), schedule=sched).isoformat() if sched else day
+
+    def _legs(self, body: dict, fills: list[dict] | None, now: datetime, day: str) -> dict[str, list[dict]] | None:
+        """Legs per contract of the broker ``day`` (``_read_day``). A contract whose fills do not add up to Kite's net
+        quantity is left out (its figures fall back to Kite's and the leg figures are unknown)."""
         if fills is None:
             return None
-        today = now.astimezone(IST).date().isoformat()
-        fills = [f for f in fills if _parse(f["at"]).astimezone(IST).date().isoformat() == today]
+        fills = [f for f in fills if session_day(_parse(f["at"]), self.cfg) == day]
         net = {position_key(r): r for r in body["net"]}
         by_key: dict[str, list[dict]] = {}
         for fill in fills:
@@ -807,6 +838,8 @@ class PersonalTracker(LivePriceMixin):
             if row is None or (row.get("quantity") or 0) != held:
                 del legs[key]   # fills and Kite disagree: no fills-based figures for this contract
                 continue
+            for leg in legs[key]:
+                leg["session"] = day   # T-2158: the broker day of the leg's fills (its carry day, never the clock's)
             carry = carries.get(key)
             if carry and legs[key] and legs[key][0]["carried"]:
                 legs[key][0].update(carry_quantity=abs(int(carry["quantity"])), carry_price=carry["price"],
@@ -821,7 +854,7 @@ class PersonalTracker(LivePriceMixin):
         nothing is set (a leg opened today has today = since entry)."""
         if not leg or not leg.get("carried"):
             return
-        today = now.astimezone(IST).date().isoformat()
+        today = leg.get("session") or now.astimezone(IST).date().isoformat()
         old = pos.get("carry_day") or {}
         close = _num(leg.get("carry_prev_close"))
         if old.get("day") == today and _num(old.get("prev_close")) is not None:
@@ -1060,12 +1093,12 @@ class PersonalTracker(LivePriceMixin):
     async def _apply(self, client: httpx.AsyncClient, body: dict, now: datetime, price_alerts: bool = True,
                      fills: list[dict] | None = None, quote_at: datetime | None = None) -> dict:
         opened = closed = 0
-        today = now.astimezone(IST).date().isoformat()
         current = {position_key(r): r for r in body["open"] if r.get("quantity")}
         net = {position_key(r): r for r in body["net"]}
-        legs = self._legs(body, fills, now)
         with self.repo.connect() as conn:
             stored = self._open_rows(conn)
+        today = self._read_day(fills, net, stored, now)   # T-2158: the broker day of this read, never the calendar's
+        legs = self._legs(body, fills, now, today)
         self._mark_carried_in(stored, net, now, today)
         for key in [k for k in self._missing if k in current or k not in stored]:
             del self._missing[key]

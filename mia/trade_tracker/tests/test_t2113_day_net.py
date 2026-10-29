@@ -123,7 +123,7 @@ def test_live_29_oct_a_night_read_never_wipes_the_closed_sessions_day_net(setup)
     rows = tracker.positions(night + timedelta(minutes=24), "open")
     net = rows["day"]["day_net"]
     by = {i["tradingsymbol"]: i for i in rows["items"]}
-    assert by[A]["unrealised"] is None and by[C]["unrealised"] is None   # the night read's legs (ticketed separately)
+    assert by[A]["unrealised"] is not None and by[C]["unrealised"] is not None   # T-2158: the 28th's fills kept
     assert (net["date"], net["value"], net["state"]) == ("2026-10-28", -13393.64, "MARKET_CLOSED")
     assert net["label"] == "Closed · 28 Oct" and net["as_of"] is not None and net["kept"] is True
     # a read on the 29th never overwrote the 28th's kept figure
