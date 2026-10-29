@@ -170,6 +170,20 @@ export function cardState(q, { session, now, staleAfter }) {
   return dataState({ data: q?.data, error: q?.error, loading: q?.loading, session, now, staleAfter: staleAfter ?? null });
 }
 
+/**
+ * T-2233 (live 29 Oct: "NIFTY today" read "TIME UNKNOWN · source time not reported"): the index feed carries its source
+ * time per index row (`timestamp`) and in the Orchestrator's `orchestrator.observed_at`, never at the top level where the
+ * shared data state looks (snapshot_last / timestamp). Lift the shown index's own row time (else the observation time)
+ * to the top so the card states its age; a payload that already has a top-level stamp is left as it is.
+ */
+export function indicesWithSourceTime(query, symbol) {
+  const d = query?.data;
+  if (!d || typeof d !== 'object' || d.snapshot_last || d.timestamp) return query;
+  const row = (d.indices || []).find(r => r?.symbol === symbol);
+  const stamp = row?.timestamp || d.orchestrator?.observed_at || null;
+  return stamp ? { ...query, data: { ...d, timestamp: stamp } } : query;
+}
+
 /** The age beside a state pill: "30 s", or a clear source-time note for an unstamped live payload. */
 export function ageText(st) {
   if (!st) return '';
