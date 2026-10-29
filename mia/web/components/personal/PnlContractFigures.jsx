@@ -2,7 +2,7 @@
 
 import {fmtRupees, isNum} from '@/lib/personal-trades';
 import {plainText} from './plain-basis';
-import {UNAVAILABLE_VALUE} from './model';
+import {UNAVAILABLE_VALUE} from '@/lib/missing-words';   // T-1697: not the whole Trades model (the Dashboard shows this card)
 import styles from './TradeParts.module.css';
 
 const FIGURES = {

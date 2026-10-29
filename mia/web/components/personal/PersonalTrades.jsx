@@ -104,8 +104,10 @@ const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'u
 export function riskFirst(rows, ctx) {
   // T-1474: the one urgency scale (lib/urgency.js): act (stop reached, time exit) before watch before info; within a
   // level the biggest loss first
-  const byMoney = [...rows].sort((a, b) => (Number(rowView(a, ctx).metricValue) || 0) - (Number(rowView(b, ctx).metricValue) || 0));
-  return byUrgency(byMoney, r => urgencyOf(rowView(r, ctx).chip.tier));
+  // T-1928: each row's view is built once here (the sort used to rebuild two of them on every comparison)
+  const views = new Map(rows.map(r => [r, rowView(r, ctx)]));
+  const byMoney = [...rows].sort((a, b) => (Number(views.get(a).metricValue) || 0) - (Number(views.get(b).metricValue) || 0));
+  return byUrgency(byMoney, r => urgencyOf(views.get(r).chip.tier));
 }
 
 /** One list row: 2 lines (name + money; state + tags), an open row adds its levels as a third line. */

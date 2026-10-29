@@ -3,6 +3,7 @@
 // and nothing here places, modifies or cancels an order. Unknown values render as "—", never 0.
 import { serverBaseUrl, trackerBaseUrl } from './backend-transport';
 import { kpiMoney } from './ui-core/money.js';
+import { formatDate, formatNumber } from './ui-core/intl-cache.js';
 
 export const PERSONAL_LABEL = 'Personal trade';
 export const LEVELS_LABEL = 'MIA rule levels — decision support, not advice';
@@ -11,7 +12,8 @@ export const DASH = '—';
 export const isNum = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
 const num = v => (isNum(v) ? Number(v) : null);
 
-const IN = (v, digits = 2) => Number(v).toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+// T-1928: kept formatters (lib/ui-core/intl-cache.js; the same text as toLocaleString)
+export const IN = (v, digits = 2) => formatNumber(v, 'en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const sign = v => (v > 0 ? '+' : v < 0 ? '−' : '');
 
 export function fmtPrice(v) { return isNum(v) ? IN(v) : DASH; }
@@ -24,20 +26,20 @@ export function fmtPct(v) { return isNum(v) ? `${sign(Number(v))}${IN(Math.abs(N
 // T-885 (T-882 client half): there is no personal account unit. "R" is only ever a trade's OWN risk at its entry stop;
 // a multiple of it is an "R-multiple", written as a bare signed number ("+0.06") beside that label.
 export function fmtRMultiple(v) { return isNum(v) ? `${sign(Number(v))}${IN(Math.abs(Number(v)))}` : DASH; }
-export function fmtInt(v) { return isNum(v) ? Number(v).toLocaleString('en-IN') : DASH; }
+export function fmtInt(v) { return isNum(v) ? formatNumber(v, 'en-IN') : DASH; }
 export function toneOf(v) { return !isNum(v) ? undefined : Number(v) > 0 ? 'up' : Number(v) < 0 ? 'down' : undefined; }
 
 const IST = { timeZone: 'Asia/Kolkata' };
 export function fmtTime(v) {
   if (!v) return DASH;
   const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? DASH : d.toLocaleTimeString('en-IN', { ...IST, hour: '2-digit', minute: '2-digit', hour12: false });
+  return Number.isNaN(d.getTime()) ? DASH : formatDate(d, 'en-IN', { ...IST, hour: '2-digit', minute: '2-digit', hour12: false });
 }
 export function fmtDateTime(v) {
   if (!v) return DASH;
   const d = new Date(v);
   if (Number.isNaN(d.getTime())) return DASH;
-  return `${d.toLocaleDateString('en-IN', { ...IST, day: '2-digit', month: 'short' })} ${fmtTime(v)}`;
+  return `${formatDate(d, 'en-IN', { ...IST, day: '2-digit', month: 'short' })} ${fmtTime(v)}`;
 }
 export function fmtHold(minutes) {
   if (!isNum(minutes)) return DASH;

@@ -6,7 +6,7 @@ import {DASH, displayNameOf, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum} from '@
 import {plainText} from './plain-basis';
 import stopForce from '@/lib/stop-in-force.js';   // T-2050: the one stop of an open leg
 import {entryStopOf, fmtTradeR, isOption, istHM, stopSourceWord, underlyingLine, UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE} from './model';
-import {isIndexSymbol} from '@/components/chart/model';
+import {isIndexSymbol} from '@/components/chart/quick-contract';   // T-1697: the light module, not the Charts model
 
 const n = v => (isNum(v) ? Number(v) : null);
 const abs = v => fmtRupees(Math.abs(Number(v)), {signed: false});

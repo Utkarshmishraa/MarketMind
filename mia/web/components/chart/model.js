@@ -11,8 +11,10 @@ import { eraFor, sessionTimes, hmText, dayLabel } from '@/components/dashboard/s
 import { chartColor } from '@/lib/chart-palette';
 import stopForce from '@/lib/stop-in-force.js';   // T-2050: the one stop of an open leg
 import { ownTradesFirst } from '@/lib/urgency';   // T-2196: My trades first, the one rule
+import { INDEX_SYMBOLS, isIndexSymbol } from './quick-contract';
 
-export const INDEX_SYMBOLS = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'];
+// T-1697: the index list lives in the light ./quick-contract.js (Trades reads it without this model)
+export {INDEX_SYMBOLS, isIndexSymbol};
 // The rail's indices (Fin NIFTY kept from today's page, review should-fix).
 export const INDICES = [
   { symbol: 'NIFTY', label: 'NIFTY 50' },
@@ -22,7 +24,6 @@ export const INDICES = [
 ];
 export const INTERVAL_SECONDS = { minute: 60, '5minute': 300, '15minute': 900, '60minute': 3600 };
 export const isIntraday = tf => tf in INTERVAL_SECONDS;
-export const isIndexSymbol = s => INDEX_SYMBOLS.includes(String(s || '').trim().toUpperCase().replace(/^NSE:/, ''));
 
 const num = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 export const fmtPrice = v => (num(v) === null ? '—' : Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
