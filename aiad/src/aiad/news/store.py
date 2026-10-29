@@ -90,11 +90,12 @@ def release_lease(conn: sqlite3.Connection, holder: str, now: datetime) -> None:
 
 
 def merge_stories(old: dict, new: dict) -> dict:
-    """The same story seen again: the newest text, the union of its sources, its first ingestion time kept."""
+    """The same story seen again: the newest text and its tags, the union of its sources, its first ingestion time kept.
+    T-1882: the tags follow the newest text (they were unioned run after run, so one wrong cluster stuck for good)."""
     po, pn = old.get("provenance") or {}, new.get("provenance") or {}
     union = {f: list(dict.fromkeys((po.get(f) or []) + (pn.get(f) or []))) for f in ("feed_ids", "sources", "display_sources")}
     merged = {**old, **new, "ingested_at": old["ingested_at"], "dedup_key": old["dedup_key"],
-              "symbols": list(dict.fromkeys((old.get("symbols") or []) + (new.get("symbols") or [])))[:8],
+              "symbols": list(new.get("symbols") or []), "symbol_evidence": list(new.get("symbol_evidence") or []),
               "provenance": {**po, **pn, **union, "source_count": len(union["sources"]),
                              "cluster_size": max(int(po.get("cluster_size") or 1), int(pn.get("cluster_size") or 1))}}
     return NewsEvidence.model_validate(merged).model_dump(mode="json")
@@ -172,6 +173,23 @@ def save_summary(conn: sqlite3.Connection, key: str, text: str, *, provider: str
         conn.execute("INSERT OR REPLACE INTO news_ai_summaries VALUES (?, ?, ?, ?, ?)", (key, text, provider, model, _iso(now)))
 
 
+def verified_tags(stories: list[dict]) -> list[dict]:
+    """T-1882: each story's stock tags re-checked against its own headline and lede on every read, so a tag stored by an
+    older collector (Google's related-coverage list, a joined report's stocks, "SBI Securities" as SBIN) is dropped
+    without waiting for the story to be seen again. A read only removes tags, never adds one."""
+    from aiad.news import collector, sources
+
+    keyword_map = sources.keyword_ticker_map()
+    out = []
+    for story in stories:
+        _, evidence = collector.tag_story(collector.is_google_item(story.get("source_id", ""), story.get("url") or ""),
+                                          story.get("title", ""), story.get("summary", ""), keyword_map)
+        found = {e["symbol"]: e for e in evidence}
+        kept = [s for s in story.get("symbols") or [] if s in found]
+        out.append({**story, "symbols": kept, "symbol_evidence": [found[s] for s in kept]})
+    return out
+
+
 def with_summaries(conn: sqlite3.Connection, stories: list[dict]) -> list[dict]:
     """Each story with its stored AI summary (`ai_summary`), or None when it has not been summarised yet. A summary the
     output guard rejects (trade words, advice, a price level to act on) is shown as withheld, never as itself."""
@@ -192,7 +210,7 @@ def get(conn: sqlite3.Connection, key: str) -> dict | None:
     """A story by dedup key: a current one, else one copied from MIA's old store (T-1257)."""
     row = (conn.execute("SELECT payload_json FROM news_items WHERE dedup_key = ?", (key,)).fetchone()
            or conn.execute("SELECT payload_json FROM news_archive WHERE dedup_key = ?", (key,)).fetchone())
-    return with_summaries(conn, [json.loads(row[0])])[0] if row else None
+    return with_summaries(conn, verified_tags([json.loads(row[0])]))[0] if row else None
 
 
 def recent_runs(conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
@@ -250,7 +268,7 @@ def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = Fal
         candidates = [s for s in stories if count(s) >= 1 and fresh(s)]
     candidates.sort(key=lambda s: (_ts(s.get("published_at")) is not None, _ts(s.get("published_at")) or 0.0,
                                    float(s.get("rank_score") or 0)), reverse=True)
-    paged = with_summaries(conn, candidates[offset: offset + limit])
+    paged = with_summaries(conn, verified_tags(candidates[offset: offset + limit]))
     has_more = offset + limit < len(candidates)
     info = ingestion(conn)
     last_ok = _ts(info.get("last_ok_at"))

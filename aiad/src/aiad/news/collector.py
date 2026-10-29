@@ -70,22 +70,60 @@ def _infer_market_cap_bucket(region: str, tickers: list[str], body: str) -> str:
     return "LARGE"
 
 
-def _infer_tickers(body: str, keyword_map: list[tuple[str, str]]) -> list[str]:
-    """NSE symbols named in a story, in the order they appear.
+# T-1882 (live 29 Oct: "Broker's Call: Lumax Auto Tech" with the summary "SBI Securities" tagged SBIN): a short company
+# name followed by one of these words names a different company (a broker, insurer, fund house or group company), so
+# it tags nothing. A full name that already took those words ("adani power") is matched first and is not affected.
+_OTHER_ENTITY = re.compile(r"\s+(securities|life|cards?|mutual funds?|mf|amc|general insurance|capital|power|"
+                           r"infrastructure|infra|home finance|asset management|caps|foundation|funds?)(?![a-z0-9])")
 
-    Aliases such as "LT" and asset names such as "gold" must be whole tokens or phrases. T-1485 (design review 23 Oct:
-    "Tech Mahindra" also tagged M&M, "Bank Nifty" also NIFTY50): the longest name wins its words, so a shorter keyword
-    inside an already matched name ("mahindra" in "tech mahindra") tags nothing more."""
+
+def _matches(body: str, keyword_map: list[tuple[str, str]]) -> list[tuple[int, str, str]]:
+    """(position, symbol, matched name) of every company or asset name in `body`, in reading order."""
     n = _normalize(body)
     taken: list[tuple[int, int]] = []
-    found: list[tuple[int, str]] = []
+    found: list[tuple[int, str, str]] = []
     for needle, ticker in sorted(keyword_map, key=lambda kv: len(kv[0]), reverse=True):
         for m in re.finditer(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", n):
             if any(m.start() < end and start < m.end() for start, end in taken):
                 continue
             taken.append((m.start(), m.end()))
-            found.append((m.start(), ticker))
-    return list(dict.fromkeys(t for _, t in sorted(found)))[:8]
+            if _OTHER_ENTITY.match(n, m.end()):
+                continue
+            found.append((m.start(), ticker, needle))
+    return sorted(found)
+
+
+def _infer_tickers(body: str, keyword_map: list[tuple[str, str]]) -> list[str]:
+    """NSE symbols named in a story, in the order they appear.
+
+    Aliases such as "LT" and asset names such as "gold" must be whole tokens or phrases. T-1485 (design review 23 Oct:
+    "Tech Mahindra" also tagged M&M, "Bank Nifty" also NIFTY50): the longest name wins its words, so a shorter keyword
+    inside an already matched name ("mahindra" in "tech mahindra") tags nothing more. T-1882: "SBI Securities" is a
+    broker, not State Bank of India (_OTHER_ENTITY)."""
+    return list(dict.fromkeys(t for _, t, _ in _matches(body, keyword_map)))[:8]
+
+
+def is_google_item(source_id: str, url: str = "") -> bool:
+    """A Google News feed item (its description is Google's related-coverage list, not the article)."""
+    return "google" in str(source_id or "") or "news.google.com" in str(url or "")
+
+
+def tag_story(google: bool, headline: str, summary: str, keyword_map: list[tuple[str, str]]) -> tuple[list[str], list[dict]]:
+    """The stocks a story is about, with the evidence for each tag: (symbols, symbol_evidence).
+
+    T-1882 (live 29 Oct: "3 Defense Stocks to Watch..." tagged INFY/SUNPHARMA/TITAN/TATAMOTORS): a Google News item's
+    description is not the article but Google's list of OTHER outlets' headlines on nearby stories (page chrome), so a
+    Google item is tagged from its own headline only. A direct publisher feed's description is the article's own lede
+    and counts too. A name in the headline is high confidence, one only in the lede medium; anything else is untagged
+    (untagged is better than wrong)."""
+    evidence: dict[str, dict] = {}
+    for _, ticker, name in _matches(headline, keyword_map):
+        evidence.setdefault(ticker, {"symbol": ticker, "name": name, "where": "headline", "confidence": "high"})
+    if not google:
+        for _, ticker, name in _matches(summary, keyword_map):
+            evidence.setdefault(ticker, {"symbol": ticker, "name": name, "where": "summary", "confidence": "medium"})
+    rows = list(evidence.values())[:8]
+    return [r["symbol"] for r in rows], rows
 
 
 def _infer_factors(body: str) -> list[str]:
@@ -161,10 +199,11 @@ def parse_feed(source: dict, content: bytes, keyword_map: list[tuple[str, str]])
         except (TypeError, ValueError):
             pub_iso = ""   # unknown publication time must not look fresh
         headline, publisher = title, ""
-        if "google" in source["id"] or "news.google.com" in source["url"]:
+        google = is_google_item(source["id"], source["url"])
+        if google:
             headline, publisher = _split_google_headline(title)
         body = f"{headline} {description}"
-        tickers = _infer_tickers(body, keyword_map)
+        tickers, symbol_evidence = tag_story(google, headline or title, description, keyword_map)
         region = _infer_region(source["region"], body)
         raw.append({
             "title": headline or title,
@@ -178,6 +217,7 @@ def parse_feed(source: dict, content: bytes, keyword_map: list[tuple[str, str]])
             "publishedAt": pub_iso,
             "region": region,
             "tickers": tickers,
+            "symbolEvidence": symbol_evidence,
             "macroFactors": _infer_factors(body),
             "marketCapBucket": _infer_market_cap_bucket(region, tickers, body),
         })
@@ -217,7 +257,11 @@ def build_story(cluster: list[dict]) -> dict:
         "publisher": rep.get("publisher", ""),
         "published_at": rep.get("publishedAt") or None,
         "region": rep.get("region", "GLOBAL"),
-        "symbols": list(dict.fromkeys(t for story in cluster for t in story.get("tickers", []))),
+        # T-1882 (live 29 Oct: "Meesho's net loss narrows" carried ADANIENT/ADANIPOWER/COPPER from other companies'
+        # "Q2 Results 2026 Highlights: ..." reports that joined its cluster by wording): the story is tagged with the
+        # stocks its OWN headline and lede name, never the union of every joined report's stocks.
+        "symbols": list(rep.get("tickers") or []),
+        "symbol_evidence": list(rep.get("symbolEvidence") or []),
         "summary": rep.get("description", ""),
         "provenance": {"feed_ids": list(dict.fromkeys(s["sourceId"] for s in cluster)), "sources": counted,
                        "display_sources": shown, "source_count": len(counted), "cluster_size": len(cluster)},
