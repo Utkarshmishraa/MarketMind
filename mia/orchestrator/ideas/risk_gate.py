@@ -333,6 +333,9 @@ def _schedule(context: dict | None = None):
         return None
 
 
+SESSION_WORDS = {"FO": "F&O", "CM_CAS": "cash-market"}   # the segment of _segment in plain words (T-1116)
+
+
 def _segment(subject: dict) -> str:
     # F&O stocks are in the closing-auction cash segment (continuous to 15:15); options trade in FO. Stock ideas use
     # CM_CAS for every symbol (the earlier close is the safe side for a non-F&O stock, whose continuous session ends 15:30).
@@ -393,8 +396,12 @@ def _market_session(subject, context, config, gate):
     window = schedule.window(at.date(), seg)
     ok = schedule.in_continuous(at, seg)
     span = f"{window[0]:%H:%M}-{window[1]:%H:%M}" if window else "unknown"
+    # T-1116: plain words, the hours from the session schedule for that day; no segment code, no typed time
+    market = SESSION_WORDS[seg]
+    hours = f"{window[0]:%H:%M} to {window[1]:%H:%M} IST" if window else "hours unknown"
     return _check("market_session", "PASS" if ok else "FAIL", at.strftime("%H:%M"), span, "IST",
-                  f"{word} at {at:%H:%M} IST {'inside' if ok else 'outside'} the {seg} continuous session {span}")
+                  f"{word} at {at:%H:%M} IST {'while' if ok else 'outside the hours when'} {market} trading is open "
+                  f"({at:%a %d %b}: {hours}, session schedule)")
 
 
 def _expiry_date(contract: dict) -> date | None:

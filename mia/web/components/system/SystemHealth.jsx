@@ -20,6 +20,7 @@ import {banListHint} from '@/lib/batch-health';
 import BanListPanel from '@/components/BanListPanel';
 import KiteLoginSection from './KiteLoginSection';
 import {settingsGroups} from './model';
+import {SourceLinks} from '@/components/ui/SourceLinks';
 import {plainCode} from '@/lib/plain-words';
 
 // T-1801: the board's watchdog verdict (components/ai/model healthChip) in words; data-state keeps the code
@@ -70,7 +71,7 @@ export function SettingsSearch() {
       : groups.length ? groups.map(({group, title, rows: list}) => <details className={styles.group} key={group} aria-label={title} open={Boolean(shown.trim())}>
         <summary><span>{title}</span><span>{list.length}</span></summary>
         <dl>{list.map(row => <div key={row.key}><dt title={row.meaning}>{row.label}</dt>
-          <dd title={row.hover}>{row.lines ? <ul className={styles.valueLines}>{row.lines.map(([k, v]) => <li key={k}><span>{k}</span><b>{v}</b></li>)}</ul> : row.text}</dd></div>)}</dl>
+          <dd title={row.hover}>{row.lines ? <ul className={styles.valueLines}>{row.lines.map(([k, v]) => <li key={k}><span>{k}</span><b>{v}</b></li>)}</ul> : row.text}<SourceLinks evidence={row.evidence} /></dd></div>)}</dl>
       </details>)
       : <p role="status" className="ui-state">{rows.length ? 'No settings match this search.' : 'No settings were returned.'}</p>}
   </div>;

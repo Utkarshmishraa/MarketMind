@@ -404,7 +404,7 @@ def test_board_shows_nothing_below_min_n_and_labels_paper(fx):
     assert len(ar.TAG_ORDER) == 13                                   # flaw_tags/2 (T-1351) added REENTRY_AFTER_STOP
     assert "13 tags" in view["multiple_comparisons"] and "not adjusted" in view["multiple_comparisons"]
     assert "not its cause" in view["multiple_comparisons"]
-    assert view["candidates"]["status"] == "NOT_BUILT"
+    assert view["candidates"]["status"] == "NONE_OPEN" and "not built" not in view["candidates"]["note"]   # T-1346
     for block in view["tags"]:
         for side in ("tagged", "untagged"):
             cell = block[side]

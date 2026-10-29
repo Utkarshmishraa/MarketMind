@@ -741,14 +741,36 @@ MULTIPLE = ("{m} tags are shown side by side: intervals are not adjusted for mul
 BOARD_NOTE = ("PAPER / SIMULATED: outcomes are the paper ledger's 1 lot at the card's entry, stop and targets (net "
               "after costs where modelled), counted once per successor chain. Review labels only: no tag changes a "
               "rule, and no order was or will be placed, modified or cancelled.")
-CANDIDATES = {"status": "NOT_BUILT", "note": "phase 2: not built yet (replay-tested tuning candidates, T-1346)"}
+CANDIDATES_SEARCH = ("The nightly search replays one changed setting at a time on recorded days (replay, simulated) "
+                     "and scores the winners once on held-back days; losing tries are only counted.")
 
 
-def _envelope(**body) -> dict:
+def candidates_summary(ledger: PaperLedger) -> dict:
+    """T-1346 (live 29 Oct: the board still said 'not built'): what the nightly candidate search has stored, in plain
+    words. OPEN = at least one candidate passed the held-back test; NONE_OPEN = nothing to decide. Read only."""
+    from orchestrator.alert_candidates import CandidateStore
+    try:
+        rows = CandidateStore(ledger).rows()
+    except Exception:  # noqa: BLE001 - display only: the board still loads, the summary says it could not be read
+        return {"status": "UNAVAILABLE", "open": None, "last_scored": None,
+                "note": "The tuning-candidate results could not be read; check Operations."}
+    opened = sum(1 for r in rows if r.get("open"))
+    last = max((str(r.get("evaluated_at") or "")[:10] for r in rows), default="") or None
+    when = f" Last scored {last}." if last else ""
+    if opened:
+        return {"status": "OPEN", "open": opened, "last_scored": last,
+                "note": f"{opened} candidate{'s' if opened != 1 else ''} beat the current rules on held-back days: "
+                        f"decide under Tuning candidates.{when} {CANDIDATES_SEARCH}"}
+    return {"status": "NONE_OPEN", "open": 0, "last_scored": last,
+            "note": f"No candidate has beaten the current rules on held-back days yet, so there is nothing to decide."
+                    f"{when} {CANDIDATES_SEARCH}"}
+
+
+def _envelope(ledger: PaperLedger, **body) -> dict:
     return {"schema": SCHEMA_VERSION, "label": LABEL, "basis": "PAPER", "simulated": True,
             "decision_support_only": True, "orders": "none: the alert review never places, modifies or cancels an order",
             "live_rule_change": "none: tags are review labels; the owner approves any rule change (ticket + gate)",
-            "note": BOARD_NOTE, "candidates": CANDIDATES, **body}
+            "note": BOARD_NOTE, "candidates": candidates_summary(ledger), **body}
 
 
 def _outcome(rows: list[dict], cfg: dict | None) -> dict:
@@ -799,15 +821,15 @@ def board_view(ledger: PaperLedger, weeks: int = 1, cuts: dict | None = None, cf
     cuts = cuts or load_cuts()
     version = tag_version(cuts)
     if not ledger.exists():
-        return _envelope(status="UNAVAILABLE", tag_version=version, reason="the paper ledger has not been built yet")
+        return _envelope(ledger, status="UNAVAILABLE", tag_version=version, reason="the paper ledger has not been built yet")
     with ledger.read() as conn:
         if not _table(conn, "alert_review_tags"):
-            return _envelope(status="UNAVAILABLE", tag_version=version,
+            return _envelope(ledger, status="UNAVAILABLE", tag_version=version,
                              reason="no alert review stored yet (nightly batch job alert_review)")
         sessions = [r[0] for r in conn.execute("SELECT session FROM alert_review_runs WHERE tag_version=? "
                                                "ORDER BY session", (version,))]
         if not sessions:
-            return _envelope(status="UNAVAILABLE", tag_version=version,
+            return _envelope(ledger, status="UNAVAILABLE", tag_version=version,
                              reason="no alert review stored for the current tag version yet")
         start = (date.fromisoformat(sessions[-1]) - timedelta(days=7 * max(1, int(weeks)) - 1)).isoformat()
         window = [s for s in sessions if s >= start]
@@ -824,7 +846,7 @@ def board_view(ledger: PaperLedger, weeks: int = 1, cuts: dict | None = None, cf
     from orchestrator.paper_scores import _settings
     cfg = cfg or _settings()
     tags = board(tag_rows, ledger_by_id, cfg)
-    return _envelope(status="OK", tag_version=version, weeks=int(weeks), sessions=window,
+    return _envelope(ledger, status="OK", tag_version=version, weeks=int(weeks), sessions=window,
                      owner_feedback=owner_feedback(feedback, window),
                      ideas=len({r["idea_id"] for r in tag_rows}), chains=len({r["chain_id"] for r in tag_rows}),
                      min_n=int(cfg["min_n"]), min_n_source="config/validation.yaml reporting.min_n",
