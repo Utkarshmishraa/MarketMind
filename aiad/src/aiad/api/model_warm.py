@@ -2,8 +2,8 @@
 
 The board's Start AI button asks AIAD (through MIA's server and its AIAD client token) to load the local model now.
 ``ModelWarmer`` runs ``aiad.core.warm.warm`` (the same load as ``ai-router warm`` / ``mm ai on``: bounded keep-alive,
-the model stays warm to the market-window end inside it and for AIAD_KEEP_ALIVE outside it, then Ollama unloads it by
-itself) on one background thread, so the request answers at once and the board shows Loading until Ollama reports the
+the model stays for AIAD_KEEP_ALIVE after the last request, never beyond the told session end (T-2206), then Ollama
+unloads it by itself) on one background thread, so the request answers at once and the board shows Loading until Ollama reports the
 model. State words: loaded | idle | loading | unavailable, with the time of the check.
 
 Never stops or starts a container, never touches trading: it only loads a model into Ollama. One load at a time and
