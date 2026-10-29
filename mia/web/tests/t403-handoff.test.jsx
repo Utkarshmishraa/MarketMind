@@ -19,9 +19,11 @@ describe('Development handoff text', () => {
     expect(handoffFreeze([{id: 'ops.freeze_start', value: '08:15'}, {id: 'ops.freeze_end', value: '15:45'}]))
       .toBe('No deploys from 08:15 IST to 15:45 IST on trading days.');
   });
-  it('says the times are unavailable when the registry rows are missing or unreadable', () => {
-    expect(handoffFreeze(undefined)).toMatch(/freeze times not available/);
-    expect(handoffFreeze([{id: 'ops.freeze_start', value: 'XX.open'}, {id: 'ops.freeze_end', value: '15:45'}])).toMatch(/not available/);
+  it('a missing window holds the whole trading day and never calls the registry unreadable (T-1819)', () => {
+    for (const rows of [undefined, [{id: 'ops.freeze_start', value: 'XX.open'}, {id: 'ops.freeze_end', value: '15:45'}]]) {
+      expect(handoffFreeze(rows)).toMatch(/whole trading day counts as frozen/);
+      expect(handoffFreeze(rows)).not.toMatch(/unreadable/);
+    }
   });
   it('the component source has no typed freeze time, stale path, branch or window', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'DevelopmentBoard.jsx'), 'utf8');
