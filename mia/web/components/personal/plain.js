@@ -52,6 +52,12 @@ export function riskSentence(p = {}) {
   const r = p.risk_now || {};
   const move = sideOf(p) === 'SELL' ? 'rises' : 'falls';
   if (!isNum(r.stop)) return {text: 'No stop is set, so the possible loss cannot be measured and no stop alert can fire.', unknown: true};
+  // T-2228 (live 29 Oct, RELIANCE NOV 1200 CE: "If the price falls to MIA rule stop 38.15" while the price was 27.70):
+  // a price already past the stop (below it for a buy, above it for a short) says the stop is passed, never "if"
+  const sell = sideOf(p) === 'SELL';
+  if (isNum(p.ltp) && (sell ? Number(p.ltp) > Number(r.stop) : Number(p.ltp) < Number(r.stop))) {
+    return {text: `The price ${rs(p.ltp)} is already ${sell ? 'above' : 'below'} ${stopSourceWord(r.stop_source)} ${rs(r.stop)}: the stop has been passed.`, unknown: false, passed: true};
+  }
   const where = `If the price ${move} to ${stopSourceWord(r.stop_source)} ${rs(r.stop)}`;
   // T-2050 (live 29 Oct, RELIANCE NOV 1200 CE: "the loss is not known" at the stop 38.15 above the 32.15 entry while the
   // ladder showed +6,000 there): the result at the stop is directional. With charges unknown the Tracker's gross figure
