@@ -1,8 +1,8 @@
 """MIA's side of the knowledge store, which lives in AIAD (moved 4 Oct 2026, T-104).
 
-MIA decides WHAT is worth remembering (news it ingested, market events, ticker snapshots, Orchestrator
-evidence, research documents) and publishes it to AIAD's knowledge API; searches are answered by AIAD.
-Orchestrator decision evidence is pulled by AIAD itself (aiad-knowledge-intake timer).
+MIA publishes what it produces itself (news snapshots it ingested, research documents) to AIAD's knowledge
+API; searches are answered by AIAD. Orchestrator decision evidence is pulled by AIAD itself (aiad-knowledge-intake),
+and AIAD refreshes its index after the close (T-2143); the server's manual bulk republish is retired (T-2149).
 
 When AIAD is unavailable: publishing returns {"locked": True} so callers retry later, searches return an
 empty, explicitly unavailable result, and metrics say "offline". Deterministic MIA features never depend
@@ -111,77 +111,6 @@ def index_market_snapshot(snapshot: dict) -> dict:
             published_at=str(item.get("publishedAt") or snapshot.get("fetched_at") or _now_iso())))
     result = publish(docs) if docs else {"accepted": 0, "locked": False}
     return {"itemsIndexed": len(docs), "documentsUpdated": result["accepted"], "locked": result["locked"]}
-
-
-def _market_event_documents(conn: sqlite3.Connection, limit: int = 500) -> list[dict]:
-    rows = conn.execute("""SELECT event_key, symbol, capture_date, captured_at, headline, ai_summary, impact,
-        confidence, related_companies, tags, source, payload_json FROM market_events
-        ORDER BY captured_at DESC LIMIT ?""", (limit,)).fetchall()
-    docs = []
-    for row in rows:
-        payload = json.loads(row[11] or "{}")
-        docs.append(_document(
-            source_type="market_event", source_key=str(row[0]), title=str(row[4] or ""),
-            body=" ".join([str(row[4] or ""), str(row[5] or ""), f"impact: {row[6]}", f"confidence: {row[7]}",
-                           f"tickers: {row[1]}", f"tags: {row[9]}", f"source: {row[10]}"]),
-            symbol=str(row[1] or ""), source_name=str(row[10] or "market"),
-            published_at=str(row[3] or row[2] or _now_iso()), url=str(payload.get("url") or ""),
-            metadata={"eventKey": row[0], "captureDate": row[2], "impact": row[6], "confidence": row[7],
-                      "relatedCompanies": json.loads(row[8] or "[]"), "tags": json.loads(row[9] or "[]")}))
-    return docs
-
-
-def _ticker_snapshot_documents(conn: sqlite3.Connection, limit: int) -> list[dict]:
-    rows = conn.execute("""SELECT symbol, company_name, exchange, last_signal, last_confidence, last_event_at,
-        current_price, day_change_pct, support, resistance, last_snapshot, updated_at FROM ticker_universe
-        WHERE active = 1 ORDER BY COALESCE(last_analyzed_at, updated_at) DESC LIMIT ?""", (limit,)).fetchall()
-    docs = []
-    for row in rows:
-        symbol = str(row[0] or "").strip().upper()
-        if not symbol:
-            continue
-        try:
-            snap = json.loads(row[10] or "{}") if row[10] else {}
-        except ValueError:
-            snap = {}
-        published_at = str(row[5] or row[11] or _now_iso())
-        parts = [f"symbol: {symbol}", f"company: {row[1] or symbol}", f"exchange: {row[2] or 'NSE'}",
-                 f"signal: {row[3] or 'WATCH'}", f"confidence: {round(float(row[4] or 0.0), 4)}"]
-        for label, value in (("price", row[6]), ("day_change_pct", row[7]), ("support", row[8]), ("resistance", row[9])):
-            if value is not None:
-                parts.append(f"{label}: {value}")
-        for key in ("summary", "trend"):
-            text = str(snap.get(key) or (snap.get("note") if key == "summary" else "") or "").strip()
-            if text:
-                parts.append(f"{key}: {text}")
-        docs.append(_document(
-            source_type="ticker_snapshot", source_key=f"{symbol}:snapshot:{published_at[:10]}",
-            title=f"{symbol} ticker snapshot", body=" | ".join(parts), symbol=symbol,
-            source_name="ticker_intelligence", published_at=published_at,
-            metadata={"companyName": row[1] or symbol, "exchange": row[2] or "NSE", "signal": row[3] or "WATCH",
-                      "confidence": float(row[4] or 0.0), "currentPrice": row[6], "dayChangePct": row[7],
-                      "support": row[8], "resistance": row[9], "snapshotPresent": bool(snap)}))
-    return docs
-
-
-def sync_knowledge(snapshot_limit: int = 300) -> dict:
-    """Publish MIA's persisted market events and active ticker snapshots to AIAD."""
-    docs: list[dict] = []
-    try:
-        with _connect_db() as conn:
-            for builder, arg in ((_market_event_documents, 500), (_ticker_snapshot_documents, max(1, min(1000, int(snapshot_limit))))):
-                try:
-                    docs += builder(conn, arg)
-                except sqlite3.OperationalError as exc:
-                    if "no such table" not in str(exc).lower():
-                        raise
-    except sqlite3.OperationalError as exc:
-        return {"status": "locked", "error": type(exc).__name__, "metrics": get_metrics()}
-    result = publish(docs)
-    return {"status": "unavailable" if result["locked"] else "ok", "published": result["accepted"],
-            "rejected": result.get("rejected", 0),
-            "snapshotDocumentsIndexed": sum(1 for d in docs if d["source_type"] == "ticker_snapshot"),
-            "metrics": get_metrics()}
 
 
 def _get(path: str, params: dict, timeout: float = 10.0) -> dict | None:

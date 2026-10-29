@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-import threading
-from datetime import datetime, timezone
-
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
@@ -11,14 +8,6 @@ from src.dto.news_dto import DedupeRequest, DedupeResponse, NewsDetailResponse, 
 from src.services.market_feed import start_news_refresh
 
 router = APIRouter()
-_knowledge_sync_lock = threading.Lock()
-_knowledge_sync_state: dict = {
-    "running": False,
-    "startedAt": None,
-    "finishedAt": None,
-    "lastStatus": "idle",
-    "lastResult": None,
-}
 
 
 def _facade():
@@ -75,62 +64,6 @@ def knowledge_documents(
     from src.services.knowledge_client import list_documents
 
     return list_documents(limit=limit, symbol=symbol or None, source_type=source_type or None)
-
-
-@router.post("/knowledge/sync")
-def knowledge_sync() -> dict:
-    """Kick off RAG bootstrap + ticker snapshot indexing in the background."""
-    from src.services.knowledge_client import sync_knowledge
-
-    if not _knowledge_sync_lock.acquire(blocking=False):
-        return {
-            "status": "running",
-            "accepted": True,
-            "startedAt": _knowledge_sync_state.get("startedAt"),
-            "lastStatus": _knowledge_sync_state.get("lastStatus"),
-            "lastResult": _knowledge_sync_state.get("lastResult"),
-        }
-
-    _knowledge_sync_state["running"] = True
-    _knowledge_sync_state["startedAt"] = datetime.now(timezone.utc).isoformat()
-    _knowledge_sync_state["lastStatus"] = "running"
-    _knowledge_sync_state["lastResult"] = None
-
-    def _job() -> None:
-        try:
-            result = sync_knowledge(snapshot_limit=120)
-            if result.get("status") == "locked":
-                _knowledge_sync_state["lastStatus"] = "locked"
-            else:
-                _knowledge_sync_state["lastStatus"] = "ok"
-            _knowledge_sync_state["lastResult"] = result
-        except Exception as exc:
-            _knowledge_sync_state["lastStatus"] = "error"
-            _knowledge_sync_state["lastResult"] = {"status": "error", "detail": str(exc)}
-        finally:
-            _knowledge_sync_state["running"] = False
-            _knowledge_sync_state["finishedAt"] = datetime.now(timezone.utc).isoformat()
-            _knowledge_sync_lock.release()
-
-    threading.Thread(target=_job, daemon=True, name="knowledge-sync-job").start()
-    return {
-        "status": "accepted",
-        "accepted": True,
-        "running": True,
-        "startedAt": _knowledge_sync_state.get("startedAt"),
-        "message": "Knowledge sync started in background.",
-    }
-
-
-@router.get("/knowledge/sync/status")
-def knowledge_sync_status() -> dict:
-    """Progress of the background publish started by POST /knowledge/sync (the POST returns before counts exist)."""
-    result = _knowledge_sync_state.get("lastResult") or {}
-    return {"running": bool(_knowledge_sync_state.get("running")), "status": _knowledge_sync_state.get("lastStatus"),
-            "startedAt": _knowledge_sync_state.get("startedAt"), "finishedAt": _knowledge_sync_state.get("finishedAt"),
-            "published": result.get("published"), "rejected": result.get("rejected"),
-            "snapshotDocumentsIndexed": result.get("snapshotDocumentsIndexed"),
-            "detail": result.get("detail") or result.get("error")}
 
 
 @router.get("/news", response_model=NewsListResponse)

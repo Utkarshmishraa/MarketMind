@@ -241,19 +241,6 @@ export async function getStockDeepDive(ticker) {
   return response.json();
 }
 
-export async function syncKnowledge() {
-  const response = await tracedFetch('/api/knowledge/sync', { method: 'POST', cache: 'no-store' });
-  if (!response.ok) throw new Error('Failed to sync knowledge');
-  return response.json();
-}
-
-// The publish runs in the background; this reports its counts once it finishes.
-export async function getKnowledgeSyncStatus() {
-  const response = await tracedFetch('/api/knowledge/sync/status', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
-  if (!response.ok) throw new Error('Publish status unavailable');
-  return response.json();
-}
-
 export async function getZerodhaHoldings(portfolioId = 'utkarsh') {
   const response = await tracedFetch(`/api/zerodha/holdings?portfolio=${encodeURIComponent(portfolioId)}`, { cache: 'no-store' });
   if (!response.ok) {

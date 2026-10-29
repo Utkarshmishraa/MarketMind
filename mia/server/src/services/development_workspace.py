@@ -154,7 +154,6 @@ def board_snapshot() -> dict:
 def batch_snapshot() -> dict:
     from src.services import market_feed, trade_journal
     from src.services.knowledge_client import aiad_jobs
-    from src.controllers.knowledge_controller import _knowledge_sync_state
     from src.services.news_writer import server_writes
     now = datetime.now(timezone.utc).isoformat()
     news = market_feed.news_ingestion_scheduler_state()
@@ -170,12 +169,7 @@ def batch_snapshot() -> dict:
         'has_error': bool(news.get('lastError')), 'error': 'See central Operations for sanitised failure details.' if news.get('lastError') else None,
         'result': {'published_events': news.get('publishedEvents')}, 'history': [],
         'coverage': 'Current process scheduler state; a durable per-run news history is not available.',
-        'source': 'market_feed.py:news_ingestion_scheduler_state', 'href': '/news'}] if server_writes() else []) + [
-        {'id': 'knowledge-sync', 'name': 'Publish MIA data to AIAD knowledge', 'owner': 'MIA → AIAD',
-         'status': 'RUNNING' if _knowledge_sync_state.get('running') else str(_knowledge_sync_state.get('lastStatus', 'UNKNOWN')).upper(),
-         'last_run_at': _knowledge_sync_state.get('startedAt'), 'finished_at': _knowledge_sync_state.get('finishedAt'),
-         'interval_seconds': None, 'history': [], 'result': {}, 'coverage': 'Manual job (Research lab button); current process status only.',
-         'source': 'knowledge_controller.py:_knowledge_sync_state', 'href': '/backtesting'}]
+        'source': 'market_feed.py:news_ingestion_scheduler_state', 'href': '/news'}] if server_writes() else [])
     # Jobs that run in AIAD (evidence intake, daily reference comparison), shown here so one page covers all.
     # T-1277: they link the in-app AI page; the separate AIAD web app (:3100) is retired (T-1225).
     for job in aiad_jobs():
