@@ -80,7 +80,7 @@ test('T-1652 checks, Mon 9 Nov expiry: the regular Zerodha MIS 15:26', async ({p
   await expect(cal).toContainText('Zerodha MIS 15:26 (broker rules)');   // the page words config file names plainly
 });
 
-test('T-2180 checks, Muhurat 14:30 with Zerodha's cited times: each segment and the citation, never "not available"', async ({page}) => {
+test("T-2180 checks, Muhurat 14:30 with Zerodha's cited times: each segment and the citation, never 'not available'", async ({page}) => {
   const cal = await checksAt(page, '2026-11-08T14:30:00+05:30', '2026-11-08', {day: '2026-11-08', special: true, fo: '15:26',
     cas_stocks: '15:12', non_cas_stocks: '15:25', source: 'mia/config/broker_rules.yaml zerodha.special_sessions',
     evidence: [{url: 'https://zerodha.com/marketintel/bulletin/461711/muhurat-trading', title: 'Zerodha bulletin 461711', retrieved: '2026-10-29'}]});
