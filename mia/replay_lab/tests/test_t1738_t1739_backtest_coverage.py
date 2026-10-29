@@ -418,7 +418,7 @@ def test_t2148_the_chain_writes_the_record_right_after_the_last_data_job():
     names = [j.name for j in jobs]
     job = next(j for j in jobs if j.name == "data_coverage")
     assert job.module == "replay_lab.backtest.coverage" and not job.night_hold and job.require_output
-    data_jobs = ("backtest_tail", "minute_history", "session_options", "traded_contracts", "vix_history",
+    data_jobs = ("minute_history", "session_options", "traded_contracts", "vix_history",
                  "replay_universe", "kite_archive", "backtest_fetch")
     assert max(names.index(n) for n in data_jobs) < names.index("data_coverage") < names.index("backtest_run")
 

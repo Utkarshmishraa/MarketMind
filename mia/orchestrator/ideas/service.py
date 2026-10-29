@@ -104,6 +104,11 @@ def exits_only(fresh: list[Idea], open_ids: frozenset | None) -> list[Idea]:
     return fresh if open_ids is None else [i for i in fresh if i.idea_id in open_ids]
 BAR_CACHE_FILE = "ideas-bar-cache.sqlite3"   # T-1429: next to the decisions database (decisions state volume)
 STOP_WATCH_REPORT_S = 900.0   # T-1464: an open stop-watch incident is summarised (info) at most this often
+# T-1990: an open stop-watch incident ends only after every watched idea stayed fresh this long. Live 26 Oct 10:33-11:05:
+# 9 WARN + 8 'recovered' lines in ~30 min, because ONE clean pass closed the incident and the next degraded pass a minute
+# or two later opened a new one (stock option quotes cross the 60 s limit and back all session, T-1464). Ops logging
+# value, not a trading rule: the view (state.timeliness.stop_watch) still shows every pass's verdicts as they are.
+STOP_WATCH_RECOVER_S = 300.0
 
 
 def stop_watch_incidents() -> IncidentLog:
@@ -319,6 +324,7 @@ class IdeasService:
         self._stop_crossed: dict[str, str] = {}   # T-939: ACTIVE idea id -> time of the fresh quote that crossed its stop
         # T-1464 / T-1834: one stop-watch incident (one WARN, a summary every STOP_WATCH_REPORT_S, one recovery line)
         self._stop_watch_incidents = stop_watch_incidents()
+        self._stop_watch_clean_since: float | None = None   # T-1990: start of the current clean spell (epoch s)
         self._profiles = PriorProfiles()   # T-1753: one volume profile per underlying while its earlier bars hold
         self._profile_fetched: set[int] = set()   # T-1339: underlyings whose 7-day 5m series the staged lane fetched today
         self._started_at = clk.monotonic()
@@ -1623,13 +1629,22 @@ class IdeasService:
         IncidentLog made in __init__ (was an uninitialised getattr copy of it)."""
         incident, at = self._stop_watch_incidents, now.timestamp()
         if not stale_ids and not unavailable_ids:
-            incident.recovered("", at=at)
+            # T-1990: recovered only once clean for STOP_WATCH_RECOVER_S (one clean pass between degraded ones is
+            # still the same incident); the first clean pass starts that clock
+            clean_since = self._stop_watch_clean_since
+            if clean_since is None:
+                self._stop_watch_clean_since = clean_since = at
+            if at - clean_since >= STOP_WATCH_RECOVER_S:
+                incident.recovered("", at=at)
             return
-        reasons: dict[str, int] = defaultdict(int)
+        self._stop_watch_clean_since = None
+        reasons: dict[str, list[str]] = defaultdict(list)
         for row in view["ideas"]:
             if row["state"] in (STOP_STALE, STOP_UNAVAILABLE):
-                reasons[re.sub(r"\d+s old", "Ns old", str(row.get("reason") or "-"))] += 1
-        top = "; ".join(f"{n} x {r}" for r, n in sorted(reasons.items(), key=lambda kv: -kv[1])[:3])
+                reasons[re.sub(r"\d+s old", "Ns old", str(row.get("reason") or "-"))].append(row["idea_id"])
+        # T-1990: every degraded idea is named under its cause (the 26 Oct line listed ids with no reason per id)
+        top = "; ".join(f"{len(ids)} x {r} ({','.join(sorted(ids))})"
+                        for r, ids in sorted(reasons.items(), key=lambda kv: (-len(kv[1]), kv[0])))
         line = (f"active={view['active']} stale={len(stale_ids)} unavailable={len(unavailable_ids)} "
                 f"limit_s={view['max_age_s']:.0f} reasons={top} stale_ids={','.join(stale_ids) or '-'} "
                 f"unavailable_ids={','.join(unavailable_ids) or '-'}")

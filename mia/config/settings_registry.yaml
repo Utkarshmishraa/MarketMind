@@ -3502,28 +3502,6 @@ settings:
     timeout_seconds: 900
     max_retries: 1
     kite_heavy: false
-  - name: backtest_tail
-    module: replay_lab.backtest.cli
-    depends_on:
-    - market-data
-    args:
-    - fetch
-    - --tail
-    - --session
-    - '{session}'
-    - --finish-by
-    - '17:00'
-    schedule:
-      after_close_minutes: 30
-    not_before: day_bars_final
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 3600
-    max_retries: 0
-    kite_heavy: true
-    config_error_exit_codes:
-    - 2
-    require_output: true
   - name: minute_history
     module: replay_lab.tools.fetch_minute_history
     depends_on:
@@ -7076,7 +7054,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/ideas/router.py, class: OPERATIONS, names: ["ANNOTATE_CONCURRENCY", "ANNOT_CONFIG_TTL", "FACTS_CACHE_SECONDS", "GET_QUOTE_WAIT_S", "IDEAS_LIST_CACHE_SECONDS", "LIGHT_CACHE_SECONDS", "MONITOR_IDLE_REVALIDATE_SECONDS", "MONITOR_REUSE_SECONDS", "MONITOR_SLOW_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/orchestrator/ideas/service.py, class: OPERATIONS, names: ["EQUITY_COMMIT_CHUNK", "FIVE_MINUTE_WINDOW_DAYS", "OPTION_LANE_CHUNK", "OPTION_LANE_SESSIONS", "STOP_WATCH_REPORT_S", "UNTRACKED_SWEEP_S"],
+  - {file: mia/orchestrator/ideas/service.py, class: OPERATIONS, names: ["EQUITY_COMMIT_CHUNK", "FIVE_MINUTE_WINDOW_DAYS", "OPTION_LANE_CHUNK", "OPTION_LANE_SESSIONS", "STOP_WATCH_RECOVER_S", "STOP_WATCH_REPORT_S", "UNTRACKED_SWEEP_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/ideas/staged.py, class: PROTOCOL, names: ["LEVEL_INPUTS_VERSION"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
@@ -7126,7 +7104,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/strategy_register.py, class: PROTOCOL, names: ["SCHEMA"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
-  - {file: mia/orchestrator/system_status.py, class: OPERATIONS, names: ["WATCHDOG_PERIOD_SECONDS"],
+  - {file: mia/orchestrator/system_status.py, class: OPERATIONS, names: ["WATCHDOG_PERIOD_SECONDS", "_STATUS_THREADS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/replay_lab/backtest/data.py, class: MATH, names: ["INTERVAL_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}

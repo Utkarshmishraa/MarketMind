@@ -25,9 +25,9 @@ AMBIGUOUS_RULES = ("stop_first", "target_first", "ohlc_path")
 
 
 def load_costs(path: Path | None = None) -> dict[str, Any]:
-    """config/costs.yaml with its ``config_version`` (content hash). T-2258: read every call (an edit applies on the
-    next call) but parsed once per file content (config_cache, a deep copy per caller): the Tracker's positions read
-    parsed it once per leg, ~6 ms each (status=all, 15 legs: ~100 of its ~165 ms)."""
+    """config/costs.yaml with its ``config_version`` (content hash). T-2258 / T-2244: read every call (an edit applies on
+    the next call) but parsed once per file content (config_cache, a deep copy per caller): the Tracker's positions read
+    parsed it once per leg (~6 ms each) and its tick check twice per tick."""
     from config_cache import parse_yaml
     source = Path(path or CONFIG / "costs.yaml")
     raw = source.read_bytes()
