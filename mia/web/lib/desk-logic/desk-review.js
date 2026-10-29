@@ -5,16 +5,7 @@
 // written with textContent only. Loaded after desk-v2.js; it does nothing unless desk v2 calls show().
 (function () {
   const F = require('./desk-format.js');
-  const {isEntryAlert, entryAlertsView} = require('./entry-alert-view.js');
   const P = require('../ui-core/plain-words.js');   // T-2080: a run's failure in words (MemoryError -> words)
-  function paperLedgerHref(referrer, location) {
-    try {
-      const app = new URL(String(referrer));
-      if (app.protocol === 'http:' || app.protocol === 'https:') return `${app.origin}/paper-ledger`;
-    } catch { /* stand-alone Desk has no app referrer; the same-origin route is the safe fallback */ }
-    if (location && /^(localhost|127\.0\.0\.1|\[::1\]|::1)$/i.test(location.hostname || '')) return `${location.protocol}//${location.hostname}:3000/paper-ledger`;
-    return '/paper-ledger';
-  }
   const SECTIONS = Object.freeze([
     {id: 'today', title: 'Today', blurb: 'Today\'s summary and results by day: alert counts, outcomes, paper results and your trades. Read-only.'},
     {id: 'quiet', title: 'Why no alert', blurb: 'Per idea family: ideas found, alerts that reached you, what held the rest back and the backtest gate. Read-only.'},
@@ -194,53 +185,6 @@
     if (ee) lines.push({k: 'Exit efficiency (research)', v: fin(ee.median) ? `median ${Math.round(ee.median * 100)}% of the best move kept · n ${ee.n} · RESEARCH` : `${ee.state} · RESEARCH`});
     if (s?.t1_then_trailed_at_cost) lines.push({k: 'T1 then trailed at cost', v: `${s.t1_then_trailed_at_cost} idea(s) touched T1 and closed at about entry: nothing is booked at T1`});
     return lines;
-  };
-  // T-560 (review 9 Oct F9): "observed hit rate (n)" for the signal engine's OBSERVE-mode signals, from the bar outcomes the
-  // Orchestrator records after the time exit (GET /observed-signals observed_hit_rate). Always with n; UNPROVEN, no costs.
-  const pct = v => `${Math.round(v * 100)}%`;
-  const observedHitRateLines = view => {
-    const h = view?.observed_hit_rate;
-    if (!h) return [{k: 'Observed hit rate', v: 'not available in this build', tone: 'act'}];
-    const fmt = b => (b && b.n ? `${pct(b.rate)} (n=${b.n}: ${b.hit_1r} 1R first · ${b.stops} stop · ${b.time_exits} time exit${fin(b.mean_r_at_1r) ? ` · mean ${sgn(b.mean_r_at_1r, 2, ' R')}` : ''})${b.note ? ` · ${b.note}` : ''}` : 'no outcome recorded yet (n=0)');
-    const pending = (view.signals || []).filter(s => !s.outcome && s.outcome_reason).map(s => s.outcome_reason);
-    const why = [...new Set(pending)];
-    const families = Object.entries(view.readiness?.families || {}).sort(([a], [b]) => a.localeCompare(b)).map(([family, r]) => {
-      const familyName = String(family).toLowerCase().replace(/_/g, ' ').replace(/\b[a-z]/g, letter => letter.toUpperCase());
-      const missing = Array.isArray(r.missing) ? r.missing.map(reason => {
-        const sample = /needs (\d+) recorded results \(has (\d+)\)/i.exec(reason);
-        if (sample) return `needs ${sample[1]} recorded results (has ${sample[2]})`;
-        if (/no measured backtest verdict/i.test(reason)) return 'no measured backtest verdict';
-        if (/owner switch off/i.test(reason)) return 'owner switch is off';
-        return F.words(reason).toLowerCase();
-      }) : [];
-      const rawVerdict = String(r.verdict || '').toUpperCase();
-      const verdict = !rawVerdict ? 'not measured' : ['NOT_CERTIFIED', 'UNPROVEN', 'NOT_TESTED'].includes(rawVerdict)
-        ? 'not yet tested on past data' : rawVerdict.toLowerCase().replace(/^measured_/, '').replace(/_/g, ' ');
-      const hitRate = fin(r.hit_rate) ? pct(r.hit_rate) : 'not available';
-      return {k: `${familyName} readiness`, v: `${r.results ?? 'unknown'} recorded results · hit rate ${hitRate} · backtest ${verdict} · owner switch ${r.owner_switch === true ? 'on' : 'off'} · ${r.trackable === true ? 'ready for tracking' : `not ready to track${missing.length ? `: ${missing.join('; ')}` : ''}`}`};
-    });
-    return [{k: 'Observed hit rate, all sessions', v: fmt(h.all_sessions)},
-      {k: `Observed hit rate, ${view.session || 'session'}`, v: `${fmt(h.session)}${why.length ? ` · ${pending.length} without an outcome yet (${why.join(', ').toLowerCase().replace(/_/g, ' ')})` : ''}`},
-      {k: 'Basis', v: `${h.basis || ''}`.trim() || 'UNPROVEN · watch only', tone: 'act'},
-      ...(families.length ? [{k: 'Signal family readiness', v: 'Read only: these checks do not approve or track a signal.'}, ...families] : [])];
-  };
-  const paperIdeaTime = (idea, F) => {
-    const events = Array.isArray(idea?.events) ? idea.events : [];
-    const state = String(idea?.status || '').toUpperCase();
-    const fired = events.find(e => e.type === 'ACTIVATED' || e.type === 'NEW_IDEA');
-    if (fired || state === 'ACTIVE') {
-      const at = fired?.at || idea?.entry_at;
-      return at ? `Triggered ${F.stamp(at)} IST` : 'Triggered · time unavailable';
-    }
-    const stateEvent = state === 'APPROACHING'
-      ? [...events].reverse().find(e => e.type === 'APPROACHING')
-      : ['WATCH', 'WATCH_ONLY', 'WATCHLIST', 'PLAN'].includes(state)
-        ? [...events].reverse().find(e => ['WATCH', 'WATCH_ONLY', 'WATCHLIST', 'PLAN'].includes(e.type))
-        : events.find(e => e.type === 'IDEA');
-    const at = stateEvent?.at || (state === 'APPROACHING' ? idea?.approaching_at : null) ||
-      (['WATCH', 'WATCH_ONLY', 'WATCHLIST', 'PLAN'].includes(state) ? idea?.first_seen || idea?.created_at : null);
-    const label = state === 'APPROACHING' ? 'Approaching' : ['WATCH', 'WATCH_ONLY', 'WATCHLIST', 'PLAN'].includes(state) ? 'Watching' : 'Trigger set';
-    return at ? `${label} ${F.stamp(at)} IST` : `${label} · time unavailable`;
   };
   // T-1059 (owner 19 Oct, from the friend's audit ledger) / T-1062: where a row's moment opens. An index option: Insight
   // Price vs OI on that day and strike, the entry minute pinned; anything else: the Charts page at the entry, with the
@@ -457,100 +401,6 @@
       rows: list.map(r => [WATCH_KIND[r.kind] || r.kind, {select: r.key, text: r.name}, r.sub, r.metric || '—', [r.chip ? r.chip.text : '', ...(r.flags || [])].filter(Boolean).join(' · ')])}]};
   }
 
-  // Paper ideas (GET /ideas, /ideas/top, /ideas/stock-profiles). st = {segment, untracked, shorts, history, ideas, top,
-  // profiles: Map, err}; M = the Desk model (displayName, carryFacts); cal = the served session days (schedule.session_days.days).
-  const paperSegment = i => i.segment || (i.kind === 'OPTION' ? 'FNO' : 'STOCK');
-  const paperTriggered = i => (i.events || []).some(e => e.type === 'ACTIVATED' || e.type === 'NEW_IDEA');
-  const paperShortStock = i => i.kind !== 'OPTION' && String(i.side || '').toUpperCase() === 'SELL';
-  const paperIdeasUrl = (api, untracked) => `${api}/ideas?mode=live&limit=400&notified_only=${!untracked}`;
-  function paperView(st, M, cal, now) {
-    if (st.err && !st.ideas) return {blocks: [{t: 'empty', text: `Paper ideas unavailable (${st.err}).`}], symbols: []};
-    if (!st.ideas) return {blocks: [{t: 'empty', text: 'Loading…'}], symbols: []};
-    const all = st.ideas.filter(i => paperSegment(i) === st.segment && (st.shorts || !paperShortStock(i)));
-    const trig = all.filter(paperTriggered), pend = all.filter(i => !paperTriggered(i));
-    const live = trig.filter(i => i.status === 'ACTIVE'), hist = trig.filter(i => i.status !== 'ACTIVE');
-    const hiddenShorts = st.ideas.filter(i => paperSegment(i) === st.segment && paperShortStock(i)).length;
-    const nameOf = i => M.displayName(i.contract, i.symbol);
-    const stock = st.segment === 'STOCK';
-    const row = i => {
-      const p = st.profiles && st.profiles.get(String(i.symbol || '').toUpperCase());
-      return [paperIdeaTime(i, F), nameOf(i), i.kind === 'OPTION' ? 'BUY' : (i.side || '—'), F.words(i.status), `${F.price(i.entry)} / ${F.price(i.stop)} / ${F.price((i.targets || [])[0])}`,
-        F.words(i.family) || '—', stock ? `${p?.industry || 'sector —'} · ${p?.cap_bucket ? `${p.cap_bucket} cap` : 'cap bucket unknown'}` : (i.contract_reason || F.words(i.events?.at(-1)?.type) || '—'),
-        {action: 'chart', idea: i, name: nameOf(i), text: 'Chart'}];
-    };
-    const headers = ['Trigger / state time', 'Instrument', 'Side', 'Status', 'Entry / Stop / T1', 'Family', stock ? 'Sector · cap' : 'Last event', ''];
-    const b = [{t: 'note', text: 'Recorded ideas, not broker executions and not your trades. UNPROVEN rule matches.'},
-      {t: 'h3', text: `Triggered (paper) · ${live.length} open`}, live.length ? {t: 'table', headers, rows: live.map(row)} : {t: 'empty', text: 'No open paper ideas in this segment.'}];
-    // 8 Oct 2026 (user: overnight carry allowed): every carried option idea says the gap / weekend risk and trading days to expiry
-    const carried = live.map(i => ({i, c: M.carryFacts ? M.carryFacts(i, cal, now) : null})).filter(x => x.c);
-    if (carried.length) b.push({t: 'h3', text: `Carried overnight · ${carried.length}`}, {t: 'list', cls: 'dv-carry-list', items: carried.map(({i, c}) => `${nameOf(i)} (opened ${c.openedSession}): ${c.notes.join(' ')}`)});
-    if (st.history) b.push({t: 'h3', text: `History (paper) · ${hist.length}`}, hist.length ? {t: 'table', headers, rows: hist.map(row)} : {t: 'empty', text: 'No paper ideas in history.'});
-    b.push({t: 'h3', text: `Watchlist & pending (paper) · ${pend.length}`}, pend.length ? {t: 'table', headers, rows: pend.map(row)} : {t: 'empty', text: 'Nothing pending on watch.'});
-    const appr = ['buy', 'sell'].flatMap(k => (st.top?.stocks?.[k] || []).filter(r => r.status === 'APPROACHING'));
-    if (stock) b.push({t: 'h3', text: `Daily scan: approaching · ${appr.length}${st.top?.scan?.as_of ? ` (scan ${F.stamp(st.top.scan.as_of)})` : ''}`},
-      appr.length ? {t: 'table', headers: ['Symbol', 'Side', 'Status', 'Scan time', 'Level', 'Why'], rows: appr.map(r => [r.symbol, r.side || '—', F.words(r.status), r.as_of ? `${F.stamp(r.as_of)} IST` : 'time unavailable', F.price(r.trigger ?? r.level ?? r.entry), (r.reasons || []).slice(0, 2).join(' · ')])}
-        : {t: 'empty', text: st.top ? 'No approaching setups in the last daily scan.' : 'Daily scan unavailable.'});
-    if (hiddenShorts && !st.shorts) b.push({t: 'note', text: `${hiddenShorts} short (SELL) stock idea(s) hidden: tick "Short stock ideas" to show.`});
-    return {blocks: b, symbols: stock ? all.map(i => String(i.symbol || '').toUpperCase()) : []};
-  }
-
-  // Scanner (GET /scanner, /indicators/{symbol}): UNPROVEN, watch only
-  const SCAN_TAG = {BREAKOUT_PDH: 'Breakout PDH', BREAKDOWN_PDL: 'Breakdown PDL', ORB_UP: 'ORB up', ORB_DOWN: 'ORB down', INSIDE: 'Inside day', GAP_UP: 'Gap up', GAP_DOWN: 'Gap down'};
-  const scanTags = r => (Array.isArray(r.tags) ? r.tags : r.tag ? [r.tag] : []);
-  // T-1116: a breakout confirmed on a closed bar keeps its tag for the day; once the price is back inside it reads "earlier"
-  const SCAN_EARLIER = {BREAKOUT_PDH: ['pdh', 'Broke PDH earlier'], BREAKDOWN_PDL: ['pdl', 'Broke PDL earlier']};
-  const scanTagText = r => {
-    if (!r.tag) return '—';
-    const e = SCAN_EARLIER[r.tag];
-    return e && r.level_state?.[e[0]] === 'BROKE_EARLIER' ? e[1] : (SCAN_TAG[r.tag] || F.words(r.tag));
-  };
-  const SCAN_FILTERS = Object.freeze([['all', 'All', () => true], ['breakouts', 'Breakouts', r => scanTags(r).some(t => t === 'BREAKOUT_PDH' || t === 'ORB_UP')],
-    ['breakdowns', 'Breakdowns', r => scanTags(r).some(t => t === 'BREAKDOWN_PDL' || t === 'ORB_DOWN')], ['gapup', 'Gap up', r => scanTags(r).includes('GAP_UP')], ['gapdown', 'Gap down', r => scanTags(r).includes('GAP_DOWN')]]);
-  const SCAN_NOTE = 'UNPROVEN · watch only · not alerts. Rising / falling = change from the previous close; the thresholds are settings not yet tested on past data.';
-  const scanPct = (v, d = 2) => (isNum(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}%` : '—');
-  function scannerView(data, filter) {
-    const test = (SCAN_FILTERS.find(f => f[0] === filter) || SCAN_FILTERS[0])[2];
-    const c = data.counts || {};
-    const status = data.engine === 'UNREACHABLE' ? 'Signal engine unreachable: no scan is running; nothing below is live.'
-      : `${data.stale ? 'STALE · ' : data.session_open === false ? 'MARKET CLOSED · ' : ''}as of ${F.hhmm(data.as_of)} IST · ${data.ticking ?? '—'} of ${data.universe ?? '—'} stocks ticking · rising ${c.rising ?? '—'} · falling ${c.falling ?? '—'} · breakouts ${c.breakout ?? '—'} · breakdowns ${c.breakdown ?? '—'}`;
-    const side = key => {
-      const rows = (data[key] || []).filter(r => r && r.symbol && test(r));
-      return {blocks: [{t: 'h3', text: `${key === 'rising' ? 'Rising' : 'Falling'} · ${rows.length}`}, rows.length ? {t: 'table', headers: ['Symbol', 'LTP', '% chg', 'Gap', 'vs PDH / PDL', 'Tag', 'Rel vol', ''],
-        rows: rows.map(r => [r.symbol, F.price(r.ltp), scanPct(r.change_pct), scanPct(r.gap_pct, 1),
-          isNum(r.ltp) && isNum(r.pdh) && r.ltp > r.pdh ? `▲ PDH ${scanPct((r.ltp / r.pdh - 1) * 100, 1)}` : isNum(r.ltp) && isNum(r.pdl) && r.ltp < r.pdl ? `▼ PDL ${scanPct((r.ltp / r.pdl - 1) * 100, 1)}` : isNum(r.pdh) ? 'inside range' : '—',
-          scanTagText(r), isNum(r.rel_volume) ? `${r.rel_volume.toFixed(1)}×` : '—', {action: 'indicators', symbol: r.symbol, text: 'Indicators'}])} : {t: 'empty', text: `No ${key} stock matches.`}]};
-    };
-    const t = data.thresholds;
-    return {status, blocks: [{t: 'cols', items: [side('rising'), side('falling')]}],
-      note: t ? `Rising ≥ +${t.min_move_pct}% / falling ≤ −${t.min_move_pct}% · strong ≥ ${t.strong_move_pct}% · gap ≥ ${t.gap_min_pct}% · opening range ${t.orb_minutes} min · top ${t.top_n} each side. default settings not yet tested on past data, not alerts.` : ''};
-  }
-  const scannerFail = e => (/404|501/.test(String(e && e.message)) ? 'Scanner not available in this build.' : `The Orchestrator could not be reached (${e && e.message}); the last data, if any, is not current.`);
-  function indicatorsView(d, sym) {
-    const tfs = ['5m', '15m', '60m'], rowsDef = [['Close', 'close'], ['EMA 9', 'ema9'], ['EMA 21', 'ema21'], ['EMA 44', 'ema44'], ['EMA 200', 'ema200'], ['RSI 14', 'rsi14'], ['ATR 14', 'atr14'], ['VWAP (session)', 'vwap']];
-    const p = d.price || {};
-    const rules = ['ce', 'pe'].map(s => { const r = (d.rules || {})[s] || {}; return {k: `${s.toUpperCase()} rule ${r.state ? F.words(r.state) : '—'}`, v: (r.conditions || []).map(c => `${c.ok === true ? '✓' : c.ok === false ? '✗' : '?'} ${c.label || c.id}`).join(' · ') || 'no conditions reported'}; });
-    return [{t: 'h3', text: `Indicators · ${d.symbol || sym} · as of ${F.hhmm(d.as_of)} IST`},
-      {t: 'kv', rows: [{k: 'LTP · PDC · PDH · PDL', v: `${F.price(p.ltp)} · ${F.price(p.pdc)} · ${F.price(p.pdh)} · ${F.price(p.pdl)}`}, {k: '% chg · gap', v: `${scanPct(p.change_pct)} · ${scanPct(p.gap_pct, 1)}`}, ...rules]},
-      {t: 'table', headers: ['', ...tfs.map(tf => ((d.warm || {})[tf] === false ? `${tf} · warming up` : tf))], rows: rowsDef.map(([label, key]) => [label, ...tfs.map(tf => { const v = ((d.tf || {})[tf] || {})[key]; return isNum(v) ? (key === 'rsi14' ? v.toFixed(1) : F.price(v)) : '—'; })])},
-      {t: 'note', text: 'Values from closed bars only. Display only: the rule conditions are the signal engine\'s.'}];
-  }
-
-  // Diagnostics: the signal engine (GET /signal-engine) and its observed hit rate (GET /observed-signals)
-  const ENGINE_DOWN = {health: {status: 'DISABLED', reason: 'ORCHESTRATOR_UNREACHABLE'}};
-  const OBSERVED_FAIL = [{k: 'Observed hit rate', v: 'could not be read; the last value stays unknown', tone: 'act'}];
-  function engineView(d) {
-    const h = d?.health || {}, s = h.signals_today || {}, sig = d?.signals || {};
-    const observe = (h.mode || sig.mode) !== 'submit';
-    const rows = (sig.signals || []).map(r => ({t: 'details', summary: [`${F.hhmm(r.bar_open)} · ${r.symbol} ${r.side} · ${String(r.status).toUpperCase()} · trigger ${F.price(r.trigger_close)} · invalidation ${F.price(r.invalidation)}`],
-      blocks: [{t: 'kv', rows: [...(r.reason ? [{k: 'Reason', v: r.reason}] : []), ...(r.would_be ? [{k: 'If submit were on', v: `${r.would_be.status}${r.would_be.reason ? `: ${r.would_be.reason}` : ''}`}] : []),
-        ...(r.conditions || []).map(c => ({k: c.label || c.id, v: `${c.ok === true ? '✓ met' : c.ok === false ? '✗ not met' : '? unknown'}${c.value != null ? ` (value ${c.value}, threshold ${c.threshold})` : ''}`, tone: c.ok === false ? 'crit' : c.ok === true ? 'ok' : 'act'})),
-        {k: 'Config · signal', v: `${r.config_hash || '—'} · ${r.signal_id}`}]}]}));
-    return [{t: 'kv', rows: [{k: 'Status', v: `${h.status || 'DISABLED'}${h.reason ? ` · ${h.reason}` : ''}`, tone: h.status === 'READY' ? '' : 'act'},
-      {k: 'Last tick · symbols', v: `${isNum(h.last_tick_age_s) ? `${h.last_tick_age_s.toFixed(1)} s` : '—'} · ${h.symbols?.ticking ?? 0}/${h.symbols?.subscribed ?? 0}`},
-      {k: 'Signals today', v: `${s.observed ?? 0} observed · ${s.submitted ?? 0} submitted · mode ${observe ? 'OBSERVE' : 'SUBMIT'} · ${observe ? 'UNPROVEN · watch only' : 'UNPROVEN · UNCALIBRATED'}`}]},
-    ...(rows.length ? rows : [{t: 'empty', text: 'No signals yet today. No alert is better than a false alarm.'}])];
-  }
-
   // ── T-1392: Test a day (GET / POST /test-day/runs, GET .../desk?at=): the one runner, one view ─────────────────────
   const TEST_DAY_TEXT = Object.freeze({queued: 'Queued: the night worker starts it within a minute (never inside the change freeze).',
     failed: m => `The run did not start: ${m}`, none: 'No day tested yet. Pick a recorded day and press Run this day.',
@@ -648,75 +498,7 @@
   }
   const replaySummary = (d, session) => `${session} · ${d.summary.candles_replayed} candles · ${d.summary.recorded_alerts} recorded alerts. Ctrl + scroll to zoom, drag to pan. ${(d.limitations || []).join(' ')}`;
 
-  // ── T-1607: Operations (release readiness, service health, after-close batches, service performance) ──────────────────
-  // One view for both Desks; the old Desk copied hidden panels (release-ui.js, dashboard.js health bar, operations.js).
-  const SERVICE_NAMES = Object.freeze([['orchestrator', 'Orchestrator'], ['server', 'MarketMind server'], ['insight', 'Insight'], ['tracker', 'Tracker']]);
-  function releaseView(d) {
-    if (!d || typeof d !== 'object' || !Array.isArray(d.gates)) {
-      return [{t: 'h3', text: 'Session testing & alert release'}, {t: 'note', text: 'Observation status: UNVERIFIED — readiness could not be refreshed.'}, {t: 'empty', text: 'Release status unavailable'}];
-    }
-    return [{t: 'h3', text: 'Session testing & alert release'},
-      {t: 'note', text: `${d.mode} observation: ${(d.observation && d.observation.status) || 'UNVERIFIED'} · ${(d.observation && d.observation.detail) || 'Check market data before session testing.'}`},
-      {t: 'kv', rows: [{k: 'Alert release', v: `${d.status} · ${(d.sample && d.sample.market_session) || '—'}`, tone: d.status === 'BLOCKED' ? 'warn' : 'calm'}]},
-      {t: 'list', testid: 'release-gates', items: d.gates.map(g => `${g.passed ? '✓' : 'Blocked:'} ${String(g.code || '').replaceAll('_', ' ')} — ${g.detail}`)},
-      {t: 'note', text: `${d.warning || ''} Simulated UI samples are disabled.`.trim()}];
-  }
-  function serviceHealthView(h) {
-    return [{t: 'h3', text: 'Service health'}, {t: 'kv', rows: SERVICE_NAMES.map(([key, name]) => {
-      const st = (h && h[key]) || 'unavailable', deferred = ['disabled', 'deferred', 'unconfigured'].includes(st);
-      return {k: name, v: st, tone: st === 'healthy' ? 'good' : deferred ? 'calm' : 'bad'};
-    })}, {t: 'note', text: 'Service availability is separate from market-data validity.'}];
-  }
-  function batchHealthView(health, error) {
-    const head = {t: 'h3', text: 'After-close batches'};
-    if (error || !health) return [head, {t: 'empty', text: `${error || 'Batch health unavailable'}: after-close job failures cannot be shown.`}];
-    const alerts = health.alerts || [];
-    if (!alerts.length) return [head, {t: 'note', text: 'After-close batches: no failed job, no unavailable source; F&O ban list loaded or not required today.'}];
-    return [head, {t: 'list', testid: 'batch-health', items: alerts.map(a => {
-      const at = a.at ? `${F.ist(a.at)} IST` : 'time not recorded';   // T-960: the one IST formatter
-      return `${a.severity} · ${a.job || a.source || a.kind} · ${at}${a.attempts != null ? ` · ${a.attempts} attempt(s)` : ''} — ${a.message || a.reason || ''}`;
-    })}];
-  }
-  function servicePerfView(summary, events, error) {
-    const head = [{t: 'h3', text: 'Service performance'}, {t: 'note', text: 'Reachability probes every minute. Request timings measure application work, not strategy accuracy.'}];
-    if (error || !summary) return [...head, {t: 'empty', text: error || 'Telemetry unavailable'}];
-    const lines = ((summary.latest_batch && summary.latest_batch.services) || []).map(sv => {
-      const m = (summary.request_metrics || {})[sv.service] || {};
-      if (sv.status === 'NOT_DEPLOYED') return `${sv.service} · not deployed`;   // F7-10: expected, not a failure
-      const ram = sv.runtime && sv.runtime.working_set_bytes ? `${Math.round(sv.runtime.working_set_bytes / 1048576)}MB` : 'unmeasured';
-      return `${sv.service} · ${sv.status} · probe ${sv.probe_ms}ms · RAM ${ram} · CPU ${sv.cpu_percent_one_core ?? '—'}% of one core · requests ${m.sample_size || 0} · p50 ${m.p50_ms ?? '—'}ms · p95 ${m.p95_ms ?? '—'}ms · p99 ${m.p99_ms ?? '—'}ms · server errors ${m.errors ?? '—'}`;
-    });
-    const recs = ((events && events.items) || []).slice(0, 15);
-    return [...head, lines.length ? {t: 'list', testid: 'service-performance', items: lines} : {t: 'empty', text: 'No performance batch yet: press Run performance batch.'},
-      {t: 'fold', summary: `Recent centralized request / response records (${recs.length})`, items: [{t: 'list', items: recs.map(r => JSON.stringify(r))}]}];
-  }
-  const OPS_BATCH = Object.freeze({label: 'Run performance batch', running: 'Running…', readOnly: 'Read-only here: run it on the desk PC'});
-
-  // ── T-1607: Diagnostics › decision audit trail (GET /history: the NIFTY engine's recorded decision cycles) ────────────
-  // The old Desk copied the retired layout's evidence cards and audit table, which nothing filled after 21 Oct; this is
-  // the audit trail on its own read, for both Desks. The NIFTY engine's context itself is the NIFTY side card.
-  const CONTEXT_DECISION_TEXT = 'Context only — the NIFTY engine does not alert (user decision 8 Oct)';
-  function decisionWord(token) {
-    const t = String(token || 'NO_TRADE').toUpperCase();
-    return t === 'CONTEXT' ? {text: 'CONTEXT ONLY', title: `${CONTEXT_DECISION_TEXT}. The staged NIFTY ideas are the alert source.`} : {text: t.replace(/_/g, ' '), title: ''};
-  }
-  function auditView(history) {
-    const items = history && Array.isArray(history.items) ? history.items : null;
-    const head = {t: 'h3', text: 'Decision audit trail'};
-    if (!items) return [head, {t: 'empty', text: 'Decision audit trail unavailable (GET /history did not answer).'}];
-    if (!items.length) return [head, {t: 'empty', text: 'No decision cycle recorded yet.'}];
-    const shown = items.slice(0, 50);
-    return [head, {t: 'note', text: `${items.length} decision${items.length === 1 ? '' : 's'} · newest first · the NIFTY context card is the NIFTY side (KPI strip)`},
-      {t: 'table', testid: 'audit-trail', headers: ['Time (IST)', 'Decision', 'Confidence', 'Conflict', 'Reasons', 'Version'],
-        rows: shown.map(d => [d.created_at ? F.hhmm(d.created_at) : '—',
-          {text: decisionWord(d.decision).text, strong: true}, d.data_confidence || '—', d.data_conflict ? 'YES' : 'NO',
-          (d.reasons || []).join(' · ').slice(0, 120) || '—', d.methodology_version || '—'])}];
-  }
-
-  // ── T-1607: Markets › option-alert workspace (GET /history/latest: the entry alerts trade-alarm.js accepts) ───────────
-  const VIEWS = {summaryView, outcomesView, outcomesFail, quietView, quietFail, flawOutcome, flawsView, candidatesView, CANDIDATE_TEXT, FLAW_TITLES, FLAW_KIND, shownAs, alertsView, alertsCsvHref,
-    watchingView, paperView, paperIdeasUrl, scannerView, scannerFail, SCAN_FILTERS, SCAN_NOTE, indicatorsView, engineView, ENGINE_DOWN, OBSERVED_FAIL,
-    testDayView, testDaySteps, testDayLatest, testDayNoRun, testDayBanner, TEST_DAY_TEXT, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary,
-    releaseView, serviceHealthView, batchHealthView, servicePerfView, OPS_BATCH, auditView, decisionWord, isEntryAlert, entryAlertsView};
-  module.exports = {SECTIONS, HOMES,momentHref, spanText, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime, paperLedgerHref, ...VIEWS};
+  const VIEWS = {summaryView, outcomesView, outcomesFail, quietView, quietFail, flawsView, candidatesView, CANDIDATE_TEXT, alertsView, alertsCsvHref,
+    watchingView, testDayView, testDaySteps, testDayLatest, testDayNoRun, testDayBanner, TEST_DAY_TEXT, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary};
+  module.exports = {SECTIONS, HOMES, momentHref, spanText, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, ...VIEWS};
 })();

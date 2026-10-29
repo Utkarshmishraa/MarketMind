@@ -6,7 +6,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
 const dash = path.join(__dirname, '../web/lib/desk-logic');
-const F = require(path.join(dash, 'desk-format.js'));
 const M = require(path.join(dash, 'desk-model.js'));
 const R = require(path.join(dash, 'desk-review.js'));
 const T = require(path.join(dash, 'desk-tour.js'));
@@ -29,14 +28,6 @@ const monitor = (over = {}) => ({config: {quote_stale_seconds: 120}, active: [{k
   alerts_policy: {enabled: true, group_window_seconds: 300, queue_visible_max: 7}, alert_stats: {flood: false},
   closed_today: {day: {realised: -1352, unrealised: -650, basis: 'FILLS_FIFO_V1'}, items: []}, ...over});
 const src = (over = {}) => ({monitor: monitor(), budget, session, limits: {idea_gate: {mode: 'enforce', min_override_chars: 10}}, riskDay, ...over});
-
-test('T-737 paper review labels firing, pending level, and watch state with their own source timestamps', () => {
-  const at = '2026-10-12T08:00:00Z';
-  assert.equal(R.paperIdeaTime({status: 'ACTIVE', events: [{type: 'NEW_IDEA', at}, {type: 'STOP_HIT', at: '2026-10-12T09:00:00Z'}]}, F), 'Triggered 12 Oct 13:30 IST');
-  assert.equal(R.paperIdeaTime({status: 'WATCHLIST', events: [{type: 'IDEA', at}, {type: 'WATCHLIST', at: '2026-10-12T08:10:00Z'}]}, F), 'Watching 12 Oct 13:40 IST');
-  assert.equal(R.paperIdeaTime({status: 'PENDING', events: [{type: 'IDEA', at}]}, F), 'Trigger set 12 Oct 13:30 IST');
-  assert.equal(R.paperIdeaTime({status: 'APPROACHING', events: []}, F), 'Approaching · time unavailable');
-});
 
 test('T-400 step 4: design 9.1 lines from item.sizing, risk_day, stop_check, time_facts and exposure', () => {
   const m = monitor();
@@ -167,12 +158,3 @@ test("after the close: the Tracker's rule review is rendered as sent; a leg with
   assert.equal(rv2.lines.find(l => l.k === 'Rule review').v, 'UNAVAILABLE: the Tracker sent no rule review for this leg');
   for (const l of [...rv.lines, ...rv2.lines]) assert.doesNotMatch(l.v, /you should|buy now|book now|STRONG|certain/i);
 });
-
-test('T-833 Session outcomes links to the paper ledger page', () => {
-  assert.equal(typeof R.paperLedgerHref, 'function');
-  assert.equal(R.paperLedgerHref('http://localhost:3000/orchestrator'), 'http://localhost:3000/paper-ledger');
-  assert.equal(R.paperLedgerHref('https://marketmind.example/orchestrator'), 'https://marketmind.example/paper-ledger');
-  assert.equal(R.paperLedgerHref('', new URL('http://127.0.0.1:8001/')), 'http://127.0.0.1:3000/paper-ledger');
-  assert.equal(R.paperLedgerHref('', new URL('https://desk.marketmind.example/')), '/paper-ledger');
-});
-
