@@ -60,6 +60,10 @@ def connect(timeout: float = 3.0) -> sqlite3.Connection:
             captured_at TEXT NOT NULL, dedup_key TEXT NOT NULL, row_sha256 TEXT NOT NULL,
             PRIMARY KEY (item_id, capture_date));
         CREATE INDEX IF NOT EXISTS idx_news_archive_captures_date ON news_archive_captures(capture_date);
+        -- T-2151: one AI summary per story (aiad.news.summaries, the after-close chain job news_summaries), labelled
+        -- with the provider and model that wrote it; a story without a row is "not summarised yet"
+        CREATE TABLE IF NOT EXISTS news_ai_summaries (dedup_key TEXT PRIMARY KEY, text TEXT NOT NULL,
+            provider TEXT NOT NULL, model TEXT NOT NULL, created_at TEXT NOT NULL);
     """)
     return conn
 
@@ -129,6 +133,8 @@ def prune(conn: sqlite3.Connection, now: datetime) -> int:
     cutoff = _iso(now - timedelta(days=retention_days()))
     with conn:
         removed = conn.execute("DELETE FROM news_items WHERE last_seen_at < ?", (cutoff,)).rowcount
+        conn.execute("DELETE FROM news_ai_summaries WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items) "
+                     "AND dedup_key NOT IN (SELECT dedup_key FROM news_archive)")
         conn.execute("DELETE FROM news_aliases WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items) "
                      "AND dedup_key NOT IN (SELECT dedup_key FROM news_archive)")   # the copied old ids stay resolvable
         conn.execute("DELETE FROM news_runs WHERE run_at NOT IN (SELECT run_at FROM news_runs ORDER BY run_at DESC LIMIT 200)")
@@ -152,11 +158,37 @@ def mark_indexed(conn: sqlite3.Connection, keys: list[str]) -> None:
         conn.executemany("UPDATE news_items SET rag_indexed = 1 WHERE dedup_key = ?", [(k,) for k in keys])
 
 
+def unsummarised(conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
+    """T-2151: the newest current stories that have no AI summary yet (newest publication first, undated last)."""
+    rows = conn.execute("SELECT payload_json FROM news_items WHERE dedup_key NOT IN (SELECT dedup_key FROM news_ai_summaries) "
+                        "ORDER BY published_at IS NULL, published_at DESC, ingested_at DESC LIMIT ?",
+                        (max(1, int(limit)),)).fetchall()
+    return [json.loads(r[0]) for r in rows]
+
+
+def save_summary(conn: sqlite3.Connection, key: str, text: str, *, provider: str, model: str, now: datetime) -> None:
+    with conn:
+        conn.execute("INSERT OR REPLACE INTO news_ai_summaries VALUES (?, ?, ?, ?, ?)", (key, text, provider, model, _iso(now)))
+
+
+def with_summaries(conn: sqlite3.Connection, stories: list[dict]) -> list[dict]:
+    """Each story with its stored AI summary (`ai_summary`), or None when it has not been summarised yet."""
+    keys = [s["dedup_key"] for s in stories if s.get("dedup_key")]
+    found: dict[str, dict] = {}
+    for i in range(0, len(keys), 500):
+        part = keys[i:i + 500]
+        for key, text, provider, model, at in conn.execute(
+                "SELECT dedup_key, text, provider, model, created_at FROM news_ai_summaries WHERE dedup_key IN "
+                f"({','.join('?' * len(part))})", part):
+            found[key] = {"text": text, "provider": provider, "model": model, "created_at": at}
+    return [{**s, "ai_summary": found.get(s.get("dedup_key"))} for s in stories]
+
+
 def get(conn: sqlite3.Connection, key: str) -> dict | None:
     """A story by dedup key: a current one, else one copied from MIA's old store (T-1257)."""
     row = (conn.execute("SELECT payload_json FROM news_items WHERE dedup_key = ?", (key,)).fetchone()
            or conn.execute("SELECT payload_json FROM news_archive WHERE dedup_key = ?", (key,)).fetchone())
-    return json.loads(row[0]) if row else None
+    return with_summaries(conn, [json.loads(row[0])])[0] if row else None
 
 
 def recent_runs(conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
@@ -214,7 +246,7 @@ def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = Fal
         candidates = [s for s in stories if count(s) >= 1 and fresh(s)]
     candidates.sort(key=lambda s: (_ts(s.get("published_at")) is not None, _ts(s.get("published_at")) or 0.0,
                                    float(s.get("rank_score") or 0)), reverse=True)
-    paged = candidates[offset: offset + limit]
+    paged = with_summaries(conn, candidates[offset: offset + limit])
     has_more = offset + limit < len(candidates)
     info = ingestion(conn)
     last_ok = _ts(info.get("last_ok_at"))

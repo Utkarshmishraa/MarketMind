@@ -62,10 +62,22 @@ def to_legacy_item(story: dict) -> dict:
                          "clusterSize": int(prov.get("cluster_size") or 1)},
         "rankScore": float(story.get("rank_score") or 0.0),
         "whyThisCall": _WHY,
-        "aiPreview": {"model": "NOT_RUN", "runId": "", "keyTakeaways": [
-            f"We checked {len(counted)} sources for this story: {', '.join(counted)}.",
-            "Informational coverage; possible India effects require confirmation from market data."]},
+        "aiPreview": ai_preview(story.get("ai_summary"), counted),
     }
+
+
+def ai_preview(summary: dict | None, counted: list[str]) -> dict:
+    """T-2151: the story's AI summary from AIAD (aiad.news.v1 `ai_summary`) with its provider and model, or an honest
+    'not summarised yet' (model NOT_RUN, no summary text) when AIAD has none. Never a made-up summary."""
+    takeaways = [f"We checked {len(counted)} sources for this story: {', '.join(counted)}.",
+                 "Informational coverage; possible India effects require confirmation from market data."]
+    text = str((summary or {}).get("text") or "").strip()
+    if not text:
+        return {"model": "NOT_RUN", "runId": "", "keyTakeaways": takeaways, "status": "NOT_SUMMARISED_YET",
+                "provider": None, "summary": None, "summarisedAt": None}
+    return {"model": str(summary.get("model") or "unknown"), "runId": "", "keyTakeaways": [text, *takeaways],
+            "status": "SUMMARISED", "provider": str(summary.get("provider") or "unknown"), "summary": text,
+            "summarisedAt": summary.get("created_at")}
 
 
 def to_legacy_page(body: dict) -> dict:
@@ -204,7 +216,8 @@ def get_news_item(item_id: str, force: bool) -> dict | None:
             if response.status_code == 200:
                 item = to_legacy_item(response.json())
                 return {**item, "aiAnalysis": {
-                    "model": "NOT_RUN", "runId": "", "thesis": _WHY,
+                    "model": item["aiPreview"]["model"], "provider": item["aiPreview"]["provider"],
+                    "summary": item["aiPreview"]["summary"], "runId": "", "thesis": _WHY,
                     "confidenceRationale": "Source coverage is not a calibrated confidence or trading probability.",
                     "keyTakeaways": item["aiPreview"]["keyTakeaways"],
                     "riskFlags": ["Market conditions can change quickly. Re-check before taking action."],

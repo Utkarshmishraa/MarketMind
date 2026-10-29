@@ -62,6 +62,17 @@ class Provenance(BaseModel):
     verified: Literal[False] = False                         # source count is not fact verification
 
 
+class AiSummary(BaseModel):
+    """T-2151: a story's AI summary, written after the close by the news_summaries job from the story's own title and
+    source text only. Always labelled with the provider and model that wrote it; a reading aid, never a trade signal.
+    A story without one has `ai_summary` None (not summarised yet), never a placeholder text."""
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=1200)
+    provider: str = Field(min_length=1, max_length=40)
+    model: str = Field(min_length=1, max_length=120)
+    created_at: str
+
+
 class NewsEvidence(BaseModel):
     model_config = ConfigDict(extra="forbid")
     schema_version: Literal["aiad.news.v1"] = SCHEMA_VERSION
@@ -81,6 +92,7 @@ class NewsEvidence(BaseModel):
     market_cap_bucket: str = "LARGE"
     india_impact: list[dict[str, str]] = Field(default_factory=list)
     rank_score: float = 0.0
+    ai_summary: AiSummary | None = None    # T-2151: None = not summarised yet
 
 
 class PageInfo(BaseModel):
