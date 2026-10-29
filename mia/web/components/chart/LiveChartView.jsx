@@ -16,7 +16,8 @@ import { whyTexts } from './teaching';
 import { plain } from '@/lib/plain-words';
 import { positionPriceStatus } from '../personal/live-prices';
 import { SHOW_DEFAULT, SHOW_GROUPS } from './display';
-import {stockChoices} from './stock-search';
+import {stockChoices, stockResultsView} from './stock-search';
+import {LAYOUT} from '@/lib/ui-layout.js';
 import stopForce from '@/lib/stop-in-force.js';   // T-2050: the one stop of an open leg
 
 // T-1020: the keyboard / mouse hint is the readout's tooltip (it took a full line under the chart)
@@ -50,6 +51,11 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
   const [heldSections, setHeldSections] = useState(null);
   const shown = heldSections || sections;
   const stockResults = useMemo(() => stockChoices({items: availableStocks}, stockValue), [availableStocks, stockValue]);
+  // T-2170: a short list (layout.json chartSearch.shown) plus "Show more" (chartSearch.step); a new search starts short again
+  const {shown: firstShown, step: moreStep} = LAYOUT.chartSearch;
+  const [more, setMore] = useState({query: '', shown: firstShown});
+  const shownCount = more.query === stockValue ? more.shown : firstShown;
+  const stockView = stockResultsView(stockResults, shownCount, moreStep);
   // the list is held still under the pointer, except for the answer the trader asked for by opening a waiting lane
   useEffect(() => { setHeldSections(held => {
     if (!held) return null;
@@ -101,9 +107,13 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
         <div className={styles.stockResults} id="chart-stock-results" data-testid="chart-stock-results">
           {stockListLoading ? <p className={styles.dim} role="status">Loading stocks…</p>
             : stockListError ? <p className={styles.dim} role="status">{stockListError}</p>
-              : stockResults.length ? <ul className={styles.stockList} aria-label="Available stocks">{stockResults.map(item => <li key={item.symbol}>
+              : stockResults.length ? <><ul className={styles.stockList} aria-label="Available stocks">{stockView.visible.map(item => <li key={item.symbol}>
                 <button type="button" className={styles.stockChoice} onClick={() => onStockPick(item.symbol)}><strong>{item.symbol}</strong>{item.companyName ? <small>{item.companyName}</small> : null}</button>
               </li>)}</ul>
+                {stockView.hidden > 0 ? <p className={styles.stockMore} data-testid="chart-stock-more">
+                  <button type="button" className={styles.stockMoreBtn} onClick={() => setMore({query: stockValue, shown: shownCount + moreStep})}>Show {stockView.next} more</button>
+                  <span className={styles.dim}>{stockView.hidden} more · type to narrow</span>
+                </p> : null}</>
                 : <p className={styles.dim} role="status">{stockValue.trim() ? 'No stocks match.' : 'No stocks listed.'}</p>}
         </div>
       </form>

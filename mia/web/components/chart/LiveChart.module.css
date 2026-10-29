@@ -60,7 +60,11 @@
 .watchRemove { flex: none; min-height: 28px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--dim); cursor: pointer; font-size: 12px; }
 .watchRemove:hover { color: var(--tx); background: var(--s2); }
 .stockForm { display: flex; flex-direction: column; gap: 4px; }
-.stockResults { min-width: 0; max-height: 210px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--s1); }
+/* T-2170 (owner 29 Oct: one scroll area per page): as tall as its rows, layout.json chartSearch.shown matches, then "Show more" */
+.stockResults { min-width: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--s1); }
+.stockMore { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; padding: 4px 8px 6px; font-size: 12px; }
+.stockMoreBtn { min-height: 28px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--tx); cursor: pointer; font-size: 12px; }
+.stockMoreBtn:hover, .stockMoreBtn:focus-visible { background: var(--s2); }
 .stockResults > .dim { margin: 0; padding: 6px 8px; }
 .stockList { list-style: none; margin: 0; padding: 2px; display: flex; flex-direction: column; gap: 2px; }
 .stockChoice { display: flex; flex-direction: column; width: 100%; min-width: 0; text-align: left; border: 1px solid transparent; border-radius: 4px; padding: 4px 6px; background: transparent; cursor: pointer; }
