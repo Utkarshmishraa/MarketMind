@@ -9,6 +9,10 @@ const QUIET_MS = 500;
 const CAP_MS = 15000;
 // T-2110: the one stream rule, shared with the in-app beacon (mia/web/lib/page-timing.js)
 const {isStreamPath} = require('../mia/web/lib/stream-paths.cjs');
+// T-2008: the one poll-repeat rule, shared with the in-app beacon (a path polling again after its answer is not loading)
+const {pollRepeats} = require('../mia/web/lib/poll-repeat.cjs');
+
+const pathOf = request => { try { return new URL(String(request.url())).pathname; } catch { return String(request.url()); } };
 
 /** A long-lived stream: an EventSource or WebSocket, or one of the app's SSE URLs read with fetch (the price stream,
  * the decisions event stream). /api/shell/stream is NOT one: a plain GET of the WebSocket's health that ends. */
@@ -28,13 +32,14 @@ function trackQuiet(page, {quietMs = QUIET_MS, capMs = CAP_MS, now = Date.now, s
   const t0 = now();
   const inflight = new Set();
   const streams = new Set();
+  const polls = pollRepeats();
   let lastActivity = t0;
   const start = r => {
     if (isStream(r)) { streams.add(String(r.url()).replace(/\?.*$/, '')); return; }
-    if (!counts(r)) return;
+    if (!counts(r) || polls.isRepeat(pathOf(r))) return;   // T-2008: a 1 s price poll repeating is not loading
     inflight.add(r); lastActivity = now();
   };
-  const end = r => { if (inflight.delete(r)) lastActivity = now(); };
+  const end = r => { if (inflight.delete(r)) { lastActivity = now(); polls.answered(pathOf(r)); } };
   page.on('request', start);
   page.on('requestfinished', end);
   page.on('requestfailed', end);

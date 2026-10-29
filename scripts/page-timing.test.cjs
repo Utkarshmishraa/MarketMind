@@ -99,3 +99,39 @@ test('first content is a fresh card with data, a Desk row or the chart; a loadin
   assert.equal(hasDataShown(doc({reactRows: true})), true);   // T-1645: the React Desk (the default /orchestrator) has no frame
   assert.equal(hasDataShown(doc({chart: true})), true);
 });
+
+// T-2008 (perf probe 29 Oct: /personal-trades settled 10.5-13.7 s, 12-15 reads of /personal/prices, slowest read
+// < 0.6 s; 1.2 s once no position was open): the open positions' live prices are read every 1 s, so each repeat started
+// inside the quiet gap and the page "loaded" until a timer slipped. The beacon's rule (mia/web/lib/poll-repeat.cjs).
+test('a path polling every 1 s after its first answer does not keep the page loading (old: the last poll)', async () => {
+  const page = new EventEmitter();
+  const clock = fakeClock();
+  const timing = trackQuiet(page, {now: clock.now, setTimer: clock.setTimer, capMs: 15000});
+  const positions = req('http://x/mia-backend/tracker/api/tracker/personal/positions?status=all');
+  page.emit('request', positions);
+  const done = timing.wait();
+  clock.at(250); page.emit('requestfinished', positions);
+  for (let i = 0; i < 14; i += 1) {
+    const prices = req('http://x/mia-backend/tracker/api/tracker/personal/prices');
+    clock.at(300 + i * 450); page.emit('request', prices);
+    clock.at(330 + i * 450); page.emit('requestfinished', prices);
+  }
+  clock.run(20000);
+  const r = await done;
+  assert.equal(r.timedOut, false);
+  assert.equal(r.settledMs, 330);   // the first answer of the prices poll; old code: 6180 (its 14th answer)
+});
+
+test('a second read of one path started before its first answer still loads', async () => {
+  const page = new EventEmitter();
+  const clock = fakeClock();
+  const timing = trackQuiet(page, {now: clock.now, setTimer: clock.setTimer});
+  const a = req('http://x/api/history?x=1'), b = req('http://x/api/history?x=2');
+  page.emit('request', a);
+  const done = timing.wait();
+  clock.at(100); page.emit('request', b);
+  clock.at(400); page.emit('requestfinished', a);
+  clock.at(900); page.emit('requestfinished', b);
+  clock.run(20000);
+  assert.equal((await done).settledMs, 900);
+});

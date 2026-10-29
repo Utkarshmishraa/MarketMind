@@ -5,7 +5,8 @@
 // at the view's start and hub answers, chunks and long tasks count. Genuinely serial or late-after-busy reads still
 // measure slow. Fake timers, fake channel, SIMULATED payloads only.
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {busyEnd, loadingReads, pendingPaths} from '../lib/page-timing';
+import {busyEnd, pendingPaths} from '../lib/page-timing';
+import {loadingReads} from '../lib/poll-repeat.cjs';
 import {createDataHub, BEAT_MS, JOIN_MS} from '../lib/data-hub';
 
 const Q = 1000;   // capture.settleQuietMs

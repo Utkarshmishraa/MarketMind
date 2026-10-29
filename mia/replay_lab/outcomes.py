@@ -18,7 +18,6 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
-import yaml
 
 CONFIG = Path(__file__).resolve().parents[1] / "config"
 OUTCOMES = ("T1_BEFORE_STOP", "STOP_FIRST", "NEITHER", "NO_DATA")
@@ -26,8 +25,13 @@ AMBIGUOUS_RULES = ("stop_first", "target_first", "ohlc_path")
 
 
 def load_costs(path: Path | None = None) -> dict[str, Any]:
-    raw = Path(path or CONFIG / "costs.yaml").read_bytes()
-    cfg = yaml.safe_load(raw) or {}
+    """config/costs.yaml with its ``config_version`` (content hash). T-2258: read every call (an edit applies on the
+    next call) but parsed once per file content (config_cache, a deep copy per caller): the Tracker's positions read
+    parsed it once per leg, ~6 ms each (status=all, 15 legs: ~100 of its ~165 ms)."""
+    from config_cache import parse_yaml
+    source = Path(path or CONFIG / "costs.yaml")
+    raw = source.read_bytes()
+    cfg = parse_yaml(raw, str(source)) or {}
     cfg["config_version"] = sha256(raw).hexdigest()[:12]
     return cfg
 

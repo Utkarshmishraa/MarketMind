@@ -2216,6 +2216,23 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine; switch on only after a live check that positions, levels and P&L read the same; a restart outside market hours.'
   note: 'T-1828 (25 Oct 2026): default off (owner: data-path changes ship switched off until proven live). A storage choice, not a market value. Before switching back off after it was on, the payload no longer holds the levels: older code reading the payload would not see them.'
+- id: data.personal_positions_shared_seconds
+  group: data
+  source:
+    kind: env
+    name: PERSONAL_POSITIONS_SHARED_SECONDS
+    service: tracker
+  default: '3'
+  label: Positions answer shared by other services
+  meaning: 'T-2258 (live 29 Oct: /api/tracker/personal/positions p95 401 ms, 172 of 188 reads in 15 min from other services): the positions answer that other MIA services read (decisions monitor, risk-day, closed-trade and summary reads) is built at most once per this many seconds per filter and shared by all of them; its as_of says when it was built. Browser reads are built per request. 0 = every read builds its own.'
+  unit: seconds
+  range: 0-15
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment of the trades container; a restart outside market hours.'
+  note: 'T-2258 (29 Oct 2026, lead): default = one Tracker poll (PERSONAL_TRADES_POLL_SECONDS 3), so a shared answer is never older than one positions read. Not a market value.'
 - id: alerts.personal_quote_age
   group: alerts
   source:
