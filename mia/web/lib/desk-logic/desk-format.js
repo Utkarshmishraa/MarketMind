@@ -20,6 +20,14 @@
   // T-960 (gate fix, 17 Oct): the day has no leading zero ("8 Oct"), the same as the client's one IST format
   // (lib/ist-format.js istDate: "5 Oct"), so the Desk and the app print one date and ageLabel matches the client after 24 h.
   const DT_DDMON = new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short'});
+  // T-2080: a session day ("2026-10-26") as "Mon 26 Oct" (no comma, whatever the browser); a calendar date, so read in UTC
+  const DT_WDAY = new Intl.DateTimeFormat('en-GB', {timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short'});
+  const sessionDay = iso => {
+    const d = new Date(`${iso}T00:00:00Z`);
+    if (!Number.isFinite(d.getTime())) return String(iso || 'an unknown day');
+    const part = Object.fromEntries(DT_WDAY.formatToParts(d).map(x => [x.type, x.value]));
+    return `${part.weekday} ${part.day} ${part.month}`;
+  };
   const money = v => num(v) ? `₹${NF_MONEY.format(v)}` : '—';
   const signedMoney = v => num(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}₹${NF_WHOLE.format(Math.abs(v))}` : '—';
   const ist = iso => { const date = dateOf(iso); return date ? DT_IST.format(date) : '—'; };
@@ -567,7 +575,7 @@
   // T-1473: the ONE plain-words map shared with the web (mia/web/lib/ui-core/plain-words.js, an ES module the page hands
   // over as globalThis.MIA_PLAIN). Read when text is rendered; without it (a page that does not load it) text passes unchanged.
   const plainText = s => { const P = globalThis.MIA_PLAIN; return P && typeof s === 'string' ? P.plainText(s) : s; };
-  const MIA_FMT = Object.freeze({plainText, tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_LABEL, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
+  const MIA_FMT = Object.freeze({plainText, tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_LABEL, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, sessionDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
     approveBlockReason, pctText, lotsText, ageLabel, dayAddIso, servedDayState, servedClosed, servedSession, coarseDuration, staleAge, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows, reviewLines});
   module.exports = MIA_FMT;

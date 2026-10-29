@@ -579,13 +579,6 @@
   }
   /** T-2080: a run's failure reason in words (the shared plain-words map: "MemoryError" -> "ran out of its memory allowance"). */
   const runError = e => (e ? P.plainCode(String(e)) : '');
-  const DAY_FMT = new Intl.DateTimeFormat('en-GB', {timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short'});
-  const shortDay = iso => {   // "Mon 26 Oct" (no comma, whatever the browser)
-    const d = new Date(`${iso}T00:00:00Z`);
-    if (!Number.isFinite(d.getTime())) return String(iso || 'an unknown day');
-    const part = Object.fromEntries(DAY_FMT.formatToParts(d).map(x => [x.type, x.value]));
-    return `${part.weekday} ${part.day} ${part.month}`;
-  };
   /** T-1946 / T-2080: the run TEST data shows when none is picked: the newest finished run with a window ({id, session,
    *  window}), or null. `runs` = GET /test-day/runs body (newest first). */
   function testDayLatest(body) {
@@ -596,8 +589,8 @@
   function testDayNoRun(body) {
     const last = (Array.isArray(body?.runs) ? body.runs : [])[0] || null;
     const why = !last ? '' : last.state === 'FAILED' || last.state === 'REFUSED'
-      ? ` The last run (${shortDay(last.session)}) ${last.state === 'REFUSED' ? 'was refused' : 'stopped'}: ${runError(last.error) || 'no reason recorded'}.`
-      : ` A run of ${shortDay(last.session)} is ${DAY_STATE[last.state] || String(last.state || '').toLowerCase()}.`;
+      ? ` The last run (${F.sessionDay(last.session)}) ${last.state === 'REFUSED' ? 'was refused' : 'stopped'}: ${runError(last.error) || 'no reason recorded'}.`
+      : ` A run of ${F.sessionDay(last.session)} is ${DAY_STATE[last.state] || String(last.state || '').toLowerCase()}.`;
     const fz = body?.freeze;   // the server's change-freeze window (market_schedule), never a time written here
     const when = fz?.start && fz?.end ? ` (outside ${fz.start}–${fz.end} IST on trading days)` : '';
     return `No finished Test-a-day run yet.${why} To start one: Backtest › Test a day, pick a recorded day and press Run this day${when}.`;

@@ -193,10 +193,10 @@ test('T-1561: the closed-market Premium now row keeps its paise and "(market clo
 });
 
 // T-1645 (T-978): the backtest-results line, one wording for both Desks; null while the results are current or unknown
-test('backtestLine: stale results name their date and reason; unavailable says so; current or unknown is no line',()=>{
+test('backtestLine: stale results name their date and reason; with no date they say not current; current or unknown is no line',()=>{
  const stale=V.backtestLine({backtest_results:{stale:true,covered_through:'2026-10-15',message:'SIMULATED reason'}});
- assert.deepEqual(stale,{key:'backtest',tone:'warn',text:'⚠ Backtest results from 15 Oct · not current',title:'SIMULATED reason'});
- assert.equal(V.backtestLine({backtest_results:{stale:true,covered_through:null}}).text,'⚠ Backtest results unavailable');
+ assert.deepEqual(stale,{key:'backtest',tone:'warn',text:'⚠ Backtest results are from 15 Oct: the after-close run did not finish',title:'SIMULATED reason'});
+ assert.equal(V.backtestLine({backtest_results:{stale:true,covered_through:null}}).text,'⚠ Backtest results are not current: the after-close run did not finish');   // one wording: ui-core/backtest-status.js
  assert.equal(V.backtestLine({backtest_results:{stale:false,covered_through:'2026-10-16'}}),null);
  assert.equal(V.backtestLine(null),null);
 });
