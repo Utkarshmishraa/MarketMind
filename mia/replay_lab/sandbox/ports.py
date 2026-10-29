@@ -115,15 +115,35 @@ class RecordedBars:
 
 
 TICKS = "market_minds/ticks"
+# T-2265: a contract is taped only while it is bar-leased (signal_engine.collector._accept: _bar_symbol), and a lease
+# end is not written to the tape. A silence of the contract's tape longer than this is read as the lease having ended
+# and a new lease starting (live: service._on_bar_lease_end drops the runtime with its open minute, the next lease gets
+# a fresh ContractRuntime whose first minute is dropped as partial and whose earlier minutes come from the back-fill).
+# UNCALIBRATED: 29 Oct 2026 tape, 11 sampled contracts: longest in-lease silence 72 s, lease gaps 204-503 s. A shorter
+# re-lease stays one segment (its two edge minutes may then differ from live).
+LEASE_GAP_S = 180.0
+
+
+def _lease_segments(ticks: list, gap_s: float = LEASE_GAP_S) -> list[list]:
+    """The tape's ticks (seq order) split where the receive time jumps by more than ``gap_s``: one list per lease."""
+    segments: list[list] = []
+    for tick in ticks:
+        if segments and (tick.ts_recv - segments[-1][-1].ts_recv).total_seconds() <= gap_s:
+            segments[-1].append(tick)
+        else:
+            segments.append([tick])
+    return segments
 
 
 def tape_minutes(data_dir: Path | str, session: date, name: str) -> dict | None:
     """T-1552 / T-1553 stage 3: the 1m bars the LIVE engine builds for a leased option contract, rebuilt from its
     recorded tick tape (``<data>/market_minds/ticks/symbol=<name>/date=<d>/*.parquet``) by the engine's own code
     (signal_engine.leases.ContractRuntime: the FO-session BarBuilder; the minute the first tick was received is
-    dropped as possibly partial). None when the session has no tape for ``name``. Returns ``{"bars": [Candle],
-    "stream_from": datetime, "ticks": int, "partial_dropped": int, "token": int, "last_tick": datetime}`` (UTC);
-    every bar is final (the tape is the whole day)."""
+    dropped as possibly partial). T-2265: each lease of the day (``_lease_segments``) gets its own runtime, as live;
+    the minute a lease ended in is never a bar (live drops the open bar with the runtime). None when the session has
+    no tape for ``name``. Returns ``{"bars": [Candle], "stream_from": datetime, "ticks": int, "partial_dropped": int,
+    "token": int, "last_tick": datetime, "leases": [{"stream_from", "last_tick"}]}`` (UTC; ``stream_from`` /
+    ``last_tick`` of the first / last lease); every bar is final (the tape is the whole day)."""
     folder = Path(data_dir) / TICKS / f"symbol={file_name(name)}" / f"date={session.isoformat()}"
     files = sorted(folder.glob("*.parquet")) if folder.is_dir() else []
     if not files:
@@ -140,16 +160,22 @@ def tape_minutes(data_dir: Path | str, session: date, name: str) -> dict | None:
     if not rows:
         return None
     rows.sort(key=lambda r: r[0])
-    first = rows[0][1]
-    runtime = ContractRuntime(first.token, name, "C", first.ts_recv.timestamp(), 2.0, 1, backfill=False)
-    for _, tick in rows:
-        runtime.on_tick(tick)
-    runtime.flush(datetime.max.replace(tzinfo=UTC) - timedelta(days=2))
-    bars = [Candle(b.ts_open.astimezone(UTC), b.ts_open.astimezone(UTC) + timedelta(minutes=1), b.o, b.h, b.l, b.c,
-                   int(b.v), True, "1m") for b in runtime.stack.series("1m")]
-    return {"bars": bars, "stream_from": runtime.stream_from.astimezone(UTC), "ticks": len(rows),
-            "partial_dropped": runtime.partial_dropped, "token": first.token,
-            "last_tick": max(r[1].ts_recv for r in rows).astimezone(UTC)}
+    segments = _lease_segments([tick for _, tick in rows])
+    bars, leases, partial = [], [], 0
+    for n, segment in enumerate(segments):
+        first = segment[0]
+        runtime = ContractRuntime(first.token, name, "C", first.ts_recv.timestamp(), 2.0, 1, backfill=False)
+        for tick in segment:
+            runtime.on_tick(tick)
+        if n == len(segments) - 1:   # the day's last lease: every minute closed (the caller cuts the last tick's)
+            runtime.flush(datetime.max.replace(tzinfo=UTC) - timedelta(days=2))
+        partial += runtime.partial_dropped
+        bars += [Candle(b.ts_open.astimezone(UTC), b.ts_open.astimezone(UTC) + timedelta(minutes=1), b.o, b.h, b.l,
+                        b.c, int(b.v), True, "1m") for b in runtime.stack.series("1m")]
+        leases.append({"stream_from": runtime.stream_from.astimezone(UTC),
+                       "last_tick": max(t.ts_recv for t in segment).astimezone(UTC)})
+    return {"bars": bars, "stream_from": leases[0]["stream_from"], "ticks": len(rows), "partial_dropped": partial,
+            "token": segments[0][0].token, "last_tick": leases[-1]["last_tick"], "leases": leases}
 
 
 class TapeOptionBars(RecordedBars):
@@ -171,7 +197,9 @@ class TapeOptionBars(RecordedBars):
         tape = tape_minutes(self.root, self.session, name)
         if tape is not None:
             cut = tape["stream_from"]
-            kept = [c for c in recorded if c.open_time < cut]
+            # Kite history outside the leases (before the first one; T-2265: between two, where live had no lease)
+            inside = [(lease["stream_from"], lease["last_tick"]) for lease in tape["leases"]]
+            kept = [c for c in recorded if not any(lo <= c.open_time <= hi for lo, hi in inside)]
             self.stream[name] = {"stream_from": cut.isoformat(), "ticks": tape["ticks"], "history_bars": len(kept),
                                  "stream_bars": len(tape["bars"]), "partial_dropped": tape["partial_dropped"]}
             self._minute[name] = sorted(kept + [c for c in tape["bars"] if c.open_time >= cut],
