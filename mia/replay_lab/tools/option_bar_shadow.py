@@ -65,8 +65,8 @@ def nfo_list(cache_dir: Path, session: date) -> tuple[dict[str, tuple[str, float
     """token -> (tradingsymbol, Kite tick_size) of the NFO options in the newest instrument list on or before
     ``session`` (market-data's dumps), and that list's file name; ({}, None) when there is none."""
     import csv
+    import gzip
     import io
-    from insight_data.kite import _read_dump
     found = []
     for path in Path(cache_dir).glob("instruments-NFO-*.csv*"):
         day = path.name.removeprefix("instruments-NFO-").split(".")[0]
@@ -76,7 +76,8 @@ def nfo_list(cache_dir: Path, session: date) -> tuple[dict[str, tuple[str, float
         return {}, None
     path = max(found)[2]
     out = {}
-    for row in csv.DictReader(io.StringIO(_read_dump(path))):
+    for row in csv.DictReader(io.StringIO(gzip.decompress(path.read_bytes()).decode("utf-8")
+                                          if path.suffix == ".gz" else path.read_text(encoding="utf-8"))):
         if row.get("instrument_type") in ("CE", "PE") and row.get("instrument_token"):
             try:
                 tick = float(row.get("tick_size") or 0) or None
