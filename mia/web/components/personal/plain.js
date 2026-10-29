@@ -5,7 +5,7 @@
 import {DASH, displayNameOf, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum} from '@/lib/personal-trades';
 import {plainText} from './plain-basis';
 import stopForce from '@/lib/stop-in-force.js';   // T-2050: the one stop of an open leg
-import {entryStopOf, fmtTradeR, isOption, istHM, stopSourceWord, underlyingLine, UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE} from './model';
+import {entryStopOf, fmtTradeR, isOption, istHM, moneyFromEntry, stopSourceWord, underlyingLine, UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE} from './model';
 import {isIndexSymbol} from '@/components/chart/quick-contract';   // T-1697: the light module, not the Charts model
 
 const n = v => (isNum(v) ? Number(v) : null);
@@ -131,10 +131,11 @@ export function priceLadder(p = {}, {open} = {}) {
   const entry = n(open ? p.avg_price : p.entry_price);
   const qty = n(p.quantity) == null ? null : Math.abs(n(p.quantity));
   const sign = sideOf(p) === 'SELL' ? -1 : 1;
-  const fromEntry = v => (entry == null || qty == null || !isNum(v) ? null : sign * (Number(v) - entry) * qty);
-  // T-1472 (owner 23 Oct): each level also in rupees per lot (one lot = the exchange lot size, from the payload)
+  // T-1472 (owner 23 Oct): each level also in rupees per lot (one lot = the exchange lot size, from the payload);
+  // T-1529: both from the one money function (personal/model.js moneyFromEntry)
   const lot = n(p.lot_size) != null && n(p.lot_size) > 0 ? n(p.lot_size) : null;
-  const perLot = v => (entry == null || lot == null || !isNum(v) ? null : sign * (Number(v) - entry) * lot);
+  const fromEntry = v => moneyFromEntry(v, entry, qty, sign);
+  const perLot = v => moneyFromEntry(v, entry, lot, sign);
   const entryStop = entryStopOf(open ? p : {...p, exit_at: p.exit_at ?? null});
   const lv = (open ? p.levels : p.levels_at_entry) || null;
   const lvOk = Boolean(lv) && (lv.status == null || lv.status === 'AVAILABLE');

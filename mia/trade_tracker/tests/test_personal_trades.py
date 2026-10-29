@@ -396,6 +396,22 @@ def test_t1311_the_positions_view_carries_the_level_block(setup):
     assert view["level_sources"]["mia"]["targets"] == view["levels"]["targets"] == [60.0, 65.0, 72.0]
 
 
+def test_t1529_a_closed_leg_carries_the_level_block_with_no_stop_in_force(setup):
+    """T-1529: the chart's MIA stop / target lines of a closed trade came only from a fallback to the raw ``levels``
+    (the view sent level_sources = None once the leg closed). The one level block now rides on closed legs too, with
+    MIA's stop at entry and targets; nothing is IN FORCE on a closed leg."""
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker, NOW))
+    upstream.open = False
+    run(sync(upstream, tracker, NOW + timedelta(minutes=1)))
+    closed = tracker.positions(NOW, "closed")["items"][0]
+    assert closed["status"] == "CLOSED"
+    block = closed["level_sources"]
+    assert block["mia"]["initial_stop"] == closed["levels"]["stop"] == 42.0
+    assert block["mia"]["targets"] == [60.0, 65.0, 72.0]
+    assert block["in_force"] is None
+
+
 def test_t1115_an_untrailed_stop_hit_stays_the_plain_stop_hit(setup):
     tracker, upstream, _ = setup
     run(sync(upstream, tracker, NOW))

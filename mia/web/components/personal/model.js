@@ -120,15 +120,23 @@ export function stopMoves(p = {}) {
   return [...mine, ...trail].sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
 }
 
+/**
+ * T-1529: THE ₹ of a level measured from the entry for a size (one lot = the exchange lot size, or the whole quantity),
+ * signed by the side (`sign` -1 for a sell); null when the level, the entry or the size is unknown. The Trades levels
+ * (levelMeasure) and the price ladder (plain.js priceLadder) both use it, never a copy of their own.
+ */
+export function moneyFromEntry(level, entry, size, sign = 1) {
+  return !isNum(level) || !isNum(entry) || !isNum(size) ? null : sign * (Number(level) - Number(entry)) * Number(size);
+}
+
 /** Points, ₹ per lot and trade R of a level measured from the entry (trade R = points ÷ the entry risk in points). */
 export function levelMeasure(level, p = {}) {
   const entry = num(p.anchor_entry) ?? num(p.avg_price) ?? num(p.entry_price);
-  const lot = num(p.lot_size);
   const {stop} = entryStopOf(p);
   if (!isNum(level) || entry == null) return {value: num(level), entry, pts: null, perLot: null, tradeR: null};
   const pts = sideSign(p) * (Number(level) - entry);
   const risk = stop == null ? null : Math.abs(entry - stop);
-  return {value: Number(level), entry, pts, perLot: lot == null ? null : pts * lot, tradeR: risk ? pts / risk : null};
+  return {value: Number(level), entry, pts, perLot: moneyFromEntry(level, entry, num(p.lot_size), sideSign(p)), tradeR: risk ? pts / risk : null};
 }
 
 /** MIA rule levels for this position (not an idea), in points, ₹/lot and trade R; UNAVAILABLE with the Tracker's reason. */

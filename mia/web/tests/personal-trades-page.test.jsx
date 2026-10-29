@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { configContext } from './support/config-context.js';
 import {
-  BACKEND_TICKETS, BAND_OPEN_KEY, bandLine, buildLanes, CLOSED_OPEN_KEY, readBandOpen, writeBandOpen, closedSummary, defaultRow, openRowLevels, readClosedOpen, writeClosedOpen, closedReview, entryStopOf, exitSourceOf, fillsTable, fmtTradeR, levelMeasure, partialExit, READ_PATHS,
+  BACKEND_TICKETS, BAND_OPEN_KEY, bandLine, buildLanes, CLOSED_OPEN_KEY, readBandOpen, writeBandOpen, closedSummary, defaultRow, openRowLevels, readClosedOpen, writeClosedOpen, closedReview, entryStopOf, exitSourceOf, fillsTable, fmtTradeR, levelMeasure, moneyFromEntry, partialExit, READ_PATHS,
   positionSyncNotice, readPlan, rBuckets, ruleAdherence, rowChip, ruleLevels, shortIstDay, squareOffFact, stopReached, stopReachedText, stopRisk, stripFigures, timeState, tradingMonth,
   cashLine, marketSession,
 } from '../components/personal/model.js';
@@ -154,6 +154,22 @@ describe('trade R is the only R; there is no account R unit (T-885)', () => {
     const html = text(renderToStaticMarkup(<TradeFile row={{ id: 'C1', kind: 'closed', p: old }} ctx={ctxFor()} />));
     expect(html).not.toMatch(/1R of that day|R \(acct\)/);
     expect(html).toMatch(/\+1\.90 trade R/);
+  });
+});
+
+describe('T-1529: one money-from-entry function for the levels and the price ladder', () => {
+  it('is side-signed, per lot or per quantity, and unknown (null) without the level, the entry or the size', () => {
+    expect(moneyFromEntry(196, 210, 30)).toBe(-420);            // a long's stop 14 pts under the entry, 1 lot of 30
+    expect(moneyFromEntry(196, 210, 30, -1)).toBe(420);         // the mirror for a sell
+    expect([moneyFromEntry(null, 210, 30), moneyFromEntry(196, null, 30), moneyFromEntry(196, 210, null)]).toEqual([null, null, null]);
+  });
+  it('the price ladder per lot and the Trades level per lot are the same number', () => {
+    const leg = { id: 'L', side: 'BUY', quantity: 60, lot_size: 30, avg_price: 210, anchor_entry: 210, ltp: 220, status: 'OPEN',
+      levels: { status: 'AVAILABLE', stop: 196, targets: [230], current_stop: 196 } };
+    const t1 = priceLadder(leg, { open: true }).find(r => r.key === 't1');
+    expect(t1.perLotN).toBe(levelMeasure(230, leg).perLot);
+    expect(t1.perLotN).toBe(600);
+    expect(t1.rupeesN).toBe(moneyFromEntry(230, 210, 60));
   });
 });
 

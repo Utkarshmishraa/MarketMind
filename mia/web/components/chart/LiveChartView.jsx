@@ -316,8 +316,11 @@ function OnSymbolCard({ view, fills, fillsAsOfText, symbolIdeas, lastPrice, nowM
             {t.status === 'OPEN' && t.price && Number.isFinite(Number(t.price.ltp)) ? <div data-testid="live-chart-position-price"><dt>Price</dt><dd>{fmtPrice(t.price.ltp)} <PositionPriceWord trade={t} nowMs={nowMs} /></dd></div> : null}
             {/* T-2050: the stop in force first (your plan > your GTT > MIA rule, with its source); MIA's levels stay as reference */}
             {t.status === 'OPEN' && t.level_sources?.in_force ? <div data-testid="live-chart-stop-in-force"><dt>Stop in force</dt><dd>{stopForce.stopInForce(t).text || 'none set'}</dd></div> : null}
-            <div><dt>{t.level_sources ? 'MIA stop at entry' : 'Stop at entry'}</dt><dd>{fmtPrice(t.levels_at_entry?.stop ?? t.level_sources?.mia?.initial_stop ?? (t.levels?.status === 'AVAILABLE' ? t.levels?.stop : null))}</dd></div>
-            <div><dt>{t.level_sources ? 'MIA stop now' : 'Stop now'}</dt><dd>{fmtPrice(t.level_sources ? t.level_sources.mia?.stop : t.levels?.current_stop)}</dd></div>
+            {/* T-1529: MIA's levels from the one level block (level_sources); without it they are UNAVAILABLE, never a guess */}
+            {t.level_sources ? <>
+              <div><dt>MIA stop at entry</dt><dd>{fmtPrice(t.level_sources.mia?.initial_stop)}</dd></div>
+              <div><dt>MIA stop now</dt><dd>{fmtPrice(t.level_sources.mia?.stop)}</dd></div>
+            </> : <div data-testid="live-chart-levels-unavailable"><dt>MIA levels</dt><dd>UNAVAILABLE (no level block from the Tracker)</dd></div>}
             {t.level_sources?.yours && (Number.isFinite(Number(t.level_sources.yours.gtt_stop)) || Number.isFinite(Number(t.level_sources.yours.gtt_target)) || Number.isFinite(Number(t.level_sources.yours.own_stop))) ? <div data-testid="live-chart-your-levels"><dt>Yours</dt><dd>{[
               Number.isFinite(Number(t.level_sources.yours.gtt_stop)) ? `GTT stop ${fmtPrice(t.level_sources.yours.gtt_stop)}` : null,
               Number.isFinite(Number(t.level_sources.yours.gtt_target)) ? `GTT target ${fmtPrice(t.level_sources.yours.gtt_target)}` : null,
