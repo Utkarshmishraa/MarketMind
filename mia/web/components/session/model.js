@@ -7,7 +7,7 @@ import {buildBanPayload, parseBanListText} from '@/lib/ban-list';
 import {buildControls} from '@/lib/session-controls';
 import {KITE_TOKEN} from '@/lib/kite-token';
 import {eventsView, newestStamp, rupees, UNAVAILABLE} from '../dashboard/model';
-import {dayLabel, dayStatus, hm, hmText, istNow, nearestSession, phaseAt, specialSession} from '../dashboard/schedule';
+import {dayLabel, dayStatus, hm, hmText, istNow, misOfDay, nearestSession, phaseAt, specialSession} from '../dashboard/schedule';
 
 export {UNAVAILABLE};
 
@@ -234,12 +234,6 @@ export function tradingDaysTo(config, today, iso) {
 // T-2180: Zerodha's MIS square-off of the day per segment, as the server's one reader (market_contracts/broker_mis.py)
 // answers it in config/context facts.misToday; segment-generic (F&O contracts, stocks with F&O, other stocks).
 const MIS_SEGMENTS = [['fo', 'F&O contracts'], ['cas_stocks', 'stocks with F&O'], ['non_cas_stocks', 'other stocks']];
-
-/** The server's cited special-session MIS answer for ``today``, else null (fail closed). */
-export function misOfDay(config, today) {
-  const m = config?.facts?.misToday;
-  return m && m.day === today && m.special === true && Array.isArray(m.evidence) && m.evidence.length ? m : null;
-}
 
 /** "Zerodha bulletin 461711, checked 29 Oct 2026" from the first evidence row. */
 export function misCitation(m) {

@@ -871,3 +871,37 @@ describe('T-855 trade file layout', () => {
     expect(text(html)).not.toContain('Plan · none set.');
   });
 });
+
+// T-2181: on a special session the MIS hint is judged against that day's own cited Zerodha time (config/context
+// facts.misToday, T-2180), never the regular F&O time (facts.misFo); without a cited time it says not known. Fixed clock
+// Sun 8 Nov 2026 14:30 IST (the served Muhurat session). SIMULATED misToday bodies (a cited 14:20 that differs from the
+// regular 15:26 so the old code, which compared with 15:26, misses it).
+describe('T-2181 MIS square-off hint on a special session reads facts.misToday', () => {
+  const MUHURAT = '2026-11-08';
+  const NOW_8NOV = ist('14:30:00', MUHURAT);
+  const CITED = { day: MUHURAT, special: true, fo: '14:20', cas_stocks: '14:10', non_cas_stocks: '14:15',
+    evidence: [{ url: 'https://zerodha.com/marketintel/bulletin/000000/simulated', title: 'SIMULATED Zerodha bulletin', retrieved: '2026-10-29' }],
+    source: 'mia/config/broker_rules.yaml zerodha.special_sessions' };
+  const cfg = misToday => { const c = configContext(); c.day = MUHURAT; c.facts.misToday = misToday; return c; };
+  const leg = { ...C1, entry_at: at('14:06:00', MUHURAT), exit_at: at('14:25:00', MUHURAT) };   // before 15:26, after 14:20
+  it('the fixed clock is the served Muhurat session', () => {
+    expect(new Date(NOW_8NOV).toISOString()).toBe('2026-11-08T09:00:00.000Z');
+    expect(config.schedule.session_days.special[MUHURAT]).toBeTruthy();
+  });
+  it('a cited special-session time is the one the exit is compared with, with its citation', () => {
+    const fact = squareOffFact(leg, cfg(CITED));
+    expect(fact).toMatch(/^Closed at 14:25, at or after the Zerodha MIS square-off 14:20 \(Diwali Muhurat trading, SIMULATED Zerodha bulletin\): possibly an exit by broker square-off/);
+    expect(squareOffFact({ ...leg, exit_at: at('14:15:00', MUHURAT) }, cfg(CITED))).toBeNull();   // before the cited time
+  });
+  it('without a cited time it says not known, never the regular 15:26', () => {
+    for (const m of [null, undefined, { ...CITED, evidence: [] }, { ...CITED, day: '2026-10-23' }, { ...CITED, fo: null }]) {
+      const late = squareOffFact({ ...leg, exit_at: at('15:30:00', MUHURAT) }, cfg(m));
+      expect(late).toMatch(/Zerodha MIS square-off time for it is not known/);
+      expect(late).not.toMatch(/15:26/);
+    }
+  });
+  it('a regular day keeps the regular F&O time (broker_rules.yaml)', () => {
+    expect(squareOffFact({ ...C1, exit_at: at('15:27:00') }, cfg(CITED))).toMatch(/at or after the Zerodha MIS square-off 15:26:/);
+    expect(squareOffFact({ ...C1, exit_at: at('15:20:00') }, cfg(CITED))).toBeNull();
+  });
+});
