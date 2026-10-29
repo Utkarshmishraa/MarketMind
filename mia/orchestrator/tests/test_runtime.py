@@ -605,13 +605,6 @@ class ApiTests(unittest.TestCase):
                 )
             )
 
-    def test_explanation_returns_not_found_for_unknown_decision(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            app = create_app(make_settings(Path(directory) / "api.sqlite3"))
-            with TestClient(app) as client:
-                response = client.get("/api/orchestrator/explanation/unknown")
-            self.assertEqual(response.status_code, 404)
-
 
 if __name__ == "__main__":
     unittest.main()

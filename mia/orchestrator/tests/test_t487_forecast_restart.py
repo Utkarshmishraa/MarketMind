@@ -136,8 +136,9 @@ def test_server_startup_restores_the_setup(tmp_path):
     row = _watch_row(now)
     repo.save_forecast(row)
 
-    with TestClient(create_app(settings, repo)) as client:
-        body = client.get("/api/orchestrator/setup").json()
+    app = create_app(settings, repo)
+    with TestClient(app):   # T-2144: the uncalled GET /setup route is retired; startup restore is read from the engine
+        body = app.state.forecast_engine.summary_dict()
     assert body["status"] == "WATCH_CE"
-    assert body["setup"]["forecast_id"] == row["forecast_id"]
+    assert body["forecast"]["forecast_id"] == row["forecast_id"]
     assert body["restart"]["outcome"] == "RESTORED" and body["reset_marker"] is None

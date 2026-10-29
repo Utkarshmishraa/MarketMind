@@ -25,7 +25,6 @@ from orchestrator.providers import AUTH_FAILED, ProviderError, ProviderManager, 
 from orchestrator.risk import RiskEngine
 from orchestrator.storage import Repository, utc_iso
 from orchestrator.clock import IST
-from orchestrator.replay import ReplayRequest, KiteReplayRequest, replay_day, fetch_replay_session
 from orchestrator.option_charts import TIMEFRAMES, alert_contract, chart_projection, sample_option_chart
 
 _CHART_INTERVALS = {'1m', '3m', '5m', '15m', '60m', 'day', 'minute', '3minute', '5minute', '15minute', '30minute',
@@ -358,11 +357,7 @@ def create_app(
         return decision_events.stats()
 
     # Small ephemeral candle cache; never a historical warehouse.
-    from collections import OrderedDict
     import asyncio
-    import time
-    replay_cache = OrderedDict()
-    replay_lock = asyncio.Lock()
     chart_cache = ChartCache(max_entries=50)    # T-250 V6: lifetime follows the bar interval; stale-on-error
     chart_locks: dict = {}
     app.state.chart_cache = chart_cache
@@ -629,58 +624,6 @@ def create_app(
             return await asyncio.to_thread(chart_projection,candles,contract,timeframe)
 
         return await serve_chart(key, timeframe, build)
-
-    @app.post("/api/orchestrator/replay/kite")
-    async def replay_kite(body: KiteReplayRequest):
-        key = str(body.session_date)
-        try:
-            async with replay_lock:
-                cached = replay_cache.get(key)
-                if cached and time.monotonic() - cached[0] < 300:
-                    request = cached[1]
-                else:
-                    request = await fetch_replay_session(manager.client, config, body.session_date)
-                    replay_cache[key] = (time.monotonic(), request)
-                    replay_cache.move_to_end(key)
-                    while len(replay_cache) > 5:
-                        replay_cache.popitem(last=False)
-            decisions = await asyncio.to_thread(repo.decisions_for_date, key)
-            evidence_by_id = {}
-            for decision in decisions:
-                decision_id = decision.get("decision_id")
-                bundle_id = decision.get("evidence_bundle_id")
-                if decision_id and bundle_id == decision_id:
-                    evidence_by_id[bundle_id] = await asyncio.to_thread(repo.decision_evidence, bundle_id)
-            report = await asyncio.to_thread(replay_day, request, decisions, evidence_by_id)
-            report["source"] = "ZERODHA_KITE_HISTORICAL"
-            report["cache_ttl_seconds"] = 300
-            return report
-        except PermissionError as exc:
-            raise HTTPException(503, str(exc)) from exc
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
-
-        except OSError as exc:
-            raise HTTPException(503, "Saved broker session is unavailable") from exc
-        except Exception as exc:  # noqa: BLE001 — say what failed instead of a bare 500 (RTX report, 5 Oct)
-            _log.exception("Kite replay %s failed", key)
-            raise HTTPException(500, f"Replay failed: {type(exc).__name__}: {str(exc)[:200]}") from exc
-
-    @app.post("/api/orchestrator/replay/day")
-    async def replay_session(body: ReplayRequest):
-        try:
-            import asyncio
-            key = str(body.session_date)
-            decisions = await asyncio.to_thread(repo.decisions_for_date, key)
-            evidence_by_id = {}
-            for decision in decisions:
-                decision_id = decision.get("decision_id")
-                bundle_id = decision.get("evidence_bundle_id")
-                if decision_id and bundle_id == decision_id:
-                    evidence_by_id[bundle_id] = await asyncio.to_thread(repo.decision_evidence, bundle_id)
-            return await asyncio.to_thread(replay_day, body, decisions, evidence_by_id)
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
 
     @app.get("/", include_in_schema=False)
     @app.get("/dashboard", include_in_schema=False)
@@ -1147,12 +1090,6 @@ def create_app(
             "count": len(bars),
         }
 
-    @app.post("/api/orchestrator/refresh")
-    async def refresh() -> dict[str, Any]:
-        """Manual "Refresh now" (T-250 ADR-1): joins a cycle already running, and is answered from the last cycle
-        when called again within REFRESH_MIN_INTERVAL_SECONDS. The scheduled cycle needs no browser."""
-        return await cycle_runner.run("manual")
-
     async def run_decision_cycle(trigger: str) -> dict[str, Any]:
         results = await manager.refresh()
 
@@ -1330,27 +1267,6 @@ def create_app(
             "canonical_regime": regime_vocab.evidence_regime(stored, captured),
         }
 
-    @app.get("/api/orchestrator/signals")
-    async def signals() -> dict[str, Any]:
-        snapshot = await asyncio.to_thread(repo.latest_technical_snapshot, "NIFTY", "5m")
-        breadth = await asyncio.to_thread(repo.latest_breadth_snapshot)
-        if snapshot is None:
-            return {
-                "instrument": "NIFTY",
-                "status": "UNAVAILABLE",
-                "signals": [],
-                "reason": "No technical data yet — trigger a refresh.",
-            }
-        from orchestrator import market_status   # T-282
-        captured = await asyncio.to_thread(market_status.captured_at, repo, "breadth")
-        return {
-            "instrument": "NIFTY",
-            **market_status.data_status(captured),
-            "technical": snapshot,
-            "breadth": ({**breadth, **market_status.rank_contributors(breadth.get("top_contributors"))}
-                        if breadth else breadth),
-        }
-
     @app.get("/api/orchestrator/decision")
     async def decision() -> dict[str, Any]:
         current = await asyncio.to_thread(repo.latest_decision)
@@ -1365,20 +1281,6 @@ def create_app(
         limit = max(1, min(limit, 500))
         return {**aiad_validation.summary(repo),
                 "validations": aiad_validation.list_validations(repo, limit, decision_id)}
-
-    @app.get("/api/orchestrator/setup")
-    async def setup() -> dict[str, Any]:
-        forecast_summary = forecast_engine.summary_dict()
-        stored = await asyncio.to_thread(repo.latest_forecast, "NIFTY")
-        return {
-            "instrument": "NIFTY",
-            "status": forecast_summary["status"],
-            "setup": forecast_summary["forecast"],
-            "stored": stored,
-            "restart": forecast_summary["restart"],             # T-487: RESTORED / FORECAST_RESET_BY_RESTART / CLEAN_START
-            "reset_marker": forecast_summary["reset_marker"],   # T-487: set while NO_TRADE awaits a new setup
-            "as_of": utc_iso(datetime.now(timezone.utc)),
-        }
 
     @app.get("/api/orchestrator/breadth")
     async def breadth() -> dict[str, Any]:
@@ -1513,28 +1415,6 @@ def create_app(
         if found is None:
             raise HTTPException(status_code=404, detail="Decision evidence not found")
         return found
-
-    @app.get("/api/orchestrator/explanation/{decision_id}")
-    async def explanation(decision_id: str) -> dict[str, Any]:
-        found = await asyncio.to_thread(repo.decision, decision_id)
-        if found is None:
-            raise HTTPException(status_code=404, detail="Decision not found")
-        return found
-
-    @app.get("/api/orchestrator/explanation/{decision_id}/ai")
-    async def explanation_ai(decision_id: str) -> dict[str, Any]:
-        """Plain-language, evidence-grounded explanation from AIAD (local models, advisory only)."""
-        from orchestrator.aiad_text import AiadUnavailable, explain_decision
-        found = await asyncio.to_thread(repo.decision, decision_id)
-        if found is None:
-            raise HTTPException(status_code=404, detail="Decision not found")
-        try:
-            out = await explain_decision(found)
-        except AiadUnavailable as exc:
-            raise HTTPException(status_code=503, detail=f"AI explanation unavailable (AIAD): {exc}") from exc
-        return {"decision_id": decision_id, "model": out["model"], **out,
-                "provider": out["provider"]["label"], "provider_detail": out["provider"],   # S8: from model_path
-                "explanation": (out["analysis"] or {}).get("summary", ""), "decision": found}
 
     @app.post("/api/orchestrator/batch/daily")
     async def daily_batch(

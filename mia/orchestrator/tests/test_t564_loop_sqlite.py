@@ -458,8 +458,7 @@ def test_no_sqlite_on_the_event_loop_during_inbox_monitor_and_decide_requests(tm
                  client.post(f"/api/orchestrator/links/{link['link_id']}/skip", json={"note": "SIMULATED"}),
                  client.post("/api/orchestrator/inbox/events", json={
                      "event_id": "t1", "event_type": "TARGET_HIT", "mode": "ALERT", "underlying": "X",
-                     "tradingsymbol": "X26OCT100CE", "event_timestamp": datetime.now(UTC).isoformat()}),
-                 client.post("/api/orchestrator/refresh")]
+                     "tradingsymbol": "X26OCT100CE", "event_timestamp": datetime.now(UTC).isoformat()})]
         monkeypatch.undo()
     statuses = [c.status_code for c in calls]
     assert all(s < 500 for s in statuses), statuses
