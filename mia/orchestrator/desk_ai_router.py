@@ -52,10 +52,13 @@ EXPLAIN_IDEA_Q = (
     "In three short parts with these exact headings - 'Why it fired:', 'What to check:', 'Data quality:' - describe "
     "this idea from the evidence only: the rule reasons and events that opened it; the facts in the evidence worth "
     "verifying (entry, initial and current stop, targets, contract and expiry; time since entry only when "
-    "'entered' is true, otherwise say it has not entered); and whether the "
+    "'entered' is true, otherwise say it has not entered and has no entry yet); and whether the "
     "data is live or replay and what is missing. State the market view exactly as the evidence's 'direction' says. "
-    "For data quality use 'quote_now' and every field marked UNAVAILABLE; never say nothing is missing unless "
-    "quote_now is LIVE. Describe; no instructions. Under 120 words.")
+    "The idea's 'card_state' is what the card shows: never say the idea entered or is an active trade unless "
+    "card_state.entered is true. For data quality use card_state.quote and quote_words and every field marked "
+    "UNAVAILABLE: call the price live only when card_state.quote is 'live'; when it is 'missing' or 'stale' say so "
+    "in those words (no live quote / stale quote); never say nothing is missing unless card_state.quote is 'live'. "
+    "Describe; no instructions. Under 120 words.")
 DEBRIEF_Q = (
     "Debrief today's session from the evidence only, in four short parts with these headings - 'Session:', "
     "'Ideas:', 'Your trades:', 'Rule notes:'. Give counts and named examples (idea ids, times), the user's own "
@@ -324,9 +327,12 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
 
     async def explain_idea(idea: dict, mode: str) -> dict:
         from orchestrator.explain import idea_evidence
-        ev = idea_evidence(idea, {"mode": mode.upper(), "note": "no computed review requested for this short explanation"})
-        # rehearsal 9 Oct: the user's own trades too; T-1292: the option's price state now (read side by side)
-        ev["personal_trades"], ev["quote_now"] = await asyncio.gather(personal_safe(), quote_now(idea))
+        # rehearsal 9 Oct: the user's own trades too; T-1292: the option's price state now (read side by side), which
+        # goes into the idea's card_state (29 Oct: plain quote state + age, checked by AIAD against the answer)
+        personal, quote = await asyncio.gather(personal_safe(), quote_now(idea))
+        ev = idea_evidence(idea, {"mode": mode.upper(), "note": "no computed review requested for this short explanation"},
+                           quote)
+        ev["personal_trades"] = personal
         out = await _answer(EXPLAIN_IDEA_Q, ev, "desk_explain")
         if contradicts_direction(out.get("answer", ""), ev["idea"].get("direction")):
             return unavailable("the AI answer named the opposite market view of this card, so it is not shown")
@@ -488,7 +494,7 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
             idea = await asyncio.to_thread(live_store.idea, body.idea_id)
             if idea is None:
                 raise HTTPException(404, "Idea not found")
-            focus = idea_evidence(idea, {"mode": body.mode.upper()})
+            focus = idea_evidence(idea, {"mode": body.mode.upper()}, await quote_now(idea))
         elif body.decision_id:
             d = await asyncio.to_thread(repo.decision, body.decision_id)
             if d is None:
@@ -502,7 +508,8 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         # trades; the user's own trades come from the Trade Tracker summary (personal_summary_router), read-only.
         personal = await personal_safe()
         evidence = with_day_ideas({
-            "note": "MIA evidence (SHADOW: MIA's ideas are not traded by the system). 'decisions_today' are MIA's "
+            "note": "MIA evidence (MarketMind never places orders: MIA's ideas are not traded by the system). "
+                    "'decisions_today' are MIA's "
                     "index decisions, not the user's trades; the user's own trades are in 'personal_trades'.",
             "focus_note": "'focus' is the row the user has open on the desk (none when that row has no MIA idea or "
                           "decision). Answer in plain words, never field names.",
@@ -578,7 +585,8 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         except Exception as exc:   # noqa: BLE001 - the debrief still runs; the gap is stated in the evidence
             personal = {"available": False, "date": day, "reason": f"Trade Tracker read failed ({type(exc).__name__})"}
         evidence = with_day_ideas({
-            "note": "One session of MIA (SHADOW: MIA's ideas are not traded by the system) plus the user's own trades "
+            "note": "One session of MIA (MarketMind never places orders: MIA's ideas are not traded by the system) "
+                    "plus the user's own trades "
                     "from the Trade Tracker (advisory, read-only).",
             "ideas_note": IDEAS_NOTE, "data_mode": LIVE_LABEL, "session": day, "is_today": day == _today_ist(),
             "decisions": traded, "no_trade_cycles": sum(1 for d in decisions if d.get("decision") == "NO_TRADE"),

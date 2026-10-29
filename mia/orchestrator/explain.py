@@ -136,7 +136,45 @@ def idea_entered(idea: dict[str, Any]) -> bool:
     return any(isinstance(e, dict) and str(e.get("type") or "").upper() in ENTRY_EVENT_TYPES for e in idea.get("events") or [])
 
 
-def idea_evidence(idea: dict[str, Any], review: dict[str, Any]) -> dict[str, Any]:
+# T-1292 / T-1355 (live 29 Oct 10:37: "The data is live" on a card with no live quote; "The idea has entered" on a card
+# the Desk shows as "no entry yet"): the card's real state in plain fields the answer is checked against (AIAD
+# trade_desk.card_state_check). quote: the option price state of liquidity.display_quote in words.
+QUOTE_STATES = {"LIVE": "live", "LAST_TRADE": "last trade", "STALE": "stale", "UNAVAILABLE": "missing",
+                "MARKET_CLOSED": "market closed", "NOT_AN_OPTION": "not an option"}
+
+
+def quote_state(quote: dict[str, Any] | None) -> dict[str, Any]:
+    """The option's price state now in plain fields: quote (live / last trade / stale / missing / market closed /
+    not an option / not read), its age in seconds and one sentence saying what it means."""
+    if not isinstance(quote, dict):
+        return {"quote": "not read", "quote_age_s": None,
+                "quote_words": "the option's price now was not read for this answer, so it is not known whether it is live"}
+    state = QUOTE_STATES.get(str(quote.get("state") or "").upper(), "missing")
+    age = quote.get("age_s")
+    age = round(float(age)) if isinstance(age, (int, float)) and not isinstance(age, bool) else None
+    why = str(quote.get("reason") or "").strip()
+    words = {"live": "the option has a live quote" + (f" ({age} seconds old)" if age is not None else ""),
+             "last trade": "the option's feed is connected and its last traded price stands (no trade since)",
+             "stale": "the option's last quote is stale" + (f" ({age} seconds old)" if age is not None else ""),
+             "missing": "no live quote for this option right now",
+             "market closed": "the market is closed: the option's price is the last close, not live",
+             "not an option": "a stock idea: no option quote applies"}[state]
+    if why and state in ("stale", "missing"):
+        words += f": {why}"
+    prices = {k: quote.get(k) for k in ("bid", "ask", "ltp") if quote.get(k) is not None}
+    return {"quote": state, "quote_age_s": age, "quote_words": words, **({"quote_prices": prices} if prices else {})}
+
+
+def card_state(idea: dict[str, Any], quote: dict[str, Any] | None = None) -> dict[str, Any]:
+    """What the Desk card shows, from the idea store: entered or not (an entry event fired) and the quote state."""
+    entered = idea_entered(idea)
+    return {"entered": entered,
+            "entry": ("entered: the entry level was reached" if entered
+                      else "not entered: plan levels only, no entry yet (the entry level has not been reached)"),
+            **quote_state(quote)}
+
+
+def idea_evidence(idea: dict[str, Any], review: dict[str, Any], quote: dict[str, Any] | None = None) -> dict[str, Any]:
     slim = {k: idea.get(k) for k in ("idea_id", "symbol", "kind", "segment", "family", "horizon", "status",
                                      "opened_session", "entry_at", "entry", "targets", "targets_hit", "score",
                                      "reasons", "contract")}
@@ -144,17 +182,21 @@ def idea_evidence(idea: dict[str, Any], review: dict[str, Any]) -> dict[str, Any
                 stop_note="initial_stop = the stop at entry (the idea's risk); current_stop = the stop now, after "
                           "any trailing", realised_legs=realised_legs(idea),
                 events=[idea_event(e) for e in (idea.get("events") or [])[-10:]])
-    test = str(idea.get("mode") or review.get("mode") or "").upper() in ("TEST", "REPLAY")         or idea.get("provenance") == "REPLAYED_INTO_LIVE"
-    slim["data_mode"] = "REPLAY (historical test data, not live)" if test else "LIVE (shadow: not traded by MarketMind)"
+    test = str(idea.get("mode") or review.get("mode") or "").upper() in ("TEST", "REPLAY") \
+        or idea.get("provenance") == "REPLAYED_INTO_LIVE"
+    # T-1355 (29 Oct): the old "LIVE (shadow: not traded by MarketMind)" was a trading-mode leftover that reached the
+    # screen in the Desk AI note; data_mode now says live session versus replay only, in plain words.
+    slim["data_mode"] = "REPLAY (historical test data, not live)" if test else "LIVE session"
     slim["direction"] = idea_direction(idea)
     # T-1355 (live 22 Oct, DRREDDY 3dfc16e5: WATCHLIST 12:16, IDEA 12:53, no entry): the AI read the first event's time
     # as 'time since entry'. Only an entry event makes an idea entered; otherwise the evidence says so in words.
-    entered = idea_entered(idea)
-    slim["entered"] = entered
-    if not entered:
+    state = card_state(idea, quote)
+    slim["entered"] = state["entered"]
+    if not state["entered"]:
         slim["entry_at"] = "not entered: the entry level has not been reached"
-    slim["data_mode_note"] = ("data_mode says live trading day versus historical replay only; whether the option's price "
-                              "is available now is in quote_now")
+    slim["card_state"] = state
+    slim["data_mode_note"] = ("data_mode only says live session versus historical replay; whether the option has a "
+                              "live price now is card_state.quote, and whether the idea entered is card_state.entered")
     return fit({"note": "One MIA trade idea and its computed review. MarketMind never places orders: its ideas are not "
                         "traded by the system. The user's own trades are in the Trade Tracker, not in this evidence.",
                 "idea": slim, "review": review})
@@ -164,5 +206,5 @@ def dashboard_evidence(parts: dict[str, Any]) -> dict[str, Any]:
     parts = dict(parts)
     if isinstance(parts.get("latest_decision"), dict):
         parts["latest_decision"] = compact_decision(parts["latest_decision"])
-    return fit({"note": "What MIA's Orchestrator dashboard shows right now. MIA's ideas and decisions are not "
-                "traded by the system (SHADOW); the user's own trades are in the Trade Tracker.", **parts})
+    return fit({"note": "What MIA's Orchestrator dashboard shows right now. MarketMind never places orders: MIA's "
+                "ideas and decisions are not traded by the system; the user's own trades are in the Trade Tracker.", **parts})
