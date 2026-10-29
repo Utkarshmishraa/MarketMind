@@ -4,12 +4,14 @@
 // (the daily engine, saved runs, the Test-a-day summary, My strategies:
 // components/ResearchWorkspace). Containers only: hooks/useBacktest + hooks/usePaperLedger -> ./backtest-screens ->
 // PageLayout. Replay / paper figures are labelled; nothing here approves, sizes or places a trade.
+import {useEffect, useState} from 'react';
 import {PageLayout, Chip} from '@/components/ui';
 import {useBacktestFamilies} from '@/hooks/useBacktest';
 import {usePaperLedger} from '@/hooks/usePaperLedger';
 import {istStamp} from '@/lib/ist-format';
 import PaperLedger from '@/components/paper-ledger/PaperLedger';
-import {familyResultChart, familyCards, familyKpis, paperKpi} from './backtest-screens';
+import {readLearn} from '@/components/shell/teaching';
+import {familyCards, familyKpis, howToRead, paperKpi} from './backtest-screens';
 import styles from './Backtest.module.css';
 import own from './BacktestScreens.module.css';
 
@@ -44,44 +46,41 @@ export function Examples({rows}) {
 
 const TONE_WORD = {gain: 'MADE MONEY', loss: 'LOST MONEY', none: 'NOT TESTED'};
 
-/** T-1535: the average trade after costs of every idea family on one axis: zero line, loss left / profit right, the
- * likely range as a whisker, trades and Target 1 hit rate in words. Worst first; the headline names the best one. */
-export function FamilyResultChart({chart}) {
-  if (!chart.rows.length) return <p className="ui-state">No family has a tested result yet.</p>;
-  return <figure className={own.exp} data-viz="expectancy" data-testid="backtest-expectancy">
-    <figcaption className={own.expHead}>{chart.headline}</figcaption>
-    <ol className={own.expRows}>
-      {chart.rows.map(r => <li key={r.key} className={own.expRow} data-family={r.key} data-sign={r.sign} data-best={r.key === chart.best || undefined}
-        title={`${r.name}: ${r.value} per trade after costs · ${r.line}`}>
-        <span className={own.expName}>{r.name}</span><span className={own.expValue} data-sign={r.sign}>{r.value}</span>
-        <span className={own.expTrack} role="img" aria-label={`${r.name}: ${r.value} per trade after costs`}>
-          {chart.ticks.map(t => <b key={t.v} className={own.expTick} data-zero={t.v === 0 || undefined} style={{left: `${t.x}%`}} />)}
-          <i className={own.expBar} data-sign={r.sign} style={{left: `${r.bar.left}%`, width: `${r.bar.width}%`}} />
-          {r.band ? <i className={own.expBand} data-band style={{left: `${r.band.left}%`, width: `${r.band.width}%`}} /> : null}
-        </span>
-        <span className={own.expLine}>{r.line}</span>
-      </li>)}
-    </ol>
-    <div className={own.expAxis} aria-hidden="true">{chart.ticks.map(t => <span key={t.v} style={{left: `${t.x}%`}}>{t.label}</span>)}</div>
-    <p className={own.line}>Per trade after costs, on past sessions. Left of ₹0 lost money, right of it made money; the whisker is the likely range.{chart.untested ? ` ${chart.untested} not tested yet.` : ''}</p>
-  </figure>;
+/** T-2341: Learn notes (the shell's Learn mode only): education about reading a backtest, never advice. */
+function Learn({notes, on}) {
+  return on && notes?.length ? <>{notes.map(n => <p key={n} className={styles.note} data-learn>{n}</p>)}</> : null;
 }
 
-function familyCard(c, basis) {
+function Lines({c}) {
+  return <>{c.lines.map(l => <p key={l.id} className={own.line} data-line={l.id}>{l.text}</p>)}</>;
+}
+
+function familyCard(c, basis, learn) {
+  const head = <>
+    <p className={own.big} data-tone={c.tone}>{c.value} <span className={own.line}>{c.valueLabel}</span></p>
+    <p className={own.line}>{c.word}</p>
+    <Lines c={c} />
+    <p className={own.line} data-testid="backtest-meaning"><strong>What this means:</strong> {c.meaning}</p>
+  </>;
   return {
     id: c.id, title: c.title, chip: <Chip tone="info">{TONE_WORD[c.tone] || c.word}</Chip>,
     body: <div data-family={c.family} data-testid="backtest-family">
-      <p className={own.big} data-tone={c.tone}>{c.value}</p>
-      <p className={own.line}>{c.word} · {c.line}</p>
-      {/* T-1535: the chart takes the free cells a family card used to grow into, so its sessions and examples sit in the body */}
-      <p className={own.line}>Sessions {c.sessions} · certification: {c.certWord} · {c.examplesLabel}</p>
+      {head}
+      <p className={own.line}>Certification: {c.certWord} · {c.examplesLabel}</p>
+      <Learn notes={c.learn} on={learn} />
     </div>,
     detail: <>
-      <p className={own.big} data-tone={c.tone}>{c.value} <span className={own.line}>per trade after costs</span></p>
-      <p className={own.line}>{c.word} · {c.line} · sessions {c.sessions} · certification: {c.certWord}</p>
+      {head}
+      <Learn notes={c.learn} on={learn} />
+      {c.regimes.length ? <><h3 className={own.sub}>Long run by market trend</h3>
+        <ul className={own.list} data-testid="backtest-regimes">{c.regimes.map(g => <li key={g.key} className={own.line}>{g.text}</li>)}</ul></> : null}
+      {c.lossFilter ? <><h3 className={own.sub}>Loss filters</h3><p className={own.line} data-testid="backtest-loss-filter">{c.lossFilter}</p></> : null}
+      {c.realOption ? <><h3 className={own.sub}>Real option prices</h3><p className={own.line} data-testid="backtest-real-option">{c.realOption}</p></> : null}
+      <Learn notes={c.learnDetail} on={learn} />
+      <p className={own.line}>Sessions {c.sessions} · certification: {c.certWord}</p>
       <h3 className={own.sub}>Newest example wins and stops</h3>
       <Examples rows={c.examples} />
-      {basis ? <p className={styles.note}>{basis}</p> : null}
+      {basis.map(b => <p key={b} className={styles.note}>{b}</p>)}
     </>,
   };
 }
@@ -94,17 +93,21 @@ export function BacktestFamilies() {
     errors: {families: families.isError, paper: paper.isError}});
   const {cards: fams, view} = familyCards(families.data, istStamp);
   const older = view?.older !== null && view?.older !== undefined;
-  const chart = familyResultChart(families.data);
+  const how = howToRead(families.data, view);
+  const [learn, setLearn] = useState(false);   // the shell's Learn mode (header ? menu), read once on mount
+  useEffect(() => setLearn(readLearn()), []);
   const cards = !view ? (families.isError ? [{id: 'families', title: 'Nightly backtest results', state: 'na', reason: families.error?.message || 'Backtest results unavailable'}] : [])
     : view.unavailable ? [{id: 'families', title: 'Nightly backtest results', state: 'na', reason: view.unavailable}]
       : [
-        // T-1535: the comparison first (which family is closest to profitable), then one card per family with its examples
-        ...(view.empty ? [] : [{id: 'expectancy', title: 'Average trade after costs, by idea family', asOf: families.data?.run?.finished_at, staleAfterS: 36 * 3600,
-          body: <FamilyResultChart chart={chart} />, detail: <><FamilyResultChart chart={chart} />{view.basis ? <p className={styles.note}>{view.basis}</p> : null}</>}]),
-        ...(view.empty ? [{id: 'families', title: 'Nightly backtest results', body: <p className="ui-state">The latest run has no family results.</p>}] : fams.map(c => familyCard(c, view.basis))),
-        {id: 'how', title: 'How to read this', chip: <Chip tone="info">REPLAY</Chip>, body: <p className={own.line}>
-          Per trade after costs, on past sessions. Not a forecast. {view.runStamp ? <span title={view.runStamp.title}>{view.runStamp.text}.</span> : null}</p>,
-          full: view.basis ? <p className={own.line}>{view.basis}</p> : null},
+        // T-2341: one card per family (no summary card repeating their figures; the T-1535 comparison chart is retired)
+        ...(view.empty ? [{id: 'families', title: 'Nightly backtest results', body: <p className="ui-state">The latest run has no family results.</p>}] : fams.map(c => familyCard(c, how.basis, learn))),
+        {id: 'how', title: 'How to read this', chip: <Chip tone="info">REPLAY</Chip>, body: <>
+          {how.lines.map(l => <p key={l} className={own.line} data-testid="backtest-how-line">{l}</p>)}
+          {view.runStamp ? <p className={own.line} title={view.runStamp.title}>{view.runStamp.text}.</p> : null}
+          {how.recentNote ? <p className={own.line} data-testid="backtest-recent-note">{how.recentNote}</p> : null}
+          <Learn notes={how.learn} on={learn} />
+        </>,
+          full: how.basis.length ? <>{how.basis.map(b => <p key={b} className={own.line}>{b}</p>)}</> : null},
         ...(older ? [{id: 'version', title: 'Rules version', state: 'stale', chip: <Chip tone="act">OLDER VERSION</Chip>,
           body: <p className={own.line} data-testid="backtest-older">{view.status.kind === 'rules' ? `${view.status.text}.` : view.older || 'These results were built for an older version of the rules.'}</p>}] : []),
         ...(view.partial ? [{id: 'data-dates', title: 'Data dates', state: 'stale', chip: <Chip tone="act">PARTIAL DATA</Chip>,

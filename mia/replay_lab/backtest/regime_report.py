@@ -184,6 +184,16 @@ def build(trades: list[dict], cf: list[dict], regime_of: Callable[[dict], str], 
             "ci_level": (gate_cache.get("bootstrap") or {}).get("ci_level")}
 
 
+def certification_minimum() -> dict | None:
+    """risk.yaml backtest_gate min_trades / min_sessions through the gate's own parse (None when unreadable: a caller
+    refuses or says "minimum unknown", never guesses). Shared by this report and the Backtest page read (T-2341)."""
+    from replay_lab.backtest import gate_store
+    gate = (gate_store._blocks_source(gate_store.CONFIG_DIR)[0] or {}).get("backtest_gate") or {}
+    if "min_trades" not in gate or "min_sessions" not in gate:
+        return None
+    return {"min_trades": int(gate["min_trades"]), "min_sessions": int(gate["min_sessions"])}
+
+
 def _num(value, digits: int = 0) -> str:
     return "-" if value is None else f"{value:,.{digits}f}"
 
@@ -223,7 +233,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--format", choices=("md", "json"), default="md", help="what is printed to stdout")
     args = parser.parse_args(argv)
 
-    from replay_lab.backtest import gate_store
     from replay_lab.paths import reports_dir
     config = load_config()
     root = args.root or data_root(config)
@@ -233,12 +242,11 @@ def main(argv: list[str] | None = None) -> int:
     data = config.get("data") or {}
     trades_path = Path(root) / data.get("trades_file", "backtest/trades.jsonl")
     rejected_path = Path(root) / data.get("rejected_candidates_file", "backtest/rejected_candidates.jsonl")
-    gate = (gate_store._blocks_source(gate_store.CONFIG_DIR)[0] or {}).get("backtest_gate") or {}   # the gate's parse
-    if "min_trades" not in gate or "min_sessions" not in gate:
+    minimum = certification_minimum()
+    if minimum is None:
         print("risk.yaml backtest_gate min_trades / min_sessions unreadable: refusing a report without the "
               "certification minimum", file=sys.stderr)
         return 2
-    minimum = {"min_trades": int(gate["min_trades"]), "min_sessions": int(gate["min_sessions"])}
     trades = list(read_jsonl(trades_path))
     if not trades:
         print(f"no trades in {trades_path}", file=sys.stderr)
