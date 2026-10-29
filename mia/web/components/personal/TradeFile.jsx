@@ -26,6 +26,7 @@ import {executionOf} from './execution';
 import {istEventTime} from '@/lib/ist-format';
 import {ContractLink} from '@/components/chart/quick-view-context';
 import styles from './PersonalTrades.module.css';
+import Loading from '@/components/ui/Loading';
 
 const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
 
@@ -341,6 +342,14 @@ function Ladder({p, open}) {
 export function tradeCards(row, ctx) {
   if (!row) return [];
   const p = row.p, open = row.kind === 'open';
+  // T-2241: a closed leg of the lean list (view=list) shows its cards once its whole file (execution, fills, full review,
+  // levels, charges) is read from the per-trade route; until then one card says so (or why it failed), never a card
+  // drawn from the list facts as if the rest were missing
+  if (!open && p?.view === 'list') {
+    return [{id: 'file', title: 'Trade file', body: ctx?.tradeFileError
+      ? <p className={styles.crit} role="alert" data-testid="trade-file-error">This trade&apos;s file: {UNAVAILABLE} ({ctx.tradeFileError})</p>
+      : <Loading label="Reading this trade's file" />}];
+  }
   const learn = ctx.learn ? LEARN : {};
   const stale = ctx.strip?.stale;
   const at = ctx.strip?.lastSync || null;

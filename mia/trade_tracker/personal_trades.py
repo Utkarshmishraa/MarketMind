@@ -30,7 +30,7 @@ from urllib.parse import quote, urlparse
 import httpx
 from market_observability.incidents import IncidentLog
 from market_observability.service_token import service_headers   # T-1190
-from fastapi import APIRouter, Body, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query, Request, Response
 
 import market_schedule
 from market_contracts.event_kinds import STOP_HIT_KINDS
@@ -298,7 +298,7 @@ def position_key(row: dict) -> str:
 
 
 def stable_id(key: str, opened_day: str) -> str:
-    return sha256(f"{SOURCE}|{key}|{opened_day}".encode()).hexdigest()[:16]
+    return sha256(f"{SOURCE}|{key}|{opened_day}".encode()).hexdigest()[:12]
 
 
 def broker_gtt_for(position: dict, snapshot: dict) -> dict:
@@ -2636,7 +2636,38 @@ class PersonalTracker(LivePriceMixin):
             self._save(conn, pos, now)
         return {"id": position_id, "user_plan": pos["user_plan"]}
 
-    def closed_trades(self, start: date, end: date) -> dict:
+    def closed_trades(self, start: date, end: date, view: str = "full") -> dict:
+        """The closed legs of [start, end] (IST exit day). ``view="list"`` (T-2241, the Trades page) sends each leg's
+        list facts only (``list_item``) with its ``rev``; the whole leg (execution, fills, full review, levels, charge
+        parts) is the per-trade read ``closed_trade``. The default stays the whole leg for the server-side readers."""
+        body = self._closed_trades(start, end)
+        if view == "list":
+            body["check_labels"] = check_labels(body["items"])
+            body["items"] = [list_item(i) for i in body["items"]]
+            body["view"] = "list"
+        return body
+
+    def closed_trade(self, position_id: str) -> dict | None:
+        """T-2241: ONE closed leg exactly as the full closed-trades read builds it (execution facts included), with its
+        ``rev``; None when no closed record has this id."""
+        self.initialize()
+        costs_cfg = self._costs_cfg()
+        with self.repo.connect() as conn:
+            row = conn.execute("SELECT payload FROM personal_positions WHERE id=? AND status='CLOSED'",
+                               (position_id,)).fetchone()
+            if row is None:
+                return None
+            pos = trade_advice.hydrate(conn, [json.loads(row["payload"])])[0]
+        item = self._closed_view(pos, costs_cfg, None)
+        from trade_tracker import order_history
+        with self.repo.connect() as conn:
+            orders = order_history.load_orders(conn, {item["tradingsymbol"]})
+        item["execution"] = order_history.execution(item, orders, order_history.thin_lots_limit())
+        item["rev"] = leg_rev(item)
+        return {"source": SOURCE, "view": "detail", "item": item,
+                "costs_config_version": (costs_cfg or {}).get("config_version")}
+
+    def _closed_trades(self, start: date, end: date) -> dict:
         self.initialize()
         costs_cfg = self._costs_cfg()
         costs_for = None
@@ -2668,6 +2699,7 @@ class PersonalTracker(LivePriceMixin):
         thin_limit = order_history.thin_lots_limit()
         for item in items:
             item["execution"] = order_history.execution(item, orders, thin_limit)
+            item["rev"] = leg_rev(item)
         return {"from": start.isoformat(), "to": end.isoformat(), "source": SOURCE, "items": items,
                 "execution_summary": order_history.summary(items),
                 "superseded": superseded,
@@ -2746,6 +2778,72 @@ class PersonalTracker(LivePriceMixin):
                 **self._fills_view(pos)}
 
 
+# T-2241 (live 29 Oct: the 30-day closed-trades read was 1.14 MB / 87 KB gzip for 140 legs, re-read every 30 s in
+# session; execution facts alone 430 KB): the Trades list reads `view=list` = these list facts of each leg (the row,
+# its chips, the closed summary, the KPIs' rule counts, the contract quick view and Performance's R buckets and rule
+# adherence, mia/web/components/personal), the review as its verdict and checks' id / status (each check's label once,
+# in the body's `check_labels`). Everything else (execution, fills, the review's details and lesson, levels at entry,
+# charges and their parts, today's contract, every basis text, events) is in the per-trade read
+# GET /api/tracker/personal/trades/{id}. `rev` = the hash of the whole leg: the web re-reads a trade's file only when it
+# changed. Acceptance: 140 legs <= 15 KB gzip.
+LIST_FIELDS = (
+    "id", "source", "tradingsymbol", "name", "kind", "underlying", "side", "product", "entry_at", "exit_at",
+    "option_type", "expiry", "strike", "exchange", "carried", "r_multiple", "r_net", "stop", "stop_source",
+    "gross_since_entry", "gross_since_entry_reason", "net_since_entry", "net_since_entry_reason",
+    "charges_since_entry_reason", "rev")
+LIST_CHECK_KEYS = ("id", "status")
+
+
+def check_labels(items: list[dict]) -> dict[str, str]:
+    """T-2241: each review check's label from the first leg (exit order) that has it: what Performance's rule adherence
+    names a check by (it keeps the first label per check)."""
+    out: dict[str, str] = {}
+    for item in items:
+        for c in ((item.get("review") or {}).get("checks") or []) if isinstance(item.get("review"), dict) else []:
+            if isinstance(c, dict) and c.get("id") and c.get("label") is not None:
+                out.setdefault(str(c["id"]), c["label"])
+    return out
+
+
+def leg_rev(item: dict) -> str:
+    """T-2241: a short hash of the whole closed-leg view (sorted keys), the same in the list and the per-trade read."""
+    return sha256(json.dumps(item, sort_keys=True, default=str).encode()).hexdigest()[:12]
+
+
+def list_item(item: dict) -> dict:
+    """T-2241: one closed leg's list facts (LIST_FIELDS) with the review cut to its verdict and checks' id / status."""
+    out = {k: item.get(k) for k in LIST_FIELDS}
+    review = item.get("review")
+    if isinstance(review, dict):
+        out["review"] = {"verdict": review.get("verdict"),
+                         "checks": [{k: c.get(k) for k in LIST_CHECK_KEYS} for c in review.get("checks") or []
+                                    if isinstance(c, dict)]}
+    else:
+        out["review"] = review
+    out["view"] = "list"
+    return out
+
+
+def _etag_matches(if_none_match: str | None, etag: str) -> bool:
+    """RFC 9110 weak comparison: any listed tag (or *) equal to ``etag`` ignoring the W/ prefix."""
+    if not if_none_match:
+        return False
+    want = etag.removeprefix("W/")
+    return any(t.strip() == "*" or t.strip().removeprefix("W/") == want for t in if_none_match.split(","))
+
+
+def conditional_json(request: Request, body: dict, name: str) -> Response:
+    """T-2241: the body with a strong ETag over its bytes, or 304 with no body when If-None-Match names it (an
+    unchanged closed-trades list re-read every 30 s in session then costs ~200 bytes instead of the whole list).
+    ``Cache-Control: no-cache``: the browser may keep it but must ask again each time."""
+    raw = json.dumps(body, sort_keys=True, separators=(",", ":"), default=str, allow_nan=False).encode()
+    etag = f'"{name}-{sha256(raw).hexdigest()[:24]}"'
+    headers = {"ETag": etag, "Cache-Control": "no-cache"}
+    if _etag_matches(request.headers.get("if-none-match"), etag):
+        return Response(status_code=304, headers=headers)
+    return Response(content=raw, media_type="application/json", headers=headers)
+
+
 def personal_router(tracker: PersonalTracker) -> APIRouter:
     router = APIRouter()
 
@@ -2769,10 +2867,22 @@ def personal_router(tracker: PersonalTracker) -> APIRouter:
         return {"as_of": body["as_of"], "source": SOURCE, **body["day"]}
 
     @router.get("/api/tracker/personal/trades")
-    async def personal_trades(from_: date = Query(alias="from"), to: date = Query()) -> dict[str, Any]:
+    async def personal_trades(request: Request, from_: date = Query(alias="from"), to: date = Query(),
+                              view: str = Query(default="full", pattern="^(full|list)$")) -> Response:
+        """Closed legs of the range; ``view=list`` (T-2241, the Trades page) = each leg's list facts only, the whole
+        leg is GET /api/tracker/personal/trades/{id}. ETag / 304 on both."""
         if to < from_:
             raise HTTPException(422, "'to' is before 'from'")
-        return await asyncio.to_thread(tracker.closed_trades, from_, to)
+        body = await asyncio.to_thread(tracker.closed_trades, from_, to, view)
+        return conditional_json(request, body, f"trades-{view}")
+
+    @router.get("/api/tracker/personal/trades/{position_id}")
+    async def personal_trade(request: Request, position_id: str) -> Response:
+        """T-2241: one closed leg's whole file (execution facts, fills, full review, levels at entry, charge parts)."""
+        body = await asyncio.to_thread(tracker.closed_trade, position_id)
+        if body is None:
+            raise HTTPException(404, "closed trade not found")
+        return conditional_json(request, body, "trade")
 
     @router.post("/api/tracker/personal/positions/{position_id}/plan")
     async def personal_plan(position_id: str, body: dict = Body(...)) -> dict[str, Any]:
