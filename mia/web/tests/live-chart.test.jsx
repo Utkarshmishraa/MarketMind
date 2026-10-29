@@ -133,6 +133,15 @@ function viewProps(d, view, extra = {}) {
 
 describe('indicators: no volume and no VWAP on any index series; closed candles only', () => {
   const cs = candles5m('11:45:00');
+  it('index quick switches carry one plain reason and no repeated paragraph', () => {
+    const view = resolveView({ kind: 'index', symbol: 'NIFTY' }, []);
+    const d = deriveChart({ payload: payloadOf(cs, { is_index: true }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
+    const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view)} />);
+    for (const id of ['vwap', 'volume']) {
+      expect(html).toMatch(new RegExp(`data-ind="${id}"[^>]*aria-disabled="true"[^>]*title="indices have no traded volume"`));
+    }
+    expect(html).not.toContain('data-ind-reason');
+  });
   it('an index has no VWAP and no volume; a stock has session VWAP intraday and none on day candles', () => {
     const idx = deriveChart({ payload: payloadOf(cs, { is_index: true }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view: resolveView({ kind: 'index', symbol: 'NIFTY' }, []), groupsOn });
     expect(idx.indicators.vwap).toBeNull();

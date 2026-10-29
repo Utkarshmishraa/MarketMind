@@ -482,6 +482,15 @@ describe('the page: owner controls, strip, lanes', () => {
     expect(t).toMatch(/MIS/);
     expect(t).not.toMatch(/limit 5|Per-trade budget/);
   });
+  it('tones the reconcile chip from the fast reconcile state', () => {
+    const strip = stripFigures({day: DAY, positions: positions.items, riskDay: RISK_DAY_NO_STOP, sync: positions.sync, phone: false, now: NOW, staleSeconds: 30});
+    const kpis = tradesKpis({day: DAY, strip, lanes: base.lanes, ctx: ctxFor({strip})});
+    const render = kite => renderToStaticMarkup(<PersonalTradesView {...base} kpis={kpis} strip={strip} ctx={ctxFor({strip, kite})} />);
+    expect(render({state: 'match', short: 'Reconcile: match', text: 'Reconcile: match', title: 'same figures'}))
+      .toMatch(/data-testid="reconcile-state" data-state="match" data-tone="ok"/);
+    expect(render({state: 'unavailable', short: 'Reconcile: not available', text: 'Reconcile: not available', title: 'positions not read'}))
+      .toMatch(/data-testid="reconcile-state" data-state="unavailable" data-tone="act"/);
+  });
   it('former phone viewer flags do not hide controls or details from the authenticated owner', () => {
     const strip = stripFigures({ day: DAY, positions: [C1, C2], riskDay: null, sync: positions.sync, now: NOW });
     const html = renderToStaticMarkup(<PersonalTradesView {...base} kpis={tradesKpis({day: DAY, strip, lanes: base.lanes, ctx: ctxFor({strip})})} strip={strip} phone ctx={ctxFor({ strip })} />);
