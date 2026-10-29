@@ -33,6 +33,15 @@ async function sideways(page: Page) {
     const out: string[] = [];
     document.querySelectorAll('body *').forEach(el => {
       const e = el as HTMLElement, ox = getComputedStyle(e).overflowX;
+      // T-2294: the shell's index row (T-2116, owner 29 Oct; lib/ui-core/ticker.js) is the one box that scrolls sideways by
+      // design: when its rows do not fit it moves by itself, and with reduced motion (this suite's default,
+      // playwright.config.ts) the user scrolls it (data-ticker="scroll", t2116-alerts-rail-strip). Its box itself must
+      // still lie inside the window; every other box must fit.
+      if (e.dataset.ticker === 'scroll') {
+        const r = e.getBoundingClientRect();
+        if (r.left < -1 || r.right > innerWidth + 1) out.push(`index ticker box outside the window ${Math.round(r.left)}..${Math.round(r.right)}`);
+        return;
+      }
       // closed <details> folds and closed drawers are not on screen (checkVisibility is false inside them)
       if ((ox === 'auto' || ox === 'scroll') && e.scrollWidth > e.clientWidth + 2 && e.clientWidth > 0 && e.checkVisibility()) {
         out.push(`${e.tagName.toLowerCase()}.${String(e.className).slice(0, 60)} ${e.scrollWidth}>${e.clientWidth}`);
