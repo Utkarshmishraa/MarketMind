@@ -3883,6 +3883,24 @@ settings:
     timeout_seconds: 2400
     max_retries: 0
     kite_heavy: true
+  - name: combined_oi
+    module: market_events.combined_oi
+    depends_on:
+    - decisions
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    not_before: CM_NONCAS.close+210m
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 120
+    max_retries: 0
+    kite_heavy: false
+    config_error_exit_codes:
+    - 2
+    require_output: true
   - name: chain_summary
     module: batch_scheduler.chain
     args:
@@ -3897,7 +3915,7 @@ settings:
     kite_heavy: false
     require_output: true
   label: After-close chain of batch jobs
-  meaning: 'The jobs that run after the close, in order, with their time limits. T-2063 (owner 26 Oct): ONE after-close chain: every job starts at the chain start (16:00 IST) in the listed order, each when the one before it ends; a failed job is recorded and the chain goes on. The jobs that read day candles wait for their finality (not_before: day_bars_final, ~16:05 IST); the heavy backtest and research jobs (hold: night) run straight after the evening jobs, never inside the market-day hold. The last job writes the chain summary; the host then stops the stack for the night.'
+  meaning: 'The jobs that run after the close, in order, with their time limits. T-2063 (owner 26 Oct): ONE after-close chain: every job starts at the chain start (16:00 IST) in the listed order, each when the one before it ends; a failed job is recorded and the chain goes on. The jobs that read day candles wait for their finality (not_before: day_bars_final, ~16:05 IST); T-2284: combined_oi (NSE Clearing's MWPL levels for the near-ban line) waits for NSE's publication (not_before: close + 210 min, 19:00 IST; UNCALIBRATED, Last-Modified 18:24-18:58 IST on 23-28 Oct 2026), listed just before the summary; the heavy backtest and research jobs (hold: night) run straight after the evening jobs, never inside the market-day hold. The last job writes the chain summary; the host then stops the stack for the night.'
   unit: list
   range: job names
   risk_class: OPERATIONS

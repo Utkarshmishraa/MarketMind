@@ -85,7 +85,7 @@ def run(config: dict, session: date, *, http: src.PoliteHttp | None = None,
         return 0, {"status": "NO_SESSION", "reason": f"{session.isoformat()} is not a trading session"}
     push_url = mwpl_push_url(cli.ban_push_url(config))
     if not push_url:
-        return 2, {"status": "NO_PUSH_URL", "reason": "no ban-list push URL configured; nowhere to store the levels"}
+        return 2, {"status": "PUSH_NOT_CONFIGURED", "reason": "no ban-list push URL configured; nowhere to store the levels"}
     url = file_url(str(cfg.get("url_template") or ""), session)
     owns_http = http is None
     http = http or src.PoliteHttp(config.get("http") or {}, None, 0)
