@@ -23,6 +23,8 @@ function scheduleOpen(session) {
  * Where the session stands for an empty state: {phase, opensAt}.
  *   PRE_OPEN, or CLOSED on a trading day before the open -> 'before', opensAt 'HH:MM' from the answer
  *   HOLIDAY -> 'holiday'; CLOSED otherwise (after the close, weekend) -> 'closed'; anything else -> null
+ * @param {any} session
+ * @returns {{phase: 'before' | 'closed' | 'holiday' | null, opensAt: string | null}}
  */
 export function sessionWords(session) {
   const mode = String(session?.mode || '');
@@ -47,6 +49,8 @@ const NONE_WHEN = {before: t => (t ? `Market opens at ${t}` : 'Market opens shor
 /**
  * The words of an empty state: {title, reason, when}. `title` is null when the caller's `what` is not plain text (the
  * component then draws "Waiting for <what>" itself). `since`: an ISO stamp or epoch ms, shown as IST HH:MM.
+ * @param {{state?: string, title?: any, what?: any, since?: string | number | null, reason?: any, session?: any, today?: boolean}} [o]
+ * @returns {{title: any, reason: any, when: string}}
  */
 export function emptyWords({state = 'none', title, what, since, reason, session, today = false} = {}) {
   const sw = sessionWords(session);
@@ -59,7 +63,8 @@ export function emptyWords({state = 'none', title, what, since, reason, session,
   return {title: title ?? 'Nothing today', reason, when: today && sw.phase ? NONE_WHEN[sw.phase](sw.opensAt) : ''};
 }
 
-/** The same words as one plain line ("Waiting for Kite fills · Expected from 09:15"), for a KPI reason or a title. */
+/** The same words as one plain line ("Waiting for Kite fills · Expected from 09:15"), for a KPI reason or a title.
+ * @param {{state?: string, title?: string, what?: string, since?: string | number | null, reason?: string, session?: any, today?: boolean}} [o] */
 export function emptyLine(o = {}) {
   const w = emptyWords(o);
   return [w.title, typeof w.reason === 'string' ? w.reason : '', w.when].filter(Boolean).join(' · ');
