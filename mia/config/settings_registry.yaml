@@ -6495,6 +6495,24 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Change only after reading Kite''s own error text for a longer request on the live machine, off-market (never from the dev machine).'
   note: 'T-1548 (24 Oct 2026): Kite publishes no per-request cap (https://kite.trade/docs/connect/v3/historical/, retrieved 2026-10-24, lists the intervals and no range limit). The values are at or below the working caps reported from Kite error text on the Kite forum (secondary: minute 60, 3/5/10minute 100, 15/30minute 200, 60minute 400, day 2000); 15/30minute 100 is conservative. Before T-1548 the server used these values and fetch_history its own smaller set (15minute 190, 60minute 390).'
+- id: data.kite_history_complete_grace_seconds
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/kite_limits.yaml
+    path: history_complete_grace_seconds
+  default: 10.0
+  label: History bar complete after
+  meaning: 'Seconds after a bar''s end from which a Kite history bar counts as complete: market-data stores it in its day pieces only then, and the decisions bar cache counts a bar as answered (present or absent) by a history read sent at least this long after its end (T-2166: one value, was two 10 s literals in history_days.py and barcache.py).'
+  unit: seconds
+  range: number >= 0
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'market_contracts/kite_history.py HISTORY_COMPLETE_GRACE_SECONDS, its one reader (a missing or malformed value is an import error); insight_data/history_days.py, orchestrator/ideas/barcache.py; orchestrator/tests/test_t2166_bar_complete_grace.py.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-2166 (29 Oct 2026): engineering margin for late ticks / late publication of a just-closed bar; Kite documents no publication delay (https://kite.trade/docs/connect/v3/historical/, retrieved 2026-10-29). Not aligned with the pass start (pacing bar_settle_s 5 s): moving the passes to 10 s made alerts later than the 90 s target.'
 ignored:
 - file: mia/config/kite_limits.yaml
   pattern: source.*
