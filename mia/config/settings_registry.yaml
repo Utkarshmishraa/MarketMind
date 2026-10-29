@@ -6980,6 +6980,8 @@ code_constants:
      reason: "T-2124: how many recent trading sessions System > Data collection checks for gaps (owner 28 Oct: the last 20); no trading value"}
   - {file: mia/replay_lab/backtest/coverage.py, class: DISPLAY, names: ["RECENT_SESSIONS"],
      reason: "T-2124: sessions per layer the data coverage record keeps (the 20-session gap window plus one); no trading value"}
+  - {file: mia/replay_lab/backtest/regime_report.py, class: DISPLAY, names: ["LOOKBACK_DAYS"],
+     reason: "T-2246: calendar days before a session the read-only regime report looks back for the last NIFTY 5-minute regime of an entry before 09:20 (covers weekends and holidays); report only, no trading value"}
   - {file: mia/orchestrator/backtest_version_watch.py, class: OPERATIONS, names: ["_CACHE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/ban_list.py, class: OPERATIONS, names: ["MAX_SYMBOLS"],

@@ -373,6 +373,10 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/
 ```powershell
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler.cli run --job backtest_run --force-session <YYYY-MM-DD>"
 ```
+- Regime report (T-2246, read-only on the cache; after a finished run): `python -m replay_lab.backtest.regime_report`
+  in the jobs container (`--regime-source daily` = the rows' own daily trend, fast; `--since <YYYY-MM-DD>` = a fresh
+  holdout; `--format json`). Before the jobs image carries the module, pipe it in (PowerShell, nothing is copied):
+  `Get-Content -Raw mia\replay_lab\backtest\regime_report.py | docker exec -i marketmind-prod-jobs sh -c "cd /opt/mia && python - --out /tmp/t2246" > regime_report.md`
 - About 20 minutes with 3 workers. Editing the ideas / strategies / costs / validation / risk / backtest config or
   `mia/replay_lab/backtest/gate_store.py` makes the results stale until this rebuild.
 - Owner-only approval commands (T-1152 / T-1263; never run by a job or an agent), in the jobs container
