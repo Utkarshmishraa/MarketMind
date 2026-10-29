@@ -55,6 +55,7 @@ IMPLEMENTATION_FILES = (
     "market_contracts/event_kinds.py",   # T-1530: the one stop-hit kind set (evidence, lifecycle readers)
     "market_contracts/indicators.py", "market_contracts/kite_names.py", "market_contracts/session_date.py",
     "market_contracts/strikes.py", "market_rates.py",
+    "market_contracts/broker_mis.py",   # T-2235: cash_short reads the MIS square-off times through it (T-1642)
     "market_schedule.py", "option_charges.py", "orchestrator/ideas/cash_short.py", "orchestrator/ideas/equity.py",
     "orchestrator/ideas/evidence.py", "orchestrator/ideas/lifecycle.py", "orchestrator/ideas/messages.py",
     "orchestrator/ideas/options.py", "orchestrator/ideas/params.py", "orchestrator/ideas/rvol.py",

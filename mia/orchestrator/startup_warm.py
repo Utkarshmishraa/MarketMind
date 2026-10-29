@@ -53,9 +53,12 @@ def asgi_getter(app) -> Getter:
     """One in-process GET through ``app`` (its middleware, handlers and caches); returns the status code."""
     import httpx
 
+    from orchestrator import loopback_url
+
     async def get(name: str, path: str) -> int:
         transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+        # T-2234: through the one client factory (guard T-1381), even for the in-process transport
+        async with loopback_url.service_client(None, transport=transport, base_url="http://127.0.0.1") as client:
             response = await client.get(path, headers={WARM_HEADER: "1", "x-request-id": f"startup-warm-{name}"},
                                         timeout=None)
             return response.status_code
