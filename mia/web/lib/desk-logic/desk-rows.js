@@ -497,6 +497,7 @@
     else if (item.already_approved) chip = {text: 'APPROVED', tone: 'info'};   // 9 Oct: the update of an idea you approved
     else if (ctx.quoteFeed?.state === 'UNAVAILABLE' && item.liquidity?.verdict === 'NO_QUOTE') chip = {text: 'NO QUOTE · KITE SESSION', tone: 'act'};   // T-826: the shared quote feed
     else if (blockWhy || hardFail.length) chip = {text: 'BLOCKED', tone: 'crit'};
+    else if (kind === 'held' && item.after_close?.text) chip = {text: 'RUNNING ON PAPER', tone: 'info'};   // T-2049: after the close
     else if (kind === 'held') chip = {text: 'BACKTEST SAYS THIS LOSES', tone: 'act'};   // T-1357
     else if (item.status !== 'PENDING_APPROVAL') chip = {text: words(item.status), tone: 'mute'};
     else if (kind === 'blocked' || item.risk_gate?.verdict === 'BLOCK') chip = {text: entryAlert ? 'HARD TO EXIT' : 'GATE BLOCK', tone: 'act'};   // T-1334

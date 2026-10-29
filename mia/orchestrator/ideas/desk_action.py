@@ -369,6 +369,8 @@ def _verdict(item: dict, lane: str, advisory: bool) -> dict:
     if isinstance(item.get("already_approved"), dict):
         at = _hhmm(item["already_approved"].get("approved_at"))
         return watch(f"Already approved{f' at {at}' if at else ''}: this is its update, not a second trade")
+    if lane == "held" and isinstance(item.get("after_close"), dict) and item["after_close"].get("text"):
+        return watch(str(item["after_close"]["text"]))   # T-2049: after the close, an entered held idea on paper
     passes, bt_words = backtest_figure(item)
     # T-2261: a card stored HELD_BACKTEST stays Watch only (history); in advisory mode the figure itself never blocks
     if lane == "held" or status == "HELD_BACKTEST" or (not passes and not advisory):

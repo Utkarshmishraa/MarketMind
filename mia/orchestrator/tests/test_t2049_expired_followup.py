@@ -67,18 +67,31 @@ def test_from_inbox_only_lets_the_held_expiry_note_through():
         assert facts.from_inbox({**item, "payload": {"idea_id": "i-1", "event_type": kind}}, None, at("15:36")) is None
 
 
-def test_the_held_lane_drops_cards_of_ended_ideas_and_every_card_after_the_close(tmp_path):
+def test_the_held_lane_drops_ended_ideas_and_keeps_entered_paper_ideas_after_the_close(tmp_path):
     store = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
     store.initialize()
     store_idea(store, "i-open", "PENDING")
     store_idea(store, "i-gone", "EXPIRED")
+    store_idea(store, "i-paper", "ACTIVE")
     held(store, "e-open", "i-open", "IDEA", "10:05")
     held(store, "e-gone", "i-gone", "IDEA", "10:06")
-    lane = lambda hm: [i["event_id"] for i in monitor.held_rows(store, CFG, at(hm))]  # noqa: E731
-    assert lane("14:00") == ["e-open"]           # in session: the expired idea's card is no longer a watch card
-    close = monitor.close_on(CFG, DAY)            # the lapse rules' session close for that day (market_schedule)
-    before = (datetime.combine(DAY, close, IST) - timedelta(minutes=1)).astimezone(IST).strftime("%H:%M")
-    assert lane(before) == ["e-open"]
-    assert lane(close.strftime("%H:%M")) == []   # after the close no held card is listed as watch only
-    assert monitor.held_card_ended({"event_at": at("10:05").isoformat()}, "CLOSED", at("11:00"), CFG) == "idea ended"
-    assert monitor.held_card_ended({"event_at": at("10:05").isoformat()}, "ACTIVE", at("11:00"), CFG) is None
+    held(store, "e-paper", "i-paper", "NEW_IDEA", "10:04")
+    lane = lambda now: {i["event_id"]: i.get("after_close") for i in monitor.held_rows(store, CFG, now)}  # noqa: E731
+    assert lane(at("14:00")) == {"e-open": None, "e-paper": None}   # in session: the expired idea's card left
+    close = datetime.combine(DAY, monitor.close_on(CFG, DAY), IST)  # the lapse rules' close for that day (market_schedule)
+    assert lane(close - timedelta(minutes=1)) == {"e-open": None, "e-paper": None}
+    # after the close: the waiting card leaves; the entered idea tracked on paper stays, in plain words
+    assert lane(close) == {"e-paper": {"state": "PAPER_RUNNING", "text": "Running on paper, tracked to the next session"}}
+    item = {"event_at": at("10:05").isoformat()}
+    assert monitor.held_card_state(item, "CLOSED", at("11:00"), CFG) == monitor.HELD_ENDED
+    assert monitor.held_card_state(item, "ACTIVE", at("11:00"), CFG) is None
+    assert monitor.held_card_state(item, "PENDING", close, CFG) == monitor.HELD_SESSION_OVER
+
+
+def test_desk_action_words_the_after_close_paper_card_and_stays_watch():
+    from orchestrator.ideas import desk_action
+    text = monitor.HELD_PAPER_RUNNING_TEXT
+    item = {"event_id": "e", "status": HELD_BACKTEST, "category": "OPTION_IDEA",
+            "payload": {"idea_id": "i", "event_type": "NEW_IDEA", "price": 10.0, "detail": {"stop": 8.0, "targets": [12.0]}},
+            "after_close": {"state": monitor.HELD_PAPER_RUNNING, "text": text}}
+    assert desk_action.verdict(item, "held") == {"desk_action": desk_action.WATCH, "watch_reason": text}

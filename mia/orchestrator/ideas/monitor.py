@@ -1843,26 +1843,39 @@ def held_rows(store, cfg: dict, now: datetime) -> list[dict]:
             if (_event_time(i) or now).astimezone(IST).date() == today and queue_kind(i, cfg) == "entry"]
     if rows:
         status = store.idea_statuses((i.get("payload") or {}).get("idea_id") for i in rows)
-        rows = [i for i in rows if held_card_ended(i, status.get((i.get("payload") or {}).get("idea_id")), now, cfg)
-                is None]
+        kept = []
+        for item in rows:
+            state = held_card_state(item, status.get((item.get("payload") or {}).get("idea_id")), now, cfg)
+            if state == HELD_PAPER_RUNNING:
+                item["after_close"] = {"state": HELD_PAPER_RUNNING, "text": HELD_PAPER_RUNNING_TEXT}
+            if state in (None, HELD_PAPER_RUNNING):
+                kept.append(item)
+        rows = kept
     return sorted(rows, key=newest, reverse=True)
 
 
-def held_card_ended(item: dict, status: str | None, now: datetime, cfg: dict) -> str | None:
+HELD_ENDED, HELD_SESSION_OVER, HELD_PAPER_RUNNING = "ENDED", "SESSION_OVER", "PAPER_RUNNING"
+HELD_PAPER_RUNNING_TEXT = "Running on paper, tracked to the next session"
+
+
+def held_card_state(item: dict, status: str | None, now: datetime, cfg: dict) -> str | None:
     """T-2049 (live 26 Oct 15:50: the Desk still listed 85 WATCH ONLY option cards after the close, 45 of their ideas
-    already EXPIRED): why a held card is no longer a watch card, or None while it is one. A held card never lapses
-    (T-1703; its row keeps HELD_BACKTEST), but it leaves the held lane once its idea has ended (expired, closed,
-    cancelled, withdrawn: not an actionable status) or the session of its day is over (the lapse rules' session close,
-    resolved by market_schedule for that day, never a fixed time). The Desk then shows the idea in Finished. Display
-    only: nothing is written and no approval rule changes (a held card is never approvable outside its window)."""
+    already EXPIRED): what a held card is now; None while it is an ordinary watch card. A held card never lapses
+    (T-1703; its row keeps HELD_BACKTEST), but
+    * ENDED: its idea ended (expired, closed, cancelled, withdrawn: not an actionable status): it leaves the held lane
+      and the Desk shows the idea in Finished;
+    * after the session of its day (the lapse rules' session close, resolved by market_schedule for that day, never a
+      fixed time) an idea that ENTERED and is still tracked on paper (ACTIVE) stays listed as PAPER_RUNNING ("Running
+      on paper, tracked to the next session"); any other card is SESSION_OVER and leaves the lane.
+    Display only: nothing is written and no approval rule changes (a held card is never approvable)."""
     if status is not None and status not in cfg["actionable"]:
-        return "idea ended"
+        return HELD_ENDED
     at = _event_time(item)
     if at is None:
         return None   # no event time: kept (fail towards visibility, as before)
     day = at.astimezone(IST).date()
     if now >= _at(day, close_on(cfg, day)):
-        return "session over"
+        return HELD_PAPER_RUNNING if status == "ACTIVE" else HELD_SESSION_OVER
     return None
 
 
