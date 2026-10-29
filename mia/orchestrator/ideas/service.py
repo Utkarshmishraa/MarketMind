@@ -1395,7 +1395,16 @@ class IdeasService:
         except Exception as exc:  # noqa: BLE001 - leasing is an optimisation
             _log.warning("stream_lease_targets_failed error=%s", type(exc).__name__)
             return
-        targets = lease_targets(active, waiting, links, ENTRY_PENDING_STATUSES)
+        try:   # T-1314 / T-2112: the option cards the Desk shows today (pending and held queue rows), newest first
+            from orchestrator.ideas.monitor import held_floor
+            from orchestrator.inbox import HELD_BACKTEST
+            cards = await asyncio.to_thread(self.store.inbox.select, statuses=["PENDING_APPROVAL", HELD_BACKTEST],
+                                            categories=["OPTION_IDEA"], oldest_first=False, limit=5000,
+                                            not_before=held_floor(today))
+        except Exception as exc:  # noqa: BLE001 - the ideas' own leases still go out
+            _log.warning("stream_lease_cards_failed error=%s", type(exc).__name__)
+            cards = []
+        targets = lease_targets(active, waiting, links, ENTRY_PENDING_STATUSES, desk_cards=cards)
         if targets["D"] or targets["C"]:
             await self.stream_leases.renew(self.manager.client, targets)
 

@@ -46,8 +46,12 @@ def _contract(item: dict) -> tuple[int, str] | None:
 
 
 def lease_targets(active_ideas: list[dict], today_ideas: list[dict], entered_links: list[dict],
-                  waiting_statuses=WAITING) -> dict[str, dict[int, str]]:
-    """{"D": {token: tradingsymbol}, "C": {...}}: what the next passes read. A token in D is never also in C."""
+                  waiting_statuses=WAITING, desk_cards: list[dict] | None = None) -> dict[str, dict[int, str]]:
+    """{"D": {token: tradingsymbol}, "C": {...}}: what the next passes read. A token in D is never also in C.
+    T-1314 / T-2112 (live 29 Oct): ``desk_cards`` = today's Desk queue rows (inbox PENDING_APPROVAL / HELD_BACKTEST,
+    newest first): an option card the Desk shows is leased in C too, even when its idea is no longer waiting or open
+    (a held card of a closed or withdrawn idea), so its display quote comes from the stream. A card that leaves the
+    Desk is no longer renewed, so its lease ends after the engine's TTL (leases.ttl_s)."""
     held: dict[int, str] = {}
     waiting: dict[int, str] = {}
     for link in entered_links:
@@ -60,6 +64,11 @@ def lease_targets(active_ideas: list[dict], today_ideas: list[dict], entered_lin
             held[c[0]] = c[1]
     for item in today_ideas:
         if item.get("kind") == "OPTION" and item.get("status") in waiting_statuses and (c := _contract(item)) and c[0] not in held:
+            waiting[c[0]] = c[1]
+    for card in desk_cards or []:
+        pay = card.get("payload") if isinstance(card.get("payload"), dict) else {}
+        option = card.get("category") == "OPTION_IDEA" or pay.get("kind") == "OPTION"
+        if option and (c := _contract(pay)) and c[0] not in held and c[0] not in waiting:
             waiting[c[0]] = c[1]
     return {"D": held, "C": waiting}
 
