@@ -60,7 +60,9 @@ def _bars_schema(pa):
 def _ticks_schema(pa):
     return pa.schema([("seq", pa.int64()), ("token", pa.int64()), ("ts_exchange", pa.timestamp("us", tz="UTC")),
                       ("ts_recv", pa.timestamp("us", tz="UTC")), ("ltp", pa.float64()),
-                      ("volume_cum", pa.int64()), ("ltq", pa.int64()), ("prev_close", pa.float64())])
+                      ("volume_cum", pa.int64()), ("ltq", pa.int64()), ("prev_close", pa.float64()),
+                      # T-2275: nullable, last; a part file written before it has no such column (readers: null)
+                      ("last_trade_time", pa.timestamp("us", tz="UTC"))])
 
 
 def _fsync_file(path: Path) -> None:
@@ -183,6 +185,7 @@ class ParquetStore:
                 buf["volume_cum"].append(t.volume_cum)
                 buf["ltq"].append(t.ltq)
                 buf["prev_close"].append(t.prev_close)
+                buf["last_trade_time"].append(t.last_trade_time)
                 counts[key] = counts.get(key, 0) + 1
                 buffered += 1
                 if len(buf["seq"]) >= buffer_rows:
@@ -274,12 +277,14 @@ def duckdb_views(root: Path):
         "ticks": "SELECT CAST(NULL AS VARCHAR) AS symbol, CAST(NULL AS DATE) AS date, CAST(NULL AS BIGINT) AS seq, "
                  "CAST(NULL AS BIGINT) AS token, CAST(NULL AS TIMESTAMPTZ) AS ts_exchange, "
                  "CAST(NULL AS TIMESTAMPTZ) AS ts_recv, CAST(NULL AS DOUBLE) AS ltp, CAST(NULL AS BIGINT) AS volume_cum, "
-                 "CAST(NULL AS BIGINT) AS ltq, CAST(NULL AS DOUBLE) AS prev_close WHERE false"}
+                 "CAST(NULL AS BIGINT) AS ltq, CAST(NULL AS DOUBLE) AS prev_close, "
+                 "CAST(NULL AS TIMESTAMPTZ) AS last_trade_time WHERE false"}
     for kind in ("bars_1m", "ticks"):
         base = Path(root) / kind
         if base.is_dir() and any(base.glob(f"symbol=*/date=*/{PART_NAME}")):
             glob = (base / "symbol=*" / "date=*" / PART_NAME).as_posix().replace("'", "''")
-            con.execute(f"CREATE VIEW {kind} AS SELECT * FROM read_parquet('{glob}', hive_partitioning=true)")
+            con.execute(f"CREATE VIEW {kind} AS SELECT * FROM read_parquet('{glob}', hive_partitioning=true, "
+                        "union_by_name=true)")   # T-2275: older tick parts lack last_trade_time (null)
         else:
             con.execute(f"CREATE VIEW {kind} AS {empty[kind]}")
     return con

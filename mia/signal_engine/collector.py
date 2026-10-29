@@ -527,7 +527,10 @@ def tick_from_kite(d: dict, symbol: str, recv: datetime) -> Optional[Tick]:
     return Tick(token=_count(d["instrument_token"]), symbol=symbol,
                 ts_exchange=_utc(d.get("exchange_timestamp")) or _utc(d.get("last_trade_time")),
                 ts_recv=recv, ltp=_pos(d["last_price"]), volume_cum=_count(_first(d, _VOLUME_KEYS)),
-                ltq=_count(_first(d, _QUANTITY_KEYS)), prev_close=_pos(ohlc.get("close")))
+                ltq=_count(_first(d, _QUANTITY_KEYS)), prev_close=_pos(ohlc.get("close")),
+                # T-2275: Kite full-mode tick "last_trade_time" (quote packet bytes 44-48, "Last traded timestamp";
+                # https://kite.trade/docs/connect/v3/websocket/ and pykiteconnect ticker.py, retrieved 29 Oct 2026)
+                last_trade_time=_utc(d.get("last_trade_time")))
 
 
 # --- gap tracking -----------------------------------------------------------------------------------

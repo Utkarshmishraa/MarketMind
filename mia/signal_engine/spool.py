@@ -4,7 +4,10 @@ Every tick is appended (and flushed to the OS) BEFORE the engine processes it; `
 ``fsync_every_s`` seconds (0 = every append). Each line is a JSON array with a per-day sequence number so a
 replay after a crash never yields a tick twice and ``ack`` marks how far the consumer got:
 
-    [seq, token, symbol, ts_exchange_us|null, ts_recv_us, ltp, volume_cum|null, ltq|null, prev_close|null]
+    [seq, token, symbol, ts_exchange_us|null, ts_recv_us, ltp, volume_cum|null, ltq|null, prev_close|null,
+     last_trade_time_us|null]
+
+T-2275 added the 10th field; a 9-field line (written before it) still reads, with ``last_trade_time`` None.
 
 A process crash can leave a truncated last line: replay skips it (counted) and the writer starts the next
 record on a fresh line. The spool holds market data, not logs.
@@ -49,16 +52,17 @@ def _dt(us: Optional[int]) -> Optional[datetime]:
 
 def encode(seq: int, t: Tick) -> str:
     return json.dumps([seq, t.token, t.symbol, _us(t.ts_exchange), _us(t.ts_recv), t.ltp, t.volume_cum,
-                       t.ltq, t.prev_close], separators=(",", ":"), allow_nan=False)
+                       t.ltq, t.prev_close, _us(t.last_trade_time)], separators=(",", ":"), allow_nan=False)
 
 
 def decode(line: str) -> Tuple[int, Tick]:
     a = json.loads(line)
-    if not isinstance(a, list) or len(a) != 9:
+    if not isinstance(a, list) or len(a) not in (9, 10):     # 9: a line written before T-2275 (no last_trade_time)
         raise ValueError("bad spool record")
     seq = int(a[0])
     return seq, Tick(token=int(a[1]), symbol=str(a[2]), ts_exchange=_dt(a[3]), ts_recv=_dt(a[4]),
-                     ltp=float(a[5]), volume_cum=a[6], ltq=a[7], prev_close=a[8])
+                     ltp=float(a[5]), volume_cum=a[6], ltq=a[7], prev_close=a[8],
+                     last_trade_time=_dt(a[9]) if len(a) == 10 else None)
 
 
 def day_dir(root: Path, day: date) -> Path:

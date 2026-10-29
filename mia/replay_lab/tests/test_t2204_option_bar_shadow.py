@@ -169,3 +169,58 @@ def test_t2265_minutes_between_two_leases_are_not_missing_stream_minutes(tmp_pat
     # only 09:20 lies wholly inside one lease (09:25 spans the end of the first, 09:30 the start of the second, 09:35
     # ends after the last tick): no bucket mixes two leases or a partial minute
     assert (five["bars_compared"], five["identical"], five["ohlc_mismatch"]) == (1, 1, 0)
+
+
+def write_boundary_tape(tmp_path):
+    """T-2275 fixture (SIMULATED): the T-2204 contract leased 09:19:20 onwards, each minute's o, h, l, c at seconds 1-4,
+    plus one extra tick stamped :59 in three minutes that changes that minute's close against Kite: 09:29:59 whose
+    last_trade_time is 09:28:30 (the minute before its stamp's), 09:33:59 traded 09:33:58 (same minute) and 09:35:59
+    without last_trade_time (as on a tape written before T-2275)."""
+    from signal_engine.spool import SpoolWriter
+    from signal_engine.store import ParquetStore
+    from signal_engine.types import Tick
+    minute = rows()
+    extra = {ist("09:29"): (121.6, ist("09:28") + timedelta(seconds=30)),
+             ist("09:33"): (121.0, ist("09:33") + timedelta(seconds=58)), ist("09:35"): (119.5, None)}
+    root = tmp_path / "data" / "market_minds"
+    first = (ist("09:19") + timedelta(seconds=20)).astimezone(UTC)
+    cum = 10_000
+    ticks = [Tick(CE_TOKEN, CE, first, first, minute[5][1], cum, 1, 110.0, first)]
+    for ts, o, h, l, c, v in minute[5:]:
+        for k, (sec, px) in enumerate(((1, o), (2, h), (3, l), (4, c))):
+            at = (ts + timedelta(seconds=sec)).astimezone(UTC)
+            ticks.append(Tick(CE_TOKEN, CE, at, at, px, cum + v * (k + 1) // 4, 1, 110.0, at))
+        cum += v
+        if ts in extra:
+            px, traded = extra[ts]
+            at = (ts + timedelta(seconds=59)).astimezone(UTC)
+            ticks.append(Tick(CE_TOKEN, CE, at, at, px, cum, 0, 110.0, traded and traded.astimezone(UTC)))
+    spool = SpoolWriter(root, fsync_every_s=0)
+    spool.append_many(ticks)
+    spool.close()
+    ParquetStore(root).compact_ticks(SESSION, spool_root=root)
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    write_kite(cache, "minute", minute)
+    write_kite(cache, "5minute", five_minute(minute))
+    return tmp_path / "data", cache
+
+
+def test_t2275_counts_mismatches_with_a_59_stamp_traded_in_the_previous_minute(tmp_path):
+    data, cache = write_boundary_tape(tmp_path)
+    report = S.shadow(SESSION, data, cache, CFG)
+    one = report["intervals"]["1m"]["totals"]
+    assert one["ohlc_mismatch"] == 3 and one["bars_compared"] == 19        # the bars themselves: unchanged rules
+    assert {k: v for k, v in one["minute_boundary"].items() if k != "label"} == {
+        "mismatches": 3, "with_59_stamp": 3, "ltt_previous_minute": 1, "ltt_other_minute": 1, "ltt_unknown": 1}
+    assert "DIAGNOSTIC" in one["minute_boundary"]["label"]
+    assert report["intervals"]["1m"]["contracts"][CE]["minute_boundary"]["ltt_previous_minute"] == 1
+    assert "minute_boundary" not in report["intervals"]["5m"]["totals"]
+    assert "1 with last_trade_time in the previous minute" in S.verdict_line(report)
+
+
+def test_t2275_a_mismatch_without_a_59_tick_is_not_a_boundary_case(tmp_path):
+    data, cache = fixture(tmp_path, change=(rows()[14][0], 121.6))       # the close tick is at second 4
+    one = S.shadow(SESSION, data, cache, CFG)["intervals"]["1m"]["totals"]
+    assert one["ohlc_mismatch"] == 1 and one["minute_boundary"]["mismatches"] == 1
+    assert one["minute_boundary"]["with_59_stamp"] == 0
