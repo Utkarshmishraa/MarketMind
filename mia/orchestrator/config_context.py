@@ -11,7 +11,8 @@ parses nothing:
   rules         risk.yaml entry.last_new_entry_time_ist (as written)
   staleSeconds  ideas.yaml monitoring.quote_stale_seconds (the quote stale limit of the shell and the pages)
   facts         the labelled facts: plan exit (early_exit.yaml time_stop), broker F&O MIS square-off and its charge
-                (broker_rules.yaml), ban-exempt indices, min days to expiry, market open, last entry, chase limit
+                (broker_rules.yaml; ``misToday``: the day's square-off per segment through market_contracts/broker_mis.py, a special
+                session only from its own cited row, T-2180), ban-exempt indices, min days to expiry, market open, last entry, chase limit
                 (risk.yaml), ban-list slots (batches.yaml loop) and the NSE ban list's evening cutoff
                 (market_events.yaml). Schedule anchors ('INDEX.close') are resolved for today's era here.
   insight       the Market insight page's context (market_context.yaml through the Orchestrator card's own reader,
@@ -36,6 +37,7 @@ from fastapi.responses import JSONResponse
 
 import market_schedule
 from config_cache import load_yaml, memo_by_stat
+from market_contracts import broker_mis
 from orchestrator import market_context
 from orchestrator.clock import IST
 
@@ -128,6 +130,23 @@ def _era_times(sched: market_schedule.Schedule, day: date) -> dict:
             "expiry_instant": body.get("index_option_expiry_instant"), "source": "mia/config/session_schedule.yaml"}
 
 
+def _mis_today(broker: dict | None, day: date, sched: market_schedule.Schedule) -> dict:
+    """T-2180: Zerodha's MIS square-off for ``day`` per segment from broker_mis (the one reader). A special session
+    reads only its own cited row (evidence carried along); without one every time is None (the page says not known)."""
+    zerodha = _get(broker, "zerodha") or {}
+    special = sched.special_session(day) is not None
+    times = {}
+    for segment in broker_mis.SEGMENTS:
+        value = broker_mis.mis_square_off(zerodha, day, segment, sched)
+        times[segment] = value.strftime("%H:%M") if value else None
+    row = broker_mis.special_row(zerodha, day) if special else None
+    evidence = [{k: str(e[k]) for k in ("url", "title", "retrieved")} for e in (row or {}).get("evidence") or []
+                if isinstance(e, dict) and all(e.get(k) for k in ("url", "title", "retrieved"))]
+    return {"day": day.isoformat(), "special": special, **times, "evidence": evidence,
+            "source": ("mia/config/broker_rules.yaml zerodha.special_sessions" if special
+                       else "mia/config/broker_rules.yaml zerodha.mis_square_off_ist")}
+
+
 def _insight(market: dict, risk: dict | None, session_days: dict | None, era: dict, problems: list[str]) -> dict:
     live = market.get("live_sources")
     quality = _get(risk, "option_quality") or {}
@@ -183,6 +202,7 @@ def build_context(config_dir: Path | None = None, today: date | None = None, loa
         "planExit": _clock(_get(early, "time_stop", "last_exit_ist"), day, sched),
         "planExitReminderMin": _num(_get(early, "time_stop", "minutes_before")),
         "misFo": _text(_get(broker, "zerodha", "mis_square_off_ist", "fo")),
+        "misToday": _mis_today(broker, day, sched),
         "squareOffCharge": _num(_get(broker, "zerodha", "auto_square_off_charge", "rupees_per_order")),
         "squareOffGstPct": _num(_get(broker, "zerodha", "auto_square_off_charge", "gst_pct")),
         "marketOpen": _clock(_get(risk, "idea_gate", "market_open_ist"), day, sched),

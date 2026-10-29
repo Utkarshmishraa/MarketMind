@@ -13,6 +13,7 @@ import {
 import { LEARN, readLearn, writeLearn, LEARN_KEY } from '../components/session/teaching.js';
 import Session, { BAN_FETCH_PATH, banFetchMessage, noteBody, noteView, ReadinessSummary, READ_PATHS, retryBanFetch, SessionView } from '../components/session/Session.jsx';
 import AfterMount from '../components/ui/AfterMount.jsx';
+import { auctionWhy } from '../components/shell/teaching.js';
 // T-1227: the containers read through React Query hooks, so a render needs a client (no request leaves a server render).
 const withQuery = el => <QueryClientProvider client={new QueryClient()}>{el}</QueryClientProvider>;
 
@@ -297,6 +298,41 @@ describe('3. Calendar, expiries and events', () => {
       expect(c.lines[0]).not.toMatch(/15:26/);
     }
     expect(at('2026-11-09', '10:00:00').lines[0]).toMatch(/Zerodha MIS 15:26 \(broker_rules.yaml\) · F&O close 15:40$/);
+  });
+  // T-2180: the server now answers the day's MIS per segment (facts.misToday, market_contracts/broker_mis.py). On a
+  // special session with its own cited row the page shows those times with the citation; without one it stays not
+  // known. Old behaviour: UNAVAILABLE on every special session, even the cited Muhurat 8 Nov. SIMULATED misToday bodies.
+  const MUHURAT_MIS = { day: '2026-11-08', special: true, fo: '15:26', cas_stocks: '15:12', non_cas_stocks: '15:25',
+    evidence: [{ url: 'https://zerodha.com/marketintel/bulletin/461711/muhurat-trading', title: 'Zerodha bulletin 461711', retrieved: '2026-10-29' }],
+    source: 'mia/config/broker_rules.yaml zerodha.special_sessions' };
+  const withMis = misToday => ({ ...config, facts: { ...config.facts, misToday } });
+  const muhurat = (cfg, facts = FACTS) => calendarCheck({ config: cfg, routine: routineAt(cfg, ist('2026-11-08', '14:30:00')), facts, plan: null, planError: 'x' });
+  it('Muhurat 8 Nov 14:30 with the cited times: every segment shown with its Zerodha citation, the expiry line too', () => {
+    const c = muhurat(withMis(MUHURAT_MIS));
+    expect(c.lines).toContain('Zerodha MIS square-off today (Diwali Muhurat trading): F&O contracts 15:26 · stocks with F&O 15:12 · other stocks 15:25 (Zerodha bulletin 461711, checked 29 Oct 2026)');
+    const expiry = { ...FACTS, symbols: { NIFTY: { ...FACTS.symbols.NIFTY, expiries: ['2026-11-08', '2026-11-17'], nearest_expiry: '2026-11-08' } } };
+    expect(muhurat(withMis(MUHURAT_MIS), expiry).lines[0]).toMatch(/Zerodha MIS 15:26 \(Zerodha bulletin 461711, checked 29 Oct 2026\) · F&O close 15:40$/);
+  });
+  it('Muhurat 8 Nov 14:30 without a cited time: not known, never the regular-day times (fail closed)', () => {
+    const notKnown = 'Zerodha MIS square-off today (Diwali Muhurat trading): UNAVAILABLE · Zerodha has not published MIS square-off times for this session; do not assume the regular-day times';
+    for (const misToday of [undefined, { ...MUHURAT_MIS, evidence: [] }, { ...MUHURAT_MIS, day: '2026-10-23' },
+      { ...MUHURAT_MIS, fo: null, cas_stocks: null, non_cas_stocks: null }]) {
+      const lines = muhurat(withMis(misToday)).lines;
+      expect(lines).toContain(notKnown);
+      expect(lines.join(' ')).not.toMatch(/15:12|15:25/);
+    }
+    expect(muhurat(withMis({ ...MUHURAT_MIS, cas_stocks: null })).lines).toContain(
+      'Zerodha MIS square-off today (Diwali Muhurat trading): F&O contracts 15:26 · stocks with F&O UNAVAILABLE · other stocks 15:25 (Zerodha bulletin 461711, checked 29 Oct 2026)');
+  });
+  it('closing-auction teaching on a special session names only the cited F&O time, else leaves it out', () => {
+    const phase = { times: {} };
+    expect(auctionWhy(phase, withMis(MUHURAT_MIS))).toMatch(/squares off F&O MIS positions at about 15:26/);
+    expect(auctionWhy(phase, withMis({ ...MUHURAT_MIS, evidence: [] }))).not.toMatch(/squares off/);
+    expect(auctionWhy(phase, withMis({ ...MUHURAT_MIS, special: false, evidence: [] }))).toMatch(/about 15:26/);   // regular misFo
+  });
+  it('a regular day has no special-session MIS line', () => {
+    expect(calendarCheck({ config: withMis(MUHURAT_MIS), routine: R('10:00:00', '2026-11-09'), facts: FACTS, plan: null, planError: 'x' }).lines.join(' '))
+      .not.toMatch(/MIS square-off today/);
   });
   it('facts unreadable: UNKNOWN with expiries UNAVAILABLE; a year without a verified calendar FAILs closed', () => {
     expect(calendarCheck({ config, routine: R('08:52:00'), facts: null, factsError: 'HTTP 503' }).state).toBe('UNKNOWN');

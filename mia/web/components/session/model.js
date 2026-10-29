@@ -231,6 +231,37 @@ export function tradingDaysTo(config, today, iso) {
   return n;
 }
 
+// T-2180: Zerodha's MIS square-off of the day per segment, as the server's one reader (market_contracts/broker_mis.py)
+// answers it in config/context facts.misToday; segment-generic (F&O contracts, stocks with F&O, other stocks).
+const MIS_SEGMENTS = [['fo', 'F&O contracts'], ['cas_stocks', 'stocks with F&O'], ['non_cas_stocks', 'other stocks']];
+
+/** The server's cited special-session MIS answer for ``today``, else null (fail closed). */
+export function misOfDay(config, today) {
+  const m = config?.facts?.misToday;
+  return m && m.day === today && m.special === true && Array.isArray(m.evidence) && m.evidence.length ? m : null;
+}
+
+/** "Zerodha bulletin 461711, checked 29 Oct 2026" from the first evidence row. */
+export function misCitation(m) {
+  const e = m?.evidence?.[0] || {};
+  const n = /\/bulletin\/(\d+)/.exec(String(e.url || ''))?.[1];
+  const [y, mo, d] = String(e.retrieved || '').split('-').map(Number);
+  const month = MONTHS[mo - 1];
+  const when = y && month && d ? `${d} ${month[0]}${month.slice(1).toLowerCase()} ${y}` : e.retrieved;
+  return `${n ? `Zerodha bulletin ${n}` : 'Zerodha notice'}${when ? `, checked ${when}` : ''}`;
+}
+
+/** The special-session line of the calendar check: each segment's cited time, or not known (never the regular time). */
+export function specialMisLine(config, today, special) {
+  const name = special?.name || 'special session';
+  const m = misOfDay(config, today);
+  if (!m || !MIS_SEGMENTS.some(([k]) => m[k])) {
+    return `Zerodha MIS square-off today (${name}): ${UNAVAILABLE} · Zerodha has not published MIS square-off times for this session; do not assume the regular-day times`;
+  }
+  const parts = MIS_SEGMENTS.map(([k, label]) => `${label} ${m[k] || UNAVAILABLE}`);
+  return `Zerodha MIS square-off today (${name}): ${parts.join(' · ')} (${misCitation(m)})`;
+}
+
 /** 3. Calendar, expiries and events: market_calendar.json + session_schedule.yaml (server), contract facts, the plan's events. */
 export function calendarCheck({config, routine, facts: cf, factsError = '', plan, planError = '', readAt = null}) {
   const today = routine?.date;
@@ -272,13 +303,17 @@ export function calendarCheck({config, routine, facts: cf, factsError = '', plan
   }
   if (expiringToday.length) {
     const close = hmText(routine?.phase?.times?.foCont?.[1]) || UNAVAILABLE;
-    // T-1652 (as option_guide, T-1642): broker_rules.yaml holds Zerodha's REGULAR-session square-off; on a served
-    // special session (the server reader's answer) no cited Zerodha notice gives it, so it is UNAVAILABLE, never 15:26
+    // T-1652/T-2180: on a served special session only the day's own cited Zerodha time (server facts.misToday) counts,
+    // never the regular-day broker_rules.yaml value; no cited time = UNAVAILABLE (fail closed)
     const special = specialSession(config?.schedule, today);
-    const mis = special ? `${UNAVAILABLE} (Zerodha has not published MIS square-off times for ${special.name || 'this special session'})`
-      : `${f.misFo || UNAVAILABLE} (broker_rules.yaml)`;
+    const day = special ? misOfDay(config, today) : null;
+    const mis = !special ? `${f.misFo || UNAVAILABLE} (broker_rules.yaml)`
+      : day?.fo ? `${day.fo} (${misCitation(day)})`
+        : `${UNAVAILABLE} (Zerodha has not published MIS square-off times for ${special.name || 'this special session'})`;
     lines.unshift(`${expiringToday.join(', ')} EXPIRES TODAY · no fresh entry on expiring contracts (risk.yaml min_days_to_expiry ${f.minDaysToExpiry ?? UNAVAILABLE}) · plan exit ${f.planExit || UNAVAILABLE} (early_exit.yaml) · Zerodha MIS ${mis} · F&O close ${close}`);
   }
+  const special = specialSession(config?.schedule, today);
+  if (special) lines.push(specialMisLine(config, today, special));
   const ev = eventsView(plan, planError);
   lines.push(`events today: ${ev.text}`);
   return check('cal', 'Calendar, expiries and events', {why, readAt, lines, state: symbols ? 'PASS' : 'UNKNOWN',
