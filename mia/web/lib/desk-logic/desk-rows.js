@@ -10,6 +10,7 @@
   const {carryWords} = require('../carry-words.js');
   const {stopInForce} = require('../stop-in-force.js');   // T-2050: the one stop of an open leg (Tracker in_force)   // T-2100: a carried option's expiry, holding cost and gap note
   const {rText} = require('../r-format.js');   // T-2155: the one R text (a trade's own R)
+  const {plainText: plainWords} = require('../ui-core/plain-words.js');   // T-2229: a server reason in words (no build hashes)
   const {num, money, price, signedMoney, words, hhmm, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-802: the desk model's dates follow its own clock (opts.now), so a fixed clock in a test or replay never shows a
@@ -53,7 +54,7 @@
   function deskVerdict(item) {
     const s = item && typeof item === 'object' ? item : {};
     const take = s.desk_action === 'TAKE';
-    return {action: take ? 'TAKE' : 'WATCH', reason: take ? '' : String(s.watch_reason || NO_VERDICT),
+    return {action: take ? 'TAKE' : 'WATCH', reason: take ? '' : plainWords(String(s.watch_reason || NO_VERDICT)),
       why: take ? String(s.why_take || '') : '', risk: take && s.risk_1_lot && typeof s.risk_1_lot.text === 'string' ? s.risk_1_lot.text : '',
       readySince: take && s.ready_since ? String(s.ready_since) : null, paper: !take && typeof s.paper === 'string' ? s.paper : ''};
   }
@@ -449,7 +450,7 @@
     const ex = pick(g.expectancy, h.expectancy_after_costs, cell.expectancy);
     const st = pick(g.stressed_expectancy, h.stressed, cell.stressed_expectancy);
     const asOf = g.as_of || h.as_of || cell.to_session || null;
-    if (n === null && !num(t1) && !num(ex)) return `${fam || 'family not stated'} · backtest numbers not in this answer (${h.reason || h.code || p.backtest_gate?.code || 'no reason recorded'})`;
+    if (n === null && !num(t1) && !num(ex)) return `${fam || 'family not stated'} · backtest numbers not in this answer (${plainWords(String(h.reason || h.code || p.backtest_gate?.code || 'no reason recorded'))})`;
     return `${fam || 'family not stated'} · n ${n ?? '—'} · T1 ${pctOf(t1)} vs break-even ${pctOf(be)} · expectancy ${rupeesLot(ex)}/lot after costs (stressed ${rupeesLot(st)}) · as of ${asOf ? String(asOf).slice(0, 10) : '—'}${holdScope(g)}`;
   }
   // T-1478 (one number for one fact): the held card's figures are the verdict's DECIDING cell (this symbol, or the
