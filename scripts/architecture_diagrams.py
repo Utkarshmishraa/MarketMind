@@ -224,7 +224,7 @@ def model() -> dict:
     loop = batches["loop"]
     blackout_cfg = _read("backtest")["fetch"]["blackout_ist"]
     anchor = batches["settings"]["market_close_ist"]
-    session = _session_schedule()
+    session = _owner_schedule()
     eras = [_era_times(era, session, batches, loop, blackout_cfg) for era in _shown_eras(session)]
     now_era, coming = eras[0], eras[1:]
     close = now_era["close_ist"]
@@ -279,7 +279,7 @@ def model() -> dict:
             "backups": backups, "jobs": out_jobs, "schedule": schedule, "flow": flow, "safety": SAFETY}
 
 
-def _session_schedule():
+def _owner_schedule():
     """The one session owner (mia/market_schedule.py, loaded by scripts/mm_policy.py) over session_schedule.yaml."""
     sched = mm_policy.market_schedule(ROOT).load(ROOT / SOURCES["session_schedule"])
     if sched.errors or not sched.eras:

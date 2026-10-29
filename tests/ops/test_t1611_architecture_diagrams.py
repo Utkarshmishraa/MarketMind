@@ -104,7 +104,7 @@ def _two_era_schedule(first_to: str, second_from: str, verified: tuple[str, str]
 
 def test_the_diagram_shows_the_era_in_force_on_its_reference_day_and_dates_the_next(monkeypatch):
     # verified 29 Oct 2026, the new era starts 7 Dec 2026: draw 15:40 (the old code drew the newest era's 15:45)
-    monkeypatch.setattr(gen, "_session_schedule", lambda: _two_era_schedule("2026-12-06", "2026-12-07",
+    monkeypatch.setattr(gen, "_owner_schedule", lambda: _two_era_schedule("2026-12-06", "2026-12-07",
                                                                             ("2026-10-23", "2026-10-29")))
     sch = gen.model()["schedule"]
     assert sch["schedule_era"] == "ERA-NOW" and sch["reference_day"] == "2026-10-29"
@@ -120,7 +120,7 @@ def test_the_diagram_shows_the_era_in_force_on_its_reference_day_and_dates_the_n
 
 
 def test_once_the_schedule_is_verified_inside_the_new_era_it_is_the_one_drawn(monkeypatch):
-    monkeypatch.setattr(gen, "_session_schedule", lambda: _two_era_schedule("2026-12-06", "2026-12-07",
+    monkeypatch.setattr(gen, "_owner_schedule", lambda: _two_era_schedule("2026-12-06", "2026-12-07",
                                                                             ("2026-10-23", "2026-12-08")))
     sch = gen.model()["schedule"]
     assert sch["schedule_era"] == "ERA-NEXT" and sch["coming_eras"] == []
