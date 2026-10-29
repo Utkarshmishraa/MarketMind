@@ -47,6 +47,9 @@ const OPT = {
   expiry: '2026-10-13', exchange: 'NFO', product: 'MIS', side: 'BUY', quantity: 130, status: 'OPEN', avg_price: 118.6, avg_basis: 'FILLS_FIFO_V1',
   anchor_entry: 118.2, opened_at: iso('11:12:04'), opened_at_basis: 'FIRST_FILL', pnl: 1690, ltp: 131.6,
   levels: { status: 'AVAILABLE', stop: 108, current_stop: 112, targets: [131.6, 140], underlying_invalidation: 25110 },
+  // T-1529: the Tracker's one level block, as every leg carries it (personal_rules.level_sources)
+  level_sources: { mia: { source: 'MIA_RULE', status: 'AVAILABLE', initial_stop: 108, stop: 112, trailed: true, targets: [131.6, 140] },
+    yours: { source: 'BROKER_GTT', gtt_stop: null, gtt_target: null, own_stop: null } },
 };
 const CLOSED_EQ = { id: 'P0', tradingsymbol: 'RELIANCE', kind: 'EQUITY', exchange: 'NSE', product: 'MIS', side: 'BUY', quantity: 10, status: 'CLOSED',
   opened_at: iso('09:40:00'), closed_at: iso('10:30:00'), realised: -120, entry_price: 1400, exit_price: 1388, anchor_entry: 1400, levels: {} };
@@ -322,7 +325,7 @@ describe('my trade lines from fills (FILLS_FIFO_V1), read-only', () => {
     expect(markers[0].price).toBeCloseTo((40 * 118.2 + 25 * 118.25) / 65, 6);
     const { lines, notes } = tradeLines(OPT, fills);
     const titles = lines.map(l => l.title);
-    expect(titles).toEqual(['YOUR OPEN AVG 118.60 (3 fills)', 'YOUR FIRST ENTRY 118.20', 'MIA STOP AT ENTRY 108.00', 'MIA STOP NOW 112.00', 'MIA T1 131.60', 'MIA T2 140.00']);   // T-1510: the rule levels are MIA's in every payload
+    expect(titles).toEqual(['YOUR OPEN AVG 118.60 (3 fills)', 'YOUR FIRST ENTRY 118.20', 'MIA STOP AT ENTRY 108.00', 'MIA STOP NOW 112.00 (trailed)', 'MIA T1 131.60', 'MIA T2 140.00']);   // T-1510: the rule levels are MIA's in every payload
     expect(notes).toEqual([]);
     expect(lines.every(l => l.color !== themeTokens('dark').lineStrong)).toBe(true);   // never the market levels' grey (T-1486)
   });
@@ -337,7 +340,8 @@ describe('my trade lines from fills (FILLS_FIFO_V1), read-only', () => {
     expect(titles.some(t => t.startsWith('YOUR OPEN AVG'))).toBe(true);   // the fills are yours
   });
   it('says what is missing instead of inventing it; carried legs say "carried · price derived"', () => {
-    const bare = { ...OPT, levels: { status: 'UNAVAILABLE' }, avg_price: null, opened_at_basis: 'CARRIED_FROM_EARLIER_SESSION' };
+    const bare = { ...OPT, levels: { status: 'UNAVAILABLE' }, level_sources: { mia: { status: 'UNAVAILABLE', initial_stop: null, stop: null, targets: [] }, yours: {} },
+      avg_price: null, opened_at_basis: 'CARRIED_FROM_EARLIER_SESSION' };
     const { lines, notes } = tradeLines(bare, [], { journalOk: true });
     expect(lines.map(l => l.title)).toEqual(['YOUR FIRST ENTRY 118.20 · carried · price derived']);
     expect(notes).toContain('No stop recorded at entry in the Tracker data: not drawn.');
@@ -346,6 +350,19 @@ describe('my trade lines from fills (FILLS_FIFO_V1), read-only', () => {
     expect(carried.lines[0].title).toBe('YOUR OPEN AVG 118.60 (fill count unavailable) · carried · price derived');
     const und = tradeLines(OPT, [], { basis: 'underlying' });
     expect(und.lines.map(l => l.title)).toEqual(['MIA INVALIDATION 25,110.00 (underlying points)']);
+  });
+  it('T-1529: the stop and target lines come only from level_sources; without it they are UNAVAILABLE, never the raw levels', () => {
+    // old code: the leg's raw levels (stop 108, current_stop 112, targets) and user_plan drew MIA / YOUR lines anyway
+    const noBlock = { ...OPT, level_sources: undefined, user_plan: { stop: 99 } };
+    const { lines, notes } = tradeLines(noBlock, []);
+    expect(lines.map(l => l.title)).toEqual(['YOUR OPEN AVG 118.60 (0 fills)', 'YOUR FIRST ENTRY 118.20']);
+    expect(notes).toContain('Levels UNAVAILABLE (no level block from the Tracker): stop and target lines not drawn.');
+    expect(notes.some(n => /NO STOP/i.test(n))).toBe(false);
+    // a closed leg carries the block too (no stop in force): MIA's stop at entry and targets, nothing marked IN FORCE
+    const closed = { ...OPT, status: 'CLOSED', entry_price: 118.6, exit_price: 125, level_sources: { ...OPT.level_sources, in_force: null } };
+    const titles = tradeLines(closed, []).lines.map(l => l.title);
+    expect(titles).toEqual(expect.arrayContaining(['MIA STOP AT ENTRY 108.00', 'MIA T1 131.60', 'MIA T2 140.00']));
+    expect(titles.some(t => t.includes('IN FORCE'))).toBe(false);
   });
   it('draws them through deriveChart with "fills as of hh:mm" and markers', () => {
     const view = resolveView({ kind: 'trade', id: 'P1' }, [OPT], 'premium');
