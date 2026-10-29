@@ -120,6 +120,37 @@ def test_a_past_decision_reconstructs_to_its_code_and_config(tmp_path):
     assert back["files"]["risk.yaml"] == "max_loss: 1000\n"
 
 
+def test_the_registry_row_records_the_callers_clock(tmp_path):
+    """T-2145: provenance is shared plumbing now (market_observability) and has no decisions clock of its own: the
+    first_seen_at of a registry row is the ``now`` the caller passes (decisions passes its clock seam, so a sandbox day
+    keeps simulated time), and the wall clock in UTC only when none is given."""
+    cfg = tmp_path / "config"
+    cfg.mkdir()
+    (cfg / "risk.yaml").write_text("max_loss: 1000
+", encoding="utf-8")
+    effective = provenance.effective_config(cfg, environ={})
+    simulated = datetime(2026, 10, 5, 4, 0, tzinfo=timezone.utc)
+    conn = sqlite3.connect(":memory:")
+    provenance.record_in(conn, effective, now=simulated)
+    assert conn.execute("SELECT first_seen_at FROM config_registry").fetchone()[0] == "2026-10-05T04:00:00+00:00"
+    other = sqlite3.connect(":memory:")
+    before = datetime.now(timezone.utc)
+    provenance.record_in(other, effective)
+    seen = datetime.fromisoformat(other.execute("SELECT first_seen_at FROM config_registry").fetchone()[0])
+    assert seen.tzinfo is not None and seen >= before
+
+
+def test_the_tracker_reads_no_decisions_code():
+    """T-2145: trades stamps its records with the shared provenance module and its only decisions import left is the
+    worker supervisor in api.py (owners.yaml TO); personal_trades imports no orchestrator package at all."""
+    import re
+    from pathlib import Path
+    text = (Path(provenance.__file__).resolve().parents[1] / "trade_tracker" / "personal_trades.py").read_text(
+        encoding="utf-8")
+    assert not re.search(r"^\s*(from|import)\s+orchestrator", text, re.M)
+    assert "from market_observability.provenance import stamp" in text
+
+
 def test_engine_signal_rows_get_the_stamp_on_receipt(tmp_path):
     from orchestrator import signal_router
     source = open(signal_router.__file__, encoding="utf-8").read()
