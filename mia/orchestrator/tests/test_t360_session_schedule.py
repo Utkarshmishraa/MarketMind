@@ -65,8 +65,9 @@ def test_reader_subset_matches_pyyaml(snippet):
 def test_every_era_names_its_primary_sources_and_dates_are_quoted():
     raw = yaml.safe_load(REAL.read_text(encoding="utf-8"))
     for era in raw["eras"]:
-        assert era["verified_on"] and era["circulars"] and all(u.startswith("https://nsearchives.nseindia.com/")
-                                                                for u in era["sources"])
+        # T-1546: the regulator's own circular (SEBI) is a primary source too (era NSE-CAS-2026-12)
+        assert era["verified_on"] and era["circulars"] and all(
+            u.startswith(("https://nsearchives.nseindia.com/", "https://www.sebi.gov.in/")) for u in era["sources"])
         assert isinstance(era["valid_from"], str)
     assert any("FAOP71777" in u for u in raw["holiday_sources"])
 

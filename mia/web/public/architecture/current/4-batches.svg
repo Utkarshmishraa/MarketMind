@@ -2,11 +2,11 @@
 <title>Batches: the jobs container&#x27;s day, the evening chain after the close and the night chain, in run order.</title>
 <defs><marker id="arch-batches-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
 <text class="mm-t mm-strong" x="10" y="18" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">One weekday (IST)</text>
-<rect class="mm-box mm-box-crit" x="224.2" y="30" width="163.3" height="26" rx="3" fill="none" stroke="currentColor"/>
-<text class="mm-t mm-small" x="305.85" y="47" text-anchor="middle" font-size="12" fill="currentColor">no heavy jobs</text>
+<rect class="mm-box mm-box-crit" x="224.2" y="30" width="165.2" height="26" rx="3" fill="none" stroke="currentColor"/>
+<text class="mm-t mm-small" x="306.79999999999995" y="47" text-anchor="middle" font-size="12" fill="currentColor">no heavy jobs</text>
 <rect class="mm-zone" x="20" y="30" width="560" height="26" rx="3" fill="none" stroke="currentColor" stroke-dasharray="5 4"/>
-<rect class="mm-box mm-box-soft" x="226.1" y="61" width="159.50000000000003" height="16" rx="3" fill="none" stroke="currentColor"/>
-<text class="mm-t mm-small" x="305.85" y="73" text-anchor="middle" font-size="12" fill="currentColor">session recorder</text>
+<rect class="mm-box mm-box-soft" x="226.1" y="61" width="161.4" height="16" rx="3" fill="none" stroke="currentColor"/>
+<text class="mm-t mm-small" x="306.8" y="73" text-anchor="middle" font-size="12" fill="currentColor">session recorder</text>
 <line class="mm-edge" x1="195.0" y1="80" x2="195.0" y2="90" stroke="currentColor"/>
 <line class="mm-edge" x1="202.8" y1="80" x2="202.8" y2="90" stroke="currentColor"/>
 <line class="mm-edge" x1="208.6" y1="80" x2="208.6" y2="90" stroke="currentColor"/>
