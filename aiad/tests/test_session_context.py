@@ -39,7 +39,7 @@ def test_every_request_and_the_thinking_retry_use_the_same_context():
     assert SESSION_CTX == 8192
     assert TaskProfile(category="text").num_ctx == SESSION_CTX
     assert staging.THINK_CTX == SESSION_CTX
-    assert staging.think_options()["runtime_options"]["num_ctx"] == SESSION_CTX
+    assert staging.think_options(4000)["runtime_options"]["num_ctx"] == SESSION_CTX
 
 
 def test_thinking_retry_reuses_the_model_loaded_at_the_session_context():

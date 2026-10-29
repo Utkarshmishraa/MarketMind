@@ -222,7 +222,10 @@ def test_deeper_reasoning_runs_only_after_fast_attempts_fail_with_a_bigger_conte
                       think_attempts=2, on_stage=stages.append)
     assert r.passed and len(r.attempts) == 3
     assert [b["think"] for b in bodies] == [False, False, True]  # fast, fast, then thinking
-    assert bodies[2]["options"]["num_ctx"] == 8192 and bodies[2]["options"]["num_predict"] == 2500
+    # T-2179: the think budget fits the prompt into the session context (8192 tokens, prompt and output together)
+    from aiad.core.staging import think_budget
+    assert bodies[2]["options"]["num_ctx"] == 8192
+    assert bodies[2]["options"]["num_predict"] == think_budget(len(bodies[0]["messages"][-1]["content"]))
     assert "num_ctx" not in bodies[0]["options"] and bodies[0]["options"]["num_predict"] == 900
     assert stages == ["thinking"]  # announced once, when it really starts
     modes = [row[0] for row in conn.execute("SELECT mode FROM capability_observations ORDER BY id")]

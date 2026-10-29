@@ -268,7 +268,7 @@ def propose_patch(
             return {}
         if attempt_no == max_attempts + 1 and on_stage is not None:
             on_stage("thinking")  # announced only when a deeper-reasoning attempt really starts
-        return think_options()
+        return think_options(len(base_prompt))
 
     outcome = run_trial(
         conn, base_prompt, validate, category=category, attempt_options=options,

@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from aiad.intelligence.contracts import ValidationCheck
 from aiad.intelligence.grounding import TRIVIAL_INTEGERS, _matches, figures_in, ungrounded
+from aiad.intelligence.market import compact, word_rule
 
 DOMAIN = "market"
 TASK_ANSWER = "answer_question"
@@ -411,8 +412,9 @@ SYSTEM = (
     "the evidence shows as facts and conditions. Never tell the user to buy, sell, enter, exit, go long or go short, "
     "never present a target or level as advice, never give advice and never predict prices. Write in plain words: "
     "never write the evidence's field names (no words joined by underscores such as decisions_today, and not the key "
-    "names focus or personal_trades); say 'today's decisions', 'the row you have open', 'your own trades'. Keep it "
-    "under 180 words."
+    "names focus or personal_trades); say 'today's decisions', 'the row you have open', 'your own trades'. "
+    # T-2179: the evidence's sides are words (neutral_sides in the runner); the same word rule as the explanation
+    + word_rule("each item's side field") + " Keep it under 180 words."
 )
 
 # Rehearsal 9 Oct 2026: the desk answer echoed raw evidence keys ("decisions_today", "focus"). The prompt says not to;
@@ -470,7 +472,6 @@ def fit_evidence(evidence: Any, room: int) -> tuple[Any, list[str]]:
     """Evidence that serialises within ``room`` characters, shortened by whole sections (never cut inside the JSON):
     first the lists of sections not in KEEP_SECTIONS are shortened (largest first), then those sections are dropped
     (largest first), then KEEP sections are compacted as a last resort. Returns (evidence, notes on what changed)."""
-    from aiad.intelligence.market import compact
     if len(_dump(evidence)) <= room or not isinstance(evidence, dict):
         return evidence, []
     work, notes = dict(evidence), []
