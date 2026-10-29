@@ -666,7 +666,9 @@
     if (link === 'CLOSED') return out('ended', exit ? exit.label : 'CLOSED', {sub: exit && STOPPED_LABELS.has(exit.label) ? 'stopped' : 'win/exit', at: exit ? exit.at : null});
     if (link === 'WAITING_ENTRY') return out('waiting', 'WAITING');
     if (link === 'LAPSED' || link === 'SKIPPED') return out('ended', link, {sub: 'did not happen'});
-    if (inbox === 'PENDING_APPROVAL' || inbox === 'HELD_BACKTEST') return out('approve', 'TO APPROVE');
+    // T-2049: a held card whose idea has ended (expired, closed, cancelled, ...) is Finished, not a watch card
+    const ended = st === 'CLOSED' || st === 'CONVERTED' || Boolean(ENDED_STATUS[st]);
+    if (inbox === 'PENDING_APPROVAL' || (inbox === 'HELD_BACKTEST' && !ended)) return out('approve', 'TO APPROVE');
     // not approved: whatever the engine tracked afterwards is a PAPER result (Q8), shown with the decision, never as Active
     const paperOf = () => {
       if (approved) return {};
@@ -683,7 +685,7 @@
       const label = exit ? exit.label : st === 'CONVERTED' ? 'CONVERTED' : 'CLOSED';
       return out('ended', label, {sub: STOPPED_LABELS.has(label) ? 'stopped' : 'win/exit', at: exit ? exit.at : null, ...(approved ? {} : {paper: true, paperText: `paper: ${label}${exit && exit.at ? ` ${hhmm(exit.at)}` : ''}`})});
     }
-    if (ENDED_STATUS[st]) return out('ended', ENDED_STATUS[st], {sub: 'did not happen', at: exit ? exit.at : null});
+    if (ENDED_STATUS[st]) return out('ended', ENDED_STATUS[st], {sub: 'did not happen', at: exit ? exit.at : null, ...(st === 'EXPIRED' ? {reason: 'entry not triggered'} : {})});
     if (inbox) return out('approve', inbox || 'UNKNOWN', {sub: 'UNKNOWN STATE'});
     return out('watch', st || 'UNKNOWN', {sub: 'UNKNOWN STATE'});
   }

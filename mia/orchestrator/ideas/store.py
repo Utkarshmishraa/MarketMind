@@ -2228,6 +2228,17 @@ class IdeaStore:
             sql = "SELECT * FROM idea_outcomes" + (" WHERE session=?" if session else "") + " ORDER BY entry_bar_time"
             return [dict(r) for r in conn.execute(sql, (session,) if session else ())]
 
+    def idea_statuses(self, idea_ids) -> dict[str, str]:
+        """{idea_id: stored status}: the status column only (T-2049: the held lane's per-build check, no event decode)."""
+        ids = sorted({i for i in idea_ids if i})
+        found: dict[str, str] = {}
+        with self.connect() as conn:
+            for start in range(0, len(ids), 500):
+                chunk = ids[start:start + 500]
+                found.update((row["idea_id"], row["status"]) for row in conn.execute(
+                    f"SELECT idea_id, status FROM ideas WHERE idea_id IN ({','.join('?' * len(chunk))})", chunk))
+        return found
+
     def ideas_by_id(self, idea_ids) -> dict[str, dict]:
         """{idea_id: idea} with non-voided events, for the T-229 lapse sweep and monitor (no session scan)."""
         ids = sorted({i for i in idea_ids if i})

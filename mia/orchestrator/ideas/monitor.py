@@ -1838,10 +1838,32 @@ def held_rows(store, cfg: dict, now: datetime) -> list[dict]:
     test. The ONE held-lane read: _monitor_finish builds the lane from it and held_display_quotes quotes the same rows."""
     today = now.astimezone(IST).date()
     newest = lambda i: (_event_time(i).timestamp() if _event_time(i) else 0.0, i["event_id"])  # noqa: E731
-    return sorted((i for i in store.inbox.select(statuses=[HELD_BACKTEST], categories=cfg["queue_categories"],
-                                                 limit=100000, not_before=held_floor(today))
-                   if (_event_time(i) or now).astimezone(IST).date() == today and queue_kind(i, cfg) == "entry"),
-                  key=newest, reverse=True)
+    rows = [i for i in store.inbox.select(statuses=[HELD_BACKTEST], categories=cfg["queue_categories"],
+                                          limit=100000, not_before=held_floor(today))
+            if (_event_time(i) or now).astimezone(IST).date() == today and queue_kind(i, cfg) == "entry"]
+    if rows:
+        status = store.idea_statuses((i.get("payload") or {}).get("idea_id") for i in rows)
+        rows = [i for i in rows if held_card_ended(i, status.get((i.get("payload") or {}).get("idea_id")), now, cfg)
+                is None]
+    return sorted(rows, key=newest, reverse=True)
+
+
+def held_card_ended(item: dict, status: str | None, now: datetime, cfg: dict) -> str | None:
+    """T-2049 (live 26 Oct 15:50: the Desk still listed 85 WATCH ONLY option cards after the close, 45 of their ideas
+    already EXPIRED): why a held card is no longer a watch card, or None while it is one. A held card never lapses
+    (T-1703; its row keeps HELD_BACKTEST), but it leaves the held lane once its idea has ended (expired, closed,
+    cancelled, withdrawn: not an actionable status) or the session of its day is over (the lapse rules' session close,
+    resolved by market_schedule for that day, never a fixed time). The Desk then shows the idea in Finished. Display
+    only: nothing is written and no approval rule changes (a held card is never approvable outside its window)."""
+    if status is not None and status not in cfg["actionable"]:
+        return "idea ended"
+    at = _event_time(item)
+    if at is None:
+        return None   # no event time: kept (fail towards visibility, as before)
+    day = at.astimezone(IST).date()
+    if now >= _at(day, close_on(cfg, day)):
+        return "session over"
+    return None
 
 
 def held_card_rr(rows: list[dict], risk: dict | None = None) -> None:

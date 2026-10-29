@@ -24,6 +24,12 @@ const CASES = [
   ['S2 trigger set: staged PENDING (IDEA, not ACTIVATED)', idea('PENDING', {events: ev(['IDEA', '10:05'])}), {}, 'trigger', 'TRIGGER SET'],
   ['S3 approve: inbox PENDING_APPROVAL', idea('ACTIVE', {approval: {inbox_status: 'PENDING_APPROVAL'}}), {}, 'approve', 'TO APPROVE'],
   ['S3 approve: HELD_BACKTEST is shown (not approvable: the row decides)', idea('ACTIVE', {approval: {inbox_status: 'HELD_BACKTEST'}}), {}, 'approve', 'TO APPROVE'],
+  // T-2049 (live 26 Oct 15:50): a held card whose idea ended is Finished, never a watch card after its end
+  ['T-2049 held card, idea EXPIRED: ended, entry not triggered', idea('EXPIRED', {events: ev(['IDEA', '10:05'], ['IDEA_EXPIRED', '15:00']), approval: {inbox_status: 'HELD_BACKTEST'}}), {}, 'ended', 'EXPIRED',
+    s => { assert.equal(s.sub, 'did not happen'); assert.equal(s.reason, 'entry not triggered'); assert.equal(s.at, at('15:00')); }],
+  ['T-2049 held card, idea CLOSED at its stop: ended (paper)', idea('CLOSED', {events: ev(['NEW_IDEA', '11:25'], ['STOP_HIT', '13:05']), approval: {inbox_status: 'HELD_BACKTEST'}}), {}, 'ended', 'STOPPED',
+    s => assert.equal(s.paper, true)],
+  ['T-2049 held card, idea CANCELLED: ended', idea('CANCELLED', {approval: {inbox_status: 'HELD_BACKTEST'}}), {}, 'ended', 'CANCELLED'],
   ['S4 waiting: link WAITING_ENTRY', idea('ACTIVE', {approval: {inbox_status: 'APPROVED', approved: true, link_state: 'WAITING_ENTRY'}}), {}, 'waiting', 'WAITING'],
   ['S4 waiting: inbox APPROVED, link unknown', idea('ACTIVE'), {inbox: 'APPROVED'}, 'waiting', 'APPROVED', s => assert.equal(s.sub, 'link state UNKNOWN')],
   ['S5 active: link ENTERED', idea('ACTIVE', {approval: {inbox_status: 'APPROVED', approved: true, link_state: 'ENTERED'}}), {}, 'active', 'ACTIVE'],
