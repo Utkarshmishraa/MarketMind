@@ -172,7 +172,7 @@ function StatusPills({strip, demo, positionsError, reconcile, breakdown}) {
       <p>{breakdown?.note || reconcile?.title || 'Kite positions not read yet.'} Press Esc to close.</p>
       <table><thead><tr><th>Contract</th><th>Kite</th><th>MIA FIFO legs</th><th>Difference</th></tr></thead>
         <tbody>{(breakdown?.rows || []).map(row => <tr key={row.symbol} data-contract={row.symbol}>
-          <th scope="row">{row.symbol}</th>
+          <th scope="row">{row.name || row.symbol}</th>
           <td>{row.kite || row.symbol === 'Unallocated day P&L' ? fmtRupees(row.kitePnl) : 'not returned'}{row.kite ? <small> Qty {row.kite.qty ?? 'unknown'} · Avg {row.kite.avg == null ? 'not reported' : row.kite.avg.toFixed(2)}</small> : null}</td>
           <td>{fmtRupees(row.miaPnl)}<ul>{row.legs.map((leg, index) => <li key={leg.id ?? index}>{leg.state} leg {index + 1}: qty {leg.qty ?? 'unknown'} · avg {leg.avg == null ? 'unknown' : leg.avg.toFixed(2)} · {leg.pnl === null ? 'P&L unknown' : fmtRupees(leg.pnl)}</li>)}</ul><p>{row.explanation}</p></td>
           <td>{fmtRupees(row.difference)}</td>
