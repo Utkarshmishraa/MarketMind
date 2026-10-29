@@ -228,7 +228,7 @@ def test_t1218_brief_levels_are_existing_values_with_source_and_stale_state():
 
 def test_t1218_evening_recap_is_hidden_before_close_and_sourced_after_close():
     outcomes = {"session": "2026-10-06", "as_of": "2026-10-06T15:45:00+05:30",
-                "summary": {"counts": {"triggered": 3, "t1_before_stop": 1, "stop_first": 1}, "realised_r": 0.5},
+                "summary": {"counts": {"triggered": 3, "t1_before_stop": 1, "stop_first": 1}, "realised_r": {"sum": 0.5, "n": 2}},
                 "items": [{"provenance": "LIVE", "symbol": "NIFTY", "r_multiple": 1.5},
                           {"provenance": "LIVE", "symbol": "BANKNIFTY", "r_multiple": -1.0},
                           {"provenance": "DEMO", "symbol": "IGNORED", "r_multiple": 99}]}
@@ -308,3 +308,21 @@ def test_t1448_service_reads_the_index_plan_source():
     svc = pp.PremarketPlanService({"index_plans": plans}, clock=lambda: NOW)
     sp = asyncio.run(svc.plan())["session_plan"]
     assert sp["status"] == "UNAVAILABLE" and "no NIFTY plan recorded today" in sp["reason"]
+
+
+def test_evening_recap_total_r_reads_the_session_outcomes_summary_shape():
+    """Live 29 Oct 07:13: "Ideas 129 Hits 29 Stops 31 Total R Not available (no settled live idea has a computable R)".
+    session_outcomes.summarise gives realised_r as {"sum", "n"}; the recap read it as a number, so it was always None.
+    Fixture built by the real summarise (SIMULATED rows, fixed clock)."""
+    from orchestrator import session_outcomes as so
+    live = [{"provenance": "LIVE", "outcome": o, "r_multiple": r, "family": "F", "net_rupees_1_lot": None,
+             "failure_code": None} for o, r in (("T1_BEFORE_STOP", 1.5), ("STOP_FIRST", -1.0), ("OPEN", None))]
+    summary = so._total(live, "r_multiple")
+    assert summary == {"sum": 0.5, "n": 2}
+    outcomes = {"session": "2026-10-28", "as_of": "2026-10-29T07:13:00+05:30",
+                "summary": {"counts": {"triggered": 3, "t1_before_stop": 1, "stop_first": 1}, "realised_r": summary},
+                "items": live}
+    recap = pp.evening_recap_block(outcomes, date(2026, 10, 28), NOW)
+    assert recap["total_r"] == 0.5 and recap["reasons"] == {}
+    none_settled = {**outcomes, "summary": {**outcomes["summary"], "realised_r": {"sum": None, "n": 0}}}
+    assert pp.evening_recap_block(none_settled, date(2026, 10, 28), NOW)["reasons"]["total_r"]

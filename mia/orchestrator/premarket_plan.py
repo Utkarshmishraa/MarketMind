@@ -537,7 +537,9 @@ def evening_recap_block(outcomes: dict | None, session: date | None, now: dateti
     live = [r for r in outcomes.get("items") or [] if r.get("provenance") == "LIVE"]
     settled = [r for r in live if _num(r.get("r_multiple")) is not None]
     biggest = max(settled, key=lambda r: abs(_num(r.get("r_multiple"))), default=None)
-    total = _num(outcomes["summary"].get("realised_r"))
+    # 29 Oct live: session_outcomes.summarise gives realised_r as {"sum", "n"}; reading it as a number always gave None
+    realised = outcomes["summary"].get("realised_r")
+    total = _num(realised.get("sum")) if isinstance(realised, dict) else None
     return {"visible": recap_visible(now),
             "session": outcomes.get("session") or (session.isoformat() if session else None),
             "ideas": counts.get("triggered"), "hits": counts.get("t1_before_stop"), "stops": counts.get("stop_first"),
