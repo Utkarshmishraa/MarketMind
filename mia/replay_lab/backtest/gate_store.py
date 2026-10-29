@@ -58,6 +58,7 @@ IMPLEMENTATION_FILES = (
     "market_contracts/broker_mis.py",   # T-2235: cash_short reads the MIS square-off times through it (T-1642)
     "market_schedule.py", "option_charges.py", "orchestrator/ideas/cash_short.py", "orchestrator/ideas/equity.py",
     "orchestrator/ideas/evidence.py", "orchestrator/ideas/lifecycle.py", "orchestrator/ideas/messages.py",
+    "orchestrator/ideas/loss_filters.py",   # T-1006: the staged loss filters (simulate_staged, live and backtest)
     "orchestrator/ideas/options.py", "orchestrator/ideas/params.py", "orchestrator/ideas/rvol.py",
     "orchestrator/ideas/series.py", "orchestrator/ideas/simulate.py", "orchestrator/ideas/staged.py",
     "orchestrator/clock.py",   # T-2164: ideas/series.py reads clock.IST (the backtest's session times)

@@ -25,6 +25,7 @@ from orchestrator.ideas.series import IST, Bar, bars_from_kite
 from orchestrator.ideas.rvol import profile_for
 from orchestrator.ideas.staged import index_levels, simulate_staged, staged_defaults
 from orchestrator.test_mode import LABEL
+from replay_lab.outcomes import load_costs
 from replay_lab.paths import reports_dir
 from replay_lab.tools.catalogue import load_contracts, option_underlyings
 
@@ -88,6 +89,8 @@ class OptionMinutes:
 
 def run(sessions: list[date], symbols: list[str], params: dict, options: OptionMinutes) -> tuple[list, list]:
     ideas, levels = [], []
+    market = underlying_minutes("NIFTY 50")   # T-1006: the loss filters' market index and cost table
+    costs = load_costs()
     for symbol in symbols:
         daily, minutes = underlying_daily(symbol), underlying_minutes(symbol)
         if not daily or not minutes:
@@ -110,7 +113,8 @@ def run(sessions: list[date], symbols: list[str], params: dict, options: OptionM
             keep = int((params.get("relative_volume") or {}).get("sessions") or 0)
             days = set(sorted({b.session for b in minutes if b.session < session})[-keep:]) if keep > 0 else set()
             profile = profile_for([b for b in minutes if b.session in days], session, params)
-            ideas += simulate_staged(symbol, prev[-1], bars, contracts, options, params, volume_profile=profile)
+            ideas += simulate_staged(symbol, prev[-1], bars, contracts, options, params, volume_profile=profile,
+                                     market_bars=[b for b in market or [] if b.session == session], costs=costs)
     return ideas, levels
 
 

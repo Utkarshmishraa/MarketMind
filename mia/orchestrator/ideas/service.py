@@ -24,13 +24,13 @@ import httpx
 import market_schedule
 
 from market_observability.incidents import IncidentLog
-from orchestrator import bar_source
+from orchestrator import bar_source, risk_budget
 from orchestrator.candles import KiteHistoryError, fetch_zerodha_batch_quotes
-from orchestrator.ideas import backtest_gate, ban_gate, index_plan, liquidity, ports
+from orchestrator.ideas import backtest_gate, ban_gate, index_plan, liquidity, loss_filters, ports
 from orchestrator.ideas.barcache import BarCache, BarCacheStore
 from orchestrator.ideas.equity import daily_contexts, find_setups
 from orchestrator.ideas.evidence import compute_outcome, entry_event
-from orchestrator.ideas.index_targets import index_targets
+from orchestrator.ideas.index_targets import NIFTY as NIFTY_TARGET, index_targets
 from orchestrator.ideas.lifecycle import STAGED_FAMILIES, TRACKING_ENDED, Idea, IdeaEvent
 from orchestrator.ideas.options import Contract, option_bias
 from orchestrator.ideas.messages import render_index_levels
@@ -1721,6 +1721,13 @@ class IdeasService:
         # an index other than NIFTY needs NFO series in today's catalogue (nothing to quote otherwise; NIFTY as before)
         index_list = [t for t in index_list if t.root == "NIFTY" or contracts.get(t.root)]
         index_syms = frozenset(t.symbol for t in index_list)
+        # T-1006: the market index the staged loss filter compares with (NIFTY 50 spot), read with each chunk's options
+        market_cfg = loss_filters.settings(params.get("staged") or {}).get("market_agrees")
+        market_root = str(market_cfg.get("index_underlying", "NIFTY")) if market_cfg else None
+        costs = risk_budget.load_costs() if loss_filters.settings(params.get("staged") or {}).get("cost_share") else None
+        market_token = None if market_root is None else next(
+            (t.token for t in index_list if t.root == market_root),
+            NIFTY_TARGET.token if market_root == NIFTY_TARGET.root else None)
         targets = [(t.symbol, t.token, t.root) for t in index_list] + [
             (s, tokens[s], s) for s in sorted(contracts)
             if s in tokens and s in members and s not in index_syms and (s not in ban_blocked or s in monitored)]
@@ -1803,14 +1810,18 @@ class IdeasService:
                     picked.append((symbol, root, prev, bars, picks, profile))
                 plans = picked
                 await self._prefetch([(p.instrument_token, "1m", session_start) for _, _, _, _, ps, _ in plans
-                                      for p in ps], at, urgent, lane_deadline)
+                                      for p in ps] + ([(market_token, "1m", session_start)]
+                                                      if market_token is not None and plans else []),
+                                     at, urgent, lane_deadline)
+                market = self.cache.bars(market_token, "1m", session_start) if market_token is not None else None
                 derived_by: dict[str, tuple[list[Idea], list[str]]] = {}
                 for symbol, root, prev, bars, _, profile in plans:
                     try:
                         derived = simulate_staged(symbol, prev, bars, contracts.get(root, []),
                                                   lambda c: self.cache.bars(c.instrument_token, "1m", session_start),
                                                   params["staged"], now=at, volume_profile=profile,
-                                                  stored_approaching=approached, strike_liquidity=strike_liq.get(root))
+                                                  stored_approaching=approached, strike_liquidity=strike_liq.get(root),
+                                                  market_bars=market, costs=costs)
                         if symbol in ban_blocked:   # exits of a stored idea only; never a new entry (see above)
                             derived = [i for i in derived if i.idea_id in stored_today]
                         vanished = [] if open_ids is not None else self._vanished_triggers(

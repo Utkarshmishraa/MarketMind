@@ -119,7 +119,7 @@ def _option_fixture(monkeypatch):
     monkeypatch.setattr(engine, "_has_file", lambda cache, tradingsymbol: True)
     monkeypatch.setattr(engine, "_volume_profile", lambda *a: None)
     monkeypatch.setattr(engine, "_staged_ideas",
-                        lambda ctx, u, prev, bars, contracts, option_bars, profile:
+                        lambda ctx, u, prev, bars, contracts, option_bars, profile, **_market:
                         seen.append((bars[0].session, list(contracts))) or [])
     ctx = SimpleNamespace(cache=Cache(), config={}, families={"STAGED_BREAKOUT"}, horizon=1, params={})
     return ctx, requested, seen

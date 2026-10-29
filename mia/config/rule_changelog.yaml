@@ -170,6 +170,18 @@ entries:
     approval_ref: lead decision (T-1592, owner 24 Oct asked to fix thin contracts); owner confirmation wanted before the 17-20 Nov roll week
   - {<<: *expiryweek, family: STAGED_BREAKDOWN}
 
+  # ---- 29 Oct 2026: staged stock ideas pass three loss-cutting filters at activation (T-1006, from the T-869 study)
+  - &lossfilters
+    family: STAGED_BREAKOUT
+    from_version: staged-v1@d7e6fb9b69d8
+    to_version: staged-v1@9abf56871757
+    date: "2026-10-29"
+    what: New block ideas.yaml staged.loss_filters (mode enforce, stock ideas only, every value UNCALIBRATED) - at the activation instant a staged idea is not taken (IDEA_CANCELLED reason LOSS_FILTER) when (1) the NIFTY 50 has not moved the trade's way since the open, (2) the round-trip cost of a T1 exit is above 15 % of the T1 reward, or (3) a bearish (PE-buy) idea would activate after 285 minutes from the cash open (14:00 IST). Same function in the live pass and the backtest (orchestrator/ideas/loss_filters.py through staged.simulate_staged).
+    why: The T-869 pre-registered study (614 held-out sessions) found these filters cut the loss per trade in both families and both splits (CE all filters Rs -243 vs -479 per trade; PE -0.029 R, interval includes zero). Harm reduction only, not an edge; the family stays UNPROVEN and held by the backtest gate until a rebuilt backtest is not negative.
+    evidence: T-1006; docs/reviews/2026-10/t869-improvement-study.md; docs/reviews/2026-10/t869-preregistration.md; orchestrator/tests/test_t1006_loss_filters.py
+    approval_ref: owner rule "improve, never switch off" (18 Oct 2026); lead decision 29 Oct 2026 to ship with the night rebuild (T-1006)
+  - {<<: *lossfilters, family: STAGED_BREAKDOWN}
+
   # ---- 24 Oct 2026: intraday option cards keep the current month until 3 sessions before expiry, exit at the F&O close
   # in expiry week (T-1610)
   - &intradayexpiry

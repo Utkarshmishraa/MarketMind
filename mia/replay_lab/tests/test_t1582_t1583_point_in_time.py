@@ -236,7 +236,7 @@ def _real_option_ctx(monkeypatch, captured, pick):
 
     seen = []
 
-    def staged(ctx, u, prev, bars, contracts, option_bars, profile):
+    def staged(ctx, u, prev, bars, contracts, option_bars, profile, **_market):   # T-1006: + market_bars
         seen.append((bars[0].session, sorted(c.tradingsymbol for c in contracts)))
         option_bars(pick(contracts))                                           # the rule's own pick asks for premium
         return []

@@ -187,6 +187,29 @@ staged:
     underlying_confirm: false   # (d) last completed 5m bar made a new session low (PE) / high (CE) or closed
                                 # through the setup level from the other side
     min_trigger_volume_lots: 0  # (e) k > 0: the premium trigger bar traded at least k lots
+  # T-1006: the three loss-cutting filters of the T-869 study (docs/reviews/2026-10/t869-improvement-study.md: 614
+  # held-out sessions, Holm-corrected; CE V3/V4, PE V2/V3/V4 and the combination cut the loss per trade, none made money:
+  # HARM REDUCTION, the family stays UNPROVEN). One definition: orchestrator/ideas/loss_filters.py, decided at the
+  # activation instant by staged.simulate_staged for the live pass AND the backtest. UNCALIBRATED: the values were read
+  # from the study's development tables; tonight's rebuild must re-score them (ticket T-1006). Exposure is
+  # segment-generic (BULLISH = CE buy / future or stock buy; BEARISH = PE buy / future or stock sell); option buying is
+  # the only side built. mode: enforce (a failing idea is cancelled, reason LOSS_FILTER) | shadow (verdicts stamped on
+  # ACTIVATED, nothing dropped) | off. apply_to: STOCK only (the study held stock ideas only; INDEX untested).
+  loss_filters:
+    mode: enforce
+    apply_to: [STOCK]
+    market_agrees:              # V3: the market index moved the trade's way since the session open
+      enabled: true
+      index_underlying: NIFTY   # NFO root; the spot is NIFTY 50 (index_targets / backtest fetch.index_symbols)
+      index: NIFTY 50
+      max_bar_age_minutes: 5    # the last closed index bar may be at most this old at activation, else unknown (not taken)
+    cost_share:                 # V4: round-trip cost of a T1 exit (charges + slippage) at most max_pct % of the T1 reward
+      enabled: true
+      max_pct: 15.0
+    late_cutoff:                # V2: no activation after this session-relative time for these exposures
+      enabled: true
+      after: CM_CAS.open+285m   # 285 minutes after the cash open: the study's 14:00 in every schedule era
+      exposures: [BEARISH]      # the PE-buy side (CE CUT14 was not better in the study)
 
 # T-876: time-of-day relative volume for the option engines (options.min_bar_volume_ratio, staged.at_volume_ratio):
 # a 5-minute bar's volume / the average volume of the same 5-minute slot over the last `sessions` sessions, the
