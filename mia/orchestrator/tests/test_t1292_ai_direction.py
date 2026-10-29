@@ -17,7 +17,7 @@ def test_buying_a_put_is_bearish_and_buying_a_call_bullish():
 def test_evidence_carries_direction_not_the_bare_side():
     idea = idea_evidence(PUT, {"mode": "LIVE"})["idea"]
     assert idea["direction"].startswith("bearish") and "side" not in idea
-    assert "quote_now" in idea["data_mode_note"]
+    assert "card_state.quote" in idea["data_mode_note"]
 
 
 def test_an_answer_with_the_opposite_view_is_refused():
