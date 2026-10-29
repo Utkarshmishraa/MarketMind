@@ -141,7 +141,7 @@ describe('T-2322 the Dashboard "Option chain · all indices" card', () => {
     expect(indexChainSummary('NIFTY', null, {loading: true})).toMatchObject({state: 'loading'});
     const html = renderToStaticMarkup(<OptionChainBody columns={cols} />);
     expect(html.match(/data-testid="oi-chain"/g)).toHaveLength(4);
-    expect(text(html)).toMatch(/NIFTY PCR 0\.87 Put wall \(support\) 25,000.*Max pain 25,150 as of 11:40 · expiry 2026-10-13/);
+    expect(text(html)).toMatch(/NIFTY PCR 0\.87 Put wall \(most put OI\) 25,000.*Max pain 25,150 as of 11:40 · expiry 2026-10-13/);
     expect(text(html)).toContain('FINNIFTY Unavailable: chain read failed (HTTP 503)');
     expect(text(html)).toContain(`From the option chain · ${CONTEXT_NOTE}`);
     expect(html).not.toMatch(/data-learn/);
