@@ -3652,6 +3652,18 @@ settings:
     max_retries: 1
     kite_heavy: false
     require_output: true
+  - name: news_summaries
+    module: batch_scheduler.aiad_intake
+    args:
+    - --news-summaries
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 1
+    kite_heavy: false
+    require_output: true
   - name: budget_report
     module: orchestrator.budget_report
     args:

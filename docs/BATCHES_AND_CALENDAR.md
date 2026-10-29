@@ -116,6 +116,7 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `family_ladder` | `orchestrator.family_ladder` | close + 30 min | trading days | latest | 5 min | - |
 | `alert_review` | `orchestrator.alert_review` | close + 30 min | trading days | each | 5 min | - |
 | `knowledge_refresh` | `batch_scheduler.aiad_intake` | close + 30 min | trading days | latest | 15 min | - |
+| `news_summaries` | `batch_scheduler.aiad_intake` | close + 30 min | trading days | latest | 15 min | - |
 | `budget_report` | `orchestrator.budget_report` | close + 30 min | trading days | each | 5 min | - |
 | `kite_archive` | `replay_lab.tools.kite_archive` | close + 30 min | trading days | each | 10 min | - |
 | `backtest_fetch` | `replay_lab.backtest.cli` | close + 30 min | trading days | latest | 90 min | market-data |

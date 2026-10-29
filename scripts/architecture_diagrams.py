@@ -87,6 +87,7 @@ JOB_WORDS = {
     "forward_paper_trial": "records the session's forward paper trials (simulated) at night",
     "sandbox_candidates": "runs each open alert candidate as a whole test day at night",
     "knowledge_refresh": "AI knowledge index refresh (CPU)",
+    "news_summaries": "AI summaries of new news stories (local model)",
     "budget_report": "how fast each service answered vs its budget",
     "kite_archive": "the day's Kite data as Parquet + checksums",
     "backtest_fetch": "more Kite history for the backtest",

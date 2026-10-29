@@ -486,6 +486,29 @@ def create_app(
             raise HTTPException(status_code=404, detail="news item not found")
         return story
 
+    summaries_lock = threading.Lock()
+
+    @app.post("/v1/news/summaries")
+    def news_summaries(client: str = Depends(client_guard)) -> dict:
+        """T-2151: summarise the newest unsummarised stories with the local model (MIA's after-close chain job
+        news_summaries, before the night rest stops Ollama). The jobs client's run grant (knowledge/intake, the same as
+        the knowledge refresh); one run at a time (409). A model failure leaves stories unsummarised, never an error."""
+        from aiad.news import store as news_store
+        from aiad.news import summaries as news_summaries_module
+
+        require_capability(client, "knowledge/intake")
+        if not summaries_lock.acquire(blocking=False):
+            raise HTTPException(status_code=409, detail="a news summary run is already running")
+        try:
+            conn, obs = news_store.connect(), open_db()   # obs: the model observation rows of each call
+            try:
+                return news_summaries_module.run_once(conn, news_summaries_module.local_runner(obs))
+            finally:
+                conn.close()
+                obs.close()
+        finally:
+            summaries_lock.release()
+
     def _aiad_jobs(conn) -> list[dict]:
         """The one job list (Jobs page and the operations summary): news (when AIAD writes the news), evidence intake,
         the reference comparison. A locked store leaves a job without history, never fails the read."""

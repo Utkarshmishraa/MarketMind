@@ -385,6 +385,23 @@ jobs:
     kite_heavy: false
     require_output: true
 
+  - name: news_summaries
+    # T-2151: AIAD's news story summaries (POST http://ai:8766/v1/news/summaries with the AIAD client token): the local
+    # model (Qwen via AIAD's provider layer) writes a short summary of each new story from the story's own text, labelled
+    # with provider and model, which /news shows as the story's AI summary. In the chain, well before chain_summary,
+    # because the night rest stops Ollama after the chain. Up to AIAD_NEWS_SUMMARY_BATCH (default 40) stories per run;
+    # a model failure leaves the rest "not summarised yet" (the next session tries again). AI off (exit 3) or nothing
+    # summarised fails this run; the chain goes on. Reads stored news only, no Kite call, never an order.
+    module: batch_scheduler.aiad_intake
+    args: ["--news-summaries"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 1
+    kite_heavy: false
+    require_output: true
+
   - name: budget_report
     # T-491: the evening budget report. Weighted p95 of each service's GET reads during the IST session day against
     # mia/config/ui/perf-budget.json apiP95Ms (the release gate's T-1515 numbers), from the Operations collector's
