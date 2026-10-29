@@ -38,4 +38,30 @@ function stopInForce(row) {
   return {stop, source, word, known, trail, text};
 }
 
-module.exports = {SOURCE_WORD, sourceWord, stopInForce};
+// T-2219 (live 29 Oct, NIFTY NOV 22700 CE: Trades "STOP REACHED" at LTP 507 over a stop of 400.65 because of a 28 Oct
+// 09:15 STOP_HIT at 376; the Desk said HOLD): "stop reached" is the CURRENT state, the one rule every reader uses.
+//  1. With a price and a stop in force: the price at or through that stop, side-generic (a long at or below it, a short
+//     at or above it). A price back on the safe side is a recovery: not reached, whatever hit came before.
+//  2. Without a price: a stop hit (STOP_HIT / TRAILING_STOP_HIT) from the current session (`sameSession(at)`, the Desk's
+//     T-366 rule: an earlier day's stop never raises today's alarm) and newer than the latest stop change.
+// `hit` = that latest stop hit after the latest stop change (its time is "since"), else null. Pure.
+const HIT_TYPES = new Set(['STOP_HIT', 'TRAILING_STOP_HIT']);
+const STOP_CHANGE_TYPES = new Set(['TRAIL_MOVED', 'STOP_TRAILED', 'STOP_TO_COST', 'USER_STOP_MOVED']);
+const eventType = e => String((e && (e.type || e.event_type)) || '').toUpperCase();
+const eventAt = e => Date.parse((e && (e.at || e.event_at)) || '');
+function stopReachedNow(row, {sameSession} = {}) {
+  const r = obj(row) || {};
+  const stop = stopInForce(r).stop;
+  const ltp = num(r.ltp) ? r.ltp : null;
+  const events = (Array.isArray(r.events) ? r.events : []).filter(e => obj(e) && Number.isFinite(eventAt(e)));
+  const lastChange = Math.max(-Infinity, ...events.filter(e => STOP_CHANGE_TYPES.has(eventType(e))).map(eventAt));
+  const hit = events.filter(e => HIT_TYPES.has(eventType(e)) && eventAt(e) > lastChange).sort((a, b) => eventAt(b) - eventAt(a))[0] || null;
+  if (stop !== null && ltp !== null) {
+    const through = (isShort(r) ? -1 : 1) * (ltp - stop) <= 0;
+    return {reached: through, stop, ltp, hit: through ? hit : null, basis: 'price'};
+  }
+  const fresh = hit && typeof sameSession === 'function' && sameSession(hit.at || hit.event_at) ? hit : null;
+  return {reached: Boolean(fresh), stop, ltp, hit: fresh, basis: fresh ? 'event' : 'none'};
+}
+
+module.exports = {SOURCE_WORD, sourceWord, stopInForce, stopReachedNow};

@@ -170,13 +170,14 @@ export function partialExit(p = {}) {
     chargesNote: charges != null ? `partial-exit charges ${fmtRupees(charges, {signed: false})} (₹20 + GST brokerage per exit order, costs.yaml)` : null};
 }
 
-/** Stop reached on an open leg: how far past the stop, the damage, the time since, qty still to exit. */
-export function stopReached(p = {}) {
+/** Stop reached on an open leg NOW (T-2219: lib/stop-in-force.js stopReachedNow, the one rule; an old hit the price has
+ *  recovered from is not reached): how far past the stop, the damage, the time since, qty still to exit. */
+export function stopReached(p = {}, now = Date.now()) {
   if (p.status !== 'OPEN') return null;
-  const stop = num(p.risk_now?.stop), ltp = num(p.ltp), qty = num(p.quantity) == null ? null : Math.abs(Number(p.quantity));
-  const hit = firstEvent(p, 'STOP_HIT');
-  const through = stop != null && ltp != null && sideSign(p) * (ltp - stop) <= 0;
-  if (!hit && !through) return null;
+  const today = istDay(now);
+  const state = stopForce.stopReachedNow(p, {sameSession: at => Boolean(today) && istDay(at) === today});
+  if (!state.reached) return null;
+  const {stop, ltp, hit} = state, qty = num(p.quantity) == null ? null : Math.abs(Number(p.quantity));
   const pts = stop != null && ltp != null ? Math.max(0, sideSign(p) * (stop - ltp)) : null;
   return {pts, rupees: pts != null && qty != null ? pts * qty : null, tradeR: num(p.risk_now?.r_multiple_now), since: hit?.at || null, qty,
     option: isOption(p)};
@@ -461,7 +462,7 @@ export const FILTERS = [['all', 'All'], ['open', 'Open'], ['closed', 'Closed'], 
 export function rowChip(row, ctx = {}) {
   const p = row.p;
   if (row.kind === 'open') {
-    if (stopReached(p)) return {word: 'STOP REACHED', tier: 'critical', why: 'stopReached'};
+    if (stopReached(p, ctx.now)) return {word: 'STOP REACHED', tier: 'critical', why: 'stopReached'};
     const ts = timeState(p, ctx.now, ctx.config);
     if (ts?.tier === 'critical') return {word: 'TIME EXIT', tier: 'critical', why: 'timeExit'};
     if (!isNum(p.risk_now?.stop)) return {word: 'NO STOP', tier: 'action', why: 'noStop'};

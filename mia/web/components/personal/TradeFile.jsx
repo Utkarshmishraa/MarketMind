@@ -119,7 +119,7 @@ function OpenTrade({p, ctx}) {
   const lot = isNum(p.lot_size) ? Number(p.lot_size) : null;
   const ts = timeState(p, ctx.now, ctx.config);
   const partial = partialExit(p);
-  const reached = stopReached(p);
+  const reached = stopReached(p, ctx.now);
   const lv = p.levels || {};
   const t = Array.isArray(lv.targets) ? lv.targets : [];
   const verdict = verdictOf(p);
@@ -346,7 +346,7 @@ export function tradeCards(row, ctx) {
   const age = open && at ? {asOf: at, staleAfterS: ctx.config?.staleSeconds || 60, closed: Boolean(ctx.strip?.marketClosed)} : {};
   const qtyAbs = isNum(p.quantity) ? Math.abs(Number(p.quantity)) : null;
   const lot = isNum(p.lot_size) ? Number(p.lot_size) : null;
-  const reached = open ? stopReached(p) : null;
+  const reached = open ? stopReached(p, ctx.now) : null;
   const ts = open ? timeState(p, ctx.now, ctx.config) : null;
   const partial = open ? partialExit(p) : null;
   const verdict = open ? verdictOf(p) : null;
