@@ -24,7 +24,11 @@ import argparse
 import gzip
 import json
 import random
+from datetime import date
 from pathlib import Path
+from typing import NamedTuple
+
+import market_schedule
 
 from market_contracts.kite_names import INDEX_SPOT_NAMES
 from replay_lab.baseline import wilson_interval
@@ -34,7 +38,6 @@ INDICES = ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY")
 TOUCH_PCT, HOLD_PCT, BREAK_PCT = 0.001, 0.002, 0.001
 HORIZONS = (30, 60)
 COOLDOWN, MARK_EVERY = 30, 5
-FIRST_MIN, LAST_MARK, LAST_MIN = 9 * 60 + 15, 15 * 60 + 25, 15 * 60 + 29
 PLACEBO_SEEDS = tuple(range(2323, 2343))
 BOOTSTRAP, SEED = 2000, 2323
 LIVE = "KITE_LIVE"
@@ -47,10 +50,34 @@ def minute_of(stamp: str) -> int:
     return int(hh) * 60 + int(mm)
 
 
-def phase(minute: int) -> str:
-    if minute < 10 * 60 + 15:
+class Window(NamedTuple):
+    """One session's clock in IST minutes: first scored minute, open-hour end, last-hour start, last mark, last minute."""
+    first: int
+    open_end: int
+    last_hour: int
+    last_mark: int
+    last_min: int
+
+
+# Every clock time comes from market_schedule anchors (the one session owner), resolved per session date.
+# registered = Part 1 as written (to the 15:30 non-CAS close); amended = amendment 1: the four indices are made only of
+# closing-auction stocks and the published index is frozen from INDEX.close (NSE/CMTR/73362 sec. 6.5).
+WINDOWS = {"registered": ("INDEX.open", "INDEX.open+60m", "CM_NONCAS.close-60m", "CM_NONCAS.close-5m",
+                          "CM_NONCAS.close-1m"),
+           "amended": ("INDEX.open", "INDEX.open+60m", "INDEX.close-60m", "INDEX.close-5m", "INDEX.close-1m")}
+
+
+def window(day: str, name: str) -> Window:
+    times = [market_schedule.resolve_time(anchor, date.fromisoformat(day)) for anchor in WINDOWS[name]]
+    if any(x is None for x in times):
+        raise SystemExit(f"{day}: no session era in market_schedule; not scored (fail closed)")
+    return Window(*(x.hour * 60 + x.minute for x in times))
+
+
+def phase(minute: int, w: Window) -> str:
+    if minute < w.open_end:
         return "open hour"
-    return "mid" if minute < 14 * 60 + 30 else "last hour"
+    return "mid" if minute < w.last_hour else "last hour"
 
 
 def lead_bucket(lead: float | None) -> str:
@@ -67,18 +94,18 @@ def sessions(conn) -> list[str]:
     return [d for d, n in rows if n == len(INDICES)]
 
 
-def prices(conn, symbol: str, day: str) -> dict[int, tuple[float, float, float]]:
+def prices(conn, symbol: str, day: str, w: Window) -> dict[int, tuple[float, float, float]]:
     """minute -> (low, high, close); one index last per minute, so all three are the same."""
     out = {}
     for stamp, last in conn.execute("SELECT captured_at, last FROM index_snapshots WHERE symbol = ? AND source = ? "
                                     "AND captured_at LIKE ?", (symbol, LIVE, f"{day}%")):
         m = minute_of(stamp)
-        if last and FIRST_MIN <= m <= LAST_MIN:
+        if last and w.first <= m <= w.last_min:
             out[m] = (float(last), float(last), float(last))
     return out
 
 
-def bar_prices(archive: Path | None, symbol: str, day: str) -> dict[int, tuple[float, float, float]] | None:
+def bar_prices(archive: Path | None, symbol: str, day: str, w: Window) -> dict[int, tuple[float, float, float]] | None:
     """Robustness path: minute -> (low, high, close) from the archived index minute bars, None without a file."""
     path = archive / day / "minute_bars.jsonl.gz" if archive else None
     if not path or not path.exists():
@@ -89,23 +116,23 @@ def bar_prices(archive: Path | None, symbol: str, day: str) -> dict[int, tuple[f
             rec = json.loads(line)
             if rec.get("symbol") == name and rec.get("kind") == "INDEX" and rec.get("interval") == "minute":
                 return {minute_of(c[0]): (float(c[3]), float(c[2]), float(c[4])) for c in rec["candles"]
-                        if FIRST_MIN <= minute_of(c[0]) <= LAST_MIN}
+                        if w.first <= minute_of(c[0]) <= w.last_min}
     return None
 
 
-def chains(conn, symbol: str, day: str, skipped: dict) -> dict[int, dict]:
+def chains(conn, symbol: str, day: str, w: Window, skipped: dict) -> dict[int, dict]:
     """mark minute -> {expiry, PE: {strike: oi}, CE: {strike: oi}} of the nearest-expiry KITE_LIVE snapshot."""
     nearest: dict[int, tuple] = {}
     for sid, stamp, expiry, source in conn.execute(
             "SELECT id, captured_at, expiry, source FROM chain_snapshots WHERE symbol = ? AND captured_at LIKE ? "
             "AND expiry >= ?", (symbol, f"{day}%", day)):
         m = minute_of(stamp)
-        if m % MARK_EVERY or not FIRST_MIN <= m <= LAST_MARK:
+        if m % MARK_EVERY or not w.first <= m <= w.last_mark:
             continue
         if m not in nearest or expiry < nearest[m][1]:
             nearest[m] = (sid, expiry, source)
     out = {}
-    for m in range(FIRST_MIN, LAST_MARK + 1, MARK_EVERY):
+    for m in range(w.first, w.last_mark + 1, MARK_EVERY):
         if m not in nearest:
             skipped["no_chain"] += 1
             continue
@@ -158,10 +185,10 @@ def touch(path: dict, side: str, level: float, x: float, start: int) -> int | No
     return None
 
 
-def outcome(path: dict, side: str, level: float, m: int, horizon: int) -> str:
+def outcome(path: dict, side: str, level: float, m: int, horizon: int, last_min: int) -> str:
     """HELD / BROKE / NEITHER / CENSORED for a touch at minute m (pre-registered thresholds, close prices)."""
     ref = path[m][2]
-    for t in range(m + 1, min(m + horizon, LAST_MIN) + 1):
+    for t in range(m + 1, min(m + horizon, last_min) + 1):
         if t not in path:
             continue
         close = path[t][2]
@@ -175,10 +202,11 @@ def outcome(path: dict, side: str, level: float, m: int, horizon: int) -> str:
                 return "HELD"
             if close >= level * (1 + BREAK_PCT):
                 return "BROKE"
-    return "CENSORED" if m + horizon > LAST_MIN else "NEITHER"
+    return "CENSORED" if m + horizon > last_min else "NEITHER"
 
 
-def session_events(day: str, symbol: str, book_by_mark: dict, path: dict, mark_prices: dict, skipped: dict) -> list[dict]:
+def session_events(day: str, symbol: str, book_by_mark: dict, path: dict, mark_prices: dict, skipped: dict,
+                   w: Window) -> list[dict]:
     """All wall and placebo events of one index-session. ``mark_prices`` gives S_t (index last at the mark)."""
     events, last_event = [], {}
     rngs = {seed: random.Random(f"{seed}:{day}:{symbol}") for seed in PLACEBO_SEEDS}
@@ -205,9 +233,9 @@ def session_events(day: str, symbol: str, book_by_mark: dict, path: dict, mark_p
                     continue
                 last_event[key] = hit
                 events.append({"session": day, "symbol": symbol, "side": side, "kind": kind, "draw": draw,
-                               "level": level, "minute": hit, "phase": phase(hit), "lead": lead_bucket(lead),
+                               "level": level, "minute": hit, "phase": phase(hit, w), "lead": lead_bucket(lead),
                                "expiry_day": book["expiry"] == day,
-                               **{f"h{h}": outcome(path, side, level, hit, h) for h in HORIZONS}})
+                               **{f"h{h}": outcome(path, side, level, hit, h, w.last_min) for h in HORIZONS}})
     return events
 
 
@@ -285,23 +313,32 @@ def score(events: list[dict]) -> dict:
     return out
 
 
-def run(db: str, archive: Path | None) -> dict:
-    conn, _mode = open_read_only(Path(db))
-    days = sessions(conn)
+def run_window(conn, days: list[str], archive: Path | None, name: str) -> dict:
     skipped = {"no_chain": 0, "not_live": 0, "no_price": 0, "thin_side": 0}
     primary, robust, robust_days, marks = [], [], set(), {}
     for day in days:
+        w = window(day, name)
         for symbol in INDICES:
-            books = chains(conn, symbol, day, skipped)
+            books = chains(conn, symbol, day, w, skipped)
             marks[f"{day} {symbol}"] = len(books)
-            path = prices(conn, symbol, day)
-            primary += session_events(day, symbol, books, path, path, skipped)
-            bars = bar_prices(archive, symbol, day)
+            path = prices(conn, symbol, day, w)
+            primary += session_events(day, symbol, books, path, path, skipped, w)
+            bars = bar_prices(archive, symbol, day, w)
             if bars:
                 robust_days.add(day)
-                robust += session_events(day, symbol, books, bars, path, {k: 0 for k in skipped})
-    return {"sessions": days, "store_open": _mode, "usable_marks": marks, "skipped": skipped, "primary": score(primary),
+                robust += session_events(day, symbol, books, bars, path, {k: 0 for k in skipped}, w)
+    return {"anchors": WINDOWS[name], "usable_marks": marks, "skipped": skipped, "primary": score(primary),
             "robustness_minute_bars": {"sessions": sorted(robust_days), **(score(robust) if robust else {})}}
+
+
+def run(db: str, archive: Path | None) -> dict:
+    conn, mode = open_read_only(Path(db))
+    days = sessions(conn)
+    result = {"sessions": days, "store_open": mode,
+              "windows": {name: run_window(conn, days, archive, name) for name in WINDOWS}}
+    verdicts = [v["primary"]["verdict"] for v in result["windows"].values()]
+    result["verdict"] = "PASS" if all(v == "PASS" for v in verdicts) else "NOT SHOWN"
+    return result
 
 
 # ── report ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -326,20 +363,23 @@ HEADER = ("| cell | wall touches | held / broke / neither / censored | wall hold
 
 
 def markdown(result: dict) -> str:
-    lines = []
-    for name, block in (("Primary (index last once a minute)", result["primary"]),
-                        ("Robustness (archived minute bars, high/low touch)", result["robustness_minute_bars"])):
-        if "pooled" not in block:
-            continue
-        lines.append(f"### {name}" + (f": verdict {block['verdict']}" if name.startswith("Primary") else ""))
-        if block.get("sessions"):
-            lines.append(f"Sessions: {', '.join(block['sessions'])}")
-        for h in HORIZONS:
-            lines += ["", f"**{h} minutes**", "", HEADER, _row("all", block["pooled"][f"h{h}"])]
-            for split in ("index", "side", "phase", "oi_lead", "expiry_day"):
-                for g, cells in block[split].items():
-                    lines.append(_row(f"{split}: {g}", cells[f"h{h}"]))
-        lines.append("")
+    lines = [f"Overall verdict (weaker of the two windows): {result['verdict']}", ""]
+    for wname, res in result["windows"].items():
+        lines += [f"## Window: {wname} ({' / '.join(res['anchors'])})", "",
+                  f"Usable marks: {sum(res['usable_marks'].values())}; skipped: {res['skipped']}", ""]
+        for name, block in (("Primary (index last once a minute)", res["primary"]),
+                            ("Robustness (archived minute bars, high/low touch)", res["robustness_minute_bars"])):
+            if "pooled" not in block:
+                continue
+            lines.append(f"### {name}" + (f": verdict {block['verdict']}" if name.startswith("Primary") else ""))
+            if block.get("sessions"):
+                lines.append(f"Sessions: {', '.join(block['sessions'])}")
+            for h in HORIZONS:
+                lines += ["", f"**{h} minutes**", "", HEADER, _row("all", block["pooled"][f"h{h}"])]
+                for split in ("index", "side", "phase", "oi_lead", "expiry_day"):
+                    for g, cells in block[split].items():
+                        lines.append(_row(f"{split}: {g}", cells[f"h{h}"]))
+            lines.append("")
     return "\n".join(lines)
 
 
@@ -354,7 +394,6 @@ def main(argv=None) -> None:
         print(json.dumps(result, indent=1, default=str))
     else:
         print(f"Sessions ({len(result['sessions'])}): {', '.join(result['sessions'])}")
-        print(f"Skipped: {result['skipped']}")
         print(markdown(result))
 
 

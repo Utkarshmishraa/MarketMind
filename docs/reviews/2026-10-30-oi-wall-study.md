@@ -145,9 +145,10 @@ Command (throwaway container, no network, volume and source read-only, `nice -n 
 
     docker run --rm --network none -w /src -e PYTHONPATH=/src -v marketmind-prod-insight-data-state:/data:ro       -v <worktree>/mia:/src:ro marketmind/market-data:prod nice -n 19       python -m replay_lab.tools.oi_wall_study --db /data/snapshots.db --archive /data/archive --format json
 
-The store opened in SQLite `mode=ro` (not the immutable fallback). After the guards asked for the shared read-only
-opener (`replay_lab.selection.news_features.open_read_only`), the script was re-run once more: the result is
-identical to the first run.
+The store opened in SQLite `mode=ro` (not the immutable fallback). Runs: (1) the registered method, 19:38 IST; (2)
+after the guards asked for the shared read-only opener (`replay_lab.selection.news_features.open_read_only`): result
+identical; (3) after amendment 1 (19:42, Part 1a): the registered window is again identical to run 1, and the amended
+window is added below. Each run takes about 5 seconds; host memory stayed near 62 %.
 
 ### Coverage (honest)
 
@@ -215,6 +216,56 @@ wall touch.
 | expiry_day: expiry day | 23 | 6 / 9 / 4 / 4 | 40.0% (19.8 to 64.2) | 14.9 | 83.5% (56.9 to 94.7) | -43.5% (-93.0 to -33.0) | 2 |
 | expiry_day: other day | 65 | 25 / 32 / 5 / 3 | 43.9% (31.8 to 56.7) | 27.8 | 36.7% (20.0 to 56.6) | 7.2% (-21.3 to 41.8) | 9 |
 
+### Amendment 1: time-aware window (index frozen from 15:15): verdict NOT SHOWN
+
+Same method, scored only to 15:14 (market_schedule `INDEX.close-1m`; last mark 15:10; last hour from 14:15). 2,766
+usable marks; 85 wall touches, 57 resolved at 30 minutes (still below the floor of 100). Pooled 30 minutes: walls held
+**42.1 %** (30.2 to 55.0), placebo **46.6 %** (28.9 to 63.5), difference **-4.4 points** (-29.5 to +27.6); 60
+minutes: 43.5 % vs 55.2 %, -11.7 points (-35.0 to +24.1). The registered and amended windows agree: **NOT SHOWN** in
+both. The minute-bar robustness rows are the same as in the registered window (the archived bars of 15-22 Oct give
+the same events up to 15:14). Main rows (full tables: run the script with `--format md`):
+
+
+**30 minutes**
+
+| cell | wall touches | held / broke / neither / censored | wall hold rate (95 %) | placebo touches (per draw) | placebo hold rate (95 %) | wall - placebo (session bootstrap 95 %) | sessions |
+|---|---|---|---|---|---|---|---|
+| all | 85 | 24 / 33 / 24 / 4 | 42.1% (30.2 to 55.0) | 42.6 | 46.6% (28.9 to 63.5) | -4.4% (-29.5 to 27.6) | 10 |
+| index: BANKNIFTY | 16 | 4 / 5 / 7 / 0 | 44.4% (18.9 to 73.3) | 11.6 | 64.5% (35.1 to 89.4) | -20.1% (-57.1 to 16.4) | 7 |
+| index: FINNIFTY | 26 | 8 / 10 / 7 / 1 | 44.4% (24.6 to 66.3) | 5.3 | 54.0% (19.7 to 89.2) | -9.6% (-72.2 to 70.0) | 7 |
+| index: MIDCPNIFTY | 10 | 3 / 5 / 1 / 1 | 37.5% (13.7 to 69.4) | 7.4 | 27.0% (8.2 to 64.1) | 10.5% (-17.1 to 40.0) | 5 |
+| index: NIFTY | 33 | 9 / 13 / 9 / 2 | 40.9% (23.3 to 61.3) | 18.3 | 41.1% (15.8 to 75.0) | -0.2% (-51.9 to 64.3) | 10 |
+| side: call | 20 | 3 / 8 / 7 / 2 | 27.3% (9.8 to 56.6) | 37.9 | 54.7% (34.7 to 72.4) | -27.5% (-44.0 to -5.3) | 7 |
+| side: put | 65 | 21 / 25 / 17 / 2 | 45.6% (32.1 to 59.8) | 4.8 | 7.4% (0.5 to 50.8) | 38.3% (17.8 to 59.3) | 9 |
+| phase: last hour | 16 | 4 / 3 / 5 / 4 | 57.1% (25.1 to 84.2) | 6.6 | 33.3% (6.2 to 79.2) | 23.8% (0.0 to 50.0) | 7 |
+| phase: mid | 53 | 12 / 22 / 19 / 0 | 35.3% (21.5 to 52.1) | 25.9 | 54.4% (31.4 to 77.6) | -19.1% (-53.3 to 24.3) | 10 |
+| phase: open hour | 16 | 8 / 8 / 0 / 0 | 50.0% (28.0 to 72.0) | 10.2 | 39.4% (16.8 to 68.7) | 10.6% (-31.4 to 49.5) | 7 |
+| oi_lead: 1.25-2 | 19 | 4 / 12 / 3 / 0 | 25.0% (10.2 to 49.5) | 13.8 | 54.5% (29.1 to 76.8) | -29.5% (-52.3 to 8.3) | 8 |
+| oi_lead: <1.25 | 60 | 18 / 20 / 18 / 4 | 47.4% (32.5 to 62.7) | 27.8 | 42.5% (20.3 to 66.2) | 4.9% (-30.0 to 46.2) | 10 |
+| oi_lead: >=2 | 6 | 2 / 1 / 3 / 0 | 66.7% (20.8 to 93.8) | 1.0 | 0.0% (0.0 to 79.3) | 66.7% (50.0 to 75.0) | 3 |
+| expiry_day: expiry day | 21 | 5 / 7 / 9 / 0 | 41.7% (19.3 to 68.0) | 14.9 | 86.0% (56.5 to 98.0) | -44.4% (-90.9 to -33.3) | 2 |
+| expiry_day: other day | 64 | 19 / 26 / 15 / 4 | 42.2% (29.0 to 56.7) | 27.8 | 26.4% (11.8 to 49.8) | 15.8% (-7.6 to 40.9) | 9 |
+
+**60 minutes**
+
+| cell | wall touches | held / broke / neither / censored | wall hold rate (95 %) | placebo touches (per draw) | placebo hold rate (95 %) | wall - placebo (session bootstrap 95 %) | sessions |
+|---|---|---|---|---|---|---|---|
+| all | 85 | 30 / 39 / 8 / 8 | 43.5% (32.4 to 55.2) | 42.6 | 55.2% (39.1 to 70.4) | -11.7% (-35.0 to 24.1) | 10 |
+| index: BANKNIFTY | 16 | 6 / 6 / 4 / 0 | 50.0% (25.4 to 74.6) | 11.6 | 63.6% (35.4 to 84.8) | -13.6% (-47.8 to 25.1) | 7 |
+| index: FINNIFTY | 26 | 8 / 12 / 3 / 3 | 40.0% (21.9 to 61.3) | 5.3 | 62.6% (27.8 to 91.5) | -22.6% (-76.5 to 66.7) | 7 |
+| index: MIDCPNIFTY | 10 | 3 / 6 / 0 / 1 | 33.3% (12.1 to 64.6) | 7.4 | 27.0% (8.2 to 64.1) | 6.3% (-19.3 to 30.8) | 5 |
+| index: NIFTY | 33 | 13 / 15 / 1 / 4 | 46.4% (29.5 to 64.2) | 18.3 | 62.0% (35.4 to 84.8) | -15.5% (-50.3 to 37.5) | 10 |
+| side: call | 20 | 5 / 9 / 2 / 4 | 35.7% (16.3 to 61.2) | 37.9 | 62.7% (45.5 to 78.1) | -27.0% (-48.2 to -6.7) | 7 |
+| side: put | 65 | 25 / 30 / 6 / 4 | 45.5% (33.0 to 58.5) | 4.8 | 7.4% (0.5 to 50.8) | 38.1% (18.2 to 58.0) | 9 |
+| phase: last hour | 16 | 5 / 3 / 0 / 8 | 62.5% (30.6 to 86.3) | 6.6 | 25.0% (4.6 to 69.9) | 37.5% (9.5 to 66.7) | 7 |
+| phase: mid | 53 | 17 / 28 / 8 / 0 | 37.8% (25.1 to 52.4) | 25.9 | 68.7% (47.0 to 84.0) | -30.9% (-60.0 to 19.5) | 10 |
+| phase: open hour | 16 | 8 / 8 / 0 / 0 | 50.0% (28.0 to 72.0) | 10.2 | 39.4% (16.8 to 68.7) | 10.6% (-31.4 to 49.5) | 7 |
+| oi_lead: 1.25-2 | 19 | 4 / 14 / 1 / 0 | 22.2% (9.0 to 45.2) | 13.8 | 57.8% (32.6 to 78.6) | -35.5% (-56.7 to 2.6) | 8 |
+| oi_lead: <1.25 | 60 | 24 / 23 / 6 / 7 | 51.1% (37.2 to 64.7) | 27.8 | 56.2% (35.8 to 75.6) | -5.1% (-36.5 to 36.7) | 10 |
+| oi_lead: >=2 | 6 | 2 / 2 / 1 / 1 | 50.0% (15.0 to 85.0) | 1.0 | 0.0% (0.0 to 79.3) | 50.0% (25.0 to 75.0) | 3 |
+| expiry_day: expiry day | 21 | 6 / 9 / 4 / 2 | 40.0% (19.8 to 64.2) | 14.9 | 82.7% (57.8 to 95.7) | -42.7% (-93.0 to -31.6) | 2 |
+| expiry_day: other day | 64 | 24 / 30 / 4 / 6 | 44.4% (32.0 to 57.6) | 27.8 | 38.4% (20.9 to 58.5) | 6.0% (-21.6 to 41.6) | 9 |
+
 ### What the splits say (descriptive only; 10 sessions, no claim from one cell)
 
 - **Put vs call:** put walls (below spot) held 46.8 % against a placebo 7.4 %, call walls held 23.1 % against 53.6 %.
@@ -222,7 +273,9 @@ wall touch.
   draw, call placebo 37.9): this is the two-week price trend showing through (levels on the side price moved towards
   get touched and broken), not evidence that put walls are special. It is the first thing to re-check on new data.
 - **Session phase:** open hour 50 % (16 touches), mid-session 36 % (56), last hour 50 % (16, a quarter censored at
-  the close). No phase stands out against its placebo with an interval clear of 0.
+  the close). In the amended window the last hour (14:15-15:14) held 57 % (30 min) / 62.5 % (60 min) of 7 / 8
+  resolved touches against a placebo of 33 % / 25 %; 16 touches in 7 sessions, the lower interval end at 0 for 30
+  minutes: a thing to re-check on new data, not a finding. Mid-session walls did worse than placebo.
 - **OI lead:** a wall whose OI is at least twice the next strike held 2 of 3 resolved touches (7 touches in 3
   sessions); 1.25-2x held 25 %; under 1.25x 46 %. Seven touches is an anecdote, not a finding.
 - **Expiry day:** on expiry days (wall touches in 2 sessions) walls held 41.7 %, placebo 86.9 % (2 sessions only).
@@ -232,6 +285,8 @@ wall touch.
 ### Limits
 
 - Ten sessions in one market stretch; trend days dominate what gets touched.
+- The registered window ran to 15:29 although these indices are frozen from 15:15 (Part 1a); the amended window
+  fixes that and gives the same answer.
 - One price per minute: quick pokes between samples are missed (the minute-bar check, which sees them, was worse for
   walls, not better).
 - The chain covers the strikes the store records around spot (about +/- 20 strikes on NIFTY), so a far wall outside
