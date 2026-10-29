@@ -1887,8 +1887,15 @@ settings:
     max_symbols: 300
     subscribe_options: false
     index_volume_from: FUT
+    core_indices:
+    - NIFTY
+    - BANKNIFTY
+    - FINNIFTY
+    - MIDCPNIFTY
+    - INDIA VIX
+    core_fno_underlyings: true
   label: Engine universe
-  meaning: Indices and stocks the engine watches (all F&O stocks up to a symbol cap).
+  meaning: 'Indices and stocks the engine watches (all F&O stocks up to a symbol cap). core_indices and core_fno_underlyings (T-1314) are the pinned core: always on the one Kite socket from connect, never leased, never counted against ws.watch_max and never unsubscribed; a core name outside the universe gets live quotes only (no bars or scanner). Tokens come from the cached Kite instrument master.'
   unit: block
   range: see keys
   risk_class: TRADING_RULE

@@ -109,7 +109,7 @@ Proposed (one engine, no second bar builder):
 | Property | Kite history bar | Engine stream-built bar |
 |---|---|---|
 | Source | Kite's own minute aggregation, fetched after the minute | engine aggregation of full-mode ticks as they arrive |
-| Volume | Kite's minute volume | difference of cumulative day volume between ticks (`volume_glitch` / `volume_reset` handled; 591 / 216 events on 23 Oct) |
+| Volume | Kite's minute volume (opening-auction match in the first bar, closing-auction volume in no minute bar) | difference of cumulative day volume between continuous-session ticks (`volume_glitch` / `volume_reset` handled; 591 / 216 events on 23 Oct); T-2068: a pre-open tick only starts the day at 0, so the opening match lands in the first bar; closing-auction ticks are ignored (NSE/CMTR/73362 sec. 6.1-6.2: auction quantities are indicative) |
 | OHLC | exchange-side | from received ticks: a tick missed during a drop is a gap (series not served, falls through) |
 | OI | `oi=1` column | latest tick OI per minute |
 | Late corrections | re-read after 5 min (TODAY_TTL) | `bars_replaced` (205 on 23 Oct) when the engine reconciles a minute |

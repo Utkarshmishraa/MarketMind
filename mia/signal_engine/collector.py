@@ -21,8 +21,9 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Protocol, Sequence, Set, Tuple
 
 import market_schedule
-from market_contracts.kite_names import INDEX_SPOT_NAMES
+from market_contracts.kite_names import INDEX_SPOT_NAMES, index_spot_name
 from market_contracts.kite_session import read_session_credentials
+from market_contracts.minute_universe import master_fno_underlyings
 
 from .bars import IST, current_schedule, in_session, minute_floor
 from .spool import SpoolCursor, SpoolWriter, read_ack, tape_open
@@ -103,9 +104,12 @@ class Universe:
     tokens: Dict[str, int]                 # symbol -> instrument_token (stocks and indices)
     volume_token: Dict[str, int]           # index symbol -> nearest-expiry FUT token (volume source)
     kinds: Dict[str, str]                  # symbol -> "STOCK" | "INDEX"
+    # T-1314: pinned quote-only instruments outside ``tokens`` (symbol -> token): subscribed at connect with the
+    # universe and never leased or unsubscribed; their ticks keep the latest packet only (no spool, bars or scanner)
+    core: Dict[str, int] = field(default_factory=dict)
 
     def subscribe_tokens(self) -> List[int]:
-        return sorted(set(self.tokens.values()) | set(self.volume_token.values()))
+        return sorted(set(self.tokens.values()) | set(self.volume_token.values()) | set(self.core.values()))
 
     def token_symbols(self) -> Dict[int, str]:
         m = {tok: sym for sym, tok in self.tokens.items()}
@@ -163,6 +167,55 @@ def _nearest_fut_tokens(insight_cache: Optional[Path], today: date) -> Dict[str,
     return {n: tok for n, (_e, tok) in best.items()}
 
 
+def _latest_master(insight_cache: Optional[Path], exchange: str) -> Optional[Path]:
+    """The newest cached Kite instrument master of one exchange (market-data writes instruments-<EXCHANGE>-<day>.csv)."""
+    if not insight_cache or not Path(insight_cache).is_dir():
+        return None
+    files = sorted(Path(insight_cache).glob(f"instruments-{exchange}-*.csv"))
+    return files[-1] if files else None
+
+
+def core_instruments(cfg, insight_cache: Optional[Path], tokens: Dict[str, int], today: date) -> Dict[str, int]:
+    """T-1314: the pinned CORE instruments outside the universe ``tokens`` (symbol -> token), from the cached Kite
+    instrument master only (no Kite call, D6). ``universe.core_indices``: F&O roots or NSE index names, resolved by the
+    one index-name home (``index_spot_name``: MIDCPNIFTY -> "NIFTY MID SELECT"), matched to segment INDICES rows.
+    ``universe.core_fno_underlyings``: every F&O stock underlying (``market_contracts.minute_universe``, T-2280) of the
+    live NFO master that is an NSE equity, i.e. the stocks the ideas option lane can scan (its candidates are the catalogue's option underlyings with an NSE token).
+    A core name already in the universe stays there (pinned with it); a name missing from the master is a WARN."""
+    ucfg = cfg.universe
+    roots = tuple(getattr(ucfg, "core_indices", ()) or ())
+    want_fno = bool(getattr(ucfg, "core_fno_underlyings", False))
+    if not roots and not want_fno:
+        return {}
+    nse: Dict[Tuple[str, str], int] = {}                     # (segment, tradingsymbol) -> token
+    path = _latest_master(insight_cache, "NSE")
+    if path is not None:
+        with open(path, newline="", encoding="utf-8") as fh:
+            for row in csv.DictReader(fh):
+                if row.get("segment") in ("INDICES", "NSE") and row.get("instrument_token"):
+                    nse[(row["segment"], row.get("tradingsymbol", ""))] = int(row["instrument_token"])
+    wanted: List[Tuple[str, str]] = [("INDICES", index_spot_name(r) or r) for r in roots]
+    if want_fno:   # T-2280: the one F&O-underlying definition, over today's live master (not the catalogue)
+        path = _latest_master(insight_cache, "NFO")
+        names = master_fno_underlyings(path, today) if path is not None else frozenset()
+        wanted += [("NSE", n) for n in sorted(names) if ("NSE", n) in nse]
+    held = set(tokens.values())
+    core: Dict[str, int] = {}
+    missing: List[str] = []
+    for segment, name in wanted:
+        if name in tokens or name in core:
+            continue
+        tok = nse.get((segment, name))
+        if tok is None:
+            missing.append(name)
+        elif tok not in held:
+            core[name] = tok
+    if missing:
+        log.warning("core_instrument_missing", extra={"log_event": "core_instrument_missing", "log_fields": {
+            "missing": len(missing), "symbols": missing[:10], "master": "found" if nse else "absent"}})
+    return core
+
+
 def load_universe(cfg, mia_root: Path, insight_cache: Optional[Path] = None, history_dir: Optional[Path] = None,
                   today: Optional[date] = None) -> Universe:
     """Subscription list without any Kite call (D6). Raises ``NoUniverse``."""
@@ -215,9 +268,10 @@ def load_universe(cfg, mia_root: Path, insight_cache: Optional[Path] = None, his
     keep = set(idx) | set(stocks)
     tokens = {s: tokens[s] for s in [*idx, *stocks]}
     kinds = {s: k for s, k in kinds.items() if s in keep}
-    futs = _nearest_fut_tokens(insight_cache, today or datetime.now(IST).date())
+    day = today or datetime.now(IST).date()
+    futs = _nearest_fut_tokens(insight_cache, day)
     volume_token = {s: futs[_INDEX_FUT_NAME[s]] for s in idx if _INDEX_FUT_NAME.get(s) in futs}
-    return Universe(tokens, volume_token, kinds)
+    return Universe(tokens, volume_token, kinds, core_instruments(cfg, insight_cache, tokens, day))
 
 
 # --- ports ----------------------------------------------------------------------------------------
@@ -469,7 +523,10 @@ def tick_from_kite(d: dict, symbol: str, recv: datetime) -> Optional[Tick]:
     return Tick(token=_count(d["instrument_token"]), symbol=symbol,
                 ts_exchange=_utc(d.get("exchange_timestamp")) or _utc(d.get("last_trade_time")),
                 ts_recv=recv, ltp=_pos(d["last_price"]), volume_cum=_count(_first(d, _VOLUME_KEYS)),
-                ltq=_count(_first(d, _QUANTITY_KEYS)), prev_close=_pos(ohlc.get("close")))
+                ltq=_count(_first(d, _QUANTITY_KEYS)), prev_close=_pos(ohlc.get("close")),
+                # T-2275: Kite full-mode tick "last_trade_time" (quote packet bytes 44-48, "Last traded timestamp";
+                # https://kite.trade/docs/connect/v3/websocket/ and pykiteconnect ticker.py, retrieved 29 Oct 2026)
+                last_trade_time=_utc(d.get("last_trade_time")))
 
 
 # --- gap tracking -----------------------------------------------------------------------------------
@@ -845,7 +902,7 @@ class Collector:
                 self._connected_at = now
                 self._ever_connected = True
                 _emit("ws_connected", subscribed=len(self.universe.tokens), watch=len(self._watch_on),
-                      reconnects=self.reconnects)   # T-1188: once per connect, never per tick
+                      reconnects=self.reconnects, pinned=len(self._pinned))   # T-1188: once per connect, never per tick
                 ev = self._gaps.mark_restored(now, sorted(self._seen))
                 if ev is not None:
                     self.gaps.append(ev)
@@ -1171,7 +1228,8 @@ class Collector:
                     self._reject(reason, epoch)
                     continue
                 if sym is None:
-                    if d.get("instrument_token") not in self._watch_on:
+                    tok = d.get("instrument_token")
+                    if tok not in self._watch_on and tok not in self._pinned:   # T-1314: a core quote is known
                         self.unknown_tokens += 1
                     continue
                 ticks.append(tick_from_kite(d, sym, recv))
@@ -1351,6 +1409,8 @@ class Collector:
                                  if self._day_ticks["session"] else None),
                 "off_tape_ticks": self.off_tape_ticks, "ticks_in": self.ticks_in,
                 "watch": {"subscribed": len(self._watch_on), "cap": self.watch_max, "refused": self.watch_refused},
+                # T-1314: everything pinned at connect (universe, index FUTs, the quote-only core), outside the cap
+                "pinned": {"subscribed": len(self._pinned), "core": sorted(self.universe.core)},
                 "bar_leases": {"leased": len(self._bar_lease), "cap": self.bar_lease_max, "enabled": self.bar_lease_enabled,
                                "refused": dict(self.bar_lease_refused), "expired": self.bar_lease_expired},
                 "order_updates": {"seq": self.order_seq, "received": self.order_updates_in,
