@@ -21,7 +21,7 @@ class _Data:
     def __init__(self):
         self.down = True
 
-    async def option_chain(self, symbol, expiry=None):
+    async def option_chain(self, symbol, expiry=None, recorded=False):
         if self.down:
             raise KiteError("Kite request failed: ReadTimeout")
         return {"symbol": symbol, "expiry": "2026-10-27", "expiry_list": ["2026-10-27"]}

@@ -54,7 +54,15 @@ ENGINE_HOSTS = {"127.0.0.1", "localhost", "::1", "live-signals"}   # loopback, o
 ENGINE_TICK_TIMEOUT = 0.3
 ENGINE_RETRY = 30.0
 ENGINE_TICKS_MAX = 200   # the engine's /ticks/latest limit per request (signal_engine/service.py _tokens)
-CHAIN_SERVE_STALE = 30.0   # T-951: an expired chain build is served this long while one background rebuild runs
+RECORD_EVERY = 60.0   # T-1954: the minute Recorder's cadence (snapshots.Recorder.run): one chain build a minute
+CHAIN_SERVE_STALE = RECORD_EVERY / 2   # T-951 (30 s): an expired chain build is served this long while it is rebuilt
+# T-1954 (live 29 Oct: option chain and OI analytics p95 3.8 s, p50 10 ms): a reader that came 30-60 s after the
+# Recorder's minute build (the Desk's market-context card reads each symbol every ~60-70 s) found the build past
+# CHAIN_SERVE_STALE and waited for a full inline Kite build. Now a chain read within CHAIN_IN_USE seconds is rebuilt by
+# the Recorder at the half-minute too, so in session a read chain is rebuilt every CHAIN_SERVE_STALE s on that schedule
+# (never by its readers): the served build stays inside the unchanged 30 s window and a read does not wait. Technical
+# bound (no trading value): the warm loop's 60 s interval plus its pass time.
+CHAIN_IN_USE = RECORD_EVERY + 15.0
 INDICES_SERVE_STALE = 30.0   # T-1267: the same for the index list (technical cache window, no trading value)
 # (readers still judge freshness from the chain's Kite quote timestamp: the orchestrator rejects one over 60 s old)
 LIVE_MAX_AGE_SECONDS = 120   # a Kite quote older than this is not live (the limit _source has always used)
@@ -195,6 +203,8 @@ class InsightData:
         self._locks: dict[str, asyncio.Lock] = {}
         self._refresh_tasks: dict[str, asyncio.Future] = {}               # T-951: background chain rebuilds
         self._refresh_errors: dict[str, tuple[float, str]] = {}
+        self._recorded: dict[str, tuple[float, object]] = {}   # T-1954: chain key -> (monotonic, build) of the Recorder
+        self._read_at: dict[str, float] = {}                    # T-1954: chain key -> monotonic time of its last read
         self._prev_oi: dict[tuple[str, str], int | None] = {}   # (session_date, token) -> previous session's closing OI
         self._prev_oi_tasks: dict[str, asyncio.Task] = {}
         self._optquote_task: asyncio.Task | None = None       # T-526: the one Kite option-quote fetch in flight
@@ -224,16 +234,17 @@ class InsightData:
         self._last_session_failed: dict[str, tuple[float, str]] = {}   # symbol -> (monotonic, reason)
         self._last_session_task: asyncio.Future | None = None
 
-    async def _cached(self, key: str, build, serve_stale: float = 0.0):
+    async def _cached(self, key: str, build, serve_stale: float = 0.0, refresh_on_read: bool = True):
         """``build()`` cached for the TTL, one build at a time per key. With ``serve_stale`` (T-951), an expired value
         younger than that many seconds is returned at once and ONE background rebuild is started, so a reader never
         waits for Kite; older (or nothing cached) waits for the build as before. T-1748: a value built once the bars
-        of the quiet spell were final (``build_is_final``) is served with no rebuild at all."""
+        of the quiet spell were final (``build_is_final``) is served with no rebuild at all. T-1954: with
+        ``refresh_on_read`` False (a chain the Recorder rebuilds on its schedule) the served read starts no rebuild."""
         hit = self._cache.get(key)
         if hit and time.monotonic() - hit[0] < self.ttl:
             return hit[1]
         if hit and serve_stale > 0 and time.monotonic() - hit[0] < serve_stale:
-            if not build_is_final(self._built_wall.get(key), market_schedule.settled_since(datetime.now(IST))):
+            if refresh_on_read and not build_is_final(self._built_wall.get(key), market_schedule.settled_since(datetime.now(IST))):
                 self._refresh_in_background(key, build)
             return hit[1]
         lock = self._locks.setdefault(key, asyncio.Lock())
@@ -512,9 +523,39 @@ class InsightData:
                 "expiry_weekdays": weekdays, "contracts": len(rows), "config_mismatch": mismatch,
                 "configured": bool(cfg)}
 
-    async def option_chain(self, symbol: str, expiry: str | None = None) -> dict:
-        """A chain no older than the TTL (waits for the Kite build): the minute recorder's read."""
-        return await self._cached(f"chain:{symbol.upper()}:{expiry or ''}", lambda: self._build_chain(symbol.upper(), expiry))
+    async def option_chain(self, symbol: str, expiry: str | None = None, recorded: bool = False) -> dict:
+        """A chain no older than the TTL (waits for the Kite build): the minute recorder's read (``recorded``: T-1954,
+        the Recorder then also refreshes this chain at the half-minute while it is read, refresh_read_chains)."""
+        key = f"chain:{symbol.upper()}:{expiry or ''}"
+        build = lambda: self._build_chain(symbol.upper(), expiry)   # noqa: E731 - the one build of this key
+        if recorded:
+            self._recorded[key] = (time.monotonic(), build)
+        return await self._cached(key, build)
+
+    def _on_record_schedule(self, key: str) -> bool:
+        """T-1954: the Recorder built this chain within the last minute (plus the serve window), so it, not a reader,
+        rebuilds it (refresh_read_chains). False when the Recorder is off, stopped or out of session (it records only
+        while the market is open): the readers' T-951 background rebuild then applies as before."""
+        at = self._recorded.get(key)
+        return at is not None and time.monotonic() - at[0] <= RECORD_EVERY + CHAIN_SERVE_STALE
+
+    async def refresh_read_chains(self) -> list[str]:
+        """T-1954: the Recorder's half-minute pass. Every chain on its schedule that a reader asked for within
+        CHAIN_IN_USE seconds is rebuilt now (one key after another, the Recorder's own order, so each lands ~30 s after
+        its minute build), through the readers' one background rebuild: a reader joins it, a failure is reported on
+        what is served (refresh_error, KITE_STALE) and is retried after the TTL, never raised here. An unread chain
+        costs nothing: the Recorder's minute build stays its only build. Returns the keys refreshed."""
+        now, done = time.monotonic(), []
+        for key, (_, build) in list(self._recorded.items()):
+            read = self._read_at.get(key)
+            if read is None or now - read > CHAIN_IN_USE or not self._on_record_schedule(key):
+                continue
+            self._refresh_in_background(key, build)
+            task = self._refresh_tasks.get(key)
+            if task is not None and not task.done():
+                await task
+            done.append(key)
+        return done
 
     async def option_chain_served(self, symbol: str, expiry: str | None = None) -> dict:
         """The HTTP readers' chain (T-951). 15-16 Oct: every request past the 3 s TTL rebuilt the chain inline (two
@@ -523,8 +564,10 @@ class InsightData:
         background rebuild runs. Freshness stays the reader's judgement from the chain's own Kite quote ``timestamp``
         (unchanged); ``built_at`` / ``cache_age_seconds`` / ``refresh_error`` say how old the build is."""
         key = f"chain:{symbol.upper()}:{expiry or ''}"
+        self._read_at[key] = time.monotonic()   # T-1954: a read chain gets the Recorder's half-minute refresh
         chain = await self._cached(key, lambda: self._build_chain(symbol.upper(), expiry),
-                                   serve_stale=self._serve_window(key, CHAIN_SERVE_STALE))
+                                   serve_stale=self._serve_window(key, CHAIN_SERVE_STALE),
+                                   refresh_on_read=not self._on_record_schedule(key))
         hit = self._cache.get(key)
         age = round(time.monotonic() - hit[0], 1) if hit and hit[1] is chain else None
         failed = self._refresh_errors.get(key)
