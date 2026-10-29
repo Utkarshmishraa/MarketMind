@@ -13,7 +13,7 @@ export const T0: number = fixture.T0;
 
 export interface DeskFixture {
   base: string;
-  posts: {path: string; note?: string; override_reason?: string; key?: string}[];
+  posts: {path: string; note?: string; override_reason?: string; key?: string}[];   // override_reason: adoption only
   /** T-1645: the React Desk's reads/writes of the framed old Desk's same-origin /api/orchestrator paths (must stay empty) */
   stray: string[];
   snapshot: {queue: {items: Record<string, unknown>[]; held?: Record<string, unknown>[]}; [k: string]: unknown};

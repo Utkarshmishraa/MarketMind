@@ -104,7 +104,7 @@ test('T-1574 the React Desk records decisions through the old Desk\'s endpoints:
     expect.stringMatching(/\/api\/orchestrator\/inbox\/25150\/reject$/),
     expect.stringMatching(/\/api\/orchestrator\/alerts\/ack$/)]));
   const approve = fx.posts.slice(before).find(p => /25100\/approve/.test(p.path));
-  expect([approve?.note, approve?.override_reason]).toEqual(['', '']);
+  expect([approve?.note, approve?.override_reason]).toEqual(['', undefined]);   // T-2138: the approve body has no reason
 });
 
 test('T-1574 the React Desk: the act-now facts sit in the case header, Quick view opens the shell drawer, the AI note answers', async ({page}) => {

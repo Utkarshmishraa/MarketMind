@@ -88,8 +88,6 @@ DETAIL_CACHE_SECONDS = FACTS_CACHE_SECONDS   # T-602: the case-file read reuses 
 
 class Decision(BaseModel):
     note: str = Field(default="", max_length=500)
-    # T-198: approving an idea the risk gate BLOCKs (idea_gate.mode: enforce) needs a written reason.
-    override_reason: str = Field(default="", max_length=500)
 
 
 class LinkEnter(BaseModel):
@@ -1625,8 +1623,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 # written override reason (the HELD_BACKTEST and OVERRIDE paths, deleted here: a TAKE card has no
                 # override line) although the Desk showed it as "Watch only - do not trade" with no Approve.
                 raise HTTPException(409, f"Not approvable: Watch only - do not trade: {watch}.")
-        snapshot = decision_snapshot(annotated[0], gate_mode=gate.get("mode"), also_from=None,
-                                     risk_version=risk_version, gate_version=live_gate_version) if annotated else None
+        snapshot = decision_snapshot(annotated[0], gate_mode=gate.get("mode"), risk_version=risk_version,
+                                     gate_version=live_gate_version) if annotated else None
         extra = None
         if mode == "live" and (current or {}).get("category") == "STOCK_IDEA":
             from orchestrator.ideas import cash_short
@@ -1638,7 +1636,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             if handoff is not None:   # same transaction as the approval: no approval without its outbox row
                 extra = lambda conn, h=handoff: conn.execute(
                     "INSERT OR IGNORE INTO equity_handoffs(idea_id, payload_json) VALUES (?,?)", h)
-        result = await asyncio.to_thread(decide, event_id, mode, True, body, None, snapshot, extra)
+        result = await asyncio.to_thread(decide, event_id, mode, True, body, snapshot, extra)
         if mode == "live":   # T-229: an approved F&O entry waits for the user's own entry (bookkeeping only)
             try:
                 link = await asyncio.to_thread(monitor.create_link_on_approval, live, result)
@@ -1665,14 +1663,15 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     async def reject(event_id: str, mode: str = "live", body: Decision | None = None):
         return await asyncio.to_thread(decide, event_id, mode, False, body)   # T-564: SQLite write off the loop
 
-    def decision_snapshot(item: dict, gate_mode: str | None, also_from: str | None, risk_version=None,
-                          gate_version=None, now: datetime | None = None) -> dict:
+    def decision_snapshot(item: dict, gate_mode: str | None, risk_version=None, gate_version=None,
+                          now: datetime | None = None) -> dict:
         """T-250 ADR-9: what the person saw when approving (risk-gate verdict + reasons + config version,
         backtest verdict, the levels/contract/message of the card). Stored in the approval row itself.
 
         T-487 (schema 2): also the live quote the gate judged with its age at approval, the config versions the gate
         ran on (risk.yaml, backtest gate) and the code commit that evaluated it, so the record is read back as stored
-        and never recomputed. The link id is added once the link exists (Inbox.amend_snapshot)."""
+        and never recomputed. The link id is added once the link exists (Inbox.amend_snapshot). T-2138: the
+        release-source key of the deleted HELD_BACKTEST path is no longer written; older rows keep theirs, unread."""
         from market_observability.version import build_info
         payload = item.get("payload") or {}
         keep = ("idea_id", "kind", "symbol", "underlying", "side", "decision", "mode", "contract", "entry", "stop",
@@ -1697,7 +1696,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             "modelled_risk_per_lot", "costs_per_lot", "slippage_per_lot", "slippage_basis",   # T-950: no 1R fields
             "lots_that_fit", "fit", "binding", "unavailable")}
         return {"schema": 2, "captured_at": at.isoformat(), "sizing": sizing,
-                "gate_mode": gate_mode, "released_from": also_from,
+                "gate_mode": gate_mode,
                 "risk_gate": item.get("risk_gate"), "backtest": item.get("backtest"),
                 "quote": quote,
                 "config": {"risk_yaml_version": risk_version, "backtest_gate_version": gate_version},
@@ -1706,11 +1705,11 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 "card": {"title": item.get("title"), "message": item.get("message"), "event_at": item.get("event_at"),
                          "category": item.get("category"), "segment": item.get("segment")}}
 
-    def decide(event_id: str, mode: str, approve_it: bool, body: Decision | None, also_from: str | None = None,
-               snapshot: dict | None = None, extra=None):
+    def decide(event_id: str, mode: str, approve_it: bool, body: Decision | None, snapshot: dict | None = None,
+               extra=None):
         store = store_for(mode)
         try:
-            return store.inbox.decide(event_id, approve_it, (body or Decision()).note, also_from, snapshot, extra)
+            return store.inbox.decide(event_id, approve_it, (body or Decision()).note, snapshot, extra)
         except KeyError as exc:
             raise HTTPException(404, "Inbox item not found") from exc
         except ValueError as exc:
@@ -2054,8 +2053,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         at = monitor.clock().astimezone(timezone.utc).isoformat()
         session = current_session
         note = "adopted after entry" + (f" · override: {override}" if override else "")
-        snapshot = decision_snapshot(annotated[0], gate_mode=gate.get("mode"), also_from=None,
-                                     risk_version=risk_version, gate_version=live_gate_version)
+        snapshot = decision_snapshot(annotated[0], gate_mode=gate.get("mode"), risk_version=risk_version,
+                                     gate_version=live_gate_version)
         snapshot["adopted_after_entry"] = True
         snapshot["approved_alert_quality_eligible"] = False
         def write_adoption(conn):
@@ -2063,7 +2062,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                      reason=note)
 
         try:
-            result = await asyncio.to_thread(live.inbox.decide, item["event_id"], True, note, None, snapshot,
+            result = await asyncio.to_thread(live.inbox.decide, item["event_id"], True, note, snapshot,
                                              write_adoption)
         except KeyError as exc:
             raise HTTPException(404, "Inbox item not found") from exc

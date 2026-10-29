@@ -894,25 +894,27 @@ THIN_CHECKS = frozenset({"bid_ask_spread", "option_volume", "option_oi"})
 
 
 def thin_only(item: dict | None) -> bool:
-    """T-1334 (pure): True only when the card's sole problem is thin liquidity: its live quote is THIN, the risk gate
+    """T-1334: True only when an entry card's sole problem is thin liquidity: its live quote is THIN, the risk gate
     BLOCKs on nothing but the spread / volume / OI checks (no other FAIL, no UNAVAILABLE check, no hard failure), no
-    blocked_by code, and approval is OVERRIDE for liquidity only (the written-reason path; the server still checks
-    min_override_chars). NO_QUOTE, INVALID_LEVELS, quote_vs_levels, premium_chase, fo_ban... all return False."""
+    blocked_by code, and the Desk's one take-or-watch rule (desk_action.verdict, T-2138: never the retired approval
+    OVERRIDE state) holds it for that thin quote and for nothing it checks first (test data, paper only, already
+    approved, backtest, status, window). NO_QUOTE, INVALID_LEVELS, quote_vs_levels, premium_chase, fo_ban... all
+    return False."""
     if not isinstance(item, dict) or not isinstance(item.get("hard_to_exit"), dict):
         return False
     quote, gate = item.get("liquidity"), item.get("risk_gate")
-    approval = item.get("approval")
     if not (isinstance(quote, dict) and quote.get("verdict") == THIN and isinstance(gate, dict)
-            and gate.get("verdict") == "BLOCK" and isinstance(approval, dict) and approval.get("state") == "OVERRIDE"):
+            and gate.get("verdict") == "BLOCK"):
         return False
-    if item.get("blocked_by") or gate.get("hard_failures") or gate.get("unavailable") or approval.get("never"):
+    if item.get("blocked_by") or gate.get("hard_failures") or gate.get("unavailable"):
         return False
     checks = [c for c in gate.get("checks") or [] if isinstance(c, dict) and not c.get("non_blocking")]
     failed = {c.get("name") for c in checks if c.get("status") == "FAIL"}
     if not failed or not failed <= THIN_CHECKS or any(c.get("status") == "UNAVAILABLE" for c in checks):
         return False
-    # every override line is the liquidity one or the gate BLOCK it caused (approval_decision), nothing else
-    return all(str(r).startswith(("Liquidity THIN:", "Risk gate BLOCK:")) for r in approval.get("override") or [])
+    from orchestrator.ideas import desk_action
+    out = desk_action.verdict(item, "items")
+    return out.get("desk_action") == desk_action.WATCH and out.get("watch_reason") == desk_action.liquidity_check(item)[1]
 
 
 # T-1335: a copy of an older answer, never a fresh read. T-1148: STREAM_QUIET (the stream's last book of a contract with

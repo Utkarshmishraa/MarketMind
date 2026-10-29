@@ -721,13 +721,11 @@
     if (kind === 'idea') {
       const acts = [];
       if (!readOnly && row.approval.mode === 'approve') acts.push({id: 'approve', label: APPROVE_LABEL, title: `${APPROVE_LABEL}: ${APPROVE_MEANS}`, item: row.src});
-      if (!readOnly && row.approval.mode === 'override') acts.push({id: 'override', label: 'Monitor anyway (write a reason)', title: 'Recorded only; nothing is ordered. The server checks the reason.', item: row.src, minChars: src.limits?.idea_gate?.min_override_chars ?? 1});
       if (!readOnly && row.approval.mode !== 'none') acts.push({id: 'reject', label: 'Reject', item: row.src});
       steps.push({n: 5, id: 'decision', title: 'Decision', state: row.approval.mode !== 'none' ? 'dec' : 'done', chip: {text: row.approval.mode !== 'none' ? 'YOUR DECISION' : 'NOT APPROVABLE', tone: row.approval.mode !== 'none' ? 'dec' : 'mute'},
         lines: [], notes: [row.approval.reason, readOnly && row.approval.mode !== 'none' ? 'Read-only here: approve or reject on the desk PC (remote writes are refused).' : '', `${APPROVE_LABEL}: ${APPROVE_MEANS}.`].filter(Boolean), actions: acts,
         headline: row.approval.mode !== 'none'
           ? [kv('Status', readOnly ? 'YOUR DECISION · on the desk PC' : 'YOUR DECISION', 'dec'),
-            ...(row.approval.mode === 'override' ? [kv('Needs', `a written reason (≥ ${src.limits?.idea_gate?.min_override_chars ?? '?'} characters)`, 'act')] : []),
             ...(row.approval.short ? [kv('Note', row.approval.short, 'act')] : []), kv('Records', 'your decision only · nothing is ordered')]
           : [kv('Status', row.chip.text, row.chip.tone === 'crit' ? 'crit' : row.chip.tone === 'act' ? 'act' : ''), kv('Why', row.approval.short || row.approval.reason)]});
     } else if (kind === 'waiting' || (kind === 'position' && row.src.link)) {
@@ -941,10 +939,10 @@
     'EXPIRY EXIT': ['The contract is near its expiry rule. Your decision; its tier is unchanged until you decide (Q3).', 'ideas.yaml options (expiry week: exit at the F&O close, T-1610)', 'Alert tiers'],
     'CONTRACT?': ['The contract you hold is not listed as valid any more. It is still shown because you hold it.', 'contract_validity.py', 'UNAVAILABLE / fail-closed'],
     DECIDE: ['A rule matched and every risk check ran without a block, so it waits for your decision. No sound.', 'risk.yaml idea_gate', 'Rule match (unproven)'],
-    UNAVAILABLE: ['At least one risk check could not run, so the verdict is not PASS. Approving is possible; read step 3 first.', 'risk_gate.py (fail-closed)', 'UNAVAILABLE / fail-closed'],
-    'GATE BLOCK': ['A risk check failed. In enforce mode approving needs a written reason; the server checks it.', 'risk.yaml idea_gate', 'UNAVAILABLE / fail-closed'],
+    UNAVAILABLE: ['At least one risk check could not run, so the verdict is not PASS. The card is Watch only until every check runs; read step 3.', 'risk_gate.py (fail-closed)', 'UNAVAILABLE / fail-closed'],
+    'GATE BLOCK': ['A risk check failed. The card is Watch only: no written reason releases it.', 'risk.yaml idea_gate', 'UNAVAILABLE / fail-closed'],
     BLOCKED: ['A server blocker (thin or missing quote, invalid levels, or a non-overridable check) stops approval. No override.', 'risk.yaml idea_gate.non_overridable_checks', 'UNAVAILABLE / fail-closed'],
-    'BACKTEST SAYS THIS LOSES': ['The backtest gate held this idea: its family loses money after costs in the backtest. It never chimes. Approving needs a written reason (owner, 22 Oct); the server checks it.', 'risk.yaml backtest_gate (enforce_negative, allow_override)', 'Rule match (unproven)'],
+    'BACKTEST SAYS THIS LOSES': ['The backtest gate held this idea: its family loses money after costs in the backtest. It never chimes and is Watch only: no written reason releases it.', 'risk.yaml backtest_gate', 'Rule match (unproven)'],
     'RULES BROKEN': ['This trade of yours closed today with at least one of your own rules broken; "what happened, what to learn" is in step 7.', 'your Kite fills; risk gate limits; early_exit.yaml', 'Stop and trail'],
     TEST: ['Replayed from recorded sessions. TEST data is never forwarded and never approvable.', 'test-mode (FT-07)', 'No orders'],
   };

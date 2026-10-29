@@ -219,7 +219,7 @@ def backtest_advisory(item: dict) -> dict:
     return {"text": f"Backtest: breaks even after costs{detail} — advisory, not a block", "tone": "warn"}
 
 
-def _liquidity(item: dict) -> tuple[bool, str]:
+def liquidity_check(item: dict) -> tuple[bool, str]:
     """(passes, words) for the card's live quote; cash is judged on its live price only."""
     if kind_of(item) not in QUOTED_KINDS:
         eq = item.get("equity_quote") if isinstance(item.get("equity_quote"), dict) else {}
@@ -381,7 +381,7 @@ def _verdict(item: dict, lane: str, advisory: bool) -> dict:
         return watch(str(item["held_window_passed"]))
     if (why := _window(item)) is not None:
         return watch(why)
-    liquid, liq_words = _liquidity(item)
+    liquid, liq_words = liquidity_check(item)
     if not liquid:
         return watch(liq_words)
     if (why := _gate(item)) is not None:
