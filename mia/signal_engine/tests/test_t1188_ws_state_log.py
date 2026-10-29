@@ -16,7 +16,8 @@ def test_each_connect_logs_one_line_with_subscription_counts_and_ticks_log_nothi
     c._apply_states()
     connected = [r for r in caplog.records if getattr(r, "log_event", "") == "ws_connected"]
     assert len(connected) == 2
-    assert connected[0].log_fields == {"subscribed": len(c.universe.tokens), "watch": 0, "reconnects": 0}
+    assert connected[0].log_fields == {"subscribed": len(c.universe.tokens), "watch": 0, "reconnects": 0,
+                                       "pinned": len(c._pinned)}   # T-1314: the pinned core count
     assert connected[1].log_fields["reconnects"] == 1
     before = len(caplog.records)
     c._apply_states()   # no state change -> no line
