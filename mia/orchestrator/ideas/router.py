@@ -16,6 +16,7 @@ from market_observability.step_timing import SERVER_TIMING, StepTimer
 from pydantic import BaseModel, Field
 
 
+from market_contracts.event_kinds import TERMINAL_EVENT_KINDS
 from orchestrator import clock as clk
 from orchestrator import stage_timing
 from orchestrator import test_mode
@@ -519,7 +520,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             raise HTTPException(404, "Idea not found")
         return found
 
-    async def idea_bars(idea: dict, mode: str, use_contract: bool, timeframe: str) -> tuple[list[Bar], int, str]:
+    async def idea_bars(idea: dict, mode: str, use_contract: bool, timeframe: str,
+                        since: datetime | None = None) -> tuple[list[Bar], int, str]:
         """Bars for the idea's own instrument from Kite (live ideas only; T-1851 retired the replay store)."""
         contract = idea.get("contract") or {}
         minutes = {"5m": 5, "15m": 15, "60m": 60, "day": 375}[timeframe]
@@ -530,17 +532,58 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         if token is None:
             raise HTTPException(503, "Instrument token unavailable")
         now = datetime.now(timezone.utc)
-        bars = await service._history(int(token), timeframe, now - timedelta(days=365 if timeframe == "day" else 20), now)
+        start = since if since is not None else now - timedelta(days=365 if timeframe == "day" else 20)
+        bars = await service._history(int(token), timeframe, start, now)
         return bars, minutes, timeframe
 
+    # T-2247 (live 29 Oct: review p50 2.3 s, all in the service): every review read asked Kite history for the 20 days
+    # before now although the review only looks at the bars from the idea's entry on, and the same idea was reviewed
+    # again on every call. The read now asks for the window from the entry only, and keeps the computed review for the
+    # bar it was computed on (bars only change when a new bar closes); an idea closed on an earlier day is final.
+    review_memo: dict[tuple, dict] = {}
+    REVIEW_MEMO_MAX = 128
+
+    def review_key(idea: dict, minutes: int, now: datetime) -> tuple:
+        events = idea.get("events") or []
+        last = events[-1] if events else {}
+        closed_day = None
+        for event in events:
+            if event.get("type") in TERMINAL_EVENT_KINDS or (str(event.get("type", "")).startswith("TARGET_")
+                                                            and (event.get("detail") or {}).get("final")):
+                try:
+                    closed_day = datetime.fromisoformat(event["at"]).astimezone(IST).date()
+                except (KeyError, TypeError, ValueError):
+                    closed_day = None
+        final = closed_day is not None and closed_day < now.astimezone(IST).date()
+        bucket = "final" if final else int(now.timestamp() // (minutes * 60))
+        return (idea.get("idea_id"), len(events), last.get("at"), last.get("type"), bucket)
+
     @router.get("/api/orchestrator/ideas/{idea_id}/review")
-    async def idea_review(idea_id: str, mode: str = "live", narrative: bool = False):
+    async def idea_review(idea_id: str, response: Response, mode: str = "live", narrative: bool = False):
         from orchestrator.ideas.review import review_idea, review_prompt
+        steps = StepTimer()
         idea = find_idea(store_for(mode), idea_id)
+        steps.lap("idea")
         option = idea["kind"] == "OPTION"
-        bars, minutes, _ = await idea_bars(idea, mode, option, "5m" if option else "15m")
-        review = review_idea(idea, bars, minutes)
-        review["mode"] = mode.upper()
+        minutes = 5 if option else 15
+        key = review_key(idea, minutes, datetime.now(timezone.utc))
+        kept = review_memo.get(key)
+        if kept is not None:
+            review = dict(kept)
+        else:
+            try:
+                since = datetime.fromisoformat(idea["entry_at"]) - timedelta(minutes=minutes)
+            except (KeyError, TypeError, ValueError):
+                since = None
+            bars, minutes, _ = await idea_bars(idea, mode, option, "5m" if option else "15m", since)
+            steps.lap("bars")
+            review = review_idea(idea, bars, minutes)
+            review["mode"] = mode.upper()
+            if len(review_memo) >= REVIEW_MEMO_MAX:
+                review_memo.pop(next(iter(review_memo)))
+            review_memo[key] = dict(review)
+        steps.lap("review")
+        response.headers[SERVER_TIMING] = steps.header()
         if narrative:
             # T-178: AIAD's grounded Q&A over this idea and its computed review (every figure checked).
             from orchestrator.aiad_text import AiadUnavailable, answer

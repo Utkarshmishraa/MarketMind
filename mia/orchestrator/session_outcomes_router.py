@@ -3,11 +3,16 @@ Read model only; nothing here approves, alerts or orders. Contract: orchestrator
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+from collections import OrderedDict
 from datetime import date as Date
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import Response
+from market_observability.step_timing import SERVER_TIMING, StepTimer
 
+from orchestrator import clock as clk
 from orchestrator import session_outcomes
 from orchestrator.http_perf import json_body
 
@@ -34,18 +39,67 @@ async def _positions(tracker_url: str | None) -> tuple[list[dict] | None, str | 
     return (body["items"], None) if body is not None else (None, reason)
 
 
+# T-2247 (live 29 Oct: 765 KB, p95 3.0 s): 64 % of the body was each row's journal `cards` (the entry cards' quote,
+# risk checks and status history, 433 KB of 114 rows) which no page reads (the Desk, Day review and Evening recap read
+# the row's outcome, levels, gates, rupees and the journal's taken / link / decision). They stay in the build (the
+# day review and the paper ledger read them in-process) and on request: ?journal=full.
+JOURNAL_FULL = "full"
+# The built report is kept per (store version, query, Tracker positions) for this long: a repeat read inside the
+# window (a 60 s Desk poll, a tab opened) skips the build and the 0.4 s encode. The store version moves on every
+# write (the change-bus sequence and the database's size and mtime), so a new idea or event is never served stale;
+# the window only bounds what changes without a write (the clock-derived fields, the Tracker's positions). Technical
+# window, the T-1564 read-revalidate window (no trading value).
+KEEP_SECONDS = 30.0
+KEEP_MAX = 8
+
+
+def slim(report: dict) -> dict:
+    """The report without each row's journal `cards` (a copy; the built report is untouched)."""
+    rows = [{**row, "journal": {k: v for k, v in row["journal"].items() if k != "cards"}}
+            if isinstance(row.get("journal"), dict) and "cards" in row["journal"] else row
+            for row in report.get("items", [])]
+    return {**report, "items": rows}
+
+
+def _answer(body: bytes, steps: StepTimer) -> Response:
+    response = Response(content=body, media_type="application/json")
+    response.headers[SERVER_TIMING] = steps.header()
+    return response
+
+
 def build_router(store, tracker_url: str | None = None) -> APIRouter:
     router = APIRouter()
+    kept: OrderedDict[tuple, tuple[float, bytes]] = OrderedDict()
 
     @router.get("/api/orchestrator/session-outcomes")
-    async def session_outcomes_view(date: Date | None = Query(default=None), limit: int = Query(default=500, ge=1, le=2000)):
+    async def session_outcomes_view(request: Request, date: Date | None = Query(default=None),
+                                    limit: int = Query(default=500, ge=1, le=2000),
+                                    journal: str = Query(default="summary", pattern="^(summary|full)$")):
+        steps = StepTimer()
         positions, reason = await _positions(tracker_url)
+        steps.lap("positions")
+        version_fn = getattr(request.app.state, "read_version", None)
+        key = None
+        if callable(version_fn):
+            key = (version_fn(), date, limit, journal, json.dumps(positions, sort_keys=True, default=str), reason)
+            hit = kept.get(key)
+            if hit is not None and clk.monotonic() - hit[0] < KEEP_SECONDS:
+                steps.lap("kept")
+                return _answer(hit[1], steps)
         try:
             # T-1515: the cost YAML, the build and the 1 MB encode all in a worker thread (they held the event loop)
-            return await asyncio.to_thread(lambda: json_body(session_outcomes.build(
-                store, date, _costs(), limit, positions=positions, positions_reason=reason)))
+            def work() -> bytes:
+                report = session_outcomes.build(store, date, _costs(), limit, positions=positions, positions_reason=reason)
+                return json_body(report if journal == JOURNAL_FULL else slim(report)).body
+            body = await asyncio.to_thread(work)
         except Exception as exc:
             _log.warning("session_outcomes_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Session outcomes unavailable; check Operations.") from exc
+        steps.lap("build")
+        if key is not None:
+            kept[key] = (clk.monotonic(), body)
+            while len(kept) > KEEP_MAX:
+                kept.popitem(last=False)
+        return _answer(body, steps)
 
     return router
