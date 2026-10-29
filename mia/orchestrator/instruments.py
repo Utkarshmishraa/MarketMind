@@ -5,7 +5,7 @@ import logging
 import math
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
-from datetime import date, datetime, time as dtime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote as _url_quote
@@ -199,20 +199,13 @@ def get_registry() -> InstrumentRegistry:
 # Lot size, strike step, tick size and expiries come from Kite's instrument list, served by MIA's Kite-backed
 # Insight data service at /api/instruments/{symbol}. config/instruments.yaml values are compared against them
 # (config drift) but never used to size a position. Facts are loaded at start-up and again each trading day;
-# a copy whose Kite list predates KITE_FACTS_READY is "early" and is replaced once that time has passed.
+# a copy whose Kite list predates the current session's published list is "early" and is replaced once available.
 #
-# G6 #11 (time-awareness audit, owner 24 Oct 2026): freshness is keyed by the SESSION day, not the calendar day. The
-# facts must come from a Kite list fetched after the ready time of the latest trading day that has reached it
-# (today's once a trading day passes KITE_FACTS_READY, else the previous session's, market_schedule). So Friday's
-# list stays fresh all weekend, on a holiday and from midnight to 08:35 of the next session (contracts cannot change
-# while nothing trades); the nearest expiry is still checked. An UNKNOWN day (no verified calendar) fails closed.
+# G6 #11 (time-awareness audit, owner 24 Oct 2026): freshness is keyed by the session day returned by market_schedule,
+# not the calendar day. Friday's list stays fresh all weekend, on a holiday and before today's list is published
+# (contracts cannot change while nothing trades); the nearest expiry is still checked. Unknown calendar days fail closed.
 
 _log = logging.getLogger(__name__)
-# Kite fact, not a session time: Kite Connect generates the instrument dump "once everyday"
-# (https://kite.trade/docs/connect/v3/market-quotes/#instrument-list, retrieved 2026-10-24); the ready time itself is
-# UNVALIDATED (observed ~08:30 IST), the same boundary as insight_data.kite.INSTRUMENTS_READY.
-KITE_FACTS_READY = dtime(8, 35)
-
 FactsFetch = Callable[[str], Awaitable[Mapping[str, Any]]]
 
 
@@ -326,16 +319,12 @@ class ContractFactsStore:
 
     @staticmethod
     def _boundary(now_ist: datetime) -> datetime | None:
-        """KITE_FACTS_READY of the latest trading day that has reached it at ``now_ist`` (session-day key): today's on
-        a trading day from KITE_FACTS_READY, else the previous session's. None when today is UNKNOWN (fail closed)."""
+        """Published-list boundary for the session day selected by market_schedule; None when unverified."""
         import market_schedule
-        today = now_ist.date()
-        answer = market_schedule.load().is_trading_day(today)
-        if answer is None:
+        session_day = market_schedule.instrument_list_day(now_ist)
+        if session_day is None:
             return None
-        if not (answer and now_ist.time().replace(tzinfo=None) >= KITE_FACTS_READY):
-            today = market_schedule.previous_session(today)
-        return datetime.combine(today, KITE_FACTS_READY, IST)
+        return datetime.combine(session_day, market_schedule.INSTRUMENT_LIST_READY, IST)
 
     def put(self, facts: ContractFacts) -> None:
         self._facts[facts.symbol] = facts
