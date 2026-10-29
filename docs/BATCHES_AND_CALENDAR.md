@@ -127,6 +127,7 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `forward_paper_trial` | `replay_lab.tools.forward_paper_trial` | close + 30 min | trading days | each | 60 min | - |
 | `sandbox_candidates` | `replay_lab.sandbox.candidates` | close + 30 min | trading days | latest | 150 min | - |
 | `user_strategies_replay` | `strategy_lab.user_replay` | close + 30 min | trading days | latest | 40 min | - |
+| `combined_oi` | `market_events.combined_oi` | close + 30 min | trading days | latest | 2 min | decisions |
 | `chain_summary` | `batch_scheduler.chain` | close + 30 min | trading days | latest | 2 min | - |
 <!-- /batches-table -->
 

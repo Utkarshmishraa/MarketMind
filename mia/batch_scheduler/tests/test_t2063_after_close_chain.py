@@ -22,6 +22,7 @@ MUHURAT = date(2026, 11, 8)                     # Sun, served special session (F
 NIGHT_HOLD = {"backtest_fetch", "backtest_run", "backtest_certify", "alert_candidates", "forward_paper_trial",
               "sandbox_candidates", "user_strategies_replay"}
 DAY_BARS = {"vix_history", "replay_universe"}
+PUBLICATION_WAIT = {"combined_oi": "CM_NONCAS.close+210m"}   # T-2284: NSE Clearing publishes ~18:24-18:58 IST
 
 
 def real(tmp_path=None):
@@ -54,8 +55,9 @@ def test_every_job_is_due_at_the_chain_start_and_the_night_jobs_have_no_fixed_ti
     assert {j.name: j.due_at(FRI, s.close_on(FRI)) for j in s.jobs} == {j.name: start for j in s.jobs}
     assert all(j.at_ist is None for j in s.jobs)                           # old: backtest_fetch at 01:30 next morning
     assert {j.name for j in s.jobs if j.night_hold} == NIGHT_HOLD
-    assert {j.name for j in s.jobs if j.not_before} == DAY_BARS
-    assert all(j.not_before == NOT_BEFORE_DAY_BARS for j in s.jobs if j.not_before)
+    assert {j.name for j in s.jobs if j.not_before} == DAY_BARS | set(PUBLICATION_WAIT)
+    assert all(j.not_before == NOT_BEFORE_DAY_BARS for j in s.jobs if j.name in DAY_BARS)
+    assert {j.name: j.not_before for j in s.jobs if j.name in PUBLICATION_WAIT} == PUBLICATION_WAIT
     assert loop.SCHEDULE.batch_slots == ("CM_NONCAS.close+30m",)          # one pass: the chain (old: 4 + night slots)
 
 

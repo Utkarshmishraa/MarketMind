@@ -9,6 +9,10 @@ GET  /api/orchestrator/ban-list/state     today's list (source, the file's trade
 POST /api/orchestrator/ban-list/fetch     one polite fetch of NSE fo_secban.csv now (one request, slot timeout),
                                           refused within `retry_min_gap_seconds` of the last attempt and while one runs.
 POST /api/orchestrator/ban-list/attempts  the timer / nightly job records its attempt (OK or FAILED with the error).
+POST /api/orchestrator/ban-list/mwpl      T-2284: the after-close combined_oi job pushes NSE Clearing's MWPL / FutEq OI
+                                          rows of one trade date (as_of = the file's own date); every row is checked
+                                          first, a bad one refuses the whole file (nothing written).
+GET  /api/orchestrator/ban-list/mwpl      the newest stored MWPL trade date, row count and source.
 
 All writes sit behind the app-wide cross-site guard (market_observability.web_guard). Nothing here touches a broker.
 """
@@ -104,5 +108,26 @@ def build_router(store: ban_mod.BanListStore, *, events_config: Callable[[], dic
         except (ValueError, TypeError) as exc:
             raise HTTPException(422, f"Invalid ban-list attempt: {exc}") from exc
         return {"recorded": row}
+
+    @router.post("/api/orchestrator/ban-list/mwpl")
+    async def ban_list_mwpl(body: dict):
+        """T-2284: replace the MWPL levels of one NSE trade date (same service-token guard as POST /ban-list)."""
+        try:
+            as_of = date.fromisoformat(str(body.get("as_of") or ""))
+            if as_of > today():
+                raise ValueError(f"as_of {as_of.isoformat()} is after today ({today().isoformat()})")
+            rows = ban_mod.normalise_mwpl_rows(body.get("rows"))
+            source_url = str(body.get("source_url") or "")[:300] or None
+            fetched_at = body.get("fetched_at") or now().isoformat()
+            datetime.fromisoformat(str(fetched_at))
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(422, f"Invalid MWPL levels: {exc}") from exc
+        stored = await asyncio.to_thread(store.set_mwpl_levels, as_of, rows, source_url=source_url,
+                                         fetched_at=str(fetched_at))
+        return {"stored": stored, "as_of": as_of.isoformat()}
+
+    @router.get("/api/orchestrator/ban-list/mwpl")
+    async def ban_list_mwpl_summary():
+        return await asyncio.to_thread(store.mwpl_summary)
 
     return router

@@ -153,6 +153,37 @@ def near_ban_fact(symbol: str | None, level: dict | None) -> dict | None:
             "information_only": True, "basis": "delta-adjusted (Future Equivalent) OI / MWPL; advice only"}
 
 
+MWPL_SYMBOL = re.compile(r"[A-Z0-9&\-]{1,32}")
+MWPL_MAX_ROWS = 2000   # NSE has ~200-250 F&O stocks; far more rows is not the combined OI file
+
+
+def normalise_mwpl_rows(raw) -> list[dict]:
+    """T-2284: the pushed MWPL rows checked before anything is written (fail closed: one bad row refuses the whole
+    file, so a half-read file never understates how close a stock is to the ban). Raises ValueError."""
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("rows must be a non-empty list")
+    if len(raw) > MWPL_MAX_ROWS:
+        raise ValueError(f"more than {MWPL_MAX_ROWS} rows")
+    out, seen = [], set()
+    for row in raw:
+        if not isinstance(row, dict):
+            raise ValueError("every row must be an object")
+        symbol = str(row.get("symbol") or "").upper().strip()
+        if not MWPL_SYMBOL.fullmatch(symbol) or symbol in seen:
+            raise ValueError(f"bad or repeated symbol {symbol[:32]!r}")
+        try:
+            mwpl, futeq = float(row["mwpl"]), float(row["futeq_oi"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"{symbol}: mwpl and futeq_oi must be numbers") from exc
+        if not (0 < mwpl < float("inf")) or not (0 <= futeq < float("inf")):
+            raise ValueError(f"{symbol}: mwpl must be > 0 and futeq_oi >= 0")
+        if not isinstance(row.get("no_fresh_positions"), bool):
+            raise ValueError(f"{symbol}: no_fresh_positions must be true or false")
+        seen.add(symbol)
+        out.append({"symbol": symbol, "mwpl": mwpl, "futeq_oi": futeq, "no_fresh_positions": row["no_fresh_positions"]})
+    return out
+
+
 def ist_today() -> date:
     """F-7: the ban list is an NSE trading-day list; "today" is the IST date, never the host's local date."""
     return datetime.now(IST).date()
@@ -313,6 +344,18 @@ class BanListStore:
             conn.executemany("INSERT INTO fno_mwpl_levels (symbol, as_of_date, mwpl, futeq_oi, no_fresh_positions, "
                              "source_url, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?)", values)
         return len(values)
+
+    def mwpl_summary(self) -> dict:
+        """T-2284: the newest stored MWPL trade date, its row count and provenance (System / live check read)."""
+        with self._connect() as conn:
+            self._schema(conn)
+            row = conn.execute("SELECT as_of_date, COUNT(*) AS rows, MAX(source_url) AS source_url, "
+                               "MAX(fetched_at) AS fetched_at FROM fno_mwpl_levels GROUP BY as_of_date "
+                               "ORDER BY as_of_date DESC LIMIT 1").fetchone()
+        if row is None:
+            return {"as_of": None, "rows": 0, "source_url": None, "fetched_at": None, "source": NEAR_BAN_SOURCE}
+        return {"as_of": row["as_of_date"], "rows": int(row["rows"]), "source_url": row["source_url"],
+                "fetched_at": row["fetched_at"], "source": NEAR_BAN_SOURCE}
 
     def mwpl_level(self, symbol: str, today: date, max_age_days: int = MWPL_MAX_AGE_DAYS) -> dict | None:
         """T-991: the newest stored MWPL row of *symbol* dated on or before *today* and at most *max_age_days*

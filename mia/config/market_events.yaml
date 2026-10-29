@@ -81,6 +81,23 @@ sources:
     # second store. Empty string = do not push. Env MARKET_EVENTS_BAN_PUSH_URL overrides.
     push_url: "http://127.0.0.1:8001/api/orchestrator/ban-list"
 
+  nse_combined_oi:
+    enabled: true
+    # T-2284 / T-991: NSE Clearing's "combined open interest across exchanges" file for one trade date: a zip holding
+    # combineoi_<DDMMYYYY>.csv (Date, ISIN, Scrip Name, NSE Symbol, MWPL, Open Interest, Future Equivalent Open
+    # Interest, Limit for Next Day). Fetched by `python -m market_events.combined_oi --session <date>` (batches.yaml job
+    # combined_oi), parsed by market_events.sources.parse_combined_oi and pushed to decisions next to the ban list
+    # (<sources.nse_fo_ban.push_url>/mwpl; env MARKET_EVENTS_BAN_PUSH_URL overrides that base). Not part of `download`.
+    # Source: https://nsearchives.nseindia.com/archives/nsccl/mwpl/combineoi_28102026.zip, "Combined OI across
+    # exchanges" (NSE Clearing), read 29 Oct 2026; SEBI/HO/MRD/TPD-1/P/CIR/2025/79 para 5.1.3 (clearing corporations
+    # disseminate Future Equivalent OI), https://www.sebi.gov.in/sebi_data/attachdocs/may-2025/1748521484014.pdf
+    # (retrieved 29 Oct 2026). Publication time, from the files' Last-Modified headers (one HEAD each, 29 Oct 2026):
+    # 23 Oct 18:40, 26 Oct 18:24, 27 Oct 18:58, 28 Oct 18:56 IST. UNCALIBRATED (4 sessions; NSE states no time).
+    url_template: "https://nsearchives.nseindia.com/archives/nsccl/mwpl/combineoi_{DDMMYYYY}.zip"
+    # ONE request per run with this timeout (polite, like the ban-list slots); a failure is retried by the scheduler's
+    # back-off (batches.yaml settings.retry_backoff_minutes), never back-to-back.
+    timeout_seconds: 12
+
   rbi_mpc:
     enabled: true
     # Reviewed data, not scraped: RBI publishes the schedule once a year as a press release.
