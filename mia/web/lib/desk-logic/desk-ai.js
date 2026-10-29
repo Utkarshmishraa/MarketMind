@@ -23,6 +23,10 @@
   // retry_after_s (bounded), at most PENDING_POLLS_MAX times per subject, then says the AI is still writing.
   const PENDING_RETRY_MS = [1000, 30000];
   const PENDING_POLLS_MAX = 36;
+  // T-1790: the server keys its cache by the idea's evidence fingerprint, so a card that changed is explained again. A
+  // row opened again after REFRESH_MS asks once more QUIETLY: the answer on screen stays until a new one arrives (an
+  // unchanged card is the server's cached answer at once; a changed one is 'pending', then the new text).
+  const REFRESH_MS = 60000;
   const PRIME_MS = 30000;               // rows that arrive in the first 30 s after load are not 'new'
   const TIMEOUT_MS = 180000;             // exceeds the server's 150 s AIAD wait + 15 s transport timeout
   // Same second guard as the server (desk_ai_router.py): approve / sizing / execution wording is never shown.
@@ -126,6 +130,13 @@
     function request(subject, opts = {}) {
       if (!subject || !subject.key) return false;
       const have = results.get(subject.key);
+      if (opts.refresh && have && have.status === 'ok' && !have.refreshing && now() - (have.at || 0) >= REFRESH_MS
+          && !queue.some(s => s.key === subject.key)) {
+        queue.unshift({...subject, quiet: true, polls: 0, notBefore: 0});
+        results.set(subject.key, {...have, refreshing: true});
+        pump();
+        return true;
+      }
       if (have && (have.status === 'ok' || have.status === 'withheld' || have.status === 'loading')) return false;   // once per subject
       if (queue.some(s => s.key === subject.key)) {
         if (opts.front) { const i = queue.findIndex(s => s.key === subject.key); queue.unshift(queue.splice(i, 1)[0]); pump(); }
@@ -147,7 +158,8 @@
       if (at < 0) { schedule(Math.min(...queue.map(s => s.notBefore)) - now()); return; }
       const subject = queue.splice(at, 1)[0];
       busy = true;
-      results.set(subject.key, {status: 'loading'});
+      const shown = subject.quiet ? results.get(subject.key) : null;   // a quiet refresh keeps the answer on screen
+      if (!shown) results.set(subject.key, {status: 'loading'});
       changed();
       const q = subject.idea_id ? `idea_id=${encodeURIComponent(subject.idea_id)}` : `decision_id=${encodeURIComponent(subject.decision_id)}`;
       let out;
@@ -158,6 +170,12 @@
         out = {status: 'unavailable', reason: (e && e.message) || 'request failed'};
       }
       busy = false;
+      if (shown && (out.status === 'unavailable' || (out.status === 'pending' && (subject.polls || 0) + 1 >= PENDING_POLLS_MAX))) {
+        results.set(subject.key, {...shown, refreshing: false});   // the refresh failed: the old answer stays, no pause
+        changed();
+        if (queue.length) pump();
+        return;
+      }
       if (out.status === 'pending') {
         subject.polls = (subject.polls || 0) + 1;
         if (subject.polls >= PENDING_POLLS_MAX) {
@@ -165,7 +183,7 @@
         } else {
           subject.notBefore = now() + out.retryMs;
           queue.push(subject);                      // the other rows are asked meanwhile
-          results.set(subject.key, {status: 'loading', pending: true});
+          results.set(subject.key, shown || {status: 'loading', pending: true});
           schedule(out.retryMs);
         }
         changed();
@@ -197,7 +215,7 @@
         if (!priming && isAlertRow(row)) request(subjectOf(row));
       }
     }
-    function opened(row) { const s = subjectOf(row); if (s) request(s, {front: true}); return s; }
+    function opened(row) { const s = subjectOf(row); if (s) request(s, {front: true, refresh: true}); return s; }
 
     async function ask(question, subject, focus) {
       const q = String(question || '').trim();
@@ -233,5 +251,5 @@
     } finally { if (t) clearTimeout(t); }
   }
 
-  return {createCore, subjectOf, rowExplain, isAlertRow, guardHit, answerFailedCheck, aiFetchJson, librarySources, withSources, API, WITHHELD_VALIDATION};
+  return {REFRESH_MS, createCore, subjectOf, rowExplain, isAlertRow, guardHit, answerFailedCheck, aiFetchJson, librarySources, withSources, API, WITHHELD_VALIDATION};
 });

@@ -49,7 +49,7 @@ def test_the_desk_explain_answer_carries_the_plain_off_state():
         raise aiad_text.AiadUnavailable(ai_state.AI_OFF_TEXT)
 
     app = FastAPI()
-    app.include_router(desk_ai_router.build_router(Repo(), Store(), None, answer_fn=stopped))
+    app.include_router(desk_ai_router.build_router(Repo(), Store(), None, answer_fn=stopped, inline_wait_s=2.0))
     body = TestClient(app).get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"}).json()
     assert body == {"available": False, "reason": "AI is off: start it on System", "label": desk_ai_router.LABEL,
                     "ai_off": True}

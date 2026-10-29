@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -59,7 +60,7 @@ def client(answer_text="Why it fired: SIMULATED breakout at 100.", fail=None, ca
 
     app = FastAPI()
     app.include_router(desk_ai_router.build_router(Repo(), Store(), None, answer_fn=answer_fn, explain_fn=explain_fn,
-                                                   personal_fn=personal_fn))
+                                                   personal_fn=personal_fn, inline_wait_s=2.0))
     return TestClient(app), calls
 
 
@@ -161,6 +162,16 @@ def _endpoint(router, suffix):
     return next(r.endpoint for r in router.routes if r.path.endswith(suffix))
 
 
+async def _until_answered(explain, **subject):
+    """Polls the route the way the desk does, yielding the loop between polls (no wall-clock sleep), bounded."""
+    for _ in range(200):
+        body = await explain(decision_id=None, mode="live", **subject)
+        if not body.get("pending"):
+            return body
+        await asyncio.sleep(0)
+    raise AssertionError("still pending")
+
+
 def test_an_explain_not_cached_answers_pending_at_once_and_the_answer_follows():
     """Old code: the request waited for the model (live p95 17 s) or said 'busy' to a second subject."""
     gate, calls = asyncio.Event(), []
@@ -175,14 +186,86 @@ def test_an_explain_not_cached_answers_pending_at_once_and_the_answer_follows():
         first = await explain(idea_id="i-1", decision_id=None, mode="live")   # the model is still blocked
         again = await explain(idea_id="i-1", decision_id=None, mode="live")
         gate.set()
-        done = await explain(idea_id="i-1", decision_id=None, mode="live")
+        done = await _until_answered(explain, idea_id="i-1")
         cached = await explain(idea_id="i-1", decision_id=None, mode="live")
         return first, again, done, cached
 
     first, again, done, cached = asyncio.run(run())
     assert first["pending"] is True and first["available"] is False and first["retry_after_s"] > 0
     assert again["pending"] is True and calls == ["i-1"]    # one generation per subject, never a duplicate
-    assert done["available"] is True and cached["cached"] is True and calls == ["i-1"]
+    assert done["available"] is True and done["provider"] == "x" and cached["cached"] is True and calls == ["i-1"]
+
+
+def test_a_miss_answers_pending_without_waiting_even_for_a_fast_model():
+    """Live 26 Oct: 460-696 ms in session: a miss waited up to 300 ms inline for the model. Now the first read of an
+    uncached card is 'pending' in the same loop turn, and exactly one model call follows in the background."""
+    calls = []
+
+    async def instant(question, evidence, purpose):
+        calls.append(purpose)
+        return {"answer": "Why it fired: SIMULATED breakout at 100.", "provider": {"label": "qwen via AIAD (local model)"}}
+
+    async def run():
+        explain = _endpoint(desk_ai_router.build_router(Repo(), Store(), answer_fn=instant, clock=lambda: 1000.0), "/explain")
+        first = await explain(idea_id="i-1", decision_id=None, mode="live")
+        model_calls_at_answer = len(calls)
+        done = await _until_answered(explain, idea_id="i-1")
+        return first, model_calls_at_answer, done
+
+    first, at_answer, done = asyncio.run(run())
+    assert first["pending"] is True and at_answer == 0       # answered before the model was even asked
+    assert done["available"] is True and done["provider"] == "qwen via AIAD (local model)" and calls == ["desk_explain"]
+
+
+def test_a_changed_card_explains_again_but_a_quote_tick_or_plain_event_does_not():
+    """The cache key is the idea's evidence fingerprint (what the card shows). Old key: the status only, so a trailed
+    stop or an entry kept the old explanation (it described a stop / entry state the card no longer showed)."""
+    current = {**IDEA, "events": [{"type": "WATCHLIST", "at": "2026-10-09T03:55:00+00:00"}]}
+    calls = []
+
+    class Live(Store):
+        def idea(self, idea_id, events="full"):
+            return {**current, "events": list(current["events"])} if idea_id == "i-1" else None
+
+    async def answer_fn(question, evidence, purpose):
+        calls.append(evidence["idea"]["current_stop"])
+        return {"answer": f"Why it fired: SIMULATED. Stop {evidence['idea']['current_stop']}.", "provider": {"label": "x"}}
+
+    async def run():
+        explain = _endpoint(desk_ai_router.build_router(Repo(), Live(), answer_fn=answer_fn, clock=lambda: 50.0), "/explain")
+        out = [await _until_answered(explain, idea_id="i-1")]
+        current["events"] = current["events"] + [{"type": "NEAR_ENTRY", "at": "2026-10-09T04:01:00+00:00"}]
+        out.append(await explain(idea_id="i-1", decision_id=None, mode="live"))    # nothing on the card changed
+        current["stop"] = 90                                                        # the stop trailed
+        out.append(await explain(idea_id="i-1", decision_id=None, mode="live"))
+        out.append(await _until_answered(explain, idea_id="i-1"))
+        current["events"] = current["events"] + [{"type": "ACTIVATED", "at": "2026-10-09T04:10:00+00:00"}]   # entered
+        out.append(await _until_answered(explain, idea_id="i-1"))
+        return out
+
+    first, same, changed, regenerated, entered = asyncio.run(run())
+    assert same["cached"] is True and calls[:1] == [80]
+    assert changed["pending"] is True                       # a changed card never shows the old card's explanation
+    assert regenerated["available"] and "Stop 90" in regenerated["text"]
+    assert entered["available"] and calls == [80, 90, 90]   # one model call per card state, the entry a new one
+
+
+def test_a_cached_answer_is_checked_by_the_wording_guard_on_every_read(monkeypatch):
+    """T-2227 style: the one guard runs on every read, so a guard rule added after an answer was cached still
+    withholds it (old code served the cached text unchecked)."""
+    async def answer_fn(question, evidence, purpose):
+        return {"answer": "Why it fired: SIMULATED breakout; traders might buy above 100.", "provider": {"label": "x"}}
+
+    async def run():
+        explain = _endpoint(desk_ai_router.build_router(Repo(), Store(), answer_fn=answer_fn), "/explain")
+        before = await _until_answered(explain, idea_id="i-1")
+        monkeypatch.setattr(desk_ai_router, "_GUARD", desk_ai_router._GUARD + [
+            ("trade instruction", re.compile(r"\bmight buy\b", re.IGNORECASE))])
+        return before, await explain(idea_id="i-1", decision_id=None, mode="live")
+
+    before, after = asyncio.run(run())
+    assert before["available"] is True
+    assert after["available"] is False and after["withheld"] is True and "text" not in after and after["cached"] is True
 
 
 class BusStore(Store):
@@ -212,7 +295,7 @@ def _pregen_case(monkeypatch, *, ai_fails=False, session=True):
         return {"answer": "Why it fired: SIMULATED breakout at 100.", "provider": {"label": "x"}}
 
     async def run():
-        explain = _endpoint(desk_ai_router.build_router(Repo(), store, answer_fn=answer_fn), "/explain")
+        explain = _endpoint(desk_ai_router.build_router(Repo(), store, answer_fn=answer_fn, inline_wait_s=2.0), "/explain")
         await explain(idea_id="i-1", decision_id=None, mode="live")    # the desk's own ask: the AI is up (or not)
         store.listeners[0]({"type": "new_idea", "ids": ["i-2"]})       # the idea store's change hint
         if ai_fails or not session:
@@ -258,7 +341,7 @@ def test_a_failed_tracker_read_is_stated_not_hidden():
         return {"answer": "The Trade Tracker could not be read.", "provider": {"label": "x"}}
 
     app = FastAPI()
-    app.include_router(desk_ai_router.build_router(Repo(), Store(), None, answer_fn=answer_fn, personal_fn=broken))
+    app.include_router(desk_ai_router.build_router(Repo(), Store(), None, answer_fn=answer_fn, personal_fn=broken, inline_wait_s=2.0))
     assert TestClient(app).post("/api/orchestrator/desk/ai/ask", json={"question": "Any trades?"}).json()["available"]
     assert calls[0]["personal_trades"] == {"available": False, "reason": "Trade Tracker read failed (RuntimeError)"}
 
@@ -299,7 +382,7 @@ def _fixture_app(answer_text="Session: three ideas.", personal=None):
         return personal or {"available": True}
 
     app = FastAPI()
-    app.include_router(desk_ai_router.build_router(Repo(), store, None, answer_fn=answer_fn, personal_fn=personal_fn))
+    app.include_router(desk_ai_router.build_router(Repo(), store, None, answer_fn=answer_fn, personal_fn=personal_fn, inline_wait_s=2.0))
     return TestClient(app), calls, store
 
 
@@ -413,7 +496,7 @@ def test_idea_explain_reads_personal_trades_and_the_quote_side_by_side(monkeypat
         return {"answer": "Why it fired: SIMULATED breakout at 100.", "provider": {"label": "qwen"}}
 
     app = FastAPI()
-    app.include_router(desk_ai_router.build_router(Repo(), Store(), None, answer_fn=answer_fn, personal_fn=personal_fn))
+    app.include_router(desk_ai_router.build_router(Repo(), Store(), None, answer_fn=answer_fn, personal_fn=personal_fn, inline_wait_s=2.0))
     body = TestClient(app).get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"}).json()
     assert body["available"], body
     # run one after the other, the first read times out waiting for the second and is reported as failed
