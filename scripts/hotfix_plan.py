@@ -552,7 +552,8 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
             web_changed.append(f)
             continue
         if f.startswith("mia/tests/") and f.endswith(".js"):
-            node.add(f)
+            if f in node_tests:   # a node test the change deleted is not run (29 Oct gate)
+                node.add(f)
             continue
         if f.startswith(PS_TESTS) and name.startswith("Test-") and f.endswith(".ps1"):
             ps.add(f)
