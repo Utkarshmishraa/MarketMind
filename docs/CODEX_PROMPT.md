@@ -40,7 +40,18 @@ and your ticket: `python scripts/tasks.py list --owner Codex`, then `python scri
 ## How to work
 1. `git status` must be clean; work in your own worktree on a temporary branch made from the latest `develop`.
 2. `python scripts/tasks.py update T-xxxx --status "IN PROGRESS"`.
-3. Make the change. Run only the targeted tests from `docs/COMMANDS.md` (never the full gate, never precheck all).
+3. Make the change. Run only the targeted tests from `docs/COMMANDS.md` (never the full gate, never precheck all) —
+   but "targeted" means EVERY test that reaches the files you changed, not only your ticket's new test (owner 29 Oct:
+   4 of 9 Codex fixes broke other tests that read the same files). Before you commit:
+   - for each changed file, find its tests: `rg -l "<file name without extension>" mia/tests mia/web/tests tests mia/*/tests`
+     and run all of them (node, Vitest, pytest) on your archive copy;
+   - if you delete or rename a name (function, constant, export), `rg -w <name>` across the repo and fix every caller;
+   - shared rules have their own tests that always apply: times and dates only through the shared IST formatter
+     (`mia/tests/test_t960_ist_format.js`), session times only through `mia/market_schedule.py` (`test_t492*`), on-screen
+     words checked by `t1762*` / `t1601*` style tests — if your change alters text a test checks, update that test in the
+     same commit and say why in the ticket;
+   - a check that removes a "fallback" must prove the fallback is no longer the only source of what it showed.
+   Report the exact test files you ran and their counts in the ticket note.
    In WSL, never run git, precheck or the gate inside a Windows worktree (Known problem 19): test on a copy made with
    `git -c core.eol=lf archive HEAD`. Stop every process you start and delete your copies.
 4. Run the guard set before you hand back:
