@@ -16,6 +16,7 @@ import sys
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from statistics import median
 
 from replay_lab.backtest import data_root, load_config
 from replay_lab.backtest.regime_report import cell, intraday_regime, read_jsonl, scored
@@ -28,7 +29,10 @@ FAMILIES = (("STAGED_BREAKOUT", "CE"), ("STAGED_BREAKDOWN", "PE"), ("INTRADAY_BR
 LAYERS = ("MODELLED|5minute", "MODELLED|minute")
 DECIDING = "MODELLED|5minute"
 COST_CAP_PCT = 10.0
-TIME_STOP = time(15, 15)          # INDEX.close / last_exit_ist in every schedule era so far
+# Session-relative anchors (market_schedule owns the session; CM_CAS opens 09:15 IST in every era so far):
+AFTER_15M, AFTER_30M = "CM_CAS.open+15m", "CM_CAS.open+30m"          # 09:30 / 09:45 IST
+CUT_1400 = "CM_CAS.open+285m"                                         # 14:00 IST, the late_cutoff anchor
+TIME_STOP = "CM_CAS.open+360m"                                        # 15:15 IST (pre-registered time stop)
 IST_OFFSET = "+05:30"
 
 
@@ -38,6 +42,11 @@ def at(row: dict) -> datetime:
 
 def clock(row: dict) -> time:
     return at(row).time()
+
+
+def anchor(row: dict, value: str) -> time:
+    import market_schedule
+    return market_schedule.resolve_time(value, date.fromisoformat(row["session"]))
 
 
 # ── H4: the live cost-share formula ──────────────────────────────────────────────────────────────────────────────
@@ -109,7 +118,7 @@ def resimulate(rows: list[dict], root: Path, config: dict, costs: dict) -> dict[
             entry, stop, t1, lot, entry_at = float(r["entry"]), float(r["stop"]), float(r["t1"]), int(r["lot_size"]), at(r)
             rules = {"ambiguous_bar_rule": "stop_first", "bar_interval_minutes": 5, "symbol": r["contract"]}
             base = label_option_trade(entry, stop, [t1], lot, bars, entry_at, costs, rules)
-            cut = datetime.combine(session, TIME_STOP, entry_at.tzinfo) - timedelta(minutes=5) + timedelta(seconds=1)
+            cut = datetime.combine(session, anchor(r, TIME_STOP), entry_at.tzinfo) - timedelta(minutes=5) + timedelta(seconds=1)
             timed = label_option_trade(entry, stop, [t1], lot, bars, entry_at, costs, {**rules, "until": cut})
             rec = {"B": base.get("net_rupees"), "B_slip": (base.get("costs") or {}).get("slippage")}
             if timed.get("net_rupees") is not None and entry_at < cut:
@@ -203,10 +212,10 @@ def main(argv: list[str] | None = None) -> int:
     filters = {
         "B": lambda r: True,
         "H1": lambda r: r.get("regime") != "RANGE",
-        "H2a": lambda r: clock(r) >= time(9, 30),
-        "H2b": lambda r: clock(r) >= time(9, 45),
-        "H2c": lambda r: clock(r) < time(14, 0),
-        "H2d": lambda r: time(9, 45) <= clock(r) < time(14, 0),
+        "H2a": lambda r: clock(r) >= anchor(r, AFTER_15M),
+        "H2b": lambda r: clock(r) >= anchor(r, AFTER_30M),
+        "H2c": lambda r: clock(r) < anchor(r, CUT_1400),
+        "H2d": lambda r: anchor(r, AFTER_30M) <= clock(r) < anchor(r, CUT_1400),
         "H4": lambda r: share[id(r)] is not None and share[id(r)] <= COST_CAP_PCT,
     }
     if intraday:
@@ -301,10 +310,10 @@ def main(argv: list[str] | None = None) -> int:
         for r in rows:
             hours[at(r).hour].append(float(r["net_rupees"]) / float(r["risk_rupees"]))
         diag[f"{family}|{side}"] = {
-            "n": n, "median_reward_risk": rr[n // 2], "gross_r": round(gross_r, 4), "cost_r": round(cost_r, 4),
+            "n": n, "median_reward_risk": median(rr), "gross_r": round(gross_r, 4), "cost_r": round(cost_r, 4),
             "net_r": round(gross_r - cost_r, 4), "outcomes": dict(by_outcome),
             "resolved_next_session_share": round(overnight / n, 4),
-            "median_cost_share_pct": round(shares[len(shares) // 2], 1) if shares else None,
+            "median_cost_share_pct": round(median(shares), 1) if shares else None,
             "net_r_by_entry_hour": {h: [len(v), round(sum(v) / len(v), 4)] for h, v in sorted(hours.items())}}
     results["diagnostics"] = diag
     args.out.mkdir(parents=True, exist_ok=True)

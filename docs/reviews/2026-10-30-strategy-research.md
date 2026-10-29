@@ -91,7 +91,9 @@ run:
 
 ## 2. Method as run
 
-* Code: `mia/replay_lab/tools/strategy_research_study.py` (this branch), run once on the full cache in a throwaway
+* Code: `mia/replay_lab/tools/strategy_research_study.py` (this branch; after the run its 09:30 / 09:45 / 14:00 /
+  15:15 literals were replaced by `market_schedule` anchors CM_CAS.open+15m/+30m/+285m/+360m, checked to resolve to
+  exactly those times in all 2,475 cached sessions, so the results are unchanged), run once on the full cache in a throwaway
   `marketmind/jobs:prod` container (`--network none`, branch code and the `marketmind-prod-replay-data` volume both
   mounted read-only, `nice -n 19`, 8 GB cap; host memory stayed at 66-75 %). Output JSON kept outside the repo.
 * Population: 117,486 scored trades in the cache; this study uses the four families on MODELLED|5minute (84,184
