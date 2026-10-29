@@ -5,7 +5,7 @@
 import {DASH, displayNameOf, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum} from '@/lib/personal-trades';
 import {plainText} from './plain-basis';
 import stopForce from '@/lib/stop-in-force.js';   // T-2050: the one stop of an open leg
-import {entryStopOf, fmtTradeR, isOption, istHM, levelMeasure, stopSourceWord, underlyingLine, UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE} from './model';
+import {entryStopOf, fmtTradeR, isOption, istHM, stopSourceWord, underlyingLine, UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE} from './model';
 import {isIndexSymbol} from '@/components/chart/quick-contract';   // T-1697: the light module, not the Charts model
 
 const n = v => (isNum(v) ? Number(v) : null);
@@ -132,8 +132,9 @@ export function priceLadder(p = {}, {open} = {}) {
   const qty = n(p.quantity) == null ? null : Math.abs(n(p.quantity));
   const sign = sideOf(p) === 'SELL' ? -1 : 1;
   const fromEntry = v => (entry == null || qty == null || !isNum(v) ? null : sign * (Number(v) - entry) * qty);
-  // T-1529: levelMeasure is the shared points / rupees-per-lot calculation used by position views.
+  // T-1472 (owner 23 Oct): each level also in rupees per lot (one lot = the exchange lot size, from the payload)
   const lot = n(p.lot_size) != null && n(p.lot_size) > 0 ? n(p.lot_size) : null;
+  const perLot = v => (entry == null || lot == null || !isNum(v) ? null : sign * (Number(v) - entry) * lot);
   const entryStop = entryStopOf(open ? p : {...p, exit_at: p.exit_at ?? null});
   const lv = (open ? p.levels : p.levels_at_entry) || null;
   const lvOk = Boolean(lv) && (lv.status == null || lv.status === 'AVAILABLE');
@@ -156,7 +157,7 @@ export function priceLadder(p = {}, {open} = {}) {
   rungs.sort((a, b) => b.price - a.price);
   const priced = rungs.map(r => {
     const rupees = r.kind === 'entry' ? null : fromEntry(r.price);
-    const lotRs = r.kind === 'entry' ? null : levelMeasure(r.price, {...p, anchor_entry: entry, lot_size: lot}).perLot;
+    const lotRs = r.kind === 'entry' ? null : perLot(r.price);
     return {...r, value: fmtPrice(r.price), rupees: rupees == null ? null : fmtRupees(rupees), perLot: lotRs == null ? null : fmtRupees(lotRs), rupeesN: rupees, perLotN: lotRs, tone: tone(rupees)};
   });
   // the slots the rule did not fill sit beyond the targets it did (above them for a buy, below them for a sell, where
