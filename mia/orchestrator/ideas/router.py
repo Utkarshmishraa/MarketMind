@@ -1382,10 +1382,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         """T-400.6-8: stop against volatility, option time facts and related positions (information only).
         T-566: one card's facts are reused for FACTS_CACHE_SECONDS while its sizing and your open legs are unchanged
         (the signal-engine read waits up to 3 s per card)."""
-        from orchestrator import option_guide
+        from market_contracts import option_facts
         from orchestrator.ideas import card_risk
         try:
-            og_cache["cfg"] = og_cache["cfg"] or option_guide.load_config()
+            og_cache["cfg"] = og_cache["cfg"] or option_facts.load_config()
             body, why = await personal_positions_today()
             open_items = None if body is None else [p for p in body.get("items") or []
                                                      if isinstance(p, dict) and p.get("status") == "OPEN"]

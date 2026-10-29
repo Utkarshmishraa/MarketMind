@@ -6,7 +6,7 @@ import asyncio
 import pytest
 
 from orchestrator import risk_budget as rb
-from market_contracts import daily_budget
+from market_contracts import daily_budget, risk_config
 
 CFG = {"max_capital_per_trade_pct": 100, "risk_pct": 1.0, "daily_limit_r": 3, "confirmed_by_user": False,
        "allowance": {"include_costs": False, "include_slippage": False},
@@ -123,7 +123,7 @@ def _router_client(monkeypatch, margins):
     capital_snapshot.reset_memory()
     # G6 #7: the router reads at the wall clock; these tests check the router, not the trading-day rule
     monkeypatch.setattr(capital_snapshot, "day_answer", lambda day: True)
-    monkeypatch.setattr(rb, "load_config", lambda path=None: {**CFG, "equity": {"source_url": "http://127.0.0.1:9/x",
+    monkeypatch.setattr(risk_config, "load_config", lambda path=None: {**CFG, "equity": {"source_url": "http://127.0.0.1:9/x",
                                                                                "collateral_in_opening_balance": "EXCLUDED"}})
 
     async def fake(cfg):

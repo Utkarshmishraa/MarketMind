@@ -10,6 +10,7 @@ from datetime import date, datetime
 import pytest
 
 from orchestrator import option_guide as og
+from market_contracts import option_facts
 from orchestrator.ideas import cash_short
 from orchestrator.tests.test_option_guide import cfg
 
@@ -17,7 +18,7 @@ MUHURAT, MON = date(2026, 11, 8), date(2026, 11, 9)
 
 
 def facts(day: date, hh: int, mm: int) -> dict:
-    return og.time_facts(expiry=date(2026, 11, 17), now=datetime(day.year, day.month, day.day, hh, mm, tzinfo=og.IST),
+    return option_facts.time_facts(expiry=date(2026, 11, 17), now=datetime(day.year, day.month, day.day, hh, mm, tzinfo=og.IST),
                          cfg=cfg(), product="MIS", strike=25000, side="CE", spot=25000, iv_pct=12, lot=65, one_r=3000)
 
 

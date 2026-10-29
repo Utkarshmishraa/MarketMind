@@ -13,7 +13,8 @@ from pathlib import Path
 import pytest
 
 import option_charges
-from orchestrator import option_guide, paper_ledger, risk_budget, session_outcomes
+from orchestrator import paper_ledger, risk_budget, session_outcomes
+from market_contracts import option_facts
 from market_contracts import daily_budget
 from replay_lab.outcomes import costs_for, load_costs
 from trade_tracker import fills_basis
@@ -51,7 +52,7 @@ def test_parity_table_nse_vs_bse(exchange, symbol, pct):
     want = _expected(entry * qty, exit_ * qty, 2, pct)
     assert option_charges.round_trip(entry, exit_, qty, COSTS, exchange, symbol) == want
     assert risk_budget.round_trip_costs(entry, exit_, qty, COSTS, exchange, symbol) == want
-    assert option_guide.round_trip_costs(entry, exit_, qty, COSTS, exchange, symbol) == want
+    assert option_facts.round_trip_costs(entry, exit_, qty, COSTS, exchange, symbol) == want
     assert costs_for(entry, exit_, qty, 1, COSTS, exchange=exchange, symbol=symbol)["statutory_and_broker"] == want
     leg = fills_basis.charges("OPTION", "NRML", entry * qty, exit_ * qty, [entry * qty, exit_ * qty], COSTS,
                               exchange=exchange or ("BFO" if symbol.startswith(("SENSEX", "BANKEX")) else "NFO"),
@@ -73,7 +74,7 @@ def test_a_sensex_trade_is_charged_the_same_everywhere():
     (before T-955 the paper ledger and session outcomes used the NSE fee)."""
     entry, exit_, lot = 180.0, 240.0, 20
     planning = risk_budget.round_trip_costs(entry, exit_, lot, COSTS, symbol=SENSEX)
-    assert planning == option_guide.round_trip_costs(entry, exit_, lot, COSTS, symbol=SENSEX)
+    assert planning == option_facts.round_trip_costs(entry, exit_, lot, COSTS, symbol=SENSEX)
     labelled = costs_for(entry, exit_, lot, 1, COSTS, symbol=SENSEX)
     assert labelled["statutory_and_broker"] == planning and labelled["venue"] == "BSE"
     money = session_outcomes._rupees("OPTION", entry, exit_, "BUY", lot, COSTS, SENSEX)
@@ -95,7 +96,7 @@ def test_a_missing_rate_is_unavailable_never_zero(block, key):
     del broken[block][key]
     assert option_charges.round_trip(200.0, 100.0, 20, broken, "NFO", NIFTY) is None
     assert risk_budget.round_trip_costs(200.0, 100.0, 20, broken, "NFO", NIFTY) is None
-    assert option_guide.round_trip_costs(200.0, 100.0, 20, broken, "NFO", NIFTY) is None
+    assert option_facts.round_trip_costs(200.0, 100.0, 20, broken, "NFO", NIFTY) is None
     side = "SELL" if block == "stt" else "BUY"                 # a side needs only its own statutory rate
     assert daily_budget.side_charges(200.0, 20, broken, side, "NFO", NIFTY) is None
     out = costs_for(200.0, 100.0, 20, 1, broken, symbol=NIFTY)
