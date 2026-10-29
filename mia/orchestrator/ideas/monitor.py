@@ -1394,6 +1394,25 @@ async def _exit_values(state: dict, quotes, now: datetime, watch: bool = False) 
             title=item.get("title"), category=item.get("category")))
 
 
+async def _held_quotes(held: list[dict], now: datetime) -> None:
+    """T-1972 (RECURRING, T-1437): the held lane's option cards get the display premium (item["quote_display"]: LIVE /
+    STALE with bid, ask and age, UNAVAILABLE with the reason, MARKET_CLOSED with the last premium) through the SAME
+    function the watch-only watch / notice cards use (liquidity.attach_display_quotes: one no-wait read, display only,
+    never a gate field). Root cause: build_monitor annotated state["pending"] only and _monitor_finish read the held rows
+    from the store afterwards, so no held card ever reached a quote read; the T-1437 fix (34c3075b) widened the
+    display-quote rule to HELD_BACKTEST but the monitor never passed it a held row. Timed as build.held_quotes."""
+    if not held:
+        return
+    from orchestrator.ideas import liquidity
+    t = stage_timing.clock()
+    try:
+        await liquidity.attach_display_quotes(held, {HELD_BACKTEST}, now)
+    except Exception:  # noqa: BLE001 - display only; attach_display_quotes never raises
+        _log.warning("held_display_quotes_failed", exc_info=True)
+    finally:
+        stage_timing.lap("build.held_quotes", t)
+
+
 def record_shown_cards(store, state: dict, cfg: dict, now: datetime) -> int:
     """T-1345: the alert journal (idea_alert_snapshots, ideas/journal.record_first_shown) for every entry card of the
     queue: the first worker pass that sees a pending entry card (within early_exit.yaml worker_interval_seconds of MIA
@@ -1512,12 +1531,14 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
     if writes and getattr(store, "mode", "LIVE") == "LIVE":   # T-1345: the worker pass only, never a GET (T-442)
         await asyncio.to_thread(stage_timing.timed, "build.alert_snapshots", record_shown_cards, store, state, cfg, now)
     state["writes"] = writes   # T-2111: only the worker pass reports a TAKE transition to the alert service
+    from orchestrator.ideas import liquidity
     if writes:
         await annotate(state["pending"])
+        await _held_quotes(state["held"], now)
     else:   # T-1501 / T-1148: a Desk build's card quotes come from the stream and the cache, never a REST wait
-        from orchestrator.ideas import liquidity
         with liquidity.build_read():
             await annotate(state["pending"])
+            await _held_quotes(state["held"], now)
     return await asyncio.to_thread(stage_timing.timed, "build.finish", _monitor_finish, store, cfg, now, rows, loaded_at,
                                    segment, tracker_reason, state)
 
@@ -1797,8 +1818,21 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
         due = {event_id for event_id, _ in stage_timing.timed("build.read.lapses", project_lapses, store, pending,
                                                                now, rows, cfg)}
         pending = [i for i in pending if i["event_id"] not in due]
-    return {"active": active, "closed_today": closed_today, "waiting": waiting, "pending": pending,
+    held = stage_timing.timed("build.read.held", _held_rows, store, cfg, now)
+    return {"active": active, "closed_today": closed_today, "waiting": waiting, "pending": pending, "held": held,
             "lapsed_links": lapsed_links}
+
+
+def _held_rows(store, cfg: dict, now: datetime) -> list[dict]:
+    """Today's HELD_BACKTEST entry rows (queue.held), newest first. T-1972: read here, BEFORE the cards are annotated,
+    so the held lane gets the same display quote as the other watch-only cards (build_monitor). T-1703 / T-1736: the
+    read starts at today's IST midnight (held_floor), never the whole history; today's rows are picked by IST date."""
+    today = now.astimezone(IST).date()
+    newest = lambda i: (_event_time(i).timestamp() if _event_time(i) else 0.0, i["event_id"])  # noqa: E731
+    return sorted((i for i in store.inbox.select(statuses=[HELD_BACKTEST], categories=cfg["queue_categories"],
+                                                 limit=100000, not_before=held_floor(today))
+                   if (_event_time(i) or now).astimezone(IST).date() == today and queue_kind(i, cfg) == "entry"),
+                  key=newest, reverse=True)
 
 
 def held_floor(day: date) -> str:
@@ -1865,17 +1899,7 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     items = sorted((i for i in pending if in_items(i)), key=newest, reverse=True)
     stage_timing.lap("build.finish.queue", t)
     t = stage_timing.clock()
-    # T-1703: held cards never lapse, so every build decoded every held row ever stored (639 on 24 Oct, growing each
-    # session) to keep today's. T-1736: the read starts at today's IST midnight (held_floor), not at the whole day
-    # before it: every build still decoded the previous session's held rows only to drop them (live copy, Sat 24 Oct:
-    # build.finish.held 20-25 ms of a 35-40 ms warm build, 69-83 ms cold). Today's rows are still picked exactly by
-    # the IST-date test below.
-    held = sorted((i for i in store.inbox.select(statuses=[HELD_BACKTEST], categories=cfg["queue_categories"], limit=100000,
-                                                  not_before=held_floor(today))
-                   if (_event_time(i) or now).astimezone(IST).date() == today and queue_kind(i, cfg) == "entry"),
-                  key=newest, reverse=True)
-    stage_timing.lap("build.finish.held", t)
-    t = stage_timing.clock()
+    held = state.get("held") or []   # T-1972: read (and quoted) before this finish step (_monitor_read, build_monitor)
     watch.sort(key=newest, reverse=True)
     notices.sort(key=newest, reverse=True)
     # T-1356: one card per idea id across every lane, on its latest stage; its other events are the card's history

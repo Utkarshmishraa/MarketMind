@@ -202,7 +202,7 @@ def test_build_read_and_finish_record_their_sub_stages(tmp_path):
         return stages
     stages = asyncio.run(build())
     for name in ("build.read.links", "build.read.ideas", "build.read.waiting", "build.read.pending",
-                 "build.read.lapses", "build.finish.contracts", "build.finish.queue", "build.finish.held",
+                 "build.read.lapses", "build.read.held", "build.finish.contracts", "build.finish.queue",
                  "build.finish.feed_rows", "build.finish.service_feed", "build.finish.alert_stats",
                  "build.finish.silenced", "build.finish.version", "build.finish.feed_reads"):
         assert name in stages, (name, sorted(stages))
