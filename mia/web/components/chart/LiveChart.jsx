@@ -12,6 +12,7 @@ import { istDateTimeLong, istTickFormatter } from '@/lib/ist-format';
 import { useAgeNow } from '@/components/ui/use-now';
 import { chartInteractionOptions, wireChartInteraction, wireTouchPan, stepCrosshairIndex } from '@/lib/chart-interaction';
 import {createLineSeriesAdder} from '@/lib/chart-line-series';
+import {loadChartLibrary} from '@/lib/chart-library';   // T-2103: only the library parts MIA draws with
 import {loadMergedPreference} from '@/lib/load-merged-preference';
 import {
   CHART_DEFAULT, LEVEL_GROUPS_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, rangeForTimeframe, timeframeForRange, seriesPoints,
@@ -217,7 +218,7 @@ export default function LiveChart({ config }) {
     let disposed = false, cleanup = null;
     (async () => {
       let mod;
-      try { mod = await import('lightweight-charts'); } catch { setError('Chart renderer (lightweight-charts) not available'); return; }
+      try { mod = await loadChartLibrary(); } catch { setError('Chart renderer (lightweight-charts) not available'); return; }
       const el = containerRef.current;
       if (disposed || !el) return;
       const { createChart, CandlestickSeries, HistogramSeries, LineSeries, createSeriesMarkers } = mod;

@@ -4,6 +4,7 @@ import s from './MarketInsight.module.css';
 import { istTickFormatter } from '@/lib/ist-format';
 import { candleColors, chartPalette } from '@/lib/chart-palette';
 import { PRICE_AXIS_PX, RIGHT_OFFSET } from '@/components/chart/time-sync';
+import { loadChartLibrary } from '@/lib/chart-library';   // T-2103: the one loader (only the parts MIA draws with)
 
 // Candlestick chart for the index and option chart tabs (the original used TradingView Lightweight Charts too). The
 // library is loaded in the browser only. One chart per contract key; the data is replaced on each poll and the first
@@ -48,7 +49,7 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
     (async () => {
       const el = box.current;
       if (!el) return;
-      const mod = await import('lightweight-charts').catch(() => null);
+      const mod = await loadChartLibrary().catch(() => null);
       if (!mod || disposed) return;
       const pal = chartPalette();   // T-1070: house colours (up blue, down orange), per theme
       const c = mod.createChart(el, {
