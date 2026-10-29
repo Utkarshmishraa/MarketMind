@@ -593,6 +593,29 @@ def moved_closes(cached: list[dict], fresh: list[dict], tol: float = READJUST_TO
             if c["time"] in old and c["close"] and abs(c["close"] - old[c["time"]]) > tol * abs(c["close"])]
 
 
+def complete_days(rows: list[dict], fetched_at: datetime | None, now: datetime) -> list[dict]:
+    """T-1928: the stored day candles that are certainly complete, served while a day top-up is still queued.
+
+    Every stored day but the newest was re-read by a later tail read that already returned a newer day, so it is final.
+    The newest is kept only when the last tail read came after that day's candle became final
+    (market_state_service.day_bar_final_at). Today's forming day is never served as a complete day. A past day stored
+    while it was still forming means the previous day's high/low/close are not known yet: then no day candle is served
+    (an empty list; the levels fall back to the chart's own closed bars), never an older day as "the previous day"."""
+    if not rows:
+        return rows
+    from src.services import market_state_service as ms
+    try:
+        newest = date.fromisoformat(str(rows[-1].get("date", ""))[:10])
+    except ValueError:
+        return rows[:0]
+    final_at = ms.day_bar_final_at(newest)
+    if fetched_at is not None and final_at is not None and fetched_at >= final_at:
+        return rows
+    if newest >= ms.ist_today(now):
+        return rows[:-1]
+    return rows[:0]
+
+
 async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: datetime, *, client_factory: Callable[[], Any] | None = None,
                       cache_base: Path | None = None, token: int | None = None, exchange: str = "",
                       instruments_loader: Callable[[str, str, str], dict[int, dict]] | None = None,
@@ -703,8 +726,13 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
 
     if windows:
         last_open = datetime.fromtimestamp(cached[-1]["time"], timezone.utc) if cached else None
-        tail_only = (tail_wait_seconds > 0 and interval != "day" and bool(cached) and len(windows) == 1
-                     and windows[0][0] == last_open)
+        # T-1928 (live 29 Oct 09:42: day_candles 1.1-2.7 s on the read after each 5-minute day-tail window, the levels'
+        # day candles queued behind market-data's shared Kite history limiter): the levels need COMPLETE prior days only
+        # (PDH/PDL/PDC, 20-day and 52-week high/low; compute_levels excludes the chart's own session), so a day read
+        # with stored days never waits for Kite either: its top-up (today's forming day, a head gap) runs in the
+        # background the same way.
+        tail_only = tail_wait_seconds > 0 and bool(cached) and (
+            interval == "day" or (len(windows) == 1 and windows[0][0] == last_open))
         if not tail_only:
             await top_up()
         else:
@@ -725,6 +753,9 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                 if not mine:                       # another read's top-up: its rows are in the cache now
                     cached = await asyncio.to_thread(load_cache, symbol, interval, cache_base)
                     source = "cache"
+            elif interval == "day":
+                cached, tail_pending = complete_days(cached, fetched_before[1] if fetched_before else None,
+                                                     now or datetime.now(timezone.utc)), True
             else:
                 # only bars that were final when they were stored: a bar still forming at the last tail read is left
                 # out (the live ticks draw it), never shown with the values it had then
@@ -878,7 +909,8 @@ async def chart_history(symbol: str, interval: str, range_key: str | None = None
     async def day_candles():
         try:   # 52-week / 20-day levels need day candles: cached day file, or one Kite request (cached afterwards)
             return (await get_candles(symbol, "day", now - timedelta(days=400), now, exchange=exchange,
-                                      tail_fresh_seconds=LEVELS_DAY_TAIL_SECONDS, now=now, **deps))["candles"]
+                                      tail_fresh_seconds=LEVELS_DAY_TAIL_SECONDS, now=now,
+                                      tail_wait_seconds=TAIL_WAIT_SECONDS, **deps))["candles"]
         except KiteHistoryError:
             return None
 

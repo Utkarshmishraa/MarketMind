@@ -13,6 +13,7 @@ Every candle is SIMULATED; no Kite, no network; a fixed clock."""
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import datetime, timezone
 
 import pytest
@@ -117,3 +118,68 @@ def test_the_answer_names_its_steps(tmp_path):
                                   cache_base=tmp_path, steps=steps))
     assert {"candles", "day_candles", "reads", "levels"} <= set(steps.steps)
     assert "candles;dur=" in steps.header()
+
+
+class SlowDay:
+    """market-data while Kite queues (live 29 Oct 09:42): the chart's tail answers at once, the levels' day candles
+    only when released."""
+
+    def __init__(self, tail_row):
+        self.tail_row, self.release, self.day_calls = tail_row, asyncio.Event(), 0
+
+    async def get(self, url, headers=None, params=None):
+        if url.endswith("/day"):
+            self.day_calls += 1
+            await self.release.wait()
+            return _Resp({"provider": "KITE", "candles": [["2026-10-23T00:00:00+0530", 25000, 25300, 24700, 25250, 0]]})
+        return _Resp({"provider": "KITE", "candles": [self.tail_row]})
+
+    async def aclose(self):
+        pass
+
+
+def _seed_levels_days(base):
+    """SIMULATED day file to Fri 23 Oct: Thu 22 (complete) high 25100 / low 24800 / close 25050, and Fri 23 stored
+    while it was still forming (high 25200)."""
+    _seed_day(base)
+    path = svc.cache_path("NIFTY", "day", base)
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    rows[-2].update(high=25100.0, low=24800.0, close=25050.0)
+    rows[-1].update(high=25200.0, low=24700.0)
+    path.write_text(json.dumps(rows), encoding="utf-8")
+
+
+def test_a_queued_day_candle_read_never_holds_the_chart_and_levels_use_complete_days_only(tmp_path):
+    last = _seed(tmp_path)
+    _seed_levels_days(tmp_path)
+
+    async def scenario():
+        slow = SlowDay(last)
+        # old code: the levels' day read waits for Kite, which never answers here (wait_for raises TimeoutError)
+        body = await asyncio.wait_for(_read(tmp_path, slow, FIRST), timeout=2)
+        assert slow.day_calls == 1 and not slow.release.is_set()   # answered while the day top-up is still queued
+        levels = body["levels"]
+        assert (levels["prev_session"], levels["pdh"], levels["pdl"], levels["pdc"]) == (
+            "2026-10-22", 25100.0, 24800.0, 25050.0)
+        assert levels["high_20d"] == 25100.0, "today's forming day must never count as a complete day"
+        again = await asyncio.wait_for(_read(tmp_path, slow, FIRST), timeout=2)
+        assert slow.day_calls == 1, "one day top-up per symbol at a time"
+        assert again["levels"]["pdh"] == 25100.0
+        slow.release.set()
+        await asyncio.sleep(0.05)                               # the background top-up lands in the day file
+        stored = svc.load_cache("NIFTY", "day", tmp_path)
+        assert stored[-1]["date"][:10] == "2026-10-23" and stored[-1]["high"] == 25300.0
+
+    asyncio.run(scenario())
+
+
+def test_complete_days_keeps_only_days_known_final():
+    rows = [{"date": "2026-10-22", "high": 1.0}, {"date": "2026-10-23", "high": 2.0}]
+    fri_session = datetime(2026, 10, 23, 9, 57, tzinfo=timezone.utc)     # Fri 15:27 IST: Fri is forming
+    mon_open = datetime(2026, 10, 26, 4, 0, tzinfo=timezone.utc)         # Mon 09:30 IST
+    after_close = datetime(2026, 10, 23, 12, 0, tzinfo=timezone.utc)     # Fri 17:30 IST: Fri's day candle is final
+    assert svc.complete_days(rows, None, fri_session) == rows[:1]        # today's forming day left out
+    assert svc.complete_days(rows, after_close, mon_open) == rows        # read after Fri became final
+    # Fri stored while forming and not re-read since: Thu must not pass for Monday's previous day
+    assert svc.complete_days(rows, fri_session, mon_open) == []
+    assert svc.complete_days(rows, None, mon_open) == []
