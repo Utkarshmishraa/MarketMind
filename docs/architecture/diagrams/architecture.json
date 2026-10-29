@@ -992,7 +992,7 @@
    "order": 23,
    "name": "backtest_run",
    "words": "backtest of the idea families + gate cache",
-   "module": "replay_lab.backtest.cli",
+   "module": "replay_lab.backtest.run_wait",
    "due_ist": "16:00",
    "when": "heavy",
    "kite_heavy": true,
