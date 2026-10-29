@@ -61,8 +61,10 @@ def test_t2280_collector_core_and_minute_universe_get_the_same_set_from_the_same
     cfg = SimpleNamespace(universe=SimpleNamespace(core_indices=(), core_fno_underlyings=True))
     core = col.core_instruments(cfg, tmp_path / "cache", {}, DAY)
     assert set(core) == from_master                      # old collector code kept its own NFO-OPT / expiry loop
-    stocks = {k for k, v in minute_universe.minute_history_symbols(catalogue).items() if v == "STOCK"}
+    stocks = {k for k, v in minute_universe.minute_history_symbols(catalogue, DAY).items() if v == "STOCK"}
     assert stocks == {"AARTI", "RELIANCE", "TCS"}        # "NIFTY" is no longer filed as a STOCK stem
+    # day None: the catalogue is taken as Kite published it (live contracts only), so a stale row still counts
+    assert "OLDCO" in minute_universe.fno_underlyings(catalogue)
 
 
 def test_t2280_no_second_definition_in_the_callers():

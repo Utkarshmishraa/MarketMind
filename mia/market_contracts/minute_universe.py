@@ -68,8 +68,8 @@ def master_fno_underlyings(master_csv: Path, day: date) -> frozenset[str]:
         return fno_underlyings_of(csv.DictReader(fh), day)
 
 
-def minute_history_symbols(catalogue: Path | None = None) -> dict[str, str]:
+def minute_history_symbols(catalogue: Path | None = None, day: date | None = None) -> dict[str, str]:
     """File stem -> kind (STOCK for an F&O underlying, INDEX for a sector index) of the minute_history archive."""
-    stems = {name.replace(" ", "_"): "STOCK" for name in fno_underlyings(catalogue)}
+    stems = {name.replace(" ", "_"): "STOCK" for name in fno_underlyings(catalogue, day)}
     stems.update({name.replace(" ", "_"): "INDEX" for name in SECTOR_INDICES})
     return stems
