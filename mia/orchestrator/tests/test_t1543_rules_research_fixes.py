@@ -46,7 +46,8 @@ def test_the_modified_fo_preopen_is_a_new_era_from_7_sep_2026():
 def test_everything_else_in_the_new_era_equals_the_august_era():
     raw = yaml.safe_load((CONFIG / "session_schedule.yaml").read_text(encoding="utf-8"))
     aug, sep = (next(e for e in raw["eras"] if e["id"] == i) for i in ("NSE-CAS-2026-08", "NSE-CAS-2026-09"))
-    assert aug["valid_to"] == "2026-09-06" and sep["valid_from"] == "2026-09-07" and sep["valid_to"] is None
+    # T-1546: the September era ends on 6 Dec 2026 (era NSE-CAS-2026-12 of the SEBI CAS review follows)
+    assert aug["valid_to"] == "2026-09-06" and sep["valid_from"] == "2026-09-07" and sep["valid_to"] == "2026-12-06"
     assert sep["index_option_expiry_instant"] == aug["index_option_expiry_instant"]
     for seg in ("CM_CAS", "CM_NONCAS", "INDEX"):
         assert sep["segments"][seg] == aug["segments"][seg]
@@ -133,5 +134,7 @@ def test_the_7_dec_2026_cas_review_is_noted_where_its_values_live():
         assert sebi in text and "7 Dec 2026" in text, name
     for rid in ("limits.last_entry_time", "limits.broker_rules"):
         assert "7 Dec 2026" in ROWS[rid]["note"], rid
-    # no value change: no era from 7 Dec 2026 yet, the last entry still resolves to 15:15 today
-    assert ms.load().close_time(date(2026, 12, 7), "INDEX") == time(15, 15)
+    # T-1546 (29 Oct 2026): the era from 7 Dec 2026 is encoded, so the last entry (INDEX.close) moves to 15:30 then
+    # (test_t1546_cas_review_era.py holds the rest) and stays 15:15 before
+    assert ms.load().close_time(date(2026, 12, 7), "INDEX") == time(15, 30)
+    assert ms.load().close_time(date(2026, 12, 4), "INDEX") == time(15, 15)

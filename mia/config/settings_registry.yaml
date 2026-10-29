@@ -207,7 +207,7 @@ settings:
   label: Last entry time
   meaning: 'The last time a new option entry is allowed (IST): when the index spot freezes for the closing auction (session-schedule anchor INDEX.close, resolved per day). At or after it the Orchestrator blocks new entries and the idea gate blocks approval unless you write a reason; a value that cannot be resolved blocks too (fails closed).'
   unit: IST HH:MM
-  range: 09:30-15:15
+  range: 09:30-15:30
   risk_class: SAFETY_LIMIT
   status: UNVALIDATED
   enforcement: ENFORCED
@@ -215,11 +215,11 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   glance: last_entry
-  note: 'T-1546 (dated, no value change): the SEBI circular of 15 Oct 2026 (CAS review, effective 7 Dec 2026) moves the CAS start, and so INDEX.close and this last entry time, from 15:15 to 15:30 from 7 Dec 2026. It takes effect when that schedule era is added to session_schedule.yaml.'
+  note: 'T-1546 (29 Oct 2026): the SEBI circular of 15 Oct 2026 (CAS review, para 4.2.1, effective 7 Dec 2026) moves the CAS start, and so INDEX.close and this last entry time, from 15:15 to 15:30 from 7 Dec 2026. Encoded as session_schedule.yaml era NSE-CAS-2026-12; the anchor follows it per day (range widened to 15:30 for it). NSE SOP not out on 29 Oct 2026: re-check in Nov 2026.'
   evidence:
   - url: https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf
     title: 'SEBI circular 15 Oct 2026, Review of certain aspects of the Closing Auction Session (CAS), market timings and settlement methodology, para 4.2'
-    retrieved: '2026-10-23'
+    retrieved: '2026-10-29'
 - id: limits.market_open
   group: limits
   source:

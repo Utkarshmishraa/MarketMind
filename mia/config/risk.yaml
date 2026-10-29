@@ -23,9 +23,9 @@ entry:
   # 14:45 was a personal rule. An option idea's levels are built from the underlying's spot, which is frozen from the
   # index / CAS-stock continuous close until the official close (NSE/CMTR/73362 s.6.5; config/session_schedule.yaml), so
   # the last new entry is that sourced boundary, resolved per day (15:15 since 3 Aug 2026; 15:30 before).
-  # T-1546 (dated note, no value change): SEBI circular 15 Oct 2026 (CAS review, effective 7 Dec 2026,
-  # https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf, retrieved 2026-10-23) moves the CAS start
-  # and so INDEX.close to 15:30 from 7 Dec 2026; this anchor follows once that schedule era is added.
+  # T-1546 (29 Oct 2026): SEBI circular 15 Oct 2026 (CAS review, para 4.2.1, effective 7 Dec 2026,
+  # https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf, retrieved 2026-10-29) moves the CAS start
+  # and so INDEX.close to 15:30 from 7 Dec 2026: schedule era NSE-CAS-2026-12; this anchor follows it with no change here.
   last_new_entry_time_ist: "INDEX.close"
 
 option_quality:

@@ -251,7 +251,7 @@ def expiry_week_cut(bars: list[Bar], contract: Contract, session: date, minutes:
     F&O close and its horizon is that one session. Otherwise the bars and horizon are unchanged ({} = keep the caller's horizon)."""
     if not same_day_exit_due(session, contract.expiry):
         return bars, {}
-    close = fo_close_at(session)
+    close = fo_close_at(session, contract.expiry, contract.underlying)
     step = timedelta(minutes=minutes)
     return [b for b in bars if b.session == session and b.ts + step <= close], _horizon_fields([session], 1)
 
