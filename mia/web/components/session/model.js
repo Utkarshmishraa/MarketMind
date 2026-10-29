@@ -349,7 +349,8 @@ export function dataCheck({config, routine, now, facts: cf, factsError = '', hea
   else if (health.minute_history_data) {
     const archive = health.minute_history_data;
     const ok = !!prev && archive.session === prev && archive.state === 'SYNCED' && archive.files_total > 0;
-    const coverage = `${archive.files_with_session || 0}/${archive.files_total || 0} archive files`;
+    const gone = (archive.missing_symbols || []).map(x => String(x).replace(/_/g, ' '));
+    const coverage = `${archive.files_with_session || 0}/${archive.files_total || 0} archive files${gone.length && !ok ? ` · missing: ${gone.slice(0, 8).join(', ')}${gone.length > 8 ? ` +${gone.length - 8} more` : ''}` : ''}`;
     lines.push({state: ok ? 'PASS' : prev && archive.state !== 'UNAVAILABLE' ? 'FAIL' : 'UNKNOWN',
       text: `previous-session candles (${prev ? dayLabel(prev) : 'previous session UNAVAILABLE'}) ${ok ? 'synced' : 'NOT synced'} · Windows history ${coverage}${archive.latest_candle_session ? ` · latest ${archive.latest_candle_session}` : ''}`});
   }
