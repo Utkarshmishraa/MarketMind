@@ -20,7 +20,7 @@ from datetime import datetime, timedelta, timezone
 from orchestrator.ideas import service as service_module
 from orchestrator.ideas import stop_watch as stop_watch_module
 from orchestrator.ideas.pacing import PassTuning
-from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
+from orchestrator.tests.fake_kite import SESSION, at_ist, build_service, lifecycle_only
 from orchestrator.tests.test_ideas_latency_t267 import VirtualPasses
 
 UTC = timezone.utc
@@ -40,6 +40,7 @@ def _armed_session(virtual, tmp_path, monkeypatch):
     """40 staged ideas ACTIVE by 11:15 on full-budget passes; returns (service, kite, target idea): the ACTIVE idea
     checked LAST on the latest pass, so the old least-recently-checked order reaches it last on a short pass."""
     service, kite, names = build_service(tmp_path, symbols=60, watch=5, scale=100.0, monkeypatch=monkeypatch)
+    lifecycle_only(monkeypatch)   # stop timing alone: the T-1006 loss filters have their own test
     kite.breakout = set(range(1, 41))
     kite.prices = {names[t - 1]: 101.5 for t in kite.breakout}
     service.tuning = PassTuning(fast_budget_s=30.0, slow_budget_s=30.0, cycle_sleep_s=1.0, concurrency=2)

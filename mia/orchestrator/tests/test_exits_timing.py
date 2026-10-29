@@ -121,7 +121,7 @@ def test_underlying_invalidation_variant():
 
 
 def staged_params(**timing) -> dict:
-    params = staged_defaults()
+    params = {**staged_defaults(), "loss_filters": {"mode": "off"}}   # entry timing alone (T-1006 filters: own test)
     params["entry_timing"] = copy.deepcopy(params["entry_timing"])
     for name, value in timing.items():
         params["entry_timing"][name].update(value)
@@ -178,7 +178,7 @@ def test_approaching_index_skips_volume_but_stock_keeps_volume_filter():
 
 
 def test_trailing_notices_follow_the_idea_budget():
-    params = staged_defaults()
+    params = {**staged_defaults(), "loss_filters": {"mode": "off"}}   # trailing alone (T-1006 filters: own test)
     params["exits"] = copy.deepcopy(params["exits"])
     params["exits"]["trailing"].update(TRAIL)
     spot = minute_bars({"09:15": 99.0, "09:41": 100.6})

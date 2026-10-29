@@ -26,7 +26,7 @@ from orchestrator import clock as clk
 from orchestrator.ideas import service as service_module
 from orchestrator.ideas import pacing as pacing_module
 from orchestrator.ideas.pacing import PassTuning
-from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
+from orchestrator.tests.fake_kite import SESSION, at_ist, build_service, lifecycle_only
 
 UTC = timezone.utc
 
@@ -211,6 +211,7 @@ def run_worker_virtually(tmp_path, monkeypatch, start: str, minutes: float, *, s
     production rates; returns (service, kite, entry latencies in seconds from the trigger bar's close)."""
     service, kite, names = build_service(tmp_path, symbols=symbols, watch=12, scale=1.0, latency_s=0.7,
                                          monkeypatch=monkeypatch)
+    lifecycle_only(monkeypatch)   # entry timing alone: the T-1006 loss filters have their own test
     short_daily_history(service, monkeypatch)
     virtual = VirtualPasses(monkeypatch)
     t0 = at_ist(SESSION, start).astimezone(UTC)

@@ -607,9 +607,13 @@ def test_t911_every_index_resolves_through_the_one_name_map(tmp_path, symbol, to
 
 
 def test_t911_chart_picker_indices_are_all_known_to_the_one_map():
-    """Every index the chart picker offers (chart/model.js INDEX_SYMBOLS) resolves to a spot name."""
+    """Every index the chart picker offers (INDEX_SYMBOLS) resolves to a spot name.
+
+    T-1697 moved the list from chart/model.js (which re-exports it) to chart/quick-contract.js so first views stop
+    loading the whole chart model; the test reads the file that defines it.
+    """
     import re
-    model = (Path(__file__).resolve().parents[2] / "web" / "components" / "chart" / "model.js").read_text(encoding="utf-8")
+    model = (Path(__file__).resolve().parents[2] / "web" / "components" / "chart" / "quick-contract.js").read_text(encoding="utf-8")
     offered = re.findall(r"'([A-Z0-9]+)'", re.search(r"INDEX_SYMBOLS\s*=\s*\[([^\]]*)\]", model).group(1))
     assert "MIDCPNIFTY" in offered
     for symbol in offered:

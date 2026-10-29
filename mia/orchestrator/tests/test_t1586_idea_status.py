@@ -62,11 +62,11 @@ def test_a_served_card_carries_its_status_and_nothing_else_changes(tmp_path, cel
         item = client.get(f"/api/orchestrator/inbox/{held['event_id']}", params={"fresh": "true"}).json()["item"]
         desk = client.get("/api/orchestrator/monitor", params={"view": "desk"}).json()
         default = client.get("/api/orchestrator/monitor").json()
-    # T-566 budget: a Desk list row carries the word and its reason only; the three facts are on the detail read above,
-    # and the default /monitor body carries none (old code: the full block on every card of every list read)
+    # T-566 budget: a Desk list row carries the word only (T-2243: a held row also leaves the status reason out, the
+    # case file reads it from the detail read above); the three facts are on the detail read, and the default
+    # /monitor body carries none (old code: the full block on every card of every list read)
     rows = {r["event_id"]: r for lane in ("items", "blocked", "held") for r in desk["queue"].get(lane) or []}
-    assert rows[held["event_id"]]["idea_status"] == {"status": s.SKIP, "word": "Skip",
-                                                     "reason": item["idea_status"]["reason"]}
+    assert rows[held["event_id"]]["idea_status"] == {"status": s.SKIP, "word": "Skip"}
     assert not any("idea_status" in r for lane in ("items", "blocked", "held") for r in default["queue"].get(lane) or [])
     block = item["idea_status"]
     assert block["status"] == s.SKIP and block["reason"].startswith("loses ₹211 per lot after costs")
