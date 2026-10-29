@@ -19,6 +19,7 @@ import json
 import logging
 import math
 import os
+import sqlite3
 import uuid
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
@@ -360,6 +361,7 @@ class PersonalTracker(LivePriceMixin):
                                       "market": None}
         self._lock = asyncio.Lock()
         self._ready = False
+        self._closed_wire: dict[tuple, tuple] = {}   # T-2241: (days, view) -> (change marker, bytes, ETag)
         self._last_manual: float | None = None
         # T-914: a pending "read now" request (the server after a Kite login) and when the last one was accepted.
         self._sync_requested = False
@@ -2647,6 +2649,40 @@ class PersonalTracker(LivePriceMixin):
             body["view"] = "list"
         return body
 
+    def _closed_marker(self) -> tuple:
+        """T-2241: a cheap change marker of everything the closed-trades read is built from (closed positions, their
+        versioned advice, events, idea links and the recorded orders): row counts and newest rowid / stamp, a few
+        indexed aggregates. Any write to those stores moves it, so a kept answer is never served stale."""
+        self.initialize()
+        queries = ("SELECT COUNT(*), MAX(updated_at) FROM personal_positions WHERE status='CLOSED'",
+                   "SELECT COUNT(*), MAX(rowid) FROM personal_trade_advice",
+                   "SELECT COUNT(*), MAX(rowid) FROM personal_events",
+                   "SELECT COUNT(*), MAX(rowid) FROM personal_idea_link_events",
+                   "SELECT COUNT(*), MAX(rowid) FROM broker_orders",
+                   "SELECT COUNT(*), MAX(rowid) FROM broker_order_events")
+        out = []
+        with self.repo.connect() as conn:
+            for q in queries:
+                try:
+                    out.append(tuple(conn.execute(q).fetchone()))
+                except sqlite3.OperationalError:   # a table not made yet (before its migration): no rows
+                    out.append(())
+        return tuple(out)
+
+    def closed_trades_wire(self, start: date, end: date, view: str = "full") -> tuple[bytes, str]:
+        """T-2241: ``closed_trades`` as (bytes, ETag), kept per (days, view) while the store's change marker is the
+        same, so an unchanged re-read neither rebuilds the answer nor re-serialises it."""
+        key = (start, end, view)
+        marker = self._closed_marker()
+        kept = self._closed_wire.get(key)
+        if kept is not None and kept[0] == marker:
+            return kept[1], kept[2]
+        raw, etag = wire_of(self.closed_trades(start, end, view), f"trades-{view}")
+        if len(self._closed_wire) >= 16:
+            self._closed_wire.clear()
+        self._closed_wire[key] = (marker, raw, etag)
+        return raw, etag
+
     def closed_trade(self, position_id: str) -> dict | None:
         """T-2241: ONE closed leg exactly as the full closed-trades read builds it (execution facts included), with its
         ``rev``; None when no closed record has this id."""
@@ -2832,16 +2868,24 @@ def _etag_matches(if_none_match: str | None, etag: str) -> bool:
     return any(t.strip() == "*" or t.strip().removeprefix("W/") == want for t in if_none_match.split(","))
 
 
-def conditional_json(request: Request, body: dict, name: str) -> Response:
-    """T-2241: the body with a strong ETag over its bytes, or 304 with no body when If-None-Match names it (an
-    unchanged closed-trades list re-read every 30 s in session then costs ~200 bytes instead of the whole list).
-    ``Cache-Control: no-cache``: the browser may keep it but must ask again each time."""
+def wire_of(body: dict, name: str) -> tuple[bytes, str]:
+    """T-2241: the body's bytes and its strong ETag over them."""
     raw = json.dumps(body, sort_keys=True, separators=(",", ":"), default=str, allow_nan=False).encode()
-    etag = f'"{name}-{sha256(raw).hexdigest()[:24]}"'
+    return raw, f'"{name}-{sha256(raw).hexdigest()[:24]}"'
+
+
+def conditional_wire(request: Request, raw: bytes, etag: str) -> Response:
+    """T-2241: the bytes with their ETag, or 304 with no body when If-None-Match names it (an unchanged closed-trades
+    list re-read every 30 s in session then costs ~200 bytes instead of the whole list).
+    ``Cache-Control: no-cache``: the browser may keep it but must ask again each time."""
     headers = {"ETag": etag, "Cache-Control": "no-cache"}
     if _etag_matches(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers=headers)
     return Response(content=raw, media_type="application/json", headers=headers)
+
+
+def conditional_json(request: Request, body: dict, name: str) -> Response:
+    return conditional_wire(request, *wire_of(body, name))
 
 
 def personal_router(tracker: PersonalTracker) -> APIRouter:
@@ -2873,8 +2917,8 @@ def personal_router(tracker: PersonalTracker) -> APIRouter:
         leg is GET /api/tracker/personal/trades/{id}. ETag / 304 on both."""
         if to < from_:
             raise HTTPException(422, "'to' is before 'from'")
-        body = await asyncio.to_thread(tracker.closed_trades, from_, to, view)
-        return conditional_json(request, body, f"trades-{view}")
+        raw, etag = await asyncio.to_thread(tracker.closed_trades_wire, from_, to, view)
+        return conditional_wire(request, raw, etag)
 
     @router.get("/api/tracker/personal/trades/{position_id}")
     async def personal_trade(request: Request, position_id: str) -> Response:

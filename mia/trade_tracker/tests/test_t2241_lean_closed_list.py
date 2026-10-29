@@ -82,3 +82,22 @@ def test_unchanged_reads_answer_304(world, monkeypatch):  # noqa: F811
     assert whole["items"][0]["execution"]["status"] == "AVAILABLE"
     assert client.get("/api/tracker/personal/trades?from=2026-10-16&to=2026-10-16&view=x").status_code == 422
     assert date.fromisoformat(whole["from"]) == DAY
+
+
+def test_unchanged_store_is_not_rebuilt_and_a_write_rebuilds(world, monkeypatch):  # noqa: F811
+    """The repeat read of the closed list (30 s poll) answers from the kept bytes while the closed-trades store is
+    unchanged; any write to it (an event row here) rebuilds. Fails on the code that rebuilt on every read."""
+    repo, tracker = _recorded(world)
+    builds = []
+    real = tracker._closed_trades
+    monkeypatch.setattr(tracker, "_closed_trades", lambda s, e: builds.append(1) or real(s, e))
+    first = tracker.closed_trades_wire(DAY, DAY, "list")
+    again = tracker.closed_trades_wire(DAY, DAY, "list")
+    assert again == first and len(builds) == 1
+    tracker.closed_trades_wire(DAY, DAY, "full")
+    assert len(builds) == 2   # another view is its own entry
+    with repo.connect() as conn:
+        conn.execute("INSERT INTO personal_events (event_id, position_id, type, at, payload) VALUES (?,?,?,?,?)",
+                     ("e-t2241", "iex", "NOTE", "2026-10-16T10:00:00+05:30", json.dumps({"event_type": "NOTE"})))
+    tracker.closed_trades_wire(DAY, DAY, "list")
+    assert len(builds) == 3
