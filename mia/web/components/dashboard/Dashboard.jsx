@@ -308,9 +308,11 @@ export function DashboardView({view, ui, set, universe, now, sparks = {}}) {
         {[['n50', 'Indices'], ['moves', 'Movers'], ['approve', 'Desk']].map(([id, label]) => (
           <button key={id} type="button" onClick={() => document.querySelector(`[data-card="${id}"]`)?.scrollIntoView({block: 'start'})}>{label}</button>))}
       </nav>
+      {/* T-2169: the KPI strip's swipe hint is its own line between the section tabs and the KPI strip (in the flow, never
+          positioned over the tabs: absolute at top/right it covered the "Desk" tab on phones) */}
+      <span className={styles.phoneKpiHint} data-testid="dashboard-kpi-swipe-hint" aria-hidden="true">Swipe for more →</span>
       <PageLayout label="Dashboard" kpis={kpis} cards={cards} drawers={ui.research ? <ResearchDrawer symbol={ui.research}
         item={universe.items.find(i => i.symbol === ui.research)} indexName={universe.name} now={now} onClose={() => set.research('')} /> : null} />
-      <span className={styles.phoneKpiHint} data-testid="dashboard-kpi-swipe-hint" aria-hidden="true">Swipe for more →</span>
       <p className="ui-sr">{NOT_ADVICE}</p>
     </main>
   );

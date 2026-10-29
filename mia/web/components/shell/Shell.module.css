@@ -109,7 +109,9 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 .slotKite[data-long='true'] { width: 104px; }
 .slotData { width: 76px; overflow: hidden; text-overflow: ellipsis; }
 .slotMode::after, .slotKite::after { content: ' ·'; color: var(--faint); }
-.why { min-width: 24px; min-height: 24px; display: inline-grid; place-items: center; }   /* the 14 px "?" with a 24 px target */
+.why { min-width: 24px; min-height: 24px; display: inline-grid; place-items: center; padding: 0; border: 0; background: none; color: inherit;
+  font: inherit; cursor: help; }   /* the 14 px themed "?" (its inner .ui-q) with a 24 px target; the button itself is never painted */
+.why > :global(.ui-q) { margin-left: 0; }
 /* fixed widths in the strip: the session words, the risk line and a warning that change as reads arrive never move the
    index row (no layout shift); the full words are each item's title */
 .mktFixed > [data-chip='phase'] { box-sizing: border-box; min-width: 204px; }
@@ -123,7 +125,8 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 .mktWarn a { color: inherit; }
 /* the index row: static when it fits; else it moves (two copies, lib/ui-core/ticker.js); held on hover, focus or touch */
 .ticker { flex: 1 1 auto; min-width: 0; height: 100%; display: flex; align-items: center; overflow: hidden; }
-.ticker[data-ticker='scroll'] { overflow-x: auto; scrollbar-width: thin; }
+.ticker[data-ticker='scroll'] { overflow-x: auto; scrollbar-width: none; }
+.ticker::-webkit-scrollbar { display: none; }   /* T-2169: the index row swipes with no bar drawn */
 .tickerTrack { display: flex; align-items: center; gap: var(--ticker-gap); width: max-content; }
 .ticker[data-ticker='marquee'] .tickerTrack { animation: ticker var(--ticker-s, 20s) linear infinite; }
 .ticker:hover .tickerTrack, .ticker:focus-within .tickerTrack, .ticker:focus .tickerTrack, .ticker[data-paused='true'] .tickerTrack { animation-play-state: paused; }
@@ -189,9 +192,11 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
   .bar[data-tabs='true'] { grid-template-rows: max(var(--top-h), var(--touch-target)) var(--touch-target); }
   .brand { display: none; }
   .nav { grid-column: 1; grid-row: 1; display: flex; align-items: stretch; width: 100%; min-width: 0; overflow-x: auto; overflow-y: hidden;
-    overscroll-behavior-x: contain; scrollbar-width: thin; }
+    overscroll-behavior-x: contain; scrollbar-width: none; }
+  /* T-2169 (owner: no stray visible scrollbars): the page menu and this page's tabs still swipe, with no bar drawn */
+  .nav::-webkit-scrollbar, .bar :global(.ui-tabs)::-webkit-scrollbar { display: none; }
   .link { flex: none; min-height: var(--touch-target); padding: 0 10px; }
-  .bar :global(.ui-tabs) { grid-column: 1 / -1; grid-row: 2; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+  .bar :global(.ui-tabs) { grid-column: 1 / -1; grid-row: 2; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .end { grid-column: 2; grid-row: 1; margin-left: 0; }
   .pageMenuButton { display: none; }
   .pageMenu { display: grid; gap: 10px; position: fixed; top: calc(var(--top-h) + 4px); right: 8px; z-index: 95; width: min(320px, calc(100vw - 16px));

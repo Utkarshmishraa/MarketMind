@@ -99,8 +99,10 @@ export default function MarketPanel({status, now, risk, learn = false}) {
         {v.status.kite.loggedOut ? <span className={styles.mktWarn} data-tone="crit" role="status" data-testid="kite-warn"
           title="Kite logged out: prices stop updating. Log in on System › Kite (the live PC only).">
           Log in to Kite: <Link href="/system?view=settings" prefetch={false}>System › Kite</Link></span> : null}
-        <button type="button" ref={whyButton} className={`ui-q ${styles.why}`} data-control="status-why" aria-expanded={details} aria-controls="market-why"
-          aria-label="What these mean (mode, Kite, data, stream, risk, system)" onClick={() => setOpen((x) => !x)}>?</button>
+        {/* T-2169: the button is a plain (unpainted) touch target; the small themed "?" circle is its inner ui-q mark. The
+            ui-q class on the <button> itself kept the browser's white button face, grown to the touch size: a big white disc */}
+        <button type="button" ref={whyButton} className={`ui-plain ${styles.why}`} data-control="status-why" aria-expanded={details} aria-controls="market-why"
+          aria-label="What these mean (mode, Kite, data, stream, risk, system)" onClick={() => setOpen((x) => !x)}><span className="ui-q" aria-hidden="true">?</span></button>
       </div>
       <div ref={view} className={styles.ticker} data-testid="index-ticker" data-ticker={ticker.mode} data-paused={touched ? 'true' : undefined}
         style={ticker.seconds ? {'--ticker-s': `${ticker.seconds}s`} : undefined} onPointerDown={hold(true)} onPointerUp={hold(false)} onPointerCancel={hold(false)}
