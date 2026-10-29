@@ -136,7 +136,10 @@ class PassTuning:
     slow_interval_s: float = 300.0    # slow loop cadence, rounded to whole minutes: it starts bar_settle_s after each
                                       # bar close on that grid (300 s -> every 5-minute close, which includes the 15m)
     bar_settle_s: float = 5.0         # T-267: seconds after a bar close before its pass starts. An engineering margin
-                                      # for Kite to publish the closed candle; NOT from a Kite document (unverified)
+                                      # for Kite to publish the closed candle; NOT from a Kite document (unverified).
+                                      # T-2166: kept below the history complete margin (10 s) on purpose: +5 s on the
+                                      # fast pass put 15 of 1,069 live 26-28 Oct cards past latency_target_s, and on the
+                                      # slow pass the T-267 harness staged-entry p90 went 62 -> 102.5 s (limiter overlap)
     latency_target_s: float = 90.0    # entry trigger recorded within this long after its bar CLOSED (T-267: stored
                                       # bar_time = event.at IS that close for every family, see _note_latency)
     hot_atr: float = 0.25             # a symbol this near (or beyond) the previous-day level gets 1-minute bars each pass

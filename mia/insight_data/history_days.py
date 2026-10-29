@@ -6,7 +6,8 @@ shared anything (22 Oct live: 5,723 misses, 0 hits). Now:
 
 - A window is split into day pieces. A piece knows the bars of one IST day for a contiguous range ``[lo, hi]`` of bar
   OPEN times. A completed day is immutable: once held it is never fetched again. Today's piece holds COMPLETED bars
-  only (a bar counts as completed ``COMPLETE_GRACE_SECONDS`` after its end); the forming bar is passed to the caller
+  only (a bar counts as completed ``HISTORY_COMPLETE_GRACE_SECONDS`` after its end: market_contracts.kite_history, the
+  one value shared with the decisions bar cache and slow pass, T-2166); the forming bar is passed to the caller
   and never stored.
 - A request asks Kite only for what is not held: ONE call from the first to the last missing point (held days before
   and after it are not asked again; a held day between two holes is re-read by that same call rather than costing a
@@ -48,13 +49,12 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import market_schedule
+from market_contracts.kite_history import HISTORY_COMPLETE_GRACE_SECONDS
 
 IST = timezone(timedelta(hours=5, minutes=30))
 ONE_S = timedelta(seconds=1)
 SESSION_OPEN = (9, 15)          # intraday bars open on the 09:15 IST grid (Kite stamps a bar with its open)
 
-# A bar counts as completed only this long after its end (UNCALIBRATED margin for late ticks into a just-closed bar).
-COMPLETE_GRACE_SECONDS = 10.0
 # A bar fetched less than this long after its end is served for this long, then re-read from Kite: the one settle value
 # market_schedule.BAR_SETTLE_SECONDS (UNCALIBRATED, the T-1173 bound), shared with the server chart's closed-market tail.
 TODAY_TTL_SECONDS = market_schedule.BAR_SETTLE_SECONDS
@@ -276,7 +276,8 @@ class HistoryDays:
                                                    "max_bytes": disk.max_bytes, "evicted": disk.evicted},
                 "by_caller": {name: dict(row) for name, row in sorted(self.by_caller.items())},
                 "limits": {"max_memory_candles": self.max_memory_candles, "today_ttl_seconds": TODAY_TTL_SECONDS,
-                           "complete_grace_seconds": COMPLETE_GRACE_SECONDS, "keyed_by": "token, interval, oi, day"}}
+                           "complete_grace_seconds": HISTORY_COMPLETE_GRACE_SECONDS,
+                           "keyed_by": "token, interval, oi, day"}}
 
     # -- memory -----------------------------------------------------------------------------------------------------
     def _put(self, key: tuple, piece: Piece) -> None:
@@ -426,7 +427,7 @@ class HistoryDays:
             self.counters["empty_not_stored"] += 1
             return
         now, wall = naive_ist(self._now()), self._wall()
-        complete = complete_through(interval, now, COMPLETE_GRACE_SECONDS)
+        complete = complete_through(interval, now, HISTORY_COMPLETE_GRACE_SECONDS)
         settled = complete_through(interval, now, TODAY_TTL_SECONDS)
         # The caller's 'to' is strictly inside a bar (edges_are_clear), so the bars it selected run to that bar's end.
         top = min(last_bar_open(interval, span[1]) + _step(interval) - ONE_S, complete)
@@ -465,7 +466,8 @@ class HistoryDays:
         now = naive_ist(self._now())
         if interval not in INTERVALS:
             return False
-        if last_bar_open(interval, end) + _step(interval) + timedelta(seconds=COMPLETE_GRACE_SECONDS) > now:
+        grace = timedelta(seconds=HISTORY_COMPLETE_GRACE_SECONDS)
+        if last_bar_open(interval, end) + _step(interval) + grace > now:
             return False
         return TODAY_TTL_SECONDS if end.date() >= now.date() else None
 

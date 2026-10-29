@@ -52,3 +52,10 @@ history_max_days:
   30minute: 100
   60minute: 400
   day: 2000
+# Historical candles: a bar counts as COMPLETE this many seconds after its end (T-2166, 29 Oct 2026). The one value of
+# this margin: market-data's day pieces (insight_data/history_days.py) store a bar only once it is complete, and the
+# decisions bar cache (orchestrator/ideas/barcache.py) treats a bar as answered (present or absent) by a history read
+# sent this long after its end. Read through market_contracts/kite_history.py. UNCALIBRATED engineering margin for late ticks / late publication of a just-closed
+# bar: Kite documents no publication delay ("Historical candle data", https://kite.trade/docs/connect/v3/historical/,
+# retrieved 2026-10-29). Kept at the earlier 10 s (history_days.COMPLETE_GRACE_SECONDS, barcache.ANSWERED_GRACE).
+history_complete_grace_seconds: 10.0

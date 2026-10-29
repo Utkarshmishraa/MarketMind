@@ -87,6 +87,10 @@ OPTION_TRACKING_ENDED_REASON = ("tracking ended at the {last} close: later live 
 # T-1429: which pass a history read belongs to (set at the start of each pass; the tasks it starts inherit it), so each
 # pass reports its own history calls (the engine reader's counters are process-wide)
 _PASS_LANE: contextvars.ContextVar[str] = contextvars.ContextVar("ideas_pass_lane", default="other")
+# T-2166: when the current task's last history read was sent (its limiter grant, service clock); None = no history read
+# (an engine or sandbox answer). Set by _history's slot, read by _bars in the same task (each prefetch read is its own
+# task, so concurrent reads never see each other's time)
+HISTORY_SENT: contextvars.ContextVar[datetime | None] = contextvars.ContextVar("ideas_history_sent", default=None)
 # G7 / time-awareness audit #21: in the closing auction (INDEX close .. F&O close, CAS era 15:15-15:40) F&O still trades,
 # but no live pass ran, so ACTIVE ideas got no stop / target / trail / expiry-week FO.close exit until the next session
 # (and a past-session event is never routed as a live alert). An EXITS-ONLY pass now runs then: this pass's open idea
@@ -455,6 +459,7 @@ class IdeasService:
         async def slot() -> None:
             await self.limiter.wait(urgent, deadline)
             self.history_calls[_PASS_LANE.get()] += 1
+            HISTORY_SENT.set(self.clock())     # T-2166: the read goes out now (read back by _bars, same task)
 
         # T-1552: an option contract's read carries the switch; an underlying's call is exactly as before
         option = ({"option_contract": True, "option_source": getattr(self, "option_bars", bar_source.KITE_HISTORY)}
@@ -473,9 +478,11 @@ class IdeasService:
         bars (an empty "replace" merge would have wiped them) and the caller skips the symbol for this pass."""
         window = self.cache.fetch_window(token, interval, start, now)
         if window is not None:
+            HISTORY_SENT.set(None)
             fresh = await self._history(token, interval, window[0], window[1], urgent, deadline)
             self.cache.merge(token, interval, start, fresh, replace=window[0] == start)
-            self.cache.answered(token, interval, start, window, now)   # T-1976: closed bars are asked for once
+            # T-1976: closed bars are asked for once; T-2166: counted from when the read was sent, not the pass start
+            self.cache.answered(token, interval, start, window, now, HISTORY_SENT.get())
         return self.cache.bars(token, interval, start)
 
     async def _prefetch(self, requests: list[tuple[int, str, datetime]], now: datetime, urgent: bool,

@@ -38,13 +38,14 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import market_schedule
+from market_contracts.kite_history import HISTORY_COMPLETE_GRACE_SECONDS
 from orchestrator.ideas.series import IST, Bar
 
 INTERVAL_MINUTES = {"1m": 1, "3m": 3, "5m": 5, "15m": 15, "60m": 60}
 _LAST_SECOND = timedelta(seconds=1)
-# T-1976: a bar counts as answered by a read made at least this long after its end (UNCALIBRATED engineering margin;
-# the same 10 s market-data's day pieces use before storing a bar as completed, history_days.COMPLETE_GRACE_SECONDS)
-ANSWERED_GRACE = timedelta(seconds=10)
+# T-1976: a bar counts as answered by a read made at least this long after its end. T-2166: the one value market-data's
+# day pieces also use before storing a bar as completed (market_contracts.kite_history, UNCALIBRATED; was a 10 s copy)
+ANSWERED_GRACE = timedelta(seconds=HISTORY_COMPLETE_GRACE_SECONDS)
 
 
 def last_completed_open(interval: str, now: datetime) -> datetime:
@@ -164,14 +165,21 @@ class BarCache:
         return start, end
 
     def answered(self, token: int, interval: str, start: datetime, window: tuple[datetime, datetime],
-                 now: datetime) -> None:
+                 now: datetime, sent_at: datetime | None = None) -> None:
         """T-1976: a read of ``window`` made at pass time ``now`` succeeded (its bars are merged). Every bar of the
-        window that had ended ``ANSWERED_GRACE`` before ``now`` is known from now on, present or absent."""
+        window that had ended ``ANSWERED_GRACE`` before the read is known from now on, present or absent.
+        T-2166: ``sent_at`` = when the read was actually sent (its history-limiter grant; None: not known, e.g. an
+        engine or sandbox answer), used instead of the pass time when later. A pass starts ``bar_settle_s`` (5 s) after
+        the close but is limiter-bound, so most of its reads are sent after the complete margin; counting them from the
+        pass start kept the just-closed bar unanswered and a series with no trade in it asked Kite for it again on the
+        next pass. Never earlier than market-data's own rule: it stores a bar as complete by the time its Kite answer
+        arrived (history_days._store), which is after the read was sent."""
         key = (token, interval)
         if key not in self._since or self._since[key] > start:
             return
         step = timedelta(minutes=INTERVAL_MINUTES[interval])
-        local = now.astimezone(IST) if now.tzinfo else now.replace(tzinfo=IST)
+        read = sent_at if sent_at is not None and sent_at > now else now
+        local = read.astimezone(IST) if read.tzinfo else read.replace(tzinfo=IST)
         complete = last_completed_open(interval, local - ANSWERED_GRACE) + step   # first bar not complete at ``now``
         through = min(window[1] + _LAST_SECOND, complete)
         if through > window[0]:
