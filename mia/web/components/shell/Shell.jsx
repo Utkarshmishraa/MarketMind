@@ -30,6 +30,7 @@ import {quoteStaleLimit} from '@/lib/ui-core/age.js';
 import {breakpointFor} from '@/lib/ui-core/breakpoint.js';
 import {ContractQuickViewDrawer, ContractQuickViewProvider} from '../chart/quick-view-context';
 import {DrawerProvider} from '../ui/Drawer';
+import {EmptySessionContext} from '../ui/EmptyState';
 import {useDismiss} from '../ui/Popover';
 import {tabTitle} from './model';
 import {setBaseTitle} from '@/components/alerts-global/tab-title';
@@ -263,9 +264,12 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
         <div className={`app-content ${styles.appContent}`}>
           {/* T-1666: the app's ONE drawer (every page's drawers, the quick view) is drawn here, over the page area */}
           <DrawerProvider idle={false}>
+          {/* T-1098: every page's empty / waiting state words follow this one session/mode answer */}
+          <EmptySessionContext.Provider value={status.session || null}>
           <div ref={content} id="shell-content" tabIndex={-1} data-page-title={hideTitle ? 'strip' : 'page'} className={`content-wrap ${styles.content}${hideTitle ? ` ${styles.hideTitle}` : ''}`}>
             {children}
           </div>
+          </EmptySessionContext.Provider>
           <CardGuide pathname={pathname} />
           <ContractQuickViewDrawer />
           </DrawerProvider>

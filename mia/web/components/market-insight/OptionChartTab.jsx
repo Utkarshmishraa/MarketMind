@@ -6,7 +6,8 @@ import { cleanCandles } from './CandlesChart';
 import PairedChart from '@/components/chart/PairedChart';
 import { underlyingIdentity } from '@/components/chart/pairing';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
-import { BtnGroup, BuildupPill, DataStateBar, Empty, Panel, Pill, Stat } from './ui';
+import { BtnGroup, BuildupPill, DataStateBar, Panel, Pill, Stat } from './ui';
+import EmptyState from '@/components/ui/EmptyState';
 import { DASH, fixed, isNum, lakhs, rupees, strike as fmtStrike } from './lib/format';
 import { SYMBOLS } from './lib/labels';
 
@@ -89,10 +90,10 @@ export function OptionChartView({ symbol, setSymbol, optionType, setOptionType, 
           range="1D" timeframe="5minute" paneHeight={240}
           panes={{contract: {key: `${symbol}|${strike}|${optionType}`, closed: bars, candles: bars, label: `${label} candles`, title: label,
             meta: <p className={s.tiny}>Insight 5-minute candles{meta.source ? ` · ${meta.source}` : ''}</p>}}} />
-          : <Empty>Awaiting 5-minute candle data for {label}…</Empty>}
+          : <EmptyState state="waiting" what={`5-minute candles for ${label}`} />}
       </Panel>
       <Panel title="Option premium ADX & DMI momentum (5-min)">
-        <Empty>Not available: MIA&apos;s Insight data service computes ADX only for the index (see the ATM ± 2 corridor banner), not per option.</Empty>
+        <EmptyState state="unavailable" title="ADX not available per option" reason="MIA's Insight data service computes ADX only for the index (see the ATM ± 2 corridor banner), not per option." />
       </Panel>
       <AtmSignalsTable {...atm} session={session} now={now} onOpenChart={onOpenChart} initialSymbol={symbol} />
     </div>

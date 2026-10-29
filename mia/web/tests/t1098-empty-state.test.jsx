@@ -1,0 +1,100 @@
+// T-1098 (owner 19 Oct: empty and waiting states differ page to page): ONE empty state (components/ui/EmptyState) in three
+// plain states (waiting / nothing today / unavailable), its session words from the shell's session/mode answer (never a
+// clock literal), and the Trades, Dashboard and Insight call sites drawing it. Fixed session answers; no clock is read.
+import {describe, expect, it} from 'vitest';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {EmptySessionContext, EmptyState} from '../components/ui/EmptyState';
+import {emptyLine, sessionWords} from '../lib/ui-core/empty-words.js';
+import {MoversBody, SectorBars, NewsBody} from '../components/dashboard/parts.jsx';
+import {tradesKpis} from '../components/personal/trades-kpis.jsx';
+import MultiLine from '../components/market-insight/MultiLine.jsx';
+
+const text = html => html.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+const R = node => renderToStaticMarkup(node);
+// the shell hands its session/mode answer down to every EmptyState (components/shell/Shell.jsx)
+const inShell = (session, node) => R(<EmptySessionContext.Provider value={session}>{node}</EmptySessionContext.Provider>);
+const SCHEDULE = {segments: {CM_CAS: {continuous: ['09:15', '15:30']}, FO: {continuous: ['09:15', '15:40']}}};
+// session/mode answers (mia/orchestrator/session_mode.py shape) at fixed instants
+const PRE_OPEN = {mode: 'PRE_OPEN', trading_day: true, as_of: '2026-10-30T09:05:00+05:30', opens_in_seconds: 600, schedule: SCHEDULE};
+const EARLY = {mode: 'CLOSED', trading_day: true, as_of: '2026-10-30T07:30:00+05:30', opens_in_seconds: null, schedule: SCHEDULE};
+const AFTER_CLOSE = {mode: 'CLOSED', trading_day: true, as_of: '2026-10-30T18:00:00+05:30', schedule: SCHEDULE};
+const WEEKEND = {mode: 'CLOSED', trading_day: false, as_of: '2026-10-31T11:00:00+05:30', schedule: SCHEDULE};
+const HOLIDAY = {mode: 'HOLIDAY', trading_day: false, as_of: '2026-11-09T11:00:00+05:30'};
+const LIVE = {mode: 'LIVE', trading_day: true, as_of: '2026-10-30T11:00:00+05:30', closes_in_seconds: 16000, schedule: SCHEDULE};
+
+describe('the shared empty state: three plain states', () => {
+  it('waiting says what it waits for, since when, and pre-open when it is expected', () => {
+    const html = R(<EmptyState state="waiting" what="company prices" since="2026-10-30T03:31:00Z" session={PRE_OPEN} />);
+    expect(html).toContain('data-testid="empty-state"');
+    expect(html).toContain('data-state="waiting"');
+    expect(text(html)).toBe('Waiting for company prices since 09:01 · Expected from 09:15');
+  });
+
+  it('nothing today is an honest empty, with the session words only when it is about today', () => {
+    const today = R(<EmptyState title="No trades closed today" today session={PRE_OPEN} />);
+    expect(today).toContain('data-state="none"');
+    expect(text(today)).toBe('No trades closed today Market opens at 09:15');
+    expect(text(R(<EmptyState title="No strategies saved yet" session={PRE_OPEN} />))).toBe('No strategies saved yet');
+  });
+
+  it('unavailable gives the plain reason', () => {
+    const html = R(<EmptyState state="unavailable" reason="Kite quotes are not available." session={LIVE} />);
+    expect(html).toContain('data-state="unavailable"');
+    expect(text(html)).toBe('Not available Kite quotes are not available.');
+  });
+});
+
+describe('session words come from the session/mode answer, never a clock literal', () => {
+  it('reads the open time from the answer (pre-open countdown or the schedule before pre-open)', () => {
+    expect(sessionWords(PRE_OPEN)).toEqual({phase: 'before', opensAt: '09:15'});
+    expect(sessionWords(EARLY)).toEqual({phase: 'before', opensAt: '09:15'});
+    // a special session opens at its own time: the words follow the answer (Muhurat-like 18:00 open)
+    expect(sessionWords({...PRE_OPEN, as_of: '2026-11-08T17:50:00+05:30', opens_in_seconds: 600}).opensAt).toBe('18:00');
+  });
+
+  it('off-market says closed / holiday; in session, unknown or not read yet adds nothing', () => {
+    expect(sessionWords(AFTER_CLOSE).phase).toBe('closed');
+    expect(sessionWords(WEEKEND).phase).toBe('closed');
+    expect(sessionWords(HOLIDAY).phase).toBe('holiday');
+    for (const s of [LIVE, {mode: 'UNKNOWN'}, null, undefined]) expect(sessionWords(s)).toEqual({phase: null, opensAt: null});
+    expect(text(R(<EmptyState state="waiting" what="Kite fills" session={AFTER_CLOSE} />))).toBe('Waiting for Kite fills Market closed: expected at the next session');
+    expect(text(R(<EmptyState state="waiting" what="Kite fills" session={HOLIDAY} />))).toBe('Waiting for Kite fills Exchange holiday: expected at the next session');
+    expect(text(R(<EmptyState state="waiting" what="Kite fills" session={LIVE} />))).toBe('Waiting for Kite fills');
+    expect(text(R(<EmptyState state="waiting" what="Kite fills" session={null} />))).toBe('Waiting for Kite fills');
+  });
+
+  it("defaults to the session answer the shell hands down (none before it is read)", () => {
+    expect(text(inShell(PRE_OPEN, <EmptyState state="waiting" what="company prices" />))).toContain('Expected from 09:15');
+    expect(text(R(<EmptyState state="waiting" what="company prices" />))).toBe('Waiting for company prices');
+    expect(text(inShell(PRE_OPEN, <EmptyState state="waiting" what={<b>NIFTY candles</b>} />))).toBe('Waiting for NIFTY candles Expected from 09:15');
+  });
+
+  it('one-line callers get the same words', () => {
+    expect(emptyLine({state: 'waiting', what: 'Kite fills', session: PRE_OPEN})).toBe('Waiting for Kite fills · Expected from 09:15');
+    expect(emptyLine({state: 'unavailable', title: 'Trade Tracker positions not readable', reason: 'HTTP 503'})).toBe('Trade Tracker positions not readable · HTTP 503');
+  });
+});
+
+describe('call sites draw the shared state (the page copies are gone)', () => {
+  it('Dashboard sectors, movers and news', () => {
+    const sectors = inShell(PRE_OPEN, <SectorBars sectors={[]} frozen={null} />);
+    expect(text(sectors)).toContain('Waiting for company prices');
+    expect(text(sectors)).toContain('Expected from 09:15');
+    const movers = R(<MoversBody lists={{rising: [], falling: [], unavailable: null}} basis="prev" onBasis={() => {}} onOpen={() => {}} frozen={null} />);
+    expect(movers.match(/data-state="waiting"/g)).toHaveLength(2);
+    expect(text(movers)).not.toMatch(/No priced companies/);
+    const oneSide = R(<MoversBody lists={{rising: [{symbol: 'ABC', move: 1.2, sector: 'IT'}], falling: [], unavailable: null}} basis="prev" onBasis={() => {}} onOpen={() => {}} frozen={null} />);
+    expect(text(oneSide)).toContain('No company falling');
+    expect(text(R(<NewsBody news={{available: false, error: 'HTTP 502', stories: []}} />))).toBe('News not available HTTP 502');
+  });
+
+  it('Trades KPIs: no fills read yet is waiting for them, with the session words', () => {
+    const net = tradesKpis({day: null, strip: {lastSync: null}, lanes: {open: [], carried: [], closedToday: [], earlier: []}, ctx: {}, session: PRE_OPEN})
+      .find(k => k.id === 'wonlost');
+    expect(net.reason).toBe('Waiting for Kite fills · Expected from 09:15');
+  });
+
+  it('Insight charts', () => {
+    expect(text(inShell(EARLY, <MultiLine times={[]} series={[]} label="NIFTY PCR" />))).toBe('Waiting for points for NIFTY PCR Expected from 09:15');
+  });
+});

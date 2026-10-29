@@ -402,11 +402,11 @@ describe('context band and questions', () => {
     expect(closed).not.toContain('DEMO DATA');
     expect(closed).toContain('disabled in the application');
     const live = T({ data: demo, testStatus: { available: false, market_live: true, reason: 'MARKET_SESSION_LIVE' } });
-    expect(live).toContain('NO LIVE DATA');
+    expect(live).toContain('No live data');
     expect(live).not.toContain('DEMO DATA');
-    expect(T({ data: demo })).toContain('NO LIVE DATA');   // no status: fails closed
+    expect(T({ data: demo })).toContain('No live data');   // no status: fails closed
     expect(T({})).not.toContain('DEMO DATA');
-    expect(T({})).not.toContain('NO LIVE DATA');
+    expect(T({})).not.toContain('No live data');
   });
 });
 
