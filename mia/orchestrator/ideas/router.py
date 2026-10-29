@@ -489,7 +489,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     def annotate_ideas(items: list[dict]) -> None:
         """T-229 2.5: contract_state on each live idea, a display status (an ACTIVE / PENDING idea on an EXPIRED or
         INVALID_CONTRACT contract is reported with that state; the stored status is kept as stored_status and never
-        rewritten) and approval {inbox_status, link_state}. UNVERIFIED keeps the status but is never called valid."""
+        rewritten) and approval {inbox_status, link_state, close_kind}. UNVERIFIED keeps the status but is never called valid."""
         from orchestrator.contract_validity import NOT_LIVE, contract_check, prime_kept
         rows, _ = catalogue_snapshot()
         today = clk.today()   # T-2108: the engine clock (live: the wall clock), so a test can pin the day
@@ -513,7 +513,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             item["approval"] = {"inbox_status": statuses[-1] if statuses else None,
                                 "approved": "APPROVED" in statuses,
                                 "link_state": link["state"] if link else None,
-                                "link_id": link["link_id"] if link else None}
+                                "link_id": link["link_id"] if link else None,
+                                # T-1931: how a tracked trade ended (T-1038, set when the link closes; None otherwise)
+                                "close_kind": link.get("close_kind") if link else None}
 
     def find_idea(store: IdeaStore, idea_id: str) -> dict:
         found = store.idea(idea_id)   # T-252: indexed lookup (was a scan of the newest 1000 ideas)
