@@ -8,7 +8,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import sqlite3
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time
 from pathlib import Path
 
 import pytest
@@ -61,7 +61,7 @@ def held(tmp_path):
 
 def _run(tmp_path, h, *, current=True, budget=3600.0, monkeypatch=None):
     calls, checked = [], []
-    monkeypatch.setattr(run_wait, "current_for", lambda root, config, session, now=None: (
+    monkeypatch.setattr(run_wait, "current_for", lambda root, config, session: (
         checked.append(session) or (current, "current through Thu 29 Oct" if current else "data only to Wed 28 Oct",
                                     {"run_id": "r-rebuild", "started_at": "2026-10-29T11:42:00+00:00",
                                      "finished_at": "2026-10-29T13:18:00+00:00", "cells": 1200})))
@@ -135,26 +135,33 @@ def _cache(root: Path, version: str, *, record_newest: str | None):
                                       "written_at": "2026-10-29T13:17:00+00:00"}), encoding="utf-8")
 
 
-NOW = datetime(2026, 10, 29, 13, 20, tzinfo=timezone.utc)
-
-
 def test_current_needs_the_version_and_a_data_record_holding_the_session(tmp_path, monkeypatch):
     monkeypatch.setattr(gate_store, "current_version", lambda *a, **k: "v-29")
     _cache(tmp_path, "v-29", record_newest="2026-10-29")
-    ok, why, run = run_wait.current_for(tmp_path, CONFIG, SESSION, NOW)
-    assert ok and run["run_id"] == "r-rebuild" and "current" in why
-    assert run_wait.current_for(tmp_path, CONFIG, None, NOW)[0]                       # stale_check: version only
+    ok, why, run = run_wait.current_for(tmp_path, CONFIG, SESSION)
+    assert ok and run["run_id"] == "r-rebuild" and "2026-10-29" in why
+    assert run_wait.current_for(tmp_path, CONFIG, None)[0]                       # stale_check: version only
 
 
 @pytest.mark.parametrize("version, newest", [("v-28", "2026-10-29"), ("v-29", "2026-10-28"), ("v-29", None)])
 def test_another_version_older_data_or_no_record_is_never_current(tmp_path, monkeypatch, version, newest):
     monkeypatch.setattr(gate_store, "current_version", lambda *a, **k: "v-29")
     _cache(tmp_path, version, record_newest=newest)
-    assert run_wait.current_for(tmp_path, CONFIG, SESSION, NOW)[0] is False
+    assert run_wait.current_for(tmp_path, CONFIG, SESSION)[0] is False
+
+
+@pytest.mark.parametrize("change", [{"source": coverage.SOURCE_DATA_JOBS}, {"written_at": "2026-10-29T11:00:00+00:00"}])
+def test_a_record_not_written_by_that_run_is_never_current(tmp_path, monkeypatch, change):
+    # the after-close data_coverage job's record (data on disk, not the run) or one older than the run's start
+    monkeypatch.setattr(gate_store, "current_version", lambda *a, **k: "v-29")
+    _cache(tmp_path, "v-29", record_newest="2026-10-29")
+    target = coverage.path(tmp_path, CONFIG)
+    target.write_text(json.dumps({**json.loads(target.read_text(encoding="utf-8")), **change}), encoding="utf-8")
+    assert run_wait.current_for(tmp_path, CONFIG, SESSION)[0] is False
 
 
 def test_no_cache_is_not_current(tmp_path):
-    assert run_wait.current_for(tmp_path, CONFIG, SESSION, NOW) == (False, "no backtest cache yet", {})
+    assert run_wait.current_for(tmp_path, CONFIG, SESSION) == (False, "no backtest cache yet", {})
 
 
 # ── the stale-cache rebuild job waits the same way ─────────────────────────────────────────────────────────────
@@ -186,7 +193,7 @@ def test_the_rest_proceeds_after_a_chain_whose_backtest_waited_for_the_rebuild(t
     data = tmp_path / "data"
     data.mkdir()
     h = Held(data, release_at=1800.0)                     # the deploy's rebuild ends 30 min into the wait
-    monkeypatch.setattr(run_wait, "current_for", lambda root, config, session, now=None: (
+    monkeypatch.setattr(run_wait, "current_for", lambda root, config, session: (
         True, "current through Thu 29 Oct", {"run_id": "r-rebuild", "cells": 1200}))
     clock_now = [datetime.combine(SESSION, time(16, 0), IST)]
 

@@ -3773,9 +3773,10 @@ settings:
     - 2
     require_output: true
   - name: backtest_run
-    module: replay_lab.backtest.cli
+    module: replay_lab.backtest.run_wait
     args:
-    - run
+    - --session
+    - '{session}'
     - --gate
     schedule:
       after_close_minutes: 30
@@ -7114,6 +7115,8 @@ code_constants:
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: mia/replay_lab/backtest/incremental.py, class: PROTOCOL, names: ["STORE_SCHEMA"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/replay_lab/backtest/run_wait.py, class: OPERATIONS, names: ["EXIT_LOCK_BUSY", "POLL_SECONDS"],
+     reason: "the lock-busy exit code (cli run's, TRANSIENT for the scheduler) and how often a waiting chain step checks the backtest run lock: plumbing with no trading value"}
   - {file: mia/replay_lab/backtest/stale_check.py, class: OPERATIONS, names: ["PROGRESS_STALE_MINUTES"],
      reason: "a rebuild progress file not updated for this many minutes is considered stale (the rebuild was killed): plumbing with no trading value"}
   - {file: mia/replay_lab/backtest/stats.py, class: PROTOCOL, names: ["SCHEMA"],

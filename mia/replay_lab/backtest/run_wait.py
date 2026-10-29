@@ -10,8 +10,8 @@ night although the rebuild had written results current through the session.
 When the lock is free it runs ``cli run`` as before. When it is held it waits for the holder (polling the lock, at
 most the chain's wait budget, batches.yaml settings.chain_wait_max_minutes), then:
 
-- the results are CURRENT for the session (the newest complete gate run is built for the version this code computes,
-  its own data coverage record holds the session and the freshness rule says current): exit 0, "already current,
+- the results are CURRENT for the session (the newest complete gate run is built for the version this code computes
+  and its own data coverage record holds the session in every layer): exit 0, "already current,
   built by <that run>", nothing replayed;
 - otherwise (older data, another version, no coverage record: never counted as done) it runs ``cli run`` itself;
 - the budget runs out with the lock still held: exit 1 (cli's lock-busy exit, TRANSIENT), the scheduler retries.
@@ -24,7 +24,7 @@ from __future__ import annotations
 import argparse
 import sys
 import time as clock
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from pathlib import Path
 from typing import Callable
 
@@ -62,21 +62,23 @@ def wait_until_free(root: Path, budget: float, *, now: Callable[[], float] = clo
     ``budget`` seconds. The lock is probed (taken and released at once); ``now`` / ``wait`` are injected in tests."""
     from replay_lab.backtest.cli import single_run_lock
     start = now()
-    while True:
-        handle = single_run_lock(root)
-        if handle is not None:
-            handle.close()
-            return now() - start
+    handle = single_run_lock(root)
+    while handle is None:                 # bounded by ``budget``: a wait inside one chain step, not a scheduler
         left = budget - (now() - start)
         if left <= 0:
             return None
         wait(min(poll, left))
+        handle = single_run_lock(root)
+    handle.close()
+    return now() - start
 
 
-def current_for(root: Path, config: dict, session: date | None, now: datetime | None = None) -> tuple[bool, str, dict]:
+def current_for(root: Path, config: dict, session: date | None) -> tuple[bool, str, dict]:
     """(current, plain reason, newest complete gate run). Fail closed: no cache, another version, or (with a session)
-    no coverage record of that run or results not current through the session is not current."""
-    from replay_lab.backtest import gate_store
+    no data coverage record written by that run (replay_lab.backtest.coverage, source gate_run, written after the run
+    started) or a record whose data does not hold the session in every layer is not current. A replay of the same data
+    gives the same results, so a run whose own data holds the session is what this chain step would produce."""
+    from replay_lab.backtest import coverage, gate_store
     path = gate_store.store_path(root, config)
     if not path.is_file():
         return False, "no backtest cache yet", {}
@@ -88,15 +90,29 @@ def current_for(root: Path, config: dict, session: date | None, now: datetime | 
         return False, f"the newest complete run is for version {run.get('config_version')}, not {version}", run
     if session is None:
         return True, f"built for version {version}", run
-    from orchestrator import backtest_freshness
-    from replay_lab.backtest import coverage
-    verdict = backtest_freshness.assess(now=now or datetime.now(timezone.utc), expected=session, latest_complete=run,
-                                        latest_any=None, coverage=coverage.read(coverage.path(root, config)))
-    if verdict.get("data_coverage") is None:
+    record = coverage.read(coverage.path(root, config))
+    if not _written_by(record, run):
         return False, "the newest complete run left no record of which session its data holds", run
-    if verdict["state"] not in (backtest_freshness.CURRENT, backtest_freshness.PARTIAL) or verdict.get("stale"):
-        return False, verdict.get("message") or f"not current through {session.isoformat()}", run
-    return True, verdict.get("message") or f"current through {session.isoformat()}", run
+    day = session.isoformat()
+    behind = sorted(name for name, layer in (record.get("layers") or {}).items()
+                    if not layer.get("as_of_session") or layer["as_of_session"] < day)
+    if not record.get("as_of_session") or record["as_of_session"] < day or behind:
+        return False, (f"its data holds only to {record.get('as_of_session')}"
+                       + (f" ({', '.join(behind)} behind)" if behind else "") + f", not {day}"), run
+    return True, f"its data holds {day} in every layer", run
+
+
+def _written_by(record: dict | None, run: dict) -> bool:
+    """The coverage record was written by ``run`` (a gate run's record, written after that run started)."""
+    from replay_lab.backtest.coverage import SOURCE_GATE_RUN
+    if not record or record.get("source") != SOURCE_GATE_RUN or not run.get("started_at"):
+        return False
+    try:
+        written = datetime.fromisoformat(str(record.get("written_at")).replace("Z", "+00:00"))
+        started = datetime.fromisoformat(str(run["started_at"]).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return written >= started
 
 
 def built_by(run: dict) -> str:
@@ -106,8 +122,7 @@ def built_by(run: dict) -> str:
 
 def run(cli_args: list[str], session: date | None, budget: float, *, root: Path | None = None,
         config: dict | None = None, now: Callable[[], float] = clock.monotonic,
-        wait: Callable[[float], None] = clock.sleep, wall: Callable[[], datetime] | None = None,
-        main: Callable[[list[str]], int] | None = None) -> int:
+        wait: Callable[[float], None] = clock.sleep, main: Callable[[list[str]], int] | None = None) -> int:
     from replay_lab.backtest import cli, data_root, load_config
     config = config if config is not None else load_config()
     root = root if root is not None else data_root(config)
@@ -122,7 +137,7 @@ def run(cli_args: list[str], session: date | None, budget: float, *, root: Path 
               file=sys.stderr, flush=True)
         return EXIT_LOCK_BUSY
     if waited > 0:
-        current, why, newest = current_for(root, config, session, (wall or (lambda: datetime.now(timezone.utc)))())
+        current, why, newest = current_for(root, config, session)
         if current:
             line = f"backtest results already current, built by {built_by(newest)} that held the run lock: {why}"
             print(line, flush=True)
