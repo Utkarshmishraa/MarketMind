@@ -947,9 +947,14 @@ class Engine:
             stored = rt.scan.levels.get("close") if rt.scan is not None else None
             rt.pdc, _mismatch = self._mods["bars"].check_pdc(t.prev_close, stored, self.cfg.rules.pdc.mismatch_warn_pct)
             if _mismatch is not None:
-                log.warning("pdc_mismatch", extra={"log_event": "pdc_mismatch", "log_fields": {
+                # T-1993 (live 26 Oct 10:33: 106 WARN at one start, NIFTY 50 22600.0 vs 22517.0): an expected
+                # difference, not a data fault. The tick's prev_close is the official close; the stored value is the
+                # last 1-minute bar's close, which is not: since 3 Aug 2026 a CAS stock closes at the closing-auction
+                # price and the index is computed from those closes, frozen 15:15-15:35 (config/session_schedule.yaml
+                # era NSE-CAS-2026-08: NSE/CMTR/74466, NSE/CMTR/73362 sec. 6.5). The tick value is kept; INFO only.
+                log.info("pdc_mismatch", extra={"log_event": "pdc_mismatch", "log_fields": {
                     "symbol": t.symbol, "tick_pdc": t.prev_close, "stored_close": stored,
-                    "mismatch_pct": _mismatch,
+                    "mismatch_pct": _mismatch, "compared_with": "last 1-minute close (not the official close)",
                 }})
         elif not tick_before_open and rt.pdc is None and t.prev_close:
             rt.pdc = t.prev_close

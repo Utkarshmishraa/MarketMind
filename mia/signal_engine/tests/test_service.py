@@ -329,7 +329,7 @@ def test_preopen_tick_does_not_latch_previous_close_but_open_tick_does(tmp_path,
                     ts_recv=ts.astimezone(timezone.utc), ltp=100.0, volume_cum=None, ltq=None,
                     prev_close=prev_close)
 
-    with caplog.at_level("WARNING", logger="signal_engine.service"):
+    with caplog.at_level("INFO", logger="signal_engine.service"):
         eng.on_tick(tick(at(8, 46), 95.0))
         assert rt.pdc == 99.5
         assert rt.pdc_from_tick is False
@@ -337,7 +337,10 @@ def test_preopen_tick_does_not_latch_previous_close_but_open_tick_does(tmp_path,
         eng.on_tick(tick(at(9, 15), 99.0))
         assert rt.pdc == 99.0
         assert rt.pdc_from_tick is True
-        assert any("pdc_mismatch" in record.message for record in caplog.records)
+        pdc_lines = [r for r in caplog.records if "pdc_mismatch" in r.message]
+        # T-1993: one INFO line (an expected difference: the stored value is the last 1-minute close, not the
+        # official close); old code: a WARNING for every symbol at each start
+        assert [r.levelname for r in pdc_lines] == ["INFO"]
     asyncio.run(eng.shutdown())
 
 
