@@ -64,6 +64,9 @@ class Job:
     # T-2098: the night rest (deploy/docker/rest_cycle.py) stops the stack only when every critical job of the session
     # is SUCCESS (the chain summary lists the ones that are not); otherwise the stack stays up and says why.
     critical: bool = False
+    # T-2344: the job reads the collector's data of the session (config/batches.yaml `collector`); the collector rests
+    # once every such job of the session is SUCCESS (deploy/docker/rest_cycle.py collector_rest_decision)
+    collector: bool = False
 
     def due_at(self, session: date, market_close: time) -> datetime:
         if self.at_ist is not None:
@@ -393,7 +396,8 @@ def parse_config(raw: dict) -> Settings:
                         night_hold=hold == "night",
                         depends_on=_names(entry.get("depends_on"), name),
                         not_before=str(not_before).strip() if not_before is not None else None,
-                        critical=bool(entry.get("critical", False))))
+                        critical=bool(entry.get("critical", False)),
+                        collector=bool(entry.get("collector", False))))
     state = os.getenv("BATCH_SCHEDULER_STATE") or settings.get("state_file") or "orchestrator/data/batch_scheduler/state.json"
     market_close, market_close_spec = _time_or_anchor(settings.get("market_close_ist", DEFAULT_CLOSE_SPEC),
                                                       "market_close_ist")

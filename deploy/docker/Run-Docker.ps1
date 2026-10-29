@@ -2,8 +2,10 @@
 param(
     # T-1172: ai-on / ai-off start and stop only the on-demand AI services (compose profile 'ai'); scripts/mm.ps1 ai on|off
     # T-2123: feed-up = the collector's own compose project <stack>-feed (compose.feed.yaml): `scripts/mm.ps1 deploy
-    # collector` (refused in the change freeze, no override) and the morning start (-StartOnly) are its only callers
-    [ValidateSet('up', 'down', 'build', 'ps', 'logs', 'aiad-token', 'snapshot', 'ai-on', 'ai-off', 'feed-up')]
+    # collector` (refused in the change freeze, no override) and the morning start (-StartOnly) are its only callers.
+    # T-2344: feed-down = the collector's rest after its own after-close work (deploy/docker/rest_cycle.py
+    # rest-collector): the same compose down of <stack>-feed that 'down' runs first; refused in the freeze, no override
+    [ValidateSet('up', 'down', 'build', 'ps', 'logs', 'aiad-token', 'snapshot', 'ai-on', 'ai-off', 'feed-up', 'feed-down')]
     [string]$Action = 'up',
     # T-2123: feed-up only: start the collector from its existing image when it is not running (the morning start, the
     # first watchdog run after a PC restart); never builds, never recreates a running collector, so it is allowed in the
@@ -59,10 +61,6 @@ param(
     [switch]$ReuseImages,
     [switch]$RestartAll,
     [switch]$DryRun,
-    # T-1921 (build once, test the artifact): -Action build only, production stack: build into marketmind/<service>:<ImageTag>
-    # (gate-<12 hex of the commit's git tree>, scripts/mm.ps1 gate with deploy/ops.conf GATE_BUILD_ONCE=1) instead of the
-    # stack's own tag, so the gate tests the images the deploy then reuses; :prod and the running stack are never touched.
-    [string]$ImageTag = '',
     # The Run-Docker lock (RunDockerLock.ps1) for tests only (the same two parameters as Snapshot-Retention.ps1): a behaviour test passes its own
     # lock name so it never takes, or waits on, the machine-wide lock a real deploy or the nightly snapshot holds.
     # 24 Oct: Test-RunDockerCaptureHold's allowed cases waited up to 30 min on that lock during the 04:30 snapshot.
@@ -85,15 +83,10 @@ if ($StartOnly -and $Action -ne 'feed-up') { throw 'T-2123: -StartOnly is for -A
 $StackEnv = Get-MmEnvironment $Stack
 $ProdEnv = Get-MmEnvironment prod
 $Project = $StackEnv.name
-if ($ImageTag) {
-    if ($Action -ne 'build' -or $Stack -ne 'prod' -or $Service.Count -gt 0) { throw "T-1921: -ImageTag is for a full '-Action build' of the production stack only" }
-    if ($ImageTag -cnotmatch '^gate-[0-9a-f]{12}$') { throw "T-1921: -ImageTag must be gate-<12 hex of the git tree> (got '$ImageTag')" }
-}
 
 $ErrorActionPreference = 'Stop'
 # T-1416: commit-tagged images (marketmind/<service>:<sha8>) for a rollback without a build
 . (Join-Path $PSScriptRoot 'DeployImages.ps1')
-. (Join-Path $PSScriptRoot 'GateImages.ps1')   # T-1921: the gate's image record (build once, test the artifact)
 . (Join-Path $PSScriptRoot 'DeployEvidence.ps1')   # T-1487/T-1488: the in-session lane rule and the deploy record
 $LocalData = Join-Path $PSScriptRoot '..\..\local-data'
 $DeployLane = 'run-docker'; $DeployEvidence = ''
@@ -107,10 +100,7 @@ if ($DryRun) {
     $dryServices = if ($Action -eq 'feed-up') { $FeedServices } elseif ($Service.Count -gt 0) { $Service } else { $AllServices }
     $untouched = if ($Action -eq 'feed-up') { 'the app project' } else { "$($FeedServices -join ', ') (project $($StackEnv.name)-feed)" }
     $plan = 'BUILD'
-    if ($ReuseImages -and (Test-MmGateImageRecord -LocalData $LocalData -Sha8 $drySha8 -Services $dryServices).State -eq 'mismatch') {
-        $plan = "BUILD (T-1921: $drySha8's images are not the ones its gate tested)"
-    }
-    elseif ($ReuseImages -and (Test-MmShaImages -Services $dryServices -Sha8 $drySha8)) { $plan = 'REUSE (retag :prod, up --no-build, no build)' }
+    if ($ReuseImages -and (Test-MmShaImages -Services $dryServices -Sha8 $drySha8)) { $plan = 'REUSE (retag :prod, up --no-build, no build)' }
     elseif ($ReuseImages) {
         $twin = Find-MmSameTreeSha8 -Services $dryServices -Repo $dryRepo -FullSha $dryFull
         if ($twin) { $plan = "REUSE same tree as $twin (retag :$drySha8 and :prod, up --no-build, no build)" }
@@ -122,7 +112,7 @@ if ($DryRun) {
 $CaptureServices = Get-MmServices -Kind capture   # live ticks/bars/gap refill; the scheduled Kite archive jobs
 # T-2123 (review 26 Oct #7): the test clock is honoured only under tests. MM_TEST_CLOCK=1 (the tests' marker, which also
 # lets scripts/market_hours_guard.py read MM_NOW) refuses every production change unless a test passes its own lock
-if ($Action -in @('up', 'build', 'down', 'feed-up') -and $Stack -eq 'prod' -and "$env:MM_TEST_CLOCK" -eq '1' -and $LockName -eq 'Global\MarketMind-RunDocker') {
+if ($Action -in @('up', 'build', 'down', 'feed-up', 'feed-down') -and $Stack -eq 'prod' -and "$env:MM_TEST_CLOCK" -eq '1' -and $LockName -eq 'Global\MarketMind-RunDocker') {
     throw "T-2123: MM_TEST_CLOCK=1 (a test clock) is set: no production '$Action' runs under a test clock"
 }
 $FeedRunning = $false
@@ -138,6 +128,12 @@ if ($Action -eq 'feed-up' -and $Stack -eq 'prod') {
     if ($feedHold.Held -and -not ($StartOnly -and -not $FeedRunning)) {
         throw "T-2123: the collector is not changed $($feedHold.Start)-$($feedHold.End) IST on trading day $($feedHold.Day) (no override); deploy it after $($feedHold.End) IST: scripts\mm.ps1 deploy collector <sha>"
     }
+}
+if ($Action -eq 'feed-down' -and $Stack -eq 'prod') {
+    # T-2344: the collector is never stopped inside the change freeze (it would lose ticks for good); no override
+    . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
+    $feedHold = Get-ChangeFreezeHold -Now $Now
+    if ($feedHold.Held) { throw "T-2344: the collector is not stopped $($feedHold.Start)-$($feedHold.End) IST on trading day $($feedHold.Day) (no override)" }
 }
 if ($Action -in @('up', 'build', 'down') -and $Stack -eq 'prod') {
     . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
@@ -166,7 +162,7 @@ $smokeFailed = $false   # T-1133: set by the post-deploy smoke
 $skipCompose = $false; $RestartedServices = $null   # T-1707: a full up whose plan recreates nothing runs no compose up
 # T-897: a deploy and the nightly snapshot never run in parallel in the one compose project (RunDockerLock.ps1)
 . (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
-if ($Action -in @('up', 'build', 'down', 'snapshot', 'ai-on', 'ai-off', 'feed-up')) {
+if ($Action -in @('up', 'build', 'down', 'snapshot', 'ai-on', 'ai-off', 'feed-up', 'feed-down')) {
     $lockMinutes = 30
     if ('snapshot' -eq $Action) { $lockMinutes = 20 }   # a deploy waits out a whole snapshot; a snapshot waits less
     if ($LockWaitMinutes -gt 0) { $lockMinutes = $LockWaitMinutes }
@@ -299,9 +295,6 @@ Write-Host "AI mode: $($aiHost.Mode); news writer: $($aiHost.NewsWriter)." -Fore
 # from deploy/docker/environments.json; T-972: containers <name>-web, -decisions, ...)
 $env:MARKETMIND_NAME_PREFIX = $StackEnv.name
 $env:MARKETMIND_IMAGE_TAG = $StackEnv.image_tag
-if ($ImageTag) {
-    $env:MARKETMIND_IMAGE_TAG = $ImageTag
-}
 $env:MARKETMIND_WEB_PORT = [string]$StackEnv.port
 $env:MARKETMIND_MARKET_SOURCE = $StackEnv.market_source
 # T-1661: the dev perf capture's one switch, deploy\ops.conf PERF_CAPTURE_ENABLED (missing = off), for web and decisions
@@ -478,6 +471,8 @@ try {
         Write-Host "AIAD client token written to $tokenFile (not shown). Restart decisions and server to use it." -ForegroundColor Green
         return
     }
+    # T-2123 / T-2344: the one stop of the collector's project, run by 'down' (first) and by 'feed-down' (alone)
+    $feedDown = @('compose', '--project-name', "$Project-feed", '--file', 'compose.feed.yaml', 'down')
     switch ($Action) {
         'up' {
             # T-2123 cutover guard: a full up runs --remove-orphans, which would remove the collector still created by the
@@ -495,19 +490,12 @@ try {
             # T-1416: the images this deploy needs, tagged :<sha8> as well as :prod (DeployImages.ps1)
             $imageServices = if ($Service.Count -gt 0) { $Service } else { $AllServices }
             $reused = $false
-            # T-1921: an image the gate tested (local-data\gate-logs\<sha8>\images.txt) is reused only while its id still matches
-            $gateRecord = if ($Stack -eq 'prod' -and $ReuseImages) { Test-MmGateImageRecord -LocalData $LocalData -Sha8 $sha8 -Services $imageServices } else { @{ State = 'none' } }
-            if ($gateRecord.State -eq 'mismatch') { Write-Host "T-1921: ${sha8}'s images are not the ones its gate tested ($($gateRecord.Detail)); rebuilding $sha8." -ForegroundColor Yellow }
-            elseif ($gateRecord.State -eq 'match') { Write-Host "T-1921: ${sha8} reuses the images its gate built and tested." -ForegroundColor Cyan }
-            if ($Stack -eq 'prod' -and $ReuseImages -and $gateRecord.State -ne 'mismatch') {
+            if ($Stack -eq 'prod' -and $ReuseImages) {
                 $reused = Restore-MmShaImages -Services $imageServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG
                 if ($reused) { Write-Host "T-1416: ${sha8} from its commit-tagged images (no build): $($imageServices -join ', ')." -ForegroundColor Cyan }
                 else {
                     # T-1707: the main merge commit of a deployed develop commit has the same tree: its images, no build
                     $twin = Find-MmSameTreeSha8 -Services $imageServices -Repo $repoRoot -FullSha $sha
-                    if ($twin -and (Test-MmGateImageRecord -LocalData $LocalData -Sha8 $twin -Services $imageServices).State -eq 'mismatch') {
-                        Write-Host "T-1921: $twin's images are not the ones its gate tested; not reused." -ForegroundColor Yellow; $twin = ''
-                    }
                     if ($twin) { $reused = Restore-MmShaImages -Services $imageServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG -SourceSha8 $twin }
                     if ($reused) { Write-Host "T-1707: ${sha8} has the same tree as $twin; its images reused (no build): $($imageServices -join ', ')." -ForegroundColor Cyan }
                     else { Write-Host "T-1416: not every marketmind/<service>:${sha8} image is present (nor for a commit with the same tree); rebuilding $sha8." -ForegroundColor Yellow }
@@ -568,9 +556,13 @@ try {
         'down' {
             # T-2123 / owner 29 Oct: the night rest stops both projects (off-market; refused in the freeze above): the
             # collector's project first, then the app (whose network it joins); volumes and images stay
-            & docker compose --project-name "$Project-feed" --file compose.feed.yaml down
+            & docker @feedDown
             if ($LASTEXITCODE -ne 0) { throw "docker compose down of $Project-feed failed with exit code $LASTEXITCODE" }
             $dockerArgs += $aiProfile + @('down', '--remove-orphans')
+        }
+        'feed-down' {
+            # T-2344: only the collector's project, the same command 'down' runs first; the app project keeps running
+            $dockerArgs = $feedDown
         }
         'feed-up' {
             # T-2123: the collector's own project, the only path that changes it (mm deploy collector) or starts it
@@ -605,11 +597,6 @@ try {
             $upServices = $FeedServices
         }
         'build' {
-            # T-1921: the gate's build follows the deploy's build order (T-1201: one image of each Python recipe first)
-            if ($ImageTag) {
-                & docker @dockerArgs build decisions jobs
-                if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
-            }
             $dockerArgs += $aiProfile + @('build')
         }
         'ps' { $dockerArgs += $aiProfile + @('ps') }
