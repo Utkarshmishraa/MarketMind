@@ -6845,6 +6845,8 @@ code_constants:
      meaning: "T-2079: up to this many series a few bars short in the newest session, backtest results read current with a note"}
   - {file: mia/orchestrator/alert_review.py, name: TAPE_WINDOW_S, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
      meaning: "seconds around an event a recorded quote may price it"}
+  - {file: mia/replay_lab/sandbox/ports.py, name: LEASE_GAP_S, class: TRADING_VALUE, value: 180.0, status: UNCALIBRATED,
+     meaning: "T-2265: a contract's tick tape silent longer than this many seconds is read as a lease end and a new lease (replay tape_minutes / option_bar_shadow); 29 Oct 2026 tape: in-lease silences up to 112 s, lease gaps 204 s and more"}
   - {file: mia/orchestrator/alerts/config.py, name: SAFE_APPROACH, class: TRADING_VALUE, value: {"stop_fraction": 0.25, "target_fraction": 0.15, "min_denominator_pct": 0.03}, status: UNCALIBRATED,
      meaning: "fallback approach thresholds (stop/target fractions) when alerts.yaml is unreadable"}
   - {file: mia/orchestrator/alerts/config.py, name: SAFE_OVERDUE_MINUTES, class: TRADING_VALUE, value: 10.0, status: UNCALIBRATED,
