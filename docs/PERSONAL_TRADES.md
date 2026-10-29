@@ -318,7 +318,7 @@ Event payload (posted to the inbox):
  "levels": {"stop": 42.0, "targets": [57.0, 62.0, 67.0], "underlying_invalidation": 2179.7, "method": "...",
             "label": "MIA rule levels — decision support, not advice", "config_version": "..."},
  "current_stop": 42.0,
- "message": "Your position (personal trade) — MIA rule levels, decision support only, no orders placed. APLAPOLLO26OCT2140PE: APLAPOLLO 2,165.00 is 14.7 pts (0.8 ATR 15m) from the invalidation 2,179.70: one average bar from your stop."}
+ "message": "Your position (personal trade) — MIA rule levels, decision support only, no orders placed. APLAPOLLO26OCT2140PE: APLAPOLLO 2,165.00 is 14.7 pts (0.8 ATR 15m) from the invalidation 2,179.70: one average bar from the stop in force, the MIA rule stop."}
 ```
 
 ### `GET /api/tracker/personal/positions`
