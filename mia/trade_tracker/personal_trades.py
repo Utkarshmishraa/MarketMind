@@ -61,7 +61,8 @@ def _signal_engine_symbol(symbol: str) -> str:
 # R-083 / T-253: LIMIT_STOP_ADVISED and LIMIT_LOSS_EXIT are retired (the rupee budget is sizing information, never a
 # stop). They are no longer produced; stored events keep their type and the UI labels them "retired rule".
 EVENT_TYPES = ("PERSONAL_OPENED", "STOP_NEAR", "STOP_HIT", "TRAILING_STOP_HIT", "TARGET_n_HIT", "TRAIL_MOVED",
-               "PERSONAL_CLOSED", "POSITION_ADDED", "PLAN_EXIT_NEAR", "PLAN_EXIT_REACHED", "USER_STOP_MOVED", "WATCH_LOST")
+               "PERSONAL_CLOSED", "POSITION_ADDED", "PLAN_EXIT_NEAR", "PLAN_EXIT_REACHED", "USER_STOP_MOVED", "WATCH_LOST",
+               "MIA_STOP_REACHED")
 # T-905 / SSOT-04: retired types (LIMIT_STOP_ADVISED, LIMIT_LOSS_EXIT, and the DAILY_LIMIT_* / DAILY_BUDGET_* types of
 # the removed personal limits, T-400 / T-887) have ONE home, config/alerts.yaml `retired.events`, read through
 # market_contracts.alert_types (was LEGACY_EVENT_TYPES + RETIRED_EVENT_TYPES here and a different copy on the Desk).
@@ -77,9 +78,12 @@ def retired_event_types() -> frozenset[str]:
         log.warning("retired alert types unavailable (events shown without the retired label): %s", exc)
         return frozenset()
 # T-400 alert classes (design 7): only STOP_HIT and PLAN_EXIT_REACHED interrupt (CRITICAL).
+# T-2139: MIA's (trailed) stop crossed while YOUR stop (plan / GTT) is the one in force: a labelled notice, never critical
+# (no alerts.yaml tier: the alert service files it as INFO, no sound)
+MIA_STOP_REACHED = "MIA_STOP_REACHED"
 ALERT_CLASS = {"STOP_HIT": "CRITICAL", "TRAILING_STOP_HIT": "CRITICAL", "PLAN_EXIT_REACHED": "CRITICAL",
                "STOP_NEAR": "ACTION", "PLAN_EXIT_NEAR": "ACTION",
-               "POSITION_ADDED": "INFO", "USER_STOP_MOVED": "INFO", "WATCH_LOST": "ACTION"}
+               "POSITION_ADDED": "INFO", "USER_STOP_MOVED": "INFO", "WATCH_LOST": "ACTION", MIA_STOP_REACHED: "INFO"}
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 log = logging.getLogger(__name__)
 
@@ -1342,28 +1346,35 @@ class PersonalTracker(LivePriceMixin):
 
     async def _check(self, client, pos: dict, now: datetime) -> None:
         """STOP_HIT / STOP_NEAR / TARGET_n_HIT / TRAIL_MOVED against the leg's own anchor entry and current stop.
-        Each at most once per leg per level (event_id = leg id + type + level). Only the technical rule stop and its
-        trail are ever alerted (R-083). T-400: STOP_HIT also fires when the underlying invalidation breaks first
-        (should-fix 4; the premium check keeps working after 15:15 when spot-based checks are UNAVAILABLE); STOP_NEAR
+        Each at most once per leg per level (event_id = leg id + type + level). The stop alerted is the stop in force
+        (T-2139: your plan / GTT when in force, else MIA's rule stop and its trail; never a rupee budget, R-083).
+        T-400: STOP_HIT also fires when the underlying invalidation breaks first (should-fix 4; the premium check keeps working after 15:15 when spot-based checks are UNAVAILABLE); STOP_NEAR
         is one ATR of the setup timeframe from the stop in the same units (review M2), never a percent of the risk.
         T-1906: an own trade with the owner's plan is checked against that plan instead (``_check_own_plan``)."""
         if own_plan(pos) is not None:
             self._check_own_plan(pos, now)
             return
         levels, ltp = pos.get("levels") or {}, pos.get("ltp")
-        stop, targets = pos.get("current_stop"), levels.get("targets") or []
+        mia_stop, targets = pos.get("current_stop"), levels.get("targets") or []
         entry, initial = pos.get("anchor_entry"), levels.get("stop")
-        if levels.get("status") != "AVAILABLE" or ltp is None or stop is None or entry is None or initial is None:
+        mia_ok = levels.get("status") == "AVAILABLE" and None not in (mia_stop, entry, initial)
+        # T-2139 (lead 29 Oct, industry practice: the stop that fires is the one the trader runs): the critical stop
+        # alert is on the stop IN FORCE (level_sources.in_force, T-2050: your plan > your broker GTT > MIA's rule
+        # stop with its trail). When yours is in force, MIA's (trailed) stop is reference only: crossing it while yours
+        # holds is one informational MIA_STOP_REACHED notice, never a critical STOP_HIT.
+        force = stop_in_force(pos)
+        yours = force["source"] in ("USER_PLAN", "BROKER_GTT") and force["stop"] is not None
+        if ltp is None or not (mia_ok or yours):
             with self.repo.connect() as conn:
                 self._save(conn, pos, now)
             return
-        sign = 1 if pos["side"] == "BUY" else -1
-        risk = abs(entry - initial)
+        stop = force["stop"] if yours else mia_stop
+        sign = 1 if pos["side"] == "BUY" else -1   # directional: long stops sit below the price, short stops above
         name = pos["tradingsymbol"]
-        near = await self._stop_near_inputs(client, pos, now)
+        near = await self._stop_near_inputs(client, pos, now) if mia_ok else None
         with self.repo.connect() as conn:
             stop_hit = any(e in STOP_HIT_KINDS for e in pos.get("events_seen", []))
-            for n, target in enumerate(targets, start=1):
+            for n, target in enumerate(targets if mia_ok else [], start=1):
                 if n > pos.get("targets_hit", 0) and sign * (ltp - target) >= 0 and not stop_hit:
                     pos["targets_hit"] = n
                     if self._emit(conn, pos, f"TARGET_{n}_HIT", str(target), ltp, now,
@@ -1371,16 +1382,35 @@ class PersonalTracker(LivePriceMixin):
                         pos["events_seen"].append(f"TARGET_{n}_HIT")
             loss = self._loss_text(pos, stop)
             if not stop_hit and sign * (ltp - stop) <= 0:
-                trail = self._trail_detail(conn, pos, initial, stop)
-                if trail:   # T-1115: the stop hit is the trailed one: say so and show where it came from
-                    kind, what = "TRAILING_STOP_HIT", f"the MIA trailing stop {stop} ({trail['text']})"
+                trail = None if yours else self._trail_detail(conn, pos, initial, stop)
+                if yours:
+                    kind, what, key = "STOP_HIT", f"{force['label']} {stop}", f"{force['source']}|{stop}"
+                elif trail:   # T-1115: the stop hit is the trailed one: say so and show where it came from
+                    kind, what, key = "TRAILING_STOP_HIT", f"the MIA trailing stop {stop} ({trail['text']})", ""
                 else:
-                    kind, what = "STOP_HIT", f"the MIA rule stop {stop}"
-                if self._emit(conn, pos, kind, "", ltp, now,
+                    kind, what, key = "STOP_HIT", f"the MIA rule stop {stop}", ""
+                extra = {"stop_source": force["source"]}
+                if trail:
+                    extra["detail"] = {"trail": trail}
+                if self._emit(conn, pos, kind, key, ltp, now,
                               f"{name} traded {ltp} — at or through {what}.{loss} No SL-M on "
-                              f"options: exit with a limit order.", {"detail": {"trail": trail}} if trail else None):
+                              f"options: exit with a limit order.", extra):
                     pos["events_seen"].append(kind)
                 stop_hit = True
+            elif not stop_hit and yours and mia_ok and sign * (ltp - mia_stop) <= 0:
+                trail = self._trail_detail(conn, pos, initial, mia_stop)
+                what = f"MIA trail {mia_stop} crossed" if trail else f"MIA rule stop {mia_stop} crossed"
+                self._emit(conn, pos, MIA_STOP_REACHED, str(mia_stop), ltp, now,
+                           f"{name} traded {ltp} — {what}; {force['label']} {stop} is the stop in force and still "
+                           f"holds. Information only: MIA's level is a reference, not your stop.",
+                           {"stop_source": force["source"], "stop_in_force": stop, "mia_stop": mia_stop,
+                            "detail": {"trail": trail} if trail else None})
+            elif not stop_hit and yours and near and near.get("broken"):
+                self._emit(conn, pos, MIA_STOP_REACHED, f"INVALIDATION|{near['level']}", ltp, now,
+                           f"{name}: {near['symbol']} closed a {near['timeframe']} bar at {near['bar_close']:,.2f}, "
+                           f"through MIA's underlying invalidation {near['level']:,.2f}; {force['label']} {stop} is "
+                           f"the stop in force and still holds. Information only: MIA's level is a reference.",
+                           {"stop_source": force["source"], "stop_in_force": stop})
             elif not stop_hit and near and near.get("broken"):
                 if self._emit(conn, pos, "STOP_HIT", "INVALIDATION", ltp, now,
                               f"{name}: {near['symbol']} closed a {near['timeframe']} bar at {near['bar_close']:,.2f}, "
@@ -1388,20 +1418,25 @@ class PersonalTracker(LivePriceMixin):
                               f"{stop}.{loss} No SL-M on options: exit with a limit order."):
                     pos["events_seen"].append("STOP_HIT")
                 stop_hit = True
+            # STOP_NEAR is about MIA's underlying invalidation and MIA's stop (unchanged by T-2139)
             elif not stop_hit and near and near.get("touched"):
                 self._emit(conn, pos, "STOP_NEAR", f"{near['path']}|{near['level']}", ltp, now,
                            f"{name}: {near['symbol']} {near['spot']:,.2f} touched the invalidation "
                            f"{near['level']:,.2f}; no {near['timeframe']} bar has closed through it and the premium "
-                           f"{ltp} is above the stop {stop}. Watch it: a close through is your stop.{loss}")
+                           f"{ltp} is above the stop {mia_stop}. Watch it: a close through is your stop."
+                           f"{self._loss_text(pos, mia_stop) if yours else loss}")
             elif not stop_hit and near and near.get("near"):
                 self._emit(conn, pos, "STOP_NEAR", f"{near['path']}|{near['level']}", ltp, now,
                            f"{name}: {near['symbol']} {near['spot']:,.2f} is {near['distance']:g} pts "
                            f"({near['distance_atr']:.1f} ATR {near['timeframe']}) from the invalidation "
-                           f"{near['level']:,.2f}: one average bar from your stop.{loss}")
+                           f"{near['level']:,.2f}: one average bar from your stop."
+                           f"{self._loss_text(pos, mia_stop) if yours else loss}")
             self._save(conn, pos, now)
         trailing = levels.get("trailing") or {}
-        if stop_hit or pos.get("kind") != "OPTION" or pos["side"] != "BUY" or trailing.get("mode") != "apply":
+        if stop_hit or not mia_ok or pos.get("kind") != "OPTION" or pos["side"] != "BUY" \
+                or trailing.get("mode") != "apply":
             return
+        stop, risk = mia_stop, abs(entry - initial)   # MIA's own trail moves MIA's stop only
         state = dict(pos.get("trail_state") or {})
         peak = max(_num(state.get("peak")) or entry, ltp)
         step = _num(trailing.get("step_r"))
