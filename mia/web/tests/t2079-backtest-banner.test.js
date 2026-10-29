@@ -52,7 +52,11 @@ describe('T-2079 one backtest wording for the Desk and the Backtest page', () =>
     expect(current.partial).toBeNull();
   });
   it('the Backtest page run stamp uses the same short word', () => {
-    const view = familiesView({state: 'OLDER_VERSION', families: [], run: {finished_at: '2026-10-28T11:33:52+00:00'}, freshness: RULES}, () => '28 Oct 17:03');
+    const view = familiesView({state: 'OLDER_VERSION', older_note: 'These results were built for an older version of the rules or code.', families: [],
+      run: {finished_at: '2026-10-28T11:33:52+00:00'}, freshness: RULES}, () => '28 Oct 17:03');
+    expect(view.status).toMatchObject({kind: 'rules', short: 'rules changed'});
+    expect(view.status.text).toBe('Rules changed since the last run (28 Oct): rebuild running, done ~04:10');
+    expect(view.status.text).not.toContain('older rules');
     expect(view.runStamp.text).toBe('Rules changed · run 28 Oct 17:03');
     expect(familiesView({state: 'OK', families: [], run: {finished_at: 'x'}, freshness: MINOR}, () => 'x').runStamp.text).toBe('run x');
   });
