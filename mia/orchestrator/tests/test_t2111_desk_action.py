@@ -56,7 +56,8 @@ def test_take_only_when_every_check_passes_with_why_take_and_risk_for_one_lot():
 @pytest.mark.parametrize("over, lane, reason", [
     ({"liquidity__ask": 121.0, "liquidity__bid": 120.6}, "items", "Entry not triggered: wait for 121.68"),
     ({"payload__backtest_gate": {"verdict": "HOLD", "expectancy": -380.0}}, "items", "Backtest loses: −₹380/lot after costs"),
-    ({"payload__backtest_gate": {"verdict": "HOLD", "code": "NO_CACHE"}}, "items", "Backtest unproven: NO_CACHE"),
+    ({"payload__backtest_gate": {"verdict": "HOLD", "code": "NO_CACHE"}}, "items",
+     "Backtest not available: no backtest results on this machine yet"),   # T-2121: a data fault, in words
     ({"liquidity__verdict": "THIN", "liquidity__spread_pct": 2.4}, "hard_to_exit", "Spread too wide: 2.4 % (max 2 %)"),
     ({"liquidity__verdict": "NO_QUOTE", "liquidity__reasons": ["option chain is stale (90s old)"]}, "items",
      "No live quote: option chain is stale (90s old)"),
