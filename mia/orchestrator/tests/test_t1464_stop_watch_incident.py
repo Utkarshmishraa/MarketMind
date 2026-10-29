@@ -22,6 +22,7 @@ def _service():
     service = service_module.IdeasService.__new__(service_module.IdeasService)
     service.tuning, service.state, service._stop_crossed = PassTuning(), {}, {}
     service._stop_watch_incidents = service_module.stop_watch_incidents()
+    service._stop_watch_clean_since = None
     return service
 
 
@@ -55,6 +56,8 @@ def test_t1464_churning_stale_set_is_one_warning_per_incident_with_summary_and_r
         for k in range(20):   # 20 passes ~90 s apart, a different stale subset on every pass (the live pattern)
             _run_pass(service, ideas, T0 + timedelta(seconds=90 * k), stale={k % 10, (k * 3) % 10})
         _run_pass(service, ideas, T0 + timedelta(seconds=90 * 20), stale=set())
+        # T-1990: recovered once every idea stayed fresh for STOP_WATCH_RECOVER_S (300 s) after the first clean pass
+        _run_pass(service, ideas, T0 + timedelta(seconds=90 * 20 + 300), stale=set())
     warnings = _lines(caplog, logging.WARNING)
     assert len(warnings) == 1   # old code: one warning per pass whose stale set changed (20 here)
     msg = warnings[0].getMessage()
@@ -63,7 +66,7 @@ def test_t1464_churning_stale_set_is_one_warning_per_incident_with_summary_and_r
     assert len(summaries) == 1   # passes at 0..1710 s: one summary at 900 s
     recovered = [r.getMessage() for r in _lines(caplog, logging.INFO) if "recovered" in r.getMessage()]
     # T-1834: the shared IncidentLog line (failures = passes while degraded)
-    assert recovered == ["idea_stop_watch_degraded_recovered failures=20 over_s=1800"]
+    assert recovered == ["idea_stop_watch_degraded_recovered failures=20 over_s=2100"]
     assert service.state["timeliness"]["stop_watch"]["counts"]["STALE"] == 0   # the view still shows every pass
 
 
@@ -77,3 +80,21 @@ def test_t1464_quotes_going_missing_inside_an_incident_warn_again(caplog):
     warnings = [r.getMessage() for r in _lines(caplog, logging.WARNING)]
     assert len(warnings) == 2
     assert "unavailable=2" in warnings[1] and "unavailable_ids=ID02,ID03" in warnings[1]
+
+
+def test_t1990_a_short_clean_spell_is_the_same_incident_and_every_id_is_named_with_its_cause(caplog):
+    """Live 26 Oct 10:33-11:05 (decisions): 9 WARN + 8 'recovered' in ~30 min. Old code: one clean pass closed the
+    incident, so each degraded pass a minute later opened a new one (here 5 warnings and 4 recoveries)."""
+    service, ideas = _service(), _ideas(6)
+    with caplog.at_level(logging.INFO, logger=service_module._log.name):
+        for k in range(10):   # degraded and clean passes alternate a minute apart
+            _run_pass(service, ideas, T0 + timedelta(seconds=60 * k), stale={1} if k % 2 == 0 else set(),
+                      missing={4, 5} if k % 2 == 0 else set())
+    warnings = [r.getMessage() for r in _lines(caplog, logging.WARNING)]
+    recovered = [r for r in _lines(caplog, logging.INFO) if "recovered" in r.getMessage()]
+    assert len(warnings) == 1 and recovered == []
+    assert "1 x the quote is Ns old (limit 60s) (ID01)" in warnings[0]
+    assert "2 x no live quote came back for this contract in this pass (ID04,ID05)" in warnings[0]
+    with caplog.at_level(logging.INFO, logger=service_module._log.name):
+        _run_pass(service, ideas, T0 + timedelta(seconds=60 * 9 + 300), stale=set())   # clean since pass 9: 300 s
+    assert len([r for r in _lines(caplog, logging.INFO) if "recovered" in r.getMessage()]) == 1
