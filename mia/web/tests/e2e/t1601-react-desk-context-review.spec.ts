@@ -40,7 +40,7 @@ const QUIET = {session: '2026-10-16', state: 'OK', as_of: iso(5), basis: 'SIMULA
     {family: 'ORB', ideas: 2, alerted: 2, held: 0, gate_text: 'pass (SIMULATED)', verdict: 'alerted'}]};
 const few = (n: number) => ({status: 'INSUFFICIENT_SAMPLE', n, min_n: 30, hits: 0, stops: n, expired: 0, hit_rate: null, hit_rate_ci: null, ci_level: 0.95, net_rupees_1_lot: null});
 const BOARD = {status: 'OK', label: 'PAPER / SIMULATED', sessions: ['2026-10-21', '2026-10-22'], chains: 5, multiple_comparisons: 'intervals are not adjusted for multiple comparisons (SIMULATED)',
-  note: 'PAPER / SIMULATED outcomes', candidates: {note: 'phase 2: not built yet (SIMULATED)'},
+  note: 'PAPER / SIMULATED outcomes', candidates: {status: 'NONE_OPEN', open: 0, note: 'No candidate has beaten the current rules on held-back days yet, so there is nothing to decide. (SIMULATED)'},
   tags: [{tag: 'WICK_ACTIVATION', kind: 'TUNABLE', meaning: 'meaning of WICK_ACTIVATION (SIMULATED)', chains: {TAGGED: 1, CLEAR: 1, UNAVAILABLE: 3}, unavailable_reasons: [], tagged: few(1), untagged: few(2)},
     {tag: 'STALE_INPUT', kind: 'DEFECT', meaning: 'meaning of STALE_INPUT (SIMULATED)', chains: {TAGGED: 0, CLEAR: 2, UNAVAILABLE: 3}, unavailable_reasons: [{reason: 'snapshot never written (SIMULATED)', n: 5}], tagged: few(0), untagged: few(2)}]};
 const ANSWERS: Record<string, unknown> = {'/market-context': CONTEXT, '/desk/watch': WATCH, '/ideas/why-quiet': QUIET, '/alert-review/board': BOARD,

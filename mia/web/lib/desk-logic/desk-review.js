@@ -414,6 +414,10 @@
           approve: {disabled: !c.approve_allowed, title: c.approve_allowed ? 'Records your approval only; a ticket, the gate and a deploy follow' : (c.approve_blocked_reason || 'not allowed yet')}};
       })};
   }
+  // T-1346: the nightly candidate search's stored result, in the server's plain words (never 'not built')
+  const CANDIDATE_TAGS = {OPEN: ['to decide', 'act'], NONE_OPEN: ['nothing to decide', 'mute'], UNAVAILABLE: ['not available', 'warn']};
+  const candidatesCard = c => ({testid: 'flaw-candidates', title: 'Tuning candidates', tag: CANDIDATE_TAGS[c?.status] || CANDIDATE_TAGS.UNAVAILABLE,
+    blocks: [{t: 'note', text: c?.note || 'The tuning-candidate results could not be read; check Operations.'}]});
   function flawsView(d) {
     if (d.status !== 'OK') return {status: '', blocks: [{t: 'empty', text: `Not available yet: ${d.reason || 'no alert review stored'}`}]};
     const first = d.sessions[0], last = d.sessions[d.sessions.length - 1];
@@ -426,7 +430,7 @@
       return {testid: `flaw-${x.tag}`, kind: x.kind, title: FLAW_TITLES[x.tag] || F.words(x.tag), tag: kind, blocks};
     };
     const items = d.tags.map(card);
-    items.push({testid: 'flaw-candidates', title: 'Tuning candidates', tag: ['not built', 'mute'], blocks: [{t: 'note', text: d.candidates?.note || 'phase 2: not built yet'}]});
+    items.push(candidatesCard(d.candidates));
     return {status: `${d.label} · ${first === last ? first : `${first} to ${last}`} · ${d.chains} alerts (repeats counted once)`,
       blocks: [{t: 'cards', testid: 'flaw-cards', items}, {t: 'note', text: d.multiple_comparisons}, {t: 'note', text: d.note}]};
   }
