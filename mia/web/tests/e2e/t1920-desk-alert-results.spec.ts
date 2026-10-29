@@ -33,12 +33,12 @@ test('T-1920 Desk shows today and the previous verified session alerts with link
   await page.locator('[data-testid="react-desk"] [data-kpi="decide"]').click();
   const earlier = page.getByTestId('desk-alerts-earlier-today');
   await expect(earlier).toContainText('TODAYCE');
-  await expect(earlier).toContainText('T1 Before Stop');
+  await expect(earlier).toContainText('Target 1 before the stop');
   await expect(earlier).toContainText('+1.5 R');
   expect(requested).toContain(`history:${previous}`);
   const prior = page.getByTestId('desk-alerts-previous-session');
   await expect(prior).toContainText('PREVPE');
-  await expect(prior).toContainText('Stop First');
+  await expect(prior).toContainText('Stop hit first');
   await expect(prior).toContainText('−1 R');
   expect(requested).toContain(`history:${today}`);
   expect(requested).toContain(`outcomes:${today}`);
