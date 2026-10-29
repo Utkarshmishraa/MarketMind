@@ -183,6 +183,21 @@ def machine_override_mode() -> tuple[str | None, str | None]:
         return None, None
 
 
+def _deploy_passed(file: str | None, key: str | None, environ: dict[str, str]) -> str | None:
+    """T-1819: the containers hold no deploy/ops.conf; the deploy (Run-Docker.ps1) passes its FREEZE_START /
+    FREEZE_END to them as market_schedule.FREEZE_ENV. A missing file row reads that value, never 'missing'."""
+    if file != "deploy/ops.conf" or key not in ("FREEZE_START", "FREEZE_END"):
+        return None
+    try:
+        if str(MIA_DIR) not in sys.path:
+            sys.path.append(str(MIA_DIR))
+        from market_schedule import FREEZE_ENV
+    except Exception:  # noqa: BLE001 - display only: the row then shows the file value as missing
+        return None
+    name = dict(zip(("FREEZE_START", "FREEZE_END"), FREEZE_ENV))[key]
+    return (environ.get(name) or "").strip() or None
+
+
 def effective(entry: dict, files: Files, environ: dict[str, str], environ_scope: str = "orchestrator") -> dict:
     """-> {value, display, origin, observable, secret_set?}. ``environ_scope``: 'orchestrator' = only variables that
     process can see are reported as set/unset; 'any' = every variable in ``environ`` counts (the CLI)."""
@@ -202,6 +217,10 @@ def effective(entry: dict, files: Files, environ: dict[str, str], environ_scope:
         return {"value": value, "display": display(value), "origin": origin, "observable": True}
     if kind == "conf":
         value = (files.load(src["file"]) or {}).get(src["key"])
+        if value is None:
+            passed = _deploy_passed(src.get("file"), src.get("key"), environ)
+            if passed is not None:
+                return {"value": passed, "display": display(passed), "origin": "passed by the deploy", "observable": True}
         return {"value": value, "display": display(value), "origin": "file" if value is not None else "missing from file",
                 "observable": True}
     if kind == "env":
