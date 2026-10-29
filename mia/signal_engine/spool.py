@@ -57,7 +57,7 @@ def encode(seq: int, t: Tick) -> str:
 
 def decode(line: str) -> Tuple[int, Tick]:
     a = json.loads(line)
-    if not isinstance(a, list) or len(a) not in (9, 10):     # 9: a line written before T-2275 (no last_trade_time)
+    if not isinstance(a, list) or not 9 <= len(a) <= 10:     # 9: a line written before T-2275 (no last_trade_time)
         raise ValueError("bad spool record")
     seq = int(a[0])
     return seq, Tick(token=int(a[1]), symbol=str(a[2]), ts_exchange=_dt(a[3]), ts_recv=_dt(a[4]),
