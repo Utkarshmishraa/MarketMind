@@ -50,6 +50,22 @@ describe('System › AI', () => {
     expect(loadedModel(on)).toBe('qwen2.5:7b-instruct');
     expect(loadedModel(off)).toBe(null);
   });
+  it('T-2177: each task row says why its failed calls got no answer, in plain words, most common first', () => {
+    const requests = {window_days: 7, by_task: [
+      {task: 'market/explain_decision', count: 100, by_status: {ok: 72, unavailable: 28},
+        by_reason: {answer_failed_checks: 8, answer_withheld: 17, model_busy: 1, answer_too_long: 1, model_timeout: 1}},
+      {task: 'market/answer_question', count: 1111, by_status: {ok: 1097, unavailable: 14}, by_reason: {model_busy: 14}},
+      {task: 'knowledge/intake', count: 690, by_status: {ok: 690}, by_reason: {}},
+      {task: 'text/generate', count: 5, by_status: {ok: 4, error: 1}}]};     // an older AIAD without by_reason
+    const rows = byId(systemAiCards({...on, requests})).tasks.rows;
+    expect(rows).toEqual([
+      {label: 'Explaining a decision',
+        value: '100 calls · 28 failed — 17 answer withheld (it used trade words), 8 answer failed checks, 1 machine too busy for the model, 2 other'},
+      {label: 'Desk answers and explanations', value: '1,111 calls · 14 failed — 14 machine too busy for the model'},
+      {label: 'Reading MIA evidence into the library', value: '690 calls · 0 failed'},
+      {label: 'Writing text', value: '5 calls · 1 failed'}]);
+    for (const r of rows) expect(r.value).not.toMatch(/\b[a-z]+_[a-z_]+\b/);   // no internal reason code on screen
+  });
   it('T-2143: the knowledge index card shows documents, the newest document, the last refresh and the engine, with dates', () => {
     const c = byId(systemAiCards(on));
     const rows = Object.fromEntries(c.library.rows.map((r: any) => [r.label, r.value]));
