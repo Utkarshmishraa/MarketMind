@@ -20,7 +20,7 @@ from orchestrator import clock as clk
 from orchestrator import stage_timing
 from orchestrator import test_mode
 from orchestrator.candles import Candle
-from orchestrator.http_perf import etag_matches, json_body, json_off_loop
+from orchestrator.http_perf import ReadFlights, etag_matches, json_body, json_off_loop
 from orchestrator.ideas import idea_status as idea_status_mod
 from orchestrator.ideas import positional_flags
 from orchestrator.ideas.params import load_params
@@ -410,7 +410,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         return await asyncio.to_thread(profiles, wanted)
 
     @router.get("/api/orchestrator/ideas")
-    def ideas(request: Request, mode: str = "live", status: str | None = None, limit: int = Query(default=100, ge=1, le=500),   # T-250 V2: threadpool
+    async def ideas(request: Request, mode: str = "live", status: str | None = None, limit: int = Query(default=100, ge=1, le=500),
                     notified_only: bool = False, segment: str | None = None,
                     session: str | None = Query(default=None, pattern=SESSION_PATTERN),
                     carry: bool = False,
@@ -436,14 +436,22 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             hit = ideas_list_cache.get(query)
             if hit is not None and hit[0] == stamp:
                 return Response(content=hit[1], media_type="application/json")
-            response = _ideas_body(store, mode, status, limit, notified_only, segment, session, include_quarantined,
-                                   offset, events, carry)
-            ideas_list_cache.put(query, (stamp, response.body))
-            return response
-        return _ideas_body(store, mode, status, limit, notified_only, segment, session, include_quarantined, offset,
-                           events, carry)
+
+            async def build() -> bytes:
+                response = await asyncio.to_thread(_ideas_body, store, mode, status, limit, notified_only, segment,
+                                                   session, include_quarantined, offset, events, carry)
+                ideas_list_cache.put(query, (stamp, response.body))
+                return response.body
+            # T-1963: the same list asked for again while it is being built (a page load's web-server and browser
+            # reads arrive together) waits for that one build instead of building it again
+            body = await read_flights.run(("ideas", query, stamp), build)
+            return Response(content=body, media_type="application/json")
+        # T-250 V2 / T-1963: the build runs in a worker thread, never on the event loop
+        return await asyncio.to_thread(_ideas_body, store, mode, status, limit, notified_only, segment, session,
+                                       include_quarantined, offset, events, carry)
 
     ideas_list_cache = _TTLCache(IDEAS_LIST_CACHE_SECONDS, max_entries=16)
+    read_flights = ReadFlights()   # T-1963: one build per identical concurrent list read (ideas and inbox)
 
     def _ideas_body(store: IdeaStore, mode: str, status, limit, notified_only, segment, session, include_quarantined,
                     offset, events, carry: bool = False) -> Response:
@@ -577,10 +585,31 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         return projection
 
     @router.get("/api/orchestrator/inbox")
-    async def inbox(mode: str = "live", status: str | None = None, category: str | None = None,
+    async def inbox(request: Request, mode: str = "live", status: str | None = None, category: str | None = None,
                     segment: str | None = None, limit: int = Query(default=100, ge=1, le=500),
                     view: str | None = Query(default=None, pattern="^(queue|all|full|history|events)$"),
                     include_quarantined: bool = False):   # T-365: REPLAYED_INTO_LIVE rows hidden by default
+        store_for(mode)
+        if segment is not None and segment.upper() not in SEGMENTS:
+            raise HTTPException(422, "segment must be STOCK or FNO")
+        args = (mode, status, category, segment, limit, view, include_quarantined)
+        version_fn = getattr(request.app.state, "read_version", None)
+        if not callable(version_fn):
+            return await inbox_read(*args)
+
+        async def build() -> tuple[bytes, str | None]:
+            response = await inbox_read(*args)
+            return response.body, response.headers.get(SERVER_TIMING)
+        # T-1963 (live 29 Oct 09:10: one Inbox read 2.2 s while ~30 reads arrived together): the same inbox read asked
+        # for again while it is being built, at the same store version, waits for that one build
+        body, timing = await read_flights.run(("inbox", args, version_fn()), build)
+        response = Response(content=body, media_type="application/json")
+        if timing:
+            response.headers[SERVER_TIMING] = timing
+        return response
+
+    async def inbox_read(mode: str, status: str | None, category: str | None, segment: str | None, limit: int,
+                         view: str | None, include_quarantined: bool) -> Response:
         # T-566: rows the desk can act on (PENDING_APPROVAL, HELD) carry the full annotation with a backtest summary;
         # lapsed / decided rows the light shape. view=full: every row fully annotated with the full backtest block.
         # T-1928 (live 25 Oct: p95 738 ms over 142 reads while a cold run takes 35-110 ms off-market): each step's time
