@@ -51,6 +51,7 @@ _GO_FILE = re.compile(r"^go-no-go-(\d{8})-(\d{6})\.md$")
 CONTEXT_REASONS = {"INSIGHT_UNREACHABLE": "Insight data service not answering",
                    "KITE_SESSION_EXPIRED": "the Kite session has expired (Insight answered TOKEN_EXPIRED); log in to Kite again",
                    "NO_OPTION_DATA": "no option data for this symbol",
+                   "CHAIN_NOT_SERVED": "option chain not built for this symbol (market-data builds index chains only)",
                    "NOT_READ_YET": "not read yet (the first read is running; the next plan has it)"}   # T-1648
 
 def _num(v: Any) -> float | None:
