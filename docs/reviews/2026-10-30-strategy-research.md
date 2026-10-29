@@ -69,3 +69,22 @@ If nothing passes, the report says so plainly and lists what the evidence does s
 
 A diagnostic section (not a hypothesis, no pass/fail) decomposes the baseline into gross edge before costs, cost per
 trade in R and the reward:risk shape, to answer the "why".
+
+### Amendment A1 (30 Oct, before the full run; after a 3-underlying smoke run of the code)
+
+The smoke run (3 of ~220 underlyings, about 1 % of the trades) showed that the gate's split leaves a holdout of only
+**12 sessions** (7-28 Oct 2026): `embargoed_split` puts the holdout strictly after the last calibration session
+(1 Oct 2026, validation.yaml `split.calibration_sessions`), so no cell can ever reach the 40 holdout sessions the pass
+rule needs. Judged on the gate's split as written, nothing can pass by construction. Therefore, fixed before the full
+run:
+
+* **S2 (judging split):** the same chronological rule without the calibration cut-off: the most recent 25 % of the
+  sessions are holdout, a gap of the labelling horizon (2 sessions) before it, and the three calibration sessions are
+  dropped from both sets. Development (S2) chooses C1 and is the "development" of pass rule 1; pass rules 2-4 are read
+  on the S2 holdout.
+* **Gate split:** still reported (its development and its 12-session holdout) as a consistency check only.
+* Caveat recorded now: the T-1006 loss filters in the rule in force were read from the T-869 development tables and
+  "confirmed" on a 614-session holdout that overlaps S2's holdout, so S2's holdout is not untouched for the filter
+  choice already in force; it is untouched for every hypothesis H1-H5 here.
+* Reproduction tolerance: the smoke run reproduced recorded net rupees within Rs 1 on 98-100 % of rows and the
+  misses were Rs 1-5 (premium rounding); the reproduction check is read at Rs 10.
