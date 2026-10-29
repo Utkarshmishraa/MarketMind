@@ -23,12 +23,15 @@ import argparse
 import json
 import re
 import sys
+from datetime import date
 from html import escape
 from pathlib import Path
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import mm_policy  # noqa: E402  (scripts/mm_policy.py loads the one session owner, mia/market_schedule.py)
 OUT_DIRS = (ROOT / "mia" / "web" / "public" / "architecture" / "current", ROOT / "docs" / "architecture" / "diagrams")
 SCHEMA = "mm.architecture_current.v1"
 
@@ -218,10 +221,13 @@ def model() -> dict:
     job_names = [j["name"] for j in jobs]
     if set(JOB_WORDS) != set(job_names):
         raise SystemExit(f"JOB_WORDS must name exactly the batches.yaml jobs; differs by {sorted(set(JOB_WORDS) ^ set(job_names))}")
-    eras = _read("session_schedule")["eras"]
-    era = max(eras, key=lambda e: (e.get("valid_to") is None, str(e["valid_from"])))   # the open-ended (current) era
+    loop = batches["loop"]
+    blackout_cfg = _read("backtest")["fetch"]["blackout_ist"]
     anchor = batches["settings"]["market_close_ist"]
-    close = _anchor(anchor, era)
+    session = _session_schedule()
+    eras = [_era_times(era, session, batches, loop, blackout_cfg) for era in _shown_eras(session)]
+    now_era, coming = eras[0], eras[1:]
+    close = now_era["close_ist"]
     out_jobs = []
     for position, job in enumerate(jobs, 1):
         sched = job["schedule"]
@@ -234,18 +240,13 @@ def model() -> dict:
         out_jobs.append({"order": position, "name": job["name"], "words": JOB_WORDS[job["name"]], "module": job["module"],
                          "due_ist": due, "when": when, "kite_heavy": bool(job.get("kite_heavy")),
                          "catch_up": job.get("catch_up"), "timeout_minutes": round(job["timeout_seconds"] / 60)})
-    blackout = {k: _anchor(v, era) for k, v in _read("backtest")["fetch"]["blackout_ist"].items()}
-    loop = batches["loop"]
-    recorder = {k: (_anchor(v, era) if k != "max_starts" else v) for k, v in loop["recorder"].items()}
-    # G8: the live window is market_schedule.quiet_since: earliest pre-open to the F&O close
-    pre_open = min(seg.get("preopen", seg["continuous"])[0] for seg in era["segments"].values())
-    schedule = {"close_ist": close, "close_anchor": anchor,
-                "batch_slots_ist": [_anchor(v, era) for v in loop["batch_slots_ist"]],
-                "ban_list_slots_ist": loop["ban_list_slots_ist"], "recorder": recorder,
-                "day_hold_start_ist": _anchor(loop["day_hold_start_ist"], era), "kite_history_blackout_ist": blackout,
-                "live_window_ist": [pre_open, _anchor(batches["settings"]["live_window_end_ist"], era)],
-                "schedule_era": era["id"],
-                "recovery_sessions": batches["settings"]["recovery_sessions"]}
+    # T-2185: the drawing is the era in force on the schedule's reference day; every later era follows with its dates
+    schedule = {**{k: v for k, v in now_era.items() if k not in ("era", "valid_from", "valid_to")},
+                "close_anchor": anchor, "ban_list_slots_ist": loop["ban_list_slots_ist"],
+                "schedule_era": now_era["era"], "era_valid_from": now_era["valid_from"],
+                "era_valid_to": now_era["valid_to"], "reference_day": _reference_day(session).isoformat(),
+                "coming_eras": coming, "recovery_sessions": batches["settings"]["recovery_sessions"]}
+    schedule["recorder"] = {**schedule["recorder"], "max_starts": loop["recorder"]["max_starts"]}
 
     # market-data flow
     limits = _read("kite_limits")
@@ -278,17 +279,70 @@ def model() -> dict:
             "backups": backups, "jobs": out_jobs, "schedule": schedule, "flow": flow, "safety": SAFETY}
 
 
-def _anchor(value: str, era: dict) -> str:
-    """'HH:MM' as it is, or 'SEGMENT.open|close[+-Nm]' = that segment's continuous-session start / end in the given
-    schedule era, shifted by N minutes (the market_schedule.resolve_time anchors the loop and the blackout use)."""
-    if re.fullmatch(r"\d{2}:\d{2}", value):
-        return value
-    m = re.fullmatch(r"(\w+)\.(open|close)(?:([+-])(\d{1,3})m)?", value.strip())
-    if not m or m.group(1) not in era["segments"]:
-        raise SystemExit(f"unknown schedule anchor {value!r} (session_schedule.yaml era {era['id']})")
-    segment, field, sign, mins = m.groups()
-    base = _minutes(era["segments"][segment]["continuous"][0 if field == "open" else 1])
-    return _hhmm(base + (int(mins or 0) * (-1 if sign == "-" else 1)))
+def _session_schedule():
+    """The one session owner (mia/market_schedule.py, loaded by scripts/mm_policy.py) over session_schedule.yaml."""
+    sched = mm_policy.market_schedule(ROOT).load(ROOT / SOURCES["session_schedule"])
+    if sched.errors or not sched.eras:
+        raise SystemExit(f"session_schedule.yaml unreadable: {'; '.join(sched.errors) or 'no eras'}")
+    return sched
+
+
+def _reference_day(sched):
+    """T-2185: the day the drawing is for = the newest verified_on of the schedule's eras (the day the schedule was
+    last read from its sources). Never the wall clock, so --check gives the same answer on every day; it moves only
+    when the schedule file changes, which regenerates the diagrams anyway."""
+    return max(date.fromisoformat(str(e.verified_on)) for e in sched.eras if e.verified_on and not e.special)
+
+
+def _shown_eras(sched) -> list:
+    """The era in force on the reference day first, then every later era (each drawn with its own dates)."""
+    day = _reference_day(sched)
+    eras = sorted((e for e in sched.eras if not e.special), key=lambda e: e.valid_from)
+    shown = [e for e in eras if e.valid_to is None or e.valid_to >= day]
+    if not shown or not shown[0].covers(day):
+        raise SystemExit(f"session_schedule.yaml: no era covers the reference day {day.isoformat()}")
+    return shown
+
+
+def _era_times(era, sched, batches: dict, loop: dict, blackout: dict) -> dict:
+    """The session-bound times of the diagram in one era: market_schedule.resolve_time on the era's first day."""
+    day = era.valid_from
+    if sched.era_of(day).id != era.id:   # a special session on the era's first day would hide its times
+        raise SystemExit(f"era {era.id}: its first day {day.isoformat()} resolves to {sched.era_of(day).id}")
+
+    def at(value) -> str:
+        t = mm_policy.market_schedule(ROOT).resolve_time(value, day, sched)
+        if t is None:
+            raise SystemExit(f"schedule anchor {value!r} has no time in era {era.id}")
+        return t.strftime("%H:%M")
+
+    # G8: the live window is market_schedule.quiet_since: earliest pre-open to the F&O close
+    pre_open = min((seg.get("preopen") or seg["continuous"])[0] for seg in era.segments.values()).strftime("%H:%M")
+    return {"era": era.id, "valid_from": era.valid_from.isoformat(),
+            "valid_to": era.valid_to.isoformat() if era.valid_to else None,
+            "close_ist": at(batches["settings"]["market_close_ist"]),
+            "batch_slots_ist": [at(v) for v in loop["batch_slots_ist"]],
+            "recorder": {"start_ist": at(loop["recorder"]["start_ist"]), "stop_ist": at(loop["recorder"]["stop_ist"])},
+            "day_hold_start_ist": at(loop["day_hold_start_ist"]),
+            "kite_history_blackout_ist": {k: at(v) for k, v in blackout.items()},
+            "live_window_ist": [pre_open, at(batches["settings"]["live_window_end_ist"])]}
+
+
+def _day_words(iso: str) -> str:
+    d = date.fromisoformat(iso)
+    return f"{d.day} {d.strftime('%b %Y')}"
+
+
+def _era_span(valid_from: str, valid_to: str | None) -> str:
+    return (f"{_day_words(valid_from)} to {_day_words(valid_to)}" if valid_to
+            else f"from {_day_words(valid_from)}")
+
+
+def _coming_words(era: dict) -> str:
+    bo, rec, live = era["kite_history_blackout_ist"], era["recorder"], era["live_window_ist"]
+    return (f"From {_day_words(era['valid_from'])} (era {era['era']}): close {era['close_ist']}, chain from "
+            f"{', '.join(era['batch_slots_ist'])}, recorder {rec['start_ist']}-{rec['stop_ist']}, no heavy jobs "
+            f"{bo['start']}-{bo['end']}, live window {live[0]}-{live[1]}.")
 
 
 def _minutes(hhmm: str) -> int:
@@ -562,7 +616,7 @@ def draw_batches(m: dict) -> tuple[str, str, list[str]]:
         return round(x0 + _minutes(hhmm) * px, 1)
 
     # day strip
-    s.text(10, 18, "One weekday (IST)", "mm-t mm-strong")
+    s.text(10, 18, f"One weekday (IST), {_era_span(sch['era_valid_from'], sch['era_valid_to'])}", "mm-t mm-strong")
     y = 30
     bo = sch["kite_history_blackout_ist"]
     s.rect(X(bo["start"]), y, X(bo["end"]) - X(bo["start"]), 26, "mm-box mm-box-crit", rx=3)
@@ -584,8 +638,12 @@ def draw_batches(m: dict) -> tuple[str, str, list[str]]:
         s.text(hx, y + 76, f"{h:02d}", "mm-t mm-small mm-muted", "middle")
     s.text(10, y + 94, "thick tick: the after-close chain starts " + ", ".join(sch["batch_slots_ist"])
            + " (one pass, each job when the one before it ends)", "mm-t mm-small mm-muted")
+    # T-2185: every later era with the date it starts and the times that change with it
+    y += 94
+    for era in sch["coming_eras"]:
+        y += 18 * s.lines(10, y + 18, _coming_words(era), 580, "mm-t mm-small mm-strong", step=18)
     # run order lists
-    y = 158
+    y += 34
     # T-2063: one chain, one list in run order; 'heavy' = a night-hold job (never inside the morning hold)
     s.text(10, y, f"The after-close chain (close {sch['close_ist']}), in run order", "mm-t mm-strong")
     y += 8
@@ -608,6 +666,9 @@ def draw_batches(m: dict) -> tuple[str, str, list[str]]:
         f"{sch['live_window_ist'][0]}-{sch['live_window_ist'][1]}; heavy jobs never start in the morning hold.",
         f"The F&O ban list is downloaded {len(sch['ban_list_slots_ist'])} times a weekday; the session recorder runs "
         f"{rec['start_ist']}-{rec['stop_ist']} (restarted at most {rec['max_starts']} times).",
+        f"Times of session era {sch['schedule_era']}, {_era_span(sch['era_valid_from'], sch['era_valid_to'])}: the era "
+        f"in force on {_day_words(sch['reference_day'])}, the day the session schedule was last verified."
+        + "".join(f" {_coming_words(era)}" for era in sch["coming_eras"]),
     ]
     return s.render(height), claim, legend
 

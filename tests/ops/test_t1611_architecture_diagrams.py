@@ -86,6 +86,47 @@ def test_svgs_are_self_contained_themeable_and_readable(files):
     assert len(ids) == len(set(ids)), "marker ids must be unique: the view shows every SVG inline on one page"
 
 
+def _two_era_schedule(first_to: str, second_from: str, verified: tuple[str, str]):
+    """T-2185: a schedule with an era in force (F&O close 15:40) and a later open-ended one (F&O close 15:45)."""
+    def era(ident, valid_from, valid_to, fo_close, verified_on):
+        segs = "".join(f'      {s}:\n        continuous: ["09:15", "{c}"]\n'
+                       for s, c in (("CM_CAS", "15:30"), ("CM_NONCAS", "15:30"), ("FO", fo_close), ("INDEX", "15:30")))
+        return (f'  - id: "{ident}"\n    valid_from: "{valid_from}"\n    valid_to: {valid_to}\n'
+                f'    verified_on: "{verified_on}"\n    index_option_expiry_instant: "15:30"\n    segments:\n{segs}')
+    text = ('schema_version: 1\nexchange: "NSE"\ntimezone: "Asia/Kolkata"\nholiday_calendar: "market_calendar.json"\n'
+            "eras:\n" + era("ERA-NOW", "2026-09-07", f'"{first_to}"', "15:40", verified[0])
+            + era("ERA-NEXT", second_from, "null", "15:45", verified[1]))
+    ms = gen.mm_policy.market_schedule(ROOT)
+    sched = ms.parse_schedule(text, ROOT / "mia" / "config" / "market_calendar.json", "two-eras.yaml")
+    assert not sched.errors, sched.errors
+    return sched
+
+
+def test_the_diagram_shows_the_era_in_force_on_its_reference_day_and_dates_the_next(monkeypatch):
+    # verified 29 Oct 2026, the new era starts 7 Dec 2026: draw 15:40 (the old code drew the newest era's 15:45)
+    monkeypatch.setattr(gen, "_session_schedule", lambda: _two_era_schedule("2026-12-06", "2026-12-07",
+                                                                            ("2026-10-23", "2026-10-29")))
+    sch = gen.model()["schedule"]
+    assert sch["schedule_era"] == "ERA-NOW" and sch["reference_day"] == "2026-10-29"
+    assert sch["recorder"]["stop_ist"] == "15:40" and sch["live_window_ist"][1] == "15:40"
+    assert sch["kite_history_blackout_ist"]["end"] == "15:45"   # FO.close+5m of the era in force
+    assert [(e["era"], e["valid_from"], e["recorder"]["stop_ist"]) for e in sch["coming_eras"]] == [
+        ("ERA-NEXT", "2026-12-07", "15:45")]
+    svg, _claim, legend = gen.draw_batches(gen.model())
+    assert "6 Dec 2026" in svg and "From 7 Dec 2026 (era ERA-NEXT)" in svg
+    assert "the era in force on 29 Oct 2026" in legend[-1]
+    # deterministic: the same schedule gives the same drawing on any day (no wall clock)
+    assert gen.draw_batches(gen.model())[0] == svg
+
+
+def test_once_the_schedule_is_verified_inside_the_new_era_it_is_the_one_drawn(monkeypatch):
+    monkeypatch.setattr(gen, "_session_schedule", lambda: _two_era_schedule("2026-12-06", "2026-12-07",
+                                                                            ("2026-10-23", "2026-12-08")))
+    sch = gen.model()["schedule"]
+    assert sch["schedule_era"] == "ERA-NEXT" and sch["coming_eras"] == []
+    assert sch["recorder"]["stop_ist"] == "15:45" and sch["era_valid_to"] is None
+
+
 def test_a_service_or_job_without_plain_words_refuses_to_generate(monkeypatch):
     monkeypatch.setitem(gen.ROLES, "phantom", "not a compose service")
     with pytest.raises(SystemExit, match="ROLES"):
