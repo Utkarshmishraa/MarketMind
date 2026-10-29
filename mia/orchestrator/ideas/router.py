@@ -44,7 +44,7 @@ from orchestrator.ideas.read_views import (
 # the full, desk and alerts views of one (mode, segment) share ONE build; only the rendering differs per view.
 GET_QUOTE_WAIT_S = 0.8   # T-1296: a GET never waits longer than this for option quotes
 MONITOR_REUSE_SECONDS = 5.0
-MONITOR_VIEWS = "^(desk|alerts)$"
+MONITOR_VIEWS = "^(desk|alerts|dashboard)$"
 # T-570 (desk polling load): a GET /monitor that names the last body's ETag (If-None-Match) is answered 304 at once,
 # with no SQLite read, no Tracker read and no annotation, while (1) no change hint was published on the T-586 bus,
 # (2) no write went through this router, (3) the last body held no open or closing position (prices move without a

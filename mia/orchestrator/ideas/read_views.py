@@ -484,10 +484,54 @@ def alerts_view(result: dict) -> dict:
             "alert_stats": {"flood": bool(stats.get("flood")) if isinstance(stats, dict) else False}}
 
 
+# T-2128 contract: view=dashboard carries, under the FULL body's own key names, only what the Dashboard reads
+# (mia/web/components/dashboard: model.js yourDayView / toApprove / premiumFacts / itemName, template.js mySymbols /
+# newsView, Dashboard.jsx buildView): the Tracker's day summary whole (closed_today), the open positions' underlyings,
+# every queue.items row's name / entry / live quote / premium_chase check, counts and the reasons. The default body
+# (~600-700 KB with the held lane's evidence) stays for its other readers (probe, smoke); the lanes are not changed.
+DASHBOARD_VIEW_TOP_KEYS = ("mode", "as_of", "counts", "active_reason", "closed_today")
+DASHBOARD_VIEW_ACTIVE_KEYS = ("position_id", "key", "underlying", "symbol", "tradingsymbol", "quote_age_seconds",
+                              "quote_state")   # quote age / state: the snapshot ages every view's active rows
+DASHBOARD_VIEW_QUEUE_KEYS = ("event_id", "symbol", "title", "segment")
+DASHBOARD_VIEW_CONTRACT_KEYS = ("display_name", "tradingsymbol", "underlying")
+DASHBOARD_VIEW_QUOTE_KEYS = ("ask", "ltp", "bid", "as_of")
+DASHBOARD_VIEW_CHECK_KEYS = ("name", "status", "limit")
+DASHBOARD_VIEW_CHECKS = ("premium_chase",)
+
+
+def _dashboard_queue_row(item: dict) -> dict:
+    out = _pick(item, DASHBOARD_VIEW_QUEUE_KEYS)
+    pay = item.get("payload")
+    if isinstance(pay, dict):
+        out["payload"] = _pick(pay, ("price",))
+        if isinstance(pay.get("contract"), dict):
+            out["payload"]["contract"] = _pick(pay["contract"], DASHBOARD_VIEW_CONTRACT_KEYS)
+    if isinstance(item.get("liquidity"), dict):
+        out["liquidity"] = _pick(item["liquidity"], DASHBOARD_VIEW_QUOTE_KEYS)
+    gate = item.get("risk_gate")
+    if isinstance(gate, dict):
+        out["risk_gate"] = {"checks": [_pick(c, DASHBOARD_VIEW_CHECK_KEYS) for c in gate.get("checks") or []
+                                       if isinstance(c, dict) and c.get("name") in DASHBOARD_VIEW_CHECKS]}
+    return out
+
+
+def dashboard_view(result: dict) -> dict:
+    """T-2128: the /monitor body for view=dashboard (the Dashboard's monitorDashboard read): DASHBOARD_VIEW_* above.
+    `active` null stays null (Tracker unreadable); the other queue lanes and every card's evidence are left out. Same
+    build as every other view; nothing in the build is changed."""
+    queue = result.get("queue") or {}
+    active = result.get("active")
+    return {**_pick(result, DASHBOARD_VIEW_TOP_KEYS), "view": "dashboard",
+            "active": [_pick(r, DASHBOARD_VIEW_ACTIVE_KEYS) for r in active if isinstance(r, dict)]
+            if isinstance(active, list) else active,
+            "queue": {"items": [_dashboard_queue_row(i) for i in queue.get("items") or [] if isinstance(i, dict)]}}
+
+
 def shape_monitor(result: dict, view: str | None) -> dict:
     """T-1380: one view of a /monitor build as the JSON-able dict FastAPI would encode (jsonable_encoder)."""
-    shaped = desk_view(result) if view == "desk" else alerts_view(result) if view == "alerts" else result
-    if view == "alerts":
+    shaped = (desk_view(result) if view == "desk" else alerts_view(result) if view == "alerts"
+              else dashboard_view(result) if view == "dashboard" else result)
+    if view in ("alerts", "dashboard"):
         return jsonable_encoder(shaped)
     return monitor_shared.share(   # T-2128 / T-2131: market-wide facts once per body (on the encoded copy)
         jsonable_encoder(shaped))

@@ -11,7 +11,7 @@ const AT = new Date('2026-10-08T11:41:58+05:30');   // Thursday 8 Oct 2026, mid-
 const isMonitor = (url: string) => new URL(url).pathname.endsWith('/api/orchestrator/monitor');
 const isAcks = (url: string) => new URL(url).pathname.endsWith('/api/orchestrator/alerts/acks');
 
-test('the Dashboard separates its full monitor read from the shell alerts poll', async ({page}) => {
+test('the Dashboard separates its own monitor read from the shell alerts poll', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.install({time: AT});
   await mockBackends(page);
@@ -24,10 +24,11 @@ test('the Dashboard separates its full monitor read from the shell alerts poll',
 
   await page.goto('/dashboard');
   await page.clock.runFor(3_000);
-  // one full Dashboard read and one compact shell read; the same endpoint has distinct query keys/contracts
+  // one Dashboard read (view=dashboard) and one compact shell read; the same endpoint has distinct query keys/contracts
   await expect.poll(() => monitor.length).toBe(2);
   const shell = monitor.filter((u) => new URL(u).searchParams.get('view') === 'alerts');
-  const dashboard = monitor.filter((u) => !new URL(u).searchParams.has('view'));
+  // T-2128: the Dashboard reads its own view=dashboard (only the fields it shows)
+  const dashboard = monitor.filter((u) => new URL(u).searchParams.get('view') === 'dashboard');
   expect(shell).toHaveLength(1);
   expect(dashboard).toHaveLength(1);
   expect(monitor.every((u) => new URL(u).searchParams.get('mode') === 'live')).toBe(true);

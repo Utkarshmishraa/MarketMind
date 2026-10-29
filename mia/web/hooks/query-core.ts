@@ -93,7 +93,7 @@ export interface Dataset {
 export const DATASETS = {
   // the Desk's own list read (desk-v2.js polls the same URL; the Charts Desk list shows it, T-1510)
   monitorDesk: {base: 'orchestrator', path: DESK_MONITOR_PATH, intervalMs: 15_000},
-  // the Dashboard's full monitor read (T-1269)
+  // the Dashboard's own monitor read, view=dashboard (T-1269, T-2128)
   monitorDashboard: {base: 'orchestrator', path: DASHBOARD_MONITOR_PATH, intervalMs: 15_000},
   // the shell's compact alerts view (T-1267), every page
   monitorAlerts: {base: 'orchestrator', path: MONITOR_PATH, intervalMs: 15_000, offMarketMs: PUSH_SAFETY_MS},

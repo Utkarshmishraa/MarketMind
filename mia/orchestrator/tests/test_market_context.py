@@ -254,9 +254,15 @@ def test_endpoint_with_confluence_and_engine_atr():
 def test_symbol_without_options_and_invalid_symbol_answer_available_false():
     c = client(service(insight()))
     body = c.get("/api/orchestrator/market-context?symbol=RELIANCE").json()
-    assert body == {"symbol": "RELIANCE", "available": False, "reason": "NO_OPTION_DATA", "information_only": True}
+    assert body == NOT_SERVED_RELIANCE   # Insight refused it ("Unknown symbol"): the chain is not built (T-2231)
     assert c.get("/api/orchestrator/market-context?symbol=bad%20sym").json()["reason"] == "INVALID_SYMBOL"
     assert c.get("/api/orchestrator/market-context?symbol=NIFTY&side=XX").status_code == 422
+
+
+# T-2231: a stock market-data builds no chain for is said as that (old code: NO_OPTION_DATA, "no option data")
+NOT_SERVED_RELIANCE = {"symbol": "RELIANCE", "available": False, "reason": "CHAIN_NOT_SERVED",
+                       "detail": "market-data builds option chains for index underlyings only; RELIANCE has no chain",
+                       "information_only": True}
 
 
 def served_insight(requests, served=("BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTY")):
@@ -293,7 +299,7 @@ def test_t1566_a_stock_chain_is_never_requested_over_n_loads_and_the_answer_is_u
     c = client(svc)
     for _ in range(20):
         svc._cache.clear()                                               # every load past cache_seconds
-        assert c.get("/api/orchestrator/market-context?symbol=RELIANCE").json() == old
+        assert c.get("/api/orchestrator/market-context?symbol=RELIANCE").json() == NOT_SERVED_RELIANCE   # T-2231
     assert [u for u in new_requests if "/option-chain/" in u] == []
     svc._cache.clear()
     assert c.get("/api/orchestrator/market-context?symbol=NIFTY").json()["available"] is True   # served: unchanged
@@ -317,7 +323,7 @@ def test_t1573_an_unserved_stock_gets_no_oi_analytics_or_confluence_request_and_
     c = client(svc)
     for _ in range(5):
         svc._cache.clear()
-        assert c.get("/api/orchestrator/market-context?symbol=RELIANCE").json() == old
+        assert c.get("/api/orchestrator/market-context?symbol=RELIANCE").json() == NOT_SERVED_RELIANCE   # T-2231
     assert [u for u in new_requests if "RELIANCE" in u] == []
     svc._cache.clear()
     assert c.get("/api/orchestrator/market-context?symbol=NIFTY").json()["available"] is True   # served: still asked
@@ -331,7 +337,8 @@ def test_t1573_while_the_served_list_is_unknown_an_analytics_refusal_is_asked_on
     c = client(svc)
     for _ in range(3):
         svc._cache.clear()
-        assert c.get("/api/orchestrator/market-context?symbol=RELIANCE").json()["reason"] == "NO_OPTION_DATA"
+        # T-2231: the 400 "Unknown symbol" refusal is said as "chain not built", from the first load on
+        assert c.get("/api/orchestrator/market-context?symbol=RELIANCE").json() == NOT_SERVED_RELIANCE
     assert sum("/oi/analytics/RELIANCE" in u for u in requests) == 1
     assert sum("/confluence/RELIANCE" in u for u in requests) == 1
 
