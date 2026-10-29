@@ -12,6 +12,9 @@ an installer next to ``mia/`` or at the MarketMind root is read; otherwise ``unk
 ``record(connect)`` keeps a copy of the files and env values behind each config_id in the caller's database
 (``config_registry``, INSERT OR IGNORE, never deleted), so any stamped record can be reconstructed to its code commit
 and configuration with ``resolve``. Read-only with respect to trading: nothing here changes a setting or a decision.
+T-2145: shared plumbing (moved from orchestrator/provenance.py) so trades stamps its records without importing
+decisions code. ``now`` of ``record`` / ``record_in`` is the caller's clock (decisions passes its clock seam, so a
+sandbox day records simulated time); without one it is the wall clock (UTC).
 """
 from __future__ import annotations
 
@@ -19,9 +22,9 @@ import hashlib
 import json
 import os
 import threading
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Mapping
-from orchestrator import clock as clk
 
 MIA_ROOT = Path(__file__).resolve().parents[1]
 CONFIG_DIR = MIA_ROOT / "config"
@@ -133,7 +136,7 @@ def stamp(data_source: str | None = None, config_dir: Path | None = None) -> dic
     return {"code_commit": code_commit(), "config_id": config_id, "data_source": data_source}
 
 
-def record(connect, config_dir: Path | None = None) -> str | None:
+def record(connect, config_dir: Path | None = None, now: datetime | None = None) -> str | None:
     """Make sure the caller's database holds the files + env behind the current config_id (once per process and
     database). ``connect`` is a context manager factory (``Repository.connect`` / ``IdeaStore.connect``). Returns the
     config_id, or None when it could not be recorded (never raises)."""
@@ -143,21 +146,21 @@ def record(connect, config_dir: Path | None = None) -> str | None:
             marker = (str(conn.execute("PRAGMA database_list").fetchone()[2]), cfg["config_id"])
             if marker in _recorded:
                 return cfg["config_id"]
-            record_in(conn, cfg)
+            record_in(conn, cfg, now)
         _recorded.add(marker)
         return cfg["config_id"]
     except Exception:  # noqa: BLE001 - evidence helper; a failure must not stop a decision or an idea
         return None
 
 
-def record_in(conn, cfg: dict | None = None) -> str:
+def record_in(conn, cfg: dict | None = None, now: datetime | None = None) -> str:
     """Insert (once) the registry row for ``cfg`` (default: current) inside an open transaction."""
     cfg = cfg or effective_config()
     if not _has_registry(conn):
         conn.execute(REGISTRY_SCHEMA)   # one statement: execute (executescript would commit the caller's transaction)
     conn.execute("INSERT OR IGNORE INTO config_registry (config_id, first_seen_at, code_commit, env_keys_json,"
                  " env_json, files_json) VALUES (?,?,?,?,?,?)",
-                 (cfg["config_id"], clk.now().isoformat(), code_commit(),
+                 (cfg["config_id"], (now or datetime.now(timezone.utc)).isoformat(), code_commit(),
                   json.dumps(cfg["env_keys"]), json.dumps(cfg["env"], sort_keys=True),
                   json.dumps(cfg["files"], sort_keys=True)))
     return cfg["config_id"]

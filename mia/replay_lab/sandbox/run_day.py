@@ -543,7 +543,7 @@ def run(args) -> dict:
     # everything the run imports is loaded BEFORE the guard (an import after it could not write its bytecode)
     sys.dont_write_bytecode = True
     from orchestrator import clock as clk
-    from orchestrator import provenance
+    from market_observability import provenance
     from orchestrator.ban_list import BanListStore
     from orchestrator.ideas import liquidity, ports  # noqa: F401 - loaded before the fence
     from orchestrator.ideas.service import IdeasService

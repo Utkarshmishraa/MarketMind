@@ -10,7 +10,7 @@ from datetime import date, datetime, timezone
 
 import pytest
 
-from orchestrator import provenance
+from market_observability import provenance
 from orchestrator.ideas.lifecycle import Idea
 from orchestrator.ideas.series import IST
 from orchestrator.ideas.store import QUARANTINE_MIGRATION, IdeaStore

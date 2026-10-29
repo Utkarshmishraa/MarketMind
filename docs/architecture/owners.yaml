@@ -86,7 +86,7 @@ reasons:   # shared reason texts (YAML anchors), so one wording is used everywhe
   JS: &JS "jobs import signal_engine in-process to replay or reconcile the engine's bars and rules offline"
   LS: &LS "live-signals imports the decision / research reference for the user-rule parity check"
   LR: &LR "live-signals imports strategy_lab in-process for the research view"
-  TO: &TO "trades imports decision modules in-process (supervisor, provenance, budgets, option guide)"
+  TO: &TO "trades api imports the decisions worker supervisor in-process (T-2145 moved the budgets, stop check, option facts and provenance to shared modules; the supervisor needs the clock seam shared first)"
   TR: &TR "trades imports replay_lab.outcomes.load_costs in-process"
   TS: &TS "trades console_compare imports the server's wealth_db in-process"
   OP: &OP "host-side ops script imports a service package in-process"
@@ -530,10 +530,9 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/signal_engine/research.py, imports: strategy_lab, reason: *LR, ticket: T-1250}
     - {path: mia/strategy_lab/replay.py, imports: signal_engine, reason: *JS, ticket: T-1250}
     - {path: mia/strategy_lab/user_replay.py, imports: signal_engine, reason: *JS, ticket: T-1250}
-    - {path: mia/trade_tracker/api.py, imports: orchestrator, reason: *TO, ticket: T-1250}
+    - {path: mia/trade_tracker/api.py, imports: orchestrator, reason: *TO, ticket: T-2145}
     - {path: mia/trade_tracker/console_compare.py, imports: replay_lab, reason: *TR, ticket: T-1250}
     - {path: mia/trade_tracker/console_compare.py, imports: src, reason: *TS, ticket: T-1250}
-    - {path: mia/trade_tracker/personal_trades.py, imports: orchestrator, reason: *TO, ticket: T-1250}
     - {path: mia/trade_tracker/personal_trades.py, imports: replay_lab, reason: *TR, ticket: T-1250}
     - {path: scripts/repair_carried_legs.py, imports: trade_tracker, reason: *OP, ticket: T-1250}
     - {path: scripts/settings_overview.py, imports: orchestrator, reason: *OP, ticket: T-1250}

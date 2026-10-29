@@ -5755,7 +5755,7 @@ settings:
   risk_class: DISPLAY
   status: VALIDATED
   enforcement: ADVISORY
-  enforcement_evidence: 'orchestrator/option_guide.time_facts and the Tracker PLAN_EXIT_* alerts (information only).'
+  enforcement_evidence: 'market_contracts/option_facts.time_facts and the Tracker PLAN_EXIT_* alerts (information only).'
   decided_by: ARCHITECT
   how_to_change: 'Re-check the Zerodha pages and bump verified_on when Zerodha changes them.'
   evidence:
@@ -6718,7 +6718,7 @@ code_constants:
   # fails the guard), status and meaning; VALIDATED needs primary-source evidence. OPERATIONS / PROTOCOL / MATH /
   # DISPLAY: a reason. Effective values are still read from the code; nothing reads a value from here.
   # GUARD: orchestrator/tests/test_settings_registry.py (settings_overview.code_constant_problems).
-  scope: ["mia/orchestrator", "mia/signal_engine", "mia/strategy_lab", "mia/replay_lab/backtest", "mia/replay_lab/sandbox", "mia/replay_lab/kite_session.py"]
+  scope: ["mia/orchestrator", "mia/signal_engine", "mia/strategy_lab", "mia/replay_lab/backtest", "mia/replay_lab/sandbox", "mia/replay_lab/kite_session.py", "mia/market_contracts/option_facts.py"]   # T-2145: option facts moved here
   constants:
   - {file: mia/orchestrator/backtest_freshness.py, name: PARTIAL_CURRENT_MAX_SHORT_SERIES, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
      meaning: "T-2079: up to this many series a few bars short in the newest session, backtest results read current with a note"}
@@ -6783,7 +6783,7 @@ code_constants:
      meaning: "first sample later than this after the signal close makes earlier extremes unknown"}
   - {file: mia/orchestrator/observed_signals.py, name: TARGETS_R, class: TRADING_VALUE, value: [1.0, 1.5], status: UNCALIBRATED,
      meaning: "R multiples graded as targets for observed signals"}
-  - {file: mia/orchestrator/option_guide.py, name: DAYS_PER_YEAR, class: TRADING_VALUE, value: 365.0, status: UNVALIDATED,
+  - {file: mia/market_contracts/option_facts.py, name: DAYS_PER_YEAR, class: TRADING_VALUE, value: 365.0, status: UNVALIDATED,
      meaning: "calendar-day year used for option time to expiry (a convention)"}
   - {file: mia/orchestrator/paper_ledger.py, name: TAPE_WINDOW_S, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
      meaning: "seconds around an event a recorded quote may price the paper fill"}

@@ -87,7 +87,7 @@ log = logging.getLogger(__name__)
 def _provenance() -> dict:
     """T-365: {code_commit, config_id} of this process (the shared, stdlib-only stamp module; never raises)."""
     try:
-        from orchestrator.provenance import stamp
+        from market_observability.provenance import stamp
         return {k: v for k, v in stamp("TRACKER").items() if k != "data_source"}
     except Exception:  # noqa: BLE001 - a stamp must never stop tracking
         return {"code_commit": "unknown", "config_id": "unknown"}
