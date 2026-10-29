@@ -25,7 +25,7 @@ from orchestrator.contract_validity import NOT_LIVE, UNVERIFIED, contract_check
 from orchestrator.ideas.series import IST
 from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, LAPSED
 from orchestrator import clock as clk
-from orchestrator.http_perf import ReadFlights
+from orchestrator.read_flights import ReadFlights
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by market_observability
 PENDING = "PENDING_APPROVAL"
@@ -843,7 +843,7 @@ def report_overdue(store, positions_by_id: dict[str, dict], now: datetime) -> in
 
 # T-2263 (live 29 Oct: a Desk load sends /monitor, /monitor?view=alerts and /session-outcomes at once, and each read the
 # Tracker's whole position list, ~170 KB, 90 ms alone): inside ``shared_tracker_read`` (the GET read models only) an
-# identical Tracker read that is already in flight is joined instead of asked again (http_perf.ReadFlights: nothing is
+# identical Tracker read that is already in flight is joined instead of asked again (read_flights.ReadFlights: nothing is
 # kept after it ends, so no answer is older than one read). Each caller parses its own copy, off the event loop. The
 # worker pass, link-on-open and the user's link / adopt actions never enter the block: they always make their own read.
 _TRACKER_FLIGHTS = ReadFlights()

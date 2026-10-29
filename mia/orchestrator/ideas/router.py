@@ -21,7 +21,8 @@ from orchestrator import clock as clk
 from orchestrator import stage_timing
 from orchestrator import test_mode
 from orchestrator.candles import Candle
-from orchestrator.http_perf import READ_REVALIDATE_SECONDS, ReadFlights, etag_matches, json_body, json_off_loop
+from orchestrator.http_perf import READ_REVALIDATE_SECONDS, etag_matches, json_body, json_off_loop
+from orchestrator.read_flights import ReadFlights
 from orchestrator.startup_warm import WARM_HEADER
 from orchestrator.ideas import idea_status as idea_status_mod
 from orchestrator.ideas import positional_flags
