@@ -9,7 +9,7 @@ import {factTile, sourceWords, stampWords} from '../lib/ui-core/fact-format.js';
 import {SCREEN_FORBIDDEN_SOURCE} from '../lib/ui-core/plain-words.js';
 import {briefTiles, indexTiles, niftyPlanTiles, recapTiles} from '../components/dashboard/drawerTiles.js';
 import {niftyPlanView} from '../components/dashboard/NiftyPlanCard.jsx';
-import MorningBrief from '../components/dashboard/MorningBrief.jsx';
+import MorningBrief, {factSourceText} from '../components/dashboard/MorningBrief.jsx';
 import {FactTiles} from '../components/ui';
 
 const NOW = Date.parse('2026-10-29T03:20:00+05:30');
@@ -84,6 +84,19 @@ describe('T-1943 Dashboard drawers as KPI tiles', () => {
     const html = text(renderToStaticMarkup(<MorningBrief plan={PLAN} leaders={[]} laggards={[]} movers={{rising: [], falling: []}} />));
     expect(html).not.toMatch(/KITE_CLOSED|as of UNAVAILABLE|Orchestrator|STALE/);
     expect(html).toContain('Kite, last values at the close');
+  });
+  // Live 29 Oct 07:15 (build 32e4bf73): Key levels read "23,500 Kite, last values at the close · as of not read yet ·
+  // older than the session" (an OI level from the closed option chain carries no as-of). Old code printed the missing
+  // as-of as "as of not read yet" and repeated "older than the session" after a source that already says "at the close".
+  it('a missing as-of reads "time not recorded" once; no "older" after a close source', () => {
+    expect(factSourceText('KITE_CLOSED', null, true)).toBe('Kite, last values at the close · time not recorded');
+    const html = text(renderToStaticMarkup(<MorningBrief plan={PLAN} leaders={[]} laggards={[]} movers={{rising: [], falling: []}} />));
+    expect(html).not.toMatch(/as of not read yet/);
+  });
+  it('a known as-of is the time; a stale non-close source still says it is older', () => {
+    expect(factSourceText('Orchestrator regime snapshot', '2026-10-28T15:29:00+05:30', true)).toMatch(/· as of .*15:29 IST · older than the session$/);
+    expect(factSourceText('Kite daily candle of 2026-10-28 (stored)', 'UNAVAILABLE (session date 2026-10-28; close time not recorded)', false))
+      .toMatch(/· as of close of 28 Oct$/);
   });
   it('the shared drawer is sized to its content, at most the visible page area', () => {
     const css = readFileSync(new URL('../lib/ui-core/ui.css', import.meta.url), 'utf8');

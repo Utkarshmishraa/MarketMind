@@ -11,9 +11,19 @@ import rFormat from '@/lib/r-format.js';   // T-2155: the one R text
  * tooltip. */
 export const stampText = asOf => stampWords(asOf);
 
-/** One source line: where the fact came from and when, in words (never a raw code such as KITE_CLOSED). */
+/** One source line: where the fact came from and when, in words (never a raw code such as KITE_CLOSED). Live 29 Oct
+ * 07:15: an OI level read "Kite, last values at the close · as of not read yet · older than the session" (a missing
+ * as-of printed as words, and "older" repeating a source that already says "at the close"). The as-of time when known;
+ * when not, "time not recorded" once; the older-than-the-session note only when the source does not already say it. */
+export function factSourceText(source, asOf, stale) {
+  const words = sourceWords(source);
+  const when = stampText(asOf);
+  const parts = [words, when === 'not read yet' ? 'time not recorded' : `as of ${when}`];
+  if (stale && !/at the close/i.test(words)) parts.push('older than the session');
+  return parts.join(' · ');
+}
 export function FactSource({source, asOf, stale}) {
-  return <small className={styles.source} title={[source, asOf].filter(Boolean).join(' · ') || undefined}>{sourceWords(source)} · as of {stampText(asOf)}{stale ? ' · older than the session' : ''}</small>;
+  return <small className={styles.source} title={[source, asOf].filter(Boolean).join(' · ') || undefined}>{factSourceText(source, asOf, stale)}</small>;
 }
 
 /** The bias block (T-1448: the Dashboard's NIFTY plan card shows the same block all session). */
@@ -72,7 +82,7 @@ export default function MorningBrief({plan, leaders, laggards, movers, source, a
       </div>
       {brief && <div className={styles.columns}>
         <section><h2>Market signals</h2><Metric label="India VIX" item={brief.india_vix} /><Metric label="PCR · NIFTY" item={brief.pcr} /></section>
-        <section><h2>Today’s calendar</h2><small className={styles.source} title={brief.events.as_of || undefined}>Calendar · as of {stampText(brief.events.as_of)}{view.planStale ? ' · older than the session' : ''}</small>
+        <section><h2>Today’s calendar</h2><small className={styles.source} title={brief.events.as_of || undefined}>{factSourceText('Calendar', brief.events.as_of, view.planStale)}</small>
           {view.calendar.kind === 'listed' ? <ul>{brief.events.items.map((item, i) => <li key={`${item.kind}-${i}`}>{item.label}{item.symbols?.length ? ` · ${item.symbols.join(', ')}` : ''}</li>)}</ul>
             : <p>{view.calendar.text}</p>}
           <InfoNote id="brief-events" label="Calendar details" text={`Source: ${sourceWords(brief.events.source)} · as of ${stampText(brief.events.as_of)} · ${brief.events.reason || 'Calendar event details are not supplied.'}`} />
