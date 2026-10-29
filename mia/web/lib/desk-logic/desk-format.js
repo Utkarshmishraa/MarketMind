@@ -255,29 +255,6 @@
     ];
     return {sentence, cards};
   }
-  /** A closed trade of yours: what you did, the prices and the result. f = figures the review already shows. */
-  function plainClosed(f) {
-    const o = f || {};
-    const sell = String(o.side || '').toUpperCase() === 'SELL';
-    const size = lotWords(o.qty, o.lot, null);
-    const money2 = pnlWords(num(o.net) ? o.net : o.gross, num(o.net) ? 'after charges' : 'before charges');
-    const r = num(o.rNet) ? `${signR(o.rNet)} trade R` : num(o.tradeR) ? `${signR(o.tradeR)} trade R before charges` : `trade R ${UNK}: ${o.rUnknown || 'no stop recorded at entry'}`;
-    const did = !o.side ? `This trade went in at ${rs(o.entry)} and out at ${rs(o.exit)}`   // side not in the record: never guessed
-      : `You ${sell ? 'sold' : 'bought'} ${size ? `${size} of ` : ''}${o.name || 'this contract'} at ${rs(o.entry)} and ${sell ? 'bought back' : 'sold'} at ${rs(o.exit)}`;
-    const sentence = `${did} — ${money2} (${!num(o.net) && num(o.gross) ? `charges ${UNK}; ` : ''}${r}).`;
-    const t = (o.targets || []).filter(num);
-    const cards = [
-      keyCard('Entry ₹', num(o.entry) ? price(o.entry) : UNK, o.openedAt ? `${sell ? 'sold' : 'bought'} at ${hhmm(o.openedAt)}` : (sell ? 'sold' : 'bought')),
-      keyCard('Exit ₹', num(o.exit) ? price(o.exit) : UNK, o.closedAt ? `${sell ? 'bought back' : 'sold'} at ${hhmm(o.closedAt)}` : (sell ? 'bought back' : 'sold')),
-      keyCard('Stop at entry ₹', num(o.stop0) ? price(o.stop0) : UNK, num(o.stop0) ? '−1 trade R there' : 'none recorded', num(o.stop0) ? '' : 'act'),
-      keyCard('P&L', num(o.net) ? signedMoney(o.net) : num(o.gross) ? signedMoney(o.gross) : UNK, num(o.net) ? `after ${money(o.charges)} charges` : 'before charges', toneOf(num(o.net) ? o.net : o.gross)),
-      keyCard('Trade R', num(o.rNet) ? signR(o.rNet) : num(o.tradeR) ? signR(o.tradeR) : UNK, num(o.rNet) ? 'after charges' : num(o.tradeR) ? 'before charges' : 'no stop at entry', num(o.rNet) || num(o.tradeR) ? toneOf(num(o.rNet) ? o.rNet : o.tradeR) : 'act'),
-    ];
-    const pts = [...t.slice(0, 2).map((v, i) => ({key: `t${i + 1}`, label: `Target ${i + 1}`, price: v, kind: 'target', note: 'if reached'})),
-      {key: 'exit', label: 'Exit', price: o.exit, kind: 'now', note: 'you exited here'}, {key: 'entry', label: 'Entry', price: o.entry, kind: 'entry', note: 'you entered here'},
-      {key: 'stop0', label: 'Stop at entry', price: o.stop0, kind: 'stop', note: '−1 trade R here'}];
-    return {sentence, cards, ladder: priceLadder(pts, {entry: o.entry, qty: o.qty, side: sell ? 'SELL' : 'BUY'})};
-  }
   // ── 9 Oct 2026 (user, INOXWIND pick case file): watch-only rows (picks, observed signals, paper ideas not yet
   // triggered, today's plan, index watch) get the same plain layer: one sentence that says what WOULD happen and that
   // there is nothing to approve, plain words for the trigger ("20D LOW" → "20-day low") and the distance to the trigger
@@ -451,7 +428,7 @@
   // T-1473: the ONE plain-words map shared with the web (mia/web/lib/ui-core/plain-words.js, an ES module the page hands
   // over as globalThis.MIA_PLAIN). Read when text is rendered; without it (a page that does not load it) text passes unchanged.
   const plainText = s => { const P = globalThis.MIA_PLAIN; return P && typeof s === 'string' ? P.plainText(s) : s; };
-  const MIA_FMT = Object.freeze({plainText, tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_LABEL, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, eventWords, istDay, sessionDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
+  const MIA_FMT = Object.freeze({plainText, tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, priceLadder, PLAIN_TERMS, testGate, TEST_LABEL, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, eventWords, istDay, sessionDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
     approveBlockReason, pctText, lotsText, ageLabel, dayAddIso, servedDayState, servedClosed, servedSession, coarseDuration, staleAge, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows, reviewLines});
   module.exports = MIA_FMT;
