@@ -118,25 +118,36 @@ def run(sessions: list[date], symbols: list[str], params: dict, options: OptionM
     return ideas, levels
 
 
-def intraday_regimes(sessions: list[date], warmup: int = 260) -> dict[str, list[tuple[datetime, str]]]:
-    """T-1354 replay: the live regime classifier (orchestrator.ideas.regime.classify_regime on orchestrator.indicators
-    compute_snapshot of NIFTY 5-minute candles, as the live pass) at every completed 5-minute bar of ``sessions``,
-    from the cached NIFTY 1-minute bars. {session: [(bar close time, MarketRegime value)]}. Breadth is not recorded
-    in the cache, so it is INSUFFICIENT here (the live snapshot also used breadth): a REPLAY approximation."""
-    from orchestrator.candles import Candle
-    from orchestrator.indicators import compute_snapshot
-    from orchestrator.ideas.regime import classify_regime
+def five_minute_bars(minutes: list[Bar]) -> list[Bar]:
+    """1-minute bars resampled to 5-minute bars (open time = the IST 5-minute boundary)."""
     buckets: dict[datetime, list[Bar]] = {}
-    for bar in underlying_minutes("NIFTY 50"):
+    for bar in minutes:
         local = bar.ts.astimezone(IST)
         start = local.replace(minute=local.minute - local.minute % 5, second=0, microsecond=0)
         buckets.setdefault(start, []).append(bar)
-    candles = []
+    out = []
     for start in sorted(buckets):
         group = sorted(buckets[start], key=lambda b: b.ts)
-        candles.append(Candle(start.astimezone(timezone.utc), (start + timedelta(minutes=5)).astimezone(timezone.utc),
-                              group[0].open, max(b.high for b in group), min(b.low for b in group), group[-1].close,
-                              int(sum(b.volume for b in group)), True, "5m"))
+        out.append(Bar(start, group[0].open, max(b.high for b in group), min(b.low for b in group), group[-1].close,
+                       sum(b.volume for b in group)))
+    return out
+
+
+def intraday_regimes(sessions: list[date], warmup: int = 260,
+                     five_minute: list[Bar] | None = None) -> dict[str, list[tuple[datetime, str]]]:
+    """T-1354 replay: the live regime classifier (orchestrator.ideas.regime.classify_regime on orchestrator.indicators
+    compute_snapshot of NIFTY 5-minute candles, as the live pass) at every completed 5-minute bar of ``sessions``.
+    ``five_minute``: NIFTY 5-minute bars (T-2272: the backtest passes its own 10-year cache); default the cached NIFTY
+    1-minute bars of this module's reference history, resampled. {session: [(bar close time, MarketRegime value)]}.
+    Breadth is not recorded in the cache, so it is INSUFFICIENT here (the live snapshot also used breadth): a REPLAY
+    approximation."""
+    from orchestrator.candles import Candle
+    from orchestrator.indicators import compute_snapshot
+    from orchestrator.ideas.regime import classify_regime
+    bars = five_minute if five_minute is not None else five_minute_bars(underlying_minutes("NIFTY 50"))
+    candles = [Candle(b.ts.astimezone(timezone.utc), (b.ts + timedelta(minutes=5)).astimezone(timezone.utc),
+                      b.open, b.high, b.low, b.close, int(b.volume), True, "5m")
+               for b in sorted(bars, key=lambda b: b.ts)]
     wanted = {d.isoformat() for d in sessions}
     out: dict[str, list[tuple[datetime, str]]] = {d: [] for d in sorted(wanted)}
     for index, candle in enumerate(candles):
