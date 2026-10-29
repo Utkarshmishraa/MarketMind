@@ -2716,7 +2716,7 @@ settings:
   risk_class: SAFETY_LIMIT
   status: VALIDATED
   enforcement: ENFORCED
-  enforcement_evidence: 'orchestrator/ideas/ban_gate.py (new stock F&O setups), orchestrator/ideas/risk_gate.py fo_ban (approval, not overridable), orchestrator/signal_router.py (gateway); a list not loaded for the day fails closed.'
+  enforcement_evidence: 'orchestrator/ideas/ban_gate.py (new stock F&O setups), orchestrator/ideas/risk_gate.py fo_ban (approval, not overridable), orchestrator/signal_router.py (gateway); a list not loaded for the day fails closed. T-991 (advice only, no gate): orchestrator/ban_list.py near_ban_fact puts a dated near-ban line on option entry cards from NSE Clearing''s combined OI file (FutEq OI / MWPL at or above the NSE/SURV/71090 60 percent alert level; 95 percent ban test from SEBI CIR/2025/79 5.2.6); no stored level = no line.'
   decided_by: ARCHITECT
   evidence:
   - url: https://www.sebi.gov.in/legal/circulars/may-2025/measures-for-enhancing-trading-convenience-and-strengthening-risk-monitoring-in-equity-derivatives_94293.html
@@ -2725,6 +2725,9 @@ settings:
   - url: https://nsearchives.nseindia.com/content/circulars/SURV71090.pdf
     title: 'NSE circular NSE/SURV/71090, 31 Oct 2025: SOP for intraday MWPL monitoring on FutEq basis'
     retrieved: '2026-10-22'
+  - url: https://nsearchives.nseindia.com/archives/nsccl/mwpl/combineoi_28102026.zip
+    title: 'NSE Clearing combined open interest across exchanges (combineoi_DDMMYYYY.zip): per stock MWPL, Open Interest, Future Equivalent Open Interest, Limit for Next Day (No Fresh Positions in the ban period)'
+    retrieved: '2026-10-29'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.events_calendar
   group: data

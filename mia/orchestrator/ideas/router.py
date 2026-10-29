@@ -864,6 +864,18 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         from orchestrator.ideas import ban_gate
         return ban_gate.status(getattr(service, "ban_list", None), day)
 
+    def near_ban_status(day: date, symbol: str | None) -> dict | None:
+        """T-991: the near-ban warning of *symbol* on *day* (orchestrator.ban_list.near_ban_fact), None when unknown."""
+        from orchestrator import ban_list as _ban_list
+        store = getattr(service, "ban_list", None)
+        if store is None or not symbol or not hasattr(store, "mwpl_level"):
+            return None
+        try:
+            level = store.mwpl_level(symbol, day)
+        except Exception:  # noqa: BLE001 - display only: an unreadable level is unknown (nothing shown), never a gate error
+            return None
+        return _ban_list.near_ban_fact(symbol, level)
+
     async def _sizing_budget(risk: dict):
         """(risk_budget config, computed budget, daily budget block) for the information-only sizing block (T-400:
         1R from Kite start-of-day cash, 1R available from the daily budget); None when unreadable."""
@@ -1395,6 +1407,14 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     _attach_rr(item, subject, risk)
                     _flag_invalid_levels(item, subject, idea)
                     entry_card = subject.get("event_type") in set(gate.get("entry_events") or [])
+                    if entry_card and _option_entry(item, gate) and ban_day is not None:
+                        # T-991: NSE's MWPL level of the underlying as a plain warning (advice only, never a gate);
+                        # no stored level or below NSE's 60% alert level -> no key at all
+                        near = await once(("near_ban", ban_day, (idea or {}).get("symbol") or payload.get("symbol")),
+                                          lambda: asyncio.to_thread(near_ban_status, ban_day,
+                                                                    (idea or {}).get("symbol") or payload.get("symbol")))
+                        if near is not None:
+                            item["near_ban"] = near
                     sizing_budget = None
                     # T-1120 (root cause): a HELD_BACKTEST entry card (the 22 Oct negative-expectancy hold) is an entry
                     # card the desk shows and can approve with a reason, but the sizing block was built for
