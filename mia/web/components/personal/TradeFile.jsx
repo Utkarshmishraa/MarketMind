@@ -47,13 +47,14 @@ export function Details({label = 'Details', children}) {
   </details>;
 }
 
-const level = r => [r.label, `${fmtPrice(r.value)} · ${isNum(r.pts) ? `${r.pts >= 0 ? '+' : '−'}${IN(Math.abs(r.pts))} pts` : 'pts ' + UNKNOWN} · ${isNum(r.perLot) ? `${fmtRupees(r.perLot)}/lot` : `₹/lot ${UNKNOWN}`} · ${isNum(r.tradeR) ? fmtTradeR(r.tradeR) : `trade R ${UNKNOWN}`}`];
+/** A rule level row: price, points FROM THE ENTRY (named, T-2225: "−19.10 pts" read as measured from a second stop), ₹/lot, trade R. */
+export const levelRow = r => [r.label, `${fmtPrice(r.value)} · ${isNum(r.pts) ? `${r.pts >= 0 ? '+' : '−'}${IN(Math.abs(r.pts))} pts${isNum(r.entry) ? ` from entry ${fmtPrice(r.entry)}` : ''}` : 'pts ' + UNKNOWN} · ${isNum(r.perLot) ? `${fmtRupees(r.perLot)}/lot` : `₹/lot ${UNKNOWN}`} · ${isNum(r.tradeR) ? fmtTradeR(r.tradeR) : `trade R ${UNKNOWN}`}`];
 
 function RuleLevels({p}) {
   const lv = ruleLevels(p);
   if (!lv.available) return <p className={styles.note} data-testid="levels-unavailable">MIA rule levels: {unavailableText(lv.reason)}</p>;
   return <>
-    <KV items={[...lv.rows.map(level),
+    <KV items={[...lv.rows.map(levelRow),
       lv.invalidation != null ? [`${lv.underlying || 'Underlying'} invalidation`, fmtPrice(lv.invalidation)] : null]} />
     <p className={styles.note}>{LEVELS_LABEL}{lv.method ? ` · method ${lv.method}` : ''}{lv.configVersion ? ` · config ${lv.configVersion}` : ''}. Measured from the entry; trade R from the stop recorded at entry.</p>
   </>;

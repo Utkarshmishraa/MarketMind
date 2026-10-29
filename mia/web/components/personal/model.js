@@ -121,10 +121,10 @@ export function levelMeasure(level, p = {}) {
   const entry = num(p.anchor_entry) ?? num(p.avg_price) ?? num(p.entry_price);
   const lot = num(p.lot_size);
   const {stop} = entryStopOf(p);
-  if (!isNum(level) || entry == null) return {value: num(level), pts: null, perLot: null, tradeR: null};
+  if (!isNum(level) || entry == null) return {value: num(level), entry, pts: null, perLot: null, tradeR: null};
   const pts = sideSign(p) * (Number(level) - entry);
   const risk = stop == null ? null : Math.abs(entry - stop);
-  return {value: Number(level), pts, perLot: lot == null ? null : pts * lot, tradeR: risk ? pts / risk : null};
+  return {value: Number(level), entry, pts, perLot: lot == null ? null : pts * lot, tradeR: risk ? pts / risk : null};
 }
 
 /** MIA rule levels for this position (not an idea), in points, ₹/lot and trade R; UNAVAILABLE with the Tracker's reason. */
