@@ -65,6 +65,10 @@ describe('aligned bars: a sparse option shares the underlying bar times', () => 
     expect(timesSignature(times)).toBe(timesSignature([...times]));
     expect(timesSignature(times)).not.toBe(timesSignature([300, 600]));
   });
+  it('T-2161: a pane without candles draws nothing, never a whitespace-only series (lightweight-charts 5.2 then loses the whitespace on repaint)', () => {
+    expect(withWhitespace([], [300, 600, 900])).toEqual([]);
+    expect(withWhitespace(null, [300, 600])).toEqual([]);
+  });
   it('a pane that drew only whitespace repaints in full when its candles arrive (never a one-bar tick update)', () => {
     const blank = [300, 600, 900].map(time => ({time, whitespace: true}));
     const filled = withWhitespace([bar(300), bar(900)], [300, 600, 900]);
