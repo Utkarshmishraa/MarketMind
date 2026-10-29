@@ -295,8 +295,8 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
       if (ev && ev.key === PREFS_KEY) publish();   // T-909: the button was pressed in another tab
       if (ev && ev.key === ACKED_KEY && s.monitor) ingest(s.monitor);   // acknowledged in another tab
     };
-    // the first gesture anywhere unlocks audio; the sound button's own click is left to the button (it acts on what it showed)
-    const unlock = (ev) => { if (!isSoundToggleEvent(ev)) enableSound(); };
+    // Unlock after the target's click handler: unlocking on pointerdown can rerender the rail before its first button click.
+    const unlock = (ev) => { if (ev.isTrusted && !isSoundToggleEvent(ev)) enableSound(); };
     const detach = soundToggle.attach(toggleSound);
     // T-1601: the React Desk mounting / leaving re-runs the election at once (a desk tab owns sound) and reads alerts now
     const offDesk = onDeskInPage(() => { coord.tick(); if (coord.shouldPoll(document.hidden) && Date.now() - s.lastPoll >= ALERTS_POLL_MS) poll(); });
@@ -306,8 +306,8 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
     window.addEventListener('storage', onStorage);
     window.addEventListener('pagehide', onHide);
     document.addEventListener('visibilitychange', onVisible);
-    document.addEventListener('pointerdown', unlock, true);
-    document.addEventListener('keydown', unlock, true);
+    document.addEventListener('click', unlock);
+    document.addEventListener('keydown', unlock);
     // T-803 RECURRING: a gesture made before hydration reached no listener; the root layout's head script kept it.
     if (window.__mmGesture) unlock(window.__mmGesture);
     // T-1181: skipped when a page's early request already read it
@@ -338,8 +338,8 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
       window.removeEventListener('storage', onStorage);
       window.removeEventListener('pagehide', onHide);
       document.removeEventListener('visibilitychange', onVisible);
-      document.removeEventListener('pointerdown', unlock, true);
-      document.removeEventListener('keydown', unlock, true);
+      document.removeEventListener('click', unlock);
+      document.removeEventListener('keydown', unlock);
       detach(); offDesk();
       coord.stop(); s.coord = null;
       setMonitorRequester(null);
