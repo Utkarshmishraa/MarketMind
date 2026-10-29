@@ -8,7 +8,8 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {renderWithQuery as render} from './support/render-query';
-import {NOT_TESTED, OI_DEFAULT, OI_LEARN, OI_NO_CHAIN, OI_TOGGLES, oiOverlay, oiSymbol} from '../components/chart/oi-levels.js';
+import {OI_DEFAULT, OI_TOGGLES, oiOverlay, oiSymbol} from '../components/chart/oi-levels.js';
+import {NOT_TESTED, OI_LEARN, OI_NO_CHAIN} from '../lib/option-context.js';   // T-2322: the one shared option-context module
 import {chartToggleDefaults, flipToggle, learnNotes, readChartToggles, toolbarButtons, writeChartToggles} from '../components/chart/toolbar-model.js';
 import {LiveChartView} from '../components/chart/LiveChartView.jsx';
 import {deriveChart} from '../components/chart/derive.js';
@@ -120,7 +121,7 @@ describe('T-2320 the Option chain switches of the toolbar', () => {
     for (const t of Object.values(OI_LEARN)) expect(t).toMatch(/not a signal/);
     for (const t of Object.values(OI_LEARN)) expect(t).toContain(NOT_TESTED);
     expect(notes.some(n => n.key.startsWith('oi:'))).toBe(true);
-    const src = read('components/chart/oi-levels.js');
+    const src = read('lib/option-context.js');   // T-2322: the definitions moved with the derivation
     expect(src).toContain('https://nsearchives.nseindia.com/global/content/regulations/NSEFOregulations.pdf');
     expect(src).toContain('https://www.nseindia.com/market-data/oi-spurts');
     expect(src).toMatch(/Retrieved 29 Oct 2026/);

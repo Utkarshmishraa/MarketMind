@@ -420,3 +420,7 @@ p.dim { line-height: 16px; }
 .reserve { visibility: hidden; }
 .openText, .twoLines { min-height: 2lh; }
 .openLine { flex-direction: column; align-items: flex-start; }
+/* T-2322: the option-chain card's four index columns (side by side, wrapping on a narrow card) */
+.chains { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; }
+.chain { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.chainHead { margin: 0; font-size: 13px; font-weight: 600; }
