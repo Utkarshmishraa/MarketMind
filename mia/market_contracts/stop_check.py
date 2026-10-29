@@ -21,7 +21,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from orchestrator.numeric import finite_number as _num
+from market_contracts.numeric import finite_number as _num
 
 # T-905 / SSOT-02: every alias form from the one index-name home (the old copy missed "NIFTY FIN SERVICE")
 from market_contracts.kite_names import INDEX_ALIASES as INDEX_UNDERLYINGS  # noqa: E402

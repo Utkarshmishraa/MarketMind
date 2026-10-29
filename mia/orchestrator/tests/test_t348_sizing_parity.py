@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from orchestrator import daily_budget, risk_budget
+from orchestrator import risk_budget
+from market_contracts import daily_budget
 from orchestrator.ideas.levels import risk_block
 from trade_tracker.personal_rules import sizing_for
 

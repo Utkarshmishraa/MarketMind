@@ -135,7 +135,7 @@ def test_og03_reprice_risk_starts_from_the_ask_not_the_bid():
 
 def test_og08_open_risk_reduces_the_remaining_daily_budget():
     # T-400: the guide reads 1R available from the daily budget block (open risk included, review M1)
-    from orchestrator import daily_budget
+    from market_contracts import daily_budget
     open_leg = {"status": "OPEN", "name": "B", "side": "BUY", "kind": "OPTION", "realised_gross": 0.0,
                 "entry_charges": 27.11, "partial_exit_charges": 0.0, "avg_entry": 120.0, "open_quantity": 65,
                 "current_stop": 96.0}

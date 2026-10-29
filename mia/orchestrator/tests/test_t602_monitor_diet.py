@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from orchestrator.api import create_app
+from market_contracts import risk_config
 from orchestrator.ideas import card_risk, liquidity, monitor
 from orchestrator.ideas import router as ideas_router
 from orchestrator.ideas import read_views
@@ -52,7 +53,7 @@ def realistic(tmp_path, monkeypatch):
     from orchestrator import risk_budget_router
 
     async def budget():
-        cfg = rb.load_config()
+        cfg = risk_config.load_config()
         cap = {"base": 500000.0, "source": "KITE_OPENING_BALANCE", "as_of": at("09:00").isoformat(),
                "kite_fetched_at": at("09:00").isoformat(), "opening_balance": 500000.0, "collateral": 0.0,
                "collateral_relation": "UNVERIFIED", "cap_rupees": None, "cap_binds": False, "live_cash": 480000.0,

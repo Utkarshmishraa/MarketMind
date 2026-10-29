@@ -26,7 +26,7 @@ from datetime import date, datetime, time
 from typing import Any
 
 from orchestrator.clock import IST
-from orchestrator.numeric import finite_number as _num
+from market_contracts.numeric import finite_number as _num
 
 SOURCE = "KITE_MARGINS"
 SOURCE_UNVERIFIED = "KITE_MARGINS (collateral relation unverified)"

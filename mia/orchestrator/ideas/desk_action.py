@@ -28,7 +28,7 @@ from datetime import datetime
 
 from orchestrator.clock import ist_hhmm
 from orchestrator.ideas.series import IST
-from orchestrator.numeric import finite_number as _num
+from market_contracts.numeric import finite_number as _num
 
 
 TAKE, WATCH = "TAKE", "WATCH"

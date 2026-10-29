@@ -22,7 +22,7 @@ from __future__ import annotations
 from typing import Any
 
 import option_charges
-from orchestrator.numeric import finite_number as _num
+from market_contracts.numeric import finite_number as _num
 
 # T-882 / T-887: no personal daily budget exists, so the served /risk-day label states facts only
 # (guard: test_t887_served_labels.py)

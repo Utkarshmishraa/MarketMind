@@ -14,7 +14,8 @@ import time
 from datetime import date, datetime
 from typing import Any
 
-from orchestrator import exposure, option_guide, stop_check
+from orchestrator import exposure, option_guide
+from market_contracts import stop_check
 from orchestrator.ideas import event_check
 
 log = logging.getLogger(__name__)

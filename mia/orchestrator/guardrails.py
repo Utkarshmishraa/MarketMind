@@ -19,7 +19,7 @@ import yaml
 
 from config_cache import load_yaml
 
-from orchestrator.numeric import finite_number as _num
+from market_contracts.numeric import finite_number as _num
 
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "guardrails.yaml"
 from orchestrator.clock import IST

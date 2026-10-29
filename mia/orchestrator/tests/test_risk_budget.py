@@ -5,7 +5,8 @@ import asyncio
 
 import pytest
 
-from orchestrator import daily_budget, risk_budget as rb
+from orchestrator import risk_budget as rb
+from market_contracts import daily_budget
 
 CFG = {"max_capital_per_trade_pct": 100, "risk_pct": 1.0, "daily_limit_r": 3, "confirmed_by_user": False,
        "allowance": {"include_costs": False, "include_slippage": False},

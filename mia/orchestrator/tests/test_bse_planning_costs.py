@@ -5,7 +5,9 @@ NSE/FA/73061). Synthetic prices only."""
 import yaml
 
 import option_charges
-from orchestrator import daily_budget, option_guide, risk_budget
+from orchestrator import option_guide, risk_budget
+from market_contracts import risk_config
+from market_contracts import daily_budget
 from orchestrator.risk_budget import COSTS_PATH
 
 COSTS = yaml.safe_load(COSTS_PATH.read_text(encoding="utf-8"))
@@ -50,7 +52,7 @@ def test_risk_budget_round_trip_and_buy_charges_use_the_bse_rate():
 
 def test_item_sizing_passes_the_contract_exchange():
     budget = {"one_r": 5000.0, "confirmed": True, "live_cash": 100000.0}
-    cfg = risk_budget.load_config()
+    cfg = risk_config.load_config()
 
     def sizing(contract):
         return risk_budget.item_sizing(budget, cfg, {"kind": "OPTION", "side": "BUY", "entry": 200.0, "stop": 150.0,

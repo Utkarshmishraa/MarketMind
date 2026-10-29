@@ -13,7 +13,7 @@ is STALE ("price n s old") and no chase figure is worked out from it. No read, n
 from __future__ import annotations
 
 from orchestrator import reward_risk
-from orchestrator.numeric import finite_number as _num
+from market_contracts.numeric import finite_number as _num
 
 ADVISORY = "Advisory - nothing is blocked"
 PAST, NOT_PAST, STALE = "PAST_ENTRY", "NOT_PAST_ENTRY", "STALE"

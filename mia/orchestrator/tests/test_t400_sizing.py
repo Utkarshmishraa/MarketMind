@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import pytest
 
-from orchestrator import daily_budget, risk_budget as rb
+from orchestrator import risk_budget as rb
+from market_contracts import daily_budget
 
 COSTS = rb.load_costs()
 CFG = {"risk_pct": 1.0, "daily_limit_r": 3, "max_capital_per_trade_pct": 4, "confirmed_by_user": True,
