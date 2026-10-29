@@ -111,9 +111,11 @@ flowchart LR
   in `body.shared` (India VIX, option-quality limits, risk config stamp, backtest build stamp, guardrails policy,
   calendar events by id); the Desk's `joinSharedFacts` puts them back on each card. Default body 457.7 -> 437.5 KB,
   `view=desk` 398.9 -> 377.2 KB.
-- **Day net** (T-2113, *merged, not yet live*): one formula in the Tracker, `day.day_net` = realised today + open P&L at
-  the row's shown price - charges paid today (IST day), labelled LIVE / STALE / MARKET_CLOSED / NO_READ_TODAY with its
-  source and as-of; Dashboard My day, Trades Net today and Desk Today read only that.
+- **Day net** (T-2113, DAY_NET_V2 from 29 Oct): one formula in the Tracker, `day.day_net` = Kite positions P&L (each
+  leg closed today or open now, from its own entry: gross_since_entry at the row's shown price) - charges paid today,
+  labelled LIVE / STALE / MARKET_CLOSED / NO_READ_TODAY with its source and as-of; the move from the previous close
+  (pnl_today, Kite's M2M view) is the separate `day_net.m2m`. Dashboard My day, Trades Net today and Desk Today read
+  only that (web `dayNetView`).
 - **Expiry-aware exits** (T-2100, T-2101, *merged, not yet live*): the 15:15 plan exit applies to intraday plans only;
   a carried NRML option shows its expiry, sessions left, holding cost per lot per day and a gap note. Profit steps per
   lot (T1-T3, +Rs 1,000 / +Rs 2,500) give the exact premium after charges and the approximate underlying via delta.

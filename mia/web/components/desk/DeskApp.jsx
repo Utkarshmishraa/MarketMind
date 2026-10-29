@@ -74,7 +74,8 @@ function kpiDetail(k, desk, reads, now, onSelect) {
   if (k.id === 'nifty') return <NiftyDrawer />;   // T-1601: bias, session plan and context (reads the live Desk)
   if (k.id === 'daynet' && k.dayNet) {
     const dn = k.dayNet;
-    return <div data-testid="desk-day-net-detail"><p className={styles.notice}>{`Day net ${sentenceMoney(dn.value)} = closed ${sentenceMoney(dn.realised)} + open ${sentenceMoney(dn.unrealised)} − charges ${sentenceMoney(dn.charges)} paid that day (${dn.label || 'as of unknown'})`}</p>
+    return <div data-testid="desk-day-net-detail"><p className={styles.notice}>{`Day net ${sentenceMoney(dn.value)} = ${dn.partsLine} (${dn.label || 'as of unknown'})`}</p>
+      {dn.m2mLine ? <p className={styles.state}>{dn.m2mLine}</p> : null}
       {dn.reason ? <p className={styles.state}>{dn.reason}</p> : null}<p className={styles.advisory}>{dn.source || ''}</p></div>;
   }
   return null;

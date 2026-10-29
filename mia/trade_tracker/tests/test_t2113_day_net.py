@@ -7,6 +7,9 @@ monitor rows' net_today; Trades / Desk: day.closed_net) and showed -2,472.37, wh
 
     day net = realised today + open P&L today at the latest price - charges paid today
 
+V2 (owner 29 Oct, test_t2113_day_net_v2.py): the P&L part is each leg's since-entry figure (Kite positions P&L); the
+move from the previous close is `m2m`, apart.
+
 The old Tracker had no `day_net` block, so these tests fail on it."""
 from datetime import datetime, timedelta, timezone
 
@@ -61,22 +64,24 @@ def test_day_net_counts_open_legs_and_todays_entry_charges_on_the_28_oct_shape(s
     # the legs' own today figures (carried lots from the 27 Oct close 593.85 / 464.2)
     assert by[A]["pnl_today"] == 1881.75 and by[B]["pnl_today"] == -2954.25 and by[C]["pnl_today"] == -9750.0
     assert by[D]["pnl_today"] == -2400.0
-    assert net["realised"] == -2400.0 and net["unrealised"] == -10822.5 and net["gross"] == -13222.5
+    m2m = net["m2m"]   # V2 (owner 29 Oct): the move from the previous close is reported apart, not the headline
+    assert m2m["realised"] == -2400.0 and m2m["unrealised"] == -10822.5 and m2m["gross"] == -13222.5
+    assert net["gross"] == -10859.75   # each leg from its own entry (Kite positions P&L)
     budget = {leg["name"]: leg for leg in day["budget"]["legs"]}
     open_paid = round(budget[A]["entry_charges"] + budget[B]["entry_charges"] + budget[C]["entry_charges"], 2)
     assert budget[B]["entry_charges"] == 0.0     # carried, nothing added today: its order was an earlier session's
     assert net["charges_closed"] == by[D]["charges_today"] and net["charges_open"] == open_paid > 0
     assert net["charges"] == round(by[D]["charges_today"] + open_paid, 2)
-    assert net["value"] == round(-13222.5 - net["charges"], 2)
-    # the live 28 Oct figures (config/costs.yaml): closed 72.37 + open entries 37.10 + 61.67 -> -13,393.64
-    assert (net["charges_closed"], net["charges_open"], net["value"]) == (72.37, 98.77, -13393.64)
+    assert net["value"] == round(-10859.75 - net["charges"], 2)
+    # the 28 Oct figures (config/costs.yaml): closed 72.37 + open entries 37.10 + 61.67 -> -11,030.89 (V1: -13,393.64)
+    assert (net["charges_closed"], net["charges_open"], net["value"]) == (72.37, 98.77, -11030.89)
     # the old screens' figure (closed legs only) is not the day
     assert day["closed_net"] == by[D]["net_today"] != net["value"]
     assert net["date"] == "2026-10-28" and net["reason"] is None
     assert net["basis"] == fills_basis.DAY_NET_BASIS and net["source"] == fills_basis.DAY_NET_SOURCE
     assert net["state"] == "LIVE" and net["stale"] is False and net["as_of"] is not None
     # the day block's open figure is the rows' open figure (one price)
-    assert day["unrealised"] == net["unrealised"]
+    assert day["unrealised"] == m2m["unrealised"]
 
 
 def test_day_net_in_the_session_says_stale_when_the_last_read_is_old(setup):
@@ -107,7 +112,7 @@ def test_after_midnight_ist_but_before_midnight_utc_the_closed_session_is_served
     assert now.astimezone(timezone.utc).date().isoformat() == "2026-10-28"
     body = tracker.positions(now, "all")
     net = body["day"]["day_net"]
-    assert net["date"] == "2026-10-28" and net["value"] == closing["value"] == -13393.64
+    assert net["date"] == "2026-10-28" and net["value"] == closing["value"] == -11030.89
     assert net["state"] == "MARKET_CLOSED" and net["stale"] is False and net["label"] == "Closed · 28 Oct"
     assert all(i["status"] == "OPEN" for i in body["items"])   # the 28th's closed leg is not a leg of the 29th
 
@@ -124,11 +129,11 @@ def test_live_29_oct_a_night_read_never_wipes_the_closed_sessions_day_net(setup)
     net = rows["day"]["day_net"]
     by = {i["tradingsymbol"]: i for i in rows["items"]}
     assert by[A]["unrealised"] is not None and by[C]["unrealised"] is not None   # T-2158: the 28th's fills kept
-    assert (net["date"], net["value"], net["state"]) == ("2026-10-28", -13393.64, "MARKET_CLOSED")
+    assert (net["date"], net["value"], net["state"]) == ("2026-10-28", -11030.89, "MARKET_CLOSED")
     assert net["label"] == "Closed · 28 Oct" and net["as_of"] is not None and net["kept"] is True
     # a read on the 29th never overwrote the 28th's kept figure
     run(sync(upstream, tracker, night + timedelta(minutes=30), price_alerts=False))
-    assert tracker.positions(night + timedelta(minutes=31), "open")["day"]["day_net"]["value"] == -13393.64
+    assert tracker.positions(night + timedelta(minutes=31), "open")["day"]["day_net"]["value"] == -11030.89
 
 
 def test_off_market_without_a_kept_close_says_so_never_a_figure(setup):
@@ -156,12 +161,14 @@ def test_an_unknown_evening_read_never_replaces_the_kept_known_close(setup):
     session_28_oct(tracker, upstream, last=at(15, 45))
     upstream.fills = None   # a later evening read whose fills fail
     run(sync(upstream, tracker, at(21, 0), price_alerts=False))
-    assert tracker.positions(at(15, 45) + timedelta(hours=10), "open")["day"]["day_net"]["value"] == -13393.64
+    assert tracker.positions(at(15, 45) + timedelta(hours=10), "open")["day"]["day_net"]["value"] == -11030.89
 
 
 def test_day_net_unknown_part_is_unknown_never_a_partial_sum():
-    legs = [{"name": "x", "status": "CLOSED", "realised_today": 100.0, "unrealised_today": 0.0, "charges_today": 5.0},
-            {"name": "y", "status": "OPEN", "realised_today": 0.0, "unrealised_today": None, "charges_today": 1.0,
-             "reason": "no last price"}]
+    legs = [{"name": "x", "status": "CLOSED", "gross_since_entry": 100.0, "realised_today": 100.0,
+             "unrealised_today": 0.0, "charges_today": 5.0},
+            {"name": "y", "status": "OPEN", "gross_since_entry": None, "since_entry_reason": "no last price",
+             "realised_today": 0.0, "unrealised_today": None, "charges_today": 1.0, "reason": "no last price"}]
     out = fills_basis.day_net(legs)
     assert out["value"] is None and out["reason"] == "y: no last price" and out["charges"] == 6.0
+    assert out["m2m"]["gross"] is None and out["m2m"]["reason"] == "y: no last price"

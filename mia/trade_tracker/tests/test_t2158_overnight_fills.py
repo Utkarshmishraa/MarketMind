@@ -46,7 +46,7 @@ def test_a_read_at_00_20_ist_keeps_the_28th_fills_and_every_open_legs_pnl_labell
     price = tracker.position_price(by[C], NEXT.replace(hour=0, minute=20, second=30))
     assert price["label"].startswith("Closed · 28 Oct · last price") and price["stale"] is False
     net = body["day"]["day_net"]   # the T-2113 store is unchanged: the 28th's kept closing figure
-    assert (net["date"], net["value"], net["state"], net["label"]) == ("2026-10-28", -13393.64, "MARKET_CLOSED",
+    assert (net["date"], net["value"], net["state"], net["label"]) == ("2026-10-28", -11030.89, "MARKET_CLOSED",
                                                                        "Closed · 28 Oct")
 
 
@@ -54,7 +54,7 @@ def test_a_read_at_06_30_ist_keeps_the_28th_fills_and_every_open_legs_pnl(setup)
     tracker, upstream, _ = setup
     closing, by, body = read_at(tracker, upstream, 6, 30)
     assert_legs_keep_their_pnl(closing, by)
-    assert body["day"]["day_net"]["value"] == -13393.64 and body["day"]["day_net"]["kept"] is True
+    assert body["day"]["day_net"]["value"] == -11030.89 and body["day"]["day_net"]["kept"] is True
 
 
 def test_a_read_at_09_20_ist_before_kite_resets_its_book_keeps_the_28th_legs(setup):

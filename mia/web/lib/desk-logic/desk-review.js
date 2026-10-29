@@ -299,10 +299,11 @@
         {k: 'Entries today', v: cnt(mi.entries)}, {k: 'Completed legs', v: cnt(mi.completed)}, {k: 'Open legs', v: cnt(mi.openLegs)},
         {k: 'Wins / losses', v: `${cnt(mi.wins)} / ${cnt(mi.losses)} (${mi.basis ? mi.basis.winsBasis : 'completed legs'})`},
         {k: 'Carried legs closed today', v: mi.basis && mi.basis.carried !== null ? (mi.basis.carriedNames.length ? mi.basis.carriedNames.join(', ') : String(mi.basis.carried)) : 'UNKNOWN (no closed-leg records)'},
-        {k: 'Gross (completed legs)', v: sRupeesV(mi.gross)}, {k: 'Open P&L (latest price)', v: sRupeesV(mi.open)},
+        {k: 'Gross (completed legs, from entry)', v: sRupeesV(mi.gross)}, {k: 'Open P&L (from entry, latest price)', v: sRupeesV(mi.open)},
         {k: 'Charges paid today', v: isNum(mi.charges) ? `₹${mi.charges.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : '—'},
-        {k: 'Day net (closed + open − charges)', v: isNum(mi.net) ? `${sRupeesV(mi.net)}${mi.netLabel ? ` · ${mi.netLabel}` : ''}` : `— ${mi.netReason || ''}`.trim(),
-          tone: isNum(mi.net) ? (mi.net < 0 ? 'crit' : 'info') : ''}]});
+        {k: 'Day net (Kite positions P&L − charges)', v: isNum(mi.net) ? `${sRupeesV(mi.net)}${mi.netLabel ? ` · ${mi.netLabel}` : ''}` : `— ${mi.netReason || ''}`.trim(),
+          tone: isNum(mi.net) ? (mi.net < 0 ? 'crit' : 'info') : ''},
+        {k: 'Today\'s move from the previous close (not the day net)', v: sRupeesV(mi.m2m)}]});
       b.push({t: 'note', text: mi.source});
     }
     b.push({t: 'h3', text: 'Advisory rules broken'});

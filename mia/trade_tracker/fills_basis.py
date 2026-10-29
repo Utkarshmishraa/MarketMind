@@ -454,33 +454,54 @@ def day_summary(items: list[dict], day: str, entries_limit: int | None = None) -
 # Trades "Net today" and the Desk read. Before, each screen summed only the CLOSED legs' net_today (Dashboard from the
 # monitor rows, Trades / Desk from day.closed_net), so an open leg's P&L and the charges already paid on its entry
 # orders were missing: 28 Oct showed -2,472.37 while the account's day was -13,222.50 before charges.
-DAY_NET_VERSION = "DAY_NET_V1"
-DAY_NET_BASIS = ("day net = realised today + open P&L today at the latest price - charges paid today (closed legs: "
-                 "charges_today incl. a square-off charge; open legs: today's entry and partial-exit orders); today's "
-                 "IST session, a carried quantity marked from the previous session close (Kite's day / M2M view)")
+# V2 (owner 29 Oct ~16:00: "I am seeing 19603 as my P&L ... the values are wrong on the board"): the owner reads Kite's
+# positions P&L, which is since-entry. V1 marked a carried leg from the previous session close (Kite's M2M view:
+# 27,909.40 gross on 29 Oct against Kite's 19,603.15). The headline is now each leg's gross_since_entry (realised +
+# unrealised from the leg's own entry, FIFO from fills; directional, so a short leg is right as it is) minus today's
+# charges; the M2M move stays a separate, labelled figure (`m2m`), never mixed into the headline.
+DAY_NET_VERSION = "DAY_NET_V2"
+DAY_NET_BASIS = ("Kite positions P&L (from each leg's entry) minus today's charges: every leg closed today or open now "
+                 "(carried or not), realised + open P&L at the latest price, FIFO from the leg's own entry fills; "
+                 "charges paid today (closed legs: charges_today incl. a square-off charge; open legs: today's entry "
+                 "and partial-exit orders)")
+DAY_NET_M2M_LABEL = "today's move from the previous close"
+DAY_NET_M2M_BASIS = ("today's move from the previous close (Kite's day / M2M view): realised today + open P&L today, "
+                     "a carried quantity marked from the previous session close; before charges; not the day net")
 DAY_NET_SOURCE = ("Trade Tracker: your Kite fills (FIFO legs), the latest Kite price of each open leg, charges from "
                   "config/costs.yaml (MIA estimate, not the broker contract note)")
 
 
 def day_net(legs: list[dict]) -> dict:
-    """The day's net over today's legs (pure). Each leg: {"name", "status", "realised_today", "unrealised_today",
-    "charges_today", "reason"}; a closed leg's unrealised_today is 0, an open leg's charges_today are the charges of
-    today's orders already executed (its exit is not paid yet). Any unknown part makes the net None with the legs'
-    reasons, never a partial sum shown as the day."""
-    unknown = [f"{leg.get('name') or 'a leg'}: {leg.get('reason') or 'figure unknown'}" for leg in legs
-               if any(leg.get(k) is None for k in ("realised_today", "unrealised_today", "charges_today"))]
-
+    """The day's net over today's legs (pure). Each leg: {"name", "status", "gross_since_entry", "since_entry_reason",
+    "realised_today", "unrealised_today", "reason" (today figures), "charges_today", "charges_reason"}. The headline `value` = sum of gross_since_entry -
+    sum of charges_today; an unknown since-entry figure or charge makes it None with the legs' reasons (fail closed,
+    never the M2M figure in its place). `m2m` = the sum of the legs' today figures (realised_today + unrealised_today),
+    reported on its own with its own reason when unknown. A closed leg's unrealised_today is 0; an open leg's
+    charges_today are the charges of today's orders already executed (its exit is not paid yet)."""
     def total(key: str, status: str | None = None) -> float | None:
         parts = [leg.get(key) for leg in legs if status is None or leg.get("status") == status]
         return None if any(p is None for p in parts) else round(sum(parts), 2)
-    realised, unreal, charges_all = total("realised_today"), total("unrealised_today"), total("charges_today")
-    gross = None if realised is None or unreal is None else round(realised + unreal, 2)
+
+    def name(leg: dict) -> str:
+        return leg.get("name") or "a leg"
+    unknown = [f"{name(leg)}: {leg.get('since_entry_reason') or 'since-entry P&L unknown'}" for leg in legs
+               if leg.get("gross_since_entry") is None]
+    unknown += [f"{name(leg)}: {leg.get('charges_reason') or leg.get('reason') or 'charges unknown'}" for leg in legs
+                if leg.get("charges_today") is None]
+    gross, charges_all = total("gross_since_entry"), total("charges_today")
     net = None if unknown or gross is None or charges_all is None else round(gross - charges_all, 2)
-    return {"version": DAY_NET_VERSION, "value": net, "gross": gross, "realised": realised, "unrealised": unreal,
+    m_unknown = [f"{name(leg)}: {leg.get('reason') or 'figure unknown'}" for leg in legs
+                 if leg.get("realised_today") is None or leg.get("unrealised_today") is None]
+    m_real, m_unreal = total("realised_today"), total("unrealised_today")
+    m_gross = None if m_real is None or m_unreal is None else round(m_real + m_unreal, 2)
+    return {"version": DAY_NET_VERSION, "value": net, "gross": gross,
+            "closed_gross": total("gross_since_entry", "CLOSED"), "open_gross": total("gross_since_entry", "OPEN"),
             "charges": charges_all, "charges_closed": total("charges_today", "CLOSED"),
             "charges_open": total("charges_today", "OPEN"), "legs": len(legs),
             "open_legs": sum(1 for leg in legs if leg.get("status") == "OPEN"),
             "reason": "; ".join(unknown[:3]) if net is None else None,
+            "m2m": {"label": DAY_NET_M2M_LABEL, "gross": m_gross, "realised": m_real, "unrealised": m_unreal,
+                    "reason": "; ".join(m_unknown[:3]) if m_gross is None else None, "basis": DAY_NET_M2M_BASIS},
             "basis": DAY_NET_BASIS, "source": DAY_NET_SOURCE}
 
 

@@ -2148,10 +2148,12 @@ class PersonalTracker(LivePriceMixin):
         return pos, price
 
     def _day_net(self, records: list[dict], priced: list[tuple[dict, dict]], today: str, now: datetime) -> dict:
-        """T-2113: THE day net (fills_basis.day_net) with its source and as-of time; every screen reads this block.
-        Closed legs of today: the contract's pnl_today - charges_today. Open legs: today's realised + open P&L at the
-        row price - the charges of today's executed orders. An open record of an earlier session that was not carried
-        into today adds only its open P&L (its orders and realised part belong to its own day). The figure is as
+        """T-2113: THE day net (fills_basis.day_net, DAY_NET_V2) with its source and as-of time; every screen reads
+        this block. Headline = Kite positions P&L: every leg closed today or open now adds its gross_since_entry (the
+        contract's realised + open P&L at the row price, from the leg's own entry), minus today's charges (closed legs:
+        charges_today; open legs: the charges of today's executed orders; an open record of an earlier session not
+        carried into today: none). The M2M move (pnl_today: a carried lot from the previous close) is reported apart
+        in ``m2m``; an open record not carried into today adds only its open P&L there. The figure is as
         current as its oldest price; in the session a price or a positions read older than the quote age is STALE;
         before the first positions read of the IST day there is no figure for that day (never yesterday's legs)."""
         costs_cfg = self._costs_cfg()
@@ -2161,10 +2163,14 @@ class PersonalTracker(LivePriceMixin):
                 continue
             c = self._contract(r, costs_cfg, self._carried_on(r, today))
             legs.append({"name": r.get("display_name") or r.get("tradingsymbol"), "status": "CLOSED",
-                         "realised_today": c["pnl_today"], "unrealised_today": 0.0,
-                         "charges_today": c["charges_today"], "reason": c["net_today_reason"]})
+                         "gross_since_entry": c["gross_since_entry"],
+                         "since_entry_reason": c["gross_since_entry_reason"],
+                         "realised_today": c["pnl_today"], "unrealised_today": 0.0, "reason": c["pnl_today_reason"],
+                         "charges_today": c["charges_today"], "charges_reason": c["charges_today_reason"]})
         for pos, _ in priced:
             tf = self._today(pos, today)
+            # V2 (owner 29 Oct): the headline is the leg's P&L from its own entry (Kite positions P&L)
+            since = self._contract(pos, costs_cfg, self._carried_on(pos, today))
             of_today = self._session_day(pos) == today or self._carried_on(pos, today)
             paid = fills_basis.open_leg_charges(pos.get("kind"), pos.get("product"), pos.get("side"),
                                                 _num(pos.get("entry_value_today")), pos.get("entry_order_values"),
@@ -2173,9 +2179,11 @@ class PersonalTracker(LivePriceMixin):
             charges = (None if paid["entry"] is None or paid["partial_exit"] is None
                        else round(paid["entry"] + paid["partial_exit"], 2)) if of_today else 0.0
             legs.append({"name": pos.get("display_name") or pos.get("tradingsymbol"), "status": "OPEN",
+                         "gross_since_entry": since["gross_since_entry"],
+                         "since_entry_reason": since["gross_since_entry_reason"],
                          "realised_today": tf["realised_today"] if of_today else 0.0,
-                         "unrealised_today": tf["unrealised_today"], "charges_today": charges,
-                         "reason": tf["pnl_today_reason"] or paid["reason"]})
+                         "unrealised_today": tf["unrealised_today"], "reason": tf["pnl_today_reason"],
+                         "charges_today": charges, "charges_reason": paid["reason"]})
         out = {"date": today, **fills_basis.day_net(legs)}
         last_ok = _parse(self.state.get("last_ok_sync_at"))
         times = [_parse(price.get("price_at")) for _, price in priced]
@@ -2223,6 +2231,8 @@ class PersonalTracker(LivePriceMixin):
         if row is not None:
             kept = json.loads(row["payload"])
             words = _closed_words(session)
+            if kept.get("version") != fills_basis.DAY_NET_VERSION:   # a row kept before V2 stays as it was, said so
+                words = f"{words} · older basis: move from the previous close"
             return {**kept, "date": session, "session": session, "state": "MARKET_CLOSED", "stale": False,
                     "label": f"{words} · no trades" if kept.get("legs") == 0 and kept.get("value") is not None
                     else words, "kept": True}

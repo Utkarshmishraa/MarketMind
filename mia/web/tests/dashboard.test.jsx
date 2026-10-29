@@ -157,7 +157,7 @@ const monitor = {
   queue: { items: [option('RELIANCE', 31.2, 30.1), option('HDFCBANK', 10, 11.28), option('SBIN', 5, 5)] },
   alerts: [{ event_id: 'a1', tier: 'critical', name: 'BANKNIFTY 56500 PE' }, { event_id: 'a2', tier: 'critical', name: 'NIFTY 25200 CE' }, { event_id: 'a3', tier: 'info' }],
   active: [{ display_name: 'NIFTY 25200 CE', stop: 80, current_stop: 85, closing: false }],
-  closed_today: { day: { trades: 2, closed_net: -331.96, unrealised: 356.75, open_legs: 1, day_net: { value: 24.79, realised: -261.96, unrealised: 356.75, charges: 70, legs: 3, open_legs: 1, state: 'LIVE', stale: false, as_of: `${D}T11:41:58+05:30`, label: 'live', source: 'Trade Tracker fills' } }, items: [{net_today: -331.96, net_today_basis: 'gross − charges'}] },
+  closed_today: { day: { trades: 2, closed_net: -331.96, unrealised: 356.75, open_legs: 1, day_net: { version: 'DAY_NET_V2', value: 24.79, gross: 94.79, closed_gross: -261.96, open_gross: 356.75, charges: 70, legs: 3, open_legs: 1, state: 'LIVE', stale: false, as_of: `${D}T11:41:58+05:30`, label: 'live', source: 'Trade Tracker fills' } }, items: [{net_today: -331.96, net_today_basis: 'gross − charges'}] },
 };
 const ui = { selected: 'NSE:NIFTY 50', heatMode: 'sector', moversBasis: 'prev', moversSide: 'up', why: '', glossary: false, phoneTab: 'idx', research: '' };
 const noop = () => {};
