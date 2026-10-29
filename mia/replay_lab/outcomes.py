@@ -18,7 +18,6 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
-import yaml
 
 CONFIG = Path(__file__).resolve().parents[1] / "config"
 OUTCOMES = ("T1_BEFORE_STOP", "STOP_FIRST", "NEITHER", "NO_DATA")
@@ -26,8 +25,13 @@ AMBIGUOUS_RULES = ("stop_first", "target_first", "ohlc_path")
 
 
 def load_costs(path: Path | None = None) -> dict[str, Any]:
-    raw = Path(path or CONFIG / "costs.yaml").read_bytes()
-    cfg = yaml.safe_load(raw) or {}
+    """config/costs.yaml with its content version. T-2244: parsed once per file content (config_cache, the one shared
+    parse cache); the Tracker asked for it twice per tick check and re-parsed the YAML each time (a 10-minute simulated
+    session spent 52 of 75 s here). The file is still read on every call, so an edit applies at once."""
+    from config_cache import parse_yaml
+    source = Path(path or CONFIG / "costs.yaml")
+    raw = source.read_bytes()
+    cfg = parse_yaml(raw, str(source)) or {}
     cfg["config_version"] = sha256(raw).hexdigest()[:12]
     return cfg
 
