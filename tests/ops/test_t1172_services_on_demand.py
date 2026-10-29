@@ -57,7 +57,7 @@ def test_run_docker_has_ai_on_and_off_that_never_build_and_never_touch_other_ser
     text = RUNNER.read_text(encoding="utf-8")
     actions = text.split("[ValidateSet('up'", 1)[1].split(")]", 1)[0]
     assert "'ai-on'" in actions and "'ai-off'" in actions
-    assert "$Action -in @('up', 'build', 'down', 'snapshot', 'ai-on', 'ai-off', 'feed-up')" in text   # the T-897 lock
+    assert "$Action -in @('up', 'build', 'down', 'snapshot', 'ai-on', 'ai-off', 'feed-up', 'feed-down')" in text   # the T-897 lock
     block = text.split("if ($Action -in @('ai-on', 'ai-off')) {", 1)[1].split("        return\n    }", 1)[0]
     assert "$AiServices = @('ai')" in text and "$aiProfile = @('--profile', 'ai')" in text
     assert "& docker @dockerArgs @aiProfile up --detach --no-build @AiServices" in block

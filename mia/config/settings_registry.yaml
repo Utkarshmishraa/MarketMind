@@ -3483,6 +3483,7 @@ settings:
     timeout_seconds: 900
     max_retries: 1
     kite_heavy: false
+    collector: true
   - name: minute_history
     module: replay_lab.tools.fetch_minute_history
     depends_on:
@@ -3538,6 +3539,7 @@ settings:
     timeout_seconds: 900
     max_retries: 1
     kite_heavy: false
+    collector: true
   - name: settle_reconcile
     module: insight_data.settle_reconcile
     args:
@@ -3719,6 +3721,7 @@ settings:
     - 3
     require_output: true
     critical: true
+    collector: true
   - name: backtest_fetch
     module: replay_lab.backtest.cli
     depends_on:

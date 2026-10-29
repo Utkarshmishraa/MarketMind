@@ -128,6 +128,11 @@ loop:
 #                      DEPENDENCY_DOWN: waited for, not counted against the job (T-1659)
 #   critical           T-2098: the night rest (deploy/docker/rest_cycle.py) stops the stack only when every critical
 #                      job of the session is SUCCESS (the backtest fetch and run, the archives); otherwise it stays up
+#   collector          T-2344: the job reads the collector's (live-signals) data of the session: its observed signals,
+#                      live 1-minute bars or tick tape (MIA_SIGNAL_DATA_DIR). The collector rests (its own project
+#                      stops, deploy/docker/rest_cycle.py) once every collector job of the session is SUCCESS and its
+#                      own end of day (tick compaction, spool .compacted marker) is done; the app stack still rests
+#                      after the whole chain. The backtests read stored files only and need no running collector.
 # Jobs run in the order listed (oldest session first): the chain. Evidence first: archives, labels, THEN the long
 # backtest jobs, then the chain summary.
 jobs:
@@ -180,6 +185,7 @@ jobs:
     timeout_seconds: 900
     max_retries: 1
     kite_heavy: false
+    collector: true                           # T-2344: reads the collector's observed signals and 1-minute bars
 
   - name: minute_history
     # Kite 1-minute archive for the F&O universe + sector indices (resumable, merges with stored files).
@@ -234,6 +240,7 @@ jobs:
     timeout_seconds: 900
     max_retries: 1
     kite_heavy: false
+    collector: true                           # T-2344: reads the collector's live 1-minute bars
 
   - name: settle_reconcile
     # T-1774 (MM-08): market-data's held 1-minute bars versus the evening's Kite historical archive (minute_history),
@@ -417,6 +424,7 @@ jobs:
     config_error_exit_codes: [3]             # exit 3: an expiring contract of an open idea is in no archive - lost for good, no retry (still an incident)
     require_output: true
     critical: true                           # T-2098: the night rest waits for its SUCCESS
+    collector: true                          # T-2344: archives the collector's tick tape and live 1-minute bars
 
   - name: backtest_fetch
     # T-190: incremental Kite history for the per-trade backtest (underlying day / 5-minute / 1-minute bars of

@@ -2,8 +2,10 @@
 param(
     # T-1172: ai-on / ai-off start and stop only the on-demand AI services (compose profile 'ai'); scripts/mm.ps1 ai on|off
     # T-2123: feed-up = the collector's own compose project <stack>-feed (compose.feed.yaml): `scripts/mm.ps1 deploy
-    # collector` (refused in the change freeze, no override) and the morning start (-StartOnly) are its only callers
-    [ValidateSet('up', 'down', 'build', 'ps', 'logs', 'aiad-token', 'snapshot', 'ai-on', 'ai-off', 'feed-up')]
+    # collector` (refused in the change freeze, no override) and the morning start (-StartOnly) are its only callers.
+    # T-2344: feed-down = the collector's rest after its own after-close work (deploy/docker/rest_cycle.py
+    # rest-collector): the same compose down of <stack>-feed that 'down' runs first; refused in the freeze, no override
+    [ValidateSet('up', 'down', 'build', 'ps', 'logs', 'aiad-token', 'snapshot', 'ai-on', 'ai-off', 'feed-up', 'feed-down')]
     [string]$Action = 'up',
     # T-2123: feed-up only: start the collector from its existing image when it is not running (the morning start, the
     # first watchdog run after a PC restart); never builds, never recreates a running collector, so it is allowed in the
@@ -110,7 +112,7 @@ if ($DryRun) {
 $CaptureServices = Get-MmServices -Kind capture   # live ticks/bars/gap refill; the scheduled Kite archive jobs
 # T-2123 (review 26 Oct #7): the test clock is honoured only under tests. MM_TEST_CLOCK=1 (the tests' marker, which also
 # lets scripts/market_hours_guard.py read MM_NOW) refuses every production change unless a test passes its own lock
-if ($Action -in @('up', 'build', 'down', 'feed-up') -and $Stack -eq 'prod' -and "$env:MM_TEST_CLOCK" -eq '1' -and $LockName -eq 'Global\MarketMind-RunDocker') {
+if ($Action -in @('up', 'build', 'down', 'feed-up', 'feed-down') -and $Stack -eq 'prod' -and "$env:MM_TEST_CLOCK" -eq '1' -and $LockName -eq 'Global\MarketMind-RunDocker') {
     throw "T-2123: MM_TEST_CLOCK=1 (a test clock) is set: no production '$Action' runs under a test clock"
 }
 $FeedRunning = $false
@@ -126,6 +128,12 @@ if ($Action -eq 'feed-up' -and $Stack -eq 'prod') {
     if ($feedHold.Held -and -not ($StartOnly -and -not $FeedRunning)) {
         throw "T-2123: the collector is not changed $($feedHold.Start)-$($feedHold.End) IST on trading day $($feedHold.Day) (no override); deploy it after $($feedHold.End) IST: scripts\mm.ps1 deploy collector <sha>"
     }
+}
+if ($Action -eq 'feed-down' -and $Stack -eq 'prod') {
+    # T-2344: the collector is never stopped inside the change freeze (it would lose ticks for good); no override
+    . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
+    $feedHold = Get-ChangeFreezeHold -Now $Now
+    if ($feedHold.Held) { throw "T-2344: the collector is not stopped $($feedHold.Start)-$($feedHold.End) IST on trading day $($feedHold.Day) (no override)" }
 }
 if ($Action -in @('up', 'build', 'down') -and $Stack -eq 'prod') {
     . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
@@ -154,7 +162,7 @@ $smokeFailed = $false   # T-1133: set by the post-deploy smoke
 $skipCompose = $false; $RestartedServices = $null   # T-1707: a full up whose plan recreates nothing runs no compose up
 # T-897: a deploy and the nightly snapshot never run in parallel in the one compose project (RunDockerLock.ps1)
 . (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
-if ($Action -in @('up', 'build', 'down', 'snapshot', 'ai-on', 'ai-off', 'feed-up')) {
+if ($Action -in @('up', 'build', 'down', 'snapshot', 'ai-on', 'ai-off', 'feed-up', 'feed-down')) {
     $lockMinutes = 30
     if ('snapshot' -eq $Action) { $lockMinutes = 20 }   # a deploy waits out a whole snapshot; a snapshot waits less
     if ($LockWaitMinutes -gt 0) { $lockMinutes = $LockWaitMinutes }
@@ -463,6 +471,8 @@ try {
         Write-Host "AIAD client token written to $tokenFile (not shown). Restart decisions and server to use it." -ForegroundColor Green
         return
     }
+    # T-2123 / T-2344: the one stop of the collector's project, run by 'down' (first) and by 'feed-down' (alone)
+    $feedDown = @('compose', '--project-name', "$Project-feed", '--file', 'compose.feed.yaml', 'down')
     switch ($Action) {
         'up' {
             # T-2123 cutover guard: a full up runs --remove-orphans, which would remove the collector still created by the
@@ -546,9 +556,13 @@ try {
         'down' {
             # T-2123 / owner 29 Oct: the night rest stops both projects (off-market; refused in the freeze above): the
             # collector's project first, then the app (whose network it joins); volumes and images stay
-            & docker compose --project-name "$Project-feed" --file compose.feed.yaml down
+            & docker @feedDown
             if ($LASTEXITCODE -ne 0) { throw "docker compose down of $Project-feed failed with exit code $LASTEXITCODE" }
             $dockerArgs += $aiProfile + @('down', '--remove-orphans')
+        }
+        'feed-down' {
+            # T-2344: only the collector's project, the same command 'down' runs first; the app project keeps running
+            $dockerArgs = $feedDown
         }
         'feed-up' {
             # T-2123: the collector's own project, the only path that changes it (mm deploy collector) or starts it

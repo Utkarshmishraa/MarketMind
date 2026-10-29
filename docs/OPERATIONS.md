@@ -61,6 +61,15 @@ describe the retired WSL layout and are kept as history until each section is re
   morning catch-up). While it rests the watchdog shows one "resting" row (no incident, no healing, no perf probe). The
   04:30 nightly snapshot still runs (it needs the Docker engine only). Off: `CHAIN_REST_ENABLED=0` in `deploy/ops.conf`.
   Log: `local-data\docker\watchdog\rest-log.jsonl`. Code: `deploy/docker/rest_cycle.py`.
+- **The collector rests first (T-2344).** The collector does not wait for the whole chain (backtests until ~18:30-19:00):
+  on today's verified trading day after the close, once its own end of day is done (the day's tick tape compacted:
+  the spool `.compacted` marker) and every `collector: true` job of `mia/config/batches.yaml` succeeded
+  (signal_outcomes, live_reconcile, kite_archive: the jobs that read its signals, live bars and tick tape), the
+  watchdog runs `scripts\mm.ps1 rest-collector <session>` once: only the collector's project stops
+  (`Run-Docker.ps1 -Action feed-down`, the same command the full rest runs first); the app stack keeps running and
+  rests after the chain. Never in the change freeze (no override), never during a deploy, never after `mm start`;
+  until then one `collector_rest_held` reason per change in the rest log, then one `collector_rest` row. The morning
+  start brings both projects up, and the watchdog never morning-starts the stack again for a collector resting today.
 - **Not done in the evening any more** (the stack is down): the 17:30 / 19:00 / 21:30 ban-list slots; the morning
   slots (07:30-08:55) take the list once `mm start` ran. A failed job's 15 / 60-minute back-off retry runs only while
   the stack is up; the next start's recovery pass catches the session up.

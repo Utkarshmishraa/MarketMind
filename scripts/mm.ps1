@@ -59,6 +59,9 @@
                               and the backtest state follow by themselves. [-NoWait] stops after the readiness checks.
     rest [session]            T-2063: stop the production stack and the local AI for the night (the watchdog runs it by
                               itself once the after-close chain's summary is done; refused inside the change freeze).
+    rest-collector [session]  T-2344: stop only the collector (its own project) once its after-close work is done (tick
+                              tape compacted, the collector jobs of config/batches.yaml succeeded); the watchdog runs it by
+                              itself; refused inside the change freeze. The app stack still rests after the chain.
 #>
 param([Parameter(Position = 0)][string]$Command = 'help', [Parameter(Position = 1, ValueFromRemainingArguments = $true)][string[]]$Rest)
 $ErrorActionPreference = 'Continue'
@@ -509,13 +512,13 @@ switch ($Command) {
         }
         exit (AiStatus)
     }
-    { $_ -in @('start', 'morning', 'rest') } {
+    { $_ -in @('start', 'morning', 'rest', 'rest-collector') } {
         # T-2063: the night rest and the morning start (deploy/docker/rest_cycle.py: the steps and their checks); Windows
         # Python, the same interpreter the watchdog and the morning go/no-go use
         $py = Join-Path $repo '.venv-win\Scripts\python.exe'
         if (-not (Test-Path -LiteralPath $py)) { $py = 'python' }
         $a = @((Join-Path $repo 'deploy\docker\rest_cycle.py'))
-        if ($Command -eq 'rest') { $a += 'rest'; if ($Rest) { $a += $Rest[0] } }
+        if ($Command -in @('rest', 'rest-collector')) { $a += $Command; if ($Rest) { $a += $Rest[0] } }
         else { $a += 'start'; if ($Rest -contains '-NoWait') { $a += '--no-wait' } }
         & $py @a | Out-Host
         exit $LASTEXITCODE

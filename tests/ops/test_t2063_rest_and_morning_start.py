@@ -274,7 +274,7 @@ def test_the_morning_start_says_so_when_a_service_stays_unhealthy(morning):
 
 def test_mm_ps1_has_the_start_morning_and_rest_commands():
     text = (ROOT / "scripts" / "mm.ps1").read_text(encoding="utf-8-sig")
-    assert re.search(r"\{ \$_ -in @\('start', 'morning', 'rest'\) \}", text)
+    assert re.search(r"\{ \$_ -in @\('start', 'morning', 'rest', 'rest-collector'\) \}", text)
     assert "deploy\\docker\\rest_cycle.py" in text and "--no-wait" in text
     assert "start (or morning)" in text and "rest [session]" in text
 
@@ -296,3 +296,203 @@ def test_a_missing_ollama_never_stops_the_morning_start(morning, monkeypatch):
     host = Host(at(MON, 8, 0), healthy_after=2, login_after=2)
     assert rc.do_start(host, state_dir=morning, session="2026-10-16", poll_seconds=15) == 0
     assert not [a for a in host.started if str(a[0]).endswith("ollama app.exe")]
+
+
+# ── T-2344: the collector rests right after its own after-close work, not after the whole chain ───────────────────
+
+COLLECTOR_JOBS = ("signal_outcomes", "live_reconcile", "kite_archive")
+
+
+def _jobs_state(session: str, **status) -> dict:
+    return {name: {session: {"status": status.get(name, "SUCCESS")}} for name in COLLECTOR_JOBS}
+
+
+def _collector(jobs_state, compacted=True, **kw):
+    args = {"session": FRI, "today": FRI, "collector_rested": None, "rested": None, "awake": None, "enabled": True,
+            "freeze_held": False, "maintenance": False, "jobs": COLLECTOR_JOBS, **kw}
+    return rc.collector_rest_decision(jobs_state, compacted, **args)
+
+
+def test_the_collector_jobs_are_the_ones_batches_yaml_flags_and_the_scheduler_parses(monkeypatch):
+    import sys
+    import yaml
+    raw = yaml.safe_load((ROOT / "mia" / "config" / "batches.yaml").read_text(encoding="utf-8"))
+    flagged = tuple(j["name"] for j in raw["jobs"] if j.get("collector") is True)
+    assert rc.collector_jobs() == flagged == COLLECTOR_JOBS
+    monkeypatch.syspath_prepend(str(ROOT / "mia"))
+    sys.modules.pop("batch_scheduler.jobs", None)
+    from batch_scheduler.jobs import parse_config
+    assert tuple(j.name for j in parse_config(raw).jobs if j.collector) == COLLECTOR_JOBS
+    for job in raw["jobs"]:   # each reads the collector's data of the session: signals + bars, live bars, the tick tape
+        if job["name"] in COLLECTOR_JOBS:
+            assert "{session}" in " ".join(job["args"]), job["name"]
+
+
+def test_the_end_of_day_mark_is_the_collectors_own_compaction_marker_on_the_shared_volume():
+    spool = (ROOT / "mia" / "signal_engine" / "spool.py").read_text(encoding="utf-8")
+    assert f'COMPACTED_MARKER = "{rc.COMPACTED_MARKER}"' in spool
+    assert f'return Path(root) / "{rc.SPOOL_DIR}" / day.isoformat()' in spool
+    service = (ROOT / "mia" / "signal_engine" / "service.py").read_text(encoding="utf-8")
+    assert "mark_compacted(self.cfg.data_root, day)" in service.split("async def end_session", 1)[1][:600]
+    feed = (ROOT / "deploy" / "docker" / "compose.feed.yaml").read_text(encoding="utf-8")
+    data_dir = re.search(r"MIA_SIGNAL_DATA_DIR:\s*(\S+)", feed).group(1)   # the collector writes where jobs reads
+    assert rc.compacted_marker_path("2026-10-16") == f"{data_dir}/spool/2026-10-16/.compacted"
+    assert rc.state_path() == "/var/lib/mia/jobs/batch_scheduler/state.json"
+
+
+@pytest.mark.parametrize("jobs_state,compacted,why", [
+    ({}, True, "signal_outcomes (not run)"),                                         # the chain has not reached them
+    (_jobs_state("2026-10-16", kite_archive="RUNNING"), True, "kite_archive (running)"),
+    (_jobs_state("2026-10-16", live_reconcile="FAILED"), True, "live_reconcile (failed)"),
+    (_jobs_state("2026-10-15"), True, "not yet succeeded"),                           # yesterday's results only
+    (_jobs_state("2026-10-16"), False, "tick tape not compacted"),                    # its own end of day first
+    (_jobs_state("2026-10-16"), None, "tick tape not compacted"),
+    (None, True, "could not be read"),
+])
+def test_the_collector_never_rests_before_its_own_work_succeeded(jobs_state, compacted, why):
+    decision = _collector(jobs_state, compacted)
+    assert decision["action"] == "none" and why in decision["reason"]
+
+
+def test_the_collector_rests_once_its_jobs_succeeded_and_its_tape_is_compacted():
+    decision = _collector(_jobs_state("2026-10-16"), True)
+    assert decision["action"] == "rest-collector" and decision["session"] == "2026-10-16"
+    assert "the app stack rests after the whole chain" in decision["reason"]
+
+
+@pytest.mark.parametrize("kw,why", [
+    ({"freeze_held": True}, "change freeze"),
+    ({"session": date(2026, 10, 15)}, "not today"),                    # in session (15:00): yesterday's session closed
+    ({"session": FRI, "today": MON}, "not today"),                     # Monday 08:05: never stops Friday's collector
+    ({"session": None}, "no closed trading session"),                  # unverified / unreadable schedule
+    ({"enabled": False}, "CHAIN_REST_ENABLED=0"),
+    ({"maintenance": True}, "a deploy is running"),
+    ({"collector_rested": "2026-10-16"}, "already rested"),
+    ({"rested": "2026-10-16"}, "whole stack rested"),
+    ({"awake": "2026-10-16"}, "the owner started the machine"),
+    ({"jobs": ()}, "flags no collector job"),
+])
+def test_the_collector_rest_is_never_in_session_and_never_for_another_day(kw, why):
+    decision = _collector(_jobs_state("2026-10-16"), True, **kw)
+    assert decision["action"] == "none" and why in decision["reason"]
+
+
+def test_in_session_the_newest_closed_session_is_not_today_so_the_step_reads_nothing(tmp_path):
+    launched = []
+    out = rc.collector_rest_step({}, {}, {}, at(FRI, 15, 0).timestamp(), dry_run=False, maintenance=False,
+                                 freeze_held=True, schedule=SCHEDULE, docker=lambda *a, **k: pytest.fail("no read"),
+                                 launch=launched.append, state_dir=tmp_path, jobs=COLLECTOR_JOBS)
+    assert out["action"] == "none" and "not today" in out["reason"] and launched == []
+    assert not (tmp_path / rc.REST_LOG).exists()                        # no held row for a check that cannot pass
+
+
+def test_the_watchdog_step_rests_the_collector_after_its_jobs_not_before(tmp_path):
+    calls, launched = [], []
+    phase = {"state": _jobs_state("2026-10-16", kite_archive="WAITING")}
+
+    def docker(*args, timeout=60):
+        calls.append(args)
+        if args[2] == "cat":
+            return subprocess.CompletedProcess(args, 0, json.dumps({"jobs": phase["state"]}), "")
+        return subprocess.CompletedProcess(args, 0, "", "")             # test -f: the tape is compacted
+    state = {}
+    for minute in range(2):                                             # kite_archive still waiting: held, said once
+        new = {}
+        out = rc.collector_rest_step(state, new, {}, at(FRI, 16, 20 + minute).timestamp(), dry_run=False,
+                                     maintenance=False, freeze_held=False, schedule=SCHEDULE, docker=docker,
+                                     launch=launched.append, state_dir=tmp_path, jobs=COLLECTOR_JOBS)
+        state = new
+        assert out["action"] == "none" and "kite_archive (waiting)" in out["reason"]
+    assert launched == [] and "collector_rested_session" not in state["rest"]
+    phase["state"] = _jobs_state("2026-10-16")                          # 16:25: the last collector job succeeded
+    new = {}
+    out = rc.collector_rest_step(state, new, {}, at(FRI, 16, 25).timestamp(), dry_run=False, maintenance=False,
+                                 freeze_held=False, schedule=SCHEDULE, docker=docker, launch=launched.append,
+                                 state_dir=tmp_path, jobs=COLLECTOR_JOBS)
+    assert out["action"] == "rest-collector" and new["rest"]["collector_rested_session"] == "2026-10-16"
+    assert len(launched) == 1 and launched[0][-2:] == ["rest-collector", "2026-10-16"]
+    assert launched[0][-3].endswith("mm.ps1")
+    assert calls[-2:] == [("exec", "marketmind-prod-jobs", "cat", "/var/lib/mia/jobs/batch_scheduler/state.json"),
+                          ("exec", "marketmind-prod-jobs", "test", "-f",
+                           "/opt/mia/replay_lab/data/market_minds/spool/2026-10-16/.compacted")]
+    before = len(calls)
+    again = rc.collector_rest_step(new, {}, {}, at(FRI, 16, 26).timestamp(), dry_run=False, maintenance=False,
+                                   freeze_held=False, schedule=SCHEDULE, docker=docker, launch=launched.append,
+                                   state_dir=tmp_path, jobs=COLLECTOR_JOBS)
+    assert again["action"] == "none" and len(launched) == 1 and len(calls) == before   # once, no second read
+    rows = [json.loads(line) for line in (tmp_path / rc.REST_LOG).read_text(encoding="utf-8").splitlines()]
+    assert [r["event"] for r in rows] == ["collector_rest_held"]
+
+
+def test_the_app_stack_still_rests_only_after_the_whole_chain(tmp_path):
+    state = {"rest": {"collector_rested_session": "2026-10-16"}}       # the collector rested at 16:25
+    running = {"session": "2026-10-16", "done": False, "waiting": ["backtest_run"]}
+    launched = []
+    out = rc.rest_step(state, {}, {}, at(FRI, 17, 0).timestamp(), dry_run=False, maintenance=False, freeze_held=False,
+                       schedule=SCHEDULE, docker=lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(running), ""),
+                       launch=launched.append, state_dir=tmp_path)
+    assert out["action"] == "none" and "still running" in out["reason"] and launched == []
+    new = {}
+    out = rc.rest_step(state, new, {}, at(FRI, 18, 40).timestamp(), dry_run=False, maintenance=False, freeze_held=False,
+                       schedule=SCHEDULE, docker=lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(DONE), ""),
+                       launch=launched.append, state_dir=tmp_path)
+    assert out["action"] == "rest" and launched[0][-2:] == ["rest", "2026-10-16"]
+    assert new["rest"]["collector_rested_session"] == "2026-10-16"     # kept: the morning start reads it
+
+
+def test_collector_rest_stops_only_the_feed_project_and_records_it(tmp_path):
+    host = Host(at(FRI, 16, 25))
+    assert rc.do_collector_rest(host, "2026-10-16", state_dir=tmp_path, freeze_held=False) == 0
+    assert len(host.commands) == 1 and host.commands[0][-2:] == ["-Action", "feed-down"]   # no taskkill, no app down
+    assert host.started == [] and rc.read_marker(tmp_path, rc.RESTING_FILE) is None      # the app is not resting
+    row = json.loads((tmp_path / rc.REST_LOG).read_text(encoding="utf-8").splitlines()[-1])
+    assert row["event"] == "collector_rest" and row["session"] == "2026-10-16" and row["docker_down_exit"] == 0
+    in_session = Host(at(FRI, 10, 0))
+    assert rc.do_collector_rest(in_session, "2026-10-16", state_dir=tmp_path, freeze_held=True) == 2
+    assert in_session.commands == []
+
+
+def test_feed_down_is_the_same_stop_the_full_rest_runs_first():
+    text = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
+    assert "'feed-up', 'feed-down')]" in text
+    assert "$feedDown = @('compose', '--project-name', \"$Project-feed\", '--file', 'compose.feed.yaml', 'down')" in text
+    down = text.split("        'down' {", 1)[1].split("        'feed-up' {", 1)[0]
+    assert down.index("& docker @feedDown") < down.index("@('down', '--remove-orphans')")
+    assert "'feed-down' {" in down and "$dockerArgs = $feedDown" in down
+    hold = text.split("if ($Action -eq 'feed-down' -and $Stack -eq 'prod') {", 1)[1].split("\n}", 1)[0]
+    assert "Get-ChangeFreezeHold" in hold and "AllowInSession" not in hold   # no override
+
+
+def _window(day: date, clock: str) -> dict:
+    return {"day": day.isoformat(), "session": True, "verified": True, "start": "08:00", "clock": clock}
+
+
+def test_a_collector_resting_today_is_not_morning_started_but_the_next_morning_starts_both(tmp_path):
+    app_up = [{"service": s, "status": "running", "health": "healthy"} for s in rc.TIER1 if s not in rc.FEED]
+    launched = []
+    out = rc.start_step({}, {}, at(FRI, 16, 30).timestamp(), window=_window(FRI, "16:30"), rested=None, rows=app_up,
+                        maintenance=False, dry_run=False, launch=launched.append, state_dir=tmp_path,
+                        collector_rested="2026-10-16")
+    assert out["action"] == "none" and out["reason"] == "the stack is up" and launched == []
+    out = rc.start_step({}, {}, at(MON, 8, 1).timestamp(), window=_window(MON, "08:01"), rested="2026-10-16",
+                        rows=[], maintenance=False, dry_run=False, launch=launched.append, state_dir=tmp_path,
+                        collector_rested="2026-10-16")
+    assert out["action"] == "start" and launched == [rc.START_ARGV]
+    # without the collector rest, a missing collector after the close is still a stack that is not up (T-2099)
+    assert rc.start_step({}, {}, at(FRI, 16, 30).timestamp(), window=_window(FRI, "16:30"), rested=None, rows=app_up,
+                         maintenance=False, dry_run=True, launch=launched.append, state_dir=tmp_path)["action"] == "start"
+
+
+def test_the_morning_start_brings_up_both_projects(morning):
+    host = Host(at(MON, 8, 0))
+    assert rc.do_start(host, state_dir=morning, wait_login=False) == 0
+    actions = [c[c.index("-Action") + 1] for c in host.commands if "-Action" in c]
+    assert actions == ["up", "feed-up"]
+    assert "-StartOnly" in next(c for c in host.commands if "feed-up" in c)   # its existing image, never a build
+
+
+def test_the_watchdog_runs_the_collector_rest_after_the_app_rest_and_feeds_the_morning_start():
+    text = (ROOT / "deploy" / "docker" / "watchdog.py").read_text(encoding="utf-8")
+    block = text.split("rest_note = REST.rest_step(", 1)[1].split("report = {", 1)[0]
+    assert 'if rest_note.get("result") != "rest started":' in block and "REST.collector_rest_step(" in block
+    assert 'collector_rested=(state.get("rest") or {}).get("collector_rested_session")' in text

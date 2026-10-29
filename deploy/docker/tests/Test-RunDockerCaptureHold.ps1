@@ -30,7 +30,11 @@ $cases = @(
     @{n = 'collector (feed-up) at 08:15'; p = @{Action = 'feed-up'; Now = '2026-10-21T08:15:00+05:30'}; refused = $true},
     @{n = 'collector (feed-up) at 15:45'; p = @{Action = 'feed-up'; Now = '2026-10-21T15:45:00+05:30'}; refused = $false},
     @{n = 'collector (feed-up) on Saturday'; p = @{Action = 'feed-up'; Now = '2026-10-24T10:00:00+05:30'}; refused = $false},
-    @{n = 'live-signals named in an app up, off-market'; p = @{Action = 'up'; Service = @('live-signals'); Now = '2026-10-24T10:00:00+05:30'}; refused = $true}
+    @{n = 'live-signals named in an app up, off-market'; p = @{Action = 'up'; Service = @('live-signals'); Now = '2026-10-24T10:00:00+05:30'}; refused = $true},
+    # T-2344: the collector's own rest (feed-down) is never inside the freeze, with no override
+    @{n = 'collector rest (feed-down) in session'; p = @{Action = 'feed-down'; Now = $session}; refused = $true},
+    @{n = 'collector rest (feed-down) in session with the owner override'; p = @{Action = 'feed-down'; Now = $session; AllowInSession = $true; Reason = 'owner: test'}; refused = $true},
+    @{n = 'collector rest (feed-down) at 16:30'; p = @{Action = 'feed-down'; Now = '2026-10-21T16:30:00+05:30'}; refused = $false}
 )
 # 24 Oct: an allowed case reaches the T-897 lock before the fake -Ref stops it. Without its own lock name it took the
 # machine-wide one and, while the 04:30 nightly snapshot held it, waited 30 min per case (the gate's 300 s timeout cut
@@ -43,7 +47,7 @@ foreach ($c in $cases) {
     $p = $c.p
     $refused = $false
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    try { & $rd @p @lockArgs -Ref 'not-a-commit-t1130' *> $null } catch { $refused = ($_.Exception.Message -like 'T-1130*') -or ($_.Exception.Message -like 'T-1487*') -or ($_.Exception.Message -like 'T-2123*') }
+    try { & $rd @p @lockArgs -Ref 'not-a-commit-t1130' *> $null } catch { $refused = ($_.Exception.Message -like 'T-1130*') -or ($_.Exception.Message -like 'T-1487*') -or ($_.Exception.Message -like 'T-2123*') -or ($_.Exception.Message -like 'T-2344*') }
     $ok = ($refused -eq $c.refused) -and ($sw.Elapsed.TotalSeconds -lt 20)
     if (-not $ok) { $bad++ }
     Write-Output ("{0} {1}: {2} ({3:N1} s)" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $c.n, $(if ($refused) { 'refused' } else { 'allowed' }), $sw.Elapsed.TotalSeconds)
