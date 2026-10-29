@@ -56,5 +56,7 @@ test('a skipped hard-to-exit card counts as failed a gate, never as alerted', ()
   const line = M.silencedLine(silenced, 'FNO', {items: [card('OK4')], hard_to_exit: [thin('H4')], blocked: [card('G4', {risk_gate: {verdict: 'BLOCK', checks: []}})], held: []});
   assert.equal(line[0].gateFailed, 2, 'old code counted the thin card as alerted');
   assert.equal(line[0].alerted, 1);
-  assert.match(line[0].why, /listed under Watch only with its one blocking reason\. Only an idea that passes every check is Ready to take/);
+  assert.match(line[0].why, /listed under Watch only with its one blocking reason\./);
+  assert.match(line[0].why, /The backtest result is shown on every card as advice, never as a block/);   // owner D-011, 29 Oct (T-2261)
+  assert.match(line[0].why, /Only an idea that passes every check is Ready to take/);
 });
