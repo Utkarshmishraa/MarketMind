@@ -184,7 +184,8 @@ def select_node(changed: list[str], node_tests: dict[str, str]) -> tuple[list[st
     uncovered: list[str] = []
     for f in changed:
         if f.startswith("mia/tests/") and f.endswith(".js"):
-            chosen.add(f)
+            if f in node_tests:   # a node test this change deleted is not run (29 Oct: the gate ran a deleted file)
+                chosen.add(f)
         elif f.startswith(DESK_LOGIC) and f.endswith(".js"):
             stem = PurePosixPath(f).stem
             hits = {t for t, txt in node_tests.items() if re.search(rf"\b{re.escape(stem)}(\.js)?\b", txt)}

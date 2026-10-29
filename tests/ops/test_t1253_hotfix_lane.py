@@ -230,3 +230,10 @@ def test_t1253_hotfix_parts_are_balanced_and_keep_every_file(tmp_path):
     parts = [(tmp_path / f"p.{k}").read_text(encoding="utf-8").split() for k in (1, 2)]
     assert sorted(parts[0] + parts[1]) == sorted(files) and not (tmp_path / "p.expected").exists()
     assert files[0] in parts[0] and files[2] in parts[1] and files[4] in parts[1]   # 50 | 40 + 30, not 50+40+30 | ~1
+
+
+def test_a_node_test_the_change_deleted_is_not_selected():
+    # 29 Oct night gate: T-1935 deleted mia/tests/test_desk_review_closed_tracker.js and the gate tried to run it
+    present = {"mia/tests/test_t389_review.js": "require('../web/lib/desk-logic/desk-review.js')"}
+    chosen, _ = hp.select_node(["mia/tests/test_desk_review_closed_tracker.js", "mia/tests/test_t389_review.js"], present)
+    assert chosen == ["mia/tests/test_t389_review.js"]
