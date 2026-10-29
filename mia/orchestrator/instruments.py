@@ -450,10 +450,10 @@ async def contract_facts_worker(fetch: FactsFetch, *, store: ContractFactsStore 
 
 
 def insight_contract_fetch(manager: Any) -> FactsFetch:
-    """Fetch /api/instruments/{symbol} from the Kite-backed Insight data service through the ProviderManager's
+    """Fetch /api/instruments/{symbol} from the Kite-backed Insight data service through the market client's
     HTTP client (same base URL the option evidence uses)."""
     async def fetch(symbol: str) -> Mapping[str, Any]:
-        from orchestrator.providers import insight_data_base
+        from orchestrator.market_client import insight_data_base
         base = insight_data_base(manager.settings)   # T-409: never the remote reference feed
         return await manager._get_json(f"{base}/api/instruments/{_url_quote(symbol, safe='')}")
     return fetch

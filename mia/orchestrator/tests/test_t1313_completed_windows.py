@@ -111,9 +111,9 @@ def test_engine_bars_still_serve_the_last_closed_bar_of_a_completed_window():
 def test_the_orchestrator_market_data_client_sends_its_caller_tag():
     from types import SimpleNamespace
 
-    from orchestrator.providers import ProviderManager
+    from orchestrator.market_client import MarketClient
     settings = SimpleNamespace(request_timeout_seconds=1.0, zerodha_api_key="", zerodha_access_token="")
-    manager = ProviderManager(settings, repository=None)
+    manager = MarketClient(settings)
     try:
         assert manager.client.headers.get("X-MarketMind-Caller") == "orchestrator"
     finally:

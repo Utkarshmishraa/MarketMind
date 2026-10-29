@@ -308,7 +308,7 @@ def test_pipeline_reports_unavailable_breadth_when_the_batch_fails():
 
 def test_provider_quote_reads_are_cached_and_coalesced(tmp_path, monkeypatch):
     from dataclasses import replace
-    from orchestrator.providers import ProviderManager
+    from orchestrator.market_client import MarketClient
     from orchestrator.storage import Repository
     from orchestrator.tests.test_ws_a_supervisor import make_settings
     monkeypatch.setenv("KITE_LIMITER_DIR", str(tmp_path / "lim"))
@@ -325,8 +325,7 @@ def test_provider_quote_reads_are_cached_and_coalesced(tmp_path, monkeypatch):
     async def main():
         repo = Repository(settings.database_path)
         repo.initialize()
-        manager = ProviderManager(settings, repo,
-                                  httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+        manager = MarketClient(settings, httpx.AsyncClient(transport=httpx.MockTransport(handler)))
         manager.zerodha_credentials = lambda: ("k", "t")
         await asyncio.gather(*[manager.fetch_zerodha_quotes(["NSE:SIM"]) for _ in range(4)])
         await manager.fetch_zerodha_quotes(["NSE:SIM"])
@@ -430,14 +429,14 @@ def test_health_stays_ready_while_a_writer_holds_the_database(tmp_path, monkeypa
     from dataclasses import replace
     from fastapi.testclient import TestClient
     from orchestrator.api import create_app
-    from orchestrator.providers import ProviderManager
+    from orchestrator.market_client import MarketClient
     from orchestrator.storage import Repository
     from orchestrator.tests.test_ws_a_supervisor import make_settings
     monkeypatch.setenv("CONTRACT_FACTS_WORKER_ENABLED", "false")
     settings = replace(make_settings(tmp_path / "o.sqlite3"), insight_data_url="http://127.0.0.1:9")
     repo = Repository(settings.database_path)
-    manager = ProviderManager(settings, repo, httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(404, json={}))))
-    with TestClient(create_app(settings, repo, manager)) as client:
+    market = MarketClient(settings, httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(404, json={}))))
+    with TestClient(create_app(settings, repo, market=market)) as client:
         _hold_write_lock(settings.database_path, 3.0)
         started = time.monotonic()
         body = client.get("/health").json()

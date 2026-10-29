@@ -471,7 +471,7 @@ def build_router(system_status: SystemStatus) -> APIRouter:
 
 def wire(*, supervisor: Any, repo: Any, manager: Any, operations: Any, config: Any) -> SystemStatus:
     """Build the production SystemStatus from the Orchestrator's existing objects (called from api.create_app)."""
-    from orchestrator.providers import INSIGHT_DATA_DEFAULT, ProviderError, kite_token_state
+    from orchestrator.market_client import INSIGHT_DATA_DEFAULT, ProviderError, kite_token_state
     from orchestrator.session import MarketSessionEngine
 
     clock = lambda: datetime.now(timezone.utc)   # noqa: E731

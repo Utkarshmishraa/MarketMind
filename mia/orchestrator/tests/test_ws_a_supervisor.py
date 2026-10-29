@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from orchestrator.api import create_app
-from orchestrator.providers import ProviderManager
+from orchestrator.market_client import MarketClient
 from orchestrator.storage import Repository
 from market_observability.supervisor import Supervisor, SupervisorConfig
 from orchestrator import clock as clk
@@ -148,9 +148,9 @@ def build_app(monkeypatch, tmp_path: Path):
     def build():
         settings = replace(make_settings(tmp_path / "o.sqlite3"), insight_data_url="http://127.0.0.1:9")
         repo = Repository(settings.database_path)
-        manager = ProviderManager(settings, repo, httpx.AsyncClient(
+        market = MarketClient(settings, httpx.AsyncClient(
             transport=httpx.MockTransport(lambda r: httpx.Response(404, json={}))))
-        return create_app(settings, repo, manager), repo
+        return create_app(settings, repo, market=market), repo
     return build
 
 

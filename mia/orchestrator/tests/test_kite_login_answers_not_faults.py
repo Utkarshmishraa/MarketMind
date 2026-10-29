@@ -130,7 +130,7 @@ def test_login_backoff_follows_retry_after_and_clears_on_any_other_answer():
 
 
 def test_the_index_strip_waits_for_retry_after_instead_of_polling(tmp_path):
-    from orchestrator.providers import ProviderError, ProviderManager
+    from orchestrator.market_client import MarketClient, ProviderError
     from orchestrator.tests.test_runtime import make_settings
     calls = []
 
@@ -138,8 +138,7 @@ def test_the_index_strip_waits_for_retry_after_instead_of_polling(tmp_path):
         calls.append(request.url.path)
         return httpx.Response(503, json=EXPIRED_BODY, headers=LOGIN_HEADERS)
     settings = make_settings(tmp_path / "o.sqlite3")
-    manager = ProviderManager(settings, Repository(settings.database_path),
-                              httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    manager = MarketClient(settings, httpx.AsyncClient(transport=httpx.MockTransport(handler)))
 
     async def five_polls():
         out = []

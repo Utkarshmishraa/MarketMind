@@ -27,7 +27,7 @@ def test_every_user_facing_surface_shares_the_message():
     from pathlib import Path
     root = Path(__file__).resolve().parents[1]
     api = (root / "api.py").read_text(encoding="utf-8")
-    providers = (root / "providers.py").read_text(encoding="utf-8")
+    providers = (root / "market_client.py").read_text(encoding="utf-8")
     assert api.count("KITE_LOGIN_MESSAGE") >= 4 and providers.count("KITE_LOGIN_MESSAGE") >= 3
     for old in ("Refresh the token via the server auth page", "each machine logs in daily"):
         assert old not in api and old not in (root / "candles.py").read_text(encoding="utf-8")

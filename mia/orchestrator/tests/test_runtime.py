@@ -18,6 +18,7 @@ from orchestrator.api import create_app
 from orchestrator.config import Settings, load_settings
 from orchestrator.contracts import DataStatus, Source
 from orchestrator.engine import DecisionEngine
+from orchestrator.market_client import MarketClient
 from orchestrator.providers import ProviderManager
 from orchestrator.storage import Repository
 
@@ -89,7 +90,7 @@ class ProviderRuntimeTests(unittest.IsolatedAsyncioTestCase):
             providers = ProviderManager(settings, repository, client)
             providers.initialize_health()
             insight = next(item for item in await providers.refresh() if item["source"] == "INSIGHT")
-            indices = await providers.fetch_insight_indices()
+            indices = await providers.market.fetch_insight_indices()
             await client.aclose()
         self.assertNotEqual(insight["status"], "VALID")
         self.assertIsNone(insight["snapshot"])
@@ -321,8 +322,8 @@ class ApiTests(unittest.TestCase):
             settings = make_settings(Path(directory) / "quotes.sqlite3")
             repository = Repository(settings.database_path)
             client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-            providers = ProviderManager(settings, repository, client)
-            app = create_app(settings, repository, providers)
+            market = MarketClient(settings, client)
+            app = create_app(settings, repository, market=market)
             with TestClient(app) as test_client:
                 response = test_client.get(
                     "/api/market/quotes",
@@ -384,8 +385,8 @@ class ApiTests(unittest.TestCase):
             settings = make_settings(Path(directory) / "insight-proxy.sqlite3")
             repository = Repository(settings.database_path)
             client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-            providers = ProviderManager(settings, repository, client)
-            app = create_app(settings, repository, providers)
+            market = MarketClient(settings, client)
+            app = create_app(settings, repository, market=market)
             with TestClient(app) as test_client:
                 status = test_client.get(
                     "/api/providers/insight/status",
@@ -492,7 +493,6 @@ class ApiTests(unittest.TestCase):
 
             provider = ProviderManager(settings, repository)
             provider.initialize_health()
-            asyncio.run(provider.close())
 
             insight = next(
                 row
@@ -556,8 +556,8 @@ class ApiTests(unittest.TestCase):
                                insight_data_url="http://127.0.0.1:8004")
             repository = Repository(settings.database_path)
             client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-            providers = ProviderManager(settings, repository, client)
-            app = create_app(settings, repository, providers)
+            market = MarketClient(settings, client)
+            app = create_app(settings, repository, market=market)
             with TestClient(app) as test_client:
                 response = test_client.get("/api/orchestrator/options?symbol=NIFTY")
             asyncio.run(client.aclose())

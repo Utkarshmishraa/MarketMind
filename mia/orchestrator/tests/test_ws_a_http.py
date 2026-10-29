@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from orchestrator.api import create_app
 from orchestrator.http_perf import ChartCache, SelectiveGZip, chart_ttl_seconds
 from orchestrator.operations import Operations
-from orchestrator.providers import ProviderManager
+from orchestrator.market_client import MarketClient
 from orchestrator.storage import Repository
 from orchestrator.tests.test_runtime import make_settings
 
@@ -31,9 +31,9 @@ def app_repo(monkeypatch, tmp_path: Path):
     monkeypatch.setenv("CONTRACT_FACTS_WORKER_ENABLED", "false")
     settings = replace(make_settings(tmp_path / "o.sqlite3"), insight_data_url="http://127.0.0.1:9")
     repo = Repository(settings.database_path)
-    manager = ProviderManager(settings, repo, httpx.AsyncClient(
+    market = MarketClient(settings, httpx.AsyncClient(
         transport=httpx.MockTransport(lambda r: httpx.Response(404, json={}))))
-    return create_app(settings, repo, manager), repo
+    return create_app(settings, repo, market=market), repo
 
 # ---- event loop ------------------------------------------------------------------------------------------
 def test_a_slow_database_read_does_not_block_a_concurrent_health_call(app_repo, monkeypatch):
@@ -166,7 +166,7 @@ def test_watch_chart_hits_kite_once_per_bar_and_serves_stale_on_failure(app_repo
     import orchestrator.option_charts as option_charts
     monkeypatch.setattr(option_charts, "chart_projection", lambda c, i, tf: {"candles": [1], "timeframe": tf})
     with TestClient(app) as client:
-        monkeypatch.setattr(app.state.providers, "zerodha_credentials", lambda: ("k", "t"))
+        monkeypatch.setattr(app.state.market, "zerodha_credentials", lambda: ("k", "t"))
         # watch_market is a closure; patch its resolve through the class
         from orchestrator.watch_market import WatchMarket
         monkeypatch.setattr(WatchMarket, "resolve", lambda self, token: resolve(token))

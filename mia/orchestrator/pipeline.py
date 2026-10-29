@@ -15,7 +15,7 @@ from orchestrator.breadth import compute_breadth
 from orchestrator import bar_source
 from orchestrator.candles import CandleManager, fetch_zerodha_batch_quotes
 from orchestrator.config import Settings, current_kite_credentials
-from orchestrator.providers import ProviderError
+from orchestrator.market_client import ProviderError
 from orchestrator.direction import determine_direction
 from orchestrator.forecast import ForecastEngine
 from orchestrator.indicators import compute_snapshot
@@ -386,7 +386,7 @@ async def run_analysis(
     option_blocks: list[str] = []
     option_symbol = "NIFTY"
     oi_payload = None
-    # T-409: the chain always comes from the loopback Insight data service (providers.insight_data_base); it no
+    # T-409: the chain always comes from the loopback Insight data service (market_client.insight_data_base); it no
     # longer depends on, or falls back to, the retired remote reference feed.
     if provider_manager is not None:
         try:

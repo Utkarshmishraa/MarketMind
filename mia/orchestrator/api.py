@@ -21,7 +21,8 @@ from orchestrator.forecast import ForecastEngine
 from orchestrator.levels import LevelTracker
 from orchestrator.pipeline import run_analysis
 from orchestrator.kite_messages import KITE_LOGIN_MESSAGE
-from orchestrator.providers import AUTH_FAILED, ProviderError, ProviderManager, kite_token_state
+from orchestrator.market_client import AUTH_FAILED, MarketClient, ProviderError, kite_token_state
+from orchestrator.providers import ProviderManager
 from orchestrator.risk import RiskEngine
 from orchestrator.ideas.risk_gate import DayRiskMeter
 from orchestrator.storage import Repository, utc_iso
@@ -109,10 +110,13 @@ def create_app(
     settings: Settings | None = None,
     repository: Repository | None = None,
     providers: ProviderManager | None = None,
+    market: MarketClient | None = None,
 ) -> FastAPI:
     config = settings or load_settings()
     repo = repository or Repository(config.database_path)
-    manager = providers or ProviderManager(config, repo)
+    # T-2144: every market-data read goes through the one market client; the old engine's snapshot cycle shares it
+    market = market or (providers.market if providers is not None else MarketClient(config))
+    manager = providers or ProviderManager(config, repo, market=market)
     engine = DecisionEngine(config, repo)
     candle_manager = CandleManager()
     forecast_engine = ForecastEngine()
@@ -267,7 +271,7 @@ def create_app(
                      required=False, max_silence=300)
         # T-189: Kite contract facts (lot, strike step, expiries) load now and refresh daily / after 08:35 IST.
         if os.getenv("CONTRACT_FACTS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
-            sv.spawn("contract_facts", lambda: contract_facts_worker(insight_contract_fetch(manager)), required=False)
+            sv.spawn("contract_facts", lambda: contract_facts_worker(insight_contract_fetch(market)), required=False)
         # T-223: SIGTERM must end the decision SSE streams at once; uvicorn waits for open responses before it
         # runs this shutdown, which held every systemd stop until the 20 s SIGKILL.
         from market_observability.supervisor import stop_tasks
@@ -283,7 +287,7 @@ def create_app(
             aiad_validation.shutdown()
             await supervisor.stop(timeout=2.0)
             try:
-                await asyncio.wait_for(manager.close(), timeout=1.0)
+                await asyncio.wait_for(market.close(), timeout=1.0)
             except Exception:  # includes TimeoutError; a stuck client must not hold the stop
                 _log.warning("Provider client did not close cleanly during shutdown")
             await asyncio.to_thread(telemetry.close)
@@ -338,6 +342,7 @@ def create_app(
 
     app.include_router(operations.router())
     app.state.providers = manager
+    app.state.market = market
     app.state.decision_engine = engine
     app.state.candle_manager = candle_manager
     app.state.forecast_engine = forecast_engine
@@ -399,11 +404,11 @@ def create_app(
             chart_cache.put(key, result, timeframe)
             return result
     from orchestrator.watch_market import WatchMarket, UnknownInstrument
-    watch_market = WatchMarket(manager)
+    watch_market = WatchMarket(market)
     from orchestrator.tracker_quotes import router as tracker_quote_router
-    app.include_router(tracker_quote_router(manager, watch_market))
+    app.include_router(tracker_quote_router(market, watch_market))
     from orchestrator.universe import IndexUniverse
-    index_universe = IndexUniverse(manager.client, repo)
+    index_universe = IndexUniverse(market.client, repo)
     from orchestrator.ban_list import BanListStore
     ban_list_store = BanListStore(config.database_path)
     ban_list_store.initialize()
@@ -411,7 +416,7 @@ def create_app(
     from orchestrator.ideas.router import build_router as build_ideas_router
     # T-1429: the day's closed bars persist next to the decisions database, so a restart starts warm
     from orchestrator.ideas.service import BAR_CACHE_FILE
-    ideas_service = IdeasService(config, manager, watch_market, idea_store, ban_list=ban_list_store,
+    ideas_service = IdeasService(config, market, watch_market, idea_store, ban_list=ban_list_store,
                                  bar_cache_path=Path(config.database_path).with_name(BAR_CACHE_FILE))
     app.state.ideas_service = ideas_service
     # T-250 ADR-1: one single-flight cycle runner shared by the server-side scheduler and POST /refresh.
@@ -439,7 +444,7 @@ def create_app(
     from orchestrator.observed_signals_router import build_router as build_observed_router; app.include_router(observed_router := build_observed_router(idea_store)); app.state.observed_signals, app.state.observed_bars = observed_router.observed_service, observed_router.observed_bars   # T-333 (R-098) observed-signals live board, read-only; T-953 its outcomes are stored by a worker
     from orchestrator.family_evidence import build_router as build_family_evidence_router; app.include_router(build_family_evidence_router())   # T-870 / T-872: each idea family's rule basis + latest measured edge, read-only, never a gate
     from orchestrator.ideas.picks import PicksService; from orchestrator.picks_router import build_router as build_picks_router; app.state.picks_service = PicksService(idea_store, ideas_service); app.include_router(build_picks_router(app.state.picks_service))   # R-093 picks board
-    from orchestrator.premarket_plan_router import build_router as build_premarket_plan_router; app.include_router(build_premarket_plan_router(repo, idea_store, app.state.picks_service, ban_list_store, manager, config))   # T-337 game plan, read-only
+    from orchestrator.premarket_plan_router import build_router as build_premarket_plan_router; app.include_router(build_premarket_plan_router(repo, idea_store, app.state.picks_service, ban_list_store, market, config))   # T-337 game plan, read-only
     from orchestrator.session_outcomes_router import build_router as build_session_outcomes_router; app.include_router(build_session_outcomes_router(idea_store, getattr(config, "trade_tracker_url", None)))   # T-236 (R-082) session outcomes
     from orchestrator.quote_tape_router import build_router as build_quote_tape_router; app.include_router(build_quote_tape_router())   # T-977 recorded book at a moment (Tracker execution facts), read-only
     from orchestrator.paper_ledger_router import build_router as build_paper_ledger_router; app.include_router(build_paper_ledger_router(config.database_path))   # T-829/T-830 paper ledger (PAPER / SIMULATED), read-only
@@ -566,7 +571,7 @@ def create_app(
             now = datetime.now(timezone.utc)
             days = {'1m':7, '3m':14, '5m':14, '15m':30, '60m':60, 'day':365}[timeframe]
             try:
-                candles = await bar_source.insight_history(manager.client, strict=False)(
+                candles = await bar_source.insight_history(market.client, strict=False)(
                     instrument_token, timeframe, now-timedelta(days=days), now)
             except PermissionError as exc:
                 raise HTTPException(503, str(exc)) from exc
@@ -615,13 +620,13 @@ def create_app(
         key=(decision_id,timeframe)
 
         async def build():
-            api_key, access_token = manager.zerodha_credentials()
+            api_key, access_token = market.zerodha_credentials()
             if not api_key or not access_token:
                 raise HTTPException(503,"Kite historical data credentials unavailable")
             now=datetime.now(timezone.utc)
             days={"1m":7,"3m":14,"5m":14,"15m":30,"60m":60,"day":365}[timeframe]
             try:
-                candles=await bar_source.insight_history(manager.client, strict=False)(
+                candles=await bar_source.insight_history(market.client, strict=False)(
                     int(contract["instrument_token"]), timeframe, now-timedelta(days=days), now)
             except PermissionError as exc:
                 raise HTTPException(503,str(exc)) from exc
@@ -700,7 +705,7 @@ def create_app(
 
         async def _probe(url: str, key: str) -> None:
             try:
-                r = await manager.client.get(url, timeout=1.5)
+                r = await market.client.get(url, timeout=1.5)
                 results[key] = "healthy" if r.status_code < 400 else "degraded"
             except Exception:
                 results[key] = "unreachable"
@@ -709,7 +714,7 @@ def create_app(
 
         async def _probe_insight_data(base: str) -> None:
             try:
-                r = await manager.client.get(f"{base}/health", timeout=1.5)
+                r = await market.client.get(f"{base}/health", timeout=1.5)
                 body = r.json() if r.status_code < 400 else {}
             except Exception:
                 results["insight"], details["insight"] = "unreachable", "Insight data service (Kite) did not answer"
@@ -728,7 +733,7 @@ def create_app(
         server_base = require_loopback(
             getattr(config, "server_api_url", None) or os.getenv("SERVER_INTERNAL_URL"),
             "http://127.0.0.1:8000", "SERVER_INTERNAL_URL")
-        from orchestrator.providers import INSIGHT_DATA_DEFAULT
+        from orchestrator.market_client import INSIGHT_DATA_DEFAULT
         # T-409: the configured data service, else the local one (:8004) - the probe now runs even when the URL is unset
         insight_data_base = config.insight_data_url or INSIGHT_DATA_DEFAULT
         tracker_base = require_loopback(
@@ -756,7 +761,7 @@ def create_app(
             health_probe_cache["probes"] = (_time.monotonic(), dict(results), dict(details), dict(insight_witness))
 
         try:
-            key, token = manager.zerodha_credentials()
+            key, token = market.zerodha_credentials()
             has_credentials: bool | None = bool(key and token)
         except (ProviderError, OSError):
             has_credentials = None
@@ -895,7 +900,7 @@ def create_app(
     @app.get("/api/providers/insight/status")
     async def insight_status() -> dict[str, Any]:
         try:
-            return await manager.fetch_insight_status()
+            return await market.fetch_insight_status()
         except ProviderError as exc:
             status_code = (
                 503 if exc.status.value in {"UNCONFIGURED", "DELAYED"} else 502
@@ -907,7 +912,7 @@ def create_app(
         """Pass-through of the Insight data service's index feed (the INSIGHT cross-check). The dashboard strip reads
         /api/market/indices (Kite) instead (T-213)."""
         try:
-            body = dict(await manager.fetch_insight_indices())
+            body = dict(await market.fetch_insight_indices())
         except ProviderError as exc:
             status_code = (
                 503 if exc.status.value in {"UNCONFIGURED", "DELAYED"} else 502
@@ -932,7 +937,7 @@ def create_app(
         and the reason (e.g. "Kite session expired"); dashboards show '--' (same pattern as the scanner proxy's
         engine: UNREACHABLE)."""
         try:
-            return await manager.fetch_kite_indices()
+            return await market.fetch_kite_indices()
         except ProviderError as exc:
             return {
                 "status": "UNAVAILABLE",
@@ -974,7 +979,7 @@ def create_app(
                 status_code=422, detail="No unique symbols were supplied"
             )
         try:
-            quotes = await manager.fetch_zerodha_quotes(instruments)
+            quotes = await market.fetch_zerodha_quotes(instruments)
         except ProviderError as exc:
             status_code = (
                 503 if exc.status.value in {"UNCONFIGURED", "DELAYED"} else 502
@@ -1016,7 +1021,7 @@ def create_app(
         if interval not in _CHART_INTERVALS:
             raise HTTPException(status_code=422, detail="Unsupported interval")
 
-        api_key, access_token = manager.zerodha_credentials()
+        api_key, access_token = market.zerodha_credentials()
         if not api_key or not access_token:
             raise HTTPException(status_code=503, detail=KITE_LOGIN_MESSAGE)
 
@@ -1047,7 +1052,7 @@ def create_app(
         from_dt = now - _td(days=days)
 
         try:
-            candles = await bar_source.insight_history(manager.client, strict=False)(token, interval, from_dt, now)
+            candles = await bar_source.insight_history(market.client, strict=False)(token, interval, from_dt, now)
         except Exception as exc:
             text = str(exc)
             if "403" in text or "TokenException" in text or "access_token" in text.lower():
@@ -1104,7 +1109,7 @@ def create_app(
         source_state = provider_source_state(results, config)   # T-409 / U2: single live source (Kite) is usable
 
         analysis = await run_analysis(
-            http_client=manager.client,
+            http_client=market.client,
             settings=config,
             repo=repo,
             candle_manager=candle_manager,
@@ -1113,7 +1118,7 @@ def create_app(
             day_risk=day_risk,
             level_tracker=level_tracker,
             provider_agreement=provider_agreement,
-            provider_manager=manager,
+            provider_manager=market,
             source_state=source_state,
         )
 
@@ -1315,7 +1320,7 @@ def create_app(
     ) -> dict[str, Any]:
         """T-292 FT-39: pass through Kite's option chain from the loopback Insight data service."""
         try:
-            payload = await manager.fetch_insight_options(symbol=symbol)
+            payload = await market.fetch_insight_options(symbol=symbol)
         except ProviderError as exc:
             return {
                 "instrument": symbol,
