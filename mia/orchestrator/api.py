@@ -133,9 +133,12 @@ def create_app(
     from orchestrator.config_snapshot import ConfigSnapshot
     config_snapshot = ConfigSnapshot(repo.connect, telemetry.emit)  # T-289 ADR-11: read-only
     # T-250 ADR-2: every background worker runs under one supervisor; incidents become Operations events.
-    from orchestrator.supervisor import Supervisor
+    from market_observability.supervisor import Supervisor
+    from orchestrator import clock as engine_clock
     # T-1002: an event that names its own level (worker_recovered / supervisor_started are INFO) keeps it.
-    supervisor = Supervisor(record=lambda event, data: telemetry.emit(event, **{'level': 'ERROR', **data}))
+    # T-2165: the engine clock seam, so a sandbox run's simulated clock drives heartbeats and back-off.
+    supervisor = Supervisor(record=lambda event, data: telemetry.emit(event, **{'level': 'ERROR', **data}),
+                            clock=engine_clock)
     from orchestrator.ideas.store import IdeaStore
     idea_store = IdeaStore(config.database_path, "LIVE")
     from orchestrator.events import attach as attach_change_events
@@ -266,7 +269,8 @@ def create_app(
             sv.spawn("contract_facts", lambda: contract_facts_worker(insight_contract_fetch(manager)), required=False)
         # T-223: SIGTERM must end the decision SSE streams at once; uvicorn waits for open responses before it
         # runs this shutdown, which held every systemd stop until the 20 s SIGKILL.
-        from orchestrator.shutdown import on_exit_signal, stop_tasks
+        from market_observability.supervisor import stop_tasks
+        from orchestrator.shutdown import on_exit_signal
         restore_signals = on_exit_signal(decision_events.close)
         try:
             yield

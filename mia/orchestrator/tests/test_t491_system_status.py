@@ -174,7 +174,7 @@ def test_an_alarm_from_any_source_makes_the_platform_fault_and_is_listed():
 # ── the individual sources ─────────────────────────────────────────────────────────────────────────────────────
 
 class FakeSupervisor:
-    """The two reads workers_source makes of orchestrator.supervisor.Supervisor (no loop is degraded here)."""
+    """The two reads workers_source makes of market_observability.supervisor.Supervisor (no loop is degraded here)."""
     def __init__(self, states):
         self._states = states
 

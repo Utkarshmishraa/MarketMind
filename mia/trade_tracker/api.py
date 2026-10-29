@@ -139,12 +139,14 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     _personal = PersonalTracker(_repo)  # personal trades: the user's own positions, evidence only (PERSONAL)
     # T-261 (ADR-2): the Tracker's loops run under the same supervisor as the Orchestrator's: a crash is logged with its
     # traceback, recorded as an Operations incident (worker_failed) and restarted with back-off; heartbeats feed
-    # /health/ready. The Supervisor class has no Orchestrator imports (shared plumbing, same PYTHONPATH).
+    # /health/ready. T-2165: the Supervisor is shared plumbing (market_observability); trades is off the decisions
+    # engine path, so it runs on the system clock.
     from market_observability.client import configure
-    from orchestrator.supervisor import Supervisor
+    from market_observability.supervisor import SYSTEM_CLOCK, Supervisor
     telemetry = configure('TRACKER')
     # T-1002: an event that names its own level (worker_recovered / supervisor_started are INFO) keeps it.
-    supervisor = Supervisor(record=lambda event, data: telemetry.emit(event, **{'level': 'ERROR', **data}))
+    supervisor = Supervisor(record=lambda event, data: telemetry.emit(event, **{'level': 'ERROR', **data}),
+                            clock=SYSTEM_CLOCK)
     _personal.beat = lambda: supervisor.beat("personal_sync")
     _personal.report = supervisor.reporter("personal_sync")   # T-1002: pass outcomes -> one incident per streak
     personal_silence = max(_PERSONAL_SILENCE_MIN, 3 * max(_personal.cfg.poll_seconds, 5))
