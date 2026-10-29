@@ -52,16 +52,34 @@ def minute_history_coverage(session: date, *, data_dir: Path | None = None) -> d
     except OSError:
         files = []
     scan = _scan_minute_history_coverage
-    return dict(memo_by_stat(("minute_history", scan, str(folder), target), files, lambda: scan(target, files)))
+    current = _minute_history_universe()
+    key = ("minute_history", scan, str(folder), target, tuple(sorted(current)) if current else None)
+    return dict(memo_by_stat(key, files, lambda: scan(target, files, current)))
 
 
-def _scan_minute_history_coverage(target: str, files: list[Path]) -> dict:
+def _minute_history_universe() -> set[str] | None:
+    """File stems of today's minute_history universe (the job's own list); None when it cannot be read, so the old
+    count over every file applies rather than a silent pass (T-1960)."""
+    try:
+        from replay_lab.tools.fetch_minute_history import minute_history_symbols
+        return set(minute_history_symbols()) or None
+    except Exception:   # the catalogue is missing here: fall back to all files, never to an empty universe
+        return None
+
+
+def _scan_minute_history_coverage(target: str, files: list[Path], current: set[str] | None = None) -> dict:
+    """``current``: file stems of the live universe. Files outside it (renamed or delisted symbols) are kept as
+    history and listed in ``not_in_universe``; they never count toward, or against, readiness (T-1960)."""
+    outside = sorted(p.stem for p in files if current is not None and p.stem not in current)
+    if current is not None:
+        files = [p for p in files if p.stem in current]
     if not files:
         return {"session": target, "state": "UNAVAILABLE", "files_with_session": 0, "files_total": 0,
                 "source": "Windows-backed minute_history archive"}
 
     covered = 0
     latest = None
+    missing: list[str] = []
     for path in files:
         try:
             with path.open("rb") as handle:
@@ -77,11 +95,18 @@ def _scan_minute_history_coverage(target: str, files: list[Path]) -> dict:
         last_candle = stamps[-1].decode("ascii") if stamps else None
         if end and last_candle and end.group(1).decode("ascii") >= target and last_candle >= target:
             covered += 1
+        else:
+            missing.append(path.stem)
         if last_candle and (latest is None or last_candle > latest):
             latest = last_candle
     state = "SYNCED" if covered == len(files) else "PARTIAL" if covered else "NOT_SYNCED"
-    return {"session": target, "state": state, "files_with_session": covered, "files_total": len(files),
-            "latest_candle_session": latest, "source": "Windows-backed minute_history archive"}
+    result = {"session": target, "state": state, "files_with_session": covered, "files_total": len(files),
+              "latest_candle_session": latest, "source": "Windows-backed minute_history archive"}
+    if missing:
+        result["missing_symbols"] = missing
+    if outside:
+        result["not_in_universe"] = outside
+    return result
 
 
 def _latest(sessions: dict) -> tuple[str | None, dict]:

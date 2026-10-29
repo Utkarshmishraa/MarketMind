@@ -119,8 +119,9 @@ def _snapshot(tmp_path, *, state=FAILED_STATE, loaded=False, today=MONDAY, sourc
                                        today=today, observed_at=NOW)
 
 
-def test_minute_history_coverage_uses_final_candle_dates_not_scheduler_state(tmp_path):
+def test_minute_history_coverage_uses_final_candle_dates_not_scheduler_state(monkeypatch, tmp_path):
     from datetime import date
+    monkeypatch.setattr(batch_health, "_minute_history_universe", lambda: {"NIFTY_50", "RELIANCE"})
 
     minute = tmp_path / "minute"
     minute.mkdir()
@@ -136,7 +137,7 @@ def test_minute_history_coverage_uses_final_candle_dates_not_scheduler_state(tmp
     coverage = batch_health.minute_history_coverage(date(2026, 10, 12), data_dir=minute)
     assert coverage == {"session": "2026-10-12", "state": "PARTIAL", "files_with_session": 1,
                         "files_total": 2, "latest_candle_session": "2026-10-12",
-                        "source": "Windows-backed minute_history archive"}
+                        "source": "Windows-backed minute_history archive", "missing_symbols": ["RELIANCE"]}
 
     (minute / "RELIANCE.json").write_text(json.dumps({
         "symbol": "RELIANCE", "interval": "minute", "from": "2026-10-01", "to": "2026-10-12",
@@ -163,7 +164,7 @@ def test_minute_history_scan_runs_again_only_when_an_archive_file_changes(monkey
     calls = []
     result = {"session": "2026-10-12", "state": "SYNCED", "files_with_session": 235, "files_total": 235}
     monkeypatch.setattr(batch_health, "_scan_minute_history_coverage",
-                        lambda target, files: calls.append((target, [f.name for f in files])) or result)
+                        lambda target, files, current=None: calls.append((target, [f.name for f in files])) or result)
     first = batch_health.minute_history_coverage(date(2026, 10, 12))
     clock = [1_000.0]
     monkeypatch.setattr(time, "monotonic", lambda: clock[0])
@@ -322,3 +323,30 @@ def test_stored_ban_list_without_ledger_row_is_loaded(tmp_path):
     assert store.loaded(day) is False and batch_health.ban_list_loaded(store, day) is True
     snap = _snapshot(tmp_path, state={"jobs": {}}, loaded=batch_health.ban_list_loaded(store, day), sources=[], today=day)
     assert not [a for a in snap["alerts"] if a["kind"] == "FO_BAN_LIST_NOT_LOADED"]
+
+
+def _archive(folder, name, last_day):
+    (folder / f"{name}.json").write_text(json.dumps({
+        "symbol": name, "interval": "minute", "from": "2026-10-01", "to": last_day,
+        "candles": [[f"{last_day}T15:29:00+0530", 1, 1, 1, 1, 1]]}))
+
+
+def test_t1960_renamed_symbols_stale_file_is_history_not_a_readiness_failure(monkeypatch, tmp_path):
+    from datetime import date
+    _archive(tmp_path, "ICICILIFE", "2026-10-28")
+    _archive(tmp_path, "RELIANCE", "2026-10-28")
+    _archive(tmp_path, "ICICIPRULI", "2026-10-22")       # renamed: not in today's universe
+    monkeypatch.setattr(batch_health, "_minute_history_universe", lambda: {"ICICILIFE", "RELIANCE"})
+    coverage = batch_health.minute_history_coverage(date(2026, 10, 28), data_dir=tmp_path)
+    assert coverage["state"] == "SYNCED" and coverage["files_total"] == 2
+    assert coverage["not_in_universe"] == ["ICICIPRULI"] and "missing_symbols" not in coverage
+
+
+def test_t1960_current_symbol_without_the_session_is_partial_and_named(monkeypatch, tmp_path):
+    from datetime import date
+    _archive(tmp_path, "RELIANCE", "2026-10-28")
+    _archive(tmp_path, "TCS", "2026-10-27")
+    _archive(tmp_path, "ICICIPRULI", "2026-10-22")
+    monkeypatch.setattr(batch_health, "_minute_history_universe", lambda: {"RELIANCE", "TCS"})
+    coverage = batch_health.minute_history_coverage(date(2026, 10, 28), data_dir=tmp_path)
+    assert coverage["state"] == "PARTIAL" and coverage["missing_symbols"] == ["TCS"]
