@@ -13,7 +13,8 @@ This module is the rule book, pure functions over the changed paths and the expo
 * plan(): the checks. Python service: its test files that import or name a changed module, the changed test files, the
   service's contract tests (the timing-marked files, T-1709, run one per process afterwards). Web: the vitest
   files that reach a changed file through the import graph (all of them when none does; T-2123: no Playwright in the
-  release path). Always: the ops guards (tests/ops/*guard*.py, this lane's own tests, changed tests/ops files).
+  release path). Always: the lane's own ops tests (OPS_ALWAYS) and the changed tests/ops files; T-2313: every other
+  tests/ops guard only when it tests a changed file (names it or imports it).
 * backtest_check() (T-2269): a change to a backtest fingerprint file (gate_store.py's own lists) is refused inside the
   change freeze (every Desk verdict would be a version mismatch until the night rebuild); off-market it is a note.
 * impact() (T-2123): the same selection for every area, the default of every release (scripts/impact-gate.sh).
@@ -266,10 +267,37 @@ def select_web(changed: list[str], sources: dict[str, str]) -> tuple[list[str], 
     return sorted(vitest), uncovered
 
 
-def ops_guards(changed: list[str], ops_files: list[str]) -> list[str]:
-    """tests/ops guards every hotfix runs: *guard* files, this lane's tests, and changed tests/ops files."""
-    keep = {f for f in ops_files if "guard" in PurePosixPath(f).name or "hotfix" in PurePosixPath(f).name}
+# T-2313 (T-2308 review: 12-15 s of every web / server hotfix went to ops tests picked by 'guard' / 'hotfix' in their
+# name, e.g. the memory guard of the test runner): the ops tests of the lane itself run on every hotfix; every other
+# tests/ops guard runs when the change touches what it tests.
+OPS_ALWAYS = (
+    "tests/ops/test_t1253_hotfix_lane.py",          # this lane's selection and refusals
+    "tests/ops/test_t1704_guard_manifest.py",       # the guard manifest the lane's gates rely on
+    "tests/ops/test_t929_gate_selection_guard.py",  # the shard plan and its fail-closed count
+)
+
+
+def _tests_file(text: str, path: str) -> bool:
+    """An ops test tests a changed file: it names it (_mentions) or imports it (a Python module by its name)."""
+    if _mentions(text, path):
+        return True
+    p = PurePosixPath(path)
+    return p.suffix == ".py" and _imports(text, "", p.stem)
+
+
+def ops_guards(changed: list[str], ops_files: list[str], read=None) -> list[str]:
+    """tests/ops files a hotfix runs: OPS_ALWAYS, the changed tests/ops files, and (T-2313) each other *guard* /
+    *hotfix* ops test whose text names or imports a changed file. `read` (path -> text) reads the candidates; without
+    it every candidate runs (fail safe: more tests, never fewer)."""
+    keep = {f for f in ops_files if f in OPS_ALWAYS}
     keep |= {f for f in changed if f.startswith("tests/ops/") and f.endswith(".py") and f in ops_files}
+    for f in ops_files:
+        name = PurePosixPath(f).name
+        if f in keep or not ("guard" in name or "hotfix" in name):
+            continue
+        text = read(f) if read else None
+        if text is None or not text or any(_tests_file(text, c) for c in changed):
+            keep.add(f)
     return sorted(keep)
 
 
@@ -370,7 +398,7 @@ def plan(service: str, changed: list[str], read, listdir, diff: str = "", held: 
     if uncovered:
         return {"refused": [f"{u}: no test reaches this file; a hotfix ships with a test that covers it"
                             for u in uncovered]}
-    out["ops"] = ops_guards(changed, listdir("tests/ops/", (".py",)))
+    out["ops"] = ops_guards(changed, listdir("tests/ops/", (".py",)), read)
     out["warn"] = bt_notes
     return out
 
