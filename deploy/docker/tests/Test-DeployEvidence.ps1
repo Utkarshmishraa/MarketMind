@@ -138,6 +138,31 @@ try {
     Check 'one failed fast pass, then a good one: kept' (-not $v.Rollback)
     $v = Watch @((S 200 'healthy' 0 '' 't1'))
     Check 'no new fast pass in the whole window (slowness / off-session): kept, only a note' (-not $v.Rollback -and @($v.Notes).Count -eq 1 -and $v.Notes[0] -like '*not a rollback*')
+    # T-2309: early stop by session (300 s window = 15 reads every 20 s); the rollback rule is unchanged
+    function WatchS([object[]]$seq, [string]$session) {
+        $global:WatchSeq = $seq; $global:wi = 0; $script:waits = 0
+        $sb = { $s = $global:WatchSeq[[Math]::Min($global:wi, $global:WatchSeq.Count - 1)]; $global:wi++; return $s }
+        return Invoke-MmDecisionsWatch -Seconds 300 -EverySeconds 20 -Session $session -Sample $sb -Wait { param($n) $script:waits++ }
+    }
+    $v = WatchS @((S 200 'healthy' 0 '' 't1')) 'off'
+    Check "off-session, clean reads: stops after 60 s (4 reads, 3 waits; got $($v.Samples.Count)/$($script:waits), $($v.Stopped))" (-not $v.Rollback -and $v.Samples.Count -eq 4 -and $script:waits -eq 3 -and $v.Stopped -like 'off-session*' -and -not @($v.Notes).Count)
+    $v = WatchS @((S 200 'starting'), (S 200 'starting'), (S 200 'healthy' 0 '' 't1')) 'off'
+    Check "off-session: the 60 s count starts at the first clean read ($($v.Samples.Count) reads)" (-not $v.Rollback -and $v.Samples.Count -eq 6 -and $v.Stopped)
+    $v = WatchS @((S 503)) 'off'
+    Check 'off-session, 503 every read: still a rollback after 3 reads' ($v.Rollback -and $v.Samples.Count -eq 3 -and -not $v.Stopped)
+    $v = WatchS @((S 200 'healthy' 0 '' 't1'), (S 200 'healthy' 0 '' 't1'), (S 200 'healthy' 0 '' 't2'), (S 200 'healthy' 0 '' 't3')) 'in'
+    Check "in session: stops once 2 new fast passes completed clean ($($v.Samples.Count) reads: $($v.Stopped))" (-not $v.Rollback -and $v.Samples.Count -eq 4 -and $v.Stopped -like 'in session*')
+    $v = WatchS @((S 200 'healthy' 0 '' 't1')) 'in'
+    Check "in session, no new pass: the full window ($($v.Samples.Count) reads, a note)" (-not $v.Rollback -and $v.Samples.Count -eq 15 -and -not $v.Stopped -and @($v.Notes).Count -eq 1)
+    $v = WatchS @((S 200 'healthy' 1 'TimeoutError' 't1'), (S 200 'healthy' 0 '' 't2'), (S 200 'healthy' 0 '' 't3')) 'in'
+    Check "in session, a failed fast pass earlier: no early stop, the full window ($($v.Samples.Count) reads)" (-not $v.Rollback -and $v.Samples.Count -eq 15 -and -not $v.Stopped)
+    $v = WatchS @((S 200 'healthy' 0 '' 't1'), (S 200 'healthy' 1 'KeyError' 't2'), (S 200 'healthy' 2 'KeyError' 't2')) 'in'
+    Check 'in session, repeating fast-pass error: still a rollback' ($v.Rollback -and $v.Samples.Count -eq 3)
+    $v = WatchS @((S 200 'healthy' 0 '' 't1'), (S 200 'healthy' 0 '' 't2'), (S 200 'healthy' 0 '' 't3')) ''
+    Check "session unknown: the full window ($($v.Samples.Count) reads)" ($v.Samples.Count -eq 15 -and -not $v.Stopped)
+    $wsrc = Get-Content -Raw -LiteralPath (Join-Path $dockerDir '..\..\scripts\mm.ps1')
+    Check 'mm.ps1 takes the session from the market schedule hold rule, never a clock literal' ($wsrc -match "Get-MarketHoursHold[^
+]*market_calendar\.json'\)\)\.Held\) \{ 'in' \} else \{ 'off' \}" -and $wsrc -match '-Session \$session')
     Set-Content -LiteralPath (Join-Path $ld 'deploy-smoke\last-good.txt') -Value 'fee655e6' -Encoding ascii
     Set-Content -LiteralPath (Join-Path $ld 'deploy-smoke\good-history.txt') -Value @('fee655e6', 'bbbbbbbb') -Encoding ascii
     Remove-MmGoodSha -LocalData $ld -FullSha $sha

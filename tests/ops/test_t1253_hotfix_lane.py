@@ -237,3 +237,31 @@ def test_a_node_test_the_change_deleted_is_not_selected():
     present = {"mia/tests/test_t389_review.js": "require('../web/lib/desk-logic/desk-review.js')"}
     chosen, _ = hp.select_node(["mia/tests/test_desk_review_closed_tracker.js", "mia/tests/test_t389_review.js"], present)
     assert chosen == ["mia/tests/test_t389_review.js"]
+
+
+def test_ops_guards_are_picked_by_what_they_test_not_by_their_name():
+    # T-2313 (T-2308 review: 12-15 s of every web / server hotfix): the lane's own ops tests always; the memory guard,
+    # the AI resource guard and the signal-engine stack guard only when the change touches what they test
+    ops = {"tests/ops/test_t1253_hotfix_lane.py": "", "tests/ops/test_t1704_guard_manifest.py": "",
+           "tests/ops/test_t929_gate_selection_guard.py": "",
+           "tests/ops/test_t1665_memory_guard.py": 'HEAVY = ROOT / "scripts" / "heavy-run.sh"\n',
+           "tests/ops/test_ai_resource_guard.py": "import go_no_go\n",
+           "tests/ops/test_t867_signal_engine_stack_guard.py": 'CONFTEST = MIA / "signal_engine/tests/conftest.py"\n'
+                                                               "from signal_engine import capabilities\n",
+           "tests/ops/test_unrelated.py": "scripts/heavy-run.sh\n"}
+    files = sorted(ops)
+    always = ["tests/ops/test_t1253_hotfix_lane.py", "tests/ops/test_t1704_guard_manifest.py",
+              "tests/ops/test_t929_gate_selection_guard.py"]
+    assert hp.ops_guards(["mia/web/components/Shell.jsx"], files, ops.get) == always
+    assert hp.ops_guards(["mia/server/src/routes.py"], files, ops.get) == always
+    assert hp.ops_guards(["scripts/heavy-run.sh"], files, ops.get) == sorted(always + ["tests/ops/test_t1665_memory_guard.py"])
+    assert hp.ops_guards(["scripts/go_no_go.py"], files, ops.get) == sorted(always + ["tests/ops/test_ai_resource_guard.py"])
+    for change in ("mia/signal_engine/capabilities.py", "mia/signal_engine/tests/conftest.py"):
+        assert "tests/ops/test_t867_signal_engine_stack_guard.py" in hp.ops_guards([change], files, ops.get), change
+    # a changed ops test always runs; an unreadable candidate runs (fail safe), and so does every candidate without a reader
+    assert "tests/ops/test_unrelated.py" in hp.ops_guards(["tests/ops/test_unrelated.py"], files, ops.get)
+    assert "tests/ops/test_t1665_memory_guard.py" in hp.ops_guards(["mia/web/x.js"], files, lambda f: None)
+    assert set(hp.ops_guards(["mia/web/x.js"], files)) == set(files) - {"tests/ops/test_unrelated.py"}
+    assert set(hp.OPS_ALWAYS) == set(always)
+    real = {f: (ROOT / f).read_text(encoding="utf-8") for f in (*always, "tests/ops/test_t1665_memory_guard.py")}
+    assert hp.ops_guards(["mia/web/app/page.jsx"], sorted(real), real.get) == always   # the real memory guard too

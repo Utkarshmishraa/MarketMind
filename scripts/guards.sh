@@ -13,7 +13,14 @@
 # equal the collection's count (a dropped test fails). Ends "GUARDS PASSED <label>" (exit 0) or "GUARDS FAILED <label>"
 # (exit 1); a missing manifest or a manifest entry that matches nothing is exit 2 / a failure, never a silent pass.
 # env: MIA_PY, GUARDS_JOBS, GATE_CACHE (per-file seconds, balancing only)
+# T-2312: GUARDS_TREE_KEY=<git tree id>-<branch record digest> (the gates set it): the tree's guards run once. A pass
+# leaves a stamp $GATE_CACHE/guards-passed/<key>; the same key again answers from that stamp ("passed before on this
+# tree") without a run. Only a pass writes one, so a failed or never-run tree is always checked.
 set -uo pipefail
+# owner 29 Oct 2026 (heat: 98 % memory, 85 C): every gate process runs at nice 10 or lower priority (children inherit)
+if [ "$(nice 2>/dev/null || echo 10)" -lt 10 ] && [ -z "${MM_GATE_NICED:-}" ]; then
+  export MM_GATE_NICED=1; exec nice -n $(( 10 - $(nice) )) bash "$0" "$@"
+fi
 
 # --tar <archive.tar> [label]: `mm guards` hands an LF git archive made on Windows; it is unpacked into /dev/shm (RAM),
 # checked, and removed again
@@ -42,6 +49,14 @@ SHARDS_PY="$DIR/scripts/gate_shards.py"
 W="$(mktemp -d "${TMPDIR:-/tmp}/guards.XXXXXX")" || { echo "GUARDS FAILED $LABEL: no temp dir"; exit 1; }
 trap 'rm -rf "$W"' EXIT
 started=$(date +%s)
+KEY="${GUARDS_TREE_KEY:-}"
+case "$KEY" in *[!0-9a-z-]*) KEY="" ;; esac   # a key is a tree id and a digest, nothing a path could escape with
+STAMPS="$CACHE/guards-passed"
+if [ -n "$KEY" ] && [ -f "$STAMPS/$KEY" ]; then
+  echo "[PASS] guards — passed before on this tree (${KEY:0:12}: $(head -1 "$STAMPS/$KEY"))"
+  echo "GUARDS PASSED $LABEL (0 s, same tree)"
+  exit 0
+fi
 
 # the one manifest reader (tests/ops/architecture/source_scan.py manifest_entries): files, directories, glob patterns
 mapfile -t entries < <("$MIA_PY" "$DIR/tests/ops/architecture/source_scan.py" guards "$DIR" 2>"$W/manifest.err")
@@ -73,6 +88,10 @@ mkdir -p "$CACHE" 2>/dev/null && "$MIA_PY" "$SHARDS_PY" durations --cache "$CACH
 secs=$(( $(date +%s) - started ))
 summary="$(tail -1 "$W/summary.log")"
 if [ "$rc" = 0 ]; then
+  if [ -n "$KEY" ] && mkdir -p "$STAMPS" 2>/dev/null; then
+    echo "$LABEL $(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$STAMPS/$KEY"
+    ls -t "$STAMPS" 2>/dev/null | tail -n +201 | while read -r old; do rm -f "$STAMPS/$old"; done   # the last 200 trees
+  fi
   echo "[PASS] guards — ${#entries[@]} manifest entries: $summary"
   echo "GUARDS PASSED $LABEL (${secs} s)"
   exit 0

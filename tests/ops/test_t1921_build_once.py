@@ -225,10 +225,11 @@ def test_an_image_file_the_commit_does_not_have_fails_and_so_does_a_missing_imag
 # ------------------------------------------------------------------ run-gate.sh: the scope gives up the container's cap
 def _run_gate(tmp_path: Path, extra_env: dict[str, str]) -> tuple[subprocess.CompletedProcess, str]:
     log = tmp_path / "calls.log"
+    # the real heavy-run.sh (heavy__conf, heavy_gate_memory) with a slot taker that never waits
     repo = fake_repo(tmp_path, real=("scripts/run-gate.sh", "deploy/ops.conf"), stubs={
         "scripts/market_hours_guard.py": "",
-        "scripts/heavy-run.sh": ('heavy_run_acquire() { :; }\n'
-                                 'heavy__conf() { local v; v="$(sed -n "s/^$1=//p" "$REPO/deploy/ops.conf" | tail -1)"; echo "${v:-$2}"; }\n'),
+        "scripts/heavy-run.sh": (ROOT / "scripts" / "heavy-run.sh").read_text(encoding="utf-8").split(
+            '\nif [ "${BASH_SOURCE[0]}" = "$0" ]; then', 1)[0] + "\nheavy_run_acquire() { :; }\n",
         "scripts/release-gate.sh": f'echo "gate GATE_IMAGE_TAG=${{GATE_IMAGE_TAG:-}}" >>{log}; echo "RELEASE GATE PASSED for abcd1234"\n',
     })
     bin_ = tmp_path / "bin"
@@ -243,9 +244,10 @@ exec "$@"
     for f in bin_.iterdir():
         f.chmod(0o755)
     (tmp_path / "cgroup").write_text("cpu memory pids\n", encoding="utf-8")
+    (tmp_path / "meminfo").write_text(f"MemTotal: {extra_env.pop('WSL_MB', 12288) * 1024} kB\n", encoding="utf-8")
     env = {**os.environ, "PATH": f"{bin_}:{os.environ.get('PATH', '/usr/bin:/bin')}", "GATE_RUNS": str(tmp_path / "runs"),
            "GATE_SHM": str(tmp_path), "GATE_CGROUP_CONTROLLERS": str(tmp_path / "cgroup"), "MM_KEEP_CACHE": "1",
-           **extra_env}
+           "MM_MEMINFO": str(tmp_path / "meminfo"), **extra_env}
     # run-gate.sh sets its own PATH for the gate; the stubs stay reachable because the gate runs from the same folder
     text = (repo / "scripts" / "run-gate.sh").read_text(encoding="utf-8").replace(
         "export PATH=/opt/node/bin:", f"export PATH={bin_}:/opt/node/bin:")
@@ -258,10 +260,19 @@ exec "$@"
 @linux
 @pytest.mark.skipif(shutil.which("flock") is None, reason="run-gate.sh takes its lock with flock")
 def test_off_the_scope_keeps_the_ops_conf_limits(tmp_path):
-    out, calls = _run_gate(tmp_path, {})
-    high, cap = _conf("GATE_MEMORY_HIGH"), _conf("GATE_MEMORY_MAX")
-    assert f"systemd-run --scope --quiet -p MemoryHigh={high} -p MemoryMax={cap} bash scripts/release-gate.sh" in calls, out.stdout + out.stderr
+    out, calls = _run_gate(tmp_path, {})                                   # a 12 GB WSL
+    to_mb = {"G": 1024, "M": 1}
+    high, cap = (int(v[:-1]) * to_mb[v[-1]] for v in (_conf("GATE_MEMORY_HIGH"), _conf("GATE_MEMORY_MAX")))
+    assert f"systemd-run --scope --quiet -p MemoryHigh={high}M -p MemoryMax={cap}M bash scripts/release-gate.sh" in calls, out.stdout + out.stderr
     assert "gate GATE_IMAGE_TAG=\n" in calls
+
+
+@linux
+@pytest.mark.skipif(shutil.which("flock") is None, reason="run-gate.sh takes its lock with flock")
+def test_a_wsl_below_10_gb_caps_the_scope_at_4_5_gb(tmp_path):
+    # owner 29 Oct 2026 (heat): the cap is sized from the WSL memory limit
+    out, calls = _run_gate(tmp_path, {"WSL_MB": 8192})
+    assert "systemd-run --scope --quiet -p MemoryHigh=3584M -p MemoryMax=4608M bash scripts/release-gate.sh" in calls, out.stdout + out.stderr
 
 
 @linux

@@ -1,0 +1,154 @@
+"""T-2310 (T-2308 review: one gate shard at 115-151 s beside a ~40 s median; the weights knew 71 orchestrator files only):
+the change-impact gate records per-file and per-test seconds of every suite it runs, plans shards on them, splits a heavy
+file by test and starts the heaviest jobs first. Speed never comes from a dropped test: a split runs every collected
+test exactly once, and a failed collection keeps the file whole."""
+from __future__ import annotations
+
+import importlib.util
+import json
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+import pytest
+
+from gate_harness import BASH, LINUX, ROOT
+
+_spec = importlib.util.spec_from_file_location("gate_shards", ROOT / "scripts/gate_shards.py")
+gs = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(gs)
+
+linux = pytest.mark.skipif(not LINUX, reason="needs bash on Linux (the gate runs in WSL)")
+IMPACT = (ROOT / "scripts" / "impact-gate.sh").read_text(encoding="utf-8")
+
+
+def flat(shards):
+    return [x for s in shards for x in s]
+
+
+def test_a_heavy_file_is_split_by_test_and_every_test_lands_once_in_order():
+    files = ["t/test_heavy.py", "t/test_a.py", "t/test_b.py"]
+    ids = [f"t/test_heavy.py::test_{i}" for i in range(6)]
+    weights = {"t/test_heavy.py": 90.0, "t/test_a.py": 10.0, "t/test_b.py": 10.0}
+    tests = {ids[0]: 40.0}                       # one known slow test, the rest share the file's remaining estimate
+    items = gs.split_items(files, 3, weights, tests, 30.0, lambda f: ids if f == "t/test_heavy.py" else [])
+    pieces = [i for i in items if i.startswith("t/test_heavy.py::")]
+    assert len(pieces) == 3                      # 90 s over a 36.7 s share: three pieces, one per shard
+    assert " ".join(pieces).split() == ids       # contiguous, in collection order, each id once
+    shards = gs.plan(items, 3, weights)
+    assert sorted(flat(shards)) == sorted(items)
+    loads = sorted(sum(weights[x] for x in s) for s in shards)
+    assert loads[-1] < 90.0                      # the heaviest shard is no longer the whole heavy file
+
+
+def test_no_split_without_a_collection_below_the_threshold_or_on_one_shard():
+    files = ["t/test_heavy.py", "t/test_a.py"]
+    weights = {"t/test_heavy.py": 90.0, "t/test_a.py": 1.0}
+    ids = ["t/test_heavy.py::test_1", "t/test_heavy.py::test_2"]
+    assert gs.split_items(files, 3, dict(weights), {}, 30.0, lambda f: []) == files            # collection failed
+    assert gs.split_items(files, 3, dict(weights), {}, 30.0, lambda f: ids[:1]) == files       # one test: whole
+    assert gs.split_items(files, 1, dict(weights), {}, 30.0, lambda f: ids) == files           # one shard
+    assert gs.split_items(files, 3, dict(weights), {}, 0.0, lambda f: ids) == files            # switched off
+    assert gs.split_items(files, 3, {"t/test_heavy.py": 20.0}, {}, 30.0, lambda f: ids) == files   # under 30 s
+
+
+def test_shard_count_grows_with_the_estimate_up_to_the_cap():
+    files = [f"t/test_{i}.py" for i in range(4)]
+    w = {f: 40.0 for f in files}
+    assert gs.shard_count(files, 1, w) == 1                                  # no cap given: as asked
+    assert gs.shard_count(files, 1, w, max_shards=8, target_seconds=30) == 6   # 160 s / 30 s
+    assert gs.shard_count(files, 1, w, max_shards=3, target_seconds=30) == 3
+    assert gs.shard_count(files, 2, {}, max_shards=8, target_seconds=30) == 2  # unknown files: 0.3 s each
+
+
+def _junit(path, cases):
+    suite = ET.Element("testsuite")
+    for classname, name, secs in cases:
+        ET.SubElement(suite, "testcase", classname=classname, name=name, time=str(secs))
+    ET.ElementTree(ET.Element("testsuites")).getroot().append(suite)
+    ET.ElementTree(suite).write(path)
+
+
+def test_durations_records_files_and_tests_and_a_split_file_sums_its_pieces(tmp_path):
+    prefix = tmp_path / "p.part"
+    (tmp_path / "p.part.1").write_text("t/test_heavy.py::test_0\nt/test_a.py\n", encoding="utf-8")
+    (tmp_path / "p.part.2").write_text("t/test_heavy.py::Test::test_1[x]\n", encoding="utf-8")
+    _junit(tmp_path / "1.xml", [("t.test_heavy", "test_0", 30.0), ("t.test_a", "test_a", 2.0)])
+    _junit(tmp_path / "2.xml", [("t.test_heavy.Test", "test_1[x]", 20.0)])
+    cache = tmp_path / "cache.json"
+    cache.write_text(json.dumps({"files": {"t/test_old.py": 5.0}, "tests": {"t/test_heavy.py::gone": 9.0}}))
+    assert gs.main(["durations", "--cache", str(cache), "--files-prefix", str(prefix), "--shards", "2",
+                    str(tmp_path / "1.xml"), str(tmp_path / "2.xml")]) == 0
+    data = json.loads(cache.read_text())
+    assert data["files"] == {"t/test_a.py": 2.0, "t/test_heavy.py": 50.0, "t/test_old.py": 5.0}
+    assert data["tests"]["t/test_heavy.py::test_0"] == 30.0
+    assert data["tests"]["t/test_heavy.py::Test::test_1[x]"] == 20.0
+    assert "t/test_heavy.py::gone" not in data["tests"]          # a file that ran replaces its old test list
+    assert gs.load_weights([str(cache)], "tests")["t/test_a.py::test_a"] == 2.0
+
+
+def test_the_impact_gate_plans_every_suite_on_its_own_recorded_seconds():
+    assert '--weights "$durf"' in IMPACT and '--split-over' in IMPACT and '--junitxml' in IMPACT
+    assert 'gate_shards.py" durations --cache "$durf"' in IMPACT      # every Python suite, not only the orchestrator
+    hot = (ROOT / "scripts" / "hotfix-check.sh").read_text(encoding="utf-8")
+    assert "durations-impact-${RUN_DIR//\\//_}.json" in hot and "--split-over 30" in hot
+
+
+def _queue_code() -> str:
+    """The impact gate's job queue and planner (from the queue to the first suite loop), as it runs."""
+    queue = IMPACT[IMPACT.index("# ---- the job queue"):IMPACT.index("# ---- end of the job queue")]
+    end = IMPACT.index("k=0\nwhile IFS=$'\\t' read -r key run_dir files; do\n  [ \"$key\" = PYTEST ]")
+    return queue + IMPACT[IMPACT.index("pycmd() {"):end]
+
+
+def _run(tmp_path, snippet: str, jobs: int = 1) -> subprocess.CompletedProcess:
+    script = tmp_path / "run.sh"
+    script.write_text(
+        "set -uo pipefail\n"
+        f"W={tmp_path}/w; S={tmp_path}/s; mkdir -p $W/res $W/tmp $S\n"
+        f"MIA_PY={sys.executable}; AIAD_PY={sys.executable}; LOW=(); JOBS={jobs}; GATE_CACHE={tmp_path}/cache\n"
+        "declare -A LABEL=(); n_jobs=0\n" + _queue_code() + "\n" + snippet, encoding="utf-8")
+    return subprocess.run([BASH, str(script)], capture_output=True, text=True, timeout=300)
+
+
+@linux
+def test_jobs_start_heaviest_first(tmp_path):
+    r = _run(tmp_path, 'for e in 5 120 0 40; do spec "$e" "j$e" "job $e" "$W" sh -c "echo j$e >>$W/order"; done\n'
+                       'queue_heaviest_first; wait; cat $W/order\n')
+    assert r.stdout.split() == ["j120", "j40", "j5", "j0"], r.stdout + r.stderr
+
+
+@linux
+def test_a_heavy_file_runs_split_over_shards_and_every_test_runs_exactly_once(tmp_path):
+    proj = tmp_path / "s" / "proj"
+    (proj / "t").mkdir(parents=True)
+    (proj / "t" / "test_heavy.py").write_text(
+        "import pytest\n@pytest.mark.parametrize('v', range(6))\ndef test_v(v):\n"
+        "    open('" + str(tmp_path) + "/ran', 'a').write(f'heavy{v}\\n')\n", encoding="utf-8")
+    for n in ("a", "b"):
+        (proj / "t" / f"test_{n}.py").write_text(
+            f"def test_{n}():\n    open('{tmp_path}/ran', 'a').write('{n}\\n')\n", encoding="utf-8")
+    (tmp_path / "cache").mkdir()
+    (tmp_path / "cache" / "durations-impact-proj.json").write_text(
+        json.dumps({"files": {"t/test_heavy.py": 120.0, "t/test_a.py": 5.0, "t/test_b.py": 5.0}}))
+    (proj / "conftest.py").write_text("", encoding="utf-8")   # as mia/conftest.py: node ids relative to the run dir
+    (tmp_path / "s" / "scripts").mkdir()
+    (tmp_path / "s" / "scripts" / "gate_shards.py").write_bytes((ROOT / "scripts" / "gate_shards.py").read_bytes())
+    r = _run(tmp_path, 'printf "t/test_heavy.py\\nt/test_a.py\\nt/test_b.py\\n" >$W/py1.txt\n'
+                       'plan_suite 1 proj $W/py1.txt py 1\n'
+                       'for i in "${!SPEC_ID[@]}"; do echo "SPEC ${SPEC_EST[$i]} ${SPEC_LABEL[$i]}"; done\n'
+                       'queue_heaviest_first; wait\n'
+                       'for r in "${REC[@]}"; do IFS="|" read -r prefix n durf xmls <<<"$r"; '
+                       '"$MIA_PY" "$S/scripts/gate_shards.py" durations --cache "$durf" --files-prefix "$prefix" '
+                       '--shards "$n" "${xmls}"*.xml; done\n'
+                       'cat $W/res/*.rc\n', jobs=3)
+    specs = [line for line in r.stdout.splitlines() if line.startswith("SPEC ")]
+    assert len(specs) == 3, r.stdout + r.stderr                  # 130 s over a 30 s target, capped at 3 processes
+    assert any("items" in s for s in specs)                      # a shard runs single tests of the heavy file
+    ran = sorted((tmp_path / "ran").read_text().split())
+    assert ran == sorted(["a", "b"] + [f"heavy{v}" for v in range(6)])   # every test exactly once
+    assert set(r.stdout.split()[-3:]) == {"0"}
+    cache = json.loads((tmp_path / "cache" / "durations-impact-proj.json").read_text())
+    assert set(cache["files"]) == {"t/test_heavy.py", "t/test_a.py", "t/test_b.py"}
+    assert cache["files"]["t/test_heavy.py"] < 120.0             # this run's measured seconds replace the old ones
+    assert len([k for k in cache["tests"] if k.startswith("t/test_heavy.py::test_v[")]) == 6

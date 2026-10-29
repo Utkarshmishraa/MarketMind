@@ -4,7 +4,8 @@
 # User, 8 Oct 2026 (development phase): `develop` gets the quick gate (scripts/dev-gate.sh: architecture lane + syntax);
 # `main` — what the live machine deploys — gets the release gate, the change-impact gate (T-2123,
 # scripts/impact-gate.sh; the full suite runs nightly as a report). Never bypass with --no-verify (AGENTS.md).
-# Passed commits are remembered: .git/release-gate-passed (release) and .git/dev-gate-passed (quick).
+# Passed commits are remembered: .git/release-gate-passed (release) and .git/dev-gate-passed (quick). T-2312: a commit
+# whose tree a release gate passed (scripts/tree-gate-passed.sh) needs no gate here.
 root=$(git rev-parse --show-toplevel)
 gitdir=$(git rev-parse --git-dir)
 status=0
@@ -27,6 +28,12 @@ echo "$refs" | grep -q " refs/heads/main " && full=1
 echo "$refs" | while read -r local_ref local_sha remote_ref remote_sha; do
   case "$remote_ref" in refs/heads/develop|refs/heads/main) ;; *) continue ;; esac
   case "$local_sha" in 0000000000000000000000000000000000000000) continue ;; esac
+  # T-2312: a release gate that passed for this commit's tree (its log in local-data/gate-logs, TREE= line) tested
+  # exactly these files: no second gate for the push
+  if log=$(sh "$root/scripts/tree-gate-passed.sh" "$local_sha"); then
+    echo "pre-push: $(git rev-parse --short "$local_sha") -> $remote_ref: the release gate passed for this tree ($log)"
+    echo "$local_sha" >> "$gitdir/release-gate-passed"; continue
+  fi
   if [ "$full" = 1 ]; then
     grep -qx "$local_sha" "$gitdir/release-gate-passed" 2>/dev/null && continue
     # T-2123: the release gate is the change-impact gate (what this push changes on main; ~30-70 s)

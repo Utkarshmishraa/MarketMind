@@ -394,8 +394,8 @@ def test_windows_runner_packages_only_board_and_ux_review_documents():
     assert "^docs/designs/[^/]+\\.md$" in runner
     assert "design-system/tokens\\.json" in runner
     assert "'^docs/designs/screens" not in runner
-    assert "COPY docs/ /opt/mia/docs/" in dockerfile
-    assert "COPY --from=build --chown=node:node /opt/mia/docs /opt/mia/docs" in dockerfile
+    # T-2311: the web image takes no docs (the server image carries the board, the source stage the rest)
+    assert "COPY docs/" not in dockerfile and "/opt/mia/docs" not in dockerfile
 
 
 def test_client_cache_mount_is_the_running_apps_next_cache():
