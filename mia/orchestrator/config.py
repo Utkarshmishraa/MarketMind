@@ -80,6 +80,9 @@ class Settings:
     trade_tracker_url: str | None = None
     candle_history_minutes: int = 200
     candle_refresh_interval_seconds: int = 60
+    # T-2198: the longest /health/ready waits for the start-up warm of the Desk's reads (startup_warm.py) before it
+    # reports ready anyway (technical bound, no trading value; ORCHESTRATOR_STARTUP_WARM_SECONDS)
+    startup_warm_seconds: float = 20.0
     # Phase 5: AI explanation (local Ollama only — never call remote LLM APIs)
 
 
@@ -150,4 +153,5 @@ def load_settings() -> Settings:
         candle_refresh_interval_seconds=int(
             os.getenv("CANDLE_REFRESH_INTERVAL_SECONDS", "60")
         ),
+        startup_warm_seconds=_positive_float("ORCHESTRATOR_STARTUP_WARM_SECONDS", 20.0),
     )

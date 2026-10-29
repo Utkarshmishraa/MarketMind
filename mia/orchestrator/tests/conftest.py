@@ -34,6 +34,7 @@ def no_background_idea_scans(monkeypatch):
     monkeypatch.setenv("MARKET_CONTEXT_WARM_ENABLED", "false")   # T-968: no warm-up Insight reads in unit tests
     monkeypatch.setenv("CHAIN_SYMBOLS_READ_ENABLED", "false")    # T-1566: no background served-list read in unit tests
     monkeypatch.setenv("ORCHESTRATOR_ENGINE_BARS", "false")   # T-1176: no read of a live engine's bars in unit tests
+    monkeypatch.setenv("STARTUP_WARM_ENABLED", "false")   # T-2198: no start-up self-reads (test_t2198_startup_warm.py runs it)
 
 
 @pytest.fixture(autouse=True)

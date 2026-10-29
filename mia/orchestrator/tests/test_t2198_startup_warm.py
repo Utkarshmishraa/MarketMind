@@ -1,0 +1,167 @@
+"""T-2198 (live 29 Oct 2026 09:50, after the 09:14 / 09:32 / 09:49 decisions restarts: Observed signals 1.5 s,
+Premarket plan 1.6 s, Acks 1.2 s, Inbox 1.4 s, the Desk page 4.0 s, then decaying): the first page loads after a
+restart built every Desk list cold on the request path. Now the service builds the Desk's reads once at start-up
+(orchestrator/startup_warm.py), and /health/ready waits for that, bounded (Settings.startup_warm_seconds).
+
+Every idea and row is SIMULATED; no Kite, no network, no orders. No sleeps: a held warm read waits on an Event, the
+bound is checked on a fake clock, and the test waits for the warm pass itself (bounded)."""
+from __future__ import annotations
+
+import asyncio
+import re
+import threading
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from orchestrator import startup_warm
+from orchestrator.api import create_app
+from orchestrator.ideas import router as ideas_router
+from orchestrator.ideas.store import IdeaStore
+from orchestrator.inbox import Inbox
+from orchestrator.tests import test_t927_ideas_desk_list as t927
+from orchestrator.tests.test_runtime import make_settings
+from orchestrator.tests.test_t566_inbox_diet import seed
+
+DESK_MODEL = Path(__file__).resolve().parents[2] / "web" / "lib" / "desk-logic" / "desk-model.js"
+HISTORY = dict(startup_warm.WARM_READS)["history"]
+IDEAS = dict(startup_warm.WARM_READS)["ideas"]
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.t = 1000.0
+
+    def __call__(self) -> float:
+        return self.t
+
+
+# ---------------------------------------------------------------- the warm pass
+def test_t2198_ready_waits_for_every_warm_read_and_a_slow_one_never_past_the_bound():
+    async def main():
+        clock, release = FakeClock(), asyncio.Event()
+        warm = startup_warm.StartupWarm(20.0, (("fast", "/a"), ("slow", "/b"), ("broken", "/c")), monotonic=clock)
+
+        async def get(name, path):
+            if name == "slow":
+                await release.wait()
+            if name == "broken":
+                raise RuntimeError("SIMULATED source down")
+            return 200
+        assert warm.ready() is False                      # never ready before the warm started
+        task = warm.start(get)
+        for _ in range(5):
+            await asyncio.sleep(0)                        # scheduling only: the fast and broken reads answer
+        assert warm.results["fast"]["status"] == 200 and warm.results["broken"]["error"] == "RuntimeError"
+        assert warm.ready() is False and warm.snapshot()["state"] == "warming"
+        clock.t += 19.9
+        assert warm.ready() is False
+        clock.t += 0.1                                    # the bound: ready although the slow read still runs
+        assert warm.ready() is True and warm.snapshot()["state"] == "bound_passed"
+        release.set()
+        await task
+        assert warm.done() and warm.snapshot()["state"] == "warm" and warm.results["slow"]["status"] == 200
+    asyncio.run(main())
+
+
+def test_t2198_switched_off_is_ready_at_once():
+    warm = startup_warm.StartupWarm(20.0, on=False)
+    assert warm.ready() is True and warm.snapshot()["state"] == "off" and warm.start(None) is None
+
+
+def test_t2198_the_warm_reads_are_the_desks_own_reads():
+    """The warm asks for exactly what a Desk page load asks for (same query: same cache key)."""
+    text = DESK_MODEL.read_text(encoding="utf-8")
+    desk = set(re.findall(r"url: `\$\{API_BASE\}(/[^`]+)`", text))
+    assert desk, "the Desk's SOURCES list was not found"
+    for name, path in startup_warm.WARM_READS:
+        assert path.removeprefix("/api/orchestrator") in desk, f"{name}: {path} is not a Desk read"
+
+
+# ---------------------------------------------------------------- the service
+@pytest.fixture
+def warm_on(monkeypatch):
+    monkeypatch.setenv("STARTUP_WARM_ENABLED", "true")
+    monkeypatch.setenv("CONTRACT_FACTS_WORKER_ENABLED", "false")
+
+
+def _app(db: Path):
+    # the market-data service is a closed local port (insight=False): every market read fails at once, no network
+    return create_app(replace(make_settings(db, insight=False), trade_tracker_url=None))
+
+
+def _wait_warm(c: TestClient) -> None:
+    warm = c.app.state.startup_warm
+
+    async def finished():
+        await asyncio.wait_for(asyncio.shield(warm.task), 60)
+    c.portal.call(finished)
+
+
+def test_t2198_after_the_start_up_warm_the_first_desk_inbox_and_ideas_reads_build_nothing(warm_on, tmp_path,
+                                                                                          monkeypatch):
+    """Old code: the first Inbox / Ideas read after a start read the store and built the list on the request path."""
+    db = tmp_path / "orchestrator.sqlite3"
+    t927.seed(db)
+    store = IdeaStore(db, "LIVE")
+    store.initialize()
+    seed(store, lapsed=4, pending=0, rejected=2)
+    with TestClient(_app(db)) as c:
+        _wait_warm(c)
+        ready = c.get("/health/ready").json()
+        assert ready["checks"]["warm"] is True and ready["startup_warm"]["state"] == "warm"
+        assert ready["startup_warm"]["reads"]["history"]["status"] == 200
+        assert ready["startup_warm"]["reads"]["ideas"]["status"] == 200
+        calls = []
+        for cls, name in ((Inbox, "items"), (IdeaStore, "ideas")):
+            real = getattr(cls, name)
+            monkeypatch.setattr(cls, name, lambda self, *a, _r=real, _n=name, **k: (calls.append(_n), _r(self, *a, **k))[1])
+        history, ideas = c.get(HISTORY), c.get(IDEAS)
+        assert history.status_code == 200 and ideas.status_code == 200
+        assert len(history.json()["items"]) == 6 and ideas.json()["items"]
+        assert calls == []                                # both answered from the warm build
+        assert "rows;dur=" in history.headers.get("server-timing", "")   # the build's own steps, as it ran
+        # past the window the warm body is not used: the read builds as before
+        monkeypatch.setattr(ideas_router, "warm_clock", lambda: float("inf"))
+        assert c.get(HISTORY).status_code == 200 and calls == ["items"]
+
+
+def test_t2198_a_hung_warm_read_holds_readiness_only_until_the_bound(warm_on, tmp_path, monkeypatch):
+    held = threading.Event()
+
+    def hung_getter(app):
+        async def get(name, path):
+            if name == "monitor":
+                await asyncio.to_thread(held.wait, 60)    # a source that does not answer
+            return 200
+        return get
+    monkeypatch.setattr(startup_warm, "asgi_getter", hung_getter)
+    clock = FakeClock()
+    app = _app(tmp_path / "o.sqlite3")
+    app.state.startup_warm.monotonic = clock
+    try:
+        with TestClient(app) as c:
+            first = c.get("/health/ready")
+            assert first.status_code == 503 and first.json()["failed_checks"] == ["warm"]
+            assert first.json()["startup_warm"]["state"] == "warming"
+            clock.t += app.state.startup_warm.bound_s     # the bound passed (Settings.startup_warm_seconds)
+            later = c.get("/health/ready")
+            assert later.status_code == 200, later.json()
+            assert later.json()["startup_warm"]["state"] == "bound_passed"
+            assert later.json()["startup_warm"]["reads"]["monitor"] is None
+            held.set()                                    # before the stop: the held worker thread ends at once
+    finally:
+        held.set()
+
+
+def test_t2198_the_bound_is_a_setting(monkeypatch, tmp_path):
+    from orchestrator.config import load_settings
+    monkeypatch.setenv("SERVER_KITE_ENV_FILE", str(tmp_path / "absent.env"))   # no credentials file is read
+    for name in ("ZERODHA_API_KEY", "ZERODHA_ACCESS_TOKEN", "KITE_API_KEY", "KITE_ACCESS_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("ORCHESTRATOR_STARTUP_WARM_SECONDS", "7.5")
+    assert load_settings().startup_warm_seconds == 7.5
+    monkeypatch.delenv("ORCHESTRATOR_STARTUP_WARM_SECONDS")
+    assert load_settings().startup_warm_seconds == 20.0
