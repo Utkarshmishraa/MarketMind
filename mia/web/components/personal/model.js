@@ -6,14 +6,15 @@ import {ageLabel, istClock, istDate, istDateKey, istStamp, timestampAge} from '@
 // arithmetic on those numbers, each labelled with its basis. A missing input is UNAVAILABLE or UNKNOWN, never 0.
 // Decision support only: nothing here places, modifies or cancels an order.
 import {
-  DASH, aggregatePnlContract, displayNameOf, fmtInt, fmtPrice, fmtRMultiple, fmtRupees, isNum, kiteSymbol,
+  DASH, IN, aggregatePnlContract, displayNameOf, fmtInt, fmtPrice, fmtRMultiple, fmtRupees, isNum, kiteSymbol,
 } from '@/lib/personal-trades';
 import {positionPriceStatus} from './live-prices';
 import {plainText} from './plain-basis';
 import {marketSession} from '@/lib/trading-window';
 import {misOfDay, specialSession} from '@/components/dashboard/schedule';
 import carryWordsModule from '@/lib/carry-words.js';
-import stopForce from '@/lib/stop-in-force.js';   // T-2050: the one stop of an open leg
+import stopForce from '@/lib/stop-in-force.js';
+import {formatNumber} from '@/lib/ui-core/intl-cache.js';   // T-2050: the one stop of an open leg
 
 const {carryWords} = carryWordsModule;
 
@@ -24,7 +25,6 @@ const openPnlSnapshot = positions => {
   const values = open.map(openPnlOf);
   return {value: values.every(v => v !== null) ? values.reduce((sum, v) => sum + v, 0) : null, count: open.length};
 };
-const IN = (v, digits = 2) => Number(v).toLocaleString('en-IN', {minimumFractionDigits: digits, maximumFractionDigits: digits});
 // T-1506: the words a trader reads for a missing figure (inside a sentence; a line or a value starts with a capital).
 // Status codes the page compares (a rule check's 'UNAVAILABLE', an exit source's 'UNKNOWN') stay codes and are never shown.
 export const UNAVAILABLE = 'not available';
@@ -781,7 +781,7 @@ export function kiteReconcile(kiteBody, positionsBody, read = {}) {
   const diff = miaTotal - kiteTotal;
   const tolerance = 1 + rows.length * 0.5;   // rupee rounding only: both sides now use the same prices
   const ok = Math.abs(diff) <= tolerance;
-  const r0 = v => Math.round(v).toLocaleString('en-IN');
+  const r0 = v => formatNumber(Math.round(v), 'en-IN');
   return {state: ok ? 'match' : 'mismatch', bySymbol, kiteTotal, miaTotal, diff,
     text: `Reconcile: Kite ₹${r0(kiteTotal)} · MIA ₹${r0(miaTotal)} · ${ok ? 'match' : `MISMATCH (Δ ₹${r0(Math.abs(diff))})`}`,
     // the pill's words (live 23 Oct: "Reconcile: Kite ₹3,990 · N…" was cut in its 160 px slot): the verdict and the gap;

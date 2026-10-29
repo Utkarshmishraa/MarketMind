@@ -5,9 +5,10 @@
 // (PC only), which records a stop for R and the outcome and places no order.
 import Popover from '../ui/Popover';
 import {
-  DASH, LEVELS_LABEL, displayNameOf, eventLabel, fmtHold, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum,
+  DASH, IN, LEVELS_LABEL, displayNameOf, eventLabel, fmtHold, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum,
   kiteExpiryLabel, outcomeLabel, riskNowLine, sizingOf, sortedEvents, verdictOf,
 } from '@/lib/personal-trades';
+import {formatNumber} from '@/lib/ui-core/intl-cache.js';
 import CopyKiteSymbol from './CopyKiteSymbol';
 import PnlContractFigures from './PnlContractFigures';
 import {plainBasis} from './plain-basis';
@@ -26,7 +27,6 @@ import {istEventTime} from '@/lib/ist-format';
 import {ContractLink} from '@/components/chart/quick-view-context';
 import styles from './PersonalTrades.module.css';
 
-const IN = v => Number(v).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
 
 export function Tag({tier, children}) {
@@ -97,7 +97,7 @@ function ProfitSteps({p}) {
     <p className={styles.note}>Profit steps per lot: premium needed (exact, after charges from your average) · {under} level ({ps.underlying_label || 'approx.'})</p>
     <ul className={styles.facts}>{ps.steps.map(s => <li key={s.label} data-testid={`profit-step-${s.kind === 'TARGET' ? s.label : s.rupees_per_lot}`}>
       {s.label}: premium ₹{fmtPrice(s.premium)}{isNum(s.net_per_lot) ? ` · nets ${fmtRupees(s.net_per_lot)} per lot` : ''}
-      {isNum(s.underlying_approx) ? ` · ${under} ≈ ${Number(s.underlying_approx).toLocaleString('en-IN', {maximumFractionDigits: 1})}` : ''}
+      {isNum(s.underlying_approx) ? ` · ${under} ≈ ${formatNumber(s.underlying_approx, 'en-IN', {maximumFractionDigits: 1})}` : ''}
     </li>)}</ul>
     {ps.unavailable?.underlying ? <p className={styles.dim}>{under} levels: {UNAVAILABLE} ({ps.unavailable.underlying})</p> : null}
   </div>;
@@ -305,7 +305,7 @@ function KeyFigures({p, ctx, open}) {
 
 // whole rupees in the ladder, signed, the ₹ said once in the header (the paise are in the drawer's figures), so every
 // level is one short line in the narrow card (T-1472)
-const wholeRupees = v => (isNum(v) ? `${Number(v) > 0 ? '+' : Number(v) < 0 ? '−' : ''}${Math.round(Math.abs(Number(v))).toLocaleString('en-IN')}` : '');
+const wholeRupees = v => (isNum(v) ? `${Number(v) > 0 ? '+' : Number(v) < 0 ? '−' : ''}${formatNumber(Math.round(Math.abs(Number(v))), 'en-IN')}` : '');
 
 function Ladder({p, open}) {
   const ladder = priceLadder(p, {open});

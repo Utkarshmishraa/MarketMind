@@ -1,9 +1,12 @@
 // A-12 (T-343): the ONE time format of the client: 24-hour IST ("15:25", "5 Oct, 15:25"), never 12-hour am/pm and never
 // the browser's locale or time zone. Every component imports from here instead of calling toLocale*String itself.
+import {dateFormat, formatDate} from './ui-core/intl-cache.js';
+
 const TZ = 'Asia/Kolkata';
 const toDate = value => (value instanceof Date ? value : new Date(value));
 const valid = date => Number.isFinite(date.getTime());
-const fmt = (date, options) => date.toLocaleString('en-GB', {timeZone: TZ, hourCycle: 'h23', ...options});
+// T-1928: kept formatters (lib/ui-core/intl-cache.js; same text as toLocaleString, without a new formatter per call)
+const fmt = (date, options) => formatDate(date, 'en-GB', {timeZone: TZ, hourCycle: 'h23', ...options});
 
 // "15:25" (or "15:25:35")
 export function istClock(value, seconds = false) {
@@ -24,7 +27,7 @@ export function istDateKey(value) {
   if (value === null || value === undefined || value === '') return null;
   const date = toDate(value);
   if (!valid(date)) return null;
-  const parts = new Intl.DateTimeFormat('en-CA', {timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit'}).formatToParts(date);
+  const parts = dateFormat('en-CA', {timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit'}).formatToParts(date);
   const part = type => parts.find(item => item.type === type)?.value;
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
