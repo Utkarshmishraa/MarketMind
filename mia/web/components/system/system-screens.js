@@ -67,18 +67,25 @@ export function overallParts(board) {
     const causes = list(rec(board?.header).causes).filter(c => String(c?.status || '').toUpperCase() === 'FAULT');
     const faulting = cards.filter(c => c?.id !== 'ai' && String(c?.health || '').toUpperCase() === 'FAULT').map(c => c.label || c.id);
     const names = [...new Set([...causes.map(c => c.label || c.id), ...faulting])];
-    if (names.length) return {names, word: 'fault', heading: 'Fault', reasons: causes.filter(c => c.reason).map(c => `${c.label || c.id}: ${c.reason}`)};
+    if (names.length) return {names, word: 'fault', heading: 'Fault', reasons: causes.filter(c => c.reason).map(c => `${c.label || c.id}: ${c.reason}`), none: 'no part named'};
   }
+  // T-2232: what the tile and the drawer say when nothing is named (one text for both)
+  const none = String(rec(board?.header).overall || '').toUpperCase() === 'OK' ? 'all parts OK' : 'no part named';
   const slow = list(rec(board?.header).degrading).map(id => labels[id] || String(id));
-  if (slow.length) return {names: slow, word: 'slow', heading: 'Slow', reasons: []};
+  if (slow.length) return {names: slow, word: 'slow', heading: 'Slow', reasons: [], none};
   const failing = cards.filter(c => c?.id !== 'ai' && ['WARN', 'FAULT'].includes(String(c?.health || '').toUpperCase()));
-  return {names: failing.map(c => c.label || c.id), word: 'to check', heading: 'To check', reasons: []};
+  if (failing.length) return {names: failing.map(c => c.label || c.id), word: 'to check', heading: 'To check', reasons: [], none};
+  // T-2232 (live 29 Oct: tile "Slow · no part named", drawer "No part is slow"): a board that is not OK while every card
+  // is OK names the server's own causes (header.causes: server errors, slow pages and APIs) with their reasons
+  const causes = list(rec(board?.header).causes).filter(c => ['WARN', 'FAULT'].includes(String(c?.status || '').toUpperCase()));
+  return {names: [...new Set(causes.map(c => c.label || c.id))], word: 'to check', heading: 'To check',
+    reasons: causes.filter(c => c.reason).map(c => `${c.label || c.id}: ${c.reason}`), none};
 }
 
 /** The Overall tile's change line: the part's name ("Market data"; more: "Market data +2"), fitting its 12 characters. */
 export function overallChange(board) {
-  const {names} = overallParts(board);
-  if (!names.length) return rec(board?.header).overall === 'OK' ? 'all parts OK' : 'no part named';
+  const {names, none} = overallParts(board);
+  if (!names.length) return none;
   return `${names[0]}${names.length > 1 ? ` +${names.length - 1}` : ''}`;
 }
 
