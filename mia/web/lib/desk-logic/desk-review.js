@@ -16,151 +16,9 @@
   const HOMES = Object.freeze({
     today: 'KEEP', quiet: 'KEEP', alerts: 'KEEP',
   });
-  // ── Closed-trade review from the Tracker's closed-leg record (8 Oct 2026: the card said UNAVAILABLE for fields the
-  // record carries). Pure: rec = one item of GET /personal/closed (Tracker personal positions, fills basis); opts =
-  // {candles: 1-minute candles [{time, open, high, low, close}] | null, candlesReason, seen: the /monitor row this page
-  // saw while open, now}. A field that is really missing says UNAVAILABLE with the specific reason. Formulas from
-  // docs/designs/T-400-risk-and-sizing.md 5.5. T-1525: the KEPT / BROKEN rule checks are the record's own `review` (the
-  // Tracker's closed_rule_review), rendered by F.reviewLines; this card judges no rule.
-  const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
   const isNum = v => typeof v === 'number' && Number.isFinite(v);
   const r2 = v => Math.round((v + Math.sign(v) * 1e-9) * 100) / 100;   // 262.725 -> 262.73 (binary-safe half up)
   const fix = (v, d = 2) => r2(v).toLocaleString('en-IN', {minimumFractionDigits: d, maximumFractionDigits: d});
-  const px = v => (isNum(v) ? fix(v) : '—');
-  const rupees = v => (isNum(v) ? `₹${fix(Math.abs(v))}` : '—');
-  const sRupees = v => (isNum(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}₹${fix(Math.abs(v))}` : '—');
-  const sNum = (v, d = 2) => (isNum(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${fix(Math.abs(v), d)}` : '—');
-  const tsOf = v => { const t = Date.parse(v || ''); return Number.isNaN(t) ? null : t; };
-  const istHm = ms => (isNum(ms) ? F.hhmm(ms) : '—');
-  const istDayHm = ms => (isNum(ms) ? F.stampAt(ms) : '—');
-  const hm = iso => istHm(tsOf(iso));
-  // "NIFTY 13 OCT 22550 PE (weekly)": NSE / Kite naming. Weekly vs monthly from the Kite tradingsymbol (weekly
-  // NIFTY26O13..., monthly NIFTY26OCT...); Kite web's "13th w" shorthand also means weekly.
-  function contractName(c) {
-    const r = c || {}, sym = String(r.tradingsymbol || '');
-    const und = r.underlying || (/^([A-Z&-]+?)\d/.exec(sym) || [])[1] || null;
-    const rest = und && sym.startsWith(und) ? sym.slice(und.length) : '';
-    const cycle = /^\d{2}[1-9OND]\d{2}\d/.test(rest) ? 'weekly' : new RegExp(`^\\d{2}(${MONTHS.join('|')})`).test(rest) ? 'monthly'
-      : /\d+(st|nd|rd|th) w\b/.test(String(r.display_name || r.name || '')) ? 'weekly' : null;
-    const exp = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(r.expiry || ''));
-    const type = String(r.option_type || '').toUpperCase();
-    if (und && exp && isNum(r.strike) && (type === 'CE' || type === 'PE')) {
-      const strike = Number.isInteger(r.strike) ? String(r.strike) : String(r.strike);
-      return `${und} ${Number(exp[3])} ${MONTHS[Number(exp[2]) - 1]} ${strike} ${type}${cycle ? ` (${cycle})` : ''}`;
-    }
-    const kite = /^(\S+) (\d+)(?:st|nd|rd|th) w ([A-Z]{3}) (.+)$/.exec(String(r.display_name || r.name || ''));
-    if (kite) return `${kite[1]} ${kite[2]} ${kite[3]} ${kite[4]} (weekly)`;
-    return r.display_name || r.name || sym || '—';
-  }
-  const EXIT_EVENTS = /^(STOP_HIT|TRAILING_STOP_HIT|TARGET_(\d+)_HIT|TARGET_HIT|TIME_EXIT|EXPIRY_EXIT|PLAN_EXIT)$/;
-  function closedTrackerReview(rec, opts) {
-    const c = rec || {}, o = opts || {}, lv = c.levels || {};
-    const U = why => `UNAVAILABLE: ${why}`;
-    const sign = String(c.side || 'BUY').toUpperCase() === 'SELL' ? -1 : 1;
-    const qty = isNum(c.quantity) ? Math.abs(c.quantity) : null;
-    const lot = isNum(c.lot_size) && c.lot_size > 0 ? c.lot_size : null;
-    const avg = isNum(c.avg_price) ? c.avg_price : null, exit = isNum(c.exit_price) ? c.exit_price : null;
-    const first = isNum(c.anchor_entry) ? c.anchor_entry : null;
-    // T-1813: the stop R is measured from, its entry and the R itself are the Tracker's (personal_trades.closed_r, passed
-    // through by /personal/closed); this card keeps no stop rule of its own
-    const stop0 = isNum(c.r_stop) ? c.r_stop : null;
-    const events = Array.isArray(c.events) ? c.events : [];
-    const adds = events.filter(e => e.type === 'POSITION_ADDED');
-    const openedMs = tsOf(c.opened_at), closedMs = tsOf(c.closed_at);
-    // T-647 (T-620, D-04): gross, charges and net of the leg are READ from the Tracker's per-leg P&L contract
-    // (TRACKER_PNL_CONTRACT_V1: trade_tracker/fills_basis.py pnl_contract, passed through by /personal/closed). The card
-    // never derives one figure from another (the old gross − closed-trade net arithmetic gave a carried leg a second
-    // charges figure). A figure the contract leaves null, or a record without the contract, stays UNAVAILABLE with its reason.
-    const hasContract = !!c.pnl_contract;
-    const pnlWhy = f => {
-      const r = c[`${f}_reason`];
-      if (typeof r === 'string' && r.trim()) return r.trim();
-      return hasContract ? `the P&L contract gives no ${f.replace(/_/g, ' ')} and no reason` : 'the Tracker record carries no P&L contract (T-620); figure unknown';
-    };
-    const fig = f => (hasContract && isNum(c[f]) ? c[f] : null);
-    const gross = fig('gross_since_entry'), charges = fig('charges_since_entry'), net = fig('net_since_entry');
-    const lines = [];
-    const kv = (k, v, tone) => lines.push({k, v, tone: tone || ''});
-    const name = contractName(c);
-    const lotsText = isNum(qty) && lot ? (Number.isInteger(qty / lot) ? ` = ${qty / lot} lot${qty / lot === 1 ? '' : 's'} of ${lot}` : ` (lot ${lot}; not a whole number of lots)`) : '';
-    kv('Contract', `${name} · ${c.side || '—'} ${isNum(qty) ? qty : '—'} qty${lotsText} · tradingsymbol ${c.tradingsymbol || '—'}`);
-    // what happened: gross, charges, net
-    const contractTag = `Tracker P&L contract (${hasContract ? c.pnl_contract : 'missing'}), since entry`;
-    const chargesText = isNum(charges) ? `${rupees(charges)} charges` : `charges ${U(pnlWhy('charges_since_entry'))}`;
-    kv('Result', `${isNum(gross) ? sRupees(gross) : U(pnlWhy('gross_since_entry'))} gross (your fills, FIFO)`
-      + (isNum(net) ? ` − ${chargesText} = ${sRupees(net)} net · ${contractTag}`
-        : `${isNum(charges) ? ` − ${chargesText}` : ''} · net ${U(pnlWhy('net_since_entry'))} · ${contractTag}`),
-    isNum(net) ? (net >= 0 ? 'up' : 'down') : isNum(gross) ? (gross >= 0 ? 'up' : 'down') : '');
-    if (hasContract) {
-      kv('P&L basis', `gross: ${c.gross_since_entry_basis || '—'} · charges: ${c.charges_source || '—'}${c.charges_since_entry_basis ? ` (${c.charges_since_entry_basis})` : ''} · net: ${c.net_since_entry_basis || '—'}`);
-    }
-    // trade R (T-400 5.5; T-1813: read from the Tracker, never recomputed here)
-    const base = isNum(c.r_anchor) ? c.r_anchor : null;
-    const riskPts = isNum(c.risk_per_unit) && c.risk_per_unit > 0 ? c.risk_per_unit : null;
-    const tradeR = isNum(c.r_multiple) ? c.r_multiple : null, rNet = isNum(c.r_net) ? c.r_net : null;
-    const stopFrom = c.r_stop_source === 'USER_AT_ENTRY' ? 'your stop as first recorded' : 'the MIA rule stop at entry';
-    if (!isNum(stop0)) kv('Trade R', `trade R ${U('the Tracker record carries no stop at entry and you set none')}`);
-    else if (!isNum(tradeR)) kv('Trade R', `trade R ${U('the Tracker gives no trade R for this leg')}`);
-    else {
-      kv('Trade R', `R-multiple ${sNum(tradeR)} gross${isNum(rNet) ? ` · ${sNum(rNet)} net` : ' · net UNAVAILABLE (charges unknown)'}. From the Tracker: risk per unit = ${px(riskPts)} (entry ${px(base)}, ${stopFrom} ${px(stop0)})${c.r_basis ? `; ${c.r_basis}` : ''}.`,
-        tradeR >= 0 ? 'up' : 'down');   // T-887: no "budget unit" line (no personal 1R, T-882)
-    }
-    // entries (fills basis): first entry and each add, with the R-multiple at the add
-    if (openedMs) {
-      const parts = [`first entry ${px(first ?? avg)} at ${istHm(openedMs)}${c.opened_at_basis === 'FIRST_FILL' ? ' (first fill)' : c.opened_at_basis ? ` (${String(c.opened_at_basis).toLowerCase().replace(/_/g, ' ')})` : ''}`];
-      adds.forEach(e => parts.push(`add ${px(e.price)} at ${hm(e.at)}${isNum(e.price) && riskPts > 0 ? ` (R-multiple ${sNum((e.price - base) * sign / riskPts)} at the add)` : ''}`));
-      const down = adds.filter(e => isNum(e.price) && isNum(first) && (e.price - first) * sign < 0).length;
-      kv('Entries', `${parts.join(' · ')} · average ${px(avg)}${down ? ` · ${down} of ${adds.length} add${adds.length === 1 ? '' : 's'} below the first entry (averaging down)` : ''}`);
-    }
-    // exit, and the plan event it followed
-    const exitEv = events.filter(e => EXIT_EVENTS.test(String(e.type || '')) && closedMs && tsOf(e.at) <= closedMs + 60000).sort((a, b) => tsOf(b.at) - tsOf(a.at));
-    const evText = e => { const m = /^TARGET_(\d+)_HIT$/.exec(e.type); const t = m ? (lv.targets || [])[Number(m[1]) - 1] : null;
-      return `${m ? `target ${m[1]}${isNum(t) ? ` (${px(t)})` : ''} hit` : String(e.type).toLowerCase().replace(/_/g, ' ')} at ${hm(e.at)}${isNum(e.price) ? ` (traded ${px(e.price)})` : ''}`; };
-    kv('Exit', `${px(exit)} at ${istHm(closedMs)}${c.exit_price_basis === 'FILLS_AVERAGE_EXIT' ? ' (average of your exit fills)' : ''}`
-      + (exitEv.length ? ` · after ${evText(exitEv[0])}${exitEv.slice(1).length ? `; earlier ${exitEv.slice(1).map(evText).join('; ')}` : ''}` : ' · no stop, target or time event recorded before the close'));
-    // excursions and after the exit, from 1-minute candles
-    const CANDLE_NOTE = 'from 1-minute candles (high/low), approximate';
-    const bars = Array.isArray(o.candles) ? o.candles.filter(b => b && isNum(b.time) && isNum(b.high) && isNum(b.low)) : null;
-    const minute = ms => Math.floor(ms / 60000) * 60;   // epoch s of the minute's open
-    let mae = null, mfe = null;
-    if (!bars) kv('MAE / MFE', U(o.candlesReason || '1-minute candles were not read'));
-    else if (!openedMs || !closedMs) kv('MAE / MFE', U('the Tracker record has no entry or exit time'));
-    else {
-      const inTrade = bars.filter(b => b.time >= minute(openedMs) && b.time <= minute(closedMs));
-      const span = bars.length ? `${istDayHm(bars[0].time * 1000)} to ${istDayHm(bars.at(-1).time * 1000)}` : 'none';
-      if (!inTrade.length || bars[0].time > minute(openedMs)) kv('MAE / MFE', U(`the 1-minute candles returned (${span}) do not cover the trade ${istHm(openedMs)}–${istHm(closedMs)}`));
-      else if (!isNum(avg)) kv('MAE / MFE', U('no average entry in the Tracker record'));
-      else {
-        const lo = inTrade.reduce((a, b) => (b.low < a.low ? b : a)), hi = inTrade.reduce((a, b) => (b.high > a.high ? b : a));
-        const worst = sign > 0 ? lo : hi, best = sign > 0 ? hi : lo;
-        const wp = sign > 0 ? worst.low : worst.high, bp = sign > 0 ? best.high : best.low;
-        mae = (wp - avg) * sign; mfe = (bp - avg) * sign;
-        const inR = v => (riskPts > 0 ? ` = ${sNum(v / riskPts)} R-multiple` : '');
-        kv('MAE / MFE', `worst ${px(wp)} at ${istHm(worst.time * 1000)} (${sNum(mae)} pts vs your average ${px(avg)}${inR(mae)}) · best ${px(bp)} at ${istHm(best.time * 1000)} (${sNum(mfe)} pts${inR(mfe)}) · ${CANDLE_NOTE}; the first and last minute include prices just before your entry and after your exit`);
-      }
-    }
-    if (!bars) kv('After your exit', U(o.candlesReason || '1-minute candles were not read'));
-    else if (!closedMs || !isNum(exit)) kv('After your exit', U('the Tracker record has no exit time or price'));
-    else {
-      const endMs = closedMs + 30 * 60000;
-      const after = bars.filter(b => b.time > minute(closedMs) && b.time < endMs / 1000);
-      if (!after.length) kv('After your exit', U(bars.length && bars.at(-1).time <= minute(closedMs) ? `no closed 1-minute candle after ${istHm(closedMs)} yet` : `the 1-minute candles returned do not cover ${istHm(closedMs)}–${istHm(endMs)}`));
-      else {
-        const hi = after.reduce((a, b) => (b.high > a.high ? b : a)), lo = after.reduce((a, b) => (b.low < a.low ? b : a)), last = after.at(-1);
-        const mins = Math.round((last.time + 60 - minute(closedMs) - 60) / 60);
-        const best = sign > 0 ? hi.high : lo.low, move = (best - exit) * sign;
-        kv('After your exit', `next ${mins} min (${istHm((minute(closedMs) + 60) * 1000)}–${istHm((last.time + 60) * 1000)}): high ${px(hi.high)} at ${istHm(hi.time * 1000)}, low ${px(lo.low)} at ${istHm(lo.time * 1000)}, last close ${px(last.close)} · `
-          + `best price vs your exit ${px(exit)}: ${sNum(move)} pts${isNum(qty) ? ` (${sRupees(move * qty)} at ${qty} qty)` : ''} · ${CANDLE_NOTE}${mins < 30 ? `; only ${mins} of 30 min so far` : ''}`);
-      }
-    }
-    // the rules: T-1525, the Tracker's own review of this leg (review.checks), rendered once by F.reviewLines
-    kv('Alert vs your entry', o.seen?.idea ? 'linked MIA idea: see the case file on the desk' : 'no MIA alert: personal trade');
-    const rv = F.reviewLines(c.review);
-    rv.lines.forEach(l => kv(l.k, l.v, l.tone));
-    const {broken, unchecked, toLearn, badge} = rv;
-    return {name, tradingsymbol: c.tradingsymbol || null, lines, broken, unchecked, toLearn, badge, tradeR, rNet, gross, net, charges, mae, mfe, stop0: isNum(stop0) ? stop0 : null,
-      note: 'From your own fills, the Tracker record and your rules; not advice.'};
-  }
   // T-558 (review 9 Oct F5): the row's R / ₹ are the ACTUAL result at the idea's own exit; "if booked at T1" is a separate,
   // labelled COUNTERFACTUAL line, never mixed into what happened. Pure (tested in tests/test_t558_outcomes_honest.js).
   const fin = v => typeof v === 'number' && Number.isFinite(v);
@@ -500,5 +358,5 @@
 
   const VIEWS = {summaryView, outcomesView, outcomesFail, quietView, quietFail, flawsView, candidatesView, CANDIDATE_TEXT, alertsView, alertsCsvHref,
     watchingView, testDayView, testDaySteps, testDayLatest, testDayNoRun, testDayBanner, TEST_DAY_TEXT, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary};
-  module.exports = {SECTIONS, HOMES, momentHref, spanText, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, ...VIEWS};
+  module.exports = {SECTIONS, HOMES, momentHref, spanText, outcomeExitLines, counterfactualSummary, ...VIEWS};
 })();

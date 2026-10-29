@@ -7,7 +7,6 @@ const path = require('node:path');
 const {test} = require('node:test');
 const dash = path.join(__dirname, '../web/lib/desk-logic');
 const M = require(path.join(dash, 'desk-model.js'));
-const R = require(path.join(dash, 'desk-review.js'));
 const T = require(path.join(dash, 'desk-tour.js'));
 
 const NOW = Date.parse('2026-10-13T06:00:00Z');   // Tue 13 Oct 2026 11:30 IST (SIMULATED clock)
@@ -146,10 +145,6 @@ test("after the close: the Tracker's rule review is rendered as sent; a leg with
   assert.equal(v('Rules broken'), 'Exit at or before the stop');
   assert.equal(rv.toLearn, TRACKER_REVIEW.learn);
   assert.equal(M.caseSteps(row, s, {now: NOW})[6].title, 'Outcome and what to learn');
-  // the Review card (desk-review.js closedTrackerReview) shows the same check lines for the same record
-  const card = R.closedTrackerReview({...closed, id: 'p1', review: TRACKER_REVIEW}, {});
-  const ruleLines = lines => lines.filter(l => TRACKER_REVIEW.checks.some(c => c.label === l.k) || ['Rules broken', 'To learn'].includes(l.k));
-  assert.deepEqual(ruleLines(card.lines), ruleLines(rv.lines));
   // an older Tracker without a review: nothing is judged on the page
   const bare = M.buildDesk(src({monitor: monitor({active: [], closed_today: {items: [{...closed, review: undefined}]}})}), {now: NOW});
   const rv2 = M.closedReview(bare.closedRows[0], {}, {now: NOW});

@@ -1,13 +1,11 @@
 // 9 Oct 2026 clarity pass (user: "numbers floating everywhere; an inexperienced trader should understand by looking"):
 // the desk's plain layer (desk-format.js plainClosed / plainPosition / plainIdea / plainIdeaRisk). One sentence, labelled
 // key figures and a price ladder from figures the case file already shows; UNKNOWN stays UNKNOWN; no advice words.
-// Fixtures: the Tracker record of the live 8 Oct NIFTY 13 OCT 22550 PE leg (as in test_desk_review_closed_tracker.js)
-// and SIMULATED positions / ideas.
+// Fixtures: the Tracker record of the live 8 Oct NIFTY 13 OCT 22550 PE leg and SIMULATED positions / ideas.
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
 const F = require(path.join(__dirname, '../web/lib/desk-logic/desk-format.js'));
-const R = require(path.join(__dirname, '../web/lib/desk-logic/desk-review.js'));
 
 const REC = {
   id: '6403088057399cfd', tradingsymbol: 'NIFTY26O1322550PE', exchange: 'NFO', name: 'NIFTY 13th w OCT 22550 PE', display_name: 'NIFTY 13th w OCT 22550 PE',
@@ -23,8 +21,8 @@ const REC = {
 const ADVICE = /\b(approve|you should|recommend|place (an|the) order|size up)\b/i;
 
 test('closed trade: the user\'s example sentence, net after charges and trade R; key figures in a fixed order', () => {
-  const rv = R.closedTrackerReview(REC, {});
-  assert.equal(rv.stop0, 139);
+  // the leg's Tracker figures (T-1935: the Review card that used to pass them on is deleted; nothing drew it)
+  const rv = {name: 'NIFTY 13 OCT 22550 PE (weekly)', net: REC.net_since_entry, charges: REC.charges_since_entry, tradeR: REC.r_multiple, rNet: REC.r_net, stop0: REC.r_stop};
   const p = F.plainClosed({name: rv.name, side: REC.side, qty: REC.quantity, lot: REC.lot_size, entry: REC.avg_price, exit: REC.exit_price, gross: REC.realised,
     net: rv.net, charges: rv.charges, tradeR: rv.tradeR, rNet: rv.rNet, stop0: rv.stop0, targets: REC.levels.targets, openedAt: REC.opened_at, closedAt: REC.closed_at});
   assert.equal(p.sentence, `You bought 4 lots (260 qty) of NIFTY 13 OCT 22550 PE (weekly) at ₹189.90 and sold at ₹262.73 — profit ₹18,639.48 after charges (+${rv.rNet.toFixed(2)} trade R).`);
