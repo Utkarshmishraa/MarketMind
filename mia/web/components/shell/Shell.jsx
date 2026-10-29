@@ -34,7 +34,7 @@ import {EmptySessionContext} from '../ui/EmptyState';
 import {useDismiss} from '../ui/Popover';
 import {tabTitle} from './model';
 import {setBaseTitle} from '@/components/alerts-global/tab-title';
-import {SHORTCUTS, TESTER_AI, documentTitleFor, isTypingTarget, pageFor, pageMenuItems, pageTabs, pagesFor, testerPageAllowed} from './nav';
+import {SHORTCUTS, TESTER_AI, documentTitleFor, isTypingTarget, pageFor, pageTabs, pagesFor, testerPageAllowed} from './nav';
 import {TOUR, readLearn, writeLearn} from './teaching';
 
 const DENSITY_KEY = 'mia.density';   // UI preference only (comfort | compact); nothing sensitive. The Desk reads the same key.
@@ -106,7 +106,6 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const riskQuery = useDataset('riskDay');
   const risk = {data: riskQuery.data ?? null, loading: riskQuery.isPending, error: riskQuery.error ? riskQuery.error.message : ''};
   const [now, setNow] = useState(null);
-  const [pageMenuOpen, setPageMenuOpen] = useState(false);
   const [help, setHelp] = useState(false);
   const [about, setAbout] = useState(false);   // "About this page" (the ? menu), on every page
   const [tour, setTour] = useState(false);
@@ -132,8 +131,6 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   // the this-PC-only tabs are drawn until the location says otherwise, so the header never grows after load on this PC
   const allTabs = pageTabs(pathname, search, local !== false && !tester);
   const tabs = tester ? allTabs.filter((t) => testerPageAllowed(t.href)) : hold(allTabs);
-  const owner = roleKnown && !tester;
-  const menuItems = pageMenuItems(local === true && owner).filter((item) => owner || testerPageAllowed(item.href));
 
   useEffect(() => setTrusted(isTrustedAppLocation(window.location)), []);
   useEffect(() => {
@@ -155,7 +152,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
     return () => { clearInterval(tick); window.removeEventListener(MIA_REFRESHED_EVENT, onRefreshed); };
   }, []);
   useEffect(() => { setBaseTitle(tabTitle(documentName)); }, [documentName]);   // T-1607: the one title writer (alerts-global/tab-title.js)
-  useEffect(() => { setPageMenuOpen(false); setHelp(false); setTour(false); railDo('route'); }, [pathname]);
+  useEffect(() => { setHelp(false); setTour(false); railDo('route'); }, [pathname]);
   // T-1661 dev perf capture: the page-timing beacon, loaded after the first paint (its own small chunk) only while the
   // switch is on (deploy/ops.conf PERF_CAPTURE_ENABLED -> /api/shell/machine perfCapture; retire: docs/SYSTEM_STATUS.md
   // "Retire the dev perf capture")
@@ -171,7 +168,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
 
   // Esc or a click outside closes the phone page menu / help / tour (T-1942: the shared useDismiss; Esc puts focus back
   // on the trigger). The trigger of each counts as inside, so its own click toggles.
-  const pagesBox = useRef(null), helpBox = useRef(null), aboutBox = useRef(null), tourBox = useRef(null), railBox = useRef(null);
+  const helpBox = useRef(null), aboutBox = useRef(null), tourBox = useRef(null), railBox = useRef(null);
   // T-2116: the alerts rail closes on a press outside it and on Esc. A drawer, dialog or popover opened from it (the
   // contract quick view) counts as inside; Esc is heard in the bubble phase, so the popover or drawer
   // that handles it first (useDismiss / Drawer stop it) closes alone and the rail stays open.
@@ -189,7 +186,6 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
     window.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('pointerdown', onDown, true); window.removeEventListener('keydown', onKey); };
   }, [rail.open]);
-  useDismiss(pageMenuOpen, () => setPageMenuOpen(false), [pagesBox, '[data-page-menu]'], '[data-page-menu]');
   useDismiss(help, () => setHelp(false), [helpBox], '[data-control="menu"]');
   useDismiss(about, () => setAbout(false), [aboutBox], '[data-control="menu"]');
   useDismiss(tour, () => setTour(false), [tourBox], '[data-control="menu"]');
@@ -214,7 +210,6 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   }, [router]);
 
   const toggleLearn = useCallback(() => setLearn((on) => { writeLearn(!on); return !on; }), []);
-  const close = () => setPageMenuOpen(false);
   const hideTitle = !KEEP_TITLE.has(pathname);
   // T-1475: the one Contract quick view of the app (opened from any page, the Alert box and the framed Desk)
   const quoteClosed = CLOSED_PHASES.has(sessionView(status, now).id);
@@ -242,7 +237,6 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
         <Strip pages={pages} tabs={tabs} now={now} refreshedAt={refreshedAt} statusAt={status.at} pollMs={status.pollMs} busy={status.busy}
           onRefresh={() => requestRefresh('shell')} learn={learn} onLearn={toggleLearn} density={density} onDensity={chooseDensity}
           onAbout={() => setAbout((open) => !open)} onHelp={() => setHelp((open) => !open)} onTour={() => setTour((open) => !open)} version={status?.machine?.build || 'not read yet'}
-          pageMenuOpen={pageMenuOpen} onPageMenu={() => setPageMenuOpen((open) => !open)}
           alerts={alerts} railOpen={rail.open} onAlerts={() => railDo('toggle')} />
         <div className={styles.mktSlot}>
           <MarketPanel status={status} now={now} risk={risk} learn={learn} />
@@ -280,17 +274,6 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
       <div id="shell-rail" ref={railBox} className={styles.rail} data-testid="shell-rail" data-open={rail.open ? 'true' : 'false'}>
         <GlobalAlerts pathname={pathname} readOnly={status.machine?.readOnly} onSummary={onAlertSummary} />
       </div>
-      {pageMenuOpen ? (
-        <div id="shell-pages" ref={pagesBox} className={styles.pageMenu} role="dialog" aria-modal="true" aria-label="Pages">
-          <div className={styles.sheetHead}>
-            <strong>Pages</strong>
-            <button type="button" className={styles.sheetClose} onClick={close}>Close</button>
-          </div>
-          <ul className={styles.moreItems}>
-            {menuItems.map((item) => <li key={item.href}><Link href={item.href} prefetch={false} className={item.sub ? `${styles.sheetLink} ${styles.sheetSub}` : styles.sheetLink} onClick={close}>{item.label}</Link></li>)}
-          </ul>
-        </div>
-      ) : null}
       {about ? (
         <div ref={aboutBox} className={styles.help} role="dialog" aria-label="About this page" data-testid="page-about">
           <PageAbout pathname={pathname} />

@@ -84,7 +84,7 @@ export function AlertsButton({alerts, open, onClick}) {
  * alerts: the Alert box's summary ({open, critical, state}); railOpen / onAlerts: the alerts rail.
  */
 export default function Strip({pages, tabs, control = null, now, refreshedAt, statusAt, pollMs, busy, onRefresh, learn, onLearn,
-  density, onDensity, onAbout = () => {}, onHelp, onTour, version, pageMenuOpen, onPageMenu, alerts = null, railOpen = false, onAlerts = () => {}}) {
+  density, onDensity, onAbout = () => {}, onHelp, onTour, version, alerts = null, railOpen = false, onAlerts = () => {}}) {
   const pagesNav = useRef(null);
   // the current page and the list (T-1953: held owner-only links appear in place once the role arrives)
   const pagesKey = pages.map((page) => (page.active ? `[${page.href}]` : page.href)).join(' ');
@@ -128,8 +128,6 @@ export default function Strip({pages, tabs, control = null, now, refreshedAt, st
         </button>
         <AlertsButton alerts={alerts} open={railOpen} onClick={onAlerts} />
         <HelpMenu learn={learn} onLearn={onLearn} density={density} onDensity={onDensity} onAbout={onAbout} onHelp={onHelp} onTour={onTour} version={version} />
-        <button type="button" className={`${styles.pageMenuButton} ui-plain`} data-page-menu aria-expanded={pageMenuOpen}
-          aria-controls="shell-pages" aria-label="Open page menu" onClick={onPageMenu}>Pages</button>
       </span>
     </header>
   );

@@ -11,7 +11,7 @@ describe('shell Strip server rendering', () => {
     renderToString(<Strip pages={[{href: '/dashboard', label: 'Dashboard', active: true}]} tabs={[]}
       now={Date.parse('2026-10-08T11:41:00+05:30')} refreshedAt={null} statusAt={null} pollMs={60_000}
       busy={false} onRefresh={() => {}} learn={false} onLearn={() => {}} density="comfort" onDensity={() => {}}
-      onHelp={() => {}} onTour={() => {}} version="test" pageMenuOpen={false} onPageMenu={() => {}} />);
+      onHelp={() => {}} onTour={() => {}} version="test" />);
     expect(error.mock.calls.flat().join(' ')).not.toContain('useLayoutEffect does nothing on the server');
   });
 });

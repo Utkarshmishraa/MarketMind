@@ -10,7 +10,7 @@ vi.mock('../components/CardGuide', () => ({ default: () => null, PageAbout: () =
 import Shell, {pageViewportBounds, pageDrawerWidths} from '../components/shell/Shell.jsx';
 import Strip, { clockView, istHeaderClock } from '../components/shell/Strip.jsx';
 import { indicesView, openRiskView, sessionView, statusView } from '../components/shell/market-panel.js';
-import { allLinks, documentTitleFor, isTypingTarget, PAGES, pageFor, pageMenuItems, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
+import { allLinks, documentTitleFor, isTypingTarget, PAGES, pageFor, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
 import { NO_ORDERS_CHIP, countdown, kiteView, phaseShort, shellPhase } from '../components/shell/model.js';
 import { INDICES_SESSION_MS, kiteBooleans, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
 import { OFF_MARKET_POLL_MS } from '../lib/poll-cadence.js';
@@ -176,10 +176,7 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
     expect(documentTitleFor('/ai/news')).toBe('News');
   });
 
-  it('phone menu lists the pages and their tabs once; shortcuts; ignored while typing', () => {
-    const menu = pageMenuItems(true).map(i => i.href);
-    expect(new Set(menu).size).toBe(menu.length);
-    expect(menu).toEqual(expect.arrayContaining(['/portfolio', '/paper-ledger', '/system?tab=ai', '/development', '/news?tab=knowledge']));
+  it('shortcuts; ignored while typing; the unreachable phone page menu is gone (T-1971)', () => {
     expect(SHORTCUTS).toEqual({h: '/dashboard', d: '/orchestrator', t: '/personal-trades', i: '/market-insight', c: '/chart', n: '/news',
       b: '/backtesting', s: '/system', a: '/system?tab=ai'});
     expect(isTypingTarget({ tagName: 'INPUT' })).toBe(true);
@@ -187,7 +184,7 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
     expect(isTypingTarget({ tagName: 'DIV', isContentEditable: true })).toBe(true);
     expect(isTypingTarget({ tagName: 'BODY' })).toBe(false);
     const html = renderShell({pathname: '/dashboard', local: true}, 'x');
-    expect(html).toContain('aria-label="Open page menu"');
+    expect(html).not.toContain('page menu');   // T-1971: every page is reached from the nav tabs, never a hidden menu
   });
 
   it('T-607: Kite and mode keep every warning word in their short forms', () => {

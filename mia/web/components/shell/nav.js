@@ -135,12 +135,6 @@ export function allLinks(local = true) {
     ...Object.values(PAGE_TABS).flat().filter((t) => !t.localOnly || local === true).map(({href, label}) => ({href, label}))];
 }
 
-/** The phone page menu: the eight pages, then each page's tabs under it. */
-export function pageMenuItems(local = true) {
-  return PAGES.flatMap((p) => [{href: p.href, label: p.label},
-    ...(PAGE_TABS[p.id] || []).filter((t) => t.href !== p.href && (!t.localOnly || local === true)).map((t) => ({href: t.href, label: `${p.label} · ${t.label}`, sub: true}))]);
-}
-
 /** `g` + key shortcuts: g h Dashboard, g d Desk, g t Trades, g i Options, g c Charts, g n News, g b Backtest, g s System, g a AI. */
 export const SHORTCUTS = Object.freeze(Object.fromEntries([...PAGES.map((p) => [p.key, p.href]), ['a', '/system?tab=ai']]));
 
