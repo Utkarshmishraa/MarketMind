@@ -1,12 +1,11 @@
 'use client';
 // T-1227 (owner 22 Oct: "reusable dumb components which get data and display"): every read and write of the Backtest page
-// on React Query, one key per endpoint. Polls run only while the server says a job is running (the knowledge
-// publish) and stop by themselves when it ends; nothing here uses a timer of its own. The fetchers stay in lib/
+// on React Query, one key per endpoint; nothing here uses a timer of its own (T-2149: the knowledge publish and its poll
+// are retired, AIAD owns knowledge). The fetchers stay in lib/
 // (their timeouts and error words are unchanged). Replay / research only: nothing here approves, sizes or orders a trade.
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {
-  backendFetch, getBacktestFamilies, getBacktestRuns, getKnowledgeSyncStatus, getTestDayRuns, runBacktest,
-  syncKnowledge,
+  backendFetch, getBacktestFamilies, getBacktestRuns, getTestDayRuns, runBacktest,
 } from '@/lib/api-client';
 
 type Json = any;   // mapped by components/backtesting/model.js
@@ -15,10 +14,8 @@ export const BACKTEST_KEYS = {
   families: ['orchestrator', '/api/orchestrator/backtest/families'],
   testDay: ['orchestrator', '/api/orchestrator/test-day/runs'],
   runs: (symbol: string, limit: number) => ['next', '/api/backtest/runs', symbol, limit],
-  knowledgeSync: ['next', '/api/knowledge/sync/status'],
 } as const;
 
-export const PUBLISH_POLL_MS = 2_000;     // the knowledge publish runs in the background; read until it finishes
 const ONCE = {retry: false, refetchOnWindowFocus: false} as const;
 
 /** T-1021: the nightly backtest's latest run per idea family and side. */
@@ -52,26 +49,3 @@ export async function getBacktestRun(id: string | number): Promise<Json> {
 }
 /** One saved run's full result, read when the user opens it. */
 export const useOpenBacktestRun = () => useMutation({mutationFn: (id: string | number) => getBacktestRun(id)});
-
-/** Publish MIA's data to AIAD now; the status is read every 2 s until the server says the publish has finished, so the
- *  counts shown are real ones, never "Unavailable". */
-export function useKnowledgeSync() {
-  const client = useQueryClient();
-  const start = useMutation({
-    mutationFn: () => syncKnowledge(),
-    onMutate: () => client.removeQueries({queryKey: BACKTEST_KEYS.knowledgeSync}),
-  });
-  const status = useQuery<Json>({
-    queryKey: BACKTEST_KEYS.knowledgeSync, queryFn: getKnowledgeSyncStatus, enabled: start.isSuccess, staleTime: 0, ...ONCE,
-    refetchInterval: query => (query.state.data && !query.state.data.running ? false : PUBLISH_POLL_MS), refetchIntervalInBackground: false,
-  });
-  const finished = status.data && !status.data.running ? status.data : null;
-  const error = start.error || status.error;
-  return {
-    publish: () => start.mutate(),
-    syncing: start.isPending || (start.isSuccess && !finished && !status.isError),
-    // what the page shows: the started publish (with its own words) until the status says it finished
-    response: finished || (start.isSuccess && !status.isError ? {...start.data, status: 'publishing'} : null),
-    error: error ? (error instanceof Error ? error.message : 'Publishing to AIAD failed') : '',
-  };
-}

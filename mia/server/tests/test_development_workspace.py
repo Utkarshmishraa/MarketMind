@@ -160,6 +160,22 @@ def test_t2142_the_servers_idle_news_scheduler_is_not_listed_when_aiad_writes_th
     assert jobs['aiad-news']['status'] == 'OK' and jobs['aiad-news']['href'] == '/news'
 
 
+def test_t2149_the_servers_knowledge_publish_job_and_routes_are_retired(monkeypatch):
+    """T-2149: 'Publish MIA data to AIAD knowledge' republished the read-only server news.db (AIAD writes the news and
+    owns knowledge: its news job, intake and the T-2143 knowledge_refresh). Jobs no longer lists it and the server has
+    no /knowledge/sync route."""
+    from src.controllers import knowledge_controller
+    from src.services import development_workspace, knowledge_client
+
+    monkeypatch.setattr(knowledge_client, 'aiad_jobs', lambda: [])
+    ids = [job['id'] for job in development_workspace.batch_snapshot()['jobs']]
+    assert 'knowledge-sync' not in ids
+    paths = {route.path for route in knowledge_controller.router.routes}
+    assert '/knowledge/sync' not in paths and '/knowledge/sync/status' not in paths
+    assert '/knowledge/search' in paths
+    assert not hasattr(knowledge_client, 'sync_knowledge')
+
+
 def test_rows_with_extra_pipes_or_missing_cells_are_not_dropped():
     """FT-11: pipes inside code spans, escaped pipes, a short row and a long row all stay on the board."""
     rows = parse_tracker(r'''# Open
