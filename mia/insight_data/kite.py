@@ -162,7 +162,9 @@ class KiteClient:
         self.instruments_list: dict[str, dict] = {}            # exchange -> {"day", "fallback_reason"}: served label
         self._master = None                 # DF-1 versioned instrument master (created on first complete list)
         self.master_error: str | None = None
-        self.instruments_fetched_at: str | None = None
+        # T-2236: exchange -> when the served list was fetched from Kite (ISO IST). One value per exchange: before, one
+        # field for all, so a BSE / BFO / NSE list loaded later (09:44 on 29 Oct) was reported as the NFO list's time
+        self.instruments_fetched_at: dict[str, str] = {}
         self.last_error: str | None = None
         self.last_ok_at: float | None = None
         self._rejected: tuple[str, float] | None = self._load_rejected()   # (token fingerprint, monotonic rejected)
@@ -489,7 +491,7 @@ class KiteClient:
             rows = list(csv.DictReader(io.StringIO(text)))
             if served_day == day:
                 await self._fold_into_master(exchange, date.fromisoformat(day), now, rows)
-            self.instruments_fetched_at = fetched_at.isoformat()
+            self.instruments_fetched_at[exchange] = fetched_at.isoformat()
             self._instruments[exchange] = (day, rows, served_day)
             self.instruments_list[exchange] = {"day": served_day, "fallback_reason": reason}
             return rows
