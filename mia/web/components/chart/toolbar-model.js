@@ -7,6 +7,7 @@ import {LEVEL_GROUPS, LEVEL_GROUPS_DEFAULT} from '@/lib/chart-history';
 import {readToggles, writeToggles} from '@/lib/ui-core/viewer-prefs.js';
 import {CHART_INDICATORS, CHART_INDICATORS_DEFAULT} from './catalogue';
 import {SHOW_DEFAULT, SHOW_GROUPS} from './display';
+import {OI_DEFAULT, OI_TOGGLES, oiReason} from './oi-levels';
 
 export const TOGGLE_SCOPE = 'chart';
 
@@ -32,17 +33,19 @@ export const TOOLBAR_GROUPS = Object.freeze([
   {id: 'levels', label: 'Levels', items: LEVEL_GROUPS.filter(g => g.id !== 'idea').map(g => group(g.id))},
   {id: 'panes', label: 'Panes', items: ['rsi14', 'atr14', 'adx14'].map(ind)},
   {id: 'display', label: 'Display', items: [showGroup('labels'), showGroup('sessions')]},
+  // T-2320: the option chain's OI levels, max pain and PCR (oi-levels.js); context, off until the viewer turns one on
+  {id: 'oi', label: 'Option chain', items: OI_TOGGLES},
 ]);
 
 export const toggleKey = b => `${b.kind}:${b.id}`;
 const ALL = TOOLBAR_GROUPS.flatMap(g => g.items);
 
-/** The page's three switch maps at their defaults (the chart's own shapes: indicators, level groups, show). */
+/** The page's switch maps at their defaults (the chart's own shapes: indicators, level groups, show; T-2320 the OI levels). */
 export function chartToggleDefaults() {
-  return {indOn: {...CHART_INDICATORS_DEFAULT}, groupsOn: {...LEVEL_GROUPS_DEFAULT, mine: true}, show: {...SHOW_DEFAULT}};
+  return {indOn: {...CHART_INDICATORS_DEFAULT}, groupsOn: {...LEVEL_GROUPS_DEFAULT, mine: true}, show: {...SHOW_DEFAULT}, oiOn: {...OI_DEFAULT}};
 }
 
-const MAP = {ind: 'indOn', group: 'groupsOn', show: 'show'};
+const MAP = {ind: 'indOn', group: 'groupsOn', show: 'show', oi: 'oiOn'};
 
 /** The flat {"kind:id": on} map of every toolbar switch in `state`. */
 function flatten(state) {
@@ -69,7 +72,8 @@ export function flipToggle(state, kind, id) {
 }
 
 /** Why an indicator switch cannot draw on this chart, or '' (an index has no traded volume; too few closed candles). */
-function unavailable(b, {rules, indexSeries}) {
+function unavailable(b, {rules, indexSeries, oiSymbol}) {
+  if (b.kind === 'oi') return oiSymbol === undefined ? '' : oiReason(oiSymbol);
   if (b.kind !== 'ind') return '';
   if (indexSeries && (b.id === 'vwap' || b.id === 'volume')) return 'indices have no traded volume';
   if (!rules) return '';
@@ -81,10 +85,10 @@ function unavailable(b, {rules, indexSeries}) {
  * The toolbar's groups with each switch's state: {key, kind, id, label, title, on, pressed, reason}. `on` is the
  * viewer's choice, `pressed` whether it draws (an unavailable switch is never pressed and says why).
  */
-export function toolbarButtons(state, {rules = null, indexSeries = false} = {}) {
+export function toolbarButtons(state, {rules = null, indexSeries = false, oiSymbol = undefined} = {}) {
   return TOOLBAR_GROUPS.map(g => ({id: g.id, label: g.label, items: g.items.map(b => {
     const on = Boolean(state?.[MAP[b.kind]]?.[b.id]);
-    const reason = unavailable(b, {rules, indexSeries});
+    const reason = unavailable(b, {rules, indexSeries, oiSymbol});
     return {...b, key: toggleKey(b), on, pressed: on && !reason, reason,
       title: reason ? `${b.title}: ${reason}` : `${b.title}: ${on ? 'on, press to hide' : 'off, press to show'}`};
   })}));

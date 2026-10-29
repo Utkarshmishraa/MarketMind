@@ -66,7 +66,8 @@ export function sessionDividers(closed, dateOf, show = SHOW_DEFAULT, timeframe =
 // and a long title on the canvas. Now only idea / my-trade lines and the AXIS_LABELS levels nearest the last price get an
 // axis label, and only idea / my-trade lines carry a title; the Levels list names the rest.
 export const AXIS_LABELS = 3;
-const PERSONAL = new Set(['mine', 'idea']);
+// T-2320: the option chain's OI lines (group 'oi') are few and named, so they keep their title and axis label too
+const PERSONAL = new Set(['mine', 'idea', 'oi']);
 export function priceLineOptions(l, show = SHOW_DEFAULT, labelled = true) {
   return { price: l.price, color: l.color, lineWidth: l.lineWidth, lineStyle: l.lineStyle, axisLabelVisible: labelled,
     title: show.labels && PERSONAL.has(l.group) ? l.title : '' };

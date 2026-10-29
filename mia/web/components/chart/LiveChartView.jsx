@@ -239,6 +239,24 @@ function LevelsCard({ groupsOn, show, onFocusLevel, lines, mineNotes, hasTrade, 
 }
 const styleWord = s => (s.lineStyle === 0 ? 'solid' : 'dashed');
 
+// T-2320: the option chain's figures behind the OI lines, as market-data served them (context, not a signal)
+function OiCard({ oi }) {
+  const f = oi.facts;
+  const sideText = x => (x ? `${fmtQty(x.strike)}${x.change === null ? '' : ` · ${x.change > 0 ? '+' : x.change < 0 ? '-' : ''}${fmtQty(x.change)} today`}${x.weak ? ' · weak' : ''}` : 'not served');
+  return (
+    <section className={styles.card} aria-labelledby="live-chart-oi" data-testid="live-chart-oi-card">
+      <h2 id="live-chart-oi" className={styles.cardHead}>Option chain <span className={styles.dim}>context · not yet tested</span></h2>
+      <dl className={styles.kv}>
+        <div><dt>Most put OI (support)</dt><dd>{sideText(f.support)}</dd></div>
+        <div><dt>Most call OI (resistance)</dt><dd>{sideText(f.resist)}</dd></div>
+        <div><dt>Max pain</dt><dd>{f.maxPain === null ? 'not served' : fmtQty(f.maxPain)}</dd></div>
+        <div><dt>PCR (OI)</dt><dd>{f.pcr === null ? 'not served' : f.pcr.toFixed(2)}</dd></div>
+      </dl>
+      <p className={styles.dim}>{oi.lines[0]?.source || oi.note.split(' · ')[0]}</p>
+    </section>
+  );
+}
+
 // T-1142: the space the toggles used now shows the shown session in numbers, from closed candles (never a signal).
 export function sessionFacts(closed, indexSeries = false, timeframe = '5minute') {
   const bars = (closed || []).filter(c => c && Number.isFinite(c.time));
@@ -366,8 +384,8 @@ export function LiveChartView(p) {
   // T-1403 P8 (T-1394 3.2, 6.5): the one template's KPI strip over the chart workspace; the KPIs open the one drawer
   const firstLoad = d.empty?.kind === 'loading' || (d.closed.length > 0 && p.painted === false);   // T-1648
   const kpis = chartKpis({ d, view, staleSeconds: p.staleSeconds, loading: p.loading || d.empty?.kind === 'loading' });
-  // T-2340: every switch of the toolbar with its state (toolbar-model.js); T-2320 adds the option-chain group (extraButtons)
-  const buttons = [...toolbarButtons({ indOn: p.indOn, groupsOn: p.groupsOn, show }, { rules: d.rules, indexSeries: d.indexSeries }), ...(p.extraButtons || [])];
+  // T-2340: every switch of the toolbar with its state (toolbar-model.js); T-2320: the option-chain group needs an index chain
+  const buttons = toolbarButtons({ indOn: p.indOn, groupsOn: p.groupsOn, show, oiOn: p.oiOn || {} }, { rules: d.rules, indexSeries: d.indexSeries, oiSymbol: p.oiSymbol ?? null });
   const notes = p.learn ? learnNotes(buttons, why) : [];
   return (
     <div className={`ui-page ${styles.page}`} data-ui-page="Charts" data-kpis="yes">
@@ -429,6 +447,9 @@ export function LiveChartView(p) {
             </div>
             {d.underlyingNote && <div className={styles.banner} data-kind="frozen" role="status">{d.underlyingNote} <Why label="frozen zone" text={why.frozen} /></div>}
             {p.note && <div className={styles.banner} data-kind="info" role="status">{p.note}</div>}
+            {/* T-2320: the option chain's OI levels say where they come from, how old they are and that they are untested context */}
+            {p.oi?.note ? <div className={styles.banner} data-kind={p.oi.stale ? 'frozen' : 'info'} role="status" data-testid="live-chart-oi-note"
+              data-oi-state={p.oi.state} data-oi-stale={p.oi.stale ? 'true' : undefined} data-oi-closed={p.oi.closed ? 'true' : undefined}>{p.oi.note}</div> : null}
             {d.closedNote && <div className={styles.banner} data-kind="info" role="status">{d.closedNote}</div>}
             {z && (
               <p className={styles.freeze} data-testid="live-chart-freeze">
@@ -448,6 +469,7 @@ export function LiveChartView(p) {
           <LevelsCard trendReason={d.trend?.reason || ''} groupsOn={p.groupsOn} show={show} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why} />
           <OnSymbolCard view={view} fills={d.fills} fillsAsOfText={d.fillsAsOf} symbolIdeas={p.symbolIdeas || []}
             lastPrice={d.lastPrice} nowMs={p.nowMs} />
+          {p.oi?.state === 'ready' && p.oi.facts ? <OiCard oi={p.oi} /> : null}
           {/* T-2340: the shell's Learn mode explains every line that is switched on */}
           {notes.length ? <section className={styles.card} aria-labelledby="live-chart-learn" data-testid="live-chart-learn">
             <h2 id="live-chart-learn" className={styles.cardHead}>Learn <span className={styles.dim}>the lines switched on</span></h2>

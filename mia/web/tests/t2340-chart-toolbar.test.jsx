@@ -52,7 +52,7 @@ describe('T-2340 the toolbar model: one independent switch per line, pane and le
     expect(keys.filter(k => k.startsWith('ind:')).map(k => k.slice(4)).sort()).toEqual(CHART_INDICATORS.map(i => i.id).sort());
     expect(keys.filter(k => k.startsWith('group:')).map(k => k.slice(6)).sort()).toEqual(LEVEL_GROUPS.filter(g => g.id !== 'idea').map(g => g.id).sort());
     expect(keys.filter(k => k.startsWith('show:')).map(k => k.slice(5)).sort()).toEqual(Object.keys(SHOW_DEFAULT).sort());
-    expect(TOOLBAR_GROUPS.map(g => g.label)).toEqual(['Ideas and trades', 'Lines', 'Levels', 'Panes', 'Display']);
+    expect(TOOLBAR_GROUPS.map(g => g.label)).toEqual(['Ideas and trades', 'Lines', 'Levels', 'Panes', 'Display', 'Option chain']);
   });
 
   it('a press flips that switch only; each button says whether it is on and why it cannot draw', () => {
