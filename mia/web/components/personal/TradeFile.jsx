@@ -47,13 +47,14 @@ export function Details({label = 'Details', children}) {
   </details>;
 }
 
-const level = r => [r.label, `${fmtPrice(r.value)} · ${isNum(r.pts) ? `${r.pts >= 0 ? '+' : '−'}${IN(Math.abs(r.pts))} pts` : 'pts ' + UNKNOWN} · ${isNum(r.perLot) ? `${fmtRupees(r.perLot)}/lot` : `₹/lot ${UNKNOWN}`} · ${isNum(r.tradeR) ? fmtTradeR(r.tradeR) : `trade R ${UNKNOWN}`}`];
+/** A rule level row: price, points FROM THE ENTRY (named, T-2225: "−19.10 pts" read as measured from a second stop), ₹/lot, trade R. */
+export const levelRow = r => [r.label, `${fmtPrice(r.value)} · ${isNum(r.pts) ? `${r.pts >= 0 ? '+' : '−'}${IN(Math.abs(r.pts))} pts${isNum(r.entry) ? ` from entry ${fmtPrice(r.entry)}` : ''}` : 'pts ' + UNKNOWN} · ${isNum(r.perLot) ? `${fmtRupees(r.perLot)}/lot` : `₹/lot ${UNKNOWN}`} · ${isNum(r.tradeR) ? fmtTradeR(r.tradeR) : `trade R ${UNKNOWN}`}`];
 
 function RuleLevels({p}) {
   const lv = ruleLevels(p);
   if (!lv.available) return <p className={styles.note} data-testid="levels-unavailable">MIA rule levels: {unavailableText(lv.reason)}</p>;
   return <>
-    <KV items={[...lv.rows.map(level),
+    <KV items={[...lv.rows.map(levelRow),
       lv.invalidation != null ? [`${lv.underlying || 'Underlying'} invalidation`, fmtPrice(lv.invalidation)] : null]} />
     <p className={styles.note}>{LEVELS_LABEL}{lv.method ? ` · method ${lv.method}` : ''}{lv.configVersion ? ` · config ${lv.configVersion}` : ''}. Measured from the entry; trade R from the stop recorded at entry.</p>
   </>;
@@ -119,7 +120,7 @@ function OpenTrade({p, ctx}) {
   const lot = isNum(p.lot_size) ? Number(p.lot_size) : null;
   const ts = timeState(p, ctx.now, ctx.config);
   const partial = partialExit(p);
-  const reached = stopReached(p);
+  const reached = stopReached(p, ctx.now);
   const lv = p.levels || {};
   const t = Array.isArray(lv.targets) ? lv.targets : [];
   const verdict = verdictOf(p);
@@ -346,7 +347,7 @@ export function tradeCards(row, ctx) {
   const age = open && at ? {asOf: at, staleAfterS: ctx.config?.staleSeconds || 60, closed: Boolean(ctx.strip?.marketClosed)} : {};
   const qtyAbs = isNum(p.quantity) ? Math.abs(Number(p.quantity)) : null;
   const lot = isNum(p.lot_size) ? Number(p.lot_size) : null;
-  const reached = open ? stopReached(p) : null;
+  const reached = open ? stopReached(p, ctx.now) : null;
   const ts = open ? timeState(p, ctx.now, ctx.config) : null;
   const partial = open ? partialExit(p) : null;
   const verdict = open ? verdictOf(p) : null;

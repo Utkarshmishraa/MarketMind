@@ -313,9 +313,10 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .alertList li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 3px 0; border-top: 1px solid var(--line); }
 .alertList li strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
-  .lrow > .lsub, .lrow > .ltags { grid-column: 1 / -1; white-space: normal; overflow: visible; }
-  .lrow > .lsub { overflow-wrap: anywhere; }
+  /* T-2220 (live 29 Oct, 384 px): the open row's levels line wraps too (an ellipsis hid its trade R; T-2047 did summaries) */
+  .lrow > .lsub, .lrow > .ltags, .lrow > .llevels { grid-column: 1 / -1; white-space: normal; overflow: visible; text-overflow: clip; }
   .lrow > .ltags { flex-wrap: wrap; justify-content: flex-start; }
+  .lrow > .lsub, .lrow > .llevels { overflow-wrap: anywhere; }
   .alertList li { grid-template-columns: 44px minmax(0, 1fr); }
   .alertList li strong { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
   .alertList li > span:last-child { grid-column: 2; }

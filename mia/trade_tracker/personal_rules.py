@@ -88,16 +88,21 @@ def _fmt_rupees(value: float | None, signed: bool = True) -> str:
 
 
 def verdict_for(p: dict) -> dict | None:
-    """THE verdict (R-083, T-253): HOLD / BOOK / EXIT from the technical rule stop, its trail and the targets ONLY,
-    one implementation, server side; the clients render it and compute nothing. No TIGHTEN, no limit stop.
+    """THE verdict (R-083, T-253): HOLD / BOOK / EXIT from the stop, its trail and the targets ONLY, one
+    implementation, server side; the clients render it and compute nothing. No TIGHTEN, no limit stop.
+
+    T-2225 (live 29 Oct, NIFTY NOV 22500 CE: stop in force 529.80 on Trades and the Desk, the verdict "keep the rest
+    with stop 548.90"): the verdict measures and names THE stop in force (``level_sources.in_force``, T-2003: your plan
+    > your GTT > MIA's rule stop with its trail); without that block, MIA's rule stop with its trail. A level the rules
+    would move the stop to (after T1 the lifecycle rule moves it to cost, the first entry; or a tighter MIA trail) is
+    ``advised_stop``, said as advice in the headline, never as the stop.
 
     Levels stay anchored to the leg's first entry: adding size changes the average and the quantity but never moves
-    the stop or the targets (trade-analysis conclusion 8); only the rule's own trail raises the stop, and it never
-    moves away from price. T1 on a single lot cannot be part-booked, so it is "T1 reached: trail stop at <level>"
-    (the lifecycle rule moves the stop to entry at T1, or to the trail when one exists); BOOK is offered only with
-    two or more lots. None without LTP, entry or stop: never invented. Sizing is separate (sizing_for)."""
+    the stop or the targets (trade-analysis conclusion 8). T1 on a single lot cannot be part-booked, so it is
+    "T1 reached"; BOOK is offered only with two or more lots. None without LTP, entry or stop: never invented. Sizing
+    is separate (sizing_for)."""
     lv = p.get("levels") or {}
-    ltp, entry, stop, trail = _num(p.get("ltp")), _num(p.get("anchor_entry")), _num(lv.get("stop")),         _num(lv.get("trailing_stop"))
+    ltp, entry, stop, trail = _num(p.get("ltp")), _num(p.get("anchor_entry")), _num(lv.get("stop")), _num(lv.get("trailing_stop"))
     if entry is None:
         entry = _num(p.get("avg_price"))
     if ltp is None or stop is None or entry is None:
@@ -107,25 +112,34 @@ def verdict_for(p: dict) -> dict | None:
     s = -1 if short else 1
     targets = [t for t in (_num(v) for v in (lv.get("targets") if isinstance(lv.get("targets"), list) else [])) if t is not None]
     lots = _num(p.get("lots"))
-    active = trail if trail is not None and s * (trail - stop) > 0 else stop
+    rule_active = trail if trail is not None and s * (trail - stop) > 0 else stop
+    force = (p.get("level_sources") or {}).get("in_force") or {}
+    force_stop = _num(force.get("stop"))
+    active = force_stop if force_stop is not None else rule_active
+    source = force.get("source") if force_stop is not None else "MIA_RULE"
     if s * (ltp - active) <= 0:
-        kind = "trailing stop" if trail is not None and active == trail else "stop"
-        return {"action": "EXIT", "tone": "bad", "stop": active, "reason": "STOP",
-                "headline": f"Exit — LTP {_fmt_price(ltp)} is at or through the {kind} {_fmt_price(active)}"}
+        kind = (("the trailing stop" if trail is not None and active == trail else "the stop") if source == "MIA_RULE"
+                else STOP_SOURCE_LABEL.get(source, "the stop"))
+        return {"action": "EXIT", "tone": "bad", "stop": active, "advised_stop": None, "reason": "STOP",
+                "headline": f"Exit — LTP {_fmt_price(ltp)} is at or through {kind} {_fmt_price(active)}"}
     reached = sum(1 for t in targets if s * (ltp - t) >= 0)
     if targets and reached == len(targets):
-        return {"action": "EXIT", "tone": "good", "stop": active, "reason": "ALL_TARGETS",
+        return {"action": "EXIT", "tone": "good", "stop": active, "advised_stop": None, "reason": "ALL_TARGETS",
                 "headline": f"Exit — every target reached (T{len(targets)} {_fmt_price(targets[-1])})"}
     if reached > 0:
-        keep = active if s * (active - entry) >= 0 else entry   # the lifecycle rule: T1 moves the stop to entry
-        keep = trail if trail is not None and s * (trail - keep) > 0 else keep
+        advised = entry if s * (active - entry) < 0 else None   # the lifecycle rule: T1 moves the stop to cost
+        if trail is not None and s * (trail - (advised if advised is not None else active)) > 0:
+            advised = trail
+        advice = "" if advised is None else (
+            f" · advice: move it to {'cost ' if advised == entry else 'the MIA trail '}{_fmt_price(advised)}")
         nxt = f" · next T{reached + 1} {_fmt_price(targets[reached])}"
         if lots is None or lots < 2:
-            return {"action": "HOLD", "tone": "good", "stop": keep, "reason": "TARGET_REACHED_SINGLE_LOT",
-                    "headline": f"T{reached} reached: trail stop at {_fmt_price(keep)}{nxt}"}
-        return {"action": "BOOK", "tone": "good", "stop": keep, "reason": "TARGET_REACHED",
-                "headline": f"Book part at T{reached}; keep the rest with stop {_fmt_price(keep)}{nxt}"}
-    return {"action": "HOLD", "tone": None, "stop": active, "reason": "WITHIN_RULES",
+            return {"action": "HOLD", "tone": "good", "stop": active, "advised_stop": advised,
+                    "reason": "TARGET_REACHED_SINGLE_LOT",
+                    "headline": f"T{reached} reached: stop {_fmt_price(active)}{advice}{nxt}"}
+        return {"action": "BOOK", "tone": "good", "stop": active, "advised_stop": advised, "reason": "TARGET_REACHED",
+                "headline": f"Book part at T{reached}; keep the rest with stop {_fmt_price(active)}{advice}{nxt}"}
+    return {"action": "HOLD", "tone": None, "stop": active, "advised_stop": None, "reason": "WITHIN_RULES",
             "headline": f"Hold — stop {_fmt_price(active)}" + (f" · T1 {_fmt_price(targets[0])}" if targets else "")}
 
 
