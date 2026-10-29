@@ -169,9 +169,10 @@ class Contract:
         return kite_display_name(self.underlying, self.expiry, self.strike, self.option_type, self.tradingsymbol)
 
 
-# T-1592 / T-1610: the E-4 window of a physically settled stock option. NSE Clearing circular 109/2018 (4 Sep 2018,
-# https://nsearchives.nseindia.com/content/circulars/CMPT38807.pdf) starts delivery margins on potential ITM long options
-# four trading days before expiry; Zerodha physical-settlement policy (retrieved 24 Oct 2026,
+# T-1592 / T-1610: the E-4 window of a physically settled stock option. NSE Clearing circular 009/2020
+# (NCL/CMPT/43262, 17 Jan 2020, https://nsearchives.nseindia.com/content/circulars/CMPT43262.pdf, retrieved
+# 29 Oct 2026) levies delivery margins from Expiry-4 EOD (10 %, rising to 70 % at E-1) on potential ITM long options;
+# Zerodha physical-settlement policy (retrieved 29 Oct 2026,
 # https://support.zerodha.com/category/trading-and-markets/margin-leverage-and-product-and-order-types/articles/policy-on-physical-settlement)
 # charges it at the start of each day from E-4 on an ITM long (25 % of contract value on E-1) and blocks fresh OTM buys on
 # E-1 and expiry day.
