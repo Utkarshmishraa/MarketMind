@@ -34,7 +34,7 @@ import json
 import sys
 from bisect import bisect_right
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Iterable
 
@@ -250,9 +250,9 @@ def main(argv: list[str] | None = None) -> int:
         basis = ("live classifier orchestrator.ideas.regime.classify_regime on NIFTY 5-minute candles at the last bar "
                  "closed by the entry (breadth INSUFFICIENT: REPLAY approximation), mapped by orchestrator.regime_vocab")
     report = build(trades, cf, regime_of, config.get("gate_cache") or {}, minimum, args.since, args.until)
-    report = {"generated_at": datetime.now().astimezone().isoformat(), "regime_source": args.regime_source,
+    report = {"generated_at": datetime.now(timezone.utc).isoformat(), "regime_source": args.regime_source,
               "regime_basis": basis, "trades_file": str(trades_path), "rejected_file": str(rejected_path),
-              "trades_file_mtime": datetime.fromtimestamp(trades_path.stat().st_mtime).astimezone().isoformat(),
+              "trades_file_mtime": datetime.fromtimestamp(trades_path.stat().st_mtime, timezone.utc).isoformat(),
               **report}
     out = args.out or reports_dir() / "regime_report"
     out.mkdir(parents=True, exist_ok=True)
