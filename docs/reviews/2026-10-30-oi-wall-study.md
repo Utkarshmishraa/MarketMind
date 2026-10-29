@@ -117,4 +117,133 @@ Primary: pooled over the four indices, both sides, H = 30 min.
 
 ## Part 2: results
 
-Not computed yet.
+Run 2026-10-29 ~19:55 IST, once, on the pre-registered method unchanged (commit 0331b248f holds Part 1).
+Command (throwaway container, no network, volume and source read-only, `nice -n 19`):
+
+    docker run --rm --network none -w /src -e PYTHONPATH=/src -v marketmind-prod-insight-data-state:/data:ro       -v <worktree>/mia:/src:ro marketmind/market-data:prod nice -n 19       python -m replay_lab.tools.oi_wall_study --db /data/snapshots.db --archive /data/archive --format json
+
+### Coverage (honest)
+
+- **10 sessions**: 15, 16, 19, 21, 22, 23, 26, 27, 28, 29 Oct 2026 (two weeks; 20 Oct has no snapshots).
+- 3,000 planned 5-minute marks (10 sessions x 4 indices x 75); **2,885 usable** (NIFTY 725, MIDCPNIFTY 724, BANKNIFTY
+  723, FINNIFTY 713). Skipped: 103 with no nearest-expiry snapshot at the mark, 12 not KITE_LIVE, 2 with no index
+  price. No side had fewer than 3 strikes with OI.
+- Price touched a wall only **88 times** (after the 30-minute cooldown); 60 of them resolved (held or broke) at 30
+  minutes. The pre-registered floor was 100 resolved events, so the sample is **below the floor**: the verdict could
+  not have been PASS on size alone.
+- Robustness (archived minute bars with high/low) exists for 5 sessions only (15-22 Oct) and has no MIDCPNIFTY bars
+  in the archive.
+
+### Verdict: NOT SHOWN
+
+Pooled, both sides, 30 minutes: walls held **41.7 %** of resolved touches (25 held / 35 broke; Wilson 95 % 30.1 to
+54.3 %). Placebo strikes at a similar distance held **46.1 %** (29.6 to 63.7 %). Difference **-4.4 points** (session
+bootstrap 95 % -29.3 to +27.9). At 60 minutes: walls 43.1 %, placebo 54.4 %, difference -11.4 points (-34.6 to
++24.8). Every pass condition fails: too few events, the difference is not +10 points, its interval includes 0, and it
+is negative at both horizons. On the minute-bar robustness check (5 sessions) walls did worse than placebo (30 min:
+39.3 % vs 64.5 %, -25.2 points, -50.0 to +1.1; 60 min: -29.1 points, -53.7 to -1.6).
+
+Columns: wall touches; held / broke / neither / censored; wall hold rate = held / (held + broke) with Wilson 95 %;
+placebo touches per draw (20 draws pooled); placebo hold rate; difference with session-bootstrap 95 %; sessions with a
+wall touch.
+
+
+**30 minutes**
+
+| cell | wall touches | held / broke / neither / censored | wall hold rate (95 %) | placebo touches (per draw) | placebo hold rate (95 %) | wall - placebo (session bootstrap 95 %) | sessions |
+|---|---|---|---|---|---|---|---|
+| all | 88 | 25 / 35 / 24 / 4 | 41.7% (30.1 to 54.3) | 42.6 | 46.1% (29.6 to 63.7) | -4.4% (-29.3 to 27.9) | 10 |
+| index: BANKNIFTY | 17 | 4 / 5 / 7 / 1 | 44.4% (18.9 to 73.3) | 11.6 | 66.8% (35.9 to 88.3) | -22.4% (-57.5 to 13.4) | 7 |
+| index: FINNIFTY | 27 | 8 / 10 / 7 / 2 | 44.4% (24.6 to 66.3) | 5.3 | 54.0% (19.7 to 89.2) | -9.6% (-72.2 to 70.0) | 7 |
+| index: MIDCPNIFTY | 10 | 3 / 6 / 1 / 0 | 33.3% (12.1 to 64.6) | 7.4 | 27.0% (8.2 to 64.1) | 6.3% (-19.3 to 30.8) | 5 |
+| index: NIFTY | 34 | 10 / 14 / 9 / 1 | 41.7% (24.5 to 61.2) | 18.3 | 36.1% (13.7 to 69.4) | 5.5% (-45.5 to 63.0) | 10 |
+| side: call | 21 | 3 / 10 / 7 / 1 | 23.1% (8.2 to 50.3) | 37.9 | 53.6% (35.3 to 72.3) | -30.5% (-48.4 to -7.8) | 7 |
+| side: put | 67 | 22 / 25 / 17 / 3 | 46.8% (33.3 to 60.8) | 4.8 | 7.4% (0.5 to 50.8) | 39.4% (18.8 to 59.5) | 9 |
+| phase: last hour | 16 | 4 / 4 / 4 / 4 | 50.0% (21.5 to 78.5) | 5.6 | 44.4% (10.3 to 79.5) | 5.6% (-55.6 to 60.0) | 7 |
+| phase: mid | 56 | 13 / 23 / 20 / 0 | 36.1% (22.5 to 52.4) | 26.9 | 50.8% (29.0 to 74.2) | -14.7% (-42.2 to 23.1) | 10 |
+| phase: open hour | 16 | 8 / 8 / 0 / 0 | 50.0% (28.0 to 72.0) | 10.2 | 39.4% (16.8 to 68.7) | 10.6% (-31.4 to 49.5) | 7 |
+| oi_lead: 1.25-2 | 20 | 4 / 12 / 3 / 1 | 25.0% (10.2 to 49.5) | 13.8 | 54.5% (29.1 to 76.8) | -29.5% (-52.3 to 8.3) | 8 |
+| oi_lead: <1.25 | 61 | 19 / 22 / 18 / 2 | 46.3% (32.1 to 61.3) | 27.8 | 42.0% (21.8 to 66.5) | 4.4% (-29.0 to 45.3) | 10 |
+| oi_lead: >=2 | 7 | 2 / 1 / 3 / 1 | 66.7% (20.8 to 93.8) | 1.0 | 0.0% (0.0 to 79.3) | 66.7% (50.0 to 75.0) | 3 |
+| expiry_day: expiry day | 23 | 5 / 7 / 9 / 2 | 41.7% (19.3 to 68.0) | 14.9 | 86.9% (55.2 to 96.8) | -45.2% (-90.9 to -34.8) | 2 |
+| expiry_day: other day | 65 | 20 / 28 / 15 / 2 | 41.7% (28.8 to 55.7) | 27.8 | 25.0% (11.1 to 47.7) | 16.7% (-6.2 to 40.9) | 9 |
+
+**60 minutes**
+
+| cell | wall touches | held / broke / neither / censored | wall hold rate (95 %) | placebo touches (per draw) | placebo hold rate (95 %) | wall - placebo (session bootstrap 95 %) | sessions |
+|---|---|---|---|---|---|---|---|
+| all | 88 | 31 / 41 / 9 / 7 | 43.1% (32.3 to 54.6) | 42.6 | 54.4% (38.3 to 68.8) | -11.4% (-34.6 to 24.8) | 10 |
+| index: BANKNIFTY | 17 | 6 / 6 / 4 / 1 | 50.0% (25.4 to 74.6) | 11.6 | 65.5% (36.1 to 84.0) | -15.5% (-47.9 to 20.0) | 7 |
+| index: FINNIFTY | 27 | 8 / 12 / 3 / 4 | 40.0% (21.9 to 61.3) | 5.3 | 62.6% (27.8 to 91.5) | -22.6% (-76.5 to 66.7) | 7 |
+| index: MIDCPNIFTY | 10 | 3 / 7 / 0 / 0 | 30.0% (10.8 to 60.3) | 7.4 | 27.0% (8.2 to 64.1) | 3.0% (-25.5 to 27.3) | 5 |
+| index: NIFTY | 34 | 14 / 16 / 2 / 2 | 46.7% (30.2 to 63.9) | 18.3 | 56.9% (31.9 to 80.7) | -10.2% (-45.6 to 43.5) | 10 |
+| side: call | 21 | 5 / 11 / 3 / 2 | 31.2% (14.2 to 55.6) | 37.9 | 61.4% (44.0 to 76.0) | -30.2% (-53.2 to -8.6) | 7 |
+| side: put | 67 | 26 / 30 / 6 / 5 | 46.4% (34.0 to 59.3) | 4.8 | 7.4% (0.5 to 50.8) | 39.1% (18.9 to 58.5) | 9 |
+| phase: last hour | 16 | 5 / 4 / 0 / 7 | 55.6% (26.7 to 81.1) | 5.6 | 34.8% (8.1 to 71.5) | 20.8% (-17.1 to 71.4) | 7 |
+| phase: mid | 56 | 18 / 29 / 9 / 0 | 38.3% (25.8 to 52.6) | 26.9 | 65.5% (44.5 to 81.5) | -27.2% (-55.5 to 18.5) | 10 |
+| phase: open hour | 16 | 8 / 8 / 0 / 0 | 50.0% (28.0 to 72.0) | 10.2 | 39.4% (16.8 to 68.7) | 10.6% (-31.4 to 49.5) | 7 |
+| oi_lead: 1.25-2 | 20 | 4 / 14 / 1 / 1 | 22.2% (9.0 to 45.2) | 13.8 | 57.8% (32.6 to 78.6) | -35.5% (-56.7 to 2.6) | 8 |
+| oi_lead: <1.25 | 61 | 25 / 25 / 7 / 4 | 50.0% (36.6 to 63.4) | 27.8 | 54.8% (34.5 to 72.9) | -4.8% (-35.7 to 36.9) | 10 |
+| oi_lead: >=2 | 7 | 2 / 2 / 1 / 2 | 50.0% (15.0 to 85.0) | 1.0 | 0.0% (0.0 to 79.3) | 50.0% (25.0 to 75.0) | 3 |
+| expiry_day: expiry day | 23 | 6 / 9 / 4 / 4 | 40.0% (19.8 to 64.2) | 14.9 | 83.5% (56.9 to 94.7) | -43.5% (-93.0 to -33.0) | 2 |
+| expiry_day: other day | 65 | 25 / 32 / 5 / 3 | 43.9% (31.8 to 56.7) | 27.8 | 36.7% (20.0 to 56.6) | 7.2% (-21.3 to 41.8) | 9 |
+
+### What the splits say (descriptive only; 10 sessions, no claim from one cell)
+
+- **Put vs call:** put walls (below spot) held 46.8 % against a placebo 7.4 %, call walls held 23.1 % against 53.6 %.
+  The two sides point in opposite directions and the placebo touch counts are lopsided (put placebo 4.8 touches per
+  draw, call placebo 37.9): this is the two-week price trend showing through (levels on the side price moved towards
+  get touched and broken), not evidence that put walls are special. It is the first thing to re-check on new data.
+- **Session phase:** open hour 50 % (16 touches), mid-session 36 % (56), last hour 50 % (16, a quarter censored at
+  the close). No phase stands out against its placebo with an interval clear of 0.
+- **OI lead:** a wall whose OI is at least twice the next strike held 2 of 3 resolved touches (7 touches in 3
+  sessions); 1.25-2x held 25 %; under 1.25x 46 %. Seven touches is an anecdote, not a finding.
+- **Expiry day:** on expiry days (wall touches in 2 sessions) walls held 41.7 %, placebo 86.9 % (2 sessions only).
+- **Index:** NIFTY 41.7 % (34 touches), BANKNIFTY 44.4 % (17), FINNIFTY 44.4 % (27), MIDCPNIFTY 33.3 % (10); every
+  index interval overlaps its placebo.
+
+### Limits
+
+- Ten sessions in one market stretch; trend days dominate what gets touched.
+- One price per minute: quick pokes between samples are missed (the minute-bar check, which sees them, was worse for
+  walls, not better).
+- The chain covers the strikes the store records around spot (about +/- 20 strikes on NIFTY), so a far wall outside
+  that window is not seen; the wall here is the largest OI inside it.
+- OI is from the nearest expiry only; walls of the next expiry are not combined.
+
+### Plain-language conclusion
+
+On our own two weeks of recorded option chains, the "put wall" and "call wall" did not stop price any more often than
+an ordinary strike the same distance away. When price reached a wall and then clearly moved, it bounced about 4 times in 10 and
+pushed through about 6 times in 10 (about a quarter of touches did neither within 30 minutes), and plain strikes
+did about the same or better. The sample is small (88 touches over 10
+sessions), so this does not prove walls are useless, but nothing here supports calling them support or resistance
+with confidence. Recommendation: keep showing walls as **context** ("most open puts / calls are at this strike"),
+never as a level the screen says will hold, and never as an input to a rule. Re-run this same script, unchanged, when
+the store holds at least 40 sessions after 29 Oct (a new pre-registration for any change of method); only a PASS on
+that fresh data could justify stronger wording.
+
+Wording follow-up (not done here; for the lead to ticket): wherever the chart or Desk labels walls "support" or
+"resistance", the label should say what the data is (largest put / call OI) and link this result.
+
+### KT-5 lesson draft: "OI walls: what they are, how often they held, why they are context"
+
+**What an OI wall is.** Open interest (OI) is the number of option contracts that are still open at a strike (NSE
+F&O Regulations 1.3.37). The put wall is the strike below the price with the most open puts; the call wall is the
+strike above the price with the most open calls. Many traders read them as a floor and a ceiling, on the story that
+the sellers of those options will defend them.
+
+**What the data can and cannot tell you.** OI tells you how many contracts are open. It does not tell you who sold
+them, whether they are hedged, or whether anyone will defend the strike. "Writers defend the wall" is a story, not
+something the exchange publishes.
+
+**How often walls held on our data.** We checked every 5 minutes over 10 trading sessions (15-29 Oct 2026) on NIFTY,
+BANKNIFTY, FINNIFTY and MIDCPNIFTY. Price came within 0.1 % of a wall 88 times. Within 30 minutes, of the touches where
+price clearly moved (60 of 88), it bounced back 0.2 % about 42 % of the time and broke through about 58 % of the
+time. Ordinary strikes at a similar distance did
+about the same (46 % bounced). So on our data a wall was no better a floor or ceiling than any other strike.
+
+**How to use them.** Treat walls as context: they show where a lot of positions sit, which can matter for how option
+prices and the market's mood move near expiry. Do not place a stop, a target or an entry just because a wall is
+there, and do not expect the price to stop at it. Use the price levels and rules the system has tested; when the
+system has more sessions it will re-test walls the same way and tell you if the answer changes.
