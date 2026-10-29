@@ -1,19 +1,23 @@
-"""T-2284: the after-close job that stores NSE Clearing's MWPL levels (combined OI file) in decisions.
+"""T-2284: the morning job that stores NSE Clearing's MWPL levels (combined OI file) in decisions.
 
-    python -m market_events.combined_oi --session YYYY-MM-DD       # config/batches.yaml job `combined_oi`
+    python -m market_events.combined_oi --previous-session      # batches.yaml loop.combined_oi_slots_ist (mornings)
+    python -m market_events.combined_oi --session YYYY-MM-DD    # one session by hand
 
-For the session just closed: ONE polite request (the ban-list fetch's HTTP client, browser User-Agent and static-file
-headers, `timeout_seconds` from market_events.yaml sources.nse_combined_oi) for combineoi_<DDMMYYYY>.zip, the CSV inside
-it parsed by market_events.sources.parse_combined_oi (T-991), and the rows pushed to decisions exactly like the F&O
-ban list (POST <ban-list push URL>/mwpl, service token, T-1465 retries). The rows are labelled with the file's OWN
-trade date (as_of), which must be the session: a missing, unreadable, other-day or empty file writes nothing.
+NSE publishes the file around 18:24-18:58 IST (after the after-close chain and the night rest), so the jobs loop runs
+this on a session-day morning, before the pre-open, for the PREVIOUS session: the last verified session before today
+(market_schedule). ONE polite request (the ban-list fetch's HTTP client, browser User-Agent and static-file headers,
+`timeout_seconds` from market_events.yaml sources.nse_combined_oi) for combineoi_<DDMMYYYY>.zip, the CSV inside it
+parsed by market_events.sources.parse_combined_oi (T-991), and the rows pushed to decisions exactly like the F&O ban
+list (POST <ban-list push URL>/mwpl, service token, T-1465 retries). The rows are labelled with the file's OWN trade
+date (as_of), which must be the session: a missing, unreadable, other-day or empty file writes nothing.
 
-Time-aware (CLAUDE.md): the session is asked of market_schedule; a holiday or weekend does nothing (exit 0, expected 0),
-an unverified day writes nothing and exits 2 (fail closed, not retried). Decision support only: the levels feed a
-display line (orchestrator.ban_list.near_ban_fact); no gate, size or order reads them.
+Time-aware (CLAUDE.md): days are asked of market_schedule; today or the session not being a session does nothing
+(exit 0); an unverified day on the way writes nothing and exits 2 (fail closed). A file already stored for the target
+session is not fetched again (the second morning slot). Decision support only: the levels feed a display line
+(orchestrator.ban_list.near_ban_fact); no gate, size or order reads them.
 
-Exit codes: 0 stored (or no session); 1 the file or the push failed (the scheduler's back-off tries again);
-2 configuration missing or the day is unverified.
+Exit codes: 0 stored, already stored or nothing to do; 1 the file or the push failed (the next slot tries again);
+2 configuration missing or a day is unverified.
 """
 from __future__ import annotations
 
@@ -22,20 +26,20 @@ import io
 import logging
 import sys
 import zipfile
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Callable
 
 import httpx
 
 import market_schedule
-from batch_scheduler import result
 from market_events import cli
 from market_events import sources as src
-from market_events.store import load_config
+from market_events.store import IST, load_config
 
 log = logging.getLogger("market_events")
 SOURCE = "nse_combined_oi"
 MAX_CSV_BYTES = 5 * 1024 * 1024   # the real CSV is ~60 KB; a bigger member is not this file (zip bomb guard)
+SESSION_SEARCH_DAYS = 15          # longer than any NSE closure run (market_schedule's own previous-session walk)
 
 
 def file_url(template: str, session: date) -> str:
@@ -117,9 +121,57 @@ def run(config: dict, session: date, *, http: src.PoliteHttp | None = None,
     return 0, {"status": "OK", "as_of": as_of.isoformat(), "rows": len(rows), "url": url, "push_attempts": attempts}
 
 
+def previous_session(today: date, trading_day: Callable[[date], bool | None]) -> date | None:
+    """The last VERIFIED session before ``today``; None when a day on the way is unverified (fail closed: never a
+    guessed date) or none is found."""
+    day = today
+    for _ in range(SESSION_SEARCH_DAYS):
+        day -= timedelta(days=1)
+        answer = trading_day(day)
+        if answer is None:
+            return None
+        if answer:
+            return day
+    return None
+
+
+def stored_as_of(push_url: str, transport: httpx.BaseTransport | None = None) -> str | None:
+    """The newest trade date decisions holds (GET <push_url>); None when it cannot be asked (then fetch, never miss)."""
+    try:
+        with httpx.Client(timeout=10, transport=transport) as client:
+            response = client.get(push_url)
+            response.raise_for_status()
+            return response.json().get("as_of")
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return None
+
+
+def morning(config: dict, today: date, *, http: src.PoliteHttp | None = None,
+            trading_day: Callable[[date], bool | None] | None = None, push_transport: httpx.BaseTransport | None = None,
+            push_sleep: Callable[[float], None] | None = None) -> tuple[int, dict]:
+    """The loop's morning run: the previous session's file, once."""
+    trading_day = trading_day or market_schedule.load().is_trading_day
+    answer = trading_day(today)
+    if answer is None:
+        return 2, {"status": "UNVERIFIED", "reason": f"{today.isoformat()} is not a verified day; nothing written"}
+    if answer is False:
+        return 0, {"status": "NO_SESSION", "reason": f"{today.isoformat()} is not a trading session"}
+    session = previous_session(today, trading_day)
+    if session is None:
+        return 2, {"status": "UNVERIFIED", "reason": f"no verified previous session before {today.isoformat()}"}
+    push_url = mwpl_push_url(cli.ban_push_url(config))
+    if push_url and stored_as_of(push_url, push_transport) == session.isoformat():
+        return 0, {"status": "ALREADY_STORED", "reason": f"levels as of {session.isoformat()} already stored",
+                   "as_of": session.isoformat()}
+    return run(config, session, http=http, trading_day=trading_day, push_transport=push_transport,
+               push_sleep=push_sleep)
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Store NSE Clearing's MWPL levels for a session (T-2284)")
-    parser.add_argument("--session", required=True, type=date.fromisoformat, help="the session date YYYY-MM-DD")
+    parser = argparse.ArgumentParser(description="Store NSE Clearing's MWPL levels (T-2284)")
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument("--previous-session", action="store_true", help="the last verified session before today (IST)")
+    which.add_argument("--session", type=date.fromisoformat, help="one session date YYYY-MM-DD")
     args = parser.parse_args(argv)
     try:
         config = load_config()
@@ -129,14 +181,13 @@ def main(argv: list[str] | None = None) -> int:
     from market_observability.client import configure
     telemetry = configure("MARKET_EVENTS")
     try:
-        code, outcome = run(config, args.session)
+        if args.previous_session:
+            code, outcome = morning(config, datetime.now(IST).date())
+        else:
+            code, outcome = run(config, args.session)
     finally:
         telemetry.close()
-    print(f"{SOURCE} {args.session.isoformat()}: {outcome['status']} ({outcome.get('reason') or outcome.get('rows')})")
-    if code == 0 and outcome["status"] == "OK":
-        result.report(outcome["rows"], expected=None, detail=f"{outcome['rows']} MWPL rows as of {outcome['as_of']}")
-    elif code == 0:
-        result.report(0, expected=0, detail=outcome["reason"])
+    print(f"{SOURCE}: {outcome['status']} ({outcome.get('reason') or outcome.get('rows')})")
     return code
 
 

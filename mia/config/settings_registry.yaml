@@ -2964,6 +2964,9 @@ settings:
     - '17:30'
     - '19:00'
     - '21:30'
+    combined_oi_slots_ist:
+    - CM_CAS.open-65m
+    - CM_CAS.open-40m
     recorder:
       start_ist: CM_CAS.open-25m
       stop_ist: FO.close
@@ -2974,7 +2977,7 @@ settings:
       session_every_minutes: 2
       other_every_minutes: 30
   label: Jobs container schedule
-  meaning: When the jobs container starts each action on session days (IST; a trading day, a special session such as Muhurat, or a weekday the calendar cannot verify yet). Times tied to the market are schedule anchors worked out for each day (regular days, the after-close chain at 16:00 (T-2063, one pass, no night passes); hold from 08:45; retry hold from 08:15; recorder 08:50-15:40). Batch passes run at the batch slots (the runner decides what is due) and once a few minutes after the container starts, but not from the day-hold start until the first slot; no back-off retry pass from the retry-hold start until the first slot. A job waiting for a Kite login runs again as soon as the login changes. The F&O ban list is downloaded at its slots. The live-session recorder runs only on verified trading days, inside its window up to the F&O close, and is restarted after a crash at most max_starts times a day. (T-1206) AIAD's knowledge intake is asked every session_every_minutes inside its session window on a session day and every other_every_minutes otherwise; with AI off it is skipped.
+  meaning: When the jobs container starts each action on session days (IST; a trading day, a special session such as Muhurat, or a weekday the calendar cannot verify yet). Times tied to the market are schedule anchors worked out for each day (regular days, the after-close chain at 16:00 (T-2063, one pass, no night passes); hold from 08:45; retry hold from 08:15; recorder 08:50-15:40). Batch passes run at the batch slots (the runner decides what is due) and once a few minutes after the container starts, but not from the day-hold start until the first slot; no back-off retry pass from the retry-hold start until the first slot. A job waiting for a Kite login runs again as soon as the login changes. The F&O ban list is downloaded at its slots. (T-2284) NSE Clearing's combined OI (MWPL) file of the previous session is fetched at the morning combined-OI slots (schedule anchors before the day hold, 08:10 and 08:35 on a regular day), skipped once stored. The live-session recorder runs only on verified trading days, inside its window up to the F&O close, and is restarted after a crash at most max_starts times a day. (T-1206) AIAD's knowledge intake is asked every session_every_minutes inside its session window on a session day and every other_every_minutes otherwise; with AI off it is skipped.
   unit: IST times
   range: HH:MM or a schedule anchor such as CM_CAS.open-30m (invalid values stop the container from starting)
   risk_class: OPERATIONS
@@ -2989,9 +2992,9 @@ settings:
     kind: yaml
     file: mia/config/batches.yaml
     path: settings.chain_wait_max_minutes
-  default: 180
+  default: 60
   label: Longest wait inside the after-close chain
-  meaning: T-2063. A chain step that may not start before a later time (the day candles' finality, about 16:05 IST; T-2284 the NSE Clearing combined OI file, combined_oi not before close + 210 min = 19:00 IST) is waited for inside the chain at most this long, and the jobs after it wait with it; a longer wait is left to a later pass, which keeps the stack up for the night. T-2284 raised it from 60 to 180 so the chain waits for the combined OI file from a typical chain end (about 17:00 IST). Not cited (the measured day-bar wait is about 5 minutes; NSE's file had Last-Modified 18:24-18:58 IST on 23-28 Oct 2026).
+  meaning: T-2063. A chain step that may not start before a later time (the day candles' finality, about 16:05 IST) is waited for inside the chain at most this long, and the jobs after it wait with it; a longer wait is left to a later pass. Not cited (the measured day-bar wait is about 5 minutes).
   unit: minutes
   range: 0-240
   risk_class: OPERATIONS
@@ -3051,13 +3054,13 @@ settings:
     - 60
     dependency_wait_minutes: 10
     dependency_retry_minutes: 15
-    chain_wait_max_minutes: 180
+    chain_wait_max_minutes: 60
     state_retention_days: 120
     live_window_end_ist: FO.close
     night_blackout_ist: config/backtest.yaml
     night_hold_before_open_minutes: 30
   label: Heavy Kite batch jobs wait for the close
-  meaning: Batch jobs marked kite_heavy (minute history, session options, replay universe, backtest fetch) are deferred while prices can move (from the pre-open to the F&O close of a trading day, and all day on a day the calendar cannot verify), so a late restart never competes with the live session for the Kite rate limit; they run after the close. T-978 night-hold jobs (the heavy backtest and research jobs of the after-close chain) never start inside the 08:45-15:45 Kite blackout (taken from config/backtest.yaml) or in the 30 minutes before the open on any day that is or may be a session, and are stopped when that hold begins. T-2063, inside the chain a kept-later step is waited for at most chain_wait_max_minutes (180 since T-2284, UNCALIBRATED; the day-bar wait is about 5 minutes, the combined OI file up to about 2 hours); a longer wait is left to a later pass.
+  meaning: Batch jobs marked kite_heavy (minute history, session options, replay universe, backtest fetch) are deferred while prices can move (from the pre-open to the F&O close of a trading day, and all day on a day the calendar cannot verify), so a late restart never competes with the live session for the Kite rate limit; they run after the close. T-978 night-hold jobs (the heavy backtest and research jobs of the after-close chain) never start inside the 08:45-15:45 Kite blackout (taken from config/backtest.yaml) or in the 30 minutes before the open on any day that is or may be a session, and are stopped when that hold begins. T-2063, inside the chain a kept-later step is waited for at most chain_wait_max_minutes (60, UNCALIBRATED; the day-bar wait is about 5 minutes); a longer wait is left to a later pass.
   unit: IST time window
   range: market hours
   risk_class: OPERATIONS
@@ -3883,24 +3886,6 @@ settings:
     timeout_seconds: 2400
     max_retries: 0
     kite_heavy: true
-  - name: combined_oi
-    module: market_events.combined_oi
-    depends_on:
-    - decisions
-    args:
-    - --session
-    - '{session}'
-    schedule:
-      after_close_minutes: 30
-    not_before: CM_NONCAS.close+210m
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 120
-    max_retries: 0
-    kite_heavy: false
-    config_error_exit_codes:
-    - 2
-    require_output: true
   - name: chain_summary
     module: batch_scheduler.chain
     args:
@@ -3915,7 +3900,7 @@ settings:
     kite_heavy: false
     require_output: true
   label: After-close chain of batch jobs
-  meaning: 'The jobs that run after the close, in order, with their time limits. T-2063 (owner 26 Oct): ONE after-close chain: every job starts at the chain start (16:00 IST) in the listed order, each when the one before it ends; a failed job is recorded and the chain goes on. The jobs that read day candles wait for their finality (not_before: day_bars_final, ~16:05 IST); T-2284: combined_oi (NSE Clearing''s MWPL levels for the near-ban line) waits for NSE''s publication (not_before: close + 210 min, 19:00 IST; UNCALIBRATED, Last-Modified 18:24-18:58 IST on 23-28 Oct 2026), listed just before the summary; the heavy backtest and research jobs (hold: night) run straight after the evening jobs, never inside the market-day hold. The last job writes the chain summary; the host then stops the stack for the night.'
+  meaning: 'The jobs that run after the close, in order, with their time limits. T-2063 (owner 26 Oct): ONE after-close chain: every job starts at the chain start (16:00 IST) in the listed order, each when the one before it ends; a failed job is recorded and the chain goes on. The jobs that read day candles wait for their finality (not_before: day_bars_final, ~16:05 IST); the heavy backtest and research jobs (hold: night) run straight after the evening jobs, never inside the market-day hold. The last job writes the chain summary; the host then stops the stack for the night.'
   unit: list
   range: job names
   risk_class: OPERATIONS

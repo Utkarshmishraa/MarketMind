@@ -1,7 +1,7 @@
-"""T-2284: the after-close job that stores NSE Clearing's combined OI (MWPL) levels in decisions.
+"""T-2284: the morning job that stores NSE Clearing's combined OI (MWPL) levels of the previous session in decisions.
 
 SIMULATED zips in the real file's column layout (combineoi_<DDMMYYYY>.zip holding combineoi_<DDMMYYYY>.csv), fixed
-session dates, mocked NSE and decisions. Fails on the old code: no job module, no MWPL push route, no chain slot.
+session dates, mocked NSE and decisions. Fails on the old code: no job module, no MWPL push route, no morning slot.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from batch_scheduler import jobs as batch_jobs
+from batch_scheduler import jobs as batch_jobs, loop
 from market_events import combined_oi
 from market_events import sources as src
 from orchestrator import api
@@ -63,10 +63,12 @@ def http_for(nse):
 
 
 class Decisions:
-    def __init__(self, status=200):
-        self.status, self.posts = status, []
+    def __init__(self, status=200, stored_as_of=None):
+        self.status, self.posts, self.stored_as_of = status, [], stored_as_of
 
     def __call__(self, request):
+        if request.method == "GET":
+            return httpx.Response(200, json={"as_of": self.stored_as_of, "rows": 0})
         self.posts.append((request.url.path, json.loads(request.content)))
         return httpx.Response(self.status, json={"stored": 2})
 
@@ -156,15 +158,76 @@ def test_push_route_stores_rows_labelled_with_as_of_and_refuses_bad_files(monkey
     assert level["as_of_date"] == "2026-10-28" and level["no_fresh_positions"] is True   # untouched by refused pushes
 
 
-# ---------------------------------------------------------------- the chain slot
-def test_one_chain_slot_waits_for_nse_publication_from_market_schedule():
+# ---------------------------------------------------------------- the morning run: the previous session
+FRI, HOLIDAY_MON, TUE, THU = date(2026, 10, 16), date(2026, 10, 19), date(2026, 10, 20), date(2026, 10, 29)
+
+
+def calendar(holidays=(), unknown=()):
+    """SIMULATED calendar: weekdays trade except ``holidays``; ``unknown`` days are unverified."""
+    def trading_day(day):
+        if day in unknown:
+            return None
+        return day.weekday() < 5 and day not in holidays
+    return trading_day
+
+
+def morning(today, nse, decisions, trading_day):
+    return combined_oi.morning(config(), today, http=http_for(nse), trading_day=trading_day,
+                               push_transport=httpx.MockTransport(decisions), push_sleep=lambda s: None)
+
+
+def test_morning_fetches_the_previous_sessions_file_and_labels_it_with_that_date():
+    nse, decisions = Nse(httpx.Response(200, content=zipped(GOOD_CSV))), Decisions()
+    code, outcome = morning(THU, nse, decisions, calendar())
+    assert code == 0 and outcome["as_of"] == "2026-10-28"                # Thursday morning -> Wednesday's file
+    assert [u for u, _ in nse.calls] == [URL] and decisions.posts[0][1]["as_of"] == "2026-10-28"
+
+
+def test_after_a_holiday_monday_the_previous_session_is_friday_and_the_holiday_does_nothing():
+    trading = calendar(holidays={HOLIDAY_MON})
+    assert combined_oi.previous_session(TUE, trading) == FRI
+    friday = GOOD_CSV.replace("28-OCT-2026", "16-OCT-2026")
+    nse = Nse(httpx.Response(200, content=zipped(friday, name="combineoi_16102026.csv")))
+    decisions = Decisions()
+    assert morning(HOLIDAY_MON, nse, decisions, trading) == (0, {"status": "NO_SESSION",
+                                                                "reason": "2026-10-19 is not a trading session"})
+    assert nse.calls == []
+    code, outcome = morning(TUE, nse, decisions, trading)
+    assert code == 0 and outcome["as_of"] == "2026-10-16"
+    assert nse.calls[0][0].endswith("combineoi_16102026.zip") and decisions.posts[0][1]["as_of"] == "2026-10-16"
+
+
+def test_an_unverified_day_on_the_way_fails_closed():
+    nse, decisions = Nse(httpx.Response(200, content=zipped(GOOD_CSV))), Decisions()
+    code, outcome = morning(TUE, nse, decisions, calendar(unknown={HOLIDAY_MON}))
+    assert code == 2 and outcome["status"] == "UNVERIFIED" and nse.calls == [] and decisions.posts == []
+
+
+def test_a_file_already_stored_is_not_fetched_again():
+    nse, decisions = Nse(httpx.Response(200, content=zipped(GOOD_CSV))), Decisions(stored_as_of="2026-10-28")
+    code, outcome = morning(THU, nse, decisions, calendar())
+    assert code == 0 and outcome["status"] == "ALREADY_STORED" and nse.calls == [] and decisions.posts == []
+
+
+def test_the_morning_slots_are_schedule_anchors_before_the_preopen_and_not_in_the_chain():
     settings = batch_jobs.load_settings()
-    names = [j.name for j in settings.jobs]
-    assert names.count("combined_oi") == 1 and names[-2:] == ["combined_oi", "chain_summary"]
-    job = settings.jobs[names.index("combined_oi")]
-    assert job.module == "market_events.combined_oi" and job.argv(SESSION) == ["--session", "2026-10-28"]
-    assert job.not_before and "." in job.not_before                     # a schedule anchor, not a clock literal
-    at, _ = batch_jobs.not_before_at(settings, job, SESSION)
-    assert at == datetime(2026, 10, 28, 19, 0, tzinfo=IST)               # after the latest seen Last-Modified 18:58 IST
-    chain_start = job.due_at(SESSION, settings.close_on(SESSION))
-    assert (at - chain_start).total_seconds() <= settings.chain_wait_max_minutes * 60   # waited for, never DEFERRED
+    assert "combined_oi" not in [j.name for j in settings.jobs]          # never holds the after-close chain
+    assert settings.chain_wait_max_minutes == 60
+    schedule = batch_jobs.load_loop_schedule()
+    from market_schedule import is_anchor
+    assert schedule.combined_oi_slots and all(is_anchor(s) for s in schedule.combined_oi_slots)
+    day = schedule.on(THU)
+    assert [t.strftime("%H:%M") for t in day.combined_oi_slots] == ["08:10", "08:35"]
+    assert all(t < day.day_hold_start for t in day.combined_oi_slots)    # before the hold and the 09:00 pre-open
+
+
+def test_the_loop_starts_combined_oi_once_per_missed_slot_set_on_a_session_morning(monkeypatch):
+    monkeypatch.setattr(loop, "session_day", lambda d: d == THU)
+    state = loop.LoopState(started_at=datetime(2026, 10, 29, 8, 0, tzinfo=IST), batch_on_start_done=True)
+    assert "combined_oi" not in loop.due_actions(datetime(2026, 10, 29, 8, 5, tzinfo=IST), state)
+    assert "combined_oi" in loop.due_actions(datetime(2026, 10, 29, 8, 11, tzinfo=IST), state)
+    assert "combined_oi" not in loop.due_actions(datetime(2026, 10, 29, 8, 20, tzinfo=IST), state)
+    assert "combined_oi" in loop.due_actions(datetime(2026, 10, 29, 8, 36, tzinfo=IST), state)
+    other = loop.LoopState(started_at=datetime(2026, 10, 30, 8, 0, tzinfo=IST), batch_on_start_done=True)
+    assert "combined_oi" not in loop.due_actions(datetime(2026, 10, 30, 8, 11, tzinfo=IST), other)   # not a session
+    assert loop.COMBINED_OI[1][-2:] == ["market_events.combined_oi", "--previous-session"]

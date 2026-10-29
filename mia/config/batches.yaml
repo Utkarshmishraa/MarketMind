@@ -52,9 +52,7 @@ settings:
   dependency_retry_minutes: 15
   # T-2063: inside the chain pass the runner waits at most this many minutes for a kept-later step (`not_before`), and
   # the jobs after it wait with it; a longer wait is DEFERRED to a later pass. UNCALIBRATED (the day-bar wait is ~5 min).
-  # T-2284: 180 (was 60) so the chain waits for combined_oi's not_before (close + 210 min) from a typical chain end
-  # (~17:00 IST): a DEFERRED step has no later pass that evening and would keep the stack up all night (rest_cycle).
-  chain_wait_max_minutes: 180
+  chain_wait_max_minutes: 60
   # State entries older than this many days are pruned.
   state_retention_days: 120
   # R-095: jobs marked `kite_heavy` are DEFERRED (not run) while the live session is open on a trading day, so an
@@ -92,6 +90,13 @@ loop:
   # Session-day F&O ban-list download at NSE's publication times (market_events.cli download --source nse_fo_ban
   # --scheduled-retry); a slot missed while the container was down runs once on start
   ban_list_slots_ist: ["07:30", "07:50", "08:05", "08:20", "08:40", "08:55", "17:30", "19:00", "21:30"]
+  # T-2284 (T-991 near-ban line): session-day mornings, NSE Clearing's combined OI (MWPL) file of the PREVIOUS
+  # session (python -m market_events.combined_oi --previous-session; market_events.yaml sources.nse_combined_oi).
+  # Not in the after-close chain: NSE publishes the file ~18:24-18:58 IST (Last-Modified 23-28 Oct 2026), after the
+  # chain and the night rest. Schedule anchors only (10 and 35 min after the MORNING_START of deploy/ops.conf, before
+  # the day hold and the 09:00 pre-open): 08:10 and 08:35 on a regular day. A slot missed while the container was down
+  # runs once on start; the second slot is skipped when the first stored the file. UNCALIBRATED.
+  combined_oi_slots_ist: ["CM_CAS.open-65m", "CM_CAS.open-40m"]
   # Live-session recorder, verified trading days only (G8 #20: no fake session log on a holiday or UNKNOWN day):
   # started in this window (08:50 = 10 min before the pre-open; Muhurat 13:55), stopped at the F&O close (15:40: the
   # last 5 minutes of F&O were never recorded at the old 15:35), restarted after a crash at most max_starts times a day
@@ -566,27 +571,6 @@ jobs:
     timeout_seconds: 2400   # 40 min hard kill; the job's own budget is 30 min
     max_retries: 0          # one run per strategy per night; the next night tries again
     kite_heavy: true        # CPU work beside the live stack: also deferred inside the live window
-
-  - name: combined_oi
-    # T-2284 (T-991 near-ban line): NSE Clearing's combined OI file of the session (MWPL + Future Equivalent OI per
-    # stock, market_events.yaml sources.nse_combined_oi) into decisions (POST /api/orchestrator/ban-list/mwpl, the ban
-    # list's route and token), labelled with the file's own trade date. ONE request; a missing, unreadable or other-day
-    # file writes nothing (exit 1, back-off retry); a non-session day does nothing; an unverified day exits 2.
-    # Listed last (before chain_summary) because NSE publishes the file well after the close (Last-Modified 18:24-18:58
-    # IST over 23-28 Oct 2026): not_before = close + 3 h 30 min (19:00 IST in today's era, Muhurat moves it), and the
-    # chain waits for it (settings.chain_wait_max_minutes). UNCALIBRATED (4 sessions). No Kite call, never an order.
-    module: market_events.combined_oi
-    depends_on: [decisions]
-    args: ["--session", "{session}"]
-    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order
-    not_before: "CM_NONCAS.close+210m"
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 120                      # one ~22 KB download and one push
-    max_retries: 0                            # a failure is retried by later passes (T-930 back-off)
-    kite_heavy: false
-    config_error_exit_codes: [2]              # source disabled / no push URL / unverified day: not retried
-    require_output: true
 
   - name: chain_summary
     # T-2063 (owner 26 Oct): the chain's LAST job. Checks every job's recorded result for the session, writes ONE

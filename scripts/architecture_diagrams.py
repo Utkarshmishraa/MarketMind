@@ -98,7 +98,6 @@ JOB_WORDS = {
     "backtest_certify": "holdout certification of family cells",
     "backtest_stale_rebuild": "after-close gate cache rebuild when the code changed it",
     "user_strategies_replay": "your own strategies, research only",
-    "combined_oi": "NSE Clearing's market-wide position limit levels (near-ban line)",
     "chain_summary": "checks every job, writes the summary, then the host rests",
 }
 
