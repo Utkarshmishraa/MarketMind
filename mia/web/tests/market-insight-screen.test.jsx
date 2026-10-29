@@ -175,6 +175,18 @@ describe('charts only on demand: no chart instance or chart request until a draw
 describe('one shared stale limit, read from config (never hard-coded)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it('T-1866: a failed config read says what freshness rule is missing in plain words', () => {
+    const html = T({ data: { config: { data: null, loading: false, error: 'fixture failure' } } });
+    expect(html).toContain('Could not load the quote freshness limit; ages are still shown, and no data is labelled live.');
+    expect(html).not.toContain('STALE LIMIT NOT LOADED');
+  });
+
+  it('T-1868: config problems have a readable singular count', () => {
+    const config = F.q({ ...F.CONTEXT_CONFIG, problems: ['fixture setting issue'] });
+    const html = T({ data: { config } });
+    expect(html).toContain('Some settings need attention (1 issue).');
+  });
+
   it('the Insight context is the insight block of the Orchestrator config/context answer (T-1208: no web parser)', async () => {
     const real = configContext();
     const body = over => new Response(JSON.stringify({ ...real, ...over }), { status: 200, headers: { 'content-type': 'application/json' } });

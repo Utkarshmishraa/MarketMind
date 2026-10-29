@@ -40,6 +40,17 @@ describe('T-2079 one backtest wording for the Desk and the Backtest page', () =>
     expect(line({state: 'UNAVAILABLE', stale: true, message: 'Backtest results unavailable: no gate cache.'}).text)
       .toBe('⚠ Backtest results not available: no gate cache.');
   });
+  it('T-1738: the exact partial layer line is exposed to the page card and the Desk banner', () => {
+    const lineOfLayers = 'Fri 23 Oct for stock daily bars and stock 5-minute bars; index 5-minute bars and option prices only to Thu 22 Oct';
+    const fixture = {...base, state: 'PARTIAL', stale: true, covered_through: '2026-10-23', run_covered_through: '2026-10-23',
+      message: `Backtest results are partial: ${lineOfLayers}.`, data_coverage: {newest_session: '2026-10-23', as_of_session: '2026-10-22', line: lineOfLayers}};
+    expect(line(fixture).text).toBe(`⚠ Backtest results through 23 Oct are partial: ${lineOfLayers}`);
+    const page = familiesView({state: 'OK', families: [], freshness: fixture}, () => '24 Oct 09:00');
+    expect(page.partial).toBe(lineOfLayers);
+    expect(page.status.text).toBe(`Backtest results through 23 Oct are partial: ${lineOfLayers}`);
+    const current = familiesView({state: 'OK', families: [], freshness: {...fixture, state: 'CURRENT', stale: false, data_coverage: {...fixture.data_coverage, line: null}}}, () => '24 Oct 09:00');
+    expect(current.partial).toBeNull();
+  });
   it('the Backtest page run stamp uses the same short word', () => {
     const view = familiesView({state: 'OLDER_VERSION', families: [], run: {finished_at: '2026-10-28T11:33:52+00:00'}, freshness: RULES}, () => '28 Oct 17:03');
     expect(view.runStamp.text).toBe('Rules changed · run 28 Oct 17:03');

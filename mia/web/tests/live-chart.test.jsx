@@ -212,6 +212,7 @@ describe('the closing-auction freeze (schedule era NSE-CAS-2026-08)', () => {
     expect(pre.zones).toEqual([]);
   });
   it('the last-price age counts up and turns STALE at quote_stale_seconds (120 from ideas.yaml)', () => {
+    expect(ageState(null, sec('11:02:00'), 120)).toMatchObject({tone: 'UNAVAILABLE', text: 'Last price is not available'});  // T-1869
     expect(config.staleSeconds).toBe(120);
     expect(ageState(sec('11:00:00'), sec('11:01:59'), 120).tone).toBe('LIVE');
     expect(ageState(sec('11:00:00'), sec('11:02:00'), 120)).toMatchObject({ tone: 'STALE', secs: 120 });
