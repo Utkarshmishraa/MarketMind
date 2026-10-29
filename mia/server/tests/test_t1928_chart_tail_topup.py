@@ -13,7 +13,6 @@ Every candle is SIMULATED; no Kite, no network; a fixed clock."""
 from __future__ import annotations
 
 import asyncio
-import time
 from datetime import datetime, timezone
 
 import pytest
@@ -73,10 +72,9 @@ def test_a_queued_tail_never_holds_the_chart_read_and_finishes_for_the_next_one(
         closed = list(last)
         closed[4] = closed[4] + 2.5                             # the 15:25 bar closed higher than it was at 15:27
         slow = SlowTail(closed)
-        start = time.perf_counter()
-        early = await asyncio.wait_for(_read(tmp_path, slow, LATER), timeout=2)   # old code: waits for the release
-        took = time.perf_counter() - start
-        assert took < svc.TAIL_WAIT_SECONDS + 0.5
+        # old code: the read waits for the release, which never comes (wait_for raises TimeoutError)
+        early = await asyncio.wait_for(_read(tmp_path, slow, LATER), timeout=2)
+        assert not slow.release.is_set() and slow.tail_calls == 1   # answered while the tail was still queued
         assert early["tail_pending"] is True and not early["partial"]
         times = [c["date"][11:16] for c in early["candles"]]
         assert times[-1] == "15:20", "a bar stored while forming must not be shown as closed with its old values"
