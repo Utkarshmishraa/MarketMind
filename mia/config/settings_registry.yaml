@@ -7087,7 +7087,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/strategy_register.py, class: PROTOCOL, names: ["SCHEMA"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
-  - {file: mia/orchestrator/system_status.py, class: OPERATIONS, names: ["WATCHDOG_PERIOD_SECONDS"],
+  - {file: mia/orchestrator/system_status.py, class: OPERATIONS, names: ["WATCHDOG_PERIOD_SECONDS", "_STATUS_THREADS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/replay_lab/backtest/data.py, class: MATH, names: ["INTERVAL_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
