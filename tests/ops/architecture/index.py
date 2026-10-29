@@ -18,6 +18,7 @@ import ast
 import concurrent.futures
 import fnmatch
 import functools
+import multiprocessing
 import os
 import re
 from dataclasses import dataclass, field
@@ -28,6 +29,7 @@ import yaml
 from .source_scan import strip_comments
 
 ROOT = Path(__file__).resolve().parents[3]
+SPAWN = multiprocessing.get_context("spawn")   # the index pool's start method (T-2292, build())
 OWNERS = Path("docs/architecture/owners.yaml")
 PY_ROOTS = ("mia", "aiad/src", "scripts")
 PY_EXCLUDED = ("mia/web",)
@@ -350,7 +352,12 @@ def build(root: Path = ROOT, workers: int | None = None) -> Index:
             jobs.append((rel, str(path), service_of(owners, rel)))
     workers = workers or min(8, os.cpu_count() or 1)
     if workers > 1 and len(jobs) > 50:
-        with concurrent.futures.ProcessPoolExecutor(workers) as pool:
+        # T-2292: "spawn", never fork. The guards lane's pool workers were forked from a pytest process holding the
+        # whole suite (~50 MB of pages shared copy-on-write) and three of them died of SIGSEGV on this PC (26 Oct,
+        # 29 Oct 16:40 and 20:24; WSL cores in %TEMP%\wsl-crashes): each on a plain store to a valid copy-on-write
+        # page, with the fault address reported with bit 42 set, so the test failed with BrokenProcessPool. A spawned
+        # worker is a fresh interpreter (fork + exec): it writes no page shared with the test process.
+        with concurrent.futures.ProcessPoolExecutor(workers, mp_context=SPAWN) as pool:
             scanned = list(pool.map(_scan_python_file, jobs, chunksize=16))
     else:
         scanned = [_scan_python_file(job) for job in jobs]
