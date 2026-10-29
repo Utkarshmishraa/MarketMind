@@ -14,7 +14,8 @@ import pytest
 
 from orchestrator import system_status
 from orchestrator.ideas.pacing import PassTuning
-from orchestrator.supervisor import Supervisor, SupervisorConfig
+from market_observability.supervisor import Supervisor, SupervisorConfig
+from orchestrator import clock as clk
 from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
 
 UTC = timezone.utc
@@ -33,7 +34,7 @@ def _wired(tmp_path, monkeypatch):
             raise outcome["error"]
         return 0
     monkeypatch.setattr(service, "fast_pass", fast_pass)
-    sv = Supervisor(config=SupervisorConfig())
+    sv = Supervisor(config=SupervisorConfig(), clock=clk)
     sv.add_degraded_check("ideas_fast_pass", service.fast_pass_degraded)
     return service, sv, clock, outcome
 
@@ -75,7 +76,7 @@ def test_no_completed_pass_for_three_minutes_in_session_is_degraded_only_in_sess
 
 
 def test_a_broken_check_counts_as_degraded():
-    sv = Supervisor(config=SupervisorConfig())
+    sv = Supervisor(config=SupervisorConfig(), clock=clk)
 
     def broken():
         raise RuntimeError("boom")

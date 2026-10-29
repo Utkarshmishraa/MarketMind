@@ -18,7 +18,7 @@ from orchestrator import aiad_validation as av
 from orchestrator.api import create_app
 from orchestrator.events import DecisionEvents
 from orchestrator.operations import Operations
-from orchestrator.shutdown import stop_tasks
+from market_observability.supervisor import stop_tasks
 from orchestrator.tests.test_runtime import make_settings
 
 pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase

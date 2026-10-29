@@ -44,7 +44,7 @@ from quote_tape import DESK_TAPE_FILE, TAPE_FILES, QuoteTape, TapeReplay
 from orchestrator import chain_symbols, clock as clk
 from market_observability.incidents import IncidentLog
 from orchestrator.inbox import HELD_BACKTEST
-from orchestrator.supervisor import report_process
+from market_observability.supervisor import report_process
 from orchestrator.loopback_url import caller_headers
 
 _TAPE = QuoteTape.from_env(DESK_TAPE_FILE)   # T-827: off unless MIA_QUOTE_TAPE_DIR is set

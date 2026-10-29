@@ -140,8 +140,8 @@ def test_the_registry_row_records_the_callers_clock(tmp_path):
 
 
 def test_the_tracker_reads_no_decisions_code():
-    """T-2145: trades stamps its records with the shared provenance module and its only decisions import left is the
-    worker supervisor in api.py (owners.yaml TO); personal_trades imports no orchestrator package at all."""
+    """T-2145: trades stamps its records with the shared provenance module; T-2165 moved its last decisions import (the
+    worker supervisor) to market_observability; personal_trades imports no orchestrator package at all."""
     import re
     from pathlib import Path
     text = (Path(provenance.__file__).resolve().parents[1] / "trade_tracker" / "personal_trades.py").read_text(

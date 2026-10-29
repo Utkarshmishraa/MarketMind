@@ -10,7 +10,7 @@ import pytest
 
 from orchestrator import batch_health
 from orchestrator import clock as clk
-from orchestrator.supervisor import Supervisor, SupervisorConfig
+from market_observability.supervisor import Supervisor, SupervisorConfig
 
 T0 = datetime(2026, 10, 26, 4, 0, tzinfo=timezone.utc)
 
@@ -26,7 +26,7 @@ def _sv(**kw):
     cfg = SupervisorConfig(backoff_initial=0.0, backoff_max=0.0, failed_after=3, healthy_after=60,
                            incident_after=kw.pop("incident_after", 10),
                            incident_after_seconds=kw.pop("incident_after_seconds", 300.0))
-    return Supervisor(record=lambda e, d: events.append((e, d)), config=cfg), events
+    return Supervisor(record=lambda e, d: events.append((e, d)), config=cfg, clock=clk), events
 
 
 def _names(events):
@@ -132,7 +132,7 @@ def test_heartbeats_and_the_back_off_follow_the_installed_clock(clock):
 def test_report_never_raises_even_when_the_incident_sink_fails():
     def bad_sink(*_):
         raise OSError("sink down")
-    sv = Supervisor(record=bad_sink, config=SupervisorConfig(incident_after=2))
+    sv = Supervisor(record=bad_sink, config=SupervisorConfig(incident_after=2), clock=clk)
     for _ in range(3):
         sv.report("w", RuntimeError("x"))
     sv.report("w")
@@ -268,7 +268,7 @@ class _Insight:
 
 
 def test_a_failing_liquidity_quote_loop_raises_one_incident_shown_on_system(monkeypatch):
-    from orchestrator import supervisor as supervision
+    from market_observability import supervisor as supervision
     from orchestrator.ideas import liquidity
     monkeypatch.setenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004")
     liquidity.reset_quote_state()

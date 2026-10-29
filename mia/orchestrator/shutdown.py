@@ -6,6 +6,7 @@ finish on their own, so systemd's TimeoutStopSec expired and SIGKILLed the proce
 
 `on_exit_signal` chains a callback in front of uvicorn's own SIGINT/SIGTERM handler: the callback ends such
 responses, then uvicorn's handler runs unchanged. It is a no-op outside the main thread (TestClient, pytest).
+The bounded worker stop (`stop_tasks`) lives with the shared supervisor in market_observability/supervisor.py (T-2165).
 """
 from __future__ import annotations
 
@@ -46,14 +47,3 @@ def on_exit_signal(callback: Callable[[], None], loop: asyncio.AbstractEventLoop
                 signal.signal(sig, prior)
     return restore
 
-
-async def stop_tasks(tasks, timeout: float = 2.0) -> set:
-    """Cancel background workers and wait at most `timeout` seconds; returns the tasks that did not finish
-    (a worker blocked in synchronous code cannot be interrupted, but it must not hold the stop)."""
-    tasks = [task for task in tasks if not task.done()]
-    for task in tasks:
-        task.cancel()
-    if not tasks:
-        return set()
-    _, pending = await asyncio.wait(tasks, timeout=timeout)
-    return pending

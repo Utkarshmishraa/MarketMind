@@ -9,11 +9,14 @@ Before this, the Orchestrator's lifespan created tasks and never looked at them 
   * the state of each worker (running / restarting / failed / stale / stopped, last error, restarts, last
     heartbeat) is available to `/health` through `states()` / `ready()`.
 
-The class imports only `orchestrator.clock` (standard library only) so other services (the batch scheduler, the
-tracker) can reuse it: `Supervisor(record=callable_or_None)`; `record(event_name: str, data: dict)` receives incidents.
+Shared plumbing (T-2165, moved from orchestrator/supervisor.py): standard library only, so every service (decisions,
+the batch scheduler, trades) uses the same class: `Supervisor(record=callable_or_None, clock=...)`;
+`record(event_name: str, data: dict)` receives incidents.
 
-T-1619: every time read (heartbeats, back-off waits, streak timers, incident stamps) goes through `orchestrator.clock`,
-the engine clock seam: live that is the real clock; a sandbox or a test installs a ManualClock.
+T-1619 / T-2165: every time read (heartbeats, back-off waits, streak timers, incident stamps) goes through the `clock`
+the CALLER passes (anything with `now()` aware, `monotonic()` and `async sleep(s)`). Decisions and its jobs pass the
+engine clock seam `orchestrator.clock`, so a sandbox or a test that installs a ManualClock keeps simulated time;
+a service off the engine path (trades) passes `SYSTEM_CLOCK`. There is no default: a caller always names its clock.
 
 Environment (all optional, documented defaults):
   WORKER_BACKOFF_INITIAL_SECONDS (1), WORKER_BACKOFF_MAX_SECONDS (60),
@@ -46,11 +49,48 @@ import logging
 import os
 import traceback
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable
-
-from orchestrator import clock as clk
+import time
+from datetime import datetime, timezone
+from typing import Any, Awaitable, Callable, Protocol
 
 _log = logging.getLogger(__name__)
+
+class SupervisorClock(Protocol):
+    def now(self) -> datetime: ...          # aware
+
+    def monotonic(self) -> float: ...
+
+    async def sleep(self, seconds: float) -> None: ...
+
+
+class SystemClock:
+    """The real clock, for a service off the decisions engine path (trades)."""
+
+    def now(self) -> datetime:
+        return datetime.now(timezone.utc)
+
+    def monotonic(self) -> float:
+        return time.monotonic()
+
+    async def sleep(self, seconds: float) -> None:
+        await asyncio.sleep(seconds)
+
+
+SYSTEM_CLOCK = SystemClock()
+
+
+async def stop_tasks(tasks, timeout: float = 2.0) -> set:
+    """Cancel background workers and wait at most `timeout` seconds; returns the tasks that did not finish
+    (a worker blocked in synchronous code cannot be interrupted, but it must not hold the stop). T-223; moved here
+    from orchestrator/shutdown.py with the supervisor (T-2165)."""
+    tasks = [task for task in tasks if not task.done()]
+    for task in tasks:
+        task.cancel()
+    if not tasks:
+        return set()
+    _, pending = await asyncio.wait(tasks, timeout=timeout)
+    return pending
+
 
 RUNNING, RESTARTING, FAILED, STALE, STOPPED = "running", "restarting", "failed", "stale", "stopped"
 
@@ -110,15 +150,12 @@ class Worker:
     task: asyncio.Task | None = field(default=None, repr=False)
 
 
-def _iso() -> str:
-    return clk.now().isoformat()
-
-
 class Supervisor:
     def __init__(self, record: Callable[[str, dict], None] | None = None, config: SupervisorConfig | None = None,
-                 sleep: Callable[[float], Awaitable[None]] | None = None):
+                 sleep: Callable[[float], Awaitable[None]] | None = None, *, clock: SupervisorClock):
         self.record, self.config = record, config or SupervisorConfig.from_env()
-        self._sleep = sleep or clk.sleep   # the restart back-off wait
+        self.clock = clock
+        self._sleep = sleep or clock.sleep   # the restart back-off wait
         self.workers: dict[str, Worker] = {}
         self._stopping = False
         self._announced = False
@@ -127,6 +164,9 @@ class Supervisor:
         self.streaks: dict[str, Streak] = {}
         self._crash_streaks: dict[str, Streak] = {}
         self.degraded_checks: dict[str, Callable[[], dict | None]] = {}   # P4
+
+    def _iso(self) -> str:
+        return self.clock.now().isoformat()
 
     def add_degraded_check(self, name: str, check: Callable[[], dict | None]) -> None:
         """P4: ``check()`` returns None when ``name`` is fine, else a dict with at least ``reason``."""
@@ -152,7 +192,7 @@ class Supervisor:
         self._stopping = False   # a spawn after stop() starts a new lifecycle (an app served twice, tests)
         self.announce()
         worker = Worker(name, factory, required, max_silence, restart_on_exit)
-        worker.last_beat = clk.monotonic()
+        worker.last_beat = self.clock.monotonic()
         self.workers[name] = worker
         worker.task = asyncio.get_running_loop().create_task(self._run(worker), name=f"worker:{name}")
         return worker.task
@@ -163,7 +203,7 @@ class Supervisor:
         self.install()
         if not self._announced:
             self._announced = True
-            self._record("supervisor_started", {"level": "INFO", "started_at": _iso()})
+            self._record("supervisor_started", {"level": "INFO", "started_at": self._iso()})
 
     def install(self) -> None:
         """T-1002: make this the process's supervisor for `report_process` (a shared module's loop)."""
@@ -174,10 +214,10 @@ class Supervisor:
         """Heartbeat from inside a worker that declared `max_silence`."""
         worker = self.workers.get(name)
         if worker:
-            worker.last_beat = clk.monotonic()
+            worker.last_beat = self.clock.monotonic()
             crash = self._crash_streaks.get(name)
             if crash and crash.failures and worker.state == RUNNING and worker.started_at is not None \
-                    and clk.monotonic() - worker.started_at >= self.config.healthy_after:
+                    and self.clock.monotonic() - worker.started_at >= self.config.healthy_after:
                 self._ok(name, crash)   # T-1002: a crashing worker that now stays up has recovered
 
     # -- T-1002: failure streaks -> one incident ---------------------------------------------------------------
@@ -199,10 +239,10 @@ class Supervisor:
         return lambda error=None: self.report(name, error)
 
     def _fail(self, name: str, streak: Streak, error: BaseException, *, source: str = "pass") -> None:
-        now = clk.monotonic()
+        now = self.clock.monotonic()
         streak.failures += 1
         if streak.first_at is None:
-            streak.first_at, streak.first_at_iso = now, _iso()
+            streak.first_at, streak.first_at_iso = now, self._iso()
         streak.error_class, streak.error = type(error).__name__, f"{type(error).__name__}: {error}"[:300]
         failing_for = now - streak.first_at
         due = streak.failures >= self.config.incident_after or (
@@ -222,7 +262,7 @@ class Supervisor:
             _log.warning("worker_recovered", extra={"worker": name, "failures": streak.failures})
             self._record("worker_recovered", {"level": "INFO", "severity": "CLEARED", "worker": name,
                                               "failures": streak.failures, "failing_since": streak.first_at_iso,
-                                              "failing_for_seconds": round(clk.monotonic() - (streak.first_at or 0), 1),
+                                              "failing_for_seconds": round(self.clock.monotonic() - (streak.first_at or 0), 1),
                                               "last_error_class": streak.error_class})
         streak.failures, streak.first_at, streak.first_at_iso, streak.raised = 0, None, None, False
         streak.error_class = streak.error = None
@@ -250,13 +290,13 @@ class Supervisor:
             self.beat(name)
 
     async def _nap_sleep(self, seconds: float) -> None:
-        await clk.sleep(seconds)
+        await self.clock.sleep(seconds)
 
     # -- the wrapper ------------------------------------------------------------------------------------------
     async def _run(self, worker: Worker) -> None:
         backoff = self.config.backoff_initial
         while not self._stopping:
-            worker.state, worker.started_at = RUNNING, clk.monotonic()
+            worker.state, worker.started_at = RUNNING, self.clock.monotonic()
             worker.last_beat = worker.started_at
             error: BaseException | None = None
             try:
@@ -275,7 +315,7 @@ class Supervisor:
             if self._stopping:
                 worker.state = STOPPED
                 return
-            ran_for = clk.monotonic() - (worker.started_at or 0)
+            ran_for = self.clock.monotonic() - (worker.started_at or 0)
             crash = self._crash_streaks.setdefault(worker.name, Streak())
             if ran_for >= self.config.healthy_after:
                 worker.consecutive_failures, backoff = 0, self.config.backoff_initial
@@ -284,7 +324,7 @@ class Supervisor:
             worker.consecutive_failures += 1
             worker.restarts += 1
             summary = f"{type(error).__name__}: {error}"[:300]
-            worker.last_error, worker.last_error_at = summary, _iso()
+            worker.last_error, worker.last_error_at = summary, self._iso()
             failed = worker.consecutive_failures >= self.config.failed_after
             worker.state = FAILED if failed else RESTARTING
             tb = "".join(traceback.format_exception(type(error), error, error.__traceback__))[-3000:]
@@ -313,7 +353,7 @@ class Supervisor:
 
     # -- readout ----------------------------------------------------------------------------------------------
     def states(self) -> dict[str, dict[str, Any]]:
-        now = clk.monotonic()
+        now = self.clock.monotonic()
         out: dict[str, dict[str, Any]] = {}
         for name, w in self.workers.items():
             state = w.state
@@ -348,7 +388,6 @@ class Supervisor:
         return not bad, bad
 
     async def stop(self, timeout: float = 2.0) -> set:
-        from orchestrator.shutdown import stop_tasks
         global _PROCESS
         self._stopping = True
         if _PROCESS is self:
