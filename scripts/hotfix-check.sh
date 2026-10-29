@@ -35,8 +35,11 @@ freeze_end() { python3 "$REPO/scripts/market_hours_guard.py" --json | python3 -c
 "${G[@]}" diff "$BASE" "$SHA" >"$WORK/diff.txt"
 mkdir -p "$WORK/src" && "${G[@]}" archive "$SHA" | tar -x -C "$WORK/src" || { say "[hotfix-check] git archive failed"; exit 2; }
 say "[hotfix-check] $SERVICE ${SHA:0:8}: $(grep -c . "$OUT/changed.txt") changed file(s) since ${BASE:0:8} (last good deploy)"
+# T-2269: inside the change freeze (the one hold rule; exit 1 = not held, anything else holds: fail closed) a change to
+# a backtest fingerprint file is refused; off-market the plan only notes the rebuild
+OFF=(); python3 "$REPO/scripts/market_hours_guard.py" --held >/dev/null 2>&1; [ "$?" = 1 ] && OFF=(--off-market)
 python3 "$WORK/src/scripts/hotfix_plan.py" plan --root "$WORK/src" --service "$SERVICE" --changed "$OUT/changed.txt" \
-  --diff "$WORK/diff.txt" >"$OUT/plan.txt" 2>&1
+  --diff "$WORK/diff.txt" "${OFF[@]}" >"$OUT/plan.txt" 2>&1
 pc=$?
 row() { printf '%s\t%s\t%s\t%s\t%s\t%ss\t%s\n' "$(date -u +%FT%TZ)" "${SHA:0:8}" "$SERVICE" "${BASE:0:8}" "$1" "$(( $(date +%s) - T0 ))" "$OUT" \
           >>"$REPO/local-data/deploy-smoke/hotfix/log.tsv"; }
@@ -45,7 +48,7 @@ if [ "$pc" = 3 ]; then
   row REFUSED; exit 3
 elif [ "$pc" != 0 ]; then say "[hotfix-check] planning failed:"; tee -a "$LOG" <"$OUT/plan.txt"; row ERROR; exit 2; fi
 get() { awk -F'\t' -v k="$1" '$1 == k {print $2}' "$OUT/plan.txt"; }
-# T-1358: a warning, never a refusal (the hotfix still goes ahead)
+# T-1358 / T-2269: off-market a backtest fingerprint change is a note (the rebuild follows); in the freeze it was refused
 while IFS= read -r w; do [ -n "$w" ] && say "[hotfix-check] WARNING: $w"; done < <(get WARN)
 read -r -a PYT <<<"$(get PYTEST)"; read -r -a PYTT <<<"$(get PYTEST_TIMING)"; RUN_DIR="$(get RUN_DIR)"
 read -r -a NODE <<<"$(get NODE)"; read -r -a JSC <<<"$(get JSCHECK)"; read -r -a VIT <<<"$(get VITEST)"
