@@ -22,7 +22,8 @@ from orchestrator.ideas.equity import daily_contexts
 from orchestrator.ideas.messages import render
 from orchestrator.ideas.options import Contract
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
-from orchestrator.ideas.rvol import profile_for
+from orchestrator.ideas.rvol import SessionProfiles
+from orchestrator.ideas.simulate import by_session
 from orchestrator.ideas.staged import index_levels, simulate_staged, staged_defaults
 from orchestrator.test_mode import LABEL
 from replay_lab.outcomes import load_costs
@@ -96,6 +97,7 @@ def run(sessions: list[date], symbols: list[str], params: dict, options: OptionM
         if not daily or not minutes:
             continue
         contexts = daily_contexts(symbol, daily)
+        profiles = SessionProfiles(by_session(minutes), params)   # T-1753: slot totals once per session, not per ask
         for session in sessions:
             prev = [c for c in contexts if c.session < session]
             bars = [b for b in minutes if b.session == session]
@@ -109,10 +111,9 @@ def run(sessions: list[date], symbols: list[str], params: dict, options: OptionM
             if symbol == "NIFTY 50":
                 opening = [b for b in bars if b.ts.astimezone(IST).time() < index_plan.PLAN_AT]   # T-1528: the live window
                 levels.append({"session": session.isoformat(), **index_levels(index_plan.INDEX_PLAN_SYMBOL, prev[-1], opening, params, contracts, session)})
-            # T-876: time-of-day relative volume from the earlier sessions of the same minute series
-            keep = int((params.get("relative_volume") or {}).get("sessions") or 0)
-            days = set(sorted({b.session for b in minutes if b.session < session})[-keep:]) if keep > 0 else set()
-            profile = profile_for([b for b in minutes if b.session in days], session, params)
+            # T-876: time-of-day relative volume from the last relative_volume.sessions earlier sessions of the same
+            # minute series
+            profile = profiles.profile(session)
             ideas += simulate_staged(symbol, prev[-1], bars, contracts, options, params, volume_profile=profile,
                                      market_bars=[b for b in market or [] if b.session == session], costs=costs)
     return ideas, levels
