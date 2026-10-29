@@ -25,6 +25,7 @@ Requirements are recorded as R-xxx in `docs/BOARD.md`. This file collects the de
 | D-008 | No hard-coded win rates, half-Kelly sizing, or STRONG BUY/certainty wording |
 | D-009 | No conviction score. Show checkable facts and, later, measured hit rates with n and intervals |
 | D-010 | Personal analytics page from read-only Kite data |
+| D-011 | The backtest gate is ADVISORY for every idea family (owner, 29 Oct 2026; section below): its verdict is shown on every card, it never holds a card or keeps it out of Ready to take |
 | R-100 (6 Oct) | Risk 2% per trade (display; the owner's own choice, re-confirmed 8 Oct against both expert reviews' 1 %); capital cap 15% per trade (recommended range 12-15 % by the risk second opinion, docs/reviews/2026-10/risk-second-opinion-2026-10-08.md D2a; the owner chose 15 % on 8 Oct ~23:15; was 4%); advisory trade-count chip at 10 (recommended by the same review, D3a; accepted by the owner 8 Oct ~23:15). Risk %, capital cap and the chip were removed 16 Oct (owner, T-882). Reference capital Rs 3 lakh; NIFTY options first, stocks on paper; no stop-the-day rule; weekly/monthly brakes display-only; event days annotated, not blocked; sound/flash only for taken trades; renew Kite after 4 Nov and keep the data layer provider-neutral |
 | 2 Oct | Every notification goes to the Orchestrator first and needs approval; dashboards show the top buy/sell, not the universe |
 | 5 Oct | Accuracy = T1 before stop, always with net rupees after costs; the most recent 25% of sessions is the holdout (T-052); an ambiguous bar counts as stop (T-053). All three recommended by the lead (docs/LIQUIDE_PLAN.md, commit fccc746d; research docs/research/T-053-ambiguous-bars.md); accepted by the owner 5 Oct 2026 |
@@ -191,3 +192,19 @@ and the never-set kill switches `PERSONAL_TRADES_ENABLED`, `PERSONAL_PLAN_EXIT_A
 (the AIAD token is the one switch) and `AIAD_LOCAL_SHADOW` (the finished local-vs-cloud experiment). The safe-defaults
 rule in CLAUDE.md now names the real rails. Items 5-6 of the audit (one family status; calibrated thresholds) wait for
 a replay proof.
+
+## 29 Oct 2026: D-011 the backtest gate is advisory for every family (owner)
+Owner, 29 Oct ~16:30 IST: "flip the switch today", and to the scope question: ALL FAMILIES. Built as
+`risk.yaml backtest_gate.mode: advisory` (T-2261), the one switch (`backtest_gate.advisory_mode`, settings registry
+`rules.backtest_gate_mode`). The verdict (expectancy after costs, stressed, n, T1 vs break-even, evidence state) is
+still computed, stored and shown on every card, as a plain advisory line ("Backtest: loses ₹186 / lot after costs
+(604 past trades, T1 58% vs 64% needed) — advisory, not a block": amber, green when the expectancy is above zero). It
+never holds a card (no new HELD_BACKTEST) and never keeps a card out of the Desk's "Ready to take" lane
+(`orchestrator/ideas/desk_action.py`), and approval no longer needs an ELIGIBLE verdict. Every other check still
+gates Ready: the risk gate (its non-overridable blocks such as quote_vs_levels and the premium chase included),
+liquidity, entry triggered, inside the entry window, the T-1006 loss filters and the honest-data rules. Cards held
+before the switch keep their stored HELD_BACKTEST status (history, never rewritten); new ideas follow the new mode.
+**Supersedes:** the 22 Oct enforce_negative hold (T-1357) with its 22 Oct version-mismatch and 26 Oct no-figure
+extensions (T-1358, T-2077) above; rule A1 "backtest not negative" for the Ready lane in
+`docs/reviews/2026-10-28-ui-rethink.md` (28 Oct); and the 25 Oct owner decision that the gate leaves shadow only after a
+certified family. The holding modes stay in the code for a future owner decision.

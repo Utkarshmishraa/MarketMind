@@ -26,6 +26,11 @@ whose cell had a negative expectancy in that last complete run is held too, labe
 <date>)'; an old figure never releases an entry or makes anything ELIGIBLE. Every such verdict (any mode) also names
 that previous-build figure in its reason, so a card shows the last figure instead of a bare version mismatch.
 
+T-2261 (``mode: advisory``, owner 29 Oct 2026 ~16:30 IST, D-011, the committed setting): "flip the switch today",
+ALL FAMILIES. The verdict is computed, stored and shown exactly as in shadow, nothing is ever HELD_BACKTEST, and the
+Desk's Ready-to-take rule (desk_action.py) shows the verdict as an advisory line instead of blocking on it
+(``advisory_mode``). Every other check still gates Ready.
+
 Approval never waits on a backtest: the cache is opened read-only (an indexed SQLite lookup) and an absent cache
 file is HOLD ``NO_CACHE``. Decision support only: nothing here sizes, approves, routes or places an order.
 """
@@ -46,17 +51,20 @@ from orchestrator import clock as clk
 
 SCHEMA = 1
 ELIGIBLE, HOLD, NOT_APPLICABLE = "ELIGIBLE", "HOLD", "N/A"
-MODES = ("off", "shadow", "enforce", "enforce_negative")
+MODES = ("off", "shadow", "advisory", "enforce", "enforce_negative")
 # T-1357 (owner, 22 Oct 2026): the modes that hold entry events. enforce holds every entry that is not ELIGIBLE;
 # enforce_negative holds only an entry whose verdict carries a backtest expectancy after costs below zero.
 HOLDING_MODES = ("enforce", "enforce_negative")
+# T-2261 (owner 29 Oct 2026, D-011): advisory = verdict computed and shown, never a hold, and never a block of the
+# Desk's Ready-to-take lane (desk_action.py reads advisory_mode()). Routing is as in shadow.
+ADVISORY = "advisory"
 DIRECTION = {"CE": 1, "BUY": 1, "PE": -1, "SELL": -1}
 from market_contracts.kite_names import index_daily_key   # T-905: IdeaStore daily-bar key of an index (one home)
 REQUIRED = ("min_trades", "min_sessions", "min_t_stat", "min_t1_rate", "min_expectancy_rupees", "min_expectancy_ci_low_rupees",
             "min_stressed_expectancy_rupees", "max_drawdown_r", "min_walk_forward_positive_share",
             "max_stats_age_sessions", "layers")
 TEXT = {
-    "INVALID_MODE": "backtest_gate.mode is not off / shadow / enforce / enforce_negative",
+    "INVALID_MODE": "backtest_gate.mode is not off / shadow / advisory / enforce / enforce_negative",
     "THRESHOLD_MISSING": "a risk.yaml backtest_gate threshold is missing",
     "UNKNOWN_KIND": "no deciding layer for this idea kind",
     "UNMAPPED_FAMILY": "family not in config/strategies.yaml",
@@ -854,6 +862,18 @@ def enforce_mode(settings: dict | None = None) -> bool:
         return _last_mode is None or _last_mode in HOLDING_MODES
     _last_mode = str(gate.get("mode", "off"))
     return _last_mode in HOLDING_MODES
+
+
+def advisory_mode(settings: dict | None = None) -> bool:
+    """T-2261 (owner 29 Oct 2026, D-011): True when risk.yaml backtest_gate.mode is ``advisory``: the backtest verdict
+    is shown on every card but never holds it or keeps it out of Ready to take. Fails CLOSED: an unreadable risk.yaml
+    (risk_gate.load_config gives {}) or any other mode is False, so the backtest blocks Ready as before."""
+    try:
+        gate = (settings if settings is not None else load_settings())["gate"]
+    except Exception as exc:  # noqa: BLE001 - unreadable config: the backtest keeps blocking Ready (fail closed)
+        log.warning("backtest_gate_config_unreadable error=%s", type(exc).__name__)
+        return False
+    return isinstance(gate, dict) and gate.get("mode") == ADVISORY
 
 
 @dataclass

@@ -1016,7 +1016,7 @@
       const limitsOn = Boolean(reasons.session_budget || reasons.window || reasons.sector);
       const why = seg === 'FNO'
         ? (limitsOn ? 'F&O count limits are ON (session cap, one per 15-minute window, one per sector), so some ideas were held back. ' : 'F&O has no count limit (your decision, 8 Oct): every idea whose gates all pass is alerted. ')
-          + 'An idea that fails a check (risk, ban list, backtest, liquidity, entry not reached, time window) is never dropped: it is listed under Watch only with its one blocking reason. '
+          + 'An idea that fails a check (risk, ban list, liquidity, entry not reached, time window) is never dropped: it is listed under Watch only with its one blocking reason. The backtest result is shown on every card as advice, never as a block (owner, 29 Oct). '
           + 'Only an idea that passes every check is Ready to take, and only that change makes a sound. '
           + 'A duplicate is the same underlying and option type already alerted this session. Held-back ideas are still tracked (Review -> Paper ideas). '
           + 'The count-limit switch is notifications.fno_count_limits in config/ideas.yaml (off since 8 Oct). Counts start from when this record was added.'
@@ -1155,6 +1155,9 @@
         since: row.desk.readySince ? `Ready since ${hhmm(row.desk.readySince)}` : 'Ready now'} : null,
       watch: R.verdictText(row).watch,
       paper: row.desk && row.desk.action !== 'TAKE' ? row.desk.paper || '' : '',
+      // T-2261 (owner 29 Oct 2026): the backtest verdict as advice on every card (amber when it loses or has no figure,
+      // green when it makes money after costs); it never decides the lane
+      backtest: row.desk && row.desk.backtest && !row.test ? row.desk.backtest : null,
       // T-2100: a carried option (no 15:15 exit): its expiry and sessions left, holding cost per lot per day, gap note
       carry: row.kind === 'position' && row.carry ? [row.carry.expiry, row.carry.cost, row.carry.gap].join(' · ') : '',
       carryTitle: row.kind === 'position' && row.carry ? `${row.carry.noPlanExit}. ${row.carry.costTitle}` : '',
@@ -1170,7 +1173,7 @@
       dim: Boolean(row.dim), test: Boolean(row.test), capped: Boolean(row.capped), pastSl: Boolean(row.pastSl),
       evidence,
       ariaLabel: `${row.name}${row.side ? ` · ${row.side}` : ''}. ${row.chip ? row.chip.text : ''}${evidence ? `. Trade evidence: ${evidence.word}. ${evidence.reason}` : ''}${row.pastSl ? `. ${PAST_SL}` : ''}${weak ? `. ${weak.text}` : ''}`,
-      sig: [row.name, row.side, line2, row.sub, row.dist, row.desk && [row.desk.action, row.desk.reason, row.desk.why, row.desk.risk, row.desk.readySince, row.desk.paper], row.carry && row.carry.expiry, row.carry && row.carry.cost, row.lvl || row.holdLine || '', row.metric, row.metricTone, row.chip, row.ideaStatus && row.ideaStatus.word, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, selected, weak && weak.text, evidence && [evidence.word, evidence.reason], plain && plain.answers.map(a => [a.colour, a.text])],
+      sig: [row.name, row.side, line2, row.sub, row.dist, row.desk && [row.desk.action, row.desk.reason, row.desk.why, row.desk.risk, row.desk.readySince, row.desk.paper, row.desk.backtest && row.desk.backtest.text], row.carry && row.carry.expiry, row.carry && row.carry.cost, row.lvl || row.holdLine || '', row.metric, row.metricTone, row.chip, row.ideaStatus && row.ideaStatus.word, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, selected, weak && weak.text, evidence && [evidence.word, evidence.reason], plain && plain.answers.map(a => [a.colour, a.text])],
     };
   }
   // T-2083 / T-2111: Watch only keeps its first three cards (newest first) at every desktop width; expanding reveals the

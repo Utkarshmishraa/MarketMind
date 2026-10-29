@@ -80,13 +80,13 @@ def without_gate(text: str) -> dict:
 
 # ── committed enforcement and explicit annotate mode ─────────────────────────────────────────────────────────
 
-def test_committed_config_is_enforce_negative_and_keeps_the_enforce_settings_ready():
-    """T-1357 (owner, 22 Oct 2026; replaces the T-775 shadow of 15 Oct for negative families only): enforce_negative
-    holds, approvable with a written reason; the index plan stays as in shadow."""
+def test_committed_config_is_advisory_and_keeps_the_enforce_settings_ready():
+    """T-2261 (owner, 29 Oct 2026, D-011; replaces the T-1357 enforce_negative of 22 Oct): advisory holds nothing and
+    never blocks Ready to take; the index plan stays as in shadow."""
     from orchestrator.tests.test_backtest_gate import RISK
     gate = RISK["backtest_gate"]
-    assert gate["mode"] == "enforce_negative" and gate["allow_override"] is True and gate["index_plan"] == "info_only"
-    assert backtest_gate.enforce_mode() is True
+    assert gate["mode"] == "advisory" and gate["allow_override"] is True and gate["index_plan"] == "info_only"
+    assert backtest_gate.enforce_mode() is False and backtest_gate.advisory_mode() is True
     assert backtest_gate.index_plan_policy() is None          # info_only exists only in enforce
     assert not hasattr(backtest_gate, "pipeline_release_gate")   # T-2122: the NIFTY ALERT release gate is deleted
 

@@ -11,6 +11,13 @@ rule. Every Desk queue row gets ``desk_action``:
 * WATCH everything else, with ``watch_reason``: the ONE blocking reason in plain words, first failing check in the
         order above. Held-by-backtest ideas are WATCH rows with that reason, never hidden.
 
+T-2261 (owner 29 Oct 2026 ~16:30 IST, D-011: "flip the switch today", ALL FAMILIES): when risk.yaml
+backtest_gate.mode is ``advisory`` (backtest_gate.advisory_mode, the one switch) the backtest check above is skipped:
+its verdict never keeps a card out of Ready to take. Every row then carries ``backtest_advisory`` {text, tone}: the
+verdict in plain words ("Backtest: loses ₹186 / lot after costs (604 past trades, T1 58% vs 64% needed) - advisory,
+not a block"), tone ``warn`` (amber) unless the expectancy after costs is above zero (``good``, green). A card stored
+HELD_BACKTEST before the switch stays Watch only: stored statuses are history and are never rewritten.
+
 T-2112: a WATCH row also carries ``paper``: the paper result "if bought at the trigger" (side-signed, per lot, from
 the live exit-side price, labelled PAPER, never mixed with real P&L) and the distance of the live price to the entry,
 stop and T1. Kinds whose result is not modelled say so.
@@ -173,6 +180,45 @@ def backtest_figure(item: dict) -> tuple[bool, str]:
     return False, f"Backtest unproven: {why}"
 
 
+def _rate(value) -> float | None:
+    """A rate as a fraction (the gate stores fractions; a value above 1 is a percent); None when not a number."""
+    v = _num(value)
+    return None if v is None else v / 100 if v > 1 else v
+
+
+def backtest_advisory(item: dict) -> dict:
+    """T-2261: the card's backtest verdict as one advisory line {text, tone}: expectancy after costs per lot, the
+    number of past trades, T1 against the break-even T1 rate and the double-cost (stressed) figure, each only when the
+    card has it (never invented). tone ``good`` when the expectancy after costs is above zero, else ``warn``."""
+    pay = _pay(item)
+    hold = pay.get("backtest_hold") if isinstance(pay.get("backtest_hold"), dict) else {}
+    gate = pay.get("backtest_gate") if isinstance(pay.get("backtest_gate"), dict) else {}
+    figures = hold.get("figures") if isinstance(hold.get("figures"), dict) else {}
+
+    def fig(key):
+        value = figures.get(key)
+        return value if value is not None else gate.get(key)
+    exp, n, stressed = _num(fig("expectancy")), _num(fig("n")), _num(fig("stressed_expectancy"))
+    t1, be = _rate(fig("t1_rate")), _rate(fig("break_even_t1_rate"))
+    facts = []
+    if n is not None:
+        facts.append(f"{n:,.0f} past trade{'' if n == 1 else 's'}")
+    if t1 is not None:
+        facts.append(f"T1 {t1:.0%}" + (f" vs {be:.0%} needed" if be is not None else ""))
+    if stressed is not None:
+        facts.append(f"with double costs {rupees(stressed, True)}")
+    detail = f" ({', '.join(facts)})" if facts else ""
+    if exp is None:
+        why = gate.get("reason") or gate.get("code") or "no backtest verdict on this card"
+        return {"text": f"Backtest: no figure yet ({why}) — advisory, not a block", "tone": "warn"}
+    if exp > 0:
+        return {"text": f"Backtest: makes {rupees(exp, True)} / lot after costs{detail} — advisory", "tone": "good"}
+    if exp < 0:
+        return {"text": f"Backtest: loses {rupees(abs(exp))} / lot after costs{detail} — advisory, not a block",
+                "tone": "warn"}
+    return {"text": f"Backtest: breaks even after costs{detail} — advisory, not a block", "tone": "warn"}
+
+
 def _liquidity(item: dict) -> tuple[bool, str]:
     """(passes, words) for the card's live quote; cash is judged on its live price only."""
     if kind_of(item) not in QUOTED_KINDS:
@@ -290,8 +336,21 @@ def paper_block(item: dict, lv: dict | None = None) -> str | None:
     return " · ".join([head, *parts, *([basis] if basis else [])])
 
 
-def verdict(item: dict, lane: str) -> dict:
-    """{desk_action, watch_reason | why_take, risk_1_lot} for one queue row in ``lane`` (a monitor queue lane)."""
+def verdict(item: dict, lane: str, advisory: bool | None = None) -> dict:
+    """{desk_action, watch_reason | why_take, risk_1_lot} for one queue row in ``lane`` (a monitor queue lane).
+    ``advisory`` (T-2261): the backtest gate's mode is advisory (None = read the one switch,
+    backtest_gate.advisory_mode); the backtest then never blocks TAKE and the row carries ``backtest_advisory``."""
+    if advisory is None:
+        from orchestrator.ideas import backtest_gate
+        advisory = backtest_gate.advisory_mode()
+    out = _verdict(item, lane, advisory)
+    status = str(item.get("status") or "").upper()
+    if advisory and not item.get("test") and lane != "held" and status != "HELD_BACKTEST":
+        out["backtest_advisory"] = backtest_advisory(item)
+    return out
+
+
+def _verdict(item: dict, lane: str, advisory: bool) -> dict:
     from orchestrator.ideas import paper_only
     pay, lv = _pay(item), levels_of(item)
     status = str(item.get("status") or "").upper()
@@ -311,7 +370,8 @@ def verdict(item: dict, lane: str) -> dict:
         at = _hhmm(item["already_approved"].get("approved_at"))
         return watch(f"Already approved{f' at {at}' if at else ''}: this is its update, not a second trade")
     passes, bt_words = backtest_figure(item)
-    if lane == "held" or status == "HELD_BACKTEST" or not passes:
+    # T-2261: a card stored HELD_BACKTEST stays Watch only (history); in advisory mode the figure itself never blocks
+    if lane == "held" or status == "HELD_BACKTEST" or (not passes and not advisory):
         return watch(bt_words)
     if status != "PENDING_APPROVAL":
         return watch(f"Status {status.lower().replace('_', ' ') or 'unknown'}: not open")
@@ -327,25 +387,30 @@ def verdict(item: dict, lane: str) -> dict:
     triggered, trig_words = _trigger(item, lv)
     if not triggered:
         return watch(trig_words)
-    out = {"desk_action": TAKE, "why_take": " · ".join([bt_words, "Risk checks pass", liq_words, trig_words,
-                                                         "Inside the entry window"])}
+    out = {"desk_action": TAKE, "why_take": " · ".join([*([] if advisory else [bt_words]), "Risk checks pass", liq_words,
+                                                         trig_words, "Inside the entry window"])}
     risk = risk_1_lot(item, lv)
     if risk is not None:
         out["risk_1_lot"] = risk
     return out
 
 
-def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None) -> list[dict]:
+def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None, advisory: bool | None = None) -> list[dict]:
     """Stamp every queue row of ``lanes`` in place (desk_action and its fields; a WATCH row its paper block; a TAKE row
-    its ready_since / ready_alert_key from ``ready`` {idea_id: {at, alert_key}}). Returns the TAKE rows."""
+    its ready_since / ready_alert_key from ``ready`` {idea_id: {at, alert_key}}). Returns the TAKE rows. ``advisory``:
+    as in ``verdict`` (read once here for every row when None)."""
+    if advisory is None:
+        from orchestrator.ideas import backtest_gate
+        advisory = backtest_gate.advisory_mode()
     takes = []
     for lane in LANES:
         for item in lanes.get(lane) or []:
             if not isinstance(item, dict):
                 continue
-            for key in ("desk_action", "watch_reason", "why_take", "risk_1_lot", "ready_since", "ready_alert_key", "paper"):
+            for key in ("desk_action", "watch_reason", "why_take", "risk_1_lot", "ready_since", "ready_alert_key", "paper",
+                        "backtest_advisory"):
                 item.pop(key, None)
-            item.update(verdict(item, lane))
+            item.update(verdict(item, lane, advisory))
             if item["desk_action"] == TAKE:
                 hit = (ready or {}).get(str(_pay(item).get("idea_id") or ""))
                 item["ready_since"] = hit["at"] if hit else None

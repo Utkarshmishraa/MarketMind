@@ -62,7 +62,7 @@ _STATS_KEYS = ("n", "t1_rate", "expectancy_rupees", "total_rupees", "worst_trade
                "max_drawdown_rupees", "avg_time_to_t1_minutes", "from", "to", "sessions")
 _BACKTEST_GATE_KEYS = ("schema", "verdict", "code", "reason", "mode", "routing", "layer", "thresholds", "session",
                        "event_type", "n", "expectancy", "ci_level", "ci_low", "ci_high", "stressed_expectancy", "max_dd",
-                       "t1_rate")
+                       "t1_rate", "break_even_t1_rate")   # T-2261: the advisory line's "vs X% needed"
 
 
 def _stats(block, keys=_STATS_KEYS) -> dict | None:

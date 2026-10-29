@@ -101,6 +101,7 @@ export function DeskRow({row, asset = null, selected, glossary, onSelect}) {
         {v.watch ? <span className={styles.rwait} data-testid="watch-only">{v.watch}</span> : null}
         {v.paper ? <span className={styles.rpaper} data-testid="paper-result">{v.paper}</span> : null}
         {v.take ? <span className={styles.rtake} data-testid="why-take">{[v.take.why, v.take.risk, v.take.since].filter(Boolean).join(' · ')}</span> : null}
+        {v.backtest ? <span className={styles.rbt} data-tone={v.backtest.tone} data-testid="backtest-advisory">{v.backtest.text}</span> : null}
         {v.carry ? <span className={styles.rwait} data-testid="row-carry" title={v.carryTitle || undefined}>{v.carry}</span> : null}
       </span>
       <span className={styles.rlvl} title={v.line3Title} data-field="line3">{v.line3}</span>

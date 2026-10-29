@@ -404,18 +404,18 @@ settings:
     kind: yaml
     file: mia/config/risk.yaml
     path: backtest_gate.mode
-  default: enforce_negative
+  default: advisory
   label: Backtest gate mode
-  meaning: 'off: nothing. shadow: a verdict is stored and shown, routing unchanged. enforce: only backtest-eligible ideas enter the approval inbox; missing or unproven evidence is held. enforce_negative: only an idea whose backtest expectancy after costs is negative is held (no sound, not in To decide, listed under Held by backtest with its numbers); every other idea is routed as in shadow.'
+  meaning: 'off: nothing. shadow: a verdict is stored and shown, routing unchanged. enforce: only backtest-eligible ideas enter the approval inbox; missing or unproven evidence is held. enforce_negative: only an idea whose backtest expectancy after costs is negative is held (no sound, not in To decide, listed under Held by backtest with its numbers); every other idea is routed as in shadow. advisory: the verdict is stored and shown on every card, nothing is held and the Desk''s Ready to take never waits on it (shown as an advisory line); every other check still gates Ready.'
   unit: mode
-  range: off | shadow | enforce | enforce_negative
+  range: off | shadow | advisory | enforce | enforce_negative
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  enforcement_evidence: 'backtest_gate.mode is enforce_negative: an entry whose verdict carries a negative expectancy after costs is stored HELD_BACKTEST (orchestrator/ideas/backtest_gate.py holds_for; tests mia/orchestrator/tests/test_t1357_negative_expectancy_hold.py).'
+  enforcement_evidence: 'backtest_gate.mode is advisory: no entry is stored HELD_BACKTEST (backtest_gate.enforce_mode is False) and the Desk''s take-or-watch rule skips the backtest check, adding a backtest_advisory line to every card (orchestrator/ideas/desk_action.py verdict, backtest_gate.advisory_mode; tests mia/orchestrator/tests/test_t2261_backtest_advisory.py).'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Owner decision 22 Oct 2026 ~15:00 (T-1357, docs/DECISIONS.md): "Yes: families whose backtest expectancy after costs is negative are held from sound and To decide, shown in a visible ''Held by backtest'' section with the numbers; everything else unchanged. Keep improving those families with replay-tested fixes." Replaces the T-775 shadow (owner, 15 Oct 2026) for the negative families only; unproven families and unknown expectancy are unchanged. A routing policy chosen by the owner, not a market fact, so validation does not apply (NOT_APPLICABLE).'
+  note: 'Owner decision 29 Oct 2026 ~16:30 IST (T-2261, docs/DECISIONS.md D-011): "flip the switch today", ALL FAMILIES: the backtest gate is advisory for every idea family; its verdict is shown on every card but never holds a card or blocks Ready to take. Supersedes the 22 Oct 2026 enforce_negative hold (T-1357, T-1358, T-2077), the 28 Oct UI-rethink rule A1 "backtest not negative" for the Ready lane and the 25 Oct decision that the gate leaves shadow only after a certified family. A routing policy chosen by the owner, not a market fact, so validation does not apply (NOT_APPLICABLE).'
   glance: backtest_gate
 - id: rules.backtest_gate_allow_override
   group: rules
@@ -5532,7 +5532,7 @@ settings:
     file: mia/config/risk.yaml
     path: backtest_gate
   default:
-    mode: enforce_negative
+    mode: advisory
     applies_to:
     - OPTION
     - EQUITY
@@ -5569,7 +5569,7 @@ settings:
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   enforcement: ADVISORY
-  enforcement_evidence: 'Thresholds of the backtest gate verdict, which is shown on every card; in mode enforce_negative (T-1357) only a negative expectancy after costs holds an entry, the other thresholds block nothing.' 
+  enforcement_evidence: 'Thresholds of the backtest gate verdict, which is shown on every card; in mode advisory (T-2261, owner 29 Oct 2026) they hold nothing and never keep a card out of Ready to take (the verdict is an advisory line); in mode enforce_negative (T-1357) only a negative expectancy after costs held an entry.'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: engine.rules_all

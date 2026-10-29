@@ -51,12 +51,21 @@
   // T-2111: the server's verdict on a queue row (desk_action.py): {action: 'TAKE' | 'WATCH', reason, why, risk, readySince,
   // paper}. A row without one (an older server) is Watch only: fails closed, never Ready to take.
   const NO_VERDICT = 'no take-or-watch verdict from the server on this card';
+  // T-2261 (owner 29 Oct 2026: the backtest gate is advisory for every family): the server's backtest_advisory line
+  // {text, tone}: "Backtest: loses ₹186 / lot after costs (…) — advisory, not a block" in amber (tone warn), a positive
+  // expectancy in green (tone good). Shown, never a reason to keep a card out of Ready to take (the server decides that).
+  function backtestAdvisory(s) {
+    const a = s && s.backtest_advisory;
+    if (!a || typeof a !== 'object' || typeof a.text !== 'string' || !a.text) return null;
+    return {text: plainWords(a.text), tone: a.tone === 'good' ? 'ok' : 'act'};
+  }
   function deskVerdict(item) {
     const s = item && typeof item === 'object' ? item : {};
     const take = s.desk_action === 'TAKE';
     return {action: take ? 'TAKE' : 'WATCH', reason: take ? '' : plainWords(String(s.watch_reason || NO_VERDICT)),
       why: take ? String(s.why_take || '') : '', risk: take && s.risk_1_lot && typeof s.risk_1_lot.text === 'string' ? s.risk_1_lot.text : '',
-      readySince: take && s.ready_since ? String(s.ready_since) : null, paper: !take && typeof s.paper === 'string' ? s.paper : ''};
+      readySince: take && s.ready_since ? String(s.ready_since) : null, paper: !take && typeof s.paper === 'string' ? s.paper : '',
+      backtest: backtestAdvisory(s)};
   }
   const WATCH_ONLY = 'Watch only — do not trade';
   // T-2152: the one take-or-watch wording of a card, for the Desk card and the Charts rail alike: a Ready to take card says
