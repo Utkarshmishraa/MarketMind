@@ -125,7 +125,9 @@ domains:
     gap: "server probe goes direct (P3); one market-data owner stage 3+: T-1520; minute Recorder runs inside market-data: T-2105 / T-2123; direct callers: owners.yaml kite_gateway"
     checks:
       - {fact: kite, allowed: [mia/insight_data/kite.py]}
-      - {fact: sqlite_store}
+      - fact: sqlite_store
+        exceptions:
+          - {path: mia/replay_lab/tools/option_bar_shadow.py, store: history_days.sqlite3, reason: "after-close option bar shadow reads market-data's held Kite day pieces read-only (mode=ro, history_days.read_day_pieces) from the jobs container's mount; no Kite call, never writes", ticket: T-2204}
 
   - id: candles
     domain: "Candles"
