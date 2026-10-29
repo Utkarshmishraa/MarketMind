@@ -86,7 +86,6 @@ reasons:   # shared reason texts (YAML anchors), so one wording is used everywhe
   JS: &JS "jobs import signal_engine in-process to replay or reconcile the engine's bars and rules offline"
   LS: &LS "live-signals imports the decision / research reference for the user-rule parity check"
   LR: &LR "live-signals imports strategy_lab in-process for the research view"
-  TO: &TO "trades imports decision modules in-process (supervisor, provenance, budgets, option guide)"
   TR: &TR "trades imports replay_lab.outcomes.load_costs in-process"
   TS: &TS "trades console_compare imports the server's wealth_db in-process"
   OP: &OP "host-side ops script imports a service package in-process"
@@ -278,6 +277,7 @@ domains:
           - {path: mia/server/src/services/market_state_service.py, reason: *T904, ticket: T-904}
           - {path: mia/batch_scheduler/jobs.py, reason: *T904, ticket: T-904}
           - {path: mia/insight_data/chain.py, reason: *T904, ticket: T-904}
+          - {path: mia/market_contracts/option_facts.py, reason: *T904, ticket: T-904}   # T-2145: moved from orchestrator/option_guide.py
           - {path: mia/orchestrator/alert_budget.py, reason: *T904, ticket: T-904}
           - {path: mia/orchestrator/desk_day.py, reason: *T904, ticket: T-904}
           - {path: mia/orchestrator/ideas/backtest_gate.py, reason: *T904, ticket: T-904}
@@ -285,7 +285,6 @@ domains:
           - {path: mia/orchestrator/ideas/event_check.py, reason: *T904, ticket: T-904}
           - {path: mia/orchestrator/ideas/monitor.py, reason: *T904, ticket: T-904}
           - {path: mia/orchestrator/ideas/risk_gate.py, reason: *T904, ticket: T-904}
-          - {path: mia/orchestrator/option_guide.py, reason: *T904, ticket: T-904}
           - {path: mia/orchestrator/session.py, reason: *T904, ticket: T-904}
           - {path: mia/orchestrator/settings_overview.py, reason: *T904, ticket: T-904}
           - {path: mia/replay_lab/backtest/engine.py, reason: *T904, ticket: T-904}
@@ -490,14 +489,12 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/replay_lab/alert_check.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/backtest/certify.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/backtest/cli.py, imports: orchestrator, reason: *JO, ticket: T-1250}
-    - {path: mia/replay_lab/backtest/data.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/replay_lab/backtest/data.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/backtest/engine.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/cm_bhavcopy.py, imports: orchestrator, reason: *JO, ticket: T-1582}
     - {path: mia/replay_lab/backtest/gate_store.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/backtest/incremental.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/backtest/stale_check.py, imports: orchestrator, reason: *JO, ticket: T-1250}
-    - {path: mia/replay_lab/replay_ideas.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/replay_lab/replay_ideas.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/sandbox/day_snapshot.py, imports: orchestrator, reason: "Test a day: the snapshot finds the live paper-ledger file by the ONE location rule (orchestrator.paper_ledger.ledger_path; the jobs-owned volume for the live store) instead of a copy of it", ticket: T-1640}
     - {path: mia/replay_lab/sandbox/candidates.py, imports: orchestrator, reason: "Test a day 8/8: the candidate batch reads the OPEN alert candidates with their own store (orchestrator.alert_candidates.CandidateStore on the paper-ledger side file, read only) instead of a copy of that search", ticket: T-1393}
@@ -511,15 +508,11 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/replay_lab/selection/regime.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/selection/walkforward.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/staged_replay.py, imports: orchestrator, reason: *JO, ticket: T-1250}
-    - {path: mia/replay_lab/tools/catalogue.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/replay_lab/tools/catalogue.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/dte_floor_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/early_exit_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/exit_experiments.py, imports: orchestrator, reason: *JO, ticket: T-1250}
-    - {path: mia/replay_lab/tools/fetch_history.py, imports: insight_data, reason: *JI, ticket: T-1250}
-    - {path: mia/replay_lab/tools/fetch_minute_history.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/replay_lab/tools/fetch_session_options.py, imports: orchestrator, reason: *JO, ticket: T-1250}
-    - {path: mia/replay_lab/tools/fetch_universe.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/replay_lab/tools/fo_bhavcopy_iv.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/replay_lab/tools/kite_archive.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/late_trigger_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
@@ -533,14 +526,11 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/replay_lab/studies/idea_rules_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/studies/live_ideas.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/studies/opening_window_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
-    - {path: mia/replay_lab/tools/vix_history.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/signal_engine/research.py, imports: strategy_lab, reason: *LR, ticket: T-1250}
     - {path: mia/strategy_lab/replay.py, imports: signal_engine, reason: *JS, ticket: T-1250}
     - {path: mia/strategy_lab/user_replay.py, imports: signal_engine, reason: *JS, ticket: T-1250}
-    - {path: mia/trade_tracker/api.py, imports: orchestrator, reason: *TO, ticket: T-1250}
     - {path: mia/trade_tracker/console_compare.py, imports: replay_lab, reason: *TR, ticket: T-1250}
     - {path: mia/trade_tracker/console_compare.py, imports: src, reason: *TS, ticket: T-1250}
-    - {path: mia/trade_tracker/personal_trades.py, imports: orchestrator, reason: *TO, ticket: T-1250}
     - {path: mia/trade_tracker/personal_trades.py, imports: replay_lab, reason: *TR, ticket: T-1250}
     - {path: scripts/repair_carried_legs.py, imports: trade_tracker, reason: *OP, ticket: T-1250}
     - {path: scripts/settings_overview.py, imports: orchestrator, reason: *OP, ticket: T-1250}

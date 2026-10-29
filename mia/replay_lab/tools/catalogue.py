@@ -18,7 +18,7 @@ from pathlib import Path
 import httpx
 
 from orchestrator.ideas.options import Contract
-from insight_data.gateway_client import instruments
+from market_contracts.market_data_client import instruments
 
 CATALOGUE_DIR = Path(__file__).resolve().parents[1] / "data" / "catalogue"
 SNAPSHOT_DIR = CATALOGUE_DIR / "snapshots"

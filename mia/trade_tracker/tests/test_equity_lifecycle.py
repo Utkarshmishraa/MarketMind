@@ -19,11 +19,11 @@ BASE = "http://localhost:8001"
 NOW = datetime(2026, 10, 5, 5, 0, tzinfo=timezone.utc)  # 10:30 IST
 
 
-def idea(side="BUY", mode="PAPER", idea_id="eq-1", **over) -> EquityIdea:
+def idea(side="BUY", idea_id="eq-1", **over) -> EquityIdea:
     levels = {"BUY": {"entry": 100.0, "stop": 95.0, "targets": [110.0]},
               "SELL": {"entry": 100.0, "stop": 105.0, "targets": [90.0]}}[side]
     body = {"idea_id": idea_id, "symbol": "SIMTEST", "side": side, "horizon": "INTRADAY", **levels,
-            "triggered_at": NOW - timedelta(minutes=10), "mode": mode, "instrument_token": 4242,
+            "triggered_at": NOW - timedelta(minutes=10), "instrument_token": 4242,
             "reasons": ["SIMULATED test idea"]}
     body.update(over)
     return EquityIdea.model_validate(body)
@@ -137,14 +137,32 @@ async def test_stale_or_invalid_quote_degrades_and_never_targets(tmp_path, paylo
     assert event["price_available"] is False and state(repo)["last_observed_at"] is None
 
 
-def test_guard_rules_quote_before_trigger_and_alert_needs_live():
-    alert = idea(mode="ALERT")
-    assert equity_quote_problem(alert, NOW - timedelta(seconds=1), "VALID", "SIMULATED", NOW) == "QUOTE_NOT_LIVE"
-    assert equity_quote_problem(alert, NOW - timedelta(seconds=1), "VALID", "LIVE", NOW) is None
+def test_guard_rules_quote_before_trigger_and_every_idea_needs_live():
+    # T-2134: no trading mode; every equity idea needs a LIVE quote (old code: only an ALERT-mode idea did)
+    assert equity_quote_problem(idea(), NOW - timedelta(seconds=1), "VALID", "SIMULATED", NOW) == "QUOTE_NOT_LIVE"
+    assert equity_quote_problem(idea(), NOW - timedelta(seconds=1), "VALID", "LIVE", NOW) is None
     late = idea(triggered_at=NOW - timedelta(seconds=5))
     assert equity_quote_problem(late, NOW - timedelta(seconds=10), "VALID", "LIVE", NOW) == "QUOTE_BEFORE_TRIGGER"
     assert equity_quote_problem(idea(), (NOW - timedelta(seconds=1)).replace(tzinfo=None), "VALID", "LIVE",
                                 NOW) == "QUOTE_TIMEZONE_MISSING"
+
+
+def test_t2134_no_mode_and_a_stored_alert_label_is_migrated(tmp_path):
+    """T-2134: the contract refuses the retired mode, and a setup stored with its old "ALERT" label still loads after
+    the repository starts (the migration strips it once), so the monitor keeps watching it."""
+    import json
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        EquityIdea.model_validate({**idea().model_dump(mode="json"), "mode": "ALERT"})
+    repo = repo_with(tmp_path, idea())
+    with repo.connect() as conn:   # as stored before T-2134
+        conn.execute("UPDATE equity_setups SET payload=? WHERE idea_id='eq-1'",
+                     (json.dumps({**idea().model_dump(mode="json"), "mode": "ALERT"}),))
+    restarted = TradeRepository(tmp_path / "tracker.sqlite3")
+    restarted.initialize()
+    (row,) = restarted.tracked_equity_setups()
+    assert "mode" not in row["setup"] and EquityIdea.model_validate(row["setup"]).idea_id == "eq-1"
+    assert "mode" not in restarted.observe_equity("eq-1", 111.0, "q1", NOW, NOW - timedelta(seconds=1))
 
 
 def test_max_quote_age_is_configurable(monkeypatch):

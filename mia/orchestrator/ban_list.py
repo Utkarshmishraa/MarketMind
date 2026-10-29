@@ -92,7 +92,7 @@ def normalise_symbols(raw) -> list[str]:
     return list(seen)
 
 
-IST = timezone(timedelta(hours=5, minutes=30))
+from orchestrator.clock import IST
 
 
 def ist_today() -> date:

@@ -1,5 +1,5 @@
 import {test, expect} from './support/test';
-import {mockShell} from './support/shell-fixtures';
+import {mockShell, openAlerts} from './support/shell-fixtures';
 const now = new Date('2026-10-27T11:05:00+05:30');
 const alert = {event_id: 'oct27-critical', alert_key: 'oct27-critical', event_type: 'STOP_HIT', tier: 'critical', category: 'PERSONAL_TRADE',
   position_id: 'oct27-position', tradingsymbol: 'STOCKX26NOV2500CE', name: 'STOCKX NOV 2500 CE (SIMULATED)', event_at: '2026-10-27T11:04:55+05:30'};
@@ -17,7 +17,7 @@ for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080
       expect(await title.evaluate(n => n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight)).toBe(true);
       await expect(page.locator('h1')).toHaveText('Desk');
       await expect(page.getByTestId('global-alert-announcer')).toHaveAttribute('aria-live', 'assertive');
-      if (width === 384) await page.getByTestId('alert-bar').click();
+      await openAlerts(page);   // T-2116: the alerts rail is closed on load on every width; the header's alert icon opens it
       const item = page.getByTestId('alert-box').locator('[data-alert="oct27-critical"]');
       await expect(item).toBeVisible();
       await item.scrollIntoViewIfNeeded();

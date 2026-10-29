@@ -57,4 +57,11 @@ MIGRATIONS = (
         "CREATE INDEX IF NOT EXISTS idx_personal_first_seen ON personal_positions(first_seen)",
         "CREATE INDEX IF NOT EXISTS idx_personal_closed ON personal_positions(closed_at)",
     )),
+    # T-2113 (live 29 Oct 03:20: "My day, net: Not available" off-market): the day net a session ended with, kept at
+    # the read after its close, so the night, a weekend or a holiday shows that session's figure labelled "Closed"
+    # instead of recomputing it from records a later read has already rolled over to the next calendar day
+    Migration(6, "the day net each session closed with (T-2113)", sql=(
+        "CREATE TABLE IF NOT EXISTS personal_day_net (session TEXT PRIMARY KEY, payload TEXT NOT NULL, "
+        "kept_at TEXT NOT NULL)",
+    )),
 )

@@ -75,8 +75,7 @@ for (const [path, heading] of pages) {
       shellReadyMs, metrics, errors, failures, responses}, null, 2), contentType: 'application/json'});
     expect.soft(errors, 'Unhandled page exceptions').toEqual([]);
     expect.soft(failures, 'Unreachable services prevent full integration acceptance').toEqual([]);
-    const unexpectedResponses = responses.filter((item:any) => !(item.status === 409 && item.path === '/api/orchestrator/replay/kite'));
-    expect.soft(unexpectedResponses, 'Unavailable data or broken endpoints prevent full integration acceptance').toEqual([]);
+    expect.soft(responses, 'Unavailable data or broken endpoints prevent full integration acceptance').toEqual([]);
     expect.soft(metrics.documentWidth, 'No root horizontal overflow').toBeLessThanOrEqual(metrics.width + 2);
     if (path === '/ai/news') {
       expect.soft(metrics.scrollRegions.filter(region => region.nested), 'News must not have nested vertical scrollbars').toEqual([]);
@@ -176,22 +175,4 @@ test('isolated fixture: chart renders candles and survives a plain-text server f
   await expect(page.locator('main [role=alert]')).not.toContainText('Unexpected token');
   await expect(page.getByText(/3 candles/)).toHaveCount(0);
   expect(errors).toEqual([]);
-});
-
-
-test('live Kite replay loads a session chart and supports broader timeframes without approvals', async ({page}) => {
-  // This endpoint only fetches historical bars and computes a report/in-memory cache.
-  // All other write routes remain blocked by the shared guard.
-  await page.route('http://127.0.0.1:8001/api/orchestrator/replay/kite', route =>
-    route.request().method() === 'POST' ? route.continue() : route.fallback());
-  await page.goto('/orchestrator?desk=old');
-  const frame=page.frameLocator('iframe[title="Market Orchestrator dashboard"]');
-  await frame.getByRole('navigation',{name:'Market workspace'}).getByRole('button',{name:'Replay',exact:true}).click();
-  await expect(frame.locator('#replay-summary')).toContainText(/\d+ candles/, {timeout:30000});
-  await expect(frame.locator('#replay-chart canvas').first()).toBeVisible();
-  await expect(frame.locator('#replay-download')).toBeEnabled();
-  await frame.locator('#replay-timeframe').selectOption('15');
-  await expect(frame.locator('#replay-detail')).toContainText('15m');
-  await frame.locator('#replay-timeframe').selectOption('60');
-  await expect(frame.locator('#replay-detail')).toContainText('1h');
 });

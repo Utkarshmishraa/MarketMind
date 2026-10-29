@@ -23,7 +23,7 @@ from aiad.analytics.trades import analyze_trades
 from aiad.api.jobs import DEFAULT_DEADLINE_SECONDS, JobManager
 from aiad.api.proposals import ProposalStore
 from aiad.api.propose_stream import propose_events
-from aiad.api import test_gate
+from aiad.api import knowledge_routes, test_gate
 from aiad.api.sse import stream_sync_events
 from aiad.api.work_stream import thread_events
 from aiad.context.repository import RepositoryIndex
@@ -38,9 +38,7 @@ from aiad.intelligence import market, request_log, trade_desk
 from aiad.intelligence.connectors.mia import ConnectorError, MiaConnector, ist_day
 from aiad.intelligence.contracts import IntelligenceRequest
 from aiad.intelligence.runner import run_intelligence
-from aiad.intelligence.safety import ContextRejected, check_context
 from aiad.knowledge import store as knowledge
-from aiad.knowledge.contracts import KnowledgeBatch, KnowledgePurge
 from aiad.models.registry import build_registry
 from aiad.models.trust import assess
 from aiad.providers.ollama_discovery import discover
@@ -443,97 +441,8 @@ def create_app(
 
     # ---- knowledge (moved from MIA, T-104): hosts publish documents and search; AIAD owns the store ----
 
-    def knowledge_search(q: str, symbol: str | None, source_type: str | None, limit: int, as_of: str | None) -> dict:
-        try:
-            return knowledge.search_knowledge(q, limit=limit, symbol=symbol, source_type=source_type, as_of=as_of)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-    def log_call(client: str, capability: str, context: dict, result: dict, started: float, status: str = "ok") -> None:
-        """T-117: knowledge calls appear in the Requests tab next to model requests. Never fails the call."""
-        try:
-            conn = open_db()
-            try:
-                request_log.record(conn, client, capability, context, result, status=status,
-                                   seconds=time.monotonic() - started)
-            finally:
-                conn.close()
-        except Exception:  # noqa: BLE001, S110 - logging is best effort
-            pass
-
-    @app.post("/v1/knowledge/documents")
-    def knowledge_publish(batch: KnowledgeBatch, request: Request, client: str = Depends(client_guard)) -> dict:
-        check_size(request)
-        require_capability(client, "knowledge/publish")
-        started = time.monotonic()
-        results = []
-        for doc in batch.documents:
-            try:
-                check_context(doc.model_dump())
-            except ContextRejected as exc:
-                results.append({"sourceKey": doc.source_key, "rejected": str(exc)})
-                continue
-            out = knowledge.ingest_document(**doc.model_dump())
-            results.append({"sourceKey": doc.source_key, **out})
-        accepted = sum(1 for r in results if "rejected" not in r)
-        # Only document identities are logged, not bodies (the store itself keeps the documents).
-        log_call(client, "knowledge/publish",
-                 {"documents": len(batch.documents),
-                  "source_types": sorted({d.source_type for d in batch.documents}),
-                  "source_keys": [d.source_key for d in batch.documents][:50]},
-                 {"status": "ok", "accepted": accepted, "rejected": [r for r in results if "rejected" in r][:20]},
-                 started, status="ok" if accepted or not results else "rejected")
-        return {"client": client, "accepted": accepted, "results": results}
-
-    @app.get("/v1/knowledge/search")
-    def knowledge_search_client(q: str = "", symbol: str | None = None, source_type: str | None = None,
-                                limit: int = 5, as_of: str | None = None, client: str = Depends(client_guard)) -> dict:
-        require_capability(client, "knowledge/search")
-        started = time.monotonic()
-        out = knowledge_search(q, symbol, source_type, limit, as_of)
-        log_call(client, "knowledge/search", {"q": redact(q[:300]), "symbol": symbol, "source_type": source_type,
-                                              "limit": limit, "as_of": as_of},
-                 {"status": "ok", "count": out.get("count"), "cache_hit": (out.get("cache") or {}).get("hit"),
-                  "results": [{"title": r.get("title"), "sourceType": r.get("sourceType"), "score": r.get("score")}
-                              for r in out.get("results") or []]}, started)
-        return out
-
-    @app.get("/v1/knowledge/documents")
-    def knowledge_documents_client(limit: int = 20, symbol: str | None = None, source_type: str | None = None,
-                                   client: str = Depends(client_guard)) -> dict:
-        return knowledge.list_documents(limit=max(1, min(limit, 200)), symbol=symbol, source_type=source_type)
-
-    @app.get("/v1/knowledge/metrics")
-    def knowledge_metrics_client(client: str = Depends(client_guard)) -> dict:
-        return knowledge.get_metrics()
-
-    @app.post("/v1/knowledge/purge")
-    def knowledge_purge(body: KnowledgePurge, client: str = Depends(client_guard)) -> dict:
-        require_capability(client, "knowledge/purge")
-        started = time.monotonic()
-        out = knowledge.purge_source_type(body.source_type)
-        log_call(client, "knowledge/purge", {"source_type": body.source_type}, {"status": "ok", **out}, started)
-        return out
-
-    # T-1206: the knowledge intake (pull recent Orchestrator evidence into the store), run by MIA's jobs loop on the
-    # batches.yaml schedule; the jobs image has no AIAD package and must not write AIAD's store, so it asks here.
-    # One run at a time: a second request while one runs is 409 (the next slot tries again).
-    intake_lock = threading.Lock()
-
-    @app.post("/v1/knowledge/intake")
-    def knowledge_intake(client: str = Depends(client_guard)) -> dict:
-        require_capability(client, "knowledge/intake")
-        if not intake_lock.acquire(blocking=False):
-            raise HTTPException(status_code=409, detail="a knowledge intake run is already running")
-        started = time.monotonic()
-        try:
-            from aiad.knowledge.intake import run_once
-            out = run_once(mia())
-        finally:
-            intake_lock.release()
-        log_call(client, "knowledge/intake", {}, {"status": out.get("status")}, started,
-                 status="ok" if out.get("status") == "OK" else "error")
-        return out
+    knowledge_routes.register_service_routes(app, client_guard=client_guard, require_capability=require_capability,
+                                             check_size=check_size, open_db=open_db, mia=lambda: mia())
 
     # ---- news (T-1158/T-1159): AIAD owns ingestion, dedup and the news store; hosts read with capability news/read ----
 
@@ -577,16 +486,67 @@ def create_app(
             raise HTTPException(status_code=404, detail="news item not found")
         return story
 
-    @app.get("/v1/operations/jobs")
-    def operations_jobs(client: str = Depends(client_guard)) -> dict:
-        """AIAD's scheduled jobs for a host's batch page: evidence intake and daily reference comparison."""
+    summaries_lock = threading.Lock()
+
+    @app.post("/v1/news/summaries")
+    def news_summaries(client: str = Depends(client_guard)) -> dict:
+        """T-2151: summarise the newest unsummarised stories with the local model (MIA's after-close chain job
+        news_summaries, before the night rest stops Ollama). The jobs client's run grant (knowledge/intake, the same as
+        the knowledge refresh); one run at a time (409). A model failure leaves stories unsummarised, never an error."""
+        from aiad.news import store as news_store
+        from aiad.news import summaries as news_summaries_module
+
+        require_capability(client, "knowledge/intake")
+        if not summaries_lock.acquire(blocking=False):
+            raise HTTPException(status_code=409, detail="a news summary run is already running")
+        try:
+            conn, obs = news_store.connect(), open_db()   # obs: the model observation rows of each call
+            try:
+                return news_summaries_module.run_once(conn, news_summaries_module.local_runner(obs))
+            finally:
+                conn.close()
+                obs.close()
+        finally:
+            summaries_lock.release()
+
+    def _aiad_jobs(conn) -> list[dict]:
+        """The one job list (Jobs page and the operations summary): news (when AIAD writes the news), evidence intake,
+        the reference comparison. A locked store leaves a job without history, never fails the read."""
+        import sqlite3
+
         from aiad.api import operations_summary
         from aiad.knowledge.intake import recent_runs
+        from aiad.news import job as news_job_module
+        from aiad.news import store as news_store
+        from aiad.news.writer import aiad_writes
 
-        runs = recent_runs(20)
+        try:
+            runs = recent_runs(20)
+        except Exception:  # noqa: BLE001 - a locked knowledge store leaves the intake job without history
+            runs = []
+        try:
+            refresh_runs = knowledge.index_runs(20)
+        except sqlite3.Error:   # a locked store leaves the refresh job without history
+            refresh_runs = []
+        news = None
+        if aiad_writes():
+            try:
+                nconn = news_store.connect()
+                try:
+                    news_runs = news_store.recent_runs(nconn, 20)
+                finally:
+                    nconn.close()
+            except sqlite3.Error:
+                news_runs = []
+            news = operations_summary.news_job(news_runs, news_job_module.interval_seconds())
+        return operations_summary.jobs_view(conn, runs, news=news, refresh_runs=refresh_runs)
+
+    @app.get("/v1/operations/jobs")
+    def operations_jobs(client: str = Depends(client_guard)) -> dict:
+        """AIAD's scheduled jobs for a host's batch page (T-2142: the news job too, when AIAD writes the news)."""
         conn = open_db()
         try:
-            return {"jobs": operations_summary.jobs_view(conn, runs)}
+            return {"jobs": _aiad_jobs(conn)}
         finally:
             conn.close()
 
@@ -625,7 +585,6 @@ def create_app(
         return {**state, "started": True}
     from aiad.api import operations_summary
     from aiad.hardware import admission
-    from aiad.knowledge.intake import recent_runs
 
     def _models_for(snap):
         return build_registry(discover(include_gguf=should_probe_gguf(snap),
@@ -646,7 +605,8 @@ def create_app(
     # T-1296: the slow facts (GPU probe, Ollama, knowledge store) are served from the last read, refreshed in the background
     runtime_cache = operations_summary.CachedView(_runtime_now)
     knowledge_cache = operations_summary.CachedView(
-        lambda: operations_summary.knowledge_view(knowledge.get_metrics, _indexed_since, datetime.now(UTC)))
+        lambda: operations_summary.knowledge_view(knowledge.get_metrics, _indexed_since, datetime.now(UTC),
+                                                  knowledge.index_state))
 
     @app.get("/v1/operations/summary")
     def operations_summary_client(client: str = Depends(client_guard)) -> dict:
@@ -659,12 +619,8 @@ def create_app(
         know = knowledge_cache.get()
         conn = open_db()
         try:
-            try:
-                runs = recent_runs(20)
-            except Exception:  # noqa: BLE001 - a locked knowledge store leaves the intake job without history
-                runs = []
             return operations_summary.build(conn, queue=jobs.counts(), runtime=runtime, knowledge=know,
-                                            jobs=operations_summary.jobs_view(conn, runs), now=now)
+                                            jobs=_aiad_jobs(conn), now=now)
         finally:
             conn.close()
 
@@ -790,18 +746,7 @@ def create_app(
         return found[0]
 
     # Read-only views of the same store for AIAD's own UI (browser session token).
-    @app.get("/v1/data/knowledge/search", dependencies=[Depends(guard)])
-    def knowledge_search_ui(q: str = "", symbol: str | None = None, source_type: str | None = None,
-                            limit: int = 10, as_of: str | None = None) -> dict:
-        return knowledge_search(q, symbol, source_type, limit, as_of)
-
-    @app.get("/v1/data/knowledge/documents", dependencies=[Depends(guard)])
-    def knowledge_documents_ui(limit: int = 50, symbol: str | None = None, source_type: str | None = None) -> dict:
-        return knowledge.list_documents(limit=max(1, min(limit, 200)), symbol=symbol, source_type=source_type)
-
-    @app.get("/v1/data/knowledge/metrics", dependencies=[Depends(guard)])
-    def knowledge_metrics_ui() -> dict:
-        return knowledge.get_metrics()
+    knowledge_routes.register_ui_routes(app, guard=guard)
 
     @app.get("/v1/intelligence/status")
     def intelligence_status(client: str = Depends(client_guard)) -> dict:

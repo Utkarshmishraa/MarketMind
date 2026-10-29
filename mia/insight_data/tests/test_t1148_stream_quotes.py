@@ -13,7 +13,8 @@ from fastapi.testclient import TestClient
 import stream_quote
 from insight_data import chain as chain_mod
 from insight_data.api import create_app
-from insight_data.chain import FEED_REST, FEED_WS, InsightData
+from insight_data.chain import InsightData
+from insight_data.domain.chain_view import FEED_REST, FEED_WS
 from insight_data.options import IST
 from insight_data.snapshots import SnapshotStore
 import pytest

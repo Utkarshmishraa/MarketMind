@@ -13,7 +13,8 @@ from fastapi.testclient import TestClient
 from orchestrator.api import create_app
 from orchestrator.providers import ProviderManager
 from orchestrator.storage import Repository
-from orchestrator.supervisor import Supervisor, SupervisorConfig
+from market_observability.supervisor import Supervisor, SupervisorConfig
+from orchestrator import clock as clk
 from orchestrator.tests.test_runtime import make_settings
 
 
@@ -21,7 +22,7 @@ def _fast(delay=0.0, **kw):
     async def no_wait(_):
         await asyncio.sleep(delay)
     return Supervisor(config=SupervisorConfig(backoff_initial=0.01, backoff_max=0.04, failed_after=3,
-                                              healthy_after=60), sleep=no_wait, **kw)
+                                              healthy_after=60), sleep=no_wait, clock=clk, **kw)
 
 
 def test_exception_is_logged_recorded_and_the_worker_restarts():

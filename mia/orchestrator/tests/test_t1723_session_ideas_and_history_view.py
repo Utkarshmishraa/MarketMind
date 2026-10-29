@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from orchestrator import clock as clk
 from orchestrator.api import create_app
-from orchestrator.ideas import router as ideas_router
+from orchestrator.ideas import read_views
 from orchestrator.ideas.series import IST
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.tests.test_runtime import make_settings
@@ -107,7 +107,7 @@ def test_inbox_history_view_keeps_every_field_its_readers_use_and_is_smaller(cli
     # reads them), so its cut is smaller
     assert len(lean.content) < 0.75 * len(listed.content), (len(lean.content), len(listed.content))
     for row, full in zip(body["items"], ref["items"]):
-        assert row == ideas_router.project(full, ideas_router.HISTORY_VIEW)
+        assert row == read_views.project(full, read_views.HISTORY_VIEW)
         for key in ("status", "category", "event_at", "received_at", "title", "symbol", "source"):
             assert row.get(key) == full.get(key), key
         assert row["payload"]["contract"] == full["payload"]["contract"]
@@ -123,5 +123,5 @@ def test_inbox_history_view_keeps_every_field_its_readers_use_and_is_smaller(cli
 
 def test_project_keeps_values_whose_type_does_not_match():
     spec = {"a": {"b": True}, "c": [{"d": True}], "e": True}
-    assert ideas_router.project({"a": None, "c": "x", "e": [1], "z": 1}, spec) == {"a": None, "c": "x", "e": [1]}
-    assert ideas_router.project({"c": [{"d": 1, "q": 2}, 3]}, spec) == {"c": [{"d": 1}, 3]}
+    assert read_views.project({"a": None, "c": "x", "e": [1], "z": 1}, spec) == {"a": None, "c": "x", "e": [1]}
+    assert read_views.project({"c": [{"d": 1, "q": 2}, 3]}, spec) == {"c": [{"d": 1}, 3]}

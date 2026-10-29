@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -111,7 +112,7 @@ def test_hook_regenerates_outputs_of_a_staged_source(tmp_path):
     assert "regen: ui_tokens: mia/config/ui/layout.json staged -> regenerated and staged" in r.stdout + r.stderr, r.stdout + r.stderr
     changed = set(git("show", "--name-only", "--format=", "HEAD").stdout.split())
     assert {"mia/config/ui/layout.json", WEB_CSS, "mia/web/lib/ui-layout.js"} <= changed
-    assert f"--gap: {layout['gap']}px;" in git("show", f"HEAD:{WEB_CSS}").stdout
+    assert _has_gap(git("show", f"HEAD:{WEB_CSS}").stdout, layout["gap"])
 
 
 def test_hook_is_silent_for_unrelated_commits(tmp_path):
@@ -124,6 +125,11 @@ def test_hook_is_silent_for_unrelated_commits(tmp_path):
 
 
 # --- T-1734: the hook regenerates from the STAGED files, never from the working tree ----------------------------------
+def _has_gap(css, gap):
+    """T-2157: --gap is fluid (clamp(phone end, ..., layout gap)); its desktop end is the layout value."""
+    return re.search(rf"--gap: clamp\([^;]*, {gap}px\);", css) is not None
+
+
 def _gap_edit(repo, delta):
     path = repo / "mia/config/ui/layout.json"
     layout = json.loads(path.read_text(encoding="utf-8"))
@@ -145,7 +151,7 @@ def test_hook_renders_the_staged_source_not_an_unstaged_edit_of_it(tmp_path):
     assert "regen: ui_tokens: mia/config/ui/layout.json staged -> regenerated and staged" in out, out
     assert "unstaged edits to its sources or outputs stay in the working tree" in out, out
     committed_css = git("show", f"HEAD:{WEB_CSS}").stdout
-    assert f"--gap: {staged_gap}px;" in committed_css and f"--gap: {unstaged_gap}px;" not in committed_css
+    assert _has_gap(committed_css, staged_gap) and not _has_gap(committed_css, unstaged_gap)
     assert json.loads(git("show", "HEAD:mia/config/ui/layout.json").stdout)["gap"] == staged_gap
     assert json.loads((repo / "mia/config/ui/layout.json").read_text(encoding="utf-8"))["gap"] == unstaged_gap
     assert (repo / WEB_CSS).read_text(encoding="utf-8") == tree_css   # the user's working tree is left alone
@@ -167,5 +173,5 @@ def test_hook_stages_into_the_index_git_commit_a_hands_it(tmp_path):
     gap = _gap_edit(repo, 3)
     r = git("commit", "-a", "-m", "wider gap")
     assert "regen: ui_tokens:" in r.stdout + r.stderr, r.stdout + r.stderr
-    assert f"--gap: {gap}px;" in git("show", f"HEAD:{WEB_CSS}").stdout
+    assert _has_gap(git("show", f"HEAD:{WEB_CSS}").stdout, gap)
     assert git("status", "--porcelain", "--untracked-files=no").stdout == ""

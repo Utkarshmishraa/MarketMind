@@ -2,7 +2,7 @@
 // close the server reads from market_schedule) and dismissed, and each section has "Clear all"; a critical alert on a
 // position is never snoozed or dismissed (Clear all marks it Seen). SIMULATED payloads, fixed clock, behaviour only.
 import {test, expect} from './support/test';
-import {ALERTS_VIEW, SHELL_NOW, mockShell} from './support/shell-fixtures';
+import {ALERTS_VIEW, SHELL_NOW, mockShell, openAlerts} from './support/shell-fixtures';
 
 const SESSION_END = '2026-10-23T10:10:00.000Z';   // 15:40 IST, the server's answer
 const early = {...ALERTS_VIEW.alerts[1], event_id: 'e-ee', alert_key: 'k-ee', event_type: 'EARLY_EXIT_WARNING'};
@@ -27,6 +27,7 @@ test('T-2037 snooze to close, Clear all dismisses the rest and only marks the cr
   await page.setViewportSize({width: 1366, height: 900});
   await page.clock.setFixedTime(SHELL_NOW);
   await page.goto('/dashboard');
+  await openAlerts(page);   // T-2116: the alerts rail is closed on load; the header's alert icon opens it
   const box = page.getByTestId('alert-box');
   const list = box.getByTestId('alert-list');
   await expect(box).toHaveAttribute('data-state', 'ok');

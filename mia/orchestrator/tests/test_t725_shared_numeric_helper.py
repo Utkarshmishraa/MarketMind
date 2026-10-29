@@ -6,9 +6,10 @@ import math
 
 import pytest
 
-from orchestrator import capital_snapshot, daily_budget, exposure, guardrails, reward_risk, stop_check
+from orchestrator import capital_snapshot, exposure, guardrails, reward_risk
+from market_contracts import daily_budget, stop_check
 from orchestrator.ideas import liquidity
-from orchestrator.numeric import finite_number
+from market_contracts.numeric import finite_number
 
 
 @pytest.mark.parametrize("module", [

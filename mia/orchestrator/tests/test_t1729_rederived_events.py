@@ -9,7 +9,8 @@ import sqlite3
 
 import pytest
 
-from orchestrator import provenance, rule_version
+from orchestrator import rule_version
+from market_observability import provenance
 from orchestrator.tests.test_monitor_links import at
 from orchestrator.tests.test_t1725_approaching_lapse_on_time import _pe_notice, _save, store  # noqa: F401 (fixture)
 

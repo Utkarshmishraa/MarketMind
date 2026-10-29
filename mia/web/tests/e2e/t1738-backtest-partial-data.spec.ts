@@ -42,7 +42,7 @@ test('T-1738 Backtest: a layer behind the newest session is shown as partial dat
   const card = page.locator('[data-card="data-dates"]');
   await expect(card).toBeVisible();
   await expect(card).toContainText('PARTIAL DATA');
-  await expect(card.getByTestId('backtest-partial')).toHaveText(`Data in these results: ${LINE}.`);
+  await expect(card.getByTestId('backtest-partial')).toHaveText(`Backtest results through 23 Oct are partial: ${LINE}.`);   // T-2079: the Desk's words too
 });
 
 test('T-1738 Backtest: every layer holding the newest session shows current and no partial-data card', async ({page}) => {

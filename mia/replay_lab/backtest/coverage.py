@@ -23,14 +23,23 @@ option prices (the backtest's strike ladder; the evening idea contracts are a se
 
 Only the newest sessions are read (the tail of a plain JSON file, the newest yearly partition); no candle is changed,
 nothing is fetched, no Kite call. The record is written next to the statistics when a gate run completes
-(``cli run --gate``) and read by orchestrator/backtest_freshness.py. It changes no cell or verdict
+(``cli run --gate``, ``source: gate_run``) and read by orchestrator/backtest_freshness.py. It changes no cell or verdict
 (gate_store.NOT_RESULT_INPUTS).
+
+T-2148 (28 Oct: System > Data collection said "Unknown gaps" for all 8 Kite-history layers after the chain): the gate
+run was the only writer, so the record was as old as the newest gate run (28 Oct 17:03 IST, written by the code from
+before T-2124 added ``recent_sessions`` / ``first_session``) and a deferred or failed night run left the card with no
+gaps at all. The after-close chain now runs ``python -m replay_lab.backtest.coverage`` (job ``data_coverage``) right
+after the last data job, so the card shows the day's real gaps; that record is ``source: data_jobs`` and the Backtest
+page never takes it as a gate run's own data dates (backtest_freshness.coverage_for).
 """
 from __future__ import annotations
 
+import argparse
 import gzip
 import json
 import re
+import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -39,6 +48,7 @@ from replay_lab.backtest.data import (INTERVAL_MINUTES, KITE_EVENING_CACHE, KITE
                                       full_session_bars, kind_symbols, nse_symbol)
 
 KITE_HISTORICAL, KITE_REPLAY_CACHE = "KITE_HISTORICAL", "KITE_REPLAY_CACHE"
+SOURCE_GATE_RUN, SOURCE_DATA_JOBS = "gate_run", "data_jobs"   # T-2148: who wrote the record
 _SESSION = re.compile(rb'\[\s*"(\d{4}-\d{2}-\d{2})T')
 # (layer, plain words, interval, which series, how the layer's own session is taken)
 LAYERS = (
@@ -346,9 +356,10 @@ def build(root: Path, config: dict, now: datetime | None = None) -> dict:
                     "read from the cache files the backtest merges, no Kite call"}
 
 
-def write(record: dict, target: Path) -> None:
-    """Write the record once the gate run it describes completed (so ``written_at`` is after that run's start)."""
-    payload = {**record, "written_at": datetime.now(timezone.utc).isoformat()}
+def write(record: dict, target: Path, source: str = SOURCE_GATE_RUN) -> None:
+    """Write the record: by the gate run once it completed (so ``written_at`` is after that run's start), or by the
+    after-close chain's ``data_coverage`` job once the day's data jobs ended (T-2148, ``source: data_jobs``)."""
+    payload = {**record, "source": source, "written_at": datetime.now(timezone.utc).isoformat()}
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_name(target.name + ".tmp")
     tmp.write_text(json.dumps(payload, indent=1), encoding="utf-8")
@@ -361,3 +372,28 @@ def read(source: Path) -> dict | None:
     except (OSError, ValueError):
         return None
     return payload if isinstance(payload, dict) and isinstance(payload.get("layers"), dict) else None
+
+
+def main(argv: list[str] | None = None) -> int:
+    """T-2148: the after-close chain's ``data_coverage`` job: build and write the record from the data on disk now."""
+    argparse.ArgumentParser(description="T-2148: write the data coverage record after the day's data jobs").parse_args(argv)
+    from batch_scheduler.result import report
+    from replay_lab.backtest import data_root, load_config
+    config = load_config()
+    root = data_root(config)
+    if root is None:
+        print("no replay data root found (MIA_BACKTEST_DATA_DIR or config/backtest.yaml data.roots)", file=sys.stderr)
+        return 2
+    record = build(root, config)
+    write(record, path(root, config), SOURCE_DATA_JOBS)
+    layers = record["layers"]
+    held = sum(1 for layer in layers.values() if layer.get("recent_sessions"))
+    detail = (f"data coverage written: {held} of {len(layers)} layers hold recent sessions, newest session "
+              f"{record['newest_session']}, as of {record['as_of_session']}")
+    report(held, held, len(layers), detail=detail)
+    print(detail, flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

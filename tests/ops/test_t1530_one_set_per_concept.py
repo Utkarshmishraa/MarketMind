@@ -126,20 +126,9 @@ DECISIONS = "mia/orchestrator/"
 IST_HOME = "mia/orchestrator/clock.py"
 # x.astimezone(IST).strftime("%H:%M") written out by hand (none left; a listed one may only be removed).
 HHMM_KNOWN: dict[str, str] = {}
-# Decisions modules that still define their own IST constant (list only shrinks: import orchestrator.clock.IST). The
-# fixed-offset ones (timezone(+05:30)) differ from clock's ZoneInfo("Asia/Kolkata") in tzname(), so each is moved
-# with a check of its own output, not in bulk.
-IST_CONSTANT_KNOWN = {
-    "mia/orchestrator/alert_budget.py", "mia/orchestrator/alerts/model.py", "mia/orchestrator/ban_list.py",
-    "mia/orchestrator/budget_report.py", "mia/orchestrator/candles.py",
-    "mia/orchestrator/config_snapshot.py", "mia/orchestrator/data_integrity.py", "mia/orchestrator/desk_ai_router.py",
-    "mia/orchestrator/forecast.py", "mia/orchestrator/guardrails.py",
-    "mia/orchestrator/http_perf.py", "mia/orchestrator/ideas/series.py",
-    "mia/orchestrator/option_guide.py", "mia/orchestrator/personal_closed_router.py",
-    "mia/orchestrator/personal_day_review.py", "mia/orchestrator/providers.py", "mia/orchestrator/replay.py",
-    "mia/orchestrator/risk.py", "mia/orchestrator/session.py",
-    "mia/orchestrator/settings_overview.py", "mia/orchestrator/storage_view.py", "mia/orchestrator/system_status.py",
-}
+# T-2159 (Structure B D2): no decisions module builds its own IST zone any more. clock.IST is market_schedule.IST (the
+# session owner, which sits below orchestrator); decisions import orchestrator.clock.IST. This set stays empty.
+IST_CONSTANT_KNOWN: set[str] = set()
 
 
 def _ist_name(node: ast.AST) -> bool:
@@ -179,8 +168,11 @@ def test_one_ist_hhmm_formatter():
 
 def test_no_new_ist_constant_in_decisions():
     found = {rel for rel, tree in _trees().items() if rel.startswith(DECISIONS) and _defines_ist(tree)}
-    assert IST_HOME in found
-    new = sorted(found - IST_CONSTANT_KNOWN - {IST_HOME})
+    clock = _trees()[IST_HOME]
+    assert any(isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "IST" for t in n.targets)
+               and ast.unparse(n.value) == "market_schedule.IST" for n in clock.body), \
+        "orchestrator.clock.IST is no longer market_schedule.IST (the one IST zone)"
+    new = sorted(found - IST_CONSTANT_KNOWN)
     assert not new, f"a new IST constant in decisions; import orchestrator.clock.IST instead: {new}"
     gone = sorted(IST_CONSTANT_KNOWN - found)
     assert not gone, f"these import the one IST now; delete them from IST_CONSTANT_KNOWN: {gone}"
@@ -247,9 +239,6 @@ IST_ZONE_KNOWN: dict[str, tuple[int, str]] = {
     "mia/server/src/services/wilder_indicators.py": (1, _SERVICE),
     "mia/signal_engine/bars.py": (1, _SERVICE), "mia/signal_engine/rules.py": (1, _SERVICE),
     "mia/signal_engine/service.py": (1, _SERVICE),
-    "mia/trade_tracker/analytics.py": (1, _SERVICE), "mia/trade_tracker/carry_repair.py": (1, _SERVICE),
-    "mia/trade_tracker/console_compare.py": (1, _SERVICE), "mia/trade_tracker/fills_basis.py": (1, _SERVICE),
-    "mia/trade_tracker/manual_trades.py": (1, _SERVICE), "mia/trade_tracker/storage.py": (1, _SERVICE),
 }
 
 _RO = "read-only (mode=ro / backup source) opener: one shared read-only opener is the follow-up"

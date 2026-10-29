@@ -41,14 +41,7 @@ def test_complete_evidence_passes_existing_gate():
     # T-220: a complete index entry also needs the option plan (stop/T1), Kite lot size and the day's rupee loss.
     from orchestrator.tests.test_t220_index_risk import engine, plan
     assert engine().evaluate(plan()).decision is RiskDecision.ALLOWED
-    assert "OPTION_STOP_UNAVAILABLE" in clean_day(RiskEngine()).evaluate(context()).blocks
-
-
-def clean_day(engine):
-    """The engine fails closed until it has the Tracker's day state; give it a clean trading day."""
-    engine.sync_daily_state({"trade_date": engine._stats.date, "trades_taken": 0, "consecutive_losses": 0,
-                             "daily_loss_premium_points": 0.0})
-    return engine
+    assert "OPTION_STOP_UNAVAILABLE" in RiskEngine().evaluate(context()).blocks
 
 
 # ── T-345: Insight volume/OI are units; the limits are lots ──────────────────────────────────────────────────

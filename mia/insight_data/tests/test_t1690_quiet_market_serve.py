@@ -10,6 +10,7 @@ network, no orders."""
 from __future__ import annotations
 
 import asyncio
+import math
 from datetime import datetime
 
 import pytest
@@ -126,4 +127,4 @@ def test_the_build_time_is_recorded_per_key(clock, tmp_path):  # noqa: F811
     data, router = _router(kite, tmp_path)
     clock.now = SAT
     asyncio.run(router.option_chain("NIFTY"))
-    assert data._built_wall["chain:NIFTY:"] == SAT and chain_mod.math.isinf(data._serve_window("chain:NIFTY:", 30.0))
+    assert data._built_wall["chain:NIFTY:"] == SAT and math.isinf(data._serve_window("chain:NIFTY:", 30.0))

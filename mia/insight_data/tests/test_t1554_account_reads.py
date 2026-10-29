@@ -41,7 +41,7 @@ def app_with(monkeypatch, tmp_path):
         return None
     monkeypatch.setattr(kite_limiter, "acquire", no_wait)
     monkeypatch.setattr(kite_limiter, "usage", lambda: {"status": "OK", "families": {"quote": {"used": 3}}})
-    monkeypatch.setattr(kite_module, "credentials", lambda: ("key", "token"))
+    monkeypatch.setattr(kite_module, "read_session_credentials", lambda: ("key", "token"))
 
     def make(answers):
         kite = Kite(answers)

@@ -1,0 +1,21 @@
+// T-2149: the server's 'Publish MIA data to AIAD knowledge' job republished the read-only server news.db; AIAD owns
+// knowledge (its news job, intake and the nightly knowledge refresh). The web keeps no publish call, status poll or key.
+import { describe, expect, it } from 'vitest';
+import * as apiClient from '../lib/api-client';
+import * as backtest from '../hooks/useBacktest';
+
+describe('Research lab knowledge publish (retired)', () => {
+  it('has no client call for the retired server publish or its status', () => {
+    expect(apiClient).not.toHaveProperty('syncKnowledge');
+    expect(apiClient).not.toHaveProperty('getKnowledgeSyncStatus');
+  });
+  it('has no publish hook, poll interval or query key', () => {
+    expect(backtest).not.toHaveProperty('useKnowledgeSync');
+    expect(backtest).not.toHaveProperty('PUBLISH_POLL_MS');
+    expect(Object.values(backtest.BACKTEST_KEYS).flat()).not.toContain('/api/knowledge/sync/status');
+  });
+  it('keeps the Research lab reads (mocked symbol, no request made)', () => {
+    expect(backtest.backtestRunsQuery('', 10).enabled).toBe(false);
+    expect(backtest.backtestRunsQuery('INFY', 10).queryKey).toEqual(['next', '/api/backtest/runs', 'INFY', 10]);
+  });
+});

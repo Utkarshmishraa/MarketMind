@@ -28,9 +28,9 @@ const card = (id: string, contract: string, state: string, words: string, time: 
   gates: [gate('Backtest', 'HOLD', 'this family lost money after costs in testing'), gate('Live quote when shown', 'OK', 'OK · spread 1.2 %')]});
 const CARDS = [
   card('WIN', 'NIFTY26OCT25200CE', 'approved', 'You approved', '10:15', outcome('target', 1210)),
-  card('HELD', 'AXISBANK26OCT1200PE', 'held', 'Take with care: backtest says this loses', '11:05', outcome('stop', -840), 'INTRADAY_BREAKDOWN'),
+  card('HELD', 'AXISBANK26OCT1200PE', 'held', 'Watch only: backtest says this loses', '11:05', outcome('stop', -840), 'INTRADAY_BREAKDOWN'),
   card('LAPSE', 'RELIANCE26OCT1400CE', 'expired', 'Expired before you decided', '12:40', outcome('other_exit', -95)),
-  card('THIN', 'IEX26OCT107PE', 'take_with_care', 'Take with care: hard to exit', '13:20', outcome('stop', -410), 'INTRADAY_BREAKDOWN'),
+  card('THIN', 'IEX26OCT107PE', 'take_with_care', 'Watch only: hard to exit', '13:20', outcome('stop', -410), 'INTRADAY_BREAKDOWN'),
   card('WATCH', 'TCS26OCT4100CE', 'watch_only', 'Watch only', '14:05', outcome('not_triggered', null, {basis: 'NONE', basis_words: 'never entered: no trade to price'})),
 ];
 
@@ -82,8 +82,8 @@ test('T-1594 after the close: every card of the session with its outcome after c
   await expect(period).toContainText('OPEN FOR REVIEW');
   await expect(period).toContainText('09:00');
   // every kind of card is there, in words
-  await expect(page.locator('[data-review-card="HELD"]')).toContainText('Take with care: backtest says this loses');
-  await expect(page.locator('[data-review-card="THIN"]')).toContainText('Take with care: hard to exit');
+  await expect(page.locator('[data-review-card="HELD"]')).toContainText('Watch only: backtest says this loses');
+  await expect(page.locator('[data-review-card="THIN"]')).toContainText('Watch only: hard to exit');
   await expect(page.locator('[data-review-card="LAPSE"]')).toContainText('Expired before you decided');
   await expect(page.locator('[data-review-card="WATCH"]')).toContainText('Watch only');
   await expect(page.locator('[data-review-card="WATCH"]')).toContainText('Entry price never reached · no trade to price');

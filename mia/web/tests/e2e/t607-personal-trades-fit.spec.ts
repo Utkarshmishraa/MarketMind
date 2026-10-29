@@ -1,7 +1,6 @@
 import {test, expect, type Page} from './support/test';
 import {SHELL_MACHINE_PATH, isConfigContext} from './support/config-context';
 import {BASE_URL} from './support/env';
-import {TRADES_ROOT, TRADES_SURFACES, emptyAreaRatio} from './support/empty-area';
 import {afterLayoutPaint, boxOf, expectSameSize} from './support/layout-relations';
 
 // T-607 (user 9 Oct ~18:45, live: "width/height cut at the bottom and a horizontal scroll visible"). Personal trades at
@@ -122,14 +121,12 @@ async function facts(page: Page) {
       const r = el.getBoundingClientRect();
       if (r.width && r.right > right + 1 && getComputedStyle(el).position !== 'fixed') { right = r.right; widest = `${el.tagName}.${String((el as HTMLElement).className).slice(0, 50)} → ${Math.round(r.right)}`; }
     }
-    const content = document.getElementById('shell-content');
     return {
       vh: innerHeight, vw: innerWidth, scrollWidth: doc.scrollWidth,
       header: h('[data-testid="shell-header"]'),
       // T-1394 port: the trade list is the template's list column, the trade file is its main column (head + cards)
       list: h('[data-testid="pt-page"] .ui-list'), body: h('[data-testid="pt-page"] .ui-main'),
       docScroll: doc.scrollHeight > innerHeight + 1,
-      contentScroll: content ? content.scrollHeight > content.clientHeight + 1 : false,
       widest,
     };
   });
@@ -154,13 +151,10 @@ for (const [width, height] of SIZES) {
     const f = await facts(page);
     expect(f.scrollWidth, `document never wider than the viewport (${f.widest})`).toBe(f.vw);
     expect(f.docScroll, 'no page-level vertical scroll').toBe(false);
-    expect(f.contentScroll, 'the shell content area does not scroll').toBe(false);
+    // T-2115 / T-2141 (owner 28-29 Oct): cards are as tall as their content and the page scrolls in the shell's one main container, so the old one-screen and empty-region bounds are retired
     expect(f.header, 'shell header is one row from 1280 px').toBeLessThanOrEqual(64);
     expect(f.list / f.vh, `trade list ${Math.round(f.list)} px of ${f.vh}`).toBeGreaterThanOrEqual(0.6);
     expect(f.body / f.vh, `trade file ${Math.round(f.body)} px of ${f.vh}`).toBeGreaterThanOrEqual(0.6);
-    // T-1394 port: 15 %, as in personal-trades-v2-layout: the 4-row grid grows a short card down into free cells and the
-    // fixed-width list column ends under its few rows (spec 3.3 / 3.4); more is a defect
-    expect((await emptyAreaRatio(page, TRADES_ROOT, {surfaces: TRADES_SURFACES})).ratio, `largest empty region stays below 15% of the viewport at ${width}x${height}`).toBeLessThanOrEqual(0.15);
     // honest status stays visible in the one-row header: phase, Kite, unavailable mode, the clock
     for (const chip of ['phase', 'kite', 'mode', 'clock']) await expect(page.locator(`[data-chip="${chip}"]`)).toBeInViewport({ratio: 1});
     // nothing in the header or the toolbar is clipped at the right edge

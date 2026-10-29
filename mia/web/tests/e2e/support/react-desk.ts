@@ -77,10 +77,7 @@ export async function selectNew(page: Page, key: string) {
   await row.click();
   await page.waitForSelector(`[data-testid="react-desk"][data-case="${key}"][data-pending=""]`, {timeout: 10_000});
 }
-/** Open the React case card `id` wherever it is: in the grid, or behind "More (n)" (then read from the drawer). */
+/** The React case card `id` (T-2115: every card is drawn in the grid at its content height). */
 export async function caseCard(page: Page, id: string) {
-  const inGrid = page.locator(`[data-testid="react-desk"] article.ui-card[data-card="${id}"]`);
-  if (await inGrid.count()) return inGrid;
-  await page.locator('[data-testid="react-desk"] .ui-card-more').click();
-  return page.locator(`.ui-drawer [data-more-item="${id}"]`);
+  return page.locator(`[data-testid="react-desk"] article.ui-card[data-card="${id}"]`);
 }

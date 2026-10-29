@@ -24,11 +24,10 @@ No broker call is made here; the module is pure.
 from __future__ import annotations
 
 from collections import deque
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import option_charges
 
-IST = timezone(timedelta(hours=5, minutes=30))
 BASIS = "FILLS_FIFO_V1"
 CARRY_FROM_KITE_PNL = "DERIVED_FROM_KITE_PNL"
 # Retired 8 Oct 2026: solved from Kite's `realised`, which is 0.0 on flat NFO rows (false 0 P&L). Records with this

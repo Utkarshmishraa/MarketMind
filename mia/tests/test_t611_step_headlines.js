@@ -107,7 +107,7 @@ test('a BLOCKED idea: step 5 says why in a short fact (watch only, T-2111); a wa
 
 test('open positions: the stop alert, risk at the current stop, fills / LTP age / stop / targets; never a P&L figure in the headline', () => {
   const p = steps('pos:25100');
-  assert.equal(fact(by(p, 'alert'), 'Event'), 'STOP HIT'); assert.equal(by(p, 'alert').headline[0].tone, 'crit');
+  assert.equal(fact(by(p, 'alert'), 'Event'), 'Stop hit'); assert.equal(by(p, 'alert').headline[0].tone, 'crit');   // T-2172: event codes read as sentences
   assert.ok(by(p, 'alert').actions.some(a => a.id === 'ack'), 'Acknowledge stays on box 1');
   assert.match(fact(by(p, 'risk'), 'At current stop'), /^−₹650(\.00)? \(gross\)$/);   // T-887: no R against a personal 1R
   assert.equal(fact(by(p, 'risk'), 'Trade R now'), '+1.00 R');

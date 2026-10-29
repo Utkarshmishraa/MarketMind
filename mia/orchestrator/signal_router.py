@@ -287,9 +287,10 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
         return bool(h.get("origin")) or any(h.get(k) for k in ("sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest"))
 
     def record(signal: SignalIn, status: str, reason: str, idea_id: str | None, would_be: dict | None, raw: dict) -> bool:
-        from orchestrator import provenance
+        from market_observability import provenance
+        from orchestrator import clock as clk
         prov = provenance.stamp("SIGNAL_ENGINE")   # T-365: the Orchestrator code/config that judged this signal
-        provenance.record(live.connect)            # once per process: the config behind config_id stays resolvable
+        provenance.record(live.connect, now=clk.now())   # once per process: the config behind config_id stays resolvable
         try:
             with live.connect() as conn:
                 conn.execute(

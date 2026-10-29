@@ -19,7 +19,8 @@ from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 from insight_data.chain import SOURCE_LAST_SESSION, VIX, InsightData, market_session
-from insight_data.kite import CALLER, CALLER_HEADER, KiteClient, KiteError, caller_tag, credentials
+from insight_data.kite import CALLER, CALLER_HEADER, KiteClient, KiteError, caller_tag
+from market_contracts.kite_session import read_session_credentials, session_file
 from insight_data.options import IST
 from insight_data.providers import KITE, KiteSource
 from insight_data.snapshots import Recorder, SnapshotStore
@@ -156,7 +157,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         """T-213/F11: the Kite token state comes from the last Kite call's result, not from the token merely
         being stored. A token not yet checked (new login, or nothing called Kite since today's 06:00 IST reset)
         is verified with one /quote call, at most once per token per day. HTTP stays 200: the service is up."""
-        api_key, token = credentials()
+        api_key, token = read_session_credentials()
         state, detail = kite_token_state(data.kite, bool(api_key and token))
         key = (hashlib.sha256(token.encode()).hexdigest()[:16], kite_reset_day()) if token else None
         if key and state in ("UNVERIFIED", "EXPIRED") and verified["key"] != key:
@@ -351,7 +352,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     async def provider_status() -> dict:
         """Kite session state: /api/provider/status (the Orchestrator) and the older /api/fyers/status alias the web
         client's Insight relay still allows (T-1165: the alias goes with that relay entry)."""
-        api_key, token = credentials()
+        api_key, token = read_session_credentials()
         valid = None
         if api_key and token:
             try:
@@ -385,7 +386,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         await ws.accept()
         try:
             while True:
-                api_key, token = credentials()
+                api_key, token = read_session_credentials()
                 await ws.send_json({"type": "heartbeat", "session": market_session(), "provider": "KITE",
                                     "kite_active": bool(api_key and token and not data.kite.last_error)})
                 await asyncio.sleep(5)
@@ -427,9 +428,8 @@ def session_saved_at():
     16 Oct: the file's mtime moved on every server restart (10:09 for a 07:39 login), so it is not used. Only that one
     line is parsed; nothing else of the file is returned."""
     from datetime import datetime
-    from insight_data.kite import _kite_env_file
     try:
-        lines = _kite_env_file().read_text(encoding="utf-8").splitlines()
+        lines = session_file().read_text(encoding="utf-8").splitlines()
     except OSError:
         return None
     for line in lines:

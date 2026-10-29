@@ -1,7 +1,7 @@
 """T-279 (FT-46): one dated regime vocabulary.
 
 Inventory of the three sources that disagreed:
-  1. Orchestrator live regime (orchestrator/regime.py, ``MarketRegime``): TRENDING_BULLISH, TRENDING_BEARISH,
+  1. Orchestrator live regime (orchestrator/ideas/regime.py, ``MarketRegime``): TRENDING_BULLISH, TRENDING_BEARISH,
      RANGE_BOUND, BREAKOUT*, BREAKDOWN*, HIGH/LOW_VOLATILITY, UNCERTAIN, EVENT_RISK - intraday 5m evidence.
   2. The server ``/wealth/regime/current`` (TRENDING_LOW ...): a separate server label set, not interpretable here.
   3. Backtest gate (orchestrator/ideas/backtest_gate.py, replay_lab/selection/regime.py): ``market_trend`` in

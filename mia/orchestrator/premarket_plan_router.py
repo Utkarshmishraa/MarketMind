@@ -33,7 +33,8 @@ def _yaml(path) -> dict:
 
 
 def build_router(repo, idea_store, picks_service, ban_list, manager, config, market_context=None) -> APIRouter:
-    from orchestrator import ban_list as ban_mod, session_mode, session_outcomes, market_context as mc_mod, option_guide
+    from orchestrator import ban_list as ban_mod, session_mode, session_outcomes, market_context as mc_mod
+    from market_contracts import option_facts
     from orchestrator.alert_budget import ALERTS_CONFIG
     from orchestrator.ideas import risk_gate
     from orchestrator.risk_budget_router import current_budget as _budget
@@ -134,7 +135,7 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
 
     async def static():
         risk, _ = risk_gate.load_config()
-        return {"risk": risk, "alerts": _yaml(ALERTS_CONFIG), "events": option_guide.load_events(), "holidays": option_guide.holidays()}
+        return {"risk": risk, "alerts": _yaml(ALERTS_CONFIG), "events": option_facts.load_events(), "holidays": option_facts.holidays()}
 
     async def daily():   # T-772: the stored closed daily candles of the indices (no network, no Kite call)
         return {s: await asyncio.to_thread(idea_store.daily_bars, name) for s, name in pp.DAILY_SYMBOLS.items()}

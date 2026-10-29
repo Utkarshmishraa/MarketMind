@@ -43,7 +43,7 @@ NOT_RESULT_INPUTS = (   # reached by an import, but no cell or certification dep
     "replay_lab/backtest/manifest.py",       # T-1263: the approval manifest digests these hashes and HOLDs a
                                              # mismatched approval; it changes no cell or certification result
     "replay_lab/backtest/coverage.py",       # T-1738: the record of which session each data layer holds (read only)
-    "insight_data/gateway_client.py",        # HTTP client of the fetch step; the backtest reads the cached files
+    "market_contracts/market_data_client.py",  # HTTP client of the fetch step; the backtest reads the cached files
     "market_observability/",                 # logging
     "batch_scheduler/",                      # the job result line
     "replay_lab/trial_ledger.py",            # T-1585: trial counts feed the report-only DSR / PBO / budget, no verdict
@@ -59,7 +59,8 @@ IMPLEMENTATION_FILES = (
     "orchestrator/ideas/evidence.py", "orchestrator/ideas/lifecycle.py", "orchestrator/ideas/messages.py",
     "orchestrator/ideas/options.py", "orchestrator/ideas/params.py", "orchestrator/ideas/rvol.py",
     "orchestrator/ideas/series.py", "orchestrator/ideas/simulate.py", "orchestrator/ideas/staged.py",
-    "orchestrator/numeric.py", "orchestrator/reward_risk.py",   # T-1522: the backtest now calls the one parser / R:R helper
+    "orchestrator/clock.py",   # T-2164: ideas/series.py reads clock.IST (the backtest's session times)
+    "market_contracts/numeric.py", "orchestrator/reward_risk.py",   # T-1522: the backtest now calls the one parser / R:R helper
     "replay_lab/backtest/__init__.py", "replay_lab/backtest/certify.py", "replay_lab/backtest/cli.py",
     "replay_lab/backtest/data.py", "replay_lab/backtest/engine.py", "replay_lab/backtest/gate_rules.py",
     "replay_lab/backtest/gate_store.py", "replay_lab/backtest/incremental.py", "replay_lab/backtest/stats.py",

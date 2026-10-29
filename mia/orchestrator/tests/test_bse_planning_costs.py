@@ -5,7 +5,10 @@ NSE/FA/73061). Synthetic prices only."""
 import yaml
 
 import option_charges
-from orchestrator import daily_budget, option_guide, risk_budget
+from orchestrator import risk_budget
+from market_contracts import option_facts
+from market_contracts import risk_config
+from market_contracts import daily_budget
 from orchestrator.risk_budget import COSTS_PATH
 
 COSTS = yaml.safe_load(COSTS_PATH.read_text(encoding="utf-8"))
@@ -50,7 +53,7 @@ def test_risk_budget_round_trip_and_buy_charges_use_the_bse_rate():
 
 def test_item_sizing_passes_the_contract_exchange():
     budget = {"one_r": 5000.0, "confirmed": True, "live_cash": 100000.0}
-    cfg = risk_budget.load_config()
+    cfg = risk_config.load_config()
 
     def sizing(contract):
         return risk_budget.item_sizing(budget, cfg, {"kind": "OPTION", "side": "BUY", "entry": 200.0, "stop": 150.0,
@@ -66,12 +69,12 @@ def test_item_sizing_passes_the_contract_exchange():
 
 
 def test_option_guide_round_trip_uses_the_bse_rate_for_sensex():
-    nse = option_guide.round_trip_costs(200.0, 100.0, 20, COSTS, symbol="NIFTY")
-    bse = option_guide.round_trip_costs(200.0, 100.0, 20, COSTS, symbol="SENSEX")
+    nse = option_facts.round_trip_costs(200.0, 100.0, 20, COSTS, symbol="NIFTY")
+    bse = option_facts.round_trip_costs(200.0, 100.0, 20, COSTS, symbol="SENSEX")
     gst = 1 + COSTS["gst"]["pct"] / 100
     assert abs((nse - bse) - 6000 * (NSE - BSE) / 100 * gst) < 0.011   # T-955: parts rounded to paise
-    assert option_guide.round_trip_costs(200.0, 100.0, 20, COSTS, exchange="MCX") is None
-    assert option_guide.round_trip_costs(200.0, 100.0, 20, COSTS) == nse   # default (no symbol) unchanged
+    assert option_facts.round_trip_costs(200.0, 100.0, 20, COSTS, exchange="MCX") is None
+    assert option_facts.round_trip_costs(200.0, 100.0, 20, COSTS) == nse   # default (no symbol) unchanged
 
 
 def test_daily_budget_exit_at_stop_uses_the_leg_exchange():

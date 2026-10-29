@@ -7,7 +7,9 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from trade_tracker.personal_trades import IST, advisory_limits, closed_rule_review
+from trade_tracker.personal_trades import IST
+
+from trade_tracker.personal_rules import advisory_limits, closed_rule_review
 
 from test_personal_net_and_analytics import _closed_pos, _store, tracker  # noqa: F401 - pytest fixture
 

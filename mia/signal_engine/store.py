@@ -19,6 +19,7 @@ from typing import Callable, Dict, List, Optional, Sequence
 from .bars import IST, to_ist
 from .spool import ReplayStats, day_dir, mark_compacted, replay_spool_seq
 from .types import Bar
+from .telemetry import emitter
 
 log = logging.getLogger("signal_engine.store")
 UTC = timezone.utc
@@ -33,8 +34,7 @@ class StoreUnavailable(RuntimeError):
     """pyarrow (or duckdb for views) is not installed."""
 
 
-def _emit(event: str, **fields) -> None:
-    log.info(event, extra={"log_event": event, "log_fields": fields})
+_emit = emitter(log)
 
 
 def safe_symbol(symbol: str) -> str:

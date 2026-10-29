@@ -101,12 +101,9 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
 
   await page.goto('/personal-trades?trade=phone-fill-overflow');
   // T-1394 port: the fills table is in the "Fills and orders" card's detail; its title opens the drawer, where the table's
-  // detail rows still fold under their disclosure. On a phone the grid shows the first cards and a "More (n)" card whose
-  // drawer lists the rest (Fills and orders among them), so the table is reached through whichever is on the page.
+  // detail rows still fold under their disclosure (T-2115: every card is drawn, the phone stacks them all).
   await expect(page.locator('[data-card="now"]')).toBeVisible({timeout: 30_000});
-  const trade = page.locator('[data-card="trade"]');
-  if (await trade.count()) await trade.locator('.ui-card-title').click();
-  else await page.locator('[data-card="more"]').click();
+  await page.locator('[data-card="trade"] .ui-card-title').click();
   await page.locator('.ui-drawer[data-open="true"] details').filter({has: page.getByTestId('fills-table')}).locator('summary').click();
   await expect(page.getByTestId('fills-table')).toBeVisible();
   await expectInViewport(page, '[data-testid="fills-table"]', 'Trades fills table');
@@ -143,11 +140,11 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
   await expectNoDocumentOverflow(page, 'Backtest');
 
   await page.goto('/chart');
-  const decide = page.locator('[data-rail="desk-decide"]');   // T-1510: the Desk list's Decide now lane
+  const decide = page.locator('[data-rail="desk-decide"]');   // T-1510: the Desk list's Ready to take lane
   await expect(decide).toBeVisible();
   await expect(decide.locator(':scope > summary')).toContainText('Ready to take');   // T-1580: the Desk's lane title
   await decide.scrollIntoViewIfNeeded();
-  await expectInViewport(page, '[data-rail="desk-decide"] > summary', 'Chart Decide now lane');
+  await expectInViewport(page, '[data-rail="desk-decide"] > summary', 'Chart Ready to take lane');
   const rail = await page.locator('[data-side="rail"]').evaluate(el => ({scrollWidth: el.scrollWidth, clientWidth: el.clientWidth}));
   expect(rail.scrollWidth, 'the vertically stacked Chart Desk rail fits without horizontal scrolling').toBeLessThanOrEqual(rail.clientWidth + 1);
   await expect(decide.locator('button').first()).toBeVisible();

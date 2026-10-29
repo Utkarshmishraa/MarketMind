@@ -3,9 +3,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime
-from zoneinfo import ZoneInfo
 
-IST = ZoneInfo("Asia/Kolkata")
+from orchestrator.clock import IST
 
 
 @dataclass(frozen=True, slots=True)   # T-1194: no per-bar __dict__ (the 1m caches hold ~100k bars in a session)

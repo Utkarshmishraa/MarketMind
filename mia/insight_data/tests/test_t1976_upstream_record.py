@@ -50,7 +50,7 @@ def recorded(tmp_path, monkeypatch):
         def now(cls, tz=None):
             return NOW if tz is None else NOW.astimezone(tz)
     monkeypatch.setattr(kite_mod, "datetime", Fixed)
-    monkeypatch.setattr(kite_mod, "credentials", lambda: ("SIMULATED-key", "SIMULATED-token"))
+    monkeypatch.setattr(kite_mod, "read_session_credentials", lambda: ("SIMULATED-key", "SIMULATED-token"))
 
     async def acquire(_family):
         clock.t += SLOT_S                             # every grant waits one slot

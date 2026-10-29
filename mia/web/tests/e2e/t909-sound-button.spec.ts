@@ -1,4 +1,5 @@
 import {test, expect, type Page} from './support/test';
+import {openAlerts} from './support/shell-fixtures';
 import {mockConfigContext} from './support/config-context';
 
 // T-909 (owner 17 Oct: "sound button should be moved on top of the ui so it stays on all the pages, just the button so
@@ -40,6 +41,7 @@ async function setup(page: Page, alerts: () => unknown[]) {
 const soundButton = (page: Page) => page.getByTestId('alert-box').locator('[data-control="sound"]');
 async function open(page: Page, route: string) {
   await page.goto(route, {waitUntil: 'domcontentloaded'});
+  await openAlerts(page);   // T-2116: the alerts rail is closed on load; the header's alert icon opens it
   await expect(soundButton(page)).toHaveAttribute('data-live', 'true');   // hydrated: the click reaches the app's audio
 }
 const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('mia-fx-prefs') || 'null'));

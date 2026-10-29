@@ -30,7 +30,7 @@ def _calls(monkeypatch, start: datetime, hours: float) -> int:
         calls.append(1)
         return {"opening_balance": 300000.0, "live_balance": 290000.0, "collateral": 0.0, "fetched_at": None}, None
     monkeypatch.setattr(rbr, "fetch_margins", margins)
-    monkeypatch.setattr(rbr.rb, "load_config", lambda path=None: {})
+    monkeypatch.setattr(rbr.risk_config, "load_config", lambda path=None: {})
     now, end = start, start + timedelta(hours=hours)
     while now < end:
         done = asyncio.run(rbr.snapshot_once(now))

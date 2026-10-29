@@ -26,9 +26,10 @@ import time
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from typing import Iterator, Protocol
-from zoneinfo import ZoneInfo
 
-IST = ZoneInfo("Asia/Kolkata")
+import market_schedule
+
+IST = market_schedule.IST   # the one IST zone (market_schedule owns it)
 
 
 class Clock(Protocol):

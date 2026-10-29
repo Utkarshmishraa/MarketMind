@@ -4,6 +4,7 @@ import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {refetchOnReturn, sessionPeriod} from '@/lib/poll-cadence';
 import {useServedSchedule} from '@/hooks/query-core';
+import rFormat from '@/lib/r-format.js';   // T-2155: the one R text
 import {F, deskApi} from './desk-core';
 import {DESK_KEY} from './useDeskReads';
 import styles from './Desk.module.css';
@@ -19,7 +20,7 @@ const resultText = (alert, outcomes, outcomeError) => {
   if (!id) return 'No linked result';
   if (!outcome) return 'No result recorded';
   const parts = [plain(outcome.outcome || outcome.status || 'Result recorded')];
-  if (Number.isFinite(outcome.r_multiple)) parts.push(`${outcome.r_multiple > 0 ? '+' : outcome.r_multiple < 0 ? '−' : ''}${Math.abs(outcome.r_multiple)} R`);
+  if (Number.isFinite(outcome.r_multiple)) parts.push(rFormat.rText(outcome.r_multiple));   // T-2155: 2 decimals (was raw)
   if (Number.isFinite(outcome.net_rupees_1_lot)) parts.push(`${outcome.net_rupees_1_lot < 0 ? '−' : ''}₹${Math.abs(outcome.net_rupees_1_lot).toLocaleString('en-IN')} net per lot`);
   if (outcome.reason) parts.push(plain(outcome.reason));
   return parts.join(' · ');

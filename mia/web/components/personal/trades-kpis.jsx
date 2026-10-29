@@ -3,7 +3,7 @@
 // component ui/KpiStrip). Nothing is computed that the services did not send: counts of the rows on the page, and
 // formatting. Open risk at the stops is NOT here (it lives once, in the Market panel); Kite cash is on Trades › Holdings.
 import {kpiMoney, sentenceMoney} from '@/lib/ui-core/money.js';
-import {dayNetView, isNum} from '@/lib/personal-trades';
+import {dayNetKpi, dayNetView, isNum} from '@/lib/personal-trades';
 import {allRows, matchesFilter} from './model';
 
 const num = v => (isNum(v) ? Number(v) : null);
@@ -78,10 +78,12 @@ export function tradesKpis({day, strip, lanes, ctx, riskDay, riskDayAt, riskDayE
     // Tracker's answer with no closed rows and no day block (no `trades`, no sync stamp) read "Not available: Kite fills not
     // synced yet", three-way like the old band; the old band and this list both say "No trades closed today" for it, so the
     // KPI does too once the positions read answered without an error (the age stays empty: no sync time is claimed)
-    na({id: 'net', label: 'Net today', ...base, ...(day?.day_net ? dn.age : {}), loading, value: (day?.day_net ? day.day_net.legs === 0 : net === null && (trades === 0 || (trades === null && !error && !loading && !(lanes?.closedToday || []).length))) ? 'No trades' : money(net),
-      reason: net === null && dn.reason ? dn.reason : undefined, change: trades === null ? '' : `${trades} trade${trades === 1 ? '' : 's'}`,
-      changeValue: net ?? undefined, changeKind: 'money', numeric: net, rules: [{op: '<', value: 0, state: 'crit'}, {op: '>', value: 0, state: 'ok'}],
-      help: 'Your day: closed trades plus open trades at the latest price, minus the brokerage, taxes and fees paid today.', source: `Tracker personal/positions day.day_net: ${dn.source || 'not sent'}`,
+    // T-2113 (live 29 Oct): the one day-net KPI (lib dayNetKpi, also the Desk's): ₹0 + "no trades today" for a day
+    // without trades, the last session's figure + "Closed · <date>" off-market. No day_net sent: the T-1012 words above
+    na({...base, ...dayNetKpi(day, {id: 'net', label: 'Net today', loading, staleAfterS: base.staleAfterS}),
+      ...(day?.day_net ? {} : {asOf: base.asOf, closed: base.closed,
+        value: net === null && (trades === 0 || (trades === null && !error && !loading && !(lanes?.closedToday || []).length)) ? 'No trades' : money(net)}),
+      ...(day?.day_net && (dn.closed || day.day_net.legs === 0) ? {} : {change: trades === null ? '' : `${trades} trade${trades === 1 ? '' : 's'}`}),
       detail: <div data-testid="net-today-detail">
         <p>Gross today: <b>{sentenceMoney(dn.gross)}</b> · closed <b>{sentenceMoney(dn.realised)}</b> + open <b>{sentenceMoney(dn.unrealised)}</b></p>
         <p>Charges paid today: <b>{charges === null ? 'not available' : sentenceMoney(charges)}</b> · closed trades {sentenceMoney(dn.chargesClosed)}, open trades' entries {sentenceMoney(dn.chargesOpen)}</p>

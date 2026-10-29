@@ -348,7 +348,7 @@ def test_t1115_a_trailed_stop_hit_is_a_trailing_stop_hit_with_its_history(setup)
 def test_t1311_level_sources_keep_mias_sl_and_your_gtt_apart():
     """T-1311 (live 22 Oct KALYANKJIL26OCT530PE): MIA stop 4.05 / targets 8.7, 10.85, 13.3 and the owner's GTT
     STOP_TRIGGER 5.0 / TARGET_TRIGGER 11.0 are one block with two clearly labelled sides; SL is MIA's (trailed)."""
-    from trade_tracker.personal_trades import level_sources
+    from trade_tracker.personal_rules import level_sources
     pos = {"levels": {"status": "AVAILABLE", "stop": 4.05, "targets": [8.7, 10.85, 13.3], "method": "staged.staged_levels"},
            "current_stop": 4.6,
            "broker_gtt": {"status": "AVAILABLE", "as_of": "2026-10-22T06:30:00+00:00", "triggers": [
@@ -375,7 +375,7 @@ def test_t1311_level_sources_keep_mias_sl_and_your_gtt_apart():
 def test_t2003_one_stop_in_force_owner_plan_then_gtt_then_mia_rule():
     """T-2003 (26 Oct open NIFTY 22700PE: Tracker 133.4, GTT 89.6 as the risk stop, monitor "no plan"): ONE stop by the
     owner's precedence, the same figure in level_sources.in_force and in the risk read (risk_now / day facts)."""
-    from trade_tracker.personal_trades import level_sources, stop_in_force
+    from trade_tracker.personal_rules import level_sources, stop_in_force
     gtt = {"status": "AVAILABLE", "triggers": [{"label": "STOP_TRIGGER", "trigger": 89.6, "price": 89.0,
                                                 "covers_position": True}]}
     rule = {"side": "BUY", "levels": {"status": "AVAILABLE", "stop": 133.4, "targets": [200.0]}, "current_stop": 133.4}
@@ -942,7 +942,7 @@ def test_verdict_lists_broken_advisory_rules_instead_of_within_rules_and_keeps_t
 
 
 def test_clean_entry_stays_within_rules_and_trade_count_rule_is_checked():
-    from trade_tracker.personal_trades import advisory_rules
+    from trade_tracker.personal_rules import advisory_rules
     limits = {"last_entry": "14:45", "plan_exit": "15:15", "trades_per_day": 5, "guardrails_enabled": False}
     clean = {"opened_at": "2026-10-05T04:30:00+00:00", "opened_at_basis": "FIRST_FILL", "product": "MIS"}
     assert advisory_rules(clean, {"flag": None}, limits, entries_today=5, after_close=False) == []

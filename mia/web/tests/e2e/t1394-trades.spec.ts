@@ -46,11 +46,9 @@ for (const [w, h, bp] of SIZES) {
     expect(kpis.find(k => k.id === 'open')!.value).toBe('2trades');
     expect(kpis.find(k => k.id === 'broken')!.value).toMatch(/^\dtrades$/);
     expect(kpis.find(k => k.id === 'giveback')!.value).toBe('₹9,870');
-    // the card grid: LAYOUT.rows equal rows, at most LAYOUT.maxCards cards, the list column at its width
-    await expect(page.locator('.ui-grid')).toHaveAttribute('data-grid-rows', String(LAYOUT.rows));
+    // the card grid (T-2115: every card at its content height), the list column at its width
     await expect(page.locator('.ui-grid')).toHaveAttribute('data-grid-cols', String(layout.cols.list));
     const cards = await page.locator('.ui-grid > .ui-card').evaluateAll(els => els.map(e => e.getAttribute('data-card')));
-    expect(cards.length).toBeLessThanOrEqual(LAYOUT.maxCards);
     expect(cards).toEqual(expect.arrayContaining(['now', 'stop', 'targets', 'plan', 'trade', 'events', 'basis']));
     const listW = await page.locator('.ui-list').evaluate(el => el.getBoundingClientRect().width);
     expect(Math.abs(listW - layout.list)).toBeLessThanOrEqual(1);

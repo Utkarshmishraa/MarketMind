@@ -23,6 +23,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from orchestrator import option_guide as og
+from market_contracts import option_facts
 from orchestrator.ideas import options as ideas_options
 from orchestrator.option_guide_router import build_router
 
@@ -57,7 +58,7 @@ def chain_fixture():
 
 
 def cfg(**over):
-    c = og.load_config()
+    c = option_facts.load_config()
     c["events"] = []
     c["model"] = {**c["model"], "risk_free_rate": 0.065}   # T-377: the hand-computed oracle values below use 6.5 % (shipped rate is now 5.2 %)
     c.update(over)
@@ -83,12 +84,12 @@ def row(g, position):
 # ── Black-Scholes against the hand calculation ───────────────────────────────
 def test_delta_and_theta_match_the_hand_calculation():
     T = 7 / 365
-    assert og.years_between(NOW, date(2026, 10, 13)) == pytest.approx(T, rel=1e-12)
-    assert og.bs_delta(22550, 22550, T, 0.14, 0.065, "CE") == pytest.approx(0.52949, abs=2e-5)
-    assert og.bs_delta(22550, 22550, T, 0.14, 0.065, "PE") == pytest.approx(-0.47051, abs=2e-5)
-    assert og.bs_theta_per_day(22550, 22550, T, 0.14, 0.065, "CE") == pytest.approx(-14.517, abs=2e-3)
-    assert og.bs_theta_per_day(22550, 22550, T, 0.14, 0.065, "PE") == pytest.approx(-10.506, abs=2e-3)
-    assert og.bs_price(22550, 22550, T, 0.14, 0.065, "CE") == pytest.approx(188.7115, abs=1e-3)
+    assert option_facts.years_between(NOW, date(2026, 10, 13)) == pytest.approx(T, rel=1e-12)
+    assert option_facts.bs_delta(22550, 22550, T, 0.14, 0.065, "CE") == pytest.approx(0.52949, abs=2e-5)
+    assert option_facts.bs_delta(22550, 22550, T, 0.14, 0.065, "PE") == pytest.approx(-0.47051, abs=2e-5)
+    assert option_facts.bs_theta_per_day(22550, 22550, T, 0.14, 0.065, "CE") == pytest.approx(-14.517, abs=2e-3)
+    assert option_facts.bs_theta_per_day(22550, 22550, T, 0.14, 0.065, "PE") == pytest.approx(-10.506, abs=2e-3)
+    assert option_facts.bs_price(22550, 22550, T, 0.14, 0.065, "CE") == pytest.approx(188.7115, abs=1e-3)
 
 
 def test_guide_row_carries_the_modelled_delta_and_theta():
@@ -108,7 +109,7 @@ def test_option_row_shows_round_trip_cost_and_break_even_in_premium_points():
     atm = row(guide(), "ATM")
     costs = cfg()["costs"]
     assert atm["round_trip_cost_points_at_stop"] == pytest.approx(atm["risk_parts"]["costs"] / LOT, abs=0.02)
-    breakeven_cost = og.round_trip_costs(atm["ask"], atm["break_even_premium"], LOT, costs, symbol="NIFTY")
+    breakeven_cost = option_facts.round_trip_costs(atm["ask"], atm["break_even_premium"], LOT, costs, symbol="NIFTY")
     assert atm["break_even_premium"] - atm["ask"] == pytest.approx(breakeven_cost / LOT, abs=0.01)
 
 
@@ -128,10 +129,10 @@ def test_black_scholes_parity_on_more_than_thirty_contracts():
             for vol in (0.12, 0.18):
                 for side in ("CE", "PE"):
                     T = days / 365
-                    mine = og.bs_price(22555.75, strike, T, vol, 0.065, side)
+                    mine = option_facts.bs_price(22555.75, strike, T, vol, 0.065, side)
                     theirs = ideas_options.bs_price(22555.75, strike, T, vol, 0.065, side)
                     assert mine == pytest.approx(theirs, rel=1e-9, abs=1e-9)
-                    mine_d = og.bs_delta(22555.75, strike, T, vol, 0.065, side)
+                    mine_d = option_facts.bs_delta(22555.75, strike, T, vol, 0.065, side)
                     assert mine_d == pytest.approx(ideas_options.bs_delta(22555.75, strike, T, vol, 0.065, side), abs=1e-9)
                     n += 1
     assert n >= 30
@@ -177,8 +178,8 @@ def test_without_a_daily_budget_no_row_fits_and_the_reason_is_given():
 
 
 def test_unknown_costs_leave_the_risk_per_lot_unknown_never_gross_plus_zero():
-    """Review M3: option_guide.round_trip_costs returned 0.0 for a missing costs table."""
-    assert og.round_trip_costs(100.0, 90.0, 65, {}) is None
+    """Review M3: option_facts.round_trip_costs returned 0.0 for a missing costs table."""
+    assert option_facts.round_trip_costs(100.0, 90.0, 65, {}) is None
     g = guide(stop=22545.0, cfg=cfg(costs={}))
     assert all(r["risk_per_lot_at_stop"] is None and r["fit_status"] != "FITS" for r in g["rows"])
 
@@ -186,7 +187,7 @@ def test_unknown_costs_leave_the_risk_per_lot_unknown_never_gross_plus_zero():
 def test_theta_cost_to_the_planned_exit_is_the_flat_underlying_decay():
     g = guide(exit_minutes=60)
     T, T1 = 7 / 365, 7 / 365 - 60 / 1440 / 365
-    expected = (og.bs_price(22550, 22550, T, 0.14, 0.065, "CE") - og.bs_price(22550, 22550, T1, 0.14, 0.065, "CE")) * 65
+    expected = (option_facts.bs_price(22550, 22550, T, 0.14, 0.065, "CE") - option_facts.bs_price(22550, 22550, T1, 0.14, 0.065, "CE")) * 65
     assert row(g, "ATM")["theta_to_exit_rupees_calendar"] == pytest.approx(expected, abs=0.6)
     assert 0 < row(g, "ATM")["theta_to_exit_rupees_calendar"] < 14.52 * 65              # an hour costs less than a day
     # review M4: 15:30-16:30 holds no trading minute, so the trading-time clock loses nothing over that hour
@@ -199,13 +200,13 @@ def test_m4_trading_clock_decay_is_about_five_times_the_calendar_clock_on_a_6_dt
     c = cfg()
     now = datetime(2026, 10, 7, 14, 5, tzinfo=og.IST)
     end = og.market_schedule.option_expiry_at(date(2026, 10, 13))
-    assert og.trading_minutes(now, end, c["holidays"]) == 1585
-    facts = og.time_facts(expiry=date(2026, 10, 13), now=now, cfg=c, product="MIS", strike=25000, side="CE",
+    assert option_facts.trading_minutes(now, end, c["holidays"]) == 1585
+    facts = option_facts.time_facts(expiry=date(2026, 10, 13), now=now, cfg=c, product="MIS", strike=25000, side="CE",
                           spot=25000, iv_pct=12, lot=65, one_r=3000)
     cal, trd = facts["theta_to_plan_exit_rupees_per_lot_calendar"], facts["theta_to_plan_exit_rupees_per_lot"]
     assert 4.5 <= trd / cal <= 6.5
     # T-2100: the same contract held NRML is a carried plan: no plan exit, so no theta to it either
-    nrml = og.time_facts(expiry=date(2026, 10, 13), now=now, cfg=c, product="NRML", strike=25000, side="CE",
+    nrml = option_facts.time_facts(expiry=date(2026, 10, 13), now=now, cfg=c, product="NRML", strike=25000, side="CE",
                          spot=25000, iv_pct=12, lot=65, one_r=3000)
     assert nrml["mis_applies"] is False and "not auto squared off" in nrml["mis_note"]
     assert nrml["plan_exit_applies"] is False and nrml["plan_exit_at"] is None
@@ -218,7 +219,7 @@ def test_example_6_theta_on_expiry_day_and_the_times_at_14_05():
     c = cfg()
     c["model"] = {**c["model"], "risk_free_rate": 0.052}
     now = datetime(2026, 10, 13, 14, 5, tzinfo=og.IST)
-    f = og.time_facts(expiry=date(2026, 10, 13), now=now, cfg=c, product="MIS", strike=25000, side="CE", spot=25000,
+    f = option_facts.time_facts(expiry=date(2026, 10, 13), now=now, cfg=c, product="MIS", strike=25000, side="CE", spot=25000,
                       iv_pct=12, lot=65, one_r=3000)
     assert f["model_premium_now"] == 15.33 and f["expires_today"] is True and "EXPIRES TODAY" in f["expiry_note"]
     assert f["theta_to_plan_exit_rupees_per_lot"] == 579.35 and f["theta_to_plan_exit_rupees_per_lot_calendar"] == 579.35
@@ -226,14 +227,14 @@ def test_example_6_theta_on_expiry_day_and_the_times_at_14_05():
     assert (f["minutes_to_plan_exit"], f["minutes_to_mis_square_off"], f["minutes_to_fo_close"]) == (70, 81, 95)
     assert f["mis_applies"] is True and f["auto_square_off_charge"] == {"rupees_per_order": 50, "gst_pct": 18}
     # should-fix 10: the 6-day case on the same option_expiry_at convention is Rs 46.04 on the calendar clock
-    f6 = og.time_facts(expiry=date(2026, 10, 13), now=datetime(2026, 10, 7, 14, 5, tzinfo=og.IST), cfg=c,
+    f6 = option_facts.time_facts(expiry=date(2026, 10, 13), now=datetime(2026, 10, 7, 14, 5, tzinfo=og.IST), cfg=c,
                        product="MIS", strike=25000, side="CE", spot=25000, iv_pct=12, lot=65, one_r=3000)
     assert f6["theta_to_plan_exit_rupees_per_lot_calendar"] == 46.04
     assert f6["theta_per_day_points"] < 0 and "calendar-day" in f6["theta_per_day_label"]
 
 
 def test_missing_iv_gives_no_theta_but_the_times_still_show():
-    f = og.time_facts(expiry=date(2026, 10, 13), now=datetime(2026, 10, 13, 14, 5, tzinfo=og.IST), cfg=cfg(),
+    f = option_facts.time_facts(expiry=date(2026, 10, 13), now=datetime(2026, 10, 13, 14, 5, tzinfo=og.IST), cfg=cfg(),
                       product="MIS", strike=25000, side="CE", spot=25000, iv_pct=None, lot=65, one_r=3000)
     assert f["theta_to_plan_exit_rupees_per_lot"] is None and "theta" in f["unavailable"]
     assert f["minutes_to_plan_exit"] == 70 and f["minutes_to_fo_close"] == 95
@@ -243,16 +244,16 @@ def test_time_facts_hold_no_time_literal_in_python():
     """T-400.7 acceptance: every time comes from config (no 'HH:MM' string in the new Python)."""
     import inspect
     import re
-    src = inspect.getsource(og.time_facts) + inspect.getsource(og.trading_minutes)
+    src = inspect.getsource(option_facts.time_facts) + inspect.getsource(option_facts.trading_minutes)
     assert not re.search(r"['\"]\d{1,2}:\d{2}['\"]", src)
 
 
 def test_costs_follow_costs_yaml_by_hand():
-    costs = og.load_config()["costs"]
+    costs = option_facts.load_config()["costs"]
     # buy 100, sell 110, 65 units: turnover buy 6500, sell 7150, total 13650
     # brokerage 2 x 20 = 40; STT 0.15 % x 7150 = 10.725; exchange 0.03553 % x 13650 = 4.8498; SEBI 10/1e7 x 13650 = 0.01365
     # IPFT 0.01/1e7 x 13650 = 0.0000137; stamp 0.003 % x 6500 = 0.195; GST 18 % x (40 + 4.8498 + 0.01365 + 0.0000137) = 8.0755
-    assert og.round_trip_costs(100.0, 110.0, 65, costs) == pytest.approx(63.859, abs=0.01)
+    assert option_facts.round_trip_costs(100.0, 110.0, 65, costs) == pytest.approx(63.859, abs=0.01)
 
 
 # ── unusable data is n/a, never a number ─────────────────────────────────────
@@ -319,8 +320,8 @@ def test_the_guide_uses_the_exchange_calendar_for_days_to_expiry_and_flags_the_e
 # ── events and IV percentile (T-320) ─────────────────────────────────────────
 def test_the_shipped_event_calendar_is_valid_and_primary_sourced():
     # T-483 (9 Oct 2026): it no longer ships empty; every entry is a primary-sourced RBI MPC decision day
-    events = og.load_events()
-    text = (og.CONFIG_DIR / "event_calendar.yaml").read_text(encoding="utf-8")
+    events = option_facts.load_events()
+    text = (option_facts.CONFIG_DIR / "event_calendar.yaml").read_text(encoding="utf-8")
     assert "schema_version: 1" in text and events
     assert all(e["kind"] == "RBI_POLICY" and e["source"].startswith("https://www.rbi.org.in/") for e in events)
 
@@ -329,7 +330,7 @@ def test_load_events_skips_malformed_entries_and_never_invents(tmp_path):
     p = tmp_path / "e.yaml"
     p.write_text("events:\n- {date: '2026-10-08', kind: RBI_POLICY, label: x, source: s}\n- {kind: BUDGET}\n- junk\n"
                  "- {date: not-a-date}\n", encoding="utf-8")
-    events = og.load_events(p)
+    events = option_facts.load_events(p)
     assert len(events) == 1 and events[0]["date"] == date(2026, 10, 8) and events[0]["symbols"] == []
 
 

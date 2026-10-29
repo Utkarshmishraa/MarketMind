@@ -15,7 +15,7 @@ from pathlib import Path
 
 import market_schedule
 
-IST = ZoneInfo("Asia/Kolkata")
+from orchestrator.clock import IST
 UTC = ZoneInfo("UTC")
 
 

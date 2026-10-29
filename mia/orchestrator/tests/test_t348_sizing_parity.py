@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from orchestrator import daily_budget, risk_budget
+from orchestrator import risk_budget
+from market_contracts import daily_budget
 from orchestrator.ideas.levels import risk_block
-from trade_tracker.personal_trades import sizing_for
+from trade_tracker.personal_rules import sizing_for
 
 
 @pytest.mark.parametrize("one_r,expected_lots", [(499.0, 0), (1_000.0, 2), (1_499.0, 2)])

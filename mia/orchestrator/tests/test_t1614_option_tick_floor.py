@@ -9,7 +9,9 @@ Synthetic numbers only; nothing reaches Kite or places orders.
 from datetime import date
 
 import option_charges
-from orchestrator import daily_budget, option_guide, risk_budget
+from orchestrator import option_guide, risk_budget
+from market_contracts import risk_config
+from market_contracts import daily_budget
 from orchestrator.ideas.options import Contract
 from orchestrator.ideas.simulate import contract_payload
 
@@ -31,7 +33,7 @@ def test_the_floor_is_the_contract_tick_when_known_else_the_costs_yaml_floor():
 
 def test_card_sizing_and_budget_slippage_use_the_contract_tick():
     budget = {"one_r": 5000.0, "confirmed": True, "live_cash": 100000.0}
-    cfg = risk_budget.load_config()
+    cfg = risk_config.load_config()
 
     def sizing(contract):
         return risk_budget.item_sizing(budget, cfg, {"kind": "OPTION", "side": "BUY", "entry": 4.0, "stop": 3.0,

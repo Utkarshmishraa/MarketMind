@@ -17,7 +17,9 @@ from typing import Any
 
 from fastapi import APIRouter, Body, Query
 
-from orchestrator import capital_snapshot, clock as clk, daily_budget, risk_budget as rb
+from orchestrator import capital_snapshot, clock as clk, risk_budget as rb
+from market_contracts import risk_config
+from market_contracts import daily_budget
 from orchestrator.loopback_url import is_internal_service_url as _loopback, service_client, within
 
 log = logging.getLogger(__name__)
@@ -57,7 +59,7 @@ async def fetch_margins(cfg: dict) -> tuple[dict | None, str | None]:
 async def current_budget(now: datetime | None = None) -> tuple[dict, dict]:
     """(risk_budget config, budget body) from today's frozen Kite base and this read's live cash. Read only (T-948): the
     day's first read is stored by snapshot_worker; before it has, the base shown is the read the worker will store."""
-    cfg = rb.load_config()
+    cfg = risk_config.load_config()
     now = now or clk.now()
     margins, reason = await fetch_margins(cfg)
     # T-530 (9 Oct stalls): the snapshot SQLite read runs in a worker thread, never on the event loop.
@@ -78,7 +80,7 @@ async def snapshot_once(now: datetime | None = None) -> bool:
         return True
     if not capital_snapshot.read_due(now):
         return False
-    margins, _reason = await fetch_margins(rb.load_config())
+    margins, _reason = await fetch_margins(risk_config.load_config())
     if margins is None:
         return False
     await asyncio.to_thread(capital_snapshot.record, margins, now)

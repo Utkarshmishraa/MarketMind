@@ -27,7 +27,7 @@ from orchestrator.ideas.store import IdeaStore
 from orchestrator.test_mode import LABEL
 from replay_lab.paths import reports_dir
 from replay_lab.tools.catalogue import _snapshot_as_of, load_contracts, option_underlyings
-from insight_data.gateway_client import historical
+from market_contracts.market_data_client import historical
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"

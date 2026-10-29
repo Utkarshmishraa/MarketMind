@@ -14,3 +14,10 @@ def _no_live_news_clock(monkeypatch):
     from aiad.news import job
 
     monkeypatch.setattr(job, "_loop", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _own_knowledge_store(monkeypatch, tmp_path):
+    """T-2143: desk answers now search the knowledge library; a test that does not name a store gets its own empty one,
+    never the machine's data folder (a test's own AIAD_KNOWLEDGE_DB setting still wins: it runs after this one)."""
+    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "knowledge-own.sqlite3"))

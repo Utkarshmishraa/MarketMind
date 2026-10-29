@@ -314,9 +314,10 @@ class DecisionEngine:
         decision['configuration_version'] = configuration_version(self.settings.config_dir)
         # T-365 (P-001 / P-002): the code commit and the full effective-config id behind this decision; the config
         # files + env values behind the id are kept in this database (config_registry) for reconstruction.
-        from orchestrator import provenance
+        from market_observability import provenance
+        from orchestrator import clock as clk
         if persist:
-            provenance.record(self.repository.connect, self.settings.config_dir)
+            provenance.record(self.repository.connect, self.settings.config_dir, now=clk.now())
         decision.update({k: v for k, v in provenance.stamp(None, self.settings.config_dir).items() if k != 'data_source'})
         decision["forecast_id"] = (analysis.get("forecast") or {}).get("forecast_id") if analysis else None
         # T-409 / U1 + U5 guard: the release ALERT gate and the Tracker hand-off (tracked_setup) are no longer reachable

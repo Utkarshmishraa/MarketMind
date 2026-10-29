@@ -10,6 +10,7 @@ import {useOnThisPc} from '@/lib/app-access';
 import {StrategyRefused, useSaveStrategy, useSetStrategyActive, useStrategyCatalogue, useUserStrategies,
   useUserStrategyResults} from '@/hooks/useUserStrategies';
 import styles from './MyStrategies.module.css';
+import rFormat from '@/lib/r-format.js';
 
 const OP_WORDS = {'>': 'above', '<': 'below', '>=': 'at or above', '<=': 'at or below', crosses_above: 'crosses above', crosses_below: 'crosses below'};
 const STATUS_WORDS = {COMPLETE: 'Complete', NO_DATA: 'No stored data', TIMED_OUT: 'Stopped at the time limit', FAILED: 'Failed', DEFERRED: 'Waiting for the night'};
@@ -152,7 +153,7 @@ function Builder({cat, editing, canWrite, onDone}) {
 }
 
 const pct = v => (v == null ? 'unknown' : `${Math.round(v * 100)}%`);
-const r = v => (v == null ? 'unknown' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)} R`);
+const r = v => rFormat.rText(v, {unknown: 'unknown'});   // T-2155: the one R text
 
 function RunFacts({run}) {
   if (!run) return <p className={styles.hint}>No night run yet: an active strategy is replayed after tonight&apos;s backtest.</p>;

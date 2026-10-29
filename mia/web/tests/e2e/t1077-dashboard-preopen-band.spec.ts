@@ -1,5 +1,5 @@
 import {test, expect} from './support/test';
-import {ALL_CARDS_VIEWPORT, BRIEF_AT, PREMARKET_PLAN, expectInMore, mockBackends} from './support/dashboard-fixtures';
+import {ALL_CARDS_VIEWPORT, BRIEF_AT, PREMARKET_PLAN, expectDrawn, mockBackends} from './support/dashboard-fixtures';
 
 const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
 const indices = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'].map(symbol => ({symbol, name: symbol,
@@ -39,7 +39,7 @@ test('T-1077 pre-open band uses short copy with details in info popups', async (
   await expect(preopen.locator('#pre-info-gap-NIFTY')).toContainText('gap is shown after a current-day price arrives');
   // T-1765 (owner 24 Oct: "keep [heatmap] in center and other cards can be moved around to provide the space required"):
   // at 1366 Levels to watch is listed under More; its events line and info popup are checked where the card is drawn
-  await expectInMore(page, ['plan']);
+  await expectDrawn(page, ['plan']);
   await page.setViewportSize(ALL_CARDS_VIEWPORT);
   const levels = page.locator('[data-card="plan"]');
   await expect(levels).toContainText('No market events listed for today');

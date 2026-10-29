@@ -179,7 +179,8 @@ def test_risk_bad_current_price_and_atr_do_not_allow_by_accident(value):
 
 @bad
 def test_risk_bad_daily_state_is_unavailable_not_a_clean_day(value):
-    e = risk_engine()
+    from orchestrator.ideas.risk_gate import DayRiskMeter
+    e = DayRiskMeter()
     e.sync_daily_state({"trade_date": e._stats.date, "trades_taken": value, "consecutive_losses": 0,
                         "daily_loss_premium_points": 0.0, "daily_loss_rupees": 0.0})
     snap = e.risk_today()
@@ -428,7 +429,7 @@ def _capital(base, live=100_000.0):
 
 def _daily(budget):
     """A clean-day daily budget block for sizing (one_r_available = 1R)."""
-    from orchestrator import daily_budget
+    from market_contracts import daily_budget
     return daily_budget.compute(budget.get("one_r"), budget.get("daily_limit_r"), [], {}, None)
 
 

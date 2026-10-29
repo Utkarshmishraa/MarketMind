@@ -555,7 +555,7 @@ class IdeaStore:
                       and _ist_day(event_at) < _ist_day(received_at)}
         inbox_rows |= marked_events & set(received)
         now = clk.now().isoformat()
-        from orchestrator.provenance import REPLAYED_INTO_LIVE
+        from market_observability.provenance import REPLAYED_INTO_LIVE
         for event_id in sorted(marked_events):
             conn.execute("UPDATE idea_events SET provenance=? WHERE event_id=? AND provenance IS NULL",
                          (REPLAYED_INTO_LIVE, event_id))
@@ -739,7 +739,8 @@ class IdeaStore:
                 gate_config[0] = risk_gate.load_config()[0]
             except Exception:
                 gate_config[0] = {}
-        from orchestrator import provenance, rule_version
+        from orchestrator import rule_version
+        from market_observability import provenance
         prov = provenance.stamp(self.data_source)
         try:
             rule_versions = rule_version.versions()   # T-828: files only, before the write transaction (T-793)
@@ -777,7 +778,7 @@ class IdeaStore:
         self._ended_now = {i.idea_id: i.events[-1].at for i in ideas if i.status in IDEA_TERMINAL_STATUS and i.events}
         with self.connect() as conn:
             try:
-                provenance.record_in(conn)   # the config behind config_id stays reconstructable from this database
+                provenance.record_in(conn, now=clk.now())   # the config behind config_id stays reconstructable from this database
             except Exception:  # noqa: BLE001 - evidence helper; never blocks saving
                 _log.warning("t365_config_registry_failed", exc_info=True)
             live_since = {} if test else self._derivation_versions(conn, ideas, rule_versions, prov["code_commit"], now)
@@ -1611,7 +1612,8 @@ class IdeaStore:
         message = "\n".join([f"Alert withdrawn: {subject}", f"Reason: {reason}.",
                              "Do not act on the earlier entry alert for this idea; it is no longer a rule match.",
                              f"{at.astimezone(IST):%d %b %Y %H:%M IST}"])
-        from orchestrator import provenance, rule_version
+        from orchestrator import rule_version
+        from market_observability import provenance
         prov = provenance.stamp(self.data_source)   # T-365
         family = payload.get("family")
         conn.execute("INSERT OR IGNORE INTO idea_events (event_id, idea_id, mode, type, at, price, detail_json, message,"
@@ -2089,7 +2091,7 @@ class IdeaStore:
             ideas = [with_display_name(json.loads(r["payload_json"])) for r in rows]
             if quarantine and include_quarantined and ideas:
                 marked = self.quarantined_ids(conn)
-                from orchestrator.provenance import REPLAYED_INTO_LIVE
+                from market_observability.provenance import REPLAYED_INTO_LIVE
                 for idea in ideas:
                     if idea["idea_id"] in marked:
                         idea["provenance"] = REPLAYED_INTO_LIVE

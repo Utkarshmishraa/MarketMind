@@ -20,6 +20,7 @@ import pytest
 from market_observability.step_timing import parse_server_timing
 from orchestrator.ideas import card_risk
 from orchestrator.ideas import router as ideas_router
+from orchestrator.ideas import read_views
 from orchestrator.tests.test_monitor_links import at
 from orchestrator.tests.test_t566_inbox_diet import seed
 from orchestrator.tests.test_t602_monitor_diet import realistic  # noqa: F401  (pytest fixture)
@@ -179,7 +180,7 @@ def test_the_recorders_identity_view_annotates_nothing_and_answers_inside_the_bu
     assert body["view"] == "events" and len(body["items"]) == 100
     logged = {"event_id", "category", "symbol", "title", "event_at", "source"}   # what the recorder logs
     assert all(logged <= set(i) for i in body["items"])
-    assert all(set(i) <= set(ideas_router.EVENTS_VIEW) for i in body["items"])
+    assert all(set(i) <= set(read_views.EVENTS_VIEW) for i in body["items"])
     assert gate_runs == [] and calls == [], "the identity view ran the card annotation"
     assert body["counts"]["PENDING_APPROVAL"] == PENDING + ROUNDS   # the counts are the list's (each change is a row)
     assert _p95(samples) <= ROUTE_MS[f"{API}/inbox"]

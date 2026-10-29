@@ -224,7 +224,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   const cards = pending ? [] : !demoView.show ? [
     { id: 'nolive', title: 'No live data', w: 3, body: <p className="ui-state" role="status" data-testid="no-live-data">NO LIVE DATA: {demoView.empty}</p> },
   ] : [
-    { id: 'ladder', title: 'Open interest by strike', h: 3, ...age, chip: chips.length ? <>{chips}</> : null,
+    { id: 'ladder', title: 'Open interest by strike', ...age, chip: chips.length ? <>{chips}</> : null,
       body: <OiLadder ctx={ctx} />, detail: <>{notices}<OiTable ctx={ctx} /></> },
     { id: 'change', title: 'Change in open interest today', w: 2, ...atmAge, body: compactView('q2'), detail: view('q2') },
     { id: 'means', title: 'What this means', ...age,

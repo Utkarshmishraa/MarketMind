@@ -23,8 +23,9 @@ from orchestrator.pipeline import run_analysis
 from orchestrator.kite_messages import KITE_LOGIN_MESSAGE
 from orchestrator.providers import AUTH_FAILED, ProviderError, ProviderManager, kite_token_state
 from orchestrator.risk import RiskEngine
+from orchestrator.ideas.risk_gate import DayRiskMeter
 from orchestrator.storage import Repository, utc_iso
-from orchestrator.replay import ReplayRequest, KiteReplayRequest, replay_day, fetch_replay_session
+from orchestrator.clock import IST
 from orchestrator.option_charts import TIMEFRAMES, alert_contract, chart_projection, sample_option_chart
 
 _CHART_INTERVALS = {'1m', '3m', '5m', '15m', '60m', 'day', 'minute', '3minute', '5minute', '15minute', '30minute',
@@ -116,6 +117,7 @@ def create_app(
     candle_manager = CandleManager()
     forecast_engine = ForecastEngine()
     risk_engine = RiskEngine()
+    day_risk = DayRiskMeter()   # T-2144: the ADVISORY risk_today meter lives with the idea risk gate
     level_tracker = LevelTracker()
     from orchestrator.events import DecisionEvents
     decision_events = DecisionEvents()
@@ -132,9 +134,12 @@ def create_app(
     from orchestrator.config_snapshot import ConfigSnapshot
     config_snapshot = ConfigSnapshot(repo.connect, telemetry.emit)  # T-289 ADR-11: read-only
     # T-250 ADR-2: every background worker runs under one supervisor; incidents become Operations events.
-    from orchestrator.supervisor import Supervisor
+    from market_observability.supervisor import Supervisor
+    from orchestrator import clock as engine_clock
     # T-1002: an event that names its own level (worker_recovered / supervisor_started are INFO) keeps it.
-    supervisor = Supervisor(record=lambda event, data: telemetry.emit(event, **{'level': 'ERROR', **data}))
+    # T-2165: the engine clock seam, so a sandbox run's simulated clock drives heartbeats and back-off.
+    supervisor = Supervisor(record=lambda event, data: telemetry.emit(event, **{'level': 'ERROR', **data}),
+                            clock=engine_clock)
     from orchestrator.ideas.store import IdeaStore
     idea_store = IdeaStore(config.database_path, "LIVE")
     from orchestrator.events import attach as attach_change_events
@@ -265,7 +270,8 @@ def create_app(
             sv.spawn("contract_facts", lambda: contract_facts_worker(insight_contract_fetch(manager)), required=False)
         # T-223: SIGTERM must end the decision SSE streams at once; uvicorn waits for open responses before it
         # runs this shutdown, which held every systemd stop until the 20 s SIGKILL.
-        from orchestrator.shutdown import on_exit_signal, stop_tasks
+        from market_observability.supervisor import stop_tasks
+        from orchestrator.shutdown import on_exit_signal
         restore_signals = on_exit_signal(decision_events.close)
         try:
             yield
@@ -336,6 +342,7 @@ def create_app(
     app.state.candle_manager = candle_manager
     app.state.forecast_engine = forecast_engine
     app.state.risk_engine = risk_engine
+    app.state.day_risk = day_risk
     app.state.level_tracker = level_tracker
 
     app.state.decision_events = decision_events
@@ -357,11 +364,7 @@ def create_app(
         return decision_events.stats()
 
     # Small ephemeral candle cache; never a historical warehouse.
-    from collections import OrderedDict
     import asyncio
-    import time
-    replay_cache = OrderedDict()
-    replay_lock = asyncio.Lock()
     chart_cache = ChartCache(max_entries=50)    # T-250 V6: lifetime follows the bar interval; stale-on-error
     chart_locks: dict = {}
     app.state.chart_cache = chart_cache
@@ -476,7 +479,7 @@ def create_app(
         try:
             from orchestrator.ban_list import SOURCES as _BAN_SOURCES, ist_today as _ban_today, normalise_symbols
             symbols = normalise_symbols(body.get('symbols', []))
-            raw_date = body.get('as_of') or datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()  # IST trading day (F-7)
+            raw_date = body.get('as_of') or datetime.now(IST).date().isoformat()  # IST trading day (F-7)
             as_of = _date.fromisoformat(str(raw_date))
             source = str(body.get('source', 'MANUAL')).upper()[:32]
             if source not in _BAN_SOURCES:
@@ -628,58 +631,6 @@ def create_app(
             return await asyncio.to_thread(chart_projection,candles,contract,timeframe)
 
         return await serve_chart(key, timeframe, build)
-
-    @app.post("/api/orchestrator/replay/kite")
-    async def replay_kite(body: KiteReplayRequest):
-        key = str(body.session_date)
-        try:
-            async with replay_lock:
-                cached = replay_cache.get(key)
-                if cached and time.monotonic() - cached[0] < 300:
-                    request = cached[1]
-                else:
-                    request = await fetch_replay_session(manager.client, config, body.session_date)
-                    replay_cache[key] = (time.monotonic(), request)
-                    replay_cache.move_to_end(key)
-                    while len(replay_cache) > 5:
-                        replay_cache.popitem(last=False)
-            decisions = await asyncio.to_thread(repo.decisions_for_date, key)
-            evidence_by_id = {}
-            for decision in decisions:
-                decision_id = decision.get("decision_id")
-                bundle_id = decision.get("evidence_bundle_id")
-                if decision_id and bundle_id == decision_id:
-                    evidence_by_id[bundle_id] = await asyncio.to_thread(repo.decision_evidence, bundle_id)
-            report = await asyncio.to_thread(replay_day, request, decisions, evidence_by_id)
-            report["source"] = "ZERODHA_KITE_HISTORICAL"
-            report["cache_ttl_seconds"] = 300
-            return report
-        except PermissionError as exc:
-            raise HTTPException(503, str(exc)) from exc
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
-
-        except OSError as exc:
-            raise HTTPException(503, "Saved broker session is unavailable") from exc
-        except Exception as exc:  # noqa: BLE001 — say what failed instead of a bare 500 (RTX report, 5 Oct)
-            _log.exception("Kite replay %s failed", key)
-            raise HTTPException(500, f"Replay failed: {type(exc).__name__}: {str(exc)[:200]}") from exc
-
-    @app.post("/api/orchestrator/replay/day")
-    async def replay_session(body: ReplayRequest):
-        try:
-            import asyncio
-            key = str(body.session_date)
-            decisions = await asyncio.to_thread(repo.decisions_for_date, key)
-            evidence_by_id = {}
-            for decision in decisions:
-                decision_id = decision.get("decision_id")
-                bundle_id = decision.get("evidence_bundle_id")
-                if decision_id and bundle_id == decision_id:
-                    evidence_by_id[bundle_id] = await asyncio.to_thread(repo.decision_evidence, bundle_id)
-            return await asyncio.to_thread(replay_day, body, decisions, evidence_by_id)
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
 
     @app.get("/", include_in_schema=False)
     @app.get("/dashboard", include_in_schema=False)
@@ -927,7 +878,7 @@ def create_app(
             "providers": health_rows,
             "latest_decision": await asyncio.to_thread(repo.latest_decision),
             "scheduler": decision_scheduler.status(),   # T-250: last_run_at / next_run_at / last_error
-            "risk_today": risk_engine.risk_today(),     # T-340 polish: top-bar daily loss / trades meter (read-only)
+            "risk_today": day_risk.risk_today(),     # T-340 polish: top-bar daily loss / trades meter (read-only)
             "event_loop": loop_watchdog.stats(),        # T-1568: how often the loop woke late since the start
         }
 
@@ -1146,12 +1097,6 @@ def create_app(
             "count": len(bars),
         }
 
-    @app.post("/api/orchestrator/refresh")
-    async def refresh() -> dict[str, Any]:
-        """Manual "Refresh now" (T-250 ADR-1): joins a cycle already running, and is answered from the last cycle
-        when called again within REFRESH_MIN_INTERVAL_SECONDS. The scheduled cycle needs no browser."""
-        return await cycle_runner.run("manual")
-
     async def run_decision_cycle(trigger: str) -> dict[str, Any]:
         results = await manager.refresh()
 
@@ -1165,6 +1110,7 @@ def create_app(
             candle_manager=candle_manager,
             forecast_engine=forecast_engine,
             risk_engine=risk_engine,
+            day_risk=day_risk,
             level_tracker=level_tracker,
             provider_agreement=provider_agreement,
             provider_manager=manager,
@@ -1329,27 +1275,6 @@ def create_app(
             "canonical_regime": regime_vocab.evidence_regime(stored, captured),
         }
 
-    @app.get("/api/orchestrator/signals")
-    async def signals() -> dict[str, Any]:
-        snapshot = await asyncio.to_thread(repo.latest_technical_snapshot, "NIFTY", "5m")
-        breadth = await asyncio.to_thread(repo.latest_breadth_snapshot)
-        if snapshot is None:
-            return {
-                "instrument": "NIFTY",
-                "status": "UNAVAILABLE",
-                "signals": [],
-                "reason": "No technical data yet — trigger a refresh.",
-            }
-        from orchestrator import market_status   # T-282
-        captured = await asyncio.to_thread(market_status.captured_at, repo, "breadth")
-        return {
-            "instrument": "NIFTY",
-            **market_status.data_status(captured),
-            "technical": snapshot,
-            "breadth": ({**breadth, **market_status.rank_contributors(breadth.get("top_contributors"))}
-                        if breadth else breadth),
-        }
-
     @app.get("/api/orchestrator/decision")
     async def decision() -> dict[str, Any]:
         current = await asyncio.to_thread(repo.latest_decision)
@@ -1364,20 +1289,6 @@ def create_app(
         limit = max(1, min(limit, 500))
         return {**aiad_validation.summary(repo),
                 "validations": aiad_validation.list_validations(repo, limit, decision_id)}
-
-    @app.get("/api/orchestrator/setup")
-    async def setup() -> dict[str, Any]:
-        forecast_summary = forecast_engine.summary_dict()
-        stored = await asyncio.to_thread(repo.latest_forecast, "NIFTY")
-        return {
-            "instrument": "NIFTY",
-            "status": forecast_summary["status"],
-            "setup": forecast_summary["forecast"],
-            "stored": stored,
-            "restart": forecast_summary["restart"],             # T-487: RESTORED / FORECAST_RESET_BY_RESTART / CLEAN_START
-            "reset_marker": forecast_summary["reset_marker"],   # T-487: set while NO_TRADE awaits a new setup
-            "as_of": utc_iso(datetime.now(timezone.utc)),
-        }
 
     @app.get("/api/orchestrator/breadth")
     async def breadth() -> dict[str, Any]:
@@ -1512,28 +1423,6 @@ def create_app(
         if found is None:
             raise HTTPException(status_code=404, detail="Decision evidence not found")
         return found
-
-    @app.get("/api/orchestrator/explanation/{decision_id}")
-    async def explanation(decision_id: str) -> dict[str, Any]:
-        found = await asyncio.to_thread(repo.decision, decision_id)
-        if found is None:
-            raise HTTPException(status_code=404, detail="Decision not found")
-        return found
-
-    @app.get("/api/orchestrator/explanation/{decision_id}/ai")
-    async def explanation_ai(decision_id: str) -> dict[str, Any]:
-        """Plain-language, evidence-grounded explanation from AIAD (local models, advisory only)."""
-        from orchestrator.aiad_text import AiadUnavailable, explain_decision
-        found = await asyncio.to_thread(repo.decision, decision_id)
-        if found is None:
-            raise HTTPException(status_code=404, detail="Decision not found")
-        try:
-            out = await explain_decision(found)
-        except AiadUnavailable as exc:
-            raise HTTPException(status_code=503, detail=f"AI explanation unavailable (AIAD): {exc}") from exc
-        return {"decision_id": decision_id, "model": out["model"], **out,
-                "provider": out["provider"]["label"], "provider_detail": out["provider"],   # S8: from model_path
-                "explanation": (out["analysis"] or {}).get("summary", ""), "decision": found}
 
     @app.post("/api/orchestrator/batch/daily")
     async def daily_batch(

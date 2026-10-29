@@ -20,7 +20,7 @@ export const DESK_FIXTURE = {
     active: [{key: 'P1', position_id: 'P1', tradingsymbol: 'NIFTY26O1325200CE', name: 'NIFTY 13th w OCT 25200 CE (fixture)', exchange: 'NFO', side: 'BUY',
       option_type: 'CE', quantity: 130, lots: 2, avg_price: 118.6, ltp: 121.4, opened_at: at('11:12')}],
     waiting: [],
-    queue: {items: [{event_id: 'E-I2', status: 'PENDING_APPROVAL', category: 'IDEA', event_at: at('11:35'), desk_action: 'TAKE',
+    queue: {items: [{event_id: 'E-I2', status: 'PENDING_APPROVAL', category: 'IDEA', event_at: at('11:35'), desk_action: 'TAKE', why_take: 'backtest, time window, liquidity and risk checks pass',
       payload: {idea_id: 'I2', event_type: 'ACTIVATED', symbol: 'NIFTY', side: 'BUY',
         contract: {tradingsymbol: 'NIFTY26O1325300CE', exchange: 'NFO', display_name: 'NIFTY 13th w OCT 25300 CE (fixture)', underlying: 'NIFTY'}}}],
     blocked: [], held: [], hard_to_exit: [], notices: [], watch: []}},
@@ -60,6 +60,20 @@ describe('T-1510 the Charts list is the Desk list', () => {
     const decide = rail.find(s => s.lane === 'decide');
     expect(decide.items[0]).toMatchObject({kind: 'desk', symbol: 'NIFTY26O1325300CE', exchange: 'NFO', ideaId: 'I2'});
     expect(rail.filter(s => s.lane && !s.open).map(s => s.lane)).toEqual([...M.FOLDED_BY_DEFAULT]);
+  });
+  // T-2152: after T-2111 the rail listed the lanes but not the server's verdict; Ready to take and Watch only now carry
+  // the Desk card's own words (rowView take.why / watch), so Charts and the Desk say the same thing
+  it('Ready to take and Watch only rows carry the Desk card verdict line, word for word', () => {
+    const desk = M.buildDesk({monitor: DESK_FIXTURE.monitor, ideas: DESK_FIXTURE.ideas.items, history: [], session: null, limits: {}}, {now: NOW});
+    const rail = railModel({desk: deskSections(DESK_FIXTURE, {now: NOW})});
+    const deskWords = id => desk.lanes.find(l => l.id === id).rows.map(r => { const v = M.rowView(r); return v.take ? v.take.why : v.watch; });
+    const railWords = id => rail.find(s => s.lane === id).items.map(i => i.verdict);
+    expect(railWords('decide')).toEqual(['Why take: backtest, time window, liquidity and risk checks pass']);
+    expect(railWords('decide')).toEqual(deskWords('decide'));
+    expect(railWords('watch').length).toBeGreaterThan(0);
+    for (const w of railWords('watch')) expect(w.startsWith(`${R.WATCH_ONLY} · `)).toBe(true);
+    expect(railWords('watch')).toEqual(deskWords('watch'));
+    expect(rail.find(s => s.lane === 'active').items.every(i => !i.verdict)).toBe(true);   // your own trade has no verdict line
   });
   it("the ideas read is the Desk's (same filters), and today's history uses the Desk's one rule", () => {
     expect(DATASETS.deskIdeas.path).toBe('/api/orchestrator/ideas?mode=live&limit=400&notified_only=true&session=latest&carry=true');

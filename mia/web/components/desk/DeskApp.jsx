@@ -15,11 +15,13 @@ import {ALERT_FOCUS_EVENT, focusFromSearch} from '@/components/alerts-global/ale
 import {useQuery} from '@tanstack/react-query';
 import {QUERY_KEYS} from '@/hooks/query-core';
 import {fetchShellMachine} from '@/lib/use-shell-status';
+import {monitorDayNetKpi} from '@/lib/personal-trades';
+import {sentenceMoney} from '@/lib/ui-core/money.js';
 import {M, V, ackState, deskReadOnly} from './desk-core';
 import {useCaseDetail, useDeskNow, useDeskReads, useDeskRefresh} from './useDeskReads';
 import {useDeskActions} from './useDeskActions';
 import {useAiCore} from './AiNote';
-import DeskList, {ListGrip, useDeskFolds} from './DeskList';
+import DeskList, {ListGrip, laneFoldKeys, useDeskFolds} from './DeskList';
 import DeskCase from './DeskCase';
 import {caseCards} from './deskCards';
 import ReviewDrawer, {REVIEW_KEY} from './ReviewDrawer';
@@ -70,11 +72,19 @@ function kpiDetail(k, desk, reads, now, onSelect) {
       : <><p className={styles.notice}>No loss warning today.</p><p className={styles.advisory}>{M.ADVISORY_TEXT}</p></>}</div>;
   }
   if (k.id === 'nifty') return <NiftyDrawer />;   // T-1601: bias, session plan and context (reads the live Desk)
-  if (k.id === 'done') {
-    const done = lane('done');
-    return <div><p className={styles.notice}>{done.summary || 'No idea has ended today.'}</p><RowButtons rows={done.rows} empty={M.laneEmpty('done')} onSelect={onSelect} /></div>;
+  if (k.id === 'daynet' && k.dayNet) {
+    const dn = k.dayNet;
+    return <div data-testid="desk-day-net-detail"><p className={styles.notice}>{`Day net ${sentenceMoney(dn.value)} = closed ${sentenceMoney(dn.realised)} + open ${sentenceMoney(dn.unrealised)} − charges ${sentenceMoney(dn.charges)} paid that day (${dn.label || 'as of unknown'})`}</p>
+      {dn.reason ? <p className={styles.state}>{dn.reason}</p> : null}<p className={styles.advisory}>{dn.source || ''}</p></div>;
   }
   return null;
+}
+
+/** T-2113 (owner request 22): the Desk KPIs = the Desk's own facts with the one day net KPI second (dayNetKpi, the same
+ *  figure, date and label as Trades and the Dashboard, read from the /monitor day block the Desk already loads). */
+function deskKpis(desk, reads, now) {
+  const [first, ...rest] = M.deskKpiFacts(desk, reads, now);
+  return [first, monitorDayNetKpi(reads.monitor, reads.monitorError), ...rest];
 }
 
 const openReview = (drawer, src, now) => drawer.open({id: 'desk-review', title: 'Review', body: <ReviewDrawer src={src} now={now} />});
@@ -117,7 +127,6 @@ export default function DeskApp() {
   const now = useDeskNow();
   const [phase, setPhase] = useState(null);
   const [selected, setSelected] = useState(null);
-  const [folds, setFolds] = useDeskFolds();
   const selectedKind = useRef(null);
   const reads = useDeskReads({outcomes: phase === 'closed' || selectedKind.current === 'closed'});
   const test = useDeskTest();
@@ -127,9 +136,10 @@ export default function DeskApp() {
   // T-1917: the shell's machine read (shared cache) says whether this request may act (a tester never may)
   const machine = useQuery({queryKey: QUERY_KEYS.shellMachine, queryFn: fetchShellMachine, staleTime: 15_000,
     refetchOnWindowFocus: false, retry: false}).data;
-  const readScreen = () => { const bp = breakpointFor(window.innerWidth, LAYOUT); return {bp, phone: bp === 'phone'}; };
+  const readScreen = () => { const bp = breakpointFor(window.innerWidth, LAYOUT, window.innerHeight); return {bp, phone: bp === 'phone'}; };
   const [screen, setScreen] = useState(readScreen);
   const env = {...screen, readOnly: deskReadOnly(window, machine)};
+  const [folds, setFold] = useDeskFolds(env.phone);
   const rootRef = useRef(null);
   useEffect(() => {
     const read = () => setScreen(readScreen());
@@ -199,7 +209,7 @@ export default function DeskApp() {
   const steps = row ? M.caseSteps(row, src, {now, isAcked, isSnoozed: acks.isSnoozed, readOnly: env.readOnly}) : null;
   const T = row ? V.ticketOf(row, steps, src, now) : null;   // T-1601: the phone opens the same case (full width, ‹ Back)
   const head = row && T ? V.caseHead(row, steps, T, src, {now, phase: desk.phase}) : null;
-  const kpis = M.deskKpiFacts(desk, reads, now).map(k => ({...k, detail: kpiDetail(k, desk, reads, now, setSelected)}));
+  const kpis = deskKpis(desk, reads, now).map(k => ({...k, detail: kpiDetail(k, desk, reads, now, setSelected)}));
   const loading = !reads.monitor && !reads.monitorError;
   // T-1607: the old Desk's state lines; T-1645: + its tools-line pills as lines: the alert load (amber / red), the advisory
   // entry count once reached, "backtest results not current" (T-978)
@@ -213,13 +223,13 @@ export default function DeskApp() {
   const tourState = useDeskTour(desk.phase?.id || null);
   const tour = useMemo(() => ({...tourState, learn, toggleLearn}), [tourState, learn, toggleLearn]);   // the help sheet's Learn switch rides along
   const cardIds = row && T ? V.factCards(steps, T).map(c => c.id) : [];
-  const keyCtx = {desk, row, selected, cardIds, isAcked, actions, readOnly: env.readOnly, select: setSelected, folds,
-    unfold: id => setFolds(f => ({...f, [id]: false}))};
+  const keyCtx = {desk, row, selected, cardIds, isAcked, actions, readOnly: env.readOnly, select: setSelected,
+    unfold: id => laneFoldKeys(id).forEach(k => { if (folds[k] === false) setFold(k, true); })};
   // T-1607: the tab title counts every unacknowledged CRITICAL (any section or none); the shell's "(!)" flash wins over it
   const crit = desk.critical?.length || 0;
   useEffect(() => { setPageTitle(M.composeTitle(crit, null, baseTitle()).title); }, [crit]);
   useEffect(() => () => setPageTitle(null), []);
-  const list = <DeskList desk={env.phone ? phoneTab.list(desk) : desk} selected={selected} glossary={glossary} onSelect={setSelected} bp={env.bp} phone={env.phone} folds={folds} setFolds={setFolds}
+  const list = <DeskList desk={env.phone ? phoneTab.list(desk) : desk} selected={selected} glossary={glossary} onSelect={setSelected} bp={env.bp} phone={env.phone} folds={folds} setFold={setFold}
     isAcked={isAcked} laneFoot={lane => <CapLine lane={lane} test={test} />} />;
   const top = (
     <>

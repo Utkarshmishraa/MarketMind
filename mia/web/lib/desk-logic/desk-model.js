@@ -11,7 +11,7 @@
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-1655: the Desk list's row model (buildDesk and everything it uses) lives in desk-rows.js, shared with the Charts list
   const R = require('./desk-rows.js');
-  const {stamp, SETTINGS, LANES, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, tierOfAlert, RETIRED_ALERT_TYPES,
+  const {stamp, SETTINGS, LANES, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, tierOfAlert, RETIRED_ALERT_TYPES,
     SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, signedNum, rText, premiumFacts,
     hardToExitLine, levelsOfItem, displayName, istClock, phaseOf, expiryFacts, positionLevels, LEVELS_UNAVAILABLE, positionPriceWord,
     PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, watchingRows, entryWaitRows,
@@ -19,9 +19,6 @@
     INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, VERDICT_WORDS,
     familyEvidence, joinBacktestFamilies, joinSharedFacts, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,
     productTag, HHMM_RE, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow} = R;
-  // T-1348 (owner 22 Oct ~15:00: "redo the entire desk left section"): ONE list, in LANES order, on every layout; the footer
-  // sections fold (folded by default). T-2111: Finished is the one footer section (Take with care is gone).
-  const FOLDABLE_LANES = Object.freeze(['done']);
   // T-1601: a section's empty line, one text for its list and its KPI drawer on both Desks
   const laneEmpty = id => (LANES.find(l => l.id === id) || {}).empty || '';
   // The display order of the sections, which is also the j / k order and the "g then 1-4" numbering
@@ -152,7 +149,7 @@
       if (ex.status === 'NONE') out.push(kv('Related', 'no open position of yours on a related underlying'));
       else if (ex.status === 'RELATED') {
         const rel = (ex.related || []).slice(0, 3).map(r => `you hold ${r.name} (${r.same_direction === false ? 'opposite direction' : r.same_direction ? 'same direction' : 'direction unknown'}${r.same_underlying ? ', same underlying' : ''})${num(r.rho) && !r.same_underlying ? ` · ρ ${r.rho.toFixed(2)}` : ''}`);
-        out.push(kv('Related', `${rel.join(' · ')}${(ex.related || []).length > 3 ? ` · +${ex.related.length - 3} more` : ''}${num(ex.window_sessions) ? ` (${ex.window_sessions} sessions)` : ''} · together ${num(ex.combined_open_risk_r) ? `${ex.combined_open_risk_r.toFixed(2)} R` : `UNAVAILABLE${ex.reason ? ` (${ex.reason})` : ''}`}`, 'act'));
+        out.push(kv('Related', `${rel.join(' · ')}${(ex.related || []).length > 3 ? ` · +${ex.related.length - 3} more` : ''}${num(ex.window_sessions) ? ` (${ex.window_sessions} sessions)` : ''} · together ${num(ex.combined_open_risk_r) ? rText(ex.combined_open_risk_r, {signed: false}) : `UNAVAILABLE${ex.reason ? ` (${ex.reason})` : ''}`}`, 'act'));
       } else out.push(kv('Related', `UNAVAILABLE: ${ex.reason || 'your positions could not be read'}`));
     }
     return out;
@@ -485,14 +482,14 @@
       if (!readOnly && !isAcked(newest) && newest.tier === 'action') { acts.push({id: 'snooze', label: 'Snooze 5 min', minutes: 5, group: newest.id}); acts.push({id: 'snooze', label: 'Snooze 15 min', minutes: 15, group: newest.id}); }
       steps.push({n: 1, id: 'alert', title: 'Alert', state: crit && !isAcked(newest) ? 'now' : newest.tier === 'action' && !isAcked(newest) ? 'warn' : 'done',
         chip: {text: isAcked(newest) ? 'ACKNOWLEDGED' : newest.tier.toUpperCase(), tone: crit ? 'crit' : newest.tier === 'action' ? 'act' : 'info'},
-        lines: [kv('Event', `${words(a.event_type)}${newest.count > 1 ? ` ×${newest.count}` : ''}`, crit ? 'crit' : ''), kv('Time', stamp(a.event_at)), ...(num(a.price) ? [kv('Price', price(a.price))] : [])],
+        lines: [kv('Event', `${F.eventWords(a.event_type)}${newest.count > 1 ? ` ×${newest.count}` : ''}`, crit ? 'crit' : ''), kv('Time', stamp(a.event_at)), ...(num(a.price) ? [kv('Price', price(a.price))] : [])],
         notes: [crit ? 'Rule stop reached. Your decision; MarketMind places no orders.' + (readOnly ? '' : ' A CRITICAL alert can be acknowledged, never snoozed.') : '',
           isSnoozed(newest.id) ? 'Snoozed: quiet until the snooze ends.' : '', row.alerts.length > 1 ? `${row.alerts.length} alert groups on this row; all are in "this row's events".` : ''].filter(Boolean),
         actions: acts, group: newest,
-        headline: [kv('Event', `${words(a.event_type)}${newest.count > 1 ? ` ×${newest.count}` : ''}`, crit ? 'crit' : newest.tier === 'action' ? 'act' : ''), kv('Time', hhmm(a.event_at)),
+        headline: [kv('Event', `${F.eventWords(a.event_type)}${newest.count > 1 ? ` ×${newest.count}` : ''}`, crit ? 'crit' : newest.tier === 'action' ? 'act' : ''), kv('Time', hhmm(a.event_at)),
           ...(num(a.price) ? [kv('Price', price(a.price))] : []), ...(isAcked(newest) ? [kv('Status', 'ACKNOWLEDGED')] : isSnoozed(newest.id) ? [kv('Status', 'SNOOZED')] : [])]});
-    } else if (kind === 'idea') steps.push({n: 1, id: 'alert', title: 'Alert', state: row.approvable ? 'dec' : 'done', chip: {text: row.chip.text, tone: row.chip.tone}, lines: [kv('Event', `${words(row.src.payload?.event_type || 'new idea')} · ${stamp(itemTimeIso(row.src))}`)], notes: [row.approvable ? 'New idea to approve (needs decision; no sound).' : 'Information.'], actions: [],
-      headline: [kv('Event', words(row.src.payload?.event_type || 'new idea')), kv('Detected', hhmm(itemTimeIso(row.src))),
+    } else if (kind === 'idea') steps.push({n: 1, id: 'alert', title: 'Alert', state: row.approvable ? 'dec' : 'done', chip: {text: row.chip.text, tone: row.chip.tone}, lines: [kv('Event', `${F.eventWords(row.src.payload?.event_type || 'new idea')} · ${stamp(itemTimeIso(row.src))}`)], notes: [row.approvable ? 'New idea to approve (needs decision; no sound).' : 'Information.'], actions: [],
+      headline: [kv('Event', F.eventWords(row.src.payload?.event_type || 'new idea')), kv('Detected', hhmm(itemTimeIso(row.src))),
         kv('Tier', row.approvable ? 'DECIDE (no siren)' : row.chip.text, row.approvable ? '' : row.chip.tone === 'crit' ? 'crit' : row.chip.tone === 'act' ? 'act' : ''),
         ...(row.soundNote ? [kv('Sound', row.soundNote)] : [])]});
     else if (row.lane === 'ended' && row.stage) steps.push({n: 1, id: 'alert', title: 'Ended', state: 'done', chip: {text: row.stage.label, tone: row.chip.tone}, lines: [kv('Ended', `${row.stage.label}${row.stage.at ? ` ${hhmm(row.stage.at)}` : ''}`), ...(row.stage.reason ? [kv('Reason', row.stage.reason)] : []), ...(row.stage.paperText ? [kv('Paper', row.stage.paperText)] : [])],
@@ -1123,9 +1120,13 @@
     const answers = plain && plain.answers.length ? plain.answers : [];
     // T-2085: alert urgency stays intact; a position also has a visible trade state.
     // Use only the Tracker's verdict / R and stamped alerts, never a new threshold.
+    // T-2085 live check 29 Oct (a +1.12 R card and a near-stop card stayed grey): the tone reaches every My trades row from
+    // the facts it already has: at or through the stop (critical tier, past SL, bad verdict) red; near the stop (STOP NEAR,
+    // care verdict, or the row's own near-stop distance mark, distTone below) orange; in profit or T1 hit green. A stale
+    // or unknown price is never painted (T-2085): it stays grey and says STALE.
     const positionTone = row.kind !== 'position' || row.stale ? ''
-      : row.tier === 'critical' || row.src?.verdict?.tone === 'bad' ? 'crit'
-      : row.chip?.text === 'STOP NEAR' || row.src?.verdict?.tone === 'care' ? 'act'
+      : row.tier === 'critical' || row.pastSl || row.src?.verdict?.tone === 'bad' ? 'crit'
+      : row.chip?.text === 'STOP NEAR' || row.src?.verdict?.tone === 'care' || (typeof row.distPct === 'number' && row.distPct <= 0.5) ? 'act'
       : row.chip?.text === 'T1 HIT' || row.src?.verdict?.tone === 'good' || row.metricTone === 'up' ? 'ok' : '';
     return {
       weak, line2, subTitle: row.sub || line2, dist: row.dist || '',
@@ -1137,9 +1138,9 @@
       metric: row.metric, metricTone: positionTone || row.metricTone || '', positionTone, side: row.side || '',
       // T-2111: Ready to take says why (the passing checks), the risk for 1 lot and since when; Watch only says so with its
       // one blocking reason; T-2112: a watched idea's paper result and distances (labelled paper)
-      take: row.desk && row.desk.action === 'TAKE' && !row.test ? {why: row.desk.why ? `Why take: ${row.desk.why}` : '', risk: row.desk.risk,
+      take: row.desk && row.desk.action === 'TAKE' && !row.test ? {why: R.verdictText(row).why, risk: row.desk.risk,
         since: row.desk.readySince ? `Ready since ${hhmm(row.desk.readySince)}` : 'Ready now'} : null,
-      watch: row.desk && row.desk.action !== 'TAKE' ? `${R.WATCH_ONLY} · ${row.desk.reason}` : '',
+      watch: R.verdictText(row).watch,
       paper: row.desk && row.desk.action !== 'TAKE' ? row.desk.paper || '' : '',
       // T-2100: a carried option (no 15:15 exit): its expiry and sessions left, holding cost per lot per day, gap note
       carry: row.kind === 'position' && row.carry ? [row.carry.expiry, row.carry.cost, row.carry.gap].join(' · ') : '',
@@ -1236,7 +1237,7 @@
     const mon = !d.monitorError && d.monitor ? at.monitor || null : null;
     const monReason = d.monitorError ? `Orchestrator not answering (${d.monitorError})` : '';
     const loading = !d.monitor && !d.monitorError;
-    const act = lane('active'), dec = lane('decide'), wat = lane('watch'), done = lane('done');
+    const act = lane('active'), dec = lane('decide'), wat = lane('watch');
     const atStop = act.rows.filter(r => r.chip?.text === 'STOP REACHED' || r.pastSl).length;
     const near = act.rows.filter(r => r.chip?.text === 'STOP NEAR').length;
     const newest = Math.max(0, ...dec.rows.map(r => r.sortAt || 0));
@@ -1268,13 +1269,11 @@
       change: closedContext ? context.age.text : b && b.since_ist ? `since ${b.since_ist}` : '', state: b && b.state === 'STALE' ? 'act' : 'info',
       asOf: closedContext ? now : watchAt && b && num(b.age_seconds) ? watchAt - b.age_seconds * 1000 : watchAt, staleAfterS: 600,
       source: 'GET /desk/watch bias (NIFTY context, closed 5-minute bars): context, not a price and not a signal', help: 'Which side the NIFTY context favours; context only'});
-    const closed = desk.closedRows ? desk.closedRows.length : 0;
-    k.push({id: 'done', label: 'Finished', loading, value: String(closed + done.total), reason: monReason,
-      change: `${closed} exit${closed === 1 ? '' : 's'} · ${done.total} ended`, state: 'info',
-      asOf: mon, staleAfterS: 120, source: 'closed trades today (Tracker) + ideas that ended today', help: 'Your exits today and the ideas that ended'});
+    // T-2113 (owner request 22, live 29 Oct): the Desk's day net KPI (the page adds it second, from the one dayNetKpi of
+    // lib/personal-trades.js) took the sixth place of "Finished", whose exits and ended ideas are the list's Finished section
     return k;
   }
-  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionLevels, positionPriceWord, isLastStreamTrade, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, laneEmpty, SECTION_OF, sectionOf, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, viewRows, assetSections: R.assetSections, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
+  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionLevels, positionPriceWord, isLastStreamTrade, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, laneEmpty, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, ideaStage, endedCounts, laneOrder, lanesInOrder, viewRows, assetSections: R.assetSections, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
     unitOf, instrumentOf, plainOf, PLAIN_TONE, glossaryText, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, dayLine,
     levelsOfItem, displayName, phaseOf, expiryFacts, decidedEntriesToday, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,

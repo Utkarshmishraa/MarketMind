@@ -14,7 +14,8 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from insight_data.chain import InsightData, market_session, kite_time
+from insight_data.chain import InsightData, market_session
+from insight_data.domain.chain_view import kite_time
 from insight_data.kite import KiteError
 from insight_data.options import IST
 from market_observability.incidents import IncidentLog

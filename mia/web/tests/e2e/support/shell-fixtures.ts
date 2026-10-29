@@ -1,6 +1,6 @@
 // T-1399: SIMULATED backends for the one shell (header, Market & status panel, Alert box). Every read the shell makes is
 // answered here; anything else gets the safety net's 503 (support/test.ts). Fixed values shaped like the real payloads.
-import type {Page, Request} from '@playwright/test';
+import {expect, type Page, type Request} from '@playwright/test';
 import {BASE_URL} from './env';
 import {CONFIG_CONTEXT_PATH, SHELL_MACHINE_PATH, rememberShellConfig} from './config-context';
 import {SHELL_HEALTH_PATH, shellHealth} from '../../../lib/shell-health';
@@ -75,4 +75,15 @@ export async function mockShell(page: Page, o: ShellMockOptions = {}) {
     if (p.endsWith('/api/orchestrator/desk/day-policy')) return route.fulfill(json({}));
     return route.fulfill({status: 503, contentType: 'application/json', body: JSON.stringify({detail: 'shell fixture: not mocked'})});
   });
+}
+
+/** T-2116: the alerts rail is closed on every load; open it from the header's alert icon (the one way in). The click is
+ * dispatched (not a real pointer gesture), so it does not unlock audio: sound specs keep their "before any gesture" state. */
+export async function openAlerts(page: Page) {
+  const button = page.getByTestId('alerts-button'), rail = page.getByTestId('shell-rail');
+  // until the page is hydrated the dispatched click does nothing: try again until the rail shows
+  await expect(async () => {
+    if (await button.getAttribute('aria-expanded') !== 'true') await button.dispatchEvent('click');
+    await expect(rail).toBeVisible({timeout: 1000});
+  }).toPass({timeout: 30_000});
 }

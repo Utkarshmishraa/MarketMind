@@ -24,7 +24,7 @@ from datetime import datetime
 from orchestrator.guardrails import _rs
 from orchestrator.ideas import chase as chase_facts
 from orchestrator.ideas.risk_gate import approval_quote_config, event_time, load_config
-from orchestrator.numeric import finite_number as _num
+from market_contracts.numeric import finite_number as _num
 
 LABEL = "Facts in plain words - not advice"
 GREEN, AMBER, RED, GREY = "GREEN", "AMBER", "RED", "GREY"

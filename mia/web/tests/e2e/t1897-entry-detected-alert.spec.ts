@@ -1,5 +1,5 @@
 import {test, expect} from './support/test';
-import {ALERTS_VIEW, mockShell} from './support/shell-fixtures';
+import {ALERTS_VIEW, mockShell, openAlerts} from './support/shell-fixtures';
 
 test('T-1897 ENTRY_DETECTED is plain wording in the quiet alert information list', async ({page}) => {
   const entry = {...ALERTS_VIEW.alerts[0], event_id: 'e-entry-detected', event_type: 'ENTRY_DETECTED', tier: 'info'};
@@ -7,6 +7,7 @@ test('T-1897 ENTRY_DETECTED is plain wording in the quiet alert information list
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date('2026-10-23T11:30:00+05:30'));
   await page.goto('/dashboard');
+  await openAlerts(page);   // T-2116: the alerts rail is closed on load; the header's alert icon opens it
   const box = page.getByTestId('alert-box');
   await expect(box).toHaveAttribute('data-state', 'ok');
   await box.locator('button[data-fold="info"]').click();

@@ -119,5 +119,8 @@ export function useShellStatus() {
     indicesError: indicesQuery.error ? (indicesQuery.error.message || 'unreadable') : '', indicesErrorAt: indicesQuery.errorUpdatedAt || null,
     context: contextQuery.data, machine: machineQuery.data,
     operations: operationsQuery.data, operationsPending: operationsQuery.isPending, operationsError: operationsQuery.isError,
+    // T-2132: what the failed health read answered (the front door's 503 names a service that is not answering)
+    operationsErrorInfo: operationsQuery.isError && operationsQuery.error
+      ? {status: operationsQuery.error.status ?? null, message: String(operationsQuery.error.message || '')} : null,
     busy, reload};
 }

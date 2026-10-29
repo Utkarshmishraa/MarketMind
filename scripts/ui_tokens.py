@@ -29,6 +29,14 @@ def _px(value) -> str:
     return f"{value}px"
 
 
+def _fluid(phone, desktop, fluid: dict) -> str:
+    """T-2157: a size that scales with the viewport between a phone (fluid.fromW) and the design target (fluid.toW)."""
+    if phone == desktop:
+        return _px(desktop)
+    span = fluid["toW"] - fluid["fromW"]
+    return (f"clamp({phone}px, calc({phone}px + {desktop - phone} * (100vw - {fluid['fromW']}px) / {span}), {desktop}px)")
+
+
 def _block(selector: str, decls: list[tuple[str, str]], indent: str = "") -> str:
     body = "\n".join(f"{indent}  --{k}: {v};" for k, v in decls)
     return f"{indent}{selector} {{\n{body}\n{indent}}}"
@@ -43,15 +51,19 @@ def render_css(tokens: dict, layout: dict) -> str:
     """The token stylesheet. Dark is the default theme; :root[data-theme="light"] is the switch both apps use."""
     colors = tokens["color"]
     base = list(colors["dark"].items())   # colour names stay as in the mockup (--critBg, --okL, ...)
-    base += [(k, _px(v)) for k, v in tokens["type"].items()]
+    fluid, phone_type = tokens["fluid"], tokens["typePhone"]
+    base += [(k, _fluid(phone_type[k], v, fluid)) for k, v in tokens["type"].items()]   # T-2157: the phone scale
+    base += [("body-fs", _fluid(tokens["body"]["phone"], tokens["body"]["desktop"], fluid))]
     base += [(f"font-{k}", v) for k, v in tokens["font"].items()]
     base += [("space", _px(tokens["space"]["step"]))]
     base += [(f"r-{k}", _px(v)) for k, v in tokens["radius"].items()]
-    base += [("top-h", _px(layout["topH"])), ("header-gap", _px(layout["header"]["gap"])),("mkt-h", _px(layout["mktH"])), ("kpi-h", _px(layout["kpiH"])),
-             ("gap", _px(layout["gap"])), ("pad", _px(layout["pad"])), ("radius", _px(layout["radius"])),
+    base += [("top-h", _px(layout["topH"])), ("header-gap", _px(layout["header"]["gap"])),("strip-h", _px(layout["stripH"])), ("ticker-gap", _px(layout["ticker"]["gap"])),
+             *((f"ticker-{k}-w", f"{v}ch") for k, v in layout["ticker"]["cellCh"].items()), ("kpi-h", _px(layout["kpiH"])),
+             ("gap", _fluid(layout["bp"]["phone"]["gap"], layout["gap"], fluid)), ("pad", _fluid(layout["bp"]["phone"]["pad"], layout["pad"], fluid)), ("radius", _px(layout["radius"])),
              ("row-card", _px(layout["rowCard"])), ("row-line", _px(layout["rowLine"])),
-             ("drawer-w", f"{layout['drawerPct']}%"), ("drawer-w-wide", f"{layout['drawerWidePct']}%"), ("grid-rows", str(layout["rows"])),
-             ("max-cards", str(layout["maxCards"])), ("kpi-max", str(layout["kpiMax"])),
+             ("drawer-w", f"{layout['drawerPct']}%"), ("drawer-w-wide", f"{layout['drawerWidePct']}%"),
+             ("kpi-max", str(layout["kpiMax"])),   # T-2115: the fixed card rows and the More cap are retired (content-height cards)
+             ("kpi-w", _px(layout["bp"]["phone"]["kpiWidth"])),   # T-2178: the narrowest KPI tile (phone and medium wrap)
              ("card-min-w", _px(layout["cardMinW"])),   # T-1667: the narrowest card the grid draws (CardGrid fitCols)
              ("touch-target", _px(layout["touchTarget"]))]   # T-1951: the coarse-pointer tap floor (lib/ui-core/ui.css)
     bps = layout["bp"]
@@ -63,7 +75,9 @@ def render_css(tokens: dict, layout: dict) -> str:
         parts.append(f"@media (min-width: {w}px) {{\n{_block(':root', _bp_decls(bps[str(w)]), '  ')}\n}}")
     phone = bps["phone"]
     phone_decls = [("kpi-w", _px(phone["kpiWidth"])), ("cols-full", str(phone["cols"])), ("cols-list", str(phone["cols"]))]
-    parts.append(f"@media (max-width: {phone['maxWidth']}px) {{\n{_block(':root', phone_decls, '  ')}\n}}")
+    # T-2115 live check #25: a phone held sideways (800 x 384) is a phone too, not the desktop layout
+    parts.append(f"@media (max-width: {phone['maxWidth']}px), (max-width: {phone['landscapeMaxWidth']}px) and (max-height: {phone['landscapeMaxHeight']}px) and (orientation: landscape) "
+                 f"{{\n{_block(':root', phone_decls, '  ')}\n}}")
     return "\n".join(parts) + "\n"
 
 

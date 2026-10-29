@@ -353,7 +353,7 @@ export function tradeCards(row, ctx) {
   const risk = open ? riskSentence(p) : null;
   const entryStop = entryStopOf(open ? p : {...p, exit_at: p.exit_at ?? null});
   const lv = ruleLevels(p);
-  const lvStop = lv.rows.find(r => r.key === 'stop'), lvT1 = lv.rows.find(r => r.key === 't1');
+  const lvT1 = lv.rows.find(r => r.key === 't1');
   const kiteLine = open ? kitePositionLine(ctx?.kite, p) : null;
   const sentence = open ? openSentence(p, {stale, lastSync: at}) : closedSentence(p);
   const money = open ? p.gross_since_entry : isNum(p.net_since_entry) ? p.net_since_entry : p.gross_since_entry;
@@ -361,7 +361,7 @@ export function tradeCards(row, ctx) {
   const gttOn = open && gtt && (gtt.triggers || []).length;
   // T-1472 (owner 23 Oct): "Targets & stop" and the result card share the first row (the first two cards; targets
   // declares the two rows its levels need), and the targets card never scrolls: every level is in its body; the rule detail is the drawer
-  const targetsBody = <div className={styles.levels}><p className={styles.note} data-testid="levels-lead">{lv.available ? `MIA's rule stop ₹${fmtPrice(lvStop?.value)}${lvT1 ? `, first target ₹${fmtPrice(lvT1.value)}` : ''} (decision support, not advice).`
+  const targetsBody = <div className={styles.levels}><p className={styles.note} data-testid="levels-lead">{lv.available ? `${lv.stopText}${lvT1 ? `, first target ₹${fmtPrice(lvT1.value)}` : ''} (decision support, not advice).`
     : `MIA rule levels are ${UNAVAILABLE} for this trade.`}</p><Ladder p={p} open={open} /></div>;
   const resultBody = <div data-testid="trade-summary">
     <p className={styles.big} data-tone={stale ? undefined : tone(money)}>{fmtRupees(money)}<small> {open ? 'before charges' : isNum(p.net_since_entry) ? 'net after charges' : 'gross'}</small></p>
@@ -376,7 +376,7 @@ export function tradeCards(row, ctx) {
   return [
     // two rows beside the list in two columns (1366: the 4-row grid keeps every card on screen); three in three columns
     // (1673 and wider), where the ladder fills its column instead of leaving the cells below it empty
-    {id: 'targets', title: 'Targets & stop', h: (ctx.gridCols || 0) >= 3 ? 3 : 2, body: targetsBody,
+    {id: 'targets', title: 'Targets & stop', body: targetsBody,
       detail: <>{targetsBody}{open ? <ProfitSteps p={p} /> : null}<RuleLevels p={p} />{learn.idea ? <p className={styles.learnLine}>{learn.idea}</p> : null}</>},
     {id: 'now', title: open ? 'Now' : 'Result and outcome', ...age, body: resultBody,
       detail: <>{resultBody}<KeyFigures p={p} ctx={ctx} open={open} />{open ? null : <Review p={p} ctx={ctx} />}</>},

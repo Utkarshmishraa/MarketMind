@@ -30,7 +30,7 @@ export default function SystemView({view, config, kiteConfig}) {
   return <main className={styles.screen} data-system-view={view} data-page={`system-${view}`}>
     <h1 className="ui-sr">System · {label}</h1>
     <PageLayout label={`System · ${label}`}>
-      <div className={styles.body} role="region" aria-label={`System · ${label}`} tabIndex={0}>
+      <div className={styles.body} role="region" aria-label={`System · ${label}`}>
         {view === 'checks' ? <Session config={config} /> : null}
         {view === 'settings' ? <>
           <Settings config={kiteConfig || config} />

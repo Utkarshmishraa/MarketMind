@@ -1,9 +1,9 @@
 'use client';
 // The page explanation (what this page means for you, where it comes from) and the card tooltips. Lead decision 24 Oct
-// (t595 empty band): the explanation is the "About this page" button in the right rail's foot, beside "Checked HH:MM"
-// (PageHelp, drawn by the Alert box); the floating "?" over the page and the 56 px it reserved under every page are gone.
+// (t595 empty band): the floating "?" over the page and the 56 px it reserved under every page are gone. 29 Oct: the
+// explanation is "About this page" in the header's ? menu on every page (PageAbout, drawn in the shell's dialog); it sat
+// in the alerts rail's foot, which T-2116 closes on every load, so it was out of reach until the rail was opened.
 import { useEffect } from 'react';
-import Popover from './ui/Popover';
 import {cardTooltip} from '../lib/card-guide';
 
 const PAGE = {
@@ -20,12 +20,10 @@ const PAGE = {
 const FALLBACK=['Check the source, time and units before interpreting this information.','The service that supplies this page (see System for its status).'];
 const pageText=(pathname)=>PAGE[pathname] || FALLBACK;
 
-/** The page's explanation on the shared popover (Esc, a click outside, focus back to the button, above the cards). */
-export function PageHelp({pathname, className}){
+/** The page's explanation: what it means for you and where it comes from (the shell's "About this page" dialog). */
+export function PageAbout({pathname}){
   const [meaning,owner]=pageText(pathname);
-  return <Popover label="About this page" trigger="About this page" triggerClassName={className} panelClassName="page-help-popover" align="end" width={380}>
-    {close => <><strong>What it means for you</strong><span>{meaning}</span><strong>Where it comes from</strong><span>{owner}</span><button type="button" onClick={close}>Close</button></>}
-  </Popover>;
+  return <><strong>What it means for you</strong><p>{meaning}</p><strong>Where it comes from</strong><p>{owner}</p></>;
 }
 
 /** The card tooltips of the page (term-specific explanations on cards, table heads and terms); draws nothing itself. */

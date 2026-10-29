@@ -16,7 +16,7 @@ class EquityIdea(BaseModel):
     stop: float = Field(gt=0, allow_inf_nan=False)
     targets: list[float] = Field(min_length=1)
     triggered_at: datetime
-    mode: Literal["PAPER", "ALERT"]
+    # T-2134: no `mode` (the retired PAPER / ALERT trading mode, T-2122); every equity idea needs a LIVE quote
     instrument_token: int = Field(gt=0)
     score: float | None = None
     reasons: list[str] = Field(default_factory=list)

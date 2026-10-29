@@ -33,4 +33,4 @@ collector mia/signal_engine/tests/test_candle_completeness.py
 collector mia/signal_engine/tests/test_t1551_tick_spool_retention.py
 collector mia/signal_engine/tests/test_t1606_spool_tape_window.py
 collector mia/insight_data/tests/test_t1467_snapshot_outage.py   # the market-data minute Recorder (T-2105)
-collector mia/orchestrator/tests/test_batch_scheduler.py   # the jobs service's scheduler
+collector mia/batch_scheduler/tests/test_batch_scheduler.py   # the jobs service's scheduler

@@ -22,11 +22,10 @@ describe('T-1655 alert rules after the first paint', () => {
   });
 
   it('draws the box frame before its code arrives, with nothing to press', () => {
-    const html = renderToStaticMarkup(<GlobalAlerts pathname="/ai/news" readOnly={false} risk={{text: 'Open risk ₹1'}} help={c => <button className={c}>About this page</button>} />);
+    const html = renderToStaticMarkup(<GlobalAlerts pathname="/ai/news" readOnly={false} risk={{text: 'Open risk ₹1'}} />);
     expect(html).toContain('data-testid="alert-box-pending"');
     expect(html).toContain('checking');
     expect(html).toContain('Not checked yet');
-    expect(html).toContain('About this page');
     expect(html).not.toContain('data-sound-toggle');    // the one sound button comes with the rules
     expect(html).not.toContain('data-testid="alert-box"');
   });

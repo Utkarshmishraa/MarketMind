@@ -99,16 +99,16 @@ export function BacktestFamilies() {
     : view.unavailable ? [{id: 'families', title: 'Nightly backtest results', state: 'na', reason: view.unavailable}]
       : [
         // T-1535: the comparison first (which family is closest to profitable), then one card per family with its examples
-        ...(view.empty ? [] : [{id: 'expectancy', title: 'Average trade after costs, by idea family', h: 2, asOf: families.data?.run?.finished_at, staleAfterS: 36 * 3600,
+        ...(view.empty ? [] : [{id: 'expectancy', title: 'Average trade after costs, by idea family', asOf: families.data?.run?.finished_at, staleAfterS: 36 * 3600,
           body: <FamilyResultChart chart={chart} />, detail: <><FamilyResultChart chart={chart} />{view.basis ? <p className={styles.note}>{view.basis}</p> : null}</>}]),
         ...(view.empty ? [{id: 'families', title: 'Nightly backtest results', body: <p className="ui-state">The latest run has no family results.</p>}] : fams.map(c => familyCard(c, view.basis))),
         {id: 'how', title: 'How to read this', chip: <Chip tone="info">REPLAY</Chip>, body: <p className={own.line}>
           Per trade after costs, on past sessions. Not a forecast. {view.runStamp ? <span title={view.runStamp.title}>{view.runStamp.text}.</span> : null}</p>,
           full: view.basis ? <p className={own.line}>{view.basis}</p> : null},
         ...(older ? [{id: 'version', title: 'Rules version', state: 'stale', chip: <Chip tone="act">OLDER VERSION</Chip>,
-          body: <p className={own.line} data-testid="backtest-older">{view.older || 'These results were built for an older version of the rules.'}</p>}] : []),
+          body: <p className={own.line} data-testid="backtest-older">{view.status.kind === 'rules' ? `${view.status.text}.` : view.older || 'These results were built for an older version of the rules.'}</p>}] : []),
         ...(view.partial ? [{id: 'data-dates', title: 'Data dates', state: 'stale', chip: <Chip tone="act">PARTIAL DATA</Chip>,
-          body: <p className={own.line} data-testid="backtest-partial">Data in these results: {view.partial}.</p>}] : []),
+          body: <p className={own.line} data-testid="backtest-partial">{view.status.kind === 'partial' || view.status.kind === 'current' ? `${view.status.text}.` : `Data in these results: ${view.partial}.`}</p>}] : []),
       ];
   return <main className={own.screen} data-page="backtest-families" data-testid="backtest-families">
     <h1 className="ui-sr">Backtest · Idea families</h1>
@@ -140,7 +140,7 @@ export function BacktestPaper() {
   return <main className={own.screen} data-page="backtest-paper">
     <h1 className="ui-sr">Backtest · Paper</h1>
     <PageLayout label="Backtest · Paper" kpis={kpis}>
-      <div className={own.body} role="region" aria-label="Paper ledger" tabIndex={0}>
+      <div className={own.body} role="region" aria-label="Paper ledger" data-testid="paper-ledger-body">
         {/* T-1594: the last session's cards one by one, with what happened and your marks (kept until the next 09:00) */}
         <p className={own.line}><a href="/paper-ledger?view=day-review" data-testid="day-review-link">Day review: each card of the last session, mark which worked ▸</a></p>
         <PaperLedger />

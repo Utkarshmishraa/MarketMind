@@ -8,7 +8,7 @@
 # clean day. Values are the user's earlier personal limits (5 Oct 2026); they are preferences, not market rules.
 # T-400 (8 Oct 2026): the per-trade and daily rupee test values are REMOVED (user: "get them off completely"). The
 # per-trade figure is now the computed 1R and the daily figure the computed daily budget (config/risk_budget.yaml,
-# orchestrator/risk_budget.py, orchestrator/daily_budget.py). Only the trades-per-day and cooldown warnings stay here
+# orchestrator/risk_budget.py, market_contracts/daily_budget.py). Only the trades-per-day and cooldown warnings stay here
 # (open question 4 of docs/designs/T-400-risk-and-sizing.md).
 # T-1320 / T-1321 (owner 22 Oct 2026 ~13:20, docs/DECISIONS.md): "Yes, build the four advisory loss warnings:
 # cool-down, flip, weak-entry and evening review." Switched back on for WARNINGS ONLY. D-006 stands: nothing here

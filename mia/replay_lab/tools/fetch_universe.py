@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from insight_data.gateway_client import historical, instruments
+from market_contracts.market_data_client import historical, instruments
 from market_contracts.session_date import ist_today
 from replay_lab.kite_session import KiteSessionInvalid, exit_session_invalid, raise_if_session_invalid
 from replay_lab.tools.catalogue import option_underlyings

@@ -24,6 +24,6 @@ for (const [w, h] of [[1366, 768], [1920, 1080]]) {
     expect(first.x, 'first column').toBe(Math.min(...cards.map(c => c.x)));
     expect(first.y, 'top of the grid').toBe(Math.min(...cards.map(c => c.y)));
     // the rule stop is part of the first card, and "Now" no longer comes before it
-    await expect(page.locator('[data-card="targets"]').getByTestId('levels-lead')).toContainText("rule stop");
+    await expect(page.locator('[data-card="targets"]').getByTestId('levels-lead')).toContainText('Stop in force');   // T-2050: the one stop in force
   });
 }

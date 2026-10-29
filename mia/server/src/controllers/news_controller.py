@@ -63,25 +63,9 @@ from src.dto.finance_dto import (
     BankAccountDTO,
     TransactionDTO,
 )
-from src.controllers.knowledge_controller import router as knowledge_router
-from src.controllers.system_controller import router as system_router
-from src.controllers.ticker_controller import router as ticker_router
-from src.controllers.finance_controller import router as finance_router
-from src.controllers.holdings_controller import router as holdings_router
-from src.controllers.broker_controller import router as broker_router
-from src.controllers.prices_controller import router as prices_router
-from src.controllers.research_controller import router as research_router
 from src.core.numbers import finite_or
 
-router = APIRouter()
-router.include_router(system_router)
-router.include_router(knowledge_router)
-router.include_router(ticker_router)
-router.include_router(finance_router)
-router.include_router(holdings_router)
-router.include_router(broker_router)
-router.include_router(prices_router)
-router.include_router(research_router)
+router = APIRouter()   # this controller's own routes; the app's one aggregator is src/api/routes.py
 
 
 # Portfolio insights endpoint - still in monolithic controller for now

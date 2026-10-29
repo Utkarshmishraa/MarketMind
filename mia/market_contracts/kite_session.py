@@ -5,8 +5,10 @@ gateway (``insight_data/api.py``) reports the same condition as HTTP 503 with bo
 Callers that checked only 401/403 treated an expired session as an ordinary outage and kept retrying."""
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Any
 
 TOKEN_EXPIRED = "TOKEN_EXPIRED"
@@ -15,6 +17,29 @@ TOKEN_EXPIRED = "TOKEN_EXPIRED"
 # (Retry-After on its Kite-login answers); LoginBackoff is the one way a caller honours it.
 LOGIN_BACKOFF_DEFAULT_S = 60.0
 LOGIN_BACKOFF_MAX_S = 300.0
+
+
+def session_file() -> Path:
+    """The server's Kite session file (``SERVER_KITE_ENV_FILE``; default ``mia/server/.env.local``)."""
+    default = Path(__file__).resolve().parents[1] / "server" / ".env.local"
+    return Path(os.getenv("SERVER_KITE_ENV_FILE", str(default)))
+
+
+def read_session_credentials(env_file: Path | None = None) -> tuple[str | None, str | None]:
+    """(api_key, access_token) from one snapshot of the server's session file, else the environment. Read-only; the
+    values are returned to the caller only and never logged (the one reader for market-data and the collector)."""
+    path = Path(env_file) if env_file else session_file()
+    values: dict[str, str] = {}
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            key, sep, value = line.partition("=")
+            if sep:
+                values[key.strip().removeprefix("export ").strip()] = value.strip().strip("\"'")
+    else:
+        values = dict(os.environ)
+    api_key = values.get("ZERODHA_API_KEY") or values.get("KITE_API_KEY") or None
+    token = values.get("ZERODHA_ACCESS_TOKEN") or values.get("KITE_ACCESS_TOKEN") or None
+    return api_key, token
 
 
 def kite_session_expired(status_code: int | None, body: Any = None) -> bool:

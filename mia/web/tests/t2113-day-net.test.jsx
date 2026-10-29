@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { yourDayView } from '../components/dashboard/model.js';
 import { dashboardKpis } from '../components/dashboard/template.js';
 import { tradesKpis } from '../components/personal/trades-kpis.jsx';
-import { dayNetView } from '../lib/personal-trades.js';
+import { dayNetView, monitorDayNetKpi } from '../lib/personal-trades.js';
 import { ageOf } from '../lib/ui-core/age.js';
 import M from '../lib/desk-logic/desk-model.js';
 import { rankOf } from '../lib/desk-logic/alerts-fx.js';
@@ -69,6 +69,32 @@ describe('T-2113 one day net on every screen (28 Oct shape)', () => {
     expect(dash.reason).toMatch(/no positions read yet on 2026-10-29/);
     expect(trades.value).toBeNull();
     expect(trades.reason).toMatch(/no positions read yet/);
+  });
+  it('live 29 Oct 03:20: off-market the last session\'s kept figure shows on Dashboard, Trades and Desk with "Closed · 28 Oct"', () => {
+    // the Tracker block as the fixed Tracker serves it at 03:20 IST on the 29th (calendar day block of the 29th: 0 trades)
+    const kept = { ...DAY_NET, state: 'MARKET_CLOSED', stale: false, label: 'Closed · 28 Oct', session: '2026-10-28', kept: true };
+    const night = { ...day(kept), date: '2026-10-29', trades: 0, wins: 0, losses: 0 };
+    const mon = { as_of: '2026-10-28T22:03:55+00:00', closed_today: { day: night, items: [] } };
+    const dash = dashboardKpis({ yourDay: yourDayView(mon), monitorAsOf: mon.as_of }).find(k => k.id === 'day');
+    const trades = tradesKpis({ day: night, strip: { lastSync: '2026-10-28T21:26:52+00:00', marketClosed: true },
+      lanes: { open: [], carried: [], closedToday: [], earlier: [] }, ctx: { now: NOW } }).find(k => k.id === 'net');
+    const desk = monitorDayNetKpi(mon);
+    expect(dash.value).toBe('−₹13,394');
+    expect(trades.value).toBe(dash.value);
+    expect(desk.value).toBe(dash.value);
+    for (const t of [dash, trades, desk]) { expect(t.asOf).toBe(AS_OF); expect(t.closed).toBe(true); }
+    expect(trades.change).toBe('Closed · 28 Oct');   // the date of the figure, never "0 trades" of the 29th beside it
+    expect(desk.change).toBe('Closed · 28 Oct');
+    expect(yourDayView(mon).sub).toMatch(/Closed · 28 Oct/);
+  });
+  it('a day without trades is ₹0 · no trades today on Trades and the Desk; Private for others', () => {
+    const none = { ...DAY_NET, value: 0, gross: 0, realised: 0, unrealised: 0, charges: 0, charges_closed: 0, charges_open: 0,
+      legs: 0, open_legs: 0, label: 'no trades today · live' };
+    const desk = monitorDayNetKpi(monitor(none));
+    expect([desk.value, desk.change]).toEqual(['₹0', 'no trades today']);
+    expect(tradesTile(none)).toMatchObject({ value: '₹0', change: 'no trades today' });
+    expect(monitorDayNetKpi({ private_to_owner: 'owner only' })).toMatchObject({ value: 'Private', reason: 'owner only' });
+    expect(monitorDayNetKpi(null, 'timeout').reason).toBe('Orchestrator not answering (timeout)');
   });
   it('an older Tracker without day_net: unknown with a reason, never the closed rows summed here', () => {
     const view = yourDayView({ closed_today: { day: { ...day(), day_net: undefined }, items: [closedLeg] } });

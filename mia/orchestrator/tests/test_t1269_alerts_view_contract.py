@@ -10,7 +10,7 @@ from __future__ import annotations
 import copy
 import json
 
-from orchestrator.ideas import router
+from orchestrator.ideas import read_views
 
 FULL = {
     "mode": "LIVE", "as_of": "2026-10-22T04:40:00+00:00",
@@ -44,7 +44,7 @@ FULL = {
 
 
 def test_alerts_view_carries_the_rows_the_shell_evaluates():
-    view = router.alerts_view(copy.deepcopy(FULL))
+    view = read_views.alerts_view(copy.deepcopy(FULL))
     assert set(view) == {"mode", "as_of", "view", "alerts", "alerts_derived", "active", "queue", "alerts_policy",
                          "alert_stats"}
     # old code: view["alerts"] was {"count": ..., "newest_unacknowledged": ...} and active / alerts_derived were missing
@@ -74,23 +74,23 @@ def test_alerts_view_carries_the_rows_the_shell_evaluates():
 
 
 def test_unreadable_service_and_tracker_stay_null_so_the_shell_falls_back_as_on_the_full_body():
-    view = router.alerts_view({**copy.deepcopy(FULL), "alerts_derived": None, "active": None, "alert_stats": None})
+    view = read_views.alerts_view({**copy.deepcopy(FULL), "alerts_derived": None, "active": None, "alert_stats": None})
     assert view["alerts_derived"] is None and view["active"] is None and view["alert_stats"] == {"flood": False}
 
 
 def test_full_view_is_unchanged():
-    body, etag, _idle = router.render_monitor(copy.deepcopy(FULL), None)
+    body, etag, _idle = read_views.render_monitor(copy.deepcopy(FULL), None)
     assert json.loads(body) == FULL and etag.startswith('"full-')
-    alerts_body, alerts_etag, _ = router.render_monitor(copy.deepcopy(FULL), "alerts")
+    alerts_body, alerts_etag, _ = read_views.render_monitor(copy.deepcopy(FULL), "alerts")
     assert alerts_etag.startswith('"alerts-') and json.loads(alerts_body)["view"] == "alerts"
 
 
 def test_alerts_etag_ignores_fields_the_shell_does_not_read():
-    _, etag, _ = router.render_monitor(copy.deepcopy(FULL), "alerts")
+    _, etag, _ = read_views.render_monitor(copy.deepcopy(FULL), "alerts")
     other = copy.deepcopy(FULL)
     other["active"][0]["pnl"] = -20.0                       # P&L moved: not read by the shell
     other["closed_today"]["count"] = 2
     other["queue"]["items"][0]["liquidity"]["spread_pct"] = 3.0
-    assert router.render_monitor(other, "alerts")[1] == etag
+    assert read_views.render_monitor(other, "alerts")[1] == etag
     other["active"][0]["ltp"] = 100.0                       # the banner's LTP: read, so a new body
-    assert router.render_monitor(other, "alerts")[1] != etag
+    assert read_views.render_monitor(other, "alerts")[1] != etag

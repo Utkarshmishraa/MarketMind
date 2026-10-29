@@ -1,6 +1,6 @@
 """T-2107: the session count over a span (days to expiry) does not walk every calendar day.
 
-Root cause (release gate 28 Oct 2026): option_guide.time_facts counted the sessions to expiry with a day-by-day walk,
+Root cause (release gate 28 Oct 2026): option_facts.time_facts counted the sessions to expiry with a day-by-day walk,
 one market_schedule.may_be_session call per calendar day, for every option card of every Desk build. A contract
 expiring 2099-12-31 (the T-2106 fixture) made that ~27,000 calls per card and the first /monitor?view=desk build
 1.1-1.7 s against the 1000 ms budget (test_t1515). market_schedule.sessions_between now counts from the weekday
@@ -13,6 +13,7 @@ from datetime import date, datetime, time, timedelta
 
 import market_schedule
 from orchestrator import option_guide as og
+from market_contracts import option_facts
 
 IST = og.IST
 
@@ -54,12 +55,12 @@ def test_days_to_expiry_of_a_far_contract_does_not_ask_the_calendar_per_day(monk
         return real(day, closed, schedule)
 
     monkeypatch.setattr(market_schedule, "may_be_session", counted)
-    cfg = og.load_config()
+    cfg = option_facts.load_config()
     now = datetime.combine(date(2026, 10, 5), time(10, 5), IST)
     far = date(2099, 12, 31)
     # a card without an IV (as the Desk fixture's): the days-to-expiry count is the per-card span work. The
     # trading-time theta clock (trading_minutes) still walks session windows day by day when an IV is present.
-    facts = og.time_facts(expiry=far, now=now, cfg=cfg, strike=100.0, side="CE", spot=101.0, iv_pct=None,
+    facts = option_facts.time_facts(expiry=far, now=now, cfg=cfg, strike=100.0, side="CE", spot=101.0, iv_pct=None,
                           premium=10.0, lot=100.0, one_r=1000.0)
     assert facts["dte_trading"] > 18_000
     assert len(calls) < 50, f"{len(calls)} per-day calendar calls for one card (the walk: one per calendar day)"

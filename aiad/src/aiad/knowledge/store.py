@@ -307,6 +307,9 @@ def _ensure_db(timeout: float | None = None) -> bool:
                 _FTS_ENABLED = True
             except sqlite3.OperationalError:
                 _FTS_ENABLED = False
+            # T-2143: one row per index refresh (the after-close chain's knowledge_refresh), read by the AI page
+            conn.execute("""CREATE TABLE IF NOT EXISTS rag_index_runs (run_at TEXT PRIMARY KEY, status TEXT NOT NULL,
+                result_json TEXT NOT NULL)""")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_rag_documents_symbol ON rag_documents(symbol)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_rag_documents_type ON rag_documents(source_type)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_rag_documents_updated_at ON rag_documents(updated_at DESC)")
@@ -977,6 +980,76 @@ def _indexed_age_seconds(value: str | None) -> int | None:
     if indexed_at.tzinfo is None:
         indexed_at = indexed_at.replace(tzinfo=UTC)
     return max(0, int((datetime.now(UTC) - indexed_at).total_seconds()))
+
+
+# ---- T-2143: the index refresh (after-close chain job knowledge_refresh) and the index state on the AI page ----
+# Retrieval is FTS5 BM25 plus 64-slot hashed token vectors, both computed on the CPU at ingest; there is no learned
+# embedding model, so the refresh needs no GPU. It repairs what ingest can leave behind (chunks missing from the FTS
+# index after a locked write, FTS rows whose chunk is gone), merges the FTS segments ('optimize'), drops expired
+# query-cache rows and records one run.
+INDEX_ENGINE = "FTS5 BM25 + hashed token vectors (CPU; no learned embedding model)"
+INDEX_RUNS_KEPT = 200
+
+
+def _newest_published(conn: sqlite3.Connection, now_iso: str) -> str | None:
+    # a story dated after now is a feed error, never "the newest document"
+    row = conn.execute("SELECT MAX(published_at) FROM rag_documents WHERE published_at != '' AND published_at <= ?",
+                       (now_iso,)).fetchone()
+    return row[0] if row and row[0] else None
+
+
+def refresh_index(now: datetime | None = None) -> dict:
+    """Bring the search index in line with the stored chunks and record the run. Never deletes a document."""
+    started = datetime.now(UTC)
+    at = (now or started).astimezone(UTC)
+    if not _ensure_db():
+        return {"status": "LOCKED", "at": at.isoformat(), "reason": "the knowledge store is locked"}
+    with _DB_LOCK, _connect_db(timeout=30.0) as conn:
+        added = removed = 0
+        if _FTS_ENABLED:
+            added = conn.execute("""INSERT INTO rag_chunks_fts(rowid, chunk_text, title, symbol, source_type, source_name,
+                url, published_at) SELECT c.chunk_id, c.chunk_text, d.title, c.symbol, c.source_type, c.source_name,
+                c.url, c.published_at FROM rag_chunks c JOIN rag_documents d ON d.document_id = c.document_id
+                WHERE c.chunk_id NOT IN (SELECT rowid FROM rag_chunks_fts)""").rowcount
+            removed = conn.execute("DELETE FROM rag_chunks_fts WHERE rowid NOT IN (SELECT chunk_id FROM rag_chunks)").rowcount
+            conn.execute("INSERT INTO rag_chunks_fts(rag_chunks_fts) VALUES('optimize')")
+        expired = conn.execute("DELETE FROM rag_query_cache WHERE expires_at < ?", (at.isoformat(),)).rowcount
+        docs = conn.execute("SELECT COUNT(1) FROM rag_documents").fetchone()[0]
+        chunks = conn.execute("SELECT COUNT(1) FROM rag_chunks").fetchone()[0]
+        result = {"status": "OK", "documents": int(docs), "chunks": int(chunks), "fts_added": int(max(0, added)),
+                  "fts_removed": int(max(0, removed)), "cache_expired": int(max(0, expired)),
+                  "newest_document_at": _newest_published(conn, at.isoformat()), "fts_enabled": _FTS_ENABLED,
+                  "engine": INDEX_ENGINE, "device": "cpu",
+                  "seconds": round((datetime.now(UTC) - started).total_seconds(), 2)}
+        conn.execute("INSERT OR REPLACE INTO rag_index_runs VALUES (?, ?, ?)",
+                     (at.isoformat(), result["status"], json.dumps(result, sort_keys=True)))
+        conn.execute("DELETE FROM rag_index_runs WHERE run_at NOT IN "
+                     "(SELECT run_at FROM rag_index_runs ORDER BY run_at DESC LIMIT ?)", (INDEX_RUNS_KEPT,))
+        conn.commit()
+    return {"at": at.isoformat(), **result}
+
+
+def index_runs(limit: int = 20) -> list[dict]:
+    """The newest index refresh runs, newest first: [{at, status, ...result}]."""
+    _ensure_db(timeout=_DB_READ_TIMEOUT_SECONDS)
+    with _connect_db(timeout=_DB_READ_TIMEOUT_SECONDS) as conn:
+        rows = conn.execute("SELECT run_at, result_json FROM rag_index_runs ORDER BY run_at DESC LIMIT ?",
+                            (max(1, int(limit)),)).fetchall()
+    return [{"at": at, **json.loads(raw)} for at, raw in rows]
+
+
+def index_state(now: datetime | None = None) -> dict:
+    """What the AI page shows about the index: the newest document's own date and the last refresh."""
+    at = (now or datetime.now(UTC)).astimezone(UTC)
+    _ensure_db(timeout=_DB_READ_TIMEOUT_SECONDS)
+    with _connect_db(timeout=_DB_READ_TIMEOUT_SECONDS) as conn:
+        newest = _newest_published(conn, at.isoformat())
+        last = conn.execute("SELECT run_at, status, result_json FROM rag_index_runs ORDER BY run_at DESC LIMIT 1").fetchone()
+    refresh = json.loads(last[2]) if last else {}
+    return {"engine": INDEX_ENGINE, "device": "cpu", "fts_enabled": _FTS_ENABLED, "newest_document_at": newest,
+            "last_refresh_at": last[0] if last else None, "last_refresh_status": last[1] if last else "NO_RUNS",
+            "last_refresh_seconds": refresh.get("seconds"),
+            "last_refresh_fixed": (refresh.get("fts_added", 0) + refresh.get("fts_removed", 0)) if last else None}
 
 
 def purge_source_type(source_type: str) -> dict:

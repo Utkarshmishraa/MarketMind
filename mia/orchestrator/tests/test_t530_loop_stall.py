@@ -101,6 +101,7 @@ def test_provider_refresh_writes_never_freeze_the_loop(tmp_path):
 
 
 def test_risk_budget_capital_snapshot_write_never_freezes_the_loop(tmp_path, monkeypatch):
+    from market_contracts import risk_config
     from orchestrator import capital_snapshot, risk_budget as rb, risk_budget_router as rbr
     from orchestrator.storage import Repository
     from orchestrator.tests.test_risk_budget import CFG
@@ -110,7 +111,7 @@ def test_risk_budget_capital_snapshot_write_never_freezes_the_loop(tmp_path, mon
     capital_snapshot.bind(repo)
     capital_snapshot.reset_memory()
     monkeypatch.setattr(capital_snapshot, "preopen_start", lambda day: datetime(2000, 1, 1).time())
-    monkeypatch.setattr(rb, "load_config", lambda path=None: {**CFG, "equity": {
+    monkeypatch.setattr(risk_config, "load_config", lambda path=None: {**CFG, "equity": {
         "source_url": "http://127.0.0.1:9/x", "collateral_in_opening_balance": "EXCLUDED"}})
 
     async def margins(cfg):

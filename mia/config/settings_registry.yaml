@@ -2927,7 +2927,7 @@ settings:
   risk_class: OPERATIONS
   status: UNCALIBRATED
   enforcement: ENFORCED
-  enforcement_evidence: mia/batch_scheduler/runner.py Runner.wait_for_step; mia/orchestrator/tests/test_t2063_after_close_chain.py
+  enforcement_evidence: mia/batch_scheduler/runner.py Runner.wait_for_step; mia/batch_scheduler/tests/test_t2063_after_close_chain.py
   decided_by: ARCHITECT
   how_to_change: Edit mia/config/batches.yaml settings outside the freeze window; ask Claude, the change is logged.
 - id: ops.chain_rest_enabled
@@ -3640,6 +3640,30 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: true
+  - name: knowledge_refresh
+    module: batch_scheduler.aiad_intake
+    args:
+    - --refresh
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 1
+    kite_heavy: false
+    require_output: true
+  - name: news_summaries
+    module: batch_scheduler.aiad_intake
+    args:
+    - --news-summaries
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 1
+    kite_heavy: false
+    require_output: true
   - name: budget_report
     module: orchestrator.budget_report
     args:
@@ -3691,6 +3715,18 @@ settings:
     - 2
     require_output: true
     critical: true
+  - name: data_coverage
+    module: replay_lab.backtest.coverage
+    args: []
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 1
+    config_error_exit_codes:
+    - 2
+    require_output: true
   - name: backtest_run
     module: replay_lab.backtest.cli
     args:
@@ -4712,12 +4748,15 @@ settings:
       - STOCK_IDEA
       events:
       - STOP_HIT
+    system:
+      events:
+      - SERVICE_DOWN
     held:
       categories:
       - PERSONAL_TRADE
       - TRADE
   label: Alert tiers
-  meaning: Which events are CRITICAL (always shown, sound allowed) and which are ACTION (visible, quiet); the rest are INFO and collapsed. CRITICAL / ACTION apply to positions you hold (an MIA idea you entered counts); idea_action makes an activated idea's stop / invalidation visible (ACTION) even when you do not hold it (T-502).
+  meaning: Which events are CRITICAL (always shown, sound allowed) and which are ACTION (visible, quiet); the rest are INFO and collapsed. CRITICAL / ACTION apply to positions you hold (an MIA idea you entered counts); idea_action makes an activated idea's stop / invalidation visible (ACTION) even when you do not hold it (T-502); system events (a service down, T-2132) are CRITICAL whatever you hold.
   unit: block
   range: event names
   risk_class: DISPLAY
@@ -5728,7 +5767,7 @@ settings:
   risk_class: DISPLAY
   status: VALIDATED
   enforcement: ADVISORY
-  enforcement_evidence: 'orchestrator/option_guide.time_facts and the Tracker PLAN_EXIT_* alerts (information only).'
+  enforcement_evidence: 'market_contracts/option_facts.time_facts and the Tracker PLAN_EXIT_* alerts (information only).'
   decided_by: ARCHITECT
   how_to_change: 'Re-check the Zerodha pages and bump verified_on when Zerodha changes them.'
   evidence:
@@ -6691,8 +6730,10 @@ code_constants:
   # fails the guard), status and meaning; VALIDATED needs primary-source evidence. OPERATIONS / PROTOCOL / MATH /
   # DISPLAY: a reason. Effective values are still read from the code; nothing reads a value from here.
   # GUARD: orchestrator/tests/test_settings_registry.py (settings_overview.code_constant_problems).
-  scope: ["mia/orchestrator", "mia/signal_engine", "mia/strategy_lab", "mia/replay_lab/backtest", "mia/replay_lab/sandbox", "mia/replay_lab/kite_session.py"]
+  scope: ["mia/orchestrator", "mia/signal_engine", "mia/strategy_lab", "mia/replay_lab/backtest", "mia/replay_lab/sandbox", "mia/replay_lab/kite_session.py", "mia/market_contracts/option_facts.py"]   # T-2145: option facts moved here
   constants:
+  - {file: mia/orchestrator/backtest_freshness.py, name: PARTIAL_CURRENT_MAX_SHORT_SERIES, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
+     meaning: "T-2079: up to this many series a few bars short in the newest session, backtest results read current with a note"}
   - {file: mia/orchestrator/alert_review.py, name: TAPE_WINDOW_S, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
      meaning: "seconds around an event a recorded quote may price it"}
   - {file: mia/orchestrator/alerts/config.py, name: SAFE_APPROACH, class: TRADING_VALUE, value: {"stop_fraction": 0.25, "target_fraction": 0.15, "min_denominator_pct": 0.03}, status: UNCALIBRATED,
@@ -6754,7 +6795,7 @@ code_constants:
      meaning: "first sample later than this after the signal close makes earlier extremes unknown"}
   - {file: mia/orchestrator/observed_signals.py, name: TARGETS_R, class: TRADING_VALUE, value: [1.0, 1.5], status: UNCALIBRATED,
      meaning: "R multiples graded as targets for observed signals"}
-  - {file: mia/orchestrator/option_guide.py, name: DAYS_PER_YEAR, class: TRADING_VALUE, value: 365.0, status: UNVALIDATED,
+  - {file: mia/market_contracts/option_facts.py, name: DAYS_PER_YEAR, class: TRADING_VALUE, value: 365.0, status: UNVALIDATED,
      meaning: "calendar-day year used for option time to expiry (a convention)"}
   - {file: mia/orchestrator/paper_ledger.py, name: TAPE_WINDOW_S, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
      meaning: "seconds around an event a recorded quote may price the paper fill"}
@@ -6764,21 +6805,21 @@ code_constants:
      meaning: "family-wise alpha of the Holm correction on paper scores (a statistical convention)"}
   - {file: mia/orchestrator/personal_day_review.py, name: FLIP_WINDOW_DEFAULT, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
      meaning: "minutes within which a re-entry counts as a flip (owner 22 Oct; guardrails.yaml may override; advisory)"}
-  - {file: mia/orchestrator/regime.py, name: ATR_PCT_HIGH, class: TRADING_VALUE, value: 1.5, status: UNCALIBRATED,
+  - {file: mia/orchestrator/ideas/regime.py, name: ATR_PCT_HIGH, class: TRADING_VALUE, value: 1.5, status: UNCALIBRATED,
      meaning: "ATR14 % at or above = EXTREME (T-1161 versions these)"}
-  - {file: mia/orchestrator/regime.py, name: ATR_PCT_LOW, class: TRADING_VALUE, value: 0.3, status: UNCALIBRATED,
+  - {file: mia/orchestrator/ideas/regime.py, name: ATR_PCT_LOW, class: TRADING_VALUE, value: 0.3, status: UNCALIBRATED,
      meaning: "ATR14 % of price below = LOW volatility (T-1161 versions these)"}
-  - {file: mia/orchestrator/regime.py, name: ATR_PCT_NORMAL, class: TRADING_VALUE, value: 0.8, status: UNCALIBRATED,
+  - {file: mia/orchestrator/ideas/regime.py, name: ATR_PCT_NORMAL, class: TRADING_VALUE, value: 0.8, status: UNCALIBRATED,
      meaning: "ATR14 % NORMAL/HIGH boundary (T-1161 versions these)"}
-  - {file: mia/orchestrator/regime.py, name: RSI_BEAR_BAND, class: TRADING_VALUE, value: 45, status: UNCALIBRATED,
+  - {file: mia/orchestrator/ideas/regime.py, name: RSI_BEAR_BAND, class: TRADING_VALUE, value: 45, status: UNCALIBRATED,
      meaning: "RSI momentum band for bearish (T-1161 versions these)"}
-  - {file: mia/orchestrator/regime.py, name: RSI_BULL_BAND, class: TRADING_VALUE, value: 55, status: UNCALIBRATED,
+  - {file: mia/orchestrator/ideas/regime.py, name: RSI_BULL_BAND, class: TRADING_VALUE, value: 55, status: UNCALIBRATED,
      meaning: "RSI momentum band for bullish (T-1161 versions these)"}
-  - {file: mia/orchestrator/regime.py, name: RSI_OVERBOUGHT, class: TRADING_VALUE, value: 70, status: UNVALIDATED,
+  - {file: mia/orchestrator/ideas/regime.py, name: RSI_OVERBOUGHT, class: TRADING_VALUE, value: 70, status: UNVALIDATED,
      meaning: "RSI overbought level (Wilder 1978, a book, not a primary market source)"}
-  - {file: mia/orchestrator/regime.py, name: RSI_OVERSOLD, class: TRADING_VALUE, value: 30, status: UNVALIDATED,
+  - {file: mia/orchestrator/ideas/regime.py, name: RSI_OVERSOLD, class: TRADING_VALUE, value: 30, status: UNVALIDATED,
      meaning: "RSI oversold level (Wilder 1978)"}
-  - {file: mia/orchestrator/regime.py, name: VWAP_BAND, class: TRADING_VALUE, value: 0.001, status: UNCALIBRATED,
+  - {file: mia/orchestrator/ideas/regime.py, name: VWAP_BAND, class: TRADING_VALUE, value: 0.001, status: UNCALIBRATED,
      meaning: "distance from VWAP that counts as ABOVE / BELOW (T-1161 versions these)"}
   - {file: mia/orchestrator/session.py, name: _CLOSING_BEFORE_CLOSE, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
      meaning: "minutes before close where the session phase becomes CLOSING"}
@@ -6985,7 +7026,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/replay_lab/sandbox/candidates.py, class: OPERATIONS, names: ["MINUTES_PER_RUN", "CONFIG_ERROR"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/replay_lab/sandbox/day_runs.py, class: OPERATIONS, names: ["MEMORY_CAP_MB", "TIMEOUT_S"],
+  - {file: mia/replay_lab/sandbox/day_runs.py, class: OPERATIONS, names: ["MEMORY_BUDGET_MB", "TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/signal_engine/bars.py, class: MATH, names: ["TF_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}

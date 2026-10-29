@@ -38,7 +38,7 @@ for (const [phase, session] of [['preopen', {mode: 'PRE_OPEN'}], ['session', {mo
   test(`T-1876 System Health follows ${phase} order.json; faulting service leads as Act now`, async ({page}) => {
     await open(page, '/system', LAYOUT.viewports.laptop, [], session);
     await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 30_000});
-    const cards = page.locator('.ui-grid > .ui-card:not([data-card="more"])');
+    const cards = page.locator('.ui-grid > .ui-card');
     const rows = await cards.evaluateAll(els => els.map(el => ({id: el.getAttribute('data-card'), urgency: el.getAttribute('data-urgency')})));
     const ids = rows.map(row => row.id);
     const levels = Object.fromEntries(rows.map(row => [row.id, row.urgency]));
@@ -79,7 +79,6 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
     await expect(page.locator('[data-card="jobs"]')).toContainText('backtest run');
     await expect(page.locator('[data-card="kite"]').getByRole('link', {name: /Broker accounts and imports/})).toHaveAttribute('href', '/system?view=accounts');
     await expect(page.locator('[data-card="kite"]').getByText('Load F&O ban list')).toBeVisible();
-    expect(await page.locator('.ui-card').count()).toBeLessThanOrEqual(LAYOUT.maxCards);
     // removed: the old title row, tab row, endpoint text, session block; settings are not read on load
     await expect(page.getByText('GET /api/operations/board')).toHaveCount(0);
     await expect(page.locator('[data-system-section="health"]')).toHaveCount(0);

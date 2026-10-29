@@ -79,7 +79,6 @@ def test_endpoints_after_close_say_closed_not_live(client):
     breadth = c.get("/api/orchestrator/breadth").json()
     assert breadth["top_contributors"] == [] and breadth["contributors_status"] == "UNAVAILABLE"
     assert c.get("/api/orchestrator/market/regime").json()["canonical_regime"]["canonical"] == "TREND_UP"
-    c.get("/api/orchestrator/signals")  # technical snapshot absent: UNAVAILABLE, never LIVE
 
 
 def test_unverified_calendar_year_is_never_live(client):

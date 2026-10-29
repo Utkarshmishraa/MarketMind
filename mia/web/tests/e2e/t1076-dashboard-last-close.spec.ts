@@ -61,7 +61,9 @@ test('T-1076 pre-open uses last close values and labels the session date', async
   const heat = page.getByTestId('heatmap');
   const hdfc = heat.getByRole('button', {name: /HDFCBANK/});
   await expect(page.getByTestId('heat-age')).toHaveText('last close · Fri 16 Oct');
-  await expect(hdfc).toContainText('₹812.40');
+  // T-2120: a last-close tile shows the day's % change; its price is in the tile's label
+  await expect(hdfc).toContainText('+1.25%');
+  await expect(hdfc).toHaveAttribute('aria-label', /last close ₹812\.40/);
   await expect(hdfc).not.toHaveAttribute('data-missing', 'true');
   // T-1394 port: the Sectors and Biggest moves cards carry the template age chip, closed for last-session values (T-1445
   // wording "Closed · HH:MM", the snapshot's stamp); the session date is on the heatmap's footer (heat-age above), one place

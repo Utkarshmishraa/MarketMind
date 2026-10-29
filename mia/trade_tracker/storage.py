@@ -8,6 +8,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from market_schedule import IST
 from market_observability.sqlite_pool import pooled_connection
 
 
@@ -108,6 +109,10 @@ class TradeRepository:
                 );
                 """
             )
+            # T-2134 (data migration, once per row): the equity idea contract has no `mode` any more (retired trading
+            # mode, T-2122); a setup stored with its old "ALERT" label would fail the contract's extra="forbid".
+            conn.execute("UPDATE equity_setups SET payload=json_remove(payload, '$.mode') "
+                         "WHERE json_extract(payload, '$.mode') IS NOT NULL")
             # T-222 (F-05-5): delivery attempts and a final outcome per outbox row (added in place on old DBs).
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(notification_outbox)")}
             for name, ddl in (("attempts", "INTEGER NOT NULL DEFAULT 0"), ("outcome", "TEXT"),
@@ -160,7 +165,7 @@ class TradeRepository:
             state = equity_transition(setup, row["state"], price)
             event = {"event_id": full_event_id, "idea_id": idea_id, "event_type": state,
                      "previous_state": row["state"], "event_timestamp": now.isoformat(),
-                     "mode": setup["mode"], "symbol": setup["symbol"], "side": setup["side"],
+                     "symbol": setup["symbol"], "side": setup["side"],
                      "instrument": setup["symbol"], "underlying": setup["symbol"],
                      "price": price, "observed_at": observed_at.isoformat(), "changed": state != row["state"],
                      "setup": setup, "kind": "EQUITY"}
@@ -184,7 +189,7 @@ class TradeRepository:
                 return
             setup = json.loads(row["payload"])
             event = {"event_id": f"{idea_id}:{state}:{now.isoformat()}", "idea_id": idea_id,
-                     "event_type": state, "event_timestamp": now.isoformat(), "mode": setup["mode"],
+                     "event_type": state, "event_timestamp": now.isoformat(),
                      "symbol": setup["symbol"], "instrument": setup["symbol"], "changed": True,
                      "reason": reason, "price_available": False, "kind": "EQUITY"}
             conn.execute("INSERT INTO lifecycle_events VALUES(?,?,?)",
@@ -203,7 +208,7 @@ class TradeRepository:
                 return False
             setup = json.loads(row["payload"])
             event = {"event_id": f"{idea_id}:EXPIRED", "idea_id": idea_id, "event_type": "EXPIRED",
-                     "previous_state": row["state"], "event_timestamp": now.isoformat(), "mode": setup["mode"],
+                     "previous_state": row["state"], "event_timestamp": now.isoformat(),
                      "symbol": setup["symbol"], "instrument": setup["symbol"], "changed": True, "reason": reason,
                      "price_available": False, "kind": "EQUITY"}
             conn.execute("INSERT OR IGNORE INTO lifecycle_events VALUES(?,?,?)", (event["event_id"], idea_id, _json(event)))
@@ -223,15 +228,13 @@ class TradeRepository:
         their lifecycle events so it survives Orchestrator restarts. Every tracked option setup counts (PAPER
         setups, so the limits behave as if the hypothetical trades were taken).
         Loss is in option premium points (exit premium - entry) and in rupees (x lot size)."""
-        from datetime import timedelta
-        ist = timezone(timedelta(hours=5, minutes=30))
         terminal_loss, terminal = {"STOP_HIT"}, {"TARGET_2_HIT", "STOP_HIT", "INVALIDATED", "EXPIRED"}
         closed, taken, last_trade_at, last_stop_at = [], 0, None, None
         with self.connect() as conn:
             setups = conn.execute("SELECT trade_id, payload FROM tracked_setups").fetchall()
             for row in setups:
                 setup = json.loads(row["payload"])
-                triggered = _parse_time(setup["triggered_at"]).astimezone(ist)
+                triggered = _parse_time(setup["triggered_at"]).astimezone(IST)
                 if triggered.date().isoformat() != trade_date:
                     continue
                 taken += 1
@@ -242,7 +245,7 @@ class TradeRepository:
                             if e.get("event_type") in terminal), None)
                 if end is None:
                     continue
-                ended = _parse_time(end["event_timestamp"]).astimezone(ist)
+                ended = _parse_time(end["event_timestamp"]).astimezone(IST)
                 pnl = end.get("pnl_points")
                 if pnl is None and end["event_type"] == "STOP_HIT":
                     pnl = setup["stop"] - setup["entry"]

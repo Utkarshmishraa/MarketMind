@@ -482,38 +482,38 @@ export function KiteHoldingsTable({rows = [], showRupees = false, checkedAt = nu
   const mappedRows = mapKiteHoldings(rows).valued;
   return (
     <div className={styles.kiteCards} data-testid="kite-holding-tiles">
-        <table aria-label="Kite holdings from Kite" data-testid="kite-holdings-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+        <table aria-label="Kite holdings from Kite" data-testid="kite-holdings-table">
           <thead><tr>
-            <th scope="col" style={{ textAlign: 'left', padding: 9 }}>INSTRUMENT</th>
-            <th scope="col" style={{ textAlign: 'right', padding: 9 }}>QTY</th>
-            {showRupees && <th scope="col" style={{ textAlign: 'right', padding: 9 }}>AVG COST</th>}
-            {showRupees && <th scope="col" style={{ textAlign: 'right', padding: 9 }}>LTP</th>}
-            <th scope="col" style={{ textAlign: 'right', padding: 9 }}>DAY CHG%</th>
-            {showRupees && <th scope="col" style={{ textAlign: 'right', padding: 9 }}>P&amp;L</th>}
+            <th scope="col">INSTRUMENT</th>
+            <th scope="col">QTY</th>
+            {showRupees && <th scope="col">AVG COST</th>}
+            {showRupees && <th scope="col">LTP</th>}
+            <th scope="col">DAY CHG%</th>
+            {showRupees && <th scope="col">P&amp;L</th>}
           </tr></thead>
           <tbody>{mappedRows.map((row, i) => <tr data-testid="kite-holding-tile" key={`${row.symbol || row.tradingsymbol || 'holding'}-${i}`}>
-            <td style={{ textAlign: 'left', padding: 9 }}>
+            <td>
               <ContractLink contract={{symbol: row.symbol || row.tradingsymbol, exchange: row.exchange || 'NSE', kind: 'EQUITY'}} data-testid="holding-quick-view">{row.symbol || row.tradingsymbol || 'Symbol not known'}</ContractLink>
               {showRupees && <small data-testid="kite-market-value" style={{ display: 'block', color: 'var(--muted)' }}>
                 Market value {holdingRupees(row.marketValue)}
               </small>}
             </td>
-            <td style={{ textAlign: 'right', padding: 9 }}>
+            <td data-label="QTY">
               {row.sharesText}
               {row.t1Visible && <small style={{ display: 'block', color: 'var(--muted)' }}>T1 {holdingNumber(row.t1Quantity)}</small>}
               {row.pledgedVisible && <small style={{ display: 'block', color: 'var(--muted)' }}>pledged {holdingNumber(row.pledgedQuantity)}</small>}
             </td>
-            {showRupees && <td style={{ textAlign: 'right', padding: 9 }}>{holdingRupees(row.avgPrice)}</td>}
-            {showRupees && <td style={{ textAlign: 'right', padding: 9 }}>{holdingRupees(row.ltp)}<QuoteAge
+            {showRupees && <td data-label="AVG COST">{holdingRupees(row.avgPrice)}</td>}
+            {showRupees && <td data-label="LTP">{holdingRupees(row.ltp)}<QuoteAge
               at={row.priceAt || row.price_at || row.priceAsOf || row.price_as_of} checkedAt={checkedAt}
               basis={row.priceBasis || row.price_basis} asOf={row.priceAsOf || row.price_as_of} /></td>}
-            <td data-dir={row.dayDirection} style={{ textAlign: 'right', padding: 9 }}>
+            <td data-label="DAY CHG%" data-dir={row.dayDirection}>
               {row.dayChangeText}
               {row.dayChange !== null && <span className={styles.pnlTrack} role="img" aria-label={row.dayChangeAccessible}>
                 <i data-dir={row.dayDirection} style={{width: `${row.dayChangeBar}%`}} />
               </span>}
             </td>
-            {showRupees && <td data-dir={row.pnlDirection} style={{ textAlign: 'right', padding: 9 }}>
+            {showRupees && <td data-label="P&L" data-dir={row.pnlDirection}>
               {row.pnl == null ? '—' : fmtRupees(row.pnl)}
             </td>}
           </tr>)}</tbody>
@@ -1348,7 +1348,7 @@ export default function PortfolioPage() {
   const kiteTall = noImport && fourCols;
   const tiles = holdingCards(kite, {showRupees, kiteAt, closed: !marketOpen});
   const crowded = kiteTall && tiles.length > 2;
-  const kiteCard = {id: 'kite', title: 'Kite holdings', asOf: kite ? kiteAt : undefined, staleAfterS: 300, w: crowded && tiles.length === 3 ? 3 : 2, h: kiteTall ? (crowded ? 3 : 4) : 2,   // wide (spec 3.3 R3: a table): its 6 columns never fit one column (t1095)
+  const kiteCard = {id: 'kite', title: 'Kite holdings', asOf: kite ? kiteAt : undefined, staleAfterS: 300, w: crowded && tiles.length === 3 ? 3 : 2,   // wide (spec 3.3 R3: a table): its 6 columns never fit one column (t1095)
     ...(kite ? {} : {state: kiteReason ? 'na' : undefined, reason: kiteReason || undefined}),
     chip: <span className="ui-chip" data-tone={broker.tone === 'good' ? 'ok' : broker.tone === 'warn' ? 'act' : 'info'}>{kite ? 'read-only' : 'not read'}</span>,
     body: <KiteHoldingsBody rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={portfolio.kiteHoldings.data?.syncedAt} tall={kiteTall ? (crowded ? 'short' : 'full') : undefined} />};
@@ -1357,8 +1357,8 @@ export default function PortfolioPage() {
       <div><dt>Cash in Kite</dt><dd>{showRupees && isFinite(Number(account?.live_cash)) ? fmtCur(account.live_cash) : showRupees ? cashReason || 'reading…' : HIDDEN}</dd></div>
       <div><dt>Day start</dt><dd>{showRupees && isFinite(Number(account?.opening_balance)) ? fmtCur(account.opening_balance) : '—'}</dd></div>
     </dl>};
-  const importedCard = {id: 'imported', title: 'Imported list', w: crowded ? 1 : 2, h: noImport ? 1 : 2, chip: rows.length ? <span className="ui-chip">{rows.length} stocks</span> : null, body: importedBody};
-  const insightsCard = {id: 'insights', title: 'Insights', w: crowded || (noImport && !fourCols) ? 1 : 2, h: noImport ? 1 : 2, body: insightsBody};   // wide beside the 2-wide Imported list: no blank cell at 4 columns (t595)
+  const importedCard = {id: 'imported', title: 'Imported list', w: crowded ? 1 : 2, chip: rows.length ? <span className="ui-chip">{rows.length} stocks</span> : null, body: importedBody};
+  const insightsCard = {id: 'insights', title: 'Insights', w: crowded || (noImport && !fourCols) ? 1 : 2, body: insightsBody};   // wide beside the 2-wide Imported list: no blank cell at 4 columns (t595)
   const summaryCard = {id: 'summary', title: 'Portfolio summary', body: summaryBody};
   const cards = !noImport ? [...tiles, kiteCard, cashCard, importedCard, insightsCard, summaryCard]
     : fourCols ? [...tiles, kiteCard, cashCard, summaryCard, importedCard, insightsCard]
@@ -1369,7 +1369,7 @@ export default function PortfolioPage() {
   // cards are then drawn once, at their settled places.
   const layoutKnown = gridCols !== null && Boolean(portfolio.kiteHoldings.data || portfolio.kiteHoldings.isError)
     && (manualStoreReady || portfolio.holdings.isError) && Boolean(riskDay.data || riskDay.error);
-  const shownCards = layoutKnown ? cards : [{id: 'loading', title: 'Holdings', nogrow: true,
+  const shownCards = layoutKnown ? cards : [{id: 'loading', title: 'Holdings',
     body: <p className="ui-state" role="status" data-testid="portfolio-cards-loading">Reading your Kite holdings and imported list…</p>}];
   return (
     <main className={styles.holdingsPage} data-testid="portfolio-page">

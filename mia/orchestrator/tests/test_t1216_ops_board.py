@@ -50,7 +50,7 @@ def make_board(store, metrics, http_get, clock=None, token="aiad_secret_token"):
     async def status_get():
         return STATUS
     return ops_board.OpsBoard(status_get=status_get, summary=summary_with(metrics), store=store,
-                              aiad_cfg=lambda: ("http://ai:8766", token), server_base="http://server:8000",
+                              aiad_cfg=lambda: ("http://ai:8766", token),
                               http_get=http_get, ttl=10.0, monotonic=lambda: clock[0], now=lambda: NOW)
 
 
@@ -126,7 +126,7 @@ async def test_error_rate_and_freshness_over_budget_also_flag(store, monkeypatch
 async def test_ai_down_is_unavailable_never_an_error_and_never_leaks_the_token(store):
     board = await make_board(store, {}, ai_down).get()
     assert board["ai"]["state"] == "UNAVAILABLE" and board["ai"]["message"] == ops_board.AI_OFF_MESSAGE
-    assert board["ai"]["helped"]["state"] == "UNAVAILABLE"
+    assert "helped" not in board["ai"]   # T-2142: the server's in-memory usage read is retired
     assert card(board, "ai")["health"] == "UNAVAILABLE"
     assert "aiad_secret_token" not in json.dumps(board)
 
@@ -191,21 +191,23 @@ async def test_an_expired_ai_read_is_served_while_one_background_read_refreshes(
 
 
 @pytest.mark.asyncio
-async def test_ai_up_fills_the_section_and_where_ai_helped(store):
+async def test_ai_up_fills_the_section_from_aiads_own_7_day_record(store):
+    """T-2142 (owner 29 Oct): 'What it does' came from the server's in-memory usage, empty after every server restart
+    (live 29 Oct: by_task [] while AIAD recorded 1,929 requests in 7 days). The board reads only AIAD's summary."""
     seen = []
     async def up(url, headers, timeout):
-        seen.append((url, headers))
-        if url.endswith("/v1/operations/summary"):
-            return 200, {"runtime": {"state": "READY", "loaded": ["qwen3:8b"], "gpus": []}, "queue": {"queued": 1},
-                         "latency": {"p50_seconds": 2.0, "p95_seconds": 8.0},
-                         "errors": {"requests": 10, "error_rate": 0.1}, "usefulness": {}, "knowledge": {},
-                         "requests": {}, "jobs": []}
-        return 200, {"usage": {"byTask": {"news_summary": {"calls": 3, "ok": 2, "failed": 1}}}}
+        seen.append(url)
+        return 200, {"runtime": {"state": "READY", "loaded": ["qwen3:8b"], "gpus": []}, "queue": {"queued": 1},
+                     "latency": {"p50_seconds": 2.0, "p95_seconds": 8.0},
+                     "errors": {"requests": 10, "error_rate": 0.1}, "usefulness": {}, "knowledge": {},
+                     "requests": {"window_days": 7, "by_task": [{"task": "market/answer_question", "count": 3,
+                                                                 "by_status": {"ok": 2, "error": 1}}]}, "jobs": []}
     board = await make_board(store, {}, up).get()
     assert board["ai"]["state"] == "OK" and board["ai"]["runtime"]["loaded"] == ["qwen3:8b"]
     assert card(board, "ai")["health"] == "OK" and card(board, "ai")["p95_ms"] == 8000.0
-    assert board["ai"]["helped"]["by_task"] == [{"task": "news_summary", "calls": 3, "ok": 2, "failed": 1}]
-    assert ("http://server:8000/ai/status", {}) in seen
+    assert board["ai"]["requests"]["by_task"][0]["task"] == "market/answer_question"
+    assert "helped" not in board["ai"] and seen == ["http://ai:8766/v1/operations/summary"]
+    assert "retrieval" in board["ai"]   # T-2143: the library use AIAD reports reaches the AI page
     assert "aiad_secret_token" not in json.dumps(board)
 
 
@@ -227,7 +229,7 @@ async def test_cache_and_single_flight(store):
     assert stale["refreshing"] is True and stale["computed_at"] == results[0]["computed_at"]
     await board.board._refresh
     assert board.computations == 2
-    assert len(calls) == 2                          # AI result cached for AI_CACHE_SECONDS (30 s): one read each
+    assert len(calls) == 1                          # AI result cached for AI_CACHE_SECONDS (30 s): one read
 
 
 @pytest.mark.asyncio
@@ -246,7 +248,7 @@ async def test_t1678_an_expired_board_never_waits_for_its_recompute(store):
             await gate.wait()
         return STATUS
     board = ops_board.OpsBoard(status_get=status_get, summary=summary_with({}), store=store,
-                               aiad_cfg=lambda: ("http://ai:8766", "t"), server_base="http://server:8000",
+                               aiad_cfg=lambda: ("http://ai:8766", "t"),
                                http_get=ai_down, ttl=10.0, monotonic=lambda: clock[0], now=lambda: NOW)
     first = await board.get()
     clock[0] = 11.0

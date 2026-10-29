@@ -35,7 +35,8 @@
     {"sources": ["/settings", "/session", "/batches", "/audit", "/ledger-maintenance"], "destination": "/system", "why": "their screens are tabs of System"},
     {"sources": ["/ai"], "destination": "/system?tab=ai", "why": "T-1403: the AI board is System > AI"},
     {"sources": ["/ai/news"], "destination": "/news", "why": "T-1403: News is /news again"},
-    {"sources": ["/chat"], "destination": "/news?tab=knowledge", "why": "T-1225: the AIAD web app is retired"}
+    {"sources": ["/chat"], "destination": "/news?tab=knowledge", "why": "T-1225: the AIAD web app is retired"},
+    {"sources": ["/holdings"], "destination": "/portfolio", "why": "live check 29 Oct: /holdings was a 404; Holdings is the /portfolio page (Trades > Holdings, lib/page-names.js)"}
   ],
   "removed": [
     {"path": "/api/zerodha/prices/stream", "why": "T-1209: one live-price stream path; the browser opens /mia-backend/server/zerodha/prices/stream (the server answers no-transform, so the rewrite passes each message as sent)"},

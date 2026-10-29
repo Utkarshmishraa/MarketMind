@@ -17,7 +17,8 @@ import yaml
 
 import market_schedule as ms
 from data_quality import validate
-from orchestrator import capital_snapshot, daily_budget, risk_budget as rb
+from orchestrator import capital_snapshot, risk_budget as rb
+from market_contracts import daily_budget
 
 MIA = Path(__file__).resolve().parents[2]
 CONFIG = MIA / "config"

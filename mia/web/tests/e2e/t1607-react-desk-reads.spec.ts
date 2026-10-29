@@ -17,7 +17,8 @@ test.use({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
 // T-1645 (the old Desk's strip pill, T-978, tests/e2e/t978-backtest-freshness-ui.cjs): when last night's backtest run did
 // not finish, the Desk says the results are not current, with the date and the reason; nothing while they are current.
 // Fails on the old React Desk: it had no such line, so old backtest evidence looked current.
-for (const [state, text] of [['STALE', '⚠ Backtest results from 15 Oct · not current'], ['UNAVAILABLE', '⚠ Backtest results unavailable']] as const) {
+// T-2079: the Backtest page's words (lib/ui-core/backtest-status.js), with the reason in the line itself
+for (const [state, text] of [['STALE', '⚠ Backtest results are from 15 Oct: the after-close run did not finish'], ['UNAVAILABLE', /^⚠ Backtest results not available: no gate cache/]] as const) {
   test(`backtest results ${state}: one warning line "${text}" with the reason as its title`, async ({page}) => {
     await fetch(`${fx.base}/__fixture/backtest?state=${state}`);
     try {

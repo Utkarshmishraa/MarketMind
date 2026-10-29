@@ -70,8 +70,8 @@ export interface OpsBoardAi {
   errors?: Record<string, unknown> | null;
   usefulness?: Record<string, unknown> | null;
   knowledge?: Record<string, unknown> | null;
+  retrieval?: Record<string, unknown> | null;   // T-2143: Desk answers that used the knowledge library (AIAD retrieval_view)
   jobs?: unknown;
-  helped: {state: BoardHealth; reason?: string; by_task: Array<{task: string; calls: number; ok: number; failed: number}>; window?: string; source?: string};
 }
 
 export interface OpsBoard {

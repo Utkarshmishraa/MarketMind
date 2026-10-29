@@ -25,6 +25,7 @@ from functools import lru_cache
 import market_schedule
 
 from .types import Bar, Tick
+from .telemetry import emitter
 
 log = logging.getLogger("signal_engine.bars")
 
@@ -92,9 +93,7 @@ def grid_note(day: date) -> Optional[dict]:
             "unverified": "Kite candle anchoring of this session (09:15 grid or the session open) is not documented"}
 
 
-def _emit(event: str, **fields) -> None:
-    # market_observability.CentralHandler turns these attributes into a telemetry event.
-    log.info(event, extra={"log_event": event, "log_fields": fields})
+_emit = emitter(log)
 
 
 def to_ist(dt: datetime) -> datetime:

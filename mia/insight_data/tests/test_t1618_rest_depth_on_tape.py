@@ -4,7 +4,7 @@ book; a WebSocket tick (tick_quote's made-up one-level book) never does. SIMULAT
 import asyncio
 import json
 
-from insight_data.chain import FEED_REST, FEED_WS
+from insight_data.domain.chain_view import FEED_REST, FEED_WS
 from quote_tape import QuoteTape
 
 try:

@@ -52,13 +52,13 @@ for (const width of [1280, 1673]) {
     const drawerBounds = await chainDialog.evaluate((drawer) => {
       const shell = drawer.closest('[data-shell="app"]')!;
       const content = shell.querySelector('.app-content')!.getBoundingClientRect();
-      const rail = shell.querySelector('[data-testid="shell-rail"]')!.getBoundingClientRect();
       const bounds = drawer.getBoundingClientRect();
-      return {top: bounds.top, bottom: bounds.bottom, right: bounds.right, contentTop: content.top, contentBottom: content.bottom, railLeft: rail.left};
+      // T-2116: the alerts rail is closed (the page has the full width); the drawer stays inside the content area
+      return {top: bounds.top, bottom: bounds.bottom, right: bounds.right, contentTop: content.top, contentBottom: content.bottom, railLeft: content.right};
     });
     expect(drawerBounds.top, 'drawer starts below the header').toBeCloseTo(drawerBounds.contentTop, 0);
     expect(drawerBounds.bottom, 'drawer reaches the bottom of the content area').toBeCloseTo(drawerBounds.contentBottom, 0);
-    expect(drawerBounds.right, 'drawer stays left of the Market panel and Alert box').toBeLessThanOrEqual(drawerBounds.railLeft + 1);
+    expect(drawerBounds.right, 'drawer stays inside the content area').toBeLessThanOrEqual(drawerBounds.railLeft + 1);
     const closeChart = chainDialog.locator('[data-drawer-close]');   // T-1666: the app's one drawer head
     await expect(closeChart).toBeFocused();
     await expect(closeChart).toHaveCSS('outline-style', 'solid');

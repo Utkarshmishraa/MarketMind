@@ -2,29 +2,42 @@
 // module (no DOM, no fetch, no imports; the Desk loads it as /ui-core/breakpoint.js, wired in B3). `layout` is LAYOUT
 // from mia/web/lib/ui-layout.js.
 
-export function breakpointFor(width, layout) {
+// T-2115 live check #25 (a phone held sideways, 800 x 384, kept the desktop layout: 296 px of content beside the rail):
+// a landscape screen no taller than bp.phone.landscapeMaxHeight and no wider than landscapeMaxWidth is a phone too (the
+// same rule as the CSS phone query); a short desktop window (1366 x 420) keeps the desktop layout.
+export function breakpointFor(width, layout, height) {
   const bp = layout.bp;
   if (bp.phone && width <= bp.phone.maxWidth) return 'phone';
+  if (bp.phone && bp.phone.landscapeMaxHeight && typeof height === 'number' && height <= bp.phone.landscapeMaxHeight && width > height
+    && width <= bp.phone.landscapeMaxWidth) return 'phone';
   const widths = Object.keys(bp).filter(k => /^\d+$/.test(k)).map(Number).sort((a, b) => a - b);
   let key = widths[0];
   for (const w of widths) if (width >= w) key = w;
   return String(key);
 }
 
+// T-2163: the one phone media query (portrait up to bp.phone.maxWidth, or a short landscape screen), built from the layout
+// so JS matchMedia and the CSS phone blocks use the same rule as breakpointFor (the CSS copies are checked against this
+// string by tests/t2163-phone-query.test.js; app/ui-tokens.css is generated with it by scripts/ui_tokens.py).
+export function phoneMediaQuery(layout) {
+  const p = layout.bp.phone;
+  return `(max-width: ${p.maxWidth}px), (max-width: ${p.landscapeMaxWidth}px) and (max-height: ${p.landscapeMaxHeight}px) and (orientation: landscape)`;
+}
+
 // KPIs shown at this width (a page defines up to kpiMax in priority order; the phone shows all in a sideways row)
-export function kpiCount(width, layout) {
-  const key = breakpointFor(width, layout);
+export function kpiCount(width, layout, height) {
+  const key = breakpointFor(width, layout, height);
   return key === 'phone' ? layout.kpiMax : layout.bp[key].kpis;
 }
 
-export function gridCols(width, hasList, layout) {
-  const key = breakpointFor(width, layout);
+export function gridCols(width, hasList, layout, height) {
+  const key = breakpointFor(width, layout, height);
   return key === 'phone' ? layout.bp.phone.cols : layout.bp[key].cols[hasList ? 'list' : 'full'];
 }
 
 // T-1643 (851 px: Dashboard titles cut beside "more", Trades cards 70 px wide with one word per line): the breakpoint's
 // columns also fit the grid's own width, so a card is never narrower than minCardW (the grid's --card-min-w, ui.css).
-// The smallest breakpoint's counts apply from 780 px up and would otherwise squeeze 3 or 2 cards into a narrow screen.
+// The smallest breakpoint's counts apply from 600 px up (T-2178: window size classes) and would otherwise squeeze 3 or 2 cards into a narrow screen.
 export function fitCols(cols, gridWidth, minCardW, gap) {
   if (!(cols > 0) || !(gridWidth > 0) || !(minCardW > 0)) return cols;
   return Math.max(1, Math.min(cols, Math.floor((gridWidth + gap) / (minCardW + gap))));

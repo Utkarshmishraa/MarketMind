@@ -193,7 +193,9 @@ SEGMENT = re.compile(r"""['"]([^'"]+)['"]""")
 # a path named in text the page shows, never opened by the job (file, literal) -> why
 NOT_READS = {("mia/web/components/DevelopmentBoard.jsx", "docs/BOARD.md"): "the board page's 'Source:' label",
              ("mia/web/tests/t1168-architecture-reference.test.jsx", "README.md"):
-                 "joined to docs/architecture/target-2026-10 (inside), not the repository README"}
+                 "joined to docs/architecture/target-2026-10 (inside), not the repository README",
+             ("tests/e2e/post-deploy-smoke-sh.test.cjs", "local-data/deploy-smoke"):
+                 "joined to the test's own temp repo, not this one (matched only once a deploy made the real folder)"}
 
 
 def _inside(path: Path) -> bool:

@@ -234,6 +234,13 @@ describe('T-397 must-fix 3 and 4: Kite expiry, mid-day loss, redirect URL from c
     expect(s.line).toContain('valid until 06:00 tomorrow (Kite Connect docs, read 8 Oct 2026)');
     expect(sessionValidUntil(ist('05:00'))).toBe('06:00 today');
   });
+  it("T-2142: the login time comes from the server's connectedSince, never 'not reported' while it is sent", () => {
+    const s = kiteState({ status: { ...STATUS_OK, connectedSince: '2026-10-08T02:17:47+00:00' }, phase: phase('SESSION'), machineRole: 'live', now: ist('10:00') });
+    expect(s.line).toContain('logged in 8 Oct 2026, 07:47');
+    expect(s.line).not.toContain('not reported');
+    expect(kiteState({ status: STATUS_OK, phase: phase('SESSION'), machineRole: 'live', now: ist('10:00') }).line)
+      .toContain('login time not recorded by the MarketMind server');
+  });
   it('a session that dies mid-day says "log in again now" and that the capital base stays as read', () => {
     const s = kiteState({ status: STATUS_EXPIRED, phase: phase('SESSION'), machineRole: 'live', now: ist('11:02'), frozenAt: '09:02' });
     expect(s.code).toBe('ENDED_IN_SESSION');

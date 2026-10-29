@@ -1,20 +1,21 @@
 import {test, expect, type Page} from './support/test';
 import {LAYOUT} from '../../lib/ui-layout.js';
-import {SHELL_NOW, indicesBody, mockShell} from './support/shell-fixtures';
+import {SHELL_NOW, indicesBody, mockShell, openAlerts} from './support/shell-fixtures';
 
 // T-1399 (T-1394 section 2; owner froze the layout 22 Oct ~20:50; owner 22 Oct 19:05 "keep the time in the header, and lose
 // nothing from the footer"): the one shell. SIMULATED backends (support/shell-fixtures), fixed clock, layout numbers from
 // mia/config/ui/layout.json. FUNCTIONAL: indices, session, Kite, data age and open risk in the Market panel with ages and
 // honest states; one /api/market/indices request per poll for the whole app; the Alert box lists, pins and acknowledges;
-// every old footer item has a home. UX: one header line that never overflows, the clock always in the header, the rail
-// always visible at 1366 and 1920, nothing shifts. Fails on the old shell: footer, status pills in the header, no panel.
+// every old footer item has a home. UX: one header line that never overflows, the clock always in the header, the
+// Market strip under it and (T-2116, owner 29 Oct) the alerts rail closed on load, opened by the header's alert icon at
+// the breakpoint width; nothing shifts. Fails on the old shell: footer, status pills in the header, no panel.
 const PAGES = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/system', '/portfolio', '/system?tab=ai', '/news?tab=knowledge', '/ui-fixture'];
 const SIZES = [[LAYOUT.viewports.laptop.w, LAYOUT.viewports.laptop.h, '1366'], [LAYOUT.viewports.desktop.w, LAYOUT.viewports.desktop.h, '1920']] as const;
 const shell = (page: Page) => page.locator('[data-shell="app"]');
 const panel = (page: Page) => page.getByTestId('market-panel');
 
 for (const [w, h, bp] of SIZES) {
-  test(`T-1399 every page at ${w}x${h}: one header line with the clock, the rail with the Market panel and the Alert box, no footer`, async ({page}) => {
+  test(`T-1399 every page at ${w}x${h}: one header line with the clock, the Market strip under it, the alerts rail on the icon, no footer`, async ({page}) => {
     test.setTimeout(180_000);
     await page.clock.setFixedTime(SHELL_NOW);
     await mockShell(page);
@@ -23,7 +24,9 @@ for (const [w, h, bp] of SIZES) {
       await page.goto(path);
       await expect(panel(page).locator('tr[data-index="NIFTY 50"] td').first(), `${path}: NIFTY price`).toHaveText('22,687.65', {timeout: 30_000});
       await expect(page.locator('[data-chip="clock"]'), `${path}: the clock is in the header`).toHaveText('12:03');
-      // T-1655: the box's rules arrive right after the first paint (its frame holds the place until then)
+      // T-2116: closed on load; T-1655: the box's rules arrive right after the first paint (its frame holds the place until then)
+      await expect(page.getByTestId('shell-rail'), `${path}: the rail is closed on load`).toBeHidden();
+      await openAlerts(page);
       await expect(page.getByTestId('alert-box'), `${path}: the Alert box is live`).toBeVisible();
       const f = await page.evaluate(() => {
         const hdr = document.querySelector('[data-testid="shell-header"]') as HTMLElement;
@@ -47,10 +50,11 @@ for (const [w, h, bp] of SIZES) {
       expect(f.clockIn && f.endIn, `${path}: clock, Refresh and ? are visible`).toBe(true);
       expect(f.tabsCut, `${path}: every page tab is visible in full`).toEqual([]);
       expect(Math.abs(f.railW - LAYOUT.bp[bp].box), `${path}: rail width`).toBeLessThanOrEqual(1);
-      expect(f.railH, `${path}: rail is full height`).toBeGreaterThanOrEqual(h - 1);
-      expect(f.mktH, `${path}: Market panel at least mkt-h`).toBeGreaterThanOrEqual(LAYOUT.mktH - 1);
+      expect(f.railH, `${path}: rail is full height under the header`).toBeGreaterThanOrEqual(h - LAYOUT.topH - 1);
+      expect(f.mktH, `${path}: Market strip is one thin row`).toBeLessThanOrEqual(LAYOUT.stripH + 1);
       expect(f.alertTop, `${path}: the Alert box is on screen`).toBeLessThan(h - 100);
       expect(f.footers, `${path}: no footer`).toBe(0);
+      await page.keyboard.press('Escape');
     }
   });
 }
@@ -110,8 +114,8 @@ test('T-1399 Market panel honest states: stale prices, prices not readable, mark
   await expect(panel(page).locator('[data-chip="kite"]')).toHaveText('Kite logged out');
   await expect(panel(page).locator('[data-chip="kite"]')).toHaveAttribute('data-tone', 'crit');
   await expect(panel(page).getByTestId('kite-warn').getByRole('link', {name: 'System › Kite'})).toHaveAttribute('href', '/system?view=settings');
-  // the panel keeps its height in every state, so the Alert box under it never moves
-  expect(Math.round((await panel(page).boundingBox())!.height)).toBe(LAYOUT.mktH);
+  // the strip keeps its height in every state, so the page under it never moves
+  expect(Math.round((await panel(page).boundingBox())!.height)).toBe(LAYOUT.stripH);
   const cut = await panel(page).locator('[data-testid="kite-warn"], [data-chip]').evaluateAll(els => els.filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent));
   expect(cut, 'nothing in the panel is cut off').toEqual([]);
 });
@@ -197,6 +201,7 @@ test('T-1399 Alert box: stop pinned on top, then newest first; new idea to decid
   await mockShell(page, {onRequest: r => { if (r.method() === 'POST') posts.push(new URL(r.url()).pathname); }});
   await page.setViewportSize({width: 1366, height: 768});
   await page.goto('/backtesting');
+  await openAlerts(page);
   const box = page.getByTestId('alert-box');
   await expect(box.locator('[data-alert]').first(), 'the poll starts within 1.5 s').toBeVisible({timeout: 20_000});
   const items = await box.getByTestId('alert-list').locator('[data-alert]').evaluateAll(els => els.map(e => [(e as HTMLElement).dataset.tier, e.querySelector('b')!.textContent]));
@@ -233,26 +238,24 @@ test('T-1399 no layout shift from the shell across load and three polls', async 
   expect(total, 'CLS on the one-layout page with the shell').toBeLessThanOrEqual(0.001);
 });
 
-test('T-1399 phone: the index ticker under the header and the Alert box as a bottom bar', async ({page}) => {
+test('T-1399 / T-2116 phone: the index ticker under the header; the alert icon opens the list full width (no bottom bar)', async ({page}) => {
   await page.clock.setFixedTime(SHELL_NOW);
   await mockShell(page);
   await page.setViewportSize({width: LAYOUT.viewports.phone.w, height: LAYOUT.viewports.phone.h});
   await page.goto('/backtesting');
   await expect(panel(page).locator('tr[data-index="NIFTY 50"] td').first()).toHaveText('22,687.65', {timeout: 30_000});
-  // T-1724: the alert code arrives once the page has settled (at the latest 1 s after the mount); its bar then
-  await expect(page.getByTestId('alert-bar')).toBeVisible();
   const f = await page.evaluate(() => {
+    const hdr = document.querySelector('[data-testid="shell-header"]')!.getBoundingClientRect();
     const mkt = document.querySelector('[data-testid="market-panel"]')!.getBoundingClientRect();
-    const bar = document.querySelector('[data-testid="alert-bar"]')!.getBoundingClientRect();
-    return {mktTop: mkt.top, mktH: mkt.height, barBottom: bar.bottom, barH: bar.height, docW: document.documentElement.scrollWidth};
+    return {hdrBottom: hdr.bottom, mktTop: mkt.top, mktH: mkt.height, docW: document.documentElement.scrollWidth};
   });
-  expect(f.mktTop).toBe(88);
+  expect(Math.abs(f.mktTop - f.hdrBottom)).toBeLessThanOrEqual(1);
   expect(f.mktH).toBeLessThanOrEqual(40);
-  expect(f.barH).toBeGreaterThanOrEqual(44);
-  expect(Math.abs(f.barBottom - LAYOUT.viewports.phone.h)).toBeLessThanOrEqual(1);
   expect(f.docW, 'no sideways page scroll').toBeLessThanOrEqual(LAYOUT.viewports.phone.w);
-  await page.getByTestId('alert-bar').click();
+  await expect(page.getByTestId('alert-bar'), 'the bottom bar is retired').toHaveCount(0);
+  await openAlerts(page);
   await expect(page.getByTestId('alert-list')).toBeVisible();
+  expect(Math.round((await page.getByTestId('shell-rail').boundingBox())!.width)).toBe(LAYOUT.viewports.phone.w);
 });
 
 

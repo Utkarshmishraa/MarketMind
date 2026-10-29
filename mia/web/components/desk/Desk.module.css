@@ -1,7 +1,7 @@
 /* T-1574: the React Desk's own styles on the app tokens (app/ui-tokens.css); the page zones, cards, chips, buttons and fact
    rows are the shared ui-core classes. Sizes come from tokens (--row-card, --f12 ...), never per-page literals. */
 .switchbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space); font-size: var(--f12); color: var(--muted); }
-.lists { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; overflow: auto; padding-right: 2px; }
+.lists { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; padding-right: 2px; }   /* T-2141: grows with the page; the one page scroller scrolls it */
 .lane { display: flex; flex-direction: column; gap: 4px; }
 .lanerows { display: flex; flex-direction: column; gap: 4px; }   /* T-1645: a section's row listbox, the same gap */
 /* T-2009: the list's two top-level sections, Options then Stocks (equity), stacked in one column; each holds the lanes */
@@ -30,6 +30,14 @@ button.lanehead { cursor: pointer; }
 .glyph[data-tone="ok"] { background: var(--ok); }
 .glyph[data-tone="act"] { background: var(--act); }
 .glyph[data-tone="crit"] { background: var(--crit); }
+.glyph[data-tone="none"] { background: var(--muted); }
+/* T-2085: a My trades card carries its tone on its left edge too (the legend over the list names the colours) */
+.row[data-tone="ok"] { border-left: 3px solid var(--ok); }
+.row[data-tone="act"] { border-left: 3px solid var(--act); }
+.row[data-tone="crit"] { border-left: 3px solid var(--crit); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; font-size: var(--f12); color: var(--muted); }
+.legendItem { display: inline-flex; align-items: center; gap: 4px; }
+.legend .glyph { margin-top: 0; }
 .rname { grid-area: name; font-size: var(--f14); font-weight: 600; overflow-wrap: anywhere; }
 .rmetric { grid-area: metric; font-variant-numeric: tabular-nums; }
 /* T-2009: the row metric's tone (desk-rows.js metricTone: R or P&L up = green, down = red, stale = muted) */
@@ -97,6 +105,7 @@ button.lanehead { cursor: pointer; }
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
 .events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .events li { display: grid; grid-template-columns: 3.2em 10px minmax(0, 1fr); gap: 6px; align-items: baseline; }
+.events li > * { grid-area: auto; }   /* live 29 Oct: the shared .glyph's grid-area g moved the dot to an implicit area and squeezed the text into the 10px column (one letter per line) */
 .tm { color: var(--muted); font-variant-numeric: tabular-nums; }
 .scorerow { display: grid; grid-template-columns: minmax(0, 1fr) 80px auto; gap: 6px; align-items: center; }
 .scorebar { height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; }
@@ -145,8 +154,9 @@ button.lanehead { cursor: pointer; }
 }
 .root > :global(.ui-page) { flex: 1 1 0; min-height: 0; }
 .root[data-boot="hold"] > :global(*:not([data-testid="desk-bootmask"])) { visibility: hidden; }
-/* T-1607: the Desk's state lines over the case (desk-view.js stateLines): one line each, the full sentence as the title */
-.stateline { margin: 0 0 4px; padding: 3px 8px; border: 1px solid var(--line); border-radius: var(--radius); font-size: var(--f12); color: var(--text);
+/* T-1607: the Desk's state lines over the case (desk-view.js stateLines): one line each, the full sentence as the title;
+   never shrunk by the Desk column (live 29 Oct: squeezed to 7 px, an empty yellow bar) */
+.stateline { flex: none; margin: 0 0 4px; padding: 3px 8px; border: 1px solid var(--line); border-radius: var(--radius); font-size: var(--f12); color: var(--text);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stateline[data-tone="bad"] { border-color: var(--crit); color: var(--crit); }
 .stateline[data-tone="warn"] { border-color: var(--act); color: var(--act); }

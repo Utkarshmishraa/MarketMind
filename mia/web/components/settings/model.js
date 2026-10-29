@@ -3,6 +3,7 @@
 // or the session schedule. A missing input is UNAVAILABLE with its reason, never a default figure.
 import {hm, hmText, istNow, phaseAt} from '../dashboard/schedule';
 import {plainText, statusWord} from '@/lib/plain-words';
+import {istStamp} from '@/lib/ist-format';
 
 // T-1801 sweep: shown as words; the raw status stays in data-* attributes and the server answers.
 export const UNAVAILABLE = statusWord('UNAVAILABLE');
@@ -120,8 +121,11 @@ export function kiteState({status, statusError = '', phase = null, machineRole =
       line: 'No API key saved on this machine yet: start with step 1.', banner: null};
   }
   if (status.connected) {
+    // T-2142 (owner 29 Oct: the Kite tab held old data): the server reports the login time (connectedSince, T-839) and
+    // this line still said "login time not reported"; the System health card already showed it.
+    const since = istStamp(status.connectedSince);
     return {...base, code: 'CONNECTED', tag: 'CONNECTED', tone: 'ok', attention: false, login: 'Log in again', primary: false,
-      line: `Connected (checked ${noticed} by a live call) · valid until ${sessionValidUntil(now)} (${docs}) · login time not reported by the MarketMind server`,
+      line: `Connected (checked ${noticed} by a live call) · valid until ${sessionValidUntil(now)} (${docs}) · ${since ? `logged in ${since}` : 'login time not recorded by the MarketMind server'}`,
       banner: null};
   }
   if (status.tokenUnverified) {

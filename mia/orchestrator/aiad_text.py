@@ -96,4 +96,7 @@ async def answer(question: str, evidence: dict[str, Any], purpose: str = "dashbo
     return {"answer": (result.get("result") or {}).get("text") or "", "model": _model(result),
             "provider": provider(result),
             "checks": (result.get("validation") or {}).get("checks") or [], "warnings": result.get("warnings") or [],
-            "seconds": (result.get("usage") or {}).get("seconds"), "disclaimer": result.get("disclaimer")}
+            "seconds": (result.get("usage") or {}).get("seconds"), "disclaimer": result.get("disclaimer"),
+            # T-2143: the knowledge-library documents AIAD sent with the question (title, date, source) and why not
+            "sources": [s for s in result.get("sources") or [] if isinstance(s, dict)][:5],
+            "retrieval": result.get("retrieval") if isinstance(result.get("retrieval"), dict) else None}

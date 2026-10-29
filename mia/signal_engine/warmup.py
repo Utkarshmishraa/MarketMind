@@ -17,12 +17,12 @@ from market_contracts.kite_session import response_session_expired
 
 from .bars import IST, SEGMENT, in_session, to_ist
 from .types import Bar
+from .telemetry import emitter
 
 log = logging.getLogger("signal_engine.warmup")
 
 
-def _emit(event: str, **fields) -> None:
-    log.info(event, extra={"log_event": event, "log_fields": fields})
+_emit = emitter(log)
 
 
 class HistoricalFetchError(RuntimeError):

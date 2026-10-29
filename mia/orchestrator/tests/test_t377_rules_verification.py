@@ -15,6 +15,7 @@ import index_constituents as ic
 import market_rates
 from market_events import cli, sources as src
 from orchestrator import option_guide
+from market_contracts import option_facts
 from orchestrator.instruments import InstrumentRegistry
 from replay_lab.backtest import engine, load_config
 from signal_engine import validation
@@ -136,7 +137,7 @@ def test_risk_free_rate_is_one_dated_sourced_value_used_everywhere():
     assert selection["features"]["risk_free_rate"] == 0.0552
     assert guide["model"]["risk_free_rate"] == 0.0552
     assert backtest["engine"]["modelled"]["risk_free_rate"] == 0.0552
-    assert option_guide.DEFAULTS["model"]["risk_free_rate"] == 0.0552
+    assert option_facts.DEFAULTS["model"]["risk_free_rate"] == 0.0552
 
 
 # ---------------------------------------------------------------- RV-006 holiday-aware expiries

@@ -3,17 +3,13 @@
 // mia/orchestrator/alerts/ops_facts.py) and the compact alerts view lists it with its `service` block (what failed,
 // restarted or not, whether the owner's Restart button is offered). The Desk's alert rules (alerts-fx.js classify) are
 // about trades and skip it, so this file turns those rows into candidate events and plans them with alerts-fx's OWN
-// plan (acknowledgement, quiet window, flood, mute, freshness, new-firing rules), adding only this one effect
-// definition: CRITICAL, the siren, a banner, kept until Seen. Nothing here restarts anything: the button opens System's
+// plan (acknowledgement, quiet window, flood, mute, freshness, new-firing rules) and its SERVICE_DOWN effect
+// (T-2132: CRITICAL, the siren, a banner, kept until Seen; was a second definition here). Nothing here restarts anything: the button opens System's
 // restart help (T-1519), which only ASKS the host watchdog.
 import fx from './fx';
 import {marketPhase} from '@/lib/poll-cadence';
 
-export const SERVICE_EVENT = 'SERVICE_DOWN';
-const SERVICE_EFFECT = Object.freeze({severity: 'critical', sound: 'siren', banner: true, hold: true, stopRelated: true,
-  label: 'A service is down'});
-/** alerts-fx's config plus the service effect (one definition, never a copy of a rule). */
-export const PLAN_CFG = Object.freeze({...fx.CONFIG, events: Object.freeze({...fx.CONFIG.events, [SERVICE_EVENT]: SERVICE_EFFECT})});
+export const SERVICE_EVENT = 'SERVICE_DOWN';   // T-2132: its effect lives in alerts-fx.js events (one rule, alerts.yaml tiers.system)
 
 const str = (v) => (v === null || v === undefined ? '' : String(v));
 
@@ -36,7 +32,7 @@ export function planServiceEffects(monitor, now, ctx) {
   const events = serviceEvents(monitor, now);
   if (!events.length) return [];
   const block = new Map(events.map((e) => [e.id, e.service]));
-  return fx.plan(events, ctx, PLAN_CFG).map((e) => ({...e, service: block.get(e.id)}));
+  return fx.plan(events, ctx).map((e) => ({...e, service: block.get(e.id)}));
 }
 
 /**

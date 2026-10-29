@@ -12,16 +12,13 @@ import styles from './Desk.module.css';
 const CASE = '[data-testid="desk-case"]';
 const rowEl = key => document.querySelector(`[data-testid="react-desk"] [data-testid="desk-row"][data-key="${CSS.escape(String(key))}"]`);
 
-/** Bring step card `id` into view and flash it (behind "More (n)": the More drawer opens on it). True when the case has it. */
+/** Bring step card `id` into view and flash it (T-2115: every card is drawn in the grid). True when the case has it. */
 function flashCard(id, ids) {
   if (!ids.includes(id)) return false;
-  document.querySelectorAll('[data-testid="react-desk"] [data-flash="true"], .ui-drawer [data-flash="true"]').forEach(n => n.removeAttribute('data-flash'));
+  document.querySelectorAll('[data-testid="react-desk"] [data-flash="true"]').forEach(n => n.removeAttribute('data-flash'));
   const card = document.querySelector(`[data-testid="react-desk"] article.ui-card[data-card="${id}"]`);
-  if (card) { card.scrollIntoView({block: 'nearest'}); card.setAttribute('data-flash', 'true'); return true; }
-  const more = document.querySelector('[data-testid="react-desk"] .ui-card-more');
-  if (!more) return false;
-  more.click();
-  requestAnimationFrame(() => { const s = document.querySelector(`.ui-drawer [data-more-item="${id}"]`); if (s) { s.scrollIntoView({block: 'nearest'}); s.setAttribute('data-flash', 'true'); } });
+  if (!card) return false;
+  card.scrollIntoView({block: 'nearest'}); card.setAttribute('data-flash', 'true');
   return true;
 }
 function clearFlash() {
@@ -30,7 +27,7 @@ function clearFlash() {
   return on.length > 0;
 }
 
-/** ctx: {desk, row, selected, cardIds, isAcked, actions, readOnly, select(key), unfold(laneId), folds, openHelp()}. */
+/** ctx: {desk, row, selected, cardIds, isAcked, actions, readOnly, select(key), unfold(laneId), openHelp()}. */
 export function useDeskKeys(ctx) {
   const drawer = useDrawer();
   const ref = useRef(ctx);
@@ -47,7 +44,7 @@ export function useDeskKeys(ctx) {
       if (act && act.id === 'lane') {
         gPending = false;
         const lane = V.laneOfKey(c.desk, act.n);
-        if (lane && c.folds[lane.id]) c.unfold(lane.id);
+        if (lane) c.unfold(lane.id);   // T-2114: opens the lane wherever the viewer folded it
         const first = lane?.rows[0];
         if (first) { c.select(first.key); requestAnimationFrame(() => rowEl(first.key)?.scrollIntoView({block: 'nearest'})); }
         ev.preventDefault(); return;

@@ -902,6 +902,28 @@ def quiet_since(now: datetime, schedule: Schedule | None = None) -> datetime | N
     return None
 
 
+def session_of(at: datetime, schedule: Schedule | None = None) -> date | None:
+    """T-2158: the trading session an instant belongs to: the last session that had begun on or before ``at`` (its
+    earliest pre-open over every segment, so segment-generic). A fill at 10:54 IST belongs to that day's session; an
+    instant at 00:20 or 06:30 IST, a weekend or a holiday belongs to the previous session, never to the calendar date.
+    None when ``at``'s day or a day walked back is not verified (UNKNOWN, SPECIAL_PENDING): the caller fails closed."""
+    sched = schedule or load()
+    ist = at.astimezone(IST) if at.tzinfo else at.replace(tzinfo=IST)
+    day, t = ist.date(), ist.time().replace(tzinfo=None)
+    for back in range(_SESSION_SEARCH_DAYS + 1):
+        state = sched.day_state(day)
+        if state == OPEN:
+            era = sched.era_for(day)
+            if era is None:
+                return None
+            if back > 0 or t >= session_span(era.segments)[0]:
+                return day
+        elif state not in (WEEKEND, HOLIDAY):
+            return None
+        day -= timedelta(days=1)
+    return None
+
+
 def bars_final_at(now: datetime, schedule: Schedule | None = None, *, day_bars: bool = False) -> datetime | None:
     """When candles read off-market became final: the close that began the quiet spell (``quiet_since``) plus
     ``BAR_SETTLE_SECONDS``; for day candles the end of that day's last trading phase (``Schedule.day_bar_end``: the CM

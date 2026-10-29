@@ -7,7 +7,8 @@ from fastapi.testclient import TestClient
 
 import insight_data.api as insight_api
 from insight_data.chain import InsightData
-from insight_data.kite import KiteError, credentials
+from insight_data.kite import KiteError
+from market_contracts.kite_session import read_session_credentials
 from insight_data.snapshots import SnapshotStore
 
 
@@ -32,7 +33,7 @@ class ScriptedKite:
 
 
 def _client(tmp_path, kite, monkeypatch, token="token-a"):
-    monkeypatch.setattr(insight_api, "credentials", lambda: ("key", token() if callable(token) else token))
+    monkeypatch.setattr(insight_api, "read_session_credentials", lambda: ("key", token() if callable(token) else token))
     app = insight_api.create_app(data=InsightData(kite, ttl=0), store=SnapshotStore(tmp_path / "s.db"), record=False)
     return TestClient(app)
 
@@ -87,4 +88,4 @@ def test_kite_credentials_read_the_dedicated_session_file(tmp_path, monkeypatch)
     monkeypatch.delenv("ZERODHA_API_KEY", raising=False)
     monkeypatch.delenv("ZERODHA_ACCESS_TOKEN", raising=False)
 
-    assert credentials() == ("fake-key", "fake-token")
+    assert read_session_credentials() == ("fake-key", "fake-token")

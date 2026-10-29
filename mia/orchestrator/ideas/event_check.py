@@ -34,6 +34,7 @@ import yaml
 from config_cache import load_yaml
 
 import market_schedule
+from orchestrator.clock import IST
 
 log = logging.getLogger(__name__)
 
@@ -49,17 +50,12 @@ from market_contracts.kite_names import INDEX_ALIASES as INDEX_UNDERLYINGS  # no
 CHECKLIST_LABEL = "Results / RBI policy / Budget in the window"
 
 
-def _ist():
-    from zoneinfo import ZoneInfo
-    return ZoneInfo("Asia/Kolkata")
-
-
 def _aware(value: Any) -> datetime | None:
     try:
         parsed = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
     except (TypeError, ValueError):
         return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=_ist())
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=IST)
 
 
 def _is_trading_day(day: date, holidays: set[str]) -> bool:
@@ -77,20 +73,20 @@ def add_trading_days(start: date, n: int, holidays: set[str]) -> date:
 
 def fresh_since(now: datetime, holidays: set[str], schedule=None) -> datetime:
     """The close of the trading session before today (IST): a download at or after it is fresh."""
-    day = now.astimezone(_ist()).date() - timedelta(days=1)
+    day = now.astimezone(IST).date() - timedelta(days=1)
     while not _is_trading_day(day, holidays):
         day -= timedelta(days=1)
     # T-492: the cash-market close of that day from config/session_schedule.yaml (CM_NONCAS continuous close: 15:30
     # in both eras, NSE/CMTR/74466); 23:59 when no era covers the day (never fresher than the real close).
     close = (schedule or market_schedule.load()).close_time(day, "CM_NONCAS") or time(23, 59)
-    return datetime.combine(day, close, _ist())
+    return datetime.combine(day, close, IST)
 
 
 def window_for(*, now: datetime, horizon: str | None, kind: str | None, expiry: date | None,
                horizon_sessions: dict[str, int], holidays: set[str]) -> tuple[date, date, str]:
     """(from, to, basis). Options: up to the contract's expiry (an event before expiry moves its premium).
     FLASH / SHORT_TERM: today plus the horizon's `max_sessions` (config/ideas.yaml). Anything else: today only."""
-    today = now.astimezone(_ist()).date()
+    today = now.astimezone(IST).date()
     if str(kind or "").upper() == "OPTION" and expiry is not None and expiry >= today:
         return today, expiry, "today to the contract expiry"
     sessions = horizon_sessions.get(str(horizon or "").upper())
@@ -135,7 +131,7 @@ def _source_usable(name: str, payload: dict | None, *, since: datetime) -> str |
         error = payload.get("error")
         return f"{name} never downloaded successfully" + (f" (last error: {error})" if error else "")
     if success < since:
-        stamp = success.astimezone(_ist()).strftime("%d %b %H:%M IST")
+        stamp = success.astimezone(IST).strftime("%d %b %H:%M IST")
         return f"{name} is stale (last good download {stamp}, needs one after {since.strftime('%d %b %H:%M IST')})"
     return None
 
@@ -278,12 +274,12 @@ def shared_inputs(*, events_dir: Path | None = None, calendar_path: Path | None 
     (the caller then lets each card read and report it, as before)."""
     from market_events import store as me_store
     from market_events.sources import load_universe
-    from orchestrator import option_guide
+    from market_contracts import option_facts
     config = me_store.load_config()
     directory = Path(events_dir) if events_dir else me_store.data_dir(config)
     sources = {name: _read_json(directory / f"{name}.json") for name in (*RESULTS_SOURCES, RBI_SOURCE)}
     catalogue = catalogue_path or me_store.resolve(config.get("kite_catalogue_file") or "")
-    holiday_set = option_guide.holidays() if holidays is None else holidays
+    holiday_set = option_facts.holidays() if holidays is None else holidays
     if horizon_sessions is None:
         # T-1597: the one source of the live time limit (ideas.yaml equity.flash / equity.short_term max_sessions); the
         # old top-level params.get("flash") read found nothing, so every Flash / Short Term window shrank to today only
@@ -292,7 +288,7 @@ def shared_inputs(*, events_dir: Path | None = None, calendar_path: Path | None 
         params = load_params()
         horizon_sessions = {h: time_limit_sessions(h, params) for h in ("FLASH", "SHORT_TERM")}
     return {"sources": sources, "holidays": holiday_set, "horizon_sessions": horizon_sessions,
-            "calendar": read_calendar(calendar_path or option_guide.CONFIG_DIR / "event_calendar.yaml"),
+            "calendar": read_calendar(calendar_path or option_facts.CONFIG_DIR / "event_calendar.yaml"),
             "universe": load_universe(catalogue), "schedule": schedule}
 
 

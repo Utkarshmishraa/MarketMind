@@ -60,10 +60,11 @@ def live_budget(now=None) -> dict | None:
     if not path.is_file():
         return None
     try:
+        from market_contracts import risk_config
         from orchestrator import capital_snapshot, risk_budget
         from orchestrator.storage import Repository
         capital_snapshot.bind(Repository(path))
-        cfg = risk_budget.load_config()
+        cfg = risk_config.load_config()
         cap = capital_snapshot.capital(cfg, None, "Kite margins not read yet", now or datetime.now(timezone.utc))
         return risk_budget.build_budget(cfg, cap, "Kite margins not read yet")
     except Exception:  # noqa: BLE001 - the Morning Check must never fail on this block

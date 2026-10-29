@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from orchestrator import stop_check as sc
+from market_contracts import stop_check as sc
 
 IST = timezone(timedelta(hours=5, minutes=30))
 CFG = {"stop_check": {"atr_multiple": 1.0, "daily_atr_multiple": 1.0,

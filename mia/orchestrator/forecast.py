@@ -5,12 +5,11 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
-from zoneinfo import ZoneInfo
 
 from orchestrator.contracts import SetupState
 
 _log = logging.getLogger(__name__)
-_IST = ZoneInfo("Asia/Kolkata")
+from orchestrator.clock import IST
 # T-487 (01 D7, P1-14): the restart marker named by the architecture review.
 FORECAST_RESET_BY_RESTART = "FORECAST_RESET_BY_RESTART"
 
@@ -230,10 +229,10 @@ class ForecastEngine:
         if not live:
             return None
         try:
-            previous_day = _parse_ts(stored["updated_at"]).astimezone(_IST).date()
+            previous_day = _parse_ts(stored["updated_at"]).astimezone(IST).date()
         except (KeyError, TypeError, ValueError):
             previous_day = None   # unreadable time: cannot prove it is an old session, so it is reset below
-        if previous_day is not None and previous_day != now.astimezone(_IST).date():
+        if previous_day is not None and previous_day != now.astimezone(IST).date():
             return None   # an earlier session's setup ended with that session
 
         try:

@@ -10,9 +10,6 @@ export const PORTFOLIO_ROOT = 'main[data-testid="portfolio-page"]';
 // Kite tiles or the replacement scrollable holdings table, and the folded no-import card are semantic surfaces.
 export const PORTFOLIO_SURFACES = '[data-testid="kite-holding-tile"], [data-testid="kite-holding-tiles"], [data-testid="portfolio-empty-import"]';
 
-export const TRADES_ROOT = '[data-testid="pt-page"]';
-// The trade surfaces and compact KPI / ladder cards count as occupied, as the Portfolio check counts its tiles.
-export const TRADES_SURFACES = '#pt-band, .ui-kpi, [data-testid="trade-row"], [data-testid="trade-head"], [data-testid="price-ladder"], [aria-label="Key figures"]';
 
 export const INSIGHT_ROOT = '[data-testid="market-insight-screen"]';
 

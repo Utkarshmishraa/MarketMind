@@ -18,7 +18,8 @@ from orchestrator.decision_scheduler import CycleRunner, DecisionScheduler
 from orchestrator.providers import ProviderManager
 from orchestrator.session import MarketSessionEngine
 from orchestrator.storage import Repository
-from orchestrator.supervisor import Supervisor, SupervisorConfig
+from market_observability.supervisor import Supervisor, SupervisorConfig
+from orchestrator import clock as clk
 from orchestrator.tests.test_runtime import make_settings
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -134,7 +135,7 @@ def test_injected_sqlite_error_restarts_the_loop_and_stores_a_traceback(build_ap
 
 def test_nap_beats_while_it_waits():
     async def run():
-        sv = Supervisor(config=SupervisorConfig())
+        sv = Supervisor(config=SupervisorConfig(), clock=clk)
         beats = []
         sv.beat = lambda name: beats.append(name)
 

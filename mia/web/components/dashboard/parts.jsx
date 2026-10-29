@@ -25,8 +25,11 @@ export function GlossaryBody() {
 
 // ── an index's day: the line through the day (T-1536: its end dot and last five-minute close), the range bar with
 // its key, low / high / previous close; never the live price (the Market panel has it) ──────────────────────────────
-export function RangeBar({low, high, last, previous, open}) {
+export function RangeBar({low, high, last, previous, open, reading = false}) {
   const ok = [low, high, last].every(isNum) && Number(high) > Number(low);
+  // T-584 / T-2115: while the feed is read, the empty bar keeps its key line, so the card is already its final height
+  if (reading) return <><span className={styles.range} aria-label="Day range: reading" data-viz />
+    <small className={styles.rangeKey} aria-hidden="true"><span>low</span><span className={styles.rangeKeyMarks}>now</span><span>high</span></small></>;
   if (!ok) return <span className={styles.range} aria-label="Day range unavailable" data-testid="index-range" data-viz />;
   const pos = v => `${Math.min(100, Math.max(0, ((Number(v) - Number(low)) / (Number(high) - Number(low))) * 100))}%`;
   const inside = v => isNum(v) && Number(v) >= Number(low) && Number(v) <= Number(high);
@@ -48,7 +51,10 @@ export function RangeBar({low, high, last, previous, open}) {
   </>);
 }
 
-export function IndexToday({row, phase, spark, can, selected, onSelect}) {
+// T-584 / T-2115: `reading` draws the same lines (spark, range, levels, open line) with dashes and the reading state, so
+// the card is already its final height while the index feed is read (cards are as tall as their content: no layout shift)
+export function IndexToday({row, phase, spark, can, selected, onSelect, reading = false}) {
+  if (reading) row = {symbol: '', provider: null};
   if (!row) return <p className="ui-state">Not in the index feed.</p>;
   const fo = fromOpen(row, phase);
   const name = indexName(row);
@@ -61,13 +67,19 @@ export function IndexToday({row, phase, spark, can, selected, onSelect}) {
         Close {price(row.last)} · <span data-dir={dir(row.change)}>{signedPts(row.change)} ({signedPct(row.percent_change)})</span>
         {' '}<span className={styles.dim} data-testid="index-change-basis">vs previous close</span></p> : null}
       <IndexDayLine symbol={row.symbol} closes={spark} previous={row.previous_close} className={styles.spark} />
-      <RangeBar low={row.low} high={row.high} last={row.last} previous={row.previous_close} open={row.open} />
-      <p className={`${styles.line} ${styles.num}`} data-testid="index-levels">
+      <RangeBar low={row.low} high={row.high} last={row.last} previous={row.previous_close} open={row.open} reading={reading} />
+      <p className={`${styles.line} ${styles.num} ${styles.twoLines}`} data-testid="index-levels">
         Low {rangeAvailable ? price(row.low) : '—'} · High {rangeAvailable ? price(row.high) : '—'} · previous close {price(row.previous_close)}</p>
-      <p className={`${styles.line} ${styles.num}`}>
-        {fo ? <span data-dir={dir(fo.pts)} title="Now against today's open">from the open {signedPts(fo.pts)} ({signedPct(fo.pct)})</span> : <span className={styles.dim}>from the open: after trading opens</span>}
+      <p className={`${styles.line} ${styles.num} ${styles.openLine}`}>
+        {/* T-2115: the levels and the move keep two lines of room and the button its own line, the same in the reading
+            skeleton, so the card is its final height before the numbers land (CLS 0 at every card width) */}
+        {reading ? <span className={`${styles.dim} ${styles.openText}`} role="status" aria-label="Loading indices">Reading the index feed…</span>
+          : fo ? <span className={styles.openText} data-dir={dir(fo.pts)} title="Now against today's open">from the open {signedPts(fo.pts)} ({signedPct(fo.pct)})</span>
+            : <span className={`${styles.dim} ${styles.openText}`}>from the open: after trading opens</span>}
         {can ? <button type="button" className="ui-btn" aria-pressed={selected} onClick={() => onSelect(row.provider)} title={`Load the ${name} companies in the heatmap`}>
           {selected ? 'in the heatmap' : 'show its companies'}</button> : null}
+        {/* the reading skeleton keeps the button's room (unseen, not a control), so the line wraps as it will */}
+        {reading ? <span className={`ui-btn ${styles.reserve}`} aria-hidden="true">show its companies</span> : null}
       </p>
     </div>
   );
@@ -245,6 +257,13 @@ export function HeatKey() {
   </p>;
 }
 
+/** T-2120: the map's layout values (layout.json dashboardHeat) as CSS variables of the map box. */
+export function heatVars(colMin = LAYOUT.dashboardHeat.default.colMin) {
+  const tile = LAYOUT.dashboardHeat.tile;
+  return {'--heat-col-min': `${colMin}px`, '--heat-tile-phone-h': `${tile.phoneMinH}px`, '--heat-move-min': `${tile.moveMin}px`,
+    '--heat-move-min-phone': `${tile.phoneMoveMin}px`, '--heat-text-min': `${tile.textMin}px`};
+}
+
 export function HeatBody({universe, groups, mode, onOpen, frozen, fresh, colMin = LAYOUT.dashboardHeat.default.colMin}) {
   const greyAll = Boolean(frozen) || fresh.stale;
   return <>
@@ -253,7 +272,7 @@ export function HeatBody({universe, groups, mode, onOpen, frozen, fresh, colMin 
     {universe.status === 'SWITCHING' && <p className={styles.notice} role="status" data-testid="heat-switching">Loading {universe.switchingTo} companies… the map below is still {universe.name}.</p>}
     {frozen ? <p className={styles.dim} data-stale>{frozen}</p> : null}
     <div className={`${styles.heat} ${styles.heatScroll}`} data-frozen={Boolean(frozen) || undefined} data-testid="heatmap" data-mode={mode}
-      style={{'--heat-col-min': `${colMin}px`}}
+      style={heatVars(colMin)}
       aria-busy={universe.status === 'SWITCHING' || undefined} aria-label={`${universe.name || 'Index'} companies, price move only`}>
       {!universe.items.length && (universe.status === 'LOADING' ? <p className="ui-state" role="status" aria-label="Loading companies">Loading companies…</p>
         : <p className="ui-state">{universe.status === 'DEGRADED'
@@ -268,16 +287,18 @@ export function HeatBody({universe, groups, mode, onOpen, frozen, fresh, colMin 
             const lastClose = item.quoteStatus === 'LAST_CLOSE';
             const stale = greyAll || (item.quoteStatus !== 'VALID' && !lastClose);
             const none = item.quoteStatus === 'PENDING' ? 'loading…' : 'no quote';   // T-1328: still being fetched, not absent
-            const value = !has ? none : lastClose ? rupees(item.currentPrice) : signedPct(item.dayChangePct);
+            // T-2120 (live check 29 Oct: at the last close every tile showed its price and none its % change): a tile always
+            // shows the day's % change; the last-close price is in its label and tooltip
+            const value = !has ? none : signedPct(item.dayChangePct);
             const ariaValue = !has ? none : lastClose ? `last close ${rupees(item.currentPrice)} · ${signedPct(item.dayChangePct)}` : signedPct(item.dayChangePct);
             return (
               <button key={item.symbol} type="button" className={styles.tile} data-stale={(has && stale) || undefined} data-missing={!has || undefined}
                 data-pending={item.quoteStatus === 'PENDING' || undefined}
                 style={has ? {background: moveTint(item.dayChangePct, stale)} : undefined} onClick={() => onOpen(item.symbol)}
-                title={`${item.symbol} · ${item.sector}`}
+                title={`${item.symbol} · ${item.sector}${has && lastClose ? ` · last close ${rupees(item.currentPrice)}` : ''}`}
                 aria-label={`${item.symbol} ${ariaValue}, ${item.sector}${frozen ? ', frozen in the closing auction' : ''}. Open research.`}>
                 <span className={styles.tileSym}>{item.symbol}</span>
-                <LiveValue className={styles.tilePct} value={!has ? null : lastClose ? item.currentPrice : item.dayChangePct} direction={dir(item.dayChangePct)}>{value}</LiveValue>
+                <LiveValue className={styles.tilePct} value={!has ? null : item.dayChangePct} direction={dir(item.dayChangePct)}>{value}</LiveValue>
               </button>
             );
           })}

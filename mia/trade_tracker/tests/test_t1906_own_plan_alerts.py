@@ -9,7 +9,9 @@ from datetime import datetime
 
 import pytest
 
-from trade_tracker.personal_trades import IST, PersonalConfig, PersonalTracker, own_plan
+from trade_tracker.personal_trades import IST, PersonalConfig, PersonalTracker
+
+from trade_tracker.personal_rules import own_plan
 from trade_tracker.storage import TradeRepository
 
 DAY = (2026, 10, 6)   # a Tuesday session in config/session_schedule.yaml

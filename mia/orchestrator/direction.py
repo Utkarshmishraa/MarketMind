@@ -4,7 +4,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
 from orchestrator.contracts import DirectionBias
-from orchestrator.regime import RegimeEvidence
+from orchestrator.ideas.regime import RegimeEvidence
 
 
 @dataclass(frozen=True)

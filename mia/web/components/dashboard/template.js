@@ -61,9 +61,10 @@ export function dashboardKpis(view) {
 
   const sectors = view.sectors || [];
   const up = sectors.filter(s => s.avg > 0).length;
+  // T-2173 (live 29 Oct: 'Building le…'): the leading sector is a word, never cut with an ellipsis; the tile wraps it
   const best = sectors[0];
   const sectorsUp = sectors.length
-    ? {value: String(up), unit: `of ${sectors.length}`, change: best ? fit(`${best.label} leads`) : '', numeric: up - sectors.length / 2,
+    ? {value: String(up), unit: `of ${sectors.length}`, change: best ? `${best.label} leads` : '', numeric: up - sectors.length / 2,
       rules: [{op: '<', value: 0, state: 'act'}, {op: '>', value: 0, state: 'ok'}]}
     : unavailable(view.heatError || 'needs company quotes');
 

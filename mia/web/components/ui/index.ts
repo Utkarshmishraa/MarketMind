@@ -39,6 +39,8 @@ export type {SparklineProps} from './Sparkline';
 // Existing primitives (unchanged).
 export {default as KeyValueRows} from './KeyValueRows';
 export {default as FactRows} from './FactRows';
+export {default as FactTiles} from './FactTiles';
+export type {FactTile} from './FactTiles';
 export type {FactRow} from './FactRows';
 export {default as PageHeader, Details, PageAbout} from './PageHeader';
 export {default as IconButton} from './IconButton';
@@ -52,7 +54,7 @@ export {default as PageLayout} from './PageLayout';
 export type {PageLayoutProps} from './PageLayout';
 export {default as KpiStrip, KpiCard, kpiView} from './KpiStrip';
 export type {Kpi, KpiRule} from './KpiStrip';
-export {default as CardGrid, growOneRow, useGridCols} from './CardGrid';
+export {default as CardGrid, useGridCols} from './CardGrid';
 export type {GridCard} from './CardGrid';
 export {DrawerEntry, DrawerProvider, useDrawer} from './Drawer';
 export type {DrawerContent, DrawerEntryProps} from './Drawer';

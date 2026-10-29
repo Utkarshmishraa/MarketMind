@@ -60,7 +60,11 @@
 .watchRemove { flex: none; min-height: 28px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--dim); cursor: pointer; font-size: 12px; }
 .watchRemove:hover { color: var(--tx); background: var(--s2); }
 .stockForm { display: flex; flex-direction: column; gap: 4px; }
-.stockResults { min-width: 0; max-height: 210px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--s1); }
+/* T-2170 (owner 29 Oct: one scroll area per page): as tall as its rows, layout.json chartSearch.shown matches, then "Show more" */
+.stockResults { min-width: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--s1); }
+.stockMore { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; padding: 4px 8px 6px; font-size: 12px; }
+.stockMoreBtn { min-height: 28px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--tx); cursor: pointer; font-size: 12px; }
+.stockMoreBtn:hover, .stockMoreBtn:focus-visible { background: var(--s2); }
 .stockResults > .dim { margin: 0; padding: 6px 8px; }
 .stockList { list-style: none; margin: 0; padding: 2px; display: flex; flex-direction: column; gap: 2px; }
 .stockChoice { display: flex; flex-direction: column; width: 100%; min-width: 0; text-align: left; border: 1px solid transparent; border-radius: 4px; padding: 4px 6px; background: transparent; cursor: pointer; }
@@ -111,7 +115,8 @@
 .legend { margin: 0; font-size: 13px; color: var(--mu); overflow-wrap: anywhere; }
 .freeze { margin: 0; font-size: 13px; color: var(--info); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .hatch { display: inline-block; width: 22px; height: 12px; border: 1px solid var(--info); background: repeating-linear-gradient(135deg, var(--infoBg) 0 4px, transparent 4px 8px); }
-.frame { isolation: isolate; position: relative; height: var(--chartH); background: var(--plot); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.frame { isolation: isolate; position: relative; height: var(--chartH); background: var(--plot); border: 1px solid var(--line); border-radius: 6px; overflow: hidden;
+  touch-action: pan-y; overscroll-behavior: contain; }   /* T-2118: the chart owns its touch area (a sideways drag pans it, lib/chart-interaction CHART_SCROLL); a vertical swipe scrolls the page */
 .frame :global(.chart-focused) { outline: 2px solid var(--focus); outline-offset: -2px; }
 .frame :global(.mia-chart-chip) { position: absolute; right: 8px; top: 8px; z-index: 5; background: var(--s3); border: 1px solid var(--line2); border-radius: 999px; padding: 2px 10px; font-size: 13px; }
 .readout { margin: 0; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 13.5px; color: var(--tx); min-height: 18px; }
@@ -160,18 +165,14 @@
   .pairedFrame { height: auto; min-height: 0; }
 }
 
-/* T-610 (user 9 Oct): from 1181 px the page fits the shell's content area with no page scroll at any header height.
-   Toolbar + chart fill the chart column's visible height; the notes under the chart, the symbol rail and the context
-   panel scroll inside their own columns. */
+/* T-2163 (owner 29 Oct, T-2141: one scroll area per page, the shell's main content container): from 1181 px the chart
+   keeps its fixed frame height (--chartH, CLS 0) and the symbol rail, the chart column and the context cards are as tall
+   as their content; none of them scrolls inside (the old T-610 one-screen rule scrolled each column and each card). */
 @media (min-width: 1181px) {
-  .root { height: 100%; min-height: 0; overflow: hidden; }
   .toolbar { flex: none; min-height: 32px; gap: 4px; }
   .main { padding: 4px 8px; }
   .stage { gap: 4px; }
-  .grid { flex: 1 1 auto; min-height: 0; align-items: stretch; }
-  .side, .main { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
-  .stage { flex: none; height: 100%; min-height: 340px; }
-  .frame { flex: 1 1 auto; height: auto; min-height: 260px; }
+  .grid { align-items: start; }
   .pairedFrame { min-height: 0; }
   .disclaimer { padding-bottom: 4px; }
 }
@@ -196,6 +197,10 @@
   .railSection[data-rail^='desk-'][open] { flex: none; width: 100%; min-width: 0; max-width: 100%; }   /* T-1510: the Desk lanes */
   .tables { grid-template-columns: minmax(0, 1fr); }
   .context { grid-template-columns: minmax(0, 1fr); }
+  /* T-2118 (owner 28 Oct, B10): one chart fills the width; the symbol list and the context fold under it */
+  .main { order: -1; padding: 4px 0; border: 0; background: transparent; }
+  .context > .sideFold { display: flex; }
+  .context[data-folded] > :not(.sideFold) { display: none; }
 }
 
 
@@ -208,8 +213,7 @@
   .toolbar { flex-wrap: nowrap; }
   .symbol { flex: 0 0 180px; width: 180px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }   /* fixed: the title arriving with the data never moves Range ... Show (t610) */
   .segWrap { flex: none; gap: 4px; }
-  .main { display: flex; flex-direction: column; overflow: hidden; }
-  .stage { flex: 1 1 auto; height: auto; min-height: 300px; }
+  .main { display: flex; flex-direction: column; }
   /* T-1051 (owner 18 Oct: 'details at the bottom not visible, scroll at a very small area'): the notes show in full and the
      chart gives up the height instead (stage min-height 240px); no inner scroll strip */
   .below { flex: none; overflow: visible; }
@@ -228,7 +232,6 @@
 .readoutRow:has(> .about[open]) { flex-wrap: wrap; }
 .readoutRow > .about[open] { flex: 1 1 100%; }
 .readoutRow .inlineBtn { margin-left: 0; flex: none; }
-@media (min-width: 1181px) { .side { overflow-x: hidden; } }   /* vertical scroll only: a side panel never scrolls sideways */
 /* T-1020: 1181-1535 px is too narrow for the labelled one-row toolbar (it pushed the page sideways at 1280); the group
    names stay for screen readers (role=group aria-label), only the visible words go, and the title is shorter */
 @media (min-width: 1181px) and (max-width: 1535px) {
@@ -248,8 +251,8 @@
 .about[open] { max-height: 40vh; overflow: auto; }
 
 /* T-1403 P8 (T-1394 3.2, 6.5): the chart workspace is row 2 of the one page template (KPI strip on top). CLS 0: the
-   empty / loading / retry state lies over the chart frame instead of above it, and the context cards share the side
-   panel in equal parts (each scrolls inside), so a card that fills in never moves the cards under it. */
+   empty / loading / retry state lies over the chart frame instead of above it; the context cards are laid out hidden
+   until the first candles land (T-1648 below), then as tall as their content (T-2163: no card scrolls inside). */
 .page { background: var(--bg, transparent); overflow: clip; }   /* the closed drawer sits off to the right: clip it, never a sideways scroller */
 .page > .root { min-height: 0; max-width: none; width: 100%; padding: 0; }
 .stage { position: relative; }
@@ -259,17 +262,9 @@
 .root[data-first-load] .below, .root[data-first-load] .context,
 .root[data-first-load="single"] [data-pane="single"], .root[data-first-load="contract"] [data-pane="contract"],
 .root[data-first-load="underlying"] [data-pane="underlying"] { visibility: hidden; }
-@media (min-width: 1181px) {
-  .context > .card { flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
-}
-/* the app's content area makes its direct div children scroll (globals.css: .content-wrap > div { overflow: auto }); the
-   chart page clips instead (its panes scroll inside), so the closed drawer never makes it a sideways scroller */
+/* the closed drawer waits off screen to the right: the chart page clips it, so it never makes the page a sideways scroller
+   (clip is not a scroll box: the page grows in the shell's one main content container) */
 :global(.viewport-layout .content-wrap) > .page { overflow: clip; }
-/* At phone/tablet widths the chart follows the stacked symbol rail, so it must be reachable by vertical page scroll.
-   Keep the translated drawer clipped sideways without clipping the chart below the rail. */
-@media (max-width: 1180px) {
-  :global(.viewport-layout .content-wrap) > .page { overflow-x: hidden; overflow-y: auto; }
-}
 /* T-1510: the switches a trader reads most, one row with the timeframe (the rest sit in More) */
 .quick { display: flex; flex-wrap: nowrap; gap: 4px; align-items: center; flex: none; }
 .quick button { border: 1px solid var(--line); border-radius: 999px; padding: 3px 7px; min-height: 28px; background: var(--s2); color: var(--mu); font-size: 12px; cursor: pointer; white-space: nowrap; }
@@ -277,3 +272,11 @@
 .quick button[aria-disabled='true'] { border-style: dashed; color: var(--dim); cursor: not-allowed; }
 .toolPanel > .card { padding: 8px 10px; }
 @media (max-width: 1180px) { .quick { flex-wrap: wrap; flex: 1 1 100%; min-width: 0; } }   /* a narrow screen wraps the switches, never past the edge */
+/* T-2118: the phone's fold button for the context cards (hidden on wider screens, where the cards stand beside the chart) */
+.sideFold { display: none; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 8px 12px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--s1); color: var(--tx); font-size: 14px; font-weight: 600; cursor: pointer; }
+.sideFold::after { content: '▸'; color: var(--dim); }
+.sideFold[aria-expanded='true']::after { content: '▾'; }
+/* T-1947: a level's source and session under its name (the line on the chart carries the short name) */
+.levelName { display: flex; flex-direction: column; min-width: 0; }
+.levelSource { font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }

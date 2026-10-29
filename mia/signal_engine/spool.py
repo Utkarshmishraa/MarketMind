@@ -24,6 +24,7 @@ from typing import Callable, Iterable, Iterator, List, Optional, Tuple
 
 from .bars import IST, current_schedule
 from .types import Tick
+from .telemetry import emitter
 
 log = logging.getLogger("signal_engine.spool")
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -31,8 +32,7 @@ ACK_NAME = "ack"
 COMPACTED_MARKER = ".compacted"
 
 
-def _emit(event: str, **fields) -> None:
-    log.info(event, extra={"log_event": event, "log_fields": fields})
+_emit = emitter(log)
 
 
 def _us(dt: Optional[datetime]) -> Optional[int]:

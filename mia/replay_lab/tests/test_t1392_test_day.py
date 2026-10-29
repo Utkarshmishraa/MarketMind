@@ -114,7 +114,9 @@ def test_work_runs_the_day_then_its_report_in_the_run_folder(spool, monkeypatch)
     assert [c[0][2] for c in calls] == ["replay_lab.sandbox.run_day", "replay_lab.sandbox.report"]
     day_cmd = calls[0][0]
     assert day_cmd[day_cmd.index("--out") + 1] == str(out) and day_cmd[day_cmd.index("--date") + 1] == DAY
-    assert day_cmd[day_cmd.index("--memory-cap-mb") + 1] == str(day_runs.MEMORY_CAP_MB)
+    # T-2080: the guard is the resident-memory budget, never an address-space cap (RLIMIT_AS failed at 988 MB resident)
+    assert day_cmd[day_cmd.index("--memory-budget-mb") + 1] == str(day_runs.MEMORY_BUDGET_MB)
+    assert "--memory-cap-mb" not in day_cmd
     assert day_cmd[day_cmd.index("--orchestrator-db") + 1].endswith("orchestrator.sqlite3")
     assert day_runs.waiting() == [] and day_runs.work(ist(DAY, "18:02")) is None   # nothing left: nothing runs
 

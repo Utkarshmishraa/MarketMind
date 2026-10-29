@@ -4,7 +4,9 @@ import './ui-tokens.css';
 import '@/lib/ui-core/ui.css';
 import './globals.css';
 import Shell from '@/components/shell/Shell';
+import {Suspense} from 'react';
 import QueryProvider from '@/components/QueryProvider';
+import ScrollRestore from '@/components/ui/ScrollRestore';
 
 // T-1810: the build stamp is not in the page (it was inlined at build time, so every commit rebuilt the web image); the
 // ? menu and the post-deploy smoke read it at run time from GET /api/shell/machine `build`.
@@ -30,6 +32,8 @@ export default function RootLayout({ children }) {
       </head>
       <body>
         <QueryProvider>
+          {/* T-2141: the one page scroller keeps each page's position (it reads the query, so it waits in Suspense) */}
+          <Suspense fallback={null}><ScrollRestore /></Suspense>
           <Shell>{children}</Shell>
         </QueryProvider>
       </body>

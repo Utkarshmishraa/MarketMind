@@ -340,13 +340,13 @@ test('desk-left-column: the sections in order (T-2111), Finished folded at the b
   await openLeftColumn(page);
   // T-2009: each section (Options, Stocks (equity)) holds the same lanes in the same order
   for (const asset of ['option', 'stock']) {
-    const lanes = page.locator(`[data-testid="desk-list"] [data-asset="${asset}"] > section[data-lane]`);
+    const lanes = page.locator(`[data-testid="desk-list"] [data-asset="${asset}"] section[data-lane]`);
     expect(await lanes.evaluateAll(ns => ns.map(n => n.getAttribute('data-lane')))).toEqual(['active', 'decide', 'watch', 'done']);
     const titles = await lanes.evaluateAll(ns => ns.map(n => (n.querySelector('[class*="lanehead"] > span[title]')?.textContent || '')));
     expect(titles, JSON.stringify(titles)).toEqual(['My trades', 'Ready to take', 'Watch only', 'Finished']);
-    await expect(page.locator(`[data-testid="desk-list"] [data-asset="${asset}"] > section[data-lane="done"]`)).toHaveAttribute('data-folded', 'true');
+    await expect(page.locator(`[data-testid="desk-list"] [data-asset="${asset}"] section[data-lane="done"]`)).toHaveAttribute('data-folded', 'true');
   }
-  const more = page.locator('[data-testid="desk-list"] [data-asset="option"] > section[data-lane="watch"] [data-testid="watch-more"]');
+  const more = page.locator('[data-testid="desk-list"] [data-asset="option"] section[data-lane="watch"] [data-testid="watch-more"]');
   if (await more.count() && (await more.getAttribute('aria-expanded')) === 'false') await more.click();
   expect(await laneRowKeys(page, 'watch')).toEqual(expect.arrayContaining(['q:thin1348', 'q:held1348']));
   expect((await laneRowKeys(page, 'decide')).filter(k => /thin1348|held1348/.test(String(k)))).toEqual([]);

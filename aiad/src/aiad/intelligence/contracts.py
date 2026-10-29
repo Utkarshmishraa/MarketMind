@@ -72,5 +72,9 @@ class IntelligenceResult(BaseModel):
     # Set when the output guard withheld every answer (trade instruction, advice or prediction): a plain-language
     # `reason`, the `rule` and `phrase` found, the `provider` whose answer was withheld and the `attempts` path.
     withheld: dict[str, Any] | None = None
+    # T-2143: the knowledge-library documents sent with the question ({title, published_at, source_type, source_name,
+    # url, document_id}), and whether / why not the library was used ({used, count, symbol?, reason?}); desk Q&A only.
+    sources: list[dict[str, Any]] = Field(default_factory=list)
+    retrieval: dict[str, Any] | None = None
     advisory: Literal[True] = True
     disclaimer: str = DISCLAIMER

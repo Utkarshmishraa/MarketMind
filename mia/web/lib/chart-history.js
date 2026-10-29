@@ -2,6 +2,7 @@
 // paging. Pure functions (no DOM, no network) so they are unit-tested. Display only: nothing here approves a trade.
 
 import { chartColor } from './chart-palette';
+import { istDate, istDateKey } from './ist-format';
 
 // Calendar days each range spans; MAX is "as far back as Kite has" (day candles).
 export const RANGES = [
@@ -25,14 +26,16 @@ export const RANGE_TIMEFRAMES = {
   '5Y': ['day', 'week'],
   MAX: ['day', 'week'],
 };
-export const DEFAULT_TIMEFRAME = { '1D': '5minute', '5D': '15minute', '1M': '60minute', '3M': 'day', '6M': 'day', '1Y': 'day', '5Y': 'week', MAX: 'week' };
+// T-1947 (owner 26 Oct): the Charts page opens on 15-minute candles of the day (1D); 1D's own default is the same.
+export const CHART_DEFAULT = { range: '1D', timeframe: '15minute' };
+export const DEFAULT_TIMEFRAME = { '1D': CHART_DEFAULT.timeframe, '5D': '15minute', '1M': '60minute', '3M': 'day', '6M': 'day', '1Y': 'day', '5Y': 'week', MAX: 'week' };
 // Calendar days fetched per scroll-back page (inside Kite's per-request limits).
 export const PAGE_DAYS = { minute: 10, '5minute': 30, '15minute': 60, '60minute': 180, day: 730, week: 1825 };
 
 export const allowedTimeframes = range => RANGE_TIMEFRAMES[range] || RANGE_TIMEFRAMES['1D'];
 export const isValidCombo = (range, timeframe) => allowedTimeframes(range).includes(timeframe);
 // Keep the user's timeframe when the new range allows it, otherwise the range's default.
-export const timeframeForRange = (range, current) => (isValidCombo(range, current) ? current : DEFAULT_TIMEFRAME[range] || '5minute');
+export const timeframeForRange = (range, current) => (isValidCombo(range, current) ? current : DEFAULT_TIMEFRAME[range] || CHART_DEFAULT.timeframe);
 // T-1510: the timeframe is the one switch on the toolbar: keep the range when it offers that timeframe, else the
 // shortest range that does (1D candles -> 5D, 1W -> 3M).
 export const rangeForTimeframe = (timeframe, current) => (isValidCombo(current, timeframe) ? current
@@ -70,6 +73,7 @@ export function needsOlder(logicalRange, { threshold = 20, loading = false, exha
 // Line styles follow lightweight-charts LineStyle: 0 solid, 1 dotted, 2 dashed, 3 large dashed, 4 sparse dotted.
 export const LEVEL_GROUPS = [
   { id: 'prev', label: 'Previous day (PDH / PDL / PDC)', defaultOn: true },
+  { id: 'day', label: "Shown session's high / low (the next day's levels to watch)", defaultOn: true },   // T-1947
   { id: 'orb', label: 'Opening range (first 15 min)', defaultOn: true },
   { id: 'swing', label: 'Swing highs / lows', defaultOn: true },
   { id: 'trend', label: 'Trend lines (through the last two swings)', defaultOn: true },   // T-1029
@@ -85,6 +89,8 @@ export const LEVEL_GROUPS_DEFAULT = Object.fromEntries(LEVEL_GROUPS.map(g => [g.
 const STYLE = {
   PDH: { tone: 'lineStrong', lineStyle: 0, lineWidth: 1 }, PDL: { tone: 'lineStrong', lineStyle: 0, lineWidth: 1 },
   PDC: { tone: 'lineStrong', lineStyle: 0, lineWidth: 1 },
+  // T-1947: the shown session's high / low, solid and heavier than PDH / PDL (all five dash patterns are taken)
+  'DAY H': { tone: 'lineStrong', lineStyle: 0, lineWidth: 2 }, 'DAY L': { tone: 'lineStrong', lineStyle: 0, lineWidth: 2 },
   ORH: { tone: 'lineStrong', lineStyle: 2, lineWidth: 1 }, ORL: { tone: 'lineStrong', lineStyle: 2, lineWidth: 1 },
   SH: { tone: 'lineStrong', lineStyle: 1, lineWidth: 1 }, SL: { tone: 'lineStrong', lineStyle: 1, lineWidth: 1 },
   '20D H': { tone: 'lineStrong', lineStyle: 3, lineWidth: 1 }, '20D L': { tone: 'lineStrong', lineStyle: 3, lineWidth: 1 },
@@ -131,11 +137,31 @@ export function ideaLevelsFor(symbol, ideas) {
   return out;
 }
 
+/**
+ * T-1947: the high and low of one session from the chart's own closed candles: the server's `levels.session` (the last
+ * session of the read), else the IST date of the newest candle. Null without candles of that session. Pure.
+ */
+export function sessionHighLow(candles, session = null) {
+  const list = Array.isArray(candles) ? candles.filter(c => Number.isFinite(Number(c?.time))) : [];
+  if (!list.length) return null;
+  const want = session || istDateKey(Number(list[list.length - 1].time) * 1000);
+  const own = list.filter(c => istDateKey(Number(c.time) * 1000) === want && Number.isFinite(Number(c.high)) && Number.isFinite(Number(c.low)));
+  if (!own.length) return null;
+  return { session: want, high: Math.max(...own.map(c => Number(c.high))), low: Math.min(...own.map(c => Number(c.low))) };
+}
+
 // All labelled lines: server levels (PDH.. 52W), swings and range high/low recomputed for the visible time range.
 export function buildLevelLines(levels, { candles = [], visible = null, ideas = [], symbol = '', swingsPerSide = 3 } = {}) {
   const out = [];
   const lv = levels || {};
-  [['PDH', lv.pdh], ['PDL', lv.pdl], ['PDC', lv.pdc]].forEach(([k, v]) => add(out, 'prev', k, `${k} ${v == null ? '' : price(v)}`, v));
+  // T-1947: every market level says where it comes from and for which session (the Levels card shows it)
+  const prevFrom = { source: `previous session${lv.prev_session ? ` ${istDate(`${lv.prev_session}T12:00:00+05:30`)}` : ''} · chart candles` };
+  [['PDH', lv.pdh], ['PDL', lv.pdl], ['PDC', lv.pdc]].forEach(([k, v]) => add(out, 'prev', k, `${k} ${v == null ? '' : price(v)}`, v, prevFrom));
+  const day = sessionHighLow(candles, lv.session);
+  if (day) {
+    const from = { source: `session ${istDate(`${day.session}T12:00:00+05:30`)} · closed candles · watch next session` };
+    add(out, 'day', 'DAY H', `DAY H ${price(day.high)}`, day.high, from); add(out, 'day', 'DAY L', `DAY L ${price(day.low)}`, day.low, from);
+  }
   [['ORH', lv.or_high], ['ORL', lv.or_low]].forEach(([k, v]) => add(out, 'orb', k, `${k} ${v == null ? '' : price(v)}`, v));
   [['20D H', lv.high_20d], ['20D L', lv.low_20d], ['52W H', lv.high_52w], ['52W L', lv.low_52w]]
     .forEach(([k, v]) => add(out, 'long', k, `${k} ${v == null ? '' : price(v)}`, v));

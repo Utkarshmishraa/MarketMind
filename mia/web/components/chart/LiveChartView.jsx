@@ -16,7 +16,8 @@ import { whyTexts } from './teaching';
 import { plain } from '@/lib/plain-words';
 import { positionPriceStatus } from '../personal/live-prices';
 import { SHOW_DEFAULT, SHOW_GROUPS } from './display';
-import {stockChoices} from './stock-search';
+import {stockChoices, stockResultsView} from './stock-search';
+import {LAYOUT} from '@/lib/ui-layout.js';
 import stopForce from '@/lib/stop-in-force.js';   // T-2050: the one stop of an open leg
 
 // T-1020: the keyboard / mouse hint is the readout's tooltip (it took a full line under the chart)
@@ -50,6 +51,11 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
   const [heldSections, setHeldSections] = useState(null);
   const shown = heldSections || sections;
   const stockResults = useMemo(() => stockChoices({items: availableStocks}, stockValue), [availableStocks, stockValue]);
+  // T-2170: a short list (layout.json chartSearch.shown) plus "Show more" (chartSearch.step); a new search starts short again
+  const {shown: firstShown, step: moreStep} = LAYOUT.chartSearch;
+  const [more, setMore] = useState({query: '', shown: firstShown});
+  const shownCount = more.query === stockValue ? more.shown : firstShown;
+  const stockView = stockResultsView(stockResults, shownCount, moreStep);
   // the list is held still under the pointer, except for the answer the trader asked for by opening a waiting lane
   useEffect(() => { setHeldSections(held => {
     if (!held) return null;
@@ -77,6 +83,8 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
         <button type="button" className={styles.railItem} aria-current={selectedKey === it.key ? 'true' : undefined} onClick={() => onSelect(it)}>
           <span className={styles.railLabel}>{it.label}</span>
           {it.sub && <small className={styles.dim} title={plain(it.sub).title}>{plain(it.sub).text}</small>}
+          {/* T-2152: Ready to take / Watch only say why, in the Desk's words */}
+          {it.verdict ? <small className={styles.dim} data-rail-verdict="">{it.verdict}</small> : null}
         </button>
         {it.kind === 'watch' ? <button type="button" className={styles.watchRemove} aria-label={`Remove ${it.label} from manual watch`} onClick={() => onRemoveFromWatch(it.key)}>Remove</button> : null}
       </li>
@@ -99,9 +107,13 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
         <div className={styles.stockResults} id="chart-stock-results" data-testid="chart-stock-results">
           {stockListLoading ? <p className={styles.dim} role="status">Loading stocks…</p>
             : stockListError ? <p className={styles.dim} role="status">{stockListError}</p>
-              : stockResults.length ? <ul className={styles.stockList} aria-label="Available stocks">{stockResults.map(item => <li key={item.symbol}>
+              : stockResults.length ? <><ul className={styles.stockList} aria-label="Available stocks">{stockView.visible.map(item => <li key={item.symbol}>
                 <button type="button" className={styles.stockChoice} onClick={() => onStockPick(item.symbol)}><strong>{item.symbol}</strong>{item.companyName ? <small>{item.companyName}</small> : null}</button>
               </li>)}</ul>
+                {stockView.hidden > 0 ? <p className={styles.stockMore} data-testid="chart-stock-more">
+                  <button type="button" className={styles.stockMoreBtn} onClick={() => setMore({query: stockValue, shown: shownCount + moreStep})}>Show {stockView.next} more</button>
+                  <span className={styles.dim}>{stockView.hidden} more · type to narrow</span>
+                </p> : null}</>
                 : <p className={styles.dim} role="status">{stockValue.trim() ? 'No stocks match.' : 'No stocks listed.'}</p>}
         </div>
       </form>
@@ -264,7 +276,9 @@ function LevelsCard({ groupsOn, show, onFocusLevel, lines, mineNotes, hasTrade, 
           <li key={l.id} data-group={l.group}>
             <button type="button" className={styles.levelButton} data-testid="live-chart-level" aria-label={`Focus chart on ${l.title} at ${fmtPrice(l.price)}`} onClick={() => onFocusLevel(l)}>
               <i className={styles.swatch} style={{ borderTopColor: l.color, borderTopStyle: LINE_STYLE_CSS[l.lineStyle] || 'solid', borderTopWidth: (l.lineWidth || 1) + 1 }} />
-              <span className={styles.num}>{l.title}</span><span className={styles.levelPrice}>{fmtPrice(l.price)}</span>
+              <span className={styles.levelName}><span className={styles.num}>{l.title}</span>
+                {l.source ? <small className={styles.levelSource} data-testid="live-chart-level-source">{l.source}</small> : null}</span>
+              <span className={styles.levelPrice}>{fmtPrice(l.price)}</span>
             </button>
           </li>
         ))}
@@ -395,6 +409,7 @@ function CandleTable({ closed, lines, timeframe, indexSeries }) {
  */
 export function LiveChartView(p) {
   const { d, view } = p;
+  const [sideOpen, setSideOpen] = useState(false);
   const why = whyTexts({ freezeStart: hmText(p.d.times?.indexFrozen?.[0] ?? p.d.times?.auction?.[0]), freezeEnd: hmText(p.d.times?.indexFrozen?.[1] ?? p.d.times?.auction?.[1]), foClose: hmText(p.d.times?.foCont?.[1]) });
   const z = d.zones.at(-1);
   const show = p.show || SHOW_DEFAULT;
@@ -474,7 +489,9 @@ export function LiveChartView(p) {
             {p.showTable && <CandleTable closed={d.closed} lines={shownLines} timeframe={p.timeframe} indexSeries={d.indexSeries} />}
           </div>
         </section>
-        <aside className={`${styles.context} ${styles.side}`} aria-label="Context" data-side="context">
+        <aside className={`${styles.context} ${styles.side}`} aria-label="Context" data-side="context" data-folded={sideOpen ? undefined : 'true'}>
+          {/* T-2118: on a phone the context folds under the chart (the button shows only there; wider screens show the cards) */}
+          <button type="button" className={styles.sideFold} aria-expanded={sideOpen} onClick={() => setSideOpen(v => !v)}>Session, levels and symbol notes</button>
           <SessionCard facts={sessionFacts(d.closed, d.indexSeries, p.timeframe)} indexSeries={d.indexSeries} />
           <LevelsCard trendReason={d.trend?.reason || ''} groupsOn={p.groupsOn} show={show} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why} />
           <OnSymbolCard view={view} fills={d.fills} fillsAsOfText={d.fillsAsOf} symbolIdeas={p.symbolIdeas || []}

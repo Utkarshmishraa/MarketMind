@@ -84,7 +84,7 @@ describe('Backtest', () => {
     expect(v.trades).toMatchObject({value: '15', change: '2016-2026'});
     expect(v.through).toMatchObject({value: '21 Oct', change: 'current', state: 'ok'});
     expect(v.paper).toMatchObject({value: '3', unit: 'trades', change: 'minimum 30 to judge', state: 'act'});
-    expect(byId(familyKpis({families: {...body, state: 'OLDER_VERSION'}})).through).toMatchObject({change: 'older rules', state: 'act'});
+    expect(byId(familyKpis({families: {...body, state: 'OLDER_VERSION'}})).through).toMatchObject({change: 'rules changed', state: 'act'});
   });
   it('an unreadable result says why; a paper ledger that did not answer says so', () => {
     expect(byId(familyKpis({families: {state: 'UNAVAILABLE', reason: 'no cache'}})).families.reason).toBe('Backtest results unavailable: no cache');

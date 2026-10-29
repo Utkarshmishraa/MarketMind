@@ -15,6 +15,7 @@ describe('legacy route redirects', () => {
       { source: '/ai', destination: '/system?tab=ai', permanent: false },   // T-1403: the AI board is System › AI
       { source: '/ai/news', destination: '/news', permanent: false },   // T-1403: News is /news again
       { source: '/chat', destination: '/news?tab=knowledge', permanent: false },   // T-1225: the AIAD web app is retired
+      { source: '/holdings', destination: '/portfolio', permanent: false },   // T-2154: Holdings is the /portfolio page
     ]);
     expect(fs.existsSync(path.join(__dirname, '..', 'app', 'news', 'page.jsx'))).toBe(true);   // T-1403: News is a page again (T-1223's /ai/news redirects to it)
     expect(fs.existsSync(path.join(__dirname, '..', 'app', 'ai'))).toBe(false);   // T-1403: /ai and /ai/news are redirects, no pages

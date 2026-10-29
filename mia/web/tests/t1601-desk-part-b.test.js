@@ -76,9 +76,9 @@ describe('desk-view.js: TEST data, the daily cap and the flood line', () => {
     expect(V.displayMarks({lanes, rows, flood: null})).toEqual({shown: ['7', 'c1', 'a1'], collapsed: [], capped: ['9']});
     expect(V.displayMarks({lanes, rows, flood: {groups: []}})).toEqual({shown: ['7', 'c1'], collapsed: ['a1'], capped: ['9']});
   });
-  it('the phone tabs: your trades, every idea section', () => {
+  it('the phone tabs: your trades, every idea section (T-2129: named with the lane words)', () => {
     const lanes = [{id: 'active', total: 12}, {id: 'decide', total: 3}, {id: 'entry', total: 2}, {id: 'done', total: 5}];
-    expect(V.phoneTabCounts(lanes).map(t => t.text)).toEqual(['Trades 12', 'Ideas 10']);
+    expect(V.phoneTabCounts(lanes).map(t => t.text)).toEqual(['Trades 12', 'Ready / watch 10']);   // T-2129: was 'Ideas 10'
     expect(V.phoneTabOf('held')).toBe('ideas');
   });
 });

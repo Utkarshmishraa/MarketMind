@@ -21,7 +21,7 @@ from insight_data.tests.test_t1520_history_days import NOW, synthetic_bars
 
 @pytest.fixture
 def kite_calls(monkeypatch):
-    monkeypatch.setattr(kite_mod, "credentials", lambda: ("SIMULATED-key", "SIMULATED-token"))
+    monkeypatch.setattr(kite_mod, "read_session_credentials", lambda: ("SIMULATED-key", "SIMULATED-token"))
 
     async def acquire(_family):
         return None

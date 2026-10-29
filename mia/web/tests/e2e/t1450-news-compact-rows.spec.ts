@@ -38,8 +38,7 @@ for (const [w, h] of [[1366, 768], [1920, 1080], [2133, 950]] as const) {
       const rows = Array.from(el.querySelectorAll<HTMLElement>('[data-testid="news-story"]'));
       return {rows: rows.length, total: Number(el.getAttribute('data-total')), scrolls: body.scrollHeight > body.clientHeight + 1,
         rowH: Math.max(...rows.map((r) => r.getBoundingClientRect().height)),
-        headLines: Math.max(...rows.map((r) => { const hd = r.querySelector('p') as HTMLElement; return Math.round(hd.getBoundingClientRect().height / parseFloat(getComputedStyle(hd).lineHeight)); })),
-        more: el.querySelector('[data-testid="news-more"]')?.textContent ?? ''};
+        headLines: Math.max(...rows.map((r) => { const hd = r.querySelector('p') as HTMLElement; return Math.round(hd.getBoundingClientRect().height / parseFloat(getComputedStyle(hd).lineHeight)); }))};
     }));
     expect(lists.length).toBeGreaterThan(0);
     expect(Math.max(...lists.map((l) => l.rows)), 'a card lists several stories, not one').toBeGreaterThanOrEqual(3);
@@ -47,7 +46,7 @@ for (const [w, h] of [[1366, 768], [1920, 1080], [2133, 950]] as const) {
       expect(l.scrolls, 'no inner scroll').toBe(false);
       expect(l.rowH, 'a story row is compact').toBeLessThanOrEqual(70);
       expect(l.headLines, 'headline on at most 2 lines').toBeLessThanOrEqual(2);
-      if (l.rows < l.total) expect(l.more).toMatch(/^\+\d+ more/);
+      expect(l.rows, 'T-2115: a card is as tall as its rows, so it lists every story it holds').toBe(l.total);
     }
     // the card's drawer holds every story of that card in full
     const hasMore = page.getByTestId('news-more').first();

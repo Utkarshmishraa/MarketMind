@@ -25,7 +25,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any, Callable
 
-from insight_data.gateway_client import base_url, instruments as gateway_instruments
+from market_contracts.market_data_client import base_url, instruments as gateway_instruments
 import market_schedule
 from market_contracts.kite_session import LoginBackoff
 from orchestrator.ideas.options import Contract

@@ -26,7 +26,6 @@ from config_cache import load_yaml
 import option_charges
 from orchestrator import reward_risk
 
-CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "risk_budget.yaml"
 COSTS_PATH = Path(__file__).resolve().parents[1] / "config" / "costs.yaml"
 INSTRUMENTS_PATH = Path(__file__).resolve().parents[1] / "config" / "instruments.yaml"
 # T-882 / T-887: no personal settings exist, so the served label states facts only (guard: test_t887_served_labels.py)
@@ -44,11 +43,6 @@ def _load(path: Path) -> dict:
         return data if isinstance(data, dict) else {}
     except (OSError, yaml.YAMLError):
         return {}
-
-
-def load_config(path: Path | None = None) -> dict:
-    block = _load(path or CONFIG_PATH).get("risk_budget")
-    return block if isinstance(block, dict) else {}
 
 
 def load_costs() -> dict:
@@ -165,7 +159,7 @@ def round_trip_costs(entry: float, exit_price: float, quantity: int, costs: dict
 
 def buy_charges(entry: float, quantity: int, costs: dict, exchange: str | None = None,
                 symbol: str | None = None) -> float | None:
-    from orchestrator.daily_budget import side_charges
+    from market_contracts.daily_budget import side_charges
     return side_charges(entry, quantity, costs, "BUY", exchange, symbol)
 
 

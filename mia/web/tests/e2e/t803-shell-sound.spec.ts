@@ -19,7 +19,8 @@ const AUDIO = `(() => {
   window.AudioContext=Ctx; window.webkitAudioContext=Ctx;
   for (const type of ['pointerdown','keydown']) document.addEventListener(type, () => window.__gestures++, true);
 })();`;
-const shellSound = (page: Page) => page.getByTestId('alert-box').locator('[data-control="sound"]');   // T-1399: the Alert box header
+// T-1399: the Alert box header (T-2116: in the closed rail on load; its state is read from the attributes)
+const shellSound = (page: Page) => page.getByTestId('alert-box').locator('[data-control="sound"]');
 
 // holdScripts: the app's JS chunks wait for it, so the server-rendered page stays un-hydrated until it resolves.
 async function setup(page: Page, {muted = false, path = '/orchestrator', holdScripts}: {muted?: boolean; path?: string; holdScripts?: Promise<void>} = {}) {

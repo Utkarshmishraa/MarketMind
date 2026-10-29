@@ -23,7 +23,7 @@ import logging
 import os
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
@@ -36,7 +36,7 @@ _log = logging.getLogger("orchestrator.system_status")
 SCHEMA = "mm.system_status.v1"
 OK, WARN, FAULT, UNAVAILABLE = "OK", "WARN", "FAULT", "UNAVAILABLE"
 STATUSES = (OK, WARN, FAULT, UNAVAILABLE)
-IST = timezone(timedelta(hours=5, minutes=30))
+from orchestrator.clock import IST
 # Services the platform needs (same set as /health "required"); the others are reported but only warn.
 REQUIRED_SERVICES = frozenset({"ORCHESTRATOR", "SERVER", "TRACKER"})
 # marketmind-watchdog.timer fires every 60 s (deploy/systemd/marketmind-watchdog.timer, OnUnitActiveSec=60); three

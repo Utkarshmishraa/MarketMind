@@ -1,5 +1,5 @@
 import {test, expect} from './support/test';
-import {ALL_CARDS_VIEWPORT, AT, MONITOR, PREMARKET_PLAN, expectInMore, mockBackends} from './support/dashboard-fixtures';
+import {ALL_CARDS_VIEWPORT, AT, MONITOR, PREMARKET_PLAN, expectDrawn, mockBackends} from './support/dashboard-fixtures';
 
 // T-1536 (dataviz review 23 Oct, section 4): the Dashboard visuals finished. SIMULATED backends, fixed clock.
 // FUNCTIONAL: each index day line ends in a dot with its value (the last five-minute close, not the live price, which
@@ -47,7 +47,7 @@ test('T-1536 dashboard visuals: end value on the day lines, range and heat keys,
 
   // T-1765 (owner 24 Oct: "keep [heatmap] in center and other cards can be moved around to provide the space required"):
   // at 1920 NIFTY BANK and Breadth are listed under More; their day line end and bar gap are checked where they are drawn
-  await expectInMore(page, ['bank', 'breadth']);
+  await expectDrawn(page, ['bank', 'breadth']);
   await page.setViewportSize(ALL_CARDS_VIEWPORT);
   await expect(page.locator('[data-card="bank"]').getByTestId('idx-spark-end')).toHaveText(/^56,\d{3}\.\d$/);
   expect(await page.getByTestId('breadth-bar').evaluate(el => getComputedStyle(el).columnGap)).toBe('2px');
@@ -58,7 +58,7 @@ test('T-1536 the Evening recap and the NIFTY plan show IST HH:MM, never a raw IS
   const recap = page.getByTestId('evening-recap');
   await expect(recap).toContainText('as of 11:41 IST');
   await expect(recap).toContainText('as of 11:30 IST');
-  await expect(page.getByTestId('nifty-plan')).toContainText('Orchestrator regime snapshot · as of 10:55 IST');
+  await expect(page.getByTestId('nifty-plan')).toContainText("MIA's market trend check · as of 10:55 IST");
   const text = await page.evaluate(() => document.body.innerText);
   expect(text, 'no raw ISO stamp anywhere on the page').not.toMatch(ISO);
 });

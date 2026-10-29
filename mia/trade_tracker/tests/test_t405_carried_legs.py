@@ -7,16 +7,20 @@ double count of the reverted first fix d19616b (docs/reviews/2026-10/test_review
 state (D-1 record already mis-closed by the old code + a carried record of D) it counted the carried leg twice, and
 it let a stale OPEN row of an earlier session blank the day's figures."""
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
+
+import market_schedule
 
 from trade_tracker.tests.test_personal_trades import (NOW, _stored, fill, kite_row, run, scenario, setup,  # noqa: F401
                                                       sync)
 
 
 def _yesterday(upstream, tracker, reentered):
-    d1 = NOW - timedelta(days=1)
+    # D-1 is the previous SESSION (Thu 1 Oct: 2 Oct holiday, weekend), never the calendar day before (T-2158: a fill's
+    # session is market_schedule's, so a fill dated Sunday 4 Oct belongs to the 1 Oct session)
+    d1 = datetime.combine(market_schedule.previous_session(NOW.date()), NOW.timetz())
     t1 = [d1 + timedelta(minutes=m) for m in (0, 5, 10)]
     fills = ([fill("BUY", 350, 95.0, t1[0], "y1"), fill("SELL", 350, 97.0, t1[1], "y2"),
               fill("BUY", 350, 100.0, t1[2], "y3")] if reentered else [fill("BUY", 350, 100.0, t1[2], "y3")])

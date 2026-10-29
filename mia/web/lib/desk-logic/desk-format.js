@@ -10,6 +10,7 @@
   // only that file); read here, never copied, and re-exported below.
   const {num, dateOf, price, hhmm, TEST_TITLE, TEST_LABEL, testGate} = require('./fmt-core.js');
   const {stopInForce} = require('../stop-in-force.js');   // T-2050: the one stop of an open leg
+  const {rText} = require('../r-format.js');   // T-2155: the one R text
   // T-389 performance: the formatters are built once (Intl objects are costly to create). Same locales and options as
   // the toLocale*String calls they replace, so the output is identical (ECMA-402: toLocaleString = Intl.*Format.format).
   const NF_MONEY = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 2});
@@ -19,10 +20,20 @@
   // T-960 (gate fix, 17 Oct): the day has no leading zero ("8 Oct"), the same as the client's one IST format
   // (lib/ist-format.js istDate: "5 Oct"), so the Desk and the app print one date and ageLabel matches the client after 24 h.
   const DT_DDMON = new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short'});
+  // T-2080: a session day ("2026-10-26") as "Mon 26 Oct" (no comma, whatever the browser); a calendar date, so read in UTC
+  const DT_WDAY = new Intl.DateTimeFormat('en-GB', {timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short'});
+  const sessionDay = iso => {
+    const d = new Date(`${iso}T00:00:00Z`);
+    if (!Number.isFinite(d.getTime())) return String(iso || 'an unknown day');
+    const part = Object.fromEntries(DT_WDAY.formatToParts(d).map(x => [x.type, x.value]));
+    return `${part.weekday} ${part.day} ${part.month}`;
+  };
   const money = v => num(v) ? `₹${NF_MONEY.format(v)}` : '—';
   const signedMoney = v => num(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}₹${NF_WHOLE.format(Math.abs(v))}` : '—';
   const ist = iso => { const date = dateOf(iso); return date ? DT_IST.format(date) : '—'; };
   const words = s => String(s || '').replaceAll('_', ' ');
+  // live 29 Oct ("PLAN exit reached" on the Desk): an event code as a sentence-case phrase (PLAN_EXIT_REACHED -> 'Plan exit reached')
+  const eventWords = s => { const w = words(s).toLowerCase().trim(); return w ? w.charAt(0).toUpperCase() + w.slice(1) : w; };
   // T-254: one date/time vocabulary (IST). HH:MM today, "5 Oct 11:35" on another day; never a bare time that could
   // belong to two sessions (FT-18).
   // T-1607 (gate: Desk render median over its 4 ms budget): the IST day of a timestamp was formatted afresh for every row
@@ -217,7 +228,7 @@
   // only ever the trade's own multiple, written "trade R".
   const UNK = 'UNKNOWN';
   const rs = v => (num(v) ? `₹${price(v)}` : `a price ${UNK}`);
-  const signR = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}`;
+  const signR = v => rText(v, {unit: false});   // T-2155: the one R text (lib/r-format.js)
   const lotWords = (qty, lot, lots) => {
     const q = num(qty) ? Math.abs(qty) : null;
     const l = num(lots) ? lots : q != null && num(lot) && lot > 0 && Number.isInteger(q / lot) ? q / lot : null;
@@ -566,7 +577,7 @@
   // T-1473: the ONE plain-words map shared with the web (mia/web/lib/ui-core/plain-words.js, an ES module the page hands
   // over as globalThis.MIA_PLAIN). Read when text is rendered; without it (a page that does not load it) text passes unchanged.
   const plainText = s => { const P = globalThis.MIA_PLAIN; return P && typeof s === 'string' ? P.plainText(s) : s; };
-  const MIA_FMT = Object.freeze({plainText, tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_LABEL, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
+  const MIA_FMT = Object.freeze({plainText, tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_LABEL, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, eventWords, istDay, sessionDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
     approveBlockReason, pctText, lotsText, ageLabel, dayAddIso, servedDayState, servedClosed, servedSession, coarseDuration, staleAge, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows, reviewLines});
   module.exports = MIA_FMT;

@@ -370,7 +370,7 @@ def test_code_review_1_after_the_close_the_label_is_the_last_price_never_live():
     evening = datetime(2026, 10, 5, 17, 7, tzinfo=personal_trades.IST)
     price = t.position_price({"instrument_token": 5, "ltp": 9.3, "price_source": WS_SOURCE,
                               "price_at": close.isoformat()}, evening)
-    assert price["label"] == "last price 15:29 (market closed)" and price["stale"] is False and price["ltp"] == 9.3
+    assert price["label"] == "Closed · 5 Oct · last price 15:29" and price["stale"] is False and price["ltp"] == 9.3
 
 
 def test_code_review_2_a_held_old_tick_never_hides_a_rest_price_through_the_stop(setup):

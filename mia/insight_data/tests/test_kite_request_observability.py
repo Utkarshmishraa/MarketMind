@@ -18,7 +18,7 @@ class Transport:
 
 
 def test_quote_emits_only_family_status_and_duration_to_operations(monkeypatch, tmp_path):
-    monkeypatch.setattr(kite_module, 'credentials', lambda: ('test-key', 'test-token'))
+    monkeypatch.setattr(kite_module, 'read_session_credentials', lambda: ('test-key', 'test-token'))
     import kite_limiter
     async def no_wait(_family):
         return None

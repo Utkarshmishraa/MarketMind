@@ -1,4 +1,5 @@
 import {test, expect} from './support/test';
+import {openAlerts} from './support/shell-fixtures';
 import {mockBackends, MONITOR, AT} from './support/dashboard-fixtures';
 
 test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
@@ -33,6 +34,7 @@ test('shell revalidates the compact alerts view while Dashboard keeps its full m
   // T-1399: the alert shows as an item in the one Alert box (rail), which links to its card on the Desk
   const item = page.getByTestId('alert-box').locator('[data-alert="T1269-STOP"]');
   await page.goto('/dashboard');
+  await openAlerts(page);   // T-2116: the alerts rail is closed on load; the header's alert icon opens it
   await page.clock.runFor(2_000);
   // T-1827: the first reads land when the route handlers run, not when runFor returns; count them by polling the route
   // counters (a busy machine failed the old immediate count at 0), never by sleeping.

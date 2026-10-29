@@ -4,7 +4,8 @@ approved here. Order and conditions: docs/reviews/2026-10/12-option-selection-re
 """
 from __future__ import annotations
 
-from orchestrator import daily_budget, risk_budget as rb
+from orchestrator import risk_budget as rb
+from market_contracts import daily_budget
 
 COSTS = rb.load_costs()
 CFG = {"risk_pct": 0.5, "daily_limit_r": 3, "max_capital_per_trade_pct": 4, "confirmed_by_user": True,

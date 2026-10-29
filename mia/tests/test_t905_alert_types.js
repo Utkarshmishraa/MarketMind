@@ -92,3 +92,17 @@ test('T-1041 ENTRY_DETECTED (action tier) is shown quietly: no sound, no banner'
   assert.deepEqual([Boolean(e.sound), e.banner], [false, false]);
   assert.match(e.text, /Entry found/);
 });
+
+test('T-2132 the system tier (SERVICE_DOWN) is a CRITICAL effect with siren and banner, and classify never doubles it', () => {
+  const SYSTEM = events(/^ {2}system:/m);
+  assert.ok(SYSTEM.includes('SERVICE_DOWN'), SYSTEM.join());   // old yaml: no system tier (SERVICE_DOWN tiered INFO)
+  for (const t of SYSTEM) {
+    const e = fx.CONFIG.events[fx.CONFIG.alert_types[t]];
+    assert.ok(e, `${t} -> an alerts-fx effect`);
+    assert.deepEqual([e.severity, e.banner, Boolean(e.sound)], ['critical', true, true], t);
+  }
+  // not about a held position: the trade rules (classify) skip it; service-alerts.js plans it once
+  const a = {event_id: 'E-SVC', event_type: 'SERVICE_DOWN', category: 'SERVICE', title: 'SIMULATED trades restarted',
+    event_at: new Date(NOW - 5000).toISOString()};
+  assert.deepEqual(fx.classify({now: NOW, alerts: [a], active: []}), []);
+});

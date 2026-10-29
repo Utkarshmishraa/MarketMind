@@ -91,9 +91,10 @@ def test_expiry_previous_trading_day_helpers_use_the_reader():
     (FRI, []), (SAT, []), (MUHURAT, []), (MON, ["Tomorrow is an exchange holiday"]),
     (HOLIDAY_TUE, ["Today is an exchange holiday"]), (date(2026, 11, 11), ["Yesterday was an exchange holiday"])])
 def test_premarket_holiday_flags_fixed_clock(today, flags):
-    from orchestrator import option_guide, premarket_plan
+    from orchestrator import premarket_plan
+    from market_contracts import option_facts
 
-    block = premarket_plan.calendar_block(today, [], None, None, option_guide.holidays())
+    block = premarket_plan.calendar_block(today, [], None, None, option_facts.holidays())
     assert block["holiday_adjacent"] == flags
 
 

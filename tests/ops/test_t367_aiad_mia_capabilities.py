@@ -10,7 +10,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RUN_DOCKER = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8")
-AIAD_APP = (ROOT / "aiad" / "src" / "aiad" / "api" / "app.py").read_text(encoding="utf-8")
+# T-2159 (Structure B A1): the knowledge routes are in api/knowledge_routes.py, registered by app.py create_app
+AIAD_APP = "\n".join((ROOT / "aiad" / "src" / "aiad" / "api" / name).read_text(encoding="utf-8")
+                     for name in ("app.py", "knowledge_routes.py"))
 SOURCES = ("*.py", "*.ts", "*.tsx", "*.js", "*.mjs")
 SKIP = re.compile(r"(^|/)(tests?|__tests__|node_modules|\.next)(/|$)")
 PATH_RE = re.compile(r"/v1/[a-z][a-z_/{}]*")
@@ -21,6 +23,8 @@ ROUTES = {
     "/v1/knowledge/search": "knowledge/search",
     "/v1/knowledge/purge": "knowledge/purge",
     "/v1/knowledge/intake": "knowledge/intake",
+    "/v1/knowledge/refresh": "knowledge/intake",   # T-2143: the after-close index refresh, the intake's grant and lock
+    "/v1/news/summaries": "knowledge/intake",   # T-2151: the after-close news summaries, the jobs client's run grant
     "/v1/news": "news/read",
     "/v1/news/items/{item_id}": "news/read",
     "/v1/model/warm": "model/warm",

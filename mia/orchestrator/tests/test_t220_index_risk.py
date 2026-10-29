@@ -34,17 +34,9 @@ def nifty_facts(lot=LOT):
     return store
 
 
-def day(engine, rupees=0.0, **extra):
-    state = {"trade_date": engine._stats.date, "trades_taken": 0, "consecutive_losses": 0,
-             "daily_loss_premium_points": 0.0, "daily_loss_rupees": rupees, **extra}
-    if rupees is None:
-        state.pop("daily_loss_rupees")
-    engine.sync_daily_state(state)
-    return engine
-
-
-def engine(rupees=0.0, facts=None):
-    return day(RiskEngine(contract_facts=facts if facts is not None else nifty_facts()), rupees)
+def engine(facts=None):
+    # T-2144: the Tracker day state feeds only the DayRiskMeter (ideas.risk_gate); the RiskEngine never sees it
+    return RiskEngine(contract_facts=facts if facts is not None else nifty_facts())
 
 
 def plan(**levels):
@@ -95,7 +87,6 @@ def test_reward_risk_limit_is_read_from_config():
 def test_personal_rupee_limits_no_longer_block_an_index_plan():
     """T-362 / D-006: one-lot rupee risk, the daily loss remaining and an unknown realised loss are not gates."""
     assert engine().evaluate(plan(option_stop=70, option_target_1=160)).decision is RiskDecision.ALLOWED   # Rs 1,950
-    assert engine(rupees=99000).evaluate(plan()).decision is RiskDecision.ALLOWED
     assert RiskEngine(contract_facts=nifty_facts()).evaluate(plan()).decision is RiskDecision.ALLOWED   # Tracker down
 
 

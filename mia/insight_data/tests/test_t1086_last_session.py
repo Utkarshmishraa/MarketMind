@@ -8,7 +8,8 @@ import asyncio
 from datetime import date, datetime
 
 from insight_data import chain as chain_mod
-from insight_data.chain import IST, InsightData, last_session_move
+from insight_data.chain import IST, InsightData
+from insight_data.domain.chain_view import last_session_move
 from insight_data.snapshots import SnapshotStore
 
 TODAY = date(2026, 10, 22)

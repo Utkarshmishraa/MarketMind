@@ -80,8 +80,8 @@ def test_one_card_per_idea_rows_without_an_idea_are_kept():
 
 
 def test_one_card_per_idea_desk_view_trims_the_notices_lane():
-    from orchestrator.ideas import router
+    from orchestrator.ideas import read_views
     notice = {"event_id": "n", "payload": {"idea_id": "N", "event_type": "APPROACHING"}, "history": [{"to": "x"}],
               "message": "SIMULATED"}
-    view = router.desk_view({"queue": {"notices": [notice]}})
+    view = read_views.desk_view({"queue": {"notices": [notice]}})
     assert "message" not in view["queue"]["notices"][0] and "queue.notices" in view["detail"]["lanes"]

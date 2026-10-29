@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/dashboard', useRouter: () => ({ push: () => {} }) }));
-vi.mock('../components/CardGuide', () => ({ default: () => null, PageHelp: () => null }));
+vi.mock('../components/CardGuide', () => ({ default: () => null, PageAbout: () => null }));
 
 import Shell, {pageViewportBounds, pageDrawerWidths} from '../components/shell/Shell.jsx';
 import Strip, { clockView, istHeaderClock } from '../components/shell/Strip.jsx';

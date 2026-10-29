@@ -38,7 +38,7 @@ class FakeClock:
 def lanes_client(tmp_path, monkeypatch):
     clock = FakeClock()
     monkeypatch.setattr(kite_mod, "time", clock)
-    monkeypatch.setattr(kite_mod, "credentials", lambda: ("SIMULATED-key", "SIMULATED-token"))
+    monkeypatch.setattr(kite_mod, "read_session_credentials", lambda: ("SIMULATED-key", "SIMULATED-token"))
     order: list[str] = []
     first_held = {"gate": None}
 

@@ -1,0 +1,48 @@
+// T-2079 (live 29 Oct 03:20): the Desk banner read "⚠ Backtest results from 28 Oct · not current" with no reason while
+// 28 Oct was the last session, and the Backtest page said "older rules". Old code: desk-view backtestLine printed "not
+// current" for any stale verdict and the Backtest KPI had its own words. Now ONE wording (lib/ui-core/backtest-status.js):
+// current / rules changed (rebuild running, done ~HH:MM) / partial (which series). SIMULATED verdicts, fixed clock.
+import {describe, expect, it} from 'vitest';
+import {createRequire} from 'node:module';
+import {backtestStatus} from '../lib/ui-core/backtest-status.js';
+import {familyKpis} from '../components/backtesting/backtest-screens.js';
+import {familiesView} from '../components/backtesting/model.js';
+
+const V = createRequire(import.meta.url)('../lib/desk-logic/desk-view.js');
+const NOW = Date.parse('2026-10-29T03:35:00+05:30');
+const SHORT = ['COROMANDEL', 'CUB', 'DATAPATTNS', 'KARURVYSYA', 'NAVINFLUOR', 'RESPONIND', 'SYRMA'];
+const base = {covered_through: '2026-10-28', expected_session: '2026-10-27', message: 'server sentence'};
+const MINOR = {...base, state: 'PARTIAL', stale: false,
+  partial_series: {symbols: SHORT, count: 7, layers: ['stock 5-minute bars'], minor: true}, rules: {state: 'CURRENT'}};
+const RULES = {...MINOR, rules: {state: 'CHANGED', finished_at: '2026-10-28T11:33:52+00:00',
+  rebuild: {started_at: '2026-10-28T22:00:00+00:00', done: 50, total: 200, eta: '2026-10-28T22:40:00+00:00'}}};
+const PARTIAL = {...base, state: 'PARTIAL', stale: true, partial_series: {symbols: ['NIFTY 50'], count: 1, layers: ['option prices'], minor: false}};
+const line = v => V.backtestLine({backtest_results: v}, NOW);
+
+describe('T-2079 one backtest wording for the Desk and the Backtest page', () => {
+  it('current with a few short series: the Desk says nothing, the page says current and names them', () => {
+    expect(line(MINOR)).toBeNull();
+    const st = backtestStatus(MINOR, {now: NOW});
+    expect(st).toMatchObject({kind: 'current', short: 'current', tone: 'ok'});
+    expect(st.text).toBe('Backtest results current through 28 Oct · 7 series a few bars short (COROMANDEL, CUB, DATAPATTNS and 4 more)');
+  });
+  it('rules changed: says so with the rebuild finish time, on both', () => {
+    expect(line(RULES).text).toBe('⚠ Rules changed since the last run (28 Oct): rebuild running, done ~04:10');
+    const kpi = familyKpis({families: {state: 'OLDER_VERSION', families: [], freshness: RULES}, paper: undefined}).find(k => k.id === 'through');
+    expect(kpi.change).toBe('rules changed');
+    expect(kpi.help).toContain('Rules changed since the last run (28 Oct): rebuild running, done ~04:10');
+    const noRun = {...RULES, rules: {state: 'CHANGED', finished_at: RULES.rules.finished_at, rebuild: null}};
+    expect(line(noRun).text).toBe('⚠ Rules changed since the last run (28 Oct): rebuild not running yet (it runs after the close)');
+  });
+  it('partial and not current: names the layer and the series', () => {
+    expect(line(PARTIAL).text).toBe('⚠ Backtest results through 28 Oct are partial: option prices short for NIFTY 50');
+    expect(line({...base, state: 'STALE', stale: true}).text).toBe('⚠ Backtest results are from 28 Oct: the after-close run did not finish');
+    expect(line({state: 'UNAVAILABLE', stale: true, message: 'Backtest results unavailable: no gate cache.'}).text)
+      .toBe('⚠ Backtest results not available: no gate cache.');
+  });
+  it('the Backtest page run stamp uses the same short word', () => {
+    const view = familiesView({state: 'OLDER_VERSION', families: [], run: {finished_at: '2026-10-28T11:33:52+00:00'}, freshness: RULES}, () => '28 Oct 17:03');
+    expect(view.runStamp.text).toBe('Rules changed · run 28 Oct 17:03');
+    expect(familiesView({state: 'OK', families: [], run: {finished_at: 'x'}, freshness: MINOR}, () => 'x').runStamp.text).toBe('run x');
+  });
+});

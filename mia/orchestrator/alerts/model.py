@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 
 from orchestrator.alerts.config import SESSION_END, cooldown_for
 
-IST = timezone(timedelta(hours=5, minutes=30))
+from orchestrator.clock import IST
 RANK = {"info": 1, "action": 2, "critical": 3}
 OPEN_STATES = ("FIRING", "ACKED")
 DISMISSED = "DISMISSED"   # T-2037: shown state (stored RESOLVED + resolve_reason DISMISSED: no schema change)

@@ -32,6 +32,7 @@ from .config import MIA_ROOT
 from .store import PART_NAME, ParquetStore, StoreUnavailable, duckdb_views, safe_symbol
 from .types import Bar
 from .warmup import load_minute_history
+from .telemetry import emitter
 
 log = logging.getLogger("signal_engine.backfill")
 SIDECAR = "_source.json"
@@ -40,8 +41,7 @@ BAR_SOURCE = "HIST_BACKFILL"
 FAR_FUTURE = date(2100, 1, 1)
 
 
-def _emit(event: str, **fields) -> None:
-    log.info(event, extra={"log_event": event, "log_fields": fields})
+_emit = emitter(log)
 
 
 def sidecar_path(store: ParquetStore, symbol: str, day: date) -> Path:

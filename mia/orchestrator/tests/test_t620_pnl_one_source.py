@@ -16,7 +16,8 @@ from datetime import timedelta
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from orchestrator import daily_budget, personal_closed_router, personal_summary_router, pnl_contract
+from orchestrator import personal_closed_router, personal_summary_router, pnl_contract
+from market_contracts import daily_budget
 from orchestrator.ideas import monitor
 from orchestrator.ideas.store import IdeaStore
 from trade_tracker.personal_trades import personal_router

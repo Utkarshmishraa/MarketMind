@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from market_contracts.kite_history import HISTORY_MAX_DAYS
-from insight_data.gateway_client import historical, instruments
+from market_contracts.market_data_client import historical, instruments
 
 IST = ZoneInfo("Asia/Kolkata")
 HISTORY_DIR = Path(__file__).resolve().parents[1] / "data" / "history"

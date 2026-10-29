@@ -11,7 +11,8 @@ from types import SimpleNamespace
 import pytest
 
 from insight_data import chain as chain_mod
-from insight_data.chain import ATM_BAND_STEPS, LIVE_MAX_AGE_SECONDS, InsightData
+from insight_data.chain import LIVE_MAX_AGE_SECONDS, InsightData
+from insight_data.domain.chain_view import ATM_BAND_STEPS
 from insight_data.kite import KiteError
 from insight_data.options import IST
 from insight_data.providers import KiteSource

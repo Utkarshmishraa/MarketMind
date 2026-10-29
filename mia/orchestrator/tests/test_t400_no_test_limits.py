@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from orchestrator import guardrails, option_guide, risk_budget as rb
+from market_contracts import risk_config
 
 REPO = Path(__file__).resolve().parents[3]
 KEY_NAMES = re.compile(r"per_trade_loss|daily_loss_rupees:\s*\d|max_risk_per_trade_rupees|max_daily_loss_rupees|"
@@ -45,7 +46,7 @@ def test_guardrails_file_has_no_rupee_keys():
 
 
 def test_build_budget_has_no_ceilings_and_option_guide_budget_is_one_r_available():
-    b = rb.build_budget(rb.load_config(), {"base": 300000.0, "source": "KITE_MARGINS", "live_cash": 1.0,
+    b = rb.build_budget(risk_config.load_config(), {"base": 300000.0, "source": "KITE_MARGINS", "live_cash": 1.0,
                                            "unavailable": {}, "notes": []})
     assert "ceilings" not in b and "effective_per_trade" not in b and "per_trade_binding" not in b
     assert option_guide.budget({"one_r": 3000.0, "one_r_available": 3000.0, "unavailable": {}})["effective"] == 3000.0
@@ -91,7 +92,7 @@ def test_key_name_grep_finds_no_test_limit_key_in_code_config_or_ui():
 
 
 def test_no_order_verbs_and_no_raw_margins_body_in_the_new_code():
-    for rel in ("mia/orchestrator/capital_snapshot.py", "mia/orchestrator/daily_budget.py", "mia/orchestrator/stop_check.py",
+    for rel in ("mia/orchestrator/capital_snapshot.py", "mia/market_contracts/daily_budget.py", "mia/market_contracts/stop_check.py",
                 "mia/orchestrator/exposure.py", "mia/orchestrator/risk_budget_router.py",
                 "mia/orchestrator/ideas/card_risk.py"):
         text = (REPO / rel).read_text(encoding="utf-8")

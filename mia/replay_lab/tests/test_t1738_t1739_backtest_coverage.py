@@ -406,3 +406,41 @@ def test_a_session_filled_from_the_1_minute_archive_or_the_evening_cache_counts(
 def test_a_short_session_on_disk_is_not_counted(tmp_path):
     fixture_23_oct(tmp_path)        # NIFTY 50 1-minute of 23 Oct: 360 of 375 bars (data.intraday_bars refuses it too)
     assert coverage.build(tmp_path, _config())["layers"]["index_5minute"]["as_of_session"] == THU
+
+
+# ── T-2148: the after-close chain writes the record once the day's data jobs ended ─────────────────────────────────
+
+def test_t2148_the_chain_writes_the_record_right_after_the_last_data_job():
+    """28 Oct: the record was written only by backtest_run --gate, so after the chain System > Data collection read a
+    record as old as the newest gate run ('Unknown gaps' for all 8 history layers). Before: no data_coverage job."""
+    from batch_scheduler.jobs import load_settings
+    jobs = load_settings().jobs
+    names = [j.name for j in jobs]
+    job = next(j for j in jobs if j.name == "data_coverage")
+    assert job.module == "replay_lab.backtest.coverage" and not job.night_hold and job.require_output
+    data_jobs = ("backtest_tail", "minute_history", "session_options", "traded_contracts", "vix_history",
+                 "replay_universe", "kite_archive", "backtest_fetch")
+    assert max(names.index(n) for n in data_jobs) < names.index("data_coverage") < names.index("backtest_run")
+
+
+def test_t2148_the_job_writes_recent_sessions_as_a_data_jobs_record(tmp_path, monkeypatch):
+    fixture_23_oct(tmp_path)
+    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr("replay_lab.backtest.load_config", lambda path=None: _config())
+    result = tmp_path / "result.json"
+    monkeypatch.setenv("BATCH_RESULT_FILE", str(result))
+    assert coverage.main([]) == 0
+    record = coverage.read(coverage.path(tmp_path, _config()))
+    assert record["source"] == coverage.SOURCE_DATA_JOBS and record["newest_session"] == FRI
+    assert record["layers"]["stock_day"]["recent_sessions"] == {THU: 1, FRI: 1}
+    assert record["layers"]["stock_day"]["first_session"] == THU
+    reported = json.loads(result.read_text(encoding="utf-8"))
+    assert reported["produced"] > 0 and "data coverage written" in reported["detail"]
+
+
+def test_t2148_a_data_jobs_record_is_never_a_gate_runs_own_data_dates(tmp_path):
+    fixture_23_oct(tmp_path)
+    record = {**_record(tmp_path), "source": coverage.SOURCE_DATA_JOBS}
+    v = _assess(record)
+    assert v["data_coverage"] is None and "not recorded by this run" in v["message"]
+    assert _assess({**record, "source": coverage.SOURCE_GATE_RUN})["data_coverage"] is not None

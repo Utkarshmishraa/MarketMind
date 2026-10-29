@@ -35,11 +35,10 @@ test(`T-1643 Dashboard at ${W} px: every card title is whole, no card squeezed`,
   await page.setViewportSize({width: W, height: H});
   await page.goto('/dashboard');
   await expect(page.locator('[data-card="n50"] .ui-card-title')).toHaveText('NIFTY 50 today', {timeout: 40_000});
-  // FUNCTIONAL: two columns of readable cards in the page's order; what does not fit is listed in "More (n)" (one click)
+  // FUNCTIONAL: two columns of readable cards in the page's order; every card is drawn (T-2115: no "More (n)")
   await expect(page.locator('.ui-grid')).toHaveAttribute('data-grid-cols', '2');
   await expect(page.locator('[data-card="plan"] .ui-card-title')).toHaveText('Levels to watch');
-  const more = await page.locator('[data-card="more"] .ui-card-more-list').innerText();
-  for (const title of ['Biggest moves · NIFTY 50', 'NIFTY 50 heatmap']) expect(more, `${title} is one click away`).toContain(title);
+  for (const id of ['moves', 'heat']) await expect(page.locator(`.ui-grid > [data-card="${id}"]`), `${id} is drawn`).toHaveCount(1);
   // UX: every drawn title is whole ("Levels to watch" was 97 of 109 px beside "more")
   expectWhole(await cards(page));
 });

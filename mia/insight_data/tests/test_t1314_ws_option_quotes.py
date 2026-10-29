@@ -6,7 +6,8 @@ import time
 from datetime import datetime
 
 from insight_data import chain as chain_mod
-from insight_data.chain import FEED_REST, FEED_WS, InsightData, engine_base, tick_quote
+from insight_data.chain import InsightData, engine_base
+from insight_data.domain.chain_view import FEED_REST, FEED_WS, tick_quote
 import pytest
 
 pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase

@@ -18,8 +18,9 @@
 .links { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; font-size: var(--f12); }
 .links a { color: var(--up); }
 .btn { padding: 4px 10px; border: 1px solid var(--line, var(--border)); border-radius: 6px; background: transparent; color: var(--text); font: inherit; font-size: var(--f12); cursor: pointer; }
-/* a tab body that is a full workspace (Checks, Kite, Jobs, Accounts): one scroll owner inside the content zone */
-.body { min-height: 0; height: 100%; overflow: auto; scrollbar-width: thin; }
+/* a tab body that is a full workspace (Checks, Kite, Jobs, Accounts); T-2141: it grows with its content and the page's
+   one scroller (the main container) scrolls it, never a scroll area of its own */
+.body { min-width: 0; }
 .search { box-sizing: border-box; width: 100%; min-height: 32px; padding: 4px 8px; border: 1px solid var(--line, var(--border)); border-radius: 6px;
   background: transparent; color: var(--text); font: inherit; }
 .group { margin-top: 8px; }

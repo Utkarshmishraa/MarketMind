@@ -198,3 +198,14 @@ export function jobsCard(batch, board = null) {
 
 /** The Kite API use rows from the board header's limiter counts (same shape the old summary read gave). */
 export const kiteUseRows = board => kiteUsageRows(rec(board?.header).kite_usage || null);
+
+// T-2163 (System Health CLS 0.06-0.25 live: the service cards jumped places about 1 s after load): the cards are ordered
+// by urgency (lib/urgency orderedSections) and are as tall as their content (T-2115), so a read that lands after the grid
+// is placed re-ranks the cards (the nightly jobs and data collection set their cards' urgency) or grows a card in place,
+// and every card after it moves. The grid is placed once each read that decides a card's place or size has answered or
+// failed. isFetched stays true once a read has answered or failed (a failed read that a card retries never unplaces the
+// grid). The restart rules are not waited for: they only fill a drawer (T-1519).
+const settledRead = q => Boolean(q && (q.isFetched || q.status !== 'pending'));
+export function healthPlaced({board, kite, batch, collection, dev = false}) {
+  return settledRead(board) && (dev || settledRead(kite)) && settledRead(batch) && settledRead(collection);
+}

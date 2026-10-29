@@ -5,7 +5,8 @@ from datetime import date, datetime
 import pytest
 
 from insight_data import chain as chain_mod
-from insight_data.chain import InsightData, kite_time, market_session
+from insight_data.chain import InsightData, market_session
+from insight_data.domain.chain_view import kite_time
 from insight_data.kite import KiteError
 from insight_data.options import IST, analytics, bs_price, buildup, implied_volatility, max_pain, option_side
 

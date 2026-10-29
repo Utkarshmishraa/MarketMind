@@ -6,7 +6,7 @@
 // timeouts and error words are unchanged); the hooks only cache, share and poll them. Read-only: no hook here writes.
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {
-  getBatchHealth, getBatchOverview, getBrokerAccounts, getDailyDecisionReports, getSessionNotes, getSettingsView,
+  getBatchHealth, getBatchOverview, getBrokerAccounts, getSessionNotes, getSettingsView,
 } from '@/lib/api-client';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
@@ -25,7 +25,6 @@ export const SYSTEM_KEYS = {
   serviceHealth: ['orchestrator', '/health'],
   batchHealth: ['orchestrator', '/api/orchestrator/batch-health'],
   batchOverview: ['ai', '/operations/batches'],
-  dailyReports: ['orchestrator', '/api/orchestrator/batch/daily?limit=20'],
   settingsOverview: QUERY_KEYS.settingsOverview,
   operationsSummary: ['orchestrator', '/api/operations/summary'],
   riskBudget: ['orchestrator', '/api/orchestrator/risk-budget'],
@@ -63,7 +62,6 @@ export function useOrchestratorHealth(o: ReadOptions = {pollMs: 60_000}) {
 /** Nightly jobs and their alerts (GET /api/orchestrator/batch-health; 20 s bound for a cold candle-archive scan). */
 export const useBatchHealth = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.batchHealth, queryFn: getBatchHealth, ...opts(o)});
 export const useBatchOverview = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.batchOverview, queryFn: getBatchOverview, ...opts(o)});
-export const useDailyDecisionReports = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.dailyReports, queryFn: getDailyDecisionReports, ...opts(o)});
 /** Every setting with its meaning and effective value (read-only; secrets arrive as set / not set). */
 export const useSettingsOverview = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.settingsOverview, queryFn: () => loadSettingsOverview(), ...opts(o)});
 

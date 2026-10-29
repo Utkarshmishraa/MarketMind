@@ -4,7 +4,7 @@ The jobs batches wrote into the decisions volume (paper-ledger side file, batch 
 reports) and the market-data volume (the nightly archive). Now jobs is the only read-write user of jobs-state; decisions
 and market-data mount it read-only and find each file by the same variable as the writer (one compose anchor per
 path); jobs mounts the decisions store read-only. The one-time copy of the old files is batch_scheduler/store_move.py
-(its tests: mia/orchestrator/tests/test_t1640_store_move.py)."""
+(its tests: mia/batch_scheduler/tests/test_t1640_store_move.py)."""
 from __future__ import annotations
 
 import json

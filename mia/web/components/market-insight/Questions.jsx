@@ -409,6 +409,15 @@ export function QuoteRows({ chain, picked }) {
  * y-axis is the window's smile (outliers sit on the edge as a caret), three round y ticks, three strike labels. */
 export function IvSmile({ chain, frozen, contract }) {
   if (frozen) return <p className={s.act} data-viz="iv-smile">The volatility chart is unavailable while index prices are frozen.</p>;
+  // T-2115 (cards as tall as their content): while the chain is read (it loads after OI, T-1439) the chart keeps its
+  // frame, so the card is already its final height and nothing below it moves when the chain lands (CLS 0)
+  if (!chain) return (
+    <div className={s.smile} data-viz="iv-smile" aria-busy="true">
+      <div className={s.smileHead}><span className={s.factValue}>{DASH}</span><span className={s.dim} role="status">Reading the option chain…</span></div>
+      <div className={s.smileFrame}><span /><div className={s.smilePlot} /><span /><div className={s.smileX} /></div>
+      <div className={s.legend}><span className={s.keyCe}>● calls</span><span className={s.keyPe}>● puts</span><span>model IV by strike</span></div>
+    </div>
+  );
   const m = ivSmileModel(chain);
   if (m.empty) return <p className={s.dim} data-viz="iv-smile">model IV not in the loaded chain</p>;
   const pct = v => `${fixed(v, 1)}%`;

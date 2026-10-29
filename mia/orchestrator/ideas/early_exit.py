@@ -333,18 +333,18 @@ def last_exit_on(spec, day) -> time:
 
 
 def plan_exit_applies(trade: dict, day: date) -> bool:
-    """T-2100: the time stop is for intraday plans only (option_guide.plan_exit_rule, the one rule): the Tracker's own
+    """T-2100: the time stop is for intraday plans only (option_facts.plan_exit_rule, the one rule): the Tracker's own
     answer for a position, else the rule on the trade's product, expiry and horizon. A trade without plan facts (an
     older caller) keeps the reminder (fail closed)."""
     plan = trade.get("plan") or {}
     if isinstance(plan.get("applies"), bool):
         return plan["applies"]
-    from orchestrator import option_guide
+    from market_contracts import option_facts
     try:
         expiry = date.fromisoformat(str(plan["expiry"])[:10]) if plan.get("expiry") else None
     except ValueError:
         expiry = None
-    return option_guide.plan_exit_rule(product=plan.get("product"), expiry=expiry, today=day,
+    return option_facts.plan_exit_rule(product=plan.get("product"), expiry=expiry, today=day,
                                        horizon=plan.get("horizon"))["applies"]
 
 

@@ -36,3 +36,10 @@ def test_supervisor_degradation_and_recovery_lines_read_from_extra_fields():
     assert (text_line({"level": "ERROR", "message": "worker_failing", "event": "worker_failing",
                        "fields": {"worker": "early_exit_worker", "consecutive_failures": 3, "error_class": "OSError"}})
             == "ERROR Service degraded: early_exit_worker is failing (consecutive failures 3, error class OSError)")
+
+
+def test_t2137_queue_spilled_reads_as_a_sentence_not_the_event_name():
+    # was: 'Queue spilled (spilled 120)'
+    assert (text_line({"level": "WARNING", "message": "queue_spilled", "event": "queue_spilled",
+                       "fields": {"spilled": 120}})
+            == "WARN  Market data queue full: 120 ticks saved to disk instead (none lost)")

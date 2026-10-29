@@ -13,7 +13,7 @@ import pytest
 from orchestrator.ideas import card_risk, event_check
 from orchestrator.ideas.event_check import STATE_EVENT, STATE_NONE, STATE_UNAVAILABLE, evaluate, for_card
 
-IST = event_check._ist()
+IST = event_check.IST
 NOW = datetime(2026, 12, 4, 10, 30, tzinfo=IST)          # Friday, the RBI MPC decision day (meeting 2-4 Dec 2026)
 FRESH = "2026-12-03T16:05:00+05:30"                        # Thursday's after-close batch
 STALE = "2026-12-01T16:05:00+05:30"

@@ -11,7 +11,9 @@ import json
 import re
 from datetime import timedelta
 
-from trade_tracker.personal_trades import ALERT_CLASS, EVENT_TYPES, PersonalConfig, peak_give_back, sizing_for
+from trade_tracker.personal_trades import ALERT_CLASS, EVENT_TYPES, PersonalConfig
+
+from trade_tracker.personal_rules import peak_give_back, sizing_for
 from trade_tracker.tests.test_personal_trades import NOW, fill, kite_row, run, scenario, setup, sync  # noqa: F401
 
 PERSONAL = re.compile(r"\b1R\b|OVER_BUDGET|SKIP_SIZE|DAILY_BUDGET|daily (loss )?budget|above_1r|capital cap", re.I)

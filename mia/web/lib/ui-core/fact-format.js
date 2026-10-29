@@ -163,6 +163,40 @@ export function kpiBasisFacts(kpi, view = {}) {
   add('age', 'Age', view.ageText, view.ageText ? 'act' : 'calm');
   return rows;
 }
+/** T-1943: where a fact came from, in words ("KITE_CLOSED" -> "Kite, last values at the close"; a config file in
+ *  words); never empty. */
+export function sourceWords(source) {
+  const s = String(source ?? '').trim();
+  if (!s) return 'source not stated';
+  return CODES[s] ?? plainText(s.replace(/\s*\(([^)]*)\)\s*$/, (m, inner) => (CODES[inner] ? ` (${CODES[inner]})` : m)));
+}
+const SESSION_DATE_RX = /session date (\d{4}-\d{2}-\d{2})/;
+/** T-1943: when a fact was true, as the trader's clock ("15:14 IST", "28 Oct 15:14 IST"); a stored daily value with no
+ *  time is "close of 28 Oct"; anything else (missing, "UNAVAILABLE (...)") is "not read yet". Never a raw code. */
+export function stampWords(asOf, now = Date.now()) {
+  if (asOf === null || asOf === undefined || asOf === '') return 'not read yet';
+  const s = String(asOf);
+  const iso = s.match(ISO_RX);
+  if (iso) return isoText(iso[0], now);
+  const day = s.match(SESSION_DATE_RX);
+  if (day) return `close of ${DT_DM.format(new Date(`${day[1]}T10:00:00Z`))}`;
+  return 'not read yet';
+}
+/**
+ * T-1943 (owner 26 Oct, live 29 Oct: drawers of raw rows, "as of UNAVAILABLE"): one fact as a KPI tile
+ * {key, label, value, unit, foot, tone}: the value in words (null = not available, the reason goes in the foot), the
+ * foot "source · as of time" in words. The web's StatTile grid (components/ui/FactTiles) renders it.
+ */
+export function factTile({key, label, value, unit, source, asOf, stale, reason, tone} = {}, now = Date.now()) {
+  const missing = value === null || value === undefined || value === '';
+  const shown = missing ? null : finite(value) ? numberText(value, unit === 'price' ? 'price' : undefined) : factValue(value);
+  const why = missing ? `Not available: ${factValue(reason || 'not sent').replace(/^Not available:?\s*/i, '').replace(/^./, c => c.toLowerCase())}` : '';
+  const when = `as of ${stampWords(asOf, now)}`;
+  const foot = [why, source !== undefined ? sourceWords(source) : '', asOf !== undefined ? when : '', stale ? 'older than the session' : '']
+    .filter(Boolean).join(' · ');
+  return {key: key || String(label), label: factLabel(label), value: shown, unit: !missing && unit && unit !== 'price' ? unit : '',
+    foot, tone: TONES.has(tone) ? tone : stale ? 'stale' : 'calm'};
+}
 /** The 2-4 facts a collapsed card shows and the rest under small headings: groupOf(row) names a row's heading. */
 export function splitFacts(rows, {face = [], max = 4, groupOf = () => 'More facts'} = {}) {
   const list = rows || [];

@@ -34,7 +34,7 @@ _log = logging.getLogger(__name__)
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
 PICKS_CONFIG = CONFIG_DIR / "picks.yaml"
-RISK_CONFIG = CONFIG_DIR / "risk.yaml"
+from orchestrator.ideas.risk_gate import RISK_CONFIG   # T-2144: one path of risk.yaml
 IDEAS_CONFIG = CONFIG_DIR / "ideas.yaml"
 
 PRE = ("WATCHING", "NEAR")
@@ -728,7 +728,7 @@ class PicksStore:
         now = clk.monotonic()
         if self._stamp is None or now - self._stamp[0] > self.STAMP_TTL_S:
             try:
-                from orchestrator import provenance
+                from market_observability import provenance
                 self._stamp = (now, provenance.stamp("PICKS"))
             except Exception:  # noqa: BLE001 - a missing stamp must never stop a save
                 self._stamp = (now, {"code_commit": "unknown", "config_id": "unknown"})

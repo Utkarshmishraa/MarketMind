@@ -1,7 +1,7 @@
 'use client';
 import {useState} from 'react';
 import Link from 'next/link';
-import {useBatchHealth,useBatchOverview,useDailyDecisionReports} from '@/hooks/useSystem';
+import {useBatchHealth,useBatchOverview} from '@/hooks/useSystem';
 import {banListHint,batchAlertLines,schedulerJobCards} from '@/lib/batch-health';
 import styles from './WorkspaceOperations.module.css';
 import PageHeader from './ui/PageHeader';
@@ -20,7 +20,7 @@ const durationOf=job=>typeof job.duration_ms==='number'&&recorded(job.last_run_a
 const nextRun=job=>{const last=recorded(job.last_run_at);if(String(job.id).startsWith('scheduler-'))return 'next session';return last!==null&&job.interval_seconds>0?shortWhen(last+job.interval_seconds*1000):'—';};
 const BAD=/^(FAILED|TIMEOUT|ERROR|CRITICAL|INCIDENT)$/i,WARN=/^(WARNING|WARN|DEGRADED|STALE|PARTIAL|UNAVAILABLE|CONFIG_VERSION_MISMATCH)$/i;
 const isAi=job=>/aiad|^ai[-_ ]|\bAI\b/i.test(`${job.owner||''} ${job.id||''}`);
-const toneOf=state=>BAD.test(state)?'crit':WARN.test(state)?'act':/^(SUCCESS|OK|REPORTS_AVAILABLE|RUNNING)$/i.test(state)?'ok':'info';
+const toneOf=state=>BAD.test(state)?'crit':WARN.test(state)?'act':/^(SUCCESS|OK|RUNNING)$/i.test(state)?'ok':'info';
 const SOURCE_FIELDS = /^(source|module|path|file)$/i;
 function resultLines(value) {
   const plain = value && typeof value === 'object' && !Array.isArray(value)
@@ -32,22 +32,23 @@ function ValueLines({value, empty}) {
   const lines = resultLines(value);
   return lines.length ? <ul className={styles.valueLines}>{lines.map(([name, text], index)=><li key={`${name}-${index}`}><strong>{name}:</strong> {text}</li>)}</ul> : <p>{empty}</p>;
 }
-// T-1227: the three reads through hooks/useSystem (React Query, polled every 30 s while the tab is visible; the batch
+// T-1227: the reads through hooks/useSystem (React Query, polled every 30 s while the tab is visible; the batch
 // health key is shared with the System overview). A failed read keeps the last answer and says so.
 const POLL_MS=30_000;
 const severityWord=severity=>severity==='INCIDENT'?'Urgent':severity==='WARNING'?'Warning':'Status';
 export default function BatchWorkspace(){
-  const overview=useBatchOverview({pollMs:POLL_MS}),daily=useDailyDecisionReports({pollMs:POLL_MS}),healthQuery=useBatchHealth({pollMs:POLL_MS});
+  const overview=useBatchOverview({pollMs:POLL_MS}),healthQuery=useBatchHealth({pollMs:POLL_MS});
   const [selected,setSelected]=useState(null);
-  const queries=[overview,daily,healthQuery];
+  const queries=[overview,healthQuery];
   const loaded=queries.every(q=>q.status!=='pending'),busy=queries.some(q=>q.isFetching);
-  const data=overview.data??null,health=healthQuery.data??null,reportsLoaded=daily.data!==undefined;
-  const reports=daily.data?.items||daily.data?.summaries||[];
-  const errors=[overview.isError&&'MarketMind server job status unavailable',daily.isError&&'Orchestrator reports unavailable',healthQuery.isError&&'Orchestrator batch health unavailable (after-close job failures cannot be shown)'].filter(Boolean);
+  const data=overview.data??null,health=healthQuery.data??null;
+  const errors=[overview.isError&&'MarketMind server job status unavailable',healthQuery.isError&&'Orchestrator batch health unavailable (after-close job failures cannot be shown)'].filter(Boolean);
   // First reads may add incident cards and open the ban-list form. Do not paint a false empty board first.
   if(!loaded)return <main className={styles.page} aria-busy="true"><p className={styles.empty} role="status">Loading batch job status…</p></main>;
   const banHint=banListHint(health),alerts=batchAlertLines(health).filter(alert=>!(banHint&&alert.kind==='FO_BAN_LIST_NOT_LOADED'));
-  const base=[...schedulerJobCards(health),...(data?.jobs||[]),{id:'daily-decisions',name:'Daily decision report',owner:'Orchestrator',status:errors.includes('Orchestrator reports unavailable')?'UNAVAILABLE':!reportsLoaded?'LOADING':reports.length?'REPORTS_AVAILABLE':'NO_RECORDED_REPORTS',history:reports.map(row=>({at:row.generated_at||row.date,status:'RECORDED',...row})),coverage:'Stored decision summaries. Counts are not win rate, net P&L or verified strategy accuracy.',source:'Orchestrator /batch/daily HTTP API',href:'/orchestrator'}];
+  // T-2142 (owner 29 Oct: Jobs held old data): the 'Daily decision report' row read /batch/daily, which nothing has written
+  // since the WSL timers were retired ('no recorded reports' for weeks); it summarised the old NIFTY engine that T-2144 retires.
+  const base=[...schedulerJobCards(health),...(data?.jobs||[])];
   // ONE state per job, from the job's own status and the incident banner about it (they used to disagree: banner WARNING, list SUCCESS)
   const alertFor=item=>alerts.find(a=>item.id===`scheduler-${a.job}`||item.id===a.job||item.name===a.job||String(item.id).replace(/^scheduler-/,'')===a.job);
   const jobs=base.map(item=>{const al=alertFor(item);const stopped=isAi(item)&&/^UNAVAILABLE$/i.test(item.status||'');

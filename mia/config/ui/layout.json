@@ -1,13 +1,12 @@
 {
   "_about": "T-1394 section 4 / T-1396: the ONE source of layout values (the mockup's LAYOUT object). Code and tests read these numbers, never literal pixels (owner 22 Oct). Generated into the two ui-tokens.css files and mia/web/lib/ui-layout.js by scripts/ui_tokens.py.",
   "topH": 36,
-  "mktH": 186,
+  "stripH": 28,
+  "_stripH": "T-2116 (owner 29 Oct): the ONE thin market strip directly under the header on every page and width: session, mode, Kite, data age, open risk and the index prices (NIFTY 50, BANK NIFTY, FIN NIFTY, MIDCAP, India VIX). Height px with a mouse; on a touch screen it grows to --tap-min (lib/ui-core/ui.css).",
   "kpiH": 60,
   "gap": 8,
   "pad": 8,
   "radius": 8,
-  "rows": 4,
-  "maxCards": 10,
   "rowCard": 86,
   "rowLine": 46,
   "drawerPct": 45,
@@ -19,19 +18,31 @@
   "header": {
     "_about": "owner 22 Oct 19:05: the IST clock stays in the header and nothing from the footer is lost",
     "gap": 8,
-    "end": ["clock", "refresh", "help"],
+    "end": ["clock", "refresh", "alerts", "help"],
     "clock": {"format": "HH:MM", "timeZone": "Asia/Kolkata", "hover": "refresh age"},
     "helpMenu": ["help", "learn", "density", "version"]
   },
   "marketPanel": {
-    "_about": "session + time left, mode, Kite, data age, open risk, indices; no second clock (it is in the header)",
+    "_about": "T-2116: the market strip under the header (no longer in the right rail): session + time left, mode, Kite, data age, open risk, indices; no second clock (it is in the header)",
     "slots": ["session", "status", "openRisk", "indices"]
+  },
+  "ticker": {
+    "_about": "T-2116 (owner 29 Oct): the index part of the market strip. A static row when it fits; when it does not, it scrolls by itself at pxPerSec (paused on hover, focus or touch); with prefers-reduced-motion it is a static row the user scrolls sideways. gap = px between the two copies of the moving row; minSeconds = the shortest loop. Rule: lib/ui-core/ticker.js.",
+    "pxPerSec": 40,
+    "gap": 32,
+    "minSeconds": 12,
+    "_cellCh": "the widest value of each index cell in characters (last 54,925.70; change \u25bc \u22120.54%; age 1 min), so a placeholder that becomes a price never moves the row (no layout shift)",
+    "cellCh": {"last": 9, "change": 8, "age": 5}
+  },
+  "alertsRail": {
+    "_about": "T-2116 (owner 29 Oct): the right alerts rail is CLOSED on every page and width when a page loads (nothing remembers it open). It opens only from the alert icon in the header (the count of open alerts, critical highlighted); the icon again, Esc, a click outside or a page change close it. Open, it lies over the page at the breakpoint's box width (bp.*.box; the full width on a phone). Rule: lib/ui-core/rail.js.",
+    "openOnLoad": false
   },
   "bp": {
     "1366": {"box": 280, "list": 400, "picker": 260, "cols": {"full": 3, "list": 2}, "kpis": 5},
     "1600": {"box": 320, "list": 440, "picker": 280, "cols": {"full": 4, "list": 3}, "kpis": 6},
     "1920": {"box": 320, "list": 480, "picker": 300, "cols": {"full": 4, "list": 3}, "kpis": 6},
-    "phone": {"maxWidth": 779, "kpiWidth": 150, "cols": 1}
+    "phone": {"maxWidth": 599, "landscapeMaxHeight": 500, "landscapeMaxWidth": 1023, "kpiWidth": 150, "cols": 1, "gap": 6, "pad": 6}
   },
   "viewports": {
     "laptop": {"w": 1366, "h": 768},
@@ -39,18 +50,20 @@
     "phone": {"w": 390, "h": 844}
   },
   "text": {"kpiValueMax": 10, "kpiChangeMax": 12},
-  "dashboardHeat": {
-    "_about": "T-1765 (owner 24 Oct: 'i want the heatmap to be visible in the center currently its too low and feels like hiding below... other cards can be moved around'): where the Dashboard heatmap sits, by the grid's drawn column count. slot = its place in the card reading order (1 = right after the first card, the page's most urgent one, so the first-fit packing puts it at the top of the middle columns); w/h = columns and rows it takes. While it is centred every other card is one column wide (a two-column card cannot sit beside a centred heatmap) and the side cards follow Dashboard.jsx CENTRED_ORDER (act-now first). A column count not listed keeps the heatmap last at the default size (the 2-column narrow window lists it under More, t1643). colMin = the narrowest sector column of the map in px (the map flows its sector blocks into as many columns as fit): wide enough that a 10-letter symbol is never cut (HEROMOTOCO needs a 105 px tile, a 210 px column; 200 cut it in a 639 px map at 1673x908), narrow enough that the map gets three columns in the 3-row card at 1366x768 and 1536x730; at four columns the card is 2 of 4 wide, so the map has two columns (260: also at 1920, whose wider map would otherwise leave half the 4-row card empty) and takes all 4 rows. sideRows = rows a side card takes while the heatmap is centred: Sectors (13 rows) and Biggest moves (12 rows) need two rows, which the measured-need growth cannot give them beside a centred heatmap without sending another card to More (t1394-card-scroll at 1920x1080).",
-    "byCols": {
-      "1": {"slot": 1, "w": 1, "h": 1, "colMin": 220},
-      "3": {"slot": 1, "w": 2, "h": 3, "colMin": 200},
-      "4": {"slot": 1, "w": 2, "h": 4, "colMin": 260}
-    },
-    "default": {"w": 2, "h": 2, "colMin": 220},
-    "sideRows": {"sectors": 2, "moves": 2}
+  "chartSearch": {
+    "_about": "T-2170 (owner 29 Oct: one scroll area per page, the shell's main content container): the Charts page's stock search list never scrolls inside. shown = the matches listed at first (the list is as tall as its rows); step = how many more each 'Show more' press adds; typing narrows the list and starts again at shown.",
+    "shown": 8,
+    "step": 8
   },
-  "listCards": {
-    "_about": "T-1513 (owner 23 Oct 22:25: 'no scroll rule on cards is still not followed'): a collapsed card never shows an inner scrollbar; content larger than its slot shows its top facts and the rest behind 'Show details' (web: the drawer; Desk: the card opens in place). Only the card ids listed here (web data-card id, Desk card key) are lists that may scroll inside. Rule: mia/web/lib/ui-core/card-scroll.js; guard: mia/web/tests/e2e/t1513-no-inner-scroll.spec.ts. Empty: the owner's report named the Dashboard heatmap as a scrollbar to remove, so no card is a list yet.",
-    "ids": []
+  "dashboardHeat": {
+    "_about": "T-1765 (owner 24 Oct: 'i want the heatmap to be visible in the center currently its too low and feels like hiding below... other cards can be moved around'): where the Dashboard heatmap sits, by the grid's drawn column count. slot = its place in the card reading order (1 = right after the first card, the page's most urgent one, so the first-fit packing puts it at the top of the middle columns); w = columns it takes (T-2115: its height is its content's). While it is centred every other card is one column wide (a two-column card cannot sit beside a centred heatmap) and the side cards follow Dashboard.jsx CENTRED_ORDER (act-now first). A column count not listed keeps the heatmap last at the default size (the 2-column narrow window lists it under More, t1643). colMin = the narrowest sector column of the map in px (the map flows its sector blocks into as many columns as fit): wide enough that a 10-letter symbol is never cut (HEROMOTOCO needs a 105 px tile, a 210 px column; 200 cut it in a 639 px map at 1673x908), T-2152 follow-up (29 Oct, the alerts rail closed by default makes the content full width): at three columns 220, since the 870 px map at 1366x768 gave 200 px four columns of 213 px and cut HEROMOTOCO (103 px tile); 220 gives three columns there and four at 1536. At four columns the card is 2 of 4 wide and takes all 4 rows, so the map must have two columns to fill it: 370 gives two from the 1600 breakpoint (762 px map) to 1920 (922 px map); 260 gave three there and left 17 % (1673x908) and 22 % (1920x1080) of the screen empty under the map (t552 limit 15 %).",
+    "byCols": {
+      "1": {"slot": 1, "w": 1, "colMin": 220},
+      "3": {"slot": 1, "w": 2, "colMin": 220},
+      "4": {"slot": 1, "w": 2, "colMin": 370}
+    },
+    "default": {"w": 2, "colMin": 220},
+    "_tile": "T-2120 (owner 28 Oct: tiles too small to read, especially on phones): the tile sizes of the map. phoneMinH = a tile's height on a phone (<= bp.phone.maxWidth), the touch floor (touchTarget, WCAG 2.5.5); moveMin / phoneMoveMin = the narrowest tile of the 'By move' grid in px (fewer tiles per row on a phone: 2 in a 352 px card, so a 10-letter symbol and its % change are never cut); textMin = the smallest symbol / % change font in px.",
+    "tile": {"phoneMinH": 44, "moveMin": 90, "phoneMoveMin": 150, "textMin": 12}
   }
 }

@@ -36,7 +36,10 @@ STATUS_FILE = "status.json"
 QUEUED, RUNNING, DONE, FAILED, REFUSED = "QUEUED", "RUNNING", "DONE", "FAILED", "REFUSED"
 OPEN_STATES = (QUEUED, RUNNING)
 MIA = Path(__file__).resolve().parents[2]
-MEMORY_CAP_MB = 2048   # address-space cap of a run (design review 22 Oct: RLIMIT ~2 GB; the jobs container has 6 GB)
+# T-2080 (26 Oct runs FAILED MemoryError at 988 MB resident: the 2 GB RLIMIT_AS cap counted virtual address space, which
+# pyarrow / thread arenas reserve far beyond what is used): the guard is the run's resident-memory budget (run_day
+# --memory-budget-mb, a clean ABORTED stop after the pass that passes it), inside the jobs container's 6 GB.
+MEMORY_BUDGET_MB = 2048
 TIMEOUT_S = 3600       # one step (run or report) stops after this; a full day measured 24 min on 24 Oct (T-1595)
 
 
@@ -269,7 +272,7 @@ def work(now: datetime | None = None, *, requests: Path | None = None, runs: Pat
     source = os.getenv("ORCHESTRATOR_DB_PATH", "").strip()
     data = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
     run_cmd = [py, "-m", "replay_lab.sandbox.run_day", "--date", req["session"], "--out", str(out),
-               "--memory-cap-mb", str(MEMORY_CAP_MB)]
+               "--memory-budget-mb", str(MEMORY_BUDGET_MB)]
     if source:
         run_cmd += ["--orchestrator-db", source]
     if data:

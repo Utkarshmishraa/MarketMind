@@ -23,7 +23,7 @@ test('desk-case-cards: the six KPIs with a value or a reason; a KPI opens its ba
   await openNew(page, fx);
   await readyNew(page);
   const ids = await page.locator('[data-testid="react-desk"] .ui-kpis [data-kpi]').evaluateAll(ns => ns.map(n => (n as HTMLElement).dataset.kpi));
-  expect(ids).toEqual(['open', 'decide', 'watch', 'losses', 'nifty', 'done']);   // T-2111: Watch only, not Waiting for entry
+  expect(ids).toEqual(['open', 'daynet', 'decide', 'watch', 'losses', 'nifty']);   // T-2111: Watch only; T-2113: the day net second (Finished is the list's footer)
   const open = page.locator('[data-testid="react-desk"] [data-kpi="open"]');
   await expect(open.locator('.ui-kpi-value')).toHaveText('12');
   await open.click();

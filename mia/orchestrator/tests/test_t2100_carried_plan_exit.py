@@ -2,7 +2,7 @@
 aware of it and show how much I lose per day by holding the monthly expiry."
 
 The plan exit time (early_exit.yaml time_stop, the 15:15 reminder) applies to intraday plans only: product MIS, a
-contract expiring today or an intraday idea horizon (option_guide.plan_exit_rule, the one rule). A carried option
+contract expiring today or an intraday idea horizon (option_facts.plan_exit_rule, the one rule). A carried option
 (NRML, expiry after today) gets no plan exit; its time facts carry the expiry kind, the sessions left, the time-decay
 holding cost per lot per day (theta x lot) and the overnight gap note. Every position here is SIMULATED; fixed clock."""
 from __future__ import annotations
@@ -14,6 +14,7 @@ import pytest
 import market_schedule
 
 from orchestrator import option_guide as og
+from market_contracts import option_facts
 from orchestrator.ideas import early_exit as ee
 from orchestrator.tests.test_early_exit import ctx, ids, row
 from orchestrator.tests.test_monitor_links import DAY
@@ -34,21 +35,21 @@ WEEKLY = "NIFTY26N1025000CE"
     (None, date(2026, 11, 24), None, True),        # product unknown: fail closed
 ])
 def test_plan_exit_rule(product, expiry, horizon, applies):
-    assert og.plan_exit_rule(product=product, expiry=expiry, today=DAY, horizon=horizon)["applies"] is applies
+    assert option_facts.plan_exit_rule(product=product, expiry=expiry, today=DAY, horizon=horizon)["applies"] is applies
 
 
 def test_expiry_kind_from_the_contract_symbol():
-    assert og.expiry_kind(MONTHLY, "NIFTY") == "MONTHLY"
-    assert og.expiry_kind(WEEKLY, "NIFTY") == "WEEKLY"
-    assert og.expiry_kind("garbage") is None and og.expiry_kind(None) is None
+    assert option_facts.expiry_kind(MONTHLY, "NIFTY") == "MONTHLY"
+    assert option_facts.expiry_kind(WEEKLY, "NIFTY") == "WEEKLY"
+    assert option_facts.expiry_kind("garbage") is None and option_facts.expiry_kind(None) is None
 
 
 def _facts(product="NRML", expiry=date(2026, 11, 24), symbol=MONTHLY, now=None, **over):
     now = now or datetime.combine(DAY, time(14, 55), og.IST)
-    args = dict(expiry=expiry, now=now, cfg=og.load_config(), product=product, strike=25000.0, side="CE",
+    args = dict(expiry=expiry, now=now, cfg=option_facts.load_config(), product=product, strike=25000.0, side="CE",
                 spot=25010.0, iv_pct=13.0, premium=420.0, lot=65.0, tradingsymbol=symbol, underlying="NIFTY")
     args.update(over)
-    return og.time_facts(**args)
+    return option_facts.time_facts(**args)
 
 
 def test_carried_monthly_option_has_no_plan_exit_and_its_holding_cost_is_theta_times_lot():
@@ -57,10 +58,10 @@ def test_carried_monthly_option_has_no_plan_exit_and_its_holding_cost_is_theta_t
     assert "plan_exit" not in f["unavailable"]
     carry = f["carry"]
     assert carry["expiry"] == "2026-11-24" and carry["expiry_kind"] == "MONTHLY"
-    assert carry["sessions_left"] == market_schedule.sessions_between(DAY, date(2026, 11, 24), og.holidays()) > 0
-    cfg = og.load_config()
-    years = og.years_between(datetime.combine(DAY, time(14, 55), og.IST), date(2026, 11, 24))
-    theta = og.bs_theta_per_day(25010.0, 25000.0, years, 0.13, cfg["model"]["risk_free_rate"], "CE")
+    assert carry["sessions_left"] == market_schedule.sessions_between(DAY, date(2026, 11, 24), option_facts.holidays()) > 0
+    cfg = option_facts.load_config()
+    years = option_facts.years_between(datetime.combine(DAY, time(14, 55), og.IST), date(2026, 11, 24))
+    theta = option_facts.bs_theta_per_day(25010.0, 25000.0, years, 0.13, cfg["model"]["risk_free_rate"], "CE")
     assert theta < 0
     assert abs(carry["holding_cost_rupees_per_lot_day"] - (-theta * 65.0)) <= 0.5   # within rounding
     assert "approximate" in carry["holding_cost_label"] and carry["gap_note"].startswith("Overnight gap risk")

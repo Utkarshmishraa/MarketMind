@@ -72,14 +72,15 @@ def test_every_trading_day_answer_agrees(cal, day, state, answer, monkeypatch):
 
 @pytest.mark.parametrize("day,state,answer", CASES)
 def test_every_session_count_agrees(cal, day, state, answer):
-    from orchestrator import desk_day, option_guide, settings_overview
+    from orchestrator import desk_day, settings_overview
+    from market_contracts import option_facts
     from orchestrator.ideas import backtest_gate
     from orchestrator.session import MarketSessionEngine
 
     sched = ms.load(cal.parent / "session_schedule.yaml", calendar_path=cal)
     want = COUNTS[day]
     assert ms.may_be_session(day, sched.closed_days()) is want
-    assert option_guide.is_trading_day(day, sched.closed_days()) is want
+    assert option_facts.is_trading_day(day, sched.closed_days()) is want
     assert desk_day.is_trading_day(day, sched.closed_days()) is want
     assert backtest_gate.trading_day(day, MarketSessionEngine(cal)) is want
     files = settings_overview.Files(MIA.parent, config_dir=cal.parent)

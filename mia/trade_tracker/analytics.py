@@ -21,7 +21,7 @@ from typing import Any, Iterable
 
 import market_schedule
 
-IST = timezone(timedelta(hours=5, minutes=30))
+from market_schedule import IST
 METHODOLOGY = "pa-v1"
 CAPTION = "A pattern in your records, not a diagnosis. Correlation only; small samples mislead."
 

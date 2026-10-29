@@ -9,6 +9,7 @@
   const {trackerPriceWord} = require('../position-price-word.js');
   const {carryWords} = require('../carry-words.js');
   const {stopInForce} = require('../stop-in-force.js');   // T-2050: the one stop of an open leg (Tracker in_force)   // T-2100: a carried option's expiry, holding cost and gap note
+  const {rText} = require('../r-format.js');   // T-2155: the one R text (a trade's own R)
   const {num, money, price, signedMoney, words, hhmm, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-802: the desk model's dates follow its own clock (opts.now), so a fixed clock in a test or replay never shows a
@@ -57,6 +58,13 @@
       readySince: take && s.ready_since ? String(s.ready_since) : null, paper: !take && typeof s.paper === 'string' ? s.paper : ''};
   }
   const WATCH_ONLY = 'Watch only — do not trade';
+  // T-2152: the one take-or-watch wording of a card, for the Desk card and the Charts rail alike: a Ready to take card says
+  // why ("Why take: ..."), a Watch only card says so with its one blocking reason; a test card on TAKE says neither
+  function verdictText(row) {
+    const d = row && row.desk;
+    if (!d) return {why: '', watch: ''};
+    return {why: d.action === 'TAKE' && !row.test && d.why ? `Why take: ${d.why}` : '', watch: d.action !== 'TAKE' ? `${WATCH_ONLY} · ${d.reason}` : ''};
+  }
   // T-2111 ("no buy wording" on a Watch only card): its side names the direction, never the order word: "CE · bullish"
   // for a bought CE, "short CE · option selling", "long · stock" / "short · stock idea" for cash
   const watchSide = label => String(label || '').replace(/^BUY\s+(?=CE|PE|option)/, '').replace(/^SELL\s+(?=CE|PE|option)/, 'short ')
@@ -93,7 +101,10 @@
       return {...s, lanes: own, total: own.reduce((n, l) => n + l.total, 0)};
     });
   }
+  // T-1348 / T-2114 (owner 28-29 Oct): every lane folds (DeskList, remembered per viewer); until the viewer chooses,
+  // Finished is folded, and on a phone Watch only too (My trades and Ready to take stay open everywhere).
   const FOLDED_BY_DEFAULT = Object.freeze(['done']);
+  const FOLDED_ON_PHONE = Object.freeze(['watch', 'done']);
   const TIER_RANK = {critical: 4, action: 3, decide: 2, info: 1};
 
   const tierOfAlert = a => {
@@ -151,7 +162,6 @@
     return out.sort((a, b) => b.first - a.first || String(b.id).localeCompare(String(a.id)));
   }
   const signedNum = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
-  const rText = r => (num(r) ? `${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r).toFixed(2)} R` : 'R unknown');   // a trade's own R
   // Live premium vs entry with its age, and CHASE when the ask is beyond the risk gate's own premium_chase limit
   // (config/risk.yaml entry.max_premium_chase_percent, carried in the check's `limit`; never a number of our own).
   // T-1288: a row the gate never judges (APPROACHING notice, WATCHLIST) carries the server's display-only quote
@@ -1154,7 +1164,8 @@
       if (def.id === 'watch' && o.test) {   // T-2111: TEST rows are never Ready to take
         if (o.testLoading) empty = 'Loading the Test-a-day run…';
         else if (o.testError) empty = `TEST data unavailable: ${o.testError}. Nothing is inferred.`;
-        else if (!src.testQueue) { empty = 'No Test-a-day run on the desk yet. Choose a recorded session on Backtest · Test a day.'; title = `${def.title} · choose a recorded session on Backtest · Test a day`; }
+        // T-1946: no finished run to show: why (useDeskTest testNoRun: the last run's failure in words) and how to start one
+        else if (!src.testQueue) { empty = o.testNoRun || 'No finished Test-a-day run yet. To start one: Backtest › Test a day, pick a recorded day and press Run this day.'; title = `${def.title} · no finished Test-a-day run`; }
         else if (!src.testQueue.day) empty = 'No TEST rows in this run at this time.';
         const tq = src.testQueue;
         if (tq?.day && !tq.today) title = `${def.title} · TEST of ${dayLabel(tq.day)} (latest replay; none today)`;
@@ -1289,7 +1300,7 @@
   const ageText = (seconds, now = deskNow ?? Date.now()) => num(seconds) ? F.ageLabel(seconds, now) : 'age unknown';
   // desk-model.js caseSteps sets the same clock as buildDesk (T-802)
   function setDeskNow(now) { deskNow = now; }
-  const api = Object.freeze({stamp, paperOnlyOf, SETTINGS, LANES, SECTION_OF, sectionOf, deskVerdict, WATCH_ONLY, ASSET_SECTIONS, assetOf, assetSections, FOLDED_BY_DEFAULT, tierOfAlert, RETIRED_ALERT_TYPES,
+  const api = Object.freeze({stamp, paperOnlyOf, SETTINGS, LANES, SECTION_OF, sectionOf, deskVerdict, WATCH_ONLY, verdictText, ASSET_SECTIONS, assetOf, assetSections, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, tierOfAlert, RETIRED_ALERT_TYPES,
     SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, signedNum, rText, premiumFacts,
     hardToExitLine, levelsOfItem, displayName, istClock, phaseOf, expiryFacts, positionLevels, positionPriceWord,
     PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, watchingRows, entryWaitRows,

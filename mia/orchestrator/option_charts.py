@@ -1,7 +1,7 @@
 """Read-only option-chart projections tied to immutable alert evidence."""
 import math
 from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
+from orchestrator.clock import IST
 from market_contracts import indicators as _mi   # T-958: the one indicator implementation
 
 TIMEFRAMES = ("1m", "3m", "5m", "15m", "60m", "day")
@@ -36,7 +36,7 @@ def chart_projection(candles, contract, timeframe):
     # session VWAP (resets each IST date); none on daily candles
     vwaps = ([None]*len(candles) if timeframe == "day" else
              _mi.session_vwap(highs,lows,closes,[c.volume for c in candles],
-                              [c.open_time.astimezone(ZoneInfo("Asia/Kolkata")).date() for c in candles]))
+                              [c.open_time.astimezone(IST).date() for c in candles]))
     levels={name:contract.get(name) for name in (
         "entry", "trigger_premium", "entry_zone_low", "entry_zone_high",
         "stop", "option_stop", "target_1", "target_2")}

@@ -101,16 +101,6 @@ export async function getBatchOverview() {
   return aiFetch('/operations/batches');
 }
 
-export async function getDailyDecisionReports() {
-  const base=orchestratorBaseUrl();
-  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),8000);
-  try {
-    const response=await tracedFetch(`${base}/api/orchestrator/batch/daily?limit=20`,{signal:controller.signal});
-    if(!response.ok)throw new Error('Orchestrator daily reports unavailable');
-    return response.json();
-  } finally {clearTimeout(timer);}
-}
-
 // T-216: after-close batch failures, UNAVAILABLE sources and a missing F&O ban list (read-only).
 export async function getBatchHealth() {
   const base=orchestratorBaseUrl();
@@ -248,19 +238,6 @@ export async function getConsolidatedNews(queryString) {
 export async function getStockDeepDive(ticker) {
   const response = await tracedFetch('/api/stocks/' + encodeURIComponent(ticker) + '/deep-dive');
   if (!response.ok) throw new Error('Failed to fetch stock deep dive');
-  return response.json();
-}
-
-export async function syncKnowledge() {
-  const response = await tracedFetch('/api/knowledge/sync', { method: 'POST', cache: 'no-store' });
-  if (!response.ok) throw new Error('Failed to sync knowledge');
-  return response.json();
-}
-
-// The publish runs in the background; this reports its counts once it finishes.
-export async function getKnowledgeSyncStatus() {
-  const response = await tracedFetch('/api/knowledge/sync/status', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
-  if (!response.ok) throw new Error('Publish status unavailable');
   return response.json();
 }
 

@@ -15,7 +15,7 @@ import pytest
 from .index import index
 
 SANDBOX = "mia/replay_lab/sandbox"
-EXTRA_CLIENTS = {"kiteconnect", "insight_data.gateway_client"}
+EXTRA_CLIENTS = {"kiteconnect", "market_contracts.market_data_client"}
 
 
 def _module_of(rel: str) -> str | None:

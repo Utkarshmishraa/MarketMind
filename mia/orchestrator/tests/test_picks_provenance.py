@@ -2,7 +2,7 @@
 an old database gains the columns without losing rows."""
 import sqlite3
 
-from orchestrator import provenance
+from market_observability import provenance
 from orchestrator.ideas import picks
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.tests.test_picks import at, lv, make_cfg, source

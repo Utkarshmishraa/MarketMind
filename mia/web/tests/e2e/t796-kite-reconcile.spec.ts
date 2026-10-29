@@ -1,14 +1,10 @@
 import {test, expect} from './support/test';
 
-// T-1394: on a phone the template grid has 1 column x LAYOUT.rows slots, so the later cards sit behind the "More (n)" card;
-// open it and read the card's section there (data-more-item), else the card itself.
+// T-2115: every card is drawn at its content height (the phone stacks them all; the "More (n)" card is retired)
 async function cardLocator(page: import('@playwright/test').Page, id: string) {
   const card = page.locator(`[data-card="${id}"]`);
-  const more = page.locator('[data-card="more"]');
-  await expect(card.or(more).first()).toBeVisible({timeout: 30_000});
-  if (await card.count()) return card;
-  await more.click();
-  return page.locator(`.ui-drawer[data-open="true"] [data-more-item="${id}"]`);
+  await expect(card).toBeVisible({timeout: 30_000});
+  return card;
 }
 
 // T-796 (user 15 Oct 12:50 "Trades values are completely mismatching"): Kite's Positions tab averages every buy of the

@@ -43,7 +43,7 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
     await expect(page.locator('[data-ai-label="on"]').first()).toHaveText('AI · qwen2.5:7b-instruct · local · not advice');   // spec 6.9: the label names the model
     await expect(page.locator('[data-card="start"]').getByRole('button', {name: 'Start AI'})).toBeDisabled();   // already loaded
     await expect(page.locator('[data-card="model"]')).toContainText('qwen2.5:7b-instruct');
-    await expect(page.locator('[data-card="tasks"]')).toContainText('alert explain');
+    await expect(page.locator('[data-card="tasks"]')).toContainText('Desk answers and explanations');
     const f = await page.evaluate(() => ({scroll: document.scrollingElement!.scrollHeight > innerHeight + 1,
       cut: [...document.querySelectorAll<HTMLElement>('.ui-kpi:not([data-kpi-hidden]) .ui-kpi-value')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent)}));
     expect(f.scroll, 'nothing scrolls the page').toBe(false);

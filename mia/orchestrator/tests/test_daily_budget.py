@@ -1,7 +1,7 @@
 """T-400.4 daily loss budget: design example 3 corrected by review M1, and the fail-closed cases."""
 from __future__ import annotations
 
-from orchestrator import daily_budget as db
+from market_contracts import daily_budget as db
 from orchestrator import risk_budget as rb
 
 COSTS = rb.load_costs()

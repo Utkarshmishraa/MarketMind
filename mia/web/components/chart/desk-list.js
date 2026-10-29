@@ -14,12 +14,21 @@ import deskRows from '../../lib/desk-logic/desk-rows.js';
 // is not final.
 export const HISTORY_LANE = deskRows.SECTION_OF.ended;
 
-/** One Desk row -> one rail item: an open position opens its Tracker leg; any other row its contract or stock. */
-export function railItem(row) {
+// T-2152: the lanes of the server's take-or-watch verdict (T-2111); their rows carry the Desk's own verdict line
+const VERDICT_LANES = new Set(['decide', 'watch']);
+
+/**
+ * One Desk row -> one rail item: an open position opens its Tracker leg; any other row its contract or stock. In Ready
+ * to take and Watch only (`lane`) the item also carries the Desk's verdict line (desk-rows.js verdictText): "Why take: ..."
+ * or "Watch only — do not trade · <its one reason>".
+ */
+export function railItem(row, lane = null) {
   const label = row.name || row.title || row.symbol || '—';
   const sub = row.line2 || row.sub || '';
   if (row.kind === 'position') return {key: `trade:${row.positionId}`, deskKey: row.key, kind: 'trade', id: row.positionId, label, sub, symbol: row.symbol};
-  return {key: `desk:${row.key}`, deskKey: row.key, kind: 'desk', symbol: row.symbol || null, exchange: row.exchange || null, ideaId: row.ideaId || null, label, sub};
+  const v = VERDICT_LANES.has(lane) ? deskRows.verdictText(row) : null;
+  return {key: `desk:${row.key}`, deskKey: row.key, kind: 'desk', symbol: row.symbol || null, exchange: row.exchange || null, ideaId: row.ideaId || null, label, sub,
+    verdict: v ? v.why || v.watch : ''};
 }
 
 /**
@@ -35,5 +44,5 @@ export function deskSections(reads, {now} = {}) {
   const desk = deskRows.buildDesk({monitor: r.monitor || null, ideas, history, session: r.session || null, limits: {}}, {now: at});
   return desk.lanes.map(lane => ({id: `desk-${lane.id}`, lane: lane.id, title: lane.title, empty: lane.empty,
     open: !deskRows.FOLDED_BY_DEFAULT.includes(lane.id), pending: historyPending && lane.id === HISTORY_LANE,
-    items: (lane.rows || []).map(railItem)}));
+    items: (lane.rows || []).map(row => railItem(row, lane.id))}));
 }

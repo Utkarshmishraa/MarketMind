@@ -5,6 +5,7 @@ import {usePaperLedger} from '@/hooks/usePaperLedger';
 import {cellTestId, cellView, fetchLedgerSession, simulationLabel} from './model';
 import s from './PaperLedger.module.css';
 import {plainLabel} from '@/lib/plain-words';
+import rFormat from '@/lib/r-format.js';   // T-2155: the one R text
 
 const dash = 'Not available';
 const pretty = value => value == null || value === '' ? dash : String(value).replaceAll('_', ' ').toLowerCase();
@@ -59,7 +60,7 @@ function SessionCards({items = [], kind}) {
       <span className={s.sessionMeta}>{item.session || ''}{item.entry_at ? ` · entered ${istStamp(item.entry_at) || 'time unavailable'}` : ''}</span>
       <div className={s.sessionValues}>
         <span>Status: {pretty(item.status)}</span><span>Outcome: {pretty(item.outcome)}</span>
-        {Number.isFinite(item.net_r) ? <span>After costs: {item.net_r.toFixed(2)} R</span> : null}
+        {Number.isFinite(item.net_r) ? <span>After costs: {rFormat.rText(item.net_r)}</span> : null}
         {item.entry_fill_basis ? <span>Entry source: {pretty(item.entry_fill_basis)}</span> : null}
         {item.exit_fill_basis ? <span>Exit source: {pretty(item.exit_fill_basis)}</span> : null}
       </div>

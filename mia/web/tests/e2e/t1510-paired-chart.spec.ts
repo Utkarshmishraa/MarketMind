@@ -50,7 +50,7 @@ async function paneState(p: Locator) {
 async function openOptionIdea(page: Page) {
   await page.goto('/chart');
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
-  await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE');   // the idea's row in the Desk list (Decide now)
+  await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE');   // the idea's row in the Desk list (Ready to take)
   await expect(page.getByTestId('paired-chart')).toHaveAttribute('data-mode', 'pair');
 }
 async function expectAligned(page: Page) {

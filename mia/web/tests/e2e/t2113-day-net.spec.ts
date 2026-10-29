@@ -52,3 +52,17 @@ test('T-2113 a stale day net says STALE on both pages', async ({page}) => {
   await expect(tile).toHaveAttribute('data-age', 'stale');
   await expect(tile.locator('.ui-kpi-age')).toContainText('STALE');
 });
+
+test('T-2113 live 29 Oct 03:20: off-market Trades shows the 28 Oct closing day net with its date, not "Not available"', async ({page}) => {
+  // the fixed Tracker's night answer: the calendar day block of the 29th (0 trades) carrying the 28th's kept figure
+  const asOf = new Date(NOW.getTime() - 3600_000).toISOString();
+  const kept = dayNet(asOf, {state: 'MARKET_CLOSED', label: 'Closed · 28 Oct', session: '2026-10-28', kept: true});
+  await mockTrades(page, {positions: {...POSITIONS, day: {...POSITIONS.day, ...day28(kept), trades: 0}}});
+  await page.clock.setFixedTime(NOW);
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.goto('/personal-trades');
+  const net = page.locator('[data-kpi="net"]');
+  await expect(net.locator('.ui-kpi-value')).toHaveText('−₹13,394', {timeout: 40_000});
+  await expect(net.locator('.ui-kpi-change')).toHaveText('Closed · 28 Oct');
+  await expect(net).not.toContainText('Not available');
+});

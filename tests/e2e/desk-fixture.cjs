@@ -356,13 +356,6 @@ function handle(req, res) {
   if (p === '/api/operations/summary') return json(res, {latest_batch: {services: [{service: 'decisions', status: 'UP', probe_ms: 12, runtime: {working_set_bytes: 104857600}, cpu_percent_one_core: 3}, {service: 'notifier', status: 'NOT_DEPLOYED'}]},
     request_metrics: {decisions: {sample_size: 40, p50_ms: 5, p95_ms: 30, p99_ms: 60, errors: 0}}});
   if (p === '/api/operations/events') return json(res, {items: [{at: iso(1), service: 'decisions', path: '/monitor', ms: 6, status: 200}]});
-  if (p === '/api/orchestrator/replay/kite' && req.method === 'POST') {
-    const bar = (m, o) => ({timestamp: new Date(Date.parse('2026-10-23T03:45:00Z') + m * 60000).toISOString(), spot: o + 2, regime: 'TREND_UP', trade_eligibility: 'CONTEXT_ONLY', blocks: ['SIMULATED option history'],
-      broader_context: {'15m': {trend: 'UP'}}, recorded_decisions: m === 10 ? [{decision: 'CONTEXT'}] : [],
-      candle: {open_time: new Date(Date.parse('2026-10-23T03:45:00Z') + m * 60000).toISOString(), open: o, high: o + 5, low: o - 3, close: o + 2}});
-    return json(res, {session_date: '2026-10-23', timeline: [bar(0, 25100), bar(5, 25102), bar(10, 25104), bar(15, 25106)],
-      summary: {candles_replayed: 4, recorded_alerts: 1}, limitations: ['SIMULATED candles.']});
-  }
   if (p === '/api/operations/batch' && req.method === 'POST') { posts.push({path: p}); return json(res, {ok: true}); }   // T-1607 (SIMULATED)
   // T-1850: one OPEN alert candidate (REPLAY / SIMULATED) whose Approve is refused until the forward paper track exists;
   // a decision POST is recorded in posts
