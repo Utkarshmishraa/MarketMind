@@ -71,6 +71,7 @@ class AiSummary(BaseModel):
     provider: str = Field(min_length=1, max_length=40)
     model: str = Field(min_length=1, max_length=120)
     created_at: str
+    withheld: bool = False   # T-2227: the output guard withheld the model's text; `text` says so in plain words
 
 
 class NewsEvidence(BaseModel):
