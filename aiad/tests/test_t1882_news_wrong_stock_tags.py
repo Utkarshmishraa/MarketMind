@@ -116,3 +116,21 @@ def test_a_story_seen_again_takes_its_new_tags_instead_of_adding_them(conn):
     store.upsert(conn, [({**first, "symbols": ["INFY"]}, ["d" * 32])], datetime(2026, 10, 29, 5, 15, tzinfo=UTC))
     raw = conn.execute("SELECT payload_json FROM news_items WHERE dedup_key = ?", ("d" * 32,)).fetchone()[0]
     assert '"symbols": ["INFY"]' in raw
+
+
+def test_t2242_template_headlines_about_different_companies_never_join():
+    from aiad.news.collector import title_match
+
+    a = {"title": "Q2 Results 2026 Highlights: Acme Steel profit rises 12% on strong demand", "tickers": []}
+    b = {"title": "Q2 Results 2026 Highlights: Zenith Pharma profit rises 12% on strong demand", "tickers": ["SUNPHARMA"]}
+    c = {"title": "Q2 Results 2026 Highlights: Bharat Cement profit rises 12% on strong demand", "tickers": []}
+    assert not title_match(a, b)
+    assert not title_match(a, c)
+
+
+def test_t2242_same_company_untagged_reports_still_join():
+    from aiad.news.collector import title_match
+
+    a = {"title": "Acme Steel Q2 profit rises 12% on strong demand", "tickers": []}
+    b = {"title": "Acme Steel Q2 profit rises 12% on strong demand, says report", "tickers": []}
+    assert title_match(a, b)

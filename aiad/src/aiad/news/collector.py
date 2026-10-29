@@ -146,12 +146,29 @@ def _canonical_tokens(title: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9]+", _normalize(title)) if len(w) >= 4 and w not in _STOP}
 
 
+_GENERIC_CAPS = {"results", "result", "highlights", "highlight", "quarter", "earnings", "profit", "net", "stock", "stocks",
+                 "shares", "share", "market", "markets", "india", "indian", "global", "world", "update", "updates", "news",
+                 "live", "today", "report", "reports", "what", "why", "how", "this", "that", "the", "and", "for", "with",
+                 "from", "after", "year", "annual", "fiscal", "full", "check", "key", "top", "big", "new", "sensex",
+                 "nifty", "here", "all", "your", "its", "will", "may", "says"}
+
+
+def _named_entities(title: str) -> set[str]:
+    """Capitalised words that name a company or person (not template words, quarter labels or years)."""
+    return {w.lower() for w in re.findall(r"\b[A-Z][A-Za-z&]{2,}\b", title or "")
+            if w.lower() not in _GENERIC_CAPS and not re.fullmatch(r"[Qq][1-4]|fy\d*", w.lower())}
+
+
 def title_match(a: dict, b: dict) -> bool:
     """Two reports of one story. T-1882 (live 25 Oct: "JPMorgan raises ICICI Bank target to INR 1,800 for ICICI Bank
     stock" carried INFY): headlines with the same wording about different companies looked alike, so they joined one
     story and build_story merged their stocks. Reports that each name stocks, with none in common, are never joined."""
     ka, kb = set(a.get("tickers") or []), set(b.get("tickers") or [])
     if ka and kb and not ka & kb:
+        return False
+    # T-2242: when the reports do not share a tagged stock, a shared template phrase ("Q2 Results 2026 Highlights: ...")
+    # is not enough; they must also share a named company or person.
+    if not (ka & kb) and not _named_entities(a.get("title", "")) & _named_entities(b.get("title", "")):
         return False
     if _similarity(a.get("title", ""), b.get("title", "")) >= 0.66:
         return True
