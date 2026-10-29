@@ -248,8 +248,8 @@ def _run_text(
         output, checks, errors = text.validate(answer, ctx)
         guard["hits"] = text.violations(checks)
         if not errors and extra_check is not None and output is not None:
-            check, more = extra_check(output.get("text", ""))
-            checks = [*checks, check]
+            more_checks, more = extra_check(output.get("text", ""))   # one check or a list (trade desk: T-1292)
+            checks = [*checks, *(more_checks if isinstance(more_checks, list) else [more_checks])]
             if more:
                 return None, checks, more
         return output, checks, errors
@@ -373,7 +373,7 @@ def _run_desk(req: IntelligenceRequest, conn: sqlite3.Connection, *, search: lib
     # T-500 / E-06: build_prompt keeps the prompt within trade_desk.PROMPT_CHARS by whole evidence sections; a character
     # cut here ended the evidence JSON mid-object and dropped the user's own trades first (rehearsal 9 Oct)
     text_ctx = text.TextContext(purpose="trade_desk", prompt=trade_desk.build_prompt(ctx), max_tokens=700)
-    out = _run_text(req, conn, ctx_override=text_ctx, extra_check=lambda answer: trade_desk.grounding_check(answer, ctx), **kw)
+    out = _run_text(req, conn, ctx_override=text_ctx, extra_check=lambda answer: trade_desk.answer_checks(answer, ctx), **kw)
     if isinstance(out.result, dict) and isinstance(out.result.get("text"), str):   # rehearsal 9 Oct: no raw field names
         out.result = {**out.result, "text": trade_desk.plain_field_names(out.result["text"])}
     out.sources, out.retrieval = sources, retrieval
