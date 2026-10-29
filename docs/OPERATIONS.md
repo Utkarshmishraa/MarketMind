@@ -570,14 +570,18 @@ added here. (The WSL session report that showed these outcomes was deleted with 
   (`deploy/docker/watchdog.py`). The WSL-era `scripts/disk_guard.py` was imported by nothing and is deleted (T-1526).
 - AIAD stays ADVISORY: the go/no-go "Local AI model (advisory)" line reports it without failing; in Docker it is on
   demand (`scripts/mm.ps1 ai on|off|status`) and trading never waits on it.
-- Local model in market hours (T-1221, T-1271). The Docker watchdog loads the model 08:55-15:45 IST on trading days
-  (the market calendar, `mia/market_schedule.py`); its keep-alive ends at 15:45 and Ollama unloads it by itself. Turned
+- Local model in market hours (T-1221, T-1271, T-2206). The Docker watchdog loads the model ONCE per trading day at
+  the warm window start (08:55 IST; the market calendar, `mia/market_schedule.py`), so the first answer at the open
+  is fast; a failed load is retried every 10 minutes until one succeeds. After that the model is kept only for the
+  idle keep-alive (`AIAD_KEEP_ALIVE`, 30 minutes) and never beyond 15:45 (owner decision 29 Oct 2026: keeping it all
+  session held ~8.3 GB of RAM); once it unloads from being idle the watchdog does not load it again that day, and the
+  next question or the Start AI card loads it when needed. Turned
   off by hand with `scripts\mm.ps1 ai off`, it stays off for the rest of that day's window (marker
   `local-data\docker\aiad-state\ai-manual-off`, holds the IST day only); `mm ai on` or the Start AI card on `/ai`
   loads it again and removes the marker. State: `GET /ai/model` on the server (:8000; `loaded`, `idle`, `loading`,
   `unavailable`, with the time of the check). Start: `POST /ai/model/warm` (needs the service token; the web app adds
   it): one load at a time, at most one start a minute (429 otherwise). The server tells AIAD whether today is a
-  session, so a Start AI on an NSE holiday keeps the model only for the idle 30 minutes, not to 15:45.
+  session, so a Start AI on an NSE holiday is never bounded by a session end (idle 30 minutes either way).
 
 ## Dev memory guard (T-1665, development tooling)
 
