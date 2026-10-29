@@ -16,7 +16,7 @@ from typing import Any, Awaitable, Callable
 
 import market_schedule
 from market_contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
-from orchestrator.regime_vocab import to_canonical
+from orchestrator.regime_vocab import no_trend_reason, to_canonical
 from orchestrator import clock as clk
 from orchestrator.clock import ist_hhmm
 from orchestrator.ideas.index_plan import MIN_OPENING_BARS, PLAN_AT, index_plan_event_id   # T-1528: defined once
@@ -154,9 +154,11 @@ def regime_block(snapshot: dict | None, captured_at: str | None) -> dict:
         return {"canonical": None, "native": None, "confidence": None, "as_of": None, "source": "Orchestrator regime snapshot", "stale": None,
                 "reasons": {"canonical": "no regime snapshot stored yet (it is computed during the session)"}}
     c = to_canonical(snapshot.get("regime"), "ORCHESTRATOR_LIVE", captured_at)
+    reason = no_trend_reason(c)
     return {"canonical": c["canonical"], "native": c["native"], "confidence": snapshot.get("confidence"), "as_of": captured_at,
             "source": "Orchestrator regime snapshot", "stale": bool(snapshot.get("stale")),
-            "vocabulary": c["vocabulary"], "reasons": {}}
+            "vocabulary": c["vocabulary"], "qualifier": c.get("qualifier"),
+            "reasons": {"canonical": reason} if reason else {}}
 
 
 def vix_block(indices: Any) -> dict:
@@ -351,11 +353,12 @@ def _source_level(label: str, value: Any, source: str | None, as_of: str | None,
 def morning_brief_block(backdrop: dict, calendar: dict, yesterday: dict, now: datetime) -> dict:
     """T-1218: plain display copy and level selection from the existing plan read model only."""
     regime = backdrop["regime"]
-    raw_bias = regime.get("canonical")
-    bias = raw_bias if raw_bias in ("TREND_UP", "TREND_DOWN", "RANGE") else "UNAVAILABLE"
-    bias_reason = (regime.get("reasons", {}).get("canonical") or "regime value is not one of the supported labels") if bias == "UNAVAILABLE" else None
-    bias = {"value": bias, "source": regime.get("source") or "Orchestrator regime snapshot",
-            "as_of": regime.get("as_of"), "stale": bool(regime.get("stale")), "reason": bias_reason}
+    # T-1980: the bias is the regime owner's word (orchestrator.regime_vocab); a label it keeps without a direction
+    # (LOW/HIGH_VOLATILITY, UNCERTAIN, ...) stays UNAVAILABLE with regime_vocab's plain reason naming the label.
+    reason = regime.get("reasons", {}).get("canonical") or no_trend_reason(regime)
+    bias = {"value": "UNAVAILABLE" if reason else regime.get("canonical"), "native": regime.get("native"),
+            "source": regime.get("source") or "Orchestrator regime snapshot",
+            "as_of": regime.get("as_of"), "stale": bool(regime.get("stale")), "reason": reason}
 
     idx = backdrop["indices"].get("NIFTY") or {}
     source, stamp = idx.get("source") or idx.get("levels_source"), idx.get("as_of") or idx.get("levels_session")
