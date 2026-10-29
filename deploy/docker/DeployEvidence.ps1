@@ -198,22 +198,60 @@ function Test-MmTimeoutError([System.Exception]$Exception) {
     return $false
 }
 
+function Test-MmCleanSample($S) {
+    # T-2309: a sample with nothing to note: status answered 2xx in time, the container healthy, no failed fast pass
+    return ([int]$S.Http -ge 200 -and [int]$S.Http -lt 300 -and -not $S.TimedOut -and "$($S.Health)" -eq 'healthy' -and [int]$S.FastFailures -eq 0)
+}
+
+function Get-MmWatchEarlyStop {
+    # T-2309 (T-2308 review: 15 reads x 20 s on every decisions deploy, never failed): may the watch stop before its window?
+    # -Session 'off' (off-session by the market schedule: decisions runs no fast pass, nothing can change): once the
+    # trailing run of clean samples spans $OffCleanSeconds. -Session 'in': once every sample so far is clean and
+    # $InPasses new fast passes (last_intraday_pass values after the first sample's) completed. -Session '' (unknown): never.
+    # The rollback rule (Get-MmWatchVerdict) runs first on every sample and is unchanged. Returns the reason or ''.
+    param([object[]]$Samples = @(), [string]$Session = '', [int]$EverySeconds = 20, [int]$OffCleanSeconds = 60,
+        [int]$InPasses = 2)
+    if (-not $Samples.Count) { return '' }
+    if ($Session -eq 'off') {
+        $run = 0
+        for ($i = $Samples.Count - 1; $i -ge 0 -and (Test-MmCleanSample $Samples[$i]); $i--) { $run++ }
+        if ($run -ge 2 -and ($run - 1) * $EverySeconds -ge $OffCleanSeconds) { return "off-session: $run clean reads over $(($run - 1) * $EverySeconds) s" }
+        return ''
+    }
+    if ($Session -eq 'in') {
+        if (@($Samples | Where-Object { -not (Test-MmCleanSample $_) }).Count) { return '' }
+        $first = "$($Samples[0].LastPass)"
+        $new = @($Samples | ForEach-Object { "$($_.LastPass)" } | Where-Object { $_ -and $_ -ne $first } | Select-Object -Unique)
+        if ($new.Count -ge $InPasses) { return "in session: $($new.Count) new fast passes completed, every read clean" }
+    }
+    return ''
+}
+
 function Invoke-MmDecisionsWatch {
     # T-1493: sample decisions every $EverySeconds for $Seconds after a deploy that covers it; stops at the first rollback
-    # verdict. -Sample / -Wait are for the stubbed test (no HTTP, no Docker, no sleeping). Returns the verdict + Samples.
+    # verdict. T-2309: also stops early when Get-MmWatchEarlyStop says the watch has seen enough for -Session ('in' / 'off'
+    # from the market schedule, '' = the full window). -Sample / -Wait are for the stubbed test (no HTTP, no Docker, no
+    # sleeping). Returns the verdict + Samples (+ Stopped: the early-stop reason or '').
     param([string]$BaseUrl = '', [string]$Container = '', [int]$Seconds = 300, [int]$EverySeconds = 20,
-        [int]$ErrorReads = 3, [int]$FastFailures = 2, [scriptblock]$Sample = $null, [scriptblock]$Wait = $null)
+        [int]$ErrorReads = 3, [int]$FastFailures = 2, [ValidateSet('', 'in', 'off')] [string]$Session = '',
+        [int]$OffCleanSeconds = 60, [int]$InPasses = 2, [scriptblock]$Sample = $null, [scriptblock]$Wait = $null)
     if (-not $Sample) { $Sample = { Read-MmDecisionsSample -BaseUrl $BaseUrl -Container $Container } }
     if (-not $Wait) { $Wait = { param($s) Start-Sleep -Seconds $s } }
     $reads = [Math]::Max(1, [int][Math]::Ceiling($Seconds / [Math]::Max(1, $EverySeconds)))
     $samples = @()
+    $stopped = ''
     for ($i = 0; $i -lt $reads; $i++) {
         if ($i -gt 0) { & $Wait $EverySeconds }
         $samples += , (& $Sample)
         $v = Get-MmWatchVerdict -Samples $samples -ErrorReads $ErrorReads -FastFailures $FastFailures
-        if ($v.Rollback) { $v.Samples = $samples; return $v }
+        if ($v.Rollback) { $v.Samples = $samples; $v.Stopped = ''; return $v }
+        $stopped = Get-MmWatchEarlyStop -Samples $samples -Session $Session -EverySeconds $EverySeconds `
+            -OffCleanSeconds $OffCleanSeconds -InPasses $InPasses
+        if ($stopped) { break }
     }
+    if ($stopped) { $v.Notes = @(@($v.Notes) | Where-Object { $_ -notlike 'no new fast pass*' }) }
     $v.Samples = $samples
+    $v.Stopped = $stopped
     return $v
 }
 

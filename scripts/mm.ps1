@@ -268,9 +268,14 @@ function WatchDecisions([string]$service) {
     $num = { param($k, $d) $v = "$($conf[$k])".Trim(); if ($v -match '^\d+$') { [int]$v } else { $d } }
     $seconds = & $num 'DEPLOY_WATCH_SECONDS' 300
     if ($seconds -le 0) { Say 'decisions watch off (DEPLOY_WATCH_SECONDS=0)'; return $null }
-    Say "watching decisions for $seconds s (errors roll back, slowness does not)"
+    # T-2309: the market schedule (the one hold rule, default window: cash open-30m to F&O close+5m) says in or off
+    # session; an unanswered rule counts as in session (Held), so the watch waits for fast passes, never less
+    $session = if ((Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json')).Held) { 'in' } else { 'off' }
+    Say "watching decisions for up to $seconds s, $session session (errors roll back, slowness does not; stops early when clean)"
     $v = Invoke-MmDecisionsWatch -BaseUrl $ProdEnv.url -Container "$($ProdEnv.name)-decisions" -Seconds $seconds `
-        -EverySeconds (& $num 'DEPLOY_WATCH_EVERY_SECONDS' 20) -ErrorReads (& $num 'DEPLOY_WATCH_ERROR_READS' 3) -FastFailures (& $num 'DEPLOY_WATCH_FAST_FAILURES' 2)
+        -EverySeconds (& $num 'DEPLOY_WATCH_EVERY_SECONDS' 20) -ErrorReads (& $num 'DEPLOY_WATCH_ERROR_READS' 3) -FastFailures (& $num 'DEPLOY_WATCH_FAST_FAILURES' 2) `
+        -Session $session -OffCleanSeconds (& $num 'DEPLOY_WATCH_OFF_CLEAN_SECONDS' 60) -InPasses (& $num 'DEPLOY_WATCH_IN_PASSES' 2)
+    if ($v.Stopped) { Say "decisions watch stopped early: $($v.Stopped)" }
     foreach ($n in @($v.Notes)) { if ($n) { Say "decisions watch note: $n" } }
     return $v
 }
