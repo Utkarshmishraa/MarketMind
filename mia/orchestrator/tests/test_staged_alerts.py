@@ -29,7 +29,7 @@ def minute_bars(path: dict[str, float], start="09:15", end="15:29", volume=1000)
 def scenario(option_path: dict[str, float]) -> list:
     spot = minute_bars({"09:15": 99.0, "09:41": 100.6})
     premium = minute_bars(option_path)
-    params = staged_defaults()
+    params = {**staged_defaults(), "loss_filters": {"mode": "off"}}   # the lifecycle alone (T-1006 filters: own test)
     return simulate_staged("X", PREV, spot, CONTRACTS, lambda c: premium if c.strike == 105 else [], params)
 
 

@@ -645,6 +645,23 @@ settings:
       compression_range_atr: 0.0
       underlying_confirm: false
       min_trigger_volume_lots: 0
+    loss_filters:
+      mode: enforce
+      apply_to:
+      - STOCK
+      market_agrees:
+        enabled: true
+        index_underlying: NIFTY
+        index: NIFTY 50
+        max_bar_age_minutes: 5
+      cost_share:
+        enabled: true
+        max_pct: 15.0
+      late_cutoff:
+        enabled: true
+        after: CM_CAS.open+285m
+        exposures:
+        - BEARISH
   label: Staged option alert levels
   meaning: 'How staged option ideas are timed and levelled: watch hold, pullback, ATR targets and stop, minimum risk, expiry window, and which indices the rule scans. Expiry window: stock options stock_min_sessions_to_expiry (3 NSE trading sessions: the current month on E-4 and E-3, the next month from E-2; T-1592, was 5 = E-5 under T-598; own row rules.staged_stock_min_sessions_to_expiry); index options index_min_sessions_to_expiry in NSE trading sessions (T-597). Stock option idea reasons include a physical-settlement carry notice citing NSE Clearing circular 109/2018. Strikes (T-876): stock options strike_rule (first_otm); index options index_strike_rule (first_itm, the nearest in-the-money 100-point strike; UNCALIBRATED until the moneyness replay). tick is the 0.05 fallback; a contract''s own Kite tick_size is used when known. at_volume_ratio is time-of-day relative volume (relative_volume).'
   unit: block
@@ -721,6 +738,39 @@ settings:
   decided_by: USER
   how_to_change: 'Owner decision after the replay study (docs/reviews/2026-10/t1342-staged-activation-results.md): ask your developer or assistant to make the change.'
   note: 'T-1342 (22 Oct 2026 HDFCBANK, TMPV, OBEROIRLTY). Candidate values are house hypotheses, not market rules; no exchange source applies. PROVISIONAL replay on four sessions only.'
+- id: rules.staged_loss_filters
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: staged.loss_filters
+  default:
+    mode: enforce
+    apply_to:
+    - STOCK
+    market_agrees:
+      enabled: true
+      index_underlying: NIFTY
+      index: NIFTY 50
+      max_bar_age_minutes: 5
+    cost_share:
+      enabled: true
+      max_pct: 15.0
+    late_cutoff:
+      enabled: true
+      after: CM_CAS.open+285m
+      exposures:
+      - BEARISH
+  label: Staged loss-cutting filters
+  meaning: 'T-1006: three filters decided when a staged stock idea would activate (live and backtest, one definition orchestrator/ideas/loss_filters.py). A failing idea is cancelled ("not taken", reason LOSS_FILTER). (1) market_agrees: the NIFTY 50 has moved the trade''s way since the open (bullish exposure needs a rise, bearish a fall; unknown = not taken). (2) cost_share: the round-trip cost of a T1 exit (charges + slippage) is at most max_pct % of the T1 reward. (3) late_cutoff: no bearish (PE-buy) activation after 285 minutes from the cash open (14:00 IST in every schedule era). mode shadow stamps the verdicts without dropping anything.'
+  unit: block
+  range: 'mode enforce | shadow | off; each filter enabled true | false'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Only through a recorded backtest rebuild that reports each filter and the combination (ticket T-1006): ask your developer or assistant to make the change.'
+  note: 'T-869 study (docs/reviews/2026-10/t869-improvement-study.md, 18 Oct 2026, pre-registered; 614 held-out sessions 2024-04-23..2026-10-16, MODELLED 5-minute premiums): all four filters together cut the loss from Rs 479 to Rs 243 per CE trade (-0.115 to -0.064 R) and PE to -0.029 R (interval includes zero). Harm reduction only, never an edge: the family stays UNPROVEN and held by the backtest gate until a rebuilt backtest is not negative. Thresholds read from development tables; house hypotheses, no exchange source applies.'
 - id: rules.direction_arbiter
   group: rules
   source:
