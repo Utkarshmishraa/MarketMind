@@ -74,10 +74,25 @@
       text: `${h.action === 'SELL' ? 'short' : 'long'} ${h.side}${real(h.strike) ? ` ${fmt(h.strike, 0)}` : ''} (${words(h.direction)}) — ${h.reasons.join('; ')}`,
       title: `${h.reasons.join('\n')}\n\n${h.note || ''}`};
   }
+  function sourceText(source) {
+    const words = String(source || '?').toLowerCase().replaceAll('_', ' ');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+  function expiryText(expiry) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(expiry || ''));
+    if (!match) return '';
+    const [, year, month, day] = match;
+    const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+    if (date.getUTCFullYear() !== Number(year) || date.getUTCMonth() !== Number(month) - 1 || date.getUTCDate() !== Number(day)) return '';
+    const weekday = new Intl.DateTimeFormat('en-GB', {weekday: 'short', timeZone: 'UTC'}).format(date);
+    const monthName = new Intl.DateTimeFormat('en-GB', {month: 'short', timeZone: 'UTC'}).format(date);
+    return `${weekday} ${Number(day)} ${monthName}`;
+  }
   function metaText(data) {
     const when = data.as_of ? whenText(data.as_of) : 'time unknown';
     const age = ageText(data.age_seconds);
-    return `${data.source || '?'} · ${when}${age ? ` · ${age}` : ''}${data.expiry ? ` · exp ${data.expiry}` : ''} · information only, UNCALIBRATED`;
+    const expiry = expiryText(data.expiry);
+    return `${sourceText(data.source)} · ${when}${age ? ` · ${age}` : ''}${expiry ? ` · exp ${expiry}` : ''} · information only, not yet calibrated`;
   }
   // T-836: say why (not live / too old / last refresh failed), never a bare STALE
   const staleText = (data, closed = false) => (data.stale ? (closed
