@@ -50,6 +50,20 @@ def _opened(position: dict) -> datetime | None:
     return _at(position.get("opened_at") or position.get("first_seen"))
 
 
+def _position_id(position: dict) -> str:
+    return str(position.get("id") or position.get("position_id") or position.get("key"))
+
+
+def match_inputs(positions: list[dict] | None) -> tuple | None:
+    """T-2263: every position field ``match`` reads (contract, side, first fill, id), in list order, or None without a
+    list. Two position lists with the same inputs give the same match, so a reader may key a kept result on this
+    instead of the whole Tracker body (whose live price and P&L change on every tick in the session)."""
+    if positions is None:
+        return None
+    return tuple((str(p.get("tradingsymbol") or ""), str(p.get("side") or ""),
+                  str(p.get("opened_at") or p.get("first_seen") or ""), _position_id(p)) for p in positions)
+
+
 def match(ideas: list[dict], positions: list[dict], session: date) -> dict[str, dict]:
     """{idea_id: {"state": MATCHED | UNLINKED | NONE, "position_id", "reason", "basis"}} for every idea with an alert."""
     cands: dict[str, list[dict]] = {}
@@ -65,13 +79,13 @@ def match(ideas: list[dict], positions: list[dict], session: date) -> dict[str, 
     by_position: dict[str, list[str]] = {}
     for idea_id, found in cands.items():
         for p in found:
-            by_position.setdefault(str(p.get("id") or p.get("position_id") or p.get("key")), []).append(idea_id)
+            by_position.setdefault(_position_id(p), []).append(idea_id)
     out: dict[str, dict] = {}
     for idea_id, found in cands.items():
         if not found:
             out[idea_id] = {"state": "NONE", "position_id": None, "reason": "no personal position on this contract and side after the alert", "basis": BASIS}
             continue
-        pid = str(found[0].get("id") or found[0].get("position_id") or found[0].get("key"))
+        pid = _position_id(found[0])
         if len(found) > 1:
             out[idea_id] = {"state": "UNLINKED", "position_id": None, "reason": f"{len(found)} candidate positions", "basis": BASIS}
         elif len(by_position.get(pid, [])) > 1:

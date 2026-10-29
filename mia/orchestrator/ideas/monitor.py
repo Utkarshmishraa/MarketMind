@@ -9,6 +9,8 @@ an unreachable Tracker gives ``active: None`` with a reason, never an empty list
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import hashlib
 import json
 import logging
@@ -23,6 +25,7 @@ from orchestrator.contract_validity import NOT_LIVE, UNVERIFIED, contract_check
 from orchestrator.ideas.series import IST
 from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, LAPSED
 from orchestrator import clock as clk
+from orchestrator.http_perf import ReadFlights
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by market_observability
 PENDING = "PENDING_APPROVAL"
@@ -838,17 +841,41 @@ def report_overdue(store, positions_by_id: dict[str, dict], now: datetime) -> in
 
 # ── Tracker read ────────────────────────────────────────────────────────────────────────────────────────────────────
 
+# T-2263 (live 29 Oct: a Desk load sends /monitor, /monitor?view=alerts and /session-outcomes at once, and each read the
+# Tracker's whole position list, ~170 KB, 90 ms alone): inside ``shared_tracker_read`` (the GET read models only) an
+# identical Tracker read that is already in flight is joined instead of asked again (http_perf.ReadFlights: nothing is
+# kept after it ends, so no answer is older than one read). Each caller parses its own copy, off the event loop. The
+# worker pass, link-on-open and the user's link / adopt actions never enter the block: they always make their own read.
+_TRACKER_FLIGHTS = ReadFlights()
+_SHARED_TRACKER_READ: contextvars.ContextVar[bool] = contextvars.ContextVar("shared_tracker_read", default=False)
+
+
+@contextlib.contextmanager
+def shared_tracker_read():
+    """A read-only GET build: a Tracker positions read joins an identical one in flight (T-2263)."""
+    token = _SHARED_TRACKER_READ.set(True)
+    try:
+        yield
+    finally:
+        _SHARED_TRACKER_READ.reset(token)
+
+
 async def tracker_positions(url: str | None, timeout: float) -> tuple[dict | None, str | None]:
     """All of today's personal positions from the Tracker (open and closed today), or (None, reason)."""
     import httpx
     if not url:
         return None, "Trade Tracker URL not configured"
     from orchestrator.loopback_url import service_client   # T-1568: shared TLS context (no CA-bundle load per read)
-    try:
+    target = f"{url.rstrip('/')}/api/tracker/personal/positions"
+
+    async def fetch() -> bytes:
         async with service_client(timeout) as client:
-            response = await client.get(f"{url.rstrip('/')}/api/tracker/personal/positions", params={"status": "all"})
+            response = await client.get(target, params={"status": "all"})
         response.raise_for_status()
-        body = response.json()
+        return response.content
+    try:
+        raw = await (_TRACKER_FLIGHTS.run((target, timeout), fetch) if _SHARED_TRACKER_READ.get() else fetch())
+        body = await asyncio.to_thread(json.loads, raw)   # T-2263: the ~170 KB parse held the event loop
     except (httpx.HTTPError, ValueError) as exc:
         return None, f"Trade Tracker unreachable ({type(exc).__name__})"
     if not isinstance(body, dict) or not isinstance(body.get("items"), list):
@@ -1489,8 +1516,9 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
 
     async def tracker():
         t = stage_timing.clock()
-        try:
-            return await tracker_positions(tracker_url, cfg["tracker_timeout_seconds"])
+        try:   # T-2263: a GET build (no writes) joins an identical Tracker read in flight
+            with shared_tracker_read() if not writes else contextlib.nullcontext():
+                return await tracker_positions(tracker_url, cfg["tracker_timeout_seconds"])
         finally:
             stage_timing.lap("build.tracker", t)
     (cfg, now), (body, tracker_reason) = await asyncio.gather(

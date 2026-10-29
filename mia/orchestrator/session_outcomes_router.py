@@ -3,7 +3,6 @@ Read model only; nothing here approves, alerts or orders. Contract: orchestrator
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from collections import OrderedDict
 from datetime import date as Date
@@ -14,6 +13,7 @@ from market_observability.step_timing import SERVER_TIMING, StepTimer
 
 from orchestrator import clock as clk
 from orchestrator import session_outcomes
+from orchestrator.ideas import personal_match
 from orchestrator.http_perf import json_body
 
 _log = logging.getLogger(__name__)
@@ -35,7 +35,8 @@ async def _positions(tracker_url: str | None) -> tuple[list[dict] | None, str | 
         timeout = monitor.load_monitoring()["tracker_timeout_seconds"]
     except monitor.MonitoringConfigError as exc:
         return None, f"monitoring config invalid: {exc}"
-    body, reason = await monitor.tracker_positions(tracker_url, timeout)
+    with monitor.shared_tracker_read():   # T-2263: a read model; joins the Desk's identical Tracker read in flight
+        body, reason = await monitor.tracker_positions(tracker_url, timeout)
     return (body["items"], None) if body is not None else (None, reason)
 
 
@@ -81,7 +82,10 @@ def build_router(store, tracker_url: str | None = None) -> APIRouter:
         version_fn = getattr(request.app.state, "read_version", None)
         key = None
         if callable(version_fn):
-            key = (version_fn(), date, limit, journal, json.dumps(positions, sort_keys=True, default=str), reason)
+            # T-2263 (live 29 Oct: p95 3.3 s in the session, 64 ms alone): the key held the whole Tracker body, whose
+            # price and P&L move on every tick, so no read in the session ever reused a kept report. The report reads
+            # only the match inputs of each position (personal_match.match_inputs) and their count.
+            key = (version_fn(), date, limit, journal, personal_match.match_inputs(positions), reason)
             hit = kept.get(key)
             if hit is not None and clk.monotonic() - hit[0] < KEEP_SECONDS:
                 steps.lap("kept")
