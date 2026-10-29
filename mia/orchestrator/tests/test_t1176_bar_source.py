@@ -194,6 +194,7 @@ def test_ideas_history_reads_engine_bars_first_then_falls_back_to_insight(monkey
                            settings=SimpleNamespace(zerodha_api_base_url="https://kite.invalid"), limiter=Limiter(),
                            engine_bars=EngineBars(base="http://engine.test"), history_calls=defaultdict(int))
     now = ist(9, 31).astimezone(UTC) + timedelta(seconds=5)
+    fake.clock = lambda: now   # T-2166: the history slot stamps its send time from the service clock
     bars = run(service_module.IdeasService._history(fake, 256265, "5m", ist(9, 15).astimezone(UTC), now))
     assert len(bars) == 3 and kite.await_count == 0 and waits == []     # engine answered: no limiter slot, no Kite
     assert sum(fake.history_calls.values()) == 0                         # T-1429: only a history read is counted

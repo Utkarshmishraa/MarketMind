@@ -160,12 +160,9 @@ def test_the_exit_window_is_the_closing_auction_and_one_slow_interval_after_the_
 def test_a_closing_auction_pass_tracks_only_open_staged_ideas(tmp_path, monkeypatch):
     from orchestrator.ban_list import BanListStore
     from orchestrator.ideas.pacing import PassTuning
-    from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
-    from orchestrator.ideas import service as service_module
+    from orchestrator.tests.fake_kite import SESSION, at_ist, build_service, lifecycle_only
     service, kite, names = build_service(tmp_path, symbols=8, watch=4, scale=100.0, monkeypatch=monkeypatch)
-    real = service_module.load_params()   # the lifecycle alone: the T-1006 loss filters have their own test
-    monkeypatch.setattr(service_module, "load_params", lambda: {**real, "staged": {**real["staged"],
-                                                                                   "loss_filters": {"mode": "off"}}})
+    lifecycle_only(monkeypatch)   # the lifecycle alone: the T-1006 loss filters have their own test
     service.tuning = PassTuning(fast_budget_s=30.0, slow_budget_s=30.0, cycle_sleep_s=1.0, quote_screen=False)
     store = BanListStore(tmp_path / "ban.sqlite3")
     store.initialize()

@@ -186,6 +186,20 @@ class FakeWatchMarket:
         return self.rows
 
 
+def lifecycle_only(monkeypatch) -> None:
+    """T-1006: the staged loss filters off for a harness that pins the idea lifecycle or its timing alone (the fake NIFTY
+    50 is flat and a fake premium of ~5 on a 100 lot cannot cover its costs, so every stock entry would be cancelled
+    LOSS_FILTER). The filters have their own tests (test_t1006_loss_filters)."""
+    from orchestrator.ideas import service as service_module
+    real = service_module.load_params
+
+    def params() -> dict:   # each caller its own copy, as load_params hands out
+        out = real()
+        out["staged"]["loss_filters"] = {"mode": "off"}
+        return out
+    monkeypatch.setattr(service_module, "load_params", params)
+
+
 def build_service(tmp_path, *, symbols: int = 60, watch: int = 12, scale: float = 400.0, latency_s: float = 0.7,
                   monkeypatch=None):
     """(service, kite, names). ``monkeypatch`` patches the one network function and the option-bias filter."""
