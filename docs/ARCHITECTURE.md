@@ -213,6 +213,10 @@ Closed since 22 Oct: per-row chain freshness (T-1175), the server's second F&O g
 per language (T-958) with the copy guard (T-1180), one alert view-model (T-1181), advice apart from fill facts
 (T-1185), decision and Desk log lines (T-1188), AI egress (T-1258); T-1178 superseded.
 
+Import exceptions added 30 Oct: `mia/replay_lab/tools/strategy_research_study.py` imports the orchestrator's live rules
+read-only to replay them (research report only, T-2350); listed in `docs/architecture/owners.yaml` like the other
+research tools.
+
 Structure moves of 29 Oct (no behaviour change, `docs/reviews/2026-10-29-service-structure-A.md` section 7):
 - the jobs' market-data HTTP client is `market_contracts/market_data_client.py` (was `insight_data/gateway_client.py`;
   replay_lab no longer imports the market-data package, 7 import exceptions deleted).

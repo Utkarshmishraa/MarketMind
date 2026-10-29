@@ -584,7 +584,8 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
                 node.add(f)
             continue
         if f.startswith(PS_TESTS) and name.startswith("Test-") and f.endswith(".ps1"):
-            ps.add(f)
+            if f in ps_tests:   # a Windows script test the change deleted is not run (30 Oct gate)
+                ps.add(f)
             continue
         if not area_of(f) or not f.endswith(SRC_EXT + (".ps1", ".sh", ".txt", ".toml", ".sql", ".ini", ".cfg")):
             continue

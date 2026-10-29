@@ -249,3 +249,12 @@ def test_a_node_test_the_change_deleted_is_not_queued():
     read, listdir = fs(tree)
     r = hp.impact(["mia/tests/test_gone.js", "mia/tests/test_kept.js"], read, listdir, "", ())
     assert r["node"] == ["mia/tests/test_kept.js"]
+
+
+def test_a_windows_script_test_the_change_deleted_is_not_queued():
+    # 30 Oct night: T-2315 deleted deploy/docker/tests/Test-GateImages.ps1 and the gate tried to run it
+    kept = hp.PS_TESTS + "Test-Kept.ps1"
+    tree = {**TREE, kept: "Write-Host ok\n"}
+    read, listdir = fs(tree)
+    r = hp.impact([hp.PS_TESTS + "Test-Gone.ps1", kept], read, listdir, "", ())
+    assert r["ps"] == [kept]
