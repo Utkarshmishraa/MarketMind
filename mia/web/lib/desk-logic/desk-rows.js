@@ -5,7 +5,7 @@
 // desk-model.js reads these bindings from here (never a copy) and re-exports them, so its API is unchanged; the framed
 // Desk loads this file before desk-model.js. Decision support only: nothing here approves, sizes or orders anything.
 (function () {
-  const F = require('./desk-format.js');
+  const F = require('./desk-format-core.js');   // T-2288: only the helpers the row model uses (not the whole desk-format.js)
   const {trackerPriceWord} = require('../position-price-word.js');
   const {carryWords} = require('../carry-words.js');
   const {stopInForce} = require('../stop-in-force.js');   // T-2050: the one stop of an open leg (Tracker in_force)   // T-2100: a carried option's expiry, holding cost and gap note
