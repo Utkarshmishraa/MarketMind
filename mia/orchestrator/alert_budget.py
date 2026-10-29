@@ -16,7 +16,7 @@ from typing import Any, Iterable
 from orchestrator.clock import IST
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 ALERTS_CONFIG = CONFIG_DIR / "alerts.yaml"
-RISK_CONFIG = CONFIG_DIR / "risk.yaml"
+from orchestrator.ideas.risk_gate import RISK_CONFIG   # T-2144: one path of risk.yaml
 CRITICAL, ACTION, INFO = "critical", "action", "info"
 TIERS = (CRITICAL, ACTION, INFO)
 

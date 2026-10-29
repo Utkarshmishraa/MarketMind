@@ -23,6 +23,7 @@ from orchestrator.pipeline import run_analysis
 from orchestrator.kite_messages import KITE_LOGIN_MESSAGE
 from orchestrator.providers import AUTH_FAILED, ProviderError, ProviderManager, kite_token_state
 from orchestrator.risk import RiskEngine
+from orchestrator.ideas.risk_gate import DayRiskMeter
 from orchestrator.storage import Repository, utc_iso
 from orchestrator.clock import IST
 from orchestrator.option_charts import TIMEFRAMES, alert_contract, chart_projection, sample_option_chart
@@ -116,6 +117,7 @@ def create_app(
     candle_manager = CandleManager()
     forecast_engine = ForecastEngine()
     risk_engine = RiskEngine()
+    day_risk = DayRiskMeter()   # T-2144: the ADVISORY risk_today meter lives with the idea risk gate
     level_tracker = LevelTracker()
     from orchestrator.events import DecisionEvents
     decision_events = DecisionEvents()
@@ -336,6 +338,7 @@ def create_app(
     app.state.candle_manager = candle_manager
     app.state.forecast_engine = forecast_engine
     app.state.risk_engine = risk_engine
+    app.state.day_risk = day_risk
     app.state.level_tracker = level_tracker
 
     app.state.decision_events = decision_events
@@ -871,7 +874,7 @@ def create_app(
             "providers": health_rows,
             "latest_decision": await asyncio.to_thread(repo.latest_decision),
             "scheduler": decision_scheduler.status(),   # T-250: last_run_at / next_run_at / last_error
-            "risk_today": risk_engine.risk_today(),     # T-340 polish: top-bar daily loss / trades meter (read-only)
+            "risk_today": day_risk.risk_today(),     # T-340 polish: top-bar daily loss / trades meter (read-only)
             "event_loop": loop_watchdog.stats(),        # T-1568: how often the loop woke late since the start
         }
 
@@ -1103,6 +1106,7 @@ def create_app(
             candle_manager=candle_manager,
             forecast_engine=forecast_engine,
             risk_engine=risk_engine,
+            day_risk=day_risk,
             level_tracker=level_tracker,
             provider_agreement=provider_agreement,
             provider_manager=manager,

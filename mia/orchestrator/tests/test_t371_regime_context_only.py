@@ -4,9 +4,9 @@ from datetime import datetime, timezone
 from orchestrator.contracts import MarketRegime
 from orchestrator.direction import determine_direction
 from orchestrator.forecast import ForecastEngine, SetupState
-from orchestrator.regime import RegimeEvidence
+from orchestrator.ideas.regime import RegimeEvidence
 from orchestrator.risk import RiskEngine
-from orchestrator.tests.test_risk_entry_evidence import clean_day, context
+from orchestrator.tests.test_risk_entry_evidence import context
 
 
 NOW = datetime(2026, 10, 13, 5, 0, tzinfo=timezone.utc)
@@ -55,10 +55,10 @@ def test_regime_label_and_classifier_confidence_do_not_change_direction():
 
 
 def test_regime_label_and_classifier_confidence_do_not_change_risk_verdict():
-    baseline = clean_day(RiskEngine()).evaluate(context())
+    baseline = RiskEngine().evaluate(context())
     for regime, confidence in (("RANGE_BOUND", "WEAK"), ("LOW_VOLATILITY", "WEAK"),
                                ("HIGH_VOLATILITY", "STRONG"), ("UNCERTAIN", "WEAK")):
-        changed = clean_day(RiskEngine()).evaluate(
+        changed = RiskEngine().evaluate(
             replace(context(), regime=regime, regime_confidence=confidence)
         )
         assert changed.decision == baseline.decision

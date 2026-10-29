@@ -107,8 +107,8 @@ def test_ideas_and_inbox_endpoints_filter_by_segment(tmp_path: Path, monkeypatch
 def test_ideas_config_serves_the_risk_limits_from_risk_yaml(tmp_path: Path):
     """Approval cards check 1-lot risk and reward:risk against risk.yaml, not numbers copied into the dashboard."""
     import yaml
-    from orchestrator.risk import _RISK_CONFIG
-    risk = yaml.safe_load(_RISK_CONFIG.read_text(encoding="utf-8"))
+    from orchestrator.ideas.risk_gate import RISK_CONFIG
+    risk = yaml.safe_load(RISK_CONFIG.read_text(encoding="utf-8"))
     settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)
     with TestClient(create_app(settings)) as client:
         limits = client.get("/api/orchestrator/ideas/config").json()["risk_limits"]

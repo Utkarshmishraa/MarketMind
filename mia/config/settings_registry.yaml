@@ -6793,21 +6793,21 @@ code_constants:
      meaning: "family-wise alpha of the Holm correction on paper scores (a statistical convention)"}
   - {file: mia/orchestrator/personal_day_review.py, name: FLIP_WINDOW_DEFAULT, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
      meaning: "minutes within which a re-entry counts as a flip (owner 22 Oct; guardrails.yaml may override; advisory)"}
-  - {file: mia/orchestrator/regime.py, name: ATR_PCT_HIGH, class: TRADING_VALUE, value: 1.5, status: UNCALIBRATED,
+  - {file: mia/orchestrator/ideas/regime.py, name: ATR_PCT_HIGH, class: TRADING_VALUE, value: 1.5, status: UNCALIBRATED,
      meaning: "ATR14 % at or above = EXTREME (T-1161 versions these)"}
-  - {file: mia/orchestrator/regime.py, name: ATR_PCT_LOW, class: TRADING_VALUE, value: 0.3, status: UNCALIBRATED,
+  - {file: mia/orchestrator/ideas/regime.py, name: ATR_PCT_LOW, class: TRADING_VALUE, value: 0.3, status: UNCALIBRATED,
      meaning: "ATR14 % of price below = LOW volatility (T-1161 versions these)"}
-  - {file: mia/orchestrator/regime.py, name: ATR_PCT_NORMAL, class: TRADING_VALUE, value: 0.8, status: UNCALIBRATED,
+  - {file: mia/orchestrator/ideas/regime.py, name: ATR_PCT_NORMAL, class: TRADING_VALUE, value: 0.8, status: UNCALIBRATED,
      meaning: "ATR14 % NORMAL/HIGH boundary (T-1161 versions these)"}
-  - {file: mia/orchestrator/regime.py, name: RSI_BEAR_BAND, class: TRADING_VALUE, value: 45, status: UNCALIBRATED,
+  - {file: mia/orchestrator/ideas/regime.py, name: RSI_BEAR_BAND, class: TRADING_VALUE, value: 45, status: UNCALIBRATED,
      meaning: "RSI momentum band for bearish (T-1161 versions these)"}
-  - {file: mia/orchestrator/regime.py, name: RSI_BULL_BAND, class: TRADING_VALUE, value: 55, status: UNCALIBRATED,
+  - {file: mia/orchestrator/ideas/regime.py, name: RSI_BULL_BAND, class: TRADING_VALUE, value: 55, status: UNCALIBRATED,
      meaning: "RSI momentum band for bullish (T-1161 versions these)"}
-  - {file: mia/orchestrator/regime.py, name: RSI_OVERBOUGHT, class: TRADING_VALUE, value: 70, status: UNVALIDATED,
+  - {file: mia/orchestrator/ideas/regime.py, name: RSI_OVERBOUGHT, class: TRADING_VALUE, value: 70, status: UNVALIDATED,
      meaning: "RSI overbought level (Wilder 1978, a book, not a primary market source)"}
-  - {file: mia/orchestrator/regime.py, name: RSI_OVERSOLD, class: TRADING_VALUE, value: 30, status: UNVALIDATED,
+  - {file: mia/orchestrator/ideas/regime.py, name: RSI_OVERSOLD, class: TRADING_VALUE, value: 30, status: UNVALIDATED,
      meaning: "RSI oversold level (Wilder 1978)"}
-  - {file: mia/orchestrator/regime.py, name: VWAP_BAND, class: TRADING_VALUE, value: 0.001, status: UNCALIBRATED,
+  - {file: mia/orchestrator/ideas/regime.py, name: VWAP_BAND, class: TRADING_VALUE, value: 0.001, status: UNCALIBRATED,
      meaning: "distance from VWAP that counts as ABOVE / BELOW (T-1161 versions these)"}
   - {file: mia/orchestrator/session.py, name: _CLOSING_BEFORE_CLOSE, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
      meaning: "minutes before close where the session phase becomes CLOSING"}

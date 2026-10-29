@@ -283,16 +283,19 @@ def test_risk_engine_has_no_personal_limit_blocks_even_with_a_terrible_day(tmp_p
     cfg = tmp_path / "risk.yaml"
     cfg.write_text("entry:\n  min_risk_reward: 1.5\n  rr_basis: t2\n  last_new_entry_time_ist: '14:45'\n", encoding="utf-8")
     engine = RiskEngine(config_path=cfg)
-    engine.sync_daily_state({"trade_date": datetime.now(IST).date().isoformat(), "trades_taken": 9,
-                             "consecutive_losses": 6, "daily_loss_premium_points": 500.0, "daily_loss_rupees": 99999.0,
-                             "last_stop_at": datetime.now(timezone.utc).isoformat()})
+    # T-2144: a terrible day reaches only the ADVISORY DayRiskMeter (ideas.risk_gate); the RiskEngine never sees it
+    from orchestrator.ideas.risk_gate import DayRiskMeter
+    meter = DayRiskMeter()
+    meter.sync_daily_state({"trade_date": meter._today(), "trades_taken": 9,
+                            "consecutive_losses": 6, "daily_loss_premium_points": 500.0, "daily_loss_rupees": 99999.0,
+                            "last_stop_at": datetime.now(timezone.utc).isoformat()})
     blocks = set(engine.evaluate(_ctx()).blocks)
     personal = {"MAX_TRADES_PER_DAY_REACHED", "MAX_CONSECUTIVE_LOSSES_REACHED", "MAX_DAILY_LOSS_REACHED",
                 "DAILY_LOSS_LIMIT_UNCONFIGURED", "COOLDOWN_ACTIVE", "DAILY_RISK_STATE_UNAVAILABLE",
                 "RISK_PER_TRADE_EXCEEDED", "DAILY_LOSS_REMAINING_EXCEEDED", "DAILY_LOSS_REMAINING_UNAVAILABLE",
                 "RISK_PER_TRADE_LIMIT_UNCONFIGURED", "RISK_LOTS_UNCONFIGURED"}
     assert not blocks & personal, blocks
-    assert engine.risk_today()["enforcement"] == "ADVISORY"
+    assert meter.risk_today()["enforcement"] == "ADVISORY"
     unread = RiskEngine(config_path=cfg)            # no Tracker day state at all
     assert "DAILY_RISK_STATE_UNAVAILABLE" not in unread.evaluate(_ctx()).blocks
 

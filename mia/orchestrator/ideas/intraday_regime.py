@@ -1,7 +1,7 @@
 """T-1354: the current intraday market regime, with its age, for the staged lane's ideas and the backtest gate.
 
 Live engine review 22 Oct 2026: every gate verdict said RANGE|NORMAL_VOL "as of previous close 21 Oct" all day while the
-live regime snapshot (orchestrator/regime.py, NIFTY 5-minute evidence) said BREAKDOWN_FORMING; 167 PE vs 32 CE ideas.
+live regime snapshot (orchestrator/ideas/regime.py, NIFTY 5-minute evidence) said BREAKDOWN_FORMING; 167 PE vs 32 CE ideas.
 The intraday direction never reached the idea or the verdict.
 
 * Correctness (always on): every entry event (IDEA / ACTIVATED / NEW_IDEA) and every backtest-gate verdict carries the

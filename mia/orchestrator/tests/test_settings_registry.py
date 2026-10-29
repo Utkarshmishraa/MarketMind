@@ -114,7 +114,7 @@ def test_the_named_trading_constants_are_trading_values(registry):
     by_key = {(e["file"], e.get("name")): e for e in registry["code_constants"]["constants"] if e.get("name")}
     for key in [("mia/signal_engine/rules.py", "NARROW_RISK_ATR"), ("mia/signal_engine/rules.py", "WIDE_RISK_ATR"),
                 ("mia/orchestrator/ideas/evidence.py", "COST_BAND_R"), ("mia/orchestrator/ideas/vix_context.py", "MIN_SESSIONS"),
-                ("mia/signal_engine/variants.py", "MIN_VERDICT_N"), ("mia/orchestrator/regime.py", "ATR_PCT_HIGH"),
+                ("mia/signal_engine/variants.py", "MIN_VERDICT_N"), ("mia/orchestrator/ideas/regime.py", "ATR_PCT_HIGH"),
                 ("mia/signal_engine/validation.py", "CI_LEVEL")]:
         assert by_key[key]["class"] == "TRADING_VALUE", key
 

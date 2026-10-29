@@ -4,12 +4,12 @@ from __future__ import annotations
 import unittest
 from datetime import datetime
 
-from orchestrator.risk import RiskEngine
+from orchestrator.ideas.risk_gate import DayRiskMeter
 
 
 class RiskTodayTests(unittest.TestCase):
     def test_unavailable_until_tracker_state_is_read(self) -> None:
-        block = RiskEngine().risk_today()
+        block = DayRiskMeter().risk_today()
         self.assertFalse(block["available"])
         self.assertIsNone(block["daily_loss_rupees"])
         self.assertIsNone(block["trades_taken"])
@@ -23,7 +23,7 @@ class RiskTodayTests(unittest.TestCase):
         self.assertEqual(block["enforcement"], "ADVISORY")
 
     def test_reports_counters_and_percentage(self) -> None:
-        engine = RiskEngine()
+        engine = DayRiskMeter()
         engine.sync_daily_state({
             "trade_date": engine.daily_stats().date, "trades_taken": 3, "consecutive_losses": 1,
             "daily_loss_premium_points": 10.0, "daily_loss_rupees": 1500.0})
