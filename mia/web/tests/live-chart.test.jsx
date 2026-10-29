@@ -138,7 +138,7 @@ describe('indicators: no volume and no VWAP on any index series; closed candles 
     const d = deriveChart({ payload: payloadOf(cs, { is_index: true }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
     const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view)} />);
     for (const id of ['vwap', 'volume']) {
-      expect(html).toMatch(new RegExp(`data-ind="${id}"[^>]*aria-disabled="true"[^>]*title="indices have no traded volume"`));
+      expect(html).toMatch(new RegExp(`data-ind="${id}"[^>]*aria-disabled="true"[^>]*title="[^"]*: indices have no traded volume"`));   // T-2340: "<label>: <reason>"
     }
     expect(html).not.toContain('data-ind-reason');
   });
