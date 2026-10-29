@@ -5749,7 +5749,7 @@ settings:
     file: mia/config/broker_rules.yaml
     path: zerodha
   default:
-    verified_on: '2026-10-24'
+    verified_on: '2026-10-29'
     sources:
     - https://support.zerodha.com/category/trading-and-markets/trading-faqs/market-sessions/articles/intraday-auto-square-off-timings
     - https://support.zerodha.com/category/account-opening/resident-individual/ri-charges/articles/auto-square-off
@@ -5757,6 +5757,21 @@ settings:
       fo: '15:26'
       cas_stocks: '15:12'
       non_cas_stocks: '15:25'
+    special_sessions:
+      '2026-11-08':
+        session: NSE-MUHURAT-2026
+        verified_on: '2026-10-29'
+        evidence:
+        - url: https://zerodha.com/marketintel/bulletin/461711/muhurat-trading-session-on-account-of-diwali-november-2026
+          title: 'Zerodha bulletin 461711, 27 Oct 2026: Muhurat Trading session on account of Diwali, November 2026 (F&O stocks MIS/CO square-off 3:12 PM; non-F&O stocks and F&O contracts unchanged)'
+          retrieved: '2026-10-29'
+        - url: https://zerodha.com/marketintel/bulletin/249809/latest-intraday-leverages-mis-bo-co
+          title: 'Zerodha bulletin 249809, updated 29 Oct 2026: Latest Intraday leverages and Square-off timings (standard times: CAS stocks 3:12 PM, non-CAS 3:25 PM, F&O 3:26 PM)'
+          retrieved: '2026-10-29'
+        mis_square_off_ist:
+          fo: '15:26'
+          cas_stocks: '15:12'
+          non_cas_stocks: '15:25'
     auto_square_off_charge:
       rupees_per_order: 50
       gst_pct: 18
@@ -5777,6 +5792,9 @@ settings:
   - url: https://support.zerodha.com/category/account-opening/resident-individual/ri-charges/articles/auto-square-off
     title: 'Zerodha support: Rs 50 + 18 % GST per order when Zerodha squares off intraday (MIS, CO) positions'
     retrieved: '2026-10-24'
+  - url: https://zerodha.com/marketintel/bulletin/461711/muhurat-trading-session-on-account-of-diwali-november-2026
+    title: 'Zerodha bulletin 461711, 27 Oct 2026: Muhurat (Sun 8 Nov 2026) MIS/CO square-off 3:12 PM for F&O (CAS) stocks; standard times unchanged for non-F&O stocks and F&O contracts'
+    retrieved: '2026-10-29'
   note: 'T-400.7 (8 Oct 2026). T-1548 (24 Oct 2026): both pages re-read against the CAS timings, every value equal. T-1546 (dated, no value change): the SEBI 15 Oct 2026 CAS review moves the CAS to 15:30-15:40 and the F&O close to 15:45 from 7 Dec 2026; re-check these Zerodha square-off times before then. T-1544: the exchange rejects an index order above the freeze quantity (rules.exchange_freeze_quantity); splitting is a broker feature, not verified.'
 - id: rules.exchange_freeze_quantity
   group: limits

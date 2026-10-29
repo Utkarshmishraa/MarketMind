@@ -116,9 +116,9 @@ def previous_trading_day(day: date, holidays: dict | None = None) -> date:
     exchange holiday moves to the previous trading day (NSE equity derivatives contract specifications, 'Expiry Day' row,
     and NSE/FAOP/68747 of 25 Jun 2025; verified 7 Oct 2026. SEBI CIR/2025/76 only limits expiries to Tue/Thu). ``holidays`` maps year -> ISO dates for VERIFIED years only (default: config/market_calendar.json via
     market_schedule); a day in a year without a verified list is only moved off weekends (documented approximation).
-    A served special session (Muhurat Sun 8 Nov 2026) is a trading day (T-1641, market_schedule.previous_session)."""
+    A special session (Muhurat Sun 8 Nov 2026) is never an expiry day (T-1652, market_schedule.expiry_day, NSE evidence there)."""
     import market_schedule
-    return market_schedule.previous_session(day, holidays, inclusive=True)   # T-1641: the one session walk
+    return market_schedule.expiry_day(day, holidays)   # T-1652: the one expiry-day walk
 
 
 def modelled_expiries(underlying: str, session: date, model: dict, months: int = 3,

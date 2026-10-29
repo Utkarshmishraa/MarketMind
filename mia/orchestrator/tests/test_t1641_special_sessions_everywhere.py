@@ -78,7 +78,8 @@ def test_expiry_previous_trading_day_helpers_use_the_reader():
     from signal_engine import validation
 
     holidays = ms.load().holidays
-    assert engine.previous_trading_day(MUHURAT, holidays) == MUHURAT        # a served session is a trading day
+    # T-1652: a session, but never an expiry day (NSE moved the 21 Oct 2025 Muhurat-day expiry to Mon 20 Oct 2025)
+    assert engine.previous_trading_day(MUHURAT, holidays) == FRI
     assert engine.previous_trading_day(HOLIDAY_TUE, holidays) == MON
     assert engine.previous_trading_day(SAT, holidays) == FRI
     model = {"expiry_weekday": [{"from": "2025-09-01", "weekday": 1}], "weekly_expiry_underlyings": ["NIFTY"]}

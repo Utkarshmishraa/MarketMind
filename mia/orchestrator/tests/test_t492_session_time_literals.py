@@ -95,7 +95,7 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "deploy/docker/Mirror-Archive.ps1": (1, "G9: Windows task times, hold windows and freeze copies (audit G9 items 1-3)"),
     "mia/config/alerts.yaml": (2, "KEEP: daily summary from 15:45 and watchlist show_from 08:00 display policy times"),
     "mia/config/batches.yaml": (4, "G8: batch slots, day / retry hold, ban-list slots, recorder window (audit G8 item 3)"),
-    "mia/config/broker_rules.yaml": (3, "KEEP: Zerodha MIS square-off times (broker facts, cited in the file)"),
+    "mia/config/broker_rules.yaml": (6, "KEEP: Zerodha MIS square-off times (broker facts, cited in the file): 3 regular + 3 for the Muhurat 8 Nov 2026 row (T-1642, Zerodha bulletin 461711)"),
     "mia/config/family_basis.yaml": (1, "KEEP: basis text naming the 09:30 plan"),
     "mia/config/ideas.yaml": (3, "KEEP: staged earliest / latest_watch / idea_expiry are policy literals calibrated on regular sessions; a special session does not run the lane (staged.special_session_skip)"),
     "mia/config/market_events.yaml": (2, "G8: ban-list evening cutoff 16:00 and decision time 10:00 (audit G8 item 7)"),

@@ -152,8 +152,8 @@ def modelled_expiries(underlying: str, session: date, model: dict, months: int =
         if day.weekday() == _expiry_weekday(day, model) and _weekly_active(underlying, day, model):
             out.add(day)
         day += timedelta(days=1)
-    # T-377 / T-1641: an expiry on a holiday moves to the previous session (the one schedule reader)
-    return sorted(e for e in {market_schedule.previous_session(d, holidays, inclusive=True) for d in out} if e >= session)
+    # T-377 / T-1652: an expiry on a holiday moves to the previous regular session, never onto a special session
+    return sorted(e for e in {market_schedule.expiry_day(d, holidays) for d in out} if e >= session)
 
 
 def nice_step(value: float) -> float:
