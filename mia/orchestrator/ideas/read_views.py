@@ -265,11 +265,60 @@ def desk_row(item: dict) -> dict:
 # older-version figures, cache keys) stay on GET /api/orchestrator/inbox/{event_id}, which the case file reads on open
 # (T-602), and on the default /monitor body.
 DESK_HELD_BACKTEST_KEYS = {
-    "backtest_gate": ("verdict", "code", "reason", "mode", "routing", "family", "cell", "view"),
-    # T-1357 contract: the held card carries its compact figures (payload.backtest_hold.figures)
+    # T-2243: no `reason` (the case file's "Backtest gate" line takes it from the full record on GET /inbox/{event_id})
+    "backtest_gate": ("verdict", "code", "mode", "routing", "family", "cell", "view"),
+    # T-1357 contract: the held card carries its compact figures (payload.backtest_hold.figures); `reason` only when it
+    # has no figures (desk-rows.js backtestHoldLine says "numbers not in this answer (reason)"), DESK_HELD_LIST_CUT
     "backtest_hold": ("family", "code", "reason", "status", "gate", "mode", "figures", "n", "t1_rate",
                       "break_even_rate", "expectancy_after_costs", "stressed", "as_of"),
 }
+# T-2243 (live 29 Oct 12:36: view=desk 416,924 B with 89 held cards, ~4 KB each, budget 400,000 B): what else a held card
+# carried that its list card never shows (pinned by test_t2243_desk_held_list):
+# - no reader in mia/web at all: the market-alignment block (~455 B), the side-cap block, the late-detection block
+#   (~200 B), the display quote's own bookkeeping (display_only, age_s, source, read, cache_age_s);
+# - read only by the case file, which takes the card's full records from GET /inbox/{event_id} when it opens
+#   (desk-model.js withCaseDetail: payload.detail / backtest_gate / backtest_hold, plain, idea_status): every idea reason
+#   after the first (the list's basis line reads the first), the hold reason next to its figures, three figures the held
+#   line never shows (the interval and the session count), the plain block's next step and rupees (the list card draws
+#   its four answers and the chase warning), the status reason (the held chip's tooltip is the card's own backtest line).
+# The default /monitor body keeps everything; the lanes and their rows are not changed (T-1972).
+DESK_HELD_LIST_CUT = {"payload": ("intraday_regime", "side_cap"),
+                      "payload.detail": ("late_detection",),
+                      "backtest_hold.figures": ("ci_high", "ci_low", "sessions"),
+                      "quote_display": ("display_only", "age_s", "source", "read", "cache_age_s"),
+                      "plain": ("next", "rs"),
+                      "idea_status": ("reason",)}
+
+
+def held_list_row(row: dict) -> dict:
+    """T-2243: a held card of view=desk without DESK_HELD_LIST_CUT (a copy; the default body is not changed)."""
+    if not isinstance(row, dict):
+        return row
+    out = dict(row)
+    for key in ("quote_display", "plain", "idea_status"):
+        if isinstance(out.get(key), dict):
+            out[key] = _without(out[key], DESK_HELD_LIST_CUT[key])
+    # the list counts an idea's earlier events (desk-rows.js "+n earlier events"); their ids stay, their facts are on
+    # the default body
+    if isinstance(out.get("earlier_events"), list):
+        out["earlier_events"] = [e.get("event_id") if isinstance(e, dict) else e for e in out["earlier_events"]]
+    pay = out.get("payload")
+    if not isinstance(pay, dict):
+        return out
+    pay = _without(pay, DESK_HELD_LIST_CUT["payload"])
+    detail = pay.get("detail")
+    if isinstance(detail, dict):
+        detail = _without(detail, DESK_HELD_LIST_CUT["payload.detail"])
+        if isinstance(detail.get("reasons"), list):
+            detail["reasons"] = detail["reasons"][:1]
+        pay["detail"] = detail
+    hold = pay.get("backtest_hold")
+    if isinstance(hold, dict) and isinstance(hold.get("figures"), dict):
+        hold = {k: v for k, v in hold.items() if k != "reason"}
+        hold["figures"] = _without(hold["figures"], DESK_HELD_LIST_CUT["backtest_hold.figures"])
+        pay["backtest_hold"] = hold
+    out["payload"] = pay
+    return out
 
 
 # T-1578: the approval line of a HELD_BACKTEST card (approval_decision). Plain words first, then the hold's own figures
@@ -340,14 +389,14 @@ def backtest_families(rows: list) -> tuple[list, dict]:
     for row in rows:
         pay = row.get("payload") if isinstance(row, dict) else None
         if not isinstance(pay, dict) or not any(isinstance(pay.get(p), dict) for p in DESK_HELD_BACKTEST_KEYS):
-            cut.append(row)
+            cut.append(held_list_row(row))
             continue
         pay = dict(pay)
         for part, keys in DESK_HELD_BACKTEST_KEYS.items():
             if isinstance(pay.get(part), dict):
                 pay[part] = {k: pay[part][k] for k in keys if k in pay[part]}
         family = _family_of(pay)
-        out = {**row, "payload": pay}
+        out = held_list_row({**row, "payload": pay})
         cut.append(out)
         if family:
             groups.setdefault(family, []).append(out)
@@ -364,7 +413,11 @@ def backtest_families(rows: list) -> tuple[list, dict]:
             if shared:
                 entry[part] = shared
                 for m in members:
-                    m["payload"][part] = _residue(m["payload"][part], shared)
+                    own = _residue(m["payload"][part], shared)
+                    if own:
+                        m["payload"][part] = own
+                    else:   # T-2243: nothing of its own (the join reads a missing part as {})
+                        del m["payload"][part]
         for m in members:
             m["payload"]["backtest_family"] = family
         families[family] = entry
@@ -390,7 +443,8 @@ def desk_view(result: dict) -> dict:
                        "trimmed_lanes": ["queue.items", "queue.blocked", "queue.hard_to_exit", "queue.held",
                                          "queue.notices", "queue.watch"],
                        "backtest_families": {"lane": "queue.held", "ref": "payload.backtest_family",
-                                             "kept": {p: list(k) for p, k in DESK_HELD_BACKTEST_KEYS.items()}}}}
+                                             "kept": {p: list(k) for p, k in DESK_HELD_BACKTEST_KEYS.items()}},
+                       "held_cut": {p: list(k) for p, k in DESK_HELD_LIST_CUT.items()}}}
 
 
 # T-1269 contract: view=alerts carries, under the FULL body's own key names, only the fields the app shell's global

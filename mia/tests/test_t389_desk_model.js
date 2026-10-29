@@ -598,8 +598,8 @@ test('T-1572 backtestHoldLine reads backtest_hold.figures (the server shape)', (
   assert.match(line, /^STAGED_BREAKDOWN · n 29279 · T1 55% vs break-even 60% · expectancy −₹355\/lot after costs \(stressed −₹420\) · as of 2026-10-22$/);
   // the old top-level keys still read (older stored events)
   assert.match(M.backtestHoldLine({payload: {backtest_hold: {family: 'X', n: 12, t1_rate: 0.5, break_even_rate: 0.4, expectancy_after_costs: 10, stressed: 5, as_of: '2026-10-01'}}}), /^X · n 12 · T1 50% vs break-even 40%/);
-  // no figures anywhere: says so with the reason
-  assert.match(M.backtestHoldLine({payload: {backtest_hold: {family: 'Y', code: 'NO_CELL', figures: {}}}}), /^Y · backtest numbers not in this answer \(NO_CELL\)$/);
+  // no figures anywhere: says so with the reason (T-2229: in plain words)
+  assert.match(M.backtestHoldLine({payload: {backtest_hold: {family: 'Y', code: 'NO_CELL', figures: {}}}}), /^Y · backtest numbers not in this answer \(no cell\)$/);
 });
 
 // T-1478: Desk "n 29279 · −₹355/lot" vs Backtest "−₹360, 55,320 trades" for Staged breakdown PE were two facts read as

@@ -119,7 +119,8 @@ def test_the_joined_cards_are_the_old_cards_for_every_field_the_desk_reads():
     """Side-by-side: each held card put back together equals the old card on DESK_HELD_BACKTEST_KEYS, and every other
     field of the card is unchanged."""
     result = result_with_held()
-    old = [read_views.desk_row(r) for r in copy.deepcopy(result)["queue"]["held"]]
+    # T-2243: the held list form also leaves out DESK_HELD_LIST_CUT (pinned by test_t2243_desk_held_list)
+    old = [read_views.held_list_row(read_views.desk_row(r)) for r in copy.deepcopy(result)["queue"]["held"]]
     joined = join(read_views.desk_view(copy.deepcopy(result)))
     assert len(joined) == len(old) == 125
     for was, now in zip(old, joined):
