@@ -19,7 +19,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Any
 
 import ai_state   # T-1812: the one 'AI is off' answer (mia/ai_state.py)
-from src.core.swr import SWRCache
+from src.core.swr import SWRCache, SafeReason
 from src.services import ai_gateway, market_feed
 from src.services.news_writer import server_writes
 
@@ -153,8 +153,10 @@ def _from_aiad(params: dict) -> tuple[dict | None, str]:
         return None, f"AIAD answered a malformed news page ({type(exc).__name__})"
 
 
-class _NoPage(Exception):
+class _NoPage(SafeReason):
     """AIAD gave no usable page; the reason is the message (never cached)."""
+
+    safe_reason = "AIAD news page unavailable"
 
 
 def _load_page(key: tuple) -> dict:
