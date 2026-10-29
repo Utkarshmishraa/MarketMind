@@ -80,7 +80,6 @@
 .legendSwatch { display: inline-block; width: 12px; height: 3px; margin-right: 4px; vertical-align: middle; }
 .hud { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; font-family: 'IBM Plex Mono', ui-monospace, monospace;
   padding: 4px 8px; border-radius: 6px; background: var(--surface-soft); min-height: 24px; }
-.empty { padding: 18px; text-align: center; color: var(--muted); font-size: 13px; }
 
 .dial { position: relative; width: 120px; height: 120px; margin: 0 auto; }
 .dialCenter { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }

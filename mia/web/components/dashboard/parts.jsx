@@ -5,6 +5,7 @@
 // VIX, session, Kite or open risk here: the Market & status panel shows them once.
 import {IndexDayLine} from './IndexSpark';
 import Popover from '../ui/Popover';
+import EmptyState from '../ui/EmptyState';
 import styles from './Dashboard.module.css';
 import LiveValue from './LiveValue';
 import {NOT_AVAILABLE, dir, fromOpen, indexName, isNum, price, rupees, signedPct, signedPts} from './model';
@@ -55,7 +56,7 @@ export function RangeBar({low, high, last, previous, open, reading = false}) {
 // the card is already its final height while the index feed is read (cards are as tall as their content: no layout shift)
 export function IndexToday({row, phase, spark, can, selected, onSelect, reading = false}) {
   if (reading) row = {symbol: '', provider: null};
-  if (!row) return <p className="ui-state">Not in the index feed.</p>;
+  if (!row) return <EmptyState state="unavailable" reason="This index is not in the index feed." />;
   const fo = fromOpen(row, phase);
   const name = indexName(row);
   const rangeAvailable = isNum(row.low) && isNum(row.high) && (Number(row.high) > Number(row.low) || !['EARLY', 'PREOPEN'].includes(phase?.id));
@@ -103,7 +104,7 @@ export function BreadthBar({breadth}) {
 }
 
 export function BreadthBody({breadth, frozen}) {
-  if (!isNum(breadth?.advances)) return <p className="ui-state">{NOT_AVAILABLE}: {breadth?.sub || 'breadth not in the index feed'}</p>;
+  if (!isNum(breadth?.advances)) return <EmptyState state="unavailable" title="Breadth not available" reason={breadth?.sub || 'breadth is not in the index feed'} />;
   return <>
     <BreadthBar breadth={breadth} />
     <p className={styles.line}><span data-dir="up">{breadth.advances} up</span> · <span data-dir="down">{breadth.declines} down</span> · {breadth.sub}</p>
@@ -141,7 +142,7 @@ export const SECTOR_LABELS = {
 export const sectorLabel = name => SECTOR_LABELS[name] || name;
 
 export function SectorBars({sectors, frozen}) {
-  if (!sectors.length) return <p className="ui-state">Needs company quotes.</p>;
+  if (!sectors.length) return <EmptyState state="waiting" what="company prices" reason="A sector's move is the average of its priced companies." />;
   const scale = Math.max(0, ...sectors.map(s => Math.abs(s.avg)));
   const best = sectors[0], worst = sectors.length > 1 ? sectors[sectors.length - 1] : null;
   return (
@@ -163,8 +164,10 @@ export function SectorBars({sectors, frozen}) {
 }
 
 // ── biggest moves: rising and falling side by side as bars, basis vs previous close or vs the open ────────────────
-function MoverRows({rows, side, scale, onOpen}) {
-  if (!rows.length) return <p className="ui-state">No priced companies {side === 'up' ? 'rising' : 'falling'}.</p>;
+// T-1098: no priced company on either side = waiting for prices; one side empty while the other has rows = nothing today
+function MoverRows({rows, side, scale, onOpen, anyPriced}) {
+  if (!rows.length) return anyPriced ? <EmptyState title={`No company ${side === 'up' ? 'rising' : 'falling'}`} today />
+    : <EmptyState state="waiting" what="company prices" />;
   return (
     <ol className={styles.barList}>
       {rows.map(r => (
@@ -180,16 +183,17 @@ function MoverRows({rows, side, scale, onOpen}) {
 
 export function MoversBody({lists, basis, onBasis, onOpen, frozen}) {
   const scale = Math.max(0, ...[...lists.rising, ...lists.falling].map(r => Math.abs(r.move)));
+  const anyPriced = lists.rising.length + lists.falling.length > 0;
   return <>
     <nav className={styles.seg} aria-label="Movers basis">
       <button type="button" aria-pressed={basis === 'prev'} onClick={() => onBasis('prev')}>vs previous close</button>
       <button type="button" aria-pressed={basis === 'open'} onClick={() => onBasis('open')}>vs open</button>
     </nav>
     {frozen && <p className={styles.dim} data-stale>{frozen}</p>}
-    {lists.unavailable ? <p className={styles.unavailable} data-testid="movers-unavailable">{lists.unavailable}</p> : (
+    {lists.unavailable ? <div data-testid="movers-unavailable"><EmptyState state="unavailable" title="Movers not available" reason={lists.unavailable} /></div> : (
       <div className={styles.movers} data-stale={Boolean(frozen) || undefined} data-testid="movers-bars">
-        <div><h3 className={styles.h3}>Rising</h3><MoverRows rows={lists.rising} side="up" scale={scale} onOpen={onOpen} /></div>
-        <div><h3 className={styles.h3}>Falling</h3><MoverRows rows={lists.falling} side="down" scale={scale} onOpen={onOpen} /></div>
+        <div><h3 className={styles.h3}>Rising</h3><MoverRows rows={lists.rising} side="up" scale={scale} onOpen={onOpen} anyPriced={anyPriced} /></div>
+        <div><h3 className={styles.h3}>Falling</h3><MoverRows rows={lists.falling} side="down" scale={scale} onOpen={onOpen} anyPriced={anyPriced} /></div>
       </div>
     )}
   </>;
@@ -201,8 +205,8 @@ const safeUrl = value => { try { const u = new URL(value); return ['http:', 'htt
 
 export function NewsBody({news, limit = 3, mine = []}) {
   if (news.loading) return <p className="ui-state">Reading the news feed…</p>;
-  if (!news.available) return <p className="ui-state">{NOT_AVAILABLE}: {news.error || 'news feed not read'}</p>;
-  if (!news.stories.length) return <p className="ui-state">No stories in the last day.</p>;
+  if (!news.available) return <EmptyState state="unavailable" title="News not available" reason={news.error || 'the news feed was not read'} />;
+  if (!news.stories.length) return <EmptyState title="No stories in the last day" />;
   const named = new Set(mine);
   return <ul className={styles.news} data-testid="dash-news">
     {news.stories.slice(0, limit).map((s, i) => {
@@ -275,9 +279,9 @@ export function HeatBody({universe, groups, mode, onOpen, frozen, fresh, colMin 
       style={heatVars(colMin)}
       aria-busy={universe.status === 'SWITCHING' || undefined} aria-label={`${universe.name || 'Index'} companies, price move only`}>
       {!universe.items.length && (universe.status === 'LOADING' ? <p className="ui-state" role="status" aria-label="Loading companies">Loading companies…</p>
-        : <p className="ui-state">{universe.status === 'DEGRADED'
-          ? 'Kite quotes are not available. Reconnect the broker session in System › Kite. No substitute list is shown.'
-          : 'No verified company list for this index. No substitute list is shown.'}</p>)}
+        : universe.status === 'DEGRADED'
+          ? <EmptyState state="unavailable" title="Company prices not available" reason="Kite quotes are not available. Reconnect the broker session in System › Kite. No substitute list is shown." />
+          : <EmptyState state="unavailable" title="No company list for this index" reason="There is no verified company list for this index. No substitute list is shown." />)}
       {groups.map(g => (
         <div key={g.name || 'all'} className={styles.sector} data-sector={g.name || undefined}>
           {g.name && <div className={styles.sectorHead} title={`${g.name}: ${g.items.length} ${g.items.length === 1 ? 'company' : 'companies'}${isNum(g.avg) ? `, equal-weighted ${signedPct(g.avg)}` : ''}`}>

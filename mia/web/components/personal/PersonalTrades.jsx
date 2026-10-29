@@ -38,6 +38,7 @@ import {Tag, TradeHead, tradeCards} from './TradeFile';
 import {useContractQuickView} from '@/components/chart/quick-view-context';
 import styles from './PersonalTrades.module.css';
 import Loading from '@/components/ui/Loading';
+import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
 import {useOwnerTradesAccess} from '@/lib/use-shell-status';
 import {PRIVATE_LINE} from '@/lib/owner-private.mjs';
@@ -144,7 +145,7 @@ function Section({title, rows, ctx, selectedId, onSelect, viewed, testid, empty}
     </FoldHead>
     {open ? <div id={`${testid}-rows`}>
       {rows.map(row => <Row key={row.id} row={row} ctx={ctx} selected={selectedId === row.id} onSelect={onSelect} viewed={viewed} />)}
-      {!rows.length && empty ? <p className={styles.empty}>{empty}</p> : null}
+      {!rows.length && empty ? <EmptyState {...empty} /> : null}
     </div> : null}
   </div>;
 }
@@ -198,6 +199,12 @@ function TradeAlerts({now}) {
   </section>;
 }
 
+// T-1098: the list's empty states are the shared EmptyState (waiting / nothing today); its session words come from the
+// shell's session/mode answer. No Kite fills read yet = waiting for them, never "no positions".
+const CLOSED_TODAY_EMPTY = {state: 'none', title: 'No trades closed today', today: true};
+const openEmpty = strip => (strip?.lastSync ? {state: 'none', title: 'No open positions', reason: 'Kite reports nothing open right now.', today: true}
+  : {state: 'waiting', what: 'your Kite positions', reason: 'The Trade Tracker has not read Kite fills yet.'});
+
 /** The list column of Today or History. */
 function TradesList(props) {
   const {tab, lanes, filter, onFilter, range, onRange, selectedId, onSelect, ctx, viewed, strip, demo, errors, positionsNotice, onSync, syncing, syncMsg, loading, execPattern} = props;
@@ -212,9 +219,9 @@ function TradesList(props) {
   const actIn = {open, carried, closedToday: []};
   const sections = {
     open: <Section key="open" title="Open now · money at risk first" testid="lane-open" rows={open} {...sel}
-      empty={!lanes.carried.length && !errors.positions && !positionsNotice ? 'No open positions. Nothing open right now, or Kite is not logged in on the live machine.' : ''} />,
+      empty={!lanes.carried.length && !errors.positions && !positionsNotice ? openEmpty(strip) : null} />,
     carried: lanes.carried.length ? <Section key="carried" title="Open · carried" testid="lane-carried" rows={carried} {...sel} /> : null,
-    closedToday: <Section key="closedToday" title="Closed today · newest first" testid="lane-closed-today" rows={pick(lanes.closedToday)} {...sel} empty="No trades closed today." />,
+    closedToday: <Section key="closedToday" title="Closed today · newest first" testid="lane-closed-today" rows={pick(lanes.closedToday)} {...sel} empty={CLOSED_TODAY_EMPTY} />,
   };
   const todayOrder = orderSections('trades', phase, id => ((actIn[id] || []).some(r => urgencyOf(rowView(r, ctx).chip.tier) === 'act') ? 'act' : 'info'));
   return <>
@@ -250,7 +257,7 @@ function TradesList(props) {
       <Section title="Closed today" testid="lane-closed-today" rows={pick(lanes.closedToday)} {...sel} />
       <div className={styles.sec}><span>Earlier · range</span><span className={styles.num} data-tone={tone(earlierSum.net)} title={earlierSum.title}>{earlierSum.text}</span></div>
       {pick(lanes.earlier).map(row => <Row key={row.id} row={row} ctx={ctx} selected={selectedId === row.id} onSelect={onSelect} viewed={viewed} />)}
-      {!lanes.earlier.length && !errors.trades ? <p className={styles.empty}>No earlier trades recorded in this range (an empty day is no trades recorded, not zero).</p> : null}
+      {!lanes.earlier.length && !errors.trades ? <EmptyState title="No earlier trades in this range" reason="A day with no rows had no trades recorded; it is not a zero result." /> : null}
     </>}
   </>;
 }
@@ -346,8 +353,9 @@ function OwnerPersonalTrades({config}) {
   const screen = personalScreen({base, positions, live, riskDay, kitePositions, trades, config, now});
   const ctx = {kiteBreakdown: screen.kiteBreakdown, config, now, day: base.posData?.day, priceQuote: base.posData?.quote, learn, strip: screen.strip, kite: screen.kite,
     onSetPlan: acts.setPlan};
+  const shellSession = useShellSession();
   const kpis = tradesKpis({day: base.posData?.day, strip: screen.strip, lanes, ctx, riskDay: riskDay.data, riskDayAt: riskDay.at, riskDayError: riskDay.error,
-    loading: positions.loading, error: screen.errors.positions, staleAfterS: config?.staleSeconds || 60});
+    loading: positions.loading, error: screen.errors.positions, staleAfterS: config?.staleSeconds || 60, session: shellSession});
 
   // until the user picks a row, the open trade with the most money at risk is selected on Today (else the first closed row); on History the
   // newest closed trade. A row the user chose is never replaced.

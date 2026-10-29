@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import s from './MarketInsight.module.css';
 import MultiLine from './MultiLine';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
-import { DataStateBar, Empty, Panel, Pill, BtnGroup } from './ui';
+import { DataStateBar, Panel, Pill, BtnGroup } from './ui';
+import EmptyState from '@/components/ui/EmptyState';
 import { DASH, fixed, isNum, price } from './lib/format';
 import { SYMBOLS } from './lib/labels';
 
@@ -81,7 +82,7 @@ export function SmartOiView(p) {
         <DataStateBar data={data} error={error} loading={loading} session={session} now={now} />
         <p className={s.caveat}>Smart OI per candle = change in (sum PE OI - sum CE OI) over the candle, in units. Index candles come from recorded minute snapshots of the index level. Volume = {d.volume_basis || 'option contracts traded in the candle'}. OI change {d.change_basis || 'since the first snapshot of the session'}.</p>
       </Panel>
-      {!n ? <Empty>{d.reason || `Awaiting intraday candles for ${symbol}`}</Empty> : <>
+      {!n ? <EmptyState state="waiting" what={`intraday candles for ${symbol}`} reason={d.reason} /> : <>
         <div className={s.dual}>
           <Panel title={`${symbol} OHLC · Smart OI flow · Volume`}>
             <div className={s.hud}>

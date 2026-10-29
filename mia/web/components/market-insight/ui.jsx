@@ -37,10 +37,6 @@ export function Stat({ label, value, sub, tone, title }) {
   );
 }
 
-export function Empty({ children }) {
-  return <div className={s.empty} role="status">{children}</div>;
-}
-
 /** The build-up class exactly as the backend gave it (null -> Unclassified), coloured by the service's reading on that
  * leg (T-898: `side` CE / PE; PE short build-up reads bullish like the service, labels.js BUILDUP_READING). */
 export function BuildupPill({ value, side, full = true }) {

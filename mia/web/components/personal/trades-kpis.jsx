@@ -4,6 +4,7 @@
 // formatting. Open risk at the stops is NOT here (it lives once, in the Market panel); Kite cash is on Trades › Holdings.
 import {kpiMoney, sentenceMoney} from '@/lib/ui-core/money.js';
 import {dayNetKpi, dayNetView, isNum} from '@/lib/personal-trades';
+import {emptyLine} from '@/lib/ui-core/empty-words.js';
 import {allRows, matchesFilter} from './model';
 
 const num = v => (isNum(v) ? Number(v) : null);
@@ -53,11 +54,13 @@ export function ruleCounts(lanes, ctx) {
  * The six KPIs in priority order (the 6th shows from 1600 px; at 1366 it stays in the 5th KPI's drawer).
  * `at` is the last successful Kite fills read (the age of every Tracker figure); `closed` = the session is over.
  */
-export function tradesKpis({day, strip, lanes, ctx, riskDay, riskDayAt, riskDayError, loading, error, staleAfterS = 60}) {
+export function tradesKpis({day, strip, lanes, ctx, riskDay, riskDayAt, riskDayError, loading, error, staleAfterS = 60, session = null}) {
   const at = strip?.lastSync || null;
   const closed = Boolean(strip?.marketClosed);
   const base = {asOf: at, staleAfterS, closed};
-  const why = error ? `Trade Tracker positions not readable (${error})` : !at && !loading ? 'Kite fills not synced yet' : null;
+  // T-1098: the shared empty words (ui/EmptyState): no fills read yet is waiting for them (pre-open: "Expected from 09:15")
+  const why = error ? emptyLine({state: 'unavailable', title: 'Trade Tracker positions not readable', reason: error})
+    : !at && !loading ? emptyLine({state: 'waiting', what: 'Kite fills', session}) : null;
   const na = (k) => (why && k.value === null ? {...k, reason: why} : k);
   // T-2113: Net today is the Tracker's ONE day net (Kite positions P&L from each leg's entry - charges paid today), the same
   // figure as the Dashboard "My day, net"; its own as-of and STALE / closed state (the closed-legs-only sum is gone)

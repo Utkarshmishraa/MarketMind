@@ -2563,7 +2563,9 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid va
 .empty-state { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px dashed var(--border-strong); border-radius: 10px; color: var(--muted); font-size: 14px; line-height: 1.45; }
 .empty-state strong { display: block; color: var(--text); font-size: 14px; font-weight: 650; margin-bottom: 1px; }
 .empty-state svg { flex: 0 0 auto; width: 20px; height: 20px; margin-top: 1px; color: var(--muted); }
-.empty-state[data-kind='closed'] svg, .empty-state[data-kind='disconnected'] svg { color: var(--tone-warning); }
+.empty-state [data-part] { display: block; }
+.empty-state[data-state='waiting'] svg { color: var(--act, var(--tone-warning)); }
+.empty-state[data-state='unavailable'] svg { color: var(--tone-warning); }
 .details-fold { margin: 6px 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .details-fold > summary { cursor: pointer; padding: 6px 10px; font-size: 13px; font-weight: 600; color: var(--muted); list-style: none; }
 .details-fold > summary::before { content: '▸ '; } .details-fold[open] > summary::before { content: '▾ '; }

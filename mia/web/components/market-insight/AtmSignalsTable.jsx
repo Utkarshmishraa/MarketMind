@@ -1,7 +1,8 @@
 'use client';
 import { useState } from 'react';
 import s from './MarketInsight.module.css';
-import { BtnGroup, BuildupPill, DataStateBar, Empty, Panel, Pill } from './ui';
+import { BtnGroup, BuildupPill, DataStateBar, Panel, Pill } from './ui';
+import EmptyState from '@/components/ui/EmptyState';
 import { DASH, enumLabel, fixed, isNum, price, rupees, strike as fmtStrike } from './lib/format';
 import { MODEL_IV_LABEL, RULE_MATCH, SCORE_NOTE, SYMBOLS, UNCALIBRATED, changeWindowText, modelIvNote, patternName, patternText, pcrBand, pcrWindowLabel } from './lib/labels';
 
@@ -163,7 +164,7 @@ export default function AtmSignalsTable({ data, error, loading, session, now, on
           options={[['MATRIX', 'Strike matrix (5)'], ['BUYER', 'Long build-up patterns'], ['SELLER', 'Short build-up patterns'], ['TOP', 'Top rule matches (4 indices)']]} />
       </div>
       <DataStateBar data={data} error={error} loading={loading} session={session} now={now} />
-      {!entries.length ? <Empty>Waiting for the ATM ± 2 option chain and OTT indicators…</Empty>
+      {!entries.length ? <EmptyState state="waiting" what="the ATM ± 2 option chain and OTT indicators" />
         : mode === 'TOP' ? <TopPicksTable entries={entries} onOpenChart={onOpenChart} />
           : <>
             {entry?.status === 'INSUFFICIENT_DATA' ? <p className={s.watch}>{entry.symbol}: INSUFFICIENT DATA — {entry.reason}</p> : null}
