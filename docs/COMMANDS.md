@@ -157,7 +157,7 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mn
 # G9 (24 Oct 2026): ONE hold rule (scripts/mm_policy.py day_window) for the gate, mm.ps1, Run-Docker, the volume and
 # nightly scripts and the watchdog; FREEZE_START/END are schedule anchors (CM_CAS.open-60m, FO.close+5m) resolved per
 # day: 08:15-15:45 on a regular day, Muhurat Sun 8 Nov 2026 13:20-15:50. Ask it:
-# `python3 scripts/market_hours_guard.py --json [--now ISO | --day YYYY-MM-DD] [--start A --end B]` (PowerShell:
+# `python scripts/market_hours_guard.py --json [--now ISO | --day YYYY-MM-DD] [--start A --end B]` (PowerShell:
 # deploy/docker/MarketHoursHold.ps1 Get-ChangeFreezeHold / Get-MarketHoursHold call it; no Python answering = held).
 # T-1527: deploy/docker/run-docker.sh is only the gate's `context` command (its Linux deploy commands are deleted). MM_NOW=<ISO time> fixes the clock for a test.
 # T-1561: fails CLOSED (a missing result, a [FAIL] line or a job that never reported fails it; "Jobs reported: N of N");
