@@ -552,7 +552,7 @@ settings:
     service: orchestrator
   default: kite_history
   label: Index and stock bars from (one candle owner)
-  meaning: 'Where decisions read the intraday (1m / 5m / 15m) bars of NIFTY and the stocks (the ideas passes and the NIFTY pipeline). kite_history = the market-data history endpoint only (today''s behaviour). measure = the same answers, plus the signal engine''s bars of each window read alongside and compared, with history calls per hour and how many the engine could have answered (GET /api/orchestrator/ideas/status, timeliness.bar_source; log line bar_source_hour). engine = the signal engine''s completed 1-minute bars first; any window the engine cannot prove complete and current falls through to history. Unset or unknown means kite_history.'
+  meaning: 'Where decisions read the intraday (1m / 5m / 15m) bars of NIFTY and the stocks (the ideas passes and the NIFTY pipeline). kite_history = the market-data history endpoint only (the code default when unset). The live stack sets engine in deploy/docker/compose.yaml (since 21 Oct, T-1176): index and stock bars come from the signal engine first; option bars still come from Kite history (ideas.option_bars_source, T-2204). measure = the same answers, plus the signal engine''s bars of each window read alongside and compared, with history calls per hour and how many the engine could have answered (GET /api/orchestrator/ideas/status, timeliness.bar_source; log line bar_source_hour). engine = the signal engine''s completed 1-minute bars first; any window the engine cannot prove complete and current falls through to history. Unset or unknown means kite_history.'
   unit: choice
   range: kite_history | measure | engine
   risk_class: OPERATIONS
