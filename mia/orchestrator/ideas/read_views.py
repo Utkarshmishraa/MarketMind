@@ -424,6 +424,38 @@ def backtest_families(rows: list) -> tuple[list, dict]:
     return cut, families
 
 
+# T-2245 (live 29 Oct 13:36: an open position row is 5-10 KB, `active` 44,704 B for 5 positions): fields of a position
+# row that NO script in mia/web reads (pinned by test_t2245_desk_active_list: a reader of one fails the test). Unlike an
+# entry card, a position has no detail read on open (the case file draws the row itself), so only fields with no reader
+# anywhere can go; every field a list row, the case file, the KPI strip or the alert rules read stays. The rows
+# themselves (which positions, their order) are never touched (T-1972); the default /monitor body keeps everything.
+DESK_ACTIVE_LIST_CUT = {"": ("execution_comparison", "last_alert", "link_candidates", "levels_status", "plan_state",
+                             "plan_words", "current_stop_source"),
+                        "time_facts": ("information_only", "minutes_to_fo_close", "minutes_to_mis_square_off",
+                                       "plan_exit_rule", "theta_label", "theta_per_day_label",
+                                       "theta_to_plan_exit_pct_of_premium", "theta_to_plan_exit_r",
+                                       "theta_to_plan_exit_rupees_per_lot_calendar"),
+                        "evidence": ("association", "inputs_hash"),
+                        "early_exit": ("not_evaluated",),
+                        "verdict": ("advised_stop", "rules_basis", "rules_broken"),
+                        "risk_now": ("r_multiple_basis",),
+                        "exit_value": ("quote_ltp", "quote_read", "vs_ltp")}
+DESK_ACTIVE_ALERT_CUT = ("latency_seconds", "retired_label")
+
+
+def active_list_row(row: dict) -> dict:
+    """T-2245: an open position of view=desk without DESK_ACTIVE_LIST_CUT (a copy; the default body is not changed)."""
+    if not isinstance(row, dict):
+        return row
+    out = _without(row, DESK_ACTIVE_LIST_CUT[""])
+    for key, keys in DESK_ACTIVE_LIST_CUT.items():
+        if key and isinstance(out.get(key), dict):
+            out[key] = _without(out[key], keys)
+    if isinstance(out.get("alerts"), list):
+        out["alerts"] = [_without(a, DESK_ACTIVE_ALERT_CUT) for a in out["alerts"]]
+    return out
+
+
 def desk_view(result: dict) -> dict:
     """T-602: the /monitor body for view=desk. The entry-card lists (items, blocked, held) leave out their evidence
     (DESK_DETAIL_KEYS); T-566: those and the watch rows also leave out DESK_LIST_TRIM. Positions, waiting links, alerts
@@ -436,6 +468,8 @@ def desk_view(result: dict) -> dict:
     queue["held"], families = backtest_families(queue["held"])
     if isinstance(queue.get("watch"), list):
         queue["watch"] = [desk_trim(i) for i in queue["watch"]]
+    if isinstance(result.get("active"), list):
+        result = {**result, "active": [active_list_row(r) for r in result["active"]]}
     return {**result, "queue": queue, "view": "desk", "backtest_families": families,
             "detail": {"path": "/api/orchestrator/inbox/{event_id}", "omitted": list(DESK_DETAIL_KEYS),
                        "lanes": ["queue.items", "queue.blocked", "queue.hard_to_exit", "queue.held", "queue.notices"],
@@ -444,7 +478,8 @@ def desk_view(result: dict) -> dict:
                                          "queue.notices", "queue.watch"],
                        "backtest_families": {"lane": "queue.held", "ref": "payload.backtest_family",
                                              "kept": {p: list(k) for p, k in DESK_HELD_BACKTEST_KEYS.items()}},
-                       "held_cut": {p: list(k) for p, k in DESK_HELD_LIST_CUT.items()}}}
+                       "held_cut": {p: list(k) for p, k in DESK_HELD_LIST_CUT.items()},
+                       "active_cut": {p: list(k) for p, k in DESK_ACTIVE_LIST_CUT.items()}}}
 
 
 # T-1269 contract: view=alerts carries, under the FULL body's own key names, only the fields the app shell's global
