@@ -22,7 +22,8 @@
 #     the CM post-close end from the NSE session schedule + BAR_SETTLE_SECONDS); intraday bars are final at the F&O
 #     close + 5 min, before the chain starts. A late VIX close correction was seen once (22 Oct: 15.73 at 16:17, 15.76 at
 #     01:30, docs/designs/backtest-data-freshness.md); no Kite or NSE document says when it settles, so no wait is
-#     invented for it (UNCALIBRATED; follow-up: re-read the newest session's tail in the next chain).
+#     invented for it (UNCALIBRATED). T-2073: backtest_fetch records the session's day bars as provisional (to the
+#     session's open), so the next night's chain re-reads them and a late correction replaces the evening's bar.
 
 settings:
   # Per-job, per-session state. Relative paths resolve from the `mia/` folder; env BATCH_SCHEDULER_STATE overrides.

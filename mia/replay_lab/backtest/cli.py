@@ -16,7 +16,9 @@ that label the evening's session, which run before it.
 
 `fetch --session YYYY-MM-DD` (the nightly batch passes its session) records that session as missed when the run stops
 for a dead Kite login or a down market-data (T-1739), in <data root>/backtest/fetch_progress.json "missed".
-Every fetch records coverage only up to bar finality (data.coverage_end, T-1740).
+Every fetch records coverage only up to bar finality (data.coverage_end, T-1740); the day bars of the --session
+session only to its open (T-2073: provisional, so the next night's chain re-reads them and a late close correction
+replaces the evening's bar).
 
 Exit codes: 0 done (a fetch stopped by the blackout / runtime cap is resumable and still 0), 1 error (also: market-data
 not reachable or not serving history, the run stopped at once; its last stderr line names the error), 2 no data root,
@@ -230,9 +232,19 @@ def _report_fetch(summary: dict, config: dict, args) -> int:
     requests = int(summary.get("requests") or 0)
     complete, line = 0, f"{requests} requests this run"
     try:   # progress is advice: a failure to compute it never fails the night
-        from replay_lab.backtest.data import plan
-        progress = backfill_progress(plan(config, _root(config), symbols=args.symbols, only=args.only), budget)
+        from datetime import date, datetime, timezone
+
+        from replay_lab.backtest.data import coverage_end, plan
+        # T-2059 / T-2073: the session's day bars are recorded only to its open (provisional), so measured at the
+        # clock every day series would look incomplete ("0% complete" after a full fetch, 26 Oct). The backlog is
+        # measured as of the coverage this run may record; the provisional session is the next night's re-read.
+        session = date.fromisoformat(args.session) if getattr(args, "session", None) else None
+        as_of = coverage_end(datetime.now(timezone.utc), "day", session) if session else None
+        progress = backfill_progress(plan(config, _root(config), now=as_of, symbols=args.symbols, only=args.only),
+                                     budget)
         complete, line = progress["series_complete"], f"{requests} requests; {progress['line']}"
+        if session:
+            line += f" (session {session.isoformat()} day bars provisional: the next chain re-reads them)"
         summary["progress"] = progress
     except Exception as exc:  # noqa: BLE001
         line += f" (progress unavailable: {type(exc).__name__})"

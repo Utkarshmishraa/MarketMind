@@ -541,19 +541,27 @@ class Pacer:
 
 # ── bar finality (T-1740) ─────────────────────────────────────────────────────────────────────────────────────
 
-def coverage_end(now: datetime, kind: str) -> datetime:
+def coverage_end(now: datetime, kind: str, provisional: date | None = None) -> datetime:
     """The latest moment a fetch made at ``now`` may record as covered (``meta.json`` / file ``to``), so coverage is
     never sealed past bar finality (market_schedule.bars_final_at: intraday bars at the F&O close + the settle, day bars
     at the end of the CM post-close session + the settle, ~16:05 IST in the CAS era):
 
     - bars final (or no session since): ``now``;
     - not final yet, or the calendar cannot say (fail closed): the open of the session that is not final, so the next
-      run re-reads that whole session and Kite's final bars replace the early ones (later wins on equal timestamps)."""
+      run re-reads that whole session and Kite's final bars replace the early ones (later wins on equal timestamps);
+    - day bars of ``provisional`` (T-2073: the chain's session, ``fetch --session``): at most that session's open, so
+      the next night's chain re-reads its day bar once and a late correction replaces it (INDIA VIX closed 22 Oct at
+      15.73 in the evening, 15.76 at 01:30; no Kite or NSE document says when a day close settles). One bar more in a
+      window the next run requests anyway: no extra request."""
     final = market_schedule.bars_final_at(now, day_bars=kind == "day")
     if final is not None and now >= final:
-        return now
-    since = market_schedule.quiet_since(now)
-    return market_schedule.fetch_start(since.date() if since is not None else now.astimezone(IST).date())
+        end = now
+    else:
+        since = market_schedule.quiet_since(now)
+        end = market_schedule.fetch_start(since.date() if since is not None else now.astimezone(IST).date())
+    if provisional is not None and kind == "day":
+        return min(end, market_schedule.fetch_start(provisional))
+    return end
 
 
 # ── fetching ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1010,7 +1018,8 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
     """Incremental fetch for the F&O universe. Returns a summary; stops cleanly at the blackout / runtime cap, and at
     once (T-1739) with SESSION_EXPIRED for a dead Kite login or SOURCE_DOWN when market-data cannot serve history.
     ``session`` (the batch session, YYYY-MM-DD) is recorded as missed when the run stops for either reason.
-    T-1740: coverage is recorded only up to bar finality (``coverage_end``)."""
+    T-1740: coverage is recorded only up to bar finality (``coverage_end``); T-2073: the day bars of ``session`` only
+    to its open (provisional: the next night's chain re-reads them)."""
     import httpx
 
     config = config or load_config()
@@ -1020,6 +1029,7 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
     cache = Cache(root, config)
     fetch_cfg = config.get("fetch") or {}
     pacer = Pacer(config, now)
+    provisional = date.fromisoformat(session) if session else None
     clock_now = pacer.now()
     if in_blackout(clock_now, config):
         return {"status": "BLACKOUT", "detail": "inside the Kite fetch blackout window; nothing fetched", "requests": 0}
@@ -1049,7 +1059,7 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                     tokens.setdefault(r["tradingsymbol"], int(r["instrument_token"]))
             for kind in order:
                 written = skipped = failed = 0
-                cap = coverage_end(end, kind)
+                cap = coverage_end(end, kind, provisional)
                 if kind == "options":
                     opts = fetch_cfg.get("options") or {}
                     if not opts.get("enabled", True):
