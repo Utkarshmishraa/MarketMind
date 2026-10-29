@@ -77,7 +77,6 @@ JOB_WORDS = {
     "settle_reconcile": "held minute bars compared with Kite's later candles (settle check)",
     "vix_history": "India VIX day + 5-minute bars",
     "session_options": "1-minute bars of the ideas' option contracts",
-    "backtest_tail": "the day's session into the backtest history, by 17:00",
     "traded_contracts": "1-minute bars of contracts you traded",
     "replay_universe": "day + 15-minute bars of the replay universe",
     "insight_archive": "archive of the day's market-data snapshots",

@@ -43,8 +43,7 @@ describe the retired WSL layout and are kept as history until each section is re
   the heavy backtest and research jobs that used to wait for 01:30 / 02:00, then `chain_summary`. Each job starts when
   the one before it ends, under its own timeout; a failed job is recorded and the chain goes on. A non-trading day has
   no session, so no chain.
-- **What still waits.** Only the jobs that read the day's daily candles (`backtest_tail`, `vix_history`,
-  `replay_universe`) wait inside the chain until the day bars are final (`not_before: day_bars_final`, about 16:05).
+- **What still waits.** Only the jobs that read the day's daily candles (`vix_history`, `replay_universe`) wait inside the chain until the day bars are final (`not_before: day_bars_final`, about 16:05).
   The heavy jobs (`hold: night`) never start inside the 08:45-15:45 market-day hold. Why the night times went: see the
   header of `mia/config/batches.yaml` (office hours replaced by the owner's 26 Oct decision; one job at a time, so no
   shared Kite history budget; the Kite token is safest the same evening).

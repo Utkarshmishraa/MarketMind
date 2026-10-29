@@ -21,7 +21,7 @@ FRI, SAT, MON, TUE = date(2026, 10, 16), date(2026, 10, 17), date(2026, 10, 19),
 MUHURAT = date(2026, 11, 8)                     # Sun, served special session (F&O 14:20-15:40, post-close to 16:00)
 NIGHT_HOLD = {"backtest_fetch", "backtest_run", "backtest_certify", "alert_candidates", "forward_paper_trial",
               "sandbox_candidates", "user_strategies_replay"}
-DAY_BARS = {"backtest_tail", "vix_history", "replay_universe"}
+DAY_BARS = {"vix_history", "replay_universe"}
 
 
 def real(tmp_path=None):
@@ -83,8 +83,7 @@ def test_one_pass_runs_the_whole_real_chain_in_order_each_job_after_the_one_befo
     assert [name for name, _ in order] == [j.name for j in s.jobs]           # every job, in the listed order, one pass
     started = dict(order)
     assert started["replay_catalogue"] == "16:00"
-    assert started["backtest_tail"] == "16:05"     # 4 one-minute jobs end at 16:04; it waits for the day bars (16:05)
-    assert started["minute_history"] > started["backtest_tail"]                # G8: the tail before the long fetches
+    assert started["vix_history"] >= "16:05"                                 # the day-bar jobs never before 16:05
     assert started["backtest_run"] > started["backtest_fetch"] and started["backtest_certify"] > started["backtest_run"]
     assert started["backtest_fetch"] < "18:00"                               # old: 01:30 the next morning
     assert all(o.session == FRI.isoformat() for o in outcomes)
@@ -124,7 +123,7 @@ class EarlyClock(Clock):
 
 def test_a_16_00_chain_waits_for_the_16_05_day_bars_and_runs_the_step_even_when_the_sleep_wakes_early(tmp_path):
     # Old code: one sleep of the gap, then a strict re-check at 16:04:59.988 -> DEFERRED "a later pass runs it", and
-    # the night rest stopped the stack before any later pass (backtest_tail never ran on 27 / 28 Oct).
+    # the night rest stopped the stack before any later pass (the retired backtest_tail never ran on 27 / 28 Oct).
     s = settings_for(tmp_path, [job("a"), job("tail", not_before=NOT_BEFORE_DAY_BARS), job("b")])
     clock = EarlyClock(at(FRI, "16:00"))
     starts = {}
@@ -152,7 +151,7 @@ def test_a_wait_longer_than_the_limit_is_deferred_and_the_chain_still_ends(tmp_p
 
 def test_the_day_bar_wait_is_read_from_the_session_schedule_muhurat_included():
     s = real()
-    tail = next(j for j in s.jobs if j.name == "backtest_tail")
+    tail = next(j for j in s.jobs if j.name == "vix_history")
     assert not_before_at(s, tail, FRI)[0] == datetime(2026, 10, 16, 16, 5, tzinfo=IST)
     final = market_schedule.bars_final_at(datetime.combine(MUHURAT, s.live_end_on(MUHURAT), IST), day_bars=True)
     assert final is not None and not_before_at(s, tail, MUHURAT)[0] == final

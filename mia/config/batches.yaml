@@ -173,28 +173,6 @@ jobs:
     max_retries: 1
     kite_heavy: false
 
-  - name: backtest_tail
-    # T-1740 (owner 24 Oct: "after market at 5 max"): the backtest's own Kite cache takes the newest session the same
-    # evening, while the day's Kite login is known to be good. Day, 5-minute, 1-minute and the option ladder, forward
-    # from each series' coverage only (no backfill). It starts only once the session's day bars are final
-    # (not_before below = market_schedule.bars_final_at: CM post-close end + the settle, ~16:05 IST; the job checks it
-    # again itself) and stops at --finish-by on the session's date. The session is recorded as provisional, so the
-    # chain's backtest_fetch re-reads it and fetches the rest. G8 (audit item 4): listed BEFORE minute_history and
-    # session_options, so a long catch-up of theirs never runs it into its 17:00 finish time; in the chain it waits for
-    # the day bars (~16:05) after the first small jobs, then they follow it.
-    module: replay_lab.backtest.cli
-    depends_on: [market-data]
-    args: ["fetch", "--tail", "--session", "{session}", "--finish-by", "17:00"]
-    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
-    not_before: day_bars_final               # T-2063 kept later: the session's day candles are final (~16:05 IST)
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 3600   # the finish time stops it first; the hard kill is a backstop
-    max_retries: 0          # a dead login is LOGIN_NEEDED (T-1746): the next pass before the finish time tries again
-    kite_heavy: true
-    config_error_exit_codes: [2]   # no data root / a tail without --session or --finish-by
-    require_output: true
-
   - name: minute_history
     # Kite 1-minute archive for the F&O universe + sector indices (resumable, merges with stored files).
     module: replay_lab.tools.fetch_minute_history
