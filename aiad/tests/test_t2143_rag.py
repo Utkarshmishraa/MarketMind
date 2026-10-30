@@ -70,7 +70,7 @@ def test_a_desk_answer_names_the_library_documents_it_was_sent(kstore, tmp_path)
     r = run_intelligence(
         IntelligenceRequest(domain="market", task="answer_question", context={"question": "Why this idea?", "evidence": ev}),
         conn, transport=ollama(capture_handler(["The story 'SIMULATED Ltd wins order' (28 Oct) reports an order of 120 crore."],
-                                               bodies)), snap=snap(12), providers=["local"])
+                                               bodies)), snap=snap(12), providers=["local"], now=NOW)
     assert r.status == "ok", r.warnings
     assert [s["title"] for s in r.sources] == ["SIMULATED Ltd wins order", "SIMULATED Ltd board meets"]
     assert r.retrieval["used"] is True
@@ -114,8 +114,10 @@ def svc(kstore, tmp_path, monkeypatch):
     return client, {"Authorization": f"Bearer {token}"}, db
 
 
-def test_the_refresh_route_and_the_jobs_and_summary_show_it(svc):
+def test_the_refresh_route_and_the_jobs_and_summary_show_it(svc, monkeypatch):
     client, auth, db = svc
+    real_index_state = store.index_state   # the summary judges "newest" as of the fixed NOW, not the wall clock
+    monkeypatch.setattr(store, "index_state", lambda now=None: real_index_state(now=NOW))
     assert client.post("/v1/knowledge/refresh").status_code == 401
     out = client.post("/v1/knowledge/refresh", headers=auth).json()
     assert out["status"] == "OK"

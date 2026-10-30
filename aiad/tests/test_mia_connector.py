@@ -13,6 +13,19 @@ from aiad.intelligence.connectors.mia import (
 )
 from tests.test_intelligence_market import FIXTURE
 
+NIFTY_CONTEXT = {
+    "kind": "NIFTY_MARKET_CONTEXT", "as_of": "2026-10-30T04:30:00+00:00", "information_only": True,
+    "entry_alerts": False, "stale": False, "market_closed": False,
+    "source": {"state": "SINGLE_SOURCE", "keys": ["ZERODHA"], "label": "Kite only"},
+    "summary": {"bias": "BULLISH", "text": "Trend up, next resistance 24,600.00", "close": 24512.35,
+                "regime": "TREND_UP", "regime_confidence": "MEDIUM",
+                "not_available": {"strength": "not available", "forecast": "not available",
+                                  "regime_15m": "not available", "trend_60m": "not available",
+                                  "breadth": "not available"}},
+    "levels": {"nearest_resistance": 24600.0, "nearest_support": 24400.0},
+    "notes": [],
+}
+
 
 def connector(handler):
     return MiaConnector("http://127.0.0.1:8001", transport=httpx.MockTransport(handler))
@@ -70,9 +83,9 @@ def test_no_credentials_or_cookies_are_sent():
 
     def handler(request):
         seen.update(dict(request.headers))
-        return ok(FIXTURE)
+        return ok(NIFTY_CONTEXT)
 
-    connector(handler).latest_decision()
+    connector(handler).latest_nifty_context()
     assert not {"authorization", "cookie", "x-aiad-token"} & set(seen)
 
 
@@ -82,7 +95,7 @@ def test_failures_become_short_safe_messages():
     secret_body = "traceback token=abc123abc123abc123 C:/secret/path"
 
     def make(h):
-        return connector(h).latest_decision
+        return connector(h).latest_nifty_context
 
     with pytest.raises(ConnectorError) as e:
         make(lambda r: httpx.Response(500, text=secret_body))()
@@ -112,14 +125,14 @@ def test_redirects_are_not_followed():
         return httpx.Response(302, headers={"location": "http://169.254.169.254/latest/meta-data"})
 
     with pytest.raises(ConnectorError, match="HTTP 302"):
-        connector(handler).latest_decision()
-    assert calls == ["http://127.0.0.1:8001/api/orchestrator/decision"]
+        connector(handler).latest_nifty_context()
+    assert calls == ["http://127.0.0.1:8001/api/orchestrator/nifty-context"]
 
 
 def test_oversized_responses_are_cut_off():
     big = b"[" + b"1," * (MAX_RESPONSE_BYTES // 2 + 10) + b"1]"
     with pytest.raises(ConnectorError, match="larger"):
-        connector(lambda r: httpx.Response(200, content=big)).latest_decision()
+        connector(lambda r: httpx.Response(200, content=big)).latest_nifty_context()
 
 
 def test_health_reports_unreachable_instead_of_raising():
@@ -132,21 +145,39 @@ def test_health_reports_unreachable_instead_of_raising():
 
 # ---- everything pulled is validated ----
 
-def test_a_valid_decision_is_returned_unchanged():
-    assert connector(lambda r: ok(FIXTURE)).latest_decision() == FIXTURE
+def test_the_latest_context_is_read_from_nifty_context_and_returned_unchanged():
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.path)
+        return ok(NIFTY_CONTEXT)
+
+    assert connector(handler).latest_nifty_context() == NIFTY_CONTEXT
+    assert seen == ["/api/orchestrator/nifty-context"]
+
+
+def test_the_retired_decision_route_is_no_longer_allowed():
+    with pytest.raises(ConnectorError):
+        connector(lambda r: ok(FIXTURE))._get("/api/orchestrator/decision")
+    assert not hasattr(MiaConnector, "latest_decision")
+
+
+def test_no_context_yet_is_a_valid_answer():
+    none_yet = {"kind": "NIFTY_MARKET_CONTEXT", "available": False, "reason": "NO_CONTEXT_YET"}
+    assert connector(lambda r: ok(none_yet)).latest_nifty_context() == none_yet
 
 
 def test_credentials_inside_mia_data_are_refused_not_forwarded():
-    dirty = {**FIXTURE, "provider_results": [{"source": "ZERODHA", "access_token": "abc123"}]}
+    dirty = {**NIFTY_CONTEXT, "source": {"keys": ["ZERODHA"], "access_token": "abc123"}}
     with pytest.raises(ConnectorError) as e:
-        connector(lambda r: ok(dirty)).latest_decision()
+        connector(lambda r: ok(dirty)).latest_nifty_context()
     assert "refused" in str(e.value) and "abc123" not in str(e.value)
 
 
-@pytest.mark.parametrize("bad", [[1, 2], "text", {"hello": "world"}, {"decision": 5}])
-def test_data_that_is_not_a_decision_is_rejected(bad):
+@pytest.mark.parametrize("bad", [[1, 2], "text", {"hello": "world"}, {"kind": "SOMETHING_ELSE"}])
+def test_data_that_is_not_a_nifty_context_is_rejected(bad):
     with pytest.raises(ConnectorError):
-        connector(lambda r: ok(bad)).latest_decision()
+        connector(lambda r: ok(bad)).latest_nifty_context()
 
 
 def test_history_skips_malformed_records_but_keeps_the_good_ones():

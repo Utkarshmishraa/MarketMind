@@ -37,25 +37,10 @@ def test_unavailable_without_capture_time_and_stale_when_calendar_unknown():
     assert market_status.data_status("2027-01-05T09:00:00+00:00", datetime(2027, 1, 5, 6, 30, tzinfo=timezone.utc))["status"] == "STALE"
 
 
-def test_contributors_ranked_by_magnitude_not_alphabetical():
-    got = market_status.rank_contributors([
-        {"symbol": "A", "net_change": 1.0}, {"symbol": "B", "net_change": -9.0},
-        {"symbol": "C", "net_change": 4.0}, {"symbol": "D", "net_change": 0}, {"symbol": "E", "net_change": None}])
-    assert [c["symbol"] for c in got["top_contributors"]] == ["B", "C", "A"]
-    assert got["contributors_status"] == "RANKED"
-
-
-def test_zero_or_missing_moves_are_unavailable_not_fabricated():
-    got = market_status.rank_contributors([{"symbol": s, "net_change": 0} for s in "ABC"])
-    assert got == {"top_contributors": [], "contributors_status": "UNAVAILABLE"}
-
-
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     repo = Repository(tmp_path / "o.sqlite3")
     repo.initialize()
-    repo.save_breadth_snapshot({"total": 3, "advancers": 2, "decliners": 1, "breadth_signal": "NEUTRAL",
-                                "top_contributors": [{"symbol": "A", "net_change": 0}, {"symbol": "B", "net_change": 0}]})
     repo.save_regime_snapshot({"instrument": "NIFTY", "regime": "TRENDING_BULLISH", "confidence": "STRONG", "trend_score": 3})
     with TestClient(create_app(make_settings(tmp_path / "o.sqlite3"), repo)) as c:
         yield c, monkeypatch
@@ -69,19 +54,15 @@ def _clock(monkeypatch, now):
     monkeypatch.setattr(market_status, "datetime", Fixed)
 
 
-def test_endpoints_after_close_say_closed_not_live(client):
+def test_regime_after_close_says_closed_not_live(client):
     c, mp = client
     _clock(mp, AFTER_CLOSE)
-    for path in ("/api/orchestrator/breadth", "/api/orchestrator/market/regime"):
-        body = c.get(path).json()
-        assert body["status"] == "CLOSED" and body["session"] == "POST_MARKET"
-        assert body["as_of"]
-    breadth = c.get("/api/orchestrator/breadth").json()
-    assert breadth["top_contributors"] == [] and breadth["contributors_status"] == "UNAVAILABLE"
-    assert c.get("/api/orchestrator/market/regime").json()["canonical_regime"]["canonical"] == "TREND_UP"
+    body = c.get("/api/orchestrator/market/regime").json()
+    assert body["status"] == "CLOSED" and body["session"] == "POST_MARKET" and body["as_of"]
+    assert body["canonical_regime"]["canonical"] == "TREND_UP"
 
 
 def test_unverified_calendar_year_is_never_live(client):
     c, mp = client
     _clock(mp, datetime(2099, 1, 5, 6, 30, tzinfo=timezone.utc))
-    assert c.get("/api/orchestrator/breadth").json()["status"] == "STALE"
+    assert c.get("/api/orchestrator/market/regime").json()["status"] == "STALE"

@@ -31,13 +31,13 @@ def test_t1978_an_unrelated_write_reuses_the_kept_inputs_and_a_new_decision_read
     version = {"file": 1}
 
     class Repo:
-        def latest_decision(self):
+        def latest_nifty_context(self):   # T-2144: the recorded context (was the latest decision's)
             reads["decision"] += 1
             finished.clear()
             started.set()
             assert release.wait(timeout=10), "the held decision read was never released"
             finished.set()
-            return {"nifty_context": _ctx("BEARISH")}
+            return _ctx("BEARISH")
 
     class Store:
         change_bus = bus
@@ -65,7 +65,7 @@ def test_t1978_an_unrelated_write_reuses_the_kept_inputs_and_a_new_decision_read
         assert started.wait(timeout=10) and not finished.is_set()   # answered while its background read is held
         release.set()                                      # the one background read finishes
         assert finished.wait(timeout=10)
-        bus.change("decision_recorded", ["d2"])            # a new decision cycle: read while the read waits
+        bus.change("nifty_context_recorded")               # a new context recorded: read while the read waits
         before = reads["decision"]
         client.get(CARD)
         assert reads["decision"] == before + 1 and finished.is_set()

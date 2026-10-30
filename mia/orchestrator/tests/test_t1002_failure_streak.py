@@ -3,8 +3,7 @@ and a single failed pass raises nothing. T-1619: a ManualClock installed on orch
 from __future__ import annotations
 
 import asyncio
-from datetime import date, datetime, timezone
-from types import SimpleNamespace
+from datetime import datetime, timezone
 
 import pytest
 
@@ -164,48 +163,6 @@ def test_a_worker_that_crashes_again_and_again_raises_one_incident():
     asyncio.run(run())
 
 
-def test_the_reporter_hands_a_component_a_bound_report():
-    sv, events = _sv(incident_after=2)
-    report = sv.reporter("decision_scheduler")
-    report(RuntimeError("cycle"))
-    report(RuntimeError("cycle"))
-    report(None)
-    assert _names(events) == ["worker_failing", "worker_recovered"]
-    assert all(d["worker"] == "decision_scheduler" for _, d in events)
-
-
-def test_decision_scheduler_reports_each_cycle_outcome():
-    from orchestrator.decision_scheduler import DecisionScheduler
-    from orchestrator.session import MarketSession
-
-    outcomes = []
-
-    class Runner:
-        calls = 0
-
-        async def run(self, trigger):
-            Runner.calls += 1
-            if Runner.calls <= 2:
-                raise RuntimeError("provider down")
-            raise asyncio.CancelledError   # ends the loop after the third cycle
-
-    class Sessions:
-        def current_session(self, _now):
-            return MarketSession.ACTIVE
-
-    async def no_sleep(_):
-        return None
-
-    scheduler = DecisionScheduler(Runner(), sessions=Sessions(), sleep=no_sleep,
-                                  report=lambda error=None: outcomes.append(type(error).__name__ if error else None))
-    scheduler.enabled = True
-    try:
-        asyncio.run(scheduler.loop())
-    except asyncio.CancelledError:
-        pass
-    assert outcomes == ["RuntimeError", "RuntimeError"]
-
-
 # ---- the Batch / Operations page -------------------------------------------------------------------------------
 def _event(name, service, at, **data):
     return {"event": name, "service": service, "timestamp": at, "data": data}
@@ -226,17 +183,6 @@ def test_batch_health_shows_an_open_incident_and_drops_it_on_recovery():
     assert batch_health.worker_alerts([restarted, failing]) == []          # an earlier process's streak
     other = _event("supervisor_started", "ORCHESTRATOR", "2026-10-18T06:00:00+00:00")
     assert len(batch_health.worker_alerts([other, failing])) == 1          # another service restarting changes nothing
-
-
-def test_build_snapshot_counts_the_worker_incident():
-    settings = SimpleNamespace(jobs=[])
-    failing = _event("worker_failing", "ORCHESTRATOR", "2026-10-18T05:00:00+00:00", worker="decision_scheduler",
-                     consecutive_failures=10, error_class="RuntimeError")
-    snap = batch_health.build_snapshot(settings=settings, state={}, events_config={}, source_status=[],
-                                       ban_loaded=lambda d: True, is_trading_day=lambda d: False,
-                                       today=date(2026, 10, 18), observed_at=datetime(2026, 10, 18, tzinfo=timezone.utc),
-                                       worker_events=[failing])
-    assert snap["incident_count"] == 1 and snap["alerts"][0]["kind"] == "WORKER_FAILING"
 
 
 # ---- T-1002 live check (22 Oct): the liquidity quote batch reports to the supervisor -------------------------------

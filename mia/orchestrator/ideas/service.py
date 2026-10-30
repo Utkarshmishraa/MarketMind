@@ -26,7 +26,7 @@ import market_schedule
 from market_observability.incidents import IncidentLog
 from orchestrator import bar_source, risk_budget
 from orchestrator.candles import KiteHistoryError, fetch_zerodha_batch_quotes
-from orchestrator.ideas import backtest_gate, ban_gate, index_plan, liquidity, loss_filters, ports
+from orchestrator.ideas import backtest_gate, ban_gate, index_plan, liquidity, loss_filters, ports, risk_gate
 from orchestrator.ideas.barcache import BarCache, BarCacheStore
 from orchestrator.ideas.equity import daily_contexts, find_setups
 from orchestrator.ideas.evidence import compute_outcome, entry_event
@@ -42,7 +42,7 @@ from orchestrator.ideas.policy import apply_notification_budget, apply_staged_bu
 from orchestrator.ideas.scan import rank_universe
 from orchestrator.ideas.pacing import LimiterDeadline, RateLimiter, next_bar_close, seconds_to_next_pass, PassTuning
 from orchestrator.ideas.stop_watch import STOP_CROSSED, STOP_CLEAR, STOP_STALE, STOP_UNAVAILABLE, quote_max_age_s, stop_quote_state
-from orchestrator.ideas.entries import IDEA_ENTRY_EVENTS, max_entry_age_s, label_late_entries
+from orchestrator.ideas.entries import IDEA_ENTRY_EVENTS, label_late_entries, log_late_entries, max_entry_age_s
 from orchestrator.ideas.ranking import bias_level_distance, equity_shortfall
 from orchestrator.ideas.staged import (choose_staged_contract, find_breakout_at, find_watch, first_stage,  # noqa: F401
                                        index_levels, is_index_symbol, simulate_staged, special_session_skip,
@@ -862,8 +862,13 @@ class IdeasService:
             # T-1249: a new entry seen after the timeliness target is labelled LATE (shown, never suppressed)
             known = {e.get("event_id") for item in stored for e in (item.get("events") or [])}
             # T-1339: beyond monitoring.max_entry_age_minutes it is MISSED: stored, shown once as information, no entry
+            # T-2007: an entry whose live price is already past its entry by more than the one chase limit (risk.yaml
+            # entry.max_premium_chase_percent) is LATE too, with the price now against the entry in its reason
+            chase_limit = (risk_gate.load_config()[0].get("entry") or {}).get("max_premium_chase_percent")
             self.last_late = label_late_entries(fresh, known, detected, self.tuning.latency_target_s,
-                                                max_entry_age_s(params), self._live_price)
+                                                max_entry_age_s(params), self._live_price,
+                                                chase_limit if isinstance(chase_limit, (int, float)) else None)
+            log_late_entries(self.last_late, self.state.get("timeliness") or {}, _PASS_LANE.get())
             # T-225: saving also reads the backtest gate cache (file + SQLite I/O); keep it off the event loop.
             # T-365 (K-003): a live pass observes today only; past-session ideas it re-simulates are context, never
             # new live records (they belong to the replay store) and past-dated events are never routed as alerts.

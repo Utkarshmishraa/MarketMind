@@ -12,7 +12,7 @@ import {istStamp} from '@/lib/ist-format';
 import PaperLedger from '@/components/paper-ledger/PaperLedger';
 import OutsideCalls from '@/components/paper-ledger/OutsideCalls';
 import {readLearn} from '@/components/shell/teaching';
-import {familyCards, familyKpis, howToRead, paperKpi} from './backtest-screens';
+import {closestView, familyCards, familyKpis, howToRead, paperKpi} from './backtest-screens';
 import styles from './Backtest.module.css';
 import own from './BacktestScreens.module.css';
 
@@ -86,6 +86,27 @@ function familyCard(c, basis, learn) {
   };
 }
 
+/** T-2432: the "closest to certified" card (one card, a vertical list; the order and figures come from the server). */
+function closestCard(v) {
+  const base = {id: 'closest', title: 'Closest to certified', chip: <Chip tone="info">PAPER-SIMULATED</Chip>};
+  if (v.state === 'missing') return null;   // an answer from before T-2432 has no list: no card
+  if (v.state === 'na') return {...base, state: 'na', reason: v.reason};
+  if (v.state === 'empty') return {...base, body: <p className={own.line} data-testid="closest-empty">Nothing is waiting on certification.</p>};
+  return {...base, body: <>
+    {v.old ? <p className={own.line} data-testid="closest-old">{v.old}</p> : null}
+    <ol className={own.list} data-testid="closest-list">
+      {v.rows.map(r => <li key={r.key} data-testid="closest-row">
+        <p className={own.sub}>{r.rank}. {r.title} <span className={own.line}>· on {r.evidence}</span></p>
+        <p className={own.line}>{r.stage} · {r.misses}</p>
+        {r.checks.map(c => <p key={c.id} className={own.line} data-testid="closest-check">{c.label}: {c.text}</p>)}
+      </li>)}
+    </ol>
+    {v.more ? <p className={own.line}>And {v.more} more further away.</p> : null}
+    <p className={own.line}>{v.bar}</p>
+    {v.basis ? <p className={own.line}>{v.basis}</p> : null}
+  </>};
+}
+
 /** Backtest › Idea families: has each kind of idea made money before, after costs. */
 export function BacktestFamilies() {
   const families = useBacktestFamilies();
@@ -102,6 +123,7 @@ export function BacktestFamilies() {
       : [
         // T-2341: one card per family (no summary card repeating their figures; the T-1535 comparison chart is retired)
         ...(view.empty ? [{id: 'families', title: 'Nightly backtest results', body: <p className="ui-state">The latest run has no family results.</p>}] : fams.map(c => familyCard(c, how.basis, learn))),
+        ...[closestCard(closestView(families.data))].filter(Boolean),
         {id: 'how', title: 'How to read this', chip: <Chip tone="info">REPLAY</Chip>, body: <>
           {how.lines.map(l => <p key={l} className={own.line} data-testid="backtest-how-line">{l}</p>)}
           {view.runStamp ? <p className={own.line} title={view.runStamp.title}>{view.runStamp.text}.</p> : null}

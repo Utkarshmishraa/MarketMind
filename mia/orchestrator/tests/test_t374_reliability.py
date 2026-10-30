@@ -11,7 +11,6 @@ import sqlite3
 import threading
 import time
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 
 import httpx
 import pytest
@@ -182,20 +181,6 @@ def test_tracker_poll_does_not_freeze_the_loop_while_a_writer_holds_the_lock(tmp
     assert asyncio.run(main()) < 0.1      # the old code froze the loop for about 3.8 s
 
 
-def test_readable_probe_never_takes_the_write_lock_and_read_paths_use_a_short_timeout(tmp_path):
-    from orchestrator.storage import READ_BUSY_MS, Repository
-    repo = Repository(tmp_path / "o.sqlite3")
-    repo.initialize()
-    _hold_write_lock(tmp_path / "o.sqlite3", 2.0)
-    started = time.monotonic()
-    assert repo.readable() == (True, None)               # writable() reports False here: it contends for the lock
-    assert time.monotonic() - started < 0.5
-    assert repo.writable(timeout=0.2)[0] is False         # the old probe: a held writer made the service "not ready"
-    started = time.monotonic()
-    assert repo.provider_health() == [] or True           # a read in WAL is not blocked by a writer at all
-    assert time.monotonic() - started < 0.5 and READ_BUSY_MS <= 1000
-
-
 # ------------------------------------------------------------------------------------------ M-005 shared budget
 def test_limiter_spaces_each_family_to_its_documented_limit_target(tmp_path, monkeypatch):
     import kite_limiter
@@ -293,17 +278,6 @@ def test_equity_setups_expire_and_stop_being_polled(tmp_path):
     assert len(requests) == 1                                              # only the live swing idea is polled
     asyncio.run(run(triggered + timedelta(days=11)))                       # past the 10-day cap
     assert {row["idea_id"]: row["state"] for row in repo.tracked_equity_setups()}["swing"] == "EXPIRED"
-
-
-def test_breadth_unavailable_is_not_a_confirmation():
-    from orchestrator.forecast import _assess_trade_quality
-    assert _assess_trade_quality("STRONG", True, "BULLISH") == "EXCELLENT"
-    assert _assess_trade_quality("STRONG", True, "UNAVAILABLE") == "GOOD"
-
-
-def test_pipeline_reports_unavailable_breadth_when_the_batch_fails():
-    source = (Path(__file__).resolve().parents[1] / "pipeline.py").read_text(encoding="utf-8")
-    assert 'breadth_signal = "UNAVAILABLE"' in source and 'breadth_signal = "NEUTRAL"' not in source
 
 
 def test_provider_quote_reads_are_cached_and_coalesced(tmp_path, monkeypatch):
