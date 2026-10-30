@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import threading
 import time
+from datetime import UTC, datetime
 from typing import Callable
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 
 from aiad.intelligence import request_log
+from aiad.intelligence.library import library_item
 from aiad.intelligence.safety import ContextRejected, check_context
 from aiad.knowledge import store as knowledge
 from aiad.knowledge.contracts import KnowledgeBatch, KnowledgePurge
@@ -71,10 +73,16 @@ def register_service_routes(app: FastAPI, *, client_guard: Callable, require_cap
 
     @app.get("/v1/knowledge/search")
     def knowledge_search_client(q: str = "", symbol: str | None = None, source_type: str | None = None,
-                                limit: int = 5, as_of: str | None = None, client: str = Depends(client_guard)) -> dict:
+                                limit: int = 5, as_of: str | None = None, news_only: bool = False,
+                                client: str = Depends(client_guard)) -> dict:
         require_capability(client, "knowledge/search")
         started = time.monotonic()
-        out = knowledge_search(q, symbol, source_type, limit, as_of)
+        if news_only:   # the desk's library rule (T-2478): over-fetch, drop MIA's own records and future stories
+            out = knowledge_search(q, symbol, source_type, 25, as_of)
+            kept = [r for r in out.get("results") or [] if library_item(r, datetime.now(UTC))][:max(1, min(25, limit))]
+            out = {**out, "results": kept, "count": len(kept)}
+        else:
+            out = knowledge_search(q, symbol, source_type, limit, as_of)
         log_call(client, "knowledge/search", {"q": redact(q[:300]), "symbol": symbol, "source_type": source_type,
                                               "limit": limit, "as_of": as_of},
                  {"status": "ok", "count": out.get("count"), "cache_hit": (out.get("cache") or {}).get("hit"),
