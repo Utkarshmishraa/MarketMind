@@ -88,7 +88,7 @@ export function atr(h, l, c, n = 14) {
 export function adx(h, l, c, n = 14) {
   const len = c.length;
   const out = c.map(() => null);
-  if (len < 2 * n + 1) return out;
+  if (len < 2 * n) return out;   // T-2495: first ADX at index 2n-1 (TA-Lib lookback), as the server
   const tr = [], pdm = [], mdm = [];
   for (let i = 1; i < len; i += 1) {
     const up = h[i] - h[i - 1], dn = l[i - 1] - l[i];

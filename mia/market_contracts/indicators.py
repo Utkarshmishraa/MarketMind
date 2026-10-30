@@ -27,7 +27,8 @@ Conventions (audit docs/audit/2026-10/W1-C-indicators.md section 1, independent 
 * Supertrend(p, m): Wilder ATR(p); bands hl2 +/- m x ATR seeded at bar p-1; the final upper band only narrows while
   the previous close stays at or under it (the lower band mirrored), otherwise it resets to the basic band; the
   direction flips when the close crosses the CURRENT final band (T-875, Pine ``ta.supertrend``); exposed from bar 2p.
-* ADX(n): Wilder summed smoothing of TR/+DM/-DM, DX averaged over its first n values, then Wilder-smoothed.
+* ADX(n): Wilder summed smoothing of TR/+DM/-DM, DX averaged over its first n values, then Wilder-smoothed; first
+  value at index 2n-1 (TA-Lib lookback).
 
 Operation order is fixed (seeds summed left to right from 0.0) so callers that compare bit for bit stay equal.
 """
@@ -301,11 +302,12 @@ def supertrend(highs: Sequence[float], lows: Sequence[float], closes: Sequence[f
 
 def adx(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float],
         period: int = 14) -> list[Optional[float]]:
-    """Wilder ADX(period); None until 2 x period bars exist."""
+    """Wilder ADX(period); first value at index 2 x period - 1 (TA-Lib lookback 2n-1: n DX values, the first at bar n).
+    T-2495: was ``n < 2 x period + 1``, so a series of exactly 2 x period bars had no ADX although its last bar has one."""
     period = _check(period)
     n = len(closes)
     out: list[Optional[float]] = [None] * n
-    if n < 2 * period + 1:
+    if n < 2 * period:
         return out
     tr, pdm, mdm = [], [], []
     for i in range(1, n):
