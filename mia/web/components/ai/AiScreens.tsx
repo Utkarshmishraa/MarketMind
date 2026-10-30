@@ -1,7 +1,6 @@
 'use client';
 // T-1403 (T-1394 section 6.9): the two AI screens on the one-layout template. System › AI (was /ai) answers "is the local
-// AI ready and how fast it answers"; News › Knowledge (was the "Feed & knowledge" part of /ai/news) answers "what the
-// local AI knows, when it last learned, and how often its answers pass the checks". Container only: the operations
+// AI ready and how fast it answers"; (T-2448: News › Knowledge is gone; its figures live here). Container only: the operations
 // board's AI slice (useOpsBoard, one React Query key shared with System) -> ./ai-screens (KPIs and cards) -> the template.
 // When the AI is off the page still works and says so (AiLabel off). Nothing here approves, sizes or places a trade.
 import {PageLayout, AiLabel, type GridCard, type Kpi} from '@/components/ui';
@@ -9,10 +8,9 @@ import {useOpsBoard} from '@/hooks/useOpsBoard';
 import type {OpsBoard} from '@/hooks/useOpsBoard';
 import {useAiModel, useStartAi} from '@/hooks/useAiModel';
 import {AiModelBody} from './AiModelCard';
-import {aiIsOn, knowledgeCards, knowledgeKpis, loadedModel, modelKnown, systemAiCards, systemAiKpis, type AiCardSpec, type AiKpi, type ModelCheck} from './ai-screens';
+import {aiIsOn, loadedModel, modelKnown, systemAiCards, systemAiKpis, type AiCardSpec, type AiKpi, type ModelCheck} from './ai-screens';
 import styles from './AiScreens.module.css';
 import {plain, plainText} from '@/lib/plain-words';
-import {useAiStatus} from './useAiStatus';
 
 const selectAi = (board: OpsBoard) => board.ai;
 
@@ -75,22 +73,3 @@ export function SystemAi() {
     </main>
   );
 }
-
-/** News › Knowledge (spec 6.9): what the local AI knows, when it last learned, how often its answers pass the checks. */
-export function NewsKnowledge() {
-  const query = useOpsBoard(selectAi);
-  const ai = query.data;
-  const status = useAiStatus(ai);   // T-1632: the News rule, so a slow read is 'AI busy · status N s old'
-  const at = (ai?.fetched_at as string) || null;
-  const kpis = knowledgeKpis(ai, status).map(toKpi);
-  if (query.isError && !ai) kpis.forEach((k) => { k.value = null; k.reason = 'the operations board did not answer'; });
-  const cards = knowledgeCards(ai, status).map((c) => toCard(c, at));
-  cards[0] = {...cards[0], chip: status.kind === 'busy' ? null : label(ai)};   // busy is not "AI is off"
-  return (
-    <main className={styles.screen} data-page="news-knowledge" data-ai={status.kind}>
-      <h1 className="ui-sr">News · Knowledge</h1>
-      <PageLayout label="News · Knowledge" kpis={kpis} cards={cards} />
-    </main>
-  );
-}
-

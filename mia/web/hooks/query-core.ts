@@ -107,6 +107,9 @@ export const DATASETS = {
   // server route is /tickers/universe (no /api prefix, like /session/today); /api/... 404s through /mia-backend/server.
   tickerUniverse: {base: 'server', path: '/tickers/universe', intervalMs: 300_000},
   topIdeas: {base: 'orchestrator', path: '/api/orchestrator/ideas/top?n=10', intervalMs: 60_000},
+  // T-2449: Market insight's "our past ideas" on a symbol: the newest notified ideas of every session (no events), filtered
+  // on the page; the same ideas list the Desk reads, without its session filter
+  ideasHistory: {base: 'orchestrator', path: '/api/orchestrator/ideas?mode=live&limit=300&notified_only=true&events=none', intervalMs: 300_000},
   // T-1399: the one /risk-day read (the shell's open-risk line, Trades, Dashboard, System)
   riskDay: {base: 'orchestrator', path: '/api/orchestrator/risk-day', intervalMs: 60_000},
   // the phase source of every cadence (lib/poll-cadence): off-market once a minute, so the 08:00 pre-open is seen at once

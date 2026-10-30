@@ -1,5 +1,6 @@
 """
-Backtest Service — Phase 1.
+Backtest Service — the daily replay the signal calibration evaluates its candidates on (T-2452: the "Run a test" screen,
+its run/list/get routes and saved runs are deleted; the real backtest is replay_lab, nothing here is shown as a result).
 
 Replays historical OHLCV data through the existing deterministic signal engine
 (derive_signal_from_technicals) to produce win-rate, Sharpe, max-drawdown metrics.
@@ -10,11 +11,7 @@ candle cache is missing, consistent with the rest of the codebase.
 
 from __future__ import annotations
 
-import json
-import sqlite3
-from datetime import datetime, timezone
-
-from src.services.wealth_db import connect_db, ensure_wealth_schema
+from src.services.wealth_db import ensure_wealth_schema
 
 try:
     import numpy as np
@@ -25,10 +22,6 @@ except ImportError:
 
 
 # ─── Helpers ─────────────────────────────────────────────────────────────────
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
 
 def _dataframe_from_candles(candles: list[dict]) -> "pd.DataFrame | None":
     if not _available or not candles:
@@ -357,144 +350,4 @@ def _compute_metrics(trades: list[dict]) -> dict:
         "max_drawdown":   round(max_dd, 4),
         "total_pnl_pct":  round(float(pnl_pcts.sum()), 4),
         "avg_pnl_pct":    round(float(pnl_pcts.mean()), 4),
-    }
-
-
-# ─── Persistence ─────────────────────────────────────────────────────────────
-
-def save_backtest(symbol: str, start_date: str, end_date: str,
-                  config: dict, result: dict) -> int:
-    """Write a backtest run + its trades to SQLite; return the run_id."""
-    ensure_wealth_schema()
-    with connect_db() as conn:
-        cur = conn.execute(
-            """
-            INSERT INTO backtest_runs (strategy_name, start_date, end_date, symbol, config_json)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (config.get("strategy_name", "composite"), start_date, end_date,
-             symbol, json.dumps(config)),
-        )
-        run_id = int(cur.lastrowid)
-        for t in result.get("trades", []):
-            conn.execute(
-                """
-                INSERT INTO backtest_trades
-                (run_id, symbol, entry_date, exit_date, entry_price, exit_price,
-                 direction, signal_type, signal_confidence, pnl, pnl_pct)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (run_id, symbol, t["entry_date"], t["exit_date"],
-                 t["entry_price"], t["exit_price"], t["direction"],
-                 t["signal_type"], t["signal_confidence"], t["pnl"], t["pnl_pct"]),
-            )
-        # Refresh strategy_performance from all backtest_trades for this signal_type
-        _refresh_strategy_performance(conn, result.get("trades", []))
-        conn.commit()
-    return run_id
-
-
-def _refresh_strategy_performance(conn: sqlite3.Connection, trades: list[dict]) -> None:
-    """Update strategy_performance table based on new trades."""
-    from collections import defaultdict
-    by_type: dict[str, list[float]] = defaultdict(list)
-    for t in trades:
-        by_type[t["signal_type"]].append(t["pnl_pct"])
-    for sig_type, pcts in by_type.items():
-        if not _available or not pcts:
-            continue
-        pcts_arr = np.array(pcts, dtype=float)
-        wins     = pcts_arr[pcts_arr > 0]
-        losses   = pcts_arr[pcts_arr < 0]
-        wr       = float(len(wins) / len(pcts_arr))
-        avg_win  = float(wins.mean()) if wins.size > 0 else 2.0
-        avg_loss = float(abs(losses.mean())) if losses.size > 0 else 1.0
-        awl      = avg_win / avg_loss if avg_loss > 0 else 2.0
-        sharpe   = float(pcts_arr.mean() / (pcts_arr.std() + 1e-8) * np.sqrt(252))
-        # Fetch existing totals first
-        row = conn.execute(
-            "SELECT total_trades, winning_trades FROM strategy_performance WHERE strategy_name = ?",
-            (sig_type,),
-        ).fetchone()
-        prev_total = int(row[0]) if row else 0
-        prev_wins  = int(row[1]) if row else 0
-        new_total  = prev_total + len(pcts_arr)
-        new_wins   = prev_wins  + int(len(wins))
-        new_wr     = new_wins / new_total if new_total > 0 else wr
-        conn.execute(
-            """
-            INSERT INTO strategy_performance
-                (strategy_name, total_trades, winning_trades, win_rate,
-                 avg_win_pct, avg_loss_pct, avg_win_loss, sharpe, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
-            ON CONFLICT(strategy_name) DO UPDATE SET
-                total_trades   = excluded.total_trades,
-                winning_trades = excluded.winning_trades,
-                win_rate       = excluded.win_rate,
-                avg_win_pct    = excluded.avg_win_pct,
-                avg_loss_pct   = excluded.avg_loss_pct,
-                avg_win_loss   = excluded.avg_win_loss,
-                sharpe         = excluded.sharpe,
-                updated_at     = excluded.updated_at
-            """,
-            (sig_type, new_total, new_wins, round(new_wr, 4),
-             round(avg_win, 4), round(avg_loss, 4), round(awl, 4), round(sharpe, 4)),
-        )
-
-
-def list_backtest_runs(symbol: str | None = None, limit: int = 20) -> list[dict]:
-    ensure_wealth_schema()
-    with connect_db() as conn:
-        if symbol:
-            rows = conn.execute(
-                "SELECT id, run_time, strategy_name, start_date, end_date, symbol FROM backtest_runs "
-                "WHERE symbol = ? ORDER BY run_time DESC LIMIT ?",
-                (symbol.upper(), limit),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT id, run_time, strategy_name, start_date, end_date, symbol FROM backtest_runs "
-                "ORDER BY run_time DESC LIMIT ?",
-                (limit,),
-            ).fetchall()
-    return [
-        {"id": r[0], "runTime": r[1], "strategyName": r[2],
-         "startDate": r[3], "endDate": r[4], "symbol": r[5]}
-        for r in rows
-    ]
-
-
-def get_backtest_run(run_id: int) -> dict | None:
-    ensure_wealth_schema()
-    with connect_db() as conn:
-        run = conn.execute(
-            "SELECT id, run_time, strategy_name, start_date, end_date, symbol, config_json "
-            "FROM backtest_runs WHERE id = ?",
-            (run_id,),
-        ).fetchone()
-        if not run:
-            return None
-        trades = conn.execute(
-            "SELECT entry_date, exit_date, entry_price, exit_price, direction, "
-            "signal_type, signal_confidence, pnl, pnl_pct FROM backtest_trades WHERE run_id = ?",
-            (run_id,),
-        ).fetchall()
-    trade_dicts = [
-        {"entryDate": t[0], "exitDate": t[1], "entryPrice": t[2], "exitPrice": t[3],
-         "direction": t[4], "signalType": t[5], "confidence": t[6],
-         "pnl": t[7], "pnlPct": t[8]}
-        for t in trades
-    ]
-    config = {}
-    try:
-        config = json.loads(run[6])
-    except Exception:
-        pass
-    return {
-        "id": run[0], "runTime": run[1], "strategyName": run[2],
-        "startDate": run[3], "endDate": run[4], "symbol": run[5],
-        "config": config, "trades": trade_dicts,
-        "metrics": _compute_metrics(
-            [{"pnl_pct": t["pnlPct"], "signal_type": t["signalType"]} for t in trade_dicts]
-        ),
     }

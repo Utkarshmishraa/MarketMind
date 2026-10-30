@@ -95,9 +95,11 @@ def test_day_reads_use_an_index_and_return_what_like_returned(store):
         old_idx = conn.execute("SELECT COUNT(*) FROM index_snapshots WHERE captured_at LIKE ?", (like,)).fetchone()[0]
         assert results["day_counts"] == {"chain_snapshots": old_snaps, "chain_rows": old_rows, "index_snapshots": old_idx}
         assert old_snaps == {"NIFTY": 40, "BANKNIFTY": 40} and old_idx == 40
-        old_summary = conn.execute("SELECT symbol, COUNT(*), MIN(captured_at), MAX(captured_at) FROM chain_snapshots "
-                                   "WHERE captured_at LIKE ? GROUP BY symbol", (like,)).fetchall()
-        assert results["summary"]["symbols"] == {s: {"snapshots": n, "first": a, "last": b} for s, n, a, b in old_summary}
+        old_summary = conn.execute("SELECT symbol, COUNT(*), COUNT(DISTINCT captured_at), MIN(captured_at), "
+                                   "MAX(captured_at) FROM chain_snapshots WHERE captured_at LIKE ? GROUP BY symbol",
+                                   (like,)).fetchall()
+        assert results["summary"]["symbols"] == {s: {"snapshots": n, "minutes": m, "first": a, "last": b}
+                                                 for s, n, m, a, b in old_summary}   # T-2443: + distinct minutes
         old_timeline = conn.execute("SELECT s.captured_at FROM chain_snapshots s WHERE s.symbol='NIFTY' AND s.captured_at"
                                     " LIKE ? AND s.expiry=? ORDER BY s.captured_at", (like, EXPIRIES[0])).fetchall()
         assert [p["timestamp"] for p in results["timeline"]] == [r[0] for r in old_timeline] and len(old_timeline) == 20
