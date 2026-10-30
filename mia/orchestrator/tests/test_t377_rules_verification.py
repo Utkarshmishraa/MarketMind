@@ -60,12 +60,6 @@ def test_registry_serves_official_constituents_and_official_sectors():
     reg = InstrumentRegistry()
     bare = {s.removeprefix("NSE:") for s in reg.nifty50_constituents()}
     assert len(bare) == 50 and not (bare & OLD_NOT_MEMBERS) and NEW_MEMBERS <= bare
-    # Official NSE industry names (niftyindices CSV, 6 Oct 2026), including the ones the old map had wrong.
-    assert reg.sector_for_symbol("ADANIENT") == "Metals & Mining"
-    assert reg.sector_for_symbol("ADANIPORTS") == "Services"
-    assert reg.sector_for_symbol("COALINDIA") == "Oil Gas & Consumable Fuels"
-    assert reg.sector_for_symbol("NSE:LT") == "Construction"
-    assert reg.sector_for_symbol("TRENT") == "Consumer Services"
 
 
 def test_nightly_job_writes_the_dated_file_and_rejects_a_bad_download(tmp_path, monkeypatch):

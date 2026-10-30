@@ -165,20 +165,3 @@ class MarketSessionEngine:
     def derivatives_close_time(self, date: date | None = None) -> datetime:
         d = date if date is not None else self._now_ist().date()
         return self._scheduled(d, self.schedule.close_time(d, "FO"))
-
-    def minutes_to_close(self, now: datetime | None = None) -> float | None:
-        dt_ist = self._now_ist(now)
-        session = self.current_session(dt_ist)
-        if session in (
-            MarketSession.CLOSED,
-            MarketSession.HOLIDAY,
-            MarketSession.UNKNOWN,
-            MarketSession.PRE_MARKET,
-            MarketSession.CLOSING_AUCTION,
-            MarketSession.POST_MARKET,
-        ):
-            return None
-        close_utc = self.session_close_time(dt_ist.date())
-        delta = close_utc - dt_ist.astimezone(UTC)
-        return max(0.0, delta.total_seconds() / 60.0)
-
