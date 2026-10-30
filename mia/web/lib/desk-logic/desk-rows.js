@@ -54,7 +54,7 @@
   // paper}. A row without one (an older server) is Watch only: fails closed, never Ready to take.
   const NO_VERDICT = 'no take-or-watch verdict from the server on this card';
   // T-2261 (owner 29 Oct 2026: the backtest gate is advisory for every family): the server's backtest_advisory line
-  // {text, tone}: "Backtest: loses ₹186 / lot after costs (…) — advisory, not a block" in amber (tone warn), a positive
+  // {text, tone}: "Backtest (managed exit): loses ₹186 / lot after costs (…) — advisory, not a block" in amber (tone warn), a positive
   // expectancy in green (tone good). Shown, never a reason to keep a card out of Ready to take (the server decides that).
   function backtestAdvisory(s) {
     const a = s && s.backtest_advisory;

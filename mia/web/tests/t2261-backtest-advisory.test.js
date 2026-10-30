@@ -16,7 +16,7 @@ const card = (id, min, over = {}) => ({event_id: `E-${id}`, status: 'PENDING_APP
     contract: {tradingsymbol: `SIMCO26OCT${id}CE`, option_type: 'CE', lot_size: 100, underlying: 'SIMCO'}, detail: {stop: 100, targets: [150]},
     backtest_gate: {verdict: 'HOLD', expectancy: -186, n: 604, t1_rate: 0.58, break_even_t1_rate: 0.64}},
   risk_gate: {verdict: 'PASS', checks: []}, ...over});
-const LOSES = 'Backtest: loses ₹186 / lot after costs (604 past trades, T1 58% vs 64% needed) — advisory, not a block';
+const LOSES = 'Backtest (managed exit): loses ₹186 / lot after costs (604 past trades, T1 58% vs 64% needed) — advisory, not a block';
 const TAKE_LOSING = card('T1', 4, {desk_action: 'TAKE', why_take: 'Risk checks pass · Liquid (spread 0.33 %) · Entry reached (122.40 ≥ 121.68) · Inside the entry window',
   risk_1_lot: {rupees: 2380, text: 'Risk 1 lot: ₹2,380 (costs and slippage in)'}, ready_since: at(2), backtest_advisory: {text: LOSES, tone: 'warn'}});
 const TAKE_GOOD = card('T2', 3, {desk_action: 'TAKE', why_take: 'Risk checks pass · Liquid · Entry reached · Inside the entry window',
