@@ -21,6 +21,17 @@ from aiad.storage.db import default_data_dir
 
 _DB_LOCK = threading.Lock()
 _FTS_ENABLED = False
+_READY_PATHS: set[str] = set()   # stores whose schema and revision index this process has already brought up to date
+
+# T-2493 (T-2144): the retired NIFTY decision engine's records (its "CONTEXT" cycles and the daily reports built from
+# them). Nothing writes them any more; the stored history is kept (revisions are immutable) but a search returns them
+# only when it names the type explicitly (an audit), never in a plain or a news search.
+RETIRED_SOURCE_TYPES = frozenset({"orchestrator_decision", "orchestrator_daily_report"})
+# T-2493: news was filed under two names: the server's old copy ('market_news', 12-21 Oct) and AIAD's own news job
+# ('news'); 680 headlines were in both. One name on write and on read; the stored rows are not rewritten.
+SOURCE_TYPE_ALIASES = {"market_news": "news"}
+# T-2493: two copies of one story (same canonical URL, or the same headline within this window) are one result.
+DUPLICATE_WINDOW_HOURS = 48
 
 _DB_TIMEOUT_SECONDS = float(os.environ.get("RAG_DB_TIMEOUT_SECONDS", "3"))
 _DB_BUSY_TIMEOUT_MS = int(os.environ.get("RAG_DB_BUSY_TIMEOUT_MS", "3000"))
@@ -83,6 +94,70 @@ def _tokenize(text: str) -> list[str]:
 
 def _document_key(source_type: str, source_key: str) -> str:
     return f"{source_type}:{source_key}"
+
+
+def canonical_source_type(source_type: str | None) -> str:
+    """The one name a source type is written and returned under (T-2493: 'market_news' is 'news')."""
+    value = str(source_type or "").strip().lower()
+    return SOURCE_TYPE_ALIASES.get(value, value)
+
+
+def _stored_source_types(source_type: str) -> list[str]:
+    """Every stored name that a (canonical or old) source type filter means."""
+    canonical = canonical_source_type(source_type)
+    return sorted({canonical, *(old for old, new in SOURCE_TYPE_ALIASES.items() if new == canonical)})
+
+
+def _type_filter(column: str, source_type: str | None) -> tuple[str, list[str]]:
+    """SQL for the source-type filter: the named type (with its old names), else everything but retired records."""
+    if source_type:
+        names = _stored_source_types(source_type)
+        return f"LOWER({column}) IN ({','.join('?' * len(names))})", names
+    retired = sorted(RETIRED_SOURCE_TYPES)
+    return f"{column} NOT IN ({','.join('?' * len(retired))})", retired
+
+
+def canonical_url(url: str | None) -> str:
+    """A story's URL without scheme, 'www.', query string, fragment or trailing slash (feeds add tracking parts)."""
+    value = re.sub(r"^[a-z]+://", "", str(url or "").strip().lower())
+    value = re.sub(r"[?#].*$", "", value)
+    return value.removeprefix("www.").rstrip("/")
+
+
+def headline_key(title: str | None) -> str:
+    """A headline without a trailing ' - Publisher' (Google News style), case, punctuation or extra spaces."""
+    text = str(title or "").strip()
+    head, sep, tail = text.rpartition(" - ")
+    if sep and head and len(tail.split()) <= 4:
+        text = head
+    return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def same_story(left: dict, right: dict) -> bool:
+    """T-2493: one story twice (another feed's copy, the old server copy, a raw id) -> True. Same canonical URL; for
+    news, the same headline published within DUPLICATE_WINDOW_HOURS (a daily column with the same headline is not a
+    copy); for other documents without a URL, the same title, source and time (committee 5 Oct F8-4)."""
+    url = canonical_url(left.get("url"))
+    if url and url == canonical_url(right.get("url")):
+        return True
+    news = {canonical_source_type(left.get("sourceType")), canonical_source_type(right.get("sourceType"))} == {"news"}
+    if not news:
+        return not url and not canonical_url(right.get("url")) and all(
+            str(left.get(k) or "").strip().lower() == str(right.get(k) or "").strip().lower()
+            for k in ("title", "sourceName", "publishedAt"))
+    head = headline_key(left.get("title"))
+    if not head or head != headline_key(right.get("title")):
+        return False
+    a, b = _parse_time(left.get("publishedAt")), _parse_time(right.get("publishedAt"))
+    return a is None or b is None or abs((a - b).total_seconds()) <= DUPLICATE_WINDOW_HOURS * 3600
+
+
+def _parse_time(value) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 def _content_hash(*parts: str) -> str:
@@ -161,34 +236,6 @@ def _normalize_bm25(raw: dict[int, float]) -> dict[int, float]:
     return {key: (value / best if best > 0 else 0.0) for key, value in relevance.items()}
 
 
-def _apply_memory_bm25(candidates: list[dict], match: str) -> None:
-    """BM25 for point-in-time candidates (built from revisions, so not in rag_chunks_fts).
-
-    Uses a private in-memory FTS5 table over exactly these candidates; no file is opened.
-    Candidates that do not match get 0. Leaves bm25=None when FTS5 is unavailable.
-    """
-    if not candidates or not match:
-        return
-    try:
-        memory = sqlite3.connect(":memory:")
-    except sqlite3.Error:
-        return
-    try:
-        memory.execute("CREATE VIRTUAL TABLE h USING fts5(chunk_text, title, symbol)")
-        memory.executemany(
-            "INSERT INTO h(rowid, chunk_text, title, symbol) VALUES (?,?,?,?)",
-            [(i, c["chunkText"], c.get("title") or "", c.get("symbol") or "") for i, c in enumerate(candidates)],
-        )
-        raw = dict(memory.execute("SELECT rowid, bm25(h) FROM h WHERE h MATCH ?", (match,)).fetchall())
-    except sqlite3.OperationalError:
-        return
-    finally:
-        memory.close()
-    relevance = _normalize_bm25(raw)
-    for i, candidate in enumerate(candidates):
-        candidate["bm25"] = relevance.get(i, 0.0)
-
-
 def _freshness_score(published_at: str | None, as_of: datetime | None = None) -> float:
     if not published_at:
         return 0.0
@@ -203,21 +250,118 @@ def _freshness_score(published_at: str | None, as_of: datetime | None = None) ->
     return round(max(0.0, min(1.0, decay)), 4)
 
 
-def _cache_key(query: str, symbol: str | None, source_type: str | None, limit: int, as_of: str | None = None) -> str:
+RETRIEVAL_VERSION = "revision-index-v5-bm25"
+
+
+def _cache_key(query: str, symbol: str | None, source_type: str | None, limit: int, as_of: str | None = None,
+               generations: dict | None = None) -> str:
     payload = {
-        "retrieval_version": "revision-aware-v4-bm25",
+        "retrieval_version": RETRIEVAL_VERSION,
         "as_of": as_of,
         "query": _normalize_text(query),
         "symbol": _normalize_text(symbol or ""),
         "source_type": _normalize_text(source_type or ""),
         "limit": int(limit),
+        "generations": generations or {},
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
 
 
+# ---- T-2493: the query cache is invalidated by what changed, not wiped by every new document ----
+# Before, every ingest ran DELETE FROM rag_query_cache; the intake writes every 2 minutes in session, so 1 search in
+# 33 hit the cache. Now each cached answer is keyed by the generation of the part of the store it read:
+#   a search filtered on one symbol   -> 'symbol:<SYMBOL>' + 'base'
+#   a search over everything           -> 'all'
+#   a search as of a past moment       -> 'base' only (a new revision is available from now on, never in the past)
+# An ingest bumps 'all' and the symbols of the old and new version; purge, import and an out-of-order write (a
+# revision available before the newest one already stored) bump 'base' and 'all'.
+def _generation_scopes(symbol: str | None, as_of: str | None) -> list[str]:
+    if as_of is not None and as_of < _now_iso():
+        return ["base"]
+    if symbol:
+        return ["base", f"symbol:{symbol.upper()}"]
+    return ["all"]
+
+
+def _generations(conn: sqlite3.Connection, scopes: list[str]) -> dict:
+    rows = dict(conn.execute(f"SELECT scope, generation FROM rag_index_generation WHERE scope IN "
+                             f"({','.join('?' * len(scopes))})", scopes).fetchall())
+    return {scope: int(rows.get(scope, 0)) for scope in scopes}
+
+
+def _bump(conn: sqlite3.Connection, *scopes: str) -> None:
+    conn.executemany("INSERT INTO rag_index_generation(scope, generation) VALUES (?, 1) "
+                     "ON CONFLICT(scope) DO UPDATE SET generation = generation + 1",
+                     [(scope,) for scope in dict.fromkeys(s for s in scopes if s)])
+
+
+# ---- T-2493: the point-in-time ('as of') index ----
+# Old revisions were not in any search index, so every as-of search loaded every revision available then, re-chunked
+# and re-hashed it in Python and ranked it in a throwaway in-memory FTS table (1.9 s at 12k and 3.4 s at 27k
+# revisions, linear in the corpus). Now every revision is chunked ONCE into rag_revision_chunks with the interval it
+# was the document's current version, [available_at, valid_to) (valid_to '' = still current), and indexed in
+# rag_revision_fts (FTS5 over those rows, external content: the text is stored once). An as-of search is one FTS query
+# with a time filter that reads at most a page of matching rows. rag_revisions stays the immutable record; this index
+# is derived from it and rebuilt for any revision it lacks (start-up, ingest, import).
+_REVISION_FTS = False
+
+
+def _ensure_revision_index_schema(conn: sqlite3.Connection) -> None:
+    global _REVISION_FTS
+    conn.execute("""CREATE TABLE IF NOT EXISTS rag_revision_chunks (
+        rev_chunk_id INTEGER PRIMARY KEY, document_id TEXT NOT NULL, content_hash TEXT NOT NULL,
+        available_at TEXT NOT NULL, valid_to TEXT NOT NULL DEFAULT '', chunk_index INTEGER NOT NULL,
+        chunk_text TEXT NOT NULL, title TEXT NOT NULL, symbol TEXT NOT NULL, source_type TEXT NOT NULL,
+        source_name TEXT NOT NULL, url TEXT NOT NULL, published_at TEXT NOT NULL, metadata_json TEXT NOT NULL,
+        UNIQUE(document_id, available_at, content_hash, chunk_index))""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_rag_revision_chunks_available ON rag_revision_chunks(available_at)")
+    try:
+        conn.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS rag_revision_fts USING fts5(chunk_text, title, symbol,
+            content='rag_revision_chunks', content_rowid='rev_chunk_id')""")
+        _REVISION_FTS = True
+    except sqlite3.OperationalError:
+        _REVISION_FTS = False
+
+
+def _sync_revision_index(conn: sqlite3.Connection, document_id: str | None = None) -> int:
+    """Index every revision (of one document, or all) that rag_revision_chunks lacks, then set the validity interval
+    of the touched documents' revisions. Returns the number of revisions indexed. Idempotent."""
+    where = "WHERE r.document_id = ? AND" if document_id else "WHERE"
+    missing = conn.execute(f"""SELECT r.document_id, r.content_hash, r.available_at, r.title, r.body, r.symbol,
+            r.source_type, r.source_name, r.url, r.published_at, r.metadata_json FROM rag_revisions r
+        {where} NOT EXISTS (SELECT 1 FROM rag_revision_chunks c WHERE c.document_id = r.document_id
+            AND c.available_at = r.available_at AND c.content_hash = r.content_hash)""",
+                           (document_id,) if document_id else ()).fetchall()
+    touched: set[str] = set()
+    for doc, digest, available, title, body, symbol, stype, sname, url, published, meta in missing:
+        for index, text in enumerate(_chunk_text(f"{title}\n{body}") or [_normalize_text(title or doc)]):
+            cursor = conn.execute(
+                """INSERT OR IGNORE INTO rag_revision_chunks (document_id, content_hash, available_at, chunk_index,
+                   chunk_text, title, symbol, source_type, source_name, url, published_at, metadata_json)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (doc, digest, available, index, text, title, symbol, stype, sname, url, published, meta))
+            if cursor.rowcount and _REVISION_FTS:
+                conn.execute("INSERT INTO rag_revision_fts(rowid, chunk_text, title, symbol) VALUES (?,?,?,?)",
+                             (cursor.lastrowid, text, title, symbol))
+        touched.add(doc)
+    for doc in touched:
+        # the same order the old per-query window used: availability time, then content hash
+        versions = conn.execute("""SELECT DISTINCT available_at, content_hash FROM rag_revision_chunks
+            WHERE document_id = ? ORDER BY julianday(available_at), content_hash""", (doc,)).fetchall()
+        conn.executemany("UPDATE rag_revision_chunks SET valid_to = ? WHERE document_id = ? AND available_at = ? "
+                         "AND content_hash = ?",
+                         [(versions[i + 1][0] if i + 1 < len(versions) else "", doc, at, digest)
+                          for i, (at, digest) in enumerate(versions)])
+    return len(missing)
+
+
 def _ensure_db(timeout: float | None = None) -> bool:
+    """Create or migrate the schema and index the revisions the point-in-time index lacks. Once per store per process
+    (T-2493: every search used to run the schema statements again)."""
     global _FTS_ENABLED
     path = _db_path()
+    if path in _READY_PATHS and os.path.exists(path):
+        return True
     os.makedirs(os.path.dirname(path), exist_ok=True)
     try:
         with _connect_db(timeout=_DB_TIMEOUT_SECONDS if timeout is None else timeout) as conn:
@@ -326,7 +470,14 @@ def _ensure_db(timeout: float | None = None) -> bool:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_rag_documents_indexed_at ON rag_documents(indexed_at)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_rag_documents_seen ON rag_documents("
                          "COALESCE(NULLIF(last_seen_at,''), updated_at))")
+            _ensure_revision_index_schema(conn)
+            conn.execute("""CREATE TABLE IF NOT EXISTS rag_index_generation (scope TEXT PRIMARY KEY,
+                generation INTEGER NOT NULL)""")
             conn.commit()
+            with _DB_LOCK:
+                _sync_revision_index(conn)
+                conn.commit()
+        _READY_PATHS.add(path)
         return True
     except sqlite3.OperationalError as exc:
         if _is_locked_error(exc):
@@ -382,7 +533,7 @@ def ingest_document(
             "indexedAt": _now_iso(),
             "locked": True,
         }
-    source_type = str(source_type or "generic").strip().lower()
+    source_type = canonical_source_type(source_type or "generic")   # T-2493: never written under an old name
     source_key = str(source_key or "").strip()
     if not source_key:
         raise ValueError("source_key is required")
@@ -403,7 +554,7 @@ def ingest_document(
 
     with _DB_LOCK, _connect_db() as conn:
         existing = conn.execute(
-            "SELECT content_hash FROM rag_documents WHERE document_id = ?",
+            "SELECT content_hash, symbol FROM rag_documents WHERE document_id = ?",
             (document_id,),
         ).fetchone()
         if existing and str(existing[0] or "") == doc_hash:
@@ -504,7 +655,13 @@ def ingest_document(
         conn.execute("""INSERT OR IGNORE INTO rag_revisions
             SELECT document_id,content_hash,title,body,symbol,source_type,source_name,url,published_at,metadata_json,updated_at
             FROM rag_documents WHERE document_id = ?""", (document_id,))
-        conn.execute("DELETE FROM rag_query_cache")
+        newest = conn.execute("SELECT MAX(available_at) FROM rag_revision_chunks").fetchone()[0]
+        _sync_revision_index(conn, document_id)   # T-2493: the point-in-time index gets this version once, now
+        # T-2493: only the cached answers that could have read this document are invalidated (no cache wipe)
+        old_symbol = str(existing[1] or "").upper() if existing else ""
+        out_of_order = bool(newest) and now_iso < newest
+        _bump(conn, "all", f"symbol:{symbol}" if symbol else "", f"symbol:{old_symbol}" if old_symbol else "",
+              "base" if out_of_order else "")
         conn.commit()
 
     return {
@@ -516,27 +673,23 @@ def ingest_document(
 
 
 
-def _fetch_cached_result(cache_key: str) -> dict | None:
+def _cache_lookup(query: str, symbol: str | None, source_type: str | None, limit: int,
+                  as_of: str | None) -> tuple[str, dict | None]:
+    """(cache key for the current generation of what this search reads, the cached answer or None)."""
     now_iso = _now_iso()
+    scopes = _generation_scopes(symbol, as_of)
     try:
         with _connect_db(timeout=_DB_READ_TIMEOUT_SECONDS) as conn:
-            row = conn.execute(
-                """
-                SELECT result_json, expires_at
-                FROM rag_query_cache
-                WHERE cache_key = ?
-                """,
-                (cache_key,),
-            ).fetchone()
+            cache_key = _cache_key(query, symbol, source_type, limit, as_of, _generations(conn, scopes))
+            row = conn.execute("SELECT result_json, expires_at FROM rag_query_cache WHERE cache_key = ?",
+                               (cache_key,)).fetchone()
     except sqlite3.OperationalError as exc:
         if _is_locked_error(exc) or _is_missing_table_error(exc):
-            return None
+            return _cache_key(query, symbol, source_type, limit, as_of, {"unread": True}), None
         raise
-    if not row:
-        return None
-    if str(row[1] or "") <= now_iso:
-        return None
-    return json.loads(row[0] or "{}")
+    if not row or str(row[1] or "") <= now_iso:
+        return cache_key, None
+    return cache_key, json.loads(row[0] or "{}")
 
 
 def _store_cached_result(cache_key: str, query_text: str, filters: dict, result: dict) -> None:
@@ -544,6 +697,7 @@ def _store_cached_result(cache_key: str, query_text: str, filters: dict, result:
     expires_at = datetime.fromtimestamp(datetime.now(UTC).timestamp() + _CACHE_TTL_SECONDS, tz=UTC).isoformat()
     try:
         with _DB_LOCK, _connect_db() as conn:
+            conn.execute("DELETE FROM rag_query_cache WHERE expires_at <= ?", (now_iso,))   # answers past their TTL
             conn.execute(
                 """
                 INSERT INTO rag_query_cache (cache_key, query_text, filters_json, result_json, created_at, expires_at)
@@ -580,7 +734,7 @@ def _row_to_candidate(row: sqlite3.Row | tuple, bm25_score: float | None = None)
         "chunkIndex": int(row[2]),
         "chunkText": row[3],
         "symbol": row[4],
-        "sourceType": row[5],
+        "sourceType": canonical_source_type(row[5]),
         "sourceName": row[6],
         "url": row[7],
         "publishedAt": row[8],
@@ -594,69 +748,71 @@ def _row_to_candidate(row: sqlite3.Row | tuple, bm25_score: float | None = None)
     }
 
 
-def _historical_candidates(query, symbol, source_type, limit, as_of):
-    # Rank revisions by availability first, then search only the known revision.
-    params = [as_of, as_of]
-    where = ["position = 1", "julianday(NULLIF(published_at, '')) <= julianday(?)"]
+def _candidate_page(limit: int) -> int:
+    """How many chunk rows one search reads: a page of the best matches, never the corpus."""
+    return max(20, limit * 10)
+
+
+def _historical_candidates(query_text: str, symbol: str, source_type: str, limit: int, as_of: str) -> list[dict]:
+    """T-2493: the chunks of the revisions that were current at `as_of` (available by then, not yet replaced, published
+    by then), from the point-in-time index: one query that reads at most _candidate_page(limit) rows."""
+    where = ["julianday(r.available_at) <= julianday(?)",
+             "(r.valid_to = '' OR julianday(r.valid_to) > julianday(?))",
+             "julianday(NULLIF(r.published_at, '')) <= julianday(?)"]
+    params: list = [as_of, as_of, as_of]
     if symbol:
-        where.append("LOWER(symbol) = ?")
+        where.append("LOWER(r.symbol) = ?")
         params.append(symbol)
-    if source_type:
-        where.append("LOWER(source_type) = ?")
-        params.append(source_type)
+    type_sql, type_params = _type_filter("r.source_type", source_type)
+    where.append(type_sql)
+    params.extend(type_params)
+    columns = ("r.rev_chunk_id, r.document_id, r.chunk_index, r.chunk_text, r.symbol, r.source_type, r.source_name, "
+               "r.url, r.published_at, r.metadata_json, r.available_at, r.title, r.content_hash")
+    match = _fts_match_query(query_text)
     try:
-        with _connect_db(timeout=_DB_READ_TIMEOUT_SECONDS) as connection:
-            rows = connection.execute(f"""WITH known AS (
-                SELECT *, ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY julianday(available_at) DESC, content_hash DESC) position
-                FROM rag_revisions WHERE julianday(available_at) <= julianday(?))
-                SELECT document_id,content_hash,title,body,symbol,source_type,source_name,url,published_at,metadata_json,available_at
-                FROM known WHERE {' AND '.join(where)} ORDER BY available_at DESC""", params).fetchall()
+        with _connect_db(timeout=_DB_READ_TIMEOUT_SECONDS) as conn:
+            if _FTS_ENABLED and _REVISION_FTS and match:
+                rows = conn.execute(f"""SELECT {columns}, bm25(rag_revision_fts) AS rank FROM rag_revision_fts
+                    JOIN rag_revision_chunks r ON r.rev_chunk_id = rag_revision_fts.rowid
+                    WHERE rag_revision_fts MATCH ? AND {' AND '.join(where)}
+                    ORDER BY rank ASC, r.available_at DESC LIMIT ?""",
+                                    (match, *params, _candidate_page(limit))).fetchall()
+            else:
+                rows = conn.execute(f"""SELECT {columns}, NULL FROM rag_revision_chunks r
+                    WHERE {' AND '.join(where)} ORDER BY r.available_at DESC LIMIT ?""",
+                                    (*params, _candidate_page(limit))).fetchall()
     except sqlite3.OperationalError as exc:
         if _is_locked_error(exc) or _is_missing_table_error(exc):
             return []
         raise
-    candidates = []
-    for row in rows:
-        for index, text in enumerate(_chunk_text(f"{row[2]}\n{row[3]}")):
-            candidates.append({'chunkId':int(_content_hash(row[0],row[1],row[10],str(index))[:13],16),
-                'documentId':row[0], 'chunkIndex':index, 'chunkText':text, 'symbol':row[4],
-                'sourceType':row[5], 'sourceName':row[6], 'url':row[7], 'publishedAt':row[8],
-                'metadata':json.loads(row[9]), 'embedding':_vectorize(text), 'tokenCount':len(_tokenize(text)),
-                'updatedAt':row[10], 'title':row[2], 'contentHash':row[1], 'bm25':None})
-    return candidates
+    relevance = _normalize_bm25({int(row[0]): float(row[13]) for row in rows if row[13] is not None})
+    return [{"chunkId": int(row[0]), "documentId": row[1], "chunkIndex": int(row[2]), "chunkText": row[3],
+             "symbol": row[4], "sourceType": canonical_source_type(row[5]), "sourceName": row[6], "url": row[7],
+             "publishedAt": row[8], "metadata": json.loads(row[9] or "{}"), "embedding": _vectorize(row[3]),
+             "tokenCount": len(_tokenize(row[3])), "updatedAt": row[10], "title": row[11], "contentHash": row[12],
+             "bm25": relevance.get(int(row[0])) if row[13] is not None else None} for row in rows]
 
 
 def _fetch_candidates(query: str, symbol: str | None, source_type: str | None, limit: int, as_of: str | None = None) -> list[dict]:
     query_text = _normalize_text(query)
     symbol = _normalize_text(symbol or "")
     source_type = _normalize_text(source_type or "")
+    if as_of:
+        return _historical_candidates(query_text, symbol, source_type, limit, as_of)
+
     params: list[str] = []
     where = ["1=1"]
     if symbol:
         where.append("LOWER(c.symbol) = ?")
         params.append(symbol)
-    if source_type:
-        where.append("LOWER(c.source_type) = ?")
-        params.append(source_type)
-
-    if as_of:
-        candidates = _historical_candidates(query, symbol, source_type, limit, as_of)
-        _apply_memory_bm25(candidates, _fts_match_query(query_text))  # T-194: same BM25 ranking at a past time
-        return candidates
+    type_sql, type_params = _type_filter("c.source_type", source_type)
+    where.append(type_sql)
+    params.extend(type_params)
 
     if _FTS_ENABLED and query_text:
         # T-194: rank by FTS5 bm25() (OR of meaningful words), not by updated_at.
         fts_query = _fts_match_query(query_text)
         if fts_query:
-            fts_params: list[str] = []
-            fts_where = ["rag_chunks_fts MATCH ?"]
-            fts_params.append(fts_query)
-            if symbol:
-                fts_where.append("LOWER(c.symbol) = ?")
-                fts_params.append(symbol)
-            if source_type:
-                fts_where.append("LOWER(c.source_type) = ?")
-                fts_params.append(source_type)
             try:
                 with _connect_db(timeout=_DB_READ_TIMEOUT_SECONDS) as conn:
                     rows = conn.execute(
@@ -668,11 +824,11 @@ def _fetch_candidates(query: str, symbol: str | None, source_type: str | None, l
                         FROM rag_chunks_fts
                         JOIN rag_chunks c ON c.chunk_id = rag_chunks_fts.rowid
                         JOIN rag_documents d ON d.document_id = c.document_id
-                        WHERE {' AND '.join(fts_where)}
+                        WHERE rag_chunks_fts MATCH ? AND {' AND '.join(where)}
                         ORDER BY rank ASC, c.updated_at DESC
                         LIMIT ?
                         """,
-                        (*fts_params, max(20, limit * 10)),
+                        (fts_query, *params, _candidate_page(limit)),
                     ).fetchall()
             except sqlite3.OperationalError as exc:
                 if _is_locked_error(exc) or _is_missing_table_error(exc):
@@ -694,7 +850,7 @@ def _fetch_candidates(query: str, symbol: str | None, source_type: str | None, l
                 ORDER BY c.updated_at DESC
                 LIMIT ?
                 """,
-                (*params, max(20, limit * 10)),
+                (*params, _candidate_page(limit)),
             ).fetchall()
     except sqlite3.OperationalError as exc:
         if _is_locked_error(exc) or _is_missing_table_error(exc):
@@ -722,26 +878,21 @@ def search_knowledge(
     query = str(query or "").strip()
     limit = max(1, min(25, int(limit or 5)))
     symbol = str(symbol or "").strip().upper() or None
-    source_type = str(source_type or "").strip().lower() or None
-    cache_key = _cache_key(query, symbol, source_type, limit, as_of_iso)
-    cached = _fetch_cached_result(cache_key)
+    source_type = canonical_source_type(source_type) or None
+    cache_key, cached = _cache_lookup(query, symbol, source_type, limit, as_of_iso)
     if cached is not None:
         cached["cache"] = {"hit": True, "key": cache_key}
         return cached
 
     metrics = get_metrics()
+    retrieval = {"version": RETRIEVAL_VERSION, "asOf": as_of_iso, "ftsEnabled": _FTS_ENABLED,
+                 "corpusDocuments": metrics["documents"]["count"], "corpusChunks": metrics["documents"]["chunks"]}
     query_vec = _vectorize(query)
     query_tokens = set(_tokenize(query))
     candidates = _fetch_candidates(query, symbol, source_type, limit, as_of_iso)
     if not candidates:
-        result = {
-            "query": query,
-            "limit": limit,
-            "count": 0,
-            "results": [],
-            "cache": {"hit": False, "key": cache_key},
-            "retrieval": {"version": "revision-aware-v4-bm25", "asOf": as_of_iso, "ftsEnabled": _FTS_ENABLED, "corpusDocuments": metrics["documents"]["count"], "corpusChunks": metrics["documents"]["chunks"]},
-        }
+        result = {"query": query, "limit": limit, "count": 0, "results": [],
+                  "cache": {"hit": False, "key": cache_key}, "retrieval": retrieval}
         _store_cached_result(cache_key, query, {"symbol": symbol, "source_type": source_type, "limit": limit}, result)
         return result
 
@@ -759,7 +910,7 @@ def search_knowledge(
         lexical_overlap = len(query_tokens.intersection(chunk_tokens)) / max(1, len(query_tokens))
         freshness = _freshness_score(candidate.get("publishedAt") or candidate.get("updatedAt"), cutoff)
         symbol_boost = 0.12 if symbol and candidate.get("symbol") == symbol else 0.0
-        source_boost = 0.06 if candidate.get("sourceType") in {"market_news", "market_event"} else 0.03
+        source_boost = 0.06 if candidate.get("sourceType") in {"news", "market_event"} else 0.03
         bm25 = candidate.get("bm25")
         if bm25 is not None:
             # T-194: BM25 relevance (normalized to this query's best hit) leads; the hashed vector is only a
@@ -825,31 +976,18 @@ def search_knowledge(
                 }
             )
 
-    # Committee 5 Oct F8-4: one article published under several raw ids must not fill several top-k slots.
-    # Same URL (or, without a URL, same title + source + publication time) -> keep the best-scoring document.
-    ranked, seen_articles = [], set()
+    # Committee 5 Oct F8-4 + T-2493: one story published under several ids, feeds or source-type names takes one top-k
+    # slot: the same canonical URL, or the same headline within DUPLICATE_WINDOW_HOURS (store.same_story).
+    ranked: list[dict] = []
+    seen: list[dict] = []   # dropped copies count too: A~B by headline and B~C by URL make C a copy of A
     for item in sorted(grouped.values(), key=lambda item: item["score"], reverse=True):
-        article = (item.get("url") or "").strip().lower() or (
-            str(item.get("title") or "").strip().lower(), item.get("sourceName"), item.get("publishedAt"))
-        if article in seen_articles:
-            continue
-        seen_articles.add(article)
-        ranked.append(item)
+        copy = any(same_story(item, other) for other in seen)
+        seen.append(item)
+        if not copy:
+            ranked.append(item)
     results = ranked[:limit]
-    payload = {
-        "query": query,
-        "limit": limit,
-        "count": len(results),
-        "results": results,
-        "cache": {"hit": False, "key": cache_key},
-        "retrieval": {
-            "version": "revision-aware-v4-bm25",
-            "asOf": as_of_iso,
-            "ftsEnabled": _FTS_ENABLED,
-            "corpusDocuments": metrics["documents"]["count"],
-            "corpusChunks": metrics["documents"]["chunks"],
-        },
-    }
+    payload = {"query": query, "limit": limit, "count": len(results), "results": results,
+               "cache": {"hit": False, "key": cache_key}, "retrieval": retrieval}
     _store_cached_result(cache_key, query, {"symbol": symbol, "source_type": source_type, "limit": limit}, payload)
     return payload
 
@@ -864,9 +1002,10 @@ def list_documents(limit: int = 20, symbol: str | None = None, source_type: str 
     if symbol:
         where.append("LOWER(symbol) = ?")
         params.append(symbol.lower())
-    if source_type:
-        where.append("LOWER(source_type) = ?")
-        params.append(source_type)
+    if source_type:   # T-2493: a type means its old names too
+        type_sql, type_params = _type_filter("source_type", source_type)
+        where.append(type_sql)
+        params.extend(type_params)
     try:
         with _connect_db(timeout=_DB_READ_TIMEOUT_SECONDS) as conn:
             rows = conn.execute(
@@ -889,7 +1028,7 @@ def list_documents(limit: int = 20, symbol: str | None = None, source_type: str 
         "items": [
             {
                 "documentId": row[0],
-                "sourceType": row[1],
+                "sourceType": canonical_source_type(row[1]),
                 "sourceKey": row[2],
                 "title": row[3],
                 "url": row[4],
@@ -1013,11 +1152,13 @@ def refresh_index(now: datetime | None = None) -> dict:
                 WHERE c.chunk_id NOT IN (SELECT rowid FROM rag_chunks_fts)""").rowcount
             removed = conn.execute("DELETE FROM rag_chunks_fts WHERE rowid NOT IN (SELECT chunk_id FROM rag_chunks)").rowcount
             conn.execute("INSERT INTO rag_chunks_fts(rag_chunks_fts) VALUES('optimize')")
+        revisions = _sync_revision_index(conn)   # T-2493: any revision the point-in-time index lacks (repair)
         expired = conn.execute("DELETE FROM rag_query_cache WHERE expires_at < ?", (at.isoformat(),)).rowcount
         docs = conn.execute("SELECT COUNT(1) FROM rag_documents").fetchone()[0]
         chunks = conn.execute("SELECT COUNT(1) FROM rag_chunks").fetchone()[0]
         result = {"status": "OK", "documents": int(docs), "chunks": int(chunks), "fts_added": int(max(0, added)),
                   "fts_removed": int(max(0, removed)), "cache_expired": int(max(0, expired)),
+                  "revisions_indexed": int(revisions),
                   "newest_document_at": _newest_published(conn, at.isoformat()), "fts_enabled": _FTS_ENABLED,
                   "engine": INDEX_ENGINE, "device": "cpu",
                   "seconds": round((datetime.now(UTC) - started).total_seconds(), 2)}
@@ -1066,7 +1207,7 @@ def purge_source_type(source_type: str) -> dict:
             conn.executemany("DELETE FROM rag_chunks_fts WHERE rowid = ?", [(int(i),) for i in ids])
         conn.execute("DELETE FROM rag_chunks WHERE source_type = ?", (source_type,))
         deleted = conn.execute("DELETE FROM rag_documents WHERE source_type = ?", (source_type,)).rowcount
-        conn.execute("DELETE FROM rag_query_cache")
+        _bump(conn, "base", "all")   # T-2493: every live search may have read these documents
         conn.commit()
     return {"sourceType": source_type, "documents": int(deleted or 0), "chunks": len(ids)}
 
@@ -1121,6 +1262,7 @@ def import_from_sqlite(source_path: str, *, merge: bool = False) -> dict:
             conn.execute("""INSERT INTO rag_chunks_fts(rowid, chunk_text, title, symbol, source_type, source_name, url, published_at)
                 SELECT c.chunk_id, c.chunk_text, d.title, c.symbol, c.source_type, c.source_name, c.url, c.published_at
                 FROM rag_chunks c JOIN rag_documents d ON d.document_id = c.document_id""")
-        conn.execute("DELETE FROM rag_query_cache")
+        _sync_revision_index(conn)   # T-2493: imported revisions join the point-in-time index
+        _bump(conn, "base", "all")   # imported revisions can be available in the past: every cached answer is old
         conn.commit()
     return counts

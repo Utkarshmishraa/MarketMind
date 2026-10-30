@@ -363,7 +363,8 @@ def _run_desk(req: IntelligenceRequest, conn: sqlite3.Connection, *, search: lib
         return _rejected(req, "context is not a valid question: " + ".".join(str(p) for p in first["loc"]) + ": " + first["msg"])
     # T-2143: related library documents (news, notes) for the row's stock, sent as a labelled section; the figures in
     # them count as evidence for the grounding check because they were sent
-    library_rows, sources, retrieval = library.retrieve(ctx.evidence, search or knowledge.search_knowledge, now or datetime.now(UTC))
+    library_rows, sources, retrieval = library.retrieve(ctx.evidence, search or knowledge.search_knowledge, now or datetime.now(UTC),
+                                                        history=library.asks_for_history(ctx.question))
     if library_rows:
         ctx = trade_desk.DeskContext(question=ctx.question,
                                      evidence={**ctx.evidence, "library_note": library.NOTE, "library": library_rows})

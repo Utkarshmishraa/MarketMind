@@ -25,7 +25,6 @@ DEFAULT_URL = "http://127.0.0.1:8001"
 ALLOWED_GET = frozenset({
     "/health",
     "/api/orchestrator/nifty-context",   # T-2144: the NIFTY market context (the old /decision engine is retired)
-    "/api/orchestrator/batch/daily",
     "/api/orchestrator/history",
     "/api/orchestrator/ideas",
     "/api/orchestrator/paper-trades",
@@ -254,24 +253,6 @@ class MiaConnector:
         except ContextRejected as exc:
             raise ConnectorError("MIA personal summary was refused: " + str(exc)) from exc
         return keep
-
-    def raw_items(self, path: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-        """Evidence rows for knowledge intake (history, daily reports); credential-like or oversized rows are dropped
-        (each row passes ``check_context``, T-473 / review S9d), so one bad row never hides the rest."""
-        data = self._get(path, params)
-        items = data.get("items", data.get("summaries")) if isinstance(data, dict) else None
-        if not isinstance(items, list):
-            raise ConnectorError("MIA evidence has an unexpected shape")
-        out = []
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            try:
-                check_context(item)
-            except ContextRejected:
-                continue
-            out.append(item)
-        return out
 
     def idea_review(self, idea_id: str) -> dict[str, Any]:
         """Deterministic review of a closed idea (no narrative). Read-only."""

@@ -36,21 +36,26 @@ def mia(monkeypatch, tmp_path):
     return MiaConnector("http://127.0.0.1:8001", transport=httpx.MockTransport(handler)), calls
 
 
-def test_intake_projects_fields_skips_simulated_and_is_idempotent(mia):
+def test_intake_indexes_closed_idea_reviews_once_and_never_the_retired_engines_records(mia):
+    """T-2493 (T-2144): the retired NIFTY engine's decisions and daily reports are not pulled any more; the reviews of
+    closed live ideas are, projected to their fields and checkpointed."""
     connector, calls = mia
     first = intake.run_once(connector)
-    assert first["status"] == "OK" and first["observed"] == 3 and first["indexed"] == 3
+    assert first["status"] == "OK" and first["observed"] == 1 and first["indexed"] == 1
     second = intake.run_once(connector)
     assert second["indexed"] == 0 and calls.count("/api/orchestrator/ideas/i1/review") == 1  # checkpointed
+    assert "/api/orchestrator/history" not in calls and "/api/orchestrator/batch/daily" not in calls
     docs = store.list_documents(limit=20)
-    bodies = json.dumps(docs)
-    assert "MUST_NOT_INDEX" not in bodies and "sim" not in json.dumps([d.get("metadata") for d in docs["items"]])
-    # T-473: REPLAY/TEST rows are not stored; a row with a secret-like key is dropped by the connector
-    ids = json.dumps([d.get("metadata") for d in docs["items"]])
-    assert '"rep"' not in ids and '"tst"' not in ids and '"leak"' not in ids and '"d1"' in ids
-    kinds = {d["sourceType"] for d in docs["items"]}
-    assert kinds == {"orchestrator_decision", "orchestrator_daily_report", "orchestrator_review"}
+    assert {d["sourceType"] for d in docs["items"]} == {"orchestrator_review"}
+    assert "MUST_NOT_INDEX" not in json.dumps(docs)
     assert intake.recent_runs()[0]["status"] == "OK"
+
+
+def test_a_replay_or_test_review_is_not_indexed(mia, monkeypatch):
+    connector, _ = mia
+    monkeypatch.setattr(connector, "idea_review", lambda key: {"idea_id": key, "instrument": "NIFTY", "mode": "REPLAY"})
+    out = intake.run_once(connector)
+    assert out["observed"] == 1 and out["indexed"] == 0 and store.list_documents(limit=5)["count"] == 0
 
 
 def test_mia_down_is_recorded_as_degraded_not_a_crash(monkeypatch, tmp_path):
@@ -58,7 +63,7 @@ def test_mia_down_is_recorded_as_degraded_not_a_crash(monkeypatch, tmp_path):
     down = MiaConnector("http://127.0.0.1:8001", transport=httpx.MockTransport(
         lambda r: (_ for _ in ()).throw(httpx.ConnectError("refused"))))
     out = intake.run_once(down)
-    assert out["status"] == "DEGRADED" and len(out["errors"]) == 3 and out["indexed"] == 0
+    assert out["status"] == "DEGRADED" and len(out["errors"]) == 1 and out["indexed"] == 0
 
 
 def test_connector_passes_a_validated_session_filter():

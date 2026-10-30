@@ -96,7 +96,9 @@ def index_market_snapshot(snapshot: dict) -> dict:
         symbols = [str(t or "").strip().upper() for t in (item.get("tickers") or []) if str(t or "").strip()]
         verification = item.get("verification") or {}
         docs.append(_document(
-            source_type="market_news", source_key=item_id, title=str(item.get("title") or ""),
+            # T-2493: one name for news in AIAD's library ('market_news' was the server's old copy; AIAD files any
+            # 'market_news' it still receives as 'news')
+            source_type="news", source_key=item_id, title=str(item.get("title") or ""),
             body=" ".join([str(item.get("description") or ""), str(item.get("whyThisCall") or ""),
                            " ".join(str(v) for v in (item.get("macroFactors") or [])[:6]),
                            " ".join(str(v) for v in verification.get("sources", [])[:6]),
