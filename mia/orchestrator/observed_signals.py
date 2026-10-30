@@ -36,6 +36,7 @@ from typing import Any, Awaitable, Callable, NamedTuple, Optional, Sequence
 from urllib.parse import quote
 
 import market_schedule
+from orchestrator.read_flights import KeptAnswers
 from orchestrator.clock import IST   # T-1908: the one IST of the decisions engine (was a fixed-offset copy here)
 
 _log = logging.getLogger(__name__)
@@ -50,6 +51,16 @@ DEFAULT_EXIT = dtime(14, 30)
 MAX_BUCKETS = 500                # minutes kept per signal (a session is 375)
 PARTIAL_AFTER_MIN = 2.0          # first sample later than this after the signal close -> extremes before it are unknown
 MEMO_SECONDS = 2.0
+# T-2301 (perf sweep 30 Oct: observed-signals p95 3.7 s, the Desk's slowest read, ~0.1 s alone when nothing is waited
+# on): the built view was kept only MEMO_SECONDS, so every 10 s Desk poll rebuilt it ON the request path, and a build
+# waits on other services: one engine LTP call per open symbol in the session, and after the time exit a Kite 1m history
+# read (queued on the shared history limiter behind the ideas passes and the night jobs) for every signal whose final
+# outcome is not stored yet, retried on every read while the bars are missing. Now (read_flights.KeptAnswers) a view
+# younger than SERVE_STALE_SECONDS is answered at once (its own `as_of`, every price with its own time) while ONE
+# background build per session replaces it; the samples are still taken by that build, one poll later at most. Only a
+# missing or older view (the first read after a quiet spell, a new IST day) is built while the read waits. 30 s = three
+# Desk polls (desk-model SOURCES observed 10 s). Technical window, no trading value; observe-only board (never approvable).
+SERVE_STALE_SECONDS = 30.0
 MEMO_SESSIONS = 3                # T-1194: built views kept in memory for the 3 latest session dates only (today plus the
                                  # two before it); any other session is rebuilt from the store on request, never kept
 GAP_MAX_MINUTES = 3              # T-366 (X2a): a sampling gap longer than this before a target touch makes the touch UNCERTAIN
@@ -407,7 +418,12 @@ class ObservedSignals:
         self.bars_fetch = bars_fetch             # T-560: None -> no bar outcomes (the board says why)
         self.cache = SampleCache()
         self._lock = asyncio.Lock()
-        self._memo: dict[str, tuple[float, dict]] = {}   # session -> (built at, view); at most MEMO_SESSIONS entries
+        # T-1194 / T-2301: session -> kept view, at most MEMO_SESSIONS entries (the latest session dates)
+        self._kept = KeptAnswers(lambda: time.monotonic(), lambda: MEMO_SECONDS, lambda: SERVE_STALE_SECONDS,
+                                 MEMO_SESSIONS, rank=lambda session: session,
+                                 on_error=lambda exc: _log.warning("observed_view_rebuild_failed error=%s",
+                                                                   type(exc).__name__))
+        self._memo = self._kept.kept
         self._today: str | None = None                   # T-1194: the session the sample cache belongs to
         self._computed: dict[str, dict] = {}       # T-953: final bar outcomes a read computed, until the worker stores them
 
@@ -590,26 +606,17 @@ class ObservedSignals:
         now = self.clock()
         today = to_ist(now).date().isoformat()
         session = session or today
-        memo = self._memo.get(session)
-        if memo and today == self._today and time.monotonic() - memo[0] < MEMO_SECONDS:
-            return memo[1]
-        async with self._lock:
-            if today != self._today:                     # T-1194: day roll -> only today's samples stay in memory
-                self.cache.evict_except(today)           # (under the lock: no build thread reads the cache meanwhile)
-                self._today = today
-            memo = self._memo.get(session)
-            if memo and time.monotonic() - memo[0] < MEMO_SECONDS:
-                return memo[1]
-            out = await self._build(session, today, self.clock())
-            self._remember(session, out)
-            return out
 
-    def _remember(self, session: str, out: dict) -> None:
-        """T-1194: keep the built view for the MEMO_SESSIONS latest session dates (ISO dates sort by day); an older
-        session's view is returned to the caller but not kept, and a later request rebuilds it from the store."""
-        self._memo[session] = (time.monotonic(), out)
-        for old in sorted(self._memo, reverse=True)[MEMO_SESSIONS:]:
-            del self._memo[old]
+        async def build() -> dict:
+            async with self._lock:   # one build at a time (the sample cache is written by the build)
+                if today != self._today:                 # T-1194: day roll -> only today's samples stay in memory
+                    self.cache.evict_except(today)       # (under the lock: no build thread reads the cache meanwhile)
+                    self._today = today
+                return await self._build(session, today, self.clock())
+        # T-1194: views of the MEMO_SESSIONS latest session dates are kept (ISO dates sort by day); an older session's
+        # view is returned but not kept. A new IST day is never answered from the day before (hard version).
+        _how, out = await self._kept.read(session, today, None, build)
+        return out
 
     def _stopped(self, rec: dict) -> bool:
         bars = self.cache.bars(rec["row"]["signal_id"])

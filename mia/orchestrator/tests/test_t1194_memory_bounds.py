@@ -62,6 +62,7 @@ def at(day: date, hh=11, mm=0):
 
 def test_day_roll_evicts_earlier_sessions_samples(live, monkeypatch):
     monkeypatch.setattr(ob, "MEMO_SECONDS", 0)
+    monkeypatch.setattr(ob, "SERVE_STALE_SECONDS", 0)   # T-2301: every read builds (no kept view served)
     feed = Feed()
     svc = service(live, feed)
     days = [FIRST + timedelta(days=i) for i in range(4)]
