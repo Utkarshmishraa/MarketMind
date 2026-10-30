@@ -125,20 +125,49 @@ def verify_token() -> bool:
     api_key = _read_env("ZERODHA_API_KEY") or _read_env("KITE_API_KEY")
     access_token = _read_env("ZERODHA_ACCESS_TOKEN") or _read_env("KITE_ACCESS_TOKEN")
     fingerprint = _credential_fingerprint(api_key, access_token)
-    if (
-        _TOKEN_VALIDITY_CACHE["valid"] is not None
-        and _TOKEN_VALIDITY_CACHE.get("fingerprint") == fingerprint
-        and (_TOKEN_VALIDITY_CACHE["valid"] is False or (now - _TOKEN_VALIDITY_CACHE["at"]) < _TOKEN_VALIDITY_TTL)
-    ):
+    same = _TOKEN_VALIDITY_CACHE["valid"] is not None and _TOKEN_VALIDITY_CACHE.get("fingerprint") == fingerprint
+    age = now - _TOKEN_VALIDITY_CACHE["at"]
+    if same and (_TOKEN_VALIDITY_CACHE["valid"] is False or age < _TOKEN_VALIDITY_TTL):
         _VERIFY_STATE["unreachable"] = False
         return bool(_TOKEN_VALIDITY_CACHE["valid"])
+    # T-2317 (live 29 Oct: /broker/kite/status 0.52 s): every 5 minutes one status read waited for the live Kite
+    # profile check. A VALID answer for these same credentials up to _TOKEN_VALIDITY_STALE old is now answered at once
+    # while ONE background check replaces it (SWR, as src.core.swr): a rejection lands on the next read; a token never
+    # checked, a new login, or an answer older than that still waits for the check.
+    if same and _TOKEN_VALIDITY_CACHE["valid"] is True and age < _TOKEN_VALIDITY_STALE:
+        with _RECHECK_LOCK:
+            start = not _RECHECK["running"]
+            _RECHECK["running"] = True
+        if start:
+            threading.Thread(target=_recheck, args=(api_key, access_token, fingerprint), name="kite-token-check",
+                             daemon=True).start()
+        _VERIFY_STATE["unreachable"] = False
+        return True
 
     if not api_key or not access_token:
         _TOKEN_VALIDITY_CACHE["valid"] = False
         _TOKEN_VALIDITY_CACHE["at"] = _time.time()
         _TOKEN_VALIDITY_CACHE["fingerprint"] = ""
         return False
+    return _check_live(api_key, access_token, fingerprint)
 
+
+_TOKEN_VALIDITY_STALE = 2 * _TOKEN_VALIDITY_TTL   # T-2317: a VALID answer is served this long while it is re-checked
+_RECHECK_LOCK = threading.Lock()
+_RECHECK: dict = {"running": False}
+
+
+def _recheck(api_key: str, access_token: str, fingerprint: str) -> None:
+    """The background re-check of a held VALID answer (one at a time); its result replaces the cached one."""
+    try:
+        _check_live(api_key, access_token, fingerprint)
+    finally:
+        with _RECHECK_LOCK:
+            _RECHECK["running"] = False
+
+
+def _check_live(api_key: str, access_token: str, fingerprint: str) -> bool:
+    """One live Kite profile call (behind the failure back-off); records and returns the verdict."""
     if _VERIFY_FAILURES.retry_in(fingerprint) > 0:   # Kite was unreachable a moment ago: back off, still "unverified"
         _VERIFY_STATE["unreachable"] = True
         return False
