@@ -23,6 +23,7 @@ function Test-MmShaImages {
 }
 
 . (Join-Path $PSScriptRoot 'DeployEvidence.ps1')   # T-1707: Resolve-MmTree (functions only)
+. (Join-Path $PSScriptRoot 'DesiredStack.ps1')     # T-2442: the desired-stack records (functions only)
 
 function Restore-MmShaImages {
     # Rollback without a build: retag marketmind/<service>:<sha8> as :<Tag> for every service. Returns $false (and
@@ -238,6 +239,12 @@ function Get-MmKeepShas {
     if (Test-Path -LiteralPath $history) {
         $keep += @(Get-Content -LiteralPath $history | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[0-9a-f]{7,40}$' } |
             Select-Object -First $Count | ForEach-Object { Get-MmSha8 $_ })
+    }
+    # T-2442: every commit the desired-stack records name (after a rest no container runs, so "running" keeps nothing;
+    # after a one-service hotfix the rest of the stack runs an older commit than last-good.txt): the morning start needs them
+    foreach ($rec in @('app', 'collector')) {
+        $d = Read-MmDesiredStack -LocalData (Split-Path $SmokeDir -Parent) -Record $rec
+        if ($d) { $keep += @($d.Services.Values | ForEach-Object { Get-MmSha8 $_.sha8 }) }
     }
     return @($keep | Select-Object -Unique)
 }
