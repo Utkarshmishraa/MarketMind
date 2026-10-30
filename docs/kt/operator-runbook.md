@@ -11,6 +11,7 @@ How to read the commands:
 - Times are IST on a regular trading day. Special sessions (Muhurat Sun 8 Nov 2026: freeze 13:20-15:50) move every
   time with them, because all of them are schedule anchors resolved by `mia/market_schedule.py`.
 - MarketMind never places an order, so nothing here can trade.
+- Trying a change on your own machine first: [local development from VS Code](local-development.md).
 
 ---
 
