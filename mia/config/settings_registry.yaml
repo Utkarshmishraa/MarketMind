@@ -493,6 +493,23 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.plan_exit_flat_by_close
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: plan_exit.flat_by_close
+  default: true
+  label: Flat by the plan exit (default card plan)
+  meaning: 'Every option idea''s default plan exits by the plan exit time (early_exit.yaml time_stop.last_exit_ist, INDEX.close: 15:15 since 3 Aug 2026); an idea still open then closes at the close of the last bar ending by it (TIME_EXIT, PLAN_EXIT). Carrying overnight is the trader''s own choice, never the card''s plan.'
+  unit: boolean
+  range: true | false
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-2348, D-001 revised (owner 30 Oct 2026 07:05). Replay evidence docs/reviews/2026-10-30-strategy-research.md H3a (STAGED PE dev -0.073 -> +0.005 R, CE -0.084 -> -0.051 R): the overnight part of a bought option loses. The time itself is the schedule anchor (D-004 source: NSE/CMTR/73362 via session_schedule.yaml).'
 - id: rules.underlying_invalidation
   group: rules
   source:
@@ -4402,8 +4419,12 @@ settings:
     noise_mfe_r: 0.5
     horizon_sessions: 2
     exit_policy: t1_or_stop
+    managed_exit:
+      enabled: true
+      partial_at_t1: 0.5
+      runner_t1_multiple: 2.0
   label: Outcome labelling
-  meaning: 'How outcomes are labelled: a bar touching both stop and target counts as a stop; two-session horizon. Research setting: no need to change it for trading.'
+  meaning: 'How outcomes are labelled: a bar touching both stop and target counts as a stop; two-session horizon. managed_exit (T-2346): the exit the trader is shown (half at T1, the rest stop at entry and a 2 x T1-distance target, flat by the plan exit) scored in its own backtest cells; the certification still judges t1_or_stop. Research setting: no need to change it for trading.'
   unit: block
   range: see keys
   risk_class: TRADING_RULE

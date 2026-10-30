@@ -9,7 +9,11 @@ from config_cache import parse_yaml
 DEFAULT_PATH = Path(__file__).resolve().parents[2] / "config" / "ideas.yaml"
 # Top-level blocks the option lifecycle reads; copied into `staged` because the staged engine (and its callers)
 # receive only that section.
-SHARED_WITH_STAGED = ("ambiguous_bar_rule", "exits", "entry_timing", "relative_volume")   # T-876: relative_volume
+SHARED_WITH_STAGED = ("ambiguous_bar_rule", "exits", "entry_timing", "relative_volume",   # T-876: relative_volume
+                      "plan_exit")   # T-2348: flat by the plan exit (lifecycle.step_option, every option family)
+# T-2348: the ONE plan exit time (early_exit.yaml time_stop.last_exit_ist, a market_schedule anchor). The idea lifecycle
+# reads it through params["plan_exit"]["spec"], so the card, the Tracker reminder and the engine's exit are one time.
+EARLY_EXIT_PATH = DEFAULT_PATH.parent / "early_exit.yaml"
 # Top-level blocks that change no idea, lifecycle, backtest cell or gate verdict (T-229 `monitoring:` holds approval
 # lapse / link / UI timings). They are left out of the version hash, so tuning them keeps every idea's
 # config_version and the T-225 backtest gate cache version (replay_lab.backtest.gate_store) unchanged.
@@ -52,8 +56,17 @@ def load_params(path: Path | None = None) -> dict[str, Any]:
     raw = source.read_bytes()
     params = parse_yaml(raw, str(source)) or {}   # T-1669: parsed once per content (config_cache), a copy per call
     params["config_version"] = config_version(raw)
+    if isinstance(params.get("plan_exit"), dict):
+        params["plan_exit"] = {**params["plan_exit"], "spec": plan_exit_spec()}
     if isinstance(params.get("staged"), dict):
         for key in SHARED_WITH_STAGED:
             if key in params:
                 params["staged"].setdefault(key, params[key])
     return params
+
+
+def plan_exit_spec(path: Path | None = None) -> str:
+    """T-2348: the plan exit time spec (early_exit.yaml ``time_stop.last_exit_ist``; 'INDEX.close'). A missing key fails
+    (no code default: the plan exit has one owner)."""
+    from config_cache import load_yaml
+    return str((load_yaml(path or EARLY_EXIT_PATH) or {})["time_stop"]["last_exit_ist"])
