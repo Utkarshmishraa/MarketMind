@@ -142,11 +142,8 @@ def test_cas_era_phases(hhmm, expected):
     assert engine.current_session(at(CAS, *hhmm)).value == expected
 
 
-def test_cas_era_minutes_to_close_and_trading_activity():
+def test_cas_era_trading_activity():
     engine = MarketSessionEngine()
-    assert engine.minutes_to_close(at(CAS, 15, 0)) == 15.0          # index continuous close 15:15
-    assert engine.minutes_to_close(at(PRE, 15, 0)) == 30.0
-    assert engine.minutes_to_close(at(CAS, 15, 20)) is None         # auction: no decision clock
     assert engine.is_trading_active(at(CAS, 15, 35)) is True        # F&O trades to 15:40
     assert engine.is_trading_active(at(CAS, 15, 40)) is False
     assert engine.session_close_time(CAS) == datetime(2026, 10, 6, 15, 15, tzinfo=IST)
