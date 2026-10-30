@@ -198,6 +198,32 @@ def test_modelled_contracts_carry_the_lot_of_their_expiry():
     assert lots[date(2024, 4, 25)] == 50 and lots[date(2024, 5, 2)] == 25
 
 
+# ── staged times in replay_lab: market_schedule anchors resolved per session (T-2500 reader) ─────────────────────
+
+def test_scoreboard_resolves_the_anchored_idea_expiry_per_session():
+    """ideas.yaml staged.idea_expiry is an anchor ('CM_CAS.close-15m'); the scoreboard passed it to
+    time.fromisoformat (ValueError). Resolved by params.staged_time for the session: 15:00 on a 15:15-close day."""
+    from replay_lab.tools import scoreboard
+    from orchestrator.ideas.params import load_params
+    day = "2026-10-22"
+    reference = {"staged_alerts": [{"id": "r1", "session": day, "symbol": "NIFTY 50", "stage": "IDEA", "time": "10:00",
+                                    "contract": {"underlying": "NIFTY", "expiry": "2026-10-27", "strike": 25000,
+                                                 "option_type": "CE"},
+                                    "published": {"entry": 100, "stop": 80, "targets": [120]}}]}
+    catalogue = [{"name": "NIFTY", "expiry": "2026-10-27", "strike": 25000, "option_type": "CE",
+                  "tradingsymbol": "NIFTY26OCT25000CE", "lot_size": 65}]
+    late = Bar(at(2026, 10, 22, 15, 5), 99, 101, 98, 100, 10)            # trades the entry only after 15:00
+
+    class Bars:
+        def get(self, symbol):
+            return [late], [late], "1minute"
+
+    staged = load_params()["staged"]
+    assert staged["idea_expiry"] == "CM_CAS.close-15m"
+    out = scoreboard.reference_trades(reference, {day}, catalogue, Bars(), staged)
+    assert out[0]["entered"] is False and out[0]["activation_source"] == "never traded at entry 10:00–15:00"
+
+
 # ── 5 / 6. INTRADAY coverage: unverified calendar and no volume history ───────────────────────────────────────
 
 def _bars(day, volume):

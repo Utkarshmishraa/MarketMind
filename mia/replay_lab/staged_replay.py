@@ -269,7 +269,7 @@ def score(rows: list[dict]) -> float:
 
 GRID = {"watch_hold_minutes": [1, 5, 15], "entry_rule": ["last_5m_high", "recent_minutes_high", "session_high"],
         "pullback_pct": [3.0, 6.0], "strike_rule": ["first_otm", "atr_target"], "gap_level": ["prev_day", "opening_range"],
-        "earliest": ["09:30", "09:45"]}
+        "earliest": ["CM_CAS.open+15m", "CM_CAS.open+30m"]}   # T-2496: anchors (09:30 / 09:45), as ideas.yaml (T-2500)
 
 
 def calibrate(sessions: list[date], reference: list[dict], options: OptionMinutes) -> dict:
