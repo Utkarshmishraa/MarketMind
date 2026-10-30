@@ -1,8 +1,7 @@
 'use client';
 // T-1403 P6 (T-1394 section 6.7): Backtest on the one-layout template. Tabs (in the shell header): Idea families (the
-// nightly results, one card per family and side), Paper (the paper ledger), Test a day (recorded-day runs) and Run a test
-// (the daily engine, saved runs, the Test-a-day summary, My strategies:
-// components/ResearchWorkspace). Containers only: hooks/useBacktest + hooks/usePaperLedger -> ./backtest-screens ->
+// nightly results, one card per family and side), Paper (the paper ledger), Test a day (recorded-day runs) and My
+// strategies (T-2452: the old daily engine, "Run a test", is deleted). Containers only: hooks/useBacktest + hooks/usePaperLedger -> ./backtest-screens ->
 // PageLayout. Replay / paper figures are labelled; nothing here approves, sizes or places a trade.
 import {useEffect, useState} from 'react';
 import {PageLayout, Chip} from '@/components/ui';
