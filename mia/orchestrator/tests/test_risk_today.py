@@ -53,7 +53,7 @@ class StatusPayloadTests(unittest.TestCase):
             repository.initialize()
             with TestClient(create_app(settings, repository)) as client:
                 body = client.get("/api/orchestrator/status").json()
-        self.assertIn("providers", body)                      # existing keys untouched
+        self.assertIn("nifty_context", body)                  # T-2144: the provider rows retired with the engine
         block = body["risk_today"]
         self.assertEqual(set(block), {"available", "date", "daily_loss_rupees", "daily_budget_rupees", "daily_loss_pct",
                                       "trades_taken", "max_trades_per_day", "enforcement", "guardrails_enabled"})

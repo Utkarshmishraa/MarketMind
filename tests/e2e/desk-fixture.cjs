@@ -107,7 +107,7 @@ let marketCtx = 'off', marketCtxCalls = 0;   // T-1559 (route below)
 const heldCtx = [];
 const niftyContext = () => ({kind: 'NIFTY_MARKET_CONTEXT', as_of: iso(0.3), information_only: true, entry_alerts: false,
   source: {state: 'SINGLE_SOURCE', keys: ['ZERODHA'], label: 'Single live source: Kite'},
-  summary: {bias: 'BULLISH', strength: 2, text: 'Trend up, next resistance 25,250.00', close: 25184.3, regime: 'TREND_UP', regime_confidence: 'MODERATE', regime_15m: 'TREND_UP', trend_60m: 'ABOVE_EMA20', forecast_state: 'WATCH_CE', breadth: 'POSITIVE'},
+  summary: {bias: 'BULLISH', text: 'Trend up, next resistance 25,250.00', close: 25184.3, regime: 'TRENDING_BULLISH', regime_confidence: 'MODERATE', basis: 'live regime of Kite NIFTY 5-minute bars'},
   levels: {previous_day: {date: '2026-10-07', high: 25230.5, low: 25010.25, close: 25120, basis: 'Kite 5-minute index bars (SIMULATED)'}, opening_range: {high: 25160, low: 25090, minutes: 15, complete: true}, day_open: 25110, nearest_support: 25100, nearest_resistance: 25250, atr_5m: 18.4},
   integrity: {status: 'PASS', phase: 'CONTINUOUS', failed: [], unavailable: [], source_line: 'Single live source: Kite (Insight is computed from Kite and is not an independent source)',
     checks: [{name: 'SPOT_FRESH', status: 'PASS', mode: 'blocking', detail: 'Kite NIFTY observation is 3 s old (limit 60 s)'}, {name: 'PARITY_FORWARD', status: 'REPORT_ONLY', mode: 'report', detail: 'band UNCALIBRATED: recorded, never blocks yet'}]},
