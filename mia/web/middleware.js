@@ -5,7 +5,7 @@ import { testerPageAllowed } from './components/shell/nav';
 import { serviceWritePath, viewOnlyRefused } from './lib/service-write-routes';
 // T-1575: the proxied paths come from the one route table (lib/front-door-routes.json)
 import { isProxiedPath } from './lib/front-door.cjs';
-import { PRIVATE_LINE, privateReadRefused, privateStripPath, seesOwnerTrades } from './lib/owner-private.mjs';
+import { PRIVATE_LINE, canonicalPath, privateReadRefused, privateStripPath, seesOwnerTrades } from './lib/owner-private.mjs';
 
 const LOOPBACK_ORIGIN = 'http://127.0.0.1:3000';
 
@@ -24,7 +24,7 @@ const NOT_AVAILABLE = '<!doctype html><html lang="en"><head><meta charset="utf-8
  *  read APIs the seven pages use pass. */
 function testerRefusal(method, pathname, search) {
   if (!SAFE_METHODS.has(String(method || 'GET').toUpperCase())) return refuse(403, 'View only from this device');
-  if (TESTER_REFUSED_API.test(pathname)) return refuse(403, 'Not available on this screen');
+  if (TESTER_REFUSED_API.test(canonicalPath(pathname) ?? '/api/development')) return refuse(403, 'Not available on this screen');
   const page = !pathname.startsWith('/api/') && !pathname.startsWith('/_next/') && !isProxiedPath(pathname)
     && !/\.[a-z0-9]+$/i.test(pathname);
   if (!page || testerPageAllowed(pathname, search)) return null;

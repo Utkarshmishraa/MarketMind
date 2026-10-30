@@ -87,6 +87,33 @@ describe('the front door keeps the owner trades private', () => {
     }
   });
 
+  it('T-2498: refuses or strips any spelling of a private read (percent-encoded, repeated or trailing slashes)', async () => {
+    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    const ENCODED = [
+      '/mia-backend/orchestrator/api/orchestrator/%70ersonal/summary',
+      '/mia-backend/orchestrator/api/orchestrator/personal%2Fsummary',
+      '/mia-backend/orchestrator/api/orchestrator/%2570ersonal/summary',
+      '/mia-backend/tracker/api/tracker/%70ersonal/positions?status=open',
+      '/mia-backend/orchestrator/api/orchestrator/risk-day/',
+      '/mia-backend/server/%7Aerodha/holdings',
+      '/api/%70ortfolio/holdings',
+    ];
+    const MALFORMED = '/mia-backend/orchestrator/api/orchestrator/%E0%A4%A/summary';   // cannot be decoded: fail closed
+    for (const who of [TESTER, VIEWER]) {
+      for (const path of ENCODED) {
+        const response = await middleware(request(path, who));
+        expect(response.status, path).toBe(403);
+        expect(await response.json(), path).toEqual({ detail: PRIVATE_LINE, private: true });
+      }
+      expect((await middleware(request(MALFORMED, who))).status).toBe(403);
+      for (const [path, to] of [['/mia-backend/orchestrator/api/orchestrator/%6Donitor?mode=live&view=desk', '/api/private-read/monitor'],
+        ['/mia-backend/orchestrator/api/orchestrator/alerts%2Fhistory?date=2026-10-30', '/api/private-read/alerts/history'],
+        ['/mia-backend/orchestrator/api/orchestrator/monitor/', '/api/private-read/monitor']]) {
+        expect(rewriteOf(await middleware(request(path, who)))?.replace(/\/$/, ''), path).toBe(to);   // Next keeps a trailing slash
+      }
+    }
+  });
+
   it('passes the shared market reads a tester page needs', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
     for (const path of ['/mia-backend/orchestrator/api/orchestrator/ideas', '/mia-backend/orchestrator/api/orchestrator/backtest/families',
