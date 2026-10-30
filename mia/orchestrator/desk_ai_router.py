@@ -10,7 +10,7 @@ Three read-only routes, all advisory and labelled "AI-written - please verify":
   ``pending`` while one background generation per key runs; the desk asks again for that one card.
 * ``POST /api/orchestrator/desk/ai/ask`` - a question about the selected row (focus) and today's session, answered
   by AIAD's trade-desk task (``market/answer_question``) from MIA's own evidence.
-* ``GET  /api/orchestrator/desk/ai/debrief`` - after-close session debrief: today's ideas, decisions and the user's
+* ``GET  /api/orchestrator/desk/ai/debrief`` - after-close session debrief: today's ideas and the user's
   own trades (Trade Tracker summary, read-only), answered by the same grounded task.
 
 Rules (CLAUDE.md, D-006): AI never approves, sizes or executes a trade. AIAD's own output guard refuses trade
@@ -81,19 +81,18 @@ _GUARD = [
 ]
 
 
-# Rehearsal 9 Oct 2026: the answer echoed evidence keys ("no user trades in decisions_today", "`focus`"). AIAD's desk
+# Rehearsal 9 Oct 2026: the answer echoed evidence keys ("no user trades in personal_trades", "`focus`"). AIAD's desk
 # task is told not to and post-filters its answer (aiad trade_desk.plain_field_names); this is the same safety net on
 # the MIA side for every desk AI text (the decision explanation does not pass through AIAD's desk task). Snake_case
 # keys anywhere; a single-word key only when written as a key (backticks or quotes).
-PLAIN_KEYS = {"decisions_today": "today's decisions", "no_trade_cycles_today": "no-trade cycles today",
-              "no_trade_cycles": "no-trade cycles", "personal_trades": "your own trades",
+PLAIN_KEYS = {"personal_trades": "your own trades",
               "your_trades": "your own trades", "open_legs": "open trades", "day_totals": "today's totals",
               "r_multiple_now": "trade R now", "ideas_by_status": "ideas by status", "initial_stop": "stop at entry",
               "current_stop": "current stop", "closed_legs_latest": "latest closed trades",
               "day_ideas": "today's ideas", "ideas_list": "the idea list", "ideas_total": "ideas in total",
               "alert_events_by_type": "alerts by type", "data_mode": "data mode", "risk_today": "today's risk facts",
               "used_basis": "how used is counted", "is_today": "today", "ideas_listed_note": "listed ideas note"}
-WORD_KEYS = {"focus": "the row you have open", "session": "the session", "decisions": "the decisions"}
+WORD_KEYS = {"focus": "the row you have open", "session": "the session"}
 _QUOTED_KEY = re.compile(r"(?:\bthe )?[`'\"]([A-Za-z][A-Za-z0-9_]*)[`'\"]( row\b)?", re.IGNORECASE)
 _SNAKE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
 
@@ -222,7 +221,7 @@ def fit_ideas(evidence: dict[str, Any], limit: int = EVIDENCE_MAX_CHARS) -> dict
 
 
 IDEAS_NOTE = ("MIA's ideas of the day are in 'day_ideas': whole-day counts plus a compact list with the outcome so far. "
-              "No index decisions does not mean no ideas.")
+              "Ideas are what MIA offers; the user's own trades are separate.")
 
 
 def with_day_ideas(evidence: dict[str, Any], ideas: list[dict[str, Any]]) -> dict[str, Any]:
@@ -533,21 +532,17 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
                 raise HTTPException(404, "Decision not found")
             focus = {"decision": compact_decision(d)}
         today = _today_ist()
-        decisions = await asyncio.to_thread(repo.decisions_for_date, today)
-        traded = [compact_decision(d) for d in decisions if d.get("decision") not in ("NO_TRADE", "CONTEXT")][:8]
         ideas = await asyncio.to_thread(load_day_ideas, live_store, today)
         # Rehearsal 9 Oct: the answer said "no user trades" while one was open. MIA's decisions are not the user's
         # trades; the user's own trades come from the Trade Tracker summary (personal_summary_router), read-only.
         personal = await personal_safe()
         evidence = with_day_ideas({
             "note": "MIA evidence (MarketMind never places orders: MIA's ideas are not traded by the system). "
-                    "'decisions_today' are MIA's "
-                    "index decisions, not the user's trades; the user's own trades are in 'personal_trades'.",
+                    "MIA's ideas are not the user's trades; the user's own trades are in 'personal_trades'.",
             "focus_note": "'focus' is the row the user has open on the desk (none when that row has no MIA idea or "
                           "decision). Answer in plain words, never field names.",
             "ideas_note": IDEAS_NOTE, "data_mode": LIVE_LABEL, "session": today,
-            "is_today": True, "focus": focus, "decisions_today": traded,
-            "no_trade_cycles_today": sum(1 for d in decisions if d.get("decision") == "NO_TRADE"),
+            "is_today": True, "focus": focus,
             "personal_trades": personal}, ideas)
         try:
             await asyncio.wait_for(lock.acquire(), ASK_LOCK_WAIT_S)
@@ -603,15 +598,12 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
     @router.get("/api/orchestrator/desk/ai/debrief")
     async def desk_ai_debrief(date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
         from orchestrator.aiad_text import AiadUnavailable
-        from orchestrator.explain import compact_decision
         day = date or _today_ist()
         key = ("debrief", day)
         hit = cached(key)
         if hit and clock() - cache[key][0] < 600:
             return hit
         ideas = await asyncio.to_thread(load_day_ideas, live_store, day)
-        decisions = await asyncio.to_thread(repo.decisions_for_date, day)
-        traded = [compact_decision(d) for d in decisions if d.get("decision") not in ("NO_TRADE", "CONTEXT")][:10]
         try:
             personal = await _personal(day)
         except Exception as exc:   # noqa: BLE001 - the debrief still runs; the gap is stated in the evidence
@@ -621,7 +613,6 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
                     "plus the user's own trades "
                     "from the Trade Tracker (advisory, read-only).",
             "ideas_note": IDEAS_NOTE, "data_mode": LIVE_LABEL, "session": day, "is_today": day == _today_ist(),
-            "decisions": traded, "no_trade_cycles": sum(1 for d in decisions if d.get("decision") == "NO_TRADE"),
             "your_trades": personal}, ideas)
         if lock.locked():
             return unavailable("busy with another AI request; try again in a moment")

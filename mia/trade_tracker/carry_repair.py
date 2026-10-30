@@ -17,8 +17,8 @@ with a pointer to R, never deleted, never counted). Nothing is guessed:
   * where a Kite-derived figure exists it must agree: S's carry derived from Kite `pnl` (D's realised) or R's carry
     derived from Kite's net average (the entry average). A pair that fails any check is reported and left alone.
 
-Pure functions (no broker call) plus apply_with_backup, the --apply step of both repair CLIs
-(scripts/repair_carried_legs.py, trade_tracker.holdings_sale_repair; dry run by default)."""
+Pure functions (no broker call) plus apply_with_backup, the --apply step of the holdings-sale repair CLI
+(trade_tracker.holdings_sale_repair; dry run by default)."""
 from __future__ import annotations
 
 import hashlib
