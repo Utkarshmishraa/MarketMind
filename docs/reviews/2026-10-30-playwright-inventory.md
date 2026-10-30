@@ -280,3 +280,25 @@ No nightly test timing reports were present in `local-data`; it contains nightly
 | `mia/web/tests/e2e/t985-system-page.spec.ts` | T-985 the System page fits four viewport widths without overflow | **KEEP** | Keep the real browser geometry check across phone, tablet and desktop widths; fixture words and navigation were removed. | `mia/web/tests/t1403-ai-label.test.jsx`; `mia/web/tests/t1403-ai-screens.test.ts` |
 | `mia/web/tests/e2e/t986-ux-page-retired.spec.ts` | the retired UX review page is absent from navigation and routes | **RETIRE** | Retire: T-986 removed the UX review page in commit `531002fb4`; `rg` found no current component/lib references. | none |
 
+
+## Round 7 — batch 1/5 (T-2363; original sorted slice 1–41)
+
+Disposition: 12 browser specs kept, each for a behavior whose main purpose requires a real browser; 29 removed after their copy, data, static route, and model checks were covered by existing fast tests. The browser suite was not run.
+
+| Kept spec | Browser reason |
+|---|---|
+| `home-hydration.spec.ts` | Browser navigation from `/` must reach the canonical dashboard and hydrate there. |
+| `live-23oct-clipped-text.spec.ts` | Measures real rendered text clipping across the pages at viewport sizes. |
+| `live-23oct-page-shift.spec.ts` | Observes layout movement while live page data updates. |
+| `live-23oct-popovers.spec.ts` | Exercises actual popover open, dismiss, and focus behavior. |
+| `new-pages.spec.ts` | Exercises page navigation, filter interaction, and pagination in the browser. |
+| `personal-trades-v2-layout.spec.ts` | Measures the trade page's responsive layout at the requested viewport. |
+| `session-note-submit.spec.ts` | Exercises the real keyboard/focus and submit flow for a session note. |
+| `t1019-ui.spec.ts` | Measures UI fit and overflow at browser viewport sizes. |
+| `t1081-phone-overflow.spec.ts` | Measures phone-width overflow and the rendered summary layout. |
+| `t1095-portfolio-card-columns.spec.ts` | Measures responsive portfolio cards and table geometry. |
+| `t1105-chart-older-candles.spec.ts` | Uses a real chart pointer drag and verifies the older-candle request. |
+| `t1170-shell-fit.spec.ts` | Measures shell fit across browser viewport sizes. |
+
+Removed specs and existing fast coverage used for their non-browser claims: `session-research-tools.spec.ts` → `session-research-tools.test.jsx`; `t1011-page-names.spec.ts` → `private-app-links.test.jsx`, `removed-routes.test.js`; `t1018-trades-tab.spec.ts` → `personal-trades-page.test.jsx`, `t2086-page-scroll.test.js`; `t1021-backtest-results.spec.ts` → `t1227-system-backtest-model.test.js`, `t2341-backtest-page-model.test.jsx`; `t1022-system-layout.spec.ts` → `session-page.test.jsx`; `t1051-chart-fixes.spec.ts` and `t1106-1d-previous-session.spec.ts` → `live-chart.test.jsx`; `t1057-shared-palette.spec.ts` and `t1100-light-theme.spec.ts` → `t1057-shared-palette.test.js`; `t1068-system-kite-login.spec.ts`, `t1080-system-accounts-kite-ownership.spec.ts`, `t1089-system-kite-machine-label.spec.ts` → `settings-page.test.jsx`; `t1077-dashboard-preopen-band.spec.ts` → `morning-brief-view.test.js`, `t1528-nifty-plan-one-view.test.js`; `t1086-off-market-last-session.spec.ts` and `t1094-dashboard-desk-values.spec.ts` → `dashboard.test.jsx`, `t2113-day-net.test.jsx`; `t1087-main-text-token.spec.ts` → `t533-dashboard-readability.test.js`; `t1088-system-checks-header.spec.ts` → `session-page.test.jsx`; `t1090-system-job-incidents.spec.ts`, `t1091-system-job-details.spec.ts` → `batch-health.test.js`; `t1104-dashboard-quote-recovery.spec.ts` → the non-browser poll cadence is covered in `dashboard.test.jsx`; browser request/retry assertions were retired with this network-polling spec; `t1115-trailing-stop-alert.spec.ts` → `t2116-rail.test.jsx`; `t1121-chart-memory-soak.spec.ts` → `t1121-chart-tick-updates.test.js`; `t1139-insight-no-flicker.spec.ts` → `market-insight-screen.test.jsx`; `t1141-system-ban-list-position.spec.ts` → `t1143-kite-usage.test.js`; `t1145-interaction-sweep.spec.ts` → `live-23oct-page-shift.spec.ts`; `t1146-chart-pair.spec.ts` → `t1146-chart-pair.test.js`, `t1510-desk-list.test.js`.
+
