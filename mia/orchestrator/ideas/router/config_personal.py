@@ -8,7 +8,9 @@ from types import SimpleNamespace
 
 from fastapi import APIRouter, Body, HTTPException
 
-from orchestrator.ideas.params import load_params
+from orchestrator import clock as clk
+from orchestrator.ideas.params import STAGED_TIME_KEYS, load_params, staged_time
+from orchestrator.ideas.series import IST
 from orchestrator.inbox import ALERT_ONLY
 
 
@@ -42,8 +44,17 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
                   "last_entry_time": (risk.get("entry") or {}).get("last_new_entry_time_ist")}
         # T-225: the backtest gate block (mode shadow: the card shows each event's stored verdict; nothing re-decides it)
         gate = risk.get("backtest_gate") if isinstance(risk.get("backtest_gate"), dict) else None
+        parameters = {k: v for k, v in params.items() if k != "config_version"}
+        if isinstance(parameters.get("staged"), dict):   # T-2500: staged times are schedule anchors; the page gets today's clock times
+            day, resolved = clk.now(IST).date(), dict(parameters["staged"])
+            for key in STAGED_TIME_KEYS:
+                try:
+                    resolved[key] = staged_time(resolved, key, day).strftime("%H:%M")
+                except ValueError:
+                    resolved[key] = None   # unresolvable: the page says "not in this answer"
+            parameters["staged"] = resolved
         return {"config_version": params["config_version"], "algorithm_version": params["algorithm_version"],
-                "parameters": {k: v for k, v in params.items() if k != "config_version"}, "risk_limits": limits,
+                "parameters": parameters, "risk_limits": limits,
                 "backtest_gate": gate}
 
     # ── Personal trades (the user's own broker positions): rule levels + evidence events, decision support only ──

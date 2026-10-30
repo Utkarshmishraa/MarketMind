@@ -34,7 +34,7 @@ from orchestrator.ideas.index_targets import NIFTY as NIFTY_TARGET, index_target
 from orchestrator.ideas.lifecycle import STAGED_FAMILIES, TRACKING_ENDED, Idea, IdeaEvent
 from orchestrator.ideas.options import Contract, option_bias
 from orchestrator.ideas.messages import render_index_levels
-from orchestrator.ideas.params import load_params
+from orchestrator.ideas.params import load_params, staged_time
 from orchestrator.ideas.picks import OPEN_STATUSES
 from orchestrator.ideas.stream_leases import StreamLeases, lease_targets
 from orchestrator.ideas.stream_leases import enabled as stream_leases_enabled
@@ -1797,7 +1797,7 @@ class IdeasService:
             self._stop_watch(ideas_today, clock()))
         screened = any(d is not None for d in distance.values())
         try:   # a WATCH_ONLY idea can post its IDEA only until staged.idea_expiry (config, read here, never changed)
-            cutoff = datetime.combine(today, datetime.strptime(params["staged"]["idea_expiry"], "%H:%M").time(), IST)
+            cutoff = datetime.combine(today, staged_time(params["staged"], "idea_expiry", today), IST)
         except (KeyError, TypeError, ValueError):
             cutoff = None
         lane_armed, lane_screen = self._fast_lanes(targets, ideas_today, distance, screened,

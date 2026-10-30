@@ -24,6 +24,7 @@ from orchestrator.ideas import loss_filters
 from orchestrator.ideas.evidence import entry_evidence
 from orchestrator.ideas.lifecycle import Idea, IdeaEvent, stable_id, step_option
 from orchestrator.ideas.messages import DERIVATION_KEY
+from orchestrator.ideas.params import staged_time
 from orchestrator.ideas.options import (EXPIRY_WEEK_SESSIONS, Contract, bs_price, expiry_week_notice, implied_vol,
                                         session_eligible, sessions_to_expiry)
 from orchestrator.ideas.rvol import SlotProfile, relative_volume, slot_of
@@ -120,7 +121,7 @@ def find_breakout_at(prev: DailyContext, bars: list[Bar], side: str, params: dic
     if now is not None:
         bars = [b for b in bars if b.ts + timedelta(minutes=1) <= now]
     level = prev.high if side == "CE" else prev.low
-    earliest = time.fromisoformat(params["earliest"])
+    earliest = staged_time(params, "earliest", bars[0].session) if bars else None   # T-2500: schedule-relative
     buckets: dict[datetime, list[Bar]] = {}
     for bar in bars:
         buckets.setdefault(bar.ts.replace(minute=bar.ts.minute // 5 * 5, second=0, microsecond=0), []).append(bar)
@@ -359,7 +360,8 @@ def find_watch(symbol: str, prev: DailyContext, bars: list[Bar], side: str, para
             return None
         level = max(b.high for b in opening) if side == "CE" else min(b.low for b in opening)
     setup = StagedSetup(symbol, side, bars[0].session, round(level, 2))
-    earliest, latest = time.fromisoformat(params["earliest"]), time.fromisoformat(params["latest_watch"])
+    earliest = staged_time(params, "earliest", bars[0].session)   # T-2500: schedule-relative, per session
+    latest = staged_time(params, "latest_watch", bars[0].session)
     index = is_index_symbol(symbol)
     pv = vol = 0.0
     hold_start = None
@@ -439,7 +441,7 @@ def plan_idea(setup: StagedSetup, option: list[Bar], params: dict,
     high_from = opened + timedelta(minutes=SESSION_HIGH_SKIP_MINUTES) if opened else None
     session_high = max((b.high for b in today if b.ts + timedelta(minutes=1) <= begin
                         and high_from is not None and b.ts >= high_from), default=None)
-    expiry = time.fromisoformat(params["idea_expiry"])
+    expiry = staged_time(params, "idea_expiry", setup.session)
     running = session_high or 0.0
     for bar in after:
         at = bar.ts + timedelta(minutes=1)
@@ -470,7 +472,7 @@ def find_retest(setup: StagedSetup, bars: list[Bar], premium: list[Bar], atr: fl
     premium of that minute. A close back through the level resets the search."""
     ce = setup.side == "CE"
     level, band = setup.level, rule["within_atr"] * atr
-    cutoff = time.fromisoformat(params["idea_expiry"])
+    cutoff = staged_time(params, "idea_expiry", setup.session)
     extended, touched, held = False, False, 0
     for bar in bars:
         end = bar.ts + timedelta(minutes=1)
@@ -529,7 +531,7 @@ def _approach_scan(prev: DailyContext, bars: list[Bar], side: str, rule: dict, p
     ce = side == "CE"
     index = is_index_symbol(symbol) if symbol else False
     level = prev.high if ce else prev.low
-    latest = time.fromisoformat(params["latest_watch"])
+    latest = staged_time(params, "latest_watch", bars[0].session) if bars else None   # T-2500
     window = rule["volume_window_minutes"]
     for i, bar in enumerate(bars):
         end = bar.ts + timedelta(minutes=1)
@@ -782,7 +784,7 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
         setup.contract = contract
         premium = option_bars(contract)
         watch_premium = spot_at(premium, setup.watch_at)
-        expiry = datetime.combine(setup.session, time.fromisoformat(params["idea_expiry"]), IST)
+        expiry = datetime.combine(setup.session, staged_time(params, "idea_expiry", setup.session), IST)
         start, cycle = setup.watch_at, 0
         while cycle < params.get("max_ideas_per_side", 2):
             cycle += 1
@@ -980,7 +982,7 @@ def _approaching_only(root: str, side: str, prev: DailyContext, session: date, a
                 reasons=[] if index else stock_card_notices(contract, session), opened_session=session,
                 contract=contract_payload(contract), underlying_invalidation=None, status="APPROACHING")
     _emit_approaching(idea, prev, side, approach)
-    expiry = datetime.combine(session, time.fromisoformat(params["idea_expiry"]), IST)
+    expiry = datetime.combine(session, staged_time(params, "idea_expiry", session), IST)
     rule = (params.get("entry_timing") or {}).get("approaching") or {}
     turned = reversed_at(prev, bars or [], side, approach[0])
     away = moved_away_at(prev, bars or [], side, approach[0], rule)

@@ -99,7 +99,9 @@ def load_monitoring(params: dict | None = None) -> dict:
                                             clk.now(IST).date(), schedule),
             "session_close_spec": lapse["session_close"],   # T-873: resolved per day by close_on
             "schedule": schedule,   # T-927: the session schedule close_on resolves with (one read per config load)
-            "idea_expiry": _hhmm((params.get("staged") or {})["idea_expiry"], "staged.idea_expiry"),
+            "idea_expiry": _schedule_time((params.get("staged") or {})["idea_expiry"], "staged.idea_expiry",
+                                          clk.now(IST).date(), schedule),   # T-2500: a schedule anchor, per day below
+            "idea_expiry_spec": (params.get("staged") or {})["idea_expiry"],
             "after_activation": timedelta(minutes=float(lapse["after_activation_minutes"])),
             "stock_sessions": int(lapse["stock_idea_sessions"]),
             "entry_events": set(lapse["entry_events"]), "actionable": set(lapse["actionable_statuses"]),
@@ -153,7 +155,12 @@ def _at(day: date, clock_time: time) -> datetime:
 
 def _rule_time(rule: str, cfg: dict, day: date | None = None) -> time:
     if rule == "idea_expiry":
-        return cfg["idea_expiry"]
+        if day is None or cfg.get("idea_expiry_spec") is None:
+            return cfg["idea_expiry"]
+        try:   # T-2500: resolved in the day's era like the session close; the schedule load_monitoring read
+            return _schedule_time(cfg["idea_expiry_spec"], "staged.idea_expiry", day, cfg.get("schedule"))
+        except MonitoringConfigError:
+            return cfg["idea_expiry"]
     if rule == "session_close":
         return close_on(cfg, day) if day is not None else cfg["session_close"]
     return time.fromisoformat(rule)
