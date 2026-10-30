@@ -163,11 +163,25 @@ export function kpiBasisFacts(kpi, view = {}) {
   add('age', 'Age', view.ageText, view.ageText ? 'act' : 'calm');
   return rows;
 }
+/** T-2357 (owner screenshot 30 Oct: "https://archives.nseindia.com/content/indices/csv" as a source line): a source
+ *  that is a web address reads as its publisher's file in words; the caller keeps the address in a title. */
+const SOURCE_URLS = [
+  [/^https?:\/\/(?:www\.|archives\.)?nseindia\.com\/content\/indices\//i, 'NSE indices file'],
+  [/^https?:\/\/(?:www\.|archives\.)?nseindia\.com(?:\/|$)/i, 'NSE website'],
+];
+function urlWords(s) {
+  if (!/^https?:\/\//i.test(s)) return null;
+  const hit = SOURCE_URLS.find(([rx]) => rx.test(s));
+  if (hit) return hit[1];
+  try { return `${new URL(s).hostname.replace(/^www\./, '')} website`; } catch { return 'web address'; }
+}
 /** T-1943: where a fact came from, in words ("KITE_CLOSED" -> "Kite, last values at the close"; a config file in
- *  words); never empty. */
+ *  words; a web address as its publisher, T-2357); never empty. */
 export function sourceWords(source) {
   const s = String(source ?? '').trim();
   if (!s) return 'source not stated';
+  const url = urlWords(s);
+  if (url) return url;
   return CODES[s] ?? plainText(s.replace(/\s*\(([^)]*)\)\s*$/, (m, inner) => (CODES[inner] ? ` (${CODES[inner]})` : m)));
 }
 const SESSION_DATE_RX = /session date (\d{4}-\d{2}-\d{2})/;

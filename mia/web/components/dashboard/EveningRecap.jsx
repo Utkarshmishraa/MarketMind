@@ -21,7 +21,7 @@ export default function EveningRecap({plan}) {
   return <section className={styles.recap} aria-labelledby="evening-recap-title" data-testid="evening-recap">
     <header className={styles.header}><div><p className={styles.eyebrow}>After the close · {recap.session || 'session not available'}</p><h2 id="evening-recap-title">Evening recap</h2></div>
       <FactSource source={recap.source} asOf={recap.as_of} stale={plan.rebuilding} /></header>
-    <div className={styles.recapMetrics}>{metrics.map(m => <div key={m.key}><span>{m.label}</span><strong>{m.text}</strong></div>)}
+    <div className={`${styles.recapMetrics} fit-grid`}>{metrics.map(m => <div key={m.key}><span>{m.label}</span><strong>{m.text}</strong></div>)}
       <div><span>Biggest mover</span><strong>{moverText}</strong>
         {recap.biggest_mover && <FactSource source={recap.biggest_mover.source} asOf={recap.biggest_mover.as_of} stale={plan.rebuilding} />}</div>
     </div>

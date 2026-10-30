@@ -51,8 +51,8 @@
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
 .stat { border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: var(--surface-soft); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .statLabel { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
-.statValue { font-size: 15px; font-weight: 800; font-family: 'IBM Plex Mono', ui-monospace, monospace; overflow-wrap: anywhere; }
-.statSub { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.statValue { font-size: 15px; font-weight: 800; font-family: 'IBM Plex Mono', ui-monospace, monospace; overflow-wrap: break-word; }
+.statSub { font-size: 12px; color: var(--muted); overflow-wrap: break-word; }
 
 .tableWrap { overflow: auto; max-width: 100%; border: 1px solid var(--border); border-radius: 8px; }
 .table { border-collapse: collapse; width: 100%; font-size: 13px; font-family: 'IBM Plex Mono', ui-monospace, monospace; }
@@ -62,7 +62,7 @@
 .table td:global(.center), .table th:global(.center) { text-align: center; }
 .table td:global(.wrap) { white-space: normal; min-width: 180px; text-align: left; }
 .compactTable { table-layout: fixed; }
-.compactTable th, .compactTable td { white-space: normal; overflow-wrap: anywhere; padding: 4px 5px; text-align: left; min-width: 0; }
+.compactTable th, .compactTable td { white-space: normal; overflow-wrap: break-word; padding: 4px 5px; text-align: left; min-width: 0; }
 .compactTable th:first-child, .compactTable td:first-child { width: 104px; }
 .compactConfluence { min-width: 0; }
 .atmRow td { background: var(--watch-bg); }
@@ -88,7 +88,7 @@
 .factorBar { height: 5px; background: var(--border); border-radius: 3px; overflow: hidden; }
 .factorFill { height: 100%; background: var(--accent); }
 .rules { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
-.caveat { font-size: 12px; color: var(--muted); font-style: italic; overflow-wrap: anywhere; }
+.caveat { font-size: 12px; color: var(--muted); font-style: italic; overflow-wrap: break-word; }
 
 .split { display: grid; grid-template-columns: minmax(180px, 220px) minmax(0, 1fr); gap: 10px; }
 @media (max-width: 760px) { .split { grid-template-columns: 1fr; } }

@@ -52,7 +52,7 @@ describe('3. settings text as label / value rows', () => {
     expect(html).toMatch(/<dd[^>]*data-mono="true"[^>]*>mia\/config\/risk\.yaml/);
     expect(html).not.toContain('Empty');
     const css = read('../components/ui/ui.module.css');
-    expect(cssValue(css, '.kvValue', 'overflow-wrap', 1366)).toBe('anywhere');
+    expect(cssValue(css, '.kvValue', 'overflow-wrap', 1366)).toBe('break-word');   // T-2357: between words first
     expect(cssValue(css, '.kvValue', 'white-space', 1366)).toBe('normal');
   });
   it('System Status in System › Accounts uses the label / value rows (no fixed two-column table)', () => {

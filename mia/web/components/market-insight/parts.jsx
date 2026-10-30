@@ -66,7 +66,7 @@ export function DrawerLauncher({ id, onOpen, note }) {
 /** T-895 key facts: one row of label / value / short line cells (64 px), the answer to the open question. */
 export function Facts({ items, tour }) {
   return (
-    <dl className={`${s.facts} ${tour ? s.tourTarget : ''}`} data-testid="mi-facts" data-tour="answer">
+    <dl className={`${s.facts} fit-grid ${tour ? s.tourTarget : ''}`} data-testid="mi-facts" data-tour="answer">
       {items.filter(Boolean).map(f => (
         <div key={f.label} className={s.fact} title={f.title || (typeof f.sub === 'string' ? f.sub : undefined)} data-fact={f.id || undefined}>
           <dt>{f.label}</dt>

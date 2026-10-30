@@ -35,7 +35,7 @@ describe('T-2220 phone: the open row levels line wraps, the trade R is never cut
     expect(d).toMatch(/white-space:\s*normal/);
     expect(d).toMatch(/overflow:\s*visible/);
     expect(d).toMatch(/text-overflow:\s*clip/);
-    expect(d).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(d).toMatch(/overflow-wrap:\s*break-word/);   // T-2357: wraps between words, not inside them
     expect(d).toMatch(/grid-column:\s*1 \/ -1/);
   });
 });
