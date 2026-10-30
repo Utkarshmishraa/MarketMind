@@ -13,6 +13,8 @@ import PaperLedger from '@/components/paper-ledger/PaperLedger';
 import OutsideCalls from '@/components/paper-ledger/OutsideCalls';
 import {readLearn} from '@/components/shell/teaching';
 import {closestView, familyCards, familyKpis, howToRead, paperKpi} from './backtest-screens';
+import {backtestSummary} from './backtest-summary';
+import {useOutsideCalls} from '@/hooks/useOutsideCalls';
 import styles from './Backtest.module.css';
 import own from './BacktestScreens.module.css';
 
@@ -107,35 +109,94 @@ function closestCard(v) {
   </>};
 }
 
-/** Backtest › Idea families: has each kind of idea made money before, after costs. */
-export function BacktestFamilies() {
+/** T-2447: one summary list (what works / what does not): each family and side in one line, the server's figures. */
+function SummaryList({rows, testid}) {
+  return <ul className={own.list} data-testid={testid}>{rows.map(r => <li key={r.key} className={own.line} data-summary-row={r.key}>{r.text}</li>)}</ul>;
+}
+
+/**
+ * T-2447 (owner 30 Oct: answer first): the summary cards in the model's reading order (a freshness problem first): what
+ * works, what does not, closest to certified (the T-2432 card), outside calls this month (T-2433), how current; then
+ * how to read this. The freshness card keeps the retired "Rules version" card's id and its older / partial lines.
+ */
+function summaryCards(s, {view, closest, how, learn}) {
+  const {fresh, verdicts: v, outside: o} = s;
+  const tested = v.total - v.untested;
+  const fams = n => `${n} of ${tested} tested ${tested === 1 ? 'family' : 'families'}`;
+  const exitNote = <p className={own.line} data-testid="summary-exit">{fresh.exit}</p>;
+  const older = view.older !== null && view.older !== undefined;
+  const byId = {
+    'sum-works': {title: 'What works', chip: <Chip tone="info">REPLAY</Chip>, count: v.works.length, body: <>
+      <p className={own.line} data-testid="summary-works-head">{v.works.length ? `${fams(v.works.length)} made money per trade after costs, best first.`
+        : 'No idea family made money per trade after costs in testing.'}</p>
+      {v.works.length ? <SummaryList rows={v.works} testid="summary-works" /> : null}
+      {exitNote}
+    </>},
+    'sum-not': {title: 'What does not work', chip: <Chip tone="info">REPLAY</Chip>, count: v.doesNot.length, body: <>
+      <p className={own.line} data-testid="summary-not-head">{v.doesNot.length
+        ? `${fams(v.doesNot.length)} lost money per trade after costs, worst first. Advisory: a past loss never holds a card by itself.`
+        : 'No idea family lost money per trade after costs in testing.'}</p>
+      {v.doesNot.length ? <SummaryList rows={v.doesNot} testid="summary-not" /> : null}
+      {v.untested ? <p className={own.line}>{v.untested} not tested yet.</p> : null}
+      {exitNote}
+    </>},
+    closest,
+    'sum-outside': o.state === 'na' ? {title: 'Outside calls vs MarketMind', state: 'na', reason: o.reason}
+      : {title: 'Outside calls vs MarketMind, this month', chip: <Chip tone="info">OUTSIDE CALL · PAPER</Chip>, body: <>
+        {o.state === 'loading' ? <p className={own.line} role="status">Reading the outside calls…</p> : null}
+        {o.lines.map(l => <p key={l} className={own.line} data-testid="summary-outside-line">{l}</p>)}
+        {o.compare ? <p className={own.line} data-testid="summary-outside-compare">{o.compare}</p> : null}
+        <p className={own.line}><a href="/paper-ledger">Every call, by week or month, on Paper ▸</a></p>
+      </>},
+    version: {title: 'How current', state: fresh.tone === 'act' ? 'stale' : undefined,
+      chip: <Chip tone={fresh.tone === 'act' ? 'act' : 'info'}>{older ? 'OLDER VERSION' : view.partial ? 'PARTIAL DATA' : fresh.kind === 'current' ? 'CURRENT' : 'NOT CURRENT'}</Chip>,
+      body: <>
+        {older ? <p className={own.line} data-testid="backtest-older">{view.status.kind === 'rules' ? fresh.text : view.older || 'These results were built for an older version of the rules.'}</p>
+          : view.partial ? <p className={own.line} data-testid="backtest-partial">{view.status.kind === 'partial' || view.status.kind === 'current' ? fresh.text : `Data in these results: ${view.partial}.`}</p>
+            : <p className={own.line} data-testid="summary-fresh">{fresh.text}</p>}
+        <p className={own.line}>{fresh.rules}</p>
+        <p className={own.line} title={view.runStamp?.title}>{fresh.run}</p>
+        <p className={own.line}>{fresh.exit}</p>
+      </>},
+  };
+  const cards = s.order.map(id => (byId[id] ? {id, urgency: s.urgency[id], ...byId[id]} : null)).filter(Boolean);
+  return [...cards, {id: 'how', title: 'How to read this', chip: <Chip tone="info">REPLAY</Chip>, urgency: 'info', body: <>
+    {how.lines.map(l => <p key={l} className={own.line} data-testid="backtest-how-line">{l}</p>)}
+    {how.recentNote ? <p className={own.line} data-testid="backtest-recent-note">{how.recentNote}</p> : null}
+    <Learn notes={how.learn} on={learn} />
+  </>,
+  full: how.basis.length ? <>{how.basis.map(b => <p key={b} className={own.line}>{b}</p>)}</> : null}];
+}
+
+/** Backtest › Idea families: the answer first (T-2447), every family's own card one click below. `details`: the URL's
+ *  ?details=1 opens them at once. */
+export function BacktestFamilies({details = false}) {
   const families = useBacktestFamilies();
   const paper = usePaperLedger('LIVE');
+  const outside = useOutsideCalls(4, 1);   // T-2433: this month, the same read as Paper's "This month"
   const kpis = familyKpis({families: families.isError ? null : families.data, paper: paper.isError ? null : paper.data,
     errors: {families: families.isError, paper: paper.isError}});
   const {cards: fams, view} = familyCards(families.data, istStamp);
-  const older = view?.older !== null && view?.older !== undefined;
   const how = howToRead(families.data, view);
   const [learn, setLearn] = useState(false);   // the shell's Learn mode (header ? menu), read once on mount
   useEffect(() => setLearn(readLearn()), []);
+  const [open, setOpen] = useState(Boolean(details));
+  const summary = backtestSummary({families: families.data, istStamp,
+    outside: outside.isError ? {status: 'UNAVAILABLE', reason: `the outside-call comparison did not answer: ${outside.error?.message || 'no reason given'}`} : outside.data});
+  const detail = {id: 'details', title: 'Every idea family in detail', urgency: 'info', count: fams.length, body: <>
+    <p className={own.line}>One card per family and side: the last 20 and 60 sessions, the long run, the trend split and example trades.</p>
+    <button type="button" className="ui-btn" aria-expanded={open} data-testid="backtest-details-toggle" onClick={() => setOpen(x => !x)}>
+      {open ? 'Hide the detailed results' : `Show the detailed results (${fams.length} ${fams.length === 1 ? 'card' : 'cards'})`}</button>
+  </>};
   const cards = !view ? (families.isError ? [{id: 'families', title: 'Nightly backtest results', state: 'na', reason: families.error?.message || 'Backtest results unavailable'}] : [])
     : view.unavailable ? [{id: 'families', title: 'Nightly backtest results', state: 'na', reason: view.unavailable}]
-      : [
-        // T-2341: one card per family (no summary card repeating their figures; the T-1535 comparison chart is retired)
-        ...(view.empty ? [{id: 'families', title: 'Nightly backtest results', body: <p className="ui-state">The latest run has no family results.</p>}] : fams.map(c => familyCard(c, how.basis, learn))),
-        ...[closestCard(closestView(families.data))].filter(Boolean),
-        {id: 'how', title: 'How to read this', chip: <Chip tone="info">REPLAY</Chip>, body: <>
-          {how.lines.map(l => <p key={l} className={own.line} data-testid="backtest-how-line">{l}</p>)}
-          {view.runStamp ? <p className={own.line} title={view.runStamp.title}>{view.runStamp.text}.</p> : null}
-          {how.recentNote ? <p className={own.line} data-testid="backtest-recent-note">{how.recentNote}</p> : null}
-          <Learn notes={how.learn} on={learn} />
-        </>,
-          full: how.basis.length ? <>{how.basis.map(b => <p key={b} className={own.line}>{b}</p>)}</> : null},
-        ...(older ? [{id: 'version', title: 'Rules version', state: 'stale', chip: <Chip tone="act">OLDER VERSION</Chip>,
-          body: <p className={own.line} data-testid="backtest-older">{view.status.kind === 'rules' ? `${view.status.text}.` : view.older || 'These results were built for an older version of the rules.'}</p>}] : []),
-        ...(view.partial ? [{id: 'data-dates', title: 'Data dates', state: 'stale', chip: <Chip tone="act">PARTIAL DATA</Chip>,
-          body: <p className={own.line} data-testid="backtest-partial">{view.status.kind === 'partial' || view.status.kind === 'current' ? `${view.status.text}.` : `Data in these results: ${view.partial}.`}</p>}] : []),
-      ];
+      : view.empty ? [{id: 'families', title: 'Nightly backtest results', body: <p className="ui-state">The latest run has no family results.</p>}]
+        : [
+          ...summaryCards(summary, {view, closest: closestCard(closestView(families.data)), how, learn}),
+          detail,
+          // T-2341: one card per family (no card repeating their figures); T-2447: shown on request, under the answer
+          ...(open ? fams.map(c => familyCard(c, how.basis, learn)) : []),
+        ];
   return <main className={own.screen} data-page="backtest-families" data-testid="backtest-families">
     <h1 className="ui-sr">Backtest · Idea families</h1>
     <PageLayout label="Backtest · Idea families" kpis={kpis} cards={families.status === 'pending' ? [] : cards} />

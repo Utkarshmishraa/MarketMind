@@ -31,7 +31,7 @@ async function settled(page: Page) {
 // /trades is /personal-trades in this checkout; /insight redirects to /market-insight.
 for (const [label, path] of [['/', '/'], ['/dashboard', '/dashboard'], ['/trades', '/personal-trades'],
   ['/insight', '/insight'], ['/chart', '/chart'], ['/backtesting', '/backtesting'],
-  ['/system', '/system'], ['/development', '/development'], ['/orchestrator', '/orchestrator']]) {
+  ['/system', '/system'], ['/system?view=services', '/system?view=services'], ['/development', '/development'], ['/orchestrator', '/orchestrator']]) {
   test(`T-1405 ${label}: one read per URL on each poll, zero hidden reads`, async ({page}, info) => {
     await page.clock.install({time: new Date(AT)});
     await page.clock.pauseAt(new Date(Date.parse(AT) + 1000));
@@ -56,6 +56,7 @@ for (const [label, path] of [['/', '/'], ['/dashboard', '/dashboard'], ['/trades
       return route.fulfill({json: insight[key] || {status: 'SIMULATED', items: [], dates: []}});
     });
     await page.route('**/development/board', route => route.fulfill({json: {items: [], task_count: 0, done_count: 0, source: 'SIMULATED'}}));
+    await page.route('**/development/summary', route => route.fulfill({json: {items: [], task_count: 0, done_count: 0, source: 'SIMULATED'}}));
     await page.route('**/api/orchestrator/paper-ledger*', route => route.fulfill({json: {items: [], day: {}, status: 'SIMULATED'}}));
     await page.route('**/api/orchestrator/backtest/families*', route => route.fulfill({json: {items: [], families: []}}));
     await page.route('**/api/orchestrator/test-day/runs*', route => route.fulfill({json: {runs: [], days: []}}));
@@ -80,7 +81,7 @@ for (const [label, path] of [['/', '/'], ['/dashboard', '/dashboard'], ['/trades
     if (path === '/' || path === '/dashboard') {
       await expect(page.getByTestId('heatmap').getByRole('button', {name: /^HDFCBANK/})).toBeVisible();
     }
-    if (path === '/system') {
+    if (path === '/system?view=services') {   // T-2445: the per-service page (was System › Health)
       // T-1394 port (T-1403): the research scans open from the Nightly jobs card into the drawer; the card grid is placed
       // once the board and the Kite status answered, so the paused clock is stepped until the card is there
       const jobs = page.locator('[data-card="jobs"]');

@@ -34,6 +34,7 @@ class ModelDefinition(BaseModel):
     verified_capabilities: list[str] = Field(default_factory=list)
     resident: bool = False
     resident_vram_bytes: int | None = None
+    resident_size_bytes: int | None = None   # T-2451: Ollama /api/ps size (with context); == VRAM = all on GPU
     resident_context: int | None = None
 
 
@@ -66,6 +67,7 @@ def build_registry(
                 declared_capabilities=declared_for(m.tag, table),
                 resident=r is not None,
                 resident_vram_bytes=r.size_vram_bytes if r else None,
+                resident_size_bytes=r.size_bytes if r else None,
                 resident_context=r.context_length if r else None,
             )
         )

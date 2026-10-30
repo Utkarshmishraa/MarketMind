@@ -40,7 +40,7 @@ async function open(page: Page, path: string, size = LAYOUT.viewports.laptop, se
 
 for (const [phase, session] of [['preopen', {mode: 'PRE_OPEN'}], ['session', {mode: 'LIVE'}], ['closed', {mode: 'CLOSED'}]] as const) {
   test(`T-1876 System Health follows ${phase} order.json; faulting service leads as Act now`, async ({page}) => {
-    await open(page, '/system', LAYOUT.viewports.laptop, [], session);
+    await open(page, '/system?view=services', LAYOUT.viewports.laptop, [], session);
     await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 30_000});
     const cards = page.locator('.ui-grid > .ui-card');
     const rows = await cards.evaluateAll(els => els.map(el => ({id: el.getAttribute('data-card'), urgency: el.getAttribute('data-urgency')})));
@@ -62,7 +62,7 @@ const screenFacts = (page: Page) => page.evaluate(() => ({
 for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.desktop, '1920']] as const) {
   test(`T-1403 System › Health at ${size.w}x${size.h}: six KPIs with ages, one card per service, one screen, no shift`, async ({page}) => {
     const seen: string[] = [];
-    await open(page, '/system', size, seen);
+    await open(page, '/system?view=services', size, seen);
     await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 30_000});
     await expect(page.getByTestId('page-tabs').getByRole('link', {name: 'Health'})).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('.ui-kpi:not([data-kpi-hidden])')).toHaveCount(LAYOUT.bp[bp].kpis);
@@ -99,7 +99,7 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
 
 test('T-1403 System › Health: every setting opens in the drawer, searchable; Kite API use is the drawer of its KPI', async ({page}) => {
   const seen: string[] = [];
-  await open(page, '/system', LAYOUT.viewports.laptop, seen);
+  await open(page, '/system?view=services', LAYOUT.viewports.laptop, seen);
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 30_000});
   await page.locator('[data-card="settings"] .ui-card-title').click();
   const drawer = page.locator('.ui-drawer');

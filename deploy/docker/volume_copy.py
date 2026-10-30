@@ -22,6 +22,8 @@ safety: the hourly in-session safety copy from the live volumes (mounted read-on
   databases. Live append-only files (quote tapes, session logs, today's bars) changed since --since are copied
   append-safe: the bytes present when the copy starts, cut back to the last complete line for line-based formats.
   Writes <dest>/<YYYYMMDD-HHMM>/<volume>/..., report.json and COMPLETE last; keeps the newest --keep complete copies.
+  A database is never read immutable here (T-2441): one that cannot be opened read-only with locks is SKIPPED with its
+  reason in report.json (skipped_databases, problems) and the run is not ok. Only migrate (stack stopped) may.
 
 Secrets are never copied (the snapshot tool's name patterns: Kite env files, session.env, tokens, keys). Exit codes:
 0 ok, 1 verification failed, 2 usage/IO error, 3 refused (target not empty).
@@ -100,25 +102,36 @@ def walk(root: Path, exclude=()) -> tuple[list[str], list[str]]:
     return files, skipped
 
 
-def _ro(path: Path) -> sqlite3.Connection:
+class NotReadableLive(sqlite3.OperationalError):
+    """T-2441: a database the in-session safety copy could not open read-only with locks (no -wal/-shm to read it
+    through on the read-only mount). The run reports it SKIPPED with this reason; it is never read immutable."""
+
+
+def _ro(path: Path, offline: bool = False) -> sqlite3.Connection:
     """Read-only connection. On a read-only mount SQLite reads a WAL database through its existing -shm (a service
-    holds it open); a database whose last writer closed it cleanly has no -wal/-shm, cannot get a new -shm on a
-    read-only mount, and is then complete in its main file: it is opened immutable. A -wal without a -shm is never
-    opened immutable (that would drop the WAL's commits): the open fails and is reported."""
+    holds it open). A database with no -wal/-shm cannot get a new -shm on a read-only mount and the normal open fails.
+    offline (migrate: the stack is stopped, nothing can write): its main file is then complete and it is opened
+    immutable. In session (safety, offline False) it is NEVER opened immutable: immutable reads the main file with no
+    locks while a service may be checkpointing into it, which gave the torn copy of snapshots.db on 30 Oct 12:00 IST
+    ("invalid page number", T-2441); NotReadableLive is raised instead. A -wal without a -shm is never opened immutable
+    (that would drop the WAL's commits): the open fails and is reported."""
     uri = f"file:{path.as_posix()}?mode=ro"
     try:
         conn = sqlite3.connect(uri, uri=True, timeout=BUSY_MS / 1000)
         conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
-    except sqlite3.OperationalError:
+    except sqlite3.OperationalError as exc:
         if Path(str(path) + "-wal").exists() or Path(str(path) + "-shm").exists():
             raise
+        if not offline:
+            raise NotReadableLive(f"no read-only open with locks while the services run ({exc}); "
+                                  "never read immutable in session") from exc
         conn = sqlite3.connect(uri + "&immutable=1", uri=True, timeout=BUSY_MS / 1000)
     conn.execute(f"PRAGMA busy_timeout = {BUSY_MS}")
     return conn
 
 
-def db_facts(path: Path) -> dict:
-    conn = _ro(path)
+def db_facts(path: Path, offline: bool = False) -> dict:
+    conn = _ro(path, offline)
     try:
         integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
         tables = [r[0] for r in conn.execute(
@@ -130,10 +143,10 @@ def db_facts(path: Path) -> dict:
     return {"integrity": integrity, "rows": rows, "journal_mode": mode}
 
 
-def backup_sqlite(src: Path, dst: Path, keep_wal: bool) -> None:
-    """Consistent copy through the online backup API, ONE step (see the module note); source read-only."""
+def backup_sqlite(src: Path, dst: Path, keep_wal: bool, offline: bool = False) -> None:
+    """Consistent copy through the online backup API, ONE step (see the module note); source read-only (offline: _ro)."""
     dst.parent.mkdir(parents=True, exist_ok=True)
-    source = _ro(src)
+    source = _ro(src, offline)
     target = sqlite3.connect(dst)
     try:
         wal = source.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
@@ -179,13 +192,13 @@ def copy_tree(src: Path, dst: Path, exclude=(), keep_wal: bool = True, stage_roo
         s, d = src / rel, dst / rel
         if is_sqlite(s):
             try:
-                backup_sqlite(s, d, keep_wal)
+                backup_sqlite(s, d, keep_wal, offline=True)    # migrate only: the stack is stopped
                 entries.append({"path": rel, "kind": "sqlite"})
             except sqlite3.OperationalError:
                 if stage_root is None:
                     raise
                 staged = stage_quiescent(s, stage_root / rel)
-                backup_sqlite(staged, d, keep_wal)
+                backup_sqlite(staged, d, keep_wal, offline=True)
                 entries.append({"path": rel, "kind": "sqlite", "read_from": str(staged)})
         else:
             d.parent.mkdir(parents=True, exist_ok=True)
@@ -218,7 +231,7 @@ def verify_tree(src: Path, dst: Path, exclude=(), read_from: dict | None = None)
         s, d = src / rel, dst / rel
         if is_sqlite(s):
             databases += 1
-            a, b = db_facts(Path(read_from.get(rel, s))), db_facts(d)
+            a, b = db_facts(Path(read_from.get(rel, s)), offline=True), db_facts(d, offline=True)   # migrate: stopped
             if a["integrity"] != "ok":
                 problems.append(f"{rel}: SOURCE integrity_check said {a['integrity']!r}")
             if b["integrity"] != "ok":
@@ -350,7 +363,8 @@ def safety(root: Path, dest: Path, keep: int = 3, since: float | None = None, db
         return 3, {"ok": False, "refused": f"{out} exists (a safety copy runs at most once a minute)"}
     out.mkdir(parents=True)
     started = time.monotonic()
-    report = {"stamp": stamp, "since": since, "volumes": {}, "problems": [], "skipped_caches": sorted(skip_files)}
+    report = {"stamp": stamp, "since": since, "volumes": {}, "problems": [], "skipped_caches": sorted(skip_files),
+              "skipped_databases": []}
     for vol in sorted(p for p in root.iterdir() if p.is_dir()):
         files, _ = walk(vol)
         done = {"databases": [], "live_files": 0, "live_bytes": 0}
@@ -364,7 +378,13 @@ def safety(root: Path, dest: Path, keep: int = 3, since: float | None = None, db
                     if excluded(full, db_exclude) or excluded(rel, db_exclude):
                         continue
                     d = out / vol.name / rel
-                    backup_sqlite(s, d, keep_wal=False)
+                    try:
+                        backup_sqlite(s, d, keep_wal=False)    # in session: never immutable (T-2441)
+                    except NotReadableLive as exc:
+                        # SKIPPED, said in the result and failing the run (no COMPLETE): never a torn copy, never ok
+                        report["skipped_databases"].append({"path": full, "reason": str(exc)})
+                        report["problems"].append(f"{full}: SKIPPED: {exc}")
+                        continue
                     facts = db_facts(d)
                     if facts["integrity"] != "ok":
                         report["problems"].append(f"{full}: integrity of the copy {facts['integrity']!r}")

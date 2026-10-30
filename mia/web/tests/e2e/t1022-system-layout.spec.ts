@@ -34,7 +34,7 @@ test('T-1022 a slow nightly-jobs read never holds back platform operations and s
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(FIXED_NOW);
   await mockSystem(page, 15_000);
-  await page.goto('/system');
+  await page.goto('/system?view=services');
   await expect(page.getByTestId('system-card-server')).toBeVisible({timeout: 5_000});
   await expect(page.locator('[data-kpi="overall"] .ui-kpi-value')).not.toHaveText('…', {timeout: 5_000});
   // every setting (read on demand) opens without the jobs read

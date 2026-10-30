@@ -6,7 +6,11 @@ import {useDataset} from '@/hooks/query-core';
 import { randomId } from '@/lib/uuid';
 import styles from '@/app/portfolio/portfolio.module.css';
 import {fmtRupees} from '@/lib/personal-trades';
-import {holdingCards, holdingsKpis, kiteFigures} from './holdings-template';
+import {holdingsKpis, kiteFigures} from './holdings-template';
+import {buildHoldingsView} from './holdings-view';
+import {holdingsViewCards} from './holdings-cards.jsx';
+import {useNews} from '@/hooks/useNews';
+import {mapStory} from '@/components/ai/news/model';
 import { brokerHoldingsState } from '@/lib/portfolio-broker';
 import { useTrustedAppAccess } from '@/lib/app-access';
 import { marketSession } from '@/lib/trading-window';
@@ -618,6 +622,7 @@ export default function PortfolioPage() {
   const broker = brokerHoldingsState(portfolio.kiteConnection.data, portfolio.kiteHoldings.data);
   const kiteRows = portfolio.kiteHoldings.data?.ok && Array.isArray(portfolio.kiteHoldings.data.rows)
     ? portfolio.kiteHoldings.data.rows : [];
+  const newsRead = useNews({windowHours: 72, offset: 0, limit: 60});   // T-2446: the News page's own cached read, filtered to what you hold
   const riskDay = useDataset('riskDay');   // the shell's dataset: the Market panel's open risk read, no second request
   const gridCols = useGridCols(false);
   const holdingsRead = mapPortfolioReadState({isLoading: portfolio.holdings.isLoading, isError: portfolio.holdings.isError, data: portfolio.holdings.data});
@@ -1346,24 +1351,24 @@ export default function PortfolioPage() {
   // one-line cards narrow to one column beside it. (At 3 columns a longer Kite table than fits 2 x 2 goes to its drawer.)
   const noImport = rows.length === 0;
   const fourCols = (gridCols ?? 0) >= 4;
-  const kiteTall = noImport && fourCols;
-  const tiles = holdingCards(kite, {showRupees, kiteAt, closed: !marketOpen});
-  const crowded = kiteTall && tiles.length > 2;
-  const kiteCard = {id: 'kite', title: 'Kite holdings', asOf: kite ? kiteAt : undefined, staleAfterS: 300, w: crowded && tiles.length === 3 ? 3 : 2,   // wide (spec 3.3 R3: a table): its 6 columns never fit one column (t1095)
+  const kiteCard = {id: 'kite', title: 'Kite holdings', asOf: kite ? kiteAt : undefined, staleAfterS: 300, w: 2,   // wide (spec 3.3 R3: a table): its 6 columns never fit one column (t1095)
     ...(kite ? {} : {state: kiteReason ? 'na' : undefined, reason: kiteReason || undefined}),
     chip: <span className="ui-chip" data-tone={broker.tone === 'good' ? 'ok' : broker.tone === 'warn' ? 'act' : 'info'}>{kite ? 'read-only' : 'not read'}</span>,
-    body: <KiteHoldingsBody rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={portfolio.kiteHoldings.data?.syncedAt} tall={kiteTall ? (crowded ? 'short' : 'full') : undefined} />};
+    body: <KiteHoldingsBody rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={portfolio.kiteHoldings.data?.syncedAt} />};
   const cashCard = {id: 'cash', title: 'Cash and margin', asOf: account?.live_cash_as_of || undefined, staleAfterS: 900,
     body: <dl className={styles.facts}>
       <div><dt>Cash in Kite</dt><dd>{showRupees && isFinite(Number(account?.live_cash)) ? fmtCur(account.live_cash) : showRupees ? cashReason || 'reading…' : HIDDEN}</dd></div>
       <div><dt>Day start</dt><dd>{showRupees && isFinite(Number(account?.opening_balance)) ? fmtCur(account.opening_balance) : '—'}</dd></div>
     </dl>};
-  const importedCard = {id: 'imported', title: 'Imported list', w: crowded ? 1 : 2, chip: rows.length ? <span className="ui-chip">{rows.length} stocks</span> : null, body: importedBody};
-  const insightsCard = {id: 'insights', title: 'Insights', w: crowded || (noImport && !fourCols) ? 1 : 2, body: insightsBody};   // wide beside the 2-wide Imported list: no blank cell at 4 columns (t595)
+  const importedCard = {id: 'imported', title: 'Imported list', w: 2, chip: rows.length ? <span className="ui-chip">{rows.length} stocks</span> : null, body: importedBody};
+  const insightsCard = {id: 'insights', title: 'Insights', w: noImport && !fourCols ? 1 : 2, body: insightsBody};   // wide beside the 2-wide Imported list: no blank cell at 4 columns (t595)
   const summaryCard = {id: 'summary', title: 'Portfolio summary', body: summaryBody};
-  const cards = !noImport ? [...tiles, kiteCard, cashCard, importedCard, insightsCard, summaryCard]
-    : fourCols ? [...tiles, kiteCard, cashCard, summaryCard, importedCard, insightsCard]
-    : [...tiles, cashCard, kiteCard, summaryCard, importedCard, insightsCard];
+  const holdingsView = useMemo(() => buildHoldingsView({rows: kiteRows, stories: (newsRead.data?.items || []).map((x) => mapStory(x)), closed: !marketOpen}), [kiteRows, newsRead.data, marketOpen]);
+  const viewCards = kite ? holdingsViewCards(holdingsView, {showRupees, kiteAt}) : [];
+  const cards0 = !noImport ? [kiteCard, cashCard, importedCard, insightsCard, summaryCard]
+    : fourCols ? [kiteCard, cashCard, summaryCard, importedCard, insightsCard]
+    : [cashCard, kiteCard, summaryCard, importedCard, insightsCard];
+  const cards = [...viewCards, ...cards0];   // act now / watch first (T-1473), then the rest
   // T-1648 (smoke of 387f5b60: Holdings CLS 0.347): the card order and sizes follow the Kite holdings (a card per holding
   // goes first), the imported list (empty or not), the cash read and the screen's columns. Drawn before those answered,
   // every card moved when they did. Until each has answered once (data or error), one loading card holds the grid; the
@@ -1382,30 +1387,15 @@ export default function PortfolioPage() {
 }
 
 /** The Kite holdings card: the broker state in words, the allocation and the holdings table (read-only, from Kite). */
-export function KiteHoldingsBody({rows = [], broker = null, showRupees = false, checkedAt = null, tall = undefined}) {
+export function KiteHoldingsBody({rows = [], broker = null, showRupees = false, checkedAt = null}) {
   const kite = kiteFigures(rows);
   // tall (the card spans the grid's height, T-1576: 'full'; three rows under the holding cards, T-1604: 'short'): the
   // allocation chart is larger and the parts share the height
-  return <section aria-label="Kite holdings overview" className={styles.kiteBody} data-tall={tall || undefined}>
+  return <section aria-label="Kite holdings overview" className={styles.kiteBody}>
     {broker ? <p className="ui-state" role="status" data-state={broker.state} title={broker.detail}>{broker.title}{showRupees ? '' : ' · P&L values hidden on this host'}</p> : null}
     {kite.valued.length ? <>
-      <KiteAllocation kite={kite} rows={rows} />
       <KiteHoldingsTable rows={kite.valued} showRupees={showRupees} checkedAt={checkedAt} />
     </> : <p className="ui-state">Kite holdings are unavailable or empty. No substitute values are shown.</p>}
     <p className="ui-state">Bought today (CNC) and F&amp;O positions: <a href="/personal-trades">Trades › Today</a></p>
   </section>;
-}
-
-/** The allocation of the Kite holdings by value (a donut and the top six), from the same snapshot. */
-export function KiteAllocation({kite, rows}) {
-  if (!kite) return null;
-  const {allocation, slices, gradient, total} = kite;
-  return <div className={styles.allocation} data-testid="kite-allocation">
-    {total > 0 ? <div className={styles.donut} role="img" aria-label={`Allocation of ${allocation.length} Kite holdings with reported market values`} style={{background: `conic-gradient(${gradient})`}}><span>{allocation.length}<small>quoted</small></span></div>
-      : <div className={styles.donutUnavailable} role="status">Allocation not available · no quoted market values</div>}
-    <div className={styles.allocationLegend}>
-      {slices.slice(0, 6).map(x => <div key={x.row.symbol || x.row.tradingsymbol}><i style={{background: x.color}} /><span>{x.row.symbol || x.row.tradingsymbol}</span><b>{x.pct.toFixed(1)}%</b></div>)}
-      {rows.length > allocation.length && <small>{rows.length - allocation.length} holding(s) excluded: value unavailable</small>}
-    </div>
-  </div>;
 }

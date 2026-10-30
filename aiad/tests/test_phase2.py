@@ -57,7 +57,10 @@ def test_plan_14b_on_small_machines():
 
 
 def test_plan_rejects_busy_cpu_and_unknown_ram_and_unknown_size():
-    assert plan(snap(12, cpu=95), model()).outcome == "reject"
+    # T-2451: a busy CPU refuses only a run that uses the CPU (hybrid / cpu); a model that fits in VRAM is admitted
+    assert plan(snap(6, cpu=95), model()).outcome == "reject"       # hybrid
+    assert plan(snap(None, cpu=95), model()).outcome == "reject"    # CPU only
+    assert plan(snap(12, cpu=95), model()).strategy == "gpu"
     s = snap(12)
     s.ram.available = None
     assert plan(s, model()).outcome == "reject"
