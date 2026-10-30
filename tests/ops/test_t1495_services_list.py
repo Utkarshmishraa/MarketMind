@@ -29,7 +29,7 @@ def test_services_list_rows_are_well_formed():
         # T-1532: the hotfix lane's per-service facts and the probe port live in the row, nothing else
         # T-2123: health_reads = the post-deploy check's key GET reads (the browser smoke's pages are gone)
         assert set(s) <= {"name", "tier", "capture", "dev", "restart", "owns", "py_suite", "health_reads",
-                          "port", "project"}, s
+                          "port", "project", "emergency_hotfix"}, s
         assert all(r.startswith("/") for r in s.get("health_reads", [])), s["name"]
         assert s["tier"] in (1, 3) and isinstance(s["capture"], bool) and isinstance(s["dev"], bool)
         # T-1519: what a restart does and costs, shown on System > Health before the owner restarts the service
@@ -48,6 +48,8 @@ def test_services_list_keeps_the_safety_properties():
     # T-1130: the capture services are never rebuilt in session; T-1137: the dev stack has no jobs (Kite archive) and no ai
     assert {s["name"] for s in SERVICES if s["capture"]} == {"live-signals", "jobs", "market-data"}   # T-2105: its Recorder
     assert not {s["name"] for s in SERVICES if s["dev"]} & {"jobs", "ai"}
+    # T-2208: the owner-approved in-session emergency hotfix is market-data's only; never the collector, never jobs
+    assert {s["name"] for s in SERVICES if s.get("emergency_hotfix")} == {"market-data"}
 
 
 def test_services_list_readers_read_it_and_hold_no_copy():

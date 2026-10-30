@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # T-1253 (T-1131) market-hours hotfix lane: the reduced gate, run by `scripts/mm.ps1 hotfix <sha> <service>`.
-#   bash scripts/hotfix-check.sh <sha> <service>        (WSL; exit 0 pass, 1 a check failed, 3 refused, 2 setup)
+#   bash scripts/hotfix-check.sh <sha> <service> [--owner-approved]        (WSL; exit 0 pass, 1 a check failed, 3 refused, 2 setup)
 # The change since the last good deployed SHA (local-data/deploy-smoke/last-good.txt) must fit the lane's rules
 # (scripts/hotfix_plan.py: one hotfixable service, no compose / deploy / dependency / migration / shared config or
 # shared code, every changed source file reached by a test). Then, on a git archive of the exact commit and at low CPU
@@ -15,7 +15,10 @@ set -u
 if [ "$(nice 2>/dev/null || echo 10)" -lt 10 ] && [ -z "${MM_GATE_NICED:-}" ]; then
   export MM_GATE_NICED=1; exec nice -n $(( 10 - $(nice) )) bash "$0" "$@"
 fi
-REPO="$(cd "$(dirname "$0")/.." && pwd)"; SHA_IN="${1:?usage: hotfix-check.sh <sha> <service>}"; SERVICE="${2:?service}"
+REPO="$(cd "$(dirname "$0")/.." && pwd)"; SHA_IN="${1:?usage: hotfix-check.sh <sha> <service> [--owner-approved]}"; SERVICE="${2:?service}"
+# T-2208: --owner-approved = scripts/mm.ps1 hotfix ... -OwnerReason '<why>' (the reason itself stays on Windows, in
+# deploy-log.tsv); it lifts only market-data's capture refusal in the plan, every other rule and check still applies
+OWNER=(); [ "${3:-}" = "--owner-approved" ] && OWNER=(--owner-approved)
 export PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/dev/shm
 MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
 CLIENT_NM="${CLIENT_NM:-}"   # T-2290: an override only; nm_for resolves the lock's install
@@ -39,11 +42,12 @@ freeze_end() { python3 "$REPO/scripts/market_hours_guard.py" --json | python3 -c
 "${G[@]}" diff "$BASE" "$SHA" >"$WORK/diff.txt"
 mkdir -p "$WORK/src" && "${G[@]}" archive "$SHA" | tar -x -C "$WORK/src" || { say "[hotfix-check] git archive failed"; exit 2; }
 say "[hotfix-check] $SERVICE ${SHA:0:8}: $(grep -c . "$OUT/changed.txt") changed file(s) since ${BASE:0:8} (last good deploy)"
+[ "${#OWNER[@]}" -gt 0 ] && say "[hotfix-check] OWNER-APPROVED emergency path (T-2208): the owner's reason is recorded by mm.ps1 in deploy-log.tsv"
 # T-2269: inside the change freeze (the one hold rule; exit 1 = not held, anything else holds: fail closed) a change to
 # a backtest fingerprint file is refused; off-market the plan only notes the rebuild
 OFF=(); python3 "$REPO/scripts/market_hours_guard.py" --held >/dev/null 2>&1; [ "$?" = 1 ] && OFF=(--off-market)
 python3 "$WORK/src/scripts/hotfix_plan.py" plan --root "$WORK/src" --service "$SERVICE" --changed "$OUT/changed.txt" \
-  --diff "$WORK/diff.txt" "${OFF[@]}" >"$OUT/plan.txt" 2>&1
+  --diff "$WORK/diff.txt" "${OFF[@]}" "${OWNER[@]}" >"$OUT/plan.txt" 2>&1
 pc=$?
 row() { printf '%s\t%s\t%s\t%s\t%s\t%ss\t%s\n' "$(date -u +%FT%TZ)" "${SHA:0:8}" "$SERVICE" "${BASE:0:8}" "$1" "$(( $(date +%s) - T0 ))" "$OUT" \
           >>"$REPO/local-data/deploy-smoke/hotfix/log.tsv"; }

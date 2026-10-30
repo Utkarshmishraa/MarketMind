@@ -14,8 +14,8 @@ rule. Every Desk queue row gets ``desk_action``:
 T-2261 (owner 29 Oct 2026 ~16:30 IST, D-011: "flip the switch today", ALL FAMILIES): when risk.yaml
 backtest_gate.mode is ``advisory`` (backtest_gate.advisory_mode, the one switch) the backtest check above is skipped:
 its verdict never keeps a card out of Ready to take. Every row then carries ``backtest_advisory`` {text, tone}: the
-verdict in plain words ("Backtest: loses ₹186 / lot after costs (604 past trades, T1 58% vs 64% needed) - advisory,
-not a block"), tone ``warn`` (amber) unless the expectancy after costs is above zero (``good``, green). A card stored
+verdict in plain words ("Backtest (managed exit): loses ₹186 / lot after costs (604 past trades, T1 58% vs 64%
+needed) - advisory, not a block"; T-2421: the exit the figure judges is named), tone ``warn`` (amber) unless the expectancy after costs is above zero (``good``, green). A card stored
 HELD_BACKTEST before the switch stays Watch only: stored statuses are history and are never rewritten.
 
 T-2121 (live 29 Oct: every verdict of the day rested on a previous build, yet 97 held cards read "Backtest loses:
@@ -218,9 +218,10 @@ def backtest_advisory(item: dict) -> dict:
     """T-2261: the card's backtest verdict as one advisory line {text, tone}: expectancy after costs per lot, the
     number of past trades, T1 against the break-even T1 rate and the double-cost (stressed) figure, each only when the
     card has it (never invented). tone ``good`` when the expectancy after costs is above zero, else ``warn``.
+    T-2421: the line names the exit the figure judges ("Backtest (managed exit): ...", backtest_gate.judged_exit_words).
     T-2121: with no figure of the running code the line is "Backtest not available: <plain reason>" when a data fault
     caused it (a previous build's figure follows, labelled), else "Backtest: no past evidence (<why>)"."""
-    from orchestrator.ideas.backtest_gate import FAULT_TEXT, unavailable_text, verdict_faults
+    from orchestrator.ideas.backtest_gate import FAULT_TEXT, judged_exit_words, unavailable_text, verdict_faults
     hold, gate, figures = _backtest_inputs(item)
 
     def fig(key):
@@ -241,12 +242,13 @@ def backtest_advisory(item: dict) -> dict:
     if exp is None:   # T-2121: a data fault is "not available", never worded like a strategy result
         text = unavailable_text(gate, hold) or f"Backtest: no past evidence ({_no_evidence_why(gate)})"
         return {"text": f"{text} — advisory, not a block", "tone": "warn"}
+    head = f"Backtest ({judged_exit_words()})"
     if exp > 0:
-        return {"text": f"Backtest: makes {rupees(exp, True)} / lot after costs{detail} — advisory", "tone": "good"}
+        return {"text": f"{head}: makes {rupees(exp, True)} / lot after costs{detail} — advisory", "tone": "good"}
     if exp < 0:
-        return {"text": f"Backtest: loses {rupees(abs(exp))} / lot after costs{detail} — advisory, not a block",
+        return {"text": f"{head}: loses {rupees(abs(exp))} / lot after costs{detail} — advisory, not a block",
                 "tone": "warn"}
-    return {"text": f"Backtest: breaks even after costs{detail} — advisory, not a block", "tone": "warn"}
+    return {"text": f"{head}: breaks even after costs{detail} — advisory, not a block", "tone": "warn"}
 
 
 def liquidity_check(item: dict) -> tuple[bool, str]:
