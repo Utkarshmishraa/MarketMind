@@ -157,8 +157,8 @@ def test_warm_unload_does_not_plan(monkeypatch):
 
 def test_warm_load_keep_alive_is_bounded_until_the_window_end(monkeypatch, tmp_path):
     """The warm load used AIAD_SESSION_KEEP_ALIVE (-1) and kept ~10 GB loaded after the close (owner, 21 Oct). G9: the
-    end comes from the caller (`ai-router warm --until`), not from an AIAD clock rule. T-2206: the load keeps the
-    model for the idle keep-alive only (30m), not to the end ("20700s" before)."""
+    end comes from the caller (`ai-router warm --until`), not from an AIAD clock rule. T-2459: the load keeps the
+    model to the told end ("20700s" at 10:00), not the 30m idle value (T-2206)."""
     from datetime import datetime, timedelta, timezone
     monkeypatch.setattr(warm_mod, "snapshot", lambda: wsl_snap())
     monkeypatch.setenv("AIAD_SESSION_KEEP_ALIVE", "-1")
@@ -167,7 +167,7 @@ def test_warm_load_keep_alive_is_bounded_until_the_window_end(monkeypatch, tmp_p
     at_ten = datetime(2026, 10, 5, 10, 0, tzinfo=timezone(timedelta(hours=5, minutes=30)))
     calls = []
     out = warm_mod.warm("http://127.0.0.1:11434", transport=_ollama(calls), now=at_ten, until="15:45")
-    assert calls[0]["keep_alive"] == warm_mod.DEFAULT_IDLE_KEEP_ALIVE == out["keep_alive"]
+    assert calls[0]["keep_alive"] == "20700s" == out["keep_alive"]
     out = warm_mod.warm("http://127.0.0.1:11434", transport=_ollama(calls), now=at_ten.replace(hour=15, minute=30))
     assert out["keep_alive"] == "900s"                                  # never beyond the told 15:45 end
     out = warm_mod.warm("http://127.0.0.1:11434", transport=_ollama(calls), now=at_ten + timedelta(days=1))

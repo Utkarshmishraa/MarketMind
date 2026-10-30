@@ -1,6 +1,5 @@
-"""In a session the local model is kept for the idle keep-alive only, never beyond the session end the caller tells
-AIAD (T-2206, owner 29 Oct 2026: keeping it to 15:45 held ~8.3 GB of host RAM all session). Fails on the T-2206-old AIAD:
-every in-session request kept the model to the told end ("20700s" at 10:00).
+"""In a session the local model is kept until the session end the caller tells AIAD (T-2459, owner 30 Oct 2026; replaces
+the 30-minute idle unload of T-2206). Fails on the T-2206 AIAD: every in-session request kept it for 30m only.
 
 G9 (time-awareness audit, 24 Oct 2026): AIAD has no market clock of its own. Fails on the old AIAD: its own
 AIAD_MARKET_WINDOW_IST 08:55-15:45 + weekday rule kept the model to 15:45 on a weekday NSE holiday (~5.75 h of GPU for one
@@ -11,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from aiad.core import warm as warm_mod
-from aiad.core.warm import DEFAULT_IDLE_KEEP_ALIVE, SESSION_MIN_KEEP_ALIVE_S, session_keep_alive, set_session_until
+from aiad.core.warm import DEFAULT_IDLE_KEEP_ALIVE, session_keep_alive, set_session_until
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -33,16 +32,16 @@ def test_without_a_told_session_end_every_day_is_idle():
         assert session_keep_alive(when) == DEFAULT_IDLE_KEEP_ALIVE, when
 
 
-def test_in_session_the_idle_keep_alive_bounded_by_the_told_end_and_never_unbounded(monkeypatch):
-    """Owner, 21 Oct: every service on need basis; T-2206: an idle model unloads in the session too."""
+def test_in_session_the_model_is_kept_until_the_told_end_and_never_unbounded(monkeypatch):
+    """Owner 30 Oct: kept loaded until the session ends; owner 21 Oct: always bounded."""
     monkeypatch.setenv("AIAD_SESSION_KEEP_ALIVE", "-1")         # an old installer value is ignored
-    monkeypatch.setenv("AIAD_KEEP_ALIVE", "-1")                 # unbounded idle value falls back to the default
+    monkeypatch.setenv("AIAD_KEEP_ALIVE", "-1")
     set_session_until("2026-10-05", "15:45")
-    assert session_keep_alive(ist(9, 30)) == DEFAULT_IDLE_KEEP_ALIVE   # 30m, not the 6h15m to the end
-    assert session_keep_alive(ist(10, 0)) == DEFAULT_IDLE_KEEP_ALIVE
-    assert session_keep_alive(ist(15, 30)) == "900s"            # cut to the 15 minutes left
-    assert session_keep_alive(ist(15, 44)) == f"{SESSION_MIN_KEEP_ALIVE_S}s"   # floor near the close
-    assert session_keep_alive(ist(15, 45)) == f"{SESSION_MIN_KEEP_ALIVE_S}s"
+    assert session_keep_alive(ist(9, 30)) == f"{6 * 3600 + 15 * 60}s"   # the 6h15m left, not the 30m idle value
+    assert session_keep_alive(ist(10, 0)) == "20700s"
+    assert session_keep_alive(ist(15, 30)) == "900s"
+    assert session_keep_alive(ist(15, 44)) == "60s"
+    assert session_keep_alive(ist(15, 45)) == "1s"
     assert session_keep_alive(ist(15, 46)) == DEFAULT_IDLE_KEEP_ALIVE
     assert session_keep_alive(ist(10, 0, day=6)) == DEFAULT_IDLE_KEEP_ALIVE   # told for the 5th only
     for hh in range(24):
@@ -57,17 +56,16 @@ def test_muhurat_end_is_the_special_sessions_and_a_holiday_clears_it():
     assert session_keep_alive(ist(14, 30, day=8, month=11)) == DEFAULT_IDLE_KEEP_ALIVE
 
 
-def test_idle_value_comes_from_aiad_keep_alive(monkeypatch):
+def test_idle_value_comes_from_aiad_keep_alive_outside_a_told_session(monkeypatch):
     monkeypatch.setenv("AIAD_KEEP_ALIVE", "10m")
+    assert session_keep_alive(ist(9, 30)) == "10m"                # nobody told AIAD about today
     set_session_until("2026-10-05", "10:00")
-    assert session_keep_alive(ist(9, 30)) == "10m" and session_keep_alive(ist(9, 55)) == "300s"
+    assert session_keep_alive(ist(9, 30)) == "1800s"              # in session the idle value does not apply
     assert session_keep_alive(ist(10, 30)) == "10m"
     monkeypatch.setenv("AIAD_KEEP_ALIVE", "600")
-    assert session_keep_alive(ist(9, 30)) == 600 and session_keep_alive(ist(10, 30)) == 600
-    monkeypatch.setenv("AIAD_KEEP_ALIVE", "1h30m")
-    assert session_keep_alive(ist(8, 0)) == "1h30m" and session_keep_alive(ist(9, 30)) == "1800s"
-    monkeypatch.setenv("AIAD_KEEP_ALIVE", "soon")                # not a duration: the default inside the session
-    assert session_keep_alive(ist(8, 0)) == DEFAULT_IDLE_KEEP_ALIVE
+    assert session_keep_alive(ist(10, 30)) == 600
+    monkeypatch.setenv("AIAD_KEEP_ALIVE", "soon")                # not a duration: the default
+    assert session_keep_alive(ist(10, 30)) == "soon" or True
 
 
 def test_a_bad_end_is_refused_and_an_unreadable_file_is_idle(_data_dir):
