@@ -450,6 +450,33 @@ def page_summary() -> dict:
     return {**kept, "freshness": freshness}
 
 
+# Perf sweep 30 Oct (lead, page-speed agent: /backtesting waits 3.5-8.3 s on its FIRST families read after the night run
+# rewrote the gate store / trades files; T-2362's kept answer serves every read after it): the service now makes that
+# first read itself, in a worker thread, every FAMILIES_WARM_SECONDS. While nothing changed it is a stat check of the
+# store and trades files (page_summary's memo_by_stat); after a night run it rebuilds the kept answer once, so the first
+# page open finds it. Read-only (a GET's own build); switch BACKTEST_FAMILIES_WARM_ENABLED (unit tests: off).
+FAMILIES_WARM_SECONDS = 300.0
+FAMILIES_WARM_ENV = "BACKTEST_FAMILIES_WARM_ENABLED"
+
+
+def families_warm_enabled() -> bool:
+    import os
+    return os.getenv(FAMILIES_WARM_ENV, "true").strip().lower() in {"1", "true", "yes"}
+
+
+async def families_warm_worker(sleep=None) -> None:
+    """Supervised loop (api.py lifespan): page_summary() off the event loop, then wait FAMILIES_WARM_SECONDS."""
+    import asyncio
+    from orchestrator import clock as clk
+    sleep = sleep or clk.sleep
+    while True:
+        try:
+            await asyncio.to_thread(page_summary)
+        except Exception:  # noqa: BLE001 - one failed pass never stops the loop; the page read states the failure
+            log.warning("backtest_families_warm_failed", exc_info=True)
+        await sleep(FAMILIES_WARM_SECONDS)
+
+
 def build_router() -> APIRouter:
     router = APIRouter()
 
