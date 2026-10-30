@@ -50,7 +50,8 @@ export function chartKpis({d, view, staleSeconds, loading = false}) {
   // T-2050 (26 Oct: this tile said ~107.3 while the Desk said 150.60 and Trades 120): the stop IN FORCE from the Tracker
   // (level_sources.in_force / risk_now: your plan > your GTT > MIA rule); a tighter MIA trail is named in the help only.
   const force = t ? stopForce.stopInForce(t) : null;
-  const stop = force && force.known ? finite(force.stop) : finite(t?.levels?.current_stop ?? (t?.levels?.status === 'AVAILABLE' ? t?.levels?.stop : null));
+  // T-2376 (T-1529 retire): the stop is the Tracker's stop in force only; no fallback to raw levels (a second rule)
+  const stop = force && force.known ? finite(force.stop) : null;
   const stopWhat = force && force.known && force.text ? `Stop in force ${force.text}` : `Stop now ${fmtPrice(stop)}`;
   const STOP_SOURCE = 'Tracker level_sources.in_force (your plan > your GTT > MIA rule) × quantity';
   const t1 = finite(Array.isArray(t?.levels?.targets) ? t.levels.targets[0] : null);

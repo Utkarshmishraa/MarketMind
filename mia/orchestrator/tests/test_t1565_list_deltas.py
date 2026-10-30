@@ -111,6 +111,7 @@ def test_the_live_inbox_list_answers_a_delta_after_a_write(client):  # noqa: F81
     first = c.get(INBOX, params=params)
     cursor = first.headers["x-delta-cursor"]
     store.inbox.lapse("sim0007", "SIMULATED lapse")                    # a committed write
+    c.app.state.decision_events.change("inbox_changed", ["sim0007"])   # the app's own store announces it (perf sweep)
     answer = c.get(INBOX, params={**params, "since": cursor})
     d = answer.json()["delta"]
     assert d["id"] == "event_id" and [r["event_id"] for r in d["changed"]] == ["sim0007"] and d["removed"] == []

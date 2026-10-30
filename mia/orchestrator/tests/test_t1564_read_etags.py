@@ -37,6 +37,7 @@ def test_a_repeat_with_the_tag_is_304_and_a_write_makes_it_200(client, path, par
     assert again.status_code == 304 and again.content == b""
     assert again.headers["etag"] == tag
     seed_more(store)                                                  # a committed write by another connection
+    c.app.state.decision_events.change("inbox_changed", ["sim-new"])  # the app's own store announces it (perf sweep)
     changed = c.get(path, params=params, headers={"If-None-Match": tag})
     if path == INBOX:                                                 # the inbox lists the new row: a new body
         assert changed.status_code == 200 and changed.headers["etag"] != tag
@@ -69,6 +70,7 @@ def test_the_fast_path_answers_304_without_running_the_handler(client, monkeypat
     assert c.get(INBOX, params={"mode": "live", "limit": 200}, headers={"If-None-Match": tag}).status_code == 304
     assert calls["n"] == 0, "an unchanged store inside the window never re-reads the list"
     store.inbox.lapse("sim0003", "SIMULATED lapse")                   # a write by another connection: the version moves
+    c.app.state.decision_events.change("inbox_changed", ["sim0003"])  # the app's own store announces it (perf sweep)
     moved = c.get(INBOX, params={"mode": "live", "limit": 200}, headers={"If-None-Match": tag})
     assert calls["n"] == 1 and moved.status_code == 200
     tag = moved.headers["etag"]
@@ -76,7 +78,7 @@ def test_the_fast_path_answers_304_without_running_the_handler(client, monkeypat
     assert calls["n"] == 1
     monkeypatch.setattr(http_perf, "READ_REVALIDATE_SECONDS", 0.0)   # past the window: the handler runs, the hash decides
     assert c.get(INBOX, params={"mode": "live", "limit": 200}, headers={"If-None-Match": tag}).status_code == 304
-    assert calls["n"] == 2
+    assert calls["n"] == 1   # perf sweep 30 Oct: the handler ran and answered its kept list body (same version)
 
 
 def test_the_tag_ignores_only_the_read_instant():

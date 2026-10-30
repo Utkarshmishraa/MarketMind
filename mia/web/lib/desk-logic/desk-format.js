@@ -6,7 +6,7 @@
 (function () {
   // T-1724: num, dateOf, price, hhmm and the test-mode gate live in fmt-core.js (the alert rules and the test-mode hook load
   // only that file); read here, never copied, and re-exported below.
-  const {TEST_TITLE, TEST_LABEL, testGate} = require('./fmt-core.js');
+  const {TEST_TITLE, TEST_LABEL, testGate, moneyFromEntry} = require('./fmt-core.js');
   // T-2288: the helpers the Desk list's row model (desk-rows.js) needs live in desk-format-core.js (the Charts list loads
   // only that file); read here, never copied, and re-exported below.
   const {num, dateOf, price, hhmm, money, wholeText, signedMoney, words, istDay, todayIst, stampAt, tsOf, kiteName, kiteExpiry,
@@ -224,7 +224,7 @@
     const sell = tradeSide({side, option, short}) === 'SELL';
     const t = (targets || []).filter(num);
     const what = option ? 'premium' : 'price';
-    const perLot = v => (num(v) && num(entry) && num(lot) ? (sell ? -1 : 1) * (v - entry) * lot : null);
+    const perLot = v => moneyFromEntry(v, entry, lot, sell ? -1 : 1);   // T-2376: the one rule (fmt-core.js)
     const loss = perLot(stop);
     const sentence = num(entry)
       ? `The idea: enter only if the ${what} trades ${sell ? 'below' : 'above'} ${rs(entry)}. Stop ${rs(stop)}${t.length ? `, first target ${rs(t[0])}` : ''}.${num(loss) ? ` If the stop is hit, 1 lot loses about ${money(Math.abs(loss))} before charges.` : ''}`

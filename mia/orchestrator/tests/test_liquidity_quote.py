@@ -165,6 +165,8 @@ def test_approve_is_refused_without_a_quote_and_when_thin(tmp_path, monkeypatch)
         assert store.inbox.get("liq-1")["status"] == "PENDING_APPROVAL"
         fresh = datetime.now(timezone.utc).isoformat()
         state["chain"] = chain(ce=leg(volume=1_000), ts=fresh)
+        from orchestrator.ideas import router as ideas_router
+        monkeypatch.setattr(ideas_router, "kept_clock", lambda: float("inf"))   # past the kept-list window
         thin = client.get("/api/orchestrator/inbox").json()["items"][0]
         # owner 22 Oct 2026 (docs/DECISIONS.md): THIN is approvable with a written reason, never REFUSED; it keeps
         # its hard-to-exit line. Old code: blocked_by LIQUIDITY_THIN, approval REFUSED, every approve 409.
@@ -328,6 +330,9 @@ def test_forty_five_pending_stock_ideas_cost_one_batch_request_per_inbox_read(tm
     calls = []
     # the DEFAULT client (no factory passed by the read path); T-1349: built by liquidity._client
     monkeypatch.setattr(liquidity, "_client", lambda timeout: RoutedClient(calls, None, quotes=quotes))
+    import itertools
+    from orchestrator.ideas import router as ideas_router
+    monkeypatch.setattr(ideas_router, "kept_clock", itertools.count(0, 10 ** 6).__next__)   # every read builds
     with TestClient(create_app(settings)) as client:
         def landed():   # T-1316: the GET does not wait for the batch; the test waits for it on the app's own loop
             async def wait():

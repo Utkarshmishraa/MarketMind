@@ -5,7 +5,9 @@
 import {DASH, displayNameOf, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum} from '@/lib/personal-trades';
 import {plainText} from './plain-basis';
 import stopForce from '@/lib/stop-in-force.js';   // T-2050: the one stop of an open leg
-import {entryStopOf, fmtTradeR, isOption, istHM, moneyFromEntry, stopSourceWord, underlyingLine, UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE} from './model';
+import fmtCore from '@/lib/desk-logic/fmt-core.js';   // T-2376: the one per-lot money rule
+import {entryStopOf, fmtTradeR, isOption, istHM, stopSourceWord, underlyingLine, UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE} from './model';
+const {moneyFromEntry} = fmtCore;
 import {isIndexSymbol} from '@/components/chart/quick-contract';   // T-1697: the light module, not the Charts model
 
 const n = v => (isNum(v) ? Number(v) : null);
