@@ -419,9 +419,9 @@ def ai_state(rows: list[dict]) -> str:
 # hold rule (scripts/mm_policy.py day_window) over schedule anchors, so it is 08:55-15:45 on a regular day and
 # 14:00-15:50 on Muhurat Sun 8 Nov 2026 (widened to the special session's span); --until tells AIAD that end, so no
 # keep-alive lasts beyond it (aiad/core/warm.py has no clock rule of its own).
-# Owner decision 29 Oct 2026 (T-2206: the model held ~8.3 GB of host RAM all session): the model is loaded ONCE per
-# verified session day, so the first answer at the open is fast, and then unloads after the idle keep-alive
-# (AIAD_KEEP_ALIVE, 30m) like any other time; the watchdog never loads it again that day (state `ai_warm_day`). The next
+# Owner decision 30 Oct 2026 (T-2459, replacing T-2206's 30-minute idle unload): the model is loaded ONCE per
+# verified session day, so the first answer at the open is fast, and AIAD keeps it until the session end told here;
+# the watchdog never loads it again that day (state `ai_warm_day`). The next
 # question, or the board's Start AI, loads it when needed. A failed load is retried after AI_WARM_RETRY_S until one
 # succeeds. An unknown or pending day is never warmed (fails closed).
 AI_WARM_START = "CM_CAS.open-20m"    # 08:55 on a regular day: loaded before the 09:00 pre-open

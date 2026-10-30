@@ -171,9 +171,21 @@ def board_snapshot() -> dict:
 # T-2444 (owner 30 Oct 2026: a fast summary first on the Dev board): the few rows the first view draws, picked from the
 # SAME parsed board (_board, no second parser), so the page does not read the whole 1.7 MB list to show them. The page
 # runs its own view rules (lib/dev-board-view.js boardView) over these rows; here only WHICH rows and the true counts.
-SUMMARY = {'recent_days': 14,    # finished tickets sent (the page shows the last 7; the history strip covers these 14)
+SUMMARY = {'week_days': 7,       # the page's "finished this week" window (lib/dev-board-view.js VIEW.recentDays); its true count is counts.finished_week
+           'recent_days': 14,    # finished tickets sent (the page shows the last 7; the history strip covers these 14)
            'todo_rows': 12,      # still-to-do rows sent (the true count is in `counts`)
            'history_days': 14}   # days in the "closed per day" strip
+# T-2476: the newest N rows of each section the summary read sends (needs you, being built, finished); the true counts
+# stay in `counts`, the full list is the All tickets read. Registry: ops.dev_board_summary_rows.
+SUMMARY_ROWS_ENV = 'MIA_DEV_BOARD_SUMMARY_ROWS'
+SUMMARY_ROWS_DEFAULT = 40
+
+
+def _summary_rows() -> int:
+    try:
+        return max(1, int(os.getenv(SUMMARY_ROWS_ENV, '')))
+    except ValueError:
+        return SUMMARY_ROWS_DEFAULT
 _OPEN = {'TODO', 'UNKNOWN', 'IN PROGRESS', 'BLOCKED', 'IN REVIEW', 'READY TO DEPLOY'}
 _BUILT = {'IN REVIEW', 'READY TO DEPLOY'}
 _WAITS_ON_OWNER = re.compile(r'(owner|user)\s+(decides|decision|call|to decide|approval|approves|to approve|action)|needs (the )?(owner|user)|awaiting (the )?(owner|user)', re.I)
@@ -194,7 +206,7 @@ def _priority_rank(row: dict) -> int:
 
 
 @lru_cache(maxsize=4)
-def _summary(path: str, modified: int, size: int, today: str) -> dict:
+def _summary(path: str, modified: int, size: int, today: str, cap: int) -> dict:
     board = _board(path, modified, size)
     day = date.fromisoformat(today)
     tasks = [r for r in board['items'] if r['category'] in {'TASK', 'REVIEW'}]
@@ -210,8 +222,11 @@ def _summary(path: str, modified: int, size: int, today: str) -> dict:
     window = (day - timedelta(days=SUMMARY['history_days'])).isoformat()
     per_day = Counter(d for _, d in done if d and window < d <= today)
     counts = {'needs_you': len(waiting), 'in_progress': len(building), 'todo': len(todo),
-              'built': sum(1 for r in tasks if r['state'] in _BUILT), 'finished_recent': len(recent), 'by_state': board['counts']}
-    return {'items': waiting + building + todo[:SUMMARY['todo_rows']] + recent, 'counts': counts,
+              'built': sum(1 for r in tasks if r['state'] in _BUILT), 'finished_recent': len(recent),
+              'finished_week': sum(1 for r in recent if r['dates']['done'] >= (day - timedelta(days=SUMMARY['week_days'])).isoformat()), 'by_state': board['counts']}
+    waiting_rows = sorted(waiting, key=lambda r: (_priority_rank(r), r['dates'].get('created', '')))[:cap]
+    items = waiting_rows + building[:cap] + todo[:SUMMARY['todo_rows']] + recent[:cap]
+    return {'items': items, 'counts': counts, 'row_cap': cap,
             'closed_per_day': [{'day': d, 'closed': per_day[d]} for d in sorted(per_day, reverse=True)],
             'today': today, 'source': board['source'], 'revision': board['revision'], 'updated_at': board['updated_at'],
             'read_only': True,
@@ -220,10 +235,10 @@ def _summary(path: str, modified: int, size: int, today: str) -> dict:
 
 def board_summary(today: str | None = None) -> dict:
     """The first view of the Development page: the owner-waiting, in-progress, top still-to-do and recently finished
-    rows (full rows; the web read trims them), the true counts and the tickets closed per day. Kept per board-file stat
+    rows (full rows; the web read trims them), the true counts and the tickets closed per day; each section sends at most the newest N rows (T-2476). Kept per board-file stat
     and IST day, like board_snapshot."""
     stat = TRACKER.stat()
-    return _summary(str(TRACKER), stat.st_mtime_ns, stat.st_size, today or ist_today().isoformat())
+    return _summary(str(TRACKER), stat.st_mtime_ns, stat.st_size, today or ist_today().isoformat(), _summary_rows())
 
 
 def batch_snapshot() -> dict:
