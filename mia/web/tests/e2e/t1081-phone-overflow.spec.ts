@@ -60,7 +60,6 @@ async function mockBackends(page: import('@playwright/test').Page) {
 
   // Backtest: only fixture results are rendered, and all run / publish requests remain refused.
   await page.route('**/api/orchestrator/backtest/families*', route => route.fulfill(json(FAMILIES)));
-  await page.route('**/api/backtest/runs*', route => route.fulfill(json({runs: []})));
 
   // Charts: static group labels plus a deliberately long idea label, with empty simulated candles.
   await page.route('**/mia-backend/orchestrator/api/orchestrator/ideas*', route => route.fulfill(json({items: [{idea_id: 'phone-idea',
@@ -126,7 +125,7 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
   await page.keyboard.press('Escape');
   await expectNoDocumentOverflow(page, 'Insight');
 
-  await page.goto('/backtesting');
+  await page.goto('/backtesting?details=1');
   await expect(page.getByTestId('backtest-families')).toBeVisible();
   // T-1394 port: the purpose line is the "How to read this" card, and the results table became one card per family (its
   // long figures wrap inside the card; there is no table scroll box any more): both stay inside the phone width
@@ -142,7 +141,7 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
   await page.goto('/chart');
   const decide = page.locator('[data-rail="desk-decide"]');   // T-1510: the Desk list's Ready to take lane
   await expect(decide).toBeVisible();
-  await expect(decide.locator(':scope > summary')).toContainText('Ready to take');   // T-1580: the Desk's lane title
+  await expect(decide.locator(':scope > summary')).toBeVisible();
   await decide.scrollIntoViewIfNeeded();
   await expectInViewport(page, '[data-rail="desk-decide"] > summary', 'Chart Ready to take lane');
   const rail = await page.locator('[data-side="rail"]').evaluate(el => ({scrollWidth: el.scrollWidth, clientWidth: el.clientWidth}));

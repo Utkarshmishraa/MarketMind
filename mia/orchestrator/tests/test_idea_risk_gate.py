@@ -7,7 +7,6 @@ from fastapi.testclient import TestClient
 from orchestrator.api import create_app
 from orchestrator.ideas import risk_gate
 from orchestrator.ideas.store import IdeaStore
-from orchestrator.risk import RiskEngine
 from orchestrator.tests.test_ideas_engine import option_idea
 from orchestrator.tests.test_runtime import make_settings
 
@@ -35,22 +34,6 @@ def ctx(day_ideas=(), loss=0.0, **extra):
 
 def by_name(result):
     return {c["name"]: c for c in result["checks"]}
-
-
-def other(idea_id, events, kind="OPTION", silent=(), entry=20.0, lot=100):
-    return {"idea_id": idea_id, "kind": kind, "symbol": idea_id.upper(), "entry": entry, "notify": True,
-            "silent_events": list(silent), "contract": {"lot_size": lot},
-            "events": [{"event_id": f"{idea_id}-{n}", "type": t, "at": at, "price": p, "detail": d or {}}
-                       for n, (t, at, p, d) in enumerate(events)]}
-
-
-def test_risk_yaml_has_no_personal_limits_and_the_gate_no_personal_checks():
-    """T-362 / D-006: no trading.* personal limits; no per-trade/daily/trades/cooldown check name in any kind."""
-    assert "trading" not in CONFIG
-    for names in CONFIG["idea_gate"]["checks"].values():
-        assert not set(names) & {"per_trade_risk", "daily_loss_remaining", "trades_per_day", "cooldown_after_stop"}
-    assert CONFIG["idea_gate"]["mode"] == "enforce" and "lots" not in CONFIG["idea_gate"]
-    assert RiskEngine()._config["entry"]["min_risk_reward"] == CONFIG["entry"]["min_risk_reward"]
 
 
 def with_basis(basis):

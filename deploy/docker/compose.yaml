@@ -754,8 +754,14 @@ services:
         COPY requirements/runtime.lock.txt /tmp/aiad-runtime.lock.txt
         RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore --require-hashes \
             --only-binary=:all: -r /tmp/aiad-runtime.lock.txt
+        # 30 Oct (deploy of 1b0a1e16 refused): pip's isolated build fetched the newest setuptools from PyPI on every
+        # build (unpinned, unhashed; a read timeout stopped the release). The build backend is locked and hash-checked
+        # too (requirements/build.lock.txt), and the package is built against it without an isolated download
+        COPY requirements/build.lock.txt /tmp/aiad-build.lock.txt
+        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore --require-hashes \
+            --only-binary=:all: -r /tmp/aiad-build.lock.txt
         COPY . /opt/aiad
-        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore --no-deps /opt/aiad \
+        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore --no-deps --no-build-isolation /opt/aiad \
             && groupadd --gid 10001 aiad && useradd --no-log-init --uid 10001 --gid 10001 --create-home aiad \
             && mkdir -p /var/lib/aiad && chown 10001:10001 /var/lib/aiad
         USER 10001:10001

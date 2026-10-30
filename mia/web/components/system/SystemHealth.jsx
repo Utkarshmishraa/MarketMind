@@ -1,5 +1,6 @@
 'use client';
-// T-1403 P5 (T-1394 section 6.8): System › Health on the one-layout template (was the three-column System overview).
+// T-1403 P5 (T-1394 section 6.8): System › Services (T-2445: was System › Health; the plain-word health screen is now
+// SystemStatus.jsx and this page is its technical tab one level down) on the one-layout template.
 // Container only: the operations board (useOpsBoard, the one key System › AI and the shell share), the nightly jobs
 // (useBatchHealth) and the Kite session (useKiteStatus; never on the development PC) -> ./system-screens (KPIs and card
 // views) -> PageLayout. Nothing of the old overview is lost: the Kite login (state, Log in on Kite, cash line, key and
@@ -204,9 +205,9 @@ export default function SystemHealth({config, kiteConfig = null}) {
   // answered or failed (system-screens healthPlaced); the cards then never move on load.
   const placed = healthPlaced({board, kite, batch, collection, dev});
   return (
-    <main className={styles.screen} data-page="system-health" data-system-page>
-      <h1 className="ui-sr">System · Health</h1>
-      <PageLayout label="System · Health" kpis={kpis} cards={placed ? orderedCards : []} />
+    <main className={styles.screen} data-page="system-services" data-system-page>
+      <h1 className="ui-sr">System · Services</h1>
+      <PageLayout label="System · Services" kpis={kpis} cards={placed ? orderedCards : []} />
     </main>
   );
 }

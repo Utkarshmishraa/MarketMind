@@ -14,8 +14,8 @@ rule. Every Desk queue row gets ``desk_action``:
 T-2261 (owner 29 Oct 2026 ~16:30 IST, D-011: "flip the switch today", ALL FAMILIES): when risk.yaml
 backtest_gate.mode is ``advisory`` (backtest_gate.advisory_mode, the one switch) the backtest check above is skipped:
 its verdict never keeps a card out of Ready to take. Every row then carries ``backtest_advisory`` {text, tone}: the
-verdict in plain words ("Backtest: loses ₹186 / lot after costs (604 past trades, T1 58% vs 64% needed) - advisory,
-not a block"), tone ``warn`` (amber) unless the expectancy after costs is above zero (``good``, green). A card stored
+verdict in plain words ("Backtest (managed exit): loses ₹186 / lot after costs (604 past trades, T1 58% vs 64%
+needed) - advisory, not a block"; T-2421: the exit the figure judges is named), tone ``warn`` (amber) unless the expectancy after costs is above zero (``good``, green). A card stored
 HELD_BACKTEST before the switch stays Watch only: stored statuses are history and are never rewritten.
 
 T-2121 (live 29 Oct: every verdict of the day rested on a previous build, yet 97 held cards read "Backtest loses:
@@ -218,9 +218,10 @@ def backtest_advisory(item: dict) -> dict:
     """T-2261: the card's backtest verdict as one advisory line {text, tone}: expectancy after costs per lot, the
     number of past trades, T1 against the break-even T1 rate and the double-cost (stressed) figure, each only when the
     card has it (never invented). tone ``good`` when the expectancy after costs is above zero, else ``warn``.
+    T-2421: the line names the exit the figure judges ("Backtest (managed exit): ...", backtest_gate.judged_exit_words).
     T-2121: with no figure of the running code the line is "Backtest not available: <plain reason>" when a data fault
     caused it (a previous build's figure follows, labelled), else "Backtest: no past evidence (<why>)"."""
-    from orchestrator.ideas.backtest_gate import FAULT_TEXT, unavailable_text, verdict_faults
+    from orchestrator.ideas.backtest_gate import FAULT_TEXT, judged_exit_words, unavailable_text, verdict_faults
     hold, gate, figures = _backtest_inputs(item)
 
     def fig(key):
@@ -241,12 +242,13 @@ def backtest_advisory(item: dict) -> dict:
     if exp is None:   # T-2121: a data fault is "not available", never worded like a strategy result
         text = unavailable_text(gate, hold) or f"Backtest: no past evidence ({_no_evidence_why(gate)})"
         return {"text": f"{text} — advisory, not a block", "tone": "warn"}
+    head = f"Backtest ({judged_exit_words()})"
     if exp > 0:
-        return {"text": f"Backtest: makes {rupees(exp, True)} / lot after costs{detail} — advisory", "tone": "good"}
+        return {"text": f"{head}: makes {rupees(exp, True)} / lot after costs{detail} — advisory", "tone": "good"}
     if exp < 0:
-        return {"text": f"Backtest: loses {rupees(abs(exp))} / lot after costs{detail} — advisory, not a block",
+        return {"text": f"{head}: loses {rupees(abs(exp))} / lot after costs{detail} — advisory, not a block",
                 "tone": "warn"}
-    return {"text": f"Backtest: breaks even after costs{detail} — advisory, not a block", "tone": "warn"}
+    return {"text": f"{head}: breaks even after costs{detail} — advisory, not a block", "tone": "warn"}
 
 
 def liquidity_check(item: dict) -> tuple[bool, str]:
@@ -283,6 +285,12 @@ def _window(item: dict) -> str | None:
     return None
 
 
+def _window_group(item: dict) -> str:
+    """The why group of the blocking time check _window names (the same first FAIL, same order)."""
+    name = next(n for n in WINDOW_CHECKS if (_check(item, n) or {}).get("status") == "FAIL")
+    return {"market_session": "market_closed", "last_entry_time": "too_late", "expiry": "expiry"}[name]
+
+
 def _gate(item: dict) -> str | None:
     gate = item.get("risk_gate") if isinstance(item.get("risk_gate"), dict) else {}
     verdict = gate.get("verdict")
@@ -312,6 +320,16 @@ def _trigger(item: dict, lv: dict) -> tuple[bool, str]:
     if sign * (now_in - entry) < 0:
         return False, f"Entry not triggered: wait for {_price(entry)}"
     return True, f"Entry reached ({_price(now_in)} {'≥' if sign > 0 else '≤'} {_price(entry)})"
+
+
+def _trigger_group(item: dict, lv: dict) -> str:
+    """The why group of a failing _trigger (the same tests, same order)."""
+    now_in, _ = live_prices(item)
+    if lv["entry"] is None:
+        return "waiting"
+    if now_in is None:
+        return "no_price"
+    return "stopped" if lv["stop"] is not None and sign_of(item) * (now_in - lv["stop"]) <= 0 else "waiting"
 
 
 def risk_1_lot(item: dict, lv: dict) -> dict | None:
@@ -386,66 +404,74 @@ def verdict(item: dict, lane: str, advisory: bool | None = None) -> dict:
     if advisory is None:
         from orchestrator.ideas import backtest_gate
         advisory = backtest_gate.advisory_mode()
-    out = _verdict(item, lane, advisory)
+    return _judge(item, lane, advisory)[0]
+
+
+def _judge(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
+    """(verdict, why group): the group (a NOT_READY_WORDS key, "take", or None for a row that is no setup) is the step
+    of the one rule that decided the row; it is never sent with the row (T-2431: why_none counts it)."""
+    out, group = _verdict(item, lane, advisory)
     status = str(item.get("status") or "").upper()
     if advisory and not item.get("test") and lane != "held" and status != "HELD_BACKTEST":
         out["backtest_advisory"] = backtest_advisory(item)
-    return out
+    return out, group
 
 
-def _verdict(item: dict, lane: str, advisory: bool) -> dict:
+def _verdict(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
     from orchestrator.ideas import paper_only
     pay, lv = _pay(item), levels_of(item)
     status = str(item.get("status") or "").upper()
 
-    def watch(reason: str) -> dict:
-        return {"desk_action": WATCH, "watch_reason": reason}
+    def watch(reason: str, group: str | None) -> tuple[dict, str | None]:
+        return {"desk_action": WATCH, "watch_reason": reason}, group
     if item.get("test"):
-        return watch("Test data: never a trade")
+        return watch("Test data: never a trade", None)
     if paper_only.applies(item):
-        return watch(paper_only.REASON)
+        return watch(paper_only.REASON, "paper_only")
     if (why := side_cap_reason(item)) is not None:
-        return watch(why)
+        return watch(why, "side_cap")
     if lane == "watch":
-        return watch("Plan levels only: no entry yet")
+        return watch("Plan levels only: no entry yet", None)   # an index plan / watchlist row: information, no setup
     if lane == "notices":
         level = _num((pay.get("detail") or {}).get("level")) if isinstance(pay.get("detail"), dict) else None
-        return watch(f"Entry not set yet: approaching its trigger{f' {_price(level)}' if level else ''}")
+        return watch(f"Entry not set yet: approaching its trigger{f' {_price(level)}' if level else ''}", "waiting")
     if isinstance(item.get("already_approved"), dict):
         at = _hhmm(item["already_approved"].get("approved_at"))
-        return watch(f"Already approved{f' at {at}' if at else ''}: this is its update, not a second trade")
+        return watch(f"Already approved{f' at {at}' if at else ''}: this is its update, not a second trade", "approved")
     if lane == "held" and isinstance(item.get("after_close"), dict) and item["after_close"].get("text"):
-        return watch(str(item["after_close"]["text"]))   # T-2049: after the close, an entered held idea on paper
+        return watch(str(item["after_close"]["text"]), "market_closed")   # T-2049: after the close, held idea on paper
     passes, bt_words = backtest_figure(item)
     # T-2261: a card stored HELD_BACKTEST stays Watch only (history); in advisory mode the figure itself never blocks
     if lane == "held" or status == "HELD_BACKTEST" or (not passes and not advisory):
-        return watch(bt_words)
+        return watch(bt_words, "backtest")
     if status != "PENDING_APPROVAL":
-        return watch(f"Status {status.lower().replace('_', ' ') or 'unknown'}: not open")
+        return watch(f"Status {status.lower().replace('_', ' ') or 'unknown'}: not open", "not_open")
     if item.get("held_window_passed"):
-        return watch(str(item["held_window_passed"]))
+        return watch(str(item["held_window_passed"]), "too_late")
     if (why := _window(item)) is not None:
-        return watch(why)
+        return watch(why, _window_group(item))
     liquid, liq_words = liquidity_check(item)
     if not liquid:
-        return watch(liq_words)
+        return watch(liq_words, "liquidity")
     if (why := _gate(item)) is not None:
-        return watch(why)
+        return watch(why, "risk")
     triggered, trig_words = _trigger(item, lv)
     if not triggered:
-        return watch(trig_words)
+        return watch(trig_words, _trigger_group(item, lv))
     out = {"desk_action": TAKE, "why_take": " · ".join([*([] if advisory else [bt_words]), "Risk checks pass", liq_words,
                                                          trig_words, "Inside the entry window"])}
     risk = risk_1_lot(item, lv)
     if risk is not None:
         out["risk_1_lot"] = risk
-    return out
+    return out, "take"
 
 
-def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None, advisory: bool | None = None) -> list[dict]:
+def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None, advisory: bool | None = None,
+          seen: list | None = None) -> list[dict]:
     """Stamp every queue row of ``lanes`` in place (desk_action and its fields; a WATCH row its paper block; a TAKE row
     its ready_since / ready_alert_key from ``ready`` {idea_id: {at, alert_key}}). Returns the TAKE rows. ``advisory``:
-    as in ``verdict`` (read once here for every row when None)."""
+    as in ``verdict`` (read once here for every row when None). ``seen`` (T-2431): a list that receives (row, why
+    group) for every stamped row, for why_none."""
     if advisory is None:
         from orchestrator.ideas import backtest_gate
         advisory = backtest_gate.advisory_mode()
@@ -457,7 +483,10 @@ def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None, ad
             for key in ("desk_action", "watch_reason", "why_take", "risk_1_lot", "ready_since", "ready_alert_key", "paper",
                         "backtest_advisory"):
                 item.pop(key, None)
-            item.update(verdict(item, lane, advisory))
+            out, group = _judge(item, lane, advisory)
+            item.update(out)
+            if seen is not None:
+                seen.append((item, group))
             if item["desk_action"] == TAKE:
                 hit = (ready or {}).get(str(_pay(item).get("idea_id") or ""))
                 item["ready_since"] = hit["at"] if hit else None
@@ -482,3 +511,52 @@ def fact_of(item: dict, now: datetime):
                 title=f"Ready to take: {name}", category=item.get("category"), idea_id=idea_id,
                 tradingsymbol=contract.get("tradingsymbol"), detail={"why_take": item.get("why_take"),
                                                                       "event_id": item.get("event_id")})
+
+
+# T-2431 (owner 30 Oct 2026): why no card is Ready to take, counted by the step of the one rule above that stopped each
+# of today's setups. The ONE place these groups are put in words (T-1474: plain words, no codes); equal counts are
+# listed in this order.
+NOT_READY_WORDS = {
+    "backtest": "held by the backtest", "paper_only": "paper only (options are being rebuilt)",
+    "side_cap": "per-side limit full", "approved": "already approved", "not_open": "no longer open",
+    "too_late": "too late to enter", "market_closed": "market closed", "expiry": "contract expiring",
+    "liquidity": "failed liquidity", "risk": "failed a risk check", "no_price": "no live price",
+    "stopped": "already through the stop", "waiting": "entry not reached yet",
+}
+
+
+def _row_day(item: dict):
+    """The IST date of a row's event (event_at, else received_at); None when it has neither."""
+    for key in ("event_at", "received_at"):
+        try:
+            return datetime.fromisoformat(str(item.get(key)).replace("Z", "+00:00")).astimezone(IST).date()
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def why_none(seen: list, now: datetime) -> dict:
+    """{setups, ready, counts [{reason, count}], text}: today's setups (the IST session date of ``now``, from
+    orchestrator.clock) of every segment, counted by why group from ``seen`` (stamp). A row with no group (test data,
+    an index plan) is no setup; one card per idea is already the queue's rule. ``text`` is the one plain line ("12
+    setups today: 9 held by the backtest, 2 too late to enter, 1 failed liquidity"; "No setups today yet." when there
+    were none). The Desk shows it only while nothing is Ready to take."""
+    today = now.astimezone(IST).date()
+    tally: dict[str, int] = {}
+    ready = 0
+    for item, group in seen:
+        if group is None or _row_day(item) != today:
+            continue
+        if group == "take":
+            ready += 1
+        else:
+            tally[group] = tally.get(group, 0) + 1
+    setups = ready + sum(tally.values())
+    if not setups:
+        return {"setups": 0, "ready": 0, "counts": [], "text": "No setups today yet."}
+    order = list(NOT_READY_WORDS)
+    counts = [{"reason": NOT_READY_WORDS[g], "count": n}
+              for g, n in sorted(tally.items(), key=lambda kv: (-kv[1], order.index(kv[0])))]
+    parts = ([f"{ready} ready to take"] if ready else []) + [f"{c['count']} {c['reason']}" for c in counts]
+    return {"setups": setups, "ready": ready, "counts": counts,
+            "text": f"{setups} setup{'' if setups == 1 else 's'} today: {', '.join(parts)}"}

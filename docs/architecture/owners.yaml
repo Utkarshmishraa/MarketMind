@@ -236,7 +236,6 @@ domains:
       - fact: sqlite_store
         exceptions:
           - {path: mia/replay_lab/tools/kite_archive.py, store: tracker.sqlite3, reason: "nightly archive copies the tracker store", ticket: T-1251}
-          - {path: scripts/repair_carried_legs.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-1251}
           - {path: scripts/runtime_state.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-1251}
 
   - id: desk_trade_link
@@ -325,8 +324,8 @@ domains:
           - {path: mia/market_events/sources.py, reason: *WAIT, ticket: T-1162}
           - {path: mia/market_observability/client.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/orchestrator/api.py, reason: *WORKER, ticket: T-1162}
-          - {path: mia/orchestrator/decision_scheduler.py, reason: "reviewed T-1252, stays: the live decision cycle (30 s in session, 60 s pre-open) runs in the decisions process on its in-memory CycleRunner (one cycle in flight, a manual Refresh is answered from the last cycle) under the supervisor heartbeat; a batches.yaml job is a subprocess per run and cannot hold that state", ticket: T-1252}
           - {path: mia/orchestrator/ideas/early_exit.py, reason: *WORKER, ticket: T-1162}
+          - {path: mia/orchestrator/nifty_context_source.py, reason: "the NIFTY market context on market time (30 s in session, 60 s pre-open, nothing off-market) in the decisions process: one refresh in flight on the in-memory 5-minute bar buffer under the supervisor heartbeat; a batches.yaml job is a subprocess per run and cannot hold that state (replaces the retired decision_scheduler)", ticket: T-2144}
           - {path: mia/orchestrator/ideas/picks.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/orchestrator/ideas/service.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/orchestrator/instruments.py, reason: *WORKER, ticket: T-1162}
@@ -397,7 +396,6 @@ domains:
     checks:
       - fact: sqlite_store
         exceptions:
-          - {path: scripts/repair_carried_legs.py, store: news.db, reason: *OPS_READER, ticket: T-1251}
           - {path: scripts/runtime_state.py, store: news.db, reason: *OPS_READER, ticket: T-1251}
 
   - id: task_board
@@ -474,7 +472,9 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/orchestrator/ideas/ban_gate.py, imports: batch_scheduler, reason: *BS, ticket: T-1250}
     - {path: mia/orchestrator/ideas/event_check.py, imports: market_events, reason: *ME, ticket: T-1250}
     - {path: mia/orchestrator/ideas/picks.py, imports: replay_lab, reason: *RL, ticket: T-1250}
-    - {path: mia/orchestrator/ideas/router.py, imports: replay_lab, reason: *RL, ticket: T-1250}
+    - {path: mia/orchestrator/ideas/router/card_annotation.py, imports: replay_lab, reason: *RL, ticket: T-1250}
+    - {path: mia/orchestrator/ideas/router/inbox_decisions.py, imports: replay_lab, reason: *RL, ticket: T-1250}
+    - {path: mia/orchestrator/ideas/router/links.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/ideas/stock_profile.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/market_context.py, imports: insight_data, reason: *ID, ticket: T-1250}
     - {path: mia/orchestrator/alert_candidates.py, imports: replay_lab, reason: "the nightly alert-candidate search replays candidates with the staged engine and splits by the one validation rules (replay_lab.tools.promote, splits, baseline, trial_ledger)", ticket: T-1346}
@@ -538,7 +538,6 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/trade_tracker/console_compare.py, imports: replay_lab, reason: *TR, ticket: T-1250}
     - {path: mia/trade_tracker/console_compare.py, imports: src, reason: *TS, ticket: T-1250}
     - {path: mia/trade_tracker/personal_trades.py, imports: replay_lab, reason: *TR, ticket: T-1250}
-    - {path: scripts/repair_carried_legs.py, imports: trade_tracker, reason: *OP, ticket: T-1250}
     - {path: scripts/settings_overview.py, imports: orchestrator, reason: *OP, ticket: T-1250}
     - {path: scripts/t1023_calibration_study.py, imports: orchestrator, reason: *OP, ticket: T-1250}
 

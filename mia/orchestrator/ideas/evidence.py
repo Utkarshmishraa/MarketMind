@@ -69,7 +69,8 @@ def exit_reason(exit_ev: dict | None, realised_r: float | None) -> str | None:
             return "underlying invalidation exit"
         return "stop"
     if kind == "TIME_EXIT":
-        return {"TIME_STOP": "time stop", "FLASH_TIME_LIMIT": "flash time limit"}.get(detail.get("reason"), "time exit")
+        return {"TIME_STOP": "time stop", "FLASH_TIME_LIMIT": "flash time limit",
+                "PLAN_EXIT": "plan exit (flat by the close)"}.get(detail.get("reason"), "time exit")
     if kind == "EXPIRY_EXIT":
         return "expiry exit"
     if kind == "TARGET_HIT":

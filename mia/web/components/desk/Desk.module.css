@@ -38,7 +38,7 @@ button.lanehead { cursor: pointer; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; font-size: var(--f12); color: var(--muted); }
 .legendItem { display: inline-flex; align-items: center; gap: 4px; }
 .legend .glyph { margin-top: 0; }
-.rname { grid-area: name; font-size: var(--f14); font-weight: 600; overflow-wrap: break-word; }
+.rname { grid-area: name; font-size: var(--f14); font-weight: 600; min-width: 0; overflow-wrap: break-word; }
 .rmetric { grid-area: metric; font-variant-numeric: tabular-nums; }
 /* T-2009: the row metric's tone (desk-rows.js metricTone: R or P&L up = green, down = red, stale = muted) */
 .rmetric[data-tone="up"] { color: var(--ok); }

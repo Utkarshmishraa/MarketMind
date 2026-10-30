@@ -12,8 +12,6 @@ ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "mia" / "web" / "components"
 
 RETIRED = {
-    "ResearchWorkspace.module.css": ("answer", "citation", "evidence", "fact", "heading", "pane", "paneHeading",
-                                     "panes", "resultsPane", "scroll", "switcher"),
     "DevelopmentBoard.module.css": ("header",),
     "backtesting/MyStrategies.module.css": ("tabs", "tab"),
     "WorkspaceOperations.module.css": ("backdrop", "board", "boardScroll", "column", "dialog", "jobList",
@@ -23,6 +21,8 @@ RETIRED = {
                                           "warning", "quiet", "readiness", "searchLabel", "settingsGroup",
                                           "valueLines", "fold", "kiteUse"),
     "chart/LiveChart.module.css": ("keys",),
+    "market-insight/InsightScreen.module.css": ("bandCard", "bandHead", "bandValue", "bandSkeleton",
+                                                "bandSkeletonSub", "bandSkeletonAge"),
     "ai/AiBoard.module.css": ("page", "stats", "chips", "headerTile", "headerLabel", "headerNote", "reasons", "spark",
                               "filters", "storyHeading", "more", "newsPage", "newsScroll"),
     "personal/PersonalTrades.module.css": (
@@ -44,3 +44,5 @@ def test_retired_selectors_are_not_shipped(module):
     css = re.sub(r"/\*.*?\*/", "", (WEB / module).read_text(encoding="utf-8"), flags=re.S)
     back = sorted(name for name in RETIRED[module] if re.search(rf"(?<![\w-])\.{name}(?![\w-])", css))
     assert back == [], f"{module}: retired selectors are back: {back}"
+    if module == "market-insight/InsightScreen.module.css":
+        assert "@keyframes band-shimmer" not in css

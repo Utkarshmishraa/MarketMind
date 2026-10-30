@@ -17,11 +17,13 @@ with a pointer to R, never deleted, never counted). Nothing is guessed:
   * where a Kite-derived figure exists it must agree: S's carry derived from Kite `pnl` (D's realised) or R's carry
     derived from Kite's net average (the entry average). A pair that fails any check is reported and left alone.
 
-Pure functions only; no broker call. The CLI is scripts/repair_carried_legs.py (dry run by default)."""
+Pure functions (no broker call) plus apply_with_backup, the --apply step of the holdings-sale repair CLI
+(trade_tracker.holdings_sale_repair; dry run by default)."""
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -295,3 +297,52 @@ def verify(conn, plan: dict) -> list[str]:
         if row is None or row["payload"] != c["after"] or row["status"] != c["status_after"]:
             bad.append(c["id"])
     return bad
+
+
+def apply_with_backup(tracker_db: str | Path, plan: dict, out_dir: str | Path, stamp: str, now_iso: str) -> int:
+    """--apply of a dry-run plan (both repair CLIs): a SQLite backup of the Tracker DB first (VACUUM INTO, 0600, its
+    integrity checked), then exactly the plan in ONE transaction (apply_plan: idempotent), then every row re-read
+    (verify). Returns the exit code (0 = applied and verified)."""
+    from trade_tracker.storage import TradeRepository
+
+    if checksum(plan["changes"]) != plan.get("checksum"):
+        raise SystemExit("plan checksum mismatch: the plan file was changed")
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    repo = TradeRepository(Path(tracker_db))
+    backup = out / f"tracker-before-{plan['version'].split('/')[0].lower()}-{stamp}.sqlite3"
+    if backup.exists():
+        raise SystemExit(f"backup target {backup} already exists; nothing applied")
+    with repo.connect() as src:   # WAL + busy_timeout (project helper)
+        if src.in_transaction:
+            src.commit()
+        src.execute("VACUUM INTO ?", (str(backup),))   # a consistent copy (the migrations' backup way)
+    os.chmod(backup, 0o600)
+    check = connect_ro(backup)
+    try:
+        if check.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            raise SystemExit(f"backup {backup} failed its integrity check; nothing applied")
+    finally:
+        check.close()
+    print(f"backup {backup}")
+    with repo.connect() as conn:
+        level, conn.isolation_level = conn.isolation_level, None   # explicit BEGIN IMMEDIATE / COMMIT in apply_plan
+        try:
+            result = apply_plan(conn, plan, now_iso)
+            bad = verify(conn, plan)
+        finally:
+            conn.isolation_level = level   # the pooled connection is shared by the thread
+    print(f"applied {len(result['applied'])}, already applied {len(result['skipped'])}, checksum {plan['checksum']}")
+    if bad:
+        print(f"VERIFY FAILED for {bad}; restore from {backup}")
+        return 1
+    print("verified: every planned record holds its planned value")
+    return 0
+
+
+def write_private(path: Path, text: str) -> None:
+    """A new file only the owner can read (plans hold account trade records)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(text)

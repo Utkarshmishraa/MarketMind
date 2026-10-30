@@ -25,6 +25,7 @@ AFTER = EXIT_AT + timedelta(minutes=5)
 @pytest.fixture(autouse=True)
 def no_memo(monkeypatch):
     monkeypatch.setattr(ob, "MEMO_SECONDS", 0)
+    monkeypatch.setattr(ob, "SERVE_STALE_SECONDS", 0)   # T-2301: every read builds (no kept view served)
 
 
 @pytest.fixture

@@ -50,7 +50,13 @@ def test_ai_image_installs_only_the_hashed_lock():
     assert "COPY requirements/runtime.lock.txt /tmp/aiad-runtime.lock.txt" in ai
     install = next(l for l in ai.splitlines() if "-r /tmp/aiad-runtime.lock.txt" in l)
     assert "--require-hashes" in install and "--only-binary=:all:" in install
-    assert "pip install --root-user-action=ignore --no-deps /opt/aiad" in ai   # the package itself never re-resolves
+    assert "pip install --root-user-action=ignore --no-deps --no-build-isolation /opt/aiad" in ai   # never re-resolves
+    # 30 Oct: the build backend is hash-locked too (no isolated download of a floating setuptools at build time)
+    assert "COPY requirements/build.lock.txt /tmp/aiad-build.lock.txt" in ai
+    build = next(l for l in ai.splitlines() if "-r /tmp/aiad-build.lock.txt" in l)
+    assert "--require-hashes" in build and "--only-binary=:all:" in build
+    lock = (ROOT / "aiad" / "requirements" / "build.lock.txt").read_text(encoding="utf-8")
+    assert re.search(r"^setuptools==[\d.]+ \\\n\s+--hash=sha256:[0-9a-f]{64}$", lock, re.M)
     assert "aiad-requirements.txt" not in ai and "['project']['dependencies']" not in ai
     context = (ROOT / "deploy" / "docker" / "context-paths.txt").read_text(encoding="utf-8").split()
     assert "aiad/requirements" in context   # the lock reaches the build context

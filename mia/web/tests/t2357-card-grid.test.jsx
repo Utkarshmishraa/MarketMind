@@ -47,6 +47,9 @@ describe('T-2357 card grids follow the card, not the screen', () => {
     expect(read('components/dashboard/EveningRecap.jsx')).toMatch(/styles\.recapMetrics\} fit-grid/);
     expect(read('components/desk/TodayPlanStrip.jsx')).toMatch(/styles\.recapMetrics\} fit-grid/);
     expect(read('components/market-insight/parts.jsx')).toMatch(/s\.facts\} fit-grid/);
+    expect(read('components/BatchWorkspace.jsx')).toMatch(/styles\.stats\} fit-grid/);
+    expect(read('components/WorkspaceOperations.module.css')).toMatch(/\.stats\s*\{[^}]*--card-min:\s*130px/);
+    expect(read('components/WorkspaceOperations.module.css')).not.toMatch(/\.stats\s*\{[^}]*grid-template-columns/);
     expect(read('components/chart/LiveChartView.jsx')).not.toMatch(/className=\{styles\.kv\}/);
   });
   it('a name / value row lets the value drop under the name instead of shrinking it below a word', () => {
@@ -67,6 +70,13 @@ describe('T-2357 text wraps between words', () => {
         if (/overflow-wrap:\s*anywhere/.test(code)) expect(lines[i], `${rel}:${i + 1}`).toMatch(/\/\*\s*anywhere:/);
       });
     }
+  });
+});
+
+describe('T-2381 symbol and contract names fit their card rows', () => {
+  it('allows Desk and Trades grid children to shrink before the name wraps', () => {
+    expect(noComments(read('components/desk/Desk.module.css'))).toMatch(/\.rname\s*\{[^}]*min-width:\s*0\b/);
+    expect(noComments(read('components/personal/PersonalTrades.module.css'))).toMatch(/\.lrow\s*>\s*\.lname\s*\{[^}]*min-width:\s*0\b/);
   });
 });
 

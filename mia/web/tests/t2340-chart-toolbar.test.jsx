@@ -98,6 +98,33 @@ describe('T-2340 the toolbar model: one independent switch per line, pane and le
     expect(readToggles(storage, 'other', {a: false})).toEqual({a: true});
   });
 
+  it('stores only changes from the new defaults and migrates old default-only values once', () => {
+    const storage = memory();
+    const defaults = chartToggleDefaults();
+    expect(readChartToggles(storage)).toEqual(defaults);
+    expect(storage.store.has(TOGGLE_KEY)).toBe(false);   // a plain read saves no switch state
+
+    const ema50On = flipToggle(defaults, 'ind', 'ema50');
+    writeChartToggles(storage, ema50On);
+    expect(JSON.parse(storage.store.get(TOGGLE_KEY)).chart).toEqual({'ind:ema50': true});
+    expect(readChartToggles(storage)).toEqual(ema50On);  // marker prevents treating this as an old default
+
+    const old = chartToggleDefaults();
+    old.indOn = {...old.indOn, ema9: true, ema50: true, volume: true};
+    const flatOld = Object.fromEntries(TOOLBAR_GROUPS.flatMap(g => g.items.map(b => {
+      const key = {ind: 'indOn', group: 'groupsOn', show: 'show', oi: 'oiOn'}[b.kind];
+      return [`${b.kind}:${b.id}`, old[key][b.id]];
+    })));
+    storage.store.set(TOGGLE_KEY, JSON.stringify({chart: flatOld}));
+    expect(readChartToggles(storage)).toEqual(defaults);
+    expect(JSON.parse(storage.store.get(TOGGLE_KEY)).chart).toEqual({});
+
+    flatOld['ind:ema20'] = false;  // an old non-default choice survives, even with old defaults removed
+    storage.store.set(TOGGLE_KEY, JSON.stringify({chart: flatOld}));
+    expect(readChartToggles(storage).indOn.ema20).toBe(false);
+    expect(JSON.parse(storage.store.get(TOGGLE_KEY)).chart).toEqual({'ind:ema20': false});
+  });
+
   it('the old preference keys and helpers are deleted (one store, no second copy)', () => {
     const page = read('components/chart/LiveChart.jsx');
     expect(page).not.toMatch(/mia\.chart\.v2\.|loadMergedPreference|loadShow|saveShow/);

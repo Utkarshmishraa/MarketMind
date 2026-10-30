@@ -87,7 +87,7 @@ describe the retired WSL layout and are kept as history until each section is re
 | Symptom | Do this |
 |---|---|
 | A container is unhealthy | Wait 2 minutes (the Docker watchdog restarts it at most `RESTART_BUDGET` times an hour), then check `docker logs`. Outside market hours redeploy the last good SHA; inside them use the hotfix lane (`scripts/mm.ps1 hotfix`) |
-| A service card on System › Health is WARN / FAULT / UNAVAILABLE (T-1519) | Its header has **Restart…**: the drawer says why (the board's verdict, its reasons and what the watchdog saw), what a restart does and costs (`deploy/docker/services.json` `restart`), the command to run by hand (docs/COMMANDS.md) with a Copy button, and a Restart button behind a confirm dialog. The button only asks: decisions records one request, the **host watchdog** decides and runs it on its next run (about a minute) and the answer shows on the card (`Restart · done / refused / failed`, the reason in the drawer). Rules the watchdog enforces itself: the name must be in services.json and have a container; live-signals, jobs and decisions are refused 08:15-15:45 IST on a trading day unless you ticked the in-session cost; at most `OWNER_RESTART_BUDGET` (deploy/ops.conf, 2) per service per hour; one request at a time; a request older than 10 minutes, or one during a deploy, is refused. Every decision is one `owner-restart` row in `local-data\docker\watchdog\incidents.jsonl`; the last results are in `local-data\docker\watchdog\restarts.json`. No watchdog report for 10 minutes = the button is off and the page says to run the command by hand |
+| A service card on System › Services is WARN / FAULT / UNAVAILABLE (T-1519) | Its header has **Restart…**: the drawer says why (the board's verdict, its reasons and what the watchdog saw), what a restart does and costs (`deploy/docker/services.json` `restart`), the command to run by hand (docs/COMMANDS.md) with a Copy button, and a Restart button behind a confirm dialog. The button only asks: decisions records one request, the **host watchdog** decides and runs it on its next run (about a minute) and the answer shows on the card (`Restart · done / refused / failed`, the reason in the drawer). Rules the watchdog enforces itself: the name must be in services.json and have a container; live-signals, jobs and decisions are refused 08:15-15:45 IST on a trading day unless you ticked the in-session cost; at most `OWNER_RESTART_BUDGET` (deploy/ops.conf, 2) per service per hour; one request at a time; a request older than 10 minutes, or one during a deploy, is refused. Every decision is one `owner-restart` row in `local-data\docker\watchdog\incidents.jsonl`; the last results are in `local-data\docker\watchdog\restarts.json`. No watchdog report for 10 minutes = the button is off and the page says to run the command by hand |
 | "Kite session expired" / prices stale / Insight empty | System → Kite (`/system#kite`) → log in again. No restart needed: Insight data reads the new token on its next request (`insight_data/kite.py` `credentials()`) |
 | Snapshots not recording after 09:15 | the snapshots status endpoint → read `last_error`; usually Kite login (log in again; the next snapshot picks the token up by itself) |
 | Every decision says NO_TRADE | Normal. Read the reasons in the Orchestrator. `DAILY_RISK_STATE_UNAVAILABLE` → the tracker container; `OPTION_*_UNAVAILABLE` → Kite login / before 09:15 |
@@ -498,7 +498,7 @@ Design and score rationale: `docs/designs/T-324-picks.md`.
 
 ## Market-data labels and the regime vocabulary (T-282, T-279)
 
-- `/api/orchestrator/breadth`, `/market/regime` and `/signals` no longer say `LIVE` unconditionally. The status comes
+- `/market/regime` and `/signals` no longer say `LIVE` unconditionally (T-2144: `/breadth` retired with the NIFTY engine). The status comes
   from the exchange calendar and clock (`orchestrator/market_status.py`): `LIVE` only while trading and when the stored
   snapshot was captured in today's IST session; `CLOSED` after the close, on weekends and holidays; `STALE` when the
   snapshot is from an earlier session or the calendar is unverified; `UNAVAILABLE` without a capture time. `as_of` is the
@@ -520,7 +520,8 @@ Design and score rationale: `docs/designs/T-324-picks.md`.
   web page can embed the dashboard). A foreign page cannot frame MIA.
 - **Host guard (F-5):** optional. When enabled with `MIA_HOST_GUARD=on`, localhost, 127.0.0.1, `[::1]`, configured
   names, and private `*.ts.net` names are allowed; other hosts are refused.
-- **Config snapshot (ADR-11):** the first decision cycle of each IST trading day stores a SHA-256 and a copy of
+- **Config snapshot (ADR-11):** the first NIFTY context refresh of each IST trading day (T-2144: was the retired
+  decision cycle) stores a SHA-256 and a copy of
   `mia/config/*.yaml` in `config_snapshots` (orchestrator DB, never deleted). A later difference stores a new row
   and raises one `CONFIG_CHANGED_MID_SESSION` Operations event naming the files. Read-only; no behaviour changes.
 - **Clock (P1-8):** `orchestrator.security_guards.clock_status()` reads `chronyc tracking` or `timedatectl`

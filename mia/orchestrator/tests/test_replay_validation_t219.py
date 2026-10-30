@@ -71,11 +71,13 @@ def test_split_keeps_calibration_sessions_out_of_holdout():
     dates = [date.fromisoformat(d) for d in days]
     assert [d.isoformat() for d in chronological_split(dates, 0.25, calibration=CALIBRATION)[1]] ==         ["2026-09-28", "2026-10-05", "2026-10-06"]
     guarded = embargoed_split(days, 0.25, calibration=CALIBRATION, embargo=2)
-    assert guarded["holdout"] == []  # two post-calibration sessions cannot support both the 2-session gap and holdout
-    assert guarded["embargo"] == ["2026-10-05", "2026-10-06"]
-    assert "2026-09-28" in guarded["development"]  # holdout must follow the final calibration session
+    # T-2349 (owner 30 Oct, option A): the calibration sessions are dropped from both sets; the holdout is the latest
+    # ceil(21 x 0.25) = 6 of the other 21 sessions, with the 2-session gap before it
+    assert guarded["holdout"] == ["2026-09-25", "2026-09-26", "2026-09-27", "2026-09-28", "2026-10-05", "2026-10-06"]
+    assert guarded["embargo"] == ["2026-09-23", "2026-09-24"]
+    assert not set(CALIBRATION) & set(guarded["development"] + guarded["embargo"] + guarded["holdout"])
     seen = {s for train, test in walk_forward(days, 5, 2, 0.25, calibration=CALIBRATION) for s in train + test}
-    assert not seen & set(guarded["embargo"] + guarded["holdout"]) and set(CALIBRATION) <= seen
+    assert not seen & set(guarded["embargo"] + guarded["holdout"]) and not set(CALIBRATION) & seen
 
 
 def _trade(session, layer, interval):
@@ -90,12 +92,12 @@ def test_backtest_stats_split_is_global_and_excludes_calibration():
     rows = [_trade(s, "MODELLED", "5minute") for s in modelled] + [_trade(s, "REAL_OPTION", "minute") for s in real]
     out = stats.build(rows, {"config_version": "x"}, holdout_fraction=0.25, calibration=CALIBRATION)
     m, r = out["layers"]["MODELLED|5minute"], out["layers"]["REAL_OPTION|minute"]
-    assert m["holdout"] == {"from": None, "to": None, "sessions": 0}
-    # Calibration remains development; the two post-calibration sessions are embargo, leaving no holdout.
-    assert m["development"]["from"] == "2026-09-10" and m["development"]["to"] == "2026-10-01"
-    assert r["holdout"] == {"from": None, "to": None, "sessions": 0}
-    assert r["development"] == {"from": "2026-09-28", "to": "2026-10-01", "sessions": 4}
+    # T-2349: the calibration sessions are in neither set; the holdout is the latest 25 % of the other sessions
+    assert m["holdout"] == {"from": "2026-09-25", "to": "2026-10-06", "sessions": 6}
+    assert m["development"] == {"from": "2026-09-10", "to": "2026-09-22", "sessions": 13}
+    assert r["holdout"] == {"from": "2026-09-28", "to": "2026-09-28", "sessions": 1}
+    assert r["development"] == {"from": None, "to": None, "sessions": 0}
     holdout_n = out["universe"]["STAGED_BREAKOUT|CE"]["REAL_OPTION|minute"]["holdout"]["n"]
-    assert holdout_n == 0
+    assert holdout_n == 1
     assert out["split"]["scope"] == "global_calendar" and out["split"]["calibration_sessions"] == CALIBRATION
-    assert out["split"]["embargo"]["sessions"] == 2 and out["split"]["holdout"]["sessions"] == 0
+    assert out["split"]["embargo"]["sessions"] == 2 and out["split"]["holdout"]["sessions"] == 6

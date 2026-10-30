@@ -40,8 +40,8 @@ def _patch(monkeypatch, tmp_path, calls, clock=None):
         return run
 
     orchestrator = {"/health": {"platform": "healthy"}}
-    monkeypatch.setattr(sc, "_inputs", SWRCache("session-today", sc._read_inputs, sc.CACHE_SECONDS, sc.STALE_SECONDS,
-                                                 clock=clock or time.monotonic))
+    monkeypatch.setattr(sc, "_inputs", SWRCache("session-today", sc._read_inputs, sc.CACHE_SECONDS,
+                                                 lambda: sc._stale_seconds(), clock=clock or time.monotonic))
     monkeypatch.setattr(sc, "_base_dir", lambda: tmp_path / "session")
     monkeypatch.setattr(sc, "_orchestrator", lambda path: slow(path, orchestrator.get(path))())
     monkeypatch.setattr(news_controller.kite_auth_service, "get_status", slow("kite", {"tokenValid": True}))
@@ -96,6 +96,7 @@ def test_checks_older_than_the_stale_window_are_measured_again_while_the_read_wa
     calls: list[str] = []
     clock = Clock()
     _patch(monkeypatch, tmp_path, calls, clock)
+    monkeypatch.setattr(sc, "_stale_seconds", lambda: sc.STALE_SECONDS)   # in the watched hours (T-2298 test: outside)
     sc.session_today()
     clock.t += sc.STALE_SECONDS + 1
     started = time.monotonic()

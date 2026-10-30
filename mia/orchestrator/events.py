@@ -1,17 +1,17 @@
 """In-memory UI fan-out after durable writes (T-586). History and the read APIs stay the recovery source.
 
-One stream, ``GET /api/orchestrator/events`` (SSE), carries three event names:
+One stream, ``GET /api/orchestrator/events`` (SSE), carries two event names (T-2144: the ``decision`` frame and its
+``decision_recorded`` hint retired with the old NIFTY decision engine):
 
-* ``decision``: the full decision payload after it is persisted (unchanged).
 * ``change``: a small invalidation hint ``{type, ids, seq, epoch, at, schema}`` published AFTER the write commits
-  (new_idea, idea_state_changed, inbox_changed, alert_raised, alert_acked, position_changed, decision_recorded).
+  (new_idea, idea_state_changed, inbox_changed, alert_raised, alert_acked, position_changed, nifty_context_recorded).
   It carries no data a page renders: the page re-reads its normal endpoint, so there is no second source of truth.
 * ``resync``: the server could not deliver every event to this client (slow consumer, a Last-Event-ID older than the
   ring buffer or from an earlier process). The client re-reads everything once.
 
 Contract: docs/ORCHESTRATOR_EVENTS.md. Design rules:
 
-* Writers never block and never touch the event loop: ``publish`` takes a short thread lock (sequence + ring buffer
+* Writers never block and never touch the event loop: ``change`` takes a short thread lock (sequence + ring buffer
   append + one ``call_soon_threadsafe`` per subscriber), so a SQLite writer in a worker thread pays microseconds.
 * Each subscriber has a bounded queue. When it is full the queue is cleared and a single ``resync`` replaces the
   backlog (no unbounded buffering, no writer back-pressure).
@@ -38,7 +38,8 @@ _RESYNC = object()
 
 SCHEMA = 1
 CHANGE_TYPES = frozenset({"new_idea", "idea_state_changed", "inbox_changed", "alert_raised", "alert_acked",
-                          "position_changed", "decision_recorded", "quote_freshness_changed",
+                          "position_changed", "quote_freshness_changed",
+                          "nifty_context_recorded",   # T-2144: a NIFTY context was recorded (re-read the card)
                           "monitor_changed"})   # T-1380: the /monitor snapshot was rebuilt (re-read it)
 MAX_IDS = 50              # more ids in one change -> ids [] + truncated true (re-read the whole list)
 RING_SIZE = 256           # Last-Event-ID replay window (events, not seconds)
@@ -80,7 +81,7 @@ def _frame(name: str, event_id: str, data: dict) -> str:
 
 
 class DecisionEvents:
-    """The Orchestrator's SSE fan-out bus (decisions + small change events). Thread-safe ``publish``/``change``."""
+    """The Orchestrator's SSE fan-out bus (small change events). Thread-safe ``change``."""
 
     def __init__(self, ring_size: int = RING_SIZE, queue_size: int = QUEUE_SIZE,
                  heartbeat_seconds: float = HEARTBEAT_SECONDS, telemetry=None) -> None:
@@ -91,6 +92,7 @@ class DecisionEvents:
         self.telemetry = telemetry              # market_observability TelemetryClient.emit (non-blocking) or None
         self._lock = threading.Lock()
         self._seq = 0
+        self._type_seq: dict[str, int] = {}     # change type -> the sequence of its last hint (seq_for)
         self._ring: deque[tuple[int, str]] = deque(maxlen=ring_size)
         self._counts = {"published": 0, "changes": 0, "connects": 0, "disconnects": 0, "drops": 0,
                         "resync_slow_consumer": 0, "resync_gap": 0, "replayed": 0, "peak_subscribers": 0}
@@ -102,6 +104,14 @@ class DecisionEvents:
         """The last published sequence number (T-570: an unchanged seq means no committed change was announced)."""
         return self._seq
 
+    def seq_for(self, types) -> tuple[int, ...]:
+        """The sequence of the last change hint of each of ``types`` (0: none yet), in the given order. A read whose
+        answer depends only on those types keys its kept answer on this instead of ``seq``, which also moves on every
+        monitor rebuild and decision cycle (read_flights.KeptAnswers, perf sweep 30 Oct). Recorded under the publish
+        lock before any subscriber is scheduled, so a read a hint triggered always sees that hint's sequence."""
+        with self._lock:
+            return tuple(self._type_seq.get(t, 0) for t in types)
+
     def add_listener(self, fn) -> None:
         """T-602: ``fn(body)`` runs in the writer's thread for every ``change`` hint, after it is published (the
         server's own read caches drop what the change names). A failing listener is logged, never raised."""
@@ -109,10 +119,12 @@ class DecisionEvents:
             self._listeners.append(fn)
 
     # ---------------------------------------------------------------- producers (any thread)
-    def _publish(self, name: str, build) -> int:
+    def _publish(self, name: str, build, type_: str | None = None) -> int:
         with self._lock:
             self._seq += 1
             seq = self._seq
+            if type_ is not None:
+                self._type_seq[type_] = seq
             frame = _frame(name, f"{self.epoch}-{seq}", build(seq))
             self._ring.append((seq, frame))
             self._counts["published"] += 1
@@ -126,17 +138,6 @@ class DecisionEvents:
             sub.loop.call_soon_threadsafe(sub.offer, item)
         except RuntimeError:            # loop closed: the stream is gone
             self.listeners.discard(sub)
-
-    def publish(self, decision) -> int | None:
-        """The persisted decision (full payload, ``event: decision``) plus a ``decision_recorded`` change."""
-        if decision is _CLOSED:         # backwards compatible: publish(_CLOSED) == close()
-            self.close()
-            return None
-        seq = self._publish("decision", lambda _seq: decision)
-        if isinstance(decision, dict):
-            self.change("decision_recorded", [decision.get("decision_id")] if decision.get("decision_id") else [],
-                        decision=decision.get("decision"))
-        return seq
 
     def change(self, type_: str, ids=(), **extra) -> int | None:
         """Publish one small change hint. Never raises into the writer."""
@@ -157,7 +158,7 @@ class DecisionEvents:
             with self._lock:
                 self._counts["changes"] += 1
                 listeners = tuple(self._listeners)
-            seq = self._publish("change", build)
+            seq = self._publish("change", build, type_)
             for fn in listeners:
                 try:
                     fn(body)

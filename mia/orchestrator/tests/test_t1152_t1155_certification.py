@@ -216,6 +216,8 @@ def _mixed(other: str, every: int = 4, wins: int = 7, limit: int | None = None) 
             trend, vol = other.split("|")
             t.update(market_regime=other, market_trend=trend, market_vol=vol, regime_key=f"{other}|ALIGNED",
                      outcome="T1_BEFORE_STOP" if win else "STOP_FIRST", net_rupees=900.0 if win else -600.0)
+            # T-2421: the certification judges the managed exit; same figures
+            t["managed_exit"] = {**t["managed_exit"], "outcome": t["outcome"], "net_rupees": t["net_rupees"]}
     return rows
 
 

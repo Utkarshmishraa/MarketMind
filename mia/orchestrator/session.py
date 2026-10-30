@@ -61,8 +61,6 @@ def session_boundaries(schedule: "market_schedule.Schedule", day: date) -> tuple
     out.append((fo_close, MarketSession.POST_MARKET))
     return tuple(out)
 
-# 105 minutes from session open = 09:15 + 1h45m = 11:00
-_EXPIRY_CAUTION_END = time(11, 0)
 
 
 class MarketSessionEngine:
@@ -167,28 +165,3 @@ class MarketSessionEngine:
     def derivatives_close_time(self, date: date | None = None) -> datetime:
         d = date if date is not None else self._now_ist().date()
         return self._scheduled(d, self.schedule.close_time(d, "FO"))
-
-    def minutes_to_close(self, now: datetime | None = None) -> float | None:
-        dt_ist = self._now_ist(now)
-        session = self.current_session(dt_ist)
-        if session in (
-            MarketSession.CLOSED,
-            MarketSession.HOLIDAY,
-            MarketSession.UNKNOWN,
-            MarketSession.PRE_MARKET,
-            MarketSession.CLOSING_AUCTION,
-            MarketSession.POST_MARKET,
-        ):
-            return None
-        close_utc = self.session_close_time(dt_ist.date())
-        delta = close_utc - dt_ist.astimezone(UTC)
-        return max(0.0, delta.total_seconds() / 60.0)
-
-    def is_expiry_caution_period(self, now: datetime | None = None, expiry_date: date | None = None) -> bool:
-        """Use the selected contract's expiry; never infer a weekday schedule."""
-        dt_ist = self._now_ist(now)
-        if expiry_date is None or dt_ist.date() != expiry_date:
-            return False
-        t = dt_ist.time()
-        open_ = self.schedule.open_time(dt_ist.date(), _DECISION_SEGMENT) or time(9, 15)
-        return open_ <= t < _EXPIRY_CAUTION_END

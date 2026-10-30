@@ -6,7 +6,8 @@ from __future__ import annotations
 import logging
 import re
 
-from orchestrator.ideas import router as ideas_router
+from orchestrator import stage_timing
+from orchestrator.ideas.router import monitor_view
 from orchestrator.tests.test_t262_monitor_load import MONITOR, client  # noqa: F401 - the shared fixture
 
 
@@ -14,8 +15,8 @@ from orchestrator.tests.test_t262_monitor_load import MONITOR, client  # noqa: F
 # build.prepare.sweep stage is not part of a read any more.
 def test_t866_slow_build_logs_every_stage(client, monkeypatch, caplog):  # noqa: F811
     c, _store, _tracker = client
-    monkeypatch.setattr(ideas_router, "MONITOR_SLOW_SECONDS", 0.0)   # every build counts as slow
-    with caplog.at_level(logging.WARNING, logger=ideas_router.__name__):
+    monkeypatch.setattr(monitor_view, "MONITOR_SLOW_SECONDS", 0.0)   # every build counts as slow
+    with caplog.at_level(logging.WARNING, logger=monitor_view.__name__):
         assert c.get(MONITOR).status_code == 200
     lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("monitor_build_slow")]
     assert len(lines) == 1, lines                                    # old code: no timing line at all
@@ -35,8 +36,8 @@ def test_t866_slow_build_logs_every_stage(client, monkeypatch, caplog):  # noqa:
 
 def test_t866_fast_build_logs_nothing_and_stages_never_leak(client, monkeypatch, caplog):  # noqa: F811
     c, _store, _tracker = client
-    monkeypatch.setattr(ideas_router, "MONITOR_SLOW_SECONDS", 3600.0)
-    with caplog.at_level(logging.WARNING, logger=ideas_router.__name__):
+    monkeypatch.setattr(monitor_view, "MONITOR_SLOW_SECONDS", 3600.0)
+    with caplog.at_level(logging.WARNING, logger=monitor_view.__name__):
         assert c.get(MONITOR).status_code == 200
     assert not [r for r in caplog.records if r.getMessage().startswith(("monitor_build_slow", "monitor_render_slow"))]
-    assert ideas_router._STAGES.get() is None                      # the test's own context: no build dict left behind
+    assert stage_timing._STAGES.get() is None                      # the test's own context: no build dict left behind

@@ -39,7 +39,7 @@ from typing import Any, Awaitable, Callable
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by market_observability
 
 monotonic = time.monotonic           # tests and benchmarks replace it
-QUIET_HINTS = frozenset({"decision_recorded", "alert_acked", "monitor_changed"})   # never enter the monitor body
+QUIET_HINTS = frozenset({"nifty_context_recorded", "alert_acked", "monitor_changed"})   # never enter the monitor body
 VIEWER_LEASE_SECONDS = 45.0          # a key read within this is "on a screen" (3 desk polls at monitoring.poll_seconds)
 PUSH_COALESCE_SECONDS = 0.25         # a burst of change hints becomes one build
 REFRESH_LEAD_SECONDS = 1.0           # a price refresh starts this much (plus the last build time) before the window ends

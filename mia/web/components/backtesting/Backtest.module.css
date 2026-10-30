@@ -1,7 +1,5 @@
 /* T-1227 Backtest results column: only what the shared primitives (components/ui) do not draw, the replay controls and
    the row tables whose rows carry data attributes and an expandable examples row. Tokens from app/globals.css. */
-.region { min-width: 0; }
-.body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .table { width: max-content; min-width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
 .tableWrap { width: 100%; max-width: 100%; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; }   /* never pushes the page sideways */
 .table th, .table td { padding: 5px 6px; border-bottom: 1px solid var(--border); text-align: right; }
@@ -11,6 +9,5 @@
 .loss { color: var(--danger); }
 .gain { color: var(--success); }
 .note { margin: 0; color: var(--muted); font-size: 12px; }
-.summary { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; font-size: 13px; }
 .jump { color: var(--text); white-space: nowrap; font-size: 12px; }
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

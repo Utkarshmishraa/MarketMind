@@ -11,8 +11,9 @@ split:
   walk_forward_min_train: 10
   walk_forward_step: 1
   # T-219 / F9-3 (committee 5 Oct 2026): sessions already "looked at" — used for staged calibration (2 Oct), the
-  # replay benchmark against the reference alerts and the regime hint. They can never be holdout (replay_lab/splits.py
-  # moves them to development, in every caller and in the backtest stats split).
+  # replay benchmark against the reference alerts and the regime hint. They can never be holdout: the backtest, the
+  # certification and every scored split (replay_lab/splits.py embargoed_split) drop them from BOTH development and
+  # holdout (T-2349, owner 30 Oct 2026, option A; docs/DECISIONS.md), so the holdout is the latest 25 % of the rest.
   # Append every session used for calibration, tuning or benchmarking; never remove one.
   calibration_sessions: ["2026-09-29", "2026-09-30", "2026-10-01"]
 
@@ -47,6 +48,19 @@ labelling:
   # Labelling exit policy (simple, comparable across systems): the whole position exits at T1 or at the stop,
   # whichever trades first; exit-management variants are T-186 experiments.
   exit_policy: t1_or_stop
+  # T-2346 (docs/reviews/2026-10-30-strategy-research.md H3c / P1): the exit the trader is shown, scored in its OWN cells
+  # (backtest stats exit_policies.managed_exit) next to t1_or_stop: half at T1, the rest with its stop at the entry
+  # price and a target of runner_t1_multiple x the T1 distance, everything flat by the plan exit (D-001 revised, T-2348;
+  # the time is early_exit.yaml time_stop.last_exit_ist through market_schedule). UNCALIBRATED (research values, not
+  # tuned here).
+  managed_exit:
+    enabled: true
+    partial_at_t1: 0.5
+    runner_t1_multiple: 2.0
+  # T-2421 (owner 30 Oct 2026 18:00: certify what the card tells the trader to do): the exit the gate cells, the gate
+  # verdict and the certification judge (replay_lab/backtest/stats.py judged_rows): managed_exit (needs
+  # managed_exit.enabled) or t1_or_stop. The t1_or_stop cells stay in the backtest results as information.
+  certify_exit: managed_exit
 
 # T-225 Batch 2 backtest gate certification (replay_lab/backtest/certify.py). The holdout fraction, calibration
 # sessions and minimum samples above are reused, not duplicated; month folds are backtest.yaml gate_cache.fold_unit.

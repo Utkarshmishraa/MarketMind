@@ -16,14 +16,8 @@ from orchestrator import bar_source
 from orchestrator.candles import CandleManager
 from orchestrator.instruments import contract_facts_worker, get_contract_facts, get_registry, insight_contract_fetch
 from orchestrator.config import Settings, load_settings
-from orchestrator.engine import DecisionEngine, provider_source_state, providers_agree
-from orchestrator.forecast import ForecastEngine
-from orchestrator.levels import LevelTracker
-from orchestrator.pipeline import run_analysis
 from orchestrator.kite_messages import KITE_LOGIN_MESSAGE
 from orchestrator.market_client import AUTH_FAILED, MarketClient, ProviderError, kite_token_state
-from orchestrator.providers import ProviderManager
-from orchestrator.risk import RiskEngine
 from orchestrator.ideas.risk_gate import DayRiskMeter
 from orchestrator.storage import Repository, utc_iso
 from orchestrator.clock import IST
@@ -46,7 +40,6 @@ def web_desk_url(request: Request) -> str:
         port = os.environ.get("MARKETMIND_WEB_PORT", "").strip() or "4000"
         base = f"{request.url.scheme}://{'[' + host + ']' if ':' in host else host}:{port}"
     return f"{base}/orchestrator"
-_CANONICAL_PROVIDERS = {"ZERODHA", "INSIGHT"}
 _INSTRUMENT_PATTERN = re.compile(
     r"^(NSE|BSE):([A-Z0-9][A-Z0-9&_-]*(?: [A-Z0-9&_-]+)*)$"
 )
@@ -74,28 +67,6 @@ def _build_daily_summary(decisions: list[dict[str, Any]], iso_date: str) -> dict
     }
 
 
-def _snapshot_json(snapshot: Any) -> dict[str, Any]:
-    return {
-        "source": snapshot.metadata.source.value,
-        "instrument": snapshot.metadata.instrument,
-        "provider_instrument": snapshot.metadata.provider_instrument,
-        "observed_at": utc_iso(snapshot.metadata.observed_at),
-        "received_at": utc_iso(snapshot.metadata.received_at),
-        "status": snapshot.metadata.status.value,
-        "mode": snapshot.metadata.mode.value,
-        "upstream_source": snapshot.metadata.upstream_source,
-        "latency_ms": snapshot.metadata.latency_ms,
-        "price": snapshot.price,
-        "bid": snapshot.bid,
-        "ask": snapshot.ask,
-        "open": snapshot.open,
-        "high": snapshot.high,
-        "low": snapshot.low,
-        "previous_close": snapshot.previous_close,
-        "volume": snapshot.volume,
-    }
-
-
 def _config_check(settings: Any) -> tuple[bool, str | None]:
     """T-261 /health/ready `config` check: the settings the service runs on are loaded and usable (a database path
     is set). In-memory only, no I/O, never raises."""
@@ -109,20 +80,13 @@ def _config_check(settings: Any) -> tuple[bool, str | None]:
 def create_app(
     settings: Settings | None = None,
     repository: Repository | None = None,
-    providers: ProviderManager | None = None,
     market: MarketClient | None = None,
 ) -> FastAPI:
     config = settings or load_settings()
     repo = repository or Repository(config.database_path)
-    # T-2144: every market-data read goes through the one market client; the old engine's snapshot cycle shares it
-    market = market or (providers.market if providers is not None else MarketClient(config))
-    manager = providers or ProviderManager(config, repo, market=market)
-    engine = DecisionEngine(config, repo)
-    candle_manager = CandleManager()
-    forecast_engine = ForecastEngine()
-    risk_engine = RiskEngine()
+    market = market or MarketClient(config)   # T-2144: every market-data read goes through the one market client
+    candle_manager = CandleManager()   # the NIFTY context's retained 5-minute bars (nifty_context_source)
     day_risk = DayRiskMeter()   # T-2144: the ADVISORY risk_today meter lives with the idea risk gate
-    level_tracker = LevelTracker()
     from orchestrator.events import DecisionEvents
     decision_events = DecisionEvents()
     from orchestrator.operations import Operations
@@ -212,7 +176,6 @@ def create_app(
         idea_store.initialize()
         for create_tables in getattr(app.state, "startup_schema", ()):   # T-948: bookkeeping tables, never made by a GET
             create_tables()
-        manager.initialize_health()
         bind = getattr(app.state, "desk_ai_bind_loop", None)
         if bind is not None:   # T-1812: Explain pre-generation needs the loop before the first Explain read
             bind(asyncio.get_running_loop())
@@ -222,12 +185,6 @@ def create_app(
         except Exception:  # noqa: BLE001 - a status line never stops the start
             import logging
             logging.getLogger(__name__).warning("backtest_version_watch_failed", exc_info=True)
-        if repo.latest_decision() is None:
-            engine.create_decision()
-        # T-487 (01 D7, P1-14): continue today's NIFTY setup from the last forecasts row, or mark it
-        # FORECAST_RESET_BY_RESTART (NO_SETUP until re-established), before the decision scheduler starts.
-        from orchestrator.forecast import rehydrate as rehydrate_forecast
-        rehydrate_forecast(forecast_engine, repo)
         # T-250 ADR-2: supervised workers; a crash is logged with traceback, recorded, restarted with back-off and
         # shown in /health. Worker coroutines are unchanged.
         sv = supervisor
@@ -242,8 +199,8 @@ def create_app(
             from orchestrator import risk_budget_router as _rbr
             sv.spawn("capital_snapshot", lambda: _rbr.snapshot_worker(sleep=lambda s: sv.nap("capital_snapshot", s)),
                      required=False, max_silence=900)
-        # T-250 ADR-1: the NIFTY decision cycle runs here, not in a browser.
-        sv.spawn("decision_scheduler", decision_scheduler.loop, max_silence=300)
+        # T-2144: the NIFTY context on market time (market_schedule via MarketSessionEngine); nothing off-market
+        sv.spawn("nifty_context", nifty_source.loop, max_silence=300)
         # T-530: stall watchdog. A loop lag > 2 s is logged as event_loop_lag (event_loop_lag_ms); the sentinel thread
         # logs event_loop_blocked with the loop thread's stack while a stall is still going on. Observers only.
         from orchestrator import loop_watchdog
@@ -349,14 +306,9 @@ def create_app(
     app.add_middleware(ReadOnlyRequests)
 
     app.include_router(operations.router())
-    app.state.providers = manager
     app.state.market = market
-    app.state.decision_engine = engine
     app.state.candle_manager = candle_manager
-    app.state.forecast_engine = forecast_engine
-    app.state.risk_engine = risk_engine
     app.state.day_risk = day_risk
-    app.state.level_tracker = level_tracker
 
     app.state.decision_events = decision_events
 
@@ -427,16 +379,16 @@ def create_app(
     ideas_service = IdeasService(config, market, watch_market, idea_store, ban_list=ban_list_store,
                                  bar_cache_path=Path(config.database_path).with_name(BAR_CACHE_FILE))
     app.state.ideas_service = ideas_service
-    # T-250 ADR-1: one single-flight cycle runner shared by the server-side scheduler and POST /refresh.
-    from orchestrator.decision_scheduler import CycleRunner, DecisionScheduler
-    cycle_runner = CycleRunner(lambda trigger: run_decision_cycle(trigger))
-    decision_scheduler = DecisionScheduler(
-        cycle_runner, beat=lambda: supervisor.beat("decision_scheduler"),
-        report=supervisor.reporter("decision_scheduler"),   # T-1002: failed cycles in a row -> one incident
-        # T-260: an in-session gap longer than interval + tolerance is an Operations fault event (not a restart).
-        record_fault=lambda data: telemetry.emit("decision_scheduler_gap", level="WARNING", **data))
-    app.state.supervisor, app.state.cycle_runner = supervisor, cycle_runner
-    app.state.decision_scheduler = decision_scheduler
+    app.state.supervisor = supervisor
+    # T-2144: the one producer of the NIFTY market context (card, desk watch bias, paper replay, live regime snapshot)
+    from orchestrator.nifty_context_source import NiftyContextSource
+    nifty_source = NiftyContextSource(config, repo, market, candles=candle_manager,
+                                      publish=lambda _ctx: decision_events.change("nifty_context_recorded"),
+                                      beat=lambda: supervisor.beat("nifty_context"),
+                                      report=supervisor.reporter("nifty_context"),
+                                      # T-289 ADR-11: config hash + SQLite write in a thread, never on the event loop
+                                      after_refresh=lambda: asyncio.to_thread(config_snapshot.check))
+    app.state.nifty_context_source = nifty_source
     app.include_router(build_ideas_router(config, ideas_service, idea_store))
     from orchestrator.signal_router import build_router as build_signal_router  # R-084 signal engine gateway
     app.include_router(signal_gateway := build_signal_router(config, ideas_service, idea_store))
@@ -449,6 +401,7 @@ def create_app(
     from orchestrator.personal_day_review import build_router as build_day_review_router; app.include_router(build_day_review_router(getattr(config, "trade_tracker_url", None), idea_store, config.database_path))   # T-1323 evening review: your trades vs MIA's paper ideas, facts only, read-only
     from orchestrator.personal_prices_router import build_router as build_personal_prices_router; app.include_router(build_personal_prices_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: live position prices (Kite stream) for the desk, read-only
     from orchestrator.desk_ai_router import build_router as build_desk_ai_router; desk_ai = build_desk_ai_router(repo, idea_store, getattr(config, "trade_tracker_url", None)); app.state.desk_ai_bind_loop = desk_ai.bind_loop; app.include_router(desk_ai)   # 9 Oct demo: desk AI assistant (AIAD explain / ask / debrief), advisory, read-only
+    from orchestrator.ask_evidence_router import build_router as build_ask_router; app.include_router(build_ask_router(idea_store, ban_list_store))   # T-2450 Ask MarketMind: the facts card (no AI, read-only) + the checked AIAD answer
     from orchestrator.observed_signals_router import build_router as build_observed_router; app.include_router(observed_router := build_observed_router(idea_store)); app.state.observed_signals, app.state.observed_bars = observed_router.observed_service, observed_router.observed_bars   # T-333 (R-098) observed-signals live board, read-only; T-953 its outcomes are stored by a worker
     from orchestrator.family_evidence import build_router as build_family_evidence_router; app.include_router(build_family_evidence_router())   # T-870 / T-872: each idea family's rule basis + latest measured edge, read-only, never a gate
     from orchestrator.ideas.picks import PicksService; from orchestrator.picks_router import build_router as build_picks_router; app.state.picks_service = PicksService(idea_store, ideas_service); app.include_router(build_picks_router(app.state.picks_service))   # R-093 picks board
@@ -457,6 +410,7 @@ def create_app(
     from orchestrator.quote_tape_router import build_router as build_quote_tape_router; app.include_router(build_quote_tape_router())   # T-977 recorded book at a moment (Tracker execution facts), read-only
     from orchestrator.paper_ledger_router import build_router as build_paper_ledger_router; app.include_router(build_paper_ledger_router(config.database_path))   # T-829/T-830 paper ledger (PAPER / SIMULATED), read-only
     from orchestrator.alert_review_router import build_router as build_alert_review_router; app.include_router(build_alert_review_router(config.database_path))   # T-1343 nightly alert review flaw board (PAPER / SIMULATED), read-only
+    from orchestrator.outside_calls_router import build_router as build_outside_calls_router; app.include_router(build_outside_calls_router(config.database_path, watch_market=watch_market, tracker_url=getattr(config, "trade_tracker_url", None), regime_source=lambda: idea_store.regime_source() if idea_store.regime_source else None))   # T-2218 outside benchmark + T-2435 your watchlist (search, marks, live cards): OUTSIDE CALL, never an order or approval
     from orchestrator.day_review_router import build_router as build_day_review_feedback_router; app.include_router(build_day_review_feedback_router(idea_store, config.database_path, getattr(config, "trade_tracker_url", None)))   # T-1594 Day review: the session's cards after the close + the owner's marks (PAPER / SIMULATED)
     from orchestrator.strategy_register import build_router as build_strategy_register_router; app.include_router(build_strategy_register_router(config.database_path, idea_store))   # owner 22 Oct: rules and strategies with their results and changelog, read-only
     from orchestrator.backtest_summary import build_router as build_backtest_summary_router; app.include_router(build_backtest_summary_router())   # T-1021 Backtest page: per-family results, read-only
@@ -465,7 +419,7 @@ def create_app(
     from orchestrator.why_quiet import build_router as build_why_quiet_router; app.include_router(build_why_quiet_router(idea_store))   # T-1060 why no alert: per family, ideas vs alerts vs held back, read-only
     from orchestrator.alert_acks import AlertAcks; from orchestrator.alert_acks_router import build_router as build_alert_acks_router; app.include_router(build_alert_acks_router(alert_acks := AlertAcks(repo))); alert_acks.change_bus = decision_events   # T-283 ack/snooze + session mode
     from orchestrator.alerts.router import build_router as build_alerts_router; app.include_router(build_alerts_router(idea_store, alert_acks))   # T-911 the one alert read API (Desk, app shell, AIAD) + ack by alert id
-    from orchestrator.alert_history import AlertHistory, default_source; from orchestrator.alert_history_router import build_router as build_alert_history_router; app.include_router(build_alert_history_router(alert_history := AlertHistory(repo, default_source(idea_store))))   # R-101 alert history + daily alert cap
+    from orchestrator.alert_history import AlertHistory, default_source; from orchestrator.alert_history_router import build_router as build_alert_history_router; app.include_router(build_alert_history_router(alert_history := AlertHistory(repo, default_source(idea_store)))); alert_history.change_bus = decision_events   # R-101 alert history + daily alert cap
     # T-948: the tables these routes keep are created once at startup (lifespan), so a first GET never writes.
     from orchestrator import aiad_validation as _aiad_validation, capital_snapshot as _capital_snapshot, observed_signals as _observed
     app.state.startup_schema = (lambda: _aiad_validation.ensure_schema(repo), alert_acks.ensure, alert_history.ensure,
@@ -518,6 +472,8 @@ def create_app(
     app.include_router(build_storage_router())
     from orchestrator.data_collection import build_router as build_data_collection_router   # T-2124 System data collection, read-only
     app.include_router(build_data_collection_router())
+    from orchestrator.reliability_day import ReliabilityView, build_router as build_reliability_router   # T-2443 System › Health daily reliability numbers, read-only
+    app.include_router(build_reliability_router(ReliabilityView(idea_connect=idea_store.connect, ops_connect=operations.store.connect, insight_url=config.insight_data_url)))
     from orchestrator.market_context import router as market_context_router   # R-089 / T-314: Insight analytics, information only
     app.include_router(market_context_router())
     from orchestrator.option_guide_router import build_router as option_guide_router; app.include_router(option_guide_router(config.insight_data_url))   # R-092 / T-316: information-only option guide
@@ -663,8 +619,7 @@ def create_app(
     async def health_ready():
         """T-261 readiness: 200 only when every REQUIRED supervised worker is alive with a fresh heartbeat and the
         database answers a read; otherwise 503 naming the failing loops. Loops run around the clock (they idle
-        outside the session but keep beating), so there is no warm-up or off-session exemption to apply here.
-        Decision-scheduler cadence gaps (T-260) are counted in the body but do not gate readiness."""
+        outside the session but keep beating), so there is no warm-up or off-session exemption to apply here."""
         import asyncio as _asyncio
         detail = supervisor.readiness()
         try:
@@ -682,8 +637,6 @@ def create_app(
                 "degraded": detail["degraded"], "degraded_detail": detail["degraded_detail"],   # P4: not a gate
                 "workers_without_heartbeat": detail["without_heartbeat"],
                 "database_readable": db_ok, "database_error": db_error, "startup_warm": warm.snapshot(),
-                "scheduler_gap_faults": decision_scheduler.gap_faults,
-                "last_scheduler_gap_fault": decision_scheduler.last_gap_fault,
                 "as_of": datetime.now(timezone.utc).isoformat()}
         return JSONResponse(status_code=200 if ready else 503, content=body)
 
@@ -694,9 +647,10 @@ def create_app(
     async def health() -> dict[str, Any]:
         """Aggregated platform health — checks all configured services.
 
-        T-212: `zerodha` is the Kite session state from the last Kite call (connected / expired / unverified /
-        unconfigured), not merely "a token is stored"; an expired session makes the platform degraded, before the
-        open too. `insight` is MIA's Kite-built Insight data service (INSIGHT_DATA_BASE_URL, :8004) and is healthy
+        T-212: `zerodha` is the Kite session state (connected / expired / unverified / unconfigured), not merely "a
+        token is stored"; T-2144: the market-data service (the only Kite market-data client) judges the token, this
+        service makes no Kite call of its own. An expired session makes the platform degraded, before the open too.
+        `insight` is MIA's Kite-built Insight data service (INSIGHT_DATA_BASE_URL, :8004) and is healthy
         only while its Kite token is valid (owner 20 Oct: the remote reference feed and its probe are retired)."""
         import asyncio as _asyncio
         import time as _time
@@ -777,24 +731,13 @@ def create_app(
         if has_credentials is None:
             kite = {"state": "unavailable", "checked_at": None, "detail": "Kite credential file could not be read"}
         else:
-            env_file = config.server_kite_env_file
-            try:
-                saved_at = datetime.fromtimestamp(env_file.stat().st_mtime, timezone.utc) if env_file.is_file() else None
-            except OSError:
-                saved_at = None
-            row = next((r for r in await _bounded(repo.provider_health, []) if r["source"] == "ZERODHA"), None)
-            kite = kite_token_state(row, has_credentials=has_credentials, now=now, credentials_saved_at=saved_at)
-            # No recent Orchestrator call: the Insight data service checks the same session file.
-            witness = insight_witness.get("state")
-            if kite["state"] == "unverified" and witness in {"VALID", "EXPIRED"}:
-                kite = {**kite, "state": "connected" if witness == "VALID" else "expired",
-                        "detail": f"{insight_witness.get('detail') or witness} (checked by the Insight data service)"}
+            kite = kite_token_state(insight_witness, has_credentials=has_credentials, now=now)
         zerodha = kite["state"]
         transition = kite_transitions.observe(zerodha)   # T-446: one event per Kite transition
         if transition:
             telemetry.emit("kite_state_changed", level="WARNING", **transition)
-        last_dec = await _bounded(repo.latest_decision, None)
-        last_update = last_dec.get("created_at") if last_dec else None
+        last_context = await _bounded(repo.latest_nifty_context, None)   # T-2144: the NIFTY context's last record
+        last_update = last_context.get("as_of") if last_context else None
 
         # Required services decide the platform state; optional ones are reported but do not.
         # An expired Kite session also degrades it (T-212).
@@ -816,10 +759,9 @@ def create_app(
         return {
             "ready": ready,
             "ready_detail": {"failed_workers": bad_workers, "database_writable": db_ok, "database_error": db_error,
-                             "scheduler_gap_faults": decision_scheduler.gap_faults,   # T-260: counted, not a gate
                              "degraded": [d["name"] for d in supervisor.degraded()]},   # P4: not a gate
             "workers": supervisor.states(),
-            "scheduler": decision_scheduler.status(),
+            "nifty_context": nifty_source.status(),   # T-2144: last run / next run / last error of the NIFTY context
             # T-360: today's exchange session schedule (UNVERIFIED -> no new alerts; reasons and sources shown).
             "session_schedule": _session_schedule_status(),
             "platform": overall,
@@ -838,60 +780,36 @@ def create_app(
             "as_of": utc_iso(now),
         }
 
+    async def tracker_day_state() -> dict[str, Any] | None:
+        """The Trade Tracker's account-wide day state for the ADVISORY risk_today meter (T-362 / D-006: never a gate);
+        None when it cannot be read (the meter then reads unavailable). T-2144: read here, not by the retired cycle."""
+        base = config.trade_tracker_url
+        from orchestrator.loopback_url import service_client, within
+
+        async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+            async with service_client(3.0) as client:
+                response = await client.get(f"{base.rstrip('/')}/api/tracker/risk-day")
+                response.raise_for_status()
+                return response.json()
+        try:
+            return await within(call(), 3.0)
+        except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
+            _log.warning("Trade Tracker day state unavailable; the advisory day meter reads unavailable")
+            return None
+
     @app.get("/api/orchestrator/status")
     async def status() -> dict[str, Any]:
-        health_rows = [
-            row
-            for row in await asyncio.to_thread(repo.provider_health)
-            if row["source"] in _CANONICAL_PROVIDERS
-        ]
         now = datetime.now(timezone.utc)
-        for row in health_rows:
-            last_success = row.get("last_success_at")
-            if last_success:
-                elapsed = (
-                    now - datetime.fromisoformat(last_success).astimezone(timezone.utc)
-                ).total_seconds()
-                row["stale_seconds"] = max(0, round(elapsed, 2))
-                if elapsed > config.freshness_seconds and row["status"] == "VALID":
-                    row["status"] = "STALE"
-            else:
-                row["stale_seconds"] = None
-        # MIA-T-105: say what a row means — pass-through vs direct, and closed market vs a failing provider.
-        from orchestrator.session import MarketSession, MarketSessionEngine
-        session_now = MarketSessionEngine().current_session(now)
-        market_open = session_now in {MarketSession.PRE_MARKET, MarketSession.ACTIVE,
-                                      MarketSession.LATE_SESSION, MarketSession.CLOSING, MarketSession.CLOSING_AUCTION}
-        for row in health_rows:
-            upstream = str(row.get("upstream_source") or "")
-            row["role"] = (f"pass-through of {upstream.split('/')[0].strip().title()} ({upstream})" if "/" in upstream
-                           else "direct broker feed (Kite)" if row["source"] == "ZERODHA" else "direct feed")
-            row["market_session"] = session_now.value
-            error = str(row.get("last_error") or "")
-            if row["status"] == "VALID":
-                row["interpretation"] = "Live and fresh"
-            elif error == AUTH_FAILED:
-                # T-212 / F4: an auth failure is an outage whatever the session; it must be fixed before the open.
-                row["interpretation"] = (f"Outage: Kite rejected the session token. {KITE_LOGIN_MESSAGE}"
-                                         if row["source"] == "ZERODHA" else
-                                         "Outage: the upstream rejected its credentials, its session needs a new login")
-            elif row["status"] == "UNCONFIGURED":
-                row["interpretation"] = "Not configured"
-            elif row["status"] == "DISCONNECTED" and not market_open:
-                row["interpretation"] = (f"Outage: provider unreachable ({error or 'no detail'}), "
-                                         "not explained by the closed market")
-            elif not market_open:
-                row["interpretation"] = "Market closed: no fresh quotes are expected (not an outage)"
-            else:
-                row["interpretation"] = "Provider failing during market hours: check the last error"
+        latest = await asyncio.to_thread(repo.latest_nifty_context)
+        if getattr(config, "trade_tracker_url", None):   # no Tracker configured: the meter stays unavailable
+            day_risk.sync_daily_state(await tracker_day_state())
         from orchestrator import loop_watchdog
         return {
             "service": "market-orchestrator",
             "status": "ready",
             "as_of": utc_iso(now),
-            "providers": health_rows,
-            "latest_decision": await asyncio.to_thread(repo.latest_decision),
-            "scheduler": decision_scheduler.status(),   # T-250: last_run_at / next_run_at / last_error
+            # T-2144: the NIFTY context's refresh state and its latest record time (the retired cycle's scheduler)
+            "nifty_context": {**nifty_source.status(), "latest_as_of": (latest or {}).get("as_of")},
             "risk_today": day_risk.risk_today(),     # T-340 polish: top-bar daily loss / trades meter (read-only)
             "event_loop": loop_watchdog.stats(),        # T-1568: how often the loop woke late since the start
         }
@@ -902,10 +820,6 @@ def create_app(
         state (FRESH / CONTRACT_FACTS_MISSING / _STALE / _EARLY), last error and config drift."""
         return get_contract_facts().status(get_registry().option_roots())
 
-    @app.get("/api/orchestrator/providers")
-    async def provider_health() -> list[dict[str, Any]]:
-        return (await status())["providers"]
-
     @app.get("/api/providers/insight/status")
     async def insight_status() -> dict[str, Any]:
         try:
@@ -915,28 +829,6 @@ def create_app(
                 503 if exc.status.value in {"UNCONFIGURED", "DELAYED"} else 502
             )
             raise HTTPException(status_code=status_code, detail=str(exc)) from exc
-
-    @app.get("/api/providers/insight/market/indices")
-    async def insight_indices() -> dict[str, Any]:
-        """Pass-through of the Insight data service's index feed (the INSIGHT cross-check). The dashboard strip reads
-        /api/market/indices (Kite) instead (T-213)."""
-        try:
-            body = dict(await market.fetch_insight_indices())
-        except ProviderError as exc:
-            status_code = (
-                503 if exc.status.value in {"UNCONFIGURED", "DELAYED"} else 502
-            )
-            raise HTTPException(status_code=status_code, detail=str(exc)) from exc
-        # T-213: an upstream *_LIVE label without any source timestamp is not evidence of a live feed.
-        rows = body.get("indices") if isinstance(body.get("indices"), list) else []
-        stamped = any(body.get(k) for k in ("timestamp", "updatedAt", "as_of")) or any(
-            isinstance(r, dict) and r.get("timestamp") for r in rows)
-        if not stamped:
-            verdict = dict(body.get("orchestrator") or {})
-            body["orchestrator"] = {**verdict, "observed_at": None, "received_at": verdict.get("observed_at"),
-                                    "label_verified": False,
-                                    "note": f"Upstream label '{body.get('source')}' has no source timestamp: not verified live"}
-        return body
 
     @app.get("/api/market/indices")
     async def market_indices() -> dict[str, Any]:
@@ -1111,51 +1003,6 @@ def create_app(
             "count": len(bars),
         }
 
-    async def run_decision_cycle(trigger: str) -> dict[str, Any]:
-        results = await manager.refresh()
-
-        provider_agreement = providers_agree(results, config)
-        source_state = provider_source_state(results, config)   # T-409 / U2: single live source (Kite) is usable
-
-        analysis = await run_analysis(
-            http_client=market.client,
-            settings=config,
-            repo=repo,
-            candle_manager=candle_manager,
-            forecast_engine=forecast_engine,
-            risk_engine=risk_engine,
-            day_risk=day_risk,
-            level_tracker=level_tracker,
-            provider_agreement=provider_agreement,
-            provider_manager=market,
-            source_state=source_state,
-        )
-
-        decision = await asyncio.to_thread(engine.create_decision, results, analysis)   # sync SQLite: off the loop
-        # T-564: config hash + SQLite write (config_snapshots, provenance) in a thread, never on the event loop
-        await asyncio.to_thread(config_snapshot.check)   # T-289: baseline at the first cycle; CHANGED later
-        decision_events.publish(decision)
-
-        return {
-            "trigger": trigger,
-            "decision": decision,
-            "analysis_status": analysis.get("status", "UNAVAILABLE"),
-            "provider_results": [
-                {
-                    "source": result["source"],
-                    "status": result["status"],
-                    "latency_ms": result["latency_ms"],
-                    "error": result["error"],
-                    "snapshot": (
-                        _snapshot_json(result["snapshot"])
-                        if result["snapshot"] is not None
-                        else None
-                    ),
-                }
-                for result in results
-            ],
-        }
-
     @app.get("/api/orchestrator/demo")
     async def demo_snapshot() -> dict[str, Any]:
         """Deterministic SIMULATED snapshot for dashboard evaluation when markets
@@ -1255,22 +1102,6 @@ def create_app(
             },
         }
 
-    @app.get("/api/orchestrator/market/nifty")
-    async def market_nifty() -> dict[str, Any]:
-        market = await asyncio.to_thread(repo.latest_snapshot, "NIFTY")
-        if market is None:
-            return {
-                "instrument": "NIFTY",
-                "status": "MISSING",
-                "observations": [],
-            }
-        market["observations"] = [
-            observation
-            for observation in market["observations"]
-            if observation["source"] in _CANONICAL_PROVIDERS
-        ]
-        return market
-
     @app.get("/api/orchestrator/market/regime")
     async def market_regime() -> dict[str, Any]:
         stored = await asyncio.to_thread(repo.latest_regime_snapshot, "NIFTY")
@@ -1289,13 +1120,6 @@ def create_app(
             "canonical_regime": regime_vocab.evidence_regime(stored, captured),
         }
 
-    @app.get("/api/orchestrator/decision")
-    async def decision() -> dict[str, Any]:
-        current = await asyncio.to_thread(repo.latest_decision)
-        # T-442: a GET never writes. Startup saves the first decision; on an empty database this read builds the same
-        # initial decision without saving it (same shape; AIAD's connector validates it).
-        return current if current is not None else await asyncio.to_thread(engine.create_decision, persist=False)
-
     @app.get("/api/orchestrator/ai-validations")
     async def ai_validations(limit: int = 50, decision_id: str | None = None) -> dict[str, Any]:
         """AIAD's advisory analysis of signals (read-only; never affects decisions)."""
@@ -1303,24 +1127,6 @@ def create_app(
         limit = max(1, min(limit, 500))
         return {**aiad_validation.summary(repo),
                 "validations": aiad_validation.list_validations(repo, limit, decision_id)}
-
-    @app.get("/api/orchestrator/breadth")
-    async def breadth() -> dict[str, Any]:
-        stored = await asyncio.to_thread(repo.latest_breadth_snapshot)
-        if stored is None:
-            return {
-                "instrument": "NIFTY50_CONSTITUENTS",
-                "status": "UNAVAILABLE",
-                "reason": "No breadth data yet — trigger a refresh.",
-            }
-        from orchestrator import market_status   # T-282
-        captured = await asyncio.to_thread(market_status.captured_at, repo, "breadth")
-        return {
-            "instrument": "NIFTY50_CONSTITUENTS",
-            **stored,
-            **market_status.rank_contributors(stored.get("top_contributors")),
-            **market_status.data_status(captured),
-        }
 
     @app.get("/api/orchestrator/options")
     async def options(

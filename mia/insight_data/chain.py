@@ -243,6 +243,7 @@ class InsightData:
         self._last_session_rows: dict[str, dict] = {}        # symbol -> last completed session's move (that day)
         self._last_session_failed: dict[str, tuple[float, str]] = {}   # symbol -> (monotonic, reason)
         self._last_session_task: asyncio.Future | None = None
+        self._last_session_loaded = False                    # T-2343: a load finished once (readers stop waiting)
 
     async def _cached(self, key: str, build, serve_stale: float = 0.0, refresh_on_read: bool = True):
         """``build()`` cached for the TTL, one build at a time per key. With ``serve_stale`` (T-951), an expired value
@@ -388,7 +389,11 @@ class InsightData:
             task = self._last_session_task = asyncio.ensure_future(self._load_last_sessions(day, today, retry_due))
             task.add_done_callback(lambda t: t.cancelled() or t.exception())   # never an unretrieved exception
             running = True
-        if running and wait > 0:
+        # T-2343 (live 29 Oct 23:33: /api/market/indices 2.2 s for 15 min): a retry of a failed symbol, or the load after
+        # the close moved the boundary, queued behind the busy Kite history budget (after-close jobs), and every index
+        # read waited the full ``wait`` for it. Only this process's very first load is waited for now; later loads answer
+        # at once with each row's reason ("being loaded" / the failure) until they land.
+        if running and wait > 0 and not self._last_session_loaded:
             await asyncio.wait({task}, timeout=wait)
         out = {}
         for symbol in self.symbols:
@@ -480,6 +485,7 @@ class InsightData:
                 self._last_session_failed.pop(symbol, None)
             else:
                 self._last_session_failed[symbol] = (time.monotonic(), reason)
+        self._last_session_loaded = True
 
     def _source(self, stamps) -> str:
         live = market_session()["is_market_open"]
@@ -575,9 +581,20 @@ class InsightData:
         (unchanged); ``built_at`` / ``cache_age_seconds`` / ``refresh_error`` say how old the build is."""
         key = f"chain:{symbol.upper()}:{expiry or ''}"
         self._read_at[key] = time.monotonic()   # T-1954: a read chain gets the Recorder's half-minute refresh
+        # T-1955 / T-2392 / T-2397 (live 30 Oct: OI analytics FINNIFTY / MIDCPNIFTY 1.4 s in session, every probe): the
+        # Recorder's minute pass builds 8 chains through the shared quote budget, so it often ends after the half-minute
+        # and skips the refresh; a read 30-90 s after the build then waited for a full inline Kite build. A chain on the
+        # Recorder's schedule is now served at once for the schedule's whole window (RECORD_EVERY + CHAIN_SERVE_STALE,
+        # the _on_record_schedule bound); past CHAIN_SERVE_STALE the read also starts the ONE background rebuild that
+        # replaces the missed refresh. Freshness is still judged on every read from the chain's own Kite quote stamps
+        # (label_chain: KITE_STALE past LIVE_MAX_AGE_SECONDS; consumers accept only *_LIVE, so it fails closed).
+        on_schedule = self._on_record_schedule(key)
+        held = self._cache.get(key)
+        missed = held is not None and time.monotonic() - held[0] >= CHAIN_SERVE_STALE
         chain = await self._cached(key, lambda: self._build_chain(symbol.upper(), expiry),
-                                   serve_stale=self._serve_window(key, CHAIN_SERVE_STALE),
-                                   refresh_on_read=not self._on_record_schedule(key))
+                                   serve_stale=self._serve_window(
+                                       key, RECORD_EVERY + CHAIN_SERVE_STALE if on_schedule else CHAIN_SERVE_STALE),
+                                   refresh_on_read=not on_schedule or missed)
         hit = self._cache.get(key)
         age = round(time.monotonic() - hit[0], 1) if hit and hit[1] is chain else None
         failed = self._refresh_errors.get(key)

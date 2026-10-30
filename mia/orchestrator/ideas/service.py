@@ -26,7 +26,7 @@ import market_schedule
 from market_observability.incidents import IncidentLog
 from orchestrator import bar_source, risk_budget
 from orchestrator.candles import KiteHistoryError, fetch_zerodha_batch_quotes
-from orchestrator.ideas import backtest_gate, ban_gate, index_plan, liquidity, loss_filters, ports
+from orchestrator.ideas import backtest_gate, ban_gate, index_plan, liquidity, loss_filters, ports, risk_gate
 from orchestrator.ideas.barcache import BarCache, BarCacheStore
 from orchestrator.ideas.equity import daily_contexts, find_setups
 from orchestrator.ideas.evidence import compute_outcome, entry_event
@@ -42,7 +42,7 @@ from orchestrator.ideas.policy import apply_notification_budget, apply_staged_bu
 from orchestrator.ideas.scan import rank_universe
 from orchestrator.ideas.pacing import LimiterDeadline, RateLimiter, next_bar_close, seconds_to_next_pass, PassTuning
 from orchestrator.ideas.stop_watch import STOP_CROSSED, STOP_CLEAR, STOP_STALE, STOP_UNAVAILABLE, quote_max_age_s, stop_quote_state
-from orchestrator.ideas.entries import IDEA_ENTRY_EVENTS, max_entry_age_s, label_late_entries
+from orchestrator.ideas.entries import IDEA_ENTRY_EVENTS, label_late_entries, log_late_entries, max_entry_age_s
 from orchestrator.ideas.ranking import bias_level_distance, equity_shortfall
 from orchestrator.ideas.staged import (choose_staged_contract, find_breakout_at, find_watch, first_stage,  # noqa: F401
                                        index_levels, is_index_symbol, simulate_staged, special_session_skip,
@@ -862,8 +862,13 @@ class IdeasService:
             # T-1249: a new entry seen after the timeliness target is labelled LATE (shown, never suppressed)
             known = {e.get("event_id") for item in stored for e in (item.get("events") or [])}
             # T-1339: beyond monitoring.max_entry_age_minutes it is MISSED: stored, shown once as information, no entry
+            # T-2007: an entry whose live price is already past its entry by more than the one chase limit (risk.yaml
+            # entry.max_premium_chase_percent) is LATE too, with the price now against the entry in its reason
+            chase_limit = (risk_gate.load_config()[0].get("entry") or {}).get("max_premium_chase_percent")
             self.last_late = label_late_entries(fresh, known, detected, self.tuning.latency_target_s,
-                                                max_entry_age_s(params), self._live_price)
+                                                max_entry_age_s(params), self._live_price,
+                                                chase_limit if isinstance(chase_limit, (int, float)) else None)
+            log_late_entries(self.last_late, self.state.get("timeliness") or {}, _PASS_LANE.get())
             # T-225: saving also reads the backtest gate cache (file + SQLite I/O); keep it off the event loop.
             # T-365 (K-003): a live pass observes today only; past-session ideas it re-simulates are context, never
             # new live records (they belong to the replay store) and past-dated events are never routed as alerts.
@@ -1388,11 +1393,12 @@ class IdeasService:
         # a restart (the in-memory timeliness block resets; the slow pass already logs idea_slow_pass)
         _log.info("idea_fast_pass seconds=%.1f armed=%d armed_seconds=%s screen=%s screen_skipped=%s"
                   " screen_oldest_wait_s=%s checked=%s skipped=%s history_calls=%d no_liquid_strike=%s"
-                  " strike_quote_pending=%s",
+                  " strike_quote_pending=%s option_series=%s history_reads_per_cycle=%s",
                   view["last_fast_pass_seconds"], view.get("fast_armed", 0), view.get("armed_lane_seconds"),
                   view.get("fast_screen"), view.get("fast_screen_skipped"), view.get("screen_oldest_wait_s"),
                   view.get("fast_checked"), view.get("fast_skipped"), view["fast_history_calls"],
-                  view.get("no_liquid_strike"), view.get("strike_quote_pending"))
+                  view.get("no_liquid_strike"), view.get("strike_quote_pending"), view.get("fast_option_series"),
+                  view.get("history_reads_per_cycle"))
         return created
 
     async def _renew_stream_leases(self, today: date, params: dict) -> None:
@@ -1581,9 +1587,15 @@ class IdeasService:
         return await liquidity.prefetch_contract_quotes(contracts, background=True)
 
     async def _option_quotes(self, contracts: list[dict]) -> dict:
-        """The live option quotes of ``contracts``: ONE read through the option gate's own path (engine WebSocket
-        first, then one Insight option-quotes request; shared TTL cache, single flight, backoff; never Kite here)."""
-        return await liquidity.prefetch_contract_quotes(contracts)
+        """The stop watch's live option quotes of ``contracts`` (T-1990, liquidity.watch_quotes): the engine stream's
+        answer for every contract it holds (the ACTIVE ideas' contracts are leased in tier D every pass), a fresh
+        complete book or, for a thin contract, its last packet with its own exchange time; only the rest goes through
+        the gate's waiting read (REST, taped). Before, every contract went through the waiting read: a thin contract
+        without a complete book fresh within 10 s waited on Insight's REST batch, and while that batch was pending or
+        backing off the idea read UNAVAILABLE ('no live quote came back', 1-6 ACTIVE ideas a pass live on 30 Oct)
+        although the stream held its price. The verdict is unchanged: stop_quote_state still judges the quote's own
+        exchange time against the 60 s limit, so an old last packet is STALE (named), never CLEAR."""
+        return await liquidity.watch_quotes(contracts)
 
     async def _stop_watch(self, ideas_today: list[dict], now: datetime) -> frozenset[str]:
         """T-939: the underlyings (idea symbols) whose ACTIVE staged idea has a fresh live quote at or through its
@@ -1798,7 +1810,7 @@ class IdeasService:
         screen_waits = [mono - self._staged_seen.get(symbol, self._started_at) for symbol, _, _ in lane_screen]
         began = clk.monotonic()
         deadline = began + self.tuning.fast_budget_s
-        counts = {"processed": 0, "skipped": 0}
+        counts = {"processed": 0, "skipped": 0, "option_series": 0}
         chunk = max(2, self.tuning.concurrency * 3)
 
         async def run_lane(lane: list, urgent: bool, lane_deadline: float, save_each_chunk: bool,
@@ -1859,8 +1871,9 @@ class IdeasService:
                         continue
                     picked.append((symbol, root, prev, bars, picks, profile))
                 plans = picked
-                await self._prefetch([(p.instrument_token, "1m", session_start) for _, _, _, _, ps, _ in plans
-                                      for p in ps] + ([(market_token, "1m", session_start)]
+                option_series = [(p.instrument_token, "1m", session_start) for _, _, _, _, ps, _ in plans for p in ps]
+                counts["option_series"] += len(option_series)   # T-2402: the pass's option-bar demand
+                await self._prefetch(option_series + ([(market_token, "1m", session_start)]
                                                       if market_token is not None and plans else []),
                                      at, urgent, lane_deadline)
                 market = self.cache.bars(market_token, "1m", session_start) if market_token is not None else None
@@ -1906,6 +1919,10 @@ class IdeasService:
             armed_lane_seconds=round(armed_seconds, 1), fast_screen=len(lane_screen),
             fast_screen_skipped=counts["skipped"] - armed_skipped,
             screen_oldest_wait_s=round(max(screen_waits), 1) if screen_waits else None,
+            # T-2402: why a pass overruns, as arithmetic: the option series this pass asked for (each a Kite history
+            # read while option_bars_source is kite_history / measure) against the history reads one 60 s cycle allows
+            fast_option_series=counts["option_series"],
+            history_reads_per_cycle=round(60.0 / self.limiter.interval) if getattr(self, "limiter", None) else None,
             no_liquid_strike=sum(1 for v in refused.values()
                                  if v.get("session") == today.isoformat() and v.get("reason") == NO_LIQUID_STRIKE),
             strike_quote_pending=sum(1 for v in refused.values()

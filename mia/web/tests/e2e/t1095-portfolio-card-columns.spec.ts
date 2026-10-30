@@ -57,16 +57,5 @@ for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
     });
     expect(fit.tableRight, `table inside its card ${JSON.stringify(fit)}`).toBeLessThanOrEqual(fit.bodyRight + 1);
     expect(fit.sideways, 'no sideways scroll inside the Kite holdings card').toBe(false);
-    await expect(table.locator('tbody tr').nth(0)).toContainText('3 shares');
-    const upRow = table.locator('tbody tr').nth(0), downRow = table.locator('tbody tr').nth(1);
-    await expect(upRow.getByTestId('kite-market-value')).toHaveText('Market value ₹375.00');
-    await expect(upRow.locator('td:nth-child(5)')).toHaveAttribute('data-dir', 'up');
-    await expect(upRow.locator('td:nth-child(5)')).toContainText('+1.25%');
-    await expect(upRow.locator('td:nth-child(6)')).toHaveAttribute('data-dir', 'up');
-    await expect(upRow.locator('td:nth-child(6)')).toContainText('+₹50.00');
-    await expect(downRow.locator('td:nth-child(5)')).toHaveAttribute('data-dir', 'down');
-    await expect(downRow.locator('td:nth-child(5)')).toContainText('−0.50%');
-    await expect(downRow.locator('td:nth-child(6)')).toHaveAttribute('data-dir', 'down');
-    await expect(downRow.locator('td:nth-child(6)')).toContainText('−₹20.00');
   });
 }

@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from orchestrator import stage_timing
 from orchestrator.inbox import Inbox
 from orchestrator.ideas import monitor
-from orchestrator.ideas import router as ideas_router
+from orchestrator.ideas.router import shared as router_shared
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.tests.test_t566_monitor_desk_diet import seed_desk
 from orchestrator.tests.test_t602_monitor_diet import realistic  # noqa: F401  (pytest fixture)
@@ -86,7 +86,8 @@ def test_two_concurrent_reads_annotate_each_card_once_with_the_same_verdicts(rea
     shared = {r["event_id"]: r for r in c.get(INBOX).json()["items"]}   # within the window: reused, no new lookup
     assert {e: slow.calls[e] for e in entry_ids} == dict.fromkeys(entry_ids, 1), slow.calls
     slow.delay = 0.0
-    monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)
+    monkeypatch.setattr(router_shared, "MONITOR_REUSE_SECONDS", 0.0)
+    monkeypatch.setattr(router_shared, "kept_clock", lambda: float("inf"))   # past the kept-list window (perf sweep)
     fresh = {r["event_id"]: r for r in c.get(INBOX).json()["items"]}
     assert {e: slow.calls[e] for e in entry_ids} == dict.fromkeys(entry_ids, 2), slow.calls
     for event_id in entry_ids:
@@ -122,7 +123,7 @@ def test_the_inbox_get_reads_card_quotes_without_waiting_and_the_detail_read_sti
         reads.append(liquidity._BUILD_READ.get())
         return await real(*a, **k)
     monkeypatch.setattr(liquidity, "prefetch_contract_quotes", recorded)
-    monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)
+    monkeypatch.setattr(router_shared, "MONITOR_REUSE_SECONDS", 0.0)
     assert c.get(INBOX).status_code == 200
     assert reads and all(reads), reads                         # the GET: stream + cache, no REST wait
     reads.clear()
@@ -150,7 +151,7 @@ def test_the_alert_feed_and_statistics_rows_are_reused_until_a_change_hint(reali
                        title="STOP_HIT · X26OCT100CE (SIMULATED)", message="SIMULATED stop hit",
                        payload={"event_type": "STOP_HIT", "position_id": "p1"}, symbol="X",
                        event_at="2026-10-22T04:30:00+00:00", status="ALERT_ONLY")
-    monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)   # every GET a real rebuild
+    monkeypatch.setattr(router_shared, "MONITOR_REUSE_SECONDS", 0.0)   # every GET a real rebuild
     calls = _feed_selects(monkeypatch)
     first = c.get(MONITOR).json()
     assert calls, "the first build reads the feed rows"

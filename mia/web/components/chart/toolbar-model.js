@@ -4,7 +4,7 @@
 // set; the old More menu (and its duplicate quick switches) is gone. The switches are display choices kept per viewer
 // (lib/ui-core/viewer-prefs.js, storage passed in); they never reach a service, an idea or a trade. Pure: no DOM.
 import {LEVEL_GROUPS, LEVEL_GROUPS_DEFAULT} from '@/lib/chart-history';
-import {readToggles, writeToggles} from '@/lib/ui-core/viewer-prefs.js';
+import {TOGGLE_KEY} from '@/lib/ui-core/viewer-prefs.js';
 import {CHART_INDICATORS, CHART_INDICATORS_DEFAULT} from './catalogue';
 import {SHOW_DEFAULT, SHOW_GROUPS} from './display';
 import {OI_DEFAULT, OI_TOGGLES, oiReason} from './oi-levels';
@@ -46,6 +46,44 @@ export function chartToggleDefaults() {
 }
 
 const MAP = {ind: 'indOn', group: 'groupsOn', show: 'show', oi: 'oiOn'};
+const CHART_DEFAULTS_MARKER = '__chart_defaults_v2';
+
+function readToggleStore(storage) {
+  try {
+    const raw = storage?.getItem(TOGGLE_KEY);
+    const map = raw ? JSON.parse(raw) : null;
+    return map && typeof map === 'object' && !Array.isArray(map) ? map : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveToggleStore(storage, map) {
+  try {
+    if (!storage) return false;
+    storage.setItem(TOGGLE_KEY, JSON.stringify(map));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function savedChartOverrides(storage, defaults) {
+  const store = readToggleStore(storage);
+  const saved = store.chart;
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
+  if (store[CHART_DEFAULTS_MARKER] === 2) return saved;
+
+  // T-1637 changed these three defaults. Preserve genuine choices from a full-state v1 blob,
+  // while removing values that only recorded the old defaults. Other scopes stay untouched.
+  const oldDefaults = {...defaults, 'ind:ema9': true, 'ind:ema50': true, 'ind:volume': true};
+  const overrides = Object.fromEntries(Object.entries(saved).filter(([key, value]) =>
+    Object.hasOwn(defaults, key) && typeof value === 'boolean' && value !== oldDefaults[key] && value !== defaults[key]));
+  store.chart = overrides;
+  store[CHART_DEFAULTS_MARKER] = 2;
+  saveToggleStore(storage, store);
+  return overrides;
+}
 
 /** The flat {"kind:id": on} map of every toolbar switch in `state`. */
 function flatten(state) {
@@ -55,13 +93,22 @@ function flatten(state) {
 /** The viewer's saved switches (defaults for anything never saved, blocked storage or a retired switch). */
 export function readChartToggles(storage) {
   const base = chartToggleDefaults();
-  const saved = readToggles(storage, TOGGLE_SCOPE, flatten(base));
-  for (const b of ALL) base[MAP[b.kind]][b.id] = saved[toggleKey(b)];
+  const defaults = flatten(base);
+  const saved = savedChartOverrides(storage, defaults);
+  for (const b of ALL) {
+    const value = saved[toggleKey(b)];
+    if (typeof value === 'boolean') base[MAP[b.kind]][b.id] = value;
+  }
   return base;
 }
 
 export function writeChartToggles(storage, state) {
-  return writeToggles(storage, TOGGLE_SCOPE, flatten(state));
+  const store = readToggleStore(storage);
+  const defaults = flatten(chartToggleDefaults());
+  const values = flatten(state);
+  store[TOGGLE_SCOPE] = Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== defaults[key]));
+  store[CHART_DEFAULTS_MARKER] = 2;
+  return saveToggleStore(storage, store);
 }
 
 /** `state` with one switch flipped (a new object; the other maps are kept as they are). */

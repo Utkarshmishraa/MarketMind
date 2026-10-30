@@ -7,10 +7,12 @@ memory, the instrument catalogue, and the list caches themselves were empty. T-1
 between identical concurrent reads, but that first build still ran while a browser waited.
 
 Now the service, once its loops are spawned, sends itself ONE GET of each read a Desk / Dashboard page load makes
-(WARM_READS: the Desk's own source list, mia/web/lib/desk-logic/desk-model.js SOURCES; a test keeps the two agreed),
+(DESK_READS: the Desk's own source list, mia/web/lib/desk-logic/desk-model.js SOURCES; a test keeps the two agreed)
+and of the slow first read of another page (PAGE_READS, T-2361: the Backtesting page's families),
 in process through its own ASGI app (no network, no port, the same handlers, caches and ReadFlights as a browser read).
 A browser read that arrives meanwhile joins the build in flight (ReadFlights); one that arrives after it is served
-from what the warm build left: the ideas list cache (T-1680) and the inbox warm body (ideas/router.py, T-2198).
+from what the warm build left: the kept Ideas and Inbox list bodies (read_flights.KeptAnswers in ideas/router.py; the
+request log names a warm read by its x-request-id startup-warm-<name>).
 
 /health/ready reports `warm` false until every warm read has answered, or until the bound (Settings
 startup_warm_seconds, ORCHESTRATOR_STARTUP_WARM_SECONDS, default 20 s) has passed since the warm started: a slow or
@@ -27,7 +29,7 @@ from typing import Awaitable, Callable
 
 # (name, path): the Desk / Dashboard page load's reads, exactly as the Desk asks for them (same query, so the same
 # cache key). alerts/history is left out: its loader adds today's IST date, which the page computes.
-WARM_READS: tuple[tuple[str, str], ...] = (
+DESK_READS: tuple[tuple[str, str], ...] = (
     ("monitor", "/api/orchestrator/monitor?mode=live&view=desk"),
     ("ideas", "/api/orchestrator/ideas?mode=live&limit=400&notified_only=true&session=latest&carry=true"),
     ("history", "/api/orchestrator/inbox?mode=live&limit=200&view=history"),
@@ -38,10 +40,14 @@ WARM_READS: tuple[tuple[str, str], ...] = (
     ("outcomes", "/api/orchestrator/session-outcomes"),
     ("picks", "/api/orchestrator/picks"),
 )
-# Sent on every warm read: the handlers that keep a warm body (the inbox) know the read is the start-up build, and the
-# request log names it (x-request-id startup-warm-<name>).
-WARM_HEADER = "x-startup-warm"
-
+# T-2361 (perf probe 30 Oct 06:01: /backtesting settled 4.1 s; backtest/families 3.5-8.3 s on the first read after a
+# start, 23 ms kept): other pages' slow first reads, exactly as their client asks (mia/web/lib/api-client.js). The
+# night rest stops the stack after the after-close chain, so every morning start, deploy and restart begins cold: the
+# warm here is the one place that covers all of them.
+PAGE_READS: tuple[tuple[str, str], ...] = (
+    ("families", "/api/orchestrator/backtest/families"),
+)
+WARM_READS: tuple[tuple[str, str], ...] = DESK_READS + PAGE_READS
 Getter = Callable[[str, str], Awaitable[int]]
 
 
@@ -59,7 +65,7 @@ def asgi_getter(app) -> Getter:
         transport = httpx.ASGITransport(app=app)
         # T-2234: through the one client factory (guard T-1381), even for the in-process transport
         async with loopback_url.service_client(None, transport=transport, base_url="http://127.0.0.1") as client:
-            response = await client.get(path, headers={WARM_HEADER: "1", "x-request-id": f"startup-warm-{name}"},
+            response = await client.get(path, headers={"x-request-id": f"startup-warm-{name}"},
                                         timeout=None)
             return response.status_code
     return get

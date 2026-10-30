@@ -13,14 +13,18 @@ import os
 import sqlite3
 import threading
 from collections import OrderedDict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import market_schedule
 from insight_data.chain import RECORD_EVERY, InsightData, market_session
 from insight_data.domain.chain_view import kite_time
 from insight_data.kite import KiteError
 from insight_data.options import IST
 from market_observability.incidents import IncidentLog
+from market_observability.sqlite_pool import pooled_connection
 
 log = logging.getLogger(__name__)
 SYMBOLS = tuple(s.strip().upper() for s in os.getenv("INSIGHT_SNAPSHOT_SYMBOLS", "NIFTY,BANKNIFTY,FINNIFTY,MIDCPNIFTY").split(",") if s.strip())
@@ -45,6 +49,13 @@ CREATE TABLE IF NOT EXISTS index_snapshots (
     captured_at TEXT NOT NULL, symbol TEXT NOT NULL, last REAL, change REAL, percent_change REAL,
     source TEXT NOT NULL, PRIMARY KEY (symbol, captured_at)
 );
+-- T-2424: a session minute the Recorder did not capture (market-data restarted, a pass skipped, every chain failed) is
+-- stored as a labelled gap, never a silent hole and never a filled bar. A minute later recorded from a real source
+-- is no longer a gap (gaps() leaves out every minute that has a snapshot).
+CREATE TABLE IF NOT EXISTS snapshot_gaps (
+    captured_at TEXT PRIMARY KEY,         -- IST, the minute that was not captured
+    reason TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS chain_snapshots_day ON chain_snapshots(symbol, captured_at);
 -- T-2130: the day counts of every symbol (day_counts, summary, prune) range over captured_at without a symbol
 CREATE INDEX IF NOT EXISTS index_snapshots_captured ON index_snapshots(captured_at);
@@ -59,15 +70,9 @@ DAY_INDEX = ("CREATE INDEX IF NOT EXISTS chain_snapshots_symbol_day "
 CAPTURED_INDEX = "CREATE INDEX IF NOT EXISTS chain_snapshots_captured ON chain_snapshots(captured_at)"
 
 
-def day_range(day: str) -> tuple[str, str]:
-    """T-2130: half-open text bounds [lo, hi) of every captured_at that starts with ``day`` (an IST date): exactly the
-    rows ``captured_at LIKE 'day%'`` matched, but on the indexed column (SQLite never uses an index for that LIKE: the
-    column is not NOCASE). hi is ``day`` with its last character raised by one ('2026-10-29' -> '2026-10-2:'), the
-    first text after every string with that prefix."""
-    day = str(day)
-    if not day:
-        raise ValueError("day is required")
-    return day, day[:-1] + chr(ord(day[-1]) + 1)
+# T-2130 / T-2377: day_range lives in market_contracts.session_date (shared with the replay tools, which may not
+# import insight_data); re-bound here for this module's readers.
+from market_contracts.session_date import day_range  # noqa: E402
 
 
 def _days_clause(column: str, days: list[str]) -> tuple[str, list[str]]:
@@ -99,6 +104,14 @@ def keep_days() -> int:
 DAY_READ_MAX_ROWS = 200_000
 
 
+def _file_ident(path: Path) -> tuple[int, int] | None:
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino)
+
+
 class SnapshotStore:
     def __init__(self, path: Path):
         self.path = path
@@ -106,34 +119,53 @@ class SnapshotStore:
         self._day_rows = 0
         self._day_lock = threading.Lock()   # compute runs in worker threads
         self.day_read_counts = {"hits": 0, "reads": 0}
+        self._schema_lock = threading.Lock()
+        self._schema_ident: tuple[int, int] | None = None   # (st_dev, st_ino) of the file the schema was made on
+        self.schema_runs = 0
 
-    def connect(self) -> sqlite3.Connection:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(self.path, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")          # project SQLite rule: WAL + busy_timeout
-        conn.execute("PRAGMA busy_timeout=30000")
-        # Existing installations use UNIQUE(symbol, captured_at). Turn FK checks
-        # off only for the short table rebuild below; re-enable them before the
-        # connection is returned to any caller.
-        conn.execute("PRAGMA foreign_keys=OFF")
-        conn.executescript(SCHEMA)
-        self._migrate_expiry_key(conn)
-        conn.execute(DAY_INDEX)
-        conn.execute(CAPTURED_INDEX)
-        conn.execute("PRAGMA foreign_keys=ON")
-        # Additive upgrade; serialize concurrent first connections and preserve
-        # legacy rows as unknown rather than reconstructing quote identities.
-        columns = {row[1] for row in conn.execute("PRAGMA table_info(chain_rows)")}
-        additions = (("tradingsymbol", "TEXT"), ("instrument_token", "INTEGER"),
-                     ("quote_time", "TEXT"), ("iv_source", "TEXT"))
-        if any(name not in columns for name, _ in additions):
-            conn.execute("BEGIN IMMEDIATE")
-            columns = {row[1] for row in conn.execute("PRAGMA table_info(chain_rows)")}
-            for name, kind in additions:
-                if name not in columns:
-                    conn.execute(f"ALTER TABLE chain_rows ADD COLUMN {name} {kind}")
-            conn.commit()
-        return conn
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        """This thread's pooled connection to the store (market_observability.sqlite_pool: WAL, synchronous=NORMAL,
+        busy_timeout 30 s, foreign keys ON for the ON DELETE CASCADE of chain_rows); commit on success, roll back on an
+        error. Rows are plain tuples. T-2441 (30 Oct 12:00 IST: the hourly safety copy read a torn snapshots.db): every
+        operation used to open its own sqlite3 connection, re-run the schema work and leave the connection to the
+        garbage collector, so the -wal/-shm files came and went with each one (SQLite deletes them when the LAST
+        connection closes, https://sqlite.org/wal.html) and a reader on the read-only mount found none. The pooled
+        connections live as long as their threads, so the WAL stays while market-data runs; the schema work runs once
+        per database file (_ensure_schema)."""
+        self._ensure_schema()
+        with pooled_connection(self.path, busy_ms=30000, foreign_keys=True) as conn:
+            conn.row_factory = None     # the pool hands out sqlite3.Row; this store's readers unpack plain tuples
+            yield conn
+
+    def _ensure_schema(self) -> None:
+        """Create / migrate the schema once per database file: again only when the file is new or was replaced (a
+        different inode), never on every operation."""
+        with self._schema_lock:
+            ident = _file_ident(self.path)
+            if ident is not None and ident == self._schema_ident:
+                return
+            # Existing installations use UNIQUE(symbol, captured_at). FK checks stay off for the short table rebuild
+            # (_migrate_expiry_key); every later checkout of the pooled connection turns them back on.
+            with pooled_connection(self.path, busy_ms=30000, foreign_keys=False) as conn:
+                conn.executescript(SCHEMA)
+                self._migrate_expiry_key(conn)
+                conn.execute(DAY_INDEX)
+                conn.execute(CAPTURED_INDEX)
+                # Additive upgrade; serialize concurrent first connections and preserve legacy rows as unknown rather
+                # than reconstructing quote identities.
+                columns = {row[1] for row in conn.execute("PRAGMA table_info(chain_rows)")}
+                additions = (("tradingsymbol", "TEXT"), ("instrument_token", "INTEGER"),
+                             ("quote_time", "TEXT"), ("iv_source", "TEXT"))
+                if any(name not in columns for name, _ in additions):
+                    conn.execute("BEGIN IMMEDIATE")
+                    columns = {row[1] for row in conn.execute("PRAGMA table_info(chain_rows)")}
+                    for name, kind in additions:
+                        if name not in columns:
+                            conn.execute(f"ALTER TABLE chain_rows ADD COLUMN {name} {kind}")
+                    conn.commit()
+            self._schema_ident = _file_ident(self.path)
+            self.schema_runs += 1
 
     @staticmethod
     def _migrate_expiry_key(conn: sqlite3.Connection) -> None:
@@ -221,6 +253,37 @@ class SnapshotStore:
                 "INSERT OR IGNORE INTO index_snapshots VALUES (?,?,?,?,?,?)",
                 [(minute.isoformat(), i["symbol"], i.get("last"), i.get("change"), i.get("percent_change"),
                   indices.get("source", "KITE")) for i in indices.get("indices", [])])
+
+    def record_gaps(self, minutes: list[datetime], reason: str) -> int:
+        """T-2424: store these session minutes as labelled gaps (a minute already a gap keeps its first reason)."""
+        if not minutes:
+            return 0
+        with self.connect() as conn:
+            cur = conn.executemany("INSERT OR IGNORE INTO snapshot_gaps (captured_at, reason) VALUES (?,?)",
+                                   [(m.isoformat(), reason) for m in minutes])
+        return cur.rowcount
+
+    def gaps(self, day: str) -> list[dict]:
+        """T-2424: the day's labelled gaps, oldest first: [{"time": "HH:MM", "timestamp", "reason"}]. A minute that has
+        a recorded snapshot (a later backfill from a real source) is not a gap any more and is left out."""
+        lo, hi = day_range(day)
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT g.captured_at, g.reason FROM snapshot_gaps g WHERE g.captured_at >= ? AND g.captured_at < ? "
+                "AND NOT EXISTS (SELECT 1 FROM chain_snapshots s WHERE s.captured_at = g.captured_at) "
+                "AND NOT EXISTS (SELECT 1 FROM index_snapshots i WHERE i.captured_at = g.captured_at) "
+                "ORDER BY g.captured_at", (lo, hi)).fetchall()
+        return [{"time": at[11:16], "timestamp": at, "reason": reason} for at, reason in rows]
+
+    def last_recorded(self, day: str) -> datetime | None:
+        """T-2424: the newest minute of the day with a snapshot (chain or index), None when nothing is recorded."""
+        lo, hi = day_range(day)
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT MAX(at) FROM (SELECT MAX(captured_at) AS at FROM chain_snapshots WHERE captured_at >= ? AND captured_at < ? "
+                "UNION ALL SELECT MAX(captured_at) FROM index_snapshots WHERE captured_at >= ? AND captured_at < ?)",
+                (lo, hi, lo, hi)).fetchone()
+        return datetime.fromisoformat(row[0]) if row and row[0] else None
 
     def previous_chain_oi(self, symbol: str, before_day: str, expiry: str | None = None) -> dict | None:
         """Last recorded chain ΔOI per strike from the latest session before ``before_day``."""
@@ -463,15 +526,41 @@ class SnapshotStore:
         return value
 
     def summary(self, day: str) -> dict:
+        """The day's chain snapshots per symbol (``minutes``: distinct minutes captured; the two nearest expiries make
+        ``snapshots`` about twice that) and the minutes with an index snapshot (T-2443 daily reliability numbers)."""
+        bounds = day_range(day)
         with self.connect() as conn:
-            rows = conn.execute("SELECT symbol, COUNT(*), MIN(captured_at), MAX(captured_at) FROM chain_snapshots "
-                                "WHERE captured_at >= ? AND captured_at < ? GROUP BY symbol", day_range(day)).fetchall()
-        return {"date": day, "keep_days": keep_days(), "path": str(self.path),
-                "symbols": {s: {"snapshots": n, "first": a, "last": b} for s, n, a, b in rows}}
+            rows = conn.execute("SELECT symbol, COUNT(*), COUNT(DISTINCT captured_at), MIN(captured_at), MAX(captured_at) "
+                                "FROM chain_snapshots WHERE captured_at >= ? AND captured_at < ? GROUP BY symbol",
+                                bounds).fetchall()
+            index_minutes = conn.execute("SELECT COUNT(DISTINCT captured_at) FROM index_snapshots WHERE captured_at >= ? "
+                                         "AND captured_at < ?", bounds).fetchone()[0]
+        return {"date": day, "keep_days": keep_days(), "path": str(self.path), "index_minutes": index_minutes,
+                "symbols": {s: {"snapshots": n, "minutes": m, "first": a, "last": b} for s, n, m, a, b in rows}}
 
 
 MISSED_KEEP = 400      # T-446: at most one session of missed minutes kept for the status route
 MISSED_GAP_MAX = 30    # a longer gap (service down) records its first 30 minutes, then the restart says the rest
+GAP_RESTART = "market-data restarted"            # T-2424: the Recorder started in session after its last recorded minute
+GAP_SKIPPED = "no recorder pass in this minute"
+GAP_CHAINS_FAILED = "every option chain failed"
+
+
+def gap_note(gaps: list[dict]) -> str | None:
+    """T-2424: the one label a chart shows for its gaps: consecutive minutes folded into runs, each with its reason
+    ("Not recorded: 10:12-10:15 (market-data restarted)"); None when the day has no gap."""
+    runs: list[list[dict]] = []
+    for gap in gaps:
+        if runs and gap["reason"] == runs[-1][-1]["reason"] and (
+                datetime.fromisoformat(gap["timestamp"]) - datetime.fromisoformat(runs[-1][-1]["timestamp"])
+                == timedelta(minutes=1)):
+            runs[-1].append(gap)
+        else:
+            runs.append([gap])
+    if not runs:
+        return None
+    parts = [f"{r[0]['time']}" + (f"-{r[-1]['time']}" if len(r) > 1 else "") + f" ({r[0]['reason']})" for r in runs]
+    return "Not recorded (no data stored for these minutes, nothing filled in): " + "; ".join(parts)
 
 
 class Recorder:
@@ -503,20 +592,42 @@ class Recorder:
             except Exception:  # noqa: BLE001 — telemetry must never stop the recorder
                 log.exception("snapshot_minute_missed could not be recorded")
 
-    async def record_once(self, now: datetime | None = None) -> int:
-        now = (now or datetime.now(IST)).astimezone(IST)
-        if not market_session(now)["is_market_open"]:
-            return 0
-        minute = now.replace(second=0, microsecond=0)
+    async def _note_missing_minutes(self, minute: datetime) -> None:
+        """The session minutes between the last recorded one and this one that no pass captured are stored as labelled
+        gaps (T-2424). A pass in this process continues from its own last minute (a skipped pass, also an operational
+        event: T-446); the first pass after a start continues from the newest stored minute of the day, or from the
+        session open when nothing is stored (the service was down: a restart, a crash, a hotfix), so a restart never
+        leaves a silent hole. The start-up gap is not a per-minute event: the stored gap and the restart say it."""
+        previous, reason = None, GAP_SKIPPED
         if self.last_minute:
             try:
                 previous = datetime.fromisoformat(self.last_minute)
             except ValueError:
                 previous = None
-            if previous is not None and previous.date() == minute.date():
-                gap = int((minute - previous).total_seconds() // 60)
-                for step in range(1, min(gap, MISSED_GAP_MAX + 1)):
-                    self._missed(previous + timedelta(minutes=step), "no recorder pass in this minute")
+        else:
+            reason = GAP_RESTART
+            previous = await asyncio.to_thread(self.store.last_recorded, minute.date().isoformat())
+            if previous is None:
+                opened = market_schedule.session_open_at(minute.date())
+                previous = opened - timedelta(minutes=1) if opened else None   # the open minute was not captured either
+        if previous is None or previous.date() != minute.date():
+            return
+        previous = previous.astimezone(IST)
+        count = int((minute - previous).total_seconds() // 60) - 1
+        if count <= 0:
+            return
+        missing = [previous + timedelta(minutes=step) for step in range(1, count + 1)]
+        await asyncio.to_thread(self.store.record_gaps, missing, reason)
+        if reason == GAP_SKIPPED:
+            for stamp in missing[:MISSED_GAP_MAX]:
+                self._missed(stamp, reason)
+
+    async def record_once(self, now: datetime | None = None) -> int:
+        now = (now or datetime.now(IST)).astimezone(IST)
+        if not market_session(now)["is_market_open"]:
+            return 0
+        minute = now.replace(second=0, microsecond=0)
+        await self._note_missing_minutes(minute)
         saved, failed = 0, 0
         for symbol in SYMBOLS:
             try:
@@ -537,7 +648,8 @@ class Recorder:
                 self._incident.failed(symbol, type(exc).__name__, detail=f'"{detail}"', next_try_s=60)
                 failed += 1
         if SYMBOLS and failed == len(SYMBOLS):
-            self._missed(minute, "every option chain failed")
+            self._missed(minute, GAP_CHAINS_FAILED)
+            await asyncio.to_thread(self.store.record_gaps, [minute], GAP_CHAINS_FAILED)
         try:
             await asyncio.to_thread(self.store.save_indices, minute, await self.data.indices())
         except (KiteError, KeyError, sqlite3.Error) as exc:

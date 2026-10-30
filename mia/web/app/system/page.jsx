@@ -1,12 +1,11 @@
 import SystemHealth from '@/components/system/SystemHealth';
+import SystemStatus from '@/components/system/SystemStatus';
 import {routeMetadata} from '@/components/shell/nav';
 import SystemView, {SystemAi} from '@/components/system/SystemViews';   // T-1655: each tab's code on demand
 import {viewOf} from '@/components/system/system-tabs';
 import {loadMachine} from '@/components/session/server-config';
 import {loadKiteRedirect} from '@/components/settings/server-config';
 import {loadConfigContext} from '@/lib/config-context';
-
-export const dynamic = 'force-dynamic';
 
 // T-1011 / T-1399: the first title names the tab (System · AI, System · Jobs), like the hydrated one
 export async function generateMetadata({searchParams}) {
@@ -22,6 +21,8 @@ export default async function SystemPage({searchParams}) {
   const [context, machine, kiteRedirect] = await Promise.all([loadConfigContext(), loadMachine(), loadKiteRedirect()]);
   const config = {...context, machine};
   const kiteConfig = {...context, machine, kiteRedirect};
+  // T-2445: System › Health is the plain-word health screen; the per-service cards are System › Services
+  if (view === 'services') return <SystemHealth config={config} kiteConfig={kiteConfig} />;
   if (view !== 'overview') return <SystemView view={view} config={config} kiteConfig={kiteConfig} />;   // T-1071
-  return <SystemHealth config={config} kiteConfig={kiteConfig} />;   // T-1403 P5: System › Health on the template
+  return <SystemStatus config={config} kiteConfig={kiteConfig} />;
 }

@@ -205,13 +205,13 @@ settings:
     path: entry.last_new_entry_time_ist
   default: INDEX.close
   label: Last entry time
-  meaning: 'The last time a new option entry is allowed (IST): when the index spot freezes for the closing auction (session-schedule anchor INDEX.close, resolved per day). At or after it the Orchestrator blocks new entries and the idea gate blocks approval unless you write a reason; a value that cannot be resolved blocks too (fails closed).'
+  meaning: 'The last time a new option entry is allowed (IST): when the index spot freezes for the closing auction (session-schedule anchor INDEX.close, resolved per day). At or after it the idea gate blocks approval unless you write a reason; a value that cannot be resolved blocks too (fails closed).'
   unit: IST HH:MM
   range: 09:30-15:30
   risk_class: SAFETY_LIMIT
   status: UNVALIDATED
   enforcement: ENFORCED
-  enforcement_evidence: 'T-905: orchestrator/risk.py RiskEngine.evaluate adds PAST_ENTRY_CUTOFF at or after the resolved time and ENTRY_CUTOFF_UNAVAILABLE when it cannot be resolved (both hard blocks, not _SOFT_CODES); orchestrator/ideas/risk_gate.py _last_entry_time FAILs / is UNAVAILABLE for options, and last_entry_time is not in idea_gate.non_blocking_checks, so approval needs a written reason (it is not in non_overridable_checks). Was ADVISORY under T-874.'
+  enforcement_evidence: 'T-905: orchestrator/ideas/risk_gate.py _last_entry_time FAILs / is UNAVAILABLE for options, and last_entry_time is not in idea_gate.non_blocking_checks, so approval needs a written reason (it is not in non_overridable_checks). Was ADVISORY under T-874. T-2144: the retired NIFTY RiskEngine no longer checks it (it only fed the context card).'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   glance: last_entry
@@ -309,7 +309,7 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'PROVISIONAL (T-496, 17 Oct 2026): value kept after the one-session liquidity study (docs/reviews/2026-10/t496-liquidity-calibration.md); re-scored after 10 more taped sessions. OWNER DECISION 22 Oct 2026 (docs/DECISIONS.md): a contract that fails this limit (THIN) is approvable with a written override reason like any other gate BLOCK and is an entry alert again (no longer watch-only); the card keeps its hard-to-exit warning. The value itself is unchanged. OWNER DECISION 24 Oct 2026: 500 -> 250 lots as a trial after the 24 Oct study (local-data/perf/liquidity-calibration-2026-10-24.md: 209 owner orders, 5 taped sessions, 59 sessions of option bars; at 250-500 lots round-trip cost ~1.6 % of premium vs ~1.2 % above 1,000, bad exits 8 -> 10 %); spread 2 % and day volume 100 unchanged; re-score after 5 near-month sessions from 28 Oct and return to 500 if near-month contracts at 250-500 lots exit badly more than 25 % of the time.'
-  enforcement_evidence: 'orchestrator/ideas/risk_gate.py FAILs this check (overridable: not in idea_gate.non_overridable_checks); orchestrator/ideas/router.py approval_decision lists Liquidity THIN under override (written reason), never under REFUSED; only NO_QUOTE (no usable live quote) stays never-approvable.'
+  enforcement_evidence: 'orchestrator/ideas/risk_gate.py FAILs this check (overridable: not in idea_gate.non_overridable_checks); orchestrator/ideas/router/card_annotation.py approval_decision lists Liquidity THIN under override (written reason), never under REFUSED; only NO_QUOTE (no usable live quote) stays never-approvable.'
 - id: rules.min_option_volume
   group: rules
   source:
@@ -327,7 +327,7 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'PROVISIONAL (T-496, 17 Oct 2026): value kept after the one-session liquidity study (docs/reviews/2026-10/t496-liquidity-calibration.md); re-scored after 10 more taped sessions. OWNER DECISION 22 Oct 2026 (docs/DECISIONS.md): a contract that fails this limit (THIN) is approvable with a written override reason like any other gate BLOCK and is an entry alert again (no longer watch-only); the card keeps its hard-to-exit warning. The value itself is unchanged.'
-  enforcement_evidence: 'orchestrator/ideas/risk_gate.py FAILs this check (overridable: not in idea_gate.non_overridable_checks); orchestrator/ideas/router.py approval_decision lists Liquidity THIN under override (written reason), never under REFUSED; only NO_QUOTE (no usable live quote) stays never-approvable.'
+  enforcement_evidence: 'orchestrator/ideas/risk_gate.py FAILs this check (overridable: not in idea_gate.non_overridable_checks); orchestrator/ideas/router/card_annotation.py approval_decision lists Liquidity THIN under override (written reason), never under REFUSED; only NO_QUOTE (no usable live quote) stays never-approvable.'
 - id: rules.min_option_oi
   group: rules
   source:
@@ -345,7 +345,7 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'PROVISIONAL (T-496, 17 Oct 2026): value kept after the one-session liquidity study (docs/reviews/2026-10/t496-liquidity-calibration.md); re-scored after 10 more taped sessions. OWNER DECISION 22 Oct 2026 (docs/DECISIONS.md): a contract that fails this limit (THIN) is approvable with a written override reason like any other gate BLOCK and is an entry alert again (no longer watch-only); the card keeps its hard-to-exit warning. The value itself is unchanged.'
-  enforcement_evidence: 'orchestrator/ideas/risk_gate.py FAILs this check (overridable: not in idea_gate.non_overridable_checks); orchestrator/ideas/router.py approval_decision lists Liquidity THIN under override (written reason), never under REFUSED; only NO_QUOTE (no usable live quote) stays never-approvable.'
+  enforcement_evidence: 'orchestrator/ideas/risk_gate.py FAILs this check (overridable: not in idea_gate.non_overridable_checks); orchestrator/ideas/router/card_annotation.py approval_decision lists Liquidity THIN under override (written reason), never under REFUSED; only NO_QUOTE (no usable live quote) stays never-approvable.'
 - id: rules.min_days_to_expiry_option
   group: rules
   source:
@@ -431,7 +431,7 @@ settings:
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  enforcement_evidence: 'Approving a HELD_BACKTEST item without a reason of at least idea_gate.min_override_chars characters is refused with 409 (orchestrator/ideas/router.py approve; test_t1357_negative_expectancy_hold.py).'
+  enforcement_evidence: 'Approving a HELD_BACKTEST item without a reason of at least idea_gate.min_override_chars characters is refused with 409 (orchestrator/ideas/router/inbox_decisions.py approve; test_t1357_negative_expectancy_hold.py).'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Owner decision 22 Oct 2026 (T-1357): the families held for a negative backtest expectancy are approvable with a written reason, consistent with the thin-contract decision of the same day ("Approvable with a reason"). Switching the mode to enforce needs a fresh owner decision on overrides.'
@@ -493,6 +493,23 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.plan_exit_flat_by_close
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: plan_exit.flat_by_close
+  default: true
+  label: Flat by the plan exit (default card plan)
+  meaning: 'Every option idea''s default plan exits by the plan exit time (early_exit.yaml time_stop.last_exit_ist, INDEX.close: 15:15 since 3 Aug 2026); an idea still open then closes at the close of the last bar ending by it (TIME_EXIT, PLAN_EXIT). Carrying overnight is the trader''s own choice, never the card''s plan.'
+  unit: boolean
+  range: true | false
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-2348, D-001 revised (owner 30 Oct 2026 07:05). Replay evidence docs/reviews/2026-10-30-strategy-research.md H3a (STAGED PE dev -0.073 -> +0.005 R, CE -0.084 -> -0.051 R): the overnight part of a bought option loses. The time itself is the schedule anchor (D-004 source: NSE/CMTR/73362 via session_schedule.yaml).'
 - id: rules.underlying_invalidation
   group: rules
   source:
@@ -533,7 +550,7 @@ settings:
     kind: yaml
     file: mia/config/ideas.yaml
     path: option_bars_source
-  default: kite_history
+  default: measure
   label: Option contract bars from
   meaning: 'Where decisions read option contracts'' intraday (1m / 5m / 15m) bars. kite_history = the market-data history endpoint only (the behaviour before stage 3). stream = the signal engine''s 1-minute bars of the leased contract, built from its WebSocket ticks; any window the engine cannot prove complete and current falls through to history for the whole window. measure (T-2028, the shadow step) = exactly kite_history, plus the engine''s bars of the leased contract read alongside and compared bar by bar (open, high, low, close within one tick of 0.05; volume counted apart) in GET /api/orchestrator/ideas/status, timeliness.bar_source.option_measure; changes no idea.'
   unit: choice
@@ -4079,15 +4096,15 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: ops.decision_scheduler
+- id: ops.nifty_context
   group: ops
   source:
     kind: env
-    name: DECISION_SCHEDULER_ENABLED
+    name: NIFTY_CONTEXT_ENABLED
     service: orchestrator
   default: 'true'
-  label: Decision scheduler on
-  meaning: Runs the Orchestrator's decision cycle on a timer during sessions.
+  label: NIFTY context on
+  meaning: Records the NIFTY market context (Desk card, NIFTY bias, live regime) on a timer during sessions (T-2144, replaced the retired decision cycle).
   unit: yes/no
   range: true | false
   risk_class: OPERATIONS
@@ -4095,15 +4112,15 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-- id: ops.decision_interval
+- id: ops.nifty_context_interval
   group: ops
   source:
     kind: env
-    name: DECISION_SCHEDULER_INTERVAL_SECONDS
+    name: NIFTY_CONTEXT_INTERVAL_SECONDS
     service: orchestrator
   default: '30'
-  label: Decision interval in session
-  meaning: Seconds between decision cycles while the market is open.
+  label: NIFTY context interval in session
+  meaning: Seconds between NIFTY context refreshes while the market is open.
   unit: seconds
   range: 10-120
   risk_class: OPERATIONS
@@ -4111,15 +4128,15 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-- id: ops.decision_preopen
+- id: ops.nifty_context_preopen
   group: ops
   source:
     kind: env
-    name: DECISION_SCHEDULER_PREOPEN_INTERVAL_SECONDS
+    name: NIFTY_CONTEXT_PREOPEN_INTERVAL_SECONDS
     service: orchestrator
   default: '60'
-  label: Decision interval pre-open
-  meaning: Seconds between cycles from 09:00 to 09:14.
+  label: NIFTY context interval pre-open
+  meaning: Seconds between NIFTY context refreshes in the pre-open.
   unit: seconds
   range: 30-300
   risk_class: OPERATIONS
@@ -4127,15 +4144,15 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-- id: ops.decision_idle
+- id: ops.nifty_context_idle
   group: ops
   source:
     kind: env
-    name: DECISION_SCHEDULER_IDLE_POLL_SECONDS
+    name: NIFTY_CONTEXT_IDLE_POLL_SECONDS
     service: orchestrator
   default: '15'
-  label: Scheduler idle poll
-  meaning: How often the scheduler re-checks the calendar outside sessions.
+  label: NIFTY context idle poll
+  meaning: How often the NIFTY context source re-checks the calendar outside sessions.
   unit: seconds
   range: 5-60
   risk_class: OPERATIONS
@@ -4402,8 +4419,13 @@ settings:
     noise_mfe_r: 0.5
     horizon_sessions: 2
     exit_policy: t1_or_stop
+    managed_exit:
+      enabled: true
+      partial_at_t1: 0.5
+      runner_t1_multiple: 2.0
+    certify_exit: managed_exit
   label: Outcome labelling
-  meaning: 'How outcomes are labelled: a bar touching both stop and target counts as a stop; two-session horizon. Research setting: no need to change it for trading.'
+  meaning: 'How outcomes are labelled: a bar touching both stop and target counts as a stop; two-session horizon. managed_exit (T-2346): the exit the trader is shown (half at T1, the rest stop at entry and a 2 x T1-distance target, flat by the plan exit) scored in its own backtest cells. certify_exit (T-2421, owner 30 Oct): the exit the backtest verdict and the certification judge, the managed exit; the t1_or_stop figures stay as information. Research setting: no need to change it for trading.'
   unit: block
   range: see keys
   risk_class: TRADING_RULE
@@ -5542,7 +5564,7 @@ settings:
   risk_class: SAFETY_LIMIT
   status: UNCALIBRATED
   enforcement: ENFORCED
-  enforcement_evidence: quote_vs_levels check (orchestrator/ideas/risk_gate.py, non-overridable) fed by the approval quote in ideas/router.py annotate_gate.
+  enforcement_evidence: quote_vs_levels check (orchestrator/ideas/risk_gate.py, non-overridable) fed by the approval quote in ideas/router/card_annotation.py annotate_gate.
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.backtest_gate_thresholds
@@ -6353,6 +6375,25 @@ settings:
   note: 'T-1248 (21 Oct 2026: DMART, NIFTY 23050 PE and AUROPHARMA approaching alerts fired and cleared within a minute).
     Presentation bookkeeping, not a market rule: a first guess with no fitted data; re-check against the evening Alert
     load report. Nothing is blocked by it.'
+- id: alerts.outside_watchlist_max_open
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alerts.yaml
+    path: outside_watchlist.max_open
+  default: 20
+  label: 'Your watchlist: calls followed live'
+  meaning: 'How many open outside calls on your watchlist (newest first) get a live price and level alerts. Their
+    contracts ride the monitor pass''s one batched quote read (engine stream first, then the same single Insight request),
+    so at most this many contracts are added to it; older open calls are listed without a live price, with the reason.'
+  unit: contracts
+  range: 0-50 (invalid or missing = 0, nothing is quoted)
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-2435 (owner 30 Oct 2026: follow outside calls live). A quote-budget bound, not a market rule.'
 - id: data.insight_buildup_materiality
   group: data
   source:
@@ -6664,7 +6705,7 @@ ignored:
     the registered rows above.'
 - file: mia/config/instruments.yaml
   pattern: nifty50_*
-  reason: 'NIFTY 50 membership and sector map: reference data that follows NSE reconstitution, not a setting.'
+  reason: 'NIFTY 50 membership: reference data that follows NSE reconstitution, not a setting.'
 - file: mia/config/logging.yaml
   pattern: logging.message_max_chars
   reason: Log record size cap (plumbing).
@@ -6854,8 +6895,6 @@ code_constants:
      meaning: "NSE index option tick size; a sane two-sided book is at least one tick wide (comment cites Kite quote depth; citation not recorded here)"}
   - {file: mia/orchestrator/desk_watch.py, name: NIFTY_TOKEN, class: MARKET_FACT, value: 256265, status: UNVALIDATED,
      meaning: "Kite instrument token of NIFTY 50 (Kite instrument list)"}
-  - {file: mia/orchestrator/direction.py, name: _BASE_WEIGHTS, class: TRADING_VALUE, value: {"VWAP": 20.0, "EMA": 20.0, "SUPERTREND": 20.0, "RSI": 10.0, "BREADTH": 15.0}, status: UNCALIBRATED,
-     meaning: "weights of the legacy direction score components"}
   - {file: mia/orchestrator/family_evidence.py, name: DEFAULT_MIN_N, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
      meaning: "fewest outcomes before a strategy family's evidence is judged"}
   - {file: mia/orchestrator/ideas/equity.py, name: LONG_HIGH_SESSIONS, class: TRADING_VALUE, value: 252, status: UNVALIDATED,
@@ -6982,13 +7021,17 @@ code_constants:
      meaning: "ATR length (Wilder's 14, a convention)"}
   - {file: mia/orchestrator/aiad_validation.py, class: OPERATIONS, names: ["COOLDOWN_SECONDS", "DEADLINE_SECONDS", "IDEA_FRESHNESS_SLACK_SECONDS", "MAX_PENDING"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/aiad_text.py, class: OPERATIONS, names: ["ANSWER_BUDGET_S", "EXPLAIN_BUDGET_S", "GENERATE_BUDGET_S", "NETWORK_MARGIN_S"],
+     reason: "T-2451: the time budget sent to AIAD with each AI text request and the network margin on top: plumbing with no trading value"}
   - {file: mia/orchestrator/alert_acks.py, class: OPERATIONS, names: ["ACK_WINDOW_MAX_DAYS", "ACK_WINDOW_SESSIONS", "DEFAULT_LOOKBACK_HOURS", "DEFAULT_SNOOZE_MINUTES", "MAX_DISMISS", "MAX_FIELD"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/budget_report.py, class: OPERATIONS, names: ["EXIT_CONFIG_ERROR", "MIN_PATH_READS", "TOP_PATHS"],
      reason: "process exit code and report sizes (minimum reads per path, paths listed): plumbing with no trading value"}
   - {file: mia/orchestrator/operations.py, class: OPERATIONS, names: ["SLOW_CACHE_SECONDS"],
      reason: "T-1661 dev tooling: how often the slow pages/APIs list and the 24 h request rows are recomputed (cache ages): plumbing with no trading value"}
-  - {file: mia/orchestrator/alert_history.py, class: OPERATIONS, names: ["MAX_TEXT", "SCAN_LIMIT"],
+  - {file: mia/orchestrator/alert_history.py, class: OPERATIONS, names: ["MAX_TEXT", "SCAN_LIMIT", "SYNC_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/family_evidence.py, class: OPERATIONS, names: ["KEEP_SECONDS", "SERVE_STALE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/alert_review.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
@@ -7006,6 +7049,10 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/data_collection.py, class: OPERATIONS, names: ["_TTL_SECONDS", "_ENGINE_TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/reliability_day.py, class: OPERATIONS, names: ["TTL_SECONDS", "SNAPSHOT_TIMEOUT_S", "MAX_HTTP_ROWS", "MAX_CACHED_DAYS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/reliability_day.py, class: DISPLAY, names: ["WITHDRAWN_WITHIN_S", "AFTER_RESTART_S", "MIN_READS"],
+     reason: "T-2443: the windows the System > Health daily reliability numbers count in (reliability review 30 Oct: alerts withdrawn within 60 s, first reads in the 5 minutes after a restart, at least 5 reads before a restart is judged); information only, no trading value, no gate reads them"}
   - {file: mia/orchestrator/data_collection.py, class: DISPLAY, names: ["WINDOW_SESSIONS"],
      reason: "T-2124: how many recent trading sessions System > Data collection checks for gaps (owner 28 Oct: the last 20); no trading value"}
   - {file: mia/orchestrator/backtest_summary.py, class: DISPLAY, names: ["WINDOWS"],
@@ -7030,6 +7077,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/day_review.py, class: OPERATIONS, names: ["BY_MAX", "CACHE_TTL_S", "LOOKBACK_DAYS", "NOTE_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/ask_evidence_router.py, class: OPERATIONS, names: ["ASK_AI_WAIT_S", "ASK_PART_TIMEOUT_S", "FAMILY_KEEP_S", "IDEAS_MAX", "NEWS_LIMIT"],
+     reason: "T-2450 Ask MarketMind: read deadlines, a cache window and list sizes of the facts card: plumbing with no trading value"}
   - {file: mia/orchestrator/desk_ai_router.py, class: OPERATIONS, names: ["ASK_LOCK_WAIT_S", "CACHE_MAX", "DAY_IDEAS_MAX", "EVIDENCE_MAX_CHARS", "EXPLAIN_INLINE_WAIT_S", "FAILED_HOLD_S", "GENERATION_QUEUE_MAX", "PENDING_RETRY_S", "PREGEN_AI_FRESH_S", "PREGEN_IDS_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/desk_watch_router.py, class: OPERATIONS, names: ["BUDGET_TTL_S", "HISTORY_TAIL"],
@@ -7066,7 +7115,13 @@ code_constants:
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: mia/orchestrator/session_outcomes_router.py, class: OPERATIONS, names: ["KEEP_MAX", "KEEP_SECONDS", "SERVE_STALE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/orchestrator/ideas/router.py, class: OPERATIONS, names: ["ANNOTATE_CONCURRENCY", "ANNOT_CONFIG_TTL", "FACTS_CACHE_SECONDS", "GET_QUOTE_WAIT_S", "IDEAS_LIST_CACHE_SECONDS", "LIGHT_CACHE_SECONDS", "MONITOR_IDLE_REVALIDATE_SECONDS", "MONITOR_REUSE_SECONDS", "MONITOR_SLOW_SECONDS"],
+  - {file: mia/orchestrator/ideas/router/card_annotation.py, class: OPERATIONS, names: ["ANNOTATE_CONCURRENCY", "ANNOT_CONFIG_TTL", "FACTS_CACHE_SECONDS", "GET_QUOTE_WAIT_S", "LIGHT_CACHE_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/ideas/router/idea_lists.py, class: OPERATIONS, names: ["IDEAS_LIST_CACHE_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/ideas/router/monitor_view.py, class: OPERATIONS, names: ["MONITOR_IDLE_REVALIDATE_SECONDS", "MONITOR_SLOW_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/ideas/router/shared.py, class: OPERATIONS, names: ["MONITOR_REUSE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/ideas/service.py, class: OPERATIONS, names: ["EQUITY_COMMIT_CHUNK", "FIVE_MINUTE_WINDOW_DAYS", "OPTION_LANE_CHUNK", "OPTION_LANE_SESSIONS", "STOP_WATCH_RECOVER_S", "STOP_WATCH_REPORT_S", "UNTRACKED_SWEEP_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -7082,7 +7137,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/loopback_url.py, class: PROTOCOL, names: ["_DOCKER_SERVICES"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
-  - {file: mia/orchestrator/observed_signals.py, class: OPERATIONS, names: ["MAX_BUCKETS", "MEMO_SECONDS", "MEMO_SESSIONS", "OUTCOME_SESSIONS", "OUTCOME_WORKER_S"],
+  - {file: mia/orchestrator/observed_signals.py, class: OPERATIONS, names: ["MAX_BUCKETS", "MEMO_SECONDS", "MEMO_SESSIONS", "OUTCOME_SESSIONS", "OUTCOME_WORKER_S", "SERVE_STALE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/ops_board.py, class: DISPLAY, names: ["SPARKLINE_HOURS"],
      reason: "what a chart or report shows; it changes no idea, level or verdict"}
@@ -7092,11 +7147,17 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/paper_ledger.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/orchestrator/outside_calls.py, class: OPERATIONS, names: ["CONTRACT_DUMP_LOOKBACK_DAYS", "MAX_TEXT"],
+     reason: "T-2218: how far back the outside-call tracker looks for a saved Kite instrument list, and the longest pasted text: plumbing with no trading value"}
+  - {file: mia/orchestrator/outside_calls.py, class: PROTOCOL, names: ["_MONTHS"],
+     reason: "T-2218: month names and their numbers for the outside-call parser (calendar fact, not a tunable value)"}
+  - {file: mia/orchestrator/outside_watchlist.py, class: DISPLAY, names: ["SEARCH_LIMIT"],
+     reason: "T-2435: how many contracts one watchlist search lists (display only, no trading value)"}
   - {file: mia/orchestrator/paper_replay.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: mia/orchestrator/personal_summary_router.py, class: OPERATIONS, names: ["CLOSED_SAMPLE_MAX", "OPEN_LEGS_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/orchestrator/pipeline.py, class: OPERATIONS, names: ["REFILL_BACKOFF_S"],
+  - {file: mia/orchestrator/nifty_context_source.py, class: OPERATIONS, names: ["REFILL_BACKOFF_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/premarket_plan.py, class: OPERATIONS, names: ["PLAN_HISTORY_SESSIONS", "PLAN_LOOKBACK_DAYS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -7104,7 +7165,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/quote_tape_router.py, class: OPERATIONS, names: ["STALE_GAP_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/orchestrator/risk_budget_router.py, class: OPERATIONS, names: ["SNAPSHOT_IDLE_S", "SNAPSHOT_RETRY_S", "_POSITIONS_TTL_S"],
+  - {file: mia/orchestrator/risk_budget_router.py, class: OPERATIONS, names: ["MARGINS_KEEP_S", "MARGINS_SERVE_STALE_S", "POSITIONS_KEEP_S", "POSITIONS_SERVE_STALE_S", "POSITIONS_TIMEOUT_S", "SNAPSHOT_IDLE_S", "SNAPSHOT_RETRY_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/security_guards.py, class: OPERATIONS, names: ["DEFAULT_CLOCK_WARN_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}

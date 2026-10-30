@@ -10,20 +10,21 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import re
 from pathlib import Path
 
 from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from insight_data.chain import SOURCE_LAST_SESSION, VIX, InsightData, market_session
 from insight_data.kite import CALLER, CALLER_HEADER, KiteClient, KiteError, caller_tag
 from market_contracts.kite_session import read_session_credentials, session_file
 from insight_data.options import IST
 from insight_data.providers import KITE, KiteSource
-from insight_data.snapshots import Recorder, SnapshotStore
+from insight_data.snapshots import Recorder, SnapshotStore, gap_note
 from market_contracts.kite_session import kite_login_headers
 
 _STATUS_HTTP = {"UNCONFIGURED": 503, "TOKEN_EXPIRED": 503, "DISCONNECTED": 503, "MISSING": 404, "INVALID": 400,
@@ -272,7 +273,11 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         if start > end:
             raise KiteError("Historical range start must not follow end", "INVALID")
         candles = await data.kite.historical(instrument_token, interval, start, end, oi=oi)
-        return {"candles": candles, "provider": "KITE", "mode": "MONITOR_ONLY"}
+        # T-2273 (the busiest read: 45,806 a day): returned as a dict, FastAPI walked every candle value through
+        # jsonable_encoder on the event loop before encoding it (375 bars ~1.1 ms, 7,500 bars ~24 ms; json.dumps
+        # ~5x less). Candles are Kite JSON values (str / number), so they are encoded directly, same body.
+        return Response(json.dumps({"candles": candles, "provider": "KITE", "mode": "MONITOR_ONLY"},
+                                   separators=(",", ":")), media_type="application/json")
 
     @app.get("/api/market/option-chain-symbols")
     async def option_chain_symbols():
@@ -325,6 +330,9 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         day = (result.get("timestamp") or datetime.now(IST).isoformat())[:10]
         # one expiry: the chain this payload shows (the recorder keeps the two nearest; mixing them zigzagged)
         result["timeline"] = await asyncio.to_thread(store.timeline, symbol, day, result.get("expiry"))
+        # T-2424: the minutes the recorder did not capture, labelled (the chart shows the note, never a filled bar)
+        result["timeline_gaps"] = await asyncio.to_thread(store.gaps, day)
+        result["timeline_status"] = gap_note(result["timeline_gaps"])
         previous = await asyncio.to_thread(store.previous_chain_oi, symbol, datetime.now(IST).date().isoformat(),
                                             result.get("expiry"))
         if previous:
@@ -338,6 +346,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         return {**await asyncio.to_thread(store.summary, day), "recording": record,
                 "last_minute": recorder.last_minute, "last_error": recorder.last_error,
                 "missed_minutes": [m for m in recorder.missed if m.startswith(day)],
+                "gaps": await asyncio.to_thread(store.gaps, day),
                 "session": market_session()["session_state"]}
 
     @app.get("/api/option-chart/active-strikes/{symbol}")
@@ -376,6 +385,33 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     account_api.install(app, data)            # T-1554 / T-1555: account reads + Kite permission probe (gateway)
     from insight_data import signals_api
     signals_api.install(app, data, store)    # confluence, decision, smart-money, atm-signals, smart-oi, buildup-lab, price-vs-oi
+
+    @app.get("/api/market/option-context/{symbol}")
+    async def option_context(symbol: str):
+        """T-1955: the decisions market-context read of one underlying in ONE request: the served chain, the OI
+        analytics derived from that same chain, the confluence (range 2) and the symbol's index row.
+
+        Live 26-30 Oct: /api/oi/analytics p95 1.2-3.8 s in session. decisions read the analytics, the option chain, the
+        confluence and the whole index list of a symbol as four concurrent requests; each served the chain again and
+        the analytics read also summed the day's OI timeline and the previous session from the snapshot store, figures
+        the market context never uses. Here the chain is served once and the analytics come from it; no timeline or
+        previous-session read. A chain that cannot be served answers like the chain route (KiteError -> its HTTP
+        status); a confluence or index row that cannot be had is null with its reason (as the separate reads were)."""
+        chain, analytics = await sources.chain_and_analytics(symbol)
+        conf = conf_error = None
+        try:
+            conf = signals_api.confluence_payload(await app.state.signal_model(symbol, 2), app.state.signal_cfg, 2)
+        except Exception as exc:  # noqa: BLE001 - reported as confluence_error (the separate read was a missing block)
+            conf_error = f"{type(exc).__name__}: {exc}"[:200]
+        index = index_error = None
+        try:
+            index = next((r for r in (await sources.indices()).get("indices", [])
+                          if isinstance(r, dict) and r.get("symbol") == symbol.strip().upper()), None)
+        except KiteError as exc:
+            index_error = f"{type(exc).__name__}: {exc}"[:200]
+        return {"symbol": symbol.strip().upper(), "provider": KITE,
+                "chain": {k: v for k, v in chain.items() if not k.startswith("_")}, "analytics": analytics,
+                "confluence": conf, "confluence_error": conf_error, "index": index, "index_error": index_error}
 
     @app.websocket("/ws/live")
     async def live(ws: WebSocket):

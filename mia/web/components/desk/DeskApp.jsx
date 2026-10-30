@@ -7,6 +7,7 @@
 // nothing is ordered; Track / Reject record a decision.
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import PageLayout from '@/components/ui/PageLayout';
+import {caseRevealDelta} from '@/lib/case-reveal';
 import {usePremarketPlan} from '@/components/dashboard/useDashboard';
 import {useDrawer} from '@/components/ui/Drawer';
 import {LAYOUT} from '@/lib/ui-layout.js';
@@ -43,6 +44,7 @@ import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import {readLearn, writeLearn} from '@/components/shell/teaching';
 import DeskPriorAlerts from './DeskPriorAlerts';
 import TodayPlanStrip from './TodayPlanStrip';
+import DeskOutsideWatchlist from './DeskOutsideWatchlist';   // T-2435 your watchlist of outside calls
 
 /** T-1261: how long an Alerts-button focus flashes its card (or shows "No active alerts"): 3 s, under 3 flashes a second. */
 export const FOCUS_FLASH_MS = 3000;
@@ -61,7 +63,7 @@ function kpiDetail(k, desk, reads, now, onSelect) {
   if (k.id === 'watch') return <RowButtons rows={lane('watch').rows} empty={M.laneEmpty('watch')} extra={r => r.desk?.reason || r.chip?.text || ''} onSelect={onSelect} />;
   if (k.id === 'decide') {
     const d = M.dayLine(desk, reads.monitor), s = reads.monitor?.alert_stats;
-    return <div><RowButtons rows={lane('decide').rows} empty={M.laneEmpty('decide')} onSelect={onSelect} /><h3>Today</h3><p className={styles.notice}>{d.text}</p>
+    return <div><RowButtons rows={lane('decide').rows} empty={lane('decide').empty || M.laneEmpty('decide')} onSelect={onSelect} /><h3>Today</h3><p className={styles.notice}>{d.text}</p>
       {s ? <p className={styles.notice}>{`Alert load: ${s.current_window} alerts in the last ${s.window_minutes} min (${String(s.level).toUpperCase()})`}</p> : null}
       {d.details.map((l, i) => <p key={i} className={styles.notice}>{l.text}</p>)}
       {d.details.length ? <p className={styles.state}>{d.details[0].why}</p> : null}
@@ -222,9 +224,11 @@ export default function DeskApp() {
     const surface = rootRef.current?.closest('#shell-content');
     const head = rootRef.current?.querySelector('[data-testid="desk-case"]');
     if (!surface || !head) return;
-    // T-2086: a row selected below the fold must reveal its case. Move only the
-    // shell's page scroller; scrollIntoView can also pan clipped outer ancestors.
-    surface.scrollTop += head.getBoundingClientRect().top - surface.getBoundingClientRect().top;
+    // T-2086: a row selected below the fold must reveal its case. T-2419 (owner 30 Oct: selecting a card far down the
+    // list jumped the page to the top and lost the list position): beside the list the case column is sticky and already
+    // in view, so the page moves only when the case head is really out of view (one-column widths). Move only the shell's
+    // page scroller; scrollIntoView can also pan clipped outer ancestors.
+    surface.scrollTop += caseRevealDelta(surface.getBoundingClientRect(), head.getBoundingClientRect());
   }, [selected]);
   const glossary = reads.dayPolicy && typeof reads.dayPolicy.glossary === 'object' ? reads.dayPolicy.glossary : null;
   const openIdea = useCallback(ideaId => { const hit = desk.rows.find(r => r.ideaId === ideaId && r.key !== selected); if (hit) setSelected(hit.key); }, [desk, selected]);
@@ -257,6 +261,7 @@ export default function DeskApp() {
   const top = (
     <>
       <TodayPlanStrip sessionPlan={plan.data?.session_plan || null} error={plan.error} />
+      <DeskOutsideWatchlist />
       <div className={styles.switchbar} data-testid="desk-switch">
         <ReviewButton src={src} now={now} />
         <WatchingButton />

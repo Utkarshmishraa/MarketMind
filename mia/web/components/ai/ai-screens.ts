@@ -213,55 +213,12 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
     ]},
     {id: 'tasks', title: 'What it does', rows: taskRows(ai),
       footer: `last ${num(rec(ai?.requests).window_days) ?? 7} days · AIAD's own request record`},
-    libraryCard(ai), sourcesCard(ai),
+    libraryCard(ai), readCard(ai), sourcesCard(ai),
     {id: 'checked', title: 'Checked answers by task', rows: byTaskRows(list(validation.by_task), (r) => (num(r.pass_rate) === null ? '—' : `${pct(r.pass_rate)} % pass`),
       (r) => (num(r.pass_rate) !== null && (r.pass_rate as number) < 0.5 ? 'crit' : undefined)), footer: 'Pass: every number matches its evidence'},
     {id: 'jobs', title: 'AI jobs', rows: list(ai?.jobs).map(rec).map((j) => ({label: String(j.name ?? j.id ?? ''), value: `${String(j.status ?? '—')} · ${when(j.last_run_at) || 'never run'}`}))},   // T-2142: with the date: a run days ago never reads as today
     {id: 'admission', title: 'Where each task runs', rows: Object.entries(rec(runtime.admission)).map(([task, d]) => ({label: plainTask(task),
       value: [str(rec(d).action), str(rec(d).model_id)].filter(Boolean).join(' · ') || '—'}))},
-  ];
-}
-
-/** News › Knowledge KPIs (spec 6.9): Documents, Added today, Last update, Answers that pass, Explaining ideas, Your ratings. */
-/** T-1632: a slow status read says 'AI busy · status N s old' (the News rule, model.aiStatus), not the board's slow text. */
-const busyText = (status: AiStatusView) => (status.kind === 'busy' ? status.text : '');
-
-export function knowledgeKpis(ai: OpsBoardAi | undefined | null, status: AiStatusView = aiStatus(ai)): AiKpi[] {
-  const on = aiIsOn(ai);
-  const k = rec(ai?.knowledge);
-  const useful = rec(ai?.usefulness), validation = rec(useful.validation), ratings = rec(useful.ratings);
-  const explain = rec(list(validation.by_task).map(rec).find((r) => r.task === 'market-explain-decision'));
-  const base = {asOf: str(ai?.fetched_at), staleAfterS: AI_STALE_AFTER_S};
-  if (!on || !Object.keys(k).length) {
-    const why = on ? 'AIAD sent no knowledge summary' : busyText(status) || undefined;
-    const off = (id: string, label: string, help: string, source: string): AiKpi => ({...offKpi(id, label, help, source, ai), ...(why ? {reason: why, loading: false} : {})});
-    return [
-      off('docs', 'Documents', 'Documents the local AI can search', 'ai.knowledge.documents'),
-      off('today', 'Added today', 'News and notes added today', 'ai.knowledge.indexed_today'),
-      off('last', 'Last update', 'When the AI last added something', 'ai.knowledge.last_ingest_age_seconds'),
-      off('pass', 'Answers that pass', 'Checked answers whose numbers match their evidence, 7 days', 'ai.usefulness.validation.pass_rate'),
-      off('explain', 'Explaining ideas', 'Pass rate of the answers that explain an idea', 'validation.by_task[market-explain-decision]'),
-      off('ratings', 'Your ratings', 'Whether your ratings of answers are collected', 'ai.usefulness.ratings.state'),
-    ];
-  }
-  const age = fmtAge(k.last_ingest_age_seconds);
-  const pass = num(validation.pass_rate), ex = num(explain.pass_rate);
-  return [
-    {id: 'docs', label: 'Documents', value: fmtCount(k.documents), change: 'in the library', help: 'Documents the local AI can search', source: 'ai.knowledge.documents', ...base},
-    {id: 'today', label: 'Added today', value: fmtCount(k.indexed_today), change: 'news and notes', help: 'News and notes added today', source: 'ai.knowledge.indexed_today', ...base},
-    {id: 'last', label: 'Last update', value: age ? age.split(' ')[0] : null, unit: age ? `${age.split(' ')[1]} ago` : undefined,
-      numeric: num(k.last_ingest_age_seconds), rules: [{op: '>', value: 6 * 3600, state: 'act'}],
-      reason: age ? undefined : 'no ingest time reported', help: 'When the AI last added something', source: 'ai.knowledge.last_ingest_age_seconds', ...base},
-    {id: 'pass', label: 'Answers that pass', value: pct(pass), unit: '%', change: '7 days', numeric: pass === null ? null : pass * 100,
-      rules: [{op: '<', value: 50, state: 'crit'}, {op: '<', value: 70, state: 'act'}], reason: pass === null ? 'no answer was checked in 7 days' : undefined,
-      help: 'Checked answers whose numbers match their evidence, 7 days', source: 'ai.usefulness.validation.pass_rate', ...base},
-    {id: 'explain', label: 'Explaining ideas', value: pct(ex), unit: '% pass', change: num(explain.runs) !== null ? `${fmtCount(explain.runs)} answers` : undefined,
-      numeric: ex === null ? null : ex * 100, rules: [{op: '<', value: 50, state: 'crit'}, {op: '<', value: 70, state: 'act'}],
-      reason: ex === null ? 'no idea explanation was checked' : undefined, help: 'Pass rate of the answers that explain an idea',
-      source: 'validation.by_task[market-explain-decision]', ...base},
-    {id: 'ratings', label: 'Your ratings', value: ratings.state === 'NOT_RECORDED' || !ratings.state ? 'None' : String(ratings.state),
-      change: ratings.state === 'NOT_RECORDED' || !ratings.state ? 'not collected' : undefined, help: 'Whether your ratings of answers are collected',
-      source: 'ai.usefulness.ratings.state', ...base},
   ];
 }
 
@@ -289,25 +246,13 @@ export function gpuName(name: unknown): string {
   return String(name ?? '').replace(/^\s*(NVIDIA|AMD|Intel\(R\))\s+(GeForce\s+|Radeon\s+)?/i, '').trim();
 }
 
-export function knowledgeCards(ai: OpsBoardAi | undefined | null, status: AiStatusView = aiStatus(ai)): AiCardSpec[] {
-  const on = aiIsOn(ai);
+/** T-2448: what the library holds by kind of source (was News › Knowledge, now System › AI only). */
+export function readCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   const k = rec(ai?.knowledge);
-  const validation = rec(rec(ai?.usefulness).validation);
-  const why = !ai ? 'the operations board has not answered yet' : !on ? (busyText(status) || ai.message || AI_OFF_TEXT) : !Object.keys(k).length ? 'AIAD sent no knowledge summary' : '';
-  const read: AiCardSpec = why ? {id: 'read', title: 'What it has read', state: 'na', reason: why}
-    : {id: 'read', title: 'What it has read', rows: list(k.source_types).map((t) => {
-      const r = rec(t);
-      return typeof t === 'string' ? {label: sourceTypeLabel(t), value: ''}
-        : {label: sourceTypeLabel(r.sourceType ?? r.source_type ?? r.type ?? r.name), value: fmtCount(r.documents ?? r.count) ?? ''};
-    }), footer: [fmtCount(k.chunks) ? `${fmtCount(k.chunks)} chunks` : null, str(k.reason)].filter(Boolean).join(' · ') || undefined};
-  return [
-    read,
-    on ? {id: 'checked', title: 'Checked answers by task', rows: byTaskRows(list(validation.by_task), (r) => (num(r.pass_rate) === null ? '—' : `${pct(r.pass_rate)} % pass`),
-      (r) => (num(r.pass_rate) !== null && (r.pass_rate as number) < 0.5 ? 'crit' : undefined)), footer: 'Pass: every number matches its evidence'}
-      : {id: 'checked', title: 'Checked answers by task', state: 'na', reason: why},
-    {id: 'where', title: 'Where its answers appear', rows: [
-      {label: 'Desk: AI note on a card', value: 'labelled'}, {label: 'News: story summaries', value: 'labelled'},
-      {label: 'Dashboard: research on a stock', value: 'labelled'}], footer: 'Each names its provider · not advice'},
-    {id: 'off', title: 'When the AI is off', text: 'The pages work without it: cards show the facts and say "AI is off". Start it on System › AI or with mm ai on.'},
-  ];
+  if (!Object.keys(k).length) return {id: 'read', title: 'What it has read', state: 'na', reason: 'AIAD sent no knowledge summary'};
+  return {id: 'read', title: 'What it has read', rows: list(k.source_types).map((t) => {
+    const r = rec(t);
+    return typeof t === 'string' ? {label: sourceTypeLabel(t), value: ''}
+      : {label: sourceTypeLabel(r.sourceType ?? r.source_type ?? r.type ?? r.name), value: fmtCount(r.documents ?? r.count) ?? ''};
+  }), footer: [fmtCount(k.chunks) ? `${fmtCount(k.chunks)} chunks` : null, str(k.reason)].filter(Boolean).join(' · ') || undefined};
 }

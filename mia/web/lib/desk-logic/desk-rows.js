@@ -33,6 +33,7 @@
   // idea's Active stage; personal ones are tracked live with their alerts); a closed trade leaves the desk (Personal
   // trades). Ended today = the ideas that fired today and ended (lapsed, rejected, skipped, expired, stopped, target,
   // paper results), in the time order they first fired (D-05 / T-592). Stacked / phone order mirrors the old one.
+  const NOTHING_READY = 'Nothing is ready to take now.';
   const LANES = Object.freeze([
     // owner 18 Oct (approve-to-track U-3): My trades first, then what to decide, then tracked ideas waiting for your buy
     {id: 'active', title: 'My trades', empty: 'No open trades.'},
@@ -41,7 +42,7 @@
     // (orchestrator/ideas/desk_action.py: every check passes), each with its Why take line and the risk for 1 lot. Every
     // other idea, notice, plan level or held card is Watch only ("Watch only - do not trade" and its one blocking reason,
     // no buy wording, no Approve). Take with care and Waiting for entry price are gone (their rows are Watch only).
-    {id: 'decide', title: 'Ready to take', empty: 'Nothing is ready to take now. A card moves here only when every check passes.'},
+    {id: 'decide', title: 'Ready to take', empty: `${NOTHING_READY} A card moves here only when every check passes.`},
     {id: 'watch', title: 'Watch only', empty: 'Nothing to watch.'},
     {id: 'done', title: 'Finished', empty: 'No idea has ended today.', footer: true},
   ]);
@@ -1183,6 +1184,10 @@
       // T-612.4: the ended ideas counted by label ("5 lapsed · 3 rejected · 2 stopped"), the Ideas section's results line
       const labelCounts = def.id === 'done' ? endedCounts(all) : null;
       let empty = def.empty, title = def.title;
+      // T-2431: with nothing Ready to take, the line says why: today's setups counted by what stopped them (the server's
+      // one rule, queue.why_none.text; plain words, every segment). Information under the empty list, never a row.
+      const whyNone = m.queue && m.queue.why_none && typeof m.queue.why_none.text === 'string' ? m.queue.why_none.text : '';
+      if (def.id === 'decide' && !o.test && whyNone) empty = `${NOTHING_READY} ${whyNone}`;
       if (def.id === 'active' && trackerDown) empty = `Positions UNKNOWN: Trade Tracker unavailable (${m.active_reason || 'no reason given'}). Never read this as "no positions".`;
       // T-2111: My trades also lists the ideas you approved, so with the Tracker down the warning is the lane's own line
       const note = def.id === 'active' && trackerDown && all.length ? empty : def.note;

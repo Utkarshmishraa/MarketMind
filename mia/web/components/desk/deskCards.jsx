@@ -6,7 +6,7 @@
 // Evidence, Risk and size, Decision, My trade, Outcome), the AI note (desk-ai), your process note (T-1657), this row's events (desk-model caseEvents)
 // and how the engine ranked the idea. Facts only from the model; this file draws them.
 import FactRows from '@/components/ui/FactRows';
-import {factValue} from '@/lib/ui-core/fact-format.js';
+import {factLabel, factValue} from '@/lib/ui-core/fact-format.js';
 import {M, V, F} from './desk-core';
 import {Chip} from './DeskList';
 import StepActions from './StepActions';
@@ -17,13 +17,13 @@ import {CardChartButton} from './DeskChart';
 import styles from './Desk.module.css';
 
 const text = s => (typeof s === 'string' ? factValue(s) : s);
-const rows = list => list.map(r => ({key: r.key, label: r.label, value: r.value, tone: r.tone || 'calm', hint: r.tip && r.tip !== r.value ? r.tip : undefined}));
+const rows = list => list.map(r => ({key: r.key, label: factLabel(r.label), value: text(r.value), tone: r.tone || 'calm', hint: r.tip && r.tip !== r.value ? text(r.tip) : undefined}));
 
 function levelsBody(L, row, test) {
   return <><ul className={styles.moneylist} data-testid="levels-card">
     {L.rows.map(r => <li key={r.key} className={styles.money} data-tone={r.tone || undefined} data-level={r.key}>
       <span className={styles.moneyk}>{r.label}</span>
-      <span className={styles.moneyv}>{r.value}{r.sub ? <> <span className={styles.moneysub}>{text(r.sub)}</span></> : null}</span>
+      <span className={styles.moneyv}>{text(r.value)}{r.sub ? <> <span className={styles.moneysub}>{text(r.sub)}</span></> : null}</span>
     </li>)}
   </ul><p className={styles.label}>{L.label}</p><CardChartButton row={row} test={test} /></>;
 }
@@ -65,17 +65,17 @@ function stepFull(c) {
 
 function eventsBody(items) {
   if (!items.length) return <p className={styles.state}>No events for this row yet.</p>;
-  return <ol className={styles.events}>{items.map((i, k) => <li key={k}><span className={styles.tm}>{F.hhmm(i.at)}</span><span className={styles.glyph} data-tier={i.tier} /><span>{i.text}</span></li>)}</ol>;
+  return <ol className={styles.events}>{items.map((i, k) => <li key={k}><span className={styles.tm}>{F.hhmm(i.at)}</span><span className={styles.glyph} data-tier={i.tier} /><span>{text(i.text)}</span></li>)}</ol>;
 }
 
 function scoreBody(s) {
   const n = v => (typeof v === 'number' && Number.isFinite(v));
   return <div data-testid="score-card">
     <p className={styles.state}>Ranking points {n(s.total) ? s.total.toFixed(1) : '—'} of 100: an ordering aid, not a rating and not advice</p>
-    {s.parts.map(p => <div key={p.id} className={styles.scorerow} data-part={p.id}><span>{p.label}</span>
+    {s.parts.map(p => <div key={p.id} className={styles.scorerow} data-part={p.id}><span>{text(p.label)}</span>
       <span className={styles.scorebar}><i style={{width: `${n(p.max) && p.max > 0 ? Math.max(0, Math.min(100, (p.points / p.max) * 100)) : 0}%`}} /></span>
       <span>{n(p.points) ? p.points.toFixed(1) : '—'} / {p.max}</span></div>)}
-    <p className={styles.state}>{s.basis || 'UNCALIBRATED weights'}</p>
+    <p className={styles.state}>{text(s.basis || 'UNCALIBRATED weights')}</p>
   </div>;
 }
 
@@ -96,7 +96,7 @@ export function caseCards(row, ctx) {
   const byId = new Map(steps.map(s => [s.id, s]));
   for (const c of V.factCards(steps, T)) {
     const st = byId.get(c.id);
-    out.push({key: c.id, actionable: c.actionable, card: {id: c.id, title: c.title, chip: st.chip?.text ? <Chip text={st.chip.text} tone={st.chip.tone} data-field="step-chip" /> : null,
+    out.push({key: c.id, actionable: c.actionable, card: {id: c.id, title: c.title, chip: st.chip?.text ? <Chip text={text(st.chip.text)} tone={st.chip.tone} data-field="step-chip" /> : null,
       body: stepBody(c, st, row, ctx), full: stepFull(c)}});
   }
   out.push({key: 'ai', card: {id: 'ai', title: V.CARD_NAMES.ai, body: <AiNote core={ctx.aiCore} row={row} />}});

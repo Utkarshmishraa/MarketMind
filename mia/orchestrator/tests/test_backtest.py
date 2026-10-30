@@ -414,6 +414,8 @@ def test_inbox_items_carry_the_backtest(tmp_path, monkeypatch):
             raise RuntimeError("boom")
         monkeypatch.setattr(lookup, "_load", broken)
         lookup.reset_cache()
+        from orchestrator.ideas.router import shared as router_shared
+        monkeypatch.setattr(router_shared, "kept_clock", lambda: float("inf"))   # past the kept-list window
         response = client.get("/api/orchestrator/inbox", params={"view": "full"})
         assert response.status_code == 200 and response.json()["items"][0]["backtest"]["status"] == "UNAVAILABLE"
     lookup.reset_cache()

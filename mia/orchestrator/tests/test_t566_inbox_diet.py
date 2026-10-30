@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 from orchestrator.api import create_app
 from orchestrator.ideas import liquidity, monitor
-from orchestrator.ideas import router as ideas_router
+from orchestrator.ideas.router import card_annotation
 from orchestrator.ideas import read_views
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.tests.test_monitor_links import Tracker, at, contract
@@ -152,7 +152,7 @@ def test_inbox_list_is_light_for_lapsed_rows_and_small(client):
         assert "history" not in row                                       # the status-change log is on the detail read
         if row["payload"]["event_type"] == "IDEA":                        # the desk lists it: its case file shows these
             assert row["message"].startswith("SIMULATED option idea")
-            assert {ch["name"] for ch in row["risk_gate"]["checks"]} == set(ideas_router.LIGHT_RULE_CHECKS)
+            assert {ch["name"] for ch in row["risk_gate"]["checks"]} == set(card_annotation.LIGHT_RULE_CHECKS)
             assert any(ch["name"] == "last_entry_time" and len(str(ch["limit"])) == 5 for ch in row["risk_gate"]["checks"])
         else:                                                             # a STOP_HIT notice: listed by title only
             assert "message" not in row and row["risk_gate"]["checks"] == []
@@ -234,7 +234,7 @@ def test_pending_rows_are_annotated_concurrently(client, monkeypatch):
     elapsed = _time.monotonic() - started
     assert response.status_code == 200 and len(response.json()["items"]) == 12
     assert calls["n"] == 12
-    assert 1 < calls["peak"] <= ideas_router.ANNOTATE_CONCURRENCY
+    assert 1 < calls["peak"] <= card_annotation.ANNOTATE_CONCURRENCY
     assert elapsed < 1.6, elapsed                                     # old code: >= 3.0 s
 
 
@@ -256,6 +256,9 @@ def test_light_rows_are_cached_by_row_version(client, monkeypatch):
     assert c.get(INBOX, params={"mode": "live"}).status_code == 200
     assert len(seen) == first                                         # second poll: served from the row cache
     store.inbox.restore(lapsed[0], "SIMULATED restore")                # new row version -> annotated again (now full)
+    # the app's own store announces this write (inbox_changed); this test's store is another connection, so the hint
+    # is published here (an unannounced write is served from the kept list body for READ_REVALIDATE_SECONDS)
+    c.app.state.decision_events.change("inbox_changed", [lapsed[0]])
     assert c.get(INBOX, params={"mode": "live"}).status_code == 200
     assert len(seen) == first + 1
 

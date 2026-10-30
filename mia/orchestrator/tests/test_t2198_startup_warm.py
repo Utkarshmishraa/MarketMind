@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 
 from orchestrator import startup_warm
 from orchestrator.api import create_app
-from orchestrator.ideas import router as ideas_router
+from orchestrator.ideas.router import shared as router_shared
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.inbox import Inbox
 from orchestrator.tests import test_t927_ideas_desk_list as t927
@@ -76,8 +76,17 @@ def test_t2198_the_warm_reads_are_the_desks_own_reads():
     text = DESK_MODEL.read_text(encoding="utf-8")
     desk = set(re.findall(r"url: `\$\{API_BASE\}(/[^`]+)`", text))
     assert desk, "the Desk's SOURCES list was not found"
-    for name, path in startup_warm.WARM_READS:
+    for name, path in startup_warm.DESK_READS:
         assert path.removeprefix("/api/orchestrator") in desk, f"{name}: {path} is not a Desk read"
+
+
+def test_t2361_the_backtesting_families_read_is_warmed_at_start_up_as_its_page_asks():
+    """T-2361: the night rest stops the stack, so the first /backtesting read after every start built the families
+    answer cold (3.5-8.3 s). The start-up warm asks for it, with the same path as the web client (same kept answer)."""
+    client = (DESK_MODEL.parents[1] / "api-client.js").read_text(encoding="utf-8")
+    assert ("families", "/api/orchestrator/backtest/families") in startup_warm.WARM_READS
+    for name, path in startup_warm.PAGE_READS:
+        assert f"${{base}}{path}`" in client, f"{name}: {path} is not the web client's read"
 
 
 # ---------------------------------------------------------------- the service
@@ -124,7 +133,7 @@ def test_t2198_after_the_start_up_warm_the_first_desk_inbox_and_ideas_reads_buil
         assert calls == []                                # both answered from the warm build
         assert "rows;dur=" in history.headers.get("server-timing", "")   # the build's own steps, as it ran
         # past the window the warm body is not used: the read builds as before
-        monkeypatch.setattr(ideas_router, "warm_clock", lambda: float("inf"))
+        monkeypatch.setattr(router_shared, "kept_clock", lambda: float("inf"))
         assert c.get(HISTORY).status_code == 200 and calls == ["items"]
 
 

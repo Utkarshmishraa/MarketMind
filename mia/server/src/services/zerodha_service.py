@@ -386,26 +386,39 @@ def get_holdings_readonly(portfolio_id: str = "utkarsh") -> tuple[list[dict], st
 
 
 def mark_sold_not_settled(holdings: list[dict]) -> list[dict]:
-    """T-2389: each holding with shares sold and not yet settled (soldQuantity, Kite used_quantity) gets the day those
-    shares settle (soldSettlesOn): the session after the day of its last delivery (CNC) sale in the server's captured
-    fills (trade_journal.last_delivery_sale_day), equity cash being T+1 (market_state_service.settlement_day). Unknown
-    sale day -> None (the page says "sold, not settled yet"), never a guessed date."""
+    """T-2389: shares sold and not yet settled are reported apart (soldQuantity, "sold, settles <soldSettlesOn>"), never
+    as held. Two sources: Kite's used_quantity (holdings_sync_service) and the server's captured fills
+    (trade_journal.last_delivery_sales: the last delivery (CNC) sale of the symbol and the quantity it sold). Live 30
+    Oct (T+1 morning after the 29 Oct JPL sale of 6): Kite reported used_quantity 0 and still listed the 6 shares, so
+    used_quantity alone showed them as held. Until the sale settles (equity cash T+1: the sale day and the next session,
+    market_state_service.settlement_day) a sold quantity Kite still lists (held >= the part used_quantity misses) is
+    moved from held to sold; the P&L of what is held is recomputed from it (_normalize_holding). soldSettlesOn: the
+    session after the last sale's day; unknown sale day -> None (the page says "sold, not settled yet"), never a guess."""
     from src.services import market_state_service, trade_journal
 
+    try:
+        sales = trade_journal.last_delivery_sales()
+        today = market_state_service.ist_today(trade_journal._now())
+    except Exception:   # noqa: BLE001 - no readable fills: Kite's used_quantity alone, settle date unknown
+        sales, today = {}, None
     out = []
     for item in holdings:
-        sold = _known(item.get("soldQuantity"))
+        sale = sales.get(str(item.get("symbol") or "").upper())
+        try:
+            settles = market_state_service.settlement_day(sale["day"]) if sale else None
+        except Exception:   # noqa: BLE001 - a date we cannot read stays unknown; the sold quantity is still shown
+            settles = None
+        sold, held = _known(item.get("soldQuantity")) or 0.0, _known(item.get("quantity"))
+        if sale and settles and today and today <= settles and held is not None:
+            missed = sale["quantity"] - sold
+            if 0 < missed <= held:   # Kite still lists the sold shares as held
+                item = {**item, "quantity": held - missed, "soldQuantity": float(sale["quantity"]), "pnl": None}
+                sold = float(sale["quantity"])
         if not sold:
             out.append(item)
             continue
-        try:
-            day = trade_journal.last_delivery_sale_day(str(item.get("symbol") or ""))
-            settles = market_state_service.settlement_day(day).isoformat() if day else None
-        except Exception:   # noqa: BLE001 - a date we cannot read stays unknown; the sold quantity is still shown
-            settles = None
-        out.append({**item, "soldSettlesOn": settles})
+        out.append({**item, "soldSettlesOn": settles.isoformat() if settles else None})
     return out
-
 
 
 def _concentration_risk(holdings: list[dict]) -> str:

@@ -31,7 +31,8 @@ flowchart LR
   container healthy + its `services.json` `health_reads` over HTTP, `scripts/post_deploy_check.py`; no browser) and
   rolls back by itself. In
   market hours only `mm hotfix <sha> <service>` (changed-area checks, one service, auto rollback); capture services are
-  refused. Every deploy, rollback and hotfix is a row in `local-data\deploy-smoke\deploy-log.tsv`.
+  refused, except market-data with the owner's typed reason (`-OwnerReason`, `services.json` `emergency_hotfix`, lane
+  `emergency`; T-2208). Every deploy, rollback and hotfix is a row in `local-data\deploy-smoke\deploy-log.tsv`.
 - **Collector isolation (T-2123, *merged, not yet live*):** live-signals runs in its own compose project
   `<stack>-feed` (`deploy/docker/compose.feed.yaml`) with its own image and build context (`scripts/feed_context.py`:
   the import closure of `signal_engine`, `mia/config`, the requirements), on the app project's `backend` network and
@@ -138,7 +139,7 @@ flowchart LR
   writes one `market_data_upstream` record (caller, key, cache outcome, queue wait, data age).
 - **Data collection** (T-2124, *merged, not yet live*): `GET /api/operations/data-collection` (decisions) gives per
   dataset (ticks, 1m/5m/15m bars, daily, option quotes, VIX and more) the sessions held, gaps in the last 20 sessions,
-  today's ticks and reject reasons (from live-signals `/health`) and a plain verdict; shown on System > Health.
+  today's ticks and reject reasons (from live-signals `/health`) and a plain verdict; shown on System > Services (T-2445; System > Health says it in one plain line).
 - **Trading mode and house rules removed** (T-2122, *merged, not yet live*): the SHADOW / PAPER / ALERT mode, the NIFTY
   ALERT release gates, the 15-minute opening block, the stock-options block, the owner's own-rules feature and the
   never-set kill switches are deleted. The rails are: no order code, a read-only Kite allowlist, the alert-quality
@@ -243,8 +244,11 @@ Structure moves of 29 Oct, half B (no behaviour change, `docs/reviews/2026-10-29
 - one IST zone: `market_schedule.IST`; `orchestrator.clock.IST` is that object, decisions import `orchestrator.clock.IST`
   and trades `market_schedule.IST` (28 decisions and 6 trades copies deleted; the T-1530 guard keeps the list empty).
 - the pure view shapers of the ideas HTTP surface (list rows, light / compact shapes, desk and alerts views, the monitor
-  body encoding and ETag, the TTL memo) are `orchestrator/ideas/read_views.py`; `ideas/router.py` keeps the routes,
-  the request models, its cache windows and every attribute the tests patch (route table unchanged).
+  body encoding and ETag, the TTL memo) are `orchestrator/ideas/read_views.py`; the routes, the request models and the
+  cache windows are the `ideas/router/` package (T-2146, 30 Oct: `build_router` keeps the shared state and registers
+  the route groups in their old order: `idea_lists`, `idea_review`, `inbox_reads`, `inbox_decisions`,
+  `config_personal`, `monitor_view`, `links`, `process_notes`; the card annotation is `card_annotation`, the windows two
+  groups read are `shared`; route table unchanged).
 - the pure personal-trade rule and level functions (lots, verdict and sizing, advisory limits and rules, leg anchor,
   stop in force and its sources, closed-trade R and rule review, give-back, re-entry, entries history, own plan) are
   `trade_tracker/personal_rules.py`; `personal_trades.py` keeps `PersonalTracker`, its routes, the session calendar

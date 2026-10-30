@@ -200,3 +200,69 @@ def label_option_trade(entry: float, stop: float, targets: list[float], lot_size
             "r_multiple": round((exit_price - entry) / risk, 3),
             "net_r_multiple": round(net / (risk * qty), 3) if qty and net is not None else None, "lots": lots, "lot_size": lot_size,
             "bars_used": len(used), "bar_interval_minutes": round(interval.total_seconds() / 60.0, 1)}
+
+
+# ── T-2346: the managed exit (the exit the trader is shown) ──────────────────────────────────────────────────────
+# docs/reviews/2026-10-30-strategy-research.md H3c / P1: half the position exits at T1; the other half moves its stop to
+# the entry price and runs to T2 = entry + runner_t1_multiple x (T1 - entry); everything still open is flat by the plan
+# exit (D-001 revised, T-2348). Scored in its own cells next to the in-force t1_or_stop labelling (validation.yaml
+# labelling.managed_exit); T-2421 (owner 30 Oct): the gate and the certification judge it (labelling.certify_exit).
+MANAGED_EXIT = "managed_exit"
+
+
+def runner_exit(entry: float, t2: float, bars: list, after: datetime, until: datetime | None) -> float | None:
+    """The runner half after T1: stop at the entry price, target ``t2``, else the last close in the window. Starts on
+    the bar after the T1 bar (no intrabar order is known); stop first on a bar touching both; a bar opening through a
+    level fills at its open (through the stop: the worse price; through T2: a resting limit sell fills at the open).
+    The research's own runner (docs/reviews/2026-10-30-strategy-research.md H3b/H3c), moved here as the one copy."""
+    window = [b for b in bars if b.ts > after and (until is None or b.ts < until)]
+    if not window:
+        return None
+    for b in window:
+        if b.low <= entry:
+            return min(entry, b.open)
+        if b.high >= t2:
+            return max(t2, b.open)
+    return window[-1].close
+
+
+def label_managed_exit(entry: float, stop: float, targets: list[float], lot_size: int, bars: list, entry_at,
+                       costs: dict, rules: dict, plan_exit_at: datetime, policy: dict) -> dict | None:
+    """One trade under the managed exit, per lot (two halves of one lot each, averaged; the research's own measure).
+    ``plan_exit_at``: the entry session's plan exit (aware); bars ending after it are not used. None when the entry is
+    at or after the plan exit, or the trade cannot be labelled (no rupees)."""
+    if isinstance(entry_at, str):
+        entry_at = datetime.fromisoformat(entry_at.replace(" ", "T"))
+    given = (rules or {}).get("bar_interval_minutes")
+    interval = timedelta(minutes=float(given)) if given else _interval(sorted(bars or [], key=lambda b: b.ts))
+    until = plan_exit_at - interval + timedelta(seconds=1)   # the last bar used ends by the plan exit
+    if entry_at >= until:
+        return None
+    first = label_option_trade(entry, stop, targets, lot_size, bars, entry_at, costs, {**(rules or {}), "until": until})
+    if first.get("net_rupees") is None:
+        return None
+    out = {"outcome": first["outcome"], "exit_reason": "PLAN_EXIT" if first["exit_reason"] == "HORIZON_CLOSE"
+           else first["exit_reason"], "plan_exit_at": plan_exit_at.isoformat(), "runner_exit_price": None}
+    net, gross, cost = first["net_rupees"], first["gross_rupees"], first["cost_rupees"]
+    if first["outcome"] == "T1_BEFORE_STOP":
+        t1 = float(targets[0])
+        t2 = entry + float(policy["runner_t1_multiple"]) * (t1 - entry)
+        price = runner_exit(entry, t2, bars, datetime.fromisoformat(first["first_touch_at"]), until)
+        price = t1 if price is None else price   # no bar after the T1 bar: the runner exits at T1 too
+        import option_charges
+        from market_contracts.session_date import ist_today
+        dated, _ = option_charges.schedule_for(costs, ist_today(entry_at))
+        leg = costs_for(entry, price, lot_size, 1, dated, (rules or {}).get("spread"), (rules or {}).get("exchange"),
+                        (rules or {}).get("symbol"))
+        if leg["total"] is None:
+            return None
+        g2 = (price - entry) * int(lot_size)
+        share = float(policy["partial_at_t1"])
+        net = share * net + (1 - share) * (g2 - leg["total"])
+        gross = share * gross + (1 - share) * g2
+        cost = share * cost + (1 - share) * leg["total"]
+        out["runner_exit_price"] = round(price, 2)
+        out["exit_reason"] = "T1_THEN_" + ("STOP_AT_ENTRY" if price <= entry else "T2" if price >= t2 else "PLAN_EXIT")
+    risk = (entry - stop) * int(lot_size)
+    return {**out, "net_rupees": round(net, 2), "gross_rupees": round(gross, 2), "cost_rupees": round(cost, 2),
+            "net_r_multiple": round(net / risk, 3) if risk > 0 else None}

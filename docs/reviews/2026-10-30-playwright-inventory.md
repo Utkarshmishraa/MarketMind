@@ -272,11 +272,99 @@ No nightly test timing reports were present in `local-data`; it contains nightly
 | `mia/web/tests/e2e/t885-facts-only.spec.ts` | T-885 Trades shows facts only: open risk, Kite cash with its age, no 1R or daily budget; T-885 Session shows account facts (Kite base, cash, open risk), no 1R / daily budget / capital cap rows | **MOVE** | Move: the facts-only rows and absence of personal-rule wording are covered by personal-trades, session, and settings fast tests; drawer/search interactions are already covered by KEEP page interaction specs. | `mia/web/tests/personal-trades-page.test.jsx`; `mia/web/tests/session-page.test.jsx`; `mia/web/tests/settings-page.test.jsx`
 | `mia/web/tests/e2e/t895-insight-redesign.spec.ts` | T-895 Market Insight does not shift layout during data polls | **KEEP** | Keep only the Insight no-shift check across polling: this async layout behavior is unique to this page; KEEP `t608-market-insight-layout.spec.ts` does not measure layout shifts. Words, values, and other fit checks moved to fast tests or that same-page KEEP spec. Slimmed to one browser assertion. | `mia/web/tests/market-insight-screen.test.jsx`; `mia/web/tests/market-insight-fields.test.jsx`; `mia/web/tests/t898-insight-truth.test.jsx`
 | `mia/web/tests/e2e/t898-insight-truth.spec.ts` | T-898 Market Insight says what it compares and gives no advice at ${width}x${height}; T-1780 stale Kite wording stays neutral on the Market Insight signal panel | **MOVE** | Move: comparison language, neutral stale-Kite wording, and reference disclosures are covered by `t898-insight-truth.test.jsx`; the same-page layout and drawer browser behavior is covered by KEEP `t608-market-insight-layout.spec.ts`. | `mia/web/tests/t898-insight-truth.test.jsx`; `mia/web/tests/market-insight-screen.test.jsx`
-| `mia/web/tests/e2e/t906-journal-fo-close.spec.ts` | T-906 a manual F&O exit at 15:35 is accepted (F&O closes 15:40 since the closing auction); T-906 an exit after the schedule close (15:41) is refused before anything is sent | **MOVE** | Move: fixture-driven words, values, ordering, or derived state belongs in `mia/web/components/shell/model.js`; distinct browser checks are retained by the KEEP set. | `mia/web/tests/t906-journal-fo-close.test.jsx` |
+| `mia/web/tests/e2e/t906-journal-fo-close.spec.ts` | T-906 a manual F&O exit at 15:35 is submitted and recorded | **KEEP** | Keep only the browser form submission and POST acceptance; the input limits and schedule wording are covered by the same-page Vitest. | `mia/web/tests/t906-journal-fo-close.test.jsx` |
 | `mia/web/tests/e2e/t909-sound-button.spec.ts` | T-909 one sound button in the Alert box on every page, no other sound control, on / off persists across reload; T-909 an old saved mute is honoured and an old saved volume ignored | **KEEP** | Keep: the first click unlocks browser audio; focus, control width and state persistence span page navigation; browser evidence targets `mia/web/components/alerts-global/model.js`. | `mia/web/tests/t1141-shell-stream-route.test.js`; `mia/web/tests/t1645-react-desk-proxy.test.js` |
-| `mia/web/tests/e2e/t913-session-close.spec.ts` | T-913 after the close the Kite pill names the schedule\'s F&O close (15:40), not 15:30; T-913 Portfolio keeps streaming holding prices at 15:35 (the F&O session runs to 15:40) | **MOVE** | Move: fixture-driven words, values, ordering, or derived state belongs in `mia/web/components/session/model.js`; distinct browser checks are retained by the KEEP set. | `mia/web/tests/t913-session-schedule.test.jsx` |
-| `mia/web/tests/e2e/t976-thin-card-facts.spec.ts` | T-976: a THIN card names every exit fact and shows missing monitor facts | **MOVE** | Move: fixture-driven words, values, ordering, or derived state belongs in `mia/web/components/shell/model.js`; distinct browser checks are retained by the KEEP set. | none |
-| `mia/web/tests/e2e/t977-execution-facts.spec.ts` | T-977 the trade review shows the exit lesson, the entry lesson and the orders against the book; T-977 the closed list shows the range pattern of exit waits by contract liquidity | **MOVE** | Move: fixture-driven words, values, ordering, or derived state belongs in `mia/web/components/shell/model.js`; distinct browser checks are retained by the KEEP set. | none |
-| `mia/web/tests/e2e/t985-system-page.spec.ts` | T-985 one System page replaces the separate system routes at ${width}px | **MOVE** | Move: fixture-driven words, values, ordering, or derived state belongs in `mia/web/components/system/model.js`; distinct browser checks are retained by the KEEP set. | `mia/web/tests/t1403-ai-label.test.jsx`; `mia/web/tests/t1403-ai-screens.test.ts` |
+| `mia/web/tests/e2e/t913-session-close.spec.ts` | T-913 Portfolio requests a holding price stream at 15:35 | **KEEP** | Keep the request lifecycle check: the browser must start the price stream during the F&O session. The close label is covered by `t913-session-schedule.test.jsx`. | `mia/web/tests/t913-session-schedule.test.jsx` |
+| `mia/web/tests/e2e/t976-thin-card-facts.spec.ts` | T-976 a THIN card renders exit liquidity facts and the unavailable last-trade fact in order | **MOVE** | Move to a fixture-driven React render test of the Desk card and shared `FactRows`; no browser-only behavior is exercised. | `mia/web/tests/t976-t977-trade-facts.test.jsx` |
+| `mia/web/tests/e2e/t977-execution-facts.spec.ts` | T-977 opening Details reveals the execution table in the trade review | **KEEP** | Keep the browser click that expands the execution table; execution row words, values, order and unavailable state are covered by the pure model test. | `mia/web/tests/t976-t977-trade-facts.test.jsx` |
+| `mia/web/tests/e2e/t985-system-page.spec.ts` | T-985 the System page fits four viewport widths without overflow | **KEEP** | Keep the real browser geometry check across phone, tablet and desktop widths; fixture words and navigation were removed. | `mia/web/tests/t1403-ai-label.test.jsx`; `mia/web/tests/t1403-ai-screens.test.ts` |
 | `mia/web/tests/e2e/t986-ux-page-retired.spec.ts` | the retired UX review page is absent from navigation and routes | **RETIRE** | Retire: T-986 removed the UX review page in commit `531002fb4`; `rg` found no current component/lib references. | none |
 
+
+## Round 7 — batch 1/5 (T-2363; original sorted slice 1–41)
+
+Disposition: 12 browser specs kept, each for a behavior whose main purpose requires a real browser; 29 removed after their copy, data, static route, and model checks were covered by existing fast tests. The browser suite was not run.
+
+| Kept spec | Browser reason |
+|---|---|
+| `home-hydration.spec.ts` | Browser navigation from `/` must reach the canonical dashboard and hydrate there. |
+| `live-23oct-clipped-text.spec.ts` | Measures real rendered text clipping across the pages at viewport sizes. |
+| `live-23oct-page-shift.spec.ts` | Observes layout movement while live page data updates. |
+| `live-23oct-popovers.spec.ts` | Exercises actual popover open, dismiss, and focus behavior. |
+| `new-pages.spec.ts` | Exercises page navigation, filter interaction, and pagination in the browser. |
+| `personal-trades-v2-layout.spec.ts` | Measures the trade page's responsive layout at the requested viewport. |
+| `session-note-submit.spec.ts` | Exercises the real keyboard/focus and submit flow for a session note. |
+| `t1019-ui.spec.ts` | Measures UI fit and overflow at browser viewport sizes. |
+| `t1081-phone-overflow.spec.ts` | Measures phone-width overflow and the rendered summary layout. |
+| `t1095-portfolio-card-columns.spec.ts` | Measures responsive portfolio cards and table geometry. |
+| `t1105-chart-older-candles.spec.ts` | Uses a real chart pointer drag and verifies the older-candle request. |
+| `t1170-shell-fit.spec.ts` | Measures shell fit across browser viewport sizes. |
+
+Removed specs and existing fast coverage used for their non-browser claims: `session-research-tools.spec.ts` → `session-research-tools.test.jsx`; `t1011-page-names.spec.ts` → `private-app-links.test.jsx`, `removed-routes.test.js`; `t1018-trades-tab.spec.ts` → `personal-trades-page.test.jsx`, `t2086-page-scroll.test.js`; `t1021-backtest-results.spec.ts` → `t1227-system-backtest-model.test.js`, `t2341-backtest-page-model.test.jsx`; `t1022-system-layout.spec.ts` → `session-page.test.jsx`; `t1051-chart-fixes.spec.ts` and `t1106-1d-previous-session.spec.ts` → `live-chart.test.jsx`; `t1057-shared-palette.spec.ts` and `t1100-light-theme.spec.ts` → `t1057-shared-palette.test.js`; `t1068-system-kite-login.spec.ts`, `t1080-system-accounts-kite-ownership.spec.ts`, `t1089-system-kite-machine-label.spec.ts` → `settings-page.test.jsx`; `t1077-dashboard-preopen-band.spec.ts` → `morning-brief-view.test.js`, `t1528-nifty-plan-one-view.test.js`; `t1086-off-market-last-session.spec.ts` and `t1094-dashboard-desk-values.spec.ts` → `dashboard.test.jsx`, `t2113-day-net.test.jsx`; `t1087-main-text-token.spec.ts` → `t533-dashboard-readability.test.js`; `t1088-system-checks-header.spec.ts` → `session-page.test.jsx`; `t1090-system-job-incidents.spec.ts`, `t1091-system-job-details.spec.ts` → `batch-health.test.js`; `t1104-dashboard-quote-recovery.spec.ts` → the non-browser poll cadence is covered in `dashboard.test.jsx`; browser request/retry assertions were retired with this network-polling spec; `t1115-trailing-stop-alert.spec.ts` → `t2116-rail.test.jsx`; `t1121-chart-memory-soak.spec.ts` → `t1121-chart-tick-updates.test.js`; `t1139-insight-no-flicker.spec.ts` → `market-insight-screen.test.jsx`; `t1141-system-ban-list-position.spec.ts` → `t1143-kite-usage.test.js`; `t1145-interaction-sweep.spec.ts` → `live-23oct-page-shift.spec.ts`; `t1146-chart-pair.spec.ts` → `t1146-chart-pair.test.js`, `t1510-desk-list.test.js`.
+
+
+## Round 7 — batch 2/5 (T-2364; original sorted slice 42–83)
+
+Disposition: 8 kept, 34 removed. No Playwright suite run. The kept mixed specs have their text/value checks removed; fast model/component tests remain the source for those claims.
+
+| Kept spec | Browser reason |
+|---|---|
+| `t1171-phone-scroll.spec.ts` | Checks real page scroll and pinned-header geometry at phone and short-landscape sizes. |
+| `t1309-sparse-pair-sync.spec.ts` | Exercises paired chart timeframe synchronization and measures that the follower canvas fits. |
+| `t1334-hard-to-exit-sound.spec.ts` | Exercises the real keyboard path for dismissing the sound state. |
+| `t1376-themed-scrollbars.spec.ts` | Checks actual scroll-container behavior and the themed scrollbar in-browser. |
+| `t1384-system-scroll.spec.ts` | Uses keyboard scrolling and checks the health section reaches the viewport. |
+| `t1394-charts.spec.ts` | Opens the chart alert disclosure with a browser click and checks the panel appears. |
+| `t1394-shell.spec.ts` | Measures the shell header, market strip, and alert rail layout at viewport sizes. |
+| `t1439-options-first-paint.spec.ts` | Measures first client navigation timing and card geometry / layout shift as reads finish. |
+
+Removed data/copy/order checks correspond to existing fast coverage: portfolio sizing → `portfolio-model.test.js`; retired routes and AI navigation → `removed-routes.test.js`, `private-app-links.test.jsx`; strategy/backtest wording and results → `t1227-system-backtest-model.test.js`, `t2341-backtest-page-model.test.jsx`; alert polling / ETag / retry state → `dashboard.test.jsx`, `t1269-alerts-etag.test.js`; dashboard heatmap models → `dashboard.test.jsx`; page weight and lazy loading policy → `t1405-lazy-desk-chart.test.jsx`; quote age / status → `live-chart.test.jsx`; rule labels → `t2415-page-cache-rule.test.js`; trade basis and file order → `t1433-plain-basis.test.js`, `personal-trades-page.test.jsx`; paper sample → `t1403-page-screens.test.js`; news source reasons → `news-page-composition.test.js`; card ages and layout contracts → `dashboard.test.jsx`, `dashboard.test.jsx`; morning plan → `morning-brief-view.test.js`; news compactness → `news-page-composition.test.js`; system jobs/storage/restart → `batch-health.test.js`, `settings-page.test.jsx`; KPI formatting → `ui-core/t1512-fact-format.test.js`; paired chart fields and indicator values → `live-chart.test.jsx`, `t1534-chart-models.test.js`; desk parity and KPI copy → `t1574-react-desk.test.js`; help-rail copy → `private-app-links.test.jsx`.
+
+## Round 7 — batch 3/5 (T-2365; original sorted slice 84–125)
+
+Disposition: 8 kept, 34 removed. No Playwright suite run; no Vitest/node files were added or changed.
+
+| Kept spec | Browser reason |
+|---|---|
+| `t1450-news-compact-rows.spec.ts` | Measures story row wrapping and inner-scroll behavior at real viewport sizes. |
+| `t1481-phone-no-sideways.spec.ts` | Checks phone-width horizontal overflow and KPI wrapping in the rendered page. |
+| `t1484-keyboard-focus.spec.ts` | Exercises tab order, focus rings, and skip-to-alert keyboard navigation. |
+| `t1574-react-desk-suites.spec.ts` | Exercises a real KPI drawer click and Escape dismissal. |
+| `t1576-page-help-rail.spec.ts` | Opens the page help menu and rail in the browser and measures page reserve. |
+| `t1594-day-review.spec.ts` | Exercises saving a review mark and retaining it after browser navigation/reload. |
+| `t1604-holdings-fit.spec.ts` | Measures the Holdings card fit and empty-space layout at viewport sizes. |
+| `t1607-react-desk-keys.spec.ts` | Exercises the Desk's real keyboard navigation and typing guard. |
+
+Removed numeric, wording, and order checks continue in fast tests including `t1524-one-age-rule.test.js`, `t1433-plain-basis.test.js`, `t1574-react-desk.test.js`, `t1516-storage-model.test.js`, `t1534-chart-models.test.js`, `t1057-shared-palette.test.js`, `t402-news-labels.test.jsx`, `news-page-composition.test.js`, `batch-health.test.js`, `dashboard.test.jsx`, `t976-t977-trade-facts.test.jsx`, `morning-brief-view.test.js`, and `ui-core/t1512-fact-format.test.js`. Kept mixed specs retain only their browser interaction or geometry purpose.
+
+## Round 7 — batch 4/5 (T-2366; original sorted slice 126–167)
+
+Disposition: 8 kept, 34 removed. No Playwright suite run; no Vitest/node files were added or changed.
+
+| Kept spec | Browser reason |
+|---|---|
+| `t1609-options-card-fit.spec.ts` | Measures whether the Options OI rows fit without clipping at target viewport sizes. |
+| `t1645-react-desk-list-grip.spec.ts` | Exercises real pointer drag and arrow-key resize, then checks persisted browser state. |
+| `t1666-one-drawer.spec.ts` | Exercises drawer switching and browser Back/Escape dismissal. |
+| `t1917-tester-nav.spec.ts` | Verifies the actual navigation links and tabs available to a tester role. |
+| `t1919-chart-stock-search.spec.ts` | Exercises browser ticker filtering and opens the selected chart page. |
+| `t1939-chart-watch-mobile.spec.ts` | Measures manual watch controls at narrow viewport sizes. |
+| `t1942-outside-close.spec.ts` | Exercises the card toggle and its outside-close browser interaction. |
+| `t1951-touch-targets.spec.ts` | Measures rendered touch targets against the 44 px minimum. |
+
+Removed copy/value/order checks remain in fast tests including `t2322-option-context.test.jsx`, `t1057-shared-palette.test.js`, `t1574-react-desk.test.js`, `private-app-links.test.jsx`, `live-chart.test.jsx`, `t1524-one-age-rule.test.js`, `t2116-rail.test.jsx`, `dashboard.test.jsx`, and `portfolio-model.test.js`. The kept specs focus on viewport geometry, actual pointer/keyboard interactions, and page navigation.
+
+## Round 7 — batch 5/5 (T-2367; original sorted slice 168–208)
+
+Disposition: 6 kept, 35 removed. Together the five batches retain 42 of the original 208 specs. No Playwright suite run; no Vitest/node files were added or changed.
+
+| Kept spec | Browser reason |
+|---|---|
+| `t2074-chart-phone-scroll.spec.ts` | Exercises scrolling a rendered chart at phone width and checks its scroll region. |
+| `t2086-page-scroll.spec.ts` | Checks real document scrolling and pinned-shell behavior across page content. |
+| `t2116-alerts-rail-strip.spec.ts` | Measures the market strip and alerts rail geometry at viewport sizes. |
+| `t2118-chart-space-and-scroll.spec.ts` | Measures the chart, axes, and scroll area in the browser. |
+| `t895-insight-redesign.spec.ts` | Observes whether Market Insight shifts layout while live data polls. |
+| `t985-system-page.spec.ts` | Measures the System page fit across phone, tablet, and desktop viewport sizes. |
+
+Removed copy, values, and ordering remain covered by existing fast tests such as `dashboard.test.jsx`, `t2113-day-net.test.jsx`, `t2116-rail.test.jsx`, `personal-trades-page.test.jsx`, `portfolio-model.test.js`, `t976-t977-trade-facts.test.jsx`, `t1524-one-age-rule.test.js`, `market-insight-screen.test.jsx`, `t608-market-insight-layout.test.js`, and `t1403-ai-screens.test.ts`. Related browser behaviors in kept specs are explicitly named in their reasons above.

@@ -44,6 +44,11 @@
                               that one service only, its post-deploy check, auto rollback; evidence in
                               local-data\deploy-smoke\hotfix. Any time. T-2269: in the freeze a change to a backtest
                               fingerprint file (gate_store.py) is refused; off-market deploy/hotfix note the rebuild.
+    hotfix <sha> market-data -OwnerReason '<why>'
+                              T-2208: the owner-approved emergency path for wrong trading data in session (market-data
+                              only; never the collector live-signals, never jobs): the same checks for that one service,
+                              lane 'emergency' + the reason + the Windows user in deploy-log.tsv, post-deploy check and
+                              automatic rollback as always.
     dev up|down [-Mirror]     the local copy (T-1137, T-1575: its one URL is in deploy/docker/environments.json): own
                               containers/data/images, Kite login refused; replay data, or -Mirror = production's live
                               market data read-only. Prints the URL; exit 0 only when the stack came up. Any time.
@@ -97,7 +102,7 @@ function FreezeEnd {
 $localData = if ($env:MM_EVIDENCE_ONLY_ROOT) { $env:MM_EVIDENCE_ONLY_ROOT } else { Join-Path $repo 'local-data' }
 $lastGood = Join-Path $localData 'deploy-smoke\last-good.txt'
 . (Join-Path $repo 'deploy\docker\DeployEvidence.ps1')   # T-1487/T-1488: the evidence rules and the deploy record
-$script:Lane = ''; $script:LaneEvidence = ''
+$script:Lane = ''; $script:LaneEvidence = ''; $script:EmergencyReason = ''
 function TakeOption([string[]]$items, [string]$name) {
     # '<name> <value>' out of the positional arguments: @{ Found; Value; Rest }
     $items = @($items | Where-Object { $_ -ne $null })
@@ -190,6 +195,8 @@ function Deploy([string]$sha, [string]$service, [switch]$Reuse, [string]$HotfixE
     if ($RestartAll) { $a += '-RestartAll' }   # T-1707: recreate every service, not only the changed ones
     # T-1487: in the change freeze Run-Docker starts one service only with the hotfix check's PASSED evidence for this SHA
     if ($HotfixEvidence) { $a += @('-HotfixEvidence', $HotfixEvidence) }
+    # T-2208: the owner's reason of an emergency market-data hotfix, for the deploy and its automatic rollback alike
+    if ($script:EmergencyReason) { $a += @('-EmergencyReason', $script:EmergencyReason) }
     $env:MM_SMOKE_BY_CALLER = '1'   # Run-Docker skips its own smoke; ours below adds the rollback
     Say "deploy $sha $service"
     # T-2314 (29 Oct night: two deploys failed "docker compose build failed" and the filter hid the cause): the whole
@@ -434,7 +441,8 @@ switch ($Command) {
         # T-1416 (owner 22 Oct: instant rollback): the last good SHA (or the one given), from its commit-tagged images
         $dry = $Rest -contains '-DryRun'
         $args2 = @($Rest | Where-Object { $_ -ne '-DryRun' })
-        $sha = if ($args2.Count -gt 0) { $args2[0] } elseif (Test-Path -LiteralPath $lastGood) { (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim() } else { '' }
+        # T-2355: no SHA = the release before the current one (last-good.txt is already the current release)
+        $sha = if ($args2.Count -gt 0) { $args2[0] } else { Get-MmRollbackSha -LocalData $localData }
         if (-not $sha) { Say 'usage: rollback [sha] [service] [-DryRun]   (no last good SHA is recorded)'; exit 2 }
         $service = $args2 | Select-Object -Skip 1 -First 1
         if ($dry) {
@@ -456,16 +464,29 @@ switch ($Command) {
     'hotfix' {
         # T-1253: `hotfix <sha> <service>` (the old order <service> <sha> still works). The rules (one service, no compose,
         # migrations, dependency locks or shared config, every changed file reached by a test) live in scripts/hotfix_plan.py.
-        if ($Rest.Count -lt 2) { Say "usage: hotfix <sha> <service>   ($((Get-MmServices -Kind hotfixable) -join ', '))"; exit 2 }
-        if ($Rest[0] -in $KnownServices) { $service, $sha = $Rest[0], $Rest[1] } else { $sha, $service = $Rest[0], $Rest[1] }
-        $code = InWsl 'scripts/hotfix-check.sh' @($sha, $service)
+        # T-2208 (owner 30 Oct 17:20): [-OwnerReason '<why>'] = the owner-approved emergency path for market-data in
+        # session (Get-MmEmergencyHotfix: market-data only, never the collector or jobs); the same checks, then lane
+        # 'emergency' with the reason and the Windows user in deploy-log.tsv; the post-deploy check and rollback as always.
+        $own = TakeOption $Rest '-OwnerReason'
+        $pos = @($own.Rest)
+        if ($pos.Count -lt 2) { Say "usage: hotfix <sha> <service>   ($((Get-MmServices -Kind hotfixable) -join ', ')); market-data only with -OwnerReason '<why>' (T-2208)"; exit 2 }
+        if ($pos[0] -in $KnownServices) { $service, $sha = $pos[0], $pos[1] } else { $sha, $service = $pos[0], $pos[1] }
+        $em = Get-MmEmergencyHotfix -Service $service -Found:$own.Found -Reason $own.Value
+        if (-not $em.Allowed) { Say $em.Message; exit 2 }
+        $checkArgs = @($sha, $service)
+        if ($em.Lane) { $checkArgs += '--owner-approved'; Say "owner-approved emergency hotfix of $service ($($em.Evidence)); the collector is not touched" }
+        $code = InWsl 'scripts/hotfix-check.sh' $checkArgs
         $evidenceFile = Join-Path $repo 'local-data\deploy-smoke\hotfix\latest.txt'
         $evidence = if (Test-Path -LiteralPath $evidenceFile) { (Get-Content -LiteralPath $evidenceFile -TotalCount 1).Trim() -replace '^/mnt/([a-z])/', '$1:/' } else { '' }
         if ($code -eq 3) { Say "hotfix REFUSED for $sha ($service): it waits for $(FreezeEnd) and the full gate (mm gate, then mm deploy)"; exit 3 }
         if ($code -ne 0) { Say "hotfix checks FAILED for $sha ($service): nothing deployed"; exit 1 }
         $script:Lane = 'hotfix'; $script:LaneEvidence = $evidence   # T-1488: the record names the check that allowed it
+        if ($em.Lane) {
+            $script:Lane = $em.Lane; $script:LaneEvidence = "$evidence; $($em.Evidence)"; $script:EmergencyReason = $em.Reason
+            if ($evidence) { Set-Content -LiteralPath (Join-Path $evidence 'owner-reason.txt') -Value $em.Evidence -Encoding utf8 }
+        }
         $rc = DeployWithSmoke $sha $service -HotfixEvidence $evidence
-        if ($evidence) { Set-Content -LiteralPath (Join-Path $evidence 'deploy.txt') -Value "deploy+check exit $rc at $(Get-Date -Format o) service=$service" -Encoding ascii }
+        if ($evidence) { Set-Content -LiteralPath (Join-Path $evidence 'deploy.txt') -Value "deploy+check exit $rc at $(Get-Date -Format o) service=$service lane=$($script:Lane)" -Encoding ascii }
         exit $rc
     }
     'dev' {

@@ -378,6 +378,34 @@ def _open_store() -> tuple[Any, str]:
     return gate_store.GateStore(path, read_only=True), gate_store.current_version()
 
 
+def _report_file() -> Path | None:
+    """T-2432: backtest/gate_report.json under the replay data root (validation.yaml backtest_gate.report_file)."""
+    from replay_lab.backtest import data_root, load_config as backtest_config
+    from replay_lab.splits import load_validation
+    root = data_root(backtest_config())
+    name = (load_validation().get("backtest_gate") or {}).get("report_file", "backtest/gate_report.json")
+    return root / name if root is not None else None
+
+
+def _closest(version: str | None) -> dict:
+    """T-2432: the "closest to certified" list from the certification report against the configs now in force; any
+    failure is stated, never an empty list (orchestrator/certification_distance.py)."""
+    try:
+        from orchestrator import certification_distance
+        from orchestrator.ideas.risk_gate import load_config as risk_config
+        from replay_lab.backtest import gate_rules
+        from replay_lab.splits import load_validation
+        path = _report_file()
+        if path is None or not path.is_file():
+            return {"state": "UNAVAILABLE", "reason": "no certification report found", "cells": []}
+        risk, _ = risk_config()
+        return certification_distance.closest(json.loads(path.read_text(encoding="utf-8")),
+                                              risk.get("backtest_gate") or {}, load_validation(), version, gate_rules)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("certification_distance_unreadable error=%s", type(exc).__name__)
+        return {"state": "UNAVAILABLE", "reason": f"certification report unreadable ({type(exc).__name__})", "cells": []}
+
+
 def _page_build() -> dict:
     """The Backtest page's answer built from the store: the family table plus (T-2341) its recent windows."""
     opened: list = []
@@ -391,7 +419,14 @@ def _page_build() -> dict:
     # T-2341: the recent windows come with this page read only (never with the submit check's build_summary)
     if summary.get("state") not in ("OK", "OLDER_VERSION"):
         return summary
-    return attach_recent(summary, opened[0] if opened else None)
+    built = attach_recent(summary, opened[0] if opened else None)
+    # T-2432: what each idea still misses for certification, from the certification run's own report (one read)
+    built["closest_to_certified"] = _closest(summary.get("config_version"))
+    # T-2447: the exit these figures judge (T-2421), in words from the one switch (backtest_gate.judged_exit_words), so
+    # the page names it next to every figure; the setting is part of the rule version, so it is kept with the answer
+    from orchestrator.ideas.backtest_gate import judged_exit_words
+    built["judged_exit"] = judged_exit_words()
+    return built
 
 
 KEPT_STATES = ("OK", "OLDER_VERSION", "EMPTY")
@@ -431,6 +466,12 @@ def page_summary() -> dict:
         trades_path, rejected_path, _ = _recent_files()
         inputs += [trades_path, rejected_path]
     except Exception:  # noqa: BLE001 - attach_recent states this in the answer, which is then not kept
+        pass
+    try:   # T-2432: a new certification run rewrites this report; it is part of the kept answer's key
+        report = _report_file()
+        if report is not None:
+            inputs.append(report)
+    except Exception:  # noqa: BLE001 - the list states its own read failure
         pass
 
     def compute() -> dict:

@@ -28,7 +28,7 @@ def no_background_idea_scans(monkeypatch):
     """Test apps use fake credentials; the live idea worker must never reach real data sources."""
     monkeypatch.setenv("IDEAS_WORKER_ENABLED", "false")
     monkeypatch.setenv("APPROVAL_INBOX_URL", "")
-    monkeypatch.setenv("DECISION_SCHEDULER_ENABLED", "false")   # T-250: the server-side cycle must not run in unit tests
+    monkeypatch.setenv("NIFTY_CONTEXT_ENABLED", "false")   # T-2144: the NIFTY context source must not run in unit tests
     monkeypatch.setenv("CAPITAL_SNAPSHOT_WORKER_ENABLED", "false")   # T-948: no Kite margins read in unit tests
     monkeypatch.setenv("OPERATIONS_SUMMARY_CACHE_SECONDS", "0")
     monkeypatch.setenv("MARKET_CONTEXT_WARM_ENABLED", "false")   # T-968: no warm-up Insight reads in unit tests
@@ -94,6 +94,18 @@ def fresh_liquidity_state():
 
 
 @pytest.fixture(autouse=True)
+def fresh_kept_upstream_answers():
+    """Perf sweep 30 Oct: the risk budget's kept margins / Tracker positions answers are process-wide (one per source);
+    no test sees another's (nor a background read bound to another test's event loop)."""
+    from orchestrator import risk_budget_router
+    for kept in (risk_budget_router.KEPT_MARGINS, risk_budget_router.KEPT_POSITIONS):
+        kept.reset()
+    yield
+    for kept in (risk_budget_router.KEPT_MARGINS, risk_budget_router.KEPT_POSITIONS):
+        kept.reset()
+
+
+@pytest.fixture(autouse=True)
 def fresh_early_exit_bars_source():
     """build_router registers a process-wide early-exit bar source (T-331); keep one test's router from leaking it into the next
     (test_early_exit's monitor test expects 'no bar source wired' unless it registers one itself)."""
@@ -134,7 +146,7 @@ def pytest_runtest_teardown(item, nextitem):
 @pytest.fixture(autouse=True)
 def _no_annotation_config_cache(monkeypatch):
     """Owner 20 Oct: the Desk caches its annotation config for 30 s in service; tests change config between reads."""
-    from orchestrator.ideas import router as ideas_router
+    from orchestrator.ideas.router import card_annotation
     from orchestrator.ideas import read_views
-    monkeypatch.setattr(ideas_router, "ANNOT_CONFIG_TTL", 0.0)
+    monkeypatch.setattr(card_annotation, "ANNOT_CONFIG_TTL", 0.0)
     read_views._ANNOT_CONFIG.update(value=None, at=0.0)

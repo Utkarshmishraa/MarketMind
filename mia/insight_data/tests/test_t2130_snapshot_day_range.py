@@ -21,7 +21,12 @@ EXPIRIES = ("2026-11-04", "2026-11-11")
 @pytest.fixture
 def store(tmp_path):
     s = SnapshotStore(tmp_path / "snapshots.db")
-    conn = s.connect()
+    with s.connect() as conn:   # T-2441: the store's pooled connection (commits on leaving the block)
+        _seed(conn)
+    return s
+
+
+def _seed(conn) -> None:
     sid = 0
     for day in DAYS:
         start = datetime.fromisoformat(f"{day}T09:15:00+05:30")
@@ -38,25 +43,18 @@ def store(tmp_path):
                                   900 + sid))
                     conn.executemany("INSERT INTO chain_rows (snapshot_id, strike, side, oi, oi_change) VALUES (?,?,?,?,?)",
                                      [(sid, 25000 + k * 50, side, 10 * k, k) for k in range(3) for side in ("CE", "PE")])
-    conn.commit()
-    conn.close()
-    return s
 
 
-def _captured(monkeypatch, call) -> tuple[object, list[str]]:
+def _captured(store, call) -> tuple[object, list[str]]:
+    """The statements `call` runs on the store's connection (T-2441: one pooled connection per thread, traced)."""
     seen: list[str] = []
-    real = sqlite3.connect
-
-    def connect(*args, **kwargs):
-        conn = real(*args, **kwargs)
+    with store.connect() as conn:
         conn.set_trace_callback(seen.append)
-        return conn
-
-    monkeypatch.setattr(sqlite3, "connect", connect)
     try:
         out = call()
     finally:
-        monkeypatch.setattr(sqlite3, "connect", real)
+        with store.connect() as conn:
+            conn.set_trace_callback(None)
     return out, [s for s in seen if s.startswith("SELECT") and "_snapshots" in s]
 
 
@@ -71,7 +69,7 @@ def test_day_range_is_the_like_prefix():
         day_range("")
 
 
-def test_day_reads_use_an_index_and_return_what_like_returned(store, monkeypatch):
+def test_day_reads_use_an_index_and_return_what_like_returned(store):
     day, like = "2026-10-29", "2026-10-29%"
     calls = {
         "day_counts": lambda: store.day_counts(day),
@@ -82,7 +80,7 @@ def test_day_reads_use_an_index_and_return_what_like_returned(store, monkeypatch
     }
     results, statements = {}, {}
     for name, call in calls.items():
-        results[name], statements[name] = _captured(monkeypatch, call)
+        results[name], statements[name] = _captured(store, call)
         assert statements[name], name
     conn = sqlite3.connect(store.path)
     try:
@@ -97,9 +95,11 @@ def test_day_reads_use_an_index_and_return_what_like_returned(store, monkeypatch
         old_idx = conn.execute("SELECT COUNT(*) FROM index_snapshots WHERE captured_at LIKE ?", (like,)).fetchone()[0]
         assert results["day_counts"] == {"chain_snapshots": old_snaps, "chain_rows": old_rows, "index_snapshots": old_idx}
         assert old_snaps == {"NIFTY": 40, "BANKNIFTY": 40} and old_idx == 40
-        old_summary = conn.execute("SELECT symbol, COUNT(*), MIN(captured_at), MAX(captured_at) FROM chain_snapshots "
-                                   "WHERE captured_at LIKE ? GROUP BY symbol", (like,)).fetchall()
-        assert results["summary"]["symbols"] == {s: {"snapshots": n, "first": a, "last": b} for s, n, a, b in old_summary}
+        old_summary = conn.execute("SELECT symbol, COUNT(*), COUNT(DISTINCT captured_at), MIN(captured_at), "
+                                   "MAX(captured_at) FROM chain_snapshots WHERE captured_at LIKE ? GROUP BY symbol",
+                                   (like,)).fetchall()
+        assert results["summary"]["symbols"] == {s: {"snapshots": n, "minutes": m, "first": a, "last": b}
+                                                 for s, n, m, a, b in old_summary}   # T-2443: + distinct minutes
         old_timeline = conn.execute("SELECT s.captured_at FROM chain_snapshots s WHERE s.symbol='NIFTY' AND s.captured_at"
                                     " LIKE ? AND s.expiry=? ORDER BY s.captured_at", (like, EXPIRIES[0])).fetchall()
         assert [p["timestamp"] for p in results["timeline"]] == [r[0] for r in old_timeline] and len(old_timeline) == 20

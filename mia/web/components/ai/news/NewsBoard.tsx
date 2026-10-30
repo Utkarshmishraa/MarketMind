@@ -6,15 +6,20 @@
 // NSE-linked filter, refresh and Load more sit in the first card ("Find stories"). While AI is off the stored headlines
 // still show and the Feed KPI says so. Feed errors are in the Feed KPI's drawer; knowledge counts are on Knowledge.
 import {useEffect, useState, type ReactNode} from 'react';
-import {useQueries, useQueryClient} from '@tanstack/react-query';
+import {useQueries, useQuery, useQueryClient} from '@tanstack/react-query';
 import {Chip, PageLayout, type GridCard} from '@/components/ui';
 import {getMarketNews} from '@/lib/api-client';
 import {istDateTime} from '@/lib/ist-format';
 import {newsQuery} from '@/hooks/useNews';
 import type {NewsPageBody} from '@/hooks/useNews';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
+import {useHoldings} from '@/hooks/useHoldings';
+import {kitePositionsQuery} from '@/hooks/usePersonalTrades';
+import {getKiteHoldingsResult} from '@/lib/api-client';
+import {fetchWatchlist} from '@/components/paper-ledger/outside-calls';
 import type {OpsBoard} from '@/hooks/useOpsBoard';
-import {QUERY_KEYS} from '@/hooks/query-core';
+import {QUERY_KEYS, useDataset} from '@/hooks/query-core';
+import {holdingSymbols, ideaSymbols, movesBySymbol, positionSymbols, rankStories, symbolsNeedingPrice, watchlistSymbols, type NewsGroup} from './priority';
 import {useShellSession} from '@/lib/shell-session';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {mapFeed, NEWS_PAGE_SIZE, WINDOWS} from './model';
@@ -29,7 +34,6 @@ import {ContractLink} from '@/components/chart/quick-view-context';
 
 const selectAi = (board: OpsBoard) => board.ai;
 
-const PER_CARD = 8;     // stories a card lists (the rest of the window goes to the next card; a card shows as many as fit)
 
 /** the story's place (drawer): India effect, India or its region; its stocks are chips, never a text prefix (T-1485) */
 const placeOf = (story: StoryView) => (story.india ? 'India effect' : story.region === 'IN' ? 'India' : story.region);
@@ -60,9 +64,9 @@ function StoryFull({story}: {story: StoryView}) {
  * lines, source and time on one line, a symbol chip. T-2115 (owner 28-29 Oct): a card is as tall as its rows (at most
  * PER_CARD), so every story the card holds is listed; the drawer holds every story in full.
  */
-export function StoryList({stories}: {stories: Array<{story: StoryView; pinned: boolean}>}) {
+export function StoryList({stories}: {stories: Array<{story: StoryView; pinned: boolean; why?: string; move?: string | null; stock?: string | null}>}) {
   return <div className={own.storyList} data-testid="news-story-list" data-total={stories.length}>
-    {stories.map(({story, pinned}) => (
+    {stories.map(({story, pinned, why, move, stock}) => (
       <article key={story.key} className={own.storyRow} data-testid="news-story" data-region={story.region}>
         <p className={own.rowHead}>
           {story.url ? <a className={styles.storyLink} href={story.url} target="_blank" rel="noopener noreferrer" title={story.title}>{story.title}</a> : story.title}
@@ -75,24 +79,22 @@ export function StoryList({stories}: {stories: Array<{story: StoryView; pinned: 
           {!pinned && story.india ? <span className="ui-chip" data-tone="info">India effect</span> : null}
           <SymbolChips story={story} />
         </p>
+        {why ? <p className={own.rowMeta} data-testid="news-story-why">{why}{move ? <> · <span data-testid="news-story-move" title={`${stock || ''} move today`}>{stock ? `${stock} ` : ''}{move}</span></> : null}</p> : null}
       </article>
     ))}
   </div>;
 }
 
-/** Cards of compact rows: the pinned stories first, then the rest in chunks of PER_CARD. */
-function storyCards(pinned: StoryView[], rest: StoryView[]): GridCard[] {
-  const make = (id: string, title: string, list: Array<{story: StoryView; pinned: boolean}>): GridCard => {
-    const detail = <>{list.map(({story}) => <StoryFull key={story.key} story={story} />)}</>;
-    return {id, title, body: <StoryList stories={list} />, detail};
-  };
-  const cards: GridCard[] = [];
-  if (pinned.length) cards.push(make('stories-pinned', `Pinned · ${pinned.length}`, pinned.map((story) => ({story, pinned: true}))));
-  for (let i = 0; i < rest.length; i += PER_CARD) {
-    const chunk = rest.slice(i, i + PER_CARD);
-    cards.push(make(`stories-${i / PER_CARD + 1}`, `Stories ${i + 1}–${i + chunk.length}`, chunk.map((story) => ({story, pinned: false}))));
-  }
-  return cards;
+/** One card per group (T-2448): what touches the trader first; each story shows why, and the stock's move today beside it. */
+export function groupCards(groups: NewsGroup[]): GridCard[] {
+  return groups.map((g) => ({
+    id: `stories-${g.id}`, title: `${g.title} · ${g.stories.length}`,
+    body: <div data-testid="news-group" data-group={g.id}>
+      <p className={own.text}>{g.hint}</p>
+      <StoryList stories={g.stories.map((r) => ({story: r.story, pinned: false, why: r.why, move: r.move?.text || null, stock: r.stock}))} />
+    </div>,
+    detail: <>{g.stories.map((r) => <StoryFull key={r.story.key} story={r.story} />)}</>,
+  }));
 }
 
 export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
@@ -135,6 +137,22 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
     }
   };
 
+  // T-2448: the trader's own symbols, from reads other pages already make (one React Query key each)
+  const kitePositions = useQuery(kitePositionsQuery());
+  const holdingsRead = useQuery({queryKey: QUERY_KEYS.portfolioKiteHoldings, queryFn: () => getKiteHoldingsResult(), staleTime: 60_000, refetchOnWindowFocus: false});
+  const watchRead = useQuery({queryKey: QUERY_KEYS.outsideWatchlist(), queryFn: () => fetchWatchlist(fetch), staleTime: 30_000, retry: false, refetchOnWindowFocus: false});
+  const ideasRead = useDataset('deskIdeas');
+  const holdingRows = holdingsRead.data?.ok ? holdingsRead.data.rows : [];
+  const mine = {positions: positionSymbols(kitePositions.data), holdings: holdingSymbols(holdingRows),
+    watchlist: watchlistSymbols(watchRead.data), ideas: ideaSymbols(ideasRead.data)};
+  const allStories = [...feed.pinned, ...feed.stories];
+  const heldMoves = movesBySymbol(holdingRows, null);
+  const need = symbolsNeedingPrice(rankStories(allStories, mine), heldMoves);
+  const priceRead = useHoldings(need, need.length > 0, false);   // one batched read of the stocks named, never one per story
+  const moves = movesBySymbol(holdingRows, priceRead.data);
+  const groups = rankStories(allStories, {...mine, moves});
+  const newestStory = allStories.reduce<string | null>((best, s) => (s.publishedAt && (!best || Date.parse(s.publishedAt) > Date.parse(best)) ? s.publishedAt : best), null);
+
   const kpis = newsKpis(bodies, {tab, aiOff, aiBusy, failed: first.isError, now, closed});
   const feedKpi = kpis.find((k) => k.id === 'feed');
   if (feedKpi) {
@@ -155,6 +173,7 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
     <label>Search <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Oil, rates, NIFTY…" aria-label="Search headlines" /></label>
     <label className={own.check}><input type="checkbox" checked={linkedOnly} onChange={(e) => setLinkedOnly(e.target.checked)} /> NSE-linked stories</label>
     <span role="status" className={own.text}>{feed.matching} matching · {feed.loaded} loaded · {feed.total} source records</span>
+    <span className={own.text} data-testid="news-library-line">Library: newest story {newestStory ? `${istDateTime(newestStory)} IST` : 'time not available'} · <a href="/system?tab=ai">AI library figures: System › AI</a></span>
     <span className={own.actions}>
       <button type="button" className={styles.copy} disabled={first.isPending || refreshing || feed.refreshing} onClick={refresh}>
         {refreshing || feed.refreshing ? 'Refreshing feed…' : 'Refresh news'}</button>
@@ -165,7 +184,7 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
     {refreshError ? <p role="alert" className={own.text}>Refresh failed: {refreshError}</p> : null}
   </div>};
 
-  const stories = storyCards(feed.pinned, feed.stories);
+  const stories = groupCards(groups);
   const empty: GridCard[] = first.isError ? [{id: 'none', title: 'Market news', state: 'na', reason: first.error instanceof Error ? first.error.message : 'Could not load market news'}]
     : first.isSuccess && !feed.loaded ? [{id: 'none', title: feed.refreshing ? 'Checking the news feed' : 'No stories', body: <p className="ui-state">
       {feed.refreshing ? 'News sources are being refreshed in the background. This page updates when the fetch completes.' : feed.noSources}</p>}]

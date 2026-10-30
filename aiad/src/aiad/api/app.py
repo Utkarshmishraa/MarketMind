@@ -20,7 +20,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from aiad.analytics.trades import analyze_trades
-from aiad.api.jobs import DEFAULT_DEADLINE_SECONDS, JobManager
+from aiad.api.jobs import DEFAULT_DEADLINE_SECONDS, MAX_ANSWER_WAIT_SECONDS, JobManager, answer_budget
 from aiad.api.proposals import ProposalStore
 from aiad.api.propose_stream import propose_events
 from aiad.api import knowledge_routes, test_gate
@@ -84,6 +84,18 @@ class ApplyRequest(BaseModel):
 
 class MarketExplainRequest(BaseModel):
     decision_id: str | None = Field(default=None, min_length=1, max_length=80)
+
+
+class AskMarketMindRequest(BaseModel):
+    """T-2450 Ask MarketMind: the question, MarketMind's facts (computed by MIA with no AI), an optional subject and the
+    conversation to continue (kept in AIAD's database, never in the browser)."""
+    question: str = Field(min_length=3, max_length=500)
+    facts: dict = Field(default_factory=dict)
+    symbol: str | None = Field(default=None, max_length=30, pattern=r"^[A-Za-z0-9&_.-]+$")
+    conversation_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+
+
+ASK_WAIT_SECONDS = 110.0      # under the web write proxy's 120 s; a slower answer says so instead of hanging
 
 
 class MarketAskRequest(BaseModel):
@@ -386,6 +398,12 @@ def create_app(
             deadline = float(req.constraints.get("deadline_seconds", DEFAULT_DEADLINE_SECONDS))
         except (TypeError, ValueError):
             deadline = DEFAULT_DEADLINE_SECONDS
+        # T-2451: a caller's time budget bounds the queue wait and every model attempt (one timeout chain)
+        budget = answer_budget(req.constraints)
+        run_kw: dict = {}
+        if budget is not None:
+            deadline = min(deadline, budget)
+            run_kw["deadline"] = time.monotonic() + budget
 
         priority = str(req.constraints.get("priority", "normal")).lower()
 
@@ -393,7 +411,7 @@ def create_app(
             conn = open_db()
             row = request_log.start(conn, client, req, priority)
             try:
-                result = run_intelligence(req, conn, cancelled=cancel.is_set).model_dump(mode="json")
+                result = run_intelligence(req, conn, cancelled=cancel.is_set, **run_kw).model_dump(mode="json")
                 request_log.finish(conn, row, result)
                 return result
             except Exception:
@@ -438,6 +456,39 @@ def create_app(
     @app.delete("/v1/intelligence/jobs/{job_id}")
     def cancel_job(job_id: str, client: str = Depends(client_guard)) -> dict:
         return {"cancelled": jobs.cancel(job_id, client)}
+
+    @app.post("/v1/ask")
+    def ask_marketmind(body: AskMarketMindRequest, request: Request, client: str = Depends(client_guard)) -> dict:
+        """T-2450 Ask MarketMind: MIA's facts in, the answer's checked sentences out (each passed the wording guard and
+        the figure check), with library sources and the provider label. Runs as one high-priority job behind the
+        single-inference lock (the same queue and request log as every analysis). Never an order, never advice."""
+        from aiad.intelligence import ask
+        from aiad.intelligence.contracts import IntelligenceResult
+
+        check_size(request)
+        require_capability(client, "market/answer_question")
+
+        def run(req: IntelligenceRequest) -> IntelligenceResult:
+            job_id = submit_job(req, client)
+            deadline = time.monotonic() + ASK_WAIT_SECONDS
+            while time.monotonic() < deadline:
+                job = jobs.get(job_id, client)
+                if job is not None and job.is_finished:
+                    if job.result is not None:
+                        return IntelligenceResult.model_validate(job.result)
+                    break
+                time.sleep(0.1)
+            else:
+                jobs.cancel(job_id, client)
+            return IntelligenceResult(request_id=req.request_id, domain=req.domain, task=req.task, status="unavailable",
+                                      warnings=["the local AI did not answer in time; the facts above are complete"])
+
+        conn = open_db()
+        try:
+            return ask.answer(conn, client, body.question, body.facts, run=run, conversation_id=body.conversation_id,
+                              symbol=body.symbol, search=knowledge.search_knowledge)
+        finally:
+            conn.close()
 
     # ---- knowledge (moved from MIA, T-104): hosts publish documents and search; AIAD owns the store ----
 
@@ -773,15 +824,30 @@ def create_app(
         req: IntelligenceRequest, request: Request, response: Response, wait: float = 60.0,
         client: str = Depends(client_guard),
     ) -> dict:
-        """Convenience: submit and wait up to `wait` seconds; otherwise return 202 with the job id."""
+        """Convenience: submit and wait up to `wait` seconds (at most MAX_ANSWER_WAIT_SECONDS); otherwise return 202
+        with the job id for a caller that polls. T-2451: a caller that sends its time budget
+        (`constraints.budget_seconds`) and waits for all of it gets an answer inside it: the result, or "timed_out"
+        with the job cancelled, never a 202 it would not collect while the GPU keeps working."""
         check_size(request)
+        budget = answer_budget(req.constraints)
         job_id = submit_job(req, client)
-        deadline = time.monotonic() + min(120.0, max(0.0, wait))
+        limit = min(MAX_ANSWER_WAIT_SECONDS, max(0.0, wait))
+        waits_whole_budget = budget is not None and limit >= budget
+        if budget is not None:
+            limit = min(limit, budget)
+        deadline = time.monotonic() + limit
         while time.monotonic() < deadline:
             job = jobs.get(job_id, client)
             if job is not None and job.is_finished:
                 return job_view(job)
             time.sleep(0.1)
+        job = jobs.get(job_id, client)
+        if job is not None and job.is_finished:
+            return job_view(job)
+        if waits_whole_budget:
+            jobs.cancel(job_id, client)   # no further attempt starts; a running model call ends at its cut timeout
+            return {"job_id": job_id, "status": "timed_out",
+                    "error": f"no answer within the caller's time budget ({budget:.0f} s); the request was stopped"}
         response.status_code = 202
         return {"job_id": job_id, "status": "queued_or_running"}
 
@@ -811,6 +877,20 @@ def create_app(
             "reasons": [redact(str(r)) for r in ctx.reasons[:6]],
         }
 
+    def nifty_context_view(raw: dict) -> dict:
+        """MIA's NIFTY context for the status card: what MIA sent, with its data quality judged here in code."""
+        ctx = market.DecisionContext.model_validate(market.nifty_context_input(raw))
+        _evidence, quality = market.build_evidence(ctx, datetime.now(UTC))
+        summary = raw.get("summary") or {}
+        return {
+            "available": raw.get("available", True), "reason": raw.get("reason"), "as_of": raw.get("as_of"),
+            "instrument": ctx.instrument, "bias": summary.get("bias"), "text": summary.get("text"),
+            "close": summary.get("close"), "regime": summary.get("regime"),
+            "not_available": summary.get("not_available") or {}, "levels": raw.get("levels"),
+            "stale": raw.get("stale"), "market_closed": raw.get("market_closed"),
+            "data_quality": quality, "reasons": [redact(str(r)) for r in ctx.reasons[:6]],
+        }
+
     def run_ui_logged(req: IntelligenceRequest, cancel_flag: threading.Event):
         """Analyses asked from AIAD's own UI are logged like service requests (client "aiad-ui", T-117)."""
         conn = open_db()
@@ -829,12 +909,12 @@ def create_app(
     def market_status() -> dict:
         connector = mia()
         health = connector.health()
-        out: dict = {"mia_url": connector.base_url, **health, "decision": None}
+        out: dict = {"mia_url": connector.base_url, **health, "nifty_context": None}
         if health["reachable"]:
             try:
-                out["decision"] = decision_view(connector.latest_decision())
+                out["nifty_context"] = nifty_context_view(connector.latest_nifty_context())
             except ConnectorError as exc:
-                out["decision_error"] = str(exc)
+                out["nifty_context_error"] = str(exc)
         return out
 
     @app.get("/v1/market/decisions", dependencies=[Depends(guard)])
@@ -1016,7 +1096,7 @@ def create_app(
 
     @app.post("/v1/market/explain", dependencies=[Depends(guard)])
     async def market_explain(req: MarketExplainRequest, request: Request) -> StreamingResponse:
-        """Explain a MIA decision (the latest unless decision_id is given) with a local model."""
+        """Explain a recorded MIA decision (decision_id) or, without one, MIA's current NIFTY context, with a local model."""
         cancel = threading.Event()
 
         def make_events():
@@ -1030,7 +1110,7 @@ def create_app(
                         return
                     context = found[0]
                 else:
-                    context = connector.latest_decision()
+                    context = market.nifty_context_input(connector.latest_nifty_context())
                 emit({"type": "stage", "stage": "analyzing"})
                 result = run_ui_logged(
                     IntelligenceRequest(domain="market", task="explain_decision", context=context), cancel_flag)

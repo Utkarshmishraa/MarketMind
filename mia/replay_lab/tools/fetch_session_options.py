@@ -44,8 +44,10 @@ def index_chain_contracts(session: date, state: Path = INSIGHT_STATE, width: int
     if not db.is_file() or listing is None:
         return {}
     with sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=30) as conn:
-        rows = conn.execute("SELECT symbol, expiry, atm, captured_at FROM chain_snapshots WHERE captured_at LIKE ? "
-                            "ORDER BY captured_at", (f"{session.isoformat()}%",)).fetchall()
+        # T-2377 (T-2133): the indexed half-open day range, not LIKE 'day%' (SQLite never uses the index for that LIKE)
+        from market_contracts.session_date import day_range
+        rows = conn.execute("SELECT symbol, expiry, atm, captured_at FROM chain_snapshots WHERE captured_at >= ? AND captured_at < ? "
+                            "ORDER BY captured_at", day_range(session.isoformat())).fetchall()
     last: dict[str, tuple] = {}
     for symbol, expiry, atm, _ in rows:
         if atm and expiry and expiry >= session.isoformat():

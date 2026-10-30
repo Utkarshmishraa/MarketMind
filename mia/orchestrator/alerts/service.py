@@ -851,9 +851,9 @@ def _held_hold(conn: sqlite3.Connection, idea_id: str | None) -> dict | None:
     if not idea_id:
         return None
     try:
-        row = conn.execute("SELECT payload_json FROM notification_inbox WHERE status='HELD_BACKTEST' AND"
-                           " json_extract(payload_json, '$.idea_id')=? ORDER BY received_at DESC LIMIT 1",
-                           (idea_id,)).fetchone()
+        from orchestrator.inbox import IDEA_ID_EXPR   # T-2377 (T-2133): the indexed expression, not a raw json_extract
+        row = conn.execute(f"SELECT payload_json FROM notification_inbox WHERE status='HELD_BACKTEST' AND"
+                           f" {IDEA_ID_EXPR}=? ORDER BY received_at DESC LIMIT 1", (idea_id,)).fetchone()
     except sqlite3.Error:
         return {"code": "UNREADABLE", "reason": "the backtest hold could not be read"}
     if row is None:

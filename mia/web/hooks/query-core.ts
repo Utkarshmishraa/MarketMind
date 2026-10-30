@@ -32,6 +32,8 @@ export const QUERY_KEYS = {
   opsBoard: ['ops-board'] as const,
   serviceRestart: ['orchestrator', '/api/system/restart'] as const,   // T-1519: System › Health Restart (hooks/useServiceRestart.ts)
   paperLedger: (kind: 'LIVE' | 'REPLAY') => ['orchestrator', '/api/orchestrator/paper-ledger', kind] as const,
+  outsideCalls: (weeks: number, months = 0) => ['orchestrator', '/api/orchestrator/outside-calls', weeks, months] as const,   // T-2218
+  outsideWatchlist: () => ['orchestrator', '/api/orchestrator/outside-calls/watchlist'] as const,   // T-2435
   aiModel: ['ai-model'] as const,   // T-1221: GET /ai/model on the server (hooks/useAiModel.ts)
   news: (params: Record<string, string | number | boolean>) => ['news', params] as const,
   // T-1227: Personal trades (hooks/usePersonalTrades.ts) and Market insight (hooks/useMarketInsight.ts); the positions and
@@ -105,6 +107,9 @@ export const DATASETS = {
   // server route is /tickers/universe (no /api prefix, like /session/today); /api/... 404s through /mia-backend/server.
   tickerUniverse: {base: 'server', path: '/tickers/universe', intervalMs: 300_000},
   topIdeas: {base: 'orchestrator', path: '/api/orchestrator/ideas/top?n=10', intervalMs: 60_000},
+  // T-2449: Market insight's "our past ideas" on a symbol: the newest notified ideas of every session (no events), filtered
+  // on the page; the same ideas list the Desk reads, without its session filter
+  ideasHistory: {base: 'orchestrator', path: '/api/orchestrator/ideas?mode=live&limit=300&notified_only=true&events=none', intervalMs: 300_000},
   // T-1399: the one /risk-day read (the shell's open-risk line, Trades, Dashboard, System)
   riskDay: {base: 'orchestrator', path: '/api/orchestrator/risk-day', intervalMs: 60_000},
   // the phase source of every cadence (lib/poll-cadence): off-market once a minute, so the 08:00 pre-open is seen at once

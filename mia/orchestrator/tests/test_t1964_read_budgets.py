@@ -19,7 +19,8 @@ import pytest
 
 from market_observability.step_timing import parse_server_timing
 from orchestrator.ideas import card_risk
-from orchestrator.ideas import router as ideas_router
+from orchestrator.ideas.router import card_annotation
+from orchestrator.ideas.router import shared as router_shared
 from orchestrator.ideas import read_views
 from orchestrator.tests.test_monitor_links import at
 from orchestrator.tests.test_t566_inbox_diet import seed
@@ -48,14 +49,19 @@ def _p95(samples: list[float]) -> float:
 @pytest.fixture
 def windows_passed(monkeypatch):
     """Reads READ_GAP_S apart: the router's 15 s card-facts window has passed (set before the app is built)."""
-    monkeypatch.setattr(ideas_router, "FACTS_CACHE_SECONDS", 0.0)
+    monkeypatch.setattr(card_annotation, "FACTS_CACHE_SECONDS", 0.0)
 
 
 @pytest.fixture
 def live_like(windows_passed, realistic, monkeypatch):
     c, store = realistic
     seed(store, lapsed=HISTORY, pending=PENDING)
-    monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)   # the 5 s shared-annotation window passed too
+    monkeypatch.setattr(router_shared, "MONITOR_REUSE_SECONDS", 0.0)   # the 5 s shared-annotation window passed too
+    # T-2422: these tests measure the card-facts (indicator) layer under list reads; the kept list body (read_flights.
+    # KeptAnswers, its own tests in test_t1963_kept_lists) is aged past its windows on every read so each list read
+    # builds - the indicator layer's rules (fresh 15 s, served-stale 120 s, a failed read never kept) are what is checked
+    ages = iter(range(10**6, 10**12, 10**6))
+    monkeypatch.setattr(router_shared, "kept_clock", lambda: next(ages))
     clock = {"t": 1000.0}
     monkeypatch.setattr(card_risk, "monotonic", lambda: clock["t"], raising=False)
     monkeypatch.setattr(card_risk, "_REUSED", {}, raising=False)

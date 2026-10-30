@@ -16,7 +16,7 @@ Requirements are recorded as R-xxx in `docs/BOARD.md`. This file collects the de
 ## Product and trading-logic decisions
 | ID | Decision |
 |---|---|
-| D-001 | Carry allowed (owner, 8 Oct 2026 17:45, against the market expert panel's intraday-only recommendation; replaces "intraday only"). Option cards show gap and weekend risk and a 15:15 notice (recommended by the panel, docs/reviews/2026-10/market-expert-panel-2026-10-08.md Q1-Q2). Equity Flash and Short Term ideas are POSITIONAL. Flash ideas that hit the stop close at the stop (`convert_on_flash_stop: false`): recommended by the panel (same doc, Q3 / U-Q3, 8 Oct 2026); accepted by the owner 8 Oct ~22:00 (DECISION-LEDGER NOTE); built 9 Oct. The positional follow-up switch defaults to false (lead, 9 Oct) |
+| D-001 | **Flat by the close is every card's default plan (owner, 30 Oct 2026 07:05, T-2348; revises the 8 Oct carry default).** Every option idea's plan exits by the plan exit time (early_exit.yaml `time_stop.last_exit_ist` = INDEX.close via `market_schedule`: 15:15 since 3 Aug 2026; never a clock literal): an idea still open then closes at the close of the last bar ending by it (TIME_EXIT, reason PLAN_EXIT; `ideas.yaml plan_exit.flat_by_close`), live and backtest alike. Carrying overnight is the trader's own choice (his own plan; on his own position the product NRML / CNC with a later expiry, T-2100), never the card's. Evidence: replay H3a, docs/reviews/2026-10-30-strategy-research.md (the overnight part of a bought option loses 0.03-0.08 R per trade). Earlier text: Carry allowed (owner, 8 Oct 2026 17:45, against the market expert panel's intraday-only recommendation; replaces "intraday only"). Option cards show gap and weekend risk and a 15:15 notice (recommended by the panel, docs/reviews/2026-10/market-expert-panel-2026-10-08.md Q1-Q2). Equity Flash and Short Term ideas are POSITIONAL. Flash ideas that hit the stop close at the stop (`convert_on_flash_stop: false`): recommended by the panel (same doc, Q3 / U-Q3, 8 Oct 2026); accepted by the owner 8 Oct ~22:00 (DECISION-LEDGER NOTE); built 9 Oct. The positional follow-up switch defaults to false (lead, 9 Oct) |
 | D-002 | Remove volume from index calculations (index VWAP is shown as unavailable); NIFTY futures volume/VWAP later, only if needed (user, 8 Oct) |
 | D-003 | Follow the real exchange schedule, including future changes: one effective-dated schedule (`config/session_schedule.yaml`) |
 | D-005 | Regime layer has no decision value; keep only volatility context (OPEN for final removal) |
@@ -229,3 +229,26 @@ oldest first: its card (same event, same levels) becomes approvable inside that 
 fresh one, recorded in the card's history and judged again by the one alert service. The Desk says "Information only:
 3-per-side limit full" for a capped idea, and the approve route refuses it. Owner 30 Oct 12:40: built tonight,
 replay-tested on the day's recorded ideas, live from Monday's open (not an in-session hotfix).
+
+## 30 Oct 2026: the certification holdout drops the calibration sessions from both sets (owner, T-2349)
+Owner, 30 Oct 18:00 IST (multiple choice, option A; docs/reviews/2026-10-30-strategy-research.md rule S2 and P4): the
+three calibration sessions (validation.yaml `split.calibration_sessions`, 29 Sep-1 Oct 2026) are dropped from BOTH
+development and holdout, and the holdout is the latest 25 % of the remaining sessions with the labelling-horizon gap
+before it (about 618 sessions on today's history). Before, the holdout had to lie strictly after the last calibration
+session, which left 12-15 sessions, so no cell could ever reach the 40 holdout sessions certification asks for. Built
+in the one split rule, `replay_lab/splits.py` `embargoed_split` (rule name `chronological_embargo_drop_calibration_v2`):
+the backtest stats, the gate cells, the certification and every other scored split read it. **Caveat (recorded with
+the decision):** the T-1006 loss filters already in force were read from the T-869 development tables and confirmed
+on a 614-session holdout that overlaps the new holdout, so the new holdout is not untouched for the filter choice in
+force (it is untouched for the 30 Oct research hypotheses H1-H5); a fully clean test of those filters exists only in
+sessions after 30 Oct 2026 (the forward paper trial).
+
+## 30 Oct 2026: the backtest certifies the managed exit the card plans (owner, T-2421)
+Owner, 30 Oct 18:00 IST (multiple choice: "certify what the card tells the trader to do"): the gate cells (the input
+of every card's backtest verdict), the certification and the gate's track record judge the managed exit (T-2346: half
+at T1, the rest with its stop moved to the entry, everything flat by the plan exit), not T1-or-stop. One switch,
+validation.yaml `labelling.certify_exit: managed_exit`, read by `replay_lab/backtest/stats.py` `judged_rows` (a trade
+without a managed label is not judged; a managed switch with the label turned off is refused loudly). The T1-or-stop
+cells stay in the backtest results as information, next to `exit_policies.managed_exit`. The card's advisory line
+names the exit it judged: "Backtest (managed exit): loses ₹186 / lot after costs (...)". The T1 rate and its break-even
+on that line are still T1-before-stop figures (now T1 before the stop by the plan exit) and are information only.

@@ -27,6 +27,9 @@ FRI_16, MON_19, WED_21, THU_22, FRI_23 = (date(2026, 10, 16), date(2026, 10, 19)
                                           date(2026, 10, 22), date(2026, 10, 23))
 CONFIG = Path(__file__).resolve().parents[2] / "config"
 PARAMS = load_params()
+# T-2348: the default plan is flat by the plan exit (15:15), before the F&O close; the expiry-week rule below is the rule
+# of a CARRIED plan (the trader's own choice), so these engine tests run with carry chosen
+CARRY = {**PARAMS, "plan_exit": {**PARAMS["plan_exit"], "flat_by_close": False}}
 
 
 def chain(expiries=(OCT, NOV)) -> list[Contract]:
@@ -103,12 +106,12 @@ def engine(monkeypatch):
     monkeypatch.setattr(simulate, "premium_levels",
                         lambda *a, **k: OptionLevels(10.0, 8.0, (12.0, 13.0, 14.65), 0.4, -0.4, 46.5))
 
-    def run(days, signal_on, contracts, option_bars):
+    def run(days, signal_on, contracts, option_bars, params=CARRY):
         signal_days.clear()
         signal_days.add(signal_on)
         underlying = [b for d in days for b in five(d, end=time(15, 30), price=509.0)]
         contexts = [ctx(d - timedelta(days=1)) for d in days] + [ctx(FRI_16 - timedelta(days=3))]
-        return simulate.simulate_options("HINDZINC", [], underlying, days, contracts, option_bars, PARAMS,
+        return simulate.simulate_options("HINDZINC", [], underlying, days, contracts, option_bars, params,
                                          contexts=sorted(contexts, key=lambda c: c.session))
     return run
 
@@ -130,6 +133,16 @@ def test_an_e4_idea_exits_at_the_fo_close_the_same_day(engine):
     last = idea.events[-1]
     assert idea.status == "CLOSED" and last.type == "EXPIRY_EXIT"
     assert last.at == datetime(2026, 10, 21, 15, 40, tzinfo=IST)   # FO.close, session_schedule.yaml (CAS era)
+
+
+def test_the_default_plan_exits_at_the_plan_exit_before_the_fo_close(engine):
+    # T-2348: flat by 15:15 (INDEX.close) on any day, the expiry week included; never carried to a later session
+    (idea,) = engine([WED_21], WED_21, chain(), {oct_pe().instrument_token: five(WED_21)}, params=PARAMS)
+    assert idea.events[-1].type == "TIME_EXIT" and idea.events[-1].detail["reason"] == "PLAN_EXIT"
+    assert idea.events[-1].at == datetime(2026, 10, 21, 15, 15, tzinfo=IST)
+    nov_pe = next(c for c in chain() if c.tradingsymbol == "HINDZINC26NOV500PE")
+    (nov,) = engine([FRI_23], FRI_23, chain(), {nov_pe.instrument_token: five(FRI_23)}, params=PARAMS)
+    assert nov.status == "CLOSED" and nov.events[-1].detail["reason"] == "PLAN_EXIT"
 
 
 def test_an_e6_idea_is_carried_and_exits_at_the_first_expiry_week_close(engine):
