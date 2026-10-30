@@ -7,6 +7,7 @@ from collections.abc import Callable
 from datetime import datetime
 
 from orchestrator import clock as clk
+from orchestrator.ideas.chase import chase_fact
 from orchestrator.ideas.lifecycle import Idea
 from orchestrator.ideas.messages import LATE_DETAIL_KEY, MISSED_DETAIL_KEY
 from orchestrator.ideas.series import IST
@@ -37,8 +38,8 @@ def _age_text(seconds: float) -> str:
 
 
 def label_late_entries(ideas: list[Idea], known: set[str], detected: datetime, target_s: float,
-                       max_age_s: float | None = None, live_price: Callable[[Idea], float | None] | None = None
-                       ) -> list[dict]:
+                       max_age_s: float | None = None, live_price: Callable[[Idea], float | None] | None = None,
+                       chase_limit_pct: float | None = None) -> list[dict]:
     """T-1249: mark each NEW entry event (not in ``known``) of today whose bar closed more than ``target_s`` before
     ``detected`` with ``detail[LATE_DETAIL_KEY]``: still saved and routed, labelled not fresh. An event of an earlier
     IST day is left alone: a live pass stores it as REPLAYED_INTO_LIVE and never routes it (T-365).
@@ -46,6 +47,9 @@ def label_late_entries(ideas: list[Idea], known: set[str], detected: datetime, t
     detection time cannot be read, also carries ``detail[MISSED_DETAIL_KEY]``; IdeaStore.save_ideas then stores it as
     evidence and shows one information row ("missed ... not an entry", with the live price from ``live_price`` when
     there is one), never an approvable entry. Up to ``target_s`` nothing changes; up to ``max_age_s`` it is LATE only.
+    T-2007: an entry still inside ``target_s`` is ALSO labelled LATE when the live price is already past its entry by
+    more than ``chase_limit_pct`` (risk.yaml entry.max_premium_chase_percent, the one chase limit; chase.chase_fact is
+    the one 'past the entry' arithmetic): the reason then states the price now against the entry, never a fresh alert.
     Returns one row per labelled event."""
     out = []
     try:
@@ -62,23 +66,39 @@ def label_late_entries(ideas: list[Idea], known: set[str], detected: datetime, t
                 seconds = round((detected - event.at).total_seconds(), 1)
             except (AttributeError, TypeError, ValueError, OverflowError):
                 seconds = None   # unreadable bar or detection time: counts as too old
-            if seconds is not None and seconds <= target_s:
+            aged = seconds is None or seconds > target_s
+            now_price = None
+            if live_price is not None and (aged and max_age_s is not None and (seconds is None or seconds > max_age_s)
+                                           or chase_limit_pct is not None):
+                try:
+                    now_price = live_price(idea)
+                except Exception as exc:  # noqa: BLE001 - the row then says no live quote; never blocks the gate
+                    _log.warning("idea_missed_live_price_failed idea_id=%s error=%s", idea.idea_id,
+                                 type(exc).__name__)
+            past = None
+            if chase_limit_pct is not None and now_price and event.price:
+                fact = chase_fact(entry=event.price, stop=idea.stop, targets=idea.targets, price=now_price,
+                                  lot=1, side=idea.side, basis="live price", chase_limit_pct=chase_limit_pct)
+                if fact and fact.get("moved", 0) > 0 and fact["pct"] > chase_limit_pct:
+                    past = (f"price now Rs {now_price:g} is {fact['pct']:g}% past the entry Rs {event.price:g} "
+                            f"(limit {chase_limit_pct:g}%)")
+            if not aged and past is None:
                 continue
             bar_time = event.at.isoformat() if isinstance(event.at, datetime) else str(event.at)
+            reasons = []
+            if aged:
+                reasons.append(f"seen {_age_text(seconds)} after its bar closed (target {target_s:.0f} s)"
+                               if seconds is not None else "the bar or detection time could not be read")
+            if past:
+                reasons.append(past)
             row = {"seconds": seconds, "target_seconds": target_s, "bar_time": bar_time,
                    "detected_at": detected.isoformat() if isinstance(detected, datetime) else str(detected),
-                   "reason": (f"seen {_age_text(seconds)} after its bar closed (target {target_s:.0f} s)"
-                              if seconds is not None else "the bar or detection time could not be read")}
+                   "reason": "; ".join(reasons)}
+            if past:
+                row.update(price_past_entry=True, now_price=now_price, entry_price=event.price)
             event.detail[LATE_DETAIL_KEY] = row
-            missed = max_age_s is not None and (seconds is None or seconds > max_age_s)
+            missed = aged and max_age_s is not None and (seconds is None or seconds > max_age_s)
             if missed:
-                now_price = None
-                if live_price is not None:
-                    try:
-                        now_price = live_price(idea)
-                    except Exception as exc:  # noqa: BLE001 - the row then says no live quote; never blocks the gate
-                        _log.warning("idea_missed_live_price_failed idea_id=%s error=%s", idea.idea_id,
-                                     type(exc).__name__)
                 when = clk.ist_hhmm(event.at) if isinstance(event.at, datetime) else "unknown time"
                 now_text = f"now Rs {now_price:g} (live quote)" if now_price else "no live quote now"
                 event.detail[MISSED_DETAIL_KEY] = {
@@ -88,3 +108,16 @@ def label_late_entries(ideas: list[Idea], known: set[str], detected: datetime, t
             out.append({"idea_id": idea.idea_id, "symbol": idea.symbol, "kind": idea.kind, "type": event.type,
                         "missed": missed, **row})
     return out
+
+
+def log_late_entries(rows: list[dict], stages: dict, lane: str | None) -> None:
+    """T-2007: one warning line per entry labelled LATE this pass, with the stage timings of the pass that produced it
+    (armed lane, screen lane and its oldest wait, whole fast / slow pass), so a late first sight is explained from the
+    log (the in-memory timeliness block resets on a restart). ``stages`` is the pass's ``state["timeliness"]``."""
+    for row in rows:
+        _log.warning("idea_late_entry idea_id=%s symbol=%s type=%s lane=%s seconds=%s target_s=%s price_past_entry=%s"
+                     " fast_pass_s=%s armed_lane_s=%s screen=%s screen_oldest_wait_s=%s slow_pass_s=%s reason=%s",
+                     row.get("idea_id"), row.get("symbol"), row.get("type"), lane, row.get("seconds"),
+                     row.get("target_seconds"), bool(row.get("price_past_entry")),
+                     stages.get("last_fast_pass_seconds"), stages.get("armed_lane_seconds"), stages.get("fast_screen"),
+                     stages.get("screen_oldest_wait_s"), stages.get("last_slow_pass_seconds"), row.get("reason"))
