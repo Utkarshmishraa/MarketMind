@@ -126,7 +126,7 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
   await page.keyboard.press('Escape');
   await expectNoDocumentOverflow(page, 'Insight');
 
-  await page.goto('/backtesting');
+  await page.goto('/backtesting?details=1');
   await expect(page.getByTestId('backtest-families')).toBeVisible();
   // T-1394 port: the purpose line is the "How to read this" card, and the results table became one card per family (its
   // long figures wrap inside the card; there is no table scroll box any more): both stay inside the phone width

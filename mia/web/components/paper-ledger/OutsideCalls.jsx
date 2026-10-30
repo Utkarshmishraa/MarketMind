@@ -2,9 +2,8 @@
 // T-2218 outside benchmark (Backtest › Paper): paste a third-party option call, check what it parses to, save it as an
 // OUTSIDE CALL, and see it next to MarketMind's own paper ideas. Followed on paper after each close; never an order.
 import {useState} from 'react';
-import {useQuery} from '@tanstack/react-query';
-import {QUERY_KEYS} from '@/hooks/query-core';
-import {OUTSIDE_LABEL, checkCall, checkView, compareView, fetchOutsideCalls, saveCall} from './outside-calls';
+import {useOutsideCalls} from '@/hooks/useOutsideCalls';
+import {OUTSIDE_LABEL, checkCall, checkView, compareView, saveCall} from './outside-calls';
 import s from './PaperLedger.module.css';
 
 export default function OutsideCalls() {
@@ -14,8 +13,7 @@ export default function OutsideCalls() {
   const [checked, setChecked] = useState(null);     // {key, view} of the last check
   const [said, setSaid] = useState('');
   const [busy, setBusy] = useState(false);
-  const q = useQuery({queryKey: QUERY_KEYS.outsideCalls(weeks, months), queryFn: () => fetchOutsideCalls(fetch, weeks, months),
-    staleTime: 60_000, retry: false, refetchOnWindowFocus: false});
+  const q = useOutsideCalls(weeks, months);
   const view = compareView(q.data);
   const key = JSON.stringify(form);
   const check = checked && checked.key === key ? checked.view : null;
