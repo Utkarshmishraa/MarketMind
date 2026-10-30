@@ -52,7 +52,7 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
     await open(page, '/backtesting', {size});
     await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 30_000});
     await expect(page.getByTestId('page-tabs').getByRole('link', {name: 'Idea families'})).toHaveAttribute('aria-current', 'page');
-    for (const name of ['Paper', 'Test a day', 'Run a test']) await expect(page.getByTestId('page-tabs').getByRole('link', {name, exact: true})).toBeVisible();
+    for (const name of ['Paper', 'Test a day', 'My strategies']) await expect(page.getByTestId('page-tabs').getByRole('link', {name, exact: true})).toBeVisible();
     await expect(page.locator('.ui-kpi:not([data-kpi-hidden])')).toHaveCount(LAYOUT.bp[bp].kpis);
     await expect(page.locator('[data-kpi="families"]')).toContainText('4');
     await expect(page.locator('[data-kpi="made"]')).toContainText('1');
@@ -100,19 +100,16 @@ test('T-1403 Backtest › Paper: the paper ledger on the template, PAPER label, 
   expect((await facts(page)).scroll).toBe(false);
 });
 
-test('T-1923 Backtest › Test a day runs recorded sessions; Run a test keeps the engine, saved runs, replay and my strategies', async ({page}) => {
+test('T-1923 Backtest › Test a day runs recorded sessions; My strategies is its own tab and Run a test is gone', async ({page}) => {
   const posts: string[] = [];
   page.on('request', r => { if (r.method() === 'POST') posts.push(r.url()); });
   await open(page, '/backtesting?tab=test-day');
   await expect(page.getByTestId('backtest-test-day-runs')).toBeVisible();
   await expect(page.getByTestId('test-day-run')).toBeVisible();
   expect(posts).toEqual([]);
-  await page.goto('/backtesting?tab=run');
-  await expect(page.getByTestId('page-tabs').getByRole('link', {name: 'Run a test'})).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('form', {name: 'Run a backtest'})).toBeVisible({timeout: 30_000});
-  await expect(page.getByPlaceholder('e.g. RELIANCE')).toHaveValue('');
-  await expect(page.locator('[data-card="saved"]')).toContainText('Type a symbol to see its runs.');
-  await expect(page.getByTestId('test-day-card')).toBeVisible();
-  await expect(page.locator('[data-card="mine"]')).toBeVisible();
+  await page.goto('/backtesting?tab=my-strategies');
+  await expect(page.getByTestId('page-tabs').getByRole('link', {name: 'My strategies'})).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByTestId('page-tabs').getByRole('link', {name: 'Run a test'})).toHaveCount(0);
+  await expect(page.locator('[data-card="mine"]')).toBeVisible({timeout: 30_000});
   expect((await facts(page)).scroll).toBe(false);
 });

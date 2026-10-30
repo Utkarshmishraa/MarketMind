@@ -7049,6 +7049,10 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/data_collection.py, class: OPERATIONS, names: ["_TTL_SECONDS", "_ENGINE_TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/reliability_day.py, class: OPERATIONS, names: ["TTL_SECONDS", "SNAPSHOT_TIMEOUT_S", "MAX_HTTP_ROWS", "MAX_CACHED_DAYS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/reliability_day.py, class: DISPLAY, names: ["WITHDRAWN_WITHIN_S", "AFTER_RESTART_S", "MIN_READS"],
+     reason: "T-2443: the windows the System > Health daily reliability numbers count in (reliability review 30 Oct: alerts withdrawn within 60 s, first reads in the 5 minutes after a restart, at least 5 reads before a restart is judged); information only, no trading value, no gate reads them"}
   - {file: mia/orchestrator/data_collection.py, class: DISPLAY, names: ["WINDOW_SESSIONS"],
      reason: "T-2124: how many recent trading sessions System > Data collection checks for gaps (owner 28 Oct: the last 20); no trading value"}
   - {file: mia/orchestrator/backtest_summary.py, class: DISPLAY, names: ["WINDOWS"],

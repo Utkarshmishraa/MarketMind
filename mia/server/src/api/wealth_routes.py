@@ -11,10 +11,6 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query
 
 from src.dto.wealth_dto import (
-    BacktestRequest,
-    BacktestResponse,
-    BacktestMetrics,
-    BacktestTradeDTO,
     CalibrationRequest,
     CalibrationResponse,
     RuntimeParameterHistoryDTO,
@@ -38,43 +34,7 @@ from src.dto.wealth_dto import (
 router = APIRouter(prefix="/wealth", tags=["wealth"])
 
 
-# ─── Phase 1 – Backtest ──────────────────────────────────────────────────────
-
-@router.post("/backtest/run", response_model=BacktestResponse,
-             summary="Run a historical backtest for a symbol")
-def run_backtest(req: BacktestRequest):
-    from src.services.backtest_service import run_backtest as _run, save_backtest
-    result = _run(req.symbol.upper(), req.start_date, req.end_date, req.config)
-    if result is None:
-        raise HTTPException(status_code=404,
-                            detail=f"No price data found for {req.symbol}")
-    run_id = save_backtest(req.symbol.upper(), req.start_date, req.end_date,
-                           req.config, result)
-    metrics = BacktestMetrics(**result["metrics"])
-    trades  = [BacktestTradeDTO(**t) for t in result["trades"]]
-    return BacktestResponse(run_id=run_id, symbol=req.symbol.upper(),
-                            metrics=metrics, trades=trades)
-
-
-@router.get("/backtest/runs",
-            summary="List recent backtest run summaries")
-def list_backtest_runs(
-    symbol: str | None = Query(default=None),
-    limit: int = Query(default=20, ge=1, le=100),
-):
-    from src.services.backtest_service import list_backtest_runs as _list
-    return {"runs": _list(symbol, limit)}
-
-
-@router.get("/backtest/runs/{run_id}",
-            summary="Get full backtest run with trades")
-def get_backtest_run(run_id: int):
-    from src.services.backtest_service import get_backtest_run as _get
-    data = _get(run_id)
-    if data is None:
-        raise HTTPException(status_code=404, detail=f"Backtest run {run_id} not found")
-    return data
-
+# ─── Phase 1 – Backtest calibration ──────────────────────────────────────────────────────
 
 @router.post("/backtest/calibrate", response_model=CalibrationResponse,
              summary="Calibrate runtime signal and gate thresholds from backtests")

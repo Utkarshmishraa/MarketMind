@@ -8,7 +8,7 @@ for (const [width, height] of [[384, 723], [411, 743], [781, 304], [806, 331], [
     test('main page navigation sits above the sub-tabs and both can be scrolled', async ({page}) => {
       await page.clock.setFixedTime(SHELL_NOW);
       await mockShell(page);
-      for (const path of ['/personal-trades?tab=history', '/backtesting?tab=run', '/system?tab=storage']) {
+      for (const path of ['/personal-trades?tab=history', '/backtesting?tab=my-strategies', '/system?tab=storage']) {
         await page.goto(path);
         const header = page.getByTestId('shell-header');
         const main = header.getByRole('navigation', {name: 'Pages', exact: true});
