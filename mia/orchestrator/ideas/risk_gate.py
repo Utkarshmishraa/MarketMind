@@ -524,9 +524,12 @@ def _premium_chase(subject, context, config, gate):
 
 
 def _quote_vs_levels(subject, context, config, gate):
-    """Q-002: the live option price fetched at approval compared with the card (a bought option: premium levels).
-    FAIL when the price is already at or below the stop, already at or beyond T2 (the highest target when fewer than
-    two), or further than ideas.yaml approval_quote.max_entry_drift_percent from the entry in either direction."""
+    """Q-002: the live option price fetched at approval compared with the card's premium levels. T-2500: long and
+    short, option buy and sell: the card's side (BUY / SELL, reward_risk.side_sign; without one, the side the stop sits
+    on) gives the direction. FAIL when the price is already beyond the stop (at or below it for a long card, at or above
+    it for a short one), already at or beyond T2 (the furthest target when fewer than two) or further than
+    ideas.yaml approval_quote.max_entry_drift_percent from the entry in either direction. A stop on the wrong side of
+    the entry for the card's side is UNAVAILABLE (fails closed)."""
     if subject.get("event_type") == "WATCHLIST":
         return _check("quote_vs_levels", "N/A", reason="a watch has no entry or stop yet")
     quote = _quote("quote_vs_levels", context)
@@ -548,13 +551,20 @@ def _quote_vs_levels(subject, context, config, gate):
         return _check("quote_vs_levels", "UNAVAILABLE", reason=f"card stop {stop:g} is not a valid premium stop (must be above 0)")
     if price is None or price <= 0:
         return _check("quote_vs_levels", "UNAVAILABLE", reason="no live price in the quote")
-    far = targets[1] if len(targets) >= 2 else max(targets)
-    far_name = "T2" if len(targets) >= 2 else "the highest target"
+    sign = reward_risk.side_sign(subject.get("side"))
+    if sign is None:   # no side on the card: the stop's side of the entry says which way the position runs
+        sign = 1 if stop < entry else -1 if stop > entry else None
+    if sign is None or sign * (entry - stop) <= 0:
+        return _check("quote_vs_levels", "UNAVAILABLE",
+                      reason=f"card stop {stop:g} is not on the loss side of the entry {entry:g} for a "
+                             f"{'short' if sign == -1 else 'long'} card")
+    far = targets[1] if len(targets) >= 2 else (max(targets) if sign > 0 else min(targets))
+    far_name = "T2" if len(targets) >= 2 else "the furthest target"
     drift = round((price - entry) / entry * 100, 2)
-    if price <= stop:
+    if sign * (price - stop) <= 0:
         return _check("quote_vs_levels", "FAIL", price, stop, "premium",
-                      f"live price {price:g} is already at or below the stop {stop:g}: the idea is void")
-    if price >= far:
+                      f"live price {price:g} is already at or {'below' if sign > 0 else 'above'} the stop {stop:g}: the idea is void")
+    if sign * (price - far) >= 0:
         return _check("quote_vs_levels", "FAIL", price, far, "premium",
                       f"live price {price:g} has already reached {far_name} {far:g}: the move is over")
     if abs(drift) > drift_limit:
