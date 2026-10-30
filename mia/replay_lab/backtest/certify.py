@@ -60,7 +60,8 @@ from replay_lab import trial_ledger
 from replay_lab.baseline import holm
 from replay_lab.backtest import data_root, load_config
 from replay_lab.backtest.gate_rules import ALL_MARKETS
-from replay_lab.backtest.stats import LABELLED, cell_metrics, gate_cells, known_as_of, layer_key, month_folds
+from replay_lab.backtest.stats import (LABELLED, cell_metrics, certify_exit, gate_cells, judged_rows, known_as_of,
+                                      layer_key, month_folds)
 from replay_lab.splits import (calibration_sessions, embargo_sessions, embargoed_split, horizon_embargo,
                                load_validation, widen_embargo)
 from strategy_lab.stats import deflated_sharpe_from_returns, pbo_cscv
@@ -218,6 +219,10 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
                                    calibration_sessions(validation), embargo_sessions(validation))
     dev, gap, hold = split_result["development"], split_result["embargo"], split_result["holdout"]
     dev_set, hold_set = set(dev), set(hold)
+    # T-2421 (owner 30 Oct): the cells are judged on the exit the card plans (labelling.certify_exit); the split above
+    # stays over every trade's session, the same calendar as the information cells
+    judged_exit = certify_exit(validation)
+    trades = judged_rows(trades, validation)
     min_train = int(split.get("walk_forward_min_train", 10))
     folds_memo: dict[int, list[str]] = {}
     families, classes = library.get("families") or {}, library.get("classes") or {}
@@ -312,7 +317,8 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
         records.append({"family": key[0], "side": key[1], "market_regime": key[2], "layer": key[3],
                         "config_version": config_version, "verdict": verdict, "evaluated_at": stamp,
                         "repeat": bool(first) and key in repeat, "holdout_sessions": list(cell_hold),
-                        "dev": {**entry["development"], "sessions_range": [dev[0], dev[-1]] if dev else None,
+                        "dev": {**entry["development"], "certify_exit": judged_exit,
+                                "sessions_range": [dev[0], dev[-1]] if dev else None,
                                 "fdr_q": q, "trials": cumulative_trials, "fdr_trials": len(p_values)},
                         "holdout": {**entry["holdout"],
                                     "sessions_range": [cell_hold[0], cell_hold[-1]] if cell_hold else None,
@@ -332,7 +338,7 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
             "prior_trials": int(prior_trials), "run_trials": len(trial_results),
             "trial_sharpe_variance": sharpe_variance, "trial_sharpes": len(sharpes),
             "trial_ledger": trial_rows, "pbo": pbo,
-            "split_rule": split_result["rule"],
+            "split_rule": split_result["rule"], "certify_exit": judged_exit,
             "embargo_sessions": split_result["embargo_sessions"],
             "development": {"from": dev[0] if dev else None, "to": dev[-1] if dev else None, "sessions": len(dev)},
             "embargo": {"from": gap[0] if gap else None, "to": gap[-1] if gap else None, "sessions": len(gap)},
@@ -356,7 +362,8 @@ def track_record(trades: list[dict], bt_config: dict, gate: dict, library: dict,
     session (no later trade can count) decide every trade of the month with the live ``evaluate``; the report sums
     net rupees of ELIGIBLE vs HOLD trades. Certification and the S1 direction filter are NOT replayed (trades carry
     no S1 state; certification would be circular), so this measures the cell thresholds and regime eligibility only.
-    Deterministic: the bootstrap is seeded per cell."""
+    Deterministic: the bootstrap is seeded per cell. T-2421: gate_cells and the tallied trades both judge the
+    certified exit (stats.judged_rows)."""
     from orchestrator.ideas.backtest_gate import evaluate, subject
     lib = copy.deepcopy(library)
     for fam in (lib.get("families") or {}).values():
@@ -371,6 +378,7 @@ def track_record(trades: list[dict], bt_config: dict, gate: dict, library: dict,
         by_month[s[:7]].append(s)
     chosen = sorted(by_month)[-int(months):] if months else []
     tally = {v: {"n": 0, "net_rupees": 0.0} for v in ("ELIGIBLE", "HOLD")}
+    judged = judged_rows(trades)
     codes: dict[str, int] = defaultdict(int)
     per_month = []
     for month in chosen:
@@ -379,7 +387,7 @@ def track_record(trades: list[dict], bt_config: dict, gate: dict, library: dict,
                             calibration=calibration, min_train=min_train)
         index = {(c["symbol"], c["family"], c["side"], c["regime_key"], c["layer"]): c for c in result["cells"]}
         row = {"month": month, "as_of": as_of, "ELIGIBLE": {"n": 0, "net_rupees": 0.0}, "HOLD": {"n": 0, "net_rupees": 0.0}}
-        for t in trades:
+        for t in judged:
             if t["session"][:7] != month or t.get("outcome") not in LABELLED or t.get("net_rupees") is None:
                 continue
             lay = layer_key(t)

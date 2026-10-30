@@ -242,3 +242,13 @@ the decision):** the T-1006 loss filters already in force were read from the T-8
 on a 614-session holdout that overlaps the new holdout, so the new holdout is not untouched for the filter choice in
 force (it is untouched for the 30 Oct research hypotheses H1-H5); a fully clean test of those filters exists only in
 sessions after 30 Oct 2026 (the forward paper trial).
+
+## 30 Oct 2026: the backtest certifies the managed exit the card plans (owner, T-2421)
+Owner, 30 Oct 18:00 IST (multiple choice: "certify what the card tells the trader to do"): the gate cells (the input
+of every card's backtest verdict), the certification and the gate's track record judge the managed exit (T-2346: half
+at T1, the rest with its stop moved to the entry, everything flat by the plan exit), not T1-or-stop. One switch,
+validation.yaml `labelling.certify_exit: managed_exit`, read by `replay_lab/backtest/stats.py` `judged_rows` (a trade
+without a managed label is not judged; a managed switch with the label turned off is refused loudly). The T1-or-stop
+cells stay in the backtest results as information, next to `exit_policies.managed_exit`. The card's advisory line
+names the exit it judged: "Backtest (managed exit): loses ₹186 / lot after costs (...)". The T1 rate and its break-even
+on that line are still T1-before-stop figures (now T1 before the stop by the plan exit) and are information only.
