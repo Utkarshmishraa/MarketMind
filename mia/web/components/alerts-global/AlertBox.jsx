@@ -15,7 +15,7 @@ import {lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState}
 import {sameData} from '@/lib/ui-core/same-data.js';
 import {alertBox, checkedView} from './alert-box';
 import {ACKED_KEY, activeSnoozes, alertsPollMs, canAcknowledge, canDismiss, canSnooze, clearAllPlan, readDaySet,
-  snoozeChoices} from './model';
+  readReceipts, snoozeChoices} from './model';
 import {useShellSession} from '@/lib/shell-session';
 import {useMonitorFeed} from './monitor-feed';
 import {restartOffer} from './service-alerts';
@@ -141,6 +141,7 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
     const snoozes = activeSnoozes(feed.acks, now);
     const dismissed = new Set((feed.acks?.dismissed || []).map(String));
     return alertBox({monitor: feed.data, error: feed.error, feedAt: feed.at, now, firstSeen: firstSeen.current,
+      received: readReceipts(storage(), fx.istDayOf(now)),
       isAcked: (id) => local.has(id) || server.has(id), snoozedUntil: (id) => snoozes.get(id) ?? null,
       isDismissed: (id) => dismissed.has(id)});
     // version: re-read the local acknowledgements after a Seen click

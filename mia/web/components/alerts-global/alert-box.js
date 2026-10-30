@@ -21,10 +21,11 @@ const ideaContract = (i) => str(i?.contract?.tradingsymbol || i?.payload?.contra
 /**
  * monitor: the view=alerts body (null before the first read); error: the feed's failure ('' when fine); feedAt: ms of the
  * last good read; isAcked(id): local or server acknowledgement; now: ms; firstSeen: Map id -> ms (the caller keeps it,
- * so an idea without an event time is aged from when this browser first saw it).
+ * so an idea without an event time is aged from when this browser first saw it); received: Map id -> ms this browser
+ * first received each alert (model.js readReceipts, T-2404: LATE is measured to that receipt, not to now).
  */
 export function alertBox({monitor, error = '', feedAt = null, isAcked = () => false, now, firstSeen = new Map(),
-  snoozedUntil = () => null, isDismissed = () => false}) {
+  snoozedUntil = () => null, isDismissed = () => false, received = null}) {
   const live = [], seen = [], info = [], snoozed = [];
   const put = (item) => {
     if (isDismissed(item.id)) return;   // T-2037: cleared here; the server keeps it in history and the next read drops it
@@ -38,7 +39,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
     else live.push(full);
   };
   if (monitor) {
-    const {effects} = evaluate({monitor, now, fired: new Set(), acked: () => false});
+    const {effects} = evaluate({monitor, now, fired: new Set(), acked: () => false, received});
     for (const e of effects) {
       if ((e.why || []).includes('too old')) continue;   // a transient event past its hold (alerts-fx rule)
       if (e.service) {   // T-2126: a service alert (./service-alerts): what is down, no contract, no Desk link
