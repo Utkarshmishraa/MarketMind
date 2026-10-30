@@ -85,8 +85,8 @@
   // 9 Oct 2026 (user, INOXWIND pick): watch-only rows (picks, observed signals, paper ideas, plan, index watch) have no MIA
   // idea or decision for the explain route. The panel stays open on them and explains the row from its OWN figures
   // (desk-format.js plainWatchRow: computed, never labelled AI), and a question typed below carries the row's figures.
-  const WATCH_KINDS = ['pick', 'observed', 'approaching', 'plan', 'watch'];
-  const KIND_NOUN = {pick: 'pick', observed: 'observed signal', approaching: 'paper idea', plan: 'plan', watch: 'index watch'};
+  const WATCH_KINDS = ['pick', 'observed', 'approaching', 'watch'];
+  const KIND_NOUN = {pick: 'pick', observed: 'observed signal', approaching: 'paper idea', watch: 'index watch'};
   function rowExplain(row, fmt) {
     if (!row || !WATCH_KINDS.includes(row.kind) || !fmt || typeof fmt.plainWatchRow !== 'function') return null;
     let p = null;

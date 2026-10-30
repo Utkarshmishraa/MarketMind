@@ -8,7 +8,6 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import PageLayout from '@/components/ui/PageLayout';
 import {caseRevealDelta} from '@/lib/case-reveal';
-import {usePremarketPlan} from '@/components/dashboard/useDashboard';
 import {useDrawer} from '@/components/ui/Drawer';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {breakpointFor} from '@/lib/ui-core/breakpoint.js';
@@ -43,7 +42,6 @@ import {DeskHelp, DeskTour, TourChip, useDeskKeys, useDeskTour} from './DeskKeys
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import {readLearn, writeLearn} from '@/components/shell/teaching';
 import DeskPriorAlerts from './DeskPriorAlerts';
-import TodayPlanStrip from './TodayPlanStrip';
 import DeskOutsideWatchlist from './DeskOutsideWatchlist';   // T-2435 your watchlist of outside calls
 
 /** T-1261: how long an Alerts-button focus flashes its card (or shows "No active alerts"): 3 s, under 3 flashes a second. */
@@ -133,7 +131,6 @@ function HelpButton({tour, src, now}) {
 
 export default function DeskApp() {
   const now = useDeskNow();
-  const plan = usePremarketPlan(true);
   const [phase, setPhase] = useState(null);
   const [selected, setSelected] = useState(null);
   const selectedKind = useRef(null);
@@ -260,7 +257,6 @@ export default function DeskApp() {
     isAcked={isAcked} laneFoot={lane => <CapLine lane={lane} test={test} />} />;
   const top = (
     <>
-      <TodayPlanStrip sessionPlan={plan.data?.session_plan || null} error={plan.error} />
       <DeskOutsideWatchlist />
       <div className={styles.switchbar} data-testid="desk-switch">
         <ReviewButton src={src} now={now} />
