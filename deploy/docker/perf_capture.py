@@ -182,7 +182,7 @@ def ticket_step(root: Path, row: dict, state: dict, now: float, tasks=run_tasks)
         details = (f"Auto-created by the host watchdog's dev perf capture: {_what(row)} {_figures(row)} "
                    f"({row.get('source', 'perf probe, 2 probes in a row')}, {day}; local-data/perf-probe/latest.json). "
                    "Find the root cause; the lead closes this after a live check.")
-        code, out = tasks(root, ["add", "--owner", "Claude", "--title", f"{key} over budget", "--details", details])
+        code, out = tasks(root, ["add", "--owner", "Claude", "--title", f"P2 · {key} over budget", "--details", details])
         m = re.search(r"added ((?:T)-\d+)", out)
         if code != 0 or not m:
             mine["error"] = out[-300:]

@@ -128,14 +128,14 @@ function Format-MmRestartLine {
     # T-1707 follow-up (24 Oct: a normal `mm deploy` printed "-RestartAll recreates every service" and recreated all,
     # read as if -RestartAll had been passed; it had not: that was a hint printed on every planned deploy). The one line
     # a full deploy prints: each recreated service with its reason, and the kept ones. When every service gets a new
-    # image it says why that is the normal case: each Python image holds the whole mia/ tree plus docs/BOARD.md (the
-    # board changes with nearly every commit) and the web image bakes in the commit stamp, so only a commit that leaves
-    # mia/ and the runtime docs alone keeps services running.
+    # image it says why that is the normal case: each Python image holds the mia/ code and the web image bakes in the
+    # commit stamp, so only a commit that leaves mia/ alone keeps services running (T-2358: the board is no longer in
+    # any image; the server reads it from the read-only docs bind).
     param([Parameter(Mandatory)] $Plan)
     $re = @($Plan.Recreate | ForEach-Object { "$_ ($($Plan.Why[$_]))" })
     $line = "T-1707: recreate $(if ($re) { $re -join ', ' } else { 'nothing' }); kept running (same image and config): $(if ($Plan.Keep) { @($Plan.Keep) -join ', ' } else { 'none' })."
     if (-not $Plan.Keep -and @($Plan.Recreate).Count -gt 1 -and @($Plan.Recreate | Where-Object { $Plan.Why[$_] -ne 'new image' }).Count -eq 0) {
-        $line += ' Every image is new: each Python image holds all of mia/ and docs/BOARD.md, and web carries the commit stamp.'
+        $line += ' Every image is new: each Python image holds the mia/ code and web carries the commit stamp.'
     }
     return $line
 }

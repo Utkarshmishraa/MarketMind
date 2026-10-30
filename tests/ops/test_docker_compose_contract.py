@@ -119,6 +119,11 @@ def test_services_use_private_network_health_checks_and_bounded_logs():
                 assert mount["source"] in config["volumes"] and mount["volume"] == {"nocopy": True}
                 continue
             assert mount["type"] == "bind"
+            if mount["source"] == "${MARKETMIND_BOARD_DIR:?Run Run-Docker.ps1 first}":
+                # T-2358: the one bind outside the data root: the checkout's docs folder, read-only, for the live board
+                assert mount["target"] == "/opt/mia/board" and mount["read_only"] is True
+                assert service["environment"]["MIA_BOARD_FILE"] == "/opt/mia/board/BOARD.md"
+                continue
             assert mount["source"].startswith("${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/")
             assert not mount["source"].startswith(("/etc/mia", ".env", "../"))
             assert mount["bind"]["create_host_path"] is True
@@ -389,7 +394,7 @@ def test_windows_runner_packages_only_board_and_ux_review_documents():
     runner = (DOCKER_RUNNER.parent / "context-paths.txt").read_text(encoding="utf-8")
     dockerfile = load_compose()["services"]["web"]["build"]["dockerfile_inline"]
 
-    assert "^docs/BOARD\\.md$" in runner
+    assert "BOARD" not in runner   # T-2358: the server reads the live board from the docs bind, not an image
     assert "^docs/designs/ux-register\\.json$" in runner
     assert "^docs/designs/[^/]+\\.md$" in runner
     assert "design-system/tokens\\.json" in runner

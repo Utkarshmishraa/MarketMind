@@ -218,9 +218,6 @@ if (-not (Test-Path -LiteralPath $miaContext)) {
         }
         $miaDocs = Join-Path $miaContext 'docs'
         New-Item -ItemType Directory -Path $miaDocs -Force | Out-Null
-        if (Test-Path -LiteralPath (Join-Path $contextRoot 'docs\BOARD.md')) {
-            Copy-Item -LiteralPath (Join-Path $contextRoot 'docs\BOARD.md') -Destination $miaDocs -Force
-        }
         if (Test-Path -LiteralPath (Join-Path $contextRoot 'docs\designs')) {
             Copy-Item -LiteralPath (Join-Path $contextRoot 'docs\designs') -Destination $miaDocs -Recurse -Force
         }
@@ -338,6 +335,8 @@ if (-not (Test-Path -LiteralPath $serviceTokenFile) -or (Get-Item -LiteralPath $
 # Compose bind-mounts these folders directly from the Windows checkout (T-946: secrets, host-written and hand-edited
 # files only; the live data is in named volumes). Runtime data, candles and the Kite session never live in image layers.
 $env:MARKETMIND_DATA_ROOT = $dataRoot.Replace('\', '/')
+# T-2358: the server reads the live board from the checkout's docs folder (read-only), never a copy in its image
+$env:MARKETMIND_BOARD_DIR = (Join-Path $repoRoot 'docs').Replace('\', '/')
 $redirectFile = Join-Path $dataRoot 'kite-redirect-url'
 if ($KiteRedirectUrl) {
     # Same rule as run-docker.sh: https://<host>/kite-callback, or http only on this machine.
