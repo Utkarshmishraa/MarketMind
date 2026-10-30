@@ -50,11 +50,11 @@ for (const w of [851, 1366]) {
     await openEachDrawer(page, ['.ui-grid > .ui-card button.ui-card-title', '.ui-kpi:not([data-kpi-hidden])'], 4);
   });
 
-  test(`Backtest Run a test at ${w} px: opening a drawer never moves the page`, async ({page}) => {
+  test(`Backtest My strategies at ${w} px: opening a drawer never moves the page`, async ({page}) => {
     await page.setViewportSize({width: w, height: 768});
     await page.clock.setFixedTime(SHELL_NOW);
     await mockShell(page);
-    await page.goto('/backtesting?tab=run');
+    await page.goto('/backtesting?tab=my-strategies');
     await expect(page.locator('.ui-grid > .ui-card').first()).toBeVisible({timeout: 40_000});
     await openEachDrawer(page, ['.ui-grid > .ui-card button.ui-card-title']);
   });

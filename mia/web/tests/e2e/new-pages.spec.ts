@@ -1,7 +1,7 @@
 import { expect, test } from './support/test';
 
 // T-627 repairs stale page contracts: dashboard v1 headings were retired in favour of the canonical t552 v2 suite;
-// news stories are article headings, and backtests require the symbol/date inputs before a run can be submitted.
+// news stories are article headings (T-2452: the old backtest run form is deleted).
 async function mockServerApi(page) {
   await page.clock.setFixedTime(new Date('2026-10-01T12:00:00+05:30'));
   await page.route('**/mia-backend/server/**', async (route) => {
@@ -123,28 +123,6 @@ async function mockServerApi(page) {
       return;
     }
 
-    if (pathname === '/api/backtest/runs' && method === 'GET') {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          items: [
-            { id: 'run-1', symbol: searchParams.get('symbol') || 'RELIANCE', strategy: 'default', winRate: 64, trades: 18, profitFactor: 1.34, summary: 'Recent run' },
-          ],
-        }),
-      });
-      return;
-    }
-
-    if (pathname === '/api/backtest/run' && method === 'POST') {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ ok: true, runId: 'run-2', winRate: 71, trades: 22, profitFactor: 1.58 }),
-      });
-      return;
-    }
-
     if (pathname === '/api/knowledge/search' && method === 'GET') {
       await route.fulfill({
         status: 200,
@@ -201,21 +179,6 @@ test('news feed is unfiltered and supports pagination', async ({ page }) => {
   expect(params.get('region')).toBe('ALL');
   expect(params.get('large_only')).toBe('false');
   expect(params.get('min_sources')).toBe('1');
-});
-
-test('backtesting flow can run a strategy and show results', async ({ page }) => {
-  await mockServerApi(page);
-  await page.goto('/backtesting?tab=run');   // T-1403 P6: the run form is Backtest › Run a test
-  await expect(page).toHaveTitle('Backtest · Run a test · MarketMind');
-  await expect(page.getByRole('form', { name: 'Run a backtest' })).toBeVisible();
-  await page.getByLabel('Backtest symbol').fill('RELIANCE');
-  await page.getByLabel('Start date').fill('2026-01-01');
-  await page.getByLabel('End date').fill('2026-10-01');
-  await expect(page.getByText('Recent run')).toBeVisible();
-
-  await page.getByRole('button', { name: 'Run backtest' }).click();
-  await expect(page.getByText('Latest run')).toBeVisible();
-  await expect(page.getByRole('region', {name: 'Backtest result'})).toContainText('1.58');
 });
 
 test('old /chat links go to the in-app News › Knowledge page (T-1225: the AIAD web app is retired)', async ({ page }) => {
