@@ -88,3 +88,16 @@ describe('T-2357 a web-address source reads as words', () => {
     expect(html.replace(/title="[^"]*"/g, '')).not.toContain('nseindia.com');
   });
 });
+
+describe('T-2357 live 30 Oct: the Dashboard rows name their source in words', () => {
+  it('a web-address universe source reads as the NSE indices file, never the address', async () => {
+    const {buildView} = await import('../components/dashboard/Dashboard.jsx');
+    const {configContext} = await import('./support/config-context.js');
+    const now = new Date('2026-10-30T06:30:00+05:30');
+    const {schedule, calendar, staleSeconds, rules} = configContext();
+    const view = buildView({config: {schedule, calendar, staleSeconds, rules}, now, insight: {}, catalogue: {rows: []},
+      universe: {source: 'https://archives.nseindia.com/content/indices/csv', rows: []},
+      monitor: {data: null, error: ''}, plan: {data: null, error: ''}, news: {}, ui: {}});
+    expect(view.dashboardSource).toBe('Dashboard company quotes · NSE indices file');
+  });
+});
