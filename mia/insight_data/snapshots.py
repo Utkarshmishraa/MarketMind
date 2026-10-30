@@ -59,15 +59,9 @@ DAY_INDEX = ("CREATE INDEX IF NOT EXISTS chain_snapshots_symbol_day "
 CAPTURED_INDEX = "CREATE INDEX IF NOT EXISTS chain_snapshots_captured ON chain_snapshots(captured_at)"
 
 
-def day_range(day: str) -> tuple[str, str]:
-    """T-2130: half-open text bounds [lo, hi) of every captured_at that starts with ``day`` (an IST date): exactly the
-    rows ``captured_at LIKE 'day%'`` matched, but on the indexed column (SQLite never uses an index for that LIKE: the
-    column is not NOCASE). hi is ``day`` with its last character raised by one ('2026-10-29' -> '2026-10-2:'), the
-    first text after every string with that prefix."""
-    day = str(day)
-    if not day:
-        raise ValueError("day is required")
-    return day, day[:-1] + chr(ord(day[-1]) + 1)
+# T-2130 / T-2377: day_range lives in market_contracts.session_date (shared with the replay tools, which may not
+# import insight_data); re-bound here for this module's readers.
+from market_contracts.session_date import day_range  # noqa: E402
 
 
 def _days_clause(column: str, days: list[str]) -> tuple[str, list[str]]:
