@@ -14,9 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from orchestrator.api import create_app
-from orchestrator.decision_scheduler import CycleRunner, DecisionScheduler
 from orchestrator.market_client import MarketClient
-from orchestrator.session import MarketSessionEngine
 from orchestrator.storage import Repository
 from market_observability.supervisor import Supervisor, SupervisorConfig
 from orchestrator import clock as clk
@@ -37,32 +35,6 @@ def build_app(monkeypatch, tmp_path: Path):
             transport=httpx.MockTransport(lambda r: httpx.Response(404, json={}))))
         return create_app(settings, repo, market=market), repo
     return build
-
-
-def test_live_is_always_200_and_ready_is_200_with_every_required_loop_beating(build_app):
-    app, _ = build_app()
-    with TestClient(app) as client:
-        live = client.get("/health/live")
-        ready = client.get("/health/ready")
-    assert live.status_code == 200 and live.json()["status"] == "live"
-    assert ready.status_code == 200, ready.json()
-    body = ready.json()
-    assert body["ready"] is True and body["failing_workers"] == [] and body["database_readable"] is True
-    for loop in ("deliver_equity_handoffs", "lapse_sweeper", "decision_scheduler"):
-        assert loop in body["required_workers"]
-    # T-2122: the NIFTY decision outbox and tracker hand-off loops are deleted (nothing ever filled them)
-    assert not {"deliver_outbox", "deliver_handoffs"} & set(body["required_workers"])
-    # every required loop now declares a heartbeat (the ideas worker is disabled in unit tests)
-    assert body["workers_without_heartbeat"] == []
-    assert body["scheduler_gap_faults"] == 0
-
-
-def test_every_supervised_loop_has_a_heartbeat_limit(build_app):
-    app, _ = build_app()
-    with TestClient(app):
-        states = app.state.supervisor.states()
-    for name in ("deliver_equity_handoffs", "lapse_sweeper", "decision_scheduler"):
-        assert states[name]["max_silence"], name
 
 
 def test_a_stale_heartbeat_makes_ready_503_naming_the_loop_while_live_stays_200(build_app):
@@ -149,60 +121,6 @@ def test_nap_beats_while_it_waits():
 
 
 # ---- T-260: cadence gap is a recorded fault ------------------------------------------------------------------------
-class _Clock:
-    def __init__(self, start):
-        self.now = start
-
-    def __call__(self):
-        return self.now
-
-
-def _gap_scheduler(clock, steps, faults):
-    async def cycle(trigger):
-        return {"decision": {}}
-
-    async def fake_sleep(seconds):
-        if not steps:
-            raise asyncio.CancelledError
-        clock.now += timedelta(seconds=steps.pop(0))   # the next cycle starts this long after the previous one
-        await asyncio.sleep(0)
-
-    scheduler = DecisionScheduler(CycleRunner(cycle, min_manual_interval=0), sessions=MarketSessionEngine(),
-                                  clock=clock, sleep=fake_sleep, record_fault=faults.append)
-    scheduler.enabled, scheduler.interval, scheduler.gap_tolerance = True, 30.0, 5.0
-    return scheduler
-
-
-def test_a_gap_beyond_interval_plus_tolerance_is_recorded_as_a_fault():
-    clock, faults = _Clock(MONDAY_ACTIVE), []
-    scheduler = _gap_scheduler(clock, [30, 35, 36, 30], faults)   # 30 ok, 35 = limit ok, 36 fault, 30 ok
-    with pytest.raises(asyncio.CancelledError):
-        asyncio.run(scheduler.loop())
-    assert len(faults) == 1 and scheduler.gap_faults == 1
-    fault = faults[0]
-    assert fault["gap_seconds"] == 36.0 and fault["interval_seconds"] == 30.0 and fault["tolerance_seconds"] == 5.0
-    assert fault["previous_cycle_at"] < fault["cycle_at"] and fault["session"] in {"ACTIVE", "LATE_SESSION"}
-    assert scheduler.status()["gap_faults"] == 1 and scheduler.status()["last_gap_fault"]["gap_seconds"] == 36.0
-
-
-def test_no_gap_fault_outside_the_session_or_across_the_idle_period():
-    clock, faults = _Clock(datetime(2026, 10, 5, 18, 0, tzinfo=IST)), []   # evening: idle, never a fault
-    scheduler = _gap_scheduler(clock, [15, 15, 3600], faults)
-    with pytest.raises(asyncio.CancelledError):
-        asyncio.run(scheduler.loop())
-    assert faults == [] and scheduler.gap_faults == 0
-
-
-def test_a_failing_fault_sink_never_stops_the_scheduler():
-    clock = _Clock(MONDAY_ACTIVE)
-
-    def broken(_):
-        raise OSError("telemetry down")
-    scheduler = _gap_scheduler(clock, [90, 30], [])
-    scheduler.record_fault = broken
-    with pytest.raises(asyncio.CancelledError):
-        asyncio.run(scheduler.loop())
-    assert scheduler.gap_faults == 1
 
 
 # ---- T-261 (8 Oct live FAIL follow-up): readiness names the failed check -------------------------------------------

@@ -13,7 +13,7 @@
 //   hub.onServed(fn(key, startedAt, endedAt)) -> off   a read this tab got WITHOUT its own request (a kept answer or the
 //                                             leader's broadcast; hub clock): the page-timing beacon counts it as the
 //                                             view's data arriving (T-1928), the tab's own requests it sees itself
-//   hub.onEvent(fn(type, ev)) -> off          'change' | 'resync' | 'decision' frames ({data, lastEventId, stale keys})
+//   hub.onEvent(fn(type, ev)) -> off          'change' | 'resync' frames ({data, lastEventId, stale keys})
 //                                             and 'stream' ({open}) changes; the stale keys are already dropped
 //   hub.dropAll()   the header's Refresh: every tab forgets its kept answers (the next read of each is a request)
 //   hub.streamOpen(), hub.isLeader(), hub.stats(), hub.close()
@@ -123,7 +123,7 @@ export function createDataHub(env) {
     stream = deskPoll.createEvents({setTimeout: T, clearTimeout: C, EventSource: env.EventSource, window: env.window || null,
       url: eventsUrl(),
       onHealth: open => { setStream(open); post({t: 'stream', open, src: id}); }});
-    for (const type of ['change', 'resync', 'decision']) stream.on(type, ev => onFrame(type, ev));
+    for (const type of ['change', 'resync']) stream.on(type, ev => onFrame(type, ev));
   }
   function stepDown() {
     if (stream) { stream.close(); stream = null; }

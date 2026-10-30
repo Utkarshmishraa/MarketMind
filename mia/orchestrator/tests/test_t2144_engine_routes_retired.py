@@ -1,8 +1,9 @@
-"""T-2144 step 1 (owner 29 Oct: retire the old NIFTY decision engine): the engine routes nobody calls are deleted.
+"""T-2144 (owner 29 Oct: retire the old NIFTY decision engine): the engine and its routes are deleted.
 
-No web page, script, AIAD connector, scheduler or deploy check called these; the old GET /signals was also shadowed by
-the signal gateway's own GET /api/orchestrator/signals. /decision and /history stay (AIAD and the server read them),
-and the frozen-evidence reads stay (owner runbook, after the close).
+Step 1: the routes nobody called (the old GET /signals was also shadowed by the signal gateway's own GET
+/api/orchestrator/signals). Step 3: the engine itself; its live reads went with it (GET /decision: the engine's latest
+output, /market/nifty and /breadth: its snapshots, /providers and the Insight indices cross-check: its provider rows).
+The recorded decisions stay readable as stored evidence (/history, /history/latest, /evidence, the daily batch).
 """
 from __future__ import annotations
 
@@ -18,10 +19,17 @@ RETIRED = {
     ("GET", "/api/orchestrator/setup"),
     ("GET", "/api/orchestrator/explanation/{decision_id}"),
     ("GET", "/api/orchestrator/explanation/{decision_id}/ai"),
+    ("GET", "/api/orchestrator/decision"),
+    ("GET", "/api/orchestrator/market/nifty"),
+    ("GET", "/api/orchestrator/breadth"),
+    ("GET", "/api/orchestrator/providers"),
+    ("GET", "/api/providers/insight/market/indices"),
 }
 KEPT = {
-    ("GET", "/api/orchestrator/decision"),
     ("GET", "/api/orchestrator/history"),
+    ("GET", "/api/orchestrator/history/latest"),
+    ("GET", "/api/orchestrator/market/regime"),
+    ("GET", "/api/orchestrator/nifty-context"),
     ("GET", "/api/orchestrator/evidence/{decision_id}"),
     ("GET", "/api/orchestrator/evidence/{decision_id}/image"),
 }
@@ -47,17 +55,6 @@ def test_signals_get_answers_from_the_signal_gateway_only(tmp_path):
         body = client.get("/api/orchestrator/signals").json()
     assert "counts" in body and body["family_status"] == "UNPROVEN"   # the gateway's shape
     assert "technical" not in body and body.get("instrument") != "NIFTY"   # never the old engine snapshot
-
-
-def test_risk_config_and_day_meter_live_with_the_idea_risk_gate():
-    """T-2144 step 1b: risk.yaml's one path and the ADVISORY day meter belong to the idea risk gate; the old NIFTY
-    RiskEngine keeps no copy (no shim)."""
-    from orchestrator import alert_budget, risk
-    from orchestrator.ideas import picks, risk_gate
-    assert risk_gate.RISK_CONFIG.name == "risk.yaml" and risk_gate.RISK_CONFIG.is_file()
-    assert picks.RISK_CONFIG is alert_budget.RISK_CONFIG is risk_gate.RISK_CONFIG
-    assert not hasattr(risk, "_RISK_CONFIG") and not hasattr(risk, "DailyStats")
-    assert not {"risk_today", "sync_daily_state", "daily_stats"} & set(dir(risk.RiskEngine))
 
 
 def test_status_risk_today_reads_the_day_meter(tmp_path):

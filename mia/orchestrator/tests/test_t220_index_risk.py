@@ -1,195 +1,19 @@
 """T-220: index (NIFTY) reward:risk / rupee risk checks and the CONTEXT-only NIFTY decision. All prices, lots and
 decisions here are SIMULATED test values, never market data."""
-from dataclasses import replace
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from types import SimpleNamespace
 
-import pytest
 import yaml
 
-from orchestrator.contracts import DataMode, DataStatus, RiskDecision, Source
-from orchestrator.engine import DecisionEngine
-from orchestrator.instruments import ContractFactsStore, parse_contract_facts
-from orchestrator.risk import RiskEngine
-from orchestrator.storage import Repository
-from orchestrator.tests.test_contract_facts_refresh import body
-from orchestrator.tests.test_risk_entry_evidence import context
-from orchestrator.tests.test_runtime import make_settings
 
 RISK_YAML = Path(__file__).resolve().parents[2] / "config" / "risk.yaml"
-T220_CODES = ("OPTION_STOP_UNAVAILABLE", "OPTION_TARGET_UNAVAILABLE", "OPTION_LEVELS_INVALID",
-              "RISK_REWARD_BELOW_MIN", "RISK_PER_TRADE_EXCEEDED", "DAILY_LOSS_REMAINING_EXCEEDED",
-              "DAILY_LOSS_REMAINING_UNAVAILABLE", "RISK_REWARD_LIMIT_UNCONFIGURED",
-              "RISK_PER_TRADE_LIMIT_UNCONFIGURED", "RISK_LOTS_UNCONFIGURED")
-LOT = 65   # SIMULATED Kite lot size
-
-
-def nifty_facts(lot=LOT):
-    now = context().now
-    store = ContractFactsStore()
-    expiry = (now + timedelta(days=3)).date().isoformat()
-    store.put(parse_contract_facts('NIFTY', body(lot=lot, fetched=now - timedelta(minutes=1), expiries=(expiry,)),
-                                   loaded_at=now - timedelta(minutes=1)))
-    return store
-
-
-def engine(facts=None):
-    # T-2144: the Tracker day state feeds only the DayRiskMeter (ideas.risk_gate); the RiskEngine never sees it
-    return RiskEngine(contract_facts=facts if facts is not None else nifty_facts())
-
-
-def plan(**levels):
-    # premium 100 (context), stop 90, T1 120: RR 2.0, one-lot risk 10 x 65 = Rs 650
-    return replace(context(), **{"option_stop": 90, "option_target_1": 120, **levels})
-
-
-def test_limits_come_from_risk_yaml():
-    cfg = yaml.safe_load(RISK_YAML.read_text(encoding="utf-8"))
-    loaded = RiskEngine()._config
-    assert loaded["entry"]["min_risk_reward"] == cfg["entry"]["min_risk_reward"]
-    assert "trading" not in loaded and "lots" not in loaded["idea_gate"]     # T-362 / D-006: no personal limits
-
-
-def test_complete_index_plan_within_limits_is_allowed():
-    result = engine().evaluate(plan())
-    assert result.decision is RiskDecision.ALLOWED, result.blocks
-
-
-@pytest.mark.parametrize("field,code", [("option_stop", "OPTION_STOP_UNAVAILABLE"),
-                                        ("option_target_1", "OPTION_TARGET_UNAVAILABLE")])
-@pytest.mark.parametrize("value", [None, float("nan"), float("inf"), -1, 0, True])
-def test_missing_plan_level_blocks_by_name(field, code, value):
-    result = engine().evaluate(plan(**{field: value}))
-    assert result.decision is RiskDecision.BLOCKED
-    assert code in result.blocks
-    assert "RISK_REWARD_BELOW_MIN" not in result.blocks and "RISK_PER_TRADE_EXCEEDED" not in result.blocks
-
-
-@pytest.mark.parametrize("levels", [{"option_stop": 100}, {"option_stop": 110, "option_target_1": 130},
-                                    {"option_target_1": 95}])
-def test_inverted_levels_block(levels):
-    assert "OPTION_LEVELS_INVALID" in engine().evaluate(plan(**levels)).blocks
-
-
-def test_reward_risk_below_minimum_blocks():
-    result = engine().evaluate(plan(option_target_1=110))      # RR 1.0 < 1.5
-    assert result.decision is RiskDecision.BLOCKED
-    assert result.blocks == ["RISK_REWARD_BELOW_MIN"]
-
-
-def test_reward_risk_limit_is_read_from_config():
-    e = engine()
-    e._config["entry"]["min_risk_reward"] = 0.9                 # test-only value
-    assert e.evaluate(plan(option_target_1=110)).decision is RiskDecision.ALLOWED
-
-
-def test_personal_rupee_limits_no_longer_block_an_index_plan():
-    """T-362 / D-006: one-lot rupee risk, the daily loss remaining and an unknown realised loss are not gates."""
-    assert engine().evaluate(plan(option_stop=70, option_target_1=160)).decision is RiskDecision.ALLOWED   # Rs 1,950
-    assert RiskEngine(contract_facts=nifty_facts()).evaluate(plan()).decision is RiskDecision.ALLOWED   # Tracker down
-
-
-def test_missing_kite_lot_size_no_longer_matters_without_rupee_checks():
-    assert engine(facts=ContractFactsStore()).evaluate(plan()).decision is RiskDecision.ALLOWED
-
-
-@pytest.mark.parametrize("section,key,code", [
-    ("entry", "min_risk_reward", "RISK_REWARD_LIMIT_UNCONFIGURED"),
-])
-@pytest.mark.parametrize("value", ["drop", None, "1.5", 0, -1, float("nan")])
-def test_missing_or_invalid_limit_blocks(section, key, code, value):
-    e = engine()
-    if value == "drop":
-        e._config[section].pop(key)
-    else:
-        e._config[section][key] = value
-    result = e.evaluate(plan())
-    assert result.decision is RiskDecision.BLOCKED
-    assert code in result.blocks
-
-
-def _today_like_context():
-    # What the live pipeline produces today: no option plan and no provider agreement.
-    return replace(context(), provider_agreement=False)
-
-
-def test_today_no_trade_risk_only_gains_named_reasons(monkeypatch):
-    e = engine()
-    after = e.evaluate(_today_like_context())
-    monkeypatch.setattr(RiskEngine, "_index_plan_blocks", lambda self, ctx: [])
-    before = e.evaluate(_today_like_context())
-    assert before.decision is after.decision is RiskDecision.BLOCKED
-    added = [b for b in after.blocks if b not in before.blocks]
-    assert [b for b in after.blocks if b in before.blocks] == before.blocks
-    assert added == ["OPTION_STOP_UNAVAILABLE", "OPTION_TARGET_UNAVAILABLE"]
-    assert after.warnings == before.warnings
-
-
-def test_pipeline_index_decision_has_no_option_plan_by_design(tmp_path, monkeypatch):
-    # T-409 / U1 (user 8 Oct 2026): the pipeline is the NIFTY market-context card; the missing plan is by design and
-    # no longer shows as OPTION_STOP_UNAVAILABLE / OPTION_TARGET_UNAVAILABLE (RiskEngine itself still raises them for
-    # any caller that supplies no plan: test_today_no_trade_risk_only_gains_named_reasons).
-    from orchestrator.tests.test_contract_facts_refresh import _fresh_nifty_store, _pipeline_inputs
-    result, _payload, _atm = _pipeline_inputs(tmp_path, _fresh_nifty_store(), monkeypatch)
-    assert result["status"] == "OK"
-    assert result["insight_option_evidence"]["status"] == "VALID"
-    assert not {"OPTION_STOP_UNAVAILABLE", "OPTION_TARGET_UNAVAILABLE"} & set(result["risk"]["blocks"])
-    assert result["risk"]["informational"] is True and result["nifty_context"]["entry_alerts"] is False
 
 
 # ---- (2) ALERT guard uses the full release gate set -------------------------------------------------------
-
-def _agreeing_results(now):
-    results = []
-    for source, price in [(Source.ZERODHA, 25000), (Source.INSIGHT, 25001)]:
-        meta = SimpleNamespace(source=source, upstream_source=source.value, observed_at=now, instrument="NIFTY",
-                               mode=DataMode.LIVE, status=DataStatus.VALID)
-        results.append({"source": source.value, "status": "VALID", "latency_ms": 0, "error": None,
-                        "snapshot": SimpleNamespace(metadata=meta, price=price)})
-    return results
-
-
-def _entry_analysis(now, candles=True):
-    analysis = {"status": "OK", "forecast": {"status": "ENTRY_TRIGGERED"}, "direction": {"bias": "CE_BIAS"},
-        "risk": {"decision": "ALLOWED"}, "regime": {},
-        "trade_setup": {"trade_id": "test-trade", "forecast_id": "test-forecast", "underlying": "NIFTY",
-            "provider_symbol": "test-contract", "instrument_token": "123", "option_type": "CE",
-            "expiry": (now + timedelta(days=1)).isoformat(), "triggered_at": now.isoformat(),
-            "entry": 100, "stop": 90, "target_1": 120, "target_2": 140,
-            "underlying_invalidation": 24900, "lot_size": LOT}}
-    if candles:
-        analysis["underlying_candles"] = {"5m": [{"open_time": now.isoformat(), "close": 25000}]}
-    return analysis
-
-
-def _decide(tmp_path, analysis=None, results=None):
-    now = datetime.now(timezone.utc)
-    settings = replace(make_settings(tmp_path / "t220.db"), config_dir=tmp_path)
-    repo = Repository(settings.database_path)
-    repo.initialize()
-    return DecisionEngine(settings, repo).create_decision(
-        _agreeing_results(now) if results is None else results,
-        _entry_analysis(now) if analysis is None else analysis)
 
 
 # T-409 / U1 + U5 (user 8 Oct 2026): the NIFTY engine has no ALERT path any more. Even a complete, risk-ALLOWED
 # ENTRY_TRIGGERED analysis with a trade_setup records CONTEXT. T-2122 (owner 28 Oct): the trading mode and the NIFTY
 # ALERT release gates are deleted; a decision carries no mode and the release module has no gate set.
-
-def test_entry_analysis_records_context_without_a_trading_mode(tmp_path):
-    from orchestrator import release
-    decision = _decide(tmp_path)
-    assert decision["decision"] == "CONTEXT" and "mode" not in decision
-    assert decision["trade_setup"] is None
-    assert not hasattr(release, "release_status") and not hasattr(release, "strategy_validation")
-
-
-def test_no_fresh_source_records_no_trade_with_a_plain_reason(tmp_path):
-    decision = _decide(tmp_path, results=[])
-    assert decision["decision"] == "NO_TRADE"
-    assert "No fresh live price source: no market context this cycle." in decision["reasons"]
-    assert not any("Two independent" in r for r in decision["reasons"])
 
 
 # ---- (3) T-2122: no trading mode anywhere (owner 28 Oct: decision support only, MarketMind never places orders) ----
@@ -202,26 +26,6 @@ def test_settings_and_risk_yaml_carry_no_trading_mode(tmp_path, monkeypatch):
 
 
 # ── T-349: the engine measures reward:risk on entry.rr_basis, like the idea gate ──────────────────────────────
-def test_rr_basis_t2_uses_the_second_target_and_t1_basis_keeps_the_old_check():
-    e = engine()
-    e._config["entry"]["rr_basis"] = "t2"
-    p = plan(option_target_1=110, option_target_2=115)           # T1 1.0R, T2 1.5R: passes on T2
-    assert "RISK_REWARD_BELOW_MIN" not in e.evaluate(p).blocks
-    e._config["entry"]["rr_basis"] = "t1"
-    assert e.evaluate(p).blocks == ["RISK_REWARD_BELOW_MIN"]
-
-
-def test_rr_basis_t2_without_t2_falls_back_to_the_highest_available_target_and_says_so():
-    e = engine()
-    e._config["entry"]["rr_basis"] = "t2"
-    result = e.evaluate(plan(option_target_1=110))
-    assert result.blocks == ["RISK_REWARD_BELOW_MIN"]
-
-
-def test_unknown_rr_basis_is_unavailable_not_pass():
-    e = engine()
-    e._config["entry"]["rr_basis"] = "bogus"
-    assert "RISK_REWARD_UNAVAILABLE" in e.evaluate(plan(option_target_1=115)).blocks
 
 
 def test_shared_reward_risk_helper():

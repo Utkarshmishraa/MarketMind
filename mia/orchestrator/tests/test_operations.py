@@ -50,9 +50,8 @@ def test_request_middleware_preserves_response_and_does_not_capture_accounts(mon
 async def test_sse_fanout_cleanup_and_exact_persisted_event():
     events=DecisionEvents();stream=events.stream()
     assert await anext(stream)==': connected\n\n'
-    event={'decision_id':'d1','decision':'ALERT_PE','mode':'PAPER'}
-    events.publish(event)
-    assert 'ALERT_PE' in await anext(stream)
+    events.change('alert_acked', ['a1'])
+    assert 'alert_acked' in await anext(stream)
     await stream.aclose()
     assert not events.listeners
 

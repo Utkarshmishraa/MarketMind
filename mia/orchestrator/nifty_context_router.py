@@ -1,6 +1,6 @@
 """GET /api/orchestrator/nifty-context (T-409 / U1): the NIFTY market-context card, READ-ONLY.
 
-The last decision cycle's context (decision["nifty_context"]), the Insight OI levels (Kite-derived, labelled) and the
+The latest recorded NIFTY context (T-2144: orchestrator/nifty_context_source.py, storage nifty_contexts), the Insight OI levels (Kite-derived, labelled) and the
 staged NIFTY ideas open today with a context label. It never approves, ranks, gates, alerts or orders anything.
 """
 from __future__ import annotations
@@ -15,13 +15,13 @@ from orchestrator import nifty_context
 from orchestrator.http_perf import IDEAS_CHANGE_TYPES, READ_REVALIDATE_SECONDS, read_versions
 from orchestrator.read_flights import KeptAnswers
 
-# T-1978 / T-2411 (perf sweep 30 Oct: 0.55-1.0 s in the session, ~60 ms alone): every read decoded the latest decision
+# T-1978 / T-2411 (perf sweep 30 Oct: 0.55-1.0 s in the session, ~60 ms alone): every read decoded the latest context
 # and scanned the idea store twice (today's ideas and every ACTIVE one, 200 each) although they change only with a new
-# decision or an idea write. Those store inputs are now kept (read_flights.KeptAnswers): a new decision or an idea /
+# context or an idea write. Those store inputs are now kept (read_flights.KeptAnswers): a new context or an idea /
 # inbox change hint, or a new IST day, is read again while the read waits; any other write (the database file moved) is
 # served from the kept inputs for at most READ_REVALIDATE_SECONDS while one background read replaces them. The card
 # itself (labels, staleness against `now`, the Insight levels) is still assembled on every read.
-CHANGE_TYPES = (*IDEAS_CHANGE_TYPES, "decision_recorded")
+CHANGE_TYPES = (*IDEAS_CHANGE_TYPES, "nifty_context_recorded")
 
 
 def build_router(repo, idea_store, settings, market_context_service=None) -> APIRouter:
@@ -29,7 +29,7 @@ def build_router(repo, idea_store, settings, market_context_service=None) -> API
     kept = KeptAnswers(lambda: clk.monotonic(), READ_REVALIDATE_SECONDS, READ_REVALIDATE_SECONDS, 2)
 
     def store_inputs(today: str) -> tuple[dict | None, list[dict]]:
-        decision = repo.latest_decision()
+        context = repo.latest_nifty_context()
         ideas: list[dict] = []
         if idea_store is not None:
             todays = idea_store.ideas(session=today, events="none", limit=200)
@@ -39,7 +39,7 @@ def build_router(repo, idea_store, settings, market_context_service=None) -> API
                 if idea.get("idea_id") not in seen:
                     seen.add(idea.get("idea_id"))
                     ideas.append(idea)
-        return (decision or {}).get("nifty_context"), ideas
+        return context, ideas
 
     if market_context_service is None:
         from orchestrator.market_context import shared   # T-966: the one process-wide cache (plan, watch, card)

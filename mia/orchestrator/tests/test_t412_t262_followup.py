@@ -11,16 +11,14 @@ from __future__ import annotations
 import asyncio
 import time as _time
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import datetime
 
 import pytest
 
 from orchestrator import contract_validity
-from orchestrator.decision_scheduler import CycleRunner, DecisionScheduler
 from orchestrator.ideas import monitor
 from orchestrator.ideas.series import IST
 from orchestrator.ideas.store import IdeaStore
-from orchestrator.session import MarketSessionEngine
 from orchestrator.tests.test_monitor_links import CFG, DAY, Tracker, approve, at, make_idea, position
 
 pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
@@ -116,48 +114,6 @@ def test_an_uncontested_transition_still_applies(store):
 # ---- T-412 (b): the cadence gap is measured on a monotonic clock -------------------------------------------------
 
 MONDAY_ACTIVE = datetime(2026, 10, 5, 11, 0, tzinfo=IST)
-
-
-def _scheduler(wall_steps, mono_steps, faults):
-    wall = {"now": MONDAY_ACTIVE}
-    mono = {"now": 1000.0}
-
-    async def cycle(trigger):
-        return {"decision": {}}
-
-    async def fake_sleep(seconds):
-        if not wall_steps:
-            raise asyncio.CancelledError
-        wall["now"] += timedelta(seconds=wall_steps.pop(0))
-        mono["now"] += mono_steps.pop(0)
-        await asyncio.sleep(0)
-
-    scheduler = DecisionScheduler(CycleRunner(cycle, min_manual_interval=0), sessions=MarketSessionEngine(),
-                                  clock=lambda: wall["now"], sleep=fake_sleep, record_fault=faults.append,
-                                  monotonic=lambda: mono["now"])
-    scheduler.enabled, scheduler.interval, scheduler.gap_tolerance = True, 30.0, 5.0
-    return scheduler
-
-
-def test_a_wall_clock_step_forward_is_not_a_gap():
-    faults = []   # NTP / WSL resync moves the wall clock 20 min ahead; 30 s really passed
-    scheduler = _scheduler([30, 1200, 30], [30.0, 30.0, 30.0], faults)
-    with pytest.raises(asyncio.CancelledError):
-        asyncio.run(scheduler.loop())
-    assert faults == [] and scheduler.gap_faults == 0
-
-
-def test_a_real_gap_is_a_fault_even_when_the_wall_clock_steps_back():
-    faults = []   # the wall clock steps back 10 s while 40 s really passed between two cycle starts
-    scheduler = _scheduler([30, -10, 30], [30.0, 40.0, 30.0], faults)
-    with pytest.raises(asyncio.CancelledError):
-        asyncio.run(scheduler.loop())
-    assert len(faults) == 1 and faults[0]["gap_seconds"] == 40.0 and scheduler.gap_faults == 1
-
-
-def test_production_scheduler_uses_time_monotonic():
-    scheduler = DecisionScheduler(CycleRunner(lambda t: None))
-    assert scheduler.monotonic is _time.monotonic
 
 
 # ---- T-262 follow-up: the catalogue is indexed once, not scanned per contract ------------------------------------
