@@ -1,6 +1,7 @@
 """T-1552 stage 3, decisions side: the ``ideas.option_bars_source`` switch (default kite_history: today's behaviour), the
 read path it selects for option contracts, and the stream leases of active ideas and open positions. Fakes only."""
 import asyncio
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 
 from orchestrator import bar_source
@@ -21,6 +22,7 @@ def test_switch_defaults_to_kite_history_and_unknown_values_are_safe():
     assert bar_source.option_bars_source({}) == bar_source.KITE_HISTORY
     assert bar_source.option_bars_source({"option_bars_source": "kite"}) == bar_source.KITE_HISTORY
     assert bar_source.option_bars_source({"option_bars_source": " Stream "}) == bar_source.STREAM
+    assert bar_source.option_bars_source({"option_bars_source": "Measure"}) == bar_source.MEASURE   # T-2028
     assert params["option_bars_lease"] is True and enabled(params) and not enabled({"option_bars_lease": False})
     assert {"option_bars_source", "option_bars_lease"} <= set(ROUTING_ONLY_BLOCKS)   # no backtest cell changes
 
@@ -30,8 +32,10 @@ class FakeEngine:
         self.asked = []
         self.answer = answer
         self.counters = {"engine_reads": 0, "engine_served": 0, "engine_unavailable": 0, "history_reads": 0,
-                         "option_engine_reads": 0, "option_engine_served": 0, "option_history_reads": 0}
+                         "engine_shadow": 0, "option_engine_reads": 0, "option_engine_served": 0,
+                         "option_history_reads": 0, "option_engine_shadow": 0}
         self.meter = bar_source.BarMeter()
+        self.option_meter = bar_source.BarMeter()
 
     async def minute_bars(self, client, token, since, leased=False):
         self.asked.append((token, leased))
@@ -72,6 +76,48 @@ def test_option_contract_reads_follow_the_switch():
     run(bar_source.read_candles(8, "1m", T0, end, history=history, engine=plain, client=object(),
                                 mode=bar_source.ENGINE))
     assert plain.asked == [(8, False)]
+
+
+def test_measure_returns_the_history_bars_and_counts_agreement_within_one_tick():
+    """T-2028 shadow step: with option_bars_source = measure the caller gets exactly the Kite history bars (no idea
+    can change), while the leased engine bars of the same window are compared bar by bar: a price within one option
+    tick (0.05) agrees, more than a tick is a price mismatch, a different volume is counted apart."""
+    history_bars = one_minute(4)
+    engine_bars = [history_bars[0],                                               # identical
+                   replace(history_bars[1], high=history_bars[1].high + 0.05),    # within one tick: agrees
+                   replace(history_bars[2], close=history_bars[2].close + 0.10),  # two ticks: price mismatch
+                   replace(history_bars[3], volume=150)]                          # volume differs only
+    calls = []
+
+    async def history(token, interval, start, end):
+        calls.append(token)
+        return history_bars
+
+    end = T0 + timedelta(minutes=3)
+    engine = FakeEngine((engine_bars, T0, T0 + timedelta(minutes=4)))
+    got = run(bar_source.read_candles(7, "1m", T0, end, history=history, engine=engine, client=object(),
+                                      option_contract=True, option_source=bar_source.MEASURE, caller="ideas"))
+    assert got == history_bars and calls == [7]                    # the history answer, unchanged
+    assert engine.asked == [(7, True)]                             # the leased series, read in shadow
+    assert engine.counters["option_engine_shadow"] == 1 and engine.counters["option_engine_served"] == 0
+    compare = engine.option_meter.report()["compare"]
+    assert compare["windows"] == 1 and compare["bars_compared"] == 4 and compare["identical"] == 0
+    assert compare["price_mismatch"] == 1 and compare["volume_mismatch"] == 1 and compare["max_price_diff"] == 0.1
+    assert engine.meter.report()["compare"]["windows"] == 0        # the underlyings' comparison stays apart
+
+    within_tick = history_bars[:2] + [replace(history_bars[2], low=history_bars[2].low - 0.05)] + history_bars[3:]
+    agreeing = FakeEngine((within_tick, T0, T0 + timedelta(minutes=4)))
+    run(bar_source.read_candles(7, "1m", T0, end, history=history, engine=agreeing, client=object(),
+                                option_contract=True, option_source=bar_source.MEASURE, caller="ideas"))
+    report = agreeing.option_meter.report()
+    assert report["compare"]["identical"] == 1 and report["compare"]["price_mismatch"] == 0
+    assert [rows["ideas"] for rows in report["hours"].values()] == [
+        {"history_reads": 1, "engine_could_serve": 1, "identical": 1}]
+
+    silent = FakeEngine(None)                                      # the engine cannot answer: history, nothing compared
+    got = run(bar_source.read_candles(7, "1m", T0, end, history=history, engine=silent, client=object(),
+                                      option_contract=True, option_source=bar_source.MEASURE))
+    assert got == history_bars and silent.option_meter.report()["compare"]["windows"] == 0
 
 
 def test_engine_bars_asks_for_the_leased_series_and_backs_off_briefly():
