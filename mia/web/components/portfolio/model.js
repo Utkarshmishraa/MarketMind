@@ -84,7 +84,6 @@ export function buildManualHolding(form, id) {
   return {id, instrument: String(form.instrument || '').trim().toUpperCase(), qty: quantity, avgCost, ltp, invested, curVal, pnl, netChg, dayChg: numberOrZero(form.dayChg)};
 }
 
-const ALLOCATION_COLORS = ['var(--buy-text)', 'var(--muted)', 'var(--buy-text)', 'var(--watch-text)', 'var(--sell-text)', 'var(--buy-text)'];
 export function holdingValue(value) {
   return value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value)) ? Number(value) : null;
 }
@@ -130,14 +129,7 @@ export function mapKiteHoldings(rows = []) {
   });
   const allocation = valued.filter((row) => row.marketValue !== null);
   const total = allocation.reduce((sum, row) => sum + row.marketValue, 0);
-  let cursor = 0;
-  const slices = allocation.map((row, index) => {
-    const start = cursor;
-    const pct = total > 0 ? row.marketValue / total * 100 : 0;
-    cursor += pct;
-    return {row, pct, color: ALLOCATION_COLORS[index % ALLOCATION_COLORS.length], start, end: cursor};
-  });
-  return {valued, allocation, total, slices, gradient: slices.map((slice) => `${slice.color} ${slice.start}% ${slice.end}%`).join(', ')};
+  return {valued, allocation, total};
 }
 
 export function portfolioDecisionFields(decision) {

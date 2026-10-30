@@ -52,7 +52,7 @@ test('T-1661 System lists slow pages and APIs worst first in plain words', async
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date(BOARD_AT));
   await mockSystem(page, SLOW);
-  await page.goto('/system');
+  await page.goto('/system?view=services');
   const card = page.locator('[data-card="slow"]');
   await expect(card).toContainText('Slow pages and APIs', {timeout: 30_000});
   await expect(card).toContainText('incident');
@@ -67,7 +67,7 @@ test('T-1661 System lists slow pages and APIs worst first in plain words', async
 test('T-1661 no Slow pages card when the capture is off', async ({page}) => {
   await page.clock.setFixedTime(new Date(BOARD_AT));
   await mockSystem(page, {schema: 'mm.operations_slow.v1', enabled: false, items: [], incidents: 0});
-  await page.goto('/system');
+  await page.goto('/system?view=services');
   await expect(page.locator('[data-card="svc-decisions"]')).toBeVisible({timeout: 30_000});
   await expect(page.locator('[data-card="slow"]')).toHaveCount(0);
 });
@@ -94,7 +94,7 @@ test('T-1661 the beacon sends read paths without query values', async ({page}) =
 test('T-1661 the switch off loads no beacon and sends no page timing', async ({page}) => {
   await page.clock.install({time: new Date(BOARD_AT)});
   const events = await mockSystem(page, null, false);
-  await page.goto('/system');
+  await page.goto('/system?view=services');
   await page.clock.runFor(500);
   await page.evaluate(() => fetch('/mia-backend/orchestrator/api/orchestrator/picks'));
   await page.clock.runFor(16_000);
@@ -110,7 +110,7 @@ test('T-1661 a hidden tab sends nothing and its view is dropped', async ({page})
   });
   await page.clock.install({time: new Date(BOARD_AT)});
   const events = await mockSystem(page, null);
-  await page.goto('/system');
+  await page.goto('/system?view=services');
   await page.clock.runFor(500);
   await page.evaluate(() => (window as any).__setHidden(true));
   const hiddenFrom = events.length;

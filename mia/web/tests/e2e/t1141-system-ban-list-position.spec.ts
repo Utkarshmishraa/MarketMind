@@ -23,7 +23,7 @@ test('the F&O ban list loader sits under the Kite login, above services and nigh
     }
     return route.fulfill({json: {mode: 'SIMULATED', items: [], checks: [], symbols: [], status: 'UNKNOWN', settings: []}});
   });
-  await page.goto('/system');
+  await page.goto('/system?view=services');
   // T-1403: the ban-list loader is in the Health page's first card ("Kite and ban list"), right under the Kite login
   const kite = page.locator('[data-system-section="kite"]');
   const ban = page.locator('details[aria-label="Load F&O ban list"]');
@@ -57,7 +57,7 @@ test('T-1143 System shows Kite API use per family and flags a family near its li
         families: {quote: fam('NEAR_LIMIT', 85, 90), historical: fam('OK', 10, 40), other: fam('OK', 2, 5)}}}}});
     return route.fulfill({json: {mode: 'SIMULATED', items: [], checks: [], symbols: [], status: 'UNKNOWN', settings: [], jobs: [], alerts: []}});
   });
-  await page.goto('/system');
+  await page.goto('/system?view=services');
   await page.locator('[data-kpi="kiteuse"]').click();   // T-1403: the per-family rows are the drawer of the Kite API use KPI
   const card = page.getByTestId('kite-usage');
   await expect(card).toHaveAttribute('data-status', 'NEAR_LIMIT');

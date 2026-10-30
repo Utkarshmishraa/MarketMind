@@ -2,7 +2,7 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 // T-1402: the Kite holdings card of Trades › Holdings (was the Portfolio aside KiteHoldingsVisual)
 import {KiteHoldingsBody as KiteHoldingsVisual} from '../components/portfolio/PortfolioPage.jsx';
-import {holdingCards, holdingsKpis} from '../components/portfolio/holdings-template.jsx';
+import {holdingsKpis} from '../components/portfolio/holdings-template.jsx';
 
 describe('T-595 Portfolio Kite visuals', () => {
   const rows = [
@@ -10,12 +10,11 @@ describe('T-595 Portfolio Kite visuals', () => {
     {symbol: 'INFY', quantity: 1, avgPrice: 200, ltp: 180, pnl: -20, dayChangePct: -0.5},
     {symbol: 'UNKNOWN', quantity: 3, avgPrice: null, ltp: null, pnl: null, dayChangePct: null},
   ];
-  it('draws Kite-sourced holding tiles and allocation only from reported price and quantity', () => {
+  it('draws the Kite-sourced holding table only from reported price and quantity (T-2446: the allocation donut and the per-holding tiles are gone; the Concentration card owns shares)', () => {
     const html = renderToStaticMarkup(<KiteHoldingsVisual rows={rows} broker={{title: 'Kite holdings available (3)', detail: 'Read from Kite'}} showRupees />);
     expect(html).toContain('Kite holdings overview');
     expect(html).toContain('RELIANCE');
-    expect(html).toContain('Allocation of 2 Kite holdings with reported market values');
-    expect(html).toContain('1 holding(s) excluded: value unavailable');
+    expect(html).not.toContain('Allocation of');
     expect(html).toContain('data-dir="up"');
     expect(html).toContain('data-dir="down"');
   });
@@ -37,7 +36,6 @@ describe('T-595 Portfolio Kite visuals', () => {
   });
   it('labels missing market values instead of treating them as zero allocation', () => {
     const html = renderToStaticMarkup(<KiteHoldingsVisual rows={[rows[2]]} showRupees />);
-    expect(html).toContain('Allocation not available');
     expect(html).toContain('Market value —');
     expect(html).not.toContain('₹0.00');
   });
@@ -52,7 +50,5 @@ describe('T-595 Portfolio Kite visuals', () => {
     expect(pnl).toMatchObject({state: 'info'});
     expect(pnl.changeValue).toBeUndefined();
     expect(pnl.rules).toEqual([]);
-    const tile = holdingCards(kite, {showRupees: true, kiteAt: options.kiteAt, closed: true})[0];
-    expect(renderToStaticMarkup(<div>{tile.body}</div>)).toContain('data-tone="info"');
   });
 });

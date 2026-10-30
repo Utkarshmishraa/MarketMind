@@ -6705,7 +6705,7 @@ ignored:
     the registered rows above.'
 - file: mia/config/instruments.yaml
   pattern: nifty50_*
-  reason: 'NIFTY 50 membership and sector map: reference data that follows NSE reconstitution, not a setting.'
+  reason: 'NIFTY 50 membership: reference data that follows NSE reconstitution, not a setting.'
 - file: mia/config/logging.yaml
   pattern: logging.message_max_chars
   reason: Log record size cap (plumbing).
@@ -7021,6 +7021,8 @@ code_constants:
      meaning: "ATR length (Wilder's 14, a convention)"}
   - {file: mia/orchestrator/aiad_validation.py, class: OPERATIONS, names: ["COOLDOWN_SECONDS", "DEADLINE_SECONDS", "IDEA_FRESHNESS_SLACK_SECONDS", "MAX_PENDING"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/aiad_text.py, class: OPERATIONS, names: ["ANSWER_BUDGET_S", "EXPLAIN_BUDGET_S", "GENERATE_BUDGET_S", "NETWORK_MARGIN_S"],
+     reason: "T-2451: the time budget sent to AIAD with each AI text request and the network margin on top: plumbing with no trading value"}
   - {file: mia/orchestrator/alert_acks.py, class: OPERATIONS, names: ["ACK_WINDOW_MAX_DAYS", "ACK_WINDOW_SESSIONS", "DEFAULT_LOOKBACK_HOURS", "DEFAULT_SNOOZE_MINUTES", "MAX_DISMISS", "MAX_FIELD"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/budget_report.py, class: OPERATIONS, names: ["EXIT_CONFIG_ERROR", "MIN_PATH_READS", "TOP_PATHS"],

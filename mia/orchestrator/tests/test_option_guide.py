@@ -357,16 +357,14 @@ def test_iv_percentile_is_null_without_enough_history_then_ranks():
 def test_stored_iv_history_reads_one_value_per_session_read_only(tmp_path):
     from insight_data.snapshots import SnapshotStore
     store = SnapshotStore(tmp_path / "snapshots.db")
-    conn = store.connect()
-    for i in range(3):
-        day = f"2026-09-{10 + i:02d}"
-        for hhmm, iv in (("10:00", 99.0), ("15:20", 13.0 + i)):               # only the last snapshot of the day counts
-            cur = conn.execute("INSERT INTO chain_snapshots (captured_at, symbol, expiry, source, spot, atm) VALUES (?,?,?,?,?,?)",
-                               (f"{day}T{hhmm}:00+05:30", "NIFTY", "2026-09-15", "KITE_LIVE", 22550, 22550))
-            for side in ("CE", "PE"):
-                conn.execute("INSERT INTO chain_rows (snapshot_id, strike, side, iv) VALUES (?,?,?,?)", (cur.lastrowid, 22550, side, iv))
-    conn.commit()
-    conn.close()
+    with store.connect() as conn:   # T-2441: the store's pooled connection (commits on leaving the block)
+        for i in range(3):
+            day = f"2026-09-{10 + i:02d}"
+            for hhmm, iv in (("10:00", 99.0), ("15:20", 13.0 + i)):               # only the last snapshot of the day counts
+                cur = conn.execute("INSERT INTO chain_snapshots (captured_at, symbol, expiry, source, spot, atm) VALUES (?,?,?,?,?,?)",
+                                   (f"{day}T{hhmm}:00+05:30", "NIFTY", "2026-09-15", "KITE_LIVE", 22550, 22550))
+                for side in ("CE", "PE"):
+                    conn.execute("INSERT INTO chain_rows (snapshot_id, strike, side, iv) VALUES (?,?,?,?)", (cur.lastrowid, 22550, side, iv))
     c = cfg()
     c["iv_history"] = {"min_days": 2, "db": str(tmp_path / "snapshots.db")}
     assert og.stored_atm_iv("NIFTY", "2026-10-06", c) == [13.0, 14.0, 15.0]
