@@ -9,8 +9,10 @@ import {askResearch} from '@/lib/api-client';
 import AiLabel from '@/components/ui/AiLabel';
 import styles from './Dashboard.module.css';
 import {istClockSeconds, isNum, price, signedPct} from './model';
+import {factValue} from '@/lib/ui-core/fact-format.js';
 
 export const liveChartHref = symbol => `/chart?symbol=${encodeURIComponent(symbol)}`;
+const quoteStatusText = status => status === 'LAST_CLOSE' ? 'last close' : factValue(status);
 const safeUrl = value => { try { const u = new URL(value); return ['http:', 'https:'].includes(u.protocol) ? u.href : null; } catch { return null; } };
 
 export function DrawerBody({symbol, item, indexName, now, research, error}) {
@@ -20,7 +22,7 @@ export function DrawerBody({symbol, item, indexName, now, research, error}) {
   return (
     <>
       <dl className={styles.kv}>
-        <div><dt>Price</dt><dd>{has ? `₹${price(item.currentPrice)}` : 'Not available · no quote'}<small title={timestampAge(item?.quoteTimestamp, now).title}>{item?.quoteTimestamp ? ` · as of ${istClockSeconds(item.quoteTimestamp)} · ${ageText(age)}` : ' · no quote timestamp'}{item && item.quoteStatus !== 'VALID' ? ` · ${item.quoteStatus}` : ''}</small></dd></div>
+        <div><dt>Price</dt><dd>{has ? `₹${price(item.currentPrice)}` : 'Not available · no quote'}<small title={timestampAge(item?.quoteTimestamp, now).title}>{item?.quoteTimestamp ? ` · as of ${istClockSeconds(item.quoteTimestamp)} · ${ageText(age)}` : ' · no quote timestamp'}{item && item.quoteStatus !== 'VALID' ? ` · ${quoteStatusText(item.quoteStatus)}` : ''}</small></dd></div>
         <div><dt>Since previous close</dt><dd>{item ? signedPct(item.dayChangePct) : '—'}</dd></div>
         <div><dt>Index · sector</dt><dd>{indexName || '—'} · {item?.sector || 'sector unavailable'}</dd></div>
       </dl>

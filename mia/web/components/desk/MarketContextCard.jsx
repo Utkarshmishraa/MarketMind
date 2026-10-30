@@ -15,8 +15,10 @@ import {layoutPhase} from '@/lib/poll-cadence';
 import {CTX, F, M, deskUrl} from './desk-core';
 import {DESK_KEY} from './useDeskReads';
 import styles from './Review.module.css';
+import {factValue} from '@/lib/ui-core/fact-format.js';
 
 export const CONTEXT_TITLE = 'Market context (Insight)';
+export const marketContextStatusText = status => factValue(String(status ?? '').toLowerCase());
 
 export default function MarketContextCard({row}) {
   const spec = CTX.rowSpec(row, M);
@@ -44,11 +46,11 @@ export default function MarketContextCard({row}) {
     <div data-testid="market-context" aria-label="Market context (information only)">
       <ul className={styles.ctxchips}>{CTX.CHIP_ORDER.filter(k => texts[k]).map(k => (
         <li key={k} className="ui-chip" data-chip={k} data-tone={texts[k][1] || 'mute'} title={texts[k][2]}>{texts[k][0]}</li>))}</ul>
-      {hint ? <p className={styles.ctxhint} title={hint.title} data-testid="ctx-hint"><span className="ui-chip" data-tone={hint.status === 'ALIGNED' ? 'up' : hint.status === 'CONFLICTING' ? 'down' : 'mute'} data-field="hint-status">{hint.label}</span>
+      {hint ? <p className={styles.ctxhint} title={hint.title} data-testid="ctx-hint"><span className="ui-chip" data-tone={hint.status === 'ALIGNED' ? 'up' : hint.status === 'CONFLICTING' ? 'down' : 'mute'} data-field="hint-status">{marketContextStatusText(hint.label)}</span>
         <span data-field="hint-text">{hint.text}</span></p> : null}
       <p className={styles.ctxmeta}>
         <span>Market context · read now</span>
-        {stale ? <span className={data.stale && !closed ? styles.stale : undefined} data-testid="ctx-stale">{stale}</span> : null}
+        {stale ? <span className={data.stale && !closed ? styles.stale : undefined} data-testid="ctx-stale">{factValue(stale)}</span> : null}
         <span title={meta} data-testid="ctx-meta">{meta}</span>
         <a href={link.href} target="_blank" rel="noopener noreferrer">{link.text}</a>
       </p>
