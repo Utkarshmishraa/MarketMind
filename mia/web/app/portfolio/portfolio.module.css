@@ -81,18 +81,6 @@
 .pnlTrack { display: block; height: 4px; margin-top: 4px; overflow: hidden; border-radius: 4px; background: var(--border); }
 .pnlTrack i { display: block; height: 100%; border-radius: inherit; }
 .pnlTrack i[data-dir='up'] { background: var(--up); } .pnlTrack i[data-dir='down'] { background: var(--down); }
-.allocation { grid-column: 2; grid-row: 3; min-width:0; display: grid; grid-template-columns: 1fr; grid-template-rows: auto minmax(0,1fr); justify-items: center; align-content: center; gap: 6px; padding-left: 8px; border-left: 1px solid var(--border); }
-.donut { width: 88px; aspect-ratio: 1; display: grid; place-items: center; border-radius: 50%; background: conic-gradient(var(--border) 0 100%); position: relative; }
-.donut::before { content: ''; position: absolute; inset: 20px; border-radius: 50%; background: var(--surface); }
-.donut > span { position: relative; z-index: 1; display: grid; text-align: center; font-size: 16px; font-weight: 700; }
-.donut small { font-size: 12px; color: var(--muted); font-weight: 400; }
-.allocationLegend { max-height: 120px; overflow: auto; display: grid; gap: 3px; font-size: 12px; }
-.allocationLegend > div { display: grid; grid-template-columns: 9px minmax(0, 1fr) auto; align-items: center; gap: 5px; }
-.allocationLegend i { width: 8px; height: 8px; border-radius: 2px; }
-.allocationLegend span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.allocationLegend small, .kiteUnavailable, .donutUnavailable { color: var(--muted); font-size: 12px; }
-.kiteUnavailable { grid-column: 1 / -1; }
-.kiteUnavailable, .donutUnavailable { margin: 0; padding: 8px; border: 1px dashed var(--border-strong); border-radius: 7px; }
 @media (max-width: 1000px) {
   .oneScreen { height: auto; min-height: 0; overflow: visible; }
   .portfolioContent { grid-template-columns: minmax(0, 1fr); overflow: visible; }
@@ -105,9 +93,7 @@
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .toolbar { align-items: stretch; }
   .kiteVisual { grid-template-columns: minmax(0, 1fr); }
-  .kiteCards, .allocation { grid-column: 1; grid-row: auto; }
-  .allocation { padding-left: 0; border-left: 0; }
-  .kiteCards { overflow: visible; }
+  .kiteCards { grid-column: 1; grid-row: auto; overflow: visible; }
   .kiteCards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .kiteCards :is(table, tbody, tr, td) { display: block; }
   .kiteCards tbody { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--card-min-w), 100%), 1fr)); gap: var(--gap); }
@@ -127,17 +113,10 @@
 .imported .toolbar { margin: 0; gap: 6px; }
 .kiteBody { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 /* T-1604: the allocation chart sits beside its legend (it was stacked above it, which cut the 2 x 2 Kite card at 1366) */
-.kiteBody > .allocation { grid-template-columns: auto auto; grid-template-rows: auto; justify-content: center; align-items: center;
-  gap: 16px; padding-left: 0; border-left: 0; }
 /* T-1576: the Kite card spanning the grid's height (nothing imported, 4 columns): the state line on top, a larger allocation
    chart beside its legend, centred in the free height, then the table and the Trades link. T-1604: the chart grows with
    the screen (a 300 px cap left a 160 px band empty across the page at 1920; 26vw keeps it beside its legend) */
-.kiteBody[data-tall] { min-height: 100%; }
-.kiteBody[data-tall] > .allocation { flex: 1; gap: 24px; }
-.kiteBody[data-tall] .donut { width: clamp(150px, min(55vh, 26vw), 520px); }
 .kiteBody[data-tall='short'] .donut { width: clamp(120px, 36vh, 400px); }
-.kiteBody[data-tall] .donut::before { inset: 22%; }
-.kiteBody[data-tall] .allocationLegend { font-size: 13px; }
 .facts { margin: 0; display: grid; gap: 2px; }
 .facts > div { display: flex; justify-content: space-between; gap: 8px; }
 .facts dt { color: var(--muted); font-size: 12px; }
