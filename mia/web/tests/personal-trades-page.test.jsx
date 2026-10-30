@@ -5,10 +5,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { configContext } from './support/config-context.js';
 import {
-  BACKEND_TICKETS, BAND_OPEN_KEY, bandLine, buildLanes, CLOSED_OPEN_KEY, readBandOpen, writeBandOpen, closedSummary, defaultRow, openRowLevels, readClosedOpen, writeClosedOpen, closedReview, entryStopOf, exitSourceOf, fillsTable, fmtTradeR, levelMeasure, moneyFromEntry, partialExit, READ_PATHS,
+  BACKEND_TICKETS, BAND_OPEN_KEY, bandLine, buildLanes, CLOSED_OPEN_KEY, readBandOpen, writeBandOpen, closedSummary, defaultRow, openRowLevels, readClosedOpen, writeClosedOpen, closedReview, entryStopOf, exitSourceOf, fillsTable, fmtTradeR, levelMeasure, partialExit, READ_PATHS,
   positionSyncNotice, readPlan, rBuckets, ruleAdherence, rowChip, ruleLevels, shortIstDay, squareOffFact, stopReached, stopReachedText, stopRisk, stripFigures, timeState, tradingMonth,
   cashLine, marketSession,
 } from '../components/personal/model.js';
+import fmtCore from '../lib/desk-logic/fmt-core.js';   // T-2376: the one per-lot money rule lives in fmt-core
+const {moneyFromEntry} = fmtCore;
 import { LEARN_KEY, readLearn, writeLearn } from '../components/personal/teaching.js';
 import { TradeHead, levelRow, tradeCards } from '../components/personal/TradeFile.jsx';
 // T-1402: the trade's detail is the template's cards now; this renders the head and every card (body, more, drawer) in one
