@@ -273,11 +273,6 @@ def create_app(
         if _mctx.warm_enabled():
             sv.spawn("market_context_warm", lambda: _mctx.warm_worker(sleep=lambda s: sv.nap("market_context_warm", s)),
                      required=False, max_silence=300)
-        # Perf sweep 30 Oct: the Backtest families answer is rebuilt here after a night run, not by the first page open.
-        from orchestrator import backtest_summary as _bts
-        if _bts.families_warm_enabled():
-            sv.spawn("backtest_families_warm", lambda: _bts.families_warm_worker(
-                sleep=lambda s: sv.nap("backtest_families_warm", s)), required=False, max_silence=900)
         # T-189: Kite contract facts (lot, strike step, expiries) load now and refresh daily / after 08:35 IST.
         if os.getenv("CONTRACT_FACTS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
             sv.spawn("contract_facts", lambda: contract_facts_worker(insight_contract_fetch(market)), required=False)

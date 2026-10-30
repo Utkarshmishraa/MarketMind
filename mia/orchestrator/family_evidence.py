@@ -233,7 +233,8 @@ def build(basis_path: Path | None = None, root: Path | None = None, validation_p
 # is now kept (read_flights.KeptAnswers): an edit of the basis or validation file is read at once; a new or changed
 # study report shows within KEEP_SECONDS (served while one background build replaces it up to SERVE_STALE_SECONDS, then
 # built while the read waits). Information only (never a gate, D-006); technical windows, no trading value.
-KEEP_SECONDS, SERVE_STALE_SECONDS = 300.0, 3600.0
+KEEP_SECONDS = 300.0
+SERVE_STALE_SECONDS = 3600.0
 
 
 def _file_stamp(*paths: Path) -> tuple:

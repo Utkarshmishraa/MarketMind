@@ -6988,7 +6988,9 @@ code_constants:
      reason: "process exit code and report sizes (minimum reads per path, paths listed): plumbing with no trading value"}
   - {file: mia/orchestrator/operations.py, class: OPERATIONS, names: ["SLOW_CACHE_SECONDS"],
      reason: "T-1661 dev tooling: how often the slow pages/APIs list and the 24 h request rows are recomputed (cache ages): plumbing with no trading value"}
-  - {file: mia/orchestrator/alert_history.py, class: OPERATIONS, names: ["MAX_TEXT", "SCAN_LIMIT"],
+  - {file: mia/orchestrator/alert_history.py, class: OPERATIONS, names: ["MAX_TEXT", "SCAN_LIMIT", "SYNC_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/family_evidence.py, class: OPERATIONS, names: ["KEEP_SECONDS", "SERVE_STALE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/alert_review.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
@@ -7082,7 +7084,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/loopback_url.py, class: PROTOCOL, names: ["_DOCKER_SERVICES"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
-  - {file: mia/orchestrator/observed_signals.py, class: OPERATIONS, names: ["MAX_BUCKETS", "MEMO_SECONDS", "MEMO_SESSIONS", "OUTCOME_SESSIONS", "OUTCOME_WORKER_S"],
+  - {file: mia/orchestrator/observed_signals.py, class: OPERATIONS, names: ["MAX_BUCKETS", "MEMO_SECONDS", "MEMO_SESSIONS", "OUTCOME_SESSIONS", "OUTCOME_WORKER_S", "SERVE_STALE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/ops_board.py, class: DISPLAY, names: ["SPARKLINE_HOURS"],
      reason: "what a chart or report shows; it changes no idea, level or verdict"}
@@ -7104,7 +7106,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/quote_tape_router.py, class: OPERATIONS, names: ["STALE_GAP_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/orchestrator/risk_budget_router.py, class: OPERATIONS, names: ["SNAPSHOT_IDLE_S", "SNAPSHOT_RETRY_S", "_POSITIONS_TTL_S"],
+  - {file: mia/orchestrator/risk_budget_router.py, class: OPERATIONS, names: ["MARGINS_KEEP_S", "MARGINS_SERVE_STALE_S", "POSITIONS_KEEP_S", "POSITIONS_SERVE_STALE_S", "POSITIONS_TIMEOUT_S", "SNAPSHOT_IDLE_S", "SNAPSHOT_RETRY_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/security_guards.py, class: OPERATIONS, names: ["DEFAULT_CLOCK_WARN_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}

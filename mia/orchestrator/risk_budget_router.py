@@ -67,8 +67,10 @@ async def fetch_margins(cfg: dict) -> tuple[dict | None, str | None]:
 # windows (no trading value): keep = the server's own margins cache (10 s) / the old positions memo (2 s); serve stale =
 # one minute for the live cash (the frozen day base never comes from here, see snapshot_once) / the 30 s the Inbox's
 # guardrail read already keeps the same positions for. ADVISORY only (D-006): no gate reads these.
-MARGINS_KEEP_S, MARGINS_SERVE_STALE_S = 10.0, 60.0
-POSITIONS_KEEP_S, POSITIONS_SERVE_STALE_S = 2.0, 30.0
+MARGINS_KEEP_S = 10.0
+MARGINS_SERVE_STALE_S = 60.0
+POSITIONS_KEEP_S = 2.0
+POSITIONS_SERVE_STALE_S = 30.0
 KEPT_MARGINS = KeptAnswers(lambda: clk.monotonic(), lambda: MARGINS_KEEP_S, lambda: MARGINS_SERVE_STALE_S, 4,
                            on_error=lambda exc: log.warning("risk_budget_margins_refresh_failed error=%s",
                                                             type(exc).__name__))
