@@ -52,7 +52,7 @@ for (const [w, h] of SIZES) {
 
 // old: the service cards printed 'Running' in the ok green; a status word reads in the text colour, its tone is the mark
 test('T-1533 System service cards: the status word is in the text colour, the tone is the mark beside it', async ({page}) => {
-  const sys = PAGES.find(p => p.name === 'System /system')!;
+  const sys = PAGES.find(p => p.name === 'System /system?view=services')!;   // T-2445: the service cards
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date(sys.when));
   await sys.mock(page);

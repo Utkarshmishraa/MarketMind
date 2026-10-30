@@ -31,7 +31,7 @@ async function settled(page: Page) {
 // /trades is /personal-trades in this checkout; /insight redirects to /market-insight.
 for (const [label, path] of [['/', '/'], ['/dashboard', '/dashboard'], ['/trades', '/personal-trades'],
   ['/insight', '/insight'], ['/chart', '/chart'], ['/backtesting', '/backtesting'],
-  ['/system', '/system'], ['/development', '/development'], ['/orchestrator', '/orchestrator']]) {
+  ['/system', '/system'], ['/system?view=services', '/system?view=services'], ['/development', '/development'], ['/orchestrator', '/orchestrator']]) {
   test(`T-1405 ${label}: one read per URL on each poll, zero hidden reads`, async ({page}, info) => {
     await page.clock.install({time: new Date(AT)});
     await page.clock.pauseAt(new Date(Date.parse(AT) + 1000));
@@ -80,7 +80,7 @@ for (const [label, path] of [['/', '/'], ['/dashboard', '/dashboard'], ['/trades
     if (path === '/' || path === '/dashboard') {
       await expect(page.getByTestId('heatmap').getByRole('button', {name: /^HDFCBANK/})).toBeVisible();
     }
-    if (path === '/system') {
+    if (path === '/system?view=services') {   // T-2445: the per-service page (was System › Health)
       // T-1394 port (T-1403): the research scans open from the Nightly jobs card into the drawer; the card grid is placed
       // once the board and the Kite status answered, so the paused clock is stepped until the card is there
       const jobs = page.locator('[data-card="jobs"]');

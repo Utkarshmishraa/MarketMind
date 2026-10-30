@@ -26,7 +26,7 @@ async function mockBoard(page: Page, memory: string | null) {
 test('T-1665 System > Health shows the memory guard line under the Watchdog', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await mockBoard(page, HELD);
-  await page.goto('/system');
+  await page.goto('/system?view=services');
   await page.locator('[data-kpi="overall"]').click();
   await expect(page.getByTestId('board-watchdog')).toContainText('checked 40 s ago');
   await expect(page.getByTestId('board-memory')).toHaveText(HELD);
@@ -38,7 +38,7 @@ test('T-1665 System > Health shows the memory guard line under the Watchdog', as
 test('T-1665 no memory line when the watchdog publishes none', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await mockBoard(page, null);
-  await page.goto('/system');
+  await page.goto('/system?view=services');
   await page.locator('[data-kpi="overall"]').click();
   await expect(page.getByTestId('board-watchdog')).toBeVisible();
   await expect(page.getByTestId('board-memory')).toHaveCount(0);

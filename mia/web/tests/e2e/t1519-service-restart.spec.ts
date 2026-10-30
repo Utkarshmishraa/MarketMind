@@ -43,7 +43,7 @@ async function setup(page: Page, state: () => Record<string, unknown>, onPost?: 
     }
     return route.fulfill({json: state()});
   });
-  await page.goto('/system');
+  await page.goto('/system?view=services');
   return posts;
 }
 
