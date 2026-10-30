@@ -56,13 +56,18 @@ test('T-984 LIVE paper scores and REPLAY studies stay separate (Backtest › Pap
 });
 
 for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
-  test(`T-1021 Backtest page leads with the nightly results per family at ${width}px`, async ({page}) => {
+  test(`T-1021 / T-2447 Backtest page leads with the answer, the nightly results per family one click below at ${width}px`, async ({page}) => {
     await page.setViewportSize({width, height});
     await page.clock.setFixedTime(FIXED_NOW);
     await mock(page, FAMILIES);
     await page.goto('/backtesting');
     const results = page.getByTestId('backtest-families');
     await expect(results.locator('[data-card="how"]')).toContainText('REPLAY');
+    // T-2447: what does not work answers first; the family cards wait behind the details toggle
+    await expect(results.locator('[data-card="sum-not"]')).toContainText('Staged breakout · CE: −₹439 per trade after costs');
+    await expectInside(results.locator('[data-card="sum-works"]'), viewport(page), 'the answer is visible without scrolling', 'y');
+    await expect(results.locator('[data-card="fam-STAGED_BREAKOUT-CE"]')).toHaveCount(0);
+    await results.getByTestId('backtest-details-toggle').click();
     const staged = results.locator('[data-card="fam-STAGED_BREAKOUT-CE"]');
     await expect(staged).toContainText('Staged breakout');
     await expect(staged).toContainText('49,514');
@@ -70,7 +75,6 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await expect(staged).toContainText('56%');
     await expect(staged).toContainText('Lost money in testing');   // spec 6.7: never "Unproven" next to a loss
     await expect(results.locator('[data-card="fam-INTRADAY_BREAKDOWN-PE"]')).toContainText('Not tested');   // never 0
-    await expectInside(staged, viewport(page), 'the family cards are visible without scrolling', 'y');
     await expectAtMostFraction(staged, viewport(page), 0.67, 'a family card is not a full-width band (R-108)');
   });
 }
@@ -87,7 +91,7 @@ test('T-1056 each family opens example wins and stops, each linked to the chart 
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(FIXED_NOW);
   await mock(page, FAMILIES);
-  await page.goto('/backtesting');
+  await page.goto('/backtesting?details=1');
   await expect(page.locator('[data-card="fam-STAGED_BREAKOUT-CE"]')).toContainText('1 wins · 1 stops');
   await page.locator('[data-card="fam-STAGED_BREAKOUT-CE"] .ui-card-title').click();   // the examples open in the drawer
   const ex = page.locator('.ui-drawer').getByTestId('backtest-examples');
@@ -108,7 +112,7 @@ test('T-1063 after a version change the last results show, labelled as an older 
   await page.clock.setFixedTime(FIXED_NOW);
   await mock(page, {...FAMILIES, state: 'OLDER_VERSION', shown_version: 'e19781d65813', config_version: 'f8383366eb58',
     older_note: 'These results were built for an older version of the rules or code; the rebuild for the current version runs right after a deploy outside market hours, else after the close.'});
-  await page.goto('/backtesting');
+  await page.goto('/backtesting?details=1');
   const results = page.getByTestId('backtest-families');
   await expect(results.locator('[data-card="version"]')).toContainText('OLDER VERSION');
   await expect(results.getByTestId('backtest-older')).toHaveText('Rules changed since the last run: rebuild not running yet (it runs after the close).');   // T-2079

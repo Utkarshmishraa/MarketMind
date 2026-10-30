@@ -9,8 +9,8 @@ import {
 const fmtPrice = (value) => `₹${Number(value).toFixed(2)}`;
 
 describe('stock decision display helpers', () => {
-  it('maps a not-held hold recommendation into a wait-for-entry investment view', () => {
-    expect(resolveInvestmentView({ recommendation: 'HOLD', recommendationLabel: 'HOLD' }, false)).toBe('WAIT FOR ENTRY');
+  it('shows the server wording for a not-held recommendation', () => {
+    expect(resolveInvestmentView({ recommendation: 'HOLD', recommendationLabel: 'STRONG SETUP, ENTRY NOT REACHED' }, false)).toBe('STRONG SETUP, ENTRY NOT REACHED');
   });
 
   it('maps not-held hold recommendations into a pullback action when a preferred zone exists', () => {
@@ -28,7 +28,7 @@ describe('stock decision display helpers', () => {
       formatPrice: fmtPrice,
     });
 
-    expect(result.label).toBe('WAIT FOR PULLBACK');
+    expect(result.label).toBe('ENTRY ZONE LOWER');
     expect(result.note).toContain('₹7152.89 – ₹7334.44');
   });
 

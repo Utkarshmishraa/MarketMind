@@ -3,7 +3,7 @@
 No second task database, scheduler, broker calls or automatic job reruns.
 """
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
@@ -166,6 +166,64 @@ def _board(path: str, modified: int, size: int) -> dict:
 def board_snapshot() -> dict:
     stat = TRACKER.stat()
     return _board(str(TRACKER), stat.st_mtime_ns, stat.st_size)
+
+
+# T-2444 (owner 30 Oct 2026: a fast summary first on the Dev board): the few rows the first view draws, picked from the
+# SAME parsed board (_board, no second parser), so the page does not read the whole 1.7 MB list to show them. The page
+# runs its own view rules (lib/dev-board-view.js boardView) over these rows; here only WHICH rows and the true counts.
+SUMMARY = {'recent_days': 14,    # finished tickets sent (the page shows the last 7; the history strip covers these 14)
+           'todo_rows': 12,      # still-to-do rows sent (the true count is in `counts`)
+           'history_days': 14}   # days in the "closed per day" strip
+_OPEN = {'TODO', 'UNKNOWN', 'IN PROGRESS', 'BLOCKED', 'IN REVIEW', 'READY TO DEPLOY'}
+_BUILT = {'IN REVIEW', 'READY TO DEPLOY'}
+_WAITS_ON_OWNER = re.compile(r'(owner|user)\s+(decides|decision|call|to decide|approval|approves|to approve|action)|needs (the )?(owner|user)|awaiting (the )?(owner|user)', re.I)
+_CLOSED_DECISION = re.compile(r'^(decided|superseded|dropped|done|withdrawn)', re.I)
+
+
+def ist_today() -> date:
+    return (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).date()
+
+
+def _waits_on_owner(row: dict) -> bool:
+    return row['state'] in _OPEN and (row['owner'].strip().lower().startswith('user') or bool(_WAITS_ON_OWNER.search(row['reported_status'])))
+
+
+def _priority_rank(row: dict) -> int:
+    m = re.match(r'^\s*(?:\*\*)?\s*P([0-3])', row['title'], re.I)
+    return int(m.group(1)) if m else 4
+
+
+@lru_cache(maxsize=4)
+def _summary(path: str, modified: int, size: int, today: str) -> dict:
+    board = _board(path, modified, size)
+    day = date.fromisoformat(today)
+    tasks = [r for r in board['items'] if r['category'] in {'TASK', 'REVIEW'}]
+    decisions = [r for r in board['items'] if r['category'] == 'DECISION' and not _CLOSED_DECISION.match(r['reported_status'].strip())]
+    waiting = decisions + [r for r in tasks if _waits_on_owner(r)]
+    waiting_ids = {r['id'] for r in waiting}
+    building = [r for r in tasks if r['state'] == 'IN PROGRESS' and r['id'] not in waiting_ids]
+    todo = sorted((r for r in tasks if r['state'] in {'TODO', 'BLOCKED'} and r['id'] not in waiting_ids),
+                  key=lambda r: (_priority_rank(r), r['dates'].get('created', '')))
+    done = [(r, r['dates'].get('done')) for r in tasks if r['state'] == 'DONE']
+    first = (day - timedelta(days=SUMMARY['recent_days'])).isoformat()
+    recent = sorted((r for r, d in done if d and first <= d <= today), key=lambda r: r['dates']['done'], reverse=True)
+    window = (day - timedelta(days=SUMMARY['history_days'])).isoformat()
+    per_day = Counter(d for _, d in done if d and window < d <= today)
+    counts = {'needs_you': len(waiting), 'in_progress': len(building), 'todo': len(todo),
+              'built': sum(1 for r in tasks if r['state'] in _BUILT), 'finished_recent': len(recent), 'by_state': board['counts']}
+    return {'items': waiting + building + todo[:SUMMARY['todo_rows']] + recent, 'counts': counts,
+            'closed_per_day': [{'day': d, 'closed': per_day[d]} for d in sorted(per_day, reverse=True)],
+            'today': today, 'source': board['source'], 'revision': board['revision'], 'updated_at': board['updated_at'],
+            'read_only': True,
+            'history_basis': 'Tickets closed per day, from the days the task database recorded. The deploy log is not readable from here.'}
+
+
+def board_summary(today: str | None = None) -> dict:
+    """The first view of the Development page: the owner-waiting, in-progress, top still-to-do and recently finished
+    rows (full rows; the web read trims them), the true counts and the tickets closed per day. Kept per board-file stat
+    and IST day, like board_snapshot."""
+    stat = TRACKER.stat()
+    return _summary(str(TRACKER), stat.st_mtime_ns, stat.st_size, today or ist_today().isoformat())
 
 
 def batch_snapshot() -> dict:

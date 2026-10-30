@@ -3,16 +3,14 @@
 // layout component specs out. The sums are of the rows Kite sent (quantity x last price, the `pnl` Kite reports); no
 // figure is invented: a missing value says why. D-31: on a LAN host the rupee figures stay hidden (showRupees false).
 import {kpiMoney} from '@/lib/ui-core/money.js';
-import {fmtRupees} from '@/lib/personal-trades';
 import {mapKiteHoldings} from './model';
 
-const MAX_HOLDING_CARDS = 5;
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 const HIDDEN = 'Rupee figures are hidden on this host (shown on the trusted PC only, D-31)';
 
 /** The figures of the Kite snapshot (sums of what Kite sent; a holding without a value is left out and counted). */
 export function kiteFigures(rows = []) {
-  const {valued, allocation, total, slices, gradient} = mapKiteHoldings(rows);
+  const {valued, allocation, total} = mapKiteHoldings(rows);
   const pnlKnown = valued.filter(r => isNum(r.pnl));
   const pnl = pnlKnown.length ? pnlKnown.reduce((s, r) => s + r.pnl, 0) : null;
   const invested = pnl !== null && total > 0 ? total - pnl : null;
@@ -20,7 +18,7 @@ export function kiteFigures(rows = []) {
   const dayPct = dayKnown.length && total > 0 ? dayKnown.reduce((s, r) => s + r.marketValue * r.dayChange, 0) / dayKnown.reduce((s, r) => s + r.marketValue, 0) : null;
   const dayRs = dayKnown.length ? dayKnown.reduce((s, r) => s + (r.marketValue * r.dayChange) / (100 + r.dayChange), 0) : null;
   return {valued, allocation, total: allocation.length ? total : null, pnl, pnlPct: invested ? (100 * pnl) / invested : null, dayPct, dayRs,
-    excluded: valued.length - allocation.length, slices, gradient};
+    excluded: valued.length - allocation.length};
 }
 
 const pct = v => (isNum(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)} %` : '');
@@ -56,18 +54,4 @@ export function holdingsKpis({kite, kiteAt, kiteReason, broker, cash, cashAt, ca
       change: imported ? (showRupees === false || !isNum(importedPnl) ? '' : kpiMoney(importedPnl, {sign: true})) : 'none',
       help: 'Holdings you uploaded or added yourself (separate from Kite).', source: 'Holdings you uploaded or added'},
   ];
-}
-
-/** One card per Kite holding (the first MAX_HOLDING_CARDS by value; the rest are in the Kite holdings card). */
-export function holdingCards(kite, {showRupees, kiteAt, closed = false}) {
-  const rows = [...(kite?.valued || [])].sort((a, b) => (b.marketValue ?? -1) - (a.marketValue ?? -1));
-  return rows.slice(0, MAX_HOLDING_CARDS).map((r, i) => {
-    const name = r.symbol || r.tradingsymbol || 'Symbol not known';
-    return {id: `h-${name}-${i}`, title: name, asOf: kiteAt || undefined, staleAfterS: 300,
-      body: <div data-testid="kite-holding-tile">
-        <p className="ui-kpi-value ui-tone" data-tone={r.pnlDirection === 'up' ? 'ok' : r.pnlDirection === 'down' ? closed ? 'info' : 'crit' : 'info'}>{showRupees ? (r.pnl == null ? '—' : fmtRupees(r.pnl)) : r.dayChangeText}</p>
-        <p className="ui-state">{r.sharesText}{r.soldText ? <span data-testid="holding-sold"> · {r.soldText}</span> : null}{showRupees ? ` at ${r.avgPrice == null ? '—' : fmtRupees(r.avgPrice, {signed: false})} · now ${r.ltp == null ? '—' : fmtRupees(r.ltp, {signed: false})}` : ''} · today {r.dayChangeText}</p>
-      </div>,
-      full: <p className="ui-state">{showRupees ? `Market value ${r.marketValue == null ? '—' : fmtRupees(r.marketValue, {signed: false})}` : 'Rupee figures hidden on this host'}{r.t1Visible ? ` · T1 ${r.t1Quantity}` : ''}{r.pledgedVisible ? ` · pledged ${r.pledgedQuantity}` : ''}</p>};
-  });
 }

@@ -31,6 +31,7 @@ const BOARD = {items: ITEMS, task_count: 9, done_count: 3, source: 'SIMULATED bo
 async function open(page: Page, path = '/development', board: object = BOARD) {
   await page.clock.setFixedTime(NOW);
   await page.route('**/development/board', route => route.fulfill({json: board}));
+  await page.route('**/development/summary', route => route.fulfill({json: board}));
   await page.goto(path);
   await expect(page.getByRole('heading', {name: 'Development board', level: 1})).toBeAttached();
   return page.locator('main[data-development-board]');
@@ -123,6 +124,7 @@ test('T-1612 an unavailable board says so and the views still open', async ({pag
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(NOW);
   await page.route('**/development/board', route => route.fulfill({status: 503, json: {detail: 'Shared task sheet unavailable'}}));
+  await page.route('**/development/summary', route => route.fulfill({status: 503, json: {detail: 'Shared task sheet unavailable'}}));
   await page.goto('/development');
   const root = page.locator('main[data-development-board]');
   await expect(root.getByRole('alert')).toContainText('Development board unavailable');
