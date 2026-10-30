@@ -367,7 +367,7 @@ approval_quote:
 # measure (T-2028) = kite_history plus the leased engine bars compared bar by bar (timeliness.bar_source.option_measure).
 # Switch to stream ONLY after a replay of a recorded day with option tick tapes gives identical ideas / entries / exits
 # (replay_lab/tools/stage3_compare.py; owner rule). UNCALIBRATED: no recorded option tape exists before 26 Oct 2026.
-option_bars_source: kite_history
+option_bars_source: measure   # T-2028 (30 Oct): collect the proof live from 2 Nov; Kite history still serves every bar, no idea changes
 # lease the option contracts of open positions and active / waiting option ideas into the engine's stream (their tick
 # tape is recorded for the replay proof and their 1m bars built); changes no idea while option_bars_source is kite_history
 option_bars_lease: true
