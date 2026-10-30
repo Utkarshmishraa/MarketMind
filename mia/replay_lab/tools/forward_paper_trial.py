@@ -9,6 +9,14 @@ order: the variants run in the replay tools on recorded data, and the result is 
   REAL_OPTION and MODELLED never mixed);
 * T-1342: staged activation on a closed 5-minute bar beyond the recent range and the compression filter
   (replay_lab.tools.staged_activation_study variants) on each new recorded session.
+* T-1350 (owner 30 Oct 2026 07:05: 10 more sessions, a DAILY comparison, then decide; the switch stays OFF live):
+  cancel a pending staged idea whose premium closes at / below its stop before entry (ideas.yaml
+  staged.cancel_premium_below_stop) against the live rule. The daily report lists every idea the rule would have
+  cancelled with what the live rule made on it.
+* T-2347 (docs/reviews/2026-10-30-strategy-research.md C1, a near miss: paper only): STAGED_BREAKDOWN PE with the
+  managed exit (half at T1, rest stop at entry, 2 x T1-distance target, flat by the plan exit) and a 10 % cost-share cap
+  against the live rule, 40 sessions, compared daily.
+A trial with ``sessions`` stops recording after that many forward sessions (its report says complete).
 
 Ledger: one append-only JSONL file (--ledger, under the replay data root); one row per trial x session x layer x
 variant, recorded once (a re-run of a session adds nothing). Report: per variant sessions, trades, net Rs per trade, and
@@ -39,6 +47,19 @@ TRIALS = {
                "variants": ["B0 live rules", "R1 T1 raised to 1.0R", "H2 static stop or 15:15 exit"]},
     "T-1342": {"start": "2026-10-26", "kind": "staged", "study": "replay_lab.tools.staged_activation_study",
                "variants": ["CURRENT", "A_close_beyond_range", "B_compression"]},
+    "T-1350": {"start": "2026-10-30", "sessions": 10, "kind": "staged_rule",
+               "study": "replay_lab.tools.staged_activation_study", "variants": ["LIVE_RULE", "CANCEL_BELOW_STOP"]},
+    "T-2347": {"start": "2026-10-30", "sessions": 40, "kind": "staged_rule",
+               "study": "replay_lab.tools.staged_activation_study", "families": ["STAGED_BREAKDOWN"],
+               "variants": ["LIVE_RULE", "MANAGED_EXIT_COST_CAP_10"]},
+}
+# The staged-rule variants (staged_activation_study.run_variant ``overrides`` / ``managed``). LIVE_RULE = ideas.yaml as
+# the live engine runs it (cancel_premium_below_stop false, cost share 15 %), labelled t1_or_stop.
+RULE_VARIANTS = {
+    "LIVE_RULE": {"overrides": {}, "managed": False},
+    "CANCEL_BELOW_STOP": {"overrides": {"cancel_premium_below_stop": True}, "managed": False},
+    "MANAGED_EXIT_COST_CAP_10": {"overrides": {"loss_filters": {"cost_share": {"enabled": True, "max_pct": 10.0}}},
+                                 "managed": True},
 }
 
 
@@ -69,6 +90,51 @@ def from_staged(data_dir: Path, session: str, variants: list[str]) -> dict[str, 
                 if t.get("entered") and t.get("net") is not None] for v in variants}
 
 
+def rule_runs(data_dir: Path, session: str, variants: list[str], memo: dict | None = None) -> dict[str, list[dict]]:
+    """The staged engine once per RULE_VARIANTS entry on ``session`` (rows of staged_activation_study.run_variant),
+    memoised in ``memo`` so two trials that share a variant run it once."""
+    from replay_lab.tools import staged_activation_study as sas
+    memo = memo if memo is not None else {}
+    day = [date.fromisoformat(session)]
+    for v in variants:
+        if v not in memo:
+            spec = RULE_VARIANTS[v]
+            memo[v] = sas.run_variant(day, Path(data_dir), {}, overrides=spec["overrides"], managed=spec["managed"])
+    return {v: memo[v] for v in variants}
+
+
+def rule_nets(trial: str, runs: dict[str, list[dict]]) -> dict[str, list[float]]:
+    """Net Rs per entered trade per variant of a staged-rule trial (the managed variant scores ``managed_net``)."""
+    families = set(TRIALS[trial].get("families") or [])
+    out = {}
+    for v, rows in runs.items():
+        key = "managed_net" if RULE_VARIANTS[v]["managed"] else "net"
+        out[v] = [float(r[key]) for r in rows if r["entered"] and r.get(key) is not None
+                  and (not families or r["family"] in families)]
+    return out
+
+
+def daily_comparison(trial: str, session: str, runs: dict[str, list[dict]]) -> dict:
+    """The owner's DAILY comparison of one session (PAPER TRIAL / SIMULATED). T-1350: every idea the cancel rule would
+    have cancelled (entered under the live rule, not under the rule) with what the live rule made on it, and ideas the
+    rule entered differently. T-2347: trades and net of the live rule vs the trial (PE only)."""
+    nets = rule_nets(trial, runs)
+    base, cand = TRIALS[trial]["variants"]
+    out = {"trial": trial, "session": session, "label": LABEL,
+           "variants": {v: {"trades": len(x), "net_total": round(sum(x), 2)} for v, x in nets.items()},
+           "difference_vs_live_rule": round(sum(nets[cand]) - sum(nets[base]), 2)}
+    if trial == "T-1350":
+        from replay_lab.tools.staged_activation_study import paired
+        pair = paired(runs[base], runs[cand])
+        out["cancelled_by_rule"] = pair["dropped"]
+        out["live_rule_net_of_cancelled"] = pair["dropped_net"]
+        out["cancelled_that_reached_t1"] = pair["dropped_t1"]
+        out["entered_only_under_rule"] = pair["added"]
+        out["plain"] = (f"{len(pair['dropped'])} idea(s) would have been cancelled; under the live rule they made "
+                        f"Rs {pair['dropped_net']:+,.0f} (1 lot each), {pair['dropped_t1']} reached T1.")
+    return out
+
+
 def record(ledger: Path, trial: str, session: str, layer: str, nets: dict[str, list[float]]) -> int:
     """Append one row per variant for a forward session (idempotent). Returns rows added."""
     from replay_lab.trial_ledger import append_jsonl, read_rows
@@ -91,7 +157,8 @@ def report(ledger: Path) -> dict:
     for trial, spec in TRIALS.items():
         mine = [r for r in rows if r["trial"] == trial]
         layers = sorted({r["layer"] for r in mine})
-        block = {"start": spec["start"], "layers": {}}
+        block = {"start": spec["start"], "layers": {}, "sessions_planned": spec.get("sessions"),
+                 "sessions_recorded": len({r["session"] for r in mine})}
         for layer in layers:
             by = {(r["variant"], r["session"]): r for r in mine if r["layer"] == layer}
             base = spec["variants"][0]
@@ -119,15 +186,38 @@ def default_root() -> Path:
     return Path(env) if env else Path(__file__).resolve().parents[1] / "data"
 
 
+def complete(ledger: Path, trial: str, session: str) -> bool:
+    """A trial with ``sessions`` has recorded that many forward sessions before ``session`` (it records no more)."""
+    from replay_lab.trial_ledger import read_rows
+    limit = TRIALS[trial].get("sessions")
+    if not limit:
+        return False
+    done = {r.get("session") for r in read_rows(Path(ledger)) if r.get("trial") == trial}
+    return session not in done and len(done) >= int(limit)
+
+
 def nightly(session: str, root: Path, extract: Callable | None = None, record_candidates: Callable | None = None,
-            staged: Callable = from_staged) -> dict:
-    """T-1922: record both pre-registered trials for one finished session (idempotent). Returns rows added per trial."""
+            staged: Callable = from_staged, rules: Callable = rule_runs) -> dict:
+    """T-1922: record the pre-registered trials for one finished session (idempotent). Returns rows added per trial.
+    T-1350 / T-2347: a staged-rule trial also writes the day's comparison to <root>/forward_trials/<session>/
+    daily_<trial>.json (the owner's daily report)."""
     root = Path(root)
     work, ledger = root / "forward_trials" / session, root / "forward_trials" / "ledger.jsonl"
     added: dict[str, int | str] = {}
+    memo: dict = {}
     for trial, spec in TRIALS.items():
         if session < spec["start"]:
             added[trial] = "not started"
+            continue
+        if complete(ledger, trial, session):
+            added[trial] = f"complete ({spec['sessions']} sessions)"
+            continue
+        if spec["kind"] == "staged_rule":
+            runs = rules(root, session, spec["variants"], memo)
+            added[trial] = record(ledger, trial, session, "STAGED_REPLAY", rule_nets(trial, runs))
+            work.mkdir(parents=True, exist_ok=True)
+            (work / f"daily_{trial}.json").write_text(json.dumps(daily_comparison(trial, session, runs), indent=1),
+                                                      encoding="utf-8")
             continue
         if spec["kind"] == "candidates":
             if extract is None:
@@ -181,6 +271,12 @@ def main(argv: list[str] | None = None) -> int:
     spec, added = TRIALS[args.trial], 0
     if spec["kind"] == "candidates":
         added += _record_candidates(args.ledger, args.trial, args.session, args.candidates)
+    elif spec["kind"] == "staged_rule":
+        if not args.data_dir:
+            parser.error(f"{args.trial} needs --data-dir (recorded staged session data)")
+        runs = rule_runs(args.data_dir, args.session, spec["variants"])
+        added += record(args.ledger, args.trial, args.session, "STAGED_REPLAY", rule_nets(args.trial, runs))
+        print(json.dumps(daily_comparison(args.trial, args.session, runs), indent=1))
     else:
         if not args.data_dir:
             parser.error("T-1342 needs --data-dir (recorded staged session data)")

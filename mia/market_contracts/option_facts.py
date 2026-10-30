@@ -251,6 +251,9 @@ def trading_clock_years_at(now: datetime, later: datetime, expiry: date, holiday
 # position (NRML / CNC, expiry after today) gets no plan-exit instruction; its card shows days to expiry, the time-decay
 # holding cost and the overnight gap note instead. Unknown product or expiry: the reminder stays on (fail closed).
 INTRADAY_HORIZONS = frozenset({"INTRADAY", "SAME_DAY"})   # ideas lifecycle INTRADAY; levels SAME_DAY (expiry floor)
+# T-2348 (D-001 revised, owner 30 Oct 2026): an idea card's own plan is flat by the plan exit whatever its expiry; only
+# the trader's own position (product NRML / CNC: his choice to carry) is exempt
+CARD_PLAN = "CARD_PLAN"
 CARRY_PRODUCTS = frozenset({"NRML", "CNC"})
 GAP_NOTE = "Overnight gap risk: the stop does not protect against a gap"
 HOLDING_COST_LABEL = ("approximate: Black-Scholes calendar-day time decay (theta) x lot size at the entry implied "
@@ -261,6 +264,9 @@ def plan_exit_rule(*, product: str | None, expiry: date | None, today: date, hor
     """{applies, reason}: does the plan exit time apply to this plan today (T-2100, the one rule)?"""
     prod = str(product or "").strip().upper() or None
     hz = str(horizon or "").strip().upper() or None
+    if hz == CARD_PLAN:
+        return {"applies": True, "reason": "the card's plan: flat by the plan exit (D-001, T-2348); carrying overnight "
+                                           "is your own choice"}
     if hz in INTRADAY_HORIZONS:
         return {"applies": True, "reason": f"intraday idea ({hz.replace('_', ' ').lower()})"}
     if prod == "MIS":
