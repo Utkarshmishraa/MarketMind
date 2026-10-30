@@ -39,6 +39,17 @@ describe('T-1218 Dashboard brief and evening recap', () => {
     expect(text(renderToStaticMarkup(<EveningRecap plan={PREMARKET_PLAN} />))).toBe('');
   });
 
+  it('keeps unavailable Insight metric copy to one plain sentence without repeating the subject', () => {
+    const plan = {...PREMARKET_PLAN, morning_brief: {...PREMARKET_PLAN.morning_brief,
+      india_vix: {value: null, reason: 'India VIX not available from the Insight data service'},
+      pcr: {value: null, reason: 'market-context unavailable: the Insight data service did not return a chain'}}};
+    const brief = text(renderToStaticMarkup(<MorningBrief plan={plan} leaders={[]} laggards={[]} movers={{rising: [], falling: []}} />));
+    expect(brief).toContain('Not available - the Insight data service has no India VIX yet');
+    expect(brief).toContain('Not available - the Insight data service has no NIFTY PCR yet');
+    expect(brief).not.toContain('Not available (India VIX not available');
+    expect(brief).not.toContain('Not available (market-context unavailable');
+  });
+
   it('renders the same 15:35 recap fixture and its sourced R figures', () => {
     const closeAt = '2026-10-08T15:35:00+05:30';
     const plan = {...PREMARKET_PLAN, evening_recap: {visible: true, session: '2026-10-08', ideas: 4, hits: 2, stops: 1,
