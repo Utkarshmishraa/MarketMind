@@ -119,6 +119,31 @@ def _empty(entry: float, stop: float, reason: str) -> dict:
             "costs": None, "net_rupees": None, "r_multiple": None, "net_r_multiple": None, "bars_used": 0}
 
 
+STOP, MARKET = "STOP", "MARKET"   # T-2496 entry orders (rules["entry_order"])
+
+
+def entry_fill(trigger: float, bars: list, entry_at: datetime, interval: timedelta, order: str):
+    """T-2496: (fill price, the bar the fill happened in, fill_basis) of a long-premium entry, or None when no bar
+    can fill it. ``bars`` sorted by time.
+
+    STOP: a buy-stop at ``trigger`` that activated in the bar ending at ``entry_at`` (``ts < entry_at <= ts +
+    interval``). A bar that OPENED at or above the trigger gapped through it: the order fills at that open (GAP_OPEN),
+    never at the trigger; otherwise at the trigger (TRIGGER). No such bar: at the trigger (the trigger time is the
+    bar's own close, e.g. a 1-minute activation), basis TRIGGER.
+    MARKET: an order placed at ``entry_at`` (the signal bar's close) fills at the open of the first bar starting at
+    or after it on the same IST day (NEXT_BAR_OPEN); none = no fill."""
+    if order == STOP:
+        act = next((b for b in bars if b.ts < entry_at <= b.ts + interval), None)
+        if act is not None and act.open >= trigger:
+            return act.open, act, "GAP_OPEN"
+        return trigger, act, "TRIGGER"
+    from market_contracts.session_date import ist_today
+    nxt = next((b for b in bars if b.ts >= entry_at), None)
+    if nxt is None or ist_today(nxt.ts) != ist_today(entry_at):
+        return None
+    return nxt.open, nxt, "NEXT_BAR_OPEN"
+
+
 def label_option_trade(entry: float, stop: float, targets: list[float], lot_size: int, bars: list, entry_at,
                        costs: dict, rules: dict, lots: int = 1) -> dict:
     """Label one long-premium trade. ``bars``: premium ``Bar``s from the entry onward, finest available.
@@ -127,6 +152,10 @@ def label_option_trade(entry: float, stop: float, targets: list[float], lot_size
     ``fine_bars`` (1-minute bars used to resolve ambiguous coarser bars), ``until`` (datetime horizon end),
     ``spread`` (see :func:`costs_for`), ``bar_interval_minutes`` (bar length; inferred from spacing if absent).
     ``exchange`` / ``symbol`` (T-955: a SENSEX/BANKEX or BFO trade is charged the BSE rate, see :func:`costs_for`).
+    ``entry_order`` (T-2496, :func:`entry_fill`): STOP or MARKET fills the entry at the first available price at or
+    after the order (a gap is never filled at the planned price); absent = filled at ``entry`` (reference alerts).
+    The STOP activation bar is labelled too: a T1 touch in it is after the fill (the path crosses the trigger first),
+    a stop touch in it is counted conservatively (ambiguous unless the bar gapped, then it follows the fill).
     """
     rule = (rules or {}).get("ambiguous_bar_rule", "stop_first")
     if rule not in AMBIGUOUS_RULES:
@@ -141,17 +170,39 @@ def label_option_trade(entry: float, stop: float, targets: list[float], lot_size
     interval = timedelta(minutes=float(given)) if given else _interval(ordered)
     until = (rules or {}).get("until")
     window = [b for b in ordered if b.ts + interval > entry_at and (until is None or b.ts < until)]
+    planned, order = entry, (rules or {}).get("entry_order")
+    fill_bar, fill_basis = None, None
+    if order in (STOP, MARKET):
+        filled = entry_fill(entry, ordered, entry_at, interval, order)
+        if filled is None:
+            return {**_empty(entry, stop, "no bar to fill the entry order after the signal on its day"),
+                    "planned_entry": planned, "fill_basis": None}
+        entry, fill_bar, fill_basis = filled
+        if (order == STOP and fill_bar is not None and (until is None or fill_bar.ts < until)
+                and all(b is not fill_bar for b in window)):
+            window = [fill_bar] + window
     if not window:
         return _empty(entry, stop, "no premium bars after entry")
     fine = sorted((rules or {}).get("fine_bars") or [], key=lambda b: b.ts)
-    risk = entry - stop
+    # the plan's risk when the fill itself is at or below the stop (a market fill that opened through it)
+    risk = entry - stop if entry > stop else planned - stop
     first, at, ambiguous, exit_price, used = None, None, False, None, []
     for bar in window:
         used.append(bar)
         hit_stop, hit_t1 = bar.low <= stop, bar.high >= t1
         if not (hit_stop or hit_t1):
             continue
-        if hit_stop and hit_t1 and bar.ts > entry_at and (bar.open <= stop or bar.open >= t1):
+        # T-2496: a bar opening AT the entry instant opens after the fill (it was ``>``: the bar right after a 5-minute
+        # activation, whose open IS the next price, filled a gap through the stop at the stop instead of its open)
+        after = bar.ts >= entry_at
+        activation = order == STOP and bar is fill_bar and bar.ts < entry_at
+        if activation:
+            if hit_stop and hit_t1:
+                first, at, ambiguous = _order_in_bar(bar, stop, t1, rule), bar.ts, True
+            else:
+                first, at = ("stop" if hit_stop else "t1"), bar.ts
+                ambiguous = hit_stop and fill_basis != "GAP_OPEN"   # the low may precede the fill
+        elif hit_stop and hit_t1 and after and (bar.open <= stop or bar.open >= t1):
             first, at = ("stop" if bar.open <= stop else "t1"), bar.ts  # the open already decides the order
         elif hit_stop and hit_t1:
             first, at, ambiguous = _resolve(bar, interval, stop, t1, fine, rule)
@@ -159,7 +210,7 @@ def label_option_trade(entry: float, stop: float, targets: list[float], lot_size
             first, at = ("stop" if hit_stop else "t1"), bar.ts
         if first == "stop":
             # a bar that opens after the entry beyond the stop (gap) fills at its open, the worse price
-            exit_price = min(stop, bar.open) if bar.ts > entry_at else stop
+            exit_price = min(stop, bar.open) if after else stop
         else:
             exit_price = t1
         break
@@ -199,7 +250,8 @@ def label_option_trade(entry: float, stop: float, targets: list[float], lot_size
             "net_rupees": round(net, 2) if net is not None else None,
             "r_multiple": round((exit_price - entry) / risk, 3),
             "net_r_multiple": round(net / (risk * qty), 3) if qty and net is not None else None, "lots": lots, "lot_size": lot_size,
-            "bars_used": len(used), "bar_interval_minutes": round(interval.total_seconds() / 60.0, 1)}
+            "bars_used": len(used), "bar_interval_minutes": round(interval.total_seconds() / 60.0, 1),
+            **({"planned_entry": planned, "fill_basis": fill_basis} if order in (STOP, MARKET) else {})}
 
 
 # ── T-2346: the managed exit (the exit the trader is shown) ──────────────────────────────────────────────────────
@@ -241,12 +293,14 @@ def label_managed_exit(entry: float, stop: float, targets: list[float], lot_size
     first = label_option_trade(entry, stop, targets, lot_size, bars, entry_at, costs, {**(rules or {}), "until": until})
     if first.get("net_rupees") is None:
         return None
+    entry = first["entry"]   # T-2496: the fill (rules["entry_order"]); the runner and the risk use it
     out = {"outcome": first["outcome"], "exit_reason": "PLAN_EXIT" if first["exit_reason"] == "HORIZON_CLOSE"
            else first["exit_reason"], "plan_exit_at": plan_exit_at.isoformat(), "runner_exit_price": None}
     net, gross, cost = first["net_rupees"], first["gross_rupees"], first["cost_rupees"]
     if first["outcome"] == "T1_BEFORE_STOP":
         t1 = float(targets[0])
-        t2 = entry + float(policy["runner_t1_multiple"]) * (t1 - entry)
+        plan = first.get("planned_entry", entry)   # T2 is a level of the plan, not of the fill
+        t2 = plan + float(policy["runner_t1_multiple"]) * (t1 - plan)
         price = runner_exit(entry, t2, bars, datetime.fromisoformat(first["first_touch_at"]), until)
         price = t1 if price is None else price   # no bar after the T1 bar: the runner exits at T1 too
         import option_charges
