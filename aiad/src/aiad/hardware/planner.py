@@ -17,6 +17,12 @@ measured here is the WSL VM's, while a partial offload lands in Windows host RAM
 WSL's own services, so it is *not* applied to a host-side offload; AIAD_RESERVE_HOST_RAM_GIB (default 0)
 applies instead, and WSL free RAM stands in as a conservative proxy for host free RAM (the host has more).
 When the location is unknown the WSL reserve applies (fail safe).
+
+CPU load (T-2451, 30 Oct 2026). The CPU limit is judged on the device the model runs on: a model resident fully in
+VRAM (Ollama /api/ps size_vram == size) or a new load that fits in free VRAM ("gpu") does not compute on the CPU, so a
+busy CPU (in session the decisions service) never refuses it. The limit applies to a partly or fully CPU run
+(resident partly offloaded or of unknown placement, "hybrid", "cpu"). The CPU figure is the detector's short smoothed
+window, not one 0.2 s sample. Nothing here unloads or reloads another application's model.
 """
 from __future__ import annotations
 
@@ -158,9 +164,8 @@ class Reserves(BaseModel):
 
 def should_probe_gguf(snap: HardwareSnapshot, reserves: Reserves | None = None) -> bool:
     """Avoid extra model metadata I/O when the planner will reject before estimating memory."""
-    res = reserves or Reserves.for_snapshot(snap)
-    cpu = snap.cpu.utilization_percent
-    return snap.ram.available is not None and (cpu is None or cpu <= res.max_cpu_percent)
+    # T-2451: CPU load no longer refuses before memory is estimated (it applies only to CPU runs), so only RAM matters
+    return snap.ram.available is not None
 
 
 def max_model_weight_for_gguf_probe(
@@ -194,6 +199,19 @@ def _reject(model: ModelDefinition, *reasons: str) -> ResourcePlan:
     )
 
 
+def fully_in_vram(model: ModelDefinition) -> bool:
+    """A resident model whose whole size Ollama reports in VRAM (size_vram == size): it computes on the GPU only."""
+    size, vram = model.resident_size_bytes, model.resident_vram_bytes
+    return bool(model.resident and size and vram is not None and vram >= size)
+
+
+def _cpu_too_busy(snap: HardwareSnapshot, res: Reserves, where: str) -> str | None:
+    cpu = snap.cpu.utilization_percent
+    if cpu is not None and cpu > res.max_cpu_percent:
+        return f"CPU load {cpu:.0f}% exceeds limit {res.max_cpu_percent:.0f}% and the model would run {where}"
+    return None
+
+
 def plan(
     snap: HardwareSnapshot,
     model: ModelDefinition,
@@ -205,9 +223,6 @@ def plan(
 ) -> ResourcePlan:
     metadata = api_show if api_show is not None else model.gguf_metadata
     res = reserves or Reserves.for_snapshot(snap)
-    cpu = snap.cpu.utilization_percent
-    if cpu is not None and cpu > res.max_cpu_percent:
-        return _reject(model, f"CPU load {cpu:.0f}% exceeds limit {res.max_cpu_percent:.0f}%")
     if snap.ram.available is None:
         return _reject(model, "RAM availability unknown; refusing to guess")
 
@@ -221,6 +236,10 @@ def plan(
     if model.resident and not reload:
         # Already loaded (possibly by another application): no new memory, keep its context.
         note = "model already resident; reusing it without reload or unload"
+        if not fully_in_vram(model):
+            busy = _cpu_too_busy(snap, res, "partly on the CPU (resident, not fully in VRAM)")
+            if busy:
+                return _reject(model, busy)
         if model.resident_context and model.resident_context < num_ctx:
             note += f" (loaded context {model.resident_context} < requested {num_ctx})"
         return ResourcePlan(
@@ -246,6 +265,10 @@ def plan(
             **base, outcome="admit", strategy="gpu", est_vram_bytes=need,
             reasons=note + [f"fits in free VRAM after reserve ({free_vram / GIB:.1f} GB free)"],
         )
+    if (free_vram >= MIN_HYBRID_VRAM and need <= free_vram + free_ram) or need <= free_ram:
+        busy = _cpu_too_busy(snap, res, "partly or fully on the CPU (not enough free VRAM)")
+        if busy:
+            return _reject(model, busy)
     if free_vram >= MIN_HYBRID_VRAM and need <= free_vram + free_ram:
         return ResourcePlan(
             **base, outcome="admit", strategy="hybrid", est_vram_bytes=max(free_vram, 0),

@@ -28,7 +28,7 @@ log = logging.getLogger(__name__)
 
 _STATUS_TTL = 20.0
 STATUS_STALE_SECONDS = 300.0
-_WAIT_SECONDS = 90
+_WAIT_SECONDS = 90   # T-2451: also sent as the request's time budget, so AIAD answers (or says "timed out") inside it
 _lock = threading.Lock()
 _usage: dict[str, dict[str, Any]] = {}
 _last: dict[str, Any] = {}
@@ -109,7 +109,7 @@ def _generate(prompt: str, *, system: str, task: str | None, fmt: str, max_token
     body = {"request_id": f"mia-{purpose}-{uuid4().hex[:12]}", "domain": "text", "task": "generate",
             "context": {"purpose": purpose, "prompt": prompt[:12000], "system": system[:2000], "format": fmt,
                         "max_tokens": max(16, min(int(max_tokens), 1500))},
-            "constraints": {"priority": "normal"}}  # live signal validation (Orchestrator) is "high"
+            "constraints": {"priority": "normal", "budget_seconds": _WAIT_SECONDS}}  # live signal validation is "high"
     started = time.monotonic()
     try:
         r = request("POST", "/v1/intelligence/analyze", params={"wait": _WAIT_SECONDS}, json=body,
@@ -118,6 +118,9 @@ def _generate(prompt: str, *, system: str, task: str | None, fmt: str, max_token
             _record(purpose, False, time.monotonic() - started, None, "TIMEOUT")
             return None
         r.raise_for_status()
+        if r.json().get("status") in ("timed_out", "expired"):
+            _record(purpose, False, time.monotonic() - started, None, "TIMEOUT")
+            return None
         result = r.json().get("result") or {}
         models = [p.get("model_id") for p in result.get("model_path") or [] if p.get("model_id")]
         if result.get("status") != "ok":

@@ -7,18 +7,6 @@ function normalizeCode(value) {
   return String(value || '').trim().toUpperCase();
 }
 
-function notHeldViewLabel(recommendation) {
-  return {
-    ADD_AGGRESSIVE: 'BUY CANDIDATE',
-    ADD_ON_DIPS: 'BUY ON PULLBACK',
-    HOLD: 'WAIT FOR ENTRY',
-    HOLD_WITH_STOP: 'WATCH',
-    BOOK_PARTIAL: 'AVOID CHASING',
-    EXIT: 'SKIP',
-    ROTATE: 'SKIP',
-  }[recommendation] || null;
-}
-
 export function formatDecisionRange(range, formatPrice = defaultFormatPrice) {
   if (!range) return null;
   const low = Number(range.low);
@@ -31,7 +19,7 @@ export function resolveInvestmentView(positionDecision, hasActivePosition) {
   const recommendation = normalizeCode(positionDecision?.recommendation);
   if (!recommendation) return 'Not available';
   if (!hasActivePosition) {
-    return notHeldViewLabel(recommendation) || positionDecision?.recommendationLabel || recommendation.replaceAll('_', ' ');
+    return positionDecision?.recommendationLabel || recommendation.replaceAll('_', ' ');   // the server's one wording table (T-2446)
   }
   return positionDecision?.recommendationLabel || recommendation.replaceAll('_', ' ');
 }
@@ -76,48 +64,48 @@ export function resolvePortfolioAction({ positionDecision, technicalSignal, plan
     case 'HOLD':
       return preferredPullback
         ? {
-            label: 'WAIT FOR PULLBACK',
-            note: `The technical trend is bullish, but a pullback into ${preferredPullback} offers a better risk/reward before initiating a position.`,
+            label: 'ENTRY ZONE LOWER',
+            note: `The technical trend is bullish; the preferred entry zone is ${preferredPullback}, below the price.`,
           }
         : {
             label: 'WATCH',
-            note: positionDecision?.suggestedAction || 'The setup is constructive, but wait for a lower-risk entry before initiating.',
+            note: positionDecision?.suggestedAction || 'The setup is constructive; the preferred entry zone is below the price.',
           };
     case 'ADD_AGGRESSIVE':
       return {
-        label: setupEntry ? 'BUY BREAKOUT' : 'BUY CANDIDATE',
+        label: 'STRONG SETUP',
         note: setupEntry
-          ? `Momentum supports a breakout continuation setup around ${setupEntry}. Enter only if the move stays confirmed and risk is sized to the stop.`
-          : (positionDecision?.suggestedAction || 'Momentum supports a fresh entry, but risk should still be staged carefully.'),
+          ? `Momentum supports a breakout continuation setup around ${setupEntry}.`
+          : (positionDecision?.suggestedAction || 'Momentum is strongly positive.'),
       };
     case 'HOLD_WITH_STOP':
       return {
         label: 'WATCH',
-        note: positionDecision?.suggestedAction || 'The setup is not clean enough for a fresh entry right now.',
+        note: positionDecision?.suggestedAction || 'Risk is raised for a fresh entry right now.',
       };
     case 'BOOK_PARTIAL':
       return {
-        label: 'AVOID CHASING',
-        note: positionDecision?.suggestedAction || 'The move is extended. Wait for price to reset before considering an entry.',
+        label: 'EXTENDED',
+        note: positionDecision?.suggestedAction || 'The move is extended above its recent range.',
       };
     case 'EXIT':
     case 'ROTATE':
       return {
-        label: 'SKIP',
-        note: positionDecision?.suggestedAction || 'This setup does not justify allocating fresh capital right now.',
+        label: 'WEAK SETUP',
+        note: positionDecision?.suggestedAction || 'Setup evidence is weak.',
       };
     default:
       if (signal === 'BUY' || signal === 'BREAKOUT') {
         return preferredPullback
           ? {
-              label: 'WAIT FOR PULLBACK',
-              note: `Technical momentum is positive, but initiating closer to ${preferredPullback} improves risk/reward.`,
+              label: 'ENTRY ZONE LOWER',
+              note: `Technical momentum is positive; the preferred entry zone is ${preferredPullback}, below the price.`,
             }
           : { label: 'WATCH', note: 'Technical momentum is positive, but the portfolio-aware entry plan is not ready yet.' };
       }
       if (signal === 'SELL' || signal === 'BREAKDOWN') {
-        return { label: 'SKIP', note: 'Technical weakness does not support opening a new position.' };
+        return { label: 'WEAK SETUP', note: 'Technical signals are weak.' };
       }
-      return { label: 'WATCH', note: 'Wait for stronger evidence before acting.' };
+      return { label: 'WATCH', note: 'Evidence is not yet strong either way.' };
   }
 }

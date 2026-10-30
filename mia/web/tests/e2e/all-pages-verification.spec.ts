@@ -105,7 +105,7 @@ test('live workspaces preserve navigation and research pane controls', async ({p
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.goto('/batches');
   await expect(page).toHaveURL(/\/system\/?$/);
-  await expect(page.locator('[data-system-section="jobs"]')).toBeVisible();
+  await expect(page.locator('main[data-page="system-health"]')).toBeVisible();   // T-2445: System › Health
 });
 
 test('isolated fixture: backtest metrics and grounded chat stay visible with separate context', async ({page}) => {

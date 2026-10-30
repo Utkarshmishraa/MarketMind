@@ -57,8 +57,14 @@ def test_plan_is_safe_and_explained_for_every_fixture(name, model):
         assert p.strategy == "none" and any("cloud" in r or "CPU" in r or "RAM" in r for r in p.reasons)
 
 
-def test_busy_cpu_is_rejected_for_cpu_load():
-    p = plan(snap_for("busy_cpu_vram12_ram32"), MODEL_8B)
+def test_busy_cpu_is_judged_on_the_device_the_model_runs_on():
+    # T-2451: the 8B model fits the 12 GiB GPU, so the busy CPU does not refuse it; on the CPU-only machine it would run
+    # on the CPU and the same load refuses it
+    s = snap_for("busy_cpu_vram12_ram32")
+    assert plan(s, MODEL_8B).strategy == "gpu"
+    cpu_only = snap_for("cpu_only_ram32")
+    assert plan(cpu_only, MODEL_8B).strategy == "cpu"
+    p = plan(cpu_only.model_copy(update={"cpu": s.cpu}), MODEL_8B)
     assert p.outcome == "reject" and "CPU load" in p.reasons[0]
 
 
