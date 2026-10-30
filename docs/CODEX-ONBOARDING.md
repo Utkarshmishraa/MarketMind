@@ -33,7 +33,7 @@ rule/threshold edits (`risk.yaml`, `ideas.yaml`, `costs.yaml`, …): those need 
 - **D-001: carry allowed** (no 15:15 close; cards show gap/weekend risk and trading days to expiry). CONVERTED off: a flash stop closes and records the loss.
 - **Risk per trade 1 %** (was 2 %); daily budget 3R. **T-400:** 1R from Kite start-of-day cash, lots = min(risk, cash, cap) failing closed, test limits removed.
 - **T-409:** NIFTY engine is now a read-only **market-context card** on the desk (Kite single source, fail-closed integrity, no alert path). SENSEX registered in `instruments.yaml` as an INDEX (BFO, lot 20, recognised only, no scanning).
-- **T-405/T-407:** a carried OPEN record becomes the day's leg (no close/reopen); `scripts/repair_carried_legs.py` audited repair (dry run default; apply needs the user).
+- **T-405/T-407:** a carried OPEN record becomes the day's leg (no close/reopen); audited repair now only via `trade_tracker.holdings_sale_repair` in the trades container (dry run default; apply needs the user).
 - **T-408** no WATCH_LOST on a planned restart; **T-411** NSE downloads with a browser UA, ban-list retries 07:30–08:55; **T-413** one shared Kite limiter `/run/mia/kite-limiter`.
 - **T-261/T-262:** `/health/live` + `/health/ready` with heartbeats, Restart=always; `/monitor` off the event loop with single-flight + 2 s reuse.
 - **T-267** fast pass after each 1-minute close; **T-406** exit source from the order book (YOUR_ORDER / BROKER_SQUARE_OFF); **T-410** signal-engine readiness on `/health` + 30-session history bootstrap; **T-412** conditional link UPDATE keeps a user skip.
