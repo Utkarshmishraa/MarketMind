@@ -264,6 +264,13 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .lline { display: flex; flex-wrap: nowrap; gap: 4px; align-items: center; min-width: 0; height: 22px; }
 .lline > * { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lline > .reconcilePanel { overflow: auto; white-space: normal; }
+/* T-2395 (live 30 Oct, 375 px): Sync now / Rule broken / No stop overlapped with Sync now cut at the left; on a phone the
+   action line wraps and no control shrinks below its words (the fixed two-line head stays on wider screens) */
+@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+  .lhead { grid-template-rows: auto 22px; }
+  .lactions { flex-wrap: wrap; height: auto; row-gap: 4px; }
+  .lactions > * { flex: 0 0 auto; overflow: visible; }
+}
 .lhead .pill, .lhead .demo, .lhead .chip { min-height: 22px; padding: 0 8px; font-size: 12px; line-height: 20px; }
 .chip[data-tone='crit'][aria-pressed='true'] { color: var(--crit); background: var(--critBg); border-color: var(--critL); }
 .sec { display: flex; justify-content: space-between; gap: 8px; padding: 4px 2px 2px; font-size: 12px; letter-spacing: .06em; color: var(--dim); font-weight: 600; text-transform: uppercase; flex: none; }

@@ -5,7 +5,7 @@
 import {kpiMoney, sentenceMoney} from '@/lib/ui-core/money.js';
 import {dayNetKpi, dayNetView, isNum} from '@/lib/personal-trades';
 import {emptyLine} from '@/lib/ui-core/empty-words.js';
-import {allRows, matchesFilter} from './model';
+import {matchesFilter} from './model';
 
 const num = v => (isNum(v) ? Number(v) : null);
 // T-1478: a day's net is signed, the same rule as the Dashboard "My day, net" tile for the same figure (+₹1,924, never ₹1,924)
@@ -44,9 +44,15 @@ export function lossStreak(riskDay) {
 }
 
 /** The rows on the page that broke a rule / have no stop (the two red chips). */
-export function ruleCounts(lanes, ctx) {
-  // T-1525: allRows already holds the closed rows (closed today + earlier); adding them again counted each closed trade twice
-  const rows = allRows({open: [], carried: [], closedToday: [], earlier: [], ...lanes});
+// T-2395 (live 30 Oct: 'Rule broken 20 trades' with one trade today): the rows each tab lists. The Today tiles and chips
+// counted every lane, the History range's earlier trades included; each now counts only the rows its tab shows.
+export const TAB_ROWS = Object.freeze({
+  today: lanes => [...lanes.open, ...lanes.carried, ...lanes.closedToday],
+  history: lanes => [...lanes.closedToday, ...lanes.earlier],
+});
+export function ruleCounts(lanes, ctx, tab = 'today') {
+  // T-1525: each closed trade is counted once
+  const rows = TAB_ROWS[tab]({open: [], carried: [], closedToday: [], earlier: [], ...lanes});
   return {broken: rows.filter(r => matchesFilter(r, 'broken', ctx)).length, noStop: rows.filter(r => matchesFilter(r, 'nostop', ctx)).length};
 }
 
@@ -107,7 +113,7 @@ export function tradesKpis({day, strip, lanes, ctx, riskDay, riskDayAt, riskDayE
       detail: <p>{strip?.open?.sub || 'gross · open trade rows'}{strip?.livePrices ? ` · ${strip.livePrices.text}` : ''}. Your open risk at the stops is in the Market panel (one place).</p>}),
     na({id: 'broken', label: 'Rule broken', ...base, loading, value: loading ? null : String(counts.broken), unit: 'trades', change: `no stop: ${counts.noStop}`,
       numeric: counts.broken + counts.noStop, rules: [{op: '>', value: 0, state: 'crit'}, {op: '==', value: 0, state: 'ok'}],
-      help: 'Trades on this page that broke one of your measurable rules, and trades with no stop. The red chips in the list filter them.',
+      help: "Today's trades (open now, carried and closed today) that broke one of your measurable rules, and those with no stop. The red chips in the list filter them.",
       source: "closed-trade rule checks (the Tracker's review.checks) · open rows without risk_now.stop"}),
     na({id: 'giveback', label: 'Given back', ...base, loading, value: give && give.state === 'ok' ? kpiMoney(give.value) : null,
       reason: give && give.state !== 'ok' ? give.sub : undefined,
