@@ -230,7 +230,28 @@ def test_the_checks_say_skip_when_chasing_and_pass_near_the_entry(env, monkeypat
     stale = ow.verdict(call, contract, quote(220, SESSION - timedelta(minutes=10)), SESSION)
     assert not stale["passes"] and "no fresh price" in stale["text"]
     names = [c["check"] for c in ok["checks"]]
-    assert names == ["Liquidity", "Chase", "Risk for one lot", "Time left", "Expiry", "Underlying view"]
+    assert names == ["Liquidity", "Chase", "Risk for one lot", "Time left", "Expiry", "Market view"]
+
+
+def test_the_market_view_is_the_ideas_regime_rule_and_skips_only_when_that_rule_holds(env, monkeypatch):
+    from orchestrator.ideas import intraday_regime, monitor
+    monkeypatch.setattr(monitor, "option_quality", lambda: {"max_bid_ask_spread_percent": 5, "min_option_volume": 100,
+                                                            "min_option_oi": 100})
+    call = save(env[0])["call"]
+    contract = ow.contract_of_call(call, ROWS)
+    down = {"canonical": "TREND_DOWN", "native": "BREAKDOWN_FORMING", "as_of": (SESSION - timedelta(minutes=2)).isoformat()}
+    monkeypatch.setattr(intraday_regime, "settings", lambda params=None: {"max_age_minutes": 15.0, "hold_against": False})
+    against = ow.verdict(call, contract, quote(218), SESSION, down)
+    view = against["checks"][-1]
+    assert view["check"] == "Market view" and view["ok"] is False and "AGAINST the market now" in view["text"]
+    assert "this call is bullish" in view["text"] and against["passes"]   # hold_against off: a fact, not a skip
+    monkeypatch.setattr(intraday_regime, "settings", lambda params=None: {"max_age_minutes": 15.0, "hold_against": True})
+    held = ow.verdict(call, contract, quote(218), SESSION, down)
+    assert not held["passes"] and "against MarketMind's market view" in held["text"]
+    up = ow.verdict(call, contract, quote(218), SESSION, {**down, "canonical": "TREND_UP", "native": "TREND_UP"})
+    assert up["checks"][-1]["ok"] is True and up["passes"]
+    unknown = ow.verdict(call, contract, quote(218), SESSION, None)
+    assert unknown["checks"][-1]["ok"] is None and "unknown" in unknown["checks"][-1]["text"]
 
 
 def test_a_bought_card_links_the_kite_position_and_shows_the_distances(env):

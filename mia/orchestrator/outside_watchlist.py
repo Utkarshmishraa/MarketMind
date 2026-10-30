@@ -9,7 +9,8 @@ come from the monitor worker pass's ONE batched quote read (orchestrator/ideas/l
 engine WebSocket first, then one Insight option-quotes request: the existing limiter, single flight and backoff);
 alerts are raised only by the one alert service (orchestrator/alerts/service.report_in); the checks are existing rule
 functions only (liquidity.build_quote with risk.yaml option_quality, chase.chase_fact with risk.yaml entry, the session
-schedule). Time rules come only from market_schedule / orchestrator.clock.
+schedule, intraday_regime.assess on the regime the ideas are stamped with). Time rules come only from market_schedule /
+orchestrator.clock.
 
 OUTSIDE CALL everywhere: never a MarketMind idea, never Ready to take, never in paper_scores or the backtest, never an
 approval, never sized, never an order (nothing here places, modifies or cancels one). AI is not involved.
@@ -34,8 +35,6 @@ VERDICT_LABEL = "MarketMind's rule checks — not advice, you decide"
 PASSES = "Passes our checks"
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "alerts.yaml"
 SEARCH_LIMIT = 25                 # contracts listed per search (display only)
-UNDERLYING_VIEW_MISSING = ("MarketMind's own view of the underlying is not checked yet (follow-up): judge the "
-                           "trend yourself")
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -297,11 +296,26 @@ def _close_at(now: datetime) -> datetime | None:
     return sched.at(day, fo[1]) if fo else None
 
 
-def verdict(call: dict, contract: dict | None, answer, now: datetime) -> dict:
+def market_view(call: dict, regime: dict | None, now: datetime, skips: list[str]) -> dict:
+    """MarketMind's own market view against the call's side: the intraday regime the ideas are stamped with
+    (``regime`` = the Orchestrator's regime source, NIFTY 5-minute evidence) judged by intraday_regime.assess, the ideas'
+    own rule (a bought CE is bullish, a bought PE bearish). AGAINST is a skip reason only when that rule's hold
+    (ideas.yaml intraday_regime.hold_against) is on, exactly as for MarketMind's ideas; otherwise it is a stated fact."""
+    from orchestrator.ideas import intraday_regime
+    fact = intraday_regime.assess("OPTION", "BUY", {"option_type": call.get("option_type")}, regime, now,
+                                  intraday_regime.settings())
+    if fact["held"]:
+        skips.append(f"against MarketMind's market view: {fact['label']}")
+    ok = {intraday_regime.WITH: True, intraday_regime.AGAINST: False}.get(fact["alignment"])
+    return {"check": "Market view", "ok": ok, "text": fact["label"].replace("this idea is", "this call is")}
+
+
+def verdict(call: dict, contract: dict | None, answer, now: datetime, regime: dict | None = None) -> dict:
     """{label, passes, text, checks, quote}: liquidity (the Desk's build_quote with risk.yaml option_quality), the
     chase (chase.chase_fact with risk.yaml entry.max_premium_chase_percent / min_risk_reward), the risk of one lot to
-    the stop (advisory, D-006), the time left to the F&O close and the sessions to expiry. "Skip: <reasons>" when a
-    rule says so; without a fresh price nothing is judged as passing. Never an approval, never sized, never an order."""
+    the stop (advisory, D-006), the time left to the F&O close, the sessions to expiry and MarketMind's market view
+    (market_view). "Skip: <reasons>" when a rule says so; without a fresh price nothing is judged as passing. Never an
+    approval, never sized, never an order."""
     import market_schedule
     from orchestrator.ideas import chase, liquidity, risk_gate
     from orchestrator.ideas.monitor import option_quality
@@ -356,7 +370,7 @@ def verdict(call: dict, contract: dict | None, answer, now: datetime) -> dict:
             checks.append({"check": "Expiry", "ok": None, "text": f"{sessions} trading sessions to expiry ({str(expiry)[:10]})"})
         except Exception:  # noqa: BLE001 - an unverified calendar is said, never guessed
             checks.append({"check": "Expiry", "ok": None, "text": f"expiry {str(expiry)[:10]}; sessions not verified"})
-    checks.append({"check": "Underlying view", "ok": None, "text": UNDERLYING_VIEW_MISSING})
+    checks.append(market_view(call, regime, now, skips))
     if not quote.get("fresh"):
         skips.append(f"no fresh price to check against ({quote.get('why') or 'no quote'})")
     passes = not skips
@@ -389,7 +403,7 @@ def position_for(symbol: str | None, body) -> dict | None:
 
 
 def card(item: dict, answer, now: datetime, positions=None, positions_reason: str | None = None,
-         alerted: set[str] | None = None) -> dict:
+         alerted: set[str] | None = None, regime: dict | None = None) -> dict:
     """One watchlist card: price with its time, distances to entry / stop / targets, state, source, the rule checks
     (re-judged on this price), the levels already alerted and, for a BOUGHT call, the linked Kite position."""
     call, contract = item["call"], item.get("contract")
@@ -408,7 +422,7 @@ def card(item: dict, answer, now: datetime, positions=None, positions_reason: st
            "stop": _distance(price, call.get("stop")),
            "targets": [_distance(price, float(t)) for t in call.get("targets") or []],
            "alerted": sorted(k.rsplit(":", 1)[1] for k in alerted or set() if k.startswith(f"outside:{item['call_id']}:")),
-           "verdict": verdict(call, contract, answer, now) if contract else None}
+           "verdict": verdict(call, contract, answer, now, regime) if contract else None}
     if item["state"] == "BOUGHT":
         pos = position_for((contract or {}).get("tradingsymbol"), positions)
         out["position"] = pos
@@ -417,7 +431,7 @@ def card(item: dict, answer, now: datetime, positions=None, positions_reason: st
 
 
 async def view(trading_db: "str | Path", rows: list[dict] | None, quotes, positions=None,
-               now: datetime | None = None) -> dict:
+               now: datetime | None = None, regime: dict | None = None) -> dict:
     """GET body: the open watchlist cards. ``quotes(contracts)`` is the display read (no wait: stream, cache, the stored
     quote off-market); ``positions()`` -> (Tracker body, reason). Read only."""
     import asyncio
@@ -441,7 +455,7 @@ async def view(trading_db: "str | Path", rows: list[dict] | None, quotes, positi
         answer = answers.get(sym) if item.get("watched") and sym else None
         if answer is None and quote_failed and item.get("watched"):
             answer = (None, quote_failed)
-        cards.append(card(item, answer, now, body, reason, alerted))
+        cards.append(card(item, answer, now, body, reason, alerted, regime))
     return {"label": CARD_LABEL, "as_of": now.isoformat(), "in_session": in_session(now), "cards": cards,
             "cap": listed["cap"], "capped": listed["capped"], "cap_reason": listed["cap_reason"],
             "orders": "none: an outside call never places, modifies or cancels an order",

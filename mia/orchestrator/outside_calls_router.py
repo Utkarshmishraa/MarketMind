@@ -27,11 +27,21 @@ _log = logging.getLogger(__name__)
 
 
 def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None, watch_market=None,
-                 tracker_url: str | None = None, quote_read=None) -> APIRouter:
+                 tracker_url: str | None = None, quote_read=None, regime_source=None) -> APIRouter:
     """``watch_market``: the Orchestrator's instrument catalogue (orchestrator/watch_market.py; None in old tests);
-    ``quote_read(contracts, wait)``: liquidity.prefetch_contract_quotes (injected by tests)."""
+    ``quote_read(contracts, wait)``: liquidity.prefetch_contract_quotes (injected by tests); ``regime_source()``: the
+    regime the ideas are stamped with (IdeaStore.regime_source; None = the market view says unknown)."""
     router = APIRouter()
     store = ledger or PaperLedger(ledger_path(trading_db))
+
+    async def regime() -> dict | None:
+        if regime_source is None:
+            return None
+        try:
+            return await asyncio.to_thread(regime_source)
+        except Exception:  # noqa: BLE001 - the market view then says it is unknown
+            _log.warning("outside_calls_regime_unavailable", exc_info=True)
+            return None
 
     async def catalogue() -> list[dict] | None:
         if watch_market is None:
@@ -67,15 +77,16 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None, wa
         shared limiter, single flight and backoff; the stored quote off-market), then the rule checks."""
         contract = outside_watchlist.contract_of_call(call, rows)
         now = clk.now(clk.IST)
+        view = await regime()
         if contract is None:
-            return outside_watchlist.verdict(call, None, None, now)
+            return outside_watchlist.verdict(call, None, None, now, view)
         try:
             answers = await quotes([{k: contract.get(k) for k in ("tradingsymbol", "instrument_token", "lot_size",
                                                                    "strike", "option_type")}], True)
             answer = (answers or {}).get(contract["tradingsymbol"])
         except Exception as exc:  # noqa: BLE001 - the checks then say there is no price
             answer = (None, f"price read failed ({type(exc).__name__})")
-        return outside_watchlist.verdict(call, contract, answer, now)
+        return outside_watchlist.verdict(call, contract, answer, now, view)
 
     @router.get("/api/orchestrator/outside-calls")
     async def outside_calls_view(weeks: int = Query(4, ge=1, le=26)):
@@ -102,7 +113,7 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None, wa
             return await fetch_positions(tracker_url)
         try:
             return await outside_watchlist.view(trading_db, rows, lambda c: quotes(c, False),
-                                                positions if tracker_url else None)
+                                                positions if tracker_url else None, regime=await regime())
         except Exception as exc:
             _log.warning("outside_watchlist_view_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Your watchlist is unavailable; check Operations.") from exc
