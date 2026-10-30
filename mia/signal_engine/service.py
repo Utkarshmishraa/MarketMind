@@ -377,7 +377,7 @@ class Engine:
             await self.clean_spool(today)
         if getattr(self, "_warm_cred_missing", False):
             await self._maybe_rewarm(today, minute, past_idle)
-        if self._refill_due and self.auto_backfill and self.warmup["state"] == "done":
+        if getattr(self, "_refill_due", None) and self.auto_backfill and self.warmup["state"] == "done":
             self._run_due_refills(now)          # T-2494: retries and settled gap ends (never during the start-up replay)
         if self.session_day == today and time.monotonic() - self.last_flush >= self.cfg.data.bars_flush_minutes * 60:
             self.last_flush = time.monotonic()
