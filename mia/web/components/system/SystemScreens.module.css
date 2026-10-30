@@ -74,6 +74,14 @@
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 6px; }
 .tile { min-width: 0; padding: 4px 6px; border: 1px solid var(--line, var(--border)); border-radius: 6px; }
 .tile[data-level='watch'] { border-color: var(--act); }
+/* T-2492 System › Jobs: one row per job on the Health row (dot, name, state, last run), then duration and next run */
+.jobName { margin: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--f14); font-weight: 600; text-align: left;
+  cursor: pointer; min-width: 0; overflow-wrap: break-word; }
+button.jobName:hover { text-decoration: underline; }
+.jobName[data-plain] { cursor: default; }
+.jobTimes, .jobWhy { padding-left: 17px; font-size: var(--f12); color: var(--muted); font-variant-numeric: tabular-nums; }
+.item[data-level='act'] .jobWhy { color: var(--crit); }
+.item[data-level='watch'] .jobWhy { color: var(--act); }
 /* T-1661 dev perf capture: Slow pages and APIs (SlowPages.jsx; retire with it) */
 .slowList { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: var(--f14); }
 .slowRow[data-tone='act'] { color: var(--act); }

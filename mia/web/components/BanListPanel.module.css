@@ -1,0 +1,13 @@
+/* T-216 / T-2492: the F&O ban-list loader (System › Jobs card, System › Health drawer) on the layout tokens. Its
+   controls take the shared look (lib/ui-core/ui.css :where rules for buttons and text controls); no browser default. */
+.panel { border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 10px; font-size: var(--f14); }
+.panel[data-missing] { border-color: var(--crit); }
+.panel > summary { cursor: pointer; font-weight: 600; }
+.missing { color: var(--crit); font-weight: 600; }
+.form { display: grid; gap: 6px; margin-top: 6px; }
+.form label { display: grid; gap: 2px; font-size: var(--f12); color: var(--muted); }
+.form textarea { width: 100%; resize: vertical; }
+.toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.toolbar label { display: flex; gap: 6px; align-items: center; }
+.empty { margin: 0; color: var(--muted); font-size: var(--f12); line-height: 1.5; }
+.error { margin: 0; color: var(--crit); font-size: var(--f12); }

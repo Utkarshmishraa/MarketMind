@@ -19,13 +19,14 @@ const tabLoading = () => <Loading label="Loading this tab" />;
 const Session = dynamic(() => import('@/components/session/Session'), {loading: tabLoading});
 const Settings = dynamic(() => import('@/components/settings/Settings'), {loading: tabLoading});
 const AccountsView = dynamic(() => import('./AccountsView'), {loading: tabLoading});
-const BatchWorkspace = dynamic(() => import('@/components/BatchWorkspace'), {loading: tabLoading});
+const JobsView = dynamic(() => import('./JobsView'), {loading: tabLoading});
 const StorageView = dynamic(() => import('./StorageView'), {loading: tabLoading});
 /** System › AI (/system?tab=ai, T-1403), downloaded only for that tab. */
 export const SystemAi = dynamic(() => import('@/components/ai/AiScreens').then(m => m.SystemAi), {loading: tabLoading});
 
 export default function SystemView({view, config, kiteConfig}) {
   if (view === 'storage') return <StorageView />;   // T-1516: its own KPI strip and table on the template
+  if (view === 'jobs') return <JobsView />;   // T-2492: its own KPI strip and job cards on the template
   const label = SYSTEM_VIEWS.find(([id]) => id === view)?.[1] || 'System';
   return <main className={styles.screen} data-system-view={view} data-page={`system-${view}`}>
     <h1 className="ui-sr">System · {label}</h1>
@@ -36,9 +37,7 @@ export default function SystemView({view, config, kiteConfig}) {
           <Settings config={kiteConfig || config} />
           <p className={styles.links}><a href="/system?view=accounts">Broker accounts and imports →</a></p>
         </> : null}
-        {view === 'accounts' ? <AccountsView /> : null}   {/* T-1198: was the retired v1 Settings page */}
-        {view === 'jobs' ? <BatchWorkspace /> : null}
-      </div>
+        {view === 'accounts' ? <AccountsView /> : null}   {/* T-1198: was the retired v1 Settings page */}      </div>
     </PageLayout>
   </main>;
 }

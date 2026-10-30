@@ -53,9 +53,6 @@ describe('T-2357 card grids follow the card, not the screen', () => {
     expect(read('components/dashboard/MorningBrief.jsx')).toMatch(/styles\.columns\} fit-grid/);
     expect(read('components/dashboard/EveningRecap.jsx')).toMatch(/styles\.recapMetrics\} fit-grid/);
     expect(read('components/market-insight/parts.jsx')).toMatch(/s\.facts\} fit-grid/);
-    expect(read('components/BatchWorkspace.jsx')).toMatch(/styles\.stats\} fit-grid/);
-    expect(read('components/WorkspaceOperations.module.css')).toMatch(/\.stats\s*\{[^}]*--card-min:\s*130px/);
-    expect(read('components/WorkspaceOperations.module.css')).not.toMatch(/\.stats\s*\{[^}]*grid-template-columns/);
     expect(read('components/chart/LiveChartView.jsx')).not.toMatch(/className=\{styles\.kv\}/);
   });
   it('a name / value row lets the value drop under the name instead of shrinking it below a word', () => {

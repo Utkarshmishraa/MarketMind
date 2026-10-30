@@ -81,6 +81,8 @@ export function schedulerJobCards(health) {
       error: failed ? `${job.status} for session ${job.session} after ${job.attempts} attempt(s): ${job.reason || 'no reason recorded'}` : null,
       result: {session: job.session, attempts: job.attempts, exit_code: job.exit_code, reason: job.reason,
         last_success_session: job.last_success_session, module: job.module},
+      // T-2492: the retry round (what the scheduler does next), so System › Jobs says when it tries again
+      next_attempt_at: job.next_attempt_at || null, retry_stopped: Boolean(job.retry_stopped), failure_class: job.failure_class || null,
       history: [],
       coverage: 'Latest recorded session of this after-close job (config/batches.yaml). A failed job is retried on the next scheduler run.',
       source: 'Orchestrator /api/orchestrator/batch-health', href: '/system?view=jobs',
