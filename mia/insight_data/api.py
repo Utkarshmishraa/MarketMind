@@ -24,7 +24,7 @@ from insight_data.kite import CALLER, CALLER_HEADER, KiteClient, KiteError, call
 from market_contracts.kite_session import read_session_credentials, session_file
 from insight_data.options import IST
 from insight_data.providers import KITE, KiteSource
-from insight_data.snapshots import Recorder, SnapshotStore
+from insight_data.snapshots import Recorder, SnapshotStore, gap_note
 from market_contracts.kite_session import kite_login_headers
 
 _STATUS_HTTP = {"UNCONFIGURED": 503, "TOKEN_EXPIRED": 503, "DISCONNECTED": 503, "MISSING": 404, "INVALID": 400,
@@ -330,6 +330,9 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         day = (result.get("timestamp") or datetime.now(IST).isoformat())[:10]
         # one expiry: the chain this payload shows (the recorder keeps the two nearest; mixing them zigzagged)
         result["timeline"] = await asyncio.to_thread(store.timeline, symbol, day, result.get("expiry"))
+        # T-2424: the minutes the recorder did not capture, labelled (the chart shows the note, never a filled bar)
+        result["timeline_gaps"] = await asyncio.to_thread(store.gaps, day)
+        result["timeline_status"] = gap_note(result["timeline_gaps"])
         previous = await asyncio.to_thread(store.previous_chain_oi, symbol, datetime.now(IST).date().isoformat(),
                                             result.get("expiry"))
         if previous:
@@ -343,6 +346,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         return {**await asyncio.to_thread(store.summary, day), "recording": record,
                 "last_minute": recorder.last_minute, "last_error": recorder.last_error,
                 "missed_minutes": [m for m in recorder.missed if m.startswith(day)],
+                "gaps": await asyncio.to_thread(store.gaps, day),
                 "session": market_session()["session_state"]}
 
     @app.get("/api/option-chart/active-strikes/{symbol}")
