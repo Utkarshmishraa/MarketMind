@@ -122,44 +122,6 @@ def _evidence():
             'provider_agreement': True}
 
 
-def _decision(decision_id):
-    return {'decision_id': decision_id, 'created_at': datetime.now(timezone.utc).isoformat(), 'instrument': 'NIFTY',
-            'decision': 'NO_TRADE', 'data_conflict': False, 'data_confidence': 'LOW', 'mode': 'SHADOW'}
-
-
-def test_new_evidence_is_stored_compressed_and_reads_back_identically(tmp_path):
-    repo, _ = _ops(tmp_path)
-    evidence = _evidence()
-    repo.save_decision(_decision('dz'), evidence)
-    assert repo.decision_evidence('dz') == evidence
-    with repo.evidence.connect() as conn:
-        kind, stored = conn.execute("SELECT typeof(payload_json), length(payload_json) FROM decision_evidence").fetchone()
-    plain = len(json.dumps(evidence, separators=(',', ':')).encode())
-    assert kind == 'blob' and stored * 3 < plain, (stored, plain)
-    stats = side_stores.evidence_stats(repo.evidence)
-    assert stats['zlib']['rows'] == 1 and stats['zlib']['bytes_per_decision'] == stored
-
-
-def test_rows_written_before_compression_stay_readable(tmp_path):
-    repo, _ = _ops(tmp_path)
-    with repo.evidence.connect() as conn:
-        conn.execute('INSERT INTO decision_evidence VALUES (?,?,?)', ('old', NOW.isoformat(), '{"plain": 1}'))
-    repo.save_decision(_decision('new'), {'z': 2})
-    assert repo.decision_evidence('old') == {'plain': 1} and repo.decision_evidence('new') == {'z': 2}
-    assert set(side_stores.evidence_stats(repo.evidence)) == {'plain', 'zlib'}
-
-
-def test_compressed_evidence_is_still_immutable(tmp_path):
-    repo, _ = _ops(tmp_path)
-    repo.save_decision(_decision('dz'), {'k': 1})
-    with repo.evidence.connect() as conn:
-        with pytest.raises(sqlite3.IntegrityError, match='immutable'):
-            conn.execute("UPDATE decision_evidence SET payload_json = x'00' WHERE decision_id = 'dz'")
-    with repo.evidence.connect() as conn:
-        with pytest.raises(sqlite3.IntegrityError, match='immutable'):
-            conn.execute("DELETE FROM decision_evidence WHERE decision_id = 'dz'")
-
-
 def test_archived_compressed_evidence_is_plain_json_in_the_archive_file(tmp_path, monkeypatch):
     monkeypatch.setenv('MIA_RETENTION_DECISION_EVIDENCE_DAYS', '30')
     settings.reload()

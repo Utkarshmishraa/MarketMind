@@ -3,7 +3,7 @@ Insight cross-check and the truth checks, and why there is no index idea today. 
 orchestrator/desk_watch.py. T-1348 (owner 22 Oct ~15:00): the morning watchlist and "Options to watch" blocks are gone
 (their contracts are the Desk's Ideas cards); the Desk's NIFTY bias chip is this route's one reader.
 
-Reads only what the Orchestrator already has: stored decisions (the NIFTY context per cycle), the idea store, the Kite
+Reads only what the Orchestrator already has: the recorded NIFTY contexts (T-2144: nifty_contexts), the idea store, the Kite
 instrument list in memory (WatchMarket.snapshot, no Kite call), Insight on loopback (:8004, Kite-derived), the signal
 engine's indicators on loopback and the existing 1R budget. It never approves, orders, alerts or changes anything.
 """
@@ -23,13 +23,13 @@ import market_schedule
 from orchestrator import desk_watch as dw
 
 log = logging.getLogger(__name__)
-HISTORY_TAIL = 12          # newest decisions merged on each read once the day is loaded
+HISTORY_TAIL = 12          # newest recorded contexts merged on each read once the day is loaded
 BUDGET_TTL_S = 60.0
 
 
 class _History:
-    """Today's NIFTY context readings (one per 5-minute bucket). The first read of a day loads the day once; later
-    reads merge only the newest few decisions (cheap)."""
+    """Today's NIFTY context readings (T-2144: the recorded contexts, storage nifty_contexts). The first read of a day
+    loads the day once; later reads merge only the newest few (cheap)."""
 
     def __init__(self) -> None:
         self.day: date | None = None
@@ -38,20 +38,12 @@ class _History:
     def update(self, repo, today: date) -> list[dict]:
         if self.day != today:
             self.day, self.contexts = today, {}
-            loader = getattr(repo, "decisions_for_date", None)
-            rows = loader(today.isoformat()) if callable(loader) else []
-            self._merge(rows)
-        tail = getattr(repo, "decision_history", None)
-        if callable(tail):
-            self._merge(tail(HISTORY_TAIL, 0))
-        else:
-            latest = repo.latest_decision() if hasattr(repo, "latest_decision") else None
-            self._merge([latest] if latest else [])
+            self._merge(repo.nifty_contexts_for_date(today.isoformat()))
+        self._merge(repo.recent_nifty_contexts(HISTORY_TAIL))
         return list(self.contexts.values())
 
     def _merge(self, rows) -> None:
-        for d in rows or []:
-            ctx = (d or {}).get("nifty_context") if isinstance(d, dict) else None
+        for ctx in rows or []:
             if isinstance(ctx, dict) and ctx.get("as_of"):
                 self.contexts[str(ctx["as_of"])] = ctx
 

@@ -77,33 +77,6 @@ def _answer(monkeypatch, handler):
     return urls
 
 
-def test_the_moved_defaults_share_one_tls_context(monkeypatch, counted_tls):
-    from orchestrator import ops_board, pipeline, risk_budget_router as rbr
-    from orchestrator.ideas import card_risk
-    from orchestrator.observed_signals import ObservedSignals
-    from orchestrator.personal_closed_router import fetch_tracker
-
-    async def ok(request):
-        if request.url.path.startswith("/indicators/"):
-            return httpx.Response(200, json={"tf": {}, "price": {"ltp": 101.5}})
-        return httpx.Response(200, json={"items": []})
-    urls = _answer(monkeypatch, ok)
-    monkeypatch.setenv("SIGNAL_ENGINE_URL", "http://127.0.0.1:8005")
-
-    async def reads():
-        assert (await card_risk.indicators("NIFTY", 1.0))["ltp"] == 101.5
-        assert await pipeline._tracker_day_state("http://127.0.0.1:8002") == {"items": []}
-        assert (await fetch_tracker("http://127.0.0.1:8002"))[1] is None
-        assert (await rbr.fetch_positions("http://127.0.0.1:8002"))[1] is None
-        assert (await ops_board._http_get("http://127.0.0.1:8766/x", {}, 1.0))[0] == 200
-        ltp = await ObservedSignals(None, engine_url="http://127.0.0.1:8005", timeout=1.0)._engine_ltp("NIFTY")
-        assert ltp[0] == 101.5
-    asyncio.run(reads())
-    assert len(urls) == 6
-    assert len(counted_tls) == 1, f"{len(counted_tls)} TLS contexts built for {len(urls)} local reads"
-    assert loopback_url._TLS.verify_mode == ssl.CERT_REQUIRED   # same verification rule as httpx's default
-
-
 BOUND = 0.2
 
 

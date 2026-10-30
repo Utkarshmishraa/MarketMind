@@ -12,7 +12,7 @@ from typing import Any
 
 from orchestrator.session import IST, MarketSession, MarketSessionEngine
 
-_TABLES = {"regime": "regime_snapshots", "breadth": "breadth_snapshots"}
+_TABLES = {"regime": "regime_snapshots"}   # T-2144: breadth snapshots retired with the NIFTY engine
 
 
 @lru_cache(maxsize=1)
@@ -50,7 +50,7 @@ def data_status(captured_at: str | None, now: datetime | None = None, engine: Ma
 
 
 def captured_at(repo: Any, kind: str, instrument: str | None = None) -> str | None:
-    """Capture time of the newest stored snapshot of ``kind`` (regime | breadth); None when none/unreadable."""
+    """Capture time of the newest stored snapshot of ``kind`` (regime); None when none/unreadable."""
     table = _TABLES[kind]
     try:
         with repo.connect() as connection:
@@ -62,13 +62,3 @@ def captured_at(repo: Any, kind: str, instrument: str | None = None) -> str | No
     except Exception:
         return None
     return row["captured_at"] if row else None
-
-
-def rank_contributors(contributors: list[dict] | None, limit: int = 5) -> dict[str, Any]:
-    """Contributors ranked by |net_change|, largest first. When nothing carries a real move (all missing/zero, as
-    after the close) the list is empty and ``contributors_status`` says UNAVAILABLE (T-282: not alphabetical)."""
-    real = [c for c in (contributors or []) if isinstance(c.get("net_change"), (int, float)) and c["net_change"] != 0]
-    if not real:
-        return {"top_contributors": [], "contributors_status": "UNAVAILABLE"}
-    real.sort(key=lambda c: abs(c["net_change"]), reverse=True)
-    return {"top_contributors": real[:limit], "contributors_status": "RANKED"}

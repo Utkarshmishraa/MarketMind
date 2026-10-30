@@ -13,8 +13,7 @@ from orchestrator.storage import Repository
 NOW = datetime(2026, 10, 22, 6, 30, tzinfo=timezone.utc)
 STATUS = {"overall": "OK", "market_session": "OPEN", "market_open": True, "sources": {
     "workers": {"status": "OK", "workers": [{"name": "decide", "restarts": 2}]},
-    "data": {"status": "OK", "market_trading": True, "latest_decision_age_seconds": 30.0,
-             "providers": [{"source": "ZERODHA", "age_seconds": 4.0, "budget_seconds": 60.0, "stale": False}]},
+    "data": {"status": "OK", "market_trading": True, "nifty_context_age_seconds": 30.0},
     "watchdog": {"status": "OK", "observed_at": "2026-10-22T06:29:00+00:00", "age_seconds": 60.0},
     "incidents": {"status": "WARN", "count_today": 1, "needs_human_today": 0, "latest": []}}}
 
@@ -112,7 +111,7 @@ def test_latency_reads_in_seconds_to_two_significant_figures(ms, text):
 async def test_error_rate_and_freshness_over_budget_also_flag(store, monkeypatch):
     metrics = {"TRACKER": {"sample_size": 40, "errors": 2, "p50_ms": 90, "p95_ms": 100}}   # 5 % vs floor 1 %
     stale = json.loads(json.dumps(STATUS))
-    stale["sources"]["data"]["latest_decision_age_seconds"] = 900.0
+    stale["sources"]["data"]["nifty_context_age_seconds"] = 900.0
     b = make_board(store, metrics, ai_down)
     async def status_get():
         return stale

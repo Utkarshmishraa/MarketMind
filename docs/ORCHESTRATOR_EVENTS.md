@@ -37,11 +37,11 @@ without `no-transform` Next's response compression gzips the proxied stream and 
 |---|---|
 | `: connected` | Comment, first frame of every connection. |
 | `: heartbeat` | Comment after 15 s without an event. It keeps proxies open and lets a client detect a dead stream (no frame for more than 30 s = reconnect). |
-| `event: decision` | Full persisted decision payload. Unchanged since T-223: `trade-alarm.js` listens for it. |
 | `event: change` | A small change hint (below). |
 | `event: resync` | The server could not deliver every event to this client. Re-read everything once. |
 
-Every `decision`, `change` and `resync` frame has an SSE `id: <epoch>-<seq>`:
+Every `change` and `resync` frame has an SSE `id: <epoch>-<seq>` (T-2144: the `decision` frame retired with the old
+NIFTY decision engine):
 
 - `epoch` is a random 8-hex id per Orchestrator process.
 - `seq` is a process-wide counter that starts at 1 and increases by one per frame. It is the stream version.
@@ -70,7 +70,7 @@ Every `decision`, `change` and `resync` frame has an SSE `id: <epoch>-<seq>`:
 | `alert_raised` | inbox `event_id`s | `category` | A new inbox row that belongs in the alerts feed: status `ALERT_ONLY`, or category `TRADE` / `PERSONAL_TRADE`. This may be a superset of what the feed shows; the feed's tiering stays server side. | `/monitor`, `/alerts/history` |
 | `alert_acked` | alert keys | `action` (`ACK` / `SNOOZE`) | `POST /alerts/ack` or `/alerts/snooze` committed | `/alerts/acks` |
 | `position_changed` | Tracker `position_id` (or `trade_id`, or the `event_id`) | `category` | A Trade Tracker event was accepted (`POST /inbox/events`, `/inbox/personal-events`) | `/monitor`, personal positions |
-| `decision_recorded` | `decision_id` | `decision`, `mode` | A decision cycle persisted a decision (the full payload follows as `event: decision`, just before) | `/history/latest` |
+| `nifty_context_recorded` | | | T-2144: the NIFTY context source recorded a new market context (every 30 s in session) | `/nifty-context` |
 | `quote_freshness_changed` | | | Reserved, not emitted yet. Quote age keeps coming from the 1 s price poll; T-551 E2 is the price-streaming follow-up. | |
 | `monitor_changed` | `<mode>:<segment or all>` | `version`, `built_at`, `segment` | T-1380: the one-writer `/monitor` snapshot was rebuilt (after a change hint while a screen is open, or a price refresh with an open position) and its version changed. The raw hints above no longer make screens re-read `/monitor`; this one does, and the read is served from the new snapshot. | `/monitor` |
 
