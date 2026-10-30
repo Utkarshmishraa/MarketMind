@@ -5,7 +5,7 @@ trend). Each group is reported per data layer + interval ("REAL_OPTION|minute", 
 pooled across layers, and split chronologically on ONE calendar shared by all layers (T-219, F9-3): the most recent
 ``split.holdout_fraction`` of all sessions (config/validation.yaml) is the holdout, reported separately and never
 used for tuning, so a session is development in every layer or holdout in every layer. Sessions listed in
-``split.calibration_sessions`` (already looked at) are never holdout; see replay_lab/splits.py.
+``split.calibration_sessions`` (already looked at) are in neither set (T-2349); see replay_lab/splits.py.
 
 T-225 adds :func:`gate_cells`: regime-matched cells for the backtest gate cache (gate_store.py), per (symbol or peer
 group, family, side, regime key, layer) over development sessions, strictly as of a decision date, with a seeded
@@ -177,7 +177,9 @@ def build(trades: list[dict], config: dict, meta: dict | None = None, holdout_fr
             **(meta or {}), "layers": layers, "universe": dict(universe), "regime": dict(regime),
             "symbols": dict(symbols),
             # T-2346: {policy: {"universe": {family|side: {layer: split}}, "regime": {family|side: {regime: {layer:
-            # split}}}}}; the in-force t1_or_stop cells above are unchanged and still feed the certification
+            # split}}}}}; T-2421: the gate and the certification judge ``certify_exit`` (managed_exit since 30 Oct);
+            # the t1_or_stop cells above stay as information
+            "certify_exit": certify_exit(validation),
             "exit_policies": {MANAGED_EXIT: {
                 "universe": {g: dict(v) for g, v in sorted(policy_universe.items())},
                 "regime": _nest(policy_regime)}}}
@@ -191,6 +193,35 @@ def policy_row(trade: dict, policy: str) -> dict | None:
     return {**trade, "outcome": label["outcome"], "net_rupees": label["net_rupees"],
             "gross_rupees": label.get("gross_rupees"), "cost_rupees": label.get("cost_rupees"),
             "exit_reason": label.get("exit_reason")}
+
+
+T1_OR_STOP = "t1_or_stop"
+CERTIFY_EXITS = (T1_OR_STOP, MANAGED_EXIT)
+
+
+def certify_exit(validation: dict | None = None) -> str:
+    """T-2421 (owner 30 Oct 2026: certify what the card tells the trader to do): the exit the gate cells, the gate
+    verdict and the certification judge, validation.yaml ``labelling.certify_exit``. ``managed_exit`` needs its label
+    switched on (``labelling.managed_exit.enabled``), otherwise no trade could be judged: a ValueError, never a silent
+    empty verdict."""
+    labelling = (validation if validation is not None else load_validation()).get("labelling") or {}
+    value = labelling.get("certify_exit", T1_OR_STOP)
+    if value not in CERTIFY_EXITS:
+        raise ValueError(f"labelling.certify_exit must be one of {CERTIFY_EXITS}, not {value!r}")
+    if value == MANAGED_EXIT and not (labelling.get(MANAGED_EXIT) or {}).get("enabled"):
+        raise ValueError("labelling.certify_exit is managed_exit but labelling.managed_exit.enabled is off")
+    return value
+
+
+def judged_rows(trades: Iterable[dict], validation: dict | None = None) -> list[dict]:
+    """T-2421: ``trades`` as the gate and the certification judge them, the one switch for every verdict reader
+    (:func:`gate_cells`, certify.certify, certify.track_record). Under ``managed_exit`` each trade carries its managed
+    label (outcome, net / gross / cost rupees; :func:`policy_row`) and a trade without one (no plan exit that day, or
+    entered after it) is left out; ``t1_or_stop`` returns the trades as labelled. Idempotent. The T1-or-stop cells of
+    :func:`build` stay as information."""
+    if certify_exit(validation) == T1_OR_STOP:
+        return list(trades)
+    return [row for row in (policy_row(t, MANAGED_EXIT) for t in trades) if row is not None]
 
 
 def _nest(cells: dict[tuple, dict]) -> dict:
@@ -353,7 +384,10 @@ def gate_cells(trades: list[dict], config: dict, as_of: date | str | None = None
     split_result = embargoed_split(sorted({t["session"] for t in visible}), holdout_fraction, calibration, embargo)
     dev, gap, hold = split_result["development"], split_result["embargo"], split_result["holdout"]
     dev_set = set(dev) if gate.get("development_only", True) else set(dev) | set(hold)
-    rows = [t for t in visible if t["session"] in dev_set and t.get("regime_key") and known_as_of(t, as_of)]
+    # T-2421: the split above is over every trade's session (as the information cells of build); the cells judge the
+    # certified exit (judged_rows)
+    rows = [t for t in judged_rows(visible, validation)
+            if t["session"] in dev_set and t.get("regime_key") and known_as_of(t, as_of)]
     layer_rows: dict[str, list[dict]] = defaultdict(list)
     for t in rows:
         layer_rows[layer_key(t)].append(t)
@@ -402,4 +436,4 @@ def gate_cells(trades: list[dict], config: dict, as_of: date | str | None = None
             "embargo_sessions": split_result["embargo_sessions"],
             "development": {"from": dev[0] if dev else None, "to": dev[-1] if dev else None, "sessions": len(dev)},
             "embargo": {"from": gap[0] if gap else None, "to": gap[-1] if gap else None, "sessions": len(gap)},
-            "holdout_sessions": len(hold), "trades_used": len(rows)}
+            "holdout_sessions": len(hold), "trades_used": len(rows), "certify_exit": certify_exit(validation)}

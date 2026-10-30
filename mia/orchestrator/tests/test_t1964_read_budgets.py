@@ -56,6 +56,11 @@ def live_like(windows_passed, realistic, monkeypatch):
     c, store = realistic
     seed(store, lapsed=HISTORY, pending=PENDING)
     monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)   # the 5 s shared-annotation window passed too
+    # T-2422: these tests measure the card-facts (indicator) layer under list reads; the kept list body (read_flights.
+    # KeptAnswers, its own tests in test_t1963_kept_lists) is aged past its windows on every read so each list read
+    # builds - the indicator layer's rules (fresh 15 s, served-stale 120 s, a failed read never kept) are what is checked
+    ages = iter(range(10**6, 10**12, 10**6))
+    monkeypatch.setattr(ideas_router, "kept_clock", lambda: next(ages))
     clock = {"t": 1000.0}
     monkeypatch.setattr(card_risk, "monotonic", lambda: clock["t"], raising=False)
     monkeypatch.setattr(card_risk, "_REUSED", {}, raising=False)

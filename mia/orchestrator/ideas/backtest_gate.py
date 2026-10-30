@@ -1019,6 +1019,27 @@ def hold_plain_line(hold: dict | None) -> str:
     return f"Backtest: held back by the past-results check ({hold.get('reason') or hold.get('code') or 'no reason recorded'})"
 
 
+EXIT_WORDS = {"managed_exit": "managed exit", "t1_or_stop": "T1 or stop"}   # T-2421: the exit a figure judges
+
+
+def judged_exit_words() -> str:
+    """T-2421 (owner 30 Oct 2026: certify what the card tells the trader to do): the plain name of the exit the backtest
+    figures judge, from the one switch (validation.yaml labelling.certify_exit through replay_lab.backtest.stats
+    certify_exit), read once per change of the file. A figure built under another setting never reaches a card as a
+    figure: the setting is in the backtest version, so such a figure reads "Backtest not available" (T-2121)."""
+    from config_cache import memo_by_stat
+    from replay_lab.backtest.stats import certify_exit
+    from replay_lab.splits import VALIDATION_PATH, load_validation
+
+    def words() -> str:
+        try:
+            exit_name = certify_exit(load_validation())
+        except ValueError as exc:   # a broken setting is named on the card, never hidden
+            return f"exit setting invalid: {exc}"
+        return EXIT_WORDS.get(exit_name, exit_name)
+    return memo_by_stat("backtest_gate.judged_exit_words", [VALIDATION_PATH], words)
+
+
 NO_FIGURE_HOLD = "NO_BACKTEST_FIGURE"   # T-2077 hold code (mode enforce_negative)
 # T-2077: the plain words of the fault that left a held card without a figure; other codes use the reason's detail
 FAULT_TEXT = {
