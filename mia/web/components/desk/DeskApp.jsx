@@ -44,6 +44,7 @@ import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import {readLearn, writeLearn} from '@/components/shell/teaching';
 import DeskPriorAlerts from './DeskPriorAlerts';
 import TodayPlanStrip from './TodayPlanStrip';
+import DeskOutsideWatchlist from './DeskOutsideWatchlist';   // T-2435 your watchlist of outside calls
 
 /** T-1261: how long an Alerts-button focus flashes its card (or shows "No active alerts"): 3 s, under 3 flashes a second. */
 export const FOCUS_FLASH_MS = 3000;
@@ -260,6 +261,7 @@ export default function DeskApp() {
   const top = (
     <>
       <TodayPlanStrip sessionPlan={plan.data?.session_plan || null} error={plan.error} />
+      <DeskOutsideWatchlist />
       <div className={styles.switchbar} data-testid="desk-switch">
         <ReviewButton src={src} now={now} />
         <WatchingButton />

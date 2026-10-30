@@ -40,18 +40,52 @@ const post = (fetcher, path, body) => send(fetcher, path, {method: 'POST', heade
 export const checkCall = (fetcher, form) => post(fetcher, `${PATH}/parse`, callBody(form));
 export const saveCall = (fetcher, form) => post(fetcher, PATH, {...callBody(form), confirm: true});
 
-/** The request body from the form: the pasted text, where it came from, and the call time (blank = now). */
+/** The request body from the form: the pasted text, where it came from, and the call time (blank = now). T-2435: or the
+ * searched contract (instrument_token) with its optional levels, and the state it is added in (WATCHING / BOUGHT). */
 export function callBody(form = {}) {
-  const body = {text: String(form.text || ''), source: String(form.source || '').trim()};
+  const body = form.contract ? {instrument_token: form.contract.instrument_token, levels: levelsBody(form)}
+    : {text: String(form.text || '')};
+  body.source = String(form.source || '').trim();
+  if (form.state) body.state = form.state;
   if (String(form.time || '').trim()) body.called_at = String(form.time).trim();
   return body;
 }
 
+const blank = v => String(v ?? '').trim();
+/** T-2435: the form's optional levels as the server reads them (blank = not given; the server checks the numbers). */
+export function levelsBody(form = {}) {
+  const kind = form.entryKind || 'ABOVE';
+  const out = {entry_kind: kind};
+  if (kind === 'RANGE') {
+    if (blank(form.entryLow)) out.entry_low = blank(form.entryLow);
+    if (blank(form.entryHigh)) out.entry_high = blank(form.entryHigh);
+  } else if (blank(form.entry)) out.entry = blank(form.entry);
+  if (blank(form.stop)) out.stop = blank(form.stop);
+  const targets = blank(form.targets).split(/[\s,/]+/).filter(Boolean);
+  if (targets.length) out.targets = targets;
+  if (blank(form.lot)) out.lot = blank(form.lot);
+  return out;
+}
+
+// T-2435 your watchlist: search the instrument list the server holds (no Kite call per keystroke), the open cards, marks
+export const searchContracts = (fetcher, q) => send(fetcher, `${PATH}/search?q=${encodeURIComponent(String(q || '').slice(0, 80))}`, {method: 'GET'});
+export const fetchWatchlist = (fetcher = fetch) => send(fetcher, `${PATH}/watchlist`, {method: 'GET'});
+export const markCall = (fetcher, callId, mark) => post(fetcher, `${PATH}/${encodeURIComponent(callId)}/mark`, {mark});
+
 /** The check result in plain words: what will be saved, or why it cannot be. */
 export function checkView(result) {
   if (!result) return null;
-  if (result.ok) return {ok: true, lines: [result.summary, `From ${result.source} at ${istStamp(result.called_at) || 'now'}`]};
+  if (result.ok) return {ok: true, lines: [result.summary, `From ${result.source} at ${istStamp(result.called_at) || 'now'}`,
+    ...(result.paper ? [`Note: ${result.paper}`] : [])], ...(result.verdict ? {verdict: verdictView(result.verdict)} : {})};
   return {ok: false, lines: (result.reasons || []).map(r => `Not saved: ${r}`)};
+}
+
+/** T-2435: MarketMind's rule checks in plain words ({label, headline, tone, lines}); null when the server sent none. */
+export function verdictView(verdict) {
+  if (!verdict) return null;
+  const mark = c => (c.ok === true ? 'ok' : c.ok === false ? 'no' : 'fact');
+  return {label: verdict.label, headline: verdict.text, tone: verdict.passes ? 'good' : 'bad',
+    lines: (verdict.checks || []).map(c => ({check: c.check, text: c.text, mark: mark(c)}))};
 }
 
 /** One pasted call as a card: what was called, what happened on paper, and MarketMind's own ideas on that contract. */
