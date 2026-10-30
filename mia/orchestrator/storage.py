@@ -25,6 +25,9 @@ def _json(value: Any) -> str:
 READ_BUSY_MS = 500   # T-374: short busy_timeout for read paths (the 30 s default stays for writers)
 
 
+# T-2438: tables of the NIFTY decision engine retired in T-2144, dropped at schema setup (owner 30 Oct)
+RETIRED_ENGINE_TABLES = ("provider_health", "observations", "technical_snapshots", "breadth_snapshots", "forecasts")
+
 class Repository:
     def __init__(self, database_path: Path) -> None:
         self.database_path = database_path
@@ -84,6 +87,10 @@ class Repository:
                 """
             )
             self._adopt_recorded_contexts(connection)
+            # T-2438 (owner 30 Oct: "drop them"): the retired NIFTY engine's own tables (T-2144) are no longer written
+            # or read; dropped once (their indexes go with them). The decisions table stays: recorded history.
+            for table in RETIRED_ENGINE_TABLES:
+                connection.execute(f"DROP TABLE IF EXISTS {table}")
 
     def decision_evidence(self, decision_id: str) -> dict[str, Any] | None:
         with self.evidence.connect() as connection:
