@@ -90,7 +90,7 @@ def _run_intelligence(
         return _run_text(req, conn, max_attempts=max_attempts, endpoint=endpoint, transport=transport,
                          snap=snap, providers=providers, **run_kw)
     if (req.domain, req.task) == (trade_desk.DOMAIN, trade_desk.TASK_ANSWER):
-        return _run_desk(req, conn, max_attempts=max_attempts, endpoint=endpoint, transport=transport,
+        return _run_desk(req, conn, now=now, max_attempts=max_attempts, endpoint=endpoint, transport=transport,
                          snap=snap, providers=providers, **run_kw)
     try:
         check_context(req.context)
