@@ -1,4 +1,4 @@
-"""T-407: the audited repair of carried legs stored by the old code (scripts/repair_carried_legs.py ->
+"""T-407: the audited repair of carried legs stored by the old code (helpers kept for trade_tracker.holdings_sale_repair;
 trade_tracker.carry_repair). One record per carried leg, figures from the leg's fills across sessions, the duplicate
 kept as SUPERSEDED and never counted; exact plan, one transaction, idempotent."""
 import json
