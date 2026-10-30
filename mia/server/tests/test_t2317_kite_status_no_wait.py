@@ -36,16 +36,17 @@ def test_a_held_valid_token_is_answered_at_once_while_one_background_check_runs(
         release.wait(2)
         return Accepted()
     monkeypatch.setattr(auth.httpx, "get", slow_get)
-    started = time.monotonic()
+    held_at = auth._TOKEN_VALIDITY_CACHE["at"]
     answers = [auth.get_status() for _ in range(3)]
-    assert time.monotonic() - started < 1.0, "a status read waited for the Kite check"
-    assert all(a["connected"] is True and a["tokenExpired"] is False for a in answers)
+    answered_before_the_check = not release.is_set() and auth._TOKEN_VALIDITY_CACHE["at"] == held_at
     release.set()
     for thread in threading.enumerate():
         if thread.name == "kite-token-check":
             thread.join(5)
-    assert calls == ["kite-token-check"]                         # ONE background check, not one per read
-    assert time.time() - auth._TOKEN_VALIDITY_CACHE["at"] < 5     # its verdict replaced the held one
+    assert answered_before_the_check, "a status read waited for the Kite check"
+    assert all(a["connected"] is True and a["tokenExpired"] is False for a in answers)
+    assert calls == ["kite-token-check"]                         # ONE background check, never on the reader's thread
+    assert auth._TOKEN_VALIDITY_CACHE["at"] > held_at             # its verdict replaced the held one
 
 
 def test_a_rejection_found_by_the_background_check_lands_on_the_next_read(monkeypatch, tmp_path):
