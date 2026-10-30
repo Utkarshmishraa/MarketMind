@@ -65,19 +65,10 @@ test('T-1403 System › AI with the AI off: the page works and says so; no numbe
   await expect(page.locator('[data-card="activity"]')).toContainText('Activity figures not available');
 });
 
-test('T-1403 News › Knowledge: what the AI knows, with ages; the drawer explains a KPI', async ({page}) => {
+test('T-2448 System › AI holds the library figures the Knowledge tab had; the old Knowledge link lands there', async ({page}) => {
   await open(page, '/news?tab=knowledge', BOARD_AI_ON);
-  await expect(page.getByTestId('page-tabs').getByRole('link', {name: 'Knowledge'})).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('[data-kpi="docs"]')).toContainText('1,840');
-  await expect(page.locator('[data-kpi="today"]')).toContainText('64');
-  await expect(page.locator('[data-kpi="ratings"]')).toContainText('None');
-  await expect(page.locator('[data-card="read"]')).toContainText('Market events');   // T-1473: the collection name in words (live 23 Oct: AIAD's sourceType named, ai-screens sourceTypeLabel)
-  await expect(page.locator('[data-card="where"]')).toContainText('labelled');
-  await page.locator('[data-kpi="docs"]').click();
-  await expect(page.locator('.ui-drawer')).toHaveAttribute('data-open', 'true');
-  await expect(page.locator('.ui-drawer [data-fact="source"] dd')).toHaveText('ai.knowledge.documents');   // T-1512: a fact row
-  await page.keyboard.press('Escape');
-  await expect(page.locator('.ui-drawer')).toHaveAttribute('data-open', 'false');
+  await expect(page).toHaveURL(/\/system\?tab=ai$/);
+  await expect(page.locator('[data-card="read"]')).toContainText('Market events');   // the collection name in words
 });
 
 test('T-1403 old AI routes land on their new tabs; the stories stay on News', async ({page}) => {
@@ -92,7 +83,7 @@ test('T-1403 old AI routes land on their new tabs; the stories stay on News', as
   await expect(page.getByTestId('shell-header').getByRole('link', {name: 'News'})).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('knowledge-card')).toHaveCount(0);   // knowledge is its own tab now
   await page.goto('/chat');
-  await expect(page).toHaveURL(/\/news\?tab=knowledge$/);
+  await expect(page).toHaveURL(/\/system\?tab=ai$/);   // T-2448: via /news?tab=knowledge
 });
 
 test('T-1403 / T-1329 activity report unreadable but the model answers: AI shows its own state, never "AI is off"', async ({page}) => {

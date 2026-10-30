@@ -34,13 +34,12 @@ export const PAGE_TABS = Object.freeze({
   // T-1402 (spec 6.3 / 6.4): Trades Today · History · Holdings; Options NIFTY · BANKNIFTY (a view of the same route)
   trades: [{href: '/personal-trades', label: 'Today'}, {href: '/personal-trades?tab=history', label: 'History', title: 'Earlier trades, performance, journal and import'}, {href: '/portfolio', label: 'Holdings'}],
   options: [{href: '/market-insight', label: 'NIFTY'}, {href: '/market-insight?index=BANKNIFTY', label: 'BANKNIFTY'}],
-  // T-1403 P6 / P7 (spec 3.1): Backtest Idea families · Paper · Test a day · Run a test; News India · World · Knowledge
+  // T-1403 P6 / P7 (spec 3.1): Backtest Idea families · Paper · Test a day · My strategies; News India · World · Knowledge
   backtest: [{href: '/backtesting', label: 'Idea families'}, {href: '/paper-ledger', label: 'Paper'},
     {href: '/backtesting?tab=alert-review', label: 'Tuning', title: 'Alert review: replay alert flaws and tuning candidates'},
-    {href: '/backtesting?tab=test-day', label: 'Test a day', title: 'One recorded day through the real idea lanes (not wired yet)'},
-    {href: '/backtesting?tab=run', label: 'Run a test', title: 'Daily engine runs, saved runs, Replay a day, My strategies'}],
-  news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'},
-    {href: '/news?tab=knowledge', label: 'Knowledge', title: 'What the local AI knows, when it last learned, how often its answers pass'}],
+    {href: '/backtesting?tab=test-day', label: 'Test a day', title: 'Run one recorded day through the real idea lanes and read the report; the Desk can open the run'},
+    {href: '/backtesting?tab=my-strategies', label: 'My strategies', title: 'Build your own strategies and read their night results (research only)'}],
+  news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'}],
   system: [
     {href: '/system', label: 'Health', title: 'What needs you now, in plain words'},   // T-2445
     {href: '/system?view=services', label: 'Services', title: 'Every service with restart, nightly jobs, data collection and every setting'},

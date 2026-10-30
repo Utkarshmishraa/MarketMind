@@ -18,7 +18,7 @@ const up = v => String(v || '').toUpperCase();
 
 /** The items' reading order inside one urgency level. */
 export const HEALTH_ITEMS = Object.freeze(['kite', 'market', 'services', 'incidents', 'jobs', 'backups', 'ai']);
-/** T-2443 fills this slot with the daily reliability numbers; until then the card says they are not measured yet. */
+/** The card id of the daily reliability numbers (T-2443, components/system/reliability-model.js). */
 export const RELIABILITY_SLOT = 'reliability';
 /** The chip word of each level (the same words on every item). */
 export const LEVEL_WORDS = Object.freeze({act: 'Act now', watch: 'Watch', info: 'Fine', unknown: 'Could not check'});
