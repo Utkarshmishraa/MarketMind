@@ -19,6 +19,7 @@
   rollback, hotfix, and Run-Docker.ps1 run directly): time, sha, services, outcome, smoke folder, lane, evidence.
 #>
 . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')   # G9: Get-ChangeFreezeHold, today's freeze end in a refusal
+. (Join-Path $PSScriptRoot 'Services.ps1')          # T-2208: Get-MmServices -Kind emergency (services.json)
 
 function Resolve-MmFullSha {
     # the full commit id of a ref, or '' when it is not a commit of this repository
@@ -269,12 +270,45 @@ function Invoke-MmDecisionsWatch {
     return $v
 }
 
+function Get-MmEmergencyHotfix {
+    # T-2208 (owner 30 Oct 17:20: "an owner-approved emergency path for a market-data fix in session ... only when trading
+    # data is wrong"): `scripts\mm.ps1 hotfix <sha> <service> -OwnerReason '<why>'`. -Found = the flag was given. Without
+    # it: the normal lane (Lane ''). With it: the reason must be non-empty and the service one of services.json's
+    # emergency_hotfix capture services (market-data; never the collector live-signals, never jobs). Returns
+    # @{ Allowed; Lane ('' or 'emergency'); Reason (one line, safe to pass on); Evidence ('reason: ...; by: ...'); Message }.
+    param([string]$Service = '', [switch]$Found, [string]$Reason = '', [string]$By = $env:USERNAME)
+    if (-not $Found) { return @{ Allowed = $true; Lane = ''; Reason = ''; Evidence = ''; Message = '' } }
+    $why = ("$Reason" -replace '[\t\r\n]+', ' ' -replace '"', "'").Trim()
+    $allowed = @(Get-MmServices -Kind emergency)
+    if (-not $why) { return @{ Allowed = $false; Lane = ''; Reason = ''; Evidence = ''; Message = "refused: -OwnerReason needs the owner's reason, e.g. -OwnerReason 'option chain OI frozen since the open' (T-2208; it goes into deploy-log.tsv)" } }
+    if ($Service -notin $allowed) {
+        return @{ Allowed = $false; Lane = ''; Reason = ''; Evidence = ''; Message = "refused: -OwnerReason is for $($allowed -join ', ') only (T-2208); '$Service' has no owner-approved in-session path (the collector changes only off-market through deploy collector; jobs waits for the change-freeze end; the other services use the normal hotfix lane without it)" }
+    }
+    $who = if ("$By".Trim()) { "$By".Trim() } else { 'unknown' }
+    return @{ Allowed = $true; Lane = 'emergency'; Reason = $why; Evidence = "reason: $why; by: $who"; Message = '' }
+}
+
 function Get-MmInSessionDecision {
     # T-1487: may Run-Docker restart these services inside the change freeze? The capture and full-stack refusals (T-1130)
     # run before this; here one service needs hotfix evidence for this SHA, or a reuse rollback to a good commit, or the
     # owner's override with a reason. Returns @{ Allowed; Lane; Evidence; Message }.
+    # T-2208: -EmergencyReason (scripts\mm.ps1 hotfix ... -OwnerReason) = market-data only: its passed hotfix evidence
+    # (lane 'emergency') or, for the automatic rollback, a reuse rollback to a good commit (lane 'emergency-rollback').
     param([string[]]$Service = @(), [string]$FullSha = '', [string]$HotfixEvidence = '', [switch]$ReuseImages,
-        [switch]$AllowInSession, [string]$Reason = '', [Parameter(Mandatory)] [string]$LocalData, [string]$When = 'in market hours')
+        [switch]$AllowInSession, [string]$Reason = '', [Parameter(Mandatory)] [string]$LocalData, [string]$When = 'in market hours',
+        [string]$EmergencyReason = '', [string]$By = $env:USERNAME)
+    if ("$EmergencyReason".Trim()) {
+        $em = Get-MmEmergencyHotfix -Service $(if (@($Service).Count -eq 1) { $Service[0] } else { "$($Service -join ',')" }) -Found -Reason $EmergencyReason -By $By
+        if (-not $em.Allowed) { return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "T-2208: $($em.Message)" } }
+        if (-not $FullSha) { return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "T-2208: -Service $($Service[0]) refused ${When}: the commit is not known, so no hotfix evidence can match it" } }
+        if ($HotfixEvidence -and (Test-MmHotfixFolder -Folder $HotfixEvidence -FullSha $FullSha -Service $Service[0])) {
+            return @{ Allowed = $true; Lane = 'emergency'; Evidence = "$(ConvertTo-MmWindowsPath $HotfixEvidence); $($em.Evidence)"; Message = '' }
+        }
+        if ($ReuseImages -and (Test-MmGoodSha -LocalData $LocalData -FullSha $FullSha)) {
+            return @{ Allowed = $true; Lane = 'emergency-rollback'; Evidence = "good-history; $($em.Evidence)"; Message = '' }
+        }
+        return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "T-2208: -Service $($Service[0]) refused ${When}: the owner's reason needs a passed hotfix check of $($FullSha.Substring(0, 8)) ($($Service[0])) (scripts\mm.ps1 hotfix <sha> $($Service[0]) -OwnerReason '<why>')" }
+    }
     if ($AllowInSession) {
         if (-not "$Reason".Trim()) { return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "T-1487: -AllowInSession $When needs -Reason '<why the owner asked for it>' (it goes into local-data\deploy-smoke\deploy-log.tsv)" } }
         return @{ Allowed = $true; Lane = 'allow-in-session'; Evidence = "reason: $("$Reason".Trim() -replace '[\t\r\n]+', ' ')"; Message = '' }

@@ -34,7 +34,15 @@ $cases = @(
     # T-2344: the collector's own rest (feed-down) is never inside the freeze, with no override
     @{n = 'collector rest (feed-down) in session'; p = @{Action = 'feed-down'; Now = $session}; refused = $true},
     @{n = 'collector rest (feed-down) in session with the owner override'; p = @{Action = 'feed-down'; Now = $session; AllowInSession = $true; Reason = 'owner: test'}; refused = $true},
-    @{n = 'collector rest (feed-down) at 16:30'; p = @{Action = 'feed-down'; Now = '2026-10-21T16:30:00+05:30'}; refused = $false}
+    @{n = 'collector rest (feed-down) at 16:30'; p = @{Action = 'feed-down'; Now = '2026-10-21T16:30:00+05:30'}; refused = $false},
+    # T-2208: the owner's reason lifts market-data's capture refusal only, and only with its passed hotfix check (the fake
+    # -Ref has none, so these are refused by the evidence rule, not the capture rule); never jobs, never the collector
+    @{n = 'market-data in session'; p = @{Action = 'up'; Service = @('market-data'); Now = $session}; refused = $true; rule = 'T-1130'},
+    @{n = 'market-data in session with the owner reason, no hotfix evidence'; p = @{Action = 'up'; Service = @('market-data'); Now = $session; EmergencyReason = 'owner: OI frozen'}; refused = $true; rule = 'T-2208'},
+    @{n = 'jobs in session with the owner reason'; p = @{Action = 'up'; Service = @('jobs'); Now = $session; EmergencyReason = 'owner: OI frozen'}; refused = $true; rule = 'T-1130'},
+    @{n = 'market-data + web in session with the owner reason'; p = @{Action = 'up'; Service = @('market-data', 'web'); Now = $session; EmergencyReason = 'owner: OI frozen'}; refused = $true; rule = 'T-1130'},
+    @{n = 'live-signals in session with the owner reason'; p = @{Action = 'up'; Service = @('live-signals'); Now = $session; EmergencyReason = 'owner: OI frozen'}; refused = $true; rule = 'T-2123'},
+    @{n = 'collector (feed-up) in session with the owner reason'; p = @{Action = 'feed-up'; Now = $session; EmergencyReason = 'owner: OI frozen'}; refused = $true; rule = 'T-2123'}
 )
 # 24 Oct: an allowed case reaches the T-897 lock before the fake -Ref stops it. Without its own lock name it took the
 # machine-wide one and, while the 04:30 nightly snapshot held it, waited 30 min per case (the gate's 300 s timeout cut
@@ -47,11 +55,17 @@ foreach ($c in $cases) {
     $p = $c.p
     $refused = $false
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    try { & $rd @p @lockArgs -Ref 'not-a-commit-t1130' *> $null } catch { $refused = ($_.Exception.Message -like 'T-1130*') -or ($_.Exception.Message -like 'T-1487*') -or ($_.Exception.Message -like 'T-2123*') -or ($_.Exception.Message -like 'T-2344*') }
-    $ok = ($refused -eq $c.refused) -and ($sw.Elapsed.TotalSeconds -lt 20)
+    $msg = ''
+    try { & $rd @p @lockArgs -Ref 'not-a-commit-t1130' *> $null } catch { $msg = $_.Exception.Message; $refused = ($msg -like 'T-1130*') -or ($msg -like 'T-1487*') -or ($msg -like 'T-2123*') -or ($msg -like 'T-2344*') -or ($msg -like 'T-2208*') }
+    $ok = ($refused -eq $c.refused) -and ($sw.Elapsed.TotalSeconds -lt 20) -and (-not $c.rule -or $msg -like "$($c.rule)*")
     if (-not $ok) { $bad++ }
     Write-Output ("{0} {1}: {2} ({3:N1} s)" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $c.n, $(if ($refused) { 'refused' } else { 'allowed' }), $sw.Elapsed.TotalSeconds)
 }
+# T-2208: the emergency market-data up names only market-data and leaves the collector's own project untouched
+$dry = "$(& $rd -Action up -Service @('market-data') -EmergencyReason 'owner: OI frozen' -Ref HEAD -DryRun 6>&1 *>&1)"
+$ok = $dry -match 'DRY RUN up [0-9a-f]{8} \(market-data\):' -and $dry -match 'untouched: live-signals \(project [a-z-]+-feed\)'
+if (-not $ok) { $bad++ }
+Write-Output ("{0} emergency market-data up: the collector project untouched ({1})" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $dry.Trim())
 # the allowed cases really go through the given lock: while another process holds it, an allowed up is refused by T-897
 # within the short wait (so no case can fall back to, or wait on, the machine-wide lock)
 # (a second test-only name: this process already owns the first one, a mutex is re-entrant for its owner thread)
