@@ -22,7 +22,7 @@ const secs = (v: unknown): string | null => {
 
 /** The AI slice's age stamp and the stale limit for AI figures (the activity report is cached for minutes, not seconds). */
 export const AI_STALE_AFTER_S = 600;
-const RUNTIME_WORD: Record<string, string> = {READY: 'Ready', NO_MODEL: 'No model', BLOCKED: 'Blocked'};
+const RUNTIME_WORD: Record<string, string> = {READY: 'Ready', NO_MODEL: 'No model', BLOCKED: 'Blocked', NO_RUNTIME: 'Model runtime off'};   // T-2474
 
 export interface AiKpi {
   id: string; label: string; value: string | null; unit?: string; change?: string; reason?: string; asOf?: string | null; staleAfterS?: number; loading?: boolean;

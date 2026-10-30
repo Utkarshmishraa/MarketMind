@@ -278,14 +278,15 @@ export function boardView(items, now, counts = null) {
   const waitingCheck = tasks.filter(r => r.stage === 'built').length;
   const finished = tasks.filter(r => r.stage === 'live' && r.days !== null && r.days <= VIEW.recentDays).sort(byNewest);
 
-  const n = {needs_you: waiting.length, in_progress: building.length, todo: todo.length, built: waitingCheck};
-  if (counts) Object.assign(n, {needs_you: counts.needs_you, in_progress: counts.in_progress, todo: counts.todo, built: counts.built});
+  const n = {needs_you: waiting.length, in_progress: building.length, todo: todo.length, built: waitingCheck, finished: finished.length};
+  if (counts) Object.assign(n, {needs_you: counts.needs_you, in_progress: counts.in_progress, todo: counts.todo, built: counts.built,
+    finished: counts.finished_week ?? finished.length});
   const summary = [
     plural(n.needs_you, 'needs you', 'need you'),
     `${n.in_progress} being built`,
     `${n.todo} still to do`,
     `${n.built} waiting for a live check`,
-    `${finished.length} finished this week`,
+    `${n.finished} finished this week`,
   ].join(' · ');
 
   return {rows, tasks, waiting, building, todo, finished, waitingCheck, summary, counts: n};
@@ -301,4 +302,10 @@ export function historyRows(perDay, limit = 7) {
     const weekday = ms === null ? '' : new Date(ms).toLocaleDateString('en-GB', {weekday: 'short', timeZone: 'UTC'});
     return {day: d.day, closed: d.closed, text: `${weekday} ${dayText(ms)}`.trim(), words: plural(d.closed, 'ticket closed', 'tickets closed')};
   });
+}
+
+/** T-2476: "showing the newest N of M" when a section holds fewer rows than its true count (the summary read caps each
+ * section); empty when every row is here. */
+export function truncationNote(shown, total) {
+  return Number.isFinite(total) && total > shown ? `Showing the newest ${shown} of ${total}. The rest is under All tickets.` : '';
 }

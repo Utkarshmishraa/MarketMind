@@ -71,8 +71,9 @@ describe('T-2449 research page model: an index', () => {
     expect(section(model, 'news').rows.map(r => r.id)).toEqual(['s2']);
   });
 
-  it('the Ask about this slot names the symbol (T-2450 fills it)', () => {
+  it('the Ask about this slot names the symbol and no longer says "Coming next" (T-2475: its button sends mm:ask)', () => {
     expect(section(model, 'ask')).toMatchObject({state: 'slot', subject: 'NIFTY', reason: ASK_SLOT_TEXT});
+    expect(ASK_SLOT_TEXT).not.toMatch(/Coming next/);
   });
 
   it('no gap: the options section stays info and the phase order holds; off-market our ideas come second', () => {
