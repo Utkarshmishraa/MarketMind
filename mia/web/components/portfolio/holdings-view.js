@@ -7,6 +7,7 @@ import {mapKiteHoldings} from './model.js';
 
 export const SECTOR_UNAVAILABLE = 'sector not available';
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({1: 'st', 2: 'nd', 3: 'rd'})[n % 10] || 'th'}`;
 
 /** The sector Kite or the server sent, or null: the server fills "Unknown" when it has none, which is not a sector. */
 export function knownSector(row) {
@@ -47,18 +48,26 @@ export function buildHoldingsView({rows = [], stories = [], closed = false} = {}
     const fellToday = isNum(r.dayChange) && r.dayChange < 0;
     const underwater = isNum(r.pnl) && r.pnl < 0;
     const tier = fellToday && underwater ? (closed ? 'watch' : 'act') : fellToday || items.length ? 'watch' : 'info';
-    const why = fellToday && underwater ? 'Down today and below what you paid'
-      : fellToday ? 'Down today' : items.length ? `${items.length} news ${items.length === 1 ? 'story' : 'stories'}` : '';
     return {symbol, sharesText: r.sharesText, soldText: r.soldText, marketValue: r.marketValue, dayChange: r.dayChange, dayChangeText: r.dayChangeText,
       pnl: r.pnl, pnlPct: cost > 0 ? (100 * r.pnl) / cost : null, pnlDirection: r.pnlDirection,
       weightPct: base > 0 && r.marketValue !== null ? (100 * r.marketValue) / base : null,
-      sector, sectorText: sector || SECTOR_UNAVAILABLE, news: items, tier, why};
+      sector, sectorText: sector || SECTOR_UNAVAILABLE, news: items, tier, why: ''};
   });
   const rank = {act: 0, watch: 1, info: 2};
   // order: act now, watch, info; inside a tier the biggest holding first, so the largest worry reads first
   holdings.sort((a, b) => rank[a.tier] - rank[b.tier] || (b.marketValue ?? -1) - (a.marketValue ?? -1));
 
   const byValue = holdings.filter((h) => h.weightPct !== null).sort((a, b) => b.weightPct - a.weightPct);
+  // facts only, never advice: "down 12.0% from cost, down 2.5% today, 3rd largest holding" (T-2446, owner 30 Oct)
+  for (const h of holdings) {
+    const rank = byValue.indexOf(h) + 1;
+    const parts = [];
+    if (isNum(h.pnlPct) && h.pnlPct < 0) parts.push(`down ${Math.abs(h.pnlPct).toFixed(1)}% from cost`);
+    if (isNum(h.dayChange) && h.dayChange < 0) parts.push(`down ${Math.abs(h.dayChange).toFixed(1)}% today`);
+    if (h.news.length) parts.push(`${h.news.length} news ${h.news.length === 1 ? 'story' : 'stories'}`);
+    if (rank) parts.push(`${ordinal(rank)} largest holding`);
+    h.why = parts.join(', ');
+  }
   const topThreePct = byValue.slice(0, 3).reduce((s, h) => s + h.weightPct, 0);
   const sectorTotals = new Map();
   let unknownPct = 0;
@@ -68,7 +77,7 @@ export function buildHoldingsView({rows = [], stories = [], closed = false} = {}
   }
   const sectors = [...sectorTotals].map(([sector, pct]) => ({sector, pct})).sort((a, b) => b.pct - a.pct);
   return {
-    holdings,
+    holdings, excluded: valued.length - held.filter((h) => h.marketValue !== null).length,
     actNow: holdings.filter((h) => h.tier === 'act'),
     watch: holdings.filter((h) => h.tier === 'watch'),
     info: holdings.filter((h) => h.tier === 'info'),

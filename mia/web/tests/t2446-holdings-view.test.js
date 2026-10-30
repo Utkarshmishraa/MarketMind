@@ -42,6 +42,19 @@ describe('T-2446 holdings view', () => {
     expect(knownSector({sector: 'Unknown'})).toBeNull();
   });
 
+  it('says facts, never advice: down from cost, down today, news, rank', () => {
+    const v = buildHoldingsView({rows: ROWS, stories: STORIES});
+    expect(v.holdings.find((h) => h.symbol === 'AAA').why).toBe('down 16.7% from cost, down 2.5% today, 3rd largest holding');
+    expect(v.holdings.find((h) => h.symbol === 'DDD').why).toBe('1 news story, 4th largest holding');
+    const all = v.holdings.map((h) => h.why).join(' ');
+    expect(all).not.toMatch(/exit|redeploy|rotate|buy|sell|add more|trim/i);
+  });
+
+  it('counts holdings left out for a missing price', () => {
+    const v = buildHoldingsView({rows: [...ROWS, {symbol: 'NOPRICE', quantity: 3, ltp: null, avgPrice: null, pnl: null, dayChangePct: null}]});
+    expect(v.excluded).toBe(1);
+  });
+
   it('matches news to the symbols you hold only', () => {
     const v = buildHoldingsView({rows: ROWS, stories: STORIES});
     expect(v.withNews.map((h) => h.symbol)).toEqual(['DDD']);

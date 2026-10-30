@@ -6,8 +6,7 @@ const pct = (v) => (typeof v === 'number' ? `${v.toFixed(1)}%` : '—');
 function HoldingLine({h, showRupees}) {
   return <li data-testid="holding-line" data-symbol={h.symbol}>
     <b>{h.symbol}</b> · {h.dayChangeText} today
-    {showRupees && h.pnl != null ? ` · total ${fmtRupees(h.pnl)}${h.pnlPct != null ? ` (${h.pnlPct >= 0 ? '+' : '−'}${Math.abs(h.pnlPct).toFixed(1)}%)` : ''}` : ''}
-    {h.weightPct != null ? ` · ${pct(h.weightPct)} of portfolio` : ''}{h.why ? ` · ${h.why}` : ''}
+    {showRupees && h.pnl != null ? ` · total ${fmtRupees(h.pnl)}` : ''}{h.why ? ` · ${h.why}` : ''}
   </li>;
 }
 
@@ -32,6 +31,7 @@ export function holdingsViewCards(view, {showRupees, kiteAt}) {
       <ul className="ui-state">{perStock.slice(0, 8).map((s) => <li key={s.symbol}>{s.symbol} {pct(s.pct)}</li>)}</ul>
       {view.sectorsKnown ? <ul className="ui-state" data-testid="holdings-sectors">{view.sectors.map((s) => <li key={s.sector}>{s.sector} {pct(s.pct)}</li>)}</ul> : null}
       {view.sectorNote ? <p className="ui-state" data-testid="holdings-sector-note">{view.sectorNote}</p> : null}
+      {view.excluded > 0 ? <p className="ui-state" data-testid="holdings-excluded">{view.excluded} holding(s) left out: value unavailable</p> : null}
       <p className="ui-state">Shares only: you set your own limits (advisory).</p>
     </div>});
   cards.push({id: 'apart', title: 'Long-term holdings only',
