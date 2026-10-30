@@ -3,8 +3,7 @@
 import {describe, expect, it} from 'vitest';
 import {accountsView, cashLine, freshness, jobRow, overviewView, readStamp, settingsGroups} from '../components/system/model.js';
 import {
-  activeLimitReached, chartLink, exampleRows, familiesView, publishLine, resultView, testDayCardView, runList, runMetrics, runRequest,
-  savedRun, strategyRuns,
+  activeLimitReached, chartLink, exampleRows, familiesView, strategyRuns,
 } from '../components/backtesting/model.js';
 
 const stamp = iso => `IST(${iso})`;
@@ -100,38 +99,7 @@ describe('Backtest mapper', () => {
     expect(chartLink({symbol: 'TCS', entry: 1}, '2026-10-16T11:40:00+05:30', 'STOP_HIT')).toMatch(/^\/chart\?symbol=TCS&kind=stock/);
   });
 
-  it('T-1392 the Test-a-day card: the newest run in one line, the read error in words, a link to Backtest runs', () => {
-    const done = testDayCardView({runs: [{run_id: '2026-10-22_x', session: '2026-10-22', state: 'DONE', summary: {alerts: 3, watch_only: 1}}, {session: '2026-10-21', state: 'DONE'}]});
-    expect(done.line).toBe('2026-10-22 · finished · 3 alerts · 1 watch only');
-    expect(done.link).toBe('/backtesting?tab=test-day');
-    expect(testDayCardView({runs: [{session: '2026-10-22', state: 'FAILED', error: 'no recorded market data'}]}).line).toBe('2026-10-22 · failed · no recorded market data');
-    expect(testDayCardView({runs: []}).line).toBe('No day tested yet.');
-    expect(testDayCardView(null, 'Test a day unavailable: MARKET_SESSION_LIVE').line).toBe('Test a day is unavailable now: Test a day unavailable: MARKET_SESSION_LIVE');
-  });
-
-  it('daily-engine runs: fraction or legacy percent win rate, unknowns say Unavailable', () => {
-    expect(runMetrics({metrics: {win_rate: 0.5, total_trades: 12, profit_factor: 1.234}}).map(m => m.value)).toEqual(['50.0%', '12', '1.23']);
-    expect(runMetrics({winRate: 40, trades: [1, 2]}).map(m => m.value)).toEqual(['40%', '2', 'Unavailable']);
-    expect(runMetrics({}).map(m => m.value)).toEqual(['Unavailable', 'Unavailable', 'Unavailable']);
-    expect(runList({items: [1]})).toEqual([1]);
-    expect(runList(null)).toEqual([]);
-    expect(savedRun({id: 7, symbol: 'TCS', runTime: 't'}, 0, stamp)).toMatchObject({key: 7, strategy: 'Strategy unavailable', span: 'Start unavailable → End unavailable · Saved IST(t)', metrics: null});
-    expect(resultView({title: 'Latest run', data: {}, request: {symbol: 'TCS', start_date: 'a', end_date: 'b', config: {strategy_name: 's'}}})).toMatchObject({symbol: 'TCS', span: 'a → b · s'});
-  });
-
-  it('the run form is checked before anything is sent', () => {
-    const ok = {symbol: ' tcs ', strategy: '', startDate: '2026-01-01', endDate: '2026-02-01', configText: '{"horizon_days": 5}'};
-    expect(runRequest(ok).request).toEqual({symbol: 'TCS', start_date: '2026-01-01', end_date: '2026-02-01', config: {horizon_days: 5, strategy_name: 'default'}});
-    expect(runRequest({...ok, configText: '[]'}).error).toBe('Configuration must be a JSON object.');
-    expect(runRequest({...ok, endDate: '2025-01-01'}).error).toBe('Choose a symbol and a valid start/end date range.');
-    expect(runRequest({...ok, configText: '{'}).error).toBeTruthy();
-  });
-
-  it('the publish line and the user strategies', () => {
-    expect(publishLine(null)).toBeNull();
-    expect(publishLine({status: 'publishing'})).toBe('Publishing to AIAD…');
-    expect(publishLine({status: 'ok', published: 3, rejected: 0})).toBe('Publish: ok · accepted 3 · rejected 0. AIAD indexes them for search.');
-    expect(publishLine({})).toBe('Publish: unknown · accepted Unavailable · rejected Unavailable. AIAD indexes them for search.');
+  it('the user strategies', () => {
     const runs = [{strategy_id: 'a', night: '2'}, {strategy_id: 'a', night: '1'}, {strategy_id: 'b', night: '2'}];
     expect(strategyRuns(runs)).toEqual({a: runs[0], b: runs[2]});
     expect(activeLimitReached({active: 5, max_active: 5})).toBe(true);

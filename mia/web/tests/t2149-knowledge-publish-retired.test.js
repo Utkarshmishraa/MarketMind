@@ -14,8 +14,10 @@ describe('Research lab knowledge publish (retired)', () => {
     expect(backtest).not.toHaveProperty('PUBLISH_POLL_MS');
     expect(Object.values(backtest.BACKTEST_KEYS).flat()).not.toContain('/api/knowledge/sync/status');
   });
-  it('keeps the Research lab reads (mocked symbol, no request made)', () => {
-    expect(backtest.backtestRunsQuery('', 10).enabled).toBe(false);
-    expect(backtest.backtestRunsQuery('INFY', 10).queryKey).toEqual(['next', '/api/backtest/runs', 'INFY', 10]);
+  it('keeps no saved-run reads of the deleted daily engine (T-2452)', () => {
+    expect(backtest).not.toHaveProperty('backtestRunsQuery');
+    expect(backtest).not.toHaveProperty('useRunBacktest');
+    expect(apiClient).not.toHaveProperty('runBacktest');
+    expect(apiClient).not.toHaveProperty('getBacktestRuns');
   });
 });

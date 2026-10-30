@@ -6,13 +6,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { isTrustedAppLocation, onThisPc } from '../lib/app-access';
 import {withSearchParams} from '../lib/page-routing';
-import ResearchWorkspace from '../components/ResearchWorkspace.jsx';
 import {DrawerBody} from '../components/dashboard/ResearchDrawer.jsx';
-// T-1227: the containers read through React Query hooks, so a render needs a client (no request leaves a server render).
-const withQuery = el => <QueryClientProvider client={new QueryClient()}>{el}</QueryClientProvider>;
 
 const CLIENT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const loc = (href) => new URL(href);
@@ -46,17 +42,12 @@ describe('canonical local page routes', () => {
 });
 
 describe('knowledge links in browser components (T-1225)', () => {
-  it('Backtest page and research drawer link the in-app News & knowledge page, never a loopback or :3100 AIAD page', () => {
-    // T-1403: Backtest › Run a test draws its cards after mount (the grid needs the screen width), so its links are read
-    // from the component source; the rendered shell of the page must still carry no loopback link
-    const shell = renderToStaticMarkup(withQuery(<ResearchWorkspace />));
-    expect(shell).not.toMatch(LOOPBACK_URL);
-    const page = readFileSync(new URL('../components/ResearchWorkspace.jsx', import.meta.url), 'utf8');
+  it('research drawer links the in-app News & knowledge page, never a loopback or :3100 AIAD page', () => {
     const panel = renderToStaticMarkup(<DrawerBody symbol="NIFTY" item={null} indexName="NIFTY 50" now={Date.parse('2026-10-08T11:41:58+05:30')} research={null} error="" />);
-    for (const html of [page, panel]) {
+    for (const html of [panel]) {
       expect(html).not.toMatch(LOOPBACK_URL);
       expect(html).not.toContain(':3100');
-      expect(html).toContain('href="/news?tab=knowledge"');   // T-1403: News › Knowledge
+      expect(html).toContain('href="/system?tab=ai"');   // T-2448: AI library figures are on System › AI
     }
   });
 });

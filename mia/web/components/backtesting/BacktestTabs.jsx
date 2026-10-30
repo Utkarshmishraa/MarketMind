@@ -9,4 +9,4 @@ const loading = what => function TabLoading() { return <p role="status">Loading 
 
 export const BacktestAlertReview = dynamic(() => import('./BacktestAlertReview'), {loading: loading('alert review')});
 export const BacktestTestDayRuns = dynamic(() => import('./BacktestTestDayRuns'), {loading: loading('test runs')});
-export const ResearchWorkspace = dynamic(() => import('../ResearchWorkspace'), {loading: loading('the test runner')});
+export const MyStrategiesTab = dynamic(() => import('./MyStrategiesTab'), {loading: loading('my strategies')});

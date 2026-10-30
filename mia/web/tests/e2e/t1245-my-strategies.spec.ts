@@ -75,15 +75,14 @@ async function mockBackend(page: import('@playwright/test').Page, {refuse = fals
       return route.fulfill({json: s});
     }
     if (p.endsWith('/api/orchestrator/backtest/families')) return route.fulfill({json: {state: 'EMPTY', families: [], freshness: {stale: false}}});
-    if (p.includes('/api/backtest/runs')) return route.fulfill({json: {runs: []}});
     return route.fulfill({status: 503, json: {detail: 'not mocked'}});
   });
   return posts;
 }
 
 async function openTab(page: import('@playwright/test').Page) {
-  // T-1403 P6: My strategies is a card of Backtest › Run a test (the results tabs became header tabs)
-  await page.goto('/backtesting?tab=run');
+  // T-1403 P6: My strategies is the Backtest › My strategies tab (T-2452: it left the deleted Run a test tab)
+  await page.goto('/backtesting?tab=my-strategies');
   // T-2115: every card is drawn (the phone stacks them all)
   await expect(page.locator('[data-card="mine"]')).toBeVisible({timeout: 30_000});
   return page.getByTestId('my-strategies');
