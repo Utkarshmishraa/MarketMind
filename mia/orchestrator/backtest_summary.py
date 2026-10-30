@@ -422,6 +422,10 @@ def _page_build() -> dict:
     built = attach_recent(summary, opened[0] if opened else None)
     # T-2432: what each idea still misses for certification, from the certification run's own report (one read)
     built["closest_to_certified"] = _closest(summary.get("config_version"))
+    # T-2447: the exit these figures judge (T-2421), in words from the one switch (backtest_gate.judged_exit_words), so
+    # the page names it next to every figure; the setting is part of the rule version, so it is kept with the answer
+    from orchestrator.ideas.backtest_gate import judged_exit_words
+    built["judged_exit"] = judged_exit_words()
     return built
 
 

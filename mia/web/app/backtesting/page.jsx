@@ -9,5 +9,5 @@ export default async function BacktestingPage({searchParams}) {
   if (params.tab === 'alert-review') return <BacktestAlertReview />;
   if (params.tab === 'run') return <ResearchWorkspace />;
   if (params.tab === 'test-day') return <BacktestTestDayRuns />;
-  return <BacktestFamilies />;
+  return <BacktestFamilies details={params.details === '1'} />;   // T-2447: ?details=1 opens every family's card
 }
