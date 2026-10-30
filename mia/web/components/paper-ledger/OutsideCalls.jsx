@@ -9,11 +9,12 @@ import s from './PaperLedger.module.css';
 
 export default function OutsideCalls() {
   const [weeks, setWeeks] = useState(4);
+  const [months, setMonths] = useState(0);        // T-2433: 0 = the weeks view, else calendar months compared per month
   const [form, setForm] = useState({text: '', source: '', time: ''});
   const [checked, setChecked] = useState(null);     // {key, view} of the last check
   const [said, setSaid] = useState('');
   const [busy, setBusy] = useState(false);
-  const q = useQuery({queryKey: QUERY_KEYS.outsideCalls(weeks), queryFn: () => fetchOutsideCalls(fetch, weeks),
+  const q = useQuery({queryKey: QUERY_KEYS.outsideCalls(weeks, months), queryFn: () => fetchOutsideCalls(fetch, weeks, months),
     staleTime: 60_000, retry: false, refetchOnWindowFocus: false});
   const view = compareView(q.data);
   const key = JSON.stringify(form);
@@ -48,7 +49,7 @@ export default function OutsideCalls() {
           placeholder="NIFTY 3 NOV 22750 CE above 219, target 250/270/300, SL 180, lot 65" />
       </label>
       <label className={s.sessionPicker}>From
-        <input className={s.select} type="text" value={form.source} onChange={edit('source')} placeholder="Channel name" maxLength={80} />
+        <input className={s.select} type="text" value={form.source} onChange={edit('source')} placeholder="Liquide (default), Telegram…" maxLength={80} />
       </label>
       <label className={s.sessionPicker}>Called at (IST)
         <input className={s.select} type="text" inputMode="numeric" value={form.time} onChange={edit('time')} placeholder="now, or 10:40" maxLength={5} />
@@ -63,7 +64,8 @@ export default function OutsideCalls() {
     {said ? <p className={s.state} role="status">{said}</p> : null}
 
     <div className={s.mode} role="group" aria-label="Comparison span">
-      {[1, 4, 12].map(w => <button key={w} className={s.button} type="button" aria-pressed={weeks === w} onClick={() => setWeeks(w)}>{w === 1 ? '1 week' : `${w} weeks`}</button>)}
+      {[1, 4, 12].map(w => <button key={w} className={s.button} type="button" aria-pressed={!months && weeks === w} onClick={() => { setMonths(0); setWeeks(w); }}>{w === 1 ? '1 week' : `${w} weeks`}</button>)}
+      {[1, 3].map(m => <button key={`m${m}`} className={s.button} type="button" aria-pressed={months === m} onClick={() => setMonths(m)}>{m === 1 ? 'This month' : `Last ${m} months`}</button>)}
     </div>
     {q.error ? <p className={`${s.state} ${s.error}`} role="alert">Outside calls unavailable: {q.error.message}</p> : null}
     {q.isPending ? <p className={s.state} role="status">Loading outside calls…</p> : null}
@@ -74,6 +76,16 @@ export default function OutsideCalls() {
           {side.lines.map(line => <p className={s.sample} key={line}>{line}</p>)}
         </article>)}
       </div>
+      {view.months ? <div data-testid="outside-monthly">
+        {view.monthNote ? <p className={s.state}>{view.monthNote}</p> : null}
+        {view.months.length ? view.months.map(month => <section key={month.key} aria-label={month.title} data-testid="outside-month">
+          <h3>{month.title}</h3>
+          <div className={s.grid}>{month.sides.map(side => <article className={s.card} key={side.name}>
+            <header className={s.cardHeader}><h3>{side.name}</h3></header>
+            {side.lines.map(line => <p className={s.sample} key={line}>{line}</p>)}
+          </article>)}</div>
+        </section>) : <p className={s.state}>No outside call in these months.</p>}
+      </div> : null}
       {view.cards.length ? <div className={s.sessionGrid} data-testid="outside-call-list">
         {view.cards.map(card => <article className={s.sessionCard} key={card.id} data-result={card.tone} data-testid="outside-call">
           <strong>{card.title}</strong>
