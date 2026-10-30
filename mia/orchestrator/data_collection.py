@@ -308,23 +308,24 @@ def collect(now: datetime) -> dict:
 
 
 class DataCollectionView:
-    """Cached, single-flight, off-loop build (as orchestrator.storage_view.StorageView)."""
+    """Off-loop build, single flight, served stale-while-revalidate through the operations board's one cached read
+    (``ops_board._Timed``). T-2254 (live 29-30 Oct: 0.5-0.85 s on every probe): the view was rebuilt inside the read
+    once a minute (engine /health over HTTP plus the coverage files), so a System > Health open after the minute waited
+    for it. Now only the very first read waits; later an expired view is served at once, its ``cache_age_seconds`` and
+    ``refreshing`` saying how old it is, while ONE background build replaces it."""
 
     def __init__(self, build: Callable[[datetime], dict] = collect, *, ttl: float = _TTL_SECONDS,
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
                  monotonic: Callable[[], float] = time.monotonic):
+        from orchestrator.ops_board import _Timed
         self._build, self.ttl, self._now, self._monotonic = build, ttl, now, monotonic
-        self._lock = asyncio.Lock()
-        self._cached: tuple[float, dict] | None = None
+        self._timed = _Timed(lambda: asyncio.to_thread(self._build, self._now()), ttl, monotonic)
 
     async def get(self) -> dict:
-        async with self._lock:
-            cached = self._cached
-            if cached and self._monotonic() - cached[0] < self.ttl:
-                return {**cached[1], "cache_age_seconds": round(self._monotonic() - cached[0], 1)}
-            view = await asyncio.to_thread(self._build, self._now())
-            self._cached = (self._monotonic(), view)
-            return {**view, "cache_age_seconds": 0.0}
+        view = await self._timed.get()
+        held = self._timed._cached
+        age = round(self._monotonic() - held[0], 1) if held and held[1] is view else 0.0
+        return {**view, "cache_age_seconds": age, "refreshing": self._timed.refreshing}
 
 
 def build_router(view: DataCollectionView | None = None) -> APIRouter:
