@@ -208,3 +208,14 @@ before the switch keep their stored HELD_BACKTEST status (history, never rewritt
 extensions (T-1358, T-2077) above; rule A1 "backtest not negative" for the Ready lane in
 `docs/reviews/2026-10-28-ui-rethink.md` (28 Oct); and the 25 Oct owner decision that the gate leaves shadow only after a
 certified family. The holding modes stay in the code for a future owner decision.
+
+## 30 Oct 2026: the live regime LOW_VOLATILITY is a RANGE day (owner)
+Owner, 30 Oct 11:00 IST (multiple choice, T-2282 with T-2272): LOW_VOLATILITY counts as RANGE (sideways: both sides
+allowed, range-day handling), not UNKNOWN. `regime.classify_regime` gives LOW_VOLATILITY only for a NIFTY trend score of
+-1..1 with low ATR %, the same scores as RANGE_BOUND. Built in the one mapping, `orchestrator/regime_vocab.py`
+(`_ORCHESTRATOR_LIVE`): idea evidence, the AGAINST / WITH / NEUTRAL alignment (`ideas/intraday_regime.py`), the plan
+bias, session outcomes, the replay studies and the backtest regime report all read it from there. Effect: in such a
+session the current regime is RANGE, so the alignment is NEUTRAL and the AGAINST-trend hold does not apply to either
+side; before, the label was UNMAPPED and the idea's regime had no current basis. HIGH_VOLATILITY, UNCERTAIN, EVENT_RISK
+and the bare BREAKOUT / BREAKDOWN labels stay UNMAPPED. Not a backtest input (the backtest cells are keyed on the
+previous close's daily regime), so the backtest fingerprint is unchanged.
