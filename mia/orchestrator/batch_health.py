@@ -236,6 +236,21 @@ def worker_alerts(events: list[dict] | None) -> list[dict]:
     return alerts
 
 
+RESULT_JOBS = frozenset({"backtest_run", "backtest_stale_rebuild"})
+
+
+def done_anyway(row: dict, backtest_results: dict | None) -> bool:
+    """T-2390 (owner 30 Oct: a lock-held backtest_run FAILED at 18:31 stayed an incident all morning although the deploy's
+    rebuild made the results current at 22:59): a failed backtest result job is not an alert when the one freshness read
+    (backtest_freshness.current) is not stale, covers the job's session, and its run finished after the failure."""
+    results = backtest_results or {}
+    if row.get("job") not in RESULT_JOBS or results.get("stale") is not False:
+        return False
+    covered, session = results.get("covered_through"), row.get("session")
+    run_at, failed_at = results.get("run_finished_at"), row.get("finished_at")
+    return bool(covered and session and covered >= session and run_at and failed_at and str(run_at) > str(failed_at))
+
+
 def build_snapshot(*, settings, state: dict, events_config: dict, source_status: list[dict],
                    ban_loaded: Callable[[date], bool], is_trading_day: Callable[[date], bool | None],
                    today: date, observed_at: datetime, incidents: list[dict] | None = None,
@@ -250,6 +265,8 @@ def build_snapshot(*, settings, state: dict, events_config: dict, source_status:
     for row in jobs:
         if row["status"] not in FAILED_STATES:
             continue
+        if done_anyway(row, backtest_results):
+            continue   # T-2390: its work was done by a later run; the row still shows FAILED with its reason
         advisory = row["job"] in advisory_jobs()
         # T-1659: a service that was not running is a WARNING while the job can still run in its window (the scheduler
         # retries it); once the window is missed the round is stopped and it is an INCIDENT.
