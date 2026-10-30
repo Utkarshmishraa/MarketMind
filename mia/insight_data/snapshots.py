@@ -15,13 +15,12 @@ import threading
 from collections import OrderedDict
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import market_schedule
 from insight_data.chain import RECORD_EVERY, InsightData, market_session
 from insight_data.domain.chain_view import kite_time
-from insight_data.kite import KiteError
 from insight_data.options import IST
 from market_observability.incidents import IncidentLog
 from market_observability.sqlite_pool import pooled_connection
@@ -544,6 +543,17 @@ MISSED_GAP_MAX = 30    # a longer gap (service down) records its first 30 minute
 GAP_RESTART = "market-data restarted"            # T-2424: the Recorder started in session after its last recorded minute
 GAP_SKIPPED = "no recorder pass in this minute"
 GAP_CHAINS_FAILED = "every option chain failed"
+GAP_DOWN_AT_CLOSE = "market-data was not running until the close"   # T-2494: the session's tail after the last minute
+PASS_OFFSET_S = 2.0    # a pass starts this many seconds into its minute
+
+
+def next_pass_delay(now: datetime, minute: datetime) -> float:
+    """T-2494: seconds until the next pass, PASS_OFFSET_S into the minute after ``minute`` (the one this pass recorded);
+    0 when that moment has passed. The loop used to sleep ``60 - now.second + 2``: a pass (or its half-minute refresh)
+    ending at second 0 or 1 of the next minute slept 61-62 s and skipped that whole minute, and a pass that ran into
+    the next minute slept to the minute after it. A late pass now records the current minute at once."""
+    target = minute + timedelta(seconds=RECORD_EVERY + PASS_OFFSET_S)
+    return max(0.0, (target - now).total_seconds())
 
 
 def gap_note(gaps: list[dict]) -> str | None:
@@ -578,6 +588,7 @@ class Recorder:
         # T-1467 (live 23 Oct 12:25-12:31 IST: ten 'Snapshot X failed' lines while the Docker host stalled): one WARN
         # per symbol when its chain starts failing, the repeats counted, one info line when it records again
         self._incident = IncidentLog(log, "snapshot_failed")
+        self._tail_checked: date | None = None      # T-2494: the session whose close-time tail was already labelled
 
     def _missed(self, minute: datetime, reason: str) -> None:
         stamp = minute.isoformat()
@@ -622,9 +633,40 @@ class Recorder:
             for stamp in missing[:MISSED_GAP_MAX]:
                 self._missed(stamp, reason)
 
+    async def _note_session_tail(self, now: datetime) -> None:
+        """T-2494: off-market, the last session's minutes after its newest recorded one up to the F&O close are stored as
+        labelled gaps. A pass labels only the minutes BEFORE it (_note_missing_minutes), so a Recorder that stopped
+        before the close (crash, stopped container, a hang) and came back after it left the session's tail a silent hole.
+        Only a session the Recorder recorded at least once is labelled (a day it never ran is not its to describe);
+        once per session per process."""
+        day = market_schedule.session_of(now)
+        if day is None or day == self._tail_checked:
+            return
+        sched = market_schedule.load()
+        close = sched.close_time(day, "FO")
+        close_at = sched.at(day, close) if close is not None else None
+        if close_at is None or now < close_at:
+            return                                       # this session has not closed yet (pre-open, unverified era)
+        self._tail_checked = day
+        last = await asyncio.to_thread(self.store.last_recorded, day.isoformat())
+        if last is None:
+            return
+        last = last.astimezone(IST)
+        final = close_at - timedelta(minutes=1)          # the last minute the Recorder records (market_session OPEN)
+        count = int((final - last).total_seconds() // 60)
+        if count <= 0:
+            return
+        reason = GAP_SKIPPED if (self.last_minute or "")[:10] == day.isoformat() else GAP_DOWN_AT_CLOSE
+        await asyncio.to_thread(self.store.record_gaps, [last + timedelta(minutes=step) for step in range(1, count + 1)],
+                                reason)
+
     async def record_once(self, now: datetime | None = None) -> int:
         now = (now or datetime.now(IST)).astimezone(IST)
         if not market_session(now)["is_market_open"]:
+            try:
+                await self._note_session_tail(now)
+            except Exception:  # noqa: BLE001 - labelling is never allowed to stop the recorder
+                log.exception("snapshot session tail not labelled")
             return 0
         minute = now.replace(second=0, microsecond=0)
         await self._note_missing_minutes(minute)
@@ -642,7 +684,10 @@ class Recorder:
                 for item in chains:
                     saved += await asyncio.to_thread(self.store.save_chain, minute, item)
                 self._incident.recovered(symbol)
-            except (KiteError, KeyError, sqlite3.Error) as exc:
+            # T-2494: any failure of ONE symbol (the ValueError raised just above for a wrong second expiry, a malformed
+            # chain's TypeError, ...) is that symbol's; it used to escape the loop and lose the rest of the minute: the
+            # later symbols, the index snapshot and last_minute (which the gap rule continues from).
+            except Exception as exc:  # noqa: BLE001
                 self.last_error = f"{symbol}: {type(exc).__name__}: {exc}"[:200]
                 detail = str(exc).replace('"', "'")[:120]
                 self._incident.failed(symbol, type(exc).__name__, detail=f'"{detail}"', next_try_s=60)
@@ -652,7 +697,7 @@ class Recorder:
             await asyncio.to_thread(self.store.record_gaps, [minute], GAP_CHAINS_FAILED)
         try:
             await asyncio.to_thread(self.store.save_indices, minute, await self.data.indices())
-        except (KiteError, KeyError, sqlite3.Error) as exc:
+        except Exception as exc:  # noqa: BLE001 - T-2494: the minute's bookkeeping below must always run
             self.last_error = f"indices: {type(exc).__name__}"
         self.last_minute = minute.isoformat()
         return saved
@@ -661,23 +706,35 @@ class Recorder:
         pruned_on = None
         while True:
             now = datetime.now(IST)
+            minute = now.replace(second=0, microsecond=0)
             try:
                 await self.record_once(now)
                 if pruned_on != now.date():
                     await asyncio.to_thread(self.store.prune, now)
                     pruned_on = now.date()
-                await self.refresh_at_half_minute()
+                await self.refresh_at_half_minute(minute=minute)
             except Exception as exc:  # noqa: BLE001 — the loop must survive anything and keep recording
                 self.last_error = f"{type(exc).__name__}: {exc}"[:200]
                 log.exception("snapshot loop error")
-            await asyncio.sleep(RECORD_EVERY - datetime.now(IST).second + 2)   # a couple of seconds into each minute
+            await asyncio.sleep(next_pass_delay(datetime.now(IST), minute))   # T-2494: never skips a minute
 
-    async def refresh_at_half_minute(self, sleep=asyncio.sleep) -> list[str]:
+    async def refresh_at_half_minute(self, sleep=asyncio.sleep, minute: datetime | None = None) -> list[str]:
         """T-1954: half a minute after this minute's builds, the chains readers asked for are rebuilt once more (no
         snapshot is saved), each ~30 s after its own minute build, so a read never finds its chain past the 30 s serve
-        window and waits for an inline Kite build. Skipped when this minute's pass ran past the half-minute."""
-        delay = RECORD_EVERY / 2 + 2 - datetime.now(IST).second
+        window and waits for an inline Kite build. Skipped when this minute's pass ran past the half-minute.
+        T-2494: ``minute`` is the minute the pass recorded (default: now's). A pass that ran into the NEXT minute used
+        to wait for that minute's half-minute and so skip it; and the refresh is waited for only until the next pass
+        is due, after that it finishes in the background (the next pass joins its builds)."""
+        now = datetime.now(IST)
+        minute = minute if minute is not None else now.replace(second=0, microsecond=0)
+        delay = (minute + timedelta(seconds=RECORD_EVERY / 2 + PASS_OFFSET_S) - now).total_seconds()
         if delay <= 0:
             return []
         await sleep(delay)
-        return await self.data.refresh_read_chains()
+        task = asyncio.ensure_future(self.data.refresh_read_chains())
+        budget = (minute + timedelta(seconds=RECORD_EVERY) - datetime.now(IST)).total_seconds()
+        done, _ = await asyncio.wait({task}, timeout=max(0.0, budget))
+        if task in done:
+            return task.result()
+        task.add_done_callback(lambda t: t.cancelled() or t.exception())   # never an unretrieved exception
+        return []
