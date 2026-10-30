@@ -271,6 +271,8 @@ def liquidity_check(item: dict) -> tuple[bool, str]:
         if oi is not None and min_oi is not None and oi < min_oi:
             return False, f"Open interest too low: {oi:,.0f} lots (min {min_oi:,.0f})"
         return False, f"Hard to exit: {'; '.join(q.get('reasons') or []) or 'thin quote'}"
+    if q.get("verdict") != "OK":   # T-2497: only liquidity.OK passes; a missing or unknown verdict fails closed
+        return False, f"No live quote: liquidity verdict {q.get('verdict') or 'missing'}"
     return True, f"Liquid (spread {spread:g} %)" if spread is not None else "Liquid"
 
 

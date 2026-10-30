@@ -54,3 +54,16 @@ def test_the_refusal_is_counted_as_a_failed_risk_check_in_why_none():
     card = take_card()
     card["blocked_by"] = ["INVALID_LEVELS"]
     assert desk_action._judge(card, "items", True)[1] == "risk"
+
+
+# ── F2: the Desk's liquidity check passes only an OK quote (fail closed) ─────────────────────────────────────────────
+
+@pytest.mark.parametrize("verdict", [None, "", "STALE", "UNKNOWN"])
+def test_a_quote_without_an_ok_verdict_is_never_liquid(verdict):
+    """Old code: liquidity_check returned (True, "Liquid ...") for ANY verdict other than THIN / NO_QUOTE, so a quote
+    block with a missing or unknown verdict passed (fail open)."""
+    card = take_card(liquidity__verdict=verdict)
+    passes, words = desk_action.liquidity_check(card)
+    assert passes is False and words == f"No live quote: liquidity verdict {verdict or 'missing'}"
+    out = desk_action.verdict(card, "items", advisory=True)
+    assert out["desk_action"] == "WATCH" and desk_action._judge(card, "items", True)[1] == "liquidity"
