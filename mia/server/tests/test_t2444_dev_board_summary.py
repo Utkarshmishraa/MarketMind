@@ -33,7 +33,7 @@ def test_summary_picks_the_first_view_rows_and_true_counts(tmp_path, monkeypatch
     ids = [r['id'] for r in out['items']]
     assert ids[0] == 'T-8'                                   # waiting on the owner comes first
     assert set(ids) == {'T-8', 'T-4', 'T-7', 'T-6', 'T-2', 'T-1'}   # old finished and the in-review row are not sent
-    assert out['counts'] == {'needs_you': 1, 'in_progress': 1, 'todo': 2, 'built': 1, 'finished_recent': 2,
+    assert out['counts'] == {'needs_you': 1, 'in_progress': 1, 'todo': 2, 'built': 1, 'finished_recent': 2, 'finished_week': 2,
                              'by_state': out['counts']['by_state']}
     assert [d['day'] for d in out['closed_per_day']] == ['2026-10-30', '2026-10-29']
     assert out['read_only'] and out['revision'] and 'deploy log' in out['history_basis']
@@ -49,3 +49,21 @@ def test_summary_is_small_and_kept_per_board_file_stat(tmp_path, monkeypatch):
     assert dw.board_summary(TODAY) is first                  # same stat, same day: the kept answer
     path.write_text(board(rows[:5], {}), encoding='utf-8')
     assert dw.board_summary(TODAY)['counts']['todo'] == 5    # the file changed: read again
+
+
+def test_summary_rows_are_bounded_per_section_with_true_counts(tmp_path, monkeypatch):
+    """T-2476: 1,000 tickets finished in the last 14 days and 200 waiting on the owner sent 992 rows (774 KB)."""
+    path = tmp_path / 'BOARD.md'
+    rows = [(f'T-{n}', 'P2 · done thing', 'Claude', 'DONE') for n in range(1000, 2000)]
+    rows += [(f'T-{n}', 'P1 · owner call', 'User', 'TODO') for n in range(3000, 3200)]
+    dates = {f'T-{n}': ('', '', '', f'2026-10-{20 + n % 10}') for n in range(1000, 2000)}
+    path.write_text(board(rows, dates), encoding='utf-8')
+    monkeypatch.setattr(dw, 'TRACKER', path)
+    monkeypatch.setenv(dw.SUMMARY_ROWS_ENV, '25')
+    out = dw.board_summary(TODAY)
+    assert len(out['items']) == 25 + 25 and out['row_cap'] == 25
+    assert out['counts']['finished_recent'] == 1000 and out['counts']['needs_you'] == 200
+    newest = [r['dates']['done'] for r in out['items'] if r['state'] == 'DONE']
+    assert newest == sorted(newest, reverse=True) and newest[0] == '2026-10-29'
+    monkeypatch.delenv(dw.SUMMARY_ROWS_ENV)
+    assert dw.board_summary(TODAY)['row_cap'] == dw.SUMMARY_ROWS_DEFAULT == 40

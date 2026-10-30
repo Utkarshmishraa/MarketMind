@@ -22,7 +22,7 @@ git checkout main        # or develop until the release PR is merged
 ```
 
 The installer sets up WSL + MIA + AIAD + Ollama, pulls `qwen3.5:9b` and `qwen3.5:9b-q8_0` (12 GB GPU), sets
-`AIAD_PREFERRED_LOCAL_MODEL=qwen3.5:9b-q8_0` (fully on the 12 GB GPU; qwen3.5:9b is the fast fallback; 8 Oct benchmark) and `AIAD_NUM_THREAD` (half the WSL CPUs), upgrades Ollama to the latest stable release and sets the idle keep-alive (`AIAD_KEEP_ALIVE=30m`: an unused model unloads after 30 minutes, in the market session too; owner decision 29 Oct 2026, T-2206), installs the two CLIs and creates the **MarketMind** desktop icon.
+`AIAD_PREFERRED_LOCAL_MODEL=qwen3.5:9b-q8_0` (fully on the 12 GB GPU; qwen3.5:9b is the fast fallback; 8 Oct benchmark) and `AIAD_NUM_THREAD` (half the WSL CPUs), upgrades Ollama to the latest stable release and sets the idle keep-alive (`AIAD_KEEP_ALIVE=30m`: outside the market session an unused model unloads after 30 minutes; inside a told session it stays until the session end, owner decision 30 Oct 2026, T-2459), installs the two CLIs and creates the **MarketMind** desktop icon.
 Plain `.\Launch-MarketMind.cmd` works too; it installs local-only (no cloud providers).
 
 ## 2. Log the CLIs in (once, as the service user)
@@ -55,7 +55,7 @@ Edit `/etc/aiad/aiad.env` (or re-run `bash scripts/install-suite.sh --analysis-p
 | `AIAD_PREFERRED_LOCAL_MODEL=qwen3.5:9b-q8_0` | The session model on a 10 GB+ GPU (installer sets it when unset or `auto`). `auto`: largest installed instruct Qwen that fits the GPU fully; a tag pins one. Used when it fits in free memory |
 | `AIAD_NUM_THREAD=6` | CPU threads for model layers that do not fit on the GPU: half the CPUs WSL sees (`processors=` in `.wslconfig`), so MIA keeps CPU headroom |
 | Retired AIAD market-window override | No longer read (G9, 24 Oct 2026): the host watchdog tells AIAD the session end (`ai-router warm --until HH:MM`) when it loads the model once at the window start; no request keeps the model beyond that end. The former keep-alive override is not read either |
-| `AIAD_KEEP_ALIVE=30m` | How long the model stays after a request, in the market session too (T-2206), never beyond the told session end (Ollama's default is 5 minutes) |
+| `AIAD_KEEP_ALIVE=30m` | How long the model stays after a request outside a told market session; in session it stays until the told session end (T-2459) (Ollama's default is 5 minutes) |
 
 Then `wsl -u root -- systemctl restart aiad-api`.
 

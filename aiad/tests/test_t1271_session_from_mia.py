@@ -68,7 +68,7 @@ def test_trading_day_with_session_until_or_the_watchdogs_end(svc):
     set_session_until("2026-11-09", "15:30")             # e.g. told by the watchdog; a relay without an end keeps it
     assert client.post("/v1/model/warm", headers=auth, json={"session_day": "2026-11-09", "trading_day": True}).status_code == 202
     warmer.join(5)
-    assert seen == [DEFAULT_IDLE_KEEP_ALIVE, DEFAULT_IDLE_KEEP_ALIVE]   # T-2206: idle keep-alive in session too
+    assert seen == ["20700s", "19800s"]   # T-2459: the time left to the told end (15:45, then the 15:30 the watchdog told)
     clock["at"] = MONDAY_10AM.replace(hour=15, minute=20)
     assert client.post("/v1/model/warm", headers=auth, json={"session_day": "2026-11-09", "trading_day": True}).status_code == 202
     warmer.join(5)
