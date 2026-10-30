@@ -66,7 +66,7 @@ export function holdingCards(kite, {showRupees, kiteAt, closed = false}) {
     return {id: `h-${name}-${i}`, title: name, asOf: kiteAt || undefined, staleAfterS: 300,
       body: <div data-testid="kite-holding-tile">
         <p className="ui-kpi-value ui-tone" data-tone={r.pnlDirection === 'up' ? 'ok' : r.pnlDirection === 'down' ? closed ? 'info' : 'crit' : 'info'}>{showRupees ? (r.pnl == null ? '—' : fmtRupees(r.pnl)) : r.dayChangeText}</p>
-        <p className="ui-state">{r.sharesText}{showRupees ? ` at ${r.avgPrice == null ? '—' : fmtRupees(r.avgPrice, {signed: false})} · now ${r.ltp == null ? '—' : fmtRupees(r.ltp, {signed: false})}` : ''} · today {r.dayChangeText}</p>
+        <p className="ui-state">{r.sharesText}{r.soldText ? <span data-testid="holding-sold"> · {r.soldText}</span> : null}{showRupees ? ` at ${r.avgPrice == null ? '—' : fmtRupees(r.avgPrice, {signed: false})} · now ${r.ltp == null ? '—' : fmtRupees(r.ltp, {signed: false})}` : ''} · today {r.dayChangeText}</p>
       </div>,
       full: <p className="ui-state">{showRupees ? `Market value ${r.marketValue == null ? '—' : fmtRupees(r.marketValue, {signed: false})}` : 'Rupee figures hidden on this host'}{r.t1Visible ? ` · T1 ${r.t1Quantity}` : ''}{r.pledgedVisible ? ` · pledged ${r.pledgedQuantity}` : ''}</p>};
   });

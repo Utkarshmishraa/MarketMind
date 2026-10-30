@@ -131,12 +131,17 @@ def _normalize_holdings(raw: list, broker: str) -> list[dict]:
         settled = _known(item.get("quantity"))
         t1 = _known(item.get("t1_quantity"))
         pledged = _known(_first(item, "collateral_quantity", "pledged_quantity"))
-        quantity = settled + (t1 or 0) if settled is not None else None
+        # T-2389 (live 30 Oct: JPL sold on 29 Oct still listed as 6 shares held): `used_quantity` is "Quantity sold from
+        # the net holding quantity" (same docs, retrieved 2026-10-30). Sold shares stay in Kite's holding quantity
+        # until settlement, so the shares still held are quantity + t1_quantity - used_quantity; the sold part is
+        # reported apart (soldQuantity: "sold, settles <date>"), never as held.
+        sold = _known(_first(item, "used_quantity", "soldQuantity"))
+        quantity = max(0.0, settled + (t1 or 0) - (sold or 0)) if settled is not None else None
         avg_price = _known(_first(item, "average_price", "avgPrice"))
         ltp = _known(_first(item, "last_price", "ltp"))
         pnl = _known(item.get("pnl"))
-        if pnl is None and None not in (ltp, avg_price, quantity):
-            pnl = (ltp - avg_price) * quantity
+        if (pnl is None or sold) and None not in (ltp, avg_price, quantity):
+            pnl = (ltp - avg_price) * quantity   # a sold part's result is the sale's (the Trade Tracker), not open
         missing = [name for name, value in (("quantity", quantity), ("avgPrice", avg_price), ("ltp", ltp),
                                             ("pnl", pnl)) if value is None]
         # T-463 (T-401 MF2): a day change Kite did not send is unknown (None), never 0 %.
@@ -165,6 +170,7 @@ def _normalize_holdings(raw: list, broker: str) -> list[dict]:
             "dayChangeBasis": basis,
             "settledQuantity": settled,
             "t1Quantity": t1,
+            "soldQuantity": sold,
             "pledgedQuantity": pledged,
             "sector": str(item.get("sector") or "Unknown"),
             "exchange": str(item.get("exchange") or "NSE"),

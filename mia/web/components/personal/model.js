@@ -483,12 +483,17 @@ export function rowChip(row, ctx = {}) {
     if (hasEventType(p, 'EARLY_EXIT_WARNING') || hasEventType(p, 'EARLY_EXIT')) return {word: 'EARLY EXIT', tier: 'action', why: 'earlyExit'};
     return {word: 'OPEN · STOP SET', tier: 'info', why: 'stopSet'};
   }
+  // T-2389: shares sold from your holdings are a closed sale, not a trade with a stop or rules to review
+  if (isHoldingsSale(p)) return {word: 'SOLD FROM HOLDINGS', tier: 'info', why: 'holdingsSale'};
   if (!isNum(p.stop)) return {word: 'NO STOP', tier: 'action', why: 'noStopClosed'};
   const review = closedReview(p);
   if (!review.available) return {word: 'NOT REVIEWED', tier: 'info', why: 'notReviewed'};
   if (review.broken.length) return {word: 'RULE BROKEN', tier: 'decide', why: 'ruleBroken'};
   return {word: 'KEPT RULES', tier: 'ok', why: 'keptRules'};
 }
+
+/** T-2389: the Tracker's close kind for shares sold from the account's holdings (entry = the holding's average). */
+export const isHoldingsSale = (p = {}) => p.close_kind === 'SOLD_FROM_HOLDINGS';
 
 /** An option leg (CE / PE): its price is the PREMIUM, not the underlying (T-529 V5). */
 export const isOption = (p = {}) => String(p.kind || '').toUpperCase() === 'OPTION' || ['CE', 'PE'].includes(String(p.option_type || '').toUpperCase());
@@ -560,7 +565,8 @@ export function rowView(row, ctx = {}) {
   const entryDay = istDay(p.entry_at), exitDay = istDay(p.exit_at);
   const when = `${exitDay === istDay(ctx.now ?? Date.now()) ? '' : `${exitDay?.slice(5) || ''} `}${entryDay && entryDay !== exitDay ? `${entryDay.slice(5)} ` : ''}${istHM(p.entry_at) || DASH}→${istHM(p.exit_at) || DASH}`;
   return {name, product, chip, metric: isNum(p.net_since_entry) ? fmtRupees(p.net_since_entry) : isNum(p.gross_since_entry) ? fmtRupees(p.gross_since_entry) : unavailableText(p.gross_since_entry_reason || 'Tracker did not send gross_since_entry'), metricValue: num(p.net_since_entry) ?? num(p.gross_since_entry),
-    sub: [when, r, isNum(p.net_since_entry) ? 'net' : `gross · charges ${p.charges_since_entry_reason || UNKNOWN}`].join(' · ')};
+    sub: [isHoldingsSale(p) ? `sold from holdings ${istHM(p.exit_at) || DASH}` : when, isHoldingsSale(p) ? null : r,
+      isNum(p.net_since_entry) ? 'net' : `gross · charges ${p.charges_since_entry_reason || UNKNOWN}`].filter(Boolean).join(' · ')};
 }
 
 // ── Closed-trade review: the Tracker's rule checks, rendered ───────────────────────────────────────────────────

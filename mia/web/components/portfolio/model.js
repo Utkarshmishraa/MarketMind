@@ -1,3 +1,4 @@
+import {istDate} from '../../lib/ist-format.js';
 const numberOrZero = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
 
 export function mapPortfolioReadState({isLoading = false, isError = false, data} = {}) {
@@ -88,10 +89,13 @@ export function holdingValue(value) {
   return value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value)) ? Number(value) : null;
 }
 
-export function holdingQuantity(row) {
-  const settled = holdingValue(row.settledQuantity);
-  const t1 = holdingValue(row.t1Quantity);
-  return settled !== null ? settled + (t1 ?? 0) : holdingValue(row.quantity);
+/** T-2389: shares sold from a holding and not settled yet (the server's soldQuantity, Kite used_quantity) are never
+ *  counted as held (the server's `quantity` is the shares still held); said as "sold 6, settles 31 Oct". */
+export function soldText(row) {
+  const sold = holdingValue(row.soldQuantity);
+  if (!sold || sold <= 0) return '';
+  const on = istDate(row.soldSettlesOn);
+  return `sold ${sold.toFixed(0)}, ${on ? `settles ${on}` : 'not settled yet'}`;
 }
 
 /** T-1604: "1 share", "3 shares" (whole shares as Kite sends them); one wording for the holding cards and the Kite table. */
@@ -102,7 +106,7 @@ export function sharesText(quantity) {
 
 export function mapKiteHoldings(rows = []) {
   const valued = rows.map((row) => {
-    const quantity = holdingQuantity(row);
+    const quantity = holdingValue(row.quantity);   // the server's shares held (T-2389: sold shares excluded there)
     const ltp = holdingValue(row.ltp);
     const marketValue = quantity !== null && ltp !== null && quantity > 0 && ltp > 0 ? quantity * ltp : null;
     const dayChange = holdingValue(row.dayChangePct);
@@ -111,6 +115,7 @@ export function mapKiteHoldings(rows = []) {
       ...row,
       displayQuantity: quantity,
       sharesText: sharesText(quantity),
+      soldText: soldText(row),
       marketValue,
       dayChange,
       dayDirection: dayChange == null ? 'flat' : dayChange > 0 ? 'up' : dayChange < 0 ? 'down' : 'flat',
