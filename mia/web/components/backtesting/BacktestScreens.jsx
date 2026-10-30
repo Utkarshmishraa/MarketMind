@@ -197,6 +197,6 @@ export function BacktestFamilies({family = null}) {
   const top = view && !view.unavailable ? <StatusBar line={line} help={help} openKey={family} rows={rows} cards={famCards} basis={how.basis} learn={learn} /> : null;
   return <main className={own.screen} data-page="backtest-families" data-testid="backtest-families">
     <h1 className="ui-sr">Backtest · Idea families</h1>
-    <PageLayout label="Backtest · Idea families" kpis={kpis} top={top} cards={families.status === 'pending' ? [] : results} />
+    <PageLayout label="Backtest · Idea families" kpis={kpis} top={top} fill cards={families.status === 'pending' ? [] : results} />
   </main>;
 }

@@ -42,3 +42,23 @@ export function fitCols(cols, gridWidth, minCardW, gap) {
   if (!(cols > 0) || !(gridWidth > 0) || !(minCardW > 0)) return cols;
   return Math.max(1, Math.min(cols, Math.floor((gridWidth + gap) / (minCardW + gap))));
 }
+
+// T-2491 (owner 30 Oct: Backtest › Idea families with 2 families left the page half empty; News had its own copy of this
+// rule, T-2490): the columns each card takes when a page asks its grid to fill its rows. The cards are packed into rows
+// of `cols` in reading order, each taking the columns it asks for (`wants`, 1 when not given, never more than `cols`);
+// a row that is not full shares its free columns among its own cards, the first (most urgent) ones first. So one card
+// takes the whole width, two share it, and a last short row stretches to the edge; a one-column phone keeps one each.
+export function fillRows(wants, cols) {
+  const c = Math.max(1, Math.floor(Number(cols)) || 1);
+  const ws = (wants || []).map(w => Math.min(c, Math.max(1, Math.floor(Number(w)) || 1)));
+  const out = [...ws];
+  let start = 0;
+  while (start < ws.length) {
+    let end = start, used = 0;
+    while (end < ws.length && used + ws[end] <= c) used += ws[end++];
+    const n = end - start, free = c - used;
+    for (let i = 0; i < n; i += 1) out[start + i] += Math.floor(free / n) + (i < free % n ? 1 : 0);
+    start = end;
+  }
+  return out;
+}

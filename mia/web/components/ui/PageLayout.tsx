@@ -21,9 +21,11 @@ export interface PageLayoutProps {
   /** the page's own <DrawerEntry> drawers (T-1666), drawn in this page's box like the cards' drawers */
   drawers?: ReactNode;
   label: string;
+  /** T-2491: the cards fill their rows (CardGrid fill): for a page that often has only a few cards */
+  fill?: boolean;
 }
 
-export default function PageLayout({kpis, cards, list, listKind = 'list', top, children, drawers, label}: PageLayoutProps) {
+export default function PageLayout({kpis, cards, list, listKind = 'list', top, children, drawers, label, fill = false}: PageLayoutProps) {
   const hasList = Boolean(list);
   const pageRef = useRef<HTMLDivElement>(null);
   // T-2419 (owner 30 Oct: selecting a card far down the Desk / Charts list jumped the page to the top): with a list
@@ -48,7 +50,7 @@ export default function PageLayout({kpis, cards, list, listKind = 'list', top, c
           {hasList ? <div className="ui-list" role="region" aria-label={`${label}: list`}>{list}</div> : null}
           <div className="ui-main">
             {top || null}
-            {cards ? <CardGrid cards={cards} hasList={hasList} label={`${label}: cards`} /> : children}
+            {cards ? <CardGrid cards={cards} hasList={hasList} label={`${label}: cards`} fill={fill} /> : children}
           </div>
         </div>
         {drawers || null}
