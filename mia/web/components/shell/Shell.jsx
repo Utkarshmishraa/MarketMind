@@ -19,6 +19,7 @@ import {requestRefresh, MIA_REFRESHED_EVENT} from '@/lib/mia-refresh';
 import {useShellStatus} from '@/lib/use-shell-status';
 import {useDataset} from '@/hooks/query-core';
 import GlobalAlerts from '../alerts-global/GlobalAlerts';
+import {ALERT_FOCUS_EVENT, alertsClick} from '../alerts-global/alert-count';
 import CardGuide, {PageAbout} from '../CardGuide';
 import styles from './Shell.module.css';
 import Strip from './Strip';
@@ -113,9 +114,16 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const [refreshedAt, setRefreshedAt] = useState(null);
   // T-2116: the alerts rail (closed on every load) and what the Alert box reports while it is closed
   const [rail, railDo] = useReducer(railReducer, LAYOUT.alertsRail.openOnLoad, railInitial);
-  const [alerts, setAlerts] = useState({open: 0, critical: 0, state: 'loading', announce: '', top: null});
+  const [alerts, setAlerts] = useState({open: 0, critical: 0, state: 'loading', announce: '', focus: null, top: null});
   const onAlertSummary = useCallback((next) => setAlerts((old) => (old.open === next.open && old.critical === next.critical && old.state === next.state
-    && old.announce === next.announce && old.top?.id === next.top?.id && old.top?.line === next.top?.line ? old : next)), []);
+    && old.announce === next.announce && old.focus === next.focus && old.top?.id === next.top?.id && old.top?.line === next.top?.line ? old : next)), []);
+  // T-1261 (owner 30 Oct): the icon toggles the rail; opening it with an alert on a Desk card also takes the Desk there
+  const onAlerts = () => {
+    const click = alertsClick(alerts, rail.open, pathname);
+    railDo(click.rail);
+    if (click.event) { try { window.dispatchEvent(new CustomEvent(ALERT_FOCUS_EVENT, {detail: {id: click.event}})); } catch { /* the rail still opens */ } }
+    else if (click.href) router.push(click.href);
+  };
   const page = pageFor(pathname);
   const documentName = documentTitleFor(pathname, search);
   // T-1917: a tester (the server's answer from the request headers, /api/shell/machine access) sees only seven pages.
@@ -237,7 +245,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
         <Strip pages={pages} tabs={tabs} now={now} refreshedAt={refreshedAt} statusAt={status.at} pollMs={status.pollMs} busy={status.busy}
           onRefresh={() => requestRefresh('shell')} learn={learn} onLearn={toggleLearn} density={density} onDensity={chooseDensity}
           onAbout={() => setAbout((open) => !open)} onHelp={() => setHelp((open) => !open)} onTour={() => setTour((open) => !open)} version={status?.machine?.build || 'not read yet'}
-          alerts={alerts} railOpen={rail.open} onAlerts={() => railDo('toggle')} />
+          alerts={alerts} railOpen={rail.open} onAlerts={onAlerts} />
         <div className={styles.mktSlot}>
           <MarketPanel status={status} now={now} risk={risk} learn={learn} />
           {/* a waiting CRITICAL is never hidden by the closed rail (owner 29 Oct): one line, it opens the rail. T-2160: it

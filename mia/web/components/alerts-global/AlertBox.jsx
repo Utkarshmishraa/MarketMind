@@ -19,7 +19,7 @@ import {ACKED_KEY, activeSnoozes, alertsPollMs, canAcknowledge, canDismiss, canS
 import {useShellSession} from '@/lib/shell-session';
 import {useMonitorFeed} from './monitor-feed';
 import {restartOffer} from './service-alerts';
-import {alertsHref, ALERT_FOCUS_EVENT} from './alert-count';
+import {alertsHref, ALERT_FOCUS_EVENT, deskFocusOf, NO_ACTIVE_ALERTS} from './alert-count';
 import {useSoundToggle} from './sound-toggle';
 import fx from './fx';
 import Icon from '../ui/Icon';
@@ -156,9 +156,10 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
   const crit = box?.critical ?? 0, state = box?.state || 'loading';
   const top = box?.items.find((item) => item.tier === 'crit') || null;
   const topKey = top ? `${top.id}|${top.word}|${top.contract || ''}|${top.line || ''}` : '';
+  const focus = deskFocusOf(box?.items);   // T-1261: the card the header's alert icon takes the Desk to
   useEffect(() => {
-    onSummary?.({open: n, critical: crit, state, announce, top: top ? {id: top.id, word: top.word, contract: top.contract || '', line: top.line || ''} : null});
-  }, [n, crit, state, announce, topKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+    onSummary?.({open: n, critical: crit, state, announce, focus, top: top ? {id: top.id, word: top.word, contract: top.contract || '', line: top.line || ''} : null});
+  }, [n, crit, state, announce, topKey, focus]);   // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <aside id="shell-alerts" tabIndex={-1} className={styles.box} aria-label="Alerts" data-testid="alert-box" data-state={state}>
       <div className={styles.head}>
@@ -173,7 +174,7 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
       <ol className={styles.list} data-testid="alert-list">
         {(box?.items || []).map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly} onSeen={seen}
           onSnooze={onSnooze} onDismiss={onDismiss} choices={choices} />)}
-        {box && !box.items.length ? <li className={styles.empty}>{box.state === 'unreadable' ? 'Alerts not readable yet.' : 'No alert needs you now.'}</li> : null}
+        {box && !box.items.length ? <li className={styles.empty}>{box.state === 'unreadable' ? 'Alerts not readable yet.' : `${NO_ACTIVE_ALERTS}.`}</li> : null}
       </ol>
       {box?.items.length ? <div className={styles.actions} data-testid="alert-list-actions"><span />
         <ClearAll items={box.items} readOnly={readOnly} onDismiss={onDismiss} section="live" /></div> : null}

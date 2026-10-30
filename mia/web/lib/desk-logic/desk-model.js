@@ -1091,6 +1091,8 @@
   // records (T-1563).
   // T-1261: the card an Alerts-button focus request opens: the alert group with that id (or 'latest' = the newest
   // unacknowledged CRITICAL, else the newest open CRITICAL / ACTION on a row). {key, row, group} or null.
+  // T-1261 (owner 30 Oct: action-tier alerts, a new idea or an activated one, drive the Alerts button): an Alert box NEW
+  // IDEA item carries the idea's queue event id, so the card of that idea (key q:<id>) is the target too (group null).
   function focusTarget(model, id, isAcked) {
     const acked = typeof isAcked === 'function' ? isAcked : () => false;
     const atOf = g => Date.parse(g?.latest?.event_at || '') || 0;
@@ -1099,7 +1101,9 @@
     const byId = id !== 'latest' && crit.find(c => hit(c.group));
     if (byId) return byId;
     const open = model.rows.filter(r => r.lane !== 'ended').flatMap(r => (r.alerts || []).filter(g => !acked(g) && (g.tier === 'critical' || g.tier === 'action')).map(g => ({key: r.key, row: r, group: g})));
-    return (id !== 'latest' && open.find(o => hit(o.group))) || crit[0] || open.sort((x, y) => atOf(y.group) - atOf(x.group))[0] || null;
+    const idea = id !== 'latest' ? model.rows.find(r => r.lane !== 'ended' && r.kind === 'idea' && String(r.src?.event_id ?? '') === id) : null;
+    return (id !== 'latest' && open.find(o => hit(o.group))) || (idea ? {key: idea.key, row: idea, group: null} : null)
+      || crit[0] || open.sort((x, y) => atOf(y.group) - atOf(x.group))[0] || null;
   }
   // This row's events, newest first, at most 40: its alert groups (T-1270: a service kind in plain words), a position's
   // leg events and the idea's own lifecycle events. {at, tier ('acked' once acknowledged), text}.
