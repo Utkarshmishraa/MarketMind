@@ -11,11 +11,6 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query
 
 from src.dto.wealth_dto import (
-    CalibrationRequest,
-    CalibrationResponse,
-    RuntimeParameterHistoryDTO,
-    RuntimeParameterProfileDTO,
-    RuntimeParameterRestoreResponseDTO,
     FeedbackRequest,
     FeedbackResponse,
     FactCheckRequest,
@@ -32,69 +27,6 @@ from src.dto.wealth_dto import (
 )
 
 router = APIRouter(prefix="/wealth", tags=["wealth"])
-
-
-# ─── Phase 1 – Backtest calibration ──────────────────────────────────────────────────────
-
-@router.post("/backtest/calibrate", response_model=CalibrationResponse,
-             summary="Calibrate runtime signal and gate thresholds from backtests")
-def calibrate_backtest(req: CalibrationRequest):
-    from src.services.signal_calibration_service import calibrate_runtime_params
-    result = calibrate_runtime_params(
-        req.symbol.upper(),
-        req.start_date,
-        req.end_date,
-        req.config,
-        profile=req.profile,
-        regime=req.regime,
-        activate=req.activate,
-    )
-    if "error" in result:
-        raise HTTPException(status_code=422, detail=result["error"])
-    return CalibrationResponse(**result)
-
-
-@router.get("/backtest/calibration/current", response_model=RuntimeParameterProfileDTO,
-            summary="Get the current persisted runtime signal parameter profile")
-def get_current_calibration_profile(regime: str | None = Query(default=None)):
-    from src.services.signal_calibration_service import get_runtime_param_profile
-    return RuntimeParameterProfileDTO(**get_runtime_param_profile(regime=regime))
-
-
-@router.get("/backtest/calibration/profiles",
-            summary="List persisted runtime calibration profiles")
-def list_calibration_profiles():
-    from src.services.signal_calibration_service import list_runtime_profiles
-    items = [RuntimeParameterProfileDTO(**item) for item in list_runtime_profiles()]
-    return {"items": items, "count": len(items)}
-
-
-@router.post("/backtest/calibration/profiles/{profile}/activate", response_model=RuntimeParameterProfileDTO,
-             summary="Activate a persisted runtime calibration profile")
-def activate_calibration_profile(profile: str):
-    from src.services.signal_calibration_service import activate_runtime_profile
-    result = activate_runtime_profile(profile)
-    if "error" in result:
-        raise HTTPException(status_code=404, detail=result["error"])
-    return RuntimeParameterProfileDTO(**result)
-
-
-@router.get("/backtest/calibration/history",
-            summary="List recent calibration parameter snapshots")
-def list_calibration_history(limit: int = Query(default=10, ge=1, le=100)):
-    from src.services.signal_calibration_service import list_runtime_param_history
-    items = [RuntimeParameterHistoryDTO(**item) for item in list_runtime_param_history(limit=limit)]
-    return {"items": items, "count": len(items)}
-
-
-@router.post("/backtest/calibration/history/{history_id}/restore", response_model=RuntimeParameterRestoreResponseDTO,
-             summary="Restore the current runtime signal parameters from a saved history item")
-def restore_calibration_history_item(history_id: int):
-    from src.services.signal_calibration_service import restore_runtime_params_from_history
-    result = restore_runtime_params_from_history(history_id)
-    if "error" in result:
-        raise HTTPException(status_code=404, detail=result["error"])
-    return RuntimeParameterRestoreResponseDTO(**result)
 
 
 # ─── Phase 2 – Recommendations ───────────────────────────────────────────────

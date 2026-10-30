@@ -637,14 +637,14 @@ def create_app(
     from aiad.api import operations_summary
     from aiad.hardware import admission
 
-    def _models_for(snap):
-        return build_registry(discover(include_gguf=should_probe_gguf(snap),
-                                       max_model_weight_bytes=max_model_weight_for_gguf_probe(snap)))
+    def _discover_for(snap):
+        return discover(include_gguf=should_probe_gguf(snap), max_model_weight_bytes=max_model_weight_for_gguf_probe(snap))
 
     def _runtime_now() -> dict:
         conn = open_db()   # the background refresh thread opens its own connection
         try:
-            return operations_summary.runtime_view(snapshot, _models_for,
+            # T-2474: the discovery result itself goes in, so the runtime's reachability is kept (build_registry drops it)
+            return operations_summary.runtime_view(snapshot, _discover_for, lambda found: build_registry(found),
                                                    lambda snap, models: admission.status(snap, models, conn))
         finally:
             conn.close()

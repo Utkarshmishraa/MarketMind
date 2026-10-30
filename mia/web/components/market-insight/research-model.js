@@ -27,7 +27,7 @@ export const SECTION_TITLES = Object.freeze({
   news: 'News', ask: 'Ask about this',
 });
 export const OPTIONS_INDICES_ONLY = 'Options picture available for indices only (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY). MarketMind records option chains for these indices, not for stock options.';
-export const ASK_SLOT_TEXT = 'Ask a question about this symbol here. Coming next: the answer will use only the facts on this page and name its source.';
+export const ASK_SLOT_TEXT = 'Ask a question about this symbol: the answer uses only the facts MarketMind holds (shown first) and names its source.';
 const IDEAS_SHOWN = 8;
 const NEWS_SHOWN = 6;
 const SYMBOL = /^[A-Z0-9&._-]{1,30}$/;
@@ -206,7 +206,7 @@ export function newsSection({subject, news = null, stories = []}) {
     source: s.outlet || s.attribution || 'source not named', when: s.published || ''})), more: Math.max(0, mine.length - NEWS_SHOWN)};
 }
 
-/** The named slot for "Ask about this" (T-2450 adds the chat). */
+/** The named slot for "Ask about this" (T-2450 chat, opened with the mm:ask event). */
 export function askSection({subject}) {
   return {id: 'ask', title: SECTION_TITLES.ask, urgency: 'info', state: 'slot', subject: subject.symbol, reason: ASK_SLOT_TEXT};
 }

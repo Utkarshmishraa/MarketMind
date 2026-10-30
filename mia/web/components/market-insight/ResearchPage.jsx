@@ -18,6 +18,7 @@ import {quickContract} from '@/components/chart/quick-contract';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
 import {URGENCY_WORDS} from '@/lib/urgency';
+import {openAsk} from '@/lib/ask-marketmind';
 import {parseDeepLink} from './model';
 import {researchFromParams, researchHref, researchPageModel, researchSymbol, symbolPicks} from './research-model';
 import s from './ResearchPage.module.css';
@@ -119,8 +120,13 @@ function sectionBody(section, subject) {
     );
   }
   if (section.id === 'ask') {
-    // T-2450 fills this slot with the chat; until then it says what is coming
-    return <div data-testid="research-ask-slot" data-subject={section.subject}><p className={s.dim}>{section.reason}</p></div>;
+    // T-2475: the button opens the one Ask panel (mounted by the shell) with this page's symbol
+    return (
+      <div data-testid="research-ask-slot" data-subject={section.subject}>
+        <p className={s.dim}>{section.reason}</p>
+        <button type="button" data-testid="research-ask-open" onClick={() => openAsk(section.subject)}>Ask about {section.subject}</button>
+      </div>
+    );
   }
   return null;
 }

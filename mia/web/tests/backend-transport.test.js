@@ -13,10 +13,9 @@ describe('direct backend transport',()=>{
     expect(isTrustedAppHostname('public.example.com')).toBe(false);
     expect(isTailnetHostname('not-ts.net.attacker.example')).toBe(false);
   });
-  it('removes verified proxy hops without changing research or backtest contracts',()=>{
+  it('removes verified proxy hops without changing research or broker contracts',()=>{
     expect(backendUrl('/api/news?region=ALL','http://backend')).toBe('http://backend/news?region=ALL');
     expect(backendUrl('/api/research/company/INFY','http://backend')).toBe('http://backend/research/company/INFY');
-    expect(backendUrl('/api/backtest/calibration/current','http://backend')).toBe('http://backend/wealth/backtest/calibration/current');
     expect(backendUrl('/api/broker/accounts/1/activate','http://backend')).toBe('http://backend/broker/accounts/1/activate');
   });
   it('coalesces concurrent JSON reads and invalidates after mutation',async()=>{
