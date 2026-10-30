@@ -474,7 +474,9 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/orchestrator/ideas/ban_gate.py, imports: batch_scheduler, reason: *BS, ticket: T-1250}
     - {path: mia/orchestrator/ideas/event_check.py, imports: market_events, reason: *ME, ticket: T-1250}
     - {path: mia/orchestrator/ideas/picks.py, imports: replay_lab, reason: *RL, ticket: T-1250}
-    - {path: mia/orchestrator/ideas/router.py, imports: replay_lab, reason: *RL, ticket: T-1250}
+    - {path: mia/orchestrator/ideas/router/card_annotation.py, imports: replay_lab, reason: *RL, ticket: T-1250}
+    - {path: mia/orchestrator/ideas/router/inbox_decisions.py, imports: replay_lab, reason: *RL, ticket: T-1250}
+    - {path: mia/orchestrator/ideas/router/links.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/ideas/stock_profile.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/market_context.py, imports: insight_data, reason: *ID, ticket: T-1250}
     - {path: mia/orchestrator/alert_candidates.py, imports: replay_lab, reason: "the nightly alert-candidate search replays candidates with the staged engine and splits by the one validation rules (replay_lab.tools.promote, splits, baseline, trial_ledger)", ticket: T-1346}

@@ -244,8 +244,11 @@ Structure moves of 29 Oct, half B (no behaviour change, `docs/reviews/2026-10-29
 - one IST zone: `market_schedule.IST`; `orchestrator.clock.IST` is that object, decisions import `orchestrator.clock.IST`
   and trades `market_schedule.IST` (28 decisions and 6 trades copies deleted; the T-1530 guard keeps the list empty).
 - the pure view shapers of the ideas HTTP surface (list rows, light / compact shapes, desk and alerts views, the monitor
-  body encoding and ETag, the TTL memo) are `orchestrator/ideas/read_views.py`; `ideas/router.py` keeps the routes,
-  the request models, its cache windows and every attribute the tests patch (route table unchanged).
+  body encoding and ETag, the TTL memo) are `orchestrator/ideas/read_views.py`; the routes, the request models and the
+  cache windows are the `ideas/router/` package (T-2146, 30 Oct: `build_router` keeps the shared state and registers
+  the route groups in their old order: `idea_lists`, `idea_review`, `inbox_reads`, `inbox_decisions`,
+  `config_personal`, `monitor_view`, `links`, `process_notes`; the card annotation is `card_annotation`, the windows two
+  groups read are `shared`; route table unchanged).
 - the pure personal-trade rule and level functions (lots, verdict and sizing, advisory limits and rules, leg anchor,
   stop in force and its sources, closed-trade R and rule review, give-back, re-entry, entries history, own plan) are
   `trade_tracker/personal_rules.py`; `personal_trades.py` keeps `PersonalTracker`, its routes, the session calendar

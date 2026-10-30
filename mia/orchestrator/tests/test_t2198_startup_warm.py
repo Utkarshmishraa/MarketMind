@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 
 from orchestrator import startup_warm
 from orchestrator.api import create_app
-from orchestrator.ideas import router as ideas_router
+from orchestrator.ideas.router import shared as router_shared
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.inbox import Inbox
 from orchestrator.tests import test_t927_ideas_desk_list as t927
@@ -133,7 +133,7 @@ def test_t2198_after_the_start_up_warm_the_first_desk_inbox_and_ideas_reads_buil
         assert calls == []                                # both answered from the warm build
         assert "rows;dur=" in history.headers.get("server-timing", "")   # the build's own steps, as it ran
         # past the window the warm body is not used: the read builds as before
-        monkeypatch.setattr(ideas_router, "kept_clock", lambda: float("inf"))
+        monkeypatch.setattr(router_shared, "kept_clock", lambda: float("inf"))
         assert c.get(HISTORY).status_code == 200 and calls == ["items"]
 
 

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import market_schedule
 from orchestrator import risk_budget
-from orchestrator.ideas import router as ideas_router
+from orchestrator.ideas.router import card_annotation
 from orchestrator.tests.test_t566_monitor_desk_diet import ENTRY_ROWS, WATCH_ROWS, seed_desk
 from orchestrator.tests.test_t602_monitor_diet import realistic  # noqa: F401  (pytest fixture)
 
@@ -93,7 +93,7 @@ def test_the_once_per_build_reads_give_the_same_rows_as_per_row_reads(realistic,
     seed_desk(store, entry=12, watch=6)
     new = _rows(c.get(MONITOR).json())
     # the old path: every row reads the schedule, costs.yaml and the backtest inputs itself
-    monkeypatch.setattr(ideas_router, "per_call_inputs",
+    monkeypatch.setattr(card_annotation, "per_call_inputs",
                         lambda: {"schedule": None, "backtest": None, "costs": None, "events": None})
     costs = Counter(monkeypatch, risk_budget, "load_costs")
     from orchestrator.tests.test_t1380_monitor_snapshot import every_read_rebuilds
