@@ -29,7 +29,8 @@ def test_held_backtest_lookup_uses_the_idea_index():
 
 
 def test_session_options_day_range_uses_the_captured_index():
-    from insight_data.snapshots import CAPTURED_INDEX, day_range
+    from insight_data.snapshots import CAPTURED_INDEX
+    from market_contracts.session_date import day_range
     conn = sqlite3.connect(":memory:")
     conn.execute("CREATE TABLE chain_snapshots (symbol TEXT, expiry TEXT, atm REAL, captured_at TEXT)")
     conn.execute(CAPTURED_INDEX)
