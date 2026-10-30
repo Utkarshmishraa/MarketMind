@@ -14,7 +14,7 @@ from replay_lab.tools import payoff_shape_study, staged_activation_study
 def test_trial_variants_are_the_pre_registered_ones():
     assert set(fpt.TRIALS["T-1839"]["variants"]) <= set(payoff_shape_study.VARIANTS)
     assert set(fpt.TRIALS["T-1342"]["variants"]) <= set(staged_activation_study.VARIANTS)
-    assert all(t["start"] == "2026-10-26" for t in fpt.TRIALS.values())
+    assert fpt.TRIALS["T-1839"]["start"] == fpt.TRIALS["T-1342"]["start"] == "2026-10-26"
 
 
 def test_sessions_before_the_start_are_refused(tmp_path):
@@ -87,14 +87,15 @@ def test_t1922_nightly_records_both_trials_once_and_skips_before_start(tmp_path)
         staged_days.append(session)
         return {v: [1.0, -2.0] for v in variants}
 
+    later = {"T-1350": "not started", "T-2347": "not started"}   # T-1350 / T-2347 start 30 Oct
     assert fpt.nightly("2026-10-23", tmp_path, extract, rec, staged) == {"T-1839": "not started",
-                                                                          "T-1342": "not started"}
+                                                                          "T-1342": "not started", **later}
     assert not extracted and not staged_days
     got = fpt.nightly("2026-10-26", tmp_path, extract, rec, staged)
-    assert got == {"T-1839": 3, "T-1342": 3}
+    assert got == {"T-1839": 3, "T-1342": 3, **later}
     assert [e[0] for e in extracted] == ["REAL_OPTION", "MODELLED"] and extracted[0][2] == date(2026, 10, 26)
     again = fpt.nightly("2026-10-26", tmp_path, extract, rec, staged)
-    assert again == {"T-1839": 0, "T-1342": 0}                   # recorded once
+    assert again == {"T-1839": 0, "T-1342": 0, **later}         # recorded once
     rows = [json.loads(x) for x in (tmp_path / "forward_trials" / "ledger.jsonl").read_text().splitlines()]
     assert len(rows) == 6 and all("PAPER TRIAL" in r["label"] for r in rows)
 
