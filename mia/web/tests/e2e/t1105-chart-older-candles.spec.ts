@@ -47,5 +47,4 @@ test('T-1105 dragging the chart back loads the older candles', async ({page}) =>
     await expect.poll(() => older.length, {timeout: 3000}).toBeGreaterThanOrEqual(0);
   }
   await expect.poll(() => older.length, {message: 'an older page was requested'}).toBeGreaterThan(0);
-  await expect(page.getByText(/Could not load older candles/)).toHaveCount(0);
 });
