@@ -144,9 +144,37 @@ def test_route_serves_the_cached_view_once_a_minute(tmp_path):
     assert client.get("/api/operations/data-collection").json()["schema"] == dc.SCHEMA
     clock["t"] = 30.0
     assert client.get("/api/operations/data-collection").json()["cache_age_seconds"] == 30.0
-    clock["t"] = 61.0
-    client.get("/api/operations/data-collection")
-    assert len(calls) == 2
+    assert len(calls) == 1
+
+
+def test_t2254_an_expired_view_is_served_at_once_while_one_background_build_runs():
+    """Live 29-30 Oct (0.5-0.85 s on every probe): the read after the minute rebuilt the view inline (engine /health
+    over HTTP + coverage files). Old code: these reads wait for the slow build (wait_for times out)."""
+    import asyncio
+    import threading
+    calls, gate = [], threading.Event()
+
+    def build(now):
+        calls.append(now)
+        if len(calls) > 1:
+            gate.wait(5)
+        return {"schema": dc.SCHEMA, "datasets": [], "build": len(calls)}
+
+    clock = {"t": 0.0}
+    view = dc.DataCollectionView(build, now=lambda: CLOSED, monotonic=lambda: clock["t"])
+
+    async def run():
+        first = await view.get()
+        clock["t"] = 61.0
+        during = await asyncio.wait_for(asyncio.gather(view.get(), view.get()), 1.0)
+        assert view._timed.refreshing
+        gate.set()
+        await view._timed._refresh
+        return first, during, await view.get()
+    first, during, after = asyncio.run(run())
+    assert first["build"] == 1 and first["cache_age_seconds"] == 0.0
+    assert [d["build"] for d in during] == [1, 1] and all(d["cache_age_seconds"] == 61.0 and d["refreshing"] for d in during)
+    assert after["build"] == 2 and after["refreshing"] is False and len(calls) == 2   # ONE background build
 
 
 def test_engine_health_503_still_returns_its_counts(monkeypatch):
