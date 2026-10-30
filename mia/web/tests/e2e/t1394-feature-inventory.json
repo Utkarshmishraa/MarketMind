@@ -958,38 +958,53 @@
      "sel": "data-testid=page-tabs >> role=link[name=\"Checks\"]"
     },
     {
+     "id": "SYS-07",
+     "sel": "data-testid=health-incidents"
+    },
+    {
+     "id": "SYS-09",
+     "sel": "data-testid=health-kite"
+    },
+    {
+     "id": "SYS-13",
+     "sel": "[data-card=\"health-trading\"] a[href=\"/system?view=checks\"]"
+    },
+    {
+     "id": "SYS-15",
+     "sel": "data-testid=health-jobs"
+    }
+   ],
+   "_items": "T-2492 (30 Oct): /system is System › Health (plain-word area cards); the ops-board KPIs, the watchdog, Kite API use, research scans and every setting moved to System › Services, the ban-list loader to System › Jobs"
+  },
+  {
+   "page": "System services",
+   "path": "/system?view=services",
+   "mock": "board",
+   "items": [
+    {
      "id": "SYS-05",
      "sel": "[data-kpi=\"overall\"]"
     },
     {
      "id": "SYS-06",
      "sel": "[data-kpi=\"kiteuse\"]"
-    },
-    {
-     "id": "SYS-07",
-     "sel": "[data-kpi=\"incidents\"]"
-    },
-    {
-     "id": "SYS-09",
-     "sel": "[data-system-section=\"kite\"]"
-    },
+    }
+   ]
+  },
+  {
+   "page": "System jobs",
+   "path": "/system?view=jobs",
+   "mock": "board",
+   "items": [
     {
      "id": "SYS-12",
      "sel": "details[aria-label=\"Load F&O ban list\"]"
-    },
-    {
-     "id": "SYS-13",
-     "sel": "[data-card=\"kite\"] a[href=\"/system?view=checks\"]"
-    },
-    {
-     "id": "SYS-15",
-     "sel": "[data-card=\"jobs\"]"
     }
    ]
   },
   {
    "page": "System research scans",
-   "path": "/system",
+   "path": "/system?view=services",
    "mock": "board",
    "steps": [
     {
@@ -1005,7 +1020,7 @@
   },
   {
    "page": "System watchdog",
-   "path": "/system",
+   "path": "/system?view=services",
    "mock": "board",
    "steps": [
     {
@@ -1021,7 +1036,7 @@
   },
   {
    "page": "System settings search",
-   "path": "/system",
+   "path": "/system?view=services",
    "mock": "board",
    "steps": [
     {
