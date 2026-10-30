@@ -210,9 +210,9 @@ describe('partial exits', () => {
     expect(pe.realisedNet).toBeNull();
     expect(pe.text).toMatch(/realised \+₹420\.00 gross \(exit charges not known\)/);
   });
-  it('the strip realised figure reads Tracker net_today, including partial exits', () => {
+  it('the strip realised figure is since entry minus charges paid today (T-2260), including partial exits', () => {
     const s = stripFigures({ day: DAY, positions: [C1, C2], riskDay: RISK_DAY_OK, phone: false, now: NOW });
-    expect(s.realised).toMatchObject({ value: -331.96, sub: 'gross − charges' });
+    expect(s.realised).toMatchObject({ value: -331.96, sub: 'since entry (your average price) − charges paid today' });
   });
   it('T-1012: an empty today summary shows the no-trades reason once across realised, gross and charges', () => {
     const strip = stripFigures({day: DAY, positions: [], riskDay: null, sync: {}, phone: false, now: NOW});

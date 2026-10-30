@@ -331,8 +331,7 @@ def test_forty_five_pending_stock_ideas_cost_one_batch_request_per_inbox_read(tm
     with TestClient(create_app(settings)) as client:
         def landed():   # T-1316: the GET does not wait for the batch; the test waits for it on the app's own loop
             async def wait():
-                flight = liquidity._QSTATE.get("flight")
-                if flight is not None:
+                for flight in liquidity._FLIGHTS.tasks():   # T-1967: the batches in flight
                     await asyncio.wait_for(asyncio.shield(flight), 5)
             client.portal.call(wait)
 

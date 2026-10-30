@@ -267,3 +267,26 @@ def test_t908_recurring_and_deferred_states_are_read_correctly():
     assert mod.state("RECURRING; IN REVIEW; rebuilt 17 Oct") == "IN REVIEW"
     assert mod.state("DEFERRED to 15 Nov 2026 (owner); was: TODO") == "DEFERRED"
     assert mod.is_open({"kind": "T", "status": "DEFERRED to 15 Nov"}) is False
+
+
+def test_board_rename_retries_while_a_reader_holds_the_file(tmp_path, monkeypatch):
+    # T-2358 (30 Oct 07:10, WinError 5): the live server reads BOARD.md through its bind; a rename over a file that is
+    # open fails on Windows, so the write is retried a few times, and a lasting failure leaves no .tmp behind
+    target = tmp_path / "BOARD.md"
+    target.write_text("old", encoding="utf-8")
+    real, calls, waits = tasks.os.replace, [], []
+
+    def held_twice(src, dst):
+        calls.append(dst)
+        if len(calls) <= 2:
+            raise PermissionError(5, "Access is denied")
+        real(src, dst)
+
+    monkeypatch.setattr(tasks.os, "replace", held_twice)
+    tasks._atomic_write(target, "new", wait=waits.append)
+    assert target.read_text(encoding="utf-8") == "new" and len(calls) == 3 and len(waits) == 2
+
+    monkeypatch.setattr(tasks.os, "replace", lambda src, dst: (_ for _ in ()).throw(PermissionError(5, "Access is denied")))
+    with pytest.raises(SystemExit, match="export --discard-hand-edits"):
+        tasks._atomic_write(target, "newer", wait=waits.append)
+    assert target.read_text(encoding="utf-8") == "new" and not (tmp_path / "BOARD.md.tmp").exists()

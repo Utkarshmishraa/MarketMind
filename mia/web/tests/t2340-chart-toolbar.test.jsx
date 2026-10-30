@@ -139,8 +139,8 @@ describe('T-2340 the page: pick bar on top, the switches in one toolbar, no menu
     const why = whyTexts({});
     const notes = learnNotes(toolbarButtons(chartToggleDefaults(), {indexSeries: false}), why);
     expect(notes.filter(n => n.text === why.ema)).toHaveLength(1);
-    expect(notes.map(n => n.key)).toEqual(expect.arrayContaining(['show:mine', 'ind:vwap', 'ind:volume', 'group:levels']));
-    expect(notes.some(n => n.key === 'ind:rsi14')).toBe(false);   // off by default
+    expect(notes.map(n => n.key)).toEqual(expect.arrayContaining(['show:mine', 'ind:vwap', 'group:levels']));
+    expect(notes.some(n => n.key === 'ind:rsi14' || n.key === 'ind:volume')).toBe(false);   // off by default (T-1637: VWAP + EMA 20 only)
     const props = viewProps(resolveView({kind: 'stock', symbol: 'RELIANCE'}, []));
     const on = render(<LiveChartView {...props} learn />);
     expect(on).toMatch(/data-testid="live-chart-learn"/);

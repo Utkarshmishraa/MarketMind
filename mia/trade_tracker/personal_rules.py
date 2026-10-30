@@ -14,6 +14,7 @@ from pathlib import Path
 import market_schedule
 from market_contracts.event_kinds import STOP_HIT_KINDS
 from market_contracts.session_date import IST   # the one IST (was a second copy here)
+from trade_tracker.delivery import SOLD_FROM_HOLDINGS   # T-2389
 
 # T-1115: a stop exit of a leg. TRAILING_STOP_HIT = the stop that was hit had been moved by the MIA trailing rule
 # (TRAIL_MOVED), the same kind the idea engine raises for a trailed idea stop (ideas/lifecycle.py), so the alert is
@@ -414,6 +415,13 @@ def closed_rule_review(pos: dict, *, event_types, idea_linked: bool, limits: dic
     """The rule checks of ONE closed leg, from its fills, the stop recorded at entry and the settings only. Each check
     {id, label, status KEPT | BROKEN | N/A | UNAVAILABLE, detail}; `broken` names the broken ids, `verdict` is
     RULES_BROKEN / PARTLY_CHECKED / RULES_KEPT and `learn` names only the broken rules and their cost. Advisory only."""
+    if pos.get("close_kind") == SOLD_FROM_HOLDINGS:
+        # T-2389: a sale of shares the account held (bought in an earlier session, no entry the Tracker watched): the
+        # trade rules (entry stop, entry window, chase, plan exit, size) do not apply; said so, never "rules broken"
+        return {"checks": [{"id": "holdings", "label": "Sale from your holdings", "status": "N/A",
+                            "detail": "shares you held, sold today: no trade entry, stop or plan to check"}],
+                "broken": [], "verdict": "NOT_A_TRADE", "learn": "A sale from your holdings: no trade rules apply.",
+                "basis": REVIEW_BASIS}
     checks: list[dict] = []
     stop, source, stop_at = entry_stop_of(pos)
     opened, closed = _ist(pos.get("opened_at")), _ist(pos.get("closed_at"))

@@ -359,6 +359,16 @@ def report_inbox_row(conn: sqlite3.Connection, item: dict, now: datetime | None 
     return report_in(conn, tracked_idea(conn, linked_trade(conn, fact)), now, bus)
 
 
+def report_reopened_row(conn: sqlite3.Connection, item: dict, now: datetime | None = None, bus=None) -> dict | None:
+    """T-2014: an inbox row raised from information only to PENDING_APPROVAL after intake (Inbox.reopen_in) is judged
+    again like a new row. Its earlier NOT_ALERT verdict was about the old status, so it is dropped first (a real alert
+    recorded for the row stays, and the report is then a DUPLICATE of it)."""
+    if not has_tables(conn):
+        return None
+    conn.execute("DELETE FROM alert_refs WHERE producer_ref=? AND decision=?", (item["event_id"], NOT_ALERT))
+    return report_inbox_row(conn, item, now, bus)
+
+
 def tracked_idea(conn: sqlite3.Connection, fact: Fact) -> Fact:
     """AT-8 (T-1042): an unheld idea's STOP_HIT is ACTION only while the trader tracks the idea (a WAITING_ENTRY or
     ENTERED link: alert_budget.TRACKED_LINK_STATES); facts.from_inbox tiers it INFO without that knowledge, so it is

@@ -36,6 +36,7 @@ import {
 import PnlContractFigures from '../personal/PnlContractFigures';
 import ResearchDrawer from './ResearchDrawer';
 import MorningBrief from './MorningBrief';
+import {sourceWords} from '@/lib/ui-core/fact-format.js';
 import EveningRecap from './EveningRecap';
 import NiftyPlanCard, {niftyPlanView, PlanHistory} from './NiftyPlanCard';
 import {briefTiles, indexTiles, niftyPlanTiles, recapTiles} from './drawerTiles';
@@ -138,7 +139,8 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
     chains: chainColumns(chains, {nowMs: now, staleAfterS: staleSeconds}), learn,
     news: newsView(news, monitor?.data), gap: gaps[0], gaps, prevRanges, events,
     showPre: PRE_PHASES.has(phase.id), plan: plan?.data, planError: plan?.error || '', planAsOf: plan?.data?.as_of || null,
-    dashboardSource: `Dashboard company quotes · ${universe?.source || 'Kite quote snapshot'}`,
+    // T-2357: the universe source is often a web address (the NSE indices file): in words, the address only in the tooltip
+    dashboardSource: `Dashboard company quotes · ${universe?.source ? sourceWords(universe.source) : 'Kite quote snapshot'}`,
     dashboardAsOf: heatStamp, dashboardStale: heatFresh.stale || Boolean(frozen),
     dashboardLoading: ['LOADING', 'SWITCHING', 'FILLING'].includes(universe?.status),
     moverLists, briefMovers,

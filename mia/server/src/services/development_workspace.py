@@ -89,6 +89,21 @@ def status_dates(text: str) -> dict:
     return out
 
 
+# T-2360 (owner 30 Oct 2026: "tickets should be priorities and assigned severity"): severity is the impact, kept apart
+# from the priority (the order of work). It is a marker right after the title's priority prefix, "P2 · S2 · title",
+# written by `scripts/tasks.py add|update --severity`; a ticket without one has no severity yet. This is its one parser
+# (tasks.py rebuilds titles through split_severity too).
+SEVERITY_WORDS = {'S1': 'trading data, money or safety', 'S2': 'page or feature broken',
+                  'S3': 'slow, cosmetic or tooling'}
+_SEVERITY_RX = re.compile(r'^(\s*(?:\*\*)?\s*P[0-3]\b\s*[·:\-–—]?\s*)?(?:(S[1-3])\b\s*[·:\-–—]\s*)?(.*)$', re.S | re.I)
+
+
+def split_severity(title: str) -> tuple[str, str | None, str]:
+    """(priority prefix as written, 'S1'|'S2'|'S3' or None, the rest of the title)."""
+    m = _SEVERITY_RX.match(title or '')
+    return m.group(1) or '', m.group(2).upper() if m.group(2) else None, m.group(3)
+
+
 def parse_tracker(text: str) -> list[dict]:
     """Parse only declared Markdown table rows, never execute document content. Each row carries `dates` (T-1625):
     the known status dates, {} when none are known."""
@@ -129,6 +144,8 @@ def parse_tracker(text: str) -> list[dict]:
                 data.get('Tasks'), data.get('Notes'),
             ) if value and value != '—')),
             'source': TRACKER.name, 'dates': dates.get(identity, {})}
+        severity = split_severity(row['title'])[1]   # T-2360: None = not set
+        row.update(severity=severity, severity_word=SEVERITY_WORDS.get(severity))
         rows.setdefault(identity, row)
     return list(rows.values())
 

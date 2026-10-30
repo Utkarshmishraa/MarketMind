@@ -25,9 +25,9 @@ test('T-2113 Dashboard and Trades show the same day net incl. open trades, never
   await expect(tile).not.toContainText('2,472');
   await tile.click();
   await expect(page.locator('.ui-drawer[data-open="true"]').getByTestId('day-net-parts'))
-    .toHaveText('Day net −₹11,030.89 = Kite positions P&L −Rs 10,860 (closed −Rs 2,400, open −Rs 8,460) − charges Rs 171 paid today (live)');
+    .toHaveText('Day net −₹11,030.89 = Kite positions P&L −₹10,860 (closed −₹2,400, open −₹8,460) − charges ₹171 paid today (live)');
   await expect(page.locator('.ui-drawer[data-open="true"]').getByTestId('day-net-m2m'))
-    .toHaveText("Today's move from the previous close: −Rs 13,223 before charges (not the day net)");
+    .toHaveText("Today's move from the previous close: −₹13,223 before charges (not the day net)");
 });
 
 test('T-2113 Trades Net today is the same day net with its parts in the drawer', async ({page}) => {
@@ -40,7 +40,7 @@ test('T-2113 Trades Net today is the same day net with its parts in the drawer',
   await expect(net.locator('.ui-kpi-value')).toHaveText('−₹11,031', {timeout: 40_000});
   await net.click();
   const detail = page.locator('.ui-drawer[data-open="true"]').getByTestId('net-today-detail');
-  await expect(detail).toContainText('Charges paid today: Rs 171');
+  await expect(detail).toContainText('Charges paid today: ₹171');
   await expect(detail.getByTestId('net-today-asof')).toContainText('live');
 });
 

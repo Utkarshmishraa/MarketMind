@@ -12,7 +12,7 @@ import {useDrawer} from '@/components/ui/Drawer';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {breakpointFor} from '@/lib/ui-core/breakpoint.js';
 import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
-import {ALERT_FOCUS_EVENT, focusFromSearch} from '@/components/alerts-global/alert-count';
+import {ALERT_FOCUS_EVENT, focusFromSearch, NO_ACTIVE_ALERTS} from '@/components/alerts-global/alert-count';
 import {useQuery} from '@tanstack/react-query';
 import {QUERY_KEYS} from '@/hooks/query-core';
 import {fetchShellMachine} from '@/lib/use-shell-status';
@@ -43,6 +43,9 @@ import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import {readLearn, writeLearn} from '@/components/shell/teaching';
 import DeskPriorAlerts from './DeskPriorAlerts';
 import TodayPlanStrip from './TodayPlanStrip';
+
+/** T-1261: how long an Alerts-button focus flashes its card (or shows "No active alerts"): 3 s, under 3 flashes a second. */
+export const FOCUS_FLASH_MS = 3000;
 
 function RowButtons({rows, empty, extra, onSelect}) {
   const drawer = useDrawer();
@@ -187,12 +190,28 @@ export default function DeskApp() {
     window.addEventListener(ALERT_FOCUS_EVENT, onFocus);
     return () => window.removeEventListener(ALERT_FOCUS_EVENT, onFocus);
   }, []);
+  // T-1261 (owner 30 Oct): the alerted card opens (its lane unfolded), scrolls into view and flashes for FOCUS_FLASH_MS;
+  // with no alert waiting the Desk says "No active alerts" for the same time
+  const [focusMark, setFocusMark] = useState(null);   // {key} | {none: true}
   useEffect(() => {
     if (!focusReq || !reads.monitor) return;
     const hit = M.focusTarget(desk, focusReq, isAcked);
-    if (hit) setSelected(hit.key);
+    if (hit) {
+      laneFoldKeys(hit.row.lane).forEach(k => { if (folds[k] === false) setFold(k, true); });
+      setSelected(hit.key);
+    }
+    setFocusMark(hit ? {key: hit.key} : {none: true});
     setFocusReq(null);
-  }, [focusReq, desk, reads.monitor, isAcked]);
+  }, [focusReq, desk, reads.monitor, isAcked]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!focusMark) return undefined;
+    if (focusMark.key) {
+      const node = [...(rootRef.current?.querySelectorAll('[data-testid="desk-row"]') || [])].find(n => n.getAttribute('data-key') === focusMark.key);
+      node?.scrollIntoView({block: 'nearest'});
+    }
+    const t = setTimeout(() => setFocusMark(null), FOCUS_FLASH_MS);
+    return () => clearTimeout(t);
+  }, [focusMark]);
 
   const base = selected ? desk.byKey.get(selected) || lastRows.current.get(selected) || null : null;
   selectedKind.current = base?.kind || null;
@@ -233,7 +252,7 @@ export default function DeskApp() {
   const crit = desk.critical?.length || 0;
   useEffect(() => { setPageTitle(M.composeTitle(crit, null, baseTitle()).title); }, [crit]);
   useEffect(() => () => setPageTitle(null), []);
-  const list = <DeskList desk={env.phone ? phoneTab.list(desk) : desk} selected={selected} glossary={glossary} onSelect={setSelected} bp={env.bp} phone={env.phone} folds={folds} setFold={setFold}
+  const list = <DeskList desk={env.phone ? phoneTab.list(desk) : desk} selected={selected} flash={focusMark?.key || null} glossary={glossary} onSelect={setSelected} bp={env.bp} phone={env.phone} folds={folds} setFold={setFold}
     isAcked={isAcked} laneFoot={lane => <CapLine lane={lane} test={test} />} />;
   const top = (
     <>
@@ -250,6 +269,7 @@ export default function DeskApp() {
       {/* T-1607: the Desk's state lines, urgent first (desk-view.js stateLines, as the old Desk) */}
       {lines.map(ln => <p key={ln.key} className={styles.stateline} data-tone={ln.tone} role={ln.tone === 'bad' ? 'alert' : 'status'} title={ln.title}
         data-testid={ln.key === 'mon' ? 'desk-monitor-down' : `desk-state-${ln.key}`}>{ln.text}</p>)}
+      {focusMark?.none ? <p className={styles.stateline} role="status" data-testid="desk-focus-none">{NO_ACTIVE_ALERTS}</p> : null}
       <DeskTour tour={tour} />
       <DeskKeys ctx={keyCtx} tour={tour} src={src} now={now} />
       <AlertLine desk={desk} isAcked={isAcked} actions={actions} readOnly={env.readOnly} onSelect={setSelected} />

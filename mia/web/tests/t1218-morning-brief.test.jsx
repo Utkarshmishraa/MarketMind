@@ -11,10 +11,12 @@ const PREMARKET_PLAN = {
   morning_brief: {
     bias: {value: 'RANGE', source: 'Orchestrator regime snapshot', as_of: BRIEF_AT, stale: false},
     levels: {
-      above: {text: 'above 25,250 -> next 25,300 / 25,400', trigger: {text: '25,250', source: 'Kite daily candle', as_of: BRIEF_AT, stale: false},
-        next: [{text: '25,300', source: 'Insight OI resistance', as_of: BRIEF_AT, stale: false}, {text: '25,400', source: 'Insight max pain', as_of: BRIEF_AT, stale: false}]},
-      below: {text: 'below 25,000 -> next 24,900', trigger: {text: '25,000', source: 'Kite daily candle', as_of: BRIEF_AT, stale: false},
-        next: [{text: '24,900', source: 'Insight OI support', as_of: BRIEF_AT, stale: false}]},
+      // T-2382: each side is the plan rule's ladder (previous-day high/low + daily-ATR steps); OI levels are context
+      above: {text: 'above 25,250 -> 25,302 -> 25,346 -> 25,430', trigger: {text: '25,250', source: 'Kite daily candle', as_of: BRIEF_AT, stale: false},
+        next: [25302, 25346, 25430].map(v => ({text: v.toLocaleString('en-IN'), label: 'previous-day high + ATR step', source: 'Kite daily candles to 2026-10-07 (stored), the 09:30 plan rule', as_of: BRIEF_AT, stale: false}))},
+      below: {text: 'below 25,000: no further level below is on record (no daily ATR held)', trigger: {text: '25,000', source: 'Kite daily candle', as_of: BRIEF_AT, stale: false},
+        next: []},
+      option_interest: [{label: 'OI resistance', text: '25,300', source: 'Insight OI resistance', as_of: BRIEF_AT, stale: false}],
     },
     india_vix: {value: 13.12, source: 'Insight index snapshot', as_of: BRIEF_AT, stale: true},
     pcr: {value: null, reason: 'option data not published yet'},
@@ -32,7 +34,11 @@ describe('T-1218 Dashboard brief and evening recap', () => {
     const html = renderToStaticMarkup(<MorningBrief plan={PREMARKET_PLAN} leaders={[]} laggards={[]} movers={{rising: [], falling: []}} />);
     const brief = text(html);
     expect(brief).toContain('RANGE');
-    expect(brief).toContain('above 25,250 -> next 25,300 / 25,400');
+    expect(brief).toContain('above 25,250 -> 25,302 -> 25,346 -> 25,430');
+    expect(brief).toContain('below 25,000: no further level below is on record');
+    expect(brief).toContain('the 09:30 plan rule');
+    expect(brief).toContain('Option interest (context, not part of the ladder)');
+    expect(brief).toContain('OI resistance 25,300');
     expect(brief).toContain('Not available (option data not published yet)');
     expect(brief).toContain('older than the session');
     expect(brief).toContain('Kite daily candle');

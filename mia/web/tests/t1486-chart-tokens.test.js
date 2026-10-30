@@ -82,7 +82,7 @@ for (const theme of ['dark', 'light']) {
       for (const kind of [null, 'deuteranopia', 'protanopia']) expect(deltaE(t.up, t.down, kind), String(kind)).toBeGreaterThanOrEqual(20);
     });
     it('the indicators drawn by default stay apart from each other under colour blindness', () => {
-      expect(onByDefault.length).toBeGreaterThanOrEqual(3);
+      expect([...onByDefault].sort()).toEqual(['act', 'dec']);   // T-1637 (owner 30 Oct): VWAP (act) + EMA 20 (dec) only
       for (const [a, b] of pairs(onByDefault)) {
         for (const kind of [null, 'deuteranopia', 'protanopia']) expect(deltaE(t[a], t[b], kind), `${a}/${b} ${kind}`).toBeGreaterThanOrEqual(15);
       }

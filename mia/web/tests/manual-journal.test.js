@@ -48,7 +48,7 @@ describe('row mapping', () => {
 
 describe('today view', () => {
   it('lists open positions plus closed legs, skipping closed rows of the positions feed; totals come from the Tracker day block', () => {
-    const day = { trades: 18, open_legs: 2, total: 1234.5, realised: 1000, unrealised: 234.5 };
+    const day = { trades: 18, open_legs: 2, total: 99, realised: 1000, unrealised: 234.5, day_net: { gross: 1234.5 } };   // T-2260: the day net's gross
     const v = kiteView({ as_of: '2026-10-05T05:00:00Z', items: [OPEN, CLOSED_TODAY_IN_POSITIONS], day }, { items: [TRADE] });
     expect(v.open).toHaveLength(1);
     expect(v.closed).toHaveLength(1);

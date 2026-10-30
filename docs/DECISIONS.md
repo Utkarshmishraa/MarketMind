@@ -208,3 +208,24 @@ before the switch keep their stored HELD_BACKTEST status (history, never rewritt
 extensions (T-1358, T-2077) above; rule A1 "backtest not negative" for the Ready lane in
 `docs/reviews/2026-10-28-ui-rethink.md` (28 Oct); and the 25 Oct owner decision that the gate leaves shadow only after a
 certified family. The holding modes stay in the code for a future owner decision.
+
+## 30 Oct 2026: the live regime LOW_VOLATILITY is a RANGE day (owner)
+Owner, 30 Oct 11:00 IST (multiple choice, T-2282 with T-2272): LOW_VOLATILITY counts as RANGE (sideways: both sides
+allowed, range-day handling), not UNKNOWN. `regime.classify_regime` gives LOW_VOLATILITY only for a NIFTY trend score of
+-1..1 with low ATR %, the same scores as RANGE_BOUND. Built in the one mapping, `orchestrator/regime_vocab.py`
+(`_ORCHESTRATOR_LIVE`): idea evidence, the AGAINST / WITH / NEUTRAL alignment (`ideas/intraday_regime.py`), the plan
+bias, session outcomes, the replay studies and the backtest regime report all read it from there. Effect: in such a
+session the current regime is RANGE, so the alignment is NEUTRAL and the AGAINST-trend hold does not apply to either
+side; before, the label was UNMAPPED and the idea's regime had no current basis. HIGH_VOLATILITY, UNCERTAIN, EVENT_RISK
+and the bare BREAKOUT / BREAKDOWN labels stay UNMAPPED. Not a backtest input (the backtest cells are keyed on the
+previous close's daily regime), so the backtest fingerprint is unchanged.
+
+## 30 Oct 2026: the same-side cap counts only live ideas and is decided again (owner)
+Owner, 30 Oct 11:00 IST (multiple choice, T-2014): the per-side cap (`ideas.yaml side_cap`, 3, UNCALIBRATED, number
+unchanged) counts only LIVE ideas. A slot is held by an option idea raised as approvable while the idea is live and its
+entry card is pending or approved; a LAPSED, rejected or information-only card frees it. The cap is decided again at
+every entry event of an idea, and a live idea held by the cap alone is decided again when a slot of its side frees,
+oldest first: its card (same event, same levels) becomes approvable inside that card's own approval window, never a
+fresh one, recorded in the card's history and judged again by the one alert service. The Desk says "Information only:
+3-per-side limit full" for a capped idea, and the approve route refuses it. Owner 30 Oct 12:40: built tonight,
+replay-tested on the day's recorded ideas, live from Monday's open (not an in-session hotfix).

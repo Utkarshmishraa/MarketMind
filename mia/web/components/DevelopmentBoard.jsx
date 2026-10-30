@@ -10,7 +10,7 @@
 import {useEffect, useMemo, useState} from 'react';
 import {DrawerEntry} from '@/components/ui/Drawer';
 import {useLiveQuery} from '@/lib/use-live-query';
-import {boardView, groupBy, searchText, STAGES, VIEW, AREAS, GOALS, PRIORITY_WORDS} from '@/lib/dev-board-view';
+import {boardView, groupBy, listRows, severityOptions, STAGES, VIEW, AREAS, GOALS, PRIORITY_WORDS} from '@/lib/dev-board-view';
 import styles from './DevelopmentBoard.module.css';
 import PageHeader from './ui/PageHeader';
 import IconButton from './ui/IconButton';
@@ -67,6 +67,7 @@ function writeAddress(view, ticket) {
 function Tags({row, showArea = true}) {
   return <span className={styles.tags}>
     <span className={styles.priority} data-priority={row.priorityWord}>{row.priorityWord}</span>
+    {row.severity && <span className={styles.severity} data-severity={row.severity} title="Severity: the impact">{row.severityWord}</span>}
     {row.blocked && <span className={styles.stuck} data-stuck-tag>Blocked</span>}
     {showArea && <span className={styles.tag}>{row.area}</span>}
     <span className={styles.tag} title={row.dateNote} data-date-source={row.dateSource || 'unknown'}>{row.age}</span>
@@ -141,27 +142,17 @@ function useSearchIds(query, lean) {
 }
 
 function List({view, onOpen, filters, setFilters, lean}) {
-  const {owner, category, stage, area, goal, priority, query} = filters;
+  const {owner, category, stage, area, goal, priority, severity, query} = filters;
   const set = key => event => setFilters(f => ({...f, [key]: event.target.value}));
   const ids = useSearchIds(query, lean);
-  const rows = useMemo(() => view.rows.filter(row => {
-    const r = row.raw;
-    if (owner !== 'All' && !(r.owner || '').includes(owner)) return false;
-    if (category === 'Tasks' && !['TASK', 'REVIEW'].includes(r.category)) return false;
-    if (category === 'Decisions' && r.category !== 'DECISION') return false;
-    if (category === 'Findings' && r.category !== 'FINDING') return false;
-    if (category === 'Requirements' && r.category !== 'REQUIREMENT') return false;
-    if (stage !== 'All' && row.stage !== stage) return false;
-    if (area !== 'All' && row.area !== area) return false;
-    if (goal !== 'All' && row.goal !== goal) return false;
-    if (priority !== 'All' && row.priorityWord !== priority) return false;
-    return !query || (ids ? ids.has(r.id) : searchText(r).includes(query.toLowerCase()));
-  }).sort((a, b) => (a.stage === 'live') - (b.stage === 'live') || (b.stuck - a.stuck) || ((b.days ?? -1) - (a.days ?? -1))), [view, owner, category, stage, area, goal, priority, query, ids]);
+  const rows = useMemo(() => listRows(view.rows, filters, ids), [view, filters, ids]);
+  const severities = useMemo(() => severityOptions(view.rows), [view]);
   return <div className={styles.listView} data-testid="dev-list">
     <div className={styles.toolbar}>
       <input aria-label="Search tasks" placeholder="Search words or a ticket number" value={query} onChange={set('query')} />
       <label>Stage <select value={stage} onChange={set('stage')}><option value="All">All</option>{STAGES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
       <label>Priority <select value={priority} onChange={set('priority')}><option value="All">All</option>{Object.values(PRIORITY_WORDS).map(word => <option key={word}>{word}</option>)}</select></label>
+      <label>Severity <select value={severity} onChange={set('severity')}><option value="All">All</option>{severities.map(word => <option key={word}>{word}</option>)}</select></label>
       <label>Goal <select value={goal} onChange={set('goal')}><option>All</option>{GOALS.map(([name]) => <option key={name}>{name}</option>)}</select></label>
       <label>Area <select value={area} onChange={set('area')}><option>All</option>{AREAS.map(([name]) => <option key={name}>{name}</option>)}</select></label>
       <label>Owner <select value={owner} onChange={set('owner')}>{['All', 'Codex', 'Claude', 'User'].map(item => <option key={item}>{item}</option>)}</select></label>
@@ -193,7 +184,7 @@ function HeaderLine({view}) {
   </span>;
 }
 
-const NO_FILTERS = {owner: 'All', category: 'Tasks', stage: 'All', area: 'All', goal: 'All', priority: 'All', query: ''};
+const NO_FILTERS = {owner: 'All', category: 'Tasks', stage: 'All', area: 'All', goal: 'All', priority: 'All', severity: 'All', query: ''};
 
 export default function DevelopmentBoard({initialView = 'overview'}){
   const [view,setView]=useState(VIEW_IDS.has(initialView)?initialView:'overview'),[selected,setSelected]=useState(null),[copied,setCopied]=useState(false);

@@ -8,8 +8,8 @@ levels must be clearly marked and more indicators are wanted. One implementation
   through the insight_data history endpoint (T-1176: insight_data is the one Kite REST history gateway; it owns Kite pacing,
   the completed-candle cache and single flight). This module never calls Kite historical itself.
 - Display cache: one JSON file per symbol+interval under data/zerodha (the day file is the existing
-  candles_{SYMBOL}_day.json kept by candle_sync, same row shape). Only the missing head/tail of a request is read,
-  and only from insight_data.
+  candles_{SYMBOL}_day.json kept by candle_sync, same row shape). Only the missing head/tail of a request (and, T-2416,
+  a gap inside the newest session) is read, and only from insight_data.
 - Indicators are assembled here from the one shared implementation (market_contracts/indicators.py through the
   numpy adapter wilder_indicators.py, T-958; audit C-003) and returned under ``indicators`` aligned to ``candles`` (null where undefined). VWAP is null for indices
   (audit C-002: index candles carry no volume).
@@ -453,9 +453,16 @@ def cache_path(symbol: str, interval: str, base: Path | None = None) -> Path:
     return (base or CANDLE_DIR) / f"candles_{symbol.upper()}_{interval}.json"
 
 
-def _lock_for(path: Path) -> threading.Lock:
+def _lock_for(path: Path, table: dict[str, threading.Lock] | None = None) -> threading.Lock:
+    """The lock of ``path`` in ``table`` (default: the file read/write locks)."""
     with _locks_guard:
-        return _file_locks.setdefault(str(path), threading.Lock())
+        return (_file_locks if table is None else table).setdefault(str(path), threading.Lock())
+
+
+# T-2416 (NIFTY chart, live 30 Oct 2026): one merge of a top-up into a cache file at a time (reload, merge, write), so
+# two top-ups of the same file (a background tail top-up and a scroll-back or gap read) never write over each other's rows.
+# A lock of its own: save_cache / load_cache take the file lock inside it.
+_merge_locks: dict[str, threading.Lock] = {}
 
 
 def _normalise_cached(rows: list, interval: str) -> list[dict]:
@@ -598,23 +605,82 @@ def merge_fetched(cached: list[dict], fresh: list[dict]) -> tuple[list[dict], bo
     return cached[:start] + [merged[t] for t in sorted(merged)], added, moved_at
 
 
+def merge_into_cache(symbol: str, interval: str, fresh: list[dict], base: Path | None = None, *,
+                     snapshot: list[dict], reset: bool = False) -> tuple[list[dict], bool, set]:
+    """Lay ``fresh`` over the cache AS IT IS NOW and keep the result: (rows, a new time was added, the times whose row
+    changed). One merge per file at a time (_merge_locks); runs in a worker thread.
+
+    T-2416 (NIFTY chart, live 30 Oct 2026; 15-minute chart: today's bars before 14:30 gone, 5-minute: before 14:40):
+    the background tail top-up merged its rows into the read's ``cached`` variable, which the same read had meanwhile cut
+    down to the bars it answers with (bars final at the last tail read; after a restart that read is the previous
+    evening's, so every bar of today was cut) and wrote that over the file. Now the merge reloads the cache (the
+    parsed copy in memory when the file is unchanged) and never sees a read's answer. ``snapshot`` (the rows the read
+    started from) is used only when the file cannot be read; ``reset`` (a re-adjusted equity) starts empty."""
+    with _lock_for(cache_path(symbol, interval, base), _merge_locks):
+        current = [] if reset else (load_cache(symbol, interval, base) or snapshot)
+        rows, added, moved_at = merge_fetched(current, fresh)
+        if reset or added or moved_at:   # T-1660: an unchanged tail (a closed market's last candle) rewrites nothing
+            # A day file is shared (data_fetcher and candle_sync read candles_<SYM>_day.json) and its forming bar is the
+            # whole day, so a moved day bar is always written: memory-only left the file on the first read's value all
+            # session for every other reader. Day files are small; intraday files are not, and T-2184: a changed
+            # intraday file is written at most once per INTRADAY_FILE_WRITE_EVERY_S.
+            if reset or interval == "day" or ((added or moved_at - {rows[-1]["time"]})
+                                              and intraday_write_due(symbol, interval, base)):
+                save_cache(symbol, interval, rows, base)
+            else:   # T-1714 / T-2184: kept in memory until the next due write (the forming bar alone never writes)
+                remember_cache(symbol, interval, rows, base)
+        return rows, added, moved_at
+
+
 def _time(c: dict) -> int:
     return c["time"]
 
 
+# T-2416 (NIFTY chart, live 30 Oct 2026): open time (epoch s) through which the newest session's bars were read from
+# Kite by a gap fill, per (cache dir, symbol, interval). A bar Kite does not have (no trade in that minute: an illiquid stock) is
+# then not asked again by this process; a restart asks once more.
+_GAP_CHECKED: dict[tuple, int] = {}
+
+
+def session_gap(cached: list[dict], interval: str, checked_through: int = 0) -> datetime | None:
+    """The open (UTC) of the first bar missing between the session open of the newest cached bar's day and that bar,
+    or None. The open is the day's own (market_schedule through market_state_service; Muhurat 8 Nov 2026: 14:20), never
+    a fixed 09:15; a day the calendar does not know is not checked. Bars at or before ``checked_through`` were already
+    asked of Kite (_GAP_CHECKED). Day candles have no session grid."""
+    if not cached or interval == "day":
+        return None
+    from src.services import market_state_service as ms
+    last = cached[-1]["time"]
+    opened = ms.session_open_at(datetime.fromtimestamp(last, IST).date(), "CM_CAS")
+    if opened is None:
+        return None
+    open_ts, step = int(opened.timestamp()), INTERVAL_MINUTES[interval] * 60
+    held = {c["time"] for c in cached[bisect.bisect_left(cached, open_ts, key=_time):]}
+    for t in range(open_ts, last, step):
+        if t > checked_through and t not in held:
+            return datetime.fromtimestamp(t, timezone.utc)
+    return None
+
+
 def missing_windows(cached: list[dict], interval: str, from_dt: datetime, to_dt: datetime,
-                    now: datetime | None = None) -> list[tuple[datetime, datetime]]:
+                    gap_from: datetime | None = None) -> list[tuple[datetime, datetime]]:
     """Which parts of [from, to] the cache cannot answer. The tail after the newest cached candle is always
-    refetched from that candle (it may still have been forming when it was stored)."""
+    refetched from that candle (it may still have been forming when it was stored). ``gap_from`` (session_gap: a bar
+    missing inside the newest session) moves the start of that read back to the gap, so the session from its open is
+    complete in the answer; a gap outside [from, to] is not this read's to fill."""
     if not cached:
         return [(from_dt, to_dt)]
     first = datetime.fromtimestamp(cached[0]["time"], timezone.utc)
     last = datetime.fromtimestamp(cached[-1]["time"], timezone.utc)
+    if gap_from is not None and not from_dt <= gap_from <= to_dt:
+        gap_from = None
     out: list[tuple[datetime, datetime]] = []
     if from_dt < first - timedelta(days=1):
         out.append((from_dt, first))
     if to_dt > last:
-        out.append((last, to_dt))
+        out.append((min(last, gap_from) if gap_from is not None else last, to_dt))
+    elif gap_from is not None:
+        out.append((gap_from, to_dt))
     return out
 
 
@@ -675,8 +741,11 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
     if interval not in INTERVAL_MINUTES:
         raise KiteHistoryError("Unsupported interval", 422)
     cached = await asyncio.to_thread(load_cache, symbol, interval, cache_base)   # T-1675: a cold parse never holds the loop
-    windows = missing_windows(cached, interval, from_dt, to_dt)
     tail_key = (str(cache_base or CANDLE_DIR), symbol, interval)
+    gap = session_gap(cached, interval, _GAP_CHECKED.get(tail_key, 0))
+    windows = missing_windows(cached, interval, from_dt, to_dt, gap_from=gap)
+    gap_asked = gap is not None and any(start == gap for start, _end in windows)
+    gap_through = cached[-1]["time"] if cached else 0   # a gap read asks Kite for every bar up to the newest held one
     fetched_before = _TAIL_FETCHED.get(tail_key)
     if fetched_before is None and cached:   # T-1928: a final tail read kept by an earlier process
         kept = await asyncio.to_thread(kept_tail_at, tail_key[0], symbol, interval)
@@ -691,6 +760,7 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
     source = "cache"
     tok: int | None = None
     tail_pending = False
+    answer: list[dict] | None = None   # the rows a read answers with when its top-up is still running
 
     async def top_up() -> None:
         """Kite (through market-data) for the missing windows, the cache updated: the read as it always was."""
@@ -740,23 +810,16 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                                 c["date"] = c["date"][:10]
                             fresh[c["time"]] = c   # a later window's row wins, as in the one merged dict before
                             fetched += 1
-                    # a re-adjusted (reset) cache starts empty and is always rewritten
-                    rows, added, moved_at = merge_fetched([] if reset else cached, list(fresh.values()))
                 finally:
                     close = getattr(client, "aclose", None)
                     if close:
                         await close()
-                if reset or added or moved_at:   # T-1660: an unchanged tail (a closed market's last candle) rewrites nothing
-                    cached = rows
-                    # A day file is shared (data_fetcher and candle_sync read candles_<SYM>_day.json) and its forming bar
-                    # is the whole day, so a moved day bar is always written: memory-only left the file on the first
-                    # read's value all session for every other reader. Day files are small; intraday files are not, and
-                    # T-2184: a changed intraday file is written at most once per INTRADAY_FILE_WRITE_EVERY_S.
-                    if reset or interval == "day" or ((added or moved_at - {cached[-1]["time"]})
-                                                      and intraday_write_due(symbol, interval, cache_base)):
-                        await asyncio.to_thread(save_cache, symbol, interval, cached, cache_base)
-                    else:   # T-1714 / T-2184: kept in memory until the next due write (the forming bar alone never writes)
-                        await asyncio.to_thread(remember_cache, symbol, interval, cached, cache_base)
+                # a re-adjusted (reset) cache starts empty and is always rewritten
+                cached, _added, _moved = await asyncio.to_thread(merge_into_cache, symbol, interval,
+                                                                 list(fresh.values()), cache_base, snapshot=cached,
+                                                                 reset=reset)
+                if gap_asked and not reset:   # every bar of the session up to the newest one was asked of Kite
+                    _GAP_CHECKED[tail_key] = max(_GAP_CHECKED.get(tail_key, 0), int(gap_through))
                 if any(end == to_dt for _start, end in windows):   # only a read that asked for the tail refreshes it
                     _TAIL_FETCHED[tail_key] = (time.monotonic(), now or datetime.now(timezone.utc))
                     if now is not None and tail_is_final(now, now, interval):   # T-1928: kept across a restart
@@ -797,22 +860,26 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                     cached = await asyncio.to_thread(load_cache, symbol, interval, cache_base)
                     source = "cache"
             elif interval == "day":
-                cached, tail_pending = complete_days(cached, fetched_before[1] if fetched_before else None,
+                answer, tail_pending = complete_days(cached, fetched_before[1] if fetched_before else None,
                                                      now or datetime.now(timezone.utc)), True
             else:
                 # only bars that were final when they were stored: a bar still forming at the last tail read is left
-                # out (the live ticks draw it), never shown with the values it had then
+                # out (the live ticks draw it), never shown with the values it had then. Only the NEWEST stored bar can
+                # have been forming: every older one was read again by the tail read that brought a newer bar (a tail
+                # read starts at the newest bar), after it had closed. T-2416 (NIFTY chart, live 30 Oct 2026): the old
+                # rule kept only bars that closed before the last tail read, and after a restart that read is the
+                # previous evening's kept one (tail_state), so the answer dropped every bar of today.
                 fetched_at = fetched_before[1] if fetched_before else None
-                step = INTERVAL_MINUTES[interval] * 60
-                keep = [c for c in cached if fetched_at is not None and c["time"] + step <= fetched_at.timestamp()]
-                if fetched_at is None:
-                    keep = cached[:-1]
-                cached, tail_pending = keep or cached[:0], True
+                newest_final = fetched_at is not None and (
+                    cached[-1]["time"] + INTERVAL_MINUTES[interval] * 60 <= fetched_at.timestamp())
+                answer, tail_pending = (cached if newest_final else cached[:-1]), True
+    # The answer is a separate list: ``cached`` stays the cache the top-up (maybe still running) belongs to.
+    shown = cached if answer is None else answer
     lo, hi = int(from_dt.timestamp()), int(to_dt.timestamp())
-    rows = cached[bisect.bisect_left(cached, lo, key=_time):bisect.bisect_right(cached, hi, key=_time)]
+    rows = shown[bisect.bisect_left(shown, lo, key=_time):bisect.bisect_right(shown, hi, key=_time)]
     return {"symbol": symbol, "interval": interval, "candles": rows, "source": source, "fetched": fetched,
             "partial": bool(error), "error": error, "tail_pending": tail_pending,
-            "earliest_cached": cached[0]["date"] if cached else None, "is_index": is_index(symbol)}
+            "earliest_cached": shown[0]["date"] if shown else None, "is_index": is_index(symbol)}
 
 
 def _default_client():
