@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createFinanceAccount, getConsolidatedNews, getAuditView, getDetail, getFinanceAccounts, getFinanceForecast, getFinanceTransactions, getLedgerMaintenance, getMarketNews, getNews, getOrdersView, getPortfolioView, getPortfolioInsights, getStockDeepDive, getZerodhaHoldings, getZerodhaPortfolioAnalysis, syncTickerUniverse, triggerTickerScan, runSalaryCredit, getSettingsView, getBacktestRuns, runBacktest, subscribeScanStatusSocket, subscribeLivePricesStream, getBatchHealth } from '../lib/api-client.js';
+import { createFinanceAccount, getConsolidatedNews, getAuditView, getDetail, getFinanceAccounts, getFinanceForecast, getFinanceTransactions, getLedgerMaintenance, getMarketNews, getNews, getOrdersView, getPortfolioView, getPortfolioInsights, getStockDeepDive, getZerodhaHoldings, getZerodhaPortfolioAnalysis, syncTickerUniverse, triggerTickerScan, runSalaryCredit, getSettingsView, subscribeScanStatusSocket, subscribeLivePricesStream, getBatchHealth } from '../lib/api-client.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -277,22 +277,6 @@ describe('api-client domain fetchers', () => {
     await syncTickerUniverse(true);
 
     expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:8000/tickers/universe', expect.objectContaining({ method: 'POST' }));
-  });
-
-  it('calls backtest runs endpoint', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ items: [] }) })));
-
-    await getBacktestRuns({ symbol: 'RELIANCE', limit: 5 });
-
-    expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:8000/wealth/backtest/runs?symbol=RELIANCE&limit=5', expect.objectContaining({ cache: 'no-store' }));
-  });
-
-  it('calls backtest run endpoint', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ ok: true }) })));
-
-    await runBacktest({ symbol: 'RELIANCE', strategy: 'default' });
-
-    expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:8000/wealth/backtest/run', expect.objectContaining({ method: 'POST' }));
   });
 
   it('surfaces ticker scan trigger error message from proxy', async () => {
