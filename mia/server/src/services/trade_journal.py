@@ -344,9 +344,10 @@ def stored(session_date=None):
 SALE_LOOKBACK_DAYS = 10   # calendar days of stored fills searched for a holding's last sale (a load bound)
 
 
-def last_delivery_sale_day(symbol, lookback_days=SALE_LOOKBACK_DAYS):
-    """T-2389: the session day (date) of the newest delivery (CNC) SELL fill of ``symbol`` in the stored fills, or
-    None. Read-only on broker_fills (what the capture stored); never a Kite call."""
+def last_delivery_sales(lookback_days=SALE_LOOKBACK_DAYS):
+    """T-2389: per symbol (upper case), the newest session in the stored fills with a delivery (CNC) SELL and the
+    quantity that session sold net of its delivery buys (never below 0): {SYMBOL: {"day": date, "quantity": int}}.
+    One read of broker_fills (what the capture stored); never a Kite call."""
     from datetime import date, timedelta
     floor = (market_state_service.ist_today(_now()) - timedelta(days=lookback_days)).isoformat()
     conn = connection()
@@ -355,11 +356,18 @@ def last_delivery_sale_day(symbol, lookback_days=SALE_LOOKBACK_DAYS):
                             'ORDER BY session_date DESC', (floor,)).fetchall()
     finally:
         conn.close()
+    days, net = {}, {}
     for session_date, payload in rows:
         fill = json.loads(payload)
-        if str(fill.get('symbol') or '').upper() == str(symbol).upper() and fill.get('side') == 'SELL'                 and str(fill.get('product') or '').upper() == 'CNC':
-            return date.fromisoformat(session_date)
-    return None
+        if str(fill.get('product') or '').upper() != 'CNC' or fill.get('side') not in ('BUY', 'SELL'):
+            continue
+        symbol = str(fill.get('symbol') or '').upper()
+        if fill['side'] == 'SELL':
+            days.setdefault(symbol, session_date)   # newest first: the first SELL seen is the last sale's session
+        key = (symbol, session_date)
+        net[key] = net.get(key, 0) + (1 if fill['side'] == 'SELL' else -1) * int(fill.get('quantity') or 0)
+    return {symbol: {'day': date.fromisoformat(day), 'quantity': max(0, net.get((symbol, day), 0))}
+            for symbol, day in days.items()}
 
 
 def save_note(trade_id, note, session_date=None):

@@ -37,7 +37,7 @@ import market_schedule
 from market_contracts.event_kinds import STOP_HIT_KINDS
 from market_contracts.kite_names import index_spot_name   # T-850: NIFTY -> "NIFTY 50" for the underlying spot
 from market_contracts.session_date import IST   # the one IST (was a second copy here)
-from trade_tracker import account_reads, delivery, fills_basis, trade_advice
+from trade_tracker import account_reads, delivery, fills_basis, holdings_sale_repair, trade_advice
 from trade_tracker.live_ticks import LivePriceMixin   # 8 Oct 2026: live position prices from the Kite stream
 from trade_tracker.personal_rules import (
     PLAN_BASES, _fmt_rupees, _iso, _num, _parse, _plan_exit_at, _plan_source, _superseded_carry_close,
@@ -686,6 +686,7 @@ class PersonalTracker(LivePriceMixin):
                 return dict(self.state)
             self._applied_seq = seq
             async with self._client() as client:
+                await self._repair_stored_sales(client, now)   # T-2389: a stored, closed CNC "short" (any read)
                 if error is not None:  # fail-safe: nothing closes; only the WATCH_LOST fact below
                     exc = error
                     self.state.update(last_sync_at=_iso(now), last_sync_status="DEGRADED", last_error=str(exc)[:300])
@@ -734,20 +735,90 @@ class PersonalTracker(LivePriceMixin):
             else:
                 missing[key] = row
         if missing:
-            holdings, error = None, None
-            try:
-                _local(self.cfg.server_base)
-                response = await client.get(self.cfg.server_base + delivery.HOLDINGS_PATH)
-                holdings = response.json() if response.status_code == 200 else None
-                if not isinstance(holdings, list):
-                    error, holdings = f"HTTP {response.status_code}", None
-            except (httpx.HTTPError, ValueError) as exc:
-                error = type(exc).__name__
+            holdings, error = await self._read_holdings(client)
             for key, row in missing.items():
                 carry = delivery.holding_carry(row, holdings, error)
                 cache[(key, carry["quantity"])] = (clock, carry)
                 out[key] = carry
         return out
+
+    async def _read_holdings(self, client: httpx.AsyncClient) -> tuple[list[dict] | None, str | None]:
+        """(the server's holdings rows, None) or (None, why the read failed): GET /zerodha/holdings, read-only."""
+        try:
+            _local(self.cfg.server_base)
+            response = await client.get(self.cfg.server_base + delivery.HOLDINGS_PATH)
+            holdings = response.json() if response.status_code == 200 else None
+        except (httpx.HTTPError, ValueError) as exc:
+            return None, type(exc).__name__
+        if not isinstance(holdings, list):
+            return None, f"HTTP {response.status_code}"
+        return holdings, None
+
+    STORED_SALE_LOOKBACK_DAYS = 10   # calendar days of closed records searched for a stored sale (a load bound)
+
+    async def _repair_stored_sales(self, client: httpx.AsyncClient, now: datetime) -> int:
+        """T-2389 follow-up (live 30 Oct 16:13: JPL de2f56b38fe9 stayed a closed CNC "short", review RULES_BROKEN): a
+        delivery (CNC) sale from holdings that the Tracker stored as a short AND already closed before T-2389 (the
+        in-place conversion in ``_apply`` sees stored OPEN records only) becomes the closed "sold from holdings" leg by
+        the same rule (holdings_sale_repair.sale_leg: the record's session fills from the server's store, entry = the
+        holding's average from the server's holdings read), in place, audited in ``repair_history``; no alert. Runs at
+        every account read, in or out of session, so no manual database command is needed. Idempotent: a converted
+        record has its close kind and is never a candidate again; one that cannot be converted (the holding is no
+        longer listed after settlement, the fills do not match) is marked ``holdings_sale_repair`` NOT_REPAIRABLE with
+        the reason (the manual path, python -m trade_tracker.holdings_sale_repair, takes the owner's average). A failed
+        read is retried at the next read. Returns the number converted."""
+        floor = (now.astimezone(IST).date() - timedelta(days=self.STORED_SALE_LOOKBACK_DAYS)).isoformat()
+        with self.repo.connect() as conn:
+            rows = conn.execute("SELECT payload FROM personal_positions WHERE status='CLOSED' AND closed_at >= ?",
+                                (floor,)).fetchall()
+            found = [p for p in trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in rows])
+                     if holdings_sale_repair.not_a_stored_sale(p) is None and not p.get("holdings_sale_repair")]
+        if not found:
+            return 0
+        holdings, error = await self._read_holdings(client)
+        if error:
+            return 0
+        converted = 0
+        for pos in found:
+            session = self._session_day(pos)
+            row = {"kind": pos.get("kind"), "product": pos.get("product"), "tradingsymbol": pos.get("tradingsymbol"),
+                   "exchange": pos.get("exchange"), "overnight_quantity": abs(int(pos.get("quantity") or 0)),
+                   "quantity": 0}
+            carry = delivery.holding_carry(row, holdings)
+            leg, reason = None, carry["reason"]
+            if carry["price"] is not None:
+                fills = await self._stored_fills(client, session)
+                if fills is None:
+                    continue   # the store could not be read: asked again at the next read
+                if any(f is None for f in fills):
+                    reason = f"a stored fill of {session} is unusable"
+                else:
+                    leg, reason = holdings_sale_repair.sale_leg(
+                        pos, fills, {**carry["holding"], "source": "SERVER_HOLDINGS_READ"})
+            if leg is None:
+                pos["holdings_sale_repair"] = {"at": _iso(now), "status": "NOT_REPAIRABLE", "reason": reason,
+                                               "ticket": "T-2389"}
+                with self.repo.connect() as conn:
+                    self._save(conn, pos, now)
+                continue
+            self._as_holdings_sale(pos, leg, now, "a delivery (CNC) sale from holdings was stored as a short and "
+                                                  "closed before T-2389")
+            converted += 1
+        return converted
+
+    async def _stored_fills(self, client: httpx.AsyncClient, session: str) -> list[dict | None] | None:
+        """The server's stored broker fills of ``session`` (read-only GET /broker/kite/trade-journal?session_date=),
+        parsed (fills_basis.parse_fill: an unusable fill is None); None when the store could not be read."""
+        try:
+            _local(self.cfg.server_base)
+            response = await client.get(self.cfg.server_base + "/broker/kite/trade-journal",
+                                        params={"session_date": session})
+            body = response.json() if response.status_code == 200 else None
+        except (httpx.HTTPError, ValueError):
+            return None
+        if not isinstance(body, dict) or not isinstance(body.get("items"), list):
+            return None
+        return [fills_basis.parse_fill(r) for r in body["items"]]
 
     def _from_row(self, row: dict) -> dict:
         quantity = delivery.trade_quantity(row)   # T-2389: a delivery row's holdings part is not a trade
@@ -1099,16 +1170,9 @@ class PersonalTracker(LivePriceMixin):
             return unknown("no earlier session")
         fills: list[dict] = []
         for session in sessions:
-            try:
-                _local(self.cfg.server_base)
-                response = await client.get(self.cfg.server_base + "/broker/kite/trade-journal",
-                                            params={"session_date": session})
-                body = response.json() if response.status_code == 200 else None
-            except (httpx.HTTPError, ValueError):
+            parsed = await self._stored_fills(client, session)
+            if parsed is None:
                 return None
-            if not isinstance(body, dict) or not isinstance(body.get("items"), list):
-                return None
-            parsed = [fills_basis.parse_fill(r) for r in body["items"]]
             if any(f is None for f in parsed):
                 return unknown(f"a stored fill of {session} is unusable")
             mine = [f for f in parsed if fills_basis.contract_key(f) == key

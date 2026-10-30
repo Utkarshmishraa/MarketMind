@@ -6,8 +6,6 @@ import {loadMachine} from '@/components/session/server-config';
 import {loadKiteRedirect} from '@/components/settings/server-config';
 import {loadConfigContext} from '@/lib/config-context';
 
-export const dynamic = 'force-dynamic';
-
 // T-1011 / T-1399: the first title names the tab (System · AI, System · Jobs), like the hydrated one
 export async function generateMetadata({searchParams}) {
   return routeMetadata('/system', new URLSearchParams((await searchParams) || {}).toString());

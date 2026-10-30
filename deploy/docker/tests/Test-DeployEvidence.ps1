@@ -167,6 +167,13 @@ try {
     Set-Content -LiteralPath (Join-Path $ld 'deploy-smoke\good-history.txt') -Value @('fee655e6', 'bbbbbbbb') -Encoding ascii
     Remove-MmGoodSha -LocalData $ld -FullSha $sha
     Check 'a commit the watch rolled back is no rollback target any more' (-not (Test-MmGoodSha -LocalData $ld -FullSha $sha) -and (Test-MmGoodSha -LocalData $ld -FullSha $other) -and -not (Test-Path -LiteralPath (Join-Path $ld 'deploy-smoke\last-good.txt')))
+    # T-2355: a bare rollback goes to the release BEFORE the current one, never the current one again
+    Set-Content -LiteralPath (Join-Path $ld 'deploy-smoke\last-good.txt') -Value 'd4127a602' -Encoding ascii
+    Set-Content -LiteralPath (Join-Path $ld 'deploy-smoke\good-history.txt') -Value @('d4127a60', '43f9fa63', '1f7c2c80') -Encoding ascii
+    Check 'bare rollback = the previous good release' ((Get-MmRollbackSha -LocalData $ld) -eq '43f9fa63')
+    Set-Content -LiteralPath (Join-Path $ld 'deploy-smoke\good-history.txt') -Value @('d4127a60') -Encoding ascii
+    Check 'no earlier good release: no target' ((Get-MmRollbackSha -LocalData $ld) -eq '')
+    Remove-Item -LiteralPath (Join-Path $ld 'deploy-smoke\last-good.txt'), (Join-Path $ld 'deploy-smoke\good-history.txt') -ErrorAction SilentlyContinue
 
     # T-1488: the one record, every column on one line
     Add-MmDeployRecord -LocalData $ld -Sha 'fee655e6' -Services 'decisions' -Outcome 'DEPLOYED, smoke passed' -Folder 'd:/x' -Lane 'hotfix' -Evidence "a`tb"

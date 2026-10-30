@@ -3,7 +3,7 @@
 // content (an optional list column of var(--list-w) or the Charts picker, and the main column: an optional case card
 // over the card grid), and the one drawer over the content. Every page ticket (P1-P8) fills these zones; the zones
 // themselves are the same on every page. Presentation only.
-import type {ReactNode} from 'react';
+import {useEffect, useRef, type ReactNode} from 'react';
 import {DrawerProvider} from './Drawer';
 import KpiStrip, {type Kpi} from './KpiStrip';
 import CardGrid, {type GridCard} from './CardGrid';
@@ -25,8 +25,23 @@ export interface PageLayoutProps {
 
 export default function PageLayout({kpis, cards, list, listKind = 'list', top, children, drawers, label}: PageLayoutProps) {
   const hasList = Boolean(list);
+  const pageRef = useRef<HTMLDivElement>(null);
+  // T-2419 (owner 30 Oct: selecting a card far down the Desk / Charts list jumped the page to the top): with a list
+  // column, the main column (the selected case and its cards) stays in view beside the list while the one page
+  // scroller moves the list (ui.css sticky .ui-main). Its height is the page scroller's own visible height, measured
+  // here because the shell's header rows differ per page and per width (never a typed pixel value).
+  useEffect(() => {
+    const page = pageRef.current;
+    const scroller = page?.closest('#shell-content') as HTMLElement | null;
+    if (!page || !scroller || typeof ResizeObserver === 'undefined') return undefined;
+    const set = () => page.style.setProperty('--ui-scroller-h', `${scroller.clientHeight}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(scroller);
+    return () => ro.disconnect();
+  }, []);
   return (
-    <div className="ui-page" data-ui-page={label} data-kpis={kpis && kpis.length ? 'yes' : 'none'}>
+    <div className="ui-page" ref={pageRef} data-ui-page={label} data-kpis={kpis && kpis.length ? 'yes' : 'none'}>
       <DrawerProvider>
         {kpis && kpis.length ? <KpiStrip kpis={kpis} label={`${label}: key figures`} /> : null}
         <div className="ui-content" data-list={hasList ? listKind : undefined}>

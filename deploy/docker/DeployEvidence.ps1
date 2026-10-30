@@ -125,6 +125,20 @@ function Test-MmGoodSha {
     return [bool](@($known | Where-Object { Test-MmShaPrefix $_ $FullSha }).Count)
 }
 
+function Get-MmRollbackSha {
+    # T-2355 (KT-4 draft 30 Oct): a bare `rollback` started last-good.txt, which a deploy has already moved to the release
+    # being rolled back, so it restarted the SAME build. The target is the newest smoke-passed commit before the current
+    # one: good-history.txt (newest first, written by the post-deploy check) minus the last-good commit.
+    param([Parameter(Mandatory)] [string]$LocalData)
+    $dir = Join-Path $LocalData 'deploy-smoke'
+    $read = { param($f) $p = Join-Path $dir $f; if (Test-Path -LiteralPath $p) { @(Get-Content -LiteralPath $p | ForEach-Object { $_.Trim() } | Where-Object { $_ }) } else { @() } }
+    $current = @(& $read 'last-good.txt') | Select-Object -First 1
+    foreach ($s in @(& $read 'good-history.txt')) {
+        if (-not $current -or -not ($s.StartsWith($current.Substring(0, [Math]::Min(8, $current.Length))) -or $current.StartsWith($s))) { return $s }
+    }
+    return ''
+}
+
 function Remove-MmGoodSha {
     # T-1493: a commit the post-deploy watch rolled back is no rollback target: out of good-history.txt and last-good.txt
     param([Parameter(Mandatory)] [string]$LocalData, [Parameter(Mandatory)] [string]$FullSha)
