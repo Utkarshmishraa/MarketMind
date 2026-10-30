@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from fastapi.testclient import TestClient
 
 from orchestrator.api import create_app
-from orchestrator.ideas import router as ideas_router
+from orchestrator.ideas.router import shared as router_shared
 from orchestrator.ideas.series import IST
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.inbox import Inbox
@@ -217,6 +217,6 @@ def test_t1680_an_unchanged_live_list_is_reused_until_the_store_changes(tmp_path
                            title="IDEA (SIMULATED)", message="SIMULATED",
                            payload={"idea_id": newest["idea_id"], "event_type": "IDEA"}, symbol="X",
                            event_at=datetime.now(IST).isoformat())
-        monkeypatch.setattr(ideas_router, "kept_clock", lambda: float("inf"))   # past the window: built while waiting
+        monkeypatch.setattr(router_shared, "kept_clock", lambda: float("inf"))   # past the window: built while waiting
         fresh = c.get(IDEAS, params=params).json()["items"][0]
         assert fresh["idea_id"] == newest["idea_id"] and fresh["approval"]["inbox_status"] == "PENDING_APPROVAL"
