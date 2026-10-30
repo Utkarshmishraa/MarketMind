@@ -89,7 +89,6 @@ def test_the_moved_defaults_share_one_tls_context(monkeypatch, counted_tls):
         return httpx.Response(200, json={"items": []})
     urls = _answer(monkeypatch, ok)
     monkeypatch.setenv("SIGNAL_ENGINE_URL", "http://127.0.0.1:8005")
-    rbr._positions_memo.clear()
 
     async def reads():
         assert (await card_risk.indicators("NIFTY", 1.0))["ltp"] == 101.5

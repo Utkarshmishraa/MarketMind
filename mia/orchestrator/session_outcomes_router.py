@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections import OrderedDict
 from datetime import date as Date
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -15,7 +14,7 @@ from orchestrator import clock as clk
 from orchestrator import session_outcomes
 from orchestrator.ideas import personal_match
 from orchestrator.http_perf import json_body
-from orchestrator.read_flights import ReadFlights
+from orchestrator.read_flights import KeptAnswers
 
 _log = logging.getLogger(__name__)
 
@@ -78,45 +77,13 @@ def _answer(body: bytes, steps: StepTimer) -> Response:
 
 def build_router(store, tracker_url: str | None = None) -> APIRouter:
     router = APIRouter()
-    # query -> (monotonic instant the build started, store version, body)
-    kept: OrderedDict[tuple, tuple[float, object, bytes]] = OrderedDict()
-    flights = ReadFlights()
-    rebuilding: dict[tuple, asyncio.Task] = {}   # T-2279: at most one background build per query
-
-    async def built(query: tuple, version, date, limit, journal, positions, reason) -> bytes:
-        """One build of the report for ``query`` at ``version`` (shared by identical concurrent reads), kept unless a
-        build that started later is kept already."""
-        async def build() -> bytes:
-            started = clk.monotonic()
-            # T-1515: the cost YAML, the build and the 1 MB encode all in a worker thread (they held the event loop)
-            def work() -> bytes:
-                report = session_outcomes.build(store, date, _costs(), limit, positions=positions, positions_reason=reason)
-                return json_body(report if journal == JOURNAL_FULL else slim(report)).body
-            body = await asyncio.to_thread(work)
-            newer = kept.get(query)
-            if version is not None and (newer is None or newer[0] <= started):
-                kept[query] = (started, version, body)
-                kept.move_to_end(query)
-                while len(kept) > KEEP_MAX:
-                    kept.popitem(last=False)
-            return body
-        return await flights.run((query, version), build)
-
-    def rebuild_behind(query: tuple, *args) -> None:
-        """T-2279: the background build that replaces a report served stale; a failure keeps the served one."""
-        if query in rebuilding:
-            return
-
-        async def run() -> None:
-            try:
-                await built(query, *args)
-            except Exception as exc:   # noqa: BLE001 - logged; the next read builds or tries again
-                _log.warning("session_outcomes_rebuild_failed error=%s", type(exc).__name__)
-            finally:
-                rebuilding.pop(query, None)
-        rebuilding[query] = asyncio.ensure_future(run())
-
-    router.rebuilding = rebuilding   # the background builds in flight (tests await them; nothing else reads it)
+    # T-2279: one kept report per query (date, limit, journal, Tracker match inputs) with the store version it was
+    # built at, served through the shared read_flights.KeptAnswers (the whole version is "soft": any write may be
+    # served up to SERVE_STALE_SECONDS late while one background build replaces it)
+    kept = KeptAnswers(lambda: clk.monotonic(), lambda: KEEP_SECONDS, lambda: SERVE_STALE_SECONDS, KEEP_MAX,
+                       on_error=lambda exc: _log.warning("session_outcomes_rebuild_failed error=%s",
+                                                         type(exc).__name__))
+    router.rebuilding = kept.rebuilding   # the background builds in flight (tests await them; nothing else reads it)
 
     @router.get("/api/orchestrator/session-outcomes")
     async def session_outcomes_view(request: Request, date: Date | None = Query(default=None),
@@ -131,22 +98,22 @@ def build_router(store, tracker_url: str | None = None) -> APIRouter:
         # price and P&L move on every tick, so no read in the session ever reused a kept report. The report reads
         # only the match inputs of each position (personal_match.match_inputs) and their count.
         query = (date, limit, journal, personal_match.match_inputs(positions), reason)
-        hit = kept.get(query) if version is not None else None
-        if hit is not None:
-            age = clk.monotonic() - hit[0]
-            if hit[1] == version and age < KEEP_SECONDS:
-                steps.lap("kept")
-                return _answer(hit[2], steps)
-            if age < SERVE_STALE_SECONDS:   # T-2279: answer now, one background build replaces it
-                rebuild_behind(query, version, date, limit, journal, positions, reason)
-                steps.lap("stale")
-                return _answer(hit[2], steps)
+
+        async def build() -> bytes:
+            # T-1515: the cost YAML, the build and the 1 MB encode all in a worker thread (they held the event loop)
+            def work() -> bytes:
+                report = session_outcomes.build(store, date, _costs(), limit, positions=positions, positions_reason=reason)
+                return json_body(report if journal == JOURNAL_FULL else slim(report)).body
+            return await asyncio.to_thread(work)
         try:
-            body = await built(query, version, date, limit, journal, positions, reason)
+            if version is None:   # no store version to key on: nothing is kept
+                how, body = "build", await build()
+            else:
+                how, body = await kept.read(query, None, version, build)
         except Exception as exc:
             _log.warning("session_outcomes_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Session outcomes unavailable; check Operations.") from exc
-        steps.lap("build")
+        steps.lap("build" if how == "built" else how)
         return _answer(body, steps)
 
     return router

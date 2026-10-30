@@ -94,6 +94,18 @@ def fresh_liquidity_state():
 
 
 @pytest.fixture(autouse=True)
+def fresh_kept_upstream_answers():
+    """Perf sweep 30 Oct: the risk budget's kept margins / Tracker positions answers are process-wide (one per source);
+    no test sees another's (nor a background read bound to another test's event loop)."""
+    from orchestrator import risk_budget_router
+    for kept in (risk_budget_router.KEPT_MARGINS, risk_budget_router.KEPT_POSITIONS):
+        kept.reset()
+    yield
+    for kept in (risk_budget_router.KEPT_MARGINS, risk_budget_router.KEPT_POSITIONS):
+        kept.reset()
+
+
+@pytest.fixture(autouse=True)
 def fresh_early_exit_bars_source():
     """build_router registers a process-wide early-exit bar source (T-331); keep one test's router from leaking it into the next
     (test_early_exit's monitor test expects 'no bar source wired' unless it registers one itself)."""
