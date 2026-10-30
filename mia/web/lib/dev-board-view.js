@@ -257,9 +257,11 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 /**
  * The whole view of the board at `now` (epoch ms): the summary sentence and the four sections (needs you, being built
- * now, still to do, finished this week). `items` is GET /development/board items.
+ * now, still to do, finished this week). `items` is GET /development/board items, or the few rows of the summary read
+ * (GET /development/summary, T-2444): then `counts` ({needs_you, in_progress, todo, built}) carries the true numbers of
+ * the whole board and the sentence says them, the rows being only the ones drawn.
  */
-export function boardView(items, now) {
+export function boardView(items, now, counts = null) {
   const rows = (items || []).map(row => viewRow(row, now));
   const tasks = rows.filter(r => isTask(r.raw) && r.stage);
   const decisions = rows.filter(r => r.raw.category === 'DECISION' && !/^(decided|superseded|dropped|done|withdrawn)\b/i.test(String(r.raw.reported_status || '').trim()));
@@ -276,13 +278,27 @@ export function boardView(items, now) {
   const waitingCheck = tasks.filter(r => r.stage === 'built').length;
   const finished = tasks.filter(r => r.stage === 'live' && r.days !== null && r.days <= VIEW.recentDays).sort(byNewest);
 
+  const n = {needs_you: waiting.length, in_progress: building.length, todo: todo.length, built: waitingCheck};
+  if (counts) Object.assign(n, {needs_you: counts.needs_you, in_progress: counts.in_progress, todo: counts.todo, built: counts.built});
   const summary = [
-    plural(waiting.length, 'needs you', 'need you'),
-    `${building.length} being built`,
-    `${todo.length} still to do`,
-    `${waitingCheck} waiting for a live check`,
+    plural(n.needs_you, 'needs you', 'need you'),
+    `${n.in_progress} being built`,
+    `${n.todo} still to do`,
+    `${n.built} waiting for a live check`,
     `${finished.length} finished this week`,
   ].join(' · ');
 
-  return {rows, tasks, waiting, building, todo, finished, waitingCheck, summary};
+  return {rows, tasks, waiting, building, todo, finished, waitingCheck, summary, counts: n};
+}
+
+/**
+ * T-2444: the short release history: the last days that closed tickets, newest first, as plain words
+ * ("Fri 30 Oct: 4 tickets closed"). `perDay` is the summary read's closed_per_day ([{day: 'YYYY-MM-DD', closed}]).
+ */
+export function historyRows(perDay, limit = 7) {
+  return [...(perDay || [])].filter(d => d.closed > 0).sort((a, b) => b.day.localeCompare(a.day)).slice(0, limit).map(d => {
+    const ms = recordedDay(d.day);
+    const weekday = ms === null ? '' : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(ms).getUTCDay()];
+    return {day: d.day, closed: d.closed, text: `${weekday} ${dayText(ms)}`.trim(), words: plural(d.closed, 'ticket closed', 'tickets closed')};
+  });
 }

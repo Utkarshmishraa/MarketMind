@@ -56,6 +56,7 @@ for (const [label, path] of [['/', '/'], ['/dashboard', '/dashboard'], ['/trades
       return route.fulfill({json: insight[key] || {status: 'SIMULATED', items: [], dates: []}});
     });
     await page.route('**/development/board', route => route.fulfill({json: {items: [], task_count: 0, done_count: 0, source: 'SIMULATED'}}));
+    await page.route('**/development/summary', route => route.fulfill({json: {items: [], task_count: 0, done_count: 0, source: 'SIMULATED'}}));
     await page.route('**/api/orchestrator/paper-ledger*', route => route.fulfill({json: {items: [], day: {}, status: 'SIMULATED'}}));
     await page.route('**/api/orchestrator/backtest/families*', route => route.fulfill({json: {items: [], families: []}}));
     await page.route('**/api/orchestrator/test-day/runs*', route => route.fulfill({json: {runs: [], days: []}}));
