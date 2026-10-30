@@ -115,11 +115,12 @@ def test_a_warm_desk_refresh_parses_no_config_yaml_again(realistic, monkeypatch)
     import traceback
 
     import yaml
-    from orchestrator.ideas import router as ideas_router
+    from orchestrator.ideas.router import monitor_view
+    from orchestrator.ideas.router import shared as router_shared
     c, store = realistic
     seed(store, lapsed=40, pending=PENDING_ROWS)
-    monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)
-    monkeypatch.setattr(ideas_router, "MONITOR_IDLE_REVALIDATE_SECONDS", 0.0)
+    monkeypatch.setattr(router_shared, "MONITOR_REUSE_SECONDS", 0.0)
+    monkeypatch.setattr(monitor_view, "MONITOR_IDLE_REVALIDATE_SECONDS", 0.0)
     for url in DESK_READS + HEAVY_LIST_READS:   # warm: every reader has parsed its file once
         c.get(url)
     parsed: list[str] = []
