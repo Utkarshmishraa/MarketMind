@@ -48,6 +48,35 @@ try {
     Check '-AllowInSession without a reason: refused' (-not $d.Allowed -and $d.Message -like '*-Reason*')
     $d = Get-MmInSessionDecision -Service @() -FullSha $sha -AllowInSession -Reason "owner: web down`tat 11:00" -LocalData $ld
     Check '-AllowInSession with a reason: allowed, reason kept on one cell' ($d.Allowed -and $d.Lane -eq 'allow-in-session' -and $d.Evidence -eq 'reason: owner: web down at 11:00')
+    # T-2208: the owner-approved emergency path, market-data only (services.json emergency_hotfix)
+    Check 'emergency services: market-data only, never the collector or jobs' ((@(Get-MmServices -Kind emergency) -join ',') -eq 'market-data')
+    $em = Get-MmEmergencyHotfix -Service 'market-data'
+    Check 'no -OwnerReason: the normal lane (no emergency)' ($em.Allowed -and $em.Lane -eq '')
+    $em = Get-MmEmergencyHotfix -Service 'market-data' -Found -Reason '  '
+    Check '-OwnerReason empty: refused, asks for the reason' (-not $em.Allowed -and $em.Message -like "*needs the owner's reason*")
+    foreach ($svc in @('jobs', 'live-signals', 'decisions')) {
+        $em = Get-MmEmergencyHotfix -Service $svc -Found -Reason 'owner: chain wrong'
+        Check "-OwnerReason for ${svc}: refused, market-data only" (-not $em.Allowed -and $em.Message -like '*is for market-data only*')
+    }
+    $em = Get-MmEmergencyHotfix -Service 'market-data' -Found -Reason "OI frozen`tsince 10:05 `"chain`"" -By 'utkar'
+    Check "-OwnerReason for market-data: lane emergency, reason on one line, who ($($em.Evidence))" ($em.Allowed -and $em.Lane -eq 'emergency' -and $em.Evidence -eq "reason: OI frozen since 10:05 'chain'; by: utkar" -and $em.Reason -eq "OI frozen since 10:05 'chain'")
+    $mdPass = HotfixFolder '20261030T050000Z-fee655e6-market-data' 'HOTFIX CHECK PASSED for fee655e6 (market-data) in 80 s - deploying only market-data.'
+    $d = Get-MmInSessionDecision -Service @('market-data') -FullSha $sha -HotfixEvidence $mdPass -LocalData $ld -EmergencyReason 'OI frozen' -By 'utkar'
+    Check "in session: market-data with the reason and its passed check: allowed as emergency ($($d.Evidence))" ($d.Allowed -and $d.Lane -eq 'emergency' -and $d.Evidence -eq "$mdPass; reason: OI frozen; by: utkar")
+    $d = Get-MmInSessionDecision -Service @('market-data') -FullSha $sha -LocalData $ld -EmergencyReason 'OI frozen'
+    Check 'in session: market-data with the reason but no passed check: refused' (-not $d.Allowed -and $d.Message -like 'T-2208*passed hotfix check*')
+    $d = Get-MmInSessionDecision -Service @('market-data') -FullSha $sha -HotfixEvidence $pass -LocalData $ld -EmergencyReason 'OI frozen'
+    Check "in session: the reason with another service's passed check: refused" (-not $d.Allowed)
+    $d = Get-MmInSessionDecision -Service @('jobs') -FullSha $sha -HotfixEvidence $mdPass -LocalData $ld -EmergencyReason 'OI frozen'
+    Check 'in session: jobs with a reason: refused' (-not $d.Allowed -and $d.Message -like '*market-data only*')
+    $d = Get-MmInSessionDecision -Service @('market-data', 'web') -FullSha $sha -HotfixEvidence $mdPass -LocalData $ld -EmergencyReason 'OI frozen'
+    Check 'in session: two services with a reason: refused' (-not $d.Allowed)
+    Set-Content -LiteralPath (Join-Path $ld 'deploy-smoke\good-history.txt') -Value @('bbbbbbbb') -Encoding ascii
+    $d = Get-MmInSessionDecision -Service @('market-data') -FullSha $other -ReuseImages -LocalData $ld -EmergencyReason 'OI frozen' -By 'utkar'
+    Check 'in session: the automatic rollback of market-data to a good commit: allowed as emergency-rollback' ($d.Allowed -and $d.Lane -eq 'emergency-rollback' -and $d.Evidence -like 'good-history; reason: OI frozen*')
+    $d = Get-MmInSessionDecision -Service @('market-data') -FullSha $sha -HotfixEvidence $mdPass -LocalData $ld
+    Check 'in session: market-data without the reason goes the normal way (allowed only by its evidence; Run-Docker refuses capture before)' ($d.Lane -ne 'emergency')
+    Remove-Item -LiteralPath (Join-Path $ld 'deploy-smoke\good-history.txt') -ErrorAction SilentlyContinue
     $head = Resolve-MmFullSha -Repo (Join-Path $dockerDir '..\..') -Ref 'HEAD'
     Check 'Resolve-MmFullSha: HEAD is a full commit id' ($head -match '^[0-9a-f]{40}$')
     Check 'Resolve-MmFullSha: a made-up ref is empty' ((Resolve-MmFullSha -Repo (Join-Path $dockerDir '..\..') -Ref 'not-a-commit-t1487') -eq '')
@@ -186,6 +215,16 @@ try {
     $c0 = $rows[0] -split "`t"; $c1 = $rows[1] -split "`t"; $c2 = $rows[2] -split "`t"
     Check 'deploy-log.tsv: 8 columns with lane, evidence and the AIAD lock' ($rows.Count -eq 3 -and $c0.Count -eq 8 -and $c0[5] -eq 'hotfix' -and $c0[6] -eq 'a b' -and $c0[7] -eq 'aiad-lock none')
     Check 'deploy-log.tsv: no service means all' ($c1[2] -eq 'all' -and $c1[5] -eq 'auto-rollback')
+    # T-2208: the emergency row as scripts\mm.ps1 hotfix -OwnerReason records it (lane, the check folder, reason, who)
+    $em = Get-MmEmergencyHotfix -Service 'market-data' -Found -Reason "OI frozen`r`nsince 10:05" -By 'utkar'
+    Add-MmDeployRecord -LocalData $ld -Sha 'fee655e6' -Services 'market-data' -Outcome 'DEPLOYED, smoke passed' -Lane $em.Lane -Evidence "$mdPass; $($em.Evidence)"
+    $c3 = @(Get-Content -LiteralPath (Join-Path $ld 'deploy-smoke\deploy-log.tsv'))[3] -split "`t"
+    Check "deploy-log.tsv: the emergency row ($($c3[5]) | $($c3[6]))" ($c3.Count -eq 8 -and $c3[2] -eq 'market-data' -and $c3[5] -eq 'emergency' -and $c3[6] -eq "$mdPass; reason: OI frozen since 10:05; by: utkar")
+    $mmSrc = Get-Content -Raw -LiteralPath (Join-Path $dockerDir '..\..\scripts\mm.ps1')
+    Check 'mm.ps1 hotfix records lane emergency with the check folder and the reason, and passes the reason to Run-Docker' (
+        $mmSrc -match [regex]::Escape('$script:Lane = $em.Lane; $script:LaneEvidence = "$evidence; $($em.Evidence)"') -and
+        $mmSrc -match [regex]::Escape("`$a += @('-EmergencyReason', `$script:EmergencyReason)") -and
+        $mmSrc -match [regex]::Escape("`$checkArgs += '--owner-approved'"))
     $lockBytes = [System.Text.Encoding]::UTF8.GetBytes((((& git -C $repoRoot show "${lockHead}:aiad/requirements/runtime.lock.txt") -join "`n") + "`n"))
     $want = (Get-FileHash -Algorithm SHA256 -InputStream ([System.IO.MemoryStream]::new($lockBytes))).Hash.ToLowerInvariant()
     Check "deploy-log.tsv: the AIAD lock digest is the committed file's sha256 ($($c2[7]))" ($c2[7] -eq "aiad-lock sha256:$want")
@@ -232,6 +271,13 @@ try {
     Set-Content -LiteralPath (Join-Path $mmLd 'deploy-smoke\good-history.txt') -Value @($h8) -Encoding ascii
     $r = Mm @('rollback', $head, 'decisions')
     Check 'mm rollback to a smoke-passed commit: allowed' ($r.Code -eq 0 -and $r.Out -like '*evidence OK (rollback*')
+    # T-2208: the refusals come before any check or deploy (only refused cases run here: an allowed hotfix would deploy)
+    foreach ($svc in @('jobs', 'live-signals')) {
+        $r = Mm @('hotfix', $head, $svc, '-OwnerReason', 'owner: data wrong')
+        Check "mm hotfix $svc -OwnerReason: exit 2 before any check, market-data only" ($r.Code -eq 2 -and $r.Out -like '*-OwnerReason is for market-data only*' -and $r.Out -notlike '*hotfix-check.sh*')
+    }
+    $r = Mm @('hotfix', $head, 'market-data', '-OwnerReason')
+    Check 'mm hotfix market-data -OwnerReason without a reason: exit 2 before any check' ($r.Code -eq 2 -and $r.Out -like "*needs the owner's reason*" -and $r.Out -notlike '*hotfix-check.sh*')
 } finally {
     Remove-Item -LiteralPath $ld -Recurse -Force -ErrorAction SilentlyContinue
 }

@@ -4423,8 +4423,9 @@ settings:
       enabled: true
       partial_at_t1: 0.5
       runner_t1_multiple: 2.0
+    certify_exit: managed_exit
   label: Outcome labelling
-  meaning: 'How outcomes are labelled: a bar touching both stop and target counts as a stop; two-session horizon. managed_exit (T-2346): the exit the trader is shown (half at T1, the rest stop at entry and a 2 x T1-distance target, flat by the plan exit) scored in its own backtest cells; the certification still judges t1_or_stop. Research setting: no need to change it for trading.'
+  meaning: 'How outcomes are labelled: a bar touching both stop and target counts as a stop; two-session horizon. managed_exit (T-2346): the exit the trader is shown (half at T1, the rest stop at entry and a 2 x T1-distance target, flat by the plan exit) scored in its own backtest cells. certify_exit (T-2421, owner 30 Oct): the exit the backtest verdict and the certification judge, the managed exit; the t1_or_stop figures stay as information. Research setting: no need to change it for trading.'
   unit: block
   range: see keys
   risk_class: TRADING_RULE

@@ -35,6 +35,10 @@ param(
     [switch]$AllowInSession,
     [string]$Reason = '',
     [string]$HotfixEvidence = '',
+    # T-2208: the owner's reason for an in-session market-data fix (scripts\mm.ps1 hotfix <sha> market-data -OwnerReason);
+    # lifts the capture refusal for that one emergency_hotfix service only, with its passed hotfix evidence (or the
+    # automatic reuse rollback). Never the collector (feed-up has no override) and never jobs.
+    [string]$EmergencyReason = '',
     [string]$Now = '',
     # T-1137 (owner 20 Oct: "localhost for you and production docker build for me to debug"): 'dev' is a second, separate
     # stack (T-1575: its project, port, data folder and image tag come from deploy/docker/environments.json; never
@@ -145,14 +149,16 @@ if ($Action -in @('up', 'build', 'down') -and $Stack -eq 'prod') {
         if (-not $AllowInSession) {
             if ($Action -eq 'down') { throw "T-1130: 'down' refused at ${when}: it would stop market-data capture. Wait for $($hold.End) IST." }
             if ($Service.Count -eq 0) { throw "T-1130: a full '$Action' refused at ${when}: it would rebuild/restart market-data capture. Hotfix one service: scripts\mm.ps1 hotfix <sha> <service>, or wait for $($hold.End) IST." }
-            $hit = @($Service | Where-Object { $_ -in $CaptureServices })
+            # T-2208: one emergency_hotfix service (market-data) with the owner's reason goes on to the decision below
+            $emergencyOne = "$EmergencyReason".Trim() -and $Service.Count -eq 1 -and $Service[0] -in @(Get-MmServices -Kind emergency)
+            $hit = @($Service | Where-Object { $_ -in $CaptureServices -and -not $emergencyOne })
             if ($hit) { throw "T-1130: $($hit -join ', ') capture market data and are not rebuilt or restarted at $when. Wait for $($hold.End) IST." }
         }
         # T-1487: one in-session lane. Root cause of 23 Oct: fee655e6 was refused by mm hotfix at 10:56 and went live at
         # 11:06 through this -Service path, which in session only printed a notice.
         $holdSha = Resolve-MmFullSha -Repo (Join-Path $PSScriptRoot '..\..') -Ref $(if ($Ref) { $Ref } else { 'HEAD' })
         $decision = Get-MmInSessionDecision -Service $Service -FullSha $holdSha -HotfixEvidence $HotfixEvidence -ReuseImages:$ReuseImages `
-            -AllowInSession:$AllowInSession -Reason $Reason -LocalData $LocalData -When "at $when"
+            -AllowInSession:$AllowInSession -Reason $Reason -LocalData $LocalData -When "at $when" -EmergencyReason $EmergencyReason
         if (-not $decision.Allowed) { throw $decision.Message }
         $DeployLane = $decision.Lane; $DeployEvidence = $decision.Evidence
         Write-Host "Market hours ($when): $($decision.Lane) of $(if ($Service.Count) { $Service -join ', ' } else { 'the whole stack' }) ($($decision.Evidence)); capture services keep running." -ForegroundColor Yellow
