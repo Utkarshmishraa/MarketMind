@@ -275,10 +275,8 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .lrow[data-tier='action'] { border-left: 3px solid var(--act); }
 .lrow > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* T-1479: the contract name is never cut (two NIFTY rows differ only by strike and CE/PE): it wraps to a second line */
-.lrow > .lname { font-weight: 700; font-size: 13px; line-height: 18px; white-space: normal; overflow: visible; overflow-wrap: break-word; justify-self: start; min-width: min-content; }
-/* T-1643 (851 px: the name ran under the P&L): the tags' width sized the right column, so in a narrow list the name column
-   fell below the name's longest word (minmax(0, 1fr), and the name's min-width 0). Now it is `1fr` (= minmax(auto, 1fr))
-   and the name's min-width is its longest word, so that is the column's floor (the other spans clip); the tags give way. */
+.lrow > .lname { font-weight: 700; font-size: 13px; line-height: 18px; white-space: normal; overflow: visible; overflow-wrap: break-word; justify-self: start; min-width: 0; }
+/* The name can wrap inside its grid cell; the other spans keep their own row and do not force the card wider. */
 .lsub { font-size: 12px; color: var(--mu); }
 .ltags { display: flex; gap: 3px; justify-content: flex-end; }
 .ltags .tag { font-size: 11px; padding: 0 4px; line-height: 16px; }

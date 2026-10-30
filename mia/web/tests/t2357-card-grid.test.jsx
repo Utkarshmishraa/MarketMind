@@ -70,6 +70,13 @@ describe('T-2357 text wraps between words', () => {
   });
 });
 
+describe('T-2381 symbol and contract names fit their card rows', () => {
+  it('allows Desk and Trades grid children to shrink before the name wraps', () => {
+    expect(noComments(read('components/desk/Desk.module.css'))).toMatch(/\.rname\s*\{[^}]*min-width:\s*0\b/);
+    expect(noComments(read('components/personal/PersonalTrades.module.css'))).toMatch(/\.lrow\s*>\s*\.lname\s*\{[^}]*min-width:\s*0\b/);
+  });
+});
+
 describe('T-2357 a web-address source reads as words', () => {
   it('the NSE indices address is the NSE indices file; other addresses are their site', () => {
     expect(sourceWords('https://archives.nseindia.com/content/indices/csv')).toBe('NSE indices file');
