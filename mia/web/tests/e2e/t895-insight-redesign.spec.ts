@@ -1,6 +1,7 @@
 import {test, expect, type Page} from './support/test';
 import {LAYOUT} from '../../lib/ui-layout.js';
 import {mockInsightContext} from './support/config-context';
+import {mockShell} from './support/shell-fixtures';
 import {BASE_URL} from './support/env';
 import * as F from '../market-insight-fixtures.js';
 
@@ -14,7 +15,10 @@ async function mockInsight(page: Page) {
     if (route.request().method() !== 'GET') return route.abort();
     return route.fulfill(json({detail: 'T-895 fixture: endpoint not mocked'}, 503));
   });
+  await mockShell(page);
   await mockInsightContext(page, F.CONTEXT_CONFIG);
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/ideas*', route => route.fulfill(json([])));
+  await page.route('**/api/news*', route => route.fulfill(json({items: [], total: 0})));
   await page.route('**/api/market-insight/market/session*', route => route.fulfill(json(F.OPEN)));
   await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill(json(F.INDICES)));
   await page.route('**/api/market-insight/fyers/status*', route => route.fulfill(json(F.PROVIDER)));
@@ -31,8 +35,8 @@ test('T-895 Market Insight does not shift layout during data polls', async ({pag
   await page.setViewportSize({width, height});
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockInsight(page);
-  await page.goto('/market-insight');
-  await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
+  await page.goto('/market-insight?symbol=NIFTY');
+  await expect(page.getByTestId('research-page')).toBeVisible({timeout: 30_000});
   await page.evaluate(() => {
     (window as unknown as {__cls: number}).__cls = 0;
     new PerformanceObserver(list => {
