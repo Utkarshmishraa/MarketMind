@@ -180,9 +180,6 @@ class CandleManager:
     def buffer(self, interval: str) -> CandleBuffer:
         return self._buffers.setdefault(interval, CandleBuffer())
 
-    def latest_closed(self, interval: str, n: int = 100) -> list[Candle]:
-        return self.buffer(interval).closed(n)
-
     def closed_history(self, interval: str) -> list[Candle]:
         """Every closed candle the buffer holds (up to CandleBuffer.MAX_SIZE), oldest first: the indicator input.
 
@@ -190,10 +187,6 @@ class CandleManager:
         each new bar only updates the recursion (continuous EMA), never a re-seed on a trailing window.
         """
         return self.buffer(interval).closed(CandleBuffer.MAX_SIZE)
-
-    def last_close(self, interval: str) -> float | None:
-        confirmed = self.buffer(interval).closed(1)
-        return confirmed[-1].close if confirmed else None
 
 
 async def fetch_zerodha_batch_quotes(

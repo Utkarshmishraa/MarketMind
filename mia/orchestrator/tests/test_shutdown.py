@@ -31,8 +31,8 @@ def test_decision_stream_ends_when_closed():
         events = DecisionEvents()
         stream = events.stream()
         assert await stream.__anext__() == ': connected\n\n'
-        events.publish({"decision": "NO_TRADE"})
-        assert (await stream.__anext__()).startswith('event: decision')
+        events.change("alert_acked", ["a1"])
+        assert (await stream.__anext__()).startswith('event: change')
         events.close()
         with pytest.raises(StopAsyncIteration):
             await asyncio.wait_for(stream.__anext__(), timeout=1)

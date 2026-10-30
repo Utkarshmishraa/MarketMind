@@ -31,9 +31,6 @@ NOT_ENGINE = {
     "mia/orchestrator/*router*.py": "HTTP route modules (browser API, loopback calls to the tracker); the sandbox drives "
                                     "the services, never a route",
     "mia/orchestrator/ideas/desk_snapshot.py": "the Desk's HTTP view cache: build ages and viewer leases are serving time",
-    "mia/orchestrator/adapters/*.py": "network market-data adapters (receipt stamps of HTTP answers); data reaches the "
-                                      "sandbox through the T-1389 ports",
-    "mia/orchestrator/providers.py": "network providers of the NIFTY pipeline (request latency, attempt stamps)",
     "mia/orchestrator/aiad_validation.py": "the AIAD side check over the network (deadline, latency); never in the sandbox",
     "mia/orchestrator/aiad_text.py": "AIAD text client over the network",
     "mia/orchestrator/side_stores.py": "side-store maintenance (migration chunk pacing and duration)",

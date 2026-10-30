@@ -13,6 +13,10 @@ raising) decides what is shown. Thread based: the server's routes are plain ``de
 Bounded (T-1734): keys come from query parameters, so the cache keeps at most ``max_keys`` entries and drops the
 least recently USED one (a read moves its key to the newest end), and a per-key load lock lives only while a load
 or refresh for that key is in flight (reference counted), so the lock table never outgrows the callers in flight.
+
+Time-aware (T-2298): ``stale_seconds`` may be a zero-argument callable, read on every read, so a caller can let the
+window follow the market schedule (e.g. no age limit outside the hours its answer is watched: the last measured value
+is served, labelled with ``measured_at``, while one background refresh replaces it).
 """
 from __future__ import annotations
 
@@ -22,7 +26,7 @@ import time
 from collections import OrderedDict
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import Callable, Generic, Hashable, Iterator, TypeVar
+from typing import Callable, Generic, Hashable, Iterator, TypeVar, Union
 
 V = TypeVar("V")
 _log = logging.getLogger(__name__)
@@ -42,9 +46,10 @@ class Entry(Generic[V]):
 
 
 class SWRCache(Generic[V]):
-    def __init__(self, name: str, load: Callable[[Hashable], V], fresh_seconds: float, stale_seconds: float,
-                 max_keys: int = 32, clock: Callable[[], float] = time.monotonic) -> None:
-        if stale_seconds < fresh_seconds:
+    def __init__(self, name: str, load: Callable[[Hashable], V], fresh_seconds: float,
+                 stale_seconds: Union[float, Callable[[], float]], max_keys: int = 32,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        if not callable(stale_seconds) and stale_seconds < fresh_seconds:
             raise ValueError("stale_seconds must be >= fresh_seconds")
         self.name, self._load, self.fresh, self.stale, self.max_keys = name, load, fresh_seconds, stale_seconds, max_keys
         self._clock = clock
@@ -110,7 +115,7 @@ class SWRCache(Generic[V]):
         age = self._clock() - hit.at if hit else None
         if hit is not None and age < self.fresh:
             return hit
-        if hit is not None and age < self.stale:
+        if hit is not None and age < max(self.fresh, self.stale() if callable(self.stale) else self.stale):
             with self._lock:
                 start = key not in self._refreshing
                 if start:

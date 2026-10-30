@@ -37,6 +37,12 @@ class _Store:
     def save_indices(self, minute, rows):
         return 0
 
+    def last_recorded(self, day):
+        return None
+
+    def record_gaps(self, minutes, reason):
+        return len(minutes)
+
 
 def test_t1467_snapshot_outage_is_one_warning_per_symbol_and_a_recovery(caplog, monkeypatch):
     monkeypatch.setattr(snapshots, "SYMBOLS", ("NIFTY", "BANKNIFTY"))

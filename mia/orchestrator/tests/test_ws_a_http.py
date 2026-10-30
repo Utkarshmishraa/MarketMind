@@ -88,9 +88,12 @@ def test_json_is_gzipped_and_sse_is_not():
         plain = client.get("/big", headers={"Accept-Encoding": "identity"})
         assert "content-encoding" not in plain.headers
 
-def test_the_real_app_compresses_history_but_never_the_decision_stream(app_repo):
+def test_the_real_app_compresses_history_but_never_the_event_stream(app_repo):
     app, repo = app_repo
+    base = datetime.now(timezone.utc)
     with TestClient(app) as client:
+        for i in range(40):   # T-2144: the recorded decisions (archive rows) make a list read worth compressing
+            _alert(repo, f"h{i}", (base + timedelta(minutes=i)).isoformat(), "CONTEXT")
         response = client.get("/api/orchestrator/history?limit=200", headers={"Accept-Encoding": "gzip"})
         assert response.status_code == 200 and response.headers.get("content-encoding") == "gzip"
         # the middleware stack must treat the SSE path as a pass-through
