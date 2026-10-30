@@ -364,7 +364,7 @@ Disposition: 6 kept, 35 removed. Together the five batches retain 42 of the orig
 | `t2086-page-scroll.spec.ts` | Checks real document scrolling and pinned-shell behavior across page content. |
 | `t2116-alerts-rail-strip.spec.ts` | Measures the market strip and alerts rail geometry at viewport sizes. |
 | `t2118-chart-space-and-scroll.spec.ts` | Measures the chart, axes, and scroll area in the browser. |
-| `t895-insight-redesign.spec.ts` | Observes whether Market Insight shifts layout while live data polls. |
+| `t895-insight-redesign.spec.ts` | Checks Market Insight’s layout remains stable while live data polls; this is the kept browser behavior after the old t1394 Options navigation spec was removed in Round 7 batch 2. |
 | `t985-system-page.spec.ts` | Measures the System page fit across phone, tablet, and desktop viewport sizes. |
 
 Removed copy, values, and ordering remain covered by existing fast tests such as `dashboard.test.jsx`, `t2113-day-net.test.jsx`, `t2116-rail.test.jsx`, `personal-trades-page.test.jsx`, `portfolio-model.test.js`, `t976-t977-trade-facts.test.jsx`, `t1524-one-age-rule.test.js`, `market-insight-screen.test.jsx`, `t608-market-insight-layout.test.js`, and `t1403-ai-screens.test.ts`. Related browser behaviors in kept specs are explicitly named in their reasons above.
