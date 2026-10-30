@@ -75,7 +75,7 @@ def test_no_insight_history_caller_outside_the_one_insight_client():
 
 
 def test_live_orchestrator_readers_go_through_the_one_bar_path():
-    for rel in ("orchestrator/ideas/service.py", "orchestrator/pipeline.py"):
+    for rel in ("orchestrator/ideas/service.py", "orchestrator/nifty_context_source.py"):   # T-2144: was pipeline.py
         text = (MIA / rel).read_text(encoding="utf-8")
         assert "bar_source.read_candles(" in text and "bar_source.insight_history(" in text, rel
 

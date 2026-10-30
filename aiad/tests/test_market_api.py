@@ -9,6 +9,7 @@ from aiad.api.app import create_app
 from aiad.intelligence.contracts import IntelligenceResult
 from aiad.storage.db import connect, migrate
 from tests.test_intelligence_market import FIXTURE
+from tests.test_mia_connector import NIFTY_CONTEXT
 
 H = {"X-AIAD-Token": "tok"}
 SECOND = {**FIXTURE, "decision_id": "second-decision", "decision": "NO_TRADE"}
@@ -23,8 +24,8 @@ def mia_handler(state):
         path = request.url.path
         if path == "/health":
             return httpx.Response(200, json={"status": "ok"})
-        if path == "/api/orchestrator/decision":
-            return httpx.Response(200, json=state.get("decision", FIXTURE))
+        if path == "/api/orchestrator/nifty-context":
+            return httpx.Response(200, json=state.get("context", NIFTY_CONTEXT))
         if path == "/api/orchestrator/history":
             return httpx.Response(200, json={"items": [FIXTURE, SECOND]})
         if path == "/api/orchestrator/paper-trades":
@@ -65,29 +66,37 @@ def test_market_endpoints_need_the_session_token_host_and_origin(env, method, pa
     assert call(path, headers={**H, "Host": "evil.example"}).status_code == 403
 
 
-def test_status_shows_the_connection_and_the_decision_as_aiad_judges_it(env):
+def test_status_shows_the_connection_and_the_nifty_context_as_aiad_judges_it(env):
     client, _, _ = env
     body = client.get("/v1/market/status", headers=H).json()
     assert body["reachable"] is True and body["mia_url"] == "http://127.0.0.1:8001"
-    d = body["decision"]
-    assert d["decision"] == "NO_TRADE" and d["setup_state"] == "WATCH_CE" and d["risk_status"] == "WAIT"
-    assert d["data_quality"]["level"] == "STALE"  # the fixture is old: judged in code against the real clock
-    assert "access_token" not in json.dumps(body)
+    c = body["nifty_context"]
+    assert c["bias"] == "BULLISH" and c["close"] == 24512.35 and c["levels"]["nearest_resistance"] == 24600.0
+    assert c["not_available"]["breadth"] == "not available"  # a field with no source is said so, never filled in
+    assert c["data_quality"]["level"] == "STALE"  # as_of is old: judged in code against the real clock
+    assert "decision" not in body and "access_token" not in json.dumps(body)
 
 
 def test_status_when_mia_is_down_is_a_clean_unreachable_not_an_error(env):
     client, state, _ = env
     state["down"] = True
     body = client.get("/v1/market/status", headers=H).json()
-    assert body["reachable"] is False and body["detail"] == "MIA is not reachable" and body["decision"] is None
+    assert body["reachable"] is False and body["detail"] == "MIA is not reachable" and body["nifty_context"] is None
     assert "abc123" not in json.dumps(body)
 
 
-def test_status_reports_a_bad_decision_without_failing(env):
+def test_status_says_so_when_mia_has_no_context_yet(env):
     client, state, _ = env
-    state["decision"] = {"hello": "world"}
+    state["context"] = {"kind": "NIFTY_MARKET_CONTEXT", "available": False, "reason": "NO_CONTEXT_YET"}
+    c = client.get("/v1/market/status", headers=H).json()["nifty_context"]
+    assert c["available"] is False and c["reason"] == "NO_CONTEXT_YET" and c["bias"] is None
+
+
+def test_status_reports_a_bad_context_without_failing(env):
+    client, state, _ = env
+    state["context"] = {"hello": "world"}
     body = client.get("/v1/market/status", headers=H).json()
-    assert body["reachable"] is True and body["decision"] is None and "not a valid decision" in body["decision_error"]
+    assert body["reachable"] is True and body["nifty_context"] is None and "not a valid NIFTY context" in body["nifty_context_error"]
 
 
 def test_decisions_lists_recent_ones_and_validates_the_limit(env):
@@ -124,14 +133,15 @@ def test_analytics_surface_a_down_mia_and_a_down_tracker_as_502_with_safe_text(e
     assert client.get("/v1/market/analytics", headers=H).status_code == 502
 
 
-def test_explain_streams_stages_then_a_result_for_the_latest_decision(env):
+def test_explain_streams_stages_then_a_result_for_the_nifty_context(env):
     client, _, seen = env
     with client.stream("POST", "/v1/market/explain", json={}, headers=H) as r:
         ev = events(r)
     assert [e["type"] for e in ev] == ["stage", "stage", "result"]
     assert ev[0]["stage"] == "fetching" and ev[1]["stage"] == "analyzing"
     assert ev[2]["status"] == "ok" and ev[2]["advisory"] is True
-    assert seen[0].domain == "market" and seen[0].context["decision_id"] == FIXTURE["decision_id"]
+    assert seen[0].domain == "market" and "decision" not in seen[0].context
+    assert seen[0].context["direction"]["bias"] == "BULLISH" and seen[0].context["direction"]["breadth"] == "not available"
 
 
 def test_explain_can_target_a_specific_decision_and_reports_unknown_ones(env):
