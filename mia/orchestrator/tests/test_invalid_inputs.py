@@ -15,14 +15,13 @@ import asyncio
 import copy
 import math
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import pytest
 
 from orchestrator import alert_budget as ab
 from orchestrator import option_guide as og
 from orchestrator import risk_budget as rb
-from orchestrator.contracts import RiskDecision
 from orchestrator.ideas import early_exit as ee
 from orchestrator.ideas import liquidity, picks, risk_gate
 from orchestrator.ideas.series import IST, Bar
@@ -144,37 +143,12 @@ def test_gate_zero_and_negative_stop_are_not_a_valid_premium_stop():
 
 # ═════════════════════════════════════════════════ risk (RiskEngine) ═════════════════════════════════════════════════
 
-from orchestrator.tests.test_t220_index_risk import engine as risk_engine, plan as risk_plan  # noqa: E402
-
-
-def test_risk_control_complete_plan_is_allowed():
-    assert risk_engine().evaluate(risk_plan()).decision is RiskDecision.ALLOWED
-
 
 def _raises_or_blocks(call):
     try:
         return call()
     except Exception:    # noqa: BLE001 - a clear error is an acceptable fail-closed outcome
         return None
-
-
-@bad
-@pytest.mark.parametrize("field", ["premium", "bid_ask_spread_pct", "option_volume", "option_oi", "entry_trigger_level",
-                                   "option_stop", "option_target_1", "minutes_to_close"])
-def test_risk_bad_number_never_allows_an_entry(field, value):
-    if field in ("bid_ask_spread_pct", "option_volume", "option_oi") and value in (0,) and not isinstance(value, bool):
-        pytest.skip("zero spread / zero volume are measured readings, covered by the limit tests")
-    if field == "minutes_to_close" and (value == INF):
-        pytest.skip("infinite minutes to close is far from the close: not a malformed reading of a bounded clock")
-    result = _raises_or_blocks(lambda: risk_engine().evaluate(replace(risk_plan(), **{field: value})))
-    assert result is None or result.decision is not RiskDecision.ALLOWED, (field, value)
-
-
-@bad
-def test_risk_bad_current_price_and_atr_do_not_allow_by_accident(value):
-    for field in ("current_price", "vwap", "atr"):
-        got = _raises_or_blocks(lambda: risk_engine().evaluate(replace(risk_plan(), **{field: value})))
-        assert got is None or isinstance(got.decision, RiskDecision)       # these inputs are informational: no crash, a typed decision
 
 
 @bad
@@ -495,7 +469,7 @@ def test_risk_budget_bad_hit_rate_gives_no_kelly(value):
 
 # ═════════════════════════════════════════════════ option_guide ══════════════════════════════════════════════════════
 
-from orchestrator.tests.test_option_guide import NOW as OG_NOW, cfg as og_cfg, chain_fixture, guide as og_guide  # noqa: E402
+from orchestrator.tests.test_option_guide import chain_fixture, guide as og_guide
 
 
 def _no_fit_claimed(g) -> bool:

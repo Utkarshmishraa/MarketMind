@@ -179,13 +179,11 @@
   // ── T-409 / U1 (user 8 Oct 2026): the NIFTY market-context card (GET /api/orchestrator/nifty-context, read-only) ──
   // Context, not a signal: the NIFTY engine does not alert; the staged NIFTY ideas are the alert source. The idea labels
   // are AGREES / DISAGREES / UNAVAILABLE exactly as the server sends them (never turned into a verdict or an order here).
-  const NIFTY_CONTEXT_WHY = 'What this is: a read-only NIFTY market context from the last decision cycle on Kite data: direction, '
+  const NIFTY_CONTEXT_WHY = 'What this is: a read-only NIFTY market context from Kite NIFTY 5-minute bars: the live regime, '
     + 'key levels, Kite-derived option-chain levels and the data checks: context, not a signal. The NIFTY engine does not alert '
     + '(user decision 8 Oct); the staged NIFTY ideas are the alert source. AGREES / DISAGREES is a context label only: it never '
     + 'changes, gates or sounds an idea. Source: the read-only NIFTY context design.';
   const CONTEXT_DECISION_TEXT = 'Context only — the NIFTY engine does not alert (user decision 8 Oct)';
-  const FORECAST_WORDS = {NO_SETUP: 'no setup', WATCH_CE: 'watching the upside (context)', WATCH_PE: 'watching the downside (context)',
-    ARMED_CE: 'near the upside level (context)', ARMED_PE: 'near the downside level (context)'};
   const BIAS_WORDS = {BULLISH: 'Trend up', BEARISH: 'Trend down', NEUTRAL: 'No clear direction'};
   const ageAgoText = (seconds, now) => {   // the Desk clock default lives in desk-rows ageText (setDeskNow); deskNow is not in scope here
     const label = ageText(seconds, now);
@@ -232,13 +230,12 @@
     const sections = [];
     // 1. direction in plain words (context words, never an entry state)
     sections.push({id: 'direction', title: 'Direction (context, not a signal)', rows: none
-      ? [['State', `No NIFTY context recorded yet (${p.reason || 'NO_CONTEXT_YET'}): the decision cycle publishes one each run in market hours.`, 'mute']]
-      : [['Direction', direction], ['Bias', bias ? `${words(bias)}${num(s.strength) ? ` · strength ${s.strength}` : ''}` : 'unknown'],
+      ? [['State', `No NIFTY context recorded yet (${p.reason || 'NO_CONTEXT_YET'}): one is recorded every 30 seconds in market hours.`, 'mute']]
+      : [['Direction', direction], ['Bias', bias ? words(bias) : 'unknown'],
         ['Last close', num(s.close) ? price(s.close) : '—'],
         ['Regime', s.regime ? `${words(s.regime)}${s.regime_confidence ? ` (${words(s.regime_confidence).toLowerCase()})` : ''}` : 'unknown'],
-        ['15-minute regime', s.regime_15m ? words(s.regime_15m) : 'unavailable'], ['60-minute trend', s.trend_60m ? words(s.trend_60m) : 'unavailable'],
-        ['Forecast state', s.forecast_state ? (FORECAST_WORDS[s.forecast_state] || words(s.forecast_state).toLowerCase()) : 'unknown'],
-        ['Breadth', s.breadth ? words(s.breadth) : 'unavailable']]});
+        // T-2144: the retired NIFTY engine was the only source of these; said in words, never estimated
+        ['Not available', 'trend strength, forecast, 15-minute regime, 60-minute trend and breadth (their only source was retired)', 'mute']]});
     // 2. key levels from Kite 5-minute index bars
     const lv = p.levels || {}, pd = lv.previous_day, or = lv.opening_range;
     sections.push({id: 'levels', title: 'Key levels · Kite 5-minute index bars', rows: none ? [['Levels', 'unavailable until the first context', 'mute']] : [

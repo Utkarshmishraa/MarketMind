@@ -62,7 +62,7 @@ function kpiDetail(k, desk, reads, now, onSelect) {
   if (k.id === 'watch') return <RowButtons rows={lane('watch').rows} empty={M.laneEmpty('watch')} extra={r => r.desk?.reason || r.chip?.text || ''} onSelect={onSelect} />;
   if (k.id === 'decide') {
     const d = M.dayLine(desk, reads.monitor), s = reads.monitor?.alert_stats;
-    return <div><RowButtons rows={lane('decide').rows} empty={M.laneEmpty('decide')} onSelect={onSelect} /><h3>Today</h3><p className={styles.notice}>{d.text}</p>
+    return <div><RowButtons rows={lane('decide').rows} empty={lane('decide').empty || M.laneEmpty('decide')} onSelect={onSelect} /><h3>Today</h3><p className={styles.notice}>{d.text}</p>
       {s ? <p className={styles.notice}>{`Alert load: ${s.current_window} alerts in the last ${s.window_minutes} min (${String(s.level).toUpperCase()})`}</p> : null}
       {d.details.map((l, i) => <p key={i} className={styles.notice}>{l.text}</p>)}
       {d.details.length ? <p className={styles.state}>{d.details[0].why}</p> : null}

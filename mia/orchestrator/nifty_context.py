@@ -1,17 +1,21 @@
 """T-409 / U1 (user 8 Oct 2026): the NIFTY market-context card.
 
-The NIFTY decision engine (pipeline.py) no longer has an entry purpose of its own. Each cycle it publishes a READ-ONLY
-context payload: direction/forecast summary in context words, key levels, the single-source integrity checks (U2) and,
-at read time, the staged NIFTY ideas open today with whether the context agrees (labels only: never an approval, a
-rank, a gate or a sound). Insight OI levels (support/resistance walls, PCR, max pain) are labelled Kite-derived.
+T-2144 (owner 29 Oct 2026): the old NIFTY decision engine is retired. orchestrator/nifty_context_source.py records the
+context each refresh from data the system already owns (Kite NIFTY 5-minute bars through the one bar path, the live
+regime classifier, market-data's spot and option chain for the single-source integrity checks U2) and this module
+holds its pure parts: the summary in context words, key levels, the recorded payload and, at read time, the staged
+NIFTY ideas open today with whether the context agrees (labels only: never an approval, a rank, a gate or a sound).
+Insight OI levels (support/resistance walls, PCR, max pain) are labelled Kite-derived. The engine's direction
+strength, forecast, 15-minute regime, 60-minute trend and breadth had no other source: the summary says
+"not available" for them.
 
 U3: on the last trading day before a weekend or holiday, from 15:15 IST, an open staged NIFTY idea gets a notice that the
 plan says exit before the weekend/holiday. Nothing is force-closed; a carried result is reported separately.
 
 U5 (promotion rule, approved 8 Oct): no NIFTY entry logic is built here. New or changed NIFTY entry/levels logic is a
 family in the ideas engine, silent (UNPROVEN, shadow) until >= 200 replay trades over >= 60 sessions and >= 20 live
-shadow sessions pass the design's 10 metrics (docs/designs/T-409-nifty-engine-design.md section 7). This module and the
-pipeline have no alert path; test_t409_nifty_context.py guards it.
+shadow sessions pass the design's 10 metrics (docs/designs/T-409-nifty-engine-design.md section 7). This module and its
+source have no alert path; test_t409_nifty_context.py guards it.
 """
 from __future__ import annotations
 
@@ -30,12 +34,8 @@ INSIGHT_LABEL = "Insight (computed from Kite data: not an independent source)"
 LABEL_NOTE = "Context label only: it never approves, ranks, gates or sounds an idea (U1)."
 
 
-def _real(v: Any) -> bool:
+def real(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-
-
-def _bias_word(bias: str | None) -> str:
-    return {"CE_BIAS": "BULLISH", "PE_BIAS": "BEARISH"}.get(bias or "", "NEUTRAL")
 
 
 def key_levels(closed: list[Any], now: datetime, session_open: datetime, *, support: float | None = None,
@@ -65,25 +65,31 @@ def key_levels(closed: list[Any], now: datetime, session_open: datetime, *, supp
             "nearest_support": support, "nearest_resistance": resistance, "atr_5m": atr}
 
 
-def summary(*, close: float, direction: dict, regime: dict, forecast: dict, higher_timeframe_regime: str | None,
-            hourly_trend: str | None, support: float | None, resistance: float | None) -> dict:
-    """Direction and forecast state in context words (the old WATCH/ARMED states are not entries)."""
-    bias = _bias_word(direction.get("bias"))
+NOT_AVAILABLE = "not available"
+BIAS_OF_TREND = {"TREND_UP": "BULLISH", "TREND_DOWN": "BEARISH"}
+
+
+def summary(*, close: float, regime: dict, support: float | None, resistance: float | None) -> dict:
+    """The live regime in context words. The bias is the regime's direction in the one regime vocabulary
+    (regime_vocab: TREND_UP / TREND_DOWN; RANGE and unmapped labels give no direction, never guessed). The retired
+    engine's direction strength, forecast, 15-minute regime, 60-minute trend and breadth have no other source and
+    are reported as not available (T-2144)."""
+    from orchestrator.regime_vocab import to_canonical
+    bias = BIAS_OF_TREND.get(to_canonical(regime.get("regime"))["canonical"], "NEUTRAL")
     text = {"BULLISH": "Trend up", "BEARISH": "Trend down"}.get(bias, "No clear direction")
-    if bias == "BULLISH" and _real(resistance):
+    if bias == "BULLISH" and real(resistance):
         text += f", next resistance {resistance:,.2f}"
-    elif bias == "BEARISH" and _real(support):
+    elif bias == "BEARISH" and real(support):
         text += f", next support {support:,.2f}"
-    return {"bias": bias, "strength": direction.get("strength"), "text": text, "close": close,
+    return {"bias": bias, "text": text, "close": close, "basis": "live regime of Kite NIFTY 5-minute bars",
             "regime": regime.get("regime"), "regime_confidence": regime.get("confidence"),
-            "regime_15m": higher_timeframe_regime, "trend_60m": hourly_trend,
-            "forecast_state": forecast.get("status"), "forecast_quality": forecast.get("trade_quality"),
-            "breadth": regime.get("breadth_signal")}
+            "not_available": {name: NOT_AVAILABLE for name in
+                              ("strength", "forecast", "regime_15m", "trend_60m", "breadth")}}
 
 
 def build_payload(*, now: datetime, summary_block: dict, levels: dict, integrity: dict, source_state: dict | None,
                   risk_notes: list[str]) -> dict:
-    """The per-cycle payload stored with the decision (analysis["nifty_context"])."""
+    """The recorded context payload (nifty_context_source; storage nifty_contexts)."""
     source = source_state or {}
     return {"kind": KIND, "as_of": now.isoformat(), "information_only": True, "entry_alerts": False,
             "decision_basis": "U1 (user 8 Oct 2026): market-context card; labels staged NIFTY ideas; never an entry, "
