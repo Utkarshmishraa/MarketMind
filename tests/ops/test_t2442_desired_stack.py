@@ -34,15 +34,17 @@ def _load(name: str, path: Path):
 
 
 rc = _load("rest_cycle_t2442", DOCKER / "rest_cycle.py")
+wd = _load("watchdog_t2442", DOCKER / "watchdog.py")
 APP = [s for s in rc.TIER1 if s not in rc.FEED]
 
 
-def record(smoke: Path, services: dict[str, str], name: str = "desired.json") -> None:
+def record(smoke: Path, services: dict[str, str], name: str = "desired.json", state: str = "running",
+           prev: dict[str, str] | None = None) -> None:
     """A record as DesiredStack.ps1 Set-MmDesiredStack writes it."""
     smoke.mkdir(parents=True, exist_ok=True)
-    body = {"record": "app", "state": "running",
-            "services": {k: {"sha8": v, "by": "deploy/gate", "at": "2026-10-30T20:00:00+05:30", "why": "test"}
-                         for k, v in services.items()},
+    body = {"record": "app", "state": state,
+            "services": {k: {"sha8": v, "prev": (prev or {}).get(k, ""), "by": "deploy/gate",
+                             "at": "2026-10-30T20:00:00+05:30", "why": "test"} for k, v in services.items()},
             "updated": {"at": "2026-10-30T20:00:00+05:30", "by": "hotfix", "why": "test", "sha8": "", "services": ""}}
     (smoke / name).write_text(json.dumps(body), encoding="utf-8")
 
@@ -94,12 +96,12 @@ def test_the_morning_start_runs_the_record_not_last_good_for_every_service(tmp_p
     monkeypatch.setattr(rc, "ai_always", lambda data_root=None: False)
     host = Host(MON)
     assert rc.do_start(host, state_dir=tmp_path / "watchdog", wait_login=False, smoke_dir=smoke) == 0
-    assert rc.START_DESIRED in host.commands and rc.START_DESIRED[-1] == "start-desired"
+    assert rc.START_DESIRED in host.commands and rc.START_DESIRED[-2:] == ["start-desired", "-FromStart"]
     assert not [c for c in host.commands if "-Action" in c and c[c.index("-Action") + 1] == "up"]   # never a direct up
     text = "\n".join(host.lines)
     assert "web bbbb2222" in text and "decisions aaaa1111" in text and "(no build)" in text
     verify = next(c for c in host.commands if str(c[1]).endswith("settings_overview.py"))
-    assert verify[-1] == "bbbb2222"                                             # the stamp the web app must show
+    assert verify[-1] == "aaaa1111"          # review LOW a: settings_overview compares decisions' /version
     feed = next(c for c in host.commands if "feed-up" in c)
     assert feed[feed.index("-Ref") + 1] == "cccc3333"                           # the collector's own record
 
@@ -140,15 +142,76 @@ def test_the_lock_names_its_holder_and_a_stale_file_is_no_lock(tmp_path):
     assert rc.deploy_lock(smoke, probe=held) == ""                              # no file
     (smoke / rc.DEPLOY_LOCK).write_text(json.dumps({"action": "hotfix", "sha": "eeee5555 web", "pid": 7,
                                                     "since": "2026-10-30T14:43:50+05:30"}), encoding="utf-8")
-    assert rc.deploy_lock(smoke, probe=held) == "hotfix eeee5555 web since 2026-10-30T14:43:50+05:30"
+    now = datetime(2026, 10, 30, 9, 30, tzinfo=timezone.utc)                    # 15:00 IST, 16 min later
+    st = rc.deploy_lock_state(smoke, probe=held, max_minutes=120, now=now, alive=lambda pid: True)
+    assert st == {"held": True, "stale": False, "reason": "",
+                  "holder": "hotfix eeee5555 web (process 7) since 2026-10-30T14:43:50+05:30"}
     assert rc.deploy_lock(smoke, probe=lambda p: False) == ""                   # a crashed holder: file left, lock gone
+
+
+def test_a_lock_whose_process_is_gone_or_that_is_too_old_is_stale(tmp_path):
+    smoke = tmp_path / "deploy-smoke"
+    smoke.mkdir()
+    (smoke / rc.DEPLOY_LOCK).write_text(json.dumps({"action": "deploy", "sha": "abcd1234", "pid": 4242,
+                                                    "since": "2026-10-30T20:00:00+05:30"}), encoding="utf-8")
+    soon = datetime(2026, 10, 30, 14, 40, tzinfo=timezone.utc)                  # 20:10 IST
+    gone = rc.deploy_lock_state(smoke, probe=held, max_minutes=120, now=soon, alive=lambda pid: pid != 4242)
+    assert gone["stale"] and gone["reason"] == "its process 4242 is gone"
+    late = datetime(2026, 10, 30, 16, 31, tzinfo=timezone.utc)                  # 22:01 IST: 121 min
+    old = rc.deploy_lock_state(smoke, probe=held, max_minutes=120, now=late, alive=lambda pid: True)
+    assert old["stale"] and "more than 120 min" in old["reason"]
+    assert not rc.deploy_lock_state(smoke, probe=held, max_minutes=120, now=soon, alive=lambda pid: True)["stale"]
+    # the watchdog: one incident row with the same reason every run (incidents.jsonl then counts it)
+    first, again = wd.stale_lock_actions(old), wd.stale_lock_actions(old)
+    assert first == again and len(first) == 1 and first[0]["action"] == "report" and "stale" in first[0]["reason"]
+    assert wd.stale_lock_actions(gone)[0]["service"] == "deploy-lock" and wd.stale_lock_actions({"stale": False}) == []
+    assert "DEPLOY_LOCK_MAX_MINUTES=120" in (ROOT / "deploy" / "ops.conf").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("body", ["[1, 2]", "\"deploy\"", "42", "null", "{broken"])
+def test_a_lock_body_that_is_not_an_object_is_unreadable_never_an_error(tmp_path, body):
+    smoke = tmp_path / "deploy-smoke"
+    smoke.mkdir()
+    (smoke / rc.DEPLOY_LOCK).write_text(body, encoding="utf-8")
+    st = rc.deploy_lock_state(smoke, probe=held, max_minutes=120)
+    assert st["held"] and not st["stale"] and st["holder"] == "another deploy (holder unreadable)"
+    assert rc.deploy_lock(smoke, probe=held, max_minutes=120) == "another deploy (holder unreadable)"
+
+
+def test_the_watchdog_reads_the_lock_inside_a_guard_and_raises_the_stale_incident():
+    text = (DOCKER / "watchdog.py").read_text(encoding="utf-8")
+    block = text.split("def run(", 1)[1]
+    guarded = block.split("lock = REST.deploy_lock_state(", 1)[0].rsplit("\n", 2)[-2]
+    assert guarded.strip() == "try:"                                            # never breaks a watchdog run
+    assert 'max_minutes=_int(conf, "DEPLOY_LOCK_MAX_MINUTES", REST.DEPLOY_LOCK_MAX_MINUTES)' in block
+    assert "actions += stale_lock_actions(lock)" in block
+
+
+def test_an_interrupted_deploy_leaves_the_start_on_the_previous_commit(tmp_path):
+    """Review HIGH 2: a deploy writes 'deploying' (new commit + prev per service) before its up; Ctrl+C, a closed window
+    or a reboot leaves it so. Every reader then answers the previous commit, never the unverified one."""
+    smoke = tmp_path / "deploy-smoke"
+    record(smoke, {s: "eeee5555" for s in APP}, state="deploying",
+           prev={**{s: "aaaa1111" for s in APP}, "web": "bbbb2222"})
+    got = rc.desired_stack(smoke)
+    assert got["decisions"] == "aaaa1111" and got["web"] == "bbbb2222"
+    record(smoke, {s: "eeee5555" for s in APP}, state="deploying", prev={"web": "bbbb2222"})   # no earlier commit known
+    got = rc.desired_stack(smoke, services=APP, fallback="9200c1883")
+    assert got["web"] == "bbbb2222" and got["decisions"] == "9200c188"                         # last-good.txt
+
+
+def test_services_the_record_does_not_name_come_from_last_good(tmp_path):
+    smoke = tmp_path / "deploy-smoke"
+    record(smoke, {"web": "bbbb2222"})                                          # review LOW d
+    got = rc.desired_stack(smoke, services=APP, fallback="aaaa1111")
+    assert got["web"] == "bbbb2222" and all(got[s] == "aaaa1111" for s in APP if s != "web")
+    assert rc.desired_stack(smoke) == {"web": "bbbb2222"}                       # without services: the record only
 
 
 def test_no_morning_start_and_no_rest_while_a_deploy_holds_the_lock(tmp_path, monkeypatch):
     smoke = tmp_path / "deploy-smoke"
     smoke.mkdir()
     (smoke / rc.DEPLOY_LOCK).write_text(json.dumps({"action": "deploy", "sha": "ffff6666"}), encoding="utf-8")
-
     monkeypatch.setattr(rc.deploy_lock, "__defaults__", (smoke, held))
     state = tmp_path / "watchdog"
     rc.write_marker(state, rc.RESTING_FILE, {"session": "2026-10-16"})
@@ -158,8 +221,40 @@ def test_no_morning_start_and_no_rest_while_a_deploy_holds_the_lock(tmp_path, mo
     assert "a deploy is running (deploy ffff6666" in host.lines[0]
     rc.clear_marker(state, rc.RESTING_FILE)
     host = Host(MON + timedelta(hours=10))
-    assert rc.do_rest(host, "2026-10-19", state_dir=state, freeze_held=False, smoke_dir=smoke) == 2
+
+    def busy(smoke_dir, action, sha=""):   # review MEDIUM a: the rest TAKES the lock, it does not only look
+        assert action in ("rest", "rest-collector") and sha == "2026-10-19"
+        raise rc.DeployLockBusy("deploy ffff6666 (process 99) since 20:00")
+
+    assert rc.do_rest(host, "2026-10-19", state_dir=state, freeze_held=False, smoke_dir=smoke, locker=busy) == 2
     assert host.commands == [] and rc.read_marker(state, rc.RESTING_FILE) is None
+    assert "a deploy is running (deploy ffff6666" in host.lines[0]
+    host = Host(MON + timedelta(hours=10))
+    assert rc.do_collector_rest(host, "2026-10-19", state_dir=state, freeze_held=False, smoke_dir=smoke, locker=busy) == 2
+    assert host.commands == []
+
+
+def test_the_rest_holds_the_lock_while_it_stops_the_stack_and_releases_it(tmp_path):
+    taken = []
+
+    class Lock:
+        def close(self):
+            taken.append("released")
+
+    def locker(smoke_dir, action, sha=""):
+        taken.append(action)
+        return Lock()
+
+    class Watching(Host):
+        def run(self, argv, timeout=3600):
+            if "down" in argv:
+                assert taken == ["rest"]                                          # stopped while the lock is held
+            return super().run(argv, timeout)
+
+    host = Watching(MON + timedelta(hours=10))
+    rc.do_rest(host, "2026-10-19", state_dir=tmp_path / "w", freeze_held=False, smoke_dir=tmp_path / "s", locker=locker,
+               conf={"NIGHTLY_RUN_MINUTES": "1"})
+    assert taken == ["rest", "released"]
 
 
 def _window(clock: str) -> dict:
@@ -180,7 +275,8 @@ def test_the_watchdog_never_starts_the_stack_while_a_deploy_holds_the_lock(tmp_p
 
 def test_the_watchdog_feeds_the_lock_to_the_start_and_both_rests():
     text = (DOCKER / "watchdog.py").read_text(encoding="utf-8")
-    assert 'deploying = REST.deploy_lock(data_root.parent / "deploy-smoke")' in text
+    assert 'REST.deploy_lock_state(data_root.parent / "deploy-smoke",' in text
+    assert 'deploying = lock["holder"] if lock["held"] and not lock["stale"] else ""' in text
     assert "deploying=deploying)" in text.split("REST.start_step(", 1)[1].split("actions +=", 1)[0]
     rest = text.split("rest_note = REST.rest_step(", 1)[1].split("report = {", 1)[0]
     assert rest.count("maintenance=bool(paused or deploying)") == 2
@@ -209,11 +305,43 @@ def test_a_lock_held_by_powershell_is_seen_by_the_watchdog(tmp_path):
         deadline = time.time() + 30
         while not ready.exists() and time.time() < deadline and holder.poll() is None:
             time.sleep(0.2)
-        assert rc.deploy_lock(local / "deploy-smoke").startswith("deploy abcd1234 since ")
+        assert rc.deploy_lock(local / "deploy-smoke").startswith("deploy abcd1234 (process ")
     finally:
         holder.kill()
         holder.wait()
     assert rc.deploy_lock(local / "deploy-smoke") == ""                         # its handle closed with the process
+
+
+@pytest.mark.skipif(os.name != "nt" or not shutil.which("powershell.exe"), reason="Windows PowerShell test")
+def test_the_rest_and_a_deploy_never_hold_the_lock_at_once_on_windows(tmp_path):
+    """Review MEDIUM a, on real Windows locks: the rest's Python lock refuses a PowerShell deploy, a PowerShell deploy's
+    lock refuses the rest, and a released lock is taken again."""
+    smoke = tmp_path / "local-data" / "deploy-smoke"
+    lib = DOCKER / "DesiredStack.ps1"
+    lock = rc.acquire_deploy_lock(smoke, "rest", "2026-10-30")
+    try:
+        ps = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                             f". '{lib}'; try {{ $l = Enter-MmDeployLock -LocalData '{smoke.parent}' -Action deploy -WaitSeconds 1; 'TOOK' }}"
+                             " catch { $_.Exception.Message }"], capture_output=True, text=True, timeout=120)
+        assert "T-2442: another deploy is running (rest 2026-10-30" in ps.stdout and "TOOK" not in ps.stdout
+    finally:
+        lock.close()
+    assert rc.deploy_lock(smoke) == ""
+    ready = tmp_path / "ready"
+    holder = subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                               f". '{lib}'; $l = Enter-MmDeployLock -LocalData '{smoke.parent}' -Action deploy -Sha abcd1234; "
+                               f"Set-Content -LiteralPath '{ready}' -Value ok; Start-Sleep -Seconds 30"])
+    try:
+        deadline = time.time() + 30
+        while not ready.exists() and time.time() < deadline and holder.poll() is None:
+            time.sleep(0.2)
+        with pytest.raises(rc.DeployLockBusy, match="deploy abcd1234"):
+            rc.acquire_deploy_lock(smoke, "rest", "2026-10-30", wait_s=1)
+        assert rc.deploy_lock_state(smoke)["stale"] is False                      # its process is alive
+    finally:
+        holder.kill()
+        holder.wait()
+    rc.acquire_deploy_lock(smoke, "rest", "2026-10-30").close()                 # free again
 
 
 @pytest.mark.skipif(os.name != "nt" or not shutil.which("powershell.exe"), reason="Windows PowerShell test")

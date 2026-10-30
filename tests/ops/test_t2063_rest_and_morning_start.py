@@ -27,6 +27,12 @@ def _load(name: str, path: Path):
 
 
 rc = _load("rest_cycle_t2063", ROOT / "deploy" / "docker" / "rest_cycle.py")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_deploy_lock(monkeypatch):
+    """T-2442: the rest takes the machine's deploy lock; a test never touches the real local-data one."""
+    monkeypatch.setattr(rc, "acquire_deploy_lock", lambda *a, **k: rc._NoLock())
 wd = _load("watchdog_t2063", ROOT / "deploy" / "docker" / "watchdog.py")
 SCHEDULE = rc.POLICY.session_reader(rc.POLICY.load_conf())
 IST = rc.POLICY.market_schedule().IST
@@ -226,8 +232,8 @@ def morning(tmp_path, monkeypatch):
     (data / "ai-mode").write_text("always", encoding="utf-8")
     monkeypatch.setattr(rc, "last_good", lambda root=rc.ROOT, name="last-good.txt": "1234567890abcdef")
     # T-2442: no desired-stack record yet and no deploy running (never the machine's own local-data)
-    monkeypatch.setattr(rc, "desired_stack", lambda smoke_dir=None, name=None: {})
-    monkeypatch.setattr(rc, "deploy_lock", lambda smoke_dir=None, probe=None: "")
+    monkeypatch.setattr(rc, "desired_stack", lambda *a, **k: {})
+    monkeypatch.setattr(rc, "deploy_lock", lambda *a, **k: "")
     # the host's Ollama install is not part of the test: a fixed tray-app path (PATH differs per machine and gate)
     monkeypatch.setattr(rc, "ollama_app", lambda: Path("C:/Ollama/ollama app.exe"))
     rc.write_marker(data / "watchdog", rc.RESTING_FILE, {"session": "2026-10-16"})
@@ -241,7 +247,7 @@ def test_the_morning_start_brings_everything_up_and_waits_for_the_kite_login(mor
     assert rc.read_marker(morning, rc.AWAKE_FILE)["session"] == "2026-10-16"         # no rest after a catch-up chain
     assert host.started and host.started[0][0].endswith("ollama app.exe")            # ai-mode always: Ollama first
     # T-2442: the app stack as the desired-stack record says (start-desired: its images, -NoBuild, never a build)
-    assert rc.START_DESIRED in host.commands and rc.START_DESIRED[-1] == "start-desired"
+    assert rc.START_DESIRED in host.commands and rc.START_DESIRED[-2:] == ["start-desired", "-FromStart"]
     assert "1234567890abcdef"[:8] in host.text()                                     # no record yet: last-good.txt
     names = [Path(str(c[1])).name for c in host.commands if len(c) > 1 and str(c[1]).endswith(".py")]
     assert names == ["settings_overview.py", "go_no_go.py", "go_no_go.py"]          # readiness, then again after login

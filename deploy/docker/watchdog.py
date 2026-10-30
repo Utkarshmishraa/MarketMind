@@ -1391,6 +1391,16 @@ def _perf():
     return _PERF[0]
 
 
+def stale_lock_actions(lock: dict) -> list[dict]:
+    """T-2442 review: a stale deploy lock is one incident row (the same reason every run, so incidents.jsonl keeps one
+    row with a count), never a silent wait."""
+    if not lock.get("stale"):
+        return []
+    return [{"service": "deploy-lock", "action": "report",
+             "reason": f"the deploy lock looks stale ({lock.get('reason')}): {lock.get('holder')}; the watchdog no longer "
+                       "waits for it. Check that process; its lock goes when it ends (local-data\deploy-smoke\deploy.lock)"}]
+
+
 def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, stream_reader=None) -> dict:
     conf = POLICY.load_conf()   # T-1532: the one ops.conf parser (scripts/mm_policy.py)
     now = time.time()
@@ -1405,8 +1415,14 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         state = {}
     paused = maintenance_active(state_dir / "maintenance", now)
     # T-2442: a deploy / rollback / hotfix holds the one deploy lock for its whole run (also after its compose up, while
-    # its post-deploy check runs): no morning start and no rest decides against it
-    deploying = REST.deploy_lock(data_root.parent / "deploy-smoke")
+    # its post-deploy check runs): no morning start and no rest decides against it. Review 30 Oct: a lock whose process
+    # is gone or that is older than DEPLOY_LOCK_MAX_MINUTES (deploy/ops.conf) is stale: not waited for, one incident row
+    try:
+        lock = REST.deploy_lock_state(data_root.parent / "deploy-smoke",
+                                      max_minutes=_int(conf, "DEPLOY_LOCK_MAX_MINUTES", REST.DEPLOY_LOCK_MAX_MINUTES))
+    except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
+        lock = {"held": False, "stale": False, "holder": "", "reason": f"unreadable ({type(exc).__name__})"}
+    deploying = lock["holder"] if lock["held"] and not lock["stale"] else ""
     raw = inspect_project()
     rows = containers(raw)
     ai_host = ai_host_mode(data_root)
@@ -1442,6 +1458,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         # a container a deploy has removed but not yet replaced keeps its last identity, so its recreation is still seen
         known = {s["name"] for s in SERVICES}
         new_state["containers"] = {k: v for k, v in {**prev_ids, **ids}.items() if k in known}
+    actions += stale_lock_actions(lock)
     # T-2099 / T-2123 (owner 29 Oct 2026): the automatic morning start of both projects and the local AI, from the day's
     # MORNING_START (deploy/ops.conf, a schedule anchor) on a session day until the night rest; also the first run
     # after a PC restart. Never a decision of its own on the clock: the one hold rule answers the window.
