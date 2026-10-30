@@ -219,3 +219,13 @@ session the current regime is RANGE, so the alignment is NEUTRAL and the AGAINST
 side; before, the label was UNMAPPED and the idea's regime had no current basis. HIGH_VOLATILITY, UNCERTAIN, EVENT_RISK
 and the bare BREAKOUT / BREAKDOWN labels stay UNMAPPED. Not a backtest input (the backtest cells are keyed on the
 previous close's daily regime), so the backtest fingerprint is unchanged.
+
+## 30 Oct 2026: the same-side cap counts only live ideas and is decided again (owner)
+Owner, 30 Oct 11:00 IST (multiple choice, T-2014): the per-side cap (`ideas.yaml side_cap`, 3, UNCALIBRATED, number
+unchanged) counts only LIVE ideas. A slot is held by an option idea raised as approvable while the idea is live and its
+entry card is pending or approved; a LAPSED, rejected or information-only card frees it. The cap is decided again at
+every entry event of an idea, and a live idea held by the cap alone is decided again when a slot of its side frees,
+oldest first: its card (same event, same levels) becomes approvable inside that card's own approval window, never a
+fresh one, recorded in the card's history and judged again by the one alert service. The Desk says "Information only:
+3-per-side limit full" for a capped idea, and the approve route refuses it. Owner 30 Oct 12:40: built tonight,
+replay-tested on the day's recorded ideas, live from Monday's open (not an in-session hotfix).

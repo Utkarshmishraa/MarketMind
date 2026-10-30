@@ -49,6 +49,7 @@ WINDOW_CHECKS = ("market_session", "last_entry_time", "expiry")
 QUOTED_KINDS = ("OPTION", "FUTURE")   # judged on the live bid / ask of their contract
 MODELLED_KINDS = ("OPTION", "FUTURE", "EQUITY")
 LANES = ("items", "blocked", "hard_to_exit", "held", "notices", "watch")
+SIDE_CAP_NOW = "side_cap_now"   # T-2014: the card annotation's same-side cap decision in force (router.mark_side_capped)
 
 
 def rupees(value: float, signed: bool = False) -> str:
@@ -365,6 +366,19 @@ def paper_block(item: dict, lv: dict | None = None) -> str | None:
     return " · ".join([head, *parts, *([basis] if basis else [])])
 
 
+def side_cap_reason(item: dict) -> str | None:
+    """T-2014 (live 30 Oct 11:50: 34 ACTIVE ideas held by the same-side cap read "Plan levels only: no entry yet"
+    although their entry was reached): the plain reason when the cap holds this card's idea now (item[SIDE_CAP_NOW],
+    set by the card annotation from the idea store), else None. A cap that could not be read holds (fail closed)."""
+    cap = item.get(SIDE_CAP_NOW)
+    if not (isinstance(cap, dict) and cap.get("capped")):
+        return None
+    if cap.get("unreadable"):
+        return "Information only: the per-side limit could not be checked"
+    limit = cap.get("max_open_same_side")
+    return f"Information only: {limit}-per-side limit full" if limit else "Information only: per-side limit full"
+
+
 def verdict(item: dict, lane: str, advisory: bool | None = None) -> dict:
     """{desk_action, watch_reason | why_take, risk_1_lot} for one queue row in ``lane`` (a monitor queue lane).
     ``advisory`` (T-2261): the backtest gate's mode is advisory (None = read the one switch,
@@ -390,6 +404,8 @@ def _verdict(item: dict, lane: str, advisory: bool) -> dict:
         return watch("Test data: never a trade")
     if paper_only.applies(item):
         return watch(paper_only.REASON)
+    if (why := side_cap_reason(item)) is not None:
+        return watch(why)
     if lane == "watch":
         return watch("Plan levels only: no entry yet")
     if lane == "notices":

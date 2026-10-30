@@ -85,7 +85,8 @@ def test_side_cap_counts_one_direction_only_and_frees_a_slot_when_an_idea_ends(s
     assert _inbox(store, later.idea_id)[0][1] == "PENDING_APPROVAL"  # one PE ended: a slot is free again
 
 
-def test_side_cap_decision_is_kept_on_a_later_entry_event(store, monkeypatch):
+def test_side_cap_is_decided_again_on_a_later_entry_event(store, monkeypatch):
+    # owner 30 Oct 2026: the cap is no longer sticky (it was decided once per idea, so this stayed ALERT_ONLY)
     _config(monkeypatch)
     pes = [_option(n) for n in range(1, 5)]
     _save(store, *pes)
@@ -96,7 +97,7 @@ def test_side_cap_decision_is_kept_on_a_later_entry_event(store, monkeypatch):
     fourth.emit("ACTIVATED", at("10:30"), 10.5, stop=8.0, targets=[11.0, 12.0, 13.0])
     _save(store, fourth, when="10:31")
     rows = {etype: status for etype, status, _, _ in _inbox(store, fourth.idea_id)}
-    assert rows == {"IDEA": "ALERT_ONLY", "ACTIVATED": "ALERT_ONLY"}   # capped once, stays information only
+    assert rows == {"IDEA": "PENDING_APPROVAL", "ACTIVATED": "PENDING_APPROVAL"}   # the freed slot re-decided it
 
 
 def test_side_cap_off_changes_nothing(store, monkeypatch):
