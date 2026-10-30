@@ -31,7 +31,8 @@ flowchart LR
   container healthy + its `services.json` `health_reads` over HTTP, `scripts/post_deploy_check.py`; no browser) and
   rolls back by itself. In
   market hours only `mm hotfix <sha> <service>` (changed-area checks, one service, auto rollback); capture services are
-  refused. Every deploy, rollback and hotfix is a row in `local-data\deploy-smoke\deploy-log.tsv`.
+  refused, except market-data with the owner's typed reason (`-OwnerReason`, `services.json` `emergency_hotfix`, lane
+  `emergency`; T-2208). Every deploy, rollback and hotfix is a row in `local-data\deploy-smoke\deploy-log.tsv`.
 - **Collector isolation (T-2123, *merged, not yet live*):** live-signals runs in its own compose project
   `<stack>-feed` (`deploy/docker/compose.feed.yaml`) with its own image and build context (`scripts/feed_context.py`:
   the import closure of `signal_engine`, `mia/config`, the requirements), on the app project's `backend` network and
