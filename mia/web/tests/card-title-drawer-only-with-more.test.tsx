@@ -20,3 +20,10 @@ describe('card title and its drawer', () => {
     expect(css).toMatch(/\.ui-card-title\[data-plain\]\s*\{[^}]*cursor:\s*default/);
   });
 });
+
+// owner 30 Oct: "few buttons have white background" - every button has the app's look at zero specificity
+describe('buttons never fall back to the browser white face', () => {
+  it('styles every button, input button and submit through one :where() rule with the .ui-btn colours', () => {
+    expect(css).toMatch(/:where\(button, input\[type='button'\], input\[type='submit'\], input\[type='reset'\]\)\s*\{[^}]*background:\s*var\(--panel2\)/);
+  });
+});

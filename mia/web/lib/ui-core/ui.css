@@ -139,6 +139,14 @@
 .ui-btn { border: 1px solid var(--line); background: var(--panel2); color: var(--muted); border-radius: var(--r-control); font: inherit; font-size: var(--f12);
   line-height: 18px; padding: 0 6px; cursor: pointer; white-space: nowrap; }
 .ui-btn:hover { color: var(--text); border-color: var(--lineStrong); }
+/* owner 30 Oct: "few buttons have white background not matching with ui at all" - a <button> without a class (e.g. the
+   F&O ban list's Load) fell back to the browser's white face. Every button gets the .ui-btn look at zero specificity
+   (:where), so any styled button (class or module rule) still wins; none can be drawn by the browser default again. */
+:where(button, input[type='button'], input[type='submit'], input[type='reset']) { border: 1px solid var(--line);
+  background: var(--panel2); color: var(--muted); border-radius: var(--r-control); font: inherit; font-size: var(--f12);
+  line-height: 18px; padding: 0 6px; cursor: pointer; }
+:where(button, input[type='button'], input[type='submit'], input[type='reset']):where(:hover) { color: var(--text); border-color: var(--lineStrong); }
+:where(button, input[type='button'], input[type='submit'], input[type='reset']):where(:disabled) { opacity: .55; cursor: default; }
 
 /* ---- chips, ages and the one-line states ---- */
 .ui-chip { display: inline-block; border: 1px solid var(--line); border-radius: var(--r-label); padding: 0 5px; font-size: var(--f12); font-weight: 600;
