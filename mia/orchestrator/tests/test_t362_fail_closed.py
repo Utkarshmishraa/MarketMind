@@ -327,7 +327,7 @@ def test_premium_chase_with_a_supplied_fresh_quote_fails_and_without_one_is_unav
     now = datetime(2026, 10, 7, 10, 35, tzinfo=IST)
     quote = {"bid": 15.0, "ask": 15.1, "ltp": 15.0, "volume": 10**7, "oi": 10**7, "as_of": now.isoformat()}
     subj = _subject(entry=10.0, stop=8.0, targets=[12.0, 13.0, 15.5])
-    ctx = {"now": now, "quote_required": True, "quote": quote, "approval_quote": {"max_entry_drift_percent": 10}}
+    ctx = {"now": now, "quote_required": True, "quote": quote, "approval_quote": {"max_entry_drift_percent": 10, "max_quote_age_seconds": 60}}
     assert _status("premium_chase", subj, ctx) == "FAIL"                     # +51% vs the 10% limit
     assert _status("quote_vs_levels", subj, ctx) == "FAIL"                   # +50% drift
     assert _status("premium_chase", subj, {**ctx, "quote": None}) == "UNAVAILABLE"

@@ -5592,7 +5592,7 @@ settings:
     max_entry_drift_percent: 10.0
     max_quote_age_seconds: 60
   label: Live price vs card at approval
-  meaning: 'At approval the live option quote is compared with the card: refused when the price is already at or below the stop, at or beyond T2, or further than max_entry_drift_percent from the entry; a quote older than max_quote_age_seconds or stamped in the future counts as unavailable (T-362, Q-002).'
+  meaning: 'At approval the live option quote is compared with the card: refused when the price is already at or below the stop, at or beyond T2, or further than max_entry_drift_percent from the entry; a quote older than max_quote_age_seconds or stamped in the future counts as unavailable (T-362, Q-002). T-2500: this one value is also the age limit of the option liquidity check, the stop watch and the reliability numbers (the IDEAS_QUOTE_MAX_AGE_SECONDS variable is retired); a missing or non-positive value makes the quote unavailable.'
   unit: block
   range: percent / seconds
   risk_class: SAFETY_LIMIT
@@ -6119,23 +6119,6 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
   note: 'T-1023 (18 Oct 2026): design or operations value, a request timeout, operations; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
-- id: rules.idea_quote_max_age
-  group: rules
-  source:
-    kind: env
-    name: IDEAS_QUOTE_MAX_AGE_SECONDS
-    service: orchestrator
-  default: 60
-  label: Live-quote maximum age
-  meaning: An Insight option chain older than this is treated as NO_QUOTE for the approval liquidity check.
-  unit: seconds
-  range: 10-300
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-  note: 'T-1023 (18 Oct 2026): design or operations value, a freshness limit on the quote read at approval (fails closed), an operations rule; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: alerts.early_exit.enabled
   group: alerts
   source:

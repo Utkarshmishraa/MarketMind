@@ -88,3 +88,24 @@ def staged_time(staged: dict, key: str, day) -> time:
     if resolved is None:
         raise ValueError(f"the session schedule has no time for staged.{key} {value!r} on {day}")
     return resolved
+
+
+class QuoteAgeNotConfigured(ValueError):
+    """ideas.yaml approval_quote.max_quote_age_seconds is missing or not a positive number: callers fail CLOSED."""
+
+
+def quote_max_age_seconds(block: dict | None = None) -> float:
+    """T-2500: THE live-quote age limit (seconds) of the option gate, the approval quote check, the stop watch and the
+    reliability numbers: ideas.yaml ``approval_quote.max_quote_age_seconds`` and nothing else (the
+    IDEAS_QUOTE_MAX_AGE_SECONDS variable is retired). ``block`` = an already loaded ``approval_quote`` mapping (the
+    risk gate's context); otherwise the file, re-read when it changes. A missing, non-numeric or non-positive value
+    raises QuoteAgeNotConfigured: no code default, so a bad config can never silently relax or hide the rule."""
+    if block is None:
+        from config_cache import load_yaml, memo_by_stat
+        block = memo_by_stat(("ideas.approval_quote",), [DEFAULT_PATH],
+                             lambda: dict((load_yaml(DEFAULT_PATH) or {}).get("approval_quote") or {}))
+    value = block.get("max_quote_age_seconds") if isinstance(block, dict) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value < float("inf"):
+        raise QuoteAgeNotConfigured("config/ideas.yaml approval_quote.max_quote_age_seconds is missing or not a "
+                                    "positive number")
+    return float(value)

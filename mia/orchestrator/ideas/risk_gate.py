@@ -27,6 +27,7 @@ import yaml
 
 from config_cache import load_yaml, parse_yaml
 from orchestrator import reward_risk
+from orchestrator.ideas.params import QuoteAgeNotConfigured, quote_max_age_seconds
 from orchestrator.ideas.series import IST
 from orchestrator import clock as clk
 
@@ -450,8 +451,10 @@ def _quote(name: str, context: dict) -> dict:
     if not quote:
         return _check(name, "UNAVAILABLE", reason=QUOTE_REASON)
     now = context.get("now") if isinstance(context.get("now"), datetime) else clk.now()
-    max_age = _num((context.get("approval_quote") or {}).get("max_quote_age_seconds"))
-    max_age = 60.0 if max_age is None or max_age <= 0 else max_age
+    try:   # T-2500: the one reader; a missing / invalid limit fails closed (was a silent 60 s)
+        max_age = quote_max_age_seconds(context.get("approval_quote") if isinstance(context.get("approval_quote"), dict) else None)
+    except QuoteAgeNotConfigured as exc:
+        return _check(name, "UNAVAILABLE", reason=f"live quote age limit not configured ({exc})")
     try:
         stamp = datetime.fromisoformat(str(quote.get("as_of")).replace("Z", "+00:00"))
         age = (now - stamp).total_seconds() if stamp.tzinfo else None
