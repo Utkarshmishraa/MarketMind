@@ -114,8 +114,6 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "mia/orchestrator/ideas/index_plan.py": (1, "G7: PLAN_AT 09:30 = open + MIN_OPENING_BARS; a special session skips the staged lane (staged.special_session_skip), replay_lab/staged_replay.py reads PLAN_AT (G8 file)"),
     "mia/orchestrator/ideas/messages.py": (1, "KEEP: 12-hour am/pm formatter (t.hour < 12), not a session time"),
     "mia/orchestrator/observed_signals.py": (1, "G4: DEFAULT_EXIT 14:30 mirrors signal_engine.yaml rules.window.end (audit G4 item 2 moves the window to anchors)"),
-    "mia/orchestrator/risk.py": (1, "KEEP: comment naming a removed '14:45' default"),
-    "mia/orchestrator/session.py": (2, "G0: _EXPIRY_CAUTION_END time(11, 0) (= open + 105 min) and the 09:15 open fallback (audit G7 item 5, session.py is G0's)"),
     "mia/orchestrator/signal_router.py": (2, "G4: observe window 09:30-14:30 fallback of signal_engine.yaml rules.window (audit G4 item 2, coordinate with G7)"),
     "mia/orchestrator/storage_view.py": (2, "G9: safety copy window 10:00-16:00 display default (audit consolidated list)"),
     "mia/replay_lab/backtest/engine.py": (2, "G8: offline replay / study defaults (audit G8; replay_lab is research, review with G8)"),

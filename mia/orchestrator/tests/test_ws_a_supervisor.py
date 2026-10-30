@@ -164,8 +164,8 @@ def test_health_keeps_its_keys_and_adds_ready_and_worker_states(build_app):
         assert key in body
     assert body["ready"] is True and body["orchestrator"] == "healthy"
     assert body["workers"]["deliver_equity_handoffs"]["state"] == "running"   # T-2122: deliver_outbox is deleted
-    assert body["workers"]["decision_scheduler"]["state"] == "running"
-    assert body["scheduler"]["enabled"] is False        # conftest disables it for unit tests
+    assert body["workers"]["nifty_context"]["state"] == "running"   # T-2144: the retired decision_scheduler's place
+    assert "disabled" in body["nifty_context"]["idle_reason"]       # conftest disables it for unit tests
 
 
 def test_health_reports_a_failed_required_worker_with_http_200(build_app, monkeypatch):

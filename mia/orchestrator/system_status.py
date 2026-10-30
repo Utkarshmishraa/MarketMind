@@ -295,8 +295,8 @@ KITE_STATUS = {"connected": OK, "unverified": WARN, "unconfigured": WARN, "expir
 def kite_source(read_state: Callable[[], dict[str, Any]], witness: Callable[[], Awaitable[dict | None]] | None,
                 now: Callable[[], datetime]) -> SourceFn:
     """Kite session STATE only (connected / expired / unverified / unconfigured), never a key or token.
-    ``read_state`` is blocking (credential file + provider_health); ``witness`` optionally asks the Insight data
-    service (the only Kite market-data client) when the Orchestrator's own last call cannot judge the token."""
+    ``read_state`` is blocking (the credential file: unconfigured, else unverified); ``witness`` asks the market-data
+    service (the only Kite market-data client, T-2144: this service makes no Kite call of its own) to judge the token."""
     async def read() -> dict[str, Any]:
         kite = await asyncio.to_thread(read_state)
         state, detail, checked = kite.get("state"), kite.get("detail"), kite.get("checked_at")
@@ -320,40 +320,23 @@ def kite_source(read_state: Callable[[], dict[str, Any]], witness: Callable[[], 
     return read
 
 
-def data_source(provider_rows: Callable[[], list[dict]], latest_decision: Callable[[], dict | None],
-                freshness_seconds: float, trading_active: Callable[[datetime], bool],
-                now: Callable[[], datetime], canonical: frozenset = frozenset({"ZERODHA", "INSIGHT"})) -> SourceFn:
-    """Ages of the market data the Orchestrator holds: canonical provider last success + the latest decision.
-    Stale data only counts while the market trades (outside it, old quotes are expected and labelled so)."""
+def data_source(latest_context: Callable[[], dict | None], freshness_seconds: float,
+                trading_active: Callable[[datetime], bool], now: Callable[[], datetime]) -> SourceFn:
+    """T-2144: the age of the market data the Orchestrator records itself: the latest NIFTY context (one per refresh,
+    orchestrator/nifty_context_source.py, from Kite bars through market-data). Stale counts only while the market
+    trades (outside it the last session's context is expected and labelled so)."""
     def read() -> dict[str, Any]:
         at = now()
         active = trading_active(at)
-        providers, stale = [], []
-        for row in provider_rows():
-            if row.get("source") not in canonical:
-                continue
-            last = _parse(row.get("last_success_at"))
-            age = round((at - last).total_seconds(), 1) if last else None
-            configured = row.get("status") != "UNCONFIGURED"
-            is_stale = bool(active and configured and (age is None or age > freshness_seconds))
-            if is_stale:
-                stale.append(row["source"])
-            providers.append({"source": row["source"], "provider_status": row.get("status"),
-                              "last_success_at": _iso(last) if last else None, "age_seconds": age,
-                              "budget_seconds": freshness_seconds, "stale": is_stale})
-        decision = latest_decision()
-        decided = _parse((decision or {}).get("created_at"))
-        newest = max((p for p in (_parse(p["last_success_at"]) for p in providers) if p), default=None)
-        out = {"observed_at": _iso(newest) if newest else None, "market_trading": active, "providers": providers,
-               "latest_decision_at": _iso(decided) if decided else None,
-               "latest_decision_age_seconds": round((at - decided).total_seconds(), 1) if decided else None}
-        if not providers:
-            return {**out, "status": UNAVAILABLE, "reason": "no market-data provider has a health row yet"}
-        if newest is None:
-            return {**out, "status": UNAVAILABLE, "reason": "no market-data provider has succeeded yet"}
-        if stale:
+        recorded = _parse((latest_context() or {}).get("as_of"))
+        age = round((at - recorded).total_seconds(), 1) if recorded else None
+        out = {"observed_at": _iso(recorded) if recorded else None, "market_trading": active,
+               "nifty_context_age_seconds": age, "budget_seconds": freshness_seconds}
+        if recorded is None:
+            return {**out, "status": UNAVAILABLE, "reason": "no NIFTY context has been recorded yet"}
+        if active and age > freshness_seconds:
             return {**out, "status": WARN,
-                    "reason": f"market is trading and {', '.join(stale)} data is older than {freshness_seconds:g} s"}
+                    "reason": f"market is trading and the NIFTY context is older than {freshness_seconds:g} s"}
         if not active:
             return {**out, "status": OK, "reason": "market not trading: the last captured values are expected"}
         return {**out, "status": OK}
@@ -510,10 +493,7 @@ def wire(*, supervisor: Any, repo: Any, manager: Any, operations: Any, config: A
             del key, token
         except (ProviderError, OSError):
             return {"state": None, "detail": "Kite credential file could not be read", "checked_at": None}
-        env_file = config.server_kite_env_file
-        saved_at = (datetime.fromtimestamp(env_file.stat().st_mtime, timezone.utc) if env_file.is_file() else None)
-        row = next((r for r in repo.provider_health() if r["source"] == "ZERODHA"), None)
-        return kite_token_state(row, has_credentials=has_credentials, now=clock(), credentials_saved_at=saved_at)
+        return kite_token_state(None, has_credentials=has_credentials, now=clock())   # market-data judges it (witness)
 
     insight_base = getattr(config, "insight_data_url", None) or INSIGHT_DATA_DEFAULT
 
@@ -532,7 +512,7 @@ def wire(*, supervisor: Any, repo: Any, manager: Any, operations: Any, config: A
         Source("workers", workers_source(supervisor, clock), blocking=False),
         Source("services", services_source(operations.store, clock)),
         Source("kite", kite_source(kite_state, insight_witness, clock), blocking=False),
-        Source("data", data_source(repo.provider_health, repo.latest_decision, float(config.freshness_seconds),
+        Source("data", data_source(repo.latest_nifty_context, float(config.freshness_seconds),
                                    session_engine.is_trading_active, clock)),
         Source("incidents", incidents_source(state_dir / "incidents.jsonl", clock)),
         Source("watchdog", watchdog_source(state_dir / "status.json", clock)),

@@ -21,25 +21,3 @@ def test_ideas_filter_by_opened_session(tmp_path: Path):
     assert len(store.ideas()) == 3
 
 
-def test_provider_rows_explain_role_and_closed_market(monkeypatch, tmp_path: Path):
-    from datetime import datetime, timezone
-
-    from fastapi.testclient import TestClient
-
-    from orchestrator import api
-    from orchestrator.session import MarketSession, MarketSessionEngine
-    from orchestrator.tests.test_runtime import make_settings
-
-    settings = make_settings(tmp_path / "o.sqlite3", insight=False)
-    monkeypatch.setattr(api, "load_settings", lambda: settings)
-    monkeypatch.setattr(MarketSessionEngine, "current_session", lambda self, now=None: MarketSession.CLOSED)
-    with TestClient(api.create_app()) as client:
-        from orchestrator.contracts import DataStatus, Source
-        from orchestrator.storage import Repository
-        Repository(settings.database_path).set_provider_health(
-            Source.ZERODHA, configured=True, status=DataStatus.STALE, attempted_at=datetime.now(timezone.utc),
-            error_count=1, last_error="Source quote is older than the configured freshness limit")
-        rows = client.get("/api/orchestrator/providers").json()
-    zerodha = next(r for r in rows if r["source"] == "ZERODHA")
-    assert zerodha["role"] == "direct broker feed (Kite)" and zerodha["market_session"] == "CLOSED"
-    assert "not an outage" in zerodha["interpretation"]
