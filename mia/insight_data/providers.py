@@ -32,8 +32,13 @@ class KiteSource:
         # T-951: never waits behind a Kite rebuild
         return _labelled(dict(await self.data.option_chain_served(symbol, expiry)))
 
+    async def chain_and_analytics(self, symbol: str) -> tuple[dict, dict]:
+        """The served chain and the OI analytics derived from that same chain (one read, T-1955)."""
+        chain = await self.option_chain(symbol)
+        return chain, _labelled(oi_analytics_from_chain(chain))
+
     async def oi_analytics(self, symbol: str) -> dict:
-        return _labelled(oi_analytics_from_chain(await self.option_chain(symbol)))
+        return (await self.chain_and_analytics(symbol))[1]
 
     async def active_strikes(self, symbol: str) -> dict:
         return _labelled(active_strikes_from_chain(await self.option_chain(symbol)))
