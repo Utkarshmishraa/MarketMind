@@ -135,8 +135,17 @@ class Repository:
                 );
                 CREATE INDEX IF NOT EXISTS idx_forecasts_time
                     ON forecasts(instrument, updated_at DESC);
+                -- T-2144: the NIFTY market context, one row per refresh (orchestrator/nifty_context_source.py)
+                CREATE TABLE IF NOT EXISTS nifty_contexts (
+                    as_of TEXT PRIMARY KEY,
+                    session TEXT NOT NULL,
+                    payload_json TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_nifty_contexts_session
+                    ON nifty_contexts(session, as_of);
                 """
             )
+            self._adopt_recorded_contexts(connection)
             observation_columns = {
                 row["name"]
                 for row in connection.execute("PRAGMA table_info(observations)")
@@ -493,6 +502,56 @@ class Repository:
                 "SELECT payload_json FROM breadth_snapshots ORDER BY captured_at DESC LIMIT 1"
             ).fetchone()
         return json.loads(row["payload_json"]) if row else None
+
+    @staticmethod
+    def _adopt_recorded_contexts(connection: sqlite3.Connection) -> None:
+        """T-2144, once (only while nifty_contexts is empty): the NIFTY contexts the retired decision engine recorded
+        inside its decisions are copied to nifty_contexts as recorded, so the desk watch bias and the paper replay
+        labels keep their history (their stored as_of is UTC; the session is its IST date)."""
+        if connection.execute("SELECT 1 FROM nifty_contexts LIMIT 1").fetchone() is not None:
+            return
+        if connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'decisions'").fetchone() is None:
+            return
+        rows = connection.execute(
+            "SELECT json_extract(payload_json, '$.nifty_context') AS ctx FROM decisions "
+            "WHERE json_extract(payload_json, '$.nifty_context.as_of') IS NOT NULL").fetchall()
+        for row in rows:
+            ctx = json.loads(row["ctx"])
+            try:
+                at = datetime.fromisoformat(str(ctx["as_of"]))
+            except (TypeError, ValueError):
+                continue
+            session = (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).astimezone(clk.IST).date().isoformat()
+            connection.execute("INSERT OR IGNORE INTO nifty_contexts (as_of, session, payload_json) VALUES (?, ?, ?)",
+                               (ctx["as_of"], session, _json(ctx)))
+
+    def save_nifty_context(self, context: dict[str, Any]) -> None:
+        """T-2144: one recorded NIFTY context (nifty_context.build_payload); its session is the IST date of as_of."""
+        at = datetime.fromisoformat(str(context["as_of"]))
+        session = (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).astimezone(clk.IST).date().isoformat()
+        with self.connect() as connection:
+            connection.execute("INSERT OR REPLACE INTO nifty_contexts (as_of, session, payload_json) VALUES (?, ?, ?)",
+                               (context["as_of"], session, _json(context)))
+
+    def latest_nifty_context(self) -> dict[str, Any] | None:
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT payload_json FROM nifty_contexts ORDER BY as_of DESC LIMIT 1").fetchone()
+        return json.loads(row["payload_json"]) if row else None
+
+    def nifty_contexts_for_date(self, iso_date: str) -> list[dict[str, Any]]:
+        """The recorded NIFTY contexts of one IST session, oldest first."""
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT payload_json FROM nifty_contexts WHERE session = ? ORDER BY as_of", (iso_date,)).fetchall()
+        return [json.loads(r["payload_json"]) for r in rows]
+
+    def recent_nifty_contexts(self, limit: int) -> list[dict[str, Any]]:
+        """The newest ``limit`` recorded NIFTY contexts, newest first."""
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT payload_json FROM nifty_contexts ORDER BY as_of DESC LIMIT ?", (limit,)).fetchall()
+        return [json.loads(r["payload_json"]) for r in rows]
 
     def save_regime_snapshot(self, snapshot: dict[str, Any]) -> None:
         with self.connect() as connection:

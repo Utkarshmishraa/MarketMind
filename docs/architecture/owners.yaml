@@ -327,6 +327,7 @@ domains:
           - {path: mia/orchestrator/api.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/orchestrator/decision_scheduler.py, reason: "reviewed T-1252, stays: the live decision cycle (30 s in session, 60 s pre-open) runs in the decisions process on its in-memory CycleRunner (one cycle in flight, a manual Refresh is answered from the last cycle) under the supervisor heartbeat; a batches.yaml job is a subprocess per run and cannot hold that state", ticket: T-1252}
           - {path: mia/orchestrator/ideas/early_exit.py, reason: *WORKER, ticket: T-1162}
+          - {path: mia/orchestrator/nifty_context_source.py, reason: "the NIFTY market context on market time (30 s in session, 60 s pre-open, nothing off-market) in the decisions process: one refresh in flight on the in-memory 5-minute bar buffer under the supervisor heartbeat; a batches.yaml job is a subprocess per run and cannot hold that state (replaces the retired decision_scheduler)", ticket: T-2144}
           - {path: mia/orchestrator/ideas/picks.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/orchestrator/ideas/service.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/orchestrator/instruments.py, reason: *WORKER, ticket: T-1162}

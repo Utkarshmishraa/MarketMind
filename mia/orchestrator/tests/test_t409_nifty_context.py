@@ -208,7 +208,9 @@ def test_pipeline_single_source_publishes_context_without_false_blocks(tmp_path,
     assert {c["name"] for c in card["integrity"]["checks"]} == set(di.BLOCKING_CHECKS + di.REPORT_ONLY_CHECKS)
     assert card["levels"]["previous_day"] is None or card["levels"]["previous_day"]["high"] >= \
         card["levels"]["previous_day"]["low"]
-    assert card["summary"]["bias"] == "BULLISH"
+    # T-2144: the bias is the live regime's direction (the engine's direction strength is not available)
+    assert card["summary"]["bias"] == nc.summary(close=0.0, regime=result["regime"], support=None,
+                                                 resistance=None)["bias"]
 
 
 # ── U2: integrity checks ──────────────────────────────────────────────────────────────────────────────────────────
@@ -379,8 +381,8 @@ def test_router_is_read_only_and_answers(tmp_path):
     from orchestrator.nifty_context_router import build_router
 
     class Repo:
-        def latest_decision(self):
-            return {"nifty_context": _ctx("BEARISH")}
+        def latest_nifty_context(self):   # T-2144: the recorded context
+            return _ctx("BEARISH")
 
     class Store:
         def ideas(self, **kw):

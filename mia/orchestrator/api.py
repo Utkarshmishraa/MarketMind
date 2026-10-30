@@ -244,6 +244,8 @@ def create_app(
                      required=False, max_silence=900)
         # T-250 ADR-1: the NIFTY decision cycle runs here, not in a browser.
         sv.spawn("decision_scheduler", decision_scheduler.loop, max_silence=300)
+        # T-2144: the NIFTY context on market time (market_schedule via MarketSessionEngine); nothing off-market
+        sv.spawn("nifty_context", nifty_source.loop, max_silence=300)
         # T-530: stall watchdog. A loop lag > 2 s is logged as event_loop_lag (event_loop_lag_ms); the sentinel thread
         # logs event_loop_blocked with the loop thread's stack while a stall is still going on. Observers only.
         from orchestrator import loop_watchdog
@@ -437,6 +439,13 @@ def create_app(
         record_fault=lambda data: telemetry.emit("decision_scheduler_gap", level="WARNING", **data))
     app.state.supervisor, app.state.cycle_runner = supervisor, cycle_runner
     app.state.decision_scheduler = decision_scheduler
+    # T-2144: the one producer of the NIFTY market context (card, desk watch bias, paper replay, live regime snapshot)
+    from orchestrator.nifty_context_source import NiftyContextSource
+    nifty_source = NiftyContextSource(config, repo, market, candles=candle_manager,
+                                      publish=lambda _ctx: decision_events.change("nifty_context_recorded"),
+                                      beat=lambda: supervisor.beat("nifty_context"),
+                                      report=supervisor.reporter("nifty_context"))
+    app.state.nifty_context_source = nifty_source
     app.include_router(build_ideas_router(config, ideas_service, idea_store))
     from orchestrator.signal_router import build_router as build_signal_router  # R-084 signal engine gateway
     app.include_router(signal_gateway := build_signal_router(config, ideas_service, idea_store))

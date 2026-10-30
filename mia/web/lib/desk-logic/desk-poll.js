@@ -56,7 +56,8 @@
     new_idea: [IDEAS], idea_state_changed: [IDEAS], inbox_changed: [/\/api\/orchestrator\/inbox(\?|$)/],
     alert_raised: [/\/api\/orchestrator\/alerts\/history(\?|$)/], alert_acked: [/\/api\/orchestrator\/alerts\/acks(\?|$)/],
     position_changed: [/\/api\/(tracker|orchestrator)\/personal\/positions(\?|$)/],
-    monitor_changed: [/\/api\/orchestrator\/monitor(\?|$)/], decision_recorded: []});
+    monitor_changed: [/\/api\/orchestrator\/monitor(\?|$)/], decision_recorded: [],
+    nifty_context_recorded: [/\/api\/orchestrator\/nifty-context(\?|$)/]});   // T-2144: the NIFTY card
   const ALL_CHANGE = Object.values(CHANGE_PATHS).flat();
   const pushCovered = url => ALL_CHANGE.some(re => re.test(String(url)));
   function changeType(raw) {

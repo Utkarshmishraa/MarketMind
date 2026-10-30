@@ -335,7 +335,7 @@ async def run_analysis(
         "reasons": list(regime_ev.reasons),
         "conflicts": list(regime_ev.conflicts),
     }
-    await asyncio.to_thread(repo.save_regime_snapshot, regime_dict)
+    # T-2144: the live regime snapshot is recorded by orchestrator/nifty_context_source.py (one writer)
 
     # 15m higher-timeframe regime for confluence
     higher_tf_regime: str | None = None
@@ -526,10 +526,8 @@ async def run_analysis(
     resistance_level = level_tracker.nearest_resistance(tech.close)
     context_payload = nifty_context.build_payload(
         now=now,
-        summary_block=nifty_context.summary(
-            close=tech.close, direction={"bias": dir_ev.bias.value, "strength": dir_ev.strength},
-            regime=regime_dict, forecast=forecast.to_dict(), higher_timeframe_regime=higher_tf_regime,
-            hourly_trend=hourly_trend, support=support_level, resistance=resistance_level),
+        summary_block=nifty_context.summary(close=tech.close, regime=regime_dict, support=support_level,
+                                            resistance=resistance_level),
         levels=nifty_context.key_levels(closed, now, session_open_utc, support=support_level,
                                         resistance=resistance_level, atr=tech.atr),
         integrity=integrity, source_state=source_state, risk_notes=risk_blocks)
