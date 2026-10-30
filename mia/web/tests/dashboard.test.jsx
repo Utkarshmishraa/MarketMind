@@ -380,6 +380,22 @@ describe('no chart request before opening; research drawer on demand', () => {
     expect(t).toContain('does not approve a trade');
     expect(liveChartHref('M&M')).toBe('/chart?symbol=M%26M');
   });
+  it('T-2451: the server\'s fixed sentences carry the rule-text label, never the AI label', () => {
+    const research = { answer: 'Relevant source evidence is shown below.', answer_source: 'rule_text', results: [] };
+    const html = renderToStaticMarkup(<DrawerBody symbol="BEL" item={universe.items[0]} indexName="NIFTY 50" now={ist(D, '15:15:09')} research={research} error="" />);
+    expect(html).not.toContain('data-ai-label');
+    expect(text(html)).toContain('MarketMind rule text');
+    // an answer without a source field is not assumed to be AI either
+    const bare = renderToStaticMarkup(<DrawerBody symbol="BEL" item={universe.items[0]} indexName="NIFTY 50" now={ist(D, '15:15:09')} research={{ answer: 'x', results: [] }} error="" />);
+    expect(bare).not.toContain('data-ai-label');
+  });
+  it('T-2451: a model answer keeps the AI label with its provider', () => {
+    const research = { answer: 'BEL reported an order.', answer_source: 'model', model: 'qwen3:8b', local: true, results: [] };
+    const html = renderToStaticMarkup(<DrawerBody symbol="BEL" item={universe.items[0]} indexName="NIFTY 50" now={ist(D, '15:15:09')} research={research} error="" />);
+    expect(html).toContain('data-ai-label="on"');
+    expect(text(html)).toContain('AI · qwen3:8b · local');
+    expect(text(html)).not.toContain('MarketMind rule text');
+  });
 });
 
 describe('one canonical dashboard', () => {
