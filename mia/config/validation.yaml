@@ -11,8 +11,9 @@ split:
   walk_forward_min_train: 10
   walk_forward_step: 1
   # T-219 / F9-3 (committee 5 Oct 2026): sessions already "looked at" — used for staged calibration (2 Oct), the
-  # replay benchmark against the reference alerts and the regime hint. They can never be holdout (replay_lab/splits.py
-  # moves them to development, in every caller and in the backtest stats split).
+  # replay benchmark against the reference alerts and the regime hint. They can never be holdout: the backtest, the
+  # certification and every scored split (replay_lab/splits.py embargoed_split) drop them from BOTH development and
+  # holdout (T-2349, owner 30 Oct 2026, option A; docs/DECISIONS.md), so the holdout is the latest 25 % of the rest.
   # Append every session used for calibration, tuning or benchmarking; never remove one.
   calibration_sessions: ["2026-09-29", "2026-09-30", "2026-10-01"]
 

@@ -10,8 +10,8 @@ market type the family's class is eligible in are pooled (``ALL_MARKETS``); the 
 check (``regime_consistency``: no market type with enough sessions may be significantly negative, Holm), so a rare
 market type no longer needs its own 200 trades and the per-cell trial count no longer multiplies by market types:
 
-1. Development (the global chronological split, ``calibration_sessions`` never holdout): the cell's trades must
-   meet every ``risk.yaml backtest_gate`` minimum (200 trades, 40 sessions, session-level t >= 3, plus the other
+1. Development (the global chronological split, ``calibration_sessions`` in neither set, T-2349): the cell's
+   trades must meet every ``risk.yaml backtest_gate`` minimum (200 trades, 40 sessions, session-level t >= 3, plus the other
    configured checks; the same function the live gate uses), and its bootstrap p-value
    must pass a Benjamini-Hochberg false-discovery control at ``validation.yaml backtest_gate.fdr_q`` across every
    cell evaluated in the run (multiple testing). A development failure never looks at the holdout.

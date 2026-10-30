@@ -229,3 +229,16 @@ oldest first: its card (same event, same levels) becomes approvable inside that 
 fresh one, recorded in the card's history and judged again by the one alert service. The Desk says "Information only:
 3-per-side limit full" for a capped idea, and the approve route refuses it. Owner 30 Oct 12:40: built tonight,
 replay-tested on the day's recorded ideas, live from Monday's open (not an in-session hotfix).
+
+## 30 Oct 2026: the certification holdout drops the calibration sessions from both sets (owner, T-2349)
+Owner, 30 Oct 18:00 IST (multiple choice, option A; docs/reviews/2026-10-30-strategy-research.md rule S2 and P4): the
+three calibration sessions (validation.yaml `split.calibration_sessions`, 29 Sep-1 Oct 2026) are dropped from BOTH
+development and holdout, and the holdout is the latest 25 % of the remaining sessions with the labelling-horizon gap
+before it (about 618 sessions on today's history). Before, the holdout had to lie strictly after the last calibration
+session, which left 12-15 sessions, so no cell could ever reach the 40 holdout sessions certification asks for. Built
+in the one split rule, `replay_lab/splits.py` `embargoed_split` (rule name `chronological_embargo_drop_calibration_v2`):
+the backtest stats, the gate cells, the certification and every other scored split read it. **Caveat (recorded with
+the decision):** the T-1006 loss filters already in force were read from the T-869 development tables and confirmed
+on a 614-session holdout that overlaps the new holdout, so the new holdout is not untouched for the filter choice in
+force (it is untouched for the 30 Oct research hypotheses H1-H5); a fully clean test of those filters exists only in
+sessions after 30 Oct 2026 (the forward paper trial).

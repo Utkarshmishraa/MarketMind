@@ -5,7 +5,7 @@ trend). Each group is reported per data layer + interval ("REAL_OPTION|minute", 
 pooled across layers, and split chronologically on ONE calendar shared by all layers (T-219, F9-3): the most recent
 ``split.holdout_fraction`` of all sessions (config/validation.yaml) is the holdout, reported separately and never
 used for tuning, so a session is development in every layer or holdout in every layer. Sessions listed in
-``split.calibration_sessions`` (already looked at) are never holdout; see replay_lab/splits.py.
+``split.calibration_sessions`` (already looked at) are in neither set (T-2349); see replay_lab/splits.py.
 
 T-225 adds :func:`gate_cells`: regime-matched cells for the backtest gate cache (gate_store.py), per (symbol or peer
 group, family, side, regime key, layer) over development sessions, strictly as of a decision date, with a seeded
