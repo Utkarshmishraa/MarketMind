@@ -28,7 +28,9 @@ async function misses(page: Page, scope = 'body') {
       if (el.closest('.ui-sr, [aria-hidden="true"]')) continue;
       count += 1;
       const name = `${el.tagName.toLowerCase()} "${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 30)}"`;
-      if (r.height < tap - 0.5 || r.width < tap - 0.5) out.push(`${name} ${Math.round(r.width)}x${Math.round(r.height)}`);
+      // T-2157 (owner 29 Oct): a chip, badge or label that is a link or button keeps the WCAG 2.5.8 AA floor of 24 px, not 44
+      const floor = el.matches('.ui-chip, [data-chip], .ui-badge') ? 24 : tap;
+      if (r.height < floor - 0.5 || r.width < floor - 0.5) out.push(`${name} ${Math.round(r.width)}x${Math.round(r.height)}`);
       // a clipping parent cuts the control; a fixed box escapes the clipping of every parent above it
       for (let p = el.parentElement, escaped = getComputedStyle(el).position === 'fixed'; p && p !== document.body && !escaped; p = p.parentElement) {
         const cs = getComputedStyle(p);

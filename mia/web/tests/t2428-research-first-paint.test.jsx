@@ -1,0 +1,73 @@
+// T-2428 (kept browser spec t895: layout shift 0.31 on the first open of Market insight · NIFTY): the research details
+// were drawn under the options tool's small loading line, so when the options tool's code arrived (next/dynamic, after
+// mount) it pushed the details off the screen. Now the details wait until the options tool is drawn (new content below
+// moves nothing), and the loading placeholder is the same page template. Also: the Holdings "kept apart" card cut its
+// Trades link off with the one-line state ellipsis (kept spec t1481). Mocked reads, no browser; fails on the old code.
+import {afterAll, beforeAll, describe, expect, it, vi} from 'vitest';
+import {act, useEffect, useState} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {installMiniDom} from './support/mini-dom.js';
+
+const gate = vi.hoisted(() => { let open; const ready = new Promise(r => { open = r; }); return {ready, open}; });
+// next/dynamic: the placeholder until the test lets the chunk "arrive", then the loaded component (as in the browser)
+vi.mock('next/dynamic', () => ({default: (loader, opts = {}) => function Dynamic(props) {
+  const [Comp, setComp] = useState(null);
+  useEffect(() => { let live = true; gate.ready.then(() => loader()).then(m => { if (live) setComp(() => m.default || m); }); return () => { live = false; }; }, []);
+  return Comp ? <Comp {...props} /> : (opts.loading ? opts.loading() : null);
+}}));
+vi.mock('../components/market-insight/InsightScreen', () => ({default: () => <main data-testid="market-insight-screen">options tool</main>}));
+vi.mock('next/navigation', () => ({useSearchParams: () => new URLSearchParams('symbol=NIFTY')}));
+vi.mock('next/link', () => ({default: ({href, children, scroll: _s, ...p}) => <a href={href} {...p}>{children}</a>}));
+vi.mock('../hooks/query-core', () => ({useDataset: () => ({data: undefined, isPending: false, error: null})}));
+vi.mock('../hooks/useMarketIndices', () => ({useMarketIndices: () => ({data: undefined, isPending: false, error: null})}));
+vi.mock('../hooks/useMarketInsight', () => ({INSIGHT_QUERIES: {config: () => ({}), oi: () => ({})}, useInsight: () => ({data: null, loading: false, error: null})}));
+vi.mock('../hooks/useNews', () => ({useNews: () => ({data: {items: []}, isPending: false, error: null})}));
+vi.mock('../lib/shell-session', () => ({useShellSession: () => null}));
+// the page template, reduced to what this test reads (its label, its cards, its children); the mini DOM has no layout
+// the one drawer scope (its own test: t2428-one-idle-drawer) moves DOM nodes the mini DOM does not model
+vi.mock('../components/ui/Drawer', async (original) => ({...(await original()), DrawerProvider: ({children}) => children}));
+vi.mock('../components/ui/PageLayout', () => {
+  const PageLayout = ({label, cards, children}) => <div className="ui-page" data-ui-page={label}>{cards ? cards.map(c => <div key={c.id}>{c.body}</div>) : children}</div>;
+  return {default: PageLayout, PageLayout};
+});
+
+const {default: ResearchPage} = await import('../components/market-insight/ResearchPage.jsx');
+const {holdingsViewCards} = await import('../components/portfolio/holdings-cards.jsx');
+
+describe('T-2428 Market insight first paint: nothing on screen moves when the options tool arrives', () => {
+  beforeAll(() => {
+    installMiniDom();
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  });
+  afterAll(() => { delete globalThis.IS_REACT_ACT_ENVIRONMENT; });
+
+  it('the first paint has the options placeholder on the page template and no research details under it', () => {
+    const html = renderToStaticMarkup(<ResearchPage initialParams={{symbol: 'NIFTY'}} />);
+    expect(html).toContain('data-testid="research-options-detail"');
+    expect(html).toContain('data-ui-page="Options"');
+    expect(html).not.toContain('data-testid="research-price"');
+    expect(html).not.toContain('More about');
+  });
+
+  it('the research details are drawn once the options tool is on screen', async () => {
+    const {createRoot} = await import('react-dom/client');
+    const box = document.createElement('div');
+    const root = createRoot(box);
+    await act(async () => { root.render(<ResearchPage initialParams={{symbol: 'NIFTY'}} />); });
+    expect(box.textContent).not.toContain('options tool');
+    await act(async () => { gate.open(); await gate.ready; await new Promise(r => setTimeout(r, 0)); });
+    expect(box.textContent).toContain('options tool');
+    expect(box.querySelectorAll('[data-testid]').map(n => n.getAttribute('data-testid'))).toContain('research-price');
+    act(() => root.unmount());
+  });
+});
+
+describe('T-2428 Holdings: the "kept apart" card never cuts its Trades link', () => {
+  it('the link is a line of its own, not the tail of a one-line ellipsis', () => {
+    const view = {holdings: [{symbol: 'AAA'}], actNow: [], watch: [], withNews: [], concentration: {largest: null, topThreePct: null, perStock: []},
+      sectorsKnown: false, sectors: [], sectorNote: '', excluded: 0};
+    const apart = holdingsViewCards(view, {showRupees: true, kiteAt: null}).find(c => c.id === 'apart');
+    const html = renderToStaticMarkup(apart.body);
+    expect(html).toContain('<p class="ui-state"><a href="/personal-trades">Trades › Today</a></p>');
+  });
+});

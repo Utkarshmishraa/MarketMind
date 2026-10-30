@@ -75,6 +75,9 @@ function keeps(target: Node, id: string): boolean {
 }
 const StackContext = createContext<Entry[]>([]);
 const PlaceContext = createContext<string>('');
+/** T-2428: a page scope already draws the closed drawer (idle) for everything below it, so a scope inside it (a page
+ *  made of two templates: Market insight's options tool and its research details) draws none: one `.ui-drawer`. */
+const IdleAboveContext = createContext(false);
 
 function saveScroll(entry: Entry) {
   const out: Array<[Element, number, number]> = [];
@@ -316,6 +319,7 @@ export function DrawerEntry({open, id, title, state, size, onClose, openKey, chi
 /** The scope of one DrawerProvider: useDrawer().open() of the cards and KPIs below it, and the place it draws. */
 function DrawerScope({idle, children}: {idle: boolean; children: ReactNode}) {
   const api = useContext(StackApiContext) as StackApi;
+  const idleAbove = useContext(IdleAboveContext);
   const stack = useContext(StackContext);
   const place = useId();
   const [items, setItems] = useState<Array<DrawerContent & {key: number}>>([]);
@@ -333,14 +337,16 @@ function DrawerScope({idle, children}: {idle: boolean; children: ReactNode}) {
   const value = useMemo(() => ({open, close, openId}), [open, close, openId]);
   return (
     <PlaceContext.Provider value={place}>
-      <DrawerContext.Provider value={value}>
-        {children}
-        {items.map((it) => (
-          <DrawerEntry key={it.key} open id={it.id || `drawer-${it.key}`} title={it.title} state={it.state} size={it.size}
-            onClose={() => setItems((cur) => cur.filter((x) => x.key !== it.key))}>{it.body}</DrawerEntry>
-        ))}
-        <DrawerPlace place={place} idle={idle} />
-      </DrawerContext.Provider>
+      <IdleAboveContext.Provider value={idleAbove || idle}>
+        <DrawerContext.Provider value={value}>
+          {children}
+          {items.map((it) => (
+            <DrawerEntry key={it.key} open id={it.id || `drawer-${it.key}`} title={it.title} state={it.state} size={it.size}
+              onClose={() => setItems((cur) => cur.filter((x) => x.key !== it.key))}>{it.body}</DrawerEntry>
+          ))}
+          <DrawerPlace place={place} idle={idle && !idleAbove} />
+        </DrawerContext.Provider>
+      </IdleAboveContext.Provider>
     </PlaceContext.Provider>
   );
 }

@@ -86,7 +86,9 @@ describe('single Market insight page', () => {
     const plain = renderToStaticMarkup(withClient(<MarketInsightSwitch searchParams={{}} />));
     expect(plain).toContain('data-testid="research-page"');
     expect(plain).toContain('data-testid="research-options-detail"');
-    expect(plain.indexOf('More about NIFTY 50')).toBeGreaterThan(plain.indexOf('data-testid="research-options-detail"'));
+    // T-2428: the research details below are drawn once the options tool is on screen (t2428-research-first-paint), so
+    // the first paint holds them back (no layout shift when the tool's code arrives)
+    expect(plain).not.toContain('More about NIFTY 50');
     expect(plain).not.toContain('data-testid="quick-view"');
     const stock = renderToStaticMarkup(withClient(<MarketInsightSwitch searchParams={{ symbol: 'RELIANCE' }} />));
     expect(stock).not.toContain('data-testid="research-options-detail"');

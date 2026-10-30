@@ -74,8 +74,9 @@ export default function OiLadder({ ctx }) {
         A largest strike outside these rows is named above or below the ladder.
         Largest OI ≠ support or resistance: OI shows where contracts are open, not who holds them. ΔOI on hover: {oi?.change_basis || baselineText}.
       </Info>
-      <span className={s.grow} />
+      {/* T-2428: the chip follows the title (its start never moves when its words change from loading to an age) */}
       {switching ? <span className={s.ladderSwitching} role="status">loading {switching}…</span> : <Fresh st={st} data={oi} staleAfter={staleAfter} />}
+      <span className={s.grow} />
     </div>
   );
   if (!rows.length) {

@@ -3,11 +3,12 @@
 // app already shares (the ticker universe, the shell's index copy, market-data's OI read, the Desk's and the history
 // ideas lists, the News page's read); view: a symbol picker above the cards, the cards in the page's urgency order, and
 // for an option index the full options detail (the earlier Options screen) one click below. Read-only.
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {useSearchParams} from 'next/navigation';
 import {PageLayout} from '@/components/ui';
+import {DrawerProvider} from '@/components/ui/Drawer';
 import Loading from '@/components/ui/Loading';
 import {useDataset} from '@/hooks/query-core';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
@@ -27,7 +28,13 @@ import s from './ResearchPage.module.css';
 // owner 30 Oct 23:40: "i want the old tool as before ... why we need charts on this page again": the Options tool is
 // the page's main screen for an index (always shown, first); the research details sit below it; no chart here, a
 // button opens Charts
-const InsightScreen = dynamic(() => import('./InsightScreen'), {ssr: false, loading: () => <Loading label="Loading the options detail" />});
+// T-2428 (layout shift 0.31 on first open): the research details below wait until the options tool is drawn, so its code
+// arriving never pushes cards that are already on screen (new content below moves nothing); while it loads, the
+// placeholder is the same page template, so the shell lays the page out the same way from the first paint
+const InsightScreen = dynamic(() => import('./InsightScreen').then(m => function OptionsDrawn({onDrawn, ...props}) {
+  useEffect(() => { onDrawn(); }, [onDrawn]);
+  return <m.default {...props} />;
+}), {ssr: false, loading: () => <PageLayout label="Options"><Loading label="Loading the options detail" /></PageLayout>});
 
 const readOf = q => ({data: q?.data ?? null, loading: Boolean(q?.isPending ?? q?.loading), error: q?.error ? (q.error.message || String(q.error)) : ''});
 
@@ -159,6 +166,8 @@ export default function ResearchPage({initialParams = {}}) {
   const subject = researchSymbol(fromUrl.symbol);
   const isIndex = subject.kind === 'index';
   const phase = layoutPhase(useShellSession());
+  const [optionsDrawn, setOptionsDrawn] = useState(false);
+  const markDrawn = useCallback(() => setOptionsDrawn(true), []);
 
   const indices = useMarketIndices();
   const config = useInsight(INSIGHT_QUERIES.config());
@@ -182,13 +191,15 @@ export default function ResearchPage({initialParams = {}}) {
     <div className={s.page} data-testid="research-page" data-symbol={subject.symbol} data-kind={subject.kind}>
       <h1 className="ui-sr">Market insight · {subject.label}</h1>
       {isIndex ? (
-        <>
+        // T-2428: the options tool and the research details are two templates on one page: one drawer scope above both,
+        // so the page holds one closed drawer (the app's one-drawer rule, T-1666)
+        <DrawerProvider>
           <SymbolPicker subject={subject} />
           <section aria-label={`Options · ${subject.label}`} data-testid="research-options-detail">
-            <InsightScreen key={subject.symbol} initial={{...parseDeepLink(urlParams || initialParams), index: subject.symbol}} />
+            <InsightScreen key={subject.symbol} onDrawn={markDrawn} initial={{...parseDeepLink(urlParams || initialParams), index: subject.symbol}} />
           </section>
-          <PageLayout label={`More about ${subject.label}`} cards={cards} />
-        </>
+          {optionsDrawn ? <PageLayout label={`More about ${subject.label}`} cards={cards} /> : null}
+        </DrawerProvider>
       ) : (
         <PageLayout label={`Market insight · ${subject.label}`} top={<SymbolPicker subject={subject} />} cards={cards} />
       )}

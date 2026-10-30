@@ -50,13 +50,21 @@ for (const w of [851, 1366]) {
     await openEachDrawer(page, ['.ui-grid > .ui-card button.ui-card-title', '.ui-kpi:not([data-kpi-hidden])'], 4);
   });
 
-  test(`Backtest My strategies at ${w} px: opening a drawer never moves the page`, async ({page}) => {
+  // T-2428: Backtest's drawers are now the Idea family rows (T-2491); My strategies has one plain card (no drawer, T-2483)
+  test(`Backtest Idea families at ${w} px: opening a family drawer never moves the page`, async ({page}) => {
     await page.setViewportSize({width: w, height: 768});
     await page.clock.setFixedTime(SHELL_NOW);
     await mockShell(page);
-    await page.goto('/backtesting?tab=my-strategies');
-    await expect(page.locator('.ui-grid > .ui-card').first()).toBeVisible({timeout: 40_000});
-    await openEachDrawer(page, ['.ui-grid > .ui-card button.ui-card-title']);
+    const iso = (msAgo: number) => new Date(SHELL_NOW.getTime() - msAgo).toISOString();
+    const fam = (family: string, side: string, expectancy: number) => ({family, side, trades: 4000, expectancy_rs: expectancy, t1_rate: 0.45,
+      from_session: '2016-10-21', to_session: '2026-10-01', certification: 'NOT_CERTIFIED', examples: {wins: [], losses: []}});
+    await page.route('**/api/orchestrator/backtest/families*', route => route.fulfill(json({state: 'OK', config_version: 'e19781d65813',
+      run: {run_id: 'r1', started_at: iso(16 * 3600_000), finished_at: iso(15 * 3600_000), status: 'COMPLETE'},
+      freshness: {state: 'CURRENT', stale: false, covered_through: '2026-10-21', message: 'current'}, basis: 'Replay data, not live results.',
+      families: [fam('INTRADAY_BREAKDOWN', 'PE', -390), fam('OPENING_RANGE_BREAKOUT', 'CE', 120), fam('VWAP_RECLAIM', 'CE', 40)]})));
+    await page.goto('/backtesting');
+    await expect(page.getByTestId('backtest-family-row').first()).toBeVisible({timeout: 40_000});
+    await openEachDrawer(page, ['[data-testid="backtest-family-row"]']);
   });
 
   test(`System › AI at ${w} px: opening a KPI or card drawer never moves the page`, async ({page}) => {

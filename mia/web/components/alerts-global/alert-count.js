@@ -33,5 +33,5 @@ export function deskFocusOf(items) {
 export function alertsClick(summary, railOpen, pathname) {
   const id = !railOpen && summary?.focus ? String(summary.focus) : null;
   if (!id) return {rail: 'toggle', href: null, event: null};
-  return pathname === DESK_PATH ? {rail: 'toggle', href: null, event: id} : {rail: 'toggle', href: alertsHref(id), event: null};
+  return pathname === DESK_PATH ? {rail: 'toggle', href: null, event: id} : {rail: 'go', href: alertsHref(id), event: null};
 }
