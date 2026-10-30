@@ -48,7 +48,7 @@ export default function OutsideCalls() {
           placeholder="NIFTY 3 NOV 22750 CE above 219, target 250/270/300, SL 180, lot 65" />
       </label>
       <label className={s.sessionPicker}>From
-        <input className={s.select} type="text" value={form.source} onChange={edit('source')} placeholder="Channel name" maxLength={80} />
+        <input className={s.select} type="text" value={form.source} onChange={edit('source')} placeholder="Liquide (default), Telegram…" maxLength={80} />
       </label>
       <label className={s.sessionPicker}>Called at (IST)
         <input className={s.select} type="text" inputMode="numeric" value={form.time} onChange={edit('time')} placeholder="now, or 10:40" maxLength={5} />
