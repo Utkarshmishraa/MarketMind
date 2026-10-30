@@ -1,23 +1,20 @@
 // T-2339: fixture-driven Desk and Trades facts live on their pure component/model boundaries.
 import {renderToStaticMarkup} from 'react-dom/server';
 import {describe, expect, it} from 'vitest';
-import {caseCards} from '../components/desk/deskCards.jsx';
+import FactRows from '../components/ui/FactRows';
 import {executionOf, executionPattern} from '../components/personal/execution.js';
 
 describe('T-976 thin exit facts', () => {
   it('renders each available and unavailable exit fact in fixture order', () => {
-    const row = {kind: 'idea', hardToExit: true, hardToExitFacts: [
+    const facts = [
       {key: 'bid', label: 'Best bid', value: '₹99.5', tone: 'calm'},
       {key: 'ask', label: 'Best ask', value: '₹100.5', tone: 'calm'},
       {key: 'spread_pct', label: 'Spread % of premium', value: '1%', tone: 'calm'},
       {key: 'volume_lots', label: 'Day volume', value: '2 lots', tone: 'action'},
       {key: 'oi_lots', label: 'Open interest', value: '900 lots', tone: 'calm'},
       {key: 'minutes_since_last_trade', label: 'Last trade', value: 'UNAVAILABLE: last trade time was not supplied', tone: 'unknown'},
-    ]};
-    const cards = caseCards(row, {T: null, steps: [], glossary: {}, test: true, isAcked: () => false, aiCore: null});
-    const body = cards.find(card => card.id === 'exit-liquidity')?.body;
-    expect(body?.props['data-testid']).toBe('thin-exit-facts');
-    const html = renderToStaticMarkup(body);
+    ];
+    const html = renderToStaticMarkup(<FactRows rows={facts} label="Exit liquidity" testId="thin-exit-facts" />);
     expect(html).toContain('Best bid');
     expect(html).toContain('₹99.5');
     expect(html).toContain('Best ask');
