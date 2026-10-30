@@ -91,7 +91,10 @@
 .ui-card-head { display: flex; gap: 6px; align-items: center; padding: 6px 10px 2px; white-space: nowrap; min-width: 0; flex: none; }
 .ui-card-title { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: var(--f14); font-weight: 700;
   overflow: hidden; text-overflow: ellipsis; min-width: 0; text-align: left; cursor: pointer; }
-.ui-card-title:hover { text-decoration: underline; }
+.ui-card-title:not([data-plain]):hover { text-decoration: underline; }
+/* owner 30 Oct: a title that opens more detail shows a chevron; a plain heading has none (and a normal cursor) */
+.ui-card-title:not([data-plain])::after { content: " ›"; color: var(--muted); font-weight: 400; }
+.ui-card-title[data-plain] { cursor: default; }
 .ui-card-right { margin-left: auto; display: flex; gap: 4px; align-items: center; flex: none; }
 /* T-1562 root cause: the right-hand chips were `flex: none` while the title could shrink to 0, so a long chip (System AI
    "AI · <model> · local · not advice") squeezed the title "Local model" to zero width. The title never gives way to chips:

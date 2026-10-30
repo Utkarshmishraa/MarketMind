@@ -128,6 +128,10 @@ const asMs = (v: string | number | null | undefined) => (typeof v === 'number' ?
 
 interface Drag { id: string; over: string | null }
 
+/** Owner 30 Oct 2026: a card title opens the drawer only when the card has more than it shows (its detail view or its
+ *  "more" part); without either the drawer only repeated the card, so the title is a plain heading (no chevron). */
+export const titleOpensDrawer = (c: Pick<GridCard, 'detail' | 'full'>) => Boolean(c.detail || c.full);
+
 function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}: {c: GridCard; cols: number; now: number | null; open: boolean; onFold: () => void;
   grown: boolean; onMore: () => void; store: CardStore; grip: ReactNode; drop: boolean}) {
   const drawer = useDrawer();
@@ -146,7 +150,11 @@ function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}
         {grip}
         <button type="button" className="ui-fold-btn" data-card-fold="" aria-expanded={open} aria-controls={bodyId}
           aria-label={`${open ? 'Fold' : 'Open'} ${c.title}${sum ? `, ${sum}` : ''}`} onClick={onFold} />
-        <button type="button" className="ui-card-title" onClick={openDrawer} title={age?.exact ? `Open the details · ${age.exact}` : 'Open the details'}>{c.title}</button>
+        {/* owner 30 Oct: a title opens a drawer only when the card has more than it shows (detail or full); otherwise the
+            drawer only repeated the card, so the title is a plain heading */}
+        {titleOpensDrawer(c)
+          ? <button type="button" className="ui-card-title" onClick={openDrawer} title={age?.exact ? `Open the details · ${age.exact}` : 'Open the details'}>{c.title}</button>
+          : <h3 className="ui-card-title" data-plain="" title={age?.exact || undefined}>{c.title}</h3>}
         {/* drawn only when it has something, so a chip that arrives later is inserted, never shifts a box (CLS 0) */}
         {c.chip || age?.chip || (c.full && open) || sum ? <span className="ui-card-right">
           {sum ? <span className="ui-fold-sum" data-fold-summary="">{sum}</span> : null}
