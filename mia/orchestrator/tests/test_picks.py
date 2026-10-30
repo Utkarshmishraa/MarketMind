@@ -703,10 +703,14 @@ def test_cap_reached_row_records_a_stop_outcome_with_r_and_keeps_its_status():
     assert capped["outcome"]["r"] is not None and capped["outcome"]["r"] < 0
 
 
-def test_rules_block_says_the_cap_is_not_the_risk_gate_limit():
+def test_rules_block_says_the_cap_limits_no_trade():
+    """T-2497 (risk audit F3): the note claimed a risk-gate max_trades_per_day 'which limits approved activations'; no
+    such control exists since D-006 (risk_gate.REMOVED_CHECKS), so the note must not promise one."""
     state = picks.new_state("2026-10-06")
     view = picks.build_view(state, make_cfg(), now=at(10, 0), session_open=True, engine="OK", notes=[])
-    assert "NOT the risk gate's max_trades_per_day" in view["rules"]["note"]
+    note = view["rules"]["note"]
+    assert "limits approved activations" not in note and "risk gate's max_trades_per_day" not in note
+    assert "limits no trade" in note and "D-006" in note
 
 
 # -- T-366 (audit X3): a tick of unknown age is NOT fresh -------------------------------------------------------------

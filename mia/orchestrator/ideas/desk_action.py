@@ -271,6 +271,8 @@ def liquidity_check(item: dict) -> tuple[bool, str]:
         if oi is not None and min_oi is not None and oi < min_oi:
             return False, f"Open interest too low: {oi:,.0f} lots (min {min_oi:,.0f})"
         return False, f"Hard to exit: {'; '.join(q.get('reasons') or []) or 'thin quote'}"
+    if q.get("verdict") != "OK":   # T-2497: only liquidity.OK passes; a missing or unknown verdict fails closed
+        return False, f"No live quote: liquidity verdict {q.get('verdict') or 'missing'}"
     return True, f"Liquid (spread {spread:g} %)" if spread is not None else "Liquid"
 
 
@@ -304,6 +306,23 @@ def _gate(item: dict) -> str | None:
                  if isinstance(c, dict) and c.get("status") == "UNAVAILABLE"]
         return f"Risk checks could not run: {', '.join(n for n in names if n) or 'no live inputs'}"
     return "Risk checks have not run on this card"
+
+
+def _refused(item: dict) -> str | None:
+    """T-2497 (risk audit 31 Oct 2026): the first reason the approve route can never release, from the card's own
+    annotation: a blocked_by code (INVALID_LEVELS: stop on the wrong side of the entry, target behind it; GATE_ERROR) or
+    the approval decision's ``never`` list (event time missing, a stock's live-price line, ...). Before, a card the
+    approve route refuses could still read Ready to take and sound READY_TO_TAKE (desk_action never read either field)."""
+    blocked = [str(b) for b in item.get("blocked_by") or [] if b]
+    if "INVALID_LEVELS" in blocked:
+        return f"Card levels are not coherent: {item.get('levels_issue') or 'entry, stop and targets disagree'}"
+    approval = item.get("approval") if isinstance(item.get("approval"), dict) else {}
+    never = [str(n) for n in approval.get("never") or [] if n]
+    if never:
+        return f"Not approvable: {never[0]}"
+    if blocked:
+        return f"Not approvable: {', '.join(blocked)}"
+    return None
 
 
 def _trigger(item: dict, lv: dict) -> tuple[bool, str]:
@@ -454,6 +473,8 @@ def _verdict(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
     if not liquid:
         return watch(liq_words, "liquidity")
     if (why := _gate(item)) is not None:
+        return watch(why, "risk")
+    if (why := _refused(item)) is not None:
         return watch(why, "risk")
     triggered, trig_words = _trigger(item, lv)
     if not triggered:

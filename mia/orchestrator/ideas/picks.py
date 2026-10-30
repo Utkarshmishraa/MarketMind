@@ -688,8 +688,8 @@ def build_view(state: dict, cfg: dict, *, now: datetime, session_open: bool, eng
         "rules": {"max_picks": cfg["max_picks"], "max_triggered_per_day": cfg["max_triggered"],
                   "rescore_times_ist": [t.strftime("%H:%M") for t in cfg["rescore"]], "near_atr": cfg["near_atr"],
                   "min_rr": cfg["min_rr"], "confirm_on_close": cfg["confirm_on_close"],
-                  "note": "max_triggered_per_day limits how many underlying breaks are tracked as evidence; it is NOT the "
-                          "risk gate's max_trades_per_day, which limits approved activations"},
+                  "note": "max_triggered_per_day limits how many underlying breaks are tracked as evidence; it limits no "
+                          "trade (D-006: no trades-per-day limit gates anything; personal limits are advisory)"},
         "counts": {"watching": sum(1 for r in picks if r["status"] == "WATCHING"),
                    "near": sum(1 for r in picks if r["status"] == "NEAR"),
                    "triggered_today": triggered_count(state), "cap": cfg["max_triggered"], "candidates": len(rows)},
