@@ -33,12 +33,11 @@ async function mock(page: import('@playwright/test').Page, families: unknown) {
           status: 'OK', n: 40, hits: 25, min_n: 30, hit_rate: 0.625, hit_rate_ci: [0.47, 0.76], ci_level: 0.95,
           expectancy_r: {n: 35, mean: 0.24}}]}});
     }
-    if (url.pathname.includes('/api/backtest/runs')) return route.fulfill({json: {runs: []}});
     return route.fulfill({status: 503, json: {detail: 'not mocked'}});
   });
 }
 
-// T-1403 P6: Backtest is the one-layout template (tabs Idea families · Paper · Test a day · Run a test in the header);
+// T-1403 P6: Backtest is the one-layout template (tabs Idea families · Paper · Test a day · My strategies in the header);
 // the nightly results are one card per family and side, the paper scores are the Paper tab (t1394-backtest.spec.ts
 // checks the layout); the behaviours below stay.
 test('T-984 LIVE paper scores and REPLAY studies stay separate (Backtest › Paper)', async ({page}) => {

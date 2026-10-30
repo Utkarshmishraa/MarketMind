@@ -13,6 +13,7 @@ vi.mock('@/hooks/useSystem', () => ({
   useKiteStatus: () => read({hasApiKey: true, connected: false}),
   useStorage: () => read(STORAGE),
   useDataCollection: () => read({level: 'ok'}),
+  useReliability: () => read({day: '2026-10-29', measures: [{id: 'alerts', status: 'measured', firings: 0}]}),
 }));
 vi.mock('@/components/system/KiteLoginSection', () => ({default: () => <div data-testid="kite-login">Open Kite login</div>}));
 vi.mock('@/components/BanListPanel', () => ({default: () => <div data-testid="ban-list" />}));
@@ -35,6 +36,7 @@ describe('T-2445 System › Health screen', () => {
     expect(html).toContain('What to do: Log in on Kite with the button in this card');
     expect(html).toContain('href="/system?view=storage"');
     expect(html).toContain('data-testid="health-reliability-slot"');
+    expect(html).toContain('No alert fired this session.');                         // T-2443: the numbers fill the slot
     expect(html).toMatch(/data-testid="health-headline"[^>]*>\d things? needs? you now/);
     expect(html).toMatch(/data-kpis="act=\d watch=\d fine=\d"/);
   });

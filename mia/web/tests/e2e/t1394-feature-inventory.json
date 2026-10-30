@@ -869,24 +869,13 @@
    ]
   },
   {
-   "page": "News knowledge",
-   "path": "/news?tab=knowledge",
-   "mock": "board",
-   "items": [
-    {
-     "id": "NEWS-12",
-     "sel": "[data-card=\"read\"]"
-    }
-   ]
-  },
-  {
    "page": "Backtest idea families",
    "path": "/backtesting",
    "mock": "board",
    "items": [
     {
      "id": "BT-02",
-     "sel": "data-testid=page-tabs >> role=link[name=\"Run a test\"]"
+     "sel": "data-testid=page-tabs >> role=link[name=\"My strategies\"]"
     },
     {
      "id": "BT-03",
@@ -895,25 +884,13 @@
    ]
   },
   {
-   "page": "Backtest run a test",
-   "path": "/backtesting?tab=run",
+   "page": "Backtest my strategies",
+   "path": "/backtesting?tab=my-strategies",
    "mock": "board",
    "items": [
     {
-     "id": "BT-07",
-     "sel": "data-testid=test-day-card"
-    },
-    {
      "id": "BT-10",
      "sel": "data-testid=my-strategies"
-    },
-    {
-     "id": "BT-14",
-     "sel": "role=form[name=\"Run a backtest\"]"
-    },
-    {
-     "id": "BT-16",
-     "sel": "section[aria-label=\"Saved runs\"]"
     }
    ]
   },

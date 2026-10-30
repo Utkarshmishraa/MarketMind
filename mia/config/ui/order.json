@@ -125,6 +125,32 @@
       "nolive"
     ]
   },
+  "research": {
+    "preopen": [
+      "price",
+      "levels",
+      "options",
+      "news",
+      "ideas",
+      "ask"
+    ],
+    "session": [
+      "price",
+      "levels",
+      "options",
+      "ideas",
+      "news",
+      "ask"
+    ],
+    "closed": [
+      "price",
+      "ideas",
+      "levels",
+      "options",
+      "news",
+      "ask"
+    ]
+  },
   "system": {
     "preopen": [
       "kite",
