@@ -9,69 +9,6 @@ from typing import Any
 from pydantic import BaseModel
 
 
-# ─── Phase 1 – Backtest calibration ──────────────────────────────────────────
-
-class CalibrationRequest(BaseModel):
-    symbol: str
-    start_date: str
-    end_date: str
-    config: dict[str, Any] = {}
-    profile: str = "default"
-    regime: str | None = None
-    activate: bool = True
-
-
-class CalibrationResponse(BaseModel):
-    symbol: str
-    startDate: str
-    endDate: str
-    profile: str = "default"
-    regime: str = "GLOBAL"
-    trialCount: int
-    bestScore: float
-    bestMetrics: dict[str, Any]
-    params: dict[str, float]
-    updatedAt: str
-    isActive: bool = True
-
-
-class RuntimeParameterProfileDTO(BaseModel):
-    profile: str
-    regime: str = "GLOBAL"
-    params: dict[str, float]
-    source: str
-    updatedAt: str
-    isDefault: bool = False
-    isActive: bool = False
-    historyCount: int = 0
-
-
-class RuntimeParameterHistoryDTO(BaseModel):
-    id: int
-    profile: str
-    regime: str = "GLOBAL"
-    params: dict[str, float]
-    source: str
-    symbol: str = ""
-    startDate: str = ""
-    endDate: str = ""
-    trialCount: int = 0
-    bestScore: float = 0.0
-    bestMetrics: dict[str, Any] = {}
-    restoredFromHistoryId: int | None = None
-    createdAt: str
-
-
-class RuntimeParameterRestoreResponseDTO(BaseModel):
-    historyId: int
-    profile: str
-    regime: str = "GLOBAL"
-    params: dict[str, float]
-    source: str
-    updatedAt: str
-    isActive: bool = True
-
-
 # ─── Phase 2 – Recommendations ───────────────────────────────────────────────
 
 class RecommendationRequest(BaseModel):

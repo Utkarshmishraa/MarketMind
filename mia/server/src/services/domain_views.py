@@ -177,17 +177,6 @@ def get_settings_view() -> dict:
     scheduler = metrics.get("scheduler", {})
     db = metrics.get("db", {})
     service = metrics.get("service", {})
-    from src.services.signal_calibration_service import get_runtime_param_profile, list_runtime_profiles
-
-    try:
-        calibration_profile = get_runtime_param_profile()
-        calibration_profiles = list_runtime_profiles()
-        calibration_warning = "none"
-    except sqlite3.OperationalError as exc:
-        calibration_profile = {"profile": "default", "regime": "GLOBAL", "source": "default"}
-        calibration_profiles = []
-        calibration_warning = f"temporarily unavailable: {exc}"
-
     scheduler_value = f"Enabled ({scheduler.get('intervalMinutes', '?')}m)" if scheduler.get("enabled") else "Disabled"
 
     settings = [
@@ -196,11 +185,6 @@ def get_settings_view() -> dict:
         {"key": "Database Size", "value": _human_bytes(db.get("sizeBytes", 0))},
         {"key": "Storage Cap (GB)", "value": str(db.get("storageMaxGb", 0))},
         {"key": "Feed Sources", "value": str(len(state.get("source_stats", [])))},
-        {"key": "Calibration Profile", "value": str(calibration_profile.get("profile", "default"))},
-        {"key": "Calibration Regime", "value": str(calibration_profile.get("regime", "GLOBAL"))},
-        {"key": "Calibration Source", "value": str(calibration_profile.get("source", "default"))},
-        {"key": "Calibration Profiles", "value": str(len(calibration_profiles))},
-        {"key": "Calibration Warning", "value": calibration_warning},
         {"key": "Service", "value": str(service.get("name", "server"))},
         {"key": "Port", "value": str(service.get("port", 8000))},
     ]

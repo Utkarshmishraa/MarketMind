@@ -203,21 +203,38 @@ def usefulness_view(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
                            "by_task": by_task}}
 
 
-def runtime_view(snapshot_fn: Callable[[], Any], models_fn: Callable[[Any], list],
+TEXT_CAPABILITY = "text/generate"   # admission.CATEGORIES: the capability Ask MarketMind and every text answer need
+# T-2474 (live 30 Oct 21:17: System > Health said "AI Ready" while the night rest had stopped Ollama and Ask got "no
+# installed local model with the required capabilities (text)"): an unreachable model runtime is its own state.
+RUNTIME_DOWN = "NO_RUNTIME"
+
+
+def runtime_view(snapshot_fn: Callable[[], Any], discover_fn: Callable[[Any], Any], registry_fn: Callable[[Any], list],
                  admission_fn: Callable[[Any, list], dict]) -> dict[str, Any]:
     """Loaded models, GPU memory/utilisation as the detector already measures them, and the admission decision per
-    service capability. A failure is reported as UNKNOWN with the error type, never raised."""
+    service capability. A failure is reported as UNKNOWN with the error type, never raised.
+    T-2474: ``runtime_reachable`` is True only when the model runtime (Ollama) answered its inventory read
+    (``discover_fn`` -> DiscoveryResult with status "ok"); unreachable or an error is state NO_RUNTIME, never READY.
+    ``text_ready``: the text capability would run on a local model now."""
     try:
         snap = snapshot_fn()
-        models = models_fn(snap)
+        found = discover_fn(snap)
+        models = registry_fn(found)
         admission = admission_fn(snap, models)
     except Exception as exc:  # noqa: BLE001 - Ollama or the GPU probe being down is a state, not an error
-        return {"state": "UNKNOWN", "reason": type(exc).__name__, "loaded": [], "gpus": [], "admission": {}}
+        return {"state": "UNKNOWN", "reason": type(exc).__name__, "runtime_reachable": False, "text_ready": False,
+                "loaded": [], "gpus": [], "admission": {}}
+    reachable = getattr(found, "status", None) == "ok"
     decisions = admission.get("decisions") or {}
     actions = {cap: d.get("action") for cap, d in decisions.items()}
-    state = "READY" if any(a == "run_local" for a in actions.values()) else ("BLOCKED" if actions else "NO_MODEL")
+    if not reachable:
+        state = RUNTIME_DOWN
+    else:
+        state = "READY" if any(a == "run_local" for a in actions.values()) else ("BLOCKED" if actions else "NO_MODEL")
     return {
         "state": state,
+        "runtime_reachable": reachable,
+        "text_ready": reachable and actions.get(TEXT_CAPABILITY) == "run_local",
         "loaded": admission.get("loaded") or [],
         "installed": [m["id"] for m in admission.get("models") or []],
         "gpus": [{"name": g.get("name"), "vram_total": g.get("vram_total"), "vram_free": g.get("vram_free"),

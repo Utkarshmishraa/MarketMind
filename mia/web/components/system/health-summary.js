@@ -101,21 +101,26 @@ export function servicesItem({board, boardFailed = false}) {
   if (!board) return boardFailed ? notChecked('services', title, 'the operations board') : item('services', title, 'info', 'Reading the services…');
   const cards = list(board.cards).filter(c => c?.id !== 'ai');   // the AI has its own item
   const name = c => c.label || c.id;
-  const down = cards.filter(c => ['FAULT', 'UNAVAILABLE'].includes(up(c.health)));
+  // T-2474: a service the rest cycle stopped on purpose (the board marks it `resting` only off-market, by the server's
+  // market_schedule reading) is information, never "Down"; in pre-open or session it is never marked, so down is act now
+  const resting = cards.filter(c => c.resting === true);
+  const restLine = resting.length ? ` ${resting.map(name).join(', ')}: resting until the morning start (stopped on purpose after the day’s work).` : '';
+  const down = cards.filter(c => c.resting !== true && ['FAULT', 'UNAVAILABLE'].includes(up(c.health)));
   const warn = cards.filter(c => up(c.health) === 'WARN');
   const restarted = cards.filter(c => num(c.restarts_24h));
   const restartLine = restarted.length ? ` Restarted in the last 24 h: ${restarted.map(c => `${name(c)} ${c.restarts_24h}×`).join(', ')}.` : '';
   const dog = rec(rec(board.header).watchdog);
   const dogLine = dog.status && up(dog.status) !== 'OK' ? ' The watchdog that checks and restarts services is not reporting.' : '';
   if (down.length) {
-    return item('services', title, 'act', `Down: ${down.map(name).join(', ')}.${restartLine}${dogLine}`,
+    return item('services', title, 'act', `Down: ${down.map(name).join(', ')}.${restLine}${restartLine}${dogLine}`,
       'Open Every service: a down service has a Restart button; the watchdog restarts it under its own rules.');
   }
   if (warn.length || dogLine) {
-    return item('services', title, 'watch', `${warn.length ? `Needs a look: ${warn.map(c => `${name(c)}${c.message ? ` (${plainText(c.message)})` : ''}`).join(', ')}.` : 'All services answer.'}${restartLine}${dogLine}`,
+    return item('services', title, 'watch', `${warn.length ? `Needs a look: ${warn.map(c => `${name(c)}${c.message ? ` (${plainText(c.message)})` : ''}`).join(', ')}.` : 'All services answer.'}${restLine}${restartLine}${dogLine}`,
       'Open Every service to see why; nothing is down.');
   }
-  return item('services', title, 'info', `All ${cards.length} services are running.${restartLine}`);
+  const running = cards.length - resting.length;
+  return item('services', title, 'info', `${resting.length ? `${running} service${running === 1 ? ' is' : 's are'} running.` : `All ${cards.length} services are running.`}${restLine}${restartLine}`);
 }
 
 // ── incidents ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -192,11 +197,27 @@ export function aiItem({board, boardFailed = false}) {
   if (!ai) return item('ai', title, 'unknown', 'Could not check: the board has no AI section.', 'Open AI details.');
   const view = aiStatus(ai, ai.fetched_at || null);
   const runtime = rec(ai.runtime);
+  // T-2474 (live 30 Oct 21:17: 'Ready' while the night rest had stopped the local model runtime): Ready only when the
+  // AI service answers AND its model runtime is reachable AND a text model would run; the night rest (the board's
+  // night_rest, timed by the server through market_schedule) is information, any other not-ready is watch
+  const overnight = rec(rec(board.header).night_rest).stack === true;
+  const offOvernight = () => item('ai', title, 'info', 'AI model off overnight; it starts with the morning start.');
   if (view.kind === 'on') {
-    const loaded = list(runtime.loaded).length;
-    return item('ai', title, 'info', loaded ? 'Ready: the local model is loaded.' : 'Ready: the AI service answers; the model loads on the first question (or in the morning warm-up).');
+    const ready = up(runtime.state) === 'READY' && runtime.runtime_reachable === true && runtime.text_ready !== false;
+    if (ready) {
+      const loaded = list(runtime.loaded).length;
+      return item('ai', title, 'info', loaded ? 'Ready: the local model is loaded.' : 'Ready: the AI service answers; the model loads on the first question (or in the morning warm-up).');
+    }
+    if (runtime.runtime_reachable !== true) {
+      if (overnight) return offOvernight();
+      return item('ai', title, 'watch', 'The AI service answers but its local model runtime (Ollama) is not running, so questions get no answer. Trading never waits on it.',
+        'Start Ollama on this PC (the morning start does it on a trading day), then press Start AI in AI details.');
+    }
+    return item('ai', title, 'watch', 'No local model can answer questions now (none installed that handles text, or not enough free memory). Trading never waits on it.',
+      'Open AI details to see which model is installed and why it cannot run.');
   }
   if (view.kind === 'busy') return item('ai', title, 'info', `${view.text}. It answers slowly while it works.`);
+  if (overnight) return offOvernight();
   // AI is never a trading gate: off is watch, never act now
   const said = plainText(view.text).replace(/\.$/, '');
   return item('ai', title, 'watch', `${said}.${/never waits/i.test(said) ? '' : ' Trading never waits on it.'}`, 'Open AI details and press Start AI if you want AI answers today.');
