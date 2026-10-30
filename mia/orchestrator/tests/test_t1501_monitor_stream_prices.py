@@ -185,4 +185,4 @@ def test_the_quote_pick_has_one_stream_read_one_cache_read_and_one_freshness_rul
     assert source.count("await ws_quotes.fetch(") == 0 and source.count("await (ws_quotes.fetch(") == 1  # _stream_answers
     assert source.count("CACHE.get(_quote_key(") == 1                                                  # _cached
     assert source.count('f"not a live feed (source') == 1                                              # quote_freshness
-    assert source.count('"IDEAS_QUOTE_MAX_AGE_SECONDS", 60.0) if max_age_s is None') == 1
+    assert source.count('quote_max_age_seconds() if max_age_s is None') == 1

@@ -39,6 +39,7 @@ from urllib.parse import quote as _url_quote
 from datetime import date, datetime
 
 from orchestrator.ideas import ports
+from orchestrator.ideas.params import QuoteAgeNotConfigured, quote_max_age_seconds
 from market_contracts.numeric import finite_number as _num
 from quote_tape import DESK_TAPE_FILE, TAPE_FILES, QuoteTape, TapeReplay
 from single_flight import Flight, SingleFlight
@@ -318,12 +319,16 @@ def _live_key(tradingsymbol: str) -> str:
 
 def _last_live(tradingsymbol: str) -> dict | None:
     """T-1293: the contract's newest live quote (WebSocket or Insight) while its OWN exchange timestamp is within the
-    gate's IDEAS_QUOTE_MAX_AGE_SECONDS (the limit _judge applies), marked LAST_LIVE with how long ago this process got
+    gate's quote age limit (ideas.yaml approval_quote, the limit _judge applies), marked LAST_LIVE with how long ago this process got
     it; None beyond the limit (fail closed: the card stays NO_QUOTE)."""
     entry = CACHE.get(_live_key(tradingsymbol))
     quote = entry[1] if entry and isinstance(entry[1], dict) else None
     at = _stamp(quote.get("timestamp")) if quote else None
-    if at is None or (clk.now() - at).total_seconds() > _env_float("IDEAS_QUOTE_MAX_AGE_SECONDS", 60.0):
+    try:
+        limit = quote_max_age_seconds()
+    except QuoteAgeNotConfigured:   # T-2500: no limit configured = no quote is fresh enough (fails closed)
+        return None
+    if at is None or (clk.now() - at).total_seconds() > limit:
         return None
     return _with_read(quote, "LAST_LIVE", clk.monotonic() - entry[0])
 
@@ -808,7 +813,11 @@ def _judge(chain: dict | None, contract: dict | None, limits: dict, now: datetim
         age = (now - datetime.fromisoformat(str(chain.get("timestamp")).replace("Z", "+00:00"))).total_seconds()
     except (ValueError, TypeError):
         return no("option chain has no valid timestamp")
-    if age > _env_float("IDEAS_QUOTE_MAX_AGE_SECONDS", 60.0):
+    try:
+        limit = quote_max_age_seconds()
+    except QuoteAgeNotConfigured as exc:   # T-2500: fails closed, never a silent 60 s
+        return no(f"live option quote unavailable ({exc})")
+    if age > limit:
         return no(f"option chain is stale ({age:.0f}s old)")
     leg = _row_for(chain, contract)
     if leg is None:
@@ -985,7 +994,10 @@ def quote_freshness(quote: dict, now: datetime, max_age_s: float | None = None) 
     HH:MM". read_state still refuses it (STREAM_QUIET is a NOT_FRESH_READS read), so no gate or approval uses it."""
     stamp = _stamp(quote.get("timestamp"))
     age = round(max(0.0, (now - stamp).total_seconds()), 1) if stamp is not None else None
-    limit = _age_limit(max_age_s)
+    try:
+        limit = _age_limit(max_age_s)
+    except QuoteAgeNotConfigured as exc:   # T-2500: fails closed
+        return f"quote age limit not configured ({exc})", age, stamp
     if quote.get("source") not in _LIVE:
         return f"not a live feed (source {quote.get('source')})", age, stamp
     if age is None:
@@ -996,8 +1008,9 @@ def quote_freshness(quote: dict, now: datetime, max_age_s: float | None = None) 
 
 
 def _age_limit(max_age_s: float | None = None) -> float:
-    """The live-quote age limit (IDEAS_QUOTE_MAX_AGE_SECONDS, default 60 s) unless the caller passes its own."""
-    return _env_float("IDEAS_QUOTE_MAX_AGE_SECONDS", 60.0) if max_age_s is None else max_age_s
+    """The live-quote age limit (params.quote_max_age_seconds, the one reader; raises QuoteAgeNotConfigured when
+    ideas.yaml has none) unless the caller passes its own."""
+    return quote_max_age_seconds() if max_age_s is None else max_age_s
 
 
 def closed_at(quote: dict, now: datetime, max_age_s: float | None = None) -> datetime | None:
@@ -1008,7 +1021,11 @@ def closed_at(quote: dict, now: datetime, max_age_s: float | None = None) -> dat
     if stamp is None:
         return None
     since = quiet_since(now)
-    return since if since is not None and (since - stamp).total_seconds() <= _age_limit(max_age_s) else None
+    try:
+        limit = _age_limit(max_age_s)
+    except QuoteAgeNotConfigured:   # T-2500: no limit, no closing-quote exception (fails closed)
+        return None
+    return since if since is not None and (since - stamp).total_seconds() <= limit else None
 
 
 def read_state(answer, now: datetime, max_age_s: float | None = None) -> tuple[bool, str | None, float | None]:

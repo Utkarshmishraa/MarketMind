@@ -127,7 +127,7 @@ def freshness(conn: sqlite3.Connection, day: str, limit_s: float) -> dict[str, A
     old = sum(h["old"] for h in hours.values())
     no_time = sum(h["no_time"] for h in hours.values())
     return {"id": "freshness", "status": "measured", "level": "watch" if old else "info",
-            "limit_seconds": limit_s, "limit_source": "IDEAS_QUOTE_MAX_AGE_SECONDS",
+            "limit_seconds": limit_s, "limit_source": "ideas.yaml approval_quote.max_quote_age_seconds",
             "moments": total, "old": old, "no_time": no_time,
             "old_share": round(old / total, 4) if total else None,
             "by_hour": [{"hour": h, **hours[h]} for h in sorted(hours)],
@@ -341,7 +341,7 @@ def api_budgets() -> dict[str, float]:
 
 # ── the day ─────────────────────────────────────────────────────────────────────────────────────────────────────
 def build(day: date, now: datetime, *, schedule, idea_connect: Callable, ops_connect: Callable,
-          snapshot: tuple[dict | None, str | None], state_dir: Path | None, quote_limit_s: float,
+          snapshot: tuple[dict | None, str | None], state_dir: Path | None, quote_limit_s: float | None,
           budgets: dict[str, float]) -> dict[str, Any]:
     """Every measure of ``day``; a part that cannot be read is that measure with the reason, never a failed answer."""
     key = day.isoformat()
@@ -358,7 +358,9 @@ def build(day: date, now: datetime, *, schedule, idea_connect: Callable, ops_con
         with idea_connect() as conn:
             return fn(conn)
 
-    fresh = guarded("freshness", lambda: ideas(lambda c: freshness(c, key, quote_limit_s)))
+    fresh = guarded("freshness", lambda: ideas(lambda c: freshness(c, key, quote_limit_s))) if quote_limit_s is not None \
+        else {"id": "freshness", "status": "error", "level": "watch",
+              "why": "the quote age limit (ideas.yaml approval_quote.max_quote_age_seconds) is not configured"}
     alerts = guarded("alerts", lambda: ideas(lambda c: alert_quality(c, key)))
     stack: list[int | None] = [None]
 
@@ -416,8 +418,8 @@ class ReliabilityView:
         self._schedule = schedule_load or market_schedule.load
         self._state_dir, self._budgets = state_dir, budgets
         if quote_limit is None:
-            from orchestrator.ideas.liquidity import _age_limit
-            quote_limit = _age_limit
+            from orchestrator.ideas.params import quote_max_age_seconds
+            quote_limit = quote_max_age_seconds
         self._quote_limit = quote_limit
         self._days: dict[str, Any] = {}
 
@@ -432,9 +434,13 @@ class ReliabilityView:
             async def compute() -> dict:
                 snap = await self._snapshot(self.insight_url, key)
                 now, schedule = self._now(), self._schedule()
+                try:
+                    limit = self._quote_limit()
+                except ValueError:   # T-2500: QuoteAgeNotConfigured: the freshness measure says so, the rest still reads
+                    limit = None
                 return await asyncio.to_thread(build, day, now, schedule=schedule, idea_connect=self.idea_connect,
                                                ops_connect=self.ops_connect, snapshot=snap, state_dir=self._state_dir(),
-                                               quote_limit_s=self._quote_limit(), budgets=self._budgets())
+                                               quote_limit_s=limit, budgets=self._budgets())
             self._days[key] = _Timed(compute, self.ttl, self._monotonic)
         return self._days[key]
 

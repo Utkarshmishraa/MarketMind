@@ -736,7 +736,7 @@ on the decisions container (owner decision, once a family proves itself).
 
 An option idea in the live inbox carries a `liquidity` block (spread %, bid/ask, volume and open interest in units and in
 lots, lot size, source, as_of, limits, verdict, reasons). Verdict `OK` / `THIN` (a limit fails) / `NO_QUOTE` (no usable
-quote: Insight unreachable, not a live feed, chain older than `IDEAS_QUOTE_MAX_AGE_SECONDS`, contract or lot size not
+quote: Insight unreachable, not a live feed, chain older than the quote age limit (`ideas.yaml approval_quote.max_quote_age_seconds`, 60 s), contract or lot size not
 found, one-sided book, volume or OI missing). THIN and NO_QUOTE add `blocked_by: ["LIQUIDITY_THIN" | "LIQUIDITY_NO_QUOTE"]`
 to the item and APPROVE answers 409 with the reason; there is no override (a missing quote is not an overridable risk).
 
@@ -747,7 +747,7 @@ to the item and APPROVE answers 409 with the reason; there is no override (a mis
 - Limits are the existing UNVALIDATED `max_bid_ask_spread_percent`, `min_option_volume`, `min_option_oi`; none were changed.
 - Live mode and pending entry cards only; replay/demo never fetch a live quote. The Insight chain covers a window around
   the money, so a far strike reads NO_QUOTE (fail closed).
-- Settings: `IDEAS_QUOTE_TTL_SECONDS`, `IDEAS_QUOTE_TIMEOUT_SECONDS` (3), `IDEAS_QUOTE_MAX_AGE_SECONDS` (60), all UNCALIBRATED in the registry.
+- Settings: `IDEAS_QUOTE_TTL_SECONDS`, `IDEAS_QUOTE_TIMEOUT_SECONDS` (3), all UNCALIBRATED in the registry. The quote age limit is `ideas.yaml approval_quote.max_quote_age_seconds` (60) read by `params.quote_max_age_seconds` only (T-2500; the old variable is retired; a missing value fails closed).
 
 ## Alert acknowledge / snooze and session mode (T-283, D-25)
 

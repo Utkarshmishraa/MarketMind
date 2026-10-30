@@ -23,7 +23,7 @@ const CARRIED = {
   plan_exit_applies: false, plan_exit_rule: 'NRML: a carried position (expiry 2026-11-24); the plan exit time applies to intraday plans only',
   plan_exit_at: null, minutes_to_plan_exit: null, minutes_before: 20, mis_applies: false, mis_note: 'NRML: not auto squared off by Zerodha; an open position carries overnight (D-001)',
   fo_close_at: '15:30', expires_today: false, dte_trading: 20, unavailable: {},
-  carry: {expiry: '2026-11-24', expiry_kind: 'MONTHLY', sessions_left: 20, holding_cost_rupees_per_lot_day: 1234,
+  carry: {expiry: '2026-11-24', expiry_kind: 'MONTHLY', sessions_left: 20, plan_exit_hhmm: '15:15', holding_cost_rupees_per_lot_day: 1234,
     holding_cost_label: 'approximate: Black-Scholes calendar-day time decay (theta) x lot size (MODELLED)',
     gap_note: 'Overnight gap risk: the stop does not protect against a gap', unavailable: {}},
 };
@@ -42,6 +42,13 @@ describe('T-2100 a carried monthly option has no 15:15 exit and shows its holdin
     expect(w.gap).toBe('Overnight gap risk: the stop does not protect against a gap');
     expect(carryWords(INTRADAY)).toBeNull();
     expect(carryWords({...CARRIED, carry: {...CARRIED.carry, expiry_kind: 'WEEKLY', sessions_left: 1}}).expiry).toBe('Weekly expiry 24 Nov · 1 session left');
+  });
+
+  it('T-2500: the carried wording names the Tracker plan exit time, never a literal 15:15', () => {
+    const at = hhmm => carryWords({...CARRIED, carry: {...CARRIED.carry, plan_exit_hhmm: hhmm}}).noPlanExit;
+    expect(at('15:30')).toBe('Carried position: no 15:30 exit (the plan exit time is for intraday plans)');
+    expect(at('15:30')).not.toContain('15:15');
+    expect(at(undefined)).toBe('Carried position: no plan exit (the plan exit time is for intraday plans)');
   });
 
   it('Trades: no plan-exit chip or line for the carried leg; the MIS leg keeps PLAN EXIT IN 19 MIN', () => {

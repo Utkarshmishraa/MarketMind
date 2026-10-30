@@ -97,7 +97,7 @@ def test_freshness_counts_moments_with_a_quote_older_than_its_limit_by_hour(idea
     hours = {h["hour"]: h for h in out["by_hour"]}
     assert hours["09"]["moments"] == 4 and hours["09"]["old"] == 2 and hours["09"]["cards"] == 2
     assert hours["10"]["no_time"] == 1 and hours["11"]["moments"] == 1
-    assert out["limit_source"] == "IDEAS_QUOTE_MAX_AGE_SECONDS" and out["bars"]["status"] == "not_measured"
+    assert out["limit_source"] == "ideas.yaml approval_quote.max_quote_age_seconds" and out["bars"]["status"] == "not_measured"
 
 
 def test_alert_quality_withdrawn_within_60_s_and_repeats_of_one_setup(ideas):
