@@ -37,3 +37,101 @@ class ReadFlights:
                 t.exception()   # retrieved: a build nobody awaits any more never logs "exception never retrieved"
         task.add_done_callback(_done)
         return await asyncio.shield(task)
+
+
+def _seconds(value) -> float:
+    return value() if callable(value) else value
+
+
+class KeptAnswers:
+    """One kept answer per query, served without waiting while a newer one is built behind it (T-2279, made shared).
+
+    Root cause it fixes (perf probe 26-30 Oct: Ideas, Inbox, Session outcomes, Risk day, Nifty context over 500 ms in
+    the session while each answers alone in 10-150 ms): a read's kept answer was keyed on a version that moves for
+    writes the read does not depend on (the decisions database's size and mtime move on EVERY commit: scans, monitor
+    state, side caps, after-close jobs; the change-bus sequence moves on every monitor rebuild and decision cycle), or
+    an upstream read had no kept answer at all, so nearly every read rebuilt or waited on another service, and those
+    builds queued behind each other on the one process's GIL (the small reads of a page load waited behind them).
+
+    A read names its version in two parts:
+    * ``hard``: what must match for the kept answer to be shown at all (e.g. the change-bus sequence of the change
+      types the read depends on, the IST date): a change here is always built while the read waits, so a read a change
+      hint triggered never shows the answer from before that change;
+    * ``soft``: what may move without the read waiting (e.g. the database file's size and mtime: an unannounced write;
+      or nothing, for an answer that only ages): inside ``keep_seconds`` on the same soft version the kept answer IS
+      the answer; inside ``stale_seconds`` it is served at once and ONE background build per query replaces it.
+    Older or missing answers are built while the read waits. Identical concurrent builds are shared (ReadFlights); an
+    answer is only replaced by one whose build started later; a failed background build keeps the served answer and
+    calls ``on_error`` (the next read tries again). ``clock`` is the caller's monotonic seam (tests pin it), so this
+    module still reads no clock; the two windows are seconds or zero-argument callables (read on every read, so the
+    caller's module constant stays the one value)."""
+
+    def __init__(self, clock, keep_seconds: float, stale_seconds: float, max_queries: int = 16,
+                 on_error=None, rank=None) -> None:
+        self.clock, self.keep_seconds, self.stale_seconds = clock, keep_seconds, stale_seconds
+        self.max_queries, self.on_error = max_queries, on_error
+        self.rank = rank   # over max_queries the lowest-ranked query is dropped (default: the oldest kept)
+        self.kept: dict[Any, tuple[float, Any, Any, Any]] = {}   # query -> (build start, hard, soft, answer)
+        self.flights = ReadFlights()
+        self.rebuilding: dict[Any, asyncio.Task] = {}          # at most one background build per query
+        self.stats = {"kept": 0, "stale": 0, "built": 0}
+
+    def reset(self) -> None:
+        """Forget every kept answer and build (a process-wide instance between unit tests: their loops end)."""
+        self.kept.clear()
+        self.rebuilding.clear()
+        self.flights.inflight.clear()
+
+    def peek(self, query, hard, soft) -> tuple[str, Any] | None:
+        """("kept" | "stale", answer) when the kept answer for ``query`` may be served now, else None."""
+        hit = self.kept.get(query)
+        if hit is None or hit[1] != hard:
+            return None
+        age = self.clock() - hit[0]
+        if hit[2] == soft and age < _seconds(self.keep_seconds):
+            return "kept", hit[3]
+        if age < _seconds(self.stale_seconds):
+            return "stale", hit[3]
+        return None
+
+    async def build(self, query, hard, soft, build):
+        """``await build()`` for (query, hard, soft), shared with identical concurrent builds; kept unless an answer
+        whose build started later is kept already."""
+        async def run():
+            started = self.clock()
+            answer = await build()
+            newer = self.kept.get(query)
+            if newer is None or newer[0] <= started:
+                self.kept.pop(query, None)
+                self.kept[query] = (started, hard, soft, answer)
+                while len(self.kept) > self.max_queries:
+                    self.kept.pop(min(self.kept, key=self.rank) if self.rank else next(iter(self.kept)))
+            return answer
+        return await self.flights.run((query, hard, soft), run)
+
+    def rebuild_behind(self, query, hard, soft, build) -> None:
+        """The background build that replaces an answer served stale (one per query at a time)."""
+        if query in self.rebuilding:
+            return
+
+        async def run() -> None:
+            try:
+                await self.build(query, hard, soft, build)
+            except Exception as exc:   # noqa: BLE001 - reported through on_error; the served answer stays
+                if self.on_error is not None:
+                    self.on_error(exc)
+            finally:
+                self.rebuilding.pop(query, None)
+        self.rebuilding[query] = asyncio.ensure_future(run())
+
+    async def read(self, query, hard, soft, build) -> tuple[str, Any]:
+        """(how, answer): "kept" (no build), "stale" (served now; one background build started) or "built"."""
+        hit = self.peek(query, hard, soft)
+        if hit is not None:
+            how, answer = hit
+            self.stats[how] += 1
+            if how == "stale":
+                self.rebuild_behind(query, hard, soft, build)
+            return how, answer
+        self.stats["built"] += 1
+        return "built", await self.build(query, hard, soft, build)
