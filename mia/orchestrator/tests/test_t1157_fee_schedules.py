@@ -1,7 +1,7 @@
 """T-1157: option charges use the fee schedule valid on the trade date (costs.yaml ``schedules``).
 
 Documented change: STT on option sale 0.10 % -> 0.15 % for contracts entered on or after 1 Apr 2026 (NSE/FATAX/73524).
-Before the earliest documented schedule (1 Mar 2026) a trade is priced at current fees and labelled
+Before the earliest documented schedule (1 Jun 2016 since T-2496) a trade is priced at current fees and labelled
 SCENARIO_CURRENT_FEES. Synthetic prices only; no Kite, no orders."""
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ def test_bse_venue_keeps_its_rate_inside_a_dated_schedule():
 
 
 def test_a_date_before_any_documented_schedule_is_a_labelled_current_fee_scenario():
-    dated, sched = option_charges.schedule_for(COSTS, date(2025, 6, 2))
+    dated, sched = option_charges.schedule_for(COSTS, date(2016, 5, 2))   # T-2496: schedules reach back to 1 Jun 2016
     assert sched == {"id": "fees-2026-04-01", "basis": option_charges.SCENARIO_CURRENT}
     assert dated is COSTS
 
@@ -59,7 +59,8 @@ def test_every_dated_schedule_cites_a_primary_source_with_a_retrieved_date():
 
 
 @pytest.mark.parametrize("day,stt_pct,basis", [(date(2026, 3, 30), 0.10, "DATED"), (date(2026, 4, 6), 0.15, "DATED"),
-                                               (date(2025, 1, 6), 0.15, option_charges.SCENARIO_CURRENT)])
+                                               (date(2025, 1, 6), 0.10, "DATED"),   # T-2496: fees-2024-10-01
+                                               (date(2016, 5, 2), 0.15, option_charges.SCENARIO_CURRENT)])
 def test_the_replay_labeller_prices_each_trade_by_its_trade_date(day, stt_pct, basis):
     t0 = datetime(day.year, day.month, day.day, 9, 30, tzinfo=IST)
     bars = [Bar(t0 + timedelta(minutes=i), o, h, l, c, 100) for i, (o, h, l, c) in
