@@ -377,6 +377,33 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     from insight_data import signals_api
     signals_api.install(app, data, store)    # confluence, decision, smart-money, atm-signals, smart-oi, buildup-lab, price-vs-oi
 
+    @app.get("/api/market/option-context/{symbol}")
+    async def option_context(symbol: str):
+        """T-1955: the decisions market-context read of one underlying in ONE request: the served chain, the OI
+        analytics derived from that same chain, the confluence (range 2) and the symbol's index row.
+
+        Live 26-30 Oct: /api/oi/analytics p95 1.2-3.8 s in session. decisions read the analytics, the option chain, the
+        confluence and the whole index list of a symbol as four concurrent requests; each served the chain again and
+        the analytics read also summed the day's OI timeline and the previous session from the snapshot store, figures
+        the market context never uses. Here the chain is served once and the analytics come from it; no timeline or
+        previous-session read. A chain that cannot be served answers like the chain route (KiteError -> its HTTP
+        status); a confluence or index row that cannot be had is null with its reason (as the separate reads were)."""
+        chain, analytics = await sources.chain_and_analytics(symbol)
+        conf = conf_error = None
+        try:
+            conf = signals_api.confluence_payload(await app.state.signal_model(symbol, 2), app.state.signal_cfg, 2)
+        except Exception as exc:  # noqa: BLE001 - reported as confluence_error (the separate read was a missing block)
+            conf_error = f"{type(exc).__name__}: {exc}"[:200]
+        index = index_error = None
+        try:
+            index = next((r for r in (await sources.indices()).get("indices", [])
+                          if isinstance(r, dict) and r.get("symbol") == symbol.strip().upper()), None)
+        except KiteError as exc:
+            index_error = f"{type(exc).__name__}: {exc}"[:200]
+        return {"symbol": symbol.strip().upper(), "provider": KITE,
+                "chain": {k: v for k, v in chain.items() if not k.startswith("_")}, "analytics": analytics,
+                "confluence": conf, "confluence_error": conf_error, "index": index, "index_error": index_error}
+
     @app.websocket("/ws/live")
     async def live(ws: WebSocket):
         # T-214: a foreign Origin -> 1008. T-1144: the retired :4173 Insight UI is no longer an extra allowed origin.
