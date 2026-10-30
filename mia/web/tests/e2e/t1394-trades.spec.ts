@@ -210,8 +210,8 @@ test('T-1402 Trades › Holdings: six KPIs (value, P&L, today, count, cash, impo
   await expect(page.locator('[data-kpi="imported"] .ui-kpi-value')).toHaveText('0stocks');
   // Cash is the 5th KPI here (one place; it left the Trades band)
   await expect(page.locator('[data-kpi="cash"] .ui-kpi-value')).toHaveText('₹87,119');
-  await expect(page.locator('[data-card^="h-SHIPWAVES"]')).toContainText('20000 shares');
-  await expect(page.locator('[data-card="kite"]').getByTestId('kite-allocation')).toBeVisible();
+  await expect(page.locator('[data-card="kite"]')).toContainText('20000 shares');
+  await expect(page.locator('[data-card="concentration"]').getByTestId('holdings-concentration')).toBeVisible();
   // PORT-04..12 the imported list keeps upload, add, the empty prompt; PORT-15 Run Insights; PORT-17 summary
   const imported = page.locator('[data-card="imported"]');
   await expect(imported.getByRole('button', {name: /Upload CSV/})).toHaveCount(1);

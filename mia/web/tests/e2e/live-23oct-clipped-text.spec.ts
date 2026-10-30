@@ -191,7 +191,7 @@ async function openSystem(page: Page, w: number) {
   await page.clock.setFixedTime(SHELL_NOW);
   await mockShell(page);
   await page.route('**/api/operations/board', r => r.fulfill(json({...BOARD_AI_ON, computed_at: SHELL_NOW.toISOString()})));
-  await page.goto('/system');
+  await page.goto('/system?view=services');   // T-2445: the six service KPIs are System › Services
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
 }
 

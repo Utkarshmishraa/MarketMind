@@ -727,24 +727,26 @@ def _analyst_coverage(fundamentals: dict | None, last_price: float) -> dict:
 # Decision engine
 # ---------------------------------------------------------------------------
 
+# T-2446 (owner 30 Oct): decision support only. These are plain facts about the evidence, never an instruction to
+# buy, sell, exit or redeploy. The code keys (ADD_AGGRESSIVE ... ROTATE) stay internal; this table is the one wording.
 _ACTION_META = {
-    "ADD_AGGRESSIVE": {"label": "ADD AGGRESSIVELY", "action": "Buy now / on any dip", "color": "#26a69a"},
-    "ADD_ON_DIPS":    {"label": "ADD ON DIPS",      "action": "Accumulate on pullbacks", "color": "#54d18a"},
-    "HOLD":           {"label": "HOLD",             "action": "Wait — no action needed", "color": "#ffd700"},
-    "HOLD_WITH_STOP": {"label": "HOLD WITH STOP",   "action": "Hold but protect with a stop-loss", "color": "#f0a020"},
-    "BOOK_PARTIAL":   {"label": "BOOK PARTIAL",     "action": "Book part profit, ride the rest", "color": "#4aa3df"},
-    "EXIT":           {"label": "EXIT",             "action": "Exit the position", "color": "#ef5350"},
-    "ROTATE":         {"label": "ROTATE OUT",       "action": "Exit and redeploy into a stronger idea", "color": "#e0533f"},
+    "ADD_AGGRESSIVE": {"label": "STRONGLY POSITIVE", "action": "Most checks are strongly positive", "color": "#26a69a"},
+    "ADD_ON_DIPS":    {"label": "POSITIVE",          "action": "Most checks are positive; the better entry zone is lower", "color": "#54d18a"},
+    "HOLD":           {"label": "NEUTRAL",           "action": "Evidence is neutral; nothing flagged", "color": "#ffd700"},
+    "HOLD_WITH_STOP": {"label": "RISK RAISED",       "action": "Risk is raised; a stop level is shown", "color": "#f0a020"},
+    "BOOK_PARTIAL":   {"label": "EXTENDED",          "action": "The move is extended above its recent range", "color": "#4aa3df"},
+    "EXIT":           {"label": "WEAK",              "action": "Most checks are weak", "color": "#ef5350"},
+    "ROTATE":         {"label": "WEAKER THAN OTHERS", "action": "Checks are weaker than other candidates", "color": "#e0533f"},
 }
 
 _ACTION_META_NO_POSITION = {
-    "ADD_AGGRESSIVE": {"label": "BUY CANDIDATE", "action": "No active position detected. Consider initiating with staged entries."},
-    "ADD_ON_DIPS": {"label": "BUY ON PULLBACK", "action": "No active position detected. Wait for the preferred entry zone before initiating."},
-    "HOLD": {"label": "WAIT FOR ENTRY", "action": "No active position detected. Strong setup, but wait for a better risk-adjusted entry."},
-    "HOLD_WITH_STOP": {"label": "WATCH / AVOID", "action": "No active position detected. Risk is elevated for a fresh entry right now."},
-    "BOOK_PARTIAL": {"label": "AVOID CHASING", "action": "No active position detected. The move is extended; do not chase strength."},
-    "EXIT": {"label": "SKIP", "action": "No active position detected. Setup quality does not justify a new entry."},
-    "ROTATE": {"label": "SKIP", "action": "No active position detected. Prefer stronger opportunities elsewhere."},
+    "ADD_AGGRESSIVE": {"label": "STRONG SETUP", "action": "No active position. Evidence for this setup is strongly positive."},
+    "ADD_ON_DIPS": {"label": "POSITIVE, ENTRY ZONE LOWER", "action": "No active position. Evidence is positive; the preferred entry zone is below the price."},
+    "HOLD": {"label": "STRONG SETUP, ENTRY NOT REACHED", "action": "No active position. Strong setup; price is above the preferred entry zone."},
+    "HOLD_WITH_STOP": {"label": "RISK RAISED", "action": "No active position. Risk is raised for a fresh entry right now."},
+    "BOOK_PARTIAL": {"label": "EXTENDED", "action": "No active position. The move is extended."},
+    "EXIT": {"label": "WEAK SETUP", "action": "No active position. Setup evidence is weak."},
+    "ROTATE": {"label": "WEAK SETUP", "action": "No active position. Other candidates score higher."},
 }
 
 
@@ -825,11 +827,11 @@ def _build_reasons(checks: list[dict], decision: str, pnl_pct: float | None,
     # Position context
     if pnl_pct is not None:
         if decision == "HOLD" and -12 <= pnl_pct < 0:
-            reasons.append(f"Loss of {pnl_pct:.1f}% is too small to justify an exit")
+            reasons.append(f"Down {abs(pnl_pct):.1f}% from cost; the evidence has not turned weak")
         elif decision == "BOOK_PARTIAL" and pnl_pct > 0:
-            reasons.append(f"Locking in part of the +{pnl_pct:.1f}% gain reduces risk")
+            reasons.append(f"Up {pnl_pct:.1f}% from cost, with the move extended")
         elif decision in ("EXIT", "ROTATE"):
-            reasons.append(f"Capital ({pnl_pct:+.1f}%) is better deployed elsewhere")
+            reasons.append(f"{abs(pnl_pct):.1f}% {'below' if pnl_pct < 0 else 'above'} cost; checks are weaker than other candidates")
 
     if sup and decision in ("HOLD", "ADD_ON_DIPS"):
         reasons.append(f"Stock still holding above support near ₹{sup:.0f}")
@@ -1193,8 +1195,8 @@ def _averaging_verdict(overall: float, trend: str, pnl_pct: float | None,
         ok = overall >= 60 and trend == "bullish"
         return {
             "verdict": "yes" if ok else "wait",
-            "note": ("Fundamentals and trend support adding on strength"
-                     if ok else "Add only on a pullback into the buy zone"),
+            "note": ("Fundamentals and trend are positive"
+                     if ok else "The better entry zone is lower than the price"),
         }
     # Underwater — apply the "never average losers" discipline
     fund = fundamental if fundamental is not None else 50
@@ -1210,14 +1212,14 @@ def _averaging_verdict(overall: float, trend: str, pnl_pct: float | None,
         reasons_no.append("overall health poor")
     if reasons_no:
         return {"verdict": "no",
-                "note": "Do not average — " + ", ".join(reasons_no)}
+                "note": "Weak points: " + ", ".join(reasons_no)}
     return {"verdict": "yes",
-            "note": "Business intact and cheaper — averaging into the buy zone is reasonable"}
+            "note": "Business checks intact and the price is below cost"}
 
 
 def _partial_exit(pnl_pct: float | None, valuation: float | None,
                   momentum: float | None, scenarios: dict) -> dict | None:
-    """Suggest a partial book if sitting on a decent gain that's getting stretched."""
+    """Flag a decent gain that is getting stretched (a fact about the evidence, not an instruction)."""
     if pnl_pct is None or pnl_pct < 25:
         return None
     val = valuation if valuation is not None else 50
@@ -1230,10 +1232,10 @@ def _partial_exit(pnl_pct: float | None, valuation: float | None,
             "bookPct": book,
             "ridePct": 100 - book,
             "note": (f"Valuation {'stretched' if stretched else 'full'} and momentum "
-                     f"{'slowing' if slowing else 'intact'} — book {book}% and let the rest run"),
+                     f"{'slowing' if slowing else 'intact'}"),
         }
     return {
         "bookPct": 0,
         "ridePct": 100,
-        "note": "Trend and valuation still support riding the full position",
+        "note": "Trend and valuation show no sign of a stretched gain",
     }

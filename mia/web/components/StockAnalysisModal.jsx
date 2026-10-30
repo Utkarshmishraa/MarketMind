@@ -247,20 +247,20 @@ function PositionIntelligenceCard({ pi }) {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
           {pi.averaging && (
             <div style={{ padding: '10px 14px', borderRadius: 10, background: 'var(--surface-soft)', border: '1px solid var(--border)' }}>
-              <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 4 }}>{hasActivePosition ? 'AVERAGING DECISION' : 'ENTRY DISCIPLINE'}</div>
+              <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 4 }}>{hasActivePosition ? 'EVIDENCE FOR ADDING' : 'EVIDENCE FOR AN ENTRY'}</div>
               <div style={{ fontSize: 14, fontWeight: 800, color: pi.averaging.verdict === 'yes' ? 'var(--buy-text)' : pi.averaging.verdict === 'no' ? 'var(--sell-text)' : 'var(--watch-text)' }}>
                 {hasActivePosition
-                  ? (pi.averaging.verdict === 'yes' ? 'AVERAGE — YES' : pi.averaging.verdict === 'no' ? 'DO NOT AVERAGE' : 'WAIT')
-                  : (pi.averaging.verdict === 'yes' ? 'ENTRY FAVOURABLE' : pi.averaging.verdict === 'no' ? 'AVOID ENTRY' : 'WAIT FOR PULLBACK')}
+                  ? (pi.averaging.verdict === 'yes' ? 'CHECKS POSITIVE' : pi.averaging.verdict === 'no' ? 'CHECKS WEAK' : 'MIXED')
+                  : (pi.averaging.verdict === 'yes' ? 'CHECKS POSITIVE' : pi.averaging.verdict === 'no' ? 'CHECKS WEAK' : 'ENTRY ZONE LOWER')}
               </div>
               <div style={{ fontSize: 11.5, color: 'var(--text)', marginTop: 3 }}>{pi.averaging.note}</div>
             </div>
           )}
           {hasActivePosition && pi.partialExit && (
             <div style={{ padding: '10px 14px', borderRadius: 10, background: 'var(--surface-soft)', border: '1px solid var(--border)' }}>
-              <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 4 }}>PARTIAL EXIT</div>
+              <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 4 }}>GAIN AND STRETCH</div>
               <div style={{ fontSize: 14, fontWeight: 800, color: pi.partialExit.bookPct > 0 ? 'var(--buy-text)' : 'var(--buy-text)' }}>
-                {pi.partialExit.bookPct > 0 ? `BOOK ${pi.partialExit.bookPct}% · RIDE ${pi.partialExit.ridePct}%` : 'RIDE FULL POSITION'}
+                {pi.partialExit.bookPct > 0 ? 'GAIN LOOKS STRETCHED' : 'NO SIGN OF STRETCH'}
               </div>
               <div style={{ fontSize: 11.5, color: 'var(--text)', marginTop: 3 }}>{pi.partialExit.note}</div>
             </div>

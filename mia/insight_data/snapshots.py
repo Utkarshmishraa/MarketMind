@@ -13,6 +13,8 @@ import os
 import sqlite3
 import threading
 from collections import OrderedDict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -22,6 +24,7 @@ from insight_data.domain.chain_view import kite_time
 from insight_data.kite import KiteError
 from insight_data.options import IST
 from market_observability.incidents import IncidentLog
+from market_observability.sqlite_pool import pooled_connection
 
 log = logging.getLogger(__name__)
 SYMBOLS = tuple(s.strip().upper() for s in os.getenv("INSIGHT_SNAPSHOT_SYMBOLS", "NIFTY,BANKNIFTY,FINNIFTY,MIDCPNIFTY").split(",") if s.strip())
@@ -101,6 +104,14 @@ def keep_days() -> int:
 DAY_READ_MAX_ROWS = 200_000
 
 
+def _file_ident(path: Path) -> tuple[int, int] | None:
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino)
+
+
 class SnapshotStore:
     def __init__(self, path: Path):
         self.path = path
@@ -108,34 +119,53 @@ class SnapshotStore:
         self._day_rows = 0
         self._day_lock = threading.Lock()   # compute runs in worker threads
         self.day_read_counts = {"hits": 0, "reads": 0}
+        self._schema_lock = threading.Lock()
+        self._schema_ident: tuple[int, int] | None = None   # (st_dev, st_ino) of the file the schema was made on
+        self.schema_runs = 0
 
-    def connect(self) -> sqlite3.Connection:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(self.path, timeout=30)
-        conn.execute("PRAGMA journal_mode=WAL")          # project SQLite rule: WAL + busy_timeout
-        conn.execute("PRAGMA busy_timeout=30000")
-        # Existing installations use UNIQUE(symbol, captured_at). Turn FK checks
-        # off only for the short table rebuild below; re-enable them before the
-        # connection is returned to any caller.
-        conn.execute("PRAGMA foreign_keys=OFF")
-        conn.executescript(SCHEMA)
-        self._migrate_expiry_key(conn)
-        conn.execute(DAY_INDEX)
-        conn.execute(CAPTURED_INDEX)
-        conn.execute("PRAGMA foreign_keys=ON")
-        # Additive upgrade; serialize concurrent first connections and preserve
-        # legacy rows as unknown rather than reconstructing quote identities.
-        columns = {row[1] for row in conn.execute("PRAGMA table_info(chain_rows)")}
-        additions = (("tradingsymbol", "TEXT"), ("instrument_token", "INTEGER"),
-                     ("quote_time", "TEXT"), ("iv_source", "TEXT"))
-        if any(name not in columns for name, _ in additions):
-            conn.execute("BEGIN IMMEDIATE")
-            columns = {row[1] for row in conn.execute("PRAGMA table_info(chain_rows)")}
-            for name, kind in additions:
-                if name not in columns:
-                    conn.execute(f"ALTER TABLE chain_rows ADD COLUMN {name} {kind}")
-            conn.commit()
-        return conn
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        """This thread's pooled connection to the store (market_observability.sqlite_pool: WAL, synchronous=NORMAL,
+        busy_timeout 30 s, foreign keys ON for the ON DELETE CASCADE of chain_rows); commit on success, roll back on an
+        error. Rows are plain tuples. T-2441 (30 Oct 12:00 IST: the hourly safety copy read a torn snapshots.db): every
+        operation used to open its own sqlite3 connection, re-run the schema work and leave the connection to the
+        garbage collector, so the -wal/-shm files came and went with each one (SQLite deletes them when the LAST
+        connection closes, https://sqlite.org/wal.html) and a reader on the read-only mount found none. The pooled
+        connections live as long as their threads, so the WAL stays while market-data runs; the schema work runs once
+        per database file (_ensure_schema)."""
+        self._ensure_schema()
+        with pooled_connection(self.path, busy_ms=30000, foreign_keys=True) as conn:
+            conn.row_factory = None     # the pool hands out sqlite3.Row; this store's readers unpack plain tuples
+            yield conn
+
+    def _ensure_schema(self) -> None:
+        """Create / migrate the schema once per database file: again only when the file is new or was replaced (a
+        different inode), never on every operation."""
+        with self._schema_lock:
+            ident = _file_ident(self.path)
+            if ident is not None and ident == self._schema_ident:
+                return
+            # Existing installations use UNIQUE(symbol, captured_at). FK checks stay off for the short table rebuild
+            # (_migrate_expiry_key); every later checkout of the pooled connection turns them back on.
+            with pooled_connection(self.path, busy_ms=30000, foreign_keys=False) as conn:
+                conn.executescript(SCHEMA)
+                self._migrate_expiry_key(conn)
+                conn.execute(DAY_INDEX)
+                conn.execute(CAPTURED_INDEX)
+                # Additive upgrade; serialize concurrent first connections and preserve legacy rows as unknown rather
+                # than reconstructing quote identities.
+                columns = {row[1] for row in conn.execute("PRAGMA table_info(chain_rows)")}
+                additions = (("tradingsymbol", "TEXT"), ("instrument_token", "INTEGER"),
+                             ("quote_time", "TEXT"), ("iv_source", "TEXT"))
+                if any(name not in columns for name, _ in additions):
+                    conn.execute("BEGIN IMMEDIATE")
+                    columns = {row[1] for row in conn.execute("PRAGMA table_info(chain_rows)")}
+                    for name, kind in additions:
+                        if name not in columns:
+                            conn.execute(f"ALTER TABLE chain_rows ADD COLUMN {name} {kind}")
+                    conn.commit()
+            self._schema_ident = _file_ident(self.path)
+            self.schema_runs += 1
 
     @staticmethod
     def _migrate_expiry_key(conn: sqlite3.Connection) -> None:
