@@ -24,9 +24,11 @@ describe('T-1637 no page colour of its own (web)', () => {
   }
 });
 
-// T-1645: the Desk is the React Desk; its stylesheets are CSS modules (the old dashboard.css / desk-v2.css are deleted)
+// T-1645: the Desk is the React Desk; its stylesheets are CSS modules (the old dashboard.css / desk-v2.css are deleted).
+// T-1637 30 Oct: the Desk chart drawer's level lines held three hex colours of their own (DeskChart.jsx TONE_COLOR).
 describe('T-1637 no page colour of its own (Desk)', () => {
-  for (const rel of ['components/desk/Desk.module.css', 'components/desk/DeskTools.module.css', 'components/desk/Review.module.css']) {
+  for (const rel of ['components/desk/Desk.module.css', 'components/desk/DeskTools.module.css', 'components/desk/Review.module.css',
+    'components/desk/DeskChart.jsx']) {
     it(rel, () => expect(hits(path.join(web, rel))).toEqual([]));
   }
 });

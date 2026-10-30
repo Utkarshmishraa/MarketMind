@@ -15,6 +15,7 @@ import {useDrawer} from '@/components/ui/Drawer';
 import {useContractQuickView} from '@/components/chart/quick-view-context';
 import dynamic from 'next/dynamic';
 import {getJson} from '@/lib/get-json';
+import {chartColor} from '@/lib/chart-palette';
 import {M, V, F, contractOf, deskApi} from './desk-core';
 import {DESK_KEY} from './useDeskReads';
 import styles from './DeskTools.module.css';
@@ -25,7 +26,7 @@ export const DESK_CHART_DRAWER = 'desk-chart';
 const PairedChart = dynamic(() => import('@/components/chart/PairedChart'), {ssr: false,
   loading: () => <div data-testid="desk-chart-loading" className={styles.chartloading} role="status">Loading chart…</div>});
 const PAIRED_TF = {'1m': 'minute', '5m': '5minute', '15m': '15minute', '1h': '60minute', '1D': 'day'};
-const TONE_COLOR = {info: '#38bdf8', crit: '#ef4444', dec: '#22c55e'};
+// T-1637: a level line's colour is its tone's token (lib/chart-palette.js), never a colour of this file
 const LINE_STYLE = {info: 2, crit: 0, dec: 2};
 
 /** The drawer body: the row's stored candles on the one paired chart (one pane), its levels and the status line. */
@@ -37,7 +38,7 @@ export function DeskChartBody({row, test}) {
     refetchInterval: () => sessionPeriod(30_000), refetchIntervalInBackground: false, refetchOnWindowFocus: refetchOnReturn, retry: false});
   const candles = useMemo(() => (Array.isArray(q.data?.candles) ? q.data.candles.filter(c => c && Number.isFinite(c.time)) : []), [q.data]);
   const levels = V.chartLevelList(row);
-  const lines = useMemo(() => levels.map(l => ({id: l.key, price: l.price, title: `${l.key} ${F.price(l.price)}`, color: TONE_COLOR[l.tone], lineWidth: 2, lineStyle: LINE_STYLE[l.tone]})),
+  const lines = useMemo(() => levels.map(l => ({id: l.key, price: l.price, title: `${l.key} ${F.price(l.price)}`, color: chartColor(l.tone), lineWidth: 2, lineStyle: LINE_STYLE[l.tone]})),
     [levels.map(l => `${l.key}@${l.price}`).join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!src) return <p className={styles.chartstatus}>No chart for this row.</p>;
   const status = q.error ? `Chart unavailable: ${q.error.message || 'unavailable'}` : V.chartStatus({...row, test: Boolean(row.test || test)}, tf, candles.at(-1)?.time, req.note);
