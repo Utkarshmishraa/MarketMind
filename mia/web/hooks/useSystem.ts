@@ -42,6 +42,7 @@ export const SYSTEM_KEYS = {
   alertCap: ['orchestrator', ALERT_CAP_PATH],
   storage: ['orchestrator', '/api/operations/storage'],
   dataCollection: ['orchestrator', '/api/operations/data-collection'],
+  reliability: ['orchestrator', '/api/operations/reliability'],
 } as const;
 
 const orch = (path: string, timeoutMs = 8000) => getJson(`${orchestratorBaseUrl()}${path}`, timeoutMs);
@@ -85,6 +86,9 @@ export const useStorage = (o: ReadOptions = {pollMs: 60_000}) => useQuery<Json>(
 /** T-2124 System › Health "Data collection": per dataset sessions held, gaps in the last 20 sessions, today's ticks
  *  (GET /api/operations/data-collection; the service caches it for 60 s). */
 export const useDataCollection = (o: ReadOptions = {pollMs: 60_000}) => useQuery<Json>({queryKey: SYSTEM_KEYS.dataCollection, queryFn: () => orch('/api/operations/data-collection', 10_000), ...opts(o)});
+/** T-2443 System › Health "Daily reliability": the session's reliability numbers from recorded data
+ *  (GET /api/operations/reliability; the service caches it for 60 s per day). */
+export const useReliability = (o: ReadOptions = {pollMs: 60_000}) => useQuery<Json>({queryKey: SYSTEM_KEYS.reliability, queryFn: () => orch('/api/operations/reliability', 15_000), ...opts(o)});
 
 /** {data, error, at, loading, reload}: the read shape the session and settings models take (null data, '' error). */
 export interface Read<T = Json> { data: T | null; error: string; at: number | null; loading: boolean; reload: () => Promise<unknown> }

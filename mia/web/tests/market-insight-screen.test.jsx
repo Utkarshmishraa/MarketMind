@@ -71,14 +71,19 @@ describe('single Market insight page', () => {
   it('renders the new layout for legacy query strings and never mounts the retired page', () => {
     // T-1227: the page reads through React Query hooks; the app shell (app/layout QueryProvider) provides the client
     const withClient = el => <QueryClientProvider client={new QueryClient()}>{el}</QueryClientProvider>;
-    const v2 = renderToStaticMarkup(withClient(<MarketInsightSwitch searchParams={{ mi: 'v1' }} />));
-    expect(v2).toContain('data-layout="market-insight"');
+    // T-2449: the page is the research page per symbol; an old option deep link opens its full options detail
+    const v2 = renderToStaticMarkup(withClient(<MarketInsightSwitch searchParams={{ mi: 'v1', index: 'BANKNIFTY', q: 'q3' }} />));
+    expect(v2).toContain('data-testid="research-page"');
+    expect(v2).toContain('data-symbol="BANKNIFTY"');
+    expect(v2).toContain('data-testid="research-options-detail"');
     expect(text(v2)).not.toContain('Use the new layout (v2)');
     expect(text(v2)).not.toContain('Back to old page');
     expect(text(v2)).not.toContain('Live ATM ± 2 signals & matrix');
     expect(readFileSync(path.resolve(HERE, '../components/market-insight/InsightScreen.module.css'), 'utf8'))
       .toMatch(/@media \(min-width: 1200px\) and \(max-width: 1440px\)[\s\S]*?\.strip\s*\{\s*flex-wrap:\s*nowrap;\s*\}[\s\S]*?\.controlLearn, \.controlTour\s*\{\s*display:\s*none;/);
-    expect(renderToStaticMarkup(withClient(<MarketInsightSwitch searchParams={{}} />))).toContain('data-layout="market-insight"');
+    const plain = renderToStaticMarkup(withClient(<MarketInsightSwitch searchParams={{}} />));
+    expect(plain).toContain('data-testid="research-page"');
+    expect(plain).not.toContain('data-testid="research-options-detail"');
   });
 
   it('parses the desk deep link and adds a strike outside ATM ±2 to the Q3 picker', () => {

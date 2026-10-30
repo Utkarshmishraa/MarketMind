@@ -12,8 +12,6 @@ ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "mia" / "web" / "components"
 
 RETIRED = {
-    "ResearchWorkspace.module.css": ("answer", "citation", "evidence", "fact", "heading", "pane", "paneHeading",
-                                     "panes", "resultsPane", "scroll", "switcher"),
     "DevelopmentBoard.module.css": ("header",),
     "backtesting/MyStrategies.module.css": ("tabs", "tab"),
     "WorkspaceOperations.module.css": ("backdrop", "board", "boardScroll", "column", "dialog", "jobList",
