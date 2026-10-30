@@ -148,6 +148,18 @@ Rules (`scripts/hotfix_plan.py`, enforced, not advice):
 Evidence: `local-data/deploy-smoke/hotfix/<stamp>-<sha8>-<service>/` and `hotfix/log.tsv`.
 Dry run of the checks only (WSL): `bash scripts/hotfix-check.sh <sha> <service>`.
 
+**Emergency market-data fix (owner-approved, T-2208).** Only when market-data's trading data is wrong (option chain,
+OI, analytics) and the owner says so:
+```powershell
+.\scripts\mm.ps1 hotfix <sha> market-data -OwnerReason '<the owner reason, e.g. chain OI frozen since 10:05>'
+```
+- The same checks run for market-data alone; the change must touch only market-data's own files (`mia/insight_data/`).
+- The reason is required (empty = refused) and recorded with who ran it (the Windows user) in
+  `local-data\deploy-smoke\deploy-log.tsv`, lane `emergency`.
+- Only market-data restarts: its minute Recorder misses those minutes. The collector (`live-signals`, its own project)
+  is never touched, and `jobs` / `live-signals` stay refused even with a reason.
+- The post-deploy check and the automatic rollback run as always; live-check the market-data page right after.
+
 ---
 
 ## 7. Roll back
