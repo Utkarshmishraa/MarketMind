@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import re
 from pathlib import Path
 
 from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from insight_data.chain import SOURCE_LAST_SESSION, VIX, InsightData, market_session
 from insight_data.kite import CALLER, CALLER_HEADER, KiteClient, KiteError, caller_tag
@@ -272,7 +273,11 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         if start > end:
             raise KiteError("Historical range start must not follow end", "INVALID")
         candles = await data.kite.historical(instrument_token, interval, start, end, oi=oi)
-        return {"candles": candles, "provider": "KITE", "mode": "MONITOR_ONLY"}
+        # T-2273 (the busiest read: 45,806 a day): returned as a dict, FastAPI walked every candle value through
+        # jsonable_encoder on the event loop before encoding it (375 bars ~1.1 ms, 7,500 bars ~24 ms; json.dumps
+        # ~5x less). Candles are Kite JSON values (str / number), so they are encoded directly, same body.
+        return Response(json.dumps({"candles": candles, "provider": "KITE", "mode": "MONITOR_ONLY"},
+                                   separators=(",", ":")), media_type="application/json")
 
     @app.get("/api/market/option-chain-symbols")
     async def option_chain_symbols():

@@ -297,3 +297,41 @@ def test_the_engine_no_longer_takes_a_second_shared_history_slot():
     from signal_engine import warmup
     assert "shared_family" not in inspect.signature(warmup.RateLimiter).parameters
     assert "import kite_limiter" not in inspect.getsource(warmup)
+
+
+def test_t2273_a_read_to_now_joins_the_in_flight_call_reaching_the_same_forming_bar(kite):
+    """Live 30 Oct (T-2273): two readers of one token asked "today up to now" a few seconds apart; the second's ``to``
+    lay past the in-flight call's by seconds inside the same forming minute, so it made a second Kite call for the same
+    bars. Old code: 2 Kite calls. Now the second joins the first and selects the same bars."""
+    make, state = kite
+    client = make()
+    start = datetime(2026, 10, 23, 9, 15)
+
+    async def run():
+        state["gate"] = asyncio.Event()
+        first = asyncio.ensure_future(client.historical(5, "minute", start, datetime(2026, 10, 23, 11, 0, 10), oi=False))
+        await until(lambda: len(state["calls"]) == 1)                         # the first read is at Kite
+        second = asyncio.ensure_future(client.historical(5, "minute", start, datetime(2026, 10, 23, 11, 0, 20), oi=False))
+        await until(lambda: client.candle_cache.stats()["coalesced"] == 1)
+        state["gate"].set()
+        return await asyncio.gather(first, second)
+    first, second = asyncio.run(run())
+    assert len(state["calls"]) == 1
+    assert first == second and second[-1][0].startswith("2026-10-23T11:00:00")   # through the forming 11:00 bar
+
+
+def test_t2273_a_read_reaching_a_later_bar_still_makes_its_own_call(kite):
+    make, state = kite
+    client = make()
+    start = datetime(2026, 10, 23, 9, 15)
+
+    async def run():
+        state["gate"] = asyncio.Event()
+        first = asyncio.ensure_future(client.historical(5, "minute", start, datetime(2026, 10, 23, 10, 58, 10), oi=False))
+        await until(lambda: len(state["calls"]) == 1)
+        second = asyncio.ensure_future(client.historical(5, "minute", start, datetime(2026, 10, 23, 11, 0, 20), oi=False))
+        await until(lambda: len(state["calls"]) == 2)                         # a later bar: not in the first answer
+        state["gate"].set()
+        return await asyncio.gather(first, second)
+    first, second = asyncio.run(run())
+    assert first[-1][0].startswith("2026-10-23T10:58:00") and second[-1][0].startswith("2026-10-23T11:00:00")
