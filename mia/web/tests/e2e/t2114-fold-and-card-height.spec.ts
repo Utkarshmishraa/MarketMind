@@ -10,7 +10,7 @@ import {PAGES} from './support/sweep-pages';
 // - on a wide screen cards reorder by keyboard and by drag, the order survives a reload, and Reset puts it back.
 const SIZES = [{w: 384, h: 800}, {w: 1366, h: 768}, {w: 1920, h: 1080}];
 const page$ = (name: string) => PAGES.find(p => p.name === name)!;
-const CARD_PAGES = ['Dashboard', 'System /system', 'Trades › Today', 'Desk'];
+const CARD_PAGES = ['Dashboard', 'System /system?view=services', 'Trades › Today', 'Desk'];
 
 async function open(page: Page, name: string, size: {w: number; h: number}) {
   const p = page$(name);

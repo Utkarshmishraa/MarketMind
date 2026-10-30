@@ -108,7 +108,7 @@ export const PAGES: {name: string; path: string; when: Date | string | number; m
     await page.route(u => u.pathname.endsWith('/api/orchestrator/paper-ledger'), r => r.fulfill(json(PAPER(new URL(r.request().url()).searchParams.get('kind') || 'LIVE'))));
     await page.route('**/api/orchestrator/test-day/runs*', r => r.fulfill(json({days: ['2026-10-21'], runs: [], label: 'TEST / HISTORICAL REPLAY (SIMULATED)'})));
   }})),
-  ...['/system', '/system?view=checks', '/system?view=settings', '/system?view=jobs', '/system?view=accounts', '/system?view=storage', '/system?tab=ai']
+  ...['/system', '/system?view=services', '/system?view=checks', '/system?view=settings', '/system?view=jobs', '/system?view=accounts', '/system?view=storage', '/system?tab=ai']
     .map(path => ({name: `System ${path}`, path, when: SHELL_NOW, mock: mockSystem})),
   // T-1645: the Desk is the React Desk (the framed one only at ?desk=old until the 26 Oct live check): an empty SIMULATED
   // monitor (no rows), every other Desk read left to the safety net (unavailable), as a quiet start of day

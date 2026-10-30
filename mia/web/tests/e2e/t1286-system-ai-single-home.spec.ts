@@ -32,7 +32,7 @@ async function mockPlatform(page: Page) {
 test('T-1286 System owns the operations header and seven non-AI service cards', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   const reads = await mockPlatform(page);
-  await page.goto('/system');
+  await page.goto('/system?view=services');
 
   // T-1403: the header tiles became System › Health KPIs (Overall, Kite API use, Incidents today); the Watchdog is the
   // drawer of Overall; one card per service from the board, with its server-given name and data age
