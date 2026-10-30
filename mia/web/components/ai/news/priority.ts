@@ -100,6 +100,20 @@ export const moveText = (pct: number | null | undefined): string => {
 const ms = (iso: string | null | undefined) => Date.parse(String(iso)) || 0;
 const newestFirst = (a: StoryView, b: StoryView) => ms(b.publishedAt) - ms(a.publishedAt);
 
+/** What a news symbol is (T-2490): one rule. An index (NIFTY50, NIFTYBANK, BANKNIFTY, SENSEX, ...), a commodity (XAUUSD,
+ *  CRUDEOIL, ...), a currency pair (USDINR, EURUSD, ...) or a stock. Indices and commodities are market news, not stocks. */
+export type SymbolKind = 'index' | 'commodity' | 'currency' | 'stock';
+const INDEX_NAME = /^(NIFTY(\d+|BANK|IT|NEXT50|FIN|MIDCAP\d*)?|BANKNIFTY|FINNIFTY|MIDCPNIFTY|SENSEX|BANKEX|INDIAVIX|DJI|SPX|NDX|IXIC|FTSE|DAX|NIKKEI|HSI)$/;
+const COMMODITY_NAME = /^(X(AU|AG|PT|PD)[A-Z]{3}|GOLD|SILVER|CRUDEOIL|BRENT|WTI|NATURALGAS|COPPER|ALUMINIUM|ZINC|NICKEL|LEAD)$/;
+const CURRENCY = new Set(['USD', 'INR', 'EUR', 'GBP', 'JPY', 'CNY', 'AUD', 'CAD', 'CHF', 'SGD', 'HKD', 'AED']);
+export function symbolKind(symbol: string): SymbolKind {
+  const s = String(symbol || '').trim().toUpperCase();
+  if (INDEX_NAME.test(s)) return 'index';
+  if (COMMODITY_NAME.test(s)) return 'commodity';
+  if (/^[A-Z]{6}$/.test(s) && CURRENCY.has(s.slice(0, 3)) && CURRENCY.has(s.slice(3))) return 'currency';
+  return 'stock';
+}
+
 export interface Mine {positions?: string[]; holdings?: string[]; watchlist?: string[]; ideas?: string[]; moves?: ReadonlyMap<string, number>}
 
 const WHY: Record<Tie, (s: string) => string> = {
@@ -117,9 +131,12 @@ export function groupBySymbol(stories: ReadonlyArray<StoryView>, mine: Mine = {}
   const moves = mine.moves || new Map<string, number>();
   const bySym = new Map<string, StoryView[]>();
   const india: StoryView[] = [], market: StoryView[] = [];
+  // an index, commodity or currency is a row only when it is yours (an index position); otherwise the story is market news
+  const rowSymbols = (story: StoryView) => story.symbols.filter((sym) => symbolKind(sym) === 'stock' || Object.values(sets).some((set) => set.has(sym)));
   for (const story of stories) {
-    if (!story.symbols.length) { (story.india ? india : market).push(story); continue; }
-    for (const sym of story.symbols) {
+    const named = rowSymbols(story);
+    if (!named.length) { (story.india ? india : market).push(story); continue; }
+    for (const sym of named) {
       const list = bySym.get(sym) || [];
       if (!list.some((s) => s.key === story.key)) list.push(story);
       bySym.set(sym, list);
