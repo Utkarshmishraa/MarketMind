@@ -1,8 +1,8 @@
 // T-1612 (owner 24 Oct 2026: "see if you can redesign the dev board to make it more meaningful than to just look like
-// jira"): the ONE place that turns task-database rows (GET /development/board, parsed from docs/BOARD.md, which
-// scripts/tasks.py generates) into what the owner reads: what changed for them, what waits on them, what is in the next
-// release, what is being built, the flow Idea -> Building -> Built -> Live-checked with ages, and tickets grouped by goal
-// and by area of the app. Pure functions (no DOM, no fetch), unit-tested in tests/t1612-dev-board-view.test.js.
+// jira"; 30 Oct 2026: "can we simplify the dev board, it's too complex to understand right now", "no pending list?"):
+// the ONE place that turns task-database rows (GET /development/board, parsed from docs/BOARD.md, which scripts/tasks.py
+// generates) into what the owner reads: one summary sentence and four sections (needs you, being built now, still to
+// do, finished this week). Pure functions (no DOM, no fetch), unit-tested in tests/t1612-dev-board-view.test.js.
 // Display only: it never changes a ticket; the task database stays the one source (no second goal store: the goal and
 // area are derived from the ticket's own words by the rules below, first match wins).
 // T-1625: ages come from the day the task database recorded for the ticket's stage (row.dates: created, started,
@@ -12,10 +12,27 @@ import {plainText} from './plain-words.js';
 
 /** Tunable numbers of the view in one place (the UI tests read behaviour, not these values). */
 export const VIEW = Object.freeze({
-  recentDays: 7,           // "What changed for you": live-checked within this many days
+  recentDays: 7,           // "Finished this week": live-checked within this many days
   stuckDays: Object.freeze({idea: 21, building: 3, built: 5}),   // older than this in a stage = stuck
-  preview: 5,              // items shown per group before "Show n more"
+  preview: 5,              // items shown before "Show all" (Being built now)
+  needsYou: 8,             // Needs you: shown before "Show all"
+  todo: 10,                // Still to do: shown before "Show all"
+  finished: 10,            // Finished this week: shown before "Show all"
 });
+
+/** The priority a title starts with ("P2 · ..."), as a plain word; the title is shown without it. */
+export const PRIORITY_WORDS = Object.freeze({P0: 'urgent', P1: 'high', P2: 'normal', P3: 'low'});
+export const NO_PRIORITY = 'no priority';
+/** The plain priority word of a title: urgent / high / normal / low, or "no priority". */
+export const priorityWord = title => PRIORITY_WORDS[priorityOf(title)] || NO_PRIORITY;
+const PRIORITY_RX = /^\s*(?:\*\*)?\s*(P[0-3])\b\s*[·:\-–—]?\s*/i;
+const CODE_PREFIX_RX = /^\s*(?:owner|user)\s+(?:decision|action|call)\b\s*(?:\([^)]*\))?\s*[-:–—]?\s*/i;
+export function priorityOf(title) {
+  const m = PRIORITY_RX.exec(String(title || ''));
+  return m ? m[1].toUpperCase() : null;
+}
+/** The title without its priority prefix and "OWNER DECISION -" style code. */
+export const stripPrefixes = title => String(title || '').replace(PRIORITY_RX, '').replace(CODE_PREFIX_RX, '');
 
 /** The flow, left to right. Board states (development_workspace.task_state) map onto four plain stages. */
 export const STAGES = Object.freeze([
@@ -36,7 +53,7 @@ export const AREAS = Object.freeze([
   ['Options', /\boptions?\b|\binsight\b|\bstrikes?\b|\bexpiry|banknifty|\boi\b|f&o|\bfno\b/i],
   ['Desk', /\bdesk\b|\bideas?\b|approv|\balerts?\b|\bsignals?\b|orchestrator|case card|approaching/i],
   ['Data', /market[- ]data|\bkite\b|\bquotes?\b|\bfeed\b|\bnews\b|\bdata(base)?s?\b|sqlite|\bcache|redis|\btokens?\b|\bticks?\b/i],
-  ['System', /deploy|docker|gate|smoke|ai|ollama|services?|server|backup|wsl|tests?|release|machine/i],
+  ['System', /bdeploy|docker|bgateb|bsmoke|baib|ollama|bservices?b|bserverb|backup|bwslb|btests?b|release|machine/i],
   ['System', /./],
 ]);
 
@@ -105,7 +122,7 @@ const SHA_RX = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/g;
 /** A ticket's words as the owner reads them: no ticket codes, commit ids or code names; who/when prefix dropped. */
 export function plainTitle(title) {
   const raw = String(title || '');
-  let s = raw.replace(/\*\*/g, '');
+  let s = stripPrefixes(raw.replace(/\*\*/g, ''));
   const before = s;
   s = s.replace(/^(?:owner|user)(?:,)?\s+\d{1,2}\s+[a-z]{3,9}(?:\s+20\d\d)?(?:\s+~?[\d:]+(?:\s*(?:ist|am|pm))?)?\s*(?:night|evening|morning)?\s*[:,-]\s*/i, '');
   const prefixed = s !== before;
@@ -173,6 +190,7 @@ export function viewRow(row, now) {
   const stageLabel = (STAGES.find(s => s.id === stage) || {}).label;
   const limit = stage ? VIEW.stuckDays[stage] : undefined;
   return {
+    priority: priorityOf(row.title), priorityWord: priorityWord(row.title),
     id: row.id, raw: row, stage, state: row.state, owner: row.owner || 'Unassigned',
     title: plainTitle(row.title), status: plainTitle(row.reported_status || ''),
     area: areaOf(row), goal: goalOf(row), day, days, age: ageText(days, dateSource === 'ticket text'),
@@ -188,17 +206,23 @@ export function viewRow(row, now) {
 const byAgeDesc = (a, b) => (b.days ?? -1) - (a.days ?? -1);
 const byNewest = (a, b) => (a.days ?? 1e9) - (b.days ?? 1e9);
 const stuckFirst = (a, b) => Number(b.stuck) - Number(a.stuck) || byAgeDesc(a, b);
+const PRIORITY_RANK = {P0: 0, P1: 1, P2: 2, P3: 3};
+const priorityRank = row => PRIORITY_RANK[row.priority] ?? 4;
+/** Priority first (P0 first, none last), then blocked or stuck, then the oldest. */
+export const byPriority = (a, b) => priorityRank(a) - priorityRank(b) || stuckFirst(a, b);
 
-/** Items grouped by a key in a fixed order; empty groups dropped. */
-function groupBy(items, key, order) {
-  const groups = order.map(name => ({name, items: items.filter(item => item[key] === name)}));
-  return groups.filter(g => g.items.length);
+/** Items grouped by a key, groups in the order their first item appears; empty groups dropped. */
+export function groupBy(items, key) {
+  const groups = new Map();
+  for (const item of items) { if (!groups.has(item[key])) groups.set(item[key], []); groups.get(item[key]).push(item); }
+  return [...groups].map(([name, list]) => ({name, items: list}));
 }
-const AREA_ORDER = ['Desk', 'Charts', 'Options', 'Backtest', 'Trades', 'System', 'Data'];
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * The whole view of the board at `now` (epoch ms): the four "for you" panels, the flow and the goal groups.
- * `items` is GET /development/board items.
+ * The whole view of the board at `now` (epoch ms): the summary sentence and the four sections (needs you, being built
+ * now, still to do, finished this week). `items` is GET /development/board items.
  */
 export function boardView(items, now) {
   const rows = (items || []).map(row => viewRow(row, now));
@@ -206,39 +230,24 @@ export function boardView(items, now) {
   const decisions = rows.filter(r => r.raw.category === 'DECISION' && !/^(decided|superseded|dropped|done|withdrawn)\b/i.test(String(r.raw.reported_status || '').trim()));
 
   const waitingTasks = tasks.filter(r => r.stage !== 'live' && OPEN_STATES.has(r.state) && (ownerIsUser(r.raw) || waitsOnOwner(r.raw)));
+  const waitingIds = new Set(waitingTasks.map(r => r.id));
   const waiting = [...decisions, ...waitingTasks].map(r => ({...r,
-    title: capital(plainTitle(String(r.raw.title || '').replace(/^\s*decide\s*:\s*/i, ''))),
-    kind: r.raw.category === 'DECISION' || /^\s*decide\b|\bdecid|\bowner call\b|\bapprov/i.test(`${r.raw.title} ${r.raw.reported_status}`) ? 'Decision'
-      : /\b(verify|check|look|test|try)\b/i.test(r.raw.title || '') ? 'Check' : 'Action',
+    title: capital(plainTitle(stripPrefixes(r.raw.title).replace(/^\s*decide\s*:\s*/i, ''))),
     recommendation: recommendation(r.raw),
-  })).sort((a, b) => Number(b.kind === 'Decision') - Number(a.kind === 'Decision') || byAgeDesc(a, b));
+  })).sort(byPriority);
 
-  const changed = tasks.filter(r => r.stage === 'live' && r.days !== null && r.days <= VIEW.recentDays).sort(byNewest);
-  const release = tasks.filter(r => r.stage === 'built').sort((a, b) => Number(a.live) - Number(b.live) || byAgeDesc(a, b));
-  const building = tasks.filter(r => r.stage === 'building').sort(stuckFirst);
+  const building = tasks.filter(r => r.state === 'IN PROGRESS' && !waitingIds.has(r.id)).sort(byPriority);
+  const todo = tasks.filter(r => (r.state === 'TODO' || r.state === 'BLOCKED') && !waitingIds.has(r.id)).sort(byPriority);
+  const waitingCheck = tasks.filter(r => r.stage === 'built').length;
+  const finished = tasks.filter(r => r.stage === 'live' && r.days !== null && r.days <= VIEW.recentDays).sort(byNewest);
 
-  const flow = STAGES.map(stage => {
-    const inStage = tasks.filter(r => r.stage === stage.id);
-    const dated = inStage.filter(r => r.days !== null).sort(byAgeDesc);
-    return {...stage, count: inStage.length, stuck: inStage.filter(r => r.stuck).length,
-      oldest: dated[0] ? dated[0].days : null, oldestTitle: dated[0] ? dated[0].title : '',
-      stuckAfter: VIEW.stuckDays[stage.id] ?? null};
-  });
+  const summary = [
+    plural(waiting.length, 'needs you', 'need you'),
+    `${building.length} being built`,
+    `${todo.length} still to do`,
+    `${waitingCheck} waiting for a live check`,
+    `${finished.length} finished this week`,
+  ].join(' · ');
 
-  const goals = GOALS.map(([name, about]) => {
-    const all = tasks.filter(r => r.goal === name);
-    const open = all.filter(r => r.stage !== 'live').sort(stuckFirst);
-    return {name, about, total: all.length, open, stuck: open.filter(r => r.stuck).length,
-      counts: Object.fromEntries(STAGES.map(s => [s.id, all.filter(r => r.stage === s.id).length])),
-      recent: all.filter(r => r.stage === 'live' && r.days !== null && r.days <= VIEW.recentDays).length};
-  }).filter(g => g.total).sort((a, b) => b.stuck - a.stuck || b.open.length - a.open.length);
-
-  return {
-    rows, tasks, flow, goals, waiting,
-    changed: groupBy(changed, 'area', AREA_ORDER),
-    changedCount: changed.length,
-    release: groupBy(release, 'area', AREA_ORDER),
-    releaseCount: release.length, releaseLive: release.filter(r => r.live).length,
-    building,
-  };
+  return {rows, tasks, waiting, building, todo, finished, waitingCheck, summary};
 }

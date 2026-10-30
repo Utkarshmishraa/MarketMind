@@ -2,14 +2,13 @@ import {test, expect, type Page} from './support/test';
 import {internalTokens} from '../../lib/ui-core/plain-words.js';
 
 // T-1612 (owner 24 Oct 2026: "see if you can redesign the dev board to make it more meaningful than to just look like
-// jira"): the Development page leads with what the work means for the owner. Behaviour on a SIMULATED board with a fixed
-// clock (24 Oct 2026 12:00 IST): waiting on you (with the lead's recommendation), what changed for you by area, the next
-// release, what is being built (stuck first), the flow Idea -> Building -> Built -> Live-checked with counts and ages,
-// tickets by goal, the full searchable list, the Architecture view with its slot, one-click ticket links, plain words,
-// no sideways scroll at the phone and the laptop sizes.
+// jira"; simplified 30 Oct: "it's too complex to understand right now"): the Development page leads with one summary
+// sentence and four sections. Behaviour on a SIMULATED board with a fixed clock (24 Oct 2026 12:00 IST): needs you (with
+// the lead's recommendation), being built now, still to do (by priority), finished this week by area, the full
+// searchable list, the Architecture view, one-click ticket links, plain words, no sideways scroll at the phone and the
+// laptop sizes.
 // T-1625: ages use the status dates the task database recorded (`dates` on each item); the ticket text is only the
-// fallback when a date is unknown, and an undated ticket says "date unknown". Fails on the old page (a Jira-style column per status: none of
-// these panels, views or flow exist there).
+// fallback when a date is unknown, and an undated ticket says "date unknown".
 const NOW = new Date('2026-10-24T12:00:00+05:30');
 const t = (id: string, state: string, title: string, extra: Record<string, unknown> = {}) => ({id, state, title, category: 'TASK', owner: 'Claude',
   reviewer: 'Codex', priority: 'P1', section: 'SIMULATED board', reported_status: state, scope: '', ...extra});
@@ -37,44 +36,35 @@ async function open(page: Page, path = '/development', board: object = BOARD) {
   return page.locator('main[data-development-board]');
 }
 
-test('T-1612 first view: waiting on you, what changed, next release and being built, above the flow', async ({page}) => {
+test('T-1612 first view: the summary sentence, then needs you, being built now, still to do and finished this week', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   const root = await open(page);
   await expect(root.getByRole('tab', {name: /For you/})).toHaveAttribute('aria-selected', 'true');
+  await expect(root.getByTestId('dev-summary')).toContainText('2 need you · 2 being built · 1 still to do · 2 waiting for a live check · 2 finished this week');
 
-  const waiting = root.locator('[data-panel="waiting"]');
-  await expect(waiting.getByRole('heading', {name: 'Waiting on you'})).toBeVisible();
-  // decisions first, oldest first; the lead's recommendation is under each; "Decide:" and ticket codes are not shown
+  const waiting = root.locator('[data-panel="needs-you"]');
+  await expect(waiting.getByRole('heading', {name: 'Needs you'})).toBeVisible();
   await expect(waiting.locator('[data-ticket]')).toHaveCount(2);
-  await expect(waiting.locator('[data-ticket]').first()).toHaveAttribute('data-ticket', 'D-90');
-  await expect(waiting.locator('[data-ticket="D-90"]')).toContainText('Recommended: Renew now');
+  await expect(waiting.locator('[data-ticket="D-90"]')).toContainText('Renew now');
   await expect(waiting.locator('[data-ticket="T-9009"]')).toContainText('Raise the paper-cost spread to the measured value');
-  await expect(waiting.locator('[data-ticket="T-9009"]')).toContainText('Recommended: Raise it, the paper ledger looks too good');
+  await expect(waiting.locator('[data-ticket="T-9009"]')).toContainText('Raise it, the paper ledger looks too good');
   await expect(waiting.locator('[data-ticket="T-9009"]')).not.toContainText('Decide:');
 
-  // what changed for you: only this week's live checks, grouped by area (the 2 Oct one is not "changed for you")
-  const changed = root.locator('[data-panel="changed"]');
-  await expect(changed.locator('[data-group]')).toHaveCount(2);
-  await expect(changed.locator('[data-group="Desk"]')).toContainText('Desk cards stopped shuffling on every quote');
-  await expect(changed.locator('[data-group="Charts"]')).toContainText('Chart candles load from the cache');
-  await expect(changed).not.toContainText('Old option strike fix');
-
-  const release = root.locator('[data-panel="release"]');
-  await expect(release).toContainText('1 of them say they are already deployed');
-  await expect(release.locator('[data-ticket]')).toHaveCount(2);
-
-  // being built: the stuck one (no progress noted for 9 days) first, said in words
   const building = root.locator('[data-panel="building"] [data-ticket]');
   await expect(building).toHaveCount(2);
   await expect(building.first()).toHaveAttribute('data-ticket', 'T-9006');
-  await expect(building.first().locator('[data-stuck-tag]')).toHaveText('Stuck');
   await expect(building.first()).toContainText('9 days');
   await expect(building.first().locator('[data-date-source="recorded"]')).toHaveAttribute('title', 'Building since 15 Oct');
 
-  // the flow with counts and the oldest age per stage
-  const flow = root.getByTestId('dev-flow');
-  await expect(flow.locator('li')).toHaveText([/Idea\s*2/, /Building\s*2[\s\S]*1 stuck/, /Built\s*2/, /Live-checked\s*3/]);
-  await expect(flow.locator('[data-stage="live"]')).toContainText('oldest 22 days');
+  await expect(root.locator('[data-panel="todo"] [data-ticket]')).toHaveCount(1);
+  await expect(root.locator('[data-panel="todo"]')).toContainText('Delete the duplicate news copies');
+
+  // finished this week: only this week's live checks, grouped by area (the 2 Oct one is not shown)
+  const finished = root.locator('[data-panel="finished"]');
+  await expect(finished.locator('[data-group]')).toHaveCount(2);
+  await expect(finished.locator('[data-group="Desk"]')).toContainText('Desk cards stopped shuffling on every quote');
+  await expect(finished.locator('[data-group="Charts"]')).toContainText('Chart candles load from the cache');
+  await expect(finished).not.toContainText('Old option strike fix');
 
   // plain words everywhere on the view; ticket ids only as small links
   expect(internalTokens(await root.innerText())).toEqual([]);
@@ -85,7 +75,7 @@ test('T-1612 first view: waiting on you, what changed, next release and being bu
 test('T-1612 one click opens a ticket, and a ticket link reopens it', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   const root = await open(page);
-  await root.locator('[data-panel="waiting"]').getByRole('button', {name: /Raise the paper-cost spread/}).click();
+  await root.locator('[data-panel="needs-you"]').getByRole('button', {name: /Raise the paper-cost spread/}).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText(/raise the paper-cost spread to the measured value/i);
   await expect(dialog).toContainText('ticket T-9009');
@@ -97,14 +87,12 @@ test('T-1612 one click opens a ticket, and a ticket link reopens it', async ({pa
   await expect(page.getByRole('dialog')).toContainText('Renew Kite Connect');
 });
 
-test('T-1612 a flow stage opens the full list on that stage; the list is searchable', async ({page}) => {
+test('T-1612 the All tickets list is searchable', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   const root = await open(page);
-  await root.getByTestId('dev-flow').locator('[data-stage="building"] button').click();
+  await root.getByRole('tab', {name: 'All tickets'}).click();
   const list = root.getByTestId('dev-list');
   await expect(root.getByRole('tab', {name: 'All tickets'})).toHaveAttribute('aria-selected', 'true');
-  await expect(list.locator('[data-ticket]')).toHaveCount(2);
-  await list.getByLabel('Stage').selectOption('All');
   await expect(list.locator('[data-ticket]')).toHaveCount(9);
   await list.getByLabel('Search tasks').fill('journal');
   await expect(list.locator('[data-ticket]')).toHaveCount(1);
@@ -113,17 +101,6 @@ test('T-1612 a flow stage opens the full list on that stage; the list is searcha
   await expect(list.locator('[data-ticket="T-9008"]')).toContainText('Delete the duplicate news copies');
   // T-1625: a ticket with no recorded date and none in its text says so in words
   await expect(list.locator('[data-ticket="T-9008"]')).toContainText('date unknown');
-});
-
-test('T-1612 by goal: tickets grouped by what they are for, stuck goals first', async ({page}) => {
-  await page.setViewportSize({width: 1366, height: 768});
-  const root = await open(page);
-  await root.getByRole('tab', {name: 'By goal'}).click();
-  const goals = root.getByTestId('dev-goals').locator('[data-goal]');
-  await expect(goals.first()).toHaveAttribute('data-goal', 'Approvable alerts');
-  await expect(goals.first()).toContainText('1 stuck');
-  await expect(root.locator('[data-goal="Clean-up"]')).toContainText('Delete the duplicate news copies');
-  await expect(root.locator('[data-goal="Faster pages"]')).toContainText('Options strike list opens faster');
 });
 
 test('T-1612 Architecture view: target diagrams, then the five current drawings and the plain-words parts list', async ({page}) => {
@@ -158,7 +135,7 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]] as const) {
     await page.setViewportSize({width, height});
     const many = [...ITEMS, ...Array.from({length: 30}, (_, i) => t(`T-95${String(i).padStart(2, '0')}`, 'IN PROGRESS', `Desk work item ${i + 1}`, {reported_status: 'IN PROGRESS 24 Oct'}))];
     const root = await open(page, '/development', {...BOARD, items: many});
-    await expect(root.locator('[data-panel="building"]')).toContainText('Show 27 more');
+    await expect(root.locator('[data-panel="building"]')).toContainText('Show all 32');
     const m = await page.evaluate(() => {
       const panels = [...document.querySelectorAll('[data-panel]')] as HTMLElement[];
       return {docW: document.documentElement.scrollWidth, docH: document.documentElement.scrollHeight,
@@ -171,10 +148,10 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]] as const) {
     // the tabs ~31 px on load: CLS 0.51 at 390x844, T-452). The full line stays readable on the phone as a tooltip.
     const head = await root.locator('header').first().evaluate(header => {
       const top = (el: Element | null) => el ? Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2) : null;
-      const meta = [...header.querySelectorAll('span')].find(s => /stuck/.test(s.textContent || '') && s.getBoundingClientRect().width > 0) || null;
+      const meta = [...header.querySelectorAll('span')].find(s => /need you/.test(s.textContent || '') && s.getBoundingClientRect().width > 0) || null;
       return {meta: top(meta), about: top(header.querySelector('summary')), refresh: top(header.querySelector('button')), text: meta?.textContent || ''};
     });
-    expect(head.text, 'the header line says what waits on you').toMatch(/2 waiting[\s\S]*1 stuck/);
+    expect(head.text, 'the header line says what needs you').toMatch(/2 need you · 32 being built/);
     expect(Math.abs((head.about ?? 0) - (head.meta ?? 999)), 'About sits on the header line').toBeLessThanOrEqual(4);
     expect(Math.abs((head.refresh ?? 0) - (head.meta ?? 999)), 'Refresh sits on the header line').toBeLessThanOrEqual(4);
   });

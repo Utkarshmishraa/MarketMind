@@ -71,35 +71,25 @@ describe('the board view', () => {
   ];
   const view = boardView(items, NOW);
 
-  it('waiting on you: open owner tickets, open decisions and "owner decides" items, decisions first, with recommendations', () => {
-    expect(view.waiting.map(r => r.id)).toEqual(['D-01', 'T-18', 'T-17']);
-    expect(view.waiting[0].recommendation).toBe('Renew now');
-    expect(view.waiting.find(r => r.id === 'T-17')).toMatchObject({kind: 'Decision', title: 'Raise the paper-cost spread', recommendation: 'Raise it to the measured value'});
+  it('needs you: open owner tickets, open decisions and "owner decides" items, with the lead\'s recommendation', () => {
+    expect(view.waiting.map(r => r.id).sort()).toEqual(['D-01', 'T-17', 'T-18']);
+    expect(view.waiting.find(r => r.id === 'D-01').recommendation).toBe('Renew now');
+    expect(view.waiting.find(r => r.id === 'T-17')).toMatchObject({title: 'Raise the paper-cost spread', recommendation: 'Raise it to the measured value'});
   });
-  it('what changed: only recent live-checks, grouped by area', () => {
-    expect(view.changedCount).toBe(1);
-    expect(view.changed).toEqual([{name: 'Desk', items: [expect.objectContaining({id: 'T-10'})]}]);
+  it('finished this week: only recent live-checks, newest first', () => {
+    expect(view.finished.map(r => r.id)).toEqual(['T-10']);
   });
-  it('next release: built items by area, the deployed ones flagged', () => {
-    expect(view.releaseCount).toBe(3);
-    expect(view.releaseLive).toBe(1);
-    expect(view.rows.find(r => r.id === 'T-13').live).toBe(true);
-    expect(view.rows.find(r => r.id === 'T-12').live).toBe(false);
-  });
-  it('being built: blocked and stuck first', () => {
-    expect(view.building.map(r => r.id)).toEqual(['T-14', 'T-16', 'T-15']);
+  it('being built now: IN PROGRESS only (blocked work is still to do), stuck first', () => {
+    expect(view.building.map(r => r.id)).toEqual(['T-14', 'T-15']);
     expect(view.building[0]).toMatchObject({stuck: true, days: 9});
-    expect(view.building[1]).toMatchObject({stuck: true, blocked: true});
-    expect(view.building[2].stuck).toBe(false);
+    expect(view.todo.map(r => r.id)).toEqual(['T-16']);
   });
-  it('flow: four stages with counts, oldest age and stuck counts; rules and decisions are not in the flow', () => {
-    expect(view.flow.map(s => [s.id, s.count, s.stuck])).toEqual([['idea', 1, 0], ['building', 3, 2], ['built', 3, 0], ['live', 2, 0]]);
-    expect(view.flow.find(s => s.id === 'live').oldest).toBe(22);
+  it('the summary sentence counts each section and the work waiting for a live check', () => {
+    expect(view.waitingCheck).toBe(3);
+    expect(view.summary).toBe('3 need you · 2 being built · 1 still to do · 3 waiting for a live check · 1 finished this week');
+  });
+  it('rules and decisions are not tasks', () => {
     expect(view.tasks.some(r => r.id === 'R-1' || r.id === 'D-01')).toBe(false);
-  });
-  it('goals: every task in one goal, stuck goals first', () => {
-    expect(view.goals.reduce((n, g) => n + g.total, 0)).toBe(view.tasks.length);
-    expect(view.goals[0].stuck).toBeGreaterThan(0);
   });
   it('every shown title reads in plain words', () => {
     for (const r of view.rows) expect(internalTokens(r.title)).toEqual([]);
@@ -108,7 +98,7 @@ describe('the board view', () => {
 });
 
 // T-1625: the task database records the day each ticket changed status (row.dates from GET /development/board); the
-// view ages, "stuck", "what changed" and the flow use it, and fall back to the ticket text only when it is unknown.
+// view ages, "stuck" and "finished this week" use it, and fall back to the ticket text only when it is unknown.
 describe('recorded status dates (T-1625)', () => {
   it('a recorded day wins over the dates in the ticket text', () => {
     const r = viewRow(row('T-20', 'IN PROGRESS', 'Desk work', {reported_status: 'IN PROGRESS; note 24 Oct', dates: {created: '2026-10-10', started: '2026-10-15'}}), NOW);
@@ -128,13 +118,12 @@ describe('recorded status dates (T-1625)', () => {
     const none = viewRow(row('T-25', 'IN PROGRESS', 'x'), NOW);
     expect(none).toMatchObject({dateSource: null, days: null, age: 'date unknown', dateNote: 'Date unknown', stuck: false});
   });
-  it('what changed for you counts the recorded live-check day, not a date the text mentions', () => {
+  it('finished this week counts the recorded live-check day, not a date the text mentions', () => {
     const view = boardView([
       row('T-30', 'DONE', 'Old fix noted again', {reported_status: 'DONE; verified 23 Oct', dates: {done: '2026-10-02'}}),
       row('T-31', 'DONE', 'Desk cards fixed', {reported_status: 'DONE; verified 2 Oct', dates: {done: '2026-10-22'}}),
       row('T-32', 'DONE', 'Chart fix', {reported_status: 'DONE; verified 23 Oct'}),     // unknown: text fallback
     ], NOW);
-    expect(view.changed.flatMap(g => g.items.map(r => r.id)).sort()).toEqual(['T-31', 'T-32']);
-    expect(view.flow.find(s => s.id === 'live').oldest).toBe(22);
+    expect(view.finished.map(r => r.id).sort()).toEqual(['T-31', 'T-32']);
   });
 });
