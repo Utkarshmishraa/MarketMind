@@ -480,31 +480,29 @@ class MarketContext:
             if self._login.waiting():   # Kite logged out: no market-data read until its Retry-After has passed
                 return {"symbol": symbol, "available": False, "reason": "KITE_SESSION_EXPIRED"}
             refused: list = []
+            # T-1955 (live 26-30 Oct: market-data /api/oi/analytics p95 1.2-3.8 s): the analytics, the chain, the
+            # confluence and the whole index list were four concurrent reads, each serving the symbol's chain again.
+            # market-data's option-context answers all of it from one served chain in one request.
             async with self._client(wait) as client:
-                analytics, chain, indices, conf = await asyncio.gather(
-                    self._get(client, f"{base}/api/oi/analytics/{symbol}", expired, wait, refused),
-                    self._get(client, f"{base}/api/market/option-chain/{symbol}", expired, wait, refused),
-                    self._get(client, f"{base}/api/market/indices", expired, wait),
-                    self._get(client, f"{base}/api/confluence/{symbol}?range=2", expired, wait, refused))
+                context = await self._get(client, f"{base}/api/market/option-context/{symbol}", expired, wait, refused)
             for detail in refused:   # while the served list is unknown: a refusal is remembered for the IST day
                 chain_symbols.note_answer(symbol, base, 400, detail)
             if expired:
                 self._login.note(expired[0])
-            elif any(isinstance(block, dict) for block in (analytics, chain, indices, conf)):
+            elif isinstance(context, dict):
                 self._login.clear()
+            block = lambda name: context.get(name) if isinstance(context, dict) else None   # noqa: E731
+            analytics, chain, row, conf = block("analytics"), block("chain"), block("index"), block("confluence")
             if not isinstance(analytics, dict) or not _real(analytics.get("spot_price")):
                 if not expired and not chain_symbols.may_ask(symbol, base, self._client):   # refused just now (400)
                     return not_served(symbol)
                 reason = ("KITE_SESSION_EXPIRED" if expired else
-                          "INSIGHT_UNREACHABLE" if analytics is None and chain is None and indices is None else "NO_OPTION_DATA")
+                          "INSIGHT_UNREACHABLE" if context is None and not refused else "NO_OPTION_DATA")
                 return {"symbol": symbol, "available": False, "reason": reason}
             engine_wait = float(self.cfg["engine_timeout_seconds"])
             async with self._client(engine_wait) as client:
                 ind = await self._get(client, f"{engine}/indicators/{symbol}", None, engine_wait)
             value = (((ind or {}).get("tf") or {}).get(tf) or {}).get("atr14") if isinstance(ind, dict) else None
-            row = None
-            if isinstance(indices, dict):
-                row = next((r for r in indices.get("indices", []) if isinstance(r, dict) and r.get("symbol") == symbol), None)
             return build_context(symbol, analytics, chain, row, conf, value, self.cfg)
         except Exception:   # noqa: BLE001
             return {"symbol": symbol, "available": False, "reason": "INSIGHT_UNREACHABLE"}

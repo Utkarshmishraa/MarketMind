@@ -137,8 +137,66 @@ def test_off_market_a_failed_refresh_serves_the_last_good_answer_labelled(tmp_pa
             good = (await _reads(client, 1))[0]
             monkeypatch.setattr(sg, "compute", broken)
             _Clock.at = NOW + timedelta(days=1)                      # the date turns: the version changes
+            await _reads(client, 1)                                  # served at once; the refresh runs (T-2409)
+            await asyncio.gather(app.state.atm_board._task, return_exceptions=True)
             return good, (await _reads(client, 1))[0]
     good, later = asyncio.run(run())
     assert good["served"] == "computed" and good["source"] == "KITE_CLOSED"
     assert later["served"] == "previous" and later["as_of"] == NOW.isoformat()
     assert later["refresh_error"].startswith("RuntimeError") and later["data"] == good["data"]
+
+
+def _closed_app(tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "market_session", lambda now=None: {"is_market_open": False})
+    _fixed(api, monkeypatch)
+    _fixed(atm_api, monkeypatch)
+    _Clock.at = NOW
+    gate = threading.Event()
+    gate.set()
+    real_compute = sg.compute
+
+    def compute(*a, **k):
+        gate.wait(5)
+        return real_compute(*a, **k)
+    monkeypatch.setattr(sg, "compute", compute)
+    app = FastAPI()
+    api.install(app, FakeData(), build_store(tmp_path, 150))
+    return app, gate
+
+
+def test_t2409_off_market_a_changed_version_is_answered_at_once_while_one_refresh_runs(tmp_path, monkeypatch):
+    """Live 30 Oct (atm-signals 1.4-2.4 s): off-market every read after the version changed (the date turning, a
+    snapshot pruned or restored, the close) waited for all four index models. Old code: these reads wait for the slow
+    computation (wait_for times out). Now: the held answer at once, labelled previous / refreshing / as_of."""
+    app, gate = _closed_app(tmp_path, monkeypatch)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
+            first = (await _reads(client, 1))[0]
+            gate.clear()                                             # the next computation is slow
+            _Clock.at = NOW + timedelta(days=1)                      # the version changes
+            during = await asyncio.wait_for(_reads(client, 4), 2)
+            board = app.state.atm_board
+            assert board._task is not None and not board._task.done() and board.counters["refreshes"] == 2
+            gate.set()
+            await board._task
+            return first, during, (await _reads(client, 1))[0]
+    first, during, after = asyncio.run(run())
+    assert {b["served"] for b in during} == {"previous"} and all(b["refreshing"] for b in during)
+    assert {b["as_of"] for b in during} == {NOW.isoformat()} and [b["data"] for b in during] == [first["data"]] * 4
+    assert after["served"] == "cached" and after["as_of"] == (NOW + timedelta(days=1)).isoformat()
+
+
+def test_t2409_a_held_live_answer_is_not_shown_once_the_market_has_closed(tmp_path, monkeypatch):
+    """Honest labels: an answer computed in session that says KITE_LIVE is never served as 'previous' off-market."""
+    app, _ = _closed_app(tmp_path, monkeypatch)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
+            await _reads(client, 1)
+            board = app.state.atm_board
+            versions, body, as_of = board._held
+            board._held = (("stale",), {**body, "source": "KITE_LIVE"}, as_of)   # as if computed before the close
+            return (await _reads(client, 1))[0]
+    after = asyncio.run(run())
+    assert after["served"] == "computed" and after["source"] == "KITE_CLOSED"
