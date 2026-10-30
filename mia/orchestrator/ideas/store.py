@@ -287,6 +287,19 @@ def _with_events(idea: Idea, new_id: str, events: list[IdeaEvent]) -> Idea:
     return fresh_idea
 
 
+def card_levels(price, stop, targets) -> tuple:
+    """T-2399: the levels an entry card states (entry price, stop, targets), in one comparable form (4 decimals)."""
+    def num(value):
+        return None if value is None else round(float(value), 4)
+    return num(price), num(stop), tuple(num(t) for t in targets) if isinstance(targets, (list, tuple)) else None
+
+
+def pass_levels(idea: Idea) -> dict[str, tuple]:
+    """T-2399: {event_id: card_levels} of a derivation's entry events (IDEA / ACTIVATED / NEW_IDEA)."""
+    return {e.event_id: card_levels(e.price, (e.detail or {}).get("stop"), (e.detail or {}).get("targets"))
+            for e in idea.events if e.type in ENTRY_TYPES}
+
+
 def _json(value) -> str:
     return json.dumps(value, separators=(",", ":"), sort_keys=True, allow_nan=False, default=str)
 
@@ -637,9 +650,14 @@ class IdeaStore:
             for row in conn.execute(f"SELECT idea_id, status, payload_json FROM ideas WHERE idea_id IN ({marks})",
                                     chunk):
                 state[row["idea_id"]] = {"status": row["status"], "payload_json": row["payload_json"],
-                                         "event_ids": [], "events": [], "notice_ids": set(), "versions": set()}
-            for row in conn.execute("SELECT idea_id, event_id, type, at, rule_version, code_commit FROM idea_events"
-                                    f" WHERE idea_id IN ({marks}) ORDER BY rowid", chunk):
+                                         "event_ids": [], "events": [], "notice_ids": set(), "versions": set(),
+                                         "levels": {}}
+            entry = ",".join("?" * len(ENTRY_TYPES))
+            for row in conn.execute(
+                    "SELECT idea_id, event_id, type, at, rule_version, code_commit, price,"
+                    f" CASE WHEN type IN ({entry}) THEN json_extract(detail_json, '$.stop') END AS stop,"
+                    f" CASE WHEN type IN ({entry}) THEN json_extract(detail_json, '$.targets') END AS targets"
+                    f" FROM idea_events WHERE idea_id IN ({marks}) ORDER BY rowid", (*ENTRY_TYPES, *ENTRY_TYPES, *chunk)):
                 if row["idea_id"] in state:
                     held = state[row["idea_id"]]
                     held["event_ids"].append(row["event_id"])
@@ -647,6 +665,9 @@ class IdeaStore:
                     held["versions"].add((row["rule_version"] or rule_version.LEGACY, row["code_commit"] or "unknown"))
                     if row["type"] in NOTICE_STAGES:
                         held["notice_ids"].add(row["event_id"])
+                    if row["type"] in ENTRY_TYPES:   # T-2399: the levels each entry card was sent with
+                        targets = json.loads(row["targets"]) if row["targets"] else None
+                        held["levels"][row["event_id"]] = card_levels(row["price"], row["stop"], targets)
         return state
 
     @staticmethod
@@ -665,14 +686,20 @@ class IdeaStore:
         return [adopt_stored_ids(i, stored[i.idea_id]["events"]) if i.idea_id in stored else i for i in ideas]
 
     @staticmethod
-    def history_check(prior: dict, event_ids: list[str], notices=frozenset()) -> str:
+    def history_check(prior: dict, event_ids: list[str], notices=frozenset(), levels: dict | None = None) -> str:
         """One idea = one lifecycle (ADR-10 / FT-08). A stored idea only ever grows by appended events.
         TERMINAL: it already ended, so it is frozen. CONFLICT: the pass derived a different history (a re-simulation
         that disagrees with what was recorded); the record stays as recorded. BEHIND: the pass has seen fewer events
         than are stored (no new information). OK: the pass extends the stored history.
         T-1491: a notice stage (NOTICE_STAGES: ``notices`` = the pass's notice event ids, ``prior['notice_ids']`` the
         stored ones) is left out of the comparison: a re-derivation that drops or gains the APPROACHING notice of a
-        stored idea is the same lifecycle (the stored notice stays as recorded; a late one is never added)."""
+        stored idea is the same lifecycle (the stored notice stays as recorded; a late one is never added).
+        T-2399: ``levels`` = the pass's {event_id: card_levels} of its entry events. An entry event id names the stage
+        and its bar time but not its price, so a re-run over a revised premium bar derived the SAME id with other
+        levels and was accepted silently (live 30 Oct: ETERNAL 345 CE card buy above 14.75 stop 11.95 activated at
+        9.00). Levels are part of the identity: a stored entry event re-derived with other levels, or a new entry
+        event whose levels differ from the last entry card stored, is a CONFLICT - never an activation on levels the
+        trader was not shown."""
         if prior["status"] in IDEA_TERMINAL_STATUS:
             return "TERMINAL"
         stored = [e for e in prior["event_ids"] if e not in prior.get("notice_ids", ())]
@@ -680,6 +707,14 @@ class IdeaStore:
         common = min(len(stored), len(event_ids))
         if stored[:common] != event_ids[:common]:
             return "CONFLICT"
+        if levels:
+            sent = prior.get("levels") or {}
+            if any(sent.get(e) is not None and levels.get(e) is not None and sent[e] != levels[e]
+                   for e in event_ids[:common]):
+                return "CONFLICT"
+            card = next((sent[e] for e in reversed(stored) if e in sent), None)
+            if card is not None and any(levels.get(e) is not None and levels[e] != card for e in event_ids[common:]):
+                return "CONFLICT"
         return "BEHIND" if len(event_ids) < len(stored) else "OK"
 
     def _entry_stamp(self, idea: Idea, event, gate_config) -> dict:
@@ -814,7 +849,7 @@ class IdeaStore:
                     self.last_save["terminal"] += 1
                     continue
                 if prior is not None:
-                    outcome = self.history_check(prior, event_ids, self._notice_ids(idea))
+                    outcome = self.history_check(prior, event_ids, self._notice_ids(idea), pass_levels(idea))
                     if outcome == "TERMINAL":
                         self.last_save["terminal"] += 1
                         continue
@@ -847,8 +882,8 @@ class IdeaStore:
                         idea, prior, replaced = self._chain(conn, idea, back)
                         idea = adopt_stored_ids(idea, prior["events"]) if prior else idea
                         event_ids = [e.event_id for e in idea.events]
-                        if prior is not None and self.history_check(prior, event_ids,
-                                                                    self._notice_ids(idea)) != "OK":
+                        if prior is not None and self.history_check(prior, event_ids, self._notice_ids(idea),
+                                                                    pass_levels(idea)) != "OK":
                             continue
                     if outcome == "BEHIND":
                         self.last_save["behind"] += 1

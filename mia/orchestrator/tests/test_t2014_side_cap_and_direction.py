@@ -94,7 +94,7 @@ def test_side_cap_is_decided_again_on_a_later_entry_event(store, monkeypatch):
     _save(store, pes[0], when="10:20")
     fourth = pes[3]
     fourth.status = "ACTIVE"
-    fourth.emit("ACTIVATED", at("10:30"), 10.5, stop=8.0, targets=[11.0, 12.0, 13.0])
+    fourth.emit("ACTIVATED", at("10:30"), 10.0, stop=8.0, targets=[11.0, 12.0, 13.0])   # the IDEA card's levels
     _save(store, fourth, when="10:31")
     rows = {etype: status for etype, status, _, _ in _inbox(store, fourth.idea_id)}
     assert rows == {"IDEA": "PENDING_APPROVAL", "ACTIVATED": "PENDING_APPROVAL"}   # the freed slot re-decided it
