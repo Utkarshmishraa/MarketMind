@@ -12,7 +12,7 @@ from pathlib import Path
 
 import replay_lab.backtest.lookup as lookup
 from orchestrator.ideas import liquidity
-from orchestrator.ideas import router as ideas_router
+from orchestrator.ideas.router import card_annotation
 from orchestrator.tests.test_t566_inbox_diet import INBOX, backtest_block, client, seed  # noqa: F401 (fixture)
 
 # the history body's size per row (mia/config/ui/perf-budget.json, the inbox apiReads entry's maxBytesPerRow)
@@ -57,7 +57,7 @@ def test_history_view_never_fully_annotates_and_keeps_the_screen_fields(client, 
         assert pay["detail"]["stop"] == 8.0 and pay["detail"]["targets"] == [11.0, 12.0, 13.0]
         assert "approval" not in row and "backtest" not in row and "sizing" not in row
         if pay["event_type"] == "IDEA":   # the closed-trade review's rule limits
-            assert {ch["name"] for ch in row["risk_gate"]["checks"]} == set(ideas_router.LIGHT_RULE_CHECKS)
+            assert {ch["name"] for ch in row["risk_gate"]["checks"]} == set(card_annotation.LIGHT_RULE_CHECKS)
     for event_id in decided:
         assert rows[event_id]["decided_at"] and rows[event_id]["decision_note"]
     # the full card is unchanged where a screen reads it: the default list and the case file's detail read
