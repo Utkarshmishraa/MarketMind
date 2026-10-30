@@ -15,8 +15,8 @@ now ask here first (``may_ask``):
 * an unserved symbol already had no chain (a 400 yields no chain data), so skipping the request changes no result.
 
 T-1573: the list covers every market-data read built from a symbol's chain (``/api/oi/analytics/{symbol}``,
-``/api/confluence/{symbol}``: both 400 "Unknown symbol" for the same symbols), so ``market_context`` asks none of its
-per-symbol reads for an unserved symbol.
+``/api/confluence/{symbol}``, T-1955's ``/api/market/option-context/{symbol}``: all 400 "Unknown symbol" for the same
+symbols), so ``market_context`` asks nothing for an unserved symbol.
 
 Read-only market data over loopback; no Kite call and no order endpoint.
 """
