@@ -13,10 +13,21 @@ from datetime import datetime
 from fastapi import FastAPI
 
 from insight_data import signals as sg
+from market_contracts import indicators as MI
 from insight_data.signals_api import labels
 
 SYMBOLS = ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY")
 BADGE = {1: "badge-bull", -1: "badge-bear", 0: "badge-neutral"}
+
+
+def spot_adx(bars, period: int) -> float | None:
+    """The last spot bar's Wilder ADX (rows [t, high, low, close]), 2 decimals; None before bar 2n-1. T-2494 / T-2495:
+    the maths is the one shared module's (TA-Lib's first value at bar 2n-1); signals.adx_value, a copy that needed
+    2n+1 bars, is deleted."""
+    if not bars:
+        return None
+    last = MI.adx([b[1] for b in bars], [b[2] for b in bars], [b[3] for b in bars], period)[-1]
+    return None if last is None else round(last, 2)
 
 
 def _side(model, k, side, ott_cfg):
@@ -103,12 +114,12 @@ def symbol_entry(model: dict, cfg: dict) -> dict:
     ott_cfg, adx_cfg = cfg["ott"], cfg["adx"]
     last, step, atm, spot = model["_last"], model["step"], model["atm"], model["spot"]
     u = sg.ott_state([b[3] for b in model["_spot_bars"]], ott_cfg["period"], ott_cfg["percent"], ott_cfg["min_bars"])
-    adx = sg.adx_value(model["_spot_bars"], adx_cfg["period"])
+    adx = spot_adx(model["_spot_bars"], adx_cfg["period"])
     tech = {"ott_state": u["state"] or "INSUFFICIENT_DATA", "ott_value": None if u["state"] is None else round(u["ott"], 2),
             "adx": adx, "velocity": None if adx is None else "STRONG" if adx >= adx_cfg["strong_at"] else
             "MODERATE" if adx >= adx_cfg["moderate_at"] else "WEAK",
             "bars": len(model["_spot_bars"]), "adx_status": "OK" if adx is not None else
-            f"INSUFFICIENT_DATA: needs {2 * adx_cfg['period'] + 1} bars, have {len(model['_spot_bars'])}",
+            f"INSUFFICIENT_DATA: needs {2 * adx_cfg['period']} bars, have {len(model['_spot_bars'])}",
             "ott_status": "OK" if u["state"] else f"INSUFFICIENT_DATA: needs {u.get('needed')} bars, have {u['bars']}"}
     rows, excluded, ratio = [], [], cfg["atm_signals"]["writer_ratio"]
     n = int(cfg["atm_signals"]["steps"])
