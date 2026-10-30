@@ -41,7 +41,7 @@ export function DrawerBody({symbol, item, indexName, now, research, error}) {
       <p className={styles.from}>Research evidence is context; it does not approve a trade or validate a risk check.</p>
       <div className={styles.actions}>
         <a className={`${styles.btn} ${styles.primary}`} href={liveChartHref(symbol)}>Open in Live chart</a>
-        <a className={styles.btn} href="/news?tab=knowledge">More in News › Knowledge</a>
+        <a className={styles.btn} href="/system?tab=ai">AI library: System › AI</a>
       </div>
     </>
   );
