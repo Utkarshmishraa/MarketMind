@@ -127,9 +127,12 @@ notifications:
 # report: replay_lab/reports/staged_calibration.json). Small sample — a hypothesis, not a validated strategy.
 staged:
   watch_hold_minutes: 15        # close beyond previous-day high/low for this many minutes
-  earliest: "09:45"
-  latest_watch: "14:30"
-  idea_expiry: "15:00"          # untriggered "above" ideas expire here
+  # T-2500: session-relative (market_schedule anchors, resolved per session in its era; a special / short session moves
+  # them). Same clock times as the old literals on a normal day today: 09:45 / 14:30 / 15:00 (CM_CAS close 15:15 until
+  # 4 Dec 2026, NSE/CMTR/74466; 15:30 from 7 Dec, so these become 14:45 / 15:15 then). UNCALIBRATED offsets (hypothesis).
+  earliest: "CM_CAS.open+30m"   # = the opening range end (staged.OPENING_RANGE_MINUTES)
+  latest_watch: "CM_CAS.close-45m"
+  idea_expiry: "CM_CAS.close-15m"   # untriggered "above" ideas expire here
   require_vwap_side: true
   entry_rule: last_5m_high      # entry just above the last completed 5-minute premium high after a pullback
   pullback_pct: 6.0

@@ -626,9 +626,9 @@ settings:
     path: staged
   default:
     watch_hold_minutes: 15
-    earliest: 09:45
-    latest_watch: '14:30'
-    idea_expiry: '15:00'
+    earliest: CM_CAS.open+30m
+    latest_watch: CM_CAS.close-45m
+    idea_expiry: CM_CAS.close-15m
     require_vwap_side: true
     entry_rule: last_5m_high
     pullback_pct: 6.0

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import time
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -70,3 +71,20 @@ def plan_exit_spec(path: Path | None = None) -> str:
     (no code default: the plan exit has one owner)."""
     from config_cache import load_yaml
     return str((load_yaml(path or EARLY_EXIT_PATH) or {})["time_stop"]["last_exit_ist"])
+
+STAGED_TIME_KEYS = ("earliest", "latest_watch", "idea_expiry")
+
+
+def staged_time(staged: dict, key: str, day) -> time:
+    """T-2500: a staged option time (``earliest`` / ``latest_watch`` / ``idea_expiry``) for session ``day``. The value is
+    a market_schedule anchor (e.g. 'CM_CAS.open+30m', 'CM_CAS.close-15m') resolved in that day's era, so a special or
+    shortened session moves the window with it; a plain 'HH:MM' stays a labelled policy literal. No value or no
+    schedule row for the day raises ValueError (callers fail closed; no code default)."""
+    import market_schedule
+    value = (staged or {}).get(key)
+    if value is None:
+        raise ValueError(f"config/ideas.yaml staged.{key} is not set")
+    resolved = market_schedule.resolve_time(value, day)
+    if resolved is None:
+        raise ValueError(f"the session schedule has no time for staged.{key} {value!r} on {day}")
+    return resolved

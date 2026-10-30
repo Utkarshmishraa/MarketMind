@@ -97,7 +97,6 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "mia/config/batches.yaml": (4, "G8: batch slots, day / retry hold, ban-list slots, recorder window (audit G8 item 3)"),
     "mia/config/broker_rules.yaml": (6, "KEEP: Zerodha MIS square-off times (broker facts, cited in the file): 3 regular + 3 for the Muhurat 8 Nov 2026 row (T-1642, Zerodha bulletin 461711)"),
     "mia/config/family_basis.yaml": (1, "KEEP: basis text naming the 09:30 plan"),
-    "mia/config/ideas.yaml": (3, "KEEP: staged earliest / latest_watch / idea_expiry are policy literals calibrated on regular sessions; a special session does not run the lane (staged.special_session_skip)"),
     "mia/config/market_events.yaml": (2, "G8: ban-list evening cutoff 16:00 and decision time 10:00 (audit G8 item 7)"),
     "mia/config/picks.yaml": (6, "G6: picks rescore times (policy literals; audit G6 item 4 reschedules picks)"),
     "mia/config/research_strategies.yaml": (10, "G8: research strategy entry / exit windows (offline studies)"),
