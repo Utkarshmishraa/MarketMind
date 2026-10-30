@@ -11,8 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from orchestrator.api import create_app
-from orchestrator.contracts import DataStatus, Source
-from orchestrator.market_client import AUTH_FAILED, MarketClient, kite_reset_at, kite_token_state
+from orchestrator.market_client import MarketClient, kite_token_state
 from orchestrator.storage import Repository
 from orchestrator.tests.test_runtime import make_settings
 
@@ -20,41 +19,25 @@ IST = timezone(timedelta(hours=5, minutes=30))
 NOW = datetime(2026, 10, 5, 8, 30, tzinfo=IST)
 
 
-def _row(error: str | None, attempted: datetime, status: str = "DISCONNECTED") -> dict:
-    return {"source": "ZERODHA", "status": status, "last_error": error,
-            "last_attempt_at": attempted.astimezone(timezone.utc).isoformat()}
+# ── kite_token_state (T-2144: market-data judges the token; this service makes no Kite call of its own) ────────
+def test_market_data_valid_is_connected():
+    state = kite_token_state({"state": "VALID", "detail": "Kite token valid"}, has_credentials=True, now=NOW)
+    assert state["state"] == "connected" and "market-data" in state["detail"] and state["checked_at"]
 
 
-# ── kite_token_state ──────────────────────────────────────────────────────────
-def test_auth_failure_is_expired_and_not_configured():
-    state = kite_token_state(_row(AUTH_FAILED, NOW - timedelta(minutes=1)), has_credentials=True, now=NOW)
+def test_market_data_expired_is_expired_and_says_log_in():
+    state = kite_token_state({"state": "EXPIRED", "detail": "TokenException"}, has_credentials=True, now=NOW)
     assert state["state"] == "expired" and "log in again" in state["detail"]
 
 
-def test_stale_quote_after_the_reset_proves_the_token():
-    row = _row("Source quote is older than the configured freshness limit", NOW - timedelta(minutes=5), "STALE")
-    assert kite_token_state(row, has_credentials=True, now=NOW)["state"] == "connected"
-
-
-def test_success_before_todays_reset_is_unverified():
-    row = _row(None, datetime(2026, 10, 5, 5, 55, tzinfo=IST), "VALID")
-    assert kite_token_state(row, has_credentials=True, now=NOW)["state"] == "unverified"
-    assert kite_reset_at(datetime(2026, 10, 5, 5, 59, tzinfo=IST)) == datetime(2026, 10, 4, 6, 0, tzinfo=IST)
-
-
-def test_network_failure_is_not_called_expired():
-    row = _row("Provider request timed out", NOW - timedelta(minutes=1))
-    assert kite_token_state(row, has_credentials=True, now=NOW)["state"] == "unverified"
-
-
-def test_new_login_after_the_failed_call_is_unverified():
-    row = _row(AUTH_FAILED, NOW - timedelta(minutes=10))
-    state = kite_token_state(row, has_credentials=True, now=NOW, credentials_saved_at=NOW - timedelta(minutes=1))
-    assert state["state"] == "unverified" and "new Kite login" in state["detail"]
+def test_no_answer_or_no_judgement_is_unverified_never_connected():
+    for witness in (None, {}, {"state": "UNREACHABLE"}, {"state": "UNVERIFIED"}):
+        state = kite_token_state(witness, has_credentials=True, now=NOW)
+        assert state["state"] == "unverified" and state["checked_at"] is None
 
 
 def test_missing_credentials_are_unconfigured():
-    assert kite_token_state(None, has_credentials=False, now=NOW)["state"] == "unconfigured"
+    assert kite_token_state({"state": "VALID"}, has_credentials=False, now=NOW)["state"] == "unconfigured"
 
 
 # ── API ───────────────────────────────────────────────────────────────────────
@@ -93,19 +76,6 @@ def _upstreams(kite_state="EXPIRED", indices=None, indices_status=200):
     return handler
 
 
-def test_health_reports_expired_kite_and_probes_the_kite_insight(app_factory):
-    app, repo = app_factory(_upstreams(kite_state="EXPIRED"))
-    with TestClient(app) as client:
-        repo.set_provider_health(Source.ZERODHA, configured=True, status=DataStatus.DISCONNECTED,
-                                 attempted_at=datetime.now(timezone.utc), error_count=1, last_error=AUTH_FAILED)
-        health = client.get("/health").json()
-    assert health["zerodha"] == "expired" and "log in again" in health["zerodha_detail"]
-    assert health["platform"] == "degraded"
-    assert health["insight"] == "degraded" and health["insight_detail"] == "Kite EXPIRED"
-    assert "insight_reference" not in health and "reference" not in health   # the duplicate probe of the same service is gone
-    assert "configured" not in (health["zerodha"], health["insight"])
-
-
 def test_health_probes_compose_service_urls(monkeypatch, app_factory, tmp_path):
     monkeypatch.setenv("MARKETMIND_DOCKER_NETWORK", "1")
     monkeypatch.setenv("SERVER_INTERNAL_URL", "http://server:8000")
@@ -137,18 +107,8 @@ def test_health_uses_the_insight_witness_when_the_orchestrator_has_not_called_ki
     app, _ = app_factory(_upstreams(kite_state="VALID"))
     with TestClient(app) as client:
         health = client.get("/health").json()
-    assert health["zerodha"] == "connected" and "Insight data service" in health["zerodha_detail"]
+    assert health["zerodha"] == "connected" and "market-data service" in health["zerodha_detail"]
     assert health["insight"] == "healthy"
-
-
-def test_provider_interpretation_calls_an_auth_failure_an_outage(app_factory):
-    app, repo = app_factory(_upstreams())
-    with TestClient(app) as client:
-        repo.set_provider_health(Source.ZERODHA, configured=True, status=DataStatus.DISCONNECTED,
-                                 attempted_at=datetime.now(timezone.utc), error_count=1, last_error=AUTH_FAILED)
-        rows = client.get("/api/orchestrator/providers").json()
-    zerodha = next(r for r in rows if r["source"] == "ZERODHA")
-    assert zerodha["interpretation"].startswith("Outage: Kite rejected") and "not an outage" not in zerodha["interpretation"]
 
 
 def test_market_indices_come_from_the_kite_insight_with_source_time(app_factory):
@@ -214,10 +174,3 @@ def test_market_indices_never_use_a_non_local_address(app_factory):
     assert seen and all(u.startswith("http://127.0.0.1:8004/") for u in seen if "/api/market/indices" in u)
 
 
-def test_reference_pass_through_without_timestamp_is_not_verified_live(app_factory):
-    app, _ = app_factory(_upstreams(indices={"source": "NSE_LIVE", "indices": [{"symbol": "NIFTY", "last": 24600.0, "timestamp": ""}],
-                                             "breadth": {"advances": 32, "declines": 18, "ratio": 1.78}}))
-    with TestClient(app) as client:
-        body = client.get("/api/providers/insight/market/indices").json()
-    assert body["orchestrator"]["observed_at"] is None and body["orchestrator"]["label_verified"] is False
-    assert body["orchestrator"]["status"] != "VALID"

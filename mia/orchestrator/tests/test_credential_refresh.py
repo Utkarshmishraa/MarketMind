@@ -1,5 +1,5 @@
 """SIMULATED sessions: reconnect must reach every read-only Kite consumer."""
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -7,15 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from orchestrator.api import create_app
-from orchestrator.candles import Candle, CandleManager
 from orchestrator.config import _kite_credentials, current_kite_credentials
-from orchestrator.forecast import ForecastEngine
-from orchestrator.levels import LevelTracker
-from orchestrator.pipeline import run_analysis
 from orchestrator.market_client import MarketClient
-from orchestrator.replay import fetch_replay_session
-from orchestrator.risk import RiskEngine
-from orchestrator.storage import Repository
 from orchestrator.tests.test_runtime import make_settings
 
 
@@ -72,30 +65,6 @@ async def test_provider_requests_refresh_without_restart(tmp_path):
         settings.server_kite_env_file.write_text("")
         assert manager.zerodha_credentials() == (None, None)
     assert seen == [("/api/market/quotes", None), ("/api/market/quotes", None)]
-
-
-@pytest.mark.asyncio
-async def test_pipeline_uses_current_saved_session(tmp_path):
-    settings = make_settings(tmp_path / "test.db")
-    save_session(settings.server_kite_env_file)
-    with patch("orchestrator.candles.fetch_zerodha_candles", AsyncMock(return_value=[])) as fetch:
-        await run_analysis(http_client=None, settings=settings, repo=Repository(settings.database_path),
-                           candle_manager=CandleManager(), forecast_engine=ForecastEngine(),
-                           risk_engine=RiskEngine(), level_tracker=LevelTracker(), provider_agreement=False)
-    assert fetch.await_count >= 1          # the saved session passes the credential gate; insight_data holds Kite
-    assert "access_token" not in fetch.call_args.kwargs
-
-
-@pytest.mark.asyncio
-async def test_replay_uses_current_saved_session(tmp_path):
-    settings = make_settings(tmp_path / "test.db")
-    save_session(settings.server_kite_env_file)
-    start = datetime(2020, 1, 2, 3, 45, tzinfo=timezone.utc)
-    candle = Candle(start, start + timedelta(minutes=5), 100, 101, 99, 100, 0, True, "5m")
-    with patch("orchestrator.candles.fetch_zerodha_candles", AsyncMock(return_value=[candle])) as fetch:
-        result = await fetch_replay_session(None, settings, date(2020, 1, 2))
-    assert len(result.candles) == 1
-    assert "access_token" not in fetch.call_args.kwargs
 
 
 def test_chart_gateway_observes_reconnect_on_running_app(tmp_path, monkeypatch):

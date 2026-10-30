@@ -41,7 +41,7 @@ PREV_SNAPSHOT_NAME = "settings_snapshot.prev.json"
 DAILY_DIR = "settings_daily"
 NOTICE = "Settings are changed through the validated route, not here."
 # Environment variables the Orchestrator process can see. Others belong to other services and are shown as not visible.
-ORCHESTRATOR_ENV_PREFIXES = ("ORCHESTRATOR_", "DECISION_SCHEDULER_", "IDEAS_WORKER_",
+ORCHESTRATOR_ENV_PREFIXES = ("ORCHESTRATOR_", "NIFTY_CONTEXT_", "IDEAS_WORKER_",
                              "CANDLE_", "MIA_HOST_GUARD", "MIA_ALLOWED_", "MIA_TEST_MODE", "ZERODHA_",
                              "MIA_SIGNAL_ENGINE_OVERRIDE")
 # S-030..032 / T-363: what the CODE does with a setting. Derived from the registry field, never from a build-time map.

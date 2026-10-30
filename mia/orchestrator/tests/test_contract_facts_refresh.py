@@ -9,7 +9,6 @@ import pytest
 from orchestrator import instruments as inst_mod
 from orchestrator.instruments import (IST, ContractFactsStore, InstrumentRegistry, contract_facts_worker,
                                       parse_contract_facts)
-from orchestrator.risk import RiskEngine
 
 DAY = datetime(2026, 10, 5, tzinfo=IST)
 
@@ -138,59 +137,6 @@ def test_global_singletons_are_wired():
 
 # ── pipeline wiring: fresh facts keep the live decision inputs unchanged; missing facts block by name ──────
 
-def _pipeline_inputs(tmp_path, store, monkeypatch):
-    """Run run_analysis with SIMULATED candles, a CE bias and a SIMULATED Kite-backed Insight chain."""
-    from types import SimpleNamespace
-    from unittest.mock import AsyncMock, patch
-
-    import httpx
-
-    from orchestrator import pipeline
-    from orchestrator.candles import Candle, CandleManager
-    from orchestrator.direction import DirectionBias
-    from orchestrator.forecast import ForecastEngine
-    from orchestrator.levels import LevelTracker
-    from orchestrator.storage import Repository
-    from orchestrator.tests.test_runtime import make_settings
-
-    now = datetime.now(IST)
-    candles = [Candle(now - timedelta(minutes=5 * (100 - i)), now - timedelta(minutes=5 * (99 - i)),
-                      25000 + i, 25002 + i, 24998 + i, 25001 + i, 1000, True, "5m") for i in range(90)]
-    close = candles[-1].close
-    atm = int(round(close / 50) * 50)
-    expiry = (now + timedelta(days=1)).date().isoformat()
-    payload = {'symbol': 'NIFTY', 'source': 'KITE_LIVE', 'timestamp': now.isoformat(), 'expiry': expiry,
-               'strike_step': 50.0, 'lot_size': 65, 'atm_strike': float(atm),
-               'strikes': [{'strikePrice': float(atm + k * 50), 'expiryDate': expiry,
-                            'CE': {'openInterest': 5000 + k, 'totalTradedVolume': 900, 'lastPrice': 110.0,
-                                   'bidprice': 109.5, 'askPrice': 110.5},
-                            'PE': {'openInterest': 4000, 'totalTradedVolume': 800, 'lastPrice': 95.0}}
-                           for k in range(-20, 21)]}
-    calls = []
-
-    class Manager:
-        async def fetch_insight_options(self, atm_strike=None, *, symbol='NIFTY'):
-            calls.append(symbol)
-            return payload
-
-    real = pipeline.determine_direction
-    monkeypatch.setattr(pipeline, 'determine_direction', lambda **kw: replace(real(**kw), bias=DirectionBias.CE_BIAS))
-    monkeypatch.setattr(pipeline, 'get_contract_facts', lambda: store)
-    repo = Repository(tmp_path / 'pipe.db')
-    repo.initialize()
-
-    async def run():
-        with patch("orchestrator.candles.fetch_zerodha_candles", AsyncMock(return_value=candles)), \
-             patch("orchestrator.pipeline.fetch_zerodha_batch_quotes", AsyncMock(return_value=[])):
-            async with httpx.AsyncClient() as client:
-                return await pipeline.run_analysis(http_client=client, settings=make_settings(tmp_path / 'pipe.db'),
-                    repo=repo, candle_manager=CandleManager(), forecast_engine=ForecastEngine(),
-                    risk_engine=RiskEngine(contract_facts=store), level_tracker=LevelTracker(),
-                    provider_agreement=True, provider_manager=Manager())
-    result = asyncio.run(run())
-    assert calls == ['NIFTY']
-    return result, payload, atm
-
 
 def _fresh_nifty_store():
     now = datetime.now(IST)
@@ -198,35 +144,6 @@ def _fresh_nifty_store():
     store = ContractFactsStore()
     store.put(parse_contract_facts('NIFTY', body(lot=65, step=50.0, fetched=now, expiries=(expiry,)), loaded_at=now))
     return store
-
-
-def test_pipeline_with_fresh_facts_keeps_the_previous_option_inputs(tmp_path, monkeypatch):
-    from orchestrator.insight_options import option_metrics
-    result, payload, atm = _pipeline_inputs(tmp_path, _fresh_nifty_store(), monkeypatch)
-    evidence = result['insight_option_evidence']
-    assert evidence['status'] == 'VALID', evidence
-    # The pre-T-189 call: step from the payload, no facts, no window, same strike and side.
-    before = option_metrics(payload, atm, 'CE', now=datetime.fromisoformat(payload['timestamp']), freshness_seconds=60)
-    assert {k: evidence[k] for k in before} == before
-    assert not [b for b in result['risk']['blocks'] if b.startswith('CONTRACT_FACTS')]
-    for code in ('OPTION_PREMIUM_UNAVAILABLE', 'OPTION_OI_UNAVAILABLE', 'OPTION_VOLUME_UNAVAILABLE',
-                 'OPTION_SPREAD_UNAVAILABLE'):
-        assert code not in result['risk']['blocks']
-
-
-def test_pipeline_without_facts_blocks_with_a_named_reason(tmp_path, monkeypatch):
-    result, _payload, _atm = _pipeline_inputs(tmp_path, ContractFactsStore(), monkeypatch)
-    assert result['insight_option_evidence']['status'] == 'UNAVAILABLE'
-    assert result['insight_option_evidence']['block'] == 'CONTRACT_FACTS_MISSING'
-    assert 'CONTRACT_FACTS_MISSING' in result['risk']['blocks'] and result['risk']['decision'] == 'BLOCKED'
-
-
-def test_pipeline_rejects_a_chain_with_a_gap_in_the_atm_window(tmp_path, monkeypatch):
-    from orchestrator import pipeline
-    payload = {'strikes': [{'strikePrice': s} for s in (24900.0, 24950.0, 25000.0, 25100.0, 25150.0)]}
-    assert pipeline._payload_atm_window(payload, 25000) == 2
-    with pytest.raises(ValueError):
-        pipeline._payload_atm_window({'strikes': [{'strikePrice': 25000.0}]}, 25000)
 
 
 def test_contract_facts_route_and_startup_worker(tmp_path, monkeypatch):

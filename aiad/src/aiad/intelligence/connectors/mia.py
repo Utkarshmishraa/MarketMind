@@ -18,13 +18,13 @@ from urllib.parse import urlsplit
 import httpx
 
 from aiad.analytics.trades import TradeRecord
-from aiad.intelligence.market import DecisionContext
+from aiad.intelligence.market import DecisionContext, NiftyContext
 from aiad.intelligence.safety import ContextRejected, check_context
 
 DEFAULT_URL = "http://127.0.0.1:8001"
 ALLOWED_GET = frozenset({
     "/health",
-    "/api/orchestrator/decision",
+    "/api/orchestrator/nifty-context",   # T-2144: the NIFTY market context (the old /decision engine is retired)
     "/api/orchestrator/batch/daily",
     "/api/orchestrator/history",
     "/api/orchestrator/ideas",
@@ -149,8 +149,18 @@ class MiaConnector:
             raise ConnectorError("MIA data is not a valid decision") from exc
         return raw
 
-    def latest_decision(self) -> dict[str, Any]:
-        return self._decision(self._get("/api/orchestrator/decision"))
+    def latest_nifty_context(self) -> dict[str, Any]:
+        raw = self._get("/api/orchestrator/nifty-context")
+        if not isinstance(raw, dict):
+            raise ConnectorError("MIA NIFTY context is not an object")
+        try:
+            check_context(raw)  # credentials or oversized data from MIA are refused, not forwarded
+            NiftyContext.model_validate(raw)
+        except ContextRejected as exc:
+            raise ConnectorError("MIA data was refused: " + str(exc)) from exc
+        except ValueError as exc:
+            raise ConnectorError("MIA data is not a valid NIFTY context") from exc
+        return raw
 
     def decision_history(self, limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:
         data = self._get("/api/orchestrator/history", {"limit": max(1, min(limit, PAGE)), "offset": max(0, offset)})
