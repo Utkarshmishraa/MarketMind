@@ -4,7 +4,7 @@
 // is read only when All tickets is open. SIMULATED rows, fixed clock; behaviour only (no layout values).
 import {describe, expect, it, vi} from 'vitest';
 import {renderWithQuery} from './support/render-query';
-import {boardView, historyRows, listRows} from '../lib/dev-board-view.js';
+import {boardView, historyRows, listRows, truncationNote} from '../lib/dev-board-view.js';
 
 const NOW = Date.parse('2026-10-30T06:00:00+05:30');
 const row = (id, state, title, extra = {}) => ({id, state, title, category: 'TASK', owner: 'Claude', reviewer: 'Codex',
@@ -37,6 +37,15 @@ describe('the summary view model', () => {
   });
   it('without counts the sentence counts the rows (the full list)', () => {
     expect(boardView(SUMMARY.items, NOW).summary).toBe('1 needs you · 1 being built · 1 still to do · 0 waiting for a live check · 1 finished this week');
+  });
+  it('T-2476: a capped section keeps its true count and says how many rows it shows', () => {
+    const items = Array.from({length: 40}, (_, i) => row(`T-${9600 + i}`, 'DONE', `P2 · done ${i}`, {dates: {done: '2026-10-29'}}));
+    const view = boardView(items, NOW, {needs_you: 0, in_progress: 0, todo: 0, built: 0, finished_week: 1000, finished_recent: 1000});
+    expect(view.finished).toHaveLength(40);
+    expect(view.counts.finished).toBe(1000);
+    expect(view.summary).toContain('1000 finished this week');
+    expect(truncationNote(40, 1000)).toBe('Showing the newest 40 of 1000. The rest is under All tickets.');
+    expect(truncationNote(12, 12)).toBe('');
   });
   it('the release history lists the days that closed tickets, newest first, in words', () => {
     expect(historyRows(SUMMARY.closed_per_day).map(r => [r.text, r.words])).toEqual([

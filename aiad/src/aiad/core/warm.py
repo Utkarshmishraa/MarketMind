@@ -1,4 +1,4 @@
-"""Load the machine's local model for the market session, and let it unload when nobody uses it (T-2206).
+"""Load the machine's local model for the market session, and keep it until the session ends (T-2459).
 
 `ai-router warm --until HH:MM` loads the model AIAD would pick (resident, configured or chosen from the GPU:
 `pick_model`) and records the end of today's session window; `ai-router warm --unload` frees the GPU. The host watchdog
@@ -7,12 +7,11 @@ a special session such as Muhurat included), so the first answer at the open is 
 own.
 
 Ollama keeps a model for the keep_alive of the *latest* request, so every chat request uses `session_keep_alive`. Every
-service runs on need basis (owner, 21 Oct 2026), so it is always bounded and never -1. Owner decision 29 Oct 2026
-(T-2206; the model held ~8.3 GB of host RAM all session when every request kept it to 15:45): inside a told session day
-it is the idle keep-alive AIAD_KEEP_ALIVE (installer 30m), never beyond the told session end (at least
-SESSION_MIN_KEEP_ALIVE_S), so an idle model unloads during the session and the next question or the board's Start AI
-loads it again; on any other day or time it is the idle keep-alive. AIAD_SESSION_KEEP_ALIVE and AIAD_MARKET_WINDOW_IST
-are no longer read.
+service runs on need basis (owner, 21 Oct 2026), so it is always bounded and never -1. Owner decision 30 Oct 2026
+(T-2459, replacing the 30-minute idle unload of T-2206 in session): inside a told session day the model stays loaded
+until the told session end (the keep-alive is the time left), so a question never pays a cold load in session; on any
+other day or time, or when no end was told, it is the idle keep-alive AIAD_KEEP_ALIVE (default 30m). AIAD_SESSION_KEEP_ALIVE
+and AIAD_MARKET_WINDOW_IST are no longer read.
 
 Admission (T-221): warm reports the planner's verdict for the chosen model (`admission` in the result, printed
 by the CLI and so in the timer's journal). It still loads the model when the plan says "reject", because the
@@ -24,7 +23,6 @@ from __future__ import annotations
 import json
 import math
 import os
-import re
 import threading
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
@@ -42,9 +40,6 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 # Idle keep-alive when AIAD_KEEP_ALIVE is unset or unbounded.
 DEFAULT_IDLE_KEEP_ALIVE = "30m"
-# Floor for the in-session keep-alive, so a question asked in the last minutes before the session end still keeps the
-# model for follow-ups instead of unloading right after the answer; 300 s is Ollama's own default keep-alive (5m).
-SESSION_MIN_KEEP_ALIVE_S = 300
 
 
 def idle_keep_alive() -> str | int:
@@ -107,46 +102,21 @@ def session_end(now: datetime | None = None) -> datetime | None:
     return end if local <= end else None
 
 
-_DURATION_PART = re.compile(r"(\d+(?:\.\d+)?)(h|ms|m|s)")
-_DURATION_UNIT_S = {"h": 3600.0, "m": 60.0, "s": 1.0, "ms": 0.001}
-
-
-def _duration_s(value: str | int) -> float | None:
-    """Seconds of an Ollama keep-alive (an int = seconds, or a Go duration such as "30m", "1h30m", "90s"); None when
-    it is not one."""
-    if isinstance(value, int):
-        return float(value)
-    text = value.strip()
-    if text.isdigit():
-        return float(text)
-    parts = _DURATION_PART.findall(text)
-    if not parts or "".join(n + u for n, u in parts) != text:
-        return None
-    return sum(float(n) * _DURATION_UNIT_S[u] for n, u in parts)
-
-
 def session_keep_alive(now: datetime | None = None) -> str | int:
-    """Bounded keep-alive, never -1 (T-2206). Before today's told session end: the idle keep-alive, cut to the seconds
-    left until the end, at least SESSION_MIN_KEEP_ALIVE_S (e.g. "30m" at 10:00, "900s" at 15:30 for a 15:45 end); else
-    the idle value. An idle value that is not a duration counts as DEFAULT_IDLE_KEEP_ALIVE inside the session."""
+    """Bounded keep-alive, never -1 (T-2459). Before today's told session end: the seconds left until that end (e.g.
+    "20700s" at 10:00 for a 15:45 end, at least 1s); no end told, or the end has passed: the idle keep-alive."""
     local = (now or datetime.now(timezone.utc)).astimezone(IST)
-    idle = idle_keep_alive()
     end = session_end(local)
     if end is None:
-        return idle
-    idle_s = _duration_s(idle)
-    if idle_s is None:
-        idle, idle_s = DEFAULT_IDLE_KEEP_ALIVE, _duration_s(DEFAULT_IDLE_KEEP_ALIVE)
-    remaining = math.ceil((end - local).total_seconds())
-    keep = max(min(idle_s, remaining), SESSION_MIN_KEEP_ALIVE_S)
-    return idle if keep == idle_s else f"{math.ceil(keep)}s"
+        return idle_keep_alive()
+    return f"{max(1, math.ceil((end - local).total_seconds()))}s"
 
 
 def warm(endpoint: str = DEFAULT_ENDPOINT, unload: bool = False, model: str | None = None,
          transport: httpx.BaseTransport | None = None, now: datetime | None = None, until: str | None = None) -> dict:
     """Load (or unload) the model. ``until``: the end 'HH:MM' IST of today's session window, told by the caller that
     knows the calendar (the host watchdog); it is stored first, so no keep-alive of this load or of a later chat lasts
-    beyond it (T-2206: each keeps the model for the idle keep-alive only)."""
+    beyond it (T-2459: each keeps the model until that end)."""
     if until is not None and not unload:
         set_session_until((now or datetime.now(timezone.utc)).astimezone(IST).date().isoformat(), until)
     snap = snapshot()

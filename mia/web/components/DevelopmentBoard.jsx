@@ -10,7 +10,7 @@
 import {useEffect, useMemo, useState} from 'react';
 import {DrawerEntry} from '@/components/ui/Drawer';
 import {useLiveQuery} from '@/lib/use-live-query';
-import {boardView, groupBy, historyRows, viewRow, listRows, severityOptions, STAGES, VIEW, AREAS, GOALS, PRIORITY_WORDS} from '@/lib/dev-board-view';
+import {boardView, truncationNote, groupBy, historyRows, viewRow, listRows, severityOptions, STAGES, VIEW, AREAS, GOALS, PRIORITY_WORDS} from '@/lib/dev-board-view';
 import styles from './DevelopmentBoard.module.css';
 import PageHeader from './ui/PageHeader';
 import IconButton from './ui/IconButton';
@@ -96,6 +96,11 @@ function Items({rows, onOpen, render, limit = VIEW.preview}) {
   </>;
 }
 
+function Cut({shown, total}) {
+  const note = truncationNote(shown, total);
+  return note ? <p className={styles.meaning} data-testid="dev-cut">{note}</p> : null;
+}
+
 function Panel({id, title, meaning, count, children, tone}) {
   return <section className={styles.panel} data-panel={id} data-tone={tone} aria-labelledby={`panel-${id}`}>
     <header className={styles.panelHead}><h2 id={`panel-${id}`}>{title}</h2>{count !== undefined && <span className={styles.count}>{count}</span>}</header>
@@ -129,19 +134,23 @@ function History({perDay, basis}) {
 
 function Overview({view, onOpen, perDay, basis}) {
   return <div className={styles.panels}>
-    <Panel id="needs-you" title="Needs you" tone="act" count={view.waiting.length}>
+    <Panel id="needs-you" title="Needs you" tone="act" count={view.counts.needs_you}>
       {view.waiting.length ? <Items rows={view.waiting} onOpen={onOpen} limit={VIEW.needsYou} render={row => <Item key={row.id} row={row} onOpen={onOpen}>
         {row.recommendation && <span className={styles.recommend}>Suggested: {row.recommendation}</span>}
       </Item>} /> : <p className={styles.empty}>Nothing needs you right now.</p>}
+      <Cut shown={view.waiting.length} total={view.counts.needs_you} />
     </Panel>
-    <Panel id="building" title="Being built now" tone="info" count={view.building.length}>
+    <Panel id="building" title="Being built now" tone="info" count={view.counts.in_progress}>
       {view.building.length ? <Items rows={view.building} onOpen={onOpen} /> : <p className={styles.empty}>Nothing is being built right now.</p>}
+      <Cut shown={view.building.length} total={view.counts.in_progress} />
     </Panel>
-    <Panel id="todo" title="Still to do" tone="info" count={view.todo.length}>
+    <Panel id="todo" title="Still to do" tone="info" count={view.counts.todo}>
       {view.todo.length ? <Items rows={view.todo} onOpen={onOpen} limit={VIEW.todo} /> : <p className={styles.empty}>Nothing is waiting to be started.</p>}
+      <Cut shown={view.todo.length} total={view.counts.todo} />
     </Panel>
-    <Panel id="finished" title="Finished this week" tone="ok" count={view.finished.length}>
+    <Panel id="finished" title="Finished this week" tone="ok" count={view.counts.finished}>
       {view.finished.length ? <Finished rows={view.finished} onOpen={onOpen} /> : <p className={styles.empty}>Nothing was finished this week.</p>}
+      <Cut shown={view.finished.length} total={view.counts.finished} />
     </Panel>
     <History perDay={perDay} basis={basis} />
   </div>;
