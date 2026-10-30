@@ -10,7 +10,10 @@ from aiad.api import operations_summary
 from aiad.api.app import create_app
 from aiad.hardware import admission
 from aiad.security.clients import create_client
+from aiad.providers.ollama_discovery import DiscoveryResult
 from aiad.storage.db import connect, migrate
+
+REACHABLE = DiscoveryResult(endpoint="http://127.0.0.1:11434", status="ok", loopback=True)
 
 KEYS = {"schema", "generated_at", "runtime", "queue", "requests", "latency", "errors", "usefulness", "knowledge", "retrieval",
         "jobs", "read_only"}
@@ -28,7 +31,7 @@ def svc(tmp_path, monkeypatch):
     monkeypatch.setattr(api_app, "snapshot", lambda: object())
     monkeypatch.setattr(api_app, "should_probe_gguf", lambda snap: False)
     monkeypatch.setattr(api_app, "max_model_weight_for_gguf_probe", lambda snap: None)
-    monkeypatch.setattr(api_app, "discover", lambda **kw: [])
+    monkeypatch.setattr(api_app, "discover", lambda **kw: REACHABLE)   # T-2474: the runtime answered (no model listed)
     monkeypatch.setattr(api_app, "build_registry", lambda found: [])
     monkeypatch.setattr(admission, "status", lambda snap, models, conn: {
         "loaded": ["qwen3:8b"], "models": [{"id": "qwen3:8b"}],
@@ -170,8 +173,34 @@ def test_t2177_by_task_counts_failure_reasons_from_the_request_records_and_never
 def test_a_failing_hardware_probe_is_a_state_not_an_error():
     def boom():
         raise RuntimeError("ollama down")
-    view = operations_summary.runtime_view(boom, lambda s: [], lambda s, m: {})
+    view = operations_summary.runtime_view(boom, lambda s: REACHABLE, lambda found: [], lambda s, m: {})
     assert view["state"] == "UNKNOWN" and view["reason"] == "RuntimeError"
+    assert view["runtime_reachable"] is False and view["text_ready"] is False
+
+
+RUN_TEXT = {"loaded": [], "models": [], "gpus": [], "decisions": {
+    "market/explain_decision": {"action": "run_local", "model_id": "qwen3:8b"},
+    "text/generate": {"action": "run_local", "model_id": "qwen3:8b"}}}
+
+
+def test_t2474_an_unreachable_model_runtime_is_never_ready():
+    """T-2474 (live 30 Oct 21:17): the night rest had stopped Ollama; the summary still said READY (the admission
+    decisions alone decided it) and System > Health said 'AI Ready' while Ask failed. Old code: state READY here."""
+    down = DiscoveryResult(endpoint="http://127.0.0.1:11434", status="unreachable", loopback=True,
+                           error="Ollama is not reachable.")
+    view = operations_summary.runtime_view(lambda: object(), lambda s: down, lambda found: [], lambda s, m: RUN_TEXT)
+    assert view["state"] == "NO_RUNTIME" and view["runtime_reachable"] is False and view["text_ready"] is False
+    error = DiscoveryResult(endpoint="http://127.0.0.1:11434", status="error", loopback=True)
+    assert operations_summary.runtime_view(lambda: object(), lambda s: error, lambda found: [],
+                                           lambda s, m: RUN_TEXT)["state"] == "NO_RUNTIME"
+
+
+def test_t2474_a_reachable_runtime_says_whether_a_text_model_would_run():
+    up = operations_summary.runtime_view(lambda: object(), lambda s: REACHABLE, lambda found: [], lambda s, m: RUN_TEXT)
+    assert up["state"] == "READY" and up["runtime_reachable"] is True and up["text_ready"] is True
+    no_text = {**RUN_TEXT, "decisions": {**RUN_TEXT["decisions"], "text/generate": {"action": "refuse", "model_id": None}}}
+    view = operations_summary.runtime_view(lambda: object(), lambda s: REACHABLE, lambda found: [], lambda s, m: no_text)
+    assert view["runtime_reachable"] is True and view["text_ready"] is False
 
 
 def test_knowledge_intake_does_not_claim_a_fixed_two_minute_schedule(tmp_path):

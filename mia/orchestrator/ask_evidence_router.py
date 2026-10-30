@@ -35,6 +35,9 @@ IDEAS_MAX = 300
 SYMBOL_RE = r"^[A-Za-z0-9&_.-]{1,30}$"
 MARKET_SYMBOL = "NIFTY"       # a question about "the market" reads the NIFTY context
 NOT_AVAILABLE = "not available"
+NEWS_BUILD_S = 8.0            # the library read itself may take longer than the card's deadline: it finishes behind it
+NEWS_KEEP_S = 120.0           # a kept story list is the answer for this long; it is served at once while older
+NEWS_STALE_S = 6 * 3600.0     # ... and a cold or slow library never blanks the card while any earlier list exists
 
 
 def missing(reason: str) -> dict[str, Any]:
@@ -64,9 +67,16 @@ def levels_part(ctx: dict[str, Any] | None) -> dict[str, Any]:
             "expiry": ctx.get("expiry"), "source": "MarketMind levels from the option chain", "as_of": ctx.get("as_of")}
 
 
-def trend_part(ctx: dict[str, Any] | None) -> dict[str, Any]:
+def trend_part(ctx: dict[str, Any] | None, nifty: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The Insight confluence when the market read has it; for NIFTY (and "the market") else the NIFTY context's own
+    trend (the regime the ideas use), labelled with its time. Otherwise 'not available' with the reason."""
     conf = (ctx or {}).get("confluence") if isinstance(ctx, dict) else None
     if not isinstance(conf, dict) or not conf.get("bias"):
+        summary = nifty.get("summary") if isinstance(nifty, dict) else None
+        if isinstance(summary, dict) and summary.get("bias"):
+            return {"available": True, "bias": summary.get("bias"), "reading": summary.get("text"),
+                    "regime": summary.get("regime"), "source": "MarketMind NIFTY context (live regime of 5-minute bars)",
+                    "as_of": nifty.get("as_of")}
         return missing("no market trend read for this symbol")
     return {"available": True, "bias": conf.get("bias"), "score": conf.get("score"),
             "source": "MarketMind confluence", "as_of": (ctx or {}).get("as_of")}
@@ -179,11 +189,13 @@ class AskBody(BaseModel):
     conversation_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
 
 
-def build_router(idea_store, ban_list_store, *, context_fn=None, family_fn=None, news_fn=None, ask_fn=None,
-                 today_fn=None, clock: Callable[[], float] = time.monotonic,
+def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, context_fn=None, family_fn=None,
+                 news_fn=None, ask_fn=None, today_fn=None, clock: Callable[[], float] = time.monotonic,
                  part_timeout: float = ASK_PART_TIMEOUT_S) -> APIRouter:
     router = APIRouter()
     family_cache: dict[str, Any] = {}
+    from orchestrator.read_flights import KeptAnswers
+    news_kept = KeptAnswers(clock, NEWS_KEEP_S, NEWS_STALE_S, 32)   # kept story lists per symbol (T-2475)
 
     def today() -> str:
         if today_fn is not None:
@@ -216,26 +228,47 @@ def build_router(idea_store, ban_list_store, *, context_fn=None, family_fn=None,
         from datetime import date
         return await asyncio.to_thread(ban_list_store.load_for, date.fromisoformat(day))
 
+    async def nifty_context() -> dict | None:
+        if nifty_fn is not None:
+            return await nifty_fn()
+        return await asyncio.to_thread(repo.latest_nifty_context) if repo is not None else None
+
     async def news(symbol: str | None) -> dict | None:
-        if news_fn is not None:
-            return await news_fn(symbol)
-        return await aiad_news(symbol, part_timeout)
+        """The newest stories from a kept answer (T-2475). Cause of the blank card: the library read was cut at the
+        card's deadline and thrown away, so a cold library never got to answer. The read now runs to its own longer
+        deadline behind the card's (shielded) and is kept; an earlier kept list is served at once."""
+        async def build():
+            if news_fn is not None:
+                return await news_fn(symbol)
+            return await aiad_news(symbol, NEWS_BUILD_S)
+        key = symbol or "market"
+        hit = news_kept.peek(key, None, None)
+        if hit is not None:
+            how, answer = hit
+            if how == "stale":
+                news_kept.rebuild_behind(key, None, None, build)
+            return answer
+        task = asyncio.ensure_future(news_kept.build(key, None, None, build))
+        task.add_done_callback(lambda t: t.cancelled() or t.exception())   # a late failure is not an unhandled error
+        return await asyncio.shield(task)
 
     async def facts(symbol: str | None) -> dict[str, Any]:
         started = clock()
         day = today()
         ctx_symbol = symbol or MARKET_SYMBOL
-        (ctx, ctx_err), (rows, ideas_err), (table, fam_err), (ban, ban_err), (found, news_err) = await asyncio.gather(
+        (ctx, ctx_err), (rows, ideas_err), (table, fam_err), (ban, ban_err), (found, news_err), (nifty, _) = await asyncio.gather(
             _part(lambda: context(ctx_symbol), part_timeout, "the market read"),
             _part(ideas, part_timeout, "the idea store"),
             _part(family_table, part_timeout, "the backtest table"),
             _part(lambda: ban_load(day), part_timeout, "the ban list"),
-            _part(lambda: news(symbol), part_timeout, "the news library"))
+            _part(lambda: news(symbol), part_timeout, "the news library"),
+            _part(nifty_context, part_timeout, "the NIFTY context") if ctx_symbol == MARKET_SYMBOL
+            else _part(lambda: asyncio.sleep(0), part_timeout, "no NIFTY read needed"))
         idea = idea_part(rows, symbol) if not ideas_err else missing(ideas_err)
         items = {
             "price": price_part(ctx) if not ctx_err else missing(ctx_err),
             "levels": levels_part(ctx) if not ctx_err else missing(ctx_err),
-            "trend": trend_part(ctx) if not ctx_err else missing(ctx_err),
+            "trend": trend_part(None if ctx_err else ctx, nifty),
             "idea": idea,
             "backtest": backtest_part(table, idea.get("family")) if not fam_err else missing(fam_err),
             "ban_list": ban_part(ban, symbol, day) if not ban_err else missing(ban_err),
