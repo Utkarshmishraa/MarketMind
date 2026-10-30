@@ -31,6 +31,12 @@ def _load(name: str, path: Path):
 
 
 rc = _load("rest_cycle_t2387", ROOT / "deploy" / "docker" / "rest_cycle.py")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_deploy_lock(monkeypatch):
+    """T-2442: the rest takes the machine's deploy lock; a test never touches the real local-data one."""
+    monkeypatch.setattr(rc, "acquire_deploy_lock", lambda *a, **k: rc._NoLock())
 CONF = rc.POLICY.load_conf()
 SCHEDULE = rc.POLICY.session_reader(CONF)
 IST = rc.POLICY.market_schedule().IST

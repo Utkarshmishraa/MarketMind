@@ -88,7 +88,8 @@ def test_mm_logs_every_attempt_and_points_at_the_attempt_folder():
     body = mm[mm.index("function DeployWithSmoke"):mm.index("switch ($Command)")]
     assert "deploy-smoke\\$sha" not in mm                                    # the old shared per-SHA folder
     for outcome in ("NOT DEPLOYED (Run-Docker exit", "DEPLOYED, smoke passed", "SMOKE FAILED (smoke exit", "ROLLBACK after $sha"):
-        assert f'Record $sha $service "{outcome}' in body or f'Record $prev $service "{outcome}' in body, outcome
+        # T-2442: the rollback rows are per commit group of the desired-stack record ($g.Sha8 / $svcArg)
+        assert any(f'Record {who} "{outcome}' in body for who in ("$sha $service", "$prev $service", "$g.Sha8 $svcArg")), outcome
     # T-1488: the row is written by the one record writer, DeployEvidence.ps1 (Run-Docker's direct deploys use it too)
     record = (ROOT / "deploy" / "docker" / "DeployEvidence.ps1").read_text(encoding="utf-8-sig")
     assert "Add-MmDeployRecord -LocalData $localData" in mm and "latest.txt" in mm

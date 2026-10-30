@@ -3061,6 +3061,23 @@ settings:
   enforcement_evidence: deploy/docker/rest_cycle.py rest_decision / rest_step (run by deploy/docker/watchdog.py); tests/ops/test_t2063_rest_and_morning_start.py
   decided_by: USER
   how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
+- id: ops.deploy_lock_max_minutes
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: DEPLOY_LOCK_MAX_MINUTES
+  default: 120
+  label: Longest a deploy may hold the deploy lock
+  meaning: T-2442. One deploy, rollback, hotfix, collector deploy, start or night rest at a time holds local-data/deploy-smoke/deploy.lock. A lock held longer than this many minutes (or whose process is gone) is called stale; the host watchdog stops waiting for it (morning start, night rest) and writes one deploy-lock incident.
+  unit: minutes
+  range: 30-480
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/rest_cycle.py deploy_lock_state (read by deploy/docker/watchdog.py); tests/ops/test_t2442_desired_stack.py
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
 - id: ops.morning_start
   group: ops
   source:
