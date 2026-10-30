@@ -418,6 +418,34 @@ async def prefetch_contract_quotes(tradingsymbols, client_factory=None, ws_facto
     return snapshot
 
 
+async def watch_quotes(contracts: list[dict], client_factory=None, ws_factory=None) -> dict:
+    """T-1990: the idea stop watch's read. Every contract the engine stream holds is answered from the stream: a fresh
+    complete book, or its last packet with its own exchange time (a QUIET or partial book; ws_quotes quiet). Only the
+    contracts the stream does not hold go through the waiting read (prefetch_contract_quotes: REST, taped, cached).
+    Why: an ACTIVE idea's contract is leased on the stream every pass (tier D), but a thin stock option rarely has a
+    complete book fresh within 10 s, so the waiting read sent it to Insight's REST batch and, while that batch was
+    pending or backing off, the idea read UNAVAILABLE although the stream held its price (live 30 Oct: 1-6 ACTIVE ideas
+    a pass). A stream answer is never stored in the gate cache here; the stop watch judges it by its own exchange time
+    (stop_watch.stop_quote_state, 60 s), so an old packet is STALE, never CLEAR. Never raises."""
+    wanted: dict[str, dict] = {}
+    for item in contracts or []:
+        if isinstance(item, dict) and isinstance(item.get("tradingsymbol"), str) \
+                and _TRADINGSYMBOL.match(item["tradingsymbol"].upper()):
+            wanted.setdefault(item["tradingsymbol"].upper(), item)
+    if not wanted or ports.quotes() is not None or quiet_since(clk.now()) is not None:
+        return await prefetch_contract_quotes(contracts, client_factory, ws_factory)
+    try:
+        streamed, _failed = await _stream_answers(list(wanted), wanted, ws_factory, quiet=True)
+    except Exception:  # noqa: BLE001 - the waiting read answers every contract instead
+        streamed = {}
+    got = {s: (_with_read(q, ("STREAM_QUIET" if stream_quiet(q) else "STREAM_PARTIAL") if stream_display(q)
+                          else "WEBSOCKET", 0.0), None) for s, q in streamed.items()}
+    rest = [c for s, c in wanted.items() if s not in got]
+    if rest:
+        got.update(await prefetch_contract_quotes(rest, client_factory, ws_factory))
+    return got
+
+
 def quiet_since(now: datetime) -> datetime | None:
     """THE quiet-market answer (market_schedule.quiet_since): the F&O close that began the current quiet spell, or None
     while prices can move or the calendar cannot say (fail closed: the in-session rules apply)."""

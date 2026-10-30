@@ -23,7 +23,7 @@ from typing import Iterable
 
 from replay_lab import baseline
 from replay_lab.backtest import load_config
-from replay_lab.outcomes import load_costs
+from replay_lab.outcomes import MANAGED_EXIT, load_costs
 from replay_lab.splits import (SPLIT_RULE, calibration_sessions, embargo_sessions, embargoed_split, horizon_embargo,
                                load_validation, walk_forward, widen_embargo)
 
@@ -116,6 +116,8 @@ def build(trades: list[dict], config: dict, meta: dict | None = None, holdout_fr
     split_result = embargoed_split(sorted({t["session"] for t in trades}), holdout_fraction, calibration, embargo)
     all_dev, all_gap, all_hold = (split_result["development"], split_result["embargo"], split_result["holdout"])
     layers, symbols, universe, regime = {}, defaultdict(dict), defaultdict(dict), defaultdict(dict)
+    policy_universe: dict[str, dict] = defaultdict(dict)
+    policy_regime: dict[tuple, dict] = defaultdict(dict)
     for key, rows in sorted(by_layer.items()):
         # T-1581: the layer's gap is at least its longest labelling horizon (the stock layer holds up to 10 sessions)
         layer_split = widen_embargo(split_result, horizon_embargo(rows, validation))
@@ -148,6 +150,18 @@ def build(trades: list[dict], config: dict, meta: dict | None = None, holdout_fr
             universe[g][key] = _split(items, dev_set, hold_set)
         for (g, label), items in reg.items():
             regime[g].setdefault(label, {})[key] = _split(items, dev_set, hold_set)
+        # T-2346: the managed exit (the exit the trader is shown) in its own cells, same split and groups
+        for r in rows:
+            managed = policy_row(r, MANAGED_EXIT)
+            if managed is None:
+                continue
+            policy_universe[group_key(r)].setdefault(key, []).append(managed)
+            if r.get("regime"):
+                policy_regime[(group_key(r), r["regime"])].setdefault(key, []).append(managed)
+        for store in (policy_universe, policy_regime):
+            for cell in store.values():
+                if key in cell and isinstance(cell[key], list):
+                    cell[key] = _split(cell[key], dev_set, hold_set)
     return {"schema": SCHEMA, "generated_at": datetime.now(timezone.utc).isoformat(),
             "config_version": config.get("config_version"), "holdout_fraction": holdout_fraction,
             "evidence_fingerprint": current_fingerprint(config),
@@ -161,7 +175,29 @@ def build(trades: list[dict], config: dict, meta: dict | None = None, holdout_fr
                       "holdout": {"from": all_hold[0] if all_hold else None, "to": all_hold[-1] if all_hold else None,
                                   "sessions": len(all_hold)}},
             **(meta or {}), "layers": layers, "universe": dict(universe), "regime": dict(regime),
-            "symbols": dict(symbols)}
+            "symbols": dict(symbols),
+            # T-2346: {policy: {"universe": {family|side: {layer: split}}, "regime": {family|side: {regime: {layer:
+            # split}}}}}; the in-force t1_or_stop cells above are unchanged and still feed the certification
+            "exit_policies": {MANAGED_EXIT: {
+                "universe": {g: dict(v) for g, v in sorted(policy_universe.items())},
+                "regime": _nest(policy_regime)}}}
+
+
+def policy_row(trade: dict, policy: str) -> dict | None:
+    """T-2346: ``trade`` as scored under the exit ``policy`` (its own label block), or None when it has none."""
+    label = trade.get(policy)
+    if not isinstance(label, dict) or label.get("net_rupees") is None:
+        return None
+    return {**trade, "outcome": label["outcome"], "net_rupees": label["net_rupees"],
+            "gross_rupees": label.get("gross_rupees"), "cost_rupees": label.get("cost_rupees"),
+            "exit_reason": label.get("exit_reason")}
+
+
+def _nest(cells: dict[tuple, dict]) -> dict:
+    out: dict[str, dict] = defaultdict(dict)
+    for (g, label), value in sorted(cells.items()):
+        out[g][label] = dict(value)
+    return dict(out)
 
 
 def write(stats: dict, path: Path) -> None:
