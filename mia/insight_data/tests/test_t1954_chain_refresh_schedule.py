@@ -71,14 +71,39 @@ def test_an_unread_chain_gets_no_half_minute_refresh(setup):  # noqa: F811
     assert asyncio.run(run()) == ([], 2)                       # only the Recorder's builds
 
 
-def test_a_build_past_the_serve_window_still_waits_for_a_fresh_chain(setup):  # noqa: F811
-    """Never staler than before: a chain on the Recorder's schedule older than CHAIN_SERVE_STALE (a refresh missed)
-    is rebuilt inline for the reader, exactly as without the schedule."""
+def test_a_missed_half_minute_refresh_is_served_at_once_and_rebuilt_in_the_background(setup):  # noqa: F811
+    """T-2392 / T-2397 (live 30 Oct: OI analytics FINNIFTY / MIDCPNIFTY 1.4 s in session): the Recorder's minute pass
+    ran past the half-minute and skipped the refresh, so the read 30-90 s after the build waited for an inline Kite
+    build. Old code: this read times out on the slow Kite. Now it is served at once (its age and label judged now) and
+    starts the ONE background rebuild that replaces the missed refresh."""
     clock, kite, data, router = setup
 
     async def run():
         await data.option_chain("NIFTY", recorded=True)
         clock.t += chain_mod.CHAIN_SERVE_STALE + 1
+        kite.gate = asyncio.Event()                            # Kite is now slow: a waiting read would time out
+        served = await asyncio.wait_for(router.option_chain("NIFTY"), 1.0)
+        rebuilding = data._refresh_tasks[KEY]
+        assert not rebuilding.done()
+        await asyncio.wait_for(router.option_chain("NIFTY"), 1.0)   # a second reader joins, starts nothing new
+        assert data._refresh_tasks[KEY] is rebuilding
+        kite.gate.set()
+        await rebuilding
+        return served, await router.option_chain("NIFTY")
+
+    served, after = asyncio.run(run())
+    assert served["cache_age_seconds"] == chain_mod.CHAIN_SERVE_STALE + 1 and served["served_stale"] is True
+    assert after["cache_age_seconds"] == 0.0 and kite.option_quote_calls == 2
+
+
+def test_a_build_past_the_whole_schedule_window_still_waits(setup):  # noqa: F811
+    """Never older than the Recorder's schedule: past RECORD_EVERY + CHAIN_SERVE_STALE the read builds inline."""
+    clock, kite, data, router = setup
+
+    async def run():
+        await data.option_chain("NIFTY", recorded=True)
+        await router.option_chain("NIFTY")
+        clock.t += chain_mod.RECORD_EVERY + chain_mod.CHAIN_SERVE_STALE + 1
         return await router.option_chain("NIFTY")
 
     served = asyncio.run(run())

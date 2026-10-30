@@ -337,6 +337,8 @@ def install(app: FastAPI, data, store, cfg: dict | None = None) -> None:
         return await asyncio.to_thread(sg.compute, store, symbol, cfg_now, live=live, lot_size=lot, lot_source=lot_src,
                                        show_steps=show, fallback_step=symbol_cfg.get("strike_step"))
 
+    app.state.signal_model, app.state.signal_cfg = model_for, cfg   # T-1955: the option-context read shares it
+
     @app.get("/api/confluence/{symbol}")
     async def confluence(symbol: str, range: int = Query(2, ge=1, le=10)):
         return confluence_payload(await model_for(symbol, range), cfg, range)

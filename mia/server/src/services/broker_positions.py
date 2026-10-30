@@ -132,6 +132,21 @@ def _shared_error(error: Exception) -> Exception:
     return KiteUnavailable(f"Kite unreachable ({type(error).__name__})")
 
 
+# T-2391 / T-2317 (live 30 Oct: /broker/kite/gtts 0.68 s in session): every read built a new httpx.Client, which loads
+# the CA bundle (~35 ms of CPU holding the GIL, in the shared route thread pool) and opens a new TLS connection to Kite.
+# The server's Kite REST reads now share ONE long-lived client (thread-safe; keep-alive connections are reused).
+_kite_client: httpx.Client | None = None
+
+
+def kite_client() -> httpx.Client:
+    """The server's one Kite REST client (created on first use, recreated if closed)."""
+    global _kite_client
+    with _flight_lock:
+        if _kite_client is None or _kite_client.is_closed:
+            _kite_client = httpx.Client(timeout=_timeout())
+        return _kite_client
+
+
 def _get(client: httpx.Client, path: str, headers: dict) -> httpx.Response:
     """Read-only GET. 403 -> KiteSessionInvalid; any other failure -> KiteUnavailable (class name only). Identical
     concurrent reads (same URL, same session) share one Kite call (T-1520)."""
@@ -532,8 +547,7 @@ def gtts(client: httpx.Client | None = None) -> dict:
     Contract: https://kite.trade/docs/connect/v3/gtt/ (verified 14 Oct 2026).
     Trigger values and limit order prices are different facts.
     """
-    owned = client is None
-    client = client or httpx.Client(timeout=_timeout())
+    client = client or kite_client()   # T-2391: the one shared Kite client (no CA load / TLS per read)
     try:
         response = _get(client, "/gtt/triggers", _headers())
         body = response.json()
@@ -559,9 +573,6 @@ def gtts(client: httpx.Client | None = None) -> dict:
         return {"status": "AVAILABLE", "as_of": datetime.now(timezone.utc).isoformat(), "items": items}
     except ValueError as exc:
         raise KiteUnavailable("Invalid GTT JSON") from exc
-    finally:
-        if owned:
-            client.close()
 
 
 # ── T-977: the day's order book and one order's history, read-only ──────────────────────────────────────────────
@@ -616,18 +627,13 @@ def _order_rows(body) -> list[dict]:
 def orders(client: httpx.Client | None = None) -> dict:
     """Normalised order book of the day (GET /orders only)."""
     headers = _headers()
-    owned = client is None
-    client = client or httpx.Client(timeout=_timeout())
+    client = client or kite_client()   # T-2391: the one shared Kite client (no CA load / TLS per read)
     try:
-        try:
-            body = _get(client, "/orders", headers).json()
-        except ValueError as exc:
-            raise KiteUnavailable("Kite returned a non-JSON body") from exc
-        return {"status": "AVAILABLE", "source": "KITE_ORDERS", "personal": True,
-                "as_of": datetime.now(timezone.utc).isoformat(), "items": _order_rows(body)}
-    finally:
-        if owned:
-            client.close()
+        body = _get(client, "/orders", headers).json()
+    except ValueError as exc:
+        raise KiteUnavailable("Kite returned a non-JSON body") from exc
+    return {"status": "AVAILABLE", "source": "KITE_ORDERS", "personal": True,
+            "as_of": datetime.now(timezone.utc).isoformat(), "items": _order_rows(body)}
 
 
 def order_history(order_id: str, client: httpx.Client | None = None) -> dict:
@@ -635,45 +641,35 @@ def order_history(order_id: str, client: httpx.Client | None = None) -> dict:
     if not isinstance(order_id, str) or not _ORDER_ID.match(order_id):
         raise ValueError("invalid order id")
     headers = _headers()
-    owned = client is None
-    client = client or httpx.Client(timeout=_timeout())
+    client = client or kite_client()   # T-2391: the one shared Kite client (no CA load / TLS per read)
     try:
-        try:
-            body = _get(client, f"/orders/{order_id}", headers).json()
-        except ValueError as exc:
-            raise KiteUnavailable("Kite returned a non-JSON body") from exc
-        return {"status": "AVAILABLE", "source": "KITE_ORDER_HISTORY", "personal": True,
-                "as_of": datetime.now(timezone.utc).isoformat(), "items": _order_rows(body)}
-    finally:
-        if owned:
-            client.close()
+        body = _get(client, f"/orders/{order_id}", headers).json()
+    except ValueError as exc:
+        raise KiteUnavailable("Kite returned a non-JSON body") from exc
+    return {"status": "AVAILABLE", "source": "KITE_ORDER_HISTORY", "personal": True,
+            "as_of": datetime.now(timezone.utc).isoformat(), "items": _order_rows(body)}
 
 
 def positions(client: httpx.Client | None = None) -> dict:
     """Normalised net and day positions. Raises KiteUnconfigured / KiteSessionInvalid / KiteUnavailable."""
     headers = _headers()
-    owned = client is None
-    client = client or httpx.Client(timeout=_timeout())
-    try:
-        data = _get_json(client, "/portfolio/positions", headers)
-        net, day = data.get("net") or [], data.get("day") or []
-        if not isinstance(net, list) or not isinstance(day, list):
-            raise KiteUnavailable("Kite positions body has an unexpected shape")
-        _note_fills_change(net)
-        catalogue: dict[int, dict] = {}
-        for exchange in sorted({str(r.get("exchange")) for r in net + day} & DERIVATIVE_EXCHANGES):
-            catalogue.update(instruments_for(client, exchange, headers))
-        to_row = lambda r: normalise_position(r, catalogue.get(_int_or_none(r.get("instrument_token"))))  # noqa: E731
-        net_rows, day_rows = [to_row(r) for r in net], [to_row(r) for r in day]
-        return {"status": "AVAILABLE", "source": "KITE", "personal": True,
-                "as_of": datetime.now(timezone.utc).isoformat(),
-                "open": [r for r in net_rows if r["quantity"]], "net": net_rows, "day": day_rows,
-                "limitations": ["Kite positions carry no opening time; opened_at is unknown here.",
-                                "average_price for carried positions is Kite's net average, not a verified entry.",
-                                "Unknown numbers are null, never 0."]}
-    finally:
-        if owned:
-            client.close()
+    client = client or kite_client()   # T-2391: the one shared Kite client (no CA load / TLS per read)
+    data = _get_json(client, "/portfolio/positions", headers)
+    net, day = data.get("net") or [], data.get("day") or []
+    if not isinstance(net, list) or not isinstance(day, list):
+        raise KiteUnavailable("Kite positions body has an unexpected shape")
+    _note_fills_change(net)
+    catalogue: dict[int, dict] = {}
+    for exchange in sorted({str(r.get("exchange")) for r in net + day} & DERIVATIVE_EXCHANGES):
+        catalogue.update(instruments_for(client, exchange, headers))
+    to_row = lambda r: normalise_position(r, catalogue.get(_int_or_none(r.get("instrument_token"))))  # noqa: E731
+    net_rows, day_rows = [to_row(r) for r in net], [to_row(r) for r in day]
+    return {"status": "AVAILABLE", "source": "KITE", "personal": True,
+            "as_of": datetime.now(timezone.utc).isoformat(),
+            "open": [r for r in net_rows if r["quantity"]], "net": net_rows, "day": day_rows,
+            "limitations": ["Kite positions carry no opening time; opened_at is unknown here.",
+                            "average_price for carried positions is Kite's net average, not a verified entry.",
+                            "Unknown numbers are null, never 0."]}
 
 
 # ── history: broker_fills store (shared with trade_journal) ───────────────────────────────────────────────────
@@ -690,23 +686,18 @@ def _account_from_profile(client: httpx.Client, headers: dict) -> str:
 def resolve_account(client: httpx.Client | None = None) -> str:
     """Hashed account id: from the Kite profile when the session is valid, else the single account already in
     broker_fills. Several stored accounts and no valid session -> KiteSessionInvalid (never a guess)."""
-    owned = client is None
-    client = client or httpx.Client(timeout=_timeout())
+    client = client or kite_client()   # T-2391: the one shared Kite client (no CA load / TLS per read)
     try:
+        return _account_from_profile(client, _headers())
+    except (KiteUnconfigured, KiteSessionInvalid, KiteUnavailable) as exc:
+        conn = trade_journal.connection()
         try:
-            return _account_from_profile(client, _headers())
-        except (KiteUnconfigured, KiteSessionInvalid, KiteUnavailable) as exc:
-            conn = trade_journal.connection()
-            try:
-                accounts = [r[0] for r in conn.execute("SELECT DISTINCT account FROM broker_fills").fetchall()]
-            finally:
-                conn.close()
-            if len(accounts) == 1:
-                return accounts[0]
-            raise KiteSessionInvalid(SESSION_INVALID) if isinstance(exc, KiteSessionInvalid) else exc
-    finally:
-        if owned:
-            client.close()
+            accounts = [r[0] for r in conn.execute("SELECT DISTINCT account FROM broker_fills").fetchall()]
+        finally:
+            conn.close()
+        if len(accounts) == 1:
+            return accounts[0]
+        raise KiteSessionInvalid(SESSION_INVALID) if isinstance(exc, KiteSessionInvalid) else exc
 
 
 def history(start: date, end: date, account: str) -> dict:

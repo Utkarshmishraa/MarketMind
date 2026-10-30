@@ -24,20 +24,16 @@ WEEKEND = datetime(2026, 10, 10, 5, 0, tzinfo=timezone.utc)        # Sat 10:30 I
 
 
 def insight_handler(seen: list[str]):
-    from orchestrator.tests.test_market_context import analytics_fixture, chain_fixture, INDICES
+    from orchestrator.tests.test_market_context import analytics_fixture, option_context
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(str(request.url))
         path = request.url.path
         if request.url.port == 8005:
             return httpx.Response(404)
-        if path.startswith("/api/oi/analytics/"):
+        if path.startswith("/api/market/option-context/"):   # T-1955: the one market-context read
             sym = path.rsplit("/", 1)[1]
-            return httpx.Response(200, json=analytics_fixture(symbol=sym))
-        if path.startswith("/api/market/option-chain/"):
-            return httpx.Response(200, json=chain_fixture())
-        if path == "/api/market/indices":
-            return httpx.Response(200, json=INDICES)
+            return httpx.Response(200, json=option_context(sym, analytics=analytics_fixture(symbol=sym)))
         return httpx.Response(501, json={"detail": "NOT_IMPLEMENTED"})
     return handler
 
@@ -48,7 +44,7 @@ def service(seen, cfg=None):
 
 
 def analytics_reads(seen) -> list[str]:
-    return [u.rsplit("/", 1)[1] for u in seen if "/api/oi/analytics/" in u]
+    return [u.rsplit("/", 1)[1] for u in seen if "/api/market/option-context/" in u]
 
 
 def test_market_context_warm_session_rule_from_market_schedule():

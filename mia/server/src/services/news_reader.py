@@ -170,7 +170,11 @@ def _load_page(key: tuple) -> dict:
 # PAGE_FRESH_SECONDS and, up to PAGE_STALE_SECONDS old, served at once while one background read replaces it. The page
 # keeps AIAD's own ``freshness`` (status, asOf = when AIAD fetched the news), so a reused page is labelled as it was.
 PAGE_FRESH_SECONDS = 30.0
-PAGE_STALE_SECONDS = 120.0
+# T-2388 / T-2299 (live 29-30 Oct: /news p95 0.8-0.9 s, web-server 0.9 s): the News page and the Desk open a page
+# minutes apart, so most reads came after the 120 s window and waited for AIAD's answer. AIAD ingests news once per run
+# (AIAD_NEWS_INTERVAL_SECONDS, default 900 s: aiad/src/aiad/news/job.py), so a page up to one run old is served at once
+# while one background read replaces it; it keeps AIAD's own freshness label (asOf = AIAD's fetch time).
+PAGE_STALE_SECONDS = 900.0
 _PAGES = SWRCache("aiad-news", _load_page, fresh_seconds=PAGE_FRESH_SECONDS, stale_seconds=PAGE_STALE_SECONDS)
 
 
