@@ -7,7 +7,7 @@
 import {useCallback, useMemo, useState} from 'react';
 import {PageLayout, Chip, useDrawer, useNow} from '@/components/ui';
 import {useDayReview, useSaveFeedback} from '@/hooks/useDayReview';
-import {cardDetail, cardRow, familyMarks, groupCards, periodLine, periodState, reviewKpis} from './day-review';
+import {cardDetail, cardRow, dayStory, familyMarks, groupCards, periodLine, periodState, reviewKpis} from './day-review';
 import {istDateTime} from '@/lib/ist-format';
 import own from './DayReview.module.css';
 
@@ -124,7 +124,13 @@ export default function DayReview({session = null}) {
   const kpis = reviewKpis(body, state, {loading: query.isLoading, error: query.isError ? query.error?.message : ''});
   const ok = body && body.status === 'OK';
   const marks = ok ? familyMarks(body) : [];
+  const story = ok ? dayStory(body) : null;
   const cards = ok ? [
+    // T-2447 (owner 30 Oct): the day first, as a short story of its cards; the cards themselves stay in the list
+    {id: 'story', title: 'The day in short', chip: <Chip tone="info">PAPER</Chip>, urgency: 'info', body: <div data-testid="day-review-story">
+      <p className={own.line}><strong>{story.headline}</strong></p>
+      {story.lines.map(l => <p key={l} className={own.line}>{l}</p>)}
+    </div>},
     {id: 'how', title: 'How to read this', chip: <Chip tone="info">PAPER</Chip>, body: <p className={own.line}>
       Every card MIA showed on this session, kept from the close until the next session&apos;s 09:00 so you can look back at all of them.
       Outcomes are paper trades: 1 lot at the card&apos;s entry, stop and targets, after costs. Your marks never change a trading rule by themselves.</p>,
