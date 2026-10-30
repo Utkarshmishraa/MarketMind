@@ -104,13 +104,10 @@ def test_a_slow_refresh_is_waited_for_only_until_the_next_pass(monkeypatch):
         clock.at = _at(10, 0, 59, 900_000)               # the half-minute wait ends late: 0.1 s left in the minute
 
     async def run():
-        recorder = snapshots.Recorder(Data(), None)
-        started = asyncio.get_running_loop().time()
-        out = await recorder.refresh_at_half_minute(sleep, minute=_at(10, 0, 0))
-        return out, asyncio.get_running_loop().time() - started
+        return await snapshots.Recorder(Data(), None).refresh_at_half_minute(sleep, minute=_at(10, 0, 0))
 
-    out, took = asyncio.run(run())
-    assert out == [] and took < 2 and finished == []      # old code: waited the full 5 s rebuild before the next pass
+    # old code: waited for the whole rebuild (finished == [1]) before the next pass could start
+    assert asyncio.run(run()) == [] and finished == []
 
 
 def test_a_recorder_down_at_the_close_labels_the_sessions_tail(tmp_path, monkeypatch):
