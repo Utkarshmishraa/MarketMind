@@ -417,7 +417,11 @@ def start_step(state: dict, new_state: dict, now: float, *, window: dict | None,
     slot, recorded in the watchdog state before the launch; one rest-log line per start and per failed attempt.
     Returns the decision plus ``actions``: a failed attempt reports each missing tier-1 service as a container incident
     (the T-2126 service-down alert)."""
-    up = {r.get("service") for r in rows if r.get("status") == "running" and r.get("health") in ("healthy", None, "")}
+    # T-2409 (30 Oct 14:44: a web hotfix was undone 30 s later): a container still starting after a deploy's compose up is
+    # coming up, not missing. Counting only 'healthy' made the watchdog read the deploy's own new container as a stack
+    # that is down (the deploy had already cleared its maintenance flag) and start the whole stack from the older build.
+    up = {r.get("service") for r in rows if r.get("status") == "running"
+          and r.get("health") in ("healthy", "starting", None, "")}
     day = (window or {}).get("day")
     # T-2344: a collector that rested after today's own work is down on purpose until the next morning start
     resting_feed = FEED if collector_rested and day and collector_rested >= day else frozenset()
