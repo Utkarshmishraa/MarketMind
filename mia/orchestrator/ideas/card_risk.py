@@ -8,6 +8,7 @@ user's open legs from the Trade Tracker. Every unknown is UNAVAILABLE with a rea
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
 import os
 import time
@@ -164,6 +165,12 @@ def aligned_closes(series: dict[str, list[tuple[date, float]]]) -> dict[str, lis
     return {k: [c for d, c in sorted(s) if d in common] for k, s in series.items()}
 
 
+# T-2422 (T-1964 rule 'a failed indicator read is never kept', with the kept inbox list of the 30 Oct read sweep): a
+# list build that holds this context's list learns which underlyings' indicator reads failed, so the list answer built
+# from them is not kept (the next read asks again). None outside such a build.
+FAILED_INPUTS: contextvars.ContextVar[list | None] = contextvars.ContextVar("card_facts_failed_inputs", default=None)
+
+
 async def card_facts(service, *, subject: dict, idea: dict | None, budget: dict, cfg: dict, og_cfg: dict | None,
                      day: dict | None, positions: list[dict] | None, positions_reason: str | None,
                      sizing: dict | None, now: datetime, shared: dict | None = None) -> dict:
@@ -179,6 +186,8 @@ async def card_facts(service, *, subject: dict, idea: dict | None, budget: dict,
         ind = await _once(shared, ("indicators", underlying), lambda: _reused(
             shared, ("indicators", underlying), INDICATORS_FRESH_SECONDS, INDICATORS_STALE_SECONDS,
             lambda: indicators(underlying)))
+        if underlying and ind is None and (failed := FAILED_INPUTS.get()) is not None:
+            failed.append(underlying)
         # T-564: the stored daily-bar read (SQLite) runs in a worker thread, never on the event loop
         atr_daily, closes = await _once(shared, ("daily", underlying), lambda: _daily(shared, service, underlying, now))
         tf = stop_check.setup_timeframe({**idea, **{k: v for k, v in subject.items() if k == "setup_timeframe"}}, cfg)
