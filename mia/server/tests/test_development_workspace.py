@@ -201,3 +201,26 @@ def test_every_ticket_row_of_the_real_board_is_counted():
     expected = {m.group(1) for m in re.finditer(r'^\| (T-\d+)\b', text, re.M)}
     parsed = {r['id'] for r in parse_tracker(text) if r['category'] == 'TASK'}
     assert expected <= parsed, sorted(expected - parsed)
+
+
+def test_board_is_read_live_from_mia_board_file(tmp_path, monkeypatch):
+    # T-2358 (owner 30 Oct: the Development page lagged every build): the board path comes from MIA_BOARD_FILE (the
+    # read-only docs bind in Docker) and a rewrite of that file shows on the next read, with no rebuild or restart
+    import importlib
+    from src.services import development_workspace as workspace
+    board = tmp_path / 'BOARD.md'
+    head = '| ID | Requirement / task | Owner | Reviewer | Status | Scope / acceptance |\n|---|---|---|---|---|---|\n'
+    board.write_text(head + '| T-001 | First | Claude | Claude | TODO | Source |\n', encoding='utf-8')
+    monkeypatch.setenv('MIA_BOARD_FILE', str(board))
+    workspace = importlib.reload(workspace)
+    try:
+        assert workspace.TRACKER == board
+        assert workspace.board_snapshot()['counts'] == {'TODO': 1}
+        replacement = tmp_path / 'BOARD.md.tmp'   # tasks.py replaces the board by rename
+        replacement.write_text(head + '| T-001 | First | Claude | Claude | DONE | Source |\n'
+                               '| T-002 | Second | Claude | Claude | TODO | Source |\n', encoding='utf-8')
+        replacement.replace(board)
+        assert workspace.board_snapshot()['counts'] == {'DONE': 1, 'TODO': 1}
+    finally:
+        monkeypatch.delenv('MIA_BOARD_FILE')
+        importlib.reload(workspace)

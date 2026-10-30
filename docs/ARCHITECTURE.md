@@ -56,6 +56,9 @@ flowchart LR
   healthy; the alert's Restart button is never offered for the collector in session (T-2126, *merged, not yet live*).
 - **Web image inputs** (T-2311, 29 Oct night): the web build stage copies no `docs/` at all (the web reads the board
   only through the server API), so a board-only commit no longer rebuilds or restarts the web container.
+- **Live board** (T-2358, 30 Oct): no image carries `docs/BOARD.md`. The server mounts the checkout's `docs/` folder
+  read-only at `/opt/mia/board` (`MARKETMIND_BOARD_DIR`, set by Run-Docker; store `board-docs` in owners.yaml) and
+  reads `MIA_BOARD_FILE`, so a `tasks.py` write shows on the Development page within its 30 s re-read, with no deploy.
 - **Morning check** (T-1211): `scripts/go_no_go.py`, 08:30 IST on trading days, writes GO / NO-GO to
   `local-data/docker/orchestrator-state/morning-check/`.
 - **Secrets** stay in the machine env files and the service-token file; containers get them by mount, never in images

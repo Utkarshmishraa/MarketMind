@@ -8,13 +8,13 @@ from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
 import json
+import os
 import re
 
 ROOT = Path(__file__).resolve().parents[3]
-# One board for MIA + AIAD at the MarketMind root (4 Oct 2026); MIA's own tracker is archived history.
-_SUITE_BOARD = ROOT.parent / 'docs' / 'BOARD.md'
-_PACKAGED_BOARD = ROOT / 'docs' / 'BOARD.md'
-TRACKER = next((path for path in (_SUITE_BOARD, _PACKAGED_BOARD) if path.exists()), ROOT / 'docs' / 'PROJECT_TRACKER.md')
+# One board for MIA + AIAD at the MarketMind root (4 Oct 2026). T-2358: in Docker the live board is the checkout's
+# docs folder mounted read-only (MIA_BOARD_FILE), never a copy built into the image, so a tasks.py write shows at once.
+TRACKER = Path(os.getenv('MIA_BOARD_FILE') or ROOT.parent / 'docs' / 'BOARD.md')
 
 
 def task_state(value: str) -> str:

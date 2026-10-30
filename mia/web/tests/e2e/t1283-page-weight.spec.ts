@@ -36,7 +36,7 @@ async function openDevelopment(page: Page) {
   });
   await page.goto('/development');
   const root = page.locator('main[data-development-board]');
-  await expect(root.locator('[data-panel="waiting"] [data-ticket="T-9203"]')).toContainText('Recommended: Raise it to the measured value');
+  await expect(root.locator('[data-panel="needs-you"] [data-ticket="T-9203"]')).toContainText('Raise it to the measured value');
   return {root, reads};
 }
 

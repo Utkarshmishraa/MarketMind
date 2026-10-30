@@ -29,7 +29,7 @@
 .group dl { display: grid; gap: 3px; margin: 4px 0 0; }
 .group dl > div { display: flex; justify-content: space-between; gap: 8px; font-size: var(--f12); }
 .group dt { color: var(--muted); }
-.group dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.group dd { margin: 0; text-align: right; overflow-wrap: break-word; }
 .valueLines { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .valueLines li { display: flex; justify-content: space-between; gap: 8px; }
 .sub { margin: 0 0 4px; font-size: var(--f14); font-weight: 600; display: flex; gap: 6px; align-items: center; }
@@ -40,7 +40,7 @@
 .restart .line[data-tone='crit'] { color: var(--crit); }
 .causes { margin: 0; padding-left: 16px; font-size: var(--f12); }
 .command { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
-.command code { font-family: 'IBM Plex Mono', Consolas, monospace; font-size: var(--f12); user-select: all; overflow-wrap: anywhere; }
+.command code { font-family: 'IBM Plex Mono', Consolas, monospace; font-size: var(--f12); user-select: all; overflow-wrap: anywhere; }   /* anywhere: a command line with long paths */
 .btnDanger { justify-self: start; padding: 4px 10px; border: 1px solid var(--crit); border-radius: 6px; background: transparent; color: var(--crit);
   font: inherit; font-size: var(--f12); font-weight: 600; cursor: pointer; }
 .btnDanger:disabled { opacity: 0.5; cursor: not-allowed; }

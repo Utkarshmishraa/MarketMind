@@ -9,11 +9,15 @@ nightly full-suite report reuses them instead of copying them). Standard library
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 CLOSED = ("DONE", "SUPERSEDED", "DEFERRED")
+# T-2359 (owner 30 Oct: every ticket has a priority): a ticket created with a "P2 · " prefix, or re-prioritised by the
+# lead, is still the same key
+PRIORITY = re.compile(r"^P[0-3] · ")
 
 
 def _read_json(path: Path) -> dict:
@@ -31,7 +35,7 @@ def open_ticket(root: Path, key: str) -> str | None:
         item = element.get("item") if isinstance(element, dict) else None
         if not item:
             continue
-        title = str(item.get("title", ""))
+        title = PRIORITY.sub("", str(item.get("title", "")))
         status = str(item.get("status", "")).upper()
         if (title == key or title.startswith(key + " ")) and not status.startswith(CLOSED):
             return item.get("id")

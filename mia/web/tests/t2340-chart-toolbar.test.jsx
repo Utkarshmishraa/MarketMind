@@ -175,7 +175,7 @@ describe('T-2340 a pane title (contract and underlying) is never cut', () => {
     const main = head.find(([, sel]) => sel.trim() === '.head')[2];
     expect(main).toMatch(/flex:\s*none/);
     expect(main).toMatch(/white-space:\s*normal/);
-    expect(main).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(main).toMatch(/overflow-wrap:\s*break-word/);   // T-2357: wraps between words, not inside them
     for (const [, sel, body] of head) expect(body, sel).not.toMatch(/nowrap|ellipsis|overflow:\s*(hidden|clip)|max-height|-webkit-line-clamp/);
     // the Charts stylesheet no longer has a fixed-width, cut title (it was 150-200 px with an ellipsis at 1181-1535 px)
     const page = read('components/chart/LiveChart.module.css');

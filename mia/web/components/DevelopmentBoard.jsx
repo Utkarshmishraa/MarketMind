@@ -1,15 +1,16 @@
 'use client';
 // T-1612 (owner 24 Oct 2026: "see if you can redesign the dev board to make it more meaningful than to just look like
-// jira"): the Development page reads as what the work means for the owner, not as a ticket table. First view: what waits
-// on you, what changed for you, what is in the next release and what is being built, above the flow Idea -> Building ->
-// Built -> Live-checked with counts and ages (stuck items say so in words). Second: the same tickets grouped by goal.
-// Third: the full searchable list. Fourth: the architecture (target diagrams + the current architecture, T-1611).
+// jira"; 30 Oct 2026: "can we simplify the dev board, it's too complex to understand right now", "no pending list?"):
+// one summary sentence on top, then four sections in vertical columns: Needs you, Being built now, Still to do and
+// Finished this week (by area). Every card says its priority in a word (urgent, high, normal, low, no priority) and the
+// open sections are sorted by it. Second: the full searchable list. Third: the architecture (target diagrams + the
+// current architecture, T-1611; it has no route of its own).
 // Every derived word comes from lib/dev-board-view.js; the task database (scripts/tasks.py -> docs/BOARD.md) stays
 // the one source and this page is read-only.
 import {useEffect, useMemo, useState} from 'react';
 import {DrawerEntry} from '@/components/ui/Drawer';
 import {useLiveQuery} from '@/lib/use-live-query';
-import {boardView, searchText, STAGES, VIEW, AREAS, GOALS} from '@/lib/dev-board-view';
+import {boardView, groupBy, searchText, STAGES, VIEW, AREAS, GOALS, PRIORITY_WORDS} from '@/lib/dev-board-view';
 import styles from './DevelopmentBoard.module.css';
 import PageHeader from './ui/PageHeader';
 import IconButton from './ui/IconButton';
@@ -41,8 +42,7 @@ export const ARCHITECTURE_DETAIL = [
 ];
 
 export const VIEWS = [
-  {id: 'overview', label: 'For you', title: 'What changed, what waits on you, what comes next'},
-  {id: 'goals', label: 'By goal', title: 'The work grouped by what it is for'},
+  {id: 'overview', label: 'For you', title: 'What needs you, what is being built, what is still to do and what finished this week'},
   {id: 'list', label: 'All tickets', title: 'Every ticket, searchable'},
   {id: 'architecture', label: 'Architecture', title: 'Target and current architecture diagrams'},
 ];
@@ -66,7 +66,8 @@ function writeAddress(view, ticket) {
 
 function Tags({row, showArea = true}) {
   return <span className={styles.tags}>
-    {row.stuck && <span className={styles.stuck} data-stuck-tag>{row.blocked ? 'Blocked' : 'Stuck'}</span>}
+    <span className={styles.priority} data-priority={row.priorityWord}>{row.priorityWord}</span>
+    {row.blocked && <span className={styles.stuck} data-stuck-tag>Blocked</span>}
     {showArea && <span className={styles.tag}>{row.area}</span>}
     <span className={styles.tag} title={row.dateNote} data-date-source={row.dateSource || 'unknown'}>{row.age}</span>
   </span>;
@@ -81,82 +82,53 @@ function Item({row, onOpen, children, showArea = true}) {
   </li>;
 }
 
-/** A list that shows the first few and folds the rest behind "Show n more" (the card grows; it never scrolls inside). */
+/** A list that shows the first few and folds the rest behind "Show all" (the card grows; it never scrolls inside). */
 function Items({rows, onOpen, render, limit = VIEW.preview}) {
   const shown = rows.slice(0, limit), rest = rows.slice(limit);
   const draw = row => render ? render(row) : <Item key={row.id} row={row} onOpen={onOpen} />;
   return <>
     <ul className={styles.items}>{shown.map(draw)}</ul>
-    {rest.length > 0 && <details className={styles.more}><summary>Show {rest.length} more</summary><ul className={styles.items}>{rest.map(draw)}</ul></details>}
+    {rest.length > 0 && <details className={styles.more}><summary>Show all {rows.length}</summary><ul className={styles.items}>{rest.map(draw)}</ul></details>}
   </>;
 }
 
 function Panel({id, title, meaning, count, children, tone}) {
   return <section className={styles.panel} data-panel={id} data-tone={tone} aria-labelledby={`panel-${id}`}>
     <header className={styles.panelHead}><h2 id={`panel-${id}`}>{title}</h2>{count !== undefined && <span className={styles.count}>{count}</span>}</header>
-    <p className={styles.meaning}>{meaning}</p>
+    {meaning && <p className={styles.meaning}>{meaning}</p>}
     {children}
   </section>;
 }
 
-function Grouped({groups, onOpen, empty}) {
-  if (!groups.length) return <p className={styles.empty}>{empty}</p>;
-  return groups.map(group => <div key={group.name} className={styles.group} data-group={group.name}>
+/** Finished this week: the newest first, grouped by the area of the app; the rest folds behind "Show all". */
+function Finished({rows, onOpen}) {
+  const draw = list => groupBy(list, 'area').map(group => <div key={group.name} className={styles.group} data-group={group.name}>
     <h3>{group.name} <span>{group.items.length}</span></h3>
-    <Items rows={group.items} onOpen={onOpen} render={row => <Item key={row.id} row={row} onOpen={onOpen} showArea={false} />} limit={3} />
+    <ul className={styles.items}>{group.items.map(row => <Item key={row.id} row={row} onOpen={onOpen} showArea={false} />)}</ul>
   </div>);
-}
-
-function Flow({flow, onStage}) {
-  return <ol className={styles.flow} aria-label="How work moves: idea, building, built, live-checked" data-testid="dev-flow">
-    {flow.map(stage => <li key={stage.id} data-stage={stage.id}>
-      <button type="button" onClick={() => onStage(stage.id)} title={`${stage.help}. Opens the list of these tickets.`}>
-        <span className={styles.flowLabel}>{stage.label}</span>
-        <b className={styles.flowCount}>{stage.count}</b>
-        <span className={styles.flowMeta}>{stage.oldest !== null ? `oldest ${stage.oldest === 0 ? 'today' : `${stage.oldest} days`}` : 'date unknown'}</span>
-        {stage.stuck > 0 && <span className={styles.stuck}>{stage.stuck} stuck</span>}
-      </button>
-    </li>)}
-  </ol>;
-}
-
-function Overview({view, onOpen, onStage}) {
+  const rest = rows.slice(VIEW.finished);
   return <>
-    <Flow flow={view.flow} onStage={onStage} />
-    <div className={styles.panels}>
-      <Panel id="waiting" title="Waiting on you" tone="act" count={view.waiting.length}
-        meaning={view.waiting.length ? 'Decisions and checks only you can make. The lead\'s recommendation is under each.' : 'Nothing waits on you.'}>
-        {view.waiting.length > 0 && <Items rows={view.waiting} onOpen={onOpen} render={row => <Item key={row.id} row={row} onOpen={onOpen}>
-          <span className={styles.kind} data-kind={row.kind}>{row.kind}</span>
-          <span className={styles.recommend}>{row.recommendation ? <>Recommended: {row.recommendation}</> : 'No recommendation written yet'}</span>
-        </Item>} />}
-      </Panel>
-      <Panel id="changed" title="What changed for you" tone="ok" count={view.changedCount}
-        meaning={`Checked on the live machine in the last ${VIEW.recentDays} days, by area of the app.`}>
-        <Grouped groups={view.changed} onOpen={onOpen} empty={`Nothing was live-checked in the last ${VIEW.recentDays} days.`} />
-      </Panel>
-      <Panel id="release" title="In the next release" tone="info" count={view.releaseCount}
-        meaning={view.releaseLive ? `Built and tested, not live-checked yet. ${view.releaseLive} of them say they are already deployed.` : 'Built and tested, not live-checked yet.'}>
-        <Grouped groups={view.release} onOpen={onOpen} empty="Nothing is built and waiting." />
-      </Panel>
-      <Panel id="building" title="Being built now" tone="info" count={view.building.length}
-        meaning={`Work in progress; stuck means no progress noted for more than ${VIEW.stuckDays.building} days or blocked.`}>
-        {view.building.length ? <Items rows={view.building} onOpen={onOpen} /> : <p className={styles.empty}>Nothing is being built.</p>}
-      </Panel>
-    </div>
+    {draw(rows.slice(0, VIEW.finished))}
+    {rest.length > 0 && <details className={styles.more}><summary>Show all {rows.length}</summary>{draw(rest)}</details>}
   </>;
 }
 
-function Goals({view, onOpen}) {
-  if (!view.goals.length) return <p className={styles.empty}>No tickets yet.</p>;
-  return <div className={styles.columns} data-testid="dev-goals">
-    {view.goals.map(goal => <section key={goal.name} className={styles.panel} data-goal={goal.name} aria-labelledby={`goal-${goal.name}`}>
-      <header className={styles.panelHead}><h2 id={`goal-${goal.name}`}>{goal.name}</h2>{goal.stuck > 0 && <span className={styles.stuck}>{goal.stuck} stuck</span>}</header>
-      <p className={styles.meaning}>{goal.about}</p>
-      <p className={styles.goalFlow}>{STAGES.map(s => `${goal.counts[s.id]} ${s.label.toLowerCase()}`).join(' · ')}{goal.recent ? ` · ${goal.recent} this week` : ''}</p>
-      {goal.open.length ? <Items rows={goal.open} onOpen={onOpen} render={row => <Item key={row.id} row={row} onOpen={onOpen}><span className={styles.kind}>{STAGE_LABEL[row.stage]}</span></Item>} />
-        : <p className={styles.empty}>Everything here is live-checked.</p>}
-    </section>)}
+function Overview({view, onOpen}) {
+  return <div className={styles.panels}>
+    <Panel id="needs-you" title="Needs you" tone="act" count={view.waiting.length}>
+      {view.waiting.length ? <Items rows={view.waiting} onOpen={onOpen} limit={VIEW.needsYou} render={row => <Item key={row.id} row={row} onOpen={onOpen}>
+        {row.recommendation && <span className={styles.recommend}>Suggested: {row.recommendation}</span>}
+      </Item>} /> : <p className={styles.empty}>Nothing needs you right now.</p>}
+    </Panel>
+    <Panel id="building" title="Being built now" tone="info" count={view.building.length}>
+      {view.building.length ? <Items rows={view.building} onOpen={onOpen} /> : <p className={styles.empty}>Nothing is being built right now.</p>}
+    </Panel>
+    <Panel id="todo" title="Still to do" tone="info" count={view.todo.length}>
+      {view.todo.length ? <Items rows={view.todo} onOpen={onOpen} limit={VIEW.todo} /> : <p className={styles.empty}>Nothing is waiting to be started.</p>}
+    </Panel>
+    <Panel id="finished" title="Finished this week" tone="ok" count={view.finished.length}>
+      {view.finished.length ? <Finished rows={view.finished} onOpen={onOpen} /> : <p className={styles.empty}>Nothing was finished this week.</p>}
+    </Panel>
   </div>;
 }
 
@@ -169,7 +141,7 @@ function useSearchIds(query, lean) {
 }
 
 function List({view, onOpen, filters, setFilters, lean}) {
-  const {owner, category, stage, area, goal, query} = filters;
+  const {owner, category, stage, area, goal, priority, query} = filters;
   const set = key => event => setFilters(f => ({...f, [key]: event.target.value}));
   const ids = useSearchIds(query, lean);
   const rows = useMemo(() => view.rows.filter(row => {
@@ -182,12 +154,14 @@ function List({view, onOpen, filters, setFilters, lean}) {
     if (stage !== 'All' && row.stage !== stage) return false;
     if (area !== 'All' && row.area !== area) return false;
     if (goal !== 'All' && row.goal !== goal) return false;
+    if (priority !== 'All' && row.priorityWord !== priority) return false;
     return !query || (ids ? ids.has(r.id) : searchText(r).includes(query.toLowerCase()));
-  }).sort((a, b) => (a.stage === 'live') - (b.stage === 'live') || (b.stuck - a.stuck) || ((b.days ?? -1) - (a.days ?? -1))), [view, owner, category, stage, area, goal, query, ids]);
+  }).sort((a, b) => (a.stage === 'live') - (b.stage === 'live') || (b.stuck - a.stuck) || ((b.days ?? -1) - (a.days ?? -1))), [view, owner, category, stage, area, goal, priority, query, ids]);
   return <div className={styles.listView} data-testid="dev-list">
     <div className={styles.toolbar}>
       <input aria-label="Search tasks" placeholder="Search words or a ticket number" value={query} onChange={set('query')} />
       <label>Stage <select value={stage} onChange={set('stage')}><option value="All">All</option>{STAGES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
+      <label>Priority <select value={priority} onChange={set('priority')}><option value="All">All</option>{Object.values(PRIORITY_WORDS).map(word => <option key={word}>{word}</option>)}</select></label>
       <label>Goal <select value={goal} onChange={set('goal')}><option>All</option>{GOALS.map(([name]) => <option key={name}>{name}</option>)}</select></label>
       <label>Area <select value={area} onChange={set('area')}><option>All</option>{AREAS.map(([name]) => <option key={name}>{name}</option>)}</select></label>
       <label>Owner <select value={owner} onChange={set('owner')}>{['All', 'Codex', 'Claude', 'User'].map(item => <option key={item}>{item}</option>)}</select></label>
@@ -208,17 +182,18 @@ function Architecture() {
   </div>;
 }
 
-/** The header line. The phone gets the short form so the line, About and Refresh stay on one header row from the first
- * paint (the long form wrapped About and dropped the tabs ~31 px on load: CLS 0.51 at 390x844). The hidden form is
- * display:none, so a screen reader reads only one. */
-function HeaderLine({waiting, stuck, live, total}) {
-  return <>
-    <span className={styles.metaLong}>{waiting} waiting on you · {stuck} stuck · {live} of {total} live-checked</span>
-    <span className={styles.metaShort} title={`${waiting} waiting on you · ${stuck} stuck · ${live} of ${total} live-checked`}>{waiting} waiting · {stuck} stuck · {live}/{total} live</span>
-  </>;
+/** The summary sentence at the top. The phone gets the short form so the line, About and Refresh stay on one header
+ * row from the first paint (a long line wrapped About and dropped the tabs ~31 px on load: CLS 0.51 at 390x844). The
+ * hidden form is display:none, so a screen reader reads only one. */
+function HeaderLine({view}) {
+  const short = `${view.waiting.length} need you · ${view.building.length} building · ${view.todo.length} to do`;
+  return <span data-testid="dev-summary">
+    <span className={styles.metaLong}>{view.summary}</span>
+    <span className={styles.metaShort} title={view.summary}>{short}</span>
+  </span>;
 }
 
-const NO_FILTERS = {owner: 'All', category: 'Tasks', stage: 'All', area: 'All', goal: 'All', query: ''};
+const NO_FILTERS = {owner: 'All', category: 'Tasks', stage: 'All', area: 'All', goal: 'All', priority: 'All', query: ''};
 
 export default function DevelopmentBoard({initialView = 'overview'}){
   const [view,setView]=useState(VIEW_IDS.has(initialView)?initialView:'overview'),[selected,setSelected]=useState(null),[copied,setCopied]=useState(false);
@@ -237,7 +212,6 @@ export default function DevelopmentBoard({initialView = 'overview'}){
   const openView=id=>{setView(id);writeAddress(id,selected);};
   const open=id=>{setSelected(id);setCopied(false);writeAddress(view,id);};
   const close=()=>{setSelected(null);writeAddress(view,null);};
-  const onStage=stage=>{setFilters({...NO_FILTERS,stage});setView('list');writeAddress('list',null);};
   const selectedRow=board?.rows.find(row=>row.id===selected);
   // T-1283: a lean row has no details; the open ticket reads its full row once (a full board row already has them)
   const detailRead=useLiveQuery({key:['next',BOARD_URL,'ticket',selected||''],url:`${BOARD_URL}?ticket=${encodeURIComponent(selected||'')}`,enabled:Boolean(lean&&selectedRow?.raw.has_details)});
@@ -245,17 +219,17 @@ export default function DevelopmentBoard({initialView = 'overview'}){
   const settings=useSettingsOverview({enabled:Boolean(full)});   // T-1826: the freeze rows, read only while a ticket is open
   const scopeText=full?(full.scope||'See linked tracker section; scope must be claimed before implementation.'):detailRead.error?`Details unavailable (${detailRead.error}).`:'Reading the details…';
   async function copyHandoff(){if(!full)return;const r=full;try{await navigator.clipboard.writeText(`${HANDOFF_WHERE} Read CLAUDE.md, docs/CODEX-ONBOARDING.md and docs/BOARD.md (status block, then your ticket row).\nTask ${r.id}: ${r.title}\nOwner: ${r.owner}; reviewer: ${r.reviewer}.\nScope/acceptance: ${r.scope}\nCurrent status: ${r.reported_status}\nTicket first: set it IN PROGRESS before editing; commit only your files (git commit -- paths); run the tests; never --no-verify; set IN REVIEW with the commit. No broker orders. ${handoffFreeze(settings.data?.settings)}`);setCopied(true);}catch{setCopied(false);}}
-  const waiting=board?.waiting.length||0, stuck=board?board.flow.reduce((n,s)=>n+s.stuck,0):0;
+  const waiting=board?.waiting.length||0;
   return <main className={styles.page} data-development-board data-view={view}>
-    <PageHeader title="Development board" purpose="What the build work means for you: what waits on you, what changed, what comes in the next release and what is being built. Read-only; the task database is the source."
-      meta={board?<HeaderLine waiting={waiting} stuck={stuck} live={board.flow.find(s=>s.id==='live').count} total={board.tasks.length}/>:error?'Unavailable':'Loading…'}
+    <PageHeader title="Development board" purpose="What the build work means for you: what needs you, what is being built, what is still to do and what finished this week. Read-only; the task database is the source."
+      meta={board?<HeaderLine view={board}/>:error?'Unavailable':'Loading…'}
       actions={<IconButton icon="refresh" label={refreshing?'Refreshing…':'Refresh board'} busy={refreshing} onClick={()=>read.refetch()} />} />
     {error&&<p className={styles.error} role="alert">{error}{data&&' Showing the last fetched snapshot; current stages may have changed.'}</p>}
     <div className={styles.views} role="tablist" aria-label="Development views">
-      {VIEWS.map(item=><button key={item.id} type="button" role="tab" aria-selected={view===item.id} data-dev-view-tab={item.id} title={item.title} onClick={()=>openView(item.id)}>{item.label}{item.id==='overview'&&waiting>0?<b className={styles.badge} aria-label={`${waiting} waiting on you`}>{waiting}</b>:null}</button>)}
+      {VIEWS.map(item=><button key={item.id} type="button" role="tab" aria-selected={view===item.id} data-dev-view-tab={item.id} title={item.title} onClick={()=>openView(item.id)}>{item.label}{item.id==='overview'&&waiting>0?<b className={styles.badge} aria-label={`${waiting} need you`}>{waiting}</b>:null}</button>)}
     </div>
     <div className={styles.scroll} role="tabpanel" aria-label={VIEWS.find(v=>v.id===view).label} aria-busy={refreshing}>
-      {view==='architecture'?<Architecture/>:board?(view==='goals'?<Goals view={board} onOpen={open}/>:view==='list'?<List view={board} onOpen={open} filters={filters} setFilters={setFilters} lean={lean}/>:<Overview view={board} onOpen={open} onStage={onStage}/>)
+      {view==='architecture'?<Architecture/>:board?(view==='list'?<List view={board} onOpen={open} filters={filters} setFilters={setFilters} lean={lean}/>:<Overview view={board} onOpen={open}/>)
         :<p className={styles.empty}>{error?'No board snapshot loaded. Refresh to retry.':'Reading the board…'}</p>}
     </div>
     <footer className={styles.footer}><span>Source: {data?.source||'docs/BOARD.md'} · Saved {savedTime(data?.updated_at)}</span><span>{error&&data?'Retained snapshot · ':''}Last read {savedTime(fetchedAt)} · checks every 30 s while visible</span></footer>

@@ -75,7 +75,7 @@ describe('T-2173 phone: KPI tiles wrap, no sideways scroll', () => {
   });
 
   it('a phone KPI change line may wrap; it is never forced onto one line past its tile', () => {
-    expect(rule(kpiBlock(read('lib/ui-core/ui.css')), '.ui-kpi-change')).toMatch(/min-width:\s*0;[^}]*overflow-wrap:\s*anywhere/);
+    expect(rule(kpiBlock(read('lib/ui-core/ui.css')), '.ui-kpi-change')).toMatch(/min-width:\s*0;[^}]*overflow-wrap:\s*break-word/);   // T-2357
   });
 });
 

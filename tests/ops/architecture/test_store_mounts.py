@@ -17,6 +17,9 @@ from .index import ROOT, load_owners
 
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
 BIND_ROOT = re.compile(r"^\$\{MARKETMIND_DATA_ROOT[^}]*\}/(?P<key>.+)$")
+# T-2358 (owner review, 30 Oct): the one bind outside the data root is the checkout's docs folder, mounted read-only so
+# the Development page reads the live board; it is a store like any other (key "board-docs", one owner in owners.yaml)
+BOARD_BIND = "${MARKETMIND_BOARD_DIR:?Run Run-Docker.ps1 first}"
 
 
 def store_key(mount: dict) -> str:
@@ -24,6 +27,9 @@ def store_key(mount: dict) -> str:
     source = str(mount["source"])
     if mount["type"] == "volume":
         return source
+    if source == BOARD_BIND:
+        assert mount.get("read_only") is True, "the board docs bind is read-only"
+        return "board-docs"
     found = BIND_ROOT.match(source)
     assert found, f"bind source outside the data root: {source}"
     return found["key"].rstrip("/")

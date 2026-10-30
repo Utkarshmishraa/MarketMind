@@ -15,7 +15,7 @@
 .figure figcaption { font-size: 13px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
 .drawing { max-width: 760px; }
 .drawing :global(svg) { display: block; width: 100%; height: auto; }
-.notes { margin: 8px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.notes { margin: 8px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.5; overflow-wrap: break-word; }
 .notes li + li { margin-top: 4px; }
 .open { display: inline-block; margin-top: 8px; font-size: 13px; color: var(--up); }
 .parts { margin: 0; display: flex; flex-direction: column; gap: 10px; }

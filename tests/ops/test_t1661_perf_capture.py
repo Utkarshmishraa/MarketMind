@@ -75,7 +75,7 @@ def items(root: Path) -> list[dict]:
 
 
 def perf_rows(root: Path) -> list[dict]:
-    return [it for it in items(root) if it["title"].startswith("[perf] ")]
+    return [it for it in items(root) if it["title"].removeprefix("P2 · ").startswith("[perf] ")]
 
 
 def probe(probe_dir: Path, at: str, over: list[dict], error: str | None = None) -> None:
@@ -147,7 +147,7 @@ def test_two_probes_in_a_row_make_one_ticket_then_newer_numbers_update_it(tmp_pa
     note = w.step(T0 + 0.5 * H)
     assert note["tickets"] == ["[perf] read atm-signals: created T-002"]
     [row] = perf_rows(repo)
-    assert row["title"] == "[perf] read atm-signals over budget" and row["owner"] == "Claude" and row["status"] == "TODO"
+    assert row["title"] == "P2 · [perf] read atm-signals over budget" and row["owner"] == "Claude" and row["status"] == "TODO"
     assert "2400 ms against its budget 500 ms" in row["details"]
     # the same probe file again is not counted twice; a newer probe within 2 h adds nothing
     assert w.step(T0 + 0.6 * H)["tickets"] == []
@@ -215,8 +215,8 @@ def test_part_a_route_over_budget_for_15_min_makes_the_same_kind_of_ticket_api_r
     assert sorted(note["tickets"]) == ["[perf] /market-insight settled: created T-003",
                                        "[perf] api market-data /api/market/option-chain/{symbol}: created T-002"]
     titles = sorted(r["title"] for r in perf_rows(repo))
-    assert titles == ["[perf] /market-insight settled over budget",
-                      "[perf] api market-data /api/market/option-chain/{symbol} over budget"]
+    assert titles == ["P2 · [perf] /market-insight settled over budget",
+                      "P2 · [perf] api market-data /api/market/option-chain/{symbol} over budget"]
     api = next(r for r in perf_rows(repo) if "api market-data" in r["title"])
     assert "API read market-data /api/market/option-chain/{symbol} 1900 ms against its budget 500 ms" in api["details"]
     # read at most every 5 minutes; a route that is not built yet (None) changes nothing
@@ -231,3 +231,17 @@ def test_open_ticket_matches_the_key_exactly_not_a_longer_key(tmp_path, repo):
     assert code == 0, out
     assert pc.open_ticket(repo, "[perf] read atm-signals") is None
     assert pc.open_ticket(repo, "[perf] read atm-signals-extra") == "T-002"
+
+
+def test_a_reprioritised_ticket_is_still_found_by_its_key(tmp_path):
+    # T-2359: perf tickets start at P2 and the lead may move them to P1; the key still finds the one open ticket
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("t2359_board_tickets", Path(__file__).resolve().parents[2] / "scripts" / "board_tickets.py")
+    board_tickets = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(board_tickets)
+    (tmp_path / "docs").mkdir()
+    rows = [{"item": {"id": "T-9", "title": "P1 · [perf] read inbox over budget", "status": "TODO"}},
+            {"item": {"id": "T-8", "title": "P2 · [perf] read news over budget", "status": "DONE"}}]
+    (tmp_path / "docs" / "board.json").write_text(json.dumps({"schema": 2, "elements": rows}), encoding="utf-8")
+    assert board_tickets.open_ticket(tmp_path, "[perf] read inbox") == "T-9"
+    assert board_tickets.open_ticket(tmp_path, "[perf] read news") is None

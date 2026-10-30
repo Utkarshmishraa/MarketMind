@@ -31,13 +31,13 @@ def test_no_python_image_copies_the_whole_tree():
         assert PRUNE.search(df), name
 
 
-def test_only_the_server_gets_the_board():
+def test_no_image_carries_the_board():
+    # T-2358: the server reads the live board from the read-only docs bind (MIA_BOARD_FILE); no image holds a copy,
+    # so a board-only commit changes no image and the page never shows the board as of the last build
     builds = _python_builds()
-    assert builds["server"]["target"] == "server"
-    assert "FROM api AS server\nCOPY docs/BOARD.md /opt/mia/docs/BOARD.md" in builds["server"]["dockerfile_inline"]
-    for name in ("decisions", "trades", "market-data"):
-        assert builds[name].get("target") == "api", name             # the last stage would be the server's
+    for name in ("server", "decisions", "trades", "market-data"):
+        assert builds[name].get("target") == "api", name
     builds["live-signals"] = FEED["services"]["live-signals"]["build"]   # T-2123: its own project and context
-    for name in ("live-signals", "jobs"):
-        assert "BOARD.md /opt" not in builds[name]["dockerfile_inline"], name
+    for name, build in builds.items():
+        assert "BOARD.md /opt" not in build["dockerfile_inline"] and "AS server" not in build["dockerfile_inline"], name
     assert builds["server"]["dockerfile_inline"] == COMPOSE["x-python-defaults"]["build"]["dockerfile_inline"]

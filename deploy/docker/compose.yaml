@@ -48,8 +48,6 @@ x-python-defaults: &python-defaults
       USER 10001:10001
       ENV PYTHONPATH=/opt/mia:/opt/mia/server
       CMD ["python", "-c", "import time; time.sleep(3600)"]
-      FROM api AS server
-      COPY docs/BOARD.md /opt/mia/docs/BOARD.md
     target: api
   user: "10001:10001"
   read_only: true
@@ -221,13 +219,14 @@ services:
     image: marketmind/server:${MARKETMIND_IMAGE_TAG:-prod}
     build:
       <<: *python-build
-      target: server   # T-1749: the API image plus the board (docs/BOARD.md; the Development page's source)
+      target: api   # T-2358: no board in the image; the live board is the read-only docs bind below
     command: [uvicorn, src.app_factory:create_app, --factory, --host, 0.0.0.0, --port, "8000"]
     environment:
       <<: *python-environment
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       SERVER_DATA_DIR: /opt/mia/server/data
       SERVER_KITE_ENV_FILE: /var/lib/mia/server-kite/.env.local   # T-946: the D: bind, outside the data volume
+      MIA_BOARD_FILE: /opt/mia/board/BOARD.md   # T-2358: the Development page reads the live board (bind below)
       INSIGHT_KITE_SESSION_FILE: /var/lib/mia/insight-session/session.env
       SERVER_LOG_DIR: /opt/mia/server/data/logs
       DATA_DIR: /opt/mia/server/data
@@ -271,6 +270,14 @@ services:
         target: /var/lib/mia/kite-limiter
         volume:
           nocopy: true
+      # T-2358 (owner 30 Oct: the Development page lagged every build): the checkout's docs folder, read-only, so a
+      # tasks.py write shows on the page without a deploy. A folder, not the file: tasks.py replaces BOARD.md by rename.
+      - type: bind
+        source: ${MARKETMIND_BOARD_DIR:?Run Run-Docker.ps1 first}
+        target: /opt/mia/board
+        read_only: true
+        bind:
+          create_host_path: false
       # T-946 (owner 22 Oct): the server's data root is a named volume; the D: folder server-state stays a bind only for the
       # Kite env file (.env.local, written by an atomic rename that a single-file bind mount cannot take): SERVER_KITE_ENV_FILE.
       - type: bind
