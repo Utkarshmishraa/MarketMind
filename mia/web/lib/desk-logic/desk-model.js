@@ -210,9 +210,10 @@
   // T-1288: what an APPROACHING option row's entry and stop are, in words from the payload only (staged.py: the premium
   // entry and stop are set when the underlying breaks its previous-day level; a CE breaks above, a PE below). Null when
   // the row is not APPROACHING.
-  function approachPlan(item, idea) {
+  // T-2394: {watch: true} also reads a contract watch event (queue.watch WATCHLIST: the same underlying trigger, no entry yet)
+  function approachPlan(item, idea, {watch = false} = {}) {
     const lv = levelsOfItem(item, idea);
-    if (!lv.approaching) return null;
+    if (!lv.approaching && !(watch && lv.c)) return null;
     const und = lv.c?.underlying || lv.pay.symbol || idea?.symbol || 'the underlying';
     const type = String(lv.c?.option_type || '').toUpperCase();
     const dir = type === 'PE' ? 'below' : type === 'CE' ? 'above' : 'past';
@@ -1197,7 +1198,7 @@
     return {monitor: r.monitor || null, testQueue: r.testQueue || null, picks: r.picks || null, observed: r.observed || null, plan: r.plan || null,
       ideas: r.ideas || null, history: r.history || null, budget: r.budget || null, session: r.session || null, limits: r.limits || {},
       outcomes: r.outcomes || null, riskDay: r.riskDay || null, seen: r.seen || new Map(), alertHistory: r.alertHistory || null,
-      dayPolicy: r.dayPolicy || null, sessionDays: r.sessionDays || null, familyEvidence: r.familyEvidence || null, soundNote: typeof r.soundNote === 'function' ? r.soundNote : () => ''};
+      dayPolicy: r.dayPolicy || null, sessionDays: r.sessionDays || null, familyEvidence: r.familyEvidence || null, indices: r.indices || null, soundNote: typeof r.soundNote === 'function' ? r.soundNote : () => ''};
   }
   // The Desk's same-origin reads and their poll periods (ms), one list for both Desks.
   const API_BASE = '/api/orchestrator';
