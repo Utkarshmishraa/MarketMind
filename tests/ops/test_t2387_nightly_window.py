@@ -20,8 +20,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts"))
-from git_env import sandbox_git_env   # noqa: E402  (T-1628: never inherit GIT_* into a fixture repo)
+pytestmark = pytest.mark.usefixtures("git_sandbox")   # T-1628: git runs only in a sandboxed environment
 
 
 def _load(name: str, path: Path):
@@ -116,7 +115,7 @@ def _alive(pid: int) -> bool:
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux") or shutil.which("bash") is None, reason="runs the bash gate")
-def test_stopping_run_gate_stops_its_whole_process_tree(tmp_path):
+def test_stopping_run_gate_stops_its_whole_process_tree(tmp_path, git_sandbox):
     repo = tmp_path / "repo"
     (repo / "scripts").mkdir(parents=True)
     shutil.copy(ROOT / "scripts" / "run-gate.sh", repo / "scripts" / "run-gate.sh")
@@ -124,7 +123,7 @@ def test_stopping_run_gate_stops_its_whole_process_tree(tmp_path):
     (repo / "scripts" / "market_hours_guard.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
     (repo / "scripts" / "heavy-run.sh").write_text("heavy_run_acquire() { :; }\nheavy_gate_memory() { echo '1 1'; }\n",
                                                    encoding="utf-8")
-    env = sandbox_git_env(tmp_path / "home")
+    env = dict(git_sandbox)
     for args in (["init", "-q"], ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "x"]):
         subprocess.run(["git", "-C", str(repo), *args], check=True, env=env)
     pids = tmp_path / "pids"
