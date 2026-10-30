@@ -1014,7 +1014,7 @@ body {
   overflow: hidden;
   min-height: 58px;
 }
-.headline, .desc, .sub, .detail-value { overflow-wrap: anywhere; word-break: break-word; }
+.headline, .desc, .sub, .detail-value { overflow-wrap: break-word; word-break: break-word; }
 .tags { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
 .tag { font-size: 12px; border: 0.5px solid var(--chip-border); color: #cdd5df; padding: 2px 6px; border-radius: 999px; background: #1b212a; }
 .why { margin-top: 8px; border-left: 2px solid rgba(84, 209, 138, 0.72); padding: 7px 8px; background: rgba(84, 209, 138, 0.08); border-radius: 8px; font-size: 13px; }
@@ -1034,7 +1034,7 @@ body {
 .ev-signal { font-weight: 700; font-size: 12px; }
 .ev-conf { font-family: 'IBM Plex Mono', monospace; color: #a9b2bf; text-align: right; }
 .ev-src { font-family: 'IBM Plex Mono', monospace; color: #a9b2bf; text-align: right; }
-.ev-driver { color: #cdd5df; font-style: italic; white-space: normal; overflow-wrap: anywhere; }
+.ev-driver { color: #cdd5df; font-style: italic; white-space: normal; overflow-wrap: break-word; }
 .evidence-more { font-size: 12px; color: #a9b2bf; margin-top: 3px; }
 
 /* AI insight row at card footer */
@@ -2667,3 +2667,9 @@ html[data-density='comfort'] .viewport-layout .content-wrap { padding: 10px 20px
 [data-urgency='act'] { --u: var(--crit); --uBg: var(--critBg); --uL: var(--critL); }
 [data-urgency='watch'] { --u: var(--act); --uBg: var(--actBg); --uL: var(--actL); }
 [data-urgency='info'] { --u: var(--text); --uBg: var(--panel2); --uL: var(--line); }
+
+/* T-2357: THE card grid (one rule; never repeat(N, minmax(0, 1fr)) for cards). The column count follows the grid's
+   OWN width, not the screen's: each column is at least --card-min wide (default 160px, never wider than the grid), so a
+   card in a narrow column gets fewer, wider columns instead of 10 px tracks that break words letter by letter.
+   Use: className={`${styles.x} fit-grid`} and set --card-min / gap in the module. */
+.fit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--card-min, 160px), 100%), 1fr)); }

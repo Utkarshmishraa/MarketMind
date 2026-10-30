@@ -246,7 +246,7 @@ function OiCard({ oi }) {
   return (
     <section className={styles.card} aria-labelledby="live-chart-oi" data-testid="live-chart-oi-card">
       <h2 id="live-chart-oi" className={styles.cardHead}>Option chain <span className={styles.dim}>context · walls held no more often than other strikes (10 sessions)</span></h2>
-      <dl className={styles.kv}>
+      <dl className={`${styles.kv} fit-grid`}>
         <div><dt>Most put OI</dt><dd>{sideText(f.support)}</dd></div>
         <div><dt>Most call OI</dt><dd>{sideText(f.resist)}</dd></div>
         <div><dt>Max pain</dt><dd>{f.maxPain === null ? 'not served' : fmtQty(f.maxPain)}</dd></div>
@@ -277,7 +277,7 @@ function SessionCard({ facts, indexSeries }) {
     <section className={styles.card} aria-labelledby="live-chart-sess" data-testid="live-chart-session-facts">
       <h2 id="live-chart-sess" className={styles.cardHead}>Shown session <span className={styles.dim}>closed candles · not a signal</span></h2>
       {!facts ? <p className={styles.dim}>No closed candles yet.</p> : (
-        <dl className={styles.kv}>
+        <dl className={`${styles.kv} fit-grid`}>
           <div><dt>Open</dt><dd className={styles.num}>{fmtPrice(facts.open)}</dd></div>
           <div><dt>High / low</dt><dd className={styles.num}>{fmtPrice(facts.high)} / {fmtPrice(facts.low)}</dd></div>
           <div><dt>Last close</dt><dd className={styles.num}>{fmtPrice(facts.close)}</dd></div>
@@ -307,7 +307,7 @@ function OnSymbolCard({ view, fills, fillsAsOfText, symbolIdeas, lastPrice, nowM
       {t ? (
         <>
           <p className={styles.strong}>{contractLabel(t)}</p>
-          <dl className={styles.kv}>
+          <dl className={`${styles.kv} fit-grid`}>
             <div><dt>Position</dt><dd>{t.side} {fmtQty(t.quantity)} · {t.status === 'OPEN' ? 'open' : 'closed today'}</dd></div>
             <div><dt>{t.status === 'OPEN' ? 'Open average' : 'Entry average'}</dt><dd>{fmtPrice(t.status === 'OPEN' ? t.avg_price : (t.entry_price ?? t.avg_price))}</dd></div>
             <div><dt>First entry (anchor)</dt><dd>{fmtPrice(t.anchor_entry)}</dd></div>

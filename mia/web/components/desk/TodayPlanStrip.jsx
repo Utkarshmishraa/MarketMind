@@ -14,7 +14,7 @@ export default function TodayPlanStrip({sessionPlan, error = ''}) {
         <h2>Today's plan</h2>
         <FactSource source={plan?.source || 'Orchestrator inbox'} asOf={plan?.as_of || view.bias?.as_of} stale={plan?.bias?.stale} />
       </header>
-      {view.available ? <div className={styles.recapMetrics}>
+      {view.available ? <div className={`${styles.recapMetrics} fit-grid`}>
         <div><Bias bias={view.bias} testid="desk-today-plan-bias" /></div>
         <div className={styles.levels} data-testid="desk-today-plan-levels">
           <h2>Levels to watch · NIFTY</h2>

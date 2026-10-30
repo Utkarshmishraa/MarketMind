@@ -27,15 +27,15 @@
 .workspace .limit { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .limit input { width: 75px; }
 .actions { justify-content: flex-start; margin-top: 10px; }
-.hint, .workspace small { color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.hint, .workspace small { color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: break-word; }
 .hint { margin: 8px 0 0; }
 .workspace small { display: block; }
 .details { margin-top: 10px; }
 .details summary { cursor: pointer; color: var(--text); padding: 4px 0; }
-.details pre { font-size: 12px; margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
-.error { color: var(--danger, #f18074); overflow-wrap: anywhere; }
+.details pre { font-size: 12px; margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }   /* anywhere: raw output with long paths / ids */
+.error { color: var(--danger, #f18074); overflow-wrap: break-word; }
 .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
-.savedRun { padding: 12px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.savedRun { padding: 12px 0; border-top: 1px solid var(--border); overflow-wrap: break-word; }
 .savedRun:first-of-type { margin-top: 10px; }
 .savedRun button { margin-top: 8px; }
 .savedRun p { margin: 6px 0; }

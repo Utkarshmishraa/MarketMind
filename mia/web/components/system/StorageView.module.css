@@ -18,6 +18,6 @@
 .pairs { margin: 0; display: grid; gap: 4px; font-size: var(--f14); }
 .pairs > div { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 8px; }
 .pairs dt { color: var(--muted); }
-.pairs dd { margin: 0; overflow-wrap: anywhere; }
+.pairs dd { margin: 0; overflow-wrap: break-word; }
 .list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
-.list p { margin: 0; overflow-wrap: anywhere; }
+.list p { margin: 0; overflow-wrap: break-word; }

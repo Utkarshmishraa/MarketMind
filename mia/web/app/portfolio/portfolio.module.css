@@ -3,7 +3,7 @@
   color: var(--text);
   font-size: 14px;
   line-height: 1.5;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .toolbar {
@@ -112,7 +112,7 @@
   .kiteCards :is(table, tbody, tr, td) { display: block; }
   .kiteCards tbody { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--card-min-w), 100%), 1fr)); gap: var(--gap); }
   .kiteCards tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; padding: 8px; border: 1px solid var(--border); border-radius: 7px; min-width: 0; }
-  .kiteCards td { padding: 0; border-bottom: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+  .kiteCards td { padding: 0; border-bottom: 0; text-align: left; white-space: normal; overflow-wrap: break-word; min-width: 0; }
   .kiteCards td:first-child { grid-column: 1 / -1; font-weight: 600; }
   .kiteCards td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 11px; }
 }

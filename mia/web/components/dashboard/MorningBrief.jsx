@@ -80,7 +80,7 @@ export default function MorningBrief({plan, leaders, laggards, movers, source, a
           </> : <p>{view.planError ? `Not available (${view.planError})` : 'Not available (premarket plan not loaded)'}</p>}
         </div>
       </div>
-      {brief && <div className={styles.columns}>
+      {brief && <div className={`${styles.columns} fit-grid`}>
         <section><h2>Market signals</h2><Metric label="India VIX" item={brief.india_vix} /><Metric label="PCR · NIFTY" item={brief.pcr} /></section>
         <section><h2>Today’s calendar</h2><small className={styles.source} title={brief.events.as_of || undefined}>{factSourceText('Calendar', brief.events.as_of, view.planStale)}</small>
           {view.calendar.kind === 'listed' ? <ul>{brief.events.items.map((item, i) => <li key={`${item.kind}-${i}`}>{item.label}{item.symbols?.length ? ` · ${item.symbols.join(', ')}` : ''}</li>)}</ul>

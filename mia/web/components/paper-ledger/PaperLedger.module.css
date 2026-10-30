@@ -31,7 +31,7 @@
 .session h2 { margin: 0 0 10px; font-size: 19px; }
 .sessionGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 10px; margin-top: 10px; }
 .sessionCard { display: grid; gap: 6px; min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); }
-.sessionCard strong { overflow-wrap: anywhere; }
+.sessionCard strong { overflow-wrap: break-word; }
 .sessionMeta { color: var(--muted); font-size: 13px; }
 .sessionValues { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; }
 @media (max-width: 650px) {

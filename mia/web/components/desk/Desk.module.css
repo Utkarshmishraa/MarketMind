@@ -38,7 +38,7 @@ button.lanehead { cursor: pointer; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; font-size: var(--f12); color: var(--muted); }
 .legendItem { display: inline-flex; align-items: center; gap: 4px; }
 .legend .glyph { margin-top: 0; }
-.rname { grid-area: name; font-size: var(--f14); font-weight: 600; overflow-wrap: anywhere; }
+.rname { grid-area: name; font-size: var(--f14); font-weight: 600; overflow-wrap: break-word; }
 .rmetric { grid-area: metric; font-variant-numeric: tabular-nums; }
 /* T-2009: the row metric's tone (desk-rows.js metricTone: R or P&L up = green, down = red, stale = muted) */
 .rmetric[data-tone="up"] { color: var(--ok); }
@@ -55,7 +55,7 @@ button.lanehead { cursor: pointer; }
 .rbt { flex-basis: 100%; color: var(--act); }                       /* T-2261: the backtest as advice: amber, green when it makes money */
 .rbt[data-tone="ok"] { color: var(--ok); }
 .rpaper { flex-basis: 100%; color: var(--muted); }                  /* T-2112: the paper result, never read as real P&L */
-.rlvl { grid-area: lvl; font-variant-numeric: tabular-nums; color: var(--muted); overflow-wrap: anywhere; }
+.rlvl { grid-area: lvl; font-variant-numeric: tabular-nums; color: var(--muted); overflow-wrap: break-word; }
 .rchips { grid-area: chips; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .dots { display: inline-flex; gap: 2px; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); display: inline-block; }
@@ -112,7 +112,7 @@ button.lanehead { cursor: pointer; }
 .scorerow { display: grid; grid-template-columns: minmax(0, 1fr) 80px auto; gap: 6px; align-items: center; }
 .scorebar { height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; }
 .scorebar i { display: block; height: 100%; background: var(--info); }
-.ai { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ai { white-space: pre-wrap; overflow-wrap: break-word; }
 .aiask { display: flex; gap: 6px; margin-top: 6px; }
 .aiask input { flex: 1; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-control); padding: 2px 6px; font: inherit; }
 .drawlist { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -121,7 +121,7 @@ button.lanehead { cursor: pointer; }
 .priorAlerts { display: grid; gap: 4px; }
 .priorAlerts h3 { margin: 0; font-size: var(--f12); color: var(--muted); }
 .priorAlerts ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.priorAlerts li { display: grid; gap: 2px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
+.priorAlerts li { display: grid; gap: 2px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: break-word; }
 .priorAlerts li > span:first-child { font-variant-numeric: tabular-nums; }
 .priorAlerts li > strong { font-weight: 600; }
 .notice { margin: 4px 0; }

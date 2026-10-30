@@ -15,7 +15,7 @@
   color: var(--text);
   font-size: 14px;
   line-height: 1.5;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .section :global(.panel-title) {
@@ -54,7 +54,7 @@
 
 .section :is(th, td) {
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .section pre {
