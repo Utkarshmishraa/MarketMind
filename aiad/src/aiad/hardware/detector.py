@@ -11,6 +11,9 @@ import platform
 import re
 import shutil
 import subprocess
+import threading
+import time
+from collections import deque
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -30,7 +33,33 @@ class CpuInfo(BaseModel):
     model: str | None = None
     physical_cores: int | None = None
     logical_cores: int | None = None
-    utilization_percent: float | None = None
+    utilization_percent: float | None = None   # T-2451: the CpuWindow mean, not one sample
+
+
+# T-2451: one 0.2 s CPU sample above the limit refused AI work. The load a snapshot reports is the mean of this
+# process's samples of the last CPU_WINDOW_SECONDS (at most CPU_WINDOW_SAMPLES), so a short spike is smoothed.
+CPU_WINDOW_SECONDS = 30.0
+CPU_WINDOW_SAMPLES = 5
+
+
+class CpuWindow:
+    def __init__(self, seconds: float = CPU_WINDOW_SECONDS, size: int = CPU_WINDOW_SAMPLES,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        self._seconds, self._size, self._clock = seconds, size, clock
+        self._samples: deque[tuple[float, float]] = deque()
+        self._lock = threading.Lock()
+
+    def add(self, percent: float) -> float:
+        """Record one sample; the mean of the samples still inside the window (this one included)."""
+        now = self._clock()
+        with self._lock:
+            self._samples.append((now, float(percent)))
+            while self._samples and (now - self._samples[0][0] > self._seconds or len(self._samples) > self._size):
+                self._samples.popleft()
+            return round(sum(p for _, p in self._samples) / len(self._samples), 1)
+
+
+CPU_WINDOW = CpuWindow()
 
 
 class RamInfo(BaseModel):
@@ -200,7 +229,7 @@ def snapshot(runner: Runner = default_runner, cpu_sample_seconds: float = 0.2) -
         ram = RamInfo()
         missing.append("ram")
     try:
-        util: float | None = psutil.cpu_percent(interval=cpu_sample_seconds)
+        util: float | None = CPU_WINDOW.add(psutil.cpu_percent(interval=cpu_sample_seconds))
     except (psutil.Error, OSError):
         util = None
         missing.append("cpu.utilization")
