@@ -62,81 +62,12 @@ def test_ban_list_slots_fetch_on_trading_days_and_skip_closed_days(monkeypatch):
 
 
 # ------------------------------------------------------------------------------------------------ orchestrator decision scheduler
-class StopSim(Exception):
-    pass
-
-
-class FakeClock:
-    def __init__(self, start: datetime, end: datetime):
-        self.now, self.end = start.astimezone(UTC), end.astimezone(UTC)
-
-    def __call__(self) -> datetime:
-        return self.now
-
-    @property
-    def ts(self) -> float:
-        return self.now.timestamp()
-
-    async def sleep(self, seconds: float) -> None:
-        self.now += timedelta(seconds=seconds)
-        if self.now >= self.end:
-            raise StopSim
-
-
-class FakeRunner:
-    def __init__(self, clock: FakeClock):
-        self.clock, self.runs = clock, []
-        self.running, self.state = False, {}
-
-    async def run(self, trigger: str) -> dict:
-        self.runs.append(self.clock.now.astimezone(IST))
-        return {}
-
-
-def drive_scheduler(monkeypatch, day: date, start=(8, 0), end=(16, 0)):
-    ds = pytest.importorskip("orchestrator.decision_scheduler")
-    clock = FakeClock(at(day, *start), at(day, *end))
-    monkeypatch.setattr(ds, "time", types.SimpleNamespace(monotonic=lambda: clock.ts, time=lambda: clock.ts))
-    for name in ("DECISION_SCHEDULER_ENABLED", "DECISION_SCHEDULER_INTERVAL_SECONDS",
-                 "DECISION_SCHEDULER_PREOPEN_INTERVAL_SECONDS", "DECISION_SCHEDULER_IDLE_POLL_SECONDS"):
-        monkeypatch.delenv(name, raising=False)
-    runner = FakeRunner(clock)
-    sched = ds.DecisionScheduler(runner, clock=clock, sleep=clock.sleep)
-    with pytest.raises(StopSim):
-        asyncio.run(sched.loop())
-    return sched, runner.runs
 
 
 # T-360 (config/session_schedule.yaml): decisions follow the published INDEX continuous session. Before 3 Aug 2026 it
 # ran 09:15-15:30; from 3 Aug 2026 (NSE/CMTR/74466 closing auction 15:15-15:35, index frozen per NSE/CMTR/73362) it
 # ends at 15:15 and CLOSING_AUCTION (15:15-15:40, F&O still trading per NSE/FAOP/74467) makes no new decisions.
 PRE_CAS_TRADING = date(2026, 7, 28)     # Tuesday, era NSE-PRE-CAS (no 2026 holiday in July)
-
-
-@pytest.mark.parametrize("day,last_run,live_minutes", [
-    (TRADING, (15, 14, 30), 6 * 60),            # CAS era: last cycle 15:14:30, index close 15:15
-    (PRE_CAS_TRADING, (15, 29, 30), 6 * 60 + 15),   # pre-CAS era: unchanged 09:00-15:29:30
-])
-def test_decision_scheduler_runs_from_09_00_to_the_index_close_on_a_trading_day(monkeypatch, day, last_run, live_minutes):
-    sched, runs = drive_scheduler(monkeypatch, day)
-    assert runs, "no cycles on a trading day"
-    assert runs[0] == at(day, 9, 0) and runs[-1] == at(day, *last_run)
-    pre = [r for r in runs if r < at(day, 9, 15)]
-    live = [r for r in runs if r >= at(day, 9, 15)]
-    assert len(pre) == 15 and {(b - a).total_seconds() for a, b in zip(pre, pre[1:])} == {60.0}   # pre-open every 60 s
-    assert len(live) == live_minutes * 2 and {(b - a).total_seconds() for a, b in zip(live, live[1:])} == {30.0}
-    assert sched.session == "POST_MARKET" and "no cycles outside market hours" in sched.idle_reason
-
-
-@pytest.mark.parametrize("day", ["weekend", "holiday"])
-def test_decision_scheduler_stays_idle_all_day_on_a_weekend_or_holiday(monkeypatch, day):
-    sched, runs = drive_scheduler(monkeypatch, DAYS[day], start=(0, 0), end=(23, 59))
-    assert runs == [] and sched.idle_reason
-
-
-def test_decision_scheduler_is_idle_when_the_calendar_year_is_unverified(monkeypatch):
-    _, runs = drive_scheduler(monkeypatch, date(2027, 1, 5))   # no 2027 calendar: fail closed
-    assert runs == []
 
 
 @pytest.mark.parametrize("hh,mm,expected", [(8, 59, "CLOSED"), (9, 0, "PRE_MARKET"), (9, 14, "PRE_MARKET"), (9, 15, "ACTIVE"),

@@ -206,10 +206,10 @@ def test_ideas_history_reads_engine_bars_first_then_falls_back_to_insight(monkey
     assert kite.await_args.kwargs["strict"] is True and kite.await_args.kwargs["instrument_token"] == 99
 
 
-# ----------------------------------------------------------------------------- NIFTY pipeline asks only for new bars
+# ----------------------------------------------------------------------------- the NIFTY context asks only for new bars
 
-def test_pipeline_fetches_the_full_window_once_then_only_bars_after_its_last_closed_one():
-    from orchestrator import pipeline
+def test_nifty_context_fetches_the_full_window_once_then_only_bars_after_its_last_closed_one():
+    from orchestrator import nifty_context_source as ncs   # T-2144: was the retired NIFTY pipeline
 
     manager = CandleManager()
     first = [Candle(c.open_time, c.open_time + timedelta(minutes=5), c.open, c.high, c.low, c.close, c.volume, True,
@@ -218,31 +218,28 @@ def test_pipeline_fetches_the_full_window_once_then_only_bars_after_its_last_clo
     now = ist(9, 21).astimezone(UTC)
     kw = dict(http_client=None)
     with patch("orchestrator.candles.fetch_zerodha_candles", fetch):
-        run(pipeline.refresh_closed(manager, "5m", 14 * 24 * 60, now, **kw))
+        run(ncs.refresh_closed(manager, now, **kw))
         assert fetch.await_args.kwargs["from_dt"] == now - timedelta(days=14)
         assert fetch.await_args.kwargs["strict"] is True
 
-        run(pipeline.refresh_closed(manager, "5m", 14 * 24 * 60, ist(9, 24).astimezone(UTC), **kw))
+        run(ncs.refresh_closed(manager, ist(9, 24).astimezone(UTC), **kw))
         assert fetch.await_count == 1                      # 09:20 bar cannot have closed by 09:24: no request
 
         fetch.return_value = []
-        run(pipeline.refresh_closed(manager, "5m", 14 * 24 * 60, ist(9, 26).astimezone(UTC), **kw))
+        run(ncs.refresh_closed(manager, ist(9, 26).astimezone(UTC), **kw))
         assert fetch.await_count == 2
         assert fetch.await_args.kwargs["from_dt"] == ist(9, 20).astimezone(UTC)   # only bars after the last one
     assert manager.buffer("5m").count() == 1
 
 
-def test_pipeline_fails_closed_when_the_incremental_read_fails(tmp_path):
-    from orchestrator import pipeline
+def test_nifty_context_fails_closed_when_the_incremental_read_fails(tmp_path):
+    from orchestrator import nifty_context_source as ncs
 
     manager = CandleManager()
-    with patch("orchestrator.candles.fetch_zerodha_candles", AsyncMock(side_effect=KiteHistoryError("HTTP 502"))), \
-            patch("orchestrator.pipeline.current_kite_credentials", lambda settings: ("k", "t")):
-        out = run(pipeline.run_analysis(http_client=None, settings=SimpleNamespace(candle_history_minutes=0,
-                                                                                  zerodha_api_base_url="x"),
-                                        repo=None, candle_manager=manager, forecast_engine=None, risk_engine=None,
-                                        level_tracker=None, provider_agreement=False))
-    assert "No 5m candles" in str(out)
+    with patch("orchestrator.candles.fetch_zerodha_candles", AsyncMock(side_effect=KiteHistoryError("HTTP 502"))):
+        with pytest.raises(KiteHistoryError):   # the caller records no context on the retained bars
+            run(ncs.refresh_closed(manager, ist(9, 26).astimezone(UTC), http_client=None))
+    assert manager.buffer("5m").count() == 0
 
 
 # ----------------------------------------------------------------------------- the switch (owner 24 Oct: default off)
@@ -350,16 +347,16 @@ def test_the_meter_logs_each_finished_caller_hour_once_and_keeps_a_day(caplog):
     assert len(meter.report()["hours"]) == bar_source.METER_HOURS_KEPT
 
 
-def test_the_nifty_pipeline_reads_under_its_own_caller_name(monkeypatch):
-    from orchestrator import pipeline
+def test_the_nifty_context_reads_under_its_own_caller_name(monkeypatch):
+    from orchestrator import nifty_context_source as ncs
 
     monkeypatch.setenv(bar_source.MODE_ENV, bar_source.MEASURE)
     start, now, client, answer = window()
     engine = EngineBars(base="http://engine.test")
     monkeypatch.setattr(bar_source, "default_engine", lambda: engine)
-    monkeypatch.setattr(pipeline, "_nifty_token", lambda: 256265)
+    monkeypatch.setattr(ncs, "nifty_token", lambda: 256265)
+    monkeypatch.setattr(ncs, "HISTORY_MINUTES", int((now - start).total_seconds() // 60))
     monkeypatch.setattr("orchestrator.candles.fetch_zerodha_candles", AsyncMock(return_value=answer))
-    run(pipeline.refresh_closed(CandleManager(), "5m", int((now - start).total_seconds() // 60), now,
-                                http_client=client))
+    run(ncs.refresh_closed(CandleManager(), now, http_client=client))
     (rows,) = engine.report()["hours"].values()
-    assert rows["nifty_pipeline"]["history_reads"] == 1 and rows["nifty_pipeline"]["engine_could_serve"] == 1
+    assert rows["nifty_context"]["history_reads"] == 1 and rows["nifty_context"]["engine_could_serve"] == 1
