@@ -9,49 +9,7 @@ from typing import Any
 from pydantic import BaseModel
 
 
-# ─── Phase 1 – Backtest ──────────────────────────────────────────────────────
-
-class BacktestRequest(BaseModel):
-    symbol: str
-    start_date: str           # YYYY-MM-DD
-    end_date:   str           # YYYY-MM-DD
-    config:     dict[str, Any] = {}
-
-
-class BacktestMetrics(BaseModel):
-    total_trades: int
-    win_rate:     float
-    profit_factor: float
-    sharpe:       float
-    max_drawdown: float
-    total_pnl_pct: float
-    avg_pnl_pct:  float
-    signal_samples: int = 0
-    actionable_signals: int = 0
-    positive_outcome_rate: float = 0.0
-    avg_forward_return_pct: float = 0.0
-    avg_actionable_return_pct: float = 0.0
-
-
-class BacktestTradeDTO(BaseModel):
-    entry_date:       str
-    exit_date:        str
-    entry_price:      float
-    exit_price:       float
-    direction:        str
-    signal_type:      str
-    signal_confidence: float
-    gate_status:      str = ""
-    pnl:              float
-    pnl_pct:          float
-
-
-class BacktestResponse(BaseModel):
-    run_id:  int | None = None
-    symbol:  str
-    metrics: BacktestMetrics
-    trades:  list[BacktestTradeDTO]
-
+# ─── Phase 1 – Backtest calibration ──────────────────────────────────────────
 
 class CalibrationRequest(BaseModel):
     symbol: str
