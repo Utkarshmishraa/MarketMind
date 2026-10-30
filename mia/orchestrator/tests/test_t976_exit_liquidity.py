@@ -202,7 +202,6 @@ def test_open_option_position_exit_is_valued_at_the_best_bid_with_its_basis(real
     async def nothing(contracts, client_factory=None, ws_factory=None, wait=True):
         return {}
     monkeypatch.setattr(liquidity, "prefetch_contract_quotes", nothing)
-    from orchestrator.ideas import router as ideas_router   # T-1267: full and desk share a build inside the window
     from orchestrator.tests.test_t1380_monitor_snapshot import every_read_rebuilds
     every_read_rebuilds(monkeypatch)   # the quote stub changed without a hint
     row = c.get(MONITOR).json()["active"][0]
