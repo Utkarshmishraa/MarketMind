@@ -267,6 +267,9 @@ def q_on_time(item: dict, f: dict, live: dict, lim: dict) -> dict:
     chase_lim = chase_lim if chase_lim is not None else lim.get("chase_pct")
     price, entry, stop = live["price"], f["entry"], f["stop"]
     if price is None:
+        if late and late.get("price_past_entry"):   # T-2007: on time by the clock, but the price had run past the entry
+            return _answer("on_time", AMBER, "Late: the price had already moved past the entry",
+                           f"late detection: {late.get('reason')}; no live price on this card")
         if late:
             return _answer("on_time", AMBER, f"Late: this alert came {late_min:.0f} min after the move",
                            f"late detection: {late.get('reason')}; no live price on this card")
