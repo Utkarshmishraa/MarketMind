@@ -51,7 +51,7 @@ from orchestrator.ideas.staged import simulate_staged
 from replay_lab.backtest import MODELLED, REAL_OPTION, data_root, load_config
 from replay_lab.backtest.data import (INTERVAL_MINUTES, Cache, by_session, intraday_bars, liquidity_universe,
                                      nse_symbol, resample, total_market_symbols)
-from replay_lab.outcomes import label_option_trade, load_costs
+from replay_lab.outcomes import MANAGED_EXIT, label_managed_exit, label_option_trade, load_costs
 from replay_lab.splits import load_validation
 
 STAGED = {"CE": "STAGED_BREAKOUT", "PE": "STAGED_BREAKDOWN"}
@@ -243,7 +243,27 @@ def _trade(layer: str, interval: str, symbol: str, family: str, side: str, sessi
             "outcome": label["outcome"], "net_rupees": label["net_rupees"], "gross_rupees": label["gross_rupees"],
             "cost_rupees": label["cost_rupees"], "time_to_t1_minutes": label["time_to_t1_minutes"],
             "ambiguous": label["ambiguous"], "exit_reason": label.get("exit_reason"),
-            "first_touch_at": label.get("first_touch_at"), **extra}
+            "first_touch_at": label.get("first_touch_at"), **extra,
+            **managed_fields(entry, stop, targets, contract, bars, entry_at, session, minutes, costs, labelling)}
+
+
+def managed_fields(entry: float, stop: float, targets: list[float], contract: Contract, bars: list[Bar],
+                   entry_at: datetime, session: date, minutes: int, costs: dict, labelling: dict) -> dict:
+    """T-2346: ``{"managed_exit": label}`` (outcomes.label_managed_exit, the exit the trader is shown, flat by the entry
+    session's plan exit) when validation.yaml labelling.managed_exit is on; {} otherwise, or when the day has no plan
+    exit anchor / the trade cannot be labelled (the row then has no managed cell, never a guessed one)."""
+    policy = labelling.get(MANAGED_EXIT) or {}
+    spec = labelling.get("plan_exit_spec")
+    if not policy.get("enabled") or not spec or not targets:
+        return {}
+    cut = market_schedule.resolve_time(spec, session)
+    if cut is None:
+        return {}
+    label = label_managed_exit(entry, stop, targets, contract.lot_size, bars, entry_at, costs,
+                               {"ambiguous_bar_rule": labelling.get("ambiguous_bar_rule", "stop_first"),
+                                "bar_interval_minutes": minutes, "symbol": contract.tradingsymbol},
+                               datetime.combine(session, cut, IST), policy)
+    return {MANAGED_EXIT: label} if label is not None else {}
 
 
 def expiry_week_cut(bars: list[Bar], contract: Contract, session: date, minutes: int) -> tuple[list[Bar], dict]:
@@ -275,7 +295,9 @@ class Context:
         self.staged = dict(self.params["staged"])
         self.costs = load_costs()
         validation = load_validation()
-        self.labelling = validation.get("labelling") or {}
+        # T-2346: the managed exit is flat by the one plan exit (params.load_params injects early_exit.yaml's spec)
+        self.labelling = {**(validation.get("labelling") or {}),
+                          "plan_exit_spec": (self.params.get("plan_exit") or {}).get("spec")}
         self.horizon = int(self.labelling.get("horizon_sessions", 2))
         engine = config.get("engine") or {}
         self.lots = int(engine.get("lots", 1))

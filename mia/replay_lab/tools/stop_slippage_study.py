@@ -26,7 +26,7 @@ import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from orchestrator.ideas.lifecycle import Idea, step_option
+from orchestrator.ideas.lifecycle import PLAN_EXIT_REASON, Idea, step_option
 from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.staged import nice_premium
 
@@ -64,7 +64,9 @@ def candle_stop(entry: float, stop: float, targets: list[float], bars: list[Bar]
         step_option(idea, bar, 1, params)
         if idea.status != "ACTIVE":
             last = idea.events[-1]
-            out = {"exit": last.type, "exit_at": last.at.isoformat(), "fill": last.price,
+            # T-2348: the lifecycle itself closes at the plan exit (TIME_EXIT, reason PLAN_EXIT): the study's own name
+            kind = "PLAN_EXIT" if last.type == "TIME_EXIT" and last.detail.get("reason") == PLAN_EXIT_REASON else last.type
+            out = {"exit": kind, "exit_at": last.at.isoformat(), "fill": last.price,
                    "r": round((last.price - entry) / risk, 3)}
             if last.type == "STOP_HIT":
                 out.update(r_beyond_fill=round((stop - last.price) / risk, 3) + 0.0,
