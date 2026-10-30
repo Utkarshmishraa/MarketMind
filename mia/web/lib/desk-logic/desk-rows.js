@@ -470,6 +470,16 @@
     return m < 60 ? `${m} min old` : `${Math.floor(m / 60)} h ${m % 60} min old`;
   };
   const eventSpotText = (sym, spot, iso, now) => (num(spot) ? `${sym} ${price(spot)} at ${stamp(iso)} (event spot, ${ageWords(iso, now)})` : `${sym} spot —`);
+  // T-2394: an index's live price from the app's ONE index read (GET /api/market/indices, the shell's poll; the Desk reads
+  // its cache, never a request of its own): {value, ageS, asOf} by its time, or null when that index is not served
+  function indexQuoteOf(body, sym, now) {
+    const root = indexRoot(sym);
+    const row = (Array.isArray(body?.indices) ? body.indices : []).find(r => r && indexRoot(r.symbol) === root);
+    if (!root || !row || !num(row.last) || row.last <= 0) return null;
+    const asOf = row.timestamp || body.orchestrator?.observed_at || null;
+    const t = tsOf(asOf);
+    return {value: row.last, asOf, ageS: t ? Math.max(0, Math.round((now - t) / 1000)) : null};
+  }
   // the staged entry window (GET /ideas/config parameters.staged; never a number of ours)
   const entryWindowText = staged => (staged && HHMM_RE.test(String(staged.earliest || '')) && HHMM_RE.test(String(staged.idea_expiry || ''))
     ? `${staged.earliest}–${staged.idea_expiry} IST${HHMM_RE.test(String(staged.latest_watch || '')) ? ` (no new watch after ${staged.latest_watch})` : ''}` : 'not in this answer');
@@ -635,6 +645,7 @@
       const prem = c ? premiumFacts(item, ctx.now, ctx.quoteLimit) : null;
       const sym = pay.symbol || c?.underlying || 'spot';
       const idea = pay.idea_id ? (src.ideas || []).find(x => x && x.idea_id === pay.idea_id) || null : null;
+      const indexQuote = idx ? indexQuoteOf(ctx.indices, pay.symbol || item.symbol || 'NIFTY', ctx.now) : null;   // T-2394
       const facts = idx ? null : {premium: prem, spotText: eventSpotText(sym, spot, itemTimeIso(item), ctx.now), window: entryWindowText(ctx.limits?.staged),
         targets: (idea?.targets || []).filter(num), stop: num(idea?.stop) ? idea.stop : null, voidAt: num(idea?.underlying_invalidation) ? idea.underlying_invalidation : null, sym};
       out.push(baseRow({key: `watch:${item.event_id}`, lane: 'entrywait', kind: 'watch', group: idx ? 'index' : 'watch', src: item, sortAt: tsOf(itemTimeIso(item)),
@@ -642,10 +653,10 @@
         name: idx ? `${pay.symbol || item.symbol || 'NIFTY'} levels` : displayName(c, pay.symbol || item.symbol), side,
         sub: idx ? `${num(pay.bullish_above) ? `above ${price(pay.bullish_above)}` : ''}${num(pay.bearish_below) ? ` · below ${price(pay.bearish_below)}` : ''} · ${since}`
           : `${side} · ${approachText(level, spot, null)} · ${since}`,
-        line2: idx ? '' : [`premium ${premiumLine(prem)}`, facts.spotText].join(' · '), waitFacts: facts,
+        line2: idx ? '' : [`premium ${premiumLine(prem)}`, facts.spotText].join(' · '), waitFacts: facts, indexQuote,
         dist: approachDist(level, spot) ? `${approachDist(level, spot)} (from the ${stamp(itemTimeIso(item))} spot)` : '', distPct: approachPct(level, spot),
         lvl: idx ? '' : level !== null ? `trigger ${price(level)} (underlying) · entry not set yet` : 'trigger not in this answer',
-        metric: '', chip: {text: waitChip(approachPct(level, spot)), tone: 'info'}, tier: 'info', test: Boolean(ctx.test), desk: deskVerdict(item)}));
+        metric: indexQuote ? price(indexQuote.value) : '', chip: {text: waitChip(approachPct(level, spot)), tone: 'info'}, tier: 'info', test: Boolean(ctx.test), desk: deskVerdict(item)}));
     }
     const today = istDay(new Date(ctx.now).toISOString());
     // T-1348 audit: every status the engine counts as waiting for its entry (service.py ENTRY_PENDING_STATUSES) plus
@@ -1102,7 +1113,7 @@
     const phase = phaseOf(src.session, m.alerts_policy, now);
     const ideasById = new Map((src.ideas || []).map(i => [i.idea_id, i]));
     const ctx = {now, phase, ideasById, limits: src.limits || {}, test: false, thinShown: typeof o.thinShown === 'function' ? o.thinShown : null, soundNote: typeof src.soundNote === 'function' ? src.soundNote : null,
-      quoteFeed: m.quote_feed || null, quoteLimit: m.config?.quote_stale_seconds ?? null};   // T-826: Insight's quote feed state (one shared cause for "no quote")
+      quoteFeed: m.quote_feed || null, quoteLimit: m.config?.quote_stale_seconds ?? null, indices: src.indices || null};   // T-826: Insight's quote feed state (one shared cause for "no quote")
     const rows = [];
     const trackerDown = m.active == null && Boolean(src.monitor);
     // T-612 (Q2 / Q4): open positions only; a closed (or closing) leg leaves the desk for Personal trades

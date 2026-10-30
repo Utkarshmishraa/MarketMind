@@ -245,7 +245,7 @@
     const phase=M.phaseOf(src?.session,src?.dayPolicy,now);
     let closed=phase.id==='closed';
     let entry=null,stop=null,targets=[],unit='price',lot=null,side='UNKNOWN',sideLabel='UNKNOWN',premium=null;
-    let plain=null,contract=null,appr=null,yours=null,itemLv=null,posLv=null;
+    let plain=null,contract=null,appr=null,yours=null,itemLv=null,posLv=null,levels=null,indexQ=null;
     if(isIdea){
       if(kind!=='waiting')itemLv=M.levelsOfItem(s,idea);   // T-1529: read once (the act-now facts reuse it)
       const lv=kind==='waiting'?{entry:idea?.entry,stop:idea?.stop,targets:idea?.targets||[],c:idea?.contract}:itemLv;
@@ -258,6 +258,19 @@
       const lots=numeric(s.quantity)&&numeric(lot)&&lot>0&&s.quantity%lot===0?` (${s.quantity/lot} lot${s.quantity/lot===1?'':'s'})`:'';
       sideLabel=`${side} ${s.quantity??'UNKNOWN'}${lots}`;
       plain=F.plainPosition(s,{noPnl:true});
+    }else if(kind==='watch'){
+      /* T-2394 (live 30 Oct: 'TRIGGER UNKNOWN · NOW UNKNOWN · quote time missing'): a watch row read the cards of the other
+         watch kinds. An index watch says its two levels and the live index price (the shell's index read); a contract watch
+         says its underlying trigger, the idea's stop and targets and the live premium, as the approaching ticket does */
+      const pay=s.payload||{},f=r.waitFacts||{};
+      if(pay.contract){
+        appr=M.approachPlan(s,null,{watch:true});contract=pay.contract;premium=f.premium||null;unit='premium';
+        stop=numeric(f.stop)?f.stop:null;targets=f.targets||[];lot=F.lotOf(contract.lot_size);
+        const sd=M.ideaSideOf(s,{contract});side=sd.side;sideLabel=sd.label;
+      }else{
+        levels={up:numeric(pay.bullish_above)?pay.bullish_above:null,down:numeric(pay.bearish_below)?pay.bearish_below:null,sym:pay.symbol||s.symbol||'NIFTY'};
+        indexQ=r.indexQuote||null;unit='index';
+      }
     }else{
       plain=F.plainWatchRow(r);const cards=plain?.cards||[];
       const read=re=>{const value=cards.find(c=>re.test(c.label))?.value;return value&&!/UNKNOWN|UNAVAILABLE|—/.test(value)?Number(value.replace(/,/g,'')):null};
@@ -267,17 +280,17 @@
     }
     const facts=M.levelFacts({entry,stop,targets:(targets||[]).filter(numeric),lotSize:lot,side,all:true});
     const perLot=label=>{const value=facts.find(f=>f.label===label)?.perLot;return numeric(value)?fmtRupees(value,true)+'/lot':''};
-    const seconds=isPosition?s.quote_age_seconds:isIdea?premium?.ageS:s.price?.age_seconds??s.quote_age_seconds??s.age_seconds;
+    const seconds=isPosition?s.quote_age_seconds:isIdea||premium?premium?.ageS:levels?indexQ?.ageS:s.price?.age_seconds??s.quote_age_seconds??s.age_seconds;
     /* T-1327: a position priced from the stream's last trade (no trade since) is not ageing by its trade time; code review
        23 Oct #1: it is STALE exactly when the Tracker says so (quote_stale from its own stale answer), never by its source */
     const lastTrade=isPosition&&M.isLastStreamTrade(s);
-    const stale=!closed&&(lastTrade?Boolean(s.quote_stale):Boolean(s.quote_stale)||Boolean(isIdea&&premium?.stale)||numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds);
+    const stale=!closed&&(lastTrade?Boolean(s.quote_stale):Boolean(s.quote_stale)||Boolean(premium?.stale)||numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds);
     // Half the server stale limit is an ageing presentation cue, never a gate or trading rule.
     const ageing=!lastTrade&&numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds*.5;
     const ageState=closed?'closed':stale?'stale':!numeric(seconds)?'unknown':ageing?'ageing':'fresh';
     const detected=isIdea&&s.event_at?` · detected ${F.stamp(s.event_at).replace(/ IST$/,'')}`:'';
     const age=closed?`CLOSED · last ${src?.monitor?.as_of?F.stamp(src.monitor.as_of).replace(/ IST$/,''):'UNKNOWN'}`:
-      stale?`⏸ ${F.staleAge(seconds)} · alerts paused`:numeric(seconds)?'':isIdea&&premium?.display&&premium.reason?`no quote · ${premium.reason}`:'UNKNOWN · quote time missing';
+      stale?`⏸ ${F.staleAge(seconds)} · alerts paused`:numeric(seconds)?'':premium?.display&&premium.reason?`no quote · ${premium.reason}`:levels?`${levels.sym} price not available`:'UNKNOWN · quote time missing';
     /* T-1445 (owner 23 Oct: no timers running on cards): a fresh card shows NO age chip; the exact time is its tooltip.
        The chip shows only when the card is stale, closed or has no data, in whole minutes. */
     const ageTitle=numeric(seconds)&&!closed&&!stale?`Quote of ${F.stamp(new Date(now-seconds*1000).toISOString()).replace(/ IST$/,'')}${detected}`:'';
@@ -286,23 +299,25 @@
     const basis=isPosition?(s.link?'From MIA idea':'Your trade'):isIdea?reason:'Information only · UNPROVEN';
     const rawHorizon=isIdea?M.horizonOf(s,idea,contract):'';
     const horizon=isPosition?r.product||s.product||'PRODUCT UNKNOWN':isIdea?(/^OPTION/.test(rawHorizon)?'OPTION · may carry':/^see the notification/.test(rawHorizon)?'HORIZON UNKNOWN':short(rawHorizon,4)):'';
-    const current=isPosition?s.ltp:isIdea?premium?.live:s.ltp??s.price?.value;
+    const current=isPosition?s.ltp:isIdea||premium?premium?.live:levels?indexQ?.value:s.ltp??s.price?.value;
     const act=actNow({kind,isPosition,appr,stop,current,side,premium,perLot,lv:itemLv});
     /* T-1480: an idea's NOW sub is its distance to the entry (or trigger) in words (act.dist); a position keeps its price
        word there and shows the distance to its stop in a cell of its own */
-    const nowSub=isIdea&&act&&!appr?act.dist.text:isIdea&&premium?.display?(numeric(premium.live)?`${premium.basis} · ${premium.stale?'STALE':'live'}`:premium.reason||'no quote'):isIdea?'':isPosition?(r.priceWord||M.positionPriceWord(s)||'Kite quote'):plain?.cards?.find(c=>/Distance/.test(c.label))?.value||'';
+    const nowSub=isIdea&&act&&!appr?act.dist.text:isIdea&&premium?.display?(numeric(premium.live)?`${premium.basis} · ${premium.stale?'STALE':'live'}`:premium.reason||'no quote'):isIdea?'':isPosition?(r.priceWord||M.positionPriceWord(s)||'Kite quote'):premium?(numeric(premium.live)?`premium ${premium.basis} · ${premium.stale?'STALE':'live'}`:premium.reason||'no live quote'):levels?(indexQ?`${levels.sym} index · live`:'no index price'):plain?.cards?.find(c=>/Distance/.test(c.label))?.value||'';
     const noSide=!isIdea&&!isPosition&&side==='UNKNOWN';
     return {instrument:r.name||UNKNOWN,direction:noSide?'— no side':`${/bearish|SELL|PE/.test(sideLabel)?'▼':'▲'} ${sideLabel}`,glyph:noSide?'':/bearish|SELL|PE/.test(sideLabel)?'▼':'▲',sideLabel,horizonTip:rawHorizon,status:isIdea||isPosition?r.chip?.text||UNKNOWN:'INFORMATION ONLY',
       horizon,age:age?short(age):'',ageTitle,ageState,test:Boolean(r.test),gone:Boolean(r.gone),kind,
-      entry:appr?{label:'TRIGGER',value:numeric(appr.trigger)?price(appr.trigger):UNKNOWN,sub:`${appr.underlying} ${appr.dir} · entry not set yet`}:{label:isPosition?'AVG':isIdea?`ENTRY ${side==='SELL'?'≤':'≥'}`:'TRIGGER',value:price(entry),sub:unit},
+      entry:appr?{label:'TRIGGER',value:numeric(appr.trigger)?price(appr.trigger):UNKNOWN,sub:`${appr.underlying} ${appr.dir} · entry not set yet`}:
+        /* T-2394: an index watch's two levels, each with its side */
+        levels?{label:'TRIGGERS',value:[numeric(levels.up)?`above ${price(levels.up)}`:'',numeric(levels.down)?`below ${price(levels.down)}`:''].filter(Boolean).join(' / ')||'no levels in this answer',sub:`${levels.sym} index · calls above, puts below`}:{label:isPosition?'AVG':isIdea?`ENTRY ${side==='SELL'?'≤':'≥'}`:'TRIGGER',value:price(entry),sub:unit},
       /* T-1480: the stop cell's sub is the loss at the stop for every open or near-entry card (a position's too); a
          position's trailed-from note rides in `note` (the Levels card and the cell's tooltip) */
-      stop:{label:isPosition?'CURRENT STOP':'STOP',value:numeric(stop)?price(stop):appr?'not set yet':isPosition?'NO STOP':'none set',sub:act?act.loss.text:isPosition?'current stop':appr&&!numeric(stop)?'set with the entry':perLot('SL'),
+      stop:{label:isPosition?'CURRENT STOP':'STOP',value:numeric(stop)?price(stop):appr?'not set yet':isPosition?'NO STOP':levels?'none':'none set',sub:act?act.loss.text:isPosition?'current stop':appr&&!numeric(stop)?'set with the entry':levels?'levels only, not a trade':perLot('SL'),
         /* T-2050: a position's stop is the one in force; its source and a tighter MIA trail are said beside it, never as the stop */
         note:isPosition?[posLv&&posLv.sourceText?posLv.sourceText.replace(/^ \((.*)\)$/,'$1'):'',posLv&&posLv.trailText,(!posLv||posLv.source==='MIA_RULE')&&s.stop_trailed&&numeric(s.initial_stop)?`initial ${price(s.initial_stop)}`:''].filter(Boolean).join(' · '):''},
       act,
       targets:(targets||[]).filter(numeric).slice(0,3).map((v,i)=>({label:`T${i+1}`,value:price(v),sub:perLot(`T${i+1}`)})),
-      now:{label:'NOW',value:price(current),sub:isIdea&&act&&!appr?nowSub:short(compact(nowSub))},
+      now:{label:'NOW',value:levels&&!numeric(current)?'not available':price(current),sub:isIdea&&act&&!appr?nowSub:short(compact(nowSub))},
       /* T-1480: where the NOW sub keeps another job (an open trade's price word, an approaching idea's display quote) the
          distance has a header cell of its own */
       distCell:Boolean(act&&(isPosition||appr)),basis:{text:short(safeTip(basis)||'Information only',8),tip:safeTip(reason)},

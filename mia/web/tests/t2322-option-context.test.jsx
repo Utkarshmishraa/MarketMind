@@ -98,14 +98,34 @@ describe('T-2322 the Desk option-card line', () => {
     expect(optionCardLine({underlying: 'NIFTY', strike: 25000, optionType: 'FUT'}, CHAIN)).toBeNull();
   });
 
-  it('reads the option of an idea row and of a waiting row; a TEST row or another kind has none', () => {
+  it('reads the option of an idea row and of a waiting row; a TEST row or a kind without a contract has none', () => {
     const contract = {tradingsymbol: 'NIFTY26O1325400CE', underlying: 'NIFTY', strike: 25400, option_type: 'CE', expiry: '2026-10-13'};
     const idea = {idea_id: 'I1', symbol: 'NIFTY', underlying_invalidation: 25050, contract};
     expect(optionSubjectOf({kind: 'idea', src: {payload: {contract}}, idea})).toEqual({underlying: 'NIFTY', strike: 25400, optionType: 'CE', stop: 25050});
     expect(optionSubjectOf({kind: 'waiting', src: {idea}})).toEqual({underlying: 'NIFTY', strike: 25400, optionType: 'CE', stop: 25050});
     expect(optionSubjectOf({kind: 'idea', test: true, src: {payload: {contract}}, idea})).toBeNull();
-    expect(optionSubjectOf({kind: 'position', src: {contract}})).toBeNull();
+    expect(optionSubjectOf({kind: 'plan', src: {contract}})).toBeNull();
     expect(optionSubjectOf({kind: 'idea', src: {payload: {contract: {...contract, option_type: null}}}, idea: null})).toBeNull();
+  });
+
+  it('live 30 Oct: your open index option and a contract waiting for its trigger get the line too', () => {
+    // the Tracker's /monitor active row (NIFTY NOV 22850 CE, your own trade: no idea linked) names underlying, strike and type
+    const position = {kind: 'position', src: {tradingsymbol: 'NIFTY26NOV22850CE', kind: 'OPTION', underlying: 'NIFTY', strike: 22850, option_type: 'CE', idea: null}};
+    expect(optionSubjectOf(position)).toEqual({underlying: 'NIFTY', strike: 22850, optionType: 'CE', stop: null});
+    const linked = {...position, src: {...position.src, idea: {idea_id: 'I2', underlying_invalidation: 22800}}};
+    expect(optionSubjectOf(linked).stop).toBe(22800);
+    expect(optionSubjectOf({kind: 'position', src: {tradingsymbol: 'NIFTY26NOVFUT', kind: 'FUTURE', underlying: 'NIFTY'}})).toBeNull();
+    const watch = {kind: 'watch', src: {payload: {contract: {underlying: 'NIFTY', strike: 22900, option_type: 'CE'}}}, waitFacts: {voidAt: 22880}};
+    expect(optionSubjectOf(watch)).toEqual({underlying: 'NIFTY', strike: 22900, optionType: 'CE', stop: 22880});
+    expect(optionSubjectOf({kind: 'watch', src: {payload: {symbol: 'NIFTY', bullish_above: 22961.95}}})).toBeNull();   // index levels: no contract
+    const client = new QueryClient({defaultOptions: {queries: {retry: false, gcTime: Infinity}}});
+    const chain = {...CHAIN, walls: {...CHAIN.walls, support_strike: 22800, resistance_strike: 23000}, strike_comparison: []};
+    client.setQueryData(INSIGHT_QUERIES.oi('NIFTY').queryKey, chain);
+    const html = renderToStaticMarkup(<QueryClientProvider client={client}><OptionWallsLine row={position} now={NOW} staleAfterS={120} /></QueryClientProvider>);
+    expect(html).toMatch(/data-testid="option-walls-line"[^>]*data-state="ready"/);
+    expect(text(html)).toContain('NIFTY option chain: your 22,850 CE strike is between today');
+    expect(text(html)).toMatch(/22,800 put wall[\s\S]*23,000 call wall/);
+    client.clear();
   });
 
   it('renders the line from the chart\'s chain read (same query key) and adds the chart\'s Learn words in Learn mode', () => {
