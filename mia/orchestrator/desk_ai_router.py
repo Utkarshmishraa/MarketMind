@@ -29,7 +29,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 import ai_state
@@ -130,6 +130,10 @@ def withheld(hits: list[str]) -> dict[str, Any]:
     return {"available": False, "withheld": True,
             "reason": "AI text withheld: it mentioned " + hits[0].split(":")[0]
                       + ". The AI never approves, sizes or executes a trade; you decide."}
+
+
+# T-2498: what a view-only screen's question carries instead of the owner's trades (T-1981: private to the owner)
+OWNER_ONLY_PERSONAL = {"available": False, "reason": "the account owner's trades are private and not part of this answer"}
 
 
 class AskBody(BaseModel):
@@ -517,7 +521,8 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         return body
 
     @router.post("/api/orchestrator/desk/ai/ask")
-    async def desk_ai_ask(body: AskBody):
+    async def desk_ai_ask(body: AskBody, request: Request):
+        from market_observability.service_token import from_this_pc
         from orchestrator.aiad_text import AiadUnavailable
         from orchestrator.explain import compact_decision, idea_evidence
         focus: dict[str, Any] | None = None
@@ -535,7 +540,9 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         ideas = await asyncio.to_thread(load_day_ideas, live_store, today)
         # Rehearsal 9 Oct: the answer said "no user trades" while one was open. MIA's decisions are not the user's
         # trades; the user's own trades come from the Trade Tracker summary (personal_summary_router), read-only.
-        personal = await personal_safe()
+        # T-2498: asking is allowed from a view-only screen (T-1768), but the owner's trades go into the evidence only
+        # for the owner: the web write proxy marks the owner's writes (from_this_pc), nobody else can set the marker.
+        personal = await personal_safe() if from_this_pc(request.headers) else OWNER_ONLY_PERSONAL
         evidence = with_day_ideas({
             "note": "MIA evidence (MarketMind never places orders: MIA's ideas are not traded by the system). "
                     "MIA's ideas are not the user's trades; the user's own trades are in 'personal_trades'.",

@@ -34,6 +34,7 @@ const REFUSED = [
   '/mia-backend/orchestrator/api/orchestrator/personal/summary',
   '/mia-backend/orchestrator/api/orchestrator/risk-day',
   '/mia-backend/orchestrator/api/orchestrator/risk-budget',
+  '/mia-backend/orchestrator/api/orchestrator/desk/ai/debrief?date=2026-10-30',   // T-2498: written from the owner's trades
   '/api/portfolio/holdings',
   '/api/orders',
   '/api/zerodha/positions',

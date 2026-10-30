@@ -17,6 +17,8 @@ export const PRIVATE_READS = [
   /^\/mia-backend\/tracker\/api\/tracker\/(?:personal|analytics|manual-trades|risk-day)(?:\/|$)/,
   // decisions service: the personal reads, the account's day risk (alert bar "Open 2 · risk ₹… at stops") and budget
   /^\/mia-backend\/orchestrator\/api\/orchestrator\/(?:personal|risk-day|risk-budget)(?:\/|$)/,
+  // T-2498: the desk AI's session debrief is written from the owner's own trades (Trade Tracker summary)
+  /^\/mia-backend\/orchestrator\/api\/orchestrator\/desk\/ai\/debrief(?:\/|$)/,
   // server: holdings, orders and the broker account reads (both the /api/<domain> and the proxy spelling)
   /^(?:\/mia-backend\/server|\/api)\/(?:portfolio|orders)(?:\/|$)/,
   /^(?:\/mia-backend\/server|\/api)\/zerodha\/(?:positions|holdings|orders|trades|margins|funds|profile)(?:\/|$)/,
