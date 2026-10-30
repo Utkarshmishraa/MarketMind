@@ -15,6 +15,7 @@ import {useDrawer} from '@/components/ui/Drawer';
 import {useContractQuickView} from '@/components/chart/quick-view-context';
 import dynamic from 'next/dynamic';
 import {getJson} from '@/lib/get-json';
+import {chartColor} from '@/lib/chart-palette';
 import {M, V, F, contractOf, deskApi} from './desk-core';
 import {DESK_KEY} from './useDeskReads';
 import styles from './DeskTools.module.css';
@@ -25,7 +26,7 @@ export const DESK_CHART_DRAWER = 'desk-chart';
 const PairedChart = dynamic(() => import('@/components/chart/PairedChart'), {ssr: false,
   loading: () => <div data-testid="desk-chart-loading" className={styles.chartloading} role="status">Loading chart…</div>});
 const PAIRED_TF = {'1m': 'minute', '5m': '5minute', '15m': '15minute', '1h': '60minute', '1D': 'day'};
-const TONE_COLOR = {info: '#38bdf8', crit: '#ef4444', dec: '#22c55e'};
+// T-1637: a level line's colour is its tone's token (lib/chart-palette.js), never a colour of this file
 const LINE_STYLE = {info: 2, crit: 0, dec: 2};
 
 /** The drawer body: the row's stored candles on the one paired chart (one pane), its levels and the status line. */
@@ -37,7 +38,7 @@ export function DeskChartBody({row, test}) {
     refetchInterval: () => sessionPeriod(30_000), refetchIntervalInBackground: false, refetchOnWindowFocus: refetchOnReturn, retry: false});
   const candles = useMemo(() => (Array.isArray(q.data?.candles) ? q.data.candles.filter(c => c && Number.isFinite(c.time)) : []), [q.data]);
   const levels = V.chartLevelList(row);
-  const lines = useMemo(() => levels.map(l => ({id: l.key, price: l.price, title: `${l.key} ${F.price(l.price)}`, color: TONE_COLOR[l.tone], lineWidth: 2, lineStyle: LINE_STYLE[l.tone]})),
+  const lines = useMemo(() => levels.map(l => ({id: l.key, price: l.price, title: `${l.key} ${F.price(l.price)}`, color: chartColor(l.tone), lineWidth: 2, lineStyle: LINE_STYLE[l.tone]})),
     [levels.map(l => `${l.key}@${l.price}`).join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!src) return <p className={styles.chartstatus}>No chart for this row.</p>;
   const status = q.error ? `Chart unavailable: ${q.error.message || 'unavailable'}` : V.chartStatus({...row, test: Boolean(row.test || test)}, tf, candles.at(-1)?.time, req.note);
@@ -56,19 +57,33 @@ export function DeskChartBody({row, test}) {
   );
 }
 
+/**
+ * T-2383 (owner 30 Oct 07:08): a card's chart opens in the side drawer, never in place of the Desk's centre (the case
+ * and its cards stay beside it). Where a row's chart goes: 'quick-view' (a live Kite contract: the shell's quick view,
+ * itself a drawer), 'drawer' (the Desk chart drawer: stored candles, a TEST row) or null (no chart).
+ */
+export function deskChartPlace(row, test) {
+  if (!row) return null;
+  if (!row.test && !test && contractOf(row)) return 'quick-view';
+  return V.chartSourceOf(row) ? 'drawer' : null;
+}
+/** The Desk chart drawer's content: the wide side drawer (a chart: the page still shows beside it, ui/Drawer). */
+export function deskChartDrawer(row, test) {
+  return {id: DESK_CHART_DRAWER, size: 'wide', title: `${row.name} · chart (reference only)`,
+    state: row.test || test ? <span className="ui-chip" data-tone="test">TEST DATA</span> : null, body: <DeskChartBody key={row.key} row={row} test={test} />};
+}
+
 /** open(row): the row's chart (the shell's quick view for a live contract, else the drawer chart). false: no chart. */
 export function useDeskChartOpen(test) {
   const drawer = useDrawer();
   const qv = useContractQuickView();
   return useCallback(row => {
     if (!row) return false;
-    const live = !row.test && !test;
-    const c = live ? contractOf(row) : null;
-    if (c && qv.open(c)) return 'quick-view';
+    const place = deskChartPlace(row, test);
+    if (place === 'quick-view' && qv.open(contractOf(row))) return 'quick-view';
     if (!V.chartSourceOf(row)) return false;
     if (drawer.openId === DESK_CHART_DRAWER) drawer.close();   // the drawer's open() toggles the same id: replace, never close
-    drawer.open({id: DESK_CHART_DRAWER, title: `${row.name} · chart (reference only)`,
-      state: row.test || test ? <span className="ui-chip" data-tone="test">TEST DATA</span> : null, body: <DeskChartBody key={row.key} row={row} test={test} />});
+    drawer.open(deskChartDrawer(row, test));
     return 'drawer';
   }, [drawer, qv, test]);
 }

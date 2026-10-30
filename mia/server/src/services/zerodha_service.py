@@ -148,6 +148,7 @@ def _load_snapshot_holdings() -> list[dict]:
                 "missingFields": list(item.get("missingFields") or []),
                 # T-1438: a day change the broker did not send stays None (the page says so), never 0.00 %.
                 "dayChangePct": _known(item.get("dayChangePct")),
+                "soldQuantity": _known(item.get("soldQuantity")),   # T-2389: sold, not settled (never held)
                 "sector": str(item.get("sector", "Unknown") or "Unknown"),
                 "exchange": str(item.get("exchange", "") or ""),
                 "instrumentToken": item.get("instrument_token") or item.get("instrumentToken"),
@@ -182,6 +183,8 @@ def _normalize_holding(item: dict) -> dict:
         "avgPrice": avg_price,
         "ltp": ltp,
         "pnl": pnl,
+        "soldQuantity": _known(item.get("soldQuantity")),   # T-2389 (holdings_sync_service: Kite used_quantity)
+        "soldSettlesOn": item.get("soldSettlesOn"),
         "dataComplete": None not in (quantity, avg_price, ltp, pnl),
         "missingFields": [k for k, v in (("quantity", quantity), ("avgPrice", avg_price), ("ltp", ltp), ("pnl", pnl))
                           if v is None],
@@ -373,13 +376,35 @@ def get_holdings_readonly(portfolio_id: str = "utkarsh") -> tuple[list[dict], st
                 f"Live sync failed: {sync_result['error']}\n"
                 "No cached snapshot available. Connect Kite in Settings or import holdings manually."
             )
-        return [_normalize_holding(item) for item in holdings], "snapshot", reauth_required
+        return [_normalize_holding(item) for item in mark_sold_not_settled(holdings)], "snapshot", reauth_required
 
     holdings = _load_snapshot_holdings()
     if not holdings:
         raise ValueError("Live holdings sync returned no rows. Check broker connection in Settings.")
 
-    return [_normalize_holding(item) for item in holdings], "live", False
+    return [_normalize_holding(item) for item in mark_sold_not_settled(holdings)], "live", False
+
+
+def mark_sold_not_settled(holdings: list[dict]) -> list[dict]:
+    """T-2389: each holding with shares sold and not yet settled (soldQuantity, Kite used_quantity) gets the day those
+    shares settle (soldSettlesOn): the session after the day of its last delivery (CNC) sale in the server's captured
+    fills (trade_journal.last_delivery_sale_day), equity cash being T+1 (market_state_service.settlement_day). Unknown
+    sale day -> None (the page says "sold, not settled yet"), never a guessed date."""
+    from src.services import market_state_service, trade_journal
+
+    out = []
+    for item in holdings:
+        sold = _known(item.get("soldQuantity"))
+        if not sold:
+            out.append(item)
+            continue
+        try:
+            day = trade_journal.last_delivery_sale_day(str(item.get("symbol") or ""))
+            settles = market_state_service.settlement_day(day).isoformat() if day else None
+        except Exception:   # noqa: BLE001 - a date we cannot read stays unknown; the sold quantity is still shown
+            settles = None
+        out.append({**item, "soldSettlesOn": settles})
+    return out
 
 
 

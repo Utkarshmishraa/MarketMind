@@ -261,6 +261,12 @@ def expiry_eligible(contracts: list[Contract], side: str, session: date, params:
 
 
 NO_LIQUID_STRIKE = "NO_LIQUID_STRIKE"
+# T-2396 (live 30 Oct 09:55: 36 of 55 refused sides were 'no live quote (no quote read)', i.e. a quote still on its way,
+# not an illiquid strike): a judge answers QUOTE_PENDING_TEXT for a strike whose quote has not arrived yet. The chooser
+# then stops (a later strike is never taken in its place) and the side is recorded QUOTE_PENDING: no idea this pass
+# (fail closed), judged again on a later pass once the quote has landed.
+QUOTE_PENDING = "QUOTE_PENDING"
+QUOTE_PENDING_TEXT = "quote still coming"
 
 
 @dataclass
@@ -269,7 +275,9 @@ class StrikeLiquidity:
     whose costs were about its whole loss): liquidity INSIDE the strike choice, before an idea exists. ``judge``
     returns None when a contract passes (OI, spread, premium floor: ``liquidity.strike_liquidity_reason``) or the
     reason it fails. The chooser tries the rule's strike, then the next strikes nearest the spot (toward ATM), at most
-    ``max_strikes``; none passes = no contract, recorded in ``refused`` as {"<underlying> <side>": {reason, tried}}."""
+    ``max_strikes``; none passes = no contract, recorded in ``refused`` as {"<underlying> <side>": {reason, tried}}.
+    T-2396: a strike whose judge answers QUOTE_PENDING_TEXT ends the walk with no contract, recorded QUOTE_PENDING; a
+    side chosen later drops its QUOTE_PENDING record."""
     judge: Callable[[Contract], str | None]
     max_strikes: int = 3
     refused: dict = field(default_factory=dict)
@@ -290,14 +298,19 @@ def choose_staged_contract(contracts: list[Contract], spot: float, side: str, se
         return pick
     pool = [c for c in chain if c.strike % 100 == 0] if index else chain
     nearest = sorted((c for c in pool if c is not pick), key=lambda c: (abs(c.strike - spot), c.strike))
-    tried = []
+    tried, key, outcome = [], f"{pick.underlying} {side}", NO_LIQUID_STRIKE
     for candidate in [pick, *nearest][:max(1, int(liquidity.max_strikes))]:
         reason = liquidity.judge(candidate)
         if reason is None:
+            if (liquidity.refused.get(key) or {}).get("reason") == QUOTE_PENDING:
+                del liquidity.refused[key]
             return candidate
         tried.append({"tradingsymbol": candidate.tradingsymbol, "reason": reason})
-    liquidity.refused[f"{pick.underlying} {side}"] = {"reason": NO_LIQUID_STRIKE, "session": session.isoformat(),
-                                                      "spot": round(spot, 2), "tried": tried}
+        if reason == QUOTE_PENDING_TEXT:
+            outcome = QUOTE_PENDING
+            break
+    liquidity.refused[key] = {"reason": outcome, "session": session.isoformat(), "spot": round(spot, 2),
+                              "tried": tried}
     return None
 
 

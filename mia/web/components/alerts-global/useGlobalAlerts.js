@@ -23,7 +23,7 @@ import {createShellSound} from './coordinator';
 import {deskInPage, onDeskInPage} from './desk-presence';
 import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, alertsPollMs, DAY_POLICY_PATH, DISMISS_PATH, FIRED_KEY, PREFS_KEY,
   SNOOZE_PATH, ackBody, activeSnoozes, bannerItems, bannerLine, clearAllPlan, criticalAlertKeys, dismissBody, evaluate,
-  isServerAlert, readDaySet, readPrefs, snoozeBody, soundsToPlay, writeDaySet, writePrefs} from './model';
+  isServerAlert, readDaySet, readPrefs, readReceipts, snoozeBody, soundsToPlay, stampReceipts, writeDaySet, writePrefs} from './model';
 import {isSoundToggleEvent, soundToggle} from './sound-toggle';
 import {LAYOUT} from '@/lib/ui-layout';
 import {phoneMediaQuery} from '@/lib/ui-core/breakpoint';
@@ -114,7 +114,8 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
     const fired = readDaySet(store, FIRED_KEY, day), ackedLocal = readDaySet(store, ACKED_KEY, day);
     const acked = (id) => ackedLocal.has(id) || s.serverAcked.has(id) || (s.snoozes.get(id) || 0) > now || s.dismissed.has(id);
     const prefs = readPrefs(store);
-    const {effects, ctx} = evaluate({monitor, now, fired, acked, prefs, soundReady: soundReady()});
+    const received = readReceipts(store, day);   // T-2404: LATE is the delay to this browser's receipt, never to now
+    const {effects, ctx} = evaluate({monitor, now, fired, acked, prefs, soundReady: soundReady(), received});
     const plays = Boolean(s.coord && s.coord.shellPlays());
     const ideas = Array.isArray(monitor.queue?.items) ? monitor.queue.items : [];
     // T-2111: only a card the server moved to Ready to take chimes (once per READY_TO_TAKE alert); primes on the first payload.
@@ -152,6 +153,7 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
       catch { publishMonitor({error: 'unavailable'}); return; }   // keep the last payload: nothing is inferred
       if (!answer.unchanged) s.monitor = answer.data;
       const monitor = s.monitor;
+      stampReceipts(storage(), today(), monitor, Date.now());   // T-2404: when each alert first reached this browser
       // Server acknowledgements of the alerts that would show or sound (the desk may have acknowledged them), plus the
       // CRITICAL alert ids the Dashboard counts from its separate full monitor query.
       const pre = evaluate({monitor, now: Date.now(), fired: new Set(readDaySet(storage(), FIRED_KEY, today())), acked: () => false});

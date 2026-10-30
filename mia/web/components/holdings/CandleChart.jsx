@@ -9,16 +9,18 @@ import { INDICATORS, indicatorColor } from '@/lib/chart-history';
 // T-1637: the overlay colours are the live chart's indicator tones (lib/chart-history.js INDICATORS, tokens through
 // lib/chart-palette.js), never colours of their own. EMA 21 here takes the EMA 20 tone; Bollinger bands its tone.
 const tone = id => indicatorColor(INDICATORS.find(i => i.id === id));
+// T-1637 (owner 30 Oct): the one default of every chart (INDICATORS `on`: VWAP + EMA 20); EMA 21 here follows EMA 20
+const startsOn = id => Boolean(INDICATORS.find(i => i.id === id)?.on);
 
 export default function CandleChart({ candles = [], signals = [], srLevels = [], height = 390 }) {
   const priceRef = useRef(null);
   const chartRef = useRef(null);
 
-  const [showEMA9, setShowEMA9] = useState(true);
-  const [showEMA21, setShowEMA21] = useState(true);
-  const [showEMA50, setShowEMA50] = useState(true);
-  const [showEMA200, setShowEMA200] = useState(false);
-  const [showBB, setShowBB] = useState(false);
+  const [showEMA9, setShowEMA9] = useState(() => startsOn('ema9'));
+  const [showEMA21, setShowEMA21] = useState(() => startsOn('ema20'));
+  const [showEMA50, setShowEMA50] = useState(() => startsOn('ema50'));
+  const [showEMA200, setShowEMA200] = useState(() => startsOn('ema200'));
+  const [showBB, setShowBB] = useState(() => startsOn('bb'));
   const [showST, setShowST] = useState(false);
 
   useEffect(() => {

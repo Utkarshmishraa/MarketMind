@@ -210,9 +210,10 @@
   // T-1288: what an APPROACHING option row's entry and stop are, in words from the payload only (staged.py: the premium
   // entry and stop are set when the underlying breaks its previous-day level; a CE breaks above, a PE below). Null when
   // the row is not APPROACHING.
-  function approachPlan(item, idea) {
+  // T-2394: {watch: true} also reads a contract watch event (queue.watch WATCHLIST: the same underlying trigger, no entry yet)
+  function approachPlan(item, idea, {watch = false} = {}) {
     const lv = levelsOfItem(item, idea);
-    if (!lv.approaching) return null;
+    if (!lv.approaching && !(watch && lv.c)) return null;
     const und = lv.c?.underlying || lv.pay.symbol || idea?.symbol || 'the underlying';
     const type = String(lv.c?.option_type || '').toUpperCase();
     const dir = type === 'PE' ? 'below' : type === 'CE' ? 'above' : 'past';
@@ -358,7 +359,10 @@
     const rd = riskDayFacts(src.riskDay);
     const ages = open.map(r => r.quote_age_seconds).filter(num);
     const oneR = null;   // T-887: in the shape, always null (no personal 1R)
-    return {realised: num(day.realised) ? day.realised : null, unrealised: num(day.unrealised) ? day.unrealised : null,
+    // T-2260: realised / open are the Tracker's day net parts (day.day_net closed_gross / open_gross: each leg from its
+    // own average price, the figure Dashboard and Trades show), never the day block's previous-close realised / unrealised
+    const dn = day.day_net && typeof day.day_net === 'object' ? day.day_net : {};
+    return {realised: num(dn.closed_gross) ? dn.closed_gross : null, unrealised: num(dn.open_gross) ? dn.open_gross : null,
       basis: day.basis || m.closed_today?.basis || null, riskDay: rd, oneR,
       kiteAge: ages.length ? Math.max(...ages) : null, staleLimit: m.config?.quote_stale_seconds ?? null, marketClosed: closed,
       anyStale: !closed && open.some(r => r.quote_stale && r.quote_state !== 'MARKET_CLOSED'),
@@ -1087,6 +1091,8 @@
   // records (T-1563).
   // T-1261: the card an Alerts-button focus request opens: the alert group with that id (or 'latest' = the newest
   // unacknowledged CRITICAL, else the newest open CRITICAL / ACTION on a row). {key, row, group} or null.
+  // T-1261 (owner 30 Oct: action-tier alerts, a new idea or an activated one, drive the Alerts button): an Alert box NEW
+  // IDEA item carries the idea's queue event id, so the card of that idea (key q:<id>) is the target too (group null).
   function focusTarget(model, id, isAcked) {
     const acked = typeof isAcked === 'function' ? isAcked : () => false;
     const atOf = g => Date.parse(g?.latest?.event_at || '') || 0;
@@ -1095,7 +1101,9 @@
     const byId = id !== 'latest' && crit.find(c => hit(c.group));
     if (byId) return byId;
     const open = model.rows.filter(r => r.lane !== 'ended').flatMap(r => (r.alerts || []).filter(g => !acked(g) && (g.tier === 'critical' || g.tier === 'action')).map(g => ({key: r.key, row: r, group: g})));
-    return (id !== 'latest' && open.find(o => hit(o.group))) || crit[0] || open.sort((x, y) => atOf(y.group) - atOf(x.group))[0] || null;
+    const idea = id !== 'latest' ? model.rows.find(r => r.lane !== 'ended' && r.kind === 'idea' && String(r.src?.event_id ?? '') === id) : null;
+    return (id !== 'latest' && open.find(o => hit(o.group))) || (idea ? {key: idea.key, row: idea, group: null} : null)
+      || crit[0] || open.sort((x, y) => atOf(y.group) - atOf(x.group))[0] || null;
   }
   // This row's events, newest first, at most 40: its alert groups (T-1270: a service kind in plain words), a position's
   // leg events and the idea's own lifecycle events. {at, tier ('acked' once acknowledged), text}.
@@ -1197,7 +1205,7 @@
     return {monitor: r.monitor || null, testQueue: r.testQueue || null, picks: r.picks || null, observed: r.observed || null, plan: r.plan || null,
       ideas: r.ideas || null, history: r.history || null, budget: r.budget || null, session: r.session || null, limits: r.limits || {},
       outcomes: r.outcomes || null, riskDay: r.riskDay || null, seen: r.seen || new Map(), alertHistory: r.alertHistory || null,
-      dayPolicy: r.dayPolicy || null, sessionDays: r.sessionDays || null, familyEvidence: r.familyEvidence || null, soundNote: typeof r.soundNote === 'function' ? r.soundNote : () => ''};
+      dayPolicy: r.dayPolicy || null, sessionDays: r.sessionDays || null, familyEvidence: r.familyEvidence || null, indices: r.indices || null, soundNote: typeof r.soundNote === 'function' ? r.soundNote : () => ''};
   }
   // The Desk's same-origin reads and their poll periods (ms), one list for both Desks.
   const API_BASE = '/api/orchestrator';

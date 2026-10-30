@@ -195,7 +195,7 @@ describe('server verdict, sizing and day summary (no client-side advice)', () =>
     expect(entriesLine(null)).toBe(DASH);
   });
   it('keeps unknown day figures as dashes', () => {
-    expect(dayLine({ trades: 3, open_legs: 1, realised: null, unrealised: 12, total: null })).toBe('3 closed · 1 open · realised — · open +₹12.00 · day —');
+    expect(dayLine({ trades: 3, open_legs: 1, day_net: { closed_gross: null, open_gross: 12, gross: null } })).toBe('3 closed · 1 open · realised — · open +₹12.00 · day —');
   });
   it('labels retired rule events', () => {
     // T-913: the Tracker's flag (config/alerts.yaml retired.events) is the one source

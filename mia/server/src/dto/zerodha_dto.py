@@ -62,6 +62,10 @@ class HoldingDTO(BaseModel):
     instrumentToken: int | None = None
     isin: str = ""
     companyName: str = ""
+    # T-2389: shares sold and not yet settled (Kite used_quantity), never counted in `quantity` (the shares held), and
+    # the day they settle (None = sale day not in the captured fills: "sold, not settled yet")
+    soldQuantity: float | None = None
+    soldSettlesOn: str | None = None
 
 
 class MutualFundDTO(BaseModel):

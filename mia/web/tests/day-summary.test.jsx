@@ -9,7 +9,10 @@ import { DASH } from '../lib/personal-trades';
 // T-256 / FT-02: the SAME Tracker `day` block must give the SAME figures on Session control, the Dashboard header and
 // everywhere else. SIMULATED fixture (the 5 Oct shape: 18 closed legs, 2 open, an entries limit of 2 shown as information).
 const DAY = { date: '2026-10-05', trades: 18, open_legs: 2, entries_today: 17, entries_limit: 2, wins: 7, losses: 11,
-  realised: -2410.5, unrealised: 312.25, total: -2098.25, costs: null };
+  // T-2260: the money is the day net's (each leg from its own average price); the day block's own realised / unrealised /
+  // total are the previous-close view and must never be shown
+  realised: -1.11, unrealised: -2.22, total: -3.33, costs: null,
+  day_net: { closed_gross: -2410.5, open_gross: 312.25, gross: -2098.25, value: -2150, charges: 51.75 } };
 const json = (body, status = 200) => ({ ok: status < 300, status, json: async () => body });
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
 
@@ -28,10 +31,11 @@ describe('one day summary everywhere', () => {
     for (const part of [fig.total, fig.realised, fig.unrealised, fig.counts, fig.entries]) expect(session).toContain(part);
     const alone = text(renderToStaticMarkup(<DaySummary day={DAY} />));
     for (const part of [fig.total, fig.realised, fig.unrealised, fig.counts, fig.entries]) expect(alone).toContain(part);
+    for (const prevClose of ['1.11', '2.22', '3.33']) { expect(session).not.toContain(prevClose); expect(alone).not.toContain(prevClose); }
   });
 
   it('unknown stays a dash, never 0, on every surface', () => {
-    const unknown = { ...DAY, realised: null, unrealised: null, total: null, trades: null, entries_limit: null };
+    const unknown = { ...DAY, day_net: { closed_gross: null, open_gross: null, gross: null }, trades: null, entries_limit: null };
     const f = dayFigures(unknown);
     expect([f.total, f.realised, f.unrealised, f.closed]).toEqual([DASH, DASH, DASH, DASH]);
     expect(f.entries).toBe('17 entries today');
@@ -49,7 +53,7 @@ describe('one day summary everywhere', () => {
     const { asOf, day } = await getPersonalDay(fetcher);
     expect(String(fetcher.mock.calls[0][0])).toMatch(/\/api\/tracker\/personal\/day$/);
     expect(asOf).toBe('2026-10-05T10:00:00Z');
-    expect(day).toMatchObject({ total: -2098.25, trades: 18 });
+    expect(day).toMatchObject({ total: -3.33, trades: 18, day_net: { gross: -2098.25 } });
     expect(day.source).toBeUndefined();
     await expect(getPersonalDay(async () => json({ detail: 'Kite not logged in on this machine' }, 503))).rejects.toThrow('Kite not logged in on this machine');
   });

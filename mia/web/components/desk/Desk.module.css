@@ -129,6 +129,11 @@ button.lanehead { cursor: pointer; }
 .review section h3 { margin: 0 0 4px; font-size: var(--f14); }
 /* T-1607: keys 1-7 flash a step card; the help sheet; the first-run tour (non-modal, never over the case header) */
 .root :global(article.ui-card[data-flash="true"]) { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* T-1261: the card the header's alert icon opened flashes 3 s (6 steps of 0.5 s, under 3 flashes a second, WCAG 2.3.1);
+   reduced motion: a static outline only */
+.row[data-flash="true"] { outline: 2px solid var(--crit); outline-offset: 1px; animation: deskFocusFlash .5s steps(2) 0s 6; }
+@keyframes deskFocusFlash { 50% { outline-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { .row[data-flash="true"] { animation: none; } }
 .root :global([data-tour-target="true"]) { outline: 2px dashed var(--focus); outline-offset: 2px; }
 .help h3 { margin: var(--space) 0 4px; font-size: var(--f12); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .keys, .gloss { display: grid; gap: 2px; margin: 0; font-size: var(--f12); }

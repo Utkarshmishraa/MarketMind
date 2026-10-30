@@ -22,8 +22,14 @@ _ORCHESTRATOR_LIVE = {"TRENDING_BULLISH": "TREND_UP", "TRENDING_BEARISH": "TREND
                       # T-1342 (c) / T-1354: regime.classify_regime gives BREAKDOWN_FORMING for trend score -2 and
                       # TRENDING_BEARISH for <= -3 (BREAKOUT_FORMING / TRENDING_BULLISH the mirror): the same direction,
                       # one point weaker. They map to that direction with qualifier FORMING (kept on the block), never
-                      # to a stronger label. HIGH/LOW_VOLATILITY, UNCERTAIN, BREAKOUT, BREAKDOWN, EVENT_RISK stay UNMAPPED.
-                      "BREAKDOWN_FORMING": "TREND_DOWN", "BREAKOUT_FORMING": "TREND_UP"}
+                      # to a stronger label.
+                      "BREAKDOWN_FORMING": "TREND_DOWN", "BREAKOUT_FORMING": "TREND_UP",
+                      # T-2282 / T-2272 (owner 30 Oct 2026): LOW_VOLATILITY is sideways. regime.classify_regime gives it
+                      # only for trend score -1..1 (the RANGE_BOUND scores) when ATR% is low, so it is RANGE: both sides
+                      # allowed with range-day handling (alignment NEUTRAL), never UNMAPPED. Before, 30 Oct 10:20-10:35
+                      # it read UNKNOWN, the regime fell back to the previous close and the AGAINST-trend hold judged
+                      # ideas on yesterday's trend. HIGH_VOLATILITY, UNCERTAIN, BREAKOUT, BREAKDOWN, EVENT_RISK stay UNMAPPED.
+                      "LOW_VOLATILITY": "RANGE"}
 _QUALIFIER = {"BREAKDOWN_FORMING": "FORMING", "BREAKOUT_FORMING": "FORMING"}
 
 

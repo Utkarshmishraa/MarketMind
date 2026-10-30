@@ -362,14 +362,92 @@ def attach_recent(summary: dict, reader: Any = None, files: Callable[[], tuple[P
     return summary
 
 
-def _open_store() -> tuple[Any, str]:
+def _store_file() -> Path | None:
+    """The gate cache's SQLite file from backtest.yaml (None without a replay data root)."""
     from replay_lab.backtest import data_root, gate_store, load_config as backtest_config
     bt = backtest_config()
     root = data_root(bt)
-    path = gate_store.store_path(root, bt) if root is not None else None
+    return gate_store.store_path(root, bt) if root is not None else None
+
+
+def _open_store() -> tuple[Any, str]:
+    from replay_lab.backtest import gate_store
+    path = _store_file()
     if path is None or not path.is_file():
         return None, f"no backtest cache at {path or 'any configured data root'}"
     return gate_store.GateStore(path, read_only=True), gate_store.current_version()
+
+
+def _page_build() -> dict:
+    """The Backtest page's answer built from the store: the family table plus (T-2341) its recent windows."""
+    opened: list = []
+
+    def store() -> tuple[Any, str]:
+        got = _open_store()
+        opened.append(got[0])
+        return got
+
+    summary = build_summary(store)
+    # T-2341: the recent windows come with this page read only (never with the submit check's build_summary)
+    if summary.get("state") not in ("OK", "OLDER_VERSION"):
+        return summary
+    return attach_recent(summary, opened[0] if opened else None)
+
+
+KEPT_STATES = ("OK", "OLDER_VERSION", "EMPTY")
+
+
+class _NotKept(Exception):
+    """A page answer that states a read failure: returned, never kept (the next read tries the store again)."""
+
+    def __init__(self, summary: dict) -> None:
+        super().__init__(summary.get("reason") or summary.get("state"))
+        self.summary = summary
+
+
+def page_summary() -> dict:
+    """T-2362 (perf probe 30 Oct 06:01 IST: 3.9 s against 500 ms): every read opened the gate store and rebuilt the
+    family table, the by-regime splits, the example trades and the recent windows, although they change only when a
+    backtest run (or an owner approval reference) writes the store, the night run rewrites its trades files, or a
+    deploy changes the rule version. One answer is now kept per (store file, rule version) and rebuilt only when the
+    store file or its WAL, or the trades / loss-filter files change size or mtime (config_cache.memo_by_stat, the one
+    stat memo). The freshness line is read per request (its own one-minute cache): it moves with the clock, not the
+    store. A read failure (UNAVAILABLE, here or in the recent rows) is returned and never kept."""
+    from config_cache import memo_by_stat
+    from orchestrator import backtest_freshness
+    from replay_lab.backtest import gate_store
+    try:
+        path = _store_file()
+        version = gate_store.current_version() if path is not None and path.is_file() else None
+    except Exception as exc:  # noqa: BLE001 - the uncached build states the failure
+        log.warning("backtest_families_key_unreadable error=%s", type(exc).__name__)
+        path = version = None
+    if version is None:
+        return _page_build()
+    # The WAL counts while it holds pages: a read-only open of a checkpointed store creates an EMPTY one (no change)
+    wal = path.with_name(path.name + "-wal")
+    inputs = [path] + ([wal] if wal.is_file() and wal.stat().st_size > 0 else [])
+    try:
+        trades_path, rejected_path, _ = _recent_files()
+        inputs += [trades_path, rejected_path]
+    except Exception:  # noqa: BLE001 - attach_recent states this in the answer, which is then not kept
+        pass
+
+    def compute() -> dict:
+        built = _page_build()
+        if built.get("state") not in KEPT_STATES or (built.get("recent") or {}).get("state") == "UNAVAILABLE":
+            raise _NotKept(built)
+        return built
+
+    try:
+        kept = memo_by_stat(("t2362_families", str(path), version), inputs, compute)
+    except _NotKept as failed:
+        return failed.summary
+    try:
+        freshness = backtest_freshness.current_cached()
+    except Exception as exc:  # noqa: BLE001 - as build_summary: stated, never "current"
+        freshness = {"state": "UNAVAILABLE", "stale": True, "message": f"freshness unknown ({type(exc).__name__})"}
+    return {**kept, "freshness": freshness}
 
 
 def build_router() -> APIRouter:
@@ -377,17 +455,6 @@ def build_router() -> APIRouter:
 
     @router.get("/api/orchestrator/backtest/families")
     def backtest_families():   # sync def: threadpool (SQLite reads)
-        opened: list = []
-
-        def store() -> tuple[Any, str]:
-            got = _open_store()
-            opened.append(got[0])
-            return got
-
-        summary = build_summary(store)
-        # T-2341: the recent windows come with this page read only (never with the submit check's build_summary)
-        if summary.get("state") not in ("OK", "OLDER_VERSION"):
-            return summary
-        return attach_recent(summary, opened[0] if opened else None)
+        return page_summary()
 
     return router

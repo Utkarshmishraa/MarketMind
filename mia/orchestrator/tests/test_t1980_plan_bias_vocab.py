@@ -33,10 +33,11 @@ def test_every_emitted_regime_label_gives_the_vocabulary_word_or_a_plain_reason(
         assert "not one of the supported labels" not in bias["reason"]
 
 
-def test_live_26_oct_low_volatility_names_the_regime_in_plain_words():
-    bias = _bias("LOW_VOLATILITY")
+def test_a_label_without_direction_names_the_regime_in_plain_words():
+    # live 26 Oct this was LOW_VOLATILITY; since T-2282 (owner 30 Oct) that label is RANGE, so HIGH_VOLATILITY shows it
+    bias = _bias("HIGH_VOLATILITY")
     assert bias["value"] == "UNAVAILABLE"
-    assert bias["reason"].startswith("the live regime is LOW VOLATILITY")    # old: 'regime value is not one of ...'
+    assert bias["reason"].startswith("the live regime is HIGH VOLATILITY")   # old: 'regime value is not one of ...'
 
 
 def test_trend_labels_still_show_the_word():

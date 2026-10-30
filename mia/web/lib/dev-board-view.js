@@ -31,8 +31,19 @@ export function priorityOf(title) {
   const m = PRIORITY_RX.exec(String(title || ''));
   return m ? m[1].toUpperCase() : null;
 }
-/** The title without its priority prefix and "OWNER DECISION -" style code. */
-export const stripPrefixes = title => String(title || '').replace(PRIORITY_RX, '').replace(CODE_PREFIX_RX, '');
+/** T-2360: the severity (impact) the server read from the title marker "P2 · S2 · ..." (development_workspace
+ * split_severity / SEVERITY_WORDS: the words come with the row), or this when the ticket has none yet. */
+export const NO_SEVERITY = 'severity not set';
+export const severityWord = row => (row && row.severity && row.severity_word) || NO_SEVERITY;
+/** The severity filter's choices: the words the board's rows carry, S1 first, "severity not set" last. */
+export function severityOptions(rows) {
+  const seen = new Map((rows || []).map(r => [r.severityWord, r.severity || 'S9']));
+  return [...seen].sort((a, b) => a[1].localeCompare(b[1])).map(([word]) => word);
+}
+// display only: the marker is dropped from the shown title (the server parsed it; the chip says it in words)
+const SEVERITY_MARK_RX = /^\s*S[1-3]\b\s*[·:\-–—]\s*/i;
+/** The title without its priority prefix, severity marker and "OWNER DECISION -" style code. */
+export const stripPrefixes = title => String(title || '').replace(PRIORITY_RX, '').replace(SEVERITY_MARK_RX, '').replace(CODE_PREFIX_RX, '');
 
 /** The flow, left to right. Board states (development_workspace.task_state) map onto four plain stages. */
 export const STAGES = Object.freeze([
@@ -191,6 +202,7 @@ export function viewRow(row, now) {
   const limit = stage ? VIEW.stuckDays[stage] : undefined;
   return {
     priority: priorityOf(row.title), priorityWord: priorityWord(row.title),
+    severity: row.severity || null, severityWord: severityWord(row),
     id: row.id, raw: row, stage, state: row.state, owner: row.owner || 'Unassigned',
     title: plainTitle(row.title), status: plainTitle(row.reported_status || ''),
     area: areaOf(row), goal: goalOf(row), day, days, age: ageText(days, dateSource === 'ticket text'),
@@ -216,6 +228,29 @@ export function groupBy(items, key) {
   const groups = new Map();
   for (const item of items) { if (!groups.has(item[key])) groups.set(item[key], []); groups.get(item[key]).push(item); }
   return [...groups].map(([name, list]) => ({name, items: list}));
+}
+
+/**
+ * The All tickets list: view rows that pass the page's filters ({owner, category, stage, area, goal, priority,
+ * severity, query}; 'All' = no filter), open work first, stuck and oldest on top. `ids`: the board read's ?q= answer
+ * (a Set) when the details were searched server side, else the row's own words are searched.
+ */
+export function listRows(rows, filters, ids = null) {
+  const {owner, category, stage, area, goal, priority, severity, query} = filters;
+  return (rows || []).filter(row => {
+    const r = row.raw;
+    if (owner !== 'All' && !(r.owner || '').includes(owner)) return false;
+    if (category === 'Tasks' && !['TASK', 'REVIEW'].includes(r.category)) return false;
+    if (category === 'Decisions' && r.category !== 'DECISION') return false;
+    if (category === 'Findings' && r.category !== 'FINDING') return false;
+    if (category === 'Requirements' && r.category !== 'REQUIREMENT') return false;
+    if (stage !== 'All' && row.stage !== stage) return false;
+    if (area !== 'All' && row.area !== area) return false;
+    if (goal !== 'All' && row.goal !== goal) return false;
+    if (priority !== 'All' && row.priorityWord !== priority) return false;
+    if (severity !== 'All' && row.severityWord !== severity) return false;
+    return !query || (ids ? ids.has(r.id) : searchText(r).includes(query.toLowerCase()));
+  }).sort((a, b) => (a.stage === 'live') - (b.stage === 'live') || (b.stuck - a.stuck) || ((b.days ?? -1) - (a.days ?? -1)));
 }
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;

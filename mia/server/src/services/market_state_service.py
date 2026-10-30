@@ -99,6 +99,17 @@ def quiet_since(now: datetime | None = None) -> datetime | None:
     return _schedule_module().quiet_since(now or datetime.now(timezone.utc), _schedule())
 
 
+def settlement_day(trade_day: date) -> date:
+    """T-2389: the day equity cash trades of ``trade_day`` settle: T+1 rolling settlement, one session after the
+    trade (SEBI circular SEBI/HO/MRD2/DCAP/P/CIR/2021/628, 7 Sep 2021, "Introduction of T+1 rolling settlement on an
+    optional basis", https://www.sebi.gov.in/legal/circulars/sep-2021/introduction-of-t-1-rolling-settlement-on-an-optional-basis_52462.html;
+    T+1 for all scrips from 27 Jan 2023, SEBI consultation paper on settlement and risk management, Aug 2026,
+    https://www.sebi.gov.in/sebi_data/attachdocs/aug-2026/1786016613321.pdf; both retrieved 2026-10-30). The next
+    session of market_schedule's calendar; a settlement holiday that is a trading day is not in the calendar, so the
+    date is the expected one (display only: no decision reads it)."""
+    return _schedule_module().next_session(trade_day, schedule=_schedule())
+
+
 def previous_session(day: date, *, inclusive: bool = False) -> date:
     """market_schedule.previous_session on the server's calendar (weekends, holidays skipped; Muhurat counts)."""
     return _schedule_module().previous_session(day, schedule=_schedule(), inclusive=inclusive)
