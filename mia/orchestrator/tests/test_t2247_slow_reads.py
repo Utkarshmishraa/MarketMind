@@ -10,6 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from orchestrator import session_outcomes as so
+from orchestrator import session_outcomes_router as sor
 from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.lifecycle import Idea
 from orchestrator.tests.test_t236_session_outcomes import ACT, CONTRACT, DAY, STOP, T1, make
@@ -56,6 +57,9 @@ def test_a_repeat_read_on_an_unchanged_store_does_not_rebuild_and_a_write_does(c
     calls = []
     real = so.build
     monkeypatch.setattr(so, "build", lambda *a, **k: calls.append(1) or real(*a, **k))
+    # the build-while-waiting path (a kept report older than the stale window); T-2279's serve-kept-then-rebuild path
+    # is pinned in test_t2279_outcomes_serve_kept.py
+    monkeypatch.setattr(sor, "SERVE_STALE_SECONDS", 0.0)
     first = c.get(OUTCOMES, params={"date": DAY.isoformat()})
     again = c.get(OUTCOMES, params={"date": DAY.isoformat()})
     assert first.status_code == again.status_code == 200 and first.content == again.content
