@@ -127,7 +127,7 @@ test('Backtest: example-trades table fits inside the drawer at 1366 and 851 px',
   for (const w of [1366, 851]) {
     await page.setViewportSize({width: w, height: 768});
     await page.goto('/backtesting');
-    await page.locator('[data-card] .ui-card-title').filter({hasText: /breakdown/i}).first().click({timeout: 40_000});
+    await page.getByTestId('backtest-family-row').filter({hasText: /breakdown/i}).first().click({timeout: 40_000});   // T-2491: a row opens the family card
     const table = page.locator('.ui-drawer[data-open="true"]').getByTestId('backtest-examples');
     await expect(table).toBeVisible();
     const fit = await table.evaluate(t => {

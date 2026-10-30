@@ -1,27 +1,131 @@
-/* T-1403 P6: the Backtest screens' own bits on the layout tokens (the zones come from lib/ui-core/ui.css). */
+/* T-1403 P6 / T-2491: the Backtest screens' own bits on the layout tokens (the zones come from lib/ui-core/ui.css). One
+   visual language for Idea families, Paper and Outside calls: the figure first (signed, coloured, with a word), then a
+   small bar, then counts; rows open the drawer. Rows reflow by the card's own width (container queries), never the
+   screen's, so a phone never scrolls sideways. */
 .screen { height: 100%; min-height: 0; }
-.big { margin: 0 0 2px; font-size: var(--f20); font-weight: 700; font-variant-numeric: tabular-nums; }
-.big[data-tone='gain'] { color: var(--up); }   /* T-1535: money in the direction colours with its sign, never ok / crit */
-.big[data-tone='loss'] { color: var(--down); }
+/* T-2170 (owner 29 Oct: one scroll area per page): a body is as tall as its content; it never scrolls inside */
+.body { min-width: 0; }
+
+/* the slim bar over the cards: labels, the one status line, compact controls (wraps on a phone) */
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--gap); margin-bottom: var(--gap); font-size: var(--f12); color: var(--muted); min-width: 0; }
+.bar > span { min-width: 0; }
+.barEnd { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.seg { display: inline-flex; gap: 0; }
+.seg > button { border-radius: 0; }
+.seg > button:first-child { border-radius: var(--r-control) 0 0 var(--r-control); }
+.seg > button:last-child { border-radius: 0 var(--r-control) var(--r-control) 0; }
+.seg > button + button { margin-left: -1px; }
+.seg > button[aria-pressed='true'] { color: var(--text); border-color: var(--lineStrong); background: var(--panel); font-weight: 600; }
+
+/* money and figures: signed, in the direction colours, never colour alone (the sign and a word say it too) */
+.fig { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fig[data-tone='gain'] { color: var(--up); }
+.fig[data-tone='loss'] { color: var(--down); }
+.fig[data-tone='none'] { color: var(--muted); font-weight: 400; }
+.big { font-size: var(--f20); }
+.dim { color: var(--muted); font-size: var(--f12); font-weight: 400; }
 .line { margin: 0; color: var(--muted); font-size: var(--f12); }
 .line a { color: var(--up); }
 .sub { margin: 8px 0 4px; font-size: var(--f14); }
-/* T-2170 (owner 29 Oct: one scroll area per page, the shell's main content container): the Paper tab's ledger is as tall
-   as its content; it never scrolls inside (it was a fixed-height box scrolling 2210 px in 617 px at 1366 and 1920) */
-.body { min-width: 0; }
+.list { list-style: none; margin: 0; padding: 0; }
+
+/* one ranked row per family: name · figure · range · last 20 · trades · certification; the whole row is the button */
+.rows { list-style: none; margin: 0; padding: 0; container-type: inline-size; }
+.rows > li + li { border-top: 1px solid var(--line); }
+.head, .row { display: grid; grid-template-columns: minmax(8em, 1.4fr) 6.5em minmax(5em, 1fr) 5.5em 5.5em 7.5em; align-items: center; gap: 2px 8px; }
+.head { padding: 0 0 2px; font-size: var(--f12); color: var(--faint); }
+.head > :nth-child(n+2) { text-align: right; }
+.head > :nth-child(3) { text-align: center; }
+.row { width: 100%; box-sizing: border-box; margin: 0; padding: 4px 0; border: 0; border-radius: 0; background: none; color: var(--text);
+  font: inherit; font-size: var(--f12); text-align: left; cursor: pointer; min-width: 0; }
+.row:hover { background: var(--panel2); }
+.row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.row > .num, .row > .fig { text-align: right; font-variant-numeric: tabular-nums; }
+.row > :last-child { justify-self: end; }
+.name { font-size: var(--f14); font-weight: 600; min-width: 0; overflow-wrap: break-word; }
+.num { color: var(--muted); white-space: nowrap; }
+/* narrow card (phone, or a 1-column grid): the row becomes three short lines */
+@container (max-width: 520px) {
+  .head { display: none; }
+  .row { grid-template-columns: minmax(0, 1fr) auto; }
+  .row > .track { grid-column: 1 / -1; }
+  .row > :nth-child(4), .row > :nth-child(5) { text-align: left; }
+}
+
+/* the paper rows: family · scored · judgeable · the judged scores after costs; a session row: symbol · R · facts */
+.prow { grid-template-columns: minmax(8em, 1.2fr) 4.5em 7.5em minmax(8em, 1.6fr); }
+.prow > :last-child { justify-self: stretch; text-align: left; }
+.chips { display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; }
+.srow { grid-template-columns: minmax(8em, 1fr) 6em; cursor: default; }
+.srow > :last-child { grid-column: 1 / -1; justify-self: start; }
+.srow:hover { background: none; }
+@container (max-width: 520px) {
+  .prow { grid-template-columns: minmax(0, 1fr) auto; }
+  .prow > :last-child { grid-column: 1 / -1; }
+}
+
+/* the range bar: zero in the middle, the band from the lowest to the highest figure, a dot for each window */
+.track { position: relative; height: 10px; min-width: 4em; border-radius: var(--r-label); background: var(--panel2); }
+.track::before { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; border-left: 1px solid var(--lineStrong); }
+.band { position: absolute; top: 3px; height: 4px; border-radius: var(--r-label); background: var(--lineStrong); }
+.band[data-tone='gain'] { background: var(--up); }
+.band[data-tone='loss'] { background: var(--down); }
+.dot { position: absolute; top: 1px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; border: 1px solid var(--panel); background: var(--text); }
+.dot[data-point='long'] { border-radius: 1px; }
+.dot[data-point='last60'] { background: var(--muted); }
+/* a hit-rate bar: 0-100 %, the server's range as the band, the break-even mark as a tick */
+.pctTrack { position: relative; height: 8px; border-radius: var(--r-label); background: var(--panel2); }
+.pctBand { position: absolute; top: 0; bottom: 0; border-radius: var(--r-label); background: var(--up); opacity: .7; }
+.tick { position: absolute; top: -2px; bottom: -2px; border-left: 2px solid var(--act); }
+
+/* a small fact table (checklist, trend split, marks) */
+.table { width: 100%; border-collapse: collapse; font-size: var(--f12); font-variant-numeric: tabular-nums; }
+.table th, .table td { padding: 3px 4px; border-bottom: 1px solid var(--line); text-align: right; }
+.table th:first-child, .table td:first-child { text-align: left; }
+.table thead th { color: var(--faint); font-weight: 400; }
+.miss::before { content: '\2717  '; color: var(--act); }
+
+/* tiles: a figure first, then one or two short lines (outside calls vs MarketMind, the day's best / worst) */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(11em, 100%), 1fr)); gap: 6px; }
+.tile { display: grid; gap: 2px; align-content: start; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: none;
+  color: var(--text); font: inherit; font-size: var(--f12); text-align: left; cursor: pointer; min-width: 0; }
+.tile:hover { border-color: var(--lineStrong); }
+.tileName { color: var(--muted); overflow-wrap: break-word; }
+
+/* the stacked outcome bar of a day (Day review) */
+.stack { display: flex; height: 12px; border-radius: var(--r-label); overflow: hidden; background: var(--panel2); }
+.seg1 { min-width: 2px; }
+.seg1[data-group='target'] { background: var(--ok); }
+.seg1[data-group='stop'] { background: var(--crit); }
+.seg1[data-group='other_exit'] { background: var(--muted); }
+.seg1[data-group='open'] { background: var(--dec); }
+.seg1[data-group='not_triggered'] { background: var(--line); }
+.legend { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 4px 0 0; padding: 0; list-style: none; font-size: var(--f12); color: var(--muted); }
+.legend b { color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* compact forms inside a card (outside call paste, session picker, test a day) */
+.form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; font-size: var(--f12); color: var(--muted); }
+.form label { display: grid; gap: 2px; min-width: 0; }
+.form .wide { flex: 1 1 100%; }
+.form textarea, .form input, .form select { box-sizing: border-box; min-width: 0; max-width: 100%; padding: 2px 6px; border: 1px solid var(--line);
+  border-radius: var(--r-control); background: var(--panel2); color: var(--text); font: inherit; }
+.form textarea { width: 100%; min-height: 3.2em; resize: vertical; }
+.said { margin: 4px 0 0; font-size: var(--f12); color: var(--muted); }
+.said[data-ok='no'] { color: var(--act); }
 
 /* the example trades in a family's drawer: the full drawer width, cells wrap at spaces (never inside a figure) */
-table.examples { width: 100%; min-width: 0; }
-table.examples td, table.examples th { white-space: normal; overflow-wrap: normal; padding: 4px 4px; }
+table.examples { width: 100%; min-width: 0; border-collapse: collapse; font-size: var(--f12); font-variant-numeric: tabular-nums; }
+table.examples td, table.examples th { white-space: normal; overflow-wrap: normal; padding: 4px; border-bottom: 1px solid var(--line); text-align: right; }
+table.examples td:first-child, table.examples th:first-child, table.examples tbody th { text-align: left; }
+table.examples thead th { color: var(--faint); font-weight: 400; }
 .level { display: block; white-space: nowrap; }
+.examplesWrap { container-type: inline-size; width: 100%; min-width: 0; }
 /* a narrow drawer (an 851 px window): each example is a block of its facts instead of a table wider than the drawer */
-.examplesWrap { container-type: inline-size; }
 @container (max-width: 420px) {
   table.examples thead { display: none; }
   table.examples, table.examples tbody, table.examples tr { display: block; width: 100%; }
-  table.examples tr { padding: 4px 0; border-bottom: 1px solid var(--border); }
+  table.examples tr { padding: 4px 0; border-bottom: 1px solid var(--line); }
   table.examples td, table.examples th { display: inline-block; vertical-align: top; border: 0; padding: 2px 8px 2px 0; text-align: left; }
 }
-
-/* T-2341: the long run by market trend in the family drawer */
-.list { list-style: none; margin: 0; padding: 0; }
+.jump { color: var(--text); white-space: nowrap; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

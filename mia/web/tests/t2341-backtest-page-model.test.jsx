@@ -7,10 +7,8 @@ import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 
 vi.mock('@/hooks/useBacktest', () => ({useBacktestFamilies: () => globalThis.__families}));
-vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: () => ({data: undefined, isError: false, status: 'pending'})}));
-vi.mock('@/hooks/useOutsideCalls', () => ({useOutsideCalls: () => ({data: undefined, isError: false})}));
-vi.mock('@/components/paper-ledger/PaperLedger', () => ({default: () => null}));
 vi.mock('@/components/ui', () => ({
+  useDrawer: () => ({open: () => {}, close: () => {}, openId: null}),
   Chip: ({children}) => <b>{children}</b>,
   PageLayout: ({cards}) => <div>{cards.map(c => <section key={c.id} data-card={c.id}>{c.title}{c.chip}{c.body}{c.full}</section>)}</div>,
 }));
@@ -65,12 +63,11 @@ describe('T-2341 Backtest families page model', () => {
       const figures = text(c).match(FIGURE);
       expect(new Set(figures).size, `${c.id}: ${figures}`).toBe(figures.length);
     }
-    // T-2447: the family cards sit under the summary, opened by the details toggle (?details=1)
-    const html = (globalThis.__families = {data: BODY, isError: false, status: 'success'}, renderToStaticMarkup(<BacktestFamilies details />));
+    // T-2491: one ranked row per family (its full card is the row's drawer); no card per family, no how-to card
+    const html = (globalThis.__families = {data: BODY, isError: false, status: 'success'}, renderToStaticMarkup(<BacktestFamilies />));
     expect(html).not.toContain('data-card="expectancy"');   // the retired comparison card repeated every family figure
-    expect([...html.matchAll(/data-card="(fam-[^"]+)"/g)].map(m => m[1])).toEqual(['fam-STAGED_BREAKOUT-CE', 'fam-STAGED_BREAKDOWN-PE']);
-    const how = html.slice(html.indexOf('data-card="how"'), html.indexOf('data-card="details"'));
-    expect(how.match(FIGURE)).toBeNull();
+    expect(html).not.toMatch(/data-card="(fam-|how)/);
+    expect([...html.matchAll(/data-family-key="([^"]+)"/g)].map(m => m[1])).toEqual(['STAGED_BREAKDOWN-PE', 'STAGED_BREAKOUT-CE']);
   });
 
   it('a plain "what this means" line compares recent with the long run and flags a small sample', () => {

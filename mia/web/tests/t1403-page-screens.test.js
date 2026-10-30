@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {healthKpis, serviceCards, jobsCard, kiteUseRows, jobsHealth, incidentsState, overallChange, overallParts} from '../components/system/system-screens';
-import {familyKpis, familyCards, paperKpi, resultWord, shortDay} from '../components/backtesting/backtest-screens';
+import {familyKpis, familyCards, resultWord, shortDay} from '../components/backtesting/backtest-screens';
+import {paperKpi} from '../components/paper-ledger/paper-board';
 import {newsKpis} from '../components/ai/news/news-screens';
 import {chartKpis, sessionOf} from '../components/chart/chart-kpis';
 import {BOARD_AI_ON} from './e2e/support/ops-board-fixture';
@@ -88,18 +89,18 @@ describe('Backtest', () => {
   const fam = (family, side, trades, rs) => ({family, side, trades, expectancy_rs: rs, t1_rate: 0.5, from_session: '2016-10-21', to_session: '2026-10-01', certification: 'NOT_CERTIFIED'});
   const body = {state: 'OK', run: {finished_at: '2026-10-22T20:00:00Z'}, freshness: {state: 'CURRENT', stale: false, covered_through: '2026-10-21'},
     families: [fam('A', 'CE', 10, -390), fam('B', 'PE', 5, 140), fam('C', 'CE', 0, null)]};
-  it('six KPIs: families, made / lost money, trades tested, results through, paper results', () => {
-    const v = byId(familyKpis({families: body, paper: {status: 'OK', min_n: 30, cells: [{n: 3, status: 'INSUFFICIENT_SAMPLE'}]}}));
-    expect(v.families.value).toBe('3');
-    expect(v.made).toMatchObject({value: '1', state: 'ok'});
-    expect(v.lost).toMatchObject({value: '1', state: 'info'});   // T-1535: a past loss is a fact, not the red act-now state
+  it('T-2491 five KPIs: make / lose money of the tested, certified, trades tested, results through (paper figures are Paper\'s)', () => {
+    const v = byId(familyKpis({families: body}));
+    expect(Object.keys(v)).toEqual(['made', 'lost', 'certified', 'trades', 'through']);
+    expect(v.made).toMatchObject({value: '1', unit: 'of 2', state: 'ok'});
+    expect(v.lost).toMatchObject({value: '1', unit: 'of 2', state: 'info'});   // T-1535: a past loss is a fact, not the red act-now state
+    expect(v.certified).toMatchObject({value: '0', unit: 'of 3', state: 'info'});
     expect(v.trades).toMatchObject({value: '15', change: '2016-2026'});
     expect(v.through).toMatchObject({value: '21 Oct', change: 'current', state: 'ok'});
-    expect(v.paper).toMatchObject({value: '3', unit: 'trades', change: 'minimum 30 to judge', state: 'act'});
     expect(byId(familyKpis({families: {...body, state: 'OLDER_VERSION'}})).through).toMatchObject({change: 'rules changed', state: 'act'});
   });
   it('an unreadable result says why; a paper ledger that did not answer says so', () => {
-    expect(byId(familyKpis({families: {state: 'UNAVAILABLE', reason: 'no cache'}})).families.reason).toBe('Backtest results unavailable: no cache');
+    expect(byId(familyKpis({families: {state: 'UNAVAILABLE', reason: 'no cache'}})).made.reason).toBe('Backtest results unavailable: no cache');
     expect(paperKpi(null, {paper: true}).reason).toBe('the paper ledger did not answer');
   });
   it('T-1434 separates scored trades from the minimum sample and names the family count', () => {
