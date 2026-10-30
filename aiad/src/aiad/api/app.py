@@ -20,7 +20,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from aiad.analytics.trades import analyze_trades
-from aiad.api.jobs import DEFAULT_DEADLINE_SECONDS, JobManager
+from aiad.api.jobs import DEFAULT_DEADLINE_SECONDS, MAX_ANSWER_WAIT_SECONDS, JobManager, answer_budget
 from aiad.api.proposals import ProposalStore
 from aiad.api.propose_stream import propose_events
 from aiad.api import knowledge_routes, test_gate
@@ -386,6 +386,12 @@ def create_app(
             deadline = float(req.constraints.get("deadline_seconds", DEFAULT_DEADLINE_SECONDS))
         except (TypeError, ValueError):
             deadline = DEFAULT_DEADLINE_SECONDS
+        # T-2451: a caller's time budget bounds the queue wait and every model attempt (one timeout chain)
+        budget = answer_budget(req.constraints)
+        run_kw: dict = {}
+        if budget is not None:
+            deadline = min(deadline, budget)
+            run_kw["deadline"] = time.monotonic() + budget
 
         priority = str(req.constraints.get("priority", "normal")).lower()
 
@@ -393,7 +399,7 @@ def create_app(
             conn = open_db()
             row = request_log.start(conn, client, req, priority)
             try:
-                result = run_intelligence(req, conn, cancelled=cancel.is_set).model_dump(mode="json")
+                result = run_intelligence(req, conn, cancelled=cancel.is_set, **run_kw).model_dump(mode="json")
                 request_log.finish(conn, row, result)
                 return result
             except Exception:
@@ -773,15 +779,30 @@ def create_app(
         req: IntelligenceRequest, request: Request, response: Response, wait: float = 60.0,
         client: str = Depends(client_guard),
     ) -> dict:
-        """Convenience: submit and wait up to `wait` seconds; otherwise return 202 with the job id."""
+        """Convenience: submit and wait up to `wait` seconds (at most MAX_ANSWER_WAIT_SECONDS); otherwise return 202
+        with the job id for a caller that polls. T-2451: a caller that sends its time budget
+        (`constraints.budget_seconds`) and waits for all of it gets an answer inside it: the result, or "timed_out"
+        with the job cancelled, never a 202 it would not collect while the GPU keeps working."""
         check_size(request)
+        budget = answer_budget(req.constraints)
         job_id = submit_job(req, client)
-        deadline = time.monotonic() + min(120.0, max(0.0, wait))
+        limit = min(MAX_ANSWER_WAIT_SECONDS, max(0.0, wait))
+        waits_whole_budget = budget is not None and limit >= budget
+        if budget is not None:
+            limit = min(limit, budget)
+        deadline = time.monotonic() + limit
         while time.monotonic() < deadline:
             job = jobs.get(job_id, client)
             if job is not None and job.is_finished:
                 return job_view(job)
             time.sleep(0.1)
+        job = jobs.get(job_id, client)
+        if job is not None and job.is_finished:
+            return job_view(job)
+        if waits_whole_budget:
+            jobs.cancel(job_id, client)   # no further attempt starts; a running model call ends at its cut timeout
+            return {"job_id": job_id, "status": "timed_out",
+                    "error": f"no answer within the caller's time budget ({budget:.0f} s); the request was stopped"}
         response.status_code = 202
         return {"job_id": job_id, "status": "queued_or_running"}
 
