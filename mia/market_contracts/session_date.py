@@ -14,3 +14,14 @@ def ist_today(now: datetime | None = None) -> date:
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=timezone.utc)
     return moment.astimezone(IST).date()
+
+
+def day_range(day: str) -> tuple[str, str]:
+    """T-2130: half-open text bounds [lo, hi) of every timestamp text that starts with ``day`` (an IST date): exactly the
+    rows ``col LIKE 'day%'`` matched, but usable on an indexed column (SQLite never uses an index for that LIKE: the
+    column is not NOCASE). hi is ``day`` with its last character raised by one ('2026-10-29' -> '2026-10-2:'), the
+    first text after every string with that prefix. Shared by market-data (snapshots, archive) and the replay tools."""
+    day = str(day)
+    if not day:
+        raise ValueError("day is required")
+    return day, day[:-1] + chr(ord(day[-1]) + 1)
