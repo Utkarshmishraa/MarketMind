@@ -46,6 +46,10 @@
 .priority[data-priority=urgent] { color:var(--danger); border-color:var(--danger); }
 .priority[data-priority=high] { color:var(--warning); border-color:var(--warning); }
 .priority[data-priority="no priority"] { color:var(--muted); font-weight:400; border-color:var(--border); }
+/* T-2360: the severity (impact) chip beside the priority, only when the ticket has one */
+.severity { font-size:12px; color:var(--text); border:1px dashed var(--border-strong); border-radius:10px; padding:0 7px; }
+.severity[data-severity=S1] { color:var(--danger); border-color:var(--danger); }
+.severity[data-severity=S2] { color:var(--warning); border-color:var(--warning); }
 .stuck { font-size:12px; font-weight:650; color:var(--danger); border:1px solid var(--danger); border-radius:10px; padding:0 7px; }
 .idLink { font-size:12px; color:var(--muted); text-decoration:underline; text-underline-offset:2px; }
 .kind { font-size:12px; color:var(--muted); }
