@@ -1,12 +1,10 @@
-// T-1403 P5 (T-1394 section 6.8): the System › Health KPI strip and cards on the one-layout template. Pure (unit-tested
-// in tests/t1403-page-screens.test.js). Inputs are the read bodies as they arrive: the operations board
-// (GET /api/operations/board: header + one card per service; its header.kite_usage is the same limiter count the old
-// "Kite API use" block read from /api/operations/summary, so that second read is gone), the nightly jobs
-// (GET /api/orchestrator/batch-health) and the Kite session (GET /broker/kite/status: only `connected` and
-// `connectedSince`, never a token field). Formatting and colour rules only: every state comes from the server.
+// T-1403 P5 (T-1394 section 6.8): the System › Services KPI strip and cards on the one-layout template (T-2445: this was
+// System › Health). Pure (unit-tested in tests/t1403-page-screens.test.js). Inputs are the read bodies as they arrive:
+// the operations board (GET /api/operations/board: header + one card per service; its header.kite_usage is the same
+// limiter count the old "Kite API use" block read from /api/operations/summary, so that second read is gone) and the
+// nightly jobs (GET /api/orchestrator/batch-health). Formatting and colour rules only: every state comes from the server.
 // Session, SHADOW, Kite OK and open risk are in the Market & status panel, so no KPI here repeats them.
 import {mapSystemCard, fmtIst} from '@/components/ai/model';
-import {KITE_DOC, sessionValidUntil} from '@/components/settings/model';
 import {kiteUsageRows, kiteUsageSummary} from './kite-usage';
 import {jobRow} from './model';
 import {plainText} from '@/lib/plain-words';
@@ -89,19 +87,12 @@ export function overallChange(board) {
   return `${names[0]}${names.length > 1 ? ` +${names.length - 1}` : ''}`;
 }
 
-/** "06:00" + "tomorrow" / "today": when today's Kite login ends (Kite Connect: the token expires at 06:00 the next day). */
-export function kiteGoodUntil(kite, now) {
-  const until = sessionValidUntil(now);   // "06:00 tomorrow" | "06:00 today"
-  const [time, ...rest] = String(until).split(' ');
-  return {time, when: rest.join(' ')};
-}
-
 /**
- * The six Health KPIs in priority order (spec 6.8): Overall, Kite login good until, Nightly jobs, Incidents today,
- * Kite API use, Data. `board`, `batch`, `kite` are the bodies (undefined while not read, null when the read failed);
- * `errors` says which read failed; `dev` = the development PC (Kite is never read there).
+ * The System › Services KPIs in priority order (spec 6.8): Overall, Nightly jobs, Incidents today, Kite API use, Data.
+ * `board`, `batch` are the bodies (undefined while not read, null when the read failed); `errors` says which read failed.
+ * T-2492: the Kite login tile is gone (one place per fact: its state is on Health, its details on the Kite tab).
  */
-export function healthKpis({board, batch, kite, errors = {}, dev = false, now = Date.now(), kiteAt = null}) {
+export function servicesKpis({board, batch, errors = {}}) {
   const header = rec(board?.header);
   const boardAt = board?.computed_at || null;
   const batchAt = batch?.observed_at || batch?.as_of || null;
@@ -116,22 +107,6 @@ export function healthKpis({board, batch, kite, errors = {}, dev = false, now = 
     asOf: boardAt, staleAfterS: SYSTEM_STALE_AFTER_S,
     help: 'Is every part of MarketMind running: the worst of the service cards below.', source: 'operations/board header.overall',
   } : wait('overall', 'Overall', 'Is every part of MarketMind running.', 'operations/board header.overall', errors.board, 'the operations board did not answer');
-
-  let kpiKite;
-  const kiteHelp = `When today's Kite login ends. Kite ends every login at ${KITE_DOC.sessionEndIst} the next day (${KITE_DOC.source}, read ${KITE_DOC.read}). Kite OK itself is in the Market panel.`;
-  const kiteSource = 'broker/kite/status connectedSince (no token field is read)';
-  if (dev) kpiKite = {id: 'kite', label: 'Kite login good until', value: null, reason: 'Development PC: never log in to Kite here', help: kiteHelp, source: kiteSource};
-  else if (kite === undefined && !errors.kite) kpiKite = wait('kite', 'Kite login good until', kiteHelp, kiteSource, false);
-  else if (!kite) kpiKite = {id: 'kite', label: 'Kite login good until', value: null, reason: 'the Kite status did not answer', help: kiteHelp, source: kiteSource};
-  else if (kite.connected && !kite.tokenExpired) {
-    const until = kiteGoodUntil(kite, now);
-    kpiKite = {id: 'kite', label: 'Kite login good until', value: until.time, change: until.when, state: kite.tokenUnverified ? 'act' : 'ok',
-      asOf: kiteAt, staleAfterS: 600, help: kiteHelp, source: kiteSource,
-      reason: kite.connectedSince ? `logged in ${fmtIst(kite.connectedSince) || 'time not recorded'}` : undefined};
-  } else {
-    kpiKite = {id: 'kite', label: 'Kite login good until', value: 'Logged out', change: kite.hasApiKey === false ? 'save the key' : 'log in', state: 'crit',
-      asOf: kiteAt, staleAfterS: 600, help: kiteHelp, source: kiteSource};
-  }
 
   const jobs = list(batch?.jobs);
   const done = jobs.filter(j => isSuccess(j.status)).length;
@@ -175,7 +150,7 @@ export function healthKpis({board, batch, kite, errors = {}, dev = false, now = 
     source: 'batch-health minute_history_data.state, backtest_results.state',
   } : wait('data', 'Data', 'Minute candles of the last session in the archive.', 'batch-health minute_history_data', errors.batch, 'nightly job status did not answer');
 
-  return [kpiOverall, kpiKite, kpiJobs, kpiIncidents, kpiUse, kpiData];
+  return [kpiOverall, kpiJobs, kpiIncidents, kpiUse, kpiData];
 }
 
 /** One card per platform service (the AI card is System › AI): the answer first (Running / Check), then p95 and age. */
@@ -214,5 +189,5 @@ export const kiteUseRows = board => kiteUsageRows(rec(board?.header).kite_usage 
 // grid). The restart rules are not waited for: they only fill a drawer (T-1519).
 const settledRead = q => Boolean(q && (q.isFetched || q.status !== 'pending'));
 export function healthPlaced({board, kite, batch, collection, dev = false}) {
-  return settledRead(board) && (dev || settledRead(kite)) && settledRead(batch) && settledRead(collection);
+  return settledRead(board) && (dev || !kite || settledRead(kite)) && settledRead(batch) && settledRead(collection);   // no kite: a page that does not read it (Services)
 }

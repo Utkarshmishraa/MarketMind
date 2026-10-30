@@ -2,7 +2,7 @@
 // System › Accounts and imports (T-1198, owner 21 Oct "one purpose one component"): the part of the retired v1 Settings
 // page (LegacySettingsPage) that System still needs, moved here unchanged: broker accounts (add, set active, edit the MCP
 // server, sync holdings, remove), the manual holdings import, the mutual-funds note and the System status rows. The rest of
-// the old page lives in one place each: Kite login (system/KiteLoginSection, settings/KiteSection), rules and
+// the old page lives in one place each: Kite login (settings/KiteSection; its state on System › Health), rules and
 // limits (settings/RulesSection), data sources (Kite is the only provider, T-1166). The header refresh control re-reads
 // this view ('mia-refresh'). Read-only towards brokers: it places, modifies or cancels no order. T-1227: the two reads go
 // through hooks/useSystem (React Query; the header refresh re-reads them through QueryProvider); ./model groups them.

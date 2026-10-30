@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {healthKpis, serviceCards, jobsCard, kiteUseRows, jobsHealth, incidentsState, overallChange, overallParts} from '../components/system/system-screens';
+import {servicesKpis, serviceCards, jobsCard, kiteUseRows, jobsHealth, incidentsState, overallChange, overallParts} from '../components/system/system-screens';
 import {familyKpis, familyCards, paperKpi, resultWord, shortDay} from '../components/backtesting/backtest-screens';
 import {newsKpis} from '../components/ai/news/news-screens';
 import {chartKpis, sessionOf} from '../components/chart/chart-kpis';
@@ -12,15 +12,14 @@ import LIVE_BOARD from './fixtures/t1623-board-live-24-oct.json';
 const byId = list => Object.fromEntries(list.map(k => [k.id, k]));
 const NOW = Date.parse('2026-10-23T12:03:00+05:30');
 
-describe('System › Health', () => {
+describe('System › Services (was Health)', () => {
   const batch = {observed_at: '2026-10-23T06:30:00Z', jobs: [{job: 'a', status: 'SUCCESS'}, {job: 'b', status: 'FAILED'}],
     minute_history_data: {state: 'PARTIAL', files_with_session: 200, files_total: 235}, backtest_results: {state: 'CURRENT'}};
-  it('six KPIs in the spec order from their fields', () => {
-    const k = healthKpis({board: BOARD_AI_ON, batch, kite: {connected: true}, now: NOW});
-    expect(k.map(x => x.label)).toEqual(['Overall', 'Kite login good until', 'Nightly jobs', 'Incidents today', 'Kite API use', 'Data']);
+  it('five KPIs in the spec order from their fields (T-2492: no Kite login tile; it is on Health and the Kite tab)', () => {
+    const k = servicesKpis({board: BOARD_AI_ON, batch});
+    expect(k.map(x => x.label)).toEqual(['Overall', 'Nightly jobs', 'Incidents today', 'Kite API use', 'Data']);
     const v = byId(k);
     expect(v.overall).toMatchObject({value: 'Slow', state: 'act', change: 'Market data'});
-    expect(v.kite).toMatchObject({value: '06:00', change: 'tomorrow', state: 'ok'});
     // T-1623: the board's Jobs card says WARN, so the tile is amber too (was red: the tile had its own rule)
     expect(v.jobs).toMatchObject({value: '1 / 2', change: '1 failed', state: 'act'});
     expect(v.incidents).toMatchObject({value: '2', change: '1 needs you', state: 'crit'});
@@ -33,7 +32,7 @@ describe('System › Health', () => {
     for (const [health, tone] of [['OK', 'ok'], ['WARN', 'act'], ['FAULT', 'crit']]) {
       const board = jobsCardOf(health);
       expect(jobsHealth(board, batch)).toBe(health);
-      expect(byId(healthKpis({board, batch, kite: {connected: true}, now: NOW})).jobs.state).toBe(tone);
+      expect(byId(servicesKpis({board, batch})).jobs.state).toBe(tone);
       expect(jobsCard(batch, board).health).toBe(health);
     }
     // no Jobs card on the board: the server's rule on the batch rows (a failed latest round = WARN)
@@ -42,7 +41,7 @@ describe('System › Health', () => {
     // incidents: red only while one needs you; handled ones are information; none is green
     expect([incidentsState(9, 0), incidentsState(9, 1), incidentsState(0, 0)]).toEqual(['info', 'crit', 'ok']);
     const calm = {...BOARD_AI_ON, header: {...BOARD_AI_ON.header, incidents_today: {status: 'WARN', count: 9, needs_human: 0, latest: []}}};
-    expect(byId(healthKpis({board: calm, batch, now: NOW})).incidents).toMatchObject({value: '9', change: 'none need you', state: 'info'});
+    expect(byId(servicesKpis({board: calm, batch})).incidents).toMatchObject({value: '9', change: 'none need you', state: 'info'});
     // Overall: the slow part's name, more than one as "+N"; not OK but nothing slowing -> the cards to check
     const head = over => ({...BOARD_AI_ON, header: {...BOARD_AI_ON.header, ...over}});
     expect(overallChange(head({degrading: ['market-data', 'server', 'web']}))).toBe('Market data +2');
@@ -64,12 +63,11 @@ describe('System › Health', () => {
     const bare = {...degraded, header: {...degraded.header, causes: []}};
     expect([overallChange(bare), overallParts(bare).none]).toEqual(['no part named', 'no part named']);   // one text, tile and drawer
   });
-  it('a logged-out Kite is red; the development PC never reads it; reads not answered yet are loading, failed ones say why', () => {
-    expect(byId(healthKpis({board: BOARD_AI_ON, batch, kite: {connected: false}, now: NOW})).kite).toMatchObject({value: 'Logged out', state: 'crit'});
-    expect(byId(healthKpis({board: BOARD_AI_ON, batch, dev: true, now: NOW})).kite.reason).toMatch(/Development PC/);
-    const pending = healthKpis({now: NOW});
+  it('no Kite tile on Services (T-2492: one place per fact); reads not answered yet are loading, failed ones say why', () => {
+    expect(byId(servicesKpis({board: BOARD_AI_ON, batch})).kite).toBeUndefined();
+    const pending = servicesKpis({});
     expect(pending.every(x => x.loading || x.reason)).toBe(true);
-    const failed = byId(healthKpis({board: null, batch: null, kite: null, errors: {board: true, batch: true, kite: true}, now: NOW}));
+    const failed = byId(servicesKpis({board: null, batch: null, errors: {board: true, batch: true}}));
     expect(failed.overall).toMatchObject({value: null, reason: 'the operations board did not answer'});
     expect(failed.jobs.reason).toBe('nightly job status did not answer');
   });

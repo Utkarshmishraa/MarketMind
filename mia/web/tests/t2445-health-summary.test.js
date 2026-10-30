@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {HEALTH_ITEMS, RELIABILITY_SLOT, healthSummary, jobsItem, kiteItem, marketItem, servicesItem, summaryKpis, withBanList} from '../components/system/health-summary';
+import {HEALTH_ITEMS, RELIABILITY_SLOT, banItem, healthSummary, jobsItem, kiteItem, marketItem, servicesItem} from '../components/system/health-summary';
 import {pageNameFor, pageTabs} from '../components/shell/nav';
 import {SYSTEM_VIEWS, viewOf} from '../components/system/system-tabs';
 import {internalTokens} from '../lib/ui-core/plain-words.js';
@@ -25,16 +25,19 @@ function calmBoard() {
 const chainOk = {session: '2026-10-30', done: true, verdict: 'OK', finished_at: '2026-10-30T13:40:00Z', counts: {ok: 12, failed: 0, waiting: 0, not_run: 0},
   jobs: Array.from({length: 12}, (_, i) => ({job: `job_${i}`, status: 'SUCCESS'})), failed: [], waiting: [], retrying: [], critical_not_ok: [], close_line: 'Machine can close at ~19:10 IST.'};
 const storageOk = {...STORAGE, backups: STORAGE.backups.map(b => ({...b, level: 'ok', word: 'Done'}))};
-const calm = () => ({board: calmBoard(), batch: {chain: chainOk}, kite: {hasApiKey: true, connected: true, connectedSince: '2026-10-30T03:10:00Z'},
+const BAN_OK = {session: '2026-10-30', trading_day: true, loaded: true};
+const calm = () => ({board: calmBoard(), batch: {chain: chainOk, ban_list: BAN_OK}, kite: {hasApiKey: true, connected: true, connectedSince: '2026-10-30T03:10:00Z'},
   storage: storageOk, collection: {level: 'ok'}, now: NOW});
 
 describe('T-2445 health summary', () => {
   it('says everything is fine in plain words when every read is fine; nothing is act or watch', () => {
     const s = healthSummary(calm());
-    expect(s.headline).toBe('Everything is fine.');
+    expect([s.act, s.watch, s.fine, s.tone]).toEqual([0, 0, 8, 'ok']);
     expect(s.items.map(x => x.id)).toEqual(HEALTH_ITEMS);
-    expect(s.items.every(x => x.urgency === 'info' && !x.todo)).toBe(true);
+    expect(s.items.every(x => x.urgency === 'info' && !x.todo && !x.action)).toBe(true);
     const all = byId(s.items);
+    expect(all.ban).toMatchObject({state: 'Loaded', text: 'Today’s F&O ban list is loaded (2026-10-30).'});
+    expect(all.kite).toMatchObject({state: 'Logged in', meta: 'until 06:00 tomorrow'});
     expect(all.kite.text).toMatch(/^Logged in since .* Good until 06:00 tomorrow/);
     expect(all.market.text).toMatch(/^Market closed: last update \d+ h ago/);
     expect(all.jobs.text).toMatch(/^All 12 after-close jobs for Fri 30 Oct succeeded\. Ended 19:10 IST\./);
@@ -51,9 +54,15 @@ describe('T-2445 health summary', () => {
     r.board.ai = {state: 'UNAVAILABLE', message: 'AI is off (on demand; trading never waits on it)'};   // watch
     const s = healthSummary(r);
     expect(s.items.map(x => [x.id, x.urgency])).toEqual([
-      ['kite', 'act'], ['backups', 'act'], ['ai', 'watch'], ['market', 'info'], ['services', 'info'], ['incidents', 'info'], ['jobs', 'info']]);
-    expect(s.headline).toBe('2 things need you now, 1 to watch.');
-    for (const x of s.items.filter(i => i.urgency !== 'info')) expect(x.todo, x.id).toMatch(/\w/);
+      ['kite', 'act'], ['backups', 'act'], ['ai', 'watch'], ['ban', 'info'], ['market', 'info'], ['jobs', 'info'], ['services', 'info'], ['incidents', 'info']]);
+    expect([s.act, s.watch]).toEqual([2, 1]);
+    for (const x of s.items.filter(i => i.urgency !== 'info')) {
+      expect(x.todo, x.id).toMatch(/\w/);
+      expect(x.action?.label, x.id).toMatch(/\w/);
+    }
+    expect(byId(s.items).kite.action).toEqual({kind: 'login', label: 'Log in on Kite'});
+    expect(byId(s.items).backups.action).toMatchObject({kind: 'link', href: '/system?view=storage'});
+    expect(byId(s.items).ai.action).toMatchObject({kind: 'link', href: '/system?tab=ai', label: 'Start AI'});
     const all = byId(s.items);
     expect(all.kite).toMatchObject({word: 'Act now', text: 'Logged out: no live prices, fills or positions until you log in.'});
     expect(all.backups.text).toMatch(/Nightly snapshot failed \(the last run at 23 Oct 04:30 failed/);
@@ -66,8 +75,8 @@ describe('T-2445 health summary', () => {
     expect(byId(s.items).market.text).toBe('Could not check: the operations board did not answer.');
     expect(byId(s.items).jobs.text).toBe('Could not check: the nightly job status did not answer.');
     expect(byId(s.items).backups.text).toBe('Could not check: the storage view did not answer.');
-    expect(s.items.every(x => /Reload/.test(x.todo))).toBe(true);
-    expect(s.headline).toBe('Nothing needs you now; 7 to watch.');
+    expect(s.items.every(x => /Reload/.test(x.todo) && x.state === 'Could not check')).toBe(true);
+    expect([s.act, s.watch]).toEqual([0, 8]);
   });
 
   it('market data in session: live with its age, late over its limit (act), down when the service faults', () => {
@@ -115,28 +124,22 @@ describe('T-2445 health summary', () => {
     expect(byId(healthSummary(r).items).incidents).toMatchObject({urgency: 'info', text: '3 today, all handled by the watchdog; none needs you.'});
   });
 
-  it('Kite: never logged in on the dev PC; unverified is watch; a missing ban list makes the card act now', () => {
-    expect(kiteItem({dev: true}).urgency).toBe('info');
-    expect(kiteItem({kite: {hasApiKey: true, tokenUnverified: true}}).urgency).toBe('watch');
-    expect(kiteItem({kite: {hasApiKey: false}}).todo).toMatch(/save the key/);
-    const banned = withBanList(kiteItem({kite: {hasApiKey: true, connected: true}, now: NOW}), true);
-    expect(banned).toMatchObject({urgency: 'act', todo: 'Load today’s F&O ban list with the button in this card.'});
+  it('Kite: never logged in on the dev PC; unverified is watch; the ban list is its own item, act now when missing', () => {
+    expect(kiteItem({dev: true})).toMatchObject({urgency: 'info', state: 'Dev PC: no login', action: null});
+    expect(kiteItem({kite: {hasApiKey: true, tokenUnverified: true}})).toMatchObject({urgency: 'watch', action: {kind: 'login', label: 'Log in again'}});
+    expect(kiteItem({kite: {hasApiKey: false}})).toMatchObject({urgency: 'act', state: 'No key saved', action: {href: '/system?view=settings'}});
+    const missing = banItem({batch: {ban_list: {session: '2026-10-30', trading_day: true, loaded: false}}});
+    expect(missing).toMatchObject({urgency: 'act', state: 'Not loaded', action: {kind: 'ban', label: 'Load ban list'}});
+    expect(banItem({batch: {ban_list: {session: '2026-11-01', trading_day: false, loaded: false}}})).toMatchObject({urgency: 'info', state: 'No session today'});
+    expect(banItem({batch: {ban_list: BAN_OK}})).toMatchObject({urgency: 'info', state: 'Loaded', action: null});
+    expect(banItem({batchFailed: true})).toMatchObject({level: 'unknown', urgency: 'watch'});
   });
 
   it('prints no internal code on screen', () => {
     const r = calm();
     r.storage = STORAGE;
     r.board = clone(BOARD_LIVE);   // the live 24 Oct board: FAULT, WARN jobs card, incidents
-    for (const x of healthSummary(r).items) expect(internalTokens(`${x.text} ${x.todo || ''}`), x.id).toEqual([]);
-  });
-
-  it('the KPI strip counts act now / watch / fine and names them; loading until the cards are placed', () => {
-    const r = calm();
-    r.kite = {hasApiKey: true, connected: false};
-    const k = summaryKpis(healthSummary(r));
-    expect(k.map(x => [x.id, x.value, x.state])).toEqual([['act', '1', 'crit'], ['watch', '0', 'ok'], ['fine', '6', 'ok']]);
-    expect(k[0].help).toBe('Items that need you now: Kite login.');
-    expect(summaryKpis(healthSummary(r), false).every(x => x.loading && x.value === null)).toBe(true);
+    for (const x of healthSummary(r).items) expect(internalTokens(`${x.text} ${x.todo || ''} ${x.state} ${x.meta} ${x.sub}`), x.id).toEqual([]);
   });
 
   it('keeps a named slot for the daily reliability numbers (T-2443)', () => {
