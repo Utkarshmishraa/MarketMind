@@ -86,11 +86,11 @@ export function ToneLegend() {
   </p>;
 }
 
-export function DeskRow({row, asset = null, selected, glossary, onSelect}) {
+export function DeskRow({row, asset = null, selected, flash = false, glossary, onSelect}) {
   const v = M.rowView(row, glossary, selected);
   return (
     <button type="button" className={styles.row} role="option" data-key={row.key} data-urgency={rowUrgency(row)} data-tone={v.positionTone || undefined} data-pos={row.kind === 'position' ? row.positionId : undefined}
-      aria-selected={selected} aria-label={asset ? `${asset} · ${v.ariaLabel}` : v.ariaLabel} data-dim={v.dim || undefined} data-test={v.test || undefined} data-pastsl={v.pastSl || undefined}
+      aria-selected={selected} data-flash={flash ? 'true' : undefined} aria-label={asset ? `${asset} · ${v.ariaLabel}` : v.ariaLabel} data-dim={v.dim || undefined} data-test={v.test || undefined} data-pastsl={v.pastSl || undefined}
       data-capped={row.capped || undefined} data-testid="desk-row" onClick={() => onSelect(row.key)}>
       <span className={styles.glyph} data-tier={v.glyph} data-tone={v.positionTone || undefined} title={v.glyphTitle} />
       <span className={styles.rname} title={row.name} data-field="name">{row.name}</span>
@@ -170,7 +170,7 @@ function useBelowCounts(ref, sig) {
 
 const CHART_DRAWERS = `${QUICK_VIEW_DRAWER_ID} ${DESK_CHART_DRAWER}`;
 
-export default function DeskList({desk, selected, glossary, onSelect, bp, phone, isAcked, folds, setFold, laneFoot = null}) {
+export default function DeskList({desk, selected, flash = null, glossary, onSelect, bp, phone, isAcked, folds, setFold, laneFoot = null}) {
   // T-1607 (desk-ctx-close, T-1280): a click on a row closes an open KPI drawer (the NIFTY context, a KPI's basis), as the
   // old Desk's panel did; the chart drawer stays (it follows the selection; data-drawer-keep exempts it from T-1942's
   // click-outside close)
@@ -208,7 +208,7 @@ export default function DeskList({desk, selected, glossary, onSelect, bp, phone,
           {ev && !ev.hidden ? <button type="button" className="ui-btn" aria-expanded={ev.expanded} data-testid="watch-more" onClick={() => setEntryAll(a => !a)}>{ev.head}</button> : null}
           {!lane.rows.length ? <p className={styles.laneempty} data-tone={lane.id === 'active' && desk.trackerDown ? 'bad' : undefined}>{lane.empty}</p> : null}
           {rows.length ? <div className={styles.lanerows} role="listbox" aria-label={`${sec.title} · ${lane.title}`}>
-            {rows.map(r => <DeskRow key={r.key} row={r} asset={sec.label} selected={selected === r.key} glossary={glossary} onSelect={pick} />)}</div> : null}
+            {rows.map(r => <DeskRow key={r.key} row={r} asset={sec.label} selected={selected === r.key} flash={flash === r.key} glossary={glossary} onSelect={pick} />)}</div> : null}
           {first && lane.more ? <p className={styles.lanebelow}>+{lane.more} more (older)</p> : null}
           {nBelow ? <p className={styles.lanebelow} data-testid="list-below">{V.belowText(rows.length - nBelow, rows.length, nBelow)}</p> : null}
           {first && laneFoot ? laneFoot(lanes.find(l => l.id === lane.id)) : null}

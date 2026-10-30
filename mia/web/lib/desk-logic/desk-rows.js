@@ -11,6 +11,7 @@
   const {stopInForce} = require('../stop-in-force.js');   // T-2050: the one stop of an open leg (Tracker in_force)   // T-2100: a carried option's expiry, holding cost and gap note
   const {rText} = require('../r-format.js');   // T-2155: the one R text (a trade's own R)
   const {plainText: plainWords} = require('../ui-core/plain-words.js');   // T-2229: a server reason in words (no build hashes)
+  const {levelsOfItem, riskText} = require('../item-levels.js');   // T-2383: a card's levels, one place (shared with the Alert box)
   const {num, money, price, signedMoney, words, hhmm, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-802: the desk model's dates follow its own clock (opts.now), so a fixed clock in a test or replay never shows a
@@ -63,7 +64,7 @@
     const s = item && typeof item === 'object' ? item : {};
     const take = s.desk_action === 'TAKE';
     return {action: take ? 'TAKE' : 'WATCH', reason: take ? '' : plainWords(String(s.watch_reason || NO_VERDICT)),
-      why: take ? String(s.why_take || '') : '', risk: take && s.risk_1_lot && typeof s.risk_1_lot.text === 'string' ? s.risk_1_lot.text : '',
+      why: take ? String(s.why_take || '') : '', risk: take ? riskText(s) : '',
       readySince: take && s.ready_since ? String(s.ready_since) : null, paper: !take && typeof s.paper === 'string' ? s.paper : '',
       backtest: backtestAdvisory(s)};
   }
@@ -249,22 +250,6 @@
     return ev?.detail || {};
   }
   // The numbers of one queue item (entry, stop, targets, contract), as ideas-view.js itemLevels does.
-  function levelsOfItem(item, idea) {
-    const pay = (item && item.payload) || {};
-    const c = pay.contract || idea?.contract || null;
-    const d = pay.detail || {};
-    // T-863: an APPROACHING idea has no entry or stop yet (staged.py stores 0.0): a level <= 0 is unset, never "0.00",
-    // and the event's price is then the SPOT, never an entry
-    const approaching = /^APPROACHING$/i.test(String(pay.event_type || idea?.status || ''));
-    const set = v => (num(v) && v > 0 ? v : null);
-    const entry = approaching ? null : set(idea?.entry ?? pay.price);
-    const stop = approaching ? null : set(d.stop ?? idea?.stop);
-    const targets = d.targets ?? idea?.targets ?? [];
-    // T-349 / T-1522: the server's reward_risk on the gate's basis, as served (the router attaches it on every path);
-    // no reward:risk is worked out in the browser
-    const rr = num(item?.reward_risk) ? item.reward_risk : null;
-    return {pay, c, d, entry, stop, targets, rr, approaching, trigger: set(d.level), spot: set(d.spot ?? (approaching ? pay.price : null)), rrUsed: rr !== null ? (item?.rr_used || 'gate basis') : null};
-  }
   // Kite name; a monthly contract carries its expiry date (weekly Kite names already say "13th w").
   function displayName(c, fallback) {
     const name = (c && (kiteName(c) || c.tradingsymbol)) || fallback || '—';

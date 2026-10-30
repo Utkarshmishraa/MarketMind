@@ -14,6 +14,7 @@ import PageBar from '../ui/PageBar';
 import Icon from '../ui/Icon';
 import {useDismiss} from '../ui/Popover';
 import {alertButtonView} from '@/lib/ui-core/rail.js';
+import {alertsHref} from '../alerts-global/alert-count';
 import styles from './Shell.module.css';
 import {plainText} from '@/lib/plain-words';
 
@@ -66,12 +67,13 @@ function HelpMenu({learn, onLearn, density, onDensity, onAbout, onHelp, onTour, 
   );
 }
 
-/** T-2116: the header's alert icon: the open-alert count (critical highlighted); it opens and closes the alerts rail. */
+/** T-2116: the header's alert icon: the open-alert count (critical highlighted); it opens and closes the alerts rail.
+ *  T-1261: data-focus = the Desk card its click opens (/orchestrator?focus=<id>), none while nothing waits. */
 export function AlertsButton({alerts, open, onClick}) {
   const b = alertButtonView(alerts, open);
   return (
     <button type="button" className={`${styles.iconBtn} ${styles.alertsBtn} ui-plain`} data-control="alerts" data-testid="alerts-button"
-      data-tone={b.tone} aria-expanded={open} aria-controls="shell-rail" aria-label={b.label} title={b.title} onClick={onClick}>
+      data-focus={alerts?.focus ? alertsHref(alerts.focus) : undefined} data-tone={b.tone} aria-expanded={open} aria-controls="shell-rail" aria-label={b.label} title={b.title} onClick={onClick}>
       <Icon name="bell" size={14} />
       <span className={styles.alertsCount} data-testid="alerts-button-count" data-zero={b.count ? undefined : 'true'}>{b.count || '0'}</span>
       <span className={styles.alertsCrit} data-testid="alerts-button-critical" data-zero={b.critText ? undefined : 'true'} aria-hidden="true">{b.critText || '0'}</span>

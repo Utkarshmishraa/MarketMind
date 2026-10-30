@@ -101,7 +101,7 @@ test('T-1402 KPIs open the drawer with their basis: Net today shows gross, charg
   await page.locator('[data-kpi="net"]').click();
   const drawer = page.locator('.ui-drawer[data-open="true"]');
   await expect(drawer).toHaveAttribute('data-drawer', 'kpi:net');
-  await expect(drawer.getByTestId('net-today-detail')).toContainText('Charges paid today: Rs 139');
+  await expect(drawer.getByTestId('net-today-detail')).toContainText('Charges paid today: ₹139');
   await expect(drawer.getByTestId('charges-breakdown')).toContainText('brokerage');
   await page.keyboard.press('Escape');
   await expect(page.locator('.ui-drawer[data-open="true"]')).toHaveCount(0);

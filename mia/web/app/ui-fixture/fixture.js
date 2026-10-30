@@ -13,8 +13,8 @@ export const FIXTURE_KPIS = [
 const card = (id, title, body, extra = {}) => ({id, title, body, ...extra});
 export const FIXTURE_CARDS = [
   card('chart', 'Premium today (FIXTURE)', 'Entry, stop and Target 1 drawn on the premium.', {w: 2, h: 2, ageS: 4, staleAfterS: 60}),
-  card('money', 'Money · 1 lot', 'Stop 57.20: −Rs 2,161 · Target 1 71.90: +Rs 4,821', {full: 'Target 2 82.05: +Rs 9,643', ageS: 4, staleAfterS: 60}),
-  card('past', 'Past results', '+Rs 140 per trade after costs; Target 1 hit 64 % (needs 58 %).', {chipWord: 'MADE MONEY', chipTone: 'ok'}),
+  card('money', 'Money · 1 lot', 'Stop 57.20: −₹2,161 · Target 1 71.90: +₹4,821', {full: 'Target 2 82.05: +₹9,643', ageS: 4, staleAfterS: 60}),
+  card('past', 'Past results', '+₹140 per trade after costs; Target 1 hit 64 % (needs 58 %).', {chipWord: 'MADE MONEY', chipTone: 'ok'}),
   card('ai', 'AI note (FIXTURE)', 'Broke yesterday\'s high on rising volume. Fails below 1,872.', {footer: 'not advice · AI · fixture model'}),
   card('idea', 'Idea', 'BUY CE · entry above 61.75 · expiry 25 Nov', {}),
   card('mkt', 'Market', 'NIFTY falling, next support 22,558. No clear side since 10:35.', {ageS: 400, staleAfterS: 120}),
