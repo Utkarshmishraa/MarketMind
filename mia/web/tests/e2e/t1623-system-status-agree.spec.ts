@@ -30,7 +30,7 @@ async function open(page: Page, needsHuman: number) {
   const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/api/operations/board', route => route.fulfill(json(board)));
   await page.route('**/api/orchestrator/batch-health', route => route.fulfill(json(BATCH)));
-  await page.goto('/system');
+  await page.goto('/system?view=services');
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 30_000});
 }
 
@@ -78,7 +78,7 @@ test('T-1623 live 24 Oct: a FAULT from the Kite login names the Kite login, not 
   const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/api/operations/board', route => route.fulfill(json(LIVE_BOARD)));
   await page.route('**/api/orchestrator/batch-health', route => route.fulfill(json({...BATCH, observed_at: '2026-10-24T01:03:00Z'})));
-  await page.goto('/system');
+  await page.goto('/system?view=services');
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 30_000});
   const overall = page.locator('[data-kpi="overall"]');
   await expect(overall).toContainText('Fault');

@@ -27,7 +27,7 @@ const ids = list => list.map(r => r.id);
 
 vi.mock('../components/ui/use-now', async (orig) => ({...(await orig()), useAgeNow: () => NOW}));
 vi.mock('@/lib/use-live-query', () => ({useLiveQuery: ({url, enabled = true}) => ({
-  data: enabled && url === '/api/development/board' ? {items: ITEMS, source: 'SIMULATED board', updated_at: '2026-10-30T00:00:00Z'} : undefined,
+  data: enabled && url.startsWith('/api/development/board') && !url.includes('ticket=') ? {items: ITEMS, source: 'SIMULATED board', updated_at: '2026-10-30T00:00:00Z'} : undefined,
   isFetching: false, updatedAt: NOW, error: null, refetch: () => {}})}));
 
 describe('priority words', () => {

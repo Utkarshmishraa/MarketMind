@@ -2,7 +2,7 @@
 import ipaddress
 import os
 from fastapi import APIRouter, Depends, HTTPException, Request
-from src.services.development_workspace import board_snapshot, batch_snapshot
+from src.services.development_workspace import board_snapshot, board_summary, batch_snapshot
 
 
 def local_development(request: Request):
@@ -28,6 +28,14 @@ router = APIRouter(dependencies=[Depends(local_development)])
 def development_board():
     try:
         return board_snapshot()
+    except (FileNotFoundError, PermissionError):
+        raise HTTPException(503, 'Shared task sheet unavailable')
+
+
+@router.get('/development/summary')
+def development_summary():
+    try:
+        return board_summary()
     except (FileNotFoundError, PermissionError):
         raise HTTPException(503, 'Shared task sheet unavailable')
 
