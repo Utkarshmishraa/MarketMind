@@ -60,7 +60,6 @@ async function mockBackends(page: import('@playwright/test').Page) {
 
   // Backtest: only fixture results are rendered, and all run / publish requests remain refused.
   await page.route('**/api/orchestrator/backtest/families*', route => route.fulfill(json(FAMILIES)));
-  await page.route('**/api/backtest/runs*', route => route.fulfill(json({runs: []})));
 
   // Charts: static group labels plus a deliberately long idea label, with empty simulated candles.
   await page.route('**/mia-backend/orchestrator/api/orchestrator/ideas*', route => route.fulfill(json({items: [{idea_id: 'phone-idea',
