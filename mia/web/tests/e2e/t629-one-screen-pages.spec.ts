@@ -23,7 +23,7 @@ async function mockReadOnlyBackends(page: import('@playwright/test').Page) {
       return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({items, total: 18,
         page: {nextOffset: 18, hasMore: false}, fetchedAt: '2026-10-08T06:11:00Z', ingestion: {sourceCount: 3, refreshing: false}})});
     }
-    if (url.pathname.endsWith('/development/board')) {
+    if (url.pathname.endsWith('/development/board') || url.pathname.endsWith('/development/summary')) {
       const states = ['TODO', 'IN PROGRESS', 'IN REVIEW', 'READY TO DEPLOY', 'BLOCKED', 'DONE', 'UNKNOWN'];
       const items = states.flatMap(state => Array.from({length: 6}, (_, index) => ({id: `${state.replaceAll(' ', '-')}-${index + 1}`,
         title: `${state} task ${index + 1}`, owner: 'Claude', reviewer: 'Codex', priority: 'P2', state,

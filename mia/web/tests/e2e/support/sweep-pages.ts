@@ -131,5 +131,6 @@ export const MORE_VIEWS: typeof PAGES = [
   {name: 'System › Dev board', path: '/development', when: SHELL_NOW, mock: async page => {
     await mockSystem(page);
     await page.route('**/development/board', r => r.fulfill(json(DEV_BOARD)));
+    await page.route('**/development/summary', r => r.fulfill(json(DEV_BOARD)));
   }},
 ];
