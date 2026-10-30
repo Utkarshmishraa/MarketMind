@@ -48,15 +48,15 @@
   // T-586 follow-up: the safety poll of an event-covered source while the stream is open (technical value, no market rule)
   const PUSH_SAFETY_MS = 120000;
   // T-586 (docs/ORCHESTRATOR_EVENTS.md): which reads a 'change' event makes stale, by URL (the ONE map: the Desk, the web
-  // hub and the Charts list all use it). T-1380: /monitor is re-read on monitor_changed only. decision_recorded is
-  // trade-alarm.js's own 'decision' frame; position_changed re-reads the personal positions (the monitor follows with
+  // hub and the Charts list all use it). T-1380: /monitor is re-read on monitor_changed only. T-2144: a recorded
+  // NIFTY context re-reads the NIFTY card; position_changed re-reads the personal positions (the monitor follows with
   // its own monitor_changed). Unknown types name nothing.
   const IDEAS = /\/api\/orchestrator\/ideas(\/top)?(\?|$)/;
   const CHANGE_PATHS = Object.freeze({
     new_idea: [IDEAS], idea_state_changed: [IDEAS], inbox_changed: [/\/api\/orchestrator\/inbox(\?|$)/],
     alert_raised: [/\/api\/orchestrator\/alerts\/history(\?|$)/], alert_acked: [/\/api\/orchestrator\/alerts\/acks(\?|$)/],
     position_changed: [/\/api\/(tracker|orchestrator)\/personal\/positions(\?|$)/],
-    monitor_changed: [/\/api\/orchestrator\/monitor(\?|$)/], decision_recorded: [],
+    monitor_changed: [/\/api\/orchestrator\/monitor(\?|$)/],
     nifty_context_recorded: [/\/api\/orchestrator\/nifty-context(\?|$)/]});   // T-2144: the NIFTY card
   const ALL_CHANGE = Object.values(CHANGE_PATHS).flat();
   const pushCovered = url => ALL_CHANGE.some(re => re.test(String(url)));
@@ -273,7 +273,7 @@
   // ── T-586: the ONE Orchestrator event stream of the page (docs/ORCHESTRATOR_EVENTS.md) ─────────────────────────────
   // An event only says WHAT changed; the data still comes from the polls above (refreshNow), so there is no second fetch
   // engine. deskPoll.events:
-  //   on(type, fn) -> off()   listen to 'change', 'resync', 'decision' (or 'open' / 'error'); the first listener opens the
+  //   on(type, fn) -> off()   listen to 'change', 'resync' (or 'open' / 'error'); the first listener opens the
   //                           connection. fn gets the MessageEvent; a throwing listener never affects the others.
   //   state() -> 'open' | 'connecting' | 'closed';  stats() -> {connects, frames, errors, listeners, state}
   //   facade() -> an EventSource-shaped object on the shared connection (addEventListener / removeEventListener / close,

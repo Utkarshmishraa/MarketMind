@@ -390,17 +390,8 @@ def degradation(current: dict[str, Any] | None, base: dict[str, Any] | None,
 def _freshness(card: str, sources: dict[str, Any]) -> dict[str, Any] | None:
     data = sources.get("data") or {}
     trading = bool(data.get("market_trading"))
-    if card == "market-data":
-        providers = data.get("providers") or []
-        ages = [p["age_seconds"] for p in providers if isinstance(p.get("age_seconds"), (int, float))]
-        if not providers:
-            return None
-        budget = float(providers[0].get("budget_seconds") or 0) or None
-        age = min(ages) if ages else None
-        return {"age_seconds": age, "budget_seconds": budget, "market_trading": trading,
-                "over_budget": bool(trading and any(p.get("stale") for p in providers))}
-    if card == "decisions":
-        age = data.get("latest_decision_age_seconds")
+    if card == "decisions":   # T-2144: the NIFTY context the decisions service records (the retired engine's decision)
+        age = data.get("nifty_context_age_seconds")
         return {"age_seconds": age, "budget_seconds": DECISION_FRESHNESS_BUDGET_SECONDS, "market_trading": trading,
                 "over_budget": bool(trading and isinstance(age, (int, float))
                                     and age > DECISION_FRESHNESS_BUDGET_SECONDS)}

@@ -9,7 +9,6 @@ from market_observability.console_text import sentence
 from orchestrator.alert_acks import AlertAcks
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.storage import Repository
-from orchestrator.tests.test_t409_nifty_context import _analysis, _decide, _kite_only
 
 UTC = timezone.utc
 
@@ -20,39 +19,6 @@ def _lines(caplog, event):
 
 def _pairs(record):
     return dict(p.split("=", 1) for p in record.getMessage().split(" ")[1:])
-
-
-def test_one_decision_outcome_line_per_saved_decision_with_id_outcome_reasons_strategy_policy(tmp_path, caplog):
-    caplog.set_level(logging.INFO, logger="orchestrator.engine")
-    decision, _ = _decide(tmp_path, _kite_only(datetime.now(UTC)), _analysis())
-    [line] = _lines(caplog, "decision_outcome")
-    pairs = _pairs(line)
-    assert pairs["decision_id"] == decision["decision_id"] and pairs["symbol"] == "NIFTY"
-    assert pairs["outcome"] == "PASS" and pairs["reasons"] == "none" and pairs["strategy"] == "pipeline-v1"
-    assert pairs["policy"] and pairs["policy"] != "unknown"
-    assert sentence(line.getMessage()).startswith("Decision PASS for NIFTY (decision id ")
-
-
-def test_no_live_source_is_block_with_its_reason_code_and_no_analysis_is_hold(tmp_path, caplog):
-    caplog.set_level(logging.INFO, logger="orchestrator.engine")
-    _decide(tmp_path / "a", [], _analysis())
-    _decide(tmp_path / "b", _kite_only(datetime.now(UTC)), None)
-    block, hold = (_pairs(r) for r in _lines(caplog, "decision_outcome"))
-    assert (block["outcome"], block["reasons"]) == ("BLOCK", "NO_LIVE_SOURCE")
-    assert (hold["outcome"], hold["reasons"], hold["strategy"]) == ("HOLD", "ANALYSIS_NOT_READY", "initial-no-trade-v1")
-
-
-def test_a_build_without_persist_logs_nothing(tmp_path, caplog):
-    from dataclasses import replace
-
-    from orchestrator.engine import DecisionEngine
-    from orchestrator.tests.test_runtime import make_settings
-    caplog.set_level(logging.INFO, logger="orchestrator.engine")
-    settings = replace(make_settings(tmp_path / "d.db"), config_dir=tmp_path)
-    repo = Repository(settings.database_path)
-    repo.initialize()
-    DecisionEngine(settings, repo).create_decision([], None, persist=False)
-    assert _lines(caplog, "decision_outcome") == []
 
 
 def test_desk_approve_and_reject_log_one_line_each_without_the_note(tmp_path, caplog):

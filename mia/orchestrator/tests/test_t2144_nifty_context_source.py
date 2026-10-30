@@ -150,6 +150,7 @@ def test_an_unreachable_chain_is_an_unavailable_check_not_a_failure(tmp_path, mo
 
 
 def test_loop_is_time_aware_nothing_outside_the_session(tmp_path, monkeypatch, fixed_clock):
+    monkeypatch.setenv("NIFTY_CONTEXT_ENABLED", "true")
     source, repo = _source(tmp_path, monkeypatch, _bars(NOW, 400))
 
     class Closed:
@@ -167,6 +168,39 @@ def test_loop_is_time_aware_nothing_outside_the_session(tmp_path, monkeypatch, f
         asyncio.run(source.loop())
     assert naps == [source.idle_poll, source.idle_poll]
     assert "POST_MARKET" in source.state["idle_reason"] and repo.latest_nifty_context() is None
+
+
+def test_loop_refreshes_in_session_and_then_runs_the_config_snapshot_check(tmp_path, monkeypatch, fixed_clock):
+    """T-289 ADR-11: the config snapshot check rode on the retired decision cycle; it now follows each refresh."""
+    monkeypatch.setenv("NIFTY_CONTEXT_ENABLED", "true")
+    checks: list = []
+
+    async def after():
+        checks.append(clk.now())
+    source, repo = _source(tmp_path, monkeypatch, _bars(NOW, 400))
+    source.after_refresh = after
+
+    class Open:
+        def current_session(self, now):
+            return MarketSession.ACTIVE
+
+        def session_open_time(self, day, any_day=False):
+            return datetime(2026, 10, 14, 9, 15, tzinfo=IST).astimezone(UTC)
+
+        def is_market_open_today(self, day):
+            return False   # no gap refill in this test
+
+    source.sessions = Open()
+    naps: list = []
+
+    async def sleep(seconds):
+        naps.append(seconds)
+        raise asyncio.CancelledError
+    source.sleep = sleep
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(source.loop())
+    assert repo.latest_nifty_context() is not None and checks == [NOW]
+    assert source.state["runs"] == 1 and source.state["last_error"] is None and naps == [source.interval]
 
 
 def test_interval_follows_the_session():
@@ -196,6 +230,26 @@ def test_contexts_recorded_inside_old_decisions_are_adopted_once(tmp_path):
     Repository(tmp_path / "decisions.db").initialize()            # only while the table is empty: never twice
     assert len(repo.recent_nifty_contexts(10)) == 3
     assert repo.recent_nifty_contexts(1)[0]["as_of"] == "2026-10-14T05:00:00+00:00"
+
+
+def test_the_context_source_has_no_alert_path():
+    """U5 (user 8 Oct 2026), moved from the retired pipeline's guard: the NIFTY context is information only."""
+    import inspect
+    import io
+    import tokenize
+    for module in (ncs, nc):
+        tokens = tokenize.generate_tokens(io.StringIO(inspect.getsource(module)).readline)
+        source = " ".join(t.string for t in tokens if t.type not in (tokenize.COMMENT, tokenize.STRING))
+        for word in ("ALERT_CE", "ALERT_PE", "trade_setup", "place_order", "modify_order", "cancel_order", "alert_raised"):
+            assert word not in source, (module.__name__, word)
+
+
+def test_retired_engine_modules_are_gone():
+    import importlib.util
+    for name in ("engine", "pipeline", "direction", "forecast", "replay", "decision_scheduler", "providers", "risk",
+                 "levels", "breadth", "adapters"):
+        spec = importlib.util.find_spec(f"orchestrator.{name}")
+        assert spec is None or spec.origin is None, name   # a leftover __pycache__ folder is not code
 
 
 def test_paper_replay_and_desk_watch_read_the_recorded_contexts(tmp_path):

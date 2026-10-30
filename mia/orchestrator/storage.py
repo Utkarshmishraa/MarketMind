@@ -9,8 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from market_observability.sqlite_pool import pooled_connection
-from orchestrator.side_stores import decode_evidence, encode_evidence, evidence_store
-from orchestrator.contracts import CanonicalMarketSnapshot, DataStatus, Source
+from orchestrator.side_stores import decode_evidence, evidence_store
 from orchestrator import clock as clk
 
 
@@ -45,33 +44,6 @@ class Repository:
         with self.connect() as connection:
             connection.executescript(
                 """
-                CREATE TABLE IF NOT EXISTS provider_health (
-                    source TEXT PRIMARY KEY,
-                    configured INTEGER NOT NULL,
-                    status TEXT NOT NULL,
-                    last_attempt_at TEXT,
-                    last_success_at TEXT,
-                    latency_ms REAL,
-                    error_count INTEGER NOT NULL DEFAULT 0,
-                    last_error TEXT,
-                    upstream_source TEXT
-                );
-                CREATE TABLE IF NOT EXISTS observations (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    source TEXT NOT NULL,
-                    event_key TEXT NOT NULL,
-                    instrument TEXT NOT NULL,
-                    observed_at TEXT NOT NULL,
-                    received_at TEXT NOT NULL,
-                    status TEXT NOT NULL,
-                    mode TEXT NOT NULL,
-                    upstream_source TEXT,
-                    provider_instrument TEXT,
-                    payload_json TEXT NOT NULL,
-                    UNIQUE(source, event_key)
-                );
-                CREATE INDEX IF NOT EXISTS idx_observations_instrument_time
-                    ON observations(instrument, observed_at DESC);
                 CREATE TABLE IF NOT EXISTS decisions (
                     id TEXT PRIMARY KEY,
                     created_at TEXT NOT NULL,
@@ -90,28 +62,6 @@ class Repository:
                     state TEXT NOT NULL,
                     payload_json TEXT NOT NULL
                 );
-                CREATE TABLE IF NOT EXISTS technical_snapshots (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    instrument TEXT NOT NULL,
-                    interval TEXT NOT NULL,
-                    captured_at TEXT NOT NULL,
-                    candle_count INTEGER NOT NULL,
-                    sufficient_data INTEGER NOT NULL,
-                    payload_json TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_technical_snapshots_time
-                    ON technical_snapshots(instrument, captured_at DESC);
-                CREATE TABLE IF NOT EXISTS breadth_snapshots (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    captured_at TEXT NOT NULL,
-                    total_constituents INTEGER NOT NULL,
-                    advancers INTEGER NOT NULL,
-                    decliners INTEGER NOT NULL,
-                    breadth_signal TEXT NOT NULL,
-                    payload_json TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_breadth_snapshots_time
-                    ON breadth_snapshots(captured_at DESC);
                 CREATE TABLE IF NOT EXISTS regime_snapshots (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     instrument TEXT NOT NULL,
@@ -123,18 +73,6 @@ class Repository:
                 );
                 CREATE INDEX IF NOT EXISTS idx_regime_snapshots_time
                     ON regime_snapshots(instrument, captured_at DESC);
-                CREATE TABLE IF NOT EXISTS forecasts (
-                    forecast_id TEXT PRIMARY KEY,
-                    instrument TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL,
-                    status TEXT NOT NULL,
-                    direction_candidate TEXT NOT NULL,
-                    trade_quality TEXT NOT NULL,
-                    payload_json TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_forecasts_time
-                    ON forecasts(instrument, updated_at DESC);
                 -- T-2144: the NIFTY market context, one row per refresh (orchestrator/nifty_context_source.py)
                 CREATE TABLE IF NOT EXISTS nifty_contexts (
                     as_of TEXT PRIMARY KEY,
@@ -146,173 +84,6 @@ class Repository:
                 """
             )
             self._adopt_recorded_contexts(connection)
-            observation_columns = {
-                row["name"]
-                for row in connection.execute("PRAGMA table_info(observations)")
-            }
-            if "provider_instrument" not in observation_columns:
-                connection.execute(
-                    "ALTER TABLE observations ADD COLUMN provider_instrument TEXT"
-                )
-            # T-1165: the Kite-built Insight data service was stored as source 'FYERS' (the retired remote server's
-            # name). One-time, idempotent rename of its health row; observations stay as recorded (evidence).
-            connection.execute("UPDATE OR IGNORE provider_health SET source = 'INSIGHT' WHERE source = 'FYERS'")
-            connection.execute("DELETE FROM provider_health WHERE source = 'FYERS'")
-
-    def set_provider_health(
-        self,
-        source: Source,
-        *,
-        configured: bool,
-        status: DataStatus,
-        attempted_at: datetime | None = None,
-        succeeded_at: datetime | None = None,
-        latency_ms: float | None = None,
-        error_count: int = 0,
-        last_error: str | None = None,
-        upstream_source: str | None = None,
-    ) -> None:
-        with self.connect() as connection:
-            connection.execute(
-                """
-                INSERT INTO provider_health (
-                    source, configured, status, last_attempt_at, last_success_at,
-                    latency_ms, error_count, last_error, upstream_source
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(source) DO UPDATE SET
-                    configured=excluded.configured,
-                    status=excluded.status,
-                    last_attempt_at=excluded.last_attempt_at,
-                    last_success_at=COALESCE(excluded.last_success_at, provider_health.last_success_at),
-                    latency_ms=excluded.latency_ms,
-                    error_count=provider_health.error_count + excluded.error_count,
-                    last_error=excluded.last_error,
-                    upstream_source=COALESCE(excluded.upstream_source, provider_health.upstream_source)
-                """,
-                (
-                    source.value,
-                    int(configured),
-                    status.value,
-                    utc_iso(attempted_at) if attempted_at else None,
-                    utc_iso(succeeded_at) if succeeded_at else None,
-                    latency_ms,
-                    error_count,
-                    last_error,
-                    upstream_source,
-                ),
-            )
-
-    def initialize_provider_health(
-        self,
-        source: Source,
-        *,
-        configured: bool,
-        status: DataStatus,
-    ) -> None:
-        with self.connect() as connection:
-            connection.execute(
-                """
-                INSERT INTO provider_health (
-                    source, configured, status, error_count
-                ) VALUES (?, ?, ?, 0)
-                ON CONFLICT(source) DO UPDATE SET
-                    configured = excluded.configured,
-                    status = CASE
-                        WHEN excluded.configured = 0 THEN excluded.status
-                        WHEN provider_health.status = 'UNCONFIGURED'
-                            THEN excluded.status
-                        ELSE provider_health.status
-                    END,
-                    last_error = CASE
-                        WHEN excluded.configured = 1
-                            AND provider_health.status = 'UNCONFIGURED'
-                            THEN NULL
-                        ELSE provider_health.last_error
-                    END
-                """,
-                (source.value, int(configured), status.value),
-            )
-
-    def provider_health(self) -> list[dict[str, Any]]:
-        with self.connect(busy_ms=READ_BUSY_MS) as connection:
-            rows = connection.execute(
-                "SELECT * FROM provider_health ORDER BY source"
-            ).fetchall()
-        return [dict(row) for row in rows]
-
-    def record_observation(self, snapshot: CanonicalMarketSnapshot) -> None:
-        meta = snapshot.metadata
-        key = meta.event_id or "|".join(
-            (
-                meta.instrument,
-                meta.observed_at.astimezone(timezone.utc).isoformat(),
-                format(snapshot.price, ".12g"),
-            )
-        )
-        payload = {
-            "price": snapshot.price,
-            "bid": snapshot.bid,
-            "ask": snapshot.ask,
-            "open": snapshot.open,
-            "high": snapshot.high,
-            "low": snapshot.low,
-            "previous_close": snapshot.previous_close,
-            "volume": snapshot.volume,
-        }
-        with self.connect() as connection:
-            connection.execute(
-                """
-                INSERT INTO observations (
-                    source, event_key, instrument, observed_at, received_at,
-                    status, mode, upstream_source, provider_instrument, payload_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(source, event_key) DO NOTHING
-                """,
-                (
-                    meta.source.value,
-                    key,
-                    meta.instrument,
-                    utc_iso(meta.observed_at),
-                    utc_iso(meta.received_at),
-                    meta.status.value,
-                    meta.mode.value,
-                    meta.upstream_source,
-                    meta.provider_instrument,
-                    _json(payload),
-                ),
-            )
-
-    def save_decision(self, decision: dict[str, Any], evidence: dict[str, Any] | None = None) -> None:
-        with self.connect() as connection:
-            connection.execute(
-                """
-                INSERT INTO decisions (
-                    id, created_at, instrument, decision, conflict,
-                    data_confidence, payload_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    decision["decision_id"],
-                    decision["created_at"],
-                    decision["instrument"],
-                    decision["decision"],
-                    int(decision["data_conflict"]),
-                    decision["data_confidence"],
-                    _json(decision),
-                ),
-            )
-            # Decisions are research records. Paginate reads; evidence is never deleted silently: retention archives
-            # it (verified, compressed) before pruning (T-567, Operations.prune). T-567: the evidence goes to its own
-            # file. It is written LAST, inside the open trading transaction: if it fails, the decision rolls back
-            # too; only a failed final trading commit can leave
-            # an orphan evidence row, which harms nothing.
-            # T-489: the payload is stored zlib-compressed (side_stores.encode_evidence; readers use decode_evidence).
-            if evidence is not None:
-                with self.evidence.connect() as ev:
-                    ev.execute(
-                        "INSERT INTO decision_evidence (decision_id, created_at, payload_json) VALUES (?, ?, ?)",
-                        (decision["decision_id"], decision["created_at"], encode_evidence(_json(evidence))),
-                    )
 
     def decision_evidence(self, decision_id: str) -> dict[str, Any] | None:
         with self.evidence.connect() as connection:
@@ -327,13 +98,6 @@ class Repository:
                         "SELECT payload_json FROM decision_evidence WHERE decision_id = ?", (decision_id,)
                     ).fetchone()
         return json.loads(decode_evidence(row["payload_json"])) if row else None
-
-    def latest_decision(self) -> dict[str, Any] | None:
-        with self.connect(busy_ms=READ_BUSY_MS) as connection:
-            row = connection.execute(
-                "SELECT payload_json FROM decisions ORDER BY created_at DESC LIMIT 1"
-            ).fetchone()
-        return json.loads(row["payload_json"]) if row else None
 
     def decision(self, decision_id: str) -> dict[str, Any] | None:
         with self.connect() as connection:
@@ -399,37 +163,6 @@ class Repository:
         except (sqlite3.Error, OSError) as exc:
             return False, f"{type(exc).__name__}: {exc}"[:200]
 
-    def latest_snapshot(self, instrument: str) -> dict[str, Any] | None:
-        with self.connect() as connection:
-            rows = connection.execute(
-                """
-                SELECT source, observed_at, received_at, status, mode,
-                       upstream_source, provider_instrument, payload_json
-                FROM observations
-                WHERE instrument = ?
-                ORDER BY observed_at DESC LIMIT 20
-                """,
-                (instrument,),
-            ).fetchall()
-        if not rows:
-            return None
-        return {
-            "instrument": instrument,
-            "observations": [
-                {
-                    "source": row["source"],
-                    "observed_at": row["observed_at"],
-                    "received_at": row["received_at"],
-                    "status": row["status"],
-                    "mode": row["mode"],
-                    "upstream_source": row["upstream_source"],
-                    "provider_instrument": row["provider_instrument"],
-                    **json.loads(row["payload_json"]),
-                }
-                for row in rows
-            ],
-        }
-
     def paper_trades(self, limit: int, offset: int) -> list[dict[str, Any]]:
         with self.connect() as connection:
             rows = connection.execute(
@@ -437,71 +170,6 @@ class Repository:
                 (limit, offset),
             ).fetchall()
         return [json.loads(row["payload_json"]) for row in rows]
-
-    def save_technical_snapshot(self, snapshot: dict[str, Any]) -> None:
-        with self.connect() as connection:
-            connection.execute(
-                """
-                INSERT INTO technical_snapshots (
-                    instrument, interval, captured_at, candle_count,
-                    sufficient_data, payload_json
-                ) VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    snapshot["instrument"],
-                    snapshot["interval"],
-                    snapshot.get("timestamp", utc_iso()),
-                    snapshot.get("candle_count", 0),
-                    int(snapshot.get("sufficient_data", False)),
-                    _json(snapshot),
-                ),
-            )
-            connection.execute(
-                "DELETE FROM technical_snapshots WHERE id NOT IN "
-                "(SELECT id FROM technical_snapshots ORDER BY captured_at DESC LIMIT 200)"
-            )
-
-    def latest_technical_snapshot(self, instrument: str, interval: str = "5m") -> dict[str, Any] | None:
-        with self.connect() as connection:
-            row = connection.execute(
-                """
-                SELECT payload_json FROM technical_snapshots
-                WHERE instrument = ? AND interval = ?
-                ORDER BY captured_at DESC LIMIT 1
-                """,
-                (instrument, interval),
-            ).fetchone()
-        return json.loads(row["payload_json"]) if row else None
-
-    def save_breadth_snapshot(self, snapshot: dict[str, Any]) -> None:
-        with self.connect() as connection:
-            connection.execute(
-                """
-                INSERT INTO breadth_snapshots (
-                    captured_at, total_constituents, advancers, decliners,
-                    breadth_signal, payload_json
-                ) VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    utc_iso(),
-                    snapshot.get("total_constituents", 0),
-                    snapshot.get("advancers", 0),
-                    snapshot.get("decliners", 0),
-                    snapshot.get("breadth_signal", "INSUFFICIENT"),
-                    _json(snapshot),
-                ),
-            )
-            connection.execute(
-                "DELETE FROM breadth_snapshots WHERE id NOT IN "
-                "(SELECT id FROM breadth_snapshots ORDER BY captured_at DESC LIMIT 200)"
-            )
-
-    def latest_breadth_snapshot(self) -> dict[str, Any] | None:
-        with self.connect() as connection:
-            row = connection.execute(
-                "SELECT payload_json FROM breadth_snapshots ORDER BY captured_at DESC LIMIT 1"
-            ).fetchone()
-        return json.loads(row["payload_json"]) if row else None
 
     @staticmethod
     def _adopt_recorded_contexts(connection: sqlite3.Connection) -> None:
@@ -583,45 +251,6 @@ class Repository:
                 SELECT payload_json FROM regime_snapshots
                 WHERE instrument = ?
                 ORDER BY captured_at DESC LIMIT 1
-                """,
-                (instrument,),
-            ).fetchone()
-        return json.loads(row["payload_json"]) if row else None
-
-    def save_forecast(self, forecast: dict[str, Any]) -> None:
-        with self.connect() as connection:
-            connection.execute(
-                """
-                INSERT INTO forecasts (
-                    forecast_id, instrument, created_at, updated_at,
-                    status, direction_candidate, trade_quality, payload_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(forecast_id) DO UPDATE SET
-                    updated_at = excluded.updated_at,
-                    status = excluded.status,
-                    direction_candidate = excluded.direction_candidate,
-                    trade_quality = excluded.trade_quality,
-                    payload_json = excluded.payload_json
-                """,
-                (
-                    forecast["forecast_id"],
-                    forecast.get("underlying", "NIFTY"),
-                    forecast.get("created_at", utc_iso()),
-                    forecast.get("updated_at", utc_iso()),
-                    forecast.get("status", "NO_SETUP"),
-                    forecast.get("direction_candidate", "NEUTRAL"),
-                    forecast.get("trade_quality", "POOR"),
-                    _json(forecast),
-                ),
-            )
-
-    def latest_forecast(self, instrument: str = "NIFTY") -> dict[str, Any] | None:
-        with self.connect() as connection:
-            row = connection.execute(
-                """
-                SELECT payload_json FROM forecasts
-                WHERE instrument = ?
-                ORDER BY updated_at DESC LIMIT 1
                 """,
                 (instrument,),
             ).fetchone()

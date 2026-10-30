@@ -50,8 +50,6 @@ _STEP = timedelta(minutes=5)
 SOURCE_STATE = {"state": "SINGLE_SOURCE", "keys": ["ZERODHA"],
                 "label": "Kite via MIA market-data (one live source; Insight is Kite-derived, not independent)"}
 NOT_AVAILABLE = "not available (T-2144: the retired NIFTY engine was its only source)"
-# T-364 (D-002): an index has no traded volume, so its VWAP is unavailable by definition (no vote anywhere).
-INDEX_VWAP_STATUS = "UNAVAILABLE: index has no traded volume"
 
 
 def _env_float(name: str, default: float) -> float:
@@ -60,6 +58,11 @@ def _env_float(name: str, default: float) -> float:
     except ValueError:
         return default
     return value if value > 0 else default
+
+
+def enabled() -> bool:
+    """NIFTY_CONTEXT_ENABLED (default true; the unit-test harness turns it off so no test app reads market data)."""
+    return os.getenv("NIFTY_CONTEXT_ENABLED", "true").strip().lower() in {"1", "true", "yes"}
 
 
 def nifty_token() -> int:
@@ -228,7 +231,8 @@ class NiftyContextSource:
     def __init__(self, settings: Any, repo: Any, market: Any, *, candles: CandleManager | None = None,
                  sessions: MarketSessionEngine | None = None, publish: Callable[[dict], None] | None = None,
                  beat: Callable[[], None] | None = None, report: Callable[[BaseException | None], None] | None = None,
-                 sleep: Callable[[float], Awaitable[None]] | None = None) -> None:
+                 sleep: Callable[[float], Awaitable[None]] | None = None,
+                 after_refresh: Callable[[], Awaitable[None]] | None = None) -> None:
         self.settings, self.repo, self.market = settings, repo, market
         self.candles = candles or CandleManager()
         self.sessions = sessions or MarketSessionEngine()
@@ -236,6 +240,8 @@ class NiftyContextSource:
         self.beat = beat or (lambda: None)
         self.report = report or (lambda error=None: None)
         self.sleep = sleep or clk.sleep
+        # T-289 ADR-11: the config snapshot check rode on the retired decision cycle; it now runs after each refresh
+        self.after_refresh = after_refresh
         self.interval = _env_float("NIFTY_CONTEXT_INTERVAL_SECONDS", 30.0)
         self.preopen_interval = _env_float("NIFTY_CONTEXT_PREOPEN_INTERVAL_SECONDS", 60.0)
         self.idle_poll = _env_float("NIFTY_CONTEXT_IDLE_POLL_SECONDS", 15.0)
@@ -309,6 +315,11 @@ class NiftyContextSource:
 
     async def loop(self) -> None:
         """Supervisor worker: refresh on market time; a failed refresh is reported and retried next tick."""
+        if not enabled():
+            self.state["idle_reason"] = "disabled (NIFTY_CONTEXT_ENABLED=false)"
+            while True:                       # stay alive and beating so the supervisor sees a healthy worker
+                self.beat()
+                await self.sleep(60)
         while True:
             self.beat()
             session = self.sessions.current_session(clk.now())
@@ -323,6 +334,8 @@ class NiftyContextSource:
             started = clk.monotonic()
             try:
                 await self.refresh()
+                if self.after_refresh is not None:
+                    await self.after_refresh()
                 self.state.update(runs=self.state["runs"] + 1, last_run_at=clk.now().isoformat(), last_error=None,
                                   consecutive_errors=0)
                 self.report(None)
