@@ -114,7 +114,7 @@ export function factRows(facts) {
     row('ban', 'Ban list', ban, banValue, ban?.date ? `list of ${ban.date}` : null),
     {...row('news', 'Newest stories', n, stories.length ? `${stories.length} stories` : null, null),
       stories: stories.map((s) => ({title: s.title, when: [istDay(s.published_at), istTime(s.published_at)].filter(Boolean).join(' '),
-        source: s.source || null, url: s.url || null}))},
+        source: s.source || null}))},
   ];
 }
 

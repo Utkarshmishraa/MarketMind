@@ -122,7 +122,7 @@ def news_part(found: dict[str, Any] | None) -> dict[str, Any]:
     if not isinstance(found, dict):
         return missing("the news library did not answer")
     stories = [{"title": str(r.get("title") or "")[:200], "published_at": r.get("publishedAt"),
-                "source": r.get("sourceName") or r.get("sourceType"), "url": r.get("url")}
+                "source": r.get("sourceName") or r.get("sourceType")}   # no URL: the AI's context check refuses opaque strings
                for r in found.get("results") or [] if isinstance(r, dict) and r.get("title")]
     stories.sort(key=lambda s: s.get("published_at") or "", reverse=True)
     if not stories:
