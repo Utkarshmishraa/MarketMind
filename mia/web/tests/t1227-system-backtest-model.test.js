@@ -1,7 +1,7 @@
 // T-1227: the System and Backtest pages are containers (hook -> mapper -> components/ui). These are the mappers: words,
 // groups and formatted numbers only, every state and figure from the server. Fixture bodies only (SIMULATED).
 import {describe, expect, it} from 'vitest';
-import {accountsView, cashLine, freshness, jobRow, overviewView, readStamp, settingsGroups} from '../components/system/model.js';
+import {accountsView, freshness, jobRow, overviewView, settingsGroups} from '../components/system/model.js';
 import {
   activeLimitReached, chartLink, exampleRows, familiesView, strategyRuns,
 } from '../components/backtesting/model.js';
@@ -42,18 +42,6 @@ describe('System overview mapper', () => {
     expect(view.stamps).toEqual({health: 'B', jobs: 'B', settings: 'S'});
     expect(overviewView({}).stamps).toEqual({health: null, jobs: null, settings: null});
     expect(freshness(null)).toEqual({text: 'Freshness unavailable', title: 'Read time not available'});
-  });
-
-  it('the cash line says why it is unavailable, never a number it does not have', () => {
-    expect(cashLine(null, 'timed out')).toBe('not available: timed out');
-    expect(cashLine(null)).toBe('not available');
-    expect(cashLine({equity: null, unavailable: {base: 'no capital row'}})).toBe('not available: no capital row');
-  });
-
-  it('a group of reads is stamped only once every read has settled', () => {
-    expect(readStamp([{status: 'pending', fetchStatus: 'fetching'}, {status: 'success', dataUpdatedAt: 5}])).toBeNull();
-    expect(readStamp([{status: 'error', errorUpdatedAt: Date.parse('2026-10-19T05:00:00Z')}, {status: 'success', dataUpdatedAt: Date.parse('2026-10-19T04:00:00Z')}]))
-      .toBe('2026-10-19T05:00:00.000Z');
   });
 
   it('accounts group by broker; an unreadable body is an empty list, not a crash', () => {

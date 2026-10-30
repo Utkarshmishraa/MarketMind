@@ -22,7 +22,7 @@ export default async function SystemPage({searchParams}) {
   const config = {...context, machine};
   const kiteConfig = {...context, machine, kiteRedirect};
   // T-2445: System › Health is the plain-word health screen; the per-service cards are System › Services
-  if (view === 'services') return <SystemHealth config={config} kiteConfig={kiteConfig} />;
+  if (view === 'services') return <SystemHealth />;
   if (view !== 'overview') return <SystemView view={view} config={config} kiteConfig={kiteConfig} />;   // T-1071
-  return <SystemStatus config={config} kiteConfig={kiteConfig} />;
+  return <SystemStatus config={config} />;
 }

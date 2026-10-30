@@ -112,13 +112,37 @@ function restartLatency(m) {
 const BUILD = {freshness, alerts, capture, deploys, restart_latency: restartLatency};
 
 /**
- * The card: {level, word, headline, lines[]}. ``body`` is the read (undefined while reading), ``failed`` its error.
+ * T-2492 (owner 30 Oct: "a block of text"): the one number of each measure for the card's compact tile: value (short),
+ * a small label, and the line's level (watch colour). '—' with a "not recorded" label where the stack records nothing;
+ * the sentences stay in the drawer (the card's lines).
+ */
+const TILE_LABEL = Object.freeze({freshness: 'on old quotes', alerts: 'alerts withdrawn', capture: 'session recorded',
+  deploys: 'app restarts', restart_latency: 'service restarts'});
+function tileOf(id, m, level) {
+  const t = (value, label = TILE_LABEL[id]) => ({id, value, label, level, title: Object.fromEntries(MEASURES)[id]});
+  if (!m) return t('—', 'not recorded');
+  if (m.status === 'error') return t('—', 'could not check');
+  if (id === 'freshness') return m.status === 'measured' && m.moments ? t(`${m.old} of ${m.moments}`) : t('—', m.status === 'measured' ? 'no decision yet' : 'not recorded');
+  if (id === 'alerts') return m.status === 'measured' ? (m.firings ? t(`${m.withdrawn} of ${m.firings}`) : t('0', 'alerts fired')) : t('—', 'not recorded');
+  if (id === 'capture') {
+    if (m.status === 'no_session') return t('—', 'no session');
+    if (m.status !== 'measured' || !m.expected_minutes) return t('—', 'not recorded');
+    const shares = list(m.datasets).map(d => d.share ?? 0);
+    return t(shares.length ? pct(Math.min(...shares)) : '0%');
+  }
+  if (id === 'deploys') return num(m.stack_restarts) !== null ? t(String(m.stack_restarts)) : t('—', 'not available');
+  const slow = list(m.services).filter(s => s.over_budget).length;
+  return t(String(num(m.restarts) ?? 0), slow ? `restarts · ${slow} slow` : TILE_LABEL[id]);
+}
+
+/**
+ * The card: {level, word, headline, lines[], tiles[]}. ``body`` is the read (undefined while reading), ``failed`` its error.
  */
 export function reliabilityCard(body, {failed = false} = {}) {
   if (!body) {
     return failed
-      ? {level: 'watch', word: 'Could not check', headline: 'Could not check: the daily numbers did not answer. Reload the page in a minute.', lines: []}
-      : {level: 'info', word: 'Reading', headline: 'Reading today’s numbers…', lines: []};
+      ? {level: 'watch', word: 'Could not check', headline: 'Could not check: the daily numbers did not answer. Reload the page in a minute.', lines: [], tiles: []}
+      : {level: 'info', word: 'Reading', headline: 'Reading today’s numbers…', lines: [], tiles: []};
   }
   const byId = Object.fromEntries(list(body.measures).map(m => [m?.id, rec(m)]));
   const lines = MEASURES.map(([id]) => (byId[id] ? BUILD[id](byId[id]) : line(id, 'info', 'Not recorded yet.')));
@@ -127,5 +151,6 @@ export function reliabilityCard(body, {failed = false} = {}) {
   const headline = watch.length
     ? `${day}: ${plural(watch.length, 'number')} to watch (${watch.map(l => l.title.toLowerCase()).join(', ')}).`
     : `${day}: no number needs a look.`;
-  return {level: watch.length ? 'watch' : 'info', word: watch.length ? 'Watch' : 'Fine', headline, lines};
+  const tiles = lines.map(l => tileOf(l.id, byId[l.id], l.level));
+  return {level: watch.length ? 'watch' : 'info', word: watch.length ? 'Watch' : 'Fine', headline, day, lines, tiles};
 }

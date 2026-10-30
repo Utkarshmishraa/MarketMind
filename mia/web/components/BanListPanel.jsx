@@ -7,7 +7,7 @@ import styles from './WorkspaceOperations.module.css';
 
 // T-216: manual F&O ban-list load. Shown open while batch health says the list is missing, collapsed otherwise.
 // Nothing is stored in the browser; the Orchestrator route keeps its own cross-site guard and validation.
-export default function BanListPanel({missing=false,onLoaded=()=>{},load=loadFnoBanList,today=null}){
+export default function BanListPanel({missing=false,onLoaded=()=>{},load=loadFnoBanList,today=null,open=false}){
   const schedule=useServedSchedule();   // the exchange days of the shell's config/context read (holidays, special sessions)
   const [text,setText]=useState(''),[dateEdit,setDateEdit]=useState(null),[noBans,setNoBans]=useState(false),[busy,setBusy]=useState(false),[result,setResult]=useState(null);
   const parsed=parseBanListText(text);
@@ -23,7 +23,8 @@ export default function BanListPanel({missing=false,onLoaded=()=>{},load=loadFno
   }
   // T-1141 root cause (phone CLS on /system): the panel opened itself when the nightly-job read said the list was missing,
   // ~200 px appearing after the page had drawn and pushing every card below it. It stays closed; the warning is in its title.
-  return <details data-missing={missing||undefined} style={{border:missing?"1px solid var(--crit, #ff8a80)":"1px solid var(--border)",borderRadius:10,padding:"8px 12px"}} aria-label="Load F&O ban list"><summary><strong>Load F&amp;O ban list</strong>{missing?<span style={{color:'var(--crit, #ff8a80)',fontWeight:600}}>{' · today\'s list is missing'}</span>:''}</summary>
+  // T-2492: `open` only where the trader asked for it (System › Health "Load ban list" opens it in the drawer).
+  return <details open={open||undefined} data-missing={missing||undefined} style={{border:missing?"1px solid var(--crit, #ff8a80)":"1px solid var(--border)",borderRadius:10,padding:"8px 12px"}} aria-label="Load F&O ban list"><summary><strong>Load F&amp;O ban list</strong>{missing?<span style={{color:'var(--crit, #ff8a80)',fontWeight:600}}>{' · today\'s list is missing'}</span>:''}</summary>
     <form onSubmit={submit}>
       <p className={styles.empty}>Paste NSE's list ("Securities in Ban For Trade Date 06-OCT-2026:" then "1,SYMBOL" rows), one symbol per line, or comma-separated symbols. Replaces the list for the chosen date.</p>
       <label>Ban list<textarea aria-label="Ban list text" rows={5} value={text} onChange={e=>setText(e.target.value)} disabled={noBans} placeholder={'Securities in Ban For Trade Date 06-OCT-2026:\n1,SAIL'} style={{width:'100%'}}/></label>

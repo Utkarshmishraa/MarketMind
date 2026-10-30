@@ -3,7 +3,7 @@
 // Formatting and grouping only: every status, value and time arrives from the server; nothing here decides a state.
 import {istStamp} from '@/lib/ist-format';
 import {banListHint} from '@/lib/batch-health';
-import {UNAVAILABLE, anchoredTime, baseLine, frozenAt, plainWords} from '@/components/settings/model';
+import {anchoredTime, plainWords} from '@/components/settings/model';
 import {readableValue} from './setting-value';
 
 export const displayWords = value => plainWords(String(value ?? '')).text;
@@ -101,20 +101,6 @@ export function overviewView({batch = null, settings = null} = {}) {
 /** "Read <IST time>" for a section's freshness, or that the read time is unknown. */
 export function freshness(value) {
   return value ? {text: `Read ${istStamp(value)}`, title: `Read ${istStamp(value)}`} : {text: 'Freshness unavailable', title: 'Read time not available'};
-}
-
-/** The start-of-day cash line from GET /api/orchestrator/risk-budget (or why it is unavailable). */
-export function cashLine(budget, error = '') {
-  if (!budget) return `${UNAVAILABLE}${error ? `: ${error}` : ''}`;
-  if (budget.equity == null) return `${UNAVAILABLE}: ${budget.unavailable?.base || 'not read yet'}`;
-  return `${baseLine(budget)}${frozenAt(budget) ? ` · read ${frozenAt(budget)}` : ''}`;
-}
-
-/** When a group of reads last settled (ISO), once every one of them has answered or failed; null before that. */
-export function readStamp(queries) {
-  if (!queries.length || queries.some(q => q.status === 'pending' && q.fetchStatus !== 'idle')) return null;
-  const at = Math.max(...queries.map(q => Math.max(q.dataUpdatedAt || 0, q.errorUpdatedAt || 0)));
-  return at ? new Date(at).toISOString() : null;
 }
 
 /** System › Accounts: the broker accounts grouped by broker and the System status rows; an unreadable body is empty. */
