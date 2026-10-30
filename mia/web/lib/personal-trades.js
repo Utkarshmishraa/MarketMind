@@ -399,11 +399,15 @@ export function entriesLine(day) {
   return `${day.entries_today} entries today`;
 }
 
-// The Tracker's single day summary: trades = completed legs. Unknown figures stay "—".
+// The Tracker's single day summary: trades = completed legs. Unknown figures stay "—". T-2260: the money is the day
+// net's (dayNetView: closed / open / day gross, each leg from its own average price); the move from the previous close
+// only as the labelled extra at the end, never in place of it.
 export function dayLine(day) {
   if (!day) return DASH;
+  const dn = dayNetView(day);
   const parts = [`${fmtInt(day.trades)} closed`, `${fmtInt(day.open_legs)} open`];
-  parts.push(`realised ${fmtRupees(day.realised)}`, `open ${fmtRupees(day.unrealised)}`, `day ${fmtRupees(day.total)}`);
+  parts.push(`realised ${fmtRupees(dn.closedGross)}`, `open ${fmtRupees(dn.openGross)}`, `day ${fmtRupees(dn.gross)}`);
+  if (dn.m2m && dn.m2m.gross != null) parts.push(`${dn.m2m.label} ${fmtRupees(dn.m2m.gross)}`);
   return parts.join(' · ');
 }
 

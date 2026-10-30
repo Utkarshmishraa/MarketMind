@@ -62,7 +62,7 @@ export function kiteView(positions, trades) {
   return {
     open, closed, rows: [...open, ...closed], day, asOf: positions?.as_of || null, syncNote: syncNote(positions?.sync),
     totals: { open: isNum(day?.open_legs) ? Number(day.open_legs) : open.length, closed: isNum(day?.trades) ? Number(day.trades) : closed.length,
-      count: open.length + closed.length, pnl: num(day?.total) },
+      count: open.length + closed.length, pnl: num(day?.day_net?.gross) },   // T-2260: the day net's gross (own average)
   };
 }
 

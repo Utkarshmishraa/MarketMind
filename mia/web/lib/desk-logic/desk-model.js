@@ -359,7 +359,10 @@
     const rd = riskDayFacts(src.riskDay);
     const ages = open.map(r => r.quote_age_seconds).filter(num);
     const oneR = null;   // T-887: in the shape, always null (no personal 1R)
-    return {realised: num(day.realised) ? day.realised : null, unrealised: num(day.unrealised) ? day.unrealised : null,
+    // T-2260: realised / open are the Tracker's day net parts (day.day_net closed_gross / open_gross: each leg from its
+    // own average price, the figure Dashboard and Trades show), never the day block's previous-close realised / unrealised
+    const dn = day.day_net && typeof day.day_net === 'object' ? day.day_net : {};
+    return {realised: num(dn.closed_gross) ? dn.closed_gross : null, unrealised: num(dn.open_gross) ? dn.open_gross : null,
       basis: day.basis || m.closed_today?.basis || null, riskDay: rd, oneR,
       kiteAge: ages.length ? Math.max(...ages) : null, staleLimit: m.config?.quote_stale_seconds ?? null, marketClosed: closed,
       anyStale: !closed && open.some(r => r.quote_stale && r.quote_state !== 'MARKET_CLOSED'),

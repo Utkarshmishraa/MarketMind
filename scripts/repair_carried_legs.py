@@ -8,6 +8,12 @@ in either database is changed.
     python scripts/repair_carried_legs.py
     python scripts/repair_carried_legs.py --apply --plan <plan.json>
 
+T-2389: one delivery (CNC) sale from holdings stored as a short becomes the closed "sold from holdings" leg (logic:
+mia/trade_tracker/holdings_sale_repair.py; the holding's average is the owner's, read before settlement):
+
+    python scripts/repair_carried_legs.py --holdings-sale <record id> --holding-average <price>
+    python scripts/repair_carried_legs.py --apply --plan <plan.json>
+
 --apply --plan: takes a SQLite backup of the Tracker DB first (backup API, into the state-backups folder), applies
 exactly the plan's changes in ONE transaction (each row must still hold the plan's `before`; a row already at its
 `after` is skipped, so a second run changes nothing), then re-reads and verifies every row. Run it after hours
@@ -26,7 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "mia"))
 
-from trade_tracker import carry_repair  # noqa: E402
+from trade_tracker import carry_repair, holdings_sale_repair  # noqa: E402
 from trade_tracker.storage import TradeRepository  # noqa: E402
 
 DATA_ROOT = ROOT / "local-data" / "docker"
@@ -65,22 +71,30 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out-dir", default=DEFAULT_OUT)
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--plan", default=None, help="plan JSON written by the dry run (required with --apply)")
+    ap.add_argument("--holdings-sale", default=None, help="T-2389: id of a CNC sale record stored as a short")
+    ap.add_argument("--holding-average", type=float, default=None, help="T-2389: the holding's average price")
     args = ap.parse_args(argv)
+    if bool(args.holdings_sale) != (args.holding_average is not None):
+        ap.error("--holdings-sale and --holding-average go together")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     out = Path(args.out_dir)
 
     if not args.apply:
         tracker, fills_db = carry_repair.connect_ro(args.tracker_db), carry_repair.connect_ro(args.fills_db)
         try:
-            plan = carry_repair.build_plan(carry_repair.load_records(tracker),
-                                           carry_repair.load_fills(fills_db, args.account),
-                                           datetime.now(timezone.utc).isoformat())
+            records = carry_repair.load_records(tracker)
+            fills = carry_repair.load_fills(fills_db, args.account)
+            created = datetime.now(timezone.utc).isoformat()
+            plan = (holdings_sale_repair.plan_holdings_sale(records, fills, args.holdings_sale, args.holding_average,
+                                                            created) if args.holdings_sale
+                    else carry_repair.build_plan(records, fills, created))
         finally:
             tracker.close()
             fills_db.close()
         print("\n".join(carry_repair.table(plan)))
-        print("\n".join(_summary(plan)))
-        path = out / f"t407-carried-legs-plan-{stamp}.json"
+        print("\n".join(holdings_sale_repair.summary(plan) if args.holdings_sale else _summary(plan)))
+        name = "t2389-holdings-sale-plan" if args.holdings_sale else "t407-carried-legs-plan"
+        path = out / f"{name}-{stamp}.json"
         _write_private(path, json.dumps(plan, indent=1, sort_keys=True))
         print(f"DRY RUN: nothing changed. Plan written to {path}")
         return 0
@@ -88,12 +102,13 @@ def main(argv: list[str] | None = None) -> int:
     if not args.plan:
         ap.error("--apply needs --plan <file> from a dry run")
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
-    if plan.get("version") != carry_repair.PLAN_VERSION:
-        raise SystemExit(f"plan version {plan.get('version')} is not {carry_repair.PLAN_VERSION}")
+    versions = (carry_repair.PLAN_VERSION, holdings_sale_repair.PLAN_VERSION)
+    if plan.get("version") not in versions:
+        raise SystemExit(f"plan version {plan.get('version')} is not one of {versions}")
     if carry_repair.checksum(plan["changes"]) != plan.get("checksum"):
         raise SystemExit("plan checksum mismatch: the plan file was changed")
     repo = TradeRepository(Path(args.tracker_db))
-    backup = out / f"tracker-before-t407-{stamp}.sqlite3"
+    backup = out / f"tracker-before-{plan['version'].split('/')[0].lower()}-{stamp}.sqlite3"
     out.mkdir(parents=True, exist_ok=True)
     with repo.connect() as src:   # WAL + busy_timeout (project helper)
         dst = sqlite3.connect(backup)

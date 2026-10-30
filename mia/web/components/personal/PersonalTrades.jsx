@@ -26,7 +26,7 @@ import {useNow} from '../ui/use-now';
 import {useMonitorFeed} from '../alerts-global/monitor-feed';
 import {tradeAlertsView} from './trade-alerts';
 import {
-  ageText, closedSummary, istDay, istHM, istHMS, matchesFilter, readPlan, rowView, UNAVAILABLE,
+  ageText, closedSummary, isHoldingsSale, istDay, istHM, istHMS, matchesFilter, readPlan, rowView, UNAVAILABLE,
 } from './model';
 import {personalLanes, personalPositions, personalScreen} from './page-model';
 import {ruleCounts, tradesKpis} from './trades-kpis';
@@ -114,7 +114,7 @@ export function riskFirst(rows, ctx) {
 /** One list row: 2 lines (name + money; state + tags), an open row adds its levels as a third line. */
 function Row({row, ctx, selected, onSelect, viewed}) {
   const v = rowView(row, ctx);
-  const ready = row.kind === 'closed' && istDay(row.p.exit_at) === istDay(ctx.now) && !viewed?.has(row.id);
+  const ready = row.kind === 'closed' && !isHoldingsSale(row.p) && istDay(row.p.exit_at) === istDay(ctx.now) && !viewed?.has(row.id);
   const quick = useContractQuickView();
   // T-1475: a click on the contract name also opens its quick view (the row stays the one button; the trade file's
   // title is the keyboard path to the same view)

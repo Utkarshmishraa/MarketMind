@@ -341,6 +341,27 @@ def stored(session_date=None):
     return result
 
 
+SALE_LOOKBACK_DAYS = 10   # calendar days of stored fills searched for a holding's last sale (a load bound)
+
+
+def last_delivery_sale_day(symbol, lookback_days=SALE_LOOKBACK_DAYS):
+    """T-2389: the session day (date) of the newest delivery (CNC) SELL fill of ``symbol`` in the stored fills, or
+    None. Read-only on broker_fills (what the capture stored); never a Kite call."""
+    from datetime import date, timedelta
+    floor = (market_state_service.ist_today(_now()) - timedelta(days=lookback_days)).isoformat()
+    conn = connection()
+    try:
+        rows = conn.execute('SELECT session_date, payload FROM broker_fills WHERE session_date >= ? '
+                            'ORDER BY session_date DESC', (floor,)).fetchall()
+    finally:
+        conn.close()
+    for session_date, payload in rows:
+        fill = json.loads(payload)
+        if str(fill.get('symbol') or '').upper() == str(symbol).upper() and fill.get('side') == 'SELL'                 and str(fill.get('product') or '').upper() == 'CNC':
+            return date.fromisoformat(session_date)
+    return None
+
+
 def save_note(trade_id, note, session_date=None):
     state=stored(session_date=session_date); account=state.get('_account')
     if not account or trade_id not in {row['trade_id'] for row in state['items']}:
