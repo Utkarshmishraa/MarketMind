@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 
 from orchestrator.api import create_app
 from orchestrator.ideas import monitor, risk_gate
-from orchestrator.ideas import router as ideas_router
+from orchestrator.ideas.router import shared as router_shared
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.tests.test_monitor_links import Tracker, approve, at, make_idea, position
 from orchestrator.tests.test_runtime import make_settings
@@ -87,7 +87,7 @@ def test_finished_body_is_reused_briefly_then_recomputed(client, monkeypatch):
     second = c.get(MONITOR)
     assert first.status_code == second.status_code == 200 and first.content == second.content
     assert len(calls) == 1
-    monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)
+    monkeypatch.setattr(router_shared, "MONITOR_REUSE_SECONDS", 0.0)
     assert c.get(MONITOR).status_code == 200 and len(calls) == 1   # T-1380: unchanged and idle: still the snapshot
     from orchestrator.tests.test_t1380_monitor_snapshot import every_read_rebuilds
     every_read_rebuilds(monkeypatch)                                 # every window over: the next read computes again

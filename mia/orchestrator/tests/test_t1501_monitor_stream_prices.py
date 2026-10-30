@@ -22,7 +22,8 @@ import pytest
 
 from orchestrator import clock as clk
 from orchestrator.ideas import liquidity, ws_quotes
-from orchestrator.ideas import router as ideas_router
+from orchestrator.ideas.router import card_annotation
+from orchestrator.ideas.router import monitor_view
 from orchestrator.tests.test_t566_inbox_diet import seed
 from orchestrator.tests.test_t602_monitor_diet import realistic  # noqa: F401  (pytest fixture)
 
@@ -80,7 +81,7 @@ async def _desk_card_read(contracts: list[dict]):
         t = _time.monotonic()
         try:
             await asyncio.wait_for(asyncio.shield(liquidity.prefetch_contract_quotes(contracts)),
-                                   timeout=ideas_router.GET_QUOTE_WAIT_S)
+                                   timeout=card_annotation.GET_QUOTE_WAIT_S)
         except asyncio.TimeoutError:
             pass
         took = _time.monotonic() - t
@@ -146,8 +147,8 @@ def test_the_monitor_get_card_quote_stage_never_waits_on_rest(realistic, feeds, 
     c, store = realistic
     rest_calls, _taped = feeds
     seed(store, lapsed=0, pending=5)
-    monkeypatch.setattr(ideas_router, "MONITOR_SLOW_SECONDS", 0.0)
-    with caplog.at_level(logging.WARNING, logger=ideas_router.__name__):
+    monkeypatch.setattr(monitor_view, "MONITOR_SLOW_SECONDS", 0.0)
+    with caplog.at_level(logging.WARNING, logger=monitor_view.__name__):
         response = c.get(MONITOR, params={"view": "desk"})
     assert response.status_code == 200, response.text
     line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("monitor_build_slow"))

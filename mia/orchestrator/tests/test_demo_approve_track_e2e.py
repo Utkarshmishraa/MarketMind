@@ -52,7 +52,6 @@ def demo(tmp_path, monkeypatch):
     monkeypatch.setattr(monitor, "clock", clock)
     tracker = Tracker()
     monkeypatch.setattr(monitor, "tracker_positions", tracker)
-    from orchestrator.ideas import router as ideas_router
     from orchestrator.tests.test_t1380_monitor_snapshot import every_read_rebuilds
     every_read_rebuilds(monkeypatch)   # each simulated poll is seconds apart in reality (the Tracker stub sends no hint)
     sent: list[str] = []   # every outbound HTTP request the app makes during the flow
