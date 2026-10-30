@@ -243,6 +243,7 @@ class InsightData:
         self._last_session_rows: dict[str, dict] = {}        # symbol -> last completed session's move (that day)
         self._last_session_failed: dict[str, tuple[float, str]] = {}   # symbol -> (monotonic, reason)
         self._last_session_task: asyncio.Future | None = None
+        self._last_session_loaded = False                    # T-2343: a load finished once (readers stop waiting)
 
     async def _cached(self, key: str, build, serve_stale: float = 0.0, refresh_on_read: bool = True):
         """``build()`` cached for the TTL, one build at a time per key. With ``serve_stale`` (T-951), an expired value
@@ -388,7 +389,11 @@ class InsightData:
             task = self._last_session_task = asyncio.ensure_future(self._load_last_sessions(day, today, retry_due))
             task.add_done_callback(lambda t: t.cancelled() or t.exception())   # never an unretrieved exception
             running = True
-        if running and wait > 0:
+        # T-2343 (live 29 Oct 23:33: /api/market/indices 2.2 s for 15 min): a retry of a failed symbol, or the load after
+        # the close moved the boundary, queued behind the busy Kite history budget (after-close jobs), and every index
+        # read waited the full ``wait`` for it. Only this process's very first load is waited for now; later loads answer
+        # at once with each row's reason ("being loaded" / the failure) until they land.
+        if running and wait > 0 and not self._last_session_loaded:
             await asyncio.wait({task}, timeout=wait)
         out = {}
         for symbol in self.symbols:
@@ -480,6 +485,7 @@ class InsightData:
                 self._last_session_failed.pop(symbol, None)
             else:
                 self._last_session_failed[symbol] = (time.monotonic(), reason)
+        self._last_session_loaded = True
 
     def _source(self, stamps) -> str:
         live = market_session()["is_market_open"]
