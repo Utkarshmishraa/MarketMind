@@ -422,6 +422,9 @@ function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [string
             Record $g.Sha8 $svcArg "ROLLBACK after $sha (smoke exit $rb, Run-Docker exit $($script:RunDockerExit))" (LatestSmoke) 'auto-rollback' 'good: the desired-stack record before it'
             Set-MmDesiredStack -LocalData $localData -Services $g.Services -Sha8 $g.Sha8 -By 'auto-rollback' -Why "rolled back after $sha8 failed" -State $(if ($failed) { 'rollback-failed' } else { 'running' })
         }
+        # review 30 Oct (LOW b): each group's passed check wrote last-good.txt; it ends on the main group's commit (the one
+        # most services run), the commit a bare `rollback` and the change-impact gate compare with
+        if (-not $failed -and $groups.Count -gt 1) { Set-Content -LiteralPath $lastGood -Value $groups[0].Sha8 -Encoding ascii }
         if ($resting) { Set-MmAwakeAfterDeploy -StateDir $prodStateDir -Resting $resting -By "mm auto-rollback after $sha8" }
         return 1
     }
@@ -429,6 +432,9 @@ function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [string
     Say "smoke FAILED on $sha and no earlier good SHA is recorded: check $(LatestSmoke) and local-data\deploy-smoke\deploy-log.tsv"; return 1
 }
 
+# T-2442 review (HIGH 1): the deploy lock taken by a verb (TakeDeployLock) is released when the verb ends, also when this
+# script runs inside an open console (VS Code terminal) where the process outlives it; `exit` runs this finally too
+try {
 switch ($Command) {
     'gate' {
         # T-2123 (owner 28-29 Oct 2026: "only mandatory tests ... gates and release under minutes"): THE release gate is
@@ -629,7 +635,12 @@ switch ($Command) {
         exit (AiStatus)
     }
     'start-desired' {
-        # T-2442: the app stack as the desired-stack record says (mm start / the watchdog's morning start run it)
+        # T-2442: the app stack as the desired-stack record says (mm start / the watchdog's morning start run it with
+        # -FromStart). Review 30 Oct (LOW c): by hand inside the change freeze while the app stack runs it would recreate
+        # changed services in session: refused; a stopped stack (or the morning start) starts any time.
+        if (-not ($Rest -contains '-FromStart') -and (MarketHours) -and @(Get-MmServices -Kind tier1 | Where-Object { $_ -in $KnownServices -and (& docker ps -q --filter "name=^$($ProdEnv.name)-$_`$" 2>$null) }).Count) {
+            Say "refused: the app stack is running and the change freeze holds until $(FreezeEnd): start-desired would recreate services in session (one service: hotfix <sha> <service>)"; exit 2
+        }
         TakeDeployLock 'start' ''
         exit (StartDesired)
     }
@@ -645,4 +656,7 @@ switch ($Command) {
         exit $LASTEXITCODE
     }
     default { Get-Help $PSCommandPath -Detailed | Out-String | Write-Output }
+}
+} finally {
+    if ($script:DeployLock) { $script:DeployLock.Dispose(); $script:DeployLock = $null }
 }

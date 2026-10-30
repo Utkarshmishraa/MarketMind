@@ -244,7 +244,7 @@ function Get-MmKeepShas {
     # after a one-service hotfix the rest of the stack runs an older commit than last-good.txt): the morning start needs them
     foreach ($rec in @('app', 'collector')) {
         $d = Read-MmDesiredStack -LocalData (Split-Path $SmokeDir -Parent) -Record $rec
-        if ($d) { $keep += @($d.Services.Values | ForEach-Object { Get-MmSha8 $_.sha8 }) }
+        if ($d) { $keep += @($d.Services.Values | ForEach-Object { $_.sha8; $_.prev } | Where-Object { $_ } | ForEach-Object { Get-MmSha8 $_ }) }   # prev: a deploy not finished yet
     }
     return @($keep | Select-Object -Unique)
 }

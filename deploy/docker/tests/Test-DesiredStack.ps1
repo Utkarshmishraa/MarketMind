@@ -28,12 +28,20 @@ $global:PsExit = 0
 function docker {
     $global:LASTEXITCODE = 0
     if ($args[0] -eq 'image' -and $args[1] -eq 'ls') { if ($global:Images.ContainsKey("$($args[3])")) { return 'img-id' }; return }
+    if ($args[0] -eq 'ps') { if ($global:StackUp) { return 'cid' }; return }
 }
+$global:StackUp = $false
+$global:Interrupt = ''   # a commit whose Deploy is cut off (Ctrl+C, a closed window, a reboot)
 function powershell.exe { $global:PsCalls.Add(($args -join ' ')); $global:LASTEXITCODE = $global:PsExit }
-function Deploy([string]$sha, [string]$service, [switch]$Reuse, [string]$HotfixEvidence = '', [switch]$RestartAll) { $global:Deploys.Add("$sha|$service|reuse=$([bool]$Reuse)"); $script:RunDockerExit = 0 }
+function Deploy([string]$sha, [string]$service, [switch]$Reuse, [string]$HotfixEvidence = '', [switch]$RestartAll) { $global:Deploys.Add("$sha|$service|reuse=$([bool]$Reuse)"); if ($global:Interrupt -and $sha -eq $global:Interrupt) { throw 'interrupted' }; $script:RunDockerExit = 0 }
 function WebStamp([string]$sha, [string]$service) { return $sha }
 function RunningShaMismatch { return @() }
-function PostDeployCheck([string]$sha, [string]$service, [string]$stamp, [bool]$aiWasRunning, [string[]]$Services = @(), [string]$GoodFile = '') { $c = $global:Checks[(Get-MmSha8 $sha)]; if ($null -eq $c) { 0 } else { $c } }
+function PostDeployCheck([string]$sha, [string]$service, [string]$stamp, [bool]$aiWasRunning, [string[]]$Services = @(), [string]$GoodFile = $lastGood) {
+    # like the real one: a pass makes this commit last-good.txt
+    $c = $global:Checks[(Get-MmSha8 $sha)]; if ($null -eq $c) { $c = 0 }
+    if ($c -eq 0) { Set-Content -LiteralPath $GoodFile -Value (Get-MmSha8 $sha) -Encoding ascii }
+    $c
+}
 function WatchDecisions { return $null }
 function Test-MmAiRunning { return $false }
 function AiHostMode { return @{ Mode = 'on-demand'; NewsWriter = 'server' } }
@@ -91,6 +99,34 @@ try {
     $rb = @($global:Deploys | Select-Object -Skip 1)
     Check "failed deploy: rolled back in two groups ($($rb -join ' / '))" ($rc -eq 1 -and $rb.Count -eq 2 -and $rb[0] -like "bbbb2222|$($others -join ',')|reuse=True" -and $rb[1] -eq 'cccc3333|web|reuse=True')
     Check 'failed deploy: the record names what runs again (web cccc3333, the rest bbbb2222, by auto-rollback)' ($d['web'] -eq 'cccc3333' -and $d['decisions'] -eq 'bbbb2222' -and (Read-MmDesiredStack -LocalData $ld).Services['web'].by -eq 'auto-rollback')
+    $lg = (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim()
+    Check "two-group rollback: last-good.txt ends on the main group's commit, not the smaller one's ($lg)" ($lg -eq 'bbbb2222')
+    Check 'after a rollback the record is settled (running, no prev left)' ((Read-MmDesiredStack -LocalData $ld).State -eq 'running' -and -not (Read-MmDesiredStack -LocalData $ld).Services['web'].prev)
+
+    # 3b. review HIGH 2: an interrupted deploy (Ctrl+C, a closed window, a reboot) leaves the start on the commit before it
+    $global:Deploys.Clear(); $global:Interrupt = 'ffff6666'
+    $script:Lane = 'deploy/gate'
+    try { $null = DeployWithSmoke 'ffff6666' '' -Reuse *> $null } catch { }
+    $global:Interrupt = ''
+    $rec = Read-MmDesiredStack -LocalData $ld
+    Check "interrupted deploy: the record says deploying ffff6666 with each service's commit before it (state $($rec.State))" ($rec.State -eq 'deploying' -and $rec.Services['decisions'].sha8 -eq 'ffff6666' -and $rec.Services['decisions'].prev -eq 'bbbb2222' -and $rec.Services['web'].prev -eq 'cccc3333')
+    $m = Get-MmDesiredMap -LocalData $ld -Services $all
+    Check 'interrupted deploy: every reader answers the commit before it, never the unverified one' ($m['decisions'] -eq 'bbbb2222' -and $m['web'] -eq 'cccc3333')
+    $global:PsCalls.Clear(); Images 'bbbb2222' $others; Images 'cccc3333' @('web')
+    $rc = StartDesired
+    Check "interrupted deploy: the start runs bbbb2222 + web cccc3333, never ffff6666 ($rc)" ($rc -eq 0 -and @($global:PsCalls | Where-Object { $_ -match 'ffff6666' }).Count -eq 0 -and $global:PsCalls[0] -match '-Ref bbbb2222' -and $global:PsCalls[1] -match '-Ref cccc3333')
+    $global:Deploys.Clear(); $global:Checks = @{ '11112222' = 1 }
+    $rc = DeployWithSmoke '11112222' 'decisions' -Reuse
+    Check "the next deploy after an interrupted one rolls back to the commit before it, not ffff6666 ($($global:Deploys -join ' / '))" ($rc -eq 1 -and $global:Deploys[1] -eq 'bbbb2222|decisions|reuse=True' -and (Get-MmDesiredMap -LocalData $ld -Services $all)['decisions'] -eq 'bbbb2222')
+    Check 'that write settles the record (running): every service its effective commit' ((Read-MmDesiredStack -LocalData $ld).State -eq 'running' -and (Desired)['jobs'] -eq 'bbbb2222' -and (Desired)['web'] -eq 'cccc3333')
+
+    # 3c. review LOW d: a service the record does not name comes from last-good.txt, never silently skipped
+    Set-MmDesiredStack -LocalData $ld -Restore -From $null
+    Set-MmDesiredStack -LocalData $ld -Services @('web') -Sha8 'bbbb2222' -By 'hotfix'
+    Set-Content -LiteralPath $lastGood -Value 'aaaa1111' -Encoding ascii
+    $m = Get-MmDesiredMap -LocalData $ld -Services $all
+    Check 'a service missing from the record: last-good.txt for it' ($m['web'] -eq 'bbbb2222' -and $m.Count -eq $all.Count -and $m['decisions'] -eq 'aaaa1111')
+    Set-MmDesiredStack -LocalData $ld -Services $all -Sha8 'bbbb2222' -By 'deploy/gate'   # back to one commit for the next case
     $global:Deploys.Clear(); $global:Checks = @{ 'eeee5555' = 1 }
     $script:Lane = 'rollback'
     $rc = DeployWithSmoke 'eeee5555' 'decisions' -Reuse
@@ -137,6 +173,29 @@ try {
     $rc = $global:Deploys.Count
     Check 'resting stack, an image of the rest missing: the pre-flight refuses, nothing deployed or started, record unchanged' ($rc -eq 0 -and $global:PsCalls.Count -eq 0 -and (Desired)['web'] -eq 'aaaa1111' -and (Test-Path -LiteralPath (Join-Path $stateDir 'resting')))
 
+    # 5b. review LOW c: start-desired by hand in the change freeze while the app stack runs is refused; the morning start
+    # (-FromStart) and a stopped stack go on (here to the pre-flight: no image, exit 3). In-process, docker stubbed.
+    Reset
+    Set-MmDesiredStack -LocalData $ld -Services $all -Sha8 'aaaa1111' -By 'deploy/gate'
+    $env:MM_EVIDENCE_ONLY_ROOT = $ld; $env:MM_TEST_CLOCK = '1'; $env:MM_NOW = '2026-10-21T10:00:00+05:30'
+    try {
+        $global:StackUp = $true
+        $o = (& $mm start-desired 6>&1 *>&1 | Out-String); $c1 = $LASTEXITCODE
+        $o2 = (& $mm start-desired -FromStart 6>&1 *>&1 | Out-String); $c2 = $LASTEXITCODE
+        $global:StackUp = $false
+        $o3 = (& $mm start-desired 6>&1 *>&1 | Out-String); $c3 = $LASTEXITCODE
+    } finally { Remove-Item Env:\MM_EVIDENCE_ONLY_ROOT, Env:\MM_TEST_CLOCK, Env:\MM_NOW -ErrorAction SilentlyContinue; $global:StackUp = $false }
+    Check "start-desired by hand in session with the stack up: refused, exit 2 ($c1)" ($c1 -eq 2 -and $o -match 'refused: the app stack is running and the change freeze holds')
+    Check "start-desired -FromStart (the morning start) in session: past the freeze rule ($c2)" ($c2 -eq 3 -and $o2 -match 'image pre-flight')
+    Check "start-desired by hand in session with the stack down: past the freeze rule ($c3)" ($c3 -eq 3 -and $o3 -match 'image pre-flight')
+    # review HIGH 1: mm.ps1 run inside an open console (the same process lives on) releases its lock when the verb ends
+    Check 'an in-process start-desired released the lock' ((Get-MmDeployLockHolder -LocalData $ld) -eq '')
+    $env:MM_EVIDENCE_ONLY_ROOT = $ld
+    try { $null = (& $mm deploy (((& git -C (Join-Path $dockerDir '..\..') rev-parse HEAD) | Out-String).Trim()) decisions -NoGate 'test: in-process' *>&1 | Out-String); $c4 = $LASTEXITCODE }
+    finally { Remove-Item Env:\MM_EVIDENCE_ONLY_ROOT -ErrorAction SilentlyContinue }
+    $free = $false; try { $p = [IO.File]::Open((Get-MmDeployLockFile -LocalData $ld), 'Open', 'ReadWrite', 'Read'); $p.Dispose(); $free = $true } catch { }
+    Check "an in-process mm deploy (exit $c4) released the lock: this console can take it again" ($c4 -eq 0 -and $free)
+
     # 6. the one deploy lock: a second deploy, rollback, hotfix or start is refused while one runs, naming it
     Reset
     $lockFile = (Resolve-Path (Join-Path $dockerDir 'DesiredStack.ps1')).Path
@@ -167,6 +226,16 @@ try {
     Check 'the next caller takes the lock' ($null -ne $l)
     $l.Dispose()
     Check 'a released lock is free again' ((Get-MmDeployLockHolder -LocalData $ld) -eq '')
+    # review MEDIUM c: a reader's probe (the watchdog opens the file for a moment every minute) never refuses a deploy
+    $prober = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
+        "`$p = '$(Get-MmDeployLockFile -LocalData $ld)'; `$end = (Get-Date).AddSeconds(20); while ((Get-Date) -lt `$end) { try { `$f = [IO.File]::Open(`$p, 'OpenOrCreate', 'ReadWrite', 'ReadWrite'); Start-Sleep -Milliseconds 200; `$f.Dispose() } catch { }; Start-Sleep -Milliseconds 200 }")
+    try {
+        Start-Sleep -Seconds 2
+        $msg = ''; $l = $null
+        try { $l = Enter-MmDeployLock -LocalData $ld -Action 'deploy' -Sha 'dddd4444' } catch { $msg = $_.Exception.Message }
+        Check "a probe opening the lock file for 0.2 s every 0.4 s: the deploy still gets the lock ($msg)" ($null -ne $l -and -not $msg)
+        if ($l) { $l.Dispose() }
+    } finally { if (-not $prober.HasExited) { $prober.Kill() }; $prober.WaitForExit() }
 
     # 7. Run-Docker -NoBuild (the start) refuses a missing image in its dry run with the list; the pre-flight sits
     # before the compose up that recreates containers
