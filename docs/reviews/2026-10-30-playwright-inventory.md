@@ -319,3 +319,20 @@ Disposition: 8 kept, 34 removed. No Playwright suite run. The kept mixed specs h
 | `t1439-options-first-paint.spec.ts` | Measures first client navigation timing and card geometry / layout shift as reads finish. |
 
 Removed data/copy/order checks correspond to existing fast coverage: portfolio sizing → `portfolio-model.test.js`; retired routes and AI navigation → `removed-routes.test.js`, `private-app-links.test.jsx`; strategy/backtest wording and results → `t1227-system-backtest-model.test.js`, `t2341-backtest-page-model.test.jsx`; alert polling / ETag / retry state → `dashboard.test.jsx`, `t1269-alerts-etag.test.js`; dashboard heatmap models → `dashboard.test.jsx`; page weight and lazy loading policy → `t1405-lazy-desk-chart.test.jsx`; quote age / status → `live-chart.test.jsx`; rule labels → `t2415-page-cache-rule.test.js`; trade basis and file order → `t1433-plain-basis.test.js`, `personal-trades-page.test.jsx`; paper sample → `t1403-page-screens.test.js`; news source reasons → `news-page-composition.test.js`; card ages and layout contracts → `dashboard.test.jsx`, `dashboard.test.jsx`; morning plan → `morning-brief-view.test.js`; news compactness → `news-page-composition.test.js`; system jobs/storage/restart → `batch-health.test.js`, `settings-page.test.jsx`; KPI formatting → `ui-core/t1512-fact-format.test.js`; paired chart fields and indicator values → `live-chart.test.jsx`, `t1534-chart-models.test.js`; desk parity and KPI copy → `t1574-react-desk.test.js`; help-rail copy → `private-app-links.test.jsx`.
+
+## Round 7 — batch 3/5 (T-2365; original sorted slice 84–125)
+
+Disposition: 8 kept, 34 removed. No Playwright suite run; no Vitest/node files were added or changed.
+
+| Kept spec | Browser reason |
+|---|---|
+| `t1450-news-compact-rows.spec.ts` | Measures story row wrapping and inner-scroll behavior at real viewport sizes. |
+| `t1481-phone-no-sideways.spec.ts` | Checks phone-width horizontal overflow and KPI wrapping in the rendered page. |
+| `t1484-keyboard-focus.spec.ts` | Exercises tab order, focus rings, and skip-to-alert keyboard navigation. |
+| `t1574-react-desk-suites.spec.ts` | Exercises a real KPI drawer click and Escape dismissal. |
+| `t1576-page-help-rail.spec.ts` | Opens the page help menu and rail in the browser and measures page reserve. |
+| `t1594-day-review.spec.ts` | Exercises saving a review mark and retaining it after browser navigation/reload. |
+| `t1604-holdings-fit.spec.ts` | Measures the Holdings card fit and empty-space layout at viewport sizes. |
+| `t1607-react-desk-keys.spec.ts` | Exercises the Desk's real keyboard navigation and typing guard. |
+
+Removed numeric, wording, and order checks continue in fast tests including `t1524-one-age-rule.test.js`, `t1433-plain-basis.test.js`, `t1574-react-desk.test.js`, `t1516-storage-model.test.js`, `t1534-chart-models.test.js`, `t1057-shared-palette.test.js`, `t402-news-labels.test.jsx`, `news-page-composition.test.js`, `batch-health.test.js`, `dashboard.test.jsx`, `t976-t977-trade-facts.test.jsx`, `morning-brief-view.test.js`, and `ui-core/t1512-fact-format.test.js`. Kept mixed specs retain only their browser interaction or geometry purpose.
