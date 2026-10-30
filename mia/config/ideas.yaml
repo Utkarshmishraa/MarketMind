@@ -74,7 +74,16 @@ equity:
                                # (own id, entry at the stop bar's close / the time-limit session close, own stop/target,
                                # follows_idea_id link, every gate and approval again). Off until the user enables it.
 
-options:                      # D-001: carry is allowed; cards show overnight/weekend gap risk and the 15:15 notice
+# T-2348 (D-001 revised, owner 30 Oct 2026 07:05, docs/reviews/2026-10-30-strategy-research.md P3): every card's
+# default plan is FLAT BY THE PLAN EXIT. An ACTIVE option idea still open at the plan exit closes there (TIME_EXIT,
+# reason PLAN_EXIT, the close of the last bar ending by it; lifecycle.step_option, live and backtest alike). The time
+# is the one plan exit, early_exit.yaml time_stop.last_exit_ist (INDEX.close: 15:15 since 3 Aug 2026, NSE/CMTR/73362,
+# resolved per day by market_schedule), never a literal here. Carrying overnight is the trader's own choice (his own
+# plan), never the card's. Replay evidence: H3a (STAGED PE dev -0.073 -> +0.005 R, CE -0.084 -> -0.051 R).
+plan_exit:
+  flat_by_close: true
+
+options:                      # D-001 (T-2348): the default plan is flat by the plan exit; carry is the trader's choice
   opening_range_minutes: 30
   last_signal_ist: "INDEX.close"   # T-873 / T-874: no new intraday option signal after the spot freezes (index / CAS
                               # continuous close, NSE/CMTR/73362; was a 14:30 code literal)

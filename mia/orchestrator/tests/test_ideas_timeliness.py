@@ -265,3 +265,17 @@ def test_t2007_each_fast_pass_logs_its_stage_timings_and_the_screen_lane_wait(tm
     assert view["screen_oldest_wait_s"] >= 120.0
     assert f"screen={view['fast_screen']} " in lines[-1] and "screen_oldest_wait_s=" in lines[-1]
     assert f"armed={view['fast_armed']} " in lines[-1] and "no_liquid_strike=" in lines[-1]
+
+
+def test_t2402_the_pass_reports_its_option_bar_demand_against_the_history_budget(tmp_path, monkeypatch):
+    """T-2402 (live 30 Oct: 63 s passes on a 60 s cycle, 85 of 157 hot symbols skipped): the overrun is arithmetic,
+    option series needed per pass vs the Kite history reads one cycle allows (the limiter's rate). The old code showed
+    neither, so a slow pass could not be told from a budget-bound one."""
+    service, kite, names = build_service(tmp_path, symbols=30, watch=5, scale=100.0, monkeypatch=monkeypatch)
+    kite.breakout = {1}
+    kite.prices = {"S000": 101.5, **{n: 100.6 for n in names[10:20]}}
+    tuned(service)
+    asyncio.run(service.fast_pass(at_ist(SESSION, "11:00").astimezone(UTC)))
+    view = service.state["timeliness"]
+    assert view["history_reads_per_cycle"] == round(60.0 / service.limiter.interval)
+    assert isinstance(view["fast_option_series"], int) and view["fast_option_series"] >= 1
