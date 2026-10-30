@@ -145,3 +145,23 @@ def test_the_summary_counts_answers_that_used_the_library_and_lists_their_source
     assert ret["answers"] == 2 and ret["with_sources"] == 1
     assert ret["latest"][0]["sources"] == [{"title": "SIMULATED Ltd wins order", "published_at": "2026-10-28",
                                             "source_type": "news"}]   # no url, no answer text
+
+
+def test_t2478_client_search_news_only_applies_the_library_rule(kstore, tmp_path):
+    """Ask MarketMind's facts card asks news_only: no decision records, no future-dated story."""
+    store.ingest_document(source_type="news", source_key="future2", title="SIMULATED future story", body="x",
+                          symbol="SIMULATED", published_at=(datetime.now(UTC) + timedelta(days=2)).isoformat())
+    db = tmp_path / "aiad.sqlite3"
+    conn = connect(db)
+    migrate(conn)
+    auth = {"Authorization": f"Bearer {create_client(conn, 'mia')}"}
+    conn.close()
+    client = TestClient(create_app("ui-session-token", db_path=db), base_url="http://127.0.0.1:8766")
+    params = {"q": "SIMULATED", "symbol": "SIMULATED", "limit": 5}
+    raw = client.get("/v1/knowledge/search", params=params, headers=auth).json()["results"]
+    assert "orchestrator_decision" in {r["sourceType"] for r in raw}   # the plain search mixes MIA's records in
+    kept = client.get("/v1/knowledge/search", params={**params, "news_only": "true"}, headers=auth).json()
+    titles = {r["title"] for r in kept["results"]}   # the route uses the real clock: the fixture's 30 Oct story is past
+    assert titles == {"SIMULATED Ltd wins order", "SIMULATED Ltd board meets", "SIMULATED Ltd dated tomorrow"}
+    assert kept["count"] == 3 and "SIMULATED future story" not in titles
+
