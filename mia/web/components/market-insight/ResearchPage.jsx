@@ -13,6 +13,7 @@ import {useDataset} from '@/hooks/query-core';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
 import {INSIGHT_QUERIES, useInsight} from '@/hooks/useMarketInsight';
 import {useNews} from '@/hooks/useNews';
+import {safeHttpUrl} from '@/lib/safe-url';
 import {mapStory} from '@/components/ai/news/model';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
@@ -133,7 +134,7 @@ function sectionBody(section, subject) {
     return (
       <>
         <ul className={s.rows}>{section.rows.map(r => (
-          <li key={r.id}>{r.url ? <a href={r.url} target="_blank" rel="noopener noreferrer">{r.title}</a> : r.title} <span className={s.dim}>{r.when} · {r.source}</span></li>
+          <li key={r.id}>{safeHttpUrl(r.url) ? <a href={safeHttpUrl(r.url)} target="_blank" rel="noopener noreferrer">{r.title}</a> : r.title} <span className={s.dim}>{r.when} · {r.source}</span></li>
         ))}</ul>
         <p className={s.dim}><a href={section.href}>All news</a></p>
       </>

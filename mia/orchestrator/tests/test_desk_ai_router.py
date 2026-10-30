@@ -16,6 +16,7 @@ from orchestrator.aiad_text import AiadUnavailable
 
 IDEA = {"idea_id": "i-1", "symbol": "SIMNIFTY", "kind": "OPTION", "side": "BUY", "status": "ACTIVE", "entry": 100,
         "stop": 80, "targets": [130], "reasons": ["SIMULATED breakout"], "events": [{"type": "NEW_IDEA", "at": "2026-10-09T04:00:00+00:00", "price": 100}]}
+OWNER = {"X-MarketMind-Loopback-Write": "1"}   # set by the web write proxy for the owner only (T-1768)
 DECISION = {"decision_id": "d-1", "decision": "ALERT_CE", "instrument": "NIFTY", "created_at": "2026-10-09T04:00:00+00:00", "reasons": ["SIMULATED"]}
 
 
@@ -321,11 +322,26 @@ def test_ask_and_explain_carry_the_users_own_trades_from_the_tracker_summary():
     summary = {"available": True, "day_totals": {"open_legs": 1}, "open_legs": [{"name": "NIFTY 22200 CE (SIMULATED)",
                                                                               "r_multiple_now": -0.15}]}
     c, calls = client(answer_text="One trade of yours is open.", personal=summary)
-    assert c.post("/api/orchestrator/desk/ai/ask", json={"question": "What should I check?"}).json()["available"]
+    assert c.post("/api/orchestrator/desk/ai/ask", json={"question": "What should I check?"}, headers=OWNER).json()["available"]
     assert calls[-1][2]["personal_trades"] == summary
     assert "not the user's trades" in calls[-1][2]["note"]
     c.get("/api/orchestrator/desk/ai/explain", params={"idea_id": "i-1"})
     assert calls[-1][0] == "desk_explain" and calls[-1][2]["personal_trades"] == summary
+
+
+def test_t2498_a_view_only_question_never_carries_the_owners_trades():
+    """T-2498: a viewer may ask (T-1768) but the owner's trades are private (T-1981). Only the web write proxy sets the
+    from-this-PC marker, and only for the owner; without it the evidence says the trades are private."""
+    summary = {"available": True, "open_legs": [{"name": "NIFTY 22200 CE (SIMULATED)", "pnl": 715}]}
+    c, calls = client(answer_text="One trade is open.", personal=summary)
+    # (service_token_setup gives every TestClient the owner's marker by default; each case overrides it)
+    for headers in ({"X-MarketMind-Loopback-Write": ""}, {"X-MarketMind-Loopback-Write": "0"},
+                    {"X-MarketMind-Loopback-Write": "true"}):
+        assert c.post("/api/orchestrator/desk/ai/ask", json={"question": "What are my trades?"}, headers=headers).json()["available"]
+        asked = [ev for purpose, _, ev in calls if purpose == "desk_ask"][-1]
+        assert asked["personal_trades"] == desk_ai_router.OWNER_ONLY_PERSONAL and "715" not in json.dumps(asked)
+    c.post("/api/orchestrator/desk/ai/ask", json={"question": "What are my trades?"}, headers=OWNER)
+    assert [ev for purpose, _, ev in calls if purpose == "desk_ask"][-1]["personal_trades"] == summary
 
 
 def test_a_failed_tracker_read_is_stated_not_hidden():
@@ -339,7 +355,7 @@ def test_a_failed_tracker_read_is_stated_not_hidden():
 
     app = FastAPI()
     app.include_router(desk_ai_router.build_router(Repo(), Store(), None, answer_fn=answer_fn, personal_fn=broken, inline_wait_s=2.0))
-    assert TestClient(app).post("/api/orchestrator/desk/ai/ask", json={"question": "Any trades?"}).json()["available"]
+    assert TestClient(app).post("/api/orchestrator/desk/ai/ask", json={"question": "Any trades?"}, headers=OWNER).json()["available"]
     assert calls[0]["personal_trades"] == {"available": False, "reason": "Trade Tracker read failed (RuntimeError)"}
 
 

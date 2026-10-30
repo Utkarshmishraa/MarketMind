@@ -1,5 +1,6 @@
 // T-2446: the cards of the long-term Holdings view (act now, watch, news, concentration), drawn from buildHoldingsView.
 import {fmtRupees} from '@/lib/personal-trades';
+import {safeHttpUrl} from '@/lib/safe-url';
 
 const pct = (v) => (typeof v === 'number' ? `${v.toFixed(1)}%` : '—');
 
@@ -22,7 +23,7 @@ export function holdingsViewCards(view, {showRupees, kiteAt}) {
   cards.push({id: 'hold-news', title: 'News on what you hold',
     body: view.withNews.length
       ? <ul className="ui-state" data-testid="holdings-news">{view.withNews.flatMap((h) => h.news.slice(0, 2).map((n, i) => <li key={`${h.symbol}-${i}`}>
-        <b>{h.symbol}</b> · {n.url ? <a href={n.url} target="_blank" rel="noopener noreferrer">{n.title}</a> : n.title}{n.published ? ` · ${n.published}` : ''}</li>))}</ul>
+        <b>{h.symbol}</b> · {safeHttpUrl(n.url) ? <a href={safeHttpUrl(n.url)} target="_blank" rel="noopener noreferrer">{n.title}</a> : n.title}{n.published ? ` · ${n.published}` : ''}</li>))}</ul>
       : <p className="ui-state" data-testid="holdings-news-none">No recent story names a stock you hold.</p>});
   const {largest, topThreePct, perStock} = view.concentration;
   cards.push({id: 'concentration', title: 'Concentration and sectors', ...base,
