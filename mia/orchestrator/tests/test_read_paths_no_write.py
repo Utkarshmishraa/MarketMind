@@ -31,7 +31,6 @@ from orchestrator.api import create_app
 from orchestrator.ideas import monitor
 from orchestrator.ideas.series import IST
 from orchestrator.ideas.store import IdeaStore
-from orchestrator.storage import Repository
 from orchestrator.tests.test_runtime import make_settings
 from orchestrator.watch_market import WatchMarket
 
@@ -272,13 +271,3 @@ def test_contract_memory_is_read_but_never_written_during_a_read_request(tmp_pat
     assert store.last_valid_contract(FRESH["tradingsymbol"], 111, SESSION) is not None
 
 
-def test_get_decision_on_an_empty_database_builds_the_initial_decision_without_saving_it(tmp_path):
-    db = tmp_path / "orchestrator.sqlite3"
-    Repository(db).initialize()
-    IdeaStore(db, "LIVE").initialize()
-    client = TestClient(create_app(make_settings(db, insight=False)))   # no lifespan: startup's first decision is skipped
-    before = database_state(tmp_path)
-    body = client.get("/api/orchestrator/decision").json()
-    assert body["decision"] in {"NO_TRADE", "CONTEXT"} and body["decision_id"]
-    assert database_state(tmp_path) == before
-    assert Repository(db).latest_decision() is None

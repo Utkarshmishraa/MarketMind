@@ -241,9 +241,12 @@ def test_approaching_notices_are_on_by_user_decision():
 def test_route_answers_unavailable_without_data_and_names_no_contract():
     from orchestrator.desk_watch_router import build_router
 
-    class Repo:
-        def latest_decision(self):
-            return None
+    class Repo:   # T-2144: the recorded NIFTY contexts (none yet)
+        def nifty_contexts_for_date(self, day):
+            return []
+
+        def recent_nifty_contexts(self, limit):
+            return []
 
     class Insight:
         async def get(self, symbol):
@@ -318,9 +321,12 @@ def test_t540_route_adds_index_why_none_from_the_rule_levels(monkeypatch):
         **params, "staged": {**params.get("staged", {}), "index_targets": ["NIFTY"]},
     })
 
-    class Repo:
-        def latest_decision(self):
-            return None
+    class Repo:   # T-2144: the recorded NIFTY contexts (none yet)
+        def nifty_contexts_for_date(self, day):
+            return []
+
+        def recent_nifty_contexts(self, limit):
+            return []
 
     class Insight:
         async def get(self, symbol):

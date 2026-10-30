@@ -126,14 +126,14 @@ def nifty_agreement(row: dict, timeline: list[tuple[datetime, dict]]) -> dict:
 
 
 def context_timeline(trading_db: "str | Path") -> Callable[[date], tuple[list[tuple[datetime, dict]], str]]:
-    """session -> ([(as_of, nifty_context)], status) from the recorded NIFTY decisions (read only)."""
+    """session -> ([(as_of, nifty_context)], status) from the recorded NIFTY contexts (T-2144: nifty_contexts; read
+    only, the history the retired engine recorded included)."""
     from orchestrator.storage import Repository
     repo = Repository(Path(trading_db))
 
     def load(session: date) -> tuple[list[tuple[datetime, dict]], str]:
         out = []
-        for payload in repo.decisions_for_date(session.isoformat()):
-            context = payload.get("nifty_context") if isinstance(payload, dict) else None
+        for context in repo.nifty_contexts_for_date(session.isoformat()):
             moment = _at((context or {}).get("as_of"))
             if isinstance(context, dict) and moment is not None:
                 out.append((moment, context))
