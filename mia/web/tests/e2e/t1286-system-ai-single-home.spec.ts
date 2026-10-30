@@ -68,5 +68,5 @@ test('T-1286 / T-1403 System › AI owns only the AI figures, with News › Know
   await expect(page.getByTestId('knowledge-card')).toHaveCount(0);
   expect(reads().boardReads, 'the shell and System › AI share one board read').toBe(1);
   await page.goto('/news?tab=knowledge');
-  await expect(page.getByTestId('page-tabs').getByRole('link', {name: 'Knowledge'})).toHaveAttribute('aria-current', 'page');
+  await expect(page).toHaveURL(/\/system\?tab=ai$/);   // T-2448: the Knowledge tab is gone
 });

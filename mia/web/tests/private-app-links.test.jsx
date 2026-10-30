@@ -56,7 +56,7 @@ describe('knowledge links in browser components (T-1225)', () => {
     for (const html of [page, panel]) {
       expect(html).not.toMatch(LOOPBACK_URL);
       expect(html).not.toContain(':3100');
-      expect(html).toContain('href="/news?tab=knowledge"');   // T-1403: News › Knowledge
+      expect(html).toContain('href="/system?tab=ai"');   // T-2448: AI library figures are on System › AI
     }
   });
 });

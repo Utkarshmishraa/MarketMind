@@ -39,8 +39,7 @@ export const PAGE_TABS = Object.freeze({
     {href: '/backtesting?tab=alert-review', label: 'Tuning', title: 'Alert review: replay alert flaws and tuning candidates'},
     {href: '/backtesting?tab=test-day', label: 'Test a day', title: 'One recorded day through the real idea lanes (not wired yet)'},
     {href: '/backtesting?tab=run', label: 'Run a test', title: 'Daily engine runs, saved runs, Replay a day, My strategies'}],
-  news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'},
-    {href: '/news?tab=knowledge', label: 'Knowledge', title: 'What the local AI knows, when it last learned, how often its answers pass'}],
+  news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'}],
   system: [
     {href: '/system', label: 'Health', title: 'What needs you now, in plain words'},   // T-2445
     {href: '/system?view=services', label: 'Services', title: 'Every service with restart, nightly jobs, data collection and every setting'},

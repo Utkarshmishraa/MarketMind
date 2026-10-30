@@ -869,17 +869,6 @@
    ]
   },
   {
-   "page": "News knowledge",
-   "path": "/news?tab=knowledge",
-   "mock": "board",
-   "items": [
-    {
-     "id": "NEWS-12",
-     "sel": "[data-card=\"read\"]"
-    }
-   ]
-  },
-  {
    "page": "Backtest idea families",
    "path": "/backtesting",
    "mock": "board",
