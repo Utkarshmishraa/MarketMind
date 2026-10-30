@@ -14,7 +14,8 @@ import asyncio
 import json
 
 from orchestrator.ideas import desk_snapshot, monitor
-from orchestrator.ideas import router as ideas_router
+from orchestrator.ideas.router import monitor_view
+from orchestrator.ideas.router import shared as router_shared
 from orchestrator.tests.test_monitor_links import Tracker, position
 from orchestrator.tests.test_t566_inbox_diet import seed
 from orchestrator.tests.test_t602_monitor_diet import realistic  # noqa: F401 - fixture
@@ -25,9 +26,9 @@ MONITOR = "/api/orchestrator/monitor"
 def every_read_rebuilds(monkeypatch) -> None:
     """Tests whose state changes without a change hint (a stubbed Tracker, a patched quote) read past every window;
     no background push / price build runs beside their counted reads (no screen holds a lease)."""
-    monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)
-    monkeypatch.setattr(ideas_router, "MONITOR_IDLE_REVALIDATE_SECONDS", 0.0)
-    monkeypatch.setattr(ideas_router, "MONITOR_PRICE_REFRESH_SECONDS", 0.0)
+    monkeypatch.setattr(router_shared, "MONITOR_REUSE_SECONDS", 0.0)
+    monkeypatch.setattr(monitor_view, "MONITOR_IDLE_REVALIDATE_SECONDS", 0.0)
+    monkeypatch.setattr(monitor_view, "MONITOR_PRICE_REFRESH_SECONDS", 0.0)
     monkeypatch.setattr(desk_snapshot, "VIEWER_LEASE_SECONDS", 0.0)
 
 
@@ -99,7 +100,7 @@ def test_snapshot_quote_ages_are_computed_at_serve_time(realistic, monkeypatch):
     monkeypatch.setattr(monitor, "clock", lambda: tracker.sync.replace(second=10))   # quote 10 s old at the build
     clock = FakeClock()
     monkeypatch.setattr(desk_snapshot, "monotonic", clock)
-    monkeypatch.setattr(ideas_router, "MONITOR_PRICE_REFRESH_SECONDS", 1000.0)   # no refresh inside this test
+    monkeypatch.setattr(monitor_view, "MONITOR_PRICE_REFRESH_SECONDS", 1000.0)   # no refresh inside this test
     calls = _count_builds(monkeypatch)
     first = c.get(MONITOR).json()
     row = first["active"][0]
@@ -126,7 +127,7 @@ def test_snapshot_open_position_window_rebuilds_and_never_serves_past_it(realist
     monkeypatch.setattr(monitor, "tracker_positions", tracker)
     clock = FakeClock()
     monkeypatch.setattr(desk_snapshot, "monotonic", clock)
-    monkeypatch.setattr(ideas_router, "MONITOR_PRICE_REFRESH_SECONDS", 15.0)
+    monkeypatch.setattr(monitor_view, "MONITOR_PRICE_REFRESH_SECONDS", 15.0)
     assert c.get(MONITOR).json()["active"][0]["ltp"] == 11.0
     tracker.items = [position("p1", "X26OCT100CE", "09:20", ltp=12.5)]   # prices move without a change hint
     clock.offset = 14.0

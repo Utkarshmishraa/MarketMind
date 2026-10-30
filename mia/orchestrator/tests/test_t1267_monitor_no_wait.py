@@ -19,7 +19,8 @@ import pytest
 
 from orchestrator import clock as clk
 from orchestrator.ideas import liquidity, monitor, ws_quotes
-from orchestrator.ideas import router as ideas_router
+from orchestrator.ideas.router import monitor_view
+from orchestrator.ideas.router import shared as router_shared
 from orchestrator.tests.test_monitor_links import at, position
 from orchestrator.tests.test_t602_monitor_diet import realistic  # noqa: F401  (pytest fixture)
 
@@ -111,9 +112,9 @@ def test_monitor_get_with_an_open_leg_never_waits_for_the_quote_and_labels_it(re
     """Old code: the GET awaited the 2 s batch (build p50 2.56 s live); the stage had no name in the slow log."""
     c, _store = realistic
     _open_leg(monkeypatch)
-    monkeypatch.setattr(ideas_router, "MONITOR_SLOW_SECONDS", 0.0)
+    monkeypatch.setattr(monitor_view, "MONITOR_SLOW_SECONDS", 0.0)
     t = _time.monotonic()
-    with caplog.at_level(logging.WARNING, logger=ideas_router.__name__):
+    with caplog.at_level(logging.WARNING, logger=monitor_view.__name__):
         response = c.get(MONITOR, params={"view": "desk"})
     took = _time.monotonic() - t
     assert response.status_code == 200 and took < 1.5, took
@@ -166,7 +167,7 @@ def test_full_desk_and_alerts_views_share_one_build(realistic, monkeypatch):  # 
     assert len(calls) == 1
     assert full.json()["as_of"] == desk.json()["as_of"] == alerts.json()["as_of"]
     assert c.get(MONITOR, params={"view": "desk"}).content == desk.content and len(calls) == 1
-    assert ideas_router.MONITOR_REUSE_SECONDS == 5.0    # old: 2 s
+    assert router_shared.MONITOR_REUSE_SECONDS == 5.0    # old: 2 s
 
 
 def test_alerts_view_is_compact_with_its_own_etag_and_304(realistic, monkeypatch):  # noqa: F811
@@ -184,7 +185,7 @@ def test_alerts_view_is_compact_with_its_own_etag_and_304(realistic, monkeypatch
     assert len(first.content) < 4000, len(first.content)
     etag = first.headers["etag"]
     assert etag.startswith('"alerts-')
-    monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)
+    monkeypatch.setattr(router_shared, "MONITOR_REUSE_SECONDS", 0.0)
     again = c.get(MONITOR, params={"view": "alerts"}, headers={"If-None-Match": etag})
     assert again.status_code == 304 and again.content == b"" and again.headers["etag"] == etag
     store.inbox.accept(event_id="p-stop-2", source="TRACKER", category="PERSONAL_TRADE", title="STOP_HIT · Y",

@@ -2,8 +2,8 @@
 
 Pure functions over already-built rows and /monitor builds: list rows, the light / compact shapes, the desk and alerts
 views, the monitor body encoding and its ETag, plus the small TTL memo the router's caches use. No route, no store
-write, no clock rule. ideas/router.py imports these by name; the router's cache windows and every module attribute
-the tests patch stay in the router. Decision support only: nothing here decides, approves or places anything.
+write, no clock rule. The ideas/router package modules import these by name; the router's cache windows and every
+module attribute the tests patch stay in those modules (T-2146). Decision support only: nothing here decides, approves or places anything.
 """
 from __future__ import annotations
 

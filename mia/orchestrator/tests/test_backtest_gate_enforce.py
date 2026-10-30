@@ -376,9 +376,12 @@ def test_enforce_index_plan_is_information_only_and_idempotent(tmp_path, stub_pl
 
 def test_no_order_calls_in_the_changed_files():
     changed = ["orchestrator/inbox.py", "orchestrator/ideas/store.py", "orchestrator/ideas/service.py",
-               "orchestrator/ideas/router.py", "orchestrator/ideas/policy.py", "orchestrator/ideas/backtest_gate.py",
+               "orchestrator/ideas/policy.py", "orchestrator/ideas/backtest_gate.py",
                "orchestrator/release.py", "replay_lab/backtest/gate_store.py",
                "config/risk.yaml"]
+    # T-2146: the ideas router is the orchestrator/ideas/router package (every module of it)
+    changed += sorted(str(p.relative_to(MIA)) for p in (MIA / "orchestrator/ideas/router").glob("*.py"))
+    assert len(changed) > 8 + 10, changed
     for rel in changed:
         text = (MIA / rel).read_text(encoding="utf-8")
         for name in ("place_order", "modify_order", "cancel_order"):
