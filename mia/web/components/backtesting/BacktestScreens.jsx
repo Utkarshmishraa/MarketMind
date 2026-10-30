@@ -10,6 +10,7 @@ import {useBacktestFamilies} from '@/hooks/useBacktest';
 import {usePaperLedger} from '@/hooks/usePaperLedger';
 import {istStamp} from '@/lib/ist-format';
 import PaperLedger from '@/components/paper-ledger/PaperLedger';
+import OutsideCalls from '@/components/paper-ledger/OutsideCalls';
 import {readLearn} from '@/components/shell/teaching';
 import {familyCards, familyKpis, howToRead, paperKpi} from './backtest-screens';
 import styles from './Backtest.module.css';
@@ -147,6 +148,8 @@ export function BacktestPaper() {
         {/* T-1594: the last session's cards one by one, with what happened and your marks (kept until the next 09:00) */}
         <p className={own.line}><a href="/paper-ledger?view=day-review" data-testid="day-review-link">Day review: each card of the last session, mark which worked ▸</a></p>
         <PaperLedger />
+        {/* T-2218: pasted third-party calls on paper, never mixed with MarketMind's rows above */}
+        <OutsideCalls />
       </div>
     </PageLayout>
   </main>;
