@@ -15,7 +15,7 @@ describe('T-976 thin exit facts', () => {
       {key: 'minutes_since_last_trade', label: 'Last trade', value: 'UNAVAILABLE: last trade time was not supplied', tone: 'unknown'},
     ]};
     const cards = caseCards(row, {T: null, steps: [], glossary: {}, test: true, isAcked: () => false, aiCore: null});
-    const body = cards.find(item => item.card.id === 'exit-liquidity')?.card.body;
+    const body = cards.find(card => card.id === 'exit-liquidity')?.body;
     expect(body?.props['data-testid']).toBe('thin-exit-facts');
     const html = renderToStaticMarkup(body);
     expect(html).toContain('Best bid');
