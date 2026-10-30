@@ -864,11 +864,81 @@ def _side(rows: list[dict]) -> dict:
             "net_rupees_1_lot_total": round(sum(net), 2) if net else None, "priced": len(net), "score": block}
 
 
-def compare_view(trading_db: "str | Path", ledger: PaperLedger, weeks: int = 4) -> dict:
+def month_start(today: date, months: int) -> date:
+    """First day of the calendar month ``months - 1`` months before today's (IST) month."""
+    index = today.year * 12 + today.month - 1 - (months - 1)
+    return date(index // 12, index % 12 + 1, 1)
+
+
+MONTH_NOTE = ("Per calendar month (IST date of the call). Only calls with an entry, stop and target are scored; "
+              "withdrawn calls are left out and watch-only calls are counted as not scored. MarketMind's figures are "
+              "its own paper ideas of the same month, scored by the same scorer. A hit rate shows only from "
+              "30 decided calls.")
+
+
+def _month_side(rows: list[dict]) -> dict:
+    """One side of one month: ``_side`` plus the average per lot and the hit rate in words (below the scorer's
+    minimum it says so instead of showing a rate)."""
+    side = _side(rows)
+    side["net_rupees_1_lot_average"] = (round(side["net_rupees_1_lot_total"] / side["priced"], 2)
+                                        if side["priced"] else None)
+    score = side["score"]
+    if score is None:
+        words = "no decided call yet"
+    elif score.get("hit_rate") is None:
+        words = f"hit rate not shown: {score['n']} decided, it needs at least {score['min_n']}"
+    else:
+        words = f"{score['hits']} of {score['n']} decided reached target 1 first ({score['hit_rate']:.0%})"
+    side["hit_rate_words"] = words
+    return side
+
+
+def monthly_view(calls: list[dict], marks: dict[str, list[dict]], results: dict[str, dict], live_rows: list[dict] | None,
+                 held_rows: list[dict] | None, since: date) -> list[dict]:
+    """T-2433: one block per calendar month (newest first), each with one entry per source and MarketMind's own
+    same-month figures. Withdrawn calls are excluded (and counted); watch-only calls are counted, never scored."""
+    months: dict[str, dict[str, dict]] = {}
+    for c in calls:
+        if c["session"] < since.isoformat():
+            continue
+        src = months.setdefault(c["session"][:7], {}).setdefault(
+            c["source"], {"rows": [], "withdrawn": 0, "watch_only": 0, "waiting": 0, "syms": []})
+        if state_of(marks.get(c["call_id"])) == "WITHDRAWN":
+            src["withdrawn"] += 1
+        elif not paper_ready(c["call"]):
+            src["watch_only"] += 1
+        elif results.get(c["call_id"]):
+            row = results[c["call_id"]]
+            src["rows"].append(row)
+            if row.get("tradingsymbol"):
+                src["syms"].append((row["tradingsymbol"], c["session"]))
+        else:
+            src["waiting"] += 1
+    out = []
+    for month in sorted(months, reverse=True):
+        theirs_all = [r for r in (live_rows or []) + (held_rows or []) if r["session"][:7] == month]
+        mm = {name: None if rows is None else _month_side([r for r in rows if r["session"][:7] == month])
+              for name, rows in (("live", live_rows), ("held", held_rows))}
+        sources = []
+        for name, src in sorted(months[month].items()):
+            overlap = {"same_contract": 0, "same_day": 0}
+            for sym, day in src["syms"]:
+                theirs = [r for r in theirs_all if r.get("tradingsymbol") == sym and r["session"] >= day]
+                overlap["same_contract"] += bool(theirs)
+                overlap["same_day"] += any(r["session"] == day for r in theirs)
+            sources.append({"source": name, **_month_side(src["rows"]), "withdrawn": src["withdrawn"],
+                            "watch_only": src["watch_only"], "not_followed_yet": src["waiting"], "overlap": overlap})
+        out.append({"month": month, "sources": sources, "marketmind": mm})
+    return out
+
+
+def compare_view(trading_db: "str | Path", ledger: PaperLedger, weeks: int = 4, months: int | None = None) -> dict:
     """GET body: every outside call of the last ``weeks`` (newest first) with its paper result, the per-source scores
     and MarketMind's own LIVE paper and HELD scores over the same sessions (the same scorer), plus MarketMind's paper
-    rows on each call's contract. Never creates a file or a table."""
-    since = (clk.today() - timedelta(days=7 * weeks)).isoformat()
+    rows on each call's contract. T-2433: ``months`` (calendar months, this one included) widens the span to the first
+    day of the earliest month and adds the per-month view. Never creates a file or a table."""
+    since_day = month_start(clk.today(), months) if months else clk.today() - timedelta(days=7 * weeks)
+    since = since_day.isoformat()
     calls = [c for c in CallStore(calls_path(trading_db)).calls() if c["session"] >= since]
     rows = tracked(ledger)
     items = []
@@ -897,7 +967,10 @@ def compare_view(trading_db: "str | Path", ledger: PaperLedger, weeks: int = 4) 
              "gate_verdict": r.get("gate_verdict"), "family": r.get("family")}
             for track_name, src in (("LIVE", live_rows), ("HELD", held or [])) for r in src
             if sym and r.get("tradingsymbol") == sym and r["session"] >= item["session"]]
-    return _envelope(status="OK", weeks=weeks, since=since, calls=items,
+    monthly = (monthly_view(calls, CallStore(calls_path(trading_db)).marks(), rows,
+                            live_rows if live is not None else None, held, since_day) if months else None)
+    return _envelope(status="OK", weeks=weeks, months=months, monthly=monthly,
+                     month_note=MONTH_NOTE if months else None, since=since, calls=items,
                      sources=[{"source": s, **_side(r)} for s, r in sorted(by_source.items())],
                      marketmind={"live": _side(live_rows) if live is not None else None,
                                  "held": _side(held) if held is not None else None,

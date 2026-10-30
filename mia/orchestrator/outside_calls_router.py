@@ -89,9 +89,9 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None, wa
         return outside_watchlist.verdict(call, contract, answer, now, view)
 
     @router.get("/api/orchestrator/outside-calls")
-    async def outside_calls_view(weeks: int = Query(4, ge=1, le=26)):
+    async def outside_calls_view(weeks: int = Query(4, ge=1, le=26), months: int | None = Query(None, ge=1, le=12)):
         try:
-            return await asyncio.to_thread(outside_calls.compare_view, trading_db, store, weeks)
+            return await asyncio.to_thread(outside_calls.compare_view, trading_db, store, weeks, months)
         except Exception as exc:
             _log.warning("outside_calls_view_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Outside calls unavailable; check Operations.") from exc
