@@ -198,7 +198,7 @@ export function jobsCard(batch, board = null) {
   const stale = list(batch?.alerts).find(a => a.kind === 'BACKTEST_RESULTS_STALE');
   return {
     health: jobsHealth(board, batch),
-    rows: list(batch?.jobs).map(job => jobRow(job, batch)),   // T-2390: a failed backtest job whose results are current says so
+    rows: list(batch?.jobs).map(jobRow),
     staleBacktest: stale ? {text: stale.summary || 'Backtest results are stale.', title: stale.message || undefined} : null,
   };
 }

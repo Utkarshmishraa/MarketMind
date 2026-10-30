@@ -59,30 +59,10 @@ export function settingsGroups(rows, query = '') {
   return [...grouped.entries()].map(([group, list]) => ({group, title: displayWords(group), rows: list.map((row, i) => settingRow(row, i, group))}));
 }
 
-// T-2390 (owner 30 Oct: "why am I seeing it today?"): a backtest job that failed because another run (a deploy's
-// rebuild) held the lock did not leave the results old: batch-health's backtest_results (the server's one freshness
-// read) says whether a later run covered the job's session. Then the row says so in neutral words, not red.
-const RESULT_JOBS = new Set(['backtest_run', 'backtest_stale_rebuild']);
-function doneAnyway(job, results) {
-  const name = job?.job || job?.name;
-  if (!RESULT_JOBS.has(name) || !/FAIL|ERROR/i.test(String(job?.status || '')) || !results) return null;
-  const covered = results.covered_through, session = job.session || results.expected_session;
-  const later = results.run_finished_at && job.finished_at && Date.parse(results.run_finished_at) > Date.parse(job.finished_at);
-  return covered && session && covered >= session && later ? results.run_finished_at : null;
-}
-
 /** One nightly job: its name, status word and tone, and the last run in IST (the server's own field names). */
-export function jobRow(job, batch = null) {
+export function jobRow(job) {
   const name = job?.job || job?.name || job?.id;
   const ran = job?.finished_at || job?.last_run_at || job?.started_at;
-  const doneAt = doneAnyway(job, batch?.backtest_results);
-  if (doneAt) {
-    return {
-      key: `${name}-${job?.session || ''}`, name: displayWords(String(name || 'Job').replace(/_/g, ' ')),
-      status: `Failed ${istStamp(ran)} (another run held the backtest) · done anyway: results current, rebuilt ${istStamp(doneAt)}`,
-      tone: 'info', ran: null, ranTitle: job?.reason ? displayWords(job.reason) : undefined,
-    };
-  }
   return {
     key: `${name}-${job?.session || ''}`, name: displayWords(String(name || 'Job').replace(/_/g, ' ')),
     status: displayWords(job?.status || 'Status unavailable'), tone: jobTone(job?.status),
@@ -106,7 +86,7 @@ export function afterCloseChainView(chain) {
 export function overviewView({batch = null, settings = null} = {}) {
   const stale = (batch?.alerts || []).find(alert => alert.kind === 'BACKTEST_RESULTS_STALE');
   return {
-    jobs: (batch?.jobs || []).map(job => jobRow(job, batch)),
+    jobs: (batch?.jobs || []).map(jobRow),
     settingsRows: Array.isArray(settings?.settings) ? settings.settings : [],
     staleBacktest: stale ? {text: stale.summary || 'Backtest results are stale.', title: stale.message || undefined} : null,
     missingBanList: Boolean(banListHint(batch)),
