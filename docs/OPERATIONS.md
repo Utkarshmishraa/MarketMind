@@ -77,11 +77,16 @@ describe the retired WSL layout and are kept as history until each section is re
   machine; they never build. If an image is missing they stop before starting anything and name it
   (`refused (T-2442 image pre-flight): missing marketmind/<service>:<sha8>`): deploy a gated commit. After a web
   hotfix the file names two commits (web and the rest) and the morning start keeps both, so a hotfix is never undone by
-  the next start. `last-good.txt` is still the record of the last deploy that passed its check.
+  the next start. `last-good.txt` is still the record of the last deploy that passed its check. A deploy that is cut
+  off (Ctrl+C, a closed window, a reboot) leaves the file saying `deploying`; the morning start then starts what ran
+  before it, never the unchecked version.
 - **One deploy at a time (T-2442).** A deploy, rollback, hotfix, collector deploy or start holds
   `local-data\deploy-smoke\deploy.lock` while it runs. A second one stops at once and names the first
   (`T-2442: another deploy is running ...`); run it again when the first has finished. The watchdog neither starts nor
-  rests the stack while the lock is held. If a deploy crashes, its lock goes with it: nothing to delete by hand.
+  rests the stack while the lock is held; the night rest takes the same lock. If a deploy crashes, its lock goes with
+  it: nothing to delete by hand. A lock held longer than `DEPLOY_LOCK_MAX_MINUTES` (deploy/ops.conf, 120), or whose
+  process is gone, is called stale: the watchdog stops waiting for it and writes one `deploy-lock` incident; look at
+  that process (a deploy window left open on a prompt) and close it.
 - **A deploy during the night rest (T-2442)** says `the stack is RESTING`, starts the app stack on the new version
   (for a one-service deploy the other services from `desired.json` first), then removes the resting mark and records
   that session as awake (one `deploy_woke` row in the rest log), as `mm start` would. The collector stays at rest until
