@@ -47,7 +47,7 @@ def test_market_context_reads_carry_their_caller(monkeypatch):
     context = mc.MarketContext(dict(mc.load_config(), insight_url=BASE))
     asyncio.run(context._fetch("NIFTY"))
     paths = {p for p, _ in seen}
-    assert {"/api/market/option-chain/NIFTY", "/api/market/indices", "/api/oi/analytics/NIFTY"} <= paths
+    assert "/api/market/option-context/NIFTY" in paths   # T-1955: the one market-context read
     market_data = [tag for p, tag in seen if p.startswith("/api/")]
     assert market_data and all(tag == "orchestrator-market-context" for tag in market_data), seen   # old: no header
 
