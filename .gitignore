@@ -6,7 +6,11 @@ evidence/**/*.jpg
 evidence/**/*.jpeg
 # Generated evidence snapshots may contain raw account or market payloads; commit reviewed Markdown summaries instead.
 evidence/**/*.json
-/.vscode/
+/.vscode/*
+!/.vscode/launch.json
+!/.vscode/tasks.json
+!/.vscode/extensions.json
+!/.vscode/settings.json
 # Side-by-side production builds (installers swap these into .next)
 .next-new/
 .next-prev/
