@@ -193,7 +193,7 @@ def test_a_sale_stored_as_an_open_short_before_the_fix_becomes_the_closed_sale_i
 
 
 def test_repair_plan_turns_the_stored_jpl_row_into_the_sale_from_holdings():
-    """The one-time repair (scripts/repair_carried_legs.py --holdings-sale): the live 30 Oct state of the row is
+    """The repair rule (plan_holdings_sale, the manual fallback): the live 30 Oct state of the row is
     CLOSED with no P&L (the 09:00 read closed the 'short' at the last price)."""
     stored = {"id": "de2f56b38fe9", "position_key": KEY, "status": "CLOSED", "kind": "EQUITY", "product": "CNC",
               "exchange": "NSE", "tradingsymbol": "JPL", "side": "SELL", "quantity": -6, "avg_price": 1420.0,
@@ -215,3 +215,92 @@ def test_repair_plan_turns_the_stored_jpl_row_into_the_sale_from_holdings():
     assert plan_holdings_sale(records, fills[:0], "de2f56b38fe9", 1119.0, created)["ok"] is False
     done = [{**json.loads(plan["changes"][0]["after"]), "_row_status": "CLOSED", "_raw": plan["changes"][0]["after"]}]
     assert plan_holdings_sale(done, fills, "de2f56b38fe9", 1119.0, created)["reason"].startswith("already")
+
+
+def _stored_closed_short(tracker):
+    """The live 30 Oct 16:13 state of JPL de2f56b38fe9: the pre-T-2389 'short', closed at the 30 Oct 09:00 read with no
+    P&L (the in-place conversion of ``_apply`` sees OPEN records only, so the release left it as it was)."""
+    stored = {"id": "de2f56b38fe9", "position_key": KEY, "source": "KITE_PERSONAL", "status": "CLOSED",
+              "kind": "EQUITY", "product": "CNC", "exchange": "NSE", "tradingsymbol": "JPL", "instrument_token": 7,
+              "side": "SELL", "quantity": -6, "avg_price": 1420.0, "entry_price": 1420.0, "lot_size": 1,
+              "first_seen": at(D29, 10, 16).astimezone(timezone.utc).isoformat(), "session_date": "2026-10-29",
+              "opened_at": at(D29, 10, 15).astimezone(timezone.utc).isoformat(),
+              "closed_at": at(D30, 9, 0).astimezone(timezone.utc).isoformat(), "realised": None,
+              "pnl_basis": "UNKNOWN_NO_FILLS", "exit_price": 1407.95, "events_seen": []}
+    with tracker.repo.connect() as conn:
+        tracker._save(conn, stored, at(D30, 9, 0))
+    return stored["id"]
+
+
+def _payload(tracker, position_id):
+    with tracker.repo.connect() as conn:
+        return json.loads(conn.execute("SELECT payload FROM personal_positions WHERE id=?",
+                                       (position_id,)).fetchone()[0])
+
+
+def test_a_closed_stored_short_is_converted_by_the_tracker_itself_at_the_next_read(env):
+    """T-2389 follow-up (a): the Tracker converts the stored CLOSED CNC 'short' itself (no manual DB command): the
+    closed sale from holdings, realised vs the holding's average, audited, idempotent. Old code: stays SELL, no P&L."""
+    tracker, upstream = env
+    position_id = _stored_closed_short(tracker)
+    sale = [eq_fill("SELL", 6, 1420.0, at(D29, 10, 15), "s1")]
+    read(tracker, upstream, [], sale, at(D30, 18, 0))                           # the first read after the release
+    pos = _payload(tracker, position_id)
+    assert (pos["status"], pos["side"], pos["quantity"], pos["close_kind"]) == ("CLOSED", "BUY", 6,
+                                                                               delivery.SOLD_FROM_HOLDINGS)
+    assert (pos["entry_price"], pos["exit_price"], pos["realised"]) == (1119.0, 1420.0, 1806.0)
+    assert pos["closed_at"] == sale[0]["at"] and pos["holding"]["source"] == "SERVER_HOLDINGS_READ"
+    (audit,) = pos["repair_history"]
+    assert audit["type"] == "DELIVERY_SALE_FROM_HOLDINGS" and audit["previous"]["side"] == "SELL"
+    assert audit["previous"]["pnl_basis"] == "UNKNOWN_NO_FILLS"
+    (closed,) = tracker.closed_trades(D29.date(), D29.date())["items"]
+    assert (closed["close_kind"], closed["gross_pnl"], closed["review"]["verdict"]) == (
+        delivery.SOLD_FROM_HOLDINGS, 1806.0, "NOT_A_TRADE")                    # old: RULES_BROKEN, no P&L
+    assert events(tracker, position_id) == []                                   # no alert: nothing traded now
+    holdings_reads = upstream.count(delivery.HOLDINGS_PATH)
+    read(tracker, upstream, [], sale, at(D30, 18, 30))                          # idempotent: no second change
+    assert _payload(tracker, position_id)["repair_history"] == pos["repair_history"]
+    assert upstream.count(delivery.HOLDINGS_PATH) == holdings_reads
+
+
+def test_a_closed_stored_short_whose_holding_has_settled_is_marked_not_repairable_once(env):
+    tracker, upstream = env
+    position_id = _stored_closed_short(tracker)
+    upstream.holdings = []                                                      # settled: Kite no longer lists JPL
+    sale = [eq_fill("SELL", 6, 1420.0, at(D29, 10, 15), "s1")]
+    read(tracker, upstream, [], sale, at(D30, 18, 0))
+    pos = _payload(tracker, position_id)
+    assert pos["side"] == "SELL" and pos.get("close_kind") is None              # nothing guessed
+    assert pos["holdings_sale_repair"]["status"] == "NOT_REPAIRABLE"
+    assert "no JPL holding" in pos["holdings_sale_repair"]["reason"]
+    reads = upstream.count(delivery.HOLDINGS_PATH)
+    read(tracker, upstream, [], sale, at(D30, 18, 30))
+    assert upstream.count(delivery.HOLDINGS_PATH) == reads                      # not asked again at every read
+
+
+def test_the_manual_fallback_plans_and_applies_with_a_backup_inside_the_container(tmp_path, monkeypatch, capsys):
+    """T-2389 follow-up (b): the manual path runs in the trades container (TRACKER_DB_PATH = the volume, fills from the
+    server's journal), never against a stale D: copy: dry run -> plan (0600) under <db folder>/repairs, then --apply
+    with a backup; a second apply changes nothing."""
+    from trade_tracker import holdings_sale_repair
+
+    repo = TradeRepository(tmp_path / "tracker.sqlite3")
+    repo.initialize()
+    tracker = PersonalTracker(repo, PersonalConfig(), transport=httpx.MockTransport(HoldingsUpstream().handler))
+    position_id = _stored_closed_short(tracker)
+    sale = [eq_fill("SELL", 6, 1420.0, at(D29, 10, 15), "s1")]
+    asked = []
+    monkeypatch.setenv("TRACKER_DB_PATH", str(tmp_path / "tracker.sqlite3"))
+    real_read = holdings_sale_repair._session_fills
+    monkeypatch.setattr(holdings_sale_repair, "_session_fills", lambda base, session: asked.append(session) or sale)
+    assert holdings_sale_repair.main(["--record", position_id, "--holding-average", "1119"]) == 0
+    assert asked == ["2026-10-29"] and _payload(tracker, position_id)["side"] == "SELL"   # dry run: nothing changed
+    (plan,) = (tmp_path / "repairs").glob("t2389-holdings-sale-plan-*.json")
+    assert holdings_sale_repair.main(["--apply", "--plan", str(plan)]) == 0
+    assert list((tmp_path / "repairs").glob("tracker-before-t-2389-*.sqlite3"))
+    pos = _payload(tracker, position_id)
+    assert (pos["side"], pos["realised"], pos["close_kind"]) == ("BUY", 1806.0, delivery.SOLD_FROM_HOLDINGS)
+    assert holdings_sale_repair.main(["--apply", "--plan", str(plan)]) == 0
+    assert "already applied 1" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        real_read("http://example.com", "2026-10-29")   # only the stack's own server
