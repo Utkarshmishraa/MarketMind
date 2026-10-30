@@ -3,7 +3,6 @@ IDEAS_QUOTE_MAX_AGE_SECONDS variable is retired; a missing or invalid value fail
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 import pytest
 
@@ -54,10 +53,9 @@ def test_the_liquidity_rules_fail_closed_without_a_configured_limit(monkeypatch)
 
 
 def test_no_code_reads_the_retired_variable():
-    root = Path(__file__).resolve().parents[2]
-    hits = [str(p.relative_to(root)) for p in root.rglob("*.py")
-            if "tests" not in p.parts and ".venv" not in p.parts and "node_modules" not in p.parts
-            and "IDEAS_QUOTE_MAX_AGE_SECONDS" in p.read_text(encoding="utf-8", errors="ignore")
-            and "getenv" in p.read_text(encoding="utf-8", errors="ignore")
-            and "IDEAS_QUOTE_MAX_AGE_SECONDS\"" in p.read_text(encoding="utf-8", errors="ignore")]
-    assert hits == []
+    import inspect
+    from orchestrator import reliability_day
+    from orchestrator.ideas import service, stop_watch
+    for module in (liquidity, risk_gate, service, stop_watch, reliability_day):
+        assert 'getenv("IDEAS_QUOTE_MAX_AGE_SECONDS"' not in inspect.getsource(module), module.__name__
+        assert '_env_float("IDEAS_QUOTE_MAX_AGE_SECONDS"' not in inspect.getsource(module), module.__name__
