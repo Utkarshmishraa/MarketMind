@@ -164,3 +164,34 @@ def test_a_cold_news_library_finishes_behind_the_deadline_and_the_next_card_is_s
     assert first["items"]["news"]["available"] is False
     assert second["items"]["news"]["available"] is True and len(second["items"]["news"]["stories"]) == 2
     assert calls == ["SIMSTOCK"]   # one library read served both cards
+
+
+def test_t2478_the_news_read_asks_the_library_for_news_only_and_shows_newest_first(monkeypatch):
+    """Live 30 Oct: 'orchestrator decision' records showed as stories. The AIAD call now carries news_only (the
+    library's one rule, applied in AIAD); the answer is shown newest first."""
+    seen = {}
+
+    class Resp:
+        status_code = 200
+
+        def json(self):
+            return {"results": [{"title": "SIMULATED older", "publishedAt": "2026-10-29T06:00:00+00:00", "sourceName": "w"},
+                                {"title": "SIMULATED newer", "publishedAt": "2026-10-30T06:00:00+00:00", "sourceName": "w"}]}
+
+    class Http:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def get(self, url, params=None, headers=None):
+            seen.update(url=url, params=params)
+            return Resp()
+
+    import orchestrator.loopback_url as lb
+    monkeypatch.setattr(lb, "service_client", lambda timeout: Http())
+    monkeypatch.setattr(router_mod, "_aiad", lambda: ("http://aiad", "tok"))
+    found = asyncio.run(router_mod.aiad_news("NIFTY", 2.0))
+    assert seen["url"].endswith("/v1/knowledge/search") and seen["params"]["news_only"] == "true"
+    assert [s["title"] for s in router_mod.news_part(found)["stories"]] == ["SIMULATED newer", "SIMULATED older"]
