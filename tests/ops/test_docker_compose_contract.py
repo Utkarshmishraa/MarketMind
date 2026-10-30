@@ -519,7 +519,7 @@ def test_t795_aiad_is_private_reaches_only_host_ollama_and_its_token_is_a_read_o
 def test_t795_the_token_action_writes_the_file_and_never_prints_the_token():
     runner = DOCKER_RUNNER.read_text(encoding="utf-8")
     action = runner.split("if ($Action -eq 'aiad-token')", 1)[1].split("switch ($Action)", 1)[0]
-    assert "aiad-client\client-token" in action and "WriteAllText($tokenFile, $token)" in action
+    assert r"aiad-client\client-token" in action and "WriteAllText($tokenFile, $token)" in action
     assert "Write-Host $token" not in action and "Write-Output $token" not in action and "$token |" not in action
     assert "Test-Path -LiteralPath $tokenFile" in action                   # never silently replaces a working token
 
