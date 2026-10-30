@@ -47,10 +47,18 @@ export function Level({value}) {
 }
 
 function Metric({label, item}) {
+  const unavailable = item?.value == null;
+  const subject = label === 'PCR · NIFTY' ? 'NIFTY PCR' : label;
+  const reason = String(item?.reason || 'value not held');
+  const insightUnavailable = /^(?:India VIX|(?:NIFTY )?PCR) not available from the Insight data service$/i.test(reason)
+    || /^market-context unavailable:/i.test(reason);
+  const valueText = unavailable
+    ? insightUnavailable ? `Not available - the Insight data service has no ${subject} yet` : `Not available (${reason})`
+    : item.value;
   return <div className={styles.metric}>
     <span>{label}</span>
-    <strong>{item?.value == null ? `Not available (${item?.reason || 'value not held'})` : item.value}</strong>
-    {item?.value != null && <FactSource source={item.source} asOf={item.as_of} stale={item.stale} />}
+    <strong>{valueText}</strong>
+    {!unavailable && <FactSource source={item.source} asOf={item.as_of} stale={item.stale} />}
   </div>;
 }
 
