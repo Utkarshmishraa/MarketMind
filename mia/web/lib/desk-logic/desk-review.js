@@ -250,11 +250,11 @@
   }
   const alertsCsvHref = (api, day) => `${api}/alerts/history.csv?date=${encodeURIComponent(day)}`;
 
-  // Watching (the Desk model's reviewRows: plan, picks, observed; a name opens that row's case file)
-  const WATCH_KIND = {plan: "Today's plan", pick: 'Pick', observed: 'Observed'};
+  // Watching (the Desk model's reviewRows: picks, observed; a name opens that row's case file)
+  const WATCH_KIND = {pick: 'Pick', observed: 'Observed'};
   function watchingView(rows) {
     const list = rows || [];
-    if (!list.length) return {blocks: [{t: 'empty', text: 'Nothing on watch: no plan, picks or observed signals today (or their answers have not arrived).'}]};
+    if (!list.length) return {blocks: [{t: 'empty', text: 'Nothing on watch: no picks or observed signals today (or their answers have not arrived).'}]};
     return {blocks: [{t: 'table', cls: 'dv-watchtable', headers: ['Kind', 'Name', 'Detail', 'Value', 'State'],
       rows: list.map(r => [WATCH_KIND[r.kind] || r.kind, {select: r.key, text: r.name}, r.sub, r.metric || '—', [r.chip ? r.chip.text : '', ...(r.flags || [])].filter(Boolean).join(' · ')])}]};
   }

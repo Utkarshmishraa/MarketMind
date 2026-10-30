@@ -581,17 +581,10 @@
       lvl: lvl || 'levels —', metric: num(lv.rr) ? `R:R ${lv.rr.toFixed(2)}` : '—',
       chip, approval, approvable: approval.mode !== 'none', test, tier: approval.mode !== 'none' ? 'decide' : 'info', flags, premium: prem, expiry: exp});
   }
-  // T-1348 (owner 22 Oct ~15:00): Today's plan, picks and observed signals left the desk (their list moved to Review ›
+  // T-1348 (owner 22 Oct ~15:00): picks and observed signals left the desk (their list moved to Review ›
   // Watching); built here so Review lists the same rows and the CONFLICT check still sees them. lane 'review' = no desk lane.
   function watchingRows(src, ctx) {
     const out = [];
-    const plan = src.plan;
-    if (plan && typeof plan === 'object') {
-      const n = plan.backdrop?.indices?.NIFTY || {};
-      out.push(baseRow({key: 'plan:today', lane: 'review', kind: 'plan', group: 'plan', src: plan, sortAt: tsOf(plan.as_of), name: "Today's plan",
-        sub: `${plan.session || ''} · regime ${words(plan.backdrop?.regime?.canonical || 'unknown').toLowerCase()} · checklist ${(plan.checklist || []).filter(c => c.state === 'BLOCK').length} blocking`,
-        metric: num(n.spot) ? price(n.spot) : '—', chip: {text: 'PLAN', tone: 'info'}, tier: 'info'}));
-    }
     const isToday = iso => Boolean(iso) && istDay(iso) === istDay(new Date(ctx.now).toISOString());
     const picks = (src.picks?.picks || []).slice().sort((a, b) => (a.slot ?? 99) - (b.slot ?? 99));
     for (const p of picks) {
@@ -1133,7 +1126,7 @@
     const ended = endedRows({monitor: m, history: src.history, ideas: src.ideas, rows}, now);
     ended.forEach(r => { if (r.ideaId) taken.add(`idea:${r.ideaId}`); });   // an idea that ended is not waiting for its entry
     rows.push(...entryWaitRows({queueWatch: q?.watch, ideas: src.ideas, taken}, tctx), ...ended);
-    const reviewRows = watchingRows({plan: src.plan, picks: src.picks, observed: src.observed}, tctx);   // Desk › Watching
+    const reviewRows = watchingRows({picks: src.picks, observed: src.observed}, tctx);   // Desk › Watching
     // T-870 / T-872: every idea row carries its family's basis and measured edge (new optional field; display only).
     // Waiting / paper / ended rows carry it when their family is known.
     for (const row of rows) {

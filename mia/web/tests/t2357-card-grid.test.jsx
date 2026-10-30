@@ -52,7 +52,6 @@ describe('T-2357 card grids follow the card, not the screen', () => {
   it('the Market overview columns, the recap metrics and the facts lists use the shared rule', () => {
     expect(read('components/dashboard/MorningBrief.jsx')).toMatch(/styles\.columns\} fit-grid/);
     expect(read('components/dashboard/EveningRecap.jsx')).toMatch(/styles\.recapMetrics\} fit-grid/);
-    expect(read('components/desk/TodayPlanStrip.jsx')).toMatch(/styles\.recapMetrics\} fit-grid/);
     expect(read('components/market-insight/parts.jsx')).toMatch(/s\.facts\} fit-grid/);
     expect(read('components/BatchWorkspace.jsx')).toMatch(/styles\.stats\} fit-grid/);
     expect(read('components/WorkspaceOperations.module.css')).toMatch(/\.stats\s*\{[^}]*--card-min:\s*130px/);

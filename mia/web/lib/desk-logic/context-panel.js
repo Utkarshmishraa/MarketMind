@@ -96,7 +96,7 @@
   function rowSpec(row, M) {
     if (!row) return null;
     const c = row.kind === 'idea' && M && typeof M.levelsOfItem === 'function' ? M.levelsOfItem(row.src, row.idea).c : null;
-    const symbol = (c && c.underlying) || (row.src && row.src.underlying) || (row.kind === 'plan' || row.kind === 'watch' ? 'NIFTY' : row.kind === 'pick' ? row.symbol : null);
+    const symbol = (c && c.underlying) || (row.src && row.src.underlying) || (row.kind === 'watch' ? 'NIFTY' : row.kind === 'pick' ? row.symbol : null);
     return symbol ? {symbol, side: c ? c.option_type : undefined, strike: Number(c ? c.strike : undefined), action: 'BUY'} : null;
   }
   const usable = data => Boolean(data && typeof data === 'object' && data.available === true);
