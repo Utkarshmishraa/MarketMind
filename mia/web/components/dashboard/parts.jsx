@@ -10,6 +10,7 @@ import styles from './Dashboard.module.css';
 import LiveValue from './LiveValue';
 import {NOT_AVAILABLE, dir, fromOpen, indexName, isNum, price, rupees, signedPct, signedPts} from './model';
 import {LAST_SESSION_SOURCE} from '@/lib/last-session';
+import {safeHttpUrl} from '@/lib/safe-url';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {GLOSSARY} from './teaching';
 
@@ -201,7 +202,6 @@ export function MoversBody({lists, basis, onBasis, onOpen, frozen}) {
 
 // ── market news: newest headlines, source and outlets; a story naming your stocks is marked ───────────────────────
 const outlets = s => (Number.isFinite(Number(s?.verification?.sourceCount)) ? `${Math.max(0, Math.floor(Number(s.verification.sourceCount)))} outlets` : 'outlets ?');
-const safeUrl = value => { try { const u = new URL(value); return ['http:', 'https:'].includes(u.protocol) ? u.href : null; } catch { return null; } };
 
 export function NewsBody({news, limit = 3, mine = []}) {
   if (news.loading) return <p className="ui-state">Reading the news feed…</p>;
@@ -210,7 +210,7 @@ export function NewsBody({news, limit = 3, mine = []}) {
   const named = new Set(mine);
   return <ul className={styles.news} data-testid="dash-news">
     {news.stories.slice(0, limit).map((s, i) => {
-      const url = safeUrl(s.url);
+      const url = safeHttpUrl(s.url);
       const tickers = (Array.isArray(s.tickers) ? s.tickers : []).map(t => String(typeof t === 'string' ? t : t?.symbol || '').toUpperCase()).filter(Boolean);
       return <li key={s.id || s.url || i} data-mine={tickers.some(t => named.has(t)) || undefined}>
         {url ? <a href={url} target="_blank" rel="noopener noreferrer" title={s.title}>{s.title || 'Untitled story'}</a> : <span title={s.title}>{s.title || 'Untitled story'}</span>}

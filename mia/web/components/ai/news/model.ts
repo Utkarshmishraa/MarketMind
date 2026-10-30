@@ -5,6 +5,7 @@ import {
   feedResponseText, indiaImpactLabel, mergeStories, newsAttribution, newsOutlet, reportedOutletsText, sortStoriesByPublication, storyKey,
 } from '@/lib/market-display';
 import {istClock, istDate, istDateKey, istDateTime, timestampAge} from '@/lib/ist-format';
+import {safeHttpUrl} from '@/lib/safe-url';
 import type {NewsPageBody, NewsStory} from '@/hooks/useNews';
 
 export const NEWS_PAGE_SIZE = 60;   // the server's largest page (lib/api-client getMarketNews clamps to 60)
@@ -22,14 +23,6 @@ export function formatPublishedAt(value: unknown, now = Date.now()): string {
     : `${timestampAge(value, now).title ? '0 s ago · ' : ''}${istDateTime(value)} IST`;
 }
 
-export function safeExternalUrl(value: unknown): string | null {
-  try {
-    const url = new URL(String(value));
-    return ['http:', 'https:'].includes(url.protocol) ? url.href : null;
-  } catch {
-    return null;
-  }
-}
 
 export interface StoryView {
   key: string;
@@ -77,7 +70,7 @@ export function mapStory(raw: NewsStory, now = Date.now()): StoryView {
   return {
     key: storyKey(item),
     title: item.title || 'Untitled story',
-    url: safeExternalUrl(item.url),
+    url: safeHttpUrl(item.url),   // T-2498: the one outside-link rule
     attribution: newsAttribution(item),
     outlet: newsOutlet(item),
     region: item.region || 'Global',
