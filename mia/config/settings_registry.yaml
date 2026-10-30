@@ -7246,7 +7246,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/signal_engine/reconcile_sample.py, class: OPERATIONS, names: ["TOP_EXAMPLES"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/signal_engine/service.py, class: OPERATIONS, names: ["IDLE_RETRY_DEFAULT_S", "INDEX_JOIN_WAIT_S", "RETRY_WINDOW", "SESSIONS_MARGIN", "SKEW_SAMPLES", "TICK_LOOP_S"],
+  - {file: mia/signal_engine/service.py, class: OPERATIONS, names: ["IDLE_RETRY_DEFAULT_S", "INDEX_JOIN_WAIT_S", "REFILL_RETRY_S", "RETRY_WINDOW", "SESSIONS_MARGIN", "SKEW_SAMPLES", "TICK_LOOP_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/signal_engine/validation.py, class: MATH, names: ["_PER_UNIT_SCALE"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
