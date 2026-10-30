@@ -3,7 +3,7 @@
 // app already shares (the ticker universe, the shell's index copy, market-data's OI read, the Desk's and the history
 // ideas lists, the News page's read); view: a symbol picker above the cards, the cards in the page's urgency order, and
 // for an option index the full options detail (the earlier Options screen) one click below. Read-only.
-import {useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {useSearchParams} from 'next/navigation';
@@ -14,19 +14,18 @@ import {useMarketIndices} from '@/hooks/useMarketIndices';
 import {INSIGHT_QUERIES, useInsight} from '@/hooks/useMarketInsight';
 import {useNews} from '@/hooks/useNews';
 import {mapStory} from '@/components/ai/news/model';
-import {quickContract} from '@/components/chart/quick-contract';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
 import {URGENCY_WORDS} from '@/lib/urgency';
 import {openAsk} from '@/lib/ask-marketmind';
+import {searchContracts} from '@/components/paper-ledger/outside-calls';
 import {parseDeepLink} from './model';
-import {researchFromParams, researchHref, researchPageModel, researchSymbol, symbolPicks} from './research-model';
+import {chartHref, contractChartHref, looksLikeContract, researchFromParams, researchHref, researchPageModel, researchSymbol, symbolPicks} from './research-model';
 import s from './ResearchPage.module.css';
 
-// the chart card is the app's one Contract quick view (price, source, today's chart, MIA levels), loaded with the page
-const ContractQuickView = dynamic(() => import('@/components/chart/ContractQuickView').then(m => m.ContractQuickView),
-  {ssr: false, loading: () => <Loading label="Loading the chart" />});
-// the earlier Options screen, now the full options detail of an index: downloaded only when opened
+// owner 30 Oct 23:40: "i want the old tool as before ... why we need charts on this page again": the Options tool is
+// the page's main screen for an index (always shown, first); the research details sit below it; no chart here, a
+// button opens Charts
 const InsightScreen = dynamic(() => import('./InsightScreen'), {ssr: false, loading: () => <Loading label="Loading the options detail" />});
 
 const readOf = q => ({data: q?.data ?? null, loading: Boolean(q?.isPending ?? q?.loading), error: q?.error ? (q.error.message || String(q.error)) : ''});
@@ -35,6 +34,22 @@ function SymbolPicker({subject}) {
   const [query, setQuery] = useState('');
   const universe = useDataset('tickerUniverse');
   const picks = useMemo(() => symbolPicks({universe: universe.data, query}), [universe.data, query]);
+  // owner 30 Oct 23:30: "nifty nov 23000 ce" finds the option contracts too (the one in-memory contract search of the
+  // outside-call watchlist, T-2435; no Kite call per keystroke); a contract opens on Charts
+  const [contracts, setContracts] = useState({q: '', items: [], error: ''});
+  const timer = useRef(null);
+  const wantsContract = looksLikeContract(query);
+  useEffect(() => {
+    clearTimeout(timer.current);
+    if (!wantsContract) return undefined;
+    const q = query.trim();
+    timer.current = setTimeout(async () => {
+      try { const out = await searchContracts(fetch, q); setContracts({q, items: (out.items || []).slice(0, 8), error: ''}); }
+      catch (error) { setContracts({q, items: [], error: error.message || String(error)}); }
+    }, 250);
+    return () => clearTimeout(timer.current);
+  }, [query, wantsContract]);
+  const contractHits = wantsContract && contracts.q === query.trim() ? contracts.items : [];
   // a plain link per symbol (the URL is the page's state; Back returns to the previous symbol)
   const go = sym => { setQuery(''); window.location.assign(researchHref(sym)); };
   return (
@@ -45,8 +60,8 @@ function SymbolPicker({subject}) {
         ))}
       </div>
       <form role="search" className={s.search} onSubmit={e => { e.preventDefault(); const first = picks.stocks[0]?.symbol || researchSymbol(query)?.symbol; if (first) go(first); }}>
-        <label className="ui-sr" htmlFor="research-search">Find a stock</label>
-        <input id="research-search" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Find a stock (name or symbol)" autoComplete="off" />
+        <label className="ui-sr" htmlFor="research-search">Find a stock or option contract</label>
+        <input id="research-search" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Find a stock or option (e.g. NIFTY NOV 23000 CE)" autoComplete="off" />
         {query.trim() ? (
           <ul className={s.matches} data-testid="research-matches">
             {universe.isLoading ? <li className={s.dim}>Loading the stock list…</li> : null}
@@ -54,7 +69,12 @@ function SymbolPicker({subject}) {
             {picks.stocks.map(m => (
               <li key={m.symbol}><Link href={researchHref(m.symbol)} scroll={false} onClick={() => setQuery('')}><b>{m.symbol}</b> {m.companyName}</Link></li>
             ))}
-            {!universe.isLoading && !universe.error && !picks.stocks.length ? <li className={s.dim}>No stock matches “{query.trim()}”.</li> : null}
+            {contractHits.map(c => (
+              <li key={c.tradingsymbol}><Link href={contractChartHref(c)}><b>{c.label}</b> · open on Charts</Link></li>
+            ))}
+            {wantsContract && contracts.error && contracts.q === query.trim() ? <li className={s.dim}>Contract search unavailable: {contracts.error}</li> : null}
+            {!universe.isLoading && !universe.error && !picks.stocks.length && !contractHits.length
+              ? <li className={s.dim}>{wantsContract ? `No stock or contract matches “${query.trim()}”.` : `No stock matches “${query.trim()}”.`}</li> : null}
           </ul>
         ) : null}
       </form>
@@ -75,7 +95,7 @@ function sectionBody(section, subject) {
             <span className={s.dim}> · {section.quote.at} · {section.quote.source}</span>
           </p>
         ) : section.state !== 'ok' ? <Missing section={section} /> : <p className={s.dim}>{section.note}</p>}
-        <ContractQuickView key={subject.symbol} contract={quickContract({symbol: subject.symbol, exchange: subject.exchange, label: subject.label})} />
+        <p><a className="ui-btn" href={chartHref(subject.symbol)} data-testid="research-open-chart">Open {subject.label} in Charts</a></p>
       </div>
     );
   }
@@ -94,7 +114,7 @@ function sectionBody(section, subject) {
         <p className={s.dim}>{section.at} · {section.source}{section.timeline.points ? ` · ${section.timeline.points} recorded minutes (${section.timeline.first}–${section.timeline.last})` : ' · no minutes recorded today yet'}</p>
         {section.gapNote ? <p className={s.watch} data-testid="research-gap-note">{section.gapNote}</p> : null}
         <p className={s.dim}>{section.note}</p>
-        <p><a className="ui-btn" href={section.detailHref}>Full options detail</a></p>
+
       </>
     );
   }
@@ -151,7 +171,7 @@ export default function ResearchPage({initialParams = {}}) {
     indices: readOf(indices), oi: {data: oi.data, loading: oi.loading, error: oi.error ? String(oi.error) : ''},
     todayIdeas: readOf(todayIdeas), ideas: readOf(ideas), news: readOf(news),
   }});
-  const cards = model.sections.map(section => ({
+  const cards = model.sections.filter(section => !(isIndex && section.id === 'options')).map(section => ({
     id: section.id, title: section.title, urgency: section.urgency,
     chip: URGENCY_WORDS[section.urgency] ? <span className="ui-chip" data-urgency={section.urgency}>{URGENCY_WORDS[section.urgency]}</span> : null,
     w: section.id === 'price' ? 2 : 1,
@@ -160,13 +180,17 @@ export default function ResearchPage({initialParams = {}}) {
   return (
     <div className={s.page} data-testid="research-page" data-symbol={subject.symbol} data-kind={subject.kind}>
       <h1 className="ui-sr">Market insight · {subject.label}</h1>
-      <PageLayout label={`Market insight · ${subject.label}`} top={<SymbolPicker subject={subject} />} cards={cards} />
-      {isIndex && fromUrl.detail ? (
-        <section aria-label={`Full options detail · ${subject.label}`} data-testid="research-options-detail">
-          <p><a className="ui-btn" href={researchHref(subject.symbol)}>Close full options detail</a></p>
-          <InsightScreen key={subject.symbol} initial={{...parseDeepLink(urlParams || initialParams), index: subject.symbol}} />
-        </section>
-      ) : null}
+      {isIndex ? (
+        <>
+          <SymbolPicker subject={subject} />
+          <section aria-label={`Options · ${subject.label}`} data-testid="research-options-detail">
+            <InsightScreen key={subject.symbol} initial={{...parseDeepLink(urlParams || initialParams), index: subject.symbol}} />
+          </section>
+          <PageLayout label={`More about ${subject.label}`} cards={cards} />
+        </>
+      ) : (
+        <PageLayout label={`Market insight · ${subject.label}`} top={<SymbolPicker subject={subject} />} cards={cards} />
+      )}
     </div>
   );
 }

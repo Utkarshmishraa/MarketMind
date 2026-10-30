@@ -6,6 +6,7 @@
 import {describe, expect, it} from 'vitest';
 import {
   ASK_SLOT_TEXT, OPTIONS_INDICES_ONLY, ideaResult, researchFromParams, researchHref, researchPageModel, researchSymbol, symbolPicks,
+  chartHref, contractChartHref, looksLikeContract,
 } from '../components/market-insight/research-model.js';
 import {pageOrder} from '../lib/urgency.js';
 import * as F from './market-insight-fixtures.js';
@@ -59,7 +60,6 @@ describe('T-2449 research page model: an index', () => {
     expect(o.timeline).toEqual({points: 2, first: '09:16', last: '10:04'});
     expect(o.gapNote).toBe(GAP_NOTE);
     expect(o.urgency).toBe('watch');
-    expect(o.detailHref).toBe('/market-insight?symbol=NIFTY&index=NIFTY&detail=options');
   });
 
   it('key levels: the option walls and max pain when no idea is open today; past ideas with how they ended; news by name', () => {
@@ -90,7 +90,7 @@ describe('T-2449 research page model: a stock', () => {
 
   it('says plainly the options picture is for indices only, and never reads an option chain for it', () => {
     expect(model.subject).toMatchObject({symbol: 'RELIANCE', kind: 'stock'});
-    expect(section(model, 'options')).toMatchObject({state: 'unavailable', reason: OPTIONS_INDICES_ONLY, detailHref: null});
+    expect(section(model, 'options')).toMatchObject({state: 'unavailable', reason: OPTIONS_INDICES_ONLY});
     expect(OPTIONS_INDICES_ONLY).toMatch(/^Options picture available for indices only/);
   });
 
@@ -133,12 +133,12 @@ describe('T-2449 unavailable and loading states say why', () => {
 });
 
 describe('T-2449 symbol, URL and picker', () => {
-  it('reads ?symbol=, else the old ?index=; old option deep links open the full options detail', () => {
-    expect(researchFromParams({})).toEqual({symbol: 'NIFTY', detail: false});
-    expect(researchFromParams({index: 'banknifty'})).toEqual({symbol: 'BANKNIFTY', detail: false});
-    expect(researchFromParams(new URLSearchParams('index=BANKNIFTY&q=q3'))).toEqual({symbol: 'BANKNIFTY', detail: true});
-    expect(researchFromParams({symbol: 'reliance', q: 'q3'})).toEqual({symbol: 'RELIANCE', detail: false});
-    expect(researchFromParams({symbol: '<script>'})).toEqual({symbol: 'NIFTY', detail: false});
+  it('reads ?symbol=, else the old ?index=', () => {
+    expect(researchFromParams({})).toEqual({symbol: 'NIFTY'});
+    expect(researchFromParams({index: 'banknifty'})).toEqual({symbol: 'BANKNIFTY'});
+    expect(researchFromParams(new URLSearchParams('index=BANKNIFTY&q=q3'))).toEqual({symbol: 'BANKNIFTY'});
+    expect(researchFromParams({symbol: 'reliance', q: 'q3'})).toEqual({symbol: 'RELIANCE'});
+    expect(researchFromParams({symbol: '<script>'})).toEqual({symbol: 'NIFTY'});
     expect(researchHref('RELIANCE')).toBe('/market-insight?symbol=RELIANCE');
     expect(researchSymbol('nse:tcs')).toMatchObject({symbol: 'TCS', kind: 'stock'});
   });
@@ -153,5 +153,24 @@ describe('T-2449 symbol, URL and picker', () => {
 
   it('an idea with no status or legs says so instead of inventing a result', () => {
     expect(ideaResult({})).toMatchObject({text: 'Status not recorded · no exit recorded', open: false});
+  });
+});
+
+// owner 30 Oct 23:30: "No stock matches 'nifty nov 23000 ce'" and "entire data is gone" on the Options page
+describe('T-2449 follow-up: option contracts in the search, the full detail by default', () => {
+  it('treats a strike with CE / PE / CALL / PUT as a contract search, never a plain stock name', () => {
+    expect(looksLikeContract('nifty nov 23000 ce')).toBe(true);
+    expect(looksLikeContract('BANKNIFTY 54000 PE')).toBe(true);
+    expect(looksLikeContract('reliance 1400 call')).toBe(true);
+    expect(looksLikeContract('reliance')).toBe(false);
+    expect(looksLikeContract('PERSISTENT 5000')).toBe(false);
+  });
+  it('opens a contract on Charts by its Kite symbol', () => {
+    expect(contractChartHref({tradingsymbol: 'NIFTY26N0323000CE', exchange: 'NFO'})).toBe('/chart?symbol=NIFTY26N0323000CE&exchange=NFO');
+  });
+  it('links a symbol to its page and opens it on Charts (no chart on this page: owner 30 Oct)', () => {
+    expect(researchHref('NIFTY')).toBe('/market-insight?symbol=NIFTY&index=NIFTY');
+    expect(chartHref('NIFTY')).toBe('/chart?symbol=NIFTY');
+    expect(chartHref('RELIANCE')).toBe('/chart?symbol=RELIANCE');
   });
 });
