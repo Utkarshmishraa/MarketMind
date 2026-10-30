@@ -6,6 +6,7 @@ KITE_LIVE / KITE_CLOSED / KITE_STALE, so the rows never carried the previous mov
 from the two most recent completed Kite daily closes, loaded once per IST day."""
 import asyncio
 from datetime import date, datetime
+from types import SimpleNamespace
 
 from insight_data import chain as chain_mod
 from insight_data.chain import IST, InsightData
@@ -130,3 +131,36 @@ def test_api_attaches_previous_chain_oi(tmp_path):
     oi = client.get("/api/oi/analytics/NIFTY").json()
     assert oi["last_session"]["date"] == "2026-10-16"
     assert oi["last_session"]["strike_comparison"][0]["ce_oi_chg"] == 25
+
+
+def test_t2343_a_retry_on_a_busy_kite_is_never_waited_for_by_an_index_read(monkeypatch):
+    """Live 29 Oct 23:33 (/api/market/indices 2.2 s for 15 min): a failed symbol's retry queued behind the busy Kite
+    history budget and every index read waited the full LAST_SESSION_WAIT for it. Old code: the second read waits
+    (wait_for times out). Only the process's first load is waited for; later ones answer with the row's reason."""
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(chain_mod, "time", SimpleNamespace(monotonic=lambda: clock["t"]))
+
+    class SlowRetryKite(DailyKite):
+        gate: asyncio.Event | None = None
+
+        async def historical(self, token, interval, start, end, oi=True):
+            if self.gate is not None:
+                await self.gate.wait()
+            return await super().historical(token, interval, start, end, oi)
+
+    async def run():
+        kite = SlowRetryKite(fail_for={260105})
+        data = InsightData(kite)
+        now = datetime(2026, 10, 22, 8, 0, tzinfo=IST)
+        first = await data.last_sessions(now)                          # the first load: waited for, as before
+        kite.gate, kite.fail_for = asyncio.Event(), set()               # Kite busy now; BANKNIFTY would answer
+        clock["t"] += chain_mod.LAST_SESSION_RETRY + 1                 # the failed symbol's retry is due
+        during = await asyncio.wait_for(data.last_sessions(now), 0.5)
+        kite.gate.set()
+        await data._last_session_task
+        return first, during, await data.last_sessions(now)
+    first, during, after = asyncio.run(run())
+    assert first["NIFTY"]["last_session"]["change"] == 148.8 and first["BANKNIFTY"]["last_session"] is None
+    assert during["NIFTY"] == first["NIFTY"]                            # held rows answer at once
+    assert during["BANKNIFTY"]["last_session_reason"].startswith("Kite daily candles unavailable")
+    assert after["BANKNIFTY"]["last_session"]["change"] == 148.8        # the retry landed for the next read
