@@ -205,13 +205,13 @@ settings:
     path: entry.last_new_entry_time_ist
   default: INDEX.close
   label: Last entry time
-  meaning: 'The last time a new option entry is allowed (IST): when the index spot freezes for the closing auction (session-schedule anchor INDEX.close, resolved per day). At or after it the Orchestrator blocks new entries and the idea gate blocks approval unless you write a reason; a value that cannot be resolved blocks too (fails closed).'
+  meaning: 'The last time a new option entry is allowed (IST): when the index spot freezes for the closing auction (session-schedule anchor INDEX.close, resolved per day). At or after it the idea gate blocks approval unless you write a reason; a value that cannot be resolved blocks too (fails closed).'
   unit: IST HH:MM
   range: 09:30-15:30
   risk_class: SAFETY_LIMIT
   status: UNVALIDATED
   enforcement: ENFORCED
-  enforcement_evidence: 'T-905: orchestrator/risk.py RiskEngine.evaluate adds PAST_ENTRY_CUTOFF at or after the resolved time and ENTRY_CUTOFF_UNAVAILABLE when it cannot be resolved (both hard blocks, not _SOFT_CODES); orchestrator/ideas/risk_gate.py _last_entry_time FAILs / is UNAVAILABLE for options, and last_entry_time is not in idea_gate.non_blocking_checks, so approval needs a written reason (it is not in non_overridable_checks). Was ADVISORY under T-874.'
+  enforcement_evidence: 'T-905: orchestrator/ideas/risk_gate.py _last_entry_time FAILs / is UNAVAILABLE for options, and last_entry_time is not in idea_gate.non_blocking_checks, so approval needs a written reason (it is not in non_overridable_checks). Was ADVISORY under T-874. T-2144: the retired NIFTY RiskEngine no longer checks it (it only fed the context card).'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   glance: last_entry
@@ -4096,15 +4096,15 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: ops.decision_scheduler
+- id: ops.nifty_context
   group: ops
   source:
     kind: env
-    name: DECISION_SCHEDULER_ENABLED
+    name: NIFTY_CONTEXT_ENABLED
     service: orchestrator
   default: 'true'
-  label: Decision scheduler on
-  meaning: Runs the Orchestrator's decision cycle on a timer during sessions.
+  label: NIFTY context on
+  meaning: Records the NIFTY market context (Desk card, NIFTY bias, live regime) on a timer during sessions (T-2144, replaced the retired decision cycle).
   unit: yes/no
   range: true | false
   risk_class: OPERATIONS
@@ -4112,15 +4112,15 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-- id: ops.decision_interval
+- id: ops.nifty_context_interval
   group: ops
   source:
     kind: env
-    name: DECISION_SCHEDULER_INTERVAL_SECONDS
+    name: NIFTY_CONTEXT_INTERVAL_SECONDS
     service: orchestrator
   default: '30'
-  label: Decision interval in session
-  meaning: Seconds between decision cycles while the market is open.
+  label: NIFTY context interval in session
+  meaning: Seconds between NIFTY context refreshes while the market is open.
   unit: seconds
   range: 10-120
   risk_class: OPERATIONS
@@ -4128,15 +4128,15 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-- id: ops.decision_preopen
+- id: ops.nifty_context_preopen
   group: ops
   source:
     kind: env
-    name: DECISION_SCHEDULER_PREOPEN_INTERVAL_SECONDS
+    name: NIFTY_CONTEXT_PREOPEN_INTERVAL_SECONDS
     service: orchestrator
   default: '60'
-  label: Decision interval pre-open
-  meaning: Seconds between cycles from 09:00 to 09:14.
+  label: NIFTY context interval pre-open
+  meaning: Seconds between NIFTY context refreshes in the pre-open.
   unit: seconds
   range: 30-300
   risk_class: OPERATIONS
@@ -4144,15 +4144,15 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-- id: ops.decision_idle
+- id: ops.nifty_context_idle
   group: ops
   source:
     kind: env
-    name: DECISION_SCHEDULER_IDLE_POLL_SECONDS
+    name: NIFTY_CONTEXT_IDLE_POLL_SECONDS
     service: orchestrator
   default: '15'
-  label: Scheduler idle poll
-  meaning: How often the scheduler re-checks the calendar outside sessions.
+  label: NIFTY context idle poll
+  meaning: How often the NIFTY context source re-checks the calendar outside sessions.
   unit: seconds
   range: 5-60
   risk_class: OPERATIONS
@@ -6876,8 +6876,6 @@ code_constants:
      meaning: "NSE index option tick size; a sane two-sided book is at least one tick wide (comment cites Kite quote depth; citation not recorded here)"}
   - {file: mia/orchestrator/desk_watch.py, name: NIFTY_TOKEN, class: MARKET_FACT, value: 256265, status: UNVALIDATED,
      meaning: "Kite instrument token of NIFTY 50 (Kite instrument list)"}
-  - {file: mia/orchestrator/direction.py, name: _BASE_WEIGHTS, class: TRADING_VALUE, value: {"VWAP": 20.0, "EMA": 20.0, "SUPERTREND": 20.0, "RSI": 10.0, "BREADTH": 15.0}, status: UNCALIBRATED,
-     meaning: "weights of the legacy direction score components"}
   - {file: mia/orchestrator/family_evidence.py, name: DEFAULT_MIN_N, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
      meaning: "fewest outcomes before a strategy family's evidence is judged"}
   - {file: mia/orchestrator/ideas/equity.py, name: LONG_HIGH_SESSIONS, class: TRADING_VALUE, value: 252, status: UNVALIDATED,
@@ -7124,7 +7122,7 @@ code_constants:
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: mia/orchestrator/personal_summary_router.py, class: OPERATIONS, names: ["CLOSED_SAMPLE_MAX", "OPEN_LEGS_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/orchestrator/pipeline.py, class: OPERATIONS, names: ["REFILL_BACKOFF_S"],
+  - {file: mia/orchestrator/nifty_context_source.py, class: OPERATIONS, names: ["REFILL_BACKOFF_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/premarket_plan.py, class: OPERATIONS, names: ["PLAN_HISTORY_SESSIONS", "PLAN_LOOKBACK_DAYS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}

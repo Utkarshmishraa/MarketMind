@@ -38,8 +38,8 @@ idea event, inbox row and alert event the run produced, with its simulated time,
 per pass: sim time, lane, ideas created, wall seconds) and ``manifest.json`` (inputs, versions, the DATA_GAP list,
 duration, peak memory, the sim vs live counts, the fingerprint). Every file says SIMULATED / replay of <date>.
 
-Not run (stated in the manifest): the NIFTY decision pipeline (decision_scheduler / pipeline / engine: not on the
-clock seam; its regime is replayed from the recorded snapshots instead), the picks board, the early-exit and
+Not run (stated in the manifest): the NIFTY context source (orchestrator/nifty_context_source.py: its bars come
+from market-data, not the sandbox's ports; its regime is replayed from the recorded snapshots instead), the picks board, the early-exit and
 observed-signal workers (tracker / engine inputs), the end-of-day scan (it runs after the close, for the next day).
 T-1393 (headless candidate mode): ``--override staged.trigger_atr=0.6`` (repeatable) runs the day with changed
 config/ideas.yaml values. The changed copy is written INTO the run folder (``ideas.override.yaml``) and the engine reads
@@ -100,12 +100,8 @@ REWIND = [
     ("picks_sessions", "session", "day"),
     ("early_exit_warnings", "fired_at", "ts"),
     ("decisions", "created_at", "ts"),
-    ("forecasts", "created_at", "ts"),
     ("ai_validations", "requested_at", "ts"),
-    ("observations", "received_at", "ts"),
     ("regime_snapshots", "captured_at", "ts"),
-    ("technical_snapshots", "captured_at", "ts"),
-    ("breadth_snapshots", "captured_at", "ts"),
     ("capital_snapshots", "first_read_at", "ts"),
     ("config_snapshots", "captured_at", "ts"),
     ("index_membership_snapshots", "fetched_at", "ts"),
@@ -116,8 +112,8 @@ REWIND = [
 BAN_TABLES = (("fno_ban_list", "added_at"), ("fno_ban_list_loads", "loaded_at"))
 ENTRY_TYPES = {"NEW_IDEA", "ACTIVATED"}
 NOT_RUN = {
-    "nifty_decision_pipeline": "decision_scheduler / pipeline / engine are not on the clock seam; the NIFTY regime an "
-                               "entry is stamped with is replayed from the day's recorded snapshots instead",
+    "nifty_context": "the NIFTY context source reads its bars from market-data, not the sandbox's ports; the NIFTY "
+                     "regime an entry is stamped with is replayed from the day's recorded snapshots instead",
     "picks_board": "PicksService worker (not an alert lane)",
     "early_exit_worker": "needs the Trade Tracker's live positions",
     "observed_signals": "needs the signal engine's live signals",
