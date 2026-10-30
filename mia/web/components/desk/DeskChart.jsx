@@ -57,19 +57,33 @@ export function DeskChartBody({row, test}) {
   );
 }
 
+/**
+ * T-2383 (owner 30 Oct 07:08): a card's chart opens in the side drawer, never in place of the Desk's centre (the case
+ * and its cards stay beside it). Where a row's chart goes: 'quick-view' (a live Kite contract: the shell's quick view,
+ * itself a drawer), 'drawer' (the Desk chart drawer: stored candles, a TEST row) or null (no chart).
+ */
+export function deskChartPlace(row, test) {
+  if (!row) return null;
+  if (!row.test && !test && contractOf(row)) return 'quick-view';
+  return V.chartSourceOf(row) ? 'drawer' : null;
+}
+/** The Desk chart drawer's content: the wide side drawer (a chart: the page still shows beside it, ui/Drawer). */
+export function deskChartDrawer(row, test) {
+  return {id: DESK_CHART_DRAWER, size: 'wide', title: `${row.name} · chart (reference only)`,
+    state: row.test || test ? <span className="ui-chip" data-tone="test">TEST DATA</span> : null, body: <DeskChartBody key={row.key} row={row} test={test} />};
+}
+
 /** open(row): the row's chart (the shell's quick view for a live contract, else the drawer chart). false: no chart. */
 export function useDeskChartOpen(test) {
   const drawer = useDrawer();
   const qv = useContractQuickView();
   return useCallback(row => {
     if (!row) return false;
-    const live = !row.test && !test;
-    const c = live ? contractOf(row) : null;
-    if (c && qv.open(c)) return 'quick-view';
+    const place = deskChartPlace(row, test);
+    if (place === 'quick-view' && qv.open(contractOf(row))) return 'quick-view';
     if (!V.chartSourceOf(row)) return false;
     if (drawer.openId === DESK_CHART_DRAWER) drawer.close();   // the drawer's open() toggles the same id: replace, never close
-    drawer.open({id: DESK_CHART_DRAWER, title: `${row.name} · chart (reference only)`,
-      state: row.test || test ? <span className="ui-chip" data-tone="test">TEST DATA</span> : null, body: <DeskChartBody key={row.key} row={row} test={test} />});
+    drawer.open(deskChartDrawer(row, test));
     return 'drawer';
   }, [drawer, qv, test]);
 }

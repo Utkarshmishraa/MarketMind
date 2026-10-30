@@ -36,7 +36,7 @@ describe('Day review model', () => {
   it('says an unpriced or never-entered card in words, never as zero', () => {
     expect(cardRow({...body.cards[3], idea_id: 'D'}).result).toBe('no trade to price');
     expect(cardRow(body.cards[2]).result).toBe('no rupee result (not priced)');
-    expect(cardRow(body.cards[1]).result).toBe('−Rs 550 per lot after costs');
+    expect(cardRow(body.cards[1]).result).toBe('−₹550 per lot after costs');
   });
 
   it('explains that RECORDED_LIVE means MarketMind recorded the bars during the live session', () => {

@@ -75,6 +75,7 @@ function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, choices = [
       <div className={styles.itemHead}><b>{item.word}</b><span title={item.at ? timestampAge(item.at, now).title || undefined : undefined}>{item.at ? `${hm(item.at)} · ${ago(item.at, now)}` : ''}</span></div>
       {item.contract ? <div className={styles.contract}>{item.quick ? <ContractLink contract={item.quick} data-testid="alert-quick-view">{item.contract}</ContractLink> : item.contract}</div> : null}
       <div className={styles.line}>{item.line}</div>
+      {item.levels ? <div className={styles.line} data-testid="alert-levels">{item.levels}</div> : null}
       {item.what ? <div className={styles.line} data-testid="alert-service-what">{item.what}</div> : null}
       {item.service ? <ServiceRestartControl service={item.service} readOnly={readOnly} /> : null}
       {item.snoozedUntil ? <div className={styles.line} data-testid="alert-snoozed-until">Snoozed until {hm(item.snoozedUntil)} IST</div> : null}

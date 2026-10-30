@@ -42,11 +42,11 @@ describe('money', () => {
     }
   });
 
-  it('sentences use "Rs" and the full amount', () => {
-    expect(sentenceMoney(42264)).toBe('Rs 42,264');
-    expect(sentenceMoney(-625)).toBe(`${MINUS}Rs 625`);
-    expect(sentenceMoney(750, {sign: true})).toBe('+Rs 750');
-    expect(sentenceMoney(1243000)).toBe('Rs 12,43,000');
+  it('sentences use the rupee sign and the full amount (T-2383: never "Rs")', () => {
+    expect(sentenceMoney(42264)).toBe('₹42,264');
+    expect(sentenceMoney(-625)).toBe(`${MINUS}₹625`);
+    expect(sentenceMoney(750, {sign: true})).toBe('+₹750');
+    expect(sentenceMoney(1243000)).toBe('₹12,43,000');
   });
 
   it('a missing amount is a dash, never "₹NaN" or "₹0"', () => {
