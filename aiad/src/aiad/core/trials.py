@@ -3,10 +3,16 @@
 Each attempt is validated objectively; on failure the concrete validator errors are fed back for a
 repair attempt, up to `max_attempts`. Every attempt is recorded as an observation (via run_task).
 Escalation is only *reported*; this module never calls a cloud provider.
+
+T-2451: with a ``deadline`` (a ``clock()`` value: the caller's time budget, passed down from the request) every attempt's
+model timeout is cut to the time left, and no attempt (first, retry or think) starts with less than
+MIN_ATTEMPT_SECONDS left: the run then ends "timed out" before the caller gives up, instead of retrying into time
+nobody waits for. A model call cut by its timeout closes its connection, which stops Ollama's generation.
 """
 from __future__ import annotations
 
 import sqlite3
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -15,6 +21,9 @@ from pydantic import BaseModel
 from aiad.core.local_run import RunReport, run_task
 
 Validator = Callable[[str], list[str]]
+# The shortest model call worth starting: below this a local answer of a few hundred tokens cannot finish.
+MIN_ATTEMPT_SECONDS = 15.0
+TIMED_OUT = "timed out: the caller's time budget left no time for another model attempt"
 
 
 class TrialOutcome(BaseModel):
@@ -40,6 +49,8 @@ def run_trial(
     repair_builder: Callable[[list[str]], str] | None = None,
     attempt_options: Callable[[int], dict[str, Any]] | None = None,
     cancelled: Callable[[], bool] | None = None,
+    deadline: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
     **kw,
 ) -> TrialOutcome:
     attempts: list[RunReport] = []
@@ -61,6 +72,14 @@ def run_trial(
         # Per-attempt overrides (for example deeper reasoning on later attempts).
         call_kw = {"max_tokens": max_tokens, **kw, **(attempt_options(attempt_no) if attempt_options else {})}
         attempt_timeout = call_kw.pop("timeout", timeout)
+        if deadline is not None:
+            left = deadline - clock()
+            if left < MIN_ATTEMPT_SECONDS:
+                return TrialOutcome(
+                    passed=False, attempts=attempts, final_text=text, final_errors=[TIMED_OUT],
+                    escalation_note="Out of the caller's time budget; this is not a model result.",
+                )
+            attempt_timeout = min(attempt_timeout, left)
         report = run_task(
             current, conn, category=category, validator=check, validator_name=validator_name,
             timeout=attempt_timeout, **call_kw,

@@ -10,7 +10,7 @@
 import {useEffect, useMemo, useState} from 'react';
 import {DrawerEntry} from '@/components/ui/Drawer';
 import {useLiveQuery} from '@/lib/use-live-query';
-import {boardView, groupBy, listRows, severityOptions, STAGES, VIEW, AREAS, GOALS, PRIORITY_WORDS} from '@/lib/dev-board-view';
+import {boardView, groupBy, historyRows, viewRow, listRows, severityOptions, STAGES, VIEW, AREAS, GOALS, PRIORITY_WORDS} from '@/lib/dev-board-view';
 import styles from './DevelopmentBoard.module.css';
 import PageHeader from './ui/PageHeader';
 import IconButton from './ui/IconButton';
@@ -49,6 +49,9 @@ export const VIEWS = [
 const VIEW_IDS = new Set(VIEWS.map(v => v.id));
 // T-1283: the board with lean rows (app/api/development/board); a ticket's details and the search over them on demand
 export const BOARD_URL = '/api/development/board';
+// T-2444: the first view reads only the summary (the few rows it draws, the true counts, tickets closed per day); the
+// whole list is read only when All tickets is open
+export const SUMMARY_URL = `${BOARD_URL}?summary=1`;
 const SEARCH_WAIT_MS = 250;   // the search asks the board once typing pauses this long
 const STAGE_LABEL = Object.fromEntries(STAGES.map(s => [s.id, s.label]));
 
@@ -114,7 +117,17 @@ function Finished({rows, onOpen}) {
   </>;
 }
 
-function Overview({view, onOpen}) {
+/** Release history: the last days that closed tickets, in words. The basis line says where the days come from. */
+function History({perDay, basis}) {
+  const rows = historyRows(perDay);
+  return <Panel id="history" title="Release history" tone="info">
+    {rows.length ? <ul className={styles.items}>{rows.map(r => <li key={r.day} className={styles.item} data-day={r.day}><span className={styles.itemTitle}>{r.text}: {r.words}</span></li>)}</ul>
+      : <p className={styles.empty}>No tickets were closed in the last two weeks.</p>}
+    {basis && <p className={styles.meaning}>{basis}</p>}
+  </Panel>;
+}
+
+function Overview({view, onOpen, perDay, basis}) {
   return <div className={styles.panels}>
     <Panel id="needs-you" title="Needs you" tone="act" count={view.waiting.length}>
       {view.waiting.length ? <Items rows={view.waiting} onOpen={onOpen} limit={VIEW.needsYou} render={row => <Item key={row.id} row={row} onOpen={onOpen}>
@@ -130,6 +143,7 @@ function Overview({view, onOpen}) {
     <Panel id="finished" title="Finished this week" tone="ok" count={view.finished.length}>
       {view.finished.length ? <Finished rows={view.finished} onOpen={onOpen} /> : <p className={styles.empty}>Nothing was finished this week.</p>}
     </Panel>
+    <History perDay={perDay} basis={basis} />
   </div>;
 }
 
@@ -189,11 +203,15 @@ const NO_FILTERS = {owner: 'All', category: 'Tasks', stage: 'All', area: 'All', 
 export default function DevelopmentBoard({initialView = 'overview'}){
   const [view,setView]=useState(VIEW_IDS.has(initialView)?initialView:'overview'),[selected,setSelected]=useState(null),[copied,setCopied]=useState(false);
   const [filters,setFilters]=useState(NO_FILTERS);
-  const read=useLiveQuery({key:['next',BOARD_URL],url:BOARD_URL,intervalMs:30000});
-  const data=read.data, refreshing=read.isFetching, fetchedAt=read.updatedAt, lean=data?.lean===true;
+  const read=useLiveQuery({key:['next',SUMMARY_URL],url:SUMMARY_URL,intervalMs:30000});
+  const data=read.data, refreshing=read.isFetching, fetchedAt=read.updatedAt;
   const now=useAgeNow();
   const error=read.error?'Development board unavailable. It is local-only and may be disabled by the development board setting.':'';
-  const board=useMemo(()=>data&&now!==null?boardView(data.items,now):null,[data,now]);
+  const board=useMemo(()=>data&&now!==null?boardView(data.items,now,data.counts):null,[data,now]);
+  // the whole list, only while All tickets is open
+  const listRead=useLiveQuery({key:['next',BOARD_URL],url:BOARD_URL,intervalMs:30000,enabled:view==='list'});
+  const lean=listRead.data?.lean===true;
+  const listBoard=useMemo(()=>listRead.data&&now!==null?boardView(listRead.data.items,now):null,[listRead.data,now]);
   useEffect(()=>{
     const params=new URLSearchParams(window.location.search);
     const fromUrl=params.get('view');
@@ -203,10 +221,10 @@ export default function DevelopmentBoard({initialView = 'overview'}){
   const openView=id=>{setView(id);writeAddress(id,selected);};
   const open=id=>{setSelected(id);setCopied(false);writeAddress(view,id);};
   const close=()=>{setSelected(null);writeAddress(view,null);};
-  const selectedRow=board?.rows.find(row=>row.id===selected);
-  // T-1283: a lean row has no details; the open ticket reads its full row once (a full board row already has them)
-  const detailRead=useLiveQuery({key:['next',BOARD_URL,'ticket',selected||''],url:`${BOARD_URL}?ticket=${encodeURIComponent(selected||'')}`,enabled:Boolean(lean&&selectedRow?.raw.has_details)});
-  const full=!selectedRow?null:!lean||!selectedRow.raw.has_details?selectedRow.raw:detailRead.data?.item||null;
+  // T-1283 / T-2444: the open ticket reads its full row once (the summary and the list rows are lean)
+  const detailRead=useLiveQuery({key:['next',BOARD_URL,'ticket',selected||''],url:`${BOARD_URL}?ticket=${encodeURIComponent(selected||'')}`,enabled:Boolean(selected)});
+  const full=detailRead.data?.item||null;
+  const selectedRow=useMemo(()=>full&&now!==null?viewRow(full,now):null,[full,now]);
   const settings=useSettingsOverview({enabled:Boolean(full)});   // T-1826: the freeze rows, read only while a ticket is open
   const scopeText=full?(full.scope||'See linked tracker section; scope must be claimed before implementation.'):detailRead.error?`Details unavailable (${detailRead.error}).`:'Reading the details…';
   async function copyHandoff(){if(!full)return;const r=full;try{await navigator.clipboard.writeText(`${HANDOFF_WHERE} Read CLAUDE.md, docs/CODEX-ONBOARDING.md and docs/BOARD.md (status block, then your ticket row).\nTask ${r.id}: ${r.title}\nOwner: ${r.owner}; reviewer: ${r.reviewer}.\nScope/acceptance: ${r.scope}\nCurrent status: ${r.reported_status}\nTicket first: set it IN PROGRESS before editing; commit only your files (git commit -- paths); run the tests; never --no-verify; set IN REVIEW with the commit. No broker orders. ${handoffFreeze(settings.data?.settings)}`);setCopied(true);}catch{setCopied(false);}}
@@ -220,7 +238,8 @@ export default function DevelopmentBoard({initialView = 'overview'}){
       {VIEWS.map(item=><button key={item.id} type="button" role="tab" aria-selected={view===item.id} data-dev-view-tab={item.id} title={item.title} onClick={()=>openView(item.id)}>{item.label}{item.id==='overview'&&waiting>0?<b className={styles.badge} aria-label={`${waiting} need you`}>{waiting}</b>:null}</button>)}
     </div>
     <div className={styles.scroll} role="tabpanel" aria-label={VIEWS.find(v=>v.id===view).label} aria-busy={refreshing}>
-      {view==='architecture'?<Architecture/>:board?(view==='list'?<List view={board} onOpen={open} filters={filters} setFilters={setFilters} lean={lean}/>:<Overview view={board} onOpen={open}/>)
+      {view==='architecture'?<Architecture/>:view==='list'?(listBoard?<List view={listBoard} onOpen={open} filters={filters} setFilters={setFilters} lean={lean}/>:<p className={styles.empty}>{listRead.error?'No board loaded. Refresh to retry.':'Reading the full list…'}</p>)
+        :board?<Overview view={board} onOpen={open} perDay={data.closed_per_day} basis={data.history_basis}/>
         :<p className={styles.empty}>{error?'No board snapshot loaded. Refresh to retry.':'Reading the board…'}</p>}
     </div>
     <footer className={styles.footer}><span>Source: {data?.source||'docs/BOARD.md'} · Saved {savedTime(data?.updated_at)}</span><span>{error&&data?'Retained snapshot · ':''}Last read {savedTime(fetchedAt)} · checks every 30 s while visible</span></footer>

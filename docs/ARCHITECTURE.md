@@ -139,7 +139,7 @@ flowchart LR
   writes one `market_data_upstream` record (caller, key, cache outcome, queue wait, data age).
 - **Data collection** (T-2124, *merged, not yet live*): `GET /api/operations/data-collection` (decisions) gives per
   dataset (ticks, 1m/5m/15m bars, daily, option quotes, VIX and more) the sessions held, gaps in the last 20 sessions,
-  today's ticks and reject reasons (from live-signals `/health`) and a plain verdict; shown on System > Health.
+  today's ticks and reject reasons (from live-signals `/health`) and a plain verdict; shown on System > Services (T-2445; System > Health says it in one plain line).
 - **Trading mode and house rules removed** (T-2122, *merged, not yet live*): the SHADOW / PAPER / ALERT mode, the NIFTY
   ALERT release gates, the 15-minute opening block, the stock-options block, the owner's own-rules feature and the
   never-set kill switches are deleted. The rails are: no order code, a read-only Kite allowlist, the alert-quality

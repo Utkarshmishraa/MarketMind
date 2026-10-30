@@ -10,7 +10,12 @@ from orchestrator import option_guide as og
 
 
 def _store(tmp_path):
-    conn = SnapshotStore(tmp_path / "snapshots.db").connect()
+    with SnapshotStore(tmp_path / "snapshots.db").connect() as conn:   # T-2441: the store's pooled connection
+        _seed(conn)
+    return sqlite3.connect(tmp_path / "snapshots.db")
+
+
+def _seed(conn):
     for day in ("2026-10-20", "2026-10-21"):
         for hhmm, iv in (("10:00", 99.0), ("15:29", 14.0)):
             cur = conn.execute("INSERT INTO chain_snapshots (captured_at, symbol, expiry, source, spot, atm) "
@@ -19,8 +24,6 @@ def _store(tmp_path):
             for side in ("CE", "PE"):
                 conn.execute("INSERT INTO chain_rows (snapshot_id, strike, side, iv) VALUES (?,?,?,?)",
                              (cur.lastrowid, 25000, side, iv))
-    conn.commit()
-    return conn
 
 
 def test_snapshot_schema_has_the_day_index(tmp_path):

@@ -42,7 +42,8 @@ export const PAGE_TABS = Object.freeze({
   news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'},
     {href: '/news?tab=knowledge', label: 'Knowledge', title: 'What the local AI knows, when it last learned, how often its answers pass'}],
   system: [
-    {href: '/system', label: 'Health', title: 'Kite login, services, nightly jobs and every setting'},
+    {href: '/system', label: 'Health', title: 'What needs you now, in plain words'},   // T-2445
+    {href: '/system?view=services', label: 'Services', title: 'Every service with restart, nightly jobs, data collection and every setting'},
     {href: '/system?view=checks', label: 'Checks', title: 'Each check with why, the fix and its action; notes'},
     {href: '/system?view=settings', label: 'Kite', title: 'Kite connection, account facts, rules and market data'},
     {href: '/system?view=jobs', label: 'Jobs', title: 'Every nightly job with schedule, result and history'},
