@@ -146,7 +146,7 @@ def pytest_runtest_teardown(item, nextitem):
 @pytest.fixture(autouse=True)
 def _no_annotation_config_cache(monkeypatch):
     """Owner 20 Oct: the Desk caches its annotation config for 30 s in service; tests change config between reads."""
-    from orchestrator.ideas import router as ideas_router
+    from orchestrator.ideas.router import card_annotation
     from orchestrator.ideas import read_views
-    monkeypatch.setattr(ideas_router, "ANNOT_CONFIG_TTL", 0.0)
+    monkeypatch.setattr(card_annotation, "ANNOT_CONFIG_TTL", 0.0)
     read_views._ANNOT_CONFIG.update(value=None, at=0.0)
