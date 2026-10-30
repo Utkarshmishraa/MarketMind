@@ -224,7 +224,10 @@ def morning(tmp_path, monkeypatch):
     data = tmp_path / "docker"
     (data / "watchdog").mkdir(parents=True)
     (data / "ai-mode").write_text("always", encoding="utf-8")
-    monkeypatch.setattr(rc, "last_good", lambda root=rc.ROOT: "1234567890abcdef")
+    monkeypatch.setattr(rc, "last_good", lambda root=rc.ROOT, name="last-good.txt": "1234567890abcdef")
+    # T-2442: no desired-stack record yet and no deploy running (never the machine's own local-data)
+    monkeypatch.setattr(rc, "desired_stack", lambda smoke_dir=None, name=None: {})
+    monkeypatch.setattr(rc, "deploy_lock", lambda smoke_dir=None, probe=None: "")
     # the host's Ollama install is not part of the test: a fixed tray-app path (PATH differs per machine and gate)
     monkeypatch.setattr(rc, "ollama_app", lambda: Path("C:/Ollama/ollama app.exe"))
     rc.write_marker(data / "watchdog", rc.RESTING_FILE, {"session": "2026-10-16"})
@@ -237,9 +240,9 @@ def test_the_morning_start_brings_everything_up_and_waits_for_the_kite_login(mor
     assert rc.read_marker(morning, rc.RESTING_FILE) is None                         # the watchdog heals again
     assert rc.read_marker(morning, rc.AWAKE_FILE)["session"] == "2026-10-16"         # no rest after a catch-up chain
     assert host.started and host.started[0][0].endswith("ollama app.exe")            # ai-mode always: Ollama first
-    up = next(c for c in host.commands if "Run-Docker.ps1" in " ".join(c))
-    assert up[up.index("-Action") + 1] == "up" and up[up.index("-Ref") + 1] == "1234567890abcdef"
-    assert "-ReuseImages" in up and "-AllowInSession" in up and "-Reason" in up      # same images, never a build
+    # T-2442: the app stack as the desired-stack record says (start-desired: its images, -NoBuild, never a build)
+    assert rc.START_DESIRED in host.commands and rc.START_DESIRED[-1] == "start-desired"
+    assert "1234567890abcdef"[:8] in host.text()                                     # no record yet: last-good.txt
     names = [Path(str(c[1])).name for c in host.commands if len(c) > 1 and str(c[1]).endswith(".py")]
     assert names == ["settings_overview.py", "go_no_go.py", "go_no_go.py"]          # readiness, then again after login
     verify = next(c for c in host.commands if str(c[1]).endswith("settings_overview.py"))
@@ -487,7 +490,8 @@ def test_the_morning_start_brings_up_both_projects(morning):
     host = Host(at(MON, 8, 0))
     assert rc.do_start(host, state_dir=morning, wait_login=False) == 0
     actions = [c[c.index("-Action") + 1] for c in host.commands if "-Action" in c]
-    assert actions == ["up", "feed-up"]
+    assert actions == ["feed-up"] and host.commands.index(rc.START_DESIRED) < next(
+        i for i, c in enumerate(host.commands) if "feed-up" in c)                 # T-2442: the app first, from the record
     assert "-StartOnly" in next(c for c in host.commands if "feed-up" in c)   # its existing image, never a build
 
 

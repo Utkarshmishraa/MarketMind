@@ -20,10 +20,11 @@ host does it:
 * ``rest`` writes the resting marker (the watchdog then stays quiet instead of reporting a stack it knows is down),
   stops the production stack (Run-Docker.ps1 -Action down: containers stop, volumes and images stay) and the local AI
   (Ollama on Windows; the AIAD container goes with the stack);
-* ``start`` (``scripts\\mm.ps1 start`` / ``morning``, the one command of the morning) starts Ollama and the stack from
-  the last good release, waits until every service is healthy, runs the readiness checks (settings_overview
-  --verify-live, the morning go/no-go), says what to do next (log in to Kite) and then WAITS for the login: once Kite is
-  connected it waits for the contract facts (instrument list and warm-up, loaded by the services themselves), runs the
+* ``start`` (``scripts\\mm.ps1 start`` / ``morning``, the one command of the morning) starts Ollama and the stack as
+  the desired-stack record says (T-2442: ``scripts\\mm.ps1 start-desired``, per service the commit deploy / rollback /
+  hotfix last set, never a build; last-good.txt only while no record exists), waits until every service is healthy,
+  runs the readiness checks (settings_overview --verify-live, the morning go/no-go), says what to do next (log in to
+  Kite) and then WAITS for the login: once Kite is connected it waits for the contract facts (instrument list and warm-up, loaded by the services themselves), runs the
   go/no-go again and prints the backtest state. Jobs that need the login (LOGIN_NEEDED) run again on their own when the
   login changes (batch_scheduler.loop).
 
@@ -72,6 +73,11 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 FEED_PROJECT = f"{PROJECT}-feed"   # T-2123: the collector's own compose project (compose.feed.yaml)
 START_GRACE_S = 20 * 60                 # T-2099: an attempt that has not brought every tier-1 service up by then failed
 START_BACKOFF_S = (0, START_GRACE_S, 30 * 60, 60 * 60)   # the next try: after the grace, then 30 min, then hourly
+# T-2442: the desired-stack record and the one deploy lock (deploy/docker/DesiredStack.ps1 writes both; read here)
+SMOKE_DIR = ROOT / "local-data" / "deploy-smoke"
+DESIRED_FILE, DESIRED_COLLECTOR_FILE, DEPLOY_LOCK = "desired.json", "desired-collector.json", "deploy.lock"
+START_DESIRED = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "mm.ps1"),
+                 "start-desired"]
 START_ARGV = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "mm.ps1"),
               "start", "-NoWait"]
 NIGHTLY = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "mm.ps1"), "nightly"]
@@ -374,7 +380,7 @@ def collector_rest_step(state: dict, new_state: dict, conf: dict, now: float, *,
 
 
 def start_decision(now: datetime, *, window: dict | None, rested: str | None, stack_up: bool, maintenance: bool,
-                   attempts: list[float]) -> dict:
+                   attempts: list[float], deploying: str = "") -> dict:
     """Pure (T-2099, owner 29 Oct 2026: "start AUTOMATICALLY in the morning; the owner's only step is the Kite login"):
     may the watchdog start the stack now? ``window``: the day's answer of the one hold rule over ops.conf
     MORNING_START (day_window: session, verified, start). From that time on a session day, until the night rest of the
@@ -397,6 +403,8 @@ def start_decision(now: datetime, *, window: dict | None, rested: str | None, st
         return no(f"rested after the after-close chain of {day}: it starts again on the next session morning")
     if maintenance:
         return no("a deploy is running (maintenance flag)")
+    if deploying:   # T-2442: a deploy / rollback / hotfix holds the deploy lock, also after its compose up ended
+        return no(f"a deploy holds the deploy lock ({deploying})")
     if stack_up:
         return no("the stack is up")
     ts = now.timestamp()
@@ -412,7 +420,7 @@ def start_decision(now: datetime, *, window: dict | None, rested: str | None, st
 
 def start_step(state: dict, new_state: dict, now: float, *, window: dict | None, rested: str | None,
                rows: list[dict], maintenance: bool, dry_run: bool, launch, state_dir: Path = STATE_DIR,
-               collector_rested: str | None = None) -> dict:
+               collector_rested: str | None = None, deploying: str = "") -> dict:
     """The watchdog's part of the morning start (every run, also while resting). Idempotent: one start per attempt
     slot, recorded in the watchdog state before the launch; one rest-log line per start and per failed attempt.
     Returns the decision plus ``actions``: a failed attempt reports each missing tier-1 service as a container incident
@@ -432,7 +440,7 @@ def start_step(state: dict, new_state: dict, now: float, *, window: dict | None,
     attempts = [float(t) for t in mine.get("attempts") or []]
     when = datetime.fromtimestamp(now, timezone.utc)
     decision = start_decision(when, window=window, rested=rested, stack_up=not missing, maintenance=maintenance,
-                              attempts=attempts)
+                              attempts=attempts, deploying=deploying)
     decision["actions"] = []
     if attempts and missing and now - attempts[-1] >= START_GRACE_S and mine.get("failed_logged") != len(attempts):
         mine["failed_logged"] = len(attempts)
@@ -555,19 +563,63 @@ def ai_always(data_root: Path = DATA_ROOT) -> bool:
         return False
 
 
-def last_good(root: Path = ROOT) -> str:
+def last_good(root: Path = ROOT, name: str = "last-good.txt") -> str:
     try:
-        return (root / "local-data" / "deploy-smoke" / "last-good.txt").read_text(encoding="utf-8").split()[0].strip()
+        return (root / "local-data" / "deploy-smoke" / name).read_text(encoding="utf-8").split()[0].strip()
     except (OSError, IndexError):
         return ""
 
 
+def desired_stack(smoke_dir: Path = SMOKE_DIR, name: str = DESIRED_FILE) -> dict[str, str]:
+    """T-2442: service -> sha8 that should run (desired.json, written only by scripts\\mm.ps1 deploy / rollback / hotfix;
+    desired-collector.json by deploy collector). {} when there is no readable record yet."""
+    try:
+        body = json.loads((smoke_dir / name).read_text(encoding="utf-8-sig"))
+        services = body.get("services") or {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return {k: str(v.get("sha8", "")).lower() for k, v in services.items()
+            if isinstance(v, dict) and re.fullmatch(r"[0-9a-f]{7,40}", str(v.get("sha8", "")).lower())}
+
+
+def _lock_held(path: Path) -> bool:
+    """Windows: the holder keeps the file open for writing with read sharing only, so a second writer is refused; a
+    crashed holder's handle closed with its process (the file stays, the lock does not). Elsewhere: never held (the
+    deploy scripts are Windows only)."""
+    if os.name != "nt":
+        return False
+    try:
+        with path.open("r+b"):
+            return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def deploy_lock(smoke_dir: Path = SMOKE_DIR, probe=_lock_held) -> str:
+    """T-2442: '' when no deploy / rollback / hotfix / collector deploy / start holds the one deploy lock, else the
+    holder in one line (action, commit, since)."""
+    path = smoke_dir / DEPLOY_LOCK
+    if not path.exists() or not probe(path):
+        return ""
+    try:
+        body = json.loads(path.read_text(encoding="utf-8-sig") or "{}")
+    except (OSError, ValueError):
+        return "another deploy (holder unreadable)"
+    return f"{body.get('action', '?')} {body.get('sha', '')}".strip() + f" since {body.get('since', '?')}"
+
+
 def do_rest(host, session: str, *, state_dir: Path = STATE_DIR, freeze_held: bool, conf: dict | None = None,
-            schedule=POLICY.READ) -> int:
+            schedule=POLICY.READ, smoke_dir: Path = SMOKE_DIR) -> int:
     """Stop the production stack and the local AI for the night (the watchdog starts it; the owner may run it too).
     The nightly full suite starts only when ``nightly_decision`` says the night has room for it (T-2387)."""
     if freeze_held:
         host.say("refused: the stack is never stopped inside the change freeze (market hours)")
+        return 2
+    held = deploy_lock(smoke_dir)
+    if held:   # T-2442: never stop a stack a deploy is changing
+        host.say(f"refused: a deploy is running ({held}); the rest waits for it")
         return 2
     write_marker(state_dir, RESTING_FILE, {"session": session, "since": host.now().isoformat(), "by": "mm rest"})
     host.say(f"resting after the after-close chain of {session}: stopping the production stack (volumes and images stay)")
@@ -644,8 +696,12 @@ def ollama_app() -> Path | None:
 
 def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, login_wait_minutes: float = 180,
              healthy_wait_minutes: float = 15, facts_wait_minutes: float = 10, session: str | None = None,
-             poll_seconds: float = 15) -> int:
+             poll_seconds: float = 15, smoke_dir: Path = SMOKE_DIR) -> int:
     """The morning: everything up, ready, then the Kite login (the owner's only step) and what follows it."""
+    held = deploy_lock(smoke_dir)
+    if held:   # T-2442: the deploy decides what runs; start again once it has finished
+        host.say(f"a deploy is running ({held}): the start waits for it; run scripts\\mm.ps1 start again afterwards")
+        return 3
     clear_marker(state_dir, RESTING_FILE)
     if session:   # the newest closed session: no automatic rest for its (catch-up) chain, the owner started the machine
         write_marker(state_dir, AWAKE_FILE, {"session": session, "since": host.now().isoformat(), "by": "mm start"})
@@ -659,20 +715,25 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
                 host.start([str(app)])
             except OSError as exc:
                 host.say(f"local AI (Ollama) did not start ({type(exc).__name__}): starting the stack without it")
-    sha = last_good()
+    # T-2442 (30 Oct: the morning start undid a web hotfix): what runs is the desired-stack record, per service, never
+    # last-good.txt for every service (that is only the fallback while no record exists)
+    desired = desired_stack(smoke_dir)
+    sha = desired.get("web") or (sorted(desired.values(), key=list(desired.values()).count)[-1] if desired else last_good())
     if not sha:
-        host.say("no last good release recorded (local-data\\deploy-smoke\\last-good.txt): run a deploy first")
+        host.say("no desired-stack record and no last good release (local-data\\deploy-smoke): run a deploy first")
         return 2
-    host.say(f"starting the production stack from the last good release {sha[:8]} (no build)")
-    code, out = host.run(run_docker("up", "-Ref", sha, "-ReuseImages", "-AllowInSession",
-                                    "-Reason", "mm start: the morning start of the stopped stack (same images)"))
+    shown = ", ".join(f"{s} {h[:8]}" for s, h in sorted(desired.items())) if desired else f"every service {sha[:8]} (last-good.txt)"
+    host.say(f"starting the production stack from the desired-stack record: {shown} (no build)")
+    code, out = host.run(START_DESIRED)
     if code != 0:
         host.say(f"stack start FAILED (Run-Docker exit {code}): {out.strip().splitlines()[-1][:200] if out.strip() else ''}")
         return 1
     # T-2123: the collector's own project, started from its existing image (-StartOnly: never a build, never a
     # recreate of a running collector, so allowed at any time); it joins the app network started just above
     host.say("starting the collector (its own project, existing image)")
-    code, out = host.run(run_docker("feed-up", "-Ref", sha, "-StartOnly"))
+    feed_sha = (next(iter(desired_stack(smoke_dir, DESIRED_COLLECTOR_FILE).values()), "")
+                or last_good(name="last-good-collector.txt") or sha)   # T-2442: the collector's own record
+    code, out = host.run(run_docker("feed-up", "-Ref", feed_sha, "-StartOnly"))
     if code != 0:
         host.say(f"collector start FAILED (Run-Docker exit {code}): {out.strip().splitlines()[-1][:200] if out.strip() else ''}")
         return 1

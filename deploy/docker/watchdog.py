@@ -1404,6 +1404,9 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     except (OSError, ValueError):
         state = {}
     paused = maintenance_active(state_dir / "maintenance", now)
+    # T-2442: a deploy / rollback / hotfix holds the one deploy lock for its whole run (also after its compose up, while
+    # its post-deploy check runs): no morning start and no rest decides against it
+    deploying = REST.deploy_lock(data_root.parent / "deploy-smoke")
     raw = inspect_project()
     rows = containers(raw)
     ai_host = ai_host_mode(data_root)
@@ -1449,7 +1452,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                                      rested=(state.get("rest") or {}).get("rested_session"), rows=rows,
                                      maintenance=bool(paused), dry_run=dry_run or data_root != DATA_ROOT,
                                      launch=REST.launch_hidden, state_dir=state_dir,
-                                     collector_rested=(state.get("rest") or {}).get("collector_rested_session"))
+                                     collector_rested=(state.get("rest") or {}).get("collector_rested_session"),
+                                     deploying=deploying)
         actions += start_note.get("actions") or []
     except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
         start_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
@@ -1523,19 +1527,19 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                      else "not the production data root"}
     else:
         try:   # T-2063: never breaks a watchdog run
-            rest_note = REST.rest_step(state, new_state, conf, now, dry_run=dry_run, maintenance=bool(paused),
+            rest_note = REST.rest_step(state, new_state, conf, now, dry_run=dry_run, maintenance=bool(paused or deploying),
                                        freeze_held=freeze_held,
                                        schedule=_load_schedule(), docker=_docker, launch=REST.launch_hidden,
                                        state_dir=state_dir)
             # T-2344: the collector rests on its own once its after-close work is done (not when the whole stack does)
             if rest_note.get("result") != "rest started":
                 rest_note["collector"] = REST.collector_rest_step(
-                    state, new_state, conf, now, dry_run=dry_run, maintenance=bool(paused), freeze_held=freeze_held,
+                    state, new_state, conf, now, dry_run=dry_run, maintenance=bool(paused or deploying), freeze_held=freeze_held,
                     schedule=_load_schedule(), docker=_docker, launch=REST.launch_hidden, state_dir=state_dir)
         except Exception as exc:   # noqa: BLE001
             rest_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
-              "resting": bool(resting), "rest": rest_note, "start": start_note,
+              "resting": bool(resting), "rest": rest_note, "start": start_note, "deploying": deploying,
               "ai_mode": ai_host["mode"], "news_writer": ai_host["news_writer"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "actions": actions,
               "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note,

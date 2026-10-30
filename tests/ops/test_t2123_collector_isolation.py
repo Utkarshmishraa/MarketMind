@@ -252,11 +252,12 @@ class FakeHost:
 
 
 def test_mm_start_starts_the_app_then_the_collector_from_its_image_and_waits_for_both(tmp_path, monkeypatch):
-    monkeypatch.setattr(rc, "last_good", lambda root=rc.ROOT: "abcdef1234")
+    monkeypatch.setattr(rc, "last_good", lambda root=rc.ROOT, name="last-good.txt": "abcdef1234")
     monkeypatch.setattr(rc, "ai_always", lambda data_root=None: False)
     host = FakeHost()
-    rc.do_start(host, state_dir=tmp_path, wait_login=False)
-    actions = [c[c.index("-Action") + 1] for c in host.commands if "-Action" in c]
-    assert actions[:2] == ["up", "feed-up"]
+    rc.do_start(host, state_dir=tmp_path, wait_login=False, smoke_dir=tmp_path / "deploy-smoke")
+    # T-2442: the app stack from the desired-stack record (scripts\mm.ps1 start-desired), then the collector's project
+    starts = [c for c in host.commands if c == rc.START_DESIRED or "feed-up" in c]
+    assert starts[0] == rc.START_DESIRED and "feed-up" in starts[1]
     feed = next(c for c in host.commands if "feed-up" in c)
     assert "-StartOnly" in feed and "every service is healthy" in host.lines
