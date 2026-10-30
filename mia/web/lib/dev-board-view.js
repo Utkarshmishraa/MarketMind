@@ -298,7 +298,7 @@ export function boardView(items, now, counts = null) {
 export function historyRows(perDay, limit = 7) {
   return [...(perDay || [])].filter(d => d.closed > 0).sort((a, b) => b.day.localeCompare(a.day)).slice(0, limit).map(d => {
     const ms = recordedDay(d.day);
-    const weekday = ms === null ? '' : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(ms).getUTCDay()];
+    const weekday = ms === null ? '' : new Date(ms).toLocaleDateString('en-GB', {weekday: 'short', timeZone: 'UTC'});
     return {day: d.day, closed: d.closed, text: `${weekday} ${dayText(ms)}`.trim(), words: plural(d.closed, 'ticket closed', 'tickets closed')};
   });
 }
