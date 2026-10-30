@@ -575,9 +575,20 @@ class InsightData:
         (unchanged); ``built_at`` / ``cache_age_seconds`` / ``refresh_error`` say how old the build is."""
         key = f"chain:{symbol.upper()}:{expiry or ''}"
         self._read_at[key] = time.monotonic()   # T-1954: a read chain gets the Recorder's half-minute refresh
+        # T-1955 / T-2392 / T-2397 (live 30 Oct: OI analytics FINNIFTY / MIDCPNIFTY 1.4 s in session, every probe): the
+        # Recorder's minute pass builds 8 chains through the shared quote budget, so it often ends after the half-minute
+        # and skips the refresh; a read 30-90 s after the build then waited for a full inline Kite build. A chain on the
+        # Recorder's schedule is now served at once for the schedule's whole window (RECORD_EVERY + CHAIN_SERVE_STALE,
+        # the _on_record_schedule bound); past CHAIN_SERVE_STALE the read also starts the ONE background rebuild that
+        # replaces the missed refresh. Freshness is still judged on every read from the chain's own Kite quote stamps
+        # (label_chain: KITE_STALE past LIVE_MAX_AGE_SECONDS; consumers accept only *_LIVE, so it fails closed).
+        on_schedule = self._on_record_schedule(key)
+        held = self._cache.get(key)
+        missed = held is not None and time.monotonic() - held[0] >= CHAIN_SERVE_STALE
         chain = await self._cached(key, lambda: self._build_chain(symbol.upper(), expiry),
-                                   serve_stale=self._serve_window(key, CHAIN_SERVE_STALE),
-                                   refresh_on_read=not self._on_record_schedule(key))
+                                   serve_stale=self._serve_window(
+                                       key, RECORD_EVERY + CHAIN_SERVE_STALE if on_schedule else CHAIN_SERVE_STALE),
+                                   refresh_on_read=not on_schedule or missed)
         hit = self._cache.get(key)
         age = round(time.monotonic() - hit[0], 1) if hit and hit[1] is chain else None
         failed = self._refresh_errors.get(key)
