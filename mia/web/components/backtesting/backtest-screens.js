@@ -21,10 +21,12 @@ export const resultWord = v => (v === null || v === undefined ? 'Not tested' : v
 const STALE_AFTER_S = 36 * 3600;   // the nightly run: a day and a half old is stale
 
 /**
- * Idea families KPIs (spec 6.7): Idea families, Made money, Lost money, Trades tested, Results through, Paper results.
- * `families` / `paper` are the bodies (undefined while not read, null when the read failed).
+ * T-2491: the Idea families KPIs, the page's 3-second answer in numbers: how many families make money and lose money
+ * after costs (long run, the gate's basis), how many are certified (and how close the nearest one is), trades tested and
+ * how current the results are. The paper figures are Backtest › Paper's (never repeated here). `families` is the body
+ * (undefined while not read, null when the read failed).
  */
-export function familyKpis({families, paper, errors = {}}) {
+export function familyKpis({families, errors = {}}) {
   const rows = list(families?.families);
   const fresh = families?.freshness || {};
   const runAt = families?.run?.finished_at || null;
@@ -35,31 +37,36 @@ export function familyKpis({families, paper, errors = {}}) {
     const why = families ? `Backtest results unavailable: ${families.reason || 'no reason given'}` : failedWhy;
     const failed = Boolean(families) || errors.families;
     return [
-      wait('families', 'Idea families', 'Idea families with a nightly result', 'families.length', failed, why),
-      wait('made', 'Made money', 'Families whose average trade made money after costs', 'families[].expectancy_rs > 0', failed, why),
-      wait('lost', 'Lost money', 'Families whose average trade lost money after costs', 'families[].expectancy_rs < 0', failed, why),
+      wait('made', 'Make money', 'Families whose average trade made money after costs', 'families[].expectancy_rs > 0', failed, why),
+      wait('lost', 'Lose money', 'Families whose average trade lost money after costs', 'families[].expectancy_rs < 0', failed, why),
+      wait('certified', 'Certified', 'Families that passed certification', 'families[].certification', failed, why),
       wait('trades', 'Trades tested', 'Modelled trades in the latest run', 'sum families[].trades', failed, why),
       wait('through', 'Results through', 'The last session the latest complete run covers', 'freshness.covered_through', failed, why),
-      paperKpi(paper, errors),
     ];
   }
   const tested = rows.filter(r => num(r.expectancy_rs) !== null);
   const made = tested.filter(r => r.expectancy_rs > 0).length;
   const lost = tested.filter(r => r.expectancy_rs < 0).length;
+  const certified = rows.filter(r => r.certification === 'CERTIFIED').length;
   const trades = rows.reduce((n, r) => n + (num(r.trades) || 0), 0);
   const years = rows.flatMap(r => [r.from_session, r.to_session]).filter(Boolean).map(s => String(s).slice(0, 4)).sort();
   const older = families.state === 'OLDER_VERSION';
   // T-1738 / T-2079: the one wording of the Desk banner and this page (lib/ui-core/backtest-status.js)
   const status = backtestStatus(fresh, {olderRules: older});
+  const closest = closestView(families, 1);
+  const first = list(families.closest_to_certified?.cells)[0];
+  const near = closest.state === 'ok' ? `nearest ${first?.failing ?? '?'} short`
+    : closest.state === 'empty' ? 'none waiting' : closest.state === 'na' ? 'list not known' : undefined;
   const base = {asOf: runAt, staleAfterS: STALE_AFTER_S};
+  const of = `of ${tested.length}`;
   return [
-    {id: 'families', label: 'Idea families', value: String(rows.length), change: 'family and side', state: 'info', ...base,
-      help: 'Idea families (each side counted) with a result in the latest nightly run.', source: 'backtest/families families.length'},
-    {id: 'made', label: 'Made money', value: String(made), unit: made === 1 ? 'family' : 'families', change: 'after costs', changeValue: made ? 1 : undefined, changeKind: 'money',
-      state: made ? 'ok' : 'info', ...base, help: 'Families whose average modelled trade made money after modelled costs.', source: 'families[].expectancy_rs > 0'},
-    {id: 'lost', label: 'Lost money', value: String(lost), unit: lost === 1 ? 'family' : 'families', change: 'advisory', changeValue: lost ? -1 : undefined, changeKind: 'money',
+    {id: 'made', label: 'Make money', value: String(made), unit: of, change: 'after costs', changeValue: made ? 1 : undefined, changeKind: 'money',
+      state: made ? 'ok' : 'info', ...base, help: 'Idea families (each side counted) whose average modelled trade made money after modelled costs, over the long run.', source: 'families[].expectancy_rs > 0'},
+    {id: 'lost', label: 'Lose money', value: String(lost), unit: of, change: 'advisory', changeValue: lost ? -1 : undefined, changeKind: 'money',
       // T-1535: a historical loss is a calm fact (advisory, D-011), never the red "act now" state
       state: 'info', ...base, help: 'Families whose average modelled trade lost money after costs; the backtest verdict is advisory (D-011) and never holds a card.', source: 'families[].expectancy_rs < 0'},
+    {id: 'certified', label: 'Certified', value: String(certified), unit: `of ${rows.length}`, change: near, state: certified ? 'ok' : 'info', ...base,
+      help: 'Families that passed certification (enough trades and sessions, the t-score, the false-discovery test and one holdout test).', source: 'families[].certification; closest_to_certified.cells[0].failing'},
     {id: 'trades', label: 'Trades tested', value: trades.toLocaleString('en-IN'), change: years.length ? `${years[0]}-${years[years.length - 1]}` : undefined, state: 'info', ...base,
       help: 'Modelled trades in the latest run, all families.', source: 'sum families[].trades, from_session / to_session'},
     {id: 'through', label: 'Results through', value: shortDay(fresh.covered_through) || (fresh.state ? 'Unknown' : null),
@@ -67,25 +74,7 @@ export function familyKpis({families, paper, errors = {}}) {
       reason: fresh.covered_through ? undefined : fresh.message || 'no covered session reported',
       help: `${status.text}.${older ? ` ${families.older_note || ''}` : ''}`,
       source: 'freshness.covered_through, freshness.state, run.finished_at; state OLDER_VERSION'},
-    paperKpi(paper, errors),
   ];
-}
-
-/** Paper results: total scored LIVE trades; the minimum is a sample requirement, never a denominator. */
-export function paperKpi(paper, errors = {}) {
-  const help = 'Live paper trades scored by the server, against the minimum sample before a result means anything.';
-  const source = 'paper-ledger cells[].n vs min_n';
-  if (paper === undefined && !errors.paper) return {id: 'paper', label: 'Paper results', value: null, loading: true, help, source};
-  if (!paper || paper.status === 'UNAVAILABLE') return {id: 'paper', label: 'Paper results', value: null, reason: paper?.reason || 'the paper ledger did not answer', help, source};
-  const cells = list(paper.cells);
-  const n = cells.reduce((s, c) => s + (num(c.n) || 0), 0);
-  const min = num(paper.min_n);
-  const enough = cells.filter(c => c.status !== 'INSUFFICIENT_SAMPLE').length;
-  const built = list(paper.runs).at(-1)?.built_at || null;
-  return {id: 'paper', label: 'Paper results', value: String(n), unit: 'trades',
-    change: min === null ? 'minimum not reported' : `minimum ${min} to judge`, state: enough ? 'info' : 'act',
-    asOf: built, staleAfterS: STALE_AFTER_S,
-    help: `${help} ${enough} of ${cells.length} families have enough; the minimum applies to each family result.${enough ? '' : ' Too few to judge.'}`, source};
 }
 
 /** T-1478: what a family card's figure covers (the server's `cells` count; unknown stays unsaid as a number). */

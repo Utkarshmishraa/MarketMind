@@ -119,7 +119,7 @@ export function callCard(item) {
 
 /** One side of the comparison (a source, MarketMind's ideas, or its held ideas) in plain words. */
 export function sideView(name, side) {
-  if (!side) return {name, lines: ['No paper rows yet']};
+  if (!side) return {name, lines: ['No paper rows yet'], raw: null};
   const score = side.score ? cellView(side.score) : null;
   const lines = [
     `${side.calls} ${side.calls === 1 ? 'call' : 'calls'}, ${side.entered} entered${side.not_entered ? `, ${side.not_entered} never reached the entry` : ''}${side.open ? `, ${side.open} still open` : ''}`,
@@ -127,7 +127,7 @@ export function sideView(name, side) {
     `After costs, 1 lot each: ${side.net_rupees_1_lot_total == null ? 'nothing priced yet' : fmtRupees(side.net_rupees_1_lot_total)}`,
   ];
   if (score) lines.push(score.result, ...(score.expectancy ? [`Average ${score.expectancy}`] : []));
-  return {name, lines};
+  return {name, lines, raw: side};   // T-2491: raw = the server's side, for the tile's figures
 }
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -136,7 +136,7 @@ export const monthName = key => { const [y, m] = String(key).split('-').map(Numb
 /** T-2433: one source (or MarketMind) in one month in plain words. The hit rate is the server's words: below 30 decided
  * calls it says so instead of a rate. Withdrawn and watch-only calls are named, never scored. */
 export function monthSideView(name, side, {outside = true} = {}) {
-  if (!side) return {name, lines: ['No paper rows yet']};
+  if (!side) return {name, lines: ['No paper rows yet'], raw: null};
   const lines = [`${side.calls} ${side.calls === 1 ? 'call' : 'calls'} scored, ${side.entered} entered, ${side.t1_first + side.stop_first + side.expired} decided`,
     side.hit_rate_words,
     `After costs, 1 lot: ${side.net_rupees_1_lot_total == null ? 'nothing priced yet' : `${fmtRupees(side.net_rupees_1_lot_total)} in total, ${fmtRupees(side.net_rupees_1_lot_average)} per call`}`];
@@ -147,13 +147,13 @@ export function monthSideView(name, side, {outside = true} = {}) {
     const o = side.overlap || {};
     lines.push(`MarketMind had an idea on the same contract for ${o.same_contract || 0} of these calls, on the same day for ${o.same_day || 0}`);
   }
-  return {name, lines};
+  return {name, lines, raw: side};
 }
 
 /** The per-month blocks (newest first): each source next to MarketMind's own paper ideas of the same month. */
 export function monthlyView(data) {
   if (!data || data.status !== 'OK' || !Array.isArray(data.monthly)) return null;
-  return data.monthly.map(m => ({key: m.month, title: monthName(m.month),
+  return data.monthly.map(m => ({key: m.month, title: monthName(m.month), raw: m,
     sides: [...m.sources.map(s => monthSideView(`Outside: ${s.source}`, s)),
       monthSideView('MarketMind ideas (paper)', m.marketmind?.live, {outside: false}),
       monthSideView('MarketMind held ideas (paper)', m.marketmind?.held, {outside: false})]}));

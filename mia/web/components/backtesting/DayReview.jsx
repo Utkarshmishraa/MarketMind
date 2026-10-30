@@ -10,6 +10,7 @@ import {useDayReview, useSaveFeedback} from '@/hooks/useDayReview';
 import {cardDetail, cardRow, dayStory, familyMarks, groupCards, periodLine, periodState, reviewKpis} from './day-review';
 import {istDateTime} from '@/lib/ist-format';
 import own from './DayReview.module.css';
+import board from './BacktestScreens.module.css';
 
 const VERDICT_ORDER = ['worked', 'did_not_work', 'right_to_skip'];
 
@@ -87,13 +88,16 @@ function ReviewCard({card, body, save, saving, error}) {
   </article>;
 }
 
-function ReviewList({body, state, groups, save, pending, errors}) {
+function ReviewList({body, state, groups, save, pending, errors, help}) {
   const line = periodLine(body, state);
+  const drawer = useDrawer();
   const link = s => `/paper-ledger?view=day-review&session=${s}`;
   return <>
     <div className={own.head} data-testid="day-review-period" data-period={state}>
       <Chip tone={line.tone}>{line.chip}</Chip><span className={own.dim}>{line.text}</span>
       <span className={own.nav}>
+        <button type="button" className="ui-btn" data-testid="day-review-help"
+          onClick={() => drawer.open({id: 'day-review-help', title: 'How to read this', state: <Chip tone="dec">PAPER</Chip>, body: help})}>How to read this</button>
         <a href="/paper-ledger" data-testid="day-review-scores">Paper scores</a>
         {body.previous_session ? <a href={link(body.previous_session)} data-testid="day-review-earlier">◂ Earlier session</a> : null}
         {body.later_session ? <a href={link(body.later_session)} data-testid="day-review-later">Later session ▸</a> : null}
@@ -126,20 +130,34 @@ export default function DayReview({session = null}) {
   const marks = ok ? familyMarks(body) : [];
   const story = ok ? dayStory(body) : null;
   const cards = ok ? [
-    // T-2447 (owner 30 Oct): the day first, as a short story of its cards; the cards themselves stay in the list
-    {id: 'story', title: 'The day in short', chip: <Chip tone="info">PAPER</Chip>, urgency: 'info', body: <div data-testid="day-review-story">
-      <p className={own.line}><strong>{story.headline}</strong></p>
-      {story.lines.map(l => <p key={l} className={own.line}>{l}</p>)}
+    // T-2447 / T-2491 (owner 30 Oct): the day at a glance: outcomes as one stacked bar, then the best and the worst card;
+    // the paper net and the cards to review are the KPI strip's; the cards themselves stay in the list
+    {id: 'story', title: 'The day at a glance', chip: <Chip tone="dec">PAPER</Chip>, urgency: 'info', count: story.total, body: <div data-testid="day-review-story" title={story.headline}>
+      {story.segments.length ? <>
+        <div className={board.stack} role="img" aria-label={story.headline}>
+          {story.segments.map(s => <span key={s.id} className={board.seg1} data-group={s.id} style={{flexGrow: s.count}} title={`${s.label}: ${s.count}`} />)}
+        </div>
+        <ul className={board.legend}>{story.segments.map(s => <li key={s.id} data-group={s.id}><b>{s.count}</b> {s.label}</li>)}</ul>
+      </> : <p className={own.line}>{story.headline}</p>}
+      {story.best ? <div className={board.tiles}>
+        {[['Best', story.best], ['Worst', story.worst]].filter(([, x]) => x).map(([k, x]) => <div key={k} className={board.tile} data-testid={`day-review-${k.toLowerCase()}`}>
+          <span className={board.tileName}>{k} · {x.family}</span>
+          <span className={`${board.fig} ${board.big}`} data-tone={x.tone}>{x.text}</span>
+          <span className={board.dim}>{x.name}</span>
+        </div>)}
+      </div> : <p className={own.line}>No card priced on paper yet.</p>}
     </div>},
-    {id: 'how', title: 'How to read this', chip: <Chip tone="info">PAPER</Chip>, body: <p className={own.line}>
-      Every card MIA showed on this session, kept from the close until the next session&apos;s 09:00 so you can look back at all of them.
-      Outcomes are paper trades: 1 lot at the card&apos;s entry, stop and targets, after costs. Your marks never change a trading rule by themselves.</p>,
-      full: <p className={own.line}>{body.ledger_built_at ? `Paper figures from the nightly paper ledger, built ${istDateTime(body.ledger_built_at)}.` : body.outcome_basis}</p>},
-    {id: 'families', title: 'Your marks by idea family', body: marks.length ? <ul className={own.fams} data-testid="day-review-families">
-      {marks.map(m => <li key={m.name}><b>{m.name}</b> · {m.cards} {m.cards === 1 ? 'card' : 'cards'} · worked {m.worked} · did not work {m.did_not_work} · right to skip {m.right_to_skip}</li>)}
-    </ul> : <p className={own.line}>No cards on this session.</p>},
+    {id: 'families', title: 'Your marks by idea family', count: marks.length, body: marks.length ? <table className={board.table} data-testid="day-review-families">
+      <thead><tr><th scope="col">Idea family</th><th scope="col">Cards</th><th scope="col">Worked</th><th scope="col">Did not</th><th scope="col">Right to skip</th></tr></thead>
+      <tbody>{marks.map(m => <tr key={m.name}><th scope="row">{m.name}</th><td>{m.cards}</td><td>{m.worked}</td><td>{m.did_not_work}</td><td>{m.right_to_skip}</td></tr>)}</tbody>
+    </table> : <p className={own.line}>No cards on this session.</p>},
   ] : [{id: 'review', title: 'Day review', state: 'na', reason: query.isError ? query.error?.message || 'the day review did not answer' : body?.reason || 'reading the session'}];
-  const list = ok ? <ReviewList body={body} state={state} groups={groups} save={quietSave} pending={mutation.isPending ? mutation.variables?.idea_id : null} errors={errors} />
+  const help = ok ? <div data-testid="day-review-how">
+    <p className={own.line}>Every card MIA showed on this session, kept from the close until the next session&apos;s 09:00 so you can look back at all of them.</p>
+    <p className={own.line}>Outcomes are paper trades: 1 lot at the card&apos;s entry, stop and targets, after costs. Your marks never change a trading rule by themselves.</p>
+    <p className={own.line}>{body.ledger_built_at ? `Paper figures from the nightly paper ledger, built ${istDateTime(body.ledger_built_at)}.` : body.outcome_basis}</p>
+  </div> : null;
+  const list = ok ? <ReviewList body={body} state={state} groups={groups} save={quietSave} pending={mutation.isPending ? mutation.variables?.idea_id : null} errors={errors} help={help} />
     : <p className="ui-state" role="status">{query.isError ? `Not available: ${query.error?.message}` : body?.reason ? `Not available: ${body.reason}` : 'Reading the session…'}</p>;
   return <main className={own.screen} data-page="backtest-day-review" data-testid="day-review">
     <h1 className="ui-sr">Backtest · Paper · Day review</h1>

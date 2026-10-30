@@ -87,7 +87,8 @@ test('T-1594 after the close: every card of the session with its outcome after c
   await expect(page.locator('[data-review-card="LAPSE"]')).toContainText('Expired before you decided');
   await expect(page.locator('[data-review-card="WATCH"]')).toContainText('Watch only');
   await expect(page.locator('[data-review-card="WATCH"]')).toContainText('Entry price never reached · no trade to price');
-  await expect(page.getByTestId('day-review-families')).toContainText('Intraday breakdown · 2 cards');
+  // T-2491: the marks by family are a small table (family | cards | worked | did not | right to skip)
+  await expect(page.getByTestId('day-review-families').locator('tr', {hasText: 'Intraday breakdown'}).locator('td').first()).toHaveText('2');
   await expect(page.locator('[data-review-card="HELD"]')).toContainText('−₹840 per lot after costs');
   await expect(page.locator('[data-review-card="WIN"]')).toContainText('+₹1,210 per lot after costs');
   await expect(page.locator('[data-kpi="review"]')).toContainText('5');

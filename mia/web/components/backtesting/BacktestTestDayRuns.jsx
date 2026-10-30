@@ -1,14 +1,21 @@
 'use client';
 // T-1923: the recorded-day runner and its reports live on Backtest, not Desk Review.
+// T-2491 (owner 30 Oct night: the project layout, compact controls): Backtest › Test a day as cards on the one layout:
+//   Run a recorded day   the label (TEST / HISTORICAL REPLAY, SIMULATED), the change-freeze window, the day picker and
+//                        Run this day (or why it cannot run now)
+//   Runs                 one row per run: state chip, day, what it found; a finished run opens on the Desk
+//   Day replay           the NIFTY day replay chart (wide)
+// The run model is the Desk's shared one (desk-review testDayView); nothing here approves, sizes or places a trade.
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
-import {PageLayout} from '@/components/ui';
+import {PageLayout, Chip} from '@/components/ui';
 import {useTestMode} from '@/hooks/useTestMode';
 import {getJson} from '@/lib/get-json';
 import {REVIEW, deskApi} from '@/components/desk/desk-core';
-import ReviewBlocks from '@/components/desk/ReviewBlocks';
-import styles from '@/components/desk/Review.module.css';
 import BacktestDayReplay from './BacktestDayReplay';
+import own from './BacktestScreens.module.css';
+
+const STATE_TONE = {DONE: 'ok', RUNNING: 'dec', QUEUED: 'dec', FAILED: 'act', REFUSED: 'act'};
 
 export default function BacktestTestDayRuns() {
   const {status} = useTestMode();
@@ -20,6 +27,7 @@ export default function BacktestTestDayRuns() {
     refetchInterval: query => ((query.state.data?.runs || []).some(run => run.state === 'QUEUED' || run.state === 'RUNNING') ? 15000 : false)});
   const view = REVIEW.testDayView(runs.data ?? null, status ?? null, false);
   const day = picked || view.days[0] || '';
+  const facts = Object.fromEntries((view.blocks.find(b => b.t === 'kv')?.rows || []).map(r => [r.k, r.v]));
   const run = async () => {
     if (busy || view.run.disabled || !day) return;
     setBusy(true); setMessage('');
@@ -32,19 +40,30 @@ export default function BacktestTestDayRuns() {
     } catch (error) { setMessage(REVIEW.TEST_DAY_TEXT.failed(error.message)); }
     finally { setBusy(false); }
   };
-  const content = <div data-testid="backtest-test-day-runs">
-    <ReviewBlocks blocks={view.blocks} />
-    {runs.error ? <p className={styles.note} role="status">{REVIEW.TEST_DAY_TEXT.unavailable(runs.error.message || 'network')}</p> : null}
-    <div className={styles.tools}>
-      <label>Recorded day <select aria-label="Recorded day" value={day} onChange={event => setPicked(event.target.value)} disabled={!view.days.length}>
-        {view.days.map(date => <option key={date} value={date}>{date}</option>)}</select></label>
-      <button type="button" className="ui-btn" data-testid="test-day-run" disabled={busy || view.run.disabled || !day} title={view.run.title} onClick={run}>▶ Run this day</button>
-    </div>
-    {view.run.disabled && view.run.title ? <p className={styles.note} data-testid="test-day-why">{view.run.title}</p> : null}
-    {message ? <p className={styles.note} role="status">{message}</p> : null}
-    {view.rows.length ? <ul className={styles.list} data-testid="test-day-runs">{view.rows.map(row => <li key={row.id} data-state={row.state}>
-      <span>{row.text}</span>{row.canShow ? <> · <a href={`/orchestrator?testRun=${encodeURIComponent(row.id)}`}>Show this run on the Desk</a></> : null}
-    </li>)}</ul> : null}
-  </div>;
-  return <main data-page="backtest-test-day-runs"><PageLayout label="Backtest · Test a day"><section aria-label="Recorded-day test">{content}</section><BacktestDayReplay /></PageLayout></main>;
+  const label = <Chip tone="dec">{facts.Label || 'TEST / HISTORICAL REPLAY (SIMULATED)'}</Chip>;
+  const cards = [
+    {id: 'run', title: 'Run a recorded day', urgency: 'info', chip: label, body: <section aria-label="Recorded-day test" data-testid="backtest-test-day-runs">
+      <p className={own.line}>Runs one recorded day through the real idea lanes in the jobs container (temporary stores, no Kite, no orders). Change freeze: {facts['Change freeze'] || '—'}.</p>
+      <div className={own.form}>
+        <label>Recorded day <select aria-label="Recorded day" value={day} onChange={event => setPicked(event.target.value)} disabled={!view.days.length}>
+          {view.days.map(date => <option key={date} value={date}>{date}</option>)}</select></label>
+        <button type="button" className="ui-btn" data-testid="test-day-run" disabled={busy || view.run.disabled || !day} title={view.run.title} onClick={run}>▶ Run this day</button>
+      </div>
+      {view.run.disabled && view.run.title ? <p className={own.said} data-ok="no" data-testid="test-day-why">{view.run.title}</p> : null}
+      {runs.error ? <p className={own.said} data-ok="no" role="status">{REVIEW.TEST_DAY_TEXT.unavailable(runs.error.message || 'network')}</p> : null}
+      {message ? <p className={own.said} role="status">{message}</p> : null}
+    </section>},
+    {id: 'runs', title: 'Runs', urgency: 'info', count: view.rows.length, body: view.rows.length
+      ? <ul className={own.rows} data-testid="test-day-runs">{view.rows.map(row => <li key={row.id} data-state={row.state} className={`${own.row} ${own.srow}`}>
+        <span className={own.name}>{row.session}</span>
+        <span className="ui-chip" data-tone={STATE_TONE[row.state] || 'info'}>{String(row.state || 'unknown').toLowerCase()}</span>
+        <span className={own.dim}>{row.text}{row.canShow ? <> · <a href={`/orchestrator?testRun=${encodeURIComponent(row.id)}`}>Show this run on the Desk</a></> : null}</span>
+      </li>)}</ul>
+      : <p className={own.line}>{REVIEW.TEST_DAY_TEXT.none}</p>},
+    {id: 'replay', title: 'Day replay', w: 2, urgency: 'info', chip: <Chip tone="info">REPLAY</Chip>, body: <BacktestDayReplay />},
+  ];
+  return <main className={own.screen} data-page="backtest-test-day-runs">
+    <h1 className="ui-sr">Backtest · Test a day</h1>
+    <PageLayout label="Backtest · Test a day" cards={cards} />
+  </main>;
 }

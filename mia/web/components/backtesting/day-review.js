@@ -154,28 +154,26 @@ export function familyMarks(body) {
 }
 
 /**
- * T-2447 (owner 30 Oct): the day in a few sentences: "12 cards: 5 reached target 1, 4 stopped out, ...", in the
- * service's own group words and order, then the paper net of the priced cards, the best and the worst card by net per
- * lot, and how many you have not marked. PAPER / SIMULATED, every figure from the service; no new rule.
+ * T-2447 / T-2491 (owner 30 Oct: numbers first, nothing twice): the day at a glance: the cards by outcome in the
+ * service's own group words and order (a stacked bar), and the best and the worst card by net per lot. The paper net and
+ * the cards you have not marked are the KPI strip's (never repeated here). PAPER / SIMULATED, every figure from the
+ * service; no new rule.
  */
 export function dayStory(body) {
   if (!body || body.status !== 'OK') return null;
   const cards = list(body.cards);
-  if (!cards.length) return {headline: 'No cards were shown on this session.', lines: []};
-  const word = id => { const w = String(body.groups?.[id] || id.replace(/_/g, ' ')); return w[0].toLowerCase() + w.slice(1); };
-  const parts = GROUP_ORDER.map(id => [cards.filter(c => c?.outcome?.group === id).length, id]).filter(([n]) => n).map(([n, id]) => `${n} ${word(id)}`);
-  const headline = `${cards.length} ${cards.length === 1 ? 'card' : 'cards'}: ${parts.join(', ') || 'no outcome yet'}.`;
+  if (!cards.length) return {headline: 'No cards were shown on this session.', total: 0, segments: [], best: null, worst: null};
+  const word = id => String(body.groups?.[id] || id.replace(/_/g, ' '));
+  const segments = GROUP_ORDER.map(id => ({id, label: word(id), count: cards.filter(c => c?.outcome?.group === id).length})).filter(s => s.count);
+  const lower = w => w[0].toLowerCase() + w.slice(1);
+  const headline = `${cards.length} ${cards.length === 1 ? 'card' : 'cards'}: ${segments.map(s => `${s.count} ${lower(s.label)}`).join(', ') || 'no outcome yet'}.`;
   const priced = cards.filter(c => num(c?.outcome?.net_rupees_1_lot) !== null)
     .sort((a, b) => b.outcome.net_rupees_1_lot - a.outcome.net_rupees_1_lot);
-  const name = c => `${c.contract || c.symbol || c.idea_id} (${familyName(c.family)})`;
-  const money = v => sentenceMoney(v, {sign: true});
-  const net = num(body.counts?.paper_net_rupees_1_lot);   // the service sums the priced cards
-  const lines = [
-    net === null ? 'No card priced on paper yet.' : `Paper net of ${priced.length} priced ${priced.length === 1 ? 'card' : 'cards'}: ${money(net)} after costs, 1 lot each.`,
-    ...(priced.length ? [`Best: ${name(priced[0])}, ${money(priced[0].outcome.net_rupees_1_lot)}.`] : []),
-    ...(priced.length > 1 ? [`Worst: ${name(priced.at(-1))}, ${money(priced.at(-1).outcome.net_rupees_1_lot)}.`] : []),
-  ];
-  const open = cards.filter(c => !c.feedback).length;
-  if (open) lines.push(`${open} of ${cards.length} not marked by you yet.`);
-  return {headline, lines};
+  const pick = c => {
+    const v = c.outcome.net_rupees_1_lot;
+    return {id: c.idea_id, name: c.contract || c.symbol || c.idea_id, family: familyName(c.family), text: sentenceMoney(v, {sign: true}),
+      tone: v > 0 ? 'gain' : v < 0 ? 'loss' : 'none'};
+  };
+  return {headline, total: cards.length, segments, best: priced.length ? pick(priced[0]) : null,
+    worst: priced.length > 1 ? pick(priced.at(-1)) : null};
 }

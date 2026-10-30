@@ -1,75 +1,85 @@
 'use client';
+// T-1403 P6 / T-2491: Backtest › Paper's paper-score cards on the one layout (the container is ./PaperBoard). ONE row per
+// idea family (its scored cells grouped: trades scored, how many can be judged, the judged cells' mean R after costs);
+// the row opens the family's cells in the drawer (sample, hit rate with the server's 95 % range and the break-even
+// mark, R after costs, rule, gate, split). Session rows: pick a session, show its paper rows. Formatting only: every
+// figure comes from the server (./paper-board, ./model). PAPER / SIMULATED; replay stays apart from LIVE.
 import {useEffect, useState} from 'react';
+import {Chip, useDrawer} from '@/components/ui';
 import {istStamp} from '@/lib/ist-format';
 import {usePaperLedger} from '@/hooks/usePaperLedger';
-import {cellTestId, cellView, fetchLedgerSession, simulationLabel} from './model';
-import s from './PaperLedger.module.css';
-import {plainLabel} from '@/lib/plain-words';
 import rFormat from '@/lib/r-format.js';   // T-2155: the one R text
+import {fetchLedgerSession, simulationLabel} from './model';
+import {familyScoreRows} from './paper-board';
+import own from '@/components/backtesting/BacktestScreens.module.css';
 
+const ROWS_IN_CARD = 6;
 const dash = 'Not available';
 const pretty = value => value == null || value === '' ? dash : String(value).replaceAll('_', ' ').toLowerCase();
+const signTone = v => (!Number.isFinite(v) || v === 0 ? 'none' : v > 0 ? 'gain' : 'loss');
 
-function ScoreCard({cell, kind}) {
-  const display = cellView(cell);
-  const id = cellTestId(cell, kind);
-  const confidence = display.interval;
-  const midpoint = confidence ? Math.round((confidence.low + confidence.high) * 50) : undefined;
-  return (
-    <article className={s.card} data-testid={id} data-result={resultTone(display.expectancy ? cell.expectancy_r?.mean : null)}>
-      <header className={s.cardHeader}>
-        <h2 title={cell.family || undefined}>{cell.family ? plainLabel(cell.family) : 'Unlabelled family'}</h2>
-        <div className={s.chips}>
-          <span className={s.chip}>Rule {cell.rule_version || 'not recorded'}</span>
-          <span className={s.chip} data-kind="gate">Gate {cell.gate_verdict || 'not recorded'}</span>
-          <span className={s.chip}>{pretty(cell.split)}</span>
-        </div>
-      </header>
-      <p className={s.sample}>{display.sample}</p>
-      <p className={s.result}>{display.result}</p>
-      {confidence ? <>
-        <div className={s.interval} role="progressbar" aria-label={confidence.label} aria-valuemin={0} aria-valuemax={100}
-          aria-valuenow={midpoint} aria-valuetext={confidence.label}>
-          <span className={s.range} style={{marginLeft: `${confidence.low * 100}%`, width: `${(confidence.high - confidence.low) * 100}%`}} />
-        </div>
-        <span className={s.intervalText}>{confidence.label}</span>
-      </> : null}
-      <div className={s.expectancy}>
-        <span>Expectancy after costs</span>
-        <strong>{display.expectancy || 'Not enough data to calculate'}</strong>
-      </div>
-    </article>
-  );
-}
-
-// T-1070 (owner 19 Oct: the Dashboard's blue / orange card shade): a card is tinted by its result after costs, blue
+// T-1070 (owner 19 Oct: the Dashboard's blue / orange card shade): a result is shaded by its sign after costs, blue
 // when positive, orange when negative, plain when there is not enough data
 export const resultTone = value => (!Number.isFinite(value) || value === 0 ? undefined : value > 0 ? 'good' : 'bad');
 
-function SessionCards({items = [], kind}) {
-  if (!items.length) return <p className={s.state}>No paper rows for this session.</p>;
-  return <div className={s.sessionGrid}>
-    {items.map((item, index) => <article className={s.sessionCard} data-result={resultTone(item.net_r)} key={`${item.idea_id || item.rule_version_id || item.session}-${index}`}>
-      <strong>{item.tradingsymbol || item.symbol || 'Instrument not recorded'}</strong>
-      <div className={s.chips}>
-        <span className={s.chip}>{item.provenance || kind}</span>
-        <span className={s.chip}>{item.family || 'Family not recorded'}</span>
-        <span className={s.chip}>Rule {item.rule_version || 'not recorded'}</span>
-        <span className={s.chip} data-kind="gate">Gate {item.gate_verdict || 'not recorded'}</span>
-      </div>
-      <span className={s.sessionMeta}>{item.session || ''}{item.entry_at ? ` · entered ${istStamp(item.entry_at) || 'time unavailable'}` : ''}</span>
-      <div className={s.sessionValues}>
-        <span>Status: {pretty(item.status)}</span><span>Outcome: {pretty(item.outcome)}</span>
-        {Number.isFinite(item.net_r) ? <span>After costs: {rFormat.rText(item.net_r)}</span> : null}
-        {item.entry_fill_basis ? <span>Entry source: {pretty(item.entry_fill_basis)}</span> : null}
-        {item.exit_fill_basis ? <span>Exit source: {pretty(item.exit_fill_basis)}</span> : null}
-      </div>
-    </article>)}
+/** A hit-rate bar: 0-100 %, the server's range as the band, the break-even rate as a tick. */
+export function HitBar({interval, breakEven}) {
+  if (!interval) return null;
+  const be = breakEven ? Number(String(breakEven).replace('%', '')) : null;
+  return <span className={own.pctTrack} role="img" aria-label={`${interval.label}${breakEven ? `; break-even ${breakEven}` : ''}`} title={interval.label}>
+    <span className={own.pctBand} style={{left: `${interval.low * 100}%`, width: `${(interval.high - interval.low) * 100}%`}} />
+    {be !== null && Number.isFinite(be) ? <span className={own.tick} style={{left: `${be}%`}} /> : null}
+  </span>;
+}
+
+/** Every scored cell of one family (the drawer). */
+function FamilyCells({row, kind}) {
+  return <div data-testid="paper-family-detail">
+    <p className={own.line}><Chip tone="dec">{simulationLabel(kind)}</Chip> {row.n} trades scored · {row.judgedText}{row.min !== null ? ` (minimum ${row.min} each)` : ''}</p>
+    {row.cells.map(c => <section key={c.key} data-testid={c.testId} data-judged={c.judged ? 'yes' : 'no'} className={own.body}>
+      <h3 className={own.sub}>{c.split} <span className="ui-chip" data-tone={c.gate === 'HOLD' ? 'act' : 'info'}>Gate {c.gate}</span> <span className={own.dim}>Rule {c.rule}</span></h3>
+      <p className={own.line}>{c.sample} · {c.result}{c.r ? <> · after costs <span className={own.fig} data-tone={c.tone}>{c.r}</span></> : null}</p>
+      <HitBar interval={c.interval} breakEven={c.breakEven} />
+      {c.interval ? <p className={own.line}>{c.interval.label}{c.breakEven ? ` · break-even ${c.breakEven}` : ''}{c.noSkill ? ` · no-skill ${c.noSkill}` : ''}</p> : null}
+      {c.note ? <p className={own.line}>{c.note}</p> : null}
+    </section>)}
   </div>;
 }
 
-export default function PaperLedger() {
-  const [kind, setKind] = useState('LIVE');
+/** One row per family; the row opens its cells. */
+function ScoreRows({rows, kind}) {
+  const drawer = useDrawer();
+  return <ul className={own.rows} data-testid="paper-ledger-cells">
+    <li className={`${own.head} ${own.prow}`} aria-hidden="true"><span>Idea family</span><span>Scored</span><span>Judgeable</span><span>After costs (judged)</span></li>
+    {rows.map(r => <li key={r.key}>
+      <button type="button" className={`${own.row} ${own.prow}`} data-testid="paper-family-row" data-family={r.key}
+        title={`${r.title}: ${r.n} trades scored, ${r.judgedText} · open its scores`}
+        onClick={() => drawer.open({id: `paper:${kind}:${r.key}`, title: r.title, state: <Chip tone="dec">{simulationLabel(kind)}</Chip>, body: <FamilyCells row={r} kind={kind} />})}>
+        <span className={own.name}>{r.title}</span>
+        <span className={own.num}>{r.n}<span className={own.sr}> trades</span></span>
+        <span className={own.num}>{r.judgedText}</span>
+        <span className={own.chips}>{r.judged.length ? r.judged.slice(0, 3).map(c => <span key={c.key} className={own.dim}>{c.split} <span className={own.fig} data-tone={c.tone}>{c.r || c.hit || '—'}</span></span>)
+          : <span className={own.dim}>too few to judge</span>}</span>
+      </button>
+    </li>)}
+  </ul>;
+}
+
+function SessionRows({items = [], kind}) {
+  if (!items.length) return <p className={own.line}>No paper rows for this session.</p>;
+  return <ul className={own.rows} data-testid="paper-session-rows">{items.map((item, index) => <li key={`${item.idea_id || item.rule_version_id || item.session}-${index}`}
+    className={`${own.row} ${own.srow}`} data-result={resultTone(item.net_r)}>
+    <span className={own.name}>{item.tradingsymbol || item.symbol || 'Instrument not recorded'}</span>
+    <span className={own.fig} data-tone={signTone(item.net_r)}>{Number.isFinite(item.net_r) ? rFormat.rText(item.net_r) : '—'}</span>
+    <span className={own.dim}>{pretty(item.outcome)} · {item.family || 'family not recorded'} · {item.provenance || kind}{item.entry_at ? ` · ${istStamp(item.entry_at) || 'time unavailable'}` : ''}</span>
+  </li>)}</ul>;
+}
+
+/**
+ * The paper-score cards for this kind (LIVE / REPLAY): `scores` (one row per family, w 2) and `sessions` (the session
+ * picker and its rows). Grid cards for the page's PageLayout.
+ */
+export function usePaperScoreCards(kind) {
   const [selectedSession, setSelectedSession] = useState('');
   const [sessionResult, setSessionResult] = useState(null);
   const [sessionError, setSessionError] = useState('');
@@ -80,69 +90,38 @@ export default function PaperLedger() {
   useEffect(() => {
     if (!sessions.includes(selectedSession)) setSelectedSession(sessions[sessions.length - 1] || '');
   }, [sessions, selectedSession]);
+  useEffect(() => { setSessionResult(null); setSessionError(''); }, [kind]);
 
   async function showSession() {
     if (!selectedSession) return;
-    setSessionLoading(true);
-    setSessionError('');
-    setSessionResult(null);
-    try {
-      setSessionResult(await fetchLedgerSession(fetch, selectedSession, kind));
-    } catch (error) {
-      setSessionError(error?.message || 'Session rows could not be loaded');
-    } finally {
-      setSessionLoading(false);
-    }
+    setSessionLoading(true); setSessionError(''); setSessionResult(null);
+    try { setSessionResult(await fetchLedgerSession(fetch, selectedSession, kind)); }
+    catch (error) { setSessionError(error?.message || 'Session rows could not be loaded'); }
+    finally { setSessionLoading(false); }
   }
 
-  function chooseKind(next) {
-    setKind(next);
-    setSessionResult(null);
-    setSessionError('');
-  }
-
-  const cells = Array.isArray(scores.data?.cells) ? scores.data.cells : [];
-  const latestRun = Array.isArray(scores.data?.runs) ? scores.data.runs[scores.data.runs.length - 1] : null;
-  return (
-    <div className={s.root} data-testid="paper-ledger-page">
-      <section className={s.banner} data-testid="paper-ledger-banner" aria-label={simulationLabel(kind)}>
-        <strong>{simulationLabel(kind)}</strong>
-        <span>Decision support only. No orders are placed, changed or cancelled.</span>
-        {latestRun?.built_at ? <small>Scores built {istStamp(latestRun.built_at) || 'time unavailable'}</small> : null}
-      </section>
-
-      <div className={s.toolbar}>
-        <div className={s.mode} role="group" aria-label="Score source">
-          <button className={s.button} type="button" aria-pressed={kind === 'LIVE'} onClick={() => chooseKind('LIVE')}>Live scores</button>
-          <button className={s.button} type="button" aria-pressed={kind === 'REPLAY'} onClick={() => chooseKind('REPLAY')}>Replay scores</button>
-        </div>
-        <label className={s.sessionPicker}>Session date
-          <select className={s.select} value={selectedSession} onChange={event => { setSelectedSession(event.target.value); setSessionResult(null); setSessionError(''); }}>
-            {sessions.length ? sessions.map(date => <option key={date} value={date}>{date}</option>) : <option value="">No sessions available</option>}
-          </select>
-        </label>
-        <button className={s.button} type="button" onClick={showSession} disabled={!selectedSession || sessionLoading}>
-          {sessionLoading ? 'Loading session…' : 'Show session'}
-        </button>
-      </div>
-
-      {scores.isPending && !scores.data ? <p className={s.state} role="status">Loading {kind === 'REPLAY' ? 'replay' : 'paper'} scores…</p> : null}
-      {scores.error ? <p className={`${s.state} ${s.error}`} role="alert">Scores unavailable: {scores.error?.message || 'Request failed'}</p> : null}
-      {scores.data?.status === 'UNAVAILABLE' ? <p className={s.state} role="status">{scores.data.reason || 'No scores are available yet.'}</p> : null}
-      {scores.data?.status === 'OK' ? <>
-        <p className={s.summary}>{kind === 'REPLAY' ? 'Replay results are separate from live paper scores.' : `${scores.data.live_rows ?? 0} live paper rows · minimum sample ${scores.data.min_n ?? 'not available'}`}</p>
-        {cells.length ? <div className={s.grid} data-testid="paper-ledger-cells">
-          {cells.map((cell, index) => <ScoreCard key={`${cell.family}-${cell.rule_version_id || cell.rule_version}-${cell.gate_verdict}-${cell.split}-${index}`} cell={cell} kind={kind} />)}
-        </div> : <p className={s.state}>No scored cells are available for this source.</p>}
-      </> : null}
-
-      <section className={s.session} aria-labelledby="paper-ledger-session-heading" data-testid="paper-ledger-session">
-        <h2 id="paper-ledger-session-heading">Session rows</h2>
-        <p className={s.summary}>Inspect the paper rows recorded for one session. Replay rows stay in the replay view.</p>
-        {sessionError ? <p className={`${s.state} ${s.error}`} role="alert">Session rows unavailable: {sessionError}</p> : null}
-        {sessionResult?.status === 'UNAVAILABLE' ? <p className={s.state} role="status">{sessionResult.reason || 'No rows are available for this session.'}</p> : null}
-        {sessionResult?.status === 'OK' ? <SessionCards items={sessionResult.items} kind={kind} /> : null}
-      </section>
+  const rows = scores.data?.status === 'OK' ? familyScoreRows(scores.data, kind) : [];
+  const label = <Chip tone="dec">{simulationLabel(kind)}</Chip>;
+  const scoreCard = scores.error ? {id: 'scores', title: 'Paper scores by idea family', state: 'na', reason: `Scores unavailable: ${scores.error?.message || 'Request failed'}`}
+    : scores.data?.status === 'UNAVAILABLE' ? {id: 'scores', title: 'Paper scores by idea family', state: 'na', reason: scores.data.reason || 'No scores are available yet.'}
+      : {id: 'scores', title: kind === 'REPLAY' ? 'Replay scores by idea family' : 'Paper scores by idea family', w: 2, chip: label, count: rows.length || null, urgency: 'info',
+        body: scores.isPending && !scores.data ? <p className="ui-state" role="status">Loading {kind === 'REPLAY' ? 'replay' : 'paper'} scores…</p>
+          : rows.length ? <ScoreRows rows={rows.slice(0, ROWS_IN_CARD)} kind={kind} /> : <p className={own.line}>No scored cells are available for this source.</p>,
+        full: rows.length > ROWS_IN_CARD ? <ScoreRows rows={rows.slice(ROWS_IN_CARD)} kind={kind} /> : undefined,
+        footer: 'Mean R after costs of the scores with enough trades; a row opens every score of that family'};
+  const sessionCard = {id: 'sessions', title: 'Session rows', chip: label, urgency: 'info', body: <section aria-labelledby="paper-ledger-session-heading" data-testid="paper-ledger-session">
+    <h3 id="paper-ledger-session-heading" className="ui-sr">Session rows</h3>
+    <div className={own.form}>
+      <label>Session date
+        <select value={selectedSession} onChange={event => { setSelectedSession(event.target.value); setSessionResult(null); setSessionError(''); }}>
+          {sessions.length ? sessions.map(date => <option key={date} value={date}>{date}</option>) : <option value="">No sessions available</option>}
+        </select>
+      </label>
+      <button className="ui-btn" type="button" onClick={showSession} disabled={!selectedSession || sessionLoading}>{sessionLoading ? 'Loading session…' : 'Show session'}</button>
     </div>
-  );
+    {sessionError ? <p className={own.said} data-ok="no" role="alert">Session rows unavailable: {sessionError}</p> : null}
+    {sessionResult?.status === 'UNAVAILABLE' ? <p className={own.said} role="status">{sessionResult.reason || 'No rows are available for this session.'}</p> : null}
+    {sessionResult?.status === 'OK' ? <SessionRows items={sessionResult.items} kind={kind} /> : null}
+  </section>};
+  return [scoreCard, sessionCard];
 }

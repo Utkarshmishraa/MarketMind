@@ -28,8 +28,6 @@
 .mark:focus-visible, .tag:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .saved { margin: 0; font-size: var(--f12); color: var(--ok); }
 .err { margin: 0; font-size: var(--f12); color: var(--crit); }
-.fams { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: var(--f12); color: var(--muted); }
-.fams b { color: var(--text); font-weight: 600; }
 .drawer { display: flex; flex-direction: column; gap: 6px; }
 .label { margin: 0; font-size: var(--f12); color: var(--act); }
 .sub { margin: 8px 0 2px; font-size: var(--f14); }
