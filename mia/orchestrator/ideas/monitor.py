@@ -1372,17 +1372,23 @@ async def _exit_values(state: dict, quotes, now: datetime, watch: bool = False) 
     cards = [(item, c) for item, c in cards if isinstance(c, dict) and c.get("tradingsymbol")
              and (item.get("payload") or {}).get("idea_id")]
     state["liquidity_watch"] = []
-    if not rows and not (watch and cards):
+    # T-2435: the open outside-call watchlist contracts (worker pass only, capped by alerts.yaml outside_watchlist) ride
+    # the SAME batched read: no other quote request
+    outside = state.get("outside_contracts") or [] if watch else []
+    if not rows and not (watch and cards) and not outside:
         return
     contracts = [{"tradingsymbol": str(r["tradingsymbol"]).upper(), "instrument_token": r.get("instrument_token"),
                   "lot_size": r.get("lot_size"), "strike": r.get("strike"),
                   "option_type": r.get("option_type")} for r in rows]
     contracts += [c for _, c in cards]
+    contracts += outside
     try:
         answers = await quotes(contracts)
         failed = None
     except Exception as exc:  # noqa: BLE001 - every row then says why (labelled LTP fallback)
         answers, failed = {}, f"option quote read failed ({type(exc).__name__})"
+    if outside:
+        state["outside_answers"] = {c["tradingsymbol"]: (answers or {}).get(c["tradingsymbol"]) for c in outside}
     limits = option_quality()
     missing = failed or "no live quote came back for this contract in this read"
     for row in rows:
@@ -1478,6 +1484,28 @@ def _desk_actions(store, lanes: dict[str, list[dict]], now: datetime, writes: bo
     return desk_action.why_none(seen, now)
 
 
+def _outside_items(store, rows, now: datetime) -> list[dict]:
+    """T-2435: the open outside-call watchlist (orchestrator/outside_watchlist.py) of the store's trading database;
+    [] when unreadable (logged; ideas and positions are never affected)."""
+    from orchestrator import outside_watchlist
+    try:
+        return outside_watchlist.open_items(store.database_path, rows, now.astimezone(IST).date())["items"]
+    except Exception:  # noqa: BLE001 - retried on the next pass
+        _log.warning("outside_watchlist_read_failed", exc_info=True)
+        return []
+
+
+def _report_outside(store, state: dict, now: datetime) -> None:
+    """T-2435: the watchlist's level alerts reported to the one alert service (worker pass only, never a GET)."""
+    from orchestrator import outside_watchlist
+    try:
+        with store.connect() as conn:
+            outside_watchlist.report_levels_in(conn, state.get("outside_items") or [], state.get("outside_answers") or {},
+                                               now, getattr(store, "change_bus", None))
+    except Exception:  # noqa: BLE001 - retried on the next pass (a level alerts once: the service keeps its ref)
+        _log.warning("outside_watchlist_report_failed", exc_info=True)
+
+
 def _report_liquidity(store, subjects: list[dict] | None, now: datetime) -> None:
     """T-1335: the liquidity watch reported to the one alert service (worker pass only, never a GET)."""
     from orchestrator.alerts import service as alert_service
@@ -1532,6 +1560,11 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
                                     persist_early_exit, writes)
     if writes and getattr(store, "mode", "LIVE") == "LIVE":   # T-1187: the worker pass only, never a GET
         await asyncio.to_thread(report_monitoring, store, state, tracker_reason, now)
+    live_pass = writes and getattr(store, "mode", "LIVE") == "LIVE"
+    if quotes is not None and live_pass:   # T-2435: the outside-call watchlist contracts join the pass's one quote read
+        state["outside_items"] = await asyncio.to_thread(_outside_items, store, rows, now)
+        from orchestrator import outside_watchlist
+        state["outside_contracts"] = outside_watchlist.quote_contracts(state["outside_items"])
     if quotes is not None:
         t = stage_timing.clock()
         try:
@@ -1541,6 +1574,8 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
         if writes and getattr(store, "mode", "LIVE") == "LIVE":   # T-1335: the worker pass only, never a GET
             await asyncio.to_thread(stage_timing.timed, "build.liquidity_watch", _report_liquidity, store,
                                     state.get("liquidity_watch"), now)
+            if state.get("outside_items"):   # T-2435: one alert per level and outside call, in session only
+                await asyncio.to_thread(_report_outside, store, state, now)
     if writes and getattr(store, "mode", "LIVE") == "LIVE":   # T-1345: the worker pass only, never a GET (T-442)
         await asyncio.to_thread(stage_timing.timed, "build.alert_snapshots", record_shown_cards, store, state, cfg, now)
     state["writes"] = writes   # T-2111: only the worker pass reports a TAKE transition to the alert service
