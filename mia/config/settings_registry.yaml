@@ -817,7 +817,7 @@ settings:
     enabled: true
     max_open_same_side: 3
   label: Open option ideas of one direction (cap)
-  meaning: 'T-2014. At most max_open_same_side option ideas of one direction (bullish CE / bearish PE) raised and live at a time across all stocks and indices. The next one is recorded with reason SIDE_CAP and shown as information, not approvable. Decided once per idea at its first entry alert.'
+  meaning: 'T-2014. At most max_open_same_side option ideas of one direction (bullish CE / bearish PE) raised and live at a time across all stocks and indices. The next one is recorded with reason SIDE_CAP and shown as information, not approvable. Owner 30 Oct 2026: only live ideas hold a slot (an idea that ended, or whose entry card lapsed, was rejected or is information only, frees it); the cap is decided again at every entry alert, and a held idea becomes approvable inside its own approval window when a slot frees.'
   unit: block
   range: 'enabled true | false; max_open_same_side >= 1'
   risk_class: TRADING_RULE

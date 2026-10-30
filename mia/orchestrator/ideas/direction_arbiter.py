@@ -88,10 +88,14 @@ def older_fact(row: dict, hhmm: str | None) -> str:
 
 # T-2014 (expert review 26 Oct 2026 #6: 10 PE ideas at 09:xx, then 21 CE at 10:xx = one market bet copied across 40
 # names): at most ``side_cap.max_open_same_side`` OPTION ideas of one direction (bullish / bearish) raised and live at a
-# time across ALL underlyings. Decided once per idea at its first entry event (table ``idea_side_cap``); an idea over
-# the cap is recorded with reason SIDE_CAP and shown as information only, never approvable. UNCALIBRATED.
+# time across ALL underlyings (table ``idea_side_cap``); an idea over the cap is recorded with reason SIDE_CAP and
+# shown as information only, not approvable. UNCALIBRATED. Owner 30 Oct 2026: only LIVE ideas hold a slot (raised, not
+# ended, and an entry card still pending or approved: a LAPSED, rejected or information-only card frees it), the cap is
+# decided again on every new entry event, and a held idea is decided again when a slot frees (IdeaStore._side_cap,
+# _open_same_side, _reopen_side_capped).
 SIDE_CAP_KEY = "side_cap"
 SIDE_CAP_REASON = "SIDE_CAP"
+SIDE_CAP_SLOT_STATUSES = ("PENDING_APPROVAL", "APPROVED")   # an entry card in one of these keeps its idea's slot
 SIDE_CAP_DEFAULTS = {"enabled": True, "max_open_same_side": 3}
 
 

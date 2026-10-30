@@ -28,7 +28,48 @@ REASON_WORDS = {
     "min_score": "score below the minimum", "session_budget": "the day's alert budget was full",
     "follows_silenced_idea": "follows a held-back idea", "levels_invalid": "levels did not check out",
     "duplicate": "repeat of an alert already shown", "cap": "your daily alert cap was reached",
+    # T-2401: holds recorded on the idea's own entry card (idea store), not in idea_notify_log
+    "side_cap": "per-side limit full", "regime_against": "against the market trend",
+    "backtest_hold": "held by the backtest", "direction_conflict": "an opposite idea on the same stock is live",
+    "liquidity": "quote too thin to trade", "quote_pending": "no live quote yet",
+    "information_only": "shown as information only",
 }
+# T-2401: the holds a routed entry card can carry, in the order the idea store applies them (IdeaStore.save_ideas: the
+# backtest hold first, then the direction arbiter, the regime rule, the side cap)
+CARD_HOLDS = ("backtest_hold", "direction_conflict", "regime_against", "side_cap")
+OPEN_CARD = ("PENDING_APPROVAL", "APPROVED", "REJECTED", "LAPSED")   # the card reached the trader as approvable
+
+
+def card_holds(cards: list[dict], quotes: dict[str, str | None]) -> dict[str, str]:
+    """Pure (tested): {idea_id: why its entry did not reach the trader as a takeable card}. ``cards``: the session's
+    entry cards {idea_id, status, side_cap, regime_held, conflict_held, backtest_held}, oldest first; ``quotes``:
+    {idea_id: the quote verdict when its card was first shown}. An idea with a card that reached the trader as
+    approvable is held only by its quote (THIN -> liquidity, NO_QUOTE -> quote_pending); otherwise its latest card
+    names the rule that kept it information only."""
+    by_idea: dict[str, list[dict]] = {}
+    for card in cards:
+        by_idea.setdefault(card["idea_id"], []).append(card)
+    out: dict[str, str] = {}
+    for idea_id, rows in by_idea.items():
+        if any(r["status"] in OPEN_CARD for r in rows):
+            verdict = quotes.get(idea_id)
+            if verdict == "THIN":
+                out[idea_id] = "liquidity"
+            elif verdict == "NO_QUOTE":
+                out[idea_id] = "quote_pending"
+            continue
+        last = rows[-1]
+        if last["status"] == "HELD_BACKTEST" or last.get("backtest_held"):
+            out[idea_id] = "backtest_hold"
+        elif last.get("conflict_held"):
+            out[idea_id] = "direction_conflict"
+        elif last.get("regime_held"):
+            out[idea_id] = "regime_against"
+        elif last.get("side_cap"):
+            out[idea_id] = "side_cap"
+        else:
+            out[idea_id] = "information_only"
+    return out
 
 
 def _gate(detail_json: str | None) -> dict | None:
@@ -42,8 +83,12 @@ def _gate(detail_json: str | None) -> dict | None:
     return {k: gate.get(k) for k in ("verdict", "code", "mode", "reason")}
 
 
-def summarize(ideas: list[dict], notify: list[dict], gates: dict[str, dict]) -> list[dict]:
-    """Pure: one row per family from the session's ideas, notify-log rows and latest gate per family (tested)."""
+def summarize(ideas: list[dict], notify: list[dict], gates: dict[str, dict],
+              holds: dict[str, str] | None = None) -> list[dict]:
+    """Pure: one row per family from the session's ideas, notify-log rows and latest gate per family (tested).
+    T-2401: ``holds`` ({idea_id: reason}, ``card_holds``): an idea routed to the inbox whose card was held (side cap,
+    regime, backtest, liquidity, quote) counts as held back by that reason, not as alerted."""
+    holds = holds or {}
     fams: dict[str, dict] = {}
     for idea in ideas:
         f = fams.setdefault(idea["family"] or "UNKNOWN", {"family": idea["family"] or "UNKNOWN", "ideas": 0, "alerted": 0,
@@ -62,7 +107,9 @@ def summarize(ideas: list[dict], notify: list[dict], gates: dict[str, dict]) -> 
             cur["shown"] = True
         else:
             cur["reason"] = row["reason"] or "unknown"
-    for (family, _), state in per_idea.items():
+    for (family, idea_id), state in per_idea.items():
+        if state["shown"] and idea_id in holds:   # T-2401: routed, but its card was held
+            state.update(shown=False, reason=holds[idea_id])
         f = fams.setdefault(family, {"family": family, "ideas": 0, "alerted": 0, "held": 0, "held_by": {}, "last_idea_at": None})
         if state["shown"]:
             f["alerted"] += 1
@@ -105,14 +152,38 @@ def build(store, session: date) -> dict:
                 g = _gate(r["detail_json"])
                 if g:
                     gates[r["family"] or "UNKNOWN"] = g   # the latest verdict per family wins
+            cards, quotes = _cards(conn, store.mode, day)
     except Exception as exc:  # noqa: BLE001 - stated, never zero
         log.warning("why_quiet_unreadable error=%s", type(exc).__name__)
         return {"session": day, "state": "UNAVAILABLE", "reason": f"idea store unreadable ({type(exc).__name__})", "families": []}
-    rows = summarize(ideas, notify, gates)
+    rows = summarize(ideas, notify, gates, card_holds(cards, quotes))
     return {"session": day, "state": "OK" if rows else "EMPTY", "families": rows,
             "as_of": datetime.now(IST).isoformat(),
             "basis": "Ideas the engine produced on this session, the alerts that reached you and the rules that held the rest "
-                     "back (idea_notify_log), with the latest backtest-gate verdict per family. Read-only."}
+                     "back (idea_notify_log, and each idea's entry card: per-side limit, market trend, backtest, quote), "
+                     "with the latest backtest-gate verdict per family. Read-only."}
+
+
+def _cards(conn, mode: str, day: str) -> tuple[list[dict], dict[str, str | None]]:
+    """T-2401: the session's entry cards with the holds they carry, and each idea's first-shown quote verdict."""
+    from orchestrator.ideas.level_check import ENTRY_TYPES
+    from orchestrator.inbox import IDEA_ID_EXPR
+    marks = ",".join("?" * len(ENTRY_TYPES))
+    cards = [dict(r) for r in conn.execute(
+        f"SELECT {IDEA_ID_EXPR} AS idea_id, status,"
+        " json_extract(payload_json, '$.side_cap.capped') AS side_cap,"
+        " json_extract(payload_json, '$.intraday_regime.held') AS regime_held,"
+        " json_extract(payload_json, '$.direction_conflict.holds_newer') AS conflict_held,"
+        " json_extract(payload_json, '$.backtest_hold') IS NOT NULL AS backtest_held"
+        f" FROM notification_inbox WHERE {IDEA_ID_EXPR} IN (SELECT idea_id FROM ideas WHERE mode=? AND opened_session=?)"
+        f" AND json_extract(payload_json, '$.event_type') IN ({marks})"
+        " ORDER BY COALESCE(event_at, received_at), rowid", (mode, day, *ENTRY_TYPES))]
+    quotes: dict[str, str | None] = {}
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='idea_alert_snapshots'").fetchone():
+        for r in conn.execute("SELECT idea_id, quote_verdict FROM idea_alert_snapshots WHERE mode=? AND session=?"
+                              " ORDER BY first_shown_at", (mode, day)):
+            quotes[r["idea_id"]] = r["quote_verdict"]   # the latest card shown wins
+    return cards, quotes
 
 
 def build_router(store) -> APIRouter:

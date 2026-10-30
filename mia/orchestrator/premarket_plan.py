@@ -414,7 +414,7 @@ def morning_brief_block(backdrop: dict, calendar: dict, yesterday: dict, now: da
     levels (OI walls, max pain) stay as context beside it, never mixed into the ladder."""
     regime = backdrop["regime"]
     # T-1980: the bias is the regime owner's word (orchestrator.regime_vocab); a label it keeps without a direction
-    # (LOW/HIGH_VOLATILITY, UNCERTAIN, ...) stays UNAVAILABLE with regime_vocab's plain reason naming the label.
+    # (HIGH_VOLATILITY, UNCERTAIN, ...) stays UNAVAILABLE with regime_vocab's plain reason naming the label.
     reason = regime.get("reasons", {}).get("canonical") or no_trend_reason(regime)
     bias = {"value": "UNAVAILABLE" if reason else regime.get("canonical"), "native": regime.get("native"),
             "source": regime.get("source") or "Orchestrator regime snapshot",
