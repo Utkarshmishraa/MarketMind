@@ -269,6 +269,6 @@ def test_quarantined_rows_are_hidden_by_default_and_shown_on_request(tmp_path):
 
 
 def test_api_query_parameter_shows_quarantined(tmp_path):
-    from orchestrator.ideas import router as ideas_router
-    source = open(ideas_router.__file__, encoding="utf-8").read()
+    from orchestrator.ideas.router import idea_lists, inbox_reads
+    source = "".join(open(m.__file__, encoding="utf-8").read() for m in (idea_lists, inbox_reads))
     assert source.count("include_quarantined: bool = False") >= 2

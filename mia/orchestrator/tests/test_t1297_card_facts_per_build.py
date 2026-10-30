@@ -20,7 +20,7 @@ from datetime import datetime
 from types import SimpleNamespace
 
 from orchestrator.ideas import card_risk
-from orchestrator.ideas.router import ANNOTATE_CONCURRENCY
+from orchestrator.ideas.router.card_annotation import ANNOTATE_CONCURRENCY
 from orchestrator.ideas.series import IST
 
 UNDERLYINGS = ("NIFTY", "BANKNIFTY", "RELIANCE")

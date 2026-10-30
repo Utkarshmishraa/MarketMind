@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import copy
 
-from orchestrator.ideas import monitor_shared, router as ideas_router
+from orchestrator.ideas import monitor_shared, read_views
 from orchestrator.tests.test_t566_monitor_desk_diet import joined
 
 VIX = {"state": "OK", "close": 12.5, "session": "2026-10-28", "change_pct": -1.2, "percentile_1y": 20.0, "n": 250,
@@ -66,8 +66,8 @@ def test_shape_monitor_shares_on_the_default_and_desk_views_and_never_changes_th
     result = body([card(0), card(1)])
     kept = copy.deepcopy(result)
     for view in (None, "desk"):
-        shaped = ideas_router.shape_monitor(result, view)
+        shaped = read_views.shape_monitor(result, view)
         assert shaped["shared"]["facts"]["vix"]["value"] == VIX, view
         assert all("vix" not in r for r in shaped["queue"]["items"]), view
     assert result == kept                                                         # the build is shared by every view
-    assert "shared" not in ideas_router.shape_monitor(result, "alerts")
+    assert "shared" not in read_views.shape_monitor(result, "alerts")

@@ -2,7 +2,7 @@
 
 idea_chart built price levels with idea["targets"][0] (IndexError for an idea without targets) and drew an OPTION
 idea's PREMIUM entry/stop on the underlying's price axis."""
-from orchestrator.ideas.router import chart_levels
+from orchestrator.ideas.router.idea_review import chart_levels
 
 OPTION = {"kind": "OPTION", "entry": 104.0, "stop": 83.0, "targets": [119.0, 134.0, 149.0],
           "underlying_invalidation": 3298.5, "events": [{"detail": {"stop": 83.0, "targets": [119.0, 134.0, 149.0]}}]}
