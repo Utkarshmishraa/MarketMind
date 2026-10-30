@@ -12,13 +12,12 @@ def _indexes(conn):
 
 
 def test_new_database_gets_the_day_index(tmp_path):
-    conn = SnapshotStore(tmp_path / "snapshots.db").connect()
-    assert INDEX in _indexes(conn)
-    plan = " | ".join(r[3] for r in conn.execute(
-        "EXPLAIN QUERY PLAN SELECT MAX(captured_at) FROM chain_snapshots WHERE symbol = ? AND substr(captured_at, 1, 10) = ?",
-        ("NIFTY", "2026-10-22")))
+    with SnapshotStore(tmp_path / "snapshots.db").connect() as conn:
+        assert INDEX in _indexes(conn)
+        plan = " | ".join(r[3] for r in conn.execute(
+            "EXPLAIN QUERY PLAN SELECT MAX(captured_at) FROM chain_snapshots WHERE symbol = ? AND substr(captured_at, 1, 10) = ?",
+            ("NIFTY", "2026-10-22")))
     assert INDEX in plan, plan
-    conn.close()
 
 
 def test_legacy_key_migration_keeps_the_day_index_and_rows(tmp_path):
@@ -35,7 +34,6 @@ def test_legacy_key_migration_keeps_the_day_index_and_rows(tmp_path):
             '2026-10-28', 'KITE_LIVE');
     """)
     legacy.close()
-    conn = SnapshotStore(path).connect()
-    assert INDEX in _indexes(conn)
-    assert conn.execute("SELECT COUNT(*) FROM chain_snapshots").fetchone()[0] == 1
-    conn.close()
+    with SnapshotStore(path).connect() as conn:
+        assert INDEX in _indexes(conn)
+        assert conn.execute("SELECT COUNT(*) FROM chain_snapshots").fetchone()[0] == 1
