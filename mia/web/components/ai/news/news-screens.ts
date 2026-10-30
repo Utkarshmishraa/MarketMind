@@ -131,6 +131,15 @@ export interface CardPlanInput {
   unread?: string[];
 }
 
+/** Grid columns each card takes (T-2490): few cards share the whole row width (2 cards on 3 columns: 2 + 1; one card: all)
+ *  so the page is never half empty; 4+ cards, or a one-column phone, keep one column each. */
+export function cardWidths(count: number, cols: number | null): number[] {
+  const c = Math.max(1, cols || 1);
+  if (count < 1 || count >= c) return Array.from({length: Math.max(0, count)}, () => 1);
+  const base = Math.floor(c / count), extra = c % count;
+  return Array.from({length: count}, (_, i) => base + (i < extra ? 1 : 0));
+}
+
 const titled = (t: string, n: number) => `${t} · ${n}`;
 
 /** The cards in reading order: what touches you first (act, watch), then other stocks, then stories naming no stock.

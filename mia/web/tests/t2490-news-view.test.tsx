@@ -7,9 +7,9 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup, renderToString} from 'react-dom/server';
 import {DrawerProvider} from '../components/ui/Drawer';
 import {mapStory, rowTime, storyAi} from '../components/ai/news/model';
-import {biggestMove, groupBySymbol, holdingSymbols, ideaSymbols, movesBySymbol, moveText, positionSymbols, symbolsNeedingPrice,
+import {symbolKind, biggestMove, groupBySymbol, holdingSymbols, ideaSymbols, movesBySymbol, moveText, positionSymbols, symbolsNeedingPrice,
   underlyingOf, watchlistSymbols, MOVE_UNAVAILABLE} from '../components/ai/news/priority';
-import {newsCardPlan, newsKpis, NEWS_STALE_AFTER_S} from '../components/ai/news/news-screens';
+import {cardWidths, newsCardPlan, newsKpis, NEWS_STALE_AFTER_S} from '../components/ai/news/news-screens';
 import {Move, NewsToolbar, StoryFull, StoryRows, SymbolRows} from '../components/ai/news/NewsBoard';
 
 const NOW = Date.parse('2026-10-30T06:00:00Z');   // 11:30 IST
@@ -49,9 +49,9 @@ describe('T-2490 grouping by symbol and ranking', () => {
   it('one row per symbol, ranked position > holding > watchlist > idea > other; stories naming no stock apart', () => {
     expect(view.mine.map((r) => [r.symbol, r.tie])).toEqual([['RELIANCE', 'position'], ['INFY', 'holding']]);
     expect(view.watch.map((r) => [r.symbol, r.tie])).toEqual([['TATAMOTORS', 'watchlist'], ['HDFCBANK', 'idea']]);
-    expect(view.other.map((r) => r.symbol)).toEqual(['SBIN', 'NIFTY']);   // newest story first
+    expect(view.other.map((r) => r.symbol)).toEqual(['SBIN']);   // NIFTY is an index: market-wide, not a stock
     expect(view.india.map((s) => s.title)).toEqual(['Rupee falls']);
-    expect(view.market.map((s) => s.title)).toEqual(['Undated oil story']);
+    expect(view.market.map((s) => s.title)).toEqual(['Index rally', 'Undated oil story']);
   });
   it('a row holds every story naming its symbol, newest first; the count is distinct stories touching you', () => {
     const rel = view.mine[0];
@@ -80,13 +80,40 @@ describe('T-2490 grouping by symbol and ranking', () => {
   it('with nothing of yours, every stock is "other"', () => {
     const v = groupBySymbol(stories, {});
     expect([v.mine.length, v.watch.length, v.touching]).toEqual([0, 0, 0]);
-    expect(v.other.map((r) => r.symbol).sort()).toEqual(['HDFCBANK', 'INFY', 'NIFTY', 'RELIANCE', 'SBIN', 'TATAMOTORS']);
+    expect(v.other.map((r) => r.symbol).sort()).toEqual(['HDFCBANK', 'INFY', 'RELIANCE', 'SBIN', 'TATAMOTORS']);
   });
   it('nothing twice: a story sits in at most one card section unless it names several stocks (then once per stock row)', () => {
     const symbolless = new Set([...view.india, ...view.market].map((s) => s.key));
     const inRows = [...view.mine, ...view.watch, ...view.other].flatMap((r) => r.stories.map((s) => s.key));
     expect(inRows.some((k) => symbolless.has(k))).toBe(false);
     for (const r of [...view.mine, ...view.watch, ...view.other]) expect(new Set(r.stories.map((s) => s.key)).size).toBe(r.stories.length);
+  });
+});
+
+describe('T-2490 refinements: what a symbol is, and card widths', () => {
+  it('one rule: indices, commodities and currency pairs are not stocks', () => {
+    for (const s of ['NIFTY', 'NIFTY50', 'NIFTYBANK', 'BANKNIFTY', 'FINNIFTY', 'SENSEX']) expect(symbolKind(s)).toBe('index');
+    for (const s of ['XAUUSD', 'XAGUSD', 'CRUDEOIL']) expect(symbolKind(s)).toBe('commodity');
+    expect(['USDINR', 'EURUSD'].map(symbolKind)).toEqual(['currency', 'currency']);
+    for (const s of ['INFY', 'RELIANCE', 'NIFTYBEES', 'GOLDBEES', 'M&M']) expect(symbolKind(s)).toBe('stock');   // ETFs trade like stocks
+  });
+  it('their stories go market-wide, not under "Other stocks"; an index you hold still gets its row; a mixed story keeps its stock', () => {
+    const list = [story('x', 'Gold jumps', ['XAUUSD', 'XAGUSD'], '2026-10-30T05:00:00Z'), story('y', 'Sensex ends up', ['SENSEX'], '2026-10-30T04:00:00Z'),
+      story('z', 'Infosys and Nifty', ['INFY', 'NIFTY50'], '2026-10-30T03:00:00Z')];
+    const v = groupBySymbol(list, {});
+    expect(v.other.map((r) => r.symbol)).toEqual(['INFY']);
+    expect(v.market.map((s) => s.title)).toEqual(['Gold jumps', 'Sensex ends up']);
+    expect(groupBySymbol(list, {positions: ['SENSEX']}).mine.map((r) => r.symbol)).toEqual(['SENSEX']);
+  });
+  it('few cards share the row width; four or more, or a phone, keep one column each', () => {
+    expect(cardWidths(1, 3)).toEqual([3]);
+    expect(cardWidths(2, 3)).toEqual([2, 1]);
+    expect(cardWidths(2, 4)).toEqual([2, 2]);
+    expect(cardWidths(3, 3)).toEqual([1, 1, 1]);
+    expect(cardWidths(5, 3)).toEqual([1, 1, 1, 1, 1]);
+    expect(cardWidths(2, 1)).toEqual([1, 1]);
+    expect(cardWidths(2, null)).toEqual([1, 1]);
+    expect(cardWidths(0, 3)).toEqual([]);
   });
 });
 
@@ -135,8 +162,8 @@ describe('T-2490 cards', () => {
   const ok = {status: 'ok' as const, loaded: 9, matching: 9};
   it('reading order: yours (act), watchlist and ideas (watch), other stocks, India effect, market-wide', () => {
     const plan = newsCardPlan(view, ok);
-    expect(plan.map((p) => [p.id, p.urgency, p.count])).toEqual([['mine', 'act', 2], ['watch', 'watch', 2], ['other', 'info', 2],
-      ['india', 'info', 1], ['market', 'info', 1]]);
+    expect(plan.map((p) => [p.id, p.urgency, p.count])).toEqual([['mine', 'act', 2], ['watch', 'watch', 2], ['other', 'info', 1],
+      ['india', 'info', 1], ['market', 'info', 2]]);
     expect(plan[0].title).toBe('Your positions and holdings · 2');
     expect(plan.length).toBeLessThanOrEqual(10);
   });

@@ -14,7 +14,7 @@
 // already make (one React Query key each), and one batched price read of your stocks in the news.
 import {useEffect, useState, type ReactNode} from 'react';
 import {useQueries, useQuery, useQueryClient} from '@tanstack/react-query';
-import {AiLabel, PageLayout, useDrawer, type GridCard} from '@/components/ui';
+import {AiLabel, PageLayout, useDrawer, useGridCols, type GridCard} from '@/components/ui';
 import {getKiteHoldingsResult, getMarketNews} from '@/lib/api-client';
 import {istDateTime} from '@/lib/ist-format';
 import {newsQuery} from '@/hooks/useNews';
@@ -33,7 +33,7 @@ import {useAiStatus} from '../useAiStatus';
 import {mapFeed, NEWS_PAGE_SIZE, rowTime, WINDOWS, type StoryView} from './model';
 import {groupBySymbol, holdingSymbols, ideaSymbols, movePct, movesBySymbol, MOVE_UNAVAILABLE, positionSymbols, symbolsNeedingPrice,
   TIE_WORD, watchlistSymbols, type SymbolRow} from './priority';
-import {newsCardPlan, newsKpis, ROWS_IN_CARD, type CardPlan} from './news-screens';
+import {cardWidths, newsCardPlan, newsKpis, ROWS_IN_CARD, type CardPlan} from './news-screens';
 import own from './News.module.css';
 
 const selectAi = (board: OpsBoard) => board.ai;
@@ -225,6 +225,7 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
   const plans = newsCardPlan(view, {status: first.isError ? 'error' : first.isPending ? 'loading' : 'ok',
     error: first.error instanceof Error ? first.error.message : '', loaded: feed.loaded, matching: feed.matching,
     refreshing: feed.refreshing, noSources: feed.noSources, mineState, unread});
+  const widths = cardWidths(plans.length, useGridCols(false));
   const busy = refreshing || feed.refreshing;
   const toolbar = <NewsToolbar windowHours={windowHours} onWindow={(h) => { setWindowHours(h); setOffsets([0]); }} search={search} onSearch={setSearch}
     linkedOnly={linkedOnly} onLinked={setLinkedOnly} count={first.isSuccess ? `${feed.matching} shown · ${feed.loaded} of ${feed.total} loaded` : 'Reading the news feed…'}
@@ -235,7 +236,7 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
   return (
     <main className={own.screen} data-page="news" data-tab={tab}>
       <h1 className="ui-sr">{label}</h1>
-      <PageLayout label={label} kpis={kpis} top={toolbar} cards={plans.map((p) => toCard(p, now))} />
+      <PageLayout label={label} kpis={kpis} top={toolbar} cards={plans.map((p, i) => ({...toCard(p, now), w: widths[i]}))} />
     </main>
   );
 }
