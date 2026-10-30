@@ -336,3 +336,20 @@ Disposition: 8 kept, 34 removed. No Playwright suite run; no Vitest/node files w
 | `t1607-react-desk-keys.spec.ts` | Exercises the Desk's real keyboard navigation and typing guard. |
 
 Removed numeric, wording, and order checks continue in fast tests including `t1524-one-age-rule.test.js`, `t1433-plain-basis.test.js`, `t1574-react-desk.test.js`, `t1516-storage-model.test.js`, `t1534-chart-models.test.js`, `t1057-shared-palette.test.js`, `t402-news-labels.test.jsx`, `news-page-composition.test.js`, `batch-health.test.js`, `dashboard.test.jsx`, `t976-t977-trade-facts.test.jsx`, `morning-brief-view.test.js`, and `ui-core/t1512-fact-format.test.js`. Kept mixed specs retain only their browser interaction or geometry purpose.
+
+## Round 7 — batch 4/5 (T-2366; original sorted slice 126–167)
+
+Disposition: 8 kept, 34 removed. No Playwright suite run; no Vitest/node files were added or changed.
+
+| Kept spec | Browser reason |
+|---|---|
+| `t1609-options-card-fit.spec.ts` | Measures whether the Options OI rows fit without clipping at target viewport sizes. |
+| `t1645-react-desk-list-grip.spec.ts` | Exercises real pointer drag and arrow-key resize, then checks persisted browser state. |
+| `t1666-one-drawer.spec.ts` | Exercises drawer switching and browser Back/Escape dismissal. |
+| `t1917-tester-nav.spec.ts` | Verifies the actual navigation links and tabs available to a tester role. |
+| `t1919-chart-stock-search.spec.ts` | Exercises browser ticker filtering and opens the selected chart page. |
+| `t1939-chart-watch-mobile.spec.ts` | Measures manual watch controls at narrow viewport sizes. |
+| `t1942-outside-close.spec.ts` | Exercises the card toggle and its outside-close browser interaction. |
+| `t1951-touch-targets.spec.ts` | Measures rendered touch targets against the 44 px minimum. |
+
+Removed copy/value/order checks remain in fast tests including `t2322-option-context.test.jsx`, `t1057-shared-palette.test.js`, `t1574-react-desk.test.js`, `private-app-links.test.jsx`, `live-chart.test.jsx`, `t1524-one-age-rule.test.js`, `t2116-rail.test.jsx`, `dashboard.test.jsx`, and `portfolio-model.test.js`. The kept specs focus on viewport geometry, actual pointer/keyboard interactions, and page navigation.
