@@ -21,9 +21,9 @@ from orchestrator import clock as clk
 from orchestrator import stage_timing
 from orchestrator import test_mode
 from orchestrator.candles import Candle
-from orchestrator.http_perf import READ_REVALIDATE_SECONDS, etag_matches, json_body, json_off_loop
-from orchestrator.read_flights import ReadFlights
-from orchestrator.startup_warm import WARM_HEADER
+from orchestrator.http_perf import (IDEAS_CHANGE_TYPES, INBOX_CHANGE_TYPES, READ_REVALIDATE_SECONDS, etag_matches,
+                                    json_body, json_off_loop, read_versions)
+from orchestrator.read_flights import KeptAnswers, ReadFlights
 from orchestrator.ideas import idea_status as idea_status_mod
 from orchestrator.ideas import positional_flags
 from orchestrator.ideas.params import load_params
@@ -80,7 +80,7 @@ LIGHT_CACHE_SECONDS = 300.0
 # T-1680: an unchanged live idea list (same store version, date and instrument list) is reused at most this long;
 # technical bound only (the version key decides), so a forgotten input can never keep a body longer than this
 IDEAS_LIST_CACHE_SECONDS = 300.0
-warm_clock = time.monotonic   # T-2198: the inbox warm body's age (a test pins it)
+kept_clock = time.monotonic   # the kept Ideas / Inbox list bodies' age (read_flights.KeptAnswers; a test pins it)
 FACTS_CACHE_SECONDS = 15.0
 LIGHT_RULE_CHECKS = ("last_entry_time", "premium_chase")   # desk-model rulesFromItems reads these (T-874: no opening_window)
 DETAIL_CACHE_SECONDS = FACTS_CACHE_SECONDS   # T-602: the case-file read reuses the card-facts window (technical)
@@ -429,31 +429,34 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         session = _session_arg(session)
         # T-1680: a live list is a pure function of the stored rows (ideas, events, inbox statuses, links, kept contract
         # checks: all in the live database), the IST date and the loaded instrument list, so its body is reused while
-        # none of them changed (the store's write version: every announced change plus any commit to the file)
-        version_fn = getattr(request.app.state, "read_version", None)
-        if mode == "live" and callable(version_fn):
+        # none of them changed.
+        # T-1963 / T-1891 / T-2300 (perf sweep 30 Oct: p95 0.8-1.4 s in the session, ~100 ms alone): the body was keyed
+        # on the whole store version, which moves on EVERY commit to the database and every change hint (monitor
+        # rebuilds, decision cycles), so nearly every read rebuilt the ~0.9 MB list. Now (read_flights.KeptAnswers) a
+        # change hint of a type the list reads (IDEAS_CHANGE_TYPES), a new IST day or a new instrument list is built
+        # at once; any other write is served from the kept body for at most READ_REVALIDATE_SECONDS while one
+        # background build replaces it (the same window a 304 of this read already reuses a body for, T-1564).
+        bus = getattr(live, "change_bus", None)
+        versions = read_versions(request, bus, IDEAS_CHANGE_TYPES) if mode == "live" else None
+        if versions is not None:
             rows, loaded_at = catalogue_snapshot()
             query = (status, limit, notified_only, segment, session, carry, include_quarantined, offset, events)
-            stamp = (version_fn(), datetime.now(IST).date(), loaded_at, len(rows) if rows is not None else None)
-            hit = ideas_list_cache.get(query)
-            if hit is not None and hit[0] == stamp:
-                return Response(content=hit[1], media_type="application/json")
+            hard = (versions[0], datetime.now(IST).date(), loaded_at, len(rows) if rows is not None else None)
 
             async def build() -> bytes:
                 response = await asyncio.to_thread(_ideas_body, store, mode, status, limit, notified_only, segment,
                                                    session, include_quarantined, offset, events, carry)
-                ideas_list_cache.put(query, (stamp, response.body))
                 return response.body
-            # T-1963: the same list asked for again while it is being built (a page load's web-server and browser
-            # reads arrive together) waits for that one build instead of building it again
-            body = await read_flights.run(("ideas", query, stamp), build)
+            _how, body = await ideas_kept.read(query, hard, versions[1], build)
             return Response(content=body, media_type="application/json")
         # T-250 V2 / T-1963: the build runs in a worker thread, never on the event loop
         return await asyncio.to_thread(_ideas_body, store, mode, status, limit, notified_only, segment, session,
                                        include_quarantined, offset, events, carry)
 
-    ideas_list_cache = _TTLCache(IDEAS_LIST_CACHE_SECONDS, max_entries=16)
-    read_flights = ReadFlights()   # T-1963: one build per identical concurrent list read (ideas and inbox)
+    ideas_kept = KeptAnswers(lambda: kept_clock(), IDEAS_LIST_CACHE_SECONDS, READ_REVALIDATE_SECONDS,
+                             on_error=lambda exc: logging.getLogger(__name__).warning(
+                                 "ideas_list_rebuild_failed error=%s", type(exc).__name__))
+    read_flights = ReadFlights()   # T-1963: one build per identical concurrent read (the idea review)
 
     def _ideas_body(store: IdeaStore, mode: str, status, limit, notified_only, segment, session, include_quarantined,
                     offset, events, carry: bool = False) -> Response:
@@ -673,36 +676,24 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         if segment is not None and segment.upper() not in SEGMENTS:
             raise HTTPException(422, "segment must be STOCK or FNO")
         args = (mode, status, category, segment, limit, view, include_quarantined)
-        version_fn = getattr(request.app.state, "read_version", None)
-        if not callable(version_fn):
+        versions = read_versions(request, getattr(live, "change_bus", None), INBOX_CHANGE_TYPES)
+        if versions is None:
             return await inbox_read(*args)
-        version = version_fn()
-        # T-2198: the start-up warm's body of this read (startup_warm.py) answers it while the store version and the due
-        # lapses it was built with are unchanged, for READ_REVALIDATE_SECONDS: the window a 304 of this read already
-        # reuses a body for (T-1564), so a row's quote or lapse shows no later than it would there
-        kept = warm_inbox.get(args)
-        if kept is not None:
-            if kept["version"] == version and warm_clock() - kept["at"] < READ_REVALIDATE_SECONDS:
-                due = await asyncio.to_thread(due_lapses, store_for(mode))
-                if sorted(due) == kept["due"]:
-                    warm_stats["hits"] += 1
-                    return _inbox_response(kept["body"], kept["timing"])
-            else:
-                warm_inbox.pop(args, None)
-        warming = request.headers.get(WARM_HEADER) == "1"
+        # T-2195 / T-2239 (perf sweep 30 Oct: list p95 0.6-1.4 s, history 0.5-3.9 s in the session; rows + annotate
+        # ~270 ms alone): every read rebuilt the list (only the start-up warm's body was kept, T-2198, and only while
+        # the WHOLE store version was unchanged, which every commit moves). Now one body per read shape is kept
+        # (read_flights.KeptAnswers): a change hint of a type the list reads (INBOX_CHANGE_TYPES) or a lapse falling
+        # due is built at once; the same version is reused for READ_REVALIDATE_SECONDS (the window a 304 of this read
+        # already reuses a body for, T-1564, so a row's display quote shows no later than it would there); any other
+        # write inside that window is served from the kept body while one background build replaces it. Identical
+        # concurrent builds are shared (T-1963), the start-up warm's build too (T-2198).
+        due = await asyncio.to_thread(due_lapses, store_for(mode))
+        hard = (versions[0], tuple(sorted(due)))
 
         async def build() -> tuple[bytes, str | None]:
-            due = await asyncio.to_thread(due_lapses, store_for(mode)) if warming else None
             response = await inbox_read(*args, due=due)
-            body, timing = response.body, response.headers.get(SERVER_TIMING)
-            if warming:
-                warm_inbox[args] = {"version": version, "at": warm_clock(), "due": sorted(due), "body": body,
-                                    "timing": timing}
-            return body, timing
-        # T-1963 (live 29 Oct 09:10: one Inbox read 2.2 s while ~30 reads arrived together): the same inbox read asked
-        # for again while it is being built, at the same store version, waits for that one build (the start-up warm's
-        # build too: a browser read arriving during it joins it)
-        body, timing = await read_flights.run(("inbox", args, version), build)
+            return response.body, response.headers.get(SERVER_TIMING)
+        _how, (body, timing) = await inbox_kept.read(args, hard, versions[1], build)
         return _inbox_response(body, timing)
 
     def _inbox_response(body: bytes, timing: str | None) -> Response:
@@ -711,8 +702,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             response.headers[SERVER_TIMING] = timing
         return response
 
-    warm_inbox: dict[tuple, dict] = {}   # T-2198: inbox read args -> the start-up warm's body (one per Desk read shape)
-    warm_stats = {"hits": 0}
+    inbox_kept = KeptAnswers(lambda: kept_clock(), READ_REVALIDATE_SECONDS, READ_REVALIDATE_SECONDS,
+                             on_error=lambda exc: logging.getLogger(__name__).warning(
+                                 "inbox_list_rebuild_failed error=%s", type(exc).__name__))
 
     async def inbox_read(mode: str, status: str | None, category: str | None, segment: str | None, limit: int,
                          view: str | None, include_quarantined: bool, due: dict | None = None) -> Response:

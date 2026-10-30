@@ -10,7 +10,8 @@ Now the service, once its loops are spawned, sends itself ONE GET of each read a
 (WARM_READS: the Desk's own source list, mia/web/lib/desk-logic/desk-model.js SOURCES; a test keeps the two agreed),
 in process through its own ASGI app (no network, no port, the same handlers, caches and ReadFlights as a browser read).
 A browser read that arrives meanwhile joins the build in flight (ReadFlights); one that arrives after it is served
-from what the warm build left: the ideas list cache (T-1680) and the inbox warm body (ideas/router.py, T-2198).
+from what the warm build left: the kept Ideas and Inbox list bodies (read_flights.KeptAnswers in ideas/router.py; the
+request log names a warm read by its x-request-id startup-warm-<name>).
 
 /health/ready reports `warm` false until every warm read has answered, or until the bound (Settings
 startup_warm_seconds, ORCHESTRATOR_STARTUP_WARM_SECONDS, default 20 s) has passed since the warm started: a slow or
@@ -38,10 +39,6 @@ WARM_READS: tuple[tuple[str, str], ...] = (
     ("outcomes", "/api/orchestrator/session-outcomes"),
     ("picks", "/api/orchestrator/picks"),
 )
-# Sent on every warm read: the handlers that keep a warm body (the inbox) know the read is the start-up build, and the
-# request log names it (x-request-id startup-warm-<name>).
-WARM_HEADER = "x-startup-warm"
-
 Getter = Callable[[str, str], Awaitable[int]]
 
 
@@ -59,7 +56,7 @@ def asgi_getter(app) -> Getter:
         transport = httpx.ASGITransport(app=app)
         # T-2234: through the one client factory (guard T-1381), even for the in-process transport
         async with loopback_url.service_client(None, transport=transport, base_url="http://127.0.0.1") as client:
-            response = await client.get(path, headers={WARM_HEADER: "1", "x-request-id": f"startup-warm-{name}"},
+            response = await client.get(path, headers={"x-request-id": f"startup-warm-{name}"},
                                         timeout=None)
             return response.status_code
     return get

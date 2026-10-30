@@ -91,6 +91,7 @@ class DecisionEvents:
         self.telemetry = telemetry              # market_observability TelemetryClient.emit (non-blocking) or None
         self._lock = threading.Lock()
         self._seq = 0
+        self._type_seq: dict[str, int] = {}     # change type -> the sequence of its last hint (seq_for)
         self._ring: deque[tuple[int, str]] = deque(maxlen=ring_size)
         self._counts = {"published": 0, "changes": 0, "connects": 0, "disconnects": 0, "drops": 0,
                         "resync_slow_consumer": 0, "resync_gap": 0, "replayed": 0, "peak_subscribers": 0}
@@ -102,6 +103,14 @@ class DecisionEvents:
         """The last published sequence number (T-570: an unchanged seq means no committed change was announced)."""
         return self._seq
 
+    def seq_for(self, types) -> tuple[int, ...]:
+        """The sequence of the last change hint of each of ``types`` (0: none yet), in the given order. A read whose
+        answer depends only on those types keys its kept answer on this instead of ``seq``, which also moves on every
+        monitor rebuild and decision cycle (read_flights.KeptAnswers, perf sweep 30 Oct). Recorded under the publish
+        lock before any subscriber is scheduled, so a read a hint triggered always sees that hint's sequence."""
+        with self._lock:
+            return tuple(self._type_seq.get(t, 0) for t in types)
+
     def add_listener(self, fn) -> None:
         """T-602: ``fn(body)`` runs in the writer's thread for every ``change`` hint, after it is published (the
         server's own read caches drop what the change names). A failing listener is logged, never raised."""
@@ -109,10 +118,12 @@ class DecisionEvents:
             self._listeners.append(fn)
 
     # ---------------------------------------------------------------- producers (any thread)
-    def _publish(self, name: str, build) -> int:
+    def _publish(self, name: str, build, type_: str | None = None) -> int:
         with self._lock:
             self._seq += 1
             seq = self._seq
+            if type_ is not None:
+                self._type_seq[type_] = seq
             frame = _frame(name, f"{self.epoch}-{seq}", build(seq))
             self._ring.append((seq, frame))
             self._counts["published"] += 1
@@ -157,7 +168,7 @@ class DecisionEvents:
             with self._lock:
                 self._counts["changes"] += 1
                 listeners = tuple(self._listeners)
-            seq = self._publish("change", build)
+            seq = self._publish("change", build, type_)
             for fn in listeners:
                 try:
                     fn(body)
