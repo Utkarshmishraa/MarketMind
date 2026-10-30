@@ -167,7 +167,13 @@
     const state = muted ? 'off' : ready ? 'on' : 'blocked';
     return {state, pressed: !muted, ...SOUND_BUTTON[state]};
   }
+  // T-911: an alert's effect id: the one alert service's alert_key ("#n" after a re-fire), else the stored event id.
+  const alertId = a => str(a && (a.alert_key || a.event_id));
   // Candidate events from the monitor payload. Pure: no clock except input.now, no DOM.
+  // T-2404: input.receivedAt(id) -> ms is when this browser first received the alert (model.js stampReceipts). LATE is
+  // the delay from the event to that receipt, frozen: an alert on time that stays in the box until acknowledged is not
+  // "late" 20 minutes later (30 Oct: TARGET 11:02 recorded the same second, shown at 11:22 as "the event is 20 min
+  // old"). Without a receipt time (the Desk, the first read) the receipt is now, as before.
   function classify(input, cfg = CONFIG) {
     const out = [], now = input.now, alerts = input.alerts || [], active = input.active || [], day = input.day || istDayOf(now);
     const byPos = new Map(active.map(r => [str(r.position_id || r.key), r]));
@@ -189,20 +195,22 @@
       // (a Friday stop must not raise an URGENT banner on Monday). An unreadable time is kept but is never treated as fresh.
       if (Number.isFinite(at) && ((day && istDayOf(at) !== day) || ageS > cfg.max_event_age_seconds)) continue;
       const level = levelOf(type);
-      const late = Number.isFinite(at) && ageS > cfg.late_seconds;
+      const got = typeof input.receivedAt === 'function' ? Number(input.receivedAt(alertId(a))) : NaN;
+      const lateS = Number.isFinite(at) ? Math.max(0, ((Number.isFinite(got) ? Math.min(got, now) : now) - at) / 1000) : Infinity;
+      const late = Number.isFinite(at) && lateS > cfg.late_seconds;
       const positionId = str(a.position_id || (row && (row.position_id || row.key)));
       // code review 23 Oct #3: the stop family (STOP_HIT and the Tracker's TRAILING_STOP_HIT, T-1115) carries the trail history
       const trail = ev === 'STOP_HIT' ? trailHistory(row, a) : '';
       const trailLabel = trail ? TYPE_LABELS.TRAILING_STOP_HIT : '';
       // T-911: the effect id is the alert's id from the one alert service (alert_key, "#n" after a re-fire): the desk
       // groups, the server acknowledgement and the app shell use the same id. A row stored before T-911 keeps its event id.
-      out.push({id: str(a.alert_key || a.event_id), event: ev, source: 'alert', symbol: str((row && row.name) || a.name || a.tradingsymbol || a.symbol || a.title),
+      out.push({id: alertId(a), event: ev, source: 'alert', symbol: str((row && row.name) || a.name || a.tradingsymbol || a.symbol || a.title),
         positionId, tradingsymbol: str(a.tradingsymbol || (row && row.tradingsymbol)), ageS, level,
         type, at: Number.isFinite(at) ? at : null, ideaId: str(a.idea_id || (row && row.link && row.link.idea_id)),   // T-888: event identity for the one-line merge
         dedupe: `${positionId || a.tradingsymbol || a.symbol}|${ev}`,
         detail: trail ? `${trailLabel} · ${trail}` : ev === 'ENTRY_AGAINST_EVIDENCE' ? str(a.title) : ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '',
         label: trailLabel || TYPE_LABELS[type] || '',
-        late, lateText: late ? `LATE: the event is ${minutesText(ageS)} old` : ''});
+        late, lateText: late ? `LATE: reached you ${minutesText(lateS)} after the event` : ''});
     }
     // T-911: the Desk checks are evaluated by the one alert service on the server (monitor alerts_derived: one id per
     // check and position, acknowledged on every device, cooldown and history). Only a payload without that list (an
@@ -595,7 +603,7 @@
   // T-1181: the app-wide CRITICAL banner rule (web shell banner and the top-bar count): a critical event, or a stop
   // approaching on a held trade. Here, in the one alert rule module, so no page keeps its own copy. Pure.
   const isBannerEffect = e => Boolean(e) && e.visual !== 'none' && (e.severity === 'critical' || e.event === 'STOP_APPROACHING');
-  const api = {rowStop, isBannerEffect, PREFS_KEY, readSoundPrefs, soundPrefsValue, soundAction, soundButton, approachingIds, armRepeats, outputBus, toneLength, soundTimes, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
+  const api = {rowStop, alertId, isBannerEffect, PREFS_KEY, readSoundPrefs, soundPrefsValue, soundAction, soundButton, approachingIds, armRepeats, outputBus, toneLength, soundTimes, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
     SOUND_PRIORITY, COALESCE_MS, coalesce, newIdeaIds, chimeAllowed, istHHMM, ideaSubject, rankOf, newIdeaSound, ideaSoundNote, chimeSuppressionReason,
     OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, electSoundOwner, createSoundOwner, synth,
     MERGE_WINDOW_MS, sameEvent, mergeAlertLines, capLines};
