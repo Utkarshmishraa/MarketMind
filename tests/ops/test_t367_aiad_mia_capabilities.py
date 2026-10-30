@@ -28,6 +28,7 @@ ROUTES = {
     "/v1/news": "news/read",
     "/v1/news/items/{item_id}": "news/read",
     "/v1/model/warm": "model/warm",
+    "/v1/ask": "market/answer_question",   # T-2450 Ask MarketMind: the Desk answer capability, checked per sentence
     "/v1/knowledge/metrics": None, "/v1/operations/jobs": None, "/v1/operations/summary": None, "/v1/model": None,
     "/v1/health": None, "/v1/intelligence/status": None, "/v1/intelligence/jobs/{job_id}": None,
     "/v1/intelligence/analyze": "BODY",   # the capability is the body's domain/task (INTELLIGENCE below)
