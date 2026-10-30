@@ -31,8 +31,8 @@ test('T-895 Market Insight does not shift layout during data polls', async ({pag
   await page.setViewportSize({width, height});
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockInsight(page);
-  await page.goto('/market-insight');
-  await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
+  await page.goto('/market-insight?symbol=NIFTY');
+  await expect(page.getByTestId('research-page')).toBeVisible({timeout: 30_000});
   await page.evaluate(() => {
     (window as unknown as {__cls: number}).__cls = 0;
     new PerformanceObserver(list => {
