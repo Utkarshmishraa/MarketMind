@@ -177,17 +177,11 @@ def test_adx_exists_on_the_last_bar_of_exactly_two_periods():
     assert MI.adx(h[:27], l[:27], c[:27], 14) == [None] * 27
 
 
-def test_replay_selection_adx_copy_equals_the_shared_adx():
-    """The duplicate ADX in replay_lab/selection/regime.py (owned by the backtest engine) must give the shared result;
-    T-2495 records it for consolidation (one implementation)."""
-    from orchestrator.ideas.series import Bar
+def test_replay_selection_has_no_adx_copy():
+    """T-2496: replay_lab/selection/regime.py's own ADX (proved equal here by T-2495) is deleted; the regime label uses
+    the shared ADX."""
     from replay_lab.selection import regime as sel
-    h, l, c, _ = walk(120, 9)
-    t0 = datetime(2026, 1, 1, tzinfo=IST)
-    bars = [Bar(t0 + timedelta(days=i), c[i], h[i], l[i], c[i], 0.0) for i in range(len(c))]
-    for period in (14, 10):
-        same(sel.adx(bars, period), MI.adx(h, l, c, period))
-        same(sel.adx(bars[:2 * period], period), MI.adx(h[:2 * period], l[:2 * period], c[:2 * period], period))
+    assert sel.adx is MI.adx
 
 
 def test_macd_matches_appel_with_ta_lib_seeding():
