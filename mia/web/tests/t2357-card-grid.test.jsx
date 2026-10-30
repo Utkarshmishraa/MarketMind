@@ -42,6 +42,13 @@ describe('T-2357 card grids follow the card, not the screen', () => {
       for (const [sel, body] of rules(rel)) if (sels.includes(sel)) expect(body, `${rel} ${sel}`).not.toMatch(FIXED);
     }
   });
+  it('retires the unused legacy global card grids after caller search', () => {
+    const css = noComments(read('app/globals.css'));
+    for (const selector of ['.fno-analytics-grid', '.opportunity-board', '.opportunity-levels',
+      '.opportunity-card .opportunity-levels']) {
+      expect(css, selector).not.toContain(selector);
+    }
+  });
   it('the Market overview columns, the recap metrics and the facts lists use the shared rule', () => {
     expect(read('components/dashboard/MorningBrief.jsx')).toMatch(/styles\.columns\} fit-grid/);
     expect(read('components/dashboard/EveningRecap.jsx')).toMatch(/styles\.recapMetrics\} fit-grid/);

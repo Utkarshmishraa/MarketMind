@@ -48,7 +48,7 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .viewport-layout .signal-dashboard { height:100%; display:flex; flex-direction:column; overflow:hidden; }
 .viewport-layout .signal-dashboard-header { margin-bottom:8px; flex-shrink:0; }
 .viewport-layout .page-title { font-size:24px; margin:3px 0 8px; }
-.viewport-layout .heatmap-board,.viewport-layout .opportunity-board { min-height:0; overflow:auto; flex:1; }
+.viewport-layout .heatmap-board { min-height:0; overflow:auto; flex:1; }
 .viewport-layout .heatmap-cell { min-height:65px; padding:8px; }
 .viewport-layout .heatmap-grid { gap:6px; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); }
 .dashboard-personal-row { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(0,1fr); gap:10px; margin:8px 0; flex-shrink:0; }
@@ -458,22 +458,6 @@ body {
   gap: 7px;
   color: var(--muted);
   font-size: 13px;
-}
-
-.fno-analytics-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 14px;
-}
-
-.fno-analytics-grid > div {
-  display: grid;
-  gap: 4px;
-}
-
-.fno-analytics-grid strong {
-  font-size: 14px;
 }
 
 .positive-text {
@@ -1848,12 +1832,6 @@ body {
 .dash-chip.chip-sell { border-color: rgba(241, 128, 116, 0.4); color: var(--sell-text); }
 .dash-chip.chip-test { border-color: rgba(240, 189, 103, 0.6); background: var(--watch-bg); color: var(--watch-text); }
 
-.opportunity-board {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-}
-
 .opportunity-column {
   min-width: 0;
   padding: 14px;
@@ -1961,26 +1939,6 @@ body {
   color: var(--text);
   font: 700 13px 'IBM Plex Mono', ui-monospace, monospace;
   font-style: normal;
-}
-
-.opportunity-levels {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  margin: 6px 0 0;
-}
-
-.opportunity-levels .level-wide { grid-column: span 2; }
-
-.opportunity-levels dt {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.opportunity-levels dd {
-  margin: 1px 0 0;
-  color: var(--text);
-  font: 600 14px 'IBM Plex Mono', ui-monospace, monospace;
 }
 
 .opportunity-contract {
@@ -2353,12 +2311,6 @@ body {
   text-decoration: none;
 }
 
-@media (max-width: 900px) {
-  .opportunity-board {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 @media (max-width: 760px) {
   .signal-dashboard {
     padding: 22px 14px 32px;
@@ -2368,10 +2320,6 @@ body {
     align-items: flex-start;
     flex-direction: column;
     gap: 14px;
-  }
-
-  .opportunity-levels {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .heatmap-group {
@@ -2403,7 +2351,6 @@ body {
 .research-date {display:block;font-size:12px;color:#a9b2bf;}
 .opportunity-card details {font-size:13px;margin-top:6px;}
 .opportunity-card details p {margin:6px 0;}
-.opportunity-card .opportunity-levels {grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:8px 0;}
 .opportunity-card .opportunity-top span {font-size:12px;color:#a9b2bf;}
 .research-evidence {border:1px solid #6e7887;padding:12px;margin:10px 0;border-radius:8px;}
 .research-evidence small {display:block;color:#a9b2bf;}
