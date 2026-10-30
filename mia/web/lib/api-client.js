@@ -135,18 +135,6 @@ export async function getBacktestFamilies() {
   } finally {clearTimeout(timer);}
 }
 
-// T-1392: the Test-a-day runs (GET only here; the Desk Review section starts a run). 403 while the session is live.
-export async function getTestDayRuns() {
-  const base=orchestratorBaseUrl();
-  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),20000);
-  try {
-    const response=await tracedFetch(`${base}/api/orchestrator/test-day/runs`,{signal:controller.signal,cache:'no-store'});
-    const body=await response.json().catch(()=>null);
-    if(!response.ok)throw new Error(typeof body?.detail==='string'?body.detail:`Test a day unavailable (HTTP ${response.status})`);
-    return body;
-  } finally {clearTimeout(timer);}
-}
-
 // T-216: manual F&O ban-list load through the same-origin Orchestrator proxy (the route's cross-site guard applies).
 // Body: {symbols, as_of, source: 'MANUAL'}; resolves to the server's {set, as_of, source}, rejects with its message.
 export async function loadFnoBanList(payload) {
@@ -580,33 +568,6 @@ export async function getTickerAnalysis(symbol, exchange = '', force = false) {
   const response = await tracedFetch(`/api/tickers/${encodeURIComponent(symbol)}/analysis${query ? `?${query}` : ''}`, { cache: 'no-store' });
   if (!response.ok) {
     let message = `Failed to fetch analysis for ${symbol}`;
-    try {
-      const body = await response.json();
-      if (body?.detail) message = body.detail;
-      else if (body?.message) message = body.message;
-    } catch {}
-    throw new Error(message);
-  }
-  return response.json();
-}
-
-export async function getBacktestRuns({ symbol = '', limit = 20 } = {}) {
-  const params = new URLSearchParams();
-  if (symbol) params.set('symbol', symbol);
-  params.set('limit', String(Math.max(1, Number(limit) || 20)));
-  const response = await tracedFetch('/api/backtest/runs?' + params.toString(), { cache: 'no-store' });
-  if (!response.ok) throw new Error('Failed to fetch backtest runs');
-  return response.json();
-}
-
-export async function runBacktest(payload) {
-  const response = await tracedFetch('/api/backtest/run', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(payload || {}),
-  });
-  if (!response.ok) {
-    let message = 'Failed to run backtest';
     try {
       const body = await response.json();
       if (body?.detail) message = body.detail;
