@@ -71,18 +71,7 @@ def _leg_cost(entry: float, exit_price: float, lot: int, costs: dict, entry_at: 
     return costs_for(entry, exit_price, lot, 1, dated, None, None, symbol)
 
 
-def _runner(entry: float, t2: float, bars: list, after: datetime, until: datetime | None) -> float | None:
-    """The second half after T1: stop at the entry price, target T2, else the last close in the window.
-    Starts on the bar after the T1 bar (no intrabar order is known); stop first on an ambiguous bar."""
-    window = [b for b in bars if b.ts > after and (until is None or b.ts < until)]
-    if not window:
-        return None
-    for b in window:
-        if b.low <= entry:
-            return min(entry, b.open)
-        if b.high >= t2:
-            return max(t2, b.open) if b.open >= t2 else t2
-    return window[-1].close
+from replay_lab.outcomes import runner_exit as _runner   # T-2346: the one runner (the backtest's managed exit)
 
 
 def resimulate(rows: list[dict], root: Path, config: dict, costs: dict) -> dict[int, dict]:

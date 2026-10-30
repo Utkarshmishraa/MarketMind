@@ -207,7 +207,8 @@ async def card_facts(service, *, subject: dict, idea: dict | None, budget: dict,
                 expiry=expiry, now=now, cfg=og_cfg, product=None, strike=_num(contract.get("strike")),
                 side=str(contract.get("option_type") or "").upper() or None, spot=(ind or {}).get("ltp"),
                 iv_pct=_num(contract.get("iv_pct")), premium=_num(subject.get("entry")),
-                lot=_num(contract.get("lot_size")), one_r=budget.get("one_r"), schedule=shared.get("schedule"))
+                lot=_num(contract.get("lot_size")), one_r=budget.get("one_r"), schedule=shared.get("schedule"),
+                horizon=option_facts.CARD_PLAN)   # T-2348: the card's plan is flat by the plan exit
             out["time_facts"]["product_note"] = "product not known before the trade: the MIS square-off applies to MIS only"
         sessions = int(((cfg.get("exposure") or {}).get("correlation_sessions")) or 0)
         series = {}

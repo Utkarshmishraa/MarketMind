@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import time
 from datetime import datetime
 from typing import Any
 
@@ -21,6 +20,7 @@ from orchestrator import capital_snapshot, clock as clk, risk_budget as rb
 from market_contracts import risk_config
 from market_contracts import daily_budget
 from orchestrator.loopback_url import is_internal_service_url as _loopback, service_client, within
+from orchestrator.read_flights import KeptAnswers
 
 log = logging.getLogger(__name__)
 _SERVER_REASONS = {"SESSION_INVALID": "Kite session not valid on this machine today",
@@ -56,12 +56,53 @@ async def fetch_margins(cfg: dict) -> tuple[dict | None, str | None]:
         return None, f"Kite margins unavailable: MarketMind server unreachable ({type(exc).__name__})"
 
 
+# Perf sweep 30 Oct (T-2213 risk-budget, T-2316 / T-2022 risk-day: 0.5-1.1 s in the session, 30-40 ms alone; the same
+# budget is read by the Desk watch, the card sizing, the premarket plan and the personal summary): every read asked the
+# server for the Kite margins and the Tracker for the personal positions on the request path, so each read waited for
+# both round trips (and, whenever the server's 10 s margins cache had expired, for Kite itself). The answers are now kept
+# (read_flights.KeptAnswers, one per source): inside the keep window a read uses the kept answer; inside the serve-stale
+# window it is used at once while ONE background read replaces it; older or missing, the read waits as before. A failed
+# read is never kept (the unknown stays unknown, with its reason); a failed background read keeps the last good answer.
+# The margins answer carries its own fetched_at (shown as live_cash_as_of), so its age is always on screen. Technical
+# windows (no trading value): keep = the server's own margins cache (10 s) / the old positions memo (2 s); serve stale =
+# one minute for the live cash (the frozen day base never comes from here, see snapshot_once) / the 30 s the Inbox's
+# guardrail read already keeps the same positions for. ADVISORY only (D-006): no gate reads these.
+MARGINS_KEEP_S = 10.0
+MARGINS_SERVE_STALE_S = 60.0
+POSITIONS_KEEP_S = 2.0
+POSITIONS_SERVE_STALE_S = 30.0
+KEPT_MARGINS = KeptAnswers(lambda: clk.monotonic(), lambda: MARGINS_KEEP_S, lambda: MARGINS_SERVE_STALE_S, 4,
+                           on_error=lambda exc: log.warning("risk_budget_margins_refresh_failed error=%s",
+                                                            type(exc).__name__))
+KEPT_POSITIONS = KeptAnswers(lambda: clk.monotonic(), lambda: POSITIONS_KEEP_S, lambda: POSITIONS_SERVE_STALE_S, 4,
+                             on_error=lambda exc: log.warning("risk_budget_positions_refresh_failed error=%s",
+                                                              type(exc).__name__))
+
+
+class _Unavailable(Exception):
+    """An upstream read with no usable answer: its reason is returned, nothing is kept."""
+
+
+async def kept_margins(cfg: dict) -> tuple[dict | None, str | None]:
+    """fetch_margins through KEPT_MARGINS (see above); (margins copy, None) or (None, reason)."""
+    async def build() -> dict:
+        margins, reason = await fetch_margins(cfg)
+        if margins is None:
+            raise _Unavailable(reason)
+        return margins
+    try:
+        _how, margins = await KEPT_MARGINS.read((cfg.get("equity") or {}).get("source_url"), None, None, build)
+    except _Unavailable as exc:
+        return None, str(exc)
+    return dict(margins), None
+
+
 async def current_budget(now: datetime | None = None) -> tuple[dict, dict]:
     """(risk_budget config, budget body) from today's frozen Kite base and this read's live cash. Read only (T-948): the
     day's first read is stored by snapshot_worker; before it has, the base shown is the read the worker will store."""
     cfg = risk_config.load_config()
     now = now or clk.now()
-    margins, reason = await fetch_margins(cfg)
+    margins, reason = await kept_margins(cfg)
     # T-530 (9 Oct stalls): the snapshot SQLite read runs in a worker thread, never on the event loop.
     cap = await asyncio.to_thread(capital_snapshot.capital, cfg, margins, reason, now)
     return cfg, rb.build_budget(cfg, cap, reason)
@@ -127,29 +168,31 @@ def legs_from_tracker(body: Any) -> tuple[list[dict] | None, str | None]:
     return legs, None
 
 
-_POSITIONS_TTL_S = 2.0
-_positions_memo: dict[str, Any] = {}
+POSITIONS_TIMEOUT_S = 5.0
 
 
 async def fetch_positions(tracker_url: str | None) -> tuple[Any, str | None]:
-    """The Tracker personal positions body (status=all), or (None, reason). Kept 2 s so one risk-day read (legs and
-    the T-1320 loss pattern) is one Tracker read of the same body."""
+    """The Tracker personal positions body (status=all), or (None, reason), through KEPT_POSITIONS (one risk-day read's
+    legs and T-1320 loss pattern use the same body). The read is the monitor's one Tracker positions read (T-1381 shared
+    TLS client, the ~170 KB parse off the event loop, T-2263: an identical read in flight is joined)."""
     if not tracker_url:
         return None, "Trade Tracker not configured"
-    hit = _positions_memo.get(tracker_url)
-    if hit and time.monotonic() - hit[0] < _POSITIONS_TTL_S:
-        return hit[1], None
-    async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
-        async with service_client(5) as client:
-            return await client.get(f"{tracker_url.rstrip('/')}/api/tracker/personal/positions",
-                                    params={"status": "all"})
+    from orchestrator.ideas import monitor
+
+    async def build() -> Any:
+        try:
+            with monitor.shared_tracker_read():
+                body, reason = await within(monitor.tracker_positions(tracker_url, POSITIONS_TIMEOUT_S),
+                                            POSITIONS_TIMEOUT_S)
+        except Exception as exc:  # noqa: BLE001 - unknown is shown as unknown
+            raise _Unavailable(f"Trade Tracker unreachable ({type(exc).__name__})") from exc
+        if body is None:
+            raise _Unavailable(reason)
+        return body
     try:
-        response = await within(call(), 5)
-        response.raise_for_status()
-        body = response.json()
-    except Exception as exc:  # noqa: BLE001 - unknown is shown as unknown
-        return None, f"Trade Tracker unreachable ({type(exc).__name__})"
-    _positions_memo[tracker_url] = (time.monotonic(), body)
+        _how, body = await KEPT_POSITIONS.read(tracker_url, None, None, build)
+    except _Unavailable as exc:
+        return None, str(exc)
     return body, None
 
 

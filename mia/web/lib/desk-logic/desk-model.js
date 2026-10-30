@@ -7,6 +7,7 @@
 // "approval" field only says whether the UI may SHOW an Approve button (the server decides and records).
 (function () {
   const F = require('./desk-format.js');
+  const {moneyFromEntry} = require('./fmt-core.js');   // T-2376: the one per-lot money rule
   const {num, money, price, signedMoney, words, hhmm, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-1655: the Desk list's row model (buildDesk and everything it uses) lives in desk-rows.js, shared with the Charts list
@@ -67,8 +68,7 @@
     const one = (label, level) => {
       if (!num(level) || !num(entry)) return {label, level: num(level) ? level : null, points: null, perLot: null, r: null};
       const points = (level - entry) * sign;
-      const perLot = num(lotSize) ? points * lotSize : null;
-      return {label, level, points, perLot, r: null};
+      return {label, level, points, perLot: moneyFromEntry(level, entry, lotSize, sign), r: null};
     };
     return [one('SL', stop), ...(all ? targets || [] : (targets || []).slice(0, 3)).map((t, i) => one(`T${i + 1}`, t))];
   }
