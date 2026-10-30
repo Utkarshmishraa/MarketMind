@@ -1,100 +1,155 @@
 'use client';
-// T-1223 (owner 22 Oct): News, the base for AI over stored news (RAG). T-1403 P7 (T-1394 section 6.6): News › India and
-// News › World on the one-layout template (what the AI knows is the Knowledge tab, components/ai/AiScreens). Container
-// only: useNews pages (GET /api/news) and the board's AI slice (useOpsBoard) -> ./model (stories) + ./news-screens (KPIs)
-// -> PageLayout. One story per card, newest first, the two newest India-effect stories pinned first; the window, search,
-// NSE-linked filter, refresh and Load more sit in the first card ("Find stories"). While AI is off the stored headlines
-// still show and the Feed KPI says so. Feed errors are in the Feed KPI's drawer; knowledge counts are on Knowledge.
+// T-1223 / T-1403 P7 / T-2448 / T-2490 (owner 30 Oct 2026: "look at the screen and understand what has to be done ...
+// club them, show similar details in the same places"): News › India and News › World on the one-layout template.
+//   KPI strip   what touches you, in numbers (./news-screens newsKpis): your stocks in the news, the biggest move among
+//               them, the newest story on them, feed health, India effect, newest story.
+//   toolbar     one slim row over the cards (window, search, NSE-linked, the count, Refresh, Load more); no tall card.
+//   cards       one ROW PER SYMBOL (symbol, move today, why it touches you, story count, newest headline, time IST):
+//               Your positions and holdings (act) · Watchlist and today's ideas (watch) · Other stocks in the news; then
+//               stories that name no stock: India effect · Market-wide. A row opens the drawer with every story in full.
+//   drawer      a symbol: move, why, quick view, every story; a story: headline, source, AI summary (labelled with its
+//               provider), the source's own summary, India context, the original link.
+// Index prices live in the market strip and the AI library figures on System › AI, so neither is repeated here.
+// Container only: useNews pages (GET /api/news), the reads of your positions / holdings / watchlist / ideas other pages
+// already make (one React Query key each), and one batched price read of your stocks in the news.
 import {useEffect, useState, type ReactNode} from 'react';
 import {useQueries, useQuery, useQueryClient} from '@tanstack/react-query';
-import {Chip, PageLayout, type GridCard} from '@/components/ui';
-import {getMarketNews} from '@/lib/api-client';
+import {AiLabel, PageLayout, useDrawer, type GridCard} from '@/components/ui';
+import {getKiteHoldingsResult, getMarketNews} from '@/lib/api-client';
 import {istDateTime} from '@/lib/ist-format';
 import {newsQuery} from '@/hooks/useNews';
 import type {NewsPageBody} from '@/hooks/useNews';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
+import type {OpsBoard} from '@/hooks/useOpsBoard';
 import {useHoldings} from '@/hooks/useHoldings';
 import {kitePositionsQuery} from '@/hooks/usePersonalTrades';
-import {getKiteHoldingsResult} from '@/lib/api-client';
 import {fetchWatchlist} from '@/components/paper-ledger/outside-calls';
-import type {OpsBoard} from '@/hooks/useOpsBoard';
 import {QUERY_KEYS, useDataset} from '@/hooks/query-core';
-import {holdingSymbols, ideaSymbols, movesBySymbol, positionSymbols, rankStories, symbolsNeedingPrice, watchlistSymbols, type NewsGroup} from './priority';
 import {useShellSession} from '@/lib/shell-session';
 import {layoutPhase} from '@/lib/poll-cadence';
-import {mapFeed, NEWS_PAGE_SIZE, WINDOWS} from './model';
-import type {StoryView} from './model';
-import {newsKpis} from './news-screens';
-import {useAiStatus} from '../useAiStatus';
-import styles from '../AiBoard.module.css';
-import own from './News.module.css';
 import {plain, plainText} from '@/lib/plain-words';
 import {ContractLink} from '@/components/chart/quick-view-context';
-
+import {useAiStatus} from '../useAiStatus';
+import {mapFeed, NEWS_PAGE_SIZE, rowTime, WINDOWS, type StoryView} from './model';
+import {groupBySymbol, holdingSymbols, ideaSymbols, movePct, movesBySymbol, MOVE_UNAVAILABLE, positionSymbols, symbolsNeedingPrice,
+  TIE_WORD, watchlistSymbols, type SymbolRow} from './priority';
+import {newsCardPlan, newsKpis, ROWS_IN_CARD, type CardPlan} from './news-screens';
+import own from './News.module.css';
 
 const selectAi = (board: OpsBoard) => board.ai;
-
-
-/** the story's place (drawer): India effect, India or its region; its stocks are chips, never a text prefix (T-1485) */
 const placeOf = (story: StoryView) => (story.india ? 'India effect' : story.region === 'IN' ? 'India' : story.region);
+const toneOf = (pct: number | null) => (pct === null ? 'info' : pct > 0 ? 'up' : pct < 0 ? 'down' : 'info');
 
-/** T-1475 / T-1485: one chip per matched NSE symbol, each opens the Contract quick view. */
-function SymbolChips({story}: {story: StoryView}) {
-  return story.symbols.length ? <span className={own.rowSyms}>{story.symbols.map((sym) => <ContractLink key={sym} contract={{symbol: sym, exchange: 'NSE', kind: 'EQUITY'}} className="ui-chip" data-testid="news-symbol-chip"
-    title={`${sym}: quick view (chart, price, levels)`}>{sym}</ContractLink>)}</span> : null;
+/** A stock's move today, coloured by direction with its sign (never colour alone); "move n/a" when unknown. */
+export function Move({pct}: {pct: number | null}) {
+  const t = movePct(pct);
+  return t ? <span className={`ui-tone ${own.move}`} data-tone={toneOf(pct)} data-testid="news-move" title={`${t} today`}>{t}</span>
+    : <span className={own.moveNa} data-testid="news-move" title={MOVE_UNAVAILABLE}>move n/a</span>;
 }
 
-/** The full text of one story (the drawer): headline, outlets, summary, India context, original link, time. */
-function StoryFull({story}: {story: StoryView}) {
-  const headline: ReactNode = story.url
-    ? <a className={styles.storyLink} href={story.url} target="_blank" rel="noopener noreferrer">{story.title}</a> : story.title;
-  return <section className={styles.story} data-story-full={story.key}>
-    <p className={own.headline}>{headline}</p>
-    <p className={styles.storyMeta}>{story.published} · {story.attribution} · {placeOf(story)}</p>
-    {story.symbols.length ? <p className={styles.storyMeta}><SymbolChips story={story} /></p> : null}
-    <p className={styles.storyMeta}>{story.outlets}</p>
-    <p className={own.text}>{story.summary}</p>
-    {story.context.map((c) => <p key={c.key} className={own.text}><strong>{c.label}</strong> {c.text}</p>)}
-    {story.url ? <a className={styles.sourceLink} href={story.url} target="_blank" rel="noopener noreferrer">Read original source</a> : null}
+/** The full text of one story (the drawer). */
+export function StoryFull({story}: {story: StoryView}) {
+  return <section className={own.full} data-story-full={story.key}>
+    <p className={own.fullHead}>{story.url ? <a href={story.url} target="_blank" rel="noopener noreferrer">{story.title}</a> : story.title}</p>
+    <p className={own.meta}><span title={story.publishedTitle}>{story.published}</span> · {story.attribution} · {placeOf(story)}</p>
+    {story.symbols.length ? <p className={own.meta}>{story.symbols.map((sym) => <ContractLink key={sym} contract={{symbol: sym, exchange: 'NSE', kind: 'EQUITY'}} className="ui-chip"
+      data-testid="news-symbol-chip" title={`${sym}: quick view (chart, price, levels)`}>{sym}</ContractLink>)}</p> : null}
+    {story.ai ? <div className={own.ai} data-testid="news-ai-summary"><AiLabel model={story.ai.model} provider={story.ai.provider} /><p className={own.text}>{story.ai.text}</p></div> : null}
+    <p className={own.text}><span className={own.label}>From the source:</span> {story.summary}</p>
+    {story.context.map((c) => <p key={c.key} className={own.text}><span className={own.label}>{c.label}</span> {c.text}</p>)}
+    <p className={own.meta}>{story.outlets}{story.url ? <> · <a href={story.url} target="_blank" rel="noopener noreferrer">Read the original</a></> : null}</p>
   </section>;
 }
 
-/**
- * Compact story rows (owner 23 Oct: "story cards are far too big and show only half the info"): headline on up to two
- * lines, source and time on one line, a symbol chip. T-2115 (owner 28-29 Oct): a card is as tall as its rows (at most
- * PER_CARD), so every story the card holds is listed; the drawer holds every story in full.
- */
-export function StoryList({stories}: {stories: Array<{story: StoryView; pinned: boolean; why?: string; move?: string | null; stock?: string | null}>}) {
-  return <div className={own.storyList} data-testid="news-story-list" data-total={stories.length}>
-    {stories.map(({story, pinned, why, move, stock}) => (
-      <article key={story.key} className={own.storyRow} data-testid="news-story" data-region={story.region}>
-        <p className={own.rowHead}>
-          {story.url ? <a className={styles.storyLink} href={story.url} target="_blank" rel="noopener noreferrer" title={story.title}>{story.title}</a> : story.title}
-        </p>
-        {/* T-1485 (design review 23 Oct): headline first, then time and outlet, then the stock chips; no tag text as the title */}
-        <p className={own.rowMeta} data-testid="news-story-meta">
-          <time className={own.rowTime} title={story.publishedTitle} dateTime={story.publishedAt || undefined}>{story.published}</time>
-          <span className={own.rowSrc} title={story.attribution}>{story.outlet}</span>
-          {/* a pinned row sits in the card titled Pinned, so it carries no chip of its own: its date keeps the room */}
-          {!pinned && story.india ? <span className="ui-chip" data-tone="info">India effect</span> : null}
-          <SymbolChips story={story} />
-        </p>
-        {why ? <p className={own.rowMeta} data-testid="news-story-why">{why}{move ? <> · <span data-testid="news-story-move" title={`${stock || ''} move today`}>{stock ? `${stock} ` : ''}{move}</span></> : null}</p> : null}
-      </article>
-    ))}
+/** A symbol's drawer: its move, why it touches you, the quick view, every story about it. */
+function SymbolDetail({row}: {row: SymbolRow}) {
+  return <div className={own.detail} data-testid="news-symbol-detail" data-symbol={row.symbol}>
+    <p className={own.facts}>
+      {row.move.pct === null ? <span className={own.moveNa}>{MOVE_UNAVAILABLE}</span> : <><Move pct={row.move.pct} /> today</>}
+      <span>· {row.why}</span>
+      <span>· {row.stories.length} {row.stories.length === 1 ? 'story' : 'stories'}</span>
+      <ContractLink contract={{symbol: row.symbol, exchange: 'NSE', kind: 'EQUITY'}} className="ui-btn" title={`${row.symbol}: quick view (chart, price, levels)`}>Chart and price</ContractLink>
+    </p>
+    {row.stories.map((s) => <StoryFull key={s.key} story={s} />)}
   </div>;
 }
 
-/** One card per group (T-2448): what touches the trader first; each story shows why, and the stock's move today beside it. */
-export function groupCards(groups: NewsGroup[]): GridCard[] {
-  return groups.map((g) => ({
-    id: `stories-${g.id}`, title: `${g.title} · ${g.stories.length}`,
-    body: <div data-testid="news-group" data-group={g.id}>
-      <p className={own.text}>{g.hint}</p>
-      <StoryList stories={g.stories.map((r) => ({story: r.story, pinned: false, why: r.why, move: r.move?.text || null, stock: r.stock}))} />
-    </div>,
-    detail: <>{g.stories.map((r) => <StoryFull key={r.story.key} story={r.story} />)}</>,
-  }));
+/** One row per symbol: symbol, move, tie, count, time; the newest headline on one line. Click: the drawer. */
+export function SymbolRows({rows, now}: {rows: SymbolRow[]; now: number}) {
+  const drawer = useDrawer();
+  return <ul className={own.rows} data-testid="news-symbol-rows">
+    {rows.map((row) => {
+      const top = row.stories[0];
+      return <li key={row.symbol}>
+        <button type="button" className={own.row} data-testid="news-symbol-row" data-symbol={row.symbol} data-tie={row.tie}
+          title={`${row.symbol}: ${row.why} · ${row.stories.length} ${row.stories.length === 1 ? 'story' : 'stories'}`}
+          onClick={() => drawer.open({id: `news:symbol:${row.symbol}`, title: `${row.symbol} · ${TIE_WORD[row.tie]}`, body: <SymbolDetail row={row} />})}>
+          <span className={own.line1}>
+            <span className={own.sym}>{row.symbol}</span>
+            <Move pct={row.move.pct} />
+            {row.tie !== 'other' ? <span className="ui-chip" data-tone={row.tie === 'position' || row.tie === 'holding' ? 'act' : 'dec'}>{TIE_WORD[row.tie]}</span> : null}
+            {row.india ? <span className="ui-chip" data-tone="info">India effect</span> : null}
+            <span className={own.count}>{row.stories.length > 1 ? `${row.stories.length} stories` : ''}</span>
+            <time className={own.time} dateTime={row.newestAt || undefined} title={top?.publishedTitle}>{rowTime(row.newestAt, now)}</time>
+          </span>
+          <span className={own.line2}>{top?.title}</span>
+        </button>
+      </li>;
+    })}
+  </ul>;
+}
+
+/** One row per story that names no stock: headline on one line, then time, outlet. Click: the story in the drawer. */
+export function StoryRows({stories, now}: {stories: StoryView[]; now: number}) {
+  const drawer = useDrawer();
+  return <ul className={own.rows} data-testid="news-story-rows">
+    {stories.map((s) => <li key={s.key}>
+      <button type="button" className={own.row} data-testid="news-story" data-region={s.region} title={s.title}
+        onClick={() => drawer.open({id: `news:story:${s.key}`, title: s.outlet || 'Story', body: <StoryFull story={s} />})}>
+        <span className={own.line2Strong}>{s.title}</span>
+        <span className={own.line1}>
+          <time className={own.timeLead} dateTime={s.publishedAt || undefined} title={s.publishedTitle}>{rowTime(s.publishedAt, now)}</time>
+          <span className={own.src}>{s.outlet}</span>
+          {s.ai ? <span className="ui-chip" data-tone="info" title="An AI summary is in the drawer, labelled with its provider">AI summary</span> : null}
+        </span>
+      </button>
+    </li>)}
+  </ul>;
+}
+
+/** The slim toolbar over the cards (owner: no tall "Find stories" card, no empty column under it). */
+export function NewsToolbar({windowHours, onWindow, search, onSearch, linkedOnly, onLinked, count, onRefresh, refreshing, refreshDisabled, onMore, moreLabel, moreDisabled, error}: {
+  windowHours: number; onWindow: (h: number) => void; search: string; onSearch: (s: string) => void; linkedOnly: boolean; onLinked: (v: boolean) => void;
+  count: string; onRefresh: () => void; refreshing: boolean; refreshDisabled: boolean; onMore: () => void; moreLabel: string; moreDisabled: boolean; error: string}) {
+  return <div className={own.toolbar} role="search" aria-label="Find stories" data-testid="news-toolbar">
+    <select value={windowHours} onChange={(e) => onWindow(Number(e.target.value))} aria-label="Publication window">
+      {WINDOWS.map((w) => <option key={w.hours} value={w.hours}>{w.label}</option>)}
+    </select>
+    <input className={own.search} type="search" value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search headlines" aria-label="Search headlines" />
+    <label className={own.check}><input type="checkbox" checked={linkedOnly} onChange={(e) => onLinked(e.target.checked)} /> NSE-linked only</label>
+    <span role="status" className={own.countLine} data-testid="news-count">{count}</span>
+    <span className={own.actions}>
+      <button type="button" className="ui-btn" disabled={refreshDisabled} onClick={onRefresh}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
+      <button type="button" className="ui-btn" disabled={moreDisabled} onClick={onMore}>{moreLabel}</button>
+    </span>
+    {error ? <p role="alert" className={own.error}>Refresh failed: {error}</p> : null}
+  </div>;
+}
+
+/** A card plan (./news-screens newsCardPlan) as a grid card: the first rows in the body, the rest under "more". */
+function toCard(plan: CardPlan, now: number): GridCard {
+  const head = {id: plan.id, title: plan.title, urgency: plan.urgency, count: plan.count};
+  if (plan.state === 'na') return {...head, state: 'na', reason: plan.line};
+  const extra = plan.footer ? <span data-testid="news-unread">{plan.footer}</span> : undefined;
+  if (plan.rows) {
+    return {...head, footer: extra, body: <SymbolRows rows={plan.rows.slice(0, ROWS_IN_CARD)} now={now} />,
+      full: plan.rows.length > ROWS_IN_CARD ? <SymbolRows rows={plan.rows.slice(ROWS_IN_CARD)} now={now} /> : undefined};
+  }
+  if (plan.stories) {
+    return {...head, body: <StoryRows stories={plan.stories.slice(0, ROWS_IN_CARD)} now={now} />,
+      full: plan.stories.length > ROWS_IN_CARD ? <StoryRows stories={plan.stories.slice(ROWS_IN_CARD)} now={now} /> : undefined};
+  }
+  return {...head, footer: extra, body: <p className="ui-state" data-testid="news-line">{plan.line}</p>};
 }
 
 export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
@@ -102,7 +157,7 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
   const [now, setNow] = useState(() => Date.now());
   const [windowHours, setWindowHours] = useState<number>(72);
   const [offsets, setOffsets] = useState<number[]>([0]);
-  const [linkedOnly, setLinkedOnly] = useState(tab === 'india');   // the old default: India stories matched to an NSE symbol
+  const [linkedOnly, setLinkedOnly] = useState(tab === 'india');   // India: stories matched to an NSE symbol
   const [search, setSearch] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState('');
@@ -116,7 +171,7 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
   const closed = layoutPhase(useShellSession()) === 'closed';
   const ai = useOpsBoard(selectAi);
   const bodies = pages.map((p) => p.data as NewsPageBody | undefined);
-  const feed = mapFeed(bodies, {region: tab === 'india' ? 'IN' : 'WORLD', linkedOnly, search});
+  const feed = mapFeed(bodies, {region: tab === 'india' ? 'IN' : 'WORLD', linkedOnly, search}, now);
   // T-1296: a slow AI status read is 'AI busy' with the age of the last good read, never 'AI is off'
   const aiState = useAiStatus(ai.data);
   const aiOff = aiState.kind === 'off';
@@ -124,7 +179,6 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
   const first = pages[0];
   const loadingMore = pages.some((p) => p.isFetching);
 
-  const chooseWindow = (hours: number) => { setWindowHours(hours); setOffsets([0]); };
   const refresh = async () => {
     setRefreshing(true); setRefreshError('');
     try {
@@ -137,63 +191,51 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
     }
   };
 
-  // T-2448: the trader's own symbols, from reads other pages already make (one React Query key each)
+  // your own symbols, from reads other pages already make (one React Query key each)
   const kitePositions = useQuery(kitePositionsQuery());
   const holdingsRead = useQuery({queryKey: QUERY_KEYS.portfolioKiteHoldings, queryFn: () => getKiteHoldingsResult(), staleTime: 60_000, refetchOnWindowFocus: false});
   const watchRead = useQuery({queryKey: QUERY_KEYS.outsideWatchlist(), queryFn: () => fetchWatchlist(fetch), staleTime: 30_000, retry: false, refetchOnWindowFocus: false});
   const ideasRead = useDataset('deskIdeas');
   const holdingRows = holdingsRead.data?.ok ? holdingsRead.data.rows : [];
+  const reads = [['positions (Kite)', kitePositions.isError, kitePositions.isPending], ['holdings (Kite)', holdingsRead.isError || holdingsRead.data?.ok === false, holdingsRead.isPending],
+    ['watchlist', watchRead.isError, watchRead.isPending], ['ideas', ideasRead.isError, ideasRead.isPending]] as const;
+  const unread = reads.filter(([, bad]) => bad).map(([name]) => name);
+  const mineState = reads.every(([, bad, pending]) => bad || pending) && reads.some(([, , pending]) => pending) ? 'loading' as const
+    : unread.length === reads.length ? 'none' as const : 'ok' as const;
   const mine = {positions: positionSymbols(kitePositions.data), holdings: holdingSymbols(holdingRows),
     watchlist: watchlistSymbols(watchRead.data), ideas: ideaSymbols(ideasRead.data)};
-  const allStories = [...feed.pinned, ...feed.stories];
   const heldMoves = movesBySymbol(holdingRows, null);
-  const need = symbolsNeedingPrice(rankStories(allStories, mine), heldMoves);
-  const priceRead = useHoldings(need, need.length > 0, false);   // one batched read of the stocks named, never one per story
-  const moves = movesBySymbol(holdingRows, priceRead.data);
-  const groups = rankStories(allStories, {...mine, moves});
-  const newestStory = allStories.reduce<string | null>((best, s) => (s.publishedAt && (!best || Date.parse(s.publishedAt) > Date.parse(best)) ? s.publishedAt : best), null);
+  const need = symbolsNeedingPrice(groupBySymbol(feed.stories, mine), heldMoves);
+  const priceRead = useHoldings(need, need.length > 0, false);   // one batched read of your stocks in the news, never one per story
+  const view = groupBySymbol(feed.stories, {...mine, moves: movesBySymbol(holdingRows, priceRead.data)});
 
-  const kpis = newsKpis(bodies, {tab, aiOff, aiBusy, failed: first.isError, now, closed});
+  const kpis = newsKpis(bodies, {stories: feed.stories, view, mineState, aiOff, aiBusy, failed: first.isError, now, closed});
   const feedKpi = kpis.find((k) => k.id === 'feed');
   if (feedKpi) {
-    if (aiOff) feedKpi.change = 'AI is off: start it on System';
     (feedKpi as {detail?: ReactNode}).detail = <div data-testid="news-feed-state" data-ai={aiState.kind}>
       <p className={own.text}>{feed.status}</p>
-      {aiOff ? <p className={own.text}>AI is off: start it on System. These are the stored headlines; nothing new is analysed until AI starts.</p> : null}
+      {feedKpi.outlets !== null && feedKpi.outlets !== undefined ? <p className={own.text}>{feedKpi.outlets} outlets answered the last read.</p> : null}
+      {aiOff ? <p className={own.text}>AI is off: start it on System. These are the stored headlines; nothing new is summarised until AI starts.</p> : null}
       {aiBusy ? <p className={own.text}>{aiBusy}: AI is running and busy answering, so its status read was slow. Stories keep coming in; trading never waits on it.</p> : null}
       {feed.errors.length ? <><p className={own.text}>{feed.errors.length} source{feed.errors.length === 1 ? '' : 's'} failed in the last read:</p>
-        <ul data-testid="news-failed-sources">{feed.errors.map((e, i) => <li key={`${e.source}-${i}`} data-failed-source={e.source}><strong>{e.source}</strong>: <span title={plain(e.error).title}>{plainText(e.error)}</span>{e.at ? <> · <span>{istDateTime(e.at)}</span></> : null}</li>)}</ul></> : <p className={own.text}>No source failed.</p>}
+        <ul data-testid="news-failed-sources">{feed.errors.map((e, i) => <li key={`${e.source}-${i}`} data-failed-source={e.source}><strong>{e.source}</strong>: <span title={plain(e.error).title}>{plainText(e.error)}</span>{e.at ? <> · <span>{istDateTime(e.at)} IST</span></> : null}</li>)}</ul></> : <p className={own.text}>No source failed.</p>}
     </div>;
   }
 
-  const find: GridCard = {id: 'find', title: 'Find stories', body: <div className={own.find}>
-    <label>Window <select value={windowHours} onChange={(e) => chooseWindow(Number(e.target.value))} aria-label="Publication window">
-      {WINDOWS.map((w) => <option key={w.hours} value={w.hours}>{w.label}</option>)}
-    </select></label>
-    <label>Search <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Oil, rates, NIFTY…" aria-label="Search headlines" /></label>
-    <label className={own.check}><input type="checkbox" checked={linkedOnly} onChange={(e) => setLinkedOnly(e.target.checked)} /> NSE-linked stories</label>
-    <span role="status" className={own.text}>{feed.matching} matching · {feed.loaded} loaded · {feed.total} source records</span>
-    <span className={own.text} data-testid="news-library-line">Library: newest story {newestStory ? `${istDateTime(newestStory)} IST` : 'time not available'} · <a href="/system?tab=ai">AI library figures: System › AI</a></span>
-    <span className={own.actions}>
-      <button type="button" className={styles.copy} disabled={first.isPending || refreshing || feed.refreshing} onClick={refresh}>
-        {refreshing || feed.refreshing ? 'Refreshing feed…' : 'Refresh news'}</button>
-      <button type="button" className={styles.copy} disabled={loadingMore || !feed.hasMore}
-        onClick={() => setOffsets((list) => (list.includes(feed.nextOffset) ? list : [...list, feed.nextOffset]))}>
-        {loadingMore ? 'Loading…' : feed.hasMore ? 'Load more stories' : 'End of available records'}</button>
-    </span>
-    {refreshError ? <p role="alert" className={own.text}>Refresh failed: {refreshError}</p> : null}
-  </div>};
-
-  const stories = groupCards(groups);
-  const empty: GridCard[] = first.isError ? [{id: 'none', title: 'Market news', state: 'na', reason: first.error instanceof Error ? first.error.message : 'Could not load market news'}]
-    : first.isSuccess && !feed.loaded ? [{id: 'none', title: feed.refreshing ? 'Checking the news feed' : 'No stories', body: <p className="ui-state">
-      {feed.refreshing ? 'News sources are being refreshed in the background. This page updates when the fetch completes.' : feed.noSources}</p>}]
-      : first.isSuccess && !feed.matching ? [{id: 'none', title: 'No stories match', body: <p className="ui-state">No stories match these filters. Widen the window or clear the search.</p>}] : [];
+  const plans = newsCardPlan(view, {status: first.isError ? 'error' : first.isPending ? 'loading' : 'ok',
+    error: first.error instanceof Error ? first.error.message : '', loaded: feed.loaded, matching: feed.matching,
+    refreshing: feed.refreshing, noSources: feed.noSources, mineState, unread});
+  const busy = refreshing || feed.refreshing;
+  const toolbar = <NewsToolbar windowHours={windowHours} onWindow={(h) => { setWindowHours(h); setOffsets([0]); }} search={search} onSearch={setSearch}
+    linkedOnly={linkedOnly} onLinked={setLinkedOnly} count={first.isSuccess ? `${feed.matching} shown · ${feed.loaded} of ${feed.total} loaded` : 'Reading the news feed…'}
+    onRefresh={refresh} refreshing={busy} refreshDisabled={first.isPending || busy}
+    onMore={() => setOffsets((list) => (list.includes(feed.nextOffset) ? list : [...list, feed.nextOffset]))}
+    moreLabel={loadingMore ? 'Loading…' : feed.hasMore ? 'Load more' : 'All loaded'} moreDisabled={loadingMore || !feed.hasMore} error={refreshError} />;
   const label = tab === 'india' ? 'News · India' : 'News · World';
   return (
     <main className={own.screen} data-page="news" data-tab={tab}>
       <h1 className="ui-sr">{label}</h1>
-      <PageLayout label={label} kpis={kpis} cards={first.isPending ? [] : [find, ...stories, ...empty]} />
+      <PageLayout label={label} kpis={kpis} top={toolbar} cards={plans.map((p) => toCard(p, now))} />
     </main>
   );
 }

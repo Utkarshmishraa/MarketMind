@@ -92,13 +92,11 @@ describe('AI off (T-1219)', () => {
 
 describe('News under AI mapper (T-1223)', () => {
   const NOW = Date.parse('2026-10-22T05:30:00Z');
-  it('pins the India story, sorts the rest newest first and keeps the source labels', () => {
+  it('sorts every story newest first (T-2490: no pinning; the page groups them by symbol) and keeps the source labels', () => {
     const feed = mapFeed([NEWS_BODY as never], {}, NOW);
-    expect(feed.pinned.map((s) => s.title)).toEqual(['Rates and currency update (fixture)', 'Oil inventories (fixture)']);
-    expect(feed.stories.map((s) => s.title)).toEqual(['Global markets steady (fixture)']);
-    expect(feed.pinned[0]).toMatchObject({attribution: 'The Economic Times · via Google News RSS', outlet: 'The Economic Times', symbols: ['RELIANCE']});
+    expect(feed.stories.map((s) => s.title)).toEqual(['Oil inventories (fixture)', 'Rates and currency update (fixture)', 'Global markets steady (fixture)']);
+    expect(feed.stories[1]).toMatchObject({attribution: 'The Economic Times · via Google News RSS', outlet: 'The Economic Times', symbols: ['RELIANCE'], ai: null});
     expect(feed.status).toContain('4 of 7 feeds responded');
-    expect(feed.regions).toEqual(['All', 'IN', 'Global']);
   });
 
   it('filters by region and search words', () => {
@@ -109,8 +107,7 @@ describe('News under AI mapper (T-1223)', () => {
   it('supports the News default of India stories matched to an NSE symbol or index', () => {
     const feed = mapFeed([NEWS_BODY as never], {region: 'IN', linkedOnly: true}, NOW);
     expect(feed.matching).toBe(1);
-    expect(feed.pinned.map((s) => s.title)).toEqual(['Rates and currency update (fixture)']);
-    expect(feed.stories).toEqual([]);
+    expect(feed.stories.map((s) => s.title)).toEqual(['Rates and currency update (fixture)']);
   });
 
   it('no pages yet means waiting, not an empty success', () => {
