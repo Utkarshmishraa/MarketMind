@@ -35,7 +35,9 @@ async function send(fetcher, path, init) {
   return data;
 }
 
-export const fetchOutsideCalls = (fetcher = fetch, weeks = 4) => send(fetcher, `${PATH}?weeks=${Number(weeks) || 4}`, {method: 'GET'});
+/** ``months`` (T-2433): calendar months to compare per month; the server then also sends the per-month blocks. */
+export const fetchOutsideCalls = (fetcher = fetch, weeks = 4, months = 0) =>
+  send(fetcher, `${PATH}?weeks=${Number(weeks) || 4}${Number(months) > 0 ? `&months=${Number(months)}` : ''}`, {method: 'GET'});
 const post = (fetcher, path, body) => send(fetcher, path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
 export const checkCall = (fetcher, form) => post(fetcher, `${PATH}/parse`, callBody(form));
 export const saveCall = (fetcher, form) => post(fetcher, PATH, {...callBody(form), confirm: true});
@@ -124,10 +126,39 @@ export function sideView(name, side) {
   return {name, lines};
 }
 
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export const monthName = key => { const [y, m] = String(key).split('-').map(Number); return MONTH_NAMES[m - 1] ? `${MONTH_NAMES[m - 1]} ${y}` : String(key); };
+
+/** T-2433: one source (or MarketMind) in one month in plain words. The hit rate is the server's words: below 30 decided
+ * calls it says so instead of a rate. Withdrawn and watch-only calls are named, never scored. */
+export function monthSideView(name, side, {outside = true} = {}) {
+  if (!side) return {name, lines: ['No paper rows yet']};
+  const lines = [`${side.calls} ${side.calls === 1 ? 'call' : 'calls'} scored, ${side.entered} entered, ${side.t1_first + side.stop_first + side.expired} decided`,
+    side.hit_rate_words,
+    `After costs, 1 lot: ${side.net_rupees_1_lot_total == null ? 'nothing priced yet' : `${fmtRupees(side.net_rupees_1_lot_total)} in total, ${fmtRupees(side.net_rupees_1_lot_average)} per call`}`];
+  if (outside) {
+    if (side.watch_only) lines.push(`${side.watch_only} watch-only ${side.watch_only === 1 ? 'call' : 'calls'}: not scored (no entry, stop and target)`);
+    if (side.withdrawn) lines.push(`${side.withdrawn} withdrawn ${side.withdrawn === 1 ? 'call' : 'calls'}: left out`);
+    if (side.not_followed_yet) lines.push(`${side.not_followed_yet} not followed yet (after tonight's close)`);
+    const o = side.overlap || {};
+    lines.push(`MarketMind had an idea on the same contract for ${o.same_contract || 0} of these calls, on the same day for ${o.same_day || 0}`);
+  }
+  return {name, lines};
+}
+
+/** The per-month blocks (newest first): each source next to MarketMind's own paper ideas of the same month. */
+export function monthlyView(data) {
+  if (!data || data.status !== 'OK' || !Array.isArray(data.monthly)) return null;
+  return data.monthly.map(m => ({key: m.month, title: monthName(m.month),
+    sides: [...m.sources.map(s => monthSideView(`Outside: ${s.source}`, s)),
+      monthSideView('MarketMind ideas (paper)', m.marketmind?.live, {outside: false}),
+      monthSideView('MarketMind held ideas (paper)', m.marketmind?.held, {outside: false})]}));
+}
+
 export function compareView(data) {
   if (!data || data.status !== 'OK') return null;
   const sides = (data.sources || []).map(s => sideView(`Outside: ${s.source}`, s));
   const mm = data.marketmind || {};
   sides.push(sideView('MarketMind ideas (paper)', mm.live), sideView('MarketMind held ideas (paper)', mm.held));
-  return {since: data.since, weeks: data.weeks, sides, cards: (data.calls || []).map(callCard), note: data.note};
+  return {since: data.since, weeks: data.weeks, months: monthlyView(data), monthNote: data.month_note || null, sides, cards: (data.calls || []).map(callCard), note: data.note};
 }
