@@ -4,9 +4,9 @@ The most recent ``holdout_fraction`` of sessions is the holdout: it is never use
 walk-forward; promotion checks it exactly once. ``holdout_fraction`` lives in ``config/validation.yaml``.
 
 ``split.calibration_sessions`` (T-219, F9-3) lists sessions already used for calibration, tuning or benchmarking.
-They are never holdout: a holdout candidate that was looked at moves to development, so a contaminated window
-shrinks the holdout instead of silently scoring tuned sessions as out-of-sample. Development may then contain
-sessions later than some holdout sessions; walk-forward folds still run in calendar order over development.
+They are never holdout. :func:`embargoed_split` (the backtest, certification and every scored split) drops them from
+both sets (T-2349, owner 30 Oct 2026); the older :func:`chronological_split` of the research tools moves a looked-at
+holdout candidate to development instead. Walk-forward folds run in calendar order over development.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from typing import Any, Iterable, Sequence
 import yaml
 
 VALIDATION_PATH = Path(__file__).resolve().parents[1] / "config" / "validation.yaml"
-SPLIT_RULE = "strict_chronological_embargo_v1"
+SPLIT_RULE = "chronological_embargo_drop_calibration_v2"   # T-2349: calibration dropped from both sets
 
 
 def load_validation(path: Path | None = None) -> dict[str, Any]:
@@ -84,12 +84,13 @@ def embargo_sessions(validation: dict | None = None) -> int:
 
 def embargoed_split(sessions: Sequence[Any], holdout_fraction: float | None = None,
                     calibration: Iterable[Any] | None = None, embargo: int | None = None) -> dict[str, Any]:
-    """Split into chronological development, embargo, and uncontaminated holdout sets.
+    """Split into chronological development, embargo and holdout sets (T-2349, research rule S2).
 
-    The holdout is the most recent ``ceil(n * holdout_fraction)`` available sessions
-    strictly after every calibration session. The configured gap immediately before
-    it belongs to neither set. Insufficient post-calibration history yields an empty
-    holdout instead of falling back to a contaminated window.
+    The calibration sessions (``split.calibration_sessions``, already looked at) are dropped from BOTH sets: they are
+    neither development nor holdout. Of the remaining sessions the most recent ``ceil(n * holdout_fraction)`` are the
+    holdout and the ``embargo`` sessions immediately before it belong to neither set. Owner decision 30 Oct 2026
+    (option A, docs/DECISIONS.md): the old rule (holdout strictly after the last calibration session) left 12-15
+    sessions, so no cell could reach the 40 holdout sessions certification asks for.
     """
     validation = None
     if holdout_fraction is None or calibration is None or embargo is None:
@@ -102,7 +103,8 @@ def embargoed_split(sessions: Sequence[Any], holdout_fraction: float | None = No
         embargo = embargo_sessions(validation)
     embargo = max(0, int(embargo))
     seen = sorted(_iso(s) for s in (calibration if calibration is not None else calibration_sessions(validation)))
-    ordered = _sorted_unique(sessions)
+    dropped = set(seen)
+    ordered = [s for s in _sorted_unique(sessions) if _iso(s) not in dropped]
     n = len(ordered)
     result: dict[str, Any] = {"rule": SPLIT_RULE, "development": [], "embargo": [], "holdout": [],
                               "calibration_sessions": seen, "embargo_sessions": embargo,
@@ -111,21 +113,11 @@ def embargoed_split(sessions: Sequence[Any], holdout_fraction: float | None = No
         result["development"] = ordered
         return result
     k = min(max(math.ceil(n * holdout_fraction - 1e-9), 1), n - 1)
-    after_calibration = [s for s in ordered if not seen or _iso(s) > seen[-1]]
-    candidates = after_calibration[embargo:]
-    holdout = candidates[-k:] if candidates else []
-    if not holdout:
-        # Keep post-calibration sessions out of development when they are too few to
-        # support both an embargo and holdout. They remain unscored, rather than being
-        # silently reused as development data.
-        result["development"] = [s for s in ordered if s not in after_calibration]
-        result["embargo"] = after_calibration
-        return result
-    first_holdout = ordered.index(holdout[0])
-    gap = ordered[first_holdout - embargo:first_holdout] if embargo else []
-    result["development"] = ordered[:first_holdout - len(gap)]
-    result["embargo"] = gap
-    result["holdout"] = holdout
+    first_holdout = n - k
+    gap_start = max(0, first_holdout - embargo)
+    result["development"] = ordered[:gap_start]
+    result["embargo"] = ordered[gap_start:first_holdout]
+    result["holdout"] = ordered[first_holdout:]
     return result
 
 

@@ -49,12 +49,12 @@ def test_stats_builder_excludes_embargo_sessions_from_both_partitions(monkeypatc
 
     assert result["evidence_fingerprint"] == "fingerprint"
     assert result["split"]["rule"] == SPLIT_RULE
-    assert result["split"]["development"]["sessions"] == 7
+    assert result["split"]["development"]["sessions"] == 6     # T-2349: the calibration session is in neither set
     assert result["split"]["embargo"]["sessions"] == 2
     assert result["split"]["holdout"]["sessions"] == 3
     assert result["layers"]["MODELLED|5minute"]["embargo"]["sessions"] == 2
     group = result["universe"]["STAGED_BREAKOUT|CE"]["MODELLED|5minute"]
-    assert group["development"]["n"] == 7
+    assert group["development"]["n"] == 6
     assert group["holdout"]["n"] == 3
 
 
@@ -79,7 +79,7 @@ def test_gate_cells_and_certification_report_the_shared_embargo(monkeypatch):
                              calibration=[days[3]], min_train=2)
     assert cells["split_rule"] == SPLIT_RULE
     assert cells["embargo"]["sessions"] == 2
-    assert cells["trades_used"] == 7
+    assert cells["trades_used"] == 6
 
     library = {"families": {"STAGED_BREAKOUT": {"status": "UNPROVEN"}}, "classes": {}}
     certified = certify.certify([_trade(day, market_regime="TREND_UP") for day in days],
