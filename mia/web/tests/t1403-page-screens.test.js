@@ -155,7 +155,9 @@ describe('News', () => {
 describe('Charts', () => {
   const t0 = Math.floor(Date.parse('2026-10-08T09:15:00+05:30') / 1000);
   const closed = [0, 1, 2].map(i => ({time: t0 + i * 300, open: 100 + i, high: 103 + i, low: 99 + i, close: 101 + i, volume: 10}));
-  const trade = {status: 'OPEN', side: 'BUY', quantity: 130, levels: {status: 'AVAILABLE', current_stop: 98, targets: [110]}};
+  // T-2376: the Tracker sends the stop in force (level_sources.in_force, T-2050); raw levels are never read for the stop
+  const trade = {status: 'OPEN', side: 'BUY', quantity: 130, levels: {status: 'AVAILABLE', current_stop: 98, targets: [110]},
+    level_sources: {in_force: {stop: 98, source: 'MIA_RULE'}, mia: {stop: 98}}};
   it('Premium now, rupees to the stop and to Target 1 for the quantity, day range, volume, last candle', () => {
     const v = byId(chartKpis({d: {closed, lastPrice: 103, age: {tone: 'LIVE', secs: 3}}, view: {option: true, trade}, staleSeconds: 60}));
     expect(v.price).toMatchObject({label: 'Premium now', value: '103.00', state: 'ok', ageS: 3});
