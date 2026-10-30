@@ -183,9 +183,9 @@ class AtmBoard:
     - the answer is keyed on the four models' versions (``signals_api.model_versions``: the recorded-snapshot version,
       plus the quote batch and the snapshot minute in session); the same versions are answered from memory;
     - one computation at a time (single flight): concurrent misses share it, and it runs off the event loop;
-    - in session (market_schedule via chain.market_session) a read never waits for a new batch: the last answer is
-      served at once, labelled with its ``as_of`` and ``refreshing``, while ONE refresh runs; off-market a changed
-      version is waited for (it changes only when a snapshot is recorded or pruned, or the date turns);
+    - a read never waits for a new version once an answer is held (T-2409: off-market too): the last answer is served
+      at once, labelled with its ``as_of`` and ``refreshing``, while ONE refresh runs; only the very first answer, or a
+      held KITE_LIVE answer after the close (market_schedule via chain.market_session), is waited for;
     - a failed refresh keeps the last good answer, labelled with ``refresh_error``; with none held the error is raised.
     ``served`` says which: computed (this read waited for it), cached (same inputs), previous (an older batch)."""
 
@@ -238,7 +238,11 @@ class AtmBoard:
             return self._serve("cached")
         task = self._refresh(versions)
         in_session = any(v and v[0] == "open" for v in versions)
-        if held is not None and in_session:
+        # T-2409 (live 30 Oct: 1.4-2.4 s, p95 3.0 s): off-market a changed version (the date turning, a snapshot pruned
+        # or restored, the close) made every read wait for all four index models. The last answer is now served at once
+        # there too, labelled (as_of, refreshing), while the ONE refresh runs; only an answer that still says KITE_LIVE
+        # once the market has closed is waited for, so a closed market is never shown a live label.
+        if held is not None and (in_session or held[1].get("source") != "KITE_LIVE"):
             return self._serve("previous", refreshing=True)
         try:
             await asyncio.shield(task)
