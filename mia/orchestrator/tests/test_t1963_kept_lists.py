@@ -23,7 +23,7 @@ from orchestrator import read_flights
 from orchestrator.api import create_app
 from orchestrator.events import DecisionEvents
 from orchestrator.http_perf import READ_REVALIDATE_SECONDS
-from orchestrator.ideas import router as ideas_router
+from orchestrator.ideas.router import shared as router_shared
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.inbox import Inbox
 from orchestrator.tests import test_t927_ideas_desk_list as t927
@@ -157,7 +157,7 @@ def test_inbox_list_past_the_window_builds_while_the_read_waits(client, monkeypa
     seed(store, lapsed=3, pending=4)
     held = _Held(monkeypatch, Inbox, "items")
     now = {"t": 1000.0}
-    monkeypatch.setattr(ideas_router, "kept_clock", lambda: now["t"])
+    monkeypatch.setattr(router_shared, "kept_clock", lambda: now["t"])
     assert c.get(INBOX, params={"mode": "live"}).status_code == 200 and held.calls == 1
     c.app.state.decision_events.change("monitor_changed", ["live:all"])
     now["t"] += READ_REVALIDATE_SECONDS              # a display quote in the kept body is now as old as a 304 allows
