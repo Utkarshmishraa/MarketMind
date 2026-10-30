@@ -335,11 +335,18 @@ def _flat_applies(idea: Idea, params: dict) -> bool:
 
 
 def _plan_cut(idea: Idea, params: dict) -> tuple[date, datetime | None]:
-    """(entry session, its plan exit as an aware IST datetime or None when the day has no such anchor)."""
+    """(entry session, its plan exit as an aware IST datetime or None when the day has no such anchor). Resolved once
+    per idea and derivation (an attribute of this Idea object, never stored): step_option runs per bar."""
     from market_schedule import IST
+    key = (idea.entry_at, (params.get("plan_exit") or {}).get("spec"))
+    memo = getattr(idea, "_plan_cut_memo", None)
+    if memo is not None and memo[0] == key:
+        return memo[1]
     day = _ist_day(idea.entry_at)
     cut_t = plan_exit_time(params, day)
-    return day, (datetime.combine(day, cut_t, IST) if cut_t is not None else None)
+    value = (day, datetime.combine(day, cut_t, IST) if cut_t is not None else None)
+    idea._plan_cut_memo = (key, value)
+    return value
 
 
 def _ist_day(at: datetime) -> date:

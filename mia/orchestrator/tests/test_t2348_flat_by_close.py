@@ -83,6 +83,17 @@ def test_the_card_says_flat_by_the_plan_exit():
     assert "plan exit" in text.lower() and "carry" in text.lower()
 
 
+def test_the_plan_exit_is_resolved_once_per_idea_not_per_bar(monkeypatch):
+    calls = []
+    real = market_schedule.resolve_time
+    monkeypatch.setattr(market_schedule, "resolve_time", lambda *a, **k: calls.append(a) or real(*a, **k))
+    idea = option_idea()
+    for minute in range(0, 120, 5):   # 24 bars from 11:00
+        step_option(idea, Bar(datetime(2026, 10, 1, 11, 0, tzinfo=IST) + timedelta(minutes=minute), 51, 52, 50, 51, 1),
+                    5, PARAMS)
+    assert idea.status == "ACTIVE" and len(calls) == 1
+
+
 def test_the_card_time_facts_say_flat_by_the_plan_exit_even_for_a_monthly_contract():
     from market_contracts import option_facts
     rule = option_facts.plan_exit_rule(product=None, expiry=date(2026, 11, 24), today=DAY,
