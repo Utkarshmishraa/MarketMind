@@ -147,6 +147,14 @@
   line-height: 18px; padding: 0 6px; cursor: pointer; }
 :where(button, input[type='button'], input[type='submit'], input[type='reset']):where(:hover) { color: var(--text); border-color: var(--lineStrong); }
 :where(button, input[type='button'], input[type='submit'], input[type='reset']):where(:disabled) { opacity: .55; cursor: default; }
+/* T-2492 (live check 30 Oct night: the ban list's text box and date, Test a day's date and timeframe were drawn white by
+   the browser): every text box, date, number, select and textarea takes the same face as the buttons, at zero
+   specificity, so a page's own styled control still wins; check boxes and radios take the focus colour. */
+:where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='hidden'], [type='file'], [type='color'], [type='button'], [type='submit'], [type='reset']), select, textarea) {
+  border: 1px solid var(--line); background: var(--panel2); color: var(--text); border-radius: var(--r-control); font: inherit; font-size: var(--f12);
+  line-height: 18px; padding: 1px 6px; max-width: 100%; }
+:where(select option) { background: var(--panel); color: var(--text); }
+:where(input[type='checkbox'], input[type='radio']) { accent-color: var(--focus); }
 
 /* ---- chips, ages and the one-line states ---- */
 .ui-chip { display: inline-block; border: 1px solid var(--line); border-radius: var(--r-label); padding: 0 5px; font-size: var(--f12); font-weight: 600;

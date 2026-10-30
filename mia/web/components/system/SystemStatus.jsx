@@ -21,14 +21,11 @@ import BanListPanel from '@/components/BanListPanel';
 import {healthPlaced} from './system-screens';
 import {healthAreas, healthKpis, healthSummary, loginNotice, RELIABILITY_SLOT} from './health-summary';
 import {reliabilityCard} from './reliability-model';
+import Dot from './Dot';
 import styles from './SystemScreens.module.css';
 
-const TONE = Object.freeze({act: 'crit', watch: 'act', info: 'ok', unknown: 'act'});
 const BOARD_AREAS = new Set(['trading', 'automation', 'safety', 'ai']);
 const istHm = iso => (iso ? new Date(iso).toLocaleTimeString('en-IN', {hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata'}) : '');
-
-/** The one dot of a level: colour AND shape (circle fine, triangle watch, square act now), never colour alone. */
-const Dot = ({level}) => <span className={styles.dot} data-tone={TONE[level]} aria-hidden="true" />;
 
 /** "Load ban list": the F&O ban-list form, open, in the page's drawer (the card stays one line). */
 function BanButton({label, ban}) {

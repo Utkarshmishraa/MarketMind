@@ -79,7 +79,7 @@ describe('System › AI', () => {
   it('T-2143: answers and their sources: how many Desk answers used the library and what the newest ones read', () => {
     const c = byId(systemAiCards(on));
     expect(c.sources.rows[0]).toEqual({label: 'Desk answers, 7 days', value: '12 · 5 used the library'});
-    expect(c.sources.rows[1]).toEqual({label: 'SIMULATED Ltd wins order', value: '21 Oct · News stories · answer 22 Oct, 10:40 IST'});
+    expect(c.sources.rows[1]).toEqual({label: 'SIMULATED Ltd wins order', value: '21 Oct · News · answer 22 Oct, 10:40 IST'});
     expect(byId(systemAiCards({...on, retrieval: null})).sources).toMatchObject({state: 'na', reason: 'AIAD sent no retrieval summary'});
   });
   it('T-2142: an AI job run on an earlier day shows its date, and a job that never ran says so', () => {

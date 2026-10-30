@@ -9,7 +9,7 @@ import {DrawerProvider} from '../components/ui/Drawer';
 import {mapStory, rowTime, storyAi} from '../components/ai/news/model';
 import {symbolKind, biggestMove, groupBySymbol, holdingSymbols, ideaSymbols, movesBySymbol, moveText, positionSymbols, symbolsNeedingPrice,
   underlyingOf, watchlistSymbols, MOVE_UNAVAILABLE} from '../components/ai/news/priority';
-import {cardWidths, newsCardPlan, newsKpis, NEWS_STALE_AFTER_S} from '../components/ai/news/news-screens';
+import {newsCardPlan, newsKpis, NEWS_STALE_AFTER_S} from '../components/ai/news/news-screens';
 import {Move, NewsToolbar, StoryFull, StoryRows, SymbolRows} from '../components/ai/news/NewsBoard';
 
 const NOW = Date.parse('2026-10-30T06:00:00Z');   // 11:30 IST
@@ -104,16 +104,6 @@ describe('T-2490 refinements: what a symbol is, and card widths', () => {
     expect(v.other.map((r) => r.symbol)).toEqual(['INFY']);
     expect(v.market.map((s) => s.title)).toEqual(['Gold jumps', 'Sensex ends up']);
     expect(groupBySymbol(list, {positions: ['SENSEX']}).mine.map((r) => r.symbol)).toEqual(['SENSEX']);
-  });
-  it('few cards share the row width; four or more, or a phone, keep one column each', () => {
-    expect(cardWidths(1, 3)).toEqual([3]);
-    expect(cardWidths(2, 3)).toEqual([2, 1]);
-    expect(cardWidths(2, 4)).toEqual([2, 2]);
-    expect(cardWidths(3, 3)).toEqual([1, 1, 1]);
-    expect(cardWidths(5, 3)).toEqual([1, 1, 1, 1, 1]);
-    expect(cardWidths(2, 1)).toEqual([1, 1]);
-    expect(cardWidths(2, null)).toEqual([1, 1]);
-    expect(cardWidths(0, 3)).toEqual([]);
   });
 });
 

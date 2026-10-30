@@ -11,7 +11,7 @@
 // "more" shows a card's extra detail in place; the title opens the drawer. Presentation only.
 import {useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {LAYOUT} from '@/lib/ui-layout.js';
-import {fitCols, gridCols} from '@/lib/ui-core/breakpoint.js';
+import {fillRows, fitCols, gridCols} from '@/lib/ui-core/breakpoint.js';
 import {ageChip} from '@/lib/ui-core/age.js';
 import {applyOrder, foldSummary, moveBy, moveTo} from '@/lib/ui-core/viewer-prefs.js';
 import {useDrawer} from './Drawer';
@@ -173,7 +173,9 @@ function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}
   );
 }
 
-export default function CardGrid({cards, hasList = false, label = 'Cards'}: {cards: GridCard[]; hasList?: boolean; label?: string}) {
+/** `fill` (T-2491): the cards fill their rows at the drawn column count (breakpoint fillRows): a page with few cards
+ *  (News, Backtest › Idea families) is never half empty beside them; a page with many keeps each card's own width. */
+export default function CardGrid({cards, hasList = false, label = 'Cards', fill = false}: {cards: GridCard[]; hasList?: boolean; label?: string; fill?: boolean}) {
   const screenCols = useGridCols(hasList);
   const now = useAgeNow();
   const [grown, setGrown] = useState<Record<string, boolean>>({});
@@ -191,6 +193,7 @@ export default function CardGrid({cards, hasList = false, label = 'Cards'}: {car
   const canMove = Boolean(cols && cols > 1 && cards.length > 1);
   const ordered = useMemo(() => applyOrder(cards, saved), [cards, saved]);
   const order = ordered.map((c) => c.id);
+  const widths: number[] | null = fill && cols ? fillRows(ordered.map((c) => c.w || 1), cols) : null;
   useMasonry(gridRef, `${cols}|${order.join(' ')}|${JSON.stringify(folds)}|${JSON.stringify(grown)}`);
   useIsoLayoutEffect(() => {
     if (!focusGrip.current) return;
@@ -240,8 +243,8 @@ export default function CardGrid({cards, hasList = false, label = 'Cards'}: {car
       </div> : null}
       <div ref={gridRef} className="ui-grid" role="region" aria-label={label} data-grid-cols={cols ?? ''} data-dragging={drag ? drag.id : undefined}
         style={cols ? {'--cols': String(cols)} as React.CSSProperties : undefined}>
-        {cols ? ordered.map((c) => (
-          <CardView key={c.id} c={c} cols={cols} now={now} store={store.current as CardStore} drop={drag?.over === c.id}
+        {cols ? ordered.map((c, i) => (
+          <CardView key={c.id} c={widths ? {...c, w: widths[i]} : c} cols={cols} now={now} store={store.current as CardStore} drop={drag?.over === c.id}
             open={folds[c.id] !== false} onFold={() => setFold(c.id, folds[c.id] === false)}
             grown={Boolean(grown[c.id])} onMore={() => setGrown((g) => ({...g, [c.id]: !g[c.id]}))}
             grip={canMove ? <button type="button" className="ui-card-grip" data-card-grip="" aria-label={`Move ${c.title} (drag, or arrow keys)`}
