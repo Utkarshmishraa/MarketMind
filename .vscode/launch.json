@@ -1,7 +1,4 @@
 {
-  // T-2306. The local copy runs in Docker, so a debugger attaches to the BROWSER side (the web app) and to plain
-  // Python helper scripts. Python services inside the containers are not attachable without a compose change
-  // (see docs/kt/local-development.md, "What you can and cannot debug").
   "version": "0.2.0",
   "configurations": [
     {
