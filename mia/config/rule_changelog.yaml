@@ -181,6 +181,17 @@ entries:
     evidence: T-1006; docs/reviews/2026-10/t869-improvement-study.md; docs/reviews/2026-10/t869-preregistration.md; orchestrator/tests/test_t1006_loss_filters.py
     approval_ref: owner rule "improve, never switch off" (18 Oct 2026); lead decision 29 Oct 2026 to ship with the night rebuild (T-1006)
   - {<<: *lossfilters, family: STAGED_BREAKDOWN}
+  # ---- 31 Oct 2026: staged option times follow the session schedule (T-2500, risk audit T-2497 Q1 a)
+  - &stagedsession
+    family: STAGED_BREAKOUT
+    from_version: staged-v1@9abf56871757
+    to_version: staged-v1@ad4e59a38a9c
+    date: "2026-10-31"
+    what: ideas.yaml staged earliest 09:45 / latest_watch 14:30 / idea_expiry 15:00 become market_schedule anchors CM_CAS.open+30m / CM_CAS.close-45m / CM_CAS.close-15m (orchestrator/ideas/params.py staged_time) - the same clock times on a normal session, shifted with the session on special / short sessions and after the close moves to 15:30 (8 Dec). Thresholds unchanged.
+    why: The risk audit (T-2497) found fixed clock times in a time rule; the owner rule is that every time-of-day decision reads market_schedule. On a short session the entry cut-off still blocked (fail safe) but the watch and expiry times did not follow the session.
+    evidence: T-2500 commit e867cb9b5 (cherry-picked as 7342c1538 for the replay tools), test orchestrator/tests/test_t2500_staged_times_session_relative.py
+    approval_ref: lead decision 31 Oct 2026 under the owner's mandate (T-2497 Q1 option a)
+  - {<<: *stagedsession, family: STAGED_BREAKDOWN}
 
   # ---- 24 Oct 2026: intraday option cards keep the current month until 3 sessions before expiry, exit at the F&O close
   # in expiry week (T-1610)
