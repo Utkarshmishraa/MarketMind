@@ -20,7 +20,7 @@ This module is the rule book, pure functions over the changed paths and the expo
 * impact() (T-2123): the same selection for every area, the default of every release (scripts/impact-gate.sh).
 
   python3 scripts/hotfix_plan.py plan --root <exported tree> --service <svc> --changed <file> [--diff <file>]
-      [--off-market]  prints the plan as TAB-separated lines (KEY<TAB>item item ...); exit 0, or 3 with REFUSED lines.
+      [--off-market] [--owner-approved]  prints the plan as TAB-separated lines (KEY<TAB>item item ...); exit 0, or 3 with REFUSED lines.
   python3 scripts/hotfix_plan.py backtest --repo <repo> --base <last good sha> --sha <sha> [--off-market]
       T-2269 (scripts/mm.ps1 deploy): REFUSED / NOTE lines for a backtest fingerprint change; exit 0, 3 refused.
 Standard library only.
@@ -41,6 +41,11 @@ _SERVICES = json.loads((Path(__file__).resolve().parents[1] / "deploy" / "docker
                        .read_text(encoding="utf-8"))["services"]
 HOTFIXABLE = tuple(s["name"] for s in _SERVICES if s["tier"] == 1 and not s["capture"])
 CAPTURE = tuple(s["name"] for s in _SERVICES if s["capture"])
+# T-2208 (owner 30 Oct 17:20): the capture services with an owner-approved in-session emergency path (`scripts/mm.ps1
+# hotfix <sha> <service> -OwnerReason '<why>'`, passed here as --owner-approved): market-data only. Never the collector
+# (its own compose project) and never jobs; every other rule of the lane still applies.
+EMERGENCY = tuple(s["name"] for s in _SERVICES
+                  if s.get("emergency_hotfix") and s["capture"] and s.get("project") != "feed")
 # T-1532: the per-service hotfix facts live in the services.json rows too (never a second per-service table here):
 #   owns         repository path prefixes whose files enter only that service's image
 #   py_suite     a Python service's (directory pytest runs in, its tests directory relative to that directory)
@@ -95,11 +100,19 @@ def services_of(path: str) -> set[str]:
     return hit or {"*unknown"}
 
 
-def refusals(service: str, changed: list[str], diff: str = "") -> list[str]:
-    """Why this change may not be hotfixed now (empty = allowed). Order: service, scope, then each file."""
+def refusals(service: str, changed: list[str], diff: str = "", owner_approved: bool = False) -> list[str]:
+    """Why this change may not be hotfixed now (empty = allowed). Order: service, scope, then each file.
+    ``owner_approved`` (T-2208): the owner's typed reason was given; it lifts only the capture refusal of an EMERGENCY
+    service (market-data), never any other rule."""
     out: list[str] = []
     if service in CAPTURE:
-        out.append(f"{service} captures market data; it is not rebuilt in market hours (T-1130)")
+        if not (owner_approved and service in EMERGENCY):   # T-2208: else the rules below still apply
+            out.append(f"{service} captures market data; it is not rebuilt in market hours (T-1130)")
+            if service in EMERGENCY:
+                out.append(f"only when its trading data is wrong, with the owner's approval: scripts\\mm.ps1 hotfix "
+                           f"<sha> {service} -OwnerReason '<why, in the owner words>' (T-2208)")
+            elif owner_approved:
+                out.append(f"-OwnerReason is for {', '.join(EMERGENCY)} only (T-2208); {service} has no in-session path")
     elif service not in HOTFIXABLE:
         out.append(f"'{service}' is not a hotfix service (one of: {', '.join(HOTFIXABLE)})")
     if not changed:
@@ -360,12 +373,13 @@ def backtest_check(changed: list[str], read, held: bool) -> tuple[list[str], lis
     return [], [f"changes the backtest fingerprint ({files}): {REBUILD_NOTE}"]
 
 
-def plan(service: str, changed: list[str], read, listdir, diff: str = "", held: bool = True) -> dict:
+def plan(service: str, changed: list[str], read, listdir, diff: str = "", held: bool = True,
+         owner_approved: bool = False) -> dict:
     """The whole decision. ``read(path)`` -> text of a repo-relative file (or ''); ``listdir(prefix, suffixes)`` ->
-    repo-relative files under prefix; ``held`` = inside the change freeze (default: held, fail closed). Returns
-    {'refused': [...]} or the checks."""
+    repo-relative files under prefix; ``held`` = inside the change freeze (default: held, fail closed);
+    ``owner_approved`` = T-2208 (see refusals()). Returns {'refused': [...]} or the checks."""
     bt_refused, bt_notes = backtest_check(changed, read, held)
-    refused = refusals(service, changed, diff) + bt_refused
+    refused = refusals(service, changed, diff, owner_approved) + bt_refused
     if refused:
         return {"refused": refused}
     out: dict = {"service": service, "pytest": [], "pytest_timing": [], "run_dir": "", "node": [], "jscheck": [],
@@ -688,6 +702,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--changed", required=True, help="file with one changed repo-relative path per line")
     p.add_argument("--diff", help="file with the unified diff base..sha")
     p.add_argument("--off-market", action="store_true", help="T-2269: outside the change freeze (default: held)")
+    p.add_argument("--owner-approved", action="store_true",
+                   help="T-2208: the owner gave a reason (mm.ps1 hotfix -OwnerReason): lifts market-data's capture "
+                        "refusal only")
     b = sub.add_parser("backtest", help="T-2269: does base..sha touch the backtest fingerprint (scripts/mm.ps1 deploy)")
     b.add_argument("--repo", required=True)
     b.add_argument("--base", required=True, help="the last good deployed SHA (local-data/deploy-smoke/last-good.txt)")
@@ -706,7 +723,7 @@ def main(argv: list[str] | None = None) -> int:
     changed = [ln.strip() for ln in Path(a.changed).read_text(encoding="utf-8").splitlines() if ln.strip()]
     diff = Path(a.diff).read_text(encoding="utf-8", errors="replace") if a.diff else ""
     read, listdir = _fs(root)
-    result = plan(a.service, changed, read, listdir, diff, held=not a.off_market)
+    result = plan(a.service, changed, read, listdir, diff, held=not a.off_market, owner_approved=a.owner_approved)
     if "refused" in result:
         for r in result["refused"]:
             print(f"REFUSED\t{r}")
