@@ -434,7 +434,8 @@ switch ($Command) {
         # T-1416 (owner 22 Oct: instant rollback): the last good SHA (or the one given), from its commit-tagged images
         $dry = $Rest -contains '-DryRun'
         $args2 = @($Rest | Where-Object { $_ -ne '-DryRun' })
-        $sha = if ($args2.Count -gt 0) { $args2[0] } elseif (Test-Path -LiteralPath $lastGood) { (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim() } else { '' }
+        # T-2355: no SHA = the release before the current one (last-good.txt is already the current release)
+        $sha = if ($args2.Count -gt 0) { $args2[0] } else { Get-MmRollbackSha -LocalData $localData }
         if (-not $sha) { Say 'usage: rollback [sha] [service] [-DryRun]   (no last good SHA is recorded)'; exit 2 }
         $service = $args2 | Select-Object -Skip 1 -First 1
         if ($dry) {
