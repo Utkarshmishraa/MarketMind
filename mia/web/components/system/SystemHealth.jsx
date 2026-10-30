@@ -121,7 +121,7 @@ export default function SystemHealth({config, kiteConfig = null}) {
   });
   const boardAt = board.data?.computed_at || null;
   const jobs = jobsCard(batch.data, board.data);
-  const chain = afterCloseChainView(batch.data?.chain);
+  const chain = afterCloseChainView(batch.data?.chain, batch.data);
   const usage = board.data?.header?.kite_usage || null;
   const services = serviceCards(board.data);
   const restarts = useRestartState();

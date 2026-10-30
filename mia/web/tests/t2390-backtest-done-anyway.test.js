@@ -27,3 +27,13 @@ describe('T-2390 a failed backtest job whose results are current is not shown as
     expect(jobsCard(batch(current)).rows.find(r => r.name === 'alert candidates').tone).toBe('critical');
   });
 });
+
+describe('T-2390 live 08:55: the after-close chain list uses the same rule', () => {
+  it('a chain row for a failed backtest job with current results is neutral', async () => {
+    const {afterCloseChainView} = await import('../components/system/model.js');
+    const b = batch(current);
+    const view = afterCloseChainView({jobs: b.jobs, finished_at: '2026-10-29T13:02:00Z'}, b);
+    expect(view.jobs.find(r => r.name === 'backtest run').tone).toBe('info');
+    expect(view.jobs.find(r => r.name === 'alert candidates').tone).toBe('critical');
+  });
+});

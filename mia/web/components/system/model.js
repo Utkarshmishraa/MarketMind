@@ -91,12 +91,12 @@ export function jobRow(job, batch = null) {
 }
 
 /** The after-close chain summary, when batch-health has one. The server owns its results, end time and close estimate. */
-export function afterCloseChainView(chain) {
+export function afterCloseChainView(chain, batch = null) {
   const jobs = Array.isArray(chain?.jobs) ? chain.jobs : [];
   if (!jobs.length) return {available: false, jobs: [], finished: null, closeLine: null};
   return {
     available: true,
-    jobs: jobs.map(jobRow),
+    jobs: jobs.map(job => jobRow(job, batch)),   // T-2390: same done-anyway rule as the jobs list
     finished: chain.finished_at ? istStamp(chain.finished_at) : null,
     closeLine: chain.close_line || null,
   };
