@@ -35,9 +35,6 @@ class Repo:
     def decision(self, decision_id):
         return dict(DECISION) if decision_id == "d-1" else None
 
-    def decisions_for_date(self, iso_date):
-        return [DECISION, {"decision_id": "d-2", "decision": "NO_TRADE"}]
-
 
 def client(answer_text="Why it fired: SIMULATED breakout at 100.", fail=None, calls=None, personal=None):
     calls = calls if calls is not None else []
@@ -112,7 +109,7 @@ def test_ask_sends_focus_and_session_evidence():
     assert r["available"] and r["focus"] is True and r["question"] == "Which risk checks applied?"
     purpose, question, evidence = calls[0]
     assert purpose == "desk_ask" and evidence["focus"]["idea"]["idea_id"] == "i-1"
-    assert [d["decision_id"] for d in evidence["decisions_today"]] == ["d-1"] and evidence["no_trade_cycles_today"] == 1
+    assert "decisions_today" not in evidence and "no_trade_cycles_today" not in evidence   # T-2437: retired engine
     assert c.post("/api/orchestrator/desk/ai/ask", json={"question": "x"}).status_code == 422
 
 
@@ -347,11 +344,11 @@ def test_a_failed_tracker_read_is_stated_not_hidden():
 
 
 def test_answer_text_never_shows_raw_field_names():
-    c, _ = client(answer_text="There are no user trades in decisions_today. The `focus` row is i-1; "
-                              "no_trade_cycles_today is 1. Focus on the stop 80.")
+    c, _ = client(answer_text="There are no user trades in personal_trades. The `focus` row is i-1; "
+                              "day_ideas is 1. Focus on the stop 80.")
     r = c.post("/api/orchestrator/desk/ai/ask", json={"question": "What should I check?"}).json()
-    assert r["text"] == ("There are no user trades in today's decisions. The row you have open is i-1; "
-                         "no-trade cycles today is 1. Focus on the stop 80.")
+    assert r["text"] == ("There are no user trades in your own trades. The row you have open is i-1; "
+                         "today's ideas is 1. Focus on the stop 80.")
 
 
 # T-613 (user 9 Oct ~19:30): "how was my trading day" -> "historical test data", "no MIA ideas" while 127 ideas fired.

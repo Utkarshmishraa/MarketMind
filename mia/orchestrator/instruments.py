@@ -74,7 +74,6 @@ class InstrumentRegistry:
         self._facts = facts if facts is not None else get_contract_facts()
         self._instruments: dict[str, CanonicalInstrument] = {}
         self._constituents: list[str] = []
-        self._sector_map: dict[str, str] = {}
         self._load(config_path)
 
     def _load(self, path: Path) -> None:
@@ -109,11 +108,8 @@ class InstrumentRegistry:
         self.constituents_status = official.as_dict() if official else None
         if official is not None and official.rows:
             self._constituents = official.quoted_symbols
-            self._sector_map = official.industries      # official NSE industry names
         else:
             self._constituents = data.get("nifty50_constituents", []) or _NIFTY50_FALLBACK
-            # sector_map: bare symbol (no NSE: prefix) → sector label
-            self._sector_map = {str(k): str(v) for k, v in (data.get("nifty50_sector_map") or {}).items()}
 
         # Always ensure NIFTY is present even if yaml is missing
         if "NIFTY" not in self._instruments:
@@ -166,15 +162,6 @@ class InstrumentRegistry:
 
     def nifty50_constituents(self) -> list[str]:
         return list(self._constituents)
-
-    def sector_map(self) -> dict[str, str]:
-        """Return mapping of bare NSE symbol → sector label (e.g. 'HDFCBANK' → 'Financial Services')."""
-        return dict(self._sector_map)
-
-    def sector_for_symbol(self, symbol: str) -> str | None:
-        """Return sector for a bare symbol or NSE:-prefixed symbol. None if not mapped."""
-        bare = symbol.removeprefix("NSE:").removeprefix("BSE:")
-        return self._sector_map.get(bare)
 
 
     def validate_zerodha_symbol(self, zerodha_symbol: str) -> str | None:
