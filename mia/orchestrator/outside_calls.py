@@ -552,13 +552,12 @@ def minute_bars(token: int, start: datetime, end: datetime) -> list[dict]:
     """The contract's 1-minute candles through market-data (the one Kite gateway; read only, off-market batch)."""
     import asyncio
 
-    import httpx
-
     from market_contracts.market_data_client import historical
+    from orchestrator.loopback_url import service_client, within
 
     async def fetch():
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            return await historical(client, token, "minute", start, end)
+        async with service_client(60.0) as client:   # T-1381: shared TLS context + a total deadline
+            return await within(historical(client, token, "minute", start, end), 60.0)
     out = []
     for c in asyncio.run(fetch()):
         if isinstance(c, (list, tuple)) and len(c) >= 5 and all(_f(v) is not None for v in c[1:5]):
