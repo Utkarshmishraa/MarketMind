@@ -80,7 +80,14 @@ def test_every_spec_kind_has_a_producer_and_every_produced_kind_is_mapped(store)
         down = {"id": "trades-SIM", "service": "trades", "kind": "container", "stage": "down", "since": T0.isoformat()}
         ops_facts.report_ops_in(conn, {"schema": ops_facts.SCHEMA, "checked_at": T0.isoformat(), "incidents": [down]}, T0)
         served = {a["kind"] for a in service.read(conn, now=T0) if a["producer"] == ops_facts.WATCHDOG}
-    produced = _inbox_kinds() | _derived_kinds() | {monitored, entered, overdue, ready} | _liquidity_kinds() | served
+        # T-2435: an outside call on the owner's watchlist reaching its entry (outside_watchlist.facts)
+        from orchestrator import outside_watchlist
+        item = {"call_id": "oc-SIM", "source": "Liquide", "state": "WATCHING", "contract": {"tradingsymbol": "SIM26NOV100CE"},
+                "call": {"contract": "SIM 3 Nov 2026 100 CE", "underlying": "SIM", "stop": 8.0, "targets": [12.0],
+                         "entry": {"kind": "ABOVE", "low": 10.0, "high": 10.0, "level": 10.0}}}
+        (fact,) = outside_watchlist.facts(item, {"price": 10.5, "at": T0.isoformat(), "source": "KITE_WS_LIVE"}, T0, False)
+        outside = service.get(conn, service.report_in(conn, fact, T0)["alert_id"])["kind"]
+    produced = _inbox_kinds() | _derived_kinds() | {monitored, entered, overdue, ready, outside} | _liquidity_kinds() | served
     covered = {spec_kind_of(k) for k in produced}
     missing = sorted(set(SPEC_7_6) - covered)
     assert not missing, f"spec 7.6 kinds without a producer: {missing}"
