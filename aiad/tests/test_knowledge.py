@@ -91,14 +91,14 @@ def api(tmp_path, monkeypatch):
 
 def test_client_publishes_searches_and_purges(api):
     client, auth = api
-    doc = {"source_type": "market_news", "source_key": "n1", "title": "SIMULATED Reliance breakout",
+    doc = {"source_type": "research_note", "source_key": "n1", "title": "SIMULATED Reliance breakout",
            "body": "Reliance breakout on strong volume.", "symbol": "RELIANCE", "published_at": "2026-10-01T07:00:00Z"}
     r = client.post("/v1/knowledge/documents", json={"documents": [doc]}, headers=auth)
     assert r.status_code == 200 and r.json()["accepted"] == 1
     found = client.get("/v1/knowledge/search", params={"q": "breakout volume", "symbol": "RELIANCE"}, headers=auth).json()
     assert found["count"] == 1 and found["results"][0]["citations"]
     assert client.get("/v1/knowledge/metrics", headers=auth).json()["documents"]["count"] == 1
-    assert client.post("/v1/knowledge/purge", json={"source_type": "market_news"}, headers=auth).json()["documents"] == 1
+    assert client.post("/v1/knowledge/purge", json={"source_type": "research_note"}, headers=auth).json()["documents"] == 1
 
 
 def test_knowledge_api_rejects_missing_tokens_browsers_secrets_and_bad_input(api):
@@ -183,7 +183,7 @@ def test_search_ranks_by_bm25_not_recency_live_and_point_in_time(corpus, as_of):
     assert ids[0] == "evaluation:relevant", ids
     scores = [item["score"] for item in result["results"]]
     assert scores == sorted(scores, reverse=True) and scores[0] > scores[-1]  # no longer one flat score
-    assert result["retrieval"]["version"] == "revision-aware-v4-bm25"
+    assert result["retrieval"]["version"] == "revision-index-v5-bm25"
     # existing API fields are unchanged
     top = result["results"][0]
     assert set(top) == {"documentId", "title", "symbol", "sourceType", "sourceName", "url", "publishedAt",

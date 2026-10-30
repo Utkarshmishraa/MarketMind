@@ -165,7 +165,8 @@ def answer(conn: sqlite3.Connection, client: str, question: str, facts: dict[str
         base["subject"] = subject
     library_rows, sources, retrieval = [], [], {"used": False, "reason": "no share or index named"}
     if subject and search is not None:
-        library_rows, sources, retrieval = library.retrieve({"focus": {"symbol": subject}}, search, now or datetime.now(UTC))
+        library_rows, sources, retrieval = library.retrieve({"focus": {"symbol": subject}}, search, now or datetime.now(UTC),
+                                                            history=library.asks_for_history(question))
     evidence = evidence_for(question, subject, facts, earlier, library_rows)
     req = IntelligenceRequest(domain=trade_desk.DOMAIN, task=trade_desk.TASK_ANSWER,
                               context={"question": question[:500], "evidence": evidence},
