@@ -3,6 +3,7 @@ import pytest
 
 from insight_data import signals as sg
 from insight_data import signals_api as api
+from insight_data.atm_api import spot_adx
 from insight_data.snapshots import SnapshotStore
 from insight_data.tests.test_signals import STRIKES, build_store
 
@@ -24,9 +25,10 @@ def test_ott_turns_bearish_after_a_sustained_fall():
 
 def test_adx_is_100_for_a_pure_trend_and_0_when_flat():
     rising = [[i, i + 2, i, i + 1] for i in range(40)]
-    assert sg.adx_value(rising, 14) == 100.0
-    assert sg.adx_value([[5, 6, 4, 5]] * 40, 14) == 0.0
-    assert sg.adx_value(rising[:28], 14) is None                      # needs 2n + 1 bars
+    assert spot_adx(rising, 14) == 100.0
+    assert spot_adx([[5, 6, 4, 5]] * 40, 14) == 0.0
+    assert spot_adx(rising[:27], 14) is None                          # T-2495: first value at bar 2n-1 (28 bars)
+    assert spot_adx(rising[:28], 14) == 100.0
 
 
 # ── endpoints ────────────────────────────────────────────────────────────────────────────────────────────────
