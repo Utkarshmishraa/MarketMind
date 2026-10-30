@@ -63,7 +63,7 @@ test('FT-32 and FT-50 Batches uses IST and a working manual ban-list form', asyn
     if (route.request().method() === 'POST') posted.push(route.request().postDataJSON());
     return route.fulfill({json: {set: 2, as_of: '2026-10-08'}});
   });
-  await page.goto('/system');
+  await page.goto('/system?view=services');
   const jobs = page.locator('[data-card="jobs"]');
   await expect(jobs, 'T-1022: open without a click (a card, not a folded section)').toBeVisible({timeout: 30_000});
   await expect(jobs).toContainText('5 Oct 2026, 17:50 IST');
@@ -85,7 +85,7 @@ test('FT-32 and FT-50 Batches uses IST and a working manual ban-list form', asyn
 test('FT-33 System settings can display the human-readable database value', async ({page}) => {
   await setup(page);
   await page.route('**/api/orchestrator/settings-overview*', route => route.fulfill({json: {settings: [{key: 'Database Size', group: 'System', value: '225.4 MB'}]}}));
-  await page.goto('/system');
+  await page.goto('/system?view=services');
   // T-1394 port (T-1403): every setting is one click away: the "Every setting" card opens them, searchable, in the drawer
   // (they are no longer a folded section read on load: the 56 KB read happens when opened)
   await page.locator('[data-card="settings"] .ui-card-title').click({timeout: 30_000});

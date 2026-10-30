@@ -16,7 +16,7 @@ SOURCES = [{"title": "SIMULATED Ltd wins order", "published_at": "2026-10-28T09:
 
 
 def test_aiad_text_answer_keeps_the_sources_aiad_sent(monkeypatch):
-    async def fake(body, wait=90):
+    async def fake(body, budget=90):
         return {"status": "ok", "result": {"text": "SIMULATED"}, "model_path": [{"model_id": "qwen3:8b", "location": "local"}],
                 "sources": SOURCES, "retrieval": {"used": True, "count": 1, "symbol": "SIMNIFTY"}}
     monkeypatch.setattr(aiad_text, "_analyze", fake)

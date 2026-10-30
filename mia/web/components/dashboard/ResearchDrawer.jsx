@@ -13,6 +13,17 @@ import {istClockSeconds, isNum, price, signedPct} from './model';
 export const liveChartHref = symbol => `/chart?symbol=${encodeURIComponent(symbol)}`;
 const safeUrl = value => { try { const u = new URL(value); return ['http:', 'https:'].includes(u.protocol) ? u.href : null; } catch { return null; } };
 
+export const RULE_TEXT_LABEL = 'MarketMind rule text';
+
+/** T-2451: the AI label only when a model wrote the answer and says which; anything else is MarketMind's fixed wording. */
+export function AnswerLabel({research}) {
+  const model = research?.model || research?.provider_model || null;
+  if (research?.answer_source === 'model' && (model || research?.provider)) {
+    return <AiLabel model={model} provider={research.provider || null} local={research.local === true ? true : undefined} />;
+  }
+  return <span className="ui-chip" data-tone="info" data-source-label="rule" title="Fixed wording from MarketMind's code; no AI wrote it.">{RULE_TEXT_LABEL}</span>;
+}
+
 export function DrawerBody({symbol, item, indexName, now, research, error}) {
   const has = item && isNum(item.currentPrice) && Number(item.currentPrice) > 0;
   const age = item?.quoteTimestamp ? ageSeconds(item.quoteTimestamp, now) : null;
@@ -27,8 +38,9 @@ export function DrawerBody({symbol, item, indexName, now, research, error}) {
       <h3 className={styles.h3}>Research summary (cited sources)</h3>
       {!research && !error && <p role="status" className={styles.from}>Looking up indexed sources…</p>}
       {error && <p role="alert" className={styles.unavailable}>{error}</p>}
-      {/* T-1403: every AI answer names its provider and says not advice (the shared AiLabel) */}
-      {research && <p>{research.answer ? <><AiLabel model={research.model || research.provider_model || null} provider={research.provider || null} local={research.local === true ? true : undefined} /> {research.answer}</> : 'No research summary was returned.'}</p>}
+      {/* T-1403: every AI answer names its provider and says not advice (the shared AiLabel). T-2451: only model
+          output carries it; the server's fixed sentences (answer_source "rule_text") are labelled as rule text */}
+      {research && <p>{research.answer ? <><AnswerLabel research={research} /> {research.answer}</> : 'No research summary was returned.'}</p>}
       {research && (
         <ul className={styles.sources}>
           {!sources.length && <li>No supporting documents returned for this lookup.</li>}

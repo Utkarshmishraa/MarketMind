@@ -12,7 +12,7 @@ for (const input of ['wheel', 'keyboard']) {
     await page.route('**/orchestrator/health', route => route.fulfill({json: {
       platform: 'UP', orchestrator: 'UP', server: 'UP', insight: 'UP', tracker: 'UP', zerodha: 'UP',
     }}));
-    await page.goto('/system');
+    await page.goto('/system?view=services');
     // T-1403: the research scans (with Service health) open from the Nightly jobs card of System › Health into the
     // drawer; its body is the scroll owner, reached by wheel or keyboard
     const card = page.locator('[data-card="jobs"]');
