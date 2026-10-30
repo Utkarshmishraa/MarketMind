@@ -71,7 +71,7 @@ def test_a_repeat_read_on_an_unchanged_store_does_not_rebuild_and_a_write_does(c
 
 # Fixed sessions before the fixture contract's expiry (27 Oct 2026). Built from the real date, these tests broke from
 # 28 Oct on: an idea opened after its contract expired is never reviewed against history (31 Oct, release gate).
-OPENED, CLOSED = date(2026, 10, 20), date(2026, 10, 23)
+OPENED, CLOSED = date(2026, 10, 21), date(2026, 10, 23)
 
 
 def closed_idea(store, day: date, closed_on: date | None = None):
