@@ -1,6 +1,6 @@
 // T-1283 (the Development page moved 463 KB in its first 10 s; 1.1 of the board's 1.7 MB were the tickets' details):
 // the board read sends lean rows (lib/dev-board-view.js leanItem) from app/api/development/board, and the page draws the
-// SAME panels, groups, ages and recommendations from them; a ticket's details come per ticket (?ticket=) and the search
+// SAME sections, groups, ages and recommendations from them; a ticket's details come per ticket (?ticket=) and the search
 // over them from ?q=. Fixed clock; SIMULATED rows whose area, goal, recommendation or age come only from their details.
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {gunzipSync} from 'node:zlib';
@@ -19,11 +19,9 @@ const ITEMS = [
 ];
 const summary = view => ({
   rows: view.rows.map(r => [r.id, r.stage, r.area, r.goal, r.days, r.age, r.dateNote, r.stuck, r.title, r.status]),
-  waiting: view.waiting.map(w => [w.id, w.kind, w.recommendation]),
-  flow: view.flow.map(s => [s.id, s.count, s.stuck, s.oldest]),
-  goals: view.goals.map(g => [g.name, g.total, g.open.length, g.stuck, g.recent]),
-  changed: view.changed.map(g => [g.name, g.items.map(i => i.id)]),
-  release: view.release.map(g => [g.name, g.items.map(i => i.id)]),
+  waiting: view.waiting.map(w => [w.id, w.title, w.recommendation]),
+  sections: [view.building, view.todo, view.finished].map(list => list.map(i => i.id)),
+  summary: view.summary,
 });
 
 describe('lean board rows', () => {
