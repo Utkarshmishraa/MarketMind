@@ -11,9 +11,9 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from aiad.intelligence.contracts import ValidationCheck
 from aiad.intelligence.grounding import ungrounded
@@ -23,6 +23,7 @@ DOMAIN = "market"
 TASK_EXPLAIN = "explain_decision"
 CATEGORY_EXPLAIN = "market-explain-decision"
 DEFAULT_FRESHNESS_SECONDS = 120.0
+NIFTY_KIND = "NIFTY_MARKET_CONTEXT"   # MIA's orchestrator/nifty_context.py KIND
 DECISION_TOKENS = ("ALERT_CE", "ALERT_PE", "ARMED_CE", "ARMED_PE", "WATCH_CE", "WATCH_PE", "NO_TRADE")
 _TOKEN_RE = re.compile(r"\b(" + "|".join(DECISION_TOKENS) + r")\b")
 # Words that honestly describe each data-quality problem. The answer must use one that matches
@@ -59,10 +60,13 @@ class ProviderResult(BaseModel):
 
 
 class DecisionContext(BaseModel):
-    """The decision payload as MIA's orchestrator emits it; unknown extra fields are tolerated."""
+    """What the explain task reads: a recorded decision as MIA's history returns it, or MIA's NIFTY market context
+    in the same shape (nifty_context_input, kind NIFTY_MARKET_CONTEXT). A market context has no decision and none is
+    made up; a decision record must have one. Unknown extra fields are tolerated."""
     model_config = ConfigDict(extra="ignore")
+    kind: str | None = None
     instrument: str = "NIFTY"
-    decision: str
+    decision: str | None = None
     mode: str | None = None
     data_confidence: str | None = None
     data_conflict: bool = False
@@ -76,6 +80,56 @@ class DecisionContext(BaseModel):
     risk: dict[str, Any] | None = None
     regime: dict[str, Any] | None = None
     direction: dict[str, Any] | None = None
+    levels: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def _a_decision_has_a_decision(self) -> "DecisionContext":
+        if self.decision is None and self.kind != NIFTY_KIND:
+            raise ValueError("decision is required")
+        return self
+
+
+class NiftyContext(BaseModel):
+    """MIA's GET /api/orchestrator/nifty-context (T-2144). Before the first recorded context it answers
+    {available: false, reason}; fields with no source read "not available". Unknown extra fields are tolerated."""
+    model_config = ConfigDict(extra="ignore")
+    kind: Literal["NIFTY_MARKET_CONTEXT"]
+    available: bool = True
+    reason: str | None = None
+    as_of: datetime | None = None
+    summary: dict[str, Any] | None = None
+    levels: dict[str, Any] | None = None
+    source: dict[str, Any] | None = None
+    notes: list[str] = Field(default_factory=list)
+    stale: bool = False
+    market_closed: bool = False
+    closed_label: str | None = None
+
+
+def nifty_context_input(raw: dict[str, Any]) -> dict[str, Any]:
+    """MIA's NIFTY context as the explain task's input. Only what MIA sent is passed on; a field it marks not
+    available stays "not available" and nothing is filled in. Data quality is judged from MIA's own labels:
+    stale, market closed, and the live sources it reports (a single source reads as degraded)."""
+    ctx = NiftyContext.model_validate(raw)
+    summary = ctx.summary or {}
+    keys = [str(k) for k in (ctx.source or {}).get("keys", []) if isinstance(k, str)]
+    when = ctx.as_of.isoformat() if ctx.as_of else None
+    if not ctx.available or when is None:
+        return {"kind": NIFTY_KIND, "instrument": "NIFTY", "reasons": [f"MIA has no NIFTY context: {ctx.reason or 'not available'}"]}
+    bars = "LAST_SESSION" if ctx.market_closed else "LIVE"
+    close = summary.get("close")
+    return {
+        "kind": NIFTY_KIND, "instrument": "NIFTY", "mode": bars, "created_at": when, "independent_live_sources": keys,
+        "provider_results": [{"source": k, "status": "STALE" if ctx.stale else "VALID"} for k in keys],
+        "observations": [{"source": (ctx.source or {}).get("label") or "MIA NIFTY context", "instrument": "NIFTY",
+                          "observed_at": when, "price": close, "mode": bars, "status": "VALID"}]
+        if isinstance(close, (int, float)) and not isinstance(close, bool) else [],
+        "reasons": [t for t in (summary.get("text"), ctx.closed_label, *ctx.notes[:6]) if isinstance(t, str) and t],
+        "regime": {k: v for k, v in {"regime": summary.get("regime"),
+                                     "confidence": summary.get("regime_confidence")}.items() if v is not None},
+        "direction": {"bias": summary.get("bias"), **(summary.get("not_available") or {})},
+        "levels": ctx.levels,
+    }
 
 
 MAX_DRIVERS = 6
@@ -216,6 +270,7 @@ def build_evidence(
         "risk": compact(ctx.risk),
         "regime": compact(ctx.regime),
         "direction": compact(ctx.direction),
+        "levels": compact(ctx.levels),
         "data_quality": quality,
         "derived": _derived(ctx, now),
     }
@@ -284,8 +339,10 @@ def build_prompt(evidence: dict[str, Any]) -> str:
     shown = json.dumps(evidence, separators=(",", ":"), default=str)
     examples = " or ".join(_example_paths(evidence))
     return (
-        "You explain a market decision using structured evidence produced by deterministic software. "
-        "The software already decided; you only describe what its evidence shows.\n\n"
+        "You explain a market decision, or the NIFTY market context when there is no decision field, using "
+        "structured evidence produced by deterministic software. "
+        "The software already decided; you only describe what its evidence shows. A value that reads "
+        "\"not available\" has no source: say so plainly and never fill it in.\n\n"
         f"Evidence (JSON). Cite fields by their path, for example {examples}:\n{shown}\n\n"
         "Reply with ONE JSON object only, in this shape:\n"
         '{"summary": "<2-3 sentences>", "drivers": [{"statement": "<one fact>", "evidence": ["<path>"]}], '
@@ -296,8 +353,8 @@ def build_prompt(evidence: dict[str, Any]) -> str:
         f"- Give 1 to {MAX_DRIVERS} drivers. Every driver must cite at least one evidence path that exists in the "
         "evidence above; never cite a path that is not there.\n"
         f"- {word_rule('setup.side')}\n"
-        "- Explain why the software issued this decision using only the reasons, setup, risk, regime and "
-        "direction fields; those are the software's own basis.\n"
+        "- Explain why the software issued this decision using only the reasons, setup, risk, regime, "
+        "direction and levels fields; those are the software's own basis.\n"
         "- data_quality was judged separately, now, by the analysis service. It says how old or reliable "
         "the evidence is. Do not say the software's decision was caused by data_quality unless the "
         "decision's own reasons say so.\n"
