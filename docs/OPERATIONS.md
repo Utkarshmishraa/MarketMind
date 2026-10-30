@@ -498,7 +498,7 @@ Design and score rationale: `docs/designs/T-324-picks.md`.
 
 ## Market-data labels and the regime vocabulary (T-282, T-279)
 
-- `/api/orchestrator/breadth`, `/market/regime` and `/signals` no longer say `LIVE` unconditionally. The status comes
+- `/market/regime` and `/signals` no longer say `LIVE` unconditionally (T-2144: `/breadth` retired with the NIFTY engine). The status comes
   from the exchange calendar and clock (`orchestrator/market_status.py`): `LIVE` only while trading and when the stored
   snapshot was captured in today's IST session; `CLOSED` after the close, on weekends and holidays; `STALE` when the
   snapshot is from an earlier session or the calendar is unverified; `UNAVAILABLE` without a capture time. `as_of` is the
@@ -520,7 +520,8 @@ Design and score rationale: `docs/designs/T-324-picks.md`.
   web page can embed the dashboard). A foreign page cannot frame MIA.
 - **Host guard (F-5):** optional. When enabled with `MIA_HOST_GUARD=on`, localhost, 127.0.0.1, `[::1]`, configured
   names, and private `*.ts.net` names are allowed; other hosts are refused.
-- **Config snapshot (ADR-11):** the first decision cycle of each IST trading day stores a SHA-256 and a copy of
+- **Config snapshot (ADR-11):** the first NIFTY context refresh of each IST trading day (T-2144: was the retired
+  decision cycle) stores a SHA-256 and a copy of
   `mia/config/*.yaml` in `config_snapshots` (orchestrator DB, never deleted). A later difference stores a new row
   and raises one `CONFIG_CHANGED_MID_SESSION` Operations event naming the files. Read-only; no behaviour changes.
 - **Clock (P1-8):** `orchestrator.security_guards.clock_status()` reads `chronyc tracking` or `timedatectl`

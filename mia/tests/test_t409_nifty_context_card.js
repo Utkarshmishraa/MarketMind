@@ -16,8 +16,8 @@ function payload(over = {}) {
     kind: 'NIFTY_MARKET_CONTEXT', as_of: '2026-10-09T09:49:40+00:00', information_only: true, entry_alerts: false,
     decision_basis: 'U1 (user 8 Oct 2026): market-context card; labels staged NIFTY ideas; never an entry, an approval or a sound',
     source: {state: 'SINGLE_SOURCE', keys: ['ZERODHA'], label: 'Single live source: Kite'},
-    summary: {bias: 'BULLISH', strength: 2, text: 'Trend up, next resistance 25,250.00', close: 25184.3, regime: 'TREND_UP', regime_confidence: 'MODERATE',
-      regime_15m: 'TREND_UP', trend_60m: 'ABOVE_EMA20', forecast_state: 'WATCH_CE', forecast_quality: 'B', breadth: 'POSITIVE'},
+    summary: {bias: 'BULLISH', text: 'Trend up, next resistance 25,250.00', close: 25184.3, regime: 'TRENDING_BULLISH', regime_confidence: 'MODERATE',
+      basis: 'live regime of Kite NIFTY 5-minute bars'},
     levels: {previous_day: {date: '2026-10-08', high: 25230.5, low: 25010.25, close: 25120, basis: 'Kite 5-minute index bars (last bar close; the official close can differ)'},
       opening_range: {high: 25160, low: 25090, minutes: 15, complete: true}, day_open: 25110, nearest_support: 25100, nearest_resistance: 25250, atr_5m: 18.4},
     integrity: {status: 'PASS', evidence_usable: true, phase: 'CONTINUOUS', failed: [], unavailable: [],
@@ -67,9 +67,11 @@ test('full context: plain direction, levels, Kite-derived Insight, integrity, la
   assert.deepEqual(rows['SPOT FRESH'], ['PASS: Kite NIFTY observation is 3 s old (limit 60 s)', 'ok']);
   assert.match(rows['FUT SPOT BASIS (report-only, never blocks)'][0], /^UNAVAILABLE: near-month/);
   assert.match(rows['PARITY FORWARD (report-only, never blocks)'][0], /^REPORTED: band UNCALIBRATED/);
-  // direction in context words: the old WATCH state is not an entry
+  // T-2144: the live regime in context words; the retired engine's fields are said to be not available, never estimated
   const dir = Object.fromEntries(sec(card, 'direction').rows.map(r => [r[0], r[1]]));
-  assert.equal(dir['Forecast state'], 'watching the upside (context)');
+  assert.equal(dir.Bias, 'BULLISH');
+  assert.equal(dir['Forecast state'], undefined);
+  assert.match(dir['Not available'], /forecast, 15-minute regime, 60-minute trend and breadth/);
   assert.match(sec(card, 'age').rows[0][1], /20 s old$/);
 });
 

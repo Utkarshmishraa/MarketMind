@@ -73,6 +73,12 @@ def _recorder(monkeypatch, fail=False):
         def save_indices(self, minute, indices):
             return None
 
+        def last_recorded(self, day):
+            return None
+
+        def record_gaps(self, minutes, reason):
+            return len(minutes)
+
     monkeypatch.setattr(snapshots, "SYMBOLS", ("NIFTY",))
     recorder = snapshots.Recorder(Data(), Store())
     events = []

@@ -3,7 +3,6 @@ exact midpoint goes to the higher strike). They used Python round() (half-to-eve
 (450.5 -> 450)."""
 from __future__ import annotations
 
-import inspect
 from datetime import date, datetime
 from pathlib import Path
 
@@ -61,8 +60,3 @@ def test_one_atm_rule_definition_and_every_caller_uses_it():
     assert [p.relative_to(MIA).as_posix() for p in defs] == ["market_contracts/strikes.py"]
 
 
-def test_nifty_pipeline_uses_the_one_rule():
-    from orchestrator import pipeline
-    source = inspect.getsource(pipeline)
-    assert "round(tech.close / step)" not in source
-    assert "one_atm_strike(tech.close, step)" in source
