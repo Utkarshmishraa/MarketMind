@@ -233,15 +233,7 @@ def parse(text: str, called: date) -> dict:
         entry = {"kind": kinds[0], "low": value, "high": value, "level": value}
     stop = stop_values[0] if len(stop_values) == 1 else None
     strike = float(m["strike"])
-    if entry and stop is not None:
-        if not stop < entry["low"]:
-            reasons.append(f"the stop {stop:g} is not below the entry {entry['low']:g} (a bought option's stop is lower)")
-        if targets and not targets[0] > entry["level"]:
-            reasons.append(f"the first target {targets[0]:g} is not above the entry {entry['level']:g}")
-    if targets and any(b <= a for a, b in zip(targets, targets[1:])):
-        reasons.append("the targets are not in rising order")
-    if any(v <= 0 for v in [strike, *(targets or []), *([stop] if stop is not None else [])]):
-        reasons.append("a price is zero")
+    reasons.extend(order_reasons(entry, stop, targets, strike, parsed=True))
     if reasons:
         return {"ok": False, "reasons": reasons}
     option_type = {"CALL": "CE", "PUT": "PE"}.get(m["type"], m["type"])
@@ -250,6 +242,36 @@ def parse(text: str, called: date) -> dict:
             "parser_version": PARSER_VERSION}
     call["contract"] = contract_name(call)
     return {"ok": True, "call": call, "summary": summary(call)}
+
+
+def order_reasons(entry: dict | None, stop: float | None, targets: list[float], strike: float | None = None,
+                  parsed: bool = False) -> list[str]:
+    """The level-order rules of a bought option call (one rule for the parser and the search form): the stop below the
+    entry, the first target above it, targets rising, no zero price. A missing level is not checked here. ``parsed``:
+    the parser checks the first target against the entry only when a stop was read too (its T-2218 rule)."""
+    reasons = []
+    if entry and stop is not None and not stop < entry["low"]:
+        reasons.append(f"the stop {stop:g} is not below the entry {entry['low']:g} (a bought option's stop is lower)")
+    if entry and targets and (stop is not None or not parsed) and not targets[0] > entry["level"]:
+        reasons.append(f"the first target {targets[0]:g} is not above the entry {entry['level']:g}")
+    if targets and any(b <= a for a, b in zip(targets, targets[1:])):
+        reasons.append("the targets are not in rising order")
+    if not parsed and stop is not None and targets and not stop < targets[0]:
+        reasons.append(f"the stop {stop:g} is not below the first target {targets[0]:g}")
+    levels = [strike, *(targets or []), stop] + ([] if parsed or not entry else [entry["level"]])
+    if any(v is not None and v <= 0 for v in levels):
+        reasons.append("a price is zero")
+    return reasons
+
+
+def paper_ready(call: dict) -> bool:
+    """T-2435: a call is followed and scored on paper only with an entry, a stop and at least one target. A call saved
+    from the search box without them is WATCH ONLY: its price is shown, it is never scored."""
+    return bool(call.get("entry")) and call.get("stop") is not None and bool(call.get("targets"))
+
+
+WATCH_ONLY_NOTE = ("watch only: no entry, stop and target were given, so this call is not followed or scored on paper; "
+                   "its price is shown and a level you gave still alerts")
 
 
 def contract_name(call: dict) -> str:
@@ -265,12 +287,20 @@ def contract_name(call: dict) -> str:
 
 
 def summary(call: dict) -> str:
-    entry = call["entry"]
-    how = (f"buy between {entry['low']:g} and {entry['high']:g}" if entry["kind"] == "RANGE"
-           else f"buy {entry['kind'].lower()} {entry['level']:g}")
-    targets = " / ".join(f"{t:g}" for t in call["targets"])
-    lot = f", lot {call['lot_size']}" if call.get("lot_size") else ""
-    return f"{call['contract']}: {how}, target{'s' if len(call['targets']) > 1 else ''} {targets}, stop {call['stop']:g}{lot}"
+    entry, targets = call.get("entry"), call.get("targets") or []
+    parts = []
+    if entry:
+        parts.append(f"buy between {entry['low']:g} and {entry['high']:g}" if entry["kind"] == "RANGE"
+                     else f"buy {entry['kind'].lower()} {entry['level']:g}")
+    if targets:
+        parts.append(f"target{'s' if len(targets) > 1 else ''} {' / '.join(f'{t:g}' for t in targets)}")
+    if call.get("stop") is not None:
+        parts.append(f"stop {call['stop']:g}")
+    if not parts:
+        parts.append("watch only (no levels given)")
+    if call.get("lot_size"):
+        parts.append(f"lot {call['lot_size']}")
+    return f"{call['contract']}: {', '.join(parts) if parts else 'watch only (no levels given)'}"
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -286,7 +316,20 @@ CREATE TRIGGER IF NOT EXISTS outside_calls_no_update BEFORE UPDATE ON outside_ca
   BEGIN SELECT RAISE(ABORT, 'outside calls are append-only (T-2218)'); END;
 CREATE TRIGGER IF NOT EXISTS outside_calls_no_delete BEFORE DELETE ON outside_calls
   BEGIN SELECT RAISE(ABORT, 'outside calls are append-only (T-2218)'); END;
+CREATE TABLE IF NOT EXISTS outside_call_marks (
+  mark_id TEXT PRIMARY KEY, call_id TEXT NOT NULL, at TEXT NOT NULL,
+  mark TEXT NOT NULL CHECK (mark IN ('WATCHING','BOUGHT','CLOSED','WITHDRAWN')), note TEXT);
+CREATE INDEX IF NOT EXISTS outside_call_marks_call ON outside_call_marks(call_id, at);
+CREATE TRIGGER IF NOT EXISTS outside_call_marks_no_update BEFORE UPDATE ON outside_call_marks
+  BEGIN SELECT RAISE(ABORT, 'outside call marks are append-only (T-2435)'); END;
+CREATE TRIGGER IF NOT EXISTS outside_call_marks_no_delete BEFORE DELETE ON outside_call_marks
+  BEGIN SELECT RAISE(ABORT, 'outside call marks are append-only (T-2435)'); END;
 """
+# T-2435: the watchlist state of a call is its NEWEST mark (append-only rows; a call with none is WATCHING). CLOSED /
+# WITHDRAWN take it off the watchlist; the call row itself never changes.
+MARKS = ("WATCHING", "BOUGHT", "CLOSED", "WITHDRAWN")
+OPEN_MARKS = ("WATCHING", "BOUGHT")
+DEFAULT_SOURCE = "Liquide"   # owner 30 Oct: the usual source; the field stays free (Telegram, any other name)
 
 
 class CallError(Exception):
@@ -324,12 +367,64 @@ class CallStore:
                 sql, args = "SELECT * FROM outside_calls", ()
                 if through:
                     sql, args = sql + " WHERE session<=?", (through,)
-                rows = [dict(r) for r in conn.execute(sql + " ORDER BY called_at, call_id", args)]
+                rows = [dict(r) for r in conn.execute(sql + " ORDER BY called_at, saved_at, rowid", args)]
             finally:
                 conn.execute("PRAGMA query_only = OFF")
         for row in rows:
             row["call"] = json.loads(row.pop("call_json"))
         return rows
+
+    def marks(self) -> dict[str, list[dict]]:
+        """call_id -> its marks, oldest first (read only; {} when none was ever written)."""
+        if not self.database_path.is_file():
+            return {}
+        with pooled_connection(self.database_path, busy_ms=500, foreign_keys=False) as conn:
+            conn.execute("PRAGMA query_only = ON")
+            try:
+                if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='outside_call_marks'").fetchone() is None:
+                    return {}
+                rows = [dict(r) for r in conn.execute("SELECT * FROM outside_call_marks ORDER BY at, rowid")]
+            finally:
+                conn.execute("PRAGMA query_only = OFF")
+        out: dict[str, list[dict]] = {}
+        for r in rows:
+            out.setdefault(r["call_id"], []).append(r)
+        return out
+
+
+def state_of(marks: list[dict] | None) -> str:
+    """The watchlist state: the newest mark, WATCHING when there is none."""
+    return marks[-1]["mark"] if marks else "WATCHING"
+
+
+def _insert_mark(conn, call_id: str, mark_name: str, at: datetime, note=None) -> dict:
+    row = {"mark_id": f"om-{uuid.uuid4().hex[:16]}", "call_id": call_id, "at": at.isoformat(), "mark": mark_name,
+           "note": (str(note).strip()[:200] or None) if note else None}
+    conn.execute("INSERT INTO outside_call_marks (mark_id, call_id, at, mark, note) VALUES (?,?,?,?,?)",
+                 tuple(row.values()))
+    return row
+
+
+def mark(trading_db: "str | Path", call_id: str, body: dict) -> dict:
+    """POST .../{call_id}/mark: one append-only mark (BOUGHT, CLOSED, WITHDRAWN or back to WATCHING). A closed or
+    withdrawn call takes no further mark; the same mark twice in a row is refused."""
+    wanted = str(body.get("mark") or "").strip().upper()
+    if wanted not in MARKS:
+        raise CallError(422, f"the mark must be one of {', '.join(MARKS)}")
+    now = clk.now(clk.IST)
+    with CallStore(calls_path(trading_db)).connect() as conn:
+        if conn.execute("SELECT 1 FROM outside_calls WHERE call_id=?", (call_id,)).fetchone() is None:
+            raise CallError(404, "no such outside call")
+        last = conn.execute("SELECT mark FROM outside_call_marks WHERE call_id=? ORDER BY at DESC, rowid DESC LIMIT 1",
+                            (call_id,)).fetchone()
+        current = last[0] if last else "WATCHING"
+        if current in ("CLOSED", "WITHDRAWN"):
+            raise CallError(409, f"this call is already {current.lower()}")
+        if current == wanted:
+            raise CallError(409, f"this call is already {wanted.lower()}")
+        row = _insert_mark(conn, call_id, wanted, now, body.get("note"))
+    _log.info("outside_call_marked call_id=%s mark=%s", call_id, wanted)
+    return {**row, "label": LABEL}
 
 
 def _called_at(value, now: datetime) -> datetime:
@@ -353,41 +448,136 @@ def _called_at(value, now: datetime) -> datetime:
 
 def _source(body: dict) -> str:
     source = re.sub(r"\s+", " ", str(body.get("source") or "")).strip()[:80]
-    return source or "Outside call"
+    return source or DEFAULT_SOURCE
 
 
-def preview(body: dict) -> dict:
+def _level(value, name: str) -> float | None:
+    if value in (None, ""):
+        return None
+    number = _f(value)
+    if number is None:
+        raise CallError(422, f"the {name} must be a number")
+    return number
+
+
+def call_from_contract(row: dict, levels: dict | None) -> dict:
+    """T-2435 search path: the call of one Kite catalogue contract (watch_market.parse_instruments row) with the
+    optional levels {entry_kind ABOVE|BELOW, entry, stop, targets}. The level rules are the parser's (order_reasons);
+    a call without entry, stop and target is WATCH ONLY."""
+    levels = levels or {}
+    if row.get("exchange") not in ("NFO", "BFO") or row.get("option_type") not in ("CE", "PE"):
+        raise CallError(422, "only an option contract (CE / PE) can be added")
+    kind = str(levels.get("entry_kind") or "ABOVE").upper()
+    if kind not in ("ABOVE", "BELOW", "RANGE"):
+        raise CallError(422, "the entry must be above or below a price, or a range low-high")
+    entry = None
+    if kind == "RANGE":
+        low, high = _level(levels.get("entry_low"), "entry low"), _level(levels.get("entry_high"), "entry high")
+        if (low is None) != (high is None):
+            raise CallError(422, {"reasons": ["give both ends of the entry range (low and high)"]})
+        if low is not None:
+            if low >= high:
+                raise CallError(422, {"reasons": [f"the entry range {low:g}-{high:g} is not low-high"]})
+            entry = {"kind": "RANGE", "low": low, "high": high, "level": high}
+    else:
+        entry_value = _level(levels.get("entry"), "entry")
+        if entry_value is not None:
+            entry = {"kind": kind, "low": entry_value, "high": entry_value, "level": entry_value}
+    stop = _level(levels.get("stop"), "stop")
+    lot = _level(levels.get("lot"), "lot")
+    if lot is not None and (lot <= 0 or lot != int(lot)):
+        raise CallError(422, {"reasons": ["the lot must be a whole number of units"]})
+    raw_targets = levels.get("targets") or []
+    if isinstance(raw_targets, str):
+        raw_targets = re.findall(_NUM, raw_targets)
+    targets = [t for t in (_level(v, "target") for v in list(raw_targets)[:5]) if t is not None]
+    reasons = order_reasons(entry, stop, targets, _f(row.get("strike")))
+    if reasons:
+        raise CallError(422, {"reasons": reasons})
+    expiry = str(row.get("expiry") or "")[:10]
+    call = {"underlying": str(row.get("underlying") or "").upper(), "expiry": expiry, "expiry_month": expiry[:7],
+            "expiry_style": "DAY", "strike": float(row["strike"]), "option_type": row["option_type"], "side": "BUY",
+            "entry": entry, "stop": stop, "targets": targets,
+            "lot_size": int(lot) if lot is not None else (int(row["lot_size"]) if row.get("lot_size") else None),
+            "parser_version": "outside_call_search/1", "tradingsymbol": str(row.get("symbol") or row.get("tradingsymbol")),
+            "instrument_token": int(row["instrument_token"]), "exchange": row.get("exchange")}
+    call["contract"] = contract_name(call)
+    return call
+
+
+def catalogue_dump_row(row: dict) -> dict:
+    """A watch_market catalogue row in the Kite instrument-list shape resolve_contract reads."""
+    return {"name": row.get("underlying"), "instrument_type": row.get("option_type"), "strike": row.get("strike"),
+            "expiry": row.get("expiry"), "tradingsymbol": row.get("symbol"), "instrument_token": row.get("instrument_token"),
+            "lot_size": row.get("lot_size"), "exchange": row.get("exchange")}
+
+
+def _state(body: dict) -> str:
+    state = str(body.get("state") or "WATCHING").strip().upper()
+    if state not in OPEN_MARKS:
+        raise CallError(422, "add the call as WATCHING or BOUGHT")
+    return state
+
+
+def build_call(body: dict, at: datetime, contract: dict | None = None, catalogue: list[dict] | None = None) -> dict:
+    """The parsed call of a request: the search path's catalogue ``contract`` with its levels, else the pasted text.
+    A pasted call gets its Kite contract from the in-memory ``catalogue`` when it holds it (never a Kite call)."""
+    if contract is not None:
+        try:
+            call = call_from_contract(contract, body.get("levels"))
+        except CallError as exc:
+            problem = exc.problem
+            return {"ok": False, "reasons": problem["reasons"] if isinstance(problem, dict) else [str(problem)]}
+        parsed = {"ok": True, "call": call, "summary": summary(call)}
+    else:
+        parsed = parse(body.get("text"), at.date())
+    if parsed["ok"] and not parsed["call"].get("tradingsymbol") and catalogue:
+        found = resolve_contract(parsed["call"], [catalogue_dump_row(r) for r in catalogue
+                                                  if r.get("exchange") in ("NFO", "BFO")])
+        if found:
+            parsed["call"].update(tradingsymbol=found["tradingsymbol"], instrument_token=found["instrument_token"],
+                                  exchange=found.get("exchange"))
+            parsed["call"]["lot_size"] = parsed["call"].get("lot_size") or found.get("lot_size")
+    if parsed["ok"] and not paper_ready(parsed["call"]):
+        parsed["paper"] = WATCH_ONLY_NOTE
+    return parsed
+
+
+def preview(body: dict, contract: dict | None = None, catalogue: list[dict] | None = None) -> dict:
     """POST .../parse: what would be saved (nothing is written)."""
     at = _called_at(body.get("called_at"), clk.now(clk.IST))
-    parsed = parse(body.get("text"), at.date())
+    parsed = build_call(body, at, contract, catalogue)
     return {**parsed, "label": LABEL, "source": _source(body), "called_at": at.isoformat(),
-            "saved": False, "note": NOTE}
+            "state": _state(body), "saved": False, "note": NOTE}
 
 
-def save(trading_db: "str | Path", body: dict) -> dict:
+def save(trading_db: "str | Path", body: dict, contract: dict | None = None, catalogue: list[dict] | None = None) -> dict:
     """POST: save one confirmed call. The text is parsed again here (the confirmed preview is the same parse of the
     same text); ``confirm`` must be true. A call already saved (same source, contract, entry, stop and day) is refused."""
     if body.get("confirm") is not True:
         raise CallError(422, "confirm the parsed call first (confirm: true)")
     now = clk.now(clk.IST)
     at = _called_at(body.get("called_at"), now)
-    parsed = parse(body.get("text"), at.date())
+    state = _state(body)
+    parsed = build_call(body, at, contract, catalogue)
     if not parsed["ok"]:
         raise CallError(422, {"reasons": parsed["reasons"]})
     call, source = parsed["call"], _source(body)
     key = hashlib.sha256(json.dumps([source.upper(), at.date().isoformat(), call["contract"], call["entry"],
                                      call["stop"]], sort_keys=True).encode()).hexdigest()[:24]
     row = {"call_id": f"oc-{uuid.uuid4().hex[:16]}", "saved_at": now.isoformat(), "called_at": at.isoformat(),
-           "session": at.date().isoformat(), "source": source, "raw_text": str(body.get("text"))[:MAX_TEXT],
+           "session": at.date().isoformat(), "source": source,
+           "raw_text": str(body.get("text") or f"search: {call['contract']}")[:MAX_TEXT],
            "parser_version": PARSER_VERSION, "call_json": json.dumps(call, sort_keys=True), "dedupe_key": key}
     with CallStore(calls_path(trading_db)).connect() as conn:
         if conn.execute("SELECT 1 FROM outside_calls WHERE dedupe_key=?", (key,)).fetchone():
             raise CallError(409, "this call is already saved")
         conn.execute(f"INSERT INTO outside_calls ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
                      tuple(row.values()))
-    _log.info("outside_call_saved call_id=%s contract=%s", row["call_id"], call["contract"])
+        _insert_mark(conn, row["call_id"], state, now)
+    _log.info("outside_call_saved call_id=%s contract=%s state=%s", row["call_id"], call["contract"], state)
     return {"call_id": row["call_id"], "called_at": row["called_at"], "source": source, "summary": parsed["summary"],
-            "label": LABEL, "note": NOTE}
+            "state": state, "paper": parsed.get("paper"), "call": call, "label": LABEL, "note": NOTE}
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -598,7 +788,7 @@ def run(trading_db: "str | Path", ledger: PaperLedger, through: date, costs_cfg:
     import market_schedule
     calls = CallStore(calls_path(trading_db)).calls(through.isoformat())
     done = tracked(ledger)
-    todo = [c for c in calls if (done.get(c["call_id"]) or {}).get("status") != "CLOSED"]
+    todo = [c for c in calls if (done.get(c["call_id"]) or {}).get("status") != "CLOSED" and paper_ready(c["call"])]
     if not todo:
         return {"calls": len(calls), "tracked": 0, "closed": 0, "failed": 0}
     if contracts is None:
@@ -674,11 +864,81 @@ def _side(rows: list[dict]) -> dict:
             "net_rupees_1_lot_total": round(sum(net), 2) if net else None, "priced": len(net), "score": block}
 
 
-def compare_view(trading_db: "str | Path", ledger: PaperLedger, weeks: int = 4) -> dict:
+def month_start(today: date, months: int) -> date:
+    """First day of the calendar month ``months - 1`` months before today's (IST) month."""
+    index = today.year * 12 + today.month - 1 - (months - 1)
+    return date(index // 12, index % 12 + 1, 1)
+
+
+MONTH_NOTE = ("Per calendar month (IST date of the call). Only calls with an entry, stop and target are scored; "
+              "withdrawn calls are left out and watch-only calls are counted as not scored. MarketMind's figures are "
+              "its own paper ideas of the same month, scored by the same scorer. A hit rate shows only from "
+              "30 decided calls.")
+
+
+def _month_side(rows: list[dict]) -> dict:
+    """One side of one month: ``_side`` plus the average per lot and the hit rate in words (below the scorer's
+    minimum it says so instead of showing a rate)."""
+    side = _side(rows)
+    side["net_rupees_1_lot_average"] = (round(side["net_rupees_1_lot_total"] / side["priced"], 2)
+                                        if side["priced"] else None)
+    score = side["score"]
+    if score is None:
+        words = "no decided call yet"
+    elif score.get("hit_rate") is None:
+        words = f"hit rate not shown: {score['n']} decided, it needs at least {score['min_n']}"
+    else:
+        words = f"{score['hits']} of {score['n']} decided reached target 1 first ({score['hit_rate']:.0%})"
+    side["hit_rate_words"] = words
+    return side
+
+
+def monthly_view(calls: list[dict], marks: dict[str, list[dict]], results: dict[str, dict], live_rows: list[dict] | None,
+                 held_rows: list[dict] | None, since: date) -> list[dict]:
+    """T-2433: one block per calendar month (newest first), each with one entry per source and MarketMind's own
+    same-month figures. Withdrawn calls are excluded (and counted); watch-only calls are counted, never scored."""
+    months: dict[str, dict[str, dict]] = {}
+    for c in calls:
+        if c["session"] < since.isoformat():
+            continue
+        src = months.setdefault(c["session"][:7], {}).setdefault(
+            c["source"], {"rows": [], "withdrawn": 0, "watch_only": 0, "waiting": 0, "syms": []})
+        if state_of(marks.get(c["call_id"])) == "WITHDRAWN":
+            src["withdrawn"] += 1
+        elif not paper_ready(c["call"]):
+            src["watch_only"] += 1
+        elif results.get(c["call_id"]):
+            row = results[c["call_id"]]
+            src["rows"].append(row)
+            if row.get("tradingsymbol"):
+                src["syms"].append((row["tradingsymbol"], c["session"]))
+        else:
+            src["waiting"] += 1
+    out = []
+    for month in sorted(months, reverse=True):
+        theirs_all = [r for r in (live_rows or []) + (held_rows or []) if r["session"][:7] == month]
+        mm = {name: None if rows is None else _month_side([r for r in rows if r["session"][:7] == month])
+              for name, rows in (("live", live_rows), ("held", held_rows))}
+        sources = []
+        for name, src in sorted(months[month].items()):
+            overlap = {"same_contract": 0, "same_day": 0}
+            for sym, day in src["syms"]:
+                theirs = [r for r in theirs_all if r.get("tradingsymbol") == sym and r["session"] >= day]
+                overlap["same_contract"] += bool(theirs)
+                overlap["same_day"] += any(r["session"] == day for r in theirs)
+            sources.append({"source": name, **_month_side(src["rows"]), "withdrawn": src["withdrawn"],
+                            "watch_only": src["watch_only"], "not_followed_yet": src["waiting"], "overlap": overlap})
+        out.append({"month": month, "sources": sources, "marketmind": mm})
+    return out
+
+
+def compare_view(trading_db: "str | Path", ledger: PaperLedger, weeks: int = 4, months: int | None = None) -> dict:
     """GET body: every outside call of the last ``weeks`` (newest first) with its paper result, the per-source scores
     and MarketMind's own LIVE paper and HELD scores over the same sessions (the same scorer), plus MarketMind's paper
-    rows on each call's contract. Never creates a file or a table."""
-    since = (clk.today() - timedelta(days=7 * weeks)).isoformat()
+    rows on each call's contract. T-2433: ``months`` (calendar months, this one included) widens the span to the first
+    day of the earliest month and adds the per-month view. Never creates a file or a table."""
+    since_day = month_start(clk.today(), months) if months else clk.today() - timedelta(days=7 * weeks)
+    since = since_day.isoformat()
     calls = [c for c in CallStore(calls_path(trading_db)).calls() if c["session"] >= since]
     rows = tracked(ledger)
     items = []
@@ -688,7 +948,8 @@ def compare_view(trading_db: "str | Path", ledger: PaperLedger, weeks: int = 4) 
                       "session": c["session"], "summary": summary(c["call"]), "contract": c["call"]["contract"],
                       "raw_text": c["raw_text"], "tracked": bool(row),
                       "result": row or None,
-                      "waiting": None if row else "followed after tonight's close (nightly paper ledger run)"})
+                      "waiting": None if row else ("followed after tonight's close (nightly paper ledger run)"
+                                                   if paper_ready(c["call"]) else WATCH_ONLY_NOTE)})
     by_source: dict[str, list[dict]] = {}
     for item in items:
         if item["result"]:
@@ -706,7 +967,10 @@ def compare_view(trading_db: "str | Path", ledger: PaperLedger, weeks: int = 4) 
              "gate_verdict": r.get("gate_verdict"), "family": r.get("family")}
             for track_name, src in (("LIVE", live_rows), ("HELD", held or [])) for r in src
             if sym and r.get("tradingsymbol") == sym and r["session"] >= item["session"]]
-    return _envelope(status="OK", weeks=weeks, since=since, calls=items,
+    monthly = (monthly_view(calls, CallStore(calls_path(trading_db)).marks(), rows,
+                            live_rows if live is not None else None, held, since_day) if months else None)
+    return _envelope(status="OK", weeks=weeks, months=months, monthly=monthly,
+                     month_note=MONTH_NOTE if months else None, since=since, calls=items,
                      sources=[{"source": s, **_side(r)} for s, r in sorted(by_source.items())],
                      marketmind={"live": _side(live_rows) if live is not None else None,
                                  "held": _side(held) if held is not None else None,
