@@ -279,20 +279,26 @@ export function stripFigures({day, positions, riskDay, riskDayError, sync, asOf,
     const at = Date.parse(p.exit_at || p.closed_at);
     return Number.isFinite(at) && new Date(at + 330 * 60_000).toISOString().slice(0, 10) === dayKey;
   });
-  const todayGross = aggregatePnlContract(closedToday, 'pnl_today');
+  // T-2260 (owner 29 Oct: "I am seeing 19603 as my P&L ... the values are wrong"): the closed legs on the day net's
+  // basis (each leg from its own entry / average price, Kite's positions P&L: gross_since_entry) minus the charges paid
+  // today (charges_today), so these tiles agree with "My day, net"; the previous-close figures (pnl_today / net_today)
+  // are not shown here
+  const todayGross = aggregatePnlContract(closedToday, 'gross_since_entry');
   const todayCharges = aggregatePnlContract(closedToday, 'charges_today');
-  const todayNet = aggregatePnlContract(closedToday, 'net_today');
+  const netValue = todayGross.value != null && todayCharges.value != null
+    ? Math.round((todayGross.value - todayCharges.value + Number.EPSILON) * 100) / 100 : null;
+  const netReason = todayGross.value == null ? todayGross.reason : todayCharges.reason;
   const noClosedToday = closedToday.length === 0;
-  out.realised = {value: todayNet.value, label: 'Realised today', sub: todayNet.value == null
-    ? (noClosedToday ? 'No trades closed today' : `net not available: ${plainText(todayNet.reason)}`) : plainText(todayNet.basis) || 'Tracker net_today contract'};
+  out.realised = {value: netValue, label: 'Realised today', sub: netValue == null
+    ? (noClosedToday ? 'No trades closed today' : `net not available: ${plainText(netReason)}`) : 'since entry (your average price) − charges paid today'};
   out.gross = {value: todayGross.value, sub: todayGross.value == null
-    ? (noClosedToday ? '' : unavailableText(plainText(todayGross.reason))) : plainText(todayGross.basis) || 'Tracker pnl_today contract'};
+    ? (noClosedToday ? '' : unavailableText(plainText(todayGross.reason))) : 'since entry (your average price), before charges'};
   out.charges = {value: todayCharges.value,
     sub: todayCharges.value == null ? (noClosedToday ? '' : unavailableText(plainText(todayCharges.reason))) : plainText(todayCharges.basis) || 'Tracker charges_today contract'};
   const openSnapshot = Array.isArray(positions) ? openPnlSnapshot(positions) : null;
   out.open = openSnapshot
     ? {...openSnapshot, sub: 'gross · open trade rows'}
-    : {value: day?.unrealised ?? null, count: day?.open_legs ?? null, sub: 'gross · Tracker day'};
+    : {value: day?.day_net?.open_gross ?? null, count: day?.open_legs ?? null, sub: 'gross · Tracker day net'};   // T-2260
   out.trades = {value: day?.entries_today ?? null, sub: 'count only'};
   out.discipline = dayDiscipline(day);
   out.risk = stopRisk({riskDay, riskDayError});
@@ -791,11 +797,10 @@ export function kiteReconcile(kiteBody, positionsBody, read = {}) {
       sold: isNum(r.sell_quantity) ? Number(r.sell_quantity) : null, repriced: atLive !== pnl,
       overnight: isNum(r.overnight_quantity) ? Number(r.overnight_quantity) : null};
   }
-  const carried = rows.some(r => isNum(r.overnight_quantity) && Number(r.overnight_quantity) !== 0);
-  const day = positionsBody?.day || {};
-  const miaTotal = isNum(day.realised) && miaOpenKnown ? Number(day.realised) + miaOpen : isNum(day.total) ? Number(day.total) : null;
-  if (carried) return {state: 'not-comparable', bySymbol, kiteTotal, miaTotal,
-    text: 'Reconcile: not comparable', title: "A position carried from an earlier session: Kite's net P&L counts from your buy price, MIA's day P&L from the previous close."};
+  // T-2260: MIA's side is the day net (DAY_NET_V2: each leg from its own entry / average price, Kite's own basis), so a
+  // carried position is compared too (before, MIA marked it from the previous close and the pill said "not comparable")
+  const dn = positionsBody?.day?.day_net || {};
+  const miaTotal = isNum(dn.closed_gross) && miaOpenKnown ? Number(dn.closed_gross) + miaOpen : isNum(dn.gross) ? Number(dn.gross) : null;
   if (miaTotal == null) return {state: 'unavailable', bySymbol, kiteTotal, text: `Reconcile: ${UNAVAILABLE}`, title: 'MIA day total not read yet.'};
   const diff = miaTotal - kiteTotal;
   const tolerance = 1 + rows.length * 0.5;   // rupee rounding only: both sides now use the same prices
