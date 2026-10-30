@@ -165,3 +165,24 @@ def test_t2478_client_search_news_only_applies_the_library_rule(kstore, tmp_path
     assert titles == {"SIMULATED Ltd wins order", "SIMULATED Ltd board meets", "SIMULATED Ltd dated tomorrow"}
     assert kept["count"] == 3 and "SIMULATED future story" not in titles
 
+
+
+def test_t2485_news_only_finds_index_stories_by_alias_tag_and_by_text_not_records_or_future(kstore, tmp_path):
+    """Live 30 Oct: ask/evidence?symbol=NIFTY found nothing although the library had NIFTY stories: the collector tags
+    them NIFTY50 (or leaves the name in the text only) and the search filtered on the literal tag NIFTY."""
+    _news("n1", "Nifty 50 ends higher on banks", "NIFTY50", "2026-10-29T09:00:00+00:00", "Nifty 50 closed higher")
+    _news("n2", "Markets wrap: Nifty steadies", "MARKET", "2026-10-27T09:00:00+00:00", "The Nifty steadied near 25000")
+    _news("n3", "Nifty dated tomorrow", "NIFTY50", (datetime.now(UTC) + timedelta(days=2)).isoformat(), "Nifty future")
+    store.ingest_document(source_type="orchestrator_decision", source_key="nd", title="orchestrator decision NIFTY",
+                          body="Nifty decision record", symbol="NIFTY", published_at="2026-10-28T08:00:00+00:00")
+    db = tmp_path / "aiad.sqlite3"
+    conn = connect(db)
+    migrate(conn)
+    auth = {"Authorization": f"Bearer {create_client(conn, 'mia')}"}
+    conn.close()
+    client = TestClient(create_app("ui-session-token", db_path=db), base_url="http://127.0.0.1:8766")
+    out = client.get("/v1/knowledge/search", params={"q": "NIFTY", "symbol": "NIFTY", "limit": 5, "news_only": "true"},
+                     headers=auth).json()
+    titles = {r["title"] for r in out["results"]}
+    assert titles == {"Nifty 50 ends higher on banks", "Markets wrap: Nifty steadies"}
+    assert out["count"] == 2

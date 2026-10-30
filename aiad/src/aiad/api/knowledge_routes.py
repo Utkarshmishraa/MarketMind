@@ -17,7 +17,7 @@ from typing import Callable
 from fastapi import Depends, FastAPI, HTTPException, Request
 
 from aiad.intelligence import request_log
-from aiad.intelligence.library import library_item
+from aiad.intelligence.library import find_documents, library_item
 from aiad.intelligence.safety import ContextRejected, check_context
 from aiad.knowledge import store as knowledge
 from aiad.knowledge.contracts import KnowledgeBatch, KnowledgePurge
@@ -78,9 +78,16 @@ def register_service_routes(app: FastAPI, *, client_guard: Callable, require_cap
         require_capability(client, "knowledge/search")
         started = time.monotonic()
         if news_only:   # the desk's library rule (T-2478): over-fetch, drop MIA's own records and future stories
-            out = knowledge_search(q, symbol, source_type, 25, as_of)
-            kept = [r for r in out.get("results") or [] if library_item(r, datetime.now(UTC))][:max(1, min(25, limit))]
-            out = {**out, "results": kept, "count": len(kept)}
+            now = datetime.now(UTC)
+            cap = max(1, min(25, limit))
+            if symbol and symbol.strip():   # the same tagged-then-mentioned rule the desk uses (T-2485)
+                kept = find_documents(lambda text, limit, **kw: knowledge_search(text, kw.get("symbol"), source_type, limit, as_of),
+                                      symbol.strip().upper(), now, cap, per=25)[:cap]
+                out = {"query": q, "limit": cap, "results": kept, "count": len(kept)}
+            else:
+                out = knowledge_search(q, symbol, source_type, 25, as_of)
+                kept = [r for r in out.get("results") or [] if library_item(r, now)][:cap]
+                out = {**out, "results": kept, "count": len(kept)}
         else:
             out = knowledge_search(q, symbol, source_type, limit, as_of)
         log_call(client, "knowledge/search", {"q": redact(q[:300]), "symbol": symbol, "source_type": source_type,

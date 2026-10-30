@@ -54,21 +54,35 @@ def library_item(item: dict, now: datetime) -> bool:
     return item.get("sourceType") not in SKIP_TYPES and not (published and published > now)
 
 
+# The news collector tags an index story NIFTY50 / NIFTYBANK, while a question names NIFTY or BANKNIFTY (T-2485).
+_TAG_ALIASES = {"NIFTY": ("NIFTY50",), "NIFTY 50": ("NIFTY50",), "BANKNIFTY": ("NIFTYBANK",),
+                "BANK NIFTY": ("NIFTYBANK",), "NIFTY BANK": ("NIFTYBANK",)}
+_TEXT_ALIASES = {"NIFTY50": ("NIFTY 50",), "NIFTYBANK": ("BANK NIFTY",), "BANKNIFTY": ("BANK NIFTY",)}
+
+
+def find_documents(search: Search, symbol: str, now: datetime, want: int, per: int = 8) -> list[dict]:
+    """The ONE library matching rule (T-2485): documents tagged with the symbol (or its tag alias) first, then ones
+    that merely mention it in their text (a story naming 'Nifty' but tagged otherwise). Library rule applied."""
+    found: list[dict] = []
+    tags = (symbol, *_TAG_ALIASES.get(symbol, ()))
+    texts = (symbol, *_TEXT_ALIASES.get(symbol, ()))
+    for text, kwargs in [(t, {"symbol": t}) for t in tags] + [(t, {}) for t in texts]:
+        for item in (search(text, limit=per, **kwargs).get("results") or []):
+            if not library_item(item, now) or any(f["documentId"] == item.get("documentId") for f in found):
+                continue
+            found.append(item)
+        if len(found) >= want:
+            break
+    return found
+
+
 def retrieve(evidence: Any, search: Search, now: datetime) -> tuple[list[dict], list[dict], dict]:
     """(library section for the prompt, sources for the result, retrieval facts). Never raises."""
     symbol = subject_symbol(evidence)
     if not symbol:
         return [], [], {"used": False, "count": 0, "reason": "the question names no stock or index"}
-    found: list[dict] = []
     try:
-        for kwargs in ({"symbol": symbol}, {}):   # documents tagged with the symbol first, then ones that mention it
-            for item in (search(symbol, limit=8, **kwargs).get("results") or []):
-                if (not library_item(item, now)
-                        or any(f["documentId"] == item.get("documentId") for f in found)):
-                    continue
-                found.append(item)
-            if len(found) >= LIBRARY_DOCS:
-                break
+        found = find_documents(search, symbol, now, LIBRARY_DOCS)
     except Exception as exc:  # noqa: BLE001 - a locked or missing store is a stated gap, never a failed answer
         return [], [], {"used": False, "count": 0, "symbol": symbol, "reason": f"library search failed ({type(exc).__name__})"}
     # the most relevant LIBRARY_DOCS, shown newest first (a trader reads the latest news first)
