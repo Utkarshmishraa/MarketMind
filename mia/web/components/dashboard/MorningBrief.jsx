@@ -77,6 +77,8 @@ export default function MorningBrief({plan, leaders, laggards, movers, source, a
           {brief?.levels ? <>
             <p data-testid="brief-above">{brief.levels.above.text}</p><Level value={brief.levels.above.trigger} />{brief.levels.above.next.map((v, i) => <Level key={`a-${i}`} value={v} />)}
             <p data-testid="brief-below">{brief.levels.below.text}</p><Level value={brief.levels.below.trigger} />{brief.levels.below.next.map((v, i) => <Level key={`b-${i}`} value={v} />)}
+            {brief.levels.option_interest?.length ? <><p data-testid="brief-option-interest">Option interest (context, not part of the ladder)</p>
+              {brief.levels.option_interest.map((v, i) => <Level key={`o-${i}`} value={{...v, text: `${v.label} ${v.text}`}} />)}</> : null}
           </> : <p>{view.planError ? `Not available (${view.planError})` : 'Not available (premarket plan not loaded)'}</p>}
         </div>
       </div>

@@ -3,7 +3,7 @@
 // (fills basis, trades = completed legs); the browser only formats it, so every page prints the same figures in the
 // same words. Unknown figures stay "—", never 0. Read-only; nothing here talks to Kite or places an order.
 import { trackerBaseUrl } from './backend-transport';
-import { DASH, entriesLine, fmtInt, fmtRupees, isNum, problem, toneOf } from './personal-trades';
+import { DASH, dayNetView, entriesLine, fmtInt, fmtRupees, isNum, problem, toneOf } from './personal-trades';
 
 
 // GET /api/tracker/personal/day -> { asOf, day } (the same block the positions response carries as `day`).
@@ -23,11 +23,14 @@ export function dayFigures(day) {
   const wins = isNum(d?.wins) ? Number(d.wins) : null;
   const losses = isNum(d?.losses) ? Number(d.losses) : null;
   const decided = wins != null && losses != null ? wins + losses : 0;
+  // T-2260: the money is the day net's (dayNetView: each leg from its own entry / average price, the figure every screen
+  // shows); the day block's own total / realised / unrealised mark a carried lot from the previous close: not shown
+  const dn = dayNetView(d);
   return {
     known: Boolean(d),
-    total: fmtRupees(d?.total), totalTone: toneOf(d?.total),
-    realised: fmtRupees(d?.realised), realisedTone: toneOf(d?.realised),
-    unrealised: fmtRupees(d?.unrealised), unrealisedTone: toneOf(d?.unrealised),
+    total: fmtRupees(dn.gross), totalTone: toneOf(dn.gross),
+    realised: fmtRupees(dn.closedGross), realisedTone: toneOf(dn.closedGross),
+    unrealised: fmtRupees(dn.openGross), unrealisedTone: toneOf(dn.openGross),
     closed: fmtInt(d?.trades), open: fmtInt(d?.open_legs),
     counts: d ? `${fmtInt(d.trades)} closed · ${fmtInt(d.open_legs)} open` : DASH,
     entries: entriesLine(d),

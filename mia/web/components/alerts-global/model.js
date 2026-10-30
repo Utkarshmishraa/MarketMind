@@ -18,6 +18,7 @@ export const alertsPollMs = (pushOpen = false, session = undefined) =>
   sessionPeriod(pushOpen ? deskPoll.PUSH_SAFETY_MS : ALERTS_POLL_MS, session, deskPoll.PUSH_SAFETY_MS);
 export const FIRED_KEY = 'mm-alert-fired';   // ids an owner tab (or the desk) already handled, per IST day, same origin
 export const ACKED_KEY = 'mm-alert-acked';   // ids acknowledged in this browser, per IST day (server acks are read too)
+export const RECEIVED_KEY = 'mm-alert-received';   // T-2404: id -> ms this browser first received the alert, per IST day
 export const PREFS_KEY = fx.PREFS_KEY;       // T-909: the one sound on / off (shared with /orchestrator-ui on this origin)
 // The shell plays the desk's three sound families only (siren = stop / money at risk, coins = exit as planned, chime = idea).
 export const SHELL_SOUNDS = Object.freeze(['siren', 'coins']);
@@ -50,6 +51,29 @@ export function writeDaySet(storage, key, day, set) {
   try { storage?.setItem(key, JSON.stringify({day, ids: [...set].slice(-500)})); } catch { /* preference store blocked */ }
 }
 
+/** T-2404: id -> ms when this browser first received each alert (per IST day, kept across reloads and shared by the
+ *  tabs of this origin). A payload's alerts not seen before are stamped `now` and written back; the map is returned. */
+export function readReceipts(storage, day) {
+  try {
+    const v = JSON.parse(storage?.getItem(RECEIVED_KEY) || 'null');
+    return new Map(v && v.day === day && v.at && typeof v.at === 'object'
+      ? Object.entries(v.at).filter(([, ms]) => Number.isFinite(ms)) : []);
+  } catch { return new Map(); }
+}
+export function stampReceipts(storage, day, monitor, now) {
+  const got = readReceipts(storage, day);
+  let added = false;
+  for (const a of Array.isArray(monitor?.alerts) ? monitor.alerts : []) {
+    const id = fx.alertId(a);
+    if (id && !got.has(id)) { got.set(id, now); added = true; }
+  }
+  if (added) {
+    try { storage?.setItem(RECEIVED_KEY, JSON.stringify({day, at: Object.fromEntries([...got].slice(-500))})); }
+    catch { /* preference store blocked: the receipt is now on every read, as before */ }
+  }
+  return got;
+}
+
 /** The alerts-fx context for a payload (quiet window and flood mode come from the server's alerts_policy). */
 export function fxContext({monitor, now, fired, acked, prefs, soundReady}) {
   const policy = monitor?.alerts_policy?.enabled ? monitor.alerts_policy : null;
@@ -59,11 +83,13 @@ export function fxContext({monitor, now, fired, acked, prefs, soundReady}) {
 }
 
 /** alerts-fx classify + plan for one payload. */
-export function evaluate({monitor, now, fired = new Set(), acked = () => false, prefs = {muted: false}, soundReady = true}) {
+export function evaluate({monitor, now, fired = new Set(), acked = () => false, prefs = {muted: false}, soundReady = true,
+  received = null}) {
   if (!monitor) return {effects: [], ctx: null};
   const ctx = fxContext({monitor, now, fired, acked, prefs, soundReady});
   // T-911: the Desk checks come from the one alert service (monitor.alerts_derived), with the ids the desk uses
-  const effects = fx.plan(fx.classify({now, alerts: monitor.alerts || [], active: monitor.active || [], day: fx.istDayOf(now), derived: monitor.alerts_derived}), ctx);
+  const effects = fx.plan(fx.classify({now, alerts: monitor.alerts || [], active: monitor.active || [], day: fx.istDayOf(now), derived: monitor.alerts_derived,
+    receivedAt: received ? (id) => received.get(id) : undefined}), ctx);
   // T-2126: the watchdog's service alerts (all CRITICAL), planned by the same alerts-fx rules (./service-alerts); they
   // join after the trade CRITICALs, so plan's most-severe-first order holds
   const service = planServiceEffects(monitor, now, ctx);

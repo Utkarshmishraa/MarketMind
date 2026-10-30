@@ -500,6 +500,7 @@ export function KiteHoldingsTable({rows = [], showRupees = false, checkedAt = nu
             </td>
             <td data-label="QTY">
               {row.sharesText}
+              {row.soldText && <small style={{ display: 'block', color: 'var(--muted)' }}>{row.soldText}</small>}
               {row.t1Visible && <small style={{ display: 'block', color: 'var(--muted)' }}>T1 {holdingNumber(row.t1Quantity)}</small>}
               {row.pledgedVisible && <small style={{ display: 'block', color: 'var(--muted)' }}>pledged {holdingNumber(row.pledgedQuantity)}</small>}
             </td>

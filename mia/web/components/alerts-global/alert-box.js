@@ -5,6 +5,8 @@
 // checks unreadable); INFO is folded (count only); Seen = acknowledged (local or server), folded. Order: unacknowledged
 // CRITICAL pinned on top newest first, then everything else newest first. Plain words: no codes, no ids.
 import {evaluate} from './model';
+import itemLevels from '../../lib/item-levels.js';
+import fmtCore from '../../lib/desk-logic/fmt-core.js';
 
 const WORD = {
   STOP_HIT: 'YOUR STOP', PLAN_EXIT_REACHED: 'EXIT TIME', TIME_EXIT: 'EXIT TIME', EXPIRY_EXIT: 'EXIT TIME',
@@ -19,12 +21,26 @@ const str = (v) => (v === null || v === undefined ? '' : String(v));
 const ideaContract = (i) => str(i?.contract?.tradingsymbol || i?.payload?.contract?.tradingsymbol || i?.tradingsymbol || i?.symbol || i?.payload?.symbol);
 
 /**
+ * T-2383 (owner 30 Oct 07:08: on the phone the trader glances AND decides): a new idea's entry, stop and the server's
+ * risk for one lot, read by the Desk's own rule (lib/item-levels.js), as one line: "Entry 121.68 · Stop
+ * 100.00 · Risk 1 lot: ₹2,380 (...)". A level the card does not carry yet is said in words; '' when it carries none.
+ */
+export function ideaLevelsLine(item) {
+  const lv = itemLevels.levelsOfItem(item);
+  const risk = itemLevels.riskText(item);
+  if (lv.entry === null && lv.stop === null && !risk) return '';
+  const level = (word, v) => `${word} ${v === null ? 'not set yet' : fmtCore.price(v)}`;
+  return [level('Entry', lv.entry), level('Stop', lv.stop), risk || 'Risk not given'].join(' · ');
+}
+
+/**
  * monitor: the view=alerts body (null before the first read); error: the feed's failure ('' when fine); feedAt: ms of the
  * last good read; isAcked(id): local or server acknowledgement; now: ms; firstSeen: Map id -> ms (the caller keeps it,
- * so an idea without an event time is aged from when this browser first saw it).
+ * so an idea without an event time is aged from when this browser first saw it); received: Map id -> ms this browser
+ * first received each alert (model.js readReceipts, T-2404: LATE is measured to that receipt, not to now).
  */
 export function alertBox({monitor, error = '', feedAt = null, isAcked = () => false, now, firstSeen = new Map(),
-  snoozedUntil = () => null, isDismissed = () => false}) {
+  snoozedUntil = () => null, isDismissed = () => false, received = null}) {
   const live = [], seen = [], info = [], snoozed = [];
   const put = (item) => {
     if (isDismissed(item.id)) return;   // T-2037: cleared here; the server keeps it in history and the next read drops it
@@ -38,7 +54,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
     else live.push(full);
   };
   if (monitor) {
-    const {effects} = evaluate({monitor, now, fired: new Set(), acked: () => false});
+    const {effects} = evaluate({monitor, now, fired: new Set(), acked: () => false, received});
     for (const e of effects) {
       if ((e.why || []).includes('too old')) continue;   // a transient event past its hold (alerts-fx rule)
       if (e.service) {   // T-2126: a service alert (./service-alerts): what is down, no contract, no Desk link
@@ -56,7 +72,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
       if (!i || !i.event_id || i.test) continue;
       put({id: `idea:${i.event_id}`, tier: 'dec', word: 'NEW IDEA', event: 'NEW_IDEA', severity: 'decide', source: 'idea',
         symbol: str(i.symbol || i.payload?.underlying), contract: ideaContract(i), quick: {symbol: ideaContract(i)}, line: 'Entry reached: decide on the Desk. You buy in Kite if you choose.',
-        at: null, desk: true, focus: str(i.event_id)});
+        levels: ideaLevelsLine(i), at: null, desk: true, focus: str(i.event_id)});
     }
     if (monitor.active === null) {
       put({id: 'data:positions', tier: 'crit', word: 'DATA', event: 'POSITIONS_UNKNOWN', severity: 'critical', source: 'data',

@@ -23,6 +23,7 @@ export function briefTiles(plan, now) {
     ...(above?.next || []).map((v, i) => level(now, `above-${i}`, `Then · ${v.label || 'next level'}`, v)),
     level(now, 'below', `Below · ${below?.trigger?.label || 'trigger'}`, below?.trigger),
     ...(below?.next || []).map((v, i) => level(now, `below-${i}`, `Then · ${v.label || 'next level'}`, v)),
+    ...(b.levels?.option_interest || []).map((v, i) => level(now, `oi-${i}`, v.label || 'option interest', v)),
     tile(now, {key: 'vix', label: 'India VIX', value: b.india_vix?.value ?? null, source: b.india_vix?.source, asOf: b.india_vix?.as_of,
       stale: b.india_vix?.stale, reason: b.india_vix?.reason || 'VIX not read'}),
     tile(now, {key: 'pcr', label: 'PCR · NIFTY', value: b.pcr?.value ?? null, source: b.pcr?.source, asOf: b.pcr?.as_of, stale: b.pcr?.stale,

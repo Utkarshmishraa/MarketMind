@@ -417,7 +417,11 @@ def start_step(state: dict, new_state: dict, now: float, *, window: dict | None,
     slot, recorded in the watchdog state before the launch; one rest-log line per start and per failed attempt.
     Returns the decision plus ``actions``: a failed attempt reports each missing tier-1 service as a container incident
     (the T-2126 service-down alert)."""
-    up = {r.get("service") for r in rows if r.get("status") == "running" and r.get("health") in ("healthy", None, "")}
+    # T-2409 (30 Oct 14:44: a web hotfix was undone 30 s later): a container still starting after a deploy's compose up is
+    # coming up, not missing. Counting only 'healthy' made the watchdog read the deploy's own new container as a stack
+    # that is down (the deploy had already cleared its maintenance flag) and start the whole stack from the older build.
+    up = {r.get("service") for r in rows if r.get("status") == "running"
+          and r.get("health") in ("healthy", "starting", None, "")}
     day = (window or {}).get("day")
     # T-2344: a collector that rested after today's own work is down on purpose until the next morning start
     resting_feed = FEED if collector_rested and day and collector_rested >= day else frozenset()
@@ -451,6 +455,51 @@ def start_step(state: dict, new_state: dict, now: float, *, window: dict | None,
         log_row(state_dir, {"at": when.isoformat(), "event": "started", "attempts": len(attempts)})
     new_state["start"] = mine
     return decision
+
+
+NIGHTLY_LOOKAHEAD_DAYS = 15   # days searched for the next morning start (a long holiday run; none = no start to protect)
+
+
+def nightly_decision(now: datetime, conf: dict, schedule=POLICY.READ) -> dict:
+    """Pure (T-2387, 30 Oct 2026: `mm rest` run at 07:20 on a trading day started the full suite, which ran into the
+    08:00 morning start): may the nightly full suite start now? Only in the night: not between a session day's
+    MORNING_START and its FREEZE_END (the trading day and its after-close chain, ops.conf anchors resolved by the one hold
+    rule), and only when the next MORNING_START is at least NIGHTLY_RUN_MINUTES (ops.conf: the suite's run time) away.
+    No clock rule of its own; an unreadable schedule or run time skips it (fail closed).
+    {"action": "start"|"skip", "reason"}."""
+    try:
+        run = int(conf.get("NIGHTLY_RUN_MINUTES") or "")
+    except ValueError:
+        run = None
+    if run is None or run <= 0:
+        return {"action": "skip", "reason": "nightly suite skipped: deploy/ops.conf NIGHTLY_RUN_MINUTES is not a number"}
+    start_at, end_at = conf.get("MORNING_START") or None, conf.get("FREEZE_END") or None
+    sched = POLICY.session_reader(conf) if schedule is POLICY.READ else schedule
+    today = POLICY.hold_at(now, start_at, end_at, conf, schedule=sched)
+    if today.get("day") is None:
+        return {"action": "skip", "reason": "nightly suite skipped: the session schedule (mia/market_schedule.py) is missing"}
+    if today["held"]:
+        return {"action": "skip", "reason": f"nightly suite skipped: inside the trading day {today['start']}-{today['end']} IST "
+                                            f"(MORNING_START to FREEZE_END)"}
+    ist = POLICY.market_schedule().IST
+    local = now.astimezone(ist)
+    first = local.date()
+    for offset in range(NIGHTLY_LOOKAHEAD_DAYS):
+        day = first + timedelta(days=offset)
+        w = today if offset == 0 else POLICY.day_window(day, start_at, end_at, sched)
+        if not w.get("session") or not w.get("start"):
+            continue
+        hh, mm = (int(x) for x in w["start"].split(":"))
+        begins = datetime(day.year, day.month, day.day, hh, mm, tzinfo=ist)
+        if begins <= local:
+            continue   # today's morning start has passed (and its trading day has ended): the next session's counts
+        left = (begins - local).total_seconds() / 60
+        if left < run:
+            return {"action": "skip", "reason": f"nightly suite skipped: too close to the morning start ({day.isoformat()} "
+                                                f"{w['start']} IST is {left:.0f} min away; the suite needs {run} min)"}
+        return {"action": "start", "reason": f"the next morning start ({day.isoformat()} {w['start']} IST) is {left:.0f} min "
+                                             f"away; the suite needs {run} min"}
+    return {"action": "start", "reason": f"no morning start in the next {NIGHTLY_LOOKAHEAD_DAYS} days"}
 
 
 def launch_hidden(argv: list[str]) -> None:   # pragma: no cover - process start on Windows
@@ -513,8 +562,10 @@ def last_good(root: Path = ROOT) -> str:
         return ""
 
 
-def do_rest(host, session: str, *, state_dir: Path = STATE_DIR, freeze_held: bool) -> int:
-    """Stop the production stack and the local AI for the night (the watchdog starts it; the owner may run it too)."""
+def do_rest(host, session: str, *, state_dir: Path = STATE_DIR, freeze_held: bool, conf: dict | None = None,
+            schedule=POLICY.READ) -> int:
+    """Stop the production stack and the local AI for the night (the watchdog starts it; the owner may run it too).
+    The nightly full suite starts only when ``nightly_decision`` says the night has room for it (T-2387)."""
     if freeze_held:
         host.say("refused: the stack is never stopped inside the change freeze (market hours)")
         return 2
@@ -534,11 +585,18 @@ def do_rest(host, session: str, *, state_dir: Path = STATE_DIR, freeze_held: boo
         stopped.append(f"{name}: {'stopped' if c == 0 else 'not running'}")
     row["ollama"] = stopped
     # T-2123: the night is the full suite's time (Playwright included, off-market, a report and never a release
-    # blocker): `mm nightly` runs it on develop in the background; its failures become board tickets
-    host.start(NIGHTLY)
-    row["nightly"] = "full suite started (scripts\\mm.ps1 nightly)"
+    # blocker): `mm nightly` runs it on develop in the background; its failures become board tickets. T-2387: only when
+    # it can finish before the next morning start.
+    nightly = nightly_decision(host.now(), POLICY.load_conf() if conf is None else conf, schedule)
+    if nightly["action"] == "start":
+        host.start(NIGHTLY)
+        row["nightly"] = f"full suite started (scripts\\mm.ps1 nightly): {nightly['reason']}"
+        said = "nightly full suite started"
+    else:
+        row["nightly"] = nightly["reason"]
+        said = nightly["reason"]
     log_row(state_dir, row)
-    host.say(f"stack stopped; local AI: {'; '.join(stopped)}; nightly full suite started. Morning: scripts\\mm.ps1 start")
+    host.say(f"stack stopped; local AI: {'; '.join(stopped)}; {said}. Morning: scripts\\mm.ps1 start")
     return 0
 
 
@@ -702,7 +760,7 @@ def main(argv: list[str] | None = None) -> int:   # pragma: no cover - CLI wirin
     newest = newest_closed_session(now, schedule)
     if args.command == "rest":
         session = args.session or (newest.isoformat() if newest else now.date().isoformat())
-        return do_rest(Host(), session, freeze_held=held)
+        return do_rest(Host(), session, freeze_held=held, conf=conf, schedule=schedule)
     if args.command == "rest-collector":
         session = args.session or (newest.isoformat() if newest else now.date().isoformat())
         return do_collector_rest(Host(), session, freeze_held=held)

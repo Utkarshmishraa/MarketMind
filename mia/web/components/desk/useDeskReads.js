@@ -16,6 +16,7 @@ import {canonicalKey, pollPeriod} from '@/lib/data-hub';
 import {rebuildRetry, refetchOnReturn, sessionPeriod} from '@/lib/poll-cadence';
 import {datasetKey, datasetQuery, useServedSchedule} from '@/hooks/query-core';
 import {useShellSession} from '@/lib/shell-session';
+import {useMarketIndices} from '@/hooks/useMarketIndices';
 import {M, F, deskApi, deskSource} from './desk-core';
 
 // the sources this Desk reads (TEST replay and the alert cap: useDeskTest.js; /test-mode: the app's hooks/useTestMode)
@@ -43,6 +44,8 @@ export function useDeskReads({outcomes = false} = {}) {
     staleTime: Math.min(M.SOURCES[name].ms, 15_000),
   }))});
   const risk = useQuery(datasetQuery('riskDay'));
+  // T-2394: the index watch row's live index price is the shell's ONE /api/market/indices read (a reader: no timer here)
+  const indices = useMarketIndices();
   const session = useShellSession();
   // the exchange days of the shell's config/context read (carried ideas' next session and days to expiry, Day replay)
   const sessionDays = useServedSchedule()?.session_days?.days || null;
@@ -50,7 +53,7 @@ export function useDeskReads({outcomes = false} = {}) {
   const by = Object.fromEntries(NAMES.map((n, i) => [n, queries[i]]));
   const monitor = by.monitor.data ?? null;
   useEffect(() => { (monitor?.active || []).forEach(r => { if (r && r.key != null && !r.closing) seen.current.set(String(r.key), r); }); }, [monitor]);
-  const stamp = queries.map(q => `${q.dataUpdatedAt}:${q.errorUpdatedAt}`).join('|') + `|${risk.dataUpdatedAt}|${risk.errorUpdatedAt}|${session ? 1 : 0}|${sessionDays ? 1 : 0}`;
+  const stamp = queries.map(q => `${q.dataUpdatedAt}:${q.errorUpdatedAt}`).join('|') + `|${risk.dataUpdatedAt}|${risk.errorUpdatedAt}|${indices.dataUpdatedAt}|${session ? 1 : 0}|${sessionDays ? 1 : 0}`;
   return useMemo(() => {
     const at = {}, err = {};
     NAMES.forEach(n => { if (by[n].dataUpdatedAt) at[n] = by[n].dataUpdatedAt; if (by[n].error) err[n] = by[n].error.message || 'unavailable'; });
@@ -70,7 +73,7 @@ export function useDeskReads({outcomes = false} = {}) {
       niftyCtx: by.niftyCtx.data ?? null, niftyCtxError: by.niftyCtx.error || null,
       familyEvidence: by.familyEvidence.error ? {error: err.familyEvidence} : by.familyEvidence.data ?? null,   // "Measured: unavailable", never the last verdict
       watch: by.watch.data ?? (by.watch.error ? null : undefined),   // the last answer; NiftyDrawer marks it (afterFailure)
-      acks: by.acks.data ?? null, outcomes: by.outcomes.data ?? null,
+      acks: by.acks.data ?? null, outcomes: by.outcomes.data ?? null, indices: indices.data ?? null,
       seen: seen.current, at, err,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

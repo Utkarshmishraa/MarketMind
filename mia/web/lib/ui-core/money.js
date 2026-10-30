@@ -4,7 +4,8 @@
 //   kpiMoney:      KPI values, rupee sign, compact so the value fits the KPI text budget: "₹42,264", "−₹2,161",
 //                  "+₹4,821" (sign: true), "₹12.4 L" from 1 lakh, "₹1.25 Cr" from 1 crore.
 //   kpiQty:      the same compact count without the rupee sign (contracts, shares): "79.8 L".
-//   sentenceMoney: inside sentences, "Rs" and the full whole-rupee amount: "Rs 42,264", "−Rs 625", "+Rs 750".
+//   sentenceMoney: inside sentences, the rupee sign and the full whole-rupee amount: "₹42,264", "−₹625", "+₹750".
+//   T-2383 (owner 30 Oct 07:08): money is the rupee sign everywhere, never "Rs" (this was the app's one "Rs" copy).
 // A loss uses the true minus sign U+2212 like the Desk (desk-format.js). Not a number -> "—" (the caller says why).
 
 export const MINUS = '−';
@@ -43,5 +44,5 @@ export function kpiQty(value, {sign = false} = {}) {
 export function sentenceMoney(value, {sign = false} = {}) {
   if (!isNum(value)) return NO_VALUE;
   const rounded = Math.round(Math.abs(value));
-  return rounded === 0 ? 'Rs 0' : `${signOf(value, sign)}Rs ${WHOLE.format(rounded)}`;
+  return rounded === 0 ? '₹0' : `${signOf(value, sign)}₹${WHOLE.format(rounded)}`;
 }

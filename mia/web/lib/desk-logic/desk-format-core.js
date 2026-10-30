@@ -124,7 +124,8 @@
   // here, never re-judges a rule. A record without it (an older Tracker) says so: no check is guessed.
   const REVIEW_STATUS_WORD = Object.freeze({KEPT: 'kept', BROKEN: 'broken', 'N/A': 'N/A', UNAVAILABLE: 'UNAVAILABLE'});
   const REVIEW_BADGE = Object.freeze({RULES_BROKEN: {text: 'RULES BROKEN', tone: 'act'}, PARTLY_CHECKED: {text: 'PARTLY CHECKED', tone: 'mute'},
-    RULES_KEPT: {text: 'RULES KEPT', tone: 'info'}, MISSING: {text: 'NOT REVIEWED', tone: 'mute'}});
+    RULES_KEPT: {text: 'RULES KEPT', tone: 'info'}, MISSING: {text: 'NOT REVIEWED', tone: 'mute'},
+    NOT_A_TRADE: {text: 'SOLD FROM HOLDINGS', tone: 'mute'}});   // T-2389: a sale from holdings has no trade rules
   function reviewLines(review) {
     const checks = review && Array.isArray(review.checks) ? review.checks : null;
     if (!checks) {

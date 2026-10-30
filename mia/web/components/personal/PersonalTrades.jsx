@@ -26,10 +26,10 @@ import {useNow} from '../ui/use-now';
 import {useMonitorFeed} from '../alerts-global/monitor-feed';
 import {tradeAlertsView} from './trade-alerts';
 import {
-  ageText, closedSummary, istDay, istHM, istHMS, matchesFilter, readPlan, rowView, UNAVAILABLE,
+  ageText, closedSummary, isHoldingsSale, istDay, istHM, istHMS, matchesFilter, readPlan, rowView, UNAVAILABLE,
 } from './model';
 import {personalLanes, personalPositions, personalScreen} from './page-model';
-import {tradesKpis} from './trades-kpis';
+import {ruleCounts, tradesKpis} from './trades-kpis';
 import {byUrgency, orderSections, urgencyOf} from '@/lib/urgency';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
@@ -114,7 +114,7 @@ export function riskFirst(rows, ctx) {
 /** One list row: 2 lines (name + money; state + tags), an open row adds its levels as a third line. */
 function Row({row, ctx, selected, onSelect, viewed}) {
   const v = rowView(row, ctx);
-  const ready = row.kind === 'closed' && istDay(row.p.exit_at) === istDay(ctx.now) && !viewed?.has(row.id);
+  const ready = row.kind === 'closed' && !isHoldingsSale(row.p) && istDay(row.p.exit_at) === istDay(ctx.now) && !viewed?.has(row.id);
   const quick = useContractQuickView();
   // T-1475: a click on the contract name also opens its quick view (the row stays the one button; the trade file's
   // title is the keyboard path to the same view)
@@ -209,7 +209,7 @@ const openEmpty = strip => (strip?.lastSync ? {state: 'none', title: 'No open po
 function TradesList(props) {
   const {tab, lanes, filter, onFilter, range, onRange, selectedId, onSelect, ctx, viewed, strip, demo, errors, positionsNotice, onSync, syncing, syncMsg, loading, execPattern} = props;
   const pick = list => list.filter(r => matchesFilter(r, filter, ctx));
-  const counts = Object.fromEntries(RED_CHIPS.map(([k]) => [k, [...lanes.open, ...lanes.carried, ...lanes.closedToday, ...lanes.earlier].filter(r => matchesFilter(r, k, ctx)).length]));
+  const rule = ruleCounts(lanes, ctx, tab), counts = {broken: rule.broken, nostop: rule.noStop};   // T-2395: the rows this tab lists
   const earlierSum = closedSummary(pick(lanes.earlier));
   const sel = {ctx, selectedId, onSelect, viewed};
   const phase = layoutPhase(useShellSession());
@@ -227,7 +227,7 @@ function TradesList(props) {
   return <>
     {/* two fixed lines (CLS 0): the actions and the two red chips, then the status pills (their text changes, ellipsis) */}
     <div className={styles.lhead} role="group" aria-label="Status and filters" data-testid="pt-status" data-fixed-height="">
-      <div className={styles.lline}>
+      <div className={`${styles.lline} ${styles.lactions}`}>
         <button type="button" className={styles.pill} onClick={onSync} disabled={syncing} data-control="sync" title="Ask the Trade Tracker to read your Kite fills now">{syncing ? 'Syncing…' : 'Sync now'}</button>
         {RED_CHIPS.map(([k, label]) => <button key={k} type="button" className={styles.chip} data-tone="crit" data-filter={k} aria-pressed={filter === k}
           onClick={() => onFilter(filter === k ? 'all' : k)}>{label} {counts[k]}</button>)}

@@ -188,14 +188,16 @@ export function buildLevelLines(levels, { candles = [], visible = null, ideas = 
 // The overlay / pane catalogue shown as toggles. kind: overlay (main pane) | pane (own pane under the price).
 // T-1486: `tone` is a token name (indicatorColor resolves it per theme): the price is the point, the lines are quiet
 // context, 1 px, at most three tones (act, dec, muted) plus neutral greys on the main pane.
+// T-1637 (owner 30 Oct 07:05): `on` is THE default of every chart in the app: VWAP and EMA 20 only; every other line and
+// pane starts off and the trader turns it on (a saved choice still wins: components/chart/toolbar-model.js).
 export const INDICATORS = [
-  { id: 'ema9', label: 'EMA 9', kind: 'overlay', tone: 'muted', on: true },
+  { id: 'ema9', label: 'EMA 9', kind: 'overlay', tone: 'muted', on: false },
   { id: 'ema20', label: 'EMA 20', kind: 'overlay', tone: 'dec', on: true },
-  { id: 'ema50', label: 'EMA 50', kind: 'overlay', tone: 'lineStrong', on: true },
+  { id: 'ema50', label: 'EMA 50', kind: 'overlay', tone: 'lineStrong', on: false },
   { id: 'ema200', label: 'EMA 200', kind: 'overlay', tone: 'faint', on: false },
   { id: 'vwap', label: 'VWAP', kind: 'overlay', tone: 'act', on: true },
   { id: 'bb', label: 'Bollinger 20,2', kind: 'overlay', tone: 'faint', on: false },
-  { id: 'volume', label: 'Volume', kind: 'overlay', tone: 'lineStrong', on: true },
+  { id: 'volume', label: 'Volume', kind: 'overlay', tone: 'lineStrong', on: false },
   { id: 'rsi14', label: 'RSI 14', kind: 'pane', tone: 'dec', on: false },
   { id: 'atr14', label: 'ATR 14', kind: 'pane', tone: 'act', on: false },
   { id: 'adx14', label: 'ADX 14', kind: 'pane', tone: 'muted', on: false },

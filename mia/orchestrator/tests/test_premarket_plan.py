@@ -200,8 +200,8 @@ def test_t1218_morning_brief_uses_existing_levels_and_marks_missing_data():
     plan = pp.build_plan({}, NOW)
     brief = plan["morning_brief"]
     assert brief["bias"]["value"] == "UNAVAILABLE" and brief["bias"]["reason"]
-    assert brief["levels"]["above"]["text"].startswith("above UNAVAILABLE")
-    assert brief["levels"]["below"]["text"].startswith("below UNAVAILABLE")
+    assert brief["levels"]["above"]["text"].startswith("above: no level on record (")
+    assert brief["levels"]["below"]["text"].startswith("below: no level on record (")
     assert brief["india_vix"]["value"] is None and brief["india_vix"]["reason"]
     assert brief["pcr"]["value"] is None and brief["pcr"]["reason"]
     assert brief["events"]["items"] == [] and brief["events"]["reason"]
@@ -216,8 +216,11 @@ def test_t1218_brief_levels_are_existing_values_with_source_and_stale_state():
     daily = {"NIFTY": [Bar(NOW.replace(day=5).astimezone(IST), 100, 102, 98, 100, 0)]}
     plan = pp.build_plan({"contexts": {"NIFTY": ctx}, "daily": daily, "scanner": {"stale": False}}, NOW)
     brief = plan["morning_brief"]
-    assert brief["levels"]["above"]["text"] == "above 102 -> next 105 / 110"
-    assert brief["levels"]["below"]["text"] == "below 98 -> next 95"
+    # T-2382: one closed candle holds no daily ATR, so no ladder step: said honestly; the OI levels stay as context
+    assert brief["levels"]["above"]["text"].startswith("above 102: no further level above is on record (no daily ATR")
+    assert brief["levels"]["below"]["text"].startswith("below 98: no further level below is on record (no daily ATR")
+    assert [(v["label"], v["value"]) for v in brief["levels"]["option_interest"]] == [("OI resistance", 110), ("OI support", 95), ("max pain", 105)]
+    assert all(level["source"] and level["as_of"] and level["stale"] for level in brief["levels"]["option_interest"])
     for side in ("above", "below"):
         assert side in brief["levels"]
         assert brief["levels"][side]["trigger"]["source"]
@@ -340,7 +343,7 @@ def test_t2176_closed_option_levels_carry_the_session_they_belong_to():
     nifty = plan["backdrop"]["indices"]["NIFTY"]
     assert nifty["as_of"] is None and nifty["close_session"] == "2026-10-28" and nifty["pdc_as_of"] == "2026-10-28"
     brief = plan["morning_brief"]
-    levels = brief["levels"]["above"]["next"] + brief["levels"]["below"]["next"]
+    levels = brief["levels"]["option_interest"]
     assert {lv["label"] for lv in levels} >= {"OI resistance", "OI support", "max pain"}
     for lv in levels + [brief["pcr"], brief["levels"]["above"]["trigger"]]:
         assert lv["as_of"] == "UNAVAILABLE (session date 2026-10-28; close time not recorded)", lv
