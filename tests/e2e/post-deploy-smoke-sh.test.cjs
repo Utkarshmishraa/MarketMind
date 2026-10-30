@@ -21,6 +21,8 @@ function fakeRepo() {
   fs.mkdirSync(path.join(repo, 'scripts'));
   fs.mkdirSync(path.join(repo, 'deploy', 'docker'), {recursive: true});
   fs.copyFileSync(path.join(ROOT, 'scripts', 'post-deploy-smoke.sh'), path.join(repo, 'scripts', 'post-deploy-smoke.sh'));
+  // The smoke script resolves node_modules before invoking the fake runner; keep this fixture hermetic and offline.
+  fs.writeFileSync(path.join(repo, 'scripts', 'nm-cache.sh'), 'nm_for() { echo fixture-node-modules; }\n');
   fs.copyFileSync(path.join(ROOT, 'deploy', 'docker', 'environments.json'), path.join(repo, 'deploy', 'docker', 'environments.json'));
   fs.writeFileSync(path.join(repo, 'scripts', 'post-deploy-smoke.cjs'), FAKE_CJS);
   return repo;
