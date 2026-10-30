@@ -169,6 +169,6 @@ def test_two_identical_review_reads_at_once_make_one_history_read(client):  # no
 def test_the_review_reads_the_stored_idea_off_the_event_loop():
     import inspect
 
-    from orchestrator.ideas import router
-    src = inspect.getsource(router)
+    from orchestrator.ideas.router import idea_review
+    src = inspect.getsource(idea_review)
     assert "await asyncio.to_thread(find_idea, store_for(mode), idea_id)" in src

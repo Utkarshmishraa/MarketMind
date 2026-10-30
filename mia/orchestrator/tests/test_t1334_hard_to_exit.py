@@ -47,8 +47,8 @@ def desk(tmp_path, monkeypatch):
     async def no_positions(url, timeout):
         return {"items": [], "day": {"trades": 0}, "sync": {"last_sync_at": None}}, None
     monkeypatch.setattr(monitor, "tracker_positions", no_positions)
-    from orchestrator.ideas import router as ideas_router
-    monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)
+    from orchestrator.ideas.router import shared as router_shared
+    monkeypatch.setattr(router_shared, "MONITOR_REUSE_SECONDS", 0.0)
     settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)
     store = IdeaStore(settings.database_path, "LIVE")
     store.initialize()

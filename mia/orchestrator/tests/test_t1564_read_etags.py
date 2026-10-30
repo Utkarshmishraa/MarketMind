@@ -60,13 +60,13 @@ def test_the_fast_path_answers_304_without_running_the_handler(client, monkeypat
     first = c.get(INBOX, params={"mode": "live", "limit": 200})
     tag = first.headers["etag"]
     calls = {"n": 0}
-    from orchestrator.ideas import router as ideas_router
-    real_encode = ideas_router.json_off_loop
+    from orchestrator.ideas.router import inbox_reads
+    real_encode = inbox_reads.json_off_loop
 
     async def counting(content):   # the inbox list handler's last step: it ran
         calls["n"] += 1
         return await real_encode(content)
-    monkeypatch.setattr(ideas_router, "json_off_loop", counting)
+    monkeypatch.setattr(inbox_reads, "json_off_loop", counting)
     assert c.get(INBOX, params={"mode": "live", "limit": 200}, headers={"If-None-Match": tag}).status_code == 304
     assert calls["n"] == 0, "an unchanged store inside the window never re-reads the list"
     store.inbox.lapse("sim0003", "SIMULATED lapse")                   # a write by another connection: the version moves

@@ -17,7 +17,8 @@ from fastapi.testclient import TestClient
 from orchestrator.api import create_app
 from market_contracts import risk_config
 from orchestrator.ideas import card_risk, liquidity, monitor
-from orchestrator.ideas import router as ideas_router
+from orchestrator.ideas.router import monitor_view
+from orchestrator.ideas.router import shared as router_shared
 from orchestrator.ideas import read_views
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.tests.test_monitor_links import Tracker, at, position
@@ -132,7 +133,7 @@ def test_monitor_sends_an_etag_and_answers_304_with_no_work_when_nothing_changed
     first = c.get(MONITOR, params={"view": "desk"})
     assert first.status_code == 200 and first.headers.get("etag"), first.headers
     etag = first.headers["etag"]
-    monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)   # past the T-262 burst window
+    monkeypatch.setattr(router_shared, "MONITOR_REUSE_SECONDS", 0.0)   # past the T-262 burst window
     again = c.get(MONITOR, params={"view": "desk"}, headers={"If-None-Match": etag})
     assert again.status_code == 304 and again.content == b"" and again.headers["etag"] == etag
     assert again.headers.get("x-monitor-revalidated") == "unchanged"
@@ -145,7 +146,7 @@ def test_monitor_sends_an_etag_and_answers_304_with_no_work_when_nothing_changed
 def test_a_change_hint_ends_the_304_window_and_an_equal_rebuild_is_still_304(realistic, monkeypatch):
     c, store = realistic
     _, pending = seed(store, lapsed=0, pending=3)
-    monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)
+    monkeypatch.setattr(router_shared, "MONITOR_REUSE_SECONDS", 0.0)
     etag = c.get(MONITOR, params={"view": "desk"}).headers["etag"]
     assert c.get(MONITOR, params={"view": "desk"}, headers={"If-None-Match": etag}).status_code == 304
     store.inbox.lapse(pending[0], "SIMULATED lapse")                  # a committed write -> inbox_changed hint
@@ -154,7 +155,7 @@ def test_a_change_hint_ends_the_304_window_and_an_equal_rebuild_is_still_304(rea
     assert pending[0] not in {r["event_id"] for r in _rows(changed.json())}
     # no hint, but the idle window is over: rebuilt, and as the body is equal still a 304 without the body
     etag2 = changed.headers["etag"]
-    monkeypatch.setattr(ideas_router, "MONITOR_IDLE_REVALIDATE_SECONDS", 0.0)
+    monkeypatch.setattr(monitor_view, "MONITOR_IDLE_REVALIDATE_SECONDS", 0.0)
     rebuilt = c.get(MONITOR, params={"view": "desk"}, headers={"If-None-Match": etag2})
     assert rebuilt.status_code == 304 and rebuilt.headers.get("x-monitor-revalidated") == "rebuilt"
 
@@ -166,8 +167,8 @@ def test_an_open_position_is_never_served_from_the_idle_window(realistic, monkey
     tracker = Tracker()
     tracker.items = [position("p1", "X26OCT100CE", "09:20", ltp=11.0)]
     monkeypatch.setattr(monitor, "tracker_positions", tracker)
-    monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)
-    monkeypatch.setattr(ideas_router, "MONITOR_PRICE_REFRESH_SECONDS", 0.0)
+    monkeypatch.setattr(router_shared, "MONITOR_REUSE_SECONDS", 0.0)
+    monkeypatch.setattr(monitor_view, "MONITOR_PRICE_REFRESH_SECONDS", 0.0)
     first = c.get(MONITOR, params={"view": "desk"})
     assert first.status_code == 200 and first.json()["active"][0]["ltp"] == 11.0
     tracker.items = [position("p1", "X26OCT100CE", "09:20", ltp=12.5)]
