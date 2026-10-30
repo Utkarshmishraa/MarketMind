@@ -9,8 +9,6 @@ import {AT as DASH_AT, BRIEF_AT, MONITOR, PREMARKET_PLAN, mockBackends as mockDa
 import {AT as CHART_AT, mockBackends as mockChart} from './chart-fixtures';
 import {mockTrades} from './trades-fixtures';
 import {REGISTER} from './strategy-register-fixture';
-import * as F from '../../market-insight-fixtures.js';
-import {mockInsightContext} from './config-context';
 import STORAGE from '../../fixtures/t1516-storage-view.json';
 
 const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
@@ -72,24 +70,11 @@ export async function mockSystem(page: Page) {
     {key: 'ideas.monitoring.quote_stale_seconds', label: 'Quote stale after', value: '60', group: 'Alerts'}]})));
 }
 
-export async function mockOptions(page: Page) {
-  await mockShell(page);
-  await mockInsightContext(page, F.CONTEXT_CONFIG);
-  await page.route('**/api/market-insight/market/session*', r => r.fulfill(json(F.OPEN)));
-  await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json(F.OI)));
-  await page.route('**/api/market-insight/signals/atm-signals*', r => r.fulfill(json(F.ATM)));
-  await page.route('**/api/market-insight/signals/smart-money/*', r => r.fulfill(json(F.SMART_MONEY)));
-  await page.route('**/api/market-insight/market/option-chain/*', r => r.fulfill(json(F.CHAIN)));
-  await page.route('**/api/market-insight/signals/decision/*', r => r.fulfill(json(F.DECISION)));
-  await page.route('**/api/market-insight/confluence/*', r => r.fulfill(json(F.CONFLUENCE)));
-}
-
 export const PAGES: {name: string; path: string; when: Date | string | number; mock: (page: Page) => Promise<void>}[] = [
   {name: 'Dashboard', path: '/dashboard', when: DASH_AT, mock: async page => { await mockDashboard(page, MONITOR, DASH_PLAN as typeof PREMARKET_PLAN); await page.route('**/api/news*', r => r.fulfill(json(NEWS))); }},
   {name: 'Trades › Today', path: '/personal-trades', when: SHELL_NOW, mock: page => mockTrades(page)},
   {name: 'Trades › History', path: '/personal-trades?tab=history', when: SHELL_NOW, mock: page => mockTrades(page)},
   {name: 'Holdings', path: '/portfolio', when: SHELL_NOW, mock: page => mockTrades(page)},
-  {name: 'Options', path: '/market-insight', when: F.NOW, mock: mockOptions},
   {name: 'Charts', path: '/chart', when: CHART_AT, mock: page => mockChart(page)},
   {name: 'News › India', path: '/news', when: SHELL_NOW, mock: async page => {
     await mockShell(page);
@@ -126,7 +111,6 @@ const DEV_BOARD = {items: BOARD_STATES.flatMap(state => Array.from({length: 6}, 
 
 /** Views the T-1473 list does not hold yet (T-1513 sweeps them too). */
 export const MORE_VIEWS: typeof PAGES = [
-  {name: 'Options › BANKNIFTY', path: '/market-insight?index=BANKNIFTY', when: F.NOW, mock: mockOptions},
   {name: 'System › Dev board', path: '/development', when: SHELL_NOW, mock: async page => {
     await mockSystem(page);
     await page.route('**/development/board', r => r.fulfill(json(DEV_BOARD)));
