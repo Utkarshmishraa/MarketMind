@@ -13,7 +13,10 @@ from aiad.api import operations_summary
 from aiad.api.app import create_app
 from aiad.hardware import admission
 from aiad.security.clients import create_client
+from aiad.providers.ollama_discovery import DiscoveryResult
 from aiad.storage.db import connect, migrate
+
+REACHABLE = DiscoveryResult(endpoint="http://127.0.0.1:11434", status="ok", loopback=True)
 
 pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
 
@@ -32,7 +35,7 @@ def svc(tmp_path, monkeypatch):
     monkeypatch.setattr(api_app, "snapshot", lambda: (time.sleep(SLOW_SECONDS) if busy["on"] else None) or object())
     monkeypatch.setattr(api_app, "should_probe_gguf", lambda snap: False)
     monkeypatch.setattr(api_app, "max_model_weight_for_gguf_probe", lambda snap: None)
-    monkeypatch.setattr(api_app, "discover", lambda **kw: [])
+    monkeypatch.setattr(api_app, "discover", lambda **kw: REACHABLE)   # T-2474: the runtime answered (no model listed)
     monkeypatch.setattr(api_app, "build_registry", lambda found: [])
     monkeypatch.setattr(admission, "status", lambda snap, models, conn: {
         "loaded": ["qwen3:8b"], "models": [{"id": "qwen3:8b"}], "gpus": [],

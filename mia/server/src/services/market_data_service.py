@@ -29,7 +29,7 @@ except ImportError as _e:
 import logging as _logging
 
 from src.services import wilder_indicators as _wi   # T-958: the one indicator implementation (numpy adapter)
-from src.services.signal_calibration_service import get_runtime_params, DEFAULT_RUNTIME_PARAMS
+from src.services.signal_params import SIGNAL_PARAMS
 from src.services.technical_decision_service import build_technical_decision_envelope
 
 log = _logging.getLogger(__name__)
@@ -681,7 +681,7 @@ def derive_signal_from_technicals(
     vol_ratio: float, pct_change: float,
     params: dict | None = None,
 ) -> tuple[str, float]:
-    runtime_params = get_runtime_params() if params is None else dict(DEFAULT_RUNTIME_PARAMS) | params
+    runtime_params = dict(SIGNAL_PARAMS) if params is None else dict(SIGNAL_PARAMS) | params
     components = _technical_score_components(
         price, rsi, macd_hist, sma20, sma50, sma200,
         bb_upper, bb_lower, support, resistance, vol_ratio, pct_change,
@@ -991,17 +991,7 @@ def analyze_ticker(symbol: str, exchange: str = "NSE") -> dict:
             "BEARISH"  if (sma50 is not None and price < sma20 < sma50) else
             "SIDEWAYS"
         )
-        try:
-            runtime_params = get_runtime_params()
-        except Exception as exc:
-            # Calibration DB contention must never take down ticker analysis.
-            log.warning(
-                "market_data_service: runtime params unavailable for %s on %s, falling back to defaults (%s)",
-                symbol,
-                exchange,
-                str(exc),
-            )
-            runtime_params = dict(DEFAULT_RUNTIME_PARAMS)
+        runtime_params = dict(SIGNAL_PARAMS)
 
         signal, confidence = derive_signal_from_technicals(
             price=price, rsi=rsi, macd_hist=macd_hist,

@@ -3,7 +3,7 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import AskMarketMind from '@/components/ask/AskMarketMind';
-import {NOT_AVAILABLE, askBody, askReducer, factRows, initialAsk, providerLabel, sourceLines, symbolFromQuestion,
+import {AI_FAILED_PLAIN, AI_OFF_PLAIN, ASK_EVENT, NOT_AVAILABLE, askBody, openAsk, plainReason, askReducer, factRows, initialAsk, providerLabel, sourceLines, symbolFromQuestion,
   symbolFromSearch} from '@/lib/ask-marketmind';
 
 const FACTS = {symbol: 'SIMSTOCK', items: {
@@ -41,7 +41,7 @@ describe('Ask MarketMind panel model', () => {
     let s = askReducer(initialAsk, {type: 'ask', question: 'How is NIFTY?'});
     s = askReducer(s, {type: 'facts', facts: FACTS});
     s = askReducer(s, {type: 'answer', answer: {available: false, reason: 'AI is off', sentences: []}});
-    expect(s.turns[0]).toMatchObject({answerState: 'unavailable', reason: 'AI is off', factsState: 'ready'});
+    expect(s.turns[0]).toMatchObject({answerState: 'unavailable', reason: AI_OFF_PLAIN, factsState: 'ready'});
     let w = askReducer(askReducer(initialAsk, {type: 'ask', question: 'How?'}), {type: 'answer',
       answer: {...ANSWER, sentences: ['It last traded at 812.5.'], withheld: 'The rest of the answer was withheld: it used trade or advice words.'}});
     w = askReducer(w, {type: 'sentence', sentence: 'It last traded at 812.5.'});
@@ -92,5 +92,37 @@ describe('the floating Ask button', () => {
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('Ask MarketMind about SIMSTOCK');
     expect(html).not.toContain('id="ask-panel"');
+  });
+});
+
+describe('T-2475 live findings', () => {
+  it('turns AI failure reasons into plain words in one place; unknown reasons read the generic line', () => {
+    const technical = 'generation unavailable: no installed local model with the required capabilities (text); LOCAL_ONLY forbids cloud escalation';
+    expect(plainReason(technical)).toBe(AI_OFF_PLAIN);
+    expect(plainReason('AI is off: start it on System')).toBe(AI_OFF_PLAIN);
+    expect(plainReason('the AI is not set up on this machine (no AIAD client token)')).toBe(AI_OFF_PLAIN);
+    expect(plainReason('something odd')).toBe(AI_FAILED_PLAIN);
+    expect(plainReason(undefined)).toBe(AI_FAILED_PLAIN);
+    expect(AI_OFF_PLAIN).not.toMatch(/LOCAL_ONLY|capabilities/);
+    const s = askReducer(askReducer(initialAsk, {type: 'ask', question: 'How?'}), {type: 'answer', answer: {available: false, reason: technical, sentences: []}});
+    expect(s.turns[0].reason).toBe(AI_OFF_PLAIN);
+    expect(askReducer(s, {type: 'answerFailed', reason: 'HTTP 502'}).turns[0].reason).toBe(AI_FAILED_PLAIN);
+  });
+
+  it('the floating button has the accessible name Ask MarketMind and a decorative icon', () => {
+    const html = renderToStaticMarkup(<AskMarketMind search="" />);
+    expect(html).toContain('aria-label="Ask MarketMind"');
+    expect(html).toContain('<span aria-hidden="true">?</span>');
+    expect(html).toContain('aria-hidden="true">Ask</span>');
+  });
+
+  it('a page opens the panel with its symbol through the mm:ask event', () => {
+    const seen = [];
+    const original = globalThis.window;
+    globalThis.window = {dispatchEvent: (e) => seen.push(e)};
+    try { openAsk('NIFTY'); } finally { globalThis.window = original; }
+    expect(seen).toHaveLength(1);
+    expect(seen[0].type).toBe(ASK_EVENT);
+    expect(seen[0].detail).toEqual({symbol: 'NIFTY'});
   });
 });

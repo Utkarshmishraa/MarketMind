@@ -23,6 +23,7 @@ import os
 import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 import httpx
@@ -468,6 +469,54 @@ def build_card(card: str, label: str, service: str, probe_name: str | None, *, s
     }
 
 
+COLLECTOR_CARD = "live-signals"
+COLLECTOR_REST_MESSAGE = "Resting until the morning start (it stops on purpose after its after-close work)"
+REST_STATE_FILE = "state.json"   # the host watchdog's state (deploy/docker/watchdog.py), in the read-only watchdog folder
+
+
+def _state_dir() -> Path:
+    """The read-only watchdog folder decisions already mounts (MARKETMIND_STATE_DIR: status.json, restarts.json)."""
+    return Path(os.getenv("MARKETMIND_STATE_DIR", "/var/lib/marketmind"))
+
+
+def night_rest(now: datetime, *, state_dir: Path | None = None, schedule: Any = None) -> dict[str, Any]:
+    """T-2474 (live 30 Oct 21:17: System > Health 'Act now · Down: Live signals' while the collector rested on purpose,
+    and 'AI Ready' while the night rest had stopped Ollama). Is the collector / the whole stack resting by the rest
+    cycle now? The rest cycle (deploy/docker/rest_cycle.py) records in the watchdog state the session whose rest has
+    run: ``rest.collector_rested_session`` (the collector alone, after its own after-close work) and
+    ``rest.rested_session`` (the whole night rest: both projects and the local model runtime). Time only through
+    market_schedule: from the earliest pre-open to the F&O close, or on a day the calendar does not verify
+    (``quiet_since`` None), everything should run, so nothing reads as resting (fail closed: a down collector stays
+    act now). Off-market, a marker for the session ``now`` belongs to (``session_of``) or later means resting until
+    the morning start. A missing or unreadable state file is not resting."""
+    import market_schedule
+    base = {"collector": False, "stack": False, "session": None, "should_run": True}
+    sched = schedule or market_schedule.load()
+    session = market_schedule.session_of(now, sched)
+    if session is None or market_schedule.quiet_since(now, sched) is None:
+        return base
+    day = session.isoformat()
+    base.update(session=day, should_run=False)
+    try:
+        body = json.loads(((state_dir or _state_dir()) / REST_STATE_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return base
+    rest = body.get("rest") if isinstance(body, dict) else None
+    rest = rest if isinstance(rest, dict) else {}
+    on_or_after = lambda key: isinstance(rest.get(key), str) and rest[key] >= day   # noqa: E731 - ISO dates
+    stack = on_or_after("rested_session")
+    return {**base, "stack": stack, "collector": stack or on_or_after("collector_rested_session")}
+
+
+def apply_rest(cards: list[dict[str, Any]], rest: dict[str, Any]) -> None:
+    """A collector that is not answering while it rests by the rest cycle is resting (information), not down."""
+    if not rest.get("collector"):
+        return
+    for c in cards:
+        if c["id"] == COLLECTOR_CARD and c["health"] in (FAULT, UNAVAILABLE):
+            c.update(health=UNAVAILABLE, resting=True, message=COLLECTOR_REST_MESSAGE)
+
+
 def ai_card(ai: dict[str, Any]) -> dict[str, Any]:
     if ai.get("state") != OK:
         return {"id": "ai", "label": "AI", "service": "AIAD", "health": UNAVAILABLE, "degrading": False,
@@ -476,7 +525,8 @@ def ai_card(ai: dict[str, Any]) -> dict[str, Any]:
     latency, errors = body.get("latency") or {}, body.get("errors") or {}
     runtime = body.get("runtime") or {}
     seconds = lambda v: round(v * 1000, 1) if isinstance(v, (int, float)) else None   # noqa: E731
-    health = {"READY": OK, "BLOCKED": WARN, "NO_MODEL": WARN}.get(runtime.get("state"), UNAVAILABLE)
+    # T-2474: an AIAD that answers while its model runtime (Ollama) does not is not ready (NO_RUNTIME)
+    health = {"READY": OK, "BLOCKED": WARN, "NO_MODEL": WARN, "NO_RUNTIME": WARN}.get(runtime.get("state"), UNAVAILABLE)
     return {"id": "ai", "label": "AI", "service": "AIAD", "health": health, "degrading": False,
             "degrading_reasons": [], "baseline_comparable": False,
             "baseline": {"note": "AIAD keeps no hourly history; no same-hour baseline"},
@@ -553,10 +603,12 @@ class OpsBoard:
                  http_get: Callable[[str, dict, float], Awaitable[tuple[int, Any]]] = _http_get,
                  ttl: float | None = None, monotonic: Callable[[], float] = time.monotonic,
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-                 jobs: Callable[[datetime], dict] = jobs_state, slow: Callable[[], dict] | None = None):
+                 jobs: Callable[[datetime], dict] = jobs_state, slow: Callable[[], dict] | None = None,
+                 rest: Callable[[datetime], dict] = night_rest):
         self.status_get, self.summary, self.store = status_get, summary, store
         self.slow = slow        # T-1661: the dev perf capture (Operations.slow); None = not wired
         self.jobs = jobs
+        self.rest = rest        # T-2474: the rest cycle's state (collector / night rest) at the board's time
         self.aiad_cfg, self.http_get = aiad_cfg, http_get
         self.ttl = ttl if ttl is not None else CACHE_SECONDS
         self._monotonic, self._now = monotonic, now
@@ -621,6 +673,13 @@ class OpsBoard:
             _log.warning("ops_board_slow_failed error=%s", type(exc).__name__)
             return {"enabled": True, "incidents": 0, "items": [], "error": type(exc).__name__}
 
+    def _read_rest(self, now: datetime) -> dict[str, Any]:
+        try:
+            return self.rest(now)
+        except Exception as exc:  # noqa: BLE001 - not known to rest: every service is judged as it answers
+            _log.warning("ops_board_rest_failed error=%s", type(exc).__name__)
+            return {"collector": False, "stack": False, "session": None, "should_run": None, "error": type(exc).__name__}
+
     async def _compute(self) -> dict[str, Any]:
         self.computations += 1
         now = self._now()
@@ -630,8 +689,10 @@ class OpsBoard:
             self.status_get(), asyncio.to_thread(self.summary), asyncio.to_thread(latest_probe, self.store, now),
             asyncio.to_thread(self._read_history, now), self.ai.get(), asyncio.to_thread(self.jobs, now))
         slow = await asyncio.to_thread(self._read_slow)
+        rest = await asyncio.to_thread(self._read_rest, now)
         cards = [build_card(card, label, service, probe_name, status=status, summary=summary, probe=probe, hist=hist,
                             jobs=jobs) for card, label, service, probe_name in CARDS]
+        apply_rest(cards, rest)
         cards.insert(6, ai_card(ai))      # decisions, live-signals, market-data, server, trades, jobs, ai, web
         sources = status.get("sources") or {}
         watchdog, incidents = sources.get("watchdog") or {}, sources.get("incidents") or {}
@@ -652,6 +713,7 @@ class OpsBoard:
                 "degrading": [c["id"] for c in cards if c.get("degrading")],
                 "causes": causes,
                 "market_session": status.get("market_session"), "market_open": status.get("market_open"),
+                "night_rest": rest,   # T-2474: collector / whole-stack rest by the rest cycle (market_schedule time)
                 "kite_usage": summary.get("market_data_requests"),
                 "watchdog": {k: watchdog.get(k) for k in ("status", "observed_at", "age_seconds", "reason", "memory")},
                 "incidents_today": {"status": incidents.get("status"), "count": incidents.get("count_today"),

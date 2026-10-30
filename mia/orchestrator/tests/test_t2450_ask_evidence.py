@@ -114,3 +114,53 @@ def test_without_an_aiad_token_the_answer_says_so(monkeypatch):
     monkeypatch.setattr(router_mod, "_aiad", lambda: ("http://127.0.0.1:1", ""))
     out = asyncio.run(router_mod.aiad_ask({"question": "How?"}))
     assert out["available"] is False and "AIAD client token" in out["reason"]
+
+
+NIFTY_CONTEXT = {"as_of": "2026-10-30T09:50:00+00:00", "summary": {"bias": "BULLISH", "text": "Trend up", "regime": "TREND_UP"}}
+
+
+async def no_conf(symbol):
+    return {"symbol": symbol, "available": True, "spot": 25000.0, "as_of": CTX["as_of"]}
+
+
+async def nifty_fn():
+    return NIFTY_CONTEXT
+
+
+def test_nifty_trend_is_read_from_the_nifty_context_when_the_market_read_has_none():   # T-2475 item 2
+    trend = client(context_fn=no_conf, nifty_fn=nifty_fn).get("/api/orchestrator/ask/evidence",
+                                                            params={"symbol": "NIFTY"}).json()["items"]["trend"]
+    assert trend["available"] is True and trend["bias"] == "BULLISH" and trend["regime"] == "TREND_UP"
+    assert trend["as_of"] == NIFTY_CONTEXT["as_of"] and "NIFTY context" in trend["source"]
+    market = client(context_fn=no_conf, nifty_fn=nifty_fn).get("/api/orchestrator/ask/evidence").json()["items"]["trend"]
+    assert market["bias"] == "BULLISH"   # "the market" reads the NIFTY context too
+
+
+def test_a_stock_without_a_trend_read_says_not_available_and_never_borrows_the_nifty_trend():
+    trend = client(context_fn=no_conf, nifty_fn=nifty_fn).get("/api/orchestrator/ask/evidence",
+                                                            params={"symbol": "SIMSTOCK"}).json()["items"]["trend"]
+    assert trend == {"available": False, "reason": "not available: no market trend read for this symbol"}
+
+
+def test_a_cold_news_library_finishes_behind_the_deadline_and_the_next_card_is_served_from_the_kept_answer():   # item 3
+    import httpx
+    calls = []
+
+    async def slow_news(symbol):
+        calls.append(symbol)
+        await asyncio.sleep(0.3)
+        return await news_fn(symbol)
+
+    async def go():
+        app = FastAPI()
+        app.include_router(router_mod.build_router(Ideas(), Ban(), context_fn=ctx_fn, family_fn=family_fn,
+                                                   news_fn=slow_news, today_fn=lambda: DAY, part_timeout=0.1))
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as http:
+            first = (await http.get("/api/orchestrator/ask/evidence", params={"symbol": "SIMSTOCK"})).json()
+            await asyncio.sleep(0.5)
+            second = (await http.get("/api/orchestrator/ask/evidence", params={"symbol": "SIMSTOCK"})).json()
+        return first, second
+    first, second = asyncio.run(go())
+    assert first["items"]["news"]["available"] is False
+    assert second["items"]["news"]["available"] is True and len(second["items"]["news"]["stories"]) == 2
+    assert calls == ["SIMSTOCK"]   # one library read served both cards

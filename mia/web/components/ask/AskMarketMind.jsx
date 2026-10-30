@@ -57,7 +57,7 @@ function Answer({turn}) {
       {turn.answerState === 'waiting' ? <p className={styles.dim} role="status">The local AI is writing (checked sentence by sentence)…</p> : null}
       {turn.sentences.length ? <p>{turn.sentences.join(' ')}</p> : null}
       {turn.withheld ? <p className={styles.withheld}>{turn.withheld}</p> : null}
-      {turn.answerState === 'unavailable' && turn.reason ? <p className={styles.dim}>AI answer not available: {turn.reason}</p> : null}
+      {turn.answerState === 'unavailable' && turn.reason ? <p className={styles.dim} data-testid="ask-ai-off">{turn.reason}</p> : null}
       {sources.length ? (
         <div className={styles.sources}><strong>Library sources</strong><ul>{sources.map((s) => <li key={s}>{s}</li>)}</ul></div>
       ) : null}
@@ -119,8 +119,9 @@ export default function AskMarketMind({search = ''}) {
     <>
       <button ref={button} type="button" className={styles.fab} data-testid="ask-button" aria-haspopup="dialog"
         aria-expanded={state.open} aria-controls="ask-panel" onClick={() => (state.open ? close() : open())}
+        aria-label="Ask MarketMind"
         title={pageSymbol ? `Ask MarketMind about ${pageSymbol}` : 'Ask MarketMind'}>
-        <span aria-hidden="true">?</span><span className={styles.fabText}>Ask</span>
+        <span aria-hidden="true">?</span><span className={styles.fabText} aria-hidden="true">Ask</span>
       </button>
       {state.open ? (
         <div id="ask-panel" ref={panel} className={styles.panel} role="dialog" aria-label="Ask MarketMind" data-testid="ask-panel"
