@@ -1,10 +1,17 @@
-"""Read-only query routing. Numeric facts remain deterministic API outputs."""
+"""Read-only query routing. Numeric facts remain deterministic API outputs.
+
+No model is called here: every `answer` is a fixed sentence written in this file. The envelope says so in
+`answer_source` (T-2451, honest data), so a screen never puts the AI label on it; only model output carries the AI
+label with its provider.
+"""
 from datetime import datetime, timezone
 import os
 import re
 from urllib.parse import urlparse
 import httpx
 from src.services.knowledge_client import get_metrics, search_knowledge
+
+RULE_TEXT = 'rule_text'   # the answer is MarketMind's fixed wording, not a model's
 
 
 def intent(query):
@@ -27,7 +34,7 @@ def ask(query, symbol=None, source_type=None, as_of=None, client=None):
         raise ValueError('as_of requires a timezone')
     envelope = {'intent':category,'answered_at':datetime.now(timezone.utc).isoformat(),
         'as_of':cutoff.isoformat() if cutoff else None,'facts':[],'results':[],
-        'status':'AVAILABLE','limitations':[]}
+        'status':'AVAILABLE','limitations':[],'answer_source':RULE_TEXT}
     if category == 'portfolio':
         envelope.update(status='NEEDS_PORTFOLIO_SELECTION', answer='Select your broker portfolio on the Portfolio page. Research signals and news are not your positions or P&L.')
         return envelope
