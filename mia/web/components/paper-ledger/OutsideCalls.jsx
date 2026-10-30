@@ -3,13 +3,14 @@
 // OUTSIDE CALL, and see it next to MarketMind's own paper ideas. Followed on paper after each close; never an order.
 import {useState} from 'react';
 import {useOutsideCalls} from '@/hooks/useOutsideCalls';
-import {OUTSIDE_LABEL, checkCall, checkView, compareView, saveCall} from './outside-calls';
+import {DEFAULT_OUTSIDE_SOURCE, OUTSIDE_LABEL, checkCall, checkView, compareView, saveCall} from './outside-calls';
+import OutsideSourceField from './OutsideSourceField';
 import s from './PaperLedger.module.css';
 
 export default function OutsideCalls() {
   const [weeks, setWeeks] = useState(4);
   const [months, setMonths] = useState(0);        // T-2433: 0 = the weeks view, else calendar months compared per month
-  const [form, setForm] = useState({text: '', source: '', time: ''});
+  const [form, setForm] = useState({text: '', source: DEFAULT_OUTSIDE_SOURCE, time: ''});
   const [checked, setChecked] = useState(null);     // {key, view} of the last check
   const [said, setSaid] = useState('');
   const [busy, setBusy] = useState(false);
@@ -46,9 +47,8 @@ export default function OutsideCalls() {
         <textarea className={s.select} rows={3} value={form.text} onChange={edit('text')} data-testid="outside-call-text"
           placeholder="NIFTY 3 NOV 22750 CE above 219, target 250/270/300, SL 180, lot 65" />
       </label>
-      <label className={s.sessionPicker}>From
-        <input className={s.select} type="text" value={form.source} onChange={edit('source')} placeholder="Liquide (default), Telegram…" maxLength={80} />
-      </label>
+      <OutsideSourceField className={s.sessionPicker} inputClassName={s.select}
+        value={form.source} onChange={edit('source')} testId="outside-call-source" />
       <label className={s.sessionPicker}>Called at (IST)
         <input className={s.select} type="text" inputMode="numeric" value={form.time} onChange={edit('time')} placeholder="now, or 10:40" maxLength={5} />
       </label>

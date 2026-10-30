@@ -9,7 +9,11 @@ import {istStamp} from '../../lib/ist-format.js';
 import {cellView} from './model.js';
 
 export const OUTSIDE_LABEL = 'OUTSIDE CALL · PAPER / SIMULATED';
+export const DEFAULT_OUTSIDE_SOURCE = 'Liquide';
 const PATH = '/api/orchestrator/outside-calls';
+
+/** Blank or whitespace-only source uses the same default in the Desk and Paper forms. */
+export const outsideCallSource = form => String(form?.source || '').trim() || DEFAULT_OUTSIDE_SOURCE;
 
 export const OUTCOME_WORDS = {
   OPEN: 'Still open',
@@ -47,7 +51,7 @@ export const saveCall = (fetcher, form) => post(fetcher, PATH, {...callBody(form
 export function callBody(form = {}) {
   const body = form.contract ? {instrument_token: form.contract.instrument_token, levels: levelsBody(form)}
     : {text: String(form.text || '')};
-  body.source = String(form.source || '').trim();
+  body.source = outsideCallSource(form);
   if (form.state) body.state = form.state;
   if (String(form.time || '').trim()) body.called_at = String(form.time).trim();
   return body;

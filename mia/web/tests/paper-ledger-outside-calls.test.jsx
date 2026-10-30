@@ -47,7 +47,8 @@ describe('outside calls: requests', () => {
   });
 
   it('a blank call time is left to the server (now)', () => {
-    expect(callBody({text: 'x', source: '', time: '  '})).toEqual({text: 'x', source: ''});
+    expect(callBody({text: 'x', source: '', time: '  '})).toEqual({text: 'x', source: 'Liquide'});
+    expect(callBody({text: 'x', source: ' Telegram '})).toEqual({text: 'x', source: 'Telegram'});
   });
 });
 
