@@ -29,6 +29,21 @@ export function symbolFromQuestion(question) {
   return null;
 }
 
+/** A page's "Ask about this": opens the one Ask panel (mounted by the shell) with that page's symbol. */
+export function openAsk(symbol) {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(ASK_EVENT, {detail: {symbol: symbol || null}}));
+}
+
+export const AI_OFF_PLAIN = 'The AI model is off right now (it rests overnight and starts with the morning start). The facts above are complete.';
+export const AI_FAILED_PLAIN = 'The AI could not answer right now. The facts above are complete.';
+const AI_OFF_REASONS = /no installed local model|local_only|ai is off|not set up on this machine|client token|unreachable|connect/i;
+/** The ONE place that turns an AI failure reason (AIAD's or MIA's, technical) into plain words for the screen. The
+ *  technical reason stays in the AIAD log. Unknown reasons read the generic line. */
+export function plainReason(reason) {
+  return AI_OFF_REASONS.test(String(reason || '')) ? AI_OFF_PLAIN : AI_FAILED_PLAIN;
+}
+
 export const initialAsk = {open: false, symbol: null, conversationId: null, turns: []};
 
 /** One turn: question, facts ('loading' | 'ready' | 'failed'), answer ('waiting' | 'ready' | 'unavailable'). */
@@ -59,14 +74,14 @@ export function askReducer(state, action) {
       const next = updateLast(state, (t) => ({
         ...(t.factsState !== 'ready' && action.facts ? {facts: action.facts, factsState: 'ready'} : {}),
         sources: Array.isArray(a.sources) ? a.sources : [], provider: a.provider || null, withheld: a.withheld || null,
-        reason: a.available === false ? (a.reason || 'the AI gave no answer') : null,
+        reason: a.available === false ? plainReason(a.reason) : null,
         answerState: Array.isArray(a.sentences) && a.sentences.length ? 'writing' : (a.available === false ? 'unavailable' : 'ready'),
       }));
       return {...next, conversationId: a.conversation_id || state.conversationId};
     }
     case 'sentence': return updateLast(state, (t) => ({sentences: [...t.sentences, action.sentence]}));
     case 'done': return updateLast(state, (t) => ({answerState: t.reason && !t.sentences.length ? 'unavailable' : 'ready'}));
-    case 'answerFailed': return updateLast(state, {answerState: 'unavailable', reason: action.reason || 'the AI could not answer'});
+    case 'answerFailed': return updateLast(state, {answerState: 'unavailable', reason: plainReason(action.reason)});
     case 'reset': return {...initialAsk, open: state.open, symbol: state.symbol};
     default: return state;
   }
