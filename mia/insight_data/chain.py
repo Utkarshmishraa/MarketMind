@@ -17,6 +17,7 @@ import yaml
 import index_constituents
 import market_schedule
 import stream_quote
+from single_flight import Flight, SingleFlight
 from insight_data.kite import QUOTE_CACHE_TTL, KiteClient, KiteError
 from insight_data.options import IST, IV_BASIS, analytics, option_side
 from insight_data.domain.chain_view import (ATM_BAND_STEPS, ENGINE_TICK_MAX_AGE, FEED_REST, FEED_WS,
@@ -213,7 +214,9 @@ class InsightData:
         self._read_at: dict[str, float] = {}                    # T-1954: chain key -> monotonic time of its last read
         self._prev_oi: dict[tuple[str, str], int | None] = {}   # (session_date, token) -> previous session's closing OI
         self._prev_oi_tasks: dict[str, asyncio.Task] = {}
-        self._optquote_task: asyncio.Task | None = None       # T-526: the one Kite option-quote fetch in flight
+        # T-526 / T-1967: the Kite option-quote fetches in flight (single_flight: a reader joins the ones covering its
+        # misses and starts ONE for the rest; a fetch takes later readers' misses until it picks its batch)
+        self._optquote_flights = SingleFlight(OPTION_QUOTE_FETCH_MAX)
         self._optquote_failed: tuple[float, KiteError] | None = None
         self._optquote_wanted: dict[str, tuple[float, dict]] = {}   # T-1295: symbol -> (last asked, instrument row)
         self._optquote_wall: dict[str, datetime] = {}   # G3 #4: IST wall time each cached option-quote body was fetched
@@ -225,7 +228,7 @@ class InsightData:
         # own timestamp, while ONE background refresh runs) and the refreshes in flight
         self._rest_bodies: dict[str, tuple[float, dict]] = {}
         self._rest_wall: dict[str, datetime] = {}   # T-1716: IST wall time each held REST body was fetched
-        self._rest_flight: tuple[frozenset, asyncio.Future] | None = None
+        self._rest_flights = SingleFlight()   # T-1967: the same single-flight rule as the option quotes
         self._rest_missing: dict[str, float] = {}   # T-2194: name -> monotonic time Kite last answered nothing for it
         # T-1928 (live 25 Oct: the first Dashboard /quotes after each restart waited 1.3-1.4 s on Kite off-market): the
         # bodies fetched after the close that began the current quiet spell are kept on disk and reloaded on the first
@@ -704,8 +707,9 @@ class InsightData:
         cached per symbol for OPTION_QUOTE_TTL, and so is a contract Kite returned nothing for (listed in `missing`),
         so neither is re-requested on every read. The leg uses the SAME field names as an option-chain leg.
 
-        Load bound (T-526 re-land): at most one Kite fetch runs at a time (a background task). A call never queues
-        behind it: it waits at most ``wait`` seconds (OPTION_QUOTE_WAIT) and then answers with what is cached, listing
+        Load bound (T-526 re-land, T-1967): every contract is in at most one Kite fetch in flight (single_flight: a call
+        joins the fetches covering its misses and starts ONE for the rest; kite.quote batches concurrent fetches into
+        one /quote call). A call never queues behind them: it waits at most ``wait`` seconds (OPTION_QUOTE_WAIT) and then answers with what is cached, listing
         the rest in `pending`; the fetch still completes and fills the cache for the next read. A failed fetch is
         remembered for the TTL, so a broken Kite costs one call per TTL, not one per request.
         T-1295 (live 22 Oct: ~50 pending cards, served-stale bodies aging past the 60 s gate): a fetch used to carry only
@@ -734,38 +738,30 @@ class InsightData:
         for symbol, inst in rest.items():
             self._optquote_wanted[symbol] = (asked, inst)   # T-1295: the next fetch refreshes it, whoever starts it
         deadline = started + (OPTION_QUOTE_WAIT if wait is None else max(0.0, wait))   # the engine read counts too
-        while True:
-            misses = [s for s in rest if self._fresh_quote(s, since) is None]
-            if not misses:
-                break
-            # G3 #4: a failed Kite fetch is raised only when a miss has no recent body to answer with (before: raised
-            # even when every miss still had its last quote, e.g. logged out after the close)
-            servable = all(self._recent_quote(s, since) for s in misses)
-            task, mine = self._optquote_task, False
-            if task is None or task.done() or task.get_loop() is not asyncio.get_running_loop():
-                failed = self._optquote_failed
-                if failed and time.monotonic() - failed[0] < self._optquote_ttl():
-                    if servable:
-                        break
-                    raise failed[1]
-                task = self._optquote_task = asyncio.ensure_future(self._fetch_option_quotes(misses))
-                task.add_done_callback(lambda t: t.cancelled() or t.exception())   # never an unretrieved exception
-                mine = True
+        misses = [s for s in rest if self._fresh_quote(s, since) is None]
+        if misses:
+            # T-1967 (live 30 Oct: option-quotes p95 2.0 s, strike probes answered 'pending'): the reader waits only for
+            # the fetches in flight that cover its misses plus ONE fetch of its own for what none covers (single_flight).
+            # Before, a reader whose misses were not in the running fetch waited for it and only THEN sent its own.
+            failed = self._optquote_failed
+            failed = failed if failed and time.monotonic() - failed[0] < self._optquote_ttl() else None
+            # G3 #4: a recently failed Kite fetch starts no new one; it is raised only when a miss has no recent body to
+            # answer with (before: raised even when every miss still had its last quote, e.g. logged out after the close)
+            tasks, uncovered = self._optquote_flights.join(misses, None if failed else self._fetch_option_quotes)
+            if failed and uncovered and not all(self._recent_quote(s, since) for s in uncovered):
+                raise failed[1]
             # T-2194 (live 29 Oct: option-quotes p95 2.0 s for decisions' liquidity reads): a request with something to
             # answer with (a live tick, a cached or a recent body) is answered at once while the fetch runs; it waits
             # only when it has nothing at all (before: it waited for the fetch even when every miss had its last quote)
-            if live or any(self._fresh_quote(s, since) is not None or self._recent_quote(s, since) for s in rest):
-                break
+            answerable = bool(live) or any(self._fresh_quote(s, since) is not None or self._recent_quote(s, since)
+                                           for s in rest)
             remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                break
-            done, _ = await asyncio.wait({task}, timeout=remaining)   # bounded: never queues behind a slow fetch
-            if not done:
-                break
-            if mine:
-                if task.exception() is not None and not servable:
-                    raise task.exception()
-                break
+            if tasks and not answerable and remaining > 0:
+                await asyncio.wait(set(tasks), timeout=remaining)   # bounded: never queues behind a slow fetch
+                errors = [t.exception() for t in tasks if t.done() and not t.cancelled() and t.exception() is not None]
+                if errors and not any(self._fresh_quote(s, since) is not None or self._recent_quote(s, since)
+                                      for s in rest):
+                    raise errors[0]
         quotes, missing, pending = {}, [], []
         for s in valid:
             if s in live:
@@ -915,7 +911,7 @@ class InsightData:
         name Kite answered nothing for is returned in ``missing`` for OPTION_QUOTE_TTL s (before: never held, so every
         read re-asked Kite and waited for it); the reader waits only when it has nothing at all to answer with.
         Returns (bodies, missing names)."""
-        loop, now, since = asyncio.get_running_loop(), time.monotonic(), market_schedule.quiet_since(datetime.now(IST))
+        now, since = time.monotonic(), market_schedule.quiet_since(datetime.now(IST))
         if not self._rest_loaded:
             self._rest_loaded = True
             await asyncio.to_thread(self._load_rest_bodies, since, now)
@@ -938,21 +934,14 @@ class InsightData:
         due = [n for n in names if (n not in held and not kite_missing(n, now))
                or (n in held and now - held[n][0] >= QUOTE_CACHE_TTL
                    and not build_is_final(self._rest_wall.get(n), settled))]
-        task = None
-        if due:
-            flight = self._rest_flight
-            if (flight is not None and not flight[1].done() and flight[1].get_loop() is loop
-                    and set(due) <= flight[0]):
-                task = flight[1]
-            else:
-                task = asyncio.ensure_future(self._fetch_rest(due))
-                task.add_done_callback(lambda t: t.cancelled() or t.exception())   # never an unretrieved exception
-                self._rest_flight = (frozenset(due), task)
+        # T-1967: the one single-flight rule (single_flight): join the refreshes covering ``due``, ONE new one for the rest
+        tasks = self._rest_flights.join(due, lambda flight: self._fetch_rest(flight.names))[0] if due else []
         answerable = bool(held or stale) or any(kite_missing(n, now) for n in names)
-        if task is not None and not answerable and wait > 0:
-            await asyncio.wait({task}, timeout=wait)
-            if task.done() and not task.cancelled() and task.exception() is not None:
-                raise task.exception()
+        if tasks and not answerable and wait > 0:
+            await asyncio.wait(set(tasks), timeout=wait)
+            for task in tasks:
+                if task.done() and not task.cancelled() and task.exception() is not None:
+                    raise task.exception()
         out, missing, at = {}, [], time.monotonic()
         for n in names:
             if hit := held_body(n, at):
@@ -1013,22 +1002,25 @@ class InsightData:
                 self._rest_bodies = dict(newest)
             self._rest_wall = {n: w for n, w in self._rest_wall.items() if n in self._rest_bodies}
 
-    def _optquote_batch(self, first: list[str]) -> list[str]:
-        """T-1295: what one fetch refreshes: the starter's misses first, then every other contract asked for within
-        OPTION_QUOTE_SERVE_STALE seconds that is not fresh (another caller's miss, or an expired body being served
-        stale), most recently asked first, up to OPTION_QUOTE_FETCH_MAX. Contracts nobody asked for in that window are
-        forgotten, so a card that left the queue costs nothing."""
+    def _optquote_batch(self, first: list[str], taken: set[str] = frozenset()) -> list[str]:
+        """T-1295: what one fetch refreshes: the misses it collected first (its starter's and those of readers that
+        joined it), then every other contract asked for within OPTION_QUOTE_SERVE_STALE seconds that is not fresh
+        (another caller's miss, or an expired body being served stale) and that no other fetch in flight covers
+        (``taken``, T-1967), most recently asked first, up to OPTION_QUOTE_FETCH_MAX. Contracts nobody asked for in
+        that window are forgotten, so a card that left the queue costs nothing."""
         now, since = time.monotonic(), market_schedule.quiet_since(datetime.now(IST))
         self._optquote_wanted = {s: v for s, v in self._optquote_wanted.items() if now - v[0] < OPTION_QUOTE_SERVE_STALE}
-        others = sorted((s for s in self._optquote_wanted if s not in first and self._fresh_quote(s, since) is None),
+        others = sorted((s for s in self._optquote_wanted
+                         if s not in first and s not in taken and self._fresh_quote(s, since) is None),
                         key=lambda s: self._optquote_wanted[s][0], reverse=True)
         head = [s for s in first if s in self._optquote_wanted][:OPTION_QUOTE_FETCH_MAX]
         return head + others[:OPTION_QUOTE_FETCH_MAX - len(head)]
 
-    async def _fetch_option_quotes(self, first: list[str]) -> None:
-        """ONE Kite /quote call for the batch _optquote_batch picks when the task starts (so callers that arrived
-        since it was scheduled are in it); every symbol is cached, a contract Kite has no quote for as {} (missing)."""
-        symbols = self._optquote_batch(first)
+    async def _fetch_option_quotes(self, flight: Flight) -> None:
+        """ONE Kite /quote call for the batch _optquote_batch picks when the task starts (so readers that joined the
+        flight since it was scheduled are in it; the flight is then closed); every symbol is cached, a contract Kite has
+        no quote for as {} (missing)."""
+        symbols = flight.close(self._optquote_batch(flight.names, self._optquote_flights.covered(but=flight)))
         insts = {s: self._optquote_wanted[s][1] for s in symbols}
         if not symbols:
             return

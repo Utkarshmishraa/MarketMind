@@ -41,6 +41,7 @@ from datetime import date, datetime
 from orchestrator.ideas import ports
 from market_contracts.numeric import finite_number as _num
 from quote_tape import DESK_TAPE_FILE, TAPE_FILES, QuoteTape, TapeReplay
+from single_flight import Flight, SingleFlight
 from orchestrator import chain_symbols, clock as clk
 from market_observability.incidents import IncidentLog
 from orchestrator.inbox import HELD_BACKTEST
@@ -52,8 +53,16 @@ _TAPE = QuoteTape.from_env(DESK_TAPE_FILE)   # T-827: off unless MIA_QUOTE_TAPE_
 _log = logging.getLogger(__name__)
 CACHE: dict[str, tuple[float, dict | None]] = {}
 _INFLIGHT: dict[str, asyncio.Future] = {}
-_QSTATE: dict = {"flight": None, "backoff_until": 0.0, "backoff_reason": None, "pending": {}}   # T-526 batch state
+_QSTATE: dict = {"backoff_until": 0.0, "backoff_reason": None, "pending": {}}   # T-526 batch state
 MAX_BATCH = 100                  # contracts per Insight option-quotes request (one request per read cycle)
+# T-526 / T-1967: the Insight option-quotes batches in flight, under the one single-flight rule (mia/single_flight.py):
+# a reader joins the batches covering its contracts and starts ONE for the rest (a batch takes later readers'
+# contracts until it is sent, up to MAX_BATCH). Before, the waiting read joined a running batch and only THEN sent its
+# own for what that batch did not cover (two waits in a row behind Insight's 2 s cap).
+_FLIGHTS = SingleFlight(MAX_BATCH)
+# T-2396: the reason of a contract whose quote was asked in the background and has not arrived yet (not a refusal of
+# the contract: the strike probe records it as QUOTE_PENDING and judges it on a later pass)
+QUOTE_COMING = "the live quote is being fetched in the background (shown on the next refresh)"
 # T-526: the answers of THIS read's prefetch, so a card annotated after the TTL expired (a slow read) still sees them
 _READ: contextvars.ContextVar[dict | None] = contextvars.ContextVar("idea_quote_read", default=None)
 # T-1501 / T-1148: True inside a /monitor (Desk) build (monitor.build_monitor, never the worker pass or an approval):
@@ -228,7 +237,13 @@ async def equity_quote(symbol: str | None, client_factory=None) -> tuple[dict | 
 def reset_quote_state() -> None:
     """Forget the in-flight batch, backoff and pending notes (tests; the TTL CACHE is cleared separately)."""
     _QSTATE.clear()
-    _QSTATE.update({"flight": None, "backoff_until": 0.0, "backoff_reason": None, "pending": {}})
+    _QSTATE.update({"backoff_until": 0.0, "backoff_reason": None, "pending": {}})
+    _FLIGHTS.clear()
+
+
+def quote_coming(answer) -> bool:
+    """T-2396: True for a no-wait read's answer whose quote was asked in the background and has not arrived yet."""
+    return isinstance(answer, tuple) and len(answer) == 2 and answer[0] is None and answer[1] == QUOTE_COMING
 
 
 def _quote_key(tradingsymbol: str) -> str:
@@ -353,7 +368,8 @@ def _ttl_stale() -> float:
 WS_NOWAIT_TIMEOUT = 0.5   # T-1267: the no-wait read's engine WebSocket read (loopback, in-memory ticks) gives up after this
 
 
-async def prefetch_contract_quotes(tradingsymbols, client_factory=None, ws_factory=None, wait: bool = True) -> dict:
+async def prefetch_contract_quotes(tradingsymbols, client_factory=None, ws_factory=None, wait: bool = True,
+                                   background: bool = False) -> dict:
     """ONE ``/api/market/option-quotes?ts=A,B,...`` request for every contract of this read cycle not already in the
     TTL cache (at most MAX_BATCH; Insight serves it with one Kite /quote call). Load rules (T-526 re-land):
     concurrent readers share one in-flight request (single flight); a failed or timed-out request starts a backoff
@@ -367,7 +383,12 @@ async def prefetch_contract_quotes(tradingsymbols, client_factory=None, ws_facto
 
     T-1267 ``wait=False`` (the /monitor GET's exit values only): see read_without_waiting. It never awaits the Insight
     request and never sets this read's card snapshot or the tape (the approval-queue annotation still makes its own
-    waiting read, so no card verdict or gate changes)."""
+    waiting read, so no card verdict or gate changes).
+
+    T-2396 ``background`` (the strike probe, IdeasService._strike_quotes): a gate read that never waits, answered like
+    a Desk build's read (the stream's fresh complete books, the cache, an expired copy labelled STALE_CACHE that the
+    gate still judges by its own exchange timestamp); every other contract is asked as ONE background batch and is
+    answered (None, QUOTE_COMING), which the probe records as QUOTE_PENDING and judges on a later pass."""
     contracts: dict[str, dict] = {}
     for item in tradingsymbols or []:
         if isinstance(item, dict) and isinstance(item.get("tradingsymbol"), str):
@@ -382,7 +403,7 @@ async def prefetch_contract_quotes(tradingsymbols, client_factory=None, ws_facto
         return await _closed_answers(symbols, wait)
     if not wait:   # display reads (exit values, display quotes): a QUIET stream contract is answered, no REST (T-1148)
         return await read_without_waiting(symbols, contracts, client_factory, ws_factory, display=True)
-    if _BUILD_READ.get():   # T-1501 / T-1148: a Desk build, see build_read
+    if background or _BUILD_READ.get():   # T-2396 strike probe; T-1501 / T-1148: a Desk build, see build_read
         return await read_without_waiting(symbols, contracts, client_factory, ws_factory, tape=True)
     streamed, ws_failed = await _stream_answers(symbols, contracts, ws_factory)
     got = {s: (quote, None) for s, quote in streamed.items()}
@@ -515,55 +536,51 @@ async def read_without_waiting(symbols: list[str], contracts: dict[str, dict], c
         _refresh_in_background(misses, client_factory, tape=tape)
         left = (_QSTATE.get("backoff_until") or 0.0) - clk.monotonic()
         why = (f"Insight option-quotes paused for {left:.0f}s after a failed read ({_QSTATE.get('backoff_reason')})"
-               if left > 0 else "the live quote is being fetched in the background (shown on the next refresh)")
+               if left > 0 else QUOTE_COMING)
         for s in misses:
             got.setdefault(s, (None, why))
     return got
 
 
 def _refresh_in_background(symbols: list[str], client_factory, tape: bool = False) -> None:
-    """T-1267: start ONE Insight batch for these symbols unless a flight is already running on this loop or the backoff
-    holds (the same single flight _prefetch shares, so a waiting reader joins it instead of sending another).
+    """T-1267: ask Insight for these symbols without waiting: they join the batches in flight that cover them and ONE
+    batch is sent for the rest, unless the backoff holds (_batches, the shared single flight).
     ``tape`` (T-1501, a Desk build's card read): the batch's quotes are taped when it lands, as the waiting read did."""
-    if clk.monotonic() < (_QSTATE.get("backoff_until") or 0.0):
-        return
-    loop = asyncio.get_running_loop()
-    flight = _QSTATE.get("flight")
-    if flight is not None and not flight.done() and flight.get_loop() is loop:
-        return
+    _batches(symbols, client_factory, tape)
 
-    async def load() -> dict:
-        answers = await _load_batch(symbols[:MAX_BATCH], client_factory)
+
+def _batches(symbols: list[str], client_factory, tape: bool = False) -> list[asyncio.Future]:
+    """T-1967: THE single flight of the Insight option-quotes batches (mia/single_flight.py): the batches this read may
+    wait for, i.e. those in flight covering its symbols plus ONE new batch for the rest (none while the backoff holds).
+    A new batch is sent with every symbol readers joined it with before it ran, at most MAX_BATCH."""
+    if clk.monotonic() < (_QSTATE.get("backoff_until") or 0.0):
+        return _FLIGHTS.join(symbols, None)[0]
+
+    async def load(flight: Flight) -> dict:
+        answers = await _load_batch(flight.close(), client_factory)
         if tape:
             for quote, _reason in answers.values():
                 if quote:
                     _TAPE.record(quote)
         return answers
-    task = _QSTATE["flight"] = loop.create_task(load())
-    task.add_done_callback(lambda t: t.cancelled() or t.exception())   # _load_batch never raises; never unretrieved
+    return _FLIGHTS.join(symbols, load)[0]
 
 
 async def _prefetch(symbols: list[str], client_factory) -> dict:
-    loop = asyncio.get_running_loop()
+    """The waiting read's Insight answers: fresh cached ones at once; for the rest it waits only for the batches that
+    cover them (T-1967: joined and sent at once, never one batch after another). _load_batch never raises."""
     got: dict[str, tuple[dict | None, str | None]] = {}
-    for _ in range(2):   # at most: share a running flight, then one flight of our own for what it did not cover
-        for s in symbols:
-            if s not in got and (hit := _fresh_quote(s)) is not None:
-                got[s] = hit
-        misses = [s for s in symbols if s not in got]
-        if not misses or clk.monotonic() < (_QSTATE.get("backoff_until") or 0.0):
-            break
-        flight, mine = _QSTATE.get("flight"), False
-        if flight is None or flight.done() or flight.get_loop() is not loop:
-            flight = _QSTATE["flight"] = loop.create_task(_load_batch(misses[:MAX_BATCH], client_factory))
-            mine = True
+    for s in symbols:
+        if (hit := _fresh_quote(s)) is not None:
+            got[s] = hit
+    misses = [s for s in symbols if s not in got]
+    flights = _batches(misses, client_factory) if misses else []
+    for flight in flights:
         try:
             answers = await asyncio.shield(flight)
         except Exception:   # noqa: BLE001 - _load_batch never raises; a cancelled reader just stops waiting
             break
-        got.update((s, answers[s]) for s in misses if s in answers)
-        if mine:
-            break
+        got.update((s, answers[s]) for s in misses if s in answers and s not in got)
     return got
 
 
