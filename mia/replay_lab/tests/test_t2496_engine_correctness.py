@@ -224,6 +224,15 @@ def test_scoreboard_resolves_the_anchored_idea_expiry_per_session():
     assert out[0]["entered"] is False and out[0]["activation_source"] == "never traded at entry 10:00–15:00"
 
 
+def test_target_exit_study_risk_cutoff_moves_with_the_session_close():
+    """The E1 cut-off was a literal "14:45" (30 minutes before the 15:15 close it was designed on); it is that anchor."""
+    from replay_lab.tools import target_exit_study as tes
+    from datetime import time
+    assert tes.cutoff_at(tes.CUTOFF_RISK, date(2026, 10, 16)) == time(14, 45)
+    assert tes.cutoff_at(tes.CUTOFF_RISK, date(2026, 12, 8)) == time(15, 0)     # 15:30 close from 7 Dec 2026
+    assert tes.after_cutoff(tes.CUTOFF_RISK, at(2026, 12, 8, 14, 50)) is False
+
+
 # ── 5 / 6. INTRADAY coverage: unverified calendar and no volume history ───────────────────────────────────────
 
 def _bars(day, volume):

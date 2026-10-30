@@ -182,7 +182,7 @@ def test_ideas_engine_reads_the_shared_module():
     from replay_lab.backtest import engine
     from replay_lab.selection import regime
     assert equity.ema is MI.ema and equity.rsi is MI.rsi and equity.macd is MI.macd
-    assert early_exit.ema is MI.ema and engine.ema is MI.ema and regime.ema is MI.ema and regime.wilder is MI.rma
+    assert early_exit.ema is MI.ema and engine.ema is MI.ema and regime.ema is MI.ema and regime.adx is MI.adx   # T-2496: regime's own ADX deleted
     for gone in ("ema", "rsi", "wilder", "macd_histogram", "true_range"):
         assert not hasattr(series, gone), f"ideas.series.{gone} is a retired copy (T-958)"
     rows = walk(400)

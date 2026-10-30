@@ -63,21 +63,18 @@ def fo_session(day: date) -> tuple[time, time, int]:
     return o, c, int((datetime.combine(day, c) - datetime.combine(day, o)).total_seconds() // 60)
 VARSITY_RRR = 1.3                    # https://zerodha.com/varsity/chapter/dow-theory-part-2/ (RRR >= 1.3, checklist)
 DECAY_SHARE = 0.5                    # to calibrate: targets priced at activation + this share of the time left to exit
-# T-2496 (time-aware rule): the risk cut-off is read from config/risk.yaml last_new_entry_time_ist each run and
-# resolved per session by market_schedule (an anchor such as INDEX.close); it was a stale "14:45" copy. The variant
-# names keep their pre-registered 9 Oct labels.
-CUTOFF_RISK = "risk.yaml:last_new_entry_time_ist"
+# T-2496 (time-aware rule): the pre-registered E1 cut-off was a stale "14:45" copy of risk.yaml's then value, i.e.
+# 30 minutes before the 15:15 cash close of the session it was designed on (9 Oct 2026). It is now that anchor,
+# resolved per session by market_schedule, so it moves with the close (15:30 from 7 Dec 2026). risk.yaml itself now
+# says INDEX.close; the variant keeps its pre-registered meaning and label.
+CUTOFF_RISK = "CM_CAS.close-30m"
 CUTOFF_LATE = "12:30"                # a policy literal, to calibrate (9 Oct review: none of 11 ideas after 12:30 reached T2)
 
 
 def cutoff_at(value: str, day: date) -> time | None:
-    """The activation cut-off of a variant on ``day``: CUTOFF_RISK = risk.yaml's last new entry, else ``value``
-    ('HH:MM' or a schedule anchor), both through market_schedule.resolve_time (None: no era, no cut-off known)."""
+    """The activation cut-off of a variant on ``day`` ('HH:MM' or a schedule anchor) through
+    market_schedule.resolve_time (None: no era covers the day, no cut-off known)."""
     import market_schedule
-    if value == CUTOFF_RISK:
-        import yaml
-        path = Path(__file__).resolve().parents[2] / "config" / "risk.yaml"
-        value = yaml.safe_load(path.read_text(encoding="utf-8"))["entry"]["last_new_entry_time_ist"]
     return market_schedule.resolve_time(value, day)
 
 
