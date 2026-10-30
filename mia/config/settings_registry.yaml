@@ -493,6 +493,23 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.plan_exit_flat_by_close
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: plan_exit.flat_by_close
+  default: true
+  label: Flat by the plan exit (default card plan)
+  meaning: 'Every option idea''s default plan exits by the plan exit time (early_exit.yaml time_stop.last_exit_ist, INDEX.close: 15:15 since 3 Aug 2026); an idea still open then closes at the close of the last bar ending by it (TIME_EXIT, PLAN_EXIT). Carrying overnight is the trader''s own choice, never the card''s plan.'
+  unit: boolean
+  range: true | false
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-2348, D-001 revised (owner 30 Oct 2026 07:05). Replay evidence docs/reviews/2026-10-30-strategy-research.md H3a (STAGED PE dev -0.073 -> +0.005 R, CE -0.084 -> -0.051 R): the overnight part of a bought option loses. The time itself is the schedule anchor (D-004 source: NSE/CMTR/73362 via session_schedule.yaml).'
 - id: rules.underlying_invalidation
   group: rules
   source:
@@ -533,7 +550,7 @@ settings:
     kind: yaml
     file: mia/config/ideas.yaml
     path: option_bars_source
-  default: kite_history
+  default: measure
   label: Option contract bars from
   meaning: 'Where decisions read option contracts'' intraday (1m / 5m / 15m) bars. kite_history = the market-data history endpoint only (the behaviour before stage 3). stream = the signal engine''s 1-minute bars of the leased contract, built from its WebSocket ticks; any window the engine cannot prove complete and current falls through to history for the whole window. measure (T-2028, the shadow step) = exactly kite_history, plus the engine''s bars of the leased contract read alongside and compared bar by bar (open, high, low, close within one tick of 0.05; volume counted apart) in GET /api/orchestrator/ideas/status, timeliness.bar_source.option_measure; changes no idea.'
   unit: choice

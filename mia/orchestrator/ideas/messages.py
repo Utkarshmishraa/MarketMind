@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from market_contracts.event_kinds import TERMINAL_EVENT_KINDS
 from orchestrator import reward_risk
-from orchestrator.ideas.lifecycle import HORIZONS, INTRADAY_EXIT_LINE, TRACKING_ENDED, Idea, IdeaEvent
+from orchestrator.ideas.lifecycle import HORIZONS, INTRADAY_EXIT_LINE, PLAN_EXIT_REASON, TRACKING_ENDED, Idea, IdeaEvent
 from orchestrator.ideas.series import IST
 
 TEST_LABEL = "🧪 TEST / HISTORICAL REPLAY — not a live recommendation"
@@ -387,6 +387,12 @@ def render(idea: Idea, event: IdeaEvent, test: bool = False, costs: dict | None 
                  f"{idea.symbol} closed {side} the invalidation level {money(d['invalidation'])}"
                  f" (spot {money(d['underlying'])}).",
                  f"Exit at the current premium {money(event.price)} ({pct(d['return_pct'])}). Idea closed."]
+    elif event.type == "TIME_EXIT" and d.get("reason") == PLAN_EXIT_REASON:   # T-2348: flat by the plan exit
+        when = (d.get("plan_exit_at") or "")[11:16]
+        lines = [f"⌛ Plan exit — {label}",
+                 f"The plan is flat by the plan exit{f' ({when} IST)' if when else ''}: the idea is not carried "
+                 f"overnight. Carrying is your own choice.",
+                 f"Exit at {money(event.price)} ({pct(d['return_pct'])}). Idea closed."]
     elif event.type == "TIME_EXIT" and d.get("reason") == "TIME_STOP":
         lines = [f"⌛ Time stop — {label}",
                  f"Target 1 was not reached within {d['minutes']} minutes of entry.",

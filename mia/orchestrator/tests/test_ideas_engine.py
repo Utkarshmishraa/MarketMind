@@ -237,8 +237,8 @@ def test_test_mode_switch(tmp_path: Path, monkeypatch):
 
 def test_horizon_labels_say_intraday_or_positional():   # 2026-10-07 desk review item 4 (labels only)
     from orchestrator.ideas.lifecycle import HORIZONS
-    # user 8 Oct 2026: carry allowed (D-001 note): the option horizon names the overnight risk instead of forbidding carry
-    assert "carried overnight" in HORIZONS["OPTION"] and "no overnight carry" not in HORIZONS["OPTION"]
+    # T-2348 (D-001 revised, owner 30 Oct 2026): the option plan is flat by the plan exit; carrying is the trader's choice
+    assert "flat by the plan exit" in HORIZONS["OPTION"] and "your own choice" in HORIZONS["OPTION"]
     assert all("POSITIONAL" in HORIZONS[k] and "NOT intraday" in HORIZONS[k] for k in ("FLASH", "SHORT_TERM"))
     assert "expiry week" not in HORIZONS["OPTION"]
 

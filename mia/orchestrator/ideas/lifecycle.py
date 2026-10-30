@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 
 from orchestrator.ideas.equity import DailyContext, short_term_levels
@@ -13,11 +13,17 @@ from orchestrator.ideas.series import Bar
 # whether the idea family is intraday or positional. The rules behind each horizon are unchanged.
 HORIZONS = {"FLASH": "Flash Trade (POSITIONAL 0-10 days, NOT intraday)",
             "SHORT_TERM": "Short Term (POSITIONAL 1-3 months, NOT intraday)",
-            "OPTION": "Options (may be carried overnight: gap and time-decay risk)",   # user 8 Oct 2026: carry allowed (D-001 note)
+            # T-2348 (D-001 revised, owner 30 Oct 2026): the default plan is flat by the plan exit; carry is the
+            # trader's own choice, never the card's plan
+            "OPTION": "Options (intraday plan: flat by the plan exit; carrying overnight is your own choice)",
             # T-514 (SEBI circular 5 Jan 2024, Annexure 3 cl. 3: no naked short selling, delivery due at settlement):
             # a stock SELL is a cash short and is planned to square off the same session (ideas/cash_short.py).
             "INTRADAY": "Intraday cash short (square off the same session, never carried overnight)"}
-INTRADAY_EXIT_LINE = "🕒 Plan exit at the plan exit time. Carrying overnight is allowed, but the stop does not protect against an opening gap."
+INTRADAY_EXIT_LINE = ("🕒 The plan exits by the plan exit time (flat by the close). Carrying overnight is your own choice; "
+                      "the stop does not protect against an opening gap.")
+# T-2348 (D-001 revised, owner 30 Oct 2026 07:05): an ACTIVE option idea still open at the plan exit closes there with
+# TIME_EXIT, reason PLAN_EXIT, at the close of the last bar ending by it (live == backtest: the same step_option).
+PLAN_EXIT_REASON = "PLAN_EXIT"
 # Used only when a caller's params lack the key: the conservative rule the user chose (T-053, 5 Oct 2026).
 STOP_FIRST = "stop_first"
 # user 8 Oct 2026 (market expert panel Q3, DECISION-LEDGER ~22:00): a hit flash stop closes the flash idea with its loss;
@@ -311,14 +317,87 @@ def intraday_square_off(idea: Idea, price: float, at: datetime, late: bool = Fal
                       reason="INTRADAY_SQUARE_OFF", late=late or carried, carried=carried, **extra)]
 
 
+def plan_exit_time(params: dict, day: date) -> time | None:
+    """T-2348: the plan exit on ``day`` when the default plan is flat by the close (ideas.yaml ``plan_exit.flat_by_close``),
+    else None (carry). The time is the one plan exit (early_exit.yaml ``time_stop.last_exit_ist``, a market_schedule
+    anchor: INDEX.close, 15:15 since 3 Aug 2026), injected by ``params.load_params``; never a clock literal here.
+    A day without the anchor gives None and the caller falls back to the session's last bar (fail closed: flat)."""
+    import market_schedule
+    plan = params.get("plan_exit") or {}
+    if not plan.get("flat_by_close"):
+        return None
+    return market_schedule.resolve_time(plan["spec"], day)
+
+
+def _flat_applies(idea: Idea, params: dict) -> bool:
+    plan = params.get("plan_exit") or {}
+    return bool(plan.get("flat_by_close")) and idea.status == "ACTIVE" and not idea.exit_state.get("carry")
+
+
+def _plan_cut(idea: Idea, params: dict) -> tuple[date, datetime | None]:
+    """(entry session, its plan exit as an aware IST datetime or None when the day has no such anchor)."""
+    from market_schedule import IST
+    day = _ist_day(idea.entry_at)
+    cut_t = plan_exit_time(params, day)
+    return day, (datetime.combine(day, cut_t, IST) if cut_t is not None else None)
+
+
+def _ist_day(at: datetime) -> date:
+    from market_schedule import IST
+    return at.astimezone(IST).date() if at.tzinfo else at.date()
+
+
+def _close_flat(idea: Idea, at: datetime, price: float, cut: datetime | None, basis: str) -> list[IdeaEvent]:
+    idea.status = "CLOSED"
+    return [idea.emit("TIME_EXIT", at, price, return_pct=idea.move_pct(price), horizon=idea.horizon,
+                      reason=PLAN_EXIT_REASON, targets_hit=idea.targets_hit,
+                      plan_exit_at=cut.isoformat() if cut is not None else None, basis=basis)]
+
+
+def plan_exit(idea: Idea, bar: Bar, minutes: int, params: dict) -> list[IdeaEvent]:
+    """T-2348: flat by the plan exit, before ``bar`` is stepped. A bar ending after the plan exit of the idea's entry
+    session (or a bar of a later session) is never stepped: the idea closes at the close of the last bar that ended by
+    the plan exit (``exit_state['plan_close']``), at the plan exit time; with no such bar, at this bar's open. [] when
+    the bar is stepped normally (or the plan carries)."""
+    if not _flat_applies(idea, params):
+        return []
+    day, cut = _plan_cut(idea, params)
+    later = _ist_day(bar.ts) > day
+    if not later and (cut is None or _bar_end(bar, minutes) <= cut):
+        return []
+    last = idea.exit_state.get("plan_close")
+    if last:
+        return _close_flat(idea, cut or datetime.fromisoformat(last[0]), float(last[1]), cut,
+                           "the close of the last bar that ended by the plan exit")
+    return _close_flat(idea, max(bar.ts, cut) if cut else bar.ts, float(bar.open), cut,
+                       "no bar ended by the plan exit: the first price after it")
+
+
+def _plan_exit_after(idea: Idea, bar: Bar, minutes: int, params: dict) -> list[IdeaEvent]:
+    """T-2348: after stepping ``bar``, remember its close as the plan-exit price, and close at it when the bar ends
+    exactly at the plan exit (the last slot)."""
+    if not _flat_applies(idea, params):
+        return []
+    end = _bar_end(bar, minutes)
+    idea.exit_state["plan_close"] = (end.isoformat(), bar.close)
+    _, cut = _plan_cut(idea, params)
+    if cut is None or end != cut:
+        return []
+    return _close_flat(idea, end, bar.close, cut, "the close of the last bar that ended by the plan exit")
+
+
 def step_option(idea: Idea, bar: Bar, minutes: int, params: dict, underlying: Bar | None = None) -> list[IdeaEvent]:
-    """Purchased option premium: T1 moves the stop to cost, T2 to T1, T3 closes.
+    """Purchased option premium: T1 moves the stop to cost, T2 to T1, T3 closes. T-2348: flat by the plan exit
+    (``plan_exit``) unless the plan carries.
 
     Optional exit management (config `exits`) runs at the bar close when no target was hit in the bar; a stop
     it moves applies from the next bar. `underlying` is the same-minute underlying bar, when known.
     """
     if idea.status != "ACTIVE":
         return []
+    flat = plan_exit(idea, bar, minutes, params)
+    if flat:
+        return flat
     at = _bar_end(bar, minutes)
     state = idea.exit_state
     state.setdefault("initial_stop", idea.stop)
@@ -350,7 +429,7 @@ def step_option(idea: Idea, bar: Bar, minutes: int, params: dict, underlying: Ba
     state["peak"] = max(state.get("peak", idea.entry), bar.high)
     if idea.status == "ACTIVE" and not events:
         events += manage_exits(idea, bar, at, params.get("exits") or {}, underlying)
-    return events
+    return events + _plan_exit_after(idea, bar, minutes, params)
 
 
 def manage_exits(idea: Idea, bar: Bar, at: datetime, rules: dict, underlying: Bar | None) -> list[IdeaEvent]:
