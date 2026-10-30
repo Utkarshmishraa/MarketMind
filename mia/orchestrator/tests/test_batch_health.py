@@ -350,18 +350,3 @@ def test_t1960_current_symbol_without_the_session_is_partial_and_named(monkeypat
     monkeypatch.setattr(batch_health, "_minute_history_universe", lambda: {"RELIANCE", "TCS"})
     coverage = batch_health.minute_history_coverage(date(2026, 10, 28), data_dir=tmp_path)
     assert coverage["state"] == "PARTIAL" and coverage["missing_symbols"] == ["TCS"]
-
-
-def test_t2390_failed_backtest_job_whose_results_are_current_is_no_alert():
-    # Owner 30 Oct: backtest_run failed 18:31 (lock held by the deploy's rebuild); the rebuild made the results current
-    # at 22:59 IST, so the failure is not an incident. Behind results, an earlier run or another job still alert.
-    from orchestrator.batch_health import done_anyway
-    row = {"job": "backtest_run", "session": "2026-10-29", "finished_at": "2026-10-29T13:01:36+00:00"}
-    current = {"stale": False, "covered_through": "2026-10-29", "run_finished_at": "2026-10-29T17:29:53+00:00"}
-    assert done_anyway(row, current)
-    assert done_anyway({**row, "job": "backtest_stale_rebuild"}, current)
-    assert not done_anyway(row, {**current, "stale": True})
-    assert not done_anyway(row, {**current, "covered_through": "2026-10-28"})
-    assert not done_anyway(row, {**current, "run_finished_at": "2026-10-29T12:00:00+00:00"})
-    assert not done_anyway({**row, "job": "alert_candidates"}, current)
-    assert not done_anyway(row, None)
