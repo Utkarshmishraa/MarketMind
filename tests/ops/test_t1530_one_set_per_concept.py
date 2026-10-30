@@ -249,7 +249,6 @@ SQLITE_CONNECT_KNOWN: dict[str, tuple[int, str]] = {
     "mia/batch_scheduler/store_move.py": (3, _RO), "mia/data_backup/snapshot.py": (3, _RO),
     "mia/data_backup/storage_survey.py": (2, _RO), "mia/insight_data/instrument_master.py": (1, _RW),
     "mia/insight_data/history_days.py": (1, _RO + " (read_day_pieces, T-2204: moved from settle_reconcile)"),
-    "mia/insight_data/snapshots.py": (1, _RW),
     "mia/orchestrator/ideas/store.py": (1, _RW), "mia/orchestrator/inbox.py": (1, _RW),
     "mia/orchestrator/option_guide.py": (1, _RO), "mia/orchestrator/storage.py": (2, _RW),
     "mia/replay_lab/alert_check.py": (3, _RO), "mia/replay_lab/backtest/data.py": (1, _RO),

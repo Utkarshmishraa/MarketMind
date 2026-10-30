@@ -8,6 +8,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 
 vi.mock('@/hooks/useBacktest', () => ({useBacktestFamilies: () => globalThis.__families}));
 vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: () => ({data: undefined, isError: false, status: 'pending'})}));
+vi.mock('@/hooks/useOutsideCalls', () => ({useOutsideCalls: () => ({data: undefined, isError: false})}));
 vi.mock('@/components/paper-ledger/PaperLedger', () => ({default: () => null}));
 vi.mock('@/components/ui', () => ({
   Chip: ({children}) => <b>{children}</b>,
@@ -64,10 +65,11 @@ describe('T-2341 Backtest families page model', () => {
       const figures = text(c).match(FIGURE);
       expect(new Set(figures).size, `${c.id}: ${figures}`).toBe(figures.length);
     }
-    const html = (globalThis.__families = {data: BODY, isError: false, status: 'success'}, renderToStaticMarkup(<BacktestFamilies />));
+    // T-2447: the family cards sit under the summary, opened by the details toggle (?details=1)
+    const html = (globalThis.__families = {data: BODY, isError: false, status: 'success'}, renderToStaticMarkup(<BacktestFamilies details />));
     expect(html).not.toContain('data-card="expectancy"');   // the retired comparison card repeated every family figure
-    expect([...html.matchAll(/data-card="([^"]+)"/g)].map(m => m[1])).toEqual(['fam-STAGED_BREAKOUT-CE', 'fam-STAGED_BREAKDOWN-PE', 'how']);
-    const how = html.slice(html.indexOf('data-card="how"'));
+    expect([...html.matchAll(/data-card="(fam-[^"]+)"/g)].map(m => m[1])).toEqual(['fam-STAGED_BREAKOUT-CE', 'fam-STAGED_BREAKDOWN-PE']);
+    const how = html.slice(html.indexOf('data-card="how"'), html.indexOf('data-card="details"'));
     expect(how.match(FIGURE)).toBeNull();
   });
 
