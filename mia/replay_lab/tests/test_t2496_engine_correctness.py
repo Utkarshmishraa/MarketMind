@@ -1,0 +1,238 @@
+"""T-2496: backtest engine correctness from the 31 Oct strategy research audit (docs/reviews/2026-10-31-strategy-
+research.md section 6). Each test fails on the code before the fix. SIMULATED bars, the repository's config files,
+no Kite, no cache, no clock.
+
+1. MODELLED strike grid at NSE's strike interval (NIFTY 50, BANKNIFTY 100, ...), not 1 % of spot (E2).
+2. Per-index expiry weekday history and the NSE holiday lists 2017-2025 through market_schedule (E11).
+3. Entry fills at the first available price at or after the order: a gap through the trigger fills at the bar's
+   open; an order at a signal bar's close fills at the next bar's open (E6, E16).
+4. Fees and index lot sizes by date (E8, E10).
+5. INTRADAY history started on 1 Jan 2026 because pre-2026 days were UNVERIFIED (no holiday list): the signal's
+   session open failed closed (E19).
+6. Index bars carry no volume: the INTRADAY families are reported NOT_EVALUATED (NO_VOLUME_HISTORY), never 0 rows (E1).
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+
+import market_schedule
+import option_charges
+from orchestrator.ideas.options import Contract
+from orchestrator.ideas.series import IST, Bar
+from replay_lab.backtest import engine, load_config
+from replay_lab.outcomes import label_managed_exit, label_option_trade, load_costs
+
+MODEL = engine.modelled_settings(load_config())
+STOP, MARKET = "STOP", "MARKET"   # replay_lab.outcomes entry orders (literal, so the old code fails per test)
+COSTS = load_costs()
+
+
+def at(y, m, d, hh, mm):
+    return datetime(y, m, d, hh, mm, tzinfo=IST)
+
+
+# ── 1. strike interval ────────────────────────────────────────────────────────────────────────────────────────
+
+def test_index_strikes_use_the_nse_interval_not_one_percent_of_spot():
+    # old rule: nice_step(1 % of 10,800) = 100 for NIFTY 2019, 500 for BANKNIFTY at 27,000
+    assert engine.strike_step("NIFTY", date(2019, 6, 3), 10800, 10800, MODEL) == (50.0, "NSE_STRIKE_INTERVAL_UNVALIDATED")
+    assert engine.strike_step("NIFTY", date(2026, 10, 5), 25000, 25000, MODEL) == (50.0, "NSE_STRIKE_INTERVAL")
+    assert engine.strike_step("BANKNIFTY", date(2019, 6, 3), 27000, 27000, MODEL) == (100.0, "NSE_STRIKE_INTERVAL")
+    assert engine.strike_step("FINNIFTY", date(2022, 10, 18), 18000, 18000, MODEL)[0] == 100.0
+    assert engine.strike_step("FINNIFTY", date(2022, 10, 19), 18000, 18000, MODEL)[0] == 50.0
+    assert engine.strike_step("MIDCPNIFTY", date(2023, 7, 26), 8000, 8000, MODEL)[0] == 25.0
+    # a stock keeps the labelled percent-of-spot proxy
+    assert engine.strike_step("RELIANCE", date(2019, 6, 3), 1300, 1300, MODEL) == (engine.nice_step(13.0),
+                                                                                  engine.FALLBACK_STRIKE)
+
+
+def test_modelled_nifty_chain_is_50_points_apart():
+    contracts = engine.modelled_contracts("NIFTY", date(2019, 6, 3), 11900, 50.0, 65, MODEL)
+    strikes = sorted({c.strike for c in contracts if c.option_type == "CE"})
+    assert {b - a for a, b in zip(strikes, strikes[1:])} == {50.0}
+
+
+# ── 2. expiry weekday history and holidays ────────────────────────────────────────────────────────────────────
+
+def test_banknifty_weeklies_move_to_wednesday_from_september_2023():
+    out = engine.modelled_expiries("BANKNIFTY", date(2023, 8, 28), MODEL)
+    assert date(2023, 8, 31) in out                          # last Thursday weekly/monthly before the change
+    assert date(2023, 9, 6) in out and date(2023, 9, 7) not in out   # first Wednesday weekly (NSE/FAOP/57540)
+    assert date(2023, 9, 28) in out and date(2023, 9, 27) not in out  # monthly stays Thursday; no weekly that week
+
+
+def test_banknifty_and_midcap_monthlies_follow_their_own_history():
+    assert date(2024, 3, 27) in engine.modelled_expiries("BANKNIFTY", date(2024, 3, 1), MODEL)    # Wednesday monthly
+    assert date(2025, 1, 30) in engine.modelled_expiries("BANKNIFTY", date(2025, 1, 2), MODEL)    # back to Thursday
+    mid = engine.modelled_expiries("MIDCPNIFTY", date(2023, 8, 17), MODEL)
+    assert date(2023, 8, 21) in mid and date(2023, 8, 23) not in mid      # Monday from 17 Aug 2023 (NSE/FAOP/57538)
+    assert date(2023, 8, 28) in mid and date(2023, 8, 30) not in mid      # Aug 2023 monthly preponed to Monday
+    # NIFTY and stocks keep the one default rule
+    assert engine.modelled_expiries("NIFTY", date(2023, 9, 4), MODEL)[0] == date(2023, 9, 7)
+
+
+def test_pre_2026_holidays_come_from_the_nse_lists_through_market_schedule():
+    sched = market_schedule.load()
+    assert sched.is_trading_day(date(2023, 3, 30)) is False        # Ram Navami 2023 (NSE/CMTR/54757)
+    assert sched.is_trading_day(date(2019, 6, 3)) is True          # was None (UNKNOWN) before T-2496
+    assert sched.is_trading_day(date(2016, 11, 1)) is None         # 2016: no verified list
+    # Thursday 30 Mar 2023 holiday: the NIFTY weekly moves to Wednesday 29 Mar
+    out = engine.modelled_expiries("NIFTY", date(2023, 3, 27), MODEL)
+    assert date(2023, 3, 29) in out and date(2023, 3, 30) not in out
+
+
+def test_session_days_for_the_client_stay_the_newest_two_years():
+    years = {d[:4] for d in market_schedule.load().session_days()["days"]}
+    assert len(years) == market_schedule.SESSION_DAYS_YEARS and "2026" in years
+
+
+# ── 3. fills ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+FIVE = 5
+
+
+def bar(hh, mm, o, h, low, c):
+    return Bar(at(2026, 10, 6, hh, mm), o, h, low, c, 100)
+
+
+def test_a_stop_entry_that_gaps_through_the_trigger_fills_at_the_open():
+    # buy-stop 100, the 09:30 bar opens 106 (gap), activation at its close 09:35; stop 80, T1 140
+    bars = [bar(9, 30, 106, 110, 104, 108), bar(9, 35, 108, 112, 101, 103)]
+    out = label_option_trade(100.0, 80.0, [140.0], 65, bars, at(2026, 10, 6, 9, 35), COSTS,
+                             {"bar_interval_minutes": FIVE, "entry_order": STOP})
+    assert out["entry"] == 106 and out["fill_basis"] == "GAP_OPEN" and out["planned_entry"] == 100.0
+    assert out["r_multiple"] == round((103 - 106) / 26, 3)       # risk from the fill
+    # without a gap the trigger price stands
+    calm = [bar(9, 30, 97, 103, 96, 102), bar(9, 35, 102, 104, 101, 103)]
+    out = label_option_trade(100.0, 80.0, [140.0], 65, calm, at(2026, 10, 6, 9, 35), COSTS,
+                             {"bar_interval_minutes": FIVE, "entry_order": STOP})
+    assert out["entry"] == 100.0 and out["fill_basis"] == "TRIGGER"
+
+
+def test_the_activation_bar_is_labelled_after_the_fill():
+    # T1 140 traded inside the activation bar after the trigger: the old window skipped this bar
+    bars = [bar(9, 30, 97, 141, 96, 139), bar(9, 35, 139, 139, 120, 121)]
+    out = label_option_trade(100.0, 80.0, [140.0], 65, bars, at(2026, 10, 6, 9, 35), COSTS,
+                             {"bar_interval_minutes": FIVE, "entry_order": STOP})
+    assert out["outcome"] == "T1_BEFORE_STOP" and out["first_touch_at"] == at(2026, 10, 6, 9, 30).isoformat()
+    # a stop touch in the activation bar of a non-gapped fill counts, conservatively and marked ambiguous
+    bars = [bar(9, 30, 85, 101, 79, 100), bar(9, 35, 100, 105, 99, 104)]
+    out = label_option_trade(100.0, 80.0, [140.0], 65, bars, at(2026, 10, 6, 9, 35), COSTS,
+                             {"bar_interval_minutes": FIVE, "entry_order": STOP})
+    assert out["outcome"] == "STOP_FIRST" and out["ambiguous"] is True and out["exit_price"] == 80.0
+
+
+def test_a_market_entry_at_a_signal_close_fills_at_the_next_bar_open():
+    bars = [bar(9, 35, 103, 106, 102, 105), bar(9, 40, 105, 107, 104, 106)]
+    out = label_option_trade(100.0, 80.0, [140.0], 65, bars, at(2026, 10, 6, 9, 35), COSTS,
+                             {"bar_interval_minutes": FIVE, "entry_order": MARKET})
+    assert out["entry"] == 103 and out["fill_basis"] == "NEXT_BAR_OPEN" and out["exit_price"] == 106
+    # no bar left on the signal's day: no fill (never the next morning)
+    late = [Bar(at(2026, 10, 7, 9, 15), 90, 95, 89, 94, 100)]
+    out = label_option_trade(100.0, 80.0, [140.0], 65, late, at(2026, 10, 6, 15, 30), COSTS,
+                             {"bar_interval_minutes": FIVE, "entry_order": MARKET})
+    assert out["outcome"] == "NO_DATA" and out["entry"] == 100.0
+
+
+def test_a_stop_that_gaps_fills_at_the_open_and_the_managed_exit_uses_the_fill():
+    bars = [bar(9, 30, 106, 110, 104, 108), bar(9, 35, 75, 78, 70, 72)]
+    out = label_option_trade(100.0, 80.0, [140.0], 65, bars, at(2026, 10, 6, 9, 35), COSTS,
+                             {"bar_interval_minutes": FIVE, "entry_order": STOP})
+    assert out["exit_price"] == 75 and out["gross_rupees"] == round((75 - 106) * 65, 2)
+    managed = label_managed_exit(100.0, 80.0, [140.0], 65, bars, at(2026, 10, 6, 9, 35), COSTS,
+                                 {"bar_interval_minutes": FIVE, "entry_order": STOP}, at(2026, 10, 6, 15, 15),
+                                 {"runner_t1_multiple": 2.0, "partial_at_t1": 0.5})
+    assert managed["gross_rupees"] == round((75 - 106) * 65, 2)
+
+
+def test_trade_rows_carry_the_fill_and_the_plan():
+    contract = Contract("NIFTY26OCT25000CE~MODEL", 1, "NIFTY", date(2026, 10, 13), 25000, "CE", 65)
+    bars = [bar(9, 30, 106, 110, 104, 108), bar(9, 35, 108, 112, 101, 103)]
+    row = engine._trade("MODELLED", "5minute", "NIFTY", "STAGED_BREAKOUT", "CE", date(2026, 10, 6),
+                        at(2026, 10, 6, 9, 35), 100.0, 80.0, [140.0], contract, bars, FIVE, COSTS, {}, 1, {},
+                        entry_order=STOP, lot_basis="DATED_LOT")
+    assert (row["entry"], row["planned_entry"], row["fill_basis"]) == (106, 100.0, "GAP_OPEN")
+    assert row["risk_rupees"] == round(26 * 65, 2) and row["lot_size_basis"] == "DATED_LOT"
+    assert engine.staged_order(SimpleNamespace(detail={"condition": "at"})) == MARKET
+    assert engine.staged_order(SimpleNamespace(detail={"condition": "above"})) == STOP
+
+
+# ── 4. dated fees and lot sizes ───────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("day,schedule,stt,txn", [
+    (date(2019, 6, 3), "fees-2016-06-01", 0.05, 0.05),
+    (date(2021, 2, 1), "fees-2021-01-01", 0.05, 0.053),
+    (date(2023, 6, 1), "fees-2023-04-01", 0.0625, 0.05),
+    (date(2024, 12, 2), "fees-2024-10-01", 0.10, 0.03503),
+])
+def test_pre_2026_trades_are_priced_with_the_schedule_of_their_date(day, schedule, stt, txn):
+    dated, label = option_charges.schedule_for(COSTS, day)
+    assert label == {"id": schedule, "basis": "DATED"}
+    assert dated["stt"]["sell_side_pct_of_premium"] == stt and dated["exchange"]["nse_txn_pct_of_premium"] == txn
+
+
+def test_sebi_fee_halved_june_2020_to_march_2021_and_no_schedule_before_june_2016():
+    assert option_charges.schedule_for(COSTS, date(2020, 9, 1))[0]["sebi"]["turnover_fee_rupees_per_crore"] == 5
+    assert option_charges.schedule_for(COSTS, date(2021, 4, 1))[0]["sebi"]["turnover_fee_rupees_per_crore"] == 10
+    assert option_charges.schedule_for(COSTS, date(2016, 5, 2))[1]["basis"] == option_charges.SCENARIO_CURRENT
+
+
+@pytest.mark.parametrize("underlying,expiry,lot,basis", [
+    ("NIFTY", date(2021, 7, 22), 75, "DATED_LOT_UNVALIDATED"),
+    ("NIFTY", date(2021, 7, 29), 50, "DATED_LOT"),
+    ("NIFTY", date(2024, 5, 30), 25, "DATED_LOT"),
+    ("NIFTY", date(2026, 1, 6), 65, "DATED_LOT"),
+    ("BANKNIFTY", date(2025, 8, 28), 35, "DATED_LOT"),
+    ("RELIANCE", date(2019, 6, 27), 500, "CURRENT_CATALOGUE"),
+])
+def test_index_lots_follow_the_contract_expiry(underlying, expiry, lot, basis):
+    assert engine.dated_lot(underlying, expiry, MODEL, 500) == (lot, basis)
+
+
+def test_modelled_contracts_carry_the_lot_of_their_expiry():
+    contracts = engine.modelled_contracts("NIFTY", date(2024, 4, 22), 22300, 50.0, 65, MODEL)
+    lots = {c.expiry: c.lot_size for c in contracts}
+    assert lots[date(2024, 4, 25)] == 50 and lots[date(2024, 5, 2)] == 25
+
+
+# ── 5 / 6. INTRADAY coverage: unverified calendar and no volume history ───────────────────────────────────────
+
+def _bars(day, volume):
+    t0 = datetime(day.year, day.month, day.day, 9, 15, tzinfo=IST)
+    return [Bar(t0 + timedelta(minutes=5 * i), 100, 101, 99, 100, volume) for i in range(3)]
+
+
+def test_intraday_untestable_reasons():
+    assert engine.intraday_untestable(_bars(date(2019, 6, 3), 0), date(2019, 6, 3)) == engine.NO_VOLUME_HISTORY
+    assert engine.intraday_untestable(_bars(date(2016, 11, 1), 10), date(2016, 11, 1)) == engine.UNVERIFIED_CALENDAR
+    assert engine.intraday_untestable(_bars(date(2019, 6, 3), 10), date(2019, 6, 3)) is None
+
+
+def test_index_intraday_cells_are_reported_not_testable_instead_of_zero_rows(monkeypatch):
+    session = date(2026, 10, 5)
+    bars = _bars(session, 0)                                       # Kite index candles: volume 0
+    daily = [Bar(datetime(2026, 9, 1, 9, 15, tzinfo=IST) + timedelta(days=k), 24900, 25000, 24800, 24950, 0)
+             for k in range(30)]
+
+    class Cache:
+        def bars(self, interval, symbol):
+            return bars if interval == "5minute" else []
+
+        def daily(self, symbol):
+            return daily
+
+        def contracts(self):
+            return {"NIFTY": [Contract("NIFTY26OCT25000CE", 7, "NIFTY", date(2026, 10, 27), 25000, "CE", 65)]}
+
+    monkeypatch.setattr(engine, "daily_contexts", lambda symbol, rows: [SimpleNamespace(session=daily[-1].session,
+                                                                                         atr=100)])
+    monkeypatch.setattr(engine, "realised_vol", lambda rows, model: 0.25)
+    ctx = SimpleNamespace(cache=Cache(), model=MODEL, config={}, families=set(engine.INTRADAY.values()), horizon=1,
+                          costs={}, labelling={}, lots=1, rate=0.065, params={}, staged={})
+    sink: list = []
+    assert engine.modelled_trades(ctx, "NIFTY", "5minute", lambda _: None, not_evaluated=sink) == []
+    assert sink == [("MODELLED", "NIFTY", "2026-10-05", engine.NO_VOLUME_HISTORY)]
+    assert "futures" in engine.NOT_EVALUATED_REASONS[engine.NO_VOLUME_HISTORY]

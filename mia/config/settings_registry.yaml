@@ -4559,17 +4559,26 @@ settings:
         to: null
       BANKNIFTY:
       - from: '2016-05-27'
-        to: '2024-11-19'
+        to: '2024-11-13'
       FINNIFTY:
       - from: '2021-01-11'
         to: '2024-11-19'
       MIDCPNIFTY:
       - from: '2023-04-24'
-        to: '2024-11-19'
+        to: '2024-11-18'
     fallback_strike_step_pct: 1.0
     strikes_each_side: 15
   label: Backtest modelled options
-  meaning: Volatility and strike assumptions for modelled option premiums.
+  meaning: 'Volatility and strike assumptions for modelled option premiums. T-2496: the dated NSE per-index expiry
+    weekdays, strike intervals and lot sizes are in backtest.yaml engine.contract_history, each row with its NSE circular
+    (URL, title, retrieved date) or UNVALIDATED with the reason; the last weeklies are from NSE/FAOP/64506.'
+  evidence:
+  - url: https://archives.nseindia.com/content/circulars/FAOP64506.pdf
+    title: 'NSE/FAOP/64506, 10 Oct 2024: weekly index options other than NIFTY discontinued; last weeklies BANKNIFTY 13 Nov, MIDCPNIFTY 18 Nov, FINNIFTY 19 Nov 2024'
+    retrieved: '2026-10-30'
+  - url: https://archives.nseindia.com/content/circulars/FAOP68747.pdf
+    title: 'NSE/FAOP/68747, 25 Jun 2025: NSE equity derivatives expire on Tuesday from 1 Sep 2025'
+    retrieved: '2026-10-30'
   unit: block
   range: see keys
   risk_class: TRADING_RULE
@@ -6703,7 +6712,7 @@ ignored:
   reason: History download plumbing (chunking, retries, symbol maps, size estimates); the blackout window and rate are registered.
 - file: mia/config/backtest.yaml
   pattern: engine.*
-  reason: Backtest engine internals (families, intervals, expiry calendar); the modelled options and equity blocks are registered.
+  reason: 'Backtest engine internals (families, intervals, expiry calendar); the modelled options and equity blocks are registered. T-2496: engine.contract_history is the dated NSE history (expiry weekdays, strike intervals, lot sizes) the backtest replays; every row carries its primary source (URL, title, retrieved date) or UNVALIDATED with the reason inline, as costs.yaml schedules; no live decision reads it.'
 - file: mia/config/backtest.yaml
   pattern: stats.*
   reason: Regime benchmark symbol for backtest statistics.
