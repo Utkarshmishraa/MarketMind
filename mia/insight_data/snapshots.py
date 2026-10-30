@@ -526,11 +526,17 @@ class SnapshotStore:
         return value
 
     def summary(self, day: str) -> dict:
+        """The day's chain snapshots per symbol (``minutes``: distinct minutes captured; the two nearest expiries make
+        ``snapshots`` about twice that) and the minutes with an index snapshot (T-2443 daily reliability numbers)."""
+        bounds = day_range(day)
         with self.connect() as conn:
-            rows = conn.execute("SELECT symbol, COUNT(*), MIN(captured_at), MAX(captured_at) FROM chain_snapshots "
-                                "WHERE captured_at >= ? AND captured_at < ? GROUP BY symbol", day_range(day)).fetchall()
-        return {"date": day, "keep_days": keep_days(), "path": str(self.path),
-                "symbols": {s: {"snapshots": n, "first": a, "last": b} for s, n, a, b in rows}}
+            rows = conn.execute("SELECT symbol, COUNT(*), COUNT(DISTINCT captured_at), MIN(captured_at), MAX(captured_at) "
+                                "FROM chain_snapshots WHERE captured_at >= ? AND captured_at < ? GROUP BY symbol",
+                                bounds).fetchall()
+            index_minutes = conn.execute("SELECT COUNT(DISTINCT captured_at) FROM index_snapshots WHERE captured_at >= ? "
+                                         "AND captured_at < ?", bounds).fetchone()[0]
+        return {"date": day, "keep_days": keep_days(), "path": str(self.path), "index_minutes": index_minutes,
+                "symbols": {s: {"snapshots": n, "minutes": m, "first": a, "last": b} for s, n, m, a, b in rows}}
 
 
 MISSED_KEEP = 400      # T-446: at most one session of missed minutes kept for the status route

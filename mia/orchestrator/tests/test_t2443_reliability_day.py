@@ -1,0 +1,202 @@
+"""T-2443 (reliability review 30 Oct, section 3): GET /api/operations/reliability, the trader's daily reliability
+numbers on System > Health. Before this nothing reported them (the route did not exist; T-1247 withdrawn alerts and
+T-1339 repeats were found by hand). Each measure from fixture data with a fixed clock (Thu 29 Oct 2026, 13:00 IST, the
+real session calendar): a temporary ideas database built by the real IdeaStore migrations, a temporary operations
+store, a fake market-data snapshot status. No Kite, no network, no orders.
+"""
+from __future__ import annotations
+
+import json
+from datetime import date, datetime, timedelta, timezone
+
+import market_schedule
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from orchestrator import reliability_day as rd
+from orchestrator.clock import IST
+from orchestrator.ideas.store import IdeaStore
+from orchestrator.operations import Operations
+from orchestrator.storage import Repository
+
+SCHEDULE = market_schedule.load()
+DAY = date(2026, 10, 29)                                   # Thu 29 Oct 2026, a trading day
+NOW = datetime(2026, 10, 29, 13, 0, tzinfo=IST)            # 225 minutes after the 09:15 F&O open
+LIMIT = 60.0
+
+
+def ist(h, m, s=0):
+    return datetime(2026, 10, 29, h, m, s, tzinfo=IST).astimezone(timezone.utc).isoformat()
+
+
+@pytest.fixture
+def ideas(tmp_path):
+    store = IdeaStore(tmp_path / "ideas.db", "LIVE")
+    store.initialize()
+    from orchestrator.ideas import journal
+    journal.ensure_schema(store)
+    with store.connect() as c:
+        cards = [  # (event, recorded IST, quote age)
+            ("e1", (9, 20), 5.0), ("e2", (9, 40), 75.0), ("e3", (10, 5), None), ("e4", (10, 30), 12.0)]
+        for event, (h, m), age in cards:
+            c.execute("INSERT INTO idea_card_verdicts (event_id, idea_id, mode, session, recorded_at, quote_age_s) "
+                      "VALUES (?,?,?,?,?,?)", (event, f"i-{event}", "LIVE", DAY.isoformat(), ist(h, m), age))
+        c.execute("INSERT INTO idea_card_verdicts (event_id, idea_id, mode, session, recorded_at, quote_age_s) "
+                  "VALUES ('r1','i-r1','REPLAY',?,?,999)", (DAY.isoformat(), ist(9, 50)))   # a replay: never counted
+
+        def alert(aid, kind, symbol, source="quote", test=0):
+            c.execute("INSERT INTO alerts (alert_id, kind, subject, session, severity, state, first_fired_at, fired_at, "
+                      "last_seen_at, expires_at, cooldown_s, producer, symbol, data_source, test) "
+                      "VALUES (?,?,?,?,'action','RESOLVED',?,?,?,?,0,'IDEAS',?,?,?)",
+                      (aid, kind, f"{kind}|{symbol}", DAY.isoformat(), ist(9, 0), ist(9, 0), ist(9, 0), ist(15, 30),
+                       symbol, source, test))
+
+        def event(aid, h, m, s, action, reason=None, age=None):
+            c.execute("INSERT INTO alert_events (alert_id, at, action, reason, data_age_s) VALUES (?,?,?,?,?)",
+                      (aid, ist(h, m, s), action, reason, age))
+        alert("a1", "ENTRY", "PRESTIGE")            # fired, withdrawn 20 s later, fired again (a repeat), expired late
+        event("a1", 9, 30, 0, "FIRED", age=3.0)
+        event("a1", 9, 30, 20, "RESOLVED", "cleared")
+        event("a1", 9, 45, 0, "REFIRED", age=90.0)
+        event("a1", 10, 15, 0, "EXPIRED", "ttl")
+        alert("a2", "ENTRY", "TCS")                 # dismissed by the trader 10 s after firing: not a withdrawal
+        event("a2", 11, 0, 0, "FIRED", age=2.0)
+        event("a2", 11, 0, 10, "DISMISSED")
+        alert("a3", "LIQUIDITY_WORSENED", "TCS", source="bar")   # superseded within 60 s: not a withdrawal; bar-based
+        event("a3", 11, 5, 0, "FIRED", age=400.0)
+        event("a3", 11, 5, 30, "RESOLVED", "SUPERSEDED (by EXIT)")
+        alert("t1", "ENTRY", "TEST", test=1)        # a test alert: never counted
+        event("t1", 12, 0, 0, "FIRED", age=500.0)
+        event("t1", 12, 0, 5, "RESOLVED", "cleared")
+    return store
+
+
+def ops_store(tmp_path, reports, requests):
+    ops = Operations(Repository(tmp_path / "ops.db"), {})
+    with ops.store.connect() as conn:
+        for at, cpu in reports:
+            r = {"captured_at": at, "services": [
+                {"service": name, "status": "UP", "runtime": {"pid": 1, "cpu_seconds": value}}
+                for name, value in zip(("ORCHESTRATOR", "INSIGHT"), cpu)]}
+            conn.execute("INSERT INTO operational_reports VALUES (?,?)", (at, json.dumps(r)))
+        for i, (at, service, ms, route) in enumerate(requests):
+            payload = {"data": {"duration_ms": ms, "status": 200, "method": "GET", "route": route}}
+            conn.execute("INSERT INTO operational_events VALUES (?,?,?,?,?)",
+                         (f"r{i}", at, service, "http_request", json.dumps(payload)))
+    return ops.store
+
+
+def test_freshness_counts_moments_with_a_quote_older_than_its_limit_by_hour(ideas):
+    with ideas.connect() as c:
+        out = rd.freshness(c, DAY.isoformat(), LIMIT)
+    # cards: 09 (5 s, 75 s), 10 (no quote time, 12 s); quote alerts: 09:30 3 s, 09:45 90 s, 11:00 2 s; the bar alert,
+    # the test alert and the replay card are left out
+    assert out["status"] == "measured" and out["level"] == "watch"
+    assert (out["moments"], out["old"], out["no_time"]) == (7, 2, 1)
+    hours = {h["hour"]: h for h in out["by_hour"]}
+    assert hours["09"]["moments"] == 4 and hours["09"]["old"] == 2 and hours["09"]["cards"] == 2
+    assert hours["10"]["no_time"] == 1 and hours["11"]["moments"] == 1
+    assert out["limit_source"] == "IDEAS_QUOTE_MAX_AGE_SECONDS" and out["bars"]["status"] == "not_measured"
+
+
+def test_alert_quality_withdrawn_within_60_s_and_repeats_of_one_setup(ideas):
+    with ideas.connect() as c:
+        out = rd.alert_quality(c, DAY.isoformat())
+    assert out["firings"] == 4                                    # a1 x2, a2, a3 (t1 is a test alert)
+    assert out["withdrawn"] == 1 and out["withdrawn_examples"][0]["symbol"] == "PRESTIGE"
+    assert out["withdrawn_examples"][0]["seconds"] == 20.0
+    assert out["repeat_firings"] == 1 and out["repeat_examples"] == [{"kind": "ENTRY", "symbol": "PRESTIGE", "firings": 2}]
+
+
+def test_measures_say_not_measured_when_the_store_has_no_such_record(tmp_path):
+    import sqlite3
+    conn = sqlite3.connect(tmp_path / "empty.db")
+    assert rd.freshness(conn, DAY.isoformat(), LIMIT)["status"] == "not_measured"
+    assert rd.alert_quality(conn, DAY.isoformat())["status"] == "not_measured"
+
+
+def test_capture_minutes_per_dataset_and_labelled_gaps_against_the_session_so_far():
+    status = {"symbols": {"NIFTY": {"snapshots": 440, "minutes": 220}, "BANKNIFTY": {"snapshots": 400, "minutes": 200}},
+              "index_minutes": 221,
+              "gaps": [{"time": "10:12", "timestamp": "2026-10-29T10:12:00+05:30", "reason": "market-data restarted"},
+                       {"time": "10:13", "timestamp": "2026-10-29T10:13:00+05:30", "reason": "market-data restarted"},
+                       {"time": "11:40", "timestamp": "2026-10-29T11:40:00+05:30", "reason": "every option chain failed"}]}
+    out = rd.capture(status, None, DAY, NOW, SCHEDULE)
+    assert out["status"] == "measured" and out["expected_minutes"] == 225 and out["level"] == "watch"
+    named = {d["name"]: d for d in out["datasets"]}
+    assert named["NIFTY option chain"]["minutes"] == 220 and named["Index prices"]["share"] == round(221 / 225, 4)
+    assert out["gap_minutes"] == 3
+    assert out["gaps"][0] == {"from": "10:12", "to": "10:13", "minutes": 2, "reason": "market-data restarted"}
+    assert out["engine"]["status"] == "not_measured"
+
+
+def test_capture_on_a_holiday_and_when_market_data_does_not_answer():
+    holiday = rd.capture(None, None, date(2026, 10, 20), datetime(2026, 10, 20, 12, 0, tzinfo=IST), SCHEDULE)
+    assert holiday["status"] == "no_session" and holiday["why"] == "market holiday"   # Dussehra, 20 Oct 2026
+    down = rd.capture(None, "ConnectError", DAY, NOW, SCHEDULE)
+    assert down["status"] == "error" and "ConnectError" in down["why"]
+
+
+def test_deploys_are_not_available_inside_the_stack_but_say_what_is_seen(tmp_path):
+    (tmp_path / "last-deploy").write_text("﻿deploy d4127a6022269148ee88aeb70dfeeb5051742046\n", encoding="utf-8")
+    out = rd.deploys(tmp_path, 2)
+    assert out["status"] == "not_available" and out["record"].endswith("deploy-log.tsv")
+    assert out["stack_restarts"] == 2 and out["last_deploy"]["sha"] == "d4127a602"
+    assert rd.deploys(None, None)["last_deploy"] is None
+
+
+def test_restart_latency_first_five_minutes_after_a_restart_vs_the_rest_of_the_day(tmp_path):
+    # probe reports every minute 10:00-10:10; decisions restarts alone between 10:04 and 10:05 (cpu drops)
+    reports = [(ist(10, m), (100.0 + m if m < 5 else 1.0 + m, 50.0 + m)) for m in range(0, 11)]
+    slow = [(ist(10, 4, 30 + i * 5), "ORCHESTRATOR", 2000.0 + i, "/api/orchestrator/inbox") for i in range(6)]
+    calm = [(ist(11, 0, i), "ORCHESTRATOR", 100.0, "/api/orchestrator/inbox") for i in range(20)]
+    probes = [(ist(10, 5, 1), "ORCHESTRATOR", 9000.0, "/health")]          # a /health probe: never a read
+    store = ops_store(tmp_path, reports, slow + calm + probes)
+    lo, hi = rd.day_bounds(DAY)
+    with store.connect() as conn:
+        out, stack = rd.restart_latency(conn, lo, NOW.astimezone(timezone.utc), {"ORCHESTRATOR": 500.0})
+    assert stack == 0 and out["restarts"] == 1 and out["level"] == "watch"
+    svc = out["services"][0]
+    assert svc["service"] == "Decisions" and svc["after"]["reads"] == 6 and svc["after"]["first_ms"] == 2000.0
+    assert svc["steady"]["reads"] == 20 and svc["steady"]["p95_ms"] == 100.0 and svc["over_budget"] is True
+
+
+def test_route_serves_the_day_cached_with_every_measure(tmp_path, ideas):
+    store = ops_store(tmp_path, [], [])
+    calls = []
+
+    async def snapshot(base, day):
+        calls.append(day)
+        return {"symbols": {"NIFTY": {"minutes": 225}}, "index_minutes": 225, "gaps": []}, None
+    clock = [0.0]
+    view = rd.ReliabilityView(idea_connect=ideas.connect, ops_connect=store.connect, insight_url="http://md:8004",
+                              snapshot=snapshot, now=lambda: NOW.astimezone(timezone.utc), monotonic=lambda: clock[0],
+                              schedule_load=lambda: SCHEDULE, state_dir=lambda: None, quote_limit=lambda: LIMIT,
+                              budgets=lambda: {})
+    app = FastAPI()
+    app.include_router(rd.build_router(view))
+    client = TestClient(app)
+    body = client.get("/api/operations/reliability").json()
+    assert body["schema"] == rd.SCHEMA and body["day"] == "2026-10-29"
+    assert [m["id"] for m in body["measures"]] == ["freshness", "alerts", "capture", "deploys", "restart_latency"]
+    assert body["measures"][2]["datasets"][0]["share"] == 1.0
+    client.get("/api/operations/reliability")
+    assert calls == ["2026-10-29"]                                   # cached: one build per TTL
+    assert client.get("/api/operations/reliability?day=2026-10-28").json()["day"] == "2026-10-28"
+    assert client.get("/api/operations/reliability?day=29-10-2026").status_code == 422
+
+
+def test_one_unreadable_store_is_that_measures_error_never_the_answer(ideas):
+    def broken():
+        raise OSError("disk")
+    out = rd.build(DAY, NOW.astimezone(timezone.utc), schedule=SCHEDULE, idea_connect=ideas.connect,
+                   ops_connect=broken, snapshot=(None, "ConnectError"), state_dir=None, quote_limit_s=LIMIT, budgets={})
+    by = {m["id"]: m for m in out["measures"]}
+    assert by["restart_latency"]["status"] == "error" and by["freshness"]["status"] == "measured"
+    assert by["capture"]["status"] == "error"
+
+
+def test_default_day_is_the_session_now_belongs_to():
+    early = datetime(2026, 10, 30, 6, 30, tzinfo=IST)      # 06:30 Fri belongs to Thursday's session
+    assert rd.default_day(early, SCHEDULE) == DAY
