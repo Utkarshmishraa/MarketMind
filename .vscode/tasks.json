@@ -1,7 +1,4 @@
 {
-  // T-2306: the local copy and the targeted tests from the editor. Every task calls an existing command of
-  // docs/COMMANDS.md (scripts/mm.ps1 verbs, the pytest and Vitest forms); none is a second start script.
-  // Run one with: Terminal > Run Task (Ctrl+Shift+P > "Tasks: Run Task"). Guide: docs/kt/local-development.md
   "version": "2.0.0",
   "tasks": [
     {
