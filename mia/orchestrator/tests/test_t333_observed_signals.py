@@ -24,6 +24,7 @@ EXIT_AT = datetime(2026, 10, 6, 14, 30, tzinfo=IST)
 @pytest.fixture(autouse=True)
 def no_memo(monkeypatch):
     monkeypatch.setattr(ob, "MEMO_SECONDS", 0)
+    monkeypatch.setattr(ob, "SERVE_STALE_SECONDS", 0)   # T-2301: every read builds (no kept view served)
 
 
 @pytest.fixture
