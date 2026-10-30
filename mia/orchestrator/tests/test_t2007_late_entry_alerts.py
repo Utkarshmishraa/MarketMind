@@ -29,7 +29,7 @@ def test_late_alert_marking_age_and_price_past_entry():
     prices = {"old": None, "past": 5.0, "fresh": 4.3}    # entry 4.2: 19% and 2.4% past it
     rows = label_late_entries([old, past, fresh], set(), DETECTED, 90.0, 900.0, lambda i: prices[i.idea_id], 10.0)
     assert sorted(r["idea_id"] for r in rows) == ["old", "past"]
-    assert "seen 150 s after its bar closed" in old.events[0].detail[LATE_DETAIL_KEY]["reason"]
+    assert "seen 2 min after its bar closed" in old.events[0].detail[LATE_DETAIL_KEY]["reason"]
     mark = past.events[0].detail[LATE_DETAIL_KEY]
     assert mark["price_past_entry"] and mark["now_price"] == 5.0 and mark["seconds"] == 30.0
     assert "price now Rs 5 is 19% past the entry Rs 4.2" in mark["reason"]
