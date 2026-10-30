@@ -18,3 +18,5 @@ Still open for the 18% GST on charges: the ENGLISH text of 11/2017-Central Tax (
 rate). `cbic-11-2017-ctr-services-rates.pdf` came from CBIC's Hindi path and its text layer is not readable here.
 `centaltax-15-2025.pdf` is 15/2025-Central Tax (non-rate, annual return) and `Notice Number.pdf` is unread - neither is
 cited.
+
+- `10-2025-CTR-eng.pdf` .. `19-2025-CTR-Eng.pdf` (except 15 and 16 above): the other CBIC Central Tax (Rate) notifications of 2025, downloaded by the owner 30 Oct 2026 for completeness. Kept as reference only; not cited by any rule (verified 30 Oct: only 15/2025 changes serial 15, Heading 9971).
