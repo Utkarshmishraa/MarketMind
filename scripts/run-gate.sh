@@ -86,14 +86,33 @@ if [ "${GATE_NO_SCOPE:-0}" != 1 ] && grep -qw memory "${GATE_CGROUP_CONTROLLERS:
   scope=(systemd-run --scope --quiet -p "MemoryHigh=${_hi}M" -p "MemoryMax=${_max}M")
 fi
 { [ "${#scope[@]}" -gt 0 ] && echo "memory limit: ${scope[*]:3}" || echo "memory limit: none (no cgroup memory controller or systemd)"; } >"$log"
+# T-2387 (30 Oct 07:35: the owner stopped a morning nightly run with `pkill run-gate.sh`; its Playwright runner kept
+# running into the 08:00 morning start): stopping this script stops every process it started. The suite runs in the
+# background and this shell waits for it, so a TERM / INT / HUP is handled at once (bash runs no trap while a
+# foreground child runs), and the handler stops the whole tree of descendants from one process snapshot (a runner that
+# made its own process group is still a descendant).
+gate_tree() {   # every descendant pid of $1
+  ps -e -o pid= -o ppid= | awk -v root="$1" '{ up[$1] = $2 } END { for (p in up) { q = p
+    while ((q in up) && q != 1 && q != 0) { q = up[q]; if (q == root) { print p; break } } } }'
+}
+stop_gate() {
+  trap - TERM INT HUP
+  local pids; pids="$(gate_tree $$)"
+  [ -z "$pids" ] || kill -TERM $pids 2>/dev/null
+  echo "STOPPED: run-gate.sh was stopped; its whole process tree was stopped with it" >>"$log"
+  exit 143
+}
+trap stop_gate TERM INT HUP
 if [ "$MODE" = impact ]; then
   echo "mode: change-impact gate (scripts/impact-gate.sh)" >>"$log"
-  "${scope[@]}" bash scripts/impact-gate.sh "$ref" ${IMPACT_BASE:+--base "$IMPACT_BASE"} >>"$log" 2>&1 9>&-
+  "${scope[@]}" bash scripts/impact-gate.sh "$ref" ${IMPACT_BASE:+--base "$IMPACT_BASE"} >>"$log" 2>&1 9>&- &
 else
   echo "mode: full suite (scripts/release-gate.sh)" >>"$log"
-  GATE_ROOT_FILE="$rootfile" "${scope[@]}" bash scripts/release-gate.sh "$ref" >>"$log" 2>&1 9>&-
+  GATE_ROOT_FILE="$rootfile" "${scope[@]}" bash scripts/release-gate.sh "$ref" >>"$log" 2>&1 9>&- &
 fi
+wait $!
 rc=$?
+trap - TERM INT HUP
 echo "EXIT=$rc" >>"$log"
 # deploy evidence is matched by git tree too (a merge or rebase of the same content keeps its gate evidence)
 echo "TREE=$(git -c safe.directory='*' rev-parse "$ref^{tree}")" >>"$log"
