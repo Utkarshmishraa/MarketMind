@@ -13,7 +13,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from replay_lab.baseline import wilson_interval
@@ -58,7 +58,17 @@ def paired(current: list[dict], candidate: list[dict]) -> dict:
             "added": added, "deferred": deferred}
 
 
-def run_variant(days: list[date], data: Path, filters: dict) -> list[dict]:
+# The engine as the T-1342 study registered it: the T-1350 PREMIUM_BELOW_STOP cancel ON (as built when the study was
+# registered); it became a default-off candidate afterwards, so the study pins it on for every variant.
+T1342_ENGINE = {"cancel_premium_below_stop": True}
+
+
+def run_variant(days: list[date], data: Path, filters: dict, overrides: dict | None = None,
+                managed: bool = False) -> list[dict]:
+    """The staged engine on recorded ``days`` with ``filters`` (activation_filters) and ``overrides`` (top-level staged
+    params, deep-merged one level; default T1342_ENGINE), labelled t1_or_stop. ``managed`` (T-2347): each row also
+    carries ``managed_net``, the managed exit (replay_lab.outcomes.label_managed_exit: half at T1, the rest stop at
+    entry and a 2 x T1-distance target, flat by the plan exit), None when it cannot be labelled."""
     # the staged engine is reached only through replay_lab.staged_replay / tools.promote (their listed import
     # exceptions, docs/architecture/owners.yaml); this tool imports no orchestrator module itself
     from replay_lab import staged_replay as sr
@@ -70,20 +80,50 @@ def run_variant(days: list[date], data: Path, filters: dict) -> list[dict]:
     catalogue.CATALOGUE_DIR = data / "catalogue"
     catalogue._by_underlying.cache_clear()
     params = copy.deepcopy(sr.staged_defaults())
-    # pre-registered engine = the T-1350 PREMIUM_BELOW_STOP cancel ON (as built when the study was registered); it
-    # became a default-off candidate afterwards, so the study pins it on for every variant
-    params["cancel_premium_below_stop"] = True
+    for key, value in (T1342_ENGINE if overrides is None else overrides).items():
+        params[key] = {**params[key], **value} if isinstance(value, dict) and isinstance(params.get(key), dict) \
+            else value
     params["activation_filters"] = {**(params.get("activation_filters") or {}), **filters}
     symbols = ["NIFTY 50"] + sorted(p.stem for p in (data / "universe" / "minute").glob("*.json")
                                     if p.stem in catalogue.option_underlyings())
     ideas, _ = sr.run(days, symbols, params, sr.OptionMinutes(min(days), max(days), fetch=False))
     sessions = {d.isoformat() for d in days}
     trades = mia_trades([_payload(i) for i in ideas], sessions)
-    label_trades(trades, PremiumBars(data), load_configs())
-    return [{"id": t["id"], "session": t["session"], "symbol": t["symbol"], "family": t["family"],
-             "entered": t["entered"], "outcome": t["outcome"],
-             "entry_at": t["entry_at"].isoformat() if t["entry_at"] else None,
-             "net": (t["label"] or {}).get("net_rupees")} for t in trades]
+    bars, cfgs = PremiumBars(data), load_configs()
+    label_trades(trades, bars, cfgs)
+    out = []
+    for t in trades:
+        row = {"id": t["id"], "session": t["session"], "symbol": t["symbol"], "family": t["family"],
+               "entered": t["entered"], "outcome": t["outcome"],
+               "entry_at": t["entry_at"].isoformat() if t["entry_at"] else None,
+               "net": (t["label"] or {}).get("net_rupees")}
+        if managed:
+            row["managed_net"] = _managed_net(t, bars, cfgs, (params.get("plan_exit") or {}).get("spec"))
+        out.append(row)
+    return out
+
+
+def _managed_net(t: dict, bars, cfgs: dict, spec: str | None) -> float | None:
+    """T-2347: the trade's net rupees (1 lot) under the managed exit, flat by its entry session's plan exit."""
+    import market_schedule
+    from replay_lab.outcomes import MANAGED_EXIT, label_managed_exit
+    from replay_lab.tools.scoreboard import horizon_bars
+    if not t["entered"] or not spec or not t.get("tradingsymbol") or not t.get("lot_size") or t.get("stop") is None:
+        return None
+    series, fine, interval = bars.get(t["tradingsymbol"])
+    day = t["entry_at"].astimezone(market_schedule.IST).date()
+    cut = market_schedule.resolve_time(spec, day)
+    window, _ = horizon_bars(series, t["entry_at"], 1)
+    if cut is None or not window:
+        return None
+    lab = cfgs["validation"]["labelling"]
+    rules = {"ambiguous_bar_rule": lab.get("ambiguous_bar_rule", "stop_first"),
+             "fine_bars": fine if interval != "1minute" else [],
+             "bar_interval_minutes": {"1minute": 1, "5minute": 5}.get(interval)}
+    label = label_managed_exit(float(t["entry"]), float(t["stop"]), t["targets"], int(t["lot_size"]), window,
+                               t["entry_at"], cfgs["costs"], rules, datetime.combine(day, cut, market_schedule.IST),
+                               lab[MANAGED_EXIT])
+    return None if label is None else label["net_rupees"]
 
 
 def main() -> None:
