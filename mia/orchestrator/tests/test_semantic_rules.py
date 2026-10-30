@@ -6,7 +6,6 @@ arithmetic), not read from the code. Simulated data only.
 """
 from __future__ import annotations
 
-from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -17,38 +16,17 @@ from orchestrator import option_guide as og
 from market_contracts import option_facts
 from orchestrator import risk_budget as rb
 from orchestrator.candles import Candle, CandleBuffer
-from orchestrator.contracts import RiskDecision
 from orchestrator.ideas import early_exit as ee
 from orchestrator.ideas import liquidity, picks, risk_gate
 from orchestrator.tests.test_alert_budget import alert as budget_alert
 from orchestrator.tests.test_early_exit import bar as ee_bar, ctx as ee_ctx, row as ee_row
 from orchestrator.tests.test_idea_risk_gate import by_name, CONFIG as GATE_CONFIG, ctx as gate_ctx, item as gate_item
 from orchestrator.tests.test_option_guide import NOW as OG_NOW, cfg as og_cfg, chain_fixture, guide as og_guide
-from orchestrator.tests.test_t220_index_risk import engine as risk_engine, plan as risk_plan
 
 UTC = timezone.utc
 
 
 # ── R16, R08: RiskEngine ──────────────────────────────────────────────────────────────────────────────────────────
-
-def test_r16_weak_direction_strength_blocks_with_its_own_code():
-    result = risk_engine().evaluate(replace(risk_plan(), direction_strength="WEAK"))
-    assert result.decision is RiskDecision.BLOCKED and "WEAK_DIRECTION_SIGNAL" in result.blocks
-
-
-@pytest.mark.parametrize("minutes,expected", [(14.9, "LAST_15_MINUTES"), (10, "LAST_15_MINUTES"), (1, "LAST_15_MINUTES"),
-                                              (15, "TOO_CLOSE_TO_MARKET_CLOSE"), (20, "TOO_CLOSE_TO_MARKET_CLOSE"),
-                                              (29.9, "TOO_CLOSE_TO_MARKET_CLOSE")])
-def test_r08_last_fifteen_and_thirty_minute_rules(minutes, expected):
-    blocks = risk_engine().evaluate(replace(risk_plan(), minutes_to_close=minutes)).blocks
-    assert expected in blocks
-    other = "TOO_CLOSE_TO_MARKET_CLOSE" if expected == "LAST_15_MINUTES" else "LAST_15_MINUTES"
-    assert other not in blocks, "the two close-to-market rules are exclusive (15 minutes itself is the 30-minute rule)"
-
-
-def test_r08_thirty_minutes_exactly_is_clear():
-    blocks = risk_engine().evaluate(replace(risk_plan(), minutes_to_close=30)).blocks
-    assert "LAST_15_MINUTES" not in blocks and "TOO_CLOSE_TO_MARKET_CLOSE" not in blocks
 
 
 # ── G09, G10, G21: idea gate ─────────────────────────────────────────────────────────────────────────────────────

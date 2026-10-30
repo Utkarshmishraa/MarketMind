@@ -28,7 +28,7 @@ def no_background_idea_scans(monkeypatch):
     """Test apps use fake credentials; the live idea worker must never reach real data sources."""
     monkeypatch.setenv("IDEAS_WORKER_ENABLED", "false")
     monkeypatch.setenv("APPROVAL_INBOX_URL", "")
-    monkeypatch.setenv("DECISION_SCHEDULER_ENABLED", "false")   # T-250: the server-side cycle must not run in unit tests
+    monkeypatch.setenv("NIFTY_CONTEXT_ENABLED", "false")   # T-2144: the NIFTY context source must not run in unit tests
     monkeypatch.setenv("CAPITAL_SNAPSHOT_WORKER_ENABLED", "false")   # T-948: no Kite margins read in unit tests
     monkeypatch.setenv("OPERATIONS_SUMMARY_CACHE_SECONDS", "0")
     monkeypatch.setenv("MARKET_CONTEXT_WARM_ENABLED", "false")   # T-968: no warm-up Insight reads in unit tests

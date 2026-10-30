@@ -12,7 +12,8 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
-from orchestrator import data_integrity, pipeline
+from orchestrator import data_integrity
+from orchestrator import nifty_context_source as pipeline   # T-2144: the refill moved with the NIFTY context
 from orchestrator.candles import IST, Candle, CandleManager, KiteHistoryError
 
 UTC = timezone.utc
@@ -81,7 +82,7 @@ def test_restart_mid_bar_gap_is_refilled_from_history_and_continuity_passes():
     assert after["status"] == "PASS", after
 
     integrity = {"checks": [dict(after)]}
-    pipeline._annotate_refill(integrity, out)
+    pipeline.annotate_refill(integrity, out)
     check = integrity["checks"][0]
     assert check["refilled"] == {"source": "KITE_HISTORY_REFILL", "buckets": [ist(11, 10).isoformat()]}
     assert "1 bar(s) refilled from Kite history" in check["detail"]
@@ -123,7 +124,7 @@ def test_refill_failure_keeps_the_check_failing_with_the_reason_and_backs_off():
         check = data_integrity.candle_continuity(manager.closed_history("5m"), OPEN, now)
         assert check["status"] == "FAIL"                                      # fails closed
         integrity = {"checks": [check]}
-        pipeline._annotate_refill(integrity, out)
+        pipeline.annotate_refill(integrity, out)
         assert "refill: Kite history refill failed (KiteHistoryError" in integrity["checks"][0]["detail"]
         assert integrity["checks"][0]["status"] == "FAIL"
 
