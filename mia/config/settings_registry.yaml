@@ -7116,6 +7116,10 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/paper_ledger.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/orchestrator/outside_calls.py, class: OPERATIONS, names: ["CONTRACT_DUMP_LOOKBACK_DAYS", "MAX_TEXT"],
+     reason: "T-2218: how far back the outside-call tracker looks for a saved Kite instrument list, and the longest pasted text: plumbing with no trading value"}
+  - {file: mia/orchestrator/outside_calls.py, class: PROTOCOL, names: ["_MONTHS"],
+     reason: "T-2218: month names and their numbers for the outside-call parser (calendar fact, not a tunable value)"}
   - {file: mia/orchestrator/paper_replay.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: mia/orchestrator/personal_summary_router.py, class: OPERATIONS, names: ["CLOSED_SAMPLE_MAX", "OPEN_LEGS_MAX"],
