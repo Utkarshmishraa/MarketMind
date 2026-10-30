@@ -11,6 +11,7 @@ Storage: ``<INSIGHT_DATA_CACHE>/instrument_master.sqlite3`` (WAL + busy_timeout,
 from __future__ import annotations
 
 import gzip
+import os
 import sqlite3
 import threading
 from datetime import date
@@ -115,6 +116,10 @@ def compress_old_dumps(cache_dir: Path, exchange: str, keep: Path) -> None:
             continue
         target = old.with_suffix(".csv.gz")
         if not target.exists():
-            with old.open("rb") as src, gzip.open(target, "wb") as dst:
+            # T-2494: the .gz appears only once it is complete. A copy cut off half-way used to leave a .gz that the
+            # next run took as done ("exists") before deleting the only complete copy, the .csv.
+            partial = target.with_name(target.name + ".part")
+            with old.open("rb") as src, gzip.open(partial, "wb") as dst:
                 dst.write(src.read())
+            os.replace(partial, target)
         old.unlink(missing_ok=True)

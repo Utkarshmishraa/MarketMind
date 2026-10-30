@@ -307,7 +307,16 @@ class KiteClient:
             self._set_rejected(None)
         if raw:
             return r.text
-        body = r.json()
+        # T-2494: a 200 whose body is not a JSON object (a cut-off body, an HTML error page from a proxy) used to escape
+        # as ValueError / AttributeError past every caller that handles KiteError, e.g. it ended the Recorder's whole
+        # minute pass. It is Kite's failure to answer, reported like any other.
+        try:
+            body = r.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            self.last_error = "Kite returned an unreadable response"
+            raise KiteError(self.last_error)
         if body.get("status") != "success":
             raise KiteError("Kite response was not successful")
         return body.get("data")
@@ -463,6 +472,9 @@ class KiteClient:
             else:
                 try:
                     text, served_day = await self._get(f"/instruments/{exchange}", raw=True), day
+                    if len(text.splitlines()) < 2:
+                        # T-2494: a 200 with no contract row is not today's list; stored, it was served all day
+                        raise KiteError("Kite returned an empty instrument list")
                 except KiteError as exc:
                     self._instruments_retry_at[exchange] = time.monotonic() + INSTRUMENTS_RETRY_S
                     if cached:                        # the list already held (an older day's) stays; nothing re-read
@@ -484,7 +496,11 @@ class KiteClient:
                         fetched_at = datetime.fromtimestamp(older[1].stat().st_mtime, IST)   # never "fresh today"
                 if served_day == day:
                     self.cache_dir.mkdir(parents=True, exist_ok=True)
-                    final.write_text(text, encoding="utf-8")
+                    # T-2494: written whole or not at all. A plain write cut off by a stop or a full disk left a
+                    # truncated list that every later read took as the complete day (is_file above): contracts missing.
+                    partial = final.with_name(final.name + ".part")
+                    partial.write_text(text, encoding="utf-8")
+                    os.replace(partial, final)
                     # DF-1: complete days are kept (compressed), never deleted: point-in-time contract identity.
                     from insight_data.instrument_master import compress_old_dumps
                     compress_old_dumps(self.cache_dir, exchange, final)
