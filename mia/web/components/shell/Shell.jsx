@@ -30,6 +30,7 @@ import {criticalNotice, railInitial, railReducer} from '@/lib/ui-core/rail.js';
 import {quoteStaleLimit} from '@/lib/ui-core/age.js';
 import {breakpointFor} from '@/lib/ui-core/breakpoint.js';
 import {ContractQuickViewDrawer, ContractQuickViewProvider} from '../chart/quick-view-context';
+import AskMarketMind from '../ask/AskMarketMind';
 import {DrawerProvider} from '../ui/Drawer';
 import {EmptySessionContext} from '../ui/EmptyState';
 import {useDismiss} from '../ui/Popover';
@@ -282,6 +283,9 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
       <div id="shell-rail" ref={railBox} className={styles.rail} data-testid="shell-rail" data-open={rail.open ? 'true' : 'false'}>
         <GlobalAlerts pathname={pathname} readOnly={status.machine?.readOnly} onSummary={onAlertSummary} />
       </div>
+      {/* T-2450 (owner D1, 30 Oct): Ask MarketMind, one floating button at the bottom right of every page; it carries the
+          page's subject (?symbol=) */}
+      <AskMarketMind search={search} />
       {about ? (
         <div ref={aboutBox} className={styles.help} role="dialog" aria-label="About this page" data-testid="page-about">
           <PageAbout pathname={pathname} />
