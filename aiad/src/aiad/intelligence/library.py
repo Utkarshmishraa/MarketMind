@@ -47,6 +47,13 @@ def _when(value: Any) -> datetime | None:
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
+def library_item(item: dict, now: datetime) -> bool:
+    """The ONE library rule (T-2478): news and notes only, never MIA's own records, never a future-dated story. The
+    desk (``retrieve``) and the client search's ``news_only`` switch (Ask MarketMind's facts card) both use it."""
+    published = _when(item.get("publishedAt"))
+    return item.get("sourceType") not in SKIP_TYPES and not (published and published > now)
+
+
 def retrieve(evidence: Any, search: Search, now: datetime) -> tuple[list[dict], list[dict], dict]:
     """(library section for the prompt, sources for the result, retrieval facts). Never raises."""
     symbol = subject_symbol(evidence)
@@ -56,8 +63,7 @@ def retrieve(evidence: Any, search: Search, now: datetime) -> tuple[list[dict], 
     try:
         for kwargs in ({"symbol": symbol}, {}):   # documents tagged with the symbol first, then ones that mention it
             for item in (search(symbol, limit=8, **kwargs).get("results") or []):
-                published = _when(item.get("publishedAt"))
-                if (item.get("sourceType") in SKIP_TYPES or (published and published > now)
+                if (not library_item(item, now)
                         or any(f["documentId"] == item.get("documentId") for f in found)):
                     continue
                 found.append(item)
