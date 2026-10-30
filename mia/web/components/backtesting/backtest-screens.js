@@ -188,4 +188,49 @@ export function howToRead(families, view) {
   };
 }
 
+const CHECK_NUM = v => (Math.round(v * 100) / 100).toLocaleString('en-IN');
+const STAGE = {
+  DEVELOPMENT_FAIL: 'Still short on the first test (the development days)',
+  PENDING_HOLDOUT_SAMPLE: 'Passed the first test; waiting for enough holdout trades',
+  FAILED: 'Failed its one holdout test',
+  REFUSED_SPENT_HOLDOUT: 'Its holdout days are already used',
+  REFUSED_REPEAT: 'Its holdout was already judged',
+};
+const EVIDENCE = {REAL_OPTION: 'real option prices', EQUITY: 'share prices', MODELLED: 'modelled option prices'};
+
+/** One missed check in plain words: what it has, what certification needs, by how much it is short. */
+export function checkText(c) {
+  const have = num(c.have), need = num(c.need), short = num(c.short);
+  if (c.kind === 'text' || have === null || need === null) return c.detail || 'cannot be measured yet';
+  if (c.kind === 'rupees') return `${rupees(have)} per trade, needs ${rupees(need)} or more`;
+  if (c.kind === 'share') return `${pct(have)}, needs ${pct(need)} or more`;
+  if (c.kind === 'p') return `score ${CHECK_NUM(have)}, needs to beat ${CHECK_NUM(need)}`;
+  return `${CHECK_NUM(have)} of ${CHECK_NUM(need)} needed${short !== null ? ` (${CHECK_NUM(short)} short)` : ''}`;
+}
+
+/**
+ * T-2432 (owner 30 Oct): the "closest to certified" card from `closest_to_certified` of GET backtest/families: the cells
+ * in the server's order (fewest failing checks, then smallest shortfall; no rule here), each with what it still misses.
+ * Research on modelled replay trades, labelled PAPER-SIMULATED. Unknown stays unknown; never a recommendation.
+ */
+export function closestView(body, limit = 8) {
+  const c = body?.closest_to_certified;
+  if (!c) return {state: 'missing', rows: [], more: 0};
+  if (c.state === 'UNAVAILABLE') return {state: 'na', reason: c.reason || 'no certification result yet', rows: [], more: 0};
+  const all = list(c.cells);
+  const t = c.thresholds || {};
+  return {
+    state: all.length ? 'ok' : 'empty', rows: all.slice(0, limit).map(r => ({
+      key: `${r.family}|${r.side}|${r.layer}`, rank: r.rank, title: `${familyName(r.family)} · ${r.side}`,
+      evidence: EVIDENCE[r.evidence] || 'modelled prices', stage: STAGE[r.status] || 'Not certified yet',
+      misses: `${r.failing} ${r.failing === 1 ? 'check' : 'checks'} to pass`,
+      checks: list(r.checks).map(k => ({id: k.id, label: k.label, text: checkText(k)})),
+    })), more: Math.max(0, all.length - limit),
+    old: c.current === false ? 'This list comes from a certification run for older rules.' : null,
+    bar: `Certification needs ${t.trades ?? '?'} trades, ${t.sessions ?? '?'} trading days, a day-by-day t-score of ${t.t_stat ?? '?'}, `
+      + `the false-discovery test at ${t.fdr_q ?? '?'} and ${t.holdout_trades ?? '?'} holdout trades.`,
+    basis: c.basis || null,
+  };
+}
+
 export {familyName};
