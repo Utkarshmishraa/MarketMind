@@ -13,7 +13,6 @@ for candidate in (AI_APP_ROOT,):
     if str(candidate) not in sys.path:
         sys.path.insert(0, str(candidate))
 
-from src.services import signal_calibration_service as scs  # noqa: E402
 from src.services import ticker_intelligence_service as tis  # noqa: E402
 from src.services import wealth_db  # noqa: E402
 
@@ -21,8 +20,6 @@ from src.services import wealth_db  # noqa: E402
 @pytest.fixture(autouse=True)
 def _isolated_db(monkeypatch, tmp_path):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "news.db"))
-    scs._PARAM_CACHE = None
-    scs._tables_initialized = False
 
 
 def _full_tech():
