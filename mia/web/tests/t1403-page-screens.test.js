@@ -6,7 +6,8 @@ import {chartKpis, sessionOf} from '../components/chart/chart-kpis';
 import {BOARD_AI_ON} from './e2e/support/ops-board-fixture';
 import LIVE_BOARD from './fixtures/t1623-board-live-24-oct.json';
 
-// T-1403 P5-P8 (T-1394 sections 6.5-6.8): the pure KPI / card mappers of System › Health, Backtest, News and Charts.
+// T-1403 P5-P8 (T-1394 sections 6.5-6.8): the pure KPI / card mappers of System › Health, Backtest, News (feed failures; the
+// rest of News: t2490-news-view.test.tsx) and Charts.
 // SIMULATED bodies shaped like the real payloads; each KPI names its source field; unknown stays unknown (never 0).
 const byId = list => Object.fromEntries(list.map(k => [k.id, k]));
 const NOW = Date.parse('2026-10-23T12:03:00+05:30');
@@ -124,34 +125,6 @@ describe('Backtest', () => {
   });
 });
 
-describe('News', () => {
-  const iso = ms => new Date(NOW - ms).toISOString();
-  const pages = [{fetchedAt: iso(60_000), ingestion: {sourceCount: 4, errors: [{source: 'x'}]}, items: [
-    {id: 'a', title: 'A', region: 'IN', publishedAt: iso(20 * 60_000), tickers: ['SBIN'], indiaImpact: [{channel: 'rates'}], verification: {sourceCount: 3}},
-    {id: 'b', title: 'B', region: 'IN', publishedAt: iso(26 * 3600_000)},
-    {id: 'c', title: 'C', region: 'Global', publishedAt: iso(5 * 60_000)},
-  ]}];
-  it('India KPIs count only India stories; World only the rest', () => {
-    const v = byId(newsKpis(pages, {tab: 'india', now: NOW}));
-    expect(v.today).toMatchObject({value: '1', change: '+1 in 1 h'});
-    expect(v.stocks).toMatchObject({value: '1', change: 'SBIN'});
-    expect(v.newest).toMatchObject({value: '20', unit: 'min ago'});
-    expect(v.india.value).toBe('1');
-    expect(v.outlets).toMatchObject({value: '4', change: '3 on the top story'});
-    expect(v.feed).toMatchObject({value: 'Partial', change: '1 source failed', state: 'act'});
-    expect(byId(newsKpis(pages, {tab: 'world', now: NOW})).newest.value).toBe('5');
-  });
-  it('uses the shared closed-market age treatment only when the shell confirms the market is closed', () => {
-    expect(newsKpis(pages, {tab: 'india', now: NOW, closed: true}).every(k => k.closed === true)).toBe(true);
-    expect(newsKpis(pages, {tab: 'india', now: NOW}).every(k => !k.closed)).toBe(true);
-  });
-  it('AI off: stored headlines; nothing read yet: loading; a failed read says so', () => {
-    expect(byId(newsKpis(pages, {tab: 'india', aiOff: true, now: NOW})).feed.value).toBe('Stored');
-    expect(newsKpis([undefined], {tab: 'india'}).every(k => k.loading)).toBe(true);
-    expect(newsKpis([undefined], {tab: 'india', failed: true}).every(k => k.reason === 'the news feed did not answer')).toBe(true);
-  });
-});
-
 describe('Charts', () => {
   const t0 = Math.floor(Date.parse('2026-10-08T09:15:00+05:30') / 1000);
   const closed = [0, 1, 2].map(i => ({time: t0 + i * 300, open: 100 + i, high: 103 + i, low: 99 + i, close: 101 + i, volume: 10}));
@@ -186,11 +159,12 @@ describe('Charts', () => {
 
 // T-1435: the Feed KPI carries every failed source by name (reason, when), not only a count.
 describe('News failed sources (T-1435)', () => {
+  const EMPTY = {stories: [], view: {mine: [], watch: [], other: [], india: [], market: [], touching: 0}};
   const at = new Date(NOW - 60_000).toISOString();
   const body = {fetchedAt: at, ingestion: {sourceCount: 4, errors: [{source: 'Reuters RSS', error: 'timeout'}, {name: 'ET RSS', message: 'HTTP 503'}, 'plain', {}]}, items: []};
   it('names each source, reads other key names, and falls back to the feed read time', () => {
-    const feed = byId(newsKpis([body], {tab: 'india', now: NOW})).feed;
-    expect(feed).toMatchObject({value: 'Partial', change: '4 sources failed'});
+    const feed = byId(newsKpis([body], {...EMPTY, now: NOW})).feed;
+    expect(feed).toMatchObject({value: 'Partial', change: '4 failed'});
     expect(feed.failures).toEqual([
       {source: 'Reuters RSS', error: 'timeout', at},
       {source: 'ET RSS', error: 'HTTP 503', at},
@@ -198,7 +172,7 @@ describe('News failed sources (T-1435)', () => {
       {source: 'News source', error: 'Request failed', at}]);
   });
   it('no failures: an empty list and "all sources read"', () => {
-    const feed = byId(newsKpis([{fetchedAt: at, ingestion: {sourceCount: 4}, items: []}], {tab: 'india', now: NOW})).feed;
+    const feed = byId(newsKpis([{fetchedAt: at, ingestion: {sourceCount: 4}, items: []}], {...EMPTY, now: NOW})).feed;
     expect(feed).toMatchObject({value: 'OK', failures: []});
   });
 });

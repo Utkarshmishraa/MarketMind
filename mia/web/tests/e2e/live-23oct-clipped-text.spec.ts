@@ -140,8 +140,8 @@ test('Backtest: example-trades table fits inside the drawer at 1366 and 851 px',
   }
 });
 
-// ── News: the dates of the pinned stories ─────────────────────────────────────────────────────────────────────────────
-test('News: every pinned story shows its whole date, even with several stock chips', async ({page}) => {
+// ── News: the time of each symbol row (T-2490: stories grouped by symbol; was the pinned stories) ───────────────────────
+test('News: every symbol row shows its whole time, even with chips beside the move', async ({page}) => {
   const iso = (msAgo: number) => new Date(SHELL_NOW.getTime() - msAgo).toISOString();
   const story = (id: string, msAgo: number, tickers: string[]) => ({id, title: `India story ${id} with a fairly long headline (fixture)`, url: `https://publisher.test/${id}`,
     source: 'Google News RSS | The Economic Times', publishedAt: iso(msAgo), region: 'IN', tickers, verification: {sourceCount: 2},
@@ -156,9 +156,9 @@ test('News: every pinned story shows its whole date, even with several stock chi
   for (const w of [1366, 851]) {
     await page.setViewportSize({width: w, height: 768});
     await page.goto('/news');
-    const pinned = page.locator('[data-card="stories-pinned"] [data-testid="news-story"]');
-    await expect(pinned.first()).toBeVisible({timeout: 40_000});
-    for (const row of await pinned.all()) {
+    const rows = page.locator('[data-testid="news-symbol-row"]');
+    await expect(rows.first()).toBeVisible({timeout: 40_000});
+    for (const row of await rows.all()) {
       const fit = await row.evaluate(r => {
         const t = r.querySelector('time')!.getBoundingClientRect(), box = r.getBoundingClientRect();
         return {timeRight: Math.round(t.right), rowRight: Math.round(box.right), width: Math.round(t.width)};

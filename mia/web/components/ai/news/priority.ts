@@ -1,25 +1,34 @@
-// T-2448 (owner 30 Oct 2026): News ranked by what touches the trader, pure (no DOM, no fetch). Stories already mapped
-// (./model StoryView, with the NSE `symbols` each is matched to) plus the trader's own symbols in; three groups out:
-//   1. "Your positions and holdings"  a story names a stock you hold or have an open position in (act now / watch)
-//   2. "Your watchlist and today's ideas"  a story names a stock on your outside-call watchlist or in a live MarketMind idea
-//   3. "The market"  everything else (index, sector and world stories)
-// A story sits in the highest group it qualifies for; inside a group the newest comes first (undated last). The stock's
-// move today sits beside each story: Kite's own day change for a holding, else the batched price read the page already
-// has; nothing is invented ("not available" when no price). Read only: nothing here is an order, and nothing here
-// approves or sizes a trade.
+// T-2448 / T-2490 (owner 30 Oct 2026: "look at the screen and understand what has to be done"): News grouped BY SYMBOL
+// and ranked by what touches the trader, pure (no DOM, no fetch). Stories already mapped (./model StoryView, with the NSE
+// `symbols` each is matched to) plus the trader's own symbols in; out:
+//   mine    one row per stock you have an open position in or hold (positions first, then holdings)
+//   watch   one row per stock on your outside-call watchlist or in a live MarketMind idea today (watchlist first)
+//   other   one row per other stock in the news
+//   india   stories that name no stock but have a channel into Indian markets
+//   market  every other story that names no stock
+// A symbol's tie is its highest one (position > holding > watchlist > idea > other); inside a section rows go by tie,
+// then the newest story first. A row holds EVERY loaded story naming its symbol (newest first), so its count is honest.
+// The stock's move today: Kite's own day change for a holding, else the batched price read the page already has;
+// nothing is invented ("move today not available"). Read only: nothing here is an order, approves or sizes a trade.
 import type {StoryView} from './model';
 
-export type NewsGroupId = 'mine' | 'watch' | 'market';
-export interface StockMove {pct: number | null; text: string}
-export interface RankedStory {story: StoryView; why: string; stock: string | null; move: StockMove | null}
-export interface NewsGroup {id: NewsGroupId; title: string; hint: string; stories: RankedStory[]}
-
-export const GROUP_TEXT: Record<NewsGroupId, {title: string; hint: string}> = {
-  mine: {title: 'Your positions and holdings', hint: 'Stories about stocks you hold or have an open position in'},
-  watch: {title: 'Your watchlist and today\'s ideas', hint: 'Stories about stocks on your outside-call watchlist or in a live MarketMind idea'},
-  market: {title: 'The market', hint: 'Index, sector and world stories'},
-};
+export type Tie = 'position' | 'holding' | 'watchlist' | 'idea' | 'other';
+export const TIES: readonly Tie[] = ['position', 'holding', 'watchlist', 'idea', 'other'];
+/** the one word per tie, on the row chip */
+export const TIE_WORD: Record<Tie, string> = {position: 'Position', holding: 'Holding', watchlist: 'Watchlist', idea: 'Idea', other: 'In the news'};
 export const MOVE_UNAVAILABLE = 'move today not available';
+
+export interface StockMove {pct: number | null; text: string}
+export interface SymbolRow {symbol: string; tie: Tie; ties: Tie[]; why: string; move: StockMove; stories: StoryView[]; newestAt: string | null; india: boolean}
+export interface NewsView {
+  mine: SymbolRow[];
+  watch: SymbolRow[];
+  other: SymbolRow[];
+  india: StoryView[];
+  market: StoryView[];
+  /** distinct stories naming a stock in mine or watch */
+  touching: number;
+}
 
 /** "RELIANCE26NOVFUT" / "NIFTY2511324500CE" / "RELIANCE" -> the stock or index it is about ("RELIANCE", "NIFTY"). */
 export const underlyingOf = (tradingsymbol: unknown): string => {
@@ -59,7 +68,7 @@ export function ideaSymbols(body: unknown): string[] {
     const p = item.payload || {}, c = p.contract || item.contract || {};
     return c.underlying || p.underlying || p.symbol || item.symbol || underlyingOf(c.tradingsymbol || item.tradingsymbol);
   }))];
-};
+}
 
 /** Today's move per symbol, in percent, from the reads the page holds. Kite's own holdings day change wins; the batched
  *  price read (ltp against the previous close) fills the rest. Anything else is absent, never guessed. */
@@ -80,39 +89,67 @@ export function movesBySymbol(holdingRows: ReadonlyArray<unknown> | null | undef
   return out;
 }
 
-export const moveText = (pct: number | null | undefined): string => (typeof pct === 'number' && Number.isFinite(pct)
-  ? `${pct >= 0 ? '+' : '−'}${Math.abs(pct).toFixed(2)}% today` : MOVE_UNAVAILABLE);
+/** "+1.20%" / "−0.40%" (a true minus sign), or the honest "move today not available". */
+export const movePct = (pct: number | null | undefined): string | null => (typeof pct === 'number' && Number.isFinite(pct)
+  ? `${pct >= 0 ? '+' : '−'}${Math.abs(pct).toFixed(2)}%` : null);
+export const moveText = (pct: number | null | undefined): string => {
+  const t = movePct(pct);
+  return t ? `${t} today` : MOVE_UNAVAILABLE;
+};
 
-const publishedMs = (s: StoryView) => Date.parse(String(s.publishedAt)) || 0;
-const newestFirst = (a: RankedStory, b: RankedStory) => publishedMs(b.story) - publishedMs(a.story);
+const ms = (iso: string | null | undefined) => Date.parse(String(iso)) || 0;
+const newestFirst = (a: StoryView, b: StoryView) => ms(b.publishedAt) - ms(a.publishedAt);
 
-export interface Mine {positions?: string[]; holdings?: string[]; watchlist?: string[]; ideas?: string[]; moves?: Map<string, number>}
+export interface Mine {positions?: string[]; holdings?: string[]; watchlist?: string[]; ideas?: string[]; moves?: ReadonlyMap<string, number>}
 
-/** The grouped, ranked board. Empty groups are left out. */
-export function rankStories(stories: ReadonlyArray<StoryView>, mine: Mine = {}): NewsGroup[] {
-  const pos = new Set(mine.positions || []), held = new Set(mine.holdings || []);
-  const wl = new Set(mine.watchlist || []), ideas = new Set(mine.ideas || []);
+const WHY: Record<Tie, (s: string) => string> = {
+  position: (s) => `You have an open position in ${s}`,
+  holding: (s) => `You hold ${s}`,
+  watchlist: (s) => `${s} is on your outside-call watchlist`,
+  idea: (s) => `${s} is in a live MarketMind idea today`,
+  other: () => 'A stock you do not hold or watch',
+};
+
+/** The page's grouped, ranked view. */
+export function groupBySymbol(stories: ReadonlyArray<StoryView>, mine: Mine = {}): NewsView {
+  const sets: Record<Exclude<Tie, 'other'>, Set<string>> = {position: new Set(mine.positions || []), holding: new Set(mine.holdings || []),
+    watchlist: new Set(mine.watchlist || []), idea: new Set(mine.ideas || [])};
   const moves = mine.moves || new Map<string, number>();
-  const groups: Record<NewsGroupId, RankedStory[]> = {mine: [], watch: [], market: []};
-  const first = (story: StoryView, test: (sym: string) => boolean) => story.symbols.find(test) || null;
+  const bySym = new Map<string, StoryView[]>();
+  const india: StoryView[] = [], market: StoryView[] = [];
   for (const story of stories) {
-    let id: NewsGroupId = 'market', stock: string | null = null, why = '';
-    const p = first(story, (s) => pos.has(s)), h = first(story, (s) => held.has(s));
-    const w = first(story, (s) => wl.has(s)), i = first(story, (s) => ideas.has(s));
-    if (p || h) { id = 'mine'; stock = p || h; why = p && h ? `You hold ${p} and have an open position in it` : p ? `You have an open position in ${p}` : `You hold ${h}`; }
-    else if (w || i) { id = 'watch'; stock = w || i; why = w ? `${w} is on your outside-call watchlist` : `${i} is in a live MarketMind idea today`; }
-    else { stock = story.symbols[0] || null; why = story.india ? 'Can move Indian markets' : stock ? 'A stock you do not hold' : 'Market-wide'; }
-    const pct = stock && moves.has(stock) ? (moves.get(stock) as number) : null;
-    groups[id].push({story, why, stock, move: stock ? {pct, text: moveText(pct)} : null});
+    if (!story.symbols.length) { (story.india ? india : market).push(story); continue; }
+    for (const sym of story.symbols) {
+      const list = bySym.get(sym) || [];
+      if (!list.some((s) => s.key === story.key)) list.push(story);
+      bySym.set(sym, list);
+    }
   }
-  return (['mine', 'watch', 'market'] as const).filter((id) => groups[id].length)
-    .map((id) => ({id, ...GROUP_TEXT[id], stories: groups[id].sort(newestFirst)}));
+  const rows: SymbolRow[] = [...bySym].map(([symbol, list]) => {
+    const ties = TIES.filter((t) => t !== 'other' && sets[t].has(symbol));
+    const tie: Tie = ties[0] || 'other';
+    const sorted = [...list].sort(newestFirst);
+    const pct = moves.has(symbol) ? (moves.get(symbol) as number) : null;
+    return {symbol, tie, ties: ties.length ? ties : ['other'], why: ties.length === 2 && ties[0] === 'position' && ties[1] === 'holding'
+      ? `You hold ${symbol} and have an open position in it` : WHY[tie](symbol),
+    move: {pct, text: moveText(pct)}, stories: sorted, newestAt: sorted[0]?.publishedAt || null, india: sorted.some((s) => s.india)};
+  });
+  rows.sort((a, b) => TIES.indexOf(a.tie) - TIES.indexOf(b.tie) || ms(b.newestAt) - ms(a.newestAt) || a.symbol.localeCompare(b.symbol));
+  const mineRows = rows.filter((r) => r.tie === 'position' || r.tie === 'holding');
+  const watchRows = rows.filter((r) => r.tie === 'watchlist' || r.tie === 'idea');
+  const touching = new Set([...mineRows, ...watchRows].flatMap((r) => r.stories.map((s) => s.key))).size;
+  return {mine: mineRows, watch: watchRows, other: rows.filter((r) => r.tie === 'other'),
+    india: india.sort(newestFirst), market: market.sort(newestFirst), touching};
 }
 
-/** The symbols the page should ask prices for: every symbol of a story in group 1 or 2 that Kite's holdings did not already
+/** The stocks of yours (mine + watch rows) with a move today known, biggest move (either way) first. */
+export function biggestMove(view: Pick<NewsView, 'mine' | 'watch'>): SymbolRow | null {
+  const known = [...view.mine, ...view.watch].filter((r) => typeof r.move.pct === 'number');
+  return known.sort((a, b) => Math.abs(b.move.pct as number) - Math.abs(a.move.pct as number))[0] || null;
+}
+
+/** The symbols the page should ask prices for: every stock of yours in the news that Kite's holdings did not already
  *  price, capped so one batched read stays small. */
-export function symbolsNeedingPrice(groups: ReadonlyArray<NewsGroup>, have: ReadonlyMap<string, number>, cap = 20): string[] {
-  const want: string[] = [];
-  for (const g of groups) if (g.id !== 'market') for (const r of g.stories) if (r.stock && !have.has(r.stock) && !want.includes(r.stock)) want.push(r.stock);
-  return want.slice(0, cap);
+export function symbolsNeedingPrice(view: Pick<NewsView, 'mine' | 'watch'>, have: ReadonlyMap<string, number>, cap = 20): string[] {
+  return [...view.mine, ...view.watch].map((r) => r.symbol).filter((s) => !have.has(s)).slice(0, cap);
 }
