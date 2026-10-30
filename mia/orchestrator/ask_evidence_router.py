@@ -160,7 +160,7 @@ async def aiad_news(symbol: str | None, timeout: float) -> dict[str, Any] | None
     if not token:
         raise RuntimeError("AIAD not configured")
     from orchestrator.loopback_url import service_client
-    params = {"q": symbol or "market", "limit": NEWS_LIMIT, **({"symbol": symbol} if symbol else {})}
+    params = {"q": symbol or "market", "limit": NEWS_LIMIT, "news_only": "true", **({"symbol": symbol} if symbol else {})}
     async with service_client(timeout) as client:
         r = await client.get(f"{base}/v1/knowledge/search", params=params, headers={"Authorization": f"Bearer {token}"})
     return r.json() if r.status_code == 200 else None
