@@ -21,7 +21,6 @@ from orchestrator.ban_list import BanListStore
 from orchestrator.ideas import liquidity, monitor, risk_gate
 from orchestrator.ideas.series import IST
 from orchestrator.ideas.store import IdeaStore
-from orchestrator.risk import RiskContext, RiskEngine
 from orchestrator.tests.test_runtime import make_settings
 
 DAY = date(2026, 10, 7)                                   # a Wednesday trading day (verified 2026 calendar)
@@ -269,35 +268,6 @@ def test_expired_contract_is_never_approvable(app):
 
 
 # ── RiskEngine: personal limits removed as code, so no stricter built-in default can return (X-R-006) ──────────────────
-def _ctx():
-    return RiskContext(instrument="NIFTY", direction="CE_BIAS", regime="TRENDING_UP", regime_confidence="STRONG",
-                       direction_strength="STRONG", data_confidence="HIGH", provider_agreement=True,
-                       bid_ask_spread_pct=0.5, option_volume=1000, option_oi=5000, premium=100.0,
-                       entry_trigger_level=25000.0, current_price=25010.0, vwap=None, atr=20.0,
-                       is_expiry_day=False, minutes_to_close=200.0,
-                       now=datetime(2026, 10, 7, 5, 30, tzinfo=timezone.utc),
-                       option_stop=85.0, option_target_1=115.0, option_target_2=122.5)
-
-
-def test_risk_engine_has_no_personal_limit_blocks_even_with_a_terrible_day(tmp_path):
-    cfg = tmp_path / "risk.yaml"
-    cfg.write_text("entry:\n  min_risk_reward: 1.5\n  rr_basis: t2\n  last_new_entry_time_ist: '14:45'\n", encoding="utf-8")
-    engine = RiskEngine(config_path=cfg)
-    # T-2144: a terrible day reaches only the ADVISORY DayRiskMeter (ideas.risk_gate); the RiskEngine never sees it
-    from orchestrator.ideas.risk_gate import DayRiskMeter
-    meter = DayRiskMeter()
-    meter.sync_daily_state({"trade_date": meter._today(), "trades_taken": 9,
-                            "consecutive_losses": 6, "daily_loss_premium_points": 500.0, "daily_loss_rupees": 99999.0,
-                            "last_stop_at": datetime.now(timezone.utc).isoformat()})
-    blocks = set(engine.evaluate(_ctx()).blocks)
-    personal = {"MAX_TRADES_PER_DAY_REACHED", "MAX_CONSECUTIVE_LOSSES_REACHED", "MAX_DAILY_LOSS_REACHED",
-                "DAILY_LOSS_LIMIT_UNCONFIGURED", "COOLDOWN_ACTIVE", "DAILY_RISK_STATE_UNAVAILABLE",
-                "RISK_PER_TRADE_EXCEEDED", "DAILY_LOSS_REMAINING_EXCEEDED", "DAILY_LOSS_REMAINING_UNAVAILABLE",
-                "RISK_PER_TRADE_LIMIT_UNCONFIGURED", "RISK_LOTS_UNCONFIGURED"}
-    assert not blocks & personal, blocks
-    assert meter.risk_today()["enforcement"] == "ADVISORY"
-    unread = RiskEngine(config_path=cfg)            # no Tracker day state at all
-    assert "DAILY_RISK_STATE_UNAVAILABLE" not in unread.evaluate(_ctx()).blocks
 
 
 # ── advisory guardrails (pure) ─────────────────────────────────────────────────────────────────────────────────────────

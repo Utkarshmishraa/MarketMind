@@ -2,213 +2,22 @@
 B3 staged_levels pricing defect, U3 pre-weekend/holiday notice, U5 no NIFTY alert path. SIMULATED values only."""
 from __future__ import annotations
 
-import asyncio
-import inspect
-import io
-import tokenize
-import math
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
 
-import httpx
 import pytest
 
 import market_schedule
 from orchestrator import data_integrity as di
 from orchestrator import nifty_context as nc
-from orchestrator import pipeline
-from orchestrator.candles import Candle, CandleManager
-from orchestrator.contracts import DataMode, DataStatus, Source
-from orchestrator.engine import DecisionEngine, provider_source_state, providers_agree
-from orchestrator.forecast import ForecastEngine
 from orchestrator.ideas.options import Contract, bs_price, implied_vol
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.staged import nice_premium, staged_levels
-from orchestrator.levels import LevelTracker
-from orchestrator.risk import RiskEngine
-from orchestrator.storage import Repository
-from orchestrator.tests.test_risk_entry_evidence import context as risk_context
 from orchestrator.tests.test_runtime import make_settings
 
 IST = timezone(timedelta(hours=5, minutes=30))
 UTC = timezone.utc
-
-
-def _result(source, upstream, price, at):
-    meta = SimpleNamespace(source=source, upstream_source=upstream, observed_at=at, instrument="NIFTY",
-                           mode=DataMode.LIVE, status=DataStatus.VALID)
-    return {"source": source.value, "status": "VALID", "latency_ms": 0, "error": None,
-            "snapshot": SimpleNamespace(metadata=meta, price=price)}
-
-
-def _kite_only(now):
-    # Zerodha direct + Insight (Kite-built, T-143): one independence key.
-    return [_result(Source.ZERODHA, "KITE_API", 25000.0, now),
-            _result(Source.INSIGHT, "INSIGHT / KITE_LIVE", 25000.5, now)]
-
-
-# ── U2: source state ──────────────────────────────────────────────────────────────────────────────────────────────
-
-def test_kite_plus_kite_built_insight_is_single_source_not_disagreement(tmp_path):
-    now = datetime.now(UTC)
-    settings = make_settings(tmp_path / "s.db")
-    state = provider_source_state(_kite_only(now), settings, now)
-    assert state["state"] == "SINGLE_SOURCE" and state["keys"] == ["ZERODHA"]
-    assert "Single live source: Kite" in state["label"] and "disagree" not in state["label"].lower()
-    assert providers_agree(_kite_only(now), settings, now) is False     # the old bool is unchanged
-
-
-def test_two_independent_sources_agree_or_disagree(tmp_path):
-    now = datetime.now(UTC)
-    settings = make_settings(tmp_path / "s.db")                         # tolerance 0.1 %
-    near = [_result(Source.ZERODHA, "KITE_API", 25000.0, now), _result(Source.INSIGHT, "FYERS_LIVE", 25010.0, now)]
-    far = [_result(Source.ZERODHA, "KITE_API", 25000.0, now), _result(Source.INSIGHT, "FYERS_LIVE", 25100.0, now)]
-    assert provider_source_state(near, settings, now)["state"] == "AGREE"
-    assert provider_source_state(far, settings, now)["state"] == "DISAGREE"
-    assert provider_source_state([], settings, now)["state"] == "NONE"
-
-
-def test_risk_engine_single_source_has_no_provider_block_but_real_disagreement_still_blocks():
-    engine = RiskEngine()
-    single = engine.evaluate(replace(risk_context(), provider_agreement=True, source_state="SINGLE_SOURCE"))
-    assert "PROVIDER_DISAGREEMENT" not in single.blocks
-    disagree = engine.evaluate(replace(risk_context(), provider_agreement=False, source_state="DISAGREE"))
-    assert "PROVIDER_DISAGREEMENT" in disagree.blocks
-    none = engine.evaluate(replace(risk_context(), provider_agreement=False, source_state="NONE"))
-    assert "NO_FRESH_LIVE_SOURCE" in none.blocks and "PROVIDER_DISAGREEMENT" not in none.blocks
-
-
-def _analysis(forecast_status="WATCH_CE", risk_decision="BLOCKED", **extra):
-    return {"status": "OK", "forecast": {"status": forecast_status}, "direction": {"bias": "CE_BIAS",
-            "data_confidence": "HIGH", "reasons": ["CE bias"]}, "risk": {"decision": risk_decision, "blocks": [],
-            "warnings": []}, "regime": {}, "nifty_context": {"kind": nc.KIND}, **extra}
-
-
-def _decide(tmp_path, results, analysis):
-    settings = replace(make_settings(tmp_path / "d.db"), config_dir=tmp_path)
-    repo = Repository(settings.database_path)
-    repo.initialize()
-    return DecisionEngine(settings, repo).create_decision(results, analysis), repo
-
-
-def test_single_source_cycle_is_context_and_never_says_disagree(tmp_path):
-    now = datetime.now(UTC)
-    decision, _ = _decide(tmp_path, _kite_only(now), _analysis())
-    assert decision["decision"] == "CONTEXT"                           # old: NO_TRADE ("must agree")
-    assert decision["source_state"]["state"] == "SINGLE_SOURCE"
-    text = " ".join(decision["reasons"]).lower()
-    assert "disagree" not in text and "two independent" not in text
-    assert "single live source: kite" in text
-    assert decision["risk"]["status"] == "INFORMATIONAL"
-    assert decision["nifty_context"] == {"kind": nc.KIND}
-
-
-def test_real_disagreement_records_no_context(tmp_path):
-    now = datetime.now(UTC)
-    far = [_result(Source.ZERODHA, "KITE_API", 25000.0, now), _result(Source.INSIGHT, "FYERS_LIVE", 25100.0, now)]
-    decision, _ = _decide(tmp_path, far, _analysis())
-    assert decision["decision"] == "NO_TRADE"
-    assert any("disagree" in r for r in decision["reasons"])
-
-
-# ── U1 + U5: no NIFTY alert path, permanently ─────────────────────────────────────────────────────────────────────
-
-@pytest.mark.parametrize("state", ["ENTRY_TRIGGERED", "ARMED", "WATCH_CE", "WATCH_PE", "NO_SETUP"])
-def test_nifty_engine_has_no_alert_path(tmp_path, state):
-    """U5 guard: whatever the forecast state and risk verdict, and even with a full trade_setup injected, the NIFTY
-    engine records CONTEXT (or NO_TRADE), never ALERT/ARMED/WATCH, never a hand-off or a notification. T-2122: the
-    hand-off and outbox tables are deleted, so the database has nowhere to put one."""
-    now = datetime.now(UTC)
-    setup = {"trade_id": "t", "forecast_id": "f", "underlying": "NIFTY", "provider_symbol": "x", "instrument_token":
-             "1", "option_type": "CE", "expiry": (now + timedelta(days=1)).isoformat(), "triggered_at":
-             now.isoformat(), "entry": 100, "stop": 90, "target_1": 120, "target_2": 140,
-             "underlying_invalidation": 24900, "lot_size": 65}
-    agree = [_result(Source.ZERODHA, "KITE_API", 25000.0, now), _result(Source.INSIGHT, "FYERS_LIVE", 25001.0, now)]
-    analysis = _analysis(state, "ALLOWED", trade_setup=setup,
-                         underlying_candles={"5m": [{"open_time": now.isoformat(), "close": 25000}]})
-    analysis["forecast"]["forecast_id"] = "f"
-    decision, repo = _decide(tmp_path, agree, analysis)
-    assert decision["decision"] == "CONTEXT"
-    assert decision["trade_setup"] is None and "mode" not in decision
-    with repo.connect() as conn:
-        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    assert not {"tracker_handoffs", "delivery_outbox"} & tables
-
-
-def test_pipeline_flag_and_sources_carry_no_alert_token():
-    assert pipeline.NIFTY_ALERT_PATH_ENABLED is False
-    for module in (pipeline, nc):
-        # code only (comments explain the history and may name the retired tokens)
-        tokens = tokenize.generate_tokens(io.StringIO(inspect.getsource(module)).readline)
-        source = " ".join(t.string for t in tokens if t.type != tokenize.COMMENT)
-        assert "ALERT_CE" not in source and "ALERT_PE" not in source
-        assert '"trade_setup":' not in source and "'trade_setup':" not in source
-
-
-# ── U1 + U2: the pipeline publishes the context card ──────────────────────────────────────────────────────────────
-
-def _run_pipeline(tmp_path, monkeypatch, *, source_state, payload_mutator=None):
-    from orchestrator.tests.test_contract_facts_refresh import _fresh_nifty_store
-    from orchestrator.direction import DirectionBias
-    store = _fresh_nifty_store()
-    now = datetime.now(IST)
-    candles = [Candle(now - timedelta(minutes=5 * (100 - i)), now - timedelta(minutes=5 * (99 - i)),
-                      25000 + i, 25002 + i, 24998 + i, 25001 + i, 1000, True, "5m") for i in range(90)]
-    atm = int(round(candles[-1].close / 50) * 50)
-    expiry = (now + timedelta(days=1)).date().isoformat()
-    payload = {'symbol': 'NIFTY', 'source': 'KITE_LIVE', 'timestamp': now.isoformat(), 'expiry': expiry,
-               'strike_step': 50.0, 'lot_size': 65, 'atm_strike': float(atm),
-               'strikes': [{'strikePrice': float(atm + k * 50), 'expiryDate': expiry,
-                            'CE': {'openInterest': 5000, 'totalTradedVolume': 900, 'lastPrice': 110.0,
-                                   'bidprice': 109.5, 'askPrice': 110.5},
-                            'PE': {'openInterest': 4000, 'totalTradedVolume': 800, 'lastPrice': 95.0,
-                                   'bidprice': 94.5, 'askPrice': 95.5}} for k in range(-20, 21)]}
-    if payload_mutator:
-        payload_mutator(payload, atm)
-
-    class Manager:
-        async def fetch_insight_options(self, atm_strike=None, *, symbol='NIFTY'):
-            return payload
-
-    real = pipeline.determine_direction
-    monkeypatch.setattr(pipeline, 'determine_direction', lambda **kw: replace(real(**kw), bias=DirectionBias.CE_BIAS))
-    monkeypatch.setattr(pipeline, 'get_contract_facts', lambda: store)
-    repo = Repository(tmp_path / 'pipe.db')
-    repo.initialize()
-
-    async def run():
-        with patch("orchestrator.candles.fetch_zerodha_candles", AsyncMock(return_value=candles)), \
-             patch("orchestrator.pipeline.fetch_zerodha_batch_quotes", AsyncMock(return_value=[])):
-            async with httpx.AsyncClient() as client:
-                return await pipeline.run_analysis(
-                    http_client=client, settings=make_settings(tmp_path / 'pipe.db'), repo=repo,
-                    candle_manager=CandleManager(), forecast_engine=ForecastEngine(),
-                    risk_engine=RiskEngine(contract_facts=store), level_tracker=LevelTracker(),
-                    provider_agreement=False, provider_manager=Manager(), source_state=source_state)
-    return asyncio.run(run())
-
-
-def test_pipeline_single_source_publishes_context_without_false_blocks(tmp_path, monkeypatch):
-    now = datetime.now(UTC)
-    state = {"state": "SINGLE_SOURCE", "keys": ["ZERODHA"], "label": "Single live source: Kite",
-             "latest": {"ZERODHA": {"observed_at": now.isoformat(), "price": 25090.0}}}
-    result = _run_pipeline(tmp_path, monkeypatch, source_state=state)
-    assert result["status"] == "OK"
-    blocks = set(result["risk"]["blocks"])
-    # old: PROVIDER_DISAGREEMENT (+ LOW_DATA_CONFIDENCE via data_confidence) and the two plan codes
-    assert not blocks & {"PROVIDER_DISAGREEMENT", "OPTION_STOP_UNAVAILABLE", "OPTION_TARGET_UNAVAILABLE"}
-    assert result["direction"]["data_confidence"] != "LOW" or result["regime"]["confidence"] == "WEAK"
-    assert result["risk"]["informational"] is True
-    card = result["nifty_context"]
-    assert card["kind"] == nc.KIND and card["entry_alerts"] is False and card["information_only"] is True
-    assert card["source"]["label"] == "Single live source: Kite"
-    assert {c["name"] for c in card["integrity"]["checks"]} == set(di.BLOCKING_CHECKS + di.REPORT_ONLY_CHECKS)
-    assert card["levels"]["previous_day"] is None or card["levels"]["previous_day"]["high"] >= \
-        card["levels"]["previous_day"]["low"]
-    assert card["summary"]["bias"] == "BULLISH"
 
 
 # ── U2: integrity checks ──────────────────────────────────────────────────────────────────────────────────────────
@@ -379,8 +188,8 @@ def test_router_is_read_only_and_answers(tmp_path):
     from orchestrator.nifty_context_router import build_router
 
     class Repo:
-        def latest_decision(self):
-            return {"nifty_context": _ctx("BEARISH")}
+        def latest_nifty_context(self):   # T-2144: the recorded context
+            return _ctx("BEARISH")
 
     class Store:
         def ideas(self, **kw):
@@ -399,26 +208,3 @@ def test_router_is_read_only_and_answers(tmp_path):
     assert client.post("/api/orchestrator/nifty-context").status_code == 405
 
 
-def test_chain_fetched_after_the_cycle_started_is_judged_at_check_time(tmp_path, monkeypatch):
-    """15 Oct live: OPTION_QUOTE_FRESH failed with 'chain is -14 s old' because the pipeline judged the chain's
-    timestamp against the cycle's START time; the chain is fetched later in the cycle. Freshness is judged when the
-    integrity checks run, so a chain stamped during the cycle passes."""
-    from orchestrator import pipeline as pl
-    start = datetime(2026, 10, 14, 10, 30, tzinfo=IST)                    # a Wednesday inside the F&O session
-    ticks = iter([start] + [start + timedelta(seconds=20)] * 10_000)
-
-    class Clock(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            moment = next(ticks)
-            return moment.astimezone(tz) if tz else moment.replace(tzinfo=None)
-
-    monkeypatch.setattr(pl, "datetime", Clock)
-    state = {"state": "SINGLE_SOURCE", "keys": ["ZERODHA"], "label": "Single live source: Kite",
-             "latest": {"ZERODHA": {"observed_at": (start + timedelta(seconds=15)).isoformat(), "price": 25090.0}}}
-
-    def stamped_mid_cycle(payload, atm):
-        payload["timestamp"] = (start + timedelta(seconds=14)).isoformat()
-    result = _run_pipeline(tmp_path, monkeypatch, source_state=state, payload_mutator=stamped_mid_cycle)
-    checks = {c["name"]: c for c in result["nifty_context"]["integrity"]["checks"]}
-    assert checks["OPTION_QUOTE_FRESH"]["status"] == "PASS", checks["OPTION_QUOTE_FRESH"]

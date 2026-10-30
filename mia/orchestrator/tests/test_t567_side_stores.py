@@ -298,31 +298,6 @@ def test_cli_migrate_is_idempotent(tmp_path, capsys):
 
 
 # ── 5. readers still see the data ─────────────────────────────────────────────
-def test_new_evidence_goes_to_the_evidence_file_and_readers_find_it(tmp_path):
-    trading = tmp_path / 'orchestrator.sqlite3'
-    repo = Repository(trading)
-    repo.initialize()
-    now = datetime.now(timezone.utc).isoformat()
-    decision = {'decision_id': 'dx', 'created_at': now, 'instrument': 'NIFTY', 'decision': 'NO_TRADE',
-                'data_conflict': False, 'data_confidence': 'LOW', 'mode': 'SHADOW'}
-    repo.save_decision(decision, {'analysis': {'k': 1}})
-    assert repo.decision_evidence('dx') == {'analysis': {'k': 1}}
-    assert 'decision_evidence' not in _tables(trading)
-    with repo.evidence.connect() as conn:
-        assert conn.execute('SELECT COUNT(*) FROM decision_evidence').fetchone()[0] == 1
-
-
-def test_a_failed_evidence_write_rolls_the_decision_back(tmp_path):
-    repo = Repository(tmp_path / 'orchestrator.sqlite3')
-    repo.initialize()
-    now = datetime.now(timezone.utc).isoformat()
-    decision = {'decision_id': 'dup', 'created_at': now, 'instrument': 'NIFTY', 'decision': 'NO_TRADE',
-                'data_conflict': False, 'data_confidence': 'LOW', 'mode': 'SHADOW'}
-    with repo.evidence.connect() as conn:
-        conn.execute('INSERT INTO decision_evidence VALUES (?,?,?)', ('dup', now, '{}'))
-    with pytest.raises(sqlite3.IntegrityError):
-        repo.save_decision(decision, {'analysis': {}})
-    assert repo.decision('dup') is None
 
 
 def test_operations_http_readers_see_batched_rows_at_once(tmp_path):

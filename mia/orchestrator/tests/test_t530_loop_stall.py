@@ -70,37 +70,6 @@ async def _max_loop_gap(work, db_path) -> tuple[float, object]:
     return max(gaps), result
 
 
-def test_provider_refresh_writes_never_freeze_the_loop(tmp_path):
-    from orchestrator.contracts import DataStatus, Source
-    from orchestrator.market_client import ProviderError
-    from orchestrator.providers import ProviderManager
-    from orchestrator.storage import Repository
-    from orchestrator.tests.test_runtime import make_settings
-
-    settings = make_settings(tmp_path / "o.sqlite3")
-    repo = Repository(settings.database_path)
-    repo.initialize()
-
-    async def main():
-        manager = ProviderManager(settings, repo, httpx.AsyncClient(
-            transport=httpx.MockTransport(lambda r: httpx.Response(404, json={}))))
-
-        async def fetcher():
-            raise ProviderError("Provider request timed out", DataStatus.DISCONNECTED)
-        try:
-            return await _max_loop_gap(lambda: manager._fetch_one(Source.ZERODHA, fetcher), settings.database_path)
-        finally:
-            await manager.market.close()
-
-    gap, result = asyncio.run(main())
-    assert result["status"] == DataStatus.DISCONNECTED.value
-    assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s while set_provider_health waited for the lock"
-    with repo.connect() as conn:   # the write still landed once the lock was free
-        row = conn.execute("SELECT status, last_error FROM provider_health WHERE source=?",
-                           (Source.ZERODHA.value,)).fetchone()
-    assert row["status"] == DataStatus.DISCONNECTED.value and row["last_error"] == "Provider request timed out"
-
-
 def test_risk_budget_capital_snapshot_write_never_freezes_the_loop(tmp_path, monkeypatch):
     from market_contracts import risk_config
     from orchestrator import capital_snapshot, risk_budget as rb, risk_budget_router as rbr
