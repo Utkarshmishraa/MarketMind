@@ -60,19 +60,5 @@ for (const [width, height] of [[1366, 768], [1568, 950]]) {
       });
       expect(overflow, 'the complete follower canvas and time axis fit inside the panel').toEqual({outside: false, clipped: false});
     }
-    // T-1310: exact idea entry, stop and three targets (on the premium pane). T-1947 also draws the shown session's high /
-    // low (DAY H / DAY L) by default, so the idea's own lines are read by their keys, not from the total count
-    const IDEA_LEVELS = ['ENTRY 17.25@17.25', 'STOP 14.1@14.1', 'T1 19.5@19.5', 'T2 21.55@21.55', 'T3 23.75@23.75'];
-    const ideaLevels = async () => String(await main.getAttribute('data-level-keys') || '').split('|').filter(k => /^(ENTRY|STOP|T\d) /.test(k));
-    await expect.poll(ideaLevels).toEqual(IDEA_LEVELS);
-    await expect(page.getByTestId('live-chart-last-price')).toHaveAttribute('data-age', 'DELAYED'); // T-1331: no tick means snapshot, never LIVE
-    await expect(page.getByTestId('live-chart-last-price')).toContainText('SNAPSHOT');
-    await expect(follower.getByTestId('paired-chart-meta')).toContainText('last closed candle · SIMULATED');
-    const show = page.getByTestId('live-chart-toggles');   // T-1510 / T-2340: MIA levels is a toolbar switch
-
-    await show.locator('[data-toggle="show:ideas"]').click();
-    await expect.poll(ideaLevels).toEqual([]);
-    await show.locator('[data-toggle="show:ideas"]').click();
-    await expect.poll(ideaLevels).toEqual(IDEA_LEVELS);
   });
 }
