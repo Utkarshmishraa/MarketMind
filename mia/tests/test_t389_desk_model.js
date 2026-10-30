@@ -55,7 +55,9 @@ test('sections (T-2111): My trades, Ready to take (server TAKE only), Watch only
   // every lane newest trigger time first; the BLOCKED card, the held card and the plan levels are Watch only
   assert.deepEqual(k.decide, ['q:A', 'q:B']);
   assert.deepEqual(k.watch, ['q:C', 'q:H', 'watch:W1']);
-  assert.deepEqual(desk.reviewRows.map(r => r.key), ['plan:today', 'pick:1', 'pick:2', 'obs:o1'], 'plan, picks, observed: Review › Watching');
+  assert.deepEqual(desk.reviewRows.map(r => r.key), ['pick:1', 'pick:2', 'obs:o1'], 'picks, observed: Review › Watching');
+  // T-2486 (owner 30 Oct): Today's plan left the Desk (it is the Dashboard's) - a plan read builds no Desk row
+  assert.ok(![...desk.rows, ...desk.reviewRows].some(r => r.kind === 'plan'), 'no plan row on the Desk');
   assert.deepEqual(desk.closedRows.map(r => r.key), ['closed:x1|' + iso(7)], 'the closed leg is kept for Review only');
   assert.equal(new Set(desk.rows.map(r => r.key)).size, desk.rows.length, 'one row per subject');
   // alerts are on their rows, not a separate list
@@ -87,11 +89,11 @@ test('ordering is stable across polls: P&L, verdict, alerts and server order nev
   assert.notEqual(acked.byKey.get('pos:25100').chip.text, 'STOP REACHED');
 });
 
-test('no Approve on watch, pick, observed, plan, TEST, BLOCKED or HELD rows', () => {
+test('no Approve on watch, pick, observed, TEST, BLOCKED or HELD rows', () => {
   const s = src();
   const desk = M.buildDesk(s, {now: NOW});
   const approveActs = row => M.caseSteps(row, s, {now: NOW})[4].actions.filter(a => ['approve', 'override', 'reject'].includes(a.id));
-  for (const key of ['watch:W1', 'pick:1', 'pick:2', 'obs:o1', 'plan:today', 'q:C', 'q:H']) {
+  for (const key of ['watch:W1', 'pick:1', 'pick:2', 'obs:o1', 'q:C', 'q:H']) {
     const row = desk.byKey.get(key);
     assert.equal(row.approvable, false, key);
     assert.deepEqual(approveActs(row), [], key);
