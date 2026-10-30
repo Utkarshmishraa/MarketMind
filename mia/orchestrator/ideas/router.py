@@ -690,10 +690,16 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         due = await asyncio.to_thread(due_lapses, store_for(mode))
         hard = (versions[0], tuple(sorted(due)))
 
-        async def build() -> tuple[bytes, str | None]:
-            response = await inbox_read(*args, due=due)
-            return response.body, response.headers.get(SERVER_TIMING)
-        _how, (body, timing) = await inbox_kept.read(args, hard, versions[1], build)
+        async def build() -> tuple[bytes, str | None, bool]:
+            from orchestrator.ideas import card_risk
+            token = card_risk.FAILED_INPUTS.set([])
+            try:
+                response = await inbox_read(*args, due=due)
+                failed = bool(card_risk.FAILED_INPUTS.get())
+            finally:
+                card_risk.FAILED_INPUTS.reset(token)
+            return response.body, response.headers.get(SERVER_TIMING), failed
+        _how, (body, timing, _failed) = await inbox_kept.read(args, hard, versions[1], build)
         return _inbox_response(body, timing)
 
     def _inbox_response(body: bytes, timing: str | None) -> Response:
@@ -703,6 +709,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         return response
 
     inbox_kept = KeptAnswers(lambda: kept_clock(), READ_REVALIDATE_SECONDS, READ_REVALIDATE_SECONDS,
+                             keepable=lambda answer: not answer[2],   # T-2422: never keep a list built on a failed read
                              on_error=lambda exc: logging.getLogger(__name__).warning(
                                  "inbox_list_rebuild_failed error=%s", type(exc).__name__))
 

@@ -413,7 +413,10 @@ def trades(sessions: int = 160, per_session: int = 10) -> list[dict]:
                         "slippage_rupees": 20.0, "risk_rupees": 1000.0, "reward_rupees": 1200.0, "cost_rupees": 60.0,
                         "horizon_complete": True, "market_trend": "TREND_DOWN", "market_vol": "NORMAL_VOL",
                         "alignment": "ALIGNED", "market_regime": "TREND_DOWN|NORMAL_VOL", "regime_key": KEY,
-                        "sector": None, "vol_bucket": None})
+                        "sector": None, "vol_bucket": None,
+                        # T-2421: the gate judges the managed exit (labelling.certify_exit); same figures here
+                        "managed_exit": {"outcome": "T1_BEFORE_STOP" if win else "STOP_FIRST",
+                                         "net_rupees": 900.0 if win else -600.0, "cost_rupees": 60.0}})
     return out
 
 
@@ -447,7 +450,7 @@ def test_holdout_is_evaluated_once_and_a_second_evaluation_is_refused(tmp_path):
 def test_development_failure_never_looks_at_the_holdout():
     rows = trades()
     for t in rows:
-        t["net_rupees"] = -abs(t["net_rupees"])
+        t["net_rupees"] = t["managed_exit"]["net_rupees"] = -abs(t["net_rupees"])   # T-2421: the judged exit too
     result = certify(rows, GATE, BT["gate_cache"], load_validation(), LIBRARY, "v1", lambda k: None)
     cell = [c for c in result["cells"] if c["family"] == "INTRADAY_BREAKDOWN"][0]
     assert result["records"] == [] and cell["status"] == "DEVELOPMENT_FAIL" and "holdout" not in cell

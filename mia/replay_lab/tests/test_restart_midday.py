@@ -111,7 +111,13 @@ def test_restart_midday_candidate_continues_with_no_store_errors(day_runs):
     assert failures(second, passes, day_runs["root"] / "candidate") == []
     # the stored idea goes on under the ids it was stored with: nothing withdrawn, replaced or re-sent
     assert stored(day_runs["root"] / "candidate")[:4] == stored(day_runs["root"] / "morning")
-    assert "IDEA_WITHDRAWN" not in second["sim"]["idea_events"] and not second["sim"]["inbox"].get("OPTION_IDEA")
+    # T-2348 (owner 30 Oct: flat by close): the afternoon runs to the plan exit (15:15), where the open option idea is
+    # closed as a TIME_EXIT (PLAN_EXIT) - the only new event after the restart, and its exit notice the only new inbox
+    # row; nothing withdrawn, and no idea card re-sent
+    events, inbox = second["sim"]["idea_events"], second["sim"]["inbox"]
+    assert "IDEA_WITHDRAWN" not in events and set(events) <= {"TIME_EXIT"}
+    assert inbox.get("OPTION_IDEA", 0) == events.get("TIME_EXIT", 0)
+    assert [t for _, t, _ in stored(day_runs["root"] / "candidate")[4:]] == ["TIME_EXIT"] * events.get("TIME_EXIT", 0)
 
 
 def test_restart_midday_catches_the_23_oct_problem(day_runs):

@@ -206,7 +206,7 @@ def label_option_trade(entry: float, stop: float, targets: list[float], lot_size
 # docs/reviews/2026-10-30-strategy-research.md H3c / P1: half the position exits at T1; the other half moves its stop to
 # the entry price and runs to T2 = entry + runner_t1_multiple x (T1 - entry); everything still open is flat by the plan
 # exit (D-001 revised, T-2348). Scored in its own cells next to the in-force t1_or_stop labelling (validation.yaml
-# labelling.managed_exit); the certification still judges t1_or_stop until the owner moves it.
+# labelling.managed_exit); T-2421 (owner 30 Oct): the gate and the certification judge it (labelling.certify_exit).
 MANAGED_EXIT = "managed_exit"
 
 

@@ -287,7 +287,9 @@ def tr(symbol, session, net, outcome="T1_BEFORE_STOP", horizon_end=None, sector=
             "session": session, "entry_at": f"{session}T10:00:00+05:30", "outcome": outcome, "net_rupees": net,
             "horizon_end": horizon_end or session, "horizon_complete": True, "regime_key": "TREND_UP|NORMAL_VOL|ALIGNED",
             "slippage_rupees": 20.0, "risk_rupees": 1000.0, "reward_rupees": 720.0, "cost_rupees": 100.0,
-            "sector": sector, "vol_bucket": "VOL2", **extra}
+            "sector": sector, "vol_bucket": "VOL2",
+            # T-2421: the cells judge the managed exit (labelling.certify_exit); same figures here
+            "managed_exit": {"outcome": outcome, "net_rupees": net, "cost_rupees": 100.0}, **extra}
 
 
 ALL_SESSIONS = {**CONFIG, "gate_cache": {**CONFIG["gate_cache"], "development_only": False}}
@@ -307,7 +309,8 @@ def test_a_future_trade_never_counts():
     out = stats.gate_cells(trades, ALL_SESSIONS, as_of="2026-11-10", holdout_fraction=0.25, calibration=[],
                            min_train=1)
     assert _cell(out)["n"] == 1 and _cell(out)["expectancy"] == 100.0
-    trades[1]["net_rupees"] = trades[2]["net_rupees"] = 10 ** 6       # rewrite the future: nothing changes
+    for t in trades[1:3]:                                             # rewrite the future: nothing changes
+        t["net_rupees"] = t["managed_exit"]["net_rupees"] = 10 ** 6
     again = stats.gate_cells(trades, ALL_SESSIONS, as_of="2026-11-10", holdout_fraction=0.25, calibration=[],
                              min_train=1)
     assert again["cells"] == out["cells"]

@@ -67,6 +67,64 @@ def test_capture_and_unknown_services_are_refused():
     assert any("no changed files" in x for x in hp.refusals("web", []))
 
 
+CAPTURE_LINE = "market-data captures market data; it is not rebuilt in market hours (T-1130)"
+
+
+def test_t2208_market_data_without_the_owner_reason_keeps_the_refusal_plus_one_line_naming_the_flag():
+    r = hp.refusals("market-data", ["mia/insight_data/chain.py"])
+    assert r[0] == CAPTURE_LINE   # word for word
+    assert len(r) == 2 and "-OwnerReason" in r[1] and "market-data" in r[1]
+
+
+def test_t2208_market_data_with_the_owner_reason_is_planned_with_its_own_tests():
+    assert hp.EMERGENCY == ("market-data",)
+    changed = ["mia/insight_data/chain.py", "mia/insight_data/tests/test_chain.py", "docs/BOARD.md"]
+    assert hp.refusals("market-data", changed, owner_approved=True) == []
+    files = {"mia/insight_data/tests/test_chain.py": "from insight_data.chain import x\n",
+             "mia/insight_data/tests/test_other.py": "import json\n", "tests/ops/test_t1253_hotfix_lane.py": ""}
+    read = lambda p: files.get(p, "")   # noqa: E731
+    ls = lambda pre, suf: sorted(f for f in files if f.startswith(pre) and f.endswith(suf))   # noqa: E731
+    assert "refused" in hp.plan("market-data", changed, read, ls, "")   # without the reason: refused as before
+    res = hp.plan("market-data", changed, read, ls, "", owner_approved=True)
+    assert "refused" not in res and res["run_dir"] == "mia" and res["pytest"] == ["insight_data/tests/test_chain.py"]
+
+
+def test_t2208_the_owner_reason_lifts_no_other_rule():
+    for changed, why in ((["mia/insight_data/x.py", "mia/config/risk.yaml"], "shared config"),
+                         (["mia/insight_data/x.py", "mia/orchestrator/y.py"], "touches 2 services"),
+                         (["mia/insight_data/x.py", "deploy/docker/compose.yaml"], "deploy")):
+        assert any(why in x for x in hp.refusals("market-data", changed, owner_approved=True)), changed
+    # a change outside market-data's own files is refused even with the reason
+    assert any("not market-data" in x for x in hp.refusals("market-data", ["mia/server/src/app.py"], owner_approved=True))
+
+
+def test_t2208_jobs_and_the_collector_stay_refused_with_the_owner_reason():
+    for svc, f in (("jobs", "mia/batch_scheduler/loop.py"), ("live-signals", "mia/signal_engine/x.py")):
+        r = hp.refusals(svc, [f], owner_approved=True)
+        assert r[0] == f"{svc} captures market data; it is not rebuilt in market hours (T-1130)"
+        assert any("market-data only" in x for x in r)
+        assert not any("-OwnerReason '" in x for x in hp.refusals(svc, [f]))   # no flag hint where it cannot help
+
+
+def test_t2208_the_cli_and_the_runner_pass_the_owner_approval(tmp_path):
+    (tmp_path / "mia/insight_data/tests").mkdir(parents=True)
+    (tmp_path / "mia/insight_data/tests/test_chain.py").write_text("from insight_data.chain import x\n", encoding="utf-8")
+    (tmp_path / "changed.txt").write_text("mia/insight_data/chain.py\n", encoding="utf-8")
+    args = ["plan", "--root", str(tmp_path), "--service", "market-data", "--changed", str(tmp_path / "changed.txt"),
+            "--off-market"]
+    assert hp.main(args) == 3
+    assert hp.main(args + ["--owner-approved"]) == 0
+    assert 'OWNER=(); [ "${3:-}" = "--owner-approved" ] && OWNER=(--owner-approved)' in CHECK
+    assert '"${OFF[@]}" "${OWNER[@]}" >"$OUT/plan.txt"' in CHECK
+    hot = MM[MM.index("'hotfix' {"):MM.index("'dev' {")]
+    assert "TakeOption $Rest '-OwnerReason'" in hot and "Get-MmEmergencyHotfix" in hot
+    assert "if ($em.Lane) { $checkArgs += '--owner-approved'" in hot
+    # the old refusal line stays word for word
+    assert ('Say "hotfix REFUSED for $sha ($service): it waits for $(FreezeEnd) and the full gate (mm gate, then mm '
+            'deploy)"; exit 3') in hot
+    assert "feed-up" not in hot and "DeployCollector" not in hot   # the collector's project is never touched
+
+
 # ---------------------------------------------------------------- python selection
 TESTS = {
     "orchestrator/tests/test_risk_gate.py": "from orchestrator.risk_gate import evaluate\n",
