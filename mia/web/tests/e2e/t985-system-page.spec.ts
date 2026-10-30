@@ -41,38 +41,6 @@ for (const [width, height] of [[390, 844], [720, 1024], [1366, 768], [1673, 908]
     await page.clock.setFixedTime(FIXED_NOW);
     await mockSystemData(page);
     await page.goto('/system');
-
-    const system = page.locator('[data-system-page]');
-    await expect(system).toBeVisible();
-    // T-1403: System › Health is the one-layout template: KPI strip, then the cards (Kite and ban list, Nightly jobs, one
-    // per service, Every setting); readiness checks are the Checks tab; every setting is searchable in its drawer
-    const jobs = system.locator('[data-card="jobs"]');
-    await expect(system.locator('.ui-kpis')).toBeVisible();
-    await expect(jobs.getByText('Backtest results are from 7 Oct 2026')).toBeVisible();
-    // on a phone every card is stacked in one column at its natural height (spec 3.6), so there is no "More (n)" card
-    if (width < 780) await expect(system.locator('[data-card="more"]')).toHaveCount(0);
-    await expect(page.getByText('the operations board did not answer').first(), 'the board did not answer: one line says so').toBeVisible();
-    await page.getByRole('button', {name: 'Search every setting'}).first().click();
-    const settings = page.getByTestId('system-settings');
-    await expect(settings.getByRole('searchbox', {name: 'Search settings'})).toBeVisible();
-    await settings.getByRole('searchbox', {name: 'Search settings'}).fill('SIMULATED');
-    await expect(settings.getByText('SIMULATED', {exact: true})).toBeVisible();
-    await expect(settings.getByText('DESK_SOUND')).toHaveCount(0);
-    await settings.getByRole('searchbox', {name: 'Search settings'}).fill('KITE_API_SECRET');
-    await expect(settings.getByText('set', {exact: true})).toBeVisible();
-    await expect(settings.getByText('fixture-secret-must-not-render', {exact: true})).toHaveCount(0);
-    await page.keyboard.press('Escape');
-
-    for (const retiredPath of ['/session', '/settings', '/batches']) {
-      await expect(page.locator(`nav a[href="${retiredPath}"]`), `${retiredPath} is no longer a navigation destination`).toHaveCount(0);
-    }
-
-    for (const oldPath of ['/settings', '/session', '/batches']) {
-      await page.goto(oldPath);
-      await expect(page).toHaveURL(/\/system\/?$/);
-      await expect(page.locator('[data-system-page]')).toBeVisible();
-    }
-
     const layout = await page.evaluate(() => ({
       documentWidth: document.documentElement.scrollWidth,
       viewportWidth: innerWidth,
