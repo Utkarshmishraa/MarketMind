@@ -26,10 +26,10 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
     await expect(page.locator('[data-kpi="price"] .ui-kpi-value')).not.toHaveText('Not available');
     await expect(page.getByRole('link', {name: 'Open in Trades', exact: true})).toBeVisible();
     await expect(page.getByRole('link', {name: 'Open in Personal trades', exact: true})).toHaveCount(0);
-    // the open leg: BUY 130, stop now 112, Target 1 131.6 -> rupees for the 130 shown with a sign
+    // the open leg: BUY 130, stop in force 112 (T-2050), Target 1 131.6 -> rupees for the 130 shown with a sign
     await expect(page.locator('[data-kpi="stop"]')).toContainText('-₹');
     await page.locator('[data-kpi="stop"]').click();
-    await expect(page.locator('.ui-drawer')).toContainText(/Stop now 112(\.00)?; rupees for 130/);
+    await expect(page.locator('.ui-drawer')).toContainText(/Stop in force 112(\.00)? \(MIA rule\); rupees for 130/);
     await page.keyboard.press('Escape');
     await page.locator('[data-kpi="t1"]').click();
     await expect(page.locator('.ui-drawer')).toContainText(/Target 1 131\.60?; rupees for 130/);

@@ -17,7 +17,7 @@ test('T-1919 Charts browses and filters the existing ticker universe and opens t
   await page.goto('/chart');
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
   const search = page.getByRole('searchbox', {name: /Search stocks/});
-  await expect(page.getByTestId('chart-pick-bar')).toContainElement(search);   // T-2340: above the charts
+  await expect(page.getByTestId('chart-pick-bar').getByRole('searchbox', {name: /Search stocks/})).toBeVisible();   // T-2340: above the charts
   await search.fill('t');
   await expect(page.getByTestId('chart-stock-results')).toContainText('Tata Consultancy Services');
   await search.fill('tata');

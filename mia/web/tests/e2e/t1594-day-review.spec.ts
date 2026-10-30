@@ -93,7 +93,8 @@ test('T-1594 after the close: every card of the session with its outcome after c
   await expect(page.locator('[data-review-card="WIN"]')).toContainText('+₹1,210 per lot after costs');
   await expect(page.locator('[data-kpi="review"]')).toContainText('5');
   await expect(page.locator('[data-kpi="net"]')).toContainText('−₹135');
-  await expect(page.locator('[data-group="stop"]')).toContainText('Stopped out');
+  // the group's section (T-2491: the result bar and the day's story carry data-group too)
+  await expect(page.locator('section[data-group="stop"]')).toContainText('Stopped out');
   // Stopped out: HELD (11:05) then THIN (13:20); marking HELD moves it after THIN (the ones you have not marked first)
   expect((await order(page)).filter(id => id === 'HELD' || id === 'THIN')).toEqual(['HELD', 'THIN']);
   const held = page.locator('[data-review-card="HELD"]');

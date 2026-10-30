@@ -20,34 +20,22 @@ async function mockPortfolio(page: Page) {
 }
 
 for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
-  test(`T-1095 Trades › Holdings Kite table and allocation at ${width}x${height}`, async ({page}) => {
+  test(`T-1095 Trades › Holdings Kite table fits its card at ${width}x${height}`, async ({page}) => {
     await page.setViewportSize({width, height});
     await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
     await mockPortfolio(page);
     await page.goto('/portfolio');
 
     const table = page.getByTestId('kite-holdings-table');
-    const allocation = page.getByRole('img', {name: /Allocation of 2 Kite holdings/});
     const emptyImport = page.getByTestId('portfolio-empty-import');
     await expect(table).toBeVisible({timeout: 30_000});
-    await expect(allocation).toBeVisible();
     await expect(emptyImport).toBeVisible();
     await expect(emptyImport.locator('summary')).toHaveText('No imported holdings yet. Kite holdings stay separate.');
     await expect(emptyImport).not.toHaveAttribute('open', '');
-
-    const tableBox = await table.boundingBox();
-    const allocationBox = await allocation.boundingBox();
-    expect(tableBox, 'the Kite table has measurable geometry').not.toBeNull();
-    expect(allocationBox, 'the allocation chart has measurable geometry').not.toBeNull();
-    // T-1394 port (spec 6.3, Trades › Holdings): the allocation and the table share the "Kite holdings" card (allocation
-    // first, then the table). Replaced: "table left of the allocation" (a layout value of the old page); kept: the two never
-    // overlap and both sit inside that card.
-    const overlap = !(tableBox!.x + tableBox!.width <= allocationBox!.x + 1 || allocationBox!.x + allocationBox!.width <= tableBox!.x + 1
-      || tableBox!.y + tableBox!.height <= allocationBox!.y + 1 || allocationBox!.y + allocationBox!.height <= tableBox!.y + 1);
-    expect(overlap, 'the Kite table and the allocation chart do not overlap').toBe(false);
+    // T-2446 (30 Oct) removed the allocation donut (one place per figure: the shares of the portfolio are in the
+    // Concentration card); the table stays in the "Kite holdings" card
     const card = page.locator('[data-card="kite"]');
     await expect(card.getByTestId('kite-holdings-table')).toHaveCount(1);
-    await expect(card.getByRole('img', {name: /Allocation of 2 Kite holdings/})).toHaveCount(1);
     // the table fits its card (the gate on cfcd0612 measured its right edge at 1437 px in a 1366 px window)
     const fit = await card.evaluate(el => {
       const body = el.querySelector('.ui-card-body') as HTMLElement, t = el.querySelector('[data-testid="kite-holdings-table"]') as HTMLElement;

@@ -115,5 +115,10 @@ export const MORE_VIEWS: typeof PAGES = [
     await mockSystem(page);
     await page.route('**/development/board', r => r.fulfill(json(DEV_BOARD)));
     await page.route('**/development/summary', r => r.fulfill(json(DEV_BOARD)));
+    // T-2444: an opened ticket reads its full row (?ticket=<id>)
+    await page.route('**/development/board?ticket=*', r => {
+      const id = new URL(r.request().url()).searchParams.get('ticket');
+      return r.fulfill(json({item: DEV_BOARD.items.find(row => row.id === id) || null}));
+    });
   }},
 ];

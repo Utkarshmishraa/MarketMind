@@ -1,5 +1,7 @@
 import {test, expect, type Page} from './support/test';
-import {PAGES, MORE_VIEWS, mockOptions} from './support/sweep-pages';
+import {PAGES, MORE_VIEWS} from './support/sweep-pages';
+import {mockShell} from './support/shell-fixtures';
+import {mockInsightContext} from './support/config-context';
 import {type DeskFixture, openNew, readyNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 import * as F from '../market-insight-fixtures.js';
 
@@ -13,6 +15,19 @@ import * as F from '../market-insight-fixtures.js';
 // UX: the page beside the drawer is not covered (no scrim), focus goes into the drawer and back to the opener.
 // Fails on the old app: Options drew its chart drawers as a second overlay (own scrim, aria-modal) over the page's card
 // drawer, the quick view and the Dashboard research drawer were second drawers too, and no drawer had a Back step.
+
+/** Market insight · NIFTY (T-2449: the research page with the options tool first): SIMULATED Insight reads. */
+async function mockOptions(page: Page) {
+  const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
+  await mockShell(page);
+  await mockInsightContext(page, F.CONTEXT_CONFIG);
+  await page.route('**/api/market-insight/market/session*', r => r.fulfill(json(F.OPEN)));
+  await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json(F.OI)));
+  await page.route('**/api/market-insight/signals/atm-signals*', r => r.fulfill(json(F.ATM)));
+  await page.route('**/api/market-insight/signals/smart-money/*', r => r.fulfill(json(F.SMART_MONEY)));
+  await page.route('**/api/market-insight/market/option-chain/*', r => r.fulfill(json(F.CHAIN)));
+  await page.route('**/api/market-insight/signals/decision/*', r => r.fulfill(json(F.DECISION)));
+}
 
 const DRAWER = '.ui-drawer';
 const OPEN = '.ui-drawer[data-open="true"]';
@@ -136,7 +151,7 @@ test('T-1666 Options, the screenshot: 5-minute option chart and Liquidity and co
   await watchDrawers(page);
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockOptions(page);
-  await page.goto('/market-insight');
+  await page.goto('/market-insight?symbol=NIFTY');
   await settle(page);
   const card = page.locator('article.ui-card[data-card="liquidity"]');
   // the order of the screenshot: the 5-minute option chart is open, then Liquidity and cost is opened

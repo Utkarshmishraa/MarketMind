@@ -1,6 +1,6 @@
 import {test, expect} from './support/test';
 import {mockShell} from './support/shell-fixtures';
-import {openNew, readyNew, startDeskFixture} from './support/react-desk';
+import {openNew, readyNew, startDeskFixture, unfoldAll} from './support/react-desk';
 import stock from '../fixtures/t2082-oct27-stock.json';
 const routes = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/system', '/portfolio', '/system?tab=ai'];
 for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080]]) {
@@ -13,7 +13,10 @@ for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080
           payload: {...stock.payload, idea_id: `scroll-idea-${i}`}}));
         await openNew(page, fx, {fixedTime: new Date('2026-10-27T11:05:00+05:30'), override: u => u.pathname.endsWith('/monitor')
           ? {...fx.snapshot, active: [], waiting: [], alerts: [], queue: {items, held: [], blocked: [], hard_to_exit: [], notices: [], watch: []}} : undefined});
-        if (width === 384) await page.getByTestId('desk-phone-tabs').getByRole('button', {name: /^Ideas/}).click();
+        if (width === 384) {
+          await page.getByTestId('desk-phone-tabs').locator('[data-tab="ideas"]').click();   // T-2129: "Ready / watch"
+          await unfoldAll(page);   // the phone folds the Watch only section
+        }
         await readyNew(page);
         const row = page.locator('[data-asset="stock"] > section[data-lane="watch"] [data-testid="desk-row"]').last();
         await row.scrollIntoViewIfNeeded();
@@ -69,10 +72,16 @@ for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080
         }
         const shell = page.locator('#shell-content');
         await expect(shell).toBeVisible();
+        // T-2449 / T-2482: Market insight draws its options tool after mount; the long content goes in once it is there
+        if (route === '/market-insight') await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
         // Layout stress fixture: long read-only content in the page, rather than an
         // artificially tall shell. Every route uses the same shell scroll contract.
         await shell.evaluate(root => {
-          const page = root.querySelector('.ui-page') || root.firstElementChild || root;
+          // T-2419: beside a list the main column (the case) is pinned and scrolls on its own (overscroll contained), and
+          // the list is what extends the page: on such a page the long content goes in the list
+          // (Market insight is two templates, the options tool then the research details: the last one ends the page)
+          const pages = root.querySelectorAll('.ui-page');
+          const page = root.querySelector('.ui-list') || pages[pages.length - 1] || root.firstElementChild || root;
           const details = document.createElement('section');
           details.setAttribute('data-testid', 'long-readonly-details');
           details.style.flex = 'none';
@@ -83,7 +92,10 @@ for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080
           page.append(details);
         });
         const before = await shell.evaluate(n => n.scrollTop);
-        await shell.hover();
+        // the wheel goes over the list column where a page has one (over the pinned case it scrolls the case, T-2419)
+        const list = page.locator('.ui-list').first();
+        if ((await list.count()) && await list.isVisible()) await list.hover({position: {x: 20, y: 20}});
+        else await shell.hover();
         await page.mouse.wheel(0, height);
         await expect.poll(() => shell.evaluate(n => n.scrollTop)).toBeGreaterThan(before);
         await shell.evaluate(n => { n.scrollTop = n.scrollHeight; });
