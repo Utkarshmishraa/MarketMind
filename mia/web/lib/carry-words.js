@@ -1,6 +1,6 @@
 "use strict";
 
-// T-2100 (owner 28 Oct 2026): a carried option (NRML / CNC, expiry after today) has no 15:15 plan exit; the Desk's MY
+// T-2100 (owner 28 Oct 2026): a carried option (NRML / CNC, expiry after today) has no plan exit; the Desk's MY
 // TRADES row and the Trades position card show what holding it means instead. The numbers are the Tracker's
 // (time_facts.carry, built once in mia/orchestrator/option_guide.py time_facts); this file only puts them into words.
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -26,7 +26,8 @@ function carryWords(timeFacts) {
     expiry: `${kind}${day ? ` ${day}` : ''}${sessions}`,
     cost, costTitle: c.holding_cost_label || '',
     gap: c.gap_note || 'Overnight gap risk: the stop does not protect against a gap',
-    noPlanExit: 'Carried position: no 15:15 exit (the plan exit time is for intraday plans)',
+    // T-2500: the plan exit time is the Tracker's (time_stop.last_exit_ist, one config value), never a literal here
+    noPlanExit: `Carried position: no ${/^\d{2}:\d{2}$/.test(String(c.plan_exit_hhmm || '')) ? `${c.plan_exit_hhmm} ` : 'plan '}exit (the plan exit time is for intraday plans)`,
   };
 }
 

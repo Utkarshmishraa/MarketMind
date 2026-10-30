@@ -343,11 +343,15 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
         if kind is None:
             out["carry"]["unavailable"]["expiry_kind"] = "weekly or monthly unknown (the tradingsymbol did not parse)"
     # plan exit (policy, early_exit.yaml time_stop.last_exit_ist) unless the caller gives one; none for a carried plan
-    if plan_exit is None and rule["applies"]:
+    last = None
+    if plan_exit is None:
         try:
             last = market_schedule.resolve_time((cfg.get("time_stop") or {}).get("last_exit_ist"), today, schedule)
         except Exception:  # noqa: BLE001
             last = None
+    if "carry" in out and last is not None:   # T-2500: the carried plan's words name the plan exit by this one time
+        out["carry"]["plan_exit_hhmm"] = last.strftime("%H:%M")
+    if plan_exit is None and rule["applies"]:
         plan_exit = datetime.combine(today, last, IST) if last else None
     if plan_exit is not None:
         out["plan_exit_at"] = plan_exit.astimezone(IST).isoformat(timespec="minutes")
