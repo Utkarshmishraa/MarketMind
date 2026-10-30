@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {NetKpi} from '../components/personal/Performance.jsx';
-import {knowledgeCards} from '../components/ai/ai-screens';
+import {readCard} from '../components/ai/ai-screens';
 import {breadthFor} from '../components/market-insight/Questions.jsx';
 import {sessionPoints, timelineSeries} from '../components/market-insight/OiAnalyticsTab.jsx';
 import {BOARD_AI_ON} from './e2e/support/ops-board-fixture';
@@ -26,7 +26,7 @@ describe('T-2325 live 23 Oct data models', () => {
         {sourceType: 'market_event', count: 37},
       ],
     }};
-    const read = knowledgeCards(ai).find(card => card.id === 'read');
+    const read = readCard(ai);
     expect(read.rows).toEqual([
       {label: 'News stories', value: '14,343'},
       {label: 'Desk evidence', value: '4,521'},

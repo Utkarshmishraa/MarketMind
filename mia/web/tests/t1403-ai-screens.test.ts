@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {knowledgeCards, knowledgeKpis, loadedModel, plainTask, systemAiCards, systemAiKpis} from '../components/ai/ai-screens';
+import {readCard, loadedModel, plainTask, systemAiCards, systemAiKpis} from '../components/ai/ai-screens';
 import {BOARD_AI_OFF, BOARD_AI_ON} from './e2e/support/ops-board-fixture';
 
 // T-1403 (T-1394 section 6.9): System › AI and News › Knowledge KPIs and cards from the board's AI slice. SIMULATED.
@@ -38,7 +38,7 @@ describe('System › AI', () => {
   });
   it('cards: model and GPU, queue, what it does, checked answers, jobs, where each task runs (plain task words)', () => {
     const c = byId(systemAiCards(on));
-    expect(Object.keys(c)).toEqual(['model', 'queue', 'tasks', 'library', 'sources', 'checked', 'jobs', 'admission']);
+    expect(Object.keys(c)).toEqual(['model', 'queue', 'tasks', 'library', 'read', 'sources', 'checked', 'jobs', 'admission']);
     expect(c.model.rows[0]).toEqual({label: 'Loaded', value: 'qwen2.5:7b-instruct'});
     // T-2142: from AIAD's own 7-day request record, never the server's in-memory usage (empty after a restart)
     expect(c.tasks.rows).toEqual([{label: 'Desk answers and explanations', value: '41 calls · 2 failed'},
@@ -90,21 +90,10 @@ describe('System › AI', () => {
   });
 });
 
-describe('News › Knowledge', () => {
-  it('six KPIs: documents, added today, last update, answers that pass, explaining ideas, your ratings', () => {
-    const k = knowledgeKpis(on);
-    expect(k.map((x) => x.label)).toEqual(['Documents', 'Added today', 'Last update', 'Answers that pass', 'Explaining ideas', 'Your ratings']);
-    const v = byId(k);
-    expect(v.docs.value).toBe('1,840');
-    expect(v.today.value).toBe('64');
-    expect(v.last).toMatchObject({value: '2', unit: 'min ago'});
-    expect(v.explain).toMatchObject({value: null, reason: 'no idea explanation was checked'});   // the fixture has no market-explain-decision
-    expect(v.ratings).toMatchObject({value: 'None', change: 'not collected'});
-  });
-  it('AI off: every KPI says why; cards are not available with the reason, the rest still explains', () => {
-    expect(knowledgeKpis(off).every((k) => k.value === null && k.reason === off.message)).toBe(true);
-    const c = byId(knowledgeCards(off));
-    expect(c.read).toMatchObject({state: 'na', reason: off.message});
-    expect(c.where.rows.map((r: any) => r.value)).toEqual(['labelled', 'labelled', 'labelled']);
+describe('T-2448: the library figures moved from News › Knowledge to System › AI', () => {
+  it('System › AI carries "What it has read" and the library; AI off says why', () => {
+    expect(byId(systemAiCards(on)).read.rows.length).toBeGreaterThan(0);
+    expect(byId(systemAiCards(on)).library.rows.map((r: any) => r.label)).toContain('Documents');
+    expect(readCard(off)).toMatchObject({state: 'na'});
   });
 });

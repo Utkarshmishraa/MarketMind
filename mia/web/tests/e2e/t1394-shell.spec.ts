@@ -9,7 +9,7 @@ import {SHELL_NOW, indicesBody, mockShell, openAlerts} from './support/shell-fix
 // every old footer item has a home. UX: one header line that never overflows, the clock always in the header, the
 // Market strip under it and (T-2116, owner 29 Oct) the alerts rail closed on load, opened by the header's alert icon at
 // the breakpoint width; nothing shifts. Fails on the old shell: footer, status pills in the header, no panel.
-const PAGES = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/system', '/portfolio', '/system?tab=ai', '/news?tab=knowledge', '/ui-fixture'];
+const PAGES = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/system', '/portfolio', '/system?tab=ai', '/ui-fixture'];
 const SIZES = [[LAYOUT.viewports.laptop.w, LAYOUT.viewports.laptop.h, '1366'], [LAYOUT.viewports.desktop.w, LAYOUT.viewports.desktop.h, '1920']] as const;
 const shell = (page: Page) => page.locator('[data-shell="app"]');
 const panel = (page: Page) => page.getByTestId('market-panel');
