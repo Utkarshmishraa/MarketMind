@@ -19,7 +19,7 @@ from market_contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
 from orchestrator.regime_vocab import no_trend_reason, to_canonical
 from orchestrator import clock as clk
 from orchestrator.clock import ist_hhmm
-from orchestrator.ideas.index_plan import MIN_OPENING_BARS, PLAN_AT, index_plan_event_id   # T-1528: defined once
+from orchestrator.ideas.index_plan import INDEX_PLAN_SYMBOL, MIN_OPENING_BARS, PLAN_AT, index_plan_event_id   # T-1528: defined once
 from orchestrator.session import IST
 
 _log = logging.getLogger(__name__)
@@ -350,11 +350,71 @@ def _source_level(label: str, value: Any, source: str | None, as_of: str | None,
             "reason": None if number is not None else (reason or f"{label} is not available in the current plan")}
 
 
-def morning_brief_block(backdrop: dict, calendar: dict, yesterday: dict, now: datetime) -> dict:
-    """T-1218: plain display copy and level selection from the existing plan read model only."""
+def _staged_params(given: Any) -> dict | None:
+    """The staged rule's parameters (config/ideas.yaml, the one source); None when unreadable (the ladder says so)."""
+    if isinstance(given, dict):
+        return given
+    try:
+        from orchestrator.ideas.staged import staged_defaults
+        return staged_defaults()
+    except Exception:   # noqa: BLE001 - display only: an unreadable rule means no ladder, with its reason
+        return None
+
+
+def nifty_ladder(daily_bars: Any, today: date, plan_row: dict | None, staged: dict | None) -> dict:
+    """T-2382 (owner 30 Oct): the NIFTY level ladder both sides, from the ONE rule the 09:30 plan uses
+    (orchestrator.ideas.staged.index_levels: bullish above the previous-day high, bearish below the opening-range low,
+    each followed by staged.index_target_atr x daily ATR steps). Today's recorded plan (the INDEX_PLAN row the Desk's
+    "Today's plan" strip shows) wins; before it is set, the same rule on the last closed daily candle (no opening bars:
+    bearish below the previous-day low). Returns {"above"|"below": {"trigger", "steps"} | None, "reason"}; every level
+    keeps its source. Display only: nothing here is a signal or an order."""
+    from orchestrator.ideas.equity import daily_contexts
+    from orchestrator.ideas.staged import index_levels
+    # labels only (the values come from index_levels / the plan row); a step without its multiple is "step N"
+    multiples = list((staged or {}).get("index_target_atr") or [])
+
+    def steps(values: list, base: str, atr: Any, source: str, as_of: Any, sign: str) -> list[dict]:
+        out = []
+        for i, v in enumerate(values):
+            m = multiples[i] if i < len(multiples) and len(values) == len(multiples) else None
+            how = f"{base} {sign} {m:g} x daily ATR {_fmt(atr)}" if m is not None and _num(atr) is not None else f"{base}, step {i + 1}"
+            out.append(_source_level(how, v, source, as_of))
+        return out
+
+    p = (plan_row or {}).get("payload") or {}
+    if plan_row and _num(p.get("bullish_above")) is not None and _num(p.get("bearish_below")) is not None:
+        set_at = plan_row.get("event_at")
+        source = f"NIFTY plan set {_ist_hhmm(set_at) or '?'} IST (Orchestrator inbox)"
+        return {"above": {"trigger": _source_level("bullish above (today's plan)", p["bullish_above"], source, set_at),
+                          "steps": steps([v for v in p.get("upside") or [] if _num(v) is not None], "plan level", p.get("atr"), source, set_at, "+")},
+                "below": {"trigger": _source_level("bearish below (today's plan)", p["bearish_below"], source, set_at),
+                          "steps": steps([v for v in p.get("downside") or [] if _num(v) is not None], "plan level", p.get("atr"), source, set_at, "-")},
+                "reason": None}
+    if staged is None:
+        return {"above": None, "below": None, "reason": "the plan rule (config/ideas.yaml staged) is not readable"}
+    closed = [b for b in (daily_bars or []) if getattr(b, "ts", None) is not None and b.ts.date() < today]
+    ctx = [c for c in daily_contexts(INDEX_SPOT_NAMES[INDEX_PLAN_SYMBOL], closed) if c.atr is not None] if closed else []
+    if not ctx or ctx[-1].session != closed[-1].ts.date():
+        return {"above": None, "below": None,
+                "reason": "no daily ATR held for the last closed session (needs 15 stored daily candles)"}
+    prev = ctx[-1]
+    plan = index_levels(INDEX_PLAN_SYMBOL, prev, [], staged)
+    day = prev.session.isoformat()
+    source = f"Kite daily candles to {day} (stored), the 09:30 plan rule"
+    return {"above": {"trigger": _source_level("previous-day high", plan["bullish_above"], f"Kite daily candle of {day} (stored)", day),
+                      "steps": steps(plan["upside"], "previous-day high", plan["atr"], source, day, "+")},
+            "below": {"trigger": _source_level("previous-day low", plan["bearish_below"], f"Kite daily candle of {day} (stored)", day),
+                      "steps": steps(plan["downside"], "previous-day low", plan["atr"], source, day, "-")},
+            "reason": None}
+
+
+def morning_brief_block(backdrop: dict, calendar: dict, yesterday: dict, now: datetime, ladder: dict | None = None) -> dict:
+    """T-1218: plain display copy and level selection from the existing plan read model only. T-2382: each side is the
+    NIFTY level ladder (``nifty_ladder``: the same levels as the Desk's "Today's plan" strip); the option-interest
+    levels (OI walls, max pain) stay as context beside it, never mixed into the ladder."""
     regime = backdrop["regime"]
     # T-1980: the bias is the regime owner's word (orchestrator.regime_vocab); a label it keeps without a direction
-    # (LOW/HIGH_VOLATILITY, UNCERTAIN, ...) stays UNAVAILABLE with regime_vocab's plain reason naming the label.
+    # (HIGH_VOLATILITY, UNCERTAIN, ...) stays UNAVAILABLE with regime_vocab's plain reason naming the label.
     reason = regime.get("reasons", {}).get("canonical") or no_trend_reason(regime)
     bias = {"value": "UNAVAILABLE" if reason else regime.get("canonical"), "native": regime.get("native"),
             "source": regime.get("source") or "Orchestrator regime snapshot",
@@ -374,25 +434,25 @@ def morning_brief_block(backdrop: dict, calendar: dict, yesterday: dict, now: da
     oi_source, oi_stamp = idx.get("source") or "Insight option context", idx.get("as_of") or idx.get("close_session")
     resistance = idx.get("resistance_wall") or {}
     support = idx.get("support_wall") or {}
-    upper = [pdh, _source_level("OI resistance", resistance.get("strike"), oi_source, oi_stamp, bool(idx.get("stale")), idx.get("reasons", {}).get("resistance_wall")),
-             _source_level("max pain", idx.get("max_pain"), oi_source, oi_stamp, bool(idx.get("stale")), idx.get("reasons", {}).get("max_pain"))]
-    lower = [pdl, _source_level("OI support", support.get("strike"), oi_source, oi_stamp, bool(idx.get("stale")), idx.get("reasons", {}).get("support_wall")),
-             _source_level("max pain", idx.get("max_pain"), oi_source, oi_stamp, bool(idx.get("stale")), idx.get("reasons", {}).get("max_pain"))]
-    # A trigger restates an existing previous-session level (PDC is the documented fallback).
-    high_trigger = pdh if pdh["value"] is not None else pdc
-    low_trigger = pdl if pdl["value"] is not None else pdc
-    high_next = sorted((v for v in upper if high_trigger["value"] is not None and v["value"] is not None and v["value"] > high_trigger["value"]), key=lambda v: v["value"])
-    low_next = sorted((v for v in lower if low_trigger["value"] is not None and v["value"] is not None and v["value"] < low_trigger["value"]), key=lambda v: v["value"], reverse=True)
+    option_levels = [
+        _source_level("OI resistance", resistance.get("strike"), oi_source, oi_stamp, bool(idx.get("stale")), idx.get("reasons", {}).get("resistance_wall")),
+        _source_level("OI support", support.get("strike"), oi_source, oi_stamp, bool(idx.get("stale")), idx.get("reasons", {}).get("support_wall")),
+        _source_level("max pain", idx.get("max_pain"), oi_source, oi_stamp, bool(idx.get("stale")), idx.get("reasons", {}).get("max_pain"))]
+    ladder = ladder or {}
+    # A trigger restates an existing previous-session level (PDC is the documented fallback when no ladder is held).
+    fallback = {"above": pdh if pdh["value"] is not None else pdc, "below": pdl if pdl["value"] is not None else pdc}
 
-    def side(direction: str, trigger: dict, targets: list[dict]) -> dict:
-        target_text = " / ".join(t["text"] for t in targets[:2])
+    def side(direction: str) -> dict:
+        held = ladder.get(direction)
+        trigger, targets = (held["trigger"], held["steps"]) if held else (fallback[direction], [])
         if trigger["value"] is None:
-            sentence = f"{direction} UNAVAILABLE ({trigger['reason']}) -> next UNAVAILABLE (no reference level)"
-        elif target_text:
-            sentence = f"{direction} {trigger['text']} -> next {target_text}"
+            sentence = f"{direction}: no level on record ({trigger['reason']})"
+        elif targets:
+            sentence = " -> ".join([f"{direction} {trigger['text']}"] + [t["text"] for t in targets])
         else:
-            sentence = f"{direction} {trigger['text']} -> next UNAVAILABLE (no higher/lower existing level is held)"
-        return {"trigger": trigger, "next": targets[:2], "text": sentence}
+            why = ladder.get("reason") or f"the ladder has no step {direction} {trigger['text']}"
+            sentence = f"{direction} {trigger['text']}: no further level {direction} is on record ({why})"
+        return {"trigger": trigger, "next": targets, "text": sentence}
 
     vix = backdrop["india_vix"]
     pcr = idx
@@ -407,7 +467,8 @@ def morning_brief_block(backdrop: dict, calendar: dict, yesterday: dict, now: da
     yesterday_copy = {**yesterday, "wins": wins, "losses": losses,
                       "source": "Orchestrator session outcomes", "as_of": yesterday.get("as_of"),
                       "reason": yesterday.get("reasons", {}).get("total_r")}
-    return {"bias": bias, "levels": {"above": side("above", high_trigger, high_next), "below": side("below", low_trigger, low_next)},
+    return {"bias": bias, "levels": {"above": side("above"), "below": side("below"),
+                                     "option_interest": [v for v in option_levels if v["value"] is not None]},
             "india_vix": vix_value, "pcr": pcr_value, "events": events, "fno_ban": bans,
             "yesterday": yesterday_copy,
             "source": "GET /api/orchestrator/premarket-plan", "as_of": now.isoformat()}
@@ -669,9 +730,10 @@ def build_plan(inp: dict, now: datetime | None = None) -> dict:
         "notes": ["Built only from data the Orchestrator already holds; nothing here calls Kite, approves a trade or places an order.",
                   "Trigger lines restate existing levels (entry, stop, targets, PDH, PDL, PDC); they are not new rules or signals."],
     }
-    plan["morning_brief"] = morning_brief_block(plan["backdrop"], plan["calendar"], yesterday, now)
-    plan["evening_recap"] = evening_recap_block(inp.get("today_outcomes"), inp.get("today_outcomes_date"), now)
     plans = inp.get("index_plans") if isinstance(inp.get("index_plans"), dict) else None
+    ladder = nifty_ladder(daily.get(INDEX_PLAN_SYMBOL), today, (plans or {}).get("today"), _staged_params(inp.get("staged")))
+    plan["morning_brief"] = morning_brief_block(plan["backdrop"], plan["calendar"], yesterday, now, ladder)
+    plan["evening_recap"] = evening_recap_block(inp.get("today_outcomes"), inp.get("today_outcomes_date"), now)
     plan["session_plan"] = session_plan_block(plan["morning_brief"]["bias"], plans, now,
                                               None if plans is not None else "the Orchestrator inbox could not be read")
     return plan

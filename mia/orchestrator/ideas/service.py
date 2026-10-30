@@ -46,7 +46,7 @@ from orchestrator.ideas.entries import IDEA_ENTRY_EVENTS, max_entry_age_s, label
 from orchestrator.ideas.ranking import bias_level_distance, equity_shortfall
 from orchestrator.ideas.staged import (choose_staged_contract, find_breakout_at, find_watch, first_stage,  # noqa: F401
                                        index_levels, is_index_symbol, simulate_staged, special_session_skip,
-                                       StrikeLiquidity)
+                                       NO_LIQUID_STRIKE, QUOTE_PENDING, QUOTE_PENDING_TEXT, StrikeLiquidity)
 from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.simulate import contract_payload, session_close_at, simulate_equity, simulate_options
 from orchestrator.ideas.equity import set_instrument_ticks
@@ -1387,11 +1387,12 @@ class IdeasService:
         # T-2007: one line per fast pass with its stage timings, so a late first sight is explained from the log after
         # a restart (the in-memory timeliness block resets; the slow pass already logs idea_slow_pass)
         _log.info("idea_fast_pass seconds=%.1f armed=%d armed_seconds=%s screen=%s screen_skipped=%s"
-                  " screen_oldest_wait_s=%s checked=%s skipped=%s history_calls=%d no_liquid_strike=%s",
+                  " screen_oldest_wait_s=%s checked=%s skipped=%s history_calls=%d no_liquid_strike=%s"
+                  " strike_quote_pending=%s",
                   view["last_fast_pass_seconds"], view.get("fast_armed", 0), view.get("armed_lane_seconds"),
                   view.get("fast_screen"), view.get("fast_screen_skipped"), view.get("screen_oldest_wait_s"),
                   view.get("fast_checked"), view.get("fast_skipped"), view["fast_history_calls"],
-                  view.get("no_liquid_strike"))
+                  view.get("no_liquid_strike"), view.get("strike_quote_pending"))
         return created
 
     async def _renew_stream_leases(self, today: date, params: dict) -> None:
@@ -1525,9 +1526,11 @@ class IdeasService:
     async def _strike_liquidity(self, plans: list, contracts: dict[str, list[Contract]], today: date, params: dict,
                                 ideas_today: list[dict], index_syms: frozenset) -> dict[str, StrikeLiquidity]:
         """T-2013: {root: StrikeLiquidity} for this chunk's staged sides (config ideas.yaml strike_liquidity, default on).
-        The candidate strikes come from the chooser itself (a probe judge), their quotes from ONE option-quote read;
-        a missing or failed quote fails closed. A side that already has a stored staged idea today keeps the strike
-        rule alone, so a stored idea re-derives with its own contract. Refusals are recorded in
+        The candidate strikes come from the chooser itself (a probe judge), their quotes from ONE option-quote read
+        that never waits (T-2396, _strike_quotes): a quote still on its way is QUOTE_PENDING (no idea this pass, judged
+        again on a later pass once it has landed), never an illiquid strike; a missing or failed quote fails closed. A
+        side that already has a stored staged idea today keeps the strike rule alone, so a stored idea re-derives with
+        its own contract. Refusals are recorded in
         ``state.strike_liquidity.refused`` with the strikes tried and why each failed."""
         cfg = liquidity.strike_liquidity_settings(params)
         if not cfg["enabled"] or not plans:
@@ -1549,7 +1552,7 @@ class IdeasService:
         answers: dict = {}
         if candidates:
             try:
-                answers = await self._option_quotes([contract_payload(c) for c in candidates.values()]) or {}
+                answers = await self._strike_quotes([contract_payload(c) for c in candidates.values()]) or {}
             except Exception as exc:  # noqa: BLE001 - no quote: no strike passes (fail closed)
                 _log.warning("idea_strike_liquidity_quotes_failed error=%s", type(exc).__name__)
         from orchestrator.ideas.monitor import option_quality
@@ -1561,11 +1564,21 @@ class IdeasService:
             def judge(contract: Contract) -> str | None:
                 if contract.option_type in stored[root]:
                     return None   # a stored idea's side: the strike rule alone (as before)
-                return liquidity.strike_liquidity_reason(answers.get(contract.tradingsymbol.upper()),
+                answer = answers.get(contract.tradingsymbol.upper())
+                if liquidity.quote_coming(answer):
+                    return QUOTE_PENDING_TEXT
+                return liquidity.strike_liquidity_reason(answer,
                                                          contract_payload(contract), limits, cfg)
             return judge
         return {root: StrikeLiquidity(judge_for(root), cfg["max_strikes"], view["refused"])
                 for _symbol, root, *_rest in plans}
+
+    async def _strike_quotes(self, contracts: list[dict]) -> dict:
+        """T-2396 (live 30 Oct 09:55: the probe waited on Insight's 2 s cap, got 'pending' and refused 36 of 55 sides as
+        'no live quote (no quote read)'): the strike probe's quotes WITHOUT waiting: the stream's fresh books and the
+        cache; the rest is asked as one background batch and answered QUOTE_COMING (liquidity.prefetch_contract_quotes
+        ``background``), so the pass never blocks on Kite's quote budget."""
+        return await liquidity.prefetch_contract_quotes(contracts, background=True)
 
     async def _option_quotes(self, contracts: list[dict]) -> dict:
         """The live option quotes of ``contracts``: ONE read through the option gate's own path (engine WebSocket
@@ -1893,7 +1906,10 @@ class IdeasService:
             armed_lane_seconds=round(armed_seconds, 1), fast_screen=len(lane_screen),
             fast_screen_skipped=counts["skipped"] - armed_skipped,
             screen_oldest_wait_s=round(max(screen_waits), 1) if screen_waits else None,
-            no_liquid_strike=sum(1 for v in refused.values() if v.get("session") == today.isoformat()))
+            no_liquid_strike=sum(1 for v in refused.values()
+                                 if v.get("session") == today.isoformat() and v.get("reason") == NO_LIQUID_STRIKE),
+            strike_quote_pending=sum(1 for v in refused.values()
+                                     if v.get("session") == today.isoformat() and v.get("reason") == QUOTE_PENDING))
         return [] if commit is not None else armed_ideas + screen_ideas
 
     def _card_failed(self, symbol: str, stage: str, exc: BaseException, today: date) -> None:

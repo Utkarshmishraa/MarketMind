@@ -59,6 +59,10 @@ flowchart LR
 - **Live board** (T-2358, 30 Oct): no image carries `docs/BOARD.md`. The server mounts the checkout's `docs/` folder
   read-only at `/opt/mia/board` (`MARKETMIND_BOARD_DIR`, set by Run-Docker; store `board-docs` in owners.yaml) and
   reads `MIA_BOARD_FILE`, so a `tasks.py` write shows on the Development page within its 30 s re-read, with no deploy.
+- **One single-flight rule** (T-1967 / T-2396, 30 Oct): `mia/single_flight.py` (shared, owners.yaml) is the one helper for
+  "join a fetch already in flight that covers my misses, else start exactly one": market-data's contract-quote fetches
+  (`insight_data/chain.py`) and the decisions liquidity prefetch (`orchestrator/ideas/liquidity.py`) both use it; the
+  strike probe no longer waits for a quote (a pending quote is QUOTE_PENDING, still fail closed).
 - **Morning check** (T-1211): `scripts/go_no_go.py`, 08:30 IST on trading days, writes GO / NO-GO to
   `local-data/docker/orchestrator-state/morning-check/`.
 - **Secrets** stay in the machine env files and the service-token file; containers get them by mount, never in images

@@ -41,6 +41,23 @@ test('de-dup: a fired event id gives a static highlight only, never a second sou
   assert.equal(again.visual, 'static');
   assert.equal(again.banner, true);   // a CRITICAL banner survives a reload until acknowledged
 });
+test('T-2404: LATE is the delay to the browser receipt, frozen; an on-time alert that stays in the box never turns LATE', () => {
+  // 30 Oct: TARGET_1_HIT event_at 11:02:18 IST, recorded the same second, received at 11:02:30; at 11:22 the Alert box
+  // said "LATE: the event is 20 min old" because the delay was measured to the clock of each render
+  const now = Date.parse('2026-10-30T11:22:30+05:30'), at = '2026-10-30T11:02:18+05:30';
+  const a = {event_id: 'E1', alert_key: 'K1', event_type: 'TARGET_1_HIT', position_id: 'P1', category: 'PERSONAL_TRADE', event_at: at};
+  const run = (receivedAt) => fx.plan(fx.classify({now, alerts: [a], active: [], receivedAt}), ctx())[0];
+  const onTime = run((id) => (id === 'K1' ? Date.parse('2026-10-30T11:02:30+05:30') : undefined));
+  assert.equal(onTime.event, 'TARGET_HIT');
+  assert.doesNotMatch(onTime.text, /LATE/);
+  assert.equal(onTime.banner, true);   // still held until acknowledged
+  // received 20 min after the event (feed down, app closed): LATE with that delay, whatever the render time
+  assert.match(run(() => Date.parse('2026-10-30T11:22:20+05:30')).text, /LATE: reached you 20 min after the event/);
+  // no receipt known: the receipt is now (the old rule, still true for an alert seen first now)
+  assert.match(run(undefined).text, /LATE: reached you 20 min after the event/);
+  assert.equal(fx.alertId(a), 'K1');
+  assert.equal(fx.alertId({event_id: 'E9'}), 'E9');
+});
 test('an acknowledged event has no effect at all', () => {
   const a = alert('STOP_HIT'), e = one([a], ctx({acked: id => id === a.event_id}));
   assert.deepEqual([e.visual, e.sound, e.banner], ['none', null, false]);
@@ -49,9 +66,9 @@ test('stale events never flash or sound; old non-critical ones fade, CRITICAL st
   // T-366 (Q-009): a late CRITICAL stop STILL alerts (sound + banner) and is labelled LATE with the delay
   const old = one([alert('STOP_HIT', {event_at: iso(3600)})]);
   assert.deepEqual([old.visual, old.sound, old.banner], ['flash', 'siren', true]);
-  assert.match(old.text, /LATE: the event is 1 h old/);
+  assert.match(old.text, /LATE: reached you 1 h after the event/);
   const late11 = one([alert('STOP_HIT', {event_at: iso(660)})]);
-  assert.equal(late11.sound, 'siren'); assert.match(late11.text, /LATE: the event is 11 min old/);
+  assert.equal(late11.sound, 'siren'); assert.match(late11.text, /LATE: reached you 11 min after the event/);
   assert.doesNotMatch(one([alert('STOP_HIT', {event_at: iso(30)})]).text, /LATE/);
   assert.equal(one([alert('TARGET_1_HIT', {event_at: iso(3600)})]).sound, null);   // only critical events override the age gate
   assert.equal(one([alert('STOP_NEAR', {event_at: iso(7200)})]).visual, 'none');

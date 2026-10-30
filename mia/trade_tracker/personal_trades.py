@@ -37,7 +37,7 @@ import market_schedule
 from market_contracts.event_kinds import STOP_HIT_KINDS
 from market_contracts.kite_names import index_spot_name   # T-850: NIFTY -> "NIFTY 50" for the underlying spot
 from market_contracts.session_date import IST   # the one IST (was a second copy here)
-from trade_tracker import account_reads, fills_basis, trade_advice
+from trade_tracker import account_reads, delivery, fills_basis, trade_advice
 from trade_tracker.live_ticks import LivePriceMixin   # 8 Oct 2026: live position prices from the Kite stream
 from trade_tracker.personal_rules import (
     PLAN_BASES, _fmt_rupees, _iso, _num, _parse, _plan_exit_at, _plan_source, _superseded_carry_close,
@@ -378,6 +378,8 @@ class PersonalTracker(LivePriceMixin):
         self._shared_positions: dict[str, tuple[float, bytes]] = {}
         self._shared_builds: dict[str, asyncio.Future] = {}
         self._monotonic = _monotonic
+        # T-2389: (contract key, quantity sold from holdings) -> (monotonic at, holding carry) of the holdings read
+        self._holding_carry_cache: dict[tuple[str, int], tuple[float, dict]] = {}
         self._last_manual: float | None = None
         # T-914: a pending "read now" request (the server after a Kite login) and when the last one was accepted.
         self._sync_requested = False
@@ -672,6 +674,7 @@ class PersonalTracker(LivePriceMixin):
                     snapshot = self._last_gtts
                 for row in body.get("open", []):
                     row["broker_gtt"] = broker_gtt_for(row, snapshot)
+                body["holding_carries"] = await self._holding_carries(client, body)   # T-2389
                 if account_reads.FILLS in reads or self._last_fills is None:
                     fills = await self._fetch_fills(client)
                     self.reads.note_read(account_reads.FILLS, fills is not None)
@@ -711,8 +714,43 @@ class PersonalTracker(LivePriceMixin):
             await self.deliver_pending()
             return dict(self.state)
 
+    HOLDINGS_RETRY_SECONDS = 60.0   # an unpriced holdings sale re-reads holdings at most this often (a load bound)
+
+    async def _holding_carries(self, client: httpx.AsyncClient, body: dict) -> dict[str, dict]:
+        """T-2389: per contract key, the delivery quantity sold from holdings priced at the holding's average
+        (delivery.holding_carry). The server's holdings read (GET /zerodha/holdings) is made only when a row sold
+        from holdings, and a priced answer is kept for the process (a holding's average does not change with a sale);
+        an unpriced one is asked again after HOLDINGS_RETRY_SECONDS."""
+        wanted = {position_key(r): r for r in body.get("net") or [] if delivery.sold_from_holdings(r)}
+        if not wanted:
+            return {}
+        cache = self._holding_carry_cache
+        clock = self._monotonic()
+        out, missing = {}, {}
+        for key, row in wanted.items():
+            kept = cache.get((key, delivery.sold_from_holdings(row)))
+            if kept and (kept[1]["price"] is not None or clock - kept[0] < self.HOLDINGS_RETRY_SECONDS):
+                out[key] = kept[1]
+            else:
+                missing[key] = row
+        if missing:
+            holdings, error = None, None
+            try:
+                _local(self.cfg.server_base)
+                response = await client.get(self.cfg.server_base + delivery.HOLDINGS_PATH)
+                holdings = response.json() if response.status_code == 200 else None
+                if not isinstance(holdings, list):
+                    error, holdings = f"HTTP {response.status_code}", None
+            except (httpx.HTTPError, ValueError) as exc:
+                error = type(exc).__name__
+            for key, row in missing.items():
+                carry = delivery.holding_carry(row, holdings, error)
+                cache[(key, carry["quantity"])] = (clock, carry)
+                out[key] = carry
+        return out
+
     def _from_row(self, row: dict) -> dict:
-        quantity = row.get("quantity")
+        quantity = delivery.trade_quantity(row)   # T-2389: a delivery row's holdings part is not a trade
         return {"tradingsymbol": row.get("tradingsymbol"), "exchange": row.get("exchange"),
                 "instrument_token": row.get("instrument_token"), "kind": row.get("kind"),
                 "underlying": row.get("underlying"), "expiry": row.get("expiry"), "strike": row.get("strike"),
@@ -773,7 +811,17 @@ class PersonalTracker(LivePriceMixin):
         for fill in fills:
             by_key.setdefault(fills_basis.contract_key(fill), []).append(fill)
         carries = {}
+        held_carries = body.get("holding_carries") or {}
         for key, row in net.items():
+            if delivery.is_delivery(row):
+                # T-2389: a delivery's overnight quantity is the account's holding, not a carried trade; only the
+                # quantity sold from holdings today is a carried lot, priced at the holding's average
+                hold = held_carries.get(key)
+                if hold:
+                    carries[key] = {"quantity": hold["quantity"], "price": hold["price"], "basis": hold["basis"],
+                                    "prev_close": _num(row.get("close_price")), "from_holdings": True,
+                                    "holding": hold["holding"], "holding_reason": hold["reason"]}
+                continue
             overnight = row.get("overnight_quantity") or 0
             if not overnight:
                 continue
@@ -858,7 +906,7 @@ class PersonalTracker(LivePriceMixin):
             if legs[key] and legs[key][-1]["status"] == "OPEN":
                 last = legs[key][-1]
                 held = last["open_quantity"] * (1 if last["side"] == "BUY" else -1)
-            if row is None or (row.get("quantity") or 0) != held:
+            if row is None or delivery.trade_quantity(row) != held:   # T-2389: a delivery's trade part only
                 del legs[key]   # fills and Kite disagree: no fills-based figures for this contract
                 continue
             for leg in legs[key]:
@@ -867,6 +915,9 @@ class PersonalTracker(LivePriceMixin):
             if carry and legs[key] and legs[key][0]["carried"]:
                 legs[key][0].update(carry_quantity=abs(int(carry["quantity"])), carry_price=carry["price"],
                                     carry_prev_close=carry["prev_close"])
+                if carry.get("from_holdings"):   # T-2389: the shares sold from holdings, entry = the holding's average
+                    legs[key][0].update(close_kind=delivery.SOLD_FROM_HOLDINGS, holding=carry["holding"],
+                                        holding_reason=carry["holding_reason"])
         return legs
 
     @staticmethod
@@ -964,8 +1015,8 @@ class PersonalTracker(LivePriceMixin):
                 continue
             row = net.get(key) or {}
             overnight = int(_num(row.get("overnight_quantity")) or 0)
-            if not overnight or (overnight > 0) != (pos.get("side") == "BUY"):
-                continue
+            if not overnight or (overnight > 0) != (pos.get("side") == "BUY") or delivery.is_delivery(row):
+                continue   # T-2389: a delivery's overnight quantity is a holding (_move_to_holdings), not a carry
             prior = pos.get("carry_in") or {}
             before = prior.get("realised_before", 0.0) if prior else 0.0
             booked = self._booked_in(pos, prior.get("day") or self._session_day(pos), overnight)
@@ -1212,13 +1263,45 @@ class PersonalTracker(LivePriceMixin):
                    # charges inputs (6 Oct): each executed order's value and the leg's buy/sell turnover
                    order_values=leg.get("order_values"), buy_value=leg.get("buy_value"),
                    sell_value=leg.get("sell_value"), fill_list=leg.get("fill_list"))
+        if leg.get("close_kind") == delivery.SOLD_FROM_HOLDINGS:
+            # T-2389: shares sold from the account's holdings: bought in an earlier session (entry = the holding's
+            # average from the server's holdings read), closed by today's sell fills; never an open short
+            pos.update(close_kind=delivery.SOLD_FROM_HOLDINGS, holding=leg.get("holding"), carried=True,
+                       holding_reason=leg.get("holding_reason"),
+                       opened_at=None, opened_at_basis="HOLDING_BOUGHT_EARLIER", entry_price_basis=leg.get("carry_basis"))
         PersonalTracker._set_carry_day(pos, leg, now)
         set_leg_anchor(pos, leg, now=now)
+
+    def _as_holdings_sale(self, pos: dict, leg: dict, now: datetime, reason: str) -> None:
+        """T-2389: a stored delivery record that read a sale from holdings as an open short becomes that closed sale,
+        in place (one record), audited in ``repair_history`` with the fields it had; no alert (nothing was traded now)."""
+        previous = {k: pos.get(k) for k in ("status", "side", "quantity", "avg_price", "entry_price", "exit_price",
+                                             "realised", "pnl_basis", "closed_at", "leg_no", "carried")}
+        pos["side"] = leg["side"]
+        self._close_fields(pos, leg, now)
+        pos.setdefault("repair_history", []).append({"type": "DELIVERY_SALE_FROM_HOLDINGS", "at": _iso(now),
+                                                     "ticket": "T-2389", "reason": reason, "previous": previous})
+        with self.repo.connect() as conn:
+            self._save(conn, pos, now)
+
+    def _move_to_holdings(self, pos: dict, row: dict | None, now: datetime, today: str) -> None:
+        """T-2389: a delivery bought in an earlier session and still held is the account's holding now (Kite moves it
+        to holdings): the record leaves the trade lists with status MOVED_TO_HOLDINGS, no exit price, no P&L of its own
+        (the Holdings view carries the shares) and no close alert."""
+        pos.update(status=delivery.MOVED_TO_HOLDINGS, closed_at=_iso(now),
+                   moved_to_holdings={"at": _iso(now), "session": today, "quantity": abs(pos.get("quantity") or 0),
+                                      "average_price": _num(pos.get("avg_price")),
+                                      "overnight_quantity": (row or {}).get("overnight_quantity"),
+                                      "basis": "Kite CNC: a delivery still held after its session is a holding "
+                                               "(kite.trade/docs/connect/v3/orders product CNC, retrieved 2026-10-30)"})
+        with self.repo.connect() as conn:
+            self._save(conn, pos, now)
 
     async def _apply(self, client: httpx.AsyncClient, body: dict, now: datetime, price_alerts: bool = True,
                      fills: list[dict] | None = None, quote_at: datetime | None = None) -> dict:
         opened = closed = 0
-        current = {position_key(r): r for r in body["open"] if r.get("quantity")}
+        # T-2389: a row is a trade by its trade quantity (a delivery's holdings part is not: delivery.trade_quantity)
+        current = {position_key(r): r for r in body["open"] if delivery.trade_quantity(r)}
         net = {position_key(r): r for r in body["net"]}
         with self.repo.connect() as conn:
             stored = self._open_rows(conn)
@@ -1232,16 +1315,34 @@ class PersonalTracker(LivePriceMixin):
         # (a re-entry in the same contract is a NEW leg: close the old one, open the next).
         for key, pos in stored.items():
             row, key_legs = current.get(key), (legs or {}).get(key)
-            alive = row is not None and (row["quantity"] > 0) == (pos["side"] == "BUY")
+            alive = row is not None and (delivery.trade_quantity(row) > 0) == (pos["side"] == "BUY")
             leg = None
             if key_legs:
                 last = key_legs[-1]
                 if alive and last["status"] == "OPEN" and pos.get("leg_no") in (None, last["leg_no"]):
                     continue
-                leg = next((l for l in key_legs if l["leg_no"] == pos.get("leg_no") and l["status"] == "CLOSED"), None)
+                # a closed leg on the record's own side only (T-2389: a stored delivery "short" is not the closed
+                # holdings sale of the same leg number)
+                leg = next((l for l in key_legs if l["leg_no"] == pos.get("leg_no") and l["status"] == "CLOSED"
+                            and l["side"] == pos.get("side")), None)
                 if leg is None and pos.get("leg_no") is None:
-                    leg = next((l for l in reversed(key_legs) if l["status"] == "CLOSED"), None)
+                    leg = next((l for l in reversed(key_legs) if l["status"] == "CLOSED"
+                                and l["side"] == pos.get("side")), None)
+                sale = next((l for l in key_legs if l.get("close_kind") == delivery.SOLD_FROM_HOLDINGS), None)
+                if leg is None and sale is not None and delivery.is_delivery(pos) and pos.get("side") == "SELL":
+                    self._as_holdings_sale(pos, sale, now, "a delivery (CNC) sale was stored as an open short "
+                                                          "before T-2389")
+                    closed += 1
+                    continue
             elif alive:
+                continue
+            # T-2389: a delivery bought in an earlier session and no longer a trade quantity is the account's holding
+            # now (Kite moves it to holdings): no exit, no made-up exit price. An absent row waits for the same
+            # confirming reads as any close (T-408); a sale of it seen in today's fills closes it as usual (leg).
+            if leg is None and delivery.is_delivery(pos) and pos.get("side") == "BUY"                     and self._session_day(pos) < today and (key in net or self._missing.get(key, 0) + 1 >= max(
+                        1, int(self.cfg.close_confirm_reads))):
+                self._missing.pop(key, None)
+                self._move_to_holdings(pos, net.get(key), now, today)
                 continue
             if leg is None and row is None and key not in net:
                 # T-408: absent from the read altogether (Kite keeps a position closed today in `net` with quantity
@@ -2467,6 +2568,9 @@ class PersonalTracker(LivePriceMixin):
                 "opened_at": pos.get("opened_at"), "opened_at_basis": pos.get("opened_at_basis"),
                 "status": pos["status"], "closed_at": pos.get("closed_at"), "exit_price": pos.get("exit_price"),
                 "exit_price_basis": pos.get("exit_price_basis"),
+                # T-2389: SOLD_FROM_HOLDINGS = shares sold from the account's holdings (entry = the holding's average)
+                "close_kind": pos.get("close_kind"), "holding": pos.get("holding"),
+                "holding_reason": pos.get("holding_reason"),
                 "levels": {"status": levels.get("status"), "stop": levels.get("stop"), "targets": levels.get("targets") or [],
                            "trailing_stop": pos.get("current_stop") if pos.get("current_stop") != levels.get("stop") else None,
                            "current_stop": pos.get("current_stop"),
@@ -2853,7 +2957,7 @@ class PersonalTracker(LivePriceMixin):
                 "opened_at_utc": pos.get("opened_at"), "lots": (quantity // int(lot)) if lot and quantity and not quantity % int(lot) else None,
                 "option_type": pos.get("option_type"), "expiry": pos.get("expiry"), "strike": pos.get("strike"),
                 "exchange": pos.get("exchange"), "max_quantity": pos.get("max_quantity"),
-                "carried": carried,
+                "carried": carried, "close_kind": pos.get("close_kind"), "holding": pos.get("holding"),   # T-2389
                 "exit_source": src["source"], "exit_source_reason": src["reason"],
                 "exit_source_basis": src.get("basis"),
                 # T-539 / T-620: the contract (pnl_today = the leg's P&L on its exit day, carried quantity from the
@@ -2872,7 +2976,7 @@ class PersonalTracker(LivePriceMixin):
 # changed. Acceptance: 140 legs <= 15 KB gzip.
 LIST_FIELDS = (
     "id", "source", "tradingsymbol", "name", "kind", "underlying", "side", "product", "entry_at", "exit_at",
-    "option_type", "expiry", "strike", "exchange", "carried", "r_multiple", "r_net", "stop", "stop_source",
+    "option_type", "expiry", "strike", "exchange", "carried", "close_kind", "r_multiple", "r_net", "stop", "stop_source",
     "gross_since_entry", "gross_since_entry_reason", "net_since_entry", "net_since_entry_reason",
     "charges_since_entry_reason", "rev")
 LIST_CHECK_KEYS = ("id", "status")

@@ -16,8 +16,8 @@ import Shell from '../components/shell/Shell.jsx';
 import { alertBox, checkedView } from '../components/alerts-global/alert-box.js';
 import fx from '../components/alerts-global/fx.js';
 import { createShellSound } from '../components/alerts-global/coordinator.js';
-import { ackBody, bannerItems, bannerLine, canAcknowledge, evaluate, isBannerEffect, PREFS_KEY, readDaySet, readPrefs, soundsToPlay,
-  unacked, writeDaySet, writePrefs } from '../components/alerts-global/model.js';
+import { ackBody, bannerItems, bannerLine, canAcknowledge, evaluate, isBannerEffect, PREFS_KEY, readDaySet, readPrefs, readReceipts,
+  RECEIVED_KEY, soundsToPlay, stampReceipts, unacked, writeDaySet, writePrefs } from '../components/alerts-global/model.js';
 import { createSoundToggle, isSoundToggleEvent } from '../components/alerts-global/sound-toggle.js';
 import { SoundButton } from '../components/alerts-global/AlertBox.jsx';
 
@@ -106,6 +106,29 @@ describe('T-1399 the one Alert box (T-1360): on every page; CRITICAL pinned; See
     expect(html).not.toContain('data-global-alert');
     expect(html).not.toContain('Show on the desk');
     expect(html).not.toContain('<header class="topbar"');   // T-1198: the v1 top bar is retired
+  });
+
+  it('T-2404: an on-time target alert left in the box is not LATE 20 min later; one first received late is, frozen', () => {
+    // 30 Oct: TARGET_1_HIT 11:02:18, recorded the same second; at 11:22 the box said "LATE: the event is 20 min old"
+    const m = new Map(); const st = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) };
+    const at = Date.parse('2026-10-30T11:02:18+05:30'), day = '2026-10-30';
+    const t1 = { ...stopHit, event_id: 'E-T1', alert_key: 'K-T1', event_type: 'TARGET_1_HIT', event_at: new Date(at).toISOString() };
+    const feed = { alerts: [t1], active: [held], alerts_derived: [] };
+    stampReceipts(st, day, feed, at + 12000);                 // the poll that first read it, 12 s after the event
+    stampReceipts(st, day, feed, at + 600000);                // later polls never move the receipt
+    expect(readReceipts(st, day).get('K-T1')).toBe(at + 12000);
+    expect(readReceipts(st, '2026-10-31').size).toBe(0);      // per IST day
+    const later = at + 20 * 60000 + 12000;                    // 11:22:30, the item still unacknowledged
+    const box = alertBox({ monitor: feed, now: later, firstSeen: new Map(), received: readReceipts(st, day) });
+    expect(box.items.map((i) => i.word)).toEqual(['TARGET']);
+    expect(box.items[0].line).not.toMatch(/LATE/);
+    // first received 20 min after the event (feed down / app closed): LATE with that delay, and it stays that delay
+    const st2 = new Map(); const s2 = { getItem: (k) => st2.get(k) ?? null, setItem: (k, v) => st2.set(k, v) };
+    stampReceipts(s2, day, feed, at + 20 * 60000);
+    const lateBox = alertBox({ monitor: feed, now: at + 40 * 60000, firstSeen: new Map(), received: readReceipts(s2, day) });
+    expect(lateBox.items[0].line).toMatch(/LATE: reached you 20 min after the event/);
+    expect(JSON.parse(st2.get(RECEIVED_KEY)).day).toBe(day);
+    expect(stampReceipts({ getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } }, day, feed, at).get('K-T1')).toBe(at);
   });
 
   it('orders unacknowledged CRITICAL first (newest first), then the rest newest first; INFO folded; Seen folded', () => {

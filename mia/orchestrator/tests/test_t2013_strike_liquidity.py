@@ -145,7 +145,7 @@ def _service(answers: dict, monkeypatch):
     async def option_quotes(contracts):
         reads.append([c["tradingsymbol"] for c in contracts])
         return {c["tradingsymbol"]: answers[c["tradingsymbol"]] for c in contracts}
-    fake = SimpleNamespace(_option_quotes=option_quotes, state={}, clock=lambda: NOW)
+    fake = SimpleNamespace(_strike_quotes=option_quotes, state={}, clock=lambda: NOW)
     prev = SimpleNamespace(atr=16.0)
 
     def run(ideas_today: list[dict]):
@@ -174,3 +174,77 @@ def test_live_pass_keeps_a_stored_ideas_contract_on_its_side(monkeypatch):
     assert len(reads[0]) == 3                                            # only the CE side is judged
     pe = choose_staged_contract(chain(), 509.5, "PE", MON_19, 16.0, staged(), False, liq["SIMSTOCK"])
     assert pe.tradingsymbol == "SIMSTOCK26OCT500PE"                      # the stored idea re-derives unchanged
+
+
+# ── T-2396 (live 30 Oct 09:55): 36 of 55 refused sides were 'no live quote (no quote read)', i.e. late quotes ─────────
+PREFETCH = liquidity.prefetch_contract_quotes   # the real read (conftest stubs it for other tests)
+
+
+def test_t2396_a_late_quote_is_pending_not_illiquid_and_the_pass_never_waits(monkeypatch):
+    """Old code: the probe waited for Insight (held here, its 2 s cap live) and then refused every strike as 'no live
+    quote (no quote read)' (NO_LIQUID_STRIKE). Now the pass returns at once, the side is QUOTE_PENDING ('quote still
+    coming', no idea: fail closed), and once the quote has landed a later pass judges the strike on it. SIMULATED
+    Insight: its first answer is 'pending' (Kite still fetching), its next one the quotes; fixed clock (NOW)."""
+    import asyncio
+    from types import SimpleNamespace
+    from urllib.parse import unquote
+
+    from orchestrator.ideas import monitor, ws_quotes
+    from orchestrator.ideas.service import IdeasService
+    from orchestrator.ideas import staged as staged_mod
+    monkeypatch.setattr(liquidity, "prefetch_contract_quotes", PREFETCH)
+    monkeypatch.setattr(monitor, "option_quality", lambda: LIMITS)
+    real = liquidity.build_quote
+    monkeypatch.setattr(liquidity, "build_quote", lambda chain_, contract, limits, now=None: real(chain_, contract,
+                                                                                                    limits, NOW))
+    monkeypatch.setattr(liquidity._TAPE, "record", lambda quote: None)
+
+    async def no_stream(contracts, client_factory=None, timeout=1.5, **_kw):
+        return {}
+    monkeypatch.setattr(ws_quotes, "fetch", no_stream)
+    book = {c.tradingsymbol: quote(c)[0] for c in chain()}
+    insight = {"calls": [], "held": None}
+
+    async def get_json(factory, timeout, url, lenient=False, error_detail=False):
+        asked = unquote(url.split("?ts=", 1)[1]).split(",")
+        insight["calls"].append(asked)
+        if len(insight["calls"]) == 1:   # Kite still fetching: Insight's cap runs out and it answers 'pending'
+            await insight["held"].wait()
+            return 200, {"quotes": {}, "invalid": [], "missing": [], "pending": asked}
+        return 200, {"quotes": {s: book[s] for s in asked}, "invalid": [], "missing": [], "pending": []}
+    monkeypatch.setattr(liquidity, "_get_json", get_json)
+    fake = SimpleNamespace(state={}, clock=lambda: NOW)
+    fake._option_quotes = lambda cs: IdeasService._option_quotes(fake, cs)   # the waiting read (the old probe's)
+    strike_quotes = getattr(IdeasService, "_strike_quotes", None)
+    fake._strike_quotes = lambda cs: strike_quotes(fake, cs)
+    plans = [("SIMSTOCK", "SIMSTOCK", SimpleNamespace(atr=16.0), [], [("CE", 509.5)], None)]
+
+    async def one_pass():
+        liq = await IdeasService._strike_liquidity(fake, plans, {"SIMSTOCK": chain()}, MON_19, load_params(), [],
+                                                   frozenset())
+        return choose_staged_contract(chain(), 509.5, "CE", MON_19, 16.0, staged(), False, liq["SIMSTOCK"])
+
+    async def landed():
+        for flight in liquidity._FLIGHTS.tasks():
+            await flight
+
+    async def run():
+        insight["held"] = asyncio.Event()
+        first = asyncio.create_task(one_pass())
+        for _ in range(10):
+            await asyncio.sleep(0)
+        assert first.done(), "the pass waited for Insight's quote"            # old: blocked behind the held request
+        assert first.result() is None                                          # no idea from a quote not seen
+        refused = fake.state["strike_liquidity"]["refused"]["SIMSTOCK CE"]
+        assert refused["reason"] == staged_mod.QUOTE_PENDING != NO_LIQUID_STRIKE
+        assert refused["tried"] == [{"tradingsymbol": "SIMSTOCK26OCT510CE", "reason": "quote still coming"}]
+        insight["held"].set()
+        await landed()                                                         # Insight: 'pending' (Kite still busy)
+        assert await one_pass() is None                                        # still coming: still QUOTE_PENDING
+        assert fake.state["strike_liquidity"]["refused"]["SIMSTOCK CE"]["reason"] == staged_mod.QUOTE_PENDING
+        await landed()                                                         # the quotes land
+        picked = await one_pass()
+        assert picked.tradingsymbol == "SIMSTOCK26OCT510CE"                    # judged on the quote that arrived
+        assert "SIMSTOCK CE" not in fake.state["strike_liquidity"]["refused"]
+        assert len(insight["calls"]) == 2
+    asyncio.run(run())

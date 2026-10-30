@@ -91,12 +91,13 @@ def test_withdraw_rows_close_an_active_older_idea_at_its_own_minute_close():
     assert unpriced[0]["withdrawn_r"] is None and not unpriced[0]["trade_changing"]   # never imputed
 
 
-def test_view_a_alignment_maps_forming_regimes_and_leaves_low_volatility_unknown():
+def test_view_a_alignment_maps_forming_regimes_and_low_volatility_is_a_range():
     pe, ce = _line("pe", "PE", 0, act=1), _line("ce", "CE", 0, act=1)
     assert rules.align_view_a(dict(pe, regime_native="TRENDING_BULLISH")) == "AGAINST"
     assert rules.align_view_a(dict(ce, regime_native="BREAKDOWN_FORMING")) == "AGAINST"
     assert rules.align_view_a(dict(pe, regime_native="BREAKDOWN_FORMING")) == "WITH"
-    assert rules.align_view_a(dict(pe, regime_native="LOW_VOLATILITY")) == "UNKNOWN"
+    assert rules.align_view_a(dict(pe, regime_native="LOW_VOLATILITY")) == "NEUTRAL"   # T-2282: RANGE (was UNKNOWN)
+    assert rules.align_view_a(dict(pe, regime_native="HIGH_VOLATILITY")) == "UNKNOWN"
 
 
 def test_paired_difference_resamples_whole_sessions_for_both_groups():

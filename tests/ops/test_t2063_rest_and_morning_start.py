@@ -496,3 +496,19 @@ def test_the_watchdog_runs_the_collector_rest_after_the_app_rest_and_feeds_the_m
     block = text.split("rest_note = REST.rest_step(", 1)[1].split("report = {", 1)[0]
     assert 'if rest_note.get("result") != "rest started":' in block and "REST.collector_rest_step(" in block
     assert 'collector_rested=(state.get("rest") or {}).get("collector_rested_session")' in text
+
+
+def test_t2409_a_container_starting_after_a_deploy_is_not_a_stack_that_is_down(tmp_path):
+    # 30 Oct 14:44: the web hotfix's new container was 'health: starting' after compose up (the deploy had cleared its
+    # maintenance flag); counting only 'healthy' read that as a stack that is down, and the watchdog started the whole
+    # stack from the older build, undoing the hotfix 30 s later
+    rows = [{"service": s, "status": "running", "health": "healthy"} for s in rc.TIER1]
+    rows = [{**r, "health": "starting"} if r["service"] == "web" else r for r in rows]
+    launched = []
+    out = rc.start_step({}, {}, at(MON, 14, 44).timestamp(), window=_window(MON, "14:44"), rested=None, rows=rows,
+                        maintenance=False, dry_run=False, launch=launched.append, state_dir=tmp_path)
+    assert out["action"] == "none" and out["reason"] == "the stack is up" and launched == []
+    # a container that is not running is still missing
+    gone = [r for r in rows if r["service"] != "web"]
+    assert rc.start_step({}, {}, at(MON, 14, 44).timestamp(), window=_window(MON, "14:44"), rested=None, rows=gone,
+                         maintenance=False, dry_run=True, launch=launched.append, state_dir=tmp_path)["action"] == "start"

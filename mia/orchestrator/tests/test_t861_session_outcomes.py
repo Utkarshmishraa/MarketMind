@@ -41,9 +41,9 @@ def test_t861_live_regime_label_from_evidence_regime(tmp_path):
 def test_t861_unmapped_keeps_native_and_no_snapshot_is_unavailable(tmp_path):
     s = store(tmp_path)
     s.save_ideas([make("U", [ACT, T1], "ACTIVE"), make("N", [ACT, STOP], "CLOSED")])
-    s.record_outcomes([outcome("U", "T1", live_regime("LOW_VOLATILITY")), outcome("N", "STOP", None)])
+    s.record_outcomes([outcome("U", "T1", live_regime("HIGH_VOLATILITY")), outcome("N", "STOP", None)])
     rows = by_id(so.build(s, DAY, load_costs(), now=NOW))
-    assert rows["U"]["regime_label"] == "UNMAPPED" and rows["U"]["regime_native"] == "LOW_VOLATILITY"
+    assert rows["U"]["regime_label"] == "UNMAPPED" and rows["U"]["regime_native"] == "HIGH_VOLATILITY"
     assert rows["N"]["regime_label"] == "UNAVAILABLE"
     assert so.regime_label({"market_regime": "TREND_DOWN|NORMAL_VOL"}) == "TREND_DOWN"   # legacy block, same vocabulary
 
