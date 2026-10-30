@@ -16,8 +16,8 @@ import { backendUnavailable } from '@/lib/server/backend-unavailable.cjs';
 
 const istDay = now => new Date(now + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
-async function fullBoard() {
-  const response = await fetch(`${serverBackend('server')}/development/board`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+async function fullBoard(path = 'board') {
+  const response = await fetch(`${serverBackend('server')}/development/${path}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
   const body = await response.json().catch(() => null);
   if (!response.ok || !body || !Array.isArray(body.items)) {
     const detail = body && typeof body.detail === 'string' ? body.detail : `Development board returned HTTP ${response.status}`;
@@ -28,14 +28,16 @@ async function fullBoard() {
 
 export async function GET(request) {
   const url = new URL(request.url);
+  const summary = url.searchParams.get('summary') !== null;   // T-2444: the page's first view (server /development/summary)
   let read;
   try {
-    read = await fullBoard();
+    read = await fullBoard(summary ? 'summary' : 'board');
   } catch {
     return backendUnavailable('server');   // T-1627: 503 + Retry-After
   }
   if (read.error) return read.error;
   const { body } = read;
+  if (summary) return leanAnswer(request, body, 's-');
   const ticket = url.searchParams.get('ticket');
   if (ticket !== null) {
     const item = body.items.find(row => row.id === ticket);
@@ -46,8 +48,12 @@ export async function GET(request) {
     const words = query.toLowerCase();
     return jsonResponse(request, { q: query, ids: body.items.filter(row => searchText(row).includes(words)).map(row => row.id) });
   }
+  return leanAnswer(request, body, '');
+}
+
+function leanAnswer(request, body, tag) {
   const now = Date.now();
-  const etag = `"${body.revision || 'none'}-${istDay(now)}"`;
+  const etag = `"${tag}${body.revision || 'none'}-${istDay(now)}"`;
   const headers = { ETag: etag, 'Cache-Control': 'private, no-cache' };
   if (request.headers.get('if-none-match') === etag) return new NextResponse(null, { status: 304, headers });
   return jsonResponse(request, { ...body, lean: true, items: body.items.map(row => leanItem(row, now)) }, { headers });

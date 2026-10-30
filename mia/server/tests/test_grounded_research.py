@@ -24,3 +24,14 @@ def test_setup_time_filter_and_unavailable_source():
 def test_portfolio_requires_selection_not_research_signal():
     assert ask('What is my portfolio profit?')['status']=='NEEDS_PORTFOLIO_SELECTION'
     assert intent('show data coverage')=='data_quality'
+
+
+def test_every_answer_is_marked_as_rule_text_not_ai(monkeypatch):
+    """T-2451: no model writes these answers; each envelope says the answer is MarketMind's rule text."""
+    import src.services.grounded_research as gr
+    monkeypatch.setattr(gr, 'search_knowledge', lambda *a, **k: {'results': [{'title': 'BEL order'}], 'count': 1})
+    monkeypatch.setattr(gr, 'get_metrics', lambda: {'documents': {'count': 3}})
+    for query in ('Reported news and research for BEL', 'What is my portfolio profit?', 'show data coverage'):
+        result = ask(query, symbol='BEL')
+        assert result['answer'] and result['answer_source'] == 'rule_text', query
+        assert 'provider' not in result and 'model' not in result

@@ -30,25 +30,46 @@ def _cfg() -> tuple[str, str]:
     return (os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/"), _token())
 
 
-async def _analyze(body: dict[str, Any], wait: int = 90) -> dict[str, Any]:
+# T-2451, one timeout chain: the time budget of each kind of answer, in this one place. AIAD receives it
+# (`constraints.budget_seconds`) and fits its whole run (queue wait and every attempt) inside it, answering "timed out"
+# at worst; the HTTP deadline here adds only NETWORK_MARGIN_S, so an answer AIAD finishes is never thrown away.
+GENERATE_BUDGET_S = 90
+EXPLAIN_BUDGET_S = 110
+ANSWER_BUDGET_S = 150
+NETWORK_MARGIN_S = 15
+
+
+async def _analyze(body: dict[str, Any], budget: int = GENERATE_BUDGET_S) -> dict[str, Any]:
     base, token = _cfg()
     if not token:
         raise AiadUnavailable("AIAD not configured (AIAD_CLIENT_TOKEN)")
     from orchestrator.loopback_url import service_client, within
 
+    body = {**body, "constraints": {**(body.get("constraints") or {}), "budget_seconds": budget}}
+    headers = {"Authorization": f"Bearer {token}"}
+
     async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
-        async with service_client(wait + 15) as client:
-            return await client.post(f"{base}/v1/intelligence/analyze", params={"wait": wait}, json=body,
-                                     headers={"Authorization": f"Bearer {token}"})
+        async with service_client(budget + NETWORK_MARGIN_S) as client:
+            r = await client.post(f"{base}/v1/intelligence/analyze", params={"wait": budget}, json=body,
+                                  headers=headers)
+            if r.status_code == 202:   # an AIAD without the budget rule: stop the job nobody will collect
+                job_id = (r.json() or {}).get("job_id")
+                if job_id:
+                    await client.delete(f"{base}/v1/intelligence/jobs/{job_id}", headers=headers)
+            return r
     try:
-        r = await within(call(), wait + 15)
+        r = await within(call(), budget + NETWORK_MARGIN_S)
     except (httpx.HTTPError, asyncio.TimeoutError) as exc:
         raise AiadUnavailable(ai_state.unreachable_reason(exc)) from exc   # T-1195: a stopped AI is "off", not an error
     if r.status_code == 202:
-        raise AiadUnavailable("AIAD still working (timeout); try again shortly")
+        raise AiadUnavailable(f"AIAD timed out: no answer within {budget} s; the request was stopped")
     if r.status_code != 200:
         raise AiadUnavailable(f"AIAD HTTP {r.status_code}")
-    result = r.json().get("result") or {}
+    job = r.json()
+    if job.get("status") in ("timed_out", "expired", "cancelled", "error"):
+        raise AiadUnavailable(f"AIAD timed out: no answer within {budget} s" if job.get("status") in ("timed_out", "expired")
+                              else f"AIAD {job.get('status')}: {str(job.get('error') or '')[:160]}")
+    result = job.get("result") or {}
     if result.get("status") != "ok":
         raise AiadUnavailable("; ".join(result.get("warnings") or [])[:200] or f"AIAD status {result.get('status')}")
     return result
@@ -81,7 +102,7 @@ async def generate(prompt: str, purpose: str, max_tokens: int = 600) -> tuple[st
 async def explain_decision(decision: dict[str, Any]) -> dict[str, Any]:
     from orchestrator.aiad_validation import build_request
 
-    result = await _analyze(build_request(decision), wait=110)
+    result = await _analyze(build_request(decision), budget=EXPLAIN_BUDGET_S)
     return {"analysis": result.get("result"), "model": _model(result), "provider": provider(result),
             "data_quality": result.get("data_quality"),
             "warnings": result.get("warnings") or [], "disclaimer": result.get("disclaimer")}
@@ -92,7 +113,7 @@ async def answer(question: str, evidence: dict[str, Any], purpose: str = "dashbo
     figure is checked against it and trade instructions are refused. Advisory; Orchestrator output never depends on it."""
     result = await _analyze({"request_id": f"orch-ask-{purpose}-{uuid4().hex[:12]}", "domain": "market",
                              "task": "answer_question", "context": {"question": question[:500], "evidence": evidence},
-                             "constraints": {"priority": "normal"}}, wait=150)
+                             "constraints": {"priority": "normal"}}, budget=ANSWER_BUDGET_S)
     return {"answer": (result.get("result") or {}).get("text") or "", "model": _model(result),
             "provider": provider(result),
             "checks": (result.get("validation") or {}).get("checks") or [], "warnings": result.get("warnings") or [],

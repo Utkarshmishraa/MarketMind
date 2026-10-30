@@ -70,7 +70,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
   test(`System keeps research tools in vertical cards at ${width}`, async ({page}) => {
     await page.setViewportSize({width, height});
     const calls = await mockTools(page);
-    await page.goto('/system');
+    await page.goto('/system?view=services');
     await openScans(page);
     const research = page.getByTestId('session-research');
     // T-1394 port: the readiness titles no longer sit beside the research cards (readiness is System › Checks, the scans
@@ -112,7 +112,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
 
 test('an enabled replay is not labelled active while its active flag is false', async ({page}) => {
   await mockTools(page, false);
-  await page.goto('/system');
+  await page.goto('/system?view=services');
   await openScans(page);
   await expect(page.getByTestId('session-research')).toBeVisible();
   await expect(page.getByTestId('replay-mode')).toHaveCount(0);

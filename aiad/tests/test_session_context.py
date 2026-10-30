@@ -50,8 +50,10 @@ def test_thinking_retry_reuses_the_model_loaded_at_the_session_context():
     assert p.strategy == "reuse_resident"           # no reload between a normal request and its thinking retry
 
 
-def test_show_probe_is_skipped_when_the_planner_will_reject_cpu_or_unknown_ram():
-    assert not should_probe_gguf(snap(10.5).model_copy(update={
+def test_show_probe_is_skipped_only_when_the_planner_will_reject_unknown_ram():
+    # T-2451: a busy CPU no longer refuses before memory is estimated (a model that fits in VRAM runs on the GPU), so
+    # the metadata probe still runs
+    assert should_probe_gguf(snap(10.5).model_copy(update={
         "cpu": CpuInfo(utilization_percent=96.0),
     }))
     assert not should_probe_gguf(snap(10.5).model_copy(update={

@@ -1,5 +1,5 @@
 // T-2435 (owner 30 Oct 2026): the Desk's "Your watchlist (outside calls)" card in plain words. Pure: every number and
-// word comes from GET /api/orchestrator/outside-calls/watchlist (orchestrator/outside_watchlist.py); no maths here except
+// word comes from GET outside-calls/watchlist (deskApi) (orchestrator/outside_watchlist.py); no maths here except
 // formatting. OUTSIDE CALL: never a MarketMind idea, never Ready to take, never an order.
 import {fmtPrice, fmtRupees} from '../../lib/personal-trades.js';
 import {istStamp} from '../../lib/ist-format.js';
