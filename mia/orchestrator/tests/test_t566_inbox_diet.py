@@ -256,6 +256,9 @@ def test_light_rows_are_cached_by_row_version(client, monkeypatch):
     assert c.get(INBOX, params={"mode": "live"}).status_code == 200
     assert len(seen) == first                                         # second poll: served from the row cache
     store.inbox.restore(lapsed[0], "SIMULATED restore")                # new row version -> annotated again (now full)
+    # the app's own store announces this write (inbox_changed); this test's store is another connection, so the hint
+    # is published here (an unannounced write is served from the kept list body for READ_REVALIDATE_SECONDS)
+    c.app.state.decision_events.change("inbox_changed", [lapsed[0]])
     assert c.get(INBOX, params={"mode": "live"}).status_code == 200
     assert len(seen) == first + 1
 

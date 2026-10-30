@@ -217,6 +217,26 @@ def _parsed_etag(name: str, parsed) -> str:
     return f'"{name}-{hashlib.blake2b(_canonical(parsed), digest_size=12).hexdigest()}"'
 
 
+# The change types each kept list read depends on (read_versions): a hint of one of these is always shown at once.
+# Ideas list: the ideas and their events, the inbox status column and the position links (link writes announce
+# idea_state_changed). Inbox list: its rows, the ideas their annotation reads, position alerts.
+IDEAS_CHANGE_TYPES = ("new_idea", "idea_state_changed", "inbox_changed")
+INBOX_CHANGE_TYPES = ("inbox_changed", "new_idea", "idea_state_changed", "position_changed")
+
+
+def read_versions(request, bus, types) -> tuple | None:
+    """(hard, soft) for read_flights.KeptAnswers, or None when the app has no store version (nothing is kept).
+    hard: the change-bus sequence of the ``types`` this read depends on (DecisionEvents.seq_for); soft: the whole store
+    version (app.state.read_version: every announced change plus the SQLite file's size and mtime, so an unannounced
+    write and a write by another process count). Without a bus the whole version is hard (nothing is served stale)."""
+    version_fn = getattr(request.app.state, "read_version", None)
+    if not callable(version_fn):
+        return None
+    version = version_fn()
+    seq_for = getattr(bus, "seq_for", None)
+    return (seq_for(types) if callable(seq_for) else version), version
+
+
 def sqlite_version(path) -> tuple:
     """T-1564: (size, mtime_ns) of a SQLite file and its WAL; any commit by any process changes one of them."""
     out = []

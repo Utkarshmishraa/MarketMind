@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from fastapi.testclient import TestClient
 
 from orchestrator.api import create_app
+from orchestrator.ideas import router as ideas_router
 from orchestrator.ideas.series import IST
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.inbox import Inbox
@@ -189,7 +190,9 @@ def test_t1680_the_same_body_bytes_reuse_their_etag_and_row_index(monkeypatch):
 def test_t1680_an_unchanged_live_list_is_reused_until_the_store_changes(tmp_path, monkeypatch):
     """The Desk re-reads this list every 60 s (and on every change event); with no write since, the stored rows, the
     date and the instrument list are the same, so the body is too. Old code rebuilt it each time (~0.2 s live). A write
-    by this process or by any other on the same file is a new store version: the next read is built fresh."""
+    by another process on the same file (no change hint) shows at the latest READ_REVALIDATE_SECONDS after the kept
+    body was built (perf sweep 30 Oct: inside that window the kept body answers while one background build replaces
+    it, test_t1963_kept_lists.py); an announced change is built at once."""
     db = tmp_path / "orchestrator.sqlite3"
     t927.seed(db)
     with TestClient(create_app(replace_settings(db))) as c:
@@ -214,5 +217,6 @@ def test_t1680_an_unchanged_live_list_is_reused_until_the_store_changes(tmp_path
                            title="IDEA (SIMULATED)", message="SIMULATED",
                            payload={"idea_id": newest["idea_id"], "event_type": "IDEA"}, symbol="X",
                            event_at=datetime.now(IST).isoformat())
+        monkeypatch.setattr(ideas_router, "kept_clock", lambda: float("inf"))   # past the window: built while waiting
         fresh = c.get(IDEAS, params=params).json()["items"][0]
         assert fresh["idea_id"] == newest["idea_id"] and fresh["approval"]["inbox_status"] == "PENDING_APPROVAL"
