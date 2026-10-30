@@ -6375,6 +6375,25 @@ settings:
   note: 'T-1248 (21 Oct 2026: DMART, NIFTY 23050 PE and AUROPHARMA approaching alerts fired and cleared within a minute).
     Presentation bookkeeping, not a market rule: a first guess with no fitted data; re-check against the evening Alert
     load report. Nothing is blocked by it.'
+- id: alerts.outside_watchlist_max_open
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alerts.yaml
+    path: outside_watchlist.max_open
+  default: 20
+  label: 'Your watchlist: calls followed live'
+  meaning: 'How many open outside calls on your watchlist (newest first) get a live price and level alerts. Their
+    contracts ride the monitor pass''s one batched quote read (engine stream first, then the same single Insight request),
+    so at most this many contracts are added to it; older open calls are listed without a live price, with the reason.'
+  unit: contracts
+  range: 0-50 (invalid or missing = 0, nothing is quoted)
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-2435 (owner 30 Oct 2026: follow outside calls live). A quote-budget bound, not a market rule.'
 - id: data.insight_buildup_materiality
   group: data
   source:
@@ -7120,6 +7139,8 @@ code_constants:
      reason: "T-2218: how far back the outside-call tracker looks for a saved Kite instrument list, and the longest pasted text: plumbing with no trading value"}
   - {file: mia/orchestrator/outside_calls.py, class: PROTOCOL, names: ["_MONTHS"],
      reason: "T-2218: month names and their numbers for the outside-call parser (calendar fact, not a tunable value)"}
+  - {file: mia/orchestrator/outside_watchlist.py, class: DISPLAY, names: ["SEARCH_LIMIT"],
+     reason: "T-2435: how many contracts one watchlist search lists (display only, no trading value)"}
   - {file: mia/orchestrator/paper_replay.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: mia/orchestrator/personal_summary_router.py, class: OPERATIONS, names: ["CLOSED_SAMPLE_MAX", "OPEN_LEGS_MAX"],
