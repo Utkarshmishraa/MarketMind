@@ -348,7 +348,7 @@ def last_delivery_sale_day(symbol, lookback_days=SALE_LOOKBACK_DAYS):
     """T-2389: the session day (date) of the newest delivery (CNC) SELL fill of ``symbol`` in the stored fills, or
     None. Read-only on broker_fills (what the capture stored); never a Kite call."""
     from datetime import date, timedelta
-    floor = (_now().astimezone(ZoneInfo('Asia/Kolkata')).date() - timedelta(days=lookback_days)).isoformat()
+    floor = (market_state_service.ist_today(_now()) - timedelta(days=lookback_days)).isoformat()
     conn = connection()
     try:
         rows = conn.execute('SELECT session_date, payload FROM broker_fills WHERE session_date >= ? '
