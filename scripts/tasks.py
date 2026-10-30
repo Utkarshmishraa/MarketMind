@@ -28,9 +28,13 @@ Usage (from the repository root, any Python 3.10+):
     python scripts/tasks.py list [--open] [--owner Claude] [--state "IN REVIEW"] [--kind T|R|D]
     python scripts/tasks.py show T-908
     python scripts/tasks.py add --title "..." [--kind T] [--owner Claude] [--status TODO] [--details "..."]
-                                [--test "cmd"] [--reviewer X] [--after T-123]
+                                [--test "cmd"] [--reviewer X] [--after T-123] [--severity S1|S2|S3]
     python scripts/tasks.py update T-908 [--status "IN REVIEW; built 17 Oct"] [--sha abc1234] [--owner Codex]
                                 [--reviewer X] [--title "..."] [--details "..."] [--note "appended sentence"]
+                                [--severity S1|S2|S3|none]
+Severity (T-2360): the impact, next to the priority (order of work) as the title marker "P2 · S2 · ...": S1 wrong
+trading data, money or safety; S2 a page or feature broken; S3 slow, cosmetic or tooling. Optional; shown when set.
+No schema change: the marker is part of the title cell, so board.json schema 2 and every existing row stay as they are.
     python scripts/tasks.py export [--check]        regenerate docs/board.json + docs/BOARD.md (--check: exit 1 if stale)
     python scripts/tasks.py import [--force]        one-time lossless import of docs/BOARD.md (the T-908 switch)
 """
@@ -727,7 +731,7 @@ def task_owner(owner: str) -> str:
 
 
 def add_item(root: Path, elements, *, kind="T", title, owner="Claude", status="TODO", details="", reviewer=None,
-             test=None, after=None) -> str:
+             test=None, after=None, severity=None) -> str:
     if kind in TASK_KINDS:
         owner = task_owner(owner)
     same = [it for it in _items(elements) if it["kind"] == kind]
@@ -745,7 +749,8 @@ def add_item(root: Path, elements, *, kind="T", title, owner="Claude", status="T
     text = cell_text(details, "--details")
     if test:
         text = (text + " " if text else "") + f"Test: `{cell_text(test, '--test')}`."
-    item = {"id": new_id, "kind": kind, "title": cell_text(title, "--title"), "owner": cell_text(owner, "--owner"),
+    item = {"id": new_id, "kind": kind, "title": with_severity(cell_text(title, "--title"), severity),
+            "owner": cell_text(owner, "--owner"),
             "status": cell_text(status, "--status"), "details": text}
     if "reviewer" in layout:
         item["reviewer"] = cell_text(reviewer or "—", "--reviewer")
@@ -762,8 +767,28 @@ def _layout_at(elements, pos: int) -> list[str]:
     raise SystemExit("row is not under a table header")
 
 
+# T-2360: severity (impact) next to the priority (order of work), as the title marker "P2 · S2 · ..."; the page's
+# parser owns the marker (development_workspace.split_severity / SEVERITY_WORDS). Optional for now; shown when set.
+SEVERITIES = tuple(_PAGE.SEVERITY_WORDS)
+NO_SEVERITY = "none"
+SEVERITY_HELP = "impact: " + "; ".join(f"{k} {v}" for k, v in _PAGE.SEVERITY_WORDS.items())
+
+
+def with_severity(title: str, severity: str | None) -> str:
+    """The title with its severity marker set to ``severity`` (S1-S3) right after the priority prefix, or removed
+    (``none``); None leaves the title as it is."""
+    if severity is None:
+        return title
+    sev = severity.strip().upper()
+    if sev != NO_SEVERITY.upper() and sev not in SEVERITIES:
+        raise SystemExit(f"--severity {severity!r}: one of {', '.join(SEVERITIES)} "
+                         f"({'; '.join(f'{k} {v}' for k, v in _PAGE.SEVERITY_WORDS.items())}) or {NO_SEVERITY}")
+    prefix, _, rest = _PAGE.split_severity(title)
+    return f"{prefix}{sev} · {rest}" if sev in SEVERITIES else f"{prefix}{rest}"
+
+
 def update_item(elements, item_id: str, *, status=None, sha=None, owner=None, reviewer=None, title=None,
-                details=None, note=None) -> dict:
+                details=None, note=None, severity=None) -> dict:
     it = find(elements, item_id)
     if owner is not None and it["kind"] in TASK_KINDS:
         owner = task_owner(owner)
@@ -775,6 +800,8 @@ def update_item(elements, item_id: str, *, status=None, sha=None, owner=None, re
             if field not in layout:
                 raise SystemExit(f"{item_id}'s table has no {field} column")
             it[field] = cell_text(value, f"--{field}")
+    if severity is not None:
+        it["title"] = with_severity(it.get("title", ""), severity)
     if sha:
         if not re.fullmatch(r"[0-9a-f]{7,40}", sha):
             raise SystemExit("--sha: a git commit id (7-40 hex characters)")
@@ -809,10 +836,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--kind", default="T", choices=["T", "R", "D"]); p.add_argument("--title", required=True)
     p.add_argument("--owner", default="Claude"); p.add_argument("--status", default="TODO")
     p.add_argument("--details", default=""); p.add_argument("--test"); p.add_argument("--reviewer")
-    p.add_argument("--after")
+    p.add_argument("--after"); p.add_argument("--severity", help=SEVERITY_HELP)
     p = sub.add_parser("update"); p.add_argument("id")
     for flag in ("status", "sha", "owner", "reviewer", "title", "details", "note"):
         p.add_argument(f"--{flag}")
+    p.add_argument("--severity", help=SEVERITY_HELP + f"; {NO_SEVERITY} removes it")
     p = sub.add_parser("export"); p.add_argument("--check", action="store_true")
     p.add_argument("--discard-hand-edits", action="store_true")
     p = sub.add_parser("import"); p.add_argument("--force", action="store_true")
@@ -850,11 +878,12 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "add":
         new_id = board.mutate(lambda els: add_item(board.root, els, kind=a.kind, title=a.title, owner=a.owner,
                                                    status=a.status, details=a.details, reviewer=a.reviewer,
-                                                   test=a.test, after=a.after))
+                                                   test=a.test, after=a.after, severity=a.severity))
         print(f"added {new_id}; {MD_REL} regenerated")
     else:
         board.mutate(lambda els: update_item(els, a.id, status=a.status, sha=a.sha, owner=a.owner,
-                                             reviewer=a.reviewer, title=a.title, details=a.details, note=a.note))
+                                             reviewer=a.reviewer, title=a.title, details=a.details, note=a.note,
+                                             severity=a.severity))
         print(f"updated {a.id}; {MD_REL} regenerated")
     for line in wip_warnings(counted_tickets(board.md.read_text(encoding="utf-8"))):
         print(line)
