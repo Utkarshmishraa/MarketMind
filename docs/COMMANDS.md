@@ -344,6 +344,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-Vol
   databases and today's tapes only (not the backtest cache or older bars); copy it over the volume, never into an empty
   one. Restoring the whole data root from the nightly snapshot works the same way per folder (`local-data\snapshots\<stamp>\data\<host folder>`).
 
+## Tracker record repairs (trades container, PowerShell; outside 08:15-15:45 IST)
+
+The live Tracker DB is the `tracker-state` volume (T-946): a repair runs INSIDE the trades container against it, never
+against a `local-data\docker` copy (stale since the volume move). A delivery (CNC) sale from holdings stored as a short
+(T-2389, JPL 29 Oct) is converted by the Tracker itself at its next account read while Kite still lists the holding;
+when it cannot (the sold shares settled out of Holdings), the record says `holdings_sale_repair: NOT_REPAIRABLE` and
+this manual fallback takes the owner's holding average. Dry run first (reads the DB read-only, the fills from the
+server's journal; writes the 0600 plan under `/var/lib/mia/tracker/repairs`), then apply (SQLite backup in the same
+folder first, one transaction, re-read and verified; a second apply changes nothing):
+
+```powershell
+docker exec marketmind-prod-trades python -m trade_tracker.holdings_sale_repair --record <id> --holding-average <price>
+docker exec marketmind-prod-trades python -m trade_tracker.holdings_sale_repair --apply --plan /var/lib/mia/tracker/repairs/<plan>.json
+```
+
 ## Release (owner merges)
 
 1. Commit by explicit path. `git push origin develop` from **PowerShell** (runs the syntax-only dev gate).

@@ -533,7 +533,7 @@ settings:
     kind: yaml
     file: mia/config/ideas.yaml
     path: option_bars_source
-  default: kite_history
+  default: measure
   label: Option contract bars from
   meaning: 'Where decisions read option contracts'' intraday (1m / 5m / 15m) bars. kite_history = the market-data history endpoint only (the behaviour before stage 3). stream = the signal engine''s 1-minute bars of the leased contract, built from its WebSocket ticks; any window the engine cannot prove complete and current falls through to history for the whole window. measure (T-2028, the shadow step) = exactly kite_history, plus the engine''s bars of the leased contract read alongside and compared bar by bar (open, high, low, close within one tick of 0.05; volume counted apart) in GET /api/orchestrator/ideas/status, timeliness.bar_source.option_measure; changes no idea.'
   unit: choice

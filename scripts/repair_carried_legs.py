@@ -8,11 +8,8 @@ in either database is changed.
     python scripts/repair_carried_legs.py
     python scripts/repair_carried_legs.py --apply --plan <plan.json>
 
-T-2389: one delivery (CNC) sale from holdings stored as a short becomes the closed "sold from holdings" leg (logic:
-mia/trade_tracker/holdings_sale_repair.py; the holding's average is the owner's, read before settlement):
-
-    python scripts/repair_carried_legs.py --holdings-sale <record id> --holding-average <price>
-    python scripts/repair_carried_legs.py --apply --plan <plan.json>
+A delivery (CNC) sale from holdings stored as a short (T-2389) is not repaired here: the Tracker converts it itself,
+and the manual fallback runs inside the trades container (python -m trade_tracker.holdings_sale_repair, docs/COMMANDS.md).
 
 --apply --plan: takes a SQLite backup of the Tracker DB first (backup API, into the state-backups folder), applies
 exactly the plan's changes in ONE transaction (each row must still hold the plan's `before`; a row already at its
@@ -23,8 +20,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
-import sqlite3
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -32,20 +27,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "mia"))
 
-from trade_tracker import carry_repair, holdings_sale_repair  # noqa: E402
-from trade_tracker.storage import TradeRepository  # noqa: E402
+from trade_tracker import carry_repair  # noqa: E402
 
 DATA_ROOT = ROOT / "local-data" / "docker"
 DEFAULT_TRACKER_DB = DATA_ROOT / "tracker-state" / "tracker.sqlite3"
 DEFAULT_FILLS_DB = DATA_ROOT / "server-state" / "news.db"
 DEFAULT_OUT = DATA_ROOT / "state-backups"
-
-
-def _write_private(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(text)
 
 
 def _summary(plan: dict) -> list[str]:
@@ -71,11 +58,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out-dir", default=DEFAULT_OUT)
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--plan", default=None, help="plan JSON written by the dry run (required with --apply)")
-    ap.add_argument("--holdings-sale", default=None, help="T-2389: id of a CNC sale record stored as a short")
-    ap.add_argument("--holding-average", type=float, default=None, help="T-2389: the holding's average price")
     args = ap.parse_args(argv)
-    if bool(args.holdings_sale) != (args.holding_average is not None):
-        ap.error("--holdings-sale and --holding-average go together")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     out = Path(args.out_dir)
 
@@ -85,55 +68,23 @@ def main(argv: list[str] | None = None) -> int:
             records = carry_repair.load_records(tracker)
             fills = carry_repair.load_fills(fills_db, args.account)
             created = datetime.now(timezone.utc).isoformat()
-            plan = (holdings_sale_repair.plan_holdings_sale(records, fills, args.holdings_sale, args.holding_average,
-                                                            created) if args.holdings_sale
-                    else carry_repair.build_plan(records, fills, created))
+            plan = carry_repair.build_plan(records, fills, created)
         finally:
             tracker.close()
             fills_db.close()
         print("\n".join(carry_repair.table(plan)))
-        print("\n".join(holdings_sale_repair.summary(plan) if args.holdings_sale else _summary(plan)))
-        name = "t2389-holdings-sale-plan" if args.holdings_sale else "t407-carried-legs-plan"
-        path = out / f"{name}-{stamp}.json"
-        _write_private(path, json.dumps(plan, indent=1, sort_keys=True))
+        print("\n".join(_summary(plan)))
+        path = out / f"t407-carried-legs-plan-{stamp}.json"
+        carry_repair.write_private(path, json.dumps(plan, indent=1, sort_keys=True))
         print(f"DRY RUN: nothing changed. Plan written to {path}")
         return 0
 
     if not args.plan:
         ap.error("--apply needs --plan <file> from a dry run")
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
-    versions = (carry_repair.PLAN_VERSION, holdings_sale_repair.PLAN_VERSION)
-    if plan.get("version") not in versions:
-        raise SystemExit(f"plan version {plan.get('version')} is not one of {versions}")
-    if carry_repair.checksum(plan["changes"]) != plan.get("checksum"):
-        raise SystemExit("plan checksum mismatch: the plan file was changed")
-    repo = TradeRepository(Path(args.tracker_db))
-    backup = out / f"tracker-before-{plan['version'].split('/')[0].lower()}-{stamp}.sqlite3"
-    out.mkdir(parents=True, exist_ok=True)
-    with repo.connect() as src:   # WAL + busy_timeout (project helper)
-        dst = sqlite3.connect(backup)
-        try:
-            src.backup(dst)
-        finally:
-            dst.close()
-    os.chmod(backup, 0o600)
-    check = sqlite3.connect(backup)
-    try:
-        if check.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
-            raise SystemExit(f"backup {backup} failed its integrity check; nothing applied")
-    finally:
-        check.close()
-    print(f"backup {backup}")
-    with repo.connect() as conn:
-        conn.isolation_level = None   # explicit BEGIN IMMEDIATE / COMMIT in apply_plan
-        result = carry_repair.apply_plan(conn, plan, datetime.now(timezone.utc).isoformat())
-        bad = carry_repair.verify(conn, plan)
-    print(f"applied {len(result['applied'])}, already applied {len(result['skipped'])}, checksum {plan['checksum']}")
-    if bad:
-        print(f"VERIFY FAILED for {bad}; restore from {backup}")
-        return 1
-    print("verified: every planned record holds its planned value")
-    return 0
+    if plan.get("version") != carry_repair.PLAN_VERSION:
+        raise SystemExit(f"plan version {plan.get('version')} is not {carry_repair.PLAN_VERSION}")
+    return carry_repair.apply_with_backup(args.tracker_db, plan, out, stamp, datetime.now(timezone.utc).isoformat())
 
 
 if __name__ == "__main__":
