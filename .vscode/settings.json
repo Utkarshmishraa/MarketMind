@@ -1,0 +1,17 @@
+{
+  "files.eol": "\n",
+  "files.insertFinalNewline": true,
+  "files.watcherExclude": {
+    "**/node_modules/**": true,
+    "**/.next/**": true,
+    "local-data/**": true,
+    ".claude/worktrees/**": true
+  },
+  "search.exclude": {
+    "**/node_modules": true,
+    "**/.next": true,
+    "local-data": true,
+    ".claude/worktrees": true
+  },
+  "python.analysis.extraPaths": ["mia"]
+}

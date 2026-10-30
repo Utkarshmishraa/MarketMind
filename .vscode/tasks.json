@@ -1,0 +1,112 @@
+{
+  // T-2306: the local copy and the targeted tests from the editor. Every task calls an existing command of
+  // docs/COMMANDS.md (scripts/mm.ps1 verbs, the pytest and Vitest forms); none is a second start script.
+  // Run one with: Terminal > Run Task (Ctrl+Shift+P > "Tasks: Run Task"). Guide: docs/kt/local-development.md
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "MM: local copy UP (replay data, http://localhost:3000)",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\scripts\\mm.ps1", "dev", "up"],
+      "presentation": { "reveal": "always", "panel": "dedicated" },
+      "problemMatcher": []
+    },
+    {
+      "label": "MM: local copy DOWN",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\scripts\\mm.ps1", "dev", "down"],
+      "presentation": { "reveal": "always", "panel": "dedicated" },
+      "problemMatcher": []
+    },
+    {
+      "label": "MM: open the local copy (http://localhost:3000)",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": ["-NoProfile", "-Command", "Start-Process 'http://localhost:3000'"],
+      "presentation": { "reveal": "silent" },
+      "problemMatcher": []
+    },
+    {
+      "label": "MM: test - Python file or folder under mia/ (pytest in WSL)",
+      "type": "process",
+      "command": "wsl.exe",
+      "args": [
+        "-d", "Ubuntu-22.04", "-u", "root", "--", "bash", "-c",
+        "cd \"$PWD/mia\" && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider $MM_TARGET"
+      ],
+      "options": { "cwd": "${workspaceFolder}", "env": { "MM_TARGET": "${input:miaTestTarget}", "WSLENV": "MM_TARGET" } },
+      "presentation": { "reveal": "always", "panel": "shared" },
+      "problemMatcher": []
+    },
+    {
+      "label": "MM: test - repository checks (tests/ops, pytest in WSL)",
+      "type": "process",
+      "command": "wsl.exe",
+      "args": [
+        "-d", "Ubuntu-22.04", "-u", "root", "--", "bash", "-c",
+        "cd \"$PWD\" && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider $MM_TARGET"
+      ],
+      "options": { "cwd": "${workspaceFolder}", "env": { "MM_TARGET": "${input:opsTestTarget}", "WSLENV": "MM_TARGET" } },
+      "presentation": { "reveal": "always", "panel": "shared" },
+      "problemMatcher": []
+    },
+    {
+      "label": "MM: test - one web test file (Vitest in WSL, scratch copy)",
+      "type": "process",
+      "command": "wsl.exe",
+      "args": [
+        "-d", "Ubuntu-22.04", "-u", "root", "--", "bash", "-c",
+        "rm -rf /dev/shm/vt; mkdir -p /dev/shm/vt; tar -C \"$PWD/mia/web\" --exclude=./node_modules --exclude=./.next -cf - . | tar -C /dev/shm/vt -xf -; export PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin; bash \"$PWD/scripts/collaboration-targeted.sh\" /dev/shm/vt \"$MM_TARGET\"; rm -rf /dev/shm/vt"
+      ],
+      "options": { "cwd": "${workspaceFolder}", "env": { "MM_TARGET": "${input:webTestFile}", "WSLENV": "MM_TARGET" } },
+      "presentation": { "reveal": "always", "panel": "shared" },
+      "problemMatcher": []
+    },
+    {
+      "label": "MM: test - Desk and dashboard node tests",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\scripts\\mm.ps1", "test-js"],
+      "presentation": { "reveal": "always", "panel": "shared" },
+      "problemMatcher": []
+    },
+    {
+      "label": "MM: guards (repo-wide checks on this checkout, 15-45 s)",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\scripts\\mm.ps1", "guards", "${workspaceFolder}"],
+      "presentation": { "reveal": "always", "panel": "shared" },
+      "problemMatcher": []
+    },
+    {
+      "label": "MM: tickets (board, read only)",
+      "type": "process",
+      "command": "python",
+      "args": ["-X", "utf8", "${workspaceFolder}\\scripts\\tasks.py", "list"],
+      "presentation": { "reveal": "always", "panel": "shared" },
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "miaTestTarget",
+      "type": "promptString",
+      "description": "Test path relative to the mia folder (a file or a folder)",
+      "default": "orchestrator/tests/test_t911_alert_service.py"
+    },
+    {
+      "id": "opsTestTarget",
+      "type": "promptString",
+      "description": "Test path relative to the repository root",
+      "default": "tests/ops/architecture"
+    },
+    {
+      "id": "webTestFile",
+      "type": "promptString",
+      "description": "One Vitest file relative to mia/web",
+      "default": "tests/t586-data-hub.test.js"
+    }
+  ]
+}

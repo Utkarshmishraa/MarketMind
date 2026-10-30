@@ -35,23 +35,59 @@ async function send(fetcher, path, init) {
   return data;
 }
 
-export const fetchOutsideCalls = (fetcher = fetch, weeks = 4) => send(fetcher, `${PATH}?weeks=${Number(weeks) || 4}`, {method: 'GET'});
+/** ``months`` (T-2433): calendar months to compare per month; the server then also sends the per-month blocks. */
+export const fetchOutsideCalls = (fetcher = fetch, weeks = 4, months = 0) =>
+  send(fetcher, `${PATH}?weeks=${Number(weeks) || 4}${Number(months) > 0 ? `&months=${Number(months)}` : ''}`, {method: 'GET'});
 const post = (fetcher, path, body) => send(fetcher, path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
 export const checkCall = (fetcher, form) => post(fetcher, `${PATH}/parse`, callBody(form));
 export const saveCall = (fetcher, form) => post(fetcher, PATH, {...callBody(form), confirm: true});
 
-/** The request body from the form: the pasted text, where it came from, and the call time (blank = now). */
+/** The request body from the form: the pasted text, where it came from, and the call time (blank = now). T-2435: or the
+ * searched contract (instrument_token) with its optional levels, and the state it is added in (WATCHING / BOUGHT). */
 export function callBody(form = {}) {
-  const body = {text: String(form.text || ''), source: String(form.source || '').trim()};
+  const body = form.contract ? {instrument_token: form.contract.instrument_token, levels: levelsBody(form)}
+    : {text: String(form.text || '')};
+  body.source = String(form.source || '').trim();
+  if (form.state) body.state = form.state;
   if (String(form.time || '').trim()) body.called_at = String(form.time).trim();
   return body;
 }
 
+const blank = v => String(v ?? '').trim();
+/** T-2435: the form's optional levels as the server reads them (blank = not given; the server checks the numbers). */
+export function levelsBody(form = {}) {
+  const kind = form.entryKind || 'ABOVE';
+  const out = {entry_kind: kind};
+  if (kind === 'RANGE') {
+    if (blank(form.entryLow)) out.entry_low = blank(form.entryLow);
+    if (blank(form.entryHigh)) out.entry_high = blank(form.entryHigh);
+  } else if (blank(form.entry)) out.entry = blank(form.entry);
+  if (blank(form.stop)) out.stop = blank(form.stop);
+  const targets = blank(form.targets).split(/[\s,/]+/).filter(Boolean);
+  if (targets.length) out.targets = targets;
+  if (blank(form.lot)) out.lot = blank(form.lot);
+  return out;
+}
+
+// T-2435 your watchlist: search the instrument list the server holds (no Kite call per keystroke), the open cards, marks
+export const searchContracts = (fetcher, q) => send(fetcher, `${PATH}/search?q=${encodeURIComponent(String(q || '').slice(0, 80))}`, {method: 'GET'});
+export const fetchWatchlist = (fetcher = fetch) => send(fetcher, `${PATH}/watchlist`, {method: 'GET'});
+export const markCall = (fetcher, callId, mark) => post(fetcher, `${PATH}/${encodeURIComponent(callId)}/mark`, {mark});
+
 /** The check result in plain words: what will be saved, or why it cannot be. */
 export function checkView(result) {
   if (!result) return null;
-  if (result.ok) return {ok: true, lines: [result.summary, `From ${result.source} at ${istStamp(result.called_at) || 'now'}`]};
+  if (result.ok) return {ok: true, lines: [result.summary, `From ${result.source} at ${istStamp(result.called_at) || 'now'}`,
+    ...(result.paper ? [`Note: ${result.paper}`] : [])], ...(result.verdict ? {verdict: verdictView(result.verdict)} : {})};
   return {ok: false, lines: (result.reasons || []).map(r => `Not saved: ${r}`)};
+}
+
+/** T-2435: MarketMind's rule checks in plain words ({label, headline, tone, lines}); null when the server sent none. */
+export function verdictView(verdict) {
+  if (!verdict) return null;
+  const mark = c => (c.ok === true ? 'ok' : c.ok === false ? 'no' : 'fact');
+  return {label: verdict.label, headline: verdict.text, tone: verdict.passes ? 'good' : 'bad',
+    lines: (verdict.checks || []).map(c => ({check: c.check, text: c.text, mark: mark(c)}))};
 }
 
 /** One pasted call as a card: what was called, what happened on paper, and MarketMind's own ideas on that contract. */
@@ -90,10 +126,39 @@ export function sideView(name, side) {
   return {name, lines};
 }
 
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export const monthName = key => { const [y, m] = String(key).split('-').map(Number); return MONTH_NAMES[m - 1] ? `${MONTH_NAMES[m - 1]} ${y}` : String(key); };
+
+/** T-2433: one source (or MarketMind) in one month in plain words. The hit rate is the server's words: below 30 decided
+ * calls it says so instead of a rate. Withdrawn and watch-only calls are named, never scored. */
+export function monthSideView(name, side, {outside = true} = {}) {
+  if (!side) return {name, lines: ['No paper rows yet']};
+  const lines = [`${side.calls} ${side.calls === 1 ? 'call' : 'calls'} scored, ${side.entered} entered, ${side.t1_first + side.stop_first + side.expired} decided`,
+    side.hit_rate_words,
+    `After costs, 1 lot: ${side.net_rupees_1_lot_total == null ? 'nothing priced yet' : `${fmtRupees(side.net_rupees_1_lot_total)} in total, ${fmtRupees(side.net_rupees_1_lot_average)} per call`}`];
+  if (outside) {
+    if (side.watch_only) lines.push(`${side.watch_only} watch-only ${side.watch_only === 1 ? 'call' : 'calls'}: not scored (no entry, stop and target)`);
+    if (side.withdrawn) lines.push(`${side.withdrawn} withdrawn ${side.withdrawn === 1 ? 'call' : 'calls'}: left out`);
+    if (side.not_followed_yet) lines.push(`${side.not_followed_yet} not followed yet (after tonight's close)`);
+    const o = side.overlap || {};
+    lines.push(`MarketMind had an idea on the same contract for ${o.same_contract || 0} of these calls, on the same day for ${o.same_day || 0}`);
+  }
+  return {name, lines};
+}
+
+/** The per-month blocks (newest first): each source next to MarketMind's own paper ideas of the same month. */
+export function monthlyView(data) {
+  if (!data || data.status !== 'OK' || !Array.isArray(data.monthly)) return null;
+  return data.monthly.map(m => ({key: m.month, title: monthName(m.month),
+    sides: [...m.sources.map(s => monthSideView(`Outside: ${s.source}`, s)),
+      monthSideView('MarketMind ideas (paper)', m.marketmind?.live, {outside: false}),
+      monthSideView('MarketMind held ideas (paper)', m.marketmind?.held, {outside: false})]}));
+}
+
 export function compareView(data) {
   if (!data || data.status !== 'OK') return null;
   const sides = (data.sources || []).map(s => sideView(`Outside: ${s.source}`, s));
   const mm = data.marketmind || {};
   sides.push(sideView('MarketMind ideas (paper)', mm.live), sideView('MarketMind held ideas (paper)', mm.held));
-  return {since: data.since, weeks: data.weeks, sides, cards: (data.calls || []).map(callCard), note: data.note};
+  return {since: data.since, weeks: data.weeks, months: monthlyView(data), monthNote: data.month_note || null, sides, cards: (data.calls || []).map(callCard), note: data.note};
 }
