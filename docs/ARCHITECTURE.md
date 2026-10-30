@@ -161,7 +161,7 @@ Volumes are listed in `deploy/docker/data-volumes.json`, stores in `mia/config/s
 | `tracker-state` | trades | your trades (`tracker.sqlite3`) | jobs |
 | `insight-data-state` | market-data (jobs for nightly history) | option-chain snapshots, instruments, history-days cache | live-signals |
 | `replay-data` (shared volume; per-store writer in `owners.yaml`) | live-signals (ticks, bars, spool, signals), market-data and decisions (quote tapes), jobs (history, backtest cache, day checks) | Parquet ticks / bars, `engine.sqlite3`, minute history | server |
-| `server-state`, `server-candles` | server | news (rollback writer), broker fills, chart candle cache | - |
+| `server-state`, `server-candles` | server | news (rollback writer), broker fills, chart candle cache; `signal_runtime_*` tables of the retired signal calibration (T-2455, 30 Oct 2026): no writer, kept as history (the scan values are fixed in `mia/server/src/services/signal_params.py`) | - |
 | `aiad-state` | ai | news, knowledge, AI requests | - |
 
 - **Indexes** (T-2125, T-2130, *merged, not yet live*): hot queries no longer scan: ideas per session and newest

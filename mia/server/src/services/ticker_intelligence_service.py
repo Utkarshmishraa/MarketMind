@@ -17,7 +17,7 @@ from pathlib import Path
 from src.services.market_config import get_keyword_ticker_map
 from src.services.decision_fusion_service import fuse_holding_decision
 from src.services.nifty50_universe import NIFTY50_SYMBOLS, parse_nifty50_constituents
-from src.services.signal_calibration_service import get_runtime_params
+from src.services.signal_params import SIGNAL_PARAMS
 from src.services.wealth_db import connect_db, db_path as _shared_db_path
 from src.core.numbers import finite_or
 
@@ -809,7 +809,7 @@ def _build_evidence_snippet(tech: dict, signal: str, confidence: float) -> str:
 
 
 def _alert_confidence_floor(signal: str, params: dict | None = None) -> float:
-    runtime_params = get_runtime_params() if params is None else get_runtime_params() | params
+    runtime_params = dict(SIGNAL_PARAMS) if params is None else dict(SIGNAL_PARAMS) | params
     return (
         float(runtime_params["actionable_confidence_floor"])
         if signal.upper() in _ALERT_SIGNALS
@@ -826,7 +826,7 @@ def _atr_pct_from_tech(tech: dict) -> float:
 
 
 def _adaptive_confidence_floor(signal: str, tech: dict, params: dict | None = None) -> float:
-    runtime_params = get_runtime_params() if params is None else get_runtime_params() | params
+    runtime_params = dict(SIGNAL_PARAMS) if params is None else dict(SIGNAL_PARAMS) | params
     base = _alert_confidence_floor(signal, params=runtime_params)
     if signal.upper() not in _ALERT_SIGNALS:
         return base
@@ -843,7 +843,7 @@ def _adaptive_confidence_floor(signal: str, tech: dict, params: dict | None = No
 def _adaptive_volume_floor(signal: str, tech: dict, params: dict | None = None) -> float:
     if signal.upper() not in {"BREAKOUT", "BREAKDOWN"}:
         return 1.0
-    runtime_params = get_runtime_params() if params is None else get_runtime_params() | params
+    runtime_params = dict(SIGNAL_PARAMS) if params is None else dict(SIGNAL_PARAMS) | params
     base_floor = float(runtime_params["breakout_volume_floor"])
     atr_pct = _atr_pct_from_tech(tech)
     if atr_pct <= 0:
@@ -875,7 +875,7 @@ def _partial_gate_watch_signal(
     signal_changed: bool,
     params: dict | None = None,
 ) -> str | None:
-    runtime_params = get_runtime_params() if params is None else get_runtime_params() | params
+    runtime_params = dict(SIGNAL_PARAMS) if params is None else dict(SIGNAL_PARAMS) | params
     upper = signal.upper()
     if upper not in {"BUY", "SELL", "BREAKOUT", "BREAKDOWN"}:
         return None
@@ -989,7 +989,7 @@ def _evaluate_alert_gate(
     params: dict | None = None,
 ) -> dict:
     upper = str(signal or "").upper()
-    runtime_params = get_runtime_params() if params is None else get_runtime_params() | params
+    runtime_params = dict(SIGNAL_PARAMS) if params is None else dict(SIGNAL_PARAMS) | params
     conf_floor = _adaptive_confidence_floor(upper, tech, params=params)
     volume_floor = _adaptive_volume_floor(upper, tech, params=params)
     tech = tech or {}

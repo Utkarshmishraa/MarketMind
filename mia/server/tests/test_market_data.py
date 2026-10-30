@@ -388,7 +388,7 @@ def test_entry_signal_is_blocked_during_large_adverse_day_with_sell_crossovers()
             {"signal": "SELL", "strategyId": "macd"},
             {"signal": "SELL", "strategyId": "supertrend"},
         ],
-        runtime_params=dict(market_data_service.DEFAULT_RUNTIME_PARAMS),
+        runtime_params=dict(market_data_service.SIGNAL_PARAMS),
     )
 
     assert signal == "WATCH"
@@ -406,7 +406,7 @@ def test_entry_signal_waits_when_sideways_momentum_is_negative():
         trend="SIDEWAYS",
         macd_hist=-15.0,
         fresh_crossovers=[],
-        runtime_params=dict(market_data_service.DEFAULT_RUNTIME_PARAMS),
+        runtime_params=dict(market_data_service.SIGNAL_PARAMS),
     )
 
     assert signal == "BUY WATCH"
@@ -423,7 +423,7 @@ def test_entry_signal_blocks_when_risk_reward_is_poor_and_resistance_is_too_clos
         trend="BULLISH",
         macd_hist=0.8,
         fresh_crossovers=[],
-        runtime_params=dict(market_data_service.DEFAULT_RUNTIME_PARAMS),
+        runtime_params=dict(market_data_service.SIGNAL_PARAMS),
         price=100.0,
         rsi=58.0,
         vol_ratio=1.6,
@@ -449,7 +449,7 @@ def test_entry_signal_waits_when_buy_setup_is_extended_but_not_exceptional():
         trend="BULLISH",
         macd_hist=0.9,
         fresh_crossovers=[],
-        runtime_params=dict(market_data_service.DEFAULT_RUNTIME_PARAMS),
+        runtime_params=dict(market_data_service.SIGNAL_PARAMS),
         price=100.0,
         rsi=78.0,
         vol_ratio=1.8,
@@ -473,7 +473,7 @@ def test_entry_signal_allows_exceptional_breakout_to_pass_despite_extension():
         trend="BULLISH",
         macd_hist=1.1,
         fresh_crossovers=[],
-        runtime_params=dict(market_data_service.DEFAULT_RUNTIME_PARAMS),
+        runtime_params=dict(market_data_service.SIGNAL_PARAMS),
         price=100.0,
         rsi=82.0,
         vol_ratio=3.8,
@@ -504,7 +504,7 @@ def test_confidence_penalty_reduces_overextended_buy_signal():
         pct_change=16.0,
         vol_ratio=1.6,
         breakout_context={},
-        runtime_params=dict(market_data_service.DEFAULT_RUNTIME_PARAMS),
+        runtime_params=dict(market_data_service.SIGNAL_PARAMS),
     )
 
     assert adjusted < 0.80
@@ -526,7 +526,7 @@ def test_confidence_penalty_relaxes_for_exceptional_breakout():
         pct_change=16.0,
         vol_ratio=2.0,
         breakout_context={"closeConfirmed": True, "multiTimeframeConfirmed": True, "qualityScore": 0.9},
-        runtime_params=dict(market_data_service.DEFAULT_RUNTIME_PARAMS),
+        runtime_params=dict(market_data_service.SIGNAL_PARAMS),
     )
     exceptional_adjusted, reasons, penalty = market_data_service._apply_entry_confidence_penalty(
         "BREAKOUT",
@@ -538,7 +538,7 @@ def test_confidence_penalty_relaxes_for_exceptional_breakout():
         pct_change=16.0,
         vol_ratio=3.8,
         breakout_context={"closeConfirmed": True, "multiTimeframeConfirmed": True, "qualityScore": 0.9},
-        runtime_params=dict(market_data_service.DEFAULT_RUNTIME_PARAMS),
+        runtime_params=dict(market_data_service.SIGNAL_PARAMS),
     )
 
     assert exceptional_adjusted > normal_adjusted
