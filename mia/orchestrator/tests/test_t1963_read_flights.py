@@ -17,7 +17,6 @@ from fastapi.testclient import TestClient
 
 from orchestrator import read_flights
 from orchestrator.api import create_app
-from orchestrator.ideas import router as ideas_router
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.inbox import Inbox
 from orchestrator.tests import test_t927_ideas_desk_list as t927
@@ -113,7 +112,7 @@ def _hold(monkeypatch, cls, name: str, held: threading.Event) -> list:
 @pytest.fixture
 def counted(monkeypatch):
     """Patched before the app is built (argument order: before ``client``)."""
-    monkeypatch.setattr(ideas_router, "ReadFlights", _CountedFlights, raising=False)
+    monkeypatch.setattr(read_flights, "ReadFlights", _CountedFlights)   # the lists build through KeptAnswers
     _CountedFlights.all_joined = threading.Event()
 
 

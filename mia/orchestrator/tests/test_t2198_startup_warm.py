@@ -124,7 +124,7 @@ def test_t2198_after_the_start_up_warm_the_first_desk_inbox_and_ideas_reads_buil
         assert calls == []                                # both answered from the warm build
         assert "rows;dur=" in history.headers.get("server-timing", "")   # the build's own steps, as it ran
         # past the window the warm body is not used: the read builds as before
-        monkeypatch.setattr(ideas_router, "warm_clock", lambda: float("inf"))
+        monkeypatch.setattr(ideas_router, "kept_clock", lambda: float("inf"))
         assert c.get(HISTORY).status_code == 200 and calls == ["items"]
 
 

@@ -14,6 +14,8 @@ import {marketSession} from '@/lib/trading-window';
 import {misOfDay, specialSession} from '@/components/dashboard/schedule';
 import carryWordsModule from '@/lib/carry-words.js';
 import stopForce from '@/lib/stop-in-force.js';
+import fmtCore from '@/lib/desk-logic/fmt-core.js';   // T-2376: the one per-lot money rule
+const {moneyFromEntry} = fmtCore;
 import {formatNumber} from '@/lib/ui-core/intl-cache.js';
 import {UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE, unavailableText} from '@/lib/missing-words';   // T-2050: the one stop of an open leg
 
@@ -125,9 +127,6 @@ export function stopMoves(p = {}) {
  * signed by the side (`sign` -1 for a sell); null when the level, the entry or the size is unknown. The Trades levels
  * (levelMeasure) and the price ladder (plain.js priceLadder) both use it, never a copy of their own.
  */
-export function moneyFromEntry(level, entry, size, sign = 1) {
-  return !isNum(level) || !isNum(entry) || !isNum(size) ? null : sign * (Number(level) - Number(entry)) * Number(size);
-}
 
 /** Points, ₹ per lot and trade R of a level measured from the entry (trade R = points ÷ the entry risk in points). */
 export function levelMeasure(level, p = {}) {

@@ -87,6 +87,7 @@ def test_two_concurrent_reads_annotate_each_card_once_with_the_same_verdicts(rea
     assert {e: slow.calls[e] for e in entry_ids} == dict.fromkeys(entry_ids, 1), slow.calls
     slow.delay = 0.0
     monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)
+    monkeypatch.setattr(ideas_router, "kept_clock", lambda: float("inf"))   # past the kept-list window (perf sweep)
     fresh = {r["event_id"]: r for r in c.get(INBOX).json()["items"]}
     assert {e: slow.calls[e] for e in entry_ids} == dict.fromkeys(entry_ids, 2), slow.calls
     for event_id in entry_ids:

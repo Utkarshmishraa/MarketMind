@@ -25,6 +25,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from orchestrator import clock as clk
 from orchestrator.ideas.series import IST
 
 ALERTS_CONFIG = Path(__file__).resolve().parents[1] / "config" / "alerts.yaml"
@@ -123,13 +124,25 @@ def default_source(store) -> Callable[[str], list[dict]]:
     return collect
 
 
+# T-2407 (perf sweep 30 Oct: alerts/history p95 0.76-0.9 s in the session, ~35 ms alone): every GET re-read ALL the
+# day's alerts from the alert service (up to 5000 rows, the held-idea tier rule over their links) and re-inserted each
+# one into the mirror, although a new history row exists only after an alert fired. The mirror is now synced again only
+# when the change bus announced a new alert (alert_raised) since this day's last sync, or when that sync is older than
+# SYNC_SECONDS (an alert written without a hint shows at most this late; the T-1564 read-revalidate window, technical).
+SYNC_SECONDS = 30.0
+
+
 class AlertHistory:
-    def __init__(self, repo, source: Callable[[str], list[dict]] | None = None, clock=None, config_path: Path | None = None):
+    def __init__(self, repo, source: Callable[[str], list[dict]] | None = None, clock=None, config_path: Path | None = None,
+                 monotonic: Callable[[], float] | None = None):
         self.repo = repo
         self.source = source
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._config_path = config_path
         self._ready = False
+        self.change_bus = None                     # the app's DecisionEvents (api.py); None: every read syncs
+        self._monotonic = monotonic or (lambda: clk.monotonic())
+        self._synced: dict[str, tuple[tuple, float]] = {}   # day -> (alert_raised sequence, monotonic) of its last sync
 
     # ── migration ─────────────────────────────────────────────────────────────────────────────────────────────────
     def ensure(self) -> None:
@@ -199,7 +212,18 @@ class AlertHistory:
     def sync(self, day: str) -> int:
         if self.source is None:
             return 0
-        return self.record(self.source(day))
+        seq_for = getattr(self.change_bus, "seq_for", None)
+        seq = seq_for(("alert_raised",)) if callable(seq_for) else None   # read BEFORE the source: no hint is lost
+        last = self._synced.get(day)
+        if seq is not None and last is not None and last[0] == seq and self._monotonic() - last[1] < SYNC_SECONDS:
+            return 0
+        started = self._monotonic()
+        new = self.record(self.source(day))
+        if seq is not None:
+            self._synced[day] = (seq, started)
+            while len(self._synced) > 8:   # a few days are ever read; the oldest day's mark goes first
+                self._synced.pop(min(self._synced))
+        return new
 
     def mark(self, items: list[dict], source: str = "dashboard") -> int:
         """Append display facts; the first (event_id, state) is kept. Unknown states are refused."""
