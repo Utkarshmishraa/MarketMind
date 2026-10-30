@@ -86,6 +86,18 @@ class MarketExplainRequest(BaseModel):
     decision_id: str | None = Field(default=None, min_length=1, max_length=80)
 
 
+class AskMarketMindRequest(BaseModel):
+    """T-2450 Ask MarketMind: the question, MarketMind's facts (computed by MIA with no AI), an optional subject and the
+    conversation to continue (kept in AIAD's database, never in the browser)."""
+    question: str = Field(min_length=3, max_length=500)
+    facts: dict = Field(default_factory=dict)
+    symbol: str | None = Field(default=None, max_length=30, pattern=r"^[A-Za-z0-9&_.-]+$")
+    conversation_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+
+
+ASK_WAIT_SECONDS = 110.0      # under the web write proxy's 120 s; a slower answer says so instead of hanging
+
+
 class MarketAskRequest(BaseModel):
     """T-178: a question about MIA's trades; optionally focused on one idea or decision."""
     question: str = Field(min_length=3, max_length=500)
@@ -438,6 +450,39 @@ def create_app(
     @app.delete("/v1/intelligence/jobs/{job_id}")
     def cancel_job(job_id: str, client: str = Depends(client_guard)) -> dict:
         return {"cancelled": jobs.cancel(job_id, client)}
+
+    @app.post("/v1/ask")
+    def ask_marketmind(body: AskMarketMindRequest, request: Request, client: str = Depends(client_guard)) -> dict:
+        """T-2450 Ask MarketMind: MIA's facts in, the answer's checked sentences out (each passed the wording guard and
+        the figure check), with library sources and the provider label. Runs as one high-priority job behind the
+        single-inference lock (the same queue and request log as every analysis). Never an order, never advice."""
+        from aiad.intelligence import ask
+        from aiad.intelligence.contracts import IntelligenceResult
+
+        check_size(request)
+        require_capability(client, "market/answer_question")
+
+        def run(req: IntelligenceRequest) -> IntelligenceResult:
+            job_id = submit_job(req, client)
+            deadline = time.monotonic() + ASK_WAIT_SECONDS
+            while time.monotonic() < deadline:
+                job = jobs.get(job_id, client)
+                if job is not None and job.is_finished:
+                    if job.result is not None:
+                        return IntelligenceResult.model_validate(job.result)
+                    break
+                time.sleep(0.1)
+            else:
+                jobs.cancel(job_id, client)
+            return IntelligenceResult(request_id=req.request_id, domain=req.domain, task=req.task, status="unavailable",
+                                      warnings=["the local AI did not answer in time; the facts above are complete"])
+
+        conn = open_db()
+        try:
+            return ask.answer(conn, client, body.question, body.facts, run=run, conversation_id=body.conversation_id,
+                              symbol=body.symbol, search=knowledge.search_knowledge)
+        finally:
+            conn.close()
 
     # ---- knowledge (moved from MIA, T-104): hosts publish documents and search; AIAD owns the store ----
 
