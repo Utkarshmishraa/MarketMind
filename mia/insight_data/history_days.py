@@ -401,9 +401,15 @@ class HistoryDays:
         # ONE Kite call from the first to the last missing point: held days before and after it are not asked again;
         # a held day between two holes is re-read by the same call rather than costing a second one.
         span = (first_missing, last_missing)
+        # T-2273 (live 30 Oct: 1,708 historical reads / 15 min, mostly decisions' minute reads "to now"): two readers of
+        # one token a second apart asked for the same bars with a different ``to`` inside the same forming bar, so the
+        # second missed the in-flight call by a second and made its own Kite call. An in-flight fetch from at or before
+        # this miss that reaches the bar holding its ``to`` already returns every bar this reader selects (Kite answers
+        # every bar with open <= to): the reader joins it.
+        reach = last_bar_open(interval, span[1])
         shared = next((f for lo, hi, f in self._inflight.get(base, ())
-                       if lo <= span[0] and span[1] <= hi and not f.done()
-                       and f.get_loop() is asyncio.get_running_loop()), None)
+                       if lo <= span[0] and (span[1] <= hi or last_bar_open(interval, hi) == reach)
+                       and not f.done() and f.get_loop() is asyncio.get_running_loop()), None)
         if shared is not None:
             self._outcome(caller, "coalesced", record)
             fetched = await asyncio.shield(shared)

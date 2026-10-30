@@ -87,6 +87,22 @@ def test_historical_route_uses_shared_kite_client_and_rejects_invalid_range(tmp_
     assert kite.historical_calls[0][0:2] == (123, "day")
 
 
+def test_t2273_historical_body_is_encoded_without_walking_every_candle(tmp_path, monkeypatch):
+    """T-2273: FastAPI's jsonable_encoder walked every candle value on the event loop (old code: called here)."""
+    import fastapi.routing
+    walked = []
+    real = fastapi.routing.jsonable_encoder
+    monkeypatch.setattr(fastapi.routing, "jsonable_encoder", lambda obj, *a, **k: walked.append(obj) or real(obj, *a, **k))
+    client = TestClient(create_app(data=InsightData(GatewayKite(), ttl=0),
+                                   store=SnapshotStore(tmp_path / "snapshots.db"), record=False))
+    response = client.get("/api/market/historical/123/day", params={
+        "from": "2026-10-09 09:15:00", "to": "2026-10-09 15:30:00"})
+    assert response.status_code == 200 and response.headers["content-type"] == "application/json"
+    assert response.json() == {"candles": [["2026-10-09T09:15:00+05:30", 100, 105, 99, 104, 2000]],
+                               "provider": "KITE", "mode": "MONITOR_ONLY"}
+    assert not [obj for obj in walked if isinstance(obj, dict) and "candles" in obj]
+
+
 def test_app_wires_metadata_only_kite_usage_into_operations_telemetry(monkeypatch, tmp_path):
     class Sink:
         def __init__(self):

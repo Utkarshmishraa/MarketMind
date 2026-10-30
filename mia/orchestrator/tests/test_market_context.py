@@ -208,6 +208,14 @@ def service(handler, cfg=None):
     return mc.MarketContext(cfg or CFG, client_factory=lambda timeout: httpx.AsyncClient(transport=httpx.MockTransport(handler), timeout=timeout))
 
 
+def option_context(sym, conf=None, chain=None, analytics=None):
+    """market-data's T-1955 option-context answer for a served symbol (SIMULATED fixtures)."""
+    row = next((r for r in INDICES["indices"] if r["symbol"] == sym), None)
+    return {"symbol": sym, "provider": "KITE", "chain": chain or chain_fixture(), "analytics": analytics or analytics_fixture(),
+            "confluence": conf, "confluence_error": None if conf else "SIMULATED: no confluence", "index": row,
+            "index_error": None}
+
+
 def insight(requests=None, conf=None, chain=None, analytics=None, engine=None):
     def handler(request: httpx.Request) -> httpx.Response:
         if requests is not None:
@@ -215,17 +223,11 @@ def insight(requests=None, conf=None, chain=None, analytics=None, engine=None):
         path = request.url.path
         if request.url.port == 8005:
             return httpx.Response(200, json=engine) if engine else httpx.Response(404)
-        if path.startswith("/api/oi/analytics/"):
+        if path.startswith("/api/market/option-context/"):
             sym = path.rsplit("/", 1)[1]
             if sym != "NIFTY":
                 return httpx.Response(400, json={"detail": f"Unknown symbol {sym}", "status": "INVALID"})
-            return httpx.Response(200, json=analytics or analytics_fixture())
-        if path.startswith("/api/market/option-chain/"):
-            return httpx.Response(200, json=chain or chain_fixture())
-        if path == "/api/market/indices":
-            return httpx.Response(200, json=INDICES)
-        if path.startswith("/api/confluence/"):
-            return httpx.Response(200, json=conf) if conf else httpx.Response(501, json={"detail": "NOT_IMPLEMENTED"})
+            return httpx.Response(200, json=option_context(sym, conf, chain, analytics))
         return httpx.Response(404)
     return handler
 
@@ -274,8 +276,8 @@ def served_insight(requests, served=("BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIF
         if path == "/api/market/option-chain-symbols":
             requests.append(str(request.url))
             return httpx.Response(200, json={"symbols": list(served)}) if served else httpx.Response(404)
-        per_symbol = path.startswith(("/api/market/option-chain/", "/api/oi/analytics/", "/api/confluence/"))
-        if per_symbol and path.rsplit("/", 1)[1] not in (served or ()):   # T-1573: all three refuse the same symbols
+        per_symbol = path.startswith("/api/market/option-context/")
+        if per_symbol and path.rsplit("/", 1)[1] not in (served or ()):   # T-1573: refused for the same symbols
             requests.append(str(request.url))
             sym = path.rsplit("/", 1)[1]
             return httpx.Response(400, json={"detail": f"Unknown symbol {sym}", "status": "INVALID"})
@@ -292,7 +294,7 @@ def test_t1566_a_stock_chain_is_never_requested_over_n_loads_and_the_answer_is_u
     with monkeypatch.context() as m:                                    # the old code: the chain is always asked
         m.setattr(chain_symbols, "may_ask", lambda *a: True)
         old = client(old_svc).get("/api/orchestrator/market-context?symbol=RELIANCE").json()
-    assert sum("/option-chain/RELIANCE" in u for u in old_requests) == 1 and old["reason"] == "NO_OPTION_DATA"
+    assert sum("/option-context/RELIANCE" in u for u in old_requests) == 1 and old["reason"] == "NO_OPTION_DATA"
     monkeypatch.setenv("CHAIN_SYMBOLS_READ_ENABLED", "true")
     svc = service(served_insight(new_requests))
     asyncio.run(chain_symbols.refresh("http://127.0.0.1:8004", svc._client))
@@ -300,10 +302,10 @@ def test_t1566_a_stock_chain_is_never_requested_over_n_loads_and_the_answer_is_u
     for _ in range(20):
         svc._cache.clear()                                               # every load past cache_seconds
         assert c.get("/api/orchestrator/market-context?symbol=RELIANCE").json() == NOT_SERVED_RELIANCE   # T-2231
-    assert [u for u in new_requests if "/option-chain/" in u] == []
+    assert [u for u in new_requests if "/option-context/" in u] == []
     svc._cache.clear()
     assert c.get("/api/orchestrator/market-context?symbol=NIFTY").json()["available"] is True   # served: unchanged
-    assert sum("/option-chain/NIFTY" in u for u in new_requests) == 1
+    assert sum("/option-context/NIFTY" in u for u in new_requests) == 1
 
 
 def test_t1573_an_unserved_stock_gets_no_oi_analytics_or_confluence_request_and_the_same_answer(monkeypatch):
@@ -316,7 +318,7 @@ def test_t1573_an_unserved_stock_gets_no_oi_analytics_or_confluence_request_and_
     with monkeypatch.context() as m:                                    # the old behaviour: every read is asked
         m.setattr(chain_symbols, "may_ask", lambda *a: True)
         old = client(service(served_insight(old_requests))).get("/api/orchestrator/market-context?symbol=RELIANCE").json()
-    assert any("/oi/analytics/RELIANCE" in u for u in old_requests) and any("/confluence/RELIANCE" in u for u in old_requests)
+    assert any("/option-context/RELIANCE" in u for u in old_requests)
     monkeypatch.setenv("CHAIN_SYMBOLS_READ_ENABLED", "true")
     svc = service(served_insight(new_requests))
     asyncio.run(chain_symbols.refresh("http://127.0.0.1:8004", svc._client))
@@ -327,7 +329,7 @@ def test_t1573_an_unserved_stock_gets_no_oi_analytics_or_confluence_request_and_
     assert [u for u in new_requests if "RELIANCE" in u] == []
     svc._cache.clear()
     assert c.get("/api/orchestrator/market-context?symbol=NIFTY").json()["available"] is True   # served: still asked
-    assert any("/oi/analytics/NIFTY" in u for u in new_requests) and any("/confluence/NIFTY" in u for u in new_requests)
+    assert any("/option-context/NIFTY" in u for u in new_requests)
 
 
 def test_t1573_while_the_served_list_is_unknown_an_analytics_refusal_is_asked_once_a_day():
@@ -339,8 +341,7 @@ def test_t1573_while_the_served_list_is_unknown_an_analytics_refusal_is_asked_on
         svc._cache.clear()
         # T-2231: the 400 "Unknown symbol" refusal is said as "chain not built", from the first load on
         assert c.get("/api/orchestrator/market-context?symbol=RELIANCE").json() == NOT_SERVED_RELIANCE
-    assert sum("/oi/analytics/RELIANCE" in u for u in requests) == 1
-    assert sum("/confluence/RELIANCE" in u for u in requests) == 1
+    assert sum("/option-context/RELIANCE" in u for u in requests) == 1
 
 
 def test_insight_down_never_raises():
@@ -471,7 +472,7 @@ def test_t966_one_shared_instance_and_serve_while_refreshing():
             await asyncio.sleep(delay["s"])
         return plain(request)
 
-    analytics = lambda: sum("/api/oi/analytics/" in u for u in seen)   # noqa: E731
+    analytics = lambda: sum("/api/market/option-context/" in u for u in seen)   # noqa: E731
     cfg = copy.deepcopy(CFG)
     cfg.update(cache_seconds=0.3, serve_while_refreshing_seconds=1.0)
 
