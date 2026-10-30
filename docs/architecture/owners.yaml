@@ -582,6 +582,7 @@ store_mounts:
     secrets: ops                   # the service token, written by Run-Docker.ps1
     aiad-client: ops               # the AIAD client token, written by the host runner
     insight-session: server        # the Kite session file (kite_auth_service STAYS with the server, owner 23 Oct)
+    board-docs: server             # T-2358: the checkout's docs folder, read-only: the live board for the Development page
     server-candles/config: server
     server-candles/tickers: server
     orchestrator-state/morning-check: ops   # written by the host morning check
