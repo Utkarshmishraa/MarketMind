@@ -61,8 +61,8 @@ def test_a_losing_backtest_card_that_passes_every_other_check_is_ready_with_the_
     row = lanes["items"][0]
     assert takes == [row] and row["desk_action"] == "TAKE"
     assert row["backtest_advisory"] == {
-        "text": "Backtest: loses ₹186 / lot after costs (604 past trades, T1 58% vs 64% needed, with double costs "
-                "−₹410) — advisory, not a block", "tone": "warn"}
+        "text": "Backtest (managed exit): loses ₹186 / lot after costs (604 past trades, T1 58% vs 64% needed, "
+                "with double costs −₹410) — advisory, not a block", "tone": "warn"}
     assert "Backtest" not in row["why_take"] and "Risk checks pass" in row["why_take"]
     # the same card under the old blocking rule (any other mode) stays Watch only
     assert desk_action.verdict(losing_card(), "items", advisory=False) == {
@@ -72,7 +72,8 @@ def test_a_losing_backtest_card_that_passes_every_other_check_is_ready_with_the_
 def test_a_positive_backtest_is_green_and_a_missing_figure_is_amber_never_a_block():
     good = desk_action.verdict(take_card(), "items", advisory=True)
     assert good["desk_action"] == "TAKE"
-    assert good["backtest_advisory"] == {"text": "Backtest: makes +₹420 / lot after costs — advisory", "tone": "good"}
+    assert good["backtest_advisory"] == {"text": "Backtest (managed exit): makes +₹420 / lot after costs — advisory",
+                                         "tone": "good"}
     none = desk_action.verdict(take_card(payload__backtest_gate={"verdict": "HOLD", "code": "NO_CACHE"}), "items",
                                advisory=True)
     assert none["desk_action"] == "TAKE"

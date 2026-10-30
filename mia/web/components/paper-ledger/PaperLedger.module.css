@@ -47,3 +47,7 @@
 .card[data-result='bad'], .sessionCard[data-result='bad'] { background: color-mix(in srgb, var(--down) 12%, var(--surface)); border-color: color-mix(in srgb, var(--down) 45%, var(--border)); }
 .card[data-result='good'] .expectancy strong { color: var(--up); }
 .card[data-result='bad'] .expectancy strong { color: var(--down); }
+
+/* T-2218: the outside-call paste box takes the full row (phone and desktop) */
+.paste { flex: 1 1 100%; margin-left: 0; }
+.paste textarea { width: 100%; min-height: 76px; resize: vertical; }
