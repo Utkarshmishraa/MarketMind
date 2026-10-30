@@ -67,8 +67,10 @@ class KeptAnswers:
     caller's module constant stays the one value)."""
 
     def __init__(self, clock, keep_seconds: float, stale_seconds: float, max_queries: int = 16,
-                 on_error=None, rank=None) -> None:
+                 on_error=None, rank=None, keepable=None) -> None:
         self.clock, self.keep_seconds, self.stale_seconds = clock, keep_seconds, stale_seconds
+        # T-2422: an answer built from a failed input is that read's answer only (never served again from here)
+        self.keepable = keepable
         self.max_queries, self.on_error = max_queries, on_error
         self.rank = rank   # over max_queries the lowest-ranked query is dropped (default: the oldest kept)
         self.kept: dict[Any, tuple[float, Any, Any, Any]] = {}   # query -> (build start, hard, soft, answer)
@@ -100,6 +102,8 @@ class KeptAnswers:
         async def run():
             started = self.clock()
             answer = await build()
+            if self.keepable is not None and not self.keepable(answer):
+                return answer
             newer = self.kept.get(query)
             if newer is None or newer[0] <= started:
                 self.kept.pop(query, None)
