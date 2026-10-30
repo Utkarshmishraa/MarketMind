@@ -127,6 +127,24 @@ MIGRATIONS: list[tuple[int, str]] = [
     (31, "ALTER TABLE api_clients ADD COLUMN tags TEXT NOT NULL DEFAULT ''"),
     (32, "ALTER TABLE api_clients ADD COLUMN capabilities TEXT"),
     (33, "ALTER TABLE api_clients ADD COLUMN description TEXT"),
+    # T-2450 Ask MarketMind: the conversation history, append-only (a row is never updated); kept on this machine because
+    # an answer can name the owner's own positions (never in browser storage)
+    (
+        34,
+        """CREATE TABLE ask_messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            conversation_id TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            client TEXT NOT NULL,
+            symbol TEXT,
+            question TEXT NOT NULL,
+            answer TEXT NOT NULL,              -- only the sentences that passed the checks (withheld text is never kept)
+            withheld TEXT,
+            provider TEXT,
+            model TEXT
+        )""",
+    ),
+    (35, "CREATE INDEX ask_messages_conversation ON ask_messages(conversation_id, id)"),
 ]
 
 
