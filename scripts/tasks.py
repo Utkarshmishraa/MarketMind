@@ -653,11 +653,31 @@ def _ensure_schema(conn) -> None:
         conn.execute("ALTER TABLE board_items ADD COLUMN dates TEXT")
 
 
-def _atomic_write(path: Path, text: str) -> None:
+REPLACE_TRIES = 6   # T-2358: about 1.5 s in all
+
+
+def _atomic_write(path: Path, text: str, wait=None) -> None:
+    """Write next to the file, then rename over it. ROOT CAUSE of the retry (30 Oct 07:10, WinError 5 on BOARD.md):
+    on Windows a rename over a file fails while another process has it open; the live server now reads docs/BOARD.md
+    through its read-only bind (T-2358) every 30 s per open page, and Defender scans new files. The reader holds the
+    file for milliseconds, so the rename is tried a few times; if it still fails the error says so and the .tmp is
+    removed (never a half-published board)."""
+    import time
+    wait = wait or time.sleep
     tmp = path.with_name(path.name + ".tmp")
     with open(tmp, "w", encoding="utf-8", newline="") as fh:
         fh.write(text)
-    os.replace(tmp, path)
+    for attempt in range(REPLACE_TRIES):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError as exc:
+            if attempt == REPLACE_TRIES - 1:
+                tmp.unlink(missing_ok=True)
+                raise SystemExit(f"{path.name} is held open by another program (the live server's board read or a "
+                                 f"virus scan): {exc}. The change is saved in the task database; publish it with: "
+                                 f"python -X utf8 scripts/tasks.py export --discard-hand-edits") from exc
+            wait(0.05 * 2 ** attempt)
 
 
 # --------------------------------------------------------------------------------------------- operations
