@@ -312,6 +312,39 @@ def test_switch_env_override_and_unknown_mode_fall_back_to_poll(tmp_path, monkey
     assert account_reads.load_config(bad, quote_max_age_seconds=30).positions_reconcile_seconds == 20   # capped
 
 
+def test_t2318_execution_config_uses_one_mtime_check_per_read_and_parses_once(tmp_path, monkeypatch):
+    from config_cache import clear, _stats
+    from trade_tracker import order_history
+
+    clear()
+    config = tmp_path / "risk.yaml"
+    config.write_text("option_quality:\n  min_option_volume: 2.5\n", encoding="utf-8")
+    stat_checks = []
+    reads = []
+    real_stats = _stats
+    real_read_text = type(config).read_text
+
+    def count_stats(paths):
+        stat_checks.append(tuple(paths))
+        return real_stats(paths)
+
+    def count_read_text(path, *args, **kwargs):
+        if path == config:
+            reads.append(path)
+        return real_read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr("config_cache._stats", count_stats)
+    monkeypatch.setattr(type(config), "read_text", count_read_text)
+    assert order_history.thin_lots_limit(config) == 2.5
+    assert order_history.thin_lots_limit(config) == 2.5
+    assert len(stat_checks) == 2 and all(paths == (config,) for paths in stat_checks)
+    assert reads == [config]  # one YAML read across repeated reads of the same version
+
+    config.write_text("option_quality:\n  min_option_volume: 12.5\n", encoding="utf-8")
+    assert order_history.thin_lots_limit(config) == 12.5
+    assert len(stat_checks) == 3 and reads == [config, config]
+
+
 # ── order updates, cadence, health ───────────────────────────────────────────────────────────────────────────────
 
 def test_order_update_triggers_an_immediate_read_of_positions_gtts_and_fills(tmp_path):
