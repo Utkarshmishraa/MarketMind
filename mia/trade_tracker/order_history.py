@@ -328,12 +328,18 @@ def load_orders(conn, symbols: set[str]) -> dict[str, dict]:
 
 def thin_lots_limit(path: Path | None = None) -> float | None:
     """risk.yaml option_quality.min_option_volume (the liquidity gate's day-volume floor, in lots; UNVALIDATED there)."""
-    try:
-        import yaml
-        cfg = yaml.safe_load((path or _RISK_YAML).read_text(encoding="utf-8")) or {}
-        return _num((cfg.get("option_quality") or {}).get("min_option_volume"))
-    except Exception:   # noqa: BLE001 - no limit known: the band is UNKNOWN, never guessed
-        return None
+    source = path or _RISK_YAML
+
+    def read_limit() -> float | None:
+        try:
+            import yaml
+            cfg = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+            return _num((cfg.get("option_quality") or {}).get("min_option_volume"))
+        except Exception:   # noqa: BLE001 - no limit known: the band is UNKNOWN, never guessed
+            return None
+
+    from config_cache import memo_by_stat
+    return memo_by_stat(("trade_tracker.order_history.thin_lots_limit", str(source)), [source], read_limit)
 
 
 def fmt_wait(seconds: float | None) -> str:
