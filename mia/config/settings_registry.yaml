@@ -309,7 +309,7 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'PROVISIONAL (T-496, 17 Oct 2026): value kept after the one-session liquidity study (docs/reviews/2026-10/t496-liquidity-calibration.md); re-scored after 10 more taped sessions. OWNER DECISION 22 Oct 2026 (docs/DECISIONS.md): a contract that fails this limit (THIN) is approvable with a written override reason like any other gate BLOCK and is an entry alert again (no longer watch-only); the card keeps its hard-to-exit warning. The value itself is unchanged. OWNER DECISION 24 Oct 2026: 500 -> 250 lots as a trial after the 24 Oct study (local-data/perf/liquidity-calibration-2026-10-24.md: 209 owner orders, 5 taped sessions, 59 sessions of option bars; at 250-500 lots round-trip cost ~1.6 % of premium vs ~1.2 % above 1,000, bad exits 8 -> 10 %); spread 2 % and day volume 100 unchanged; re-score after 5 near-month sessions from 28 Oct and return to 500 if near-month contracts at 250-500 lots exit badly more than 25 % of the time.'
-  enforcement_evidence: 'orchestrator/ideas/risk_gate.py FAILs this check (overridable: not in idea_gate.non_overridable_checks); orchestrator/ideas/router.py approval_decision lists Liquidity THIN under override (written reason), never under REFUSED; only NO_QUOTE (no usable live quote) stays never-approvable.'
+  enforcement_evidence: 'orchestrator/ideas/risk_gate.py FAILs this check (overridable: not in idea_gate.non_overridable_checks); orchestrator/ideas/router/card_annotation.py approval_decision lists Liquidity THIN under override (written reason), never under REFUSED; only NO_QUOTE (no usable live quote) stays never-approvable.'
 - id: rules.min_option_volume
   group: rules
   source:
@@ -327,7 +327,7 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'PROVISIONAL (T-496, 17 Oct 2026): value kept after the one-session liquidity study (docs/reviews/2026-10/t496-liquidity-calibration.md); re-scored after 10 more taped sessions. OWNER DECISION 22 Oct 2026 (docs/DECISIONS.md): a contract that fails this limit (THIN) is approvable with a written override reason like any other gate BLOCK and is an entry alert again (no longer watch-only); the card keeps its hard-to-exit warning. The value itself is unchanged.'
-  enforcement_evidence: 'orchestrator/ideas/risk_gate.py FAILs this check (overridable: not in idea_gate.non_overridable_checks); orchestrator/ideas/router.py approval_decision lists Liquidity THIN under override (written reason), never under REFUSED; only NO_QUOTE (no usable live quote) stays never-approvable.'
+  enforcement_evidence: 'orchestrator/ideas/risk_gate.py FAILs this check (overridable: not in idea_gate.non_overridable_checks); orchestrator/ideas/router/card_annotation.py approval_decision lists Liquidity THIN under override (written reason), never under REFUSED; only NO_QUOTE (no usable live quote) stays never-approvable.'
 - id: rules.min_option_oi
   group: rules
   source:
@@ -345,7 +345,7 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'PROVISIONAL (T-496, 17 Oct 2026): value kept after the one-session liquidity study (docs/reviews/2026-10/t496-liquidity-calibration.md); re-scored after 10 more taped sessions. OWNER DECISION 22 Oct 2026 (docs/DECISIONS.md): a contract that fails this limit (THIN) is approvable with a written override reason like any other gate BLOCK and is an entry alert again (no longer watch-only); the card keeps its hard-to-exit warning. The value itself is unchanged.'
-  enforcement_evidence: 'orchestrator/ideas/risk_gate.py FAILs this check (overridable: not in idea_gate.non_overridable_checks); orchestrator/ideas/router.py approval_decision lists Liquidity THIN under override (written reason), never under REFUSED; only NO_QUOTE (no usable live quote) stays never-approvable.'
+  enforcement_evidence: 'orchestrator/ideas/risk_gate.py FAILs this check (overridable: not in idea_gate.non_overridable_checks); orchestrator/ideas/router/card_annotation.py approval_decision lists Liquidity THIN under override (written reason), never under REFUSED; only NO_QUOTE (no usable live quote) stays never-approvable.'
 - id: rules.min_days_to_expiry_option
   group: rules
   source:
@@ -431,7 +431,7 @@ settings:
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  enforcement_evidence: 'Approving a HELD_BACKTEST item without a reason of at least idea_gate.min_override_chars characters is refused with 409 (orchestrator/ideas/router.py approve; test_t1357_negative_expectancy_hold.py).'
+  enforcement_evidence: 'Approving a HELD_BACKTEST item without a reason of at least idea_gate.min_override_chars characters is refused with 409 (orchestrator/ideas/router/inbox_decisions.py approve; test_t1357_negative_expectancy_hold.py).'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Owner decision 22 Oct 2026 (T-1357): the families held for a negative backtest expectancy are approvable with a written reason, consistent with the thin-contract decision of the same day ("Approvable with a reason"). Switching the mode to enforce needs a fresh owner decision on overrides.'
@@ -5564,7 +5564,7 @@ settings:
   risk_class: SAFETY_LIMIT
   status: UNCALIBRATED
   enforcement: ENFORCED
-  enforcement_evidence: quote_vs_levels check (orchestrator/ideas/risk_gate.py, non-overridable) fed by the approval quote in ideas/router.py annotate_gate.
+  enforcement_evidence: quote_vs_levels check (orchestrator/ideas/risk_gate.py, non-overridable) fed by the approval quote in ideas/router/card_annotation.py annotate_gate.
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.backtest_gate_thresholds
@@ -7109,7 +7109,13 @@ code_constants:
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: mia/orchestrator/session_outcomes_router.py, class: OPERATIONS, names: ["KEEP_MAX", "KEEP_SECONDS", "SERVE_STALE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: mia/orchestrator/ideas/router.py, class: OPERATIONS, names: ["ANNOTATE_CONCURRENCY", "ANNOT_CONFIG_TTL", "FACTS_CACHE_SECONDS", "GET_QUOTE_WAIT_S", "IDEAS_LIST_CACHE_SECONDS", "LIGHT_CACHE_SECONDS", "MONITOR_IDLE_REVALIDATE_SECONDS", "MONITOR_REUSE_SECONDS", "MONITOR_SLOW_SECONDS"],
+  - {file: mia/orchestrator/ideas/router/card_annotation.py, class: OPERATIONS, names: ["ANNOTATE_CONCURRENCY", "ANNOT_CONFIG_TTL", "FACTS_CACHE_SECONDS", "GET_QUOTE_WAIT_S", "LIGHT_CACHE_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/ideas/router/idea_lists.py, class: OPERATIONS, names: ["IDEAS_LIST_CACHE_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/ideas/router/monitor_view.py, class: OPERATIONS, names: ["MONITOR_IDLE_REVALIDATE_SECONDS", "MONITOR_SLOW_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/ideas/router/shared.py, class: OPERATIONS, names: ["MONITOR_REUSE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: mia/orchestrator/ideas/service.py, class: OPERATIONS, names: ["EQUITY_COMMIT_CHUNK", "FIVE_MINUTE_WINDOW_DAYS", "OPTION_LANE_CHUNK", "OPTION_LANE_SESSIONS", "STOP_WATCH_RECOVER_S", "STOP_WATCH_REPORT_S", "UNTRACKED_SWEEP_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
