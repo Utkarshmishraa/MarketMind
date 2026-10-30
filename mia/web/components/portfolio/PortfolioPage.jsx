@@ -7,6 +7,10 @@ import { randomId } from '@/lib/uuid';
 import styles from '@/app/portfolio/portfolio.module.css';
 import {fmtRupees} from '@/lib/personal-trades';
 import {holdingCards, holdingsKpis, kiteFigures} from './holdings-template';
+import {buildHoldingsView} from './holdings-view';
+import {holdingsViewCards} from './holdings-cards.jsx';
+import {useNews} from '@/hooks/useNews';
+import {mapStory} from '@/components/ai/news/model';
 import { brokerHoldingsState } from '@/lib/portfolio-broker';
 import { useTrustedAppAccess } from '@/lib/app-access';
 import { marketSession } from '@/lib/trading-window';
@@ -618,6 +622,7 @@ export default function PortfolioPage() {
   const broker = brokerHoldingsState(portfolio.kiteConnection.data, portfolio.kiteHoldings.data);
   const kiteRows = portfolio.kiteHoldings.data?.ok && Array.isArray(portfolio.kiteHoldings.data.rows)
     ? portfolio.kiteHoldings.data.rows : [];
+  const newsRead = useNews({windowHours: 72, offset: 0, limit: 60});   // T-2446: the News page's own cached read, filtered to what you hold
   const riskDay = useDataset('riskDay');   // the shell's dataset: the Market panel's open risk read, no second request
   const gridCols = useGridCols(false);
   const holdingsRead = mapPortfolioReadState({isLoading: portfolio.holdings.isLoading, isError: portfolio.holdings.isError, data: portfolio.holdings.data});
@@ -1361,9 +1366,12 @@ export default function PortfolioPage() {
   const importedCard = {id: 'imported', title: 'Imported list', w: crowded ? 1 : 2, chip: rows.length ? <span className="ui-chip">{rows.length} stocks</span> : null, body: importedBody};
   const insightsCard = {id: 'insights', title: 'Insights', w: crowded || (noImport && !fourCols) ? 1 : 2, body: insightsBody};   // wide beside the 2-wide Imported list: no blank cell at 4 columns (t595)
   const summaryCard = {id: 'summary', title: 'Portfolio summary', body: summaryBody};
-  const cards = !noImport ? [...tiles, kiteCard, cashCard, importedCard, insightsCard, summaryCard]
+  const holdingsView = useMemo(() => buildHoldingsView({rows: kiteRows, stories: (newsRead.data?.items || []).map((x) => mapStory(x)), closed: !marketOpen}), [kiteRows, newsRead.data, marketOpen]);
+  const viewCards = kite ? holdingsViewCards(holdingsView, {showRupees, kiteAt}) : [];
+  const cards0 = !noImport ? [...tiles, kiteCard, cashCard, importedCard, insightsCard, summaryCard]
     : fourCols ? [...tiles, kiteCard, cashCard, summaryCard, importedCard, insightsCard]
     : [...tiles, cashCard, kiteCard, summaryCard, importedCard, insightsCard];
+  const cards = [...viewCards, ...cards0];   // act now / watch first (T-1473), then the rest
   // T-1648 (smoke of 387f5b60: Holdings CLS 0.347): the card order and sizes follow the Kite holdings (a card per holding
   // goes first), the imported list (empty or not), the cash read and the screen's columns. Drawn before those answered,
   // every card moved when they did. Until each has answered once (data or error), one loading card holds the grid; the

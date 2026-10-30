@@ -1,0 +1,40 @@
+// T-2446: the cards of the long-term Holdings view (act now, watch, news, concentration), drawn from buildHoldingsView.
+import {fmtRupees} from '@/lib/personal-trades';
+
+const pct = (v) => (typeof v === 'number' ? `${v.toFixed(1)}%` : '—');
+
+function HoldingLine({h, showRupees}) {
+  return <li data-testid="holding-line" data-symbol={h.symbol}>
+    <b>{h.symbol}</b> · {h.dayChangeText} today
+    {showRupees && h.pnl != null ? ` · total ${fmtRupees(h.pnl)}${h.pnlPct != null ? ` (${h.pnlPct >= 0 ? '+' : '−'}${Math.abs(h.pnlPct).toFixed(1)}%)` : ''}` : ''}
+    {h.weightPct != null ? ` · ${pct(h.weightPct)} of portfolio` : ''}{h.why ? ` · ${h.why}` : ''}
+  </li>;
+}
+
+export function holdingsViewCards(view, {showRupees, kiteAt}) {
+  if (!view.holdings.length) return [];
+  const cards = [];
+  const base = {asOf: kiteAt || undefined, staleAfterS: 300};
+  if (view.actNow.length) cards.push({id: 'act-now', title: 'Needs a look now', ...base,
+    chip: <span className="ui-chip" data-tone="act">{view.actNow.length}</span>,
+    body: <ul className="ui-state" data-testid="holdings-act-now">{view.actNow.map((h) => <HoldingLine key={h.symbol} h={h} showRupees={showRupees} />)}</ul>});
+  if (view.watch.length) cards.push({id: 'watch', title: 'Keep an eye on', ...base,
+    body: <ul className="ui-state" data-testid="holdings-watch">{view.watch.map((h) => <HoldingLine key={h.symbol} h={h} showRupees={showRupees} />)}</ul>});
+  cards.push({id: 'hold-news', title: 'News on what you hold',
+    body: view.withNews.length
+      ? <ul className="ui-state" data-testid="holdings-news">{view.withNews.flatMap((h) => h.news.slice(0, 2).map((n, i) => <li key={`${h.symbol}-${i}`}>
+        <b>{h.symbol}</b> · {n.url ? <a href={n.url} target="_blank" rel="noopener noreferrer">{n.title}</a> : n.title}{n.published ? ` · ${n.published}` : ''}</li>))}</ul>
+      : <p className="ui-state" data-testid="holdings-news-none">No recent story names a stock you hold.</p>});
+  const {largest, topThreePct, perStock} = view.concentration;
+  cards.push({id: 'concentration', title: 'Concentration and sectors', ...base,
+    body: <div data-testid="holdings-concentration">
+      {largest ? <p className="ui-state">Largest: {largest.symbol}, {pct(largest.pct)} of the portfolio · top three {pct(topThreePct)}</p> : <p className="ui-state">Shares of the portfolio need Kite last prices.</p>}
+      <ul className="ui-state">{perStock.slice(0, 8).map((s) => <li key={s.symbol}>{s.symbol} {pct(s.pct)}</li>)}</ul>
+      {view.sectorsKnown ? <ul className="ui-state" data-testid="holdings-sectors">{view.sectors.map((s) => <li key={s.sector}>{s.sector} {pct(s.pct)}</li>)}</ul> : null}
+      {view.sectorNote ? <p className="ui-state" data-testid="holdings-sector-note">{view.sectorNote}</p> : null}
+      <p className="ui-state">Shares only: you set your own limits (advisory).</p>
+    </div>});
+  cards.push({id: 'apart', title: 'Long-term holdings only',
+    body: <p className="ui-state" data-testid="holdings-apart">These are shares you hold in your demat account. Today&apos;s buys and F&amp;O positions are kept apart: <a href="/personal-trades">Trades › Today</a></p>});
+  return cards;
+}
