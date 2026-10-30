@@ -128,12 +128,12 @@ def test_a_desk_answer_with_a_trade_instruction_is_withheld_with_a_reason(tmp_pa
 
 
 def test_raw_field_names_become_plain_words_and_figures_stay():
-    """Rehearsal 9 Oct: the desk answer said 'no user trades in decisions_today' and named the key `focus`."""
+    """Rehearsal 9 Oct: the desk answer said 'no user trades in entry_decisions_sample' and named the key `focus`."""
     out = trade_desk.plain_field_names(
-        "There are no user trades in decisions_today; the `focus` row is NIFTY 22200 CE at 93.6. "
+        "There are no user trades in entry_decisions_sample; the `focus` row is NIFTY 22200 CE at 93.6. "
         "Focus on the stop 58.6; r_multiple_now is -0.15 and some_other_key is listed. He said \"hello\".")
-    assert "decisions_today" not in out and "`focus`" not in out and "r_multiple_now" not in out and "_" not in out
-    assert "today's decisions" in out and "the row you have open is NIFTY" in out and "trade R now is -0.15" in out
+    assert "entry_decisions_sample" not in out and "`focus`" not in out and "r_multiple_now" not in out and "_" not in out
+    assert "entry decisions sample" in out and "the row you have open is NIFTY" in out and "trade R now is -0.15" in out
     assert "Focus on the stop 58.6" in out and "some other key" in out and '"hello"' in out
     assert "never write the evidence's field names" in trade_desk.SYSTEM
 
@@ -147,10 +147,10 @@ def test_the_desk_runner_returns_the_answer_without_field_names(tmp_path):
     ev = trade_desk.gather([BLOCKED], [IDEA], {"idea": IDEA}, DAY)
     r = run_intelligence(
         IntelligenceRequest(domain="market", task="answer_question", context={"question": "What is open?", "evidence": ev}),
-        conn, transport=ollama(capture_handler(["The `focus` row is idea-1; decisions_today lists blocked-1."], [])),
+        conn, transport=ollama(capture_handler(["The `focus` row is idea-1; entry_decisions_sample lists blocked-1."], [])),
         snap=snap(12), providers=["local"])
     assert r.status == "ok", r.warnings
-    assert r.result["text"] == "The row you have open is idea-1; today's decisions lists blocked-1."
+    assert r.result["text"] == "The row you have open is idea-1; entry decisions sample lists blocked-1."
 
 
 # Rehearsal 9 Oct (shots 41/42): WATCH_ONLY rows showed entry/stop "0 / 0"; PAGEIND BUY showed stop 870 above entry 757
