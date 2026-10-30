@@ -1,0 +1,56 @@
+"""T-2497 (risk framework audit, 31 Oct 2026): regression tests for the enforcement gaps the audit fixed.
+
+Each test fails on the code before its fix. Fixed values, SIMULATED cards only; no Kite, no network, no orders."""
+from __future__ import annotations
+
+import pytest
+
+from orchestrator.ideas import desk_action
+from orchestrator.tests.test_t2111_desk_action import take_card
+
+
+@pytest.fixture(autouse=True)
+def _paper_switch_off(monkeypatch):
+    monkeypatch.delenv("OPTION_PAPER_ONLY", raising=False)
+
+
+# ── F1: the Desk's Ready to take never offers a card the approve route can never release ─────────────────────────────
+
+def test_a_card_with_incoherent_levels_is_watch_not_ready_to_take():
+    """Old code: a long whose stop sits ABOVE its entry (blocked_by INVALID_LEVELS, approval REFUSED) but whose live
+    price is between the stop and T2 passed every risk-gate check and read TAKE (and sounded READY_TO_TAKE)."""
+    card = take_card(payload__detail={"stop": 121.0, "targets": [150.0, 170.0]})
+    card["blocked_by"] = ["INVALID_LEVELS"]
+    card["levels_issue"] = "STOP_NOT_BELOW_ENTRY"
+    out = desk_action.verdict(card, "items", advisory=True)
+    assert out["desk_action"] == "WATCH"
+    assert out["watch_reason"] == "Card levels are not coherent: STOP_NOT_BELOW_ENTRY"
+
+
+def test_a_card_the_approval_decision_refuses_is_watch_with_that_reason():
+    """Old code: an entry card with no event time (approval never: its age cannot be checked) read TAKE."""
+    card = take_card()
+    never = "event time missing: the card's age cannot be checked (and it never lapses)"
+    card["approval"] = {"state": "REFUSED", "never": [never], "override": []}
+    out = desk_action.verdict(card, "items", advisory=True)
+    assert out == {"desk_action": "WATCH", "watch_reason": f"Not approvable: {never}",
+                   "backtest_advisory": out["backtest_advisory"]}
+
+
+def test_any_other_blocked_by_code_is_watch():
+    card = take_card()
+    card["blocked_by"] = ["GATE_ERROR"]
+    assert desk_action.verdict(card, "items", advisory=True)["watch_reason"] == "Not approvable: GATE_ERROR"
+
+
+def test_an_approvable_card_stays_ready_to_take():
+    card = take_card()
+    card["approval"] = {"state": "OK", "never": [], "override": []}
+    card["blocked_by"] = []
+    assert desk_action.verdict(card, "items", advisory=True)["desk_action"] == "TAKE"
+
+
+def test_the_refusal_is_counted_as_a_failed_risk_check_in_why_none():
+    card = take_card()
+    card["blocked_by"] = ["INVALID_LEVELS"]
+    assert desk_action._judge(card, "items", True)[1] == "risk"
