@@ -628,11 +628,13 @@ class Schedule:
                         special=self.special, special_problems=self.special_problems)
 
     def session_days(self) -> dict:
-        """T-1641: this reader's answer for every day of every verified calendar year, for the web client (it applies no
+        """T-1641: this reader's answer for every day of the newest ``SESSION_DAYS_YEARS`` verified calendar years, for the web client (it applies no
         calendar rule of its own): ``days`` ISO date -> day_state, ``special`` ISO date -> the served special session's
         era (its own windows). Written to config/session_days.json by ``python market_schedule.py --write``."""
         days: dict = {}
-        for year in sorted(y for y in self.holidays if isinstance(y, int)):
+        years = sorted(y for y in self.holidays if isinstance(y, int))
+        # T-2496: the past years in market_calendar.json serve the backtest; the client gets the newest two only
+        for year in years[-SESSION_DAYS_YEARS:]:
             day = date(year, 1, 1)
             while day.year == year:
                 days[day.isoformat()] = self.day_state(day)
@@ -841,6 +843,7 @@ def is_holiday(day: date, closed=None, schedule: Schedule | None = None) -> bool
 
 
 _SESSION_SEARCH_DAYS = 15   # longer than any NSE closure run (weekend + consecutive holidays)
+SESSION_DAYS_YEARS = 2      # T-2496: session_days.json covers the newest two verified years (the year turn included)
 
 
 def previous_session(day: date, closed=None, schedule: Schedule | None = None, *, inclusive: bool = False) -> date:

@@ -338,7 +338,8 @@ def _modelled(underlying: str, interval: str) -> dict:
     lot = catalogue[0].lot_size if catalogue else None
 
     def compute(rejected, gaps, marks, spans, resume):
-        return engine.modelled_trades(ctx, underlying, interval, regime, rejected, resume=resume, marks=marks)
+        return engine.modelled_trades(ctx, underlying, interval, regime, rejected, resume=resume, marks=marks,
+                                      not_evaluated=gaps)
 
     return _incremental(_W["store"], _W["full"], MODELLED, interval, underlying, compute,
                         lambda before: {"lot": lot, "bench": _bench_digest(before)})

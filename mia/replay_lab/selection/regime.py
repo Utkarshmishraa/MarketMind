@@ -9,7 +9,7 @@ from __future__ import annotations
 from bisect import bisect_left
 from datetime import date
 
-from market_contracts.indicators import ema, wilder
+from market_contracts.indicators import adx, ema
 from orchestrator.ideas.series import Bar, atr
 
 UNAVAILABLE = "UNAVAILABLE"
@@ -17,30 +17,6 @@ UNAVAILABLE = "UNAVAILABLE"
 
 def before(bars: list[Bar], session: date) -> list[Bar]:
     return [b for b in bars if b.session < session]
-
-
-def adx(bars: list[Bar], period: int) -> list[float | None]:
-    """Wilder ADX (T-369: SMA-seeded smoothing, directional movement from the second bar); index i uses bars[0..i]
-    only. None until the first ADX exists (index 2*period-1), never a partial value."""
-    plus, minus, tr = [], [], []
-    for prev, bar in zip(bars, bars[1:]):
-        up, down = bar.high - prev.high, prev.low - bar.low
-        plus.append(up if up > down and up > 0 else 0.0)
-        minus.append(down if down > up and down > 0 else 0.0)
-        tr.append(max(bar.high - bar.low, abs(bar.high - prev.close), abs(bar.low - prev.close)))
-    s_tr, s_plus, s_minus = wilder(tr, period), wilder(plus, period), wilder(minus, period)
-    dx: list[float | None] = []
-    for t, p, m in zip(s_tr, s_plus, s_minus):
-        if t is None:
-            dx.append(None)
-            continue
-        di_p, di_m = (100 * p / t, 100 * m / t) if t > 0 else (0.0, 0.0)
-        dx.append(100 * abs(di_p - di_m) / (di_p + di_m) if di_p + di_m > 0 else 0.0)
-    first = next((i for i, v in enumerate(dx) if v is not None), None)
-    smoothed: list[float | None] = [None] * len(dx)
-    if first is not None:
-        smoothed[first:] = wilder(dx[first:], period)
-    return [None] * len(bars[:1]) + smoothed
 
 
 def trend(bars_before: list[Bar], config: dict) -> dict:
@@ -52,7 +28,8 @@ def trend(bars_before: list[Bar], config: dict) -> dict:
     closes = [b.close for b in bars_before]
     line = ema(closes, cfg["ema_period"])
     vol = atr(bars_before)[-1]
-    strength = adx(bars_before, cfg["adx_period"])[-1]
+    # T-2496: the ONE Wilder ADX (the copy that was here is deleted; T-2495 proved they agree)
+    strength = adx([b.high for b in bars_before], [b.low for b in bars_before], closes, cfg["adx_period"])[-1]
     now, then = line[-1], line[-1 - cfg["slope_sessions"]]
     if None in (vol, strength, now, then):    # T-369 warm-up: an unavailable input is never replaced by a number
         return {"trend": UNAVAILABLE, "trend_sign": 0, "adx": None, "ema_slope_atr": None}

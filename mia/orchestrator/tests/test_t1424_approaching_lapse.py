@@ -19,7 +19,7 @@ from orchestrator.ideas.store import IdeaStore
 from orchestrator.tests.test_staged_alerts import CONTRACTS, DAY, PREV, at
 
 PARAMS = staged_defaults()
-CUTOFF = at(PARAMS["idea_expiry"])
+CUTOFF = at(ideas_params.staged_time(PARAMS, "idea_expiry", DAY).strftime("%H:%M"))
 
 
 def spot_bars(end: str) -> list[Bar]:
@@ -115,4 +115,4 @@ def test_approaching_lapse_stored_notice_ends_and_stops_counting_for_the_directi
 
 
 def test_approaching_lapse_cutoff_is_a_clock_time_of_the_session():
-    assert CUTOFF.tzinfo is IST and CUTOFF.date() == DAY and CUTOFF.time() == time.fromisoformat(PARAMS["idea_expiry"])
+    assert CUTOFF.tzinfo is IST and CUTOFF.date() == DAY and CUTOFF.time() == ideas_params.staged_time(PARAMS, "idea_expiry", DAY)
