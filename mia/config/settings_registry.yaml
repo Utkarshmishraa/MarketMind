@@ -6686,7 +6686,7 @@ ignored:
     the registered rows above.'
 - file: mia/config/instruments.yaml
   pattern: nifty50_*
-  reason: 'NIFTY 50 membership and sector map: reference data that follows NSE reconstitution, not a setting.'
+  reason: 'NIFTY 50 membership: reference data that follows NSE reconstitution, not a setting.'
 - file: mia/config/logging.yaml
   pattern: logging.message_max_chars
   reason: Log record size cap (plumbing).
