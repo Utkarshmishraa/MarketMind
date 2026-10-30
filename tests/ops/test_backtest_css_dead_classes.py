@@ -15,7 +15,8 @@ def test_every_backtest_module_class_is_used():
     classes = set(re.findall(r"(?m)^\s*\.([A-Za-z][\w-]*)", css))
     used: set[str] = set()
     importers = 0
-    for path in (WEB / "components").rglob("*.jsx"):
+    paths = [p for folder in ("backtesting", "paper-ledger") for p in (WEB / "components" / folder).glob("*.jsx")]   # its importers
+    for path in paths:
         text = path.read_text(encoding="utf-8")
         for alias in IMPORT.findall(text):
             importers += 1
