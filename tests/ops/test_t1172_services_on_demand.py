@@ -96,7 +96,7 @@ def test_a_deploy_builds_the_ai_images_and_redeploys_ai_only_when_it_is_running(
 def test_the_rollback_path_is_the_same_deploy_so_it_redeploys_running_ai_too():
     mm = MM.read_text(encoding="utf-8")
     smoke = mm.split("function DeployWithSmoke(", 1)[1].split("\n}\n", 1)[0]
-    assert "Deploy $prev $service" in smoke                                   # rollback = Run-Docker -Action up
+    assert "Deploy $g.Sha8 $svcArg -Reuse" in smoke                          # rollback = Run-Docker -Action up (T-2442)
     deploy = mm.split("function Deploy(", 1)[1].split("\n}\n", 1)[0]
     assert "'-Action', 'up'" in deploy
 
