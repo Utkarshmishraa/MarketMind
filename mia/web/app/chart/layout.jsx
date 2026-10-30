@@ -5,10 +5,8 @@ import { loadConfigContext } from '@/lib/config-context';
 
 // The chart labels the closing-auction freeze, next session on a holiday, and quote-stale limit from MIA's config
 // (session schedule, holiday calendar, ideas.yaml stale limit): the Orchestrator's config/context answer, read on each
-// request (T-1208) and never hard-coded.
+// request (T-1208; every page renders per request, app/layout.jsx) and never hard-coded.
 export const metadata = routeMetadata('/chart');
-
-export const dynamic = 'force-dynamic';
 
 export default async function ChartLayout({ children }) {
   const config = await loadConfigContext();

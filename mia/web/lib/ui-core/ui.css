@@ -25,6 +25,10 @@
 .ui-list { min-height: 0; min-width: 0; overflow: auto; display: flex; flex-direction: column; gap: calc(var(--space)); padding-right: var(--gap);
   border-right: 1px solid var(--line); scrollbar-width: thin; }
 .ui-main { min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); }
+/* T-2419: beside a list or picker the main column (the selected case and its cards) stays in view while the page scroller
+   moves the list, and scrolls on its own when taller than the visible page (--ui-scroller-h: PageLayout measures the
+   scroller). One column (phone rule below) keeps the natural flow. */
+.ui-content[data-list] > .ui-main { position: sticky; top: 0; align-self: start; max-height: var(--ui-scroller-h, 100vh); overflow-y: auto; overscroll-behavior: contain; }
 
 /* ---- KPI strip + KPI card (section 3.2): --kpis columns; extra KPIs wrap into a clipped second row (no layout shift) ---- */
 .ui-kpis { display: grid; grid-template-columns: repeat(var(--kpis), minmax(0, 1fr)); grid-template-rows: var(--kpi-h); grid-auto-rows: var(--kpi-h);
@@ -230,6 +234,7 @@
   .ui-page { height: auto; overflow: visible; overflow-x: clip; grid-template-rows: auto auto; align-content: start; }
   .ui-content, .ui-content[data-list] { grid-template-columns: minmax(0, 1fr); }
   .ui-list { border-right: 0; padding-right: 0; overflow: visible; }
+  .ui-content[data-list] > .ui-main { position: static; max-height: none; overflow: visible; }
   .ui-drawer { width: 100%; }
 }
 

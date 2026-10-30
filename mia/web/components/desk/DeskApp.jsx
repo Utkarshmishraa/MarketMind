@@ -7,6 +7,7 @@
 // nothing is ordered; Track / Reject record a decision.
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import PageLayout from '@/components/ui/PageLayout';
+import {caseRevealDelta} from '@/lib/case-reveal';
 import {usePremarketPlan} from '@/components/dashboard/useDashboard';
 import {useDrawer} from '@/components/ui/Drawer';
 import {LAYOUT} from '@/lib/ui-layout.js';
@@ -222,9 +223,11 @@ export default function DeskApp() {
     const surface = rootRef.current?.closest('#shell-content');
     const head = rootRef.current?.querySelector('[data-testid="desk-case"]');
     if (!surface || !head) return;
-    // T-2086: a row selected below the fold must reveal its case. Move only the
-    // shell's page scroller; scrollIntoView can also pan clipped outer ancestors.
-    surface.scrollTop += head.getBoundingClientRect().top - surface.getBoundingClientRect().top;
+    // T-2086: a row selected below the fold must reveal its case. T-2419 (owner 30 Oct: selecting a card far down the
+    // list jumped the page to the top and lost the list position): beside the list the case column is sticky and already
+    // in view, so the page moves only when the case head is really out of view (one-column widths). Move only the shell's
+    // page scroller; scrollIntoView can also pan clipped outer ancestors.
+    surface.scrollTop += caseRevealDelta(surface.getBoundingClientRect(), head.getBoundingClientRect());
   }, [selected]);
   const glossary = reads.dayPolicy && typeof reads.dayPolicy.glossary === 'object' ? reads.dayPolicy.glossary : null;
   const openIdea = useCallback(ideaId => { const hit = desk.rows.find(r => r.ideaId === ideaId && r.key !== selected); if (hit) setSelected(hit.key); }, [desk, selected]);
