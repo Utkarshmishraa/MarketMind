@@ -236,7 +236,6 @@ domains:
       - fact: sqlite_store
         exceptions:
           - {path: mia/replay_lab/tools/kite_archive.py, store: tracker.sqlite3, reason: "nightly archive copies the tracker store", ticket: T-1251}
-          - {path: scripts/repair_carried_legs.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-1251}
           - {path: scripts/runtime_state.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-1251}
 
   - id: desk_trade_link
@@ -397,7 +396,6 @@ domains:
     checks:
       - fact: sqlite_store
         exceptions:
-          - {path: scripts/repair_carried_legs.py, store: news.db, reason: *OPS_READER, ticket: T-1251}
           - {path: scripts/runtime_state.py, store: news.db, reason: *OPS_READER, ticket: T-1251}
 
   - id: task_board
@@ -538,7 +536,6 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/trade_tracker/console_compare.py, imports: replay_lab, reason: *TR, ticket: T-1250}
     - {path: mia/trade_tracker/console_compare.py, imports: src, reason: *TS, ticket: T-1250}
     - {path: mia/trade_tracker/personal_trades.py, imports: replay_lab, reason: *TR, ticket: T-1250}
-    - {path: scripts/repair_carried_legs.py, imports: trade_tracker, reason: *OP, ticket: T-1250}
     - {path: scripts/settings_overview.py, imports: orchestrator, reason: *OP, ticket: T-1250}
     - {path: scripts/t1023_calibration_study.py, imports: orchestrator, reason: *OP, ticket: T-1250}
 
