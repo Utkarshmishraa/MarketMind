@@ -156,7 +156,7 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
     expect(pageTabs('/system', 'view=jobs', true).find(t => t.active).label).toBe('Jobs');
     expect(pageTabs('/system', '', true).find(t => t.active).label).toBe('Health');
     expect(pageTabs('/system', 'tab=ai', true).find(t => t.active).label).toBe('AI');
-    expect(pageTabs('/news', 'tab=knowledge', true).find(t => t.active).label).toBe('Knowledge');
+    expect(pageTabs('/news', 'tab=knowledge', true).map(t => t.label)).toEqual(['India', 'World']);   // T-2448: no Knowledge tab
     expect(pageTabs('/system', '', false).map(t => t.label)).not.toContain('Dev board');
     expect(pageTabs('/system', '', true).map(t => t.label)).toContain('Dev board');
     expect(pageTabs('/portfolio').find(t => t.active).label).toBe('Holdings');
@@ -170,7 +170,6 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
     expect(pageNameFor('/paper-ledger')).toBe('Backtest · Paper');
     expect(pageNameFor('/system', 'tab=ai')).toBe('System · AI');
     expect(pageNameFor('/system', 'view=jobs')).toBe('System · Jobs');
-    expect(pageNameFor('/news', 'tab=knowledge')).toBe('News · Knowledge');
     expect(pageNameFor('/')).toBe('Dashboard');
     for (const gone of ['/fno', '/signals', '/analysis']) expect(pageNameFor(gone)).toBe('');
     expect(documentTitleFor('/ai/news')).toBe('News');

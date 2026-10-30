@@ -216,16 +216,38 @@ def restart_history(conn: sqlite3.Connection, now: datetime) -> tuple[dict[str, 
     decisions is healthy (compose depends_on), so the report that saw the others restart saw trades UNAVAILABLE, and the
     NEXT report (~60 s later) showed trades' restart alone. Restart reports less than STACK_RESTART_WINDOW_S apart are
     therefore one event: two or more services restarting in it make it a STACK restart for every one of them."""
-    rows = conn.execute("SELECT captured_at, payload FROM operational_reports WHERE captured_at >= ? "
-                        "ORDER BY captured_at", (_iso(now - timedelta(hours=24)),)).fetchall()
+    names, events = restart_events(conn, now - timedelta(hours=24))
+    own = {name: 0 for name in names}
+    stack = {name: 0 for name in names}
+    for event in events:
+        bucket = stack if event["stack"] else own
+        for name in event["services"]:
+            bucket[name] += 1
+    return own, stack
+
+
+def restart_events(conn: sqlite3.Connection, since: datetime, until: datetime | None = None
+                   ) -> tuple[set[str], list[dict[str, Any]]]:
+    """(every probed service name, the restarts seen) in the probe reports from ``since`` (to ``until``). One entry
+    per report that shows a restart: ``at`` (that report), ``previous_at`` (the report before it: the process started
+    in between), ``services`` (the probe names that restarted) and ``stack`` (True when its event, the reports less
+    than STACK_RESTART_WINDOW_S apart, restarted two or more services: a deploy / Docker restart). The one restart
+    rule, shared by restart_history and the daily reliability numbers (T-2443)."""
+    sql = "SELECT captured_at, payload FROM operational_reports WHERE captured_at >= ?"
+    args: tuple = (_iso(since),)
+    if until is not None:
+        sql, args = sql + " AND captured_at < ?", (*args, _iso(until))
+    rows = conn.execute(sql + " ORDER BY captured_at", args).fetchall()
     last: dict[str, Any] = {}
     names: set[str] = set()
-    seen: list[tuple[datetime | None, set[str]]] = []   # per report: when, and the services whose restart it shows
+    seen: list[dict[str, Any]] = []   # per report: when, the report before, and the services whose restart it shows
+    previous_at: datetime | None = None
     for row in rows:
         try:
             report = json.loads(row[1])
         except ValueError:
             continue
+        at = _parse_iso(row[0])
         restarted: set[str] = set()
         for item in report.get("services") or []:
             runtime = item.get("runtime") or {}
@@ -241,23 +263,22 @@ def restart_history(conn: sqlite3.Connection, now: datetime) -> tuple[dict[str, 
             last[name] = (pid, cpu)
             names.add(name)
         if restarted:
-            seen.append((_parse_iso(row[0]), restarted))
-    own = {name: 0 for name in names}
-    stack = {name: 0 for name in names}
-    groups: list[list[set[str]]] = []
+            seen.append({"at": at, "previous_at": previous_at, "services": restarted})
+        previous_at = at
+    groups: list[list[dict[str, Any]]] = []
     last_at: datetime | None = None
-    for at, restarted in seen:   # reports closer than the window join the previous event (single linkage)
+    for event in seen:   # reports closer than the window join the previous event (single linkage)
+        at = event["at"]
         if groups and at is not None and last_at is not None and (at - last_at).total_seconds() <= STACK_RESTART_WINDOW_S:
-            groups[-1].append(restarted)
+            groups[-1].append(event)
         else:
-            groups.append([restarted])
+            groups.append([event])
         last_at = at
     for group in groups:
-        bucket = stack if len(set().union(*group)) >= 2 else own
-        for restarted in group:
-            for name in restarted:
-                bucket[name] += 1
-    return own, stack
+        stack = len(set().union(*(e["services"] for e in group))) >= 2
+        for event in group:
+            event["stack"] = stack
+    return names, seen
 
 
 def _parse_iso(value: Any) -> datetime | None:
