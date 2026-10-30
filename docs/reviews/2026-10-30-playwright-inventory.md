@@ -353,3 +353,18 @@ Disposition: 8 kept, 34 removed. No Playwright suite run; no Vitest/node files w
 | `t1951-touch-targets.spec.ts` | Measures rendered touch targets against the 44 px minimum. |
 
 Removed copy/value/order checks remain in fast tests including `t2322-option-context.test.jsx`, `t1057-shared-palette.test.js`, `t1574-react-desk.test.js`, `private-app-links.test.jsx`, `live-chart.test.jsx`, `t1524-one-age-rule.test.js`, `t2116-rail.test.jsx`, `dashboard.test.jsx`, and `portfolio-model.test.js`. The kept specs focus on viewport geometry, actual pointer/keyboard interactions, and page navigation.
+
+## Round 7 — batch 5/5 (T-2367; original sorted slice 168–208)
+
+Disposition: 6 kept, 35 removed. Together the five batches retain 42 of the original 208 specs. No Playwright suite run; no Vitest/node files were added or changed.
+
+| Kept spec | Browser reason |
+|---|---|
+| `t2074-chart-phone-scroll.spec.ts` | Exercises scrolling a rendered chart at phone width and checks its scroll region. |
+| `t2086-page-scroll.spec.ts` | Checks real document scrolling and pinned-shell behavior across page content. |
+| `t2116-alerts-rail-strip.spec.ts` | Measures the market strip and alerts rail geometry at viewport sizes. |
+| `t2118-chart-space-and-scroll.spec.ts` | Measures the chart, axes, and scroll area in the browser. |
+| `t895-insight-redesign.spec.ts` | Observes whether Market Insight shifts layout while live data polls. |
+| `t985-system-page.spec.ts` | Measures the System page fit across phone, tablet, and desktop viewport sizes. |
+
+Removed copy, values, and ordering remain covered by existing fast tests such as `dashboard.test.jsx`, `t2113-day-net.test.jsx`, `t2116-rail.test.jsx`, `personal-trades-page.test.jsx`, `portfolio-model.test.js`, `t976-t977-trade-facts.test.jsx`, `t1524-one-age-rule.test.js`, `market-insight-screen.test.jsx`, `t608-market-insight-layout.test.js`, and `t1403-ai-screens.test.ts`. Related browser behaviors in kept specs are explicitly named in their reasons above.
