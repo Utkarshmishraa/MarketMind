@@ -51,6 +51,15 @@ export function firstReadDelay(startedAt, at) {
 }
 const perfNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : NaN);
 
+/** T-1928 (probe 30 Oct: on every page the shell read alerts, then acks, then the day policy, one after another): after
+ *  the alerts answer, the acknowledgement read (it needs the alert keys) and the day's sound policy (it needs nothing from
+ *  either) start together. `ids` = the alert keys to look up ([] = no acks read); `policy` = whether the policy is due.
+ *  Returns the two reads in flight: {acks, policy}, each a promise of the body or null (a read not started is null). */
+export function startSideReads({base, ids, policy}, read = readOrNull) {
+  return {acks: ids.length ? read(`${base}${ACKS_PATH}?keys=${encodeURIComponent(ids.join(','))}`, ALERTS_POLL_MS) : null,
+    policy: policy ? read(`${base}${DAY_POLICY_PATH}`, POLICY_MS) : null};
+}
+
 
 // T-2163: a touch phone never plays alert sounds; a phone is the one phone rule (portrait, or held sideways: 800 x 384),
 // the same media query as the CSS phone blocks (lib/ui-core/breakpoint.js phoneMediaQuery from layout.json bp.phone)
@@ -160,8 +169,11 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
       const ids = [...new Set([...pre.effects.filter((e) => isServerAlert(e) && e.visual !== 'none').map((e) => e.id),
         ...criticalAlertKeys(monitor)])].filter((id) => !s.serverAcked.has(id)).slice(0, 50);
       let acksError = '';
-      if (ids.length) {
-        const body = await readOrNull(`${base}${ACKS_PATH}?keys=${encodeURIComponent(ids.join(','))}`, ALERTS_POLL_MS);
+      const policyDue = Boolean(s.coord?.shellPlays() && Date.now() - s.policyAt > POLICY_MS);
+      if (policyDue) s.policyAt = Date.now();
+      const side = startSideReads({base, ids, policy: policyDue});
+      if (side.acks) {
+        const body = await side.acks;
         if (!body) acksError = 'unavailable';
         (body?.acks || []).forEach((a) => { if (a && a.acked) s.serverAcked.add(String(a.key)); });
         if (body) {   // T-2037: the server's running snoozes of these keys (added: a snooze only ends at its own time, so
@@ -177,9 +189,8 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
       const acks = ackFeed();
       if (answer.unchanged) { publishMonitorUnchanged(); publishMonitorAcks({acks, acksError}); }
       else publishMonitor({data: monitor, at: Date.now(), acks, acksError});
-      if (s.coord?.shellPlays() && Date.now() - s.policyAt > POLICY_MS) {
-        s.policyAt = Date.now();
-        const p = await readOrNull(`${base}${DAY_POLICY_PATH}`, POLICY_MS);
+      if (side.policy) {
+        const p = await side.policy;
         if (p && typeof p === 'object') s.policy = p;
       }
       ingest(monitor);
