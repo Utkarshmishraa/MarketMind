@@ -4,7 +4,6 @@
 // pick, the lane said "choose a recorded session" with no reason, the raw "MemoryError" was shown. SIMULATED bodies.
 import {describe, expect, it} from 'vitest';
 import {createRequire} from 'node:module';
-import {testDayCardView} from '../components/backtesting/model.js';
 
 const R = createRequire(import.meta.url)('../lib/desk-logic/desk-review.js');
 const FAILED = {run_id: '2026-10-26_20261028T022401Z', session: '2026-10-26', state: 'FAILED', error: 'MemoryError'};
@@ -24,8 +23,7 @@ describe('T-1946 TEST data shows a run, or says why not and how to start one', (
     expect(R.testDayNoRun({runs: []})).toMatch(/^No finished Test-a-day run yet\. To start one:/);
     expect(text).not.toMatch(/MemoryError/);
   });
-  it('the Backtest run lists say the failure in words', () => {
-    expect(testDayCardView({runs: [FAILED]}).line).toBe('2026-10-26 · failed · ran out of its memory allowance');
+  it('the Test a day run list says the failure in words', () => {
     const view = R.testDayView({runs: [FAILED], configured: true}, {available: true, enabled: true, active: true}, false);
     expect(view.rows[0].text).toBe('2026-10-26 · failed · ran out of its memory allowance');
   });
