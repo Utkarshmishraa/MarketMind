@@ -811,6 +811,20 @@ def create_app(
             "reasons": [redact(str(r)) for r in ctx.reasons[:6]],
         }
 
+    def nifty_context_view(raw: dict) -> dict:
+        """MIA's NIFTY context for the status card: what MIA sent, with its data quality judged here in code."""
+        ctx = market.DecisionContext.model_validate(market.nifty_context_input(raw))
+        _evidence, quality = market.build_evidence(ctx, datetime.now(UTC))
+        summary = raw.get("summary") or {}
+        return {
+            "available": raw.get("available", True), "reason": raw.get("reason"), "as_of": raw.get("as_of"),
+            "instrument": ctx.instrument, "bias": summary.get("bias"), "text": summary.get("text"),
+            "close": summary.get("close"), "regime": summary.get("regime"),
+            "not_available": summary.get("not_available") or {}, "levels": raw.get("levels"),
+            "stale": raw.get("stale"), "market_closed": raw.get("market_closed"),
+            "data_quality": quality, "reasons": [redact(str(r)) for r in ctx.reasons[:6]],
+        }
+
     def run_ui_logged(req: IntelligenceRequest, cancel_flag: threading.Event):
         """Analyses asked from AIAD's own UI are logged like service requests (client "aiad-ui", T-117)."""
         conn = open_db()
@@ -829,12 +843,12 @@ def create_app(
     def market_status() -> dict:
         connector = mia()
         health = connector.health()
-        out: dict = {"mia_url": connector.base_url, **health, "decision": None}
+        out: dict = {"mia_url": connector.base_url, **health, "nifty_context": None}
         if health["reachable"]:
             try:
-                out["decision"] = decision_view(connector.latest_decision())
+                out["nifty_context"] = nifty_context_view(connector.latest_nifty_context())
             except ConnectorError as exc:
-                out["decision_error"] = str(exc)
+                out["nifty_context_error"] = str(exc)
         return out
 
     @app.get("/v1/market/decisions", dependencies=[Depends(guard)])
@@ -1016,7 +1030,7 @@ def create_app(
 
     @app.post("/v1/market/explain", dependencies=[Depends(guard)])
     async def market_explain(req: MarketExplainRequest, request: Request) -> StreamingResponse:
-        """Explain a MIA decision (the latest unless decision_id is given) with a local model."""
+        """Explain a recorded MIA decision (decision_id) or, without one, MIA's current NIFTY context, with a local model."""
         cancel = threading.Event()
 
         def make_events():
@@ -1030,7 +1044,7 @@ def create_app(
                         return
                     context = found[0]
                 else:
-                    context = connector.latest_decision()
+                    context = market.nifty_context_input(connector.latest_nifty_context())
                 emit({"type": "stage", "stage": "analyzing"})
                 result = run_ui_logged(
                     IntelligenceRequest(domain="market", task="explain_decision", context=context), cancel_flag)
