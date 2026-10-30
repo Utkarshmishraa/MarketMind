@@ -54,7 +54,8 @@ describe('T-1261 owner decision 30 Oct: an action-tier alert drives the header i
   });
 
   it('opening the rail elsewhere goes to the Desk card; on the Desk it focuses in place; closing or nothing waiting never moves the page', () => {
-    expect(alertsClick(summary, false, '/dashboard')).toEqual({ rail: 'toggle', href: '/orchestrator?focus=E-1', event: null });
+    // T-2428: the rail opens and stays open through the page change to the Desk ('go')
+    expect(alertsClick(summary, false, '/dashboard')).toEqual({ rail: 'go', href: '/orchestrator?focus=E-1', event: null });
     expect(alertsClick(summary, false, '/orchestrator')).toEqual({ rail: 'toggle', href: null, event: 'E-1' });
     expect(alertsClick(summary, true, '/dashboard')).toEqual({ rail: 'toggle', href: null, event: null });
     expect(alertsClick({ ...summary, focus: null }, false, '/dashboard')).toEqual({ rail: 'toggle', href: null, event: null });

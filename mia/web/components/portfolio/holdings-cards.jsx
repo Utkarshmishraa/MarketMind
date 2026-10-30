@@ -35,6 +35,11 @@ export function holdingsViewCards(view, {showRupees, kiteAt}) {
       <p className="ui-state">Shares only: you set your own limits (advisory).</p>
     </div>});
   cards.push({id: 'apart', title: 'Long-term holdings only',
-    body: <p className="ui-state" data-testid="holdings-apart">These are shares you hold in your demat account. Today&apos;s buys and F&amp;O positions are kept apart: <a href="/personal-trades">Trades › Today</a></p>});
+    // T-2428: the link has its own line; inside the one-line state text its ellipsis cut it off the card
+    body: <div data-testid="holdings-apart">
+      <p className="ui-state">These are shares you hold in your demat account.</p>
+      <p className="ui-state">Today&apos;s buys and F&amp;O positions are kept apart:</p>
+      <p className="ui-state"><a href="/personal-trades">Trades › Today</a></p>
+    </div>});
   return cards;
 }
