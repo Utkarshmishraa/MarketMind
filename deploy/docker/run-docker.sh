@@ -52,7 +52,7 @@ build_context() {  # unpack mia/ plus the UI's runtime docs at $sha into $CONTEX
         # T-1025: the one path list (deploy/docker/context-paths.txt) read from the commit being built; a commit from
         # before that file falls back to the list it would have used
         spec="$(git -C "$REPO_ROOT" show "$sha:deploy/docker/context-paths.txt" 2>/dev/null \
-            || printf '%s\n' mia aiad/src aiad/pyproject.toml aiad/requirements 're:^docs/BOARD\.md$' 're:^docs/designs/ux-register\.json$' \
+            || printf '%s\n' mia aiad/src aiad/pyproject.toml aiad/requirements 're:^docs/designs/ux-register\.json$' \
                 're:^docs/designs/[^/]+\.md$' 're:^docs/designs/design-system/tokens\.json$' \
                 're:^docs/reviews/[^/]+/[^/]*prereg[^/]*\.md$')"
         paths="$(printf '%s\n' "$spec" | grep -vE '^[[:space:]]*(#|$)' | grep -v '^re:' || true)"
@@ -61,7 +61,6 @@ build_context() {  # unpack mia/ plus the UI's runtime docs at $sha into $CONTEX
         # shellcheck disable=SC2086 # paths and docs are newline-separated committed paths without spaces
         git -C "$REPO_ROOT" archive --format=tar "$sha" -- $paths $docs | tar -x -C "$root"
         mkdir -p "$root/mia/docs"
-        [[ ! -f "$root/docs/BOARD.md" ]] || cp "$root/docs/BOARD.md" "$root/mia/docs/"
         [[ ! -d "$root/docs/designs" ]] || cp -R "$root/docs/designs" "$root/mia/docs/"
         # T-831 follow-up: the replay jobs refuse a candidate whose pre-registration is missing, so they ship with the code
         [[ ! -d "$root/docs/reviews" ]] || cp -R "$root/docs/reviews" "$root/mia/docs/"
