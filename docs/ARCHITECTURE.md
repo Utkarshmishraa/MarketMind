@@ -317,7 +317,10 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   `mm.operations_slow.v1`, cached 30 s. Items: `page` (settled time from the web beacon `core/web/lib/page-timing.js`),
   `read` (a browser `/api/*` read), `api` (a service route from `http_request` rows); streams are never items. Over
   budget = sample-weighted p95 above the budget in `core/config/ui/perf-budget.json` with enough samples; INCIDENT =
-  over budget for the last 15 min (`over_s >= 900`); `kind` + `name` is the auto-ticket key. Switch:
+  over budget for the last 15 min (`over_s >= 900`); `kind` + `name` is the auto-ticket key. Start windows (T-2216): a
+  row inside `operations.startup_grace_seconds` after a restart (the probe's `restart_events` and this process's
+  restart signal, `ops_board.start_windows`) is never judged against a budget; the answer's `startup` block shows the
+  rule, the windows, `requests_left_out` and `over_budget_in_start` (items over budget only during a start). Switch:
   `deploy/ops.conf` `PERF_CAPTURE_ENABLED` (off = no beacon, no rows, `enabled: false`). **Retire the dev perf
   capture** by deleting, in one commit, the beacon and its Shell loader, `SlowPages.jsx`, `page_timing.py`, the `/slow`
   route and its ops-board cause, the `capture` section of perf-budget.json and their tests; keep `nearest_rank`, the
