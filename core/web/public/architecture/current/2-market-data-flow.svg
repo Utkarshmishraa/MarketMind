@@ -41,7 +41,7 @@
 <rect class="mm-box mm-box-soft" x="266" y="350" width="112" height="26" rx="4" fill="none" stroke="currentColor"/>
 <text class="mm-t mm-small" x="322" y="367" text-anchor="middle" font-size="12" fill="currentColor">approval inbox</text>
 <line class="mm-edge" x1="254" y1="363" x2="264" y2="363" stroke="currentColor" marker-end="url(#arch-flow-arrow)"/>
-<text class="mm-t mm-small mm-muted" x="18" y="398" text-anchor="start" font-size="12" fill="currentColor">option bars: measure (stream after a replay proof)</text>
+<text class="mm-t mm-small mm-muted" x="18" y="398" text-anchor="start" font-size="12" fill="currentColor">option bars: stream (stream after a replay proof)</text>
 <rect class="mm-box" x="404" y="320" width="186" height="92" rx="6" fill="none" stroke="currentColor"/>
 <text class="mm-t mm-strong" x="412" y="338" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">trades</text>
 <text class="mm-t mm-small mm-muted" x="412" y="357" text-anchor="start" font-size="12" fill="currentColor">your positions, stop and</text>

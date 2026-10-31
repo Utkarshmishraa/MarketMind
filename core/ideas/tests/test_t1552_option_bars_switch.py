@@ -18,10 +18,10 @@ T0 = datetime(2026, 10, 26, 4, 0, tzinfo=UTC)
 
 def test_switch_defaults_to_kite_history_and_unknown_values_are_safe():
     params = load_params()
-    # T-2028 (30 Oct): the committed value is measure (Kite history still serves every bar, the stream is compared);
+    # owner 31 Oct 15:00 (T-2430): the committed value is stream (verified in the 2 Nov session; runtime switch in System);
     # unset or unknown stays the safe kite_history
-    assert params["option_bars_source"] == "measure"
-    assert bar_source.option_bars_source(params) == bar_source.MEASURE
+    assert params["option_bars_source"] == "stream"
+    assert bar_source.option_bars_source(params) == bar_source.STREAM
     assert bar_source.option_bars_source({}) == bar_source.KITE_HISTORY
     assert bar_source.option_bars_source({"option_bars_source": "kite"}) == bar_source.KITE_HISTORY
     assert bar_source.option_bars_source({"option_bars_source": " Stream "}) == bar_source.STREAM

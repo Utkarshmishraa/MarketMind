@@ -1,4 +1,4 @@
-"""T-2362 follow-up (perf probe 30 Oct 16:08-05:01 IST: GET /api/orchestrator/backtest/families 3.1-5.1 s and the
+"""T-2362 follow-up (perf probe 30 Oct 16:08-05:01 IST: GET /api/ideas/backtest/families 3.1-5.1 s and the
 Backtest page settled at 5.3 s, while a kept read answers in 60-300 ms).
 
 Root cause: the kept page answer was dropped on ANY change of its input files (the gate store, its WAL, the trades
@@ -17,7 +17,7 @@ from fastapi import FastAPI
 from ideas import backtest_summary as bs
 from ideas.tests.test_t2362_backtest_families_kept import _bump, _run, _setup
 
-URL = "/api/orchestrator/backtest/families"
+URL = "/api/ideas/backtest/families"
 
 
 def _expectancy(body: dict) -> float:

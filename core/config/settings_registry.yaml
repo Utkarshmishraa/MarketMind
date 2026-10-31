@@ -599,7 +599,7 @@ settings:
   group: data
   source:
     kind: yaml
-    file: mia/config/ideas.yaml
+    file: core/config/ideas.yaml
     path: option_bars_lease_picks
   default: false
   label: Lease the fast pass's picked option contracts into the stream
@@ -610,13 +610,13 @@ settings:
   status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
-  how_to_change: 'Edit option_bars_lease_picks in mia/config/ideas.yaml outside market hours, then deploy decisions (ideas). Turn on only with the lead''s check of the collector''s lease view (GET /leases on the signal engine: count well under leases.max_contracts, no tier-D refusal) on the first session; ask your developer or assistant.'
+  how_to_change: 'Edit option_bars_lease_picks in core/config/ideas.yaml outside market hours, then deploy decisions (ideas). Turn on only with the lead''s check of the collector''s lease view (GET /leases on the signal engine: count well under leases.max_contracts, no tier-D refusal) on the first session; ask your developer or assistant.'
   note: 'T-2430 (lead 31 Oct 2026): a live load change (more WebSocket subscriptions, one market-data back-fill read per new lease), so its own default-off switch. A load control, not a market value.'
 - id: data.option_bars_pick_lease_max
   group: data
   source:
     kind: yaml
-    file: mia/config/ideas.yaml
+    file: core/config/ideas.yaml
     path: option_bars_pick_lease_max
   default: 120
   label: Most fast-pass picks leased at once
@@ -627,7 +627,7 @@ settings:
   status: UNCALIBRATED
   enforcement: ENFORCED
   decided_by: ARCHITECT
-  how_to_change: 'Edit option_bars_pick_lease_max in mia/config/ideas.yaml outside market hours, then deploy decisions (ideas); keep picks + ideas + positions well under the engine''s leases.max_contracts. Ask your developer or assistant.'
+  how_to_change: 'Edit option_bars_pick_lease_max in core/config/ideas.yaml outside market hours, then deploy decisions (ideas); keep picks + ideas + positions well under the engine''s leases.max_contracts. Ask your developer or assistant.'
   note: 'Arithmetic (lead 31 Oct 2026): the engine refuses any new bar lease once leases.max_contracts = 400 are held, whatever its tier (collector.lease_bars CAP), so a position''s tier-D lease must always find room. 400 - 120 picks = 280 left for open positions (D) and idea / Desk-card contracts (C): 30 Oct live held 42 such leases, the 23 Oct replay read 161 distinct option contracts in 94 minutes, so even 161 leaves 119 free (30 %). 120 picks cover the steady-state demand: about 32 option-series reads a minute on 30 Oct (09:55), at most 2 picks per hot symbol. UNCALIBRATED: a lead''s load bound, no session measured with pick leases.'
 - id: engine.leases
   group: engine

@@ -164,7 +164,7 @@ class Client:
     def __init__(self):
         self.posts = []
 
-    async def post(self, url, json=None, timeout=None):
+    async def post(self, url, json=None, timeout=None, headers=None):
         self.posts.append(json)
         return Reply({"started": [r["token"] for r in json["contracts"]], "renewed": [], "refused": {}})
 
@@ -237,11 +237,12 @@ def test_the_fast_pass_leases_its_picks_only_with_the_pick_switch_on_and_measure
     assert len(service.manager.client.posts) == 2
 
 
-def test_the_committed_config_keeps_pick_leases_off_with_a_max():
+def test_the_committed_config_ships_pick_leases_on_with_a_max():
+    """Owner 31 Oct 15:00: ship on and verify live; the max still caps the picks so positions keep their leases."""
     params = load_params()
-    assert params["option_bars_lease_picks"] is False and stream_leases.pick_lease_max(params) == 0
-    assert params["option_bars_pick_lease_max"] == 120
-    assert stream_leases.pick_lease_max({**params, "option_bars_lease_picks": True}) == 120
+    assert params["option_bars_lease_picks"] is True and params["option_bars_pick_lease_max"] == 120
+    assert stream_leases.pick_lease_max(params) == 120
+    assert stream_leases.pick_lease_max({**params, "option_bars_lease_picks": False}) == 0
 
 
 class Store:

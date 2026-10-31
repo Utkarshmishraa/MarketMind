@@ -25,7 +25,7 @@ from ideas.tests.test_t566_inbox_diet import seed
 from ideas.tests.test_t602_monitor_diet import realistic  # noqa: F401 - fixture
 from shared.observability.step_timing import parse_server_timing
 
-MONITOR = "/api/orchestrator/monitor"
+MONITOR = "/api/ideas/monitor"
 EVENING = at("21:00")                      # Mon 5 Oct 2026, after the F&O close: a quiet spell
 IN_SESSION = at("11:00")                   # the same day, in the session
 NEXT_MORNING = at("08:30", EVENING.date() + timedelta(days=1))   # before the pre-open: still the same quiet spell
@@ -202,10 +202,10 @@ def test_t2274_case_file_read_names_its_steps_as_server_timing(realistic):  # no
     """Old code: no Server-Timing on GET /inbox/{event_id}, so a slow case file (746 ms, 29 Oct) named no step."""
     c, store = realistic
     _, pending = seed(store, lapsed=0, pending=3)
-    first = c.get(f"/api/orchestrator/inbox/{pending[0]}")
+    first = c.get(f"/api/ideas/inbox/{pending[0]}")
     assert first.status_code == 200
     steps = parse_server_timing(first.headers.get("server-timing"))
     assert {"row", "lapses", "annotate", "encode"} <= set(steps)
     assert any(name.startswith("a-") for name in steps), steps   # the annotation's own stages
-    kept = c.get(f"/api/orchestrator/inbox/{pending[0]}")
+    kept = c.get(f"/api/ideas/inbox/{pending[0]}")
     assert kept.json() == first.json() and set(parse_server_timing(kept.headers.get("server-timing"))) == {"cache"}

@@ -194,7 +194,7 @@ def test_lease_post_without_the_service_token_is_refused_and_leases_nothing(tmp_
     """T-2502: the ai container shares the private network but has no service token; it must not subscribe contracts."""
     eng, _ = make(tmp_path, at(10, 0, 30), backfill=False)
     body = {"contracts": [{"token": CE, "symbol": SYM}], "tier": "C", "ttl_s": 60}
-    assert read_token()                                                 # the test process token (mia/conftest.py)
+    assert read_token()                                                 # the test process token (core/conftest.py)
     for headers in ({}, {HEADER: "wrong-token"}):
         refused = asyncio.run(call(eng, "post", "/leases", headers=headers, json=body))
         assert refused.status_code == 401 and refused.json() == REFUSAL
