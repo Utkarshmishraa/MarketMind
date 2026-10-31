@@ -122,7 +122,7 @@ test('T-2111: a backtest-HELD idea is Watch only with its backtest reason: no Ap
   assert.equal(row.chip.text, 'BACKTEST SAYS THIS LOSES');
   assert.equal(row.approval.mode, 'none', 'old code: an override with a written reason');
   assert.equal(row.approvable, false);
-  assert.equal(row.approval.reason, 'Watch only — do not trade: Backtest loses: −₹211/lot after costs.');
+  assert.equal(row.approval.reason, 'Not takeable now: Backtest loses: −₹211/lot after costs.');
   assert.equal(M.sectionOf(row), 'watch');
   const steps = M.caseSteps(row, s, {now: NOW});
   assert.ok(!steps.flatMap(st => st.actions).some(a => ['approve', 'override'].includes(a.id)), 'no Approve and no reason box');
@@ -167,15 +167,15 @@ test('review 2: every level shows points and ₹ per lot; no R against a persona
   assert.ok(steps[1].lines.some(l => l.k === 'SL' && /−₹1,300\/lot/.test(l.v)));   // (80 - 100) x 65
 });
 
-test('review 4: idea rows show live premium vs entry with its age, CHASE beyond the gate limit', () => {
+test('review 4: idea rows show live premium vs entry with its age, "Price ran past entry" beyond the gate limit (was CHASE)', () => {
   const m = monitor();
   m.queue.items[0].liquidity = {verdict: 'OK', bid: 111, ask: 112, as_of: new Date(NOW - 4000).toISOString(), lot_size: 65, volume_lots: 480, oi_lots: 5200, limits: {max_spread_pct: 2.5, min_volume_lots: 50, min_oi_lots: 500}};
   m.queue.items[1].liquidity = {verdict: 'OK', bid: 104, ask: 105, as_of: new Date(NOW - 2000).toISOString()};
   const desk = M.buildDesk(src({monitor: m}), {now: NOW});
   const a = desk.byKey.get('q:A'), b = desk.byKey.get('q:B');
-  assert.equal(a.premium.chase, true); assert.ok(a.flags.includes('CHASE 12.0% past'));     // 112 is 12% above 100 > limit 10 (T-1348: how far)
+  assert.equal(a.premium.chase, true); assert.ok(a.flags.includes('Price ran 12.0% past entry'));     // 112 is 12% above 100 > limit 10 (T-1348: how far)
   assert.match(a.sub, /now 112\.00 \(\+12\.0%\)$/);   // T-1445: a fresh quote shows no age (the exact time is the tooltip)
-  assert.equal(b.premium.chase, false); assert.ok(!b.flags.some(f => /^CHASE/.test(f)));
+  assert.equal(b.premium.chase, false); assert.ok(!b.flags.some(f => /^Price ran/.test(f)));
   const none = M.premiumFacts({...m.queue.items[0], risk_gate: {verdict: 'PASS', checks: []}}, NOW);
   assert.equal(none.chase, false); assert.equal(none.limit, null);              // no limit in the payload: no invented number
   const liq = M.liquidityFacts(m.queue.items[0]);
@@ -274,74 +274,6 @@ test('time-awareness G10 #3: a Fri 6 Nov carry names the Muhurat session Sun 8 N
   assert.equal(c.nextSession, '2026-11-08');
   assert.match(c.weekend, /^Next session Sun 8 Nov, after the weekend \(1 non-trading day\)/);
   assert.equal(c.dte, 3);   // Sun 8, Mon 9 and the expiry day Wed 11 Nov (Tue 10 Nov holiday; old: 2, the Muhurat session missing)
-});
-
-const SUM_POLICY = {new_idea_sound: {mode: 'top_ranked', until_ist: '14:45', summary_from_ist: '15:45', valid: true},
-  ranking: {available: true, top_n: 6, source: 'daily scan', buy: [{symbol: 'RELIANCE', rank: 1}], sell: [{symbol: 'INFY', rank: 2}]}};
-const rankOfFx = require(path.join(dash, 'alerts-fx.js')).rankOf;
-function summaryFixture() {
-  const legs = [];
-  for (let i = 0; i < 32; i += 1) legs.push({id: `L${i}`, tradingsymbol: `X${i}`, opened_at: `2026-10-08T${String(9 + Math.floor(i / 6)).padStart(2, '0')}:${String(20 + (i % 6) * 5)}:00+05:30`, opened_at_basis: 'FIRST_FILL', risk: {rupees_to_stop: 500}});
-  legs[31].opened_at = '2026-10-08T14:50:00+05:30';                 // a late entry
-  legs[3].risk = {rupees_to_stop: 1500}; legs[4].risk = {rupees_to_stop: 1200};   // two legs above 1R (1003)
-  legs.push({id: 'LC', tradingsymbol: 'NIFTY26OCT25000PE', display_name: 'NIFTY 25000 PE', opened_at: null, opened_at_basis: 'CARRIED_FROM_EARLIER_SESSION', risk: {rupees_to_stop: null}});
-  return {
-    monitor: {
-      silenced: {by_segment: {FNO: {shown: 10, silenced: 2, by_reason: {duplicate_option: 2}}, STOCK: {shown: 3, silenced: 1, by_reason: {session_budget: 1}}}},
-      queue: {items: [], blocked: [{event_id: 'b1', segment: 'FNO'}], held: [{event_id: 'h1', segment: 'FNO'}, {event_id: 'h2', segment: 'STOCK'}]},
-      closed_today: {day: {trades: 33, entries_today: 32, entries_limit: 5, open_legs: 0, wins: 12, losses: 21, closed_gross: -1500.5, costs: 4800, closed_net: -6300.5, note: 'gross, FIFO from fills',
-        day_net: {version: 'DAY_NET_V2', value: -6300.5, gross: -1500.5, closed_gross: -1500.5, open_gross: 0, charges: 4800, legs: 33, open_legs: 0, state: 'MARKET_CLOSED', stale: false, label: 'market closed · last price 15:30'}}},
-      active: [],
-    },
-    outcomes: {items: [
-      {symbol: 'RELIANCE', tradingsymbol: 'RELIANCE26OCT1400CE', side: 'BUY', outcome: 'T1_BEFORE_STOP', provenance: 'LIVE', gross_rupees_1_lot: 500},
-      {symbol: 'INFY', tradingsymbol: 'INFY26OCT1500PE', side: 'BUY', outcome: 'OPEN', provenance: 'LIVE', gross_rupees_1_lot: null},
-      {symbol: 'INFY', tradingsymbol: 'INFY26OCT1500CE', side: 'BUY', outcome: 'STOP_FIRST', provenance: 'LIVE', gross_rupees_1_lot: -300},   // INFY ranked on SELL only
-      {symbol: 'SBIN', tradingsymbol: 'SBIN26OCT800CE', side: 'BUY', outcome: 'EXPIRED', provenance: 'LIVE', gross_rupees_1_lot: null},
-      {symbol: 'SBIN', tradingsymbol: 'SBIN26OCT800PE', side: 'BUY', outcome: 'NOT_ENTERED', provenance: 'LIVE'},
-      {symbol: 'RELIANCE', tradingsymbol: 'RELIANCE26OCT1400CE', side: 'BUY', outcome: 'STOP_FIRST', provenance: 'REPLAY', gross_rupees_1_lot: -999},
-    ]},
-    closed: {available: true, items: legs},
-    budget: {one_r: 1003},
-    limits: {last_entry_time: '14:45'},
-  };
-}
-
-test('8 Oct summary: before 15:45 it says when it becomes available; the time comes from the day policy', () => {
-  const s = M.dailySummary(summaryFixture(), SUM_POLICY, istAt('2026-10-08', '15:30'), rankOfFx);
-  assert.equal(s.available, false); assert.equal(s.text, "Today's summary is available after 15:45 IST.");
-  assert.match(M.dailySummary(summaryFixture(), null, istAt('2026-10-08', '16:00'), rankOfFx).text, /UNAVAILABLE/);
-});
-
-test('8 Oct summary: alerts / gate failures / duplicates, paper outcomes per rank tier, your day, advisory rules', () => {
-  const s = M.dailySummary(summaryFixture(), SUM_POLICY, istAt('2026-10-08', '15:45'), rankOfFx);
-  assert.equal(s.available, true);
-  assert.deepEqual(s.alerts.segments, [{segment: 'FNO', alerted: 8, gateFailed: 2, duplicates: 2, heldBack: 0}, {segment: 'STOCK', alerted: 2, gateFailed: 1, duplicates: 0, heldBack: 1}]);
-  assert.deepEqual(s.alerts.total, {alerted: 10, gateFailed: 3, duplicates: 2, heldBack: 1});
-  assert.equal(s.paper.label, 'paper, UNPROVEN rules, gross; not your trades');
-  const [top, rest] = s.paper.tiers;
-  assert.deepEqual([top.id, top.ideas, top.entered, top.t1, top.stop, top.open, top.timeExit, top.gross], ['top', 2, 2, 1, 0, 1, 0, 500]);
-  assert.deepEqual([rest.id, rest.ideas, rest.entered, rest.t1, rest.stop, rest.open, rest.timeExit, rest.notEntered, rest.gross, rest.grossMissing], ['rest', 3, 2, 0, 1, 0, 1, 1, -300, 1]);
-  assert.equal(s.mine.entries, 32); assert.equal(s.mine.completed, 33); assert.equal(s.mine.wins, 12); assert.equal(s.mine.losses, 21);
-  assert.equal(s.mine.gross, -1500.5); assert.equal(s.mine.charges, 4800); assert.equal(s.mine.net, -6300.5);
-  assert.equal(s.mine.basis.text, '33 completed legs incl. 1 carried from an earlier day; 32 entries today');
-  assert.deepEqual(s.mine.basis.carriedNames, ['NIFTY 25000 PE']);
-  assert.equal(s.rules.late.n, 1); assert.equal(s.rules.overLimit.n, 27);
-  assert.equal(s.rules.above1R.n, null); assert.doesNotMatch(s.rules.above1R.text, /\b1R\b/);   // T-887: no personal 1R
-  assert.match(s.rules.overLimit.text, /27 entries over the advisory limit of 5 per day \(32 entries\)/);
-  assert.match(s.rules.note, /Facts only .*nothing was blocked/); assert.doesNotMatch(s.rules.note, /personal rules/i);   // T-924
-});
-
-test('8 Oct summary: rank unavailable puts every paper idea in one tier and says why', () => {
-  const s = M.dailySummary(summaryFixture(), {...SUM_POLICY, ranking: {available: false, reason: 'no daily scan stored yet'}}, istAt('2026-10-08', '16:00'), rankOfFx);
-  assert.equal(s.paper.tiers.length, 1); assert.equal(s.paper.tiers[0].ideas, 5);
-  assert.match(s.paper.rankNote, /Rank UNAVAILABLE: no daily scan stored yet/);
-});
-
-test('8 Oct counting basis (item C): completed legs vs entries, carried legs named', () => {
-  const b = M.countingBasis({trades: 1, entries_today: 0}, [{opened_at: '2026-10-07T10:00:00+05:30', tradingsymbol: 'Y'}], istAt('2026-10-08', '12:00'));
-  assert.equal(b.text, '1 completed leg incl. 1 carried from an earlier day; 0 entries today');
-  assert.equal(M.countingBasis(null, [], 0), null);
 });
 
 // ── T-652 (user 10 Oct ~00:40: "buy sell options are coming together"): the engine posts a bearish option idea as a PE with
@@ -521,7 +453,7 @@ test('closed market: a MARKET_CLOSED display quote is the last premium with its 
   const held = qItem('H', 12, {status: 'HELD_BACKTEST', quote_display: closedQ, liquidity: {verdict: 'NO_QUOTE', reasons: ['no live quote']}});
   const p = M.premiumFacts(held, NOW);
   assert.equal(p.closed, true); assert.equal(p.live, 110); assert.equal(p.stale, false); assert.equal(p.showAge, false); assert.equal(p.basis, null);
-  assert.equal(p.text, `last premium ₹110.00 at ${F.hhmm(closedQ.as_of)} (market closed) · 10.0% above entry`);
+  assert.equal(p.text, `last premium ₹110.00 at ${F.istClock(closedQ.as_of)} (market closed) · 10.0% above entry`);
   assert.equal(M.premiumLine(p), p.text);
   const m = monitor(); m.queue.held = [held];
   const s = src({monitor: m});

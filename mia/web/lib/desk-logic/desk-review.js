@@ -7,7 +7,8 @@
   const F = require('./desk-format.js');
   const P = require('../ui-core/plain-words.js');   // T-2080: a run's failure in words (MemoryError -> words)
   const SECTIONS = Object.freeze([
-    {id: 'today', title: 'Today', blurb: 'Today\'s summary and results by day: alert counts, outcomes, paper results and your trades. Read-only.'},
+    // T-2507 (design 8.6): Today is the ideas' own outcomes only; paper results live on Backtest > Paper and your trades on Trades
+    {id: 'today', title: 'Today', blurb: 'What each idea did, results by day: target 1 or stop first, R and rupees after costs per idea. Read-only.'},
     {id: 'quiet', title: 'Why no alert', blurb: 'Per idea family: ideas found, alerts that reached you, what held the rest back and the backtest gate. Read-only.'},
     {id: 'alerts', title: 'Alert history', blurb: 'Every alert today, including grouped, capped and snoozed ones. CSV for study.'},
   ]);

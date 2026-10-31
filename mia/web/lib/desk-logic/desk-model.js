@@ -1199,7 +1199,7 @@
     // GET /inbox/{event_id} when the card opens. alerts-fx.js polls this SAME url.
     monitor: {url: `${API_BASE}/monitor?mode=live&view=desk`, ms: 15000},
     picks: {url: `${API_BASE}/picks`, ms: 10000}, observed: {url: `${API_BASE}/observed-signals`, ms: 10000},
-    // the NIFTY drawer's session plan (NiftyDrawer.jsx) is the Desk's only use of this read: no plan row or strip (T-2486)
+    // the Against the plan line (against-plan.js, T-2507) is the Desk's only use of this read: no plan row or strip (T-2486)
     plan: {url: `${API_BASE}/premarket-plan`, ms: 60000}, session: {url: `${API_BASE}/session/mode`, ms: 30000},
     budget: {url: `${API_BASE}/risk-budget`, ms: 60000}, riskDay: {url: `${API_BASE}/risk-day`, ms: 30000},
     ideas: {url: `${API_BASE}/ideas?mode=live&limit=400&notified_only=true&session=latest&carry=true`, ms: 60000}, config: {url: `${API_BASE}/ideas/config`, ms: 300000},

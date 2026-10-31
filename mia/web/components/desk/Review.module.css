@@ -31,8 +31,5 @@
 .cards { display: flex; flex-direction: column; gap: var(--gap); }
 .card { border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 10px; background: var(--panel); }
 .link { background: none; border: 0; padding: 0; color: var(--info); font: inherit; cursor: pointer; text-decoration: underline; }
-.ctxchips { display: flex; flex-wrap: wrap; gap: 3px 6px; margin: 0; padding: 0; list-style: none; }
-.ctxhint { margin: 4px 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
-.ctxmeta { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 4px 0 0; color: var(--muted); font-size: var(--f12); }
 .stale { color: var(--act); font-weight: 600; }
 .contract[data-verified="false"] { opacity: .7; }

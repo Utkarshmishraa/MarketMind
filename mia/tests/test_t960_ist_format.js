@@ -25,6 +25,6 @@ test('the shared dashboard clock uses h23 and renders just after midnight as 00:
   const source = fs.readFileSync(path.join(ROOT, 'mia/web/lib/desk-logic/desk-format.js'), 'utf8');
   assert.match(source, /hourCycle:\s*'h23'/);
   assert.doesNotMatch(source, /hour12\s*:/);
-  assert.equal(F.hhmm('2026-10-16T18:35:00Z'), '00:05');
-  assert.equal(F.hhmm(Date.parse('2026-10-16T18:35:00Z')), '00:05');
+  assert.equal(F.istClock('2026-10-16T18:35:00Z'), '00:05');
+  assert.equal(F.istClock(Date.parse('2026-10-16T18:35:00Z')), '00:05');
 });

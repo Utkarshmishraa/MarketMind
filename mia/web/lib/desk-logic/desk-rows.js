@@ -426,7 +426,7 @@
   const waitChip = p => (num(p) ? `WAITING ${distText(p)}% away` : 'WAITING');
   const approachDist = (level, spot) => { const p = approachPct(level, spot); return num(p) ? `${distText(p)}% to trigger` : ''; };
   // T-1348 audit (lead 22 Oct): a watch event's spot is the spot AT that event, never a live price: it says its time and age
-  const eventSpotText = (sym, spot, iso, now) => (num(spot) ? `${sym} ${price(spot)} at ${stamp(iso)} (event spot, ${tsOf(iso) ? `${F.coarseDuration(Math.max(0, (now - tsOf(iso)) / 1000))} old` : 'age UNKNOWN'})` : `${sym} spot —`);
+  const eventSpotText = (sym, spot, iso, now) => (num(spot) ? `${sym} ${price(spot)} at ${stamp(iso)} (event spot, ${tsOf(iso) ? `${F.ageLabel(Math.max(0, (now - tsOf(iso)) / 1000))} old` : 'age UNKNOWN'})` : `${sym} spot —`);
   // T-2394: an index's live price from the app's ONE index read (GET /api/market/indices, the shell's poll; the Desk reads
   // its cache, never a request of its own): {value, ageS, asOf} by its time, or null when that index is not served
   function indexQuoteOf(body, sym, now) {

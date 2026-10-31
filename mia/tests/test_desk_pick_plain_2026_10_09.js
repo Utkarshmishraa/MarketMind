@@ -17,7 +17,7 @@ const ADVICE = /\b(approve it|you should|recommend|place (an|the) order|size up|
 
 test('pick: the plain sentence says what WOULD happen, in plain words, and that nothing is to approve', () => {
   const p = F.plainPick(PICK);
-  assert.equal(p.sentence, 'Watch only: if INOXWIND falls below ₹62.50 (its 20-day low), the rule would SELL with a stop at ₹66.50 (₹4.00 above, risk per share) and a first target at ₹60.50. Nothing to approve now.');
+  assert.equal(p.sentence, 'Not takeable now: if INOXWIND falls below ₹62.50 (its 20-day low), the rule would SELL with a stop at ₹66.50 (₹4.00 above, risk per share) and a first target at ₹60.50. Nothing to approve now.');
   assert.doesNotMatch(p.sentence, /20D|ATR/);
   assert.doesNotMatch(p.sentence, ADVICE);
 });
@@ -36,7 +36,7 @@ test('pick: key cards Trigger · Stop · Target · Distance now (₹ and % from 
 
 test('pick without a live price: % from the last close, ₹ UNKNOWN; no score = not scored yet, never zero; BUY wording', () => {
   const p = F.plainPick({...PICK, side: 'BUY', trigger: {kind: 'PDH', level: 100}, levels: {entry: 100, stop: 96, targets: [106]}, ltp: null, distance_pct: 0.4, score: null});
-  assert.match(p.sentence, /^Watch only: if INOXWIND rises above ₹100\.00 \(its previous day's high\), the rule would BUY with a stop at ₹96\.00 \(₹4\.00 below, risk per share\)/);
+  assert.match(p.sentence, /^Not takeable now: if INOXWIND rises above ₹100\.00 \(its previous day's high\), the rule would BUY with a stop at ₹96\.00 \(₹4\.00 below, risk per share\)/);
   assert.equal(p.cards[3].value, '0.40%');
   assert.match(p.cards[3].sub, /last close .*₹ UNKNOWN/);
   assert.equal(p.cards[4].value, 'not scored yet');   // T-934 (17 Oct): plain words for a missing score; never zero
@@ -70,7 +70,7 @@ test('AI panel: a pick is explained from its own figures (computed, not AI) and 
   const res = await core.ask('What does the stop mean?', null, own.focus);
   assert.equal(res.status, 'ok');
   const body = JSON.parse(calls[0].init.body);
-  assert.match(body.question, /^About INOXWIND · pick 1 \(pick\): Watch only: .* Question: What does the stop mean\?$/);
+  assert.match(body.question, /^About INOXWIND · pick 1 \(pick\): Not takeable now: .* Question: What does the stop mean\?$/);
   assert.ok(body.question.length <= 500);
   assert.equal(body.idea_id, undefined);
 });

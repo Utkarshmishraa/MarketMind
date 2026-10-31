@@ -46,7 +46,7 @@ test('T-2111: a THIN card is Watch only with the server reason and keeps the har
   assert.equal(row.approval.mode, 'none');
   assert.ok(row.flags.includes('HARD TO EXIT'));
   assert.equal(row.hardToExit, thinLine, 'old code read item.watch_only only (the server sent THIN cards in queue.watch_only)');
-  assert.equal(row.approval.reason, 'Watch only — do not trade: Spread too wide: 3.49 % (max 2 %).');
+  assert.equal(row.approval.reason, 'Not takeable now: Spread too wide: 3.49 % (max 2 %).');
   assert.equal(M.sectionOf(row), 'watch');
   const steps = M.caseSteps(row, src({blocked: [thinWatch]}, [], GATE), {now: NOW});
   const ev = JSON.stringify(steps.find(s => s.id === 'evidence'));
@@ -63,7 +63,7 @@ test('a NO_QUOTE card stays BLOCKED and Watch only; an OK card carries no hard-t
   const nq = d.byKey.get('q:NQ0');
   assert.equal(nq.chip.text, 'BLOCKED');
   assert.equal(nq.approvable, false);
-  assert.equal(nq.approval.reason, 'Watch only — do not trade: No live quote: no live quote.');
+  assert.equal(nq.approval.reason, 'Not takeable now: No live quote: no live quote.');
   const ok = d.byKey.get('q:OK0');
   assert.ok(!ok.flags.includes('HARD TO EXIT') && !ok.hardToExit);
 });

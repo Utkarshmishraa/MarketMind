@@ -45,14 +45,12 @@ test('withCaseDetail merges only the evidence keys of GET /inbox/{id}; list fiel
   assert.equal(merged.status, row.src.status, 'the list field is not overwritten by the detail');
 });
 
-test('deskKpiFacts: the five own Desk KPIs in order (the page adds the day net second), from the reads, with their age and reason', () => {
+test('deskKpiFacts (T-2507): Ready, Not takeable now, Alerts today, Favoured side (the page adds Room today), with their age and reason', () => {
   const k = M.deskKpiFacts(desk, {monitor: src.monitor, riskDay: src.riskDay, watch: src.watch, at: {monitor: T0, riskDay: T0, watch: T0}, err: {}}, T0);
-  assert.deepEqual(k.map(x => x.id), ['open', 'decide', 'watch', 'losses', 'nifty']);   // T-2111: Watch only; T-2113: Finished gave its place to the day net
-  assert.equal(k[0].value, String(desk.lanes.find(l => l.id === 'active').rows.filter(r => r.lane === 'active').length));   // T-2111: open trades, not the approved ideas
-  assert.equal(k[0].state, 'crit', 'an open trade is at its stop');
+  assert.deepEqual(k.map(x => [x.id, x.label]), [['decide', 'Ready'], ['watch', 'Not takeable now'], ['alerts', 'Alerts today'], ['nifty', 'Favoured side']]);
+  assert.ok(!k.some(x => ['open', 'losses', 'daynet'].includes(x.id)), 'open trades, losses in a row and the day net are Trades facts');
   const down = M.deskKpiFacts(desk, {monitorError: 'HTTP 503', at: {}, err: {riskDay: 'x'}}, T0);
-  assert.match(down[1].reason, /Orchestrator not answering \(HTTP 503\)/);
-  assert.equal(down[3].reason, 'risk-day not readable');
+  assert.match(down[0].reason, /Orchestrator not answering \(HTTP 503\)/);
 });
 
 test('focusTarget: latest = the newest CRITICAL; an alert id opens the row that carries it', () => {
@@ -62,8 +60,8 @@ test('focusTarget: latest = the newest CRITICAL; an alert id opens the row that 
 });
 
 test('rowView: at most two chips, the row\'s status chip always among them; line 3 is the held numbers first', () => {
-  const v = M.rowView({kind: 'pick', name: 'SIM', flags: ['CHASE', 'EXPIRES TODAY'], chip: {text: 'BLOCKED', tone: 'crit'}});
-  assert.deepEqual(v.chips.map(c => c.text), ['CHASE', 'BLOCKED']);
+  const v = M.rowView({kind: 'pick', name: 'SIM', flags: ['Price ran past entry', 'INDEX FROZEN'], chip: {text: 'BLOCKED', tone: 'crit'}});
+  assert.deepEqual(v.chips.map(c => [c.text, c.tone]), [['Price ran past entry', 'act'], ['BLOCKED', 'crit']]);
   assert.equal(M.rowView({kind: 'pick', name: 'SIM', holdLine: 'H', lvl: 'L'}).line3, 'L');   // T-1580: levels first, the hold line only without levels
   assert.equal(M.rowView(desk.byKey.get('pos:p3')).glyph, 'critical');
 });
@@ -92,14 +90,16 @@ test('levelsCardOf / caseHead: the full ladder, the act-now facts and the ranked
   const steps = M.caseSteps(row, src, {now: T0, isAcked: () => false, isSnoozed: () => false, readOnly: false});
   const T = V.ticketOf(row, steps, src, T0);
   const L = V.levelsCardOf(T);
-  assert.deepEqual(L.rows.map(r => [r.label, r.value]), [['AVG', '100.00'], ['CURRENT STOP', '90.00'], ['T1', '130.00']]);
+  assert.deepEqual(L.rows.map(r => [r.label, r.value]), [['AVG', '100.00'], ['CURRENT STOP', '90.00'], ['T1', '130.00'], ['NOW', T.now.value]]);   // T-2507: the price now joins the Trade levels card
   assert.equal(L.label, 'option premium in ₹, per lot where known');
   const h = V.caseHead(row, steps, T, src, {now: T0});
   assert.equal(h.status.text, 'STOP REACHED');
-  assert.deepEqual(h.cells.map(c => c.field), ['entry', 'stop', 'dist', 'target', 'now']);
+  assert.deepEqual(h.cells.map(c => c.field), ['stop', 'dist']);   // T-2507: the header keeps the stop and "to stop" only
   assert.equal(h.cells.find(c => c.field === 'dist').value, '18.9% above the stop');
   assert.equal(V.WARN_RANK('PAST SL'), 0);
   assert.ok(V.WARN_RANK('HARD TO EXIT') < V.WARN_RANK('HELD'));
-  assert.equal(V.levelsCardOf({entry: {label: 'TRIGGER'}, ladder: {}}), null, 'an approaching idea has no levels card');
-  assert.deepEqual(V.CARD_ORDER.slice(0, 3), ['levels', 'decision', 'alert']);
+  assert.equal(V.levelsCardOf({entry: {label: 'ENTRY ≥', value: 'UNKNOWN'}, ladder: {}}), null, 'no level at all: no card');
+  const appr = V.levelsCardOf({entry: {label: 'TRIGGER', value: '1,840.00', sub: 'SBILIFE below · entry not set yet'}, stop: {label: 'STOP', value: 'not set yet', sub: 'set with the entry'}, now: {label: 'NOW', value: '1,850.50', sub: ''}, ladder: {}});
+  assert.deepEqual(appr.rows.map(r => r.key), ['entry', 'stop', 'now'], 'T-2507: an approaching idea lists its trigger (the header no longer does)');
+  assert.deepEqual(V.CARD_ORDER.slice(0, 3), ['decision', 'size', 'levels']);
 });
