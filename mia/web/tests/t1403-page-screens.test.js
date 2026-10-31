@@ -24,10 +24,10 @@ describe('System › Services and jobs (T-2507: Jobs joined it; Kite API use is 
   });
   it('T-1623: Overall names the part', () => {
     const head = over => ({...BOARD_AI_ON, header: {...BOARD_AI_ON.header, ...over}});
-    expect(overallChange(head({degrading: ['market-data', 'server', 'web']}))).toBe('Market data +2');
+    expect(overallChange(head({degrading: ['market-data', 'broker', 'web']}))).toBe('Market data +2');
     expect(overallChange(head({degrading: []}))).toBe('Market data +2');   // the WARN / FAULT cards: market data, jobs, web
     expect(overallChange({header: {overall: 'OK', degrading: []}, cards: []})).toBe('all parts OK');
-    for (const b of [head({degrading: ['market-data']}), head({degrading: ['live-signals', 'web']})]) expect(overallChange(b).length).toBeLessThanOrEqual(15);
+    for (const b of [head({degrading: ['market-data']}), head({degrading: ['collector', 'web']})]) expect(overallChange(b).length).toBeLessThanOrEqual(15);
     // live 24 Oct: FAULT from the expired Kite login (header.causes), cards OK but slowing -> the Kite login, not a card
     expect(overallChange(LIVE_BOARD)).toBe('Kite login');
     expect(overallParts(LIVE_BOARD)).toMatchObject({heading: 'Fault', reasons: ['Kite login: Kite rejected the access token: log in again']});

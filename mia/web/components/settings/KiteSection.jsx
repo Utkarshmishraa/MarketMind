@@ -108,7 +108,7 @@ export function KiteConnection({state, status, redirect, onChanged, initialDiag 
   };
 
   return (
-    <section className={styles.card} aria-labelledby="kite-h">
+    <section className={`${styles.root} ${styles.card}`} aria-labelledby="kite-h">
       <h2 id="kite-h" className={styles.h2}>
         Zerodha Kite connection <Tag tone={state.tone}>{state.tag}</Tag>
         <Why>Kite gives one session per API key; the live machine owns it, and a login on the development PC logs it out.

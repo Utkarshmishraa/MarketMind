@@ -19,7 +19,7 @@ function board({rest = SESSION, collector = 'OK', resting = false, runtime = RUN
   b.header.incidents_today = {status: 'OK', count: 0, needs_human: 0, latest: []};
   b.header.night_rest = rest;
   b.cards = b.cards.map(c => ({...c, health: 'OK', message: undefined, restarts_24h: 0}));
-  const signals = b.cards.find(c => c.id === 'live-signals');
+  const signals = b.cards.find(c => c.id === 'collector');
   signals.health = collector;
   if (resting) Object.assign(signals, {resting: true, message: 'Resting until the morning start'});
   b.ai = {...b.ai, state: 'OK', runtime: {...b.ai.runtime, ...runtime}};
@@ -42,7 +42,7 @@ describe('T-2474 Health at night: the rest cycle is information, not down', () =
 
   it('another service down at night is still act now, and the resting collector is said apart', () => {
     const b = board({rest: NIGHT, collector: 'UNAVAILABLE', resting: true});
-    b.cards.find(c => c.id === 'server').health = 'FAULT';
+    b.cards.find(c => c.id === 'broker').health = 'FAULT';
     const s = servicesItem({board: b});
     expect(s.urgency).toBe('act');
     expect(s.text).toMatch(/^Down: Server\. Live signals: resting until the morning start/);

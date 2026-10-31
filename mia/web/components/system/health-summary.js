@@ -102,7 +102,9 @@ export function kiteItem({kite, kiteFailed = false, dev = false, now = Date.now(
 function fromCheck(id, title, c, what, {words = {}, action = null, todo = null, meta = ''} = {}) {
   if (!c) return reading(id, title, what);
   const x = checkItem(c, {words, action, todo});
-  return item(id, title, x.level, x.state, x.text, {todo: x.todo, action: x.action || go(id), lines: x.lines, meta});
+  // a check that could not be read says what to do, like every other unread item
+  const toDo = x.todo || (x.level === 'unknown' ? 'Reload the page in a minute; if it stays, open Services and jobs.' : null);
+  return item(id, title, x.level, x.state, x.text, {todo: toDo, action: x.action || go(id), lines: x.lines, meta});
 }
 
 /** The F&O ban list: today's list loaded (or yesterday's in use, a warning); the fixes (Retry NSE fetch, paste NSE's
@@ -422,7 +424,7 @@ export function healthKpis(summary, ready = true) {
     const fig = x.figure;
     const value = fig ? fig.value : x.state;
     const change = fig ? fig.change : x.meta || '';
-    return {id, label, value, change: String(change || '').length <= 14 ? change : '', state: TONE[x.level] || 'info', help: x.text, source};
+    return {id, label, value, change: String(change || '').length <= 20 ? change : '', state: TONE[x.level] || 'info', help: x.text, source};
   };
   return [readyKpi, tile('kite', 'Kite'), tile('services', 'Services'), tile('jobs', 'Tonight’s jobs'), tile('backups', 'Backups')];
 }

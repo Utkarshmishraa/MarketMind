@@ -39,8 +39,7 @@ export function settingRow(row, index, group, gate = null) {
   const {text, lines, title} = settingValue(row);
   return {
     key: row.id || row.key || `${group}-${index}`, label: settingLabel(row), meaning: row.meaning ? displayWords(row.meaning) : undefined,
-    text, lines, hover: [title, row?.where ? `From ${row.where}` : ''].filter(Boolean).join('
-') || undefined,
+    text, lines, hover: [title, row?.where ? `From ${row.where}` : ''].filter(Boolean).join('\n') || undefined,
     evidence: Array.isArray(row?.evidence) ? row.evidence : [],   // T-1548: shown as source links under the value
     chip: row?.id ? enforcementChip(row, gate) : null,
   };

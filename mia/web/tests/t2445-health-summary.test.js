@@ -1,7 +1,8 @@
 import {describe, expect, it} from 'vitest';
-import {HEALTH_ITEMS, RELIABILITY_SLOT, banItem, healthSummary, jobsItem, kiteItem, marketItem, servicesItem} from '../components/system/health-summary';
+import {HEALTH_ITEMS, banItem, healthSummary, jobsItem, kiteItem, marketItem, servicesItem} from '../components/system/health-summary';
+import {calmChecks} from './support/readiness-checks.js';
 import {pageNameFor, pageTabs} from '../components/shell/nav';
-import {SYSTEM_VIEWS, viewOf} from '../components/system/system-tabs';
+import {OLD_VIEWS, SYSTEM_VIEWS, redirectFor, viewOf} from '../components/system/system-tabs';
 import {internalTokens} from '../lib/ui-core/plain-words.js';
 import BOARD_LIVE from './fixtures/t1623-board-live-24-oct.json';
 import STORAGE from './fixtures/t1516-storage-view.json';
@@ -27,16 +28,17 @@ const chainOk = {session: '2026-10-30', done: true, verdict: 'OK', finished_at: 
 const storageOk = {...STORAGE, backups: STORAGE.backups.map(b => ({...b, level: 'ok', word: 'Done'}))};
 const BAN_OK = {session: '2026-10-30', trading_day: true, loaded: true};
 const calm = () => ({board: calmBoard(), batch: {chain: chainOk, ban_list: BAN_OK}, kite: {hasApiKey: true, connected: true, connectedSince: '2026-10-30T03:10:00Z'},
-  storage: storageOk, collection: {level: 'ok'}, now: NOW});
+  storage: storageOk, collection: {level: 'ok'}, checks: calmChecks(), now: NOW});
 
 describe('T-2445 health summary', () => {
   it('says everything is fine in plain words when every read is fine; nothing is act or watch', () => {
     const s = healthSummary(calm());
-    expect([s.act, s.watch, s.fine, s.tone]).toEqual([0, 0, 8, 'ok']);
+    expect([s.act, s.watch, s.fine, s.tone]).toEqual([0, 0, 12, 'ok']);
     expect(s.items.map(x => x.id)).toEqual(HEALTH_ITEMS);
     expect(s.items.every(x => x.urgency === 'info' && !x.todo && !x.action)).toBe(true);
     const all = byId(s.items);
-    expect(all.ban).toMatchObject({state: 'Loaded', text: 'Today’s F&O ban list is loaded (2026-10-30).'});
+    expect(all.ban).toMatchObject({state: 'Loaded', text: expect.stringMatching(/^source NSE · trade date 30-OCT-2026/)});
+    expect([all.cal.state, all.data.state, all.risk.state, all.rec.state]).toEqual(['Verified', 'Today’s', 'Read', 'Recording']);
     expect(all.kite).toMatchObject({state: 'Logged in', meta: 'until 06:00 tomorrow'});
     expect(all.kite.text).toMatch(/^Logged in since .* Good until 06:00 tomorrow/);
     expect(all.market.text).toMatch(/^Market closed: last update \d+ h ago/);
@@ -54,7 +56,8 @@ describe('T-2445 health summary', () => {
     r.board.ai = {state: 'UNAVAILABLE', message: 'AI is off (on demand; trading never waits on it)'};   // watch
     const s = healthSummary(r);
     expect(s.items.map(x => [x.id, x.urgency])).toEqual([
-      ['kite', 'act'], ['backups', 'act'], ['ai', 'watch'], ['ban', 'info'], ['market', 'info'], ['jobs', 'info'], ['services', 'info'], ['incidents', 'info']]);
+      ['kite', 'act'], ['backups', 'act'], ['ai', 'watch'], ['ban', 'info'], ['cal', 'info'], ['data', 'info'], ['market', 'info'], ['risk', 'info'],
+      ['jobs', 'info'], ['services', 'info'], ['rec', 'info'], ['incidents', 'info']]);
     expect([s.act, s.watch]).toEqual([2, 1]);
     for (const x of s.items.filter(i => i.urgency !== 'info')) {
       expect(x.todo, x.id).toMatch(/\w/);
@@ -70,13 +73,17 @@ describe('T-2445 health summary', () => {
   });
 
   it('says a read that did not answer plainly (could not check), never as fine', () => {
-    const s = healthSummary({failed: {board: true, batch: true, kite: true, storage: true}, now: NOW});
+    const unread = Object.fromEntries(Object.entries(calmChecks()).map(([id, c]) => [id, {...c, state: 'UNAVAILABLE', detail: 'unreadable (HTTP 502)'}]));
+    const s = healthSummary({failed: {board: true, batch: true, kite: true, storage: true}, checks: unread, now: NOW});
     expect(s.items.every(x => x.level === 'unknown' && x.word === 'Could not check' && x.urgency === 'watch')).toBe(true);
     expect(byId(s.items).market.text).toBe('Could not check: the operations board did not answer.');
     expect(byId(s.items).jobs.text).toBe('Could not check: the nightly job status did not answer.');
     expect(byId(s.items).backups.text).toBe('Could not check: the storage view did not answer.');
-    expect(s.items.every(x => /Reload/.test(x.todo) && x.state === 'Could not check')).toBe(true);
-    expect([s.act, s.watch]).toEqual([0, 8]);
+    expect(s.items.filter(x => !(x.id in unread)).every(x => /Reload/.test(x.todo) && x.state === 'Could not check')).toBe(true);
+    expect(s.items.every(x => x.state === 'Could not check' && x.todo)).toBe(true);
+    expect([s.act, s.watch]).toEqual([0, 12]);
+    // a check whose reads have not answered yet is checking, never fine and never act now
+    expect(healthSummary({now: NOW}).items.find(x => x.id === 'cal')).toMatchObject({level: 'info', state: 'Checking…'});
   });
 
   it('market data in session: live with its age, late over its limit (act), down when the service faults', () => {
@@ -111,7 +118,7 @@ describe('T-2445 health summary', () => {
     expect(servicesItem({board}).urgency).toBe('watch');
     board.header.watchdog.status = 'FAULT';
     expect(servicesItem({board}).text).toMatch(/watchdog .* is not reporting/);
-    board.cards.find(c => c.id === 'decisions').health = 'FAULT';
+    board.cards.find(c => c.id === 'ideas').health = 'FAULT';
     expect(servicesItem({board})).toMatchObject({urgency: 'act', text: expect.stringMatching(/^Down: /)});
   });
 
@@ -127,12 +134,14 @@ describe('T-2445 health summary', () => {
   it('Kite: never logged in on the dev PC; unverified is watch; the ban list is its own item, act now when missing', () => {
     expect(kiteItem({dev: true})).toMatchObject({urgency: 'info', state: 'Dev PC: no login', action: null});
     expect(kiteItem({kite: {hasApiKey: true, tokenUnverified: true}})).toMatchObject({urgency: 'watch', action: {kind: 'login', label: 'Log in again'}});
-    expect(kiteItem({kite: {hasApiKey: false}})).toMatchObject({urgency: 'act', state: 'No key saved', action: {href: '/system?view=settings'}});
-    const missing = banItem({batch: {ban_list: {session: '2026-10-30', trading_day: true, loaded: false}}});
-    expect(missing).toMatchObject({urgency: 'act', state: 'Not loaded', action: {kind: 'ban', label: 'Load ban list'}});
-    expect(banItem({batch: {ban_list: {session: '2026-11-01', trading_day: false, loaded: false}}})).toMatchObject({urgency: 'info', state: 'No session today'});
-    expect(banItem({batch: {ban_list: BAN_OK}})).toMatchObject({urgency: 'info', state: 'Loaded', action: null});
-    expect(banItem({batchFailed: true})).toMatchObject({level: 'unknown', urgency: 'watch'});
+    expect(kiteItem({kite: {hasApiKey: false}})).toMatchObject({urgency: 'act', state: 'No key saved', action: {href: '/system?view=kite'}});
+    const ban = calmChecks().ban;
+    const missing = banItem({check: {...ban, state: 'FAIL', detail: 'not loaded for 30-OCT-2026', action: {kind: 'ban', label: 'Fix the ban list'}}});
+    expect(missing).toMatchObject({urgency: 'act', state: 'Not loaded', action: {kind: 'ban', label: 'Fix the ban list'}});
+    expect(banItem({check: {...ban, state: 'WARN', detail: 'previous day’s list (29 Oct) in use'}})).toMatchObject({urgency: 'watch', state: 'Yesterday’s in use'});
+    expect(banItem({check: {...ban, state: 'N/A', detail: 'not a trading day'}})).toMatchObject({urgency: 'info', state: 'No session today'});
+    expect(banItem({check: ban})).toMatchObject({urgency: 'info', state: 'Loaded', action: null});
+    expect(banItem({check: {...ban, state: 'UNAVAILABLE'}})).toMatchObject({level: 'unknown', urgency: 'watch'});
   });
 
   it('prints no internal code on screen', () => {
@@ -142,16 +151,20 @@ describe('T-2445 health summary', () => {
     for (const x of healthSummary(r).items) expect(internalTokens(`${x.text} ${x.todo || ''} ${x.state} ${x.meta} ${x.sub}`), x.id).toEqual([]);
   });
 
-  it('keeps a named slot for the daily reliability numbers (T-2443)', () => {
-    expect(RELIABILITY_SLOT).toBe('reliability');
-  });
 });
 
 describe('T-2445 System tabs', () => {
-  it('Health is the first tab; the per-service page moves one level down to Services', () => {
-    expect(pageTabs('/system', '', true).map(t => t.label).slice(0, 2)).toEqual(['Health', 'Services']);
-    expect(pageNameFor('/system', 'view=services')).toBe('System · Services');
+  // T-2507 (design 4): five tabs; the old view ids land on their new tab (old code: seven tabs, no redirect)
+  it('five tabs: Health, Kite and accounts, Services and jobs, Storage and settings, AI; old ids redirect', () => {
+    expect(pageTabs('/system', '', true).map(t => t.label).slice(0, 5)).toEqual(['Health', 'Kite and accounts', 'Services and jobs', 'Storage and settings', 'AI']);
+    expect(pageNameFor('/system', 'view=services')).toBe('System · Services and jobs');
     expect(viewOf('services')).toBe('services');
-    expect(SYSTEM_VIEWS.map(([id]) => id)).toEqual(expect.arrayContaining(['overview', 'services', 'checks', 'settings', 'jobs', 'storage']));
+    expect(viewOf('settings')).toBe('overview');
+    expect(SYSTEM_VIEWS.map(([id]) => id)).toEqual(expect.arrayContaining(['overview', 'kite', 'services', 'storage']));
+    expect(OLD_VIEWS).toEqual({settings: 'kite', accounts: 'kite', jobs: 'services'});
+    expect(redirectFor({view: 'settings'})).toBe('/system?view=kite');
+    expect(redirectFor({view: 'jobs', kite_error: 'x'})).toBe('/system?view=services&kite_error=x');
+    expect(redirectFor({view: 'services'})).toBeNull();
+    expect(redirectFor({})).toBeNull();
   });
 });

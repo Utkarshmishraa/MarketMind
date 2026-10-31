@@ -35,7 +35,7 @@ describe('Session research tools', () => {
       zerodha: 'expired', zerodha_detail: 'Kite access token expired', insight: 'degraded', insight_detail: 'Kite token state: EXPIRED',
     }, at: now}} />);
     expect(html).toContain('MarketMind platform');
-    expect(html).toContain('Insight data');
+    expect(html).toContain('Market data');
     expect(html).toContain('Kite session: Kite access token expired');
     expect(html).toContain('Kite token state: EXPIRED');
     expect(html).not.toContain('<dt>server</dt>');

@@ -1,12 +1,13 @@
 // T-2507 (design 3 and 8.1: "Data freshness covers prices and capture in one header chip"): the ONE data-freshness fact
 // of the header, "Prices 2 s · capture OK". Prices: the age of the OLDEST index quote of the shell's one
 // /api/market/indices poll against the one stale limit (a newest one would hide a stale one), or the Kite stream when it
-// is down; closed market: "Prices closed". Capture: the collector (live-signals) and the market data cards of the
+// is down; closed market: "Prices closed". Capture: the collector and the market data cards of the
 // operations board (the lean view, lib/shell-health.js): OK, slow, down, or resting (the night rest stopped it on purpose,
 // information). Interim until T-2509: the board's header.data ({prices, capture, tone, title}) is used when served. The
 // status read age is the tooltip, never the chip. Details: System › Services and jobs (Data collection). Pure.
 import {durationText} from './ui-core/age.js';
 import {ageSeconds} from './ist-format.js';
+import {serviceLabel} from './service-labels.js';
 
 const UP = v => String(v || '').toUpperCase();
 const RANK = {ok: 0, info: 0, act: 1, crit: 2};
@@ -33,14 +34,14 @@ export function pricesPart({stamps, now, staleSeconds = null, closed = false, ws
 
 /** {word, tone, title} of the capture part from the lean view's collector and market data cards. */
 export function capturePart(capture, {failed = false, trading = false} = {}) {
-  const cards = capture && typeof capture === 'object' ? Object.values(capture).filter(Boolean) : [];
+  const cards = capture && typeof capture === 'object' ? Object.entries(capture).filter(([, c]) => c).map(([id, c]) => ({id, ...c})) : [];
   if (!cards.length) return failed ? {word: 'capture not known', tone: 'act', title: 'The system status could not be read'}
     : {word: 'capture …', tone: 'info', title: 'Reading the collector status'};
-  const name = c => c.label || 'capture';
+  const name = c => serviceLabel(c.id);
   const down = cards.filter(c => !c.resting && ['FAULT', 'UNAVAILABLE'].includes(UP(c.health)));
   if (down.length) return {word: 'capture down', tone: trading ? 'crit' : 'act', title: `Not answering: ${down.map(name).join(', ')}`};
   const late = cards.filter(c => c.freshness?.over_budget === true || UP(c.health) === 'WARN');
-  if (late.length) return {word: 'capture slow', tone: 'act', title: `Needs a look: ${late.map(c => `${name(c)}${c.message ? ` (${c.message})` : ''}`).join(', ')}`};
+  if (late.length) return {word: 'capture slow', tone: 'act', title: `Needs a look: ${late.map(name).join(', ')}`};
   if (cards.some(c => c.resting)) return {word: 'capture resting', tone: 'info', title: 'The collector rests after the day’s work; the morning start starts it again'};
   return {word: 'capture OK', tone: 'ok', title: `Running: ${cards.map(name).join(', ')}`};
 }

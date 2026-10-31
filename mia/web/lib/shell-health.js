@@ -23,7 +23,7 @@ export function shellHealth(board) {
   const causes = (Array.isArray(header.causes) ? header.causes : []).filter(obj)
     .map(c => ({id: text(c.id), label: text(c.label), status: text(c.status), reason: text(c.reason)}));
   const capture = Object.fromEntries((Array.isArray(board.cards) ? board.cards : []).filter(c => obj(c) && CAPTURE_CARDS.includes(c.id))
-    .map(c => [c.id, {label: text(c.label), health: text(c.health), resting: c.resting === true, message: text(c.message),
+    .map(c => [c.id, {health: text(c.health), resting: c.resting === true,
       freshness: obj(c.freshness) ? {age_seconds: Number.isFinite(c.freshness.age_seconds) ? c.freshness.age_seconds : null,
         over_budget: c.freshness.over_budget === true, market_trading: typeof c.freshness.market_trading === 'boolean' ? c.freshness.market_trading : null} : null}]));
   return {schema: SHELL_HEALTH_SCHEMA, computed_at: text(board.computed_at),

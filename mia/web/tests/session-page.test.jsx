@@ -421,19 +421,19 @@ describe('5-8. Cash read, services, mode, recorder', () => {
     expect(sessionChecks({ today: null, error: 'HTTP 500' })[0].state).toBe('UNAVAILABLE');
   });
   it('uses page names for service ids and shows degradation causes returned by the health read', () => {
-    expect(SERVICE_LABELS).toMatchObject({server: 'MarketMind server', insight: 'Insight data', orchestrator: 'Decisions', tracker: 'Trades', ai: 'AI'});
+    expect(SERVICE_LABELS).toMatchObject({server: 'Broker connection', insight: 'Market data', orchestrator: 'Ideas and alerts', tracker: 'Trades', ai: 'AI'});
     expect(serviceSummary('platform degraded, orchestrator healthy, server healthy, insight degraded, tracker healthy, ai healthy'))
-      .toBe('MarketMind platform degraded · Decisions healthy · MarketMind server healthy · Insight data degraded · Trades healthy · AI healthy');
+      .toBe('MarketMind platform degraded · Ideas and alerts healthy · Broker connection healthy · Market data degraded · Trades healthy · AI healthy');
     const lines = serviceHealthLines({platform: 'degraded', required: ['orchestrator', 'server', 'tracker'], orchestrator: 'healthy', server: 'healthy', tracker: 'healthy',
       zerodha: 'expired', zerodha_detail: 'Kite EXPIRED', insight: 'degraded', insight_detail: 'Kite token state: EXPIRED'});
-    expect(lines).toEqual(['MarketMind platform: Kite session: Kite EXPIRED', 'Insight data: Kite token state: EXPIRED']);
+    expect(lines).toEqual(['MarketMind platform: Kite session: Kite EXPIRED', 'Market data: Kite token state: EXPIRED']);
     const [services] = sessionChecks({today: {...TODAY_OK, checks: TODAY_OK.checks.map(row => row.name === 'Services'
       ? {...row, status: 'FAIL', detail: 'platform degraded, insight degraded'} : row)}, serviceHealth: {
       platform: 'degraded', required: ['server'], server: 'healthy', zerodha: 'expired', zerodha_detail: 'Kite token expired',
       insight: 'degraded', insight_detail: 'Insight health returned UNREACHABLE',
     }});
-    expect(services.detail).toContain('MarketMind platform degraded · Insight data degraded');
-    expect(services.lines).toEqual(['MarketMind platform: Kite session: Kite token expired', 'Insight data: Insight health returned UNREACHABLE']);
+    expect(services.detail).toContain('MarketMind platform degraded · Market data degraded');
+    expect(services.lines).toEqual(['MarketMind platform: Kite session: Kite token expired', 'Market data: Insight health returned UNREACHABLE']);
     expect(sessionChecks({today: TODAY_OK, serviceHealthError: 'HTTP 503'})[0].lines).toEqual(['Detailed service reasons unavailable (HTTP 503)']);
   });
   it('readiness: FAIL names the failing check; UNKNOWN is waiting, not a failure; read mark needs every step', () => {

@@ -12,7 +12,6 @@ import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {loadSettingsOverview} from '@/lib/settings-overview';
 import {ALERT_CAP_PATH} from '@/lib/session-controls';
-import {REGISTER_PATH} from '@/lib/strategy-register';
 import {fetchStaged, STAGED_MS} from '@/components/dashboard/useDashboard';
 import {datasetKey, datasetQuery, QUERY_KEYS, readDataset, type DatasetName} from './query-core';
 import {useMarketIndices} from './useMarketIndices';
@@ -27,7 +26,6 @@ export const SYSTEM_KEYS = {
   batchOverview: ['ai', '/operations/batches'],
   settingsOverview: QUERY_KEYS.settingsOverview,
   riskBudget: ['orchestrator', '/api/orchestrator/risk-budget'],
-  strategyRegister: ['orchestrator', REGISTER_PATH],
   brokerAccounts: ['next', '/api/broker/accounts'],
   banList: ['orchestrator', '/api/orchestrator/ban-list'],
   banState: ['orchestrator', '/api/orchestrator/ban-list/state'],
@@ -67,8 +65,6 @@ export const useSettingsOverview = (o?: ReadOptions) => useQuery<Json>({queryKey
 /** Kite session status from the MarketMind server (the shell's kiteStatus dataset). Never read on the dev PC (enabled: false there). */
 // T-1561: a failed read is not re-read by each card that mounts after it (retryOnMount: false); the poll reads it again
 export const useKiteStatus = (o: ReadOptions = {}) => useQuery<Json>({...datasetQuery('kiteStatus', {enabled: o.enabled ?? true}), retryOnMount: false} as any);
-/** Owner 22 Oct: every rule and strategy with its results (GET /api/orchestrator/strategy-register). */
-export const useStrategyRegister = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.strategyRegister, queryFn: () => orch(REGISTER_PATH, 15_000), ...opts(o)});
 export const useBrokerAccounts = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.brokerAccounts, queryFn: getBrokerAccounts, ...opts(o)});
 /** T-1516 System › Storage: every data store's size, days held, growth, retention, the copies and disk headroom
  *  (GET /api/operations/storage; the service caches it for 60 s, the sizes are measured by the host every 6 h). */

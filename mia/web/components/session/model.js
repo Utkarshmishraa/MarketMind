@@ -435,15 +435,15 @@ function platformReason(health) {
 export function serviceHealthLines(health, error = '') {
   if (!health) return error ? [`Detailed service reasons unavailable (${error})`] : [];
   const lines = [];
-  if (health.platform && health.platform !== 'healthy') lines.push(`MarketMind platform: ${platformReason(health)}`);
-  if (health.insight && health.insight !== 'healthy') lines.push(`Insight data: ${health.insight_detail || `the health response reports ${health.insight}`}`);
+  if (health.platform && health.platform !== 'healthy') lines.push(`${serviceLabel('platform')}: ${platformReason(health)}`);
+  if (health.insight && health.insight !== 'healthy') lines.push(`${serviceLabel('insight')}: ${health.insight_detail || `the health response reports ${health.insight}`}`);
   if (health.orchestrator && health.orchestrator !== 'healthy') {
     const ready = health.ready_detail || {};
     const reasons = [
       Array.isArray(ready.failed_workers) && ready.failed_workers.length ? `failed workers: ${ready.failed_workers.join(', ')}` : '',
       ready.database_writable === false ? `database not writable${ready.database_error ? `: ${ready.database_error}` : ''}` : '',
     ].filter(Boolean);
-    lines.push(`Decisions: ${reasons.join('; ') || 'health reports degraded without a cause'}`);
+    lines.push(`${serviceLabel('orchestrator')}: ${reasons.join('; ') || 'health reports degraded without a cause'}`);
   }
   return lines;
 }
