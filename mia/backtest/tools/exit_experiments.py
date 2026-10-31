@@ -19,10 +19,11 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from shared.contracts.event_kinds import TERMINAL_EVENT_KINDS
+from shared.data_dirs import BACKTEST_DATA_DIR, under   # T-2519: the one list of the data folders
 from ideas.ideas.params import load_params
 from ideas.ideas.series import IST
 
-DEPLOYED_DATA = Path("/opt/marketmind/mia/replay_lab/data")
+DEPLOYED_DATA = under(Path("/opt/marketmind/mia"), BACKTEST_DATA_DIR)   # the WSL deployed checkout
 
 # name → dotted overrides of the staged parameter block, applied on top of BASELINE
 BASELINE = {"ambiguous_bar_rule": "stop_first", "exits.trailing.mode": "off", "exits.stop_to_cost.enabled": False,

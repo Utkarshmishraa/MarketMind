@@ -16,9 +16,9 @@ from datetime import date, datetime
 from pathlib import Path
 
 from data_quality.validate import parse_kite_ts
+from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the data folders
 
-MIA = Path(__file__).resolve().parents[1]
-DATA = Path(os.getenv("MIA_BACKTEST_DATA_DIR") or MIA / "replay_lab" / "data")
+DATA = Path(os.getenv("MIA_BACKTEST_DATA_DIR") or BACKTEST_DATA_DIR)
 
 
 def kite_bars(history_dir: Path, session: date) -> dict:

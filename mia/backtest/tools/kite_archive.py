@@ -29,7 +29,9 @@ import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-DATA = Path(os.getenv("MIA_BACKTEST_DATA_DIR") or "/opt/mia/replay_lab/data")
+from shared.data_dirs import BACKTEST_DATA_DIR, DOCKER_MIA_ROOT, under   # T-2519: the one list of the data folders
+
+DATA = Path(os.getenv("MIA_BACKTEST_DATA_DIR") or under(DOCKER_MIA_ROOT, BACKTEST_DATA_DIR))
 INSIGHT = Path(os.getenv("MIA_INSIGHT_STATE_DIR") or "/var/lib/mia/insight-data")
 TRACKER_DB = Path(os.getenv("MIA_TRACKER_DB_ARCHIVE") or "/var/lib/mia/tracker-ro/tracker.sqlite3")
 OUTBOX = Path(os.getenv("MIA_ARCHIVE_OUTBOX") or "/var/lib/mia/archive-outbox")

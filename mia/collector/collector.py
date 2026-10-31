@@ -24,6 +24,7 @@ import shared.session
 from shared.contracts.kite_names import INDEX_SPOT_NAMES, index_spot_name
 from shared.contracts.kite_session import read_session_credentials
 from shared.contracts.minute_universe import master_fno_underlyings
+import shared.data_dirs   # T-2519: the one list of the data folders
 
 from .bars import IST, current_schedule, in_session, minute_floor
 from .spool import SpoolCursor, SpoolWriter, read_ack, tape_open
@@ -219,7 +220,8 @@ def core_instruments(cfg, insight_cache: Optional[Path], tokens: Dict[str, int],
 def load_universe(cfg, mia_root: Path, insight_cache: Optional[Path] = None, history_dir: Optional[Path] = None,
                   today: Optional[date] = None) -> Universe:
     """Subscription list without any Kite call (D6). Raises ``NoUniverse``."""
-    hist = Path(history_dir) if history_dir else Path(mia_root) / "replay_lab" / "data" / "minute_history" / "minute"
+    replay = shared.data_dirs.under(mia_root, shared.data_dirs.BACKTEST_DATA_DIR)
+    hist = Path(history_dir) if history_dir else replay / "minute_history" / "minute"
     files = sorted(hist.glob("*.json")) if hist.is_dir() else []
     wanted_indices = set(cfg.universe.indices)
     want_stocks = cfg.universe.stocks == "fno_all"

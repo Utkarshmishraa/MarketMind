@@ -46,6 +46,7 @@ from market_data.history_days import bar_open, naive_ist, read_day_pieces
 from ideas.bar_source import price_diff, resample
 from ideas.candles import UTC, Candle
 from backtest.sandbox.ports import TICKS, tape_minutes
+from shared.data_dirs import BACKTEST_DATA_DIR, MARKET_DATA_CACHE_DIR   # T-2519: the one list of the data folders
 
 SCHEMA = "option_bar_shadow/1"
 LABEL = "REPORT ONLY: recorded stream candles vs Kite history held by market-data (no Kite call, nothing changed)"
@@ -335,8 +336,8 @@ def verdict_line(report: dict) -> str:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--session", type=date.fromisoformat, required=True)
-    ap.add_argument("--data-dir", default=os.getenv("MIA_BACKTEST_DATA_DIR") or str(MIA / "replay_lab" / "data"))
-    ap.add_argument("--cache-dir", default=os.getenv("INSIGHT_DATA_CACHE") or str(MIA / "insight_data" / ".cache"))
+    ap.add_argument("--data-dir", default=os.getenv("MIA_BACKTEST_DATA_DIR") or str(BACKTEST_DATA_DIR))
+    ap.add_argument("--cache-dir", default=os.getenv("INSIGHT_DATA_CACHE") or str(MARKET_DATA_CACHE_DIR))
     ap.add_argument("--out", default="/tmp/option_bar_shadow")
     args = ap.parse_args(argv)
     report = shadow(args.session, Path(args.data_dir), Path(args.cache_dir), settings())

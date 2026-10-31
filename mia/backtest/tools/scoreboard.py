@@ -21,7 +21,7 @@ from collections import Counter
 from datetime import date, datetime, time, timedelta
 from hashlib import sha256
 from pathlib import Path
-from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its folder (mia/replay_lab/data)
+from shared.data_dirs import BACKTEST_DATA_DIR, IDEAS_DATA_DIR   # T-2508: the data keeps its folder
 from typing import Any, Iterable
 
 import yaml
@@ -511,7 +511,7 @@ def main() -> None:
     data = Path(args.data_dir)
     if args.mode == "replay" and not args.ideas_db:
         parser.error("--mode replay needs --ideas-db (the shared replay.sqlite3 is retired, T-1851/T-1857)")
-    db = Path(args.ideas_db) if args.ideas_db else MIA / "orchestrator" / "data" / "orchestrator.sqlite3"
+    db = Path(args.ideas_db) if args.ideas_db else IDEAS_DATA_DIR / "orchestrator.sqlite3"
     cfg = load_configs()
     catalogue_path = data / "catalogue" / "nfo_options.json"
     catalogue = json.loads(catalogue_path.read_text(encoding="utf-8"))["rows"] if catalogue_path.exists() else []

@@ -36,6 +36,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from shared.data_dirs import IDEAS_DATA_DIR   # T-2519: the one list of the data folders
+
 _log = logging.getLogger("jobs.store_move")
 
 ROOT_ENV = "MIA_JOBS_STATE_DIR"
@@ -72,8 +74,8 @@ def planned_moves(env=None) -> list[Move]:
     else:
         candidates = []
     from market_events.store import load_config, resolve   # the configured place, before MARKET_EVENTS_DIR moved it
-    candidates.append(("market-events", TREE, resolve(load_config().get("data_dir") or "orchestrator/data/market_events"),
-                       _env(env, "MARKET_EVENTS_DIR")))
+    events = resolve(load_config().get("data_dir") or IDEAS_DATA_DIR / "market_events")
+    candidates.append(("market-events", TREE, events, _env(env, "MARKET_EVENTS_DIR")))
     if _env(env, "INSIGHT_DATA_CACHE"):   # market_data.archive default: <INSIGHT_DATA_CACHE>/archive
         candidates.append(("archive", TREE, Path(_env(env, "INSIGHT_DATA_CACHE")) / "archive", _env(env, "MIA_ARCHIVE_DIR")))
     for name, kind, source, target in candidates:
