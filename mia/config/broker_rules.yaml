@@ -16,7 +16,7 @@ zerodha:
   # These are regular-session times. Bulletin 249809 "Latest Intraday leverages and Square-off timings" (updated
   # 29 Oct 2026 07:46, https://zerodha.com/marketintel/bulletin/249809/latest-intraday-leverages-mis-bo-co, read
   # 29 Oct 2026) states CAS stocks 3:12 PM, non-CAS stocks 3:25 PM, F&O 3:26 PM and nothing about special sessions.
-  # A special session (market_schedule special_sessions) uses ONLY its own cited row below (market_contracts/broker_mis.py);
+  # A special session (shared.session special_sessions) uses ONLY its own cited row below (shared/contracts/broker_mis.py);
   # a special session without one has no MIS square-off time (UNAVAILABLE, no cash short planned: fail closed).
   special_sessions:
     # T-1642 (29 Oct 2026): Zerodha bulletin 461711, posted 27 Oct 2026 15:08: "For F&O stocks, intraday (MIS and CO)

@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DOCKER = ROOT / "deploy" / "docker"
 sys.path.insert(0, str(ROOT / "mia"))
 
-from orchestrator import paper_replay as pr  # noqa: E402
+from ideas import paper_replay as pr  # noqa: E402
 
 
 def _patterns() -> list[str]:

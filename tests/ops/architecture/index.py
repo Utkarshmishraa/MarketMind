@@ -55,12 +55,12 @@ JS_MONITOR = re.compile(r"[\"'`](?:\$\{[^}]*\}|/api/orchestrator)?/monitor(?:\?|
 CONFIG_DIR = "mia/config"
 CONFIG_NOT_SCANNED = {"settings_registry.yaml"}   # documents the other files' defaults; not a schedule of its own
 CONFIG_SCHEDULE_KEY = re.compile(r"^(loop|cron|crontab|at_ist)$|_slots_ist$")
-# T-1388: the wall-clock reads the engine path makes only through orchestrator.clock
+# T-1388: the wall-clock reads the engine path makes only through ideas.clock
 WALL_CLOCK_READS = {"datetime.datetime.now", "datetime.datetime.utcnow", "datetime.datetime.today", "datetime.date.today",
                     "time.time", "time.time_ns", "time.monotonic", "time.monotonic_ns", "time.perf_counter",
                     "time.perf_counter_ns", "time.sleep", "asyncio.sleep"}
 # shared helpers that read the wall clock when called with no time argument (a call with one is a conversion)
-WALL_CLOCK_HELPERS = {"market_contracts.session_date.ist_today", "orchestrator.ban_list.ist_today"}
+WALL_CLOCK_HELPERS = {"shared.contracts.session_date.ist_today", "ideas.ban_list.ist_today"}
 
 
 def snake(name: str) -> str:
@@ -180,7 +180,7 @@ def _mentions_notifier(node: ast.AST) -> bool:
 
 
 def module_name(rel: str) -> str | None:
-    """mia/orchestrator/ideas/service.py -> orchestrator.ideas.service (a package's __init__ -> the package)."""
+    """mia/ideas/ideas/service.py -> ideas.ideas.service (a package's __init__ -> the package)."""
     for prefix in ("mia/", "aiad/src/", ""):
         if rel.startswith(prefix) and rel.endswith(".py"):
             mod = rel[len(prefix):-3].replace("/", ".")

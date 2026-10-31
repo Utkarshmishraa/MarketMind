@@ -4,7 +4,7 @@
     python scripts/batches_table.py --check    exit 1 when the doc differs from batches.yaml
     python scripts/batches_table.py --write    rewrite the table in the doc
 
-batches.yaml is the source (the jobs container runs it: batch_scheduler.loop); the table is never edited by hand
+batches.yaml is the source (the jobs container runs it: jobs.loop); the table is never edited by hand
 (tests/ops/test_t1538_docker_docs.py).
 """
 from __future__ import annotations

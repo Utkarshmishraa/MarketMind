@@ -8,7 +8,7 @@ returns the FRESHEST valid copy and marks it STALE when ``fetched_on`` is older 
 NSE reviews the index semi-annually, so a copy older than that has missed at least one review). Callers that gate
 on membership must treat STALE/MISSING as UNVERIFIED, never as "still correct".
 
-Standalone on purpose (like market_schedule.py): standard library only, importable by every service.
+Standalone on purpose (like shared/session.py): standard library only, importable by every service.
 """
 from __future__ import annotations
 
@@ -156,7 +156,7 @@ def candidate_paths() -> list[Path]:
 
 def load_nifty50(path: Path | str | None = None, *, today: date | None = None) -> Nifty50List:
     """The freshest valid copy among the candidate files (or ``path`` alone). Never raises."""
-    from market_contracts.session_date import ist_today   # F4: the IST day (containers run on UTC), stdlib only
+    from shared.contracts.session_date import ist_today   # F4: the IST day (containers run on UTC), stdlib only
     today = today or ist_today()
     paths = [Path(path)] if path else candidate_paths()
     best: Nifty50List | None = None

@@ -14,7 +14,7 @@ COMPOSE = yaml.safe_load((ROOT / "deploy" / "docker" / "compose.yaml").read_text
 
 
 def recipes() -> dict[str, str]:
-    out = {"python (server, decisions, trades, market-data)": COMPOSE["x-python-defaults"]["build"]["dockerfile_inline"]}
+    out = {"python (server, ideas, trades, market-data)": COMPOSE["x-python-defaults"]["build"]["dockerfile_inline"]}
     for name, svc in {**COMPOSE["services"], **feed_compose()["services"]}.items():
         build = svc.get("build") or {}
         if build.get("dockerfile_inline"):
@@ -63,11 +63,11 @@ def test_packages_are_installed_before_the_source_is_copied_and_use_a_cache_moun
 
 
 def test_same_requirement_files_and_pins():
-    py = recipes()["python (server, decisions, trades, market-data)"]
+    py = recipes()["python (server, ideas, trades, market-data)"]
     # T-1570: installs may carry --root-user-action=ignore (silences pip's root warning); the pins stay the same
     py = py.replace(" --root-user-action=ignore", "")
     assert "COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt" in py and "pip install -r /tmp/runtime.lock.txt" in py
-    ls = recipes()["live-signals"].replace(" --root-user-action=ignore", "")
+    ls = recipes()["collector"].replace(" --root-user-action=ignore", "")
     assert "pip install -r /tmp/runtime.lock.txt" in ls and "-c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt" in ls
     web = recipes()["web"]
     assert "COPY web/package.json web/package-lock.json ./" in web and "npm ci" in web and "npm install" not in web

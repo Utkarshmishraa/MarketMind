@@ -40,7 +40,7 @@ def incidents(root):
 
 
 def test_watchdog_seven_recreations_give_seven_rows_naming_the_image(tmp_path, monkeypatch):
-    runs = iter([stack()] + [stack(decisions=inspect_row("decisions", cid=f"new{i:09d}", image=f"marketmind/decisions:sha{i}"))
+    runs = iter([stack()] + [stack(ideas=inspect_row("ideas", cid=f"new{i:09d}", image=f"marketmind/ideas:sha{i}"))
                              for i in range(7)])
     quiet(monkeypatch, lambda: next(runs))
     for _ in range(8):
@@ -49,7 +49,7 @@ def test_watchdog_seven_recreations_give_seven_rows_naming_the_image(tmp_path, m
     assert len(rows) == 7
     for i, r in enumerate(rows):
         (act,) = [a for a in r["actions"] if a["action"] == "recreated"]
-        assert act["service"] == "decisions" and act["image"] == f"marketmind/decisions:sha{i}"
+        assert act["service"] == "ideas" and act["image"] == f"marketmind/ideas:sha{i}"
         assert "recreated by a deploy" in act["reason"] and f"new container new{i:09d}" in act["reason"]
         assert not any(a["action"] == "report" for a in r["actions"])          # never a crash
     status = json.loads((tmp_path / "watchdog" / "status.json").read_text(encoding="utf-8"))
@@ -124,8 +124,8 @@ def test_watchdog_during_a_deploy_a_stopped_container_is_the_deploy_not_a_crash(
 
 
 def test_t1883_only_a_container_started_inside_the_last_deploy_is_planned():
-    prev = wd.container_ids([inspect_row("server")])
-    now = wd.container_ids([inspect_row("server", cid="fresh0000000")])   # started 2026-10-23T10:00:00Z
+    prev = wd.container_ids([inspect_row("broker")])
+    now = wd.container_ids([inspect_row("broker", cid="fresh0000000")])   # started 2026-10-23T10:00:00Z
     started = wd._docker_epoch("2026-10-23T10:00:00Z")
     (inside,) = wd.lifecycle_actions(now, prev, mark=("deploy abc1234", started + 60))
     assert inside["action"] == "deployed" and inside["action"] not in wd.INCIDENT_ACTIONS
@@ -138,8 +138,8 @@ def test_t1883_only_a_container_started_inside_the_last_deploy_is_planned():
 
 
 def test_watchdog_a_crash_between_two_runs_is_reported_as_one():
-    prev = wd.container_ids([inspect_row("server")])
-    now = wd.container_ids([inspect_row("server", restarts=2)])
+    prev = wd.container_ids([inspect_row("broker")])
+    now = wd.container_ids([inspect_row("broker", restarts=2)])
     (act,) = wd.lifecycle_actions(now, prev)
     assert act["action"] == "report" and "crashed and Docker restarted it (restart count 2" in act["reason"]
     assert wd.lifecycle_actions(prev, prev) == []

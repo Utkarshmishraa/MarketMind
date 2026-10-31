@@ -1,8 +1,8 @@
 """T-332 / R-097: scheduler clock drill. Every scheduled task is run through a simulated trading day, a weekend day and an
 NSE holiday on a FAKE CLOCK (nothing sleeps, nothing is started, no Kite, no network) and must fire / not fire at the
 right times. Each piece of code is exercised through its own clock seam. The WSL systemd timers were retired on
-21 Oct 2026 (T-1162/T-1178); under Docker the one schedule is mia/config/batches.yaml, run by batch_scheduler.loop
-(its fixed-clock tests: mia/batch_scheduler/tests/test_batch_scheduler_loop.py).
+21 Oct 2026 (T-1162/T-1178); under Docker the one schedule is mia/config/batches.yaml, run by jobs.loop
+(its fixed-clock tests: mia/jobs/tests/test_batch_scheduler_loop.py).
 
 Run (WSL): cd /mnt/d/Projects/MarketMind/mia && /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ../tests/ops/test_scheduler_clockdrill.py
 
@@ -64,9 +64,9 @@ def test_ban_list_slots_fetch_on_trading_days_and_skip_closed_days(monkeypatch):
 # ------------------------------------------------------------------------------------------------ orchestrator decision scheduler
 
 
-# T-360 (config/session_schedule.yaml): decisions follow the published INDEX continuous session. Before 3 Aug 2026 it
+# T-360 (config/session_schedule.yaml): ideas follow the published INDEX continuous session. Before 3 Aug 2026 it
 # ran 09:15-15:30; from 3 Aug 2026 (NSE/CMTR/74466 closing auction 15:15-15:35, index frozen per NSE/CMTR/73362) it
-# ends at 15:15 and CLOSING_AUCTION (15:15-15:40, F&O still trading per NSE/FAOP/74467) makes no new decisions.
+# ends at 15:15 and CLOSING_AUCTION (15:15-15:40, F&O still trading per NSE/FAOP/74467) makes no new ideas.
 PRE_CAS_TRADING = date(2026, 7, 28)     # Tuesday, era NSE-PRE-CAS (no 2026 holiday in July)
 
 
@@ -76,7 +76,7 @@ PRE_CAS_TRADING = date(2026, 7, 28)     # Tuesday, era NSE-PRE-CAS (no 2026 holi
                                             (15, 39, "CLOSING_AUCTION"), (15, 40, "POST_MARKET")])
 def test_session_engine_boundaries(hh, mm, expected):
     # CAS era (6 Oct 2026): index close 15:15 (late = close-30, closing = close-10), F&O close 15:40 ends the auction phase
-    from orchestrator.session import MarketSessionEngine
+    from ideas.session import MarketSessionEngine
     assert MarketSessionEngine().current_session(at(TRADING, hh, mm)).value == expected
 
 
@@ -85,13 +85,13 @@ def test_session_engine_boundaries(hh, mm, expected):
                                             (15, 29, "CLOSING"), (15, 30, "POST_MARKET")])
 def test_session_engine_boundaries_before_the_closing_auction(hh, mm, expected):
     # pre-CAS era keeps the old fixed table exactly (no CLOSING_AUCTION phase: index and F&O both closed at 15:30)
-    from orchestrator.session import MarketSessionEngine
+    from ideas.session import MarketSessionEngine
     assert MarketSessionEngine().current_session(at(PRE_CAS_TRADING, hh, mm)).value == expected
 
 
 # ------------------------------------------------------------------------------------------------ picks board
 def picks_mod():
-    return pytest.importorskip("orchestrator.ideas.picks")
+    return pytest.importorskip("ideas.ideas.picks")
 
 
 def test_picks_board_reranks_exactly_at_each_configured_time(tmp_path):
@@ -122,7 +122,7 @@ def test_picks_board_reranks_exactly_at_each_configured_time(tmp_path):
 
 
 def make_picks_service(tmp_path, when):
-    from orchestrator.ideas.store import IdeaStore
+    from ideas.ideas.store import IdeaStore
     picks = picks_mod()
     scan_row = {"symbol": "AAA", "company": "AAA Ltd.", "side": "BUY", "family": "BREAKOUT", "score": 80.0, "distance_atr": 0.3,
                 "distance_pct": 0.5, "fno": False, "reasons": ["r1"], "contract_to_watch": None,
@@ -167,13 +167,13 @@ def test_picks_service_forms_no_board_on_an_nse_holiday(tmp_path):
 
 # ------------------------------------------------------------------------------------------------ ideas worker calendar
 def last_completed(now: datetime) -> date:
-    svc = pytest.importorskip("orchestrator.ideas.service")
-    from orchestrator.session import MarketSessionEngine
+    svc = pytest.importorskip("ideas.ideas.service")
+    from ideas.session import MarketSessionEngine
     return svc.IdeasService.last_completed_session(types.SimpleNamespace(sessions=MarketSessionEngine()), now)
 
 
 @pytest.mark.parametrize("now,expected", [
-    # G7 (#15): today counts once its DAY bar is final (market_schedule.bars_final_at, day bars), not at the close
+    # G7 (#15): today counts once its DAY bar is final (shared.session.bars_final_at, day bars), not at the close
     (at(TRADING, 15, 35), date(2026, 10, 5)),       # CAS era: the official close, but the post-close still moves the bar
     (at(TRADING, 16, 4), date(2026, 10, 5)),        # post-close 15:50-16:00 + the settle
     (at(TRADING, 16, 5), TRADING),                  # the day bar is final: today's scan becomes due
@@ -189,8 +189,8 @@ def test_ideas_worker_last_completed_session(now, expected):
 
 # ------------------------------------------------------------------------------------------------ batches (after-close jobs)
 def test_after_close_batches_become_due_at_their_time_and_never_on_closed_days():
-    runner_mod = pytest.importorskip("batch_scheduler.runner")
-    jobs = pytest.importorskip("batch_scheduler.jobs")
+    runner_mod = pytest.importorskip("jobs.runner")
+    jobs = pytest.importorskip("jobs.jobs")
     settings = jobs.load_settings()
     runner = runner_mod.Runner(settings)
     assert settings.jobs, "no batch jobs configured"
@@ -215,7 +215,7 @@ def test_after_close_batches_become_due_at_their_time_and_never_on_closed_days()
 def engine_mod():
     for name in ("pyarrow", "polars", "duckdb", "numba"):
         pytest.importorskip(name)
-    return pytest.importorskip("signal_engine.service")
+    return pytest.importorskip("collector.service")
 
 
 def engine_calendar() -> dict:
@@ -235,7 +235,7 @@ def test_scanner_session_open_flag(day, hh, mm, ss, expected):
 
 def test_engine_session_loop_opens_at_watch_from_and_closes_once_at_idle_after():
     service = engine_mod()
-    from signal_engine import config as C
+    from collector import config as C
     cfg = C.load_config()
     assert (cfg.sessions.watch_from, cfg.sessions.idle_after) == ("08:45", "15:40")
 
@@ -280,7 +280,7 @@ def test_engine_session_loop_opens_at_watch_from_and_closes_once_at_idle_after()
 
 def test_engine_session_loop_late_launch_starts_the_session_at_once_and_after_idle_never():
     service = engine_mod()
-    from signal_engine import config as C
+    from collector import config as C
     cfg = C.load_config()
     started = []
 
@@ -311,7 +311,7 @@ def test_engine_session_loop_late_launch_starts_the_session_at_once_and_after_id
     ("pre_cas", 15, 29, True), ("pre_cas", 15, 30, False),   # pre-CAS era: F&O 09:15-15:30, end-exclusive
     ("weekend", 11, 0, False), ("holiday", 11, 0, False)])
 def test_insight_snapshot_recorder_gate(day, hh, mm, expected):
-    chain = pytest.importorskip("insight_data.chain")
+    chain = pytest.importorskip("market_data.chain")
     when = PRE_CAS_TRADING if day == "pre_cas" else DAYS[day]
     assert chain.market_session(at(when, hh, mm))["is_market_open"] is expected
 
@@ -320,7 +320,7 @@ def test_insight_snapshot_recorder_gate(day, hh, mm, expected):
 def test_opening_quiet_window_is_off_now_that_the_owner_rule_is_removed():
     # T-874 (owner 16 Oct: no personal rules): the opening no-trade window (and the alert quiet window that followed it)
     # is removed, so no time of day is quiet
-    ab = pytest.importorskip("orchestrator.alert_budget")
+    ab = pytest.importorskip("ideas.alert_budget")
     cfg = ab.load_config()
     risk = yaml.safe_load((ROOT / "mia" / "config" / "risk.yaml").read_text(encoding="utf-8"))
     assert "session_rules" not in risk and cfg["opening_quiet_minutes"] == 0

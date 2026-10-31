@@ -48,9 +48,9 @@ Everything runs inside WSL Ubuntu-22.04 on a Windows PC, as systemd services fro
 
 ## 4. What has been built (high level, newest last)
 - **2–3 Oct:** MIA stabilised on WSL/systemd. The Orchestrator approval inbox and idea engine landed, and Liquide
-  staged alerts were reverse-engineered and replayed (`replay_lab/reference_alerts.json`).
+  staged alerts were reverse-engineered and replayed (`backtest/reference_alerts.json`).
 - **4 Oct:** MarketMind bundle (MIA + AIAD in one repo), single board `docs/BOARD.md`, Insight rebuilt on Kite
-  (`insight_data`), AI responsibility moved to AIAD (`AI_MIGRATION_PLAN.md`).
+  (`market_data`), AI responsibility moved to AIAD (`AI_MIGRATION_PLAN.md`).
 - **5 Oct:** first live SHADOW session. The release gate runs on every push, and the batch chain, backtest, ban
   list and morning go/no-go were added.
 - **6 Oct:** **Milestone M1**, the first live session on the deployed build ("helpful"). That day also brought

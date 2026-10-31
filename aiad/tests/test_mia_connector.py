@@ -39,7 +39,7 @@ def ok(body, status=200):
 
 @pytest.mark.parametrize("url", ["http://127.0.0.1:8001", "http://localhost:8001", "http://[::1]:8001",
                                  "http://10.0.0.5:8001", "http://172.20.0.2:8001", "http://192.168.1.10:8001",
-                                 "https://127.0.0.1:8001", "http://decisions:8001"])
+                                 "https://127.0.0.1:8001", "http://ideas:8001"])
 def test_loopback_and_private_urls_are_accepted(url):
     assert validate_base_url(url) == url
 

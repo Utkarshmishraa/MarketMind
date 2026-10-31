@@ -178,7 +178,7 @@ if [ "$(cat "$APP_DIR/.venv/.lock-hash" 2>/dev/null || true)" != "$lock_hash" ];
   echo "$lock_hash" | as_user tee "$APP_DIR/.venv/.lock-hash" >/dev/null
 fi
 as_user env PYTHONPATH="$APP_DIR:$APP_DIR/server" "$APP_DIR/.venv/bin/python" -c \
-  "import fastapi, uvicorn, httpx, pandas, kiteconnect, PIL; import orchestrator.config, trade_tracker.api" >>"$LOG" 2>&1 \
+  "import fastapi, uvicorn, httpx, pandas, kiteconnect, PIL; import ideas.config, trades.api" >>"$LOG" 2>&1 \
   || fail "Python import check failed (see $LOG)."
 pass "Python $("$APP_DIR/.venv/bin/python" -V | cut -d' ' -f2) venv with locked dependencies"
 # R-084 signal engine packages: best effort and NEVER fatal (the helper always exits 0 and is also guarded by `||`),

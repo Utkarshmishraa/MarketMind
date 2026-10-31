@@ -1,4 +1,4 @@
-# Stock / stock-option idea engine parameters (orchestrator/ideas).
+# Stock / stock-option idea engine parameters (ideas/ideas).
 # Fitted to three externally published alerts (AZAD, MARKSANS, APLAPOLLO PE, 29 Sep–1 Oct 2026).
 # Three samples are a hypothesis, not a validated strategy. Change values here only;
 # every idea records this file's version hash.
@@ -78,7 +78,7 @@ equity:
 # default plan is FLAT BY THE PLAN EXIT. An ACTIVE option idea still open at the plan exit closes there (TIME_EXIT,
 # reason PLAN_EXIT, the close of the last bar ending by it; lifecycle.step_option, live and backtest alike). The time
 # is the one plan exit, early_exit.yaml time_stop.last_exit_ist (INDEX.close: 15:15 since 3 Aug 2026, NSE/CMTR/73362,
-# resolved per day by market_schedule), never a literal here. Carrying overnight is the trader's own choice (his own
+# resolved per day by shared.session), never a literal here. Carrying overnight is the trader's own choice (his own
 # plan), never the card's. Replay evidence: H3a (STAGED PE dev -0.073 -> +0.005 R, CE -0.084 -> -0.051 R).
 plan_exit:
   flat_by_close: true
@@ -122,12 +122,12 @@ notifications:
   staged_ideas_per_session: 4        # used only when fno_count_limits is true
   staged_approaching_per_session: 6  # used only when fno_count_limits is true (APPROACHING notices, entry_timing.approaching, off by default)
 
-# Staged option alerts (WATCHLIST → "BUY … above ₹X" → ACTIVATED → targets/stop), orchestrator/ideas/staged.py.
-# Calibrated on 15 external reference events from 30 Sep / 1 Oct 2026 (replay_lab/staged_replay.py --calibrate;
+# Staged option alerts (WATCHLIST → "BUY … above ₹X" → ACTIVATED → targets/stop), ideas/ideas/staged.py.
+# Calibrated on 15 external reference events from 30 Sep / 1 Oct 2026 (backtest/staged_replay.py --calibrate;
 # report: replay_lab/reports/staged_calibration.json). Small sample — a hypothesis, not a validated strategy.
 staged:
   watch_hold_minutes: 15        # close beyond previous-day high/low for this many minutes
-  # T-2500: session-relative (market_schedule anchors, resolved per session in its era; a special / short session moves
+  # T-2500: session-relative (shared.session anchors, resolved per session in its era; a special / short session moves
   # them). Same clock times as the old literals on a normal day today: 09:45 / 14:30 / 15:00 (CM_CAS close 15:15 until
   # 4 Dec 2026, NSE/CMTR/74466; 15:30 from 7 Dec, so these become 14:45 / 15:15 then). UNCALIBRATED offsets (hypothesis).
   earliest: "CM_CAS.open+30m"   # = the opening range end (staged.OPENING_RANGE_MINUTES)
@@ -140,7 +140,7 @@ staged:
                                 # tick_size is used when the catalogue carries it
   strike_rule: first_otm        # STOCK options only (first_otm | atr_target)
   # T-876: index options. first_itm = the nearest 100-point strike on the in-the-money side (CE at or below spot, PE
-  # at or above), e.g. 22700 CE at 22,757: the contract the external reference alerts named (replay_lab/
+  # at or above), e.g. 22700 CE at 22,757: the contract the external reference alerts named (backtest/
   # reference_alerts.json, 30 Sep 2026, NIFTY 22700 CE at spot ~22,757) and the expert panel's index guidance
   # "ATM to first ITM for index" (docs/reviews/2026-10/18-market-expert-guidance.md, D-22 / T-319). Was a code literal
   # while the key above said first_otm. UNCALIBRATED: the ITM1 / ATM / OTM1 moneyness test (research doc 12, item 5)
@@ -162,7 +162,7 @@ staged:
   stock_min_sessions_to_expiry: 3
   # T-597 (decision D-22, user 9 Oct 2026): index options need at least this many NSE TRADING SESSIONS to expiry
   # (entry day not counted, expiry day counted, weekends + config/market_calendar.json holidays excluded;
-  # market_schedule.trading_sessions_to_expiry). 3 = horizon_sessions + 1 (expert panel
+  # shared.session.trading_sessions_to_expiry). 3 = horizon_sessions + 1 (expert panel
   # docs/reviews/2026-10/postsession-2026-10-09/expert-D19-D22.md): a Friday entry on a Tuesday weekly takes the
   # next weekly. Replaces index_min_days_to_expiry: 2 (calendar days, which rolled only on Mon/Tue). Status: to
   # calibrate (paired replay T-597-dte-floor.md).
@@ -201,7 +201,7 @@ staged:
     min_trigger_volume_lots: 0  # (e) k > 0: the premium trigger bar traded at least k lots
   # T-1006: the three loss-cutting filters of the T-869 study (docs/reviews/2026-10/t869-improvement-study.md: 614
   # held-out sessions, Holm-corrected; CE V3/V4, PE V2/V3/V4 and the combination cut the loss per trade, none made money:
-  # HARM REDUCTION, the family stays UNPROVEN). One definition: orchestrator/ideas/loss_filters.py, decided at the
+  # HARM REDUCTION, the family stays UNPROVEN). One definition: ideas/ideas/loss_filters.py, decided at the
   # activation instant by staged.simulate_staged for the live pass AND the backtest. UNCALIBRATED: the values were read
   # from the study's development tables; tonight's rebuild must re-score them (ticket T-1006). Exposure is
   # segment-generic (BULLISH = CE buy / future or stock buy; BEARISH = PE buy / future or stock sell); option buying is
@@ -225,11 +225,11 @@ staged:
 
 # T-876: time-of-day relative volume for the option engines (options.min_bar_volume_ratio, staged.at_volume_ratio):
 # a 5-minute bar's volume / the average volume of the same 5-minute slot over the last `sessions` sessions, the
-# definition of the signal engine scanner (signal_engine/scanner.py build_rvol_profile; 10 / 5 sessions there). Fewer
+# definition of the signal engine scanner (collector/scanner.py build_rvol_profile; 10 / 5 sessions there). Fewer
 # than `min_sessions` sessions with that slot = unknown: no signal (fails closed), never the session mean. 5 / 3 fit
 # the 7 calendar days of 5-minute history the live pass already holds. UNCALIBRATED.
 # Copied into `staged` by params.load_params.
-# T-1353 direction arbiter (orchestrator/ideas/direction_arbiter.py). Always on, a label only: an idea that posts while
+# T-1353 direction arbiter (ideas/ideas/direction_arbiter.py). Always on, a label only: an idea that posts while
 # an opposite-direction idea on the same underlying is live carries the fact, and the pair is recorded. The rule is the
 # owner's decision (approve-first) and ships OFF. off | withdraw_older (withdraw the older side while still PENDING /
 # APPROACHING, labelled) | hold_newer (the newer side's entries are information only while the older side is live).
@@ -237,7 +237,7 @@ staged:
 direction_arbiter:
   rule: "off"   # quoted: bare off is YAML false
 
-# T-1354 current intraday regime (orchestrator/ideas/intraday_regime.py). Always on, a label: entry events and gate
+# T-1354 current intraday regime (ideas/ideas/intraday_regime.py). Always on, a label: entry events and gate
 # verdicts carry the live regime snapshot with its age; older than max_age_minutes (UNCALIBRATED) it is STALE and the
 # previous close is named instead. hold_against: an entry AGAINST a fresh current regime is information only (never
 # approvable). ON since T-2014 (owner 26 Oct 2026, expert review #6: rebuild to stop losses; was off). A stale or missing
@@ -278,14 +278,14 @@ relative_volume:
 # keeps these rare.
 ambiguous_bar_rule: stop_first
 
-# Exit management for active option ideas (orchestrator/ideas/lifecycle.py step_option). R = entry − initial stop.
+# Exit management for active option ideas (ideas/ideas/lifecycle.py step_option). R = entry − initial stop.
 # Copied into `staged` by params.load_params so both option engines read the same block.
 exits:
   trailing:                     # favourable-move notices (STOP_TRAILED) between targets
     # off | apply. apply moves the lifecycle stop to the notified level, so recorded outcomes follow the notice.
     # There is deliberately no notify-only mode: it would tell users a stop the engine does not track, and the
     # recorded outcome / review would then disagree with what users were told.
-    # Replay 30 Sep–1 Oct 2026 (replay_lab/tools/exit_experiments.py, 240 staged trades, 2 sessions — too small to
+    # Replay 30 Sep–1 Oct 2026 (backtest/tools/exit_experiments.py, 240 staged trades, 2 sessions — too small to
     # adopt): apply with lock 0.75 R cost 2.5 % of total premium P&L on all trades but cut the worst budget-selected
     # loss from −3,185 to −699 per lot. ON from 5 Oct 2026 at the user's request ("notify trailing stop loss and
     # target values when the trade goes our way"); experimental — re-checked by T-186's ≥ 20-session replay.
@@ -321,7 +321,7 @@ entry_timing:
     away_minutes: 15            # this many ATR short of the level for this many minutes in a row (UNCALIBRATED)
 
 # T-229 (R-074) monitoring focus: approval-queue lapse, idea<->position links and the /api/orchestrator/monitor read
-# model (orchestrator/ideas/monitor.py). User decisions 5 Oct 2026: D1 the defaults below, D2 auto-link only for
+# model (ideas/ideas/monitor.py). User decisions 5 Oct 2026: D1 the defaults below, D2 auto-link only for
 # APPROVED ideas within the window (an unapproved match is a hint only), D3 closed rows leave the live views at once,
 # D4 the pre-today pending backlog lapses by the same rule (status change with reason, history kept), D5 F&O first.
 # Decision support only: lapsing, linking and skipping are bookkeeping; nothing here touches a broker order.
@@ -350,7 +350,7 @@ monitoring:
     waiting_lapse: idea_invalidation_or_session_close
     # T-1034 (owner 18 Oct, approve-to-track O-2): the owner's per signal-engine family switch, e.g.
     # {INTRADAY_44EMA_PULLBACK: true}. A family is trackable only with it on AND 20+ recorded results AND a measured
-    # verdict in config/family_basis.yaml (orchestrator/observed_signals.readiness). Empty = every family off.
+    # verdict in config/family_basis.yaml (ideas/observed_signals.readiness). Empty = every family off.
     engine_families_trackable: {}
   closed_linger_seconds: 0            # D3: a closed position leaves the live views at once
   alerts_feed_size: 30
@@ -364,7 +364,7 @@ monitoring:
   max_entry_age_minutes: 15
 
 # T-362 (audit Q-002 / B-004 / I-008, 6 Oct 2026): the live option quote fetched when the user presses Approve is
-# COMPARED with the card (orchestrator/ideas/risk_gate.py quote_vs_levels; premium chase uses risk.yaml
+# COMPARED with the card (ideas/ideas/risk_gate.py quote_vs_levels; premium chase uses risk.yaml
 # entry.max_premium_chase_percent). Approval is refused when the live price is already at/below the stop, already at
 # or beyond T2, or further than max_entry_drift_percent from the card entry in either direction; a quote older than
 # max_quote_age_seconds or stamped in the future is UNAVAILABLE (fails closed). No exchange or regulator publishes a
@@ -378,7 +378,7 @@ approval_quote:
 # engine's 1m bars of the LEASED contract, falling back to history for any window the engine cannot prove complete;
 # measure (T-2028) = kite_history plus the leased engine bars compared bar by bar (timeliness.bar_source.option_measure).
 # Switch to stream ONLY after a replay of a recorded day with option tick tapes gives identical ideas / entries / exits
-# (replay_lab/tools/stage3_compare.py; owner rule). UNCALIBRATED: no recorded option tape exists before 26 Oct 2026.
+# (backtest/tools/stage3_compare.py; owner rule). UNCALIBRATED: no recorded option tape exists before 26 Oct 2026.
 option_bars_source: measure   # T-2028 (30 Oct): collect the proof live from 2 Nov; Kite history still serves every bar, no idea changes
 # lease the option contracts of open positions and active / waiting option ideas into the engine's stream (their tick
 # tape is recorded for the replay proof and their 1m bars built); changes no idea while option_bars_source is kite_history

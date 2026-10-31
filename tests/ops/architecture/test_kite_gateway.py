@@ -3,7 +3,7 @@ direct Kite call"): only the data-layer gateway (docs/architecture/owners.yaml `
 
 A Kite caller is a Python file of the index that
 - has a Kite fact (kiteconnect import, KiteConnect / KiteTicker construction, an api.kite.trade URL literal), or
-- loads the Kite client ``insight_data.kite`` or the shared Kite budget ``kite_limiter`` (taking a slot = calling Kite), or
+- loads the Kite client ``market_data.kite`` or the shared Kite budget ``kite_limiter`` (taking a slot = calling Kite), or
 - names the Kite REST base variable ``KITE_API_BASE_URL`` or the Kite MCP host / history tool.
 Every caller outside the owner is a named exception with a reason, a replacement read and a ticket; the list only
 shrinks (an exception whose file no longer calls Kite fails, so it is deleted when the file moves to the gateway)."""
@@ -15,7 +15,7 @@ import pytest
 
 from .index import ROOT, index, matches
 
-CLIENT_MODULES = ("insight_data.kite", "kite_limiter", "kiteconnect")
+CLIENT_MODULES = ("market_data.kite", "kite_limiter", "kiteconnect")
 KITE_TEXT = re.compile(r"KITE_API_BASE_URL|mcp\.kite\.trade|[\"']get_historical_data[\"']")
 
 
@@ -59,8 +59,8 @@ def test_every_exception_still_calls_kite_and_says_why_and_what_replaces_it(gate
 
 def test_the_gateway_owner_is_the_market_data_service(gateway):
     spec, callers = gateway
-    assert spec["owner"] == ["mia/insight_data/", "mia/kite_limiter.py"]
-    assert "mia/insight_data/kite.py" in callers                # the one Kite REST client lives in the gateway
+    assert spec["owner"] == ["mia/market_data/", "mia/kite_limiter.py"]
+    assert "mia/market_data/kite.py" in callers                # the one Kite REST client lives in the gateway
 
 
 def test_no_ticketless_growth(gateway):

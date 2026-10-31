@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 # T-1130: Run-Docker refuses, on a trading day in the change freeze (08:15-15:45 IST, T-1487), a full up/build/down and
-# any rebuild of the capture services (live-signals, jobs); holidays and after the close are free.
+# any rebuild of the capture services (collector, jobs); holidays and after the close are free.
 # T-1487: one other service only through scripts\mm.ps1 hotfix (its PASSED evidence for this SHA and service) or as a
 # reuse rollback to a smoke-passed commit; a direct -Service (the 23 Oct fee655e6 path) is refused; -AllowInSession needs
 # -Reason. The evidence rules themselves are tested by Test-DeployEvidence.ps1.
@@ -12,15 +12,15 @@ $cases = @(
     @{n = 'full up in session'; p = @{Action = 'up'; Now = $session}; refused = $true},
     @{n = 'full build in session'; p = @{Action = 'build'; Now = $session}; refused = $true},
     @{n = 'down in session'; p = @{Action = 'down'; Now = $session}; refused = $true},
-    @{n = 'live-signals in session'; p = @{Action = 'up'; Service = @('live-signals'); Now = $session}; refused = $true},
+    @{n = 'collector in session'; p = @{Action = 'up'; Service = @('collector'); Now = $session}; refused = $true},
     @{n = 'jobs in session'; p = @{Action = 'up'; Service = @('web', 'jobs'); Now = $session}; refused = $true},
     @{n = 'direct -Service web in session (no hotfix evidence)'; p = @{Action = 'up'; Service = @('web'); Now = $session}; refused = $true},
-    @{n = 'direct -Service decisions at 11:00'; p = @{Action = 'up'; Service = @('decisions'); Now = '2026-10-21T11:00:00+05:30'}; refused = $true},
-    @{n = 'direct -Service decisions at 08:15 (freeze starts)'; p = @{Action = 'up'; Service = @('decisions'); Now = '2026-10-21T08:15:00+05:30'}; refused = $true},
+    @{n = 'direct -Service ideas at 11:00'; p = @{Action = 'up'; Service = @('ideas'); Now = '2026-10-21T11:00:00+05:30'}; refused = $true},
+    @{n = 'direct -Service ideas at 08:15 (freeze starts)'; p = @{Action = 'up'; Service = @('ideas'); Now = '2026-10-21T08:15:00+05:30'}; refused = $true},
     @{n = 'override without a reason'; p = @{Action = 'up'; Now = $session; AllowInSession = $true}; refused = $true},
     @{n = 'override with a reason'; p = @{Action = 'up'; Now = $session; AllowInSession = $true; Reason = 'owner: test'}; refused = $false},
     @{n = 'full up at 08:14'; p = @{Action = 'up'; Now = '2026-10-21T08:14:00+05:30'}; refused = $false},
-    @{n = '-Service decisions at 08:14'; p = @{Action = 'up'; Service = @('decisions'); Now = '2026-10-21T08:14:00+05:30'}; refused = $false},
+    @{n = '-Service ideas at 08:14'; p = @{Action = 'up'; Service = @('ideas'); Now = '2026-10-21T08:14:00+05:30'}; refused = $false},
     @{n = 'full up at 15:45'; p = @{Action = 'up'; Now = '2026-10-21T15:45:00+05:30'}; refused = $false},
     @{n = 'full up on holiday 20 Oct'; p = @{Action = 'up'; Now = '2026-10-20T10:00:00+05:30'}; refused = $false},
     @{n = 'full up on Saturday'; p = @{Action = 'up'; Now = '2026-10-24T10:00:00+05:30'}; refused = $false},
@@ -30,7 +30,7 @@ $cases = @(
     @{n = 'collector (feed-up) at 08:15'; p = @{Action = 'feed-up'; Now = '2026-10-21T08:15:00+05:30'}; refused = $true},
     @{n = 'collector (feed-up) at 15:45'; p = @{Action = 'feed-up'; Now = '2026-10-21T15:45:00+05:30'}; refused = $false},
     @{n = 'collector (feed-up) on Saturday'; p = @{Action = 'feed-up'; Now = '2026-10-24T10:00:00+05:30'}; refused = $false},
-    @{n = 'live-signals named in an app up, off-market'; p = @{Action = 'up'; Service = @('live-signals'); Now = '2026-10-24T10:00:00+05:30'}; refused = $true},
+    @{n = 'collector named in an app up, off-market'; p = @{Action = 'up'; Service = @('collector'); Now = '2026-10-24T10:00:00+05:30'}; refused = $true},
     # T-2344: the collector's own rest (feed-down) is never inside the freeze, with no override
     @{n = 'collector rest (feed-down) in session'; p = @{Action = 'feed-down'; Now = $session}; refused = $true},
     @{n = 'collector rest (feed-down) in session with the owner override'; p = @{Action = 'feed-down'; Now = $session; AllowInSession = $true; Reason = 'owner: test'}; refused = $true},
@@ -41,7 +41,7 @@ $cases = @(
     @{n = 'market-data in session with the owner reason, no hotfix evidence'; p = @{Action = 'up'; Service = @('market-data'); Now = $session; EmergencyReason = 'owner: OI frozen'}; refused = $true; rule = 'T-2208'},
     @{n = 'jobs in session with the owner reason'; p = @{Action = 'up'; Service = @('jobs'); Now = $session; EmergencyReason = 'owner: OI frozen'}; refused = $true; rule = 'T-1130'},
     @{n = 'market-data + web in session with the owner reason'; p = @{Action = 'up'; Service = @('market-data', 'web'); Now = $session; EmergencyReason = 'owner: OI frozen'}; refused = $true; rule = 'T-1130'},
-    @{n = 'live-signals in session with the owner reason'; p = @{Action = 'up'; Service = @('live-signals'); Now = $session; EmergencyReason = 'owner: OI frozen'}; refused = $true; rule = 'T-2123'},
+    @{n = 'collector in session with the owner reason'; p = @{Action = 'up'; Service = @('collector'); Now = $session; EmergencyReason = 'owner: OI frozen'}; refused = $true; rule = 'T-2123'},
     @{n = 'collector (feed-up) in session with the owner reason'; p = @{Action = 'feed-up'; Now = $session; EmergencyReason = 'owner: OI frozen'}; refused = $true; rule = 'T-2123'}
 )
 # 24 Oct: an allowed case reaches the T-897 lock before the fake -Ref stops it. Without its own lock name it took the
@@ -63,7 +63,7 @@ foreach ($c in $cases) {
 }
 # T-2208: the emergency market-data up names only market-data and leaves the collector's own project untouched
 $dry = "$(& $rd -Action up -Service @('market-data') -EmergencyReason 'owner: OI frozen' -Ref HEAD -DryRun 6>&1 *>&1)"
-$ok = $dry -match 'DRY RUN up [0-9a-f]{8} \(market-data\):' -and $dry -match 'untouched: live-signals \(project [a-z-]+-feed\)'
+$ok = $dry -match 'DRY RUN up [0-9a-f]{8} \(market-data\):' -and $dry -match 'untouched: collector \(project [a-z-]+-feed\)'
 if (-not $ok) { $bad++ }
 Write-Output ("{0} emergency market-data up: the collector project untouched ({1})" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $dry.Trim())
 # the allowed cases really go through the given lock: while another process holds it, an allowed up is refused by T-897

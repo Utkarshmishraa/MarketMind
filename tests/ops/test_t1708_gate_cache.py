@@ -90,7 +90,7 @@ def test_a_full_uncached_pass_marks_the_weekly_run(tmp_path):
 # ---------------------------------------------------------------- the key and the on/off rules, on a real repository
 def _repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
-    for rel in ("mia/orchestrator/x.py", "mia/web/app/page.jsx", "mia/web/package.json", "docs/a.md"):
+    for rel in ("mia/ideas/x.py", "mia/web/app/page.jsx", "mia/web/package.json", "docs/a.md"):
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         (repo / rel).write_text("1\n")
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
@@ -161,7 +161,7 @@ def test_t1708_the_key_is_computed_under_set_u_and_follows_the_playwright_versio
 def test_a_python_change_keeps_the_browser_keys_and_a_web_change_moves_both(tmp_path):
     repo = _repo(tmp_path)
     k0 = _keys(tmp_path, repo)
-    (repo / "mia/orchestrator/x.py").write_text("2\n")
+    (repo / "mia/ideas/x.py").write_text("2\n")
     _commit(repo)
     k1 = _keys(tmp_path, repo)
     assert k1["KEY_orch"] != k0["KEY_orch"] and k1["KEY_vitest"] == k0["KEY_vitest"]

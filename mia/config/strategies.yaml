@@ -1,5 +1,5 @@
 # Strategy-class library (T-225 / R-071, docs/designs/T-225-backtest-gate.md section 2). Read by
-# replay_lab/backtest/gate_store.py (load_strategies) and, from Batch 2, by the pre-inbox backtest gate.
+# backtest/core/gate_store.py (load_strategies) and, from Batch 2, by the pre-inbox backtest gate.
 #
 # Nothing here generates, sizes, approves or routes a trade, and nothing here was fitted to MIA data: the rules
 # and parameters are the published ones. Changes go through T-187 (candidate config -> development/walk-forward

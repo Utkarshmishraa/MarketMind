@@ -31,7 +31,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-import mm_policy  # noqa: E402  (scripts/mm_policy.py loads the one session owner, mia/market_schedule.py)
+import mm_policy  # noqa: E402  (scripts/mm_policy.py loads the one session owner, mia/shared/session.py)
 OUT_DIRS = (ROOT / "mia" / "web" / "public" / "architecture" / "current", ROOT / "docs" / "architecture" / "diagrams")
 SCHEMA = "mm.architecture_current.v1"
 
@@ -58,11 +58,11 @@ SOURCES = {
 # Plain words per compose service (the only hand-written description; checked against services.json both ways).
 ROLES = {
     "web": "every page you open; the only door in, adds the service token to writes",
-    "server": "Kite login and your account reads (positions, orders, margins), news, charts",
-    "decisions": "trade ideas, the risk and alert gates, the approval inbox, the Desk",
+    "broker": "Kite login and your account reads (positions, orders, margins), news, charts",
+    "ideas": "trade ideas, the risk and alert gates, the approval inbox, the Desk",
     "trades": "your real positions and fills, stop and target checks",
     "market-data": "the one Kite REST owner: quotes, option chains, OI, candle history",
-    "live-signals": "the one Kite WebSocket: ticks, 1-minute bars, observe-only signals",
+    "collector": "the one Kite WebSocket: ticks, 1-minute bars, observe-only signals",
     "jobs": "the one after-close chain of batches, the ban-list download, the session recorder",
     "ai": "local AI (Qwen via Ollama): news, explanations; never approves or sizes a trade",
 }
@@ -105,7 +105,7 @@ SAFETY = [
     "MarketMind never places, modifies or cancels a broker order: no service calls place_order, modify_order or "
     "cancel_order, and the Kite MCP is limited to a read-only allowlist.",
     "Every Kite read is a read: market data through market-data, account reads (positions, orders, GTTs, margins) "
-    "through the server, order updates passed through read-only by live-signals.",
+    "through the server, order updates passed through read-only by collector.",
     "AI never approves, sizes or executes a trade; the owner approves every idea in the inbox.",
     "Secrets stay on the machine (mounted files); the browser never sees the service token or the Kite key.",
 ]
@@ -254,7 +254,7 @@ def model() -> dict:
     routes = _read("routes")
     events = re.search(r"EVENTS_PATH\s*=\s*'([^']+)'", _read("desk_poll"))
     if not events:
-        raise SystemExit("desk-poll.js: EVENTS_PATH not found (the browser's one decisions event stream)")
+        raise SystemExit("desk-poll.js: EVENTS_PATH not found (the browser's one ideas event stream)")
     exceptions = owners["kite_gateway"]["exceptions"]
     flow = {
         "limits": [{"family": fam, "limit_per_second": v["limit_per_second"], "target_per_second": v["target_per_second"]}
@@ -279,8 +279,8 @@ def model() -> dict:
 
 
 def _owner_schedule():
-    """The one session owner (mia/market_schedule.py, loaded by scripts/mm_policy.py) over session_schedule.yaml."""
-    sched = mm_policy.market_schedule(ROOT).load(ROOT / SOURCES["session_schedule"])
+    """The one session owner (mia/shared/session.py, loaded by scripts/mm_policy.py) over session_schedule.yaml."""
+    sched = mm_policy.session_module(ROOT).load(ROOT / SOURCES["session_schedule"])
     if sched.errors or not sched.eras:
         raise SystemExit(f"session_schedule.yaml unreadable: {'; '.join(sched.errors) or 'no eras'}")
     return sched
@@ -304,18 +304,18 @@ def _shown_eras(sched) -> list:
 
 
 def _era_times(era, sched, batches: dict, loop: dict, blackout: dict) -> dict:
-    """The session-bound times of the diagram in one era: market_schedule.resolve_time on the era's first day."""
+    """The session-bound times of the diagram in one era: shared.session.resolve_time on the era's first day."""
     day = era.valid_from
     if sched.era_of(day).id != era.id:   # a special session on the era's first day would hide its times
         raise SystemExit(f"era {era.id}: its first day {day.isoformat()} resolves to {sched.era_of(day).id}")
 
     def at(value) -> str:
-        t = mm_policy.market_schedule(ROOT).resolve_time(value, day, sched)
+        t = mm_policy.session_module(ROOT).resolve_time(value, day, sched)
         if t is None:
             raise SystemExit(f"schedule anchor {value!r} has no time in era {era.id}")
         return t.strftime("%H:%M")
 
-    # G8: the live window is market_schedule.quiet_since: earliest pre-open to the F&O close
+    # G8: the live window is shared.session.quiet_since: earliest pre-open to the F&O close
     pre_open = min((seg.get("preopen") or seg["continuous"])[0] for seg in era.segments.values()).strftime("%H:%M")
     return {"era": era.id, "valid_from": era.valid_from.isoformat(),
             "valid_to": era.valid_to.isoformat() if era.valid_to else None,
@@ -487,7 +487,7 @@ def draw_containers(m: dict) -> tuple[str, str, list[str]]:
 
 def draw_flow(m: dict) -> tuple[str, str, list[str]]:
     f = m["flow"]
-    claim = "Market data: Kite REST through market-data's one queue, the one WebSocket in live-signals, into decisions, trades and the web."
+    claim = "Market data: Kite REST through market-data's one queue, the one WebSocket in collector, into ideas, trades and the web."
     s = Svg("arch-flow", claim)
     # Kite (row 1)
     lim = "; ".join(f"{x['family']} {_fmt_rate(x['limit_per_second'])} (we use {_fmt_rate(x['target_per_second'])})"
@@ -507,21 +507,21 @@ def draw_flow(m: dict) -> tuple[str, str, list[str]]:
     s.lines(18, y2 + 37, "one queue per limit class, day-piece history cache, quotes from the stream first", 172,
             "mm-t mm-small mm-muted", step=15)
     s.rect(207, y2, 186, h2, "mm-box mm-box-accent")
-    s.text(215, y2 + 18, "live-signals", "mm-t mm-strong")
+    s.text(215, y2 + 18, "collector", "mm-t mm-strong")
     s.lines(215, y2 + 37, f"the one WebSocket: ticks -> 1-minute bars; leases up to {f['ws']['lease_max_contracts']} "
                           f"option contracts; signals {f['signal_mode']}-only", 172, "mm-t mm-small mm-muted", step=15)
     s.rect(404, y2, 186, h2, "mm-box")
-    s.text(412, y2 + 18, "server", "mm-t mm-strong")
+    s.text(412, y2 + 18, "broker", "mm-t mm-strong")
     s.lines(412, y2 + 37, f"login + account reads (positions, orders, GTTs, margins); {len(f['direct_callers'])} named "
                           f"direct callers to move", 172, "mm-t mm-small mm-muted", step=15)
     mid = 10 + h1 + 27
     s.edge(103, 10 + h1, 103, y2 - 2, "quote, history", cls="mm-edge mm-edge-crit", lx=109, ly=mid)
     s.edge(300, 10 + h1, 300, y2 - 2, "ticks", cls="mm-edge mm-edge-crit", lx=306, ly=mid)
     s.edge(497, 10 + h1, 497, y2 - 2, "account reads", cls="mm-edge mm-edge-crit", lx=491, ly=mid, anchor="end")
-    # decisions + trades (row 3)
+    # ideas + trades (row 3)
     y3, h3 = y2 + h2 + 64, 92
     s.rect(10, y3, 383, h3, "mm-box mm-box-accent")
-    s.text(18, y3 + 18, "decisions", "mm-t mm-strong")
+    s.text(18, y3 + 18, "ideas", "mm-t mm-strong")
     chips = ["ideas", "risk gate", "approval inbox"]
     for i, chip in enumerate(chips):
         cx = 18 + i * 124
@@ -543,7 +543,7 @@ def draw_flow(m: dict) -> tuple[str, str, list[str]]:
     s.text(398, y3 + h3 + 16, "inbox events", "mm-t mm-small mm-muted", "middle")
     # web (row 4)
     web_rows = [f"one event stream per browser: {f['event_stream']} (push first, polls as the safety net)",
-                f"live prices: {f['price_stream']} (server, unbuffered)"]
+                f"live prices: {f['price_stream']} (broker, unbuffered)"]
     lines = [r for row in web_rows for r in wrap(row, 560, 12)]
     y4, h4 = y3 + h3 + 54, 30 + 16 * len(lines)
     s.rect(10, y4, 580, h4, "mm-box mm-box-accent")
@@ -557,7 +557,7 @@ def draw_flow(m: dict) -> tuple[str, str, list[str]]:
         "One API key for every service; the limiter spaces calls below Kite's limits: " + "; ".join(
             f"{x['family']} {_fmt_rate(x['limit_per_second'])} (target {_fmt_rate(x['target_per_second'])})" for x in f["limits"])
         + f" (source: {f['limits_source']['url']}, retrieved {f['limits_source']['retrieved']}).",
-        f"Market REST owner: {', '.join(f['gateway_owner'])}. The one WebSocket: live-signals ({f['ws']['connections']} "
+        f"Market REST owner: {', '.join(f['gateway_owner'])}. The one WebSocket: collector ({f['ws']['connections']} "
         f"connection, watch cap {f['ws']['watch_max']}, bar leases {f['ws']['lease_max_contracts']}, lease {f['ws']['lease_ttl_s']} s).",
         f"Named direct Kite callers still to move to the owner ({len(f['direct_callers'])}): "
         + ", ".join(Path(x["path"]).name for x in f["direct_callers"]) + ".",

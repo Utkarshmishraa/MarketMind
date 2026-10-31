@@ -5,7 +5,7 @@ Both live in `mia/` and are configured in YAML; nothing (URLs, times, symbols) i
 | Piece | Code | Config | Runtime data (git-ignored) |
 |---|---|---|---|
 | Event calendar download (T-012) | `mia/market_events/` | `mia/config/market_events.yaml` | `mia/orchestrator/data/market_events/` (`MARKET_EVENTS_DIR` overrides) |
-| Batch scheduler (T-024) | `mia/batch_scheduler/` | `mia/config/batches.yaml` | `mia/orchestrator/data/batch_scheduler/state.json` (`BATCH_SCHEDULER_STATE` overrides) |
+| Batch scheduler (T-024) | `mia/jobs/` | `mia/config/batches.yaml` | `mia/orchestrator/data/batch_scheduler/state.json` (`BATCH_SCHEDULER_STATE` overrides) |
 
 ## Market event calendar (T-012)
 
@@ -26,14 +26,14 @@ ban-list push to the Orchestrator failed; `1` configuration error.
 | `nse_board_meetings` | `https://www.nseindia.com/api/corporate-board-meetings?index=equities` (JSON behind the [board meetings page](https://www.nseindia.com/companies-listing/corporate-filings-board-meetings)) | `RESULTS`, `BOARD_MEETING` | `bm_timestamp`: when the company informed NSE (IST) |
 | `nse_fo_ban` | `https://nsearchives.nseindia.com/content/fo/fo_secban.csv` | `FO_BAN` (date = trade date in the header) | first seen |
 | `rbi_mpc` | Reviewed data in the YAML, from the RBI press release ["Meeting Schedule of the Monetary Policy Committee for 2026-2027"](https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=62422) (23 Mar 2026; reviewed 5 Oct 2026) | `RBI_MPC_MEETING` (first day), `RBI_MPC_DECISION` (last day, 10:00 IST marked `time_assumed`) | press-release date |
-| `kite_expiries` | Kite NFO instrument list cached by `python -m replay_lab.tools.catalogue` | `EXPIRY` for configured index underlyings | catalogue `fetched_at` |
+| `kite_expiries` | Kite NFO instrument list cached by `python -m backtest.tools.catalogue` | `EXPIRY` for configured index underlyings | catalogue `fetched_at` |
 
 - NSE corporate events are limited to F&O underlyings taken from the same Kite catalogue; without the catalogue
   every symbol is kept and the file's `meta.universe` says `UNFILTERED`.
 - Expiries are read from Kite, never inferred. **Index rebalance dates are not produced**: Kite does not publish
   them, and NSE Indices announces them in press releases/PDFs. Add a reviewed data source like `rbi_mpc` if
   selection needs them.
-- The F&O ban list re-uses the existing store (`orchestrator/ban_list.py`): after download it is POSTed to
+- The F&O ban list re-uses the existing store (`ideas/ban_list.py`): after download it is POSTed to
   `/api/orchestrator/ban-list` (`sources.nse_fo_ban.push_url`, env `MARKET_EVENTS_BAN_PUSH_URL`; empty = off).
   The Orchestrator must be running at 16:00; otherwise the run exits 2 and the scheduler retries on recovery.
 - RBI publishes the next year's MPC schedule around late March. Update `sources.rbi_mpc.meetings`,
@@ -72,9 +72,9 @@ From WSL with the deployed venv: home page 200 (Akamai cookies set); `event-cale
 ## Batch scheduler (T-024)
 
 ```
-python -m batch_scheduler.cli run [--job NAME ...] [--dry-run]
-python -m batch_scheduler.cli run --job NAME --force-session 2026-10-05
-python -m batch_scheduler.cli status | list
+python -m jobs.cli run [--job NAME ...] [--dry-run]
+python -m jobs.cli run --job NAME --force-session 2026-10-05
+python -m jobs.cli status | list
 ```
 
 - Sessions come from the NSE holiday calendar (`config/market_calendar.json` through `MarketSessionEngine`);
@@ -84,11 +84,11 @@ python -m batch_scheduler.cli status | list
 - Every run looks at the last `recovery_sessions` sessions and runs due jobs not yet SUCCEEDED for them
   (`catch_up: each`), or only the newest due session (`catch_up: latest`). SUCCESS is final per job per
   session. Failures retry `max_retries` times in the run and again on the next run.
-- A job whose module is not installed yet (`insight_data.archive`, `replay_lab.tools.scoreboard` today) is
+- A job whose module is not installed yet (`market_data.archive`, `backtest.tools.scoreboard` today) is
   SKIPPED with a reason, not failed, and re-checked next run.
 - Jobs run as `python -m module args` from `mia/`, with `{session}` substituted, killed (whole process group)
   after `timeout_seconds`. State is written after each job under an exclusive lock (`state.json.lock`).
-- Logging: `market_observability` events `batch_job_start`, `batch_job_result`, `batch_runner_busy`,
+- Logging: `shared.observability` events `batch_job_start`, `batch_job_result`, `batch_runner_busy`,
   `batch_calendar_unverified`; job output goes to the jobs container's log (`docker logs marketmind-prod-jobs`).
 - Exit codes: `0` nothing failed (SKIPPED allowed); `1` a job FAILED/TIMEOUT; `2` config error; `75` another
   run holds the lock.
@@ -98,41 +98,41 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 <!-- batches-table: generated from mia/config/batches.yaml by scripts/batches_table.py; do not edit -->
 | Job | Module | When (IST) | Days | Catch-up | Timeout | Waits for |
 |---|---|---|---|---|---|---|
-| `replay_catalogue` | `replay_lab.tools.catalogue` | close + 30 min | trading days | latest | 10 min | market-data |
+| `replay_catalogue` | `backtest.tools.catalogue` | close + 30 min | trading days | latest | 10 min | market-data |
 | `market_events` | `market_events.cli` | close + 30 min | trading days | latest | 10 min | decisions |
-| `insight_archive` | `insight_data.archive` | close + 30 min | trading days | latest | 30 min | - |
-| `signal_outcomes` | `signal_engine.outcomes` | close + 30 min | trading days | each | 15 min | - |
-| `minute_history` | `replay_lab.tools.fetch_minute_history` | close + 30 min | trading days | each | 90 min | market-data |
-| `session_options` | `replay_lab.tools.fetch_session_options` | close + 30 min | trading days | each | 60 min | - |
-| `traded_contracts` | `replay_lab.tools.fetch_traded_contracts` | close + 30 min | trading days | each | 30 min | - |
+| `insight_archive` | `market_data.archive` | close + 30 min | trading days | latest | 30 min | - |
+| `signal_outcomes` | `collector.outcomes` | close + 30 min | trading days | each | 15 min | - |
+| `minute_history` | `backtest.tools.fetch_minute_history` | close + 30 min | trading days | each | 90 min | market-data |
+| `session_options` | `backtest.tools.fetch_session_options` | close + 30 min | trading days | each | 60 min | - |
+| `traded_contracts` | `backtest.tools.fetch_traded_contracts` | close + 30 min | trading days | each | 30 min | - |
 | `live_reconcile` | `data_quality.reconcile_day` | close + 30 min | trading days | latest | 15 min | - |
-| `settle_reconcile` | `insight_data.settle_reconcile` | close + 30 min | trading days | latest | 15 min | - |
-| `vix_history` | `replay_lab.tools.vix_history` | close + 30 min | trading days | each | 5 min | market-data |
-| `replay_universe` | `replay_lab.tools.fetch_universe` | close + 30 min | trading days | latest | 90 min | market-data |
-| `scoreboard` | `replay_lab.tools.scoreboard` | close + 30 min | trading days | latest | 30 min | - |
-| `paper_ledger` | `orchestrator.paper_ledger` | close + 30 min | trading days | each | 5 min | - |
-| `paper_replay` | `orchestrator.paper_replay` | close + 30 min | trading days | each | 5 min | - |
-| `family_ladder` | `orchestrator.family_ladder` | close + 30 min | trading days | latest | 5 min | - |
-| `alert_review` | `orchestrator.alert_review` | close + 30 min | trading days | each | 5 min | - |
-| `knowledge_refresh` | `batch_scheduler.aiad_intake` | close + 30 min | trading days | latest | 15 min | - |
-| `news_summaries` | `batch_scheduler.aiad_intake` | close + 30 min | trading days | latest | 15 min | - |
-| `budget_report` | `orchestrator.budget_report` | close + 30 min | trading days | each | 5 min | - |
-| `kite_archive` | `replay_lab.tools.kite_archive` | close + 30 min | trading days | each | 10 min | - |
-| `backtest_fetch` | `replay_lab.backtest.cli` | close + 30 min | trading days | latest | 90 min | market-data |
-| `data_coverage` | `replay_lab.backtest.coverage` | close + 30 min | trading days | latest | 15 min | - |
-| `backtest_run` | `replay_lab.backtest.run_wait` | close + 30 min | trading days | latest | 120 min | - |
-| `backtest_certify` | `replay_lab.backtest.certify` | close + 30 min | trading days | latest | 60 min | - |
-| `backtest_stale_rebuild` | `replay_lab.backtest.stale_check` | close + 30 min | trading days | latest | 90 min | - |
-| `alert_candidates` | `orchestrator.alert_candidates` | close + 30 min | trading days | latest | 60 min | - |
-| `forward_paper_trial` | `replay_lab.tools.forward_paper_trial` | close + 30 min | trading days | each | 60 min | - |
-| `sandbox_candidates` | `replay_lab.sandbox.candidates` | close + 30 min | trading days | latest | 150 min | - |
+| `settle_reconcile` | `market_data.settle_reconcile` | close + 30 min | trading days | latest | 15 min | - |
+| `vix_history` | `backtest.tools.vix_history` | close + 30 min | trading days | each | 5 min | market-data |
+| `replay_universe` | `backtest.tools.fetch_universe` | close + 30 min | trading days | latest | 90 min | market-data |
+| `scoreboard` | `backtest.tools.scoreboard` | close + 30 min | trading days | latest | 30 min | - |
+| `paper_ledger` | `ideas.paper_ledger` | close + 30 min | trading days | each | 5 min | - |
+| `paper_replay` | `ideas.paper_replay` | close + 30 min | trading days | each | 5 min | - |
+| `family_ladder` | `ideas.family_ladder` | close + 30 min | trading days | latest | 5 min | - |
+| `alert_review` | `ideas.alert_review` | close + 30 min | trading days | each | 5 min | - |
+| `knowledge_refresh` | `jobs.aiad_intake` | close + 30 min | trading days | latest | 15 min | - |
+| `news_summaries` | `jobs.aiad_intake` | close + 30 min | trading days | latest | 15 min | - |
+| `budget_report` | `ideas.budget_report` | close + 30 min | trading days | each | 5 min | - |
+| `kite_archive` | `backtest.tools.kite_archive` | close + 30 min | trading days | each | 10 min | - |
+| `backtest_fetch` | `backtest.core.cli` | close + 30 min | trading days | latest | 90 min | market-data |
+| `data_coverage` | `backtest.core.coverage` | close + 30 min | trading days | latest | 15 min | - |
+| `backtest_run` | `backtest.core.run_wait` | close + 30 min | trading days | latest | 120 min | - |
+| `backtest_certify` | `backtest.core.certify` | close + 30 min | trading days | latest | 60 min | - |
+| `backtest_stale_rebuild` | `backtest.core.stale_check` | close + 30 min | trading days | latest | 90 min | - |
+| `alert_candidates` | `ideas.alert_candidates` | close + 30 min | trading days | latest | 60 min | - |
+| `forward_paper_trial` | `backtest.tools.forward_paper_trial` | close + 30 min | trading days | each | 60 min | - |
+| `sandbox_candidates` | `backtest.sandbox.candidates` | close + 30 min | trading days | latest | 150 min | - |
 | `user_strategies_replay` | `strategy_lab.user_replay` | close + 30 min | trading days | latest | 40 min | - |
-| `chain_summary` | `batch_scheduler.chain` | close + 30 min | trading days | latest | 2 min | - |
+| `chain_summary` | `jobs.chain` | close + 30 min | trading days | latest | 2 min | - |
 <!-- /batches-table -->
 
 ### Where it runs (Docker)
 
-The `jobs` container runs `python -m batch_scheduler.loop` (`deploy/docker/compose.yaml`): each due job is a child
+The `jobs` container runs `python -m jobs.loop` (`deploy/docker/compose.yaml`): each due job is a child
 process on the schedule above, in this container only. Status and a forced run: `docker exec marketmind-prod-jobs sh -c
-"cd /opt/mia && python -m batch_scheduler.cli status"` (more in [`COMMANDS.md`](COMMANDS.md)); log: `docker logs --tail 50
+"cd /opt/mia && python -m jobs.cli status"` (more in [`COMMANDS.md`](COMMANDS.md)); log: `docker logs --tail 50
 marketmind-prod-jobs`. The old units `mia-batches.service` / `mia-batches.timer` are deleted (T-1162 / T-1204).

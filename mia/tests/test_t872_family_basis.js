@@ -1,5 +1,5 @@
 // T-872 / T-870: every Desk idea row carries its family's rule basis and measured edge (GET /family-evidence shape,
-// orchestrator/family_evidence.py). SIMULATED rows and study numbers only; display only, never a gate (D-006).
+// ideas/family_evidence.py). SIMULATED rows and study numbers only; display only, never a gate (D-006).
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');

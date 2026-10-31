@@ -43,33 +43,33 @@ def test_touching_the_architecture_doc_or_a_generated_one_passes(doc):
 
 
 def test_other_changes_pass():
-    assert check.problems(["mia/orchestrator/api.py", "docs/PROCESS.md"], [], [_commit(["mia/orchestrator/api.py"])]) == []
+    assert check.problems(["mia/ideas/api.py", "docs/PROCESS.md"], [], [_commit(["mia/ideas/api.py"])]) == []
 
 
 def test_store_schema_lines_are_found_in_store_code_only():
     diff = "\n".join([
-        "diff --git a/mia/trade_tracker/migrations.py b/mia/trade_tracker/migrations.py",
-        "--- a/mia/trade_tracker/migrations.py", "+++ b/mia/trade_tracker/migrations.py", "@@ -10,0 +11 @@",
+        "diff --git a/mia/trades/migrations.py b/mia/trades/migrations.py",
+        "--- a/mia/trades/migrations.py", "+++ b/mia/trades/migrations.py", "@@ -10,0 +11 @@",
         '+    "CREATE INDEX IF NOT EXISTS idx_legs_first_seen ON legs(first_seen)",',
-        "diff --git a/mia/orchestrator/old_store.py b/mia/orchestrator/old_store.py",
-        "--- a/mia/orchestrator/old_store.py", "+++ /dev/null", "@@ -1,2 +0,0 @@",
+        "diff --git a/mia/ideas/old_store.py b/mia/ideas/old_store.py",
+        "--- a/mia/ideas/old_store.py", "+++ /dev/null", "@@ -1,2 +0,0 @@",
         "-SQL = 'create table if not exists old (id integer)'",
-        "diff --git a/mia/orchestrator/tests/test_store.py b/mia/orchestrator/tests/test_store.py",
-        "--- a/mia/orchestrator/tests/test_store.py", "+++ b/mia/orchestrator/tests/test_store.py", "@@ -1 +1 @@",
+        "diff --git a/mia/ideas/tests/test_store.py b/mia/ideas/tests/test_store.py",
+        "--- a/mia/ideas/tests/test_store.py", "+++ b/mia/ideas/tests/test_store.py", "@@ -1 +1 @@",
         "+    db.execute('CREATE TABLE t (x)')",
         "diff --git a/mia/web/lib/util.test.js b/mia/web/lib/util.test.js",
         "--- a/mia/web/lib/util.test.js", "+++ b/mia/web/lib/util.test.js", "@@ -1 +1 @@", "+// CREATE TABLE in a test",
-        "diff --git a/mia/orchestrator/query.py b/mia/orchestrator/query.py",
-        "--- a/mia/orchestrator/query.py", "+++ b/mia/orchestrator/query.py", "@@ -3 +3 @@",
+        "diff --git a/mia/ideas/query.py b/mia/ideas/query.py",
+        "--- a/mia/ideas/query.py", "+++ b/mia/ideas/query.py", "@@ -3 +3 @@",
         "--- SELECT * FROM t   (a removed SQL comment line, not a file header)",
         "+SELECT x FROM t",
     ])
-    assert check.schema_files(diff) == ["mia/orchestrator/old_store.py", "mia/trade_tracker/migrations.py"]
+    assert check.schema_files(diff) == ["mia/ideas/old_store.py", "mia/trades/migrations.py"]
 
 
 def test_a_schema_change_without_the_doc_fails():
-    found = check.problems(["mia/trade_tracker/migrations.py"], ["mia/trade_tracker/migrations.py"],
-                           [_commit(["mia/trade_tracker/migrations.py"])])
+    found = check.problems(["mia/trades/migrations.py"], ["mia/trades/migrations.py"],
+                           [_commit(["mia/trades/migrations.py"])])
     assert len(found) == 1 and "store schema" in found[0] and check.SCHEMA_HINT in found[0]
 
 
@@ -110,13 +110,13 @@ def test_record_reads_the_branch_since_the_merge_base_with_main(tmp_path):
     git("commit", "-q", "-m", "base")
     git("checkout", "-q", "-b", "develop")
     write(COMPOSE, "services: {web: {}}\n")
-    write("mia/orchestrator/store.py", "SQL = 'CREATE INDEX i ON t(x)'\n")
+    write("mia/ideas/store.py", "SQL = 'CREATE INDEX i ON t(x)'\n")
     git("add", "-A")
     git("commit", "-q", "-m", "add web and an index")
     rec = check.record(repo)
-    assert rec["main"] == "main" and rec["changed"] == [COMPOSE, "mia/orchestrator/store.py"]
-    assert rec["schema_files"] == ["mia/orchestrator/store.py"]
-    assert [c["files"] for c in rec["commits"]] == [[COMPOSE, "mia/orchestrator/store.py"]]
+    assert rec["main"] == "main" and rec["changed"] == [COMPOSE, "mia/ideas/store.py"]
+    assert rec["schema_files"] == ["mia/ideas/store.py"]
+    assert [c["files"] for c in rec["commits"]] == [[COMPOSE, "mia/ideas/store.py"]]
     assert len(check.check_record(rec)) == 2
     write("docs/ARCHITECTURE.md", "# A\n\nweb added\n")
     git("commit", "-q", "-am", "docs: web")

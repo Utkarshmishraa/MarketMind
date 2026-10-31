@@ -112,7 +112,7 @@ while IFS= read -r why; do [ -n "$why" ] && echo "  whole suite: $why"; done < <
 pycmd() {   # run dir -> CMD: the pytest command of that suite, as the full gate runs it
   case "$1" in
     aiad) CMD=(env "PYTHONPATH=$S/aiad/src" "$AIAD_PY" -m pytest -q -p no:cacheprovider) ;;
-    mia/server) CMD=("$MIA_PY" -m pytest -q -p no:cacheprovider -k "not native_windows") ;;
+    mia/broker) CMD=("$MIA_PY" -m pytest -q -p no:cacheprovider -k "not native_windows") ;;
     *) CMD=("$MIA_PY" -m pytest -q -p no:cacheprovider) ;;
   esac
 }

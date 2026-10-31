@@ -1,5 +1,5 @@
 // T-1120 (owner approved 23 Oct 23:10): the Desk Risk and size step shows the server's one plain line of account facts
-// (item.sizing.entry_facts.text from orchestrator/risk_budget.entry_facts) for every entry card, a HELD_BACKTEST card
+// (item.sizing.entry_facts.text from ideas/risk_budget.entry_facts) for every entry card, a HELD_BACKTEST card
 // included; "unknown: <reason>" only when the server sent no facts. Facts only: no suggested size, no gate (D-006).
 // SIMULATED fixtures only: never market, account or approval evidence. Pure model test (no DOM).
 const assert = require('node:assert/strict');

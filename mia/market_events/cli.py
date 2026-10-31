@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from typing import Callable
 
 import httpx
-from market_observability.service_token import service_headers   # T-1190
+from shared.observability.service_token import service_headers   # T-1190
 
 import index_constituents
 from market_events import sources as src
@@ -90,7 +90,7 @@ def post_to_decisions(url: str, body: dict, *, source: str, transport: httpx.Bas
 
 def push_ban_list(url: str, trade_date, symbols: list[str], transport: httpx.BaseTransport | None = None,
                   gaps: tuple[float, ...] = PUSH_RETRY_GAPS_SECONDS, sleep: Callable[[float], None] = time.sleep) -> int:
-    """Reuse the Orchestrator ban-list store (orchestrator/ban_list.py) through its API; no second store."""
+    """Reuse the Orchestrator ban-list store (ideas/ban_list.py) through its API; no second store."""
     return post_to_decisions(url, {"symbols": symbols, "as_of": trade_date.isoformat(), "source": "NSE"},
                              source="nse_fo_ban", transport=transport, gaps=gaps, sleep=sleep)
 
@@ -208,7 +208,7 @@ def download(config: dict, *, only: list[str] | None = None, http: src.PoliteHtt
                     try:
                         catalogue = json.loads(path.read_text(encoding="utf-8"))
                     except (OSError, ValueError) as exc:
-                        raise src.SourceUnavailable("Kite NFO catalogue not cached (run replay_lab.tools.catalogue)") from exc
+                        raise src.SourceUnavailable("Kite NFO catalogue not cached (run backtest.tools.catalogue)") from exc
                     events = src.kite_expiry_events(catalogue, cfg.get("underlyings") or [], fetched_at=attempted,
                                                     source_url=cfg.get("source_url") or "")
                     meta = {"catalogue_fetched_at": catalogue.get("fetched_at")}
@@ -268,7 +268,7 @@ ADVISORY_SOURCES = ("nse_fo_ban", "nse_board_meetings", "nse_event_calendar", "n
 
 def is_advisory() -> bool:
     try:
-        from batch_scheduler.runner import advisory_jobs
+        from jobs.runner import advisory_jobs
         return "market_events" in advisory_jobs()
     except Exception:  # scheduler package unavailable: behave as a normal (non-advisory) job
         return False
@@ -323,7 +323,7 @@ def main(argv: list[str] | None = None) -> int:
         rows = events_between(args.start, args.end, args.symbol, args.as_of, directory=data_dir(config))
         print(json.dumps(rows, indent=1, ensure_ascii=False))
         return 0
-    from market_observability.client import configure
+    from shared.observability.client import configure
     telemetry = configure("MARKET_EVENTS")
     try:
         if args.scheduled_retry:

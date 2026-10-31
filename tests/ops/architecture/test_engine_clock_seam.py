@@ -1,4 +1,4 @@
-"""T-1388 (Test a day 3/8): the decisions engine path reads time only through ``orchestrator.clock``.
+"""T-1388 (Test a day 3/8): the ideas engine path reads time only through ``ideas.clock``.
 
 The engine path is every module the engine entry points load (ENTRY_POINTS: the ideas service passes, the monitor /
 stop watch, the alert service, the inbox, early exit, picks, the paper ledger, alert review and session outcomes),
@@ -10,7 +10,7 @@ index) fails this guard: a Test-a-day sandbox run installs a simulated clock, an
 would let the engine decide on the time it is replayed at instead of the recorded instant.
 
 ALLOWED lists the few reads that must stay on real time, each with its reason; it only shrinks (an entry that no longer
-matches a read fails too). Never weaken this guard to pass: route the read through ``orchestrator.clock`` or add a
+matches a read fails too). Never weaken this guard to pass: route the read through ``ideas.clock`` or add a
 reasoned entry for the owner to review."""
 from __future__ import annotations
 
@@ -18,29 +18,29 @@ import fnmatch
 
 from .index import index, module_name
 
-ENTRY_POINTS = ("orchestrator.ideas.service", "orchestrator.ideas.monitor", "orchestrator.alerts.service",
-                "orchestrator.inbox", "orchestrator.ideas.early_exit", "orchestrator.ideas.picks",
-                "orchestrator.ideas.staged", "orchestrator.ideas.risk_gate", "orchestrator.ideas.liquidity",
-                "orchestrator.ideas.store", "orchestrator.paper_ledger", "orchestrator.alert_review",
-                "orchestrator.session_outcomes")
-CLOCK_MODULE = "mia/orchestrator/clock.py"
+ENTRY_POINTS = ("ideas.ideas.service", "ideas.ideas.monitor", "ideas.alerts.service",
+                "ideas.inbox", "ideas.ideas.early_exit", "ideas.ideas.picks",
+                "ideas.ideas.staged", "ideas.ideas.risk_gate", "ideas.ideas.liquidity",
+                "ideas.ideas.store", "ideas.paper_ledger", "ideas.alert_review",
+                "ideas.session_outcomes")
+CLOCK_MODULE = "mia/ideas/clock.py"
 
 # loaded by the engine but not part of what it decides (the sandbox never runs them: routes are HTTP, network clients
-# are fenced off by replay_lab.sandbox.guard and replaced by the T-1389 data ports)
+# are fenced off by backtest.sandbox.guard and replaced by the T-1389 data ports)
 NOT_ENGINE = {
-    "mia/orchestrator/*router*.py": "HTTP route modules (browser API, loopback calls to the tracker); the sandbox drives "
+    "mia/ideas/*router*.py": "HTTP route modules (browser API, loopback calls to the tracker); the sandbox drives "
                                     "the services, never a route",
-    "mia/orchestrator/ideas/desk_snapshot.py": "the Desk's HTTP view cache: build ages and viewer leases are serving time",
-    "mia/orchestrator/aiad_validation.py": "the AIAD side check over the network (deadline, latency); never in the sandbox",
-    "mia/orchestrator/aiad_text.py": "AIAD text client over the network",
-    "mia/orchestrator/side_stores.py": "side-store maintenance (migration chunk pacing and duration)",
-    "mia/orchestrator/stage_timing.py": "per-request stage timers: measurement only, nothing is decided from them",
+    "mia/ideas/ideas/desk_snapshot.py": "the Desk's HTTP view cache: build ages and viewer leases are serving time",
+    "mia/ideas/aiad_validation.py": "the AIAD side check over the network (deadline, latency); never in the sandbox",
+    "mia/ideas/aiad_text.py": "AIAD text client over the network",
+    "mia/ideas/side_stores.py": "side-store maintenance (migration chunk pacing and duration)",
+    "mia/ideas/stage_timing.py": "per-request stage timers: measurement only, nothing is decided from them",
 }
 
 # (file, enclosing function, read) -> reason. Real time on purpose; nothing is decided from these.
 ALLOWED = {
-    ("mia/orchestrator/events.py", "_emit", "time.monotonic"):
-        "telemetry throttle of the change bus (how often a market_observability event is emitted)",
+    ("mia/ideas/events.py", "_emit", "time.monotonic"):
+        "telemetry throttle of the change bus (how often a shared.observability event is emitted)",
 }
 
 
@@ -50,14 +50,14 @@ def _excluded(rel: str) -> bool:
 
 def engine_files() -> list[str]:
     idx = index()
-    by_module = {module_name(rel): rel for rel in idx.py if rel.startswith("mia/orchestrator/")}
+    by_module = {module_name(rel): rel for rel in idx.py if rel.startswith("mia/ideas/")}
     stack, seen = list(ENTRY_POINTS), set()
     while stack:
         rel = by_module.get(stack.pop())
         if rel is None or rel in seen:
             continue
         seen.add(rel)
-        stack.extend(m for m in idx.py[rel].loads if m.startswith("orchestrator"))
+        stack.extend(m for m in idx.py[rel].loads if m.startswith("ideas"))
     return sorted(rel for rel in seen if not _excluded(rel) and rel != CLOCK_MODULE)
 
 
@@ -65,7 +65,7 @@ def test_clock_seam_engine_path_reads_time_only_through_the_clock_module():
     idx = index()
     found = [(rel, func, read, line) for rel in engine_files() for line, read, func in idx.py[rel].clock_reads]
     bad = [f"{rel}:{line} {read} in {func}()" for rel, func, read, line in found if (rel, func, read) not in ALLOWED]
-    assert not bad, ("the engine path reads the wall clock directly; use orchestrator.clock (clk.now / clk.today / "
+    assert not bad, ("the engine path reads the wall clock directly; use ideas.clock (clk.now / clk.today / "
                      "clk.monotonic / clk.epoch / clk.sleep) or add a reasoned ALLOWED entry:\n" + "\n".join(bad))
     used = {(rel, func, read) for rel, func, read, _ in found}
     stale = sorted(set(ALLOWED) - used)
@@ -74,10 +74,10 @@ def test_clock_seam_engine_path_reads_time_only_through_the_clock_module():
 
 def test_clock_seam_engine_path_is_the_real_one():
     files = engine_files()
-    for rel in ("mia/orchestrator/ideas/service.py", "mia/orchestrator/ideas/liquidity.py",
-                "mia/orchestrator/ideas/store.py", "mia/orchestrator/ideas/monitor.py",
-                "mia/orchestrator/alerts/service.py", "mia/orchestrator/inbox.py", "mia/orchestrator/ideas/staged.py",
-                "mia/orchestrator/session.py", "mia/orchestrator/candles.py", "mia/orchestrator/storage.py"):
+    for rel in ("mia/ideas/ideas/service.py", "mia/ideas/ideas/liquidity.py",
+                "mia/ideas/ideas/store.py", "mia/ideas/ideas/monitor.py",
+                "mia/ideas/alerts/service.py", "mia/ideas/inbox.py", "mia/ideas/ideas/staged.py",
+                "mia/ideas/session.py", "mia/ideas/candles.py", "mia/ideas/storage.py"):
         assert rel in files, rel
     assert not [f for f in files if "router" in f.rsplit("/", 1)[-1]]
     for pattern in NOT_ENGINE:   # every exclusion still names a file (no dead reasons)
@@ -99,13 +99,13 @@ def test_clock_seam_checker_catches_each_form():
         "import asyncio\nasync def f():\n    await asyncio.sleep(5)": "asyncio.sleep",
         "import asyncio\ndef f(sleep=asyncio.sleep):\n    pass": "asyncio.sleep",
         "import time\ntime.perf_counter()": "time.perf_counter",
-        "from market_contracts.session_date import ist_today\nist_today()": "market_contracts.session_date.ist_today",
-        "from orchestrator import ban_list\nban_list.ist_today()": "orchestrator.ban_list.ist_today",
+        "from shared.contracts.session_date import ist_today\nist_today()": "shared.contracts.session_date.ist_today",
+        "from ideas import ban_list\nban_list.ist_today()": "ideas.ban_list.ist_today",
     }
     for source, read in cases.items():
         assert [r[1] for r in _clock_reads(ast.parse(source))] == [read], source
     for source in ("import asyncio\nasync def f():\n    await asyncio.sleep(0)",
-                   "from datetime import time\nx = time(9, 15)", "from orchestrator import clock as clk\nclk.now()",
+                   "from datetime import time\nx = time(9, 15)", "from ideas import clock as clk\nclk.now()",
                    "from datetime import datetime\ndatetime.fromisoformat('2026-10-22')",
-                   "from market_contracts.session_date import ist_today\nist_today(now)"):
+                   "from shared.contracts.session_date import ist_today\nist_today(now)"):
         assert not _clock_reads(ast.parse(source)), source

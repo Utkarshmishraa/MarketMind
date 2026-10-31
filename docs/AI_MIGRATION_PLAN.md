@@ -13,7 +13,7 @@ Orchestrator decisions/risk, tracking and UI; it calls AIAD for anything model-d
 
 | MIA component | Purpose | Target in AIAD |
 |---|---|---|
-| `server/src/services/ollama_client.py`, `ai_runtime_manager.py`, `hardware.py`, GPU/LLM status APIs | model runtime, routing, GPU stats | AIAD `models`, `hardware`, `providers` (already exist) |
+| `broker/src/services/ollama_client.py`, `ai_runtime_manager.py`, `hardware.py`, GPU/LLM status APIs | model runtime, routing, GPU stats | AIAD `models`, `hardware`, `providers` (already exist) |
 | `rag_repository.py`, `knowledge_bridge.py`, `retrieval_evaluation.py`, knowledge controller | RAG store, evidence intake, retrieval eval | AIAD `context`/`storage` + a data/evidence view (the old Data tab) |
 | `grounded_research.py`, chat APIs, research lab "Chat & evidence" pane | grounded Q&A | AIAD chat (exists) with MIA evidence via the intelligence API |
 | `company_research_service.py` (document ingest — has an SSRF finding) | research documents | AIAD intake with an https/public-host allowlist |
@@ -22,7 +22,7 @@ Orchestrator decisions/risk, tracking and UI; it calls AIAD for anything model-d
 ## Phases (each one ticketed in both trackers, reviewed, deployable on its own)
 
 1. **Contract** — define MIA → AIAD calls on AIAD's existing `/v1/intelligence/*` service-client API
-   (bearer token issued to MIA, stored only in `/etc/mia/orchestrator.env`). Owner: Claude (architecture), Codex review.
+   (bearer token issued to MIA, stored only in `/etc/mia/ideas.env`). Owner: Claude (architecture), Codex review.
 2. **Explanations** — Orchestrator and Server explanation calls go through AIAD; MIA keeps a deterministic
    fallback text when AIAD is down. Remove MIA's direct Ollama calls.
 3. **Knowledge & RAG** — AIAD owns the knowledge store; MIA publishes market events/news to it (read-only

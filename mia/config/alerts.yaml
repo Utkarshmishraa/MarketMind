@@ -5,7 +5,7 @@
 # selection rule and never hides anything that protects the user's money (CRITICAL is always shown, sound allowed,
 # never grouped, never suppressed, never collapsed by flood mode). Everything stays in the log and is expandable.
 # All values are UNCALIBRATED defaults; the evening session report ("Alert load") is the evidence to tune them.
-# Consumed by orchestrator/alert_budget.py; /api/orchestrator/monitor returns the active values (alerts_policy) and the
+# Consumed by ideas/alert_budget.py; /api/orchestrator/monitor returns the active values (alerts_policy) and the
 # day's statistics (alert_stats) so the dashboard is config-driven. An invalid file disables the load control (every
 # alert is then shown as before) and the monitor says so; it never hides an alert.
 schema_version: 1
@@ -23,7 +23,7 @@ tiers:
     # T-1040 (approve-to-track AT-6, UX table "Still holding N min later": one re-fire, then silence): PLAN_EXIT_OVERDUE,
     # a tracked trade (ENTERED link) still open service.plan_exit_overdue_minutes after its plan ended. Once per link.
     # T-2001 (P0, owner 26 Oct): ENTRY_AGAINST_EVIDENCE, your buy of an idea the backtest gate held or whose contract
-    # was thin when shown (orchestrator/alerts/service.report_entry_detected_in): one warning in plain words.
+    # was thin when shown (ideas/alerts/service.report_entry_detected_in): one warning in plain words.
     events: [STOP_HIT, TRAILING_STOP_HIT, PLAN_EXIT_REACHED, TIME_EXIT, EXPIRY_EXIT, PLAN_EXIT_OVERDUE,
              ENTRY_AGAINST_EVIDENCE]
   action:                           # visible, no sound, grouped by symbol + type with a count, quiet dot only
@@ -35,7 +35,7 @@ tiers:
              ENTRY_DETECTED]                   # T-1041 AT-7: your buy of a tracked idea was linked (quiet, no sound)
   idea_action:                      # T-502: visible ACTION (no sound) although you do NOT hold the idea
     # AT-8 (T-1042, owner 18 Oct): only while you TRACK the idea (approved: waiting for your buy, or bought; link state
-    # WAITING_ENTRY / ENTERED, orchestrator/alert_budget.TRACKED_LINK_STATES). A stop hit on an idea you did not take
+    # WAITING_ENTRY / ENTERED, ideas/alert_budget.TRACKED_LINK_STATES). A stop hit on an idea you did not take
     # is INFO, the same tier as that idea's target hit.
     # A STOP_HIT on an MIA idea (premium stop, or the underlying invalidation: reason UNDERLYING_INVALIDATION) is emitted
     # only while the idea is ACTIVATED (ideas/lifecycle.py), so an approver who has not linked a fill yet still sees that
@@ -43,7 +43,7 @@ tiers:
     categories: [OPTION_IDEA, STOCK_IDEA]
     events: [STOP_HIT]
   system:                           # T-2132: CRITICAL whatever you hold: the machine itself is failing (not a position)
-    # T-2126 SERVICE_DOWN (the watchdog's service incidents, orchestrator/alerts/ops_facts.py) was tiered INFO here, so the
+    # T-2126 SERVICE_DOWN (the watchdog's service incidents, ideas/alerts/ops_facts.py) was tiered INFO here, so the
     # Dashboard's critical count and the tab-title counter missed a down service. Same Desk effect rule as critical.
     events: [SERVICE_DOWN]
   # info: PERSONAL_OPENED, PERSONAL_CLOSED, engine/scanner/batch notices, idea lifecycle notes (IDEA_EXPIRED, ...)
@@ -56,8 +56,8 @@ tiers:
 retired:
   # T-905 / SSOT-04: the ONE list of retired alert types (no longer produced; stored rows are history). The Desk never
   # shows, counts, banners or sounds them (desk-model.js RETIRED_ALERT_TYPES is checked against this list by
-  # mia/tests/test_t905_alert_types.js), the Tracker labels them "retired rule" (trade_tracker/personal_trades.py via
-  # market_contracts/alert_types.py), and alert_budget refuses a retired type in any tier.
+  # mia/tests/test_t905_alert_types.js), the Tracker labels them "retired rule" (trades/personal_trades.py via
+  # shared/contracts/alert_types.py), and alert_budget refuses a retired type in any tier.
   # R-083 / T-253: LIMIT_STOP_ADVISED, LIMIT_LOSS_EXIT (the rupee budget is sizing information, never a stop).
   # T-400 / T-882 / T-887 / T-890 (owner 16 Oct 2026: no personal rules): the daily budget and daily loss limit types.
   events: [LIMIT_STOP_ADVISED, LIMIT_LOSS_EXIT, DAILY_BUDGET_USED, DAILY_BUDGET_LOW, DAILY_LIMIT_NEAR,
@@ -101,7 +101,7 @@ user_cap:
 
 service:
   # T-911 (owner 17 Oct: "freshness of each alert and a cool-down period, with a unique id each"; R-109 / R-110): the ONE
-  # alert service (orchestrator/alerts/) is the only creator of alerts. Producers (idea engine, Trade Tracker, early exit,
+  # alert service (ideas/alerts/) is the only creator of alerts. Producers (idea engine, Trade Tracker, early exit,
   # decision outbox, the Desk's stale / approaching checks) report a fact; the service decides whether an alert exists.
   # Alert id = sha256(kind | subject | IST session)[:24]: a repeat of the same fact updates that alert, never a second one.
   # Each alert stores the data age at fire time and expires after its TTL (then it is history, never open forever).
@@ -110,7 +110,7 @@ service:
   # Every value is UNCALIBRATED (first guesses); the evening "Alert load" report is the evidence to tune them.
   ttl_seconds:                      # how long an alert stays open after it fired (per tier); then it drops to history
     critical: 259200                # 72 h (covers a weekend); no alert stays open forever, and an unacknowledged critical moves to history after 72 h
-    action: session_end             # until the IST session close of the day it fired (orchestrator/ideas/monitor.close_on)
+    action: session_end             # until the IST session close of the day it fired (ideas/ideas/monitor.close_on)
     info: 1800
   # T-1040 (AT-6): minutes after the plan ended (stop, plan exit time / expiry, last target) that a tracked trade still
   # open re-fires once as PLAN_EXIT_OVERDUE (CRITICAL). The UX table's "passed 10 min ago"; UNCALIBRATED.
@@ -138,7 +138,7 @@ service:
   supersedes:                       # a higher alert on the same subject resolves these open lower ones (SUPERSEDED)
     # T-1315 (live 22 Oct: 31 entry alerts of withdrawn / cancelled / stopped ideas FIRING until 15:40, 17 COFORGE): an
     # entry kind (IDEA / NEW_IDEA / ACTIVATED) in a row means that event of an idea resolves the idea's open entry alerts
-    # whatever its own decision or subject (orchestrator/alerts/service._resolve_idea_entries). Bookkeeping only.
+    # whatever its own decision or subject (ideas/alerts/service._resolve_idea_entries). Bookkeeping only.
     STOP_HIT: [STOP_NEAR, STOP_APPROACHING, IDEA, NEW_IDEA, ACTIVATED]
     TRAILING_STOP_HIT: [STOP_NEAR, STOP_APPROACHING, IDEA, NEW_IDEA, ACTIVATED]
     PLAN_EXIT_REACHED: [PLAN_EXIT_NEAR]
@@ -154,7 +154,7 @@ service:
     IDEA_EXPIRED: [IDEA, NEW_IDEA, ACTIVATED]
   derived:                          # the Desk's own checks, evaluated server-side on the monitor worker pass
     # The share of the entry-to-level distance still left (the same values as alerts-fx.js DEFAULT_CONFIG.approach,
-    # checked by orchestrator/tests/test_t911_alert_service.py so the two never differ).
+    # checked by ideas/tests/test_t911_alert_service.py so the two never differ).
     approach: {stop_fraction: 0.25, target_fraction: 0.15, min_denominator_pct: 0.03}
 
 # T-1248 (21 Oct: DMART, NIFTY 23050 PE and AUROPHARMA "approaching" alerts fired and cleared within a minute while the
@@ -166,7 +166,7 @@ approach_hysteresis:
   clear_margin: 0.05
 
 # T-1335 (owner 22 Oct 13:45: "it should be kept under check and watch for liquidity"): hysteresis of the liquidity
-# watch (orchestrator/alerts/facts.liquidity_watch). An open LIQUIDITY_WORSENED alert (an open option leg whose fresh
+# watch (ideas/alerts/facts.liquidity_watch). An open LIQUIDITY_WORSENED alert (an open option leg whose fresh
 # quote is past a risk.yaml option_quality limit, or has no bid) clears, and LIQUIDITY_IMPROVED fires, only when a FRESH
 # read beats every limit by this share of it (spread <= max x (1 - m), volume and OI >= min x (1 + m)); a thin idea
 # card's IMPROVED needs the same. A spread sitting on the limit therefore raises one alert, not one per poll.
@@ -194,7 +194,7 @@ alert_clear:
 # preference (U-Q4a/b) and a daily summary (panel lead-decides item 4, 15:45). "Every index idea is top-ranked" and the
 # top-N cut are the lead's implementation (06862fd2); no owner statement on them is recorded (T-879). Presentation
 # only: no alert is dropped (a silent new idea is still listed, with "no sound: ..."), and exit / stop sounds always play.
-# Served by GET /api/orchestrator/desk/day-policy (orchestrator/desk_day.py); an invalid value makes that policy
+# Served by GET /api/orchestrator/desk/day-policy (ideas/desk_day.py); an invalid value makes that policy
 # UNAVAILABLE and the desk keeps sounding every new idea (a config error never silences anything).
 new_idea_sound: top_ranked          # top_ranked | all | off. top_ranked = every index idea (instruments.yaml segment INDEX)
                                     # + stock ideas whose underlying + direction are in the day's top-N daily scan
@@ -203,7 +203,7 @@ new_idea_sound_until: "INDEX.close"   # T-874: no new-idea sound once new entrie
                                       # continuous close, NSE/CMTR/73362; was the owner's 14:45); resolved per day
 daily_summary_from: "15:45"         # IST: the read-only "Today's summary" in desk Review is available from this time
 
-# Desk watch (user 9 Oct 2026, live client demo): GET /api/orchestrator/desk/watch (orchestrator/desk_watch.py), shown by
+# Desk watch (user 9 Oct 2026, live client demo): GET /api/orchestrator/desk/watch (ideas/desk_watch.py), shown by
 # dashboard/desk-watch.js. PRESENTATION ONLY: the NIFTY bias is context, not a signal (the staged ideas are the alert
 # source, T-409 U1); nothing here approves, sizes, orders or sounds. Every value is UNCALIBRATED (no replay fit yet).
 # An invalid block makes the bias UNAVAILABLE (never a side computed from guessed constants).
@@ -224,7 +224,7 @@ desk_watch:
     show_from: "08:00"      # IST; shown until ideas.yaml staged.idea_expiry; the entry window is ideas.yaml staged
     max_rows: 12            # bounds the live-quote reads per poll
 
-# T-2435 (owner 30 Oct 2026): your watchlist of outside calls (orchestrator/outside_watchlist.py). The newest max_open open
+# T-2435 (owner 30 Oct 2026): your watchlist of outside calls (ideas/outside_watchlist.py). The newest max_open open
 # calls get a live price and level alerts; their contracts join the monitor pass's one batched quote read. A quote-budget
 # bound, not a market rule (settings registry alerts.outside_watchlist_max_open).
 outside_watchlist:

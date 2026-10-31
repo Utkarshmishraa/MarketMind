@@ -11,10 +11,10 @@
 tests/ops/architecture
 
 # settings registry and test-limit keys (T-1241 lane, T-400)
-mia/orchestrator/tests/test_settings_registry.py
-mia/orchestrator/tests/test_settings_enforcement.py
-mia/orchestrator/tests/test_t400_no_test_limits.py
-mia/orchestrator/tests/test_t2245_desk_active_list.py   # no mia/web script reads a cut position field (walks mia/web)
+mia/ideas/tests/test_settings_registry.py
+mia/ideas/tests/test_settings_enforcement.py
+mia/ideas/tests/test_t400_no_test_limits.py
+mia/ideas/tests/test_t2245_desk_active_list.py   # no mia/web script reads a cut position field (walks mia/web)
 
 # the manifest, the timing marker check and the gate cache inputs check (T-1704, T-1709, T-1708)
 tests/ops/test_t1704_guard_manifest.py
@@ -22,25 +22,25 @@ tests/ops/test_t1709_timing_marker.py
 tests/ops/test_t1708_gate_cache.py
 
 # repo-walking guards in the orchestrator and server suites
-mia/orchestrator/tests/test_no_date_today.py
-mia/orchestrator/tests/test_t1152_t1155_certification.py
-mia/orchestrator/tests/test_t1200_retired_name_gone.py
-mia/orchestrator/tests/test_t1263_approval_manifest.py
-mia/orchestrator/tests/test_t1343_alert_review.py
-mia/orchestrator/tests/test_t1381_shared_tls_clients.py
-mia/orchestrator/tests/test_t1522_one_reward_risk.py
-mia/orchestrator/tests/test_t1964_web_inbox_reads.py
-mia/orchestrator/tests/test_t360_session_schedule.py
-mia/orchestrator/tests/test_t492_session_time_literals.py
-mia/orchestrator/tests/test_t905_index_names.py
-mia/orchestrator/tests/test_t911_alert_service.py
-mia/orchestrator/tests/test_t955_option_charges.py
-mia/orchestrator/tests/test_t956_trading_day.py
-mia/orchestrator/tests/test_t967_atm_callers.py
-mia/server/tests/test_t957_regime_from_orchestrator.py
-mia/server/tests/test_t963_instrument_list_policy.py
-mia/server/tests/test_t965_index_data_owner.py
-mia/server/tests/test_t1811_one_settled_answer.py
+mia/ideas/tests/test_no_date_today.py
+mia/ideas/tests/test_t1152_t1155_certification.py
+mia/ideas/tests/test_t1200_retired_name_gone.py
+mia/ideas/tests/test_t1263_approval_manifest.py
+mia/ideas/tests/test_t1343_alert_review.py
+mia/ideas/tests/test_t1381_shared_tls_clients.py
+mia/ideas/tests/test_t1522_one_reward_risk.py
+mia/ideas/tests/test_t1964_web_inbox_reads.py
+mia/ideas/tests/test_t360_session_schedule.py
+mia/ideas/tests/test_t492_session_time_literals.py
+mia/ideas/tests/test_t905_index_names.py
+mia/ideas/tests/test_t911_alert_service.py
+mia/ideas/tests/test_t955_option_charges.py
+mia/ideas/tests/test_t956_trading_day.py
+mia/ideas/tests/test_t967_atm_callers.py
+mia/broker/tests/test_t957_regime_from_orchestrator.py
+mia/broker/tests/test_t963_instrument_list_policy.py
+mia/broker/tests/test_t965_index_data_owner.py
+mia/broker/tests/test_t1811_one_settled_answer.py
 
 # repo-walking guards in tests/ops
 tests/ops/test_app_mvc_migration_inventory.py

@@ -39,7 +39,7 @@ def _no_real_deploy_lock(monkeypatch):
     monkeypatch.setattr(rc, "acquire_deploy_lock", lambda *a, **k: rc._NoLock())
 CONF = rc.POLICY.load_conf()
 SCHEDULE = rc.POLICY.session_reader(CONF)
-IST = rc.POLICY.market_schedule().IST
+IST = rc.POLICY.session_module().IST
 FRI, SUN, MON = date(2026, 10, 16), date(2026, 10, 18), date(2026, 10, 19)
 
 

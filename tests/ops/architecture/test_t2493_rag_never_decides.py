@@ -20,32 +20,32 @@ import re
 from .index import ROOT, index, module_name
 from .source_scan import code_lines
 
-DECISION_SCOPE = ("mia/orchestrator/ideas/*", "mia/orchestrator/alerts/*", "mia/orchestrator/alert_*.py",
-                  "mia/orchestrator/*risk*.py", "mia/orchestrator/*gate*.py", "mia/orchestrator/guardrails.py",
-                  "mia/orchestrator/exposure.py", "mia/orchestrator/inbox.py", "mia/orchestrator/paper_ledger.py",
-                  "mia/trade_tracker/*", "mia/signal_engine/*", "mia/replay_lab/*", "mia/strategy_lab/*")
+DECISION_SCOPE = ("mia/ideas/ideas/*", "mia/ideas/alerts/*", "mia/ideas/alert_*.py",
+                  "mia/ideas/*risk*.py", "mia/ideas/*gate*.py", "mia/ideas/guardrails.py",
+                  "mia/ideas/exposure.py", "mia/ideas/inbox.py", "mia/ideas/paper_ledger.py",
+                  "mia/trades/*", "mia/collector/*", "mia/backtest/*", "mia/strategy_lab/*")
 # route modules among them are explanation endpoints only if listed below; everything else in scope decides or feeds
 LIBRARY_TEXT = re.compile(r"/v1/knowledge|/v1/ask\b|[\"']answer_question[\"']|\bknowledge_client\b|"
                           r"\bsearch_knowledge\s*\(|\bfind_documents\s*\(")
 LIBRARY_MODULES = ("aiad.knowledge", "aiad.intelligence.library", "aiad.intelligence.ask", "aiad.intelligence.runner",
-                   "src.services.knowledge_client", "orchestrator.aiad_text", "orchestrator.desk_ai_router",
-                   "orchestrator.ask_evidence_router")
+                   "src.services.knowledge_client", "ideas.aiad_text", "ideas.desk_ai_router",
+                   "ideas.ask_evidence_router")
 
 EXPLANATION = {
-    "mia/orchestrator/ideas/router/idea_review.py":
+    "mia/ideas/ideas/router/idea_review.py":
         "GET /ideas/{id}/review?narrative=true: AIAD's grounded Q&A explains a closed idea's computed review to the "
         "trader (answer_question); the text is returned on the review screen and stored nowhere the engine reads",
 }
 NOT_REACHING = {
-    "mia/orchestrator/aiad_validation.py":
+    "mia/ideas/aiad_validation.py":
         "the advisory idea check calls market/explain_decision (AIAD runner._run_text; only answer_question reads the "
         "library) and imports aiad_text only for the client token; its verdict never changes the idea or its alert "
         "(ideas/store.py)",
 }
 # the explanation routes outside the decision scope that DO call the library (named so a rename is noticed)
 EXPLANATION_ROUTES = {
-    "mia/orchestrator/desk_ai_router.py": "Desk explain / ask / debrief (answer_question): text on the Desk only",
-    "mia/orchestrator/ask_evidence_router.py": "Ask MarketMind: the facts card's news (/v1/knowledge/search) and the "
+    "mia/ideas/desk_ai_router.py": "Desk explain / ask / debrief (answer_question): text on the Desk only",
+    "mia/ideas/ask_evidence_router.py": "Ask MarketMind: the facts card's news (/v1/knowledge/search) and the "
                                                "checked answer (/v1/ask); read-only, on the Ask page only",
 }
 
@@ -104,8 +104,8 @@ def test_the_allow_lists_still_apply_and_only_shrink():
 
 def test_the_scope_is_the_real_decision_path_and_the_checker_sees_each_form():
     idx = index()
-    for rel in ("mia/orchestrator/ideas/service.py", "mia/orchestrator/ideas/risk_gate.py",
-                "mia/orchestrator/ideas/store.py", "mia/orchestrator/alerts/service.py", "mia/orchestrator/alert_budget.py"):
+    for rel in ("mia/ideas/ideas/service.py", "mia/ideas/ideas/risk_gate.py",
+                "mia/ideas/ideas/store.py", "mia/ideas/alerts/service.py", "mia/ideas/alert_budget.py"):
         assert rel in idx.py and _in(rel, DECISION_SCOPE), rel
     for line in ('await client.get(f"{base}/v1/knowledge/search")', 'body = {"task": "answer_question"}',
                  "from src.services import knowledge_client", "out = search_knowledge(q)", "find_documents(s, sym)",

@@ -6,10 +6,10 @@ and never calls Kite or a remote model. Design context: `docs/LIQUIDE_PLAN.md`.
 
 ## What it does
 
-1. **Dataset** (`replay_lab/selection/dataset.py`). It reads replay or live ideas through `IdeaStore`'s read API
+1. **Dataset** (`backtest/selection/dataset.py`). It reads replay or live ideas through `IdeaStore`'s read API
    for the families in `config/selection.yaml` (staged and intraday option families). For each idea it builds
    as-of features at the **signal time** (the IDEA / NEW_IDEA event, when the idea is published). It then labels
-   the idea with the shared labeller `replay_lab.outcomes.label_option_trade` (T-182), using costs from
+   the idea with the shared labeller `backtest.outcomes.label_option_trade` (T-182), using costs from
    `config/costs.yaml` and rules from `config/validation.yaml` `labelling`. The horizon is the entry session's
    close for every session.
    - Label = 1 for `T1_BEFORE_STOP` and 0 for `STOP_FIRST` or `NEITHER`. `net_rupees` (1 lot, after costs) is
@@ -39,7 +39,7 @@ and never calls Kite or a remote model. Design context: `docs/LIQUIDE_PLAN.md`.
 | Price/volume | `breakout_strength_atr` (close beyond the WATCHLIST level, or else the previous-day high/low, in daily ATR), `volume_pace` (session volume ÷ the 20-day average pro-rated to elapsed time), `recent_volume_ratio`, `vwap_distance_atr`, `gap_atr` |
 | Relative strength | `rs_vs_nifty_pct`, `rs_vs_sector_pct` (vs the median of peers in the same catalogue `industry`, at least `sector_min_peers`) |
 | Breadth | `breadth_above_vwap` and `breadth_above_prev_close` (share of the minute-data universe at that minute; fall back to daily breadth when fewer than `breadth_min_symbols` symbols have data), `daily_breadth_above_ema` (previous close) |
-| Option | `option_iv` (IV of the last completed premium bar, via `orchestrator.ideas.options.implied_vol`), `days_to_expiry`, `moneyness_pct`, `reward_risk_t1`, `risk_rupees` |
+| Option | `option_iv` (IV of the last completed premium bar, via `ideas.ideas.options.implied_vol`), `days_to_expiry`, `moneyness_pct`, `reward_risk_t1`, `risk_rupees` |
 | Time | `minutes_since_open` |
 | Regime (T-188, `regime.py`) | `nifty_trend_aligned` / `own_trend_aligned` (+1 aligned, −1 against, 0 range), `nifty_adx`, `vix_level`, `vix_percentile`; session label such as `TREND_DOWN\|NORMAL_VOL` |
 | News (T-014, `news_features.py`) | `news_count_short` / `news_count_long` (stories tagged with the symbol in the last 2 h / 24 h) |
@@ -47,7 +47,7 @@ and never calls Kite or a remote model. Design context: `docs/LIQUIDE_PLAN.md`.
 `features.model_inputs` in `config/selection.yaml` chooses the model inputs. Every threshold and window is
 set there too.
 
-## Leakage rules (enforced by tests in `mia/orchestrator/tests/test_selection_pipeline.py`)
+## Leakage rules (enforced by tests in `mia/ideas/tests/test_selection_pipeline.py`)
 
 - An intraday bar opening at `ts` counts only once it is complete (`ts + bar_minutes ≤ signal`). This applies
   to the underlying, the option premium, the NIFTY benchmark, universe breadth and sector peers. Features use
@@ -64,7 +64,7 @@ set there too.
 
 ## Validation protocol (T-052 holdout)
 
-- `replay_lab.splits.chronological_split` keeps the most recent `holdout_fraction` (0.25, `config/validation.yaml`)
+- `backtest.splits.chronological_split` keeps the most recent `holdout_fraction` (0.25, `config/validation.yaml`)
   of labelled sessions as the holdout. Holdout sessions are never used for fitting, walk-forward or the
   development regime tables.
 - Walk-forward uses an expanding window over development sessions only (`walk_forward_min_train` and
@@ -84,11 +84,11 @@ set there too.
 
 ```bash
 cd /mnt/c/DONOTDELETE/MarketMind/mia
-/opt/marketmind/mia/.venv/bin/python -m replay_lab.selection.cli build --ideas-db <run>/sandbox/orchestrator.sqlite3   # a Test-a-day run's ideas
-/opt/marketmind/mia/.venv/bin/python -m replay_lab.selection.cli build --sessions 2026-09-30 2026-10-01
-/opt/marketmind/mia/.venv/bin/python -m replay_lab.selection.cli train                 # validated settings
-/opt/marketmind/mia/.venv/bin/python -m replay_lab.selection.cli train --min-train 2   # DIAGNOSTIC on tiny samples
-/opt/marketmind/mia/.venv/bin/python -m replay_lab.selection.cli report
+/opt/marketmind/mia/.venv/bin/python -m backtest.selection.cli build --ideas-db <run>/sandbox/orchestrator.sqlite3   # a Test-a-day run's ideas
+/opt/marketmind/mia/.venv/bin/python -m backtest.selection.cli build --sessions 2026-09-30 2026-10-01
+/opt/marketmind/mia/.venv/bin/python -m backtest.selection.cli train                 # validated settings
+/opt/marketmind/mia/.venv/bin/python -m backtest.selection.cli train --min-train 2   # DIAGNOSTIC on tiny samples
+/opt/marketmind/mia/.venv/bin/python -m backtest.selection.cli report
 ```
 
 The data root is the first existing entry in `data.roots`: `mia/replay_lab/data`, then

@@ -1,7 +1,7 @@
-"""T-1476: `scripts/tasks.py add|update` accept only the task owners mia/server's development page accepts.
+"""T-1476: `scripts/tasks.py add|update` accept only the task owners mia/broker's development page accepts.
 
 Before, any `--owner` text went onto the board ("claude-b", "Codex?"), and the development page's owner set
-(mia/server/tests/test_development_workspace.py) then failed on the next board read.
+(mia/broker/tests/test_development_workspace.py) then failed on the next board read.
 """
 import importlib.util
 from pathlib import Path
@@ -48,7 +48,7 @@ def owners(root: Path) -> dict:
 
 
 def test_the_allowed_set_is_the_development_page_set():
-    server_test = (ROOT / "mia" / "server" / "tests" / "test_development_workspace.py").read_text(encoding="utf-8")
+    server_test = (ROOT / "mia" / "broker" / "tests" / "test_development_workspace.py").read_text(encoding="utf-8")
     assert "{'Claude', 'Claude B', 'Codex', 'User'}" in server_test
     assert set(tasks.TASK_OWNERS) == SERVER_OWNERS
 

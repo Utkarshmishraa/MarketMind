@@ -46,7 +46,7 @@ def test_services_list_and_compose_agree():
 
 def test_services_list_keeps_the_safety_properties():
     # T-1130: the capture services are never rebuilt in session; T-1137: the dev stack has no jobs (Kite archive) and no ai
-    assert {s["name"] for s in SERVICES if s["capture"]} == {"live-signals", "jobs", "market-data"}   # T-2105: its Recorder
+    assert {s["name"] for s in SERVICES if s["capture"]} == {"collector", "jobs", "market-data"}   # T-2105: its Recorder
     assert not {s["name"] for s in SERVICES if s["dev"]} & {"jobs", "ai"}
     # T-2208: the owner-approved in-session emergency hotfix is market-data's only; never the collector, never jobs
     assert {s["name"] for s in SERVICES if s.get("emergency_hotfix")} == {"market-data"}
@@ -77,7 +77,7 @@ def test_services_list_python_readers_derive_the_same_sets():
 
     hp = load(ROOT / "scripts" / "hotfix_plan.py", "hp_t1495")
     wd = load(DOCKER / "watchdog.py", "wd_t1495")
-    assert set(hp.CAPTURE) == {"live-signals", "jobs", "market-data"}
+    assert set(hp.CAPTURE) == {"collector", "jobs", "market-data"}
     assert set(hp.HOTFIXABLE) == {s["name"] for s in SERVICES if s["tier"] == 1 and not s["capture"]}
     assert wd.ON_DEMAND == {"ai"}
 

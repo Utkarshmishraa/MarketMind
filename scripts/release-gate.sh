@@ -51,7 +51,7 @@ if [ "$GATE_AREA" = all ] || [ "$GATE_AREA" = client ]; then
 fi
 MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
 # T-867: the signal-engine tests fail (not skip) when MIA_PY lacks pyarrow/polars/duckdb/numba
-# (mia/signal_engine/tests/conftest.py); provision with mia/scripts/install-signal-engine-optional.sh.
+# (mia/collector/tests/conftest.py); provision with mia/scripts/install-signal-engine-optional.sh.
 export SIGNAL_ENGINE_REQUIRE_STACK=1
 # The deployed AIAD venv has no pytest; the dev venv does (pip install -e "aiad[dev]").
 AIAD_PY="${AIAD_PY:-$( [ -x /var/tmp/aiad-test/bin/python ] && echo /var/tmp/aiad-test/bin/python || echo /opt/marketmind/aiad/.venv/bin/python)}"
@@ -383,7 +383,7 @@ fi
 WEB_ON=0; [ -x "$CLIENT_NM/.bin/vitest" ] && WEB_ON=1
 
 # --- Python suites, in src/ (long ones first)
-pysuite orch "orchestrator+replay" "$WORK/mia" orchestrator/tests 1 "$MIA_PY" -q -p no:cacheprovider
+pysuite orch "orchestrator+replay" "$WORK/mia" ideas/tests 1 "$MIA_PY" -q -p no:cacheprovider
 # T-1132 (owner 20 Oct: faster gate): the client e2e chain (~210 s at 4 workers) is the gate's critical path;
 # outside market hours it runs 6 Playwright workers on 3 slots (every spec is mocked with a fixed clock).
 # T-1406: outside market hours one client-e2e slot per three gate slots (2..4) and two Playwright workers per slot: 6 workers
@@ -398,22 +398,22 @@ else E2E_W=$(( (GATE_JOBS + 1) / 3 )); [ "$E2E_W" -lt 2 ] && E2E_W=2; [ "$E2E_W"
 # T-1665: never more Playwright workers than free memory carries (one per PW_GB_PER_WORKER GB, deploy/ops.conf)
 PW_WORKERS="$(source "$REPO/scripts/heavy-run.sh" && heavy_pw_workers "$PW_WORKERS")"; export PW_WORKERS
 [ "$WEB_ON" = 1 ] && job cliente2e "$E2E_W" "$web_deps" "client e2e" client_e2e
-pysuite server "server" "$WORK/mia/server" tests 1 "$MIA_PY" -q -p no:cacheprovider -k "not native_windows"
+pysuite server "server" "$WORK/mia/broker" tests 1 "$MIA_PY" -q -p no:cacheprovider -k "not native_windows"
 i=0
 # mia/tests contains JavaScript; its node/browser jobs below own that coverage.
 # Registering it with pytest produced exit 5 (no tests), never Python coverage.
-for d in trade_tracker/tests market_observability/tests signal_engine/tests strategy_lab/tests data_quality/tests data_backup/tests batch_scheduler/tests; do
+for d in trades/tests shared/observability/tests collector/tests strategy_lab/tests data_quality/tests data_backup/tests jobs/tests; do
   i=$((i+1)); [ -d "$WORK/mia/$d" ] && pysuite "mia$i" "mia-$d" "$WORK/mia" "$d" 1 "$MIA_PY" -q -p no:cacheprovider
 done
-[ -d "$WORK/mia/insight_data/tests" ] && pysuite insight "insight_data" "$WORK/mia" insight_data/tests 1 "$MIA_PY" -q -p no:cacheprovider
+[ -d "$WORK/mia/market_data/tests" ] && pysuite insight "insight_data" "$WORK/mia" market_data/tests 1 "$MIA_PY" -q -p no:cacheprovider
 # T-1492: the fixture day 09:15-13:00 in the run_day sandbox, a restart, 13:00-15:30 with the candidate over the same
 # store: every pass completes with no store / inbox ValueError and no history conflict (the 23 Oct 13:27 failure)
-pysuite restart "restart mid-session over a recorded store" "$WORK/mia" replay_lab/tests/test_restart_midday.py 1 "$MIA_PY" -q -p no:cacheprovider
-# T-1531: the rest of replay_lab/tests (backtest, sandbox, archive and study tests) was run by no gate suite
-pysuite replay "replay_lab" "$WORK/mia" replay_lab/tests 1 "$MIA_PY" -q -p no:cacheprovider --ignore=replay_lab/tests/test_restart_midday.py
+pysuite restart "restart mid-session over a recorded store" "$WORK/mia" backtest/tests/test_restart_midday.py 1 "$MIA_PY" -q -p no:cacheprovider
+# T-1531: the rest of backtest/tests (backtest, sandbox, archive and study tests) was run by no gate suite
+pysuite replay "replay_lab" "$WORK/mia" backtest/tests 1 "$MIA_PY" -q -p no:cacheprovider --ignore=backtest/tests/test_restart_midday.py
 # PYTHONPATH makes the exported source win over an editable install that points at the working tree.
 pysuite aiad "aiad" "$WORK/aiad" tests 3 env PYTHONPATH="$WORK/aiad/src" "$AIAD_PY" -q -p no:cacheprovider
-# The ADR-8 import-boundary tests (orchestrator/tests/test_t290_t289_hardening.py) run in the orchestrator suite; the old
+# The ADR-8 import-boundary tests (ideas/tests/test_t290_t289_hardening.py) run in the orchestrator suite; the old
 # separate "-k imports" job ran the same tests a second time (owner 24 Oct 2026: no duplicate gate items).
 
 # T-1645 (owner 24 Oct 2026): the old framed Desk and its browser panel scripts (gate O-08) are deleted; the

@@ -590,7 +590,7 @@ test('T-1311: position SL and T1 come from level_sources.mia; your GTT from leve
   assert.doesNotMatch(fs.readFileSync(path.join(dash, 'desk-model.js'), 'utf8'), /current_stop_source === 'BROKER_GTT'/);
 });
 
-// T-1572: a held card's numbers arrive in payload.backtest_hold.figures (orchestrator/ideas/backtest_gate.py hold_record /
+// T-1572: a held card's numbers arrive in payload.backtest_hold.figures (ideas/ideas/backtest_gate.py hold_record /
 // hold_figures, the shape /monitor?view=desk sends); the line used to read them at the top level and said "backtest numbers
 // not in this answer" on every live held card. SIMULATED figures.
 test('T-1572 backtestHoldLine reads backtest_hold.figures (the server shape)', () => {

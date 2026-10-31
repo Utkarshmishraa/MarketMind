@@ -1,0 +1,284 @@
+"""T-2246: the backtest's verdict figures split by market regime, and the T-1006 loss-filter rule variants (read-only).
+
+    python -m backtest.core.regime_report                         # intraday regime (the live classifier)
+    python -m backtest.core.regime_report --regime-source daily   # the rows' own regime (gate daily trend)
+    python -m backtest.core.regime_report --since 2026-10-17      # T-1008 fresh holdout: sessions after 16 Oct
+    python -m backtest.core.regime_report --format json --out /tmp/t2246
+
+Reads ``trades.jsonl`` and ``rejected_candidates.jsonl`` of the last ``run`` (config/backtest.yaml data); it never writes
+into the cache, changes no trading value and decides nothing: evidence for the owner's regime-conditioned Ready decision.
+
+Cells: family x side x layer (MODELLED|5minute, MODELLED|minute, REAL_OPTION|minute) x regime (TREND_UP / RANGE /
+TREND_DOWN / unknown, plus ALL). Figures per cell (the gate's own :func:`stats.cell_metrics`, 1 lot): n, expectancy after
+costs, stressed expectancy (slippage x gate_cache.cost_stress_multiplier), T1 hit rate vs the cost-adjusted break-even
+rate, net R (net rupees / initial risk) with a session-clustered bootstrap interval. A cell below the certification
+minimum (risk.yaml backtest_gate min_trades / min_sessions) is marked "too few to judge".
+
+Rule sets (T-1006): ``all three filters`` = trades.jsonl (the rule in force); ``old rule`` = those trades plus the
+LOSS_FILTER would-have-been rows (each rejected row's labelled ``counterfactual``); ``<filter> alone`` = the old rule
+minus the rows whose ``loss_filters_failed`` contains that filter. Variants are listed only for family x side cells
+that have LOSS_FILTER rows. Cycle-2 re-entries after a filtered cycle 1 are not in the counterfactual (T-1006 note).
+
+Regime source:
+* ``intraday`` (default): ``ideas.ideas.regime.classify_regime`` on NIFTY 5-minute candles, the live pass's
+  classifier, through ``backtest.staged_replay.intraday_regimes`` on the backtest cache's own NIFTY 5-minute bars
+  under the data root (T-2272; breadth is not cached: INSUFFICIENT, a REPLAY approximation), at the last completed 5-minute bar closed by the trade's entry time (the previous session's last bar
+  before 09:20); mapped to the gate vocabulary by ``ideas.regime_vocab``. Labels with no trend equivalent
+  (volatility, uncertain, event risk) and entries without NIFTY 5-minute bars are ``unknown``. No classified bar at
+  all is refused (exit 2), never a report of only ``unknown``.
+* ``daily``: the row's ``regime`` (NIFTY daily trend as of the previous close, ``backtest.selection.regime``).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from bisect import bisect_right
+from collections import defaultdict
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Callable, Iterable
+
+from backtest.core import data_root, load_config
+from backtest.core.stats import LABELLED, bootstrap, cell_metrics, horizon_closed, layer_key
+
+REGIMES = ("TREND_UP", "RANGE", "TREND_DOWN", "unknown")
+ALL = "ALL"
+LAYERS = ("MODELLED|5minute", "MODELLED|minute", "REAL_OPTION|minute")
+CURRENT, OLD = "all three filters (in force)", "old rule (no loss filters)"
+TOO_FEW = "too few to judge"
+LOSS_FILTER = "LOSS_FILTER"
+FILTER_NAMES = ("market_agrees", "cost_share", "late_cutoff")   # == ideas.ideas.loss_filters.NAMES
+LOOKBACK_DAYS = 4   # calendar days before a session whose last bars give the regime of an entry before 09:20
+
+
+def read_jsonl(path: Path) -> Iterable[dict]:
+    if not path.is_file():
+        return
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            if line.strip():
+                yield json.loads(line)
+
+
+def counterfactuals(rejected: Iterable[dict]) -> list[dict]:
+    """The labelled would-have-been trades of the LOSS_FILTER rejections (other rejections carry no trade)."""
+    return [dict(r["counterfactual"]) for r in rejected
+            if r.get("reason_code") == LOSS_FILTER and isinstance(r.get("counterfactual"), dict)]
+
+
+def failed_filters(row: dict) -> set[str]:
+    return {f.strip() for f in str(row.get("loss_filters_failed") or "").split(",") if f.strip()}
+
+
+def rule_sets(trades: list[dict], cf: list[dict]) -> dict[str, list[dict]]:
+    sets = {CURRENT: trades, OLD: trades + cf}
+    for name in FILTER_NAMES:
+        sets[f"{name} alone"] = trades + [c for c in cf if name not in failed_filters(c)]
+    return sets
+
+
+def live_canonical(native: str | None) -> str:
+    """A live MarketRegime value in the gate vocabulary (ideas.regime_vocab, through staged_replay)."""
+    from backtest.staged_replay import regime_alignment
+    label = regime_alignment({}, native)[0] if native else None
+    return label if label in REGIMES else "unknown"
+
+
+def daily_regime(row: dict) -> str:
+    """The row's ``regime``: already the gate vocabulary (TREND_UP / TREND_DOWN / RANGE; None = unavailable)."""
+    label = row.get("regime")
+    return label if label in REGIMES else "unknown"
+
+
+class IntradayRegime:
+    """Regime at a trade's entry from a sorted series of (5-minute bar close time, live MarketRegime value)."""
+
+    def __init__(self, labels: Iterable[tuple[datetime, str]]) -> None:
+        series = sorted(labels, key=lambda x: x[0])
+        self.times = [t for t, _ in series]
+        self.values = [v for _, v in series]
+
+    def __call__(self, row: dict) -> str:
+        at = datetime.fromisoformat(str(row["entry_at"]))
+        i = bisect_right(self.times, at) - 1
+        if i < 0 or at - self.times[i] > timedelta(days=LOOKBACK_DAYS):
+            return "unknown"
+        return live_canonical(self.values[i])
+
+
+def intraday_regime(rows: Iterable[dict], five_minute: list) -> IntradayRegime:
+    """The live classifier's labels on ``five_minute`` (NIFTY 5-minute bars) for every session of ``rows`` (and the
+    days before, for entries before 09:20)."""
+    from backtest.staged_replay import intraday_regimes
+    wanted: set[date] = set()
+    for row in rows:
+        day = date.fromisoformat(str(row["session"]))
+        wanted.update(day - timedelta(days=k) for k in range(LOOKBACK_DAYS + 1))
+    print(f"classifying NIFTY 5-minute regimes for {len(wanted)} calendar days ...", file=sys.stderr, flush=True)
+    labels = intraday_regimes(sorted(wanted), five_minute=five_minute)
+    return IntradayRegime(pair for series in labels.values() for pair in series)
+
+
+def scored(rows: Iterable[dict]) -> list[dict]:
+    """The verdict population of :func:`stats.summarise`: labelled, priced, holding window closed."""
+    return [r for r in rows if r.get("outcome") in LABELLED and r.get("net_rupees") is not None and horizon_closed(r)]
+
+
+def cell(rows: list[dict], gate_cache: dict, minimum: dict, key: str) -> dict:
+    m = cell_metrics(rows, gate_cache, key, [])
+    out = {k: m.get(k) for k in ("n", "sessions", "expectancy", "stressed_expectancy", "t1_rate", "break_even_t1_rate",
+                                 "ci_low", "ci_high")}
+    if out["t1_rate"] is not None and out["break_even_t1_rate"] is not None:
+        out["t1_minus_break_even"] = round(out["t1_rate"] - out["break_even_t1_rate"], 4)
+    r_rows = [{**r, "net_rupees": float(r["net_rupees"]) / float(r["risk_rupees"])} for r in rows
+              if r.get("risk_rupees") is not None and float(r["risk_rupees"]) > 0]
+    if r_rows:
+        out["net_r"] = round(sum(r["net_rupees"] for r in r_rows) / len(r_rows), 4)
+        out["net_r_n"] = len(r_rows)
+        boot = gate_cache.get("bootstrap") or {}
+        if boot and len(r_rows) >= int(boot.get("min_trades", 1)):
+            ci = bootstrap(r_rows, int(boot["samples"]), float(boot["ci_level"]), int(boot["seed"]), key + "|R")
+            out["net_r_ci"] = [ci["ci_low"], ci["ci_high"]]
+    few = (out["n"] or 0) < minimum["min_trades"] or (out["sessions"] or 0) < minimum["min_sessions"]
+    if few:
+        out["verdict"] = TOO_FEW
+    elif (out["expectancy"] or 0) > 0 and (out["stressed_expectancy"] or 0) > 0:
+        out["verdict"] = "positive after costs, stressed included"
+    else:
+        out["verdict"] = "not positive"
+    return out
+
+
+def build(trades: list[dict], cf: list[dict], regime_of: Callable[[dict], str], gate_cache: dict, minimum: dict,
+          since: str | None = None, until: str | None = None) -> dict:
+    def keep(r: dict) -> bool:
+        return layer_key(r) in LAYERS and (not since or r["session"] >= since) and (not until or r["session"] <= until)
+    trades, cf = scored(r for r in trades if keep(r)), scored(r for r in cf if keep(r))
+    affected = {(r["family"], r["side"]) for r in cf}
+    labels: dict[int, str] = {}
+    out: dict[str, list[dict]] = {}
+    for name, rows in rule_sets(trades, cf).items():
+        groups: dict[tuple, list[dict]] = defaultdict(list)
+        for r in rows:
+            if name != CURRENT and (r["family"], r["side"]) not in affected:
+                continue
+            regime = labels.setdefault(id(r), regime_of(r))
+            base = (r["family"], r["side"], layer_key(r))
+            groups[base + (regime,)].append(r)
+            groups[base + (ALL,)].append(r)
+        order = {v: i for i, v in enumerate(LAYERS)} | {v: i for i, v in enumerate(REGIMES + (ALL,))}
+        cells = []
+        for key in sorted(groups, key=lambda k: (k[0], k[1], order[k[2]], order[k[3]])):
+            family, side, layer, regime = key
+            cells.append({"family": family, "side": side, "layer": layer, "regime": regime,
+                          **cell(groups[key], gate_cache, minimum, "|".join((name,) + key))})
+        out[name] = cells
+    counts: dict[str, int] = defaultdict(int)
+    for r in trades:
+        counts[labels.get(id(r)) or regime_of(r)] += 1
+    return {"rule_sets": out, "trades": len(trades), "loss_filter_rows": len(cf),
+            "trades_by_regime": dict(sorted(counts.items())), "since": since, "until": until,
+            "min_trades": minimum["min_trades"], "min_sessions": minimum["min_sessions"],
+            "cost_stress_multiplier": gate_cache.get("cost_stress_multiplier"),
+            "ci_level": (gate_cache.get("bootstrap") or {}).get("ci_level")}
+
+
+def certification_minimum() -> dict | None:
+    """risk.yaml backtest_gate min_trades / min_sessions through the gate's own parse (None when unreadable: a caller
+    refuses or says "minimum unknown", never guesses). Shared by this report and the Backtest page read (T-2341)."""
+    from backtest.core import gate_store
+    gate = (gate_store._blocks_source(gate_store.CONFIG_DIR)[0] or {}).get("backtest_gate") or {}
+    if "min_trades" not in gate or "min_sessions" not in gate:
+        return None
+    return {"min_trades": int(gate["min_trades"]), "min_sessions": int(gate["min_sessions"])}
+
+
+def _num(value, digits: int = 0) -> str:
+    return "-" if value is None else f"{value:,.{digits}f}"
+
+
+def markdown(report: dict) -> str:
+    lines = [f"# Backtest by market regime (T-2246, T-1006 loss filters)", "",
+             f"Regime: {report.get('regime_source')} - {report.get('regime_basis')}",
+             f"Trades scored: {report['trades']:,}; LOSS_FILTER would-have-been rows: {report['loss_filter_rows']:,}; "
+             f"trades by regime: {report['trades_by_regime']}",
+             f"Rupees per lot after costs; stressed = slippage x {report['cost_stress_multiplier']}; net R interval "
+             f"{report['ci_level']} session-clustered; '{TOO_FEW}' = n < {report['min_trades']} or sessions < "
+             f"{report['min_sessions']} (risk.yaml backtest_gate)."
+             + (f" Sessions {report['since'] or '...'} to {report['until'] or '...'}." if report["since"] or report["until"]
+                else ""), ""]
+    for name, cells in report["rule_sets"].items():
+        lines += [f"## {name}", "", "| family | side | layer | regime | n | exp Rs | stressed Rs | T1 vs BE | net R [CI] | verdict |",
+                  "|---|---|---|---|---:|---:|---:|---|---|---|"]
+        for c in cells:
+            t1 = "-" if c.get("t1_rate") is None else (
+                f"{c['t1_rate']:.0%} vs {c['break_even_t1_rate']:.0%}" if c.get("break_even_t1_rate") is not None
+                else f"{c['t1_rate']:.0%} vs -")
+            ci = c.get("net_r_ci")
+            r = "-" if c.get("net_r") is None else f"{c['net_r']:+.3f}" + (f" [{ci[0]:+.2f}, {ci[1]:+.2f}]" if ci else "")
+            lines.append(f"| {c['family']} | {c['side']} | {c['layer']} | {c['regime']} | {c['n']:,} | "
+                         f"{_num(c.get('expectancy'))} | {_num(c.get('stressed_expectancy'))} | {t1} | {r} | {c['verdict']} |")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m backtest.core.regime_report", description=__doc__.split("\n")[0])
+    parser.add_argument("--regime-source", choices=("intraday", "daily"), default="intraday")
+    parser.add_argument("--since", help="first session (YYYY-MM-DD), e.g. the T-1008 fresh holdout")
+    parser.add_argument("--until", help="last session (YYYY-MM-DD)")
+    parser.add_argument("--root", type=Path, help="replay data root (default: config/backtest.yaml / MIA_BACKTEST_DATA_DIR)")
+    parser.add_argument("--out", type=Path, help="folder for regime_report.json + regime_report.md (default: reports dir)")
+    parser.add_argument("--format", choices=("md", "json"), default="md", help="what is printed to stdout")
+    args = parser.parse_args(argv)
+
+    from backtest.paths import reports_dir
+    config = load_config()
+    root = args.root or data_root(config)
+    if root is None or not Path(root).is_dir():
+        print("no replay data root found (config/backtest.yaml data.roots or MIA_BACKTEST_DATA_DIR)", file=sys.stderr)
+        return 2
+    data = config.get("data") or {}
+    trades_path = Path(root) / data.get("trades_file", "backtest/trades.jsonl")
+    rejected_path = Path(root) / data.get("rejected_candidates_file", "backtest/rejected_candidates.jsonl")
+    minimum = certification_minimum()
+    if minimum is None:
+        print("risk.yaml backtest_gate min_trades / min_sessions unreadable: refusing a report without the "
+              "certification minimum", file=sys.stderr)
+        return 2
+    trades = list(read_jsonl(trades_path))
+    if not trades:
+        print(f"no trades in {trades_path}", file=sys.stderr)
+        return 2
+    cf = counterfactuals(read_jsonl(rejected_path))
+    if args.regime_source == "daily":
+        regime_of: Callable[[dict], str] = daily_regime
+        basis = "the row's regime: NIFTY daily trend as of the previous close (backtest.selection.regime, the gate's)"
+    else:
+        from backtest.core.data import Cache
+        benchmark = (config.get("stats") or {}).get("regime_benchmark", "NIFTY 50")
+        regime_of = intraday_regime(trades + cf, Cache(Path(root), config).bars("5minute", benchmark))
+        if not regime_of.times:
+            print(f"no {benchmark} 5-minute bar classified under {root} (backtest cache 5minute): refusing a report "
+                  "with every trade 'unknown'", file=sys.stderr)
+            return 2
+        basis = ("live classifier ideas.ideas.regime.classify_regime on NIFTY 5-minute candles at the last bar "
+                 "closed by the entry (breadth INSUFFICIENT: REPLAY approximation), mapped by ideas.regime_vocab")
+    report = build(trades, cf, regime_of, config.get("gate_cache") or {}, minimum, args.since, args.until)
+    report = {"generated_at": datetime.now(timezone.utc).isoformat(), "regime_source": args.regime_source,
+              "regime_basis": basis, "trades_file": str(trades_path), "rejected_file": str(rejected_path),
+              "trades_file_mtime": datetime.fromtimestamp(trades_path.stat().st_mtime, timezone.utc).isoformat(),
+              **report}
+    out = args.out or reports_dir() / "regime_report"
+    out.mkdir(parents=True, exist_ok=True)
+    text = markdown(report)
+    (out / "regime_report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
+    (out / "regime_report.md").write_text(text, encoding="utf-8")
+    print(json.dumps(report, indent=1) if args.format == "json" else text)
+    print(f"written {out / 'regime_report.json'} and {out / 'regime_report.md'}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

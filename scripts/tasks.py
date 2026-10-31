@@ -4,7 +4,7 @@ Owner, 17 Oct 2026: "db should be the single source of truth" (R-109).
 
 Where the truth lives
 - The task database: SQLite at `.collaboration/tasks.sqlite3` (git-ignored, WAL + busy_timeout through
-  `market_observability.sqlite_pool`). Every write goes through this CLI, inside one IMMEDIATE transaction.
+  `shared.observability.sqlite_pool`). Every write goes through this CLI, inside one IMMEDIATE transaction.
 - Its committed form: `docs/board.json`, a lossless, canonical dump of the database (one board element per line, so
   a git diff shows one ticket per line). It is written by the same transaction as the database and is how the record
   travels between machines and into the release gate's git archive. On any machine the database is rebuilt from it
@@ -54,7 +54,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "mia"))
-from market_observability.sqlite_pool import pooled_connection  # noqa: E402  (WAL + busy_timeout, CLAUDE.md)
+from shared.observability.sqlite_pool import pooled_connection  # noqa: E402  (WAL + busy_timeout, CLAUDE.md)
 
 SCHEMA_VERSION = 2          # 2 (T-1625): items carry status dates; schema 1 is still read (and migrated)
 READABLE_SCHEMAS = (1, 2)
@@ -343,9 +343,9 @@ def backfill_dates(elements: list[dict], history: list[tuple[int, dict[str, str]
 # --------------------------------------------------------------------------------------------- status block
 
 def _page_module():
-    """The Development page's own state rule (mia/server/src/services/development_workspace.py), so this block
+    """The Development page's own state rule (mia/broker/src/services/development_workspace.py), so this block
     and the page always show the same numbers (user, 5 Oct)."""
-    path = REPO / "mia" / "server" / "src" / "services" / "development_workspace.py"
+    path = REPO / "mia" / "broker" / "src" / "services" / "development_workspace.py"
     spec = importlib.util.spec_from_file_location("development_workspace", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -716,8 +716,8 @@ def _sort_key(item_id: str):
     return (m.group(1), int(m.group(2))) if m else (item_id, 0)
 
 
-# T-1476: a task row's owner is one of the people mia/server's development page accepts
-# (mia/server/tests/test_development_workspace.py); R-/D- rows keep their "Claude (user)" style owners.
+# T-1476: a task row's owner is one of the people mia/broker's development page accepts
+# (mia/broker/tests/test_development_workspace.py); R-/D- rows keep their "Claude (user)" style owners.
 TASK_OWNERS = ("Claude", "Claude B", "Codex", "User")
 TASK_KINDS = ("T", "C", "RV")
 

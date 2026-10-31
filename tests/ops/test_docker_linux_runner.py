@@ -97,6 +97,6 @@ def test_t1750_no_comment_names_run_docker_sh_as_a_deploy_runner():
     # service token / volumes / news writer / Kite redirect, a freeze-guard caller or a stack runner
     for rel in ("deploy/docker/compose.yaml", "deploy/docker/compose.ai-always.yaml", "deploy/docker/environments.json",
                 "deploy/ops.conf", "deploy/live-machines.txt", "scripts/market_hours_guard.py",
-                "mia/market_observability/page_timing.py", "mia/market_observability/service_token.py",
+                "mia/shared/observability/page_timing.py", "mia/shared/observability/service_token.py",
                 "docs/architecture/owners.yaml"):
         assert "run-docker.sh" not in (ROOT / rel).read_text(encoding="utf-8-sig"), rel

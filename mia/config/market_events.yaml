@@ -33,7 +33,7 @@ http:
   max_total_seconds: 90
 
 # Restrict NSE corporate events to F&O underlyings, read from the Kite NFO catalogue that
-# `python -m replay_lab.tools.catalogue` caches. If the catalogue is missing every symbol is kept
+# `python -m backtest.tools.catalogue` caches. If the catalogue is missing every symbol is kept
 # and the run status notes `universe: UNFILTERED`.
 fo_universe_only: true
 kite_catalogue_file: replay_lab/data/catalogue/nfo_options.json
@@ -77,7 +77,7 @@ sources:
     # The list published in the evening is for the NEXT trading day: the timer's skip-check targets the next
     # trading day from this IST time on, today before it.
     evening_cutoff_ist: "16:00"
-    # Re-use the existing Orchestrator ban-list store (orchestrator/ban_list.py) through its API instead of a
+    # Re-use the existing Orchestrator ban-list store (ideas/ban_list.py) through its API instead of a
     # second store. Empty string = do not push. Env MARKET_EVENTS_BAN_PUSH_URL overrides.
     push_url: "http://127.0.0.1:8001/api/orchestrator/ban-list"
 

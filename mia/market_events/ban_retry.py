@@ -15,7 +15,7 @@ from typing import Callable
 
 import httpx
 
-import market_schedule
+import shared.session
 from market_events.store import IST
 
 
@@ -26,7 +26,7 @@ def target_date(now: datetime, is_trading_day: Callable[[date], bool], cutoff: s
     miss one)."""
     local = now.astimezone(IST)
     day = local.date()
-    resolved = market_schedule.resolve_time(cutoff, day)
+    resolved = shared.session.resolve_time(cutoff, day)
     after = resolved is None or local.time().replace(tzinfo=None) >= resolved
     if after:
         day += timedelta(days=1)
@@ -61,7 +61,7 @@ def skip_reason(config: dict, *, now: datetime | None = None,
     cfg = (config.get("sources") or {}).get("nse_fo_ban") or {}
     if is_trading_day is None:
         try:
-            from batch_scheduler.jobs import ExchangeCalendar, load_settings
+            from jobs.jobs import ExchangeCalendar, load_settings
             is_trading_day = ExchangeCalendar(load_settings().calendar_file).is_trading_day
         except Exception:  # calendar unreadable: fetch rather than miss a list
             return None

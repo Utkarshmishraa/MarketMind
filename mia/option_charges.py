@@ -2,12 +2,12 @@
 
 Every MIA caller that turns option premium into rupees of charges calls THIS module: the risk budget and the
 option guide (planning), the daily budget (one order), the paper ledger, session outcomes and the replay
-labeller (``replay_lab.outcomes.costs_for``), the signal-engine validation model and the Trade Tracker's
-fills-based legs (``trade_tracker.fills_basis.charges``). No other module may compute option charges (guard:
-``orchestrator/tests/test_t955_option_charges.py``).
+labeller (``backtest.outcomes.costs_for``), the signal-engine validation model and the Trade Tracker's
+fills-based legs (``trades.fills_basis.charges``). No other module may compute option charges (guard:
+``ideas/tests/test_t955_option_charges.py``).
 
-Standalone on purpose (like market_schedule.py): standard library only, no imports from orchestrator,
-replay_lab, signal_engine, trade_tracker or server. It works on the already-loaded config/costs.yaml dict;
+Standalone on purpose (like shared/session.py): standard library only, no imports from orchestrator,
+backtest, collector, trades or server. It works on the already-loaded config/costs.yaml dict;
 the rates and their primary sources (NSE circulars FA73061 / FATAX73524, BSE notice 20240927-37, NSE stamp page,
 SEBI Schedule III, zerodha.com/charges) are cited in costs.yaml itself.
 

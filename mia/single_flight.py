@@ -1,5 +1,5 @@
 """T-1967: THE single-flight rule of every batched quote fetch, shared by market-data (its Kite option-quote and /quotes
-REST fetches, insight_data/chain.py) and decisions (its Insight option-quotes batches, orchestrator/ideas/liquidity.py).
+REST fetches, market_data/chain.py) and decisions (its Insight option-quotes batches, ideas/ideas/liquidity.py).
 Imports no service package.
 
 A reader with names it has no answer for waits only for the fetches in flight that cover one of its names, and starts

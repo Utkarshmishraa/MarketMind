@@ -4,22 +4,22 @@ Read-only audit. Every gap below was checked in the source with a search and has
 not be checked on this run are listed as NOT CHECKED, never guessed. Nothing here changes code.
 
 ## Verified gaps
-1. **Fixed-offset IST constants outside the decisions engine (rule: one IST via orchestrator.clock / market_schedule).**
-   22 modules outside `mia/orchestrator` build their own `timezone(timedelta(hours=5, minutes=30))`. The t1530 guard
-   (`tests/ops/test_t1530_one_set_per_concept.py:181`) scans only `mia/orchestrator/` (since T-1852 also
-   `mia/replay_lab/sandbox/`). Examples: `mia/market_schedule.py:44` (the session owner itself),
-   `mia/market_contracts/session_date.py:8`, `mia/insight_data/kite.py:27`, `mia/insight_data/options.py:16`,
-   `mia/insight_data/history_days.py:52`, `mia/server/src/services/market_state_service.py:24`,
-   `mia/server/src/controllers/session_controller.py:26`, `mia/signal_engine/service.py:32`, `mia/signal_engine/bars.py:31`,
-   `mia/signal_engine/rules.py:22`, `mia/trade_tracker/analytics.py:24`, `mia/trade_tracker/manual_trades.py:22`,
-   `mia/stream_quote.py:29`, `mia/replay_lab/alert_check.py:51`, `mia/data_backup/storage_survey.py:39`. Inside
+1. **Fixed-offset IST constants outside the decisions engine (rule: one IST via ideas.clock / shared.session).**
+   22 modules outside `mia/ideas` build their own `timezone(timedelta(hours=5, minutes=30))`. The t1530 guard
+   (`tests/ops/test_t1530_one_set_per_concept.py:181`) scans only `mia/ideas/` (since T-1852 also
+   `mia/backtest/sandbox/`). Examples: `mia/shared/session.py:44` (the session owner itself),
+   `mia/shared/contracts/session_date.py:8`, `mia/market_data/kite.py:27`, `mia/market_data/options.py:16`,
+   `mia/market_data/history_days.py:52`, `mia/broker/src/services/market_state_service.py:24`,
+   `mia/broker/src/controllers/session_controller.py:26`, `mia/collector/service.py:32`, `mia/collector/bars.py:31`,
+   `mia/collector/rules.py:22`, `mia/trades/analytics.py:24`, `mia/trades/manual_trades.py:22`,
+   `mia/stream_quote.py:29`, `mia/backtest/alert_check.py:51`, `mia/data_backup/storage_survey.py:39`. Inside
    orchestrator there are 23 more on the shrink-only list (`IST_CONSTANT_KNOWN`, t1530:132).
    Proposed ticket: widen the guard to all of `mia/` with a shrink-only known list, then move each module with its own
    output check (fixed offset vs ZoneInfo differ in tzname).
 2. **Raw `sqlite3.connect` outside connect_db / Repository.connect (rule: WAL + busy_timeout).** 46 calls in non-test
-   code, e.g. `mia/server/src/services/wealth_db.py` (3), `mia/data_backup/snapshot.py:221,234`,
-   `mia/batch_scheduler/store_move.py:126`, `mia/orchestrator/option_guide.py:304`, `mia/insight_data/settle_reconcile.py:41`,
-   `mia/orchestrator/storage.py` (2). Most of them open read-only (`mode=ro`) on purpose. The architecture rules check store
+   code, e.g. `mia/broker/src/services/wealth_db.py` (3), `mia/data_backup/snapshot.py:221,234`,
+   `mia/jobs/store_move.py:126`, `mia/ideas/option_guide.py:304`, `mia/market_data/settle_reconcile.py:41`,
+   `mia/ideas/storage.py` (2). Most of them open read-only (`mode=ro`) on purpose. The architecture rules check store
    ownership (`tests/ops/architecture/rules.py:73` kind `sqlite_store`), not which opener is used, so a new raw writer
    would pass. Proposed ticket: one read-only opener in the shared plumbing, plus a guard on the opener.
 3. **Readers of the retired TEST store remain in config (follow-up of T-1851).** `mia/config/backtest.yaml:43`
@@ -29,9 +29,9 @@ not be checked on this run are listed as NOT CHECKED, never guessed. Nothing her
    Proposed ticket: point the backtest and selection readers at Test-a-day run stores or the live store, then delete
    the names.
 4. **Runtime loop inventory has no single list.** 66 `while True` loops in non-test service code (orchestrator 10 files,
-   e.g. `mia/orchestrator/api.py:160,190,210,233`, `mia/orchestrator/decision_scheduler.py:164`,
-   `mia/orchestrator/ideas/service.py:1729,1787`, `mia/orchestrator/ideas/early_exit.py:653`,
-   `mia/orchestrator/ideas/picks.py:1087`; trade_tracker 4, aiad api 4, insight_data 3, signal_engine 2, server 4).
+   e.g. `mia/ideas/api.py:160,190,210,233`, `mia/orchestrator/decision_scheduler.py:164`,
+   `mia/ideas/ideas/service.py:1729,1787`, `mia/ideas/ideas/early_exit.py:653`,
+   `mia/ideas/ideas/picks.py:1087`; trades 4, aiad api 4, market_data 3, collector 2, server 4).
    `tests/ops/architecture/index.py` records schedulers as facts, but no document lists each loop with its owner,
    cadence and off-market behaviour (the time-aware rule). Proposed ticket: generate the loop list from the index.
 
