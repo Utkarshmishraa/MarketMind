@@ -715,6 +715,7 @@ class Collector:
         self._bar_lease: Dict[int, dict] = {}
         self._bar_symbol: Dict[int, str] = {}                # token -> contract symbol, while bar-leased
         self.bar_lease_refused: Dict[str, int] = {}
+        self.bar_lease_evicted: Dict[str, int] = {}          # T-2526: by the evicted lease's tier
         self.bar_lease_expired = 0
         self.on_bar_lease_end: Optional[Callable[[int, str, str], None]] = None   # (token, symbol, reason)
         # T-1552 item 5: order updates (ticker thread -> list under the lock -> ring buffer on the loop)
@@ -1016,7 +1017,10 @@ class Collector:
         subscribed on the one connection (a watch lease of ``tier``), their ticks spooled to the day's tick tape and
         built into 1m bars by the engine. Returns ``{"started": [...], "renewed": [...], "refused": {token: reason}}``.
         Refusal reasons: DISABLED, UNIVERSE (a pinned universe token already has bars), BAD_SYMBOL, SYMBOL_TAKEN,
-        CAP (leases.max_contracts), WATCH_CAP (the shared watch room)."""
+        CAP (leases.max_contracts), WATCH_CAP (the shared watch room).
+        T-2526: the cap is tier-aware (D open positions > C ideas and Desk cards > P fast-pass picks). When it is full
+        a new lease evicts the lowest-tier, oldest bar lease of a strictly lower tier (ended EVICTED_BY_TIER) and is
+        refused CAP only when none is held, so a D lease is never refused while a C or P lease holds the room."""
         ttl = min(max(1.0, float(ttl_s if ttl_s is not None else self.bar_lease_ttl)), self.bar_lease_max_ttl)
         tier = normalise(tier, default="C")
         now = self._clock()
@@ -1030,6 +1034,7 @@ class Collector:
 
         for token, symbol in sorted(contracts.items()):
             token, symbol = int(token), str(symbol or "").strip().upper()
+            victim = None
             if not self.bar_lease_enabled:
                 refuse(token, "DISABLED")
             elif token in self._pinned:
@@ -1038,11 +1043,17 @@ class Collector:
                 refuse(token, "BAD_SYMBOL")
             elif taken.get(symbol, token) != token or self._bar_symbol.get(token, symbol) != symbol:
                 refuse(token, "SYMBOL_TAKEN")
-            elif token not in self._bar_lease and len(self._bar_lease) >= self.bar_lease_max:
+            elif token not in self._bar_lease and len(self._bar_lease) >= self.bar_lease_max and (
+                    victim := eviction_victim({t: (r["tier"], r["since"]) for t, r in self._bar_lease.items()}, tier)
+            ) is None:
                 refuse(token, "CAP")
-            elif self.want([token], ttl, tier):
-                refuse(token, "WATCH_CAP")
             else:
+                if victim is not None:
+                    taken.pop(self._bar_lease[victim]["symbol"], None)
+                    self._evict_bar_lease(victim)
+                if self.want([token], ttl, tier):
+                    refuse(token, "WATCH_CAP")
+                    continue
                 held = self._bar_lease.get(token)
                 if held is None:
                     self._bar_lease[token] = {"symbol": symbol, "tier": tier, "end": now + ttl, "since": now}
@@ -1071,22 +1082,36 @@ class Collector:
         return {"leases": rows, "count": len(rows), "cap": self.bar_lease_max, "enabled": self.bar_lease_enabled,
                 "ttl_s": self.bar_lease_ttl, "max_ttl_s": self.bar_lease_max_ttl,
                 "refused": dict(self.bar_lease_refused), "expired": self.bar_lease_expired,
+                "evicted": dict(self.bar_lease_evicted),
                 "cap_source": "leases.max_contracts, inside ws.watch_max; Kite allows 3000 instruments per WebSocket "
                               "connection (https://kite.trade/docs/connect/v3/websocket/, retrieved 2026-10-22)"}
+
+    def _evict_bar_lease(self, token: int) -> None:
+        """T-2526: a higher-tier bar lease takes this one's place in the cap. Its watch lease goes too unless a reader
+        holds the token at a higher tier than the bar lease (that reader's lease is not this lease's to end)."""
+        tier = self._bar_lease[token]["tier"]
+        self.bar_lease_evicted[tier] = self.bar_lease_evicted.get(tier, 0) + 1
+        watched = self._watch_tier.get(token)
+        if watched is not None and RANK_OF.get(watched[0], 9) >= RANK_OF.get(tier, 9):
+            self._watch_tier.pop(token, None)
+            self._watch_lease.pop(token, None)
+        self._end_bar_lease(token, "EVICTED_BY_TIER")
+
+    def _end_bar_lease(self, token: int, reason: str) -> None:
+        row = self._bar_lease.pop(token)
+        symbol = self._bar_symbol.pop(token, row["symbol"])
+        self.bar_lease_expired += 1
+        _emit("bar_lease_ended", token=token, reason=reason, leased=len(self._bar_lease))
+        if self.on_bar_lease_end is not None:
+            self.on_bar_lease_end(token, symbol, reason)
 
     def _end_bar_leases(self, now: float) -> None:
         """A bar lease ends when its time runs out or its watch lease is gone (evicted by a higher tier)."""
         for token in list(self._bar_lease):
             row = self._bar_lease[token]
             reason = "EXPIRED" if row["end"] < now else "EVICTED" if token not in self._watch_lease else None
-            if reason is None:
-                continue
-            del self._bar_lease[token]
-            symbol = self._bar_symbol.pop(token, row["symbol"])
-            self.bar_lease_expired += 1
-            _emit("bar_lease_ended", token=token, reason=reason, leased=len(self._bar_lease))
-            if self.on_bar_lease_end is not None:
-                self.on_bar_lease_end(token, symbol, reason)
+            if reason is not None:
+                self._end_bar_lease(token, reason)
 
     def _apply_watch(self) -> None:
         now = self._clock()
@@ -1421,7 +1446,8 @@ class Collector:
                 # T-1314: everything pinned at connect (universe, index FUTs, the quote-only core), outside the cap
                 "pinned": {"subscribed": len(self._pinned), "core": sorted(self.universe.core)},
                 "bar_leases": {"leased": len(self._bar_lease), "cap": self.bar_lease_max, "enabled": self.bar_lease_enabled,
-                               "refused": dict(self.bar_lease_refused), "expired": self.bar_lease_expired},
+                               "refused": dict(self.bar_lease_refused), "expired": self.bar_lease_expired,
+                               "evicted": dict(self.bar_lease_evicted)},
                 "order_updates": {"seq": self.order_seq, "received": self.order_updates_in,
                                   "kept": len(self.order_updates_kept)},
                 "subscriptions": tier_report(len(self.universe.tokens), self._watch_tier, KITE_INSTRUMENTS_PER_CONNECTION,

@@ -139,7 +139,10 @@ async def live_prices_stream(symbols: str | None = Query(default=None)) -> Strea
             async with httpx.AsyncClient(timeout=httpx.Timeout(connect=5, read=None, write=5, pool=5)) as client:
                 # DF-4 / T-808, T-1314: chart and page prices are tier V, the lowest lease: the Desk's contracts (C)
                 # and the Tracker's open positions (D) evict them, never the reverse. Universe tokens are pinned.
-                async with client.stream("GET", f"{engine}/ticks/stream", params={"tokens": ",".join(token_symbols), "tier": "V"}) as response:
+                # T-2528: the read leases the tokens, so it is a POST with the service token.
+                from shared.observability.service_token import service_headers
+                async with client.stream("POST", f"{engine}/ticks/stream", headers=service_headers(),
+                                         params={"tokens": ",".join(token_symbols), "tier": "V"}) as response:
                     if response.status_code != 200:
                         yield f"data: {_json.dumps({'source': 'none', 'prices': [], 'error': 'ticker_stream_unavailable'})}\n\n"
                         return

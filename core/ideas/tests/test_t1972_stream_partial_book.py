@@ -58,7 +58,7 @@ def _engine(monkeypatch, ticks: dict[int, dict]):
         async def __aexit__(self, *a):
             return False
 
-        async def get(self, url, params=None):
+        async def post(self, url, params=None, headers=None):
             asked = [int(t) for t in params["tokens"].split(",")]
             return Resp({"ws": {"connected": True, "symbol_live_after_s": 180}, "subscribed": asked,
                          "ticks": {str(t): v for t, v in ticks.items() if t in asked}})

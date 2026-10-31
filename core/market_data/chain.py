@@ -25,6 +25,7 @@ from market_data.domain.chain_view import (ATM_BAND_STEPS, ENGINE_TICK_MAX_AGE, 
                                             kite_time, last_session_boundary, last_session_move,
                                             oi_analytics_from_chain, quiet_rows, serve_window, tick_quote)
 from shared.contracts.strikes import atm_strike
+from shared.observability.service_token import service_headers   # T-2528
 from quote_tape import QuoteTape
 
 log = logging.getLogger(__name__)
@@ -51,7 +52,7 @@ REST_SERVE_STALE_MAX = 300.0
 # inside it and inside kite.QUOTE_BATCH (400), so a fetch is always exactly ONE Kite /quote call.
 OPTION_QUOTE_FETCH_MAX = 200
 # T-1314 (T-1305 live profile 22 Oct: option-quotes waited its full 2.0 s on Kite REST, the quote budget at ~80%): a
-# contract is answered first from the signal engine's live Kite WebSocket ticks (GET /ticks/latest, tier C: the read
+# contract is answered first from the signal engine's live Kite WebSocket ticks (POST /ticks/latest, tier C: the read
 # also keeps the contract subscribed); Kite REST (/quote) is only the fallback for contracts with no fresh, two-sided
 # tick. Technical bounds, no trading value: a tick older than ENGINE_TICK_MAX_AGE is not used (the same 10 s as the
 # Desk's IDEAS_WS_QUOTE_MAX_AGE_SECONDS default), the engine read is given ENGINE_TICK_TIMEOUT, and an engine that did
@@ -801,14 +802,14 @@ class InsightData:
 
     async def _engine_ticks(self, tokens: list[int], tier: str = "C") -> dict:
         """The engine's ``/ticks/latest`` body for ``tokens`` (ws state, ticks, which tokens the socket holds); raises on
-        any trouble (caller backs off). The read leases the tokens at ``tier`` (C contracts, V page prices). Read-only
-        loopback GET: it never calls Kite and carries no credential."""
+        any trouble (caller backs off). The read leases the tokens at ``tier`` (C contracts, V page prices), so it is a POST
+        with the machine's service token (T-2528); it never calls Kite."""
         base = engine_base()
         if base is None:
             raise OSError("no acceptable SIGNAL_ENGINE_URL")
         async with httpx.AsyncClient(timeout=ENGINE_TICK_TIMEOUT) as client:
-            response = await client.get(f"{base}/ticks/latest",
-                                        params={"tokens": ",".join(str(t) for t in tokens), "tier": tier})
+            response = await client.post(f"{base}/ticks/latest", headers=service_headers(),
+                                         params={"tokens": ",".join(str(t) for t in tokens), "tier": tier})
         response.raise_for_status()
         body = response.json()
         return body if isinstance(body, dict) else {}

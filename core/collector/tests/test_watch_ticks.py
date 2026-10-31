@@ -156,14 +156,14 @@ def test_ticks_endpoints_lease_and_stream():
 
     engine = SimpleNamespace(collector=Col(), disabled=False)
     client = TestClient(create_app(engine))
-    body = client.get("/ticks/latest", params={"tokens": "7,8"}).json()
+    body = client.post("/ticks/latest", params={"tokens": "7,8"}).json()
     assert body["ticks"]["7"]["ltp"] == 10.5 and "8" not in body["ticks"] and engine.collector.wanted == [[7, 8]]
-    assert client.get("/ticks/latest", params={"tokens": "7;drop"}).status_code == 422
-    with client.stream("GET", "/ticks/stream", params={"tokens": "7", "once": "true"}) as response:
+    assert client.post("/ticks/latest", params={"tokens": "7;drop"}).status_code == 422
+    with client.stream("POST", "/ticks/stream", params={"tokens": "7", "once": "true"}) as response:
         for line in response.iter_lines():
             if line.startswith("data:"):
                 payload = json.loads(line[5:])
                 break
     assert payload["ticks"]["7"]["ltp"] == 10.5 and payload["ws"]["connected"] is True
-    off = TestClient(create_app(SimpleNamespace(collector=None, disabled=True))).get("/ticks/latest", params={"tokens": "7"})
+    off = TestClient(create_app(SimpleNamespace(collector=None, disabled=True))).post("/ticks/latest", params={"tokens": "7"})
     assert off.json()["ws"]["connected"] is False

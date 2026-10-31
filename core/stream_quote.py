@@ -1,7 +1,7 @@
 """THE freshness rule of a price read from the signal engine's Kite WebSocket (T-1148, owner 24 Oct 2026).
 
 Owner, 24 Oct 2026: "lets get data from stream as that's more reliable and fast". Market-data's quote routes and the
-decisions readers both read the engine's ``GET /ticks/latest`` view; this module is the one rule both apply to one
+decisions readers both read the engine's ``POST /ticks/latest`` view; this module is the one rule both apply to one
 token of that view, so the two services can never disagree on what the stream vouches for:
 
 * ``LIVE``: the engine received a packet for the token within ``max_age_s`` (10 s, the existing

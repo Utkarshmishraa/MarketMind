@@ -46,7 +46,7 @@ class _Engine:
             async def __aexit__(self, *exc):
                 return False
 
-            async def get(self, url, params=None):
+            async def post(self, url, params=None, headers=None):
                 engine.reads += 1
                 body = {"ws": {"connected": engine.connected, "state": "connected", "symbol_live_after_s": 180.0},
                         "ticks": {str(QUIET["instrument_token"]): _packet(engine.age)},

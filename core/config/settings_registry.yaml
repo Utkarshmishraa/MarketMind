@@ -609,7 +609,7 @@ settings:
     path: option_bars_lease_picks
   default: true
   label: Lease the fast pass's picked option contracts into the stream
-  meaning: 'T-2430: while option_bars_source is measure or stream (and option_bars_lease is on), the fast pass also leases the option contracts it picks for its hot symbols (tier C, 150 s, renewed by every pass that picks them) right before reading their 1-minute bars, so stream mode serves them from the engine and measure compares them. At most data.option_bars_pick_lease_max picks are held at once. Off = no pick lease (picks read from Kite history, as before). Changes no idea, entry or exit while option_bars_source is kite_history or measure.'
+  meaning: 'T-2430: while option_bars_source is measure or stream (and option_bars_lease is on), the fast pass also leases the option contracts it picks for its hot symbols (tier P, the lowest, 150 s, renewed by every pass that picks them) right before reading their 1-minute bars, so stream mode serves them from the engine and measure compares them. At most data.option_bars_pick_lease_max picks are held at once. Off = no pick lease (picks read from Kite history, as before). Changes no idea, entry or exit while option_bars_source is kite_history or measure.'
   unit: on/off
   range: true | false
   risk_class: OPERATIONS
@@ -639,7 +639,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Edit option_bars_pick_lease_max in core/config/ideas.yaml outside market hours, then deploy decisions (ideas); keep picks + ideas + positions well under the engine''s leases.max_contracts. Ask your developer or assistant.'
-  note: 'Arithmetic (lead 31 Oct 2026): the engine refuses any new bar lease once leases.max_contracts = 400 are held, whatever its tier (collector.lease_bars CAP), so a position''s tier-D lease must always find room. 400 - 120 picks = 280 left for open positions (D) and idea / Desk-card contracts (C): 30 Oct live held 42 such leases, the 23 Oct replay read 161 distinct option contracts in 94 minutes, so even 161 leaves 119 free (30 %). 120 picks cover the steady-state demand: about 32 option-series reads a minute on 30 Oct (09:55), at most 2 picks per hot symbol. UNCALIBRATED: a lead''s load bound, no session measured with pick leases.'
+  note: 'Arithmetic (lead 31 Oct 2026): once leases.max_contracts = 400 are held the engine refuses a new bar lease of the lowest held tier (collector.lease_bars CAP); since T-2526 a higher tier evicts the oldest lease of the lowest tier (D positions > C ideas > P picks), so picks never refuse a position''s D lease, and this max keeps picks from taking the room ideas need. 400 - 120 picks = 280 left for open positions (D) and idea / Desk-card contracts (C): 30 Oct live held 42 such leases, the 23 Oct replay read 161 distinct option contracts in 94 minutes, so even 161 leaves 119 free (30 %). 120 picks cover the steady-state demand: about 32 option-series reads a minute on 30 Oct (09:55), at most 2 picks per hot symbol. UNCALIBRATED: a lead''s load bound, no session measured with pick leases.'
 - id: engine.leases
   group: engine
   source:
@@ -654,7 +654,7 @@ settings:
     backfill: true
     backfill_sessions: 1
   label: Engine option-contract leases
-  meaning: 'How many option contracts decisions may lease into the engine''s stream at once (inside ws.watch_max), how long a lease lives after its last renewal, and the one back-fill per lease (the closed minutes before the stream started, from market-data''s day cache). Leased contracts get 1-minute bars and a recorded tick tape like the engine universe.'
+  meaning: 'How many option contracts decisions may lease into the engine''s stream at once (inside ws.watch_max), how long a lease lives after its last renewal, and the one back-fill per lease (the closed minutes before the stream started, from market-data''s day cache). Leased contracts get 1-minute bars and a recorded tick tape like the engine universe. When the cap is full a higher-tier lease (D open positions > C ideas and Desk cards > P fast-pass picks) evicts the oldest lease of the lowest tier; a lease is refused only when no lower tier is held (T-2526).'
   unit: block
   range: 'max_contracts 0-3000 (clamped to ws.watch_max); ttl_s <= max_ttl_s <= 3600; backfill_sessions 1-10'
   risk_class: OPERATIONS

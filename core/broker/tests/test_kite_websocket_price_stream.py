@@ -15,6 +15,7 @@ for candidate in (AI_APP_ROOT,):
 from src.app_factory import create_app  # noqa: E402
 from src.controllers import news_controller, prices_controller  # noqa: E402
 from src.services import broker_positions  # noqa: E402  (T-963: the one instrument-list reader)
+from shared.observability.service_token import service_headers  # noqa: E402
 
 import pytest  # noqa: E402
 
@@ -52,8 +53,8 @@ def test_prices_stream_maps_ticker_sse_and_never_calls_rest_quotes(monkeypatch):
         async def __aexit__(self, *_):
             return False
 
-        def stream(self, method, url, *, params):
-            assert method == "GET"
+        def stream(self, method, url, *, params, headers):
+            assert method == "POST" and headers == service_headers() != {}   # T-2528: the lease read needs the token
             assert url == "http://collector:8005/ticks/stream"
             assert params == {"tokens": "738561", "tier": "V"}   # T-1314: chart prices are tier V, below Desk contracts
             return StreamResponse()
@@ -97,7 +98,7 @@ def test_an_index_name_with_a_space_is_accepted(monkeypatch):
         async def __aexit__(self, *_):
             return False
 
-        def stream(self, method, url, *, params):
+        def stream(self, method, url, *, params, headers):
             asked.append(params)
             raise prices_controller.httpx.ConnectError("SIMULATED: engine not running")
 
@@ -145,7 +146,7 @@ def test_prices_stream_resolves_nfo_option_and_nse_index_alias(monkeypatch):
         async def __aexit__(self, *_):
             return False
 
-        def stream(self, method, url, *, params):
+        def stream(self, method, url, *, params, headers):
             assert params == {"tokens": "111,222", "tier": "V"}
             return StreamResponse()
 

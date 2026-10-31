@@ -12,6 +12,7 @@ import pytest
 
 from trades import live_ticks, personal_trades
 from trades.live_ticks import REST_SOURCE, WS_SOURCE, LiveTick, TickFeed
+from shared.observability.service_token import HEADER, read_token
 
 pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
 
@@ -145,7 +146,7 @@ def test_stream_reader_subscribes_the_held_tokens_and_parses_ticks():
     seen = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
-        seen["url"] = str(request.url)
+        seen["url"], seen["method"], seen["token"] = str(request.url), request.method, request.headers.get(HEADER)
         at = datetime.now(UTC).isoformat()
         line = json.dumps({"ws": {"state": "connected", "connected": True},
                            "ticks": {"1": {"ltp": 41.0, "exchange_ts": at, "recv_ts": at, "recv_epoch": 0},
@@ -166,6 +167,7 @@ def test_stream_reader_subscribes_the_held_tokens_and_parses_ticks():
 
     asyncio.run(drive())
     assert "tokens=1%2C11415554" in seen["url"] or "tokens=1,11415554" in seen["url"]
+    assert seen["method"] == "POST" and seen["token"] == read_token() is not None   # T-2528: the lease needs the token
     assert list(got[0]) == [1] and got[0][1].ltp == 41.0 and got[0][1].at_basis == "KITE_EXCHANGE_TIME"   # 99: not ours
 
 
