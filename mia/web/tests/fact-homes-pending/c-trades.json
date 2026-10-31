@@ -1,9 +1,5 @@
 {
-  "wave2": {
-    "cash": {
-      "/portfolio": "delete Cash from the Holdings KPI strip (8.2 Holdings); cash moves to the Desk Size card"
-    }
-  },
+  "wave2": {},
   "words": {},
   "kpi_count": {},
   "formatters": {
@@ -20,17 +16,6 @@
       "ageWords"
     ],
     "components/ManualTradeJournal.jsx": [
-      "rupees"
-    ],
-    "components/portfolio/PortfolioPage.jsx": [
-      "fmt",
-      "fmtCur"
-    ],
-    "components/portfolio/holdings-cards.jsx": [
-      "pct"
-    ],
-    "components/portfolio/holdings-template.jsx": [
-      "pct",
       "rupees"
     ],
     "components/StockAnalysisModal.jsx": [
