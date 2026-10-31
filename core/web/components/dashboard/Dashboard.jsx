@@ -9,7 +9,8 @@
 // Decides nothing: no Approve/Reject, no buy/sell words; the research drawer opens on demand only.
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {LAYOUT} from '@/lib/ui-layout.js';
-import {PageLayout, useDrawer, AgeChip, useAgeNow, useNow, FactTiles} from '@/components/ui';
+import {PageLayout, useDrawer, AgeChip, useAgeNow, useNow, FactTiles, ErrorState} from '@/components/ui';
+import {istDateTimeLong} from '@/lib/ist-format';
 import {ageOf} from '@/components/ui/KpiStrip';
 import {useNews} from '@/hooks/useNews';
 import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightIndices} from './useDashboardData';
@@ -122,10 +123,30 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
     news: newsView(news, monitor?.data), gap: gapFor(nifty, phase), closedUntil: closedUntil(config, phase), prevRanges,
     events: eventsView(plan?.data, plan?.error, phase, phase.next || (isAfterClose(phase.id) ? nearestSession(config?.schedule, phase.date, 1) : null)), trend: marketTrend(plan?.data, now),
     planCard: plan?.data?.session_plan ? niftyPlanView(plan.data.session_plan, nifty?.last ?? null) : null,
-    phaseCard: phaseCardView(phase, plan?.data || null),
+    phaseCard: phaseCardView(phase, plan?.data || (plan?.error ? {} : null)),
     plan: plan?.data, planError: plan?.error || '', planAsOf: plan?.data?.as_of || null, planLoading,
     dashboardAsOf: heatStamp, moverLists,
+    readFailures: {
+      indices: {error: insight?.error, retry: insight?.refetch, at: insight?.at || indexStamp, what: 'index prices'},
+      plan: {error: plan?.error, retry: plan?.refetch || plan?.reload, at: plan?.at || plan?.data?.as_of, what: 'the market plan'},
+      companies: {error: universe?.status === 'UNAVAILABLE' || universe?.status === 'DEGRADED' ? universe?.error : '', retry: universe?.refetch, at: universe?.at || heatStamp, what: 'company prices'},
+      catalogue: {error: catalogue?.error, retry: catalogue?.refetch, at: catalogue?.at, what: 'the index catalogue'},
+      monitor: {error: monitor?.error, retry: monitor?.refetch || monitor?.reload, at: monitor?.at, what: 'waiting ideas'},
+    },
   };
+}
+
+export function DashboardReadError({failure}) {
+  const stamp = failure.at ? istDateTimeLong(failure.at) : '';
+  return <ErrorState title={`Could not read ${failure.what}`}
+    message={stamp ? `Last good data: ${stamp} IST.` : 'No successful read yet.'}
+    action={<button type="button" onClick={() => failure.retry?.()}>Retry</button>} />;
+}
+export function withReadFailure(card, failure) {
+  if (!failure?.error) return card;
+  return {...card, state: undefined, reason: undefined,
+    body: <DashboardReadError failure={failure} />,
+    detail: <><DashboardReadError failure={failure} /><p>{String(failure.error)}</p></>};
 }
 
 /** An age chip for a card footer (the shared clock and age rules of the template). */
@@ -194,13 +215,13 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   };
   const cards = [];
   // T-2507 (design 8.2): act now, one line, only while ideas wait; the decision is the Desk's
-  if (view.desk?.count) cards.push({id: 'desk', title: 'Ideas on the Desk', urgency: 'act', ...(view.desk.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
+  if (view.desk?.count || view.readFailures?.monitor?.error) cards.push({id: 'desk', title: 'Ideas on the Desk', urgency: 'act', ...(view.desk.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
     body: <p className={styles.line} data-testid="desk-waiting"><a href="/orchestrator">{view.desk.count} waiting ›</a></p>});
   // T-1448: the day's NIFTY plan in every phase; its drawer keeps the status, set time, next levels, contracts and history
-  if (view.planCard) {
-    cards.push({id: 'niftyplan', title: 'NIFTY plan', urgency: 'watch', body: <NiftyPlanCard view={view.planCard} />,
-      detail: <><FactTiles tiles={niftyPlanTiles(view.planCard, now)} label="NIFTY plan: figures" testId="nifty-plan-tiles" />
-        <h3>Last sessions</h3><PlanHistory history={view.planCard.history} /></>});
+  if (view.planCard || view.readFailures?.plan?.error) {
+    cards.push({id: 'niftyplan', title: 'NIFTY plan', urgency: 'watch', body: view.planCard ? <NiftyPlanCard view={view.planCard} /> : null,
+      detail: <><FactTiles tiles={niftyPlanTiles(view.planCard || {}, now)} label="NIFTY plan: figures" testId="nifty-plan-tiles" />
+        <h3>Last sessions</h3><PlanHistory history={view.planCard?.history} /></>});
   }
   cards.push(
     indexCard('n50', view.nifty, 'NIFTY 50 today', 'NIFTY'),
@@ -222,7 +243,9 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
       // T-1076: last-close values carry their session date ("last close · Fri 16 Oct"), not just "close"
       footer: <><span className={styles.footText} title="Price moves only, not a recommendation · never an order"><span data-testid="heat-age" title={view.heatFresh?.title || undefined}>{view.heatFresh?.closed && /^last close/.test(view.heatFresh.text || '')
         ? view.heatFresh.text : heatAge.asOf ? <CardAge {...heatAge} /> : null}</span>{view.heatFresh?.closed || heatAge.asOf ? ' · ' : null}Price moves only, not a recommendation · never an order</span><GlossaryLink /></>};
-  const ordered = orderedSections('dashboard', pagePhase, [...cards, heat], card => card.urgency, pageOrder('dashboard', pagePhase));
+  const reads = {n50: 'indices', bank: 'indices', niftyplan: 'plan', events: 'plan', phase: 'plan', sectors: 'companies', moves: 'companies', heat: universe.error ? 'companies' : 'catalogue', desk: 'monitor'};
+  const shown = [...cards, heat].map(card => withReadFailure(card, view.readFailures?.[reads[card.id]]));
+  const ordered = orderedSections('dashboard', pagePhase, shown, card => card.urgency, pageOrder('dashboard', pagePhase));
   // T-1765: beside the wide heatmap every other card is one column wide (each as tall as its content, T-2115)
   return where.narrowSides ? ordered.map(c => (c.id === 'heat' ? c : {...c, w: 1})) : ordered;
 }

@@ -1,0 +1,28 @@
+import {describe, expect, it, vi} from 'vitest';
+import {renderToStaticMarkup as render} from 'react-dom/server';
+import {DashboardReadError, withReadFailure} from '../components/dashboard/Dashboard';
+describe('Dashboard read failures', () => {
+  it.each(['index prices','the market plan','company prices','the index catalogue','waiting ideas'])('names the missing %s and retries only its read', what => {
+    const retry=vi.fn(), other=vi.fn();
+    const failure={what,error:'HTTP 503 TypeError {secret: trace}',retry};
+    const element=DashboardReadError({failure});
+    const html=render(element);
+    expect(html).toContain(`Could not read ${what}`);
+    expect(html).toContain('Retry');
+    expect(html).not.toMatch(/503|TypeError|secret/);
+    element.props.action.props.onClick();
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(other).not.toHaveBeenCalled();
+  });
+  it('labels the last successful read in shared IST format', () => {
+    expect(render(<DashboardReadError failure={{what:'company prices',at:'2026-10-30T05:00:00Z'}} />)).toContain('Last good data: 30 Oct 2026, 10:30 IST.');
+  });
+  it('keeps retry in the card body instead of the generic unavailable replacement', () => {
+    const card={id:'events',title:'Events',state:'na',reason:'HTTP 503',body:'old'};
+    const failed=withReadFailure(card,{what:'the market plan',error:'HTTP 503',retry:vi.fn()});
+    expect(failed.state).toBeUndefined();
+    expect(render(failed.body)).toContain('data-ui="error-state"');
+    expect(render(failed.body)).not.toContain('503');
+    expect(withReadFailure(card,null)).toBe(card);
+  });
+});
