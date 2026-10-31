@@ -3,7 +3,7 @@ import {renderToStaticMarkup as render} from 'react-dom/server';
 import DeskCase from '../components/desk/DeskCase';
 import StepActions from '../components/desk/StepActions';
 import ReviewBlocks from '../components/desk/ReviewBlocks';
-vi.mock('../components/desk/DeskChart',()=>({hasChart:()=>false,useDeskChartOpen:()=>()=>{}}));
+vi.mock('../components/desk/DeskChart',async () => ({...await vi.importActual('../components/desk/DeskChart'),hasChart:()=>false,useDeskChartOpen:()=>()=>{}}));
 const check=html=>{
   const controls=[...html.matchAll(/<(button|a)\b([^>]*)>([\s\S]*?)<\/\1>/g)];
   expect(controls.length).toBeGreaterThan(0);
