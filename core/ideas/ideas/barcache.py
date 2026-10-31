@@ -48,13 +48,18 @@ _LAST_SECOND = timedelta(seconds=1)
 ANSWERED_GRACE = timedelta(seconds=HISTORY_COMPLETE_GRACE_SECONDS)
 
 
+def _grid(interval: str, at: datetime) -> tuple[datetime, datetime, timedelta]:
+    """(``at`` in IST, the day's 09:15-IST bar-grid anchor, the bar length) of ``interval``; a naive ``at`` is IST."""
+    local = at.astimezone(IST) if at.tzinfo else at.replace(tzinfo=IST)
+    anchor = local.replace(hour=9, minute=15, second=0, microsecond=0)
+    return local, anchor, timedelta(minutes=INTERVAL_MINUTES[interval])
+
+
 def last_completed_open(interval: str, now: datetime) -> datetime:
     """Open (IST) of the last bar of ``interval`` that has closed by ``now``. Kite's intraday bars open on a grid
     anchored at 09:15 IST (60m bars at 09:15, 10:15, ...), so the bar holding ``now`` opens at ``now`` aligned down to
     that grid and the one before it is the last closed bar. A naive ``now`` is read as IST."""
-    local = now.astimezone(IST) if now.tzinfo else now.replace(tzinfo=IST)
-    step = timedelta(minutes=INTERVAL_MINUTES[interval])
-    anchor = local.replace(hour=9, minute=15, second=0, microsecond=0)
+    local, anchor, step = _grid(interval, now)
     return anchor + step * ((local - anchor) // step) - step
 
 
@@ -63,6 +68,30 @@ def completed_end(interval: str, now: datetime) -> datetime:
     open + bar - 1 s (Kite takes whole seconds). Strictly inside that bar, so it selects the same bars whether the
     history API treats ``to`` as inclusive or exclusive."""
     return last_completed_open(interval, now) + timedelta(minutes=INTERVAL_MINUTES[interval]) - _LAST_SECOND
+
+
+def first_open_from(interval: str, at: datetime) -> datetime:
+    """Open (IST) of the first bar of ``interval`` that opens at or after ``at`` (the 09:15-IST grid of
+    ``last_completed_open``). A naive ``at`` is read as IST."""
+    local, anchor, step = _grid(interval, at)
+    return anchor - step * ((anchor - local) // step)
+
+
+async def read_closed(read, token: int, interval: str, start: datetime, now: datetime) -> list:
+    """T-1976: the CLOSED bars of [start, now] through ``read(token, interval, from, to)`` (the one bar path), for a
+    display read (Desk chart, idea review) whose ``start`` is any instant (now - 20 days, an entry time). Live 26 Oct:
+    such a window (``from`` inside a bar, ``to`` = now) has edges market-data cannot split into its day pieces, so it
+    was an exact window that is never stored (it holds the forming bar) and every read was a whole multi-day Kite call
+    (the Desk chart polls every 30 s). The window now starts at the first bar opening at or after ``start`` and ends inside
+    the last closed bar (``completed_end``): the same bars (a bar is in when it opens at or after ``start``; the forming
+    bar was always dropped by these readers), and market-data serves every bar it holds, asking Kite only for new ones.
+    Intervals off the intraday grid (``day``) keep the window as asked. No closed bar in the window: [] with no read."""
+    if interval not in INTERVAL_MINUTES:
+        return await read(token, interval, start, now)
+    first, end = first_open_from(interval, start), completed_end(interval, now)
+    if end < first:
+        return []
+    return await read(token, interval, first, end)
 
 
 _QUIET_MEMO: list[tuple[datetime, tuple]] = []   # (now, its session answers): a pass asks with one ``now``

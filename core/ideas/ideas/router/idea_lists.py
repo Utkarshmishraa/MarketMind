@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -13,6 +13,7 @@ from fastapi.responses import Response
 from ideas import clock as clk
 from ideas import test_mode
 from ideas.http_perf import IDEAS_CHANGE_TYPES, READ_REVALIDATE_SECONDS, json_body, read_versions
+from ideas.ideas.barcache import read_closed
 from ideas.ideas.ranking import idea_segment, top_view
 from ideas.ideas.router import shared
 from ideas.ideas.series import IST, Bar
@@ -233,12 +234,13 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
 
     async def idea_bars(idea: dict, mode: str, use_contract: bool, timeframe: str,
                         since: datetime | None = None) -> tuple[list[Bar], int, str]:
-        """Bars for the idea's own instrument from Kite (live ideas only; T-1851 retired the replay store)."""
+        """Bars for the idea's own instrument from Kite (live ideas only; T-1851 retired the replay store); closed bars
+        only, read on the bar grid (T-1976, barcache.read_closed) so market-data serves the bars it holds."""
         minutes = {"5m": 5, "15m": 15, "60m": 60, "day": 375}[timeframe]
         token = await idea_token(idea, use_contract)
-        now = datetime.now(timezone.utc)
+        now = clk.now()
         start = since if since is not None else now - timedelta(days=365 if timeframe == "day" else 20)
-        bars = await service._history(int(token), timeframe, start, now)
+        bars = await read_closed(service._history, int(token), timeframe, start, now)
         return bars, minutes, timeframe
 
     ctx.find_idea = find_idea
