@@ -127,7 +127,7 @@ export interface SystemCardView {
   stats: Stat[];
   sparkline: Array<number | null>;
   sparklineLabel: string;
-  freshness: {state: ChipState; detail: string} | null;
+  freshness: {state: ChipState; detail: string; age: string | null} | null;
   footer: string;
 }
 
@@ -165,7 +165,7 @@ export function mapSystemCard(card: OpsSystemCard): SystemCardView {
     freshness: fresh
       ? {state: fresh.over_budget || (num(fresh.age_seconds) !== null && num(fresh.budget_seconds) !== null
           && fresh.age_seconds! > fresh.budget_seconds!) ? 'STALE' : freshAge === null ? 'UNAVAILABLE' : 'LIVE',
-        detail: freshAge === null ? 'no data age' : `data ${freshAge} old${num(fresh.budget_seconds) !== null ? ` (budget ${durationOrNull(fresh.budget_seconds)})` : ''}`}
+        detail: freshAge === null ? 'no data age' : `data ${freshAge} old${num(fresh.budget_seconds) !== null ? ` (budget ${durationOrNull(fresh.budget_seconds)})` : ''}`, age: freshAge}
       : null,
     footer: [card.window || 'last hour', card.baseline_comparable === false && !ai ? 'too few requests to compare with the 7-day baseline' : null]
       .filter(Boolean).join(' · '),

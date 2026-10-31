@@ -1,7 +1,7 @@
 // T-2509 W: the operations board's two server-built header facts (core/ideas/header_facts.py readiness / data_freshness),
 // SIMULATED, shaped exactly as the server serves them (core/ideas/tests/test_t2509_header_facts.py builds the same shapes).
 // T-2514: nine items (market data, the start-of-day cash read and the session recorder restored); the kite item carries
-// its `state` (the one Kite reading the header chip and the Kite tab word).
+// its `state` (the one Kite reading the header chip and the Kite tab word). T-2532: every item carries its `glance`.
 export const SERVED_IDS = Object.freeze(['kite', 'ban', 'cal', 'data', 'market', 'cash', 'services', 'jobs', 'rec']);
 const FIX = {kite: '/system?view=kite', ban: '/system?view=services', cal: '/system?view=services', data: '/system?view=services',
   market: '/system?view=services', cash: '/system?view=kite', services: '/system?view=services', jobs: '/system?view=services',
@@ -11,9 +11,12 @@ const TITLE = {kite: 'Kite login', ban: 'F&O ban list', cal: 'Session calendar',
 const CALM = {kite: 'Kite OK until 06:00', ban: 'Ban list loaded (3 names)', cal: 'Calendar verified: a trading day', data: 'Data fresh',
   market: 'Live: last update 20 s ago', cash: 'First margins read 09:00', services: 'All services answering',
   jobs: 'Nightly jobs fine', rec: 'Last poll 30 s ago (one poll a minute)'};
+// T-2532: each calm item's short card-face state (header_facts.py `glance`)
+const GLANCE = {kite: 'OK until 06:00', ban: '3 names', cal: 'Trading day', data: 'Fresh', market: 'Live · 20 s', cash: 'Read 09:00',
+  services: 'All up', jobs: 'Fine', rec: 'Recording'};
 
-/** One served item; `over` = {level, words, state, lines}. */
-export const servedItem = (id, over = {}) => ({id, title: TITLE[id], level: 'info', words: CALM[id], fix_href: FIX[id],
+/** One served item; `over` = {level, words, glance, state, lines}. */
+export const servedItem = (id, over = {}) => ({id, title: TITLE[id], level: 'info', words: CALM[id], glance: GLANCE[id], fix_href: FIX[id],
   ...(id === 'kite' ? {state: 'connected', machine: 'live', valid_until: '2026-10-30T06:00:00+05:30'} : {}), ...over});
 
 /** header.readiness from the nine items, the server's rule (FIX when any act item; worst = first act, else first watch). */

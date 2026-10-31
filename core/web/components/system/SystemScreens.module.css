@@ -1,11 +1,5 @@
 /* T-1403 P5: the System screens' own bits on the layout tokens (the zones come from lib/ui-core/ui.css). */
 .screen { height: 100%; min-height: 0; }
-/* T-1533: the status word reads in the text colour; its tone is the mark before it (colour + shape, never colour text) */
-.lead { margin: 0 0 4px; font-size: var(--f16); font-weight: 700; color: var(--text); }
-.lead[data-tone]::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; vertical-align: 2px; background: var(--muted); }
-.lead[data-tone='ok']::before { background: var(--ok); border-radius: 50%; }
-.lead[data-tone='act']::before { background: var(--act); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-.lead[data-tone='crit']::before { background: var(--crit); }
 .line { margin: 0; color: var(--muted); font-size: var(--f12); }
 .rows { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; font-size: var(--f14); }
 .row { display: contents; }
@@ -52,37 +46,8 @@
 .dialog form { display: grid; gap: 6px; }
 .tick { display: flex; gap: 6px; align-items: flex-start; font-size: var(--f12); color: var(--act); }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin: 4px 0 0; }
-/* T-2492 System › Health: one row per item (dot, name, state, age), what to do only on an item that is not fine */
-.dot { flex: none; display: inline-block; width: 9px; height: 9px; background: var(--muted); }
-.dot[data-tone='ok'] { background: var(--ok); border-radius: 50%; }
-.dot[data-tone='act'] { background: var(--act); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-.dot[data-tone='crit'] { background: var(--crit); }
-.items { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
-.item { display: grid; gap: 2px; min-width: 0; scroll-margin-top: 96px; }
-.itemHead { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
-.itemName { color: var(--muted); font-size: var(--f12); min-width: 7.5em; }
-.itemState { font-size: var(--f14); font-weight: 700; color: var(--text); }
-.itemMeta { margin-left: auto; font-size: var(--f12); color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.itemSub { padding-left: 17px; font-size: var(--f12); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.item[data-level='act'] .itemState { color: var(--crit); }
-.item[data-level='watch'] .itemState, .item[data-level='unknown'] .itemState { color: var(--act); }
-.todo { padding-left: 17px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--f12); color: var(--text); }
-.todo > a, .todo > button { flex: none; }
-.footLinks { display: flex; flex-wrap: wrap; gap: 2px 12px; }
-.footLinks a { color: var(--up); }
+.todo { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--f12); color: var(--text); }   /* the Retry NSE fetch line (Health ban fix) */
 .detail { display: grid; gap: 10px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 6px; }
 .tile { min-width: 0; padding: 4px 6px; border: 1px solid var(--line, var(--border)); border-radius: 6px; }
 .tile[data-level='watch'] { border-color: var(--act); }
-/* T-2492 System › Jobs: one row per job on the Health row (dot, name, state, last run), then duration and next run */
-.jobName { margin: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--f14); font-weight: 600; text-align: left;
-  cursor: pointer; min-width: 0; overflow-wrap: break-word; }
-button.jobName:hover { text-decoration: underline; }
-.jobName[data-plain] { cursor: default; }
-.jobTimes, .jobWhy { padding-left: 17px; font-size: var(--f12); color: var(--muted); font-variant-numeric: tabular-nums; }
-.item[data-level='act'] .jobWhy { color: var(--crit); }
-.item[data-level='watch'] .jobWhy { color: var(--act); }
-/* T-1661 dev perf capture: Slow pages and APIs (SlowPages.jsx; retire with it) */
-.slowList { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: var(--f14); }
-.slowRow[data-tone='act'] { color: var(--act); }
-.slowRow[data-tone='crit'] { color: var(--crit); }

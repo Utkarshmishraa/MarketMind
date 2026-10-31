@@ -5,8 +5,10 @@
 //   cards       Act now: Needs fixing (every item that blocks trading, each with its Fix in the drawer: Log in on Kite,
 //               Retry NSE fetch / paste NSE's list, or the tab that fixes it) · Watch: Trading readiness (Kite, ban list,
 //               session calendar, today's data), Automation (jobs, services) · Info: Safety (backups, incidents), AI
-//   row         shape+colour dot, name, its state, age or count; a watch item carries one "What to do" line
-//   drawer      a card's title: every item's full sentence and where its details live; an item's Fix: what to do and the fix
+//   row         T-2532 glance row (components/ui/GlanceRows): shape+colour dot, name, its short state (the server's
+//               `glance`); a row opens the item's full sentence, what to do and its fix in the drawer; an item that is
+//               not fine carries its fix button beside the row
+//   drawer      a card's title: every item's full sentence and where its details live; an item's row or Fix: the same
 // T-2509 W: the readiness items are computed ONCE, on the server (core/ideas/header_facts.py, the operations board's
 // header.readiness); this page and the header chip only read them (lib/readiness.js). One place per fact: Kite details on
 // Kite and accounts, service cards and jobs on Services and jobs, stores on Storage and settings, the model on AI; Health
@@ -22,7 +24,7 @@ import {useBatchHealth, useStorage} from '@/hooks/useSystem';
 import BanListPanel from '@/components/BanListPanel';
 import {healthPlaced} from './system-screens';
 import {healthAreas, healthKpis, healthSummary, loginNotice, needsFixing} from './health-summary';
-import Dot from './Dot';
+import GlanceRows, {GlanceDot, LinkChips} from '@/components/ui/GlanceRows';
 import styles from './SystemScreens.module.css';
 
 const istHm = iso => (iso ? new Date(iso).toLocaleTimeString('en-IN', {hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata'}) : '');
@@ -45,16 +47,19 @@ export function BanFixes({onDone}) {
   </div>;
 }
 
-/** The fix of an item in its drawer: what to do, the full sentence, then the fix itself. */
+/** An item in its drawer: the full sentence, its evidence, what to do, then the fix itself and where its details live. */
 function FixBody({x, onBan}) {
   const a = x.action;
+  const extra = [x.meta, x.sub].filter(Boolean).join(' · ');
   return <div className={styles.detail} data-testid={`health-fix-${x.id}`}>
     <p className={styles.line}>{x.text}</p>
+    {extra ? <p className={styles.line}>{extra}</p> : null}
     {x.todo ? <p className={styles.warn}>What to do: {x.todo}</p> : null}
     {a?.kind === 'login' ? <p><a className="ui-btn" data-action="login" href={KITE_LOGIN_PATH}>{a.label}</a></p> : null}
     {a?.kind === 'ban' ? <BanFixes onDone={onBan} /> : null}
     {a?.kind === 'link' ? <p><a className="ui-btn" data-action="link" href={a.href}>{a.label}</a></p> : null}
     {x.lines?.length ? <ul className={styles.causes}>{x.lines.map(l => <li key={l}>{l}</li>)}</ul> : null}
+    {x.link ? <p className={styles.links}><a href={x.link[0]}>{x.link[1]} ›</a></p> : null}
   </div>;
 }
 
@@ -66,25 +71,16 @@ function Action({x, onBan}) {
     onClick={() => drawer.open({id: `health:fix:${x.id}`, title: `Fix: ${x.title}`, body: <FixBody x={x} onBan={onBan} />})}>{x.action.label}</button>;
 }
 
-/** One item: dot, name, state, age; not fine: what to do + its Fix button on the next line. */
-export function ItemRow({x, onBan}) {
-  return <li className={styles.item} data-testid={`health-${x.id}`} data-level={x.level} id={x.id === 'kite' ? 'kite' : undefined}>
-    <span className={styles.itemHead}>
-      <Dot level={x.level} />
-      <span className={styles.itemName}>{x.title}</span>
-      <b className={styles.itemState}>{x.state}</b>
-      {x.meta ? <span className={styles.itemMeta}>{x.meta}</span> : null}
-    </span>
-    {x.sub ? <span className={styles.itemSub} data-testid={`health-${x.id}-sub`}>{x.sub}</span> : null}
-    {x.todo ? <span className={styles.todo} data-testid={`health-${x.id}-todo`}><span>{x.todo}</span><Action x={x} onBan={onBan} /></span> : null}
-  </li>;
-}
+/** One item as a glance row: dot, name, short state; the row opens the item (FixBody); not fine: its Fix beside it. */
+export const itemRow = (x, onBan) => ({key: x.id, testId: `health-${x.id}`, anchor: x.id === 'kite' ? 'kite' : undefined, level: x.level,
+  label: x.title, value: x.state, sentence: x.text, title: x.title, detail: <FixBody x={x} onBan={onBan} />,
+  action: x.todo ? <Action x={x} onBan={onBan} /> : null});
 
 /** The drawer of a card: each item's full sentence, its evidence lines and where its details live; the incidents' text. */
 function AreaDetail({id, items, incidents}) {
   return <div data-testid={`health-detail-${id}`} className={styles.detail}>
     {items.map(x => <section key={x.id}>
-      <h3 className={styles.sub}><Dot level={x.level} />{x.title} · {x.state}</h3>
+      <h3 className={styles.sub}><GlanceDot level={x.level} />{x.title} · {x.state}</h3>
       <p className={styles.line}>{x.text}</p>
       {x.lines?.length ? <ul className={styles.causes}>{x.lines.map(l => <li key={l}>{l}</li>)}</ul> : null}
       {x.todo ? <p className={styles.warn}>What to do: {x.todo}</p> : null}
@@ -115,16 +111,16 @@ const AREA_URGENCY = {trading: 'watch', automation: 'watch', safety: 'info', ai:
 export function healthCards({summary, areas, board, onBan}) {
   const incidents = (board?.header?.incidents_today?.latest || []).map(l => ({...l, at: istHm(l.at)}));
   const fix = needsFixing(summary);
-  const row = x => <ItemRow key={x.id} x={x} onBan={onBan} />;
+  const rows = (id, title, items) => <GlanceRows scope={`health-${id}`} label={title} rows={items.map(x => itemRow(x, onBan))} testId={`health-area-${id}`} />;
   return [
     ...(fix.length ? [{id: 'health-fix', title: 'Needs fixing', urgency: 'act', count: fix.length,
-      body: <ul className={styles.items} data-area="fix">{fix.map(row)}</ul>,
+      body: rows('fix', 'Needs fixing', fix),
       detail: <AreaDetail id="fix" items={fix} incidents={incidents} />}] : []),
     ...areas.map(area => ({
       id: `health-${area.id}`, title: area.title, urgency: area.needs.length ? 'watch' : AREA_URGENCY[area.id], count: area.all.length,
-      body: <ul className={styles.items} data-area={area.id}>{area.items.map(row)}
-        {area.moved ? <li className={styles.itemSub} data-testid={`health-${area.id}-moved`}>{area.moved} in Needs fixing</li> : null}</ul>,
-      footer: <span className={styles.footLinks}>{area.links.map(([href, label]) => <a key={href} href={href}>{label} ›</a>)}</span>,
+      body: <>{rows(area.id, area.title, area.items)}
+        {area.moved ? <p className={styles.line} data-testid={`health-${area.id}-moved`}>{area.moved} in Needs fixing</p> : null}</>,
+      footer: <LinkChips links={area.links} label={`${area.title}: details`} />,
       detail: <AreaDetail id={area.id} items={area.all} incidents={incidents} />,
     })),
   ];

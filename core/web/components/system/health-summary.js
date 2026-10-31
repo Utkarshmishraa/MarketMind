@@ -7,8 +7,8 @@
 // board as header.readiness, read through lib/readiness.js): their level and words are shown as served, never re-judged
 // here; a board without them (an older decisions service during a deploy) gives one "Not checked" item. Backups,
 // incidents and AI are not readiness checks and come from the storage view and the board's own sections. Every item has
-// a level (act now / watch / info, T-1473), a short `state` and `meta` for the glance, the full sentence `text` for the
-// drawer, and - only when it is not fine - one `todo` line with its `action` (log in, load the ban list, or the tab where
+// a level (act now / watch / info, T-1473), a short `state` for the glance row (T-2532: the server's `glance`), the full
+// sentence `text` for the drawer, and - only when it is not fine - one `todo` line with its `action` (log in, load the ban list, or the tab where
 // it is fixed). Details live one level down (Kite and accounts, Services and jobs, Storage and settings, AI); Health
 // links there and never repeats them. Pure (unit-tested in tests/t2445-health-summary.test.js,
 // tests/t2492-health-areas.test.js). A read that did not answer is said plainly ("could not check"), never shown as fine.
@@ -89,7 +89,9 @@ const FIXES = Object.freeze({
 const TAB_NAMES = Object.freeze({'/system?view=kite': 'Kite and accounts', '/system?view=services': 'Services and jobs',
   '/system?view=storage': 'Storage and settings', '/system?tab=ai': 'AI'});
 
-/** One served readiness item (lib/readiness.js readinessItems) as a Health item: its level and words as served. */
+/** One served readiness item (lib/readiness.js readinessItems) as a Health item: its level, glance (the row's short
+ *  state, T-2532) and words (the drawer's sentence) as served; a server without a glance gives the level word, never the
+ *  sentence on the card face. */
 export function readinessItem(x, figure = null) {
   const until = x.valid_until ? istClock(x.valid_until) : '';
   const tab = TAB_NAMES[x.fix_href] || 'the page that fixes it';
@@ -97,7 +99,7 @@ export function readinessItem(x, figure = null) {
   // the Kite tile follows the server's Kite state (T-2514): a dev PC is never "OK", a login is OK with its end time
   const kite = x.id === 'kite' && x.level === 'info' && !figure ? {dev: {value: 'Dev PC', change: 'no login, by design'},
     connected: {value: until ? `OK until ${until}` : 'OK', change: ''}}[x.state] || null : null;
-  return item(x.id, x.title, x.level, x.words, x.words, {meta: until ? `until ${until}` : '', figure: figure || kite, lines: x.lines || [], ...fix});
+  return item(x.id, x.title, x.level, x.glance || LEVEL_WORDS[x.level], x.words, { figure: figure || kite, lines: x.lines || [], ...fix});
 }
 
 /** The Health KPI "Services n of m up" from the board's service cards (the AI has its own item; a resting or starting
