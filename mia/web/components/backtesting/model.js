@@ -6,7 +6,7 @@
 import {backtestStatus} from '@/lib/ui-core/backtest-status.js';
 import {percentOf, sentenceMoney} from '@/lib/ui-core/money.js';
 
-// ── nightly results per idea family (T-1021, T-1056, T-1063) ─────────────────────────────────────────────────────────
+// ── nightly results per idea type (T-1021, T-1056, T-1063) ─────────────────────────────────────────────────────────
 const FAMILY_NAMES = {
   STAGED_BREAKOUT: 'Staged breakout', STAGED_BREAKDOWN: 'Staged breakdown',
   INTRADAY_BREAKOUT: 'Intraday breakout', INTRADAY_BREAKDOWN: 'Intraday breakdown',
@@ -16,7 +16,8 @@ export const familyName = f => FAMILY_NAMES[f] || String(f || '').toLowerCase().
 export const moneyOrUnknown = v => (v == null ? 'unknown' : sentenceMoney(v, {sign: true}));
 export const shareOrUnknown = v => (v == null ? 'unknown' : percentOf(v));
 const tone = v => (v == null ? '' : v < 0 ? 'loss' : 'gain');
-const VERDICT = {CERTIFIED: 'Certified', REJECTED: 'Failed holdout', NOT_CERTIFIED: 'Unproven'};
+// T-2507 (design 8.3): "Certified" is "Passed all tests" on screen; spec 6.7: no "Unproven" next to a figure
+const VERDICT = {CERTIFIED: 'Passed all tests', REJECTED: 'Failed holdout', NOT_CERTIFIED: 'Not passed yet'};
 const RESULT = {T1_BEFORE_STOP: 'Target 1 before stop', STOP_FIRST: 'Stop first', NEITHER: 'Neither by the time limit'};
 const INDEX = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']);
 const when = iso => {

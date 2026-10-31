@@ -50,7 +50,7 @@ describe('T-552 one screen on the template', () => {
   it('the page is the template: a KPI strip and a card grid inside the page scope', () => {
     const html = renderToStaticMarkup(<DashboardView view={view()} ui={ui} set={set} universe={universe} now={NOW} />);
     expect(html).toContain('data-ui-page="Dashboard"');
-    expect(html).toMatch(/data-kpi="stocks"[\s\S]*data-kpi="gap"/);
+    expect(html).toMatch(/data-kpi="gap"[\s\S]*data-kpi="news"/);   // T-2507: the design's order, Opening gap first
     expect(css).not.toMatch(/28vh/);
   });
 });
@@ -62,11 +62,10 @@ describe('T-552 visuals from the data already on the page', () => {
     expect(text(html)).toMatch(/25,061/);
     expect(text(html)).not.toContain('25,184.3');
   });
-  it('breadth is a stacked bar sized from the counts, with the quoted n', () => {
-    const b = region(render(), 'breadth-bar');
-    expect(b).toContain('aria-label="31 advancing, 18 declining of 49 quoted"');
-    expect(b).toMatch(/data-dir="up" style="width:63\.26/);
-    expect(b).toMatch(/data-dir="down" style="width:36\.73/);
+  // T-2507 (design 8.2): the Breadth card repeated the Stocks up / down KPI; the KPI is the one place
+  it('breadth is the KPI only, with the quoted n (no second Breadth card)', () => {
+    expect(dashboardKpis(view()).find(k => k.id === 'stocks')).toMatchObject({value: '31 / 18', change: 'of 49'});
+    expect(render()).not.toMatch(/data-card="breadth"|data-testid="breadth-bar"/);
   });
   it('the heatmap opens research per company; sectors and movers are bars on one scale', () => {
     const html = render();
@@ -76,15 +75,17 @@ describe('T-552 visuals from the data already on the page', () => {
     expect(sectors).toMatch(/left:50%;width:50%/);   // the biggest |avg| spans the half-track
     expect(region(html, 'movers-bars')).toMatch(/BEL[\s\S]*width:100%/);
   });
-  it('My day is a KPI with its P&L contract in the drawer (the Needs-you counts are the Alert box\'s)', () => {
-    const kpi = dashboardKpis(view()).find(k => k.id === 'day');
-    expect(kpi.value).toBe('−₹332');
-    expect(text(render())).not.toMatch(/critical · \d+ to decide/);
+  // T-2507 (design 3 / 8.2): the day net is Trades' (Net today); the Dashboard shows no My day KPI or drawer
+  it('the day net is not on the Dashboard; the ideas waiting are one line linking to the Desk', () => {
+    expect(dashboardKpis(view()).map(k => k.id)).not.toContain('day');
+    const html = render();
+    expect(text(html)).not.toMatch(/My day|−₹332|critical · \d+ to decide/);
+    expect(text(region(html, 'desk-waiting'))).toMatch(/^data-testid="desk-waiting"> 3 waiting ›/);
   });
-  it('honest states stay: the reason in words when the desk is down', () => {
-    const kpi = dashboardKpis(view({ monitor: { data: null, error: 'HTTP 503' } })).find(k => k.id === 'day');
+  it('honest states stay: the reason in words when the index feed is down', () => {
+    const kpi = dashboardKpis(view({ insight: { data: null, error: 'Kite session expired' } })).find(k => k.id === 'stocks');
     expect(kpi.value).toBeNull();
-    expect(kpi.reason).toContain('HTTP 503');
+    expect(kpi.reason).toContain('Kite session expired');
   });
 });
 
@@ -102,13 +103,11 @@ describe('T-547 loading before the first answer, UNAVAILABLE only for a real err
     await expect(fetchStaged(always)).rejects.toThrow('timed out');   // the last stage still times out: reported
     await expect(fetchStaged(always, { hasData: true })).rejects.toThrow('timed out');   // after data: an error, values kept
   });
-  it('the page shows loading (not UNAVAILABLE) until the monitor answers, then the values', () => {
-    const loading = dashboardKpis(view({ monitor: { data: null, error: '' } })).find(k => k.id === 'day');
-    expect(loading).toMatchObject({ loading: true, value: null });
-    expect(loading.reason).toBeUndefined();
-    expect(dashboardKpis(view()).find(k => k.id === 'day').value).toBe('−₹332');
-    const failed = dashboardKpis(view({ monitor: { data: null, error: 'timed out' } })).find(k => k.id === 'day');
-    expect(failed.reason).toContain('timed out');
+  it('the page shows loading (not UNAVAILABLE) until the first answers, then the values', () => {
+    const v = view({ insight: { data: null, error: '' }, plan: { data: null, error: '' } });
+    for (const id of ['gap', 'stocks']) expect(dashboardKpis(v).find(k => k.id === id)).toMatchObject({ loading: true, value: null });
+    expect(dashboardKpis(view({ monitor: { data: null, error: '' } })).find(k => k.id === 'stocks').value).toBe('31 / 18');
+    expect(view({ monitor: { data: null, error: '' } }).cardsPending).toBe(true);
     expect(text(render())).not.toMatch(/Daily budget|account R|1R/);
   });
 });

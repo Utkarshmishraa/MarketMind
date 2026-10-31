@@ -4,7 +4,8 @@
 // clock rule lives here (the F&O pre-open end comes from the served schedule). A missing input is "Not available" with
 // its reason, never 0. Was dashboard/model.js gapFor / breadthView and chart-kpis sessionOf + LiveChartView sessionFacts.
 import {istClock, istDateKey} from './ist-format.js';
-import {hmText, istNow} from './market-calendar.js';
+import {dayLabel, eraFor, hmText, istNow} from './market-calendar.js';
+import {sessionTimes} from './session-phase.js';
 import {fixed, moveText} from './ui-core/money.js';
 import {UNAVAILABLE_VALUE as NOT_AVAILABLE} from './missing-words.js';
 
@@ -18,7 +19,7 @@ const todayIst = (stamp, phase) => {
 /**
  * Gap = today's open vs the previous close (review must-fix 1). Not available before the F&O pre-open ends (from the
  * schedule) and until a pre-open price with today's timestamp arrives. During the pre-open it is the indicative gap.
- * -> {value (percent) | null, text, detail?, basis?}
+ * -> {value (percent) | null, pts (points) | undefined, text, detail?, basis?}
  */
 export function gapFor(row, phase) {
   const t = phase?.times || {};
@@ -39,7 +40,7 @@ export function gapFor(row, phase) {
   }
   const value = (n(reference) / n(row.previous_close) - 1) * 100;
   const digits = isIndicative || (value !== 0 && Math.abs(value) < 0.1) ? 3 : 2;
-  return {value, text: `${isIndicative ? 'Indicative pre-open ' : ''}${moveText(value, digits)} · as of ${istClock(row.timestamp, true)}`,
+  return {value, pts: n(reference) - n(row.previous_close), text: `${isIndicative ? 'Indicative pre-open ' : ''}${moveText(value, digits)} · as of ${istClock(row.timestamp, true)}`,
     basis: isIndicative ? 'indicative_preopen' : 'open'};
 }
 
@@ -51,6 +52,18 @@ export function fromOpen(row, phase) {
   if (!todayIst(row?.timestamp, phase) || !isNum(row?.open) || n(row.open) <= 0 || !isNum(row?.last) || n(row.last) <= 0) return null;
   const pts = n(row.last) - n(row.open);
   return {pts, pct: pts / n(row.open) * 100};
+}
+
+/**
+ * T-2507 (design 8.2): on a weekend or a holiday, when the market opens next: "Closed until Mon 2 Nov 09:15", from the
+ * phase's next session and that day's era of the served schedule (never a hard-coded time). null on a session day, or
+ * when the calendar cannot name the next session.
+ */
+export function closedUntil(config, phase) {
+  if (!['WEEKEND', 'HOLIDAY'].includes(phase?.id)) return null;
+  if (!phase.next) return {text: `${NOT_AVAILABLE} · next session not known (calendar unread)`, day: null};
+  const open = sessionTimes(eraFor(config?.schedule, phase.next), config?.rules || {}).open;
+  return {text: `Closed until ${dayLabel(phase.next)}${Number.isFinite(open) ? ` ${hmText(open)}` : ''}`, day: phase.next};
 }
 
 /** One breadth figure for the whole app (the Insight feed's NIFTY 50 count, with its n). */

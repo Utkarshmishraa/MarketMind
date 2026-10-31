@@ -1,5 +1,6 @@
 // T-2322 (owner 29 Oct): option context on every page where it helps, from ONE shared module (lib/option-context.js).
-// The chart's OI lines, the Desk's option-card line and the Dashboard's "Option chain · all indices" card all read it;
+// The chart's OI lines and the Desk's option-card line read it (T-2507: the Dashboard's "Option chain · all indices" card
+// left; option positions are the Options page's);
 // each says "context, not a signal · not yet tested" (study T-2323) and carries the chart's Learn words. The chains below
 // are SIMULATED /api/oi/analytics answers in market-data's shape (insight_data/domain/chain_view.oi_analytics_from_chain).
 // Fails on the old code: there was no shared module (the derivation lived inside the chart's oi-levels.js), the Desk had
@@ -9,14 +10,11 @@ import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
-import {CHAIN_INDICES, CONTEXT_NOTE, NOT_TESTED, OI_LEARN, chainContext, indexChainSummary, optionCardLine, wallPlacement} from '../lib/option-context.js';
+import {CONTEXT_NOTE, NOT_TESTED, OI_LEARN, chainContext, optionCardLine, wallPlacement} from '../lib/option-context.js';
 import {OI_TOGGLES, oiOverlay} from '../components/chart/oi-levels.js';
 import OptionWallsLine, {optionSubjectOf} from '../components/desk/OptionWallsLine.jsx';
-import {OptionChainBody, chainColumns} from '../components/dashboard/OptionChainCard.jsx';
-import {buildView, dashboardCards} from '../components/dashboard/Dashboard.jsx';
 import {INSIGHT_QUERIES} from '../hooks/useMarketInsight';
 import {pageOrder} from '../lib/urgency.js';
-import {configContext} from './support/config-context.js';
 
 const web = path.join(__dirname, '..');
 const read = rel => readFileSync(path.join(web, rel), 'utf8');
@@ -146,53 +144,13 @@ describe('T-2322 the Desk option-card line', () => {
   });
 });
 
-describe('T-2322 the Dashboard "Option chain · all indices" card', () => {
-  const reads = [{data: CHAIN}, {data: {...CHAIN, symbol: 'BANKNIFTY', pcr: 1.12}}, {error: 'HTTP 503'}, {data: FALLBACK}];
-
-  it('shows the four indices side by side with PCR, put wall, call wall, max pain and the time; an unavailable index says why', () => {
-    const cols = chainColumns(reads, {nowMs: NOW, staleAfterS: 120});
-    expect(cols.map(c => [c.symbol, c.state])).toEqual([['NIFTY', 'ready'], ['BANKNIFTY', 'ready'], ['FINNIFTY', 'unavailable'], ['MIDCPNIFTY', 'unavailable']]);
-    expect(CHAIN_INDICES).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY']);
-    expect(cols[0].rows.map(r => [r.label, r.value])).toEqual([['PCR', '0.87'], ['Put wall (most put OI)', '25,000 (+4,12,300 today)'],
-      ['Call wall (most call OI)', '25,300 (−2,30,500 today) · weak'], ['Max pain', '25,150']]);
-    expect(cols[0].when).toBe('as of 11:40');
-    expect(cols[2].reason).toBe('chain read failed (HTTP 503)');
-    expect(cols[3].reason).toMatch(/last session's chain carries no walls, PCR or max pain/);
-    expect(indexChainSummary('NIFTY', null, {loading: true})).toMatchObject({state: 'loading'});
-    const html = renderToStaticMarkup(<OptionChainBody columns={cols} />);
-    expect(html.match(/data-testid="oi-chain"/g)).toHaveLength(4);
-    expect(text(html)).toMatch(/NIFTY PCR 0\.87 Put wall \(most put OI\) 25,000.*Max pain 25,150 as of 11:40 · expiry 2026-10-13/);
-    expect(text(html)).toContain('FINNIFTY Unavailable: chain read failed (HTTP 503)');
-    expect(text(html)).toContain(`From the option chain · ${CONTEXT_NOTE}`);
-    expect(html).not.toMatch(/data-learn/);
+// T-2507: the Dashboard card left (Options is the one home of option positions); the chart's switches keep the words
+describe('T-2322 the chart\'s option-chain switches', () => {
+  it('carry the one module\'s teaching words', () => {
+    for (const t of OI_TOGGLES) expect(t.learn).toBe(OI_LEARN[t.id]);
   });
-
-  it('a stale chain is labelled in its column', () => {
-    const [nifty] = chainColumns([{data: {...CHAIN, source: 'KITE_STALE'}}], {nowMs: at('2026-10-08', '11:44'), staleAfterS: 120});
-    expect(nifty).toMatchObject({state: 'stale', when: 'as of 11:40, STALE 4 min'});
-  });
-
-  it('Learn mode adds the chart\'s own teaching words for PCR, the walls and max pain (one source)', () => {
-    const html = renderToStaticMarkup(<OptionChainBody columns={chainColumns(reads, {nowMs: NOW})} learn />);
-    for (const k of ['pcr', 'support', 'resist', 'maxPain']) {
-      expect(html).toMatch(new RegExp(`data-learn="oi:${k}"`));
-      expect(text(html)).toContain(text(OI_LEARN[k]));
-    }
-    for (const t of OI_TOGGLES) expect(t.learn).toBe(OI_LEARN[t.id]);   // the chart's switches carry the same words
-  });
-
-  it('is a Dashboard card (info, in the page order) built from the page\'s chain reads', () => {
-    const {schedule, calendar, staleSeconds, rules} = configContext();
-    const now = at('2026-10-08', '11:41');
-    const ui = {selected: 'NSE:NIFTY 50', heatMode: 'sector', moversBasis: 'prev', research: ''};
-    const universe = {name: 'NIFTY 50', status: 'READY', items: []};
-    const view = buildView({config: {schedule, calendar, staleSeconds, rules}, now, insight: {data: null, error: ''}, universe, catalogue: {rows: []},
-      monitor: {data: null, error: ''}, plan: {data: null, error: 'x'}, news: {data: null, error: ''}, ui, chains: reads, learn: true});
-    expect(view.chains.map(c => c.symbol)).toEqual(CHAIN_INDICES);
-    const card = dashboardCards({view, ui, set: {}, universe, cols: null, now}).find(c => c.id === 'oichain');
-    expect(card).toMatchObject({title: 'Option chain · all indices', urgency: 'info'});
-    for (const phase of ['preopen', 'session', 'closed']) expect(pageOrder('dashboard', phase)).toContain('oichain');
-    const page = read('components/dashboard/Dashboard.jsx');
-    expect(page).toMatch(/INSIGHT_QUERIES\.oi\(s, \{intervalMs: CHAIN_POLL_MS\}\)/);
+  it('the Dashboard no longer reads an option chain', () => {
+    for (const phase of ['preopen', 'session', 'closed']) expect(pageOrder('dashboard', phase)).not.toContain('oichain');
+    expect(read('components/dashboard/Dashboard.jsx')).not.toMatch(/INSIGHT_QUERIES|option-context/);
   });
 });
