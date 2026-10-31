@@ -1,9 +1,12 @@
-// One user-facing name for each service role, shared by System status and the Session checks.
+// One user-facing name for each service, shared by System › Health and Services and jobs. T-2508: the card ids are the
+// compose service names (broker, ideas, trades, market-data, collector, jobs, ai, web). The server's own health check
+// (GET /session/today "Services", from the ideas service's /health) still names its parts by their health keys
+// (platform, orchestrator, server, insight, tracker, zerodha): those keys map to the same words.
 export const SERVICE_LABELS = Object.freeze({
-  platform: 'MarketMind platform', web: 'MarketMind web', server: 'MarketMind server',
-  orchestrator: 'Decisions', decisions: 'Decisions', tracker: 'Trades', trades: 'Trades',
-  insight: 'Insight data', 'market-data': 'Market data', 'live-signals': 'Live signals', jobs: 'Jobs',
-  ai: 'AI', zerodha: 'Kite session',
+  broker: 'Broker connection', ideas: 'Ideas and alerts', trades: 'Trades', 'market-data': 'Market data',
+  collector: 'Data collector', jobs: 'Night jobs', ai: 'AI', web: 'Web app',
+  platform: 'MarketMind platform', orchestrator: 'Ideas and alerts', server: 'Broker connection', insight: 'Market data',
+  tracker: 'Trades', zerodha: 'Kite session',
 });
 
 export function serviceLabel(value) {

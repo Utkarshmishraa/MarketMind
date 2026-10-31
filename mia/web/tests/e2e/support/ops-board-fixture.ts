@@ -21,13 +21,13 @@ const AI_CARD_OFF = {id: 'ai', label: 'AI', service: 'AIAD', health: 'UNAVAILABL
   message: 'AI is off (on demand; trading never waits on it)', sparkline: []};
 
 const cards = (aiCard: Record<string, unknown>) => [
-  card('decisions', 'Decisions', 'ORCHESTRATOR', {freshness: {age_seconds: 40, budget_seconds: 300, market_trading: true, over_budget: false}, restarts_24h: 1}),
+  card('ideas', 'Ideas', 'ORCHESTRATOR', {freshness: {age_seconds: 40, budget_seconds: 300, market_trading: true, over_budget: false}, restarts_24h: 1}),
   // T-1473: as live 24 Oct, the capture worker has no request latency, so its card line falls back to the service
-  card('live-signals', 'Live signals', 'SIGNAL_ENGINE', {p50_ms: null, p95_ms: null, cpu_percent: null, rss_bytes: null, restarts_24h: null}),
+  card('collector', 'Collector', 'SIGNAL_ENGINE', {p50_ms: null, p95_ms: null, cpu_percent: null, rss_bytes: null, restarts_24h: null}),
   card('market-data', 'Market data', 'INSIGHT_DATA', {health: 'WARN', degrading: true, p95_ms: 920,
     degrading_reasons: ['slow: p95 0.92 s vs usual 0.31 s (over 1.5x the 7-day same-hour baseline)'],
     freshness: {age_seconds: 95, budget_seconds: 60, market_trading: true, over_budget: true}}),
-  card('server', 'Server', 'SERVER', {p95_ms: 1500, rss_bytes: 1.4 * 1024 ** 3}),
+  card('broker', 'Broker', 'SERVER', {p95_ms: 1500, rss_bytes: 1.4 * 1024 ** 3}),
   card('trades', 'Trades', 'TRACKER'),
   card('jobs', 'Jobs', 'BATCH_SCHEDULER', {batch_failures_24h: 2, health: 'WARN', p50_ms: null, p95_ms: null}),
   aiCard,

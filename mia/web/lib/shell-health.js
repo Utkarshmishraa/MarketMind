@@ -9,8 +9,8 @@
 export const OPS_BOARD_SCHEMA = 'mm.operations_board.v1';
 export const SHELL_HEALTH_SCHEMA = 'mm.shell_health.v1';
 export const SHELL_HEALTH_PATH = '/api/shell/health';
-/** The board cards the Data chip reads: the collector (live-signals) and the market data service. */
-export const CAPTURE_CARDS = Object.freeze(['live-signals', 'market-data']);
+/** The board cards the Data chip reads: the collector and the market data service (T-2508 card ids). */
+export const CAPTURE_CARDS = Object.freeze(['collector', 'market-data']);
 
 const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 const text = v => (typeof v === 'string' ? v : null);
