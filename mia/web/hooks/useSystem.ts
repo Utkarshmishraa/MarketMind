@@ -1,6 +1,6 @@
 'use client';
-// T-1227 (owner 22 Oct: "reusable dumb components which get data and display"): every read of the System page (Health
-// with its readiness checks, Kite and accounts, Services and jobs, Storage and settings) on React Query. One key per endpoint, so the
+// T-1227 (owner 22 Oct: "reusable dumb components which get data and display"): every read of the System page (Health,
+// Kite and accounts, Services and jobs, Storage and settings) on React Query. One key per endpoint, so the
 // overview, the Kite card, the checks and the settings tab share ONE request and cache entry per endpoint; the header
 // refresh re-reads them through QueryProvider ('mia-refresh' invalidates every query). The fetchers stay in lib/ (their
 // timeouts and error words are unchanged); the hooks only cache, share and poll them. Read-only: no hook here writes.
@@ -11,10 +11,9 @@ import {
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {loadSettingsOverview} from '@/lib/settings-overview';
-import {ALERT_CAP_PATH} from '@/lib/session-controls';
+import {ALERT_CAP_PATH, DAY_LOSS_PATH} from '@/lib/session-controls';
 import {fetchStaged, STAGED_MS} from '@/components/dashboard/useDashboard';
 import {datasetKey, datasetQuery, QUERY_KEYS, readDataset, type DatasetName} from './query-core';
-import {useMarketIndices} from './useMarketIndices';
 
 type Json = any;   // the bodies are mapped by components/system/model.js and the settings/session models
 
@@ -25,16 +24,11 @@ export const SYSTEM_KEYS = {
   batchHealth: ['orchestrator', '/api/orchestrator/batch-health'],
   batchOverview: ['ai', '/operations/batches'],
   settingsOverview: QUERY_KEYS.settingsOverview,
-  riskBudget: ['orchestrator', '/api/orchestrator/risk-budget'],
   brokerAccounts: ['next', '/api/broker/accounts'],
-  banList: ['orchestrator', '/api/orchestrator/ban-list'],
-  banState: ['orchestrator', '/api/orchestrator/ban-list/state'],
-  contractFacts: ['orchestrator', '/api/orchestrator/contract-facts'],
-  indices: QUERY_KEYS.marketIndices,
-  chainSnapshots: (date: string) => ['next', '/api/market-insight/snapshots/status', date],
   testMode: ['orchestrator', '/api/orchestrator/test-mode'],
   signalEngine: ['orchestrator', '/api/orchestrator/signal-engine'],
   alertCap: ['orchestrator', ALERT_CAP_PATH],
+  dayLoss: ['orchestrator', DAY_LOSS_PATH],
   storage: ['orchestrator', '/api/operations/storage'],
   dataCollection: ['orchestrator', '/api/operations/data-collection'],
   reliability: ['orchestrator', '/api/operations/reliability'],
@@ -83,7 +77,7 @@ export function asRead<T = Json>(q: {data?: T; error: unknown; dataUpdatedAt: nu
   return {data, error, at: q.dataUpdatedAt || null, loading: data === null && !error, reload: q.refetch};
 }
 
-// The readiness checks and the controls: each read polls on its own schedule (paused while the tab is hidden); a timed-out first read is tried
+// The controls: each read polls on its own schedule (paused while the tab is hidden); a timed-out first read is tried
 // again with a longer bound (8 / 20 / 40 s, fetchStaged) until the endpoint has answered once, as before.
 function useSessionRead(key: readonly unknown[], load: () => Promise<Json>, pollMs: number, enabled = true): Read {
   const client = useQueryClient();
@@ -98,21 +92,6 @@ function useSessionDataset(name: DatasetName, enabled = true): Read {
   return asRead(useQuery<Json>(datasetQuery(name, {enabled, load}) as any));
 }
 
-/** T-2507: the reads of the before-you-trade checks on System › Health (lib/readiness.js; they were System › Checks'). */
-export function useReadinessReads({date, kite = true}: {date: string; kite?: boolean}) {
-  return {
-    kite: useSessionDataset('kiteStatus', kite),
-    health: useSessionRead(SYSTEM_KEYS.batchHealth, getBatchHealth, 60_000),
-    banList: useSessionRead(SYSTEM_KEYS.banList, () => orch('/api/orchestrator/ban-list'), 60_000),
-    banState: useSessionRead(SYSTEM_KEYS.banState, () => orch('/api/orchestrator/ban-list/state'), 60_000),
-    facts: useSessionRead(SYSTEM_KEYS.contractFacts, () => orch('/api/orchestrator/contract-facts'), 300_000),
-    indices: asRead(useMarketIndices(60_000)),
-    chainSnapshots: useSessionRead(SYSTEM_KEYS.chainSnapshots(date), () => getJson(`/api/market-insight/snapshots/status?date=${date}`), 60_000, Boolean(date)),
-    risk: useSessionRead(SYSTEM_KEYS.riskBudget, () => orch('/api/orchestrator/risk-budget', 10_000), 60_000),
-    today: useSessionDataset('sessionToday'),
-  };
-}
-
 /** T-2507: the controls of Every setting (System › Storage and settings; they were System › Checks' Controls). */
 export function useControlReads() {
   return {
@@ -121,5 +100,6 @@ export function useControlReads() {
     testMode: useSessionRead(SYSTEM_KEYS.testMode, () => orch('/api/orchestrator/test-mode'), 300_000),
     engine: useSessionRead(SYSTEM_KEYS.signalEngine, () => orch('/api/orchestrator/signal-engine'), 300_000),
     cap: useSessionRead(SYSTEM_KEYS.alertCap, () => orch(ALERT_CAP_PATH), 300_000),
+    dayLoss: useSessionRead(SYSTEM_KEYS.dayLoss, () => orch(DAY_LOSS_PATH), 300_000),
   };
 }

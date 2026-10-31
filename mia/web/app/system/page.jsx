@@ -22,10 +22,11 @@ export default async function SystemPage({searchParams}) {
   const view = viewOf(params.view);
   // T-2507 (design 4): System › Services and jobs is one tab; its cards read their own data
   if (view === 'services') return <SystemHealth />;
+  // T-2509 W: System › Health reads the server's readiness answer on the board; it needs no config of its own
+  if (view === 'overview') return <SystemStatus />;
   // T-1208: mia/config values are the Orchestrator's config/context answer; the machine role and the Kite redirect URL
   // (T-1068) are this web server's environment
   const [context, machine, kiteRedirect] = await Promise.all([loadConfigContext(), loadMachine(), loadKiteRedirect()]);
   const config = {...context, machine};
-  if (view !== 'overview') return <SystemView view={view} config={config} kiteConfig={{...config, kiteRedirect}} />;   // T-1071
-  return <SystemStatus config={config} />;
+  return <SystemView view={view} config={config} kiteConfig={{...config, kiteRedirect}} />;   // T-1071
 }

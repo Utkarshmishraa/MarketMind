@@ -112,16 +112,15 @@ describe('T-1697 the shell loads only what every page needs', () => {
     expect(build.plugins.map(p => p.constructor.name)).toEqual(['OtherPlugin']);
   });
 
-  // T-2507: the Ready and Data chips read the lean view: overall, causes, incidents today, the collector and market data
-  // cards (health, resting, freshness), computed at; nothing else of the board
-  it('the header chips read a lean view of the board: overall, causes, incidents, capture cards, computed at', () => {
+  // T-2507 / T-2509 W: the Ready and Data chips read the lean view: the board's two server-built header facts
+  // (header.readiness, header.data) and computed at; nothing else of the board (old code: overall, causes, incidents and
+  // the capture cards, from which the web computed its own answers)
+  it('the header chips read a lean view of the board: header.readiness, header.data, computed at', () => {
     const lean = shellHealth(BOARD_AI_ON);
-    expect(lean).toMatchObject({schema: SHELL_HEALTH_SCHEMA, computed_at: BOARD_AI_ON.computed_at,
-      header: {overall: BOARD_AI_ON.header.overall, incidents_today: {count: BOARD_AI_ON.header.incidents_today.count}, causes: []}});
-    expect(Object.keys(lean.capture).sort()).toEqual(['collector', 'market-data']);
-    expect(lean.capture['market-data']).toMatchObject({health: 'WARN', resting: false});
-    expect(Object.keys(lean.capture['market-data']).sort()).toEqual(['freshness', 'health', 'resting']);
-    expect(JSON.stringify(lean).length).toBeLessThan(JSON.stringify(BOARD_AI_ON).length / 20);
+    expect(lean).toEqual({schema: SHELL_HEALTH_SCHEMA, computed_at: BOARD_AI_ON.computed_at,
+      header: {readiness: BOARD_AI_ON.header.readiness, data: BOARD_AI_ON.header.data}});
+    expect(shellHealth({...BOARD_AI_ON, header: {overall: 'OK'}}).header).toEqual({});   // an older board: no blocks, never "OK"
+    expect(JSON.stringify(lean).length).toBeLessThan(Math.min(2048, JSON.stringify(BOARD_AI_ON).length / 5));   // six short items
     expect(shellHealth({...BOARD_AI_ON, schema: 'something.else'})).toBeNull();   // never "OK" from an unknown body
     expect(shellHealthOf(BOARD_AI_ON)).toBeNull();   // the full board is not the pill's answer
     expect(shellHealthOf(lean)).toBe(lean);

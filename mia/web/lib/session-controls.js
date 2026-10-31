@@ -16,6 +16,11 @@
 //   GET/POST /api/orchestrator/ui-prefs/alert-cap (orchestrator/alert_history_router.py, also used by the Orchestrator
 //   dashboard's "Alerts/day" selector). It only collapses extra new-idea ACTION / INFO alerts in the feed (they stay in
 //   the alert history); alerts about your own taken trades are never capped. It approves, sends and orders nothing.
+// T-2509 W (owner 31 Oct 2026): the second control, your own daily-loss limit (GET/POST /api/orchestrator/ui-prefs/day-loss,
+//   ideas/room_today.py; stored like the alerts-per-day cap, shared by every device; empty clears it). It only colours the
+//   Desk's Room today (amber near it, red past it); it never blocks, gates or sizes a trade (D-006).
+
+import {sentenceMoney} from './ui-core/money.js';
 
 const yes = (v) => ['true', 'yes', 'on', '1', 'enabled'].includes(String(v ?? '').trim().toLowerCase());
 const no = (v) => ['false', 'no', 'off', '0', 'disabled'].includes(String(v ?? '').trim().toLowerCase());
@@ -54,13 +59,24 @@ export function alertCapBody(selected, source = 'web') {
   return {value, source};
 }
 
+export const DAY_LOSS_PATH = '/api/orchestrator/ui-prefs/day-loss';
+
+/** Body for POST ui-prefs/day-loss from the typed rupees ('' = no limit). Rejects anything that is not more than 0. */
+export function dayLossBody(text, source = 'web') {
+  const raw = String(text ?? '').replace(/[₹,\s]/g, '');
+  if (raw === '') return {value: null, source};
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0) throw new Error('The daily loss limit must be rupees more than 0, or empty for no limit');
+  return {value, source};
+}
+
 const how = (row, fallback) => (row?.how_to_change ? String(row.how_to_change) : fallback);
 
 /**
  * @param {{overview?: any, today?: any, testMode?: any, engine?: any, batch?: any, alertCap?: any}} input
  * @returns {Array<{id:string,name:string,state:'on'|'off'|'unknown',value:string,affects:string,change:string,detail:string,writable:boolean,readOnly:'safety'|'no-endpoint'|null,link?:string,choices?:string[],selected?:string}>}
  */
-export function buildControls({overview = null, today = null, testMode = null, engine = null, batch = null, alertCap = undefined} = {}) {
+export function buildControls({overview = null, today = null, testMode = null, engine = null, batch = null, alertCap = undefined, dayLoss = undefined} = {}) {
   const s = byId(overview);
   const c = checkMap(today);
   const out = [];
@@ -104,6 +120,21 @@ export function buildControls({overview = null, today = null, testMode = null, e
     writable: capKnown, readOnly: capKnown ? null : 'no-endpoint',
     choices: capKnown ? alertCapChoices(alertCap) : [],
     selected: capKnown && alertCap.value != null ? String(alertCap.value) : '',
+  });
+
+  // T-2509 W: your own daily-loss limit (warning only). dayLoss: undefined = still loading, null = endpoint unreadable.
+  const lossKnown = Boolean(dayLoss) && typeof dayLoss === 'object';
+  const limit = lossKnown && typeof dayLoss.value === 'number' && dayLoss.value > 0 ? dayLoss.value : null;
+  out.push({
+    id: 'day-loss', name: 'Daily loss limit (warning only)',
+    state: lossKnown ? (limit === null ? 'off' : 'on') : 'unknown',
+    value: lossKnown ? (limit === null ? 'No limit' : `${sentenceMoney(limit)} per day`) + (dayLoss.set_at ? ` · set ${String(dayLoss.set_at).slice(0, 16).replace('T', ' ')} UTC${dayLoss.source ? ` from ${dayLoss.source}` : ''}` : '')
+      : dayLoss === null ? 'not reported (Orchestrator unreachable)' : 'checking…',
+    affects: 'Desk Room today only: amber near this limit, red past it. It only warns: it never blocks, gates or sizes a trade, and nothing is approved, sent or ordered.',
+    change: 'Here (one saved value for every device); leave it empty for no limit.',
+    detail: '', input: 'rupees',
+    writable: lossKnown, readOnly: lossKnown ? null : 'no-endpoint',
+    choices: [], selected: limit === null ? '' : String(limit),
   });
 
   // Replay / test mode.

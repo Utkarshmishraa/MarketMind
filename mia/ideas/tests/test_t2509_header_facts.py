@@ -133,3 +133,65 @@ def test_the_kite_token_works_until_the_next_0600_ist(now, until):
     from shared.contracts.kite_session import token_day, token_valid_until
     assert token_valid_until(now).isoformat() == until
     assert token_day(datetime(2026, 10, 5, 5, 59, tzinfo=shared.session.IST)) == "2026-10-04"
+
+
+# T-2509 W: the per-check rules the web computed itself until now (mia/web/lib/readiness.js banCheck, calendarCheck,
+# dataCheck, sessionChecks; the Health services and jobs items) are the server's alone; one test per served item rule.
+@pytest.mark.parametrize("state, level", [("connected", "info"), ("expired", "act"), ("unconfigured", "act"),
+                                          ("unverified", "watch"), (None, "watch")])
+def test_kite_item_rule(state, level):
+    item = hf.kite_item({"state": state} if state else None, NOW)
+    assert item["level"] == level and item["fix_href"] == "/system?view=kite"
+
+
+@pytest.mark.parametrize("ban, level, words", [
+    ({"check": "PASS", "list": {"count": 3}}, "info", "Ban list loaded (3 names)"),
+    ({"check": "N/A"}, "info", "Ban list not needed today"),
+    ({"check": "WARN", "reason": "Previous trading day's list (29 Oct)"}, "watch", "Previous trading day's list (29 Oct)"),
+    ({"check": "FAIL"}, "act", "Ban list missing: stock-option ideas are held"),
+    (None, "watch", "Ban list not read (HTTP 502)"),
+])
+def test_ban_item_rule(ban, level, words):
+    item = hf.ban_item(ban, "HTTP 502" if ban is None else None)
+    assert (item["level"], item["words"]) == (level, words)
+
+
+@pytest.mark.parametrize("day_state, coverage, level", [
+    ("OPEN", {"state": "OK"}, "info"), ("WEEKEND", {"state": "OK"}, "info"), ("HOLIDAY", None, "info"),
+    ("OPEN", {"state": "WARN", "detail": "Holiday calendar ends in 20 days"}, "watch"),
+    ("OPEN", {"state": "BLOCK", "detail": "no verified calendar"}, "act"),
+    ("UNVERIFIED", None, "act"), ("SPECIAL_PENDING", None, "act"), (None, None, "act"),
+])
+def test_calendar_item_rule_fails_closed(day_state, coverage, level):
+    assert hf.calendar_item(day_state, coverage)["level"] == level
+
+
+@pytest.mark.parametrize("source, data, level", [
+    ({"status": "OK"}, {"capture": "OK", "market_open": True}, "info"),
+    ({"status": "WARN", "reason": "Quotes 300 s old"}, {"capture": "OK", "market_open": True}, "watch"),
+    ({"status": "OK"}, {"capture": "GAP", "capture_reason": "ticks gap", "market_open": True}, "watch"),
+    ({"status": "OK"}, {"capture": "DOWN", "capture_reason": "Collector", "market_open": True}, "act"),
+    ({"status": "OK"}, {"capture": "DOWN", "capture_reason": "Collector", "market_open": False}, "watch"),
+    ({"status": "OK"}, {"capture": "RESTING", "market_open": False}, "info"),
+    (None, {"capture": "OK", "market_open": True}, "watch"),
+])
+def test_data_item_rule(source, data, level):
+    assert hf.data_item(source, data)["level"] == level
+
+
+def test_services_item_rule_a_resting_collector_is_never_down():
+    resting = [{**c, "health": "UNAVAILABLE", "resting": True} if c["id"] == "collector" else c for c in CARDS]
+    assert hf.services_item(resting)["words"] == "All services answering"
+    down = [{**c, "health": "FAULT"} if c["id"] == "broker" else c for c in resting]
+    assert hf.services_item(down)["level"] == "act" and hf.services_item(down)["words"] == "Down: Broker"
+    warn = [{**c, "health": "WARN"} if c["id"] == "trades" else c for c in CARDS]
+    assert hf.services_item(warn)["level"] == "watch"
+    # the AI and the jobs card have their own items, never "services down"
+    assert hf.services_item([{**c, "health": "FAULT"} if c["id"] in ("ai", "jobs") else c for c in CARDS])["level"] == "info"
+
+
+@pytest.mark.parametrize("jobs, level", [({"id": "jobs", "health": "OK"}, "info"), ({"id": "jobs", "health": "WARN"}, "watch"),
+                                         ({"id": "jobs", "health": "UNAVAILABLE"}, "watch"), (None, "watch")])
+def test_jobs_item_rule(jobs, level):
+    cards = [c for c in CARDS if c["id"] != "jobs"] + ([jobs] if jobs else [])
+    assert hf.jobs_item(cards)["level"] == level

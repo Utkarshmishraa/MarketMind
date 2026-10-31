@@ -2,6 +2,7 @@ import {describe, expect, it} from 'vitest';
 import {decisionsDownNotice} from '../components/shell/system-health';
 import {headerReadiness} from '../lib/readiness';
 import {shellHealth} from '../lib/shell-health';
+import {servedReadiness} from './support/served-readiness.js';
 
 // T-2132: decisions holds the alert service, so its own outage raised nothing (old code: no such line at all)
 describe('the decisions-down line from the web front door', () => {
@@ -18,22 +19,21 @@ describe('the decisions-down line from the web front door', () => {
   });
 });
 
-// T-2507 (design 8.1): the Ready chip replaced the System pill; it keeps the pill's one-server-verdict rules
+// T-2507 (design 8.1): the Ready chip replaced the System pill. T-2509 W: its one verdict is the server's header.readiness,
+// passed through the lean view; the board's old overall / causes are not read (old code: a FAULT overall with no causes
+// was "1 to fix: System", computed on the web).
 const board = (header) => shellHealth({schema: 'mm.operations_board.v1', computed_at: '2026-10-22T06:00:00Z', header, cards: []});
 
 describe('one server verdict for the Ready chip (was the System pill)', () => {
-  it('a degraded board names what to watch; a fault names what to fix', () => {
-    const slow = board({overall: 'DEGRADED', causes: [{id: 'slow', label: 'Slow pages and APIs', status: 'WARN', reason: '/x 3 s'}], incidents_today: {count: 4}});
-    expect(headerReadiness(slow)).toMatchObject({state: 'ready', word: 'Ready · 1 to watch', tone: 'act'});
-    const fault = board({overall: 'FAULT', causes: [{id: 'kite', label: 'Kite login', status: 'FAULT', reason: 'expired'}]});
-    expect(headerReadiness(fault)).toMatchObject({state: 'fix', word: '1 to fix: Kite login', tone: 'crit'});
-    // a FAULT the causes do not name is still a fault, never "Ready"
-    expect(headerReadiness(board({overall: 'FAULT', causes: []}))).toMatchObject({state: 'fix', word: '1 to fix: System'});
-    expect(headerReadiness(board({overall: 'OK', causes: []}))).toMatchObject({state: 'ready', word: 'Ready', tone: 'ok'});
+  it('the served readiness decides; overall and causes are not read', () => {
+    expect(headerReadiness(board({overall: 'FAULT', causes: [{id: 'kite', label: 'Kite login', status: 'FAULT'}], readiness: servedReadiness()})))
+      .toMatchObject({state: 'ready', word: 'Ready', tone: 'ok'});
+    expect(headerReadiness(board({overall: 'OK', readiness: servedReadiness({ban: {level: 'act', words: 'Ban list missing'}})})))
+      .toMatchObject({state: 'fix', word: '1 to fix: F&O ban list', tone: 'crit'});
+    expect(headerReadiness(board({overall: 'FAULT', causes: []}))).toMatchObject({state: 'unknown', word: 'Not checked'});
   });
   it('a failed refresh labels the retained answer as the last known status (never a fresh Ready)', () => {
-    const ok = board({overall: 'OK', causes: []});
-    const v = headerReadiness(ok, {failed: true});
+    const v = headerReadiness(board({readiness: servedReadiness()}), {failed: true});
     expect(v).toMatchObject({stale: true, tone: 'act'});
     expect(v.title).toMatch(/^Last known status \(the latest check failed\)/);
   });
@@ -41,9 +41,5 @@ describe('one server verdict for the Ready chip (was the System pill)', () => {
     expect(headerReadiness(null, {failed: true})).toMatchObject({state: 'unknown', word: 'Ready: not known', tone: 'act'});
     expect(headerReadiness(null, {pending: true})).toMatchObject({state: 'pending', word: 'Checking…'});
     expect(headerReadiness({schema: 'x'}, {}).word).not.toBe('Ready');
-  });
-  it('uses the board\'s own readiness verdict once it serves one (T-2509)', () => {
-    const served = board({overall: 'OK', causes: [], readiness: {state: 'fix', word: '1 to fix: Ban list', tone: 'crit'}});
-    expect(headerReadiness(served)).toMatchObject({state: 'fix', word: '1 to fix: Ban list', tone: 'crit'});
   });
 });

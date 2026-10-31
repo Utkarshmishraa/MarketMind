@@ -1,22 +1,19 @@
 // T-2445 / T-2492 (owner 30 Oct night: "user should look at the screen and understand what has to be done ... club them,
-// show similar details in the same places"); T-2507 (design 8.1: Health holds every before-you-trade check that was
-// System › Checks, each with the same rule, lib/readiness.js): System › Health, the answers to the owner's questions
-// grouped by what the trader cares about (HEALTH_AREAS): Trading readiness (Kite login, F&O ban list, calendar and
-// expiries, today's data, market data, the start-of-day cash read), Automation (tonight's jobs, services incl. the
-// collector's night rest, the session recorder), Safety (backups, incidents) and AI. Every item has a level (act now /
-// watch / info, T-1473), a 2-4 word `state` and a short `meta` (age or count) for the glance, the full sentence `text`
-// for the drawer, and - only when it is not fine - one `todo` line with its `action` (log in, load the ban list, or the
-// tab where it is fixed). Details live one level down (Kite and accounts, Services and jobs, Storage and settings, AI); Health links there and
-// never repeats them. Pure (unit-tested in tests/t2445-health-summary.test.js, tests/t2492-health-areas.test.js); every
-// state comes from the reads the page already makes: the operations board (GET /api/operations/board: service cards,
-// header incidents and watchdog, the AI section), batch-health (its `chain` summary and `ban_list`), the Kite status,
-// the storage view (`backups[]`) and the data collection view. Nothing here calls a market source. A read that did not
-// answer is said plainly ("could not check"), never shown as fine.
+// show similar details in the same places"); T-2507 / T-2509 W (design 8.1: one readiness answer, computed on the server):
+// System › Health, the answers to the owner's questions grouped by what the trader cares about (HEALTH_AREAS): Trading
+// readiness (Kite login, F&O ban list, session calendar, today's data), Automation (nightly jobs, services), Safety
+// (backups, incidents) and AI. The readiness items are the server's (mia/ideas/header_facts.py, served on the operations
+// board as header.readiness, read through lib/readiness.js): their level and words are shown as served, never re-judged
+// here; a board without them (an older decisions service during a deploy) gives one "Not checked" item. Backups,
+// incidents and AI are not readiness checks and come from the storage view and the board's own sections. Every item has
+// a level (act now / watch / info, T-1473), a short `state` and `meta` for the glance, the full sentence `text` for the
+// drawer, and - only when it is not fine - one `todo` line with its `action` (log in, load the ban list, or the tab where
+// it is fixed). Details live one level down (Kite and accounts, Services and jobs, Storage and settings, AI); Health
+// links there and never repeats them. Pure (unit-tested in tests/t2445-health-summary.test.js,
+// tests/t2492-health-areas.test.js). A read that did not answer is said plainly ("could not check"), never shown as fine.
 import {aiStatus} from '@/components/ai/model';
-import {durationOrNull} from '@/lib/ui-core/age.js';
-import {kiteState} from '@/lib/kite-state';
-import {istClock, istClockLabel, istStamp} from '@/lib/ist-format';
-import {checkItem, readiness} from '@/lib/readiness';
+import {istClock, istClockLabel} from '@/lib/ist-format';
+import {readinessWords} from '@/lib/readiness';
 import {plainText} from '@/lib/plain-words';
 
 const rec = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
@@ -24,20 +21,18 @@ const list = v => (Array.isArray(v) ? v : []);
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const up = v => String(v || '').toUpperCase();
 
-/** The items' reading order inside one urgency level (T-2507: every before-you-trade check is an item). */
-export const HEALTH_ITEMS = Object.freeze(['kite', 'ban', 'cal', 'data', 'market', 'risk', 'jobs', 'services', 'rec', 'backups', 'incidents', 'ai']);
+/** The items' reading order inside one urgency level ('readiness' = the one "Not checked" item of an older board). */
+export const HEALTH_ITEMS = Object.freeze(['readiness', 'kite', 'ban', 'cal', 'data', 'jobs', 'services', 'backups', 'incidents', 'ai']);
 /** The chip word of each level (the same words on every item). */
 export const LEVEL_WORDS = Object.freeze({act: 'Act now', watch: 'Watch', info: 'Fine', unknown: 'Could not check'});
 /** Where each item's details live (the technical tabs one level down); Health links there instead of repeating them. */
 export const DETAIL_LINKS = Object.freeze({
+  readiness: ['/system?view=services', 'Services and jobs'],
   kite: ['/system?view=kite', 'Kite and accounts'],
   ban: ['/system?view=services', 'Services and jobs'],
   cal: ['/dashboard', 'Dashboard events'],
   data: ['/system?view=services', 'Services and jobs'],
-  market: ['/system?view=services', 'Services and jobs'],
-  risk: ['/system?view=kite', 'Kite and accounts'],
   services: ['/system?view=services', 'Services and jobs'],
-  rec: ['/system?view=services', 'Services and jobs'],
   incidents: ['/system?view=services', 'Services and jobs'],
   jobs: ['/system?view=services', 'Services and jobs'],
   backups: ['/system?view=storage', 'Storage and settings'],
@@ -49,17 +44,17 @@ export const DETAIL_LINKS = Object.freeze({
  * word when everything in it is fine; `links` are the technical tabs of the area (the card's foot).
  */
 export const HEALTH_AREAS = Object.freeze([
-  {id: 'trading', title: 'Trading readiness', items: ['kite', 'ban', 'cal', 'data', 'market', 'risk'], kpi: 'Ready',
+  {id: 'trading', title: 'Trading readiness', items: ['readiness', 'kite', 'ban', 'cal', 'data'], kpi: 'Ready',
     links: [['/system?view=kite', 'Kite and accounts'], ['/system?view=services', 'Services and jobs']]},
-  {id: 'automation', title: 'Automation', items: ['jobs', 'services', 'rec'], kpi: 'Running',
+  {id: 'automation', title: 'Automation', items: ['jobs', 'services'], kpi: 'Running',
     links: [['/system?view=services', 'Services and jobs']]},
   {id: 'safety', title: 'Safety', items: ['backups', 'incidents'], kpi: 'Safe',
     links: [['/system?view=storage', 'Storage and settings'], ['/system?view=services', 'Services and jobs']]},
   {id: 'ai', title: 'AI', items: ['ai'], kpi: null, links: [['/system?tab=ai', 'AI']]},
 ]);
-/** The short name of each item (the KPI's change line and the header chip name the item that is not fine; <= 12 characters). */
-export const SHORT = Object.freeze({kite: 'Kite login', ban: 'Ban list', cal: 'Calendar', data: 'Data', market: 'Market data', risk: 'Cash read',
-  jobs: 'Jobs', services: 'Services', rec: 'Recorder', backups: 'Backups', incidents: 'Incidents', ai: 'AI'});
+/** The short name of each item (the KPI's change line names the item that is not fine; <= 12 characters). */
+export const SHORT = Object.freeze({readiness: 'Readiness', kite: 'Kite login', ban: 'Ban list', cal: 'Calendar', data: 'Data',
+  jobs: 'Jobs', services: 'Services', backups: 'Backups', incidents: 'Incidents', ai: 'AI'});
 
 /** An action: `login` (Kite's login page), `ban` (the ban-list fixes in the drawer) or `link` (the tab that fixes it). */
 const go = id => ({kind: 'link', href: DETAIL_LINKS[id][0], label: `Open ${DETAIL_LINKS[id][1]}`});
@@ -71,145 +66,61 @@ const notChecked = (id, title, what) => item(id, title, 'unknown', 'Could not ch
   {todo: 'Reload the page in a minute; if it stays, open Services and jobs.', action: go('services')});
 const reading = (id, title, what) => item(id, title, 'info', 'Checking…', `Reading ${what}…`);
 
-// ── Kite login ──────────────────────────────────────────────────────────────────────────────────────────────
-export function kiteItem({kite, kiteFailed = false, dev = false, now = Date.now()}) {
-  const title = 'Kite login';
-  // T-2507 audit M1: the one Kite state (lib/kite-state.js); Health words it and shows it only when it is not fine
-  const k = kiteState({kite: kite === undefined && kiteFailed ? null : kite, machine: dev ? 'dev' : null, now});
-  if (k.state === 'dev') return item('kite', title, 'info', k.word, 'This is the development PC: Kite is never logged in here (one login per key would log the live PC out).');
-  if (k.state === 'checking') return reading('kite', title, 'the Kite status');
-  if (k.state === 'unreadable') return notChecked('kite', title, 'the Kite status');
-  if (k.state === 'no-key') {
-    return item('kite', title, 'act', 'No key saved', 'No Kite key is saved on this machine, so there is no market data or account read.',
-      {todo: 'Save the Kite key on Kite and accounts (step 1), then log in.', action: {kind: 'link', href: DETAIL_LINKS.kite[0], label: 'Save the key'}});
-  }
-  if (k.state === 'connected') {
-    const since = k.since ? istStamp(k.since) : '';
-    const until = k.validUntil;
-    return item('kite', title, 'info', 'Logged in', `Logged in${since ? ` since ${since}` : ''}. Good until ${until} (Kite ends every login then).`,
-      {meta: `until ${until}`});
-  }
-  if (k.state === 'unverified') {
-    return item('kite', title, 'watch', 'Not verified', 'Kite could not be reached to check the login. This is not the same as logged out.',
-      {todo: 'Wait a minute and reload; if it stays, log in again.', action: {kind: 'login', label: 'Log in again'}});
-  }
-  return item('kite', title, 'act', 'Logged out', 'Logged out: no live prices, fills or positions until you log in.',
-    {todo: 'Log in now (live PC only).', action: {kind: 'login', label: 'Log in on Kite'}});
+const dayWord = iso => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+  if (!m) return 'the last session';
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12));
+  return d.toLocaleDateString('en-GB', {weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC'});
+};
+
+// ── the readiness items (the server's answer, header.readiness) ────────────────────────────────────────────────────
+/** The fix of a served item that is not fine: the Kite login, the ban-list fixes, else the tab of its fix_href. */
+const FIXES = Object.freeze({
+  kite: {todo: 'Log in now (live PC only).', action: {kind: 'login', label: 'Log in on Kite'}},
+  ban: {todo: 'Retry the NSE fetch, or paste NSE’s list for today.', action: {kind: 'ban', label: 'Fix the ban list'}},
+});
+const TAB_NAMES = Object.freeze({'/system?view=kite': 'Kite and accounts', '/system?view=services': 'Services and jobs',
+  '/system?view=storage': 'Storage and settings', '/system?tab=ai': 'AI'});
+
+/** One served readiness item (lib/readiness.js readinessItems) as a Health item: its level and words as served. */
+export function readinessItem(x, figure = null) {
+  const until = x.valid_until ? istClock(x.valid_until) : '';
+  const tab = TAB_NAMES[x.fix_href] || 'the page that fixes it';
+  const fix = FIXES[x.id] || {todo: `Open ${tab}: it says what to fix.`, action: {kind: 'link', href: x.fix_href, label: `Open ${tab}`}};
+  return item(x.id, x.title, x.level, x.words, x.words, {meta: until ? `until ${until}` : '', figure, ...fix});
 }
 
-// ── the before-you-trade checks (T-2507: they were System › Checks; their rules are lib/readiness.js) ─────────────
-/** A check (lib/readiness.js) as a Health item; null check = its reads have not answered yet. */
-function fromCheck(id, title, c, what, {words = {}, action = null, todo = null, meta = ''} = {}) {
-  if (!c) return reading(id, title, what);
-  const x = checkItem(c, {words, action, todo});
-  // a check that could not be read says what to do, like every other unread item
-  const toDo = x.todo || (x.level === 'unknown' ? 'Reload the page in a minute; if it stays, open Services and jobs.' : null);
-  return item(id, title, x.level, x.state, x.text, {todo: toDo, action: x.action || go(id), lines: x.lines, meta});
+/** The Health KPI "Services n of m up" from the board's service cards (the AI has its own item; a resting one is not up). */
+export function servicesFigure(board) {
+  const cards = list(board?.cards).filter(c => c?.id !== 'ai');
+  if (!cards.length) return null;
+  const resting = cards.filter(c => c.resting === true).length;
+  const down = cards.filter(c => c.resting !== true && ['FAULT', 'UNAVAILABLE'].includes(up(c.health))).length;
+  return {value: `${cards.length - resting - down} of ${cards.length}`, change: down ? `${down} down` : resting ? `${resting} resting` : 'all up'};
 }
 
-/** The F&O ban list: today's list loaded (or yesterday's in use, a warning); the fixes (Retry NSE fetch, paste NSE's
- *  list) open in the drawer. */
-export function banItem({check}) {
-  return fromCheck('ban', 'F&O ban list', check, 'the ban-list status', {
-    words: {PASS: 'Loaded', FAIL: 'Not loaded', WARN: 'Yesterday’s in use', 'N/A': 'No session today'},
-    action: {kind: 'ban', label: 'Fix the ban list'}, todo: 'Retry the NSE fetch, or paste NSE’s list for today.'});
+/** The Health KPI "Tonight's jobs n of m" from the after-close chain (batch-health `chain`); null before it ran. */
+export function jobsFigure(batch) {
+  const chain = rec(batch?.chain);
+  const jobs = list(chain.jobs);
+  if (!jobs.length) return batch ? {value: 'Not run', change: 'after close'} : null;
+  const ok = num(rec(chain.counts).ok) ?? jobs.filter(j => /^(SUCCESS|OK)/.test(up(j.status))).length;
+  return {value: `${ok} of ${jobs.length}`, change: dayWord(chain.session)};
 }
 
-/** The trading day verified, expiries and holidays ahead (contract facts). */
-export function calendarItem({check}) {
-  return fromCheck('cal', 'Calendar and expiries', check, 'the calendar and contract facts', {
-    words: {PASS: /expires today/.test(check?.detail || '') ? 'Expiry today' : 'Verified', FAIL: 'Not verified', UNKNOWN: 'Expiries not known', 'N/A': 'No session today'}});
-}
-
-/** Today's data: catalogue, holiday list, previous-session candles, quote age, the option chain. */
-export function dataItem({check}) {
-  return fromCheck('data', 'Today’s data', check, 'today’s data', {words: {PASS: 'Today’s', FAIL: 'Not ready', UNKNOWN: 'Waiting for the open'}});
-}
-
-/** Whether the start-of-day cash was read (the figure itself is the Desk Size card's). */
-export function cashReadItem({check}) {
-  return fromCheck('risk', 'Start-of-day cash read', check, 'the start-of-day cash read', {words: {PASS: 'Read', FAIL: 'Not read', UNKNOWN: 'Before the pre-open'},
-    todo: 'Log in to Kite; the cash is read on the next request.', action: {kind: 'login', label: 'Log in on Kite'}});
-}
-
-/** The session recorder (evening review evidence). */
-export function recorderItem({check}) {
-  return fromCheck('rec', 'Session recorder', check, 'the session checks', {words: {PASS: 'Recording', FAIL: 'Stopped', UNKNOWN: 'Not reported'}});
-}
-
-// ── market data ─────────────────────────────────────────────────────────────────────────────────────────────
-const card = (board, id) => list(board?.cards).find(c => c?.id === id) || null;
-
-export function marketItem({board, boardFailed = false, collection = null}) {
-  const title = 'Market data';
-  if (!board) return boardFailed ? notChecked('market', title, 'the operations board') : reading('market', title, 'the market data status');
-  const md = card(board, 'market-data');
-  const fresh = rec(md?.freshness);
-  const age = num(fresh.age_seconds);
-  const budget = num(fresh.budget_seconds);
-  const open = fresh.market_trading === true || (fresh.market_trading === undefined && rec(board.header).market_open === true);
-  const ageText = age === null ? 'the last update time is not reported' : `last update ${durationOrNull(age)} ago`;
-  const gaps = rec(collection);
-  const gapLine = gaps.level === 'act' || gaps.level === 'check' ? ` Data collection: ${plainText(gaps.headline || 'a dataset needs a look')}.` : '';
-  const sub = gaps.level === 'act' ? plainText(gaps.headline || 'a dataset has a gap') : '';
-  const gapTodo = {todo: 'Open Services and jobs: data collection shows which dataset has a gap.', action: go('market')};
-  const meta = age === null ? '' : `${durationOrNull(age)} ago`;
-  if (!md) return item('market', title, 'watch', 'Not on the board', 'The market data service is not on the operations board.', {todo: 'Open Services and jobs and check that market data is running.', action: go('market')});
-  if (up(md.health) === 'FAULT' || up(md.health) === 'UNAVAILABLE') {
-    return item('market', title, 'act', 'Not answering', `The market data service is not answering (${ageText}).${gapLine}`,
-      {meta, todo: 'Check the Kite login first, then restart market data on Services and jobs.', action: go('market')});
-  }
-  if (open) {
-    if (fresh.over_budget || age === null) {
-      return item('market', title, 'act', 'Late', `Late: ${ageText}${budget !== null ? `, it should be within ${durationOrNull(budget)}` : ''}.${gapLine}`,
-        {meta, todo: 'Check the Kite login first, then restart market data on Services and jobs if it stays late.', action: go('market')});
-    }
-    return item('market', title, gaps.level === 'act' ? 'watch' : 'info', gaps.level === 'act' ? 'Live · data gap' : 'Live', `Live: ${ageText}.${gapLine}`, {meta, sub, ...gapTodo});
-  }
-  return item('market', title, gaps.level === 'act' ? 'watch' : 'info', gaps.level === 'act' ? 'Closed · data gap' : 'Market closed',
-    `Market closed: ${ageText}; nothing new until the next session.${gapLine}`, {meta, sub, ...gapTodo});
-}
-
-// ── services ────────────────────────────────────────────────────────────────────────────────────────────────
 /**
- * Services: the operations board's service cards; T-2507: the server's own "Services healthy" check (session/today, the
- * old Checks rule: a FAIL names the service) also makes the item act now when the board has none down.
+ * The readiness items of the board (board.header.readiness) as Health items; one "Not checked" item when the board has
+ * none (never a verdict of our own). `batch` only adds the jobs KPI figure.
  */
-export function servicesItem({board, boardFailed = false, check = null}) {
-  const title = 'Services';
-  if (check?.state === 'FAIL' && !(board && list(board.cards).some(c => c?.resting !== true && ['FAULT', 'UNAVAILABLE'].includes(up(c?.health))))) {
-    return item('services', title, 'act', 'Not healthy', `The services check failed: ${plainText(check.detail)}.`,
-      {sub: plainText(check.detail), todo: 'Restart it on Services and jobs (the watchdog also restarts it under its own rules).', action: go('services')});
+export function readinessHealthItems({board, boardFailed = false, batch = null}) {
+  if (!board) return [boardFailed ? notChecked('readiness', 'Readiness checks', 'the operations board') : reading('readiness', 'Readiness checks', 'the readiness checks')];
+  const words = readinessWords(rec(board.header).readiness);
+  if (words.state === 'unknown') {
+    return [item('readiness', 'Readiness checks', 'unknown', 'Not checked', words.title.replace(/ Opens System › Health\.$/, ''),
+      {todo: 'Reload the page in a minute; if it stays, open Services and jobs.', action: go('readiness')})];
   }
-  if (!board) return boardFailed ? notChecked('services', title, 'the operations board') : reading('services', title, 'the services');
-  const cards = list(board.cards).filter(c => c?.id !== 'ai');   // the AI has its own item
-  const name = c => c.label || c.id;
-  // T-2474: a service the rest cycle stopped on purpose (the board marks it `resting` only off-market, by the server's
-  // market_schedule reading) is information, never "Down"; in pre-open or session it is never marked, so down is act now
-  const resting = cards.filter(c => c.resting === true);
-  const restLine = resting.length ? ` ${resting.map(name).join(', ')}: resting until the morning start (stopped on purpose after the day’s work).` : '';
-  const down = cards.filter(c => c.resting !== true && ['FAULT', 'UNAVAILABLE'].includes(up(c.health)));
-  const warn = cards.filter(c => up(c.health) === 'WARN');
-  const restarted = cards.filter(c => num(c.restarts_24h));
-  const restarts = restarted.reduce((n, c) => n + c.restarts_24h, 0);
-  const restartLine = restarted.length ? ` Restarted in the last 24 h: ${restarted.map(c => `${name(c)} ${c.restarts_24h}×`).join(', ')}.` : '';
-  const meta = restarts ? `${restarts} restart${restarts === 1 ? '' : 's'} in 24 h` : `${cards.length - resting.length} of ${cards.length} up`;
-  const dog = rec(rec(board.header).watchdog);
-  const dogLine = dog.status && up(dog.status) !== 'OK' ? ' The watchdog that checks and restarts services is not reporting.' : '';
-  // the Health KPI "Services n of m up" (resting ones are not up; the change line says why)
-  const running = cards.length - resting.length - down.length;
-  const figure = {value: `${running} of ${cards.length}`, change: down.length ? `${down.length} down` : resting.length ? `${resting.length} resting` : 'all up'};
-  if (down.length) {
-    return item('services', title, 'act', `${down.length} down`, `Down: ${down.map(name).join(', ')}.${restLine}${restartLine}${dogLine}`,
-      {meta, figure, sub: down.map(name).join(', '), todo: 'Restart it on Services and jobs (the watchdog also restarts it under its own rules).', action: go('services')});
-  }
-  if (warn.length || dogLine) {
-    return item('services', title, 'watch', warn.length ? `${warn.length} to check` : 'Watchdog silent',
-      `${warn.length ? `Needs a look: ${warn.map(c => `${name(c)}${c.message ? ` (${plainText(c.message)})` : ''}`).join(', ')}.` : 'All services answer.'}${restLine}${restartLine}${dogLine}`,
-      {meta, figure, sub: warn.map(name).join(', '), todo: 'Nothing is down; Services and jobs says why it needs a look.', action: go('services')});
-  }
-  return item('services', title, 'info', resting.length ? `Running · ${resting.length} resting` : 'All running',
-    `${resting.length ? `${running} service${running === 1 ? ' is' : 's are'} running.` : `All ${cards.length} services are running.`}${restLine}${restartLine}`, {meta, figure});
+  const figures = {services: servicesFigure(board), jobs: jobsFigure(batch)};
+  return words.items.map(x => readinessItem(x, figures[x.id] || null));
 }
 
 // ── incidents ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -252,44 +163,6 @@ export function incidentsItem({board, boardFailed = false}) {
   }
   if (count) return item('incidents', title, 'info', `${count} handled`, `${count} today, all handled by the watchdog; none needs you.${last}`, {meta, sub});
   return item('incidents', title, 'info', 'None today', 'None today.');
-}
-
-// ── tonight's jobs (the after-close chain) ──────────────────────────────────────────────────────────────────
-const dayWord = iso => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
-  if (!m) return 'the last session';
-  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12));
-  return d.toLocaleDateString('en-GB', {weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC'});
-};
-const jobName = j => plainText(String(j || 'job').replace(/_/g, ' '));
-
-export function jobsItem({batch, batchFailed = false}) {
-  const title = 'Tonight’s jobs';
-  if (!batch) return batchFailed ? notChecked('jobs', title, 'the nightly job status') : reading('jobs', title, 'the nightly jobs');
-  const chain = rec(batch.chain);
-  const jobs = list(chain.jobs);
-  if (!jobs.length) return item('jobs', title, 'info', 'Not run yet', 'The after-close chain has not run yet; it starts after the market closes.', {meta: 'after the close', figure: {value: 'Not run', change: 'after close'}});
-  const counts = rec(chain.counts);
-  const day = dayWord(chain.session);
-  const ok = num(counts.ok) ?? jobs.filter(j => /^(SUCCESS|OK)/.test(up(j.status))).length;
-  const failed = list(chain.failed);
-  const critical = list(chain.critical_not_ok);
-  const ended = chain.finished_at ? ` Ended ${istClockLabel(chain.finished_at) || istStamp(chain.finished_at)}.` : '';
-  const done = `${ok} of ${jobs.length}`;
-  const figure = {value: done, change: day};
-  if (failed.length || critical.length) {
-    const names = [...new Set([...failed, ...critical.map(c => c.job)])].map(jobName);
-    return item('jobs', title, 'act', `${names.length} failed`, `After-close jobs for ${day}: ${ok} of ${jobs.length} succeeded; failed or held: ${names.join(', ')}.${ended}`,
-      {meta: `${done} done`, figure, sub: names.join(', '), todo: 'Read the failed job’s error on Services and jobs and run it again. The machine stays up until it succeeds.', action: go('jobs')});
-  }
-  if (!chain.done) {
-    const left = num(counts.not_run) || 0;
-    const waiting = list(chain.waiting).map(jobName);
-    return item('jobs', title, 'watch', 'Still running', `After-close jobs for ${day} still running: ${ok} of ${jobs.length} done${left ? `, ${left} not run yet` : ''}${waiting.length ? `, waiting: ${waiting.join(', ')}` : ''}.${chain.close_line ? ` ${plainText(chain.close_line)}` : ''}`,
-      {meta: `${done} done`, figure, todo: 'Nothing to do while they run; if this still shows in the morning, open Services and jobs.', action: go('jobs')});
-  }
-  return item('jobs', title, 'info', 'All succeeded', `All ${jobs.length} after-close jobs for ${day} succeeded.${ended}`,
-    {meta: `${jobs.length} jobs${chain.finished_at ? ` · ${istClock(chain.finished_at)}` : ''}`, figure});
 }
 
 // ── backups ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -356,20 +229,12 @@ const RANK = {act: 0, watch: 1, info: 2};
 
 /**
  * Every item, ranked act now, watch, info (within a level HEALTH_ITEMS order), and the counts.
- * Inputs are the read bodies: undefined/null while not read; the `failed` flags say a read did not answer. `checks` =
- * the before-you-trade checks of lib/readiness.js ({ban, cal, data, risk, services, rec}; a missing one is still read).
+ * Inputs are the read bodies: undefined/null while not read; the `failed` flags say a read did not answer. The readiness
+ * items are the board's header.readiness as served; `batch` (batch-health) only adds the jobs KPI figure.
  */
-export function healthSummary({board, batch, kite, storage, collection, checks = {}, failed = {}, dev = false, now = Date.now()}) {
+export function healthSummary({board, batch, storage, failed = {}}) {
   const items = [
-    kiteItem({kite, kiteFailed: failed.kite, dev, now}),
-    banItem({check: checks.ban}),
-    calendarItem({check: checks.cal}),
-    dataItem({check: checks.data}),
-    marketItem({board, boardFailed: failed.board, collection}),
-    cashReadItem({check: checks.risk}),
-    jobsItem({batch, batchFailed: failed.batch}),
-    servicesItem({board, boardFailed: failed.board, check: checks.services}),
-    recorderItem({check: checks.rec}),
+    ...readinessHealthItems({board, boardFailed: failed.board, batch}),
     backupsItem({storage, storageFailed: failed.storage}),
     incidentsItem({board, boardFailed: failed.board}),
     aiItem({board, boardFailed: failed.board}),
@@ -378,7 +243,7 @@ export function healthSummary({board, batch, kite, storage, collection, checks =
   const ranked = [...items].sort((a, b) => RANK[a.urgency] - RANK[b.urgency] || at(a) - at(b));
   const act = items.filter(x => x.urgency === 'act').length;
   const watch = items.filter(x => x.urgency === 'watch').length;
-  return {items: ranked, act, watch, fine: items.length - act - watch, tone: act ? 'crit' : watch ? 'act' : 'ok'};
+  return {items: ranked, act, watch, fine: items.length - act - watch, tone: act ? 'crit' : watch ? 'act' : 'ok', board: board || null};
 }
 
 const levelOf = items => (items.some(x => x.urgency === 'act') ? 'act' : items.some(x => x.urgency === 'watch') ? 'watch' : 'info');
@@ -404,26 +269,28 @@ export function healthAreas(summary) {
 export const needsFixing = summary => summary.items.filter(x => x.urgency === 'act');
 
 /**
- * T-2507 (design 8.2): the Health KPI strip: Ready to trade (lib/readiness.js, the header chip's verdict) · Kite (good
- * until) · Services (n of m up) · Tonight's jobs (n of m) · Backups. Loading until the page has placed its cards.
+ * T-2507 (design 8.2): the Health KPI strip: Ready to trade (the server's verdict, lib/readiness.js readinessWords: the
+ * header chip's) · Kite (good until) · Services (n of m up) · Tonight's jobs (n of m) · Backups. Loading until the page
+ * has placed its cards.
  */
 export function healthKpis(summary, ready = true) {
   const source = 'System › Health items';
   const TONE = {act: 'crit', watch: 'act', unknown: 'act', info: 'ok'};
   const ids = [['ready', 'Ready to trade'], ['kite', 'Kite'], ['services', 'Services'], ['jobs', 'Tonight’s jobs'], ['backups', 'Backups']];
   if (!ready) return ids.map(([id, label]) => ({id, label, value: null, loading: true, source}));
-  const verdict = readiness(summary.items);
+  const verdict = readinessWords(rec(summary.board?.header).readiness);
   const byId = Object.fromEntries(summary.items.map(x => [x.id, x]));
-  const fixCount = verdict.fix.length;
-  const readyKpi = {id: 'ready', label: 'Ready to trade', value: fixCount ? `${fixCount} to fix` : 'Ready', state: verdict.tone === 'info' ? 'info' : verdict.tone,
-    change: fixCount ? SHORT[verdict.fix[0]] + (fixCount > 1 ? ` +${fixCount - 1}` : '') : verdict.watch.length ? `${verdict.watch.length} to watch` : 'all fine',
+  const worst = verdict.worst ? SHORT[verdict.worst.id] || verdict.worst.title : '';
+  const readyKpi = {id: 'ready', label: 'Ready to trade', state: verdict.tone === 'info' ? 'info' : verdict.tone,
+    value: verdict.state === 'fix' ? `${verdict.count} to fix` : verdict.state === 'ready' ? 'Ready' : 'Not checked',
+    change: verdict.state === 'fix' ? worst + (verdict.count > 1 ? ` +${verdict.count - 1}` : '') : verdict.state === 'ready' ? (verdict.watch ? `${verdict.watch} to watch` : 'all fine') : '',
     help: verdict.title.replace(/ Opens System › Health\.$/, ''), source};
   const tile = (id, label) => {
     const x = byId[id];
-    if (!x) return {id, label, value: null, loading: true, source};
+    if (!x) return {id, label, value: null, loading: !summary.board, reason: summary.board ? 'not in the server\'s readiness answer' : undefined, source};
     const fig = x.figure;
-    const value = fig ? fig.value : x.state;
-    const change = fig ? fig.change : x.meta || '';
+    const value = fig ? fig.value : id === 'kite' && x.level === 'info' ? (x.meta ? `OK ${x.meta}` : 'OK') : x.word;
+    const change = fig ? fig.change : '';
     return {id, label, value, change: String(change || '').length <= 20 ? change : '', state: TONE[x.level] || 'info', help: x.text, source};
   };
   return [readyKpi, tile('kite', 'Kite'), tile('services', 'Services'), tile('jobs', 'Tonight’s jobs'), tile('backups', 'Backups')];

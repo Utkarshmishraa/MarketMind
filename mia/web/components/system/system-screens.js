@@ -99,5 +99,6 @@ export function serviceCards(board) {
 // grid). The restart rules are not waited for: they only fill a drawer (T-1519).
 const settledRead = q => Boolean(q && (q.isFetched || q.status !== 'pending'));
 export function healthPlaced({board, kite, batch, collection, dev = false}) {
-  return settledRead(board) && (dev || !kite || settledRead(kite)) && settledRead(batch) && settledRead(collection);   // no kite: a page that does not read it (Services and jobs)
+  // no kite / no collection: a page that does not read it (Services and jobs reads no Kite; Health no data collection)
+  return settledRead(board) && (dev || !kite || settledRead(kite)) && settledRead(batch) && (!collection || settledRead(collection));
 }

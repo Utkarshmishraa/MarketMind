@@ -69,7 +69,7 @@ test('T-1399 / T-2507 Market strip: session, Kite until, prices and capture, Rea
   await expect(p.locator('[data-chip="mode"]')).toHaveCount(0);   // T-2507: "No orders" is in the ? menu, not the strip
   await expect(p.locator('[data-chip="system"]')).toHaveCount(0);   // T-2507: the Ready chip replaced the System pill
   await expect(p.locator('[data-chip="kite"]')).toHaveText('Kite OK until 06:00');
-  await expect(p.locator('[data-chip="data"]')).toHaveText(/^Prices \d+ s · capture (OK|slow)$/);
+  await expect(p.locator('[data-chip="data"]')).toHaveText('Prices 7 s · capture OK');   // T-2509: the board's header.data
   await expect(p.locator('[data-chip="ready"]')).toHaveAttribute('href', '/system');
   await expect(p.locator('[data-chip="alerts"]')).toBeVisible();
   await expect(p.getByTestId('market-open-risk')).toHaveText('3 open · ₹16,394 at stops');

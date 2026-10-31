@@ -8,7 +8,7 @@
 //   - the index prices for the Market panel, the ONE poll of the app GET /api/market/indices (Orchestrator relay)
 //   - MIA's config (schedule, calendar, rules, stale limit)     GET /api/orchestrator/config-context (T-1208; on start and on visibility)
 //   - this web server's machine role and read-only flag        GET /api/shell/machine (on start and on visibility)
-//   - the System pill: the operations board's lean view        dataset shellHealth  GET /api/shell/health (T-1697)
+//   - the Ready and Data chips: the board's header facts         dataset shellHealth  GET /api/shell/health (T-1697, T-2509)
 // Read-only: every call is a GET. Nothing secret is kept: the Kite body is reduced to four booleans.
 import {useEffect, useState} from 'react';
 import {getJson} from './get-json';
@@ -72,7 +72,7 @@ export function useShellStatus() {
     staleTime: 15_000, refetchOnWindowFocus: false, retry: false, refetchInterval: shellContextRefetch});
   const machineQuery = useQuery({queryKey: QUERY_KEYS.shellMachine, queryFn: fetchShellMachine,
     staleTime: 15_000, refetchOnWindowFocus: false, retry: false});
-  const operationsQuery = useDataset('shellHealth', {select: shellHealthOf});   // T-1697: the pill's lean board view
+  const operationsQuery = useDataset('shellHealth', {select: shellHealthOf});   // T-1697 / T-2509: the board's header facts
   const sessionQ = useDataset('sessionMode');
   const kiteQ = useDataset('kiteStatus');
   const streamQ = useDataset('shellStream');
@@ -105,9 +105,6 @@ export function useShellStatus() {
     try { await Promise.all([reload(), indicesQuery.refetch()]); } finally { setBusy(false); }
   });
 
-  const indices = indicesQuery.data;
-  const stamps = indices && indices.status !== 'UNAVAILABLE' && Array.isArray(indices.indices)
-    ? indices.indices.map((row) => row?.timestamp).filter(Boolean) : null;
   // when the strip last heard from the server (an answer or a failure): the clock turns amber when polls stop
   const sessionAt = Math.max(sessionQ.dataUpdatedAt || 0, sessionQ.errorUpdatedAt || 0);
   // the status read's period now (the header clock turns amber after 3 missed polls: off-market they are a minute apart)
@@ -115,7 +112,7 @@ export function useShellStatus() {
   return {session, sessionAt: sessionAt || null, pollMs, kite: known(kiteQ, kiteBooleans),
     // the WS line keeps its last answer through a failed read; the readiness checks too (they change slowly)
     stream: streamQ.data ?? (streamQ.isError ? null : undefined), today: todayQ.isError ? null : todayQ.data,
-    at: sessionAt || null, stamps, indices: indicesQuery.data ?? null, indicesAt: indicesQuery.dataUpdatedAt || null,
+    at: sessionAt || null, indices: indicesQuery.data ?? null, indicesAt: indicesQuery.dataUpdatedAt || null,
     indicesError: indicesQuery.error ? (indicesQuery.error.message || 'unreadable') : '', indicesErrorAt: indicesQuery.errorUpdatedAt || null,
     context: contextQuery.data, machine: machineQuery.data,
     operations: operationsQuery.data, operationsPending: operationsQuery.isPending, operationsError: operationsQuery.isError,

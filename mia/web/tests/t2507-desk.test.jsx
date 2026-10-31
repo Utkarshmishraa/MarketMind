@@ -3,19 +3,20 @@
 // on the old code (day net / open trades / losses KPIs, "Watch only", no Size, Room today, Against the plan, Past results
 // chip, expiry words, new-since count or ?review= target; the Review Today day summary; the phone's full case).
 import {createRequire} from 'node:module';
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {roomToday} from '../lib/room-today.js';
 import {deskKpis} from '../components/desk/desk-kpis.js';
 import {PHONE_CARDS, caseCards} from '../components/desk/deskCards.jsx';
 import {OpenTradesLink} from '../components/desk/DeskList.jsx';
+import {readSizeMargin, sizeSubject} from '../components/desk/SizeCard.jsx';
 
 const require = createRequire(import.meta.url);
 const M = require('../lib/desk-logic/desk-model.js');
 const V = require('../lib/desk-logic/desk-view.js');
 const REVIEW = require('../lib/desk-logic/desk-review.js');
 const AI = require('../lib/desk-logic/desk-ai.js');
-const {sizeView} = require('../lib/desk-logic/size-view.js');
+const {sizeView, marginRequest} = require('../lib/desk-logic/size-view.js');
 const {againstPlan} = require('../lib/desk-logic/against-plan.js');
 
 const NOW = Date.parse('2026-10-28T05:00:00Z');   // Wed 28 Oct 10:30 IST
@@ -38,7 +39,10 @@ const src = {session: {mode: 'LIVE', calendar_verified: true}, limits: {}, sessi
   monitor: {config: {}, active: [], waiting: [], alerts: [], silenced: SILENCED,
     queue: {items: [TAKE, W1, W2, W3], blocked: [], hard_to_exit: [], held: [], notices: [], watch: []}}};
 const desk = M.buildDesk(M.srcBundle(src), {now: NOW});
-const RISK_DAY = {realised_net: -2350.4, pattern: {facts: {losses_in_a_row: 1}}, account: {live_cash: 50000}};
+// T-2509: the server's room_today (mia/ideas/room_today.py room), SIMULATED
+const room = (over = {}) => ({limit: null, used: 2350.4, left: null, losses_in_a_row: 1, warn_at: null, state: 'NO_LIMIT', source: 'owner setting',
+  set_at: null, enforcement: 'ADVISORY', blocking: false, reason: null, ...over});
+const RISK_DAY = {realised_net: -2350.4, pattern: {facts: {losses_in_a_row: 1}}, account: {live_cash: 50000}, room_today: room()};
 
 describe('the KPI strip: Ready, Not takeable now, Alerts today, Favoured side, Room today', () => {
   const k = deskKpis(desk, {monitor: src.monitor, riskDay: RISK_DAY, at: {monitor: NOW, riskDay: NOW}, err: {}}, NOW);
@@ -51,44 +55,81 @@ describe('the KPI strip: Ready, Not takeable now, Alerts today, Favoured side, R
     expect([watch.value, watch.change]).toEqual(['3', 'price ran']);
     expect(alerts.value).toBe('6');
   });
-  it('Room today: the loss and the streak, no limit set, advisory', () => {
-    const room = k.find(x => x.id === 'room');
-    expect([room.value, room.change, room.state]).toEqual(['₹2,350 lost today', '1 loss in a row · no limit set', 'info']);
+  it('Room today: no limit set, with the loss and the streak; advisory', () => {
+    const tile = k.find(x => x.id === 'room');
+    expect([tile.value, tile.change, tile.state]).toEqual(['No limit set', '₹2,350 lost today · 1 loss in a row', 'info']);
+    expect(tile.help).toMatch(/never blocks/);
   });
 });
 
-describe('Room today takes the advisory limit only from room_today (T-2509), never an old daily_budget', () => {
-  it('no limit: nothing is left; a winning day lost nothing', () => {
-    expect(roomToday({realised_net: 900, daily_budget: 18000}).value).toBe('₹0 lost today');
-    expect(roomToday({realised_net: 900, daily_budget: 18000}).left).toBeNull();
-    expect(roomToday(null).reason).toBe('risk-day not readable');
+// T-2509 W: Room today words the server's room_today with every state; nothing is computed on the web (old code: it
+// computed the loss from realised_net and its own amber share, and had no OVER, NO_LIMIT or UNKNOWN state).
+describe('Room today reads the served room_today, every state (T-2509)', () => {
+  it('OK, NEAR (amber), OVER (red): what is left of your limit', () => {
+    expect(roomToday({room_today: room({state: 'OK', limit: 10000, used: 4000, left: 6000})}))
+      .toMatchObject({value: '₹6,000 left', change: 'of ₹10,000 · 1 loss in a row', tone: 'ok'});
+    expect(roomToday({room_today: room({state: 'NEAR', limit: 10000, used: 8000, left: 2000})})).toMatchObject({value: '₹2,000 left', tone: 'act'});
+    expect(roomToday({room_today: room({state: 'OVER', limit: 10000, used: 12500, left: -2500})})).toMatchObject({value: 'Over by ₹2,500', tone: 'crit'});
   });
-  it('with a served limit: what is left, amber near it, red at it', () => {
-    expect(roomToday({realised_net: -4000, room_today: {limit: 10000, left: 6000}})).toMatchObject({value: '₹6,000 left', change: '₹4,000 lost today', state: 'info'});
-    expect(roomToday({realised_net: -8000, room_today: {limit: 10000, left: 2000}}).state).toBe('act');
-    expect(roomToday({realised_net: -10000, room_today: {limit: 10000, left: 0}}).state).toBe('crit');
+  it('NO_LIMIT says "No limit set"; UNKNOWN is never shown as room left', () => {
+    expect(roomToday({room_today: room()})).toMatchObject({value: 'No limit set', left: null, tone: 'info'});
+    const unknown = roomToday({room_today: room({state: 'UNKNOWN', limit: 10000, used: null, left: 6000, reason: 'realised P&L unknown on A'})});
+    expect(unknown).toMatchObject({value: null, left: null, reason: 'Not known: realised P&L unknown on A', tone: 'act'});
+  });
+  it('a body without room_today (an older server) or no body: not known, never a figure of its own', () => {
+    expect(roomToday({realised_net: -4000, daily_budget: 18000})).toMatchObject({state: 'NOT_SERVED', value: null, left: null});
+    expect(roomToday(null).reason).toBe('risk-day not readable');
   });
 });
 
 describe('Size: money needed per lot states limits only and never suggests a size', () => {
   const BUY = {cash_per_lot: 9150.5, loss_per_lot_all_in: 1612.4, loss_per_lot_at_stop: 1500, lots_that_fit_by_cash: 5,
     at_most: {lots: 3, by: 'cash'}, kelly_full: 0.2, kelly_fractional: 0.05, alternatives: ['a smaller strike'], text: 'Lots that fit: 5', unavailable: {}};
-  it('option buying: cash per lot, risk to the stop, what the cash covers; room has no limit yet', () => {
+  const LIST_SELL = {cash_per_lot: null, loss_per_lot_at_stop: 4000, unavailable: {margin: 'the margin one lot needs comes from Kite\'s margin calculation for the selected idea (the Desk Size card); it is not read for every card'}};
+  it('option buying: cash per lot, risk to the stop, what the cash covers; no limit set', () => {
     const v = sizeView(BUY, {budget: {live_cash: 47000}, room: roomToday(RISK_DAY)});
     expect(v.rows.map(r => [r.label, r.value])).toEqual([['1 lot needs (cash)', '₹9,151'], ['Risks to the stop', '₹1,612 per lot with charges'],
       ['Cash covers', '5 lots (Kite cash ₹47,000)'], ["Today's room allows", 'No limit set']]);
     expect(JSON.stringify(v)).not.toMatch(/at most|kelly|smaller strike|Lots that fit/i);
     expect(v.note).toBe('You pick the size; the app never suggests one.');
   });
-  it('option selling and futures: margin "not available yet" with the server reason (T-2509 adds margin_per_lot)', () => {
-    const v = sizeView({cash_per_lot: null, loss_per_lot_at_stop: 4000, unavailable: {margin: 'Kite order margins not allowed yet'}}, {});
+  it('option selling, futures, shorts: the selected idea\'s Kite margin per lot with its time, and the lots it covers', () => {
+    const data = {margin_per_lot: 120000, margin_as_of: '2026-10-28T05:01:00+00:00', margin_source: 'Kite order margins', lots_that_fit_by_margin: 2, unavailable: {}};
+    const v = sizeView(LIST_SELL, {budget: {live_cash: 250000}, margin: {data, loading: false, error: ''}});
     expect(v.margin).toBe(true);
-    expect(v.rows[0]).toMatchObject({label: '1 lot needs (margin)', value: 'Not available yet: Kite order margins not allowed yet'});
-    expect(v.rows[1].value).toBe('₹4,000 per lot before charges');
-    expect(sizeView({cash_per_lot: null, margin_per_lot: 120000, lots_that_fit_by_margin: 1, loss_per_lot_at_stop: 4000, unavailable: {}}, {}).rows[0].value).toBe('₹1,20,000');
+    expect(v.rows.map(r => [r.label, r.value])).toEqual([['1 lot needs (margin)', '₹1,20,000 (Kite, 10:31)'], ['Risks to the stop', '₹4,000 per lot before charges'],
+      ['Margin covers', '2 lots (Kite cash ₹2,50,000)'], ["Today's room allows", 'Not known']]);
+    const none = sizeView(LIST_SELL, {margin: {data: {margin_per_lot: null, lots_that_fit_by_margin: null, unavailable: {margin: 'Kite session not valid on this machine today'}}}});
+    expect(none.rows[0].value).toBe('Not available: Kite session not valid on this machine today');
+    expect(sizeView(LIST_SELL, {margin: {data: null, loading: true}}).rows[0].value).toBe("Not available: reading Kite's margin for this idea…");
   });
-  it("today's room allows whole lots once a limit exists", () => {
-    expect(sizeView(BUY, {room: {left: 5000}}).rows[3].value).toBe('3 lots');
+  it('a list row is never read: it says the margin is read for the selected idea', () => {
+    const v = sizeView(LIST_SELL, {});
+    expect(v.rows[0]).toMatchObject({label: '1 lot needs (margin)', value: 'Not available: margin read for the selected idea'});
+    expect(v.rows[2].value).toBe('Not available: margin read for the selected idea');
+  });
+  it('the margin read is asked for sells, futures and shorts only, with the contract and the segment', () => {
+    expect(marginRequest({option: true, side: 'BUY', exchange: 'NFO', tradingsymbol: 'NIFTY26N0324400CE', lotSize: 75})).toBeNull();
+    expect(marginRequest({option: true, side: 'SELL', exchange: 'NFO', tradingsymbol: 'nifty26n0324400pe', lotSize: 75, entry: 120, stop: 160}))
+      .toEqual({exchange: 'NFO', tradingsymbol: 'NIFTY26N0324400PE', kind: 'OPTION', side: 'SELL', lot_size: 75, entry: 120, stop: 160});
+    expect(marginRequest({option: false, side: 'BUY', exchange: 'NFO', tradingsymbol: 'NIFTY26NOVFUT', lotSize: 75})).toMatchObject({kind: 'FUTURE', side: 'BUY'});
+    expect(marginRequest({option: false, side: 'SELL', exchange: 'NSE', tradingsymbol: 'INFY'})).toMatchObject({kind: 'EQUITY', side: 'SELL', lot_size: 1});
+  });
+  it('the Size card reads the idea\'s segment and posts one margin read for the selected idea only', async () => {
+    const row = desk.byKey.get('q:E-T1');   // a bought NIFTY call: cash, no margin read
+    expect(sizeSubject(row)).toMatchObject({option: true, side: 'BUY', tradingsymbol: 'NIFTY26N03T1CE', lotSize: 75, entry: 120, stop: 100});
+    expect(marginRequest(sizeSubject(row))).toBeNull();
+    const post = vi.fn(async () => new Response(JSON.stringify({margin_per_lot: 1}), {status: 200}));
+    const body = marginRequest({option: true, side: 'SELL', exchange: 'NFO', tradingsymbol: 'NIFTY26N0324400PE', lotSize: 75, entry: 120, stop: 160});
+    await readSizeMargin(body, post);
+    expect(String(post.mock.calls[0][0])).toMatch(/\/api\/orchestrator\/risk-budget\/size$/);
+    expect(JSON.parse(post.mock.calls[0][1].body)).toEqual(body);
+    const refused = vi.fn(async () => new Response(JSON.stringify({detail: 'service token missing'}), {status: 403}));
+    await expect(readSizeMargin(body, refused)).rejects.toThrow('service token missing');
+  });
+  it("today's room allows whole lots once a limit exists; never when the room is not known", () => {
+    expect(sizeView(BUY, {room: roomToday({room_today: room({state: 'OK', limit: 10000, used: 5000, left: 5000})})}).rows[3].value).toBe('3 lots');
+    expect(sizeView(BUY, {room: roomToday({room_today: room({state: 'UNKNOWN', limit: 10000, reason: 'x'})})}).rows[3].value).toBe('Not known: x');
   });
 });
 

@@ -20,7 +20,8 @@ const rel = (abs: string) => path.relative(ROOT, abs).split(path.sep).join('/');
 const read = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
 type Fact = {id: string; kind: 'fact' | 'action'; name: string; home: {page: string; card: string}; module: string | null;
-  function: string | null; also?: string[]; component?: string; derived_from?: string[]; allowed_links: string[]; planned?: string};
+  function: string | null; also?: string[]; component?: string; derived_from?: string[]; allowed_links: string[]; planned?: string;
+  server?: string};
 const FACTS: Fact[] = REG.facts;
 const PAGES: Record<string, string> = REG.pages;
 
@@ -284,6 +285,21 @@ describe('fact registry (lib/fact-homes.json)', () => {
   });
 });
 
+// T-2509 W: a fact computed on the server names its backend function; the web module is only its reader
+describe('server-computed facts (T-2509: one computation, on the server)', () => {
+  const SERVED = ['readiness', 'readiness-checks', 'kite-health', 'ban-list-health', 'data-freshness', 'room-today'];
+  it('name an existing backend module and the function that computes them', () => {
+    for (const id of SERVED) {
+      const f = FACTS.find(x => x.id === id)!;
+      expect(f.server, `${id}: server`).toMatch(/^mia\/\S+\.py \w+$/);
+      const [file, fn] = (f.server as string).split(' ');
+      const abs = path.join(ROOT, '..', '..', file);
+      expect(fs.existsSync(abs), `${id}: ${file}`).toBe(true);
+      expect(new RegExp(`^def ${fn}\\(`, 'm').test(fs.readFileSync(abs, 'utf8')), `${id}: ${file} defines ${fn}`).toBe(true);
+    }
+  });
+});
+
 // ── 2. placement ─────────────────────────────────────────────────────────────────────────────────────────────────────
 describe('one home per fact: pages other than the home only link', () => {
   for (const f of FACTS.filter(x => x.kind === 'fact' && x.module)) {
@@ -339,6 +355,21 @@ export const RETIRED_COPIES: Array<[string, string, string]> = [
   ['components/system/system-screens.js', 'jobsCard', 'T-2507: the Services "Nightly jobs" card; the jobs are jobs-model.js jobRows'],
   ['components/system/system-screens.js', 'servicesKpis', 'T-2507: Nightly jobs, Incidents today, Kite API use and Data tiles deleted; Overall is overallKpi'],
   ['components/shell/system-health.js', 'systemHealthLine', 'T-2507: the System pill; the Ready chip is lib/readiness.js headerReadiness'],
+  ['lib/readiness.js', 'banCheck', 'T-2509 W: the readiness checks are the server\'s (ideas/header_facts.py); the web only reads them'],
+  ['lib/readiness.js', 'calendarCheck', 'T-2509 W: ideas/header_facts.py calendar_item'],
+  ['lib/readiness.js', 'dataCheck', 'T-2509 W: ideas/header_facts.py data_item'],
+  ['lib/readiness.js', 'cashCheck', 'T-2509 W: the cash per lot is the Desk Size card\'s (the served sizing)'],
+  ['lib/readiness.js', 'sessionChecks', 'T-2509 W: ideas/header_facts.py services_item'],
+  ['lib/readiness.js', 'routineAt', 'T-2509 W: no web readiness routine; the server answers per item'],
+  ['lib/readiness.js', 'readiness', 'T-2509 W: the verdict is ideas/header_facts.py readiness, worded by readinessWords'],
+  ['lib/data-freshness.js', 'pricesPart', 'T-2509 W: ideas/header_facts.py data_freshness'],
+  ['lib/data-freshness.js', 'capturePart', 'T-2509 W: ideas/header_facts.py data_freshness'],
+  ['lib/shell-health.js', 'CAPTURE_CARDS', 'T-2509 W: the lean view passes header.data through; no capture cards'],
+  ['components/system/health-summary.js', 'kiteItem', 'T-2509 W: the server\'s kite item (ideas/header_facts.py kite_item)'],
+  ['components/system/health-summary.js', 'servicesItem', 'T-2509 W: ideas/header_facts.py services_item'],
+  ['components/system/health-summary.js', 'jobsItem', 'T-2509 W: ideas/header_facts.py jobs_item'],
+  ['components/system/health-summary.js', 'marketItem', 'T-2509 W: ideas/header_facts.py data_item (prices and capture)'],
+  ['components/system/health-summary.js', 'banItem', 'T-2509 W: ideas/header_facts.py ban_item'],
   ['components/shell/model.js', 'kiteView', 'T-2507: the Kite chip is market-panel.js kiteChip; the quote age is lib/data-freshness.js'],
   ['components/shell/market-panel.js', 'statusView', 'T-2507: lib/data-freshness.js dataFreshness (prices and capture) and kiteChip'],
   ['components/settings/model.js', 'liveCashLine', 'T-2507 8.1: cash is the Desk Size card\'s (lib/account-cash.js)'],

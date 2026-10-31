@@ -1,6 +1,7 @@
 // T-2507 wave 1 (audit M1): the ONE Kite login state of the web app: the state, the login time, when the login ends and
-// one plain word. The header chip (shell/market-panel.js), System > Health (health-summary kiteItem), the Kite tab
-// (settings kiteTabView, System › Kite and accounts) all read it and only choose their own sentence.
+// one plain word. The header chip (shell/market-panel.js) and the Kite tab
+// (settings kiteTabView, System › Kite and accounts) read it and only choose their own sentence (T-2509 W: System › Health
+// shows the server's kite item, mia/ideas/header_facts.py kite_item).
 // Kite Connect: "The access token ... expires at 6 AM on the next day" (https://kite.trade/docs/connect/v3/user/, read
 // 8 Oct 2026). A broker fact, not an exchange timing, so it is not in session_schedule.yaml. Pure; no imports beyond the
 // calendar, so the shell reads it without shipping any page model. Decision support only: nothing here logs in.

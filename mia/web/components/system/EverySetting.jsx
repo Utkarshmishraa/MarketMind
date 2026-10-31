@@ -6,9 +6,11 @@
 // first group, and the one writable control, the alerts-per-day display cap, changes here (POST ui-prefs/alert-cap: it
 // collapses extra new-idea alerts in the feed; nothing is approved, sent or ordered). Search finds a row by group, name,
 // value, meaning or chip ("alerts per day" finds the cap). Secret values arrive as set / not set and are never shown.
+// T-2509 W: beside the cap, your own daily-loss limit (POST ui-prefs/day-loss, rupees; empty clears it). It only colours
+// the Desk's Room today; it never blocks, gates or sizes a trade.
 import {useDeferredValue, useMemo, useState} from 'react';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
-import {ALERT_CAP_PATH, alertCapBody, buildControls} from '@/lib/session-controls';
+import {ALERT_CAP_PATH, DAY_LOSS_PATH, alertCapBody, buildControls, dayLossBody} from '@/lib/session-controls';
 import {useControlReads, useSettingsOverview} from '@/hooks/useSystem';
 import {SourceLinks} from '@/components/ui/SourceLinks';
 import {Chip} from '@/components/settings/parts';
@@ -23,6 +25,32 @@ export async function saveAlertCap(selected, post = fetch) {
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new Error(`Alerts per day not changed: ${typeof body?.detail === 'string' ? body.detail : `HTTP ${response.status}`}`);
   return body;
+}
+
+/** POST your daily-loss limit ('' = no limit); throws the server's words when refused. */
+export async function saveDayLoss(text, post = fetch) {
+  const response = await post(`${orchestratorBaseUrl()}${DAY_LOSS_PATH}`, {method: 'POST', cache: 'no-store',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify(dayLossBody(text))});
+  const body = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(`Daily loss limit not changed: ${typeof body?.detail === 'string' ? body.detail : `HTTP ${response.status}`}`);
+  return body;
+}
+
+/** Your daily-loss limit in rupees; Save sends it (empty = no limit). Warning only: it never blocks a trade. */
+export function DayLossInput({control, label, onSaved}) {
+  const [text, setText] = useState(control.selected);
+  const [msg, setMsg] = useState('');
+  const save = async e => {
+    e.preventDefault();
+    try { await saveDayLoss(text); setMsg('Saved. It only warns on the Desk (Room today); nothing is blocked.'); await onSaved(); }
+    catch (err) { setMsg(err instanceof Error ? err.message : 'Not saved'); }
+  };
+  return <form className={styles.capControl} onSubmit={save} data-control="day-loss">
+    <input aria-label={label} inputMode="numeric" placeholder="No limit" value={text} onChange={e => setText(e.target.value)}
+      title="Rupees per day; empty = no limit. Warning only: it never blocks, gates or sizes a trade." />
+    <button type="submit" className="ui-btn">Save</button>
+    {msg ? <span role="status" className={styles.muted}>{msg}</span> : null}
+  </form>;
 }
 
 function CapSelect({control, label, onSaved}) {
@@ -40,7 +68,7 @@ function CapSelect({control, label, onSaved}) {
 }
 
 /** The searchable list. `overview` = the settings-overview read; `controls` = buildControls rows. */
-export function SettingsList({overview, controls = [], onCapSaved = async () => {}}) {
+export function SettingsList({overview, controls = [], onCapSaved = async () => {}, onDayLossSaved = async () => {}}) {
   const [query, setQuery] = useState('');
   const rows = Array.isArray(overview.data?.settings) ? overview.data.settings : [];
   // T-1405 (e): typing stays instant; the filtered list follows at lower priority (React useDeferredValue)
@@ -55,7 +83,8 @@ export function SettingsList({overview, controls = [], onCapSaved = async () => 
       : groups.length ? groups.map(({group, title, rows: list}) => <details className={styles.group} key={group} aria-label={title} open={Boolean(shown.trim())} data-group={group}>
         <summary><span>{title}</span><span>{list.length}</span></summary>
         <dl>{list.map(row => <div key={row.key} data-setting={row.key}><dt title={row.meaning}>{row.label}</dt>
-          <dd title={row.hover}>{row.control ? <CapSelect control={row.control} label={row.label} onSaved={onCapSaved} />
+          <dd title={row.hover}>{row.control?.input === 'rupees' ? <DayLossInput control={row.control} label={row.label} onSaved={onDayLossSaved} />
+            : row.control ? <CapSelect control={row.control} label={row.label} onSaved={onCapSaved} />
             : row.lines ? <ul className={styles.valueLines}>{row.lines.map(([k, v]) => <li key={k}><span>{k}</span><b>{v}</b></li>)}</ul> : row.text}
             {row.chip ? <> <Chip chip={row.chip} /></> : null}<SourceLinks evidence={row.evidence} /></dd></div>)}</dl>
       </details>)
@@ -74,6 +103,7 @@ export default function EverySetting() {
   const overview = useSettingsOverview();
   const reads = useControlReads();
   const controls = buildControls({overview: overview.isError ? null : overview.data, today: reads.today.data, testMode: reads.testMode.data,
-    engine: reads.engine.data, batch: reads.batch.data, alertCap: reads.cap.error ? null : reads.cap.data ?? undefined});
-  return <SettingsList overview={overview} controls={controls} onCapSaved={() => reads.cap.reload()} />;
+    engine: reads.engine.data, batch: reads.batch.data, alertCap: reads.cap.error ? null : reads.cap.data ?? undefined,
+    dayLoss: reads.dayLoss.error ? null : reads.dayLoss.data ?? undefined});
+  return <SettingsList overview={overview} controls={controls} onCapSaved={() => reads.cap.reload()} onDayLossSaved={() => reads.dayLoss.reload()} />;
 }
