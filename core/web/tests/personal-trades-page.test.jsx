@@ -447,8 +447,8 @@ describe('charts open on demand only', () => {
     await readDataset('personalPositions');
     await readDataset('riskDay');
     expect(urls).toHaveLength(2);
-    expect(urls[0]).toMatch(/\/api\/tracker\/personal\/positions\?status=all$/);
-    expect(urls[1]).toMatch(/\/api\/orchestrator\/risk-day$/);
+    expect(urls[0]).toMatch(/\/api\/trades\/personal\/positions\?status=all$/);
+    expect(urls[1]).toMatch(/\/api\/ideas\/risk-day$/);
     expect(urls.join(' ')).not.toMatch(/chart|candle|history/i);
   });
   afterEach(() => vi.unstubAllGlobals());

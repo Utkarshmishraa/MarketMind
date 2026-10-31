@@ -8,7 +8,7 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-AIAD = ROOT / "ai" / "src" / "ai" / "news" / "writer.py"
+AIAD = ROOT / "ai" / "src" / "aiad" / "news" / "writer.py"
 SERVER = ROOT / "core" / "broker" / "src" / "services" / "news_writer.py"
 
 
@@ -37,9 +37,9 @@ def test_each_registration_goes_through_its_switch():
     for guarded in ("def start_news_ingestion_scheduler", "def start_news_refresh", "def _run_refresh_cycle"):
         body = feed[feed.index(guarded):]
         assert "_server_writes()" in body[: body.index("\ndef ", 1)], guarded
-    job = (ROOT / "ai" / "src" / "ai" / "news" / "job.py").read_text(encoding="utf-8")
+    job = (ROOT / "ai" / "src" / "aiad" / "news" / "job.py").read_text(encoding="utf-8")
     assert "if not aiad_writes(env):" in job
-    serve = (ROOT / "ai" / "src" / "ai" / "cli" / "main.py").read_text(encoding="utf-8")
+    serve = (ROOT / "ai" / "src" / "aiad" / "cli" / "main.py").read_text(encoding="utf-8")
     assert "news_job.register_writer()" in serve
 
 

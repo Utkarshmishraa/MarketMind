@@ -69,7 +69,7 @@ describe('T-2513 Track with this plan and the trade evidence on Trades > Selecte
     await adoptIdeaPlan({ positionId: 'P-SIM-7', ideaId: 'I-SIM-1' }, fetcher);
     await adoptIdeaPlan({ positionId: 'P-SIM-7', ideaId: 'I-SIM-1', reason: 'I took it before the gate refreshed' }, fetcher);
     const [[url, init], [, init2]] = fetcher.mock.calls;
-    expect(url).toMatch(/\/api\/orchestrator\/links\/adopt\?mode=live$/);
+    expect(url).toMatch(/\/api\/ideas\/links\/adopt\?mode=live$/);
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body)).toEqual({ idea_id: 'I-SIM-1', position_id: 'P-SIM-7' });
     expect(JSON.parse(init2.body)).toEqual({ idea_id: 'I-SIM-1', position_id: 'P-SIM-7', override_reason: 'I took it before the gate refreshed' });

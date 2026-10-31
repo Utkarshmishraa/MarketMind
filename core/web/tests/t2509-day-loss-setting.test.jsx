@@ -34,7 +34,7 @@ describe('the daily-loss limit control (warning only)', () => {
     const post = vi.fn(async () => new Response(JSON.stringify({value: 6000}), {status: 200}));
     await saveDayLoss('6000', post);
     expect(DAY_LOSS_PATH).toBe('/api/ideas/ui-prefs/day-loss');
-    expect(String(post.mock.calls[0][0])).toMatch(/\/api\/orchestrator\/ui-prefs\/day-loss$/);
+    expect(String(post.mock.calls[0][0])).toMatch(/\/api\/ideas\/ui-prefs\/day-loss$/);
     expect(post.mock.calls[0][1]).toMatchObject({method: 'POST', body: JSON.stringify({value: 6000, source: 'web'})});
     const refuse = vi.fn(async () => new Response(JSON.stringify({detail: 'value must be more than 0'}), {status: 422}));
     await expect(saveDayLoss('5', refuse)).rejects.toThrow('Daily loss limit not changed: value must be more than 0');

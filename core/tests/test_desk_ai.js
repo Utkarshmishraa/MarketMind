@@ -25,7 +25,7 @@ test('opening a case file asks once per subject; the answer is cached', async ()
   h.core.opened(ideaRow('1'));
   await h.flush();
   assert.equal(h.calls.length, 1);
-  assert.match(h.calls[0].url, /\/api\/orchestrator\/desk\/ai\/explain\?idea_id=i-1&mode=live$/);
+  assert.match(h.calls[0].url, /\/api\/ideas\/desk\/ai\/explain\?idea_id=i-1&mode=live$/);
   assert.equal(h.core.result('idea:live:i-1').status, 'ok');
   h.core.opened(ideaRow('1'));
   h.core.opened(ideaRow('1', {key: 'appr:i-1', kind: 'approaching'}));   // same idea, another row: same cache entry

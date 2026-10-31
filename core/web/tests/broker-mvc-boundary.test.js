@@ -6,7 +6,7 @@ import { brokerService, createBrokerService } from '../lib/server/broker/broker-
 import { kiteCredentialsDto } from '../lib/server/broker/broker-dto.js';
 
 const ROOT = join(__dirname, '..');
-const ROUTES = join(ROOT, 'app', 'api', 'broker');
+const ROUTES = join(ROOT, 'app', 'api', 'kite');   // T-2508 R2: the web's Kite handlers, outside the /api/broker proxy
 
 function routeFiles(directory) {
   return readdirSync(directory).flatMap((name) => {
@@ -21,7 +21,7 @@ describe('broker API MVC boundary', () => {
 
   it('keeps every broker route as a transport adapter to the feature controller', () => {
     const routes = routeFiles(ROUTES);
-    expect(routes.length).toBe(2);   // T-1207: only credentials and login; every other broker call goes to /api/broker
+    expect(routes.length).toBe(2);   // T-1207: only credentials and login; every other broker call goes through the /api/broker proxy
 
     const violations = routes.flatMap((path) => {
       const source = readFileSync(path, 'utf8');

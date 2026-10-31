@@ -309,7 +309,7 @@ describe('the Charts ideas, legs and Desk list are the shared datasets (T-586 fo
     const src = readFileSync(new URL('../components/chart/LiveChart.jsx', import.meta.url), 'utf8');
     for (const name of ['deskIdeas', 'personalPositions', 'monitorDesk', 'deskInbox']) expect(src).toContain(`useDataset('${name}'`);
     // the change events reach these reads through the tab's data hub (hooks/query-core useDataHubBridge), not a second stream
-    expect(src).not.toMatch(/new\s+EventSource|EventSourceClass|startIdeasPoll|\/api\/tracker\/personal\/positions/);
+    expect(src).not.toMatch(/new\s+EventSource|EventSourceClass|startIdeasPoll|\/api\/trades\/personal\/positions/);
   });
 });
 

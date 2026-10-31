@@ -114,9 +114,9 @@ def test_record_reads_the_branch_since_the_merge_base_with_main(tmp_path):
     git("add", "-A")
     git("commit", "-q", "-m", "add web and an index")
     rec = check.record(repo)
-    assert rec["main"] == "main" and rec["changed"] == [COMPOSE, "core/ideas/store.py"]
+    assert rec["main"] == "main" and rec["changed"] == ["core/ideas/store.py", COMPOSE]
     assert rec["schema_files"] == ["core/ideas/store.py"]
-    assert [c["files"] for c in rec["commits"]] == [[COMPOSE, "core/ideas/store.py"]]
+    assert [c["files"] for c in rec["commits"]] == [["core/ideas/store.py", COMPOSE]]
     assert len(check.check_record(rec)) == 2
     write("docs/ARCHITECTURE.md", "# A\n\nweb added\n")
     git("commit", "-q", "-am", "docs: web")

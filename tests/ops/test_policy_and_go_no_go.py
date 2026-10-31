@@ -81,7 +81,9 @@ class FakeEnv(go_no_go.Env):
         self.urls.append(url)
         assert url.startswith(WEB), f"probed outside the web origin: {url}"
         # T-1575 / T-2508 R2: through the web app's front door (/api/<service>), never another /api/* path
-        assert url[len(WEB):].startswith(("/api/broker/", "/api/ideas/", "/api/trades/")), f"probed outside a service proxy: {url}"
+        path = url[len(WEB):]
+        assert not path.startswith("/api/") or path.startswith(("/api/broker/", "/api/ideas/", "/api/trades/")), \
+            f"probed an /api path outside a service proxy: {url}"
         for key, value in sorted(self.routes.items(), key=lambda kv: -len(kv[0])):
             if key in url:
                 return value

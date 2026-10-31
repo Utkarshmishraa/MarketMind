@@ -68,7 +68,7 @@ describe('T-2241 the lean closed-trades read', () => {
     clearTradeValidators();
     const f = vi.fn().mockResolvedValue(res({ item: FULL }, 200, '"trade-1"'));
     expect(await getPersonalTrade('C2', f)).toEqual(FULL);
-    expect(f.mock.calls[0][0]).toMatch(/\/api\/tracker\/personal\/trades\/C2$/);
+    expect(f.mock.calls[0][0]).toMatch(/\/api\/trades\/personal\/trades\/C2$/);
   });
   it('lays the whole file over its row only when the revs match', () => {
     const body = { items: [LEAN] };

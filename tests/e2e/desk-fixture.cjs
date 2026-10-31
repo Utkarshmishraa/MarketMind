@@ -267,7 +267,7 @@ function handle(req, res) {
     return json(res, {quoteFeed});
   }
   if (p === '/__fixture/detail') { detailMode = u.searchParams.get('mode') || 'ok'; detailCalls.length = 0; return json(res, {detailMode}); }
-  const detailMatch = req.method === 'GET' && /^\/api\/orchestrator\/inbox\/([^/]+)$/.exec(p);
+  const detailMatch = req.method === 'GET' && /^\/api\/ideas\/inbox\/([^/]+)$/.exec(p);
   if (detailMatch) {
     const id = decodeURIComponent(detailMatch[1]);
     detailCalls.push(id);
@@ -412,7 +412,7 @@ function handle(req, res) {
     req.on('end', () => { const b = JSON.parse(body || '{}'); posts.push({path: p, ...b}); if (p.endsWith('/ack')) acks.set(b.key, {key: b.key, kind: b.kind, acked: true, snoozed: false}); json(res, {ok: true, status: 'APPROVED'}); });
     return;
   }
-  const processMatch = /^\/api\/orchestrator\/ideas\/([^/]+)\/process$/.exec(p);
+  const processMatch = /^\/api\/ideas\/ideas\/([^/]+)\/process$/.exec(p);
   if (processMatch) {
     const id = decodeURIComponent(processMatch[1]);
     if (req.method === 'GET') return json(res, {idea_id: id, mode: 'LIVE', notes: processNotes.get(id) || [], ...PROCESS_VOCAB});

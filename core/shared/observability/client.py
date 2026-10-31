@@ -318,7 +318,9 @@ class RequestTelemetry:
         token = request_id.set(identifier)
         sample = bytearray()
         response_sample = bytearray()
-        capture = scope['path'].startswith(('/api/trades', '/api/notifications'))
+        # T-2508 R2: trades' tracked-setup routes only (/api/trades, /active, /<id>/observations), as before the rename; the
+        # former /api/tracker/* routes (personal trades, journal, analytics) now share the /api/trades prefix and stay out
+        capture = bool(_CAPTURED_PATH.match(scope['path']))
         async def observed_receive():
             nonlocal received
             message = await receive()
@@ -401,6 +403,9 @@ def caller_class(tag: str | None, agent: str | None) -> str:
     return ('browser' if agent.startswith('mozilla') else
             'service' if agent.startswith(('python-httpx', 'python-requests', 'python-urllib', 'aiohttp')) else
             'web-server' if agent.startswith(('node', 'undici', 'next.js')) else 'other')
+
+
+_CAPTURED_PATH = re.compile(r'^(?:/api/trades(?:/active|/[^/]+/observations)?|/api/notifications.*)$')
 
 
 def _request_sample(method, status, duration_ms, identifier):

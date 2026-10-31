@@ -41,7 +41,7 @@ describe('browser writes are routed to the token-attaching proxy', () => {
     expect(serviceWritePath('POST', '/api/ideas/api/ideas/inbox/1/approve')).toBe('/api/service-write/ideas/api/ideas/inbox/1/approve');
     expect(serviceWritePath('POST', '/api/ideas/api/operations/events')).toBe('/api/service-write/ideas/api/operations/events');
     // T-1757: the bare same-origin API paths are no longer proxied, so they are not service writes either
-    expect(serviceWritePath('POST', '/api/ideas/inbox/1/approve')).toBeNull();
+    expect(serviceWritePath('POST', '/api/orchestrator/inbox/1/approve')).toBeNull();
     expect(serviceWritePath('POST', '/api/operations/events')).toBeNull();
     expect(serviceWritePath('GET', '/api/ideas/api/ideas/status')).toBeNull();
     expect(serviceWritePath('POST', '/api/shell/machine')).toBeNull();
@@ -90,7 +90,7 @@ describe('the Node proxy attaches the token server-side', () => {
     expect(reply.status).toBe(202);
     expect(await reply.json()).toEqual({ status: 'accepted' });
     const [url, init] = upstream.mock.calls[0];
-    expect(url).toBe('http://decisions:8001/api/ideas/ban-list?x=1');
+    expect(url).toBe('http://ideas:8001/api/ideas/ban-list?x=1');
     expect(init.method).toBe('POST');
     expect(init.headers.get(SERVICE_TOKEN_HEADER)).toBe('srv-token');
     expect(init.headers.get('host')).toBeNull();
@@ -103,20 +103,20 @@ describe('the Node proxy attaches the token server-side', () => {
     const service = createWriteProxyService({ request: upstream, tokenHeaders: () => ({}) });
     expect((await service.forward('ai', 'v1/apply', '', 'POST', new Headers(), new ArrayBuffer(0))).status).toBe(404);
     expect(upstream).not.toHaveBeenCalled();
-    expect(writeTarget({ backend: 'tracker', path: ['api', 'trades'] })).toEqual({ backend: 'tracker', path: 'api/trades' });
+    expect(writeTarget({ backend: 'trades', path: ['api', 'trades'] })).toEqual({ backend: 'trades', path: 'api/trades' });
   });
 
   it('T-1273: after the middleware rewrite the target comes from the route params, not the browser path', async () => {
     // live 22 Oct: nextUrl.pathname is still /api/broker/... here; reading it gave 404 'Not found' on every write
     const forward = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
     const reply = await writeProxyController.forward(request('/api/broker/ai/model/warm', { method: 'POST' }),
-      { params: { backend: 'server', path: ['ai', 'model', 'warm'] } }, { forward });
+      { params: { backend: 'broker', path: ['ai', 'model', 'warm'] } }, { forward });
     expect(reply.status).toBe(202);
-    expect(forward.mock.calls[0].slice(0, 2)).toEqual(['server', 'ai/model/warm']);
+    expect(forward.mock.calls[0].slice(0, 2)).toEqual(['broker', 'ai/model/warm']);
   });
 
   const failedWrite = (error) => writeProxyController.forward(request('/api/service-write/trades/api/trades', { method: 'POST' }),
-    { params: { backend: 'tracker', path: ['api', 'trades'] } }, { forward: () => Promise.reject(error) });
+    { params: { backend: 'trades', path: ['api', 'trades'] } }, { forward: () => Promise.reject(error) });
   const fetchFailed = (code) => Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(code), { code }) });
 
   it.each(['ECONNREFUSED', 'ENOTFOUND'])('a write whose connection was never made (%s) answers 503 "not sent" (T-1627)', async (code) => {

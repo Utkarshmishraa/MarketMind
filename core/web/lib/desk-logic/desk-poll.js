@@ -51,13 +51,13 @@
   // hub and the Charts list all use it). T-1380: /monitor is re-read on monitor_changed only. T-2144: a recorded
   // NIFTY context re-reads the NIFTY card; position_changed re-reads the personal positions (the monitor follows with
   // its own monitor_changed). Unknown types name nothing.
-  const IDEAS = /\/api\/orchestrator\/ideas(\/top)?(\?|$)/;
+  const IDEAS = /\/api\/ideas\/ideas(\/top)?(\?|$)/;
   const CHANGE_PATHS = Object.freeze({
-    new_idea: [IDEAS], idea_state_changed: [IDEAS], inbox_changed: [/\/api\/orchestrator\/inbox(\?|$)/],
-    alert_raised: [/\/api\/orchestrator\/alerts\/history(\?|$)/], alert_acked: [/\/api\/orchestrator\/alerts\/acks(\?|$)/],
-    position_changed: [/\/api\/(tracker|orchestrator)\/personal\/positions(\?|$)/],
-    monitor_changed: [/\/api\/orchestrator\/monitor(\?|$)/],
-    nifty_context_recorded: [/\/api\/orchestrator\/nifty-context(\?|$)/]});   // T-2144: the NIFTY card
+    new_idea: [IDEAS], idea_state_changed: [IDEAS], inbox_changed: [/\/api\/ideas\/inbox(\?|$)/],
+    alert_raised: [/\/api\/ideas\/alerts\/history(\?|$)/], alert_acked: [/\/api\/ideas\/alerts\/acks(\?|$)/],
+    position_changed: [/\/api\/(trades|ideas)\/personal\/positions(\?|$)/],
+    monitor_changed: [/\/api\/ideas\/monitor(\?|$)/],
+    nifty_context_recorded: [/\/api\/ideas\/nifty-context(\?|$)/]});   // T-2144: the NIFTY card
   const ALL_CHANGE = Object.values(CHANGE_PATHS).flat();
   const pushCovered = url => ALL_CHANGE.some(re => re.test(String(url)));
   function changeType(raw) {

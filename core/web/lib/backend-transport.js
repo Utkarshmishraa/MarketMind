@@ -40,7 +40,8 @@ export function createReadTransport(fetcher, maxEntries = 100) {
     }
     // Streaming, caller-cancellable requests, and live market snapshots do not share a transport response cache.
     // React Query owns the market/indices cache so its refresh and polling requests reach the source.
-    if (init.signal || /stream|live-prices|market-state|broker\/|market\/indices/.test(String(url))) return fetcher(url, init);
+    // T-2508 R2: the broker's own /broker/* reads (accounts, Kite status), not every read through the /api/broker proxy
+    if (init.signal || /stream|live-prices|market-state|\/broker\/broker\/|:\d+\/broker\/|market\/indices/.test(String(url))) return fetcher(url, init);
     const key = String(url);
     const hit = cache.get(key);
     if (hit && Date.now() - hit.at < 15000) return hit.response.clone();

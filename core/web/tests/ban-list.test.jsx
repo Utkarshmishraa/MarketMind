@@ -100,7 +100,7 @@ describe('ban list request', () => {
     const result = await loadFnoBanList(payload);
     expect(result.set).toBe(3);
     const [url, init] = fetch.mock.calls[0];
-    expect(String(url)).toMatch(/\/api\/orchestrator\/ban-list$/);
+    expect(String(url)).toMatch(/\/api\/ideas\/ban-list$/);
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body)).toEqual(payload);
   });

@@ -44,6 +44,15 @@ describe('direct backend transport',()=>{
     await read('/news');await read('/news');await read('/live-prices');await read('/live-prices');
     expect(fetcher).toHaveBeenCalledTimes(4);
   });
+  it('T-2508 R2: caches broker reads through /api/broker like before; only the broker\'s own /broker/* reads go uncached',async()=>{
+    const fetcher=vi.fn(async()=>new Response('{"items":[]}',{headers:{'content-type':'application/json'}}));
+    const read=createReadTransport(fetcher);
+    await read('/api/broker/news?limit=5');await read('/api/broker/news?limit=5');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await read('/api/broker/broker/accounts');await read('/api/broker/broker/accounts');
+    await read('http://broker:8000/broker/kite/status');await read('http://broker:8000/broker/kite/status');
+    expect(fetcher).toHaveBeenCalledTimes(5);
+  });
   it('leaves live market index snapshots to the React Query cache',async()=>{
     const fetcher=vi.fn(async()=>new Response('{"indices":[]}',{headers:{'content-type':'application/json'}}));
     const read=createReadTransport(fetcher);
@@ -76,7 +85,7 @@ describe('T-1598 one route table: the transport keeps no copy of it',()=>{
       expect([serverBaseUrl(),orchestratorBaseUrl(),trackerBaseUrl()].some(u=>u.includes('alias'))).toBe(false);
     } finally { vi.unstubAllEnvs(); }
   });
-  it('only the table's proxy prefixes are resolved; every other /api path stays (T-2508 R2: no /api/<domain> shortcut)',()=>{
+  it("only the table's proxy prefixes are resolved; every other /api path stays (T-2508 R2: no /api/<domain> shortcut)",()=>{
     for (const p of ['/api/shell/machine','/api/shell/health','/api/kite/login','/api/news','/api/zerodha/holdings','/api/brokerx/y','/news']) expect(backendUrl(p)).toBe(p);
   });
   it('holds no prefix, domain list, service port or NEXT_PUBLIC_* setting of its own',()=>{

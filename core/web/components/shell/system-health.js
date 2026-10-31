@@ -6,7 +6,7 @@
 // T-2507 (design 8.1): the System pill that also lived here is gone; the Ready chip (lib/readiness.js) replaced it.
 import {SERVICES} from '../../lib/front-door.cjs';
 
-const DOWN_TEXT = `The ${SERVICES.orchestrator.compose} service is not answering`;
+const DOWN_TEXT = `The ${SERVICES.ideas.compose} service is not answering`;
 export function decisionsDownNotice(status) {
   const error = status?.operationsErrorInfo;
   if (!error || error.status !== 503 || !String(error.message || '').startsWith(DOWN_TEXT)) return null;

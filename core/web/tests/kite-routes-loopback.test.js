@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const dir = path.join(__dirname, '..', 'app', 'api', 'broker', 'kite');
+const dir = path.join(__dirname, '..', 'app', 'api', 'kite');   // T-2508 R2: outside the /api/broker proxy
 const service = path.join(__dirname, '..', 'lib', 'server', 'broker', 'broker-service.server.js');
 
 describe('Kite broker routes delegate to the configured broker feature service', () => {
@@ -21,7 +21,7 @@ describe('Kite broker routes delegate to the configured broker feature service',
     });
   }
 
-  it('resolves the server upstream in the server-side service', () => {
-    expect(fs.readFileSync(service, 'utf8')).toMatch(/serverBackend\('server'\)/);
+  it('resolves the broker upstream in the server-side service', () => {
+    expect(fs.readFileSync(service, 'utf8')).toMatch(/serverBackend\('broker'\)/);
   });
 });

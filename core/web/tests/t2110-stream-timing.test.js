@@ -77,8 +77,8 @@ describe('streams in the page timing', () => {
     expect(row).toMatchObject({settled: true, settled_ms: 0, reads_total: 0});
     expect(row.pending).toBeUndefined();
     expect(row.streams).toEqual([
-      {path: '/api/ideas/api/ideas/events', first_event_ms: null, errors: 0},
       {path: '/api/broker/zerodha/prices/stream', first_event_ms: 300, errors: 0},
+      {path: '/api/ideas/api/ideas/events', first_event_ms: null, errors: 0},
     ]);
   });
 

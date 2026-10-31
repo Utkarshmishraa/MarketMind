@@ -14,7 +14,8 @@ export const T0: number = fixture.T0;
 export interface DeskFixture {
   base: string;
   posts: {path: string; note?: string; key?: string}[];
-  /** T-1645: the React Desk's reads/writes of the framed old Desk's same-origin /api/ideas paths (must stay empty) */
+  /** T-1645: the React Desk's reads/writes of a retired address (the framed old Desk's bare /api/orchestrator paths, the
+   *  old /mia-backend prefixes: T-2508 R2) (must stay empty) */
   stray: string[];
   snapshot: {queue: {items: Record<string, unknown>[]; held?: Record<string, unknown>[]}; [k: string]: unknown};
   close: () => Promise<void>;
@@ -36,7 +37,8 @@ type Override = (u: URL) => unknown | undefined | Promise<unknown | undefined>; 
 export async function openNew(page: Page, fx: DeskFixture, {query = '', override, fixedTime}: {query?: string; override?: Override; fixedTime?: Date} = {}) {
   await mockShell(page);
   // T-1645: the app reads and writes the Orchestrator only through its proxy prefix (/api/ideas/api/...);
-  // the framed old Desk's same-origin paths (/api/ideas/...) answer 404 and are recorded in fx.stray. No exception:
+  // the retired addresses (the framed old Desk's bare /api/orchestrator/..., the old /mia-backend/...) answer 404 and are
+  // recorded in fx.stray. No exception:
   // the app-wide data hub's event stream goes through the proxy too (T-1651)
   const toFixture = async (route: import('@playwright/test').Route) => {
     const u = new URL(route.request().url());
@@ -48,7 +50,7 @@ export async function openNew(page: Page, fx: DeskFixture, {query = '', override
     return route.fulfill({response: await route.fetch({url: `${fx.base}${u.pathname.slice(PROXY.length)}${u.search}`})});
   };
   const fixtureOrigin = new URL(fx.base).origin;
-  await page.route(u => u.origin !== fixtureOrigin && u.pathname.startsWith('/api/ideas/'), route => {
+  await page.route(u => u.origin !== fixtureOrigin && /^\/(?:api\/orchestrator|mia-backend)\//.test(u.pathname), route => {
     fx.stray.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
     return route.fulfill({status: 404, contentType: 'application/json', body: '{"detail":"framed Desk path"}'});
   });

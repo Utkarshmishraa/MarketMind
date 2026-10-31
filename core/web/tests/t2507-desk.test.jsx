@@ -122,7 +122,7 @@ describe('Size: money needed per lot states limits only and never suggests a siz
     const post = vi.fn(async () => new Response(JSON.stringify({margin_per_lot: 1}), {status: 200}));
     const body = marginRequest({option: true, side: 'SELL', exchange: 'NFO', tradingsymbol: 'NIFTY26N0324400PE', lotSize: 75, entry: 120, stop: 160});
     await readSizeMargin(body, post);
-    expect(String(post.mock.calls[0][0])).toMatch(/\/api\/orchestrator\/risk-budget\/size$/);
+    expect(String(post.mock.calls[0][0])).toMatch(/\/api\/ideas\/risk-budget\/size$/);
     expect(JSON.parse(post.mock.calls[0][1].body)).toEqual(body);
     const refused = vi.fn(async () => new Response(JSON.stringify({detail: 'service token missing'}), {status: 403}));
     await expect(readSizeMargin(body, refused)).rejects.toThrow('service token missing');
