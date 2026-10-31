@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 31 Oct 2026 11:34 IST (after `9c5442191`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 31 Oct 2026 12:17 IST (after `338f210cc`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 5 | 357 | 9 | 102 | 927 |
+| Claude | 5 | 357 | 9 | 104 | 927 |
 | Codex |  | 126 |  |  | 244 |
 | User |  | 1 | 1 | 1 | 8 |
-| **All (1791)** | **5** | **484** | **10** | **103** | **1179** |
+| **All (1793)** | **5** | **484** | **10** | **105** | **1179** |
 
 **In Progress:** T-2507 (Claude), T-2508 (Claude), T-2514 (Claude), T-2307 (Claude), T-2315 (Claude)
 
@@ -1123,6 +1123,8 @@ history. MIA's **Development** page reads this file.
 | T-2516 | P2 S3 · Feature inventory: 7 Desk items cite Playwright specs deleted on 30 Oct (8cf50c90c) | Claude | TODO | DESK-09, 10, 13, 21, 28, 31, 42 provenBy t1607-react-desk-reads, t1601-react-desk-part-b, t1607-react-desk-alert-kinds, t1607-react-desk-suites (review had marked KEEP). The new nightly t1394-feature-inventory.spec.ts will flag them: restore the specs or give those items selectors. Test: `nightly e2e t1394-feature-inventory.spec.ts`. |
 | T-2517 | P3 S3 · IBM Plex fonts named in CSS but never loaded (browsers fall back to Consolas) | Claude | TODO | Found by T-2507 H (31 Oct). Decide: self-host IBM Plex Sans/Mono (no external CDN at runtime) or name the system stack honestly; heatmap tile fit already allows 0.61 em. Test: `Vitest ui-core tokens`. |
 | T-2518 | P2 S3 · Kite margin calculation should move from the broker REST path to market-data with the other Kite reads | Claude | TODO | T-2509 F/W (31 Oct): GET /broker/kite/order-margin runs under the broker's T-1520 gateway exception; move it to market-data (one market-data owner), keep the allowlist citation and the no-order-path safety test. Test: `pytest test_t2509_order_margin_route + tests/ops/test_t2498_no_order_path.py`. |
+| T-2519 | P2 S3 · Data paths built from old folder names in code (MIA/replay_lab/data, MIA/orchestrator/data/...) instead of shared/data_dirs.py | Claude | TODO | Gate-fix agent 31 Oct: backtest/alert_check.py, backtest/tools/*, collector/*, ideas/alert_review.py, ideas/batch_health.py build data paths directly. The data folders keep their names by design (T-2508), but every path should come from the one list mia/shared/data_dirs.py (one owner). Test: `pytest affected packages + tests/ops/architecture`. |
+| T-2520 | P2 S3 · monitoring.quote_stale_seconds read in three places (ops_board, desk_watch_router with a 120 fallback, config_context) | Claude | TODO | Gate-fix agent 31 Oct: one reader, no silent fallback (fail closed with reason). Test: `pytest ideas tests for the three readers`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
 | T-2481 | P2 · [perf] read status over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
@@ -3048,6 +3050,8 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2516 | 2026-10-31 |  |  |  |
 | T-2517 | 2026-10-31 |  |  |  |
 | T-2518 | 2026-10-31 |  |  |  |
+| T-2519 | 2026-10-31 |  |  |  |
+| T-2520 | 2026-10-31 |  |  |  |
 | T-2479 | 2026-10-30 |  |  |  |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  |  |
