@@ -117,7 +117,3 @@
    chart beside its legend, centred in the free height, then the table and the Trades link. T-1604: the chart grows with
    the screen (a 300 px cap left a 160 px band empty across the page at 1920; 26vw keeps it beside its legend) */
 .kiteBody[data-tall='short'] .donut { width: clamp(120px, 36vh, 400px); }
-.facts { margin: 0; display: grid; gap: 2px; }
-.facts > div { display: flex; justify-content: space-between; gap: 8px; }
-.facts dt { color: var(--muted); font-size: 12px; }
-.facts dd { margin: 0; font-variant-numeric: tabular-nums; }

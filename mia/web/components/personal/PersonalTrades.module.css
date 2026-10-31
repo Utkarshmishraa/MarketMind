@@ -212,13 +212,6 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 
 /* T-805: a bounded detail scroller keeps the trade file and page stable on phones and desktop. */
 /* Keep the existing dense pill metrics: the global comfort rule otherwise enlarges any new button. */
-.reconcilePanel { position: absolute; top: 100%; left: 0; right: 0; z-index: 30; background: var(--s1); border: 1px solid var(--line); padding: 4px; max-height: 35vh; overflow: auto; font-size: 12px; }
-.reconcilePanel table { width: 100%; table-layout: fixed; border-collapse: collapse; }
-.reconcilePanel th, .reconcilePanel td { padding: 4px; text-align: left; vertical-align: top; overflow-wrap: break-word; border-bottom: 1px solid var(--line); }
-.reconcilePanel small { display: block; }
-.reconcilePanel ul { padding-left: 12px; margin: 4px 0; }
-.reconcilePanel p { margin: 4px 0; }
-@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) { .reconcilePanel th:first-child { width: 20%; } .reconcilePanel th:nth-child(3) { width: 40%; } }
 
 /* T-855: the trade file is one column: summary, the N/A steps as one chip row, then every box with figures (rule levels,
    risk, my trade, outcome, events, charges) in one grid across the full width (no near-empty side column). */
@@ -263,7 +256,6 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .lhead { display: grid; grid-template-rows: 22px 22px; row-gap: 4px; flex: none; position: relative; }
 .lline { display: flex; flex-wrap: nowrap; gap: 4px; align-items: center; min-width: 0; height: 22px; }
 .lline > * { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lline > .reconcilePanel { overflow: auto; white-space: normal; }
 /* T-2395 (live 30 Oct, 375 px): Sync now / Rule broken / No stop overlapped with Sync now cut at the left; on a phone the
    action line wraps and no control shrinks below its words (the fixed two-line head stays on wider screens) */
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
@@ -309,7 +301,6 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .viewBody { flex: 1; min-height: 0; overflow: auto; }
 .breakdown table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .breakdown th, .breakdown td { border-top: 1px solid var(--line); padding: 3px 4px; text-align: left; vertical-align: top; }
-.lline > .reconcileButton { flex: 0 0 auto; min-width: 160px; } /* at least 160 px so the pills after it rarely move; never cuts its words (live 23 Oct) */
 .lline > .pill, .lline > .chip, .lline > .demo { height: 22px; min-height: 0; padding: 0 8px; font-size: 12px; line-height: 20px; box-sizing: border-box; }
 .scope :global(.ui-card-head) { min-height: 30px; }
 /* T-1184: today's alerts on your trades (moved off the Desk); tone from the shared tokens */
@@ -328,3 +319,12 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 }
 .alertList li[data-tone="crit"] { color: var(--crit); }
 .alertList li[data-tone="act"] { color: var(--act); }
+/* T-2507 C: evening notes (Trades > History > Journal and evening notes) */
+.noteForm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0; }
+.noteList { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13.5px; }
+.noteShots { margin-top: 8px; }
+.noteShots summary { cursor: pointer; color: var(--mu); min-height: 32px; display: flex; align-items: center; }
+.inlineHead { display: inline; }
+.lfacts { grid-column: 1 / -1; font-size: 12.5px; }
+.lfacts [data-state="nostop"], .lfacts [data-state="unknown"], .lfacts [data-today] { color: var(--act); }
+.listFoot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }

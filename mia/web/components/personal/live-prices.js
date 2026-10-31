@@ -5,6 +5,7 @@
 // (hooks/usePersonalTrades.ts, paused while the tab is hidden). Display only: nothing here decides, sizes or places anything.
 import {sourceClockSkewTitle, clampAge, istClock} from '@/lib/ist-format';
 import priceWords from '@/lib/position-price-word.js';
+import {durationText} from '@/lib/ui-core/age.js';   // T-2507 C: the one age format (whole units floored)
 
 const {LIVE_WORD_MAX_S, trackerPriceWord} = priceWords;
 export {LIVE_WORD_MAX_S, trackerPriceWord};
@@ -16,7 +17,6 @@ export function hasOpenPosition(body) {
   return (body?.items || []).some(p => p && String(p.status || 'OPEN').toUpperCase() === 'OPEN' && Number(p.quantity));
 }
 
-const ageWords = s => (s < 120 ? `${s} s` : s < 7200 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`);
 
 /** The price word of one open position: the Tracker's state word; in session the server's `stale` flag wins (STALE with
  *  its age), and a price that is not live carries its age. The Tracker's full label (source, time, reason) is the title. */
@@ -33,7 +33,7 @@ export function positionPriceStatus(position, quote, now = Date.now()) {
     return withTitle({text: `market closed · last price ${Number.isFinite(at) ? istClock(at) : 'time unknown'}`, delayed: false, closed: true});
   }
   const stale = typeof position?.price_stale === 'boolean' ? position.price_stale : block.stale === true;   // the newest answer wins
-  const old = age === null ? 'age unknown' : `${ageWords(age)} old`;
+  const old = age === null ? 'age unknown' : `${durationText(age)} old`;
   if (stale) return withTitle({text: `STALE · ${old}`, delayed: true, stale: true});
   if (word === 'live') return withTitle({text: 'live', delayed: false});
   if (word === 'last trade') return withTitle({text: `last trade · ${old}`, delayed: false});

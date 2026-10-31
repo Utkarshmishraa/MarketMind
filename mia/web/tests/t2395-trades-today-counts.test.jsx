@@ -36,7 +36,9 @@ describe('T-2395 the Today counts are today\'s legs', () => {
   it('the Rule broken tile counts today\'s legs only', () => {
     expect(ruleCounts(lanes, ctx)).toEqual({broken: 1, noStop: 0});
     const tile = tradesKpis({day: {trades: 1, wins: 0, losses: 1}, strip: {}, lanes, ctx}).find(k => k.id === 'broken');
-    expect(Number(tile.value)).toBeLessThanOrEqual(1);
+    // T-2507 C: the tile names the rule ("Exit past stop ×1"); today's one broken leg, never the range's five
+    expect(tile).toMatchObject({label: 'Rules broken', numeric: 1});
+    expect(tile.value).toMatch(/×1$/);
   });
   it('the red chips count the rows their tab lists: Today today\'s, History the range', () => {
     expect(ruleCounts(lanes, ctx, 'history')).toEqual({broken: 5, noStop: 0});
