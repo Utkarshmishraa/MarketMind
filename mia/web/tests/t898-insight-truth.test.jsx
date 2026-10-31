@@ -46,8 +46,8 @@ describe('T-1086 Insight last-session index move', () => {
 });
 
 describe('T-898 M20: one meaning per build-up colour', () => {
-  // The service's reading per leg: insight_data/signals.py READING (1 bullish, -1 bearish, 0 closing / non-directional).
-  const src = readFileSync(path.join(MIA, 'insight_data', 'signals.py'), 'utf8');
+  // The service's reading per leg: market_data/signals.py READING (1 bullish, -1 bearish, 0 closing / non-directional).
+  const src = readFileSync(path.join(MIA, 'market_data', 'signals.py'), 'utf8');
   const reading = {};
   for (const m of src.matchAll(/\("(CE|PE)", "([A-Z_]+)"\): \((-?\d), "/g)) reading[`${m[1]}_${m[2]}`] = Number(m[3]);
   const TONE = { 1: 'bull', '-1': 'bear' };

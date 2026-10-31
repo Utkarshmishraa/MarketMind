@@ -197,10 +197,6 @@
      "sel": "data-testid=alert-box"
     },
     {
-     "id": "DASH-16",
-     "sel": "[data-kpi=\"day\"]"
-    },
-    {
      "id": "DASH-17",
      "sel": "select[aria-label=\"Heatmap index\"]"
     },
@@ -233,20 +229,48 @@
      "sel": "[data-testid=\"market-panel\"] [data-testid=\"market-open-risk\"]"
     },
     {
-     "id": "DASH-29",
-     "sel": "role=link[name=\"Open the desk\"]"
-    },
-    {
      "id": "DASH-30",
      "sel": "nav[aria-label=\"Dashboard sections\"]"
     },
     {
-     "id": "DASH-26",
-     "sel": "data-testid=to-approve"
-    },
-    {
      "id": "DASH-12",
      "sel": "[data-card=\"n50\"]"
+    },
+    {
+     "id": "DASH-33",
+     "sel": "[data-kpi=\"gap\"]"
+    },
+    {
+     "id": "DASH-34",
+     "sel": "[data-kpi=\"trend\"]"
+    },
+    {
+     "id": "DASH-35",
+     "sel": "[data-kpi=\"event\"]"
+    },
+    {
+     "id": "DASH-36",
+     "sel": "[data-kpi=\"news\"]"
+    },
+    {
+     "id": "DASH-37",
+     "sel": "[data-card=\"niftyplan\"]"
+    },
+    {
+     "id": "DASH-38",
+     "sel": "[data-card=\"bank\"]"
+    },
+    {
+     "id": "DASH-39",
+     "sel": "[data-card=\"events\"]"
+    },
+    {
+     "id": "DASH-40",
+     "sel": "[data-card=\"phase\"]"
+    },
+    {
+     "id": "DASH-41",
+     "sel": "[data-testid=\"desk-waiting\"]"
     }
    ]
   },
@@ -897,7 +921,7 @@
    ]
   },
   {
-   "page": "Backtest idea families",
+   "page": "Backtest idea types",
    "path": "/backtesting",
    "mock": "board",
    "items": [

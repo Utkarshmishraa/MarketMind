@@ -724,4 +724,10 @@ Moves and deletions of wave 2. Each deletion is the owner's design decision (one
 | TRD-39 | Evening notes with screenshots | System › Checks notes form | Trades › History › "Journal and evening notes" (#evening-notes, data-testid=evening-notes) | MOVED |
 | PORT-23 | Holdings "Needs a look" KPI | – | Holdings KPI (data-kpi=needs) | NEW |
 | PORT-21 | Holdings Cash and Imported-list KPIs | Holdings KPI strip | cash: Desk › Size (money needed per lot); the imported list stays on its card | DELETED (owner, T-2507) |
-
+| DASH-16 | "My day, net" KPI and its drawer | Dashboard KPI | Trades KPI "Net today" (the home of net today) | DELETED (owner, T-2507) |
+| DASH-26 | "To approve on the Desk" card rows | Dashboard card | one line "N waiting ›" (data-testid=desk-waiting, DASH-41) linking the Desk | MOVED (link) |
+| DASH-29 | "Open the desk" link | Dashboard card | the "N waiting ›" line (DASH-41) | MERGED |
+| DASH-33..36 | KPIs Opening gap, Market trend, Next event, News on your trades | – | Dashboard KPI strip (data-kpi gap, trend, event, news) | NEW |
+| DASH-37..40 | Cards NIFTY plan, Bank NIFTY today, Events, phase card (Morning brief / Yesterday's result / Evening recap) | Morning brief, Levels to watch, Evening recap | Dashboard cards (data-card niftyplan, bank, events, phase) | MOVED |
+| DASH-41 | Ideas on the Desk ("N waiting ›", hidden at 0) | To approve card | Dashboard card line | NEW |
+| BT-03 | Idea families ranked | Backtest | "Idea types, ranked"; KPIs Make money, Lose money, Passed all tests, Trades tested, Results as of; Paper "Hit Target 1 before the stop" | RENAMED |

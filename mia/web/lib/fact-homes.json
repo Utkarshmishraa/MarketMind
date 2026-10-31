@@ -110,7 +110,7 @@
       "allowed_links": ["/dashboard"]},
     {"id": "option-walls", "kind": "fact", "name": "Option walls, max pain, puts vs calls (window named)",
       "home": {"page": "/market-insight", "card": "KPI strip and Positions by strike"},
-      "module": "lib/option-context.js", "function": "chainWalls", "also": ["wallsSummary", "indexChainSummary"],
+      "module": "lib/option-context.js", "function": "chainWalls", "also": ["wallsSummary"],
       "allowed_links": ["/dashboard", "/chart"]},
     {"id": "strike-context", "kind": "fact", "name": "Option strike context of the selected idea (one line)",
       "home": {"page": "/orchestrator", "card": "Option strike context"},
