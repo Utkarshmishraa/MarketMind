@@ -213,7 +213,8 @@ test('T-1399 Alert box: stop pinned on top, then newest first; new idea to decid
   const stop = box.locator('[data-alert="k-stop"]');
   await expect(stop).toContainText('AXISBANK25NOV1200PE');
   await expect(stop).toContainText('12:02 · 40 s');
-  await expect(stop.getByRole('link', {name: 'Open on Desk'})).toHaveAttribute('href', '/orchestrator?focus=k-stop');
+  // T-2507: a stop on your trade opens that trade on Trades (the Desk has no trades lane)
+  await expect(stop.getByRole('link', {name: 'Open in Trades'})).toHaveAttribute('href', '/personal-trades?trade=p1');
   await stop.getByRole('button', {name: 'Seen'}).click();
   await expect(box.locator('[data-alert="k-stop"]')).toHaveCount(0);
   await expect(box.locator('[data-fold="seen"]')).toHaveText('▸ Seen today (1)');

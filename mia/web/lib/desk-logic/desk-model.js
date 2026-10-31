@@ -9,6 +9,7 @@
   const F = require('./desk-format.js');
   const {percentOf, sentenceMoney, signedNumber} = require('../ui-core/money.js');   // T-2507: the shared rupee format (whole rupees, true minus)
   const {moneyFromEntry} = require('./fmt-core.js');   // T-2376: the one per-lot money rule
+  const TF = require('../trade-focus.js');   // where an alert on your own trade opens (shared with the alert rail)
   const {num, price, words, istClock, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-1655: the Desk list's row model (buildDesk and everything it uses) lives in desk-rows.js, shared with the Charts list
@@ -959,15 +960,14 @@
       || crit[0] || open.sort((x, y) => atOf(y.group) - atOf(x.group))[0] || null;
   }
   // T-2507 B2: where a focus request opens when its alert is on a trade of yours: that trade on Trades (?trade=<position id>,
-  // components/personal PersonalTrades), else Trades sorted by risk. null = an idea's alert, opened on the Desk.
-  const TRADES_BY_RISK = '/personal-trades?sort=risk';
+  // components/personal PersonalTrades), else Trades sorted by risk. null = an idea's alert, opened on the Desk. The
+  // address and the own-trade test of an alert are lib/trade-focus.js (shared with the shell's alert rail).
   function tradeFocusHref(hit) {
     if (!hit) return null;
     const a = hit.group && hit.group.latest || {};
-    const own = ownTrade(hit.row) || Boolean(hit.closed) || (!hit.row && (Boolean(a.position_id) || ['PERSONAL_TRADE', 'TRADE'].includes(a.category)));
+    const own = ownTrade(hit.row) || Boolean(hit.closed) || (!hit.row && TF.alertOnOwnTrade(a));
     if (!own) return null;
-    const id = (hit.row && hit.row.positionId) || (hit.closed && hit.closed.src && hit.closed.src.position_id) || a.position_id || null;
-    return id ? `/personal-trades?trade=${encodeURIComponent(String(id))}` : TRADES_BY_RISK;
+    return TF.tradeHref((hit.row && hit.row.positionId) || (hit.closed && hit.closed.src && hit.closed.src.position_id) || a.position_id || null);
   }
   // This row's events, newest first, at most 40: its alert groups (T-1270: a service kind in plain words) and the
   // idea's own lifecycle events. {at, tier ('acked' once acknowledged), text}.

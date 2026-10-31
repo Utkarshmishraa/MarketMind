@@ -10,7 +10,7 @@ import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
-import {CONTEXT_NOTE, NOT_TESTED, OI_LEARN, chainContext, optionCardLine, wallPlacement} from '../lib/option-context.js';
+import {CONTEXT_NOTE, OI_LEARN, chainContext, wallPlacement} from '../lib/option-context.js';
 import {OI_TOGGLES, oiOverlay} from '../components/chart/oi-levels.js';
 import OptionWallsLine, {optionSubjectOf, strikeContextLine} from '../components/desk/OptionWallsLine.jsx';
 import {INSIGHT_QUERIES} from '../hooks/useMarketInsight';
@@ -71,30 +71,6 @@ describe('T-2322 the shared option-context module', () => {
 });
 
 describe('T-2322 the Desk option-card line', () => {
-  it('says where the strike and the underlying stop sit against today\'s walls, with the time and "not yet tested"', () => {
-    expect(optionCardLine(option(25400, 'CE'), CHAIN, {nowMs: NOW, staleAfterS: 120})).toEqual({state: 'ready', asOf: Date.parse(CHAIN.timestamp),
-      text: `NIFTY option chain: your 25,400 CE strike is above today's 25,300 call wall (most call OI) · as of 11:40 · context, not a signal · ${NOT_TESTED}`});
-    const put = optionCardLine(option(24900, 'PE', 24950), CHAIN, {nowMs: NOW, staleAfterS: 120});
-    expect(put.text).toBe("NIFTY option chain: your 24,900 PE strike is under today's 25,000 put wall (most put OI) · underlying stop NIFTY 24,950 sits "
-      + `under today's 25,000 put wall (most put OI) · as of 11:40 · ${CONTEXT_NOTE}`);
-    expect(optionCardLine(option(25200, 'CE', 25310), CHAIN, {nowMs: NOW}).text).toContain("strike is between today's 25,000 put wall (most put OI) and 25,300 call wall (most call OI) · underlying stop NIFTY 25,310 sits above today's 25,300 call wall");
-  });
-
-  it('labels a stale and a last-session chain, a failed read, a chain without walls, and a stock option (no chain)', () => {
-    const stale = optionCardLine(option(25400), {...CHAIN, source: 'KITE_STALE'}, {nowMs: at('2026-10-08', '11:44'), staleAfterS: 120});
-    expect(stale.state).toBe('stale');
-    expect(stale.text).toContain('as of 11:40, STALE 4 min');
-    const closed = optionCardLine(option(25400), {...CHAIN, source: 'KITE_CLOSED', timestamp: '2026-10-07T15:30:00+05:30'}, {nowMs: at('2026-10-07', '22:00')});
-    expect(closed).toMatchObject({state: 'closed'});
-    expect(closed.text).toContain('last session, as of 15:30 on 7 Oct');
-    expect(optionCardLine(option(25400), FALLBACK, {nowMs: at('2026-10-07', '22:00')}).text)
-      .toBe(`NIFTY option chain: no put or call wall in this answer · last session, as of 15:29 on 7 Oct · ${CONTEXT_NOTE}`);
-    expect(optionCardLine(option(25400), null, {error: 'HTTP 503'})).toMatchObject({state: 'error', text: 'Option chain of NIFTY unavailable (HTTP 503); no wall placement.'});
-    expect(optionCardLine(option(25400), null, {loading: true})).toMatchObject({state: 'loading'});
-    expect(optionCardLine(option(1500, 'CE', null, 'RELIANCE'), null)).toMatchObject({state: 'unavailable', text: 'Option-chain walls: option chain built for indices only.'});
-    expect(optionCardLine({underlying: 'NIFTY', strike: null, optionType: 'CE'}, CHAIN)).toBeNull();   // not an option: no line
-    expect(optionCardLine({underlying: 'NIFTY', strike: 25000, optionType: 'FUT'}, CHAIN)).toBeNull();
-  });
 
   it('reads the option of an idea row and of a waiting row; a TEST row or a kind without a contract has none', () => {
     const contract = {tradingsymbol: 'NIFTY26O1325400CE', underlying: 'NIFTY', strike: 25400, option_type: 'CE', expiry: '2026-10-13'};
@@ -152,7 +128,7 @@ describe('T-2322 the Desk option-card line', () => {
     expect(plain).not.toMatch(/data-learn/);
     client.clear();
     // context only: the Desk's lanes, steps and approvals never read it
-    for (const f of ['lib/desk-logic/desk-model.js', 'lib/desk-logic/desk-rows.js', 'lib/desk-logic/desk-view.js']) expect(read(f)).not.toMatch(/option-context|optionCardLine/);
+    for (const f of ['lib/desk-logic/desk-model.js', 'lib/desk-logic/desk-rows.js', 'lib/desk-logic/desk-view.js']) expect(read(f)).not.toMatch(/option-context/);
   });
 });
 
