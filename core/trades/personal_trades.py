@@ -2593,7 +2593,9 @@ class PersonalTracker(LivePriceMixin):
         window, lookback = adv.get("after_exit_minutes"), adv.get("reentry_lookback_days")
         with self.repo.connect() as conn:
             row = keep_gains.best_row(conn, session)
-            sessions = keep_gains.gave_back_sessions(conn, current)
+            # only a session whose prices can still move is "still running": off-market (a weekend read belongs to the
+            # last session) that session is finished and its close is listed
+            sessions = keep_gains.gave_back_sessions(conn, current if positions_final_at(now, self.cfg) is None else None)
         record = (keep_gains.reentry_record(by_day, date.fromisoformat(current), window, int(lookback))
                   if by_day is not None and window and lookback else None)
         return {"kept_today": keep_gains.kept_today(row, day_net, None if by_day is None else by_day.get(session, [])),

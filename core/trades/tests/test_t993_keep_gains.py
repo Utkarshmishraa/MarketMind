@@ -16,7 +16,7 @@ import pytest
 
 from trades import keep_gains
 from trades.personal_migrations import ensure_personal_schema
-from trades.personal_trades import IST, PersonalTracker
+from trades.personal_trades import IST, PersonalTracker, session_day
 from trades.tests.test_personal_trades import NOW, fill, kite_row, run, scenario, setup, sync  # noqa: F401
 
 DAY = "2026-10-05"   # a Monday trading session (NOW = 10:00 IST that day)
@@ -205,7 +205,7 @@ def test_the_day_summary_serves_the_three_facts(setup, monkeypatch):
     gave_back_sessions."""
     monkeypatch.setattr(PersonalTracker, "_adv_limits", {"after_exit_minutes": 5.0, "reentry_lookback_days": 30.0})
     monkeypatch.setattr(PersonalTracker, "_hist_cache", None)
-    tracker, upstream, _ = setup
+    tracker, upstream, repo = setup
     t = [NOW + timedelta(minutes=m) for m in (0, 10, 13)]
     scenario(upstream, [kite_row(350, 51.0, 54.0)],
              [fill("BUY", 350, 50.0, t[0], "a"), fill("SELL", 350, 55.0, t[1], "b"), fill("BUY", 350, 52.0, t[2], "c")])
@@ -220,6 +220,15 @@ def test_the_day_summary_serves_the_three_facts(setup, monkeypatch):
     assert card["underlying"] == "APLAPOLLO" and card["window_minutes"] == 5.0 and card["active"] is True
     assert day["gave_back_sessions"]["rows"] == []                              # today's session has no close yet
     assert tracker.positions(t[1] + timedelta(minutes=6), "all")["day"]["after_exit"]["active"] is False
+    # an off-market read (the evening, a weekend) belongs to the last session (shared.session), which is finished: its
+    # close is listed, not skipped as "still running" (live 31 Oct: 30 Oct was missing from the record on a Saturday)
+    with repo.connect() as c:   # the close kept only in the day-net store (no close read recorded on the best row)
+        c.execute("INSERT OR REPLACE INTO personal_day_net(session, payload, kept_at) VALUES (?,?,?)",
+                  (DAY, '{"value": 2500.0}', "x"))
+    evening = at("20:00")
+    assert session_day(evening, tracker.cfg) == DAY
+    rows = tracker.positions(evening, "all")["day"]["gave_back_sessions"]["rows"]
+    assert [r["session"] for r in rows] == [DAY] and rows[0]["given_back"] == 6500.0
     for gone in ("peak_realised_net", "given_back_from_peak", "reentry_record", "gave_back_days",
                  "minutes_since_last_exit"):
         assert gone not in day, gone
