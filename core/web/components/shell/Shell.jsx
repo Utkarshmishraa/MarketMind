@@ -178,7 +178,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   useEffect(() => { setBaseTitle(tabTitle(documentName)); }, [documentName]);   // T-1607: the one title writer (alerts-global/tab-title.js)
   useEffect(() => { setHelp(false); setTour(false); railDo('route'); }, [pathname]);
   // T-1661 dev perf capture: the page-timing beacon, loaded after the first paint (its own small chunk) only while the
-  // switch is on (deploy/ops.conf PERF_CAPTURE_ENABLED -> /api/shell/machine perfCapture; retire: docs/SYSTEM_STATUS.md
+  // switch is on (deploy/ops.conf PERF_CAPTURE_ENABLED -> /api/shell/machine perfCapture; retire: docs/ARCHITECTURE.md section 11
   // "Retire the dev perf capture")
   const perfCapture = status?.machine?.perfCapture === true;
   useEffect(() => {

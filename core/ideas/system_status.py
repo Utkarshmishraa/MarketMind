@@ -1,7 +1,7 @@
 """T-491 (01 ADR-13, P1-2): one cached platform-health read model, ``GET /api/system/status``.
 
 The Next.js shell's system strip (and later the watchdog) reads ONE cheap answer instead of fanning out to every
-service on each poll. Contract: ``docs/SYSTEM_STATUS.md`` (schema ``mm.system_status.v1``).
+service on each poll. Contract: ``docs/ARCHITECTURE.md`` section 11 (schema ``mm.system_status.v1``).
 
 Rules this module keeps:
   * Computed at most once per ``SYSTEM_STATUS_CACHE_SECONDS`` (default 5, the architecture review's figure); concurrent
@@ -472,7 +472,7 @@ def build_router(system_status: SystemStatus) -> APIRouter:
 
     @router.get("/api/system/status")
     async def get_system_status() -> dict[str, Any]:
-        """T-491: cached platform health for the shell strip. Contract: docs/SYSTEM_STATUS.md."""
+        """T-491: cached platform health for the shell strip. Contract: docs/ARCHITECTURE.md section 11."""
         return await system_status.get()
 
     return router

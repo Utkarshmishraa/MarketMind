@@ -1,7 +1,7 @@
 {
   // One VS Code window with both projects. The services run in Docker Desktop (deploy/docker, scripts/mm.ps1);
   // the WSL watch/health/restart tasks were retired with the systemd tier (T-1204), and the :3017 'preview UI changes'
-  // task with T-1575 (one local copy: scripts/mm.ps1 dev up, docs/OWNER-GUIDE.md).
+  // task with T-1575 (one local copy: scripts/mm.ps1 dev up, README.md).
   "folders": [
     { "path": "core", "name": "core" },
     { "path": "ai", "name": "ai" },

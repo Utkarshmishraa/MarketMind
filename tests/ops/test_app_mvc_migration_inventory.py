@@ -3,7 +3,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-LEDGER = ROOT / "docs/architecture/APP-MVC-MIGRATION.md"
+LEDGER = ROOT / "docs/ARCHITECTURE.md"   # T-2529: the ledger is section 12
 HTTP_METHODS = r"(?:get|post|put|patch|delete|options|head)"
 NEXT_HANDLER_EXPORT = re.compile(
     rf"export\s+(?:async\s+)?(?:function\s+(?:{HTTP_METHODS})\b|"

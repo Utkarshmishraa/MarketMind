@@ -1,6 +1,6 @@
 """T-1661 dev perf capture: page, browser-read and service API timings against their budgets (one system, one rule).
 
-Three kinds of item, one answer (GET /api/operations/slow, contract docs/SYSTEM_STATUS.md):
+Three kinds of item, one answer (GET /api/operations/slow, contract docs/ARCHITECTURE.md section 11):
 
 * ``page``  the settled time of a page view (from the web app's beacon, core/web/lib/page-timing.js: one
             ``page_timing`` event per view, service CLIENT, through POST /api/operations/events):
@@ -25,7 +25,7 @@ One rule (``judge``), shared by the API, the operations board's INCIDENT and the
 the budget with at least minSamples (pages, reads) / apiMinSamples (routes) requests; INCIDENT = over budget over the
 last windowMinutes with at least incidentMinSamples / apiIncidentMinSamples. Switch: deploy/ops.conf
 PERF_CAPTURE_ENABLED (the containers' environment variable of that name; missing = off). Retire with the
-rest of the capture (docs/SYSTEM_STATUS.md, 'Retire the dev perf capture').
+rest of the capture (docs/ARCHITECTURE.md section 11, 'Retire the dev perf capture').
 """
 from __future__ import annotations
 
@@ -279,7 +279,7 @@ def _samples(rows: list[dict], api_rows: list[tuple], capture: dict | None = Non
 def slow_model(rows: list[dict[str, Any]], capture: dict, now: datetime,
                api_rows: list[tuple] | None = None, over_since: dict[str, str] | None = None) -> dict[str, Any]:
     """GET /api/operations/slow: every page, browser read and service route over budget in either window, INCIDENTs
-    first, then by p95 / budget (contract: docs/SYSTEM_STATUS.md). ``over_since`` (kept by the caller between calls,
+    first, then by p95 / budget (contract: docs/ARCHITECTURE.md section 11). ``over_since`` (kept by the caller between calls,
     updated here): when each INCIDENT began, the start of the short window in which it was first seen, so ``over_s`` grows
     while it lasts; an item that is no longer an INCIDENT is dropped from it."""
     memory = over_since if over_since is not None else {}

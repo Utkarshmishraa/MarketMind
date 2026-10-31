@@ -313,7 +313,7 @@ def create_app(
     @app.get('/api/ideas/events')
     async def decision_stream(request: Request, last_event_id: str | None = Query(default=None, max_length=64)):
         """T-586: decisions + small change hints. Resume with the Last-Event-ID header (EventSource sends it on
-        reconnect) or ?last_event_id= (first connect). Contract: docs/ORCHESTRATOR_EVENTS.md."""
+        reconnect) or ?last_event_id= (first connect). Contract: docs/ARCHITECTURE.md section 11."""
         from fastapi.responses import StreamingResponse
         resume = (request.headers.get('last-event-id') or last_event_id or '')[:64] or None
         # T-1651: no-transform, or the web app's Next proxy (compress on) gzips the stream and holds every frame
