@@ -4,15 +4,13 @@
 // split) and GET outside-calls (MarketMind's own paper ideas next to pasted OUTSIDE CALLs, per span and per month). It
 // groups, ranks and words the server's figures; no statistic is computed here (unknown stays unknown). PAPER /
 // SIMULATED and OUTSIDE CALL labels stay; nothing here approves, sizes or places a trade.
-import {kpiMoney, sentenceMoney} from '../../lib/ui-core/money.js';
+import {kpiMoney, percentOf, sentenceMoney} from '../../lib/ui-core/money.js';
 import rFormat from '../../lib/r-format.js';
-import {istStamp} from '../../lib/ist-format.js';
 import {familyName} from '../backtesting/model.js';
 import {cellTestId, cellView} from './model.js';
 
 const list = v => (Array.isArray(v) ? v : []);
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const pctText = v => (num(v) === null ? null : `${Math.round(v * 100)}%`);
 const toneOf = v => (num(v) === null || v === 0 ? 'none' : v > 0 ? 'gain' : 'loss');
 const STALE_AFTER_S = 36 * 3600;   // the paper scores are built once a session: a day and a half old is stale
 const SPLIT = {development: 'Development', holdout: 'Holdout', embargo: 'Embargo'};
@@ -31,19 +29,18 @@ export function paperKpi(paper, errors = {}) {
   const built = list(paper.runs).at(-1)?.built_at || null;
   return {id: 'paper', label: 'Paper results', value: String(n), unit: 'trades',
     change: min === null ? 'minimum not reported' : `minimum ${min} to judge`, state: enough ? 'info' : 'act',
-    asOf: built, staleAfterS: STALE_AFTER_S,
-    help: `${help} ${enough} of ${cells.length} families have enough; the minimum applies to each family result.${enough ? '' : ' Too few to judge.'}`, source};
+    asOf: built, staleAfterS: STALE_AFTER_S, stale: Boolean(paper.freshness?.stale),   // T-2507: the old Scores built tile's "last scores kept"
+    help: `${help} ${enough} of ${cells.length} idea types have enough; the minimum applies to each idea type's result.${enough ? '' : ' Too few to judge.'}`, source};
 }
 
 /**
- * The Paper KPI strip: scored trades, MarketMind's paper net after costs over the span, its hit rate against the
- * break-even rate the server gives, when the scores were built, and the replay studies (kept apart from live paper).
+ * The Paper KPI strip: scored trades, MarketMind's paper net after costs over the span, how often it hit Target 1
+ * before the stop against the break-even rate the server gives, and the replay studies (kept apart from live paper).
+ * T-2507 (design 8.2): "Scores built" left the strip; the build time is each KPI's age (paperKpi asOf).
  * `live` / `replay` / `outside` are the read bodies (undefined while not read, null when the read failed).
  */
 export function paperKpis({live, replay, outside, errors = {}}) {
   const help = 'Server-scored paper rows; replay stays separate from LIVE.';
-  const ok = live && live.status !== 'UNAVAILABLE';
-  const built = ok ? list(live.runs).at(-1)?.built_at || null : null;
   const mm = outside?.status === 'OK' ? outside.marketmind?.live || null : null;
   const score = mm?.score || null;
   const outsideWhy = errors.outside ? 'the outside-call comparison did not answer' : outside && outside.status !== 'OK' ? outside.reason || 'no comparison yet' : null;
@@ -59,14 +56,11 @@ export function paperKpis({live, replay, outside, errors = {}}) {
       change: `${weeks} wk · 1 lot`, changeValue: net ?? undefined, changeKind: 'money', state: 'info',
       help: `PAPER / SIMULATED: MarketMind's paper ideas over the last ${weeks} weeks, 1 lot each, after costs (${mm.priced ?? 0} priced of ${mm.calls ?? 0}).`,
       source: 'outside-calls marketmind.live.net_rupees_1_lot_total'} : wait('net', 'Paper net', 'outside-calls marketmind.live', outsideWhy),
-    mm ? {id: 'hit', label: 'Target 1 first', value: hit === null ? null : pctText(hit),
+    mm ? {id: 'hit', label: 'Hit Target 1 before the stop', value: hit === null ? null : (num(hit) === null ? null : percentOf(hit)),
       reason: hit === null ? (score?.status === 'INSUFFICIENT_SAMPLE' ? `too few decided (${score.n} of ${score.min_n})` : 'no rate given') : undefined,
-      change: be === null ? 'break-even n/a' : `break-even ${pctText(be)}`, state: 'info',
+      change: be === null ? 'break-even n/a' : `break-even ${(num(be) === null ? null : percentOf(be))}`, state: 'info',
       help: 'How often target 1 came before the stop on MarketMind\'s paper ideas, with the hit rate needed to break even after costs (both from the server).',
-      source: 'marketmind.live.score.hit_rate, break_even_after_costs'} : wait('hit', 'Target 1 first', 'outside-calls marketmind.live.score', outsideWhy),
-    ok ? {id: 'built', label: 'Scores built', value: built ? istStamp(built)?.split(', ').at(-1)?.replace(' IST', '') || 'Unknown' : 'Not built', state: live.freshness?.stale ? 'act' : 'ok',
-      change: live.freshness?.stale ? 'last scores kept' : 'current', asOf: built, staleAfterS: STALE_AFTER_S, help: 'When the server last scored the paper rows', source: 'paper-ledger runs[-1].built_at, freshness.stale'}
-      : wait('built', 'Scores built', 'paper-ledger runs', errors.paper ? 'the paper ledger did not answer' : live?.status === 'UNAVAILABLE' ? live.reason || 'no scores' : null),
+      source: 'marketmind.live.score.hit_rate, break_even_after_costs'} : wait('hit', 'Hit Target 1 before the stop', 'outside-calls marketmind.live.score', outsideWhy),
     replay ? {id: 'replay', label: 'Replay studies', value: replay.status === 'UNAVAILABLE' ? null : String(replayCells.length), reason: replay.status === 'UNAVAILABLE' ? replay.reason || 'no replay scores' : undefined,
       change: 'REPLAY / SIMULATED', state: 'info', help: 'Replay-scored cells, kept apart from live paper', source: 'paper-ledger?kind=REPLAY cells.length'}
       : wait('replay', 'Replay studies', 'paper-ledger?kind=REPLAY', errors.replay ? 'the replay scores did not answer' : null),
@@ -81,7 +75,7 @@ export function cellFigures(cell, kind = 'LIVE') {
   return {key: `${cell.family}|${cell.rule_version_id || cell.rule_version}|${cell.gate_verdict}|${cell.split}`, testId: cellTestId(cell, kind),
     split: splitWord(cell.split), gate: cell.gate_verdict || 'not recorded', rule: cell.rule_version || 'not recorded',
     n: num(cell.n) ?? 0, min: num(cell.min_n), judged, sample: v.sample, result: v.result, interval: v.interval,
-    hit: judged ? pctText(cell.hit_rate) : null, breakEven: pctText(cell.break_even_after_costs), noSkill: pctText(cell.no_skill_rate),
+    hit: judged ? (num(cell.hit_rate) === null ? null : percentOf(cell.hit_rate)) : null, breakEven: (num(cell.break_even_after_costs) === null ? null : percentOf(cell.break_even_after_costs)), noSkill: (num(cell.no_skill_rate) === null ? null : percentOf(cell.no_skill_rate)),
     r: mean === null ? null : rFormat.rText(mean), tone: toneOf(mean), note: cell.note || null};
 }
 
@@ -98,7 +92,7 @@ export function familyScoreRows(body, kind = 'LIVE') {
   }
   return [...by.entries()].map(([family, cells]) => {
     const judged = cells.filter(c => c.judged).sort((a, b) => b.n - a.n);
-    return {key: family, title: family === 'UNKNOWN' ? 'Unlabelled family' : familyName(family), cells, judged,
+    return {key: family, title: family === 'UNKNOWN' ? 'Unlabelled idea type' : familyName(family), cells, judged,
       n: cells.reduce((s, c) => s + c.n, 0), min: cells.find(c => c.min !== null)?.min ?? null,
       judgedText: `${judged.length} of ${cells.length} judgeable`};
   }).sort((a, b) => (b.judged.length > 0) - (a.judged.length > 0) || b.n - a.n || a.title.localeCompare(b.title));

@@ -6,7 +6,7 @@
  "header": {
   "overall": "FAULT",
   "degrading": [
-   "decisions",
+   "ideas",
    "market-data"
   ],
   "market_session": "CLOSED",
@@ -141,7 +141,7 @@
  },
  "cards": [
   {
-   "id": "decisions",
+   "id": "ideas",
    "label": "Decisions",
    "service": "ORCHESTRATOR",
    "health": "OK",
@@ -347,7 +347,7 @@
    "window": "last hour"
   },
   {
-   "id": "live-signals",
+   "id": "collector",
    "label": "Live signals",
    "service": "SIGNAL_ENGINE",
    "health": "OK",
@@ -607,7 +607,7 @@
    "window": "last hour"
   },
   {
-   "id": "server",
+   "id": "broker",
    "label": "Server",
    "service": "SERVER",
    "health": "OK",

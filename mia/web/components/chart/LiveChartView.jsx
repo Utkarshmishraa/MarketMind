@@ -1,15 +1,17 @@
+import {fixed, signedNumber} from '@/lib/ui-core/money.js';   // T-2507: the one price format (was chart/model.js fmtPrice)
 import {DrawerProvider, KpiStrip} from '@/components/ui';
 import {chartKpis} from './chart-kpis';
+import { candleSession } from '@/lib/market-day';
 // T-398 Live chart: the presentational layer (no effects, no network), so the server renderer and the tests can
 // render every state. The chart canvas itself is passed in as `chartSlot` by LiveChart.
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import styles from './LiveChart.module.css';
 import { RANGES, TIMEFRAMES, indicatorColor, rangeForTimeframe } from '@/lib/chart-history';
 import { CHART_INDICATORS as INDICATORS } from './catalogue';
-import { hmText } from '@/components/dashboard/schedule';
+import { hmText } from '@/lib/market-calendar';
 import PairedChart from './PairedChart';
 import {
-  contractLabel, fmtPrice, fmtQty, istHM, istHMS, lastCandlesRows, readoutText, timeframeButtons, timeframeLabel, TIMEFRAME_FOOTNOTE, MINE_STYLES, INTERVAL_SECONDS,
+  contractLabel, fmtQty, istHM, lastCandlesRows, readoutText, timeframeButtons, timeframeLabel, TIMEFRAME_FOOTNOTE, MINE_STYLES, INTERVAL_SECONDS,
 } from './model';
 import { whyTexts } from './teaching';
 import { plain } from '@/lib/plain-words';
@@ -18,7 +20,7 @@ import { SHOW_DEFAULT } from './display';
 import { learnNotes, toolbarButtons } from './toolbar-model';
 import {stockChoices, stockResultsView} from './stock-search';
 import {LAYOUT} from '@/lib/ui-layout.js';
-import stopForce from '@/lib/stop-in-force.js';   // T-2050: the one stop of an open leg
+import {ageLabel} from '@/lib/ist-format';
 
 // T-1020: the keyboard / mouse hint is the readout's tooltip (it took a full line under the chart)
 const KEYS_HINT = "Wheel scrolls the page · Ctrl + wheel zooms · click to focus, Esc releases · drag right for older candles · touch: two fingers pan, long-press shows the crosshair";
@@ -156,8 +158,9 @@ function PickBar({ indices = [], selectedKey, onSelect, stockValue = '', onStock
 }
 
 // T-1142 / T-1510 / T-2340: the one toolbar: timeframe, range, refresh and the last price on the first row, then every
-// line, pane and level as its own on / off switch (toolbar-model.js), grouped, all in one place. Nothing is offered twice
-// and nothing sits in a menu. The chart titles are the panes' own headings (PairedChart), never cut here.
+// line, pane and level as its own on / off switch (toolbar-model.js). T-2507 (design 8.2): the switches sit in three menus
+// (Lines, Indicators, Options lines), each naming how many are on; nothing is offered twice. The chart titles are the
+// panes' own headings (PairedChart), never cut here.
 function Toolbar({ pick = null, d, liveStatus, range, onRange, timeframe, onTimeframe, loading, onRefresh, buttons = [], onToggle }) {
   const reasons = d && !d.indexSeries ? [...new Set(buttons.flatMap(g => g.items).filter(b => b.on && b.reason).map(b => b.reason))] : [];
   return (
@@ -175,14 +178,15 @@ function Toolbar({ pick = null, d, liveStatus, range, onRange, timeframe, onTime
         <button type="button" className={`${styles.btn} ${styles.refreshBtn}`} onClick={onRefresh} aria-busy={loading} data-testid="live-chart-refresh">{loading ? 'Loading…' : 'Refresh'}</button>
         {/* 22 Oct night: the late-arriving price pill sits AFTER the fixed controls, so nothing moves under the pointer while
             data loads (root cause of the T-1147 gate flake) */}
-        {d ? <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone} data-stream-status={liveStatus || 'CONNECTING'} data-testid="live-chart-last-price" title={[`Last ${d.lastPrice === null ? "—" : fmtPrice(d.lastPrice)} · ${d.age.text}`, d.age.title].filter(Boolean).join(" · ")}>
-          Last {d.lastPrice === null ? '—' : fmtPrice(d.lastPrice)} · {d.age.text}</span>
+        {d ? <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone} data-stream-status={liveStatus || 'CONNECTING'} data-testid="live-chart-last-price" title={[`Last ${d.lastPrice === null ? "—" : fixed(d.lastPrice)} · ${d.age.text}`, d.age.title].filter(Boolean).join(" · ")}>
+          Last {d.lastPrice === null ? '—' : fixed(d.lastPrice)} · {d.age.text}</span>
           : <span className={styles.pill} data-age="loading" data-testid="live-chart-last-price" title="Loading the chart data">Last — · loading</span>}
       </div>
       <div className={styles.toggleBar} role="group" aria-label="On the chart" data-testid="live-chart-toggles">
         {buttons.map(g => (
-          <div key={g.id} className={styles.toggleGroup} role="group" aria-label={g.label} data-toggle-group={g.id}>
-            <span className={styles.toggleGroupLabel} aria-hidden="true">{g.label}</span>
+          <details key={g.id} className={styles.toggleMenu} data-toggle-group={g.id}>
+            <summary className={styles.toggleMenuHead}>{g.label}<span className={styles.dim}> · {g.items.filter(b => b.pressed).length} on</span></summary>
+            <div className={styles.toggleGroup} role="group" aria-label={g.label}>
             {g.items.map(b => (
               <button key={b.key} type="button" className={styles.toggle} data-toggle={b.key} data-ind={b.kind === 'ind' ? b.id : undefined}
                 aria-pressed={b.pressed} aria-disabled={b.reason ? 'true' : undefined} data-on={b.on ? 'true' : 'false'} title={b.title}
@@ -190,7 +194,8 @@ function Toolbar({ pick = null, d, liveStatus, range, onRange, timeframe, onTime
                 {b.kind === 'ind' ? <i className={styles.swatch} style={{ borderTopColor: indicatorColor(INDICATORS.find(i => i.id === b.id)) }} /> : null}{b.label}
               </button>
             ))}
-          </div>
+            </div>
+          </details>
         ))}
       </div>
       {reasons.map(r => <p key={r} className={styles.reason} data-ind-reason>{r}</p>)}
@@ -217,16 +222,16 @@ function LevelsCard({ groupsOn, show, onFocusLevel, lines, mineNotes, hasTrade, 
     // T-1394 (t617 axe "scrollable-region-focusable"): in the context column this card scrolls (overflow-y auto) and,
     // with no level drawn, holds no button, so a keyboard user could not scroll it; the card itself takes focus
     <section className={styles.card} aria-labelledby="live-chart-lv" tabIndex={0}>
-      <h2 id="live-chart-lv" className={styles.cardHead}>Levels <span className={styles.dim}>read-only · switch groups in the toolbar</span></h2>
-      <ul className={styles.levelList} aria-label="Levels drawn">
-        {lines.length === 0 && <li className={styles.dim}>No levels drawn. Switch a level group on in the toolbar.</li>}
+      <h2 id="live-chart-lv" className={styles.cardHead}>Trade levels <span className={styles.dim}>read-only · switch groups in the Lines menu</span></h2>
+      <ul className={styles.levelList} aria-label="Trade levels">
+        {lines.length === 0 && <li className={styles.dim}>No levels drawn. Switch a level group on in the Lines menu.</li>}
         {lines.map(l => (
           <li key={l.id} data-group={l.group}>
-            <button type="button" className={styles.levelButton} data-testid="live-chart-level" aria-label={`Focus chart on ${l.title} at ${fmtPrice(l.price)}`} onClick={() => onFocusLevel(l)}>
+            <button type="button" className={styles.levelButton} data-testid="live-chart-level" aria-label={`Focus chart on ${l.title} at ${fixed(l.price)}`} onClick={() => onFocusLevel(l)}>
               <i className={styles.swatch} style={{ borderTopColor: l.color, borderTopStyle: LINE_STYLE_CSS[l.lineStyle] || 'solid', borderTopWidth: (l.lineWidth || 1) + 1 }} />
               <span className={styles.levelName}><span className={styles.num}>{l.title}</span>
                 {l.source ? <small className={styles.levelSource} data-testid="live-chart-level-source">{l.source}</small> : null}</span>
-              <span className={styles.levelPrice}>{fmtPrice(l.price)}</span>
+              <span className={styles.levelPrice}>{fixed(l.price)}</span>
             </button>
           </li>
         ))}
@@ -239,53 +244,19 @@ function LevelsCard({ groupsOn, show, onFocusLevel, lines, mineNotes, hasTrade, 
 }
 const styleWord = s => (s.lineStyle === 0 ? 'solid' : 'dashed');
 
-// T-2320: the option chain's figures behind the OI lines, as market-data served them (context, not a signal)
-function OiCard({ oi }) {
-  const f = oi.facts;
-  const sideText = x => (x ? `${fmtQty(x.strike)}${x.change === null ? '' : ` · ${x.change > 0 ? '+' : x.change < 0 ? '-' : ''}${fmtQty(x.change)} today`}${x.weak ? ' · weak' : ''}` : 'not served');
-  return (
-    <section className={styles.card} aria-labelledby="live-chart-oi" data-testid="live-chart-oi-card">
-      <h2 id="live-chart-oi" className={styles.cardHead}>Option chain <span className={styles.dim}>context · walls held no more often than other strikes (10 sessions)</span></h2>
-      <dl className={`${styles.kv} fit-grid`}>
-        <div><dt>Most put OI</dt><dd>{sideText(f.support)}</dd></div>
-        <div><dt>Most call OI</dt><dd>{sideText(f.resist)}</dd></div>
-        <div><dt>Max pain</dt><dd>{f.maxPain === null ? 'not served' : fmtQty(f.maxPain)}</dd></div>
-        <div><dt>PCR (OI)</dt><dd>{f.pcr === null ? 'not served' : f.pcr.toFixed(2)}</dd></div>
-      </dl>
-      <p className={styles.dim}>{oi.lines[0]?.source || oi.note.split(' · ')[0]}</p>
-    </section>
-  );
-}
-
-// T-1142: the space the toggles used now shows the shown session in numbers, from closed candles (never a signal).
-export function sessionFacts(closed, indexSeries = false, timeframe = '5minute') {
-  const bars = (closed || []).filter(c => c && Number.isFinite(c.time));
-  if (!bars.length) return null;
-  const dayOf = c => Math.floor((c.time + 19800) / 86400);   // IST calendar day
-  const last = dayOf(bars.at(-1));
-  const today = bars.filter(c => dayOf(c) === last);
-  const open = Number(today[0].open), close = Number(today.at(-1).close);
-  const high = Math.max(...today.map(c => Number(c.high))), low = Math.min(...today.map(c => Number(c.low)));
-  const volume = indexSeries ? null : today.reduce((sum, c) => sum + (Number(c.volume) || 0), 0);
-  return { open, high, low, close, change: close - open, pct: open ? ((close - open) / open) * 100 : null, range: high - low,
-    candles: today.length, from: istHM(today[0].time), to: istHM(today.at(-1).time + (INTERVAL_SECONDS[timeframe] || 0)), volume };
-}
-
-function SessionCard({ facts, indexSeries }) {
-  const sign = x => (x > 0 ? '+' : '');
+// T-1142 / T-2507 audit M13 and design 8.2: the chart's high and low from closed candles (lib/market-day.js candleSession;
+// never a signal). Volume is the KPI's; the index's whole-day range is the Dashboard's.
+function HighLowCard({ facts, timeframe }) {
   return (
     <section className={styles.card} aria-labelledby="live-chart-sess" data-testid="live-chart-session-facts">
-      <h2 id="live-chart-sess" className={styles.cardHead}>Shown session <span className={styles.dim}>closed candles · not a signal</span></h2>
+      <h2 id="live-chart-sess" className={styles.cardHead}>Chart high-low <span className={styles.dim}>closed candles · not a signal</span></h2>
       {!facts ? <p className={styles.dim}>No closed candles yet.</p> : (
         <dl className={`${styles.kv} fit-grid`}>
-          <div><dt>Open</dt><dd className={styles.num}>{fmtPrice(facts.open)}</dd></div>
-          <div><dt>High / low</dt><dd className={styles.num}>{fmtPrice(facts.high)} / {fmtPrice(facts.low)}</dd></div>
-          <div><dt>Last close</dt><dd className={styles.num}>{fmtPrice(facts.close)}</dd></div>
+          <div><dt>High / low</dt><dd className={styles.num}>{fixed(facts.high)} / {fixed(facts.low)}</dd></div>
+          <div><dt>Range</dt><dd className={styles.num}>{fixed(facts.range)}</dd></div>
           <div><dt>From open</dt><dd className={styles.num} data-dir={facts.change > 0 ? 'up' : facts.change < 0 ? 'down' : undefined}>
-            {sign(facts.change)}{fmtPrice(facts.change)}{facts.pct === null ? '' : ` (${sign(facts.pct)}${facts.pct.toFixed(2)}%)`}</dd></div>
-          <div><dt>Range</dt><dd className={styles.num}>{fmtPrice(facts.range)}</dd></div>
-          <div><dt>Candles</dt><dd className={styles.num}>{facts.candles} · {facts.from}–{facts.to} IST</dd></div>
-          <div><dt>Volume</dt><dd className={styles.num}>{indexSeries ? 'n/a (index)' : fmtQty(facts.volume)}</dd></div>
+            {signedNumber(facts.change)}{facts.pct === null ? '' : ` (${signedNumber(facts.pct, 2, '%')})`}</dd></div>
+          <div><dt>Candles</dt><dd className={styles.num}>{facts.candles} · {istHM(facts.firstTime)}–{istHM(facts.lastTime + (INTERVAL_SECONDS[timeframe] || 0))} IST</dd></div>
         </dl>
       )}
     </section>
@@ -299,73 +270,42 @@ function PositionPriceWord({ trade, nowMs }) {
   return <small title={status.title}>{status.text}</small>;
 }
 
-function OnSymbolCard({ view, fills, fillsAsOfText, symbolIdeas, lastPrice, nowMs }) {
-  const t = view.trade;
+// T-2507 (design 8.2): the trade file (fills, P&L, its levels and basis) is the Trades page's; here one line and the link
+function YourTradeCard({ trade: t, nowMs }) {
+  if (!t) return null;
   return (
-    <section className={styles.card} aria-labelledby="live-chart-on">
-      <h2 id="live-chart-on" className={styles.cardHead}>On this symbol</h2>
-      {t ? (
-        <>
-          <p className={styles.strong}>{contractLabel(t)}</p>
-          <dl className={`${styles.kv} fit-grid`}>
-            <div><dt>Position</dt><dd>{t.side} {fmtQty(t.quantity)} · {t.status === 'OPEN' ? 'open' : 'closed today'}</dd></div>
-            <div><dt>{t.status === 'OPEN' ? 'Open average' : 'Entry average'}</dt><dd>{fmtPrice(t.status === 'OPEN' ? t.avg_price : (t.entry_price ?? t.avg_price))}</dd></div>
-            <div><dt>First entry (anchor)</dt><dd>{fmtPrice(t.anchor_entry)}</dd></div>
-            {t.status === 'CLOSED' && <div><dt>Exit average</dt><dd>{fmtPrice(t.exit_price)}</dd></div>}
-            {/* T-1327: the one price block of this leg (the Desk shows the same): its price, source label and age */}
-            {t.status === 'OPEN' && t.price && Number.isFinite(Number(t.price.ltp)) ? <div data-testid="live-chart-position-price"><dt>Price</dt><dd>{fmtPrice(t.price.ltp)} <PositionPriceWord trade={t} nowMs={nowMs} /></dd></div> : null}
-            {/* T-2050: the stop in force first (your plan > your GTT > MIA rule, with its source); MIA's levels stay as reference */}
-            {t.status === 'OPEN' && t.level_sources?.in_force ? <div data-testid="live-chart-stop-in-force"><dt>Stop in force</dt><dd>{stopForce.stopInForce(t).text || 'none set'}</dd></div> : null}
-            {/* T-1529: MIA's levels from the one level block (level_sources); without it they are UNAVAILABLE, never a guess */}
-            {t.level_sources ? <>
-              <div><dt>MIA stop at entry</dt><dd>{fmtPrice(t.level_sources.mia?.initial_stop)}</dd></div>
-              <div><dt>MIA stop now</dt><dd>{fmtPrice(t.level_sources.mia?.stop)}</dd></div>
-            </> : <div data-testid="live-chart-levels-unavailable"><dt>MIA levels</dt><dd>UNAVAILABLE (no level block from the Tracker)</dd></div>}
-            {t.level_sources?.yours && (Number.isFinite(Number(t.level_sources.yours.gtt_stop)) || Number.isFinite(Number(t.level_sources.yours.gtt_target)) || Number.isFinite(Number(t.level_sources.yours.own_stop))) ? <div data-testid="live-chart-your-levels"><dt>Yours</dt><dd>{[
-              Number.isFinite(Number(t.level_sources.yours.gtt_stop)) ? `GTT stop ${fmtPrice(t.level_sources.yours.gtt_stop)}` : null,
-              Number.isFinite(Number(t.level_sources.yours.gtt_target)) ? `GTT target ${fmtPrice(t.level_sources.yours.gtt_target)}` : null,
-              Number.isFinite(Number(t.level_sources.yours.own_stop)) ? `own stop ${fmtPrice(t.level_sources.yours.own_stop)}` : null].filter(Boolean).join(' · ')}</dd></div> : null}
-            <div><dt>P&amp;L</dt><dd>{t.status === 'OPEN' ? fmtPrice(t.pnl) : fmtPrice(t.realised)} <small>gross, before charges</small></dd></div>
-            <div><dt>Basis</dt><dd title={plain(t.avg_basis || t.pnl_basis).title}>{plain(t.avg_basis || t.pnl_basis).text || 'UNKNOWN'}</dd></div>
-          </dl>
-          <h3 className={styles.h3}>Fills <small className={styles.dim}>{fillsAsOfText}</small></h3>
-          {fills.length === 0 ? <p className={styles.dim}>No fills of this leg in the trade journal.</p> : (
-            <ul className={styles.fillList}>
-              {fills.map(f => <li key={`${f.trade_id}-${f.sec}`} className={styles.num}>{istHMS(f.sec)} · {f.side === t.side ? '' : 'exit '}{f.side} {fmtQty(f.quantity)} @ {fmtPrice(f.price)}</li>)}
-            </ul>
-          )}
-          <p><a href="/personal-trades">Open in Trades</a></p>
-        </>
-      ) : <p className={styles.dim}>No trade of yours on this symbol today.</p>}
-      {symbolIdeas.length > 0 && (
-        <>
-          <h3 className={styles.h3}>Ideas</h3>
-          <ul className={styles.fillList}>
-            {symbolIdeas.map(i => <li key={i.id ?? i.symbol}>{i.kind === 'OPTION' ? 'Option idea' : 'Stock idea'} · {String(i.status || '').toLowerCase()}{i.underlying_invalidation != null ? ` · invalidation ${fmtPrice(i.underlying_invalidation)} (underlying)` : ''}</li>)}
-          </ul>
-          <p><a href="/orchestrator">Open the desk</a></p>
-        </>
-      )}
-      {lastPrice !== null && <p className={styles.dim}>Last print {fmtPrice(lastPrice)} ({view.basis}).</p>}
+    <section className={styles.card} aria-labelledby="live-chart-on" data-testid="live-chart-your-trade">
+      <h2 id="live-chart-on" className={styles.cardHead}>Your trade on this symbol</h2>
+      <p className={styles.strong}>{contractLabel(t)} <span className={styles.dim}>{t.side} {fmtQty(t.quantity)} · {t.status === 'OPEN' ? 'open' : 'closed today'}</span></p>
+      {/* T-1327: the one price word of this leg (the Desk and Trades show the same) */}
+      {t.status === 'OPEN' && t.price && Number.isFinite(Number(t.price.ltp)) ? <p data-testid="live-chart-position-price">{fixed(t.price.ltp)} <PositionPriceWord trade={t} nowMs={nowMs} /></p> : null}
+      <p><a href="/personal-trades">Open in Trades ›</a></p>
     </section>
   );
 }
 
-function CandleTable({ closed, lines, timeframe, indexSeries }) {
+function PastIdeasCard({ ideas }) {
+  return (
+    <section className={styles.card} aria-labelledby="live-chart-ideas" data-testid="live-chart-ideas">
+      <h2 id="live-chart-ideas" className={styles.cardHead}>Past ideas on this symbol</h2>
+      {ideas.length ? <ul className={styles.fillList}>
+        {ideas.map(i => <li key={i.id ?? i.symbol}>{i.kind === 'OPTION' ? 'Option idea' : 'Stock idea'} · {String(i.status || '').toLowerCase()}{i.underlying_invalidation != null ? ` · invalidation ${fixed(i.underlying_invalidation)} (underlying)` : ''}</li>)}
+      </ul> : <p className={styles.dim}>No MarketMind idea on this symbol today.</p>}
+      <p><a href="/orchestrator">Open the Desk ›</a></p>
+    </section>
+  );
+}
+
+function CandleTable({ closed, timeframe, indexSeries }) {
   const rows = lastCandlesRows(closed, 20);
   return (
     <div className={styles.tables} data-testid="live-chart-table">
       <table className={styles.table}>
-        <caption>Levels drawn</caption>
-        <thead><tr><th scope="col">Level</th><th scope="col">Price</th></tr></thead>
-        <tbody>{lines.map(l => <tr key={l.id}><td>{l.title}</td><td className={styles.num}>{fmtPrice(l.price)}</td></tr>)}</tbody>
-      </table>
-      <table className={styles.table}>
         <caption>Last {rows.length} closed candles ({timeframeLabel(timeframe)}), newest first</caption>
         <thead><tr><th scope="col">Time</th><th scope="col">Open</th><th scope="col">High</th><th scope="col">Low</th><th scope="col">Close</th><th scope="col">Volume</th></tr></thead>
         <tbody>{rows.map(c => (
-          <tr key={c.time}><td>{readoutText(c, timeframe, { index: indexSeries }).split(' · ')[0]}</td><td className={styles.num}>{fmtPrice(c.open)}</td><td className={styles.num}>{fmtPrice(c.high)}</td>
-            <td className={styles.num}>{fmtPrice(c.low)}</td><td className={styles.num}>{fmtPrice(c.close)}</td><td className={styles.num}>{indexSeries ? 'n/a (index)' : fmtQty(c.volume)}</td></tr>
+          <tr key={c.time}><td>{readoutText(c, timeframe, { index: indexSeries }).split(' · ')[0]}</td><td className={styles.num}>{fixed(c.open)}</td><td className={styles.num}>{fixed(c.high)}</td>
+            <td className={styles.num}>{fixed(c.low)}</td><td className={styles.num}>{fixed(c.close)}</td><td className={styles.num}>{indexSeries ? 'n/a (index)' : fmtQty(c.volume)}</td></tr>
         ))}</tbody>
       </table>
     </div>
@@ -389,7 +329,10 @@ export function LiveChartView(p) {
   const kpis = chartKpis({ d, view, staleSeconds: p.staleSeconds, loading: p.loading || d.empty?.kind === 'loading' });
   // T-2340: every switch of the toolbar with its state (toolbar-model.js); T-2320: the option-chain group needs an index chain
   const buttons = toolbarButtons({ indOn: p.indOn, groupsOn: p.groupsOn, show, oiOn: p.oiOn || {} }, { rules: d.rules, indexSeries: d.indexSeries, oiSymbol: p.oiSymbol ?? null });
-  const notes = p.learn ? learnNotes(buttons, why) : [];
+  const notes = learnNotes(buttons, why);
+  // T-2507 (design 8.2): the newest closed candle's time and age sit in the chart's corner (was the "Last candle" KPI)
+  const session = candleSession(d.closed, {indexSeries: d.indexSeries});
+  const candleAge = session && Number.isFinite(p.nowMs) ? ageLabel(p.nowMs / 1000 - (session.lastTime + (INTERVAL_SECONDS[p.timeframe] || 0)), p.nowMs) : '';
   return (
     <div className={`ui-page ${styles.page}`} data-ui-page="Charts" data-kpis="yes">
     <DrawerProvider>
@@ -414,6 +357,8 @@ export function LiveChartView(p) {
           {/* T-610/T-641: controls live in one full-width row above the grid; only an honest empty state may precede
               the chart. Every other note sits below the chart. */}
           <div className={styles.stage} data-testid="live-chart-stage">
+            {session ? <span className={styles.candleAge} data-testid="live-chart-candle-age" title="When the newest closed candle of this chart ended">
+              last candle {istHM(session.lastTime + (INTERVAL_SECONDS[p.timeframe] || 0))}{candleAge ? ` · ${candleAge} ago` : ''}</span> : null}
             {d.empty && <div className={`${styles.banner} ${styles.slim} ${styles.emptyOverlay}`} data-kind={d.empty.kind} data-testid="live-chart-empty" role={d.empty.kind === 'kite' || d.empty.kind === 'error' ? 'alert' : 'status'}>
               {d.empty.text}{d.empty.retry && <> <button type="button" className={styles.btn} onClick={p.onRefresh} disabled={p.loading}>Retry</button></>}{d.empty.reconnect && <> <a href="/system">Open System</a></>}
             </div>}
@@ -436,11 +381,13 @@ export function LiveChartView(p) {
                 <span className={styles.num}>{view.chartSymbol} · {timeframeLabel(p.timeframe)} · {d.legend}</span> <Why label="forming candle" text={why.forming} />
                 {d.weekly && <> · <span>indicators on 1D only</span> <Why label="1W built from daily" text={why.weekly} /></>}
               </p>
-              <button type="button" className={`${styles.btn} ${styles.inlineBtn}`} aria-expanded={p.showTable} onClick={p.onToggleTable}>Levels and last 20 candles</button>
+              <button type="button" className={`${styles.btn} ${styles.inlineBtn}`} aria-expanded={p.showTable} onClick={p.onToggleTable}>Last 20 candles</button>
               {/* T-1051 (owner 18 Oct: notes under the chart cut off in a tiny scroll strip): the long reference text folds into
                   one line, so everything under the chart shows in full and the chart keeps its height */}
               <details className={styles.about} data-testid="live-chart-about">
-                <summary>About · not a signal</summary>
+                <summary>Help · not a signal</summary>
+                {/* T-2340 / T-2507 (design 8.2: Learn -> Help): what every line switched on means */}
+                {notes.length ? <div data-testid="live-chart-learn">{notes.map(n => <p key={n.key} className={styles.learn} role="note" data-learn={n.key}><b>{n.label}</b> {n.text}</p>)}</div> : null}
                 <TimeframeWhy range={p.range} />
                 <p className={styles.disclaimer} data-testid="live-chart-disclaimer">
                   Research and monitoring only; not a buy or sell signal. Kite candles via the MarketMind server (forming candle from
@@ -462,22 +409,17 @@ export function LiveChartView(p) {
                 {' '}<Why label="frozen zone" text={why.frozen} />
               </p>
             )}
-            {p.showTable && <CandleTable closed={d.closed} lines={shownLines} timeframe={p.timeframe} indexSeries={d.indexSeries} />}
+            {p.showTable && <CandleTable closed={d.closed} timeframe={p.timeframe} indexSeries={d.indexSeries} />}
           </div>
         </section>
         <aside className={`${styles.context} ${styles.side}`} aria-label="Context" data-side="context" data-folded={sideOpen ? undefined : 'true'}>
           {/* T-2118: on a phone the context folds under the chart (the button shows only there; wider screens show the cards) */}
-          <button type="button" className={styles.sideFold} aria-expanded={sideOpen} onClick={() => setSideOpen(v => !v)}>Session, levels and symbol notes</button>
-          <SessionCard facts={sessionFacts(d.closed, d.indexSeries, p.timeframe)} indexSeries={d.indexSeries} />
+          <button type="button" className={styles.sideFold} aria-expanded={sideOpen} onClick={() => setSideOpen(v => !v)}>Trade levels, high-low and ideas</button>
+          {/* T-2507 (design 8.2): watch, then information */}
           <LevelsCard trendReason={d.trend?.reason || ''} groupsOn={p.groupsOn} show={show} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why} />
-          <OnSymbolCard view={view} fills={d.fills} fillsAsOfText={d.fillsAsOf} symbolIdeas={p.symbolIdeas || []}
-            lastPrice={d.lastPrice} nowMs={p.nowMs} />
-          {p.oi?.state === 'ready' && p.oi.facts ? <OiCard oi={p.oi} /> : null}
-          {/* T-2340: the shell's Learn mode explains every line that is switched on */}
-          {notes.length ? <section className={styles.card} aria-labelledby="live-chart-learn" data-testid="live-chart-learn">
-            <h2 id="live-chart-learn" className={styles.cardHead}>Learn <span className={styles.dim}>the lines switched on</span></h2>
-            {notes.map(n => <p key={n.key} className={styles.learn} role="note" data-learn={n.key}><b>{n.label}</b> {n.text}</p>)}
-          </section> : null}
+          <HighLowCard facts={session} timeframe={p.timeframe} />
+          <PastIdeasCard ideas={p.symbolIdeas || []} />
+          <YourTradeCard trade={view.trade} nowMs={p.nowMs} />
           <OptionAlertDisclosure />
         </aside>
       </div>

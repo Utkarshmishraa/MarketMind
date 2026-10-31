@@ -1,8 +1,9 @@
 // T-1574 (owner 24 Oct 2026: the Desk moves into the web app, staged): the React Desk runs the Desk's OWN pure logic,
 // imported, never copied: the row model and case steps (desk-model.js), the ticket and fact-card builders (desk-view.js),
 // the formatters (desk-format.js), the quick-view contract (desk-quick-view.js), the AI-note queue (desk-ai.js), the
-// Review sections (desk-review.js), the tour (desk-tour.js), the NIFTY drawer's bias and session plan (desk-watch.js) and the case file's Market
-// context (context-panel.js). Only the React rendering lives in this folder. Every module here is a UMD file whose
+// Review sections (desk-review.js), the tour (desk-tour.js), the NIFTY drawer's bias (desk-watch.js), the Size card
+// (size-view.js) and the Against the plan line (against-plan.js). Only the React
+// rendering lives in this folder. Every module here is a UMD file whose
 // pure part runs under a bundler (module.exports); T-1745: they live in lib/desk-logic, inside the web image
 // (tests/ops/test_t1745_web_imports_stay_in_image.py).
 import deskModel from '../../lib/desk-logic/desk-model.js';
@@ -12,8 +13,9 @@ import deskQuickView from '../../lib/desk-logic/desk-quick-view.js';
 import deskAi from '../../lib/desk-logic/desk-ai.js';
 import deskReview from '../../lib/desk-logic/desk-review.js';
 import deskWatch from '../../lib/desk-logic/desk-watch.js';
-import contextPanel from '../../lib/desk-logic/context-panel.js';
 import deskTour from '../../lib/desk-logic/desk-tour.js';
+import sizeView from '../../lib/desk-logic/size-view.js';
+import againstPlan from '../../lib/desk-logic/against-plan.js';
 import {isTrustedAppHostname, orchestratorBaseUrl} from '@/lib/backend-transport';
 
 export const M = deskModel;
@@ -23,8 +25,9 @@ export const contractOf = deskQuickView.contractOf;
 export const AI = deskAi;
 export const REVIEW = deskReview;
 export const WATCH = deskWatch;
-export const CTX = contextPanel;
 export const TOUR = deskTour;   // T-1607: the first-run tour's steps and its offer rule
+export const SIZE = sizeView;   // T-2507: the Size card (money needed per lot; limits only, never a suggested size)
+export const PLAN = againstPlan;   // T-2507: the idea against the day's NIFTY plan (one line)
 
 // T-1645: the React Desk's ONE URL rule. The shared desk modules name Orchestrator service paths (M.API_BASE, SOURCES,
 // the market-context and AI paths); the React Desk reaches them only through the app's orchestrator proxy

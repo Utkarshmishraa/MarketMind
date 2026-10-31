@@ -1,7 +1,7 @@
 """T-367 (security scope docs/reviews/2026-10/t490-t367-security-scope.md, "AIAD least privilege"): MIA's AIAD client was
 created with no capability list, which AIAD reads as EVERY capability (aiad.security.clients.capability_allowed), future
 ones included. `Run-Docker.ps1 aiad-token` now gives it an explicit list. This test lists every MIA -> AIAD call
-(server, decisions, the web's knowledge/ask and Start AI relays through the server, the jobs intake) and proves each
+(server, ideas, the web's knowledge/ask and Start AI relays through the server, the jobs intake) and proves each
 capability it needs is in that list, and that the list holds nothing MIA does not call."""
 from __future__ import annotations
 
@@ -35,10 +35,10 @@ ROUTES = {
 }
 # every intelligence request MIA sends: (file, the request text that names it, capability)
 INTELLIGENCE = [
-    ("mia/server/src/services/ai_gateway.py", '"domain": "text", "task": "generate"', "text/generate"),
-    ("mia/orchestrator/aiad_text.py", '"domain": "text", "task": "generate"', "text/generate"),
-    ("mia/orchestrator/aiad_text.py", '"task": "answer_question"', "market/answer_question"),
-    ("mia/orchestrator/aiad_validation.py", '"domain": "market", "task": "explain_decision"', "market/explain_decision"),
+    ("mia/broker/src/services/ai_gateway.py", '"domain": "text", "task": "generate"', "text/generate"),
+    ("mia/ideas/aiad_text.py", '"domain": "text", "task": "generate"', "text/generate"),
+    ("mia/ideas/aiad_text.py", '"task": "answer_question"', "market/answer_question"),
+    ("mia/ideas/aiad_validation.py", '"domain": "market", "task": "explain_decision"', "market/explain_decision"),
 ]
 
 

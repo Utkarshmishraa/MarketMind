@@ -204,7 +204,6 @@ export const INDICATORS = [
 ];
 /** An indicator's colour in the current theme. */
 export const indicatorColor = def => chartColor(def?.tone);
-export const INDICATORS_DEFAULT = Object.fromEntries(INDICATORS.map(i => [i.id, i.on]));
 
 // Series points from a server indicator array aligned to the candles (null = undefined, skipped).
 export function seriesPoints(candles, values) {

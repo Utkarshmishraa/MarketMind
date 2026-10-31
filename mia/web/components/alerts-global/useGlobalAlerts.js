@@ -13,7 +13,7 @@
 // Read-only GETs, plus one POST /alerts/ack when the user presses Acknowledge (= seen; never offered on a read-only session).
 import {setTitleFlash} from './tab-title';
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {publishMonitor, publishMonitorAcks, publishMonitorUnchanged, setMonitorRequester} from './monitor-feed';
+import {publishMonitor, publishMonitorAcks, publishMonitorUnchanged} from './monitor-feed';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {canonicalKey, getDataHub} from '@/lib/data-hub';
@@ -21,6 +21,7 @@ import {datasetUrl, readDataset} from '@/hooks/query-core';
 import fx from './fx';
 import {createShellSound} from './coordinator';
 import {deskInPage, onDeskInPage} from './desk-presence';
+import {tradeLinkOf} from './alert-count';
 import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, alertsPollMs, DAY_POLICY_PATH, DISMISS_PATH, FIRED_KEY, PREFS_KEY,
   SNOOZE_PATH, ackBody, activeSnoozes, bannerItems, bannerLine, clearAllPlan, criticalAlertKeys, dismissBody, evaluate,
   isServerAlert, readDaySet, readPrefs, readReceipts, snoozeBody, soundsToPlay, stampReceipts, writeDaySet, writePrefs} from './model';
@@ -100,7 +101,7 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
   const recordSound = useCallback((sound, source) => {
     const at = Date.now(), id = `sound-${++s.soundSequence}`;
     const day = fx.istDayOf(at);
-    const row = {id, focus: String(source.focus || source.id || ''), sound, label: String(source.label || 'Alert'),
+    const row = {id, focus: String(source.focus || source.id || ''), trade: source.trade || null, sound, label: String(source.label || 'Alert'),
       contract: String(source.contract || source.tradingsymbol || source.symbol || 'Your trade'), severity: source.severity || 'info', at};
     setSounds(current => [row, ...current.filter(item => fx.istDayOf(item.at) === day)].slice(0, 100));
   }, [s]);
@@ -112,7 +113,7 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
     if (!fx.soundBudget(s.budget, Date.now(), e.severity, e.dedupe)) return false;
     if (!repeat && !fx.coalesce(s.coal, Date.now(), e.sound, coalesceMs())) return false;
     const played = fx.synth(s.audio, e.sound, 1, fx.soundTimes ? fx.soundTimes(e) : 1);   // full level; 9 Oct: CRITICAL siren twice
-    if (played) recordSound(e.sound, {id: e.id, focus: e.id, label: e.label || e.event, contract: e.tradingsymbol || e.symbol, severity: e.severity});
+    if (played) recordSound(e.sound, {id: e.id, focus: e.id, trade: tradeLinkOf(e), label: e.label || e.event, contract: e.tradingsymbol || e.symbol, severity: e.severity});
     return played;
   }, [s, recordSound]);
 
@@ -288,8 +289,6 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
     });
     s.coord = coord;
     coord.start();
-    // T-1181: a subscriber's early read (the Dashboard opening with no answer from the last interval); never a second loop
-    setMonitorRequester(() => { if (coord.shouldPoll(document.hidden) && Date.now() - s.lastPoll >= ALERTS_POLL_MS) poll(); });
     if (document.hasFocus && document.hasFocus()) coord.focus();
     const onFocus = () => coord.focus();
     const onVisible = () => {
@@ -355,7 +354,6 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
       document.removeEventListener('keydown', unlock);
       detach(); offDesk();
       coord.stop(); s.coord = null;
-      setMonitorRequester(null);
       setTitleFlash(null);
     };
   }, [s, poll, ingest, show, enableSound, playEffect, publish, toggleSound, startedAt]);

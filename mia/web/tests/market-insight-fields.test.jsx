@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 import AtmSignalsTable from '../components/market-insight/AtmSignalsTable.jsx';
 import { ConfluenceView } from '../components/market-insight/OptionConfluenceTab.jsx';
-import { IndexChartView } from '../components/market-insight/IndexChartTab.jsx';
 import { OptionChartView } from '../components/market-insight/OptionChartTab.jsx';
 import { SignalBlock } from '../components/market-insight/SignalRadarTab.jsx';
 import { OiSymbolBlock } from '../components/market-insight/OiAnalyticsTab.jsx';
@@ -11,6 +10,7 @@ import { PriceVsOiView } from '../components/market-insight/PriceVsOiTab.jsx';
 import { SmartOiView } from '../components/market-insight/SmartOiTab.jsx';
 import { ChainView } from '../components/market-insight/OptionChainTab.jsx';
 import { SmartMoneyBlock } from '../components/market-insight/SmartMoneyTab.jsx';
+import { symbolPicks } from '../components/market-insight/research-model.js';
 import * as F from './market-insight-fixtures.js';
 import { FIXTURE_RENDERERS, OptionsPrint, SCREEN_DATA } from './market-insight-screen-fixtures.jsx';
 
@@ -26,13 +26,11 @@ const atm = F.q(F.ATM);
 const labCols = [{ live: F.q(F.LAB_STRIKES), timeline: F.q(F.LAB_TIMELINE) }, { live: F.q(F.LAB_STRIKES), timeline: F.q(F.LAB_TIMELINE) }];
 
 const SCREENS = {
-  shell: () => ALL_Q.map(q => renderScreen({ q })).join(' '),
+  shell: () => ALL_Q.map(renderQuestion).join(' '),
   // T-1402: the Insight header is retired: the pair is a card control, the source a chip; Refresh is the app header's (t1394-shell)
-  header: () => renderScreen({ q: 'q1' }),
-  ticker: () => renderScreen({ q: 'q5' }),   // the standalone ticker bar is retired; its fields live on Q5 (LOCATIONS.ticker)
+  header: () => `${renderScreen({ q: 'q1' })} | ${symbolPicks({}).indices.map(i => i.label).join(' · ')}`,
   atm: () => R(<AtmSignalsTable data={F.ATM} loading={false} {...base} />),
   confluence: () => R(<ConfluenceView symbol="NIFTY" range={2} filter="ALL" data={F.CONFLUENCE} loading={false} setSymbol={noop} setRange={noop} setFilter={noop} {...base} />),
-  indexChart: () => R(<IndexChartView symbol="NIFTY" setSymbol={noop} interval={5} setInterval={noop} data={F.SMART_OI} loading={false} {...base} />),
   optionChart: () => R(<OptionChartView symbol="NIFTY" setSymbol={noop} optionType="CE" setOptionType={noop} strike={25000} setStrike={noop}
     active={F.q(F.ACTIVE)} candles={F.q(F.CANDLES)} atm={atm} {...base} />),
   radar: () => R(<SignalBlock symbol="NIFTY" sig={F.DECISION} spot={25010.5} loading={false} {...base} />),
@@ -50,7 +48,7 @@ const SCREENS = {
 export const CHECKLIST = {
   shell: [
     ['Tab: LIVE ATM ± 2 SIGNALS & MATRIX', 'Live ATM ± 2 signals & matrix'], ['Tab: OPTION CONFLUENCE (ATM ± 2)', 'Option confluence (ATM ± 2)'],
-    ['Tab: INDEX PINESCRIPT CHART', 'Index chart'], ['Tab: OPTION PINESCRIPT CHART', 'Option chart'], ['Tab: SIGNAL RADAR & TRADE GUIDE', 'Signal radar & trade guide'],
+    ['Tab: OPTION PINESCRIPT CHART', 'Option chart'], ['Tab: SIGNAL RADAR & TRADE GUIDE', 'Signal radar & trade guide'],
     // T-895: the original paper bot (SMART TRADE BOT tab) is removed: MarketMind never trades (lead review, R-107)
     ['Tab: CALL vs PUT OI ANALYTICS', 'Call vs put OI analytics'], ['Tab: STRIKE BUILDUP LAB', 'Strike buildup lab'],
     ['Tab: PRICE vs OI MATRIX', 'Price vs OI matrix'], ['Tab: SMART OI TRENDS', 'Smart OI trends'], ['Tab: OPTION CHAIN MATRIX', 'Option chain matrix'],
@@ -58,17 +56,17 @@ export const CHECKLIST = {
   ],
   // T-1141 (owner 20 Oct): the session state, its IST time and the Kite status are shown once, in the app shell's top bar
   // (tests/shell.test.jsx, e2e t1141-shell-header); the Insight header keeps the pair, its data source and refresh
-  header: [['Pair: NIFTY & BANKNIFTY', 'NIFTY & BANKNIFTY'], ['Pair: FINNIFTY & MIDCAP', 'FINNIFTY & MIDCAP'],
+  header: [['Pair: NIFTY & BANKNIFTY', 'NIFTY · BANK NIFTY'], ['Pair: FINNIFTY & MIDCAP', 'FIN NIFTY · MIDCAP'],   // T-2507 L: the one index picker
     ['Data source', 'KITE LIVE']],   // T-1402: "Manual refresh" is the app header's Refresh (one place; t1394-shell checks it)
   // T-1402 (T-1394 2.1): the index name, last price, change and % badge live once, in the Market & status panel (t1394-shell)
-  ticker: [['Range bar Low / High', 'L 24,940.0']],   // the day range bar of the index card (Q5)
+  // T-2507: the original ticker bar's one field (the index day range) is the Dashboard's (index-day in lib/fact-homes.json)
   atm: [['Title CONTINUOUS LIVE ATM ± 2 SIGNALS & STRIKE MATRIX', 'Live ATM ± 2 signals & strike matrix'], ['LIVE UPDATING (N INDICES)', '2 indices'],
     ['INDEX pills', 'MIDCPNIFTY'], ['STRIKE MATRIX (5)', 'Strike matrix (5)'], ['BUY SIGNALS ONLY', 'Long build-up patterns'], ['SELL SIGNALS ONLY', 'Short build-up patterns'],
     ['AI TOP PICKS (4 INDICES)', 'Top rule matches (4 indices)'], ['SPOT & ATM', 'spot & ATM'], ['ATM ± 2 CORRIDOR TOTAL OI', 'ATM ± 2 corridor total OI'],
     ['corridor CE : PE OI change', '+4.00 L CE : +9.00 L PE change'], ['DIFFERENCE IN OI (NET BIAS)', 'Difference in OI (PE - CE)'], ['ΔOI Diff', 'ΔOI diff: +5.00 L'],
     ['CORRIDOR PCR', 'Corridor PCR · ATM ±2 strikes'], ['SPOT PINESCRIPT OTT & ADX', 'Spot OTT & ADX'], ['ADX value', 'ADX 23.4'],
     ['Column STRIKE / TAG', 'Strike / tag'], ['pts from spot', 'pts from spot'], ['Column CALL (CE) CONTRACT & OI', 'Call (CE) contract & OI'],
-    ['CE LTP & %', '₹120.5 +4.2%'], ['OI (OI change)', 'OI: 79.00 L (+1.50 L)'], ['Buildup badge', 'Long buildup'], ['Opt > OTT (+₹d)', 'Option above its OTT (+₹3.25)'],
+    ['CE LTP & %', '₹120.50 +4.2%'], ['OI (OI change)', 'OI: 79.00 L (+1.50 L)'], ['Buildup badge', 'Long buildup'], ['Opt > OTT (+₹d)', 'Option above its OTT (+₹3.25)'],
     ['Under OTT', 'Option under its OTT'], ['Column OI DIFFERENCE & PCR', 'OI difference & PCR'], ['Strike PCR', 'Strike PCR: 1.11'], ['Dominant writer (T-898: removed, OI shows no writer)', 'Strike PCR: 1.11'],
     ['Column PUT (PE) CONTRACT & OI', 'Put (PE) contract & OI'], ['Column ACTION SIGNAL (BUY / SELL)', 'Pattern (rule match)'], ['Buy action label (T-898: a pattern)', 'pattern: call-side confluence 72 (not yet tested on past data) · 25000 CE long build-up'],
     ['T1 / SL (T-898: removed)', 'Patterns are readings, never orders.'], ['Credit / Tgt (T-898: removed)', 'Patterns are readings, never orders.'], ['NEUTRAL + reason', 'No rule met (strike score 55)'],
@@ -86,7 +84,6 @@ export const CHECKLIST = {
     ['TRENDDIR', 'TrendDir'], ['SHONYA', 'Shonya'], ['PROXIMITY', 'Proximity'], ['SCORE', 'Score'], ['BIAS', 'Bias'], ['ACTIONABLE SIGNAL & INTERPRETATION', 'Signal & interpretation'],
     ['5M CHART', '5m chart'], ['distance | moneyness', '-10.5 pts | CE:ITM PE:OTM'], ['Interpretation text', 'Consistent with call buying (OI +1.50 L, price +4.2%)'],
   ],
-  indexChart: [['Index: selector', 'Index:'], ['Interval 1M/3M/5M/15M', '15M'], ['LIVE CANDLES', 'LIVE CANDLES']],
   optionChart: [['Index:', 'Index:'], ['CALLS (CE) / PUTS (PE)', 'Puts (PE)'], ['5-MIN CANDLES', '5-MIN CANDLES'], ['ATM ± 2 Strikes: pills', 'ATM ± 2 strikes:'],
     ['pill LTP', '₹120.5'], ['pill OTT state', '▲ OTT'], ['Title SYM STRIKE TYPE (5-Min Option Chart)', 'NIFTY 25000 CE (5-min option chart)'],
     ['Trigger badge', 'Option above its OTT (rule reading, unvalidated)'], ['Option Premium (LTP)', 'Option premium (LTP)'], ['PineScript OTT Line', 'OTT line'],
@@ -107,10 +104,10 @@ export const CHECKLIST = {
     ['PCR bias text', 'Balanced range (cut-offs ≥ 1.20 / ≤ 0.80, not yet tested on past data)'], ['WRITER PRESSURE', 'OI share (calls : puts)'], ['x% PE : y% CE', 'calls 47.2 % : puts 52.8 %'],
     ['PUT SUPPORT WALL', 'Largest put OI'], ['Strength: x Contracts', 'OI 95.00 L units'], ['CALL RESISTANCE WALL', 'Largest call OI'],
     ['INTRADAY OI TIMELINE (ATM ± 20 STRIKES)', 'intraday OI timeline (ATM ±20 strikes)'], ['TOTAL / CHANGE / NET DIFF', 'Net diff'], ['HUD time', '🕒 10:04'],
-    ['HUD SPOT', 'SPOT: 25010.5'], ['HUD PE OI', 'PE OI: 6.94 Cr'], ['HUD CE OI', 'CE OI: 6.20 Cr'], ['HUD DIFF', 'DIFF (CE - PE)'], ['HUD PCR', 'PCR (recorded ATM ±20 window, per snapshot'],
+    ['HUD SPOT', 'SPOT: 25,010.5'], ['HUD PE OI', 'PE OI: 6.94 Cr'], ['HUD CE OI', 'CE OI: 6.20 Cr'], ['HUD DIFF', 'DIFF (CE - PE)'], ['HUD PCR', 'PCR (recorded ATM ±20 window, per snapshot'],
     ['Legend PUT OI / CALL OI / SPOT PRICE (Secondary Axis)', 'SPOT PRICE (secondary axis)'], ['STRIKE OI (ATM ± N STRIKES)', 'strike OI (ATM ±15 strikes)'],
     ['Change + Total / OI Change / Total OI', 'Change + Total'], ['±10 / ±15 / ±20', '±20'], ['Legend Call OI Increase / Decrease', 'Call OI decrease'],
-    ['Legend Put OI Increase / Decrease', 'Put OI increase'], ['Legend ATM', 'ATM: 25000'], ['Legend Max Pain', 'Max Pain: 24950'], ['Legend Spot', 'Spot: 25010.5']],
+    ['Legend Put OI Increase / Decrease', 'Put OI increase'], ['Legend ATM', 'ATM: 25000'], ['Legend Max Pain', 'Max Pain: 24950'], ['Legend Spot', 'Spot: 25,010.5']],
   lab: [['Pair badge', 'NIFTY & BANKNIFTY'], ['Live / Historical', 'Historical'], ['±5 / ±7 / ±10 Strikes', '±10 strikes'], ['All (CE + PE) / Calls / Puts', 'All (CE + PE)'],
     ['Legend Long Buildup + count', 'Long buildup: 2'], ['Legend Short Buildup', 'Short buildup: 2'], ['Legend Short Covering', 'Short covering: 0'], ['Legend Long Unwinding', 'Long unwinding: 0'],
     ['SYMBOL STRIKE QUADRANT', 'NIFTY strike quadrant'], ['ATM badge', 'ATM: 25000'], ['Spot text', 'Spot: 25,010.5'], ['Axis OI Change %', 'OI change % →'],
@@ -125,7 +122,7 @@ export const CHECKLIST = {
     ['Panel PE - Price vs OI', '25000 PE - price vs OI']],
   smartOi: [['Symbol select', 'MIDCPNIFTY'], ['Expiry', 'Expiry: 2026-10-13'], ['1m/3m/5m/15m', '3m'], ['Live / Historical', 'Historical'], ['Date select', '2026-10-07'],
     ['Range All / ±10 / ±5', '±5'], ['Strike bounds', 'Strikes 24000 - 26000 (41)'], ['SPOT chip', 'NIFTY SPOT 25,010.5'], ['Refresh', '⚡ Refresh'],
-    ['Legend OHLC / Smart OI Flow / Volume', 'OHLC · Smart OI flow · Volume'], ['HUD O H L C', 'H: 25015.0'], ['HUD Smart OI', 'Smart OI: +4,50,000'],
+    ['Legend OHLC / Smart OI Flow / Volume', 'OHLC · Smart OI flow · Volume'], ['HUD O H L C', 'H: 25,015.0'], ['HUD Smart OI', 'Smart OI: +4,50,000'],
     ['Put OI (Chg Day)', 'Put OI (chg day)'], ['Call OI (Chg Day)', 'Call OI (chg day)'], ['PE-CE (Chg Day)', 'PE-CE (chg day)'], ['OI PCR', 'OI PCR 1.061'],
     ['Vol PCR (Total)', 'Vol PCR (total) 0.990'], ['Neutral: 1.00', 'Neutral: 1.00'], ['Selected Candle footer', 'Selected candle: 2026-10-07 ● 09:20 IST (Index: 2/2)']],
   chain: [['OPTION CHAIN MATRIX', 'Option chain matrix'], ['Symbol switch', 'BANKNIFTY'], ['ATM ± 2 / ±10 / ±15 / ALL', '±15'], ['Centered / Table', 'Centred (compact)'],
@@ -137,7 +134,7 @@ export const CHECKLIST = {
     ['CONVICTION / 100', 'Agreement index / 100'], ['Bias badge', 'BULLISH'], ['Label', 'Bullish OI-change premium flow'], ['NET CAPITAL FLOW (ATM ± 5)', 'Net classed premium flow'],
     ['CR NET', '+₹1.25 Cr net'], ['PE WRITING FLOW', 'PE short-buildup premium (consistent with put writing)'], ['CE WRITING FLOW', 'CE short-buildup premium (consistent with call writing)'],
     ['INST. BIAS', 'Flow bias'], ['DEFENSE WALLS & STRADDLE', 'Largest OI & straddle'], ['RANGE: x PTS', 'RANGE: 300 PTS'], ['PUT SUPPORT FLOOR', 'Largest put OI'],
-    ['CALL RESISTANCE', 'Largest call OI'], ['ATM STRADDLE (decay %)', '₹215.4 (3.2%)']],
+    ['CALL RESISTANCE', 'Largest call OI'], ['ATM STRADDLE (decay %)', '₹215.40 (3.2%)']],
 };
 
 describe('field checklist: every field of the original Insight UI has a place on the native page', () => {
@@ -165,18 +162,16 @@ describe('field checklist: every field of the original Insight UI has a place on
 export const LOCATIONS = {
   shell: { q: 'all', where: 'every question: panels and drawers labelled "from <old tab>"' },
   header: { q: 'q1', where: 'strip (on every question)' },
-  ticker: { q: 'q5', where: 'Q5 How is the index moving? · All indices card (T-895: one row per index, the range in its tooltip)' },
   atm: { q: 'ref', drawer: 'matrix', where: 'Rules · Reference (T-895, was Q4) · Full ATM ±2 signals matrix drawer' },
   confluence: { q: 'ref', drawer: 'confluence', where: 'Rules · Reference (T-895, was Q4) · Option confluence drawer (T-608)' },
-  indexChart: { q: 'q5', drawer: 'indexChart', where: 'Q5 How is the index moving? · Index chart drawer' },
   optionChart: { q: 'q3', drawer: 'optionChart', where: 'Q3 Is this option liquid? · 5-minute option chart drawer' },
-  radar: { q: 'ref', where: 'Reference · Radar score breakdown (collapsed)' },
+  radar: { q: 'ref', drawer: 'rules', where: 'Rules and reference drawer · Radar score breakdown (collapsed)' },
   oi: { q: 'q1', drawer: 'oi', where: 'Q1 Where is open interest concentrated? · OI timeline and strike OI drawer' },
   lab: { q: 'q2', drawer: 'lab', where: 'Q2 Who is building positions? · Strike build-up lab drawer' },
   pvo: { q: 'q3', drawer: 'pvo', where: 'Q3 Is this option liquid? · Price vs OI drawer' },
   smartOi: { q: 'q2', drawer: 'smartOi', where: 'Q2 Who is building positions? · Smart OI trends drawer' },
   chain: { q: 'q3', drawer: 'chain', where: 'Q3 Is this option liquid? · Full option chain drawer (T-608)' },
-  smartMoney: { q: 'ref', where: 'Rules · Reference · OI-change premium flow fold (T-895: UNSOURCED flow index, out of the main tabs)' },
+  smartMoney: { q: 'ref', drawer: 'rules', where: 'Rules and reference drawer · OI-change premium flow fold (T-895: UNSOURCED flow index, out of the main tabs)' },
 };
 
 const actions = new Proxy({}, { get: () => noop });
@@ -189,20 +184,22 @@ export function renderScreen({ q, drawer = null, ui = {} }) {
     data={SCREEN_DATA} staleAfter={F.CONTEXT_CONFIG.stale_after_seconds} />);
   return `${text(html)} | ${titles(html)}`;
 }
-const ALL_Q = ['q1', 'q2', 'q3', 'q5', 'ref'];
+const ALL_Q = ['q1', 'q2', 'q3', 'ref'];
+// T-2507: Rules and reference open as a drawer (from the Find a contract card), no longer a card
+const renderQuestion = q => renderScreen({ q, drawer: q === 'ref' ? 'rules' : null });
 
 describe('field checklist, v2 layout: every field is reachable at its new location', () => {
   it('every checklist screen has a location (none dropped) and the count is unchanged', () => {
     expect(Object.keys(LOCATIONS).sort()).toEqual(Object.keys(CHECKLIST).sort());
     const total = Object.values(CHECKLIST).reduce((n, rows) => n + rows.length, 0);
-    expect(total).toBeGreaterThanOrEqual(270);   // T-895: 20 paper-bot fields removed with the bot
+    expect(total).toBeGreaterThanOrEqual(267);   // T-895: 20 paper-bot fields removed with the bot; T-2507 L: the 4 index-chart fields (Charts owns the index chart)
   });
 
   for (const [screen, rows] of Object.entries(CHECKLIST)) {
     const loc = LOCATIONS[screen];
     it(`${screen} -> ${loc.where}: ${rows.length} fields`, () => {
     // T-640 keeps the complete matrix on the standalone chain screen; its v2 drawer uses the selectable compact view.
-    const t = screen === 'chain' ? SCREENS.chain() : loc.q === 'all' ? ALL_Q.map(q => renderScreen({ q })).join(' ') : renderScreen(loc);
+    const t = screen === 'chain' || screen === 'header' ? SCREENS[screen]() : loc.q === 'all' ? ALL_Q.map(renderQuestion).join(' ') : renderScreen(loc);
       const native = screen === 'shell' ? rows.map(([orig, label]) => [orig, `from ${label}`]) : rows;
       const missing = native.filter(([, label]) => !t.includes(label)).map(([orig, label]) => `${orig} -> "${label}"`);
       expect(missing).toEqual([]);
@@ -210,7 +207,7 @@ describe('field checklist, v2 layout: every field is reachable at its new locati
   }
 
   it('the v2 page carries no honesty-breaking wording either', () => {
-    const all = ALL_Q.map(q => renderScreen({ q })).join(' ');
+    const all = ALL_Q.map(renderQuestion).join(' ');
     for (const bad of [/CERTAINTY:/, /\bAI TOP PICK/i, /INSTITUTIONAL CONVICTION/i, /CONVICTION \/ 100/i, /High Conviction/, /Pause Bot/, /Square Off/, /all quoted/i, /lean bullish/i]) {
       expect(all).not.toMatch(bad);
     }

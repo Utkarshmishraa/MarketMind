@@ -29,7 +29,7 @@ describe('guard (T-1208): the web reads no mia/config file', () => {
 
   it('only the environment readers and the service-token reader open files', () => {
     const fsUsers = runtime().filter(file => /from\s+["'](?:node:)?fs(?:\/promises)?["']|require\(\s*["'](?:node:)?fs/.test(code(file))).map(rel);
-    expect(fsUsers.sort()).toEqual(['components/session/server-config.js', 'components/settings/server-config.js',
+    expect(fsUsers.sort()).toEqual(['components/settings/server-config.js', 'components/system/server-config.js',
       'lib/server/service-token.server.js']);
   });
 

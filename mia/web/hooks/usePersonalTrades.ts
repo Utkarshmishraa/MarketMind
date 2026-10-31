@@ -8,7 +8,7 @@
 // - positions every 15 s (in session too, T-1767 G10 lead decision; 5 s only while the phase is unknown and a position is
 //   open; personalPollMs; the positions dataset);
 // - live prices every 1 s while a position is open (LIVE_PRICES_MS; the prices dataset);
-// - Kite positions every 15 s, risk-day every 60 s;
+// - Kite positions every 15 s (the money at risk is on each position, risk_now; the header reads risk-day itself);
 // - off-market (the shell's session/mode answer, lib/poll-cadence) every read above at most every 15 min (time-awareness
 //   G10 #1: 1 s prices + 5 s positions all night with a carried position were ~4,300 requests an hour per browser);
 // - closed trades every 30 s only while the exchange session is open (PERSONAL_TRADES_SESSION_POLL_MS), as the lean
@@ -19,10 +19,10 @@
 // rows and reports the reason (pollState).
 import {useMemo} from 'react';
 import {keepPreviousData, useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
-import {backendFetch} from '@/lib/api-client';
+import {addSessionNote, addSessionScreenshot, backendFetch, getSessionNotes} from '@/lib/api-client';
 import {serverBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
-import {getPersonalAnalytics, getPersonalTrade, getPersonalTrades, importTradebook, setPersonalPlan, syncPersonal, withTradeDetail} from '@/lib/personal-trades';
+import {adoptIdeaPlan, getPersonalAnalytics, getPersonalTrade, getPersonalTrades, importTradebook, setPersonalPlan, syncPersonal, withTradeDetail} from '@/lib/personal-trades';
 import {PERSONAL_TRADES_SESSION_POLL_MS} from '@/lib/personal-poll';
 import {marketPhase, sessionPeriod} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
@@ -65,13 +65,12 @@ export function personalAnalyticsQuery(period: string, enabled: boolean) {
 
 /** All reads of the page. `plan` is model.readPlan({view}); `range` the Earlier lane's dates; `period` Performance's;
  * `selectedId` the selected trade: when it is a closed leg of the lean list, its whole file is read and laid over it. */
-export function usePersonalTrades({plan, range, period, selectedId = null}: {plan: {analytics: boolean; riskDay: boolean}; range: Range; period: string;
+export function usePersonalTrades({plan, range, period, selectedId = null}: {plan: {analytics: boolean}; range: Range; period: string;
   selectedId?: string | null}) {
-  // the positions, prices and risk-day datasets (query-core DATASETS): the same reads as the shell, Charts and Portfolio
+  // the positions and prices datasets (query-core DATASETS): the same reads as the shell, Charts and Portfolio
   const positionsQ = useQuery(datasetQuery<Body>('personalPositions') as any) as any;
   const positions = pollState<Body>(positionsQ);
   const live = pollState<Body>(useQuery(datasetQuery<Body>('personalPrices', {enabled: hasOpenPosition(positions.data), select: withReceivedAt}) as any) as any);
-  const riskDay = pollState<Body>(useQuery(datasetQuery<Body>('riskDay', {enabled: plan.riskDay}) as any) as any);
   const kitePositions = pollState<Body>(useQuery(kitePositionsQuery()));
   const sessionOpen = marketPhase(useShellSession()) === 'session';   // the shell's one session/mode answer
   const tradesQ = useQuery(personalTradesQuery(range, sessionOpen));
@@ -85,7 +84,7 @@ export function usePersonalTrades({plan, range, period, selectedId = null}: {pla
   const trades = {...listed, data: merged,
     error: problem || (tradesQ.error ? (tradesQ.error as Error).message || 'unavailable' : '')};
   const analytics = pollState(useQuery(personalAnalyticsQuery(period, plan.analytics)));
-  return {positions, live, riskDay, kitePositions, trades, analytics, trade};
+  return {positions, live, kitePositions, trades, analytics, trade};
 }
 
 /** Writes: Sync now, my own-trade plan, the Console tradebook import. Each re-reads what it changed. */
@@ -98,13 +97,35 @@ export function usePersonalActions() {
   const sync = useMutation({mutationFn: () => syncPersonal(backendFetch), onSuccess: refreshRows});
   const plan = useMutation({mutationFn: ({id, value}: {id: string; value: Record<string, unknown>}) => setPersonalPlan(id, value, backendFetch),
     onSuccess: () => client.invalidateQueries({queryKey: datasetKey('personalPositions')})});
+  // T-2513: "Track with this plan" (the shell's alerts feed shows the new link on its next read)
+  const adopt = useMutation({mutationFn: (offer: {positionId: string; ideaId: string; reason?: string}) => adoptIdeaPlan(offer, backendFetch),
+    onSuccess: () => client.invalidateQueries({queryKey: datasetKey('personalPositions')})});
   const tradebook = useMutation({mutationFn: (file: File) => importTradebook(file, backendFetch),
     onSuccess: () => client.invalidateQueries({queryKey: ['tracker-personal-trades']})});
   return {
     sync: () => sync.mutateAsync(),
     syncing: sync.isPending,
     setPlan: (id: string, value: Record<string, unknown>) => plan.mutateAsync({id, value}),
+    adoptPlan: (offer: {positionId: string; ideaId: string; reason?: string}) => adopt.mutateAsync(offer),
     importTradebook: (file: File) => tradebook.mutateAsync(file),
     refreshRows,
   };
+}
+
+// T-2507 C: the evening notes (Trades > History > Journal and evening notes; moved from System > Checks). The notes key is
+// the one System used ('server', '/session/notes'), so both read one cache; screenshots are counted from the server's
+// own list for its day. Notes and screenshots stay on this machine (the server's session folder).
+export const EVENING_KEYS = {notes: ['server', '/session/notes'] as const, screenshots: ['server', '/session/screenshots'] as const};
+export function useEveningNotes() {
+  const client = useQueryClient();
+  const notes = pollState(useQuery({queryKey: EVENING_KEYS.notes, queryFn: getSessionNotes, ...PERSONAL_POLL, refetchInterval: 60_000}));
+  const shots = pollState(useQuery({queryKey: EVENING_KEYS.screenshots, queryFn: () => getJson(`${serverBaseUrl()}/session/screenshots`),
+    ...PERSONAL_POLL, refetchInterval: 300_000}));
+  const note = useMutation({mutationFn: ({text, category}: {text: string; category: string}) => addSessionNote(text, category),
+    onSuccess: () => client.invalidateQueries({queryKey: EVENING_KEYS.notes})});
+  const shot = useMutation({mutationFn: (payload: Record<string, unknown>) => addSessionScreenshot(payload),
+    onSuccess: () => client.invalidateQueries({queryKey: EVENING_KEYS.screenshots})});
+  return {notes, screenshots: shots,
+    saveNote: (text: string, category: string) => note.mutateAsync({text, category}),
+    saveScreenshot: (payload: Record<string, unknown>) => shot.mutateAsync(payload)};
 }

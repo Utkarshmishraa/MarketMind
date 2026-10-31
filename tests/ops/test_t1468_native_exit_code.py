@@ -1,4 +1,4 @@
-"""T-1468 (23 Oct 19:20 IST): a good live-signals deploy launched from Git Bash reported exit code 127.
+"""T-1468 (23 Oct 19:20 IST): a good collector deploy launched from Git Bash reported exit code 127.
 
 Nothing was missing from PATH. Reproduced on the live machine: Run-Docker.ps1 ended with
 `$scheduler = (& docker ps ... | Select-Object -First 1)`. In Windows PowerShell 5.1, `Select-Object -First` stops the

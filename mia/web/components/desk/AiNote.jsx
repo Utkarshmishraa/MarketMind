@@ -25,7 +25,7 @@ function AiText({text}) {
   });
 }
 
-function Block({res, label}) {
+function Block({res, label, brief = false}) {
   return (
     <div data-testid="ai-block">
       {label ? <p className={styles.state}>{label}</p> : null}
@@ -33,13 +33,15 @@ function Block({res, label}) {
         : res.status === 'loading' ? <p className={styles.state}>{res.pending ? 'The AI is writing this explanation; it appears here when ready.' : 'Asking the AI assistant…'}</p>
           : res.status === 'unavailable' ? <p className={styles.note}>AI assistant unavailable: {res.reason}</p>
             : res.status === 'withheld' ? <p className={styles.note}>{res.reason}</p>
-              : <div className={styles.ai}><AiLabel provider={String(res.provider || 'AIAD').replace(/^.*?\bvia\b/i, 'via')} /> <AiText text={res.text} />
-                {res.dataQuality ? <p className={styles.state}>data quality (computed): {res.dataQuality}</p> : null}</div>}
+              : <div className={styles.ai}><AiLabel provider={String(res.provider || 'AIAD').replace(/^.*?\bvia\b/i, 'via')} /> {brief
+                ? <p className={styles.notice} data-testid="ai-brief">{AI.briefText(res.text)}</p> : <AiText text={res.text} />}
+                {res.dataQuality && !brief ? <p className={styles.state}>data quality (computed): {res.dataQuality}</p> : null}</div>}
     </div>
   );
 }
 
-export default function AiNote({core, row}) {
+/** T-2507 (design 8.2 Desk): `brief` = the card face, one sentence with its provider label; the drawer shows the whole note. */
+export default function AiNote({core, row, brief = false}) {
   const subject = useMemo(() => AI.subjectOf(row), [row]);
   const own = subject ? null : AI.rowExplain(row, F);
   const [extras, setExtras] = useState([]);
@@ -61,19 +63,19 @@ export default function AiNote({core, row}) {
     <div data-testid="ai-note">
       {own ? <div data-testid="ai-own">
         <p className={styles.state}>This {own.noun}, from its own figures (computed, not AI):</p>
-        {own.text ? <p className={styles.notice}>{own.text}</p> : null}
-        {own.why.length ? <p className={styles.state}>Why it is listed: {own.why.join('; ')}.</p> : null}
-        <p className={styles.state}>{own.note}</p>
+        {own.text ? <p className={styles.notice}>{brief ? AI.briefText(own.text) : own.text}</p> : null}
+        {own.why.length && !brief ? <p className={styles.state}>Why it is listed: {own.why.join('; ')}.</p> : null}
+        {brief ? null : <p className={styles.state}>{own.note}</p>}
       </div> : !subject ? <p className={styles.state} title="This row has no MIA idea or decision behind it: nothing for the AI to explain. You can still ask about today below.">AI: no idea to explain · Ask ▸</p>
         : down && core.aiOff() && (!res || res.status === 'queued') ? <p className={styles.note} data-testid="ai-off">{down}</p>
         : down && (!res || res.status === 'queued') ? <Block res={{status: 'unavailable', reason: `${down} (asked again automatically in about 2 minutes)`}} />
-          : <Block res={res} />}
-      {extras.map((x, i) => <Block key={i} res={x.res} label={x.q} />)}
-      <form className={styles.aiask} onSubmit={ask}>
+          : <Block res={res} brief={brief} />}
+      {brief ? null : extras.map((x, i) => <Block key={i} res={x.res} label={x.q} />)}
+      {brief ? null : <form className={styles.aiask} onSubmit={ask}>
         <input type="text" maxLength={500} value={q} onChange={e => setQ(e.target.value)} placeholder="Ask about this row or today" aria-label="Ask the AI"
           title="Ask the AI about this row or today (e.g. which risk checks applied?)" />
         <button type="submit" className="ui-btn">Ask</button>
-      </form>
+      </form>}
     </div>
   );
 }

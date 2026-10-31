@@ -11,14 +11,14 @@ import {renderWithQuery as render} from './support/render-query';
 import {LiveChartView} from '../components/chart/LiveChartView.jsx';
 import {deriveChart} from '../components/chart/derive.js';
 import {indexPicks, railModel, resolveView} from '../components/chart/model.js';
-import {pairForIdea} from '../components/chart/pairing.js';
+import {resolvePair} from '../components/chart/pairing.js';
 import {CHART_INDICATORS} from '../components/chart/catalogue.js';
 import {LEVEL_GROUPS} from '../lib/chart-history.js';
 import {SHOW_DEFAULT} from '../components/chart/display.js';
 import {
   TOOLBAR_GROUPS, chartToggleDefaults, flipToggle, learnNotes, readChartToggles, toolbarButtons, writeChartToggles,
 } from '../components/chart/toolbar-model.js';
-import {TOGGLE_KEY, readToggles, writeToggles} from '../lib/ui-core/viewer-prefs.js';
+import {TOGGLE_KEY} from '../lib/ui-core/viewer-prefs.js';
 import {whyTexts} from '../components/chart/teaching.js';
 import {configContext} from './support/config-context.js';
 
@@ -52,7 +52,8 @@ describe('T-2340 the toolbar model: one independent switch per line, pane and le
     expect(keys.filter(k => k.startsWith('ind:')).map(k => k.slice(4)).sort()).toEqual(CHART_INDICATORS.map(i => i.id).sort());
     expect(keys.filter(k => k.startsWith('group:')).map(k => k.slice(6)).sort()).toEqual(LEVEL_GROUPS.filter(g => g.id !== 'idea').map(g => g.id).sort());
     expect(keys.filter(k => k.startsWith('show:')).map(k => k.slice(5)).sort()).toEqual(Object.keys(SHOW_DEFAULT).sort());
-    expect(TOOLBAR_GROUPS.map(g => g.label)).toEqual(['Ideas and trades', 'Lines', 'Levels', 'Panes', 'Display', 'Option chain']);
+    // T-2507 (design 8.2): about 20 switches grouped in three menus
+    expect(TOOLBAR_GROUPS.map(g => g.label)).toEqual(['Lines', 'Indicators', 'Options lines']);
   });
 
   it('a press flips that switch only; each button says whether it is on and why it cannot draw', () => {
@@ -93,9 +94,9 @@ describe('T-2340 the toolbar model: one independent switch per line, pane and le
     expect(readChartToggles(blocked)).toEqual(chartToggleDefaults());
     expect(writeChartToggles(blocked, mine)).toBe(false);
     // the store is shared: another scope is left alone
-    writeToggles(storage, 'other', {a: true});
+    storage.store.set(TOGGLE_KEY, JSON.stringify({other: {a: true}}));
     writeChartToggles(storage, mine);
-    expect(readToggles(storage, 'other', {a: false})).toEqual({a: true});
+    expect(JSON.parse(storage.store.get(TOGGLE_KEY)).other).toEqual({a: true});
   });
 
   it('stores only changes from the new defaults and migrates old default-only values once', () => {
@@ -148,8 +149,10 @@ describe('T-2340 the page: pick bar on top, the switches in one toolbar, no menu
     expect(rail).not.toMatch(/role="search"|data-rail="indices"|live-chart-stock/);
   });
 
-  it('every switch is a button in the one toolbar, drawn once; the More menu and its popover are gone', () => {
+  it('every switch is a button in the one toolbar, drawn once, inside one of three menus that say how many are on', () => {
     const html = render(<LiveChartView {...viewProps(resolveView({kind: 'stock', symbol: 'RELIANCE'}, []))} />);
+    expect(html.match(/<details[^>]*data-toggle-group="/g)).toHaveLength(3);
+    expect(text(html)).toMatch(/Lines · \d+ on.*Indicators · \d+ on.*Options lines · 0 on/);
     const bar = html.slice(html.indexOf('data-testid="live-chart-toggles"'), html.indexOf('data-testid="live-chart-frame"'));
     for (const b of TOOLBAR_GROUPS.flatMap(g => g.items)) {
       expect(html.match(new RegExp(`data-toggle="${b.kind}:${b.id}"`, 'g')), b.id).toHaveLength(1);
@@ -162,17 +165,18 @@ describe('T-2340 the page: pick bar on top, the switches in one toolbar, no menu
     expect(view).not.toMatch(/Popover|QUICK_SWITCHES|IndicatorsCard|LevelGroups/);
   });
 
-  it('Learn mode adds one note per line switched on (the EMAs share one); off, none', () => {
+  it('Help (was the Learn card, T-2507) holds one note per line switched on (the EMAs share one), folded under the chart', () => {
     const why = whyTexts({});
     const notes = learnNotes(toolbarButtons(chartToggleDefaults(), {indexSeries: false}), why);
     expect(notes.filter(n => n.text === why.ema)).toHaveLength(1);
     expect(notes.map(n => n.key)).toEqual(expect.arrayContaining(['show:mine', 'ind:vwap', 'group:levels']));
     expect(notes.some(n => n.key === 'ind:rsi14' || n.key === 'ind:volume')).toBe(false);   // off by default (T-1637: VWAP + EMA 20 only)
     const props = viewProps(resolveView({kind: 'stock', symbol: 'RELIANCE'}, []));
-    const on = render(<LiveChartView {...props} learn />);
-    expect(on).toMatch(/data-testid="live-chart-learn"/);
-    expect(on.match(/data-learn="/g).length).toBe(notes.length);
-    expect(render(<LiveChartView {...props} />)).not.toMatch(/data-testid="live-chart-learn"/);
+    const on = render(<LiveChartView {...props} />);
+    const help = on.slice(on.indexOf('data-testid="live-chart-about"'));
+    expect(help).toMatch(/data-testid="live-chart-learn"/);
+    expect(help.match(/data-learn="/g).length).toBe(notes.length);
+    expect(on.slice(0, on.indexOf('data-testid="live-chart-about"'))).not.toMatch(/data-learn="/);   // no Learn card in the context column
   });
 });
 
@@ -181,7 +185,8 @@ describe('T-2340 a pane title (contract and underlying) is never cut', () => {
     const idea = {id: 'I-OPT', kind: 'OPTION', symbol: 'NIFTY', underlying: 'NIFTY', option_type: 'CE',
       contract: {display_name: 'NIFTY 13th w OCT 25200 CE', tradingsymbol: 'NIFTY26O1325200CE', exchange: 'NFO'}};
     const view = resolveView({kind: 'stock', symbol: 'NIFTY26O1325200CE', exchange: 'NFO', label: 'NIFTY 13th w OCT 25200 CE'}, []);
-    const pair = {...pairForIdea(idea), main: 'contract', source: 'idea'};
+    const pair = {...resolvePair({symbol: idea.contract.tradingsymbol, exchange: 'NFO', underlying: 'NIFTY', kind: 'OPTION', label: idea.contract.display_name}),
+      main: 'contract', source: 'idea'};
     const html = render(<LiveChartView {...viewProps(view, {pair})} />);
     const titles = [...html.matchAll(/<h2[^>]*data-testid="paired-chart-title"[^>]*>([\s\S]*?)<\/h2>/g)].map(m => text(m[1]).trim());
     expect(titles).toHaveLength(2);

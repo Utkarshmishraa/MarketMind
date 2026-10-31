@@ -4,7 +4,7 @@ pipeline, the alert service, the inbox, the Desk, the signal engine's live loop,
 
 1. Import closure: everything the user-strategy modules import (transitively, function-level imports included) stays
    out of the live packages; the only Orchestrator module in it is the user-strategy router itself.
-2. Reverse: no module imports a user-strategy module except ``orchestrator/api.py`` (which mounts the router).
+2. Reverse: no module imports a user-strategy module except ``ideas/api.py`` (which mounts the router).
 3. Routes: the router only serves its own prefix, and saving / activating writes only the strategy_lab user store.
 4. Storage: only ``strategy_lab/user_store.py`` names the user store; the signal engine's research ledger never does.
 """
@@ -18,13 +18,13 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 MIA = ROOT / "mia"
 USER_MODULES = ("strategy_lab.user_spec", "strategy_lab.user_store", "strategy_lab.user_replay",
-                "orchestrator.user_strategies_router")
-MOUNT = "orchestrator.api"
+                "ideas.user_strategies_router")
+MOUNT = "ideas.api"
 # The live system: anything here reached from a user strategy would be a path to ideas, alerts, inbox, Desk or orders.
-LIVE_PREFIXES = ("orchestrator", "trade_tracker", "telegram_bot", "insight_data", "server", "kite_limiter",
-                 "signal_engine.service", "signal_engine.gateway", "signal_engine.research",
-                 "signal_engine.delivery", "signal_engine.state", "signal_engine.feed", "signal_engine.kite")
-ALLOWED_ORCHESTRATOR = {"orchestrator.user_strategies_router"}
+LIVE_PREFIXES = ("ideas", "trades", "telegram_bot", "market_data", "src", "kite_limiter",
+                 "collector.service", "collector.gateway", "collector.research",
+                 "collector.delivery", "collector.state", "collector.feed", "collector.kite")
+ALLOWED_ORCHESTRATOR = {"ideas.user_strategies_router"}
 
 
 def _module_file(name: str) -> Path | None:
@@ -85,7 +85,7 @@ def closure(start: tuple[str, ...]) -> set[str]:
 
 
 def _is_live(mod: str) -> bool:
-    if mod in ALLOWED_ORCHESTRATOR or mod == "orchestrator":    # the package __init__ is checked separately below
+    if mod in ALLOWED_ORCHESTRATOR or mod == "ideas":    # the package __init__ is checked separately below
         return False
     return any(mod == p or mod.startswith(p + ".") for p in LIVE_PREFIXES)
 
@@ -99,14 +99,14 @@ def test_no_import_path_from_user_strategies_to_the_live_system():
     reached = closure(USER_MODULES)
     live = sorted(m for m in reached if _is_live(m))
     assert not live, f"user strategies reach live modules: {live}"
-    init = _module_file("orchestrator")
-    assert init is None or not _imports("orchestrator", init) - {"__future__", "annotations"}, \
-        "orchestrator/__init__.py must stay import-free (it is part of the router's import path)"
+    init = _module_file("ideas")
+    assert init is None or not _imports("ideas", init) - {"__future__", "annotations"}, \
+        "ideas/__init__.py must stay import-free (it is part of the router's import path)"
 
 
 def test_the_guard_catches_a_live_import():
-    assert _is_live("orchestrator.ideas.service") and _is_live("signal_engine.gateway") and _is_live("trade_tracker.api")
-    assert not _is_live("signal_engine.bars") and not _is_live("orchestrator.user_strategies_router")
+    assert _is_live("ideas.ideas.service") and _is_live("collector.gateway") and _is_live("trades.api")
+    assert not _is_live("collector.bars") and not _is_live("ideas.user_strategies_router")
 
 
 def test_only_the_api_mounts_the_user_strategy_router_and_nothing_imports_user_modules():
@@ -123,10 +123,10 @@ def test_only_the_api_mounts_the_user_strategy_router_and_nothing_imports_user_m
         except (SyntaxError, UnicodeDecodeError):
             continue
         hit = sorted(i for i in imps if any(i == u or i.startswith(u + ".") for u in USER_MODULES))
-        if hit and not (name == MOUNT and hit == ["orchestrator.user_strategies_router",
-                                                  "orchestrator.user_strategies_router.build_router"]):
+        if hit and not (name == MOUNT and hit == ["ideas.user_strategies_router",
+                                                  "ideas.user_strategies_router.build_router"]):
             offenders.append(f"{name}: {hit}")
-    assert not offenders, "only orchestrator/api.py may import a user-strategy module:\n" + "\n".join(offenders)
+    assert not offenders, "only ideas/api.py may import a user-strategy module:\n" + "\n".join(offenders)
 
 
 def test_only_the_user_store_names_the_user_database():
@@ -147,7 +147,7 @@ def client(tmp_path, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from orchestrator.user_strategies_router import PREFIX, build_router
+    from ideas.user_strategies_router import PREFIX, build_router
     from strategy_lab.user_store import UserStrategyStore
 
     store = UserStrategyStore(tmp_path / "u.sqlite3")
@@ -171,9 +171,9 @@ def test_router_serves_only_its_own_prefix_and_writes_only_the_user_store(client
 def test_t2122_the_old_user_rules_feature_is_deleted():
     """T-2122 (owner 28 Oct 2026): the owner's own-rules feature (T-643) is deleted, not switched off: no package, no
     yaml, no engine hook and no override variable (the runtime already refused it). Research stays in docs/research."""
-    assert not (MIA / "signal_engine" / "user_rules").exists()
+    assert not (MIA / "collector" / "user_rules").exists()
     assert not (MIA / "config" / "user_rules.yaml").exists()
-    service = (MIA / "signal_engine" / "service.py").read_text(encoding="utf-8")
+    service = (MIA / "collector" / "service.py").read_text(encoding="utf-8")
     assert "bar_hook" not in service and "user_rules" not in service
-    for path in (MIA / "signal_engine").rglob("*.py"):
+    for path in (MIA / "collector").rglob("*.py"):
         assert "MIA_USER_RULES_OVERRIDE" not in path.read_text(encoding="utf-8", errors="ignore"), path

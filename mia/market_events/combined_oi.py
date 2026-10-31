@@ -5,16 +5,16 @@
 
 NSE publishes the file around 18:24-18:58 IST (after the after-close chain and the night rest), so the jobs loop runs
 this on a session-day morning, before the pre-open, for the PREVIOUS session: the last verified session before today
-(market_schedule). ONE polite request (the ban-list fetch's HTTP client, browser User-Agent and static-file headers,
+(shared.session). ONE polite request (the ban-list fetch's HTTP client, browser User-Agent and static-file headers,
 `timeout_seconds` from market_events.yaml sources.nse_combined_oi) for combineoi_<DDMMYYYY>.zip, the CSV inside it
 parsed by market_events.sources.parse_combined_oi (T-991), and the rows pushed to decisions exactly like the F&O ban
 list (POST <ban-list push URL>/mwpl, service token, T-1465 retries). The rows are labelled with the file's OWN trade
 date (as_of), which must be the session: a missing, unreadable, other-day or empty file writes nothing.
 
-Time-aware (CLAUDE.md): days are asked of market_schedule; today or the session not being a session does nothing
+Time-aware (CLAUDE.md): days are asked of shared.session; today or the session not being a session does nothing
 (exit 0); an unverified day on the way writes nothing and exits 2 (fail closed). A file already stored for the target
 session is not fetched again (the second morning slot). Decision support only: the levels feed a display line
-(orchestrator.ban_list.near_ban_fact); no gate, size or order reads them.
+(ideas.ban_list.near_ban_fact); no gate, size or order reads them.
 
 Exit codes: 0 stored, already stored or nothing to do; 1 the file or the push failed (the next slot tries again);
 2 configuration missing or a day is unverified.
@@ -31,7 +31,7 @@ from typing import Callable
 
 import httpx
 
-import market_schedule
+import shared.session
 from market_events import cli
 from market_events import sources as src
 from market_events.store import IST, load_config
@@ -39,7 +39,7 @@ from market_events.store import IST, load_config
 log = logging.getLogger("market_events")
 SOURCE = "nse_combined_oi"
 MAX_CSV_BYTES = 5 * 1024 * 1024   # the real CSV is ~60 KB; a bigger member is not this file (zip bomb guard)
-SESSION_SEARCH_DAYS = 15          # longer than any NSE closure run (market_schedule's own previous-session walk)
+SESSION_SEARCH_DAYS = 15          # longer than any NSE closure run (shared.session's own previous-session walk)
 
 
 def file_url(template: str, session: date) -> str:
@@ -81,7 +81,7 @@ def run(config: dict, session: date, *, http: src.PoliteHttp | None = None,
     cfg = (config.get("sources") or {}).get(SOURCE) or {}
     if not cfg.get("enabled"):
         return 2, {"status": "DISABLED", "reason": f"{SOURCE} is disabled in market_events.yaml"}
-    trading_day = trading_day or market_schedule.load().is_trading_day
+    trading_day = trading_day or shared.session.load().is_trading_day
     answer = trading_day(session)
     if answer is None:
         return 2, {"status": "UNVERIFIED", "reason": f"{session.isoformat()} is not a verified day; nothing written"}
@@ -150,7 +150,7 @@ def morning(config: dict, today: date, *, http: src.PoliteHttp | None = None,
             trading_day: Callable[[date], bool | None] | None = None, push_transport: httpx.BaseTransport | None = None,
             push_sleep: Callable[[float], None] | None = None) -> tuple[int, dict]:
     """The loop's morning run: the previous session's file, once."""
-    trading_day = trading_day or market_schedule.load().is_trading_day
+    trading_day = trading_day or shared.session.load().is_trading_day
     answer = trading_day(today)
     if answer is None:
         return 2, {"status": "UNVERIFIED", "reason": f"{today.isoformat()} is not a verified day; nothing written"}
@@ -178,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return 2
-    from market_observability.client import configure
+    from shared.observability.client import configure
     telemetry = configure("MARKET_EVENTS")
     try:
         if args.previous_session:

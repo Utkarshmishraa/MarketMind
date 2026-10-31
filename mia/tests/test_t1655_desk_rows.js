@@ -10,8 +10,11 @@ const R = require(path.join(dashboard, 'desk-rows.js'));
 const M = require(path.join(dashboard, 'desk-model.js'));
 
 test('T-1655 desk-model.js re-exports the list bindings of desk-rows.js (same objects, no copy)', () => {
-  for (const name of ['buildDesk', 'decidedEntriesToday', 'FOLDED_BY_DEFAULT', 'LANES', 'sectionOf', 'RETIRED_ALERT_TYPES', 'INDEX_SPOT_NAMES'])
+  for (const name of ['decidedEntriesToday', 'FOLDED_BY_DEFAULT', 'sectionOf', 'RETIRED_ALERT_TYPES', 'INDEX_SPOT_NAMES'])
     assert.equal(M[name], R[name], name);
+  // T-2507 B2: the Desk's buildDesk and LANES are desk-rows.js's without your trades (the Charts rail keeps them)
+  assert.deepEqual(M.LANES, R.LANES.filter(l => l.id !== 'active'));
+  assert.deepEqual(M.LANES.map(l => l.id), ['decide', 'watch', 'done']);
   const rows = fs.readFileSync(path.join(dashboard, 'desk-rows.js'), 'utf8');
   assert.ok(!/require\(['"]\.\/desk-model\.js['"]\)/.test(rows), 'desk-rows.js must not need desk-model.js');
   for (const name of ['caseSteps', 'deskKpiFacts', 'SOURCES']) assert.ok(M[name] && !(name in R), `${name} stays in desk-model.js`);

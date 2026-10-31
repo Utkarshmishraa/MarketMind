@@ -52,8 +52,8 @@ describe('T-1627 the front door when a service is not answering', () => {
     expect(res.headers['content-type']).toMatch(/application\/json/);
     // a 503 is never stored by a cache anyway; `no-store` made Chrome keep an unread body in flight (t1627-unread-error-body)
     expect(res.headers['cache-control']).toBeUndefined();
-    expect(JSON.parse(res.text)).toEqual({detail: 'The decisions service is not answering (it may be restarting). Retrying in 5 s.',
-      status: 'UNAVAILABLE', service: 'decisions', retry_after_s: 5});
+    expect(JSON.parse(res.text)).toEqual({detail: 'The ideas service is not answering (it may be restarting). Retrying in 5 s.',
+      status: 'UNAVAILABLE', service: 'ideas', retry_after_s: 5});
   });
 
   it('a proxy prefix names its service; a running service is passed through unchanged', async () => {
@@ -72,7 +72,7 @@ describe('T-1627 the front door when a service is not answering', () => {
     const err = readError(Object.assign(new Error('HTTP 503'), {status: 503, detail: unavailableBody('tracker').detail}));
     expect(err.message).toBe('The trades service is not answering (it may be restarting). Retrying in 5 s.');
     expect(err.status).toBe(503);
-    expect(unavailableBody('server').detail).toBe('The MarketMind server is not answering (it may be restarting). Retrying in 5 s.');
+    expect(unavailableBody('server').detail).toBe('The broker service is not answering (it may be restarting). Retrying in 5 s.');
   });
 
   it('only "nobody answered" errors count as unavailable', () => {

@@ -159,7 +159,7 @@ function Get-MmMissingImages {
 }
 
 function Format-MmDesiredLine {
-    # one plain line for the console: "1234abcd (every service)" or "1234abcd (decisions, ...); ab12cd34 (web)"
+    # one plain line for the console: "1234abcd (every service)" or "1234abcd (ideas, ...); ab12cd34 (web)"
     param([Parameter(Mandatory)] [object[]]$Groups)
     if ($Groups.Count -eq 1) { return "$($Groups[0].Sha8) (every service)" }
     return (@($Groups | ForEach-Object { "$($_.Sha8) ($($_.Services -join ', '))" }) -join '; ')

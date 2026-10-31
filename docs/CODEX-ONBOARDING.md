@@ -22,7 +22,7 @@ are no longer true). Repo on the live laptop LAPTOP-33V4IGM1: `C:\DONOTDELETE\Ma
 8. **D-004:** market rules (lots, expiries, timings, charges) come from primary sources (NSE/BSE/SEBI/broker) with URL + date, never from memory or the user's words. Unsure → stop and write it in your hand-back.
 9. **D-006:** personal limits (trades per day, daily budget, 1R) are advisory, never gates. Alert-quality gates fail CLOSED.
 10. **Honest data:** demo/replay/simulated values are labelled; a missing value is UNAVAILABLE/UNKNOWN/—, never 0.
-Plumbing: logs only via `market_observability`; SQLite only via `connect_db()` / `Repository.connect()`. No trading
+Plumbing: logs only via `shared.observability`; SQLite only via `connect_db()` / `Repository.connect()`. No trading
 rule/threshold edits (`risk.yaml`, `ideas.yaml`, `costs.yaml`, …): those need the user.
 
 ## 2. What changed 7–8 Oct (git log since 7 Oct)
@@ -33,7 +33,7 @@ rule/threshold edits (`risk.yaml`, `ideas.yaml`, `costs.yaml`, …): those need 
 - **D-001: carry allowed** (no 15:15 close; cards show gap/weekend risk and trading days to expiry). CONVERTED off: a flash stop closes and records the loss.
 - **Risk per trade 1 %** (was 2 %); daily budget 3R. **T-400:** 1R from Kite start-of-day cash, lots = min(risk, cash, cap) failing closed, test limits removed.
 - **T-409:** NIFTY engine is now a read-only **market-context card** on the desk (Kite single source, fail-closed integrity, no alert path). SENSEX registered in `instruments.yaml` as an INDEX (BFO, lot 20, recognised only, no scanning).
-- **T-405/T-407:** a carried OPEN record becomes the day's leg (no close/reopen); audited repair now only via `trade_tracker.holdings_sale_repair` in the trades container (dry run default; apply needs the user).
+- **T-405/T-407:** a carried OPEN record becomes the day's leg (no close/reopen); audited repair now only via `trades.holdings_sale_repair` in the trades container (dry run default; apply needs the user).
 - **T-408** no WATCH_LOST on a planned restart; **T-411** NSE downloads with a browser UA, ban-list retries 07:30–08:55; **T-413** one shared Kite limiter `/run/mia/kite-limiter`.
 - **T-261/T-262:** `/health/live` + `/health/ready` with heartbeats, Restart=always; `/monitor` off the event loop with single-flight + 2 s reuse.
 - **T-267** fast pass after each 1-minute close; **T-406** exit source from the order book (YOUR_ORDER / BROKER_SQUARE_OFF); **T-410** signal-engine readiness on `/health` + 30-session history bootstrap; **T-412** conditional link UPDATE keeps a user skip.
@@ -44,11 +44,11 @@ rule/threshold edits (`risk.yaml`, `ideas.yaml`, `costs.yaml`, …): those need 
 ## 3. Where things live
 | Service (systemd unit) | Port | Code |
 |---|---|---|
-| mia-server (Kite session, quotes, news, journal) | 8000 | `mia/server` |
-| mia-orchestrator (ideas, risk, desk at `/dashboard`) | 8001 | `mia/orchestrator` (desk JS/CSS `orchestrator/dashboard/`) |
-| mia-tracker (personal trades, risk-day) | 8002 | `mia/trade_tracker` |
-| mia-insight-data (chain, OI, instruments, snapshots) | 8004 | `mia/insight_data` |
-| mia-collector (signal engine, observe-only) | 8005 | `mia/signal_engine` |
+| mia-server (Kite session, quotes, news, journal) | 8000 | `mia/broker` |
+| mia-orchestrator (ideas, risk, desk at `/dashboard`) | 8001 | `mia/ideas` (desk JS/CSS `orchestrator/dashboard/`) |
+| mia-tracker (personal trades, risk-day) | 8002 | `mia/trades` |
+| mia-insight-data (chain, OI, instruments, snapshots) | 8004 | `mia/market_data` |
+| mia-collector (signal engine, observe-only) | 8005 | `mia/collector` |
 | mia-client (Next.js app) | 3000 | `mia/web` (`components/*-v2/`, `tests/`); private remote access via Windows Tailscale Serve |
 | aiad-api (backend only; screens are MIA `/ai`) / Ollama | 8766 / 11434 | `aiad/` |
 - Configs: `mia/config/*.yaml` (instruments, ideas, risk, alerts, session_schedule, settings_registry), `deploy/ops.conf`, `mia/config/market_calendar.json`. Units: `mia/deploy/systemd/`, `deploy/systemd/`.

@@ -17,7 +17,7 @@ import { alertBox, checkedView } from '../components/alerts-global/alert-box.js'
 import fx from '../components/alerts-global/fx.js';
 import { createShellSound } from '../components/alerts-global/coordinator.js';
 import { ackBody, bannerItems, bannerLine, canAcknowledge, evaluate, isBannerEffect, PREFS_KEY, readDaySet, readPrefs, readReceipts,
-  RECEIVED_KEY, soundsToPlay, stampReceipts, unacked, writeDaySet, writePrefs } from '../components/alerts-global/model.js';
+  RECEIVED_KEY, soundsToPlay, stampReceipts, writeDaySet, writePrefs } from '../components/alerts-global/model.js';
 import { createSoundToggle, isSoundToggleEvent } from '../components/alerts-global/sound-toggle.js';
 import { SoundButton } from '../components/alerts-global/AlertBox.jsx';
 
@@ -76,7 +76,6 @@ describe('model: the desk rules decide what is CRITICAL (alerts-fx.js, imported,
     expect(bannerItems(effects, monitor(), NOW)).toHaveLength(0);
     expect(soundsToPlay(effects)).toHaveLength(0);
     const items = bannerItems(evaluate({ monitor: monitor(), now: NOW }).effects, monitor(), NOW);
-    expect(unacked(items, acked)).toHaveLength(0);
     expect(ackBody(items[0])).toEqual({ key: 'E-STOP-1', symbol: 'NIFTY 24500 CE', kind: 'STOP_HIT', tier: 'critical', source: 'web-shell' });
   });
 
@@ -165,12 +164,13 @@ describe('T-1399 the one Alert box (T-1360): on every page; CRITICAL pinned; See
 
   // 29 Oct: "About this page" moved from the rail foot (the rail is closed on every load, T-2116) to the header ? menu
   // (tests/e2e/t1576-page-help-rail.spec.ts opens it on every page); the rail foot is the Checked line alone
-  it('T-1576: the rail foot holds only Checked; the page explanation is not in the rail; nothing floats over the page', () => {
+  // T-2507 (8.4.7): the foot also links the one alert history (Desk › Review › Alert history)
+  it('T-1576: the rail foot holds Checked and the alert history link; the page explanation is not in the rail; nothing floats over the page', () => {
     currentPath = '/portfolio';
     const html = renderShell();
     const box = html.slice(html.indexOf('data-testid="alert-box"'));
     const foot = box.slice(box.indexOf('data-testid="alert-checked"'));
-    expect(foot).toMatch(/^[^<]*<\/p><\/div><\/aside>/);
+    expect(foot).toMatch(/^[^<]*<\/p><a [^>]*href="\/orchestrator\?review=alerts"[^>]*data-testid="alert-see-all">All alerts today ›<\/a><\/div><\/aside>/);
     expect(box).not.toContain('About this page');
     expect(html).not.toContain('page-learning-help');
     expect(html).not.toContain('Explain this information');

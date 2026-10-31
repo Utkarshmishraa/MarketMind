@@ -7,7 +7,6 @@ import {useSyncExternalStore} from 'react';
 const EMPTY = Object.freeze({data: null, error: '', at: null, acks: null, acksError: ''});
 let state = EMPTY;
 const listeners = new Set();
-let requester = null;
 
 /** The shell publishes a fresh alerts payload ({data, acks}) or a failure ({error}); a failure keeps the last data. */
 export function publishMonitor(next) {
@@ -32,12 +31,8 @@ export function publishMonitorUnchanged() {
   listeners.forEach((l) => l());
 }
 
-/** The shell registers its poll so a subscriber can ask for an early alert/ack refresh. */
-export function setMonitorRequester(fn) { requester = typeof fn === 'function' ? fn : null; }
-export function requestMonitor() { try { requester?.(); } catch { /* the next scheduled poll still runs */ } }
-
 /** Test helper: back to the empty state. */
-export function resetMonitorFeed() { state = EMPTY; requester = null; listeners.forEach((l) => l()); }
+export function resetMonitorFeed() { state = EMPTY; listeners.forEach((l) => l()); }
 
 /** The current answer (tests, and code outside React). */
 export const monitorFeedSnapshot = () => state;

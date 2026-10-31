@@ -8,7 +8,7 @@
 
   G9 (time-awareness audit, 24 Oct 2026): there is ONE hold rule, scripts/mm_policy.py day_window, and this file asks it
   through scripts/market_hours_guard.py --json (the same answer the release gate and the watchdog get). The day comes
-  from the session schedule (mia/market_schedule.py over ops.conf CALENDAR_FILE: weekends, holidays, special sessions,
+  from the session schedule (mia/shared/session.py over ops.conf CALENDAR_FILE: weekends, holidays, special sessions,
   unknown days), a window is 'HH:MM' or a schedule anchor resolved for the day, widened to a special session's span
   (Muhurat Sun 8 Nov 2026: freeze 13:20-15:50). No weekday rule, holiday list, YAML parsing or UTC+05:30 arithmetic
   lives here any more. Fail safe: when no Python answers, everything is held (the note says why).

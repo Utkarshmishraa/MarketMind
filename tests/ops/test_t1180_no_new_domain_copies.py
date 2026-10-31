@@ -2,7 +2,7 @@
 maths, the F&O risk gate / position sizing and market-calendar / session-schedule parsing each belong to one owner module.
 
 Thin wrapper since T-1235 (22 Oct): the owner modules and the known copies now live in docs/architecture/owners.yaml
-(the `indicators`, `decisions` and `market_calendar` domains, facts indicator_def / risk_def / calendar_def) and the
+(the `indicators`, `ideas` and `market_calendar` domains, facts indicator_def / risk_def / calendar_def) and the
 facts come from the one code index (tests/ops/architecture/index.py). This file keeps the T-1180 test ids: a NEW module
 that defines such a function fails; a listed module that no longer defines one fails too, so the list only shrinks.
 Detection: Python by AST (every def, nested ones included), the browser code by a regex over function declarations
@@ -65,7 +65,7 @@ def test_the_family_patterns_are_owners_yaml():
 
 
 def test_t958_adapters_hold_no_maths_of_their_own():
-    """An adapter next to the owner (reason "adapter over the owner") must import market_contracts.indicators, and its
+    """An adapter next to the owner (reason "adapter over the owner") must import shared.contracts.indicators, and its
     indicator-named functions only convert inputs and outputs: no for/while loop (a loop is a recurrence, a new copy)."""
     pattern = family_patterns(load_owners())["indicator"]
     adapters = [e["path"] for e in exceptions_of(load_owners(), "indicator_def") if "adapter over the owner" in e["reason"]]
@@ -73,8 +73,8 @@ def test_t958_adapters_hold_no_maths_of_their_own():
     for path in adapters:
         tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))
         imports = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
-        assert "market_contracts" in imports or "market_contracts.indicators" in imports, path
+        assert "shared.contracts" in imports or "shared.contracts.indicators" in imports, path
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and pattern.search(snake(node.name)):
                 loops = [n for n in ast.walk(node) if isinstance(n, (ast.For, ast.While, ast.AsyncFor))]
-                assert not loops, f"{path}:{node.name} computes indicator maths itself; call market_contracts.indicators"
+                assert not loops, f"{path}:{node.name} computes indicator maths itself; call shared.contracts.indicators"

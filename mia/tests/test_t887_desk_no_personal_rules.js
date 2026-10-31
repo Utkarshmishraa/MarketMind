@@ -8,7 +8,6 @@ const path = require('node:path');
 const {test} = require('node:test');
 const dash = path.join(__dirname, '../web/lib/desk-logic');
 const M = require(path.join(dash, 'desk-model.js'));
-const rankOf = require(path.join(dash, 'alerts-fx.js')).rankOf;
 
 const PERSONAL = /\b1R\b|daily (loss )?budget|capital cap|account R|R \(acct\)/i;
 const NOW = Date.parse('2026-10-13T06:00:00Z');   // Tue 13 Oct 2026 11:30 IST (SIMULATED clock)
@@ -48,11 +47,11 @@ const src = () => ({budget: OLD_BUDGET, riskDay: OLD_RISK_DAY, session: {mode: '
 const texts = v => JSON.stringify(v, (k, x) => (typeof x === 'function' ? undefined : x));
 const hit = s => { const m = PERSONAL.exec(s); return m ? s.slice(Math.max(0, m.index - 80), m.index + 60) : null; };
 
-test('T-887: no desk step, strip, why-line or summary describes a 1R, daily budget or capital cap, even from an old server body', () => {
+test('T-887: no desk step, strip or why-line describes a 1R, daily budget or capital cap, even from an old server body', () => {
   const s = src();
   const desk = M.buildDesk(s, {now: NOW});
   const rows = desk.lanes.flatMap(l => l.rows);
-  assert.ok(rows.some(r => r.kind === 'position') && rows.some(r => r.kind === 'idea'));
+  assert.ok(rows.some(r => r.kind === 'idea') && !rows.some(r => r.kind === 'position'), 'T-2507 B2: no open trade on the Desk');
   for (const row of rows) {
     const steps = M.caseSteps(row, s, {now: NOW});
     for (const st of steps) {
@@ -64,18 +63,44 @@ test('T-887: no desk step, strip, why-line or summary describes a 1R, daily budg
   }
   assert.equal(hit(texts(M.stripFacts(s, NOW))), null, 'strip');
   assert.equal(hit(texts(M.dayStripFacts(DAY))), null, 'day strip');
-  const policy = {new_idea_sound: {summary_from_ist: '11:00', valid: true}, ranking: {available: false}};
-  assert.equal(hit(texts(M.dailySummary(s, policy, NOW, rankOf))), null, 'daily summary');
   assert.equal(hit(texts(M.GLOSSARY)), null, 'glossary');
 });
 
-test('T-887: the held-size note and the level facts carry rupees only, never R against an old 1R', () => {
-  const held = M.heldSizing(pos('25200', {sizing: {budget: 6000, one_lot_risk: 9780, risk_at_stop: 9780, lots_that_fit: 0, flag: 'SKIP_SIZE', text: 'skip: one lot is above 1R'}}), OLD_BUDGET);
-  assert.match(held, /₹9,780/); assert.doesNotMatch(held, /\bR\b|fit|above/);
+test('T-887: the level facts carry rupees only, never R against an old 1R', () => {
   const facts = M.levelFacts({entry: 100, stop: 80, targets: [130], lotSize: 65, oneR: 6000, side: 'BUY'});
   assert.deepEqual(facts.map(f => f.r), [null, null]);
   assert.doesNotMatch(facts.map(M.levelText).join(' '), /\bR\b/);
   const sz = M.sizingFacts({entry: 100, stop: 80, lotSize: 65, budget: OLD_BUDGET, server: qItem('A', 5).sizing});
   assert.equal(sz.oneR, null); assert.equal(sz.cap, null); assert.equal(sz.oneRAvailable, null);
   assert.equal(M.dayStripFacts(DAY).giveBack.r, null);
+});
+
+test('T-887 / T-2507: Room today never takes a limit from an old daily budget', () => {
+  const {roomToday} = require(path.join(__dirname, '../web/lib/room-today.js'));
+  // T-2509 W: an old body (no room_today) is not known, never a limit or room of its own
+  const room = roomToday({...OLD_RISK_DAY, pattern: {facts: {losses_in_a_row: 2}}});
+  assert.equal(room.limit, null); assert.equal(room.left, null); assert.equal(room.value, null);
+  assert.equal(room.state, 'NOT_SERVED');
+  const none = roomToday({...OLD_RISK_DAY, room_today: {limit: null, used: 1411, left: null, losses_in_a_row: 2, state: 'NO_LIMIT', blocking: false}});
+  assert.equal(none.value, 'No limit set');
+  assert.equal(none.change, '₹1,411 lost today · 2 losses in a row');
+  assert.equal(hit(texts(none)), null);
+});
+
+test('T-2509: the warning-only daily-loss limit (owner 31 Oct 2026) only colours Room today; the Desk is unchanged', () => {
+  // the server's room_today (ideas/room_today.py): near the owner's own limit it turns amber, past it red, and nothing
+  // else on the Desk moves: the same lanes, rows, actions and steps as with no limit (D-006: advisory, never a gate)
+  const {roomToday} = require(path.join(__dirname, '../web/lib/room-today.js'));
+  const near = {limit: 5000, used: 4000, left: 1000, losses_in_a_row: 2, warn_at: 3750, state: 'NEAR', blocking: false};
+  const over = {...near, used: 6000, left: -1000, state: 'OVER'};
+  assert.equal(roomToday({...OLD_RISK_DAY, room_today: near}).tone, 'act');
+  assert.equal(roomToday({...OLD_RISK_DAY, room_today: over}).tone, 'crit');
+  const shape = s => M.buildDesk(s, {now: NOW}).lanes.map(l => [l.id, l.rows.map(r => [r.key, r.kind, r.action, r.state])]);
+  const plain = src();
+  const limited = src(); limited.riskDay = {...OLD_RISK_DAY, room_today: over};
+  assert.deepEqual(shape(limited), shape(plain));
+  for (const row of M.buildDesk(limited, {now: NOW}).lanes.flatMap(l => l.rows)) {
+    assert.deepEqual(M.caseSteps(row, limited, {now: NOW}).map(st => [st.id, st.state]),
+      M.caseSteps(row, plain, {now: NOW}).map(st => [st.id, st.state]), row.key);
+  }
 });

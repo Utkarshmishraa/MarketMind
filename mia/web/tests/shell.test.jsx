@@ -9,10 +9,13 @@ vi.mock('../components/CardGuide', () => ({ default: () => null, PageAbout: () =
 
 import Shell, {pageViewportBounds, pageDrawerWidths} from '../components/shell/Shell.jsx';
 import Strip, { clockView, istHeaderClock } from '../components/shell/Strip.jsx';
-import { indicesView, openRiskView, sessionView, statusView } from '../components/shell/market-panel.js';
-import { allLinks, documentTitleFor, isTypingTarget, PAGES, pageFor, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
-import { NO_ORDERS_CHIP, countdown, kiteView, phaseShort, shellPhase } from '../components/shell/model.js';
-import { INDICES_SESSION_MS, kiteBooleans, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
+import { indicesView, kiteChip, marketPanelView, sessionView } from '../components/shell/market-panel.js';
+import { openRiskTotal as openRiskView } from '../lib/open-risk.js';
+import { documentTitleFor, isTypingTarget, PAGES, pageFor, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
+import { NO_ORDERS_LINE, countdown, phaseShort } from '../components/shell/model.js';
+import { shellPhase } from '../lib/session-phase.js';
+import { INDICES_SESSION_MS, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
+import { servedReadiness } from './support/served-readiness.js';
 import { OFF_MARKET_POLL_MS } from '../lib/poll-cadence.js';
 import {datasetQuery, QUERY_KEYS} from '../hooks/query-core';
 import {LAYOUT} from '../lib/ui-layout.js';
@@ -132,9 +135,11 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
     '/backtesting', '/chart', '/development', '/paper-ledger', '/news'];   // T-1403: /ai and /ai/news redirect to System › AI and News
 
   it('links every old route, as a page or a page tab', () => {
-    const hrefs = allLinks(true).map(i => i.href.split('?')[0]);
+    // every link the shell offers: the pages and each page's tabs (this PC's tabs only when local)
+    const links = local => PAGES.flatMap(p => [p, ...pageTabs(p.href, '', local)]).map(i => i.href);
+    const hrefs = links(true).map(h => h.split('?')[0]);
     for (const route of todayRoutes) expect(hrefs).toContain(route);
-    expect(allLinks(false).map(i => i.href)).not.toContain('/development');   // this PC only
+    expect(links(false)).not.toContain('/development');   // this PC only
     expect(hrefs.some(h => /^https?:/.test(h))).toBe(false);
   });
 
@@ -153,7 +158,10 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
   });
 
   it('page tabs mark the active view, including query views; Dev board only on this PC', () => {
-    expect(pageTabs('/system', 'view=jobs', true).find(t => t.active).label).toBe('Jobs');
+    expect(pageTabs('/system', 'view=services', true).find(t => t.active).label).toBe('Services and jobs');
+    expect(pageTabs('/system', 'view=kite', true).find(t => t.active).label).toBe('Kite and accounts');
+    // T-2507: five System tabs (and the Dev board on this PC)
+    expect(pageTabs('/system', '', true).map(t => t.label)).toEqual(['Health', 'Kite and accounts', 'Services and jobs', 'Storage and settings', 'AI', 'Dev board']);
     expect(pageTabs('/system', '', true).find(t => t.active).label).toBe('Health');
     expect(pageTabs('/system', 'tab=ai', true).find(t => t.active).label).toBe('AI');
     expect(pageTabs('/news', 'tab=knowledge', true).map(t => t.label)).toEqual(['India', 'World']);   // T-2448: no Knowledge tab
@@ -169,7 +177,7 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
     expect(pageNameFor('/portfolio')).toBe('Trades · Holdings');
     expect(pageNameFor('/paper-ledger')).toBe('Backtest · Paper');
     expect(pageNameFor('/system', 'tab=ai')).toBe('System · AI');
-    expect(pageNameFor('/system', 'view=jobs')).toBe('System · Jobs');
+    expect(pageNameFor('/system', 'view=storage')).toBe('System · Storage and settings');
     expect(pageNameFor('/')).toBe('Dashboard');
     for (const gone of ['/fno', '/signals', '/analysis']) expect(pageNameFor(gone)).toBe('');
     expect(documentTitleFor('/ai/news')).toBe('News');
@@ -186,11 +194,7 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
     expect(html).not.toContain('page menu');   // T-1971: every page is reached from the nav tabs, never a hidden menu
   });
 
-  it('T-607: Kite and mode keep every warning word in their short forms', () => {
-    const now = Date.parse('2026-10-08T11:00:00+05:30');
-    expect(kiteView({ kite: { connected: false, hasCredentials: true, tokenExpired: true }, phase: { id: 'SESSION' }, now }).short).toBe('Kite: log in (expired 06:00)');
-    expect(kiteView({ kite: null, now }).short).toBe('Kite status unreadable');
-    expect(kiteView({ kite: { connected: true }, machine: 'live', phase: { id: 'SESSION' }, stamps: ['2026-10-08T05:20:00Z'], staleSeconds: 120, now }).short).toMatch(/^Kite STALE /);
+  it('T-607: the phase chip keeps its warning word in the short form', () => {
     expect(phaseShort({ label: 'NO CALENDAR · no new alerts · the exchange calendar could not be read' })).toBe('NO CALENDAR');
   });
 
@@ -247,7 +251,7 @@ describe('shell phase (review must-fix 1)', () => {
   it('15:40 is CLOSED with the next session', () => {
     const p = shellPhase({ server: server('CLOSED', 'POST_MARKET'), config, now: ist('2026-10-08', '15:40') });
     expect(p.id).toBe('CLOSED');
-    expect(p.label).toContain('next session Fri 09 Oct');
+    expect(p.label).toContain('next session Fri 9 Oct');
   });
 
   it('a holiday (Tue 20 Oct) names the next session Wed 21 Oct; a weekend says weekend', () => {
@@ -279,55 +283,36 @@ describe('shell phase (review must-fix 1)', () => {
   });
 });
 
-describe('Kite, quote age, data source and mode (review must-fix 2)', () => {
-  const now = ist('2026-10-08', '15:20');
-  const old = new Date(now - 300_000).toISOString();
-  const fresh = new Date(now - 4_000).toISOString();
-  const kite = { connected: true, hasCredentials: true, tokenExpired: false, tokenUnverified: false };
+describe('T-2507 / T-2514 the Kite chip (the server\'s kite item; the quote age is the Data chip\'s)', () => {
+  const now = ist('2026-10-08', '11:00');
+  // the shell's lean board view carries header.readiness; its kite item is the one Kite reading (no Kite status read here)
+  const withKite = (over) => ({operations: {header: {readiness: servedReadiness({kite: over})}}});
 
-  it('during the auction a frozen quote reads "frozen (auction)", not STALE', () => {
-    const v = kiteView({ kite, machine: 'live', phase: { id: 'AUCTION' }, stamps: [fresh, old], staleSeconds: 120, now });
-    expect(v.text).toBe('Kite logged in · quotes frozen (auction)');
-    expect(v.text).not.toContain('STALE');
+  it('logged in: "Kite OK until 06:00" whatever the quote age, steady on every poll and page', () => {
+    const a = kiteChip(withKite({}), now, {id: 'SESSION'});
+    expect(a).toMatchObject({text: 'Kite OK until 06:00', tone: 'ok'});
+    expect(a.full).toBe('Logged in; good until 06:00 tomorrow (Kite ends every login then)');
   });
 
-  it('after close shows a muted close marker from the schedule, never an amber stale age', () => {
-    // T-913: the F&O close of the era (session_schedule.yaml NSE-CAS-2026-08: 15:40), was the constant "last 15:30"
-    const phase = shellPhase({ server: server('CLOSED', 'POST_MARKET'), config, now: ist('2026-10-08', '16:05') });
-    const v = kiteView({ kite, machine: 'live', phase, stamps: [old], staleSeconds: 120, now });
-    expect(v).toMatchObject({ text: 'Kite logged in · closed · last 15:40', short: 'Kite connected', tone: 'info', kind: 'closed' });
-    expect(v.text).not.toContain('STALE');
-    // no schedule: no close time is invented
-    const bare = kiteView({ kite, machine: 'live', phase: { id: 'CLOSED', afterClose: true }, stamps: [old], staleSeconds: 120, now });
-    expect(bare).toMatchObject({ text: 'Kite logged in · closed · close time not known (session schedule unread)', short: 'Kite connected', kind: 'closed' });
+  it('logged out is red in session, amber when closed; the dev PC is neutral; unreadable is never OK', () => {
+    const out = withKite({state: 'expired', level: 'act', words: 'Kite login needed: the token has expired'});
+    expect(kiteChip(out, now, {id: 'SESSION'})).toMatchObject({text: 'Kite logged out', tone: 'crit', loggedOut: true,
+      full: 'Kite login needed: the token has expired: log in on the live PC'});
+    expect(kiteChip(out, now, {id: 'CLOSED'})).toMatchObject({text: 'Kite logged out', tone: 'act'});
+    const dev = withKite({state: 'dev', machine: 'dev', words: 'Dev PC: no Kite login, by design'});
+    expect(kiteChip(dev, now, null)).toMatchObject({text: 'dev PC: no Kite', tone: 'info'});
+    expect(kiteChip({operations: null, operationsError: true}, now, null)).toMatchObject({text: 'Kite not known', tone: 'act'});
+    expect(kiteChip({operations: null, operationsPending: true}, now, null)).toMatchObject({text: 'Kite …', tone: 'info'});
+    expect(kiteChip(withKite({state: 'unverified', level: 'watch', words: 'Kite login not checked yet today'}), now, null).text).toBe('Kite not verified');
   });
 
-  it('in session the OLDEST quote decides, and over the limit is STALE', () => {
-    expect(kiteView({ kite, machine: 'live', phase: { id: 'SESSION' }, stamps: [fresh, old], staleSeconds: 120, now }).text)
-      .toBe('Kite logged in · quotes 5 min · STALE (over 120 s)');
-    expect(kiteView({ kite, machine: 'live', phase: { id: 'SESSION' }, stamps: [fresh], staleSeconds: 120, now }).text).toBe('Kite connected · quotes 4 s');
-  });
-
-  it('T-839: with the login time the chip shows "since HH:MM", the same on every poll and page', () => {
-    const since = { ...kite, connectedSince: '2026-10-16T02:09:00+00:00' };   // 07:39 IST
-    const a = kiteView({ kite: since, machine: 'live', phase: { id: 'SESSION' }, stamps: [fresh], staleSeconds: 120, now });
-    const b = kiteView({ kite: since, machine: 'live', phase: { id: 'SESSION' }, stamps: [new Date(now - 14_000).toISOString()], staleSeconds: 120, now });
-    expect(a.short).toBe('Kite connected · 07:39');
-    expect(b.short).toBe(a.short);                       // the quote age moves; the chip does not
-    expect(a.text).toBe('Kite connected · 07:39 IST · quotes 4 s');
-    expect(kiteBooleans({ connected: true, connectedSince: 'nope' }).connectedSince).toBe(null);
-  });
-
-  it('expired names the 06:00 token end; the dev PC is neutral; unreadable is not "connected"', () => {
-    expect(kiteView({ kite: { connected: false, hasCredentials: true, tokenExpired: true }, phase: { id: 'EARLY' }, now }))
-      .toMatchObject({text: 'Kite token expired at 06:00 next day · log in on the live PC', short: 'Kite: log in (expired 06:00)', tone: 'critical'});
-    expect(kiteView({ kite, machine: 'dev', now })).toMatchObject({ text: 'dev PC · never logs in to Kite', tone: 'info' });
-    expect(kiteView({ kite: null, now }).text).toBe('Kite status unreadable');
-  });
-
-  it('keeps only the Kite booleans (no key hint)', () => {
-    expect(kiteBooleans({ connected: true, apiKeyHint: 'ab…12', hasCredentials: true })).toEqual({ connected: true, hasCredentials: true, tokenExpired: false, tokenUnverified: false, connectedSince: null });
-    expect(kiteBooleans({})).toBeNull();
+  it('T-2514: one Kite reading: a broker status the board does not agree with never changes the chip', () => {
+    // old code: the chip read the shell's own /broker/kite/status booleans and said "Kite OK" beside a Health "to fix"
+    const status = {kite: {connected: true, hasCredentials: true}, machine: {role: 'live'},
+      ...withKite({state: 'expired', level: 'act', words: 'Kite login needed: the token has expired'})};
+    expect(kiteChip(status, now, {id: 'SESSION'}).text).toBe('Kite logged out');
+    const src = readFileSync(new URL('../lib/use-shell-status.js', import.meta.url), 'utf8');
+    expect(src).not.toMatch(/kiteStatus|kiteBooleans/);
   });
 
   it('T-1166: no data-source read or pill (Kite is the one provider)', async () => {
@@ -336,15 +321,17 @@ describe('Kite, quote age, data source and mode (review must-fix 2)', () => {
     expect(() => datasetQuery('dataSources')).toThrow();
   });
 
-  it('T-2122 the mode chip is the fixed "No orders" fact; no trading mode is read or shown', async () => {
-    expect(NO_ORDERS_CHIP).toEqual({text: 'No orders', full: 'Decision support only: MarketMind never places orders.', tone: 'info'});
+  it('T-2507 "No orders" is a fixed fact in the ? menu, not a strip chip; no trading mode is read or shown', async () => {
     const model = await import('../components/shell/model.js');
-    expect('readinessModeView' in model || 'readinessMode' in model).toBe(false);
-    expect(`${NO_ORDERS_CHIP.text} ${NO_ORDERS_CHIP.full}`).not.toMatch(/SHADOW|PAPER|forwarding|fwd/i);   // T-1183
+    expect('NO_ORDERS_CHIP' in model || 'readinessModeView' in model || 'readinessMode' in model).toBe(false);
+    expect(NO_ORDERS_LINE).toMatch(/^No orders: MarketMind is decision support only/);
+    expect(NO_ORDERS_LINE).not.toMatch(/SHADOW|PAPER|forwarding|fwd/i);   // T-1183
+    const v = marketPanelView({}, now, null);
+    expect('mode' in v || 'status' in v).toBe(false);
   });
 });
 
-describe('T-1399 Market & status panel model (one place for session, mode, Kite, data, open risk, indices)', () => {
+describe('T-1399 Market & status panel model (one place for session, Kite, data, ready, open risk, indices)', () => {
   const now = ist('2026-10-08', '11:00');
   it('before the first read the session says checking, not open and not UNVERIFIED; a failure is UNVERIFIED', () => {
     expect(sessionView({ session: undefined }, now).text).toBe('Session …');
@@ -352,50 +339,18 @@ describe('T-1399 Market & status panel model (one place for session, mode, Kite,
     const live = sessionView({ session: server('LIVE', 'ACTIVE', {closes_in_seconds: 3 * 3600 + 19 * 60}), sessionAt: now, context: config }, now);
     expect(live.text).toBe('IN SESSION · 3 h 19 min left');
     expect(live.tone).toBe('ok');
+    expect(live.line).toBe('');   // a regular day has no extra line
   });
 
-  it('T-2122 the mode slot says "No orders" on every page, whatever the readiness read holds', () => {
-    expect(statusView({today: null}, now, null).mode).toBe(NO_ORDERS_CHIP);
-    expect(statusView({}, now, null).mode).toBe(NO_ORDERS_CHIP);
-    const old = {checks: [{name: 'Trading mode SHADOW', status: 'FAIL', detail: 'Mode PAPER'}]};
-    expect(statusView({today: old}, now, null).mode).toBe(NO_ORDERS_CHIP);
-  });
-
-  it('Kite in one word with its full text; logged out is red; WS folds into Data', () => {
-    const phase = {id: 'SESSION'};
-    expect(statusView({kite: {connected: true}, context: config, stamps: [new Date(now - 5000).toISOString()]}, now, phase).kite).toMatchObject({text: 'Kite OK', tone: 'ok'});
-    expect(statusView({kite: {connected: false, tokenExpired: true, hasCredentials: true}, context: config}, now, phase).kite)
-      .toMatchObject({text: 'Kite logged out', tone: 'crit', loggedOut: true});
-    expect(statusView({kite: undefined, machine: {role: 'dev'}}, now, phase).kite.text).toBe('dev PC: no Kite');
-    expect(statusView({at: now - 2000, stream: {connected: true, subscribed: 42, lastTickAgeS: 1}}, now, phase).data.text).toBe('Data 2 s');
-    // T-1624: the rail's data slot (about 60 px) shows a word that fits whole; the full words are its tooltip
-    expect(statusView({at: now - 2000, stream: {connected: false, state: 'down'}}, now, phase).data).toMatchObject({text: 'No feed', tone: 'act'});
-    expect(statusView({at: now - 2000, stream: {connected: false, state: 'down'}}, now, phase).data.full).toMatch(/Kite stream down/);
-    // T-1166: no source selection exists any more; an old selection field is ignored (Kite is the one provider)
-    expect(statusView({at: now - 2000, selection: {indices: 'REPLAY'}}, now, phase).data).toMatchObject({text: 'Data 2 s', tone: 'info'});
-    expect(statusView({at: now, stream: {state: 'unreadable', reason: 'timeout'}}, now, phase).data.full).toContain('Kite stream unreadable: timeout');
-  });
-
-  it('T-1643 the data word fits its slot: coarse ages, "Data old" beside a long Kite word', () => {
-    const phase = {id: 'SESSION'};
-    const ok = {kite: {connected: true}, context: config, stamps: [new Date(now - 5000).toISOString()]};
-    expect(statusView({...ok, at: now - 720_000}, now, phase)).toMatchObject({kite: {text: 'Kite OK', long: false}, data: {text: 'Data 12 min', tone: 'info'}});
-    // never "Data 2 h 15 min" (wider than any slot): the coarse age, the exact one is in the "?" details
-    expect(statusView({...ok, at: now - 8_100_000}, now, phase).data.text).toBe('Data 2 h');
-    const out = {kite: {connected: false, tokenExpired: true, hasCredentials: true}, context: config};
-    expect(statusView({...out, at: now - 30_000}, now, phase)).toMatchObject({kite: {text: 'Kite logged out', long: true}, data: {text: 'Data 30 s'}});
-    const old = statusView({...out, at: now - 720_000}, now, phase).data;
-    expect(old).toMatchObject({text: 'Data old', tone: 'act'});
-    expect(old.full).toContain('last status read 12 min ago');
-  });
-
-  it('open risk from /risk-day: count and rupees at the stops, never a P&L figure; honest when unknown', () => {
-    expect(openRiskView({open_risk: 16394, realised_net: -42264, legs: [{}, {}, {}]}).text).toBe('Open 3 · risk ₹16,394 at stops');
+  it('open risk from /risk-day: "3 open · ₹x at stops", never a P&L figure; honest when unknown; Trades riskiest first', () => {
+    expect(openRiskView({open_risk: 16394, realised_net: -42264, legs: [{}, {}, {}]}).text).toBe('3 open · ₹16,394 at stops');
     expect(openRiskView({open_risk: 0, legs: []}).text).toBe('No open trades');
-    expect(openRiskView({open_risk: null, legs: [{}], unavailable: {used: 'charges unknown on X'}})).toMatchObject({text: 'Open 1 · risk not known', title: 'charges unknown on X'});
+    expect(openRiskView({open_risk: null, legs: [{}], unavailable: {used: 'charges unknown on X'}})).toMatchObject({text: '1 open · risk not known', title: 'charges unknown on X'});
     expect(openRiskView(null, {loading: true}).text).toBe('Open risk …');
     expect(openRiskView(null).text).toBe('Open risk not known');
     expect(openRiskView({open_risk: 16394, realised_net: -42264, legs: [{}]}).text).not.toMatch(/42,264|P&L|realised/);
+    const html = renderShell({pathname: '/dashboard'}, 'x');
+    expect(html).toContain('href="/personal-trades?sort=risk"');
   });
 
   it('indices: four indices + India VIX with change cue and age; stale, closed and unreadable are said in words', () => {
@@ -428,9 +383,9 @@ describe('one shared poll every 15 s, paused while hidden', () => {
   // the shell's status reads are the query-core datasets (one leader tab per browser reads them; React Query's focus
   // manager pauses each poll while the tab is hidden and re-reads it when the tab is visible again). The old private
   // poll loop (createStatusPoller) is gone.
-  it('reads session, Kite, WS line and readiness as datasets at the strip cadence, never in the background', () => {
+  it('reads session, WS line and readiness (with the Kite item) as datasets at the strip cadence, never in the background', () => {
     expect(SHELL_POLL_MS).toBe(15000);
-    for (const name of ['sessionMode', 'kiteStatus', 'shellStream', 'shellHealth']) {
+    for (const name of ['sessionMode', 'shellStream', 'shellHealth']) {
       const q = datasetQuery(name);
       expect(q.refetchInterval({state: {}})).toBe(SHELL_POLL_MS);
       expect(q.refetchIntervalInBackground).toBe(false);

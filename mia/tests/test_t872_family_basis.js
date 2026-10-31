@@ -1,5 +1,5 @@
 // T-872 / T-870: every Desk idea row carries its family's rule basis and measured edge (GET /family-evidence shape,
-// orchestrator/family_evidence.py). SIMULATED rows and study numbers only; display only, never a gate (D-006).
+// ideas/family_evidence.py). SIMULATED rows and study numbers only; display only, never a gate (D-006).
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
@@ -90,6 +90,6 @@ test('never a gate: the verdict changes no lane, chip, approval or row shape; no
   assert.deepEqual(measured.rows.map(r => r.key).sort(), without.rows.map(r => r.key).sort(), 'nothing hidden');
   const withPos = src(FE);
   withPos.monitor.active = [{key: 'p1', position_id: 'p1', tradingsymbol: 'NIFTY26OCT25000CE', exchange: 'NFO', kind: 'OPTION', quantity: 65, avg_price: 100, ltp: 101, opened_at: iso(10)}];
-  const pos = M.buildDesk(withPos, {now: NOW}).byKey.get('pos:p1');
+  const pos = require(path.join(__dirname, '../web/lib/desk-logic/desk-rows.js')).buildDesk(withPos, {now: NOW}).byKey.get('pos:p1');   // the Charts rail's row
   assert.equal(pos.familyEvidence, undefined);
 });

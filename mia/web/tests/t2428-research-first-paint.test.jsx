@@ -15,13 +15,12 @@ vi.mock('next/dynamic', () => ({default: (loader, opts = {}) => function Dynamic
   useEffect(() => { let live = true; gate.ready.then(() => loader()).then(m => { if (live) setComp(() => m.default || m); }); return () => { live = false; }; }, []);
   return Comp ? <Comp {...props} /> : (opts.loading ? opts.loading() : null);
 }}));
-vi.mock('../components/market-insight/InsightScreen', () => ({default: () => <main data-testid="market-insight-screen">options tool</main>}));
+// T-2507 L: the options tool draws the research cards in its own grid (extraCards); this stand-in draws their bodies
+vi.mock('../components/market-insight/InsightScreen', () => ({default: ({extraCards = []}) => (
+  <main data-testid="market-insight-screen">options tool{extraCards.map(c => <div key={c.id}>{c.body}</div>)}</main>)}));
 vi.mock('next/navigation', () => ({useSearchParams: () => new URLSearchParams('symbol=NIFTY')}));
 vi.mock('next/link', () => ({default: ({href, children, scroll: _s, ...p}) => <a href={href} {...p}>{children}</a>}));
 vi.mock('../hooks/query-core', () => ({useDataset: () => ({data: undefined, isPending: false, error: null})}));
-vi.mock('../hooks/useMarketIndices', () => ({useMarketIndices: () => ({data: undefined, isPending: false, error: null})}));
-vi.mock('../hooks/useMarketInsight', () => ({INSIGHT_QUERIES: {config: () => ({}), oi: () => ({})}, useInsight: () => ({data: null, loading: false, error: null})}));
-vi.mock('../hooks/useNews', () => ({useNews: () => ({data: {items: []}, isPending: false, error: null})}));
 vi.mock('../lib/shell-session', () => ({useShellSession: () => null}));
 // the page template, reduced to what this test reads (its label, its cards, its children); the mini DOM has no layout
 // the one drawer scope (its own test: t2428-one-idle-drawer) moves DOM nodes the mini DOM does not model
@@ -49,15 +48,18 @@ describe('T-2428 Market insight first paint: nothing on screen moves when the op
     expect(html).not.toContain('More about');
   });
 
-  it('the research details are drawn once the options tool is on screen', async () => {
+  it('the research details are drawn with the options tool, as cards of its one grid (T-2507 L: no second grid under it)', async () => {
     const {createRoot} = await import('react-dom/client');
     const box = document.createElement('div');
     const root = createRoot(box);
     await act(async () => { root.render(<ResearchPage initialParams={{symbol: 'NIFTY'}} />); });
     expect(box.textContent).not.toContain('options tool');
+    expect(box.querySelectorAll('[data-testid]').map(n => n.getAttribute('data-testid'))).not.toContain('research-ideas');
     await act(async () => { gate.open(); await gate.ready; await new Promise(r => setTimeout(r, 0)); });
     expect(box.textContent).toContain('options tool');
-    expect(box.querySelectorAll('[data-testid]').map(n => n.getAttribute('data-testid'))).toContain('research-price');
+    expect(box.querySelectorAll('[data-testid]').map(n => n.getAttribute('data-testid'))).toContain('research-ideas');
+    // the old page drew them in a second template ("More about NIFTY 50") stacked under the options grid
+    expect(box.querySelectorAll('[data-ui-page]')).toHaveLength(0);
     act(() => root.unmount());
   });
 });

@@ -1,4 +1,4 @@
-# Trade Tracker settings read by mia/trade_tracker/account_reads.py (T-1556, owner 24 Oct 2026).
+# Trade Tracker settings read by mia/trades/account_reads.py (T-1556, owner 24 Oct 2026).
 #
 # account_reads: how the Tracker reads the owner's Kite account (positions, GTTs, the trade journal) through the server.
 #   poll   (default, today's design): every pass reads positions, GTTs and the trade journal, one pass per

@@ -10,7 +10,7 @@ import {configContext} from './support/config-context.js';
 vi.mock('../components/ui/Drawer', () => ({useDrawer: () => ({open() {}}), DrawerProvider: ({children}) => children, DrawerEntry: () => null}));
 
 const {jobRows, jobsCardPlan, jobsKpis, nextChainRun} = await import('../components/system/jobs-model.js');
-const {JobRow, JobRecord} = await import('../components/system/JobsView.jsx');
+const {JobRow, JobRecord} = await import('../components/system/JobRows.jsx');
 
 const {schedule} = configContext();
 const IST = (iso) => Date.parse(`${iso}+05:30`);
@@ -47,7 +47,7 @@ describe('T-2492 Jobs: when the after-close chain runs next (served calendar, no
   it("after today's chain is done: the next session (Fri evening -> Mon)", () => {
     const n = nextChainRun(schedule, IST('2026-10-30T18:00:00'), HEALTH.chain);
     expect(n.day).toBe('2026-11-02');
-    expect(n.word).toMatch(/^Mon 02 Nov, after the close$/);
+    expect(n.word).toMatch(/^Mon 2 Nov, after the close$/);
   });
   it("after the close while today's chain still runs: running now", () => {
     const n = nextChainRun(schedule, IST('2026-10-30T16:30:00'), {...HEALTH.chain, done: false});
@@ -72,7 +72,7 @@ describe('T-2492 Jobs: one row per job, failures first, each with one thing to d
     const by = Object.fromEntries(rows.map((r) => [r.key, r]));
     expect(by['scheduler-market_events'].state).toBe('Failed');
     expect(by['scheduler-market_events'].nextRun).toBe('18:30 (retry)');
-    expect(by['scheduler-scoreboard']).toMatchObject({state: 'Succeeded', nextRun: 'Mon 02 Nov, after the close', duration: '3 min'});
+    expect(by['scheduler-scoreboard']).toMatchObject({state: 'Succeeded', nextRun: 'Mon 2 Nov, after the close', duration: '3 min'});
     expect(by['aiad-news']).toMatchObject({state: 'Succeeded', duration: '4.2 s', nextRun: '30 Oct, 18:00'});
     expect(by['aiad-knowledge-refresh']).toMatchObject({state: 'Not run yet', nextRun: '—', lastRun: '—'});
   });
@@ -80,7 +80,7 @@ describe('T-2492 Jobs: one row per job, failures first, each with one thing to d
     const by = Object.fromEntries(rows.map((r) => [r.key, r]));
     expect(by['scheduler-market_events'].todo).toMatch(/^Nothing to do yet: it tries again at 18:30/);
     expect(by['scheduler-paper_replay'].todo).toMatch(/^Log in to Kite/);
-    expect(by['scheduler-paper_replay'].action).toEqual({href: '/system?view=settings', label: 'Kite tab'});
+    expect(by['scheduler-paper_replay'].action).toEqual({href: '/system?view=kite', label: 'Kite and accounts'});
     expect(by['scheduler-scoreboard'].todo).toBeNull();
     expect(by['scheduler-market_events'].sub).toMatch(/^Market-data archive: failed with exit code 2/);
   });
@@ -101,7 +101,7 @@ describe('T-2492 Jobs: KPI strip and cards', () => {
     expect(k.failed).toMatchObject({value: '2', state: 'crit'});
     expect(k.failed.help).toMatch(/Market-data archive|After-close: market events/i);
     expect(k.warn).toMatchObject({value: '1', state: 'act'});
-    expect(k.next).toMatchObject({value: 'Mon 02 Nov', change: 'after close'});
+    expect(k.next).toMatchObject({value: 'Mon 2 Nov', change: 'after close'});
     expect(k.ended).toMatchObject({value: '16:10', state: 'crit'});
     for (const x of Object.values(k)) if (x.value) expect(x.value.length).toBeLessThanOrEqual(10);
   });

@@ -21,7 +21,7 @@ const UNREACHABLE = new Set(['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUN
 // failed that way has an unknown outcome and must not be answered "not reached" or invite a blind retry.
 const NEVER_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
 
-/** The service's name as the stack and the System page call it (compose name: decisions, server, trades, ...). */
+/** The service's name as the stack and the System page call it (compose name: broker, ideas, trades, ...). */
 function serviceLabel(service) {
   return (SERVICES[service] && SERVICES[service].compose) || 'MarketMind';
 }
@@ -32,9 +32,9 @@ function serviceOfPath(url) {
   return target ? target[0] : null;
 }
 
-/** "The MarketMind server" / "The decisions service": how an answer names the service. */
+/** "The ideas service": how an answer names the service. */
 function serviceName(service) {
-  return serviceLabel(service) === 'server' ? 'MarketMind server' : `${serviceLabel(service)} service`;
+  return `${serviceLabel(service)} service`;
 }
 
 function unavailableBody(service) {

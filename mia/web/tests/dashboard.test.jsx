@@ -1,18 +1,19 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { breadthView, fromOpen, gapFor } from '../lib/market-day.js';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { phaseAt, phaseLabel, dayStatus } from '../components/dashboard/schedule.js';
+import { phaseAt } from '../lib/session-phase.js';
+import { dayLabel, dayStatus, hmText } from '../lib/market-calendar.js';
 // T-1402: open risk (openRiskView), India VIX (vixView), readiness (readinessLine) and the Needs-you counts
 // (criticalAlerts / deskSummary) left the Dashboard: the Market & status panel and the Alert box show them once
 // (tests/shell.test.jsx, t1394-shell.spec.ts, t1360-alert-box.spec.ts). Their tests here are replaced, not weakened.
 import {
-  freshness, gapFor, movers, premiumFacts, toApprove, yourDayView, breadthView, fromOpen, indexName, eventsView,
+  freshness, movers, indexName, eventsView, deskWaiting,
 } from '../components/dashboard/model.js';
 import { ageText } from '../lib/ist-format.js';
 import { WHY, GLOSSARY } from '../components/dashboard/teaching.js';
-import { POLL_PATHS } from '../components/dashboard/useDashboard.js';
 import { buildView, DashboardView, dashboardCards } from '../components/dashboard/Dashboard.jsx';
 import { LAYOUT } from '../lib/ui-layout.js';
 import { dashboardKpis } from '../components/dashboard/template.js';
@@ -21,6 +22,7 @@ import { DrawerBody, liveChartHref } from '../components/dashboard/ResearchDrawe
 import LiveValue, {nextTick} from '../components/dashboard/LiveValue.jsx';
 import {dashboardPollIntervals} from '../components/dashboard/useDashboardData.js';
 import {GlossaryBody, HeatBody, IndexToday} from '../components/dashboard/parts.jsx';
+import { phaseCardView } from '../components/dashboard/PhaseCard.jsx';
 import { configContext } from './support/config-context.js';
 
 // T-395 Dashboard. Config is the Orchestrator's config/context answer over MIA's REAL config files (schedule, calendar,
@@ -94,7 +96,7 @@ describe('Dashboard live feel', () => {
     expect(heat).toContain('aria-label="Loading companies"');
     const view = buildView(inputs(ist(D, '11:00:00'), { monitor: { data: null, error: '' } }));
     expect(view.cardsPending).toBe(true);
-    expect(dashboardKpis(view).find(k => k.id === 'day').loading).toBe(true);
+    expect(dashboardKpis(view).find(k => k.id === 'trend').loading).toBe(true);   // the plan has not answered yet
   });
 });
 
@@ -109,18 +111,23 @@ describe('phase states', () => {
     expect(at('15:37:00').id).toBe('POSTAUCTION');
     expect(at('16:00:00').id).toBe('CLOSED');
   });
-  it('labels every boundary from the schedule and risk.yaml', () => {
-    expect(phaseLabel(at('08:55:00'))).toBe('EARLY · pre-open from 09:00 · opens 09:15');
-    expect(phaseLabel(at('09:05:00'))).toContain('pre-open prices from about 09:10');
-    expect(phaseLabel(at('09:16:00'))).toBe('IN SESSION · entries to 15:15 · F&O to 15:40');   // T-874
-    expect(phaseLabel(at('13:00:00'))).toBe('IN SESSION · entries to 15:15 · F&O to 15:40');
-    expect(phaseLabel(at('15:20:00'))).toBe('CLOSING AUCTION 15:15–15:35 · options trade to 15:40 · spot frozen');
-    expect(phaseLabel(at('16:00:00'))).toBe('CLOSED · session of Thu 08 Oct · index close 15:35 · F&O 15:40');
+  it('takes every boundary from the schedule and risk.yaml', () => {
+    const early = at('08:55:00').times;
+    expect([hmText(early.preopen[0]), hmText(early.open)]).toEqual(['09:00', '09:15']);
+    expect(hmText(at('09:05:00').times.foPreopen[1])).toBe('09:10');
+    for (const hms of ['09:16:00', '13:00:00']) {   // T-874
+      const t = at(hms).times;
+      expect([hmText(t.lastEntry), hmText(t.foCont[1])]).toEqual(['15:15', '15:40']);
+    }
+    const auction = at('15:20:00').times;
+    expect([hmText(auction.auction[0]), hmText(auction.auction[1]), hmText(auction.foCont[1])]).toEqual(['15:15', '15:35', '15:40']);
+    const closed = at('16:00:00');
+    expect([dayLabel(closed.date), hmText(closed.times.indexCloseKnown), hmText(closed.times.foCloseKnown)]).toEqual(['Thu 8 Oct', '15:35', '15:40']);
   });
   it('holiday and weekend name the next session from market_calendar.json (20 Oct holiday -> Wed 21 Oct)', () => {
     const hol = phaseAt(config, ist('2026-10-20', '10:00:00'));
     expect(hol.id).toBe('HOLIDAY');
-    expect(phaseLabel(hol)).toBe('HOLIDAY · next session Wed 21 Oct');
+    expect(dayLabel(hol.next)).toBe('Wed 21 Oct');
     const sat = phaseAt(config, ist('2026-10-17', '10:00:00'));
     expect(sat.id).toBe('WEEKEND');
     expect(sat.next).toBe('2026-10-19');
@@ -129,13 +136,13 @@ describe('phase states', () => {
     expect(phaseAt(config, ist('2027-01-05', '10:00:00')).id).toBe('UNVERIFIED');
     const none = phaseAt({ ...config, schedule: null }, ist(D, '10:00:00'));
     expect(none.id).toBe('UNVERIFIED');
-    expect(phaseLabel(none)).toContain('session schedule unreadable');
+    expect(none.reason).toContain('session schedule unreadable');
     // T-1641: the day answer is the server reader's (session_days); without it every day is UNVERIFIED
     expect(dayStatus(schedule, '2026-11-08').state).toBe('OPEN');               // Sunday Muhurat session, served
     expect(dayStatus({ ...schedule, session_days: null }, D).state).toBe('UNVERIFIED');
     const noRule = phaseAt({ ...config, rules: { lastEntry: null } }, ist(D, '09:16:00'));
     expect(noRule.id).toBe('SESSION');
-    expect(phaseLabel(noRule)).toContain('entry cut-off not known');
+    expect(noRule.times.lastEntry).toBeNull();   // the entry cut-off is not known, never assumed
   });
   it('the pre-CAS era has no auction phase', () => {
     expect(phaseAt(config, ist('2026-07-15', '15:20:00')).id).toBe('SESSION');
@@ -228,17 +235,17 @@ describe('pre-open honesty (must-fix 1)', () => {
       phase={at('09:10:00')} can={false} selected={false} onSelect={() => {}} />);
     expect(text(html)).toMatch(/Low — · High —|L — H —/);
     const {view} = page(ist(D, '09:10:00'), {insight: insightAt(`${D}T09:09:30+05:30`, {low: 22364.15, high: 22364.15, last: 22364.15})});
-    expect(dashboardKpis(view).find(k => k.id === 'range').value).toBeNull();
+    expect(dashboardKpis(view).map(k => k.id)).not.toContain('range');   // T-2507: the range is the index card's bar only
   });
   // T-1402: India VIX before the open (previous close, never a fresh value) is the Market panel's (tests/shell.test.jsx).
-  it('the EARLY page shows the pre-open card with market facts (readiness is in the app shell, T-1141)', () => {
-    const { html } = page(ist(D, '08:55:00'), { insight: insightAt('2026-10-07T15:30:00+05:30') });
+  // T-2507 (design 8.2): the "Before you trade" card left; the Opening gap KPI says when pre-open prices arrive
+  it('the EARLY page says the gap is not known yet in the KPI, with no pre-open card (readiness is in the app shell)', () => {
+    const { view, html } = page(ist(D, '08:55:00'), { insight: insightAt('2026-10-07T15:30:00+05:30') });
+    expect(dashboardKpis(view).find(k => k.id === 'gap')).toMatchObject({ label: 'Opening gap', value: null, reason: 'Pre-open prices from about 09:10' });
     const t = text(html);
-    expect(t).toContain('Before you trade');
-    expect(t).toContain('Gap NIFTY 50 (open vs previous close) Pre-open prices from about 09:10');
-    expect(t).toContain('GIFT Nifty not available from Kite');
-    expect(t).not.toMatch(/ban list|Kite logged in/i);   // readiness is owned by Session control, not duplicated
-    expect(t).not.toMatch(/India VIX/);                   // VIX is the Market panel's
+    expect(t).not.toMatch(/Before you trade|GIFT Nifty|NIFTY futures pre-open/);
+    expect(t).not.toMatch(/ban list|Kite logged in/i);   // readiness is owned by the header, not duplicated
+    expect(t).not.toMatch(/India VIX/);                   // VIX is the header strip's
   });
 });
 
@@ -270,7 +277,8 @@ describe('09:16 on a gap day (must-fix 3)', () => {
 describe('closing auction freeze (must-fix 4)', () => {
   it('15:20 greys the heatmap, movers, breadth and sectors with the auction window', () => {
     const { view, html } = page(ist(D, '15:20:00'), { insight: insightAt(`${D}T15:14:58+05:30`) });
-    expect(view.frozen).toBe('auction 15:15–15:35 · official close after 15:35 · these prices are frozen, not live');
+    // T-2507 audit M4: the one closing-auction note (lib/session-phase.js), the same words as Options
+    expect(view.frozen).toBe('Closing auction 15:15–15:35: index and stock prices are frozen, not live. Official close after 15:35. Options trade to 15:40.');
     const t = text(html);
     expect(view.phase.id).toBe('AUCTION');
     // T-1399: the index freeze is said once, by the Market & status panel's session (AUCTION, cash and index frozen)
@@ -307,59 +315,45 @@ describe('UNAVAILABLE paths', () => {
   it('T-513 (D-02): the Dashboard does not repeat open risk; GET /risk-day stays the one source (read by the shell)', () => {
     const { html } = page(ist(D, '11:00:00'));
     expect(html).not.toMatch(/data-testid="open-risk"|Open risk|loss if every open stop fills/);
-    expect(POLL_PATHS.riskDay).toBeUndefined();   // the page no longer reads risk-day (the shell's Market panel does)
   });
-  it('your day and breadth show unavailable; events use plain fallback copy', () => {
-    expect(yourDayView(null, 'timed out')).toEqual({ main: 'Not available', sub: 'timed out' });
-    // T-2113: the Tracker's one day net (closed + open - charges paid today), not the closed rows' sum (-331.96)
-    expect(yourDayView(monitor)).toMatchObject({ main: '+₹24.79', net: 24.79 });
-    expect(yourDayView(monitor).sub).toMatch(/^day net incl\. open · open \+₹356\.75 gross · charges .*70.* · live$/);
-    expect(yourDayView({ closed_today: { day: { trades: 1, closed_net: -1 } } }).main).toBe('Not available: this Trade Tracker build sends no day net (T-2113)');
+  it('breadth shows unavailable; events use plain fallback copy', () => {
     // T-1141: readiness is shown once, in the app shell; the Dashboard no longer repeats it or polls for it
     const html = page(ist(D, '11:00:00')).html;
     expect(html).not.toMatch(/data-testid="readiness"|readinessReserve|System \d+\/\d+/);
-    expect(html).not.toContain('Index prices · ');   // T-1399: the index price age is in the Market & status panel
+    expect(html).not.toContain('Index prices · ');   // T-1399: the index price age is in the header strip
     expect(html).not.toContain('Kite indices');
-    expect(Object.keys(POLL_PATHS)).not.toContain('sessionToday');
     expect(breadthView({ data: {} }).main).toBe('Not available');
-    expect(eventsView(null, 'timed out').text).toBe('Events unavailable');
-    expect(eventsView({ calendar: { events_today: [] } }).text).toBe('No market events listed for today');
+    expect(eventsView(null, 'timed out')).toEqual({detail: 'timed out', groups: []});
+    expect(eventsView({ calendar: { events_today: [] } }).groups).toEqual([{when: 'Today', items: [], empty: 'No market events listed for today'}]);
     expect(eventsView({ calendar: { events_today: [] } }).detail).toContain('not a safety signal');
   });
   it('the page renders the reasons when the desk and the index feed are down', () => {
     const { view, html } = page(ist(D, '11:00:00'), { monitor: { data: null, error: 'HTTP 503' }, insight: { data: null, error: 'Kite session expired' } });
     const t = text(html);
     const kpis = dashboardKpis(view);
-    expect(kpis.find(k => k.id === 'day').reason).toContain('HTTP 503');
     expect(kpis.find(k => k.id === 'stocks').reason).toContain('Kite session expired');
+    expect(html).not.toContain('data-card="desk"');   // the monitor did not answer: no ideas line, never a 0
     expect(t).toContain('Kite session expired');
     expect(html).not.toContain('data-testid="daily-budget"');
   });
 });
 
 describe('from the desk', () => {
-  it('CHASE is the risk gate\'s premium_chase limit; premium shows now vs entry with its age', () => {
-    const f = premiumFacts(option('HDFCBANK', 10, 11.28), ist(D, '11:42:07'));
-    expect(f.chase).toBe(true);
-    expect(f.text).toBe('now 11.28 (ask) vs entry 10.00 (+12.8%) · 2 s');
-    expect(premiumFacts(option('RELIANCE', 31.2, 30.1), ist(D, '11:42:07')).text).toContain('vs entry 31.20 (−3.5%)');
-    expect(premiumFacts(option('X', 10, 10.5, null), ist(D, '11:42:07')).chase).toBe(false);   // no limit in the payload: never a number of ours
-  });
-  it('To approve: the first ideas waiting on the Desk, "top 4 of 5", CHASE, a link to the Desk (counts: Alert box)', () => {
+  // T-2507 (design 8.2): the To approve table (premium vs entry, CHASE / DECIDE) left; the Desk decides, the Dashboard
+  // says how many ideas wait, in one line that opens the Desk, and nothing at 0
+  it('Ideas on the Desk: one line "N waiting ›" to the Desk, hidden at 0, no internal words', () => {
     const five = { ...monitor, counts: { ...monitor.counts, queue: 5 } };
-    const d = toApprove(five, ist(D, '11:42:07'));
-    expect(d).toMatchObject({ count: 5, label: `top ${d.top.length} of 5` });
-    const t = text(page(ist(D, '11:42:07'), { monitor: { data: five, error: '' } }).html);
-    expect(t).toContain(`To approve · top ${d.top.length} of 5`);
-    expect(t).toContain('CHASE');
-    expect(t).toContain('Open the desk');
-    expect(t).not.toMatch(/Approve\b|Reject\b|Buy research|Sell research/);
+    expect(deskWaiting(five)).toEqual({ count: 5, asOf: monitor.as_of });
+    const html = page(ist(D, '11:42:07'), { monitor: { data: five, error: '' } }).html;
+    expect(html).toMatch(/data-card="desk"[\s\S]*Ideas on the Desk[\s\S]*href="\/orchestrator">5 waiting ›/);
+    expect(text(html)).not.toMatch(/CHASE|DECIDE|To approve|Premium now vs entry|Approve\b|Reject\b/);
+    const none = { ...monitor, counts: { ...monitor.counts, queue: 0 }, queue: { items: [] } };
+    expect(page(ist(D, '11:42:07'), { monitor: { data: none, error: '' } }).html).not.toContain('data-card="desk"');
   });
 });
 
 describe('no chart request before opening; research drawer on demand', () => {
   it('the page polls no chart endpoint and renders no chart or drawer until a company is opened', () => {
-    expect(Object.values(POLL_PATHS).some(p => /chart/i.test(p))).toBe(false);
     const { html } = page(ist(D, '11:00:00'));
     expect(html).not.toMatch(/<canvas|<svg[^>]*class="[^"]*recharts|company research/);
     const withDrawer = renderToStaticMarkup(<DashboardPrint view={buildView(inputs(ist(D, '11:00:00')))} ui={{ ...ui, research: 'BEL' }} set={set} universe={universe} now={ist(D, '11:00:00')} />);
@@ -410,27 +404,36 @@ describe('one canonical dashboard', () => {
   });
 });
 
-// T-1765 (owner 24 Oct: the heatmap "too low and feels like hiding below... keep in center"): on a 3- or 4-column grid the
-// heatmap is the second card (the first-fit packing then puts it at the top of the middle columns), at least two
-// columns wide and three rows tall, every other card one column wide, To approve (act-now) first. Narrower grids keep
-// the old reading order (heatmap last). The browser layout is t1765-dashboard-heatmap-centre.spec.ts.
-describe('T-1765 heatmap in the middle of the card grid', () => {
-  it('is the second card, wide (its height is its content, T-2115), beside one-column cards, on three and four columns', () => {
+// T-2507 (design 8.2, owner 31 Oct; old code: the heatmap was the second card on a 3- or 4-column grid, before NIFTY 50
+// today): the cards read in urgency order on every grid and in every phase: act now (Ideas on the Desk), then watch
+// (NIFTY plan, NIFTY 50 today, Bank NIFTY today, Events), then info (Sectors, Biggest moves, Heatmap, the phase card).
+// T-1765 keeps the heatmap wide beside one-column cards on the grids layout.json lists.
+describe('T-2507 Dashboard cards in urgency order (act now, watch, info)', () => {
+  const ACT = ['desk'], WATCH = ['niftyplan', 'n50', 'bank', 'events'], INFO = ['sectors', 'moves', 'heat', 'phase'];
+  const level = id => (ACT.includes(id) ? 0 : WATCH.includes(id) ? 1 : INFO.includes(id) ? 2 : 3);
+  it('puts every watch card before every info card, the heatmap after NIFTY 50 today, on every grid and phase', () => {
     const view = buildView(inputs(ist(D, '11:00:00')));
-    expect(view.desk.top.length, 'the fixture has ideas waiting on the Desk').toBeGreaterThan(0);
-    for (const cols of [3, 4]) {
-      const cards = dashboardCards({view, ui, set, universe, cols});
-      expect(cards.map(c => c.id).indexOf('heat'), `cols ${cols}`).toBe(1);
-      expect(cards[1].w).toBeGreaterThanOrEqual(2);
-      expect(cards.filter(c => c.id !== 'heat').every(c => (c.w || 1) === 1), 'side cards are one column').toBe(true);
-      expect(cards[0].id, 'the act-now card leads').toBe('approve');
+    expect(view.desk.count, 'the fixture has ideas waiting on the Desk').toBeGreaterThan(0);
+    for (const cols of [null, 1, 2, 3, 4]) for (const pagePhase of ['preopen', 'session', 'closed']) {
+      const ids = dashboardCards({view, ui, set, universe, cols, pagePhase}).map(c => c.id);
+      const at = `cols ${cols}, ${pagePhase}`;
+      expect(ids.every(id => level(id) < 3), `${at}: ${ids}`).toBe(true);
+      expect(ids.map(level), `${at}: ${ids}`).toEqual([...ids.map(level)].sort((a, b) => a - b));
+      expect(ids[0], at).toBe('desk');
+      for (const id of ['n50', 'bank', 'events', 'sectors', 'moves']) expect(ids.indexOf(id), `${at}: ${id} before the heatmap`).toBeLessThan(ids.indexOf('heat'));
     }
   });
-  it('keeps the heatmap last on a grid it cannot be centred in (two columns, or before the grid has measured)', () => {
+  it('T-2507 Y (design 8.2): the bank index card is "Bank NIFTY today" in plain words, never the feed name "NIFTY BANK"', () => {
+    const cards = dashboardCards({view: buildView(inputs(ist(D, '11:00:00'))), ui, set, universe, cols: 3});
+    expect(cards.find(c => c.id === 'bank').title).toBe('Bank NIFTY today');
+    expect(cards.find(c => c.id === 'n50').title).toBe('NIFTY 50 today');
+  });
+  it('keeps the heatmap wide beside one-column cards on three and four columns (T-1765)', () => {
     const view = buildView(inputs(ist(D, '11:00:00')));
-    for (const cols of [2, null]) {
-      const ids = dashboardCards({view, ui, set, universe, cols}).map(c => c.id);
-      expect(ids.indexOf('heat'), `cols ${cols}`).toBeGreaterThan(1);
+    for (const cols of [3, 4]) {
+      const cards = dashboardCards({view, ui, set, universe, cols});
+      expect(cards.find(c => c.id === 'heat').w, `cols ${cols}`).toBeGreaterThanOrEqual(2);
+      expect(cards.filter(c => c.id !== 'heat').every(c => (c.w || 1) === 1), 'other cards are one column').toBe(true);
     }
     expect(LAYOUT.dashboardHeat.byCols['2']).toBeUndefined();
   });
@@ -444,13 +447,13 @@ describe('teaching and phone', () => {
     expect(html).not.toContain('<b>Learn</b>');
     expect(html).toContain('Glossary');   // the heatmap card's Glossary button opens the drawer
     const glossary = text(renderToStaticMarkup(<GlossaryBody />));
-    for (const term of ['Breadth', 'Previous close', 'Gap', 'Day range', 'Frozen / auction']) expect(glossary).toContain(term);
-    expect(glossary).not.toMatch(/max pain|PCR|OI build/i);
+    for (const term of ['Breadth', 'Previous close', 'Opening gap', 'Day range', 'Frozen / auction']) expect(glossary).toContain(term);
+    expect(glossary).not.toMatch(/max pain|PCR|OI build|CHASE|India VIX/i);
   });
-  it('phone: section buttons Indices / Movers / Desk jump to the stacked cards', () => {
+  it('phone: section buttons Indices / Movers / Events jump to the stacked cards', () => {
     const html = renderToStaticMarkup(<DashboardView view={buildView(inputs(ist(D, '11:00:00')))} ui={ui} set={set} universe={universe} now={ist(D, '11:00:00')} />);
     expect(html).toMatch(/aria-label="Dashboard sections"/);
-    expect(text(html)).toMatch(/Indices Movers Desk/);
+    expect(text(html)).toMatch(/Indices Movers Events/);
   });
   it('T-2173 phone: no swipe hint (the KPI tiles wrap, nothing scrolls sideways)', () => {
     const html = renderToStaticMarkup(<DashboardView view={buildView(inputs(ist(D, '11:00:00')))} ui={ui} set={set} universe={universe} now={ist(D, '11:00:00')} />);
@@ -476,5 +479,122 @@ describe('plain dashboard toolbar and session wording', () => {
   });
   it('explains every why and glossary entry without internal IDs', () => {
     for (const value of [...Object.values(WHY), ...GLOSSARY.flat()]) expect(value).not.toMatch(/\b[DT]-\d{3}\b/);
+  });
+});
+
+// ── T-2507 (owner 31 Oct; design docs/designs/T-2507-one-job-per-page.md 8.2, 8.6): one job per page. The Dashboard
+// answers "how is the market moving, and what is the plan?". Old code: KPIs NIFTY range today / My day, net / Gap at the
+// open (percent); cards Breadth, Option chain · all indices, Levels to watch, Market news, To approve, Before you trade,
+// a ten-section Morning brief and an Evening recap of idea outcomes. SIMULATED payloads, fixed clock.
+const planBody = (extra = {}) => ({
+  as_of: `${D}T09:00:00+05:30`,
+  backdrop: { indices: { NIFTY: { pdh: 25150, pdl: 24980 }, BANKNIFTY: { pdh: 56600, pdl: 56200 } } },
+  calendar: { events_today: [{ kind: 'RBI_POLICY', label: 'RBI policy decision', symbols: [] }] },
+  morning_brief: { bias: { value: 'TREND_UP', as_of: `${D}T09:00:00+05:30`, stale: false },
+    yesterday: { total_r: 1.5, wins: 2, losses: 1, as_of: `${D}T08:00:00+05:30` } },
+  session_plan: { bias: { value: 'TREND_UP', as_of: `${D}T09:00:00+05:30`, stale: false },
+    today: { status: 'APPROVED', set_at_ist: '09:30', levels: { bullish_above: 25150, bearish_below: 25000, upside: [25220] } }, history: [] },
+  evening_recap: { visible: false, session: D, ideas: 4, hits: 2, stops: 1, total_r: 1.25 },
+  ...extra,
+});
+const withPlan = (hms, extra = {}, day = D) => page(ist(day, hms), { plan: { data: planBody(extra), error: '' } });
+
+describe('T-2507 the Dashboard KPI strip (design 8.2)', () => {
+  it('six tiles in the design order, one short label each', () => {
+    const kpis = dashboardKpis(withPlan('11:00:00').view);
+    expect(kpis.map(k => k.label)).toEqual(['Opening gap', 'Market trend', 'Stocks up / down', 'Sectors up', 'Next event', 'News on your trades']);
+  });
+  it('Opening gap: points after the open, the pre-open price before it, "Closed until" on a weekend', () => {
+    const gap = id => dashboardKpis(id).find(k => k.id === 'gap');
+    // open 25,090 vs previous close 25,079.6
+    expect(gap(withPlan('11:00:00').view)).toMatchObject({ value: '+10', unit: 'pts', change: '▲ +0.04%' });
+    const pre = gap(page(ist(D, '09:12:00'), { insight: insightAt(`${D}T09:11:30+05:30`) }).view);
+    expect(pre).toMatchObject({ value: '+105', unit: 'pts' });
+    expect(pre.change).toMatch(/^pre-open price vs close · ▲ \+0\.42%$/);
+    const sat = page(ist('2026-10-17', '10:00:00'), { insight: insightAt('2026-10-16T15:30:00+05:30') }).view;
+    expect(gap(sat)).toMatchObject({ label: 'Closed until', value: 'Mon 19 Oct 09:15' });
+  });
+  it('Market trend is the plan\'s bias in words, said once on the page', () => {
+    const { view, html } = withPlan('11:00:00');
+    expect(dashboardKpis(view).find(k => k.id === 'trend').value).toBe('Trend up');
+    expect(text(html).match(/Trend up/g) || []).toHaveLength(1);   // KPI only: the plan card no longer repeats the bias
+  });
+  it('Next event: today\'s while the session runs, the next session\'s after the close', () => {
+    expect(dashboardKpis(withPlan('11:00:00').view).find(k => k.id === 'event')).toMatchObject({ value: 'RBI policy decision', change: 'Today' });
+    const after = withPlan('18:00:00', { calendar: { events_today: [], events_next: { session: '2026-10-09', items: [{ label: 'TCS results', symbols: ['TCS'] }] } } });
+    expect(dashboardKpis(after.view).find(k => k.id === 'event')).toMatchObject({ value: 'TCS results (TCS)', change: 'Next session · Fri 9 Oct' });
+  });
+  it('News on your trades counts the stories naming the trader\'s symbols and opens the News page', () => {
+    const news = { data: { fetchedAt: `${D}T11:40:00+05:30`, items: [{ id: 1, title: 'x', tickers: ['RELIANCE'] }, { id: 2, title: 'y', tickers: ['ITC'] }] }, error: '' };
+    const mine = { ...monitor, active: [], queue: { items: [{ event_id: 'r1', symbol: 'RELIANCE' }] } };
+    const view = buildView(inputs(ist(D, '11:00:00'), { news, monitor: { data: mine, error: '' } }));
+    expect(dashboardKpis(view).find(k => k.id === 'news')).toMatchObject({ value: '1', unit: 'story', change: 'RELIANCE' });
+    const html = renderToStaticMarkup(<DashboardView view={view} ui={ui} set={set} universe={universe} now={ist(D, '11:00:00')} />);
+    expect(html).not.toMatch(/data-testid="dash-news"|Market news/);
+  });
+});
+
+describe('T-2507 the Dashboard cards (design 8.2)', () => {
+  it('the deleted cards stay deleted: breadth, option chain, levels to watch, market news, to approve, before you trade', () => {
+    for (const hms of ['08:55:00', '11:00:00', '18:00:00']) {
+      const { html } = withPlan(hms);
+      expect(html).not.toMatch(/data-card="(breadth|oichain|plan|news|approve|pre|brief|recap)"/);
+      expect(text(html)).not.toMatch(/Option chain|Levels to watch|Market news|To approve|Before you trade|PCR|Max pain/);
+    }
+  });
+  it('urgency order: Ideas on the Desk, then the watch cards (plan, indices, events), then the information cards', () => {
+    const view = withPlan('11:00:00').view;
+    const ids = dashboardCards({ view, ui, set, universe, cols: 2 }).map(c => c.id);
+    expect(ids).toEqual(['desk', 'niftyplan', 'n50', 'bank', 'events', 'sectors', 'moves', 'heat', 'phase']);
+  });
+  it('NIFTY plan: at most three lines, the two levels and where NIFTY is against them', () => {
+    const { html } = withPlan('11:00:00');
+    const card = html.slice(html.indexOf('data-card="niftyplan"'), html.indexOf('data-card="n50"'));
+    const face = card.slice(0, card.indexOf('data-testid="nifty-plan-tiles"'));
+    expect((face.match(/<p /g) || []).length).toBeLessThanOrEqual(3);
+    expect(text(face)).toMatch(/Bullish above 25,150 Bearish below 25,000 NIFTY is above the bullish level/);
+    expect(text(face)).not.toMatch(/Bias|set 09:30|then 25,220|window/);   // status, set time and next levels: the drawer
+  });
+  it('the index cards mark yesterday\'s high and low and today\'s open on the range bar', () => {
+    const { html } = withPlan('11:00:00');
+    const n50 = html.slice(html.indexOf('data-card="n50"'), html.indexOf('data-card="bank"'));
+    expect(n50).toContain('data-testid="yesterday-high"');
+    expect(n50).toContain('data-testid="yesterday-low"');
+    expect(n50).toContain('data-testid="open-marker"');
+    expect(n50).toMatch(/aria-label="Today 25,061\.00 to 25,201\.00, open 25,090\.00, yesterday 24,980\.00 to 25,150\.00/);
+    expect(text(n50)).not.toMatch(/Close 25,184/);   // the off-market "Close ..." line left: the header strip shows prices
+  });
+  it('Events: today in session; today and the next session after the close; Monday on a weekend', () => {
+    const groups = (hms, day = D, extra = {}) => buildView(inputs(ist(day, hms), { plan: { data: planBody(extra), error: '' } })).events.groups.map(g => g.when);
+    expect(groups('11:00:00')).toEqual(['Today']);
+    expect(groups('18:00:00')).toEqual(['Today', 'Next session · Fri 9 Oct']);
+    expect(groups('10:00:00', '2026-10-17')).toEqual(['Next session · Mon 19 Oct']);
+    const unserved = eventsView(planBody(), '', phaseAt(config, ist('2026-10-17', '10:00:00')), '2026-10-19').groups[0];
+    expect(unserved).toMatchObject({ items: [], empty: 'Not available · the plan lists today\'s events only' });
+  });
+});
+
+describe('T-2507 the phase card (design 8.2 / 8.6)', () => {
+  const plan = planBody();
+  it('before the open: Morning brief with yesterday\'s result only (no levels, calendar, sectors, movers, PCR, VIX)', () => {
+    expect(phaseCardView(at('08:55:00'), plan)).toMatchObject({ title: 'Morning brief', lines: ['Ideas yesterday +1.50 R · 2 reached Target 1 · 1 hit the stop'] });
+    const t = text(withPlan('08:55:00').html);
+    expect(t).not.toMatch(/Key levels|Today’s calendar|Top movers|India VIX|PCR|F&O ban list/);
+  });
+  it('in the session: Yesterday\'s result, one line', () => {
+    expect(phaseCardView(at('11:00:00'), plan)).toMatchObject({ title: 'Yesterday\'s result', lines: ['Ideas yesterday +1.50 R · 2 reached Target 1 · 1 hit the stop'] });
+  });
+  it('after the close: Evening recap, market only, with Ideas today and Add evening notes (no Ideas / Hits / Stops / Total R)', () => {
+    const v = phaseCardView(at('18:00:00'), { ...plan, evening_recap: { ...plan.evening_recap, visible: true } });
+    expect(v.title).toBe('Evening recap');
+    expect(v.links.map(l => [l.text, l.href])).toEqual([['Ideas today ›', '/orchestrator?review=today'],
+      ['Add evening notes ›', '/personal-trades?tab=history#evening-notes']]);
+    const t = text(withPlan('18:00:00', { evening_recap: { ...plan.evening_recap, visible: true } }).html);
+    expect(t).not.toMatch(/\bHits\b|\bStops\b|Total R|Biggest mover|\+1\.25 R/);
+  });
+  it('weekend: the last session, this week\'s result and the evening notes as links', () => {
+    const v = phaseCardView(phaseAt(config, ist('2026-10-17', '10:00:00')), plan);
+    expect(v).toMatchObject({ title: 'Last session', lines: ['Last session: Fri 16 Oct'] });
+    expect(v.links.map(l => l.href)).toEqual(['/orchestrator?review=today', '/personal-trades?tab=history', '/personal-trades?tab=history#evening-notes']);
   });
 });

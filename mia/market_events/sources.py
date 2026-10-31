@@ -18,14 +18,14 @@ from urllib.parse import urlsplit
 
 import httpx
 
-import market_schedule
+import shared.session
 from market_events.store import IST
 
 
 def _expiry_hhmm(day: str) -> str:
     """Expiry instant shown on the calendar, from config/session_schedule.yaml (T-360); '' when no era covers it."""
     try:
-        t = market_schedule.load().index_option_expiry_instant(date.fromisoformat(day))
+        t = shared.session.load().index_option_expiry_instant(date.fromisoformat(day))
     except ValueError:
         return ""
     return t.strftime("%H:%M") if t else ""

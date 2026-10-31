@@ -8,9 +8,9 @@
 import {useState} from 'react';
 import {KITE_LOGIN_PATH, disconnectKite, getKiteDiagnostics, saveKiteAppCredentials} from '@/lib/api-client';
 import {copyPlainText} from '@/lib/clipboard';
-import {KITE_DOC, PROBE_LABEL, keyHintText, probeCause} from './model';
-import {Banner, LearnLine, Tag, Why} from './parts';
-import {LEARN} from './teaching';
+import {PROBE_LABEL, keyHintText, probeCause} from './model';
+import {KITE_TOKEN} from '@/lib/kite-state';
+import {Banner, Tag, Why} from './parts';
 import styles from './Settings.module.css';
 
 export const KITE_TEXT = {
@@ -69,8 +69,9 @@ export function DiagnosticsTable({result, status}) {
   );
 }
 
-/** The PC's Kite section. `state` = kiteState(...); `status` = the server's status body (or null). */
-export function KiteConnection({state, status, redirect, cashLine, learn, onChanged, initialDiag = null}) {
+/** The PC's Kite section (System › Kite and accounts). `state` = kiteTabView(...); `status` = the server's status body
+ * (or null). T-2507: no cash line here (cash and the money needed per lot are the Desk Size card's, design 8.1). */
+export function KiteConnection({state, status, redirect, onChanged, initialDiag = null}) {
   const [form, setForm] = useState({apiKey: '', apiSecret: ''});
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState('');
@@ -107,20 +108,18 @@ export function KiteConnection({state, status, redirect, cashLine, learn, onChan
   };
 
   return (
-    <section className={styles.card} aria-labelledby="kite-h">
+    <section className={`${styles.root} ${styles.card}`} aria-labelledby="kite-h">
       <h2 id="kite-h" className={styles.h2}>
         Zerodha Kite connection <Tag tone={state.tone}>{state.tag}</Tag>
         <Why>Kite gives one session per API key; the live machine owns it, and a login on the development PC logs it out.
           MarketMind reads only (a read-only tool allowlist; order tools are excluded). Static-IP registration under SEBI&apos;s
           retail-API framework concerns order APIs: not needed here (no order tools), UNVERIFIED against the circular.</Why>
       </h2>
-      <LearnLine on={learn}>{LEARN.kite}</LearnLine>
       {state.banner ? <Banner tone={state.tone === 'crit' ? 'crit' : 'warn'} word={state.tag}>{state.banner}</Banner> : null}
       <dl className={styles.kv}>
         <div><dt>Session</dt><dd>{state.line}</dd></div>
         <div><dt>API key</dt><dd>{keyHintText(status?.apiKeyHint)}</dd></div>
         <div><dt>User</dt><dd>not reported by the MarketMind server&apos;s status (masked user ID not available)</dd></div>
-        <div><dt>Today&apos;s start-of-day cash</dt><dd>{cashLine}</dd></div>
       </dl>
 
       <ol className={styles.steps}>
@@ -167,7 +166,7 @@ export function KiteConnection({state, status, redirect, cashLine, learn, onChan
         <button type="button" className={`${styles.btn} ${styles.neg}`} onClick={disconnect} disabled={busy === 'disc' || !status?.hasAccessToken}>Disconnect</button>
         <span className={styles.note}>{KITE_TEXT.disconnect} Asks to confirm.</span>
       </div>
-      <p className={styles.note}>Session expiry: {KITE_DOC.sessionEndIst} IST the next day (<a href={KITE_DOC.url} target="_blank" rel="noopener noreferrer">{KITE_DOC.source}</a>, read {KITE_DOC.read}).</p>
+      <p className={styles.note}>Session expiry: {KITE_TOKEN.expiresAt} IST the next day (<a href={KITE_TOKEN.url} target="_blank" rel="noopener noreferrer">{KITE_TOKEN.source}</a>, read {KITE_TOKEN.read}).</p>
       {msg ? <p className={styles.msg} role="status">{msg}</p> : null}
     </section>
   );

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { loadMachine } from '@/components/session/server-config';
+import { loadMachine } from '@/components/system/server-config';
 import { accessRole } from '@/lib/host-guard.mjs';
 import versionSource from '@/lib/version-source.cjs';
 

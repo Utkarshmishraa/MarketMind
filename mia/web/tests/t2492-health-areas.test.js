@@ -1,20 +1,22 @@
 import {describe, expect, it} from 'vitest';
-import {DETAIL_LINKS, HEALTH_AREAS, healthAreas, healthKpis, healthSummary, incidentsItem, loginNotice, plainIncident} from '../components/system/health-summary';
+import {DETAIL_LINKS, HEALTH_AREAS, healthAreas, healthKpis, healthSummary, incidentsItem, loginNotice, needsFixing, plainIncident} from '../components/system/health-summary';
+import {servedReadiness} from './support/served-readiness.js';
 import {reliabilityCard} from '../components/system/reliability-model';
 import {internalTokens} from '../lib/ui-core/plain-words.js';
 import BOARD_LIVE from './fixtures/t1623-board-live-24-oct.json';
 import STORAGE from './fixtures/t1516-storage-view.json';
 
 // T-2492 (owner 30 Oct night: "all text ... user should look at the screen and understand what has to be done ... club
-// them, show similar details in the same places"): System › Health grouped into four areas (Trading readiness,
-// Automation, Safety, AI), a 2-4 word state per item, what to do only where something is not fine, one KPI per area,
-// plain incident lines, five reliability tiles. SIMULATED bodies shaped like the live payloads; a fixed clock.
-const NOW = Date.parse('2026-10-30T20:00:00+05:30');
+// them, show similar details in the same places"); T-2507 (design 8.2): System › Health grouped into Needs fixing and four
+// areas (Trading readiness, Automation, Safety, AI), a short state per item, what to do only where something is not
+// fine, the five KPIs (Ready to trade, Kite, Services, Tonight's jobs, Backups), plain incident lines, five reliability
+// tiles. T-2509 W: the readiness items and the Ready verdict are the server's header.readiness. SIMULATED bodies.
 const clone = x => JSON.parse(JSON.stringify(x));
 function calmBoard() {
   const b = clone(BOARD_LIVE);
   b.header.overall = 'OK';
   b.header.incidents_today = {status: 'OK', count: 0, needs_human: 0, latest: []};
+  b.header.readiness = servedReadiness();
   b.cards = b.cards.map(c => ({...c, health: 'OK', message: undefined, restarts_24h: 0}));
   b.ai.runtime = {...b.ai.runtime, runtime_reachable: true, text_ready: true};
   return b;
@@ -22,96 +24,107 @@ function calmBoard() {
 const chainOk = {session: '2026-10-30', done: true, finished_at: '2026-10-30T13:40:00Z', counts: {ok: 12},
   jobs: Array.from({length: 12}, (_, i) => ({job: `job_${i}`, status: 'SUCCESS'})), failed: [], waiting: [], critical_not_ok: []};
 const storageOk = {...STORAGE, backups: STORAGE.backups.map(b => ({...b, level: 'ok', word: 'Done'}))};
-const calm = () => ({board: calmBoard(), batch: {chain: chainOk, ban_list: {session: '2026-10-30', trading_day: true, loaded: true}},
-  kite: {hasApiKey: true, connected: true}, storage: storageOk, collection: {level: 'ok'}, now: NOW});
+const calm = () => ({board: calmBoard(), batch: {chain: chainOk}, storage: storageOk});
 const areaOf = (areas, id) => areas.find(a => a.id === id);
 
-describe('T-2492 Health areas', () => {
-  it('groups every item into exactly one area, each fact once', () => {
+describe('T-2492 / T-2507 Health areas and Needs fixing', () => {
+  it('groups every item into exactly one area, each fact once, in the design order', () => {
     const areas = healthAreas(healthSummary(calm()));
     expect(areas.map(a => [a.id, a.items.map(x => x.id)])).toEqual([
-      ['trading', ['kite', 'ban', 'market']], ['automation', ['jobs', 'services']], ['safety', ['backups', 'incidents']], ['ai', ['ai']]]);
+      ['trading', ['kite', 'ban', 'cal', 'data', 'market', 'cash']], ['automation', ['jobs', 'services', 'rec']],
+      ['safety', ['backups', 'incidents']], ['ai', ['ai']]]);
     const all = areas.flatMap(a => a.items.map(x => x.id));
     expect(new Set(all).size).toBe(all.length);
-    expect(areas.every(a => a.level === 'info' && a.fine === a.items.length && !a.needs.length)).toBe(true);
+    expect(areas.every(a => a.level === 'info' && a.fine === a.items.length && !a.needs.length && !a.moved)).toBe(true);
   });
 
-  it('an area with an act item leads, its not-fine items first with what to do; fine items carry no todo or button', () => {
+  it('an act-now item moves to Needs fixing (its area says so); watch items lead their area with what to do', () => {
     const r = calm();
     r.storage = STORAGE;                                        // nightly snapshot failed (act), external drive waiting
-    r.batch.ban_list.loaded = false;                            // ban list missing: act
-    const areas = healthAreas(healthSummary(r));
-    expect(areas.map(a => [a.id, a.level])).toEqual([['trading', 'act'], ['safety', 'act'], ['automation', 'info'], ['ai', 'info']]);
-    expect(areaOf(areas, 'trading').items.map(x => x.id)).toEqual(['ban', 'kite', 'market']);   // not fine first
-    expect(areaOf(areas, 'trading').fine).toBe(2);
-    for (const x of areas.flatMap(a => a.items)) {
+    r.board.header.readiness = servedReadiness({ban: {level: 'act', words: 'Ban list missing: stock-option ideas are held'},
+      data: {level: 'watch', words: 'Capture gap: newest tick 300 s old (limit 60 s)'}});
+    const s = healthSummary(r);
+    expect(needsFixing(s).map(x => x.id)).toEqual(['ban', 'backups']);
+    const areas = healthAreas(s);
+    expect(areas.map(a => [a.id, a.level, a.moved])).toEqual([['trading', 'act', 1], ['automation', 'info', 0], ['safety', 'act', 1], ['ai', 'info', 0]]);
+    expect(areaOf(areas, 'trading').items.map(x => x.id)).toEqual(['data', 'kite', 'cal', 'market', 'cash']);
+    for (const x of s.items) {
       if (x.urgency === 'info') expect([x.todo, x.action], x.id).toEqual([null, null]);
       else expect(x.todo && x.action, x.id).toBeTruthy();
     }
-    const backups = areaOf(areas, 'safety').items[0];
-    expect(backups).toMatchObject({id: 'backups', state: '1 failed', meta: '2 of 4 current', sub: 'Nightly snapshot failed, External drive copy waiting'});
+    expect(needsFixing(s)[0]).toMatchObject({id: 'ban', state: 'Ban list missing: stock-option ideas are held', action: {kind: 'ban', label: 'Fix the ban list'}});
+    expect(needsFixing(s)[1]).toMatchObject({id: 'backups', state: '1 failed', meta: '2 of 4 current', sub: 'Nightly snapshot failed, External drive copy waiting'});
   });
 
-  it('a short state (2-4 words) and a short meta for every item; the long sentence stays in `text` for the drawer', () => {
+  it('a short state and a short meta for every item; no internal code on screen', () => {
     const r = calm();
     r.board = clone(BOARD_LIVE);   // the live 24 Oct board: WARN jobs card, 3 incidents
+    r.board.header.readiness = servedReadiness({jobs: {level: 'watch', words: 'A nightly job failed'}});
     r.storage = STORAGE;
     for (const x of healthSummary(r).items) {
-      expect(x.state.split(/\s+/).length, `${x.id}: ${x.state}`).toBeLessThanOrEqual(4);
+      expect(x.state.length, `${x.id}: ${x.state}`).toBeLessThanOrEqual(48);
       expect(x.meta.length, `${x.id}: ${x.meta}`).toBeLessThanOrEqual(24);
-      expect(x.text.length).toBeGreaterThan(x.state.length);
       expect(internalTokens(`${x.state} ${x.meta} ${x.sub}`), x.id).toEqual([]);
     }
   });
 
-  it('links each area to its technical tabs instead of repeating their details', () => {
-    expect(HEALTH_AREAS.find(a => a.id === 'trading').links.map(l => l[0])).toEqual(['/system?view=settings', '/system?view=checks']);
-    expect(DETAIL_LINKS.kite[0]).toBe('/system?view=settings');
+  it('links each area to its technical tabs (the five-tab names) instead of repeating their details', () => {
+    expect(HEALTH_AREAS.find(a => a.id === 'trading').links.map(l => l[0])).toEqual(['/system?view=kite', '/system?view=services']);
+    expect(DETAIL_LINKS.kite[0]).toBe('/system?view=kite');
     expect(DETAIL_LINKS.backups[0]).toBe('/system?view=storage');
-    expect(DETAIL_LINKS.jobs[0]).toBe('/system?view=jobs');
+    expect(DETAIL_LINKS.jobs[0]).toBe('/system?view=services');
     expect(DETAIL_LINKS.ai[0]).toBe('/system?tab=ai');
-    const s = healthSummary(calm());
-    expect(s.items.find(x => x.id === 'kite').text).not.toMatch(/cash|key|permission/i);   // Kite details live on the Kite tab
+    expect(Object.values(DETAIL_LINKS).map(l => l[0]).join(' ')).not.toMatch(/view=(settings|jobs|checks|accounts)/);
   });
 });
 
-describe('T-2492 Health KPIs: needs you now + one tile per area', () => {
-  it('all fine: 0 needs you, each area its own word, AI its state', () => {
-    const s = healthSummary(calm());
-    const k = healthKpis(s, healthAreas(s));
-    expect(k.map(x => [x.id, x.value, x.state])).toEqual([['needs', '0', 'ok'], ['trading', 'Ready', 'ok'], ['automation', 'Running', 'ok'],
-      ['safety', 'Safe', 'ok'], ['ai', 'Ready', 'ok']]);
-    expect(k.find(x => x.id === 'trading').change).toBe('3 of 3 fine');
+describe('T-2507 Health KPIs: Ready to trade, Kite, Services, Tonight\'s jobs, Backups', () => {
+  it('all fine: Ready, Kite good until, n of m up, n of m jobs, n of m backups', () => {
+    const k = healthKpis(healthSummary(calm()));
+    expect(k.map(x => x.label)).toEqual(['Ready to trade', 'Kite', 'Services', 'Tonight’s jobs', 'Backups']);
+    expect(k.map(x => [x.id, x.value, x.state])).toEqual([['ready', 'Ready', 'ok'], ['kite', 'OK until 06:00', 'ok'], ['services', '7 of 7', 'ok'],
+      ['jobs', '12 of 12', 'ok'], ['backups', '4 of 4', 'ok']]);
     for (const x of k) {
-      expect(String(x.value).length, x.id).toBeLessThanOrEqual(10);
-      expect(String(x.change || '').length, x.id).toBeLessThanOrEqual(12);
+      expect(String(x.value).length, x.id).toBeLessThanOrEqual(14);
+      expect(String(x.change || '').length, x.id).toBeLessThanOrEqual(20);
     }
   });
 
-  it('logged out: Needs you 1 names Kite login; the Trading tile is act now', () => {
+  it("a dev PC: the Kite tile says Dev PC (the server's state), never OK (local copy 31 Oct showed 'OK')", () => {
     const r = calm();
-    r.kite = {hasApiKey: true, connected: false};
+    r.board.header.readiness = servedReadiness({kite: {level: 'info', state: 'dev', machine: 'dev', words: 'Dev PC: no Kite login, by design', valid_until: null}});
+    const k = Object.fromEntries(healthKpis(healthSummary(r)).map(x => [x.id, x]));
+    expect(k.kite).toMatchObject({value: 'Dev PC', change: 'no login, by design', state: 'ok'});
+  });
+  it('logged out: Ready to trade says 1 to fix and names Kite login (the server\'s verdict); Kite is red; AI off is no KPI', () => {
+    const r = calm();
+    r.board.header.readiness = servedReadiness({kite: {level: 'act', words: 'Kite login needed: the token has expired'}});
     r.board.ai = {state: 'UNAVAILABLE', message: 'AI is off (on demand; trading never waits on it)'};
-    const s = healthSummary(r);
-    const k = Object.fromEntries(healthKpis(s, healthAreas(s)).map(x => [x.id, x]));
-    expect(k.needs).toMatchObject({value: '1', state: 'crit', change: 'Kite login'});
-    expect(k.trading).toMatchObject({value: 'Act now', state: 'crit', change: 'Kite login'});
-    expect(k.ai).toMatchObject({value: 'Off', state: 'act'});
+    const k = Object.fromEntries(healthKpis(healthSummary(r)).map(x => [x.id, x]));
+    expect(k.ready).toMatchObject({value: '1 to fix', state: 'crit', change: 'Kite login'});
+    expect(k.kite).toMatchObject({value: 'Act now', state: 'crit', help: 'Kite login needed: the token has expired'});
+    expect(k.ai).toBeUndefined();
+  });
+
+  it('an older board without readiness: Ready to trade is "Not checked", never Ready', () => {
+    const r = calm();
+    delete r.board.header.readiness;
+    const k = Object.fromEntries(healthKpis(healthSummary(r)).map(x => [x.id, x]));
+    expect(k.ready).toMatchObject({value: 'Not checked', state: 'act'});
   });
 
   it('loading until the cards are placed', () => {
-    const s = healthSummary(calm());
-    expect(healthKpis(s, healthAreas(s), false).every(x => x.loading && x.value === null)).toBe(true);
+    expect(healthKpis(healthSummary(calm()), false).every(x => x.loading && x.value === null)).toBe(true);
   });
 });
 
 describe('T-2492 incidents in plain words', () => {
   it('the newest incident is one plain line (service label + first clause); the full text stays for the drawer', () => {
-    const labels = {ai: 'AI', decisions: 'Decisions', web: 'Web'};
+    const labels = {ai: 'AI', ideas: 'Ideas', web: 'Web'};
     expect(plainIncident('ai: recreated (container recreated by a deploy or compose up: image marketmind/ai:prod, new container 999626a0cd53, star', labels))
       .toBe('AI: recreated by a deploy or compose up');
-    expect(plainIncident('decisions: deploying (container created during a deploy (maintenance flag)); live-signals: deploying (container created ', labels))
-      .toBe('Decisions: created during a deploy · +1 more');
+    expect(plainIncident('ideas: deploying (container created during a deploy (maintenance flag)); collector: deploying (container created ', labels))
+      .toBe('Ideas: created during a deploy · +1 more');
     expect(plainIncident('web: report (container exited (Docker restarts it)); trades: report (x); live-signal', labels)).toBe('Web: exited · +2 more');
     const live = incidentsItem({board: BOARD_LIVE});
     expect(live).toMatchObject({urgency: 'info', state: '3 handled', meta: 'newest 05:59', sub: '05:59 AI: recreated by a deploy or compose up'});

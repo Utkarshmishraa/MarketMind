@@ -4,7 +4,8 @@ import s from './MarketInsight.module.css';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
 import { BtnGroup, BuildupPill, DataStateBar, Panel, Pill } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
-import { DASH, fixed, isNum, lakhs, rupees, price, strike as fmtStrike } from './lib/format';
+import { DASH, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
+import { exactMoney, fixed } from '@/lib/ui-core/money.js';
 import { BUILDUP_KEYS, buildupLabel } from './lib/labels';
 
 // Original strike_lab.js (STRIKE BUILDUP LAB): pair badge with market-closed tag, Live / Historical, date picker,
@@ -66,7 +67,7 @@ export function StrikeCard({ x }) {
   return (
     <div className={s.hud}>
       <Pill>{x.option_type}</Pill><strong>{fmtStrike(x.strike)}</strong>{x.is_atm ? <Pill tone="watch">ATM strike</Pill> : null}<BuildupPill value={x.buildup_type} side={x.option_type} />
-      <span>LTP (price): <b>{rupees(x.ltp)} ({x.price_pchange >= 0 ? '+' : ''}{x.price_pchange}%)</b></span>
+      <span>LTP (price): <b>{exactMoney(x.ltp)} ({x.price_pchange >= 0 ? '+' : ''}{x.price_pchange}%)</b></span>
       <span>Open interest: <b>{lakhs(x.oi)} ({x.oi_pchange >= 0 ? '+' : ''}{x.oi_pchange}%)</b></span>
       <span>OI change: <b>{lakhs(x.oi_chg, { sign: true })}</b></span>
       <span>Traded volume: <b>{lakhs(x.volume)}</b></span>

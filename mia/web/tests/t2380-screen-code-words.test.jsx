@@ -2,7 +2,6 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {caseCards} from '../components/desk/deskCards.jsx';
 import {DrawerBody} from '../components/dashboard/ResearchDrawer.jsx';
-import {marketContextStatusText} from '../components/desk/MarketContextCard.jsx';
 import {niftyAgeText, niftyFactRows} from '../components/desk/NiftyDrawer.jsx';
 
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -27,13 +26,6 @@ describe('T-2380 Dashboard and Desk fact words', () => {
     const html = renderToStaticMarkup(<DrawerBody symbol="NIFTY" item={{currentPrice: 22000, quoteTimestamp: '2026-10-30T03:00:00Z', quoteStatus: 'LAST_CLOSE'}} indexName="NIFTY 50" now={Date.parse('2026-10-30T03:01:00Z')} />);
     expect(text(html)).toContain('last close');
     expect(text(html)).not.toContain('LAST_CLOSE');
-  });
-
-  it('renders Market context agreement codes in sentence case', () => {
-    expect(marketContextStatusText('ALIGNED')).toBe('Aligned');
-    expect(marketContextStatusText('CONFLICTING')).toBe('Conflicting');
-    expect(marketContextStatusText('NEUTRAL')).toBe('Neutral');
-    expect(marketContextStatusText('STALE')).toBe('Stale');
   });
 
   it('renders NIFTY drawer source and age codes in words', () => {

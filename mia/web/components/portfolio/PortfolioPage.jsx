@@ -2,10 +2,9 @@
 
 import { useState, useCallback, useRef, useEffect, useMemo, useDeferredValue } from 'react';
 import dynamic from 'next/dynamic';
-import {useDataset} from '@/hooks/query-core';
 import { randomId } from '@/lib/uuid';
 import styles from '@/app/portfolio/portfolio.module.css';
-import {fmtRupees} from '@/lib/personal-trades';
+import {exactMoney, fixed} from '@/lib/ui-core/money.js';
 import {holdingsKpis, kiteFigures} from './holdings-template';
 import {buildHoldingsView} from './holdings-view';
 import {holdingsViewCards} from './holdings-cards.jsx';
@@ -35,13 +34,11 @@ function holdingDecisionTone(recommendation) {
   if (['ADD_AGGRESSIVE', 'ADD_ON_DIPS'].includes(key)) return 'var(--buy-text)';
   return 'var(--watch-text)';
 }
-function fmt(v, d = 2) { return n(v).toFixed(d); }
-function fmtCur(v) { return fmtRupees(v, {signed: false}); }
 const HIDDEN = '—';
 const selectAi = board => board.ai;
-/** The currency formatter for this browser: fmtCur on this PC, a dash elsewhere (and before mount). */
+/** The currency formatter for this browser: rupees with paise on this PC, a dash elsewhere (and before mount). */
 export function rupeeFormatter(showRupees) {
-  return showRupees ? fmtCur : () => HIDDEN;
+  return showRupees ? v => exactMoney(v) : () => HIDDEN;
 }
 function pnlColor(v) { return n(v) > 0 ? 'var(--up)' : n(v) < 0 ? 'var(--down)' : 'var(--muted)'; }
 // T-913: live prices stream while the exchange session runs, by the one client session check (lib/trading-window
@@ -329,7 +326,7 @@ function SignalBadge({ value }) {
       padding: '2px 7px', borderRadius: 999, fontSize: 12, fontWeight: 700,
       background: `color-mix(in srgb, ${tone} 12%, transparent)`, color: tone, fontFamily: "'IBM Plex Mono',monospace", whiteSpace: 'nowrap',
     }}>
-      {v >= 0 ? '+' : '−'}{fmt(Math.abs(v))}%
+      {v >= 0 ? '+' : '−'}{fixed(n(Math.abs(v)))}%
     </span>
   );
 }
@@ -366,7 +363,7 @@ function PortfolioDecisionCard({ decision, onOpen, showRupees = false }) {
           <div>
             <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text)', fontFamily: "'IBM Plex Mono',monospace" }}>{decision.symbol}</div>
             <div style={{ marginTop: 3, fontSize: 12, color: 'var(--muted)' }}>
-              {position.pnlPct == null ? 'Position context available' : `${position.pnlPct >= 0 ? '+' : ''}${fmt(position.pnlPct)}% since entry`}
+              {position.pnlPct == null ? 'Position context available' : `${position.pnlPct >= 0 ? '+' : ''}${fixed(n(position.pnlPct))}% since entry`}
             </div>
           </div>
           <span style={{
@@ -385,7 +382,7 @@ function PortfolioDecisionCard({ decision, onOpen, showRupees = false }) {
           {[
             ['Evidence agreement', `${Math.round(n(decision.confidence))}%`],
             ['Readiness', `${readiness}%`],
-            ['Health', health == null ? '—' : `${fmt(health, 0)}/100`],
+            ['Health', health == null ? '—' : `${fixed(n(health), 0)}/100`],
           ].map(([label, value]) => (
             <div key={label} style={{ padding: '6px 7px', borderRadius: 7, background: 'var(--surface-soft)', border: '1px solid var(--surface-soft)' }}>
               <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{label}</div>
@@ -432,15 +429,15 @@ export function HoldingsSummary({ summary, showRupees = false }) {
   return (
     <PageGrid column="sm" label="Portfolio summary figures">
       {!showRupees && <Card title="Portfolio figures"><p role="note">Rupee figures appear after the trusted app location is confirmed.</p>
-        <StatTile label="TOTAL P&L" value={`${summary.totalPnlPct >= 0 ? '+' : ''}${fmt(summary.totalPnlPct)}%`} footnote="Overall return" />
-        <StatTile label="DAY GAIN" value={`${dayGainPct >= 0 ? '+' : ''}${fmt(dayGainPct)}%`} />
+        <StatTile label="TOTAL P&L" value={`${summary.totalPnlPct >= 0 ? '+' : ''}${fixed(n(summary.totalPnlPct))}%`} footnote="Overall return" />
+        <StatTile label="DAY GAIN" value={`${dayGainPct >= 0 ? '+' : ''}${fixed(n(dayGainPct))}%`} />
         <StatTile label="WINNERS / LOSERS" value={`${summary.winners} ↑  ${summary.losers} ↓`} />
       </Card>}
       {showRupees && <>
-        <StatTile label="INVESTED" value={fmtCur(summary.totalInvested)} />
-        <StatTile label="CURRENT VALUE" value={fmtCur(summary.totalCurVal)} sparkline={<Sparkline points={[]} label="Portfolio value history" />} footnote="Trend unavailable: no history series from the portfolio endpoint." />
-        <StatTile label="TOTAL P&L" value={`${summary.totalPnl >= 0 ? '+' : ''}${fmtCur(summary.totalPnl)}`} footnote={`${summary.totalPnlPct >= 0 ? '+' : ''}${fmt(summary.totalPnlPct)}% overall`} />
-        <StatTile label="DAY GAIN" value={`${summary.dayGain >= 0 ? '+' : ''}${fmtCur(summary.dayGain)}`} />
+        <StatTile label="INVESTED" value={exactMoney(summary.totalInvested)} />
+        <StatTile label="CURRENT VALUE" value={exactMoney(summary.totalCurVal)} sparkline={<Sparkline points={[]} label="Portfolio value history" />} footnote="Trend unavailable: no history series from the portfolio endpoint." />
+        <StatTile label="TOTAL P&L" value={`${summary.totalPnl >= 0 ? '+' : ''}${exactMoney(summary.totalPnl)}`} footnote={`${summary.totalPnlPct >= 0 ? '+' : ''}${fixed(n(summary.totalPnlPct))}% overall`} />
+        <StatTile label="DAY GAIN" value={`${summary.dayGain >= 0 ? '+' : ''}${exactMoney(summary.dayGain)}`} />
         <StatTile label="WINNERS / LOSERS" value={`${summary.winners} ↑  ${summary.losers} ↓`} />
       </>}
     </PageGrid>
@@ -452,13 +449,13 @@ export function HoldingsSummary({ summary, showRupees = false }) {
 export function HoldingsTable({ rows: sorted, showRupees = false, sortBy, sortDir, onSort, decisionsBySymbol = new Map(), onAnalyse, onDelete }) {
   const columns = [
     {key: 'instrument', header: 'INSTRUMENT', sortValue: row => row.instrument, render: row => <strong>{row.instrument}{row.name ? <small title={row.name}> · {row.name}</small> : null}</strong>},
-    {key: 'qty', header: 'QTY', align: 'end', sortValue: row => row.qty, render: row => fmt(row.qty, 0)},
+    {key: 'qty', header: 'QTY', align: 'end', sortValue: row => row.qty, render: row => fixed(n(row.qty), 0)},
     ...(showRupees ? [
-      {key: 'avgCost', header: 'AVG COST', align: 'end', sortValue: row => row.avgCost, render: row => fmtRupees(row.avgCost, {signed: false})},
-      {key: 'ltp', header: 'LTP', align: 'end', sortValue: row => row.ltp, render: row => <>{fmtRupees(row.ltp, {signed: false})}<QuoteAge at={row.priceAt} checkedAt={row.priceCheckedAt} /></>},
-      {key: 'invested', header: 'INVESTED', align: 'end', sortValue: row => row.invested, render: row => fmtCur(row.invested)},
-      {key: 'curVal', header: 'CUR. VAL', align: 'end', sortValue: row => row.curVal, render: row => fmtCur(row.curVal)},
-      {key: 'pnl', header: 'P&L', align: 'end', sortValue: row => row.pnl, render: row => fmtRupees(row.pnl)},
+      {key: 'avgCost', header: 'AVG COST', align: 'end', sortValue: row => row.avgCost, render: row => exactMoney(row.avgCost)},
+      {key: 'ltp', header: 'LTP', align: 'end', sortValue: row => row.ltp, render: row => <>{exactMoney(row.ltp)}<QuoteAge at={row.priceAt} checkedAt={row.priceCheckedAt} /></>},
+      {key: 'invested', header: 'INVESTED', align: 'end', sortValue: row => row.invested, render: row => exactMoney(row.invested)},
+      {key: 'curVal', header: 'CUR. VAL', align: 'end', sortValue: row => row.curVal, render: row => exactMoney(row.curVal)},
+      {key: 'pnl', header: 'P&L', align: 'end', sortValue: row => row.pnl, render: row => exactMoney(row.pnl, {sign: true})},
     ] : []),
     {key: 'netChg', header: 'NET CHG%', align: 'end', sortValue: row => row.netChg, render: row => <SignalBadge value={row.netChg}/>},
     {key: 'dayChg', header: 'DAY CHG%', align: 'end', sortValue: row => row.dayChg, render: row => <SignalBadge value={row.dayChg}/>},
@@ -477,8 +474,8 @@ export function HoldingsTable({ rows: sorted, showRupees = false, sortBy, sortDi
   return <DataTable columns={columns} rows={sorted} rowKey={row => row.id} label="Holdings table" initialSort={{key: sortBy, dir: sortDir}} onSortChange={onSort} />;
 }
 
-const holdingNumber = value => holdingValue(value) == null ? '—' : fmt(holdingValue(value), 0);
-const holdingRupees = value => holdingValue(value) == null ? '—' : fmtRupees(value, {signed: false});
+const holdingNumber = value => holdingValue(value) == null ? '—' : fixed(n(holdingValue(value)), 0);
+const holdingRupees = value => holdingValue(value) == null ? '—' : exactMoney(value);
 
 /** Kite's read-only holding snapshot; kept separate from the user's locally imported holdings list. */
 export function KiteHoldingsTable({rows = [], showRupees = false, checkedAt = null}) {
@@ -519,7 +516,7 @@ export function KiteHoldingsTable({rows = [], showRupees = false, checkedAt = nu
               </span>}
             </td>
             {showRupees && <td data-label="P&L" data-dir={row.pnlDirection}>
-              {row.pnl == null ? '—' : fmtRupees(row.pnl)}
+              {row.pnl == null ? '—' : exactMoney(row.pnl, {sign: true})}
             </td>}
           </tr>)}</tbody>
         </table>
@@ -623,7 +620,6 @@ export default function PortfolioPage() {
   const kiteRows = portfolio.kiteHoldings.data?.ok && Array.isArray(portfolio.kiteHoldings.data.rows)
     ? portfolio.kiteHoldings.data.rows : [];
   const newsRead = useNews({windowHours: 72, offset: 0, limit: 60});   // T-2446: the News page's own cached read, filtered to what you hold
-  const riskDay = useDataset('riskDay');   // the shell's dataset: the Market panel's open risk read, no second request
   const gridCols = useGridCols(false);
   const holdingsRead = mapPortfolioReadState({isLoading: portfolio.holdings.isLoading, isError: portfolio.holdings.isError, data: portfolio.holdings.data});
   const insightsLoading = portfolio.insights.isPending;
@@ -1077,7 +1073,7 @@ export default function PortfolioPage() {
                   },
                   {
                     label: 'Price Forecast',
-                    value: insights.portfolioForecast != null ? `${insights.portfolioForecast > 0 ? '+' : ''}${fmt(insights.portfolioForecast)}%` : '—',
+                    value: insights.portfolioForecast != null ? `${insights.portfolioForecast > 0 ? '+' : ''}${fixed(n(insights.portfolioForecast))}%` : '—',
                     sub: 'Analyst consensus upside/downside',
                     badge: insights.portfolioForecast > 10 ? 'BULLISH' : insights.portfolioForecast > 0 ? 'MILD' : insights.portfolioForecast < 0 ? 'BEARISH' : '',
                     badgeColor: insights.portfolioForecast > 10 ? 'var(--buy-text)' : insights.portfolioForecast > 0 ? 'var(--buy-text)' : 'var(--sell-text)',
@@ -1119,7 +1115,7 @@ export default function PortfolioPage() {
                   {[
                     ['Positions analyzed', insights.decisionSummary.analyzed],
                     ['Urgent review', insights.decisionSummary.urgentReview],
-                    ['Average health', insights.decisionSummary.averageHealth == null ? '—' : `${fmt(insights.decisionSummary.averageHealth, 0)}/100`],
+                    ['Average health', insights.decisionSummary.averageHealth == null ? '—' : `${fixed(n(insights.decisionSummary.averageHealth), 0)}/100`],
                     ['Evidence readiness', `${insights.decisionSummary.averageReadiness}%`],
                   ].map(([label, value]) => (
                     <div key={label}>
@@ -1245,7 +1241,7 @@ export default function PortfolioPage() {
                 </div>
                 <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text)' }}>{best.instrument}</div>
                 <div style={{ fontSize: 12, color: 'var(--buy-text)', marginTop: 2 }}>
-                  +{fmt(best.netChg)}% return · P&L {cur(best.pnl)}
+                  +{fixed(n(best.netChg))}% return · P&L {cur(best.pnl)}
                 </div>
               </div>
             );
@@ -1264,7 +1260,7 @@ export default function PortfolioPage() {
                 </div>
                 <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text)' }}>{worst.instrument}</div>
                 <div style={{ fontSize: 12, color: 'var(--sell-text)', marginTop: 2 }}>
-                  {fmt(worst.netChg)}% return · P&L {cur(worst.pnl)}
+                  {fixed(n(worst.netChg))}% return · P&L {cur(worst.pnl)}
                 </div>
               </div>
             );
@@ -1285,7 +1281,7 @@ export default function PortfolioPage() {
                 </div>
                 <div style={{ fontSize: 16, fontWeight: 700, color: riskCol }}>{risk}</div>
                 <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
-                  Top 3 ({topThree.map(r => r.instrument).join(', ')}) = {fmt(top3Pct, 1)}% of portfolio
+                  Top 3 ({topThree.map(r => r.instrument).join(', ')}) = {fixed(n(top3Pct), 1)}% of portfolio
                 </div>
               </div>
             );
@@ -1304,7 +1300,7 @@ export default function PortfolioPage() {
                 </div>
                 <div style={{ fontSize: 16, fontWeight: 700, color: hc }}>{health}</div>
                 <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
-                  {summary.winners}/{rows.length} stocks in profit · {fmt(winRate, 0)}% win rate
+                  {summary.winners}/{rows.length} stocks in profit · {fixed(n(winRate), 0)}% win rate
                 </div>
               </div>
             );
@@ -1335,11 +1331,6 @@ export default function PortfolioPage() {
   const kiteAt = portfolio.kiteHoldings.data?.syncedAt || portfolio.kiteHoldings.dataUpdatedAt || null;
   const kiteReason = portfolio.kiteHoldings.data && !portfolio.kiteHoldings.data.ok ? broker.detail || broker.title
     : portfolio.kiteHoldings.isError ? 'Kite holdings could not be read' : null;
-  const account = riskDay.data?.account || null;
-  const cashReason = riskDay.error ? `risk-day not readable (${riskDay.error.message || 'error'})` : riskDay.data && !isFinite(Number(account?.live_cash)) ? account?.unavailable || 'risk-day sent no cash figure' : null;
-  const kpis = holdingsKpis({kite, kiteAt, kiteReason, broker, cash: riskDay.data ? (isFinite(Number(account?.live_cash)) ? Number(account.live_cash) : null) : undefined,
-    cashAt: account?.live_cash_as_of || null, cashReason, imported: rows.length, importedPnl: rows.length ? summary.totalPnl : null,
-    importedState: holdingsRead.state, showRupees, closed: !marketOpen});
   // T-1576 (lead decision 24 Oct; t595 empty band at 1673): with nothing imported, the Imported list, Insights and the
   // Portfolio summary each have one line to say, so they take one row and the Kite holdings card takes the height:
   // at 4 columns the Kite card spans all four rows beside them (its allocation chart grows, its table has room for a
@@ -1355,26 +1346,23 @@ export default function PortfolioPage() {
     ...(kite ? {} : {state: kiteReason ? 'na' : undefined, reason: kiteReason || undefined}),
     chip: <span className="ui-chip" data-tone={broker.tone === 'good' ? 'ok' : broker.tone === 'warn' ? 'act' : 'info'}>{kite ? 'read-only' : 'not read'}</span>,
     body: <KiteHoldingsBody rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={portfolio.kiteHoldings.data?.syncedAt} />};
-  const cashCard = {id: 'cash', title: 'Cash and margin', asOf: account?.live_cash_as_of || undefined, staleAfterS: 900,
-    body: <dl className={styles.facts}>
-      <div><dt>Cash in Kite</dt><dd>{showRupees && isFinite(Number(account?.live_cash)) ? fmtCur(account.live_cash) : showRupees ? cashReason || 'reading…' : HIDDEN}</dd></div>
-      <div><dt>Day start</dt><dd>{showRupees && isFinite(Number(account?.opening_balance)) ? fmtCur(account.opening_balance) : '—'}</dd></div>
-    </dl>};
   const importedCard = {id: 'imported', title: 'Imported list', w: 2, chip: rows.length ? <span className="ui-chip">{rows.length} stocks</span> : null, body: importedBody};
   const insightsCard = {id: 'insights', title: 'Insights', w: noImport && !fourCols ? 1 : 2, body: insightsBody};   // wide beside the 2-wide Imported list: no blank cell at 4 columns (t595)
   const summaryCard = {id: 'summary', title: 'Portfolio summary', body: summaryBody};
   const holdingsView = useMemo(() => buildHoldingsView({rows: kiteRows, stories: (newsRead.data?.items || []).map((x) => mapStory(x)), closed: !marketOpen}), [kiteRows, newsRead.data, marketOpen]);
   const viewCards = kite ? holdingsViewCards(holdingsView, {showRupees, kiteAt}) : [];
-  const cards0 = !noImport ? [kiteCard, cashCard, importedCard, insightsCard, summaryCard]
-    : fourCols ? [kiteCard, cashCard, summaryCard, importedCard, insightsCard]
-    : [cashCard, kiteCard, summaryCard, importedCard, insightsCard];
+  // T-2507 C (design 8.2): Holdings value, Today, Total P&L, Needs a look; cash is the Desk's Size card
+  const kpis = holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook: kite ? holdingsView.actNow.length : null, showRupees, closed: !marketOpen});
+  const cards0 = !noImport ? [kiteCard, importedCard, insightsCard, summaryCard]
+    : fourCols ? [kiteCard, summaryCard, importedCard, insightsCard]
+    : [kiteCard, summaryCard, importedCard, insightsCard];
   const cards = [...viewCards, ...cards0];   // act now / watch first (T-1473), then the rest
   // T-1648 (smoke of 387f5b60: Holdings CLS 0.347): the card order and sizes follow the Kite holdings (a card per holding
-  // goes first), the imported list (empty or not), the cash read and the screen's columns. Drawn before those answered,
+  // goes first), the imported list (empty or not) and the screen's columns. Drawn before those answered,
   // every card moved when they did. Until each has answered once (data or error), one loading card holds the grid; the
   // cards are then drawn once, at their settled places.
   const layoutKnown = gridCols !== null && Boolean(portfolio.kiteHoldings.data || portfolio.kiteHoldings.isError)
-    && (manualStoreReady || portfolio.holdings.isError) && Boolean(riskDay.data || riskDay.error);
+    && (manualStoreReady || portfolio.holdings.isError);
   const shownCards = layoutKnown ? cards : [{id: 'loading', title: 'Holdings',
     body: <p className="ui-state" role="status" data-testid="portfolio-cards-loading">Reading your Kite holdings and imported list…</p>}];
   return (

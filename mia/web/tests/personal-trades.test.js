@@ -1,25 +1,18 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
-  DASH, aggregatePnlContract, defaultRange, displayNameOf, fmtHold, fmtPrice, fmtRupees,
-  formatStrike, getPersonalPositions, getPersonalTrades, importTradebook, kiteDisplayName, kiteExpiryLabel, ladder,
-  ordinal, parseTradingsymbol, sortedEvents, syncPersonal, verdictOf, entriesLine, dayLine, eventLabel, riskNowLine,
+  DASH, aggregatePnlContract, defaultRange, displayNameOf, fmtHold,
+  formatStrike, getPersonalPositions, getPersonalTrades, importTradebook, kiteDisplayName, kiteExpiryLabel,
+  ordinal, parseTradingsymbol, sortedEvents, syncPersonal, verdictOf, entriesLine, eventLabel,
 } from '../lib/personal-trades';
+import { tradeRisk } from '../lib/open-risk.js';
 
 const json = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
 
 describe('formatters', () => {
-  it('shows unknown values as a dash, never 0', () => {
-    expect(fmtPrice(null)).toBe(DASH);
-    expect(fmtPrice(undefined)).toBe(DASH);
-    expect(fmtPrice('')).toBe(DASH);
-    expect(fmtRupees(null)).toBe(DASH);
+  it('shows an unknown hold time as a dash, never 0', () => {
     expect(fmtHold(undefined)).toBe(DASH);
-    expect(fmtRupees(0)).toBe('₹0.00');
   });
-  it('signs rupees and formats hold time', () => {
-    expect(fmtRupees(1234.5)).toBe('+₹1,234.50');
-    expect(fmtRupees(-50)).toBe('−₹50.00');
-    expect(fmtRupees(1500, { signed: false })).toBe('₹1,500.00');
+  it('formats hold time', () => {
     expect(fmtHold(45)).toBe('45m');
     expect(fmtHold(125)).toBe('2h 05m');
     expect(fmtHold(1500)).toBe('1d 1h');
@@ -27,26 +20,6 @@ describe('formatters', () => {
   it('defaults to the last 30 IST days', () => {
     const r = defaultRange(Date.parse('2026-10-05T04:00:00Z'));
     expect(r).toEqual({ from: '2026-09-05', to: '2026-10-05' });
-  });
-});
-
-describe('levels and ladder', () => {
-  const p = { avg_price: 100, ltp: 110, levels: { stop: 80, targets: [120, 140], trailing_stop: 95 } };
-  it('places stop at 0%, last target at 100% and LTP between', () => {
-    const bar = ladder(p);
-    expect(bar.marks[0]).toMatchObject({ key: 'stop', pct: 0 });
-    expect(bar.marks.at(-1).pct).toBe(100);
-    expect(bar.ltpPct).toBeCloseTo(50);
-  });
-  it('runs stop → targets for a short too', () => {
-    const bar = ladder({ avg_price: 100, ltp: 90, levels: { stop: 120, targets: [80] } });
-    expect(bar.inverted).toBe(true);
-    expect(bar.marks[0].pct).toBe(0);
-    expect(bar.marks.at(-1).pct).toBe(100);
-  });
-  it('returns null without stop or entry', () => {
-    expect(ladder({ avg_price: 100 })).toBeNull();
-    expect(ladder({ levels: { stop: 80 } })).toBeNull();
   });
 });
 
@@ -194,9 +167,6 @@ describe('server verdict, sizing and day summary (no client-side advice)', () =>
     expect(entriesLine({ entries_today: 7, entries_limit: 2 })).toBe('7 entries today');
     expect(entriesLine(null)).toBe(DASH);
   });
-  it('keeps unknown day figures as dashes', () => {
-    expect(dayLine({ trades: 3, open_legs: 1, day_net: { closed_gross: null, open_gross: 12, gross: null } })).toBe('3 closed · 1 open · realised — · open +₹12.00 · day —');
-  });
   it('labels retired rule events', () => {
     // T-913: the Tracker's flag (config/alerts.yaml retired.events) is the one source
     expect(eventLabel({ type: 'LIMIT_STOP_ADVISED', retired: true })).toBe('Limit stop advised (retired rule)');
@@ -219,19 +189,15 @@ const DAY_93 = { entries_today: 3, minutes_since_last_loss: 12.4, last_loss_clos
   budget: { daily_budget: null, realised_net: -2399.65, open_risk: 1653.89, used: 4053.54, remaining: null, used_pct: null,
     one_r: null, one_r_available: null, unavailable: { daily_budget: 'removed (T-882): no personal rule' } } };
 
-describe('T-400 risk now (design 9.2, T-885 facts only)', () => {
-  it('shows risk at the current stop in rupees only, incl. charges and slippage (no 1R unit, T-885)', () => {
-    const r = riskNowLine(OPEN_93);
-    expect(r.text).toBe('Risk at stop 96.00: ₹1,653.89 (incl. charges and slippage)');
+describe('T-400 risk now (design 9.2, T-885 facts only; T-2507: lib/open-risk.js tradeRisk)', () => {
+  it('shows the money to the current stop in rupees only, incl. charges and slippage (no 1R unit, T-885)', () => {
+    const r = tradeRisk(OPEN_93);
+    expect(r).toMatchObject({ state: 'ok', value: 1653.89, text: '₹1,654 to stop', stop: 96, exitSlippage: 32.5 });
     expect(`${r.text} ${r.title}`).not.toMatch(/1R|0\.55 R/);
-    expect(r.unknown).toBe(false);
-    expect(r.title).toContain('exit slippage ₹32.50');
   });
-  it('says UNKNOWN when there is no stop, never ₹0', () => {
+  it('says no stop when there is none, never ₹0', () => {
     const none = { ltp: 121.5, risk_now: { stop: null, risk_at_stop: null, risk_at_stop_r: null, r_multiple_now: null, reason: 'no stop', text: 'UNKNOWN: no stop set' } };
-    expect(riskNowLine(none)).toMatchObject({ text: 'UNKNOWN: no stop set', unknown: true });   // the Tracker's text; the trade file says it in words (T-1506)
-    expect(riskNowLine({})).toMatchObject({ text: 'Not known: no stop set', unknown: true });
-    const noR = riskNowLine({ risk_now: { ...OPEN_93.risk_now, risk_at_stop_r: null } });
-    expect(noR.text).toBe('Risk at stop 96.00: ₹1,653.89 (incl. charges and slippage)');
+    expect(tradeRisk(none)).toMatchObject({ state: 'nostop', value: null, text: 'No stop' });
+    expect(tradeRisk({ risk_now: { ...OPEN_93.risk_now, risk_at_stop_r: null } }).value).toBe(1653.89);
   });
 });

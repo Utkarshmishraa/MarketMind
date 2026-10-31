@@ -11,16 +11,16 @@ const off = BOARD_AI_OFF as unknown as OpsBoard;
 
 describe('AI board mapper (T-1217)', () => {
   it('one card per system in the server order, the AI card included', () => {
-    expect(mapBoard(on).cards.map((c) => c.id)).toEqual(['decisions', 'live-signals', 'market-data', 'server', 'trades', 'jobs', 'ai', 'web']);
+    expect(mapBoard(on).cards.map((c) => c.id)).toEqual(['ideas', 'collector', 'market-data', 'broker', 'trades', 'jobs', 'ai', 'web']);
   });
 
   it('passes DEGRADING and its reason through from the server, never deciding it', () => {
     const view = mapBoard(on);
     const market = view.cards.find((c) => c.id === 'market-data')!;
     expect(market).toMatchObject({degrading: true, health: 'WARN', reasons: ['slow: p95 0.92 s vs usual 0.31 s (over 1.5x the 7-day same-hour baseline)']});
-    expect(market.freshness).toEqual({state: 'STALE', detail: 'data 95 s old (budget 60 s)'});
+    expect(market.freshness).toEqual({state: 'STALE', detail: 'data 1 min old (budget 1 min)'});
     // a slow p95 the server did NOT flag stays un-flagged
-    expect(view.cards.find((c) => c.id === 'server')!.degrading).toBe(false);
+    expect(view.cards.find((c) => c.id === 'broker')!.degrading).toBe(false);
     expect(view.header.degrading).toEqual(['Market data']);
   });
 
@@ -30,10 +30,10 @@ describe('AI board mapper (T-1217)', () => {
   });
 
   it('formats the figures (ms / s, %, MB / GB, restarts) and shows missing ones as unavailable', () => {
-    const server = mapBoard(on).cards.find((c) => c.id === 'server')!;
+    const server = mapBoard(on).cards.find((c) => c.id === 'broker')!;
     const byKey = Object.fromEntries(server.stats.map((s) => [s.key, s.value]));
-    expect(byKey).toMatchObject({p50: '42 ms', p95: '1.5 s', '5xx': '0.00 %', throughput: '12.5', cpu: '3.2 %', rss: '1.4 GB', restarts: '0'});
-    const signals = mapBoard(on).cards.find((c) => c.id === 'live-signals')!;
+    expect(byKey).toMatchObject({p50: '42 ms', p95: '1.5 s', '5xx': '0.00%', throughput: '12.5', cpu: '3.2 %', rss: '1.4 GB', restarts: '0'});
+    const signals = mapBoard(on).cards.find((c) => c.id === 'collector')!;
     expect(Object.fromEntries(signals.stats.map((s) => [s.key, s.value]))).toMatchObject({cpu: null, rss: null, restarts: null});
     expect(mapBoard(on).cards.find((c) => c.id === 'jobs')!.stats.find((s) => s.key === 'failures')!.value).toBe('2');
   });
@@ -42,7 +42,7 @@ describe('AI board mapper (T-1217)', () => {
     const decisions = mapBoard(on).cards[0];
     expect(decisions.sparkline).toHaveLength(24);
     expect(decisions.sparkline.slice(0, 3)).toEqual([null, null, null]);
-    expect(decisions.sparklineLabel).toBe('Decisions: mean_ms per hour, last 24 h');
+    expect(decisions.sparklineLabel).toBe('Ideas: mean_ms per hour, last 24 h');
     expect(mapBoard(on).cards.find((c) => c.id === 'web')!.sparkline.every((v) => v === null)).toBe(true);
   });
 
@@ -71,7 +71,7 @@ describe('AI board mapper (T-1217)', () => {
 
 describe('System platform board mapper (T-1286)', () => {
   it('keeps the header and seven non-AI services in server order, with the source timestamp', () => {
-    expect(serviceCards(on).map(card => card.id)).toEqual(['svc-decisions', 'svc-live-signals', 'svc-market-data', 'svc-server', 'svc-trades', 'svc-jobs', 'svc-web']);
+    expect(serviceCards(on).map(card => card.id)).toEqual(['svc-ideas', 'svc-collector', 'svc-market-data', 'svc-broker', 'svc-trades', 'svc-jobs', 'svc-web']);
     expect(mapBoard(on).header.overall).toEqual({state: 'WARN', label: 'DEGRADED'});
     expect(mapBoard(on).header.computedAt).toBe('11:00 IST');
   });

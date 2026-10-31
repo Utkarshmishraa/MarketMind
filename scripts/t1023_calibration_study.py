@@ -197,7 +197,7 @@ def proxy_series(days: dict) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarr
 
 
 def run_bias(closes, atrs, sides, confirm: int, band: float):
-    """Incremental twin of orchestrator.desk_watch.stable_bias for an all-integrity-PASS day. Returns shown side per bar."""
+    """Incremental twin of ideas.desk_watch.stable_bias for an all-integrity-PASS day. Returns shown side per bar."""
     side, anchor, since = 0, None, False
     run_side, run = None, 0
     shown = np.zeros(len(closes), dtype=np.int8)
@@ -227,7 +227,7 @@ def run_bias(closes, atrs, sides, confirm: int, band: float):
 def equivalence_check(series: dict, n_days: int = 6) -> int:
     """Compare run_bias with the production stable_bias on real days; returns the number of bars compared."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mia"))
-    from orchestrator.desk_watch import Reading, stable_bias, CALLS, PUTS, NONE  # noqa: WPS433
+    from ideas.desk_watch import Reading, stable_bias, CALLS, PUTS, NONE  # noqa: WPS433
     names = {1: CALLS, -1: PUTS, 0: NONE}
     compared = 0
     for d in sorted(series)[-n_days:]:

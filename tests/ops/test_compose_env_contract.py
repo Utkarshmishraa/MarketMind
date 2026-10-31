@@ -6,7 +6,7 @@ its own loopback, so a loopback default is never a working address in Docker: an
 
 How a service's code is found:
 - Python services: the module in the compose `command` (`uvicorn pkg.mod:app` or `python -m pkg.mod`) and every module
-  it imports, transitively (lazy imports inside functions count), resolved under /opt/mia and /opt/mia/server
+  it imports, transitively (lazy imports inside functions count), resolved under /opt/mia and /opt/mia/broker
   (the image's PYTHONPATH). The jobs container also runs every `module:` of config/batches.yaml as `python -m`.
 - web: its tracked source (front-door route table included), not tests or Playwright configs.
 A module "reads" a variable when it holds the variable's name as a string literal (``os.getenv("X_URL")``, a
@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MIA = ROOT / "mia"
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
 BATCHES = MIA / "config" / "batches.yaml"
-PY_ROOTS = (MIA, MIA / "server")                 # PYTHONPATH=/opt/mia:/opt/mia/server in every Python image
+PY_ROOTS = (MIA, MIA / "broker")                 # PYTHONPATH=/opt/mia:/opt/mia/broker in every Python image
 URL_NAME = re.compile(r"[A-Z][A-Z0-9_]*_URL")
 # Variables whose built-in default is the right address in every container: the public Kite API host (not a service).
 PUBLIC_DEFAULTS = {"ZERODHA_API_BASE_URL": "public Kite Connect API host; the same in every container",
@@ -234,6 +234,6 @@ def test_reads_and_lazy_imports_are_seen(tmp_path):
     probe.write_text(source, encoding="utf-8")
     assert python_reads(probe) == {"CONST_URL", "DIRECT_URL"}
     # the ideas store imports aiad_validation only inside a method: it still belongs to every service using the store
-    assert MIA / "orchestrator" / "aiad_validation.py" in reachable_files(["orchestrator.ideas.store"])
-    # `python -m signal_engine` reaches the engine through __main__.py's relative import
-    assert MIA / "signal_engine" / "service.py" in reachable_files(["signal_engine"])
+    assert MIA / "ideas" / "aiad_validation.py" in reachable_files(["ideas.ideas.store"])
+    # `python -m collector` reaches the engine through __main__.py's relative import
+    assert MIA / "collector" / "service.py" in reachable_files(["collector"])

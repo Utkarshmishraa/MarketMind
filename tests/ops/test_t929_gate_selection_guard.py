@@ -25,20 +25,20 @@ linux = pytest.mark.skipif(not LINUX, reason="needs bash on Linux (the gate runs
 # T-1225 (owner 22 Oct): the AIAD web app is retired, so its build and typecheck jobs (aiadbuild, aiadtsc) and the
 # client build's NEXT_PUBLIC_AIAD_URL are gone; RETIRED below pins that they stay gone.
 PY = ("-q", "-p", "no:cacheprovider")
-MIA_DIRS = ("trade_tracker/tests", "market_observability/tests", "signal_engine/tests", "strategy_lab/tests",
+MIA_DIRS = ("trades/tests", "shared/observability/tests", "collector/tests", "strategy_lab/tests",
             "data_quality/tests", "data_backup/tests")
 REGISTRATIONS = {
     "clientbuild": ("2", (), ("run", "mia-client production build", "$WEB/mia/web", "env", "NEXT_TELEMETRY_DISABLED=1",
                               "AI_PORT=9", "ORCHESTRATOR_PORT=9", "TRACKER_PORT=9", "timeout", "900",
                               "./node_modules/.bin/next", "build")),
-    "orch": ("1", (), ("run", "orchestrator+replay", "$WORK/mia", "MIA_PY", "-m", "pytest", "orchestrator/tests", *PY)),
+    "orch": ("1", (), ("run", "orchestrator+replay", "$WORK/mia", "MIA_PY", "-m", "pytest", "ideas/tests", *PY)),
     # T-1132: same job, deps and command; its slot weight follows the market hours (owner 24 Oct: no visual regression)
     "cliente2e": (None, ("clientbuild",), ("client_e2e",)),
-    "server": ("1", (), ("run", "server", "$WORK/mia/server", "MIA_PY", "-m", "pytest", "tests", *PY,
+    "server": ("1", (), ("run", "server", "$WORK/mia/broker", "MIA_PY", "-m", "pytest", "tests", *PY,
                          "-k", "not native_windows")),
     **{f"mia{k}": ("1", (), ("run", f"mia-{d}", "$WORK/mia", "MIA_PY", "-m", "pytest", d, *PY))
        for k, d in enumerate(MIA_DIRS, 1)},
-    "insight": ("1", (), ("run", "insight_data", "$WORK/mia", "MIA_PY", "-m", "pytest", "insight_data/tests", *PY)),
+    "insight": ("1", (), ("run", "insight_data", "$WORK/mia", "MIA_PY", "-m", "pytest", "market_data/tests", *PY)),
     "aiad": ("1", (), ("run", "aiad", "$WORK/aiad", "env", "PYTHONPATH=$WORK/aiad/src", "AIAD_PY", "-m", "pytest",
                        "tests", *PY)),
     "djs": ("1", (), ("dashboard_js",)),
@@ -50,14 +50,14 @@ REGISTRATIONS = {
     "dockerctx": ("1", (), ("docker_context",)),
 }
 
-TIMING = """mia/orchestrator/tests/test_shutdown.py
-mia/orchestrator/tests/test_t262_monitor_load.py mia/orchestrator/tests/test_t374_reliability.py
-mia/orchestrator/tests/test_t412_t262_followup.py mia/orchestrator/tests/test_t530_loop_stall.py
-mia/orchestrator/tests/test_t566_inbox_diet.py mia/orchestrator/tests/test_ws_a_http.py
-mia/trade_tracker/tests/test_live_ticks.py mia/trade_tracker/tests/test_t261_health_ready.py
-mia/signal_engine/tests/test_scanner.py mia/insight_data/tests/test_option_quote.py
-mia/server/tests/test_v14_session_today_cache.py
-mia/orchestrator/tests/test_t1515_endpoint_budget.py mia/insight_data/tests/test_t1086_off_market_last_session.py""".split()
+TIMING = """mia/ideas/tests/test_shutdown.py
+mia/ideas/tests/test_t262_monitor_load.py mia/ideas/tests/test_t374_reliability.py
+mia/ideas/tests/test_t412_t262_followup.py mia/ideas/tests/test_t530_loop_stall.py
+mia/ideas/tests/test_t566_inbox_diet.py mia/ideas/tests/test_ws_a_http.py
+mia/trades/tests/test_live_ticks.py mia/trades/tests/test_t261_health_ready.py
+mia/collector/tests/test_scanner.py mia/market_data/tests/test_option_quote.py
+mia/broker/tests/test_v14_session_today_cache.py
+mia/ideas/tests/test_t1515_endpoint_budget.py mia/market_data/tests/test_t1086_off_market_last_session.py""".split()
 # owner 24 Oct 2026: the last two failed gate c5fc7ebb under parallel load (wall-clock asserts), so they joined the list
 
 FAIL_ORDER = ("orch insight mia1 mia2 mia3 mia4 server aiad vitest clientbuild cliente2e djs "
@@ -89,14 +89,14 @@ def test_every_pre_t929_suite_is_registered_with_its_old_command(tmp_path):
 def test_a_timing_file_leaves_the_parallel_run_and_runs_serially_with_the_same_args(tmp_path):
     # the parallel part ignores the timing file and the step-0 guard; the serial phase runs the timing file alone with
     # the suite's own args, so the set of tests and their arguments are unchanged
-    slow, guard = "mia/orchestrator/tests/test_shutdown.py", "mia/orchestrator/tests/test_no_date_today.py"
+    slow, guard = "mia/ideas/tests/test_shutdown.py", "mia/ideas/tests/test_no_date_today.py"
     table = job_table(tmp_path, timing=[slow], guards=[guard])
-    ignore_guard = "--ignore=orchestrator/tests/test_no_date_today.py"
+    ignore_guard = "--ignore=ideas/tests/test_no_date_today.py"
     assert table.jobs["orch"].command == ("run_part", "orchestrator+replay", "p1", "$WORK/mia", "MIA_PY", "-m", "pytest",
-                                          "orchestrator/tests", *PY, ignore_guard,
-                                          "--ignore=orchestrator/tests/test_shutdown.py")
+                                          "ideas/tests", *PY, ignore_guard,
+                                          "--ignore=ideas/tests/test_shutdown.py")
     assert table.timing_runs == {"orch": ("run_timing", "orchestrator+replay", "$WORK/mia", "1", "MIA_PY", "1",
-                                          "orchestrator/tests/test_shutdown.py", *PY, ignore_guard)}
+                                          "ideas/tests/test_shutdown.py", *PY, ignore_guard)}
 
 
 # Owner 24 Oct 2026 (lean release gate): visual regression and screenshots, the informational mutation floor, the
@@ -132,7 +132,7 @@ def test_shards_run_the_suite_command_and_only_the_start_order_changes(tmp_path)
     label, mia = "orchestrator+replay", "$WORK/mia"
     # collection = the suite's own target and args; each shard = the same args on its files; the aggregate keeps the
     # suite's id and label, so its verdict line and FAIL_ORDER slot are the old ones
-    assert three.jobs["orch-plan"].command == ("shard_plan", "orch", label, mia, "3", "1", "MIA_PY", "orchestrator/tests",
+    assert three.jobs["orch-plan"].command == ("shard_plan", "orch", label, mia, "3", "1", "MIA_PY", "ideas/tests",
                                                *PY)
     for k in (1, 2, 3):
         shard = three.jobs[f"orch-s{k}"]
@@ -149,10 +149,10 @@ def test_shards_run_the_suite_command_and_only_the_start_order_changes(tmp_path)
         assert sorted(table.order) == sorted(table.jobs) and len(table.order) == len(set(table.order))
     assert three.order[0] == "orch-plan"
 
-COLLECT = """orchestrator/tests/test_a.py::test_one
-orchestrator/tests/test_a.py::test_two[x::y]
-orchestrator/tests/sub/test_b.py::TestB::test_three
-orchestrator/tests/test_c.py::test_four
+COLLECT = """ideas/tests/test_a.py::test_one
+ideas/tests/test_a.py::test_two[x::y]
+ideas/tests/sub/test_b.py::TestB::test_three
+ideas/tests/test_c.py::test_four
 
 4 tests collected in 0.10s
 """
@@ -160,10 +160,10 @@ orchestrator/tests/test_c.py::test_four
 
 def test_plan_puts_every_collected_file_in_exactly_one_shard_in_collection_order():
     files, selected = gs.collected_files(COLLECT)
-    assert files == ["orchestrator/tests/test_a.py", "orchestrator/tests/sub/test_b.py", "orchestrator/tests/test_c.py"]
+    assert files == ["ideas/tests/test_a.py", "ideas/tests/sub/test_b.py", "ideas/tests/test_c.py"]
     assert selected == 4
     for n in (1, 2, 3, 5):
-        shards = gs.plan(files, n, {"orchestrator/tests/test_c.py": 50.0})
+        shards = gs.plan(files, n, {"ideas/tests/test_c.py": 50.0})
         flat = [f for s in shards for f in s]
         assert sorted(flat) == sorted(files) and len(flat) == len(set(flat))
         for s in shards:

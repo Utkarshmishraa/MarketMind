@@ -1,9 +1,10 @@
 // Personal trades (user, 5 Oct 2026): the user's own Kite positions and closed trades, tracked by the Trade Tracker.
 // Read-only towards the broker: the browser only talks to MIA services through the same-origin proxy, never to Kite,
 // and nothing here places, modifies or cancels an order. Unknown values render as "—", never 0.
-import { serverBaseUrl, trackerBaseUrl } from './backend-transport';
+import { orchestratorBaseUrl, serverBaseUrl, trackerBaseUrl } from './backend-transport';
 import { kpiMoney, sentenceMoney } from './ui-core/money.js';
-import { formatDate, formatNumber } from './ui-core/intl-cache.js';
+import { formatNumber } from './ui-core/intl-cache.js';
+import { addDays, dayState } from './market-calendar.js';
 
 export const PERSONAL_LABEL = 'Personal trade';
 export const LEVELS_LABEL = 'MIA rule levels — decision support, not advice';
@@ -16,31 +17,12 @@ const num = v => (isNum(v) ? Number(v) : null);
 export const IN = (v, digits = 2) => formatNumber(v, 'en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const sign = v => (v > 0 ? '+' : v < 0 ? '−' : '');
 
-export function fmtPrice(v) { return isNum(v) ? IN(v) : DASH; }
-export function fmtRupees(v, { signed = true } = {}) {
-  if (!isNum(v)) return DASH;
-  const n = Number(v);
-  return `${signed ? sign(n) : n < 0 ? '−' : ''}₹${IN(Math.abs(n))}`;
-}
-export function fmtPct(v) { return isNum(v) ? `${sign(Number(v))}${IN(Math.abs(Number(v)))}%` : DASH; }
 // T-885 (T-882 client half): there is no personal account unit. "R" is only ever a trade's OWN risk at its entry stop;
 // a multiple of it is an "R-multiple", written as a bare signed number ("+0.06") beside that label.
 export function fmtRMultiple(v) { return isNum(v) ? `${sign(Number(v))}${IN(Math.abs(Number(v)))}` : DASH; }
 export function fmtInt(v) { return isNum(v) ? formatNumber(v, 'en-IN') : DASH; }
 export function toneOf(v) { return !isNum(v) ? undefined : Number(v) > 0 ? 'up' : Number(v) < 0 ? 'down' : undefined; }
 
-const IST = { timeZone: 'Asia/Kolkata' };
-export function fmtTime(v) {
-  if (!v) return DASH;
-  const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? DASH : formatDate(d, 'en-IN', { ...IST, hour: '2-digit', minute: '2-digit', hour12: false });
-}
-export function fmtDateTime(v) {
-  if (!v) return DASH;
-  const d = new Date(v);
-  if (Number.isNaN(d.getTime())) return DASH;
-  return `${formatDate(d, 'en-IN', { ...IST, day: '2-digit', month: 'short' })} ${fmtTime(v)}`;
-}
 export function fmtHold(minutes) {
   if (!isNum(minutes)) return DASH;
   const m = Math.max(0, Math.round(Number(minutes)));
@@ -53,7 +35,23 @@ export function fmtHold(minutes) {
 export function istDate(now = Date.now(), daysBack = 0) {
   return new Date(Number(now) + 5.5 * 3600 * 1000 - daysBack * 86400 * 1000).toISOString().slice(0, 10);
 }
-export function defaultRange(now = Date.now()) { return { from: istDate(now, 30), to: istDate(now, 0) }; }
+/** History's default range: the last 30 days; T-2507 C (design 8.2): on a day with no session (a weekend or a holiday, in
+ *  the served session calendar) this week from its Monday, so the week just traded is what History opens on. */
+export function defaultRange(now = Date.now(), sessionDays = null) {
+  const to = istDate(now, 0);
+  const state = dayState(sessionDays, to);
+  if (state !== 'WEEKEND' && state !== 'HOLIDAY') return { from: istDate(now, 30), to };
+  // this week = back over today's weekend, then back to the day after the previous weekend, all in the calendar's own
+  // answers (market_schedule; never a weekday rule); a day the calendar does not cover ends the walk
+  let from = to;
+  for (let i = 0; i < 3 && dayState(sessionDays, from) === 'WEEKEND'; i += 1) from = addDays(from, -1);
+  for (let i = 0; i < 7; i += 1) {
+    const before = dayState(sessionDays, addDays(from, -1));
+    if (before !== 'OPEN' && before !== 'HOLIDAY') break;
+    from = addDays(from, -1);
+  }
+  return { from, to };
+}
 
 // Zerodha Kite names (user, 5 Oct 2026): show contracts the way Kite does and copy the exact Kite tradingsymbol.
 // Same rules as market_contracts/kite_names.py::kite_display_name (Python); tests/personal-trades.test.js checks the
@@ -160,22 +158,6 @@ export function displayNameOf(p = {}) {
   return kiteDisplayName({ ...p, option_type: optionType }) || p.tradingsymbol || DASH;
 }
 
-// Progress bar stop → entry → targets with LTP's position. Returns null when stop or entry is unknown.
-export function ladder(p = {}) {
-  const stop = num(p.levels?.stop), entry = num(p.avg_price), ltp = num(p.ltp);
-  if (stop == null || entry == null) return null;
-  const targets = (Array.isArray(p.levels?.targets) ? p.levels.targets : []).map(num).filter(v => v != null);
-  const marks = [{ key: 'stop', label: 'SL', value: stop }, { key: 'entry', label: 'Entry', value: entry },
-    ...targets.map((v, i) => ({ key: `t${i + 1}`, label: `T${i + 1}`, value: v }))];
-  const values = marks.map(m => m.value).concat(ltp == null ? [] : [ltp]);
-  let lo = Math.min(...values), hi = Math.max(...values);
-  if (hi === lo) { lo -= 1; hi += 1; }
-  // A short (stop above entry) reads right-to-left so the bar always runs stop → targets.
-  const inverted = stop > entry;
-  const pct = v => { const x = ((v - lo) / (hi - lo)) * 100; return inverted ? 100 - x : x; };
-  return { marks: marks.map(m => ({ ...m, pct: pct(m.value) })), ltpPct: ltp == null ? null : pct(ltp), inverted };
-}
-
 export function sortedEvents(events) {
   return (Array.isArray(events) ? events : []).slice().sort((a, b) => {
     const ta = Date.parse(a?.at) || 0, tb = Date.parse(b?.at) || 0;
@@ -193,11 +175,13 @@ export function sortedEvents(events) {
 export function dayNetView(day) {
   const d = day?.day_net && typeof day.day_net === 'object' ? day.day_net : null;
   const val = v => (isNum(v) ? Number(v) : null);
+  // T-2507 wave 1 (audit M6): the day block's own counts, read once here for every page (never recounted from rows)
+  const counts = {wins: val(day?.wins), losses: val(day?.losses), trades: val(day?.trades), unrealised: val(day?.unrealised)};
   if (!d) {
     const reason = 'this Trade Tracker build sends no day net (T-2113)';
     return {value: null, gross: null, closedGross: null, openGross: null, charges: null, chargesClosed: null, chargesOpen: null,
       m2m: null, partsLine: '', m2mLine: '', version: null,
-      openLegs: null, date: null, state: null, reason, stale: true, closed: false, asOf: null, label: reason, source: null, basis: null, age: {asOf: null}};
+      openLegs: null, date: null, state: null, reason, stale: true, closed: false, asOf: null, label: reason, source: null, basis: null, age: {asOf: null}, ...counts};
   }
   const closed = d.state === 'MARKET_CLOSED', stale = d.stale === true;
   // T-2113 V2 (owner 29 Oct): the headline is Kite's positions P&L (each leg from its own entry) minus today's charges;
@@ -211,7 +195,7 @@ export function dayNetView(day) {
     m2m, partsLine, m2mLine, version: d.version || null,
     openLegs: val(d.open_legs), date: d.date || null, state: d.state || null, label: d.label || '', reason: d.reason || null,
     source: d.source || null, basis: d.basis || null, asOf: d.as_of || null, stale, closed,
-    age: {asOf: d.as_of || null, closed, stale}};
+    age: {asOf: d.as_of || null, closed, stale}, ...counts};
 }
 
 /**
@@ -230,16 +214,6 @@ export function dayNetKpi(day, { id = 'daynet', label = 'My day, net', loading =
     staleAfterS, ...(sent ? dn.age : {}), rules: [{ op: '<', value: 0, state: 'crit' }, { op: '>', value: 0, state: 'ok' }],
     source: `Tracker personal/positions day.day_net: ${sent && dn.value !== null ? `${dn.partsLine}${dn.m2mLine ? `; ${dn.m2mLine}` : ''} · ` : ''}${dn.source || 'not sent'}`,
     help: `Your day as Kite's positions P&L shows it: every trade closed today or open now, from its own entry, at the latest price, minus the brokerage, taxes and fees paid today. Off-market: the last session's figure, with its date.${dn.m2mLine ? ` ${dn.m2mLine}.` : ''}` };
-}
-
-/** T-2113 (owner request 22): the Desk's day net KPI from the /monitor read it already loads (closed_today.day is the
- *  Tracker day block passed through); `dayNet` feeds its drawer. A read for someone who is not the owner says Private. */
-export function monitorDayNetKpi(monitor, monitorError = '') {
-  const loading = !monitor && !monitorError;
-  if (monitor?.private_to_owner) return { id: 'daynet', label: 'My day, net', loading, value: 'Private', reason: monitor.private_to_owner };
-  const day = monitor?.closed_today?.day || null;
-  const kpi = dayNetKpi(day, { loading });
-  return { ...kpi, dayNet: dayNetView(day), ...(monitorError && kpi.value === null ? { reason: `Orchestrator not answering (${monitorError})` } : {}) };
 }
 
 /** Sum only contract values that Tracker has supplied; an unknown leg makes the aggregate unknown with its reason. */
@@ -378,37 +352,10 @@ export function sizingOf(p = {}) {
   };
 }
 
-// Design 9.2: risk at the CURRENT stop, from the average entry, incl. entry and exit charges and exit slippage (review M1).
-// Rendered from the Tracker's risk_now unchanged; the client computes nothing.
-export function riskNowLine(p = {}) {
-  const r = p.risk_now;
-  if (!r || !isNum(r.stop)) return { text: r?.text || 'Not known: no stop set', unknown: true };
-  // T-2050: the Tracker's stop_in_force sources (USER_PLAN / BROKER_GTT / MIA_RULE); USER is the older spelling
-  const src = r.stop_source === 'USER' || r.stop_source === 'USER_PLAN' ? 'your stop' : r.stop_source === 'BROKER_GTT' ? 'your broker GTT stop' : r.stop_source === 'MIA_RULE' ? 'MIA rule stop' : null;
-  if (!isNum(r.risk_at_stop)) {
-    return { text: `Risk at stop ${fmtPrice(r.stop)}: not known${r.reason ? ` (${r.reason})` : ''}`, unknown: true, source: src };
-  }
-  return { text: `Risk at stop ${fmtPrice(r.stop)}: ${fmtRupees(r.risk_at_stop, { signed: false })} (incl. charges and slippage)`,
-    unknown: false, source: src,
-    title: `From the average entry to the current stop (${src || 'stop'}), incl. entry charges ${fmtRupees(r.entry_charges, { signed: false })}, exit charges ${fmtRupees(r.exit_charges, { signed: false })} and exit slippage ${fmtRupees(r.exit_slippage, { signed: false })}.` };
-}
-
 // "N entries today": a fact; there is no personal trades-per-day limit (T-882).
 export function entriesLine(day) {
   if (!day || !isNum(day.entries_today)) return DASH;
   return `${day.entries_today} entries today`;
-}
-
-// The Tracker's single day summary: trades = completed legs. Unknown figures stay "—". T-2260: the money is the day
-// net's (dayNetView: closed / open / day gross, each leg from its own average price); the move from the previous close
-// only as the labelled extra at the end, never in place of it.
-export function dayLine(day) {
-  if (!day) return DASH;
-  const dn = dayNetView(day);
-  const parts = [`${fmtInt(day.trades)} closed`, `${fmtInt(day.open_legs)} open`];
-  parts.push(`realised ${fmtRupees(dn.closedGross)}`, `open ${fmtRupees(dn.openGross)}`, `day ${fmtRupees(dn.gross)}`);
-  if (dn.m2m && dn.m2m.gross != null) parts.push(`${dn.m2m.label} ${fmtRupees(dn.m2m.gross)}`);
-  return parts.join(' · ');
 }
 
 // Events stored before R-083 keep their type; they are shown as "retired rule", never as live advice. T-913: which
@@ -447,11 +394,19 @@ export function metricText(m, fmt = v => String(v)) {
   if (!isNum(m.value)) return { value: DASH, note: m.reason ? String(m.reason).replace(/_/g, ' ').toLowerCase() : `n=${m.n ?? 0}` };
   return { value: fmt(Number(m.value)), note: `n=${m.n}` };
 }
-export const fmtRate = v => (isNum(v) ? `${Math.round(Number(v) * 100)}%` : DASH);
 
 export async function getPersonalAnalytics(period = 'month', fetcher) {
   const q = new URLSearchParams({ period });
   return call(fetcher, `${trackerBaseUrl()}/api/tracker/analytics?${q}`, undefined, 'Trade Tracker');
+}
+
+// T-2513 (T-1048; was the Desk's My trades lane): "Track with this plan". The Orchestrator records that this open trade
+// follows the one matching idea's plan (bookkeeping only, nothing is ordered); it checks the exact contract and the risk
+// gate, whose refusal asks for an override reason (sent as override_reason, recorded with the link).
+export async function adoptIdeaPlan({positionId, ideaId, reason = ''}, fetcher) {
+  return call(fetcher, `${orchestratorBaseUrl()}/api/orchestrator/links/adopt?mode=live`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idea_id: ideaId, position_id: positionId, ...(reason ? { override_reason: reason } : {}) }) }, 'Orchestrator');
 }
 
 // The user's plan for an OPEN position (used for R and the outcome only; not the MIA rule stop, no alert).

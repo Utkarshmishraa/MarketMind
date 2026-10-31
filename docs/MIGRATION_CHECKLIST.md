@@ -56,8 +56,8 @@ Target values (WSL, Docker Desktop, containers, scheduled tasks, Tailscale, memo
   `git config --global --add safe.directory <checkout path>` as that user.
 
 ## 4. Credentials and secrets: never commit, never copy through the repo
-- **Kite API key and secret, access tokens:** `/opt/mia/server/.env.local`, `/etc/mia/server.env`,
-  `/etc/mia/orchestrator.env`.
+- **Kite API key and secret, access tokens:** `/opt/mia/server/.env.local`, `/etc/mia/broker.env`,
+  `/etc/mia/ideas.env`.
 - **AIAD service-client token, cloud CLI logins:** `AIAD_ANALYSIS_PROVIDERS` machines only.
 - **Remote access:** Tailscale account/device authorization. The retired Wi-Fi gateway and passcode files are not used.
 - **Personal data:** `auth.json` files, Tailscale login, GitHub credentials, and any broker statements or

@@ -5,19 +5,20 @@ import {ageLabel, istClock, istDate, istDateKey, istStamp, timestampAge} from '@
 // are the backend's numbers. The few sums and ratios below (points × quantity, a level's distance ÷ the entry risk) are
 // arithmetic on those numbers, each labelled with its basis. A missing input is UNAVAILABLE or UNKNOWN, never 0.
 // Decision support only: nothing here places, modifies or cancels an order.
-import {
-  DASH, IN, aggregatePnlContract, displayNameOf, fmtInt, fmtPrice, fmtRMultiple, fmtRupees, isNum, kiteDisplayName, kiteSymbol,
-} from '@/lib/personal-trades';
+import {DASH, IN, aggregatePnlContract, displayNameOf, fmtInt, fmtRMultiple, isNum, kiteDisplayName} from '@/lib/personal-trades';
 import {positionPriceStatus} from './live-prices';
 import {plainText} from './plain-basis';
 import {marketSession} from '@/lib/trading-window';
-import {misOfDay, specialSession} from '@/components/dashboard/schedule';
+import {expiryInfo, expiryWords, specialSession, squareOffOf} from '@/lib/market-calendar';
+import {tradeRisk} from '@/lib/open-risk';
 import carryWordsModule from '@/lib/carry-words.js';
 import stopForce from '@/lib/stop-in-force.js';
+import levelReaders from '@/lib/position-levels.js';   // T-2513: the registry's trade-levels reader (fact-homes trade-levels)
 import fmtCore from '@/lib/desk-logic/fmt-core.js';   // T-2376: the one per-lot money rule
 const {moneyFromEntry} = fmtCore;
 import {formatNumber} from '@/lib/ui-core/intl-cache.js';
 import {UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE, unavailableText} from '@/lib/missing-words';   // T-2050: the one stop of an open leg
+import {exactMoney, fixed} from '@/lib/ui-core/money.js';
 
 const {carryWords} = carryWordsModule;
 
@@ -145,20 +146,21 @@ export function ruleLevels(p = {}) {
     const why = (lv?.reasons || []).filter(Boolean).slice(0, 2).join('; ') || (lv ? 'the Orchestrator levels request failed' : 'no levels were requested for this leg');
     return {available: false, reason: why, rows: []};
   }
-  const targets = Array.isArray(lv.targets) ? lv.targets : [];
   // T-2050 (live 29 Oct, RELIANCE NOV 1200 CE: Trades "MIA's rule stop ₹33.90" beside "Stop 38.15 (MIA rule)"): an OPEN
-  // leg's stop here is THE stop in force (lib/stop-in-force.js, the Tracker's level_sources.in_force), the same as the
-  // Desk and the Chart; a tighter MIA trail is its labelled second line. The MIA stop recorded at entry (33.90 there) is
-  // the "Stop at entry" of trade R (entryStopOf), never a second "rule stop". Closed legs keep their levels at entry.
-  const force = p.status === 'OPEN' ? stopForce.stopInForce(p) : null;
-  const rows = force?.known
-    ? [...(force.stop !== null ? [{key: 'stop', label: `Stop in force (${force.word || 'source unknown'})`, ...levelMeasure(force.stop, p)}] : []),
-      ...(force.trail ? [{key: 'trail', label: `${force.trail.word} (not in force)`, ...levelMeasure(force.trail.stop, p)}] : [])]
+  // leg's stop here is THE stop in force, the same as the alerts and the Chart; a tighter MIA trail is its labelled second
+  // line. T-2513: an open leg's stop, trail and targets are the registry's one reading (lib/position-levels.js
+  // positionLevels). The MIA stop recorded at entry (33.90 there) is the "Stop at entry" of trade R (entryStopOf), never
+  // a second "rule stop". Closed legs keep their levels at entry.
+  const open = p.status === 'OPEN' ? levelReaders.positionLevels(p) : null;
+  const targets = open ? open.targets : Array.isArray(lv.targets) ? lv.targets : [];
+  const rows = open
+    ? [...(open.stop !== null ? [{key: 'stop', label: `Stop in force (${open.word || 'source unknown'})`, ...levelMeasure(open.stop, p)}] : []),
+      ...(open.trail ? [{key: 'trail', label: `${open.trail.word} (not in force)`, ...levelMeasure(open.trail.stop, p)}] : [])]
     : [{key: 'stop', label: 'Stop (MIA rule)', ...levelMeasure(lv.stop, p)},
       ...(isNum(lv.trailing_stop) ? [{key: 'trail', label: 'Trail (MIA rule, now)', ...levelMeasure(lv.trailing_stop, p)}] : [])];
   targets.slice(0, 3).forEach((t, i) => rows.push({key: `t${i + 1}`, label: `T${i + 1}`, ...levelMeasure(t, p)}));
-  const stopText = !force?.known ? `MIA's rule stop ₹${fmtPrice(lv.stop)}`
-    : force.stop === null ? 'No stop in force' : `Stop in force ₹${fmtPrice(force.stop)} (${force.word || 'source unknown'})`;
+  const stopText = !open ? `MIA's rule stop ₹${fixed(lv.stop)}`
+    : open.stop === null ? 'No stop in force' : `Stop in force ₹${fixed(open.stop)} (${open.word || 'source unknown'})`;
   return {available: true, rows, stopText, invalidation: num(lv.underlying_invalidation), method: lv.method || null,
     configVersion: lv.config_version || null, underlying: p.underlying || null};
 }
@@ -175,10 +177,10 @@ export function partialExit(p = {}) {
   const open = num(p.unrealised) ?? num(p.pnl);
   const heldText = held != null && most != null ? `held ${fmtInt(held)} of ${fmtInt(most)} lot${most === 1 ? '' : 's'}`
     : qty != null && max != null ? `held qty ${fmtInt(qty)} of ${fmtInt(max)}` : `held ${UNKNOWN}`;
-  const realisedText = net != null ? `realised ${fmtRupees(net)} net` : realised != null ? `realised ${fmtRupees(realised)} gross (exit charges ${UNKNOWN})` : `realised ${UNKNOWN}`;
+  const realisedText = net != null ? `realised ${exactMoney(net, {sign: true})} net` : realised != null ? `realised ${exactMoney(realised, {sign: true})} gross (exit charges ${UNKNOWN})` : `realised ${UNKNOWN}`;
   return {held, most, realisedGross: realised, charges, realisedNet: net, openGross: open,
-    text: `${heldText} · ${realisedText} · open ${fmtRupees(open)} gross`,
-    chargesNote: charges != null ? `partial-exit charges ${fmtRupees(charges, {signed: false})} (₹20 + GST brokerage per exit order, costs.yaml)` : null};
+    text: `${heldText} · ${realisedText} · open ${exactMoney(open, {sign: true})} gross`,
+    chargesNote: charges != null ? `partial-exit charges ${exactMoney(charges)} (₹20 + GST brokerage per exit order, costs.yaml)` : null};
 }
 
 /** Stop reached on an open leg NOW (T-2219: lib/stop-in-force.js stopReachedNow, the one rule; an old hit the price has
@@ -199,7 +201,7 @@ export function stopReachedText(s) {
   if (!s) return null;
   return [
     s.pts == null ? `past the stop ${UNKNOWN}` : `past the stop ${IN(s.pts)} pts`,
-    s.rupees == null ? null : fmtRupees(s.rupees, {signed: false}),
+    s.rupees == null ? null : exactMoney(s.rupees),
     isNum(s.tradeR) ? fmtTradeR(s.tradeR) : null,
     s.since ? `since ${istHM(s.since)}` : null,
     s.qty == null ? null : `qty to exit ${fmtInt(s.qty)}`,
@@ -259,10 +261,10 @@ export {marketSession};
 
 // ── Strip ──────────────────────────────────────────────────────────────────────────────────────────────────────
 /**
- * The day's figures. Risk and realised net come from the Orchestrator risk-day response (T-400). `market` =
+ * The day's figures from the Tracker positions payload. `market` =
  * marketSession(config, now): outside a session the fills are as of the last read and never STALE.
  */
-export function stripFigures({day, positions, riskDay, riskDayError, sync, asOf, now = Date.now(), staleSeconds, market = null} = {}) {
+export function stripFigures({day, positions, sync, asOf, now = Date.now(), staleSeconds, market = null} = {}) {
   // the last SUCCESSFUL Kite read (a failed read also stamps last_sync_at, which would hide the real age)
   // last_sync_at is only a fallback for an older Tracker that does not send last_ok_sync_at at all; when the key is
   // present but null (no successful read since a restart) there is no age to show.
@@ -300,21 +302,7 @@ export function stripFigures({day, positions, riskDay, riskDayError, sync, asOf,
     : {value: day?.day_net?.open_gross ?? null, count: day?.open_legs ?? null, sub: 'gross · Tracker day net'};   // T-2260
   out.trades = {value: day?.entries_today ?? null, sub: 'count only'};
   out.discipline = dayDiscipline(day);
-  out.risk = stopRisk({riskDay, riskDayError});
-  out.cash = cashLine(riskDay, riskDayError, now);
   return out;
-}
-
-/** T-837 (owner 16 Oct): the Kite account cash from risk-day (read-only margins), with its age; UNAVAILABLE with why. */
-export function cashLine(riskDay, riskDayError, now = Date.now()) {
-  const a = riskDay?.account;
-  if (!riskDay) return {value: null, text: `Kite cash ${UNAVAILABLE}: ${riskDayError ? `risk-day ${riskDayError}` : 'not read yet'}`};
-  if (!a) return {value: null, text: `Kite cash ${UNAVAILABLE}: risk-day sent no account block (older Orchestrator)`};
-  if (!isNum(a.live_cash)) return {value: null, text: `Kite cash ${UNAVAILABLE}: ${a.unavailable || 'unknown'}`};
-  const age = a.live_cash_as_of ? timestampAge(a.live_cash_as_of, now).seconds : null;
-  const start = isNum(a.opening_balance) ? ` · day start ${fmtRupees(a.opening_balance, {signed: false})}` : '';
-  return {value: Number(a.live_cash),
-    text: `Kite cash ${fmtRupees(a.live_cash, {signed: false})} · read ${age === null ? 'time unknown' : `${ageText(age, now)}${age < 86400 ? ' ago' : ''}`}${start}`};
 }
 
 /**
@@ -334,8 +322,8 @@ export function dayDiscipline(day) {
   } else {
     const pct = num(d.given_back_pct_of_peak);
     giveBack = {state: 'ok', value: given, peak, at, pct,
-      text: fmtRupees(given, {signed: false}),
-      sub: `from peak ${fmtRupees(peak)}${at ? ` at ${at}` : ' (start of day)'}${pct !== null ? ` · ${IN(pct, 1)}% of the peak` : ''} · net, closed legs`,
+      text: exactMoney(given),
+      sub: `from peak ${exactMoney(peak, {sign: true})}${at ? ` at ${at}` : ' (start of day)'}${pct !== null ? ` · ${IN(pct, 1)}% of the peak` : ''} · net, closed legs`,
       basis};
   }
   const a = d?.entries_advisory || null;
@@ -350,24 +338,6 @@ export function dayDiscipline(day) {
     reentryRecord: d?.reentry_record && typeof d.reentry_record === 'object' ? d.reentry_record : null,
     gaveBackDays: Array.isArray(d?.gave_back_days) ? d.gave_back_days : [],
   }};
-}
-
-/** "Loss if every stop fills" from risk-day: a number, or UNAVAILABLE naming the leg without a stop, with the known floor. */
-export function stopRisk({riskDay, riskDayError} = {}) {
-  if (!riskDay) return {state: 'unavailable', value: null, text: unavailableText(riskDayError ? `risk-day ${riskDayError}` : 'risk-day not read yet')};
-  const legs = Array.isArray(riskDay.legs) ? riskDay.legs : [];
-  const known = legs.filter(l => isNum(l.pnl_at_stop));
-  const floor = known.length ? known.reduce((s, l) => s + Math.max(0, -Number(l.pnl_at_stop)), 0) : null;
-  const missing = legs.filter(l => !isNum(l.pnl_at_stop));
-  if (!isNum(riskDay.open_risk)) {
-    const reason = riskDay.unavailable?.used || missing.map(l => l.reason).filter(Boolean)[0] || 'an input is unknown';
-    return {state: 'unavailable', value: null, floor, missing: missing.map(l => l.name), reason,
-      text: unavailableText(reason), floorText: floor != null ? `at least ${fmtRupees(floor, {signed: false})} from entry on the legs with a stop` : null,
-      noAlert: missing.some(l => /no stop/.test(String(l.reason || ''))) ? 'no stop alert can fire on a leg without a stop' : null};
-  }
-  return {state: 'ok', value: riskDay.open_risk,
-    text: fmtRupees(riskDay.open_risk, {signed: false}),
-    sub: 'from entry to each current stop, charges and slippage included'};
 }
 
 // ── Lanes, rows, filters ───────────────────────────────────────────────────────────────────────────────────────
@@ -410,8 +380,6 @@ export function positionSyncNotice(sync) {
   return 'Kite has not completed a successful positions read. An empty list does not confirm that no trades are open. Reconnect Kite in Settings, then use Sync now.';
 }
 
-export const allRows = lanes => [...lanes.open, ...lanes.carried].sort((a, b) => (Date.parse(b.p.opened_at || b.p.entry_at) || 0) - (Date.parse(a.p.opened_at || a.p.entry_at) || 0))
-  .concat(lanes.closedToday, lanes.earlier);
 /**
  * T-541: the folded "Closed (n) · net ₹x" header. Net is the sum of the trades' net after charges; trades without a net
  * are counted and named, never added as zero.
@@ -420,51 +388,10 @@ export function closedSummary(rows = []) {
   const nets = rows.map(r => r?.p?.net_since_entry).filter(isNum).map(Number);
   const unknown = rows.length - nets.length;
   const net = nets.length ? nets.reduce((a, b) => a + b, 0) : null;
-  const text = rows.length === 0 ? 'none' : net == null ? `net ${UNKNOWN}` : `net ${fmtRupees(net)}${unknown ? ` · ${fmtInt(unknown)} net ${UNKNOWN}` : ''}`;
+  const text = rows.length === 0 ? 'none' : net == null ? `net ${UNKNOWN}` : `net ${exactMoney(net, {sign: true})}${unknown ? ` · ${fmtInt(unknown)} net ${UNKNOWN}` : ''}`;
   return {count: rows.length, net, unknown, text,
     title: unknown ? `${fmtInt(unknown)} closed trade(s) have no net after charges yet; they are not added as zero` : 'Sum of Tracker net_since_entry contract values for the listed closed trades'};
 }
-export const CLOSED_OPEN_KEY = 'mia.personalTradesV2.closedOpen';
-/** The remembered expanded state of the closed group: true / false, or null when the user never chose (try/catch: storage may be blocked). */
-export function readClosedOpen() {
-  try { const v = window.localStorage.getItem(CLOSED_OPEN_KEY); return v === 'true' ? true : v === 'false' ? false : null; } catch { return null; }
-}
-export function writeClosedOpen(v) {
-  try { window.localStorage.setItem(CLOSED_OPEN_KEY, v ? 'true' : 'false'); } catch { /* storage blocked: the choice lasts this visit */ }
-}
-/**
- * T-607 (user 9 Oct: the page is cut at the bottom on the 125%-scaled laptop): the summary band folds to one line. Open
- * by default; the user's choice is remembered in this browser (a UI preference only; storage may be blocked).
- */
-export const BAND_OPEN_KEY = 'mia.personalTradesV2.bandOpen';
-export function readBandOpen(storage) {
-  try { const v = (storage ?? window.localStorage).getItem(BAND_OPEN_KEY); return v === 'false' ? false : true; } catch { return true; }
-}
-export function writeBandOpen(v, storage) {
-  try { (storage ?? window.localStorage).setItem(BAND_OPEN_KEY, v ? 'true' : 'false'); } catch { /* storage blocked: the choice lasts this visit */ }
-}
-/**
- * The folded band's one line: the four figures a trader checks first, each with its word. Every warning the open band
- * shows stays here as a word (STALE fills, loss-at-stops UNAVAILABLE), so folding never hides one. Returns {parts: [{key, label, value, tone?}], warn: boolean, title}.
- */
-export function bandLine(strip, {afterClose = false} = {}) {
-  if (!strip) return {parts: [], warn: false, title: ''};
-  const r = strip.risk || {};
-  const stale = Boolean(strip.stale) && !afterClose && !strip.marketClosed;
-  const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
-  const parts = [
-    {key: 'realised', label: strip.realised?.label || 'Realised today',
-      value: `${fmtRupees(strip.realised?.value)}${strip.realised?.sub === 'No trades closed today' ? ` · ${strip.realised.sub}` : ''}`, tone: tone(strip.realised?.value)},
-    {key: 'open', label: 'Open P&L', value: `${fmtRupees(strip.open?.value)}${stale ? ' · fills STALE' : ''}`, tone: stale ? 'act' : tone(strip.open?.value)},
-    {key: 'risk', label: 'Loss if every stop fills', value: r.state === 'ok' ? r.text : UNAVAILABLE_VALUE, tone: r.state === 'unavailable' ? 'act' : undefined},
-    {key: 'trades', label: 'Trades today', value: fmtInt(strip.trades?.value)},
-  ];
-  const warn = parts.some(p => p.tone === 'act');
-  return {parts, warn, title: parts.map(p => `${p.label} ${p.value}`).join(' · ')};
-}
-/** Select the newest open trade by default; historical rows require an explicit user choice. */
-export const defaultRow = lanes => allRows(lanes).find(row => row.kind === 'open') || null;
-
 export const noStop = row => (row.kind === 'open' ? !isNum(row.p.risk_now?.stop) : !isNum(row.p.stop));
 export function matchesFilter(row, filter, ctx = {}) {
   if (filter === 'open') return row.kind === 'open';
@@ -473,7 +400,6 @@ export function matchesFilter(row, filter, ctx = {}) {
   if (filter === 'broken') return row.kind === 'closed' && closedReview(row.p).broken.length > 0;
   return true;
 }
-export const FILTERS = [['all', 'All'], ['open', 'Open'], ['closed', 'Closed'], ['broken', 'Rule broken'], ['nostop', 'No stop']];
 
 /** The chip and its tier for a row (words, never colour alone). */
 export function rowChip(row, ctx = {}) {
@@ -486,6 +412,7 @@ export function rowChip(row, ctx = {}) {
     if (ts?.expiresToday) return {word: 'EXPIRES TODAY', tier: 'action', why: 'expires'};
     if (ts?.tier === 'action') return {word: ts.word, tier: 'action', why: 'planExit'};
     if (hasEventType(p, 'EARLY_EXIT_WARNING') || hasEventType(p, 'EARLY_EXIT')) return {word: 'EARLY EXIT', tier: 'action', why: 'earlyExit'};
+    if (hasEventType(p, 'TARGET_1_HIT')) return {word: 'TARGET 1 HIT', tier: 'action', why: 'targetHit'};
     return {word: 'OPEN · STOP SET', tier: 'info', why: 'stopSet'};
   }
   // T-2389: shares sold from your holdings are a closed sale, not a trade with a stop or rules to review
@@ -520,7 +447,7 @@ export function underlyingLine(p = {}, now = Date.now()) {
   const source = p.underlying_source || 'source not known';
   const timestamp = Number.isFinite(stamp) ? istStamp(stamp, true) : 'timestamp unavailable';
   const ageReason = seconds == null ? ` · ${p.underlying_reason || 'Tracker supplied no underlying_as_of timestamp'}` : '';
-  return {text: `${name} spot ₹${fmtPrice(spot)} · ${age}`, listText: `Spot ₹${fmtPrice(spot)} · ${shortAge}`, title: reading.title || `${name} spot: underlying price, not the option premium · ${source} · ${timestamp}${ageReason}`};
+  return {text: `${name} spot ₹${fixed(spot)} · ${age}`, listText: `Spot ₹${fixed(spot)} · ${shortAge}`, title: reading.title || `${name} spot: underlying price, not the option premium · ${source} · ${timestamp}${ageReason}`};
 }
 
 /**
@@ -528,22 +455,38 @@ export function underlyingLine(p = {}, now = Date.now()) {
  * trade R now. A missing value says why in its title, never a zero.
  */
 export function openRowLevels(p = {}) {
-  const rule = Array.isArray(p.levels?.targets) ? p.levels.targets.find(isNum) : null;
+  // T-2050 / T-2513: the stop in force (your plan > your GTT > MIA rule) with its source, a tighter MIA trail as its own
+  // labelled item (never the stop; 26 Oct: GTT 120 vs trail 150.60) and MIA's targets: lib/position-levels.js positionLevels
+  const lv = levelReaders.positionLevels(p);
+  const rule = lv.targets.find(isNum) ?? null;
   const broker = p.broker_gtt?.status === 'AVAILABLE' ? (p.broker_gtt.triggers || []).find(t => t.label === 'TARGET_TRIGGER' && t.covers_position) : null;
   const t1 = broker?.trigger ?? rule;
-  // T-2050: the Stop is the one stop IN FORCE (the Tracker's level_sources.in_force / risk_now: your plan > your GTT > MIA
-  // rule), with its source; a tighter MIA trail is its own labelled item, never the stop (26 Oct: GTT 120 vs trail 150.60)
-  const force = stopForce.stopInForce(p);
-  const stop = num(force.stop), r = num(p.risk_now?.r_multiple_now);
-  const lvWhy = p.levels?.status && p.levels.status !== 'AVAILABLE' ? `MIA rule levels ${UNAVAILABLE}` : 'no MIA rule target';
+  const stop = num(lv.stop), r = num(p.risk_now?.r_multiple_now);
+  const lvWhy = lv.status && lv.status !== 'AVAILABLE' ? `MIA rule levels ${UNAVAILABLE}` : 'no MIA rule target';
   return [
-    {key: 'avg', label: 'Avg', value: isNum(p.avg_price) ? fmtPrice(p.avg_price) : DASH, title: isNum(p.avg_price) ? 'MIA open lots average (FIFO)' : `MIA open lots average (FIFO) ${UNKNOWN}`},
-    {key: 'stop', label: 'Stop', value: stop != null ? fmtPrice(stop) : 'none', tone: stop != null ? undefined : 'act', ...(stop != null && force.word ? {secondary: force.word} : {}),
-      title: stop != null ? `Stop in force · ${stopSourceWord(force.source)}` : 'No stop set: risk and trade R cannot be measured'},
-    ...(force.trail ? [{key: 'trail', label: force.trail.word, value: fmtPrice(force.trail.stop), tone: 'mute', title: `${force.trail.word}: tighter than the stop in force, for reference only (not the stop)`}] : []),
-    {key: 't1', label: 'T1', value: t1 != null ? fmtPrice(t1) : DASH, title: t1 != null ? `Target 1 (${broker ? 'broker GTT trigger' : 'MIA rule'})` : lvWhy},
+    {key: 'avg', label: 'Avg', value: isNum(p.avg_price) ? fixed(p.avg_price) : DASH, title: isNum(p.avg_price) ? 'Average of the lots still open (oldest lots sold first)' : `Average of the lots still open ${UNKNOWN}`},
+    {key: 'stop', label: 'Stop', value: stop != null ? fixed(stop) : 'none', tone: stop != null ? undefined : 'act', ...(stop != null && lv.word ? {secondary: lv.word} : {}),
+      title: stop != null ? `Stop in force · ${stopSourceWord(lv.source)}` : 'No stop set: risk and trade R cannot be measured'},
+    ...(lv.trail ? [{key: 'trail', label: lv.trail.word, value: fixed(lv.trail.stop), tone: 'mute', title: `${lv.trail.word}: tighter than the stop in force, for reference only (not the stop)`}] : []),
+    {key: 't1', label: 'T1', value: t1 != null ? fixed(t1) : DASH, title: t1 != null ? `Target 1 (${broker ? 'broker GTT trigger' : 'MIA rule'})` : lvWhy},
     {key: 'r', label: 'R', value: r != null ? fmtRMultiple(r) : DASH, tone: r == null || r === 0 ? undefined : r > 0 ? 'up' : 'down', title: r != null ? 'trade R now, from the stop recorded at entry' : `trade R ${UNKNOWN}: no stop recorded at entry`},
   ];
+}
+
+/**
+ * T-2507 C (design 8.2 Open row, 8.4 items 1-2): an open row's money at risk at its stop (lib/open-risk.js tradeRisk), the
+ * Zerodha MIS square-off time for an intraday (MIS) leg on today's session (lib/market-calendar.js squareOffOf: a special
+ * session's own cited time, never a hard-coded one) and the days to expiry of an option or a future (expiryWords on the
+ * served session calendar). Segment-generic: option buy and sell, futures and stocks.
+ */
+export function openRowFacts(p = {}, ctx = {}) {
+  const today = istDay(ctx.now ?? Date.now());
+  const expiry = /^\d{4}-\d{2}-\d{2}/.test(String(p.expiry || '')) ? String(p.expiry).slice(0, 10) : null;
+  const info = expiry && today ? expiryInfo({expiry, today, sessionDays: ctx.config?.schedule?.session_days}) : null;
+  const so = String(p.product || '').toUpperCase() === 'MIS' && today ? squareOffOf(ctx.config, today, p.kind) : null;
+  return {risk: tradeRisk(p), expiry: info ? expiryWords(info) : null, expiresToday: Boolean(info?.isExpiryDay),
+    squareOff: so ? {text: so.time ? `Square-off ${so.time}` : 'Square-off time not known',
+      title: so.time ? `Zerodha MIS square-off${so.special ? ` (${so.special.name || 'special session'})` : ''}: an MIS leg still open then is closed by the broker` : so.reason} : null};
 }
 
 export function rowView(row, ctx = {}) {
@@ -555,21 +498,22 @@ export function rowView(row, ctx = {}) {
     const qty = num(p.quantity), lot = num(p.lot_size);
     const lots = qty != null && lot ? `${fmtInt(Math.abs(qty) / lot)} lot${Math.abs(qty) / lot === 1 ? '' : 's'}` : qty != null ? `qty ${fmtInt(Math.abs(qty))}` : DASH;
     const priceStatus = positionPriceStatus(p, ctx.priceQuote, ctx.now);
-    return {name, product, chip, priceTitle: priceStatus.title, metric: fmtRupees(openPnlOf(p)), metricValue: openPnlOf(p),
-      sub: [p.side, lots, `${isOption(p) ? 'Premium' : 'LTP'} ${fmtPrice(p.ltp)} · ${priceStatus.text}`].filter(Boolean).join(' · '),
+    return {name, product, chip, priceTitle: priceStatus.title, metric: exactMoney(openPnlOf(p), {sign: true}), metricValue: openPnlOf(p),
+      sub: [p.side, lots, `${isOption(p) ? 'Premium' : 'LTP'} ${fixed(p.ltp)} · ${priceStatus.text}`].filter(Boolean).join(' · '),
       underlying: isOption(p) ? underlyingLine(p, ctx.now) : null,
+      facts: openRowFacts(p, ctx),
       levels: openRowLevels(p).map(level => {
         if (level.key !== 'avg') return level;
         const basis = kitePositionLine(ctx.kite, p);
         const k = ctx.kite?.bySymbol?.[String(p.tradingsymbol || '').toUpperCase()];
-        return basis ? {...level, secondary: `Kite ${fmtPrice(k.avg)}`, secondaryTitle: basis} : level;
+        return basis ? {...level, secondary: `Kite ${fixed(k.avg)}`, secondaryTitle: basis} : level;
       })};
   }
   // net trade R (T-400); a Tracker without r_net still sends the gross multiple, labelled as gross
   const r = isNum(p.r_net) ? `${fmtTradeR(p.r_net)} net` : isNum(p.r_multiple) ? `${fmtTradeR(p.r_multiple)} gross` : `trade R ${UNKNOWN}`;
   const entryDay = istDay(p.entry_at), exitDay = istDay(p.exit_at);
   const when = `${exitDay === istDay(ctx.now ?? Date.now()) ? '' : `${exitDay?.slice(5) || ''} `}${entryDay && entryDay !== exitDay ? `${entryDay.slice(5)} ` : ''}${istHM(p.entry_at) || DASH}→${istHM(p.exit_at) || DASH}`;
-  return {name, product, chip, metric: isNum(p.net_since_entry) ? fmtRupees(p.net_since_entry) : isNum(p.gross_since_entry) ? fmtRupees(p.gross_since_entry) : unavailableText(p.gross_since_entry_reason || 'Tracker did not send gross_since_entry'), metricValue: num(p.net_since_entry) ?? num(p.gross_since_entry),
+  return {name, product, chip, metric: isNum(p.net_since_entry) ? exactMoney(p.net_since_entry, {sign: true}) : isNum(p.gross_since_entry) ? exactMoney(p.gross_since_entry, {sign: true}) : unavailableText(p.gross_since_entry_reason || 'Tracker did not send gross_since_entry'), metricValue: num(p.net_since_entry) ?? num(p.gross_since_entry),
     sub: [isHoldingsSale(p) ? `sold from holdings ${istHM(p.exit_at) || DASH}` : when, isHoldingsSale(p) ? null : r,
       isNum(p.net_since_entry) ? 'net' : `gross · charges ${p.charges_since_entry_reason || UNKNOWN}`].filter(Boolean).join(' · ')};
 }
@@ -602,7 +546,7 @@ export function fillsTable(p = {}) {
       text: unavailableText(p.fills_reason || 'the Tracker sends the leg totals, not each fill')};
   }
   const rows = p.fills.map((f, i) => ({key: `${f.trade_id ?? 'fill'}-${i}`, time: istHMS(f.time) || DASH, side: f.side || DASH,
-    qty: isNum(f.qty) ? fmtInt(f.qty) : DASH, price: fmtPrice(f.price), tradeId: f.trade_id ?? DASH, orderId: f.order_id ?? DASH,
+    qty: isNum(f.qty) ? fmtInt(f.qty) : DASH, price: fixed(f.price), tradeId: f.trade_id ?? DASH, orderId: f.order_id ?? DASH,
     effect: f.effect === 'OPEN' ? 'entry' : f.effect === 'CLOSE' ? 'exit' : DASH}));
   const count = isNum(p.fill_count) ? Number(p.fill_count) : rows.length;
   return {available: true, rows, count, text: `${fmtInt(count)} Kite fill${count === 1 ? '' : 's'} (from the Tracker's fills, the same fills as the leg figures)`};
@@ -616,7 +560,7 @@ export function exitSourceOf(t = {}) {
   if (s === 'BROKER_MIS_SQUARE_OFF' || s === 'BROKER_PLACED') {
     const c = t.square_off_charge;
     const charge = c && isNum(c.total)
-      ? `square-off charge ${fmtRupees(c.total, {signed: false})} (${fmtInt(c.orders)} order${c.orders === 1 ? '' : 's'} × ₹${c.rupees_per_order} + ${c.gst_pct}% GST, broker_rules.yaml) is in the net`
+      ? `square-off charge ${exactMoney(c.total)} (${fmtInt(c.orders)} order${c.orders === 1 ? '' : 's'} × ₹${c.rupees_per_order} + ${c.gst_pct}% GST, broker_rules.yaml) is in the net`
       : `square-off charge ${UNKNOWN}${c?.reason ? ` (${c.reason})` : ''}`;
     return {source: s, broker: true,
       text: `${s === 'BROKER_MIS_SQUARE_OFF' ? 'Exit by broker MIS square-off' : 'Exit order placed by the broker'} (Kite order placed by someone other than your account) · ${charge}`};
@@ -626,13 +570,6 @@ export function exitSourceOf(t = {}) {
 
 /** A closed MIS leg that ended at or after the MIS square-off time may be the broker square-off. With the Tracker's
  * exit source (T-391.BE3) the fact states it; without one (UNKNOWN or an older payload) it stays "possibly". */
-// T-2181: the MIS square-off segment of a leg (market_contracts/broker_mis.py SEGMENTS): F&O contracts, else a stock,
-// whose time depends on whether it has F&O (not on the leg): known only when both stock times are the same.
-function misOfLeg(t, m) {
-  const kind = String(t.kind || '').toUpperCase();
-  if (kind === 'OPTION' || kind === 'FUTURE') return m.fo || null;
-  return m.cas_stocks && m.cas_stocks === m.non_cas_stocks ? m.cas_stocks : null;
-}
 export function squareOffFact(t = {}, config = {}) {
   const src = exitSourceOf(t);
   if (src?.broker === true) return src.text;
@@ -641,16 +578,14 @@ export function squareOffFact(t = {}, config = {}) {
   const why = src ? src.text : unavailableText('exit source not recorded');
   // T-2181: a leg closed on a special session is judged only against that day's own cited Zerodha time (config/context
   // facts.misToday, T-2180); without one the square-off time is not known, never the regular-day time.
-  const exitDay = istDay(t.exit_at), special = specialSession(config?.schedule, exitDay);
-  const day = special ? misOfDay(config, exitDay) : null;
-  const mis = special ? (day ? misOfLeg(t, day) : null) : config?.facts?.misFo;
+  const exitDay = istDay(t.exit_at), {time: mis, special, evidence} = squareOffOf(config, exitDay, t.kind);
   if (special && !mis) {
     return `Closed at ${istHM(t.exit_at)} on a special session (${special.name || exitDay}): the Zerodha MIS square-off time for it is ${UNKNOWN} (Zerodha has not published it; the regular-day time does not apply), so a broker square-off cannot be ruled out (${why}).`;
   }
   if (!mis) return null;
   if (istHM(t.exit_at) < mis) return null;
   const f = config.facts;
-  return `Closed at ${istHM(t.exit_at)}, at or after the Zerodha MIS square-off ${mis}${day ? ` (${special.name || 'special session'}, ${day.evidence[0].title})` : ''}: possibly an exit by broker square-off (${why}). Charges model may be incomplete${isNum(f.squareOffCharge) ? ` (RMS ₹${f.squareOffCharge} + ${f.squareOffGstPct ?? DASH}% GST per order is not in costs.yaml)` : ''}.`;
+  return `Closed at ${istHM(t.exit_at)}, at or after the Zerodha MIS square-off ${mis}${evidence ? ` (${special.name || 'special session'}, ${evidence.title})` : ''}: possibly an exit by broker square-off (${why}). Charges model may be incomplete${isNum(f.squareOffCharge) ? ` (RMS ₹${f.squareOffCharge} + ${f.squareOffGstPct ?? DASH}% GST per order is not in costs.yaml)` : ''}.`;
 }
 
 // ── Performance ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -727,18 +662,9 @@ export function monthsBetween(from, to) {
   return out;
 }
 
-// ── Read paths (tests assert no chart path and that analytics loads only on the Performance view) ────────────────
-export const READ_PATHS = Object.freeze({
-  positions: '/api/tracker/personal/positions?status=all',
-  trades: '/api/tracker/personal/trades?from&to',
-  analytics: '/api/tracker/analytics?period (Performance view only)',
-    riskDay: '/api/orchestrator/risk-day',
-});
 export function readPlan({view}) {
-  return {positions: true, trades: true, analytics: view === 'performance', riskDay: true};
+  return {positions: true, trades: true, analytics: view === 'performance'};
 }
-
-export const copySymbol = p => kiteSymbol(p?.tradingsymbol);
 
 /**
  * T-796 (user 15 Oct 12:50 "Trades values are completely mismatching"): Kite's Positions tab shows ONE row per contract,
@@ -821,7 +747,7 @@ export function kitePositionLine(kite, p) {
   // T-2228: a carried position's Kite average also counts the lots carried from an earlier session, never "today's buys" only
   const carried = Boolean(p?.carried) || (isNum(k.overnight) && k.overnight !== 0);
   const what = carried ? "the lots carried from an earlier session and today's buys" : "all of today's buys";
-  return `Kite position: average ₹${fmtPrice(k.avg)}${isNum(k.pnl) ? `, P&L ${fmtRupees(k.pnl)}${k.repriced ? ' at the live price' : ''}` : ''} (${what}${sold}). MIA shows the lots still open (FIFO).`;
+  return `Kite position: average ₹${fixed(k.avg)}${isNum(k.pnl) ? `, P&L ${exactMoney(k.pnl, {sign: true})}${k.repriced ? ' at the live price' : ''}` : ''} (${what}${sold}). MIA shows the lots still open (oldest lots sold first).`;
 }
 
 
@@ -860,7 +786,7 @@ export function kiteBreakdown(reconcile, positionsBody) {
     const explanation = [row.kite
       ? `Kite averages ${quantityBasis}${sold ? `; includes ${fmtInt(sold)} sold today` : ''}.`
       : 'Kite did not return this contract.',
-      open.length ? `MIA shows ${open.length} open FIFO leg${open.length === 1 ? '' : 's'}${open.map(leg => leg.avg === null ? '' : ` at ${fmtPrice(leg.avg)}`).join('')}, after earlier lots were sold.` : 'MIA shows the closed FIFO legs separately.',
+      open.length ? `MIA shows ${open.length} open FIFO leg${open.length === 1 ? '' : 's'}${open.map(leg => leg.avg === null ? '' : ` at ${fixed(leg.avg)}`).join('')}, after earlier lots were sold.` : 'MIA shows the closed FIFO legs separately.',
       'Day P&L adds closed legs and open lots at the same live prices, before charges.',
       row.kite?.repriced ? 'Kite P&L is re-priced from its lagging position quote to MIA’s live price.' : '',
       !row.legs.length ? 'MIA leg details have not been returned; see the unallocated total below.' : '',

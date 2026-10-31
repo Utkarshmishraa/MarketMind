@@ -5,8 +5,9 @@
 // checks unreadable); INFO is folded (count only); Seen = acknowledged (local or server), folded. Order: unacknowledged
 // CRITICAL pinned on top newest first, then everything else newest first. Plain words: no codes, no ids.
 import {evaluate} from './model';
-import itemLevels from '../../lib/item-levels.js';
+import itemLevels from '../../lib/position-levels.js';
 import fmtCore from '../../lib/desk-logic/fmt-core.js';
+import {tradeLinkOf} from './alert-count';
 
 const WORD = {
   STOP_HIT: 'YOUR STOP', PLAN_EXIT_REACHED: 'EXIT TIME', TIME_EXIT: 'EXIT TIME', EXPIRY_EXIT: 'EXIT TIME',
@@ -23,7 +24,7 @@ const ideaContract = (i) => str(i?.contract?.tradingsymbol || i?.payload?.contra
 
 /**
  * T-2383 (owner 30 Oct 07:08: on the phone the trader glances AND decides): a new idea's entry, stop and the server's
- * risk for one lot, read by the Desk's own rule (lib/item-levels.js), as one line: "Entry 121.68 · Stop
+ * risk for one lot, read by the Desk's own rule (lib/position-levels.js), as one line: "Entry 121.68 · Stop
  * 100.00 · Risk 1 lot: ₹2,380 (...)". A level the card does not carry yet is said in words; '' when it carries none.
  */
 export function ideaLevelsLine(item) {
@@ -64,10 +65,11 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
           what: str(e.service.what), service: e.service, at: Number.isFinite(e.at) ? e.at : null, desk: false});
         continue;
       }
+      const trade = tradeLinkOf(e);   // T-2507: your trade's alert opens it on Trades; any other opens on the Desk
       put({id: e.id, tier: TIER[e.severity] || 'info', word: WORD[e.event] || str(e.label).toUpperCase().slice(0, 14),
         event: e.event, severity: e.severity, source: e.source, symbol: e.symbol, contract: str(e.tradingsymbol || e.symbol),
         quick: {symbol: str(e.tradingsymbol || e.symbol), positionId: e.positionId ?? null},   // T-1475: the contract's quick view
-        line: str(e.parts?.message || e.label) + str(e.parts?.late), at: Number.isFinite(e.at) ? e.at : null, desk: true});
+        line: str(e.parts?.message || e.label) + str(e.parts?.late), at: Number.isFinite(e.at) ? e.at : null, trade, desk: !trade});
     }
     for (const i of Array.isArray(monitor.queue?.items) ? monitor.queue.items : []) {
       if (!i || !i.event_id || i.test) continue;

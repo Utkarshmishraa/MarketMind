@@ -55,11 +55,10 @@ describe('3. settings text as label / value rows', () => {
     expect(cssValue(css, '.kvValue', 'overflow-wrap', 1366)).toBe('break-word');   // T-2357: between words first
     expect(cssValue(css, '.kvValue', 'white-space', 1366)).toBe('normal');
   });
-  it('System Status in System › Accounts uses the label / value rows (no fixed two-column table)', () => {
+  // T-2507: the Accounts "System status" table is deleted (Health has the machine facts; Every setting has every value)
+  it('the broker accounts card has no System status table any more', () => {
     const page = read('../components/system/AccountsView.jsx');
-    const status = page.slice(page.indexOf('{/* System Status */}'));
-    expect(status).toContain('<KeyValueRows label="System status"');
-    expect(status).not.toContain('<table');
+    expect(page).not.toMatch(/System Status|sysSettings|KeyValueRows/);
   });
 });
 
@@ -94,8 +93,9 @@ describe('4. session control: a real control only where a safe endpoint exists',
     }
     expect(rows.filter((r) => r.writable).map((r) => r.id)).toEqual(['alert-cap']);
   });
-  it('Session v2 writes only the alert cap (and the NSE retry), never the mode or the engine', () => {
-    const src = read('../components/session/Session.jsx');
+  // T-2507: the cap is set on System › Storage and settings › Every setting (Checks retired)
+  it('Every setting writes only the alert cap, never the mode or the engine', () => {
+    const src = read('../components/system/EverySetting.jsx');
     expect(src).toContain('`${orchestratorBaseUrl()}${ALERT_CAP_PATH}`');
     expect(src).not.toMatch(/trading[-_]mode['"`]?\s*,\s*\{\s*method|engine\/mode/);
   });

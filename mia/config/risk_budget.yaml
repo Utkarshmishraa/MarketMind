@@ -28,7 +28,6 @@ risk_budget:
   # Expectancy sizing, display only (D-008: never sizes anything).
   expectancy:
     wilson_z: 1.96                 # 95 percent (two-sided Wilson, the same z as the picks board and the baseline helper; committee 6 Oct) lower bound of the hit rate from t1_rate and n
-    kelly_fraction: 0.25           # fractional Kelly shown beside full Kelly; 0 whenever the edge is not positive
   # ── stop distance against volatility and STOP_NEAR (design 5.7 / H1, review M2 and should-fix 7) ──
   stop_check:
     # Convention, not fitted: TOO_TIGHT below this many ATRs of the setup's own timeframe; STOP_NEAR within it. Tune
@@ -42,7 +41,7 @@ risk_budget:
     setup_timeframe_by_family:
       INTRADAY_BREAKOUT: 5m        # ideas.yaml options.entry_rule last_5m_high; simulate.py reads 5-minute premium bars
       INTRADAY_BREAKDOWN: 5m       # same
-      ENGINE: 5m                   # signal_engine/rules.py C6: the engine triggers and measures on 5m ATR
+      ENGINE: 5m                   # collector/rules.py C6: the engine triggers and measures on 5m ATR
     # Your own positions: the Tracker and the early-exit monitor read 5-minute bars (early_exit.yaml bar_minutes 5).
     personal_setup_timeframe: 5m
   # ── correlated / opposite positions (design 5.9) ──

@@ -150,8 +150,8 @@ def calendar_citation_problems(cal: dict) -> list[str]:
 def schedule_citation_problems(raw: dict, pending: set[str], unserved: dict) -> list[str]:
     """T-1548: session_schedule.yaml (excluded from the settings registry as exchange data) carries checked citations:
     every era names https primary-source URLs and a past verified_on; every special session has well-formed evidence
-    and (T-1613) is served by mia/market_schedule.py: a listed row the reader rejects would silently keep a real session
-    closed, so it fails here (``unserved``: market_schedule's ``special_problems``). The calendar keeps only days with no notified timings."""
+    and (T-1613) is served by mia/shared/session.py: a listed row the reader rejects would silently keep a real session
+    closed, so it fails here (``unserved``: shared.session's ``special_problems``). The calendar keeps only days with no notified timings."""
     problems = []
     for era in raw.get("eras") or []:
         eid = era.get("id", "?")
@@ -170,7 +170,7 @@ def schedule_citation_problems(raw: dict, pending: set[str], unserved: dict) -> 
         if day in pending:
             problems.append(f"special session {sid}: {day} has cited timings, remove it from the calendar's "
                             "special_sessions_pending_times")
-    problems += [f"special session on {d}: not served by market_schedule ({why})" for d, why in sorted(unserved.items())]
+    problems += [f"special session on {d}: not served by shared.session ({why})" for d, why in sorted(unserved.items())]
     return problems
 
 
@@ -186,8 +186,8 @@ def _market_schedule():
     import sys
     if str(ROOT / "mia") not in sys.path:
         sys.path.insert(0, str(ROOT / "mia"))
-    import market_schedule
-    return market_schedule
+    import shared.session
+    return shared.session
 
 
 def test_market_calendar_cites_primary_sources():
@@ -202,7 +202,7 @@ def test_session_schedule_cites_primary_sources():
 
 
 def test_the_schedule_reader_still_parses_the_file_with_special_sessions():
-    """The special_sessions block must not break mia/market_schedule.py's small YAML reader (an unparsable file makes
+    """The special_sessions block must not break mia/shared/session.py's small YAML reader (an unparsable file makes
     every day UNVERIFIED): its subset parse equals PyYAML's, the file loads without errors, and a normal day is open."""
     ms = _market_schedule()
     assert ms.parse_yaml_subset(SCHEDULE.read_text(encoding="utf-8"))["special_sessions"] == \
@@ -253,7 +253,7 @@ def test_the_calendar_and_schedule_checkers_catch_bad_citations():
                                  "evidence": [{"url": "https://blog.example/x", "title": "", "retrieved": "x"}]}]}
     problems = schedule_citation_problems(raw, {"2999-11-08"}, {"2999-11-08": "session_span does not match"})
     for needle in ("sources missing", "verified_on '2999-01-01'", "not an https primary source", "title missing",
-                   "not served by market_schedule (session_span", "remove it from the calendar"):
+                   "not served by shared.session (session_span", "remove it from the calendar"):
         assert any(needle in p for p in problems), needle
     ok = {"eras": [{"id": "E", "sources": [good["url"]], "verified_on": "2026-10-24"}],
           "special_sessions": [{"id": "S", "date": "2999-11-08", "verified_on": "2026-10-24", "evidence": [good]}]}

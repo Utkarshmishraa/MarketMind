@@ -7,6 +7,7 @@ import StrategyPanel from '@/components/holdings/StrategyPanel';
 import PeerTable from '@/components/holdings/PeerTable';
 import StockDecisionPanel from '@/components/StockDecisionPanel';
 import { computeIndicatorTally } from '@/lib/indicator-tally';
+import {fixed, sentenceMoney} from '@/lib/ui-core/money.js';
 
 const CandleChart = dynamic(() => import('@/components/holdings/CandleChart'), {ssr: false,
   loading: () => <div className="candle-chart-wrap" aria-busy="true"><div className="chart-overlay-bar" aria-hidden="true"><span className="overlay-btn">EMA 9</span></div><div style={{height: 480}} /></div>});
@@ -19,7 +20,6 @@ const VolumePanel = dynamic(() => import('@/components/holdings/IndicatorChart')
   ssr: false, loading: indicatorPlaceholder('Volume', 130)});
 
 // ── small helpers ──────────────────────────────────────────────────────────
-function fmt(v, d = 2) { return Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d }); }
 
 function decisionTone(value) {
   const key = String(value || '').toUpperCase();
@@ -127,7 +127,6 @@ function PositionIntelligenceCard({ pi }) {
   const planHeading = hasActivePosition ? 'TRADE PLAN' : 'ENTRY PLAN';
   const zoneLabel = hasActivePosition ? 'Add more at' : 'Ideal pullback zone';
 
-  const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 
   return (
     <div style={{ marginBottom: 18, border: `1px solid color-mix(in srgb, ${color} 33.33%, transparent)`, borderRadius: 14, background: 'linear-gradient(180deg, var(--surface-soft), var(--surface-soft))', overflow: 'hidden' }}>
@@ -150,10 +149,10 @@ function PositionIntelligenceCard({ pi }) {
         {pos && (
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             {[
-              ['Your Avg', money(pos.avgPrice)],
-              ['Current', money(pos.ltp)],
+              ['Your Avg', sentenceMoney(Number(pos.avgPrice) || 0)],
+              ['Current', sentenceMoney(Number(pos.ltp) || 0)],
               ['P&L', pos.pnlPct == null ? '—' : `${pos.pnlPct >= 0 ? '+' : ''}${pos.pnlPct}%`, pos.pnlPct >= 0 ? 'var(--buy-text)' : 'var(--sell-text)'],
-              ['Position Size', money(pos.holdingValue)],
+              ['Position Size', sentenceMoney(Number(pos.holdingValue) || 0)],
               ['Weight', pos.portfolioWeightPct == null ? '—' : `${pos.portfolioWeightPct}%`, pos.portfolioWeightPct > 35 ? 'var(--watch-text)' : 'var(--text)'],
             ].map(([l, v, c]) => (
               <div key={l} style={{ flex: '1 1 90px', textAlign: 'center', padding: '8px 10px', background: 'var(--surface-soft)', borderRadius: 8, border: '1px solid var(--border)' }}>
@@ -509,9 +508,9 @@ export default function StockAnalysisModal({
             </div>
             {marketSnapshotPrice > 0 && (
               <div style={{ marginTop: 4, fontSize: 12, color: 'var(--muted)' }}>
-                Market snapshot ₹{fmt(marketSnapshotPrice)}
-                {showsDistinctAnalysisClose ? ` · Analysis close ₹${fmt(summary.lastClose)}` : ''}
-                {' · '}52W {fmt(summary.low52w)} – {fmt(summary.high52w)} · Drawdown {summary.drawdownFromHighPct}%
+                Market snapshot ₹{fixed(Number(marketSnapshotPrice) || 0)}
+                {showsDistinctAnalysisClose ? ` · Analysis close ₹${fixed(Number(summary.lastClose) || 0)}` : ''}
+                {' · '}52W {fixed(Number(summary.low52w) || 0)} – {fixed(Number(summary.high52w) || 0)} · Drawdown {summary.drawdownFromHighPct}%
               </div>
             )}
             {companyName && companyName !== symbol && (
@@ -531,7 +530,7 @@ export default function StockAnalysisModal({
                 {Number(rating.holdingPnl.abs) >= 0 ? '+' : ''}₹{Math.abs(Number(rating.holdingPnl.abs)).toLocaleString('en-IN')}
               </div>
               <div style={{ fontSize: 11, color: Number(rating.holdingPnl.pct) >= 0 ? 'var(--buy-text)' : 'var(--sell-text)' }}>
-                {Number(rating.holdingPnl.pct) >= 0 ? '+' : ''}{rating.holdingPnl.pct}% since ₹{fmt(holdingRow.avgCost)}
+                {Number(rating.holdingPnl.pct) >= 0 ? '+' : ''}{rating.holdingPnl.pct}% since ₹{fixed(Number(holdingRow.avgCost) || 0)}
               </div>
             </div>
           )}
@@ -641,12 +640,12 @@ export default function StockAnalysisModal({
                       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                         {[
                           ['Qty', holdingRow.qty],
-                          ['Avg Cost', `₹${fmt(holdingRow.avgCost)}`],
-                          ['LTP', `₹${fmt(holdingRow.ltp)}`],
+                          ['Avg Cost', `₹${fixed(Number(holdingRow.avgCost) || 0)}`],
+                          ['LTP', `₹${fixed(Number(holdingRow.ltp) || 0)}`],
                           ['Invested', `₹${Number(holdingRow.invested || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`],
-                          ['P&L', `${(holdingRow.pnl >= 0 ? '+' : '')}₹${fmt(holdingRow.pnl)}`],
-                          ['Return', `${holdingRow.netChg >= 0 ? '+' : ''}${fmt(holdingRow.netChg)}%`],
-                          ['Day', `${holdingRow.dayChg >= 0 ? '+' : ''}${fmt(holdingRow.dayChg)}%`],
+                          ['P&L', `${(holdingRow.pnl >= 0 ? '+' : '')}₹${fixed(Number(holdingRow.pnl) || 0)}`],
+                          ['Return', `${holdingRow.netChg >= 0 ? '+' : ''}${fixed(Number(holdingRow.netChg) || 0)}%`],
+                          ['Day', `${holdingRow.dayChg >= 0 ? '+' : ''}${fixed(Number(holdingRow.dayChg) || 0)}%`],
                         ].map(([l, v]) => (
                           <div key={l} style={{ textAlign: 'center', padding: '8px 14px', background: 'var(--surface-soft)', borderRadius: 8, border: '1px solid var(--border)' }}>
                             <div style={{ fontSize: 10, color: 'var(--muted)' }}>{l}</div>
@@ -707,20 +706,20 @@ export default function StockAnalysisModal({
                       {/* Key stats */}
                       <div style={{ padding: '16px 18px', borderRadius: 12, background: 'var(--surface)', border: '1px solid var(--border)' }}>
                         <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 10 }}>KEY STATS</div>
-                        <StatRow label="Market snapshot" value={`₹${fmt(marketSnapshotPrice || summary.lastClose)}`} />
+                        <StatRow label="Market snapshot" value={`₹${fixed(Number(marketSnapshotPrice || summary.lastClose) || 0)}`} />
                         {showsDistinctAnalysisClose && (
-                          <StatRow label="Analysis close" value={`₹${fmt(summary.lastClose)}`} color="var(--muted)" />
+                          <StatRow label="Analysis close" value={`₹${fixed(Number(summary.lastClose) || 0)}`} color="var(--muted)" />
                         )}
-                        <StatRow label="52W High"      value={`₹${fmt(summary.high52w)}`} color="var(--buy-text)" />
-                        <StatRow label="52W Low"       value={`₹${fmt(summary.low52w)}`}  color="var(--sell-text)" />
+                        <StatRow label="52W High"      value={`₹${fixed(Number(summary.high52w) || 0)}`} color="var(--buy-text)" />
+                        <StatRow label="52W Low"       value={`₹${fixed(Number(summary.low52w) || 0)}`}  color="var(--sell-text)" />
                         <StatRow label="Drawdown (52W)" value={`${summary.drawdownFromHighPct}%`} color={summary.drawdownFromHighPct < -15 ? 'var(--sell-text)' : 'var(--watch-text)'} />
-                        <StatRow label="RSI 14 (Daily)" value={`${fmt(summary.rsiContexts?.daily?.value ?? summary.currentRsi, 1)} — ${summary.rsiLabel}`} color={summary.rsiLabel === 'oversold' ? 'var(--buy-text)' : summary.rsiLabel === 'overbought' ? 'var(--sell-text)' : 'var(--watch-text)'} />
-                        <StatRow label="RSI 14 (Weekly)" value={summary.rsiContexts?.weekly?.value == null ? 'N/A' : fmt(summary.rsiContexts?.weekly?.value, 1)} color={summary.rsiContexts?.weekly?.value == null ? 'var(--muted)' : (summary.rsiContexts?.weekly?.value > 70 ? 'var(--sell-text)' : summary.rsiContexts?.weekly?.value < 30 ? 'var(--buy-text)' : 'var(--watch-text)')} />
+                        <StatRow label="RSI 14 (Daily)" value={`${fixed(Number(summary.rsiContexts?.daily?.value ?? summary.currentRsi) || 0, 1)} — ${summary.rsiLabel}`} color={summary.rsiLabel === 'oversold' ? 'var(--buy-text)' : summary.rsiLabel === 'overbought' ? 'var(--sell-text)' : 'var(--watch-text)'} />
+                        <StatRow label="RSI 14 (Weekly)" value={summary.rsiContexts?.weekly?.value == null ? 'N/A' : fixed(Number(summary.rsiContexts?.weekly?.value) || 0, 1)} color={summary.rsiContexts?.weekly?.value == null ? 'var(--muted)' : (summary.rsiContexts?.weekly?.value > 70 ? 'var(--sell-text)' : summary.rsiContexts?.weekly?.value < 30 ? 'var(--buy-text)' : 'var(--watch-text)')} />
                         <StatRow label="Supertrend"    value={summary.supertrend} color={summary.supertrend === 'bullish' ? 'var(--buy-text)' : 'var(--sell-text)'} />
-                        <StatRow label="ATR (14)"      value={`₹${fmt(summary.atr)}`} />
+                        <StatRow label="ATR (14)"      value={`₹${fixed(Number(summary.atr) || 0)}`} />
                         <StatRow label="Avg Vol (20d)" value={Number(summary.avgVolume20d || 0).toLocaleString('en-IN')} />
-                        <StatRow label="EMA 50"        value={`₹${fmt(summary.ema50)}`} color={summary.lastClose >= summary.ema50 ? 'var(--buy-text)' : 'var(--sell-text)'} />
-                        <StatRow label="EMA 200"       value={`₹${fmt(summary.ema200)}`} color={summary.lastClose >= summary.ema200 ? 'var(--buy-text)' : 'var(--sell-text)'} />
+                        <StatRow label="EMA 50"        value={`₹${fixed(Number(summary.ema50) || 0)}`} color={summary.lastClose >= summary.ema50 ? 'var(--buy-text)' : 'var(--sell-text)'} />
+                        <StatRow label="EMA 200"       value={`₹${fixed(Number(summary.ema200) || 0)}`} color={summary.lastClose >= summary.ema200 ? 'var(--buy-text)' : 'var(--sell-text)'} />
                       </div>
 
                       {/* Holding P&L card */}
@@ -728,15 +727,15 @@ export default function StockAnalysisModal({
                         <div style={{ padding: '16px 18px', borderRadius: 12, background: 'var(--surface)', border: '1px solid var(--border)' }}>
                           <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 10 }}>YOUR POSITION</div>
                           <StatRow label="Qty held"    value={`${holdingRow.qty} shares`} />
-                          <StatRow label="Avg cost"    value={`₹${fmt(holdingRow.avgCost)}`} />
-                          <StatRow label="Current LTP" value={`₹${fmt(holdingRow.ltp)}`} />
+                          <StatRow label="Avg cost"    value={`₹${fixed(Number(holdingRow.avgCost) || 0)}`} />
+                          <StatRow label="Current LTP" value={`₹${fixed(Number(holdingRow.ltp) || 0)}`} />
                           <StatRow label="Invested"    value={`₹${Number(holdingRow.invested).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`} />
                           <StatRow label="Current val" value={`₹${Number(holdingRow.curVal).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`} />
                           <StatRow label="Unrealised P&L"
                             value={`${holdingRow.pnl >= 0 ? '+' : ''}₹${Number(holdingRow.pnl).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
                             color={holdingRow.pnl >= 0 ? 'var(--buy-text)' : 'var(--sell-text)'} />
-                          <StatRow label="Net return"  value={`${holdingRow.netChg >= 0 ? '+' : ''}${fmt(holdingRow.netChg)}%`} color={holdingRow.netChg >= 0 ? 'var(--buy-text)' : 'var(--sell-text)'} />
-                          <StatRow label="Day change"  value={`${holdingRow.dayChg >= 0 ? '+' : ''}${fmt(holdingRow.dayChg)}%`} color={holdingRow.dayChg >= 0 ? 'var(--buy-text)' : 'var(--sell-text)'} />
+                          <StatRow label="Net return"  value={`${holdingRow.netChg >= 0 ? '+' : ''}${fixed(Number(holdingRow.netChg) || 0)}%`} color={holdingRow.netChg >= 0 ? 'var(--buy-text)' : 'var(--sell-text)'} />
+                          <StatRow label="Day change"  value={`${holdingRow.dayChg >= 0 ? '+' : ''}${fixed(Number(holdingRow.dayChg) || 0)}%`} color={holdingRow.dayChg >= 0 ? 'var(--buy-text)' : 'var(--sell-text)'} />
                         </div>
                       )}
 
@@ -767,7 +766,7 @@ export default function StockAnalysisModal({
                                 return (
                                   <div key={i} style={{ padding: '6px 12px', borderRadius: 8, background: `color-mix(in srgb, ${color} 7.84%, transparent)`, border: `1px solid color-mix(in srgb, ${color} 20.00%, transparent)` }}>
                                     <div style={{ fontSize: 9, color, fontFamily: "'IBM Plex Mono',monospace", fontWeight: 700 }}>{l.type.toUpperCase()}</div>
-                                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', fontFamily: "'IBM Plex Mono',monospace" }}>₹{fmt(l.price)}</div>
+                                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', fontFamily: "'IBM Plex Mono',monospace" }}>₹{fixed(Number(l.price) || 0)}</div>
                                     <div style={{ fontSize: 10, color: 'var(--muted)' }}>{isAbove ? '▲' : '▼'} {(Math.abs(l.price - summary.lastClose) / summary.lastClose * 100).toFixed(1)}%</div>
                                   </div>
                                 );
@@ -806,7 +805,7 @@ export default function StockAnalysisModal({
                                     <td style={{ padding: '8px 10px' }}>
                                       {last ? (
                                         <span style={{ color: sigCol, fontWeight: 700, fontFamily: "'IBM Plex Mono',monospace" }}>
-                                          {last.signal} <span style={{ color: 'var(--muted)', fontWeight: 400 }}>₹{fmt(last.price)}</span>
+                                          {last.signal} <span style={{ color: 'var(--muted)', fontWeight: 400 }}>₹{fixed(Number(last.price) || 0)}</span>
                                         </span>
                                       ) : <span style={{ color: 'var(--muted)' }}>—</span>}
                                     </td>
@@ -875,11 +874,11 @@ export default function StockAnalysisModal({
                     <VolumePanel candles={candles} height={130} />
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12, marginTop: 4 }}>
                       {[
-                        { label: 'RSI 14 (Daily)', value: fmt(summary.rsiContexts?.daily?.value ?? summary.currentRsi, 1), note: `${summary.rsiLabel} · ${summary.rsiContexts?.daily?.source || 'daily candles'}`, noteColor: summary.rsiLabel === 'oversold' ? 'var(--buy-text)' : summary.rsiLabel === 'overbought' ? 'var(--sell-text)' : 'var(--watch-text)' },
-                        { label: 'RSI 14 (Weekly)', value: summary.rsiContexts?.weekly?.value == null ? 'N/A' : fmt(summary.rsiContexts?.weekly?.value, 1), note: summary.rsiContexts?.weekly?.source || 'weekly aggregation unavailable', noteColor: summary.rsiContexts?.weekly?.value == null ? 'var(--muted)' : 'var(--buy-text)' },
-                        { label: 'MACD Histogram', value: fmt(summary.currentMacdHist), note: summary.currentMacdHist >= 0 ? 'positive (bullish)' : 'negative (bearish)', noteColor: summary.currentMacdHist >= 0 ? 'var(--buy-text)' : 'var(--sell-text)' },
+                        { label: 'RSI 14 (Daily)', value: fixed(Number(summary.rsiContexts?.daily?.value ?? summary.currentRsi) || 0, 1), note: `${summary.rsiLabel} · ${summary.rsiContexts?.daily?.source || 'daily candles'}`, noteColor: summary.rsiLabel === 'oversold' ? 'var(--buy-text)' : summary.rsiLabel === 'overbought' ? 'var(--sell-text)' : 'var(--watch-text)' },
+                        { label: 'RSI 14 (Weekly)', value: summary.rsiContexts?.weekly?.value == null ? 'N/A' : fixed(Number(summary.rsiContexts?.weekly?.value) || 0, 1), note: summary.rsiContexts?.weekly?.source || 'weekly aggregation unavailable', noteColor: summary.rsiContexts?.weekly?.value == null ? 'var(--muted)' : 'var(--buy-text)' },
+                        { label: 'MACD Histogram', value: fixed(Number(summary.currentMacdHist) || 0), note: summary.currentMacdHist >= 0 ? 'positive (bullish)' : 'negative (bearish)', noteColor: summary.currentMacdHist >= 0 ? 'var(--buy-text)' : 'var(--sell-text)' },
                         { label: 'Supertrend', value: summary.supertrend, note: 'ATR-based trend', noteColor: summary.supertrend === 'bullish' ? 'var(--buy-text)' : 'var(--sell-text)' },
-                        { label: 'ATR (14)', value: `₹${fmt(summary.atr)}`, note: 'average true range (volatility)', noteColor: 'var(--muted)' },
+                        { label: 'ATR (14)', value: `₹${fixed(Number(summary.atr) || 0)}`, note: 'average true range (volatility)', noteColor: 'var(--muted)' },
                       ].map(item => (
                         <div key={item.label} style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--surface)', border: '1px solid var(--border)' }}>
                           <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 4 }}>{item.label}</div>
@@ -924,7 +923,7 @@ export default function StockAnalysisModal({
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8 }}>
                           <PlanRow label="Coverage" value={`${analystCoverage.analystCount ?? 0} analysts`} color="var(--text)" />
                           <PlanRow label="Consensus" value={analystCoverage.recommendationKey ? String(analystCoverage.recommendationKey).replaceAll('_', ' ').toUpperCase() : 'N/A'} color="var(--watch-text)" />
-                          <PlanRow label="Mean target" value={analystCoverage.targetMean == null ? 'N/A' : `₹${fmt(analystCoverage.targetMean)}`} color="var(--buy-text)" />
+                          <PlanRow label="Mean target" value={analystCoverage.targetMean == null ? 'N/A' : `₹${fixed(Number(analystCoverage.targetMean) || 0)}`} color="var(--buy-text)" />
                           <PlanRow label="Upside" value={analystCoverage.upsidePct == null ? 'N/A' : `${analystCoverage.upsidePct >= 0 ? '+' : ''}${analystCoverage.upsidePct}%`} color={analystCoverage.upsidePct >= 0 ? 'var(--buy-text)' : 'var(--sell-text)'} />
                         </div>
                       </div>
@@ -934,8 +933,8 @@ export default function StockAnalysisModal({
                       <div style={{ border: '1px solid color-mix(in srgb, var(--watch-text) 25%, transparent)', borderRadius: 10, padding: 11, background: 'color-mix(in srgb, var(--watch-text) 6%, transparent)' }}>
                         <div style={{ fontSize: 10, color: 'var(--watch-text)', fontWeight: 800, marginBottom: 7 }}>TARGET CONTEXT</div>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8, marginBottom: 8 }}>
-                          <PlanRow label="Technical view" value={`₹${fmt(technicalTarget)}`} color="var(--buy-text)" />
-                          <PlanRow label="Analyst view" value={`₹${fmt(analystTarget)}`} color="var(--buy-text)" />
+                          <PlanRow label="Technical view" value={`₹${fixed(Number(technicalTarget) || 0)}`} color="var(--buy-text)" />
+                          <PlanRow label="Analyst view" value={`₹${fixed(Number(analystTarget) || 0)}`} color="var(--buy-text)" />
                           <PlanRow label="Gap" value={`${targetGapPct}%`} color={targetGapPct >= 20 ? 'var(--sell-text)' : 'var(--watch-text)'} />
                         </div>
                         <div style={{ fontSize: 10.5, color: 'var(--watch-text)', lineHeight: 1.55 }}>

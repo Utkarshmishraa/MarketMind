@@ -27,3 +27,29 @@ export function biasStale(bias, now) {
   const age = bias.as_of ? ageOf({asOf: bias.as_of, now, staleAfterS: 1}) : null;
   return age && age.state === 'stale' ? `STALE · ${coarseDuration(age.seconds)}` : 'STALE';
 }
+
+/** T-2507 (design 8.1/8.2): the plan's two NIFTY levels as numbers, from GET /premarket-plan `session_plan.today`
+ *  ({bullish_above, bearish_below}); null when the plan has none. One reader for the Dashboard card and the Desk's
+ *  "Against the plan" line (lib/desk-logic/against-plan.js). */
+export function planLevels(today) {
+  const lv = today?.levels || {};
+  const above = num(lv.bullish_above), below = num(lv.bearish_below);
+  return above === null && below === null ? null : {above, below};
+}
+
+/** Where a NIFTY price sits against the plan's levels: 'above' the bullish level, 'below' the bearish one, or
+ *  'between'; null when the price or both levels are unknown. Words only: never a signal. */
+export function planSide(levels, price) {
+  const p = num(price);
+  if (!levels || p === null) return null;
+  if (levels.above !== null && p > levels.above) return 'above';
+  if (levels.below !== null && p < levels.below) return 'below';
+  return 'between';
+}
+
+/** The plain line for planSide: "NIFTY is above the bullish level" etc. */
+export const PLAN_SIDE_WORDS = Object.freeze({
+  above: 'NIFTY is above the bullish level',
+  below: 'NIFTY is below the bearish level',
+  between: 'NIFTY is between the two levels',
+});

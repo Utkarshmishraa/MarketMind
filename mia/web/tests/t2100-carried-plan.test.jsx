@@ -1,19 +1,17 @@
 // T-2100 (owner 28 Oct 2026): "even if I buy monthly expiry the system tells me to exit the trade at 3:15 — make the Desk
 // aware of it and show how much I lose per day by holding the monthly expiry". A carried NRML option (the Tracker's
 // time_facts.plan_exit_applies false, with its carry block) shows no plan-exit chip or "plan exit 15:15" line; the
-// Trades card and the Desk MY TRADES row say instead "Monthly expiry 24 Nov · 20 sessions left", "Holding cost ≈ ₹1,234
+// Trades card says (T-2507 B2: the Desk's trades lane is gone) instead "Monthly expiry 24 Nov · 20 sessions left", "Holding cost ≈ ₹1,234
 // per lot per day (time decay, approximate)" and the gap note. Fails on the old code: timeState showed "plan exit
-// UNAVAILABLE" / the 15:15 chip and neither page had a carry line. Mocked Tracker data (SIMULATED), fixed clock.
+// UNAVAILABLE" / the 15:15 chip and Trades had no carry line. Mocked Tracker data (SIMULATED), fixed clock.
 import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {configContext} from './support/config-context.js';
 import {rowChip, timeState} from '../components/personal/model.js';
 import {tradeCards} from '../components/personal/TradeFile.jsx';
-import {DeskRow} from '../components/desk/DeskList.jsx';
 
 const require = createRequire(import.meta.url);
-const M = require('../lib/desk-logic/desk-model.js');
 const {carryWords} = require('../lib/carry-words.js');
 
 const NOW = Date.parse('2026-10-28T14:56:00+05:30');   // Wed 28 Oct, inside the old 15:15 reminder window
@@ -75,16 +73,4 @@ describe('T-2100 a carried monthly option has no 15:15 exit and shows its holdin
     expect(mis).not.toContain('Holding cost');
   });
 
-  it('Desk MY TRADES row shows the carry line from the monitor row time facts', () => {
-    const active = {...position(CARRIED, 'NRML'), key: 'P1', position_id: 'P1', name: 'NIFTY NOV 25000 CE (SIMULATED)',
-      level_sources: {mia: {stop: 380, targets: [470, 510, 560]}, yours: {}}, r_multiple_now: 0.28, alerts: []};
-    const d = M.buildDesk({monitor: {view: 'desk', config: {}, active: [active], alerts: [], waiting: [], queue: {}}, ideas: [], history: []}, {now: NOW});
-    const row = d.rows.find(r => r.kind === 'position');
-    const v = M.rowView(row, null, false);
-    expect(v.carry).toBe('Monthly expiry 24 Nov · 20 sessions left · Holding cost ≈ ₹1,234 per lot per day (time decay, approximate) · Overnight gap risk: the stop does not protect against a gap');
-    const html = text(renderToStaticMarkup(<DeskRow row={row} selected={false} glossary={null} onSelect={() => {}} />));
-    expect(html).toContain('Monthly expiry 24 Nov · 20 sessions left');
-    const mis = M.buildDesk({monitor: {view: 'desk', config: {}, active: [{...active, product: 'MIS', time_facts: INTRADAY}], alerts: [], waiting: [], queue: {}}, ideas: [], history: []}, {now: NOW});
-    expect(M.rowView(mis.rows.find(r => r.kind === 'position'), null, false).carry).toBe('');
-  });
 });

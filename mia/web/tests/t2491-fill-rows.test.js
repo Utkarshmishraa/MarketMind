@@ -18,12 +18,12 @@ describe('T-2491 fillRows: few cards use the whole row', () => {
     expect(fillRows([1, 1], 4)).toEqual([2, 2]);
     expect(fillRows([1, 1, 1], 3)).toEqual([1, 1, 1]);
   });
-  it('Backtest › Idea families: ranked families (2 wide) + Closest fill row one; Long run by trend takes row two', () => {
-    expect(fillRows([2, 1, 1], 3)).toEqual([2, 1, 3]);
-    // with "Needs a look" first: [1, 2] fill row one; Closest and the trend split row two
-    expect(fillRows([1, 2, 1, 1], 3)).toEqual([1, 2, 2, 1]);
+  // T-2507: the trend split left the page (each idea type's drawer has it); Closest to passing is the last card
+  it('Backtest › Idea types: ranked idea types (2 wide) + Closest fill row one; after "Needs a look" Closest takes row two', () => {
+    expect(fillRows([2, 1], 3)).toEqual([2, 1]);
+    expect(fillRows([1, 2, 1], 3)).toEqual([1, 2, 3]);
     // beside a list / 1600 px: 4 columns
-    expect(fillRows([2, 1, 1], 4)).toEqual([2, 1, 1]);
+    expect(fillRows([2, 1], 4)).toEqual([3, 1]);
   });
   it('a last short row stretches to the edge; full rows keep their widths', () => {
     expect(fillRows([1, 1, 1, 1, 1], 3)).toEqual([1, 1, 1, 2, 1]);
@@ -36,11 +36,11 @@ describe('T-2491 fillRows: few cards use the whole row', () => {
     expect(fillRows([1, 1], null)).toEqual([1, 1]);
     expect(fillRows([], 3)).toEqual([]);
   });
-  it('one rule: CardGrid applies it for `fill`; News and Backtest › Idea families ask for it; no page keeps its own copy', () => {
+  it('one rule: CardGrid applies it for `fill`; News and Backtest › Idea types ask for it; no page keeps its own copy', () => {
     expect(read('components/ui/CardGrid.tsx')).toMatch(/fill && cols \? fillRows\(/);
     expect(read('components/ui/PageLayout.tsx')).toMatch(/fill=\{fill\}/);
     expect(read('components/ai/news/NewsBoard.tsx')).toMatch(/<PageLayout [^>]*\bfill\b/);
-    expect(read('components/backtesting/BacktestScreens.jsx')).toMatch(/<PageLayout label="Backtest · Idea families"[^>]*\bfill\b/);
+    expect(read('components/backtesting/BacktestScreens.jsx')).toMatch(/<PageLayout label="Backtest · Idea types"[^>]*\bfill\b/);
     expect(read('components/ai/news/news-screens.ts')).not.toMatch(/cardWidths/);
   });
 });

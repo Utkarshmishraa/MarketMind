@@ -34,7 +34,7 @@ export default function PageHeader({title, meta, status, actions, children, purp
   );
 }
 
-/** The page's "About" disclosure on its own (PageFrame puts it at the end of the tab line). */
+/** The page's "About" disclosure on its own. */
 export function PageAbout({children}) {
   return (
     <details className={styles.about}>

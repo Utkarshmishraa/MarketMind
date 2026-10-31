@@ -29,9 +29,15 @@ const src = {session: {mode: 'LIVE', calendar_verified: true}, limits: {},
 const desk = M.buildDesk(src, {now: NOW});
 const lane = id => desk.lanes.find(l => l.id === id);
 
-describe('T-2111 the lanes: My trades, Ready to take, Watch only, Finished', () => {
-  it('has exactly these four lanes; Take with care and Waiting for entry price are gone', () => {
-    expect(desk.lanes.map(l => [l.id, l.title.split(' · ')[0]])).toEqual([['active', 'My trades'], ['decide', 'Ready to take'], ['watch', 'Watch only'], ['done', 'Finished']]);
+describe('T-2111 / T-2507 the lanes: Ready, Not takeable now, Done today (B2: no My trades lane)', () => {
+  it('has exactly these three lanes; My trades, Take with care and Waiting for entry price are gone', () => {
+    expect(desk.lanes.map(l => [l.id, l.title.split(' · ')[0]])).toEqual([['decide', 'Ready'], ['watch', 'Not takeable now'], ['done', 'Done today']]);
+  });
+  it('an idea you approved that waits for your entry is Not takeable now (no server TAKE verdict), never a trades lane', () => {
+    const waiting = {key: 'w1', link_id: 'L1', idea_id: 'I-W', tradingsymbol: 'NIFTY26O2725300CE', approved_at: at(3), lapse_at: at(-30), idea: {name: 'SIM 25300 CE', entry: 90, stop: 70}};
+    const d = M.buildDesk({...src, monitor: {...src.monitor, waiting: [waiting]}}, {now: NOW});
+    expect(d.lanes.find(l => l.id === 'watch').rows.map(r => r.key)).toContain('wait:w1');
+    expect(d.lanes.find(l => l.id === 'decide').rows.map(r => r.key)).not.toContain('wait:w1');
   });
   it('Ready to take holds only the server TAKE card; a new WATCH card and the held card are Watch only, newest first', () => {
     expect(lane('decide').rows.map(r => r.ideaId)).toEqual(['T1']);
@@ -53,11 +59,11 @@ describe('T-2111 the wording on each card', () => {
     expect(row.approval.mode).toBe('approve');
     expect(row.chip.text).toBe('READY TO TAKE');
   });
-  it('a WATCH card: "Watch only — do not trade" and its one reason, no buy word, no Approve', () => {
+  it('a WATCH card: "Not takeable now" and its one reason, no buy word, no Approve', () => {
     for (const key of ['q:E-W1', 'q:E-H1']) {
       const row = desk.byKey.get(key);
       const v = M.rowView(row, null, false);
-      expect(v.watch).toMatch(/^Watch only — do not trade · /);
+      expect(v.watch).toMatch(/^Not takeable now · /);
       expect(v.take).toBeNull();
       expect(row.approvable).toBe(false);
       expect(row.approval.mode).toBe('none');
@@ -66,8 +72,8 @@ describe('T-2111 the wording on each card', () => {
       expect((decision.actions || []).map(a => a.id)).not.toEqual(expect.arrayContaining(['approve']));
       expect((decision.actions || []).map(a => a.id)).not.toEqual(expect.arrayContaining(['override']));
     }
-    expect(M.rowView(desk.byKey.get('q:E-W1'), null, false).watch).toBe('Watch only — do not trade · Entry not triggered: wait for 121.68');
-    expect(M.rowView(desk.byKey.get('q:E-H1'), null, false).watch).toBe('Watch only — do not trade · Backtest loses: −₹380/lot after costs');
+    expect(M.rowView(desk.byKey.get('q:E-W1'), null, false).watch).toBe('Not takeable now · Entry not triggered: wait for 121.68');
+    expect(M.rowView(desk.byKey.get('q:E-H1'), null, false).watch).toBe('Not takeable now · Backtest loses: −₹380/lot after costs');
     expect(desk.byKey.get('q:E-W1').side).toBe('CE · bullish');
   });
   it('T-2112: a watched card shows its paper line, labelled paper; a TAKE card shows none', () => {

@@ -76,14 +76,6 @@
      "sel": "[data-testid=\"shell-header\"] time[data-chip=\"clock\"]"
     },
     {
-     "id": "SHELL-14",
-     "sel": "[data-testid=\"market-panel\"] [data-chip=\"mode\"]"
-    },
-    {
-     "id": "SHELL-15",
-     "sel": "[data-testid=\"market-panel\"] [data-chip=\"system\"]"
-    },
-    {
      "id": "SHELL-19",
      "sel": "role=menu[name=\"Help and display\"] >> [data-control=\"about\"]"
     },
@@ -197,10 +189,6 @@
      "sel": "data-testid=alert-box"
     },
     {
-     "id": "DASH-16",
-     "sel": "[data-kpi=\"day\"]"
-    },
-    {
      "id": "DASH-17",
      "sel": "select[aria-label=\"Heatmap index\"]"
     },
@@ -233,20 +221,48 @@
      "sel": "[data-testid=\"market-panel\"] [data-testid=\"market-open-risk\"]"
     },
     {
-     "id": "DASH-29",
-     "sel": "role=link[name=\"Open the desk\"]"
-    },
-    {
      "id": "DASH-30",
      "sel": "nav[aria-label=\"Dashboard sections\"]"
     },
     {
-     "id": "DASH-26",
-     "sel": "data-testid=to-approve"
-    },
-    {
      "id": "DASH-12",
      "sel": "[data-card=\"n50\"]"
+    },
+    {
+     "id": "DASH-33",
+     "sel": "[data-kpi=\"gap\"]"
+    },
+    {
+     "id": "DASH-34",
+     "sel": "[data-kpi=\"trend\"]"
+    },
+    {
+     "id": "DASH-35",
+     "sel": "[data-kpi=\"event\"]"
+    },
+    {
+     "id": "DASH-36",
+     "sel": "[data-kpi=\"news\"]"
+    },
+    {
+     "id": "DASH-37",
+     "sel": "[data-card=\"niftyplan\"]"
+    },
+    {
+     "id": "DASH-38",
+     "sel": "[data-card=\"bank\"]"
+    },
+    {
+     "id": "DASH-39",
+     "sel": "[data-card=\"events\"]"
+    },
+    {
+     "id": "DASH-40",
+     "sel": "[data-card=\"phase\"]"
+    },
+    {
+     "id": "DASH-41",
+     "sel": "[data-testid=\"desk-waiting\"]"
     }
    ]
   },
@@ -321,10 +337,6 @@
      "sel": "[data-chip=\"kite\"]"
     },
     {
-     "id": "DESK-08",
-     "sel": "[data-chip=\"mode\"]"
-    },
-    {
      "id": "DESK-11",
      "sel": "[data-testid=\"market-panel\"] [data-testid=\"market-open-risk\"]"
     },
@@ -373,7 +385,9 @@
     },
     {
      "id": "DESK-38",
-     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"active\"]"
+     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"active\"]",
+     "absent": true,
+     "retired": "T-2507 B2 (lead, 31 Oct 2026): the Desk decides on ideas only; open trades have one home, Trades (/personal-trades?sort=risk), and the Desk keeps one link line \"n open trades ›\" (desk-open-trades)"
     },
     {
      "id": "DESK-38b",
@@ -612,7 +626,7 @@
    "mock": "trades",
    "steps": [
     {
-     "click": "[data-testid=\"history-views\"] >> role=button[name=\"Journal and import\"]"
+     "click": "[data-testid=\"history-views\"] >> role=button[name=\"Journal and evening notes\"]"
     }
    ],
    "items": [
@@ -623,6 +637,10 @@
     {
      "id": "TRD-36",
      "sel": "form[aria-label=\"Record a manual trade\"]"
+    },
+    {
+     "id": "TRD-39",
+     "sel": "data-testid=evening-notes"
     }
    ]
   },
@@ -659,6 +677,10 @@
      "id": "PORT-02",
      "sel": "data-testid=portfolio-pnl-contract",
      "absent": true
+    },
+    {
+     "id": "PORT-23",
+     "sel": "[data-kpi=\"needs\"]"
     }
    ]
   },
@@ -681,7 +703,7 @@
    "items": [
     {
      "id": "INS-02",
-     "sel": "role=group[name=\"Index pair\"]"
+     "sel": "role=group[name=\"Indices\"]"
     },
     {
      "id": "INS-04",
@@ -689,7 +711,7 @@
     },
     {
      "id": "INS-07",
-     "sel": "role=group[name=\"Context index\"]"
+     "sel": "role=group[name=\"Indices\"]"
     },
     {
      "id": "INS-16",
@@ -700,12 +722,8 @@
      "sel": "[data-card=\"liquidity\"]"
     },
     {
-     "id": "INS-18",
-     "sel": "[data-card=\"move\"]"
-    },
-    {
      "id": "INS-19",
-     "sel": "[data-card=\"ref\"]"
+     "sel": "[data-tools-more]"
     },
     {
      "id": "INS-20",
@@ -714,6 +732,18 @@
     {
      "id": "INS-21",
      "sel": "[data-drawer-launcher]"
+    },
+    {
+     "id": "INS-31",
+     "sel": "[data-card=\"signals\"]"
+    },
+    {
+     "id": "INS-32",
+     "sel": "[data-card=\"find\"] >> label=Find a stock or option contract"
+    },
+    {
+     "id": "INS-33",
+     "sel": "data-testid=research-news-link"
     }
    ]
   },
@@ -740,7 +770,7 @@
     },
     {
      "id": "CHART-06",
-     "sel": "data-testid=live-chart-more-menu",
+     "sel": "[data-toggle-group=\"lines\"]",
      "absent": true,
      "retired": "T-2340 (owner 29 Oct 2026): the More menu is gone; every line, pane and level is its own switch in the toolbar (CHART-05)"
     },
@@ -775,6 +805,14 @@
     {
      "id": "CHART-20",
      "sel": "aside[aria-label=\"Context\"]"
+    },
+    {
+     "id": "CHART-26",
+     "sel": "data-testid=live-chart-candle-age"
+    },
+    {
+     "id": "CHART-27",
+     "sel": "data-testid=live-chart-ideas"
     }
    ]
   },
@@ -849,6 +887,10 @@
     {
      "id": "NEWS-17",
      "sel": "role=button[name=/Load more stories|End of available records|Loading/]"
+    },
+    {
+     "id": "NEWS-19",
+     "sel": "[data-kpi=\"market\"]"
     }
    ]
   },
@@ -869,7 +911,7 @@
    ]
   },
   {
-   "page": "Backtest idea families",
+   "page": "Backtest idea types",
    "path": "/backtesting",
    "mock": "board",
    "items": [
@@ -954,10 +996,6 @@
      "sel": "[data-system-page]"
     },
     {
-     "id": "SYS-02",
-     "sel": "data-testid=page-tabs >> role=link[name=\"Checks\"]"
-    },
-    {
      "id": "SYS-07",
      "sel": "data-testid=health-incidents"
     },
@@ -966,15 +1004,11 @@
      "sel": "data-testid=health-kite"
     },
     {
-     "id": "SYS-13",
-     "sel": "[data-card=\"health-trading\"] a[href=\"/system?view=checks\"]"
-    },
-    {
      "id": "SYS-15",
      "sel": "data-testid=health-jobs"
     }
    ],
-   "_items": "T-2492 (30 Oct): /system is System › Health (plain-word area cards); the ops-board KPIs, the watchdog, Kite API use, research scans and every setting moved to System › Services, the ban-list loader to System › Jobs"
+   "_items": "T-2507 (31 Oct): /system is System › Health (Needs fixing, Trading readiness, Automation, Safety, AI; every before-you-trade check with its fix in the drawer). Checks retired; Kite and accounts, Services and jobs, Storage and settings are the other tabs"
   },
   {
    "page": "System services",
@@ -984,16 +1018,12 @@
     {
      "id": "SYS-05",
      "sel": "[data-kpi=\"overall\"]"
-    },
-    {
-     "id": "SYS-06",
-     "sel": "[data-kpi=\"kiteuse\"]"
     }
    ]
   },
   {
-   "page": "System jobs",
-   "path": "/system?view=jobs",
+   "page": "System services and jobs: ban list",
+   "path": "/system?view=services",
    "mock": "board",
    "items": [
     {
@@ -1008,7 +1038,7 @@
    "mock": "board",
    "steps": [
     {
-     "click": "[data-card=\"jobs\"] >> role=button[name=\"Research scans\"]"
+     "click": "[data-card=\"jobs-other\"] >> role=button[name=\"Research scans\"]"
     }
    ],
    "items": [
@@ -1036,13 +1066,8 @@
   },
   {
    "page": "System settings search",
-   "path": "/system?view=services",
+   "path": "/system?view=storage",
    "mock": "board",
-   "steps": [
-    {
-     "click": "role=button[name=\"Search every setting\"]"
-    }
-   ],
    "items": [
     {
      "id": "SYS-17",
@@ -1051,51 +1076,32 @@
    ]
   },
   {
-   "page": "System checks",
-   "path": "/system?view=checks",
-   "mock": "board",
-   "items": [
-    {
-     "id": "SYS-21",
-     "sel": "[data-session-page]"
-    },
-    {
-     "id": "SYS-22",
-     "sel": "section[aria-label=\"Before you trade\"]"
-    },
-    {
-     "id": "SYS-25",
-     "sel": "section[aria-label=\"Notes for the evening review\"]"
-    },
-    {
-     "id": "SYS-27",
-     "sel": "details[aria-label=\"Controls\"]"
-    },
-    {
-     "id": "SYS-13b",
-     "sel": "section[aria-label=\"Before you trade\"] [data-check]"
-    }
-   ]
-  },
-  {
    "page": "System settings",
-   "path": "/system?view=settings",
+   "path": "/system?view=storage",
    "mock": "board",
    "items": [
     {
      "id": "SYS-28",
-     "sel": "role=navigation[name=\"Settings sections\"]"
+     "sel": "data-testid=system-settings"
     }
    ]
   },
   {
-   "page": "System accounts",
-   "path": "/system?view=accounts",
+   "page": "System Kite and accounts",
+   "path": "/system?view=kite",
    "mock": "board",
    "items": [
     {
      "id": "SYS-37",
      "sel": "data-testid=system-accounts"
+    },
+    {
+     "id": "SYS-06",
+     "sel": "[data-kpi=\"use\"]"
+    },
+    {
+     "id": "SYS-06b",
+     "sel": "data-testid=kite-usage"
     }
    ]
   },

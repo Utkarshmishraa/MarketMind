@@ -71,11 +71,11 @@ describe('T-2103 the Charts page first bundle', () => {
     // one source: desk-format re-exports the moved helpers (the same answers) and defines none of them again
     const core = (await import('../lib/desk-logic/desk-format-core.js')).default;
     const fmt = (await import('../lib/desk-logic/desk-format.js')).default;
-    for (const k of ['money', 'signedMoney', 'istDay', 'stampAt', 'queueKind', 'gateVerdict', 'approveBlockReason', 'sideLabel', 'tradeSide', 'reviewLines', 'leftText', 'staleAge']) {
+    // T-2507 wave 1: money and signedMoney left both files for lib/ui-core/money.js (one rupee format)
+    for (const k of ['istDay', 'stampAt', 'queueKind', 'gateVerdict', 'approveBlockReason', 'sideLabel', 'tradeSide', 'reviewLines', 'leftText', 'staleAge']) {
       expect(typeof fmt[k], k).toBe('function');
     }
-    expect(fmt.money(-1234.5)).toBe(core.money(-1234.5));
-    expect(core.signedMoney(-1234.5)).toBe('−₹1,235');
+    expect(fmt.money).toBeUndefined(); expect(core.signedMoney).toBeUndefined();
     expect(fmt.stampAt('2026-10-24T04:05:00Z', Date.parse('2026-10-25T04:00:00Z'))).toBe('24 Oct 09:35');
     expect(core.sideLabel({option: true, optionType: 'PE'})).toBe(fmt.sideLabel({option: true, optionType: 'PE'}));
     expect(fmt.gateVerdict({verdict: 'PASS', checks: [{status: 'UNAVAILABLE'}]}).text).toBe('UNAVAILABLE');

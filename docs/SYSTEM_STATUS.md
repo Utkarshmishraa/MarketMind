@@ -3,9 +3,9 @@
 Server slice built 10 Oct 2026 (T-491, 01 ADR-13 / P1-2). It gives the shell's system strip one cheap, cached answer
 in place of a fan-out on every poll. The shell UI change is Codex's lane (see "Client change needed" below).
 
-Code: `mia/orchestrator/system_status.py` (cache, sources, wiring). The route is mounted from
-`Operations.router()` in `mia/orchestrator/operations.py`, which the Orchestrator app already includes.
-Tests: `mia/orchestrator/tests/test_t491_system_status.py`.
+Code: `mia/ideas/system_status.py` (cache, sources, wiring). The route is mounted from
+`Operations.router()` in `mia/ideas/operations.py`, which the Orchestrator app already includes.
+Tests: `mia/ideas/tests/test_t491_system_status.py`.
 
 ## Endpoint
 
@@ -58,7 +58,7 @@ The source-specific fields are listed in the table below.
 |---|---|---|---|
 | `workers` | Orchestrator supervisor heartbeats (in memory). | FAULT if a required loop is failed or stale (alarm `WORKER_NOT_READY`). WARN if an optional loop is failed or stale, any loop is restarting, or a loop is degraded (alive but its passes keep failing or stopped completing, e.g. `ideas_fast_pass`; alarm `WORKER_DEGRADED`). UNAVAILABLE if no loop is registered. | `workers[]` with `name`, `state`, `required`, `restarts`, `seconds_since_heartbeat`, `max_silence`, `last_error` (redacted) and `last_error_at`. Also `required_failing`, `optional_failing`, `restarting` and `degraded[]` (`name`, `reason`). |
 | `services` | The Operations collector's latest 60 s probe report (`operational_reports`). No new probe is made. | FAULT if ORCHESTRATOR, SERVER or TRACKER is not answering (alarm `SERVICE_DOWN`). WARN if an optional service is not answering. UNAVAILABLE if there is no report, or the report is older than 3 probe intervals. | `services[]` with `service`, `status`, `http_status`, `probe_ms` and `error_type`. Also `down` and `required`. |
-| `kite` | Kite session **state** only, the same rules as `/health` (`kite_token_state`). When the Orchestrator's own last call cannot judge the token, the Insight data service's `/health` is asked as a witness. | `connected` is OK. `unverified` and `unconfigured` are WARN (the dev machine is unconfigured by design). `expired` is FAULT (alarm `KITE_EXPIRED`). If the state cannot be read, the source is UNAVAILABLE. | `state`, `detail` (redacted), `judged_by` (`orchestrator` or `insight_data`). The key and token are never returned. |
+| `kite` | Kite session **state** only, the same rules as `/health` (`kite_token_state`). When the Orchestrator's own last call cannot judge the token, the Insight data service's `/health` is asked as a witness. | `connected` is OK. `unverified` and `unconfigured` are WARN (the dev machine is unconfigured by design). `expired` is FAULT (alarm `KITE_EXPIRED`). If the state cannot be read, the source is UNAVAILABLE. | `state`, `detail` (redacted), `judged_by` (`orchestrator` or `market_data`). The key and token are never returned. |
 | `data` | T-2144: the age of the latest NIFTY context the Orchestrator recorded (`nifty_contexts`, from Kite bars through market-data; the provider rows and decisions retired with the old NIFTY engine). | WARN while the market trades and the context is older than `ORCHESTRATOR_FRESHNESS_SECONDS`. Outside trading hours, OK is labelled "market not trading". UNAVAILABLE if no context has been recorded yet. | `observed_at`, `nifty_context_age_seconds`, `budget_seconds` and `market_trading`. |
 | `incidents` | Watchdog incident reports in `$SESSION_LOG_DIR/incidents` (default `/var/log/marketmind/incidents`) written today (IST). | FAULT if any report today is `needs-human` (alarm `INCIDENT_NEEDS_HUMAN`). WARN if there are other reports today. UNAVAILABLE if the folder is missing. | `count_today`, `needs_human_today`, `latest[]` (up to 5: `file`, `title`, `needs_human`, `at`), `newest_at` and `window`. |
 | `watchdog` | `$MARKETMIND_STATE_DIR/status.json` (default `/var/lib/marketmind/status.json`), written by every watchdog run. The timer runs every 60 s. | FAULT if the last check is older than 180 s, which is 3 missed runs (alarm `WATCHDOG_STALE`). WARN if the watchdog reports the platform as degraded. UNAVAILABLE if the file is missing. | `platform`, `required_failing[]`, `stale_after_seconds`, `maintenance` (the maintenance flag is present). |
@@ -102,17 +102,17 @@ Alarm codes: `WORKER_NOT_READY`, `WORKER_DEGRADED`, `SERVICE_DOWN`, `KITE_EXPIRE
 - Publishing `status` changes on the SSE stream (ADR step 3).
 - The watchdog reading this endpoint.
 - The middleware error items of the T-491 row (zero unhandled exceptions, MemoryHigh, logger names). The budget report
-  is the `budget_report` evening jobs batch (`mia/orchestrator/budget_report.py`).
+  is the `budget_report` evening jobs batch (`mia/ideas/budget_report.py`).
 
 ## Slow pages and APIs: `GET /api/operations/slow` (T-1661, dev perf capture)
 
 Read-only, served by decisions (browser: `/mia-backend/orchestrator/api/operations/slow`; inside Docker
-`http://decisions:8001/api/operations/slow`). Cached 30 s (the services' 24 h rows are re-read every 5 min; the 15-min
+`http://ideas:8001/api/operations/slow`). Cached 30 s (the services' 24 h rows are re-read every 5 min; the 15-min
 window, which decides an INCIDENT, is read fresh). The operations board (`GET /api/operations/board`) carries the same
 answer as `slow`, and an INCIDENT adds a WARN cause `{"id": "slow", "label": "Slow pages and APIs"}` to
 `header.causes` (and makes an OK `header.overall` WARN). The System › Health card "Slow pages and APIs" draws `slow`.
 
-Three kinds of item, one rule (`market_observability/page_timing.py judge`):
+Three kinds of item, one rule (`shared/observability/page_timing.py judge`):
 
 - `page`: a page view's settled time, from the web app's beacon (`mia/web/lib/page-timing.js`, one `page_timing`
   event per view, service CLIENT): from the view's start until its last data read finished and none started for 1 s.
@@ -183,14 +183,14 @@ archive-before-prune); the p50/p95 are computed in memory over at most 7 days an
   `mia/web/app/api/shell/machine/route.js` and `recordEvent` in `mia/web/lib/telemetry.js`
 - `mia/web/components/system/SlowPages.jsx`, its lines in `SystemHealth.jsx` and the `.slowList` / `.slowRow` rules in
   `SystemScreens.module.css`
-- `mia/market_observability/page_timing.py`; in `mia/orchestrator/operations.py` the page_timing drop in `accept`,
-  `slow()`, `SLOW_*` and the `/slow` route; in `mia/orchestrator/ops_board.py` `slow_causes`, `_read_slow`, the `slow`
+- `mia/shared/observability/page_timing.py`; in `mia/ideas/operations.py` the page_timing drop in `accept`,
+  `slow()`, `SLOW_*` and the `/slow` route; in `mia/ideas/ops_board.py` `slow_causes`, `_read_slow`, the `slow`
   argument and the `slow` key
 - the `capture` section of `mia/config/ui/perf-budget.json` (then `python scripts/ui_tokens.py`), the T-1661
   sentence in `mia/config/storage_stores.json` operations-log `holds` (then `python scripts/architecture_diagrams.py`),
   and, once part B is retired too, `PERF_CAPTURE_ENABLED` in compose, `Run-Docker.ps1` and `run-docker.sh`
-- tests: `mia/market_observability/tests/test_t1661_page_timing.py`, `mia/orchestrator/tests/test_t1661_slow_api.py`,
+- tests: `mia/shared/observability/tests/test_t1661_page_timing.py`, `mia/ideas/tests/test_t1661_slow_api.py`,
   `mia/web/tests/e2e/t1661-slow-pages.spec.ts`, and this section
 - keep: the weighted `nearest_rank` (budget_report uses it), `ops_minutes.BUDGET_SERVICES`, the request telemetry's
-  `route` / `caller` fields (`market_observability/client.py _route_and_caller`, general request metadata) and
+  `route` / `caller` fields (`shared/observability/client.py _route_and_caller`, general request metadata) and
   `defaults.settledMs` / `defaults.readMs` and the top-level `routes` page map (shared with the smoke and the probe)

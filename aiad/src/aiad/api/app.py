@@ -116,7 +116,7 @@ class RetentionRequest(BaseModel):
 
 
 class ModelWarmRequest(BaseModel):
-    """T-1271: MIA's market-calendar answer for today (mia/market_schedule.py), sent by the server's Start AI relay.
+    """T-1271: MIA's market-calendar answer for today (mia/shared/session.py), sent by the server's Start AI relay.
     trading_day None = MIA's calendar does not cover the day (fail closed: not a session). G9: session_until = the end
     'HH:MM' IST of today's session window (kept as the keep-alive end); a trading day without it keeps the end the
     host watchdog already told today (aiad.core.warm.set_session_until)."""

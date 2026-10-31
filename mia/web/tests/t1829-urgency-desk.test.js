@@ -15,33 +15,33 @@ const lanes = ids => ids.map(id => ({id, rows: []}));
 describe('T-1829 Desk section order', () => {
   it('names every Desk section once in every phase', () => {
     for (const phase of ['preopen', 'session', 'closed']) {
-      expect([...pageOrder('desk', phase)].sort()).toEqual(['active', 'decide', 'done', 'watch']);   // T-2111 lanes
+      expect([...pageOrder('desk', phase)].sort()).toEqual(['decide', 'done', 'watch']);   // T-2111 lanes; T-2507 B2: My trades is on Trades
     }
   });
 
-  it('follows the phase order, moves an act section first after My trades and keeps an unnamed one', () => {
-    const given = lanes(['active', 'decide', 'watch', 'done', 'newlane']);
+  it('follows the phase order, moves an act section first and keeps an unnamed one', () => {
+    const given = lanes(['decide', 'watch', 'done', 'newlane']);
     const quiet = orderedSections('desk', 'closed', given, () => false).map(l => l.id);
     expect(quiet).toEqual([...ORDER.desk.closed, 'newlane']);
     const last = ORDER.desk.session[ORDER.desk.session.length - 1];
     const act = orderedSections('desk', 'session', given, l => l.id === last).map(l => l.id);
-    expect(act.slice(0, 2)).toEqual(['active', last]);   // T-2196: My trades stays first; the act lane leads the rest
+    expect(act[0]).toBe(last);   // the act lane leads (T-2507 B2: no My trades lane on the Desk to stay above it)
     expect(act).toHaveLength(given.length);
   });
 
-  it('keeps quiet rows informational and a single unacknowledged stop row actionable in every phase', () => {
+  // T-2507 B2 (lead, 31 Oct 2026): your open trades left the Desk for Trades. A stop on one is still CRITICAL in every
+  // phase (the tab title counts it) and its focus opens the trade on Trades; no Desk row carries it.
+  it('a stop alert on your open trade stays CRITICAL in every phase, with no Desk row, and opens the trade on Trades', () => {
     const openPosition = {...position, position_id: 'p3'};
     const deskFor = alerts => M.buildDesk({monitor: {view: 'desk', config: {}, active: [openPosition], alerts, waiting: [], queue: {}}, ideas: [], history: []}, {now: NOW});
     const quiet = deskFor([]);
-    expect(quiet.rows.map(row => urgencyOf(row.tier))).toEqual(['info']);
+    expect(quiet.rows).toEqual([]);
     expect(topUrgency(quiet.rows.map(row => urgencyOf(row.tier)))).toBe('info');
-
     for (const phase of ['preopen', 'session', 'closed']) {
       const desk = deskFor([{event_id: `stop-${phase}`, event_at: new Date(NOW).toISOString(), event_type: 'STOP_HIT', tier: 'critical', category: 'PERSONAL_TRADE', position_id: 'p3'}]);
-      const actionable = desk.rows.filter(row => urgencyOf(row.tier) === 'act');
-      expect(actionable).toHaveLength(1);
-      expect(actionable[0].src.position_id).toBe('p3');
-      expect(topUrgency(desk.rows.map(row => urgencyOf(row.tier)))).toBe('act');
+      expect(desk.rows.some(row => row.kind === 'position')).toBe(false);
+      expect(desk.critical).toHaveLength(1);
+      expect(M.tradeFocusHref(M.focusTarget(desk, 'latest', () => false))).toBe('/personal-trades?trade=p3');
     }
   });
 });

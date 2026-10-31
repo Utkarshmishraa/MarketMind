@@ -20,9 +20,9 @@ MM = ROOT / "scripts" / "mm.ps1"
 COMMANDS = ROOT / "docs" / "COMMANDS.md"
 AI = {"ai"}
 # Peak RSS (MiB) and CPU (% of one core) of 10 459 one-minute /api/runtime samples, 14-22 Oct 2026, in
-# local-data/docker/orchestrator-state/orchestrator-observability.sqlite3 (operational_reports). T-1417: decisions hit its old
+# local-data/docker/orchestrator-state/orchestrator-observability.sqlite3 (operational_reports). T-1417: ideas hit its old
 # cap (2 708 MiB) and is limited by the VM, not 2x: tests/ops/test_t1417_container_limits.py checks it.
-MEASURED = {"trades": (90, 26.3), "market-data": (327, 70.59), "server": (476, 7.84)}
+MEASURED = {"trades": (90, 26.3), "market-data": (327, 70.59), "broker": (476, 7.84)}
 
 spec = importlib.util.spec_from_file_location("docker_watchdog_t1172", ROOT / "deploy" / "docker" / "watchdog.py")
 wd = importlib.util.module_from_spec(spec)
@@ -75,7 +75,7 @@ def test_a_deploy_builds_the_ai_images_and_redeploys_ai_only_when_it_is_running(
     # T-1550: the one coverage rule (DeployImages.ps1 Get-MmDeployServices) decides the ai profile; mm.ps1 checks the same list
     assert "Get-MmDeployServices -AllServices $AllServices -Service $Service -AiAlways $aiAlways -AiRunning $aiRunning" in up
     assert "if (@($upServices | Where-Object { $_ -in $AiServices }).Count -gt 0) { $dockerArgs += $aiProfile }" in up
-    assert up.index("$dockerArgs += $aiProfile") < up.index("@('up', '--detach', '--no-build', '--remove-orphans')")
+    assert up.index("$dockerArgs += $aiProfile") < up.index("Get-MmUpArgs -Service $Service -WholeSet")   # T-2508
     # AI running is read from the live project before the deploy changes anything
     helper = (RUNNER.parent / "DeployImages.ps1").read_text(encoding="utf-8-sig")
     assert '--filter "label=com.docker.compose.service=$ai"' in helper.split("function Test-MmAiRunning", 1)[1]
@@ -131,8 +131,8 @@ def test_watchdog_reads_absent_or_stopped_ai_as_off_with_no_action():
 
 
 def test_watchdog_still_reports_tier1_and_heals_running_ai():
-    rows = wd.containers([row("decisions", status="exited", health=None)])
-    assert wd.decide(rows, {}, 1.0)[0] == [{"service": "decisions", "action": "report",
+    rows = wd.containers([row("ideas", status="exited", health=None)])
+    assert wd.decide(rows, {}, 1.0)[0] == [{"service": "ideas", "action": "report",
                                              "reason": "container exited (exit code unknown) and Docker will not "
                                                        "restart it (restart policy unknown)"}]
     rows = wd.containers([row("ai", health="unhealthy")])

@@ -9,6 +9,8 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
 const M = require(path.join(__dirname, '../web/lib/desk-logic/desk-model.js'));
+// T-2507 B2: the Desk shows no open trade (Trades owns them); the shared row model still lists them for the Charts rail
+const R = require(path.join(__dirname, '../web/lib/desk-logic/desk-rows.js'));
 
 const NOW = Date.parse('2026-10-13T08:30:00Z');   // Tue 13 Oct 2026 14:00 IST (SIMULATED clock)
 const iso = minAgo => new Date(NOW - minAgo * 60000).toISOString();
@@ -39,15 +41,16 @@ const lane = (d, id) => {
   return sec && sec.id === id ? sec : {...sec, id, rows: sec.rows.filter(r => r.lane === id)};
 };
 
-test('Active = every OPEN position: the idea-linked one and the personal one, tracked live; no closed row, no fold, no P&L figure', () => {
+test('My trades (Charts rail only) = every OPEN position, idea-linked and personal; the Desk lists none; no P&L figure', () => {
+  const r = R.buildDesk(src(), {now: NOW});
+  assert.deepEqual(lane(r, 'active').rows.map(x => x.key).sort(), ['pos:25150', 'pos:25500']);
+  const p = r.byKey.get('pos:25150'), l = r.byKey.get('pos:25500');
+  assert.match(p.line2, / · personal · 1 lot$/); assert.match(l.line2, / · MIA idea · 1 lot$/);
+  for (const x of [p, l]) assert.doesNotMatch(x.line2, /₹/, 'Q3: no P&L figure');
+  assert.deepEqual(p.alerts.map(g => g.latest.event_id), ['stop-personal'], 'the personal position carries its stop alert');
   const d = M.buildDesk(src(), {now: NOW});
-  assert.deepEqual(lane(d, 'active').rows.map(r => r.key).sort(), ['pos:25150', 'pos:25500']);
-  assert.equal(d.rows.some(r => r.kind === 'closed' || r.kind === 'closedGroup'), false, 'Q4: no closed trade on the desk');
-  const p = d.byKey.get('pos:25150'), l = d.byKey.get('pos:25500');
-  assert.match(p.sub, /^personal · /); assert.match(l.sub, /^MIA idea · /);
-  for (const r of [p, l]) { assert.doesNotMatch(r.metric, /₹/, 'Q3: the row metric is not a P&L figure'); assert.equal(r.metric, '+1.00 R'); }
-  assert.equal(p.chip.text, 'STOP REACHED', 'the personal position carries its stop alert');
-  assert.equal(l.chip.text, 'T1 HIT', 'the linked position carries its target alert');
+  assert.equal(d.rows.some(x => x.kind === 'position' || x.kind === 'closed' || x.kind === 'closedGroup'), false, 'no trade on the Desk');
+  assert.deepEqual(d.lanes.map(x => x.id), ['decide', 'watch', 'done']);
 });
 
 test('T-737 every Desk idea lane shows its source trigger or lifecycle timestamp separately from approval/open time', () => {
@@ -59,23 +62,20 @@ test('T-737 every Desk idea lane shows its source trigger or lifecycle timestamp
     {idea_id: 'i-watch', status: 'WATCHLIST', symbol: 'DABUR', events: [{type: 'IDEA', at: iso(90)}, {type: 'WATCHLIST', at: iso(25)}]}];
   s.monitor.waiting = [{key: 'wait1', idea_id: 'i-wait', tradingsymbol: 'NIFTY26O1325300CE', approved_at: iso(20), lapse_at: iso(-30)}];
   const d = M.buildDesk(s, {now: NOW});
-  assert.match(d.byKey.get('pos:25500').sub, /triggered 13:00 IST · 1 lot · opened 13:00/);
   assert.match(d.byKey.get('wait:wait1').sub, /triggered 13:00 IST · monitoring since 13:40/);
   const watch = lane(d, 'entrywait').rows;   // T-1348: paper watch ideas wait for their entry in the Ideas list
   assert.match(watch.find(r => r.ideaId === 'i-approach').sub, /APPROACHING · approaching since 13:48 IST/);
   assert.match(watch.find(r => r.ideaId === 'i-watch').sub, /WATCHLIST · watching since 13:35 IST/);
   assert.doesNotMatch(watch.find(r => r.ideaId === 'i-watch').sub, /triggered 12:30/);
-  s.monitor.active = [pos('MISSING_TIME', {source: 'MIA_IDEA', link: {idea_id: 'i-missing-time'}, idea: {idea_id: 'i-missing-time', status: 'ACTIVE', events: [{type: 'IDEA', at: iso(90)}]}})];
-  assert.match(M.buildDesk(s, {now: NOW}).byKey.get('pos:MISSING_TIME').sub, /triggered time unavailable/,
-    'an active idea with no firing timestamp must stay explicitly unknown, not borrow its trigger-level time');
 });
 
-test('SAFETY: a stop alert on a PERSONAL open position is CRITICAL: banner entry, tab-title count, selected on load', () => {
+test('SAFETY: a stop alert on a PERSONAL open position is CRITICAL: tab-title count, and its focus opens the trade on Trades', () => {
   const d = M.buildDesk(src(), {now: NOW});
   assert.deepEqual(d.critical.map(c => [c.key, c.group.latest.event_id]), [['pos:25150', 'stop-personal']]);
-  assert.deepEqual(d.criticalRows.map(r => r.key), ['pos:25150']);
-  assert.equal(M.composeTitle(d.critical.length, null).title, '(1) Orchestrator desk');
-  assert.equal(M.defaultSelection(d), 'pos:25150');
+  assert.deepEqual(d.criticalRows, [], 'no Desk row to select: the trade is on Trades (T-2507 B2)');
+  assert.equal(M.composeTitle(d.critical.length), '(1) Orchestrator desk');
+  assert.notEqual(M.defaultSelection(d), 'pos:25150');
+  assert.equal(M.tradeFocusHref(M.focusTarget(d, 'stop-personal', () => false)), '/personal-trades?trade=25150');
   const acked = M.buildDesk(src(), {now: NOW, isAcked: g => g.id === 'stop-personal'});
   assert.equal(acked.critical.length, 0, 'acknowledged: off the banner and the title');
 });
@@ -88,9 +88,13 @@ test('SAFETY (fails closed): a CRITICAL alert whose position closed, or that mat
   assert.deepEqual(keys, ['stop-closed', 'stop-personal', 'stop-unknown']);
   assert.ok(d.critical.find(c => c.group.latest.event_id === 'stop-closed').closed, 'the closed leg is named for the banner');
   assert.equal(d.critical.find(c => c.group.latest.event_id === 'stop-unknown').row, null);
-  assert.equal(M.composeTitle(d.critical.length, null).title, '(3) Orchestrator desk');
+  assert.equal(M.composeTitle(d.critical.length), '(3) Orchestrator desk');
+  // T-2507 B2: a stop alert on a closed leg (no position id here) opens Trades by risk; one on an untracked position id
+  // opens that id on Trades
+  assert.equal(M.tradeFocusHref(M.focusTarget(d, 'stop-closed', () => false)), '/personal-trades?sort=risk');
+  assert.equal(M.tradeFocusHref(M.focusTarget(d, 'stop-unknown', () => false)), '/personal-trades?trade=nope');
   // independent of the lane: whatever lane a row is put in, its CRITICAL group counts
-  const moved = M.buildDesk(s, {now: NOW});
+  const moved = R.buildDesk(s, {now: NOW});
   moved.rows.forEach(r => { if (r.kind === 'position') r.lane = 'somewhere-else'; });
   assert.equal(moved.critical.length, 3, 'the set was built from the groups, not from a lane');
 });
@@ -104,7 +108,7 @@ test('Ended today: one row per idea, newest trigger first (T-2009; stable across
   assert.match(ended[0].sub, /^LAPSED 13:45 · triggered 13:15 IST · end of window · paper: T1 ✓ 13:55$/);
   assert.deepEqual(ended[0].flags, ['PAPER']);
   assert.ok(ended.every(r => r.tier === 'info' && !r.alerts.length && !/₹/.test(r.metric)), 'silent, no P&L');
-  assert.equal(lane(d, 'active').rows.some(r => r.ideaId === 'i-paper'), false, 'Q8: never Active');
+  assert.equal(lane(R.buildDesk(src(), {now: NOW}), 'active').rows.some(r => r.ideaId === 'i-paper'), false, 'Q8: never Active');
   assert.equal(lane(d, 'done').summary, 'Ended today: 2 lapsed · 1 rejected');   // owner 19 Oct: counts on the results line (T-1401: Done today)
   for (let i = 0; i < 3; i += 1) {   // a poll that returns the history in another order never reorders the lane
     const s = src(); s.history = s.history.slice().reverse();
@@ -123,12 +127,12 @@ test('an idea still to approve, waiting or open is never in Ended today', () => 
   assert.equal(lane(d, 'ended').rows.some(r => r.ideaId === 'i-L'), false);
 });
 
-test('Tracker down: Active says UNKNOWN, never "no positions"; the strip carries no P&L figure (Q3)', () => {
-  const d = M.buildDesk({...src(), monitor: {...src().monitor, active: null, active_reason: 'tracker timeout'}}, {now: NOW});
+test('Tracker down: My trades (Charts rail) says UNKNOWN, never "no positions"; the strip carries no P&L figure (Q3)', () => {
+  const d = R.buildDesk({...src(), monitor: {...src().monitor, active: null, active_reason: 'tracker timeout'}}, {now: NOW});
   assert.match(lane(d, 'active').empty, /^Positions UNKNOWN: Trade Tracker unavailable \(tracker timeout\)/);
   const f = M.riskDayFacts({daily_budget: 18000, daily_limit_r: 3, one_r: 6000, realised_net: -1411, open_risk: 1724.28, used: 3135.15, remaining: 14864.85, used_pct: 17.4, unavailable: {}});
   // T-882: no daily budget or R on the strip (no personal rules); open risk at the stops in rupees
-  assert.equal(f.strip, 'Open risk ₹1,724.28');
+  assert.equal(f.strip, 'Open risk ₹1,724');
   assert.doesNotMatch(f.strip, /budget|\bR\b|%/);
   assert.doesNotMatch(f.strip + f.text, /−₹1,411|Net /, 'no realised P&L figure on the desk');
 });

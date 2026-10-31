@@ -6,8 +6,8 @@ import {createLearnPreference} from '../ui/learn-preference';
 // Sources: docs/audit/2026-10/RULES-VERIFICATION.md (R-20, R-24, R-38, R-39); NSE/CMTR/74466, NSE/FAOP/74467,
 // NSE/CMTR/73362 section 6.5 (closing auction, index frozen); NSE/FAOP/71777 (2026 holidays);
 // kite.trade/docs/connect/v3/user/ (token expiry 06:00, read 8 Oct 2026).
-import {hmText} from '../dashboard/schedule';
-import {KITE_TOKEN} from '@/lib/kite-token';
+import {hmText} from '@/lib/market-calendar';
+import {KITE_TOKEN} from '@/lib/kite-state';
 
 const at = (v) => (v === null || v === undefined ? '?' : hmText(v));
 
@@ -57,20 +57,17 @@ export function quoteWhy(staleSeconds) {
 }
 
 export const WHY = {
-  kite: `The Kite access token expires at ${KITE_TOKEN.expiresAt} the next day (${KITE_TOKEN.source}). Kite allows one session per `
+  kite: `The Kite access token expires at ${KITE_TOKEN.expiresAt} the next day (${KITE_TOKEN.source}, read ${KITE_TOKEN.read}). Kite allows one session per `
     + 'API key, so log in on the live PC only: the dev PC never logs in, because a login there would log the live PC out.',
-  mode: 'There is no order code and Kite is read through a read-only allowlist, so this never changes.',
-  readOnly: 'MarketMind provides decision support only. Approval and settings changes follow their server-side validation rules; '
-    + 'the private Tailscale connection gives the same app access as the local PC.',
-  data: 'Market data comes from Kite through the market-data service of MIA (the one source). The age is when this page last heard from the server; a stopped Kite stream reads "No feed".',
+  data: 'Market data comes from Kite through the market-data service of MIA (the one source). Prices: the age of the oldest index quote; capture: the collector that records the session; a stopped Kite stream reads "No feed".',
 };
 
 export const TOUR = [
   ['Header', 'The eight pages, the tabs of this page, the IST clock (hover: when the data was last refreshed), Refresh and this ? menu.'],
-  ['Market & status panel', 'Top right, on every page: the session and time left, SHADOW, Kite, the data age, your open risk at the stops (never P&L) and the index prices with their ages.'],
+  ['Market & status strip', 'Under the header, on every page: the session and time left, Kite, prices and capture, Ready (or what to fix), your open risk at the stops (never P&L), the alerts that need you and the index prices with their ages.'],
   ['Kite', `Whether Kite is logged in. The token ends at ${KITE_TOKEN.expiresAt} every day; log in on the live PC.`],
   ['Alert box', 'Under the panel: what needs you, newest first, a stop on your money pinned on top. Seen moves an alert to Seen today.'],
-  ['Mode', 'SHADOW, no orders: read-only on purpose. It never changes from a browser.'],
+  ['Ready', 'Ready to trade, or the one thing to fix first; it opens System › Health, where every check has its fix. MarketMind places no orders (the ? menu).'],
 ];
 
 export const LEARN_KEY = 'mia.shell.learn';

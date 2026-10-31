@@ -26,7 +26,7 @@ function fakeClock() {
   };
 }
 
-test('the decisions event stream, the price stream and EventSource requests are streams; data reads are not', () => {
+test('the ideas event stream, the price stream and EventSource requests are streams; data reads are not', () => {
   assert.equal(isStream(req('http://x/api/orchestrator/events')), true);
   assert.equal(isStream(req('http://x/api/zerodha/prices/stream?symbols=A')), true);
   assert.equal(isStream(req('http://x/anything', 'eventsource')), true);

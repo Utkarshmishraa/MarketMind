@@ -67,10 +67,12 @@ describe('T-1697 the shell loads only what every page needs', () => {
     expect(src).not.toMatch(/const (num|dateOf|price|hhmm) = |function testGate|NF_PRICE|DT_HHMM/);   // no second copy
     for (const k of ['TEST_LABEL', 'TEST_TITLE']) expect(fmt[k], k).toBe(core[k]);
     for (const v of [1234.5, -0.05, NaN, null]) expect(fmt.price(v)).toBe(core.price(v));
-    expect(fmt.hhmm('2026-10-24T04:05:00Z')).toBe(core.hhmm('2026-10-24T04:05:00Z'));
+    // the clock comes from desk-format-core (it reads lib/ist-format.js istClock): one function, one answer
+    const deskCore = (await import('../lib/desk-logic/desk-format-core.js')).default;
+    expect(fmt.istClock('2026-10-24T04:05:00Z')).toBe(deskCore.istClock('2026-10-24T04:05:00Z'));
+    expect(deskCore.istClock('2026-10-24T04:05:00Z')).toBe('09:35');
     expect(fmt.testGate({available: true})).toEqual(core.testGate({available: true}));
     expect(core.price(1234.5)).toBe('1,234.50');
-    expect(core.hhmm('2026-10-24T04:05:00Z')).toBe('09:35');
     expect(core.testGate(null)).toMatchObject({available: false, label: 'TEST / HISTORICAL REPLAY'});
   });
 
@@ -110,11 +112,15 @@ describe('T-1697 the shell loads only what every page needs', () => {
     expect(build.plugins.map(p => p.constructor.name)).toEqual(['OtherPlugin']);
   });
 
-  it('the System pill reads a lean view of the board: overall, incidents today, computed at', () => {
+  // T-2507 / T-2509 W: the Ready and Data chips read the lean view: the board's two server-built header facts
+  // (header.readiness, header.data) and computed at; nothing else of the board (old code: overall, causes, incidents and
+  // the capture cards, from which the web computed its own answers)
+  it('the header chips read a lean view of the board: header.readiness, header.data, computed at', () => {
     const lean = shellHealth(BOARD_AI_ON);
     expect(lean).toEqual({schema: SHELL_HEALTH_SCHEMA, computed_at: BOARD_AI_ON.computed_at,
-      header: {overall: BOARD_AI_ON.header.overall, incidents_today: {count: BOARD_AI_ON.header.incidents_today.count}}});
-    expect(JSON.stringify(lean).length).toBeLessThan(JSON.stringify(BOARD_AI_ON).length / 20);
+      header: {readiness: BOARD_AI_ON.header.readiness, data: BOARD_AI_ON.header.data}});
+    expect(shellHealth({...BOARD_AI_ON, header: {overall: 'OK'}}).header).toEqual({});   // an older board: no blocks, never "OK"
+    expect(JSON.stringify(lean).length).toBeLessThan(Math.min(2048, JSON.stringify(BOARD_AI_ON).length / 5));   // six short items
     expect(shellHealth({...BOARD_AI_ON, schema: 'something.else'})).toBeNull();   // never "OK" from an unknown body
     expect(shellHealthOf(BOARD_AI_ON)).toBeNull();   // the full board is not the pill's answer
     expect(shellHealthOf(lean)).toBe(lean);
@@ -132,7 +138,7 @@ describe('T-1697 the shell loads only what every page needs', () => {
     res = await GET();
     expect(res.status).toBe(503);
     expect(res.headers.get('retry-after')).toBe('5');
-    expect((await res.json()).detail).toMatch(/^The decisions service is not answering/);
+    expect((await res.json()).detail).toMatch(/^The ideas service is not answering/);
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({schema: 'x'}), {status: 200})));
     expect((await GET()).status).toBe(502);
   });

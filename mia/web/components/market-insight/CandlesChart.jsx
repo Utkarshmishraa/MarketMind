@@ -137,13 +137,6 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
   return <div ref={box} className={s.chartBox} style={{ height, ...(typeof height !== 'number' ? {flex: '1 1 0', minHeight: 0} : {}) }} role="img" aria-label={label || 'Candlestick chart'} />;
 }
 
-/** "HH:MM" on an IST trade date -> epoch seconds; null when unparseable. */
-export function istEpoch(day, hhmm) {
-  if (!day || !/^\d{2}:\d{2}$/.test(hhmm || '')) return null;
-  const t = Date.parse(`${day}T${hhmm}:00+05:30`);
-  return Number.isNaN(t) ? null : Math.floor(t / 1000);
-}
-
 /** Candles sorted by time with duplicate times dropped (the chart library rejects both). */
 export function cleanCandles(list) {
   const seen = new Set();

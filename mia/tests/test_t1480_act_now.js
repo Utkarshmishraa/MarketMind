@@ -23,24 +23,15 @@ test('an idea near its entry: stop, loss per lot at the stop, distance to the en
   assert.equal(V.ticketOf(idea(null), [], src, NOW).act.dist.text, 'distance to entry unknown (no live price)');
 });
 
-test('an open trade: its current stop, the loss per lot there and the distance from the price to the stop', () => {
-  const p = {kind: 'position', name: 'SIMULATED position', chip: {text: 'HOLD'}, src: {side: 'BUY', quantity: 65, lot_size: 65, avg_price: 100, current_stop: 90,
-    level_sources: {mia: {source: 'MIA_RULE', stop: 90, targets: [130]}}, stop_trailed: true, initial_stop: 85, targets: [130], ltp: 112, quote_age_seconds: 5}};
-  const t = V.ticketOf(p, [], src, NOW);
-  assert.deepEqual(t.act, {stop: {label: 'Current stop', text: '90.00'}, loss: {label: 'Loss at the stop', text: '−₹650/lot'}, dist: {label: 'To stop', text: '19.6% above the stop'}});
-  assert.equal(t.stop.sub, '−₹650/lot'); assert.equal(t.stop.note, 'initial 85.00');
-  assert.equal(V.ticketOf({...p, src: {...p.src, ltp: 89}}, [], src, NOW).act.dist.text, 'at or past the stop');
-  assert.equal(V.ticketOf({...p, src: {...p.src, current_stop: null, level_sources: null}}, [], src, NOW).act.dist.text, 'no stop set');
-});
-
 test('an approaching idea: no stop yet, the distance from the event spot to the trigger', () => {
   const a = {key: 'q:a', kind: 'idea', name: 'SIMULATED APPROACHING', chip: {text: 'WATCH'}, flags: [], idea: null,
     src: {payload: {symbol: 'SBILIFE', event_type: 'APPROACHING', price: 1850.5, contract: null, detail: {level: 1840, spot: 1850.5}}}};
   const t = V.ticketOf(a, [], src, NOW);
   assert.equal(t.act.stop.text, 'not set yet'); assert.equal(t.act.loss.text, 'set with the entry'); assert.equal(t.stop.sub, 'set with the entry');
   assert.equal(t.act.dist.text, '0.57% to trigger (event spot)'); assert.equal(t.act.dist.label, 'To trigger');
-  assert.equal(t.distCell, true, 'its own header cell: the NOW sub keeps the display quote');
-  assert.equal(V.ticketOf(idea(99.2), [], src, NOW).distCell, false, 'an entry card says it on NOW');
+  // T-2507: the case header keeps the stop and the distance (here: to the trigger, as no stop is set yet)
+  const head = V.caseHead(a, [], t, src, {now: NOW});
+  assert.deepEqual(head.cells.map(c => [c.field, c.label, c.value]), [['stop', 'STOP', 'not set yet'], ['dist', 'To trigger', '0.57% to trigger (event spot)']]);
 });
 
 test('no act-now facts on information rows', () => {

@@ -37,17 +37,6 @@
   background: var(--surface);
 }
 
-/* T-595: the holdings view fills the shared shell; dense lists scroll within their own panels. */
-.oneScreen { height: 100%; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
-.oneScreen > header { display: none; }
-.oneScreen > :global(.section-deck-wrapper) { flex: 1 1 0; height: 100%; min-height: 0; }
-.oneScreen :global(.section-deck) { height: 100%; min-height: 0; display: flex; flex-direction: column; }
-.oneScreen :global(.section-tabs-row) { flex: 0 0 auto; }
-.oneScreen :global(.section-deck-panel) { flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; }
-.oneScreen :global(.section-deck-panel) > .section { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
-.oneScreen :global(.section-deck-panel) > .oneScreenSection { position: relative; overflow: hidden; }
-.oneScreenSection .toolbar { flex: 0 0 auto; flex-wrap: nowrap; overflow-x: auto; margin: 0 0 6px; gap: 6px; }
-.oneScreenSection .toolbar > button { white-space: nowrap; }
 .holdingsReadMeta { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 12px; flex: 0 0 auto; min-width: 0; }
 .emptyHoldingsMeta { min-width: 0; color: var(--muted); font-size: 12px; }
 .portfolioContent { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(290px, 1.2fr) minmax(0, .8fr); gap: 8px; overflow: hidden; }
@@ -81,11 +70,6 @@
 .pnlTrack { display: block; height: 4px; margin-top: 4px; overflow: hidden; border-radius: 4px; background: var(--border); }
 .pnlTrack i { display: block; height: 100%; border-radius: inherit; }
 .pnlTrack i[data-dir='up'] { background: var(--up); } .pnlTrack i[data-dir='down'] { background: var(--down); }
-@media (max-width: 1000px) {
-  .oneScreen { height: auto; min-height: 0; overflow: visible; }
-  .portfolioContent { grid-template-columns: minmax(0, 1fr); overflow: visible; }
-  .importedPanel, .kiteVisual { overflow: visible; }
-}
 
 /* T-2173 (live 29 Oct, phone 384 px: the Kite holdings table was 688 px wide in a 327 px box and scrolled sideways): on a
    phone (the one phone query, lib/ui-core/breakpoint.js) each holding is a card of label / value pairs that wrap, never a
@@ -117,7 +101,3 @@
    chart beside its legend, centred in the free height, then the table and the Trades link. T-1604: the chart grows with
    the screen (a 300 px cap left a 160 px band empty across the page at 1920; 26vw keeps it beside its legend) */
 .kiteBody[data-tall='short'] .donut { width: clamp(120px, 36vh, 400px); }
-.facts { margin: 0; display: grid; gap: 2px; }
-.facts > div { display: flex; justify-content: space-between; gap: 8px; }
-.facts dt { color: var(--muted); font-size: 12px; }
-.facts dd { margin: 0; font-variant-numeric: tabular-nums; }

@@ -9,7 +9,7 @@ How to read the commands:
   `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/mm.ps1 <command> [args]`).
 - `<sha>` is a full or short develop commit. `<YYYY-MM-DD>` is a session date.
 - Times are IST on a regular trading day. Special sessions (Muhurat Sun 8 Nov 2026: freeze 13:20-15:50) move every
-  time with them, because all of them are schedule anchors resolved by `mia/market_schedule.py`.
+  time with them, because all of them are schedule anchors resolved by `mia/shared/session.py`.
 - MarketMind never places an order, so nothing here can trade.
 - Trying a change on your own machine first: [local development from VS Code](local-development.md).
 
@@ -48,8 +48,8 @@ The chain, collector-rest and night-rest bars are typical, not fixed times: each
 
 To see what the chain did or still has to do:
 ```powershell
-docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler.chain --session <YYYY-MM-DD> --print"
-docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler.cli list"
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.chain --session <YYYY-MM-DD> --print"
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli list"
 ```
 
 ---
@@ -154,7 +154,7 @@ OI, analytics) and the owner says so:
 ```powershell
 .\scripts\mm.ps1 hotfix <sha> market-data -OwnerReason '<the owner reason, e.g. chain OI frozen since 10:05>'
 ```
-- The same checks run for market-data alone; the change must touch only market-data's own files (`mia/insight_data/`).
+- The same checks run for market-data alone; the change must touch only market-data's own files (`mia/market_data/`).
 - The reason is required (empty = refused) and recorded with who ran it (the Windows user) in
   `local-data\deploy-smoke\deploy-log.tsv`, lane `emergency`.
 - Only market-data restarts: its minute Recorder misses those minutes. The collector (`live-signals`, its own project)
@@ -240,11 +240,11 @@ data shown as live, or a safety rule at risk. You declare it; the first action i
 - Symptom: System > Health nightly jobs warn "stale backtest" / version mismatch; cards say "Backtest not available".
   Since D-011 the backtest is advisory, so cards still reach Ready to take; only the advisory line is missing.
 - Cause: a deploy changed an input of the fingerprint (`gate_config_version` in
-  `mia/replay_lab/backtest/gate_store.py`); the status names which input changed.
+  `mia/backtest/core/gate_store.py`); the status names which input changed.
 - The deploy starts the stale check by itself, and `backtest_stale_rebuild` runs after each close. Off-market you can
   run the backtest now (about 20 minutes; never in market hours):
 ```powershell
-docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler.cli run --job backtest_run --force-session <YYYY-MM-DD>"
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --job backtest_run --force-session <YYYY-MM-DD>"
 ```
 
 ### Night rest held

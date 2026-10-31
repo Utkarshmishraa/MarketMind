@@ -5,11 +5,10 @@
 // block's previous-close realised / unrealised / total: the Trades day line and realised / gross tiles, the Desk strip
 // facts, the Kite reconcile (carried positions were "not comparable") and the manual journal day summary.
 import { describe, expect, it } from 'vitest';
-import { dayLine } from '../lib/personal-trades.js';
 import M from '../lib/desk-logic/desk-model.js';
 import { stripFigures } from '../components/personal/model.js';
 import { dayFigures } from '../lib/day-summary.js';
-import { kiteView } from '../lib/journal-view.js';
+import { kiteTodayView } from '../lib/journal-view.js';
 
 const DAY_NET = { version: 'DAY_NET_V2', date: '2026-10-29', value: 2253.5, gross: 2424.5, closed_gross: 9574.5,
   open_gross: -7150, charges: 171, charges_closed: 171, charges_open: 0, legs: 3, open_legs: 1, reason: null,
@@ -22,8 +21,7 @@ const DAY = { date: '2026-10-29', trades: 2, open_legs: 1, realised: 8284.25, un
 const monitor = { as_of: '2026-10-29T09:30:05+00:00', closed_today: { day: DAY, items: [] } };
 
 describe('T-2260 day net on the broker basis, every reader', () => {
-  it('the Trades day line and the Desk strip read the day net, the previous-close move only as a labelled extra', () => {
-    expect(dayLine(DAY)).toBe("2 closed · 1 open · realised +₹9,574.50 · open −₹7,150.00 · day +₹2,424.50 · today's move from the previous close +₹10,884.25");
+  it('the Desk strip reads the day net', () => {
     const sf = M.stripFacts({ monitor }, Date.parse('2026-10-29T09:31:00+00:00'), 'live');
     expect([sf.realised, sf.unrealised]).toEqual([9574.5, -7150]);
   });
@@ -49,6 +47,6 @@ describe('T-2260 day net on the broker basis, every reader', () => {
   it('the manual journal day summary and its total read the day net, never the previous-close total', () => {
     const f = dayFigures(DAY);
     expect([f.total, f.realised, f.unrealised]).toEqual(['+₹2,424.50', '+₹9,574.50', '−₹7,150.00']);
-    expect(kiteView({ items: [], day: DAY }, { items: [] }).totals.pnl).toBe(2424.5);
+    expect(kiteTodayView({ items: [], day: DAY }, { items: [] }).totals.pnl).toBe(2424.5);
   });
 });

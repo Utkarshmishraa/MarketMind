@@ -23,12 +23,12 @@ def test_modular_architecture_documents_layers_and_existing_boundaries():
         "mia/web/app/system/page.jsx",
         "mia/web/app/api/broker/kite/credentials/route.js",
         "mia/web/lib/api-client.js",
-        "mia/server/src/controllers/",
-        "mia/server/src/dto/",
-        "mia/server/src/services/",
-        "mia/orchestrator/ideas/",
-        "mia/trade_tracker/",
-        "mia/signal_engine/",
+        "mia/broker/src/controllers/",
+        "mia/broker/src/dto/",
+        "mia/broker/src/services/",
+        "mia/ideas/ideas/",
+        "mia/trades/",
+        "mia/collector/",
     )
     for path in representative_paths:
         assert f"`{path}`" in document

@@ -60,14 +60,6 @@ export function batchAlertLines(health) {
   });
 }
 
-// Manual-load hint when today's F&O ban list is missing (null otherwise).
-export function banListHint(health) {
-  const ban = health?.ban_list;
-  if (!ban || !ban.trading_day || ban.loaded) return null;
-  return `Today's (${ban.session}) F&O ban list was not loaded by the nightly job, so ban status is unknown. `
-    + 'Paste the NSE list into the "Load F&O ban list" panel below (the retry timer also keeps trying).';
-}
-
 // Scheduler jobs in the Batch page's job-card shape.
 export function schedulerJobCards(health) {
   return (health?.jobs || []).map(job => {
@@ -85,7 +77,7 @@ export function schedulerJobCards(health) {
       next_attempt_at: job.next_attempt_at || null, retry_stopped: Boolean(job.retry_stopped), failure_class: job.failure_class || null,
       history: [],
       coverage: 'Latest recorded session of this after-close job (config/batches.yaml). A failed job is retried on the next scheduler run.',
-      source: 'Orchestrator /api/orchestrator/batch-health', href: '/system?view=jobs',
+      source: 'Orchestrator /api/orchestrator/batch-health', href: '/system?view=services',
     };
   });
 }

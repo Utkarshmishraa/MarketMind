@@ -15,7 +15,6 @@ const colorNames = {
 // T-1486 / T-1637: chart/LiveChart.module.css and market-insight/InsightScreen.module.css left this list: they alias the
 // generated UI tokens (tests/t1486-chart-tokens.test.js, tests/t1637-page-tokens.test.js)
 const modules = [
-  'session/Session.module.css',
   'settings/Settings.module.css',
 ];
 const variables = (block) => Object.fromEntries(
@@ -46,7 +45,6 @@ for (const module of modules) {
 
 for (const [module, selector] of [
   ['chart/LiveChart.module.css', 'why'],
-  ['session/Session.module.css', 'why'],
   ['settings/Settings.module.css', 'why'],
   ['shell/Shell.module.css', 'why'],
   ['market-insight/InsightScreen.module.css', 'whyBtn'],

@@ -1,10 +1,9 @@
-// T-1548 (live 29 Oct): System > Kite 'Rules and limits' and System > Every setting showed the tick size and the Kite
+// T-1548 (live 29 Oct): System > Kite 'Rules and limits' and System > Every setting (T-2507: one list on Storage and settings) showed the tick size and the Kite
 // history limit without their source, and there was no Muhurat row; the citations were only in the page's data.
 // Mocked overview rows in the server's shape (settings_overview: `evidence`, the special-session rows).
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { RulesRegistry } from '../components/settings/RulesSection.jsx';
-import { keyRows } from '../components/settings/model.js';
+import { SettingsList } from '../components/system/EverySetting.jsx';
 import { settingsGroups } from '../components/system/model.js';
 import { SourceLinks, citationLinks } from '../components/ui/SourceLinks.jsx';
 
@@ -24,14 +23,9 @@ const ROWS = [
 ];
 
 describe('cited settings show their source on screen (T-1548)', () => {
-  it('Rules and limits has tick size, Kite history limit and the Muhurat session, each with title, link and retrieved date', () => {
-    const rows = keyRows(ROWS, { times: null });
-    const by = Object.fromEntries(rows.map(r => [r.key, r]));
-    expect(by.option_tick.value).toBe("each contract's own Kite tick size; ₹0.05 when it is not known");
-    expect(by['data.kite_history_max_days'].value).toBe('minute 60 · 15minute 100 · day 2000 days');
-    expect(by['data.kite_history_max_days'].rec).toBe('not validated: Kite publishes no limit');
-    expect(by['schedule.special_session.2026-11-08'].value).toContain('F&O 14:20-15:40');
-    const html = renderToStaticMarkup(<RulesRegistry overview={{ settings: ROWS }} rows={rows} learn={false} />);
+  // T-2507: the Kite tab's key-rule table is gone; Every setting (Storage and settings) is the one list, with every source
+  it('Every setting has tick size, Kite history limit and the Muhurat session, each with title, link and retrieved date', () => {
+    const html = renderToStaticMarkup(<SettingsList overview={{ data: { settings: ROWS }, isError: false, isPending: false }} />);
     expect(html).toContain(`href="${FAOP}"`);
     expect(html).toContain('Muhurat Trading session on account of Diwali (F&amp;O)');
     expect(html).toContain('NSE/FAOP/70382');

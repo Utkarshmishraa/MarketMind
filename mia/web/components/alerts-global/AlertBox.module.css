@@ -41,6 +41,7 @@
 /* T-1616: "Checked" fills the line (fixed slot, tabular digits), so "· 2 s" / "· 12 s" never moves the foot */
 .checked { flex: 1 1 auto; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .checked[data-stale='true'] { color: var(--act); }
+.seeAll { flex: none; color: var(--up); white-space: nowrap; }
 /* a new CRITICAL flashes at most 5 s (15 steps of 0.33 s, under 3 flashes per second, WCAG 2.3.1), then a static outline */
 @keyframes flash { 50% { background: var(--panel2); } }
 @media (prefers-reduced-motion: reduce) { .item[data-tier='crit'] { animation: none; } }

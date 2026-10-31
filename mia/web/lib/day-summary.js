@@ -2,20 +2,8 @@
 // today's P&L, realised / open P&L, trade counts or "N entries today (limit N)". The server computes the block once
 // (fills basis, trades = completed legs); the browser only formats it, so every page prints the same figures in the
 // same words. Unknown figures stay "—", never 0. Read-only; nothing here talks to Kite or places an order.
-import { trackerBaseUrl } from './backend-transport';
-import { DASH, dayNetView, entriesLine, fmtInt, fmtRupees, isNum, problem, toneOf } from './personal-trades';
-
-
-// GET /api/tracker/personal/day -> { asOf, day } (the same block the positions response carries as `day`).
-export async function getPersonalDay(fetcher) {
-  let res;
-  try { res = await (fetcher || globalThis.fetch)(`${trackerBaseUrl()}/api/tracker/personal/day`, { cache: 'no-store' }); }
-  catch { throw new Error('Trade Tracker unreachable'); }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(problem(data, res.status, 'Trade Tracker'));
-  const { as_of: asOf = null, source: _source, ...day } = data || {};
-  return { asOf, day };
-}
+import { DASH, dayNetView, entriesLine, fmtInt, isNum, toneOf } from './personal-trades';
+import { exactMoney } from './ui-core/money.js';
 
 // Display model: every page renders from this, so wording and number format cannot drift.
 export function dayFigures(day) {
@@ -28,18 +16,12 @@ export function dayFigures(day) {
   const dn = dayNetView(d);
   return {
     known: Boolean(d),
-    total: fmtRupees(dn.gross), totalTone: toneOf(dn.gross),
-    realised: fmtRupees(dn.closedGross), realisedTone: toneOf(dn.closedGross),
-    unrealised: fmtRupees(dn.openGross), unrealisedTone: toneOf(dn.openGross),
+    total: exactMoney(dn.gross, {sign: true}), totalTone: toneOf(dn.gross),
+    realised: exactMoney(dn.closedGross, {sign: true}), realisedTone: toneOf(dn.closedGross),
+    unrealised: exactMoney(dn.openGross, {sign: true}), unrealisedTone: toneOf(dn.openGross),
     closed: fmtInt(d?.trades), open: fmtInt(d?.open_legs),
     counts: d ? `${fmtInt(d.trades)} closed · ${fmtInt(d.open_legs)} open` : DASH,
     entries: entriesLine(d),
     winRate: decided ? `${Math.round((wins / decided) * 100)}%` : DASH,
   };
-}
-
-// [label, value] pairs for a hover card or a definition list (same labels everywhere).
-export function dayRows(day) {
-  const f = dayFigures(day);
-  return [['Day P&L', f.total], ['Realised', f.realised], ['Open P&L', f.unrealised], ['Trades', f.counts], ['Win rate', f.winRate], ['Entries', f.entries]];
 }

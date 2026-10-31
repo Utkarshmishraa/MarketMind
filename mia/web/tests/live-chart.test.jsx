@@ -13,8 +13,9 @@ import {
   ageState, chartAriaLabel, defaultSelection, emptyState, fillMarkers, fillsForTrade, historyQuery, historyRequest, inFreeze, indexPicks, isKiteReason, railModel, resolveView, timeframeButtons, tradeLines,
 } from '../components/chart/model.js';
 import { stepCrosshairIndex } from '../lib/chart-interaction.js';
-import { pairForIdea, pairForTrade } from '../components/chart/pairing.js';
-import { INDICATORS_DEFAULT, LEVEL_GROUPS_DEFAULT } from '../lib/chart-history.js';
+import { pairForTrade, resolvePair } from '../components/chart/pairing.js';
+import { LEVEL_GROUPS_DEFAULT } from '../lib/chart-history.js';
+import { CHART_INDICATORS_DEFAULT } from '../components/chart/catalogue.js';
 import { themeTokens } from '../lib/chart-palette.js';
 import { configContext } from './support/config-context.js';
 import { LAYOUT } from '../lib/ui-layout.js';
@@ -129,7 +130,7 @@ describe('Kite WebSocket chart bars', () => {
 function viewProps(d, view, extra = {}) {
   const noop = () => {};
   return { d, view, sections: railModel({}), selectedKey: '', range: '1D', timeframe: '5minute', basis: view.basis === 'underlying' ? 'underlying' : 'premium',
-    indOn: INDICATORS_DEFAULT, groupsOn, loading: false, note: '', readout: '', showTable: false, symbolIdeas: [], stockValue: '',
+    indOn: CHART_INDICATORS_DEFAULT, groupsOn, loading: false, note: '', readout: '', showTable: false, symbolIdeas: [], stockValue: '',
     onSelect: noop, onStockChange: noop, onStockSubmit: noop, onBasis: noop, onRange: noop, onTimeframe: noop, onRefresh: noop, onFocusLevel: noop,
     onToggleTable: noop, onToggle: noop, chartSlot: <div />, ...extra };
 }
@@ -257,7 +258,7 @@ describe('honest empty states', () => {
     const view = resolveView({ kind: 'index', symbol: 'NIFTY' }, []);
     const d = deriveChart({ payload: payloadOf([]), timeframe: '5minute', nowSec: sec('11:00:00', '2026-10-02'), config, view, groupsOn });
     expect(d.empty.kind).toBe('holiday');
-    expect(d.empty.text).toBe('No candles: Fri 02 Oct is an NSE trading holiday. Next session Mon 05 Oct.');
+    expect(d.empty.text).toBe('No candles: Fri 2 Oct is an NSE trading holiday. Next session Mon 5 Oct.');
     expect(d.empty.text).not.toMatch(/reconnect/i);
     const wk = deriveChart({ payload: payloadOf([]), timeframe: '5minute', nowSec: sec('11:00:00', '2026-10-10'), config, view, groupsOn });
     expect(wk.empty.text).toMatch(/weekend.*Next session Mon 12 Oct/);
@@ -364,10 +365,10 @@ describe('my trade lines from fills (FILLS_FIFO_V1), read-only', () => {
     expect(titles).toEqual(expect.arrayContaining(['MIA STOP AT ENTRY 108.00', 'MIA T1 131.60', 'MIA T2 140.00']));
     expect(titles.some(t => t.includes('IN FORCE'))).toBe(false);
   });
-  it('draws them through deriveChart with "fills as of hh:mm" and markers', () => {
+  it('draws them through deriveChart as markers and my lines (the fills list is the Trades page\'s, T-2507)', () => {
     const view = resolveView({ kind: 'trade', id: 'P1' }, [OPT], 'premium');
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00', { base: 115 })), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, journal: JOURNAL, groupsOn });
-    expect(d.fillsAsOf).toBe('fills as of 11:44');
+    expect(d.fillsAsOf).toBeUndefined();
     expect(d.markers).toHaveLength(3);   // T-521: the two 11:12 partial fills share one candle, one marker
     expect(d.lines.filter(l => l.group === 'mine')).toHaveLength(6);
     const off = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, journal: JOURNAL, groupsOn: { ...groupsOn, mine: false } });
@@ -385,8 +386,13 @@ describe('text alternative', () => {
     const view = resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []);
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00'), { levels: { pdh: 1412.5, pdl: 1390 } }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
     const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { showTable: true })} />);
-    expect(text(html)).toMatch(/Levels and last 20 candles/);
+    expect(text(html)).toMatch(/Last 20 candles/);
     expect(text(html)).toMatch(/Last 20 closed candles/);
+    expect(html).not.toContain('Levels drawn');   // T-2507: one list of levels (the Trade levels card)
+    // T-2507 (design 8.2): the "Last candle" KPI became the chart corner's time and age of the newest closed candle
+    const aged = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { nowMs: sec('11:47:00') * 1000 })} />);
+    expect(text(aged.slice(aged.indexOf('data-testid="live-chart-candle-age"'), aged.indexOf('data-testid="live-chart-frame"')))).toContain('last candle 11:45 · 2 min ago');
+    expect(aged).not.toContain('data-kpi="candle"');
     expect(text(html)).toMatch(/PDH 1,412\.5/);
     expect(html).toMatch(/data-testid="live-chart-level"[^>]*aria-label="Focus chart on PDH 1,412\.5 at 1,412\.50"/);
     expect(chartAriaLabel('RELIANCE', '5minute', d.lines)).toMatch(/Levels: PDH 1,412\.5; PDL 1,390./);
@@ -407,7 +413,8 @@ describe('text alternative', () => {
     const view = resolveView({ kind: 'idea', id: 'I-OPT', symbol: 'NIFTY' }, []);
     const idea = { id: 'I-OPT', kind: 'OPTION', symbol: 'NIFTY', underlying: 'NIFTY', option_type: 'CE',
       contract: {display_name: 'NIFTY 13th w OCT 25200 CE', tradingsymbol: 'NIFTY26O1325200CE', exchange: 'NFO'} };
-    const pair = { ...pairForIdea(idea), main: 'underlying', source: 'idea' };
+    const pair = { ...resolvePair({ symbol: 'NIFTY26O1325200CE', exchange: 'NFO', underlying: 'NIFTY', kind: 'OPTION', label: 'NIFTY 13th w OCT 25200 CE' }),
+      main: 'underlying', source: 'idea' };
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
     const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, {
       chartSlot: <div data-testid="primary-candles" />, comparisonIdea: idea, pair,
@@ -434,7 +441,7 @@ describe('T-610 layout (user 9 Oct ~19:05): wider side panels, the chart directl
     expect(at(html, 'aria-label="Timeframe"')).toBeLessThan(frame);   // the compact toolbar stays above
     for (const needle of ['data-testid="live-chart-below"', 'data-testid="live-chart-tf-why"', 'data-tf-reason=', 'data-testid="live-chart-legend"',
       'data-testid="live-chart-freeze"', 'data-testid="live-chart-readout"', 'Reached the oldest candles', 'data-testid="live-chart-disclaimer"',
-      'Research and monitoring only', 'Wheel scrolls the page', 'Levels and last 20 candles']) {
+      'Research and monitoring only', 'Wheel scrolls the page', 'Last 20 candles']) {
       expect(at(html, needle), `${needle} after the chart`).toBeGreaterThan(frame);
     }
     // nothing but the toolbar sits between the stage start and the chart

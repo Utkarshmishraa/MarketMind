@@ -4,17 +4,20 @@
 // from the server; unknown stays "unknown" (never 0). Replay / research figures only; nothing here approves a trade.
 
 import {backtestStatus} from '@/lib/ui-core/backtest-status.js';
+import {percentOf, sentenceMoney} from '@/lib/ui-core/money.js';
 
-// ── nightly results per idea family (T-1021, T-1056, T-1063) ─────────────────────────────────────────────────────────
+// ── nightly results per idea type (T-1021, T-1056, T-1063) ─────────────────────────────────────────────────────────
 const FAMILY_NAMES = {
   STAGED_BREAKOUT: 'Staged breakout', STAGED_BREAKDOWN: 'Staged breakdown',
   INTRADAY_BREAKOUT: 'Intraday breakout', INTRADAY_BREAKDOWN: 'Intraday breakdown',
 };
 export const familyName = f => FAMILY_NAMES[f] || String(f || '').toLowerCase().replace(/_/g, ' ').replace(/^\w/, c => c.toUpperCase());
-export const rupees = v => (v == null ? 'unknown' : `${v < 0 ? '−' : '+'}₹${Math.abs(Math.round(v)).toLocaleString('en-IN')}`);
-export const pct = v => (v == null ? 'unknown' : `${Math.round(v * 100)}%`);
+// T-2507 audit M5: the shared formats (lib/ui-core/money.js); a missing figure reads "unknown" on this page
+export const moneyOrUnknown = v => (v == null ? 'unknown' : sentenceMoney(v, {sign: true}));
+export const shareOrUnknown = v => (v == null ? 'unknown' : percentOf(v));
 const tone = v => (v == null ? '' : v < 0 ? 'loss' : 'gain');
-const VERDICT = {CERTIFIED: 'Certified', REJECTED: 'Failed holdout', NOT_CERTIFIED: 'Unproven'};
+// T-2507 (design 8.3): "Certified" is "Passed all tests" on screen; spec 6.7: no "Unproven" next to a figure
+const VERDICT = {CERTIFIED: 'Passed all tests', REJECTED: 'Failed holdout', NOT_CERTIFIED: 'Not passed yet'};
 const RESULT = {T1_BEFORE_STOP: 'Target 1 before stop', STOP_FIRST: 'Stop first', NEITHER: 'Neither by the time limit'};
 const INDEX = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']);
 const when = iso => {
@@ -48,7 +51,7 @@ export function exampleRows(ex) {
         key: `${t.kind}-${t.rank}-${t.entry_at}`, kind: t.kind, entry: when(t.entry_at), symbol: t.symbol, traded: t.contract || t.symbol,
         levels: `${[t.entry, t.stop, t.t1].map(v => (v == null ? '—' : Number(v).toFixed(2))).join(' · ')}${option ? ' (premium)' : ''}`,
         result: `${RESULT[t.outcome] || t.outcome}${t.exit_reason ? ` · ${String(t.exit_reason).toLowerCase().replace(/_/g, ' ')}` : ''}`,
-        resultTone: t.kind === 'loss' ? 'loss' : 'gain', net: rupees(t.net_rupees), netTone: t.net_rupees < 0 ? 'loss' : 'gain',
+        resultTone: t.kind === 'loss' ? 'loss' : 'gain', net: moneyOrUnknown(t.net_rupees), netTone: t.net_rupees < 0 ? 'loss' : 'gain',
         chart: chartLink(option ? {symbol: t.symbol, contract: t.contract, strike: t.strike, option_type: /(CE|PE)$/.exec(String(t.contract))?.[1] || ''}
           : {symbol: t.symbol, entry: t.entry, stop: t.stop, targets: [t.t1]}, t.entry_at, 'backtest trade'),
       };
@@ -75,8 +78,8 @@ export function familiesView(data, istStamp) {
       const examples = (r.examples?.wins?.length || 0) + (r.examples?.losses?.length || 0);
       return {
         key: `${r.family}-${r.side}`, family: r.family, name: familyName(r.family), side: r.side,
-        trades: Number(r.trades || 0).toLocaleString('en-IN'), net: rupees(r.expectancy_rs), netTone: tone(r.expectancy_rs),
-        t1: pct(r.t1_rate), certification: r.certification, verdict: VERDICT[r.certification] || r.certification,
+        trades: Number(r.trades || 0).toLocaleString('en-IN'), net: moneyOrUnknown(r.expectancy_rs), netTone: tone(r.expectancy_rs),
+        t1: shareOrUnknown(r.t1_rate), certification: r.certification, verdict: VERDICT[r.certification] || r.certification,
         sessions: r.from_session && r.to_session ? `${r.from_session.slice(0, 4)}–${r.to_session.slice(0, 4)}` : 'unknown',
         examplesLabel: examples ? `${r.examples.wins.length} wins · ${r.examples.losses.length} stops` : 'Examples',
         examples: exampleRows(r.examples),

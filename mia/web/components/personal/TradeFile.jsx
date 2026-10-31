@@ -4,15 +4,16 @@
 // head (name, state, why, chart link F, Copy Kite symbol). Pure render from the Tracker payload, risk-day and config; the only write control is "Set my stop"
 // (PC only), which records a stop for R and the outcome and places no order.
 import Popover from '../ui/Popover';
-import {
-  DASH, IN, LEVELS_LABEL, displayNameOf, eventLabel, fmtHold, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum,
-  kiteExpiryLabel, outcomeLabel, riskNowLine, sizingOf, sortedEvents, verdictOf,
-} from '@/lib/personal-trades';
+import {DASH, IN, LEVELS_LABEL, displayNameOf, eventLabel, fmtHold, fmtInt, isNum, kiteExpiryLabel, outcomeLabel, sizingOf, sortedEvents, verdictOf} from '@/lib/personal-trades';
+import {tradeRisk} from '@/lib/open-risk';
 import {formatNumber} from '@/lib/ui-core/intl-cache.js';
 import CopyKiteSymbol from './CopyKiteSymbol';
 import PnlContractFigures from './PnlContractFigures';
 import {plainBasis} from './plain-basis';
 import SetStopForm from './SetStopForm';
+import TrackWithPlan from './TrackWithPlan';
+import {adoptOffer, feedRowOf, tradeEvidence} from './trade-plan-link';
+import levelReaders from '@/lib/position-levels.js';   // T-2513: an open leg's stop, trail and targets (one reader)
 import {
   closedReview, entryStopOf, eventsOf, exitAfterStop, exitSourceOf, fillsTable, fmtTradeR, istDay, istHM, partialExit,
   physicalSettlementNote, rowChip, ruleLevels, shortIstDay, squareOffFact, stopMoves, stopReached, stopReachedText, stopSourceWord,
@@ -27,6 +28,7 @@ import {istEventTime} from '@/lib/ist-format';
 import {ContractLink} from '@/components/chart/quick-view-context';
 import styles from './PersonalTrades.module.css';
 import Loading from '@/components/ui/Loading';
+import {exactMoney, fixed, signedNumber} from '@/lib/ui-core/money.js';
 
 const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
 
@@ -49,14 +51,14 @@ export function Details({label = 'Details', children}) {
 }
 
 /** A rule level row: price, points FROM THE ENTRY (named, T-2225: "−19.10 pts" read as measured from a second stop), ₹/lot, trade R. */
-export const levelRow = r => [r.label, `${fmtPrice(r.value)} · ${isNum(r.pts) ? `${r.pts >= 0 ? '+' : '−'}${IN(Math.abs(r.pts))} pts${isNum(r.entry) ? ` from entry ${fmtPrice(r.entry)}` : ''}` : 'pts ' + UNKNOWN} · ${isNum(r.perLot) ? `${fmtRupees(r.perLot)}/lot` : `₹/lot ${UNKNOWN}`} · ${isNum(r.tradeR) ? fmtTradeR(r.tradeR) : `trade R ${UNKNOWN}`}`];
+export const levelRow = r => [r.label, `${fixed(r.value)} · ${isNum(r.pts) ? `${r.pts >= 0 ? '+' : '−'}${IN(Math.abs(r.pts))} pts${isNum(r.entry) ? ` from entry ${fixed(r.entry)}` : ''}` : 'pts ' + UNKNOWN} · ${isNum(r.perLot) ? `${exactMoney(r.perLot, {sign: true})}/lot` : `₹/lot ${UNKNOWN}`} · ${isNum(r.tradeR) ? fmtTradeR(r.tradeR) : `trade R ${UNKNOWN}`}`];
 
 function RuleLevels({p}) {
   const lv = ruleLevels(p);
   if (!lv.available) return <p className={styles.note} data-testid="levels-unavailable">MIA rule levels: {unavailableText(lv.reason)}</p>;
   return <>
     <KV items={[...lv.rows.map(levelRow),
-      lv.invalidation != null ? [`${lv.underlying || 'Underlying'} invalidation`, fmtPrice(lv.invalidation)] : null]} />
+      lv.invalidation != null ? [`${lv.underlying || 'Underlying'} invalidation`, fixed(lv.invalidation)] : null]} />
     <p className={styles.note}>{LEVELS_LABEL}{lv.method ? ` · method ${lv.method}` : ''}{lv.configVersion ? ` · config ${lv.configVersion}` : ''}. Measured from the entry; trade R from the stop recorded at entry.</p>
   </>;
 }
@@ -65,7 +67,7 @@ function Facts({p, day}) {
   const moves = stopMoves(p);
   const adds = eventsOf(p).filter(e => e.type === 'POSITION_ADDED');
   const facts = [
-    ...moves.map(m => `Stop moved${m.from != null ? ` ${fmtPrice(m.from)} →` : ' to'} ${fmtPrice(m.to)} at ${istHM(m.at) || DASH} (${m.who}); trade R stays measured from the stop recorded at entry`),
+    ...moves.map(m => `Stop moved${m.from != null ? ` ${fixed(m.from)} →` : ' to'} ${fixed(m.to)} at ${istHM(m.at) || DASH} (${m.who}); trade R stays measured from the stop recorded at entry`),
     ...adds.map(e => `${istHM(e.at) || DASH} ${e.message || 'Added to the position'}`),
     isNum(day?.entries_today) ? `Trades today: ${fmtInt(day.entries_today)} (count only)` : null,
     isNum(day?.minutes_since_last_loss) ? `Last loss closed ${Math.round(Number(day.minutes_since_last_loss))} min ago` : null,
@@ -97,7 +99,7 @@ function ProfitSteps({p}) {
   return <div data-testid="profit-steps">
     <p className={styles.note}>Profit steps per lot: premium needed (exact, after charges from your average) · {under} level ({ps.underlying_label || 'approx.'})</p>
     <ul className={styles.facts}>{ps.steps.map(s => <li key={s.label} data-testid={`profit-step-${s.kind === 'TARGET' ? s.label : s.rupees_per_lot}`}>
-      {s.label}: premium ₹{fmtPrice(s.premium)}{isNum(s.net_per_lot) ? ` · nets ${fmtRupees(s.net_per_lot)} per lot` : ''}
+      {s.label}: premium ₹{fixed(s.premium)}{isNum(s.net_per_lot) ? ` · nets ${exactMoney(s.net_per_lot, {sign: true})} per lot` : ''}
       {isNum(s.underlying_approx) ? ` · ${under} ≈ ${formatNumber(s.underlying_approx, 'en-IN', {maximumFractionDigits: 1})}` : ''}
     </li>)}</ul>
     {ps.unavailable?.underlying ? <p className={styles.dim}>{under} levels: {UNAVAILABLE} ({ps.unavailable.underlying})</p> : null}
@@ -122,8 +124,8 @@ function OpenTrade({p, ctx}) {
   const ts = timeState(p, ctx.now, ctx.config);
   const partial = partialExit(p);
   const reached = stopReached(p, ctx.now);
-  const lv = p.levels || {};
-  const t = Array.isArray(lv.targets) ? lv.targets : [];
+  const lv = levelReaders.positionLevels(p);
+  const t = lv.targets;
   const verdict = verdictOf(p);
   const stale = ctx.strip?.stale;
   const priceStatus = positionPriceStatus(p, ctx.priceQuote, ctx.now);
@@ -140,13 +142,13 @@ function OpenTrade({p, ctx}) {
     <Details>
     <KV items={[
       ['Side · qty', `${p.side || DASH} ${qty != null ? fmtInt(qty) : DASH}${qty != null && lot ? ` (${fmtInt(qty / lot)} × ${fmtInt(lot)})` : ''}`],
-      ['Average entry', `${fmtPrice(p.avg_price)}`, undefined, `Basis ${p.avg_basis || DASH}`],
-      [isOption(p) ? 'LTP (premium)' : 'LTP', `${fmtPrice(p.ltp)}${stale ? ' (STALE)' : ''} · ${priceStatus.text}`, undefined, priceStatus.title || (ctx.strip?.lastSync ? `Kite read ${istHM(ctx.strip.lastSync)}` : undefined)],
-      ['Open P&L (Tracker gross since entry)', `${fmtRupees(p.gross_since_entry)} · ${fmtPct(p.pnl_pct)}`, stale ? undefined : tone(p.gross_since_entry), p.gross_since_entry_basis || p.gross_since_entry_reason],
+      ['Average entry', `${fixed(p.avg_price)}`, undefined, `Basis ${p.avg_basis || DASH}`],
+      [isOption(p) ? 'LTP (premium)' : 'LTP', `${fixed(p.ltp)}${stale ? ' (STALE)' : ''} · ${priceStatus.text}`, undefined, priceStatus.title || (ctx.strip?.lastSync ? `Kite read ${istHM(ctx.strip.lastSync)}` : undefined)],
+      ['Open P&L (Tracker gross since entry)', `${exactMoney(p.gross_since_entry, {sign: true})} · ${signedNumber(p.pnl_pct, 2, '%')}`, stale ? undefined : tone(p.gross_since_entry), p.gross_since_entry_basis || p.gross_since_entry_reason],
       ['Now', isNum(p.risk_now?.r_multiple_now) ? fmtTradeR(p.risk_now.r_multiple_now) : `trade R ${UNKNOWN} (no stop recorded at entry)`],
-      ['Current stop', isNum(p.risk_now?.stop) ? `${fmtPrice(p.risk_now.stop)} · ${stopSourceWord(p.risk_now.stop_source)}` : `${UNKNOWN_VALUE}: no stop set`],
-      t[0] != null ? ['T1', `${fmtPrice(t[0])}${qty != null && isNum(p.avg_price) ? ` · ${fmtRupees((Number(t[0]) - Number(p.avg_price)) * qty * (p.side === 'SELL' ? -1 : 1))}` : ''}`] : null,
-      t[1] != null ? ['T2', `${fmtPrice(t[1])}${qty != null && isNum(p.avg_price) ? ` · ${fmtRupees((Number(t[1]) - Number(p.avg_price)) * qty * (p.side === 'SELL' ? -1 : 1))}` : ''}`] : null,
+      ['Current stop', isNum(lv.stop) ? `${fixed(lv.stop)} · ${stopSourceWord(lv.source)}` : `${UNKNOWN_VALUE}: no stop set`],
+      t[0] != null ? ['T1', `${fixed(t[0])}${qty != null && isNum(p.avg_price) ? ` · ${exactMoney((Number(t[0]) - Number(p.avg_price)) * qty * (p.side === 'SELL' ? -1 : 1), {sign: true})}` : ''}`] : null,
+      t[1] != null ? ['T2', `${fixed(t[1])}${qty != null && isNum(p.avg_price) ? ` · ${exactMoney((Number(t[1]) - Number(p.avg_price)) * qty * (p.side === 'SELL' ? -1 : 1), {sign: true})}` : ''}`] : null,
     ]} />
     {urgentTime ? null : timeLine}
     <CarryFacts ts={ts} />
@@ -160,14 +162,14 @@ function OpenTrade({p, ctx}) {
 function ClosedTrade({p}) {
   return <Details>
     <KV items={[
-      ['Entry', `${shortIstDay(p.entry_at) || DASH} ${istHM(p.entry_at) || DASH} @ ${fmtPrice(p.entry_price)}`, undefined, p.entry_at_basis || undefined],
-      ['Exit', `${shortIstDay(p.exit_at) || DASH} ${istHM(p.exit_at) || DASH} @ ${fmtPrice(p.exit_price)}`, undefined, p.exit_price_basis || undefined],
+      ['Entry', `${shortIstDay(p.entry_at) || DASH} ${istHM(p.entry_at) || DASH} @ ${fixed(p.entry_price)}`, undefined, p.entry_at_basis || undefined],
+      ['Exit', `${shortIstDay(p.exit_at) || DASH} ${istHM(p.exit_at) || DASH} @ ${fixed(p.exit_price)}`, undefined, p.exit_price_basis || undefined],
       ['Qty', `${fmtInt(p.quantity)}${isNum(p.lots) ? ` (${fmtInt(p.lots)} lot${Number(p.lots) === 1 ? '' : 's'})` : ''}`],
       ['Hold', fmtHold(p.hold_minutes)],
-      ['P&L (Tracker gross since entry)', fmtRupees(p.gross_since_entry), tone(p.gross_since_entry), p.gross_since_entry_basis || p.gross_since_entry_reason || undefined],
+      ['P&L (Tracker gross since entry)', exactMoney(p.gross_since_entry, {sign: true}), tone(p.gross_since_entry), p.gross_since_entry_basis || p.gross_since_entry_reason || undefined],
       exitSourceOf(p) ? ['Exit source', exitSourceOf(p).text, undefined, p.exit_source_basis || undefined] : null,
     ]} />
-    {stopMoves(p).length ? <ul className={styles.facts}>{stopMoves(p).map(m => <li key={`${m.at}-${m.to}`}>Stop moved{m.from != null ? ` ${fmtPrice(m.from)} →` : ' to'} {fmtPrice(m.to)} at {istHM(m.at) || DASH} ({m.who}); trade R stays measured from the stop recorded at entry</li>)}</ul> : null}
+    {stopMoves(p).length ? <ul className={styles.facts}>{stopMoves(p).map(m => <li key={`${m.at}-${m.to}`}>Stop moved{m.from != null ? ` ${fixed(m.from)} →` : ' to'} {fixed(m.to)} at {istHM(m.at) || DASH} ({m.who}); trade R stays measured from the stop recorded at entry</li>)}</ul> : null}
     <FillsTable p={p} />
   </Details>;
 }
@@ -203,17 +205,17 @@ function Review({p, ctx}) {
   return <>
     <Execution p={p} />
     {out.noStop ?<p className={styles.warn}>No stop was recorded: {p.no_stop_reason || 'none was set while the trade was open'}. Trade R is never guessed.</p> : null}
-    {p.exit_slip?.text ? <p className={styles.crit} data-testid="exit-slip">Stop slip: {IN(p.exit_slip.points)} pts · {fmtRupees(p.exit_slip.rupees, {signed: false})}{isNum(p.exit_slip.of_trade_risk) ? ` · ${IN(p.exit_slip.of_trade_risk)} trade R` : ''} past the stop {fmtPrice(p.exit_slip.stop)}</p> : null}
+    {p.exit_slip?.text ? <p className={styles.crit} data-testid="exit-slip">Stop slip: {IN(p.exit_slip.points)} pts · {exactMoney(p.exit_slip.rupees)}{isNum(p.exit_slip.of_trade_risk) ? ` · ${IN(p.exit_slip.of_trade_risk)} trade R` : ''} past the stop {fixed(p.exit_slip.stop)}</p> : null}
     {sq ? <p className={styles.warn} data-testid="square-off">{sq}</p> : null}
     <p className={styles.learnBox} data-testid="to-learn"><b>To learn:</b> {review.learn} <span className={styles.dim}>From your own rules and fills, not advice.</span></p>
     <Details label="Details: money, rule checks and sources">
     <KV items={[
-      ['Gross since entry', fmtRupees(p.gross_since_entry), tone(p.gross_since_entry), p.gross_since_entry_basis || p.gross_since_entry_reason || undefined],
-      ['Charges since entry', fmtRupees(p.charges_since_entry, {signed: false}), undefined, p.charges_since_entry_basis || p.charges_since_entry_reason || undefined],
-      ['Net since entry', fmtRupees(p.net_since_entry), tone(p.net_since_entry), p.net_since_entry_basis || p.net_since_entry_reason || undefined],
-      ['P&L today', fmtRupees(p.pnl_today), tone(p.pnl_today), p.pnl_today_basis || p.pnl_today_reason || undefined],
-      ['Charges today', fmtRupees(p.charges_today, {signed: false}), undefined, p.charges_today_basis || p.charges_today_reason || undefined],
-      ['Net today', fmtRupees(p.net_today), tone(p.net_today), p.net_today_basis || p.net_today_reason || undefined],
+      ['Gross since entry', exactMoney(p.gross_since_entry, {sign: true}), tone(p.gross_since_entry), p.gross_since_entry_basis || p.gross_since_entry_reason || undefined],
+      ['Charges since entry', exactMoney(p.charges_since_entry), undefined, p.charges_since_entry_basis || p.charges_since_entry_reason || undefined],
+      ['Net since entry', exactMoney(p.net_since_entry, {sign: true}), tone(p.net_since_entry), p.net_since_entry_basis || p.net_since_entry_reason || undefined],
+      ['P&L today', exactMoney(p.pnl_today, {sign: true}), tone(p.pnl_today), p.pnl_today_basis || p.pnl_today_reason || undefined],
+      ['Charges today', exactMoney(p.charges_today), undefined, p.charges_today_basis || p.charges_today_reason || undefined],
+      ['Net today', exactMoney(p.net_today, {sign: true}), tone(p.net_today), p.net_today_basis || p.net_today_reason || undefined],
       ['trade R gross / net', `${isNum(p.r_gross) ? fmtTradeR(p.r_gross) : `trade R ${UNKNOWN}`} / ${isNum(p.r_net) ? fmtTradeR(p.r_net) : `trade R ${UNKNOWN}`}`, undefined, p.r_basis || undefined],
       ['Outcome', `${out.label}`, undefined, out.title],
       ['MAE / MFE', unavailableText('not recorded')],
@@ -230,21 +232,21 @@ function Review({p, ctx}) {
   </>;
 }
 
-/** Step 4: the stop trade R uses (recorded at entry), the current stop, risk now and per lot in ₹, Kite cash (facts, T-885). */
+/** Step 4: the stop trade R uses (recorded at entry), the current stop, the money to the stop (lib/open-risk.js tradeRisk) and per lot in ₹ (facts, T-885). */
 function Risk({p, ctx, open}) {
   const entry = entryStopOf(open ? p : {...p, exit_at: p.exit_at ?? null});
   const sizing = open ? sizingOf(p) : null;
-  const risk = open ? riskNowLine(p) : null;
+  const risk = open ? tradeRisk(p) : null;
   const qty = isNum(p.quantity) ? Math.abs(Number(p.quantity)) : null, lot = isNum(p.lot_size) ? Number(p.lot_size) : null;
   return <>
     {open && !isNum(p.risk_now?.stop) ? <p className={styles.warn}>NO STOP: risk and trade R cannot be measured and no stop alert can fire.</p> : null}
     <Details>
     <KV items={[
-      ['Stop recorded at entry (trade R uses this)', entry.stop != null ? `${fmtPrice(entry.stop)} · ${stopSourceWord(entry.source)}${entry.at ? ` · ${istHM(entry.at)}` : ''}` : `${UNKNOWN_VALUE}: none recorded`],
-      open ? ['Current stop', isNum(p.risk_now?.stop) ? `${fmtPrice(p.risk_now.stop)} · ${stopSourceWord(p.risk_now.stop_source)}` : `${UNKNOWN_VALUE}: no stop set`] : null,
-      open ? ['Risk at the current stop', plainBasis(risk.text).text, risk.unknown ? 'act' : undefined, risk.title] : null,
-      open ? ['Risk per lot (entry stop, gross)', sizing && isNum(sizing.oneLotRisk) ? fmtRupees(sizing.oneLotRisk, {signed: false}) : `${UNKNOWN_VALUE}: no stop recorded at entry`, undefined, sizing?.text || undefined] : null,
-      open && ctx.strip?.cash ? ['Kite cash', ctx.strip.cash.text.replace(/^Kite cash /, ''), ctx.strip.cash.value === null ? 'act' : undefined] : null,
+      ['Stop recorded at entry (trade R uses this)', entry.stop != null ? `${fixed(entry.stop)} · ${stopSourceWord(entry.source)}${entry.at ? ` · ${istHM(entry.at)}` : ''}` : `${UNKNOWN_VALUE}: none recorded`],
+      open ? ['Current stop', isNum(p.risk_now?.stop) ? `${fixed(p.risk_now.stop)} · ${stopSourceWord(p.risk_now.stop_source)}` : `${UNKNOWN_VALUE}: no stop set`] : null,
+      open ? ['Money to the current stop', risk.state === 'unknown' ? `${UNKNOWN_VALUE}: ${plainBasis(risk.reason).text}` : risk.text, ['unknown', 'nostop'].includes(risk.state) ? 'act' : undefined,
+        [risk.title, risk.entryCharges !== null ? `entry charges ${exactMoney(risk.entryCharges)}, exit charges ${exactMoney(risk.exitCharges)}, exit slippage ${exactMoney(risk.exitSlippage)}` : ''].filter(Boolean).join(': ')] : null,
+      open ? ['Risk per lot (entry stop, gross)', sizing && isNum(sizing.oneLotRisk) ? exactMoney(sizing.oneLotRisk) : `${UNKNOWN_VALUE}: no stop recorded at entry`, undefined, sizing?.text || undefined] : null,
       open ? ['Lots held', qty != null && lot ? fmtInt(qty / lot) : DASH] : null,
     ]} />
     <p className={styles.note}>When both existed at entry, trade R uses the MIA rule stop (as the Tracker does); otherwise your first stop. Risk now uses the farther stop from price, with entry and exit charges and exit slippage.</p>
@@ -271,11 +273,15 @@ export function TradeHead({row, ctx}) {
   const expiry = kiteExpiryLabel(p.expiry);
   const product = p.product ? String(p.product).toUpperCase() : null;
   const where = open ? (p.carried ? 'Open · carried' : 'Open now') : istDay(p.exit_at) === istDay(ctx.now) ? 'Closed today' : `Closed ${shortIstDay(p.exit_at) || DASH}`;
+  // T-2513 (T-1896, was on the Desk's My trades row): how the open trade lines up with its linked alert, from the shell's feed
+  const evidence = open ? tradeEvidence(feedRowOf(ctx.feed, p)) : null;
   return <div className={styles.head} data-testid="trade-head">
     <h2 className={styles.headName} title={name}><ContractLink contract={{...p, positionId: p.id, label: name}} data-testid="trade-head-quick-view">{name}</ContractLink></h2>
     <span className={styles.headKind} title={`${where}${product ? ` · ${product}` : ''}${expiry ? ` · expiry ${expiry}` : ''} · not linked to an MIA idea`}>
       {where}{product ? <> · <Tag tier="info">{product}</Tag></> : ` · product ${UNKNOWN}`}{expiry ? ` · expiry ${expiry}` : ''}</span>
     <Tag tier={chip.tier}>{chip.word}</Tag>
+    {evidence ? <span title={evidence.title} aria-label={`Trade evidence: ${evidence.word}. ${evidence.reason}`} data-testid="trade-evidence">
+      <Tag tier="info">Evidence · {evidence.word}</Tag></span> : null}
     <Popover wrapClassName={styles.whyWrap} triggerClassName={styles.why} panelClassName={styles.whyText} trigger="Why?" label="Why am I seeing this?" width={520}>{WHY[chip.why] || ''}</Popover>
     <span className={styles.headActs}>
       {p.underlying ? <a className={styles.btn} href={`/chart?symbol=${encodeURIComponent(p.underlying)}`} target="_blank" rel="noreferrer"
@@ -287,7 +293,7 @@ export function TradeHead({row, ctx}) {
 
 function EventsList({p, now}) {
   const events = eventsOf(p).length ? sortedEvents(eventsOf(p)) : null;
-  if (events) return <ul className={styles.tl}>{events.map(e => <li key={`${e.type}-${e.at}`}><span className={styles.num}>{istEventTime(e.at, now) || DASH}</span><span title={e.message}>{eventLabel(e)}{isNum(e.price) ? ` · ${fmtPrice(e.price)}` : ''}</span></li>)}</ul>;
+  if (events) return <ul className={styles.tl}>{events.map(e => <li key={`${e.type}-${e.at}`}><span className={styles.num}>{istEventTime(e.at, now) || DASH}</span><span title={e.message}>{eventLabel(e)}{isNum(e.price) ? ` · ${fixed(e.price)}` : ''}</span></li>)}</ul>;
   if (Array.isArray(p.events) && p.events.length) return <><ul className={styles.tl}>{p.events.map((e, i) => <li key={`${e}-${i}`}><span className={styles.num}>{DASH}</span><span>{eventLabel({type: e, retired: Array.isArray(p.retired_events) && p.retired_events.includes(e)})}</span></li>)}</ul><p className={styles.dim}>Event times are kept for today&apos;s legs only.</p></>;
   return <p className={styles.dim}>No events recorded.</p>;
 }
@@ -371,10 +377,10 @@ export function tradeCards(row, ctx) {
   const gttOn = open && gtt && (gtt.triggers || []).length;
   // T-1472 (owner 23 Oct): "Targets & stop" and the result card share the first row (the first two cards; targets
   // declares the two rows its levels need), and the targets card never scrolls: every level is in its body; the rule detail is the drawer
-  const targetsBody = <div className={styles.levels}><p className={styles.note} data-testid="levels-lead">{lv.available ? `${lv.stopText}${lvT1 ? `, first target ₹${fmtPrice(lvT1.value)}` : ''} (decision support, not advice).`
+  const targetsBody = <div className={styles.levels}><p className={styles.note} data-testid="levels-lead">{lv.available ? `${lv.stopText}${lvT1 ? `, first target ₹${fixed(lvT1.value)}` : ''} (decision support, not advice).`
     : `MIA rule levels are ${UNAVAILABLE} for this trade.`}</p><Ladder p={p} open={open} /></div>;
   const resultBody = <div data-testid="trade-summary">
-    <p className={styles.big} data-tone={stale ? undefined : tone(money)}>{fmtRupees(money)}<small> {open ? 'before charges' : isNum(p.net_since_entry) ? 'net after charges' : 'gross'}</small></p>
+    <p className={styles.big} data-tone={stale ? undefined : tone(money)}>{exactMoney(money, {sign: true})}<small> {open ? 'before charges' : isNum(p.net_since_entry) ? 'net after charges' : 'gross'}</small></p>
     {/* in the card the sentence is two lines at most (its whole text is the tooltip and the drawer), so the result card
         fits one row beside "Targets & stop" at 1366 */}
     <p className={`${styles.lead} ${styles.clamp2}`} title={sentence} data-testid="trade-sentence">{sentence}</p>
@@ -393,7 +399,7 @@ export function tradeCards(row, ctx) {
     {id: 'stop', title: 'At the stop', chip: open && !isNum(p.risk_now?.stop) ? <Tag tier="act">NO STOP</Tag> : null,
       body: <>
         {risk ? <p className={styles.riskLine} data-unknown={risk.unknown ? 'true' : undefined} data-testid="risk-sentence">{plainBasis(risk.text).text}</p> : null}
-        <p className={styles.lead} data-testid="step-lead">{entryStop.stop != null ? `Your stop at entry was ₹${fmtPrice(entryStop.stop)} (${stopSourceWord(entryStop.source)}). A loss down to the stop is 1 trade R: the risk you planned.` : `No stop was recorded at entry, so trade R is ${UNKNOWN}.`}</p>
+        <p className={styles.lead} data-testid="step-lead">{entryStop.stop != null ? `Your stop at entry was ₹${fixed(entryStop.stop)} (${stopSourceWord(entryStop.source)}). A loss down to the stop is 1 trade R: the risk you planned.` : `No stop was recorded at entry, so trade R is ${UNKNOWN}.`}</p>
         {open ? <SetStopForm position={p} onSave={ctx.onSetPlan} /> : null}
         {learn.risk ? <p className={styles.learnLine}>{learn.risk}</p> : null}
       </>,
@@ -402,8 +408,9 @@ export function tradeCards(row, ctx) {
     // its own (product reconciled), so a closed trade's cards fit the grid without hiding one behind More (T-1472)
     ...(open || p.product_reconciliation ? [{id: 'plan', title: 'Your plan and GTT', chip: open && gtt ? <Tag tier={gttOn ? 'ok' : 'info'}>{gttOn ? 'GTT ON' : 'NO GTT'}</Tag> : null,
       body: <>
+        {open ? <TrackWithPlan key={p.id} offer={adoptOffer(feedRowOf(ctx.feed, p), p)} onAdopt={ctx.onAdoptPlan} /> : null}
         {open && gtt ? <p className={styles.note} data-testid="broker-gtt">Broker GTT: {(gtt.triggers || []).length
-          ? gtt.triggers.map(t => `${String(t.label).replaceAll('_', ' ')} ${fmtPrice(t.trigger)} · limit ${fmtPrice(t.price)} · qty ${t.quantity}${t.covers_position ? '' : ' (partial quantity)'}`).join(' / ')
+          ? gtt.triggers.map(t => `${String(t.label).replaceAll('_', ' ')} ${fixed(t.trigger)} · limit ${fixed(t.price)} · qty ${t.quantity}${t.covers_position ? '' : ' (partial quantity)'}`).join(' / ')
           : String(gtt.status).replaceAll('_', ' ')}. Separate from MIA rule risk; execution is not guaranteed.</p> : null}
         {ts ? <p className={ts.tier === 'critical' ? styles.crit : ts.tier === 'action' ? styles.warn : styles.note} data-testid="time-state">{ts.word ? <b>{ts.word} · </b> : null}{ts.line}{ts.squareOffCharge ? ` · ${ts.squareOffCharge}` : ''}</p>
           : open ? <p className={styles.note}>Time facts: {UNAVAILABLE} (the Tracker sent no entry or exit times for this trade)</p> : null}
@@ -411,11 +418,11 @@ export function tradeCards(row, ctx) {
         {ts?.expiresToday ? <p className={styles.warn} data-testid="expires-today">EXPIRES TODAY{ts.expiryNote ? `: ${ts.expiryNote.replace(/^EXPIRES TODAY:\s*/, '')}` : ''}{physicalSettlementNote(p, ctx.config) ? ` · ${physicalSettlementNote(p, ctx.config)}` : ''}</p> : null}
         {partial ? <p className={styles.note} data-testid="partial-exit">{partial.text}{partial.chargesNote ? ` · ${partial.chargesNote}` : ''}</p> : null}
         {p.product_reconciliation ? <p className={styles.note} data-testid="product-reconciliation">Product reconciled: {p.product_reconciliation.from_product} → {p.product_reconciliation.to_product}. Average and P&amp;L use the original executed fills; the execution records are unchanged.</p> : null}
-        {!open ? <p className={styles.note}>{entryStop.stop != null ? `Stop at entry ₹${fmtPrice(entryStop.stop)} (${stopSourceWord(entryStop.source)}).` : `No stop was recorded at entry, so trade R is ${UNKNOWN}.`}</p> : null}
+        {!open ? <p className={styles.note}>{entryStop.stop != null ? `Stop at entry ₹${fixed(entryStop.stop)} (${stopSourceWord(entryStop.source)}).` : `No stop was recorded at entry, so trade R is ${UNKNOWN}.`}</p> : null}
       </>,
       full: verdict ? <p className={styles.note} title={`Tracker rule state ${verdict.reason || verdict.action}: from the MIA rule stop, trail and targets only (R-083)`}>MIA rule levels state: {verdict.headline} <span className={styles.dim}>(why: {String(verdict.reason || verdict.action).replace(/_/g, ' ').toLowerCase()}; decision support, not advice)</span></p> : null}] : []),
     {id: 'trade', title: 'Fills and orders',
-      body: <p className={styles.lead} data-testid="trade-lead">{open ? `Open lots (FIFO from your fills): ${p.side || DASH} ${qtyAbs != null ? fmtInt(qtyAbs) : DASH}${qtyAbs != null && lot ? ` (${fmtInt(qtyAbs / lot)} × ${fmtInt(lot)})` : ''} at an average ₹${fmtPrice(p.avg_price)}${openedWords(p, ctx.now) ? `, ${openedWords(p, ctx.now)}` : ''}.${kiteLine ? ` ${kiteLine}` : ''}`
+      body: <p className={styles.lead} data-testid="trade-lead">{open ? `Open lots (from your fills, oldest lots sold first): ${p.side || DASH} ${qtyAbs != null ? fmtInt(qtyAbs) : DASH}${qtyAbs != null && lot ? ` (${fmtInt(qtyAbs / lot)} × ${fmtInt(lot)})` : ''} at an average ₹${fixed(p.avg_price)}${openedWords(p, ctx.now) ? `, ${openedWords(p, ctx.now)}` : ''}.${kiteLine ? ` ${kiteLine}` : ''}`
         : `In at ${istHM(p.entry_at) || DASH}, out at ${istHM(p.exit_at) || DASH}${isNum(p.hold_minutes) ? ` (held ${fmtHold(p.hold_minutes)})` : ''}${exitSourceOf(p) ? ` · ${exitSourceOf(p).text}` : ''}.`}</p>,
       full: <>{open ? <OpenTrade p={p} ctx={ctx} /> : <ClosedTrade p={p} />}{learn.trade ? <p className={styles.learnLine}>{learn.trade}</p> : null}</>},
     {id: 'events', title: 'Events', body: <div data-testid="trade-events"><EventsList p={p} now={ctx.now} /></div>},
@@ -433,7 +440,7 @@ export function tradeCards(row, ctx) {
         <Details label="More">
           <PnlContractFigures items={p} testid="pnl-contract" />
           <PnlContractFigures items={p} scope="today" testid="pnl-contract-today" />
-          {!open ? <p className={styles.note} data-testid="charges-line" title={plainBasis(p.charges_since_entry_basis).title}>Charges: {fmtRupees(p.charges_since_entry, {signed: false})} · {plainBasis(p.charges_since_entry_basis).text || `${UNAVAILABLE_VALUE}: ${plainBasis(p.charges_since_entry_reason).text || 'Tracker did not send charges_since_entry'}`}</p> : null}
+          {!open ? <p className={styles.note} data-testid="charges-line" title={plainBasis(p.charges_since_entry_basis).title}>Charges: {exactMoney(p.charges_since_entry)} · {plainBasis(p.charges_since_entry_basis).text || `${UNAVAILABLE_VALUE}: ${plainBasis(p.charges_since_entry_reason).text || 'Tracker did not send charges_since_entry'}`}</p> : null}
           <dl className={styles.terms} aria-label="What these words mean">{termsFor(p, {open}).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
           <ul className={styles.naRow} data-testid="na-steps" aria-label="Steps that do not apply to this trade">{NA_STEPS(open, learn, p).map(t => <li key={t} className={styles.naChip}>{t}</li>)}</ul>
         </Details>

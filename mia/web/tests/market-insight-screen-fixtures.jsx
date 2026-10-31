@@ -2,7 +2,6 @@ import { StrikeLabView } from '../components/market-insight/StrikeLabTab.jsx';
 import { SmartOiView } from '../components/market-insight/SmartOiTab.jsx';
 import { PriceVsOiView } from '../components/market-insight/PriceVsOiTab.jsx';
 import { OptionChartView } from '../components/market-insight/OptionChartTab.jsx';
-import { IndexChartView } from '../components/market-insight/IndexChartTab.jsx';
 import { ConfluenceView } from '../components/market-insight/OptionConfluenceTab.jsx';
 import AtmSignalsTable from '../components/market-insight/AtmSignalsTable.jsx';
 import { ChainView } from '../components/market-insight/OptionChainTab.jsx';
@@ -26,7 +25,6 @@ export const FIXTURE_RENDERERS = {
     interval={1} setInterval={noop} strike={null} setStrike={noop} data={F.PVO} loading={false} {...base} />,
   optionChart: () => <OptionChartView symbol="NIFTY" setSymbol={noop} optionType="CE" setOptionType={noop} strike={25000} setStrike={noop}
     active={F.q(F.ACTIVE)} candles={F.q(F.CANDLES)} atm={atm} {...base} />,
-  indexChart: () => <IndexChartView symbol="NIFTY" setSymbol={noop} interval={5} setInterval={noop} data={F.SMART_OI} loading={false} {...base} />,
   confluence: () => <ConfluenceView symbol="NIFTY" range={2} filter="ALL" data={F.CONFLUENCE} loading={false} setSymbol={noop} setRange={noop} setFilter={noop} {...base} />,
   // T-1655: the same components and props as the page's (InsightScreen DEFAULT_RENDERERS), imported at once for a static render
   matrix: ({ symbol, atm: a, session, now, onOpenChart }) => <AtmSignalsTable {...(a || {})} session={session} now={now} onOpenChart={onOpenChart} initialSymbol={symbol} />,
@@ -34,7 +32,7 @@ export const FIXTURE_RENDERERS = {
 };
 
 export const SCREEN_DATA = {
-  config: F.q(F.CONTEXT_CONFIG), session: F.q({ ...F.OPEN, current_date_ist: '2026-10-07' }), indices: F.q(F.INDICES), provider: F.q(F.PROVIDER),
+  config: F.q(F.CONTEXT_CONFIG), session: F.q({ ...F.OPEN, current_date_ist: '2026-10-07' }), provider: F.q(F.PROVIDER),
   oi: F.q(F.OI), atm, smartMoney: F.q(F.SMART_MONEY), chain: F.q(F.CHAIN), decision: F.q(F.DECISION),
 };
 

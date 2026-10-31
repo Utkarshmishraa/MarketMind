@@ -19,7 +19,7 @@ import {ACKED_KEY, activeSnoozes, alertsPollMs, canAcknowledge, canDismiss, canS
 import {useShellSession} from '@/lib/shell-session';
 import {useMonitorFeed} from './monitor-feed';
 import {restartOffer} from './service-alerts';
-import {alertsHref, ALERT_FOCUS_EVENT, deskFocusOf, NO_ACTIVE_ALERTS} from './alert-count';
+import {alertsHref, ALERT_FOCUS_EVENT, ALERT_HISTORY_HREF, deskFocusOf, NO_ACTIVE_ALERTS} from './alert-count';
 import {useSoundToggle} from './sound-toggle';
 import fx from './fx';
 import Icon from '../ui/Icon';
@@ -80,7 +80,8 @@ function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, choices = [
       {item.service ? <ServiceRestartControl service={item.service} readOnly={readOnly} /> : null}
       {item.snoozedUntil ? <div className={styles.line} data-testid="alert-snoozed-until">Snoozed until {hm(item.snoozedUntil)} IST</div> : null}
       <div className={styles.actions}>
-        {item.desk ? <Link href={alertsHref(item.focus || item.id)} prefetch={false} onClick={focus} className={styles.btn}>Open on Desk</Link> : <span />}
+        {item.trade ? <Link href={item.trade} prefetch={false} className={styles.btn} data-testid="alert-open-trade">Open in Trades</Link>
+          : item.desk ? <Link href={alertsHref(item.focus || item.id)} prefetch={false} onClick={focus} className={styles.btn}>Open on Desk</Link> : <span />}
         {onSeen && canAcknowledge(readOnly) && item.source !== 'data' ? (
           <button type="button" className={`${styles.btn} ui-plain`} data-control="seen" onClick={() => onSeen(item)}
             title="Seen: stops this alert's flash and sound (it stays in Seen today)">Seen</button>
@@ -114,6 +115,7 @@ export function ClearAll({items, readOnly, onDismiss, section}) {
 }
 
 function SoundLink({sound, children}) {
+  if (sound.trade) return <Link href={sound.trade} prefetch={false} className={styles.btn}>{children}</Link>;   // T-2507: your trade, on Trades
   const focus = () => { try { window.dispatchEvent(new CustomEvent(ALERT_FOCUS_EVENT, {detail: {id: sound.focus || sound.id}})); } catch { /* the link still opens the Desk */ } };
   return <Link href={alertsHref(sound.focus || sound.id)} prefetch={false} onClick={focus} className={styles.btn}>{children}</Link>;
 }
@@ -158,9 +160,12 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
   const top = box?.items.find((item) => item.tier === 'crit') || null;
   const topKey = top ? `${top.id}|${top.word}|${top.contract || ''}|${top.line || ''}` : '';
   const focus = deskFocusOf(box?.items);   // T-1261: the card the header's alert icon takes the Desk to
+  // T-2507 (design 8.4.6): the arrival times of the open alerts, for the header's "new since HH:MM"
+  const times = (box?.items || []).map((item) => item.at).filter(Number.isFinite);
+  const timesKey = times.join(',');
   useEffect(() => {
-    onSummary?.({open: n, critical: crit, state, announce, focus, top: top ? {id: top.id, word: top.word, contract: top.contract || '', line: top.line || ''} : null});
-  }, [n, crit, state, announce, topKey, focus]);   // eslint-disable-line react-hooks/exhaustive-deps
+    onSummary?.({open: n, critical: crit, state, announce, focus, times, top: top ? {id: top.id, word: top.word, contract: top.contract || '', line: top.line || ''} : null});
+  }, [n, crit, state, announce, topKey, focus, timesKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <aside id="shell-alerts" tabIndex={-1} className={styles.box} aria-label="Alerts" data-testid="alert-box" data-state={state}>
       <div className={styles.head}>
@@ -211,9 +216,10 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
           </li>)}</ol> : <p className={styles.empty}>No sound today.</p>}
         </details>
       </div>
-      {/* the rail's foot: the poll time ("About this page" is in the header's ? menu) */}
+      {/* the rail's foot: the poll time and (T-2507) "see all": the one alert history, Desk › Review › Alert history */}
       <div className={styles.foot}>
         <p className={styles.checked} data-stale={checked.stale ? 'true' : undefined} data-testid="alert-checked">{checked.text}</p>
+        <a className={styles.seeAll} href={ALERT_HISTORY_HREF} data-testid="alert-see-all">All alerts today ›</a>
       </div>
     </aside>
   );

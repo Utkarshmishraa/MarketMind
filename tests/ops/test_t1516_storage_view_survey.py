@@ -25,9 +25,9 @@ wd = _load("t1516_watchdog", ROOT / "deploy" / "docker" / "watchdog.py")
 NOW = datetime(2026, 10, 23, 17, 0, tzinfo=timezone.utc)   # 22:30 IST, Friday 23 Oct 2026
 
 CATALOGUE = {"stores": [
-    {"id": "decisions", "name": "Decisions", "volume": "orchestrator-state", "paths": ["main.sqlite3"],
-     "dates": {"kind": "sqlite", "file": "main.sqlite3", "table": "decisions", "column": "created_at"},
-     "retention": {"kept": "forever", "why": "no rule deletes decisions"}},
+    {"id": "ideas", "name": "Decisions", "volume": "orchestrator-state", "paths": ["main.sqlite3"],
+     "dates": {"kind": "sqlite", "file": "main.sqlite3", "table": "ideas", "column": "created_at"},
+     "retention": {"kept": "forever", "why": "no rule deletes ideas"}},
     {"id": "broken", "name": "Broken", "volume": "orchestrator-state", "paths": ["main.sqlite3"],
      "dates": {"kind": "sqlite", "file": "main.sqlite3", "table": "no_such_table", "column": "x"},
      "retention": {"kept": "forever", "why": "-"}},
@@ -50,9 +50,9 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path]:
     orch = root / "orchestrator-state"
     orch.mkdir(parents=True)
     conn = sqlite3.connect(orch / "main.sqlite3")
-    conn.execute("CREATE TABLE decisions (id INTEGER PRIMARY KEY, created_at TEXT)")
+    conn.execute("CREATE TABLE ideas (id INTEGER PRIMARY KEY, created_at TEXT)")
     # 14 Oct 21:02 UTC is 15 Oct IST: the first day held is the IST day
-    conn.executemany("INSERT INTO decisions (created_at) VALUES (?)",
+    conn.executemany("INSERT INTO ideas (created_at) VALUES (?)",
                      [("2026-10-14T21:02:53+00:00",), ("2026-10-20T05:00:00+00:00",), ("2026-10-23T09:44:53+00:00",)])
     conn.commit()
     conn.close()
@@ -84,7 +84,7 @@ def test_storage_view_survey_days_sizes_retention_and_failures(tmp_path):
     root, config = _fixture(tmp_path)
     body = ss.survey(root, CATALOGUE, config, now=NOW)
     stores = _by_id(body)
-    dec = stores["decisions"]
+    dec = stores["ideas"]
     assert (dec["state"], dec["first_day"], dec["last_day"], dec["span_days"]) == ("ok", "2026-10-15", "2026-10-23", 9)
     assert dec["retention"]["forever"] and dec["retention"]["text"].startswith("kept forever")
     # one store's failure is that store's row with a reason, never the survey
@@ -188,7 +188,7 @@ class _Docker:
     def __call__(self, *args, timeout=None):
         self.calls.append(args)
         if args[0] == "inspect":
-            return subprocess.CompletedProcess(args, 0, "marketmind/decisions:prod\n", "")
+            return subprocess.CompletedProcess(args, 0, "marketmind/ideas:prod\n", "")
         return subprocess.CompletedProcess(args, self.code, "progress\n" + (json.dumps(self.body) if self.body else ""), "boom")
 
 

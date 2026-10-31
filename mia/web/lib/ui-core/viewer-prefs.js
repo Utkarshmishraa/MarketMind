@@ -62,23 +62,6 @@ export function writeOrder(storage, scope, ids) {
 export const TOGGLE_KEY = `mm-ui-toggles:v${PREFS_VERSION}`;
 
 /**
- * The viewer's switches of one scope over `defaults` ({id: boolean}): only the ids the page offers today and only
- * boolean values are taken from storage, so a retired or garbled switch never reaches the page.
- */
-export function readToggles(storage, scope, defaults) {
-  const saved = readMap(storage, TOGGLE_KEY)[scope];
-  const out = {...defaults};
-  if (saved && typeof saved === 'object') for (const id of Object.keys(out)) if (typeof saved[id] === 'boolean') out[id] = saved[id];
-  return out;
-}
-
-export function writeToggles(storage, scope, toggles) {
-  const map = readMap(storage, TOGGLE_KEY);
-  map[scope] = Object.fromEntries(Object.entries(toggles || {}).filter(([, v]) => typeof v === 'boolean'));
-  return writeMap(storage, TOGGLE_KEY, map);
-}
-
-/**
  * The page's items in the viewer's order. The slots the saved ids hold in the page's own order are refilled with those
  * items in the saved order; an item the viewer never placed (a new card) keeps the page's slot, so an act-now card that
  * appears later still lands where the page puts it. Items are never dropped or duplicated.

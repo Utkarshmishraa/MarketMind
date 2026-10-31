@@ -24,12 +24,6 @@ export function phoneMediaQuery(layout) {
   return `(max-width: ${p.maxWidth}px), (max-width: ${p.landscapeMaxWidth}px) and (max-height: ${p.landscapeMaxHeight}px) and (orientation: landscape)`;
 }
 
-// KPIs shown at this width (a page defines up to kpiMax in priority order; the phone shows all in a sideways row)
-export function kpiCount(width, layout, height) {
-  const key = breakpointFor(width, layout, height);
-  return key === 'phone' ? layout.kpiMax : layout.bp[key].kpis;
-}
-
 export function gridCols(width, hasList, layout, height) {
   const key = breakpointFor(width, layout, height);
   return key === 'phone' ? layout.bp.phone.cols : layout.bp[key].cols[hasList ? 'list' : 'full'];
@@ -48,6 +42,34 @@ export function fitCols(cols, gridWidth, minCardW, gap) {
 // of `cols` in reading order, each taking the columns it asks for (`wants`, 1 when not given, never more than `cols`);
 // a row that is not full shares its free columns among its own cards, the first (most urgent) ones first. So one card
 // takes the whole width, two share it, and a last short row stretches to the edge; a one-column phone keeps one each.
+// T-2507 L (owner 31 Oct, Options at 1900 px: the ladder column ended after ~300 px, the tool column after one card, the
+// third ran on, and the next cards sat in a row under the tallest column): the ONE card flow of every page. The browser's
+// own grid placement put each card in the first free slot of a row-by-row scan, so a two-column card waited for a row
+// where both its columns were free and the cards after it could not go back up, and a second grid stacked under the
+// whole first one. Now each card, in the page's (urgency) reading order, goes to the top of the column that ends
+// highest (a card `w` columns wide: the run of w columns whose lowest end is highest; ties: the leftmost), so a short
+// column always takes the next card and no column ends more than one card short of the others.
+// `heights`: each card's height (measured; 0 before the first measure), `wants`: its columns (1 when not given, never
+// more than `cols`), `gap`: the space under every card. Returns each card's {col, top, w} (col from 0, top in the same
+// unit as the heights) and the columns' ends.
+export function placeCards(heights, wants, cols, gap = 0) {
+  const c = Math.max(1, Math.floor(Number(cols)) || 1);
+  const g = Math.max(0, Number(gap) || 0);
+  const ends = new Array(c).fill(0);
+  const places = (heights || []).map((raw, i) => {
+    const h = Math.max(0, Number(raw) || 0);
+    const w = Math.min(c, Math.max(1, Math.floor(Number((wants || [])[i])) || 1));
+    let col = 0, top = Infinity;
+    for (let start = 0; start + w <= c; start += 1) {
+      const at = Math.max(...ends.slice(start, start + w));
+      if (at < top) { top = at; col = start; }
+    }
+    for (let k = col; k < col + w; k += 1) ends[k] = top + h + g;
+    return {col, top, w};
+  });
+  return {places, ends};
+}
+
 export function fillRows(wants, cols) {
   const c = Math.max(1, Math.floor(Number(cols)) || 1);
   const ws = (wants || []).map(w => Math.min(c, Math.max(1, Math.floor(Number(w)) || 1)));

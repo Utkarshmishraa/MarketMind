@@ -16,7 +16,7 @@ QUESTION = ("In three short parts with these exact headings - 'Why it fired:', '
 
 
 def evidence(entered: bool, quote: str, quote_words: str) -> dict:
-    """Shaped like MIA's orchestrator.explain.idea_evidence + card_state (SIMULATED values)."""
+    """Shaped like MIA's ideas.explain.idea_evidence + card_state (SIMULATED values)."""
     return {"note": "One MIA trade idea. MarketMind never places orders.",
             "idea": {"idea_id": "sim-1", "symbol": "SIMTATA", "kind": "OPTION", "status": "WATCHLIST",
                      "direction": "bullish view (a call option)", "data_mode": "LIVE session", "entered": entered,

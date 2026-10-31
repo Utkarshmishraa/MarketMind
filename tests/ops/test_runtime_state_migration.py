@@ -93,8 +93,8 @@ def test_rollback_refuses_runtime_data_changed_after_migration(tmp_path):
 def test_server_uses_configured_external_kite_file_for_load_and_writes():
     import re
 
-    factory = (ROOT / "mia" / "server" / "src" / "app_factory.py").read_text()
-    auth = (ROOT / "mia" / "server" / "src" / "services" / "kite_auth_service.py").read_text()
+    factory = (ROOT / "mia" / "broker" / "src" / "app_factory.py").read_text()
+    auth = (ROOT / "mia" / "broker" / "src" / "services" / "kite_auth_service.py").read_text()
     configured_path = r'os\.environ\.get\(\s*["\']SERVER_KITE_ENV_FILE["\']'
     assert re.search(configured_path, factory)
     assert re.search(configured_path, auth)
@@ -110,7 +110,7 @@ def test_migrated_server_path_environment_keeps_all_persistent_stores_external(t
 
     import importlib.util
 
-    platform_path = ROOT / "mia" / "server" / "src" / "services" / "platform_service.py"
+    platform_path = ROOT / "mia" / "broker" / "src" / "services" / "platform_service.py"
     spec = importlib.util.spec_from_file_location("platform_service_t286", platform_path)
     platform = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(platform)

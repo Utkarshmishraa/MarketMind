@@ -46,8 +46,8 @@ def test_every_repo_walking_test_is_in_the_manifest():
 
 def test_the_old_architecture_lane_and_these_checks_stay_listed():
     lines = manifest_lines(ROOT)
-    for entry in ("tests/ops/architecture", "mia/orchestrator/tests/test_settings_registry.py",
-                  "mia/orchestrator/tests/test_settings_enforcement.py", "mia/orchestrator/tests/test_t400_no_test_limits.py",
+    for entry in ("tests/ops/architecture", "mia/ideas/tests/test_settings_registry.py",
+                  "mia/ideas/tests/test_settings_enforcement.py", "mia/ideas/tests/test_t400_no_test_limits.py",
                   "tests/ops/test_t1530_one_set_per_concept.py", "tests/ops/test_t1704_guard_manifest.py",
                   "tests/ops/test_t1709_timing_marker.py"):
         assert entry in lines, entry

@@ -3,9 +3,11 @@ import { useState } from 'react';
 import s from './MarketInsight.module.css';
 import { BtnGroup, DataStateBar, Panel, Stat } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
-import { DASH, enumLabel, fixed, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
+import { DASH, enumLabel, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
+import { fixed } from '@/lib/ui-core/money.js';
 import { OI_ANALYTICS_PCR5_WINDOW, OI_ANALYTICS_PCR_WINDOW, TIMELINE_PCR_WINDOW, pcrBand } from './lib/labels';
-import { hmText } from '@/components/dashboard/schedule';
+import { hmText } from '@/lib/market-calendar';
+import { chainWalls } from '@/lib/option-context';
 import { tradingWindow } from '@/lib/trading-window';
 import { useServedSchedule } from '@/hooks/query-core';
 
@@ -231,11 +233,9 @@ export function StrikeOiBars({ rows, atm, spot, maxPain, mode, range, symbol }) 
   );
 }
 
-function wallSub(walls, side) {
-  if (!walls) return DASH;
-  const oi = walls[`${side}_oi`], strength = walls[`${side}_strength`], margin = walls[`${side}_margin_pct`];
-  const runner = walls[`${side}_runner_up_strike`];
-  return `OI ${lakhs(oi)} units · ${enumLabel(strength)}${isNum(margin) ? ` (margin ${margin}% to runner-up ${fmtStrike(runner)})` : ''}`;
+function wallSub(wall) {
+  if (!wall) return DASH;
+  return `OI ${lakhs(wall.oi)} units · ${enumLabel(wall.strength)}${isNum(wall.margin) ? ` (margin ${wall.margin}% to runner-up ${fmtStrike(wall.runnerUp)})` : ''}`;
 }
 
 export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
@@ -243,7 +243,7 @@ export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
   const [smode, setSmode] = useState('composite');
   const [range, setRange] = useState(15);
   const d = data || {};
-  const walls = d.walls || null;
+  const walls = chainWalls(d);   // T-2507 audit M9: the one walls reader
   const pressure = d.pressure || null;
   const pt = pcrTone(d.pcr);
   return (
@@ -259,10 +259,10 @@ export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
           sub={`${pt.text} · ATM ±5 PCR ${fixed(d.pcr_atm_5, 2)} (${OI_ANALYTICS_PCR5_WINDOW})`} />
         <Stat label="OI share (calls : puts)" value={pressure ? `calls ${pressure.call_writer_pressure_pct} % : puts ${pressure.put_writer_pressure_pct} %` : DASH}
           sub={pressure ? `share of open OI (${OI_ANALYTICS_PCR_WINDOW}); OI does not show who wrote or holds it` : 'Not reported'} />
-        <Stat label="Largest put OI" value={walls?.support_strike != null ? `${fmtStrike(walls.support_strike)} PE` : DASH} sub={wallSub(walls, 'support')} />
-        <Stat label="Largest call OI" value={walls?.resistance_strike != null ? `${fmtStrike(walls.resistance_strike)} CE` : DASH} sub={wallSub(walls, 'resistance')} />
+        <Stat label="Largest put OI" value={walls.put ? `${fmtStrike(walls.put.strike)} PE` : DASH} sub={wallSub(walls.put)} />
+        <Stat label="Largest call OI" value={walls.call ? `${fmtStrike(walls.call.strike)} CE` : DASH} sub={wallSub(walls.call)} />
       </div>
-      {walls?.caveat ? <p className={s.caveat}>{walls.caveat}</p> : null}
+      {walls.caveat ? <p className={s.caveat}>{walls.caveat}</p> : null}
       <Panel title={`${symbol} intraday OI timeline (ATM ±20 strikes)`}
         actions={<BtnGroup label="Timeline mode" value={mode} onChange={setMode} options={[['total', 'Total'], ['change', 'Change'], ['diff', 'Net diff']]} />}>
         {d.timeline_status ? <p className={s.watch}>{d.timeline_status}</p> : null}

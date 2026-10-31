@@ -73,10 +73,10 @@ Runtime check after enabling the image: all four packages import and 215 symbols
 
 The code already contains a good ingestion foundation:
 
-1. `mia/signal_engine/collector.py` owns the KiteTicker adapter. Its callback enters a thread-safe queue path; the
+1. `mia/collector/collector.py` owns the KiteTicker adapter. Its callback enters a thread-safe queue path; the
    collector writes an append-only spool, sends data to a sink, and acknowledges only after the write. Connection
    gaps are emitted for bounded REST backfill instead of being hidden.
-2. `mia/trade_tracker/live_ticks.py` consumes the signal engine's SSE tick stream for open positions, so it can
+2. `mia/trades/live_ticks.py` consumes the signal engine's SSE tick stream for open positions, so it can
    evaluate stops and targets without a second KiteTicker or a tight REST quote loop.
 3. `mia/kite_limiter.py` provides a shared, endpoint-family request budget for REST calls across processes. Keep REST
    for login/session, instrument catalogues, historical backfill, snapshots and recovery; do not use quote REST as a

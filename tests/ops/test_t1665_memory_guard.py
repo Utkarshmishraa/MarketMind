@@ -411,9 +411,48 @@ def test_the_cache_drop_runs_every_30_minutes_with_the_guard_off_and_never_wakes
     WD.memory_step(off, new, later, 5_000.0 + 1_800, dry_run=False, free_fn=lambda: 50, runner=runner,
                    running_fn=lambda: False)
     assert calls == [] and later["memory"]["cache_drop_at"] == 6_800.0       # distro down: skipped, not started
+    assert later["memory"]["cache_drop"] == "skipped"                        # never an old 'done' left standing
     WD.memory_step(off, {}, {}, 0.0, dry_run=True, free_fn=lambda: 50, runner=runner, running_fn=lambda: True)
     assert calls == []                                                       # a dry run runs nothing
     assert not (ROOT / "deploy" / "docker" / "Install-StartupCacheDrop.ps1").exists()
+
+
+def test_t2504_with_ubuntu_stopped_the_drop_runs_in_dockers_distro_never_starting_ubuntu():
+    """Owner 31 Oct: VmmemWSL 11.6 GB while the app used ~3 GB. Ubuntu had stopped itself, Docker's distro kept the VM and
+    its 7.7 GB page cache alive, and the old step skipped every drop (and kept an old 'done')."""
+    calls, vm = [], []
+
+    def runner(script, *args, keep_cache):
+        calls.append(script)
+        return _Res()
+
+    def vm_dropper():
+        vm.append(1)
+        return _Res()
+    out = WD.memory_step({}, {}, {}, 9_000.0, dry_run=False, free_fn=lambda: 50, runner=runner,
+                         running_fn=lambda: False, vm_dropper=vm_dropper)
+    assert vm == [1] and "deploy/docker/wsl-cache-drop.sh" not in calls and out["cache_drop"] == "done"
+    vm.clear()
+    WD.memory_step({}, {}, {}, 9_000.0, dry_run=False, free_fn=lambda: 50, runner=runner, running_fn=lambda: True,
+                   vm_dropper=vm_dropper)
+    assert vm == [] and "deploy/docker/wsl-cache-drop.sh" in calls          # Ubuntu up: the drop runs there, once
+    gone = {}
+    WD.memory_step({}, {}, gone, 9_000.0, dry_run=False, free_fn=lambda: 50, runner=runner, running_fn=lambda: False,
+                   vm_dropper=lambda: None)
+    assert gone["memory"]["cache_drop"] == "skipped"                         # no distro running: nothing started
+
+
+def test_t2504_dockers_distro_gets_the_same_script_with_lf_ends_and_is_never_started(monkeypatch):
+    seen = []
+    monkeypatch.setattr(WD, "running_distros", lambda timeout=15: {"Ubuntu-22.04"})
+    monkeypatch.setattr(WD, "hidden_run", lambda *a, **k: seen.append((a, k)) or _Res())
+    assert WD.docker_vm_cache_drop() is None and seen == []                  # Docker's distro down: not started
+    monkeypatch.setattr(WD, "running_distros", lambda timeout=15: {"docker-desktop"})
+    assert WD.docker_vm_cache_drop().returncode == 0
+    (cmd,), kw = seen[0]
+    assert cmd == ["wsl.exe", "-d", "docker-desktop", "-u", "root", "--", "sh", "-s"]
+    script = (ROOT / "deploy" / "docker" / "wsl-cache-drop.sh").read_bytes().replace(b"\r\n", b"\n")
+    assert kw["input"] == script and b"\r" not in kw["input"] and b"drop_caches" in kw["input"]
 
 
 def test_the_line_reaches_system_health():
@@ -423,9 +462,10 @@ def test_the_line_reaches_system_health():
     assert body["memory"].startswith("Memory: 40% free")
     sys.path.insert(0, str(ROOT / "mia"))
     try:
-        from orchestrator import ops_board, system_status   # noqa: PLC0415
-        from orchestrator.operations import Operations   # noqa: PLC0415
-        from orchestrator.storage import Repository   # noqa: PLC0415
+        from ideas import ops_board, system_status   # noqa: PLC0415
+        from ideas.operations import Operations   # noqa: PLC0415
+        from ideas.storage import Repository   # noqa: PLC0415
+        from shared.observability import sqlite_pool   # noqa: PLC0415
     finally:
         sys.path.pop(0)
     import asyncio
@@ -450,6 +490,7 @@ def test_the_line_reaches_system_health():
                                    aiad_cfg=lambda: ("http://ai.invalid", "t"), http_get=no_http,
                                    now=lambda: now, jobs=lambda at: {})
         header = asyncio.run(board.get())["header"]
+        sqlite_pool.close_all()   # the pool keeps this thread's connections open; Windows cannot delete an open file
     assert header["watchdog"]["memory"] == body["memory"]
 
 

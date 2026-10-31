@@ -1,17 +1,20 @@
 'use client';
 // T-1402 (T-1394 spec 6.3; owner froze the one layout 22 Oct ~20:50): Trades on the one-layout template.
 // Container = hooks/usePersonalTrades (React Query, T-1227) -> page-model.js + trades-kpis.jsx (mappers) -> PageLayout.
-//   Today:   KPI strip (Net today, Won / lost, Open now, Rule broken, Given back, Losses in a row) · list column (Open now,
-//            money at risk first; Open · carried; Closed today) with the two red chips (Rule broken, No stop), Sync now,
-//            the fills / live-prices / Kite reconcile pills · the selected trade's head and cards (TradeFile tradeCards).
-//   History: the same KPIs · list column (Closed today, Earlier in the date range) · the selected trade's cards, or the
-//            Performance view, or Journal and import (one switch over the main column).
-// Open risk at the stops is NOT on this page (one place: the Market panel); Kite cash is on Trades › Holdings.
-// Reads the Trade Tracker personal payloads and GET /api/orchestrator/risk-day (T-400) only; computes no risk of its own.
+//   Today (T-2507 C, design 8.2): KPI strip (Net today, Open P&L, Won / lost, Profit given back, Rules broken by name) ·
+//            list column (Needs you; Open with "₹x to stop", square-off and days to expiry; Carried; Closed today; ?sort=risk
+//            orders by the money at risk) with Sync now and the two red chips, Alerts on your trades, and the footer
+//            (Fills synced HH:MM, live prices, the check against Kite folded) · the selected trade's head and cards.
+//   History: its own KPIs (Net this period, Win rate, Average win / loss, Worst day, Trades) · list column (the range)
+//            · the selected trade's cards, or Performance, or Journal and evening notes (#evening-notes).
+// The money at risk per trade is lib/open-risk.js tradeRisk (its total is the header's); cash is the Desk's Size card.
+// Reads the Trade Tracker personal payloads only; computes no risk of its own.
 // Decision support only: nothing here places, modifies or cancels an order.
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {useSearchParams} from 'next/navigation';
-import {defaultRange, fmtInt, fmtRupees, isNum} from '@/lib/personal-trades';
+import {defaultRange, fmtInt, isNum} from '@/lib/personal-trades';
+import {exactMoney, fixed} from '@/lib/ui-core/money.js';
+import {byRiskAtStop} from '@/lib/open-risk';
 import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
 import {istDateWeekday} from '@/lib/ist-format';
 import {useTestMode} from '@/hooks/useTestMode';
@@ -20,7 +23,6 @@ import {PageLayout, useGridCols} from '@/components/ui';
 import FoldHead from '@/components/ui/FoldHead';
 import {useFold} from '@/components/ui/use-viewer-prefs';
 import {newestTime} from '@/lib/ui-core/viewer-prefs.js';
-import {useDismiss} from '@/components/ui/Popover';
 import {readLearn} from '@/components/shell/teaching';
 import {useNow} from '../ui/use-now';
 import {useMonitorFeed} from '../alerts-global/monitor-feed';
@@ -29,11 +31,12 @@ import {
   ageText, closedSummary, isHoldingsSale, istDay, istHM, istHMS, matchesFilter, readPlan, rowView, UNAVAILABLE,
 } from './model';
 import {personalLanes, personalPositions, personalScreen} from './page-model';
-import {ruleCounts, tradesKpis} from './trades-kpis';
+import {historyKpis, ruleCounts, tradesKpis} from './trades-kpis';
 import {byUrgency, orderSections, urgencyOf} from '@/lib/urgency';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
 import {GLOSSARY} from './teaching';
+import {EVENING_NOTES_ANCHOR} from './evening-notes';
 import {Tag, TradeHead, tradeCards} from './TradeFile';
 import {useContractQuickView} from '@/components/chart/quick-view-context';
 import styles from './PersonalTrades.module.css';
@@ -128,6 +131,11 @@ function Row({row, ctx, selected, onSelect, viewed}) {
     <LiveNumber className={styles.num} tone={tone(v.metricValue)} value={v.metric} />
     <span className={styles.lsub}>{v.sub}{v.underlying ? <span data-testid="row-underlying-spot" title={v.underlying.title}> · {v.underlying.listText}</span> : null}</span>
     <span className={styles.ltags}>{v.product ? <Tag tier="info">{v.product}</Tag> : null}{ready ? <Tag tier="ok">REVIEW READY</Tag> : null}<Tag tier={v.chip.tier}>{v.chip.word}</Tag></span>
+    {v.facts ? <span className={styles.lfacts} data-testid="row-facts">
+      <b data-testid="row-risk" data-state={v.facts.risk.state} title={v.facts.risk.title}>{v.facts.risk.text}</b>
+      {v.facts.squareOff ? <span data-testid="row-square-off" title={v.facts.squareOff.title}> · {v.facts.squareOff.text}</span> : null}
+      {v.facts.expiry ? <span data-testid="row-expiry" data-today={v.facts.expiresToday || undefined}> · {v.facts.expiry}</span> : null}
+    </span> : null}
     {v.levels ? <span className={styles.llevels} role="list" aria-label="Levels" data-testid="row-levels">
       {v.levels.map((l, i) => <span key={l.key} role="listitem" title={l.title}>{i ? ' · ' : ''}{l.label} {l.value}{l.secondary ? <span title={l.secondaryTitle}> ({l.secondary})</span> : null}</span>)}
     </span> : null}
@@ -150,44 +158,41 @@ function Section({title, rows, ctx, selectedId, onSelect, viewed, testid, empty}
   </div>;
 }
 
-/** The Kite reconcile pill (opens Kite vs MIA by contract) first, then the fills sync and live-prices pills (their text
- * changes, so they come last and nothing after them moves), DEMO. */
-function StatusPills({strip, demo, positionsError, reconcile, breakdown}) {
-  const [expanded, setExpanded] = useState(false);
-  const button = useRef(null), panel = useRef(null);
-  const panelId = 'kite-reconcile-breakdown';
-  useDismiss(expanded, () => setExpanded(false), [button, panel], button);   // the shared popover behaviour
+/** T-2507 C (design 8.2): the list's footer, information last: "Fills synced HH:MM" (its age and STALE state), the live
+ * prices line, DEMO, and the check against Kite folded (Kite's own figures beside MIA's trade legs, by contract). */
+function ListFooter({strip, demo, positionsError, reconcile, breakdown}) {
   const afterClose = Boolean(strip.marketClosed);
   const syncLabel = strip.lastSync
-    ? (afterClose ? `market closed · fills synced ${istHM(strip.lastSync)}` : `${strip.stale ? 'STALE · ' : ''}fills synced ${istHMS(strip.lastSync)} (${ageText(strip.age)})`)
+    ? (afterClose ? `Fills synced ${istHM(strip.lastSync)} · market closed` : `${strip.stale ? 'STALE · ' : ''}Fills synced ${istHMS(strip.lastSync)} (${ageText(strip.age)})`)
     : `Kite fills: ${positionsError ? UNAVAILABLE : 'not synced yet'}`;
   const syncTitle = [afterClose ? strip.marketTitle : '', strip.ageTitle || (strip.lastSync ? `Last successful Kite read ${istHMS(strip.lastSync)} IST.` : syncLabel)].filter(Boolean).join(' ');
-  return <>
-    <button type="button" ref={button} aria-expanded={expanded} aria-controls={panelId} onClick={() => setExpanded(value => !value)} className={`${styles.pill} ${styles.reconcileButton}`} data-testid="reconcile-state" data-state={reconcile?.state || 'unavailable'} data-tone={reconcile?.state === 'match' ? 'ok' : ['unavailable', 'mismatch'].includes(reconcile?.state) || !reconcile ? 'act' : undefined}
-      title={reconcile?.short ? `${reconcile.text}. ${reconcile.title}` : reconcile?.title || 'Kite positions not read yet.'}>{reconcile?.short || reconcile?.text || `Reconcile: ${UNAVAILABLE}`}</button>
-    <span className={styles.pill} data-testid="fills-sync" data-market={afterClose ? 'closed' : undefined} data-tone={strip.stale && !afterClose ? 'act' : undefined} title={syncTitle}>{syncLabel}</span>
-    {strip.livePrices && !afterClose ? <span className={styles.pill} data-testid="live-prices" data-tone={strip.livePrices.delayed || strip.livePrices.stale ? 'act' : undefined} title={strip.livePrices.title || strip.livePrices.text}>{strip.livePrices.text}</span> : null}
+  const tone = reconcile?.state === 'match' ? 'ok' : ['unavailable', 'mismatch'].includes(reconcile?.state) || !reconcile ? 'act' : undefined;
+  return <footer className={styles.listFoot} data-testid="pt-footer">
+    <span className={styles.dim} data-testid="fills-sync" data-market={afterClose ? 'closed' : undefined} data-tone={strip.stale && !afterClose ? 'act' : undefined} title={syncTitle}>{syncLabel}</span>
+    {strip.livePrices && !afterClose ? <span className={styles.dim} data-testid="live-prices" data-tone={strip.livePrices.delayed || strip.livePrices.stale ? 'act' : undefined} title={strip.livePrices.title || strip.livePrices.text}>{strip.livePrices.text}</span> : null}
     {demo ? <span className={styles.demo}>DEMO DATA</span> : null}
-    {expanded ? <section id={panelId} ref={panel} className={`${styles.reconcilePanel} ${styles.breakdown}`} aria-label="Kite versus MIA by contract" data-testid="reconcile-breakdown">
-      <p>{breakdown?.note || reconcile?.title || 'Kite positions not read yet.'} Press Esc to close.</p>
-      <table><thead><tr><th>Contract</th><th>Kite</th><th>MIA FIFO legs</th><th>Difference</th></tr></thead>
+    <details className={styles.breakdown} data-testid="reconcile-breakdown">
+      <summary data-testid="reconcile-state" data-state={reconcile?.state || 'unavailable'} data-tone={tone}
+        title={reconcile?.short ? `${reconcile.text}. ${reconcile.title}` : reconcile?.title || 'Kite positions not read yet.'}>Check against Kite: {reconcile?.short?.replace(/^Reconcile: /, '') || UNAVAILABLE}</summary>
+      <p>{breakdown?.note || reconcile?.title || 'Kite positions not read yet.'}</p>
+      <table aria-label="Kite versus MIA by contract"><thead><tr><th>Contract</th><th>Kite</th><th>MIA trade legs (oldest lots sold first)</th><th>Difference</th></tr></thead>
         <tbody>{(breakdown?.rows || []).map(row => <tr key={row.symbol} data-contract={row.symbol}>
           <th scope="row">{row.name || row.symbol}</th>
-          <td>{row.kite || row.symbol === 'Unallocated day P&L' ? fmtRupees(row.kitePnl) : 'not returned'}{row.kite ? <small> Qty {row.kite.qty ?? 'unknown'} · Avg {row.kite.avg == null ? 'not reported' : row.kite.avg.toFixed(2)}</small> : null}</td>
-          <td>{fmtRupees(row.miaPnl)}<ul>{row.legs.map((leg, index) => <li key={leg.id ?? index}>{leg.state} leg {index + 1}: qty {leg.qty ?? 'unknown'} · avg {leg.avg == null ? 'unknown' : leg.avg.toFixed(2)} · {leg.pnl === null ? 'P&L unknown' : fmtRupees(leg.pnl)}</li>)}</ul><p>{row.explanation}</p></td>
-          <td>{fmtRupees(row.difference)}</td>
+          <td>{row.kite || row.symbol === 'Unallocated day P&L' ? exactMoney(row.kitePnl, {sign: true}) : 'not returned'}{row.kite ? <small> Qty {row.kite.qty ?? 'unknown'} · Avg {row.kite.avg == null ? 'not reported' : fixed(row.kite.avg)}</small> : null}</td>
+          <td>{exactMoney(row.miaPnl, {sign: true})}<ul>{row.legs.map((leg, index) => <li key={leg.id ?? index}>{leg.state} leg {index + 1}: qty {leg.qty ?? 'unknown'} · avg {leg.avg == null ? 'unknown' : fixed(leg.avg)} · {leg.pnl === null ? 'P&L unknown' : exactMoney(leg.pnl, {sign: true})}</li>)}</ul><p>{row.explanation}</p></td>
+          <td>{exactMoney(row.difference, {sign: true})}</td>
         </tr>)}</tbody>
-        <tfoot><tr><th>Total</th><td>{breakdown?.kiteTotal == null ? 'unavailable' : fmtRupees(breakdown.kiteTotal)}</td><td>{breakdown?.miaTotal == null ? 'unavailable' : fmtRupees(breakdown.miaTotal)}</td><td>{breakdown?.difference == null ? 'unavailable' : fmtRupees(breakdown.difference)}</td></tr></tfoot>
+        <tfoot><tr><th>Total</th><td>{breakdown?.kiteTotal == null ? 'unavailable' : exactMoney(breakdown.kiteTotal, {sign: true})}</td><td>{breakdown?.miaTotal == null ? 'unavailable' : exactMoney(breakdown.miaTotal, {sign: true})}</td><td>{breakdown?.difference == null ? 'unavailable' : exactMoney(breakdown.difference, {sign: true})}</td></tr></tfoot>
       </table>
-    </section> : null}
-  </>;
+    </details>
+  </footer>;
 }
 
 /** T-1184: today's alerts on your own trades (moved off the Desk). The shell's one alerts feed; acknowledge in the Alert box. */
 function TradeAlerts({now}) {
   const v = tradeAlertsView(useMonitorFeed(), now);
-  return <section className={styles.alerts} aria-label="Alerts on your trades today" data-testid="pt-alerts" data-state={v.state}>
-    <h3 className={styles.laneHead}>Alerts on your trades today</h3>
+  return <section className={styles.alerts} aria-label="Alerts on your trades" data-testid="pt-alerts" data-state={v.state}>
+    <h3 className={styles.laneHead}>Alerts on your trades</h3>
     {v.state === 'loading' ? <p className={styles.dim}>Reading alerts…</p>
       : v.state === 'unavailable' ? <p className={styles.crit} role="alert">Alerts on your trades: not available ({v.reason}). Never read this as "no alert".</p>
         : !v.rows.length ? <p className={styles.dim} data-testid="pt-alerts-empty">No alert on your trades today.</p>
@@ -205,35 +210,43 @@ const CLOSED_TODAY_EMPTY = {state: 'none', title: 'No trades closed today', toda
 const openEmpty = strip => (strip?.lastSync ? {state: 'none', title: 'No open positions', reason: 'Kite reports nothing open right now.', today: true}
   : {state: 'waiting', what: 'your Kite positions', reason: 'The Trade Tracker has not read Kite fills yet.'});
 
+// the row chips that need the trader now (model.rowChip): a critical (stop reached, time exit) or action tier
+const NEEDS_YOU = new Set(['critical', 'action']);
+/** T-2507 C (design 8.2): Today's list. Needs you (stop reached, time exit, no stop, expires today, plan exit, early exit,
+ * target hit) leads, then Open, Carried and Closed today. Open rows are by urgency then the biggest loss, or by the money
+ * at risk at the stop with ?sort=risk (the header total's link; lib/open-risk.js byRiskAtStop). */
+export function todaySections(lanes, ctx, {sortByRisk = false} = {}) {
+  const urgent = r => NEEDS_YOU.has(rowView(r, ctx).chip.tier);
+  const order = rows => (sortByRisk ? byRiskAtStop(rows, r => r.p) : riskFirst(rows, ctx));
+  const live = [...lanes.open, ...lanes.carried];
+  return {needs: order(live.filter(urgent)), open: order(lanes.open.filter(r => !urgent(r))), carried: order(lanes.carried.filter(r => !urgent(r))),
+    closedToday: lanes.closedToday};
+}
+
 /** The list column of Today or History. */
 function TradesList(props) {
-  const {tab, lanes, filter, onFilter, range, onRange, selectedId, onSelect, ctx, viewed, strip, demo, errors, positionsNotice, onSync, syncing, syncMsg, loading, execPattern} = props;
+  const {tab, lanes, filter, onFilter, range, onRange, selectedId, onSelect, ctx, viewed, strip, demo, errors, positionsNotice, onSync, syncing, syncMsg, loading, execPattern, sortByRisk} = props;
   const pick = list => list.filter(r => matchesFilter(r, filter, ctx));
   const rule = ruleCounts(lanes, ctx, tab), counts = {broken: rule.broken, nostop: rule.noStop};   // T-2395: the rows this tab lists
   const earlierSum = closedSummary(pick(lanes.earlier));
   const sel = {ctx, selectedId, onSelect, viewed};
   const phase = layoutPhase(useShellSession());
-  // T-1474: Today's sections in the phase order of mia/config/ui/order.json (T-2196: your open trades always lead, lib/urgency ownTradesFirst); a
-  // section holding an act row (stop reached) moves first whatever the phase
-  const open = riskFirst(pick(lanes.open), ctx), carried = riskFirst(pick(lanes.carried), ctx);
-  const actIn = {open, carried, closedToday: []};
+  const s = todaySections({open: pick(lanes.open), carried: pick(lanes.carried), closedToday: pick(lanes.closedToday)}, ctx, {sortByRisk});
   const sections = {
-    open: <Section key="open" title="Open now · money at risk first" testid="lane-open" rows={open} {...sel}
-      empty={!lanes.carried.length && !errors.positions && !positionsNotice ? openEmpty(strip) : null} />,
-    carried: lanes.carried.length ? <Section key="carried" title="Open · carried" testid="lane-carried" rows={carried} {...sel} /> : null,
-    closedToday: <Section key="closedToday" title="Closed today · newest first" testid="lane-closed-today" rows={pick(lanes.closedToday)} {...sel} empty={CLOSED_TODAY_EMPTY} />,
+    open: <Section key="open" title={sortByRisk ? 'Open · most at risk first' : 'Open'} testid="lane-open" rows={s.open} {...sel}
+      empty={!lanes.carried.length && !s.needs.length && !errors.positions && !positionsNotice ? openEmpty(strip) : null} />,
+    carried: s.carried.length ? <Section key="carried" title="Carried" testid="lane-carried" rows={s.carried} {...sel} /> : null,
+    closedToday: <Section key="closedToday" title="Closed today" testid="lane-closed-today" rows={s.closedToday} {...sel} empty={CLOSED_TODAY_EMPTY} />,
   };
-  const todayOrder = orderSections('trades', phase, id => ((actIn[id] || []).some(r => urgencyOf(rowView(r, ctx).chip.tier) === 'act') ? 'act' : 'info'));
+  // T-1474: after Needs you, the sections in the phase order of mia/config/ui/order.json (T-2196: your open trades lead)
+  const todayOrder = orderSections('trades', phase, () => 'info');
   return <>
-    {/* two fixed lines (CLS 0): the actions and the two red chips, then the status pills (their text changes, ellipsis) */}
+    {/* one fixed line (CLS 0): Sync now and the two red chips */}
     <div className={styles.lhead} role="group" aria-label="Status and filters" data-testid="pt-status" data-fixed-height="">
       <div className={`${styles.lline} ${styles.lactions}`}>
         <button type="button" className={styles.pill} onClick={onSync} disabled={syncing} data-control="sync" title="Ask the Trade Tracker to read your Kite fills now">{syncing ? 'Syncing…' : 'Sync now'}</button>
         {RED_CHIPS.map(([k, label]) => <button key={k} type="button" className={styles.chip} data-tone="crit" data-filter={k} aria-pressed={filter === k}
           onClick={() => onFilter(filter === k ? 'all' : k)}>{label} {counts[k]}</button>)}
-      </div>
-      <div className={styles.lline}>
-        <StatusPills strip={strip} demo={demo} positionsError={errors.positions} reconcile={ctx.kite} breakdown={ctx.kiteBreakdown} />
       </div>
     </div>
     {syncMsg ? <p className={styles.dim} role="status">{syncMsg}</p> : null}
@@ -242,10 +255,13 @@ function TradesList(props) {
     {errors.trades ? <p className={styles.crit} role="alert">Closed trades: {UNAVAILABLE} ({errors.trades})</p> : null}
     {tab === 'today' ? <>
       {loading ? <p className={styles.empty} aria-busy="true" data-testid="personal-list-skeleton">Reading your trades…</p> : <>
-      <div data-testid="pt-today-sections" data-phase={phase}>{todayOrder.map(id => sections[id])}</div>
-      <a className={styles.fold} href="/personal-trades?tab=history" data-testid="history-link">▸ Earlier trades, performance and import: History ({fmtInt(lanes.earlier.length)})</a>
-      {/* T-1184: last in the column and drawn with the lanes, so its answer arriving (or growing) moves nothing (CLS 0, T-1402) */}
+      <div data-testid="pt-today-sections" data-phase={phase}>
+        {s.needs.length ? <Section key="needs" title="Needs you" testid="lane-needs" rows={s.needs} {...sel} /> : null}
+        {todayOrder.map(id => sections[id])}
+      </div>
+      {/* T-1184: drawn with the lanes, so its answer arriving (or growing) moves nothing (CLS 0, T-1402) */}
       <TradeAlerts now={ctx.now} />
+      <a className={styles.fold} href="/personal-trades?tab=history" data-testid="history-link">▸ Earlier trades, results and journal: History ({fmtInt(lanes.earlier.length)})</a>
       </>}
     </> : loading ? <p className={styles.empty} aria-busy="true" data-testid="personal-list-skeleton">Reading your trades…</p> : <>
       <div className={styles.range} data-testid="range">
@@ -259,10 +275,11 @@ function TradesList(props) {
       {pick(lanes.earlier).map(row => <Row key={row.id} row={row} ctx={ctx} selected={selectedId === row.id} onSelect={onSelect} viewed={viewed} />)}
       {!lanes.earlier.length && !errors.trades ? <EmptyState title="No earlier trades in this range" reason="A day with no rows had no trades recorded; it is not a zero result." /> : null}
     </>}
+    <ListFooter strip={strip} demo={demo} positionsError={errors.positions} reconcile={ctx.kite} breakdown={ctx.kiteBreakdown} />
   </>;
 }
 
-const HISTORY_VIEWS = [['trade', 'Selected trade'], ['performance', 'Performance'], ['journal', 'Journal and import']];
+const HISTORY_VIEWS = [['trade', 'Selected trade'], ['performance', 'Performance'], ['journal', 'Journal and evening notes']];
 
 /** Pure render of the page (tests use it with simulated payloads). */
 export function PersonalTradesView(props) {
@@ -310,7 +327,8 @@ function OwnerPersonalTrades({config}) {
   const now = useNow() ?? Date.now();
   const [view, setView] = useState('trade');
   const [filter, setFilter] = useState('all');
-  const [range, setRange] = useState(() => defaultRange());
+  const [range, setRange] = useState(() => defaultRange(Date.now(), config?.schedule?.session_days));
+  const sortByRisk = params?.get('sort') === 'risk';
   const [selectedId, setSelectedId] = useState(null);
   const [picked, setPicked] = useState(false);   // true once the user (or a ?trade= link) chose a row
   const [viewed, setViewed] = useState(() => new Set());
@@ -319,16 +337,24 @@ function OwnerPersonalTrades({config}) {
   const [period, setPeriod] = useState('month');
   const [syncMsg, setSyncMsg] = useState('');
   // risk-day feeds "Losses in a row"; analytics only on History › Performance
-  const plan = {...readPlan({view: tab === 'history' && view === 'performance' ? 'performance' : 'trades'}), riskDay: true};
+  const plan = readPlan({view: tab === 'history' && view === 'performance' ? 'performance' : 'trades'});
 
   const reads = usePersonalTrades({plan, range, period, selectedId});
-  const {positions, live, riskDay, kitePositions, trades, analytics, trade} = reads;
+  const {positions, live, kitePositions, trades, analytics, trade} = reads;
   const acts = usePersonalActions();
   const historyViews = useHistoryViews(tab === 'history');
   useMiaRefresh(() => {
-    Promise.all([positions.reload(), trades.reload(), riskDay.reload(), plan.analytics ? analytics.reload() : null]).then(() => markRefreshed());
+    Promise.all([positions.reload(), trades.reload(), plan.analytics ? analytics.reload() : null]).then(() => markRefreshed());
   });
 
+  // T-2507 C: /personal-trades?tab=history#evening-notes (the Dashboard's evening recap link) opens the Journal at the notes
+  useEffect(() => {
+    if (tab !== 'history' || window.location.hash !== `#${EVENING_NOTES_ANCHOR}`) return;
+    setView('journal');
+  }, [tab]);
+  useEffect(() => {
+    if (view === 'journal' && historyViews.JournalView && window.location.hash === `#${EVENING_NOTES_ANCHOR}`) document.getElementById(EVENING_NOTES_ANCHOR)?.scrollIntoView?.();
+  }, [view, historyViews.JournalView]);
   // deep link ?trade=<position_id> opens that trade's cards (shared id with the Tracker)
   useEffect(() => {
     const id = params?.get('trade');
@@ -350,12 +376,14 @@ function OwnerPersonalTrades({config}) {
   const base = useMemo(() => personalPositions({positions, live, testStatus}), [positions.data, live.data, testStatus]);   // eslint-disable-line react-hooks/exhaustive-deps
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const lanes = useMemo(() => personalLanes({posData: base.posData, trades: trades.data, now}), [base.posData, trades.data, today]);
-  const screen = personalScreen({base, positions, live, riskDay, kitePositions, trades, config, now});
+  const screen = personalScreen({base, positions, live, kitePositions, trades, config, now});
+  const feed = useMonitorFeed();   // T-2513: the shell's alerts feed (the selected trade's evidence and "Track with this plan")
   const ctx = {kiteBreakdown: screen.kiteBreakdown, config, now, day: base.posData?.day, priceQuote: base.posData?.quote, learn, strip: screen.strip, kite: screen.kite,
-    onSetPlan: acts.setPlan};
+    onSetPlan: acts.setPlan, onAdoptPlan: acts.adoptPlan, feed};
   const shellSession = useShellSession();
-  const kpis = tradesKpis({day: base.posData?.day, strip: screen.strip, lanes, ctx, riskDay: riskDay.data, riskDayAt: riskDay.at, riskDayError: riskDay.error,
-    loading: positions.loading, error: screen.errors.positions, staleAfterS: config?.staleSeconds || 60, session: shellSession});
+  const kpis = tab === 'history' ? historyKpis({lanes, ctx, range, loading: trades.loading && !trades.data, error: screen.errors.trades})
+    : tradesKpis({day: base.posData?.day, strip: screen.strip, lanes, ctx, loading: positions.loading, error: screen.errors.positions,
+      staleAfterS: config?.staleSeconds || 60, session: shellSession});
 
   // until the user picks a row, the open trade with the most money at risk is selected on Today (else the first closed row); on History the
   // newest closed trade. A row the user chose is never replaced.
@@ -374,7 +402,7 @@ function OwnerPersonalTrades({config}) {
 
   return <PersonalTradesView tab={tab} kpis={kpis}
     strip={screen.strip} now={now} loading={positions.loading || (trades.loading && !trades.error)}
-    lanes={lanes} filter={filter} onFilter={setFilter} range={range} onRange={setRange} selectedId={selectedId} onSelect={select}
+    lanes={lanes} sortByRisk={sortByRisk} filter={filter} onFilter={setFilter} range={range} onRange={setRange} selectedId={selectedId} onSelect={select}
     view={view} onView={setView} ctx={ctx} viewed={viewed} onSync={sync} syncing={acts.syncing} syncMsg={syncMsg}
     performance={{data: analytics.data, error: analytics.error, period, onPeriod: setPeriod, trades: trades.data?.items || [], tradesRange: range, schedule: config?.schedule || null}}
     onImport={acts.importTradebook}

@@ -4,7 +4,8 @@ import s from './MarketInsight.module.css';
 import { actionLabel } from './AtmSignalsTable';
 import { BtnGroup, BuildupPill, DataStateBar, Panel, Pill } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
-import { DASH, fixed, isNum, lakhs, oiChangePct, price, strike as fmtStrike } from './lib/format';
+import { DASH, isNum, lakhs, oiChangePct, price, strike as fmtStrike } from './lib/format';
+import { fixed } from '@/lib/ui-core/money.js';
 import { MODEL_IV_LABEL, OI_ANALYTICS_PCR5_WINDOW, OI_ANALYTICS_PCR_WINDOW, modelIvNote } from './lib/labels';
 import { ContractLink } from '@/components/chart/quick-view-context';
 

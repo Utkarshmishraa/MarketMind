@@ -16,7 +16,7 @@ param(
     # T-760: this host's Kite redirect URL (registered in the Kite developer app). Saved under local-data, outside Git,
     # and reused by later runs; when never set, Settings shows NOT CONFIGURED.
     [string]$KiteRedirectUrl = '',
-    # T-791: rebuild and recreate only these Compose services (e.g. -Service decisions). The others keep running,
+    # T-791: rebuild and recreate only these Compose services (e.g. -Service ideas). The others keep running,
     # so a market-hours fix does not restart the signal engine (minutes of warm-up without stock prices).
     # T-1201 (owner 21 Oct): role names, the same as the container names (T-972); T-1495: checked against
     # services.json below (a param block cannot read a file)
@@ -129,7 +129,7 @@ if ($Action -in @('up', 'build', 'down', 'feed-up', 'feed-down') -and $Stack -eq
 }
 $FeedRunning = $false
 if ($Action -eq 'feed-up') {
-    $feedState = try { "$(& docker inspect -f '{{.State.Running}}' "$($StackEnv.name)-live-signals" 2>$null)".Trim() } catch { '' }
+    $feedState = try { "$(& docker inspect -f '{{.State.Running}}' "$($StackEnv.name)-collector" 2>$null)".Trim() } catch { '' }
     $FeedRunning = $feedState -eq 'true'
 }
 if ($Action -eq 'feed-up' -and $Stack -eq 'prod') {
@@ -262,7 +262,7 @@ $env:MARKETMIND_DOCKER_CONTEXT = "./.docker-context/$sha"
 # T-2123: the collector's own build context: only the modules it imports, mia/config and the requirements
 # (scripts/feed_context.py from the commit's mia/ context), so an app change outside them never changes its image
 $env:MARKETMIND_FEED_CONTEXT = "./.docker-context/$sha/feed"
-if ($Action -eq 'feed-up' -and -not $StartOnly -and -not (Test-Path -LiteralPath (Join-Path $contextRoot 'feed\signal_engine'))) {
+if ($Action -eq 'feed-up' -and -not $StartOnly -and -not (Test-Path -LiteralPath (Join-Path $contextRoot 'feed\collector'))) {
     . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')   # Get-MmPythonCandidates: the host Python
     $feedTool = Join-Path $repoRoot 'scripts\feed_context.py'
     $made = $false
@@ -303,21 +303,24 @@ $env:MARKETMIND_AI_MODE = $aiHost.Mode
 $env:MARKETMIND_NEWS_WRITER = $aiHost.NewsWriter
 Write-Host "AI mode: $($aiHost.Mode); news writer: $($aiHost.NewsWriter)." -ForegroundColor Cyan
 # T-1137: the stack's identity: separate images, port, role and market-data source for the dev stack (T-1575: values
-# from deploy/docker/environments.json; T-972: containers <name>-web, -decisions, ...)
+# from deploy/docker/environments.json; T-972: containers <name>-web, -ideas, ...)
 $env:MARKETMIND_NAME_PREFIX = $StackEnv.name
 $env:MARKETMIND_IMAGE_TAG = $StackEnv.image_tag
 $env:MARKETMIND_WEB_PORT = [string]$StackEnv.port
 $env:MARKETMIND_MARKET_SOURCE = $StackEnv.market_source
-# T-1661: the dev perf capture's one switch, deploy\ops.conf PERF_CAPTURE_ENABLED (missing = off), for web and decisions
+# T-1661: the dev perf capture's one switch, deploy\ops.conf PERF_CAPTURE_ENABLED (missing = off), for web and ideas
 . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')   # Read-MmOpsConf
 $perfCapture = "$((Read-MmOpsConf -Path (Join-Path $PSScriptRoot '..\ops.conf'))['PERF_CAPTURE_ENABLED'])".Trim().ToLowerInvariant()
 $env:PERF_CAPTURE_ENABLED = if ($perfCapture -in @('1', 'true', 'yes', 'on')) { '1' } else { '0' }
 # T-1392: the change-freeze window (deploy\ops.conf FREEZE_START / FREEZE_END, schedule anchors) for the in-app holds of
-# decisions and jobs (market_schedule.change_freeze: the Test-a-day runner); empty = the whole trading day is held
+# ideas and jobs (shared.session.change_freeze: the Test-a-day runner); empty = the whole trading day is held
 $opsConf = Read-MmOpsConf -Path (Join-Path $PSScriptRoot '..\ops.conf')
 $env:MIA_FREEZE_START = "$($opsConf['FREEZE_START'])".Trim()
 $env:MIA_FREEZE_END = "$($opsConf['FREEZE_END'])".Trim()
 if (-not $StackEnv.kite_login) { $env:MARKETMIND_ROLE = 'dev' }   # T-490: the server refuses Kite login, keys and token exchange
+# T-2508: an up with no -Service is of the project's whole set (Get-MmUpArgs: it removes the project's orphans), also on
+# the dev stack, whose whole set is named below
+$WholeSetUp = $Service.Count -eq 0
 if ($Stack -eq 'dev') {
     if ($Action -in @('up', 'build') -and $Service.Count -eq 0) { $Service = $DevServices }
     if (@($Service | Where-Object { $_ -notin $DevServices })) { throw "T-1137: the dev stack runs only $($DevServices -join ', ')" }
@@ -333,7 +336,7 @@ foreach ($name in $requiredDataDirs) {
     $dir = Join-Path $dataRoot $name
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
 }
-# T-1190: the machine's service token (every write route of decisions, trades and server needs it; compose mounts the
+# T-1190: the machine's service token (every write route of ideas, trades and broker needs it; compose mounts the
 # secrets folder read-only into web and the MIA services, not into ai). Created once, only when absent: 32 random bytes
 # as hex, no BOM, never displayed. An existing token file is never read or replaced (delete it to rotate, then restart).
 $serviceTokenFile = Join-Path $dataRoot 'secrets\service-token'
@@ -424,7 +427,7 @@ try {
         New-Item -ItemType Directory -Path $snapRoot -Force | Out-Null
         $snapMount = (Resolve-Path -LiteralPath $snapRoot).Path.Replace('\', '/')
         if (-not $NoBuild) {
-            & docker @dockerArgs build decisions
+            & docker @dockerArgs build ideas
             if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
         }
         # T-946: the live data is in the named volumes: each is laid over its old folder name under /data (the D: copy
@@ -440,7 +443,7 @@ try {
         $key = Get-MmBackupKey -DataRoot $env:MARKETMIND_DATA_ROOT
         $keyDocker = if ($key) { $key.DockerArgs } else { @() }
         $keyTool = if ($key) { $key.ToolArgs } else { @() }
-        $run = @('run', '--rm', '--no-deps', '-v', "${env:MARKETMIND_DATA_ROOT}:/data") + $volumeMounts + $keyDocker + @('-v', "${snapMount}:/snapshots", 'decisions',
+        $run = @('run', '--rm', '--no-deps', '-v', "${env:MARKETMIND_DATA_ROOT}:/data") + $volumeMounts + $keyDocker + @('-v', "${snapMount}:/snapshots", 'ideas',
                  'nice', '-n', '19', 'ionice', '-c', '3', 'python', '-m', 'data_backup.snapshot')
         if (-not $key) { Write-Warning 'T-1449: no backup key yet - this snapshot is NOT encrypted (create it once: docs/COMMANDS.md, backup key)' }
         & docker @dockerArgs @run snapshot --source /data --dest "/snapshots/$stamp" @keyTool
@@ -458,7 +461,7 @@ try {
     }
     if ($Action -eq 'aiad-token') {
         # T-795: create MIA's AIAD client once. The token is captured in memory and written only to the machine-local
-        # file that Compose mounts read-only into the decisions and server services; it is never displayed or logged.
+        # file that Compose mounts read-only into the ideas and broker services; it is never displayed or logged.
         # T-367: MIA's client may use only the capabilities MIA calls (no list = every capability, also future ones).
         # tests/ops/test_t367_aiad_mia_capabilities.py maps every MIA -> AIAD call to one of these.
         $aiadMiaCapabilities = @('market/explain_decision', 'market/answer_question', 'text/generate', 'knowledge/publish',
@@ -481,7 +484,7 @@ try {
         if (-not $token) { throw 'AIAD returned no client token; nothing was written.' }
         [System.IO.File]::WriteAllText($tokenFile, $token)
         $token = $null
-        Write-Host "AIAD client token written to $tokenFile (not shown). Restart decisions and server to use it." -ForegroundColor Green
+        Write-Host "AIAD client token written to $tokenFile (not shown). Restart ideas and broker to use it." -ForegroundColor Green
         return
     }
     # T-2123 / T-2344: the one stop of the collector's project, run by 'down' (first) and by 'feed-down' (alone)
@@ -490,7 +493,7 @@ try {
         'up' {
             # T-2123 cutover guard: a full up runs --remove-orphans, which would remove the collector still created by the
             # old one-project compose (it carries this project's label); it moves to its own project first
-            if ($Service.Count -eq 0) {
+            if ($WholeSetUp) {
                 $legacyApp = try { Get-MmContainerLabel "$Project-live-signals" 'com.docker.compose.project' } catch { '' }
                 if ($legacyApp -eq $Project) { throw "T-2123: $Project-live-signals still runs in the app project: move it to its own project first, off-market: scripts\mm.ps1 deploy collector <sha> (a full up would remove it as an orphan)" }
             }
@@ -523,11 +526,11 @@ try {
                 throw "T-2442: -NoBuild: not every image of $sha8 exists (missing: $($missing -join ', ')); nothing was started or stopped. Deploy a gated commit: scripts\mm.ps1 deploy <sha>"
             }
             if (-not $reused) {
-                # T-1201: several role images share one recipe (decisions/server/trades/market-data; live-signals/jobs). Build
+                # T-1201: several role images share one recipe (ideas/broker/trades/market-data; jobs). Build
                 # one of each recipe first so the full build reuses the layers instead of running the same pip install twice
-                # in parallel (22 Oct 02:40: the duplicate jobs build failed to reach PyPI while live-signals built).
+                # in parallel (22 Oct 02:40: the duplicate jobs build failed to reach PyPI while collector built).
                 if ($Service.Count -eq 0) {
-                    & docker @dockerArgs build decisions jobs
+                    & docker @dockerArgs build ideas jobs
                     if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
                 }
                 & docker @dockerArgs @buildProfile build @Service
@@ -536,7 +539,7 @@ try {
             }
             # T-946: every data volume exists with its service owner; refused when a volume is still empty while its D:
             # folder holds data (Migrate-ToVolumes.ps1 has not run). The dev stack starts empty volumes (replay seeded below).
-            Initialize-MmDataVolumes -Prefix $env:MARKETMIND_NAME_PREFIX -Project $Project -Image "marketmind/decisions:$($env:MARKETMIND_IMAGE_TAG)" -DataRoot $dataRoot -AllowEmpty:($Stack -eq 'dev')
+            Initialize-MmDataVolumes -Prefix $env:MARKETMIND_NAME_PREFIX -Project $Project -Image "marketmind/ideas:$($env:MARKETMIND_IMAGE_TAG)" -DataRoot $dataRoot -AllowEmpty:($Stack -eq 'dev')
             # T-1137 (owner decision 20 Oct: replay by default): the dev stack gets a COPY of production's recorded sessions on
             # its first start (or with -ReseedReplay): recordings, catalogue, universe, minute history and VIX. Production is
             # only read (mounted read-only); the backtest cache and the AI notes are left out (rebuildable / not market data).
@@ -545,10 +548,10 @@ try {
                 $devReplay = "$($env:MARKETMIND_NAME_PREFIX)-replay-data"
                 $prodVolume = "$($ProdEnv.name)-replay-data"
                 $prodSource = if (@(& docker volume ls -q) -contains $prodVolume) { $prodVolume } else { (Join-Path $repoRoot 'local-data\docker\replay-data').Replace('\', '/') }
-                $seeded = (& docker run --rm --network none -v "${devReplay}:/dev-replay:ro" "marketmind/decisions:$($env:MARKETMIND_IMAGE_TAG)" sh -c 'test -d /dev-replay/live_sessions && echo yes') -eq 'yes'
+                $seeded = (& docker run --rm --network none -v "${devReplay}:/dev-replay:ro" "marketmind/ideas:$($env:MARKETMIND_IMAGE_TAG)" sh -c 'test -d /dev-replay/live_sessions && echo yes') -eq 'yes'
                 if ($ReseedReplay -or -not $seeded) {
                     $subs = 'live_sessions catalogue universe minute_history vix reconcile'
-                    & docker run --rm --network none --user 0 -v "${prodSource}:/prod:ro" -v "${devReplay}:/dev-replay" "marketmind/decisions:$($env:MARKETMIND_IMAGE_TAG)" sh -c "for s in $subs; do if [ -d /prod/`$s ]; then cp -a /prod/`$s /dev-replay/; fi; done; chown -R 10001:10001 /dev-replay"
+                    & docker run --rm --network none --user 0 -v "${prodSource}:/prod:ro" -v "${devReplay}:/dev-replay" "marketmind/ideas:$($env:MARKETMIND_IMAGE_TAG)" sh -c "for s in $subs; do if [ -d /prod/`$s ]; then cp -a /prod/`$s /dev-replay/; fi; done; chown -R 10001:10001 /dev-replay"
                     if ($LASTEXITCODE -ne 0) { throw 'T-1137: copying the recorded sessions into the dev replay volume failed' }
                     Write-Host "Dev stack: recorded sessions copied from production into the volume $devReplay (replay data, production untouched)." -ForegroundColor Cyan
                 }
@@ -568,19 +571,19 @@ try {
                     throw "T-2442: image pre-flight: missing $($missing -join ', ') after the build; no container was recreated or stopped"
                 }
             }
-            if ($Service.Count -gt 0) {
-                $dockerArgs += @('up', '--detach', '--no-build', '--no-deps') + $Service
+            if (-not $WholeSetUp) {
+                $dockerArgs += Get-MmUpArgs -Service $Service
                 Write-Host "Recreating only: $($Service -join ', '); the other services keep their running version." -ForegroundColor Yellow
             } elseif ($Stack -eq 'prod' -and -not $RestartAll) {
                 # T-1707: recreate only the services whose image or compose config changed; the others keep running
                 $restart = Get-MmRestartPlan -Services $upServices -Prefix $Project -Tag $env:MARKETMIND_IMAGE_TAG -ComposeArgs $dockerArgs
                 $RestartedServices = $restart.Recreate
                 Write-Host (Format-MmRestartLine -Plan $restart) -ForegroundColor Cyan
-                if ($restart.Recreate) { $dockerArgs += @('up', '--detach', '--no-build', '--no-deps', '--remove-orphans') + $restart.Recreate }
+                if ($restart.Recreate) { $dockerArgs += Get-MmUpArgs -Service $restart.Recreate -WholeSet }
                 else { $skipCompose = $true }
             } else {
                 if ($Stack -eq 'prod') { Write-Host 'T-1707: -RestartAll given: every service is recreated.' -ForegroundColor Cyan }
-                $dockerArgs += @('up', '--detach', '--no-build', '--remove-orphans')
+                $dockerArgs += Get-MmUpArgs -Service $Service -WholeSet   # dev: its whole set ($DevServices)
             }
         }
         # T-1172: down, build, ps and logs include the on-demand AI services (down stops them too; build keeps their images current)
@@ -604,10 +607,12 @@ try {
             if (-not (& docker network ls -q --filter "name=^$($Project)_backend`$")) { throw "T-2123: the app network $($Project)_backend is missing: start the app project first (Run-Docker -Action up)" }
             $dockerArgs = @('compose', '--project-name', "$Project-feed", '--file', 'compose.feed.yaml')
             # T-1707: JSON read (PS 5.1 quoting); no container = '' (inspect's stderr is terminating under Stop)
+            # T-2508 R1: <stack>-live-signals is the collector's container name before the rename (in the app project
+            # before T-2123, in the feed project after); a deploy of the collector removes it before collector starts
             $legacy = try { Get-MmContainerLabel "$Project-live-signals" 'com.docker.compose.project' } catch { '' }
             if ($StartOnly) {
                 if ($FeedRunning) { Write-Host 'T-2123: the collector is already running: nothing to start.' -ForegroundColor Cyan; $skipCompose = $true }
-                elseif (-not (& docker image ls -q "marketmind/live-signals:$($env:MARKETMIND_IMAGE_TAG)")) { throw "T-2123: no marketmind/live-signals:$($env:MARKETMIND_IMAGE_TAG) image to start: run scripts\mm.ps1 deploy collector <sha> (off-market)" }
+                elseif (-not (& docker image ls -q "marketmind/collector:$($env:MARKETMIND_IMAGE_TAG)")) { throw "T-2123: no marketmind/collector:$($env:MARKETMIND_IMAGE_TAG) image to start: run scripts\mm.ps1 deploy collector <sha> (off-market)" }
                 else { $dockerArgs += @('up', '--detach', '--no-build', '--no-recreate') }
             } else {
                 $reusedFeed = $false
@@ -619,9 +624,9 @@ try {
                 }
                 $dockerArgs += @('up', '--detach', '--no-build')
             }
-            # cutover (once): the collector created by the old one-project compose carries the app project's label and
-            # the same container name; it goes only here, off-market (or stopped, for a start)
-            if (-not $skipCompose -and $legacy -and $legacy -ne "$Project-feed") {
+            # cutover (once): the old collector container (old name, either project) goes only here, off-market: a
+            # deploy of the collector (refused in the freeze); a morning start never removes a container
+            if (-not $skipCompose -and -not $StartOnly -and $legacy) {
                 Write-Host "T-2123: removing the old $Project-live-signals (project $legacy) before its own project starts it." -ForegroundColor Yellow
                 & docker rm -f "$Project-live-signals" | Out-Null
             }
@@ -655,13 +660,13 @@ try {
         # $LASTEXITCODE = -1, which a caller's "exit $LASTEXITCODE" turned into exit 127 in Git Bash after a good deploy
         $scheduler = @(& docker ps --filter "label=com.docker.compose.project=$Project" --filter 'label=com.docker.compose.service=jobs' --format '{{.Names}}')[0]
         # owner 20 Oct (jobs at 400% CPU): only a deploy that can change the backtest version (a full one, or the
-        # decisions / jobs services) checks it; a web-only hotfix never starts a rebuild
-        # T-1707: and only when decisions or jobs was really recreated (a full up keeps unchanged services running)
+        # ideas / jobs services) checks it; a web-only hotfix never starts a rebuild
+        # T-1707: and only when ideas or jobs was really recreated (a full up keeps unchanged services running)
         $touched = if ($null -ne $RestartedServices) { @($RestartedServices) } elseif ($Service.Count -gt 0) { @($Service) } else { @($AllServices) }
-        $btCovered = @($touched | Where-Object { $_ -in @('decisions', 'jobs') }).Count -gt 0
+        $btCovered = @($touched | Where-Object { $_ -in @('ideas', 'jobs') }).Count -gt 0
         $checkExit = 0; $check = ''
         if ($scheduler -and $btCovered) {
-            $check = (& docker exec $scheduler sh -c 'cd /opt/mia && python -m replay_lab.backtest.stale_check' 2>&1 | Select-Object -Last 1)
+            $check = (& docker exec $scheduler sh -c 'cd /opt/mia && python -m backtest.core.stale_check' 2>&1 | Select-Object -Last 1)
             $checkExit = $LASTEXITCODE
             Write-Host "Backtest: $check" -ForegroundColor Cyan
         }
@@ -669,7 +674,7 @@ try {
         if ($scheduler -and $btCovered) {
             if ($checkExit -eq 3) {
                 # owner 20 Oct (jobs ~200% CPU after each deploy): lowest priority and one worker, so the live services always win
-                & docker exec -d $scheduler sh -c 'cd /opt/mia && MIA_BACKTEST_WORKERS=1 nice -n 19 python -m replay_lab.backtest.stale_check --rebuild >> /opt/mia/replay_lab/data/reports/backtest_rebuild.log 2>&1'
+                & docker exec -d $scheduler sh -c 'cd /opt/mia && MIA_BACKTEST_WORKERS=1 nice -n 19 python -m backtest.core.stale_check --rebuild >> /opt/mia/replay_lab/data/reports/backtest_rebuild.log 2>&1'
                 Write-Host 'Backtest rebuild started if the market is closed (log: replay-data/reports/backtest_rebuild.log).' -ForegroundColor Cyan
             }
         }

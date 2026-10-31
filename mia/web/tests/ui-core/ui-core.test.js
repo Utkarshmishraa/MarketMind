@@ -9,7 +9,7 @@ import {ageChip, quoteStaleLimit, coarseDuration} from '@/lib/ui-core/age.js';
 import {kpiQty, kpiMoney, sentenceMoney, MINUS, NO_VALUE} from '@/lib/ui-core/money.js';
 import {ageOf, durationText} from '@/lib/ui-core/age.js';
 import {kpiState, changeTone} from '@/lib/ui-core/kpi-state.js';
-import {breakpointFor, kpiCount, gridCols, fitCols} from '@/lib/ui-core/breakpoint.js';
+import {breakpointFor, gridCols, fitCols} from '@/lib/ui-core/breakpoint.js';
 
 const CORE = fileURLToPath(new URL('../../lib/ui-core/', import.meta.url));
 describe('money', () => {
@@ -110,15 +110,13 @@ describe('kpiState', () => {
 });
 
 describe('breakpoints from the one layout config', () => {
-  it('maps screen widths to breakpoints, KPI counts and grid columns', () => {
+  it('maps screen widths to breakpoints and grid columns', () => {
     const {laptop, desktop, phone} = LAYOUT.viewports;
     expect(breakpointFor(laptop.w, LAYOUT)).toBe('1366');
     expect(breakpointFor(desktop.w, LAYOUT)).toBe('1920');
     expect(breakpointFor(1700, LAYOUT)).toBe('1600');
     expect(breakpointFor(phone.w, LAYOUT)).toBe('phone');
     expect(breakpointFor(1024, LAYOUT)).toBe('1366');
-    expect(kpiCount(laptop.w, LAYOUT)).toBe(LAYOUT.bp['1366'].kpis);
-    expect(kpiCount(desktop.w, LAYOUT)).toBe(LAYOUT.bp['1920'].kpis);
     expect(gridCols(laptop.w, true, LAYOUT)).toBe(LAYOUT.bp['1366'].cols.list);
     expect(gridCols(phone.w, false, LAYOUT)).toBe(LAYOUT.bp.phone.cols);
   });
@@ -196,7 +194,8 @@ describe('the card grid: cards as tall as their content (T-2115)', () => {
     expect(LAYOUT.rows).toBeUndefined();
     expect(LAYOUT.maxCards).toBeUndefined();
     const src = readFileSync(fileURLToPath(new URL('../../components/ui/CardGrid.tsx', import.meta.url)), 'utf8');
-    expect(src).toMatch(/gridRowEnd/);
+    expect(src).toMatch(/el\.style\.gridRow = row/);   // T-2507 L: pinned by placeCards (its first row + its height)
+    expect(src).toMatch(/placeCards\(/);
     expect(src).not.toMatch(/layout-cards|card-scroll/);
   });
 });

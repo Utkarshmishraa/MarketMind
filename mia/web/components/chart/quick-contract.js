@@ -4,6 +4,14 @@
 // Charts model and the candle-history rules, ~14 KB gzip) loads only with the quick view's drawer or the Charts page.
 // Pure, no DOM, no network.
 export const INDEX_SYMBOLS = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'];
+// The indices with their names (the Charts rail, the Options index row, the News page's index filter; Fin NIFTY kept from
+// the old page, review should-fix).
+export const INDICES = [
+  {symbol: 'NIFTY', label: 'NIFTY 50'},
+  {symbol: 'BANKNIFTY', label: 'Bank NIFTY'},
+  {symbol: 'FINNIFTY', label: 'Fin NIFTY'},
+  {symbol: 'MIDCPNIFTY', label: 'Midcap NIFTY'},
+];
 /** NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY (an NSE: prefix and case ignored). */
 export const isIndexSymbol = s => INDEX_SYMBOLS.includes(String(s || '').trim().toUpperCase().replace(/^NSE:/, ''));
 const SYMBOL = /^[A-Z0-9&_.-]{1,40}$/;

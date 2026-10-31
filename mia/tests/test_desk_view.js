@@ -5,11 +5,8 @@ const NOW=Date.parse('2026-10-16T11:30:00+05:30');
 const item={event_at:new Date(NOW-300000).toISOString(),payload:{symbol:'NIFTY',price:100,contract:{tradingsymbol:'SIMULATED_CE',option_type:'CE',lot_size:65,expiry:'2026-10-27'},detail:{stop:80,targets:[130,150],reasons:['SIMULATED rule basis']}},liquidity:{ask:101.5,as_of:new Date(NOW-17000).toISOString()}};
 const src={monitor:{config:{quote_stale_seconds:120}},session:{mode:'LIVE'}};
 const row={key:'q:25100',kind:'idea',name:'SIMULATED NIFTY CE',src:item,idea:null,chip:{text:'DECIDE'},flags:[],test:true};
-test('age formats switch units without wall-clock input',()=>{
- assert.equal(V.fmtAge(75),'1 min');assert.equal(V.fmtAge(90),'1 min');/* T-1524: floored like the web */assert.equal(V.fmtAge(2800),'46 min');assert.equal(V.fmtAge(5520),'1 h 32 min');assert.equal(V.fmtAge(null),'UNKNOWN');
-});
-test('money and percent follow the Desk formatting contract',()=>{
- assert.equal(V.fmtRupees(1432.9),'₹1,433');assert.equal(V.fmtRupees(285000),'₹2,85,000');assert.equal(V.fmtRupees(62.7),'₹62.70');assert.equal(V.fmtRupees(-1300,true),'−₹1,300');assert.equal(V.fmtRupees(1950,true),'+₹1,950');assert.equal(V.fmtPct(.5),'0.5%');assert.equal(V.fmtPct(1.5,true),'+1.5%');assert.equal(V.fmtRupees(null),'UNKNOWN');
+test('T-2507: the Desk has no formatter of its own; ages and money come from the shared modules',()=>{
+ for(const name of ['fmtAge','fmtRupees','fmtPct'])assert.equal(V[name],undefined,name);
 });
 test('idea ticket preserves model levels, direction, horizon and rule basis',()=>{
  const t=V.ticketOf(row,[],src,NOW);
@@ -21,31 +18,7 @@ test('a cut value keeps an ellipsis and stays within the word limit',()=>{
  const cards=V.factCards([{n:4,id:'risk',title:'Risk',lines:[{k:'Worst case',v:'one two three four five six seven eight nine ten eleven twelve thirteen fourteen'}],notes:[]}]);
  assert.match(cards[0].rows[0].value,/ …$/);assert.ok(V.wordCount(cards[0].rows[0].value)<=12);assert.match(cards[0].rows[0].tip,/fourteen$/);
 });
-// T-1311 follow-up (replaces T-902's "broker GTT target first"): the ticket and the Levels card read MIA's levels from
-// level_sources.mia; the GTT stop / target are "your GTT", never SL or T1. Old code: T1 12.00 (the GTT target).
-test('T-1311: a position ticket takes SL and T1 from MIA levels and shows your GTT apart',()=>{
- const p={kind:'position',name:'SIMULATED gtt',chip:{text:'HOLD'},src:{side:'BUY',quantity:65,lot_size:65,avg_price:10,current_stop:8.4,targets:[11.5,12.5],ltp:11,
-  level_sources:{mia:{source:'MIA_RULE',stop:8.4,initial_stop:8.0,targets:[11.5,12.5]},yours:{source:'BROKER_GTT',gtt_stop:8,gtt_target:12,own_stop:null}},
-  broker_gtt:{status:'AVAILABLE',triggers:[{label:'STOP_TRIGGER',trigger:8,price:7.9,quantity:65,covers_position:true},{label:'TARGET_TRIGGER',trigger:12,price:11.9,quantity:65,covers_position:true}]}}};
- const t=V.ticketOf(p,[],src,NOW);
- assert.equal(t.stop.value,'8.40');assert.deepEqual(t.ladder.targets,[11.5,12.5]);assert.equal(t.targets[0].value,'11.50');
- assert.deepEqual(t.allTargets.map(x=>x.value),['11.50','12.50']);
- assert.equal(t.yours.label,'Your GTT');assert.equal(t.yours.text,'SL 8.00 / T 12.00');
- // no MIA levels: NO STOP and no target, even with a GTT on the broker
- const none=V.ticketOf({...p,src:{...p.src,current_stop:null,targets:[],level_sources:{mia:{source:'MIA_RULE',stop:null,targets:[]},yours:p.src.level_sources.yours}}},[],src,NOW);
- assert.equal(none.stop.value,'NO STOP');assert.deepEqual(none.targets,[]);assert.equal(none.yours.text,'SL 8.00 / T 12.00');
-});
-test('position ticket uses current stop, source quote age and no open P&L',()=>{
- const p={kind:'position',name:'SIMULATED position',chip:{text:'STOP REACHED'},product:'NRML',src:{side:'BUY',quantity:65,lot_size:65,avg_price:100,current_stop:90,targets:[130],level_sources:{mia:{source:'MIA_RULE',stop:90,targets:[130]}},ltp:89.5,quote_stale:true,quote_age_seconds:2800,pnl:-682.5}};
- const t=V.ticketOf(p,[],src,NOW);assert.equal(t.entry.value,'100.00');assert.equal(t.stop.value,'90.00');assert.equal(t.now.value,'89.50');assert.match(t.direction,/BUY 65 \(1 lot\)/);assert.match(t.age,/⏸ STALE · 46 min/);assert.doesNotMatch(t.age,/\d+ s/);assert.equal(t.ageState,'stale');assert.equal(t.basis.text,'Your trade');assert.doesNotMatch(JSON.stringify(t),/pnl|682|profit/i);
- assert.match(V.ticketOf(p,[],{...src,session:{mode:'CLOSED'}},NOW).age,/CLOSED/);
- // T-1327: priced from the stream's last trade (no trade since): never STALE / alerts paused by its age alone
- const last=V.ticketOf({...p,src:{...p.src,quote_stale:false,price_source:'KITE_WS_TICK_LAST',price_label:'last trade 10:44:00 · Kite stream (no trade since)'},priceWord:'last trade 10:44:00 · Kite stream (no trade since)'},[],src,NOW);
- assert.notEqual(last.ageState,'stale');assert.doesNotMatch(last.age,/STALE|paused/);assert.match(last.now.sub,/last trade/);
- // code review 23 Oct #1: the Tracker says stale (dead feed / sync too old): the last trade IS stale (old code: never)
- const dead=V.ticketOf({...p,src:{...p.src,quote_stale:true,price_source:'KITE_WS_TICK_LAST',price_label:'last trade 10:44:00 · Kite stream (no trade since)'},priceWord:'last trade 10:44:00 · Kite stream (no trade since)'},[],src,NOW);
- assert.equal(dead.ageState,'stale');assert.match(dead.age,/STALE · 46 min/);
-});
+// T-2507 B2: the position tickets (T-1311 GTT, T-1327 stream price) left the Desk with its trades lane; Trades owns them.
 test('waiting and watch tickets preserve their own known levels and unknowns',()=>{
  const waiting={kind:'waiting',name:'SIMULATED waiting',chip:{text:'WAITING'},src:{idea:{entry:90,stop:70,targets:[110],contract:item.payload.contract},liquidity:item.liquidity}};
  const t=V.ticketOf(waiting,[],src,NOW);assert.equal(t.entry.value,'90.00');assert.equal(t.stop.value,'70.00');assert.equal(t.targets[0].value,'110.00');assert.equal(t.status,'WAITING');
@@ -54,7 +27,7 @@ test('waiting and watch tickets preserve their own known levels and unknowns',()
  const unknown=V.ticketOf({...pick,src:{}},[],src,NOW);assert.equal(unknown.entry.value,'UNKNOWN');assert.equal(unknown.stop.value,'none set');
 });
 test('fact cards retain every source label, compact values and full safe tooltips',()=>{
- const lines=[{k:'1 lot',v:'risk to stop ₹1,300 + charges ₹62.7 + slippage ₹70.2 = ₹1,432.9'},{k:'Spread',v:'1.00 = ₹65/lot (2.5% of the 1-lot risk) · 0.50% (limit ≤ 2.5%)'},{k:'Quality checks',v:'PASS · 1 of 2 evaluated · edge NONE SHOWN'}];
+ const lines=[{k:'1 lot',v:'risk to stop ₹1,300 + charges ₹62.7 + slippage ₹70.2 = ₹1,433'},{k:'Spread',v:'1.00 = ₹65/lot (2.5% of the 1-lot risk) · 0.50% (limit ≤ 2.5%)'},{k:'Quality checks',v:'PASS · 1 of 2 evaluated · edge NONE SHOWN'}];
  const cards=V.factCards([{n:4,id:'risk',title:'Risk and size',lines,notes:['SIMULATED source'],actions:[]}]);
  assert.deepEqual(cards[0].rows.map(r=>r.key),lines.map(l=>l.k));assert.equal(cards[0].rows[0].label,'Loss at stop');assert.equal(cards[0].rows[0].value,'₹1,433 all-in');assert.equal(cards[0].rows[0].tip,lines[0].v);assert.match(cards[0].rows[1].value,/0.5%/);assert.ok(cards[0].rows.every(r=>V.wordCount(r.value)<=12));
 });
@@ -89,7 +62,7 @@ test('the Idea card drops the levels the ticket shows and keeps side, entry mech
 // T-891 (c): a fact line (label + value) is at most 12 words; long model text becomes a short value, never a mid-phrase cut
 test('long model lines become short label + value lines with the full text as the tooltip',()=>{
  const lines=[{k:'Volume / OI',v:'480 lots (limit ≥ 50 lots) · OI 5,200 lots (limit ≥ 500 lots)'},{k:'At current stop',v:'−₹650 if the stop 90.00 fills (from entry 100.00, gross: charges not included)'},
-  {k:'Open risk',v:'Open risk at the stops ₹1,724.28 (your tracked trades)'},{k:'Time',v:'plan exit 12:30 (60 min) · F&O close 15:40 · DTE 14 (calendar)'},{k:'Lots that fit',v:'Lots that fit: UNAVAILABLE (no server sizing for this row: Kite cash and charges unknown)'},
+  {k:'Open risk',v:'Open risk at the stops ₹1,724 (your tracked trades)'},{k:'Time',v:'plan exit 12:30 (60 min) · F&O close 15:40 · DTE 14 (calendar)'},{k:'Lots that fit',v:'Lots that fit: UNAVAILABLE (no server sizing for this row: Kite cash and charges unknown)'},
   {k:'Premium now',v:'now 101.50 (+1.5%) · 3 s (ask) · chase limit 10%'},{k:'Historical expectancy',v:'one two three four five six seven eight nine ten eleven twelve thirteen'}];
  const rows=V.factCards([{n:3,id:'evidence',title:'Evidence',lines,notes:[]}])[0].rows;
  const by=Object.fromEntries(rows.map(r=>[r.key,r]));
@@ -157,7 +130,7 @@ test('T-1512: the owner-reported dumps read as sentences, and the card face is 2
 // T-1512 + T-1120: the server's sizing facts line is one whole fact row per fact (never cut at 12 words)
 test('T-1512: the sizing facts line becomes whole fact rows, the first keeping its key and the line as tooltip',()=>{
  const LINE='1 lot costs ₹6,500 (premium ₹100.00 × lot size 65) · loss at stop ₹1,300 per lot · your Kite cash ₹2,85,000 covers 43 lots · charges per lot ₹62.70 · worst case per lot ₹6,512';
- const [card]=V.factCards([{n:4,id:'risk',title:'Risk and size',lines:[{k:'Sizing facts',v:LINE,tone:''},{k:'Open risk',v:'Open risk at the stops ₹1,724.28 (your tracked trades)'}],notes:[]}]);
+ const [card]=V.factCards([{n:4,id:'risk',title:'Risk and size',lines:[{k:'Sizing facts',v:LINE,tone:''},{k:'Open risk',v:'Open risk at the stops ₹1,724 (your tracked trades)'}],notes:[]}]);
  const sz=card.rows.filter(r=>/^Sizing facts/.test(r.key));
  assert.deepEqual(sz.map(r=>`${r.label} | ${r.value}`),['Cost of 1 lot | ₹6,500 (premium ₹100.00 × lot size 65)','Loss at stop | ₹1,300 per lot','Kite cash | ₹2,85,000 covers 43 lots','Charges per lot | ₹62.70','Worst case per lot | ₹6,512']);
  assert.equal(sz[0].key,'Sizing facts');assert.ok(sz.every(r=>r.tip===LINE));
@@ -193,13 +166,6 @@ test('T-1561: the closed-market Premium now row keeps its paise and "(market clo
 });
 
 // T-1645 (T-978): the backtest-results line, one wording for both Desks; null while the results are current or unknown
-test('backtestLine: stale results name their date and reason; with no date they say not current; current or unknown is no line',()=>{
- const stale=V.backtestLine({backtest_results:{stale:true,covered_through:'2026-10-15',message:'SIMULATED reason'}});
- assert.deepEqual(stale,{key:'backtest',tone:'warn',text:'⚠ Backtest results are from 15 Oct: the after-close run did not finish',title:'SIMULATED reason'});
- assert.equal(V.backtestLine({backtest_results:{stale:true,covered_through:null}}).text,'⚠ Backtest results are not current: the after-close run did not finish');   // one wording: ui-core/backtest-status.js
- assert.equal(V.backtestLine({backtest_results:{stale:false,covered_through:'2026-10-16'}}),null);
- assert.equal(V.backtestLine(null),null);
-});
 // T-1645: the framed Desk's alert-load and entries pills as the React Desk's lines (one wording)
 test('alertLoadLine: green or unknown says nothing; amber warns, red is bad, with the window and the flood threshold',()=>{
  assert.equal(V.alertLoadLine(null),null);

@@ -7,6 +7,7 @@ const path = require('node:path');
 const {test} = require('node:test');
 const dash = path.join(__dirname, '../web/lib/desk-logic');
 const M = require(path.join(dash, 'desk-model.js'));
+const R = require(path.join(dash, 'desk-rows.js'));
 const T = require(path.join(dash, 'desk-tour.js'));
 
 const NOW = Date.parse('2026-10-13T06:00:00Z');   // Tue 13 Oct 2026 11:30 IST (SIMULATED clock)
@@ -47,15 +48,15 @@ test('T-400 step 4: design 9.1 lines from item.sizing, risk_day, stop_check, tim
   // T-882: no 1R, daily budget or capital-cap lines (no personal rules), even when the budget body still carries them
   assert.equal(v('1R'), undefined); assert.equal(v('Daily budget'), undefined);
   assert.deepEqual(step.lines.map(l => l.k).slice(0, 6), ['Sizing facts', 'Open risk', '1 lot', 'Kite cash', 'Lots that fit', 'Worst case']);   // T-1120: the one facts line first
-  assert.equal(v('Open risk'), 'Open risk at the stops ₹1,724.28 (your tracked trades)');
+  assert.equal(v('Open risk'), 'Open risk at the stops ₹1,724 (your tracked trades)');
   assert.doesNotMatch(v('Open risk'), /budget|left|\bR\b|−₹1,411/);   // T-612.7 (Q3): no realised P&L figure
   assert.equal(v('Kite cash'), '₹2,85,000');
   // T-882: rupees only, no R multiple
-  assert.equal(v('1 lot'), 'risk to stop ₹1,300 + charges ₹62.7 + slippage ₹70.2 = ₹1,432.9');
+  assert.equal(v('1 lot'), 'risk to stop ₹1,300 + charges ₹63 + slippage ₹70 = ₹1,433');
   assert.equal(v('Lots that fit'), 'Lots that fit: 43 (by cash 43). Binding: cash.');
-  assert.equal(v('Worst case'), '₹6,512.4 per lot if the premium goes to zero');
+  assert.equal(v('Worst case'), '₹6,512 per lot if the premium goes to zero');
   assert.equal(v('Capital'), '1 lot ₹6,500');
-  assert.equal(v('Break-even'), '48.6 % after costs (40.0 % before) at t1');
+  assert.equal(v('Break-even'), '48.6% after costs (40.0% before) at t1');
   assert.match(v('Stop vs vol'), /1\.58 ATR\(15m\).*OK/);
   assert.match(v('Time'), /plan exit 15:15 \(225 min\) · Zerodha MIS square-off 15:26 \(MIS only\) · F&O close 15:40 · 7 calendar days to expiry \(5 trading days\)$/);   // T-1450: days to expiry in words, the day kind named
   assert.match(v('Theta'), /₹46\/lot to plan exit \(MODELLED\) · −14\.61 pts\/day/);   // T-887: no R against a 1R
@@ -93,7 +94,7 @@ test('cap line: today\'s new ideas past the daily cap fold at the bottom of To a
   assert.deepEqual(lane(open).rows.map(r => [r.key, Boolean(r.capped)]), [['q:B', false], ['q:C', false], ['q:A', true]]);   // the capped card stays below
   assert.equal(lane(M.buildDesk(s, {now: NOW, alertCap: null})).capped, 0);
   assert.equal(lane(M.buildDesk({...s, testQueue: s.monitor.queue}, {now: NOW, test: true, alertCap: 1})).capped, 0);
-  assert.equal(M.buildDesk(s, {now: NOW, alertCap: 1}).lanes.find(l => l.id === 'active').rows.length, 1);   // own trades untouched
+  assert.equal(R.buildDesk(s, {now: NOW, alertCap: 1}).lanes.find(l => l.id === 'active').rows.length, 1);   // own trades untouched (Charts rail)
 });
 
 test('flood mode: ACTION alerts grouped by type all day; CRITICAL never grouped; alerts on no row are listed', () => {
@@ -102,16 +103,18 @@ test('flood mode: ACTION alerts grouped by type all day; CRITICAL never grouped;
       {event_id: 'd1', event_at: iso(3), event_type: 'WATCH_LOST', tier: 'action'}]);   // T-890: a live no-row type (DAILY_BUDGET_LOW is retired)
   const calm = M.buildDesk(src({monitor: monitor({alerts})}), {now: NOW});
   assert.equal(calm.flood, null);
-  assert.equal(calm.byKey.get('pos:p1').alerts.filter(g => g.tier === 'action').length, 3);   // 20 min apart > 300 s window
+  assert.equal(R.buildDesk(src({monitor: monitor({alerts})}), {now: NOW}).byKey.get('pos:p1').alerts.filter(g => g.tier === 'action').length, 3);   // 20 min apart > 300 s window
   const fl = M.buildDesk(src({monitor: monitor({alerts, alert_stats: {flood: true, flood_threshold: 10, window_minutes: 10, current_window: 14}})}), {now: NOW});
-  const row = fl.byKey.get('pos:p1');
+  const row = R.buildDesk(src({monitor: monitor({alerts, alert_stats: {flood: true, flood_threshold: 10, window_minutes: 10, current_window: 14}})}), {now: NOW}).byKey.get('pos:p1');
   assert.equal(row.alerts.filter(g => g.tier === 'action').length, 1); assert.equal(row.alerts.find(g => g.tier === 'action').count, 3);
   assert.equal(row.alerts.filter(g => g.tier === 'critical').length, 2);
   assert.deepEqual(fl.flood.groups.map(g => [g.type, g.events, g.rows]), [['STOP_NEAR', 3, 1], ['WATCH_LOST', 1, 0]]);
+  // T-2507 B2: a group on your trade selects no Desk row (the trade is on Trades)
+  assert.deepEqual(fl.flood.groups.map(g => g.firstKey), [null, null]);
   assert.deepEqual(fl.looseOpen.map(g => g.id), ['d1']);
 });
 
-// T-1525: the shared fixture review a Tracker sends on a closed leg (trade_tracker/personal_trades.py closed_rule_review);
+// T-1525: the shared fixture review a Tracker sends on a closed leg (trades/personal_trades.py closed_rule_review);
 // the Desk row, its case step and the Review card render these checks and judge no rule themselves.
 const TRACKER_REVIEW = {verdict: 'RULES_BROKEN', broken: ['exitStop'], learn: 'Exit past the stop cost ₹312.00 (0.30 trade R): exit with a limit order when the stop is reached.',
   checks: [{id: 'stop', label: 'Stop recorded at entry', status: 'KEPT', detail: 'MIA rule stop 76.60'},

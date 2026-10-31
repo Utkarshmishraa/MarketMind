@@ -1,7 +1,7 @@
 # Rule changelog (owner 22 Oct 2026: "list out rules and strategies ... how we are improving the system").
 #
 # One entry per rule-version change of a strategy family: the idea families declared in config/rule_sets.yaml
-# (version = orchestrator/rule_version.py "<label>@<12 hex>") and the research strategies of
+# (version = ideas/rule_version.py "<label>@<12 hex>") and the research strategies of
 # config/research_strategies.yaml (version = their `version` field). DISPLAY AND HISTORY ONLY: nothing reads this file
 # to decide, gate, rank or size anything; GET /api/orchestrator/strategy-register shows it on Settings.
 #
@@ -11,7 +11,7 @@
 #
 # Fields: family, from_version (null = the first recorded version), to_version, date (commit date, IST), what, why,
 # evidence (commit and the file / source that states it), approval_ref (owner decision or "not recorded").
-# GUARD (orchestrator/tests/test_strategy_register.py): every CURRENT version of every family has an entry whose
+# GUARD (ideas/tests/test_strategy_register.py): every CURRENT version of every family has an entry whose
 # to_version equals it, so a rule change cannot ship without its changelog line.
 schema_version: 1
 entries:
@@ -142,7 +142,7 @@ entries:
     date: "2026-10-24"
     what: Backtest evidence only (live entries, levels, exits and the rule hash are unchanged) - a stock idea is now labelled over its own holding period, the live time limit (Flash 10 sessions, Short Term 63, an intraday cash short its entry session; ideas.yaml max_sessions via lifecycle.time_limit_sessions) instead of the 2-session option horizon, and the gap before the holdout is at least that long. backtest.yaml engine.equity horizon_sessions and short_intraday_only are retired. This changes which stock ideas the backtest gate holds - a Flash cell counts only once its 10-session window has closed.
     why: Quant review 24 Oct - Flash ideas run up to 10 sessions but were scored over 2, so a target reached on day 3-10 counted as NEITHER and stock verdicts were not a fair test. Offline rerun on the 22 Oct data (EQUITY layer, Linux copy) - BUY Flash cells had 6 symbol cells (2 negative, held - HERITGFOOD PULLBACK, SUPREMEIND BREAKOUT) and now have none, because no 10-session window from 15-22 Oct has closed yet; those ideas show no backtest figure (not held) until the windows close. SELL (intraday cash short) cells are unchanged.
-    evidence: T-1581; replay_lab/tests/test_t1581_stock_horizon.py; local-data/plugin-reviews/quant-specialist-2026-10-24.md section 2.3; Lopez de Prado 2018 ch. 7 (purging and embargo)
+    evidence: T-1581; backtest/tests/test_t1581_stock_horizon.py; local-data/plugin-reviews/quant-specialist-2026-10-24.md section 2.3; Lopez de Prado 2018 ch. 7 (purging and embargo)
     approval_ref: lead decision (T-1581, data correctness); owner informed in the T-1581 hand-back, 24 Oct 2026
   - {<<: *stockhorizon, family: PULLBACK, from_version: equity-pullback-v1@69245e2d9d92, to_version: equity-pullback-v1@69245e2d9d92}
 
@@ -154,7 +154,7 @@ entries:
     date: "2026-10-24"
     what: When a stock's tick_size is not in the loaded Kite catalogue (replay, hand-built contexts), stock idea levels (trigger-based target, stop) are rounded to NSE's price-band tick of the stock's close (below Rs 250 0.01, 250-1,000 0.05, above 1,000 0.10, above 5,000 0.50, above 10,000 1.00, above 20,000 5.00) instead of a flat 0.05. Live ideas with a catalogue tick are unchanged.
     why: The flat 0.05 put levels of stocks above Rs 1,000 off their real tick (for example 1025.05 on a 0.10 tick), and the code comment claiming it never could was wrong.
-    evidence: https://nsearchives.nseindia.com/content/circulars/CMTR67133.pdf (NSE/CMTR/67133, 13 Mar 2025, retrieved 24 Oct 2026); orchestrator/tests/test_t876_unsourced_values.py; T-1548
+    evidence: https://nsearchives.nseindia.com/content/circulars/CMTR67133.pdf (NSE/CMTR/67133, 13 Mar 2025, retrieved 24 Oct 2026); ideas/tests/test_t876_unsourced_values.py; T-1548
     approval_ref: lead decision (T-1548, data correctness against a primary source)
   - {<<: *tickbands, family: PULLBACK, from_version: equity-pullback-v1@69245e2d9d92, to_version: equity-pullback-v1@69245e2d9d92}
 
@@ -166,7 +166,7 @@ entries:
     date: "2026-10-24"
     what: ideas.yaml staged.stock_min_sessions_to_expiry 5 -> 3 NSE trading sessions (UNCALIBRATED) - a staged stock-option card keeps the current month on 4 and 3 sessions before expiry and takes the next month from 2 sessions before; cards in the last 4 sessions carry an expiry-week line (exit the same day). The intraday option family (options.min_days_to_expiry 7 calendar days) is unchanged.
     why: 21-23 Oct every staged stock-option card named the November contract and 377 of 439 taped quotes were THIN (86 %); the October contract at the same strike was far busier (21 Oct median 1,417 vs 62 lots a day, 237 of 239 pairs; 22 Oct 943 vs 61, 84 of 87). Not 2 sessions - carried overnight that meets physical-settlement delivery margin and the broker blocks fresh OTM buys on the last day before expiry.
-    evidence: T-1592; docs/reviews/2026-10/t1592-expiry-week-contract.md; orchestrator/tests/test_t1592_expiry_week_contract.py; Zerodha physical-settlement support pages and NSE/FAOP/68747 (retrieved 24 Oct 2026, cited in settings_registry rules.staged_stock_min_sessions_to_expiry)
+    evidence: T-1592; docs/reviews/2026-10/t1592-expiry-week-contract.md; ideas/tests/test_t1592_expiry_week_contract.py; Zerodha physical-settlement support pages and NSE/FAOP/68747 (retrieved 24 Oct 2026, cited in settings_registry rules.staged_stock_min_sessions_to_expiry)
     approval_ref: lead decision (T-1592, owner 24 Oct asked to fix thin contracts); owner confirmation wanted before the 17-20 Nov roll week
   - {<<: *expiryweek, family: STAGED_BREAKDOWN}
 
@@ -176,9 +176,9 @@ entries:
     from_version: staged-v1@d7e6fb9b69d8
     to_version: staged-v1@9abf56871757
     date: "2026-10-29"
-    what: New block ideas.yaml staged.loss_filters (mode enforce, stock ideas only, every value UNCALIBRATED) - at the activation instant a staged idea is not taken (IDEA_CANCELLED reason LOSS_FILTER) when (1) the NIFTY 50 has not moved the trade's way since the open, (2) the round-trip cost of a T1 exit is above 15 % of the T1 reward, or (3) a bearish (PE-buy) idea would activate after 285 minutes from the cash open (14:00 IST). Same function in the live pass and the backtest (orchestrator/ideas/loss_filters.py through staged.simulate_staged).
+    what: New block ideas.yaml staged.loss_filters (mode enforce, stock ideas only, every value UNCALIBRATED) - at the activation instant a staged idea is not taken (IDEA_CANCELLED reason LOSS_FILTER) when (1) the NIFTY 50 has not moved the trade's way since the open, (2) the round-trip cost of a T1 exit is above 15 % of the T1 reward, or (3) a bearish (PE-buy) idea would activate after 285 minutes from the cash open (14:00 IST). Same function in the live pass and the backtest (ideas/ideas/loss_filters.py through staged.simulate_staged).
     why: The T-869 pre-registered study (614 held-out sessions) found these filters cut the loss per trade in both families and both splits (CE all filters Rs -243 vs -479 per trade; PE -0.029 R, interval includes zero). Harm reduction only, not an edge; the family stays UNPROVEN and held by the backtest gate until a rebuilt backtest is not negative.
-    evidence: T-1006; docs/reviews/2026-10/t869-improvement-study.md; docs/reviews/2026-10/t869-preregistration.md; orchestrator/tests/test_t1006_loss_filters.py
+    evidence: T-1006; docs/reviews/2026-10/t869-improvement-study.md; docs/reviews/2026-10/t869-preregistration.md; ideas/tests/test_t1006_loss_filters.py
     approval_ref: owner rule "improve, never switch off" (18 Oct 2026); lead decision 29 Oct 2026 to ship with the night rebuild (T-1006)
   - {<<: *lossfilters, family: STAGED_BREAKDOWN}
   # ---- 31 Oct 2026: staged option times follow the session schedule (T-2500, risk audit T-2497 Q1 a)
@@ -187,9 +187,9 @@ entries:
     from_version: staged-v1@9abf56871757
     to_version: staged-v1@ad4e59a38a9c
     date: "2026-10-31"
-    what: ideas.yaml staged earliest 09:45 / latest_watch 14:30 / idea_expiry 15:00 become market_schedule anchors CM_CAS.open+30m / CM_CAS.close-45m / CM_CAS.close-15m (orchestrator/ideas/params.py staged_time) - the same clock times on a normal session, shifted with the session on special / short sessions and after the close moves to 15:30 (8 Dec). Thresholds unchanged.
-    why: The risk audit (T-2497) found fixed clock times in a time rule; the owner rule is that every time-of-day decision reads market_schedule. On a short session the entry cut-off still blocked (fail safe) but the watch and expiry times did not follow the session.
-    evidence: T-2500 commit e867cb9b5 (cherry-picked as 7342c1538 for the replay tools), test orchestrator/tests/test_t2500_staged_times_session_relative.py
+    what: ideas.yaml staged earliest 09:45 / latest_watch 14:30 / idea_expiry 15:00 become shared.session anchors CM_CAS.open+30m / CM_CAS.close-45m / CM_CAS.close-15m (ideas/ideas/params.py staged_time) - the same clock times on a normal session, shifted with the session on special / short sessions and after the close moves to 15:30 (8 Dec). Thresholds unchanged.
+    why: The risk audit (T-2497) found fixed clock times in a time rule; the owner rule is that every time-of-day decision reads shared.session. On a short session the entry cut-off still blocked (fail safe) but the watch and expiry times did not follow the session.
+    evidence: T-2500 commit e867cb9b5 (cherry-picked as 7342c1538 for the replay tools), test ideas/tests/test_t2500_staged_times_session_relative.py
     approval_ref: lead decision 31 Oct 2026 under the owner's mandate (T-2497 Q1 option a)
   - {<<: *stagedsession, family: STAGED_BREAKDOWN}
 
@@ -202,7 +202,7 @@ entries:
     date: "2026-10-24"
     what: ideas.yaml options.min_days_to_expiry 7 calendar days -> options.min_sessions_to_expiry 3 NSE trading sessions (UNCALIBRATED; the staged cards' floor and the one helper options.session_eligible) - the card keeps the current month on 4 and 3 sessions before expiry and takes the next month from 2 sessions before. options.exit_days_before_expiry 7 (closed a current-month idea at the latest bar, at once in a live pass) is retired - in the expiry week (E-4 on) the idea exits at that session's F&O close (15:40, the last 5-minute bar ending by it) and the card carries the expiry-week line. The backtest labels these trades the same way (one session, to the F&O close).
     why: 21-23 Oct all 55 cards of this family named the November contract and 52 of 54 quoted were THIN; the October contract at the same strike traded about 23x the volume. Replay of 21 Oct (recorded Kite bars, Linux copy) - the 11 ideas moved to October; lots traded by the entry time median 834 against 12, at least 100 lots by entry in 11 of 11 against 2 of 11; all 11 closed the same day, paper net Rs +5,046 (5 winners), where November closed 6 for Rs +9,888 and carried 5 (on the 5 pairs closed in both, Rs +2,847 against Rs +10,481). 22 Oct could not be scored (October bars recorded for 5 of 30 picks); 23 Oct (E-2) picks are unchanged.
-    evidence: T-1610; docs/reviews/2026-10/t1592-expiry-week-contract.md section 9; orchestrator/tests/test_t1610_intraday_expiry_week.py; replay_lab/tests/test_t1610_backtest_expiry_week.py; settings_registry rules.intraday_option_min_sessions_to_expiry (Zerodha physical-settlement pages, NSE Clearing 109/2018)
+    evidence: T-1610; docs/reviews/2026-10/t1592-expiry-week-contract.md section 9; ideas/tests/test_t1610_intraday_expiry_week.py; backtest/tests/test_t1610_backtest_expiry_week.py; settings_registry rules.intraday_option_min_sessions_to_expiry (Zerodha physical-settlement pages, NSE Clearing 109/2018)
     approval_ref: lead decision (T-1610, owner 24 Oct asked to fix thin contracts); owner confirmation wanted before the 17-20 Nov roll week
   - {<<: *intradayexpiry, family: INTRADAY_BREAKDOWN}
   - <<: *intradayexpiry
@@ -217,7 +217,7 @@ entries:
     date: "2026-10-28"
     what: signal_engine.yaml candidate_filters (VWAP side, PDH/PDL proximity, relative volume; all three OFF since T-303) is deleted and leaves this family's rule set (rule_sets.yaml). No signal, gate or exit changes - the filters were never on.
     why: Owner 28 Oct 2026 approved removing the blocks nothing used (flags trim audit item 5, docs/reviews/2026-10-28-flags-trim-audit.md); the declared rule set must match the config, so the version moves.
-    evidence: T-2122; signal_engine/tests/test_restart.py test_t2122_no_live_reconcile_sample
+    evidence: T-2122; collector/tests/test_restart.py test_t2122_no_live_reconcile_sample
     approval_ref: 'owner 28 Oct 2026: "Yes, remove 1-4" (T-2122)'
 
   # ---- research strategies (config/research_strategies.yaml), 15 Oct 2026 (T-776)

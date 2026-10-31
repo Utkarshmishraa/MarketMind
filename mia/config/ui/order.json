@@ -19,135 +19,69 @@
   },
   "desk": {
     "preopen": [
-      "active",
       "watch",
       "decide",
       "done"
     ],
     "session": [
-      "active",
       "decide",
       "watch",
       "done"
     ],
     "closed": [
-      "active",
       "done",
       "decide",
       "watch"
     ]
   },
   "dashboard": {
-    "preopen": [
-      "approve",
-      "brief",
-      "pre",
-      "niftyplan",
-      "recap",
-      "n50",
-      "sectors",
-      "moves",
-      "bank",
-      "breadth",
-      "oichain",
-      "plan",
-      "news",
-      "heat"
-    ],
-    "session": [
-      "approve",
-      "niftyplan",
-      "recap",
-      "n50",
-      "sectors",
-      "moves",
-      "bank",
-      "breadth",
-      "oichain",
-      "plan",
-      "news",
-      "heat",
-      "brief",
-      "pre"
-    ],
-    "closed": [
-      "approve",
-      "recap",
-      "niftyplan",
-      "n50",
-      "sectors",
-      "moves",
-      "bank",
-      "breadth",
-      "oichain",
-      "plan",
-      "news",
-      "heat",
-      "brief",
-      "pre"
-    ]
+    "preopen": ["desk", "phase", "niftyplan", "n50", "bank", "events", "sectors", "moves", "heat"],
+    "session": ["desk", "niftyplan", "n50", "bank", "events", "sectors", "moves", "heat", "phase"],
+    "closed": ["desk", "phase", "niftyplan", "n50", "bank", "events", "sectors", "moves", "heat"]
   },
   "options": {
     "preopen": [
       "ladder",
-      "pain",
       "change",
+      "signals",
       "means",
-      "atm",
-      "move",
       "liquidity",
-      "ref",
-      "tools",
+      "find",
       "nolive"
     ],
     "session": [
       "ladder",
       "change",
+      "signals",
       "means",
-      "atm",
       "liquidity",
-      "pain",
-      "move",
-      "tools",
-      "ref",
+      "find",
       "nolive"
     ],
     "closed": [
-      "move",
       "ladder",
       "change",
       "means",
-      "pain",
-      "atm",
+      "signals",
       "liquidity",
-      "ref",
-      "tools",
+      "find",
       "nolive"
     ]
   },
   "research": {
     "preopen": [
-      "price",
-      "levels",
-      "options",
-      "news",
+      "find",
       "ideas",
       "ask"
     ],
     "session": [
-      "price",
-      "levels",
-      "options",
+      "find",
       "ideas",
-      "news",
       "ask"
     ],
     "closed": [
-      "price",
+      "find",
       "ideas",
-      "levels",
-      "options",
-      "news",
       "ask"
     ]
   },

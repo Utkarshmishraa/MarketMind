@@ -11,7 +11,8 @@
 //   GTT / own stop on the contract, the idea's invalidation / trigger and your invalidation on the underlying).
 // Read-only research display: nothing here places, changes or suggests an order.
 import {ideaLevelsFor} from '@/lib/chart-history';
-import {INDEX_SYMBOLS, INDICES, contractLabel, isOptionTrade, tradeLines} from './model';
+import {INDEX_SYMBOLS, contractLabel, isOptionTrade, tradeLines} from './model';
+import {INDICES} from './quick-contract';
 
 const MONTHS = 'JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC';
 // The Kite tradingsymbol shapes the Tracker, the ideas and the server already carry (e.g. NIFTY26OCT25200CE,
@@ -71,17 +72,6 @@ export function pairForTrade(trade) {
   if (!trade) return null;
   return resolvePair({tradingsymbol: trade.tradingsymbol, exchange: trade.exchange, underlying: trade.underlying,
     kind: isOptionTrade(trade) ? 'OPTION' : trade.kind, label: contractLabel(trade)});
-}
-
-/** An option idea's pair (its exact contract; a missing contract symbol stays unavailable, never guessed). */
-export function pairForIdea(idea) {
-  if (String(idea?.kind || '').toUpperCase() !== 'OPTION') return null;
-  const c = idea.contract && typeof idea.contract === 'object' ? idea.contract : {};
-  const symbol = clean(c.tradingsymbol || idea.tradingsymbol);
-  if (!symbol) return null;
-  const pair = resolvePair({symbol, exchange: c.exchange || idea.option_exchange, underlying: idea.underlying || idea.symbol, kind: 'OPTION',
-    label: c.display_name || c.label || symbol});
-  return pair?.mode === 'pair' ? pair : null;
 }
 
 // ── aligned bars ───────────────────────────────────────────────────────────────────────────────────────────────

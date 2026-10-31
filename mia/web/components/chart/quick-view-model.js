@@ -5,9 +5,10 @@
 // `price` and `level_sources` blocks, the shell's alerts feed, the ideas list, the 5-minute candle history), and every
 // rule here is unit-tested (tests/t1475-contract-quick-view.test.js). Read-only research display: nothing here places,
 // changes or suggests an order.
+import {fixed} from '@/lib/ui-core/money.js';   // T-2507: the one price format (was chart/model.js fmtPrice)
 import {ideaLevelsFor} from '@/lib/chart-history';
 import {ageChip} from '@/lib/ui-core/age.js';
-import {contractLabel, fmtPrice, HISTORY_EXCHANGES, tradeLines} from './model';
+import {contractLabel, HISTORY_EXCHANGES, tradeLines} from './model';
 import {positionPriceStatus} from '../personal/live-prices';
 
 import {num, str, toMs} from './quick-contract';
@@ -108,7 +109,7 @@ export function quickFacts(c, queue) {
   let spread = f.spreadPct;
   if ((spread === null || spread === undefined) && f.bid > 0 && f.ask > 0 && f.ask >= f.bid) spread = ((f.ask - f.bid) / ((f.ask + f.bid) / 2)) * 100;
   if (spread !== null && spread !== undefined) {
-    out.push({id: 'spread', label: 'Bid / ask spread', value: `${spread.toFixed(2)}%${f.bid > 0 && f.ask > 0 ? ` (${fmtPrice(f.bid)} / ${fmtPrice(f.ask)})` : ''}`});
+    out.push({id: 'spread', label: 'Bid / ask spread', value: `${spread.toFixed(2)}%${f.bid > 0 && f.ask > 0 ? ` (${fixed(f.bid)} / ${fixed(f.ask)})` : ''}`});
   }
   const liq = f.liquidity || str(queue?.liquidity?.verdict) || null;
   if (liq) out.push({id: 'liquidity', label: 'Liquidity', value: liq});
@@ -122,7 +123,7 @@ export function quickLinks({position, idea}) {
   if (position) {
     const qty = Math.abs(Number(position.quantity) || 0).toLocaleString('en-IN');
     out.push({id: 'trade', kind: 'Your trade', status: position.status === 'OPEN' ? 'OPEN' : 'CLOSED',
-      text: `${position.side || ''} ${qty} · ${position.status === 'OPEN' ? 'open now' : 'closed'}${num(position.avg_price) !== null ? ` · average ${fmtPrice(position.avg_price)}` : ''}`.trim(),
+      text: `${position.side || ''} ${qty} · ${position.status === 'OPEN' ? 'open now' : 'closed'}${num(position.avg_price) !== null ? ` · average ${fixed(position.avg_price)}` : ''}`.trim(),
       href: '/personal-trades'});
   }
   if (idea) {
@@ -140,7 +141,7 @@ export function quickViewModel({contract, position = null, idea = null, queue = 
   const ltp = quickLtp({position, tick, facts: c.facts, lastCandle: Array.isArray(candles) ? candles.at(-1) : null, historySource, closed, nowMs});
   return {
     title, symbol: c.symbol, exchange: c.exchange,
-    ltp: {...ltp, text: ltp.value === null ? '—' : fmtPrice(ltp.value), ...ltpFreshness(ltp, {nowMs, staleSeconds, closed})},
+    ltp: {...ltp, text: ltp.value === null ? '—' : fixed(ltp.value), ...ltpFreshness(ltp, {nowMs, staleSeconds, closed})},
     levels: quickLevels({position, idea, symbol: c.symbol}),
     facts: quickFacts(c, queue),
     links: quickLinks({position, idea}),

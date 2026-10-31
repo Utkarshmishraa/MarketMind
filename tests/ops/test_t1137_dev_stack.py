@@ -45,7 +45,7 @@ def test_the_live_mirror_is_an_opt_in_read_only_add_on():
 
 def test_the_mirror_reaches_production_market_data_only():
     """Owner 25 Oct 2026: the dev web joins production's market-data-only network, never its whole backend (which
-    holds server, decisions and trades: broker and account reads). Old behaviour: it joined marketmind-prod_backend."""
+    holds server, ideas and trades: broker and account reads). Old behaviour: it joined marketmind-prod_backend."""
     import yaml
     mirror = yaml.safe_load((ROOT / "deploy" / "docker" / "compose.dev-mirror.yaml").read_text(encoding="utf-8"))
     compose = yaml.safe_load((ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8"))   # the app project

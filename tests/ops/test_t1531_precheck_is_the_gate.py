@@ -2,7 +2,7 @@
 repository is run by a gate suite.
 
 Before, precheck.sh copied the gate's web block and hand-listed eight Python test folders; it had drifted (no aiad, no
-test_restart_midday.py, no ADR-8 job, no TIMING handling), and 35 replay_lab test files and the ten Windows deploy
+test_restart_midday.py, no ADR-8 job, no TIMING handling), and 35 backtest test files and the ten Windows deploy
 script tests ran in no gate at all. Now precheck is `release-gate.sh --area <area> HEAD`, every gate job has an area
 (area_of), a subset run can never print the release verdict, and this file fails when a test file appears that no gate
 suite runs."""
@@ -179,9 +179,9 @@ def test_the_full_gate_has_no_area_from_the_environment():
 # ---- every test file is run by a gate suite -----------------------------------------------------------------------
 # Not tests, despite the name: modules of the product (the TEST/REPLAY mode switch and AIAD's test-mode gate) and the
 # runner `mm test-js` uses for mia/tests/*.js (the gate's nodetest job runs those files itself).
-NOT_TESTS = {"mia/orchestrator/test_mode.py", "aiad/src/aiad/api/test_gate.py", "scripts/test-js.sh"}
+NOT_TESTS = {"mia/ideas/test_mode.py", "aiad/src/aiad/api/test_gate.py", "scripts/test-js.sh"}
 # docs/ holds audit and review records (one-off scripts kept as evidence; their checks are suite tests now:
-# insight_data/tests/test_t372_definitions.py, trade_tracker/tests/test_t405_carried_legs.py). Nothing collects docs/.
+# market_data/tests/test_t372_definitions.py, trades/tests/test_t405_carried_legs.py). Nothing collects docs/.
 RECORDS = ("docs/",)
 
 
@@ -194,7 +194,7 @@ def _pytest_roots(tmp_path: Path) -> list[str]:
 @linux
 def test_every_python_test_file_is_under_a_gate_pytest_suite(tmp_path):
     roots = _pytest_roots(tmp_path)
-    assert "mia/replay_lab/tests" in roots and "mia/orchestrator/tests" in roots and "tests/ops" in roots, roots
+    assert "mia/backtest/tests" in roots and "mia/ideas/tests" in roots and "tests/ops" in roots, roots
     tests = [f for f in _git_files() if re.search(r"(^|/)(test_[^/]*|[^/]*_test)\.py$", f)]
     outside = [f for f in tests if f not in NOT_TESTS and not f.startswith(RECORDS)
                and not any(f == r or f.startswith(r + "/") for r in roots)]

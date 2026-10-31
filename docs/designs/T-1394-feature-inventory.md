@@ -5,9 +5,10 @@ the spec `docs/designs/T-1394-layout-system.md` (sections 2, 2.1, 2.2, 3, 5, 6.1
 `docs/designs/T-1394-mockup/index.html`. Owner, 23 Oct: "Make sure entire UI changes are made including AIAD screen, no
 duplicate information on multiple screens, layout should be followed, no existing feature should be removed."
 
-Guard: `mia/web/tests/e2e/t1394-feature-inventory.spec.ts`, driven by `t1394-feature-inventory.json` next to it. It
-checks the key controls and facts below on today's app (mocked backends, fixed clock). As each page moves, update the
-selector in the JSON to the item's new place. Never delete an item: an item leaves only with an owner decision recorded
+Guard: none since 30 Oct 2026. `mia/web/tests/e2e/t1394-feature-inventory.spec.ts` read `t1394-feature-inventory.json`
+next to it and checked the key controls and facts below on the app (mocked backends, fixed clock); the Playwright slimming
+of 30 Oct (commit `a4695626`) deleted the spec although `docs/reviews/2026-10-30-playwright-inventory.md` marked it KEEP.
+The JSON is still kept current: as each page moves, update the selector in the JSON to the item's new place. Never delete an item: an item leaves only with an owner decision recorded
 in this file.
 
 Status words:
@@ -92,9 +93,9 @@ the owner's written "remove".
 26. DESK-23: "Kept for review (not sent to you): N" popover.
 27. DESK-35: "Opening quiet" rule line ("new ideas are collected silently; CRITICAL still interrupts").
 28. DESK-41: List width grip (drag, arrow keys, double-click reset).
-29. DESK-42: Key-hint footer and the Desk keyboard (j/k, Enter, 1-7, a, Shift+A, s, c, f, g 1-4, ?, Esc).
+29. DESK-42: Key-hint footer and the Desk keyboard (j/k, Enter, 1-7, a, Shift+A, s, c, f, g 1-3 since T-2507 B2, ?, Esc).
 30. DESK-45: Copy Kite symbol / Open Kite / Chart buttons on the case header.
-31. DESK-47: Fact cards "My trade" (I took this → Link position, Skip, Track with this plan) and "Outcome". The 8 cards
+31. DESK-47: Fact cards "My trade" (I took this → Link position, Skip; Track with this plan left with the trades lane, T-2507 B2) and "Outcome". The 8 cards
     of 6.2 do not include them.
 32. DESK-49: Score card "Score X / 100 · how it is made". The spec invariant says no score wording. The owner must
     confirm its removal.
@@ -362,16 +363,16 @@ own output, captured before it was deleted (`mia/web/tests/fixtures/t1645-old-de
 | DESK-35 | Opening quiet rule line | alert bar | one state line over the case card | KEPT (T-1401) |
 | DESK-36 | URGENT / STALE PRICE / WARNING / NOTE fx-banner, Acknowledge all | alert bar | Alert box | MERGED (Alert box) |
 | DESK-37 | Entry alarm "Acknowledge / stop sound" | overlay | Alert box | MERGED (Alert box) |
-| DESK-38 | List lanes: My trades, Ideas (Decide now / Waiting), Hard to exit, Held by backtest | list column | list column: My trades, Decide now, Waiting for entry (head + nearest, rows on "all" at 1366), folded Done today · Hard to exit · Held by backtest | KEPT (T-1401); T-1580: Hard to exit and Held by backtest are one Take with care section (chips HARD TO EXIT, BACKTEST SAYS THIS LOSES) |
+| DESK-38 | List lanes: My trades, Ideas (Decide now / Waiting), Hard to exit, Held by backtest | list column | list column: My trades, Decide now, Waiting for entry (head + nearest, rows on "all" at 1366), folded Done today · Hard to exit · Held by backtest | KEPT (T-1401); T-1580: Hard to exit and Held by backtest are one Take with care section (chips HARD TO EXIT, BACKTEST SAYS THIS LOSES); T-2507 B2: My trades MOVED to Trades (one link line "n open trades ›" on the Desk); lanes Ready, Not takeable now, Done today |
 | DESK-39 | Lane folds, More / Show fewer, cap line, ended summary, new-rows pill | list column | list column | KEPT |
 | DESK-40 | Row card (glyph, distance, weak entry, chips, PAST SL) | list column | list column 4-line card | KEPT |
 | DESK-41 | List width grip | list column | kept on the list edge; the default width is the layout token (400 / 480), double-click resets to it | KEPT (T-1401) |
-| DESK-42 | Key hint footer + Desk keyboard (j/k, Enter, 1-7, a, Shift+A, s, c, f, g 1-4, ?, Esc) | list foot / keys | Desk ? sheet "Keys" (g then 1-6 now); the key hint line under the list on narrow screens | KEPT (T-1401) |
+| DESK-42 | Key hint footer + Desk keyboard (j/k, Enter, 1-7, a, Shift+A, s, c, f, g 1-4, ?, Esc) | list foot / keys | Desk ? sheet "Keys" (g then 1-3 since T-2507 B2); the key hint line under the list on narrow screens | KEPT (T-1401) |
 | DESK-43 | Case ticket (name, direction, status, horizon, age, measured / UNPROVEN) | case column | 3-line case card | KEPT |
 | DESK-44 | Levels E / SL / T1-T3 / NOW | case column | case card / "Premium today" card | KEPT |
 | DESK-45 | Copy Kite symbol, Open Kite, Chart, why? | case header | case card line 3 (Copy, Open Kite, Chart, why?) | KEPT (T-1401) |
 | DESK-46 | Decision bar (Track / Track anyway with reason / Reject; recorded only) | case column | case card decision buttons | KEPT |
-| DESK-47 | Fact cards "My trade" (I took this, Link position, Skip, Track with this plan) and "Outcome" | case column | card grid cards "My trade" and "Outcome" (with their buttons) | KEPT (T-1401) |
+| DESK-47 | Fact cards "My trade" (I took this, Link position, Skip, Track with this plan) and "Outcome" (T-2507 B2: Track with this plan left with the trades lane) | case column | card grid cards "My trade" and "Outcome" (with their buttons) | KEPT (T-1401) |
 | DESK-48 | Fact cards Alert, Idea, Evidence, Risk and size, Decision; plain "Four questions", "Money" | case column | card grid: Four questions, Money, Decision, Trade, Evidence, AI note, Idea, Alert, Risk, Outcome, Market context, Events, ranking (at most 10, the rest behind More (n)) | KEPT (T-1401) |
 | DESK-49 | Score card "Score X / 100" | case column | card "How the engine ranked this idea" ("Ranking points x of 100: an ordering aid, not a rating and not advice") | KEPT (T-1401, plain wording) |
 | DESK-50 | Row events + "Market context (Insight)" cards | case column | cards Events, Market | KEPT |
@@ -700,3 +701,43 @@ Endpoints: `GET /api/broker/kite/status`, `POST /api/broker/kite/complete`.
 | KCB-04 | Countdown "Returning to Settings in 3s" → /system | page | → System › Kite tab | MOVED |
 | KCB-05 | "Open Kite login again" link | page | same | KEPT |
 | KCB-06 | "Back to System" + "Log in only on the live desk PC" warning | page | same | KEPT |
+
+## 16. T-2507 one job per page (owner 31 Oct 2026, docs/designs/T-2507-one-job-per-page.md section 8)
+
+Moves and deletions of wave 2. Each deletion is the owner's design decision (one home per fact); the fact stays on its home.
+
+| ID | Feature | Was | Now | Status |
+|---|---|---|---|---|
+| INS-18 | "<index> today" card (day range, gap, breadth, spot timeline) | Options card | Dashboard index cards (index-day, the Dashboard's fact) | DELETED (owner, T-2507) |
+| INS-19 | Rules · Reference | Options card | "Rules and reference" drawer, from the Find a contract card | MOVED |
+| INS-31 | Near-price signals in plain words ("Calls being written at 25,050", lib/option-context) | Near-the-money counts card | Options card "Near-price signals" | MOVED (new words) |
+| INS-32 | Find a stock or option contract ("nifty nov 23000 ce") | picker above the page | Options card "Find a contract" | MOVED |
+| INS-33 | News on the symbol | research "News" card | link "News on <symbol> ›" to /news?symbol= | MOVED (link) |
+| INS-34 | Price card, Key levels card (walls, max pain, idea levels), Options picture card, Max pain card, OI share KPI | Options research / cards | header (price), Charts and Desk (levels), Options KPIs and ladder marker (walls, max pain, puts vs calls) | DELETED (owner, T-2507) |
+| CHART-06 | Level groups | toolbar groups | the "Lines" menu (three menus: Lines, Indicators, Options lines) | MOVED |
+| CHART-26 | Last candle time | KPI "Last candle" | the chart corner, with its age | MOVED |
+| CHART-27 | Ideas on this symbol | "On this symbol" card | card "Past ideas on this symbol" | MOVED |
+| CHART-28 | Option chain card (walls, max pain, PCR), "Levels drawn" table, On this symbol fills / P&L / MIA levels, Learn card | Charts cards | Options (walls), the one Trade levels list, Trades trade file ("Open in Trades ›"), the Help fold under the chart | DELETED (owner, T-2507) |
+| NEWS-19 | Market-wide stories (was "India effect, no stock named" + "Market-wide") | two News cards | one card and KPI "Market-wide" | MERGED |
+| NEWS-20 | Biggest move / Newest on yours / India effect / Newest story KPIs | News KPI strip | the row's move; KPIs Your trades and holdings, Watchlist and ideas, Market-wide, Newest, Feed | DELETED (owner, T-2507) |
+| TRD-16 | Fills sync | status pill | "Fills synced HH:MM" card footer (data-testid=fills-sync) | MOVED |
+| TRD-18 | Reconcile | status pill | a `<summary>` in the Trades list footer (data-testid=reconcile-state) | MOVED |
+| TRD-39 | Evening notes with screenshots | System › Checks notes form | Trades › History › "Journal and evening notes" (#evening-notes, data-testid=evening-notes) | MOVED |
+| PORT-23 | Holdings "Needs a look" KPI | – | Holdings KPI (data-kpi=needs) | NEW |
+| PORT-21 | Holdings Cash and Imported-list KPIs | Holdings KPI strip | cash: Desk › Size (money needed per lot); the imported list stays on its card | DELETED (owner, T-2507) |
+| DASH-16 | "My day, net" KPI and its drawer | Dashboard KPI | Trades KPI "Net today" (the home of net today) | DELETED (owner, T-2507) |
+| DASH-26 | "To approve on the Desk" card rows | Dashboard card | one line "N waiting ›" (data-testid=desk-waiting, DASH-41) linking the Desk | MOVED (link) |
+| DASH-29 | "Open the desk" link | Dashboard card | the "N waiting ›" line (DASH-41) | MERGED |
+| DASH-33..36 | KPIs Opening gap, Market trend, Next event, News on your trades | – | Dashboard KPI strip (data-kpi gap, trend, event, news) | NEW |
+| DASH-37..40 | Cards NIFTY plan, Bank NIFTY today, Events, phase card (Morning brief / Yesterday's result / Evening recap) | Morning brief, Levels to watch, Evening recap | Dashboard cards (data-card niftyplan, bank, events, phase) | MOVED |
+| DASH-41 | Ideas on the Desk ("N waiting ›", hidden at 0) | To approve card | Dashboard card line | NEW |
+| BT-03 | Idea families ranked | Backtest | "Idea types, ranked"; KPIs Make money, Lose money, Passed all tests, Trades tested, Results as of; Paper "Hit Target 1 before the stop" | RENAMED |
+| SHELL-14, DESK-08 | Mode chip "SHADOW · no orders" | header strip | the Ready chip ("Ready" / "1 to fix: …", opens Health); "No orders, decision support only" in the ? menu | DELETED (owner, T-2507 8.1) |
+| SHELL-15 | System health chip | header strip | the Ready chip | DELETED (owner, T-2507 8.1) |
+| SYS-02, SYS-21..27, SYS-13b | System › Checks tab (before you trade, evening notes, controls) | System tab | every check is a Health item with its fix in the drawer; evening notes in Trades › History › Journal (TRD-39); the alerts-per-day cap in Every setting | DELETED (owner, T-2507 8.1) |
+| SYS-13 | Health "Trading readiness" link to Checks | Health card | the card's own items and their drawers | DELETED (owner, T-2507) |
+| SYS-06 | Kite API use | Services KPI | System › Kite and accounts KPI "Kite API use" and card (`?view=kite`) | MOVED |
+| SYS-37 | Broker accounts and holdings import | `?view=accounts` | System › Kite and accounts (`?view=kite`) | MOVED |
+| SYS-12, SYS-42, SYS-43 | Jobs tab (job list, F&O ban-list loader) | `?view=jobs` | System › Services and jobs (`?view=services`) | MERGED |
+| SYS-16 | Research scans | Services "Jobs" card | the "Through the day" card's footer button (`data-card=jobs-other`) | MOVED |
+| SYS-17, SYS-28 | Every setting and its search | Services / `?view=settings` | System › Storage and settings card "Every setting" (`?view=storage`) | MOVED |

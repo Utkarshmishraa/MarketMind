@@ -3,10 +3,11 @@
 import { buildLevelLines, trendLines } from '@/lib/chart-history';
 import { clampAge, sourceClockSkewTitle } from '@/lib/ist-format';
 import { coarseDuration } from '@/lib/ui-core/age.js';
-import { phaseAt, sessionTimes, eraFor, hmText } from '@/components/dashboard/schedule';
+import { phaseAt, sessionTimes } from '@/lib/session-phase';
+import { eraFor, hmText } from '@/lib/market-calendar';
 import { computeIndicators } from './indicators';
 import {
-  ageState, closedCandles, closedDayNote, closeKnownMinFor, closeMarks, dataAsOf, emptyState, fillMarkers, fillsAsOf, fillsForTrade, freezeWindow, freezeZones,
+  ageState, closedCandles, closedDayNote, closeKnownMinFor, closeMarks, dataAsOf, emptyState, fillMarkers, fillsForTrade, freezeWindow, freezeZones,
   indicatorRules, isIndexSymbol, isIntraday, istDate, legendLine, UNDERLYING_FROZEN_NOTE,
 } from './model';
 import { paneLevels } from './pairing';
@@ -76,7 +77,7 @@ export function deriveChart({
   return {
     phase, times, closed, forming, formingEnd: split.formingEnd, zones, frozenNow, indexSeries, indicators, rules, weekly, intraday,
     trend,
-    lines: [...levelLines, ...ideaLines, ...closeLines, ...mineLines], mineNotes: mine.notes, fills, markers, fillsAsOf: fillsAsOf(journal),
+    lines: [...levelLines, ...ideaLines, ...closeLines, ...mineLines], mineNotes: mine.notes, fills, markers,
     underlyingNote, age, asOf, marketShut, lastPrice: lastBar ? lastBar.close : null,
     legend: legendLine({ closed, forming, formingEnd: split.formingEnd, timeframe, weekly }),
     empty: emptyState({ error, count: raw.length, phase, symbol: view.chartSymbol }),

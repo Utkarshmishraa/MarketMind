@@ -14,7 +14,7 @@ import {chartToggleDefaults, flipToggle, learnNotes, readChartToggles, toolbarBu
 import {LiveChartView} from '../components/chart/LiveChartView.jsx';
 import {deriveChart} from '../components/chart/derive.js';
 import {indexPicks, railModel, resolveView} from '../components/chart/model.js';
-import {pairForIdea} from '../components/chart/pairing.js';
+import {resolvePair} from '../components/chart/pairing.js';
 import {drawnLines, priceLineOptions} from '../components/chart/display.js';
 import {configContext} from './support/config-context.js';
 
@@ -43,7 +43,7 @@ describe('T-2320 the OI overlay from a chain answer', () => {
     expect(o).toMatchObject({state: 'ready', stale: false, closed: false, missing: []});
     expect(o.lines.map(l => [l.id, l.price, l.title, l.lineStyle, l.group])).toEqual([
       ['oi:support', 25000, 'PUT OI 25,000 · +4,12,300 today', 0, 'oi'],
-      ['oi:resist', 25300, 'CALL OI 25,300 · -2,30,500 today · weak', 0, 'oi'],
+      ['oi:resist', 25300, 'CALL OI 25,300 · −2,30,500 today · weak', 0, 'oi'],
       ['oi:maxPain', 25150, 'MAX PAIN 25,150', 4, 'oi'],
     ]);
     for (const l of o.lines) expect(l.source).toBe('from the option chain, as of 11:40');
@@ -80,7 +80,7 @@ describe('T-2320 the OI overlay from a chain answer', () => {
       {on: ALL_ON, symbol: 'NIFTY', nowMs: at('2026-10-07', '22:00')});
     expect(fallback.lines).toEqual([]);
     expect(fallback.missing).toEqual(['support', 'resist', 'maxPain', 'pcr']);
-    expect(fallback.note).toContain('not in this chain answer: Put OI wall, Call OI wall, Max pain, PCR');
+    expect(fallback.note).toContain('not in this chain answer: Most put positions, Most call positions, Least paid out at expiry, Puts vs calls');
   });
 
   it('nothing on reads nothing; a stock has no chain; loading and a failed read are said, never drawn', () => {
@@ -90,8 +90,8 @@ describe('T-2320 the OI overlay from a chain answer', () => {
     expect(oiOverlay(null, {on: ALL_ON, symbol: 'NIFTY', error: 'HTTP 503'}).note).toBe('Option chain of NIFTY unavailable (HTTP 503); no OI levels drawn.');
     expect(oiSymbol(resolveView({kind: 'index', symbol: 'BANKNIFTY'}, []), null)).toBe('BANKNIFTY');
     expect(oiSymbol(resolveView({kind: 'stock', symbol: 'RELIANCE'}, []), null)).toBeNull();
-    const idea = {id: 'I', kind: 'OPTION', symbol: 'NIFTY', underlying: 'NIFTY', option_type: 'CE', contract: {tradingsymbol: 'NIFTY26O1325200CE', exchange: 'NFO'}};
-    expect(oiSymbol(resolveView({kind: 'stock', symbol: 'NIFTY26O1325200CE', exchange: 'NFO'}, []), pairForIdea(idea))).toBe('NIFTY');
+    const pair = resolvePair({symbol: 'NIFTY26O1325200CE', exchange: 'NFO', underlying: 'NIFTY', kind: 'OPTION'});
+    expect(oiSymbol(resolveView({kind: 'stock', symbol: 'NIFTY26O1325200CE', exchange: 'NFO'}, []), pair)).toBe('NIFTY');
   });
 
   it('an OI line keeps its title and axis label on the chart and passes the show filter', () => {
@@ -130,7 +130,7 @@ describe('T-2320 the Option chain switches of the toolbar', () => {
     expect(src).toMatch(/T-2323/);
   });
 
-  it('the page shows the OI note, the Option chain card and the Learn notes; the chart reads the chain only when a switch is on', () => {
+  it('the page shows the OI note and the Help notes, no Option chain card (Options owns the walls, T-2507); the chart reads the chain only when a switch is on', () => {
     const view = resolveView({kind: 'index', symbol: 'NIFTY'}, []);
     const t = chartToggleDefaults();
     const {schedule, calendar, staleSeconds} = configContext();
@@ -141,12 +141,13 @@ describe('T-2320 the Option chain switches of the toolbar', () => {
     const oi = oiOverlay(CHAIN, {on: ALL_ON, symbol: 'NIFTY', nowMs: NOW, staleAfterS: 120});
     const noop = () => {};
     const html = render(<LiveChartView d={{...d, lines: [...d.lines, ...oi.lines]}} view={view} sections={railModel({})} indices={indexPicks()} selectedKey="index:NIFTY"
-      range="1D" timeframe="5minute" {...t} oiOn={ALL_ON} oiSymbol="NIFTY" oi={oi} learn loading={false} note="" readout="" showTable={false}
+      range="1D" timeframe="5minute" {...t} oiOn={ALL_ON} oiSymbol="NIFTY" oi={oi} loading={false} note="" readout="" showTable={false}
       symbolIdeas={[]} stockValue="" onSelect={noop} onStockChange={noop} onStockSubmit={noop} onRange={noop} onTimeframe={noop} onRefresh={noop}
       onFocusLevel={noop} onToggleTable={noop} onToggle={noop} chartSlot={<div />} />);
     expect(html).toMatch(/data-testid="live-chart-oi-note"[^>]*data-oi-state="ready"/);
     expect(text(html)).toContain('OI levels of NIFTY (expiry 2026-10-13) from the option chain, as of 11:40');
-    expect(text(html)).toMatch(/Option chain context · walls held no more often than other strikes \(10 sessions\).*Most put OI 25,000 · \+4,12,300 today.*Most call OI 25,300 · -2,30,500 today · weak.*Max pain 25,150.*PCR \(OI\) 0\.87/);
+    expect(html).not.toContain('data-testid="live-chart-oi-card"');   // T-2507: the walls' figures are the Options page's
+    expect(text(html)).not.toMatch(/PCR \(OI\)|Most put OI 25,000/);
     expect(html).toMatch(/data-testid="live-chart-level"[^>]*aria-label="Focus chart on PUT OI 25,000/);
     expect(text(html)).toContain('from the option chain, as of 11:40');   // the Levels card names the source under each OI line
     for (const t2 of OI_TOGGLES) {

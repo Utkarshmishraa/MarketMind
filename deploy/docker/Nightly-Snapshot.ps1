@@ -12,7 +12,7 @@
   snapshot, appends a "skipped" line to nightly.jsonl and exits 0; the next night's 04:30 run takes it. Trading days
   come from mia\config\market_calendar.json (the NSE holiday list the batch scheduler uses): a weekday that is not a
   listed holiday. A calendar that is missing, unreadable or for another year counts every weekday as a trading day
-  (fail safe, as market_schedule's UNKNOWN). -Now, -SnapshotRoot, -CalendarFile and -RunDockerScript exist for the
+  (fail safe, as shared.session's UNKNOWN). -Now, -SnapshotRoot, -CalendarFile and -RunDockerScript exist for the
   fixed-clock test (deploy\docker\tests\Test-NightlySnapshotHold.ps1).
 
   T-1066 (owner 19 Oct): after the snapshot, Mirror-Archive.ps1 copies the finished Kite-data archive days (the 16:45

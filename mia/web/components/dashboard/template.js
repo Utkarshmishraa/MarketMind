@@ -1,58 +1,53 @@
-// T-1402 P3 (T-1394 section 6.1): the Dashboard's KPI strip on the one-layout template. Pure: the page's read model
-// (Dashboard.jsx buildView) in, the six KPIs out, each with its source field, its age and its colour rule. No index
-// price, India VIX, session, Kite or open risk here: those live once, in the Market & status panel. Unit-tested in
+// T-1402 P3 / T-2507 (design 8.2): the Dashboard's KPI strip on the one-layout template. Pure: the page's read model
+// (Dashboard.jsx buildView) in, the six KPIs out in the design's order (Opening gap, Market trend, Stocks up / down,
+// Sectors up, Next event, News on your trades), each with its source field, its age and its colour rule. No index price,
+// India VIX, session, Kite, open risk or day net here: the header strip and Trades show them once. Unit-tested in
 // tests/dashboard.test.jsx.
-import {kpiMoney} from '../../lib/ui-core/money.js';
-import {isNum, price, signedPct, withoutUnavailable} from './model';
+import {isNum, nextEvent, withoutUnavailable} from './model';
+import {signedNumber, moveText} from '../../lib/ui-core/money.js';
+import {monitorSymbols, storiesAbout} from '../../lib/story-match.js';
 import {WHY} from './teaching';
 
 const n = v => Number(v);
-// KPI text budget (layout.json text.kpiChangeMax = 12): a change longer than that is cut with an ellipsis
-const fit = (text, max = 12) => (String(text).length <= max ? String(text) : `${String(text).slice(0, max - 1)}…`);
 
-/** The trader's symbols: the underlyings of the open trades and of the ideas waiting on the Desk (monitor payload). */
-export function mySymbols(monitor) {
-  const out = new Set();
-  const under = v => String(v || '').toUpperCase().match(/^[A-Z&-]+/)?.[0] || '';
-  for (const row of monitor?.active || []) {
-    const s = row.underlying || row.symbol || under(row.tradingsymbol);
-    if (s) out.add(String(s).toUpperCase());
-  }
-  for (const item of monitor?.queue?.items || []) {
-    const s = item.symbol || item.payload?.contract?.underlying || under(item.payload?.contract?.tradingsymbol);
-    if (s) out.add(String(s).toUpperCase());
-  }
-  return [...out];
-}
-
-const tickersOf = story => (Array.isArray(story?.tickers) ? story.tickers : [])
-  .map(t => String(typeof t === 'string' ? t : t?.symbol || t?.ticker || '').toUpperCase()).filter(Boolean);
-
-/** Market news for the page: the newest stories (one card), and the ones naming the trader's symbols (one KPI). */
+/** News on the trader's own trades and waiting ideas: the count of stories that name one of their symbols (the one
+ *  story matcher, lib/story-match.js); the stories themselves are read on the News page. */
 export function newsView(news, monitor) {
   const body = news?.data || null;
   const items = Array.isArray(body?.items) ? body.items : [];
-  const mine = new Set(mySymbols(monitor));
-  const time = s => Date.parse(s?.publishedAt || s?.published_at || '') || 0;
-  const newest = [...items].sort((a, b) => time(b) - time(a));
-  const about = newest.filter(s => tickersOf(s).some(t => mine.has(t)));
-  const named = [...new Set(about.flatMap(s => tickersOf(s).filter(t => mine.has(t))))];
+  const mine = monitorSymbols(monitor);
+  const byMine = storiesAbout(items, mine);   // T-2507 audit M10: the one story-to-symbol matcher
+  const about = new Set([...byMine.values()].flat());
   return {available: Boolean(body), error: news?.error || '', loading: !body && !news?.error, asOf: body?.fetchedAt || null,
-    stories: newest, about, named, symbols: [...mine]};
+    count: about.size, named: [...byMine.keys()], symbols: mine};
 }
 
-/**
- * The six KPIs in the designer's order (spec 6.1): Stocks up / down, Sectors up, NIFTY range today, My day net,
- * News on your stocks, Gap at the open (6th: hidden at 1366, one click away in the 5th KPI's drawer).
- */
+/** The phase-aware opening gap (design 8.2): the indicative pre-open price against the close before 09:15 (the
+ *  schedule's open), the gap in points after it; "Closed until Mon 09:15" on a weekend or a holiday. */
+function openingGap(view) {
+  if (view.closedUntil) return {value: view.closedUntil.text.replace(/^Closed until /, ''), unit: '', change: 'market closed', state: 'info', label: 'Closed until'};
+  const g = view.gap || {};
+  if (!isNum(g.value)) return {value: null, reason: withoutUnavailable(g.text || 'not known')};
+  const pre = g.basis === 'indicative_preopen';
+  return {value: isNum(g.pts) ? signedNumber(g.pts, 0) : null, unit: 'pts', change: pre ? `pre-open price vs close · ${moveText(g.value, 2)}` : moveText(g.value, 2),
+    changeValue: g.value, numeric: g.value, rules: [{op: '<', value: 0, state: 'act'}, {op: '>', value: 0, state: 'ok'}]};
+}
+
+/** The six KPIs in the design's order (8.2). */
 export function dashboardKpis(view) {
   const closed = Boolean(view.closed);
   const stale = view.staleSeconds ?? undefined;
   const indexAsOf = view.indexAsOf || null;
   const indexError = view.indexError || '';
   const b = view.breadth;
-  const nifty = view.nifty;
   const unavailable = reason => ({value: null, reason});
+
+  const {label: gapLabel, ...gap} = openingGap(view);
+
+  const trend = view.trend || {};
+  const trendKpi = view.planLoading ? {value: null, loading: true}
+    : trend.value ? {value: trend.value, state: trend.stale ? 'act' : 'info', change: trend.stale || undefined}
+      : unavailable(withoutUnavailable(trend.reason || 'no market trend reading'));
 
   const stocks = isNum(b?.advances) && isNum(b?.declines)
     ? {value: `${b.advances} / ${b.declines}`, change: isNum(b.quoted) ? `of ${b.quoted}` : 'of ?', numeric: n(b.advances) - n(b.declines),
@@ -68,51 +63,33 @@ export function dashboardKpis(view) {
       rules: [{op: '<', value: 0, state: 'act'}, {op: '>', value: 0, state: 'ok'}]}
     : unavailable(view.heatError || 'needs company quotes');
 
-  // a zero-width pre-open tick (high = low) is not a day range yet
-  const range = nifty && isNum(nifty.high) && isNum(nifty.low) && n(nifty.high) > n(nifty.low)
-    ? {value: (n(nifty.high) - n(nifty.low)).toLocaleString('en-IN', {maximumFractionDigits: 0}), unit: 'pts', change: fit(`low ${price(nifty.low, 0)}`)}
-    : unavailable(indexError || (nifty && isNum(nifty.high) && n(nifty.high) === n(nifty.low) ? 'one price so far: no day range yet' : 'NIFTY high and low not in the index feed'));
-
-  const day = view.yourDay || {};
-  const myDay = day.loading ? {value: null, loading: true}
-    : day.private ? {value: 'Private', change: 'owner only', state: 'info'}
-    : isNum(day.net) ? {value: kpiMoney(day.net, {sign: true}), change: isNum(day.trades) ? fit(`${day.wins ?? '?'} of ${day.trades} won`) : '',
-      changeValue: day.net, changeKind: 'money', numeric: day.net, rules: [{op: '<', value: 0, state: 'crit'}, {op: '>', value: 0, state: 'ok'}]}
-      : unavailable(day.contractReason ? `net not known: ${day.contractReason}` : withoutUnavailable(day.sub || 'Trade Tracker day summary not available'));
+  const ev = nextEvent(view.events);
+  const eventKpi = view.planLoading ? {value: null, loading: true}
+    : ev ? {value: ev.text, change: `${ev.when}${ev.more > 0 ? ` · ${ev.more} more` : ''}`, state: 'info'}
+      : view.events?.groups?.length ? {value: 'None listed', change: view.events.groups.at(-1).when, state: 'info'}
+        : unavailable(view.planError ? `pre-market plan: ${view.planError}` : 'the event calendar was not read');
 
   const news = view.news || {};
   const newsKpi = news.loading ? {value: null, loading: true}
-    : news.available ? {value: String(news.about.length), unit: news.about.length === 1 ? 'story' : 'stories',
-      change: news.named.length ? fit(news.named.join(', ')) : news.symbols.length ? 'none named' : 'no trades open',
-      state: news.about.length ? 'dec' : 'info'}
+    : news.available ? {value: String(news.count), unit: news.count === 1 ? 'story' : 'stories',
+      change: news.named.length ? news.named.join(', ') : news.symbols.length ? 'none named' : 'no trades or ideas',
+      state: news.count ? 'dec' : 'info'}
       : unavailable(news.error ? `news feed: ${news.error}` : 'news feed not read');
 
-  const g = view.gap || {};
-  const gap = isNum(g.value)
-    ? {value: `${g.value > 0 ? '+' : g.value < 0 ? '−' : ''}${Math.abs(g.value).toFixed(2)}`, unit: '%', change: g.value > 0 ? 'gap up' : g.value < 0 ? 'gap down' : 'flat open',
-      changeValue: g.value}
-    : unavailable(withoutUnavailable(g.text || 'not known'));
-
   return [
+    {id: 'gap', label: gapLabel || 'Opening gap', ...gap, asOf: indexAsOf, staleAfterS: stale, closed,
+      help: 'NIFTY 50 at the open against the previous close, in points. Before the open it is the pre-open price against the close; not known before pre-open prices arrive.',
+      source: 'market/indices indices[NIFTY].open (pre-open: last) vs previous_close; next session from the served schedule'},
+    {id: 'trend', label: 'Market trend', ...trendKpi, asOf: trend.asOf || view.planAsOf || null, staleAfterS: 24 * 3600, help: WHY.trend,
+      source: 'premarket-plan session_plan.bias (the Orchestrator regime snapshot)'},
     {id: 'stocks', label: 'Stocks up / down', ...stocks, asOf: indexAsOf, staleAfterS: stale, closed, help: WHY.breadth,
       source: 'market/indices breadth.advances / declines / constituents_quoted (the shell\'s one read)'},
     {id: 'sectors', label: 'Sectors up', ...sectorsUp, asOf: view.heatAsOf || null, staleAfterS: stale, closed, help: WHY.sectors,
       source: 'dashboard members + quotes: sector averages of the selected index'},
-    {id: 'range', label: 'NIFTY range today', ...range, asOf: indexAsOf, staleAfterS: stale, closed,
-      help: 'How far NIFTY 50 has travelled today: high minus low, in points. A range, not the price (the price is in the Market panel).',
-      source: 'market/indices indices[NIFTY].high - low'},
-    // T-2113: the tile's age is the day net's own as-of (its oldest price), closed / STALE as the Tracker says
-    {id: 'day', label: 'My day, net', ...myDay, staleAfterS: 120, ...(day.dayNet?.age || {asOf: view.monitorAsOf || null}), help: WHY.day,
-      source: `Trade Tracker day_net (monitor closed_today.day): ${day.dayNet?.source || 'realised + open P&L - charges paid today'}`},
-    {id: 'news', label: 'News on your stocks', ...newsKpi, asOf: news.asOf || null, staleAfterS: 900,
-      help: 'Stories in the news feed that name a stock you hold or an idea waiting on the Desk (the feed links a story to a stock when the story names it).',
-      source: 'News feed: stories that name your symbols (Desk monitor, active and queued)'},
-    {id: 'gap', label: 'Gap at the open', ...gap, asOf: indexAsOf, staleAfterS: stale, closed,
-      help: 'Today\'s open (indicative during the pre-open) against the previous close. Not known before pre-open prices arrive.',
-      source: 'market/indices indices[NIFTY].open vs previous_close'},
-  ].map(k => (view.indexLoading && ['stocks', 'range', 'gap'].includes(k.id) ? {...k, value: null, loading: true, change: undefined, reason: undefined}
+    {id: 'event', label: 'Next event', ...eventKpi, asOf: view.planAsOf || null, staleAfterS: 24 * 3600, help: WHY.events,
+      source: 'premarket-plan calendar.events_today (config/event_calendar.yaml); after the close calendar.events_next'},
+    {id: 'news', label: 'News on your trades', ...newsKpi, asOf: news.asOf || null, staleAfterS: 900, help: WHY.news,
+      source: 'News feed: stories that name your symbols (Desk monitor, open trades and waiting ideas)'},
+  ].map(k => (view.indexLoading && ['gap', 'stocks'].includes(k.id) && !view.closedUntil ? {...k, value: null, loading: true, change: undefined, reason: undefined}
     : k.value === null && !k.loading ? {...k, change: undefined} : k));   // T-584: reading, not "Not available", before the first index answer
 }
-
-/** A move with its sign and arrow ("▲ +0.75%"), for card rows. */
-export const moveText = v => signedPct(v);

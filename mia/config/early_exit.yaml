@@ -3,10 +3,10 @@
 # adverse-move evidence, while the trade is open and BEFORE the rule stop. Display and alert only: it never moves, tightens
 # or replaces a stop (R-083), never places or modifies an order, and never changes a trading value. The rule stop stays the
 # only exit level; a warning says "consider exiting before the stop: <reason>".
-# Consumed by orchestrator/ideas/early_exit.py. Every value is an UNCALIBRATED default: the study in
-# docs/reviews/2026-10/14-early-exit-study.md reports hit and false-alarm rates (replay_lab/tools/early_exit_study.py);
+# Consumed by ideas/ideas/early_exit.py. Every value is an UNCALIBRATED default: the study in
+# docs/reviews/2026-10/14-early-exit-study.md reports hit and false-alarm rates (backtest/tools/early_exit_study.py);
 # nothing here was tuned to it. Each cause fires ONCE per position per cause (persisted); alerts are ACTION tier and
-# grouped by orchestrator/alert_budget.py. An invalid file switches the feature off with a visible reason (it never raises
+# grouped by ideas/alert_budget.py. An invalid file switches the feature off with a visible reason (it never raises
 # into the monitor read).
 schema_version: 1
 enabled: true

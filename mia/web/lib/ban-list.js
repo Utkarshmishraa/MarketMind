@@ -1,7 +1,27 @@
 // T-216: manual F&O ban-list load (Batch page). Pure helpers so parsing and validation are tested without rendering.
 // Accepted input: (a) NSE's csv text ("Securities in Ban For Trade Date 06-OCT-2026:" then "1,SYMBOL" rows),
 // (b) one symbol per line, (c) comma/space separated symbols.
-import {nearestSession, phaseAt} from '@/components/dashboard/schedule';
+import {nearestSession} from './market-calendar.js';
+import {phaseAt} from './session-phase.js';
+import {orchestratorBaseUrl} from './backend-transport.js';
+
+/**
+ * T-2507 wave 1 (audit M12): THE state of today's F&O ban list from batch-health's `ban_list` block (the nightly job and
+ * its retry timer). -> {state, session, hint}
+ *   state: 'unread' (no batch-health answer) | 'not-reported' (no ban_list block) | 'no-session' (no market session today)
+ *          | 'loaded' | 'missing' (a trading day and not loaded: ban status unknown, stock-option ideas fail closed)
+ *   hint:  the manual-load line when missing, else null.
+ */
+export function banListState(health) {
+  if (!health) return {state: 'unread', session: null, hint: null};
+  const ban = health.ban_list;
+  if (!ban || typeof ban !== 'object') return {state: 'not-reported', session: null, hint: null};
+  const session = ban.session || null;
+  if (!ban.trading_day) return {state: 'no-session', session, hint: null};
+  if (ban.loaded) return {state: 'loaded', session, hint: null};
+  return {state: 'missing', session, hint: `Today's (${session}) F&O ban list was not loaded by the nightly job, so ban status is unknown. `
+    + 'Paste the NSE list into the "Load F&O ban list" panel below (the retry timer also keeps trying).'};
+}
 
 export const SYMBOL_PATTERN = /^[A-Z0-9&-]{1,32}$/;
 export const MAX_SYMBOLS = 500;
@@ -50,7 +70,7 @@ export function parseBanListText(text) {
 /** Default trade date: today while today's session is still to come or running; once it is over (and on a weekend or
  *  holiday) the next session, since the list published in the evening is for the NEXT trading day. Time-awareness G10
  *  #3: the day facts are the server schedule reader's (`schedule` = config/context schedule with session_days,
- *  components/dashboard/schedule.js), so holidays and special sessions count (old code: its own 16:00 roll and a weekend
+ *  lib/market-calendar.js), so holidays and special sessions count (old code: its own 16:00 roll and a weekend
  *  skip, holidays unknown). '' when the calendar cannot say: the trader picks the date. */
 export function defaultBanDate(now = new Date(), schedule = null) {
   const phase = phaseAt({schedule}, now);
@@ -69,6 +89,38 @@ export function buildBanPayload({text, date, noBans}) {
   if (!noBans && !parsed.symbols.length) return {ok: false, error: 'Paste at least one symbol, or tick "No stocks in ban" if the list is empty.'};
   return {ok: true, payload: {symbols: parsed.symbols, as_of: date, source: 'MANUAL'},
     summary: parsed.symbols.length ? `${parsed.symbols.length} symbol${parsed.symbols.length === 1 ? '' : 's'}` : 'no stocks in ban'};
+}
+
+const NSE_MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+/** "08-OCT-2026", the way NSE's fo_secban.csv header writes a trade date. */
+export const nseDate = iso => (iso ? `${iso.slice(8, 10)}-${NSE_MONTHS[Number(iso.slice(5, 7)) - 1]}-${iso.slice(0, 4)}` : '');
+
+/** T-396 "Retry NSE fetch" (T-2507: a fix in the System › Health drawer; was System › Checks): the Orchestrator does ONE
+ *  request to NSE (10 s timeout) and refuses a retry within a minute of the last attempt (429); the reply carries the
+ *  attempt and the new state. */
+export const BAN_FETCH_PATH = '/api/orchestrator/ban-list/fetch';
+export async function retryBanFetch(post = fetch) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30_000);
+  try {
+    const response = await post(`${orchestratorBaseUrl()}${BAN_FETCH_PATH}`, {method: 'POST', cache: 'no-store', headers: {'Content-Type': 'application/json'}, body: '{}', signal: controller.signal});
+    const body = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(`NSE fetch not run: ${typeof body?.detail === 'string' ? body.detail : `HTTP ${response.status}`}`);
+    return body;
+  } catch (error) {
+    throw new Error(error?.name === 'AbortError' ? 'NSE fetch: no answer from the Orchestrator in 30 s' : error?.message || 'NSE fetch failed');
+  } finally { clearTimeout(timer); }
+}
+/** The status line after a retry: what NSE answered. */
+export function banFetchMessage(body) {
+  const a = body?.attempt;
+  if (!a) return 'NSE fetch: no attempt recorded';
+  if (a.status !== 'OK') return `NSE fetch failed: ${a.error || 'unknown error'} · paste NSE’s list instead`;
+  const today = body?.state?.today;
+  const names = Number.isFinite(a.count) ? `${a.count} name${a.count === 1 ? '' : 's'}` : 'names not known';
+  return a.file_trade_date && today && a.file_trade_date !== today
+    ? `NSE answered, but the file is for trade date ${nseDate(a.file_trade_date)}, not today (${nseDate(today)}): the list is still not loaded`
+    : `NSE ban list loaded · trade date ${nseDate(a.file_trade_date)} · ${names}`;
 }
 
 export const loadedMessage = (result, count) =>

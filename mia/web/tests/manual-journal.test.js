@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  KITE_EMPTY, REFRESH_MS, closedRow, headerCounts, kiteProblem, kiteView, levelsSummary, loadKiteToday, positionRow, syncNote, syncResult,
+  KITE_EMPTY, REFRESH_MS, closedRow, headerCounts, kiteProblem, kiteTodayView, levelsSummary, loadKiteToday, positionRow, syncNote, syncResult,
 } from '../lib/journal-view';
 import { DASH, LEVELS_LABEL } from '../lib/personal-trades';
 
@@ -49,7 +49,7 @@ describe('row mapping', () => {
 describe('today view', () => {
   it('lists open positions plus closed legs, skipping closed rows of the positions feed; totals come from the Tracker day block', () => {
     const day = { trades: 18, open_legs: 2, total: 99, realised: 1000, unrealised: 234.5, day_net: { gross: 1234.5 } };   // T-2260: the day net's gross
-    const v = kiteView({ as_of: '2026-10-05T05:00:00Z', items: [OPEN, CLOSED_TODAY_IN_POSITIONS], day }, { items: [TRADE] });
+    const v = kiteTodayView({ as_of: '2026-10-05T05:00:00Z', items: [OPEN, CLOSED_TODAY_IN_POSITIONS], day }, { items: [TRADE] });
     expect(v.open).toHaveLength(1);
     expect(v.closed).toHaveLength(1);
     expect(v.rows.map(r => r.state)).toEqual(['OPEN', 'CLOSED']);
@@ -59,7 +59,7 @@ describe('today view', () => {
     expect(v.asOf).toBe('2026-10-05T05:00:00Z');
   });
   it('is empty (null P&L) when Kite has nothing today', () => {
-    const v = kiteView({ items: [] }, { items: [] });
+    const v = kiteTodayView({ items: [] }, { items: [] });
     expect(v.rows).toEqual([]);
     expect(v.totals.pnl).toBeNull();
     expect(KITE_EMPTY).toBe('No positions or fills in the Kite account today');
@@ -69,12 +69,12 @@ describe('today view', () => {
     expect(syncNote({ last_sync_status: 'OK' })).toBe('');
     expect(syncNote({ last_sync_status: 'DEGRADED', last_error: 'Kite not logged in on this machine' }))
       .toBe('Last Kite read failed: Kite not logged in on this machine');
-    expect(kiteView({ items: [], sync: { last_sync_status: 'DEGRADED' } }, null).syncNote).toBe('Last Kite read failed');
+    expect(kiteTodayView({ items: [], sync: { last_sync_status: 'DEGRADED' } }, null).syncNote).toBe('Last Kite read failed');
     expect(syncResult({ last_sync_status: 'OK' })).toBe('Synced from Kite (OK)');
     expect(syncResult({ last_sync_status: 'DEGRADED', last_error: 'token expired' })).toBe('Last Kite read failed: token expired');
   });
   it('shows Kite and manual counts separately in the header', () => {
-    const v = kiteView({ items: [OPEN] }, { items: [TRADE] });
+    const v = kiteTodayView({ items: [OPEN] }, { items: [TRADE] });
     expect(headerCounts(v, { count: 2, open: 1, gross_pnl_rupees: 150 })).toEqual({
       kite: 'Kite 1 open · 1 closed', kitePnl: null, manual: 'Manual 2 (1 open)', manualPnl: 150 });
     expect(headerCounts(null, null)).toEqual({ kite: null, kitePnl: null, manual: null, manualPnl: null });

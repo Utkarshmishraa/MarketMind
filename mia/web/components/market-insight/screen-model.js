@@ -3,7 +3,11 @@
 // the ΔOI baseline words, the OI walls, the data source and the demo rule. Pure: no fetch, no React; every figure comes
 // from the Insight service or the config route (model.js only picks and words them).
 import { demoPolicy } from '@/lib/test-mode';
-import { atmEntry, expiryInfo, frozenInfo, isDemoSource, istDate, lotSizeOf, nextListedExpiry, previousTradingDay, shortDate, wallsSummary } from './model';
+import { atmEntry, isDemoSource, lotSizeOf, shortDate } from './model';
+import { istDateKey as istDate } from '@/lib/ist-format';
+import { expiryInfo, nextListedExpiry, previousSessionDay } from '@/lib/market-calendar';
+import { closingAuctionNote } from '@/lib/session-phase';
+import { wallsSummary } from '@/lib/option-context';
 import { changeWindowText } from './lib/labels';
 
 export function insightScreenModel({ data = {}, symbol, testStatus = null }) {
@@ -13,10 +17,14 @@ export function insightScreenModel({ data = {}, symbol, testStatus = null }) {
   const oiData = data.oi?.data || null;
   const useLastSessionOi = Boolean(oiData?.last_session && !['OPEN', 'POST-CLOSE'].includes(sess?.session_state));
   const lotSize = lotSizeOf({ entry, chain: data.chain?.data, decision: data.decision?.data, catalogue: data.catalogue?.data, symbol });
-  const frozen = frozenInfo(sess, cfg?.schedule);
+  // T-2507 wave 1 (audit M4): the one closing-auction note; the Insight service's own session flag says the spot is frozen,
+  // its served schedule gives the window and the F&O close. The expiry settlement is this page's own fact.
+  const sch = cfg?.schedule || {};
+  const note = closingAuctionNote({ frozen: Boolean(sess?.index_frozen), window: sch.index_frozen || null, optionsTo: sch.fo_continuous?.[1] ?? null });
+  const frozen = { ...note, settles: sch.expiry_instant ? `The expiring series settles on the ${sch.expiry_instant} index close.` : '' };
   const today = sess?.current_date_ist || istDate(oiData?.timestamp) || null;
   // The Δ baseline is the session before the DATA's own date (after the close, yesterday's snapshot vs the day before).
-  const prev = previousTradingDay(istDate(oiData?.timestamp) || today, cfg?.session_days);
+  const prev = previousSessionDay(istDate(oiData?.timestamp) || today, cfg?.session_days);
   // T-898 (audit M18): `baselineText` is ONLY for the live chain's ΔOI (vs the previous session's close, chain.py prev OI).
   // The ATM ±2 build-up classes and their ΔOI are measured since the first snapshot of the same day: `windowText`.
   const baselineText = useLastSessionOi ? `last session · ${shortDate(oiData.last_session.date)}`

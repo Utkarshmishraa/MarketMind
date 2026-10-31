@@ -73,13 +73,15 @@ describe('T-2009 the Desk list in two sections, Options then Stocks (equity)', (
       expect(sectionLane(opt, l.id).rows.every(r => R.assetOf(r) === 'option')).toBe(true);
       expect(sectionLane(stk, l.id).rows.every(r => R.assetOf(r) === 'stock')).toBe(true);
     }
-    // T-2111: the approved stock idea waiting for your buy is in My trades
-    expect([sectionLane(opt, 'active').total, sectionLane(stk, 'active').total]).toEqual([1, 2]);
+    // T-2507 B2: My trades (the Charts rail's) holds open trades only; the approved stock idea waiting for your buy is
+    // Not takeable now (no server TAKE verdict)
+    expect([sectionLane(opt, 'active').total, sectionLane(stk, 'active').total]).toEqual([1, 1]);
+    expect(sectionLane(stk, 'watch').rows.map(r => r.ideaId)).toContain('I-W1');
     expect(sectionLane(opt, 'decide').rows.map(r => r.ideaId)).toEqual(['I-O2', 'I-O1']);
     expect(sectionLane(stk, 'decide').rows.map(r => r.ideaId)).toEqual(['I-S1']);
     expect([opt.total, stk.total]).toEqual([3, 3]);
     // an empty lane says so in one line: the section's own line when the lane has rows elsewhere, else the lane's line
-    expect(sectionLane(opt, 'watch').empty).toBe(lane(desk, 'watch').empty);
+    expect(sectionLane(opt, 'watch').empty).toBe('No option rows here.');   // B2: the waiting stock idea is in this lane
     const onlyOption = R.assetSections([{...lane(desk, 'decide'), rows: lane(desk, 'decide').rows.filter(r => R.assetOf(r) === 'option')}]);
     expect(onlyOption[1].lanes[0].empty).toBe('No stock rows here.');
   });
@@ -124,19 +126,19 @@ describe('T-2009 every lane lists its cards newest trigger time first', () => {
   });
 });
 
-describe('T-2111 Finished is the one folded footer lane; Take with care is gone', () => {
+describe('T-2111 Done today (was Finished) is the one folded footer lane; Take with care is gone', () => {
   it('is last in the lanes, folds by default, and no phase order names care or entry', () => {
     expect(R.LANES.at(-1).id).toBe('done');
     expect(R.LANES.at(-1).footer).toBe(true);
     expect(M.FOLDED_BY_DEFAULT).toEqual(['done']);
-    expect(M.FOOTER_SHORT).toEqual({done: 'Finished'});
+    expect(M.FOOTER_SHORT).toEqual({done: 'Done today'});
     const order = require('../../config/ui/order.json').desk;
     for (const phase of Object.keys(order)) expect(order[phase]).not.toEqual(expect.arrayContaining(['care']));
     for (const phase of Object.keys(order)) expect(order[phase]).not.toEqual(expect.arrayContaining(['entry']));
   });
 });
 
-describe('T-2009 the plain-answer dots and money lines draw green, orange and red', () => {
+describe('T-2009 the plain-answer dots draw green, orange and red', () => {
   const ruled = (cls, tone) => new RegExp(`\\.${cls}\\[data-tone="${tone}"\\][^{]*\\{[^}]*background`).test(CSS)
     || new RegExp(`\\.${cls}\\[data-tone="${tone}"\\][^{]*\\{[^}]*color`).test(CSS);
   it('a live card\'s RED and AMBER answers use tones the Desk CSS colours (old code: "bad" / "care", grey)', () => {
@@ -146,14 +148,8 @@ describe('T-2009 the plain-answer dots and money lines draw green, orange and re
     expect(v.dots.map(d => d.tone)).toEqual(['unk', 'crit', 'unk', 'act']);
     for (const d of v.dots.filter(x => x.tone !== 'unk')) expect(ruled('dot', d.tone), `.dot[data-tone="${d.tone}"]`).toBe(true);
     expect(ruled('dot', M.PLAIN_TONE.GREEN)).toBe(true);
-    const money = M.plainOf(LIVE_STOCK_CARD, null).rupeeLines;
-    expect(money.map(([k, , t]) => [k, t])).toEqual([['Lose at the stop', 'crit'], ['Make at T1', 'ok']]);
-    for (const [, , t] of money) expect(ruled('money', t), `.money[data-tone="${t}"]`).toBe(true);
-  });
-  it('an open trade\'s metric tone (R up or down) has a colour rule', () => {
-    const row = lane(R.buildDesk(MIXED, {now: NOW}), 'active').rows.find(r => r.positionId === 'P1');
-    expect(['up', 'down', '']).toContain(row.metricTone);
-    for (const t of ['up', 'down']) expect(ruled('rmetric', t), `.rmetric[data-tone="${t}"]`).toBe(true);
+    // T-2507: the Money card's rupee lines are gone (the Trade levels card and the Size card hold the money)
+    expect(M.plainOf(LIVE_STOCK_CARD, null).rupeeLines).toBeUndefined();
   });
 });
 

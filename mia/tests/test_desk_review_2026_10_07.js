@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
-const root = path.join(__dirname, '..', 'orchestrator');
+const root = path.join(__dirname, '..', 'ideas');   // T-2508: the orchestrator service folder is ideas
 const DESK = path.join(__dirname, '..', 'web', 'lib', 'desk-logic');
 
 // item 1 (the old layout's Alerts/day cap in alerts-panel.js) was retired with that layout on 21 Oct.

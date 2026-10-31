@@ -5,7 +5,8 @@ import MultiLine from './MultiLine';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
 import { BtnGroup, DataStateBar, Panel, Pill } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
-import { DASH, fixed, isNum, lakhs, price, rupees, strike as fmtStrike } from './lib/format';
+import { DASH, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
+import { exactMoney, fixed } from '@/lib/ui-core/money.js';
 import { SYMBOLS } from './lib/labels';
 
 // Original price_vs_oi.js (PRICE vs OI MATRIX): settings rail (index with ‹ ›, Live / Historical, date with ‹ ›,
@@ -77,14 +78,14 @@ export function PriceVsOiView(p) {
       <div className={s.column}>
         <Panel title={`${fmtStrike(k)} strike matrix`} actions={<span className={s.headerGroup}>
           {pin ? <span data-testid="pvo-pinned"><Pill title="Opened from an alert: the cursor sits on the alert minute until you move the pointer">HISTORICAL · alert at {pin}</Pill></span> : null}
-          <Pill>Straddle: {rupees(d.latest?.straddle_price)}</Pill><Pill title="PE OI / CE OI of this strike">Strike PCR: {fixed(d.latest?.pcr, 3)}</Pill>
+          <Pill>Straddle: {exactMoney(d.latest?.straddle_price)}</Pill><Pill title="PE OI / CE OI of this strike">Strike PCR: {fixed(d.latest?.pcr, 3)}</Pill>
           <Pill tone={open ? 'live' : 'neutral'}>{open ? '● LIVE' : 'MARKET CLOSED'}</Pill></span>}>
           <span className={s.small}>Spot: ≈ ₹{price(d.spot_price, 1)} · day {d.trade_date || DASH} · {d.change_basis || ''}</span>
           <DataStateBar data={data} error={error} loading={loading} session={session} now={now} />
           {pt ? <div className={s.hud}>
             <span>🕒 {pt.time}</span><span>{fmtStrike(k)} matrix</span>
-            <span>CE price <b>{rupees(pt.ce_price)}</b></span><span>PE price <b>{rupees(pt.pe_price)}</b></span>
-            <span>Straddle premium <b>{rupees(pt.straddle_price)}</b></span><span>Strike PCR <b>{fixed(pt.pcr, 3)}</b></span>
+            <span>CE price <b>{exactMoney(pt.ce_price)}</b></span><span>PE price <b>{exactMoney(pt.pe_price)}</b></span>
+            <span>Straddle premium <b>{exactMoney(pt.straddle_price)}</b></span><span>Strike PCR <b>{fixed(pt.pcr, 3)}</b></span>
             <span>CE open interest <b>{lakhs(pt.ce_oi)} ({lakhs(pt.ce_oi_chg, { sign: true })})</b></span>
             <span>PE open interest <b>{lakhs(pt.pe_oi)} ({lakhs(pt.pe_oi_chg, { sign: true })})</b></span>
             <span className={s.muted}>💡 {pointReading(pt)}</span>

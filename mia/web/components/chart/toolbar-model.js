@@ -24,17 +24,18 @@ const showGroup = id => {
   return show(id, g.label, g.title);
 };
 
-/** The toolbar: groups in reading order, each a row of independent switches. */
+/** The toolbar: three menus in reading order (T-2507, design 8.2: Lines, Indicators, Options lines), each a set of
+ *  independent switches: Lines = your and MIA's trade levels, the market level groups and the display choices;
+ *  Indicators = the lines and panes computed from the candles; Options lines = the option chain's levels (T-2320). */
 export const TOOLBAR_GROUPS = Object.freeze([
-  {id: 'trades', label: 'Ideas and trades', items: [
+  {id: 'lines', label: 'Lines', items: [
     show('ideas', 'MIA levels', 'MIA idea levels and the rule stop / targets of your trade'),
-    show('mine', 'Your levels', 'Your fills, your own stop and your broker GTT')]},
-  {id: 'lines', label: 'Lines', items: ['vwap', 'ema9', 'ema20', 'ema50', 'ema200', 'supertrend', 'bb', 'volume'].map(ind)},
-  {id: 'levels', label: 'Levels', items: LEVEL_GROUPS.filter(g => g.id !== 'idea').map(g => group(g.id))},
-  {id: 'panes', label: 'Panes', items: ['rsi14', 'atr14', 'adx14'].map(ind)},
-  {id: 'display', label: 'Display', items: [showGroup('labels'), showGroup('sessions')]},
+    show('mine', 'Your levels', 'Your fills, your own stop and your broker GTT'),
+    ...LEVEL_GROUPS.filter(g => g.id !== 'idea').map(g => group(g.id)),
+    showGroup('labels'), showGroup('sessions')]},
+  {id: 'indicators', label: 'Indicators', items: ['vwap', 'ema9', 'ema20', 'ema50', 'ema200', 'supertrend', 'bb', 'volume', 'rsi14', 'atr14', 'adx14'].map(ind)},
   // T-2320: the option chain's OI levels, max pain and PCR (oi-levels.js); context, off until the viewer turns one on
-  {id: 'oi', label: 'Option chain', items: OI_TOGGLES},
+  {id: 'oi', label: 'Options lines', items: OI_TOGGLES},
 ]);
 
 export const toggleKey = b => `${b.kind}:${b.id}`;

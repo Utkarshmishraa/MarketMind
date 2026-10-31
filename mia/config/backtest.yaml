@@ -1,4 +1,4 @@
-# Per-trade historical backtest evidence (T-190, docs/BACKTEST.md). Read by mia/replay_lab/backtest/.
+# Per-trade historical backtest evidence (T-190, docs/BACKTEST.md). Read by mia/backtest/core/.
 #
 # Backtest results are evidence for a human. They never approve, block or route a trade (the risk-gate check
 # `historical_expectancy` is advisory). Every number on the card is labelled with its data layer:
@@ -18,7 +18,7 @@ data:
   trades_file: backtest/trades.jsonl     # one labelled trade per line (evidence behind the statistics)
   rejected_candidates_file: backtest/rejected_candidates.jsonl  # concrete simulator outputs rejected by replay filters
   progress_file: backtest/fetch_progress.json
-  # T-971: per-symbol stored trades + resume point for the incremental nightly compute (replay_lab/backtest/
+  # T-971: per-symbol stored trades + resume point for the incremental nightly compute (backtest/core/
   # incremental.py). Safe to delete: a missing or corrupt store is a full recompute, never an error.
   incremental_dir: backtest/incremental
   # T-225: storage of the backtest's own candle cache. json = one <interval>/<SYMBOL>.json file (legacy, still read);
@@ -36,17 +36,17 @@ data:
   # (trades: bar_fill; stats: filled) and replaced by the next Kite fetch. The 5-minute series also takes Kite 1-minute
   # bars resampled (data.intraday_bars). Our own recordings (bars_1m, ticks, quote tapes) are never a source (T-1743).
   evening_fill:
-    vix_csv: "vix/india_vix_{interval}.csv"             # replay_lab.tools.vix_history (16:17 IST): day and 5minute
-    stock_15minute: "universe/15minute/{symbol}.json"   # replay_lab.tools.fetch_universe (16:25 IST): EQUITY layer
+    vix_csv: "vix/india_vix_{interval}.csv"             # backtest.tools.vix_history (16:17 IST): day and 5minute
+    stock_15minute: "universe/15minute/{symbol}.json"   # backtest.tools.fetch_universe (16:25 IST): EQUITY layer
   # Idea databases used to put symbols/contracts of recent ideas first in the fetch queue (read only; missing = skipped).
   # Relative paths resolve from the data root.
   idea_databases: [../../orchestrator/data/orchestrator.sqlite3]
 
 fetch:
   # Kite historical API (read only). The live SHADOW scanner shares the same key: no request may run inside the
-  # blackout window on a day that is or may be a session (G8 #5: market_schedule's trading-day answer, so a weekday
+  # blackout window on a day that is or may be a session (G8 #5: shared.session's trading-day answer, so a weekday
   # holiday has none, Muhurat Sunday has one, an UNKNOWN day keeps it: fail closed; one rule,
-  # batch_scheduler.jobs.kite_blackout). Bounds are schedule anchors in the day's era: 30 min before the continuous
+  # jobs.jobs.kite_blackout). Bounds are schedule anchors in the day's era: 30 min before the continuous
   # open (08:45; Muhurat 13:50) to 5 min after the F&O close (15:45). A run stops cleanly at the blackout and resumes.
   blackout_ist: {start: "CM_CAS.open-30m", end: "FO.close+5m"}
   rate_limit_per_second: 2.0             # Kite allows 3 historical requests/second; stay below it
@@ -72,7 +72,7 @@ fetch:
     day: [fo, total_market, vix]
     5minute: [fo, total_market]
     minute: [fo]
-  total_market_catalogue: catalogue/nifty_total_market.json   # under the data root (replay_lab.tools.catalogue)
+  total_market_catalogue: catalogue/nifty_total_market.json   # under the data root (backtest.tools.catalogue)
   vix: true
   vix_symbol: "INDIA VIX"                # NSE INDICES tradingsymbol (token 264969); regime volatility dimension
   # `fetch --plan` estimate only (no request is made): bars per session and stored bytes per bar by storage format.
@@ -123,7 +123,7 @@ engine:
     # scheduled expiry date (weekly) or the first day of its month (monthly).
     # Holiday shift (T-377): an expiry that falls on an exchange holiday moves to the previous trading day (NSE
     # contract specifications 'Expiry Day' row + NSE/FAOP/68747 of 25 Jun 2025, verified 7 Oct 2026). Holidays come
-    # from config/market_calendar.json through market_schedule (T-2496: NSE lists 2017-2026 verified; 2016 is not,
+    # from config/market_calendar.json through shared.session (T-2496: NSE lists 2017-2026 verified; 2016 is not,
     # so 2016 expiries are only moved off weekends).
     expiry_weekday: [{from: "2000-01-01", weekday: 3}, {from: "2025-09-01", weekday: 1}]
     # Weekly expiries only inside these dated ranges (T-225); outside them, and for every other underlying, the
@@ -141,7 +141,7 @@ engine:
     fallback_strike_step_pct: 1.0
     strikes_each_side: 15
   # T-2496: dated NSE contract history of the MODELLED layer (merged into the modelled settings by
-  # replay_lab.backtest.engine.modelled_settings). Every row cites its NSE circular inline or is UNVALIDATED.
+  # backtest.core.engine.modelled_settings). Every row cites its NSE circular inline or is UNVALIDATED.
   contract_history:
     # T-2496: per-index weekday history (replaces the one rule for every index). `weekly` rows by the contract's expiry
     # date, `monthly` rows by the first day of the expiry month. Each row cites its NSE circular (read in the NSE PDF
@@ -220,20 +220,20 @@ engine:
         - {from_expiry: "2024-12-27", lot: 120, status: UNVALIDATED, reason: "NSE/FAOP/64625 (18 Oct 2024): 120 for contracts created from 20 Nov 2024; first 120-lot expiry inferred"}
         - {from_expiry: "2025-07-31", lot: 140, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP67372.pdf", title: "NSE/FAOP/67372 (28 Mar 2025): MIDCPNIFTY lot 120 -> 140 from the Jul 2025 monthly", retrieved: "2026-10-30"}}
         - {from_expiry: "2025-12-31", lot: 120, status: VALIDATED, source: {url: "https://archives.nseindia.com/content/circulars/FAOP70616.pdf", title: "NSE/FAOP/70616 (3 Oct 2025): MIDCPNIFTY lot 140 -> 120 after the 30 Dec 2025 expiry", retrieved: "2026-10-30"}}
-  # EQUITY layer (T-225): the live equity engine (orchestrator.ideas.simulate.simulate_equity) on 5-minute bars
+  # EQUITY layer (T-225): the live equity engine (ideas.ideas.simulate.simulate_equity) on 5-minute bars
   # resampled to the live interval; cash P&L, no option model; costs from costs.yaml equity_intraday/equity_delivery.
   equity:
     enabled: true
     source_interval: 5minute             # cached interval read (1-minute archive sessions join, resampled)
-    bar_minutes: 15                      # the live scanner's interval (orchestrator/ideas/service.py)
+    bar_minutes: 15                      # the live scanner's interval (ideas/ideas/service.py)
     universe: total_market               # total_market (fetch.total_market_catalogue) or fo
     min_daily_sessions: 60               # fewer cached daily bars -> symbol skipped
     notional_rupees: 100000              # quantity = floor(notional / entry), at least 1 (UNCALIBRATED sizing)
     # Labelling horizon (T-1581): each idea's own holding period, the live time limit (ideas.yaml equity.flash /
     # equity.short_term max_sessions; an intraday cash short closes its entry session), via
-    # orchestrator.ideas.lifecycle.time_limit_sessions. Never validation.yaml labelling.horizon_sessions (options).
+    # ideas.ideas.lifecycle.time_limit_sessions. Never validation.yaml labelling.horizon_sessions (options).
     # T-1582: sessions before the first NIFTY Total Market snapshot use the point-in-time liquidity universe built by
-    # `python -m replay_lab.tools.cm_bhavcopy` from NSE CM bhavcopy files in <data root>/<bhavcopy_dir> (house rule
+    # `python -m backtest.tools.cm_bhavcopy` from NSE CM bhavcopy files in <data root>/<bhavcopy_dir> (house rule
     # ideas.yaml universe.min_price / min_avg_turnover_cr as of each open; trades say universe_basis). Members without
     # replay bars count NOT_EVALUATED (NO_REPLAY_BARS). No file built = those sessions stay NO_POINT_IN_TIME_UNIVERSE.
     point_in_time_universe:
@@ -249,7 +249,7 @@ stats:
   regime_benchmark: "NIFTY 50"
 
 # T-225 Batch 1: regime-matched cell cache for the pre-inbox backtest gate (gate evaluation is Batch 2; nothing
-# reads this cache for routing yet). Written by `python -m replay_lab.backtest.cli run --gate`. All values are
+# reads this cache for routing yet). Written by `python -m backtest.core.cli run --gate`. All values are
 # UNCALIBRATED starting values (design D8); changes only via T-187. risk.yaml backtest_gate (Batch 2) holds the
 # pass/fail thresholds; the statistics below are computed at these settings and the config_version covers them.
 gate_cache:

@@ -5,7 +5,7 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {EmptySessionContext, EmptyState} from '../components/ui/EmptyState';
 import {emptyLine, sessionWords} from '../lib/ui-core/empty-words.js';
-import {MoversBody, SectorBars, NewsBody} from '../components/dashboard/parts.jsx';
+import {MoversBody, SectorBars} from '../components/dashboard/parts.jsx';
 import {tradesKpis} from '../components/personal/trades-kpis.jsx';
 import MultiLine from '../components/market-insight/MultiLine.jsx';
 
@@ -85,7 +85,6 @@ describe('call sites draw the shared state (the page copies are gone)', () => {
     expect(text(movers)).not.toMatch(/No priced companies/);
     const oneSide = R(<MoversBody lists={{rising: [{symbol: 'ABC', move: 1.2, sector: 'IT'}], falling: [], unavailable: null}} basis="prev" onBasis={() => {}} onOpen={() => {}} frozen={null} />);
     expect(text(oneSide)).toContain('No company falling');
-    expect(text(R(<NewsBody news={{available: false, error: 'HTTP 502', stories: []}} />))).toBe('News not available HTTP 502');
   });
 
   it('Trades KPIs: no fills read yet is waiting for them, with the session words', () => {

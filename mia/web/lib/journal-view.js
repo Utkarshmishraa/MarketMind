@@ -1,9 +1,8 @@
 // Session control "Today's trades" (user, 5 Oct 2026): personal trades already in the Kite account fill the panel
 // automatically, so the user never types a trade Kite already has. Pure view helpers over the Trade Tracker's personal
 // endpoints (read-only; nothing here talks to Kite or places, modifies or cancels an order). Unknown values stay "—".
-import {
-  DASH, LEVELS_LABEL, displayNameOf, fmtPrice, fmtRupees, getPersonalPositions, getPersonalTrades, isNum, istDate,
-} from './personal-trades';
+import {DASH, LEVELS_LABEL, displayNameOf, getPersonalPositions, getPersonalTrades, isNum, istDate} from './personal-trades';
+import {exactMoney, fixed} from '@/lib/ui-core/money.js';
 
 export const KITE_EMPTY = 'No positions or fills in the Kite account today';
 export const REFRESH_MS = 30000;
@@ -20,7 +19,7 @@ export function levelsSummary(levels) {
   const targets = (Array.isArray(levels.targets) ? levels.targets : []).filter(isNum);
   const stop = isNum(levels.current_stop) ? levels.current_stop : levels.stop;
   if (!isNum(stop) && !targets.length) return null;
-  return [isNum(stop) ? `SL ${fmtPrice(stop)}` : null, ...targets.map((t, i) => `T${i + 1} ${fmtPrice(t)}`)]
+  return [isNum(stop) ? `SL ${fixed(stop)}` : null, ...targets.map((t, i) => `T${i + 1} ${fixed(t)}`)]
     .filter(Boolean).join(' · ');
 }
 
@@ -47,7 +46,7 @@ export function closedRow(t = {}) {
     symbol: t.tradingsymbol || null, exchange: t.exchange || null, product: t.product || null,
     quantity: num(t.quantity), entry: num(t.entry_price), mark: num(t.exit_price), markLabel: 'Exit',
     pnl: num(t.gross_pnl), net,
-    pnlBasis: net != null ? `Gross per completed leg; net of estimated costs ${fmtRupees(net)}` : 'Gross per completed leg, before brokerage and taxes',
+    pnlBasis: net != null ? `Gross per completed leg; net of estimated costs ${exactMoney(net, {sign: true})}` : 'Gross per completed leg, before brokerage and taxes',
     at: t.exit_at || null, levels, levelsLabel: levels ? (t.levels_at_entry?.label || LEVELS_LABEL) : null,
   };
 }
@@ -55,7 +54,7 @@ export function closedRow(t = {}) {
 // Today's Kite view. Open rows come from the positions feed (open only); closed legs come from /trades. Counts and every
 // rupee total come from the Tracker's `day` block (T-256) and are never re-added here, so Session control cannot disagree
 // with the Dashboard or the Orchestrator. A missing block leaves the total unknown (null), not 0.
-export function kiteView(positions, trades) {
+export function kiteTodayView(positions, trades) {
   const open = (positions?.items || []).filter(p => String(p.status || 'OPEN').toUpperCase() !== 'CLOSED').map(positionRow);
   const closed = (trades?.items || []).map(closedRow);
   const day = positions?.day || null;
@@ -72,7 +71,7 @@ export async function loadKiteToday(fetcher, now = Date.now()) {
   const [pos, trd] = await Promise.allSettled([getPersonalPositions(fetcher), getPersonalTrades({ from: today, to: today }, fetcher)]);
   const errors = [pos, trd].filter(r => r.status === 'rejected').map(r => kiteProblem(r.reason));
   if (errors.length === 2) throw new Error(errors[0]);
-  const view = kiteView(pos.status === 'fulfilled' ? pos.value : null, trd.status === 'fulfilled' ? trd.value : null);
+  const view = kiteTodayView(pos.status === 'fulfilled' ? pos.value : null, trd.status === 'fulfilled' ? trd.value : null);
   return { ...view, today, error: errors[0] || '' };
 }
 

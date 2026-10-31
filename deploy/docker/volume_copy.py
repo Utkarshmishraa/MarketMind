@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """T-946 (owner 22 Oct 2026: "move live data to Docker volumes tonight with a consistent copy, an hourly safety copy and
 an after-close copy to D:"): the container-side copy tool for the Docker named volumes. Standard library only, so it
-runs in any MarketMind Python image (the host scripts run it in a throwaway `docker run --rm` of the decisions image,
+runs in any MarketMind Python image (the host scripts run it in a throwaway `docker run --rm` of the ideas image,
 from the committed copy of this file: `git show <sha>:deploy/docker/volume_copy.py`).
 
     python volume_copy.py migrate --src /src --dest /dest [--exclude GLOB]... [--owner 10001:10001]

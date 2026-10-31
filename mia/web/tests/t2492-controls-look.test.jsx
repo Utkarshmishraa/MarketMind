@@ -42,8 +42,8 @@ describe('T-2492 every text control has the app look', () => {
       expect(body, sel).toMatch(/line-height:\s*18px/);
       expect(body, sel).not.toMatch(/padding:\s*[3-9]px/);
     }
-    const checks = rule(read('components/session/Session.module.css'), '.btn');
-    expect(checks).toMatch(/font-size:\s*var\(--f12\)/);
-    expect(checks).not.toMatch(/min-height:\s*32px/);
+    const scans = rule(read('components/system/ResearchOperations.module.css'), '.btn');   // T-2507: was System › Checks
+    expect(scans).toMatch(/font-size:\s*var\(--f12\)/);
+    expect(scans).not.toMatch(/min-height:\s*32px/);
   });
 });

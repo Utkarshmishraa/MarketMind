@@ -32,29 +32,29 @@ hp = _load("hotfix_plan_t2123", ROOT / "scripts" / "hotfix_plan.py")
 pdc = _load("post_deploy_check_t2123", ROOT / "scripts" / "post_deploy_check.py")
 nr = _load("nightly_report_t2123", ROOT / "scripts" / "nightly_report.py")
 
-ALWAYS = """safety mia/server/tests/test_safe.py
-integrity mia/orchestrator/tests/test_store_integrity.py
-collector mia/signal_engine/tests/test_restart.py
+ALWAYS = """safety mia/broker/tests/test_safe.py
+integrity mia/ideas/tests/test_store_integrity.py
+collector mia/collector/tests/test_restart.py
 """
 TREE = {
-    "mia/orchestrator/__init__.py": "",
-    "mia/orchestrator/core.py": "X = 1\n",
-    "mia/orchestrator/api.py": "from orchestrator.core import X\n",
-    "mia/orchestrator/lonely.py": "Y = 2\n",
-    "mia/orchestrator/tests/test_api.py": "import orchestrator.api\n",
-    "mia/orchestrator/tests/test_other.py": "def test_x(): pass\n",
-    "mia/orchestrator/tests/test_store_integrity.py": "",
-    "mia/signal_engine/__init__.py": "",
-    "mia/signal_engine/collector.py": "",
-    "mia/signal_engine/tests/test_restart.py": "",
-    "mia/server/src/__init__.py": "",
-    "mia/server/tests/test_safe.py": "",
+    "mia/ideas/__init__.py": "",
+    "mia/ideas/core.py": "X = 1\n",
+    "mia/ideas/api.py": "from ideas.core import X\n",
+    "mia/ideas/lonely.py": "Y = 2\n",
+    "mia/ideas/tests/test_api.py": "import ideas.api\n",
+    "mia/ideas/tests/test_other.py": "def test_x(): pass\n",
+    "mia/ideas/tests/test_store_integrity.py": "",
+    "mia/collector/__init__.py": "",
+    "mia/collector/collector.py": "",
+    "mia/collector/tests/test_restart.py": "",
+    "mia/broker/src/__init__.py": "",
+    "mia/broker/tests/test_safe.py": "",
     "mia/web/lib/format.js": "export const f = 1;\n",
     "mia/web/components/Orphan.jsx": "export default 1;\n",
     "mia/web/tests/format.test.js": "import {f} from '../lib/format.js';\n",
     "mia/web/tests/e2e/page.spec.ts": "await page.goto('/');\n",
     "mia/config/thing.yaml": "a: 1\n",
-    "mia/orchestrator/tests/test_thing_config.py": "open('mia/config/thing.yaml')\n",
+    "mia/ideas/tests/test_thing_config.py": "open('mia/config/thing.yaml')\n",
     "tests/impact-always.txt": ALWAYS,
     "tests/ops/test_guard.py": "",
 }
@@ -75,18 +75,18 @@ def plan(changed, diff="", guards=()):
 
 
 def test_a_python_change_selects_the_tests_that_import_it_through_the_graph_and_the_safety_list():
-    r = plan(["mia/orchestrator/core.py"])
-    assert r["areas"] == ["decisions"]
+    r = plan(["mia/ideas/core.py"])
+    assert r["areas"] == ["ideas"]
     # test_api reaches core through api (transitive); test_other does not; safety always; integrity/collector not
-    assert r["pytest"] == {"mia": ["orchestrator/tests/test_api.py"], "mia/server": ["tests/test_safe.py"]}
+    assert r["pytest"] == {"mia": ["ideas/tests/test_api.py"], "mia/broker": ["tests/test_safe.py"]}
     assert r["always"] == {"safety": 1, "integrity": 0, "collector": 0}
     assert r["full"] == []
 
 
 def test_a_file_no_test_reaches_runs_its_whole_area_suite():
-    r = plan(["mia/orchestrator/lonely.py"])
-    assert set(r["pytest"]["mia"]) >= {"orchestrator/tests/test_api.py", "orchestrator/tests/test_other.py"}
-    assert any("no test reaches mia/orchestrator/lonely.py" in why for why in r["full"])
+    r = plan(["mia/ideas/lonely.py"])
+    assert set(r["pytest"]["mia"]) >= {"ideas/tests/test_api.py", "ideas/tests/test_other.py"}
+    assert any("no test reaches mia/ideas/lonely.py" in why for why in r["full"])
 
 
 def test_a_web_change_runs_its_vitest_files_and_never_a_playwright_spec():
@@ -98,18 +98,18 @@ def test_a_web_change_runs_its_vitest_files_and_never_a_playwright_spec():
 
 def test_a_config_change_runs_the_tests_that_name_the_file():
     r = plan(["mia/config/thing.yaml"])
-    assert "orchestrator/tests/test_thing_config.py" in r["pytest"]["mia"] and r["areas"] == ["config"]
+    assert "ideas/tests/test_thing_config.py" in r["pytest"]["mia"] and r["areas"] == ["config"]
 
 
 def test_integrity_runs_on_a_schema_change_and_collector_continuity_on_capture_code():
-    assert plan(["mia/orchestrator/core.py"], diff="+    CREATE TABLE ideas (id)\n")["always"]["integrity"] == 1
-    r = plan(["mia/signal_engine/collector.py"])
-    assert r["always"]["collector"] == 1 and "signal_engine/tests/test_restart.py" in r["pytest"]["mia"]
+    assert plan(["mia/ideas/core.py"], diff="+    CREATE TABLE ideas (id)\n")["always"]["integrity"] == 1
+    r = plan(["mia/collector/collector.py"])
+    assert r["always"]["collector"] == 1 and "collector/tests/test_restart.py" in r["pytest"]["mia"]
 
 
 def test_the_guard_manifest_entries_are_left_to_the_runner():
-    r = plan(["mia/orchestrator/core.py"], guards=("mia/server/tests/test_safe.py",))
-    assert "mia/server" not in r["pytest"]
+    r = plan(["mia/ideas/core.py"], guards=("mia/broker/tests/test_safe.py",))
+    assert "mia/broker" not in r["pytest"]
 
 
 def test_the_always_run_list_names_real_tests():
@@ -137,7 +137,7 @@ def test_the_release_gate_is_the_change_impact_gate_and_the_full_suite_is_the_ni
 
 # ---------------------------------------------------------------- the post-deploy check
 ROWS = {"web": {"health_reads": ["/api/shell/machine"]}, "jobs": {"health_reads": []},
-        "decisions": {"health_reads": ["/mia-backend/orchestrator/health/ready"]}}
+        "ideas": {"health_reads": ["/mia-backend/orchestrator/health/ready"]}}
 
 
 class Clock:
@@ -160,7 +160,7 @@ def test_the_check_passes_when_every_container_is_healthy_and_every_read_answers
             return (503, None) if calls["n"] < 3 else (200, {"ready": True})
         return 200, {"build": "abcdef12"}
     clock = Clock()
-    r = pdc.check(["web", "decisions", "jobs"], "http://x", "p", "abcdef12", 60, ROWS, get=get,
+    r = pdc.check(["web", "ideas", "jobs"], "http://x", "p", "abcdef12", 60, ROWS, get=get,
                   health=lambda n: "healthy", clock=clock, sleep=clock.sleep)
     assert r["ok"] and calls["n"] == 3
 

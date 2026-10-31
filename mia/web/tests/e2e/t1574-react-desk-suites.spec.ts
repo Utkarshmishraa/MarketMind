@@ -34,22 +34,21 @@ test('desk-case-cards: the six KPIs with a value or a reason; a KPI opens its ba
   await expect(page.locator('.ui-drawer[data-open="true"]')).toHaveCount(0);
 });
 
-test('desk-alert-focus: ?focus=latest opens the CRITICAL card', async ({page}) => {
+// T-2507 B2: the newest CRITICAL is on your trade p3: its one home is Trades, so the focus opens it there
+test('desk-alert-focus: ?focus=latest on a trade\'s CRITICAL opens that trade on Trades', async ({page}) => {
   await openNew(page, fx, {query: '?focus=latest'});
-  await readyNew(page);
-  await expect(page.getByTestId('react-desk')).toHaveAttribute('data-case', 'pos:p3');
-  await expect(page.locator('[data-testid="desk-row"][data-key="pos:p3"]')).toHaveAttribute('aria-selected', 'true');
+  await expect(page).toHaveURL(/\/personal-trades\?trade=p3$/);
 });
 
 test('desk-case-order: the Levels card is first (top-left), the action cards right after it', async ({page}) => {
   await openNew(page, fx);
   await readyNew(page);
-  for (const key of ['pos:p3', 'q:25100']) {
+  for (const key of ['q:25100']) {
     await selectNew(page, key);
     const order = await page.locator('[data-testid="react-desk"] .ui-grid article.ui-card[data-card]').evaluateAll(ns => ns
       .map(n => ({id: (n as HTMLElement).dataset.card, r: n.getBoundingClientRect()})).sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left).map(x => x.id));
     expect(order[0], `${key}: Levels first`).toBe('levels');
-    expect(order.indexOf(key === 'pos:p3' ? 'alert' : 'decision'), `${key}: the card to act on comes next`).toBe(1);
+    expect(order.indexOf('decision'), `${key}: the card to act on comes next`).toBe(1);
   }
 });
 
@@ -72,7 +71,7 @@ test('desk-loss-warnings: three losses in a row warn (advisory, nothing blocked)
 test('desk-no-timers: a fresh card shows no age chip and no seconds counter', async ({page}) => {
   await openNew(page, fx);
   await readyNew(page);
-  await selectNew(page, 'pos:p3');
+  await selectNew(page, 'q:25100');
   await expect(page.locator('[data-testid="desk-case"] [data-field="age"]')).toHaveCount(0);
   const text = await page.getByTestId('react-desk').innerText();
   expect(text, 'no "N s" counter on the Desk').not.toMatch(/\b\d+\s?s\b(?! ago)/);

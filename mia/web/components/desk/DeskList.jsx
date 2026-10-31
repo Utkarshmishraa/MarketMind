@@ -1,6 +1,7 @@
 'use client';
-// T-1574: the Desk's list column in React, in two sections, Options then Stocks (equity) (T-2009), each with My trades,
-// Ready to take, Watch only, then the footer section Finished (folded by default; T-2111 lanes). Rows, lanes, their order and every word come from the
+// T-1574: the Desk's list column in React, in two sections, Options then Stocks (equity) (T-2009), each with Ready,
+// Not takeable now, then the footer section Done today (folded by default; T-2111 lanes). T-2507 B2: your open trades are
+// on Trades; the list's one line about them links there. Rows, lanes, their order and every word come from the
 // Desk's model (desk-model.js buildDesk lanes, rowView, entryLaneView); this file only draws them. Selecting a row never
 // reorders the list.
 import {useEffect, useRef, useState} from 'react';
@@ -13,6 +14,7 @@ import {DESK_CHART_DRAWER} from './DeskChart';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
 import {orderedSections, topUrgency, urgencyOf} from '@/lib/urgency';
+import {openRiskTotal} from '@/lib/open-risk';
 import {M, V} from './desk-core';
 import styles from './Desk.module.css';
 
@@ -77,33 +79,30 @@ export function Chip({text, tone, title, testid, ...rest}) {
 // (desk-rows.js: critical = a stop reached = act; action / decide = watch; acked or none = info)
 const rowUrgency = row => urgencyOf(row.tier);
 
-// T-2085 live check 29 Oct: the one legend of the row tones (a My trades card's dot, edge and figure), drawn once over the
-// list so green / orange / red are never guessed. The words match the tone rule in desk-model.js rowView (positionTone).
-export const TONE_LEGEND = Object.freeze([['ok', 'in profit or T1'], ['act', 'near the stop'], ['crit', 'at or through the stop'], ['', 'no live price']]);
-export function ToneLegend() {
-  return <p className={styles.legend} data-testid="desk-legend" aria-label="Colours on your trades">
-    {TONE_LEGEND.map(([tone, text]) => <span key={text} className={styles.legendItem}><i className={styles.glyph} data-tone={tone || 'none'} aria-hidden="true" />{text}</span>)}
-  </p>;
+/** T-2507 B2 (lead, 31 Oct 2026): the Desk's one line about your open trades, "2 open trades ›", to Trades sorted by risk.
+ *  The count is the header's own (lib/open-risk.js openRiskTotal on /risk-day); nothing when none are open or unknown. */
+export function OpenTradesLink({riskDay}) {
+  const t = openRiskTotal(riskDay);
+  if (!(t.open > 0) || !t.href) return null;
+  return <a className={styles.opentrades} href={t.href} data-testid="desk-open-trades">{`${t.open} open trade${t.open === 1 ? '' : 's'} ›`}</a>;
 }
 
 export function DeskRow({row, asset = null, selected, flash = false, glossary, onSelect}) {
   const v = M.rowView(row, glossary, selected);
   return (
-    <button type="button" className={styles.row} role="option" data-key={row.key} data-urgency={rowUrgency(row)} data-tone={v.positionTone || undefined} data-pos={row.kind === 'position' ? row.positionId : undefined}
+    <button type="button" className={styles.row} role="option" data-key={row.key} data-urgency={rowUrgency(row)}
       aria-selected={selected} data-flash={flash ? 'true' : undefined} aria-label={asset ? `${asset} · ${v.ariaLabel}` : v.ariaLabel} data-dim={v.dim || undefined} data-test={v.test || undefined} data-pastsl={v.pastSl || undefined}
       data-capped={row.capped || undefined} data-testid="desk-row" onClick={() => onSelect(row.key)}>
-      <span className={styles.glyph} data-tier={v.glyph} data-tone={v.positionTone || undefined} title={v.glyphTitle} />
+      <span className={styles.glyph} data-tier={v.glyph} title={v.glyphTitle} />
       <span className={styles.rname} title={row.name} data-field="name">{row.name}</span>
-      <span className={styles.rmetric} data-tone={v.metricTone || undefined} data-field="metric">{v.metric}</span>
+      <span className={styles.rmetric} data-field="metric">{v.metric}</span>
       <span className={styles.rsub}>
         <span title={v.subTitle} data-field="line2">{v.line2}</span>
-        {row.priceAge ? <span data-field="price-age" data-testid="desk-price-age">{row.priceAge}</span> : null}
         {v.dist ? <span className={styles.rdist} data-tone={v.distTone || undefined} data-testid="row-dist">{v.dist}</span> : null}
         {v.watch ? <span className={styles.rwait} data-testid="watch-only">{v.watch}</span> : null}
         {v.paper ? <span className={styles.rpaper} data-testid="paper-result">{v.paper}</span> : null}
         {v.take ? <span className={styles.rtake} data-testid="why-take">{[v.take.why, v.take.risk, v.take.since].filter(Boolean).join(' · ')}</span> : null}
         {v.backtest ? <span className={styles.rbt} data-tone={v.backtest.tone} data-testid="backtest-advisory">{v.backtest.text}</span> : null}
-        {v.carry ? <span className={styles.rwait} data-testid="row-carry" title={v.carryTitle || undefined}>{v.carry}</span> : null}
       </span>
       <span className={styles.rlvl} title={v.line3Title} data-field="line3">{v.line3}</span>
       <span className={styles.rchips}>
@@ -111,7 +110,7 @@ export function DeskRow({row, asset = null, selected, flash = false, glossary, o
           {v.dots.map(d => <i key={d.id} className={styles.dot} data-tone={d.tone} data-q={d.id} />)}</span> : null}
         {asset ? <Chip text={asset} tone="mute" testid="row-asset" /> : null}
         {v.side ? <span className={styles.side} data-field="side">{v.side}</span> : null}
-        {v.evidence ? <Chip text={`Evidence · ${v.evidence.word}`} tone="info" title={v.evidence.title} testid="trade-evidence" /> : null}
+        {v.dte ? <Chip text={v.dte.text} tone={v.dte.today ? 'act' : 'mute'} testid="row-expiry" /> : null}
         {v.status ? <Chip text={v.status.word} tone={v.status.tone} title={v.status.title} testid="idea-status" /> : null}
         {v.weak ? <Chip text={v.weak.short} tone="crit" title={v.weak.tip} testid="weak-entry" /> : null}
         {v.chips.map(c => <Chip key={c.text} text={c.text} tone={c.tone} data-field="chip" />)}
@@ -170,7 +169,7 @@ function useBelowCounts(ref, sig) {
 
 const CHART_DRAWERS = `${QUICK_VIEW_DRAWER_ID} ${DESK_CHART_DRAWER}`;
 
-export default function DeskList({desk, selected, flash = null, glossary, onSelect, bp, phone, isAcked, folds, setFold, laneFoot = null}) {
+export default function DeskList({desk, selected, flash = null, glossary, onSelect, bp, phone, isAcked, folds, setFold, laneFoot = null, since = null, riskDay = null}) {
   // T-1607 (desk-ctx-close, T-1280): a click on a row closes an open KPI drawer (the NIFTY context, a KPI's basis), as the
   // old Desk's panel did; the chart drawer stays (it follows the selection; data-drawer-keep exempts it from T-1942's
   // click-outside close)
@@ -194,6 +193,7 @@ export default function DeskList({desk, selected, flash = null, glossary, onSele
     const title = folded ? M.FOOTER_SHORT[lane.id] || lane.title : lane.title;
     const count = `${lane.total}${lane.historyCapped ? ' · newest 200 shown' : ''}${foldedAlerts ? ` · ${foldedAlerts} alert${foldedAlerts === 1 ? '' : 's'}` : ''}`;
     const nBelow = below[`${sec.id}:${lane.id}`];
+    const fresh = V.newSinceText(lane.rows, since);   // T-2507: new since your last look
     return (
       // T-1645 (axe aria-required-children): one listbox per lane holding only its row options; heads and notes sit outside it
       <section key={lane.id} className={styles.lane} data-lane={lane.id} data-urgency={topUrgency(lane.rows.map(rowUrgency))} data-folded={folded || undefined} aria-label={`${sec.title} · ${lane.title}`}>
@@ -201,12 +201,13 @@ export default function DeskList({desk, selected, flash = null, glossary, onSele
         <FoldHead open={!folded} onToggle={() => setFold(fkey, folded)} className={styles.lanehead}
           newest={folded ? newestTime(lane.rows.map(r => r.sortAt)) : null} testid="desk-lane-head">
           <span title={lane.title}>{title}</span> <span className={styles.count} data-field="count">{count}</span>
+          {fresh ? <span className={styles.count} data-testid="lane-new-since">{` · ${fresh}`}</span> : null}
         </FoldHead>
         {lane.note ? <p className={styles.lanesum} data-testid="lane-note">{lane.note}</p> : null}
         {folded ? null : <>
           {first && lane.summary ? <p className={styles.lanesum}>{lane.summary}</p> : null}
           {ev && !ev.hidden ? <button type="button" className="ui-btn" aria-expanded={ev.expanded} data-testid="watch-more" onClick={() => setEntryAll(a => !a)}>{ev.head}</button> : null}
-          {!lane.rows.length ? <p className={styles.laneempty} data-tone={lane.id === 'active' && desk.trackerDown ? 'bad' : undefined}>{lane.empty}</p> : null}
+          {!lane.rows.length ? <p className={styles.laneempty}>{lane.empty}</p> : null}
           {rows.length ? <div className={styles.lanerows} role="listbox" aria-label={`${sec.title} · ${lane.title}`}>
             {rows.map(r => <DeskRow key={r.key} row={r} asset={sec.label} selected={selected === r.key} flash={flash === r.key} glossary={glossary} onSelect={pick} />)}</div> : null}
           {first && lane.more ? <p className={styles.lanebelow}>+{lane.more} more (older)</p> : null}
@@ -218,7 +219,7 @@ export default function DeskList({desk, selected, flash = null, glossary, onSele
   };
   return (
     <div ref={host} className={styles.lists} data-testid="desk-list" data-phase={phase} data-drawer-keep={CHART_DRAWERS}>
-      <ToneLegend />
+      <OpenTradesLink riskDay={riskDay} />
       {M.assetSections(lanes).map((sec, i) => {
         const open = folds[`asset:${sec.id}`] !== false;
         return (

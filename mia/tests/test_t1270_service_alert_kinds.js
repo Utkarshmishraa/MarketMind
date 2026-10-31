@@ -1,4 +1,4 @@
-// T-1270: the Desk shows the one alert service's own kinds (orchestrator/alerts/kinds.py, T-1187): SIGNAL_INVALIDATED
+// T-1270: the Desk shows the one alert service's own kinds (ideas/alerts/kinds.py, T-1187): SIGNAL_INVALIDATED
 // ("idea cancelled: <underlying> broke <level>") and MONITORING_FAILED ("monitoring failed: <reason>"), each with its own
 // label, the colour of the severity the service fired it with and a plain line. Before: the invalidated idea read as a
 // plain "idea cancelled" INFO row and a monitoring failure made no sound, banner or line. SIMULATED values only.

@@ -5,17 +5,16 @@ import {ageText as personalAge, stripFigures, underlyingLine} from '../component
 import {positionPriceStatus, livePriceLine} from '../components/personal/live-prices';
 import {ageState} from '../components/chart/model';
 import {dataState} from '../components/market-insight/lib/labels';
-import {fmtAge, ageText as insightAge} from '../components/market-insight/model';
-import {kiteView} from '../components/shell/model';
-import {dataCheck, routineAt} from '../components/session/model';
-import {configContext} from './support/config-context.js';
+import {ageText as insightAge} from '../components/market-insight/model';
+import {kiteChip} from '../components/shell/market-panel';
+import {servedReadiness} from './support/served-readiness.js';
+import {dataFreshness} from '../lib/data-freshness';
 import {ageLabel, bannerItems} from '../components/alerts-global/model';
 import {computeIndicatorTally} from '../lib/indicator-tally';
 import {formatPublishedAt} from '../components/ai/news/model';
 
 const NOW = Date.parse('2026-10-15T07:00:00Z'), FUTURE = '2026-10-15T07:00:06Z';
 const TITLE = 'source clock ahead of this PC by 6 s';
-const config = configContext();   // the Orchestrator's config/context answer (T-1208)
 
 describe('T-806 one age clamp, signed skew metadata', () => {
   it('preserves unknown and positive ages and clamps negative ages once', () => {
@@ -27,7 +26,7 @@ describe('T-806 one age clamp, signed skew metadata', () => {
     expect(refreshedAgo(NOW+6000,NOW)).toBe('refreshed 0 s ago');
     expect(refreshedAgo(NOW-15000,NOW)).toBe('refreshed 15 s ago');
   });
-  for (const [name, fn] of [['dashboard',dashboardAge],['personal',personalAge],['insight',fmtAge],['alerts',ageLabel]]) {
+  for (const [name, fn] of [['dashboard',dashboardAge],['personal',personalAge],['insight',s=>insightAge({age:s})],['alerts',ageLabel]]) {
     it(`${name} numeric formatter never renders a signed age`, () => {expect(fn(-6)).toBe('0 s'); expect(fn(6)).toBe('6 s');});
   }
   it('dashboard stamps retain the skew alongside freshness', () => {
@@ -44,14 +43,11 @@ describe('T-806 one age clamp, signed skew metadata', () => {
       expect(st).toMatchObject({secs:0,title:TITLE}); expect(st.text).toContain('0 s');
     }
   });
-  it('shared shell Kite view retains the source skew', () => {
-    expect(kiteView({kite:{connected:true},machine:'live',phase:{id:'ACTIVE'},stamps:[FUTURE],staleSeconds:120,now:NOW}))
-      .toMatchObject({age:0,title:TITLE,short:'Kite · 0 s'});
-  });
-  it('Session data health explains the future quote and chain stamps', () => {
-    const c=dataCheck({config,routine:routineAt(config,NOW),now:NOW,
-      indices:{indices:[{timestamp:FUTURE}]},chainSnapshots:{date:'2026-10-15',symbols:{NIFTY:{last:FUTURE}}}});
-    expect(c.skewTitle).toBe(TITLE); expect(c.lines.join(' ')).toContain('0 s');
+  it('header Data chip shows the server\'s tick age (T-2509: never signed); the Kite chip carries no quote age', () => {
+    const d=dataFreshness({lean:{header:{data:{prices_age_seconds:-6,budget_seconds:60,capture:'OK',market_open:true}}},at:NOW,now:NOW});
+    expect(d.text).toBe('Prices 0 s · capture OK');
+    const k=kiteChip({operations:{header:{readiness:servedReadiness()}}},NOW,{id:'ACTIVE'});   // T-2514: the server's kite item
+    expect(k.text).not.toMatch(/\d+ s\b/); expect(k.full).not.toContain(TITLE);
   });
   it('Personal sync, underlying and stream prices preserve the skew', () => {
     const sync={last_ok_sync_at:FUTURE};
