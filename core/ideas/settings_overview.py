@@ -621,7 +621,7 @@ def build_rows(registry: dict, files: Files, environ: dict[str, str], environ_sc
                  else f"environment variable {src.get('name')}" if src.get("kind") == "env" else "not a file setting")
         row = {k: entry.get(k) for k in ("id", "group", "label", "meaning", "unit", "range", "risk_class", "status",
                                          "decided_by", "how_to_change", "note", "glance", "enforcement",
-                                         "enforcement_evidence")}
+                                         "enforcement_evidence", "runtime_override")}
         row["evidence"] = citations(entry)
         row.update({"where": where, "default": entry.get("default") if not src.get("secret") else None,
                     "value": eff.get("value"), "display": eff.get("display"), "origin": eff.get("origin"),

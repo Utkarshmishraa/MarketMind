@@ -132,6 +132,7 @@
   "/api/ideas/api/ideas/tracker-quote",
   "/api/ideas/api/ideas/ui-prefs/alert-cap",
   "/api/ideas/api/ideas/ui-prefs/day-loss",
+  "/api/ideas/api/ideas/ui-prefs/switches",
   "/api/ideas/api/ideas/watch/catalogue",
   "/api/ideas/api/ideas/watch/chart",
   "/api/ideas/api/ideas/watch/contracts",

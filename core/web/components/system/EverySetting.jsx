@@ -8,9 +8,11 @@
 // value, meaning or chip ("alerts per day" finds the cap). Secret values arrive as set / not set and are never shown.
 // T-2509 W: beside the cap, your own daily-loss limit (POST ui-prefs/day-loss, rupees; empty clears it). It only colours
 // the Desk's Room today; it never blocks, gates or sizes a trade.
+// T-2430: beside it, the two live option-bar switches (POST ui-prefs/switches/<name>, owner only): where option prices
+// come from, and whether the fast pass's contracts join the live stream. They apply within a minute, no deploy.
 import {useDeferredValue, useMemo, useState} from 'react';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
-import {ALERT_CAP_PATH, DAY_LOSS_PATH, alertCapBody, buildControls, dayLossBody} from '@/lib/session-controls';
+import {ALERT_CAP_PATH, DAY_LOSS_PATH, SWITCHES_PATH, alertCapBody, buildControls, dayLossBody, switchBody} from '@/lib/session-controls';
 import {useControlReads, useSettingsOverview} from '@/hooks/useSystem';
 import {SourceLinks} from '@/components/ui/SourceLinks';
 import {Chip} from '@/components/settings/parts';
@@ -53,6 +55,30 @@ export function DayLossInput({control, label, onSaved}) {
   </form>;
 }
 
+/** POST one live switch (owner only); throws the server's words when refused (a viewer: "View only from this device"). */
+export async function saveSwitch(name, selected, post = fetch) {
+  const response = await post(`${orchestratorBaseUrl()}${SWITCHES_PATH}/${name}`, {method: 'POST', cache: 'no-store',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify(switchBody(name, selected))});
+  const body = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(`Not changed: ${typeof body?.detail === 'string' ? body.detail : `HTTP ${response.status}`}`);
+  return body;
+}
+
+/** A live switch: the choice words from the control; a change applies on the next pass (within a minute), no deploy. */
+function SwitchSelect({control, label, onSaved}) {
+  const [msg, setMsg] = useState('');
+  return <span className={styles.capControl} data-control={control.id}>
+    <select aria-label={label} value={control.selected} title="Applies within a minute, no deploy. You only; viewers cannot change it."
+      onChange={async e => {
+        try { await saveSwitch(control.switchName, e.target.value); setMsg('Saved. It applies within a minute, no deploy.'); await onSaved(); }
+        catch (err) { setMsg(err instanceof Error ? err.message : 'Not saved'); }
+      }}>
+      {control.choices.map(v => <option key={v} value={v}>{control.labels[v]}</option>)}
+    </select>
+    {msg ? <span role="status" className={styles.muted}>{msg}</span> : null}
+  </span>;
+}
+
 function CapSelect({control, label, onSaved}) {
   const [msg, setMsg] = useState('');
   return <span className={styles.capControl}>
@@ -68,7 +94,8 @@ function CapSelect({control, label, onSaved}) {
 }
 
 /** The searchable list. `overview` = the settings-overview read; `controls` = buildControls rows. */
-export function SettingsList({overview, controls = [], onCapSaved = async () => {}, onDayLossSaved = async () => {}}) {
+export function SettingsList({overview, controls = [], onCapSaved = async () => {}, onDayLossSaved = async () => {},
+  onSwitchSaved = async () => {}}) {
   const [query, setQuery] = useState('');
   const rows = Array.isArray(overview.data?.settings) ? overview.data.settings : [];
   // T-1405 (e): typing stays instant; the filtered list follows at lower priority (React useDeferredValue)
@@ -84,6 +111,7 @@ export function SettingsList({overview, controls = [], onCapSaved = async () => 
         <summary><span>{title}</span><span>{list.length}</span></summary>
         <dl>{list.map(row => <div key={row.key} data-setting={row.key}><dt title={row.meaning}>{row.label}</dt>
           <dd title={row.hover}>{row.control?.input === 'rupees' ? <DayLossInput control={row.control} label={row.label} onSaved={onDayLossSaved} />
+            : row.control?.switchName ? <><SwitchSelect control={row.control} label={row.label} onSaved={onSwitchSaved} /> <span className={styles.muted}>{row.text}</span></>
             : row.control ? <CapSelect control={row.control} label={row.label} onSaved={onCapSaved} />
             : row.lines ? <ul className={styles.valueLines}>{row.lines.map(([k, v]) => <li key={k}><span>{k}</span><b>{v}</b></li>)}</ul> : row.text}
             {row.chip ? <> <Chip chip={row.chip} /></> : null}<SourceLinks evidence={row.evidence} /></dd></div>)}</dl>
@@ -104,6 +132,8 @@ export default function EverySetting() {
   const reads = useControlReads();
   const controls = buildControls({overview: overview.isError ? null : overview.data, today: reads.today.data, testMode: reads.testMode.data,
     engine: reads.engine.data, batch: reads.batch.data, alertCap: reads.cap.error ? null : reads.cap.data ?? undefined,
-    dayLoss: reads.dayLoss.error ? null : reads.dayLoss.data ?? undefined});
-  return <SettingsList overview={overview} controls={controls} onCapSaved={() => reads.cap.reload()} onDayLossSaved={() => reads.dayLoss.reload()} />;
+    dayLoss: reads.dayLoss.error ? null : reads.dayLoss.data ?? undefined,
+    switches: reads.switches.error ? null : reads.switches.data?.switches});
+  return <SettingsList overview={overview} controls={controls} onCapSaved={() => reads.cap.reload()} onDayLossSaved={() => reads.dayLoss.reload()}
+    onSwitchSaved={() => reads.switches.reload()} />;
 }
