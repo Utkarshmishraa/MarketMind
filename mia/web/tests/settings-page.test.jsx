@@ -5,6 +5,7 @@
 // Every figure below is a FIXTURE (SIMULATED), not live data.
 import { readFileSync } from 'node:fs';
 import { kiteValidUntil } from '../lib/kite-state.js';
+import { servedItem } from './support/served-readiness.js';
 import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -52,6 +53,10 @@ const SETTINGS = [
 const TIMES = { preopen: [540, 555], open: 555, cmClose: 915, foCont: [555, 940], indexFrozen: [915, 935] };
 const STATUS_OK = { connected: true, hasApiKey: true, hasAccessToken: true, tokenExpired: false, apiKeyHint: KEY_HINT };
 const STATUS_EXPIRED = { connected: false, hasApiKey: true, hasAccessToken: true, tokenExpired: true, apiKeyHint: KEY_HINT };
+// T-2514: the Kite tab words the server's kite item (the one Kite reading); the broker body adds only its details
+const LIVE = servedItem('kite');
+const EXPIRED = servedItem('kite', { state: 'expired', level: 'act', words: 'Kite login needed: the token has expired' });
+const DEV = servedItem('kite', { state: 'dev', machine: 'dev', words: 'Dev PC: no Kite login, by design' });
 const CONFIG = { lan: false, machine: { role: 'live', source: 'MARKETMIND_ROLE (environment)' }, kiteRedirect: { url: 'http://localhost:3000/kite-callback', key: 'MIA_KITE_REDIRECT_URL', source: 'MIA_KITE_REDIRECT_URL (environment)' }, schedule: null, calendar: null };
 // 8 Oct 2026 (a Thursday) at given IST times
 const ist = (hhmm) => Date.parse(`2026-10-08T${hhmm}:00+05:30`);
@@ -160,33 +165,33 @@ describe('T-1080: Accounts and imports leaves Kite details to the Kite tab', () 
 describe('T-397 must-fix 3 and 4: Kite expiry, mid-day loss, redirect URL from configuration', () => {
   const phase = (id) => ({ id, times: TIMES });
   it('connected: valid until 06:00 tomorrow (Kite docs)', () => {
-    const s = kiteTabView({ status: STATUS_OK, phase: phase('SESSION'), machineRole: 'live', now: ist('10:00') });
+    const s = kiteTabView({ item: LIVE, status: STATUS_OK, phase: phase('SESSION'), now: ist('10:00') });
     expect(s.code).toBe('CONNECTED');
     expect(s.validUntil).toBe('06:00 tomorrow');
     expect(s.line).toContain('valid until 06:00 tomorrow (Kite Connect docs, read 8 Oct 2026)');
     expect(kiteValidUntil(ist('05:00'))).toBe('06:00 today');
   });
   it("T-2142: the login time comes from the server's connectedSince, never 'not reported' while it is sent", () => {
-    const s = kiteTabView({ status: { ...STATUS_OK, connectedSince: '2026-10-08T02:17:47+00:00' }, phase: phase('SESSION'), machineRole: 'live', now: ist('10:00') });
+    const s = kiteTabView({ item: LIVE, status: { ...STATUS_OK, connectedSince: '2026-10-08T02:17:47+00:00' }, phase: phase('SESSION'), now: ist('10:00') });
     expect(s.line).toContain('logged in 8 Oct 2026, 07:47');
     expect(s.line).not.toContain('not reported');
-    expect(kiteTabView({ status: STATUS_OK, phase: phase('SESSION'), machineRole: 'live', now: ist('10:00') }).line)
+    expect(kiteTabView({ item: LIVE, status: STATUS_OK, phase: phase('SESSION'), now: ist('10:00') }).line)
       .toContain('login time not recorded by the MarketMind server');
   });
   it('a session that dies mid-day says "log in again now" (T-2507: no cash words on the Kite tab)', () => {
-    const s = kiteTabView({ status: STATUS_EXPIRED, phase: phase('SESSION'), machineRole: 'live', now: ist('11:02') });
+    const s = kiteTabView({ item: EXPIRED, status: STATUS_EXPIRED, phase: phase('SESSION'), now: ist('11:02') });
     expect(s.code).toBe('ENDED_IN_SESSION');
     expect(s.banner).toBe('Kite session ended (noticed 11:02) · quotes, fills and positions stopped · log in again now (step 2, live PC).');
     expect(s.login).toBe('Log in again now');
     expect(s.banner).not.toMatch(/tomorrow/);
   });
   it('06:00 to the pre-open: log in before 09:00 (from the schedule)', () => {
-    const s = kiteTabView({ status: STATUS_EXPIRED, phase: phase('EARLY'), machineRole: 'live', now: ist('07:30') });
+    const s = kiteTabView({ item: EXPIRED, status: STATUS_EXPIRED, phase: phase('EARLY'), now: ist('07:30') });
     expect(s.banner).toBe("Log in before 09:00 so today's start-of-day cash can be read.");
   });
   it('dev PC hides step 2; unreadable status is not "disconnected"', () => {
-    expect(kiteTabView({ status: STATUS_OK, machineRole: 'dev' })).toMatchObject({ code: 'DEV_PC', step2: false });
-    expect(kiteTabView({ status: null, statusError: 'HTTP 503' }).line).toMatch(/not the same as disconnected/);
+    expect(kiteTabView({ item: DEV, status: null })).toMatchObject({ code: 'DEV_PC', step2: false });
+    expect(kiteTabView({ item: null, error: 'HTTP 503' }).line).toMatch(/not the same as disconnected/);
   });
   it('key hint has one labelled form; probe failures name a likely cause', () => {
     expect(keyHintText(KEY_HINT)).toBe('abcd···· (first 4 characters shown)');
@@ -216,7 +221,7 @@ describe('T-397 must-fix 3 and 4: Kite expiry, mid-day loss, redirect URL from c
 // ── 5. the Kite connection card (System › Kite and accounts) ─────────────────────────────────────────────────────
 describe('the Kite connection card', () => {
   it('has the three steps, a password field and the configured redirect URL; no cash line; dev PC hides step 2', () => {
-    const state = kiteTabView({ status: STATUS_OK, phase: { id: 'SESSION', times: TIMES }, machineRole: 'live', now: ist('10:00') });
+    const state = kiteTabView({ item: LIVE, status: STATUS_OK, phase: { id: 'SESSION', times: TIMES }, now: ist('10:00') });
     const html = renderToStaticMarkup(<KiteConnection state={state} status={STATUS_OK} redirect={CONFIG.kiteRedirect} />);
     expect(html).toContain('type="password"');
     expect(html).toContain('http://localhost:3000/kite-callback');
@@ -225,7 +230,7 @@ describe('the Kite connection card', () => {
     expect(html).toContain('Ends the API session and keeps the key and secret; prices and fills stop until step 2.');
     expect(html).toContain('href="/api/broker/kite/login"');
     expect(html).not.toMatch(/request_token|Paste|start-of-day cash|Kite cash/);
-    const s = kiteTabView({ status: STATUS_OK, machineRole: 'dev' });
+    const s = kiteTabView({ item: DEV, status: null });
     const dev = renderToStaticMarkup(<KiteConnection state={s} status={STATUS_OK} redirect={CONFIG.kiteRedirect} />);
     expect(dev).not.toContain('href="/api/broker/kite/login"');
     expect(dev).toContain('Never log in here');
@@ -302,8 +307,8 @@ describe('owner 17 Oct: Settings shows times and plain words', () => {
 // T-1080 (RECURRING) root cause: while the Kite status loaded it read as UNREADABLE (attention). Loading is its own state.
 describe('T-1080 settings section while the Kite status loads', () => {
   it('loading is LOADING (no attention), not UNREADABLE; an error is still UNREADABLE', () => {
-    const loading = kiteTabView({ status: null, loading: true, phase: null, machineRole: 'live', now: ist('10:00') });
+    const loading = kiteTabView({ item: null, loading: true, phase: null, now: ist('10:00') });
     expect([loading.code, loading.attention]).toEqual(['LOADING', false]);
-    expect(kiteTabView({ status: null, statusError: 'timeout', loading: true, phase: null, machineRole: 'live', now: ist('10:00') }).code).toBe('UNREADABLE');
+    expect(kiteTabView({ item: null, error: 'timeout', loading: true, phase: null, now: ist('10:00') }).code).toBe('UNREADABLE');
   });
 });

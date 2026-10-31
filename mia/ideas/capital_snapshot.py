@@ -189,6 +189,19 @@ def _first_read(margins: dict | None, now: datetime) -> dict | None:
             "collateral": margins.get("collateral")}
 
 
+def first_read(now: datetime) -> dict[str, Any]:
+    """T-2514: WHETHER and WHEN the start-of-day cash was read, for the readiness item (ideas/header_facts.py
+    cash_item): {read_at, day, trading_day, preopen}. ``read_at`` / ``day`` = the stored row the base comes from (today's
+    on a trading day, the last trading day's on a closed day, none on an UNKNOWN day); ``preopen`` = today's pre-open
+    start (HH:MM, None off a trading day or unreadable). Never the cash figure."""
+    today = now.astimezone(IST).date()
+    row = _day_row(now) or {}
+    trading = day_answer(today)
+    start = preopen_start(today) if trading is True else None
+    return {"read_at": row.get("first_read_at"), "day": row.get("day"), "trading_day": trading,
+            "preopen": start.strftime("%H:%M") if start else None}
+
+
 def stored_today(now: datetime) -> bool:
     return now.astimezone(IST).date().isoformat() in _stored_days
 

@@ -14,7 +14,8 @@ import { openRiskTotal as openRiskView } from '../lib/open-risk.js';
 import { documentTitleFor, isTypingTarget, PAGES, pageFor, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
 import { NO_ORDERS_LINE, countdown, phaseShort } from '../components/shell/model.js';
 import { shellPhase } from '../lib/session-phase.js';
-import { INDICES_SESSION_MS, kiteBooleans, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
+import { INDICES_SESSION_MS, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
+import { servedReadiness } from './support/served-readiness.js';
 import { OFF_MARKET_POLL_MS } from '../lib/poll-cadence.js';
 import {datasetQuery, QUERY_KEYS} from '../hooks/query-core';
 import {LAYOUT} from '../lib/ui-layout.js';
@@ -282,30 +283,36 @@ describe('shell phase (review must-fix 1)', () => {
   });
 });
 
-describe('T-2507 the Kite chip (state and its expiry; the quote age is the Data chip\'s)', () => {
+describe('T-2507 / T-2514 the Kite chip (the server\'s kite item; the quote age is the Data chip\'s)', () => {
   const now = ist('2026-10-08', '11:00');
-  const kite = { connected: true, hasCredentials: true, tokenExpired: false, tokenUnverified: false };
+  // the shell's lean board view carries header.readiness; its kite item is the one Kite reading (no Kite status read here)
+  const withKite = (over) => ({operations: {header: {readiness: servedReadiness({kite: over})}}});
 
   it('logged in: "Kite OK until 06:00" whatever the quote age, steady on every poll and page', () => {
-    const since = { ...kite, connectedSince: '2026-10-08T02:09:00+00:00' };   // 07:39 IST
-    const a = kiteChip({kite: since, machine: {role: 'live'}}, now, {id: 'SESSION'});
+    const a = kiteChip(withKite({}), now, {id: 'SESSION'});
     expect(a).toMatchObject({text: 'Kite OK until 06:00', tone: 'ok'});
-    expect(a.full).toContain('Logged in at 07:39');
-    expect(kiteBooleans({ connected: true, connectedSince: 'nope' }).connectedSince).toBe(null);
+    expect(a.full).toBe('Logged in; good until 06:00 tomorrow (Kite ends every login then)');
   });
 
   it('logged out is red in session, amber when closed; the dev PC is neutral; unreadable is never OK', () => {
-    const out = {kite: {connected: false, hasCredentials: true, tokenExpired: true}};
-    expect(kiteChip(out, now, {id: 'SESSION'})).toMatchObject({text: 'Kite logged out', tone: 'crit', loggedOut: true});
+    const out = withKite({state: 'expired', level: 'act', words: 'Kite login needed: the token has expired'});
+    expect(kiteChip(out, now, {id: 'SESSION'})).toMatchObject({text: 'Kite logged out', tone: 'crit', loggedOut: true,
+      full: 'Kite login needed: the token has expired: log in on the live PC'});
     expect(kiteChip(out, now, {id: 'CLOSED'})).toMatchObject({text: 'Kite logged out', tone: 'act'});
-    expect(kiteChip({kite: undefined, machine: {role: 'dev'}}, now, null)).toMatchObject({text: 'dev PC: no Kite', tone: 'info'});
-    expect(kiteChip({kite: null}, now, null)).toMatchObject({text: 'Kite not known', tone: 'act'});
-    expect(kiteChip({kite: {connected: false, hasCredentials: true, tokenUnverified: true}}, now, null).text).toBe('Kite not verified');
+    const dev = withKite({state: 'dev', machine: 'dev', words: 'Dev PC: no Kite login, by design'});
+    expect(kiteChip(dev, now, null)).toMatchObject({text: 'dev PC: no Kite', tone: 'info'});
+    expect(kiteChip({operations: null, operationsError: true}, now, null)).toMatchObject({text: 'Kite not known', tone: 'act'});
+    expect(kiteChip({operations: null, operationsPending: true}, now, null)).toMatchObject({text: 'Kite …', tone: 'info'});
+    expect(kiteChip(withKite({state: 'unverified', level: 'watch', words: 'Kite login not checked yet today'}), now, null).text).toBe('Kite not verified');
   });
 
-  it('keeps only the Kite booleans (no key hint)', () => {
-    expect(kiteBooleans({ connected: true, apiKeyHint: 'ab…12', hasCredentials: true })).toEqual({ connected: true, hasCredentials: true, tokenExpired: false, tokenUnverified: false, connectedSince: null });
-    expect(kiteBooleans({})).toBeNull();
+  it('T-2514: one Kite reading: a broker status the board does not agree with never changes the chip', () => {
+    // old code: the chip read the shell's own /broker/kite/status booleans and said "Kite OK" beside a Health "to fix"
+    const status = {kite: {connected: true, hasCredentials: true}, machine: {role: 'live'},
+      ...withKite({state: 'expired', level: 'act', words: 'Kite login needed: the token has expired'})};
+    expect(kiteChip(status, now, {id: 'SESSION'}).text).toBe('Kite logged out');
+    const src = readFileSync(new URL('../lib/use-shell-status.js', import.meta.url), 'utf8');
+    expect(src).not.toMatch(/kiteStatus|kiteBooleans/);
   });
 
   it('T-1166: no data-source read or pill (Kite is the one provider)', async () => {
@@ -376,9 +383,9 @@ describe('one shared poll every 15 s, paused while hidden', () => {
   // the shell's status reads are the query-core datasets (one leader tab per browser reads them; React Query's focus
   // manager pauses each poll while the tab is hidden and re-reads it when the tab is visible again). The old private
   // poll loop (createStatusPoller) is gone.
-  it('reads session, Kite, WS line and readiness as datasets at the strip cadence, never in the background', () => {
+  it('reads session, WS line and readiness (with the Kite item) as datasets at the strip cadence, never in the background', () => {
     expect(SHELL_POLL_MS).toBe(15000);
-    for (const name of ['sessionMode', 'kiteStatus', 'shellStream', 'shellHealth']) {
+    for (const name of ['sessionMode', 'shellStream', 'shellHealth']) {
       const q = datasetQuery(name);
       expect(q.refetchInterval({state: {}})).toBe(SHELL_POLL_MS);
       expect(q.refetchIntervalInBackground).toBe(false);

@@ -7,6 +7,7 @@ import {ageState} from '../components/chart/model';
 import {dataState} from '../components/market-insight/lib/labels';
 import {ageText as insightAge} from '../components/market-insight/model';
 import {kiteChip} from '../components/shell/market-panel';
+import {servedReadiness} from './support/served-readiness.js';
 import {dataFreshness} from '../lib/data-freshness';
 import {ageLabel, bannerItems} from '../components/alerts-global/model';
 import {computeIndicatorTally} from '../lib/indicator-tally';
@@ -45,7 +46,7 @@ describe('T-806 one age clamp, signed skew metadata', () => {
   it('header Data chip shows the server\'s tick age (T-2509: never signed); the Kite chip carries no quote age', () => {
     const d=dataFreshness({lean:{header:{data:{prices_age_seconds:-6,budget_seconds:60,capture:'OK',market_open:true}}},at:NOW,now:NOW});
     expect(d.text).toBe('Prices 0 s · capture OK');
-    const k=kiteChip({kite:{connected:true},machine:{role:'live'}},NOW,{id:'ACTIVE'});
+    const k=kiteChip({operations:{header:{readiness:servedReadiness()}}},NOW,{id:'ACTIVE'});   // T-2514: the server's kite item
     expect(k.text).not.toMatch(/\d+ s\b/); expect(k.full).not.toContain(TITLE);
   });
   it('Personal sync, underlying and stream prices preserve the skew', () => {

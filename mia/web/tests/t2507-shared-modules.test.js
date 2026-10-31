@@ -6,7 +6,9 @@ import {describe, expect, it} from 'vitest';
 import {exactMoney, fixed, moveText, percentOf, roundHalfUp, signedNumber} from '../lib/ui-core/money.js';
 import {addDays, dayLabel, expiryWords, sessionStep, squareOffOf, tradingSessions} from '../lib/market-calendar.js';
 import {closingAuctionNote, phaseOf} from '../lib/session-phase.js';
-import {kiteState, kiteValidUntil} from '../lib/kite-state.js';
+import * as kiteWords from '../lib/kite-state.js';
+import {kiteItem} from '../lib/readiness.js';
+import {servedReadiness} from './support/served-readiness.js';
 import {accountCash} from '../lib/account-cash.js';
 import {monitorSymbols, storiesAbout, storySymbols} from '../lib/story-match.js';
 import {banListState} from '../lib/ban-list.js';
@@ -72,25 +74,27 @@ describe('M2 / M4 one session reader and one closing-auction note', () => {
   });
 });
 
-describe('M1 one Kite state behind the header, Health and Kite and accounts', () => {
+describe('M1 / T-2514 one Kite state behind the header, Health and Kite and accounts: the server kite item', () => {
   const now = IST('2026-10-08', '10:00:00');
-  it('reads the status body once', () => {
-    expect(kiteState({kite: undefined}).state).toBe('checking');
-    expect(kiteState({kite: null}).state).toBe('unreadable');
-    expect(kiteState({kite: {hasApiKey: false}}).state).toBe('no-key');
-    expect(kiteState({kite: {tokenValid: true}, now})).toMatchObject({state: 'connected', validUntil: '06:00 tomorrow'});
-    expect(kiteState({kite: {connected: false, tokenExpired: true}}).state).toBe('expired');
-    expect(kiteState({kite: {connected: true}, machine: 'dev'}).state).toBe('dev');
-    expect(kiteValidUntil(IST('2026-10-08', '05:00:00'))).toBe('06:00 today');
+  const header = kite => ({header: {readiness: servedReadiness({kite})}});
+  it('the web keeps only the Kite words: no Kite state of its own', () => {
+    expect(kiteWords.kiteValidUntil(IST('2026-10-08', '05:00:00'))).toBe('06:00 today');
+    expect(kiteWords.kiteValidUntil(now)).toBe('06:00 tomorrow');
+    expect(Object.keys(kiteWords).sort()).toEqual(['KITE_TOKEN', 'kiteValidUntil']);   // old code: + kiteState
   });
-  it('every page says the same state for one body', () => {
-    const expired = {connected: false, hasApiKey: true, tokenExpired: true, tokenValid: false, hasAccessToken: true};
-    expect(kiteChip({kite: expired}, now, {id: 'SESSION'})).toMatchObject({text: 'Kite logged out', loggedOut: true});
-    expect(kiteTabView({status: expired, phase: {id: 'SESSION'}, now}).code).toBe('ENDED_IN_SESSION');
-    // the old Checks copy read only tokenValid: a body with connected true and no tokenValid is logged in everywhere
-    const ok = {connected: true, hasApiKey: true};
-    expect(kiteChip({kite: ok}, now, {id: 'SESSION'}).text).toBe('Kite OK until 06:00');
-    expect(kiteTabView({status: ok, phase: {id: 'SESSION'}, now}).code).toBe('CONNECTED');
+  it('every page says the same state for one served item', () => {
+    const expired = {state: 'expired', level: 'act', words: 'Kite login needed: the token has expired'};
+    expect(kiteChip({operations: header(expired)}, now, {id: 'SESSION'})).toMatchObject({text: 'Kite logged out', loggedOut: true});
+    expect(kiteTabView({item: kiteItem(header(expired).header), phase: {id: 'SESSION'}, now}).code).toBe('ENDED_IN_SESSION');
+    const ok = {state: 'connected'};
+    expect(kiteChip({operations: header(ok)}, now, {id: 'SESSION'}).text).toBe('Kite OK until 06:00');
+    expect(kiteTabView({item: kiteItem(header(ok).header), phase: {id: 'SESSION'}, now}).code).toBe('CONNECTED');
+    const dev = {state: 'dev', machine: 'dev', words: 'Dev PC: no Kite login, by design'};
+    expect(kiteChip({operations: header(dev)}, now, null).text).toBe('dev PC: no Kite');
+    expect(kiteTabView({item: kiteItem(header(dev).header), now}).code).toBe('DEV_PC');
+    // the broker body only adds the Kite tab's details: no key saved, the login time
+    expect(kiteTabView({item: kiteItem(header({state: 'unconfigured', level: 'act'}).header), status: {hasApiKey: false}, now}).code)
+      .toBe('NOT_CONFIGURED');
   });
 });
 

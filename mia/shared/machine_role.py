@@ -1,12 +1,13 @@
-"""T-490: which machine is this, for the Kite login (CLAUDE.md "No Kite on the dev machine").
+"""T-490 / T-2514: which machine is this (CLAUDE.md "No Kite on the dev machine"). The one Python reader of the role.
 
-Kite allows one session per API key, so a login completed on a development PC logs the live machine out. The server owns
-the token exchange, and every browser path to it (the Next `/api/broker/kite/*` handlers and the `/mia-backend/server`
-proxy) ends here, so this is the one place the rule is enforced.
+Kite allows one session per API key, so a login completed on a development PC logs the live machine out. Two services
+read the role here: the broker (``broker/src/services/kite_login.py`` refuses the Kite login / token exchange unless
+the role is ``live``) and decisions (``ideas/header_facts.py``: on a dev PC "no Kite login" is information, by
+design, never a fix).
 
-Role order, the same as `scripts/mm_policy.py machine_role` and the client's `server-config.js`:
+Role order, the same as `scripts/mm_policy.py machine_role` and the web server's `components/system/server-config.js`:
   1. `MARKETMIND_ROLE` (live | dev) in the environment (the Docker runners set it on the host, T-917);
-  2. `MIA_ROLE=` in /etc/mia/mia.conf (only that line is read);
+  2. `MIA_ROLE=` in /etc/mia/mia.conf (only that line is read; nothing secret);
   3. this host name listed in deploy/live-machines.txt (WSL's host name is the Windows computer name).
 Nothing found is None ("not set"). Kite login is allowed only for "live": unknown fails closed.
 """
@@ -19,9 +20,8 @@ from pathlib import Path
 
 ROLES = ("live", "dev")
 MIA_CONF = Path("/etc/mia/mia.conf")
-# src/services/machine_role.py -> repository root (absent inside the Docker image: then the environment decides).
-_PARENTS = Path(__file__).resolve().parents
-LIVE_MACHINES = (_PARENTS[6] if len(_PARENTS) > 6 else _PARENTS[-1]) / "deploy" / "live-machines.txt"
+# mia/shared/machine_role.py -> repository root (absent inside the Docker images: then the environment decides).
+LIVE_MACHINES = Path(__file__).resolve().parents[2] / "deploy" / "live-machines.txt"
 _CONF_ROLE = re.compile(r"^\s*MIA_ROLE=(\w+)", re.M)
 
 
@@ -49,17 +49,3 @@ def machine_role(env=None, mia_conf: Path | None = None, live_machines: Path | N
     if host and host in listed:
         return "live", "host name in deploy/live-machines.txt"
     return None, "not set"
-
-
-def kite_login_refusal(**kwargs) -> str:
-    """'' when this machine may log in to Kite; otherwise the plain reason shown to the user."""
-    role, source = machine_role(**kwargs)
-    if role == "live":
-        return ""
-    if role == "dev":
-        return ("Kite login is blocked on this machine: it is a development PC "
-                f"({source}). Log in on the live machine only; Kite allows one session per API key, "
-                "so a login here would log the live machine out.")
-    return ("Kite login is blocked on this machine: its role is not set, so it is treated as a development PC. "
-            "On the live machine, start MarketMind with its Docker runner (it sets MARKETMIND_ROLE=live for the "
-            "machines in deploy/live-machines.txt).")

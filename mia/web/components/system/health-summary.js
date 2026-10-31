@@ -1,7 +1,8 @@
 // T-2445 / T-2492 (owner 30 Oct night: "user should look at the screen and understand what has to be done ... club them,
 // show similar details in the same places"); T-2507 / T-2509 W (design 8.1: one readiness answer, computed on the server):
 // System › Health, the answers to the owner's questions grouped by what the trader cares about (HEALTH_AREAS): Trading
-// readiness (Kite login, F&O ban list, session calendar, today's data), Automation (nightly jobs, services), Safety
+// readiness (Kite login, F&O ban list, session calendar, today's data, market data, the start-of-day cash read),
+// Automation (nightly jobs, services, the session recorder; T-2514 restored the checks T-2509 W had dropped), Safety
 // (backups, incidents) and AI. The readiness items are the server's (mia/ideas/header_facts.py, served on the operations
 // board as header.readiness, read through lib/readiness.js): their level and words are shown as served, never re-judged
 // here; a board without them (an older decisions service during a deploy) gives one "Not checked" item. Backups,
@@ -22,7 +23,8 @@ const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const up = v => String(v || '').toUpperCase();
 
 /** The items' reading order inside one urgency level ('readiness' = the one "Not checked" item of an older board). */
-export const HEALTH_ITEMS = Object.freeze(['readiness', 'kite', 'ban', 'cal', 'data', 'jobs', 'services', 'backups', 'incidents', 'ai']);
+export const HEALTH_ITEMS = Object.freeze(['readiness', 'kite', 'ban', 'cal', 'data', 'market', 'cash', 'jobs', 'services', 'rec', 'backups',
+  'incidents', 'ai']);
 /** The chip word of each level (the same words on every item). */
 export const LEVEL_WORDS = Object.freeze({act: 'Act now', watch: 'Watch', info: 'Fine', unknown: 'Could not check'});
 /** Where each item's details live (the technical tabs one level down); Health links there instead of repeating them. */
@@ -32,6 +34,9 @@ export const DETAIL_LINKS = Object.freeze({
   ban: ['/system?view=services', 'Services and jobs'],
   cal: ['/dashboard', 'Dashboard events'],
   data: ['/system?view=services', 'Services and jobs'],
+  market: ['/system?view=services', 'Services and jobs'],
+  cash: ['/system?view=kite', 'Kite and accounts'],
+  rec: ['/system?view=services', 'Services and jobs'],
   services: ['/system?view=services', 'Services and jobs'],
   incidents: ['/system?view=services', 'Services and jobs'],
   jobs: ['/system?view=services', 'Services and jobs'],
@@ -44,9 +49,9 @@ export const DETAIL_LINKS = Object.freeze({
  * word when everything in it is fine; `links` are the technical tabs of the area (the card's foot).
  */
 export const HEALTH_AREAS = Object.freeze([
-  {id: 'trading', title: 'Trading readiness', items: ['readiness', 'kite', 'ban', 'cal', 'data'], kpi: 'Ready',
+  {id: 'trading', title: 'Trading readiness', items: ['readiness', 'kite', 'ban', 'cal', 'data', 'market', 'cash'], kpi: 'Ready',
     links: [['/system?view=kite', 'Kite and accounts'], ['/system?view=services', 'Services and jobs']]},
-  {id: 'automation', title: 'Automation', items: ['jobs', 'services'], kpi: 'Running',
+  {id: 'automation', title: 'Automation', items: ['jobs', 'services', 'rec'], kpi: 'Running',
     links: [['/system?view=services', 'Services and jobs']]},
   {id: 'safety', title: 'Safety', items: ['backups', 'incidents'], kpi: 'Safe',
     links: [['/system?view=storage', 'Storage and settings'], ['/system?view=services', 'Services and jobs']]},
@@ -54,7 +59,7 @@ export const HEALTH_AREAS = Object.freeze([
 ]);
 /** The short name of each item (the KPI's change line names the item that is not fine; <= 12 characters). */
 export const SHORT = Object.freeze({readiness: 'Readiness', kite: 'Kite login', ban: 'Ban list', cal: 'Calendar', data: 'Data',
-  jobs: 'Jobs', services: 'Services', backups: 'Backups', incidents: 'Incidents', ai: 'AI'});
+  market: 'Market data', cash: 'Cash read', rec: 'Recorder', jobs: 'Jobs', services: 'Services', backups: 'Backups', incidents: 'Incidents', ai: 'AI'});
 
 /** An action: `login` (Kite's login page), `ban` (the ban-list fixes in the drawer) or `link` (the tab that fixes it). */
 const go = id => ({kind: 'link', href: DETAIL_LINKS[id][0], label: `Open ${DETAIL_LINKS[id][1]}`});
@@ -78,6 +83,8 @@ const dayWord = iso => {
 const FIXES = Object.freeze({
   kite: {todo: 'Log in now (live PC only).', action: {kind: 'login', label: 'Log in on Kite'}},
   ban: {todo: 'Retry the NSE fetch, or paste NSE’s list for today.', action: {kind: 'ban', label: 'Fix the ban list'}},
+  cash: {todo: 'Log in to Kite; the cash is read on the next request.', action: {kind: 'login', label: 'Log in on Kite'}},
+  rec: {todo: 'Start it by hand (docs/MONDAY_RUNBOOK.md section 12).', action: {kind: 'link', href: '/system?view=services', label: 'Open Services and jobs'}},
 });
 const TAB_NAMES = Object.freeze({'/system?view=kite': 'Kite and accounts', '/system?view=services': 'Services and jobs',
   '/system?view=storage': 'Storage and settings', '/system?tab=ai': 'AI'});
@@ -87,7 +94,7 @@ export function readinessItem(x, figure = null) {
   const until = x.valid_until ? istClock(x.valid_until) : '';
   const tab = TAB_NAMES[x.fix_href] || 'the page that fixes it';
   const fix = FIXES[x.id] || {todo: `Open ${tab}: it says what to fix.`, action: {kind: 'link', href: x.fix_href, label: `Open ${tab}`}};
-  return item(x.id, x.title, x.level, x.words, x.words, {meta: until ? `until ${until}` : '', figure, ...fix});
+  return item(x.id, x.title, x.level, x.words, x.words, {meta: until ? `until ${until}` : '', figure, lines: x.lines || [], ...fix});
 }
 
 /** The Health KPI "Services n of m up" from the board's service cards (the AI has its own item; a resting one is not up). */

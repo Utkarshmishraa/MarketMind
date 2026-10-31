@@ -1,8 +1,8 @@
 // T-1399 (T-1394 section 2.1); T-2507 (design 8.1 / 8.2): the header strip model. Pure: everything comes from the
-// shell's one status hook (lib/use-shell-status.js: session mode, Kite booleans, WS stream, the lean board view, the ONE
+// shell's one status hook (lib/use-shell-status.js: session mode, WS stream, the lean board view, the ONE
 // /api/market/indices poll) and the shared risk-day read (/api/orchestrator/risk-day open_risk + its open legs; no maths
 // here). The strip, in this order: Session "In session · 3 h 19 m left" (+ the holiday or special-session line) · Kite
-// "Kite OK until 06:00" · Data "Prices 2 s · capture OK" (lib/data-freshness.js, the reader of the board's header.data;
+// "Kite OK until 06:00" (T-2514: the server's kite item of header.readiness, lib/readiness.js kiteItem) · Data "Prices 2 s · capture OK" (lib/data-freshness.js, the reader of the board's header.data;
 // the status read age is its tooltip) · Ready (lib/readiness.js headerReadiness, the reader of header.readiness) · Open risk "3 open · ₹16,394 at stops" · Alerts (alerts-global/alert-count.js)
 // · the index rows. Open risk is lib/open-risk.js openRiskTotal (the one reader; never a P&L figure). Unit-tested in
 // tests/shell.test.jsx and tests/t2507-header-strip.test.js.
@@ -12,10 +12,10 @@ import {openRiskTotal} from '../../lib/open-risk.js';
 import {changeTone} from '../../lib/ui-core/kpi-state.js';
 import {countdown, phaseShort} from './model';
 import {shellPhase} from '../../lib/session-phase.js';
-import {KITE_TOKEN, kiteState} from '../../lib/kite-state.js';
+import {KITE_TOKEN, kiteValidUntil} from '../../lib/kite-state.js';
 import {dayLabel, hmText, specialSession} from '../../lib/market-calendar.js';
 import {dataFreshness} from '../../lib/data-freshness.js';
-import {headerReadiness} from '../../lib/readiness.js';
+import {headerReadiness, kiteItem} from '../../lib/readiness.js';
 import {wsView} from './ws-view';
 import {LAST_SESSION_SOURCE, lastSessionLabel} from '../../lib/last-session';
 
@@ -59,22 +59,26 @@ export function dayLine(phase, ctx) {
 }
 
 /**
- * The Kite chip: "Kite OK until 06:00" (a Kite login ends at 06:00 IST the next day, lib/kite-state.js), "Kite logged
- * out", "Kite not verified", "dev PC: no Kite". The quote age is the Data chip's, not this one's.
+ * The Kite chip: "Kite OK until 06:00" (a Kite login ends at 06:00 IST the next day), "Kite logged out", "Kite not
+ * verified", "dev PC: no Kite". T-2514: ONE Kite reading, the server's kite item (mia/ideas/header_facts.py kite_item,
+ * served in the board's header.readiness, which also knows the machine role); this only picks the chip's words and tone
+ * (logged out is red while the market can trade). The quote age is the Data chip's, not this one's.
  */
 export function kiteChip(status, now, phase) {
-  const k = kiteState({kite: status?.kite, machine: status?.machine?.role ?? null, now});
-  const since = k.since ? istClock(k.since) : '';
-  if (k.state === 'dev') return {text: 'dev PC: no Kite', full: 'Development PC: Kite is never logged in here (one login per key would log the live PC out)', tone: 'info'};
-  if (k.state === 'checking') return {text: 'Kite …', full: 'Reading the Kite status', tone: 'info'};
-  if (k.state === 'unreadable') return {text: 'Kite not known', full: 'The Kite status could not be read', tone: 'act'};
-  if (k.state === 'connected') {
-    return {text: `Kite OK until ${KITE_TOKEN.expiresAt}`, full: `Logged in${since ? ` at ${since}` : ''}; good until ${k.validUntil} (Kite ends every login then)`, tone: 'ok'};
+  const k = kiteItem(status?.operations?.header);
+  if (!k) {
+    if (status?.operationsPending && !status?.operationsError) return {text: 'Kite …', full: 'Reading the Kite status', tone: 'info'};
+    return {text: 'Kite not known', full: 'The Kite status could not be read (the readiness answer did not arrive)', tone: 'act'};
   }
-  if (k.state === 'unverified') return {text: 'Kite not verified', full: 'Kite could not be reached to check the login; this is not the same as logged out', tone: 'act'};
+  if (k.state === 'dev') return {text: 'dev PC: no Kite', full: `${k.words}: Kite is never logged in here (one login per key would log the live PC out)`, tone: 'info'};
+  if (k.state === 'connected') {
+    return {text: `Kite OK until ${KITE_TOKEN.expiresAt}`, full: `Logged in; good until ${kiteValidUntil(now)} (Kite ends every login then)`, tone: 'ok'};
+  }
+  if (k.state !== 'expired' && k.state !== 'unconfigured') {
+    return {text: 'Kite not verified', full: `${k.words}. This is not the same as logged out`, tone: 'act'};
+  }
   const live = phase && !['CLOSED', 'HOLIDAY', 'UNVERIFIED'].includes(phase.id);
-  return {text: 'Kite logged out', full: k.state === 'expired' ? `The Kite login ended (${KITE_TOKEN.expiresAt}) or was ended: log in on the live PC` : 'Not logged in to Kite: log in on the live PC',
-    tone: live ? 'crit' : 'act', loggedOut: true};
+  return {text: 'Kite logged out', full: `${k.words}: log in on the live PC`, tone: live ? 'crit' : 'act', loggedOut: true};
 }
 
 /** One row per index (last, change %, direction cue, age) and the panel's honest state. */

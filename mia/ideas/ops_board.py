@@ -607,7 +607,10 @@ class OpsBoard:
                  jobs: Callable[[datetime], dict] = jobs_state, slow: Callable[[], dict] | None = None,
                  rest: Callable[[datetime], dict] = night_rest,
                  collection: Callable[[], Awaitable[dict]] | None = None, ban: Callable[[], dict] | None = None,
-                 schedule: Callable[[], Any] | None = None, quote_stale: Callable[[], float | None] | None = None):
+                 schedule: Callable[[], Any] | None = None, quote_stale: Callable[[], float | None] | None = None,
+                 machine: Callable[[], str | None] | None = None, cash: Callable[[datetime], dict] | None = None,
+                 recorder: Callable[[], Awaitable[dict]] | None = None, contracts: Callable[[], dict] | None = None,
+                 facts: Callable[[], dict] | None = None):
         self.status_get, self.summary, self.store = status_get, summary, store
         self.slow = slow        # T-1661: the dev perf capture (Operations.slow); None = not wired
         self.jobs = jobs
@@ -617,6 +620,10 @@ class OpsBoard:
         self.collection, self.ban = collection, ban
         self.schedule = schedule or _schedule
         self.quote_stale = quote_stale or quote_stale_seconds
+        # T-2514: the machine role (shared/machine_role.py), the start-of-day cash read state (when, never the figure),
+        # the broker's session checks (the recorder), the contract facts and config_context's facts (ban slots,
+        # misToday); None = not wired, said as such
+        self.machine, self.cash, self.recorder, self.contracts, self.facts = machine, cash, recorder, contracts, facts
         self.aiad_cfg, self.http_get = aiad_cfg, http_get
         self.ttl = ttl if ttl is not None else CACHE_SECONDS
         self._monotonic, self._now = monotonic, now
@@ -706,17 +713,42 @@ class OpsBoard:
             _log.warning("ops_board_ban_failed error=%s", type(exc).__name__)
             return None, type(exc).__name__
 
+    async def _read_recorder(self) -> tuple[dict | None, str | None]:
+        if self.recorder is None:
+            return None, "not wired"
+        try:
+            return await self.recorder(), None
+        except Exception as exc:  # noqa: BLE001 - an unread recorder state is a watch item with its reason
+            _log.warning("ops_board_recorder_failed error=%s", type(exc).__name__)
+            return None, type(exc).__name__
+
+    @staticmethod
+    def _call(name: str, fn: Callable[..., Any] | None, *args: Any) -> tuple[Any, str | None]:
+        if fn is None:
+            return None, "not wired"
+        try:
+            return fn(*args), None
+        except Exception as exc:  # noqa: BLE001 - an unread input is said as not read, never as fine
+            _log.warning("ops_board_%s_failed error=%s", name, type(exc).__name__)
+            return None, type(exc).__name__
+
     def _header_facts(self, status: dict, cards: list[dict], rest: dict, collection: tuple, ban: tuple,
-                      now: datetime) -> dict[str, Any]:
+                      recorder: tuple, now: datetime) -> dict[str, Any]:
         from ideas import header_facts
         try:
             schedule = self.schedule()
         except Exception as exc:  # noqa: BLE001 - an unreadable schedule: the calendar item fails closed (act now)
             _log.warning("ops_board_schedule_failed error=%s", type(exc).__name__)
             schedule = None
+        machine = self._call("machine", self.machine)[0]
+        cash, cash_error = self._call("cash", self.cash, now)
+        contracts, contracts_error = self._call("contracts", self.contracts)
+        facts = self._call("facts", self.facts)[0]
         return header_facts.build(status=status, cards=cards, rest=rest, collection=collection[0],
                                   collection_error=collection[1], ban=ban[0], ban_error=ban[1], schedule=schedule,
-                                  now=now, budget_seconds=self.quote_stale())
+                                  now=now, budget_seconds=self.quote_stale(), machine=machine, cash=cash,
+                                  cash_error=cash_error, recorder=recorder[0], recorder_error=recorder[1],
+                                  contracts=contracts, contracts_error=contracts_error, facts=facts)
 
     async def _compute(self) -> dict[str, Any]:
         self.computations += 1
@@ -728,7 +760,8 @@ class OpsBoard:
             asyncio.to_thread(self._read_history, now), self.ai.get(), asyncio.to_thread(self.jobs, now))
         slow = await asyncio.to_thread(self._read_slow)
         rest = await asyncio.to_thread(self._read_rest, now)
-        collection, ban = await asyncio.gather(self._read_collection(), asyncio.to_thread(self._read_ban))
+        collection, ban, recorder = await asyncio.gather(self._read_collection(), asyncio.to_thread(self._read_ban),
+                                                         self._read_recorder())
         cards = [build_card(card, label, service, probe_name, status=status, summary=summary, probe=probe, hist=hist,
                             jobs=jobs) for card, label, service, probe_name in CARDS]
         apply_rest(cards, rest)
@@ -741,7 +774,7 @@ class OpsBoard:
         causes = overall_causes(status, cards) + slow_causes(slow)
         if slow and slow.get("incidents") and overall == OK:
             overall = WARN
-        facts = await asyncio.to_thread(self._header_facts, status, cards, rest, collection, ban, now)
+        facts = await asyncio.to_thread(self._header_facts, status, cards, rest, collection, ban, recorder, now)
         ai_section = {k: v for k, v in ai.items() if k != "summary"}
         if ai.get("state") == OK:
             ai_section.update({k: ai["summary"].get(k) for k in ("runtime", "queue", "requests", "latency", "errors",
@@ -792,11 +825,48 @@ def quote_stale_seconds() -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
 
 
+RECORDER_TIMEOUT_SECONDS = 2.0
+
+
+def session_checks_reader(http_get: Callable[[str, dict, float], Awaitable[tuple[int, Any]]] = _http_get,
+                          env: Any = None) -> Callable[[], Awaitable[dict]]:
+    """T-2514: the broker's session checks (GET /session/today; its "Session recorder" check is the one recorder rule,
+    broker session_controller._recorder_check, timed by shared.session). Raises when it does not answer."""
+    import os
+    env = os.environ if env is None else env
+    docker = os.path.exists("/.dockerenv")
+    base = (env.get("SERVER_INTERNAL_URL") or ("http://broker:8000" if docker else "http://127.0.0.1:8000")).rstrip("/")
+
+    async def read() -> dict:
+        code, body = await http_get(f"{base}/session/today", {}, RECORDER_TIMEOUT_SECONDS)
+        if code != 200 or not isinstance(body, dict):
+            raise RuntimeError(f"HTTP {code}")
+        return body
+    return read
+
+
+def _machine() -> str | None:
+    from shared.machine_role import machine_role
+    return machine_role()[0]
+
+
+def _contract_facts() -> dict:
+    from ideas.instruments import get_contract_facts, get_registry
+    return get_contract_facts().status(get_registry().option_roots())
+
+
+def _config_facts() -> dict:
+    from ideas import config_context
+    return config_context.current().get("facts") or {}
+
+
 def wire(*, status_model: Any, operations: Any, collection: Callable[[], Awaitable[dict]] | None = None,
          ban: Callable[[], dict] | None = None) -> OpsBoard:
-    from ideas import aiad_text
+    from ideas import aiad_text, capital_snapshot
     return OpsBoard(status_get=status_model.get, summary=operations.summary, store=operations.store,
-                    aiad_cfg=aiad_text._cfg, slow=getattr(operations, "slow", None), collection=collection, ban=ban)
+                    aiad_cfg=aiad_text._cfg, slow=getattr(operations, "slow", None), collection=collection, ban=ban,
+                    machine=_machine, cash=capital_snapshot.first_read, recorder=session_checks_reader(),
+                    contracts=_contract_facts, facts=_config_facts)
 
 
 def build_router(get_board: Callable[[Any], OpsBoard]) -> APIRouter:

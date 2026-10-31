@@ -31,7 +31,7 @@ describe('T-2492 / T-2507 Health areas and Needs fixing', () => {
   it('groups every item into exactly one area, each fact once, in the design order', () => {
     const areas = healthAreas(healthSummary(calm()));
     expect(areas.map(a => [a.id, a.items.map(x => x.id)])).toEqual([
-      ['trading', ['kite', 'ban', 'cal', 'data']], ['automation', ['jobs', 'services']],
+      ['trading', ['kite', 'ban', 'cal', 'data', 'market', 'cash']], ['automation', ['jobs', 'services', 'rec']],
       ['safety', ['backups', 'incidents']], ['ai', ['ai']]]);
     const all = areas.flatMap(a => a.items.map(x => x.id));
     expect(new Set(all).size).toBe(all.length);
@@ -47,7 +47,7 @@ describe('T-2492 / T-2507 Health areas and Needs fixing', () => {
     expect(needsFixing(s).map(x => x.id)).toEqual(['ban', 'backups']);
     const areas = healthAreas(s);
     expect(areas.map(a => [a.id, a.level, a.moved])).toEqual([['trading', 'act', 1], ['automation', 'info', 0], ['safety', 'act', 1], ['ai', 'info', 0]]);
-    expect(areaOf(areas, 'trading').items.map(x => x.id)).toEqual(['data', 'kite', 'cal']);
+    expect(areaOf(areas, 'trading').items.map(x => x.id)).toEqual(['data', 'kite', 'cal', 'market', 'cash']);
     for (const x of s.items) {
       if (x.urgency === 'info') expect([x.todo, x.action], x.id).toEqual([null, null]);
       else expect(x.todo && x.action, x.id).toBeTruthy();

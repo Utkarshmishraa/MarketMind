@@ -72,12 +72,14 @@ describe('the Session chip day line (design 8.4.5)', () => {
 });
 
 describe('the strip as drawn', () => {
+  // T-2514: the Kite chip and the Ready chip read the same server kite item (old code: the chip read its own broker status
+  // booleans, here still "connected", and said "Kite OK until 06:00" beside "1 to fix: Kite login")
   const status = {session: undefined, kite: {connected: true, hasApiKey: true}, at: NOW,
-    operations: lean({readiness: servedReadiness({kite: {level: 'act', words: 'Kite login needed: the token has expired'}}), data: servedData()})};
+    operations: lean({readiness: servedReadiness({kite: {state: 'expired', level: 'act', words: 'Kite login needed: the token has expired'}}), data: servedData()})};
   it('the model has Ready, Data, Kite and no mode or System pill', () => {
     const v = marketPanelView(status, NOW, {data: {open_risk: 1000, legs: [{current_stop: 1}]}});
     expect(v.ready).toMatchObject({state: 'fix', word: '1 to fix: Kite login'});
-    expect(v.kite.text).toBe('Kite OK until 06:00');
+    expect(v.kite).toMatchObject({text: 'Kite logged out', loggedOut: true});
     expect(v.data.text).toBe('Prices 2 s · capture OK');
     expect(v.risk).toMatchObject({text: '1 open · ₹1,000 at stops', href: '/personal-trades?sort=risk'});
     expect('mode' in v || 'status' in v).toBe(false);

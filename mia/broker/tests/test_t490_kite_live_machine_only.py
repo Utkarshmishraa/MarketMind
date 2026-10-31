@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from src.controllers import broker_controller  # noqa: E402
 from src.services import kite_auth_service as kas  # noqa: E402
-from src.services import machine_role as mr  # noqa: E402
+from shared import machine_role as mr  # noqa: E402
 
 FAKE_KEY = "fixturekey123456"
 FAKE_SECRET = "fixturesecret987654321"

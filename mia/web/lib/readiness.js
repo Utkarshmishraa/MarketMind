@@ -10,13 +10,21 @@ const NOT_SERVED = 'the decisions service did not send its readiness answer (an 
 const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 const str = v => (typeof v === 'string' ? v : '');
 
-/** The served items, each {id, title, level, words, fix_href, valid_until}; an item of an unknown level is watch. */
+/**
+ * The served items, each {id, title, level, words, fix_href, valid_until, lines, state}; an item of an unknown level is
+ * watch. `lines` = the drawer's detail (T-2514: ban fetch attempts, coming expiries, a special session's MIS time);
+ * `state` = the kite item's one Kite reading (connected / expired / unconfigured / unverified / unknown / dev).
+ */
 export function readinessItems(served) {
   const s = obj(served);
   return (Array.isArray(s?.items) ? s.items : []).filter(obj).map(i => ({id: str(i.id), title: str(i.title) || str(i.id),
     level: READINESS_LEVELS.includes(i.level) ? i.level : 'watch', words: str(i.words), fix_href: str(i.fix_href) || '/system',
-    valid_until: str(i.valid_until) || null}));
+    valid_until: str(i.valid_until) || null, lines: Array.isArray(i.lines) ? i.lines.filter(l => typeof l === 'string') : [],
+    state: str(i.state) || null}));
 }
+
+/** T-2514: the server's kite item from a board header (or its lean view): the one Kite reading; null when not served. */
+export const kiteItem = header => readinessItems(obj(header)?.readiness).find(i => i.id === 'kite') || null;
 
 /**
  * The verdict in words from a served header.readiness.
