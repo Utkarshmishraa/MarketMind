@@ -17,6 +17,38 @@
       "webRoot": "${workspaceFolder}/core/web"
     },
     {
+      "name": "Attach to ideas (local copy, needs mm dev up -Debug)",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": { "host": "127.0.0.1", "port": 5678 },
+      "pathMappings": [{ "localRoot": "${workspaceFolder}/core", "remoteRoot": "/opt/mia" }],
+      "justMyCode": true
+    },
+    {
+      "name": "Attach to broker (local copy, needs mm dev up -Debug)",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": { "host": "127.0.0.1", "port": 5679 },
+      "pathMappings": [{ "localRoot": "${workspaceFolder}/core", "remoteRoot": "/opt/mia" }],
+      "justMyCode": true
+    },
+    {
+      "name": "Attach to trades (local copy, needs mm dev up -Debug)",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": { "host": "127.0.0.1", "port": 5680 },
+      "pathMappings": [{ "localRoot": "${workspaceFolder}/core", "remoteRoot": "/opt/mia" }],
+      "justMyCode": true
+    },
+    {
+      "name": "Attach to market-data (local copy, needs mm dev up -Debug)",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": { "host": "127.0.0.1", "port": 5681 },
+      "pathMappings": [{ "localRoot": "${workspaceFolder}/core", "remoteRoot": "/opt/mia" }],
+      "justMyCode": true
+    },
+    {
       "name": "Python: this file (Windows Python, for scripts such as scripts/tasks.py)",
       "type": "debugpy",
       "request": "launch",

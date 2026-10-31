@@ -85,8 +85,10 @@ Leave the dev machine's Kite unconfigured, or with an expired token.
 1. Windows 10 21H2+ or 11, Git, VS Code with the WSL extension, the latest NVIDIA driver (570+ for RTX 50-series),
    and Claude Code.
 2. Install Docker Desktop and deploy the stack with the commands in `docs/COMMANDS.md` (`scripts/mm.ps1 deploy <sha>`).
-   The WSL test environment (venv, Node and client build the release gate uses) comes from
-   `wsl -d Ubuntu-22.04 -u root -- bash /mnt/<drive>/<path>/MarketMind/core/scripts/bootstrap-wsl.sh`. The WSL systemd
+   The WSL test environment (T-2440: the core and ai venvs on a released Python 3.11, `/opt/node`, jq and the other
+   packages; idempotent, prints OK / WOULD / DONE per step) comes from
+   `wsl -d Ubuntu-22.04 -u root -- bash /mnt/<drive>/<path>/MarketMind/scripts/wsl-run.sh core/scripts/bootstrap-wsl.sh`
+   (add `--dry-run` first to see what it would change). The web node_modules come from `nm_for` on first use. The WSL systemd
    runtime and its launchers (`Launch-MarketMind.cmd`, `core/bootstrap.ps1`, the `marketmind` CLI) were retired on 21-22 Oct 2026.
 3. Run the release gate on HEAD to prove the toolchain works. Expect PASS:
    ```powershell
@@ -97,10 +99,7 @@ Leave the dev machine's Kite unconfigured, or with an expired token.
 4. Read `CLAUDE.md`, then `docs/CURRENT_STATE.md` (§1 is the current checklist), then your tickets in the task database.
 
 ## Release-gate prerequisites in WSL (found on the reformatted PC, 15 Oct 2026)
-The gate's environment-dependent suites fail, without saying why, when these are missing:
-- `jq`: the watchdog helpers read the market calendar with it; without it every holiday counts as a trading day.
-  `apt-get install -y jq`
-- Python 3.11 + the AIAD test venv at `/opt/marketmind/aiad/.venv` (the gate's `AIAD_PY` default):
-  `apt-get install -y python3.11 python3.11-venv && python3.11 -m venv /opt/marketmind/aiad/.venv &&
-  /opt/marketmind/aiad/.venv/bin/pip install fastapi httpx pydantic psutil typer uvicorn pytest`
-- Run the gate with a full PATH that includes `/usr/sbin` (`scripts/run-gate.sh` sets it).
+`core/scripts/bootstrap-wsl.sh` installs them (T-2440): `jq` (without it the watchdog helpers count every holiday as a
+trading day), the AIAD test venv at `/opt/marketmind/aiad/.venv` (the gate's `AIAD_PY` default) on a released Python
+3.11 (Ubuntu 22.04's own `python3.11` is 3.11.0rc1, T-2297; the script takes the deadsnakes PPA's), and the core venv.
+Run the gate with a full PATH that includes `/usr/sbin` (`scripts/run-gate.sh` sets it).

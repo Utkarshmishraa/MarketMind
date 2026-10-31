@@ -228,5 +228,6 @@ before a deploy.
   layout values or pixels, and is marked `timing` when it asserts on elapsed time.
 - **A backtest report:** copy `core/backtest/core/regime_report.py` (read-only on the gate cache); run it in the jobs
   container off-market; a report changes no verdict.
-- **Debugging:** the browser and Windows Python scripts can be stepped in VS Code; the Python services in containers
-  cannot today (no debug port is published); step a pytest through VS Code's Remote - WSL.
+- **Debugging:** the browser and Windows Python scripts can be stepped in VS Code; a Python service of the local copy
+  after `mm dev up -Debug` (VS Code > Run and Debug > "Attach to ideas (local copy ...)", also broker, trades,
+  market-data; never production); step a pytest through VS Code's Remote - WSL.
