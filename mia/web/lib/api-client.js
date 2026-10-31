@@ -759,6 +759,5 @@ async function sessionPost(path, body) {
   return data;
 }
 export const getSessionNotes = () => aiFetch('/session/notes');
-export const confirmSessionStep = (step, note = '') => sessionPost('/session/confirm', { step, note });
 export const addSessionNote = (text, category = 'observation') => sessionPost('/session/notes', { text, category });
 export const addSessionScreenshot = (payload) => sessionPost('/session/screenshots', payload);

@@ -6,11 +6,11 @@ export const SYSTEM_VIEWS = Object.freeze([
   ['kite', 'Kite and accounts', 'Kite login, API key, permissions, Kite API use, broker accounts and the holdings import'],
   ['services', 'Services and jobs', 'Every service with restart, every job, the F&O ban list, data collection, slow pages, daily reliability'],
   ['storage', 'Storage and settings', 'What each data store holds, backups, disk left, and every setting with its enforcement'],
-  ['checks', 'Checks', 'Notes and screenshots for the evening review (until the Trades journal holds them)'],
 ]);
 
-/** T-2507: the retired view ids and their new home; the only alias kept (old bookmarks and links land on the new tab). */
-export const OLD_VIEWS = Object.freeze({settings: 'kite', accounts: 'kite', jobs: 'services'});
+/** T-2507: the retired view ids and their new home; the only alias kept (old bookmarks and links land on the new tab).
+ *  Checks retired: its checks are Health items, its evening notes are Trades › History › Journal. */
+export const OLD_VIEWS = Object.freeze({settings: 'kite', accounts: 'kite', jobs: 'services', checks: 'overview'});
 
 export const viewOf = value => (SYSTEM_VIEWS.some(([id]) => id === value) ? value : 'overview');
 
@@ -19,6 +19,7 @@ export function redirectFor(params = {}) {
   const to = OLD_VIEWS[params.view];
   if (!to) return null;
   const q = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null) q.set(k, k === 'view' ? to : String(v));
-  return `/system?${q.toString()}`;
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && !(k === 'view' && to === 'overview')) q.set(k, k === 'view' ? to : String(v));
+  const query = q.toString();
+  return query ? `/system?${query}` : '/system';
 }

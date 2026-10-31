@@ -4,7 +4,7 @@ import SystemStatus from '@/components/system/SystemStatus';
 import {routeMetadata} from '@/components/shell/nav';
 import SystemView, {SystemAi} from '@/components/system/SystemViews';   // T-1655: each tab's code on demand
 import {redirectFor, viewOf} from '@/components/system/system-tabs';
-import {loadMachine} from '@/components/session/server-config';
+import {loadMachine} from '@/components/system/server-config';
 import {loadKiteRedirect} from '@/components/settings/server-config';
 import {loadConfigContext} from '@/lib/config-context';
 

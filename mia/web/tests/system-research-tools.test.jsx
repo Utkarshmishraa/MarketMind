@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {ResearchOperationsView, runResearchScan} from '../components/session/ResearchOperations';
+import {ResearchOperationsView, runResearchScan, serviceHealthLines} from '../components/system/ResearchOperations';
 
 const now = Date.parse('2026-10-08T11:41:58+05:30');
 const props = {now, scan: {data: {running: false, progressPct: 0}, at: now},

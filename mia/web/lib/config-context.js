@@ -3,7 +3,7 @@
 // quote stale limit, the labelled facts (plan exit, MIS square-off, ban-exempt indices, ...) and the Market insight
 // context (mia/orchestrator/config_context.py). The web parses no config file: the browser reads it through the
 // orchestrator proxy, a page rendered on the server through the internal origin (lib/backend-transport). Machine role and
-// the Kite redirect are the web server's environment, not mia/config (components/session|settings/server-config.js).
+// the Kite redirect are the web server's environment, not mia/config (components/system|settings/server-config.js).
 import {orchestratorBaseUrl} from './backend-transport';
 import {getJson} from './get-json';
 

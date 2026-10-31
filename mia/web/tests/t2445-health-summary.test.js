@@ -161,7 +161,8 @@ describe('T-2445 System tabs', () => {
     expect(viewOf('services')).toBe('services');
     expect(viewOf('settings')).toBe('overview');
     expect(SYSTEM_VIEWS.map(([id]) => id)).toEqual(expect.arrayContaining(['overview', 'kite', 'services', 'storage']));
-    expect(OLD_VIEWS).toEqual({settings: 'kite', accounts: 'kite', jobs: 'services'});
+    expect(OLD_VIEWS).toEqual({settings: 'kite', accounts: 'kite', jobs: 'services', checks: 'overview'});
+    expect(redirectFor({view: 'checks'})).toBe('/system');   // Checks retired: its checks are Health items
     expect(redirectFor({view: 'settings'})).toBe('/system?view=kite');
     expect(redirectFor({view: 'jobs', kite_error: 'x'})).toBe('/system?view=services&kite_error=x');
     expect(redirectFor({view: 'services'})).toBeNull();

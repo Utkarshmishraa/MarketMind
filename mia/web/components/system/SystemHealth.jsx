@@ -40,7 +40,7 @@ const WATCHDOG_WORDS = {OK: 'checking every service', WARN: 'running, but report
 const JOBS_POLL_MS = 30_000;
 
 // The scans live inside a user-opened drawer; keep their polling, table and status code out of System's first load.
-const ResearchOperations = dynamic(() => import('@/components/session/ResearchOperations'), {
+const ResearchOperations = dynamic(() => import('./ResearchOperations'), {
   loading: () => <p role="status" className="ui-state">Loading research scans…</p>,
 });
 

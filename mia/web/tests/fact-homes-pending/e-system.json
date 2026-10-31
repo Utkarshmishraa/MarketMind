@@ -1,15 +1,5 @@
 {
-  "wave2": {
-    "cash": {
-      "/system?view=checks": "Checks retires; its \"Account facts today\" block is deleted (8.1 Readiness)"
-    },
-    "kite-state": {
-      "/system?view=checks": "Checks retires; the Kite check becomes the Health Kite item (8.1 Readiness)"
-    },
-    "events": {
-      "/system?view=checks": "Checks retires; the calendar check moves to Health (8.1 Readiness)"
-    }
-  },
+  "wave2": {},
   "words": {},
   "kpi_count": {},
   "formatters": {}

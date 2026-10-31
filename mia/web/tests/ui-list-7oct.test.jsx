@@ -93,8 +93,9 @@ describe('4. session control: a real control only where a safe endpoint exists',
     }
     expect(rows.filter((r) => r.writable).map((r) => r.id)).toEqual(['alert-cap']);
   });
-  it('Session v2 writes only the alert cap (and the NSE retry), never the mode or the engine', () => {
-    const src = read('../components/session/Session.jsx');
+  // T-2507: the cap is set on System › Storage and settings › Every setting (Checks retired)
+  it('Every setting writes only the alert cap, never the mode or the engine', () => {
+    const src = read('../components/system/EverySetting.jsx');
     expect(src).toContain('`${orchestratorBaseUrl()}${ALERT_CAP_PATH}`');
     expect(src).not.toMatch(/trading[-_]mode['"`]?\s*,\s*\{\s*method|engine\/mode/);
   });
