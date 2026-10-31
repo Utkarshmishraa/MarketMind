@@ -216,7 +216,8 @@ def test_price_stream_off_market_sends_one_snapshot_and_takes_no_lease(monkeypat
         async def __aexit__(self, *_):
             return False
 
-        def stream(self, method, url, *, params):
+        def stream(self, method, url, *, params, headers=None):
+            assert method == "POST" and headers   # T-2528: the collector's subscribing route is a POST with the token
             events.append(("lease", params["tokens"]))
             return StreamResponse()
 
