@@ -29,9 +29,15 @@ const src = {session: {mode: 'LIVE', calendar_verified: true}, limits: {},
 const desk = M.buildDesk(src, {now: NOW});
 const lane = id => desk.lanes.find(l => l.id === id);
 
-describe('T-2111 / T-2507 the lanes: My trades, Ready, Not takeable now, Done today', () => {
-  it('has exactly these four lanes; Take with care and Waiting for entry price are gone', () => {
-    expect(desk.lanes.map(l => [l.id, l.title.split(' · ')[0]])).toEqual([['active', 'My trades'], ['decide', 'Ready'], ['watch', 'Not takeable now'], ['done', 'Done today']]);
+describe('T-2111 / T-2507 the lanes: Ready, Not takeable now, Done today (B2: no My trades lane)', () => {
+  it('has exactly these three lanes; My trades, Take with care and Waiting for entry price are gone', () => {
+    expect(desk.lanes.map(l => [l.id, l.title.split(' · ')[0]])).toEqual([['decide', 'Ready'], ['watch', 'Not takeable now'], ['done', 'Done today']]);
+  });
+  it('an idea you approved that waits for your entry is Not takeable now (no server TAKE verdict), never a trades lane', () => {
+    const waiting = {key: 'w1', link_id: 'L1', idea_id: 'I-W', tradingsymbol: 'NIFTY26O2725300CE', approved_at: at(3), lapse_at: at(-30), idea: {name: 'SIM 25300 CE', entry: 90, stop: 70}};
+    const d = M.buildDesk({...src, monitor: {...src.monitor, waiting: [waiting]}}, {now: NOW});
+    expect(d.lanes.find(l => l.id === 'watch').rows.map(r => r.key)).toContain('wait:w1');
+    expect(d.lanes.find(l => l.id === 'decide').rows.map(r => r.key)).not.toContain('wait:w1');
   });
   it('Ready to take holds only the server TAKE card; a new WATCH card and the held card are Watch only, newest first', () => {
     expect(lane('decide').rows.map(r => r.ideaId)).toEqual(['T1']);

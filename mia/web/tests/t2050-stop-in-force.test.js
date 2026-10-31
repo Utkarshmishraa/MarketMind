@@ -1,6 +1,7 @@
 // T-2050 (live 26 Oct, NIFTY 22600 CE): one position showed three stops: the Desk 150.60 (MIA trail), Trades 120 (your
 // broker GTT) and the Chart "to your stop" from MIA's stop. The Tracker's level_sources.in_force (T-2003: your plan > your
 // GTT > MIA rule) is THE stop on every reader; a tighter MIA trail is a second, labelled fact, never "the stop".
+// T-2507 B2: the Desk shows no open trade any more (Trades, the chart and the alerts read the trade).
 // Fails on the old readers: the Desk row said "SL 150.60", the risk step and the chart tile measured 150.60, the browser
 // approach rule fired on the trail, and a USER_PLAN stop read "no stop" on Trades. SIMULATED data, fixed clock.
 import {createRequire} from 'node:module';
@@ -12,9 +13,6 @@ import {keyCards, priceLadder} from '../components/personal/plain.js';
 
 const require = createRequire(import.meta.url);
 const {stopInForce} = require('../lib/stop-in-force.js');
-const M = require('../lib/desk-logic/desk-model.js');
-const {positionLevels} = require('../lib/position-levels.js');   // T-2507 audit M7: the one levels reader
-const F = require('../lib/desk-logic/desk-format.js');
 const FX = require('../lib/desk-logic/alerts-fx.js');
 
 const NOW = Date.parse('2026-10-26T06:00:00Z');   // 11:30 IST, SIMULATED
@@ -46,28 +44,6 @@ describe('T-2050 one stop in force on every reader', () => {
     const short = {...ROW, side: 'SELL', level_sources: {...SOURCES, in_force: {stop: 180, source: 'USER_PLAN'}, mia: {...SOURCES.mia, stop: 170, trailed: true}}};
     expect(stopInForce(short)).toMatchObject({stop: 180, source: 'USER_PLAN', trail: {stop: 170}});
     expect(stopInForce({...short, level_sources: {...short.level_sources, mia: {...SOURCES.mia, stop: 190}}}).trail).toBeNull();
-  });
-
-  it('Desk MY TRADES row: SL is the stop in force with its source; the MIA trail is a labelled extra, never SL', () => {
-    const lv = positionLevels(ROW);
-    expect(lv).toMatchObject({stop: 120, source: 'BROKER_GTT', trailText: 'MIA trail 150.60'});
-    const desk = M.buildDesk({session: {mode: 'LIVE', calendar_verified: true}, limits: {}, monitor: {config: {}, active: [ROW], waiting: [], alerts: [], queue: {}}}, {now: NOW});
-    const row = desk.byKey.get('pos:K1');
-    expect(row.lvl).toContain('SL 120.00 (GTT)');
-    expect(row.lvl).toContain('MIA trail 150.60');
-    expect(row.lvl).not.toContain('SL 150.60');
-    expect(row.stopNow).toBe(120);
-    // the case risk step measures the loss at the stop in force
-    const risk = M.caseSteps(row, {monitor: {}, riskDay: {}}, {now: NOW}).find(s => s.id === 'risk');
-    expect(risk.lines.find(l => l.k === 'At current stop').v).toContain('if the stop 120.00 fills');
-  });
-
-  it('Desk plain words (quick view sentence): the loss is at the stop in force; the trail rides beside it', () => {
-    const plain = F.plainPosition(ROW, {noPnl: true});
-    expect(plain.risk.text).toContain('to the stop ₹120.00');
-    const card = plain.cards.find(c => c.label === 'Stop ₹');
-    expect(card.value).toBe('120.00');
-    expect(card.sub).toContain('MIA trail 150.60');
   });
 
   it('alerts: the approach check and the banner measure the stop in force, not the trail', () => {

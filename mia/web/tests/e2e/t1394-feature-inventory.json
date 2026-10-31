@@ -397,7 +397,9 @@
     },
     {
      "id": "DESK-38",
-     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"active\"]"
+     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"active\"]",
+     "absent": true,
+     "retired": "T-2507 B2 (lead, 31 Oct 2026): the Desk decides on ideas only; open trades have one home, Trades (/personal-trades?sort=risk), and the Desk keeps one link line \"n open trades ›\" (desk-open-trades)"
     },
     {
      "id": "DESK-38b",

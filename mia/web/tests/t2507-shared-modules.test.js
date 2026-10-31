@@ -157,10 +157,9 @@ describe('M6 / M7 one day block and one levels reader', () => {
     expect(dayNetView({wins: 2, losses: 1, trades: 3, unrealised: -40, day_net: {value: 10}})).toMatchObject({wins: 2, losses: 1, trades: 3, unrealised: -40});
     expect(dayNetView(null)).toMatchObject({wins: null, trades: null});
   });
-  it('positionLevels reads the stop in force and keeps your GTT for reference', () => {
-    const r = {side: 'BUY', level_sources: {in_force: {stop: 95, source: 'USER_PLAN'}, mia: {stop: 92, targets: [125]}, yours: {gtt_stop: 85}}};
-    expect(levels.positionLevels(r)).toMatchObject({stop: 95, source: 'USER_PLAN', targets: [125], yoursText: 'your GTT SL 85.00', unavailable: false});
-    expect(levels.positionLevels({}).unavailable).toBe(true);
+  // T-2507 B2: the open-position reader left with the Desk's trades lane (Trades reads lib/stop-in-force.js)
+  it('the levels reader keeps the card readers only', () => {
+    expect(Object.keys(levels).sort()).toEqual(['levelsOfItem', 'riskText']);
   });
 });
 

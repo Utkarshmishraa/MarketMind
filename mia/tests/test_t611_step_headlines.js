@@ -70,8 +70,9 @@ test('every step of every row kind: at most 4 headline facts, each a {k, v} pair
     }
   }
   // T-2486: Today's plan left the Desk, so the fixture's plan read builds no row
-  for (const k of ['position', 'waiting', 'idea', 'watch', 'pick', 'observed', 'approaching']) assert.ok(kinds.has(k), `fixture covers ${k}`);
+  for (const k of ['waiting', 'idea', 'watch', 'pick', 'observed', 'approaching']) assert.ok(kinds.has(k), `fixture covers ${k}`);
   assert.ok(!kinds.has('plan'), 'no plan row on the Desk (T-2486)');
+  assert.ok(!kinds.has('position'), 'no open trade on the Desk (T-2507 B2: Trades)');
 });
 
 test('idea to approve: Checks PASS, Backtest n= with UNPROVEN, 1 lot loses ... R all-in; premium unit kept; My trade and Outcome are chips', () => {
@@ -107,26 +108,6 @@ test('a BLOCKED idea: step 5 says why in a short fact (watch only, T-2111); a wa
   assert.deepEqual(by(w, 'trade').actions.map(a => a.id), ['took', 'skip'], 'I took this / Skip stay on the box');
 });
 
-test('open positions: the stop alert, risk at the current stop, fills / LTP age / stop / targets; never a P&L figure in the headline', () => {
-  const p = steps('pos:25100');
-  assert.equal(fact(by(p, 'alert'), 'Event'), 'Stop hit'); assert.equal(by(p, 'alert').headline[0].tone, 'crit');   // T-2172: event codes read as sentences
-  assert.ok(by(p, 'alert').actions.some(a => a.id === 'ack'), 'Acknowledge stays on box 1');
-  assert.match(fact(by(p, 'risk'), 'At current stop'), /^−₹650(\.00)? \(gross\)$/);   // T-887: no R against a personal 1R
-  assert.equal(fact(by(p, 'risk'), 'Trade R now'), '+1.00 R');
-  assert.equal(fact(by(p, 'trade'), 'Fills'), 'BUY 65 (1 lot) @ 100.00');
-  // T-959: the one age format (desk-format ageLabel, same as the client's) is "3 s", not the old "3s"
-  assert.match(fact(by(p, 'trade'), 'LTP'), /^110\.00$/);   // T-1445: a fresh LTP shows no age counter
-  for (const st of p) for (const h of st.headline) assert.doesNotMatch(`${h.k} ${h.v}`, /P&L|\+₹650/, `${st.id}: no P&L in a headline`);
-  assert.equal(by(p, 'idea').chipText, 'Idea · personal trade, no MIA idea');
-  assert.equal(by(p, 'evidence').chipText, 'Evidence · no gate (your own trade)');
-  assert.equal(by(p, 'outcome').chipOnly, true, 'an open trade has no outcome yet: a chip, not an empty box');
-  const l = steps('pos:25500');
-  assert.equal(by(l, 'idea').chip.text, 'AS APPROVED');
-  assert.equal(by(l, 'idea').ladder.ltp, null, 'box 2 shows the plan as approved');
-  assert.deepEqual(by(l, 'trade').ladder, {unit: 'premium', entry: 100, stop: 90, targets: [130, 150], ltp: 110, ltpLabel: 'LTP'}, 'box 6 draws the trade with its LTP');
-  assert.equal(fact(by(l, 'decision'), 'Approved · entered'), '11:02');
-});
-
 test('watch kinds: the Idea box holds the watch lines; every other step is a chip (no empty boxes)', () => {
   for (const key of ['pick:1', 'watch:W1', 'appr:i-ap']) {
     const st = steps(key);
@@ -136,14 +117,9 @@ test('watch kinds: the Idea box holds the watch lines; every other step is a chi
   }
 });
 
-test('a missing value reads UNKNOWN / UNAVAILABLE (never 0): no sizing, no stop, no LTP age', () => {
+test('a missing value reads UNKNOWN / UNAVAILABLE (never 0): no sizing, no Kite cash, no backtest', () => {
   const bare = M.buildDesk({session: {mode: 'LIVE', schedule}, monitor: {active: [pos('9', {current_stop: null, stop: null, r_multiple_now: null, quote_age_seconds: null})],
     queue: {items: [idea('9', {sizing: null, risk_day: null, backtest: null})]}}}, {now: NOW});
-  const p = M.caseSteps(bare.byKey.get('pos:9'), {}, {now: NOW});
-  assert.equal(fact(by(p, 'risk'), 'At current stop'), 'UNKNOWN: no stop set');
-  assert.equal(fact(by(p, 'risk'), 'Stop'), 'NO STOP');
-  assert.match(fact(by(p, 'risk'), 'Trade R now'), /^UNKNOWN/);
-  assert.match(fact(by(p, 'trade'), 'LTP'), /age UNKNOWN$/);
   const i = M.caseSteps(bare.byKey.get('q:9'), {}, {now: NOW});
   assert.equal(fact(by(i, 'risk'), 'Lots that fit').split(' ')[0], 'UNAVAILABLE');
   // T-882: no day-budget headline; an unread Kite cash reads UNAVAILABLE, never 0
