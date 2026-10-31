@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 31 Oct 2026 13:58 IST (after `86116c0e0`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 31 Oct 2026 13:59 IST (after `8ab07e8d5`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 8 | 360 | 9 | 95 | 934 |
+| Claude | 8 | 360 | 9 | 96 | 934 |
 | Codex |  | 126 |  |  | 244 |
 | User |  | 1 | 1 | 1 | 8 |
-| **All (1797)** | **8** | **487** | **10** | **96** | **1186** |
+| **All (1798)** | **8** | **487** | **10** | **97** | **1186** |
 
 **In Progress:** T-1928 (Claude), T-1976 (Claude), T-2430 (Claude), T-2252 (Claude), T-2502 (Claude), T-2508 (Claude), T-2307 (Claude), T-2315 (Claude)
 
@@ -1129,6 +1129,7 @@ history. MIA's **Development** page reads this file.
 | T-2522 | P3 S3 · Dashboard Market trend tile shows the raw code RANGE (plain words: e.g. 'Sideways') | Claude | DONE; live 13b2cdaa3 (31 Oct 13:14 IST, Sat off-market): Dashboard Market trend reads Sideways; no ALL-CAPS code on any KPI tile | Live 31 Oct: Market trend? RANGE. The trend words (Trend up / Trend down) should cover every regime value; extend the banned-words/plain-words check to served codes on KPI values. Test: `Vitest dashboard, t1528`. |
 | T-2523 | P2 S3 · /api/shell/stream waits its 3 s timeout whenever the collector rests (Docker DNS / health hang); answer at once when the collector is known to rest | Claude | TODO | T-1928 agent 31 Oct: the read is now on demand only (Market panel details), but the route itself still waits 3 s for http://collector:8005/health while the feed project rests; the Desk showed every read ending at ~3.3 s during that hang (possible Node DNS lookup threads tied up). Fix server-side: read the rest state (deploy/watchdog rest marks) and answer 'resting' at once; keep the last answer briefly; check the web container's DNS lookup for a stopped compose service. Test: `Vitest t1141-shell-stream-route + live evening check`. |
 | T-2524 | P3 S3 · Shared shell bundle is 185.6 KB gzip on every page (default JS budget 230 KB); Desk chunk 215.7 KB | Claude | TODO | T-1928 agent 31 Oct (next build): trim the shell (lazy alerts rail / panels), move the Desk read table out of desk-model so its 15 parallel reads start before the 216 KB chunk (~0.1-0.2 s). Test: `next build sizes + perf budget`. |
+| T-2525 | P3 S3 · Possibly dead routes: ideas alert chart (api.py ~595) and /chart-data; delete if no caller (web, ai, scripts, telegram) | Claude | TODO | T-1976 agent 31 Oct: same forming-bar window pattern as the Desk charts, but nothing in the web app calls them. Check every caller (ai/, scripts, telegram_bot, docs); delete route + tests if dead (no dead code), else read closed bars via barcache.read_closed. Test: `pytest ideas http tests + grep callers`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
 | T-2481 | P2 · [perf] read status over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
@@ -3060,6 +3061,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2522 | 2026-10-31 |  |  | 2026-10-31 |
 | T-2523 | 2026-10-31 |  |  |  |
 | T-2524 | 2026-10-31 |  |  |  |
+| T-2525 | 2026-10-31 |  |  |  |
 | T-2479 | 2026-10-30 |  |  |  |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  |  |
