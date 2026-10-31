@@ -581,6 +581,21 @@ def startup_grace_seconds() -> float:
     return value
 
 
+def start_windows(conn: sqlite3.Connection, since: datetime, now: datetime, grace_seconds: float,
+                  signal: dict | None = None) -> list[tuple[datetime, datetime]]:
+    """Every start window from ``since`` to ``now`` for the slow list (GET /api/operations/slow): each restart the
+    probe reports show (restart_events, the one restart rule; the process started between the report before and the
+    report that saw it, so the window runs from ``previous_at`` to ``at`` + ``grace_seconds``) and the newest restart
+    ``signal`` (restart_signal: this process's own start or a deploy mark) + ``grace_seconds``, the same length as
+    start_window. A window that begins after ``now`` (another clock) is not used."""
+    grace = timedelta(seconds=grace_seconds)
+    _names, events = restart_events(conn, since - grace)
+    out = [(event["previous_at"] or event["at"] - grace, event["at"] + grace) for event in events if event["at"]]
+    if signal is not None:
+        out.append((signal["at"], signal["at"] + grace))
+    return [(begin, end) for begin, end in out if begin <= now and end >= since]
+
+
 def ai_card(ai: dict[str, Any]) -> dict[str, Any]:
     if ai.get("state") != OK:
         return {"id": "ai", "label": "AI", "service": "AI service", "health": UNAVAILABLE, "degrading": False,

@@ -11,6 +11,7 @@ import {PageLayout, DataTable, useAgeNow, useDrawer} from '@/components/ui';
 import {useSettingsOverview, useStorage} from '@/hooks/useSystem';
 import {backupRows, diskRows, headline, storageKpis, storeRows} from './storage-model';
 import EverySetting, {SettingsWords} from './EverySetting';
+import GlanceRows from '@/components/ui/GlanceRows';
 import styles from './StorageView.module.css';
 
 function Pairs({rows, testId}) {
@@ -34,6 +35,20 @@ const COLUMNS = [
   {key: 'growth', header: 'Growth a day', align: 'end'},
   {key: 'kept', header: 'Kept', render: row => <span title={row.settingTitle}>{row.kept}</span>},
 ];
+
+const EMPTY = 'No storage survey yet: the host measures the stores every 6 hours.';
+const HOW = 'Read-only. Sizes are measured by this machine’s watchdog every 6 hours, outside market hours; copies and free space every minute.';
+const LEVEL = {crit: 'act', act: 'watch', ok: 'info'};
+
+/** T-2532: the stores' verdict (its word; the server's sentence and every problem in the drawer) and how it is measured. */
+function storeGlance(head) {
+  return [
+    ...(head ? [{key: 'verdict', label: 'Every store', value: head.word, level: LEVEL[head.tone] || 'watch', title: 'Data stores',
+      sentence: head.text, detail: <div data-tone={head.tone}><p className={styles.line}>{head.text}</p>
+        {head.problems.map(p => <p key={p} className={styles.muted}>{p}</p>)}</div>}] : []),
+    {key: 'how', label: 'Measured', value: 'Every 6 h', sentence: HOW},
+  ];
+}
 
 function BackupList({rows}) {
   return <ul className={styles.list} data-testid="storage-backups">{rows.map(b => <li key={b.id} data-backup={b.id} data-tone={b.tone}>
@@ -72,13 +87,9 @@ export default function StorageView() {
       body: <div className={styles.body} data-testid="storage-stores">
         {q.isError ? <p role="alert" className={styles.line} data-tone="crit">The storage view did not answer.</p> : null}
         {q.isPending ? <p role="status" className="ui-state">Reading the storage survey…</p> : null}
-        {head ? <div className={styles.head} data-testid="storage-headline" data-tone={head.tone}>
-          <p className={styles.line} data-tone={head.tone}><b>{head.word}</b> · {head.text.replace(/^(Act now|Check): /, '')}</p>
-          {head.problems.map(p => <p key={p} className={styles.muted}>{p}</p>)}
-        </div> : null}
+        <GlanceRows scope="stores" label="Data stores: the checks" rows={storeGlance(head)} testId="storage-headline" />
         {view ? <DataTable label="Data stores" columns={COLUMNS} rows={rows} rowKey={r => r.id}
-          empty={<p role="status" className="ui-state">No storage survey yet: the host measures the stores every 6 hours.</p>} /> : null}
-        <p className={styles.foot}>Read-only. Sizes are measured by this machine's watchdog every 6 hours, outside market hours; copies and free space every minute.</p>
+          empty={<p role="status" className="ui-state" title={EMPTY}>No storage survey yet</p>} /> : null}
       </div>},
     {id: 'settings', title: 'Every setting', urgency: 'info', body: <EverySetting />,
       detail: <SettingsWords rows={Array.isArray(overview.data?.settings) ? overview.data.settings : []} />},

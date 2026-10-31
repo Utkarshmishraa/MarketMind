@@ -18,6 +18,7 @@ from ideas.storage import Repository
 
 def _ops(path):
     ops = Operations(Repository(path), {})
+    ops.start_signal = lambda now: None   # T-2216: the test process's own start is not a stack start window
     app = FastAPI()
     app.include_router(ops.router())
     return ops, TestClient(app)

@@ -3,7 +3,7 @@
 Root cause: every chart read parsed and normalised the whole display cache file (NIFTY 5minute: 11 MB, ~80 000 rows
 since 2022) and wrote all of it back, although the gateway's tail answer was the closed market's last candle again
 (~350 ms CPU per read, measured on a copy of the live file). These tests fail on that code: a repeat read re-parsed and
-rewrote the file. The budget is the server's per-endpoint p95 in core/config/ui/perf-budget.json (apiP95Ms.server; one
+rewrote the file. The budget is the server's per-endpoint p95 in core/config/ui/perf-budget.json (apiP95Ms.broker; one
 config, no literal here). Every candle is SIMULATED; no Kite, no network."""
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ if str(SERVER) not in sys.path:
 from src.services import chart_history_service as svc  # noqa: E402
 
 BUDGET = json.loads((Path(__file__).resolve().parents[2] / "config" / "ui" / "perf-budget.json").read_text("utf-8"))
-SERVER_P95_MS = BUDGET["apiP95Ms"]["server"]
+SERVER_P95_MS = BUDGET["apiP95Ms"]["broker"]
 IST = svc.IST
 NOW = datetime(2026, 10, 24, 4, 0, tzinfo=timezone.utc)   # Saturday 09:30 IST: the market is closed
 

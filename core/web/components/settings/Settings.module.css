@@ -32,10 +32,6 @@
 .msg { margin: 0; font-size: 13.5px; background: var(--decBg); border: 1px solid var(--decL); color: var(--tx); border-radius: 6px; padding: 7px 10px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 
-.kv { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 14px; }
-.kv > div { display: flex; flex-direction: column; min-width: 0; }
-.kv dt { font-size: 12px; color: var(--dim); }
-.kv dd { margin: 0; font-size: 14px; }
 
 .tag { font-size: 12px; letter-spacing: .05em; font-weight: 700; border-radius: 4px; padding: 1px 6px; display: inline-block; white-space: nowrap;   /* a status word never wraps (T-1141 phone CLS) */
   color: var(--dim); background: var(--s2); }

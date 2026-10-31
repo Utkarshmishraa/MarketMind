@@ -4,6 +4,7 @@
 // ledger is Backtest > Paper, AI and the Development board are System tabs (owner 22 Oct 19:05: "lose nothing from the
 // footer"). Old routes keep working: a tab links its existing route until its page ticket (P1-P8) moves the body.
 import {PAGE_NAMES} from '../../lib/page-names';
+import {LAYOUT} from '../../lib/ui-layout.js';
 
 /** The eight pages, in header order. `key` = the `g` + key shortcut; `match` = the routes that belong to the page.
  * T-2117 (owner 28-29 Oct): the menu is compact: an `icon` (components/ui/Icon) and the short `label`; the long
@@ -101,6 +102,22 @@ export function pageTabs(pathname, search = '', local = true) {
     || tabs.find((t) => routeOf(t.href) === route && !queryOf(t.href))
     || tabs.find((t) => route.startsWith(`${routeOf(t.href)}/`));
   return tabs.map((t) => ({...t, active: t === active}));
+}
+
+/**
+ * T-2574 (System's six tabs made the header 1,503 px wide at 1366): the tabs the header draws and the ones it folds into
+ * its More menu. Within `budget` characters of labels (layout.json header.tabChars) it keeps the open tab, then every
+ * other tab, in order, that still fits; the rest go to More. Both lists keep the page's order. -> {shown, more}
+ */
+export function foldTabs(tabs, budget = LAYOUT.header.tabChars) {
+  const list = tabs || [];
+  const len = (t) => String(t.label || '').length;
+  if (list.reduce((n, t) => n + len(t), 0) <= budget) return {shown: list, more: []};
+  const open = list.find((t) => t.active) || null;
+  const keep = new Set(open ? [open] : []);
+  let room = budget - (open ? len(open) : 0);
+  for (const t of list) if (t !== open && len(t) <= room) { keep.add(t); room -= len(t); }
+  return {shown: list.filter((t) => keep.has(t)), more: list.filter((t) => !keep.has(t))};
 }
 
 /** The one page name (the header highlights it; the browser tab title uses it): "Trades · Holdings", "System · AI". */

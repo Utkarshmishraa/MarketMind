@@ -208,3 +208,21 @@ def test_the_gates_shard_functions_run_exactly_one_collection_and_a_dropped_file
     dropped = run_gate_helpers(tmp_path / "dropped", suite, mia_py=sys.executable, extra="DROP=1")
     assert "[FAIL] fake suite" in dropped.stdout and "PASS" not in dropped.stdout, dropped.stdout + dropped.stderr
     assert (tmp_path / "dropped" / "failed").read_text(encoding="utf-8").split() == ["fake", "suite"]
+
+
+@linux
+def test_shards_of_a_subfolder_suite_find_their_files_under_a_root_pytest_ini(tmp_path):
+    # T-2379 put a pytest.ini at the repository root, so pytest names a subfolder suite's files from the root
+    # (core/ideas/tests/...) while its shards run inside core/: the plan must name them from the suite's folder
+    repo = tmp_path / "repo"
+    (repo / "core" / "tests").mkdir(parents=True)
+    (repo / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    for i in range(4):
+        (repo / "core" / "tests" / f"test_m{i}.py").write_text(f"def test_v():\n    assert {i} >= 0\n", encoding="utf-8")
+    suite = (f'P="{repo / "core"}"; PY="{sys.executable}"; A=(-q -p no:cacheprovider)\n'
+             'shard_plan p "sub suite" "$P" 2 1 "$PY" tests "${A[@]}"\n'
+             'for k in 1 2; do shard_run p "sub suite" "$k" "$P" 1 "$PY" "${A[@]}"; done\n'
+             'shard_agg p "sub suite" 2 0\n')
+    res = run_gate_helpers(tmp_path / "sub", suite, mia_py=sys.executable)
+    verdict = [line for line in res.stdout.splitlines() if line.startswith("[PASS] sub suite")]
+    assert verdict and verdict[0].startswith("[PASS] sub suite — 4 passed"), res.stdout + res.stderr

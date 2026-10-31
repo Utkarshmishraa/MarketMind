@@ -87,6 +87,11 @@ export function crowdingWords(oi) {
   };
 }
 
+/** T-2582: the two ATM ±2 cards' reserved boxes: the Change in positions card's mirror rows (ATM ±2 = 5 strikes) and the
+ *  Near-price signals card's line slots. The loading skeleton, the answer and a failed or empty answer fill the same box. */
+export const ATM_ROWS = 5;
+export const SIGNAL_LINES = 4;
+
 // strongest first: new positions, then closing ones
 const SIGNAL_ORDER = ['SHORT_BUILDUP', 'LONG_BUILDUP', 'SHORT_COVERING', 'LONG_UNWINDING'];
 /**

@@ -18,7 +18,7 @@ import {useBatchHealth, useBatchOverview, useDataCollection, useReliability} fro
 import {useServedSchedule} from '@/hooks/query-core';
 import BanListPanel from '@/components/BanListPanel';
 import {dataCollectionCard} from './data-collection';
-import DataCollectionBody from './DataCollection';
+import DataCollectionBody, {DataCollectionDetail} from './DataCollection';
 import {plainCode} from '@/lib/plain-words';
 import {useRestartState} from '@/hooks/useServiceRestart';
 import {RestartOpener} from './ServiceRestart';
@@ -28,7 +28,7 @@ import {jobRows, jobsCardPlan, jobsKpis, nextChainRun} from './jobs-model';
 import {jobRowsBody} from './JobRows';
 import {reliabilityCard} from './reliability-model';
 import {slowCard} from './SlowPages';
-import Dot from './Dot';
+import GlanceRows, {GlanceDot} from '@/components/ui/GlanceRows';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {orderedSections, urgencyOf} from '@/lib/urgency';
 import {useShellSession} from '@/lib/shell-session';
@@ -51,12 +51,33 @@ function OpenScans() {
     body: <div data-testid="system-research-scans"><ResearchOperations now={Date.now()} /></div>})}>Research scans</button>;
 }
 
+/** T-2532: a service card's face: its state, how slow its replies are and its data age as glance rows; why it slows and
+ *  its message open in the drawer (ServiceDetail). */
 function ServiceBody({svc}) {
+  const level = {ok: 'info', act: 'watch', crit: 'act'}[healthTone(svc.health)];
+  const rows = [
+    {key: 'state', label: 'State', value: `${svc.word}${svc.degrading ? ' · slowing' : ''}`, level, title: svc.title,
+      sentence: [svc.line, ...svc.reasons, svc.message].filter(Boolean).join('. ') || undefined, detail: <ServiceDetail svc={svc} />},
+    ...(svc.p95 ? [{key: 'p95', label: 'Slow replies', value: svc.p95}] : []),
+    ...(svc.age ? [{key: 'age', label: 'Data age', value: `${svc.age}${svc.late ? ' · late' : ''}`, tone: svc.late ? 'act' : undefined,
+      sentence: svc.freshness?.detail}] : []),
+    ...(svc.reasons.length ? [{key: 'why', label: 'Why it slows', value: String(svc.reasons.length), level: 'watch', title: `${svc.title}: why it slows`,
+      detail: <ul className={styles.causes} aria-label="Why it is degrading">{svc.reasons.map(r => <li key={r}>{r}</li>)}</ul>}] : []),
+    ...(svc.message ? [{key: 'note', label: 'Service note', sentence: svc.message, title: `${svc.title}: note`}] : []),
+  ];
   return <div data-testid={`system-card-${svc.id.replace(/^svc-/, '')}`} data-health={svc.health} data-degrading={svc.degrading ? 'true' : 'false'}>
-    <p className={styles.lead} data-tone={healthTone(svc.health)}>{svc.word}{svc.degrading ? ' · slowing' : ''}</p>
-    <p className={styles.line}>{svc.line}</p>
+    <GlanceRows scope={svc.id} label={svc.title} rows={rows} />
+  </div>;
+}
+
+/** A service in the drawer: every sentence the card face shortens, then its figures. */
+function ServiceDetail({svc}) {
+  return <div className={styles.detail} data-testid={`system-detail-${svc.id.replace(/^svc-/, '')}`}>
+    <p className={styles.line}>{svc.word}{svc.degrading ? ' · slowing' : ''} · {svc.line}</p>
     {svc.reasons.length ? <ul className={styles.warn} aria-label="Why it is degrading">{svc.reasons.map(r => <li key={r}>{r}</li>)}</ul> : null}
     {svc.message ? <p className={styles.line}>{svc.message}</p> : null}
+    {svc.notes.map(n => <p key={n} className={styles.line}>{n}</p>)}
+    {serviceFull(svc)}
   </div>;
 }
 
@@ -73,8 +94,8 @@ const serviceFull = svc => <>
 function ReliabilityTiles({card}) {
   return <div data-testid="reliability-slot" data-level={card.level}>
     {card.tiles.length ? <div className={styles.tiles}>{card.tiles.map(t => <div key={t.id} className={styles.tile} data-testid={`reliability-${t.id}`} data-level={t.level} title={t.title}>
-      <StatTile label={t.label} value={t.value} state={t.level === 'watch' ? <Dot level="watch" /> : null} />
-    </div>)}</div> : <p className="ui-state">{card.headline}</p>}
+      <StatTile label={t.label} value={t.value} state={t.level === 'watch' ? <GlanceDot level="watch" /> : null} />
+    </div>)}</div> : <p className="ui-state" title={card.headline}>{card.word}</p>}
   </div>;
 }
 
@@ -82,7 +103,7 @@ function ReliabilityDetail({card}) {
   return <div data-testid="reliability-detail" className={styles.detail}>
     <p className={styles.line}>{card.headline}</p>
     {card.lines.map(l => <section key={l.id} data-level={l.level}>
-      <h3 className={styles.sub}><Dot level={l.level} />{l.title}</h3>
+      <h3 className={styles.sub}><GlanceDot level={l.level} />{l.title}</h3>
       <p className={styles.line}>{l.text}</p>
       {l.todo ? <p className={styles.warn}>What to do: {l.todo}</p> : null}
       {l.notes.map(n => <p key={n} className={styles.line}>{n}</p>)}
@@ -125,12 +146,14 @@ export default function SystemHealth() {
   const plans = jobsReady ? jobsCardPlan(rows, {health: settled(batch), overviewFailed: overview.isError, healthFailed: batch.isError}) : [];
   const jobCards = plans.map(p => (p.id === 'ban'
     ? {id: 'ban', title: p.title, urgency: p.missing ? 'act' : 'info', chip: p.missing ? <Chip tone="crit">Not loaded</Chip> : null,
+      // T-2532: the face says it in a few words; the sentence is the card's drawer
       body: <>
-        <p className="ui-state">{p.missing ? 'Today’s list was not loaded by the nightly job: paste it below.' : 'Load or replace a day’s list by hand when the nightly job could not.'}</p>
+        <p className="ui-state">{p.missing ? 'Not loaded: paste it below' : 'Load by hand'}</p>
         <BanListPanel missing={p.missing} onLoaded={() => batch.refetch()} />
-      </>}
+      </>,
+      detail: <p className={styles.line}>{p.missing ? 'Today’s list was not loaded by the nightly job: paste it in the loader on this card.' : 'Load or replace a day’s list by hand when the nightly job could not.'}</p>}
     : {id: `jobs-${p.id}`, title: p.title, urgency: p.urgency, count: p.rows.length, state: p.state, reason: p.reason,
-      footer: p.id === 'other' ? <OpenScans /> : p.footer, ...(jobsAt ? {asOf: jobsAt, staleAfterS: 600} : {}), body: jobRowsBody(p)}));
+      footer: p.id === 'other' ? <OpenScans /> : null, ...(jobsAt ? {asOf: jobsAt, staleAfterS: 600} : {}), body: jobRowsBody(p)}));
 
   const boardAt = board.data?.computed_at || null;
   const services = serviceCards(board.data);
@@ -151,7 +174,7 @@ export default function SystemHealth() {
         body: <p className="ui-state" role="status">Reading the operations board…</p>}]),
     {id: 'data', title: 'Data collection', chip: data.word ? <Chip tone={data.tone}>{data.word}</Chip> : null, urgency: urgencyOf(data.tone),
       ...(data.state === 'na' ? {state: 'na', reason: data.lines[0]} : {}), asOf: data.asOf || null, staleAfterS: 300,
-      body: <DataCollectionBody card={data} />},
+      body: <DataCollectionBody card={data} />, detail: <DataCollectionDetail card={data} />},
     ...jobCards,
     ...(slow && !slow.urgent ? [slow] : []),
     {id: 'reliability', title: 'Daily reliability', urgency: daily.level, chip: daily.day ? <span className="ui-age">{daily.day}</span> : null,

@@ -66,6 +66,7 @@
   text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; }
 .critNotice > span:not(.critOpen) { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
 p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down line (a status, not a button) */
+.critNotice:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }   /* T-1484: full width at the strip's edge, the shell clips an outer ring */
 .critOpen { margin-left: auto; flex: none; text-decoration: underline; }
 
 /* ---- page content (the page keeps its own body until its page ticket moves it onto the template) ---- */
@@ -109,12 +110,18 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 .dayLine { font-weight: 400; }
 /* the Ready chip opens System › Health; the Alerts chip opens the rail */
 .ready { box-sizing: border-box; width: 132px; overflow: hidden; text-overflow: ellipsis; text-decoration: none; }
-.alertsChip { box-sizing: border-box; max-width: 220px; min-height: 20px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--r-control);
+/* T-2577: a fixed slot like its neighbours: sized to its words, "Alerts …" -> "3 need you" moved the "?" and the index
+   row sideways on every page load (Options CLS 0.0002). T-2580: 104 px = its widest own words, "Alerts not read" (90 px
+   measured at 12 px) + padding + border, so the index row gets room at 1920; a longer "· 2 new since 14:05" ends in an
+   ellipsis (the title keeps it) */
+.alertsChip { box-sizing: border-box; width: 104px; min-height: 20px; text-align: left; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--r-control);
   background: none; color: var(--text); font: inherit; line-height: 18px; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .alertsChip[data-tone='act'] { border-color: var(--actL); }
 .alertsChip[data-tone='crit'] { border-color: var(--critL); color: var(--crit); }
 .fresh { color: var(--muted); }
-.why { min-width: 24px; min-height: 24px; display: inline-grid; place-items: center; padding: 0; border: 0; background: none; color: inherit;
+/* T-2580: off a phone the strip shows every part with its full words as the title, and the header ? menu's Learn mode
+   opens these same details, so the strip's own "?" is drawn on a phone only (its 24 px let the 1920 index row fit) */
+.why { min-width: 24px; min-height: 24px; display: none; place-items: center; padding: 0; border: 0; background: none; color: inherit;
   font: inherit; cursor: help; }   /* the 14 px themed "?" (its inner .ui-q) with a 24 px target; the button itself is never painted */
 .why > :global(.ui-q) { margin-left: 0; }
 /* fixed widths in the strip: the session words, the risk line and a warning that change as reads arrive never move the
@@ -138,7 +145,7 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 @keyframes ticker { to { transform: translateX(calc(-50% - var(--ticker-gap) / 2)); } }
 @media (prefers-reduced-motion: reduce) { .ticker .tickerTrack { animation: none !important; } .ticker { overflow-x: auto; } }
 .mktTable { flex: none; border-collapse: collapse; font-size: var(--f12); }
-.mktTable, .mktTable tbody { display: flex; gap: 9px; }
+.mktTable, .mktTable tbody { display: flex; gap: var(--ticker-index-gap); }   /* T-2580: layout.json ticker.indexGap */
 .mktTable tr { display: flex; align-items: baseline; gap: 2px; }
 .mktTable th, .mktTable td { padding: 0; font-size: var(--f12); line-height: 18px; white-space: nowrap; font-weight: 400; }
 .mktTable th { text-align: left; color: var(--text); }
@@ -211,7 +218,13 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
   .rail { left: 0; width: auto; border-left: 0; }
   /* T-2117 / T-2507: the strip keeps the session, Kite and Ready; data, risk and alerts are in its "?" and the header icon */
   .slotData, .mktRisk, .alertsChip, .mktWarn, .dayLine { display: none; }
-  .mktFixed > [data-chip='phase'] { min-width: 0; }
+  .why { display: inline-grid; }   /* T-2580: the strip's ? (the hidden parts' words) is a phone control */
+  /* T-2576: the fixed part shares the strip with the index row (layout.json ticker.phoneMinW): the session and Kite words
+     shorten with an ellipsis (full words in their title and the strip's ?), so the row has room to move in */
+  .mktFixed { flex: 0 1 auto; overflow: hidden; }
+  .mktFixed > [data-chip='phase'], .slotKite { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .slotKite, .ready { width: auto; }
+  .ticker { flex: 1 0 var(--ticker-phone-min-w); }
   .help { right: 8px; }
   /* T-1951: the header clips (overflow hidden), so the ? menu opens fixed under the header like the page menu */
   .menu { position: fixed; top: 50px; right: 8px; max-height: calc(100dvh - 64px); overflow-y: auto; }

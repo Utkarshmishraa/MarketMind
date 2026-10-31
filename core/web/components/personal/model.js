@@ -306,38 +306,16 @@ export function stripFigures({day, positions, sync, asOf, now = Date.now(), stal
 }
 
 /**
- * User decision 8 Oct 2026 (second risk opinion §3): two plain facts from the Tracker day block, no threshold, nothing
- * blocked (D-006). giveBack: today's peak realised net (closed legs, exit order, net of charges) and how much of it has
- * been given back since, in ₹. entries: legs opened today, a count only (no personal limit since T-882). Missing
- * inputs say so in words.
+ * User decision 8 Oct 2026 (second risk opinion §3): the entries today, a count only (no personal limit since T-882),
+ * nothing blocked (D-006). T-993 (31 Oct 2026): the give-back from a realised-only peak is retired; the day's best point
+ * and the share kept are the trades service's kept_today (lib/keep-gains.js keptTodayLine, the Profit given back KPI).
  */
 export function dayDiscipline(day) {
   const d = day || null;
-  const peak = num(d?.peak_realised_net), given = num(d?.given_back_from_peak);
-  const at = d?.peak_realised_net_at ? istHM(d.peak_realised_net_at) : null;
-  const basis = d?.give_back_basis || "today's closed legs, exit order, net of charges";
-  let giveBack;
-  if (peak === null || given === null) {
-    giveBack = {state: 'unavailable', value: null, text: UNAVAILABLE_VALUE, sub: d?.give_back_reason || 'the Tracker day block has no give-back figures', basis};
-  } else {
-    const pct = num(d.given_back_pct_of_peak);
-    giveBack = {state: 'ok', value: given, peak, at, pct,
-      text: exactMoney(given),
-      sub: `from peak ${exactMoney(peak, {sign: true})}${at ? ` at ${at}` : ' (start of day)'}${pct !== null ? ` · ${IN(pct, 1)}% of the peak` : ''} · net, closed legs`,
-      basis};
-  }
   const a = d?.entries_advisory || null;
-  const entriesFact = {value: num(d?.entries_today), sub: 'legs opened today',
+  return {entries: {value: num(d?.entries_today), sub: 'legs opened today',
     basis: a?.basis || 'entry = a leg opened today (first fill); carried legs are not entries',
-    history: a?.history?.basis || null};
-  return {giveBack, entries: entriesFact, keepGains: {
-    current: peak !== null && given !== null ? peak - given : null,
-    kept: peak !== null && given !== null ? Math.max(0, peak - given) : null,
-    entriesSincePeak: num(d?.entries_since_peak),
-    minutesSinceLastExit: num(d?.minutes_since_last_exit),
-    reentryRecord: d?.reentry_record && typeof d.reentry_record === 'object' ? d.reentry_record : null,
-    gaveBackDays: Array.isArray(d?.gave_back_days) ? d.gave_back_days : [],
-  }};
+    history: a?.history?.basis || null}};
 }
 
 // ── Lanes, rows, filters ───────────────────────────────────────────────────────────────────────────────────────

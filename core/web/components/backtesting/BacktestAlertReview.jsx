@@ -11,7 +11,7 @@ export default function BacktestAlertReview() {
   const replay = <Chip tone="info">REPLAY</Chip>;
   const cards = [
     {id: 'flaws', title: 'Alert flaws & tuning', urgency: 'info', chip: replay, w: 2, body: <section aria-label="Alert flaws & tuning"><AlertFlaws /></section>,
-      footer: 'Recorded sessions only; nothing here changes a live rule'},
+      footer: 'Recorded sessions only · no live change', detail: <p className={styles.line}>Recorded sessions only; nothing here changes a live rule.</p>},
     {id: 'candidates', title: 'Tuning candidates', urgency: 'info', chip: replay, body: <section aria-label="Tuning candidates"><AlertCandidates /></section>},
   ];
   return <DeskLiveProvider value={{readOnly: false}}>

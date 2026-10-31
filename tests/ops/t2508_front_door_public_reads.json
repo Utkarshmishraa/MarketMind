@@ -11,7 +11,6 @@
   "/api/broker/broker/kite/dashboard/quotes",
   "/api/broker/broker/kite/diagnostics",
   "/api/broker/broker/kite/login",
-  "/api/broker/broker/kite/order-margin",
   "/api/broker/broker/kite/status",
   "/api/broker/development/board",
   "/api/broker/development/summary",

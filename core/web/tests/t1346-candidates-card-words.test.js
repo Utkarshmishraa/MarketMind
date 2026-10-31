@@ -14,7 +14,8 @@ describe('Tuning candidates card (T-1346)', () => {
   it('nothing open: plain words from the server, never "not built"', () => {
     const c = card(board({status: 'NONE_OPEN', open: 0, note: 'No candidate has beaten the current rules on held-back days yet, so there is nothing to decide.'}));
     expect(c.tag).toEqual(['nothing to decide', 'mute']);
-    expect(c.blocks[0].text).toContain('nothing to decide');
+    expect(c.blocks[0].rows[0]).toMatchObject({label: 'Nightly search', value: 'Nothing to decide'});   // T-2532: a glance row
+    expect(c.blocks[0].rows[0].sentence).toContain('nothing to decide');
     expect(JSON.stringify(c)).not.toMatch(/not built|phase 2/i);
   });
   it('an open candidate asks for a decision; a missing summary is not available', () => {

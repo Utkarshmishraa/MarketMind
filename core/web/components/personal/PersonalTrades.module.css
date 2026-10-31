@@ -299,6 +299,9 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .viewTop button { background: var(--s2); border: 1px solid var(--line); color: var(--mu); border-radius: 6px; padding: 0 10px; min-height: 26px; cursor: pointer; font-size: 13px; }
 .viewTop button[aria-pressed='true'] { color: var(--tx); border-color: var(--line2); font-weight: 600; }
 .viewBody { flex: 1; min-height: 0; overflow: auto; }
+/* T-1481: on a phone the four-column table scrolls in its own box, never the page */
+.breakdown { min-width: 0; max-width: 100%; }
+.breakdownScroll { max-width: 100%; overflow-x: auto; }
 .breakdown table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .breakdown th, .breakdown td { border-top: 1px solid var(--line); padding: 3px 4px; text-align: left; vertical-align: top; }
 .lline > .pill, .lline > .chip, .lline > .demo { height: 22px; min-height: 0; padding: 0 8px; font-size: 12px; line-height: 20px; box-sizing: border-box; }

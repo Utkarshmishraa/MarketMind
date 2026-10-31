@@ -400,29 +400,6 @@ def kite_margins():
         return JSONResponse({'detail': error.code}, status_code=503, headers={**no_store, **login})
 
 
-@router.get('/broker/kite/order-margin')
-def kite_order_margin(exchange: str = Query(min_length=2, max_length=4),
-                      tradingsymbol: str = Query(min_length=1, max_length=64),
-                      side: str = Query(min_length=3, max_length=4), quantity: int = Query(gt=0, le=1_000_000),
-                      product: str = Query(min_length=3, max_length=4), price: float | None = Query(default=None)):
-    """T-2509 (owner 31 Oct 2026): the margin one order of a contract needs, from Kite's margin CALCULATION
-    (order_margin_service.KITE_CALCULATION, the one approved calculation; no order is placed, modified or cancelled).
-    total, span, exposure, option_premium, fetched_at, source; 503 with a fixed code when Kite cannot answer."""
-    from fastapi.responses import JSONResponse
-    from shared.contracts.kite_session import kite_login_headers
-    from src.services import order_margin_service as oms
-    no_store = {'Cache-Control': 'no-store'}
-    try:
-        order = oms.order_of(exchange, tradingsymbol, side, quantity, product, price)
-    except ValueError as error:
-        raise HTTPException(422, str(error)) from error
-    try:
-        return JSONResponse(oms.order_margin(order), headers=no_store)
-    except oms.OrderMarginError as error:
-        login = kite_login_headers() if error.code in (oms.SESSION_INVALID, oms.UNCONFIGURED) else {}
-        return JSONResponse({'detail': error.code}, status_code=503, headers={**no_store, **login})
-
-
 @router.get('/broker/kite/trades/history')
 def personal_trade_history(from_: date = Query(alias='from'), to: date = Query()):
     """Stored fills (daily capture + Console imports) with same-day FIFO closed pairs."""

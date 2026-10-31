@@ -20,11 +20,12 @@ export function kiteUsageRows(usage) {
   });
 }
 
+/** The card's verdict: `short` is its glance answer (T-2532), `text` the sentence in the drawer. */
 export function kiteUsageSummary(usage, error = '') {
-  if (error) return {text: `Kite API use unavailable · ${error}`, tone: 'action'};
-  if (!usage) return {text: 'Reading Kite API use…', tone: 'info'};
-  if (usage.status === 'AT_LIMIT') return {text: 'Kite API at its limit: a 429 is one burst away', tone: 'critical'};
-  if (usage.status === 'NEAR_LIMIT') return {text: 'Kite API near its limit (80% or more)', tone: 'action'};
-  if (usage.status === 'OK') return {text: 'Kite API use is under 80% of every limit', tone: 'ok'};
-  return {text: `Kite API use unreadable${usage.reason ? ` · ${usage.reason}` : ''}`, tone: 'action'};
+  if (error) return {text: `Kite API use unavailable · ${error}`, short: 'Not read', tone: 'action'};
+  if (!usage) return {text: 'Reading Kite API use…', short: 'Reading…', tone: 'info'};
+  if (usage.status === 'AT_LIMIT') return {text: 'Kite API at its limit: a 429 is one burst away', short: 'At the limit', tone: 'critical'};
+  if (usage.status === 'NEAR_LIMIT') return {text: 'Kite API near its limit (80% or more)', short: 'Near the limit', tone: 'action'};
+  if (usage.status === 'OK') return {text: 'Kite API use is under 80% of every limit', short: 'Under 80%', tone: 'ok'};
+  return {text: `Kite API use unreadable${usage.reason ? ` · ${usage.reason}` : ''}`, short: 'Not readable', tone: 'action'};
 }

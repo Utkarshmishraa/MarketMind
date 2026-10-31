@@ -14,6 +14,7 @@ export const LAYOUT = deepFreeze({
   "drawerPct": 45,
   "drawerWidePct": 80,
   "kpiMax": 6,
+  "glanceWords": 6,
   "cardMinW": 250,
   "touchTarget": 44,
   "header": {
@@ -35,7 +36,9 @@ export const LAYOUT = deepFreeze({
       "learn",
       "density",
       "version"
-    ]
+    ],
+    "_tabChars": "T-2574: the most characters of page-tab labels the header draws in its row (Backtest's five tabs, 45 characters, fit at 1366 x 768; System's six, 71, made the header 1,503 px wide). A page whose tabs need more keeps the open tab and, in order, every tab that still fits; the rest are links in a More menu at the end of the row. Rule: components/shell/nav.js foldTabs.",
+    "tabChars": 48
   },
   "marketPanel": {
     "_about": "T-2116: the market strip under the header (no longer in the right rail): session + time left, mode, Kite, data age, open risk, indices; no second clock (it is in the header)",
@@ -47,16 +50,27 @@ export const LAYOUT = deepFreeze({
     ]
   },
   "ticker": {
-    "_about": "T-2116 (owner 29 Oct): the index part of the market strip. A static row when it fits; when it does not, it scrolls by itself at pxPerSec (paused on hover, focus or touch); with prefers-reduced-motion it is a static row the user scrolls sideways. gap = px between the two copies of the moving row; minSeconds = the shortest loop. Rule: lib/ui-core/ticker.js.",
+    "_about": "T-2116 (owner 29 Oct): the index part of the market strip. A static row when it fits; when it does not, it scrolls by itself at pxPerSec (paused on hover, focus or touch); with prefers-reduced-motion it is a static row the user scrolls sideways. gap = px between the two copies of the moving row; indexGap = px between two indices (T-2580: 16 and 8, on the 4 px spacing step; 32 / 9 before); minSeconds = the shortest loop. Rule: lib/ui-core/ticker.js.",
     "pxPerSec": 40,
-    "gap": 32,
+    "gap": 16,
+    "indexGap": 8,
     "minSeconds": 12,
-    "_cellCh": "the widest value of each index cell in characters (last 54,925.70; change ▼ −0.54%; age 1 min), so a placeholder that becomes a price never moves the row (no layout shift)",
+    "_cellCh": "the widest value of each index cell in characters (last 54,925.70; change ▼ −0.54%; age 1 min; T-2580: ONE age cell for the whole row, each index's own age is its title), so a placeholder that becomes a price never moves the row (no layout shift)",
     "cellCh": {
       "last": 9,
       "change": 8,
       "age": 5
-    }
+    },
+    "_shortNames": "T-2580 (lead 31 Oct): the strip shows each index by a short plain name (key = the index symbol the strip reads; INDIAVIX = India VIX), so the five indices fit one static row at 1920; the full name is the row's title and the name cell's accessible name. A symbol not listed shows its full name.",
+    "shortNames": {
+      "NIFTY": "Nifty",
+      "BANKNIFTY": "Bank Nifty",
+      "FINNIFTY": "Fin Nifty",
+      "MIDCPNIFTY": "Midcap",
+      "INDIAVIX": "VIX"
+    },
+    "_phoneMinW": "T-2576: on a phone the index row keeps at least this many px of the strip (one index name and price); the session and Kite words shorten with an ellipsis (their full words are the title and the strip's ?), so the row moves inside the strip and the strip never runs off the screen (it measured 0 px at 384 px)",
+    "phoneMinW": 120
   },
   "alertsRail": {
     "_about": "T-2116 (owner 29 Oct): the right alerts rail is CLOSED on every page and width when a page loads (nothing remembers it open). It opens only from the alert icon in the header (the count of open alerts, critical highlighted); the icon again, Esc, a click outside or a page change close it. Open, it lies over the page at the breakpoint's box width (bp.*.box; the full width on a phone). Rule: lib/ui-core/rail.js.",

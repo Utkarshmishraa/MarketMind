@@ -52,6 +52,8 @@ param(
     [switch]$Mirror,
     # T-1137: refresh the dev stack's copy of production's recorded sessions (made automatically on its first start)
     [switch]$ReseedReplay,
+    # T-2440: dev stack only: start the Python API services under debugpy (compose.dev-debug.yaml; scripts\mm.ps1 dev up -Debug)
+    [switch]$DebugPython,
     # T-1258 (owner 22 Oct): this host's AI mode and news writer, saved under local-data and reused (AiMode.ps1).
     # always = ai runs with the stack (internet egress for news, required service); on-demand (default) = T-1172 profile.
     [ValidateSet('', 'always', 'on-demand')]
@@ -385,6 +387,11 @@ try {
         if (-not (& docker network ls --filter "name=^$($ProdEnv.name)_backend`$" --format '{{.Name}}')) { throw "T-1137: -Mirror needs the production stack running (network $($ProdEnv.name)_backend)" }
         $dockerArgs += @('--file', 'compose.dev-mirror.yaml')
         Write-Host 'Dev stack market data: MIRRORED read-only from production (no Kite key here).' -ForegroundColor Cyan
+    }
+    if ($DebugPython) {
+        if ($Stack -ne 'dev') { throw 'T-2440: -DebugPython is for the dev stack only; production never loads compose.dev-debug.yaml' }
+        $dockerArgs += @('--file', 'compose.dev-debug.yaml')
+        Write-Host 'Dev stack: Python services under debugpy, debug ports 127.0.0.1:5678-5681 (VS Code: Attach to ...).' -ForegroundColor Cyan
     }
     # T-1258: ai-mode always adds the ai service's egress network and limits; every command then includes the 'ai'
     # profile, so ai is built, started, recreated and stopped with the stack like a tier-1 service

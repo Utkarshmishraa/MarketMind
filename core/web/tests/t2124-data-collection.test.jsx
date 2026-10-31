@@ -5,7 +5,7 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {dataCollectionCard, datasetRow, dayText, ticksLine} from '../components/system/data-collection.js';
-import DataCollectionBody from '../components/system/DataCollection.jsx';
+import DataCollectionBody, {DataCollectionDetail} from '../components/system/DataCollection.jsx';
 import ORDER from '../../config/ui/order.json';
 
 const VIEW = {schema: 'mm.data_collection.v1', computed_at: '2026-10-28T14:30:00+00:00', phase: 'closed',
@@ -27,8 +27,9 @@ describe('T-2124 Data collection card', () => {
   it('maps the service level onto the card tones: a stale dataset is act now, a gap is watch', () => {
     const card = dataCollectionCard(VIEW);
     expect(card).toMatchObject({state: 'ok', tone: 'crit', word: 'Act now'});
-    expect(card.rows.map(r => [r.id, r.tone, r.text])).toEqual([
-      ['ticks', 'act', '1 gap · to Wed 28 Oct'], ['stock_day', 'ok', 'Healthy · to Wed 28 Oct'], ['vix_day', 'crit', 'Stale · to Tue 27 Oct']]);
+    // T-2532: each row's level is its glance dot (act now / watch / fine)
+    expect(card.rows.map(r => [r.id, r.level, r.word, r.text])).toEqual([
+      ['ticks', 'watch', '1 gap', '1 gap · to Wed 28 Oct'], ['stock_day', 'info', 'Healthy', 'Healthy · to Wed 28 Oct'], ['vix_day', 'act', 'Stale', 'Stale · to Tue 27 Oct']]);
     expect(card.lines).toEqual(['Market closed: the last good data', 'Act now: INDIA VIX (daily)',
       'Gaps are checked over the last 20 trading sessions, Tue 29 Sep to Wed 28 Oct.']);
   });
@@ -40,7 +41,7 @@ describe('T-2124 Data collection card', () => {
   });
 
   it('shows the ticks accepted and rejected with the reasons, labelled for the day', () => {
-    expect(ticksLine(VIEW.ticks)).toEqual({tone: 'act',
+    expect(ticksLine(VIEW.ticks)).toEqual({level: 'watch', label: 'Ticks today', value: '8,12,345 accepted · 7 rejected',
       text: 'Ticks today: 8,12,345 accepted, 7 rejected (price missing or not above zero 5, no instrument number 2)'});
     expect(ticksLine({state: 'unavailable', text: 'the signal engine did not answer (ConnectError)'}).text)
       .toBe('Ticks: the signal engine did not answer (ConnectError)');
@@ -51,15 +52,22 @@ describe('T-2124 Data collection card', () => {
     expect(dataCollectionCard(null, {loading: true})).toMatchObject({state: 'loading', word: null});
   });
 
-  it('renders every dataset, the attention lines and the ticks, with no raw codes', () => {
-    const html = renderToStaticMarkup(<DataCollectionBody card={dataCollectionCard(VIEW)} />);
-    for (const text of ['Ticks (tick tape)', 'Stock daily bars', 'INDIA VIX (daily)', 'Stale · to Tue 27 Oct', '8,12,345 accepted']) {
+  // T-2532: the face is one glance row per dataset (its verdict word) and the ticks; each sentence is the row's tooltip and
+  // drawer, and the card's drawer holds the phase, the headline, the gap window and every sentence
+  it('renders every dataset and the ticks as glance rows; the sentences and the attention lines are in the drawer; no raw codes', () => {
+    const card = dataCollectionCard(VIEW);
+    const html = renderToStaticMarkup(<DataCollectionBody card={card} />);
+    for (const text of ['Ticks (tick tape)', 'Stock daily bars', 'INDIA VIX (daily)', '>Stale</b>', '8,12,345 accepted · 7 rejected']) {
       expect(html).toContain(text);
     }
-    expect(html).toContain('data-attention="vix_day"');
-    expect(html).toContain('data-attention="ticks"');
-    expect(html).not.toContain('data-attention="stock_day"');
-    expect(html).not.toMatch(/bad_|STALE|last_good|count_basis/);
+    expect(html).toContain('title="INDIA VIX (daily): Stale · to Tue 27 Oct. 2,469 sessions in the span');
+    expect(html).not.toMatch(/>[^<]*Gaps are checked[^<]*</);
+    const detail = renderToStaticMarkup(<DataCollectionDetail card={card} />);
+    expect(detail).toContain('Gaps are checked over the last 20 trading sessions');
+    expect(detail).toContain('data-attention="vix_day"');
+    expect(detail).toContain('data-attention="ticks"');
+    expect(detail).not.toContain('data-attention="stock_day"');
+    expect(html + detail).not.toMatch(/bad_|STALE|last_good|count_basis/);
   });
 
   it('has its place on System in every market phase', () => {

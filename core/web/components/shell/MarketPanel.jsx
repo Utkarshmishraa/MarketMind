@@ -6,7 +6,7 @@
 // holiday or special-session line) · Kite "OK until 06:00" · Data "Prices 2 s · capture OK" · Ready ("Ready" or "1 to fix:
 // …", opens System › Health) · Open risk "3 open · ₹x at stops" (never a P&L figure; Trades, riskiest first) · Alerts "2
 // need you · 1 new since HH:MM" (opens the rail) and at most one warning. Right: NIFTY 50, BANK NIFTY, FIN NIFTY, MIDCAP
-// and India VIX (last, change %, direction cue, age; the close when the market is closed) from the shell's ONE
+// and India VIX (last, change %, direction cue; one shared age for the row, T-2580; the close when the market is closed) from the shell's ONE
 // /api/market/indices poll: a static row when it fits, else it moves by itself (lib/ui-core/ticker.js). On a phone the
 // fixed part keeps the session, Kite and Ready; "?" opens the full words of every part. The System pill and the "No
 // orders" chip are gone (the Ready chip; the ? menu says No orders).
@@ -25,21 +25,26 @@ const REDUCED = '(prefers-reduced-motion: reduce)';
 // measured before the browser paints (no frame with the wrong mode); the server render has no layout
 const useMeasureEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
-/** The index rows; `copy` = the moving loop's second copy (hidden from screen readers, no data-index). */
-function IndexRows({rows, copy = false}) {
+/** The index rows and their ONE shared data age (T-2580; each index's own age is its title, a stale one that lags
+ *  the others shows its own); `copy` = the moving loop's second copy (hidden from screen readers, no data-index). */
+function IndexRows({rows, age, copy = false}) {
   return (
     <table className={styles.mktTable} data-testid={copy ? undefined : 'market-indices'} aria-label={copy ? undefined : 'Index prices'}
       aria-hidden={copy ? 'true' : undefined} data-copy={copy ? 'true' : undefined}>
       <tbody>
         {rows.map((r) => (
-          <tr key={r.name} data-index={copy ? undefined : r.name} data-age-state={r.ageState} title={r.title || undefined}>
-            <th scope="row">{r.name}</th>
+          <tr key={r.name} data-index={copy ? undefined : r.name} data-age-state={r.ageState} title={[r.name, r.title].filter(Boolean).join(' · ')}>
+            {/* T-2580: the short plain name (layout.json ticker.shortNames); the full name is the title and the accessible name */}
+            <th scope="row" aria-label={r.name}>{r.short || r.name}</th>
             {/* a new price cues up / down for 400 ms (T-584); T-1616: each value in a .cell span (no shift when it gains a digit) */}
             <LiveValue as="td" className={styles.num} value={r.lastValue}><span className={styles.cell}>{r.last}</span></LiveValue>
             <td className={`${styles.num} ui-tone`} data-tone={r.tone}><span className={styles.cell}>{r.change}</span></td>
-            <td className={styles.age} data-age-tone={r.ageTone} title={r.ageTitle || undefined}><span className={styles.cell}>{r.age}</span></td>
+            {r.marked ? <td className={styles.age} data-age-tone={r.ageTone} data-marked="true" title={r.ageTitle || undefined}><span className={styles.cell}>{r.age}</span></td> : null}
           </tr>
         ))}
+        <tr data-testid={copy ? undefined : 'market-age'} data-age-state={age.state} title={age.title}>
+          <td className={styles.age} data-age-tone={age.tone}><span className={styles.cell}>{age.text}</span></td>
+        </tr>
       </tbody>
     </table>
   );
@@ -102,7 +107,8 @@ export default function MarketPanel({status, now, risk, learn = false, alerts = 
         {warn ? <span className={styles.mktWarn} role="status" data-testid="market-warn" title={v.indices.warnTitle}>{warn}</span> : null}
         {v.kite.loggedOut ? <span className={styles.mktWarn} data-tone="crit" role="status" data-testid="kite-warn"
           title="Kite logged out: prices stop updating. Log in on System › Kite and accounts (the live PC only).">
-          Log in to Kite: <Link href="/system?view=kite" prefetch={false}>System › Kite and accounts</Link></span> : null}
+          {/* T-2575: the short line fits its slot (the full line was cut off); the place is the link's name and the title */}
+          <Link href="/system?view=kite" prefetch={false} aria-label="Log in to Kite: System › Kite and accounts">Log in to Kite ›</Link></span> : null}
         {/* T-2169: the button is a plain (unpainted) touch target; the small themed "?" circle is its inner ui-q mark */}
         <button type="button" ref={whyButton} className={`ui-plain ${styles.why}`} data-control="status-why" aria-expanded={details} aria-controls="market-why"
           aria-label="What these mean (session, Kite, data, ready, open risk)" onClick={() => setOpen((x) => !x)}><span className="ui-q" aria-hidden="true">?</span></button>
@@ -111,8 +117,8 @@ export default function MarketPanel({status, now, risk, learn = false, alerts = 
         style={ticker.seconds ? {'--ticker-s': `${ticker.seconds}s`} : undefined} onPointerDown={hold(true)} onPointerUp={hold(false)} onPointerCancel={hold(false)}
         tabIndex={ticker.mode === 'static' ? undefined : 0} aria-label={ticker.mode === 'static' ? undefined : 'Index prices (moving row; hover, focus or touch holds it)'}>
         <div ref={track} className={styles.tickerTrack}>
-          <IndexRows rows={v.indices.rows} />
-          {ticker.mode === 'marquee' ? <IndexRows rows={v.indices.rows} copy /> : null}
+          <IndexRows rows={v.indices.rows} age={v.indices.age} />
+          {ticker.mode === 'marquee' ? <IndexRows rows={v.indices.rows} age={v.indices.age} copy /> : null}
         </div>
       </div>
       {details ? (

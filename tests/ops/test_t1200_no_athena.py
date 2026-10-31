@@ -11,26 +11,18 @@ ROOT = Path(__file__).resolve().parents[2]
 WORD = re.compile(r"athena", re.IGNORECASE)
 
 # Historical records: what was said or measured at the time; rewriting them would falsify the record.
+# T-2529 (31 Oct 2026): the handovers, handoffs, release notes, transformation ledger and the founding AIAD docs were
+# deleted in the docs consolidation (git history keeps them), so their entries are gone.
 HISTORY = (
     "docs/board.json",                      # the task database dump (ticket text written at the time)
     "docs/BOARD.md",                        # generated from docs/board.json
     "docs/board-archive/",                  # closed tickets
     "docs/audit/",                          # October 2026 audit evidence and its tools
     "docs/reviews/",                        # review reports
-    "docs/handover/",                       # dated handovers
-    "docs/handoffs/",                       # dated handoffs
     "docs/designs/",                        # design records of shipped tickets
-    "docs/releases/",                       # release notes
     "docs/architecture/target-2026-10/MASTER-SPEC.md",   # the frozen target specification
-    "docs/transformation/LEDGER.md",        # the transformation ledger (dated entries)
     "evidence/",                            # captured evidence
     "core/evidence/",                        # captured evidence (MIA)
-    "core/docs/PROJECT_TRACKER.md",          # superseded tracker, kept for its history
-    "ai/docs/audits/",                    # AIAD's founding reuse audit
-    "ai/docs/trials/",                    # trial records
-    "ai/docs/MASTER_BUILD_SPECIFICATION.md",   # AIAD's founding specification
-    "ai/docs/CLAUDE_REVIEW.md",           # founding review
-    "ai/docs/INITIAL_BOARD.md",           # founding board
     "ai/docs/evaluation/knowledge_heldout_v1.json",   # frozen evaluation corpus (T-118 scores depend on its text)
 )
 SELF = "tests/ops/test_t1200_no_athena.py"
@@ -92,4 +84,4 @@ def test_the_allowlist_holds_only_existing_paths():
 
 def test_the_guard_catches_the_name_in_code_and_in_file_names(tmp_path):
     assert WORD.search("ATHENA_INTERNAL_URL") and WORD.search("core/athena/app/ai") and WORD.search("Athena page")
-    assert not is_history("scripts/release-gate.sh") and is_history("docs/handoffs/CODEX.md")
+    assert not is_history("scripts/release-gate.sh") and is_history("docs/board-archive/2026-10.md")

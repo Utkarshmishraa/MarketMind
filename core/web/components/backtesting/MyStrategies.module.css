@@ -15,7 +15,6 @@
 .primary { background: var(--accent) !important; color: var(--accent-ink) !important; border-color: var(--accent) !important; }
 .link { background: none !important; border: 0 !important; color: var(--text); text-decoration: underline; padding: 0 4px !important; font-weight: 400 !important; }
 .form fieldset:disabled { opacity: .7; }
-.hint { margin: 0; color: var(--muted); font-size: 12px; }
 .problems { margin: 0; color: var(--danger); font-size: 12px; }
 .problems ul { margin: 4px 0 0; padding-left: 18px; }
 .cards { display: flex; flex-direction: column; gap: 10px; min-width: 0; }

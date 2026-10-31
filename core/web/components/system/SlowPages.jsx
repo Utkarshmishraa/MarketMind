@@ -2,8 +2,10 @@
 // the same answer as GET /api/operations/slow (decisions market_observability/page_timing.py: one over-budget rule for
 // this card, the API and the board's INCIDENT), so it adds no read. Worst first, in plain words ("Options takes 6.5 s to
 // finish (budget 2.0 s); slowest read: ATM signals 1.5 s"). No card when the capture is off (its switch
-// is deploy/ops.conf PERF_CAPTURE_ENABLED) or the board does not carry it. Retire: docs/SYSTEM_STATUS.md "Retire the dev perf capture".
+// is deploy/ops.conf PERF_CAPTURE_ENABLED) or the board does not carry it. Retire: docs/ARCHITECTURE.md section 11 "Retire the dev perf capture".
 import {Chip} from '@/components/ui';
+import GlanceRows from '@/components/ui/GlanceRows';
+import {fmtMs} from '@/components/ai/model';
 import {PAGE_NAMES} from '@/lib/page-names';
 import styles from './SystemScreens.module.css';
 
@@ -15,6 +17,9 @@ export function slowView(slow) {
   const items = Array.isArray(slow.items) ? slow.items : [];
   const rows = items.slice(0, LIMIT).map(i => ({
     id: `${i.kind}:${i.id}`, kind: i.kind, incident: Boolean(i.incident),
+    // T-2532: the glance row's name and its slow-reply time; the server's sentence opens in the drawer
+    name: i.kind === 'page' && PAGE_NAMES[i.id] ? PAGE_NAMES[i.id] : String(i.label || i.name || i.id || 'Read'),
+    time: fmtMs(i.p95_ms ?? i.ms) || '—',
     // the page's own name from the web app's one page list; the server text keeps everything after it
     text: i.kind === 'page' && PAGE_NAMES[i.id] ? String(i.text || '').replace(String(i.label || ''), PAGE_NAMES[i.id]) : String(i.text || ''),
   }));
@@ -28,13 +33,16 @@ export function slowView(slow) {
   };
 }
 
+/** T-2532: worst first, one glance row each (the page or read, its slow-reply time); the sentence opens in the drawer. */
 export function SlowPagesBody({view}) {
+  const rows = [
+    ...(view.error ? [{key: 'error', label: 'Timings', value: 'Not read', level: 'watch', sentence: view.error}] : []),
+    ...(view.empty ? [{key: 'none', label: 'Every page and read', value: 'Within budget', level: 'info', sentence: view.empty}]
+      : view.rows.map(r => ({key: r.id, testId: `slow-${r.id}`, label: r.name, value: r.time, level: r.incident ? 'act' : 'watch', sentence: r.text}))),
+  ];
   return <div data-testid="system-slow" data-incidents={view.incidents}>
-    {view.error ? <p role="alert" className={styles.warn}>{view.error}</p> : null}
-    {view.empty ? <p className={styles.line}>{view.empty}</p> : <ul className={styles.slowList} aria-label="Slow pages and APIs, worst first">
-      {view.rows.map(r => <li key={r.id} data-slow={r.id} data-incident={r.incident ? 'true' : 'false'} className={styles.slowRow} data-tone={r.incident ? 'crit' : 'act'}>{r.text}</li>)}
-    </ul>}
-    {view.more ? <p className={styles.line}>{view.more} more over budget.</p> : null}
+    <GlanceRows scope="slow" label="Slow pages and APIs, worst first" rows={rows} />
+    {view.more ? <p className={styles.line}>{view.more} more over budget</p> : null}
   </div>;
 }
 

@@ -8,6 +8,8 @@ import {EquityChart, PERIODS} from './EquityChart';
 import {equityByDay, fmtTradeR, monthsBetween, rBuckets, ruleAdherence, tradingMonth, unavailableText, UNAVAILABLE} from './model';
 import AfterMount from '@/components/ui/AfterMount';
 import DayVsMia from './DayVsMia';
+import IdeaTypeResults from './IdeaTypeResults';
+import GaveBackRecord from './GaveBackRecord';
 import styles from './PersonalTrades.module.css';
 import {exactMoney, percentOf} from '@/lib/ui-core/money.js';
 import {istDateTime} from '@/lib/ist-format';
@@ -152,6 +154,8 @@ export default function Performance({data, error, period, onPeriod, trades = [],
       </div>
       </details>
           </section>
+          <IdeaTypeResults byIdeaType={data.by_idea_type} />
+          <GaveBackRecord record={ctx?.day?.gave_back_sessions} />
           <section className={styles.performanceCard} data-content-card><h3 className={styles.sub}>What to fix</h3>
             <p className={styles.dim}>{(data.fixes || []).length ? `${data.fixes.length} priorities from your closed trades` : 'No behaviour findings yet.'}</p>
             <details className={styles.performanceMore}><summary>Review checks and evidence</summary><FixList fixes={data.fixes} findings={data.behaviour} /></details>

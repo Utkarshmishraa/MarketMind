@@ -1,6 +1,7 @@
-"""User decision 8 Oct 2026 (second risk opinion §3, DECISION-LEDGER NOTE ~23:15): the Tracker day block shows the
-give-back from today's peak realised net and an ADVISORY flag from the 10th entry (guardrails.yaml trades_per_day).
-Facts only (D-006): no threshold, nothing blocked."""
+"""User decision 8 Oct 2026 (second risk opinion §3, DECISION-LEDGER NOTE ~23:15): the Tracker day block shows an
+ADVISORY flag from the 10th entry (guardrails.yaml trades_per_day). Facts only (D-006): no threshold, nothing blocked.
+T-993 (31 Oct 2026): the give-back from today's peak REALISED net (a second running net of closed legs) is retired; the
+day's best point is the recorded running maximum of the one day net (trades/keep_gains.py, test_t993_keep_gains.py)."""
 from __future__ import annotations
 
 from datetime import timedelta, timezone
@@ -8,7 +9,7 @@ from datetime import timedelta, timezone
 import pytest
 
 from trades import fills_basis
-from trades.personal_rules import entries_advisory, entries_history, peak_give_back
+from trades.personal_rules import entries_advisory, entries_history
 from trades.personal_trades import IST, PersonalTracker
 from trades.tests.test_personal_trades import NOW, setup  # noqa: F401
 
@@ -41,40 +42,6 @@ def _store(tracker, legs):
     with tracker.repo.connect() as conn:
         for leg in legs:
             tracker._save(conn, leg, NOW)
-
-
-def test_peak_then_losses_shows_the_amount_given_back(setup, flat_charges):
-    tracker, _, _ = setup
-    # exits in time order: +3000, +2000 (peak +5000 at 10:40), -1500, -2500; an open leg's P&L stays separate
-    _store(tracker, [_leg(1, 3020.0, 0, 30), _leg(2, 2020.0, 10, 40), _leg(3, -1480.0, 20, 50),
-                     _leg(4, -2480.0, 45, 70), _leg(5, None, 75, status="OPEN")])
-    day = tracker.positions(NOW + timedelta(hours=2), "all")["day"]
-    assert day["peak_realised_net"] == 5000.0
-    assert day["peak_realised_net_at"] == (NOW + timedelta(minutes=40)).astimezone(timezone.utc).isoformat()
-    assert day["realised_net_closed"] == 1000.0 == day["closed_net"]
-    assert day["given_back_from_peak"] == 4000.0 and "given_back_from_peak_r" not in day   # T-887: no R vs a 1R
-    assert day["given_back_pct_of_peak"] == 80.0
-    assert day["unrealised"] == 150.0          # open P&L shown separately, not in the give-back
-    assert "CLOSED legs only" in day["give_back_basis"]
-
-
-def test_peak_is_measured_in_exit_order_not_entry_order():
-    legs = [{"status": "CLOSED", "realised": -500.0, "costs": 0.0, "closed_at": (NOW + timedelta(minutes=50)).isoformat()},
-            {"status": "CLOSED", "realised": 800.0, "costs": 0.0, "closed_at": (NOW + timedelta(minutes=20)).isoformat()}]
-    out = peak_give_back(legs)
-    assert out["peak_realised_net"] == 800.0 and out["given_back_from_peak"] == 500.0
-    assert out["give_back_reason"] is None   # T-887: no 1R, so nothing is "unknown" about it
-
-
-def test_a_losing_start_has_peak_zero_and_unknown_legs_blank_every_figure():
-    loss = peak_give_back([{"status": "CLOSED", "realised": -300.0, "costs": 20.0, "closed_at": NOW.isoformat()}])
-    assert loss["peak_realised_net"] == 0.0 and loss["peak_realised_net_at"] is None
-    assert loss["given_back_from_peak"] == 320.0 and loss["given_back_pct_of_peak"] is None
-    unknown = peak_give_back([{"status": "CLOSED", "realised": None, "costs": None, "closed_at": NOW.isoformat()}])
-    assert unknown["peak_realised_net"] is None and unknown["given_back_from_peak"] is None
-    assert "no fills" in unknown["give_back_reason"]
-    empty = peak_give_back([])
-    assert empty["peak_realised_net"] == 0.0 and empty["given_back_from_peak"] == 0.0
 
 
 def test_tenth_entry_raises_the_advisory_flag_with_the_history_from_stored_days(setup, flat_charges):

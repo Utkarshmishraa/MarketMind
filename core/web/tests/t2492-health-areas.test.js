@@ -1,3 +1,4 @@
+import {LAYOUT} from '../lib/ui-layout.js';
 import {describe, expect, it} from 'vitest';
 import {DETAIL_LINKS, HEALTH_AREAS, healthAreas, healthKpis, healthSummary, incidentsItem, loginNotice, needsFixing, plainIncident} from '../components/system/health-summary';
 import {servedReadiness} from './support/served-readiness.js';
@@ -41,8 +42,8 @@ describe('T-2492 / T-2507 Health areas and Needs fixing', () => {
   it('an act-now item moves to Needs fixing (its area says so); watch items lead their area with what to do', () => {
     const r = calm();
     r.storage = STORAGE;                                        // nightly snapshot failed (act), external drive waiting
-    r.board.header.readiness = servedReadiness({ban: {level: 'act', words: 'Ban list missing: stock-option ideas are held'},
-      data: {level: 'watch', words: 'Capture gap: newest tick 300 s old (limit 60 s)'}});
+    r.board.header.readiness = servedReadiness({ban: {level: 'act', words: 'Ban list missing: stock-option ideas are held', glance: 'Missing'},
+      data: {level: 'watch', words: 'Capture gap: newest tick 300 s old (limit 60 s)', glance: 'Capture gap'}});
     const s = healthSummary(r);
     expect(needsFixing(s).map(x => x.id)).toEqual(['ban', 'backups']);
     const areas = healthAreas(s);
@@ -52,17 +53,20 @@ describe('T-2492 / T-2507 Health areas and Needs fixing', () => {
       if (x.urgency === 'info') expect([x.todo, x.action], x.id).toEqual([null, null]);
       else expect(x.todo && x.action, x.id).toBeTruthy();
     }
-    expect(needsFixing(s)[0]).toMatchObject({id: 'ban', state: 'Ban list missing: stock-option ideas are held', action: {kind: 'ban', label: 'Fix the ban list'}});
+    expect(needsFixing(s)[0]).toMatchObject({id: 'ban', state: 'Missing', text: 'Ban list missing: stock-option ideas are held', action: {kind: 'ban', label: 'Fix the ban list'}});
     expect(needsFixing(s)[1]).toMatchObject({id: 'backups', state: '1 failed', meta: '2 of 4 current', sub: 'Nightly snapshot failed, External drive copy waiting'});
   });
 
   it('a short state and a short meta for every item; no internal code on screen', () => {
     const r = calm();
     r.board = clone(BOARD_LIVE);   // the live 24 Oct board: WARN jobs card, 3 incidents
-    r.board.header.readiness = servedReadiness({jobs: {level: 'watch', words: 'A nightly job failed'}});
+    r.board.header.readiness = servedReadiness({jobs: {level: 'watch', words: 'A nightly job failed', glance: 'A job failed'}});
     r.storage = STORAGE;
     for (const x of healthSummary(r).items) {
       expect(x.state.length, `${x.id}: ${x.state}`).toBeLessThanOrEqual(48);
+      // T-2532: the state is a glance (the sentence is the drawer's)
+      expect(x.state.split(/\s+/).filter(t => /[\p{L}\p{N}]/u.test(t)).length, `${x.id}: ${x.state}`).toBeLessThanOrEqual(LAYOUT.glanceWords);
+      expect(x.state, x.id).not.toBe(x.text);
       expect(x.meta.length, `${x.id}: ${x.meta}`).toBeLessThanOrEqual(24);
       expect(internalTokens(`${x.state} ${x.meta} ${x.sub}`), x.id).toEqual([]);
     }

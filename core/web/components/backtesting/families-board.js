@@ -111,14 +111,15 @@ export function statusLine(body, istStamp = v => v) {
     run: body?.run?.finished_at ? `run ${istStamp(body.run.finished_at)}` : 'run time not reported'};
 }
 
-/** What is wrong, in short lines (empty = nothing wrong): stale / partial / older rules, recent rows, an old list. */
+/** What is wrong (empty = nothing wrong): stale / partial / older rules, recent rows, an old list. T-2532: each issue is a
+ *  glance row, `label` and a short `value` on the card face, `text` its sentence in the drawer. */
 export function attention(body) {
   if (!body || body.state === 'UNAVAILABLE') return [];
   const status = backtestStatus(body.freshness, {olderRules: body.state === 'OLDER_VERSION'});
   const out = [];
-  if (status.kind !== 'current') out.push({id: status.kind, text: `${status.text}.`});
-  if (body.state === 'OLDER_VERSION' && status.kind !== 'rules') out.push({id: 'older', text: body.older_note || 'Built for an older version of the rules.'});
-  if (body.state === 'OLDER_VERSION' && body.judged_exit) out.push({id: 'exit', text: `The rules now judge the ${body.judged_exit}; these figures may have judged another exit.`});
-  if (body.recent && body.recent.state !== 'OK') out.push({id: 'recent', text: `Last 20 / 60 sessions not available: ${body.recent.reason || 'no reason given'}.`});
+  if (status.kind !== 'current') out.push({id: status.kind, label: 'Results', value: status.short.charAt(0).toUpperCase() + status.short.slice(1), text: `${status.text}.`});
+  if (body.state === 'OLDER_VERSION' && status.kind !== 'rules') out.push({id: 'older', label: 'Rules', value: 'Older version', text: body.older_note || 'Built for an older version of the rules.'});
+  if (body.state === 'OLDER_VERSION' && body.judged_exit) out.push({id: 'exit', label: 'Exit judged', value: 'May differ', text: `The rules now judge the ${body.judged_exit}; these figures may have judged another exit.`});
+  if (body.recent && body.recent.state !== 'OK') out.push({id: 'recent', label: 'Last 20 / 60 sessions', value: 'Not available', text: `Last 20 / 60 sessions not available: ${body.recent.reason || 'no reason given'}.`});
   return out;
 }

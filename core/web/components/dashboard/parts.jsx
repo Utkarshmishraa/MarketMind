@@ -70,7 +70,7 @@ export function IndexToday({row, phase, spark, can, selected, onSelect, prev = n
         {reading ? <span className={`${styles.dim} ${styles.openText}`} role="status" aria-label="Loading indices">Reading the index feed…</span>
           : fo ? <span className={styles.openText} data-dir={dir(fo.pts)} title="Now against today's open">from the open {signedNumber(fo.pts)} ({moveText(fo.pct)})</span>
             : <span className={`${styles.dim} ${styles.openText}`}>from the open: after trading opens</span>}
-        {can ? <button type="button" className="ui-btn" aria-pressed={selected} onClick={() => onSelect(row.provider)} title={`Load the ${name} companies in the heatmap`}>
+        {can ? <button type="button" className="ui-btn" aria-pressed={selected} aria-label={`${name}: ${selected ? 'in the heatmap' : 'show its companies'}`} onClick={() => onSelect(row.provider)} title={`Load the ${name} companies in the heatmap`}>
           {selected ? 'in the heatmap' : 'show its companies'}</button> : null}
         {/* the reading skeleton keeps the button's room (unseen, not a control), so the line wraps as it will */}
         {reading ? <span className={`ui-btn ${styles.reserve}`} aria-hidden="true">show its companies</span> : null}
@@ -85,7 +85,11 @@ export function EventsBody({events}) {
   return <dl className={styles.rows} data-testid="dash-events">
     {events.groups.map(g => <div key={g.when}><dt>{g.when}</dt>
       <dd data-unavailable={(!g.items.length && g.empty.startsWith(NOT_AVAILABLE)) || undefined}>{g.items.length
-        ? g.items.map(eventText).join(' · ') : g.empty}</dd></div>)}
+        ? g.items.map(eventText).join(' · ') : <EmptyState
+          state={g.empty?.startsWith(NOT_AVAILABLE) ? 'unavailable' : 'none'}
+          title={g.empty || 'No recorded events'}
+          reason={g.empty?.startsWith(NOT_AVAILABLE) ? 'The event calendar could not supply this period. Check again after the next calendar refresh.' : 'Events appear here when the calendar records them for this period.'}
+          today />}</dd></div>)}
   </dl>;
 }
 

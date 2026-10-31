@@ -59,7 +59,7 @@ for (const [w, h, bp] of SIZES) {
   });
 }
 
-test('T-1399 / T-2507 Market strip: session, Kite until, prices and capture, Ready, open risk (never P&L), alerts and four indices + VIX with ages', async ({page}) => {
+test('T-1399 / T-2507 Market strip: session, Kite until, prices and capture, Ready, open risk (never P&L), alerts and four indices + VIX with one shared age', async ({page}) => {
   await page.clock.setFixedTime(SHELL_NOW);
   await mockShell(page);
   await page.setViewportSize({width: 1366, height: 768});
@@ -76,12 +76,25 @@ test('T-1399 / T-2507 Market strip: session, Kite until, prices and capture, Rea
   await expect(p.getByTestId('market-open-risk')).toHaveAttribute('href', '/personal-trades?sort=risk');
   await expect(p).not.toContainText(/P&L|42,264|realised/i);
   const rows = await p.locator('tr[data-index]').evaluateAll(trs => trs.map(tr => [...tr.children].map(c => c.textContent)));
-  expect(rows).toEqual([
-    ['NIFTY 50', '22,687.65', '▼ −0.54%', '7 s'], ['BANK NIFTY', '54,925.70', '▼ −0.09%', '7 s'], ['FIN NIFTY', '24,657.70', '▼ −0.14%', '7 s'],
-    ['MIDCAP', '13,315.20', '▼ −0.39%', '7 s'], ['India VIX', '15.76', '▲ +0.51%', '7 s']]);
+  expect(rows).toEqual([   // T-2580: short plain names (layout.json ticker.shortNames)
+    ['Nifty', '22,687.65', '▼ −0.54%'], ['Bank Nifty', '54,925.70', '▼ −0.09%'], ['Fin Nifty', '24,657.70', '▼ −0.14%'],
+    ['Midcap', '13,315.20', '▼ −0.39%'], ['VIX', '15.76', '▲ +0.51%']]);
+  // the full name is the row's title (first) and the name cell's accessible name
+  for (const name of ['NIFTY 50', 'BANK NIFTY', 'FIN NIFTY', 'MIDCAP', 'India VIX']) {
+    await expect(p.getByRole('rowheader', {name, exact: true})).toHaveCount(1);
+    await expect(p.locator(`tr[data-index="${name}"]`)).toHaveAttribute('title', new RegExp(`^${name} · `));
+  }
+  // T-2580: ONE data age for the row; each index keeps its own age in its title
+  await expect(p.getByTestId('market-age')).toHaveText('7 s');
+  for (const name of ['NIFTY 50', 'BANK NIFTY', 'FIN NIFTY', 'MIDCAP', 'India VIX']) {
+    await expect(p.locator(`tr[data-index="${name}"]`)).toHaveAttribute('title', /price age 7 s$/);
+  }
   expect(await p.locator('text=SENSEX').count(), 'no SENSEX for now (owner)').toBe(0);
-  // "?" shows each part in full words, including the Kite stream and the system health that left the footer
-  await p.locator('[data-control="status-why"]').click();
+  // each part in full words, including the Kite stream and the system health that left the footer (T-2580: off a phone
+  // the header ? menu's Learn mode opens them; the strip's own "?" is a phone control)
+  await expect(p.locator('[data-control="status-why"]')).toBeHidden();
+  await page.getByTestId('shell-header').locator('[data-control="menu"]').click();
+  await page.getByRole('menu', {name: 'Help and display'}).locator('[data-control="learn"]').click();
   await expect(p.getByTestId('market-why')).toContainText('Kite stream connected');
   await expect(p.getByTestId('market-why-ready')).toBeVisible();
 });
@@ -107,7 +120,7 @@ test('T-1399 Market panel honest states: stale prices, prices not readable, mark
   await mockShell(page, {session: {mode: 'CLOSED', session: 'POST_MARKET', trading_day: true, opens_in_seconds: 62000}, indices: indicesBody({ageMs: 3_600_000})});
   await page.goto('/backtesting');
   await expect(panel(page)).toHaveAttribute('data-state', 'closed');
-  await expect(panel(page).locator('tr[data-index="NIFTY 50"] td').last()).toHaveText('close');
+  await expect(panel(page).getByTestId('market-age')).toHaveText('close');   // T-2580: one age for the row
   await expect(panel(page).getByTestId('market-warn')).toHaveCount(0);
 
   await page.unrouteAll({behavior: 'ignoreErrors'});
@@ -148,9 +161,8 @@ test('T-1399 every old footer item has its new place (owner 22 Oct 19:05: lose n
   await page.goto('/personal-trades');
   const hdr = page.getByTestId('shell-header');
   // status pills of the old footer / top bar -> the Market panel
-  for (const chip of ['phase', 'mode', 'kite', 'data', 'system']) await expect(panel(page).locator(`[data-chip="${chip}"]`), chip).toBeVisible();
-  await panel(page).locator('[data-control="status-why"]').click();
-  await expect(panel(page).locator('[data-chip="ws"]'), 'the Kite stream in full words').toHaveCount(1);
+  // (T-2507: the System pill became the Ready chip; "No orders" is a fixed fact in the ? menu, checked below)
+  for (const chip of ['phase', 'kite', 'data', 'ready']) await expect(panel(page).locator(`[data-chip="${chip}"]`), chip).toBeVisible();
   // clock, Refresh + refreshed time -> header right end
   await expect(hdr.locator('[data-chip="clock"]')).toHaveAttribute('title', /12:03 IST · .* · refreshed \d+ s ago/);
   await expect(hdr.locator('[data-control="refresh"]')).toHaveAttribute('title', /refreshed \d+ s ago/);
@@ -158,11 +170,14 @@ test('T-1399 every old footer item has its new place (owner 22 Oct 19:05: lose n
   await hdr.locator('[data-control="menu"]').click();
   const menu = page.getByRole('menu', {name: 'Help and display'});
   for (const control of ['help', 'tour', 'learn', 'density']) await expect(menu.locator(`[data-control="${control}"]`), control).toHaveCount(1);
+  await expect(menu.getByTestId('no-orders-line'), 'the old mode pill: No orders').toBeVisible();
   await expect(menu.getByTestId('marketmind-version')).toContainText('Version');
   await menu.getByRole('button', {name: 'Compact'}).click();
   await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');
   await menu.locator('[data-control="learn"]').click();
-  await expect(panel(page).getByTestId('market-why'), 'Learn mode explains the panel').toContainText('There is no order code');
+  // (T-2507: "No orders" is the ? menu's fixed line, checked above; the panel's words explain its own chips)
+  await expect(panel(page).getByTestId('market-why'), 'Learn mode explains the panel').toContainText('Open risk only, never P&L');
+  await expect(panel(page).locator('[data-chip="ws"]'), 'the Kite stream in full words').toHaveCount(1);
   await menu.locator('[data-control="help"]').click();
   await expect(page.getByRole('dialog', {name: 'Keyboard shortcuts'})).toBeVisible();
   await page.keyboard.press('Escape');

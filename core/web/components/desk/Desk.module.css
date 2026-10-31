@@ -103,7 +103,7 @@ button.lanehead { cursor: pointer; }
 .notice { margin: 4px 0; }
 .review { display: flex; flex-direction: column; gap: var(--gap); }
 .review section h3 { margin: 0 0 4px; font-size: var(--f14); }
-/* T-1607: keys 1-7 flash a step card; the help sheet; the first-run tour (non-modal, never over the case header) */
+/* T-1607: keys 1-9 flash the case file's cards in order (T-2578); the help sheet; the first-run tour (non-modal, never over the case header) */
 .root :global(article.ui-card[data-flash="true"]) { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* T-1261: the card the header's alert icon opened flashes 3 s (6 steps of 0.5 s, under 3 flashes a second, WCAG 2.3.1);
    reduced motion: a static outline only */

@@ -12,12 +12,12 @@ import styles from './Desk.module.css';
 const CASE = '[data-testid="desk-case"]';
 const rowEl = key => document.querySelector(`[data-testid="react-desk"] [data-testid="desk-row"][data-key="${CSS.escape(String(key))}"]`);
 
-/** Bring step card `id` into view and flash it (T-2115: every card is drawn in the grid). True when the case has it. */
-function flashCard(id, ids) {
-  if (!ids.includes(id)) return false;
-  document.querySelectorAll('[data-testid="react-desk"] [data-flash="true"]').forEach(n => n.removeAttribute('data-flash'));
-  const card = document.querySelector(`[data-testid="react-desk"] article.ui-card[data-card="${id}"]`);
+/** T-2578: bring the case file's `n`th card (1-based, in the order shown: the viewer's own card order included) into view
+ *  and flash it. True when the case has that many cards. */
+function flashCard(n) {
+  const card = document.querySelectorAll('[data-testid="react-desk"] article.ui-card[data-card]')[n - 1];   // the case's grid
   if (!card) return false;
+  document.querySelectorAll('[data-testid="react-desk"] [data-flash="true"]').forEach(node => node.removeAttribute('data-flash'));
   card.scrollIntoView({block: 'nearest'}); card.setAttribute('data-flash', 'true');
   return true;
 }
@@ -27,7 +27,7 @@ function clearFlash() {
   return on.length > 0;
 }
 
-/** ctx: {desk, row, selected, cardIds, isAcked, actions, readOnly, select(key), unfold(laneId), openHelp()}. */
+/** ctx: {desk, row, selected, isAcked, actions, readOnly, select(key), unfold(laneId), openHelp()}. */
 export function useDeskKeys(ctx) {
   const drawer = useDrawer();
   const ref = useRef(ctx);
@@ -52,7 +52,7 @@ export function useDeskKeys(ctx) {
       gPending = false;
       if (!act) return;
       const caseNode = document.querySelector(CASE);
-      if (act.id === 'step') { if (caseNode && flashCard(act.step, c.cardIds || [])) ev.preventDefault(); return; }
+      if (act.id === 'card') { if (caseNode && flashCard(act.n)) ev.preventDefault(); return; }
       const row = c.row;
       const inList = !caseNode || !caseNode.contains(document.activeElement);
       if (act.id === 'move') {

@@ -44,14 +44,6 @@ export async function readAlerts(last) {
   return {unchanged: data === last, data};
 }
 
-/** The first read's delay: FIRST_READ_MS after the shell mounted the rail (`startedAt`, performance.now()), so loading this
- *  code after the first paint (T-1655) never moves the first read later; FIRST_READ_MS from now without it. */
-export const FIRST_READ_MS = 1500;
-export function firstReadDelay(startedAt, at) {
-  return Number.isFinite(startedAt) && Number.isFinite(at) ? Math.max(0, Math.min(FIRST_READ_MS, FIRST_READ_MS - (at - startedAt))) : FIRST_READ_MS;
-}
-const perfNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : NaN);
-
 /** T-1928 (probe 30 Oct: on every page the shell read alerts, then acks, then the day policy, one after another): after
  *  the alerts answer, the acknowledgement read (it needs the alert keys) and the day's sound policy (it needs nothing from
  *  either) start together. `ids` = the alert keys to look up ([] = no acks read); `policy` = whether the policy is due.
@@ -68,7 +60,7 @@ export function touchPhone(win) {
   try { return win.matchMedia('(pointer: coarse)').matches && win.matchMedia(phoneMediaQuery(LAYOUT)).matches; } catch { return false; }
 }
 
-export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
+export function useGlobalAlerts(pathname, readOnly) {
   const [items, setItems] = useState([]);
   const [sounds, setSounds] = useState([]);
   const [soundBlocked, setSoundBlocked] = useState(false);
@@ -322,8 +314,9 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
     document.addEventListener('keydown', unlock);
     // T-803 RECURRING: a gesture made before hydration reached no listener; the root layout's head script kept it.
     if (window.__mmGesture) unlock(window.__mmGesture);
-    // T-1181: skipped when a page's early request already read it
-    const first = setTimeout(() => { if (!s.lastPoll && coord.shouldPoll(document.hidden)) poll(); }, firstReadDelay(startedAt, perfNow()));
+    // T-1999 / T-2477 (live 31 Oct): the first read starts at mount, beside the page's first reads (was 1.5 s after the
+    // rail mounted, which made every page's settled time end after it); T-1181: skipped when a read already ran
+    if (!s.lastPoll && coord.shouldPoll(document.hidden)) poll();
     const tick = setInterval(() => {
       coord.tick();
       publish();   // T-909: the button follows the browser suspending or resuming audio
@@ -345,7 +338,7 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
       setTitleFlash(crit.length ? `(!) ${crit[0].label} · ${crit[0].contract}` : null);   // T-1607: the one title writer (tab-title.js)
     }, 1000);
     return () => {
-      clearTimeout(first); clearInterval(tick); offEvents?.();
+      clearInterval(tick); offEvents?.();
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('storage', onStorage);
       window.removeEventListener('pagehide', onHide);
@@ -356,7 +349,7 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
       coord.stop(); s.coord = null;
       setTitleFlash(null);
     };
-  }, [s, poll, ingest, show, enableSound, playEffect, publish, toggleSound, startedAt]);
+  }, [s, poll, ingest, show, enableSound, playEffect, publish, toggleSound]);
 
   useEffect(() => { s.coord?.setPath(pathname); }, [s, pathname]);
 

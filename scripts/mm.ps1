@@ -55,9 +55,13 @@
                               only; never the collector, never jobs): the same checks for that one service,
                               lane 'emergency' + the reason + the Windows user in deploy-log.tsv, post-deploy check and
                               automatic rollback as always.
-    dev up|down [-Mirror]     the local copy (T-1137, T-1575: its one URL is in deploy/docker/environments.json): own
+    dev up|down [-Mirror] [-Debug]
+                              the local copy (T-1137, T-1575: its one URL is in deploy/docker/environments.json): own
                               containers/data/images, Kite login refused; replay data, or -Mirror = production's live
                               market data read-only. Prints the URL; exit 0 only when the stack came up. Any time.
+                              -Debug (T-2440): broker, ideas, trades and market-data start under debugpy
+                              (compose.dev-debug.yaml), debug ports 127.0.0.1:5678-5681 for VS Code's "Attach to ..."
+                              entries; never production. Without -Debug the dev up is unchanged.
     ai on|off|status          the AI service (T-1172, T-1258). ai-mode on-demand: start/stop only the ai container
                               (its screens are the web app's AI tab, T-1225), from the image the last full deploy built.
                               ai-mode always (this PC): the container stays up (it writes the news); on/off only load or
@@ -594,7 +598,25 @@ switch ($Command) {
         $act = if ($Rest -and $Rest[0] -in @('up', 'down')) { $Rest[0] } else { 'up' }
         $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'deploy\docker\Run-Docker.ps1'), '-Action', $act, '-Stack', 'dev')
         if ($Rest -contains '-Mirror') { $a += '-Mirror' }
-        Say "dev stack $act$(if ($Rest -contains '-Mirror') { ' (live mirror)' })"
+        # T-2440: -Debug = the dev-only debugpy add-on (deploy/docker/compose.dev-debug.yaml); debugpy goes into its own
+        # dev volume once (pip --target in the services' base image), never into an image. No -Debug: nothing changes.
+        # -Debug is a PowerShell common parameter (the [Parameter] param block binds it, never into $Rest): read it from
+        # the bound parameters and switch off the debug prompts it would otherwise turn on
+        $debug = $act -eq 'up' -and ($PSBoundParameters.ContainsKey('Debug') -or $Rest -contains '-Debug')
+        $DebugPreference = 'SilentlyContinue'
+        if ($debug) {
+            $debugVolume = 'marketmind-dev-debugpy'
+            $debugpy = 'debugpy==1.8.14'
+            & docker volume create $debugVolume | Out-Null
+            $have = "$(& docker run --rm --network none -v "${debugVolume}:/t:ro" python:3.11-slim sh -c 'ls /t/debugpy-1.8.14.dist-info >/dev/null 2>&1 && echo yes')".Trim()
+            if ($have -ne 'yes') {
+                Say "installing $debugpy into the dev volume $debugVolume (once)"
+                & docker run --rm -v "${debugVolume}:/t" python:3.11-slim sh -c "pip install --quiet --disable-pip-version-check --root-user-action=ignore --target /t $debugpy && chmod -R a+rX /t"
+                if ($LASTEXITCODE -ne 0) { Say "dev debug: installing $debugpy failed"; exit 1 }
+            }
+            $a += '-DebugPython'
+        }
+        Say "dev stack $act$(if ($Rest -contains '-Mirror') { ' (live mirror)' })$(if ($debug) { ' (debug ports 127.0.0.1:5678-5681)' })"
         & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Removed|Error|error:|refus|Could not|FAIL|URL|MIRROR|smoke' } | ForEach-Object { Write-Host "  $_" }
         $devExit = $LASTEXITCODE   # T-1575: a failed up was reported as success (exit 0) before
         if ($devExit -ne 0) { Say "dev stack $act FAILED (Run-Docker exit $devExit)"; exit 1 }
@@ -604,11 +626,13 @@ switch ($Command) {
             & powershell.exe @f 2>&1 | Where-Object { "$_" -match 'Started|Error|error:|refus|Could not|FAIL|T-2123' } | ForEach-Object { Write-Host "  $_" }
             if ($LASTEXITCODE -ne 0) { Say "dev collector FAILED (Run-Docker exit $LASTEXITCODE)"; exit 1 }
             Say "local app: $($DevEnv.url)"
+            if ($debug) { Say 'debug: VS Code > Run and Debug > "Attach to ideas (local copy)" (ideas 5678, broker 5679, trades 5680, market-data 5681)' }
         }
         if ($act -eq 'down') {
             # T-1569: the dev stack builds its own marketmind/<service>:dev set (~8 GB of tags); it goes with the stack
             $devImages = @(& docker images --format '{{.Repository}}:{{.Tag}}' 2>$null | Where-Object { $_ -match '^marketmind/[a-z-]+:dev$' })
             if ($devImages) { & docker rmi $devImages 2>&1 | Out-Null; Say "removed $($devImages.Count) dev-stack images" }
+            & docker volume rm marketmind-dev-debugpy 2>&1 | Out-Null   # T-2440: the -Debug add-on's debugpy volume, if any
         }
         exit 0
     }

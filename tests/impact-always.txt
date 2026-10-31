@@ -8,7 +8,7 @@
 
 safety core/broker/tests/test_mcp_credential_allowlist.py   # Kite MCP read-only allow-list; place/modify/cancel refused
 safety core/broker/tests/test_t977_broker_orders.py   # the order book is GET-only
-safety core/broker/tests/test_t2509_order_margin_route.py   # the one Kite calculation (margin) reaches no order path
+safety core/market_data/tests/test_t2509_order_margin_route.py   # the one Kite calculation (margin, market-data) reaches no order path
 safety core/broker/tests/test_kite_key_exposure.py   # the Kite key never comes back to the browser
 safety core/broker/tests/test_t490_kite_live_machine_only.py   # no Kite login off the live machine
 safety core/market_data/tests/test_market_data_gateway.py   # market data reads go through the one read-only Kite client

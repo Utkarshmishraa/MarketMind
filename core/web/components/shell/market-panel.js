@@ -17,6 +17,7 @@ import {dayLabel, hmText, specialSession} from '../../lib/market-calendar.js';
 import {dataFreshness} from '../../lib/data-freshness.js';
 import {headerReadiness, kiteItem} from '../../lib/readiness.js';
 import {LAST_SESSION_SOURCE, lastSessionLabel} from '../../lib/last-session';
+import {LAYOUT} from '../../lib/ui-layout.js';
 
 // The indices the endpoint serves (read 22 Oct), in panel order, with their plain names. SENSEX is not served (owner:
 // "no SENSEX for now").
@@ -24,6 +25,12 @@ export const PANEL_INDICES = Object.freeze([
   ['NIFTY', 'NIFTY 50'], ['BANKNIFTY', 'BANK NIFTY'], ['FINNIFTY', 'FIN NIFTY'], ['MIDCPNIFTY', 'MIDCAP'],
 ]);
 const VIX = 'India VIX';
+const VIX_SYMBOL = 'INDIAVIX';
+/** T-2580: the strip's short plain name of an index (layout.json ticker.shortNames); a symbol not listed keeps its full name. */
+export function shortIndexName(symbol, name) {
+  const short = LAYOUT.ticker?.shortNames?.[String(symbol || '').toUpperCase()];
+  return typeof short === 'string' && short ? short : name;
+}
 const PRICE = new Intl.NumberFormat('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const num = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
 export const CLOSED_PHASES = new Set(['CLOSED', 'HOLIDAY', 'EARLY', 'POSTAUCTION']);
@@ -106,7 +113,7 @@ export function indicesView(status, now, phase) {
       points: ptsText,
       change: Number.isFinite(p) ? `${p > 0 ? '▲' : p < 0 ? '▼' : '•'} ${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p).toFixed(2)}%` : '—',
       tone: changeTone(p, 'price'), age: age.text === 'Not available' ? '—' : age.state === 'stale' ? age.text.replace('STALE ', '') : age.text,
-      ageState: age.state, ageTone: age.tone,
+      ageState: age.state, ageTone: age.tone, ageSeconds: age.seconds,
       ageTitle: prev ? (prev.date ? lastSessionLabel(prev.date) : 'last session') : timestampAge(asOf, now).title || '',   // T-806: the age explains a source clock ahead of ours
       // the move in points and the basis are the row's title (the Dashboard tiles showed them before T-1399); T-1755:
       // the change basis is said in words (Kite's change is against the previous session's close)
@@ -115,7 +122,8 @@ export function indicesView(status, now, phase) {
   const list = PANEL_INDICES.map(([sym, name]) => {
     const r = bySymbol.get(sym);
     const prev = lastSession(r);
-    return r ? make(name, prev ? prev.close : r.last, prev ? prev.change_pct : r.percent_change, r.timestamp || observed, prev, prev ? prev.change : r.change) : {name, last: '—', change: '—', tone: 'info', age: '—', ageState: 'unavailable'};
+    const row = r ? make(name, prev ? prev.close : r.last, prev ? prev.change_pct : r.percent_change, r.timestamp || observed, prev, prev ? prev.change : r.change) : {name, last: '—', change: '—', tone: 'info', age: '—', ageState: 'unavailable'};
+    return {...row, short: shortIndexName(sym, name)};
   });
   const vix = body?.vix;
   // before the open India VIX is the previous close: never a change, never a fresh value (the Dashboard's must-fix 1)
@@ -124,8 +132,9 @@ export function indicesView(status, now, phase) {
     const why = 'India VIX previous close · updates when the session opens · context only';
     return {...make(VIX, vix.current, null, observed, {date: ''}, null), title: why, ageTitle: why};
   };
-  list.push(vix && Number.isFinite(num(vix.current)) ? vixRow()
-    : {name: VIX, last: '—', change: '—', tone: 'info', age: '—', ageState: 'unavailable'});
+  list.push({...(vix && Number.isFinite(num(vix.current)) ? vixRow()
+    : {name: VIX, last: '—', change: '—', tone: 'info', age: '—', ageState: 'unavailable'}), short: shortIndexName(VIX_SYMBOL, VIX)});
+  const age = sharedAge(list, staleAfterS);
   // one short line (it fits the rail); the full sentence and the server's reason are its title
   let state = 'live', warn = '', warnTitle = '';
   if (!body && status?.indicesError) {
@@ -144,7 +153,30 @@ export function indicesView(status, now, phase) {
     warn = `Prices ${worst} old: stops still watched`;
     warnTitle = `Index prices ${worst} old: stops are still checked from the trade feed`;
   }
-  return {rows: list, state, warn, warnTitle};
+  return {rows: list, age, state, warn, warnTitle};
+}
+
+/**
+ * T-2580: ONE data age for the whole index row (a per-index age cell made the row 1,152 px; it scrolled at 1920). Each
+ * index keeps its own age in its title (hover). The shared age is the oldest of the indices that agree; an index whose
+ * age is stale (lib/ui-core/age.js ageOf, the one freshness rule) AND more than the stale limit older than the newest is
+ * `marked`: it shows its own age, amber, so one lagging index is never hidden behind the others' fresh age.
+ */
+export function sharedAge(rows, staleAfterS) {
+  const timed = rows.filter((r) => Number.isFinite(r.ageSeconds));
+  const newest = timed.length ? Math.min(...timed.map((r) => r.ageSeconds)) : null;
+  const limit = Number.isFinite(staleAfterS) && staleAfterS > 0 ? staleAfterS : Infinity;
+  for (const r of rows) {
+    r.marked = Boolean(r.ageState === 'stale' && newest !== null && r.ageSeconds - newest > limit);
+    // a closed row's title already says "last session"; a timed one gains its own age
+    if (r.ageState === 'fresh' || r.ageState === 'stale') r.title = [r.title, `price age ${r.age}`].filter(Boolean).join(' · ');
+  }
+  const agree = timed.filter((r) => !r.marked);
+  const base = agree.reduce((a, r) => (!a || r.ageSeconds > a.ageSeconds ? r : a), null);
+  const each = rows.filter((r) => r.age && r.age !== '—').map((r) => `${r.name} ${r.age}`).join(' · ');
+  if (!base) return {text: '—', state: 'unavailable', tone: 'info', title: 'Index price age not known'};
+  return {text: base.age, state: base.ageState, tone: base.ageTone,
+    title: `Index prices ${base.ageState === 'closed' ? 'at the close' : `${base.age} old`} · each index: ${each}`};
 }
 
 

@@ -390,9 +390,9 @@ def test_windows_runner_archives_only_committed_source_and_never_deletes_volumes
 
 def test_local_data_directory_is_git_ignored_and_documented_for_windows_storage():
     gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
-    architecture = (ROOT / "docs" / "architecture" / "windows-market-data.md").read_text(encoding="utf-8")
+    architecture = (ROOT / "docs" / "OPERATIONS.md").read_text(encoding="utf-8")   # T-2529: the data root is in section 6
     assert "/local-data/" in gitignore
-    assert "C:\\DONOTDELETE\\MarketMind\\local-data" in architecture
+    assert "D:\\MarketMind\\local-data" in architecture   # T-2529: the live checkout moved from C:\DONOTDELETE
 
 
 def test_windows_runner_packages_only_board_and_ux_review_documents():

@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import s from './InsightScreen.module.css';
 import { plainText } from '@/lib/plain-words';
 import { OiTable, QUESTION_VIEWS } from './Questions';
-import { crowdingWords, nearPriceSignals, optionsKpis } from './options-model';
+import { SIGNAL_LINES, crowdingWords, nearPriceSignals, optionsKpis } from './options-model';
 import { DASH, isNum, lakhs, strike as fmtStrike } from './lib/format';
 import { fixed, signedNumber } from '@/lib/ui-core/money.js';
 import OiLadder from './OiLadder';
@@ -139,8 +139,10 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   // re-placed, and the ladder lost the last drawn index it shows, labelled, while the next one loads. Once placed, the grid
   // stays; a later load shows in the cards (the ladder says "loading BANKNIFTY…").
   const placed = useRef(false);
-  // T-1439: the grid is placed once the OI answer is in (the KPIs and the ladder are drawn from it); the ATM ±2 and session
-  // cards hold their own boxes and say "loading" until their reads land.
+  // T-1439: the grid is placed once the OI answer is in (the KPIs and the ladder are drawn from it); the session card
+  // holds its own box and says "loading" until its read lands. T-2582: the two ATM ±2 cards (Change in positions,
+  // Near-price signals) hold boxes of their answer's size with the shared skeleton until the ATM read lands (3-4 s in a
+  // session; T-2577 had made the whole grid wait for it).
   if (!placed.current && (oi.data || oi.error)) placed.current = true;
   const optionRequest = useMemo(() => chartRequest
     || (strike ? { symbol, strike: strike.strike, optionType: strike.type, at: 0 } : { symbol, strike: null, optionType: 'CE', at: 0 }),
@@ -209,13 +211,16 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   // the card shows the answer's facts (compact); the whole view is the card's drawer (click the title)
   const cctx = { ...ctx, compact: true };
   const compactView = id => { const V = QUESTION_VIEWS[id]; return <V ctx={cctx} />; };
-  // CLS 0: the grid area is reserved and filled once the OI and ATM ±2 reads (what every card is drawn from) have answered
-  const pending = !placed && Boolean(data.oi && !data.oi.data && !data.oi.error);
-  const atmPending = data.atm?.loading ? `Loading the ATM ±2 rows for ${symbol}…` : `Not available: no ATM ±2 row for ${symbol} yet.`;
-  const signalsBody = near ? (near.lines.length
-    ? <ul className={s.cardSignals} data-testid="near-price">{near.lines.slice(0, 4).map(l => <li key={l.key} data-leg={l.leg}>{l.text}</li>)}</ul>
+  // CLS 0: the grid area is reserved and filled once the OI read (the KPIs and the ladder) has answered; a read the caller
+  // does not pass counts as answered
+  const pending = !placed && Boolean(data.oi) && !(data.oi.data || data.oi.error);
+  // T-2582: the Near-price signals card's box holds SIGNAL_LINES lines whatever fills it (skeleton, lines or a message)
+  const signalsInner = near ? (near.lines.length
+    ? <ul className={s.cardSignals} data-testid="near-price">{near.lines.slice(0, SIGNAL_LINES).map(l => <li key={l.key} data-leg={l.leg} title={l.text}>{l.text}</li>)}</ul>
     : <p className="ui-state" data-testid="near-price">No new or closing positions near the price yet ({near.strikes} strikes read).</p>)
-    : <p className="ui-state" data-testid="near-price-pending">{atmPending}</p>;
+    : data.atm?.loading ? <Loading label={`Loading the ATM ±2 rows for ${symbol}…`} lines={SIGNAL_LINES} />
+    : <p className="ui-state" data-testid="near-price-pending">{data.atm?.error ? `Could not load the ATM ±2 rows for ${symbol}.` : `Not available: no ATM ±2 row for ${symbol} yet.`}</p>;
+  const signalsBody = <div className={s.signalsBox} data-reserved-lines={SIGNAL_LINES}>{signalsInner}</div>;
   const cards = pending ? [] : !demoView.show ? [
     { id: 'nolive', title: 'No live data', w: 3, body: <div data-testid="no-live-data"><EmptyState state="unavailable" title="No live data" reason={String(demoView.empty || '').replace(/^No live data:\s*/i, '')} /></div> },
   ] : [

@@ -13,7 +13,7 @@ from datetime import timedelta
 
 from trades.personal_trades import ALERT_CLASS, EVENT_TYPES, PersonalConfig
 
-from trades.personal_rules import peak_give_back, sizing_for
+from trades.personal_rules import sizing_for
 from trades.tests.test_personal_trades import NOW, fill, kite_row, run, scenario, setup, sync  # noqa: F401
 
 PERSONAL = re.compile(r"\b1R\b|OVER_BUDGET|SKIP_SIZE|DAILY_BUDGET|daily (loss )?budget|above_1r|capital cap", re.I)
@@ -27,15 +27,6 @@ def test_sizing_is_facts_only_even_when_a_1r_is_passed():
     s = sizing_for({**base, "risk": {"one_r": 1000.0}})
     assert s == {"risk_at_stop": round(46.75 * 650, 2), "one_lot_risk": round(46.75 * 65, 2)}
     assert not PERSONAL.search(json.dumps(s))
-
-
-def test_give_back_is_rupees_and_percent_of_the_peak_only():
-    legs = [{"status": "CLOSED", "realised": 1000.0, "costs": 50.0, "closed_at": NOW.isoformat()},
-            {"status": "CLOSED", "realised": -400.0, "costs": 50.0, "closed_at": (NOW + timedelta(minutes=5)).isoformat()}]
-    out = peak_give_back(legs)
-    assert out["peak_realised_net"] == 950.0 and out["given_back_from_peak"] == 450.0
-    assert out["given_back_pct_of_peak"] == 47.4 and out["give_back_reason"] is None
-    assert "given_back_from_peak_r" not in out and "give_back_one_r" not in out
 
 
 def test_daily_budget_alerts_and_their_switch_are_gone(monkeypatch):

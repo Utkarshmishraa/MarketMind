@@ -17,7 +17,8 @@ vi.mock('@/hooks/useSystem', () => ({
   useStorage: () => read(STORAGE),
   useBatchHealth: () => read({chain: null}),
 }));
-const FIXING = {kite: {level: 'act', words: 'Kite login needed: the token has expired'}, ban: {level: 'act', words: 'Ban list missing: stock-option ideas are held'}};
+const FIXING = {kite: {level: 'act', words: 'Kite login needed: the token has expired', glance: 'Log in'},
+  ban: {level: 'act', words: 'Ban list missing: stock-option ideas are held', glance: 'Missing'}};
 state.readiness = servedReadiness(FIXING);
 vi.mock('@/lib/api-client', () => ({KITE_LOGIN_PATH: '/api/kite/login'}));
 vi.mock('@/components/BanListPanel', () => ({default: () => <div data-testid="ban-list" />}));
@@ -52,7 +53,10 @@ describe('T-2507 System › Health screen', () => {
     expect(fix).toContain('data-action="ban">Fix the ban list</button>');
     expect(fix).toContain('data-testid="health-backups"');
     expect(html).toContain('data-testid="health-trading-moved"');          // the trading card says how many moved up
-    expect(html).not.toContain('data-testid="health-data-todo"');         // today's data fine: no what to do
+    expect(/<li[^>]*data-testid="health-data"[\s\S]*?<\/li>/.exec(html)[0]).not.toContain('data-action');   // today's data fine: no fix
+    // T-2532: a row is a glance (its short state); the sentence is its tooltip and opens in the drawer
+    expect(fix).toMatch(/data-testid="health-kite"[^>]*>.*title="Kite login needed: the token has expired" aria-haspopup="dialog">.*>Log in<\/b>/);
+    expect(html).not.toMatch(/>Kite login needed: the token has expired</);
     expect(html).toContain('href="/system?view=kite">Kite and accounts ›</a>');   // the area's tab in the card foot
     expect(html).not.toMatch(/view=(settings|jobs|checks)/);
     expect(html).not.toMatch(/999626a0cd53|marketmind\/ai:prod/);          // no raw incident text on the main view
@@ -69,7 +73,7 @@ describe('T-2507 System › Health screen', () => {
     const html = await render();
     expect(html).not.toContain('data-action="login"');
     expect(html).not.toContain('data-action="ban"');
-    expect(html).toMatch(/data-testid="health-kite"[^>]*>.*Kite OK until 06:00/);
-    expect(html).toMatch(/data-testid="health-ban"[^>]*>.*Ban list loaded/);
+    expect(html).toMatch(/data-testid="health-kite"[^>]*>.*title="Kite OK until 06:00".*>OK until 06:00<\/b>/);
+    expect(html).toMatch(/data-testid="health-ban"[^>]*>.*title="Ban list loaded \(3 names\)".*>3 names<\/b>/);
   });
 });

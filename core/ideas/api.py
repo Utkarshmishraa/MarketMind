@@ -313,7 +313,7 @@ def create_app(
     @app.get('/api/ideas/events')
     async def decision_stream(request: Request, last_event_id: str | None = Query(default=None, max_length=64)):
         """T-586: decisions + small change hints. Resume with the Last-Event-ID header (EventSource sends it on
-        reconnect) or ?last_event_id= (first connect). Contract: docs/ORCHESTRATOR_EVENTS.md."""
+        reconnect) or ?last_event_id= (first connect). Contract: docs/ARCHITECTURE.md section 11."""
         from fastapi.responses import StreamingResponse
         resume = (request.headers.get('last-event-id') or last_event_id or '')[:64] or None
         # T-1651: no-transform, or the web app's Next proxy (compress on) gzips the stream and holds every frame
@@ -479,7 +479,7 @@ def create_app(
     from ideas.option_guide_router import build_router as option_guide_router; app.include_router(option_guide_router(config.insight_data_url))   # R-092 / T-316: information-only option guide
     from ideas.settings_overview import router as settings_overview_router; app.include_router(settings_overview_router(config))   # R-091: read-only settings catalogue
     from ideas.config_context import router as config_context_router; app.include_router(config_context_router())   # T-1208: the web's one config/context read (schedule, calendar, rules, facts, Insight context), read-only
-    from ideas.risk_budget_router import build_router as build_risk_budget_router; app.include_router(build_risk_budget_router(repo, getattr(config, "trade_tracker_url", None)))   # T-323 / T-400: computed sizing display, no enforcement
+    from ideas.risk_budget_router import build_router as build_risk_budget_router; app.include_router(build_risk_budget_router(repo, getattr(config, "trade_tracker_url", None), config.insight_data_url))   # T-323 / T-400: computed sizing display, no enforcement
     from ideas.runtime_switches import build_router as build_switches_router; app.include_router(build_switches_router(repo))   # T-2430: the owner's live option-bar switches (ui_prefs; owner-only POST), read every pass
 
     @app.get('/api/ideas/watch/catalogue')

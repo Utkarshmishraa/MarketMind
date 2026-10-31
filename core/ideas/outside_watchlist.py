@@ -430,13 +430,27 @@ def card(item: dict, answer, now: datetime, positions=None, positions_reason: st
     return out
 
 
-async def view(trading_db: "str | Path", rows: list[dict] | None, quotes, positions=None,
+async def view(trading_db: "str | Path", rows, quotes, positions=None,
                now: datetime | None = None, regime: dict | None = None) -> dict:
-    """GET body: the open watchlist cards. ``quotes(contracts)`` is the display read (no wait: stream, cache, the stored
-    quote off-market); ``positions()`` -> (Tracker body, reason). Read only."""
+    """GET body: the open watchlist cards. ``rows``: the instrument catalogue, or an async loader of it (asked only when
+    an open call has no saved contract, see below). ``quotes(contracts)`` is the display read (no wait: stream, cache,
+    the stored quote off-market); ``positions()`` -> (Tracker body, reason). Read only.
+
+    Live 31 Oct (browser p95 850 ms, 13 ms warm): every first read after a start waited for the whole Kite instrument
+    catalogue (two market-data instrument lists, ~3.5 MB NFO, and their parse) although a call saved from the search
+    carries its own contract and an empty watchlist needs none. The catalogue is now loaded only for an open call
+    without a saved contract (a pasted call, contract_of_call)."""
     import asyncio
     now = now or clk.now(clk.IST)
-    listed = await asyncio.to_thread(open_items, trading_db, rows, now.astimezone(clk.IST).date())
+    day = now.astimezone(clk.IST).date()
+    if callable(rows):
+        loader, rows = rows, None
+        listed = await asyncio.to_thread(open_items, trading_db, None, day)
+        if any(item["contract"] is None for item in listed["items"]):
+            rows = await loader()
+            listed = await asyncio.to_thread(open_items, trading_db, rows, day)
+    else:
+        listed = await asyncio.to_thread(open_items, trading_db, rows, day)
     items = listed["items"]
     wanted = quote_contracts(items)
     answers, quote_failed = {}, None

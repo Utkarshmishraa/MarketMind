@@ -24,7 +24,7 @@
 // sent while the tab is hidden). Every view is kept (one trader: a few hundred small events a day). A view the tab spent
 // hidden is dropped (background timers make its timing meaningless). No cookie, token, query value or body is read or
 // sent. The Desk (/orchestrator) is a framed page: its reads happen inside the frame and are not seen here.
-// Retire: docs/SYSTEM_STATUS.md "Retire the dev perf capture".
+// Retire: docs/ARCHITECTURE.md section 11 "Retire the dev perf capture".
 import budget from '../../config/ui/perf-budget.json';
 import {getDataHub} from './data-hub';
 import {isStreamPath, isStreamType} from './stream-paths.cjs';

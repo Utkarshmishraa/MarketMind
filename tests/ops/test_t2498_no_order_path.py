@@ -10,7 +10,9 @@ T-2509 (owner decision 31 Oct 2026: "ALLOW Kite's margin calculation in the read
 a write method is the margin CALCULATION ``POST /margins/orders`` (Kite Connect v3 "Margin calculation",
 https://kite.trade/docs/connect/v3/margins/, retrieved 2026-10-31: it calculates, it places nothing). It lives in
 CALCULATION_FILE only; no other source names a Kite margins calculation path, and that file's only write call is
-to that one path (test_the_one_kite_calculation_is_the_margin_calculation)."""
+to that one path (test_the_one_kite_calculation_is_the_margin_calculation). T-2518 (31 Oct 2026): the calculation moved
+from the broker service to market-data (the one Kite caller); it is the only caller that replaces the GET of
+market-data's Kite client (``KiteClient._send(..., send=...)``)."""
 from __future__ import annotations
 
 import re
@@ -26,7 +28,8 @@ MUTATION_NAMES = re.compile(r"\b(?:place|modify|cancel|exit)_(?:order|gtt|mf_ord
 _WRITE = r"""(?:\.(?:post|put|patch|delete)\s*\(|method\s*[:=]\s*['"](?:POST|PUT|PATCH|DELETE)['"])"""
 _PATH = r"""['"`][^'"`]*/(?:orders|gtt|portfolio/positions|alerts)\b"""
 KITE_WRITE = re.compile(f"{_WRITE}.*{_PATH}|{_PATH}.*{_WRITE}", re.IGNORECASE)
-CALCULATION_FILE = "core/broker/src/services/order_margin_service.py"
+CALCULATION_FILE = "core/market_data/order_margin.py"
+KITE_CLIENT_SEND = re.compile(r"\._send\([^)]*\bsend\s*=")   # a call that replaces market-data's Kite GET
 CALCULATION_PATHS = re.compile(r"/margins/(?:orders|basket)\b")
 KITE_HOST = re.compile(r"api\.kite\.trade|KITE_(?:API_)?BASE|kite_base|ZERODHA_API_BASE", re.IGNORECASE)
 
@@ -85,6 +88,9 @@ def test_the_one_kite_calculation_is_the_margin_calculation():
     assert re.search(r'"method": "POST", "path": "/margins/orders"', text)
     assert "https://kite.trade/docs/connect/v3/margins/" in text and '"retrieved": "2026-10-31"' in text
     writes = [line.strip() for line in text.splitlines() if re.search(_WRITE, line)]
-    assert writes == ['response = client.post(f"{bp._base()}{path}", json=[order], headers=headers)'], writes
+    assert writes == ["return await client.post(url, json=[order], headers=headers)"], writes
     assert re.search(r'path = KITE_CALCULATION\["path"\]', text)
     assert not MUTATION_NAMES.search(text) and "/orders/" not in text.replace("/margins/orders", "")
+    senders = _offenders(KITE_CLIENT_SEND)
+    assert senders and all(o.startswith(CALCULATION_FILE + ":") for o in senders), (
+        "only the margin calculation may replace the Kite client's GET:\n" + "\n".join(senders))

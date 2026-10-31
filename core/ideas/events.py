@@ -9,7 +9,7 @@ One stream, ``GET /api/ideas/events`` (SSE), carries two event names (T-2144: th
 * ``resync``: the server could not deliver every event to this client (slow consumer, a Last-Event-ID older than the
   ring buffer or from an earlier process). The client re-reads everything once.
 
-Contract: docs/ORCHESTRATOR_EVENTS.md. Design rules:
+Contract: docs/ARCHITECTURE.md section 11. Design rules:
 
 * Writers never block and never touch the event loop: ``change`` takes a short thread lock (sequence + ring buffer
   append + one ``call_soon_threadsafe`` per subscriber), so a SQLite writer in a worker thread pays microseconds.

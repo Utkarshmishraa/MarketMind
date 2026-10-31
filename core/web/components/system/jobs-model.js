@@ -161,11 +161,13 @@ export function jobsCardPlan(rows, {health, overviewFailed = false, healthFailed
   if (needs.length) out.push({id: 'needs', title: 'Needs a look', urgency: needs.some(r => r.level === 'act') ? 'act' : 'watch', rows: needs});
   out.push({id: 'chain', title: 'After-close jobs', urgency: 'info', rows: chain, state: healthFailed ? 'na' : undefined,
     reason: healthFailed ? 'the Orchestrator’s nightly job status did not answer' : undefined,
-    empty: rows.some(r => r.kind === 'chain') ? 'Every after-close job is in Needs a look.' : 'No after-close job has a recorded run yet.',
-    footer: [c.finished_at ? `Chain ended ${when(c.finished_at)}` : null, c.close_line ? plainText(String(c.close_line)) : null].filter(Boolean).join(' · ') || undefined});
+    empty: rows.some(r => r.kind === 'chain') ? 'All in Needs a look' : 'No recorded run yet',
+    // T-2532: when the chain ended is a glance row (its time); the full line (and when the machine can close) is its sentence
+    ended: c.finished_at || c.close_line ? {at: c.finished_at ? istClock(c.finished_at) || 'Ended' : 'Not ended',
+      text: [c.finished_at ? `Chain ended ${when(c.finished_at)}` : null, c.close_line ? plainText(String(c.close_line)) : null].filter(Boolean).join(' · ')} : null});
   out.push({id: 'other', title: 'Through the day', urgency: 'info', rows: other, state: overviewFailed ? 'na' : undefined,
     reason: overviewFailed ? 'the MarketMind server’s job status did not answer' : undefined,
-    empty: rows.some(r => r.kind === 'other') ? 'Every such job is in Needs a look.' : 'No other job is recorded.'});
+    empty: rows.some(r => r.kind === 'other') ? 'All in Needs a look' : 'No other job'});
   out.push({id: 'ban', title: 'F&O ban list', urgency: 'info', missing: banListState(health).state === 'missing'});
   return out;
 }

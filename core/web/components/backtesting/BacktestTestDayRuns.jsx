@@ -13,9 +13,11 @@ import {useTestMode} from '@/hooks/useTestMode';
 import {getJson} from '@/lib/get-json';
 import {REVIEW, deskApi} from '@/components/desk/desk-core';
 import BacktestDayReplay from './BacktestDayReplay';
+import GlanceRows from '@/components/ui/GlanceRows';
 import own from './BacktestScreens.module.css';
 
-const STATE_TONE = {DONE: 'ok', RUNNING: 'dec', QUEUED: 'dec', FAILED: 'act', REFUSED: 'act'};
+const STATE_LEVEL = {DONE: 'info', FAILED: 'watch', REFUSED: 'watch'};
+const ABOUT = 'Runs one recorded day through the real idea lanes in the jobs container (temporary stores, no Kite, no orders).';
 
 export default function BacktestTestDayRuns() {
   const {status} = useTestMode();
@@ -43,23 +45,26 @@ export default function BacktestTestDayRuns() {
   const label = <Chip tone="dec">{facts.Label || 'TEST / HISTORICAL REPLAY (SIMULATED)'}</Chip>;
   const cards = [
     {id: 'run', title: 'Run a recorded day', urgency: 'info', chip: label, body: <section aria-label="Recorded-day test" data-testid="backtest-test-day-runs">
-      <p className={own.line}>Runs one recorded day through the real idea lanes in the jobs container (temporary stores, no Kite, no orders). Change freeze: {facts['Change freeze'] || '—'}.</p>
+      {/* T-2532: what it runs and the change freeze as glance rows (the sentence opens in the drawer) */}
+      <GlanceRows scope="test-day" label="Recorded-day test" rows={[
+        {key: 'about', label: 'Runs', value: 'One recorded day', sentence: ABOUT},
+        {key: 'freeze', label: 'Change freeze', value: facts['Change freeze'] || '—', sentence: `Change freeze: ${facts['Change freeze'] || '—'}.`},
+        ...(view.run.disabled && view.run.title ? [{key: 'why', testId: 'test-day-why', label: 'Run now', value: 'Not now', level: 'watch', sentence: view.run.title}] : []),
+      ]} />
       <div className={own.form}>
         <label>Recorded day <select aria-label="Recorded day" value={day} onChange={event => setPicked(event.target.value)} disabled={!view.days.length}>
           {view.days.map(date => <option key={date} value={date}>{date}</option>)}</select></label>
         <button type="button" className="ui-btn" data-testid="test-day-run" disabled={busy || view.run.disabled || !day} title={view.run.title} onClick={run}>▶ Run this day</button>
       </div>
-      {view.run.disabled && view.run.title ? <p className={own.said} data-ok="no" data-testid="test-day-why">{view.run.title}</p> : null}
       {runs.error ? <p className={own.said} data-ok="no" role="status">{REVIEW.TEST_DAY_TEXT.unavailable(runs.error.message || 'network')}</p> : null}
       {message ? <p className={own.said} role="status">{message}</p> : null}
     </section>},
+    // T-2532: one glance row per run (day, state); what it found is the row's sentence; a finished run opens on the Desk
     {id: 'runs', title: 'Runs', urgency: 'info', count: view.rows.length, body: view.rows.length
-      ? <ul className={own.rows} data-testid="test-day-runs">{view.rows.map(row => <li key={row.id} data-state={row.state} className={`${own.row} ${own.srow}`}>
-        <span className={own.name}>{row.session}</span>
-        <span className="ui-chip" data-tone={STATE_TONE[row.state] || 'info'}>{String(row.state || 'unknown').toLowerCase()}</span>
-        <span className={own.dim}>{row.text}{row.canShow ? <> · <a href={`/orchestrator?testRun=${encodeURIComponent(row.id)}`}>Show this run on the Desk</a></> : null}</span>
-      </li>)}</ul>
-      : <p className={own.line}>{REVIEW.TEST_DAY_TEXT.none}</p>},
+      ? <GlanceRows scope="test-day-runs" label="Runs" testId="test-day-runs" rows={view.rows.map(row => ({key: row.id, label: row.session,
+        value: String(row.state || 'unknown').charAt(0) + String(row.state || 'unknown').slice(1).toLowerCase(), level: STATE_LEVEL[row.state], sentence: row.text,
+        action: row.canShow ? <a className="ui-btn" href={`/orchestrator?testRun=${encodeURIComponent(row.id)}`}>Show on the Desk</a> : null}))} />
+      : <p className={own.line} title={REVIEW.TEST_DAY_TEXT.none}>No day tested yet</p>},
     {id: 'replay', title: 'Day replay', w: 2, urgency: 'info', chip: <Chip tone="info">REPLAY</Chip>, body: <BacktestDayReplay />},
   ];
   return <main className={own.screen} data-page="backtest-test-day-runs">

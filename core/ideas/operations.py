@@ -385,7 +385,7 @@ class Operations:
         return result
 
     def slow(self, now=None):
-        """T-1661: pages and data reads over their budget (GET /api/operations/slow; contract docs/SYSTEM_STATUS.md).
+        """T-1661: pages and data reads over their budget (GET /api/operations/slow; contract docs/ARCHITECTURE.md section 11).
         Cached SLOW_CACHE_SECONDS; reads the raw page_timing rows without flushing the writer (at most one flush late).
         An item that becomes an INCIDENT logs one warning; one info line when it is back within budget."""
         now = now or datetime.now(timezone.utc)
@@ -400,8 +400,9 @@ class Operations:
         with self.store.connect() as conn:
             rows = page_timing.rows_since(conn, now - timedelta(hours=hours))
             api_rows = self._slow_api_rows(conn, now, hours, short_from)
+            start = self._slow_start(conn, now, hours)
         self._slow_over_since = getattr(self, '_slow_over_since', None) or {}
-        model = page_timing.slow_model(rows, capture, now, api_rows, self._slow_over_since)
+        model = page_timing.slow_model(rows, capture, now, api_rows, self._slow_over_since, start)
         log = getattr(self, '_slow_incidents', None) or IncidentLog(_log, 'slow_page_or_read')
         self._slow_incidents = log
         open_now = {f"{i['kind']}:{i['id']}": i for i in model['items'] if i['incident']}
@@ -411,6 +412,33 @@ class Operations:
             log.recovered(key)
         self._slow_cache = (time.monotonic(), model)
         return model
+
+    def _slow_start(self, conn, now, hours):
+        """The slow list's start windows (ops_board.start_windows: the probe reports' restarts and this process's newest
+        restart signal, each + operations.startup_grace_seconds) as page_timing.slow_model's ``start``. Kept until a new
+        probe report or a new restart signal arrives (the reports are their only input). An unreadable grace: no
+        window, and the answer says why (every row is judged as before)."""
+        from ideas import ops_board
+        stamp = lambda moment: moment.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S')  # noqa: E731
+        try:
+            grace = ops_board.startup_grace_seconds()
+        except (KeyError, ValueError) as exc:
+            return {'windows': [], 'grace_seconds': None,
+                    'error': f'operations.startup_grace_seconds not readable ({type(exc).__name__}: {exc})'}
+        signal = self.start_signal(now)
+        newest = conn.execute('SELECT MAX(captured_at) FROM operational_reports').fetchone()[0]
+        key = (newest, signal['at'] if signal else None, grace, hours)
+        kept = getattr(self, '_slow_start_kept', None)
+        if kept is None or kept[0] != key:
+            windows = ops_board.start_windows(conn, now - timedelta(hours=hours), now, grace, signal)
+            kept = (key, [(stamp(a), stamp(b)) for a, b in windows])
+            self._slow_start_kept = kept
+        return {'windows': kept[1], 'grace_seconds': grace}
+
+    def start_signal(self, now):
+        """The newest restart signal (ops_board.restart_signal: this process's start, a deploy mark); tests replace it."""
+        from ideas import ops_board
+        return ops_board.restart_signal(now)
 
     def _slow_api_rows(self, conn, now, hours, short_from):
         """T-1696 (live 24 Oct: the first read took 3.4 s): the services' timed GET rows of the long window, kept
@@ -589,7 +617,7 @@ class Operations:
             return {'items': await asyncio.to_thread(self.events, event, limit)}
         @router.get('/slow')
         async def slow():
-            """T-1661: pages and data reads over budget, worst first (contract: docs/SYSTEM_STATUS.md). Read-only."""
+            """T-1661: pages and data reads over budget, worst first (contract: docs/ARCHITECTURE.md section 11). Read-only."""
             return await asyncio.to_thread(self.slow)
         @router.post('/batch')
         async def batch():
@@ -612,7 +640,7 @@ class Operations:
 
         @outer.get('/api/system/status')
         async def system_status(request: Request):
-            """Cached platform health for the shell strip (contract: docs/SYSTEM_STATUS.md)."""
+            """Cached platform health for the shell strip (contract: docs/ARCHITECTURE.md section 11)."""
             return await status_model(request).get()
 
         # T-1216: the AI admin board's one read model (cached, single flight), built on the same status model.

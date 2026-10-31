@@ -6,6 +6,7 @@ import {istDateWeekday} from '@/lib/ist-format';
 
 const TONE = Object.freeze({act: 'crit', check: 'act', ok: 'ok'});
 const LEVEL_WORD = Object.freeze({act: 'Act now', check: 'Check', ok: 'Healthy'});
+const LEVEL = Object.freeze({act: 'act', check: 'watch', ok: 'info'});
 const count = n => (Number.isFinite(n) ? Math.round(n).toLocaleString('en-IN') : '—');
 
 /** 'Wed 28 Oct' of a session date (ISO), with the year when it differs from `refIso`'s. */
@@ -21,18 +22,21 @@ export function datasetRow(row) {
   const first = dayText(row.first_session, row.newest_session);
   const held = row.sessions == null ? 'no sessions held'
     : `${count(row.sessions)} sessions${row.count_basis === 'span' ? ' in the span' : ''}${first ? `, ${first} to ${newest}` : ''}`;
-  return {id: row.id, name: row.label, tone: TONE[row.tone] || 'act', word: row.word,
-    text: newest && row.word !== 'Unavailable' ? `${row.word} · to ${newest}` : row.word,
-    detail: `${held}.${row.text ? ` ${row.text[0].toUpperCase()}${row.text.slice(1)}.` : ''}`,
-    attention: row.tone !== 'ok'};
+  const text = newest && row.word !== 'Unavailable' ? `${row.word} · to ${newest}` : row.word;
+  const detail = `${held}.${row.text ? ` ${row.text[0].toUpperCase()}${row.text.slice(1)}.` : ''}`;
+  // T-2532: the glance row shows the verdict word with its level; the sentence (text and detail) opens in the drawer
+  return {id: row.id, name: row.label, level: LEVEL[row.tone] || 'watch', word: row.word, text, detail,
+    sentence: `${row.label}: ${text}. ${detail}`, attention: row.tone !== 'ok'};
 }
 
-/** Today's (or, off-market, the last day's) ticks accepted / rejected with the top reasons, in one line. */
+/** Today's (or, off-market, the last day's) ticks accepted / rejected with the top reasons: the line (the drawer's) and the
+ *  glance row's label and value ("8,12,345 accepted · 7 rejected"). */
 export function ticksLine(ticks) {
   if (!ticks) return null;
-  if (ticks.state === 'unavailable') return {tone: 'act', text: `Ticks: ${ticks.text}`};
+  if (ticks.state === 'unavailable') return {level: 'watch', label: 'Ticks', value: 'Not read', text: `Ticks: ${ticks.text}`};
   const why = (ticks.reasons || []).map(r => `${r.text} ${count(r.count)}`).join(', ');
-  return {tone: ticks.rejected ? 'act' : 'ok',
+  return {level: ticks.rejected ? 'watch' : 'info', label: `Ticks ${ticks.label}`,
+    value: `${count(ticks.accepted)} accepted · ${count(ticks.rejected)} rejected`,
     text: `Ticks ${ticks.label}: ${count(ticks.accepted)} accepted, ${count(ticks.rejected)} rejected${why ? ` (${why})` : ''}`};
 }
 

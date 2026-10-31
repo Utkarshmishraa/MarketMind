@@ -47,12 +47,13 @@ describe('the one verdict, read from the server (lib/readiness.js readinessWords
 });
 
 describe('System › Health shows the served items as they are, each with its fix', () => {
-  it('the nine served items, their words as the state, the Kite expiry as the age', () => {
+  // T-2532: the row's state is the server's short glance; its words are the sentence (the drawer and the tooltip)
+  it('the nine served items, their glance as the state and their words as the sentence', () => {
     const s = healthSummary({board: board(servedReadiness())});
     const all = byId(s.items);
     for (const id of SERVED_IDS) expect(all[id], id).toBeTruthy();
-    expect(all.kite).toMatchObject({level: 'info', state: 'Kite OK until 06:00', meta: 'until 06:00', todo: null, action: null});
-    expect(all.ban.state).toBe('Ban list loaded (3 names)');
+    expect(all.kite).toMatchObject({level: 'info', state: 'OK until 06:00', text: 'Kite OK until 06:00', todo: null, action: null});
+    expect(all.ban).toMatchObject({state: '3 names', text: 'Ban list loaded (3 names)'});
     expect('risk' in all).toBe(false);   // no web-only checks: the cash read is the server's `cash` item
   });
   it('an act item: the Kite login, the ban-list fixes, or the tab of its fix_href', () => {
@@ -63,6 +64,12 @@ describe('System › Health shows the served items as they are, each with its fi
     expect(all.ban.action).toEqual({kind: 'ban', label: 'Fix the ban list'});
     expect(all.cal.action).toEqual({kind: 'link', href: '/system?view=services', label: 'Open Services and jobs'});
     expect(s.items.slice(0, 3).map(x => x.id)).toEqual(['kite', 'ban', 'cal']);   // act now first
+  });
+  it('T-2532: a served item without a glance (an older server) shows its level word, never the sentence', () => {
+    const s = healthSummary({board: board(servedReadiness({kite: {level: 'act', words: 'Kite login needed: the token has expired', glance: undefined},
+      ban: {glance: undefined}}))});
+    expect(byId(s.items).kite).toMatchObject({state: 'Act now', text: 'Kite login needed: the token has expired'});
+    expect(byId(s.items).ban).toMatchObject({state: 'Fine', text: 'Ban list loaded (3 names)'});
   });
   it('an older board with no readiness block: one "Not checked" item, watch, never fine', () => {
     const s = healthSummary({board: board(undefined)});
@@ -83,14 +90,14 @@ describe('T-2514 the restored server items on Health', () => {
     expect(shown.automation).toEqual(['jobs', 'services', 'rec']);
   });
   it.each([
-    ['cash', 'Not read yet today: Kite cash and lots not available on idea cards', {kind: 'login', label: 'Log in on Kite'}, /Log in to Kite/],
-    ['rec', 'Stopped: Last poll 200 s ago (one poll a minute) · no timing evidence for the evening review; nothing else is affected',
-      {kind: 'link', href: '/system?view=services', label: 'Open Services and jobs'}, /MONDAY_RUNBOOK/],
-    ['market', 'Late: last update 6 min ago, it should be within 3 min',
+    ['cash', 'Not read yet today: Kite cash and lots not available on idea cards', 'Not read', {kind: 'login', label: 'Log in on Kite'}, /Log in to Kite/],
+    ['rec', 'Stopped: Last poll 200 s ago (one poll a minute) · no timing evidence for the evening review; nothing else is affected', 'Stopped',
+      {kind: 'link', href: '/system?view=services', label: 'Open Services and jobs'}, /OPERATIONS\.md section 7a/],
+    ['market', 'Late: last update 6 min ago, it should be within 3 min', 'Late · 6 min',
       {kind: 'link', href: '/system?view=services', label: 'Open Services and jobs'}, /Services and jobs/],
-  ])('%s to fix: its served words and its fix in the drawer', (id, words, action, todo) => {
-    const s = healthSummary({board: board(servedReadiness({[id]: {level: 'act', words}}))});
-    expect(byId(s.items)[id]).toMatchObject({urgency: 'act', state: words, action});
+  ])('%s to fix: its served glance and words, and its fix in the drawer', (id, words, glance, action, todo) => {
+    const s = healthSummary({board: board(servedReadiness({[id]: {level: 'act', words, glance}}))});
+    expect(byId(s.items)[id]).toMatchObject({urgency: 'act', state: glance, text: words, action});
     expect(byId(s.items)[id].todo).toMatch(todo);
     expect(readinessWords(servedReadiness({[id]: {level: 'act', words}})).word).toMatch(/^1 to fix: /);
   });
@@ -103,9 +110,9 @@ describe('T-2514 the restored server items on Health', () => {
     expect(readinessItems({items: [servedItem('ban', {lines: ['a', 3, null]})]})[0].lines).toEqual(['a']);
   });
   it('the dev PC: the server says "no Kite login, by design" as information, never a fix', () => {
-    const dev = servedReadiness({kite: {state: 'dev', machine: 'dev', words: 'Dev PC: no Kite login, by design', valid_until: undefined}});
+    const dev = servedReadiness({kite: {state: 'dev', machine: 'dev', words: 'Dev PC: no Kite login, by design', glance: 'Dev PC', valid_until: undefined}});
     expect(readinessWords(dev)).toMatchObject({state: 'ready', word: 'Ready'});
-    expect(byId(healthSummary({board: board(dev)}).items).kite).toMatchObject({urgency: 'info', state: 'Dev PC: no Kite login, by design', action: null});
+    expect(byId(healthSummary({board: board(dev)}).items).kite).toMatchObject({urgency: 'info', state: 'Dev PC', text: 'Dev PC: no Kite login, by design', action: null});
   });
   it('kiteItem reads the one Kite reading from a board header or its lean view; none served is null', () => {
     expect(kiteItem({readiness: servedReadiness()})).toMatchObject({id: 'kite', state: 'connected'});

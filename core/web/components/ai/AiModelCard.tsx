@@ -7,6 +7,7 @@ import {StatusChip} from '@/components/ui';
 import type {ChipState} from '@/components/ui';
 import type {AiModelState} from '@/hooks/useAiModel';
 import {istClockLabel} from '@/lib/ist-format';
+import GlanceRows from '@/components/ui/GlanceRows';
 import styles from './AiBoard.module.css';
 
 const CHIP: Record<string, {state: ChipState; label: string}> = {
@@ -46,9 +47,6 @@ export function AiModelBody({model, pending = false, readError, starting = false
   return (
     <div data-testid="ai-start" data-state={word}>
       <StatusChip state={chip.state} label={chip.label} detail={checked ? `checked ${checked}` : 'not checked yet'} />
-      {/* two lines reserved for the reason, so the button never moves when the state changes */}
-      <p className={`${styles.note} ${styles.why2}`} data-testid="ai-start-why">{why}</p>
-      <p className={styles.note}>Model: {names || '—'}</p>
       {(model?.detail || readError || model?.last_start?.status === 'error') ? <details>
         <summary>Show details</summary>
         {model?.detail || readError ? <p>{readError || model?.detail}</p> : null}
@@ -60,6 +58,11 @@ export function AiModelBody({model, pending = false, readError, starting = false
         </button>
         {startError ? <span className={styles.note} role="alert">{startError}</span> : null}
       </div>
+      {/* T-2532: under the button (it never moves): the model, and why in one click (the state's sentence in the drawer) */}
+      <GlanceRows scope="ai-model" label="Local model" testId="ai-start-why" rows={[
+        {key: 'why', label: 'Why', value: chip.label, sentence: why, title: 'Local model'},
+        {key: 'model', label: 'Model', value: names || '—'},
+      ]} />
     </div>
   );
 }

@@ -23,7 +23,7 @@ from ideas.tests.test_liquidity_quote import FakeClient, chain, clean_cache  # n
 pytestmark = pytest.mark.timing
 
 BUDGET_MS = json.loads((Path(__file__).resolve().parents[2] / "config" / "ui" / "perf-budget.json")
-                       .read_text("utf-8"))["apiP95Ms"]["decisions"]
+                       .read_text("utf-8"))["apiP95Ms"]["ideas"]
 SLOW_CHAIN_S = 1.65          # review B: Insight option quotes p50 in session
 EXPIRY = "2026-10-27"
 

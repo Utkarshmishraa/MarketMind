@@ -114,7 +114,9 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
       await expect(page.getByText('Win rate', {exact: true})).toBeVisible();
       await expect(page.getByText('More results', {exact: true})).toBeVisible();
       const cards = page.locator('[data-testid="performance"] [data-content-card]');
-      await expect(cards).toHaveCount(6);
+      // T-2583: the view gains cards (T-2512 Results by idea type); the check is that they are there and fit, not a count
+      await expect(page.locator('[data-testid="idea-type-results"]')).toBeVisible();
+      expect(await cards.count(), 'the Performance cards are drawn').toBeGreaterThanOrEqual(7);
       const cardScroll = await cards.evaluateAll(elements => elements.map(el => getComputedStyle(el).overflowY));
       expect(cardScroll, 'performance cards never own an inner scroll bar').not.toContain('auto');
       expect(cardScroll, 'performance cards never own an inner scroll bar').not.toContain('scroll');

@@ -1,5 +1,5 @@
 """T-586: push instead of poll. Small SSE change events on /api/ideas/events (contract:
-docs/ORCHESTRATOR_EVENTS.md). Every idea / position here is SIMULATED; no Kite, no orders.
+docs/ARCHITECTURE.md section 11). Every idea / position here is SIMULATED; no Kite, no orders.
 
 Bus tests run in-process; HTTP tests run the real Orchestrator app under uvicorn in a thread and read the stream with
 httpx (Starlette's TestClient buffers a streaming body, so it cannot read an endless SSE response)."""

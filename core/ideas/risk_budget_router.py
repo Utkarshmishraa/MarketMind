@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 _SERVER_REASONS = {"SESSION_INVALID": "Kite session not valid on this machine today",
                    "KITE_NOT_CONFIGURED": "Kite is not configured on this machine",
                    "KITE_MARGINS_UNAVAILABLE": "Kite did not return margins"}
-_state: dict[str, Any] = {"tracker_url": None, "repository": None}
+_state: dict[str, Any] = {"tracker_url": None, "repository": None, "market_data_url": None}
 
 
 async def fetch_margins(cfg: dict) -> tuple[dict | None, str | None]:
@@ -59,7 +59,7 @@ async def fetch_margins(cfg: dict) -> tuple[dict | None, str | None]:
 _ORDER_MARGIN_REASONS = {"SESSION_INVALID": "Kite session not valid on this machine today",
                          "KITE_NOT_CONFIGURED": "Kite is not configured on this machine (a development PC never logs in)",
                          "KITE_ORDER_MARGIN_UNAVAILABLE": "Kite did not return the margin (busy, rate-limited or an error)"}
-ORDER_MARGIN_PATH = "/broker/kite/order-margin"
+ORDER_MARGIN_PATH = "/api/kite/order-margin"   # T-2518: market-data, the one Kite caller (was the server's route)
 DERIVATIVE_EXCHANGES = frozenset({"NFO", "BFO", "MCX", "CDS", "BCD"})
 
 
@@ -73,18 +73,17 @@ def order_product(exchange: str, kind: str, side: str) -> str:
 
 async def fetch_order_margin(cfg: dict, *, exchange: str | None, tradingsymbol: str | None, side: str, quantity: int,
                              kind: str, price: float | None) -> dict:
-    """T-2509: {per_lot, as_of, source} from the server's Kite margin calculation for ``quantity`` (one lot), or
-    {per_lot: None, reason}. Same server and loopback rule as fetch_margins; nothing is invented when Kite cannot answer
-    (logged out, a development PC, rate limit)."""
+    """T-2509: {per_lot, as_of, source} from Kite's margin calculation for ``quantity`` (one lot), or
+    {per_lot: None, reason}. T-2518: asked of market-data (``_state["market_data_url"]``, the decisions service's
+    validated INSIGHT_DATA_BASE_URL), which makes every Kite call; nothing is invented when Kite cannot answer (logged
+    out, a development PC, rate limit)."""
     if not exchange or not tradingsymbol:
         return {"per_lot": None, "reason": "the contract's exchange and trading symbol are not given, so Kite's margin "
                                            "calculation cannot be asked"}
-    url = (cfg.get("equity") or {}).get("source_url")
-    if not _loopback(url):
-        return {"per_lot": None, "reason": "risk_budget.equity.source_url is not a loopback URL"}
-    from urllib.parse import urlsplit
-    parts = urlsplit(url)
-    base = "http://broker:8000" if os.getenv("MARKETMIND_DOCKER_NETWORK") == "1" else f"{parts.scheme}://{parts.netloc}"
+    base = _state.get("market_data_url")
+    if not base:
+        return {"per_lot": None, "reason": "the market-data URL is not configured, so Kite's margin calculation cannot "
+                                           "be asked"}
     params = {"exchange": exchange.upper(), "tradingsymbol": tradingsymbol, "side": side, "quantity": quantity,
               "product": order_product(exchange.upper(), kind, side)}
     if price is not None:
@@ -92,7 +91,8 @@ async def fetch_order_margin(cfg: dict, *, exchange: str | None, tradingsymbol: 
 
     async def call(timeout: float):
         async with service_client(timeout) as client:
-            return await client.get(f"{base}{ORDER_MARGIN_PATH}", params=params)
+            return await client.get(f"{base}{ORDER_MARGIN_PATH}", params=params,
+                                    headers={"X-MarketMind-Caller": "orchestrator"})   # T-1313: who used the Kite budget
     try:
         timeout = rb._num((cfg.get("equity") or {}).get("timeout_seconds")) or 3.0
         response = await within(call(timeout), timeout)
@@ -101,11 +101,11 @@ async def fetch_order_margin(cfg: dict, *, exchange: str | None, tradingsymbol: 
                 code = str(response.json().get("detail") or "")
             except ValueError:
                 code = ""
-            return {"per_lot": None, "reason": _ORDER_MARGIN_REASONS.get(code, f"MarketMind server HTTP {response.status_code}")}
+            return {"per_lot": None, "reason": _ORDER_MARGIN_REASONS.get(code, f"market-data HTTP {response.status_code}")}
         body = response.json()
     except Exception as exc:  # noqa: BLE001 - an unknown margin is a valid answer, never a number
         log.warning("risk_budget_order_margin_unavailable error=%s", type(exc).__name__)
-        return {"per_lot": None, "reason": f"MarketMind server unreachable ({type(exc).__name__})"}
+        return {"per_lot": None, "reason": f"market-data unreachable ({type(exc).__name__})"}
     total = rb._num(body.get("total")) if isinstance(body, dict) else None
     if total is None or total <= 0:
         return {"per_lot": None, "reason": "Kite's margin calculation returned no total"}
@@ -330,11 +330,12 @@ async def budget_and_legs(tracker_url: str | None) -> tuple[dict, dict, list[dic
     return cfg, budget, legs, reason
 
 
-def build_router(repository=None, tracker_url: str | None = None) -> APIRouter:
+def build_router(repository=None, tracker_url: str | None = None, market_data_url: str | None = None) -> APIRouter:
     if repository is not None:
         capital_snapshot.bind(repository)
     _state["tracker_url"] = tracker_url
     _state["repository"] = repository
+    _state["market_data_url"] = market_data_url   # T-2518: the Kite margin calculation (validated by ideas.config)
     router = APIRouter()
 
     @router.get("/api/ideas/risk-budget")

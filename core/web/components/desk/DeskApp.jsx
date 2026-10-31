@@ -41,6 +41,7 @@ import {DeskHelp, DeskTour, TourChip, useDeskKeys, useDeskTour} from './DeskKeys
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import {readLearn, writeLearn} from '@/components/shell/learn';
 import DeskOutsideWatchlist from './DeskOutsideWatchlist';   // T-2435 your watchlist of outside calls
+import AfterExitCard from './AfterExitCard';
 
 /** T-2507 (design 8.4.6): when this viewer last looked at the Desk (per-viewer convenience, this browser only): read once
  *  on arrival, written when the page is hidden or left. null = no earlier look known. */
@@ -267,8 +268,7 @@ export default function DeskApp() {
   // T-1601: on a phone the tabs and the list sit under the Desk's tools; a tapped row's case replaces them (‹ Back)
   const tourState = useDeskTour(desk.phase?.id || null);
   const tour = useMemo(() => ({...tourState, learn, toggleLearn}), [tourState, learn, toggleLearn]);   // the help sheet's Learn switch rides along
-  const cardIds = row && T ? V.factCards(steps, T).map(c => c.id) : [];
-  const keyCtx = {desk, row, selected, cardIds, isAcked, actions, readOnly: env.readOnly, select: setSelected,
+  const keyCtx = {desk, row, selected, isAcked, actions, readOnly: env.readOnly, select: setSelected,
     unfold: id => laneFoldKeys(id).forEach(k => { if (folds[k] === false) setFold(k, true); })};
   // T-1607: the tab title counts every unacknowledged CRITICAL (any section or none); the shell's "(!)" flash wins over it
   const crit = desk.critical?.length || 0;
@@ -292,6 +292,8 @@ export default function DeskApp() {
       {lines.map(ln => <p key={ln.key} className={styles.stateline} data-tone={ln.tone} role={ln.tone === 'bad' ? 'alert' : 'status'} title={ln.title}
         data-testid={ln.key === 'mon' ? 'desk-monitor-down' : ln.key === 'loss' ? 'loss-warning' : `desk-state-${ln.key}`}>{ln.text}</p>)}
       {focusMark?.none ? <p className={styles.stateline} role="status" data-testid="desk-focus-none">{NO_ACTIVE_ALERTS}</p> : null}
+      {/* T-993: for the window after a personal exit, his own re-entry record on the same underlying (advisory) */}
+      <AfterExitCard afterExit={reads.monitor?.closed_today?.day?.after_exit} now={now} />
       <DeskTour tour={tour} />
       <DeskKeys ctx={keyCtx} tour={tour} src={src} now={now} />
       <ReviewFromUrl src={src} now={now} />

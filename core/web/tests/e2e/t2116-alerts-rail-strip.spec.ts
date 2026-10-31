@@ -1,6 +1,6 @@
 import {test, expect, type Page} from './support/test';
 import {LAYOUT} from '../../lib/ui-layout.js';
-import {SHELL_NOW, mockShell, openAlerts} from './support/shell-fixtures';
+import {ALERTS_VIEW, SHELL_NOW, mockShell, openAlerts} from './support/shell-fixtures';
 
 // T-2116 / T-2117 (owner 29 Oct 2026): SIMULATED backends (support/shell-fixtures: 3 open alerts, 1 of them CRITICAL),
 // fixed clock. The right alerts rail is CLOSED on load on every page and width; the header's alert icon shows the count
@@ -83,7 +83,9 @@ for (const [w, h] of SIZES) {
 
 test('T-2116 the index row: moves on a narrow screen, holds on hover, still with reduced motion, static when it fits', async ({page}) => {
   await page.clock.setFixedTime(SHELL_NOW);
-  await mockShell(page);
+  // no waiting alert: a waiting critical's notice lies over this strip by design (T-2160), and since T-1999 the alerts are
+  // read when the page starts, so it would be there before the hover (the old 1.5 s first read let the hover win a race)
+  await mockShell(page, {alerts: {...ALERTS_VIEW, alerts: [], alerts_derived: [], active: []}});
   await page.setViewportSize({width: 384, height: 800});
   await page.emulateMedia({reducedMotion: 'no-preference'});   // the suite's default is reduce (playwright.config.ts)
   await page.goto('/backtesting');

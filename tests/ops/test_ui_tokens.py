@@ -109,3 +109,12 @@ def test_perf_budget_names_every_page_and_the_spec_metrics():
     for name, page in budget["pages"].items():
         assert set(page) - set(budget["defaults"]) <= {"transferKBAfterT1380", "refreshP95Ms"}, name
     assert budget["app"]["indicesRequestsPerPoll"] == 1
+
+
+def test_perf_budget_service_keys_are_the_compose_service_names():
+    # R1/T-2508: the API budgets are keyed by the stack's service names (deploy/docker/services.json); a leftover old
+    # name ("decisions", "server") left the probe and the smoke without a per-service budget
+    services = {s["name"] for s in json.loads((ROOT / "deploy" / "docker" / "services.json").read_text(encoding="utf-8"))["services"]}
+    budget = json.loads((CONFIG / "perf-budget.json").read_text(encoding="utf-8"))
+    assert set(budget["apiP95Ms"]) <= services, sorted(set(budget["apiP95Ms"]) - services)
+    assert {r["service"] for r in budget["apiReads"]} <= set(budget["apiP95Ms"])

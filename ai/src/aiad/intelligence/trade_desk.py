@@ -29,7 +29,7 @@ DOMAIN = "market"
 TASK_ANSWER = "answer_question"
 EVIDENCE_CHARS = 9500          # SYSTEM + question + evidence must stay under the 12000-char prompt cap (runner.py)
 
-# Plain-language meaning of the Orchestrator's block codes (shared with docs/MONDAY_RUNBOOK.md).
+# Plain-language meaning of the Orchestrator's block codes (shared with docs/OPERATIONS.md section 7a).
 GLOSSARY = {
     "OPTION_PREMIUM_UNAVAILABLE": "no fresh option price for the ATM contract",
     "OPTION_SPREAD_UNAVAILABLE": "no fresh bid and ask for the ATM contract",

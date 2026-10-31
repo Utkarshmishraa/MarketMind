@@ -1,12 +1,12 @@
 'use client';
 // T-2492 / T-2507 (design 4: Jobs joined Services in System › Services and jobs): one job row and its full record.
-//   row         state dot, the job in plain words, its state, last run; then duration and next run; a failure's what to do
-//   drawer      a job's name: its full record (what it covers, the incident, last run, schedule, duration, the error, the
-//               latest result, every recorded run, the source)
+//   row         T-2532 glance row (components/ui/GlanceRows): state dot, the job in plain words, its state; a failure's
+//               link (Kite and accounts) beside it
+//   drawer      the row: its full record (what it covers, the incident, what to do, last run, schedule, duration, next
+//               run, the error, the latest result, every recorded run, the source)
 // Every word and level comes from ./jobs-model (jobRows); read-only, triggers no job rerun or broker request.
-import {useDrawer} from '@/components/ui';
+import GlanceRows from '@/components/ui/GlanceRows';
 import {plainText} from '@/lib/plain-words';
-import Dot from './Dot';
 import {readableValue} from './setting-value';
 import {durationOf, when} from './jobs-model';
 import styles from './SystemScreens.module.css';
@@ -49,25 +49,24 @@ export function JobRecord({row}) {
   </div>;
 }
 
-/** One job: dot, name (opens its record), state, last run; then duration and next run; a failure's what to do. */
-export function JobRow({row}) {
-  const drawer = useDrawer();
-  const open = () => drawer.open({id: `job:${row.key}`, title: row.name, size: 'wide', body: <JobRecord row={row} />});
-  return <li className={styles.item} data-testid="job-row" data-job={row.key} data-level={row.level}>
-    <span className={styles.itemHead}>
-      <Dot level={row.level} />
-      {row.job ? <button type="button" className={styles.jobName} onClick={open} title="Open the full record">{row.name}</button>
-        : <span className={styles.jobName} data-plain="">{row.name}</span>}
-      <b className={styles.itemState}>{row.state}</b>
-      {row.job ? <span className={styles.itemMeta} title="Last run">{row.lastRun}</span> : null}
-    </span>
-    {row.job ? <span className={styles.jobTimes}>{row.duration !== '—' ? `took ${row.duration} · ` : ''}next: {row.nextRun}</span> : null}
-    {row.sub ? <span className={styles.jobWhy}>{row.sub}</span> : null}
-    {row.todo ? <span className={styles.todo} data-testid="job-todo"><span>What to do: {row.todo}</span>
-      {row.action ? <a className="ui-btn" href={row.action.href}>{row.action.label}</a> : null}</span> : null}
-  </li>;
+/** A row that is not a recorded job (an alert that names no listed job, the missing ban list): its sentence and what to do. */
+function NoticeRecord({row}) {
+  return <div className={styles.detail} data-testid="job-record" data-job={row.key}>
+    {row.sub ? <p className={styles.line}>{row.sub}</p> : null}
+    {row.todo ? <p className={styles.warn}>What to do: {row.todo}</p> : null}
+  </div>;
 }
 
-/** A job card's rows (or its empty line). */
-export const jobRowsBody = (plan) => (plan.rows.length ? <ul className={styles.items} data-card-rows={plan.id}>{plan.rows.map(r => <JobRow key={r.key} row={r} />)}</ul>
-  : <p className="ui-state">{plan.empty}</p>);
+/** T-2532: one job as a glance row (dot, name, state); the row opens its full record; a failure's link beside it. */
+export const jobGlance = row => ({key: row.key, testId: 'job-row', level: row.level, label: row.name, value: row.state, title: row.name,
+  sentence: [row.sub, row.todo ? `What to do: ${row.todo}` : null].filter(Boolean).join(' ') || undefined,
+  detail: row.job ? <JobRecord row={row} /> : <NoticeRecord row={row} />,
+  action: row.action ? <a className="ui-btn" href={row.action.href}>{row.action.label}</a> : null});
+
+/** A job card's glance rows (or its empty line); the after-close card ends with when the chain ended. */
+export function jobRowsBody(plan) {
+  const rows = plan.rows.map(jobGlance);
+  if (plan.ended) rows.push({key: 'chain-ended', label: 'Chain ended', value: plan.ended.at, sentence: plan.ended.text, title: 'After-close chain'});
+  return rows.length ? <GlanceRows scope={`jobs-${plan.id}`} label={plan.title} rows={rows} testId={`jobs-rows-${plan.id}`} />
+    : <p className="ui-state">{plan.empty}</p>;
+}

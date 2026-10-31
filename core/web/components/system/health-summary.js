@@ -7,8 +7,8 @@
 // board as header.readiness, read through lib/readiness.js): their level and words are shown as served, never re-judged
 // here; a board without them (an older decisions service during a deploy) gives one "Not checked" item. Backups,
 // incidents and AI are not readiness checks and come from the storage view and the board's own sections. Every item has
-// a level (act now / watch / info, T-1473), a short `state` and `meta` for the glance, the full sentence `text` for the
-// drawer, and - only when it is not fine - one `todo` line with its `action` (log in, load the ban list, or the tab where
+// a level (act now / watch / info, T-1473), a short `state` for the glance row (T-2532: the server's `glance`), the full
+// sentence `text` for the drawer, and - only when it is not fine - one `todo` line with its `action` (log in, load the ban list, or the tab where
 // it is fixed). Details live one level down (Kite and accounts, Services and jobs, Storage and settings, AI); Health
 // links there and never repeats them. Pure (unit-tested in tests/t2445-health-summary.test.js,
 // tests/t2492-health-areas.test.js). A read that did not answer is said plainly ("could not check"), never shown as fine.
@@ -63,8 +63,9 @@ export const SHORT = Object.freeze({readiness: 'Readiness', kite: 'Kite login', 
 
 /** An action: `login` (Kite's login page), `ban` (the ban-list fixes in the drawer) or `link` (the tab that fixes it). */
 const go = id => ({kind: 'link', href: DETAIL_LINKS[id][0], label: `Open ${DETAIL_LINKS[id][1]}`});
-const item = (id, title, level, state, text, {todo = null, meta = '', action = null, sub = '', lines = [], figure = null} = {}) => ({id, title, level,
-  urgency: level === 'unknown' ? 'watch' : level, word: LEVEL_WORDS[level], state, meta, text, sub, lines, figure, short: SHORT[id],
+// `hint` = the row's tooltip (T-2532): the sentence, except where the sentence carries raw text (an incident's watchdog title)
+const item = (id, title, level, state, text, {todo = null, meta = '', action = null, sub = '', lines = [], figure = null, hint = null} = {}) => ({id, title, level,
+  urgency: level === 'unknown' ? 'watch' : level, word: LEVEL_WORDS[level], state, meta, text, hint: hint || text, sub, lines, figure, short: SHORT[id],
   todo: level === 'info' ? null : todo, action: level === 'info' ? null : action, link: DETAIL_LINKS[id] || null});
 /** A read that did not answer: watch, said plainly, with what to do. */
 const notChecked = (id, title, what) => item(id, title, 'unknown', 'Could not check', `Could not check: ${what} did not answer.`,
@@ -84,12 +85,14 @@ const FIXES = Object.freeze({
   kite: {todo: 'Log in now (live PC only).', action: {kind: 'login', label: 'Log in on Kite'}},
   ban: {todo: 'Retry the NSE fetch, or paste NSE’s list for today.', action: {kind: 'ban', label: 'Fix the ban list'}},
   cash: {todo: 'Log in to Kite; the cash is read on the next request.', action: {kind: 'login', label: 'Log in on Kite'}},
-  rec: {todo: 'Start it by hand (docs/MONDAY_RUNBOOK.md section 12).', action: {kind: 'link', href: '/system?view=services', label: 'Open Services and jobs'}},
+  rec: {todo: 'Start it by hand (docs/OPERATIONS.md section 7a).', action: {kind: 'link', href: '/system?view=services', label: 'Open Services and jobs'}},
 });
 const TAB_NAMES = Object.freeze({'/system?view=kite': 'Kite and accounts', '/system?view=services': 'Services and jobs',
   '/system?view=storage': 'Storage and settings', '/system?tab=ai': 'AI'});
 
-/** One served readiness item (lib/readiness.js readinessItems) as a Health item: its level and words as served. */
+/** One served readiness item (lib/readiness.js readinessItems) as a Health item: its level, glance (the row's short
+ *  state, T-2532) and words (the drawer's sentence) as served; a server without a glance gives the level word, never the
+ *  sentence on the card face. */
 export function readinessItem(x, figure = null) {
   const until = x.valid_until ? istClock(x.valid_until) : '';
   const tab = TAB_NAMES[x.fix_href] || 'the page that fixes it';
@@ -97,7 +100,7 @@ export function readinessItem(x, figure = null) {
   // the Kite tile follows the server's Kite state (T-2514): a dev PC is never "OK", a login is OK with its end time
   const kite = x.id === 'kite' && x.level === 'info' && !figure ? {dev: {value: 'Dev PC', change: 'no login, by design'},
     connected: {value: until ? `OK until ${until}` : 'OK', change: ''}}[x.state] || null : null;
-  return item(x.id, x.title, x.level, x.words, x.words, {meta: until ? `until ${until}` : '', figure: figure || kite, lines: x.lines || [], ...fix});
+  return item(x.id, x.title, x.level, x.glance || LEVEL_WORDS[x.level], x.words, { figure: figure || kite, lines: x.lines || [], ...fix});
 }
 
 /** The Health KPI "Services n of m up" from the board's service cards (the AI has its own item; a resting or starting
@@ -173,9 +176,10 @@ export function incidentsItem({board, boardFailed = false}) {
   const meta = at ? `newest ${at}` : '';
   if (human) {
     return item('incidents', title, 'act', `${human} need${human === 1 ? 's' : ''} you`, `${human} open incident${human === 1 ? ' needs' : 's need'} you (the watchdog stopped retrying).${last}`,
-      {meta, sub, todo: 'Read what failed, then restart the service on Services and jobs.', action: go('incidents')});
+      {meta, sub, hint: `${human} open incident${human === 1 ? ' needs' : 's need'} you · ${sub}`, todo: 'Read what failed, then restart the service on Services and jobs.', action: go('incidents')});
   }
-  if (count) return item('incidents', title, 'info', `${count} handled`, `${count} today, all handled by the watchdog; none needs you.${last}`, {meta, sub});
+  if (count) return item('incidents', title, 'info', `${count} handled`, `${count} today, all handled by the watchdog; none needs you.${last}`,
+    {meta, sub, hint: `${count} today, all handled by the watchdog · ${sub}`});
   return item('incidents', title, 'info', 'None today', 'None today.');
 }
 

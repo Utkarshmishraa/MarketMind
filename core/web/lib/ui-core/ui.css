@@ -205,6 +205,12 @@
 .ui-tab { color: var(--muted); text-decoration: none; padding: 4px 6px; border-radius: var(--r-control); font-size: var(--f14); line-height: 18px; }
 .ui-tab:hover { color: var(--text); }
 .ui-tab[aria-current="page"] { background: var(--panel2); color: var(--text); }
+/* T-2574: the tabs that do not fit are links in a More menu at the end of the row (nav.js foldTabs, layout.json header.tabChars) */
+.ui-tab-more { border: 0; background: none; font: inherit; font-size: var(--f14); cursor: pointer; }
+.ui-tab-menu { display: grid; gap: 2px; padding: 6px; background: var(--panel); border: 1px solid var(--lineStrong); border-radius: var(--radius);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .4); }
+.ui-tab-menu > a { padding: 6px 8px; border-radius: var(--r-control); color: var(--text); text-decoration: none; font-size: var(--f14); }
+.ui-tab-menu > a:hover, .ui-tab-menu > a:focus-visible { background: var(--panel2); }
 /* T-1953: a page link or tab held until the viewer's role is known: it keeps its space and shows nothing */
 [data-held="role"] { visibility: hidden; pointer-events: none; }
 .ui-tabs-ctl { margin-left: 6px; display: flex; gap: 6px; align-items: center; font-size: var(--f12); color: var(--muted); }
