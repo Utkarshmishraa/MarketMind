@@ -2,7 +2,9 @@
 // T-394.2: ONE shared status hook for the App shell strip. Its reads are the query-core datasets (one leader tab per
 // browser reads each and every tab shares the answer; paused while the tab is hidden, re-read when it comes back):
 //   - the Orchestrator session mode (exchange calendar)        dataset sessionMode  GET /api/ideas/session/mode
-//   - the Kite stream (WS) as the signal engine reports it     dataset shellStream  GET /api/shell/stream
+//   - the Kite stream (WS) as the signal engine reports it     dataset shellStream  GET /api/shell/stream: read by the
+//     Market panel's details only while they are open (components/shell/MarketPanel.jsx DataWhy), the one place it shows;
+//     T-1928: read on every page load it held each page 3 s whenever the collector rests (its /health did not answer)
 //   - today's readiness checks, once a minute                  dataset sessionToday GET /session/today (server)
 //   - the index prices for the Market panel, the ONE poll of the app GET /api/market/indices (Orchestrator relay)
 //   - MIA's config (schedule, calendar, rules, stale limit)     GET /api/ideas/config-context (T-1208; on start and on visibility)
@@ -14,8 +16,8 @@ import {useEffect, useState} from 'react';
 import {getJson} from './get-json';
 import {useMiaRefresh} from './mia-refresh';
 import {quoteStaleLimit} from './ui-core/age.js';
-import {useQuery} from '@tanstack/react-query';
-import {QUERY_KEYS, SHELL_MACHINE_PATH, periodOf, useDataset} from '@/hooks/query-core';
+import {useQuery, useQueryClient} from '@tanstack/react-query';
+import {QUERY_KEYS, SHELL_MACHINE_PATH, datasetKey, periodOf, useDataset} from '@/hooks/query-core';
 import {sessionPeriod} from './poll-cadence';
 import {fetchConfigContext} from './config-context';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
@@ -65,11 +67,11 @@ export function useShellStatus() {
     staleTime: 15_000, refetchOnWindowFocus: false, retry: false});
   const operationsQuery = useDataset('shellHealth', {select: shellHealthOf});   // T-1697 / T-2509: the board's header facts
   const sessionQ = useDataset('sessionMode');
-  const streamQ = useDataset('shellStream');
   const todayQ = useDataset('sessionToday');
   const session = known(sessionQ, sessionOf);
   const indicesQuery = useMarketIndices(shellIndicesPollMs(session), true, {poll: true});
   const [busy, setBusy] = useState(false);
+  const client = useQueryClient();
 
   useEffect(() => { if (session !== undefined) publishShellSession(session); }, [session]);   // T-1510: the Charts Desk list
   // the context is re-read when the tab comes back (it may have missed a deploy)
@@ -88,7 +90,9 @@ export function useShellStatus() {
     return () => clearTimeout(timer);
   }, [session, sessionQ.refetch]);
 
-  const reload = () => Promise.all([sessionQ.refetch(), operationsQuery.refetch(), streamQ.refetch(), todayQ.refetch()]);
+  // the WS line is re-read only while the details showing it are open (an active query)
+  const reload = () => Promise.all([sessionQ.refetch(), operationsQuery.refetch(), todayQ.refetch(),
+    client.refetchQueries({queryKey: datasetKey('shellStream'), type: 'active'})]);
   useMiaRefresh(async () => {
     setBusy(true);
     // the Refresh button re-reads the status and the index prices (the one indices poll is the shell's, T-1399)
@@ -100,8 +104,7 @@ export function useShellStatus() {
   // the status read's period now (the header clock turns amber after 3 missed polls: off-market they are a minute apart)
   const pollMs = Number(periodOf('sessionMode', undefined)) || SHELL_POLL_MS;
   return {session, sessionAt: sessionAt || null, pollMs,
-    // the WS line keeps its last answer through a failed read; the readiness checks too (they change slowly)
-    stream: streamQ.data ?? (streamQ.isError ? null : undefined), today: todayQ.isError ? null : todayQ.data,
+    today: todayQ.isError ? null : todayQ.data,
     at: sessionAt || null, indices: indicesQuery.data ?? null, indicesAt: indicesQuery.dataUpdatedAt || null,
     indicesError: indicesQuery.error ? (indicesQuery.error.message || 'unreadable') : '', indicesErrorAt: indicesQuery.errorUpdatedAt || null,
     context: contextQuery.data, machine: machineQuery.data,
