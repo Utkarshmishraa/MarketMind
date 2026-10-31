@@ -39,8 +39,9 @@ describe('strategy register view model', () => {
   });
 
   it('backtest sides keep the certification word; changelog ids go to the tooltip only', () => {
-    expect(backtestView(fam('BREAKOUT').backtest).sides[0]).toEqual({side: 'BUY', certification: 'FAILED',
+    expect(backtestView(fam('BREAKOUT').backtest).sides[0]).toEqual({side: 'BUY', certification: 'FAILED', result: 'failed',
       line: '260 modelled trades · ₹+14.2 per trade after costs · T1 44%'});
+    expect(backtestView(fam('BREAKOUT').backtest).short).toMatch(/^BUY failed/);   // T-2532: the glance answer, in words
     expect(backtestView({state: 'UNAVAILABLE', reason: 'no cache'}).line).toBe('no cache');
     const [latest] = changelogView(fam('BREAKOUT').changelog);
     expect(latest.what).toBe('Setup score weights moved into config.');
@@ -59,13 +60,19 @@ describe('Rules and strategies on Backtest › My strategies', () => {
   it('renders one card per family with stage words, results, links and no ticket id in visible text', () => {
     const html = renderToStaticMarkup(<RegisterBody data={REGISTER} error="" />);
     const visible = text(html);
+    // T-2532: each fact is a glance row (a short answer in words); its line is the row's tooltip and drawer
+    const reachable = text(html.replace(/<[^>]*\stitle="([^"]*)"[^>]*>/g, (tag, title) => `${tag} ${title} `));
     expect((html.match(/data-family=/g) || []).length).toBe(4);
-    expect(visible).toContain('UNCALIBRATED');
-    expect(visible).toContain('INSUFFICIENT');
-    expect(visible).toContain('IMPROVING');
-    expect(visible).toContain('6 of 15 reached 1R before the stop');
-    expect(visible).toContain("research ledger: the signal engine's research ledger is not readable from this service");
-    expect(visible).toContain('current version not recorded');
+    expect(visible).toContain('Live, not certified');
+    expect(visible).toContain('7 of 30 decided');
+    expect(visible).toContain('Better');
+    expect(visible).toContain('version not recorded');
+    expect(visible).not.toMatch(/(UNCALIBRATED|INSUFFICIENT|IMPROVING|NOT_APPLICABLE|UNVALIDATED)|[A-Z]+_[A-Z_]+/);   // no codes on the face
+    expect(visible).not.toContain('6 of 15 reached 1R before the stop');
+    expect(reachable).toContain('6 of 15 reached 1R before the stop');
+    expect(reachable).toContain("research ledger: the signal engine's research ledger is not readable from this service");
+    expect(reachable).toContain('7 decided of 30 needed: no rate shown yet');
+    expect(reachable).toContain('The current rule version is not recorded');
     expect(html).toContain('href="/backtesting"');
     expect(html).toContain('href="/paper-ledger"');
     expect(html).toContain('data-ui="page-grid"');

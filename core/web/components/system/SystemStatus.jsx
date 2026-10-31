@@ -73,7 +73,7 @@ function Action({x, onBan}) {
 
 /** One item as a glance row: dot, name, short state; the row opens the item (FixBody); not fine: its Fix beside it. */
 export const itemRow = (x, onBan) => ({key: x.id, testId: `health-${x.id}`, anchor: x.id === 'kite' ? 'kite' : undefined, level: x.level,
-  label: x.title, value: x.state, sentence: x.text, title: x.title, detail: <FixBody x={x} onBan={onBan} />,
+  label: x.title, value: x.state, sentence: x.hint, title: x.title, detail: <FixBody x={x} onBan={onBan} />,
   action: x.todo ? <Action x={x} onBan={onBan} /> : null});
 
 /** The drawer of a card: each item's full sentence, its evidence lines and where its details live; the incidents' text. */

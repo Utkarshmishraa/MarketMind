@@ -38,6 +38,8 @@ const RUNS = {label: CAT.label, note: 'n', runs: [{run_id: 'usr_1-2026-10-21', s
     split: {development: ['2025-11-03', '2026-07-31'], development_sessions: 180, holdout_sessions_excluded: 60}}}]};
 
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
+// T-2532: a glance row's sentence is its tooltip (and its drawer): reachable text = the visible text with each tooltip
+const reachable = html => text(html.replace(/<[^>]*\stitle="([^"]*)"[^>]*>/g, (tag, title) => `${tag} ${title} `));
 
 function render(node, data = {catalogue: CAT, list: LIST, results: RUNS}) {
   const client = new QueryClient({defaultOptions: {queries: {retry: false, staleTime: Infinity}}});
@@ -73,15 +75,17 @@ describe('builder choices come only from the catalogue', () => {
 
 describe('My strategies shows the server state', () => {
   it('labels everything RESEARCH · USER and never ranks', () => {
-    const t = text(render(<MyStrategies />));
+    const html = render(<MyStrategies />);
+    const t = text(html);
     expect(t).toContain('RESEARCH · USER');
-    expect(t).toContain('never an alert or a trade');
-    expect(t).toContain('1 of 5 active');
-    expect(t).toContain('never ranked against the idea families');
+    expect(t).toContain('Active 1 of 5');
+    expect(t).not.toContain('never an alert or a trade');   // T-2532: the label sentence is the row's drawer, not the face
+    expect(reachable(html)).toContain('never an alert or a trade');
+    expect(reachable(html)).toContain('1 of 5 active · results are never ranked against the idea families');
   });
 
   it('a card shows active state, rules, versions and the server-computed night result', () => {
-    const t = text(render(<MyStrategies />));
+    const t = reachable(render(<MyStrategies />));
     expect(t).toMatch(/EMA cross .*ACTIVE .*replayed each night/);
     expect(t).toContain('Close price crosses above EMA(21)');
     expect(t).toContain('2 versions');

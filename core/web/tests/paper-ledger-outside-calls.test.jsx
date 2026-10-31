@@ -98,10 +98,12 @@ describe('outside calls: words', () => {
 
   it('the cards are labelled OUTSIDE CALL and Save waits for a check', () => {
     // T-2491: the outside calls are three grid cards of the Paper page (useOutsideCallCards); their bodies render here
-    const Cards = () => <>{useOutsideCallCards().map(c => <section key={c.id}>{c.chip}{c.body}</section>)}</>;
+    // T-2532: what an outside call is, is the Add card's drawer (its title), not a paragraph on its face
+    const Cards = () => <>{useOutsideCallCards().map(c => <section key={c.id}>{c.chip}{c.body}<aside data-drawer={c.id}>{c.detail}</aside></section>)}</>;
     const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><Cards /></QueryClientProvider>);
     expect(html).toContain(OUTSIDE_LABEL);
-    expect(html).toContain('never counted in MarketMind');
+    expect(html).toMatch(/<aside data-drawer="outside-add"><p[^>]*>[^<]*never counted in MarketMind/);
+    expect(html.replace(/<aside[\s\S]*?<\/aside>/g, '')).not.toContain('never counted in MarketMind');
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*data-testid="outside-call-save"/);
   });
 });

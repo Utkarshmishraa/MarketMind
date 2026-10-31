@@ -10,7 +10,7 @@ import {configContext} from './support/config-context.js';
 vi.mock('../components/ui/Drawer', () => ({useDrawer: () => ({open() {}}), DrawerProvider: ({children}) => children, DrawerEntry: () => null}));
 
 const {jobRows, jobsCardPlan, jobsKpis, nextChainRun} = await import('../components/system/jobs-model.js');
-const {JobRow, JobRecord} = await import('../components/system/JobRows.jsx');
+const {JobRecord, jobRowsBody} = await import('../components/system/JobRows.jsx');
 
 const {schedule} = configContext();
 const IST = (iso) => Date.parse(`${iso}+05:30`);
@@ -117,21 +117,33 @@ describe('T-2492 Jobs: KPI strip and cards', () => {
     const shown = plan.flatMap((p) => (p.rows || []).map((r) => r.key));
     expect(new Set(shown).size).toBe(shown.length);
     expect(shown.length).toBe(rows.length);
-    expect(plan[1].footer).toMatch(/machine can close/);
+    expect(plan[1].ended).toEqual({at: '16:10', text: expect.stringMatching(/^Chain ended .* · The machine can close at about 16:20\.$/)});
     expect(jobsCardPlan(rows.filter((r) => r.level === 'info'), {health: HEALTH})[0].id).toBe('chain');
   });
-  it('a row shows dot level, name, state, last run, duration + next run, and the what-to-do line; the record has the full job', () => {
+  // T-2532 (owner 31 Oct, "rows of sentences"): the row is a glance (dot, name, state); its sentence (what failed, what to
+  // do) is the tooltip and the drawer opens the full record (last run, duration, next run). Old code: the row carried
+  // "took 76 min · next: Mon 2 Nov, after the close" and the what-to-do sentence on the card face.
+  it('a row shows dot level, name and state; the what-to-do sentence and the times are in its record (the drawer)', () => {
     const fail = rows[0];
-    const html = renderToStaticMarkup(<JobRow row={fail} />);
+    const html = renderToStaticMarkup(jobRowsBody({id: 'needs', title: 'Needs a look', rows: [fail]}));
     expect(html).toContain('data-level="act"');
-    expect(html).toContain('Failed');
-    expect(html).toContain('What to do: Nothing to do yet');
-    expect(html).toContain('next: 18:30 (retry)');
-    const ok = renderToStaticMarkup(<JobRow row={rows.find((r) => r.key === 'aiad-news')} />);
-    expect(ok).toContain('took 4.2 s · next: 30 Oct, 18:00');
+    expect(html).toMatch(/>Failed<\/b>/);
+    expect(html).toMatch(/title="[^"]*What to do: Nothing to do yet[^"]*" aria-haspopup="dialog"/);
+    expect(html).not.toMatch(/>[^<]*(What to do|next: |took )[^<]*</);
+    expect(renderToStaticMarkup(<JobRecord row={fail} />)).toContain('18:30 (retry)');
+    const okRow = rows.find((r) => r.key === 'aiad-news');
+    const ok = renderToStaticMarkup(jobRowsBody({id: 'other', title: 'Through the day', rows: [okRow]}));
+    expect(ok).toMatch(/>Succeeded<\/b>/);
     expect(ok).not.toContain('What to do');
-    const rec = renderToStaticMarkup(<JobRecord row={rows.find((r) => r.key === 'aiad-news')} />);
+    const rec = renderToStaticMarkup(<JobRecord row={okRow} />);
     expect(rec).toContain('Every 15 min');
     expect(rec).toContain('Recorded runs · 1');
+    expect(rec).toContain('4.2 s');
+    expect(rec).toContain('30 Oct, 18:00');
+  });
+  it('the after-close card ends with when the chain ended, its sentence one click away', () => {
+    const plan = jobsCardPlan(rows, {health: HEALTH});
+    const html = renderToStaticMarkup(jobRowsBody(plan[1]));
+    expect(html).toMatch(/title="Chain ended [^"]*The machine can close at about 16:20\."[^>]*>.*>Chain ended<\/span><b[^>]*>16:10<\/b>/);
   });
 });

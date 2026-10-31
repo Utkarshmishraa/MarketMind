@@ -63,8 +63,9 @@ export const SHORT = Object.freeze({readiness: 'Readiness', kite: 'Kite login', 
 
 /** An action: `login` (Kite's login page), `ban` (the ban-list fixes in the drawer) or `link` (the tab that fixes it). */
 const go = id => ({kind: 'link', href: DETAIL_LINKS[id][0], label: `Open ${DETAIL_LINKS[id][1]}`});
-const item = (id, title, level, state, text, {todo = null, meta = '', action = null, sub = '', lines = [], figure = null} = {}) => ({id, title, level,
-  urgency: level === 'unknown' ? 'watch' : level, word: LEVEL_WORDS[level], state, meta, text, sub, lines, figure, short: SHORT[id],
+// `hint` = the row's tooltip (T-2532): the sentence, except where the sentence carries raw text (an incident's watchdog title)
+const item = (id, title, level, state, text, {todo = null, meta = '', action = null, sub = '', lines = [], figure = null, hint = null} = {}) => ({id, title, level,
+  urgency: level === 'unknown' ? 'watch' : level, word: LEVEL_WORDS[level], state, meta, text, hint: hint || text, sub, lines, figure, short: SHORT[id],
   todo: level === 'info' ? null : todo, action: level === 'info' ? null : action, link: DETAIL_LINKS[id] || null});
 /** A read that did not answer: watch, said plainly, with what to do. */
 const notChecked = (id, title, what) => item(id, title, 'unknown', 'Could not check', `Could not check: ${what} did not answer.`,
@@ -175,9 +176,10 @@ export function incidentsItem({board, boardFailed = false}) {
   const meta = at ? `newest ${at}` : '';
   if (human) {
     return item('incidents', title, 'act', `${human} need${human === 1 ? 's' : ''} you`, `${human} open incident${human === 1 ? ' needs' : 's need'} you (the watchdog stopped retrying).${last}`,
-      {meta, sub, todo: 'Read what failed, then restart the service on Services and jobs.', action: go('incidents')});
+      {meta, sub, hint: `${human} open incident${human === 1 ? ' needs' : 's need'} you · ${sub}`, todo: 'Read what failed, then restart the service on Services and jobs.', action: go('incidents')});
   }
-  if (count) return item('incidents', title, 'info', `${count} handled`, `${count} today, all handled by the watchdog; none needs you.${last}`, {meta, sub});
+  if (count) return item('incidents', title, 'info', `${count} handled`, `${count} today, all handled by the watchdog; none needs you.${last}`,
+    {meta, sub, hint: `${count} today, all handled by the watchdog · ${sub}`});
   return item('incidents', title, 'info', 'None today', 'None today.');
 }
 

@@ -192,8 +192,8 @@
 button.glanceOpen { cursor: pointer; }
 button.glanceOpen:hover .glanceLabel { text-decoration: underline; }
 button.glanceOpen:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.glanceLabel { flex: 1 1 auto; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.glanceValue { flex: none; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text); }
+.glanceLabel { flex: 1 1 auto; min-width: 0; color: var(--muted); overflow-wrap: break-word; }   /* wraps, never cut (live 23 Oct: a cut GPU name) */
+.glanceValue { flex: 0 1 auto; max-width: 60%; font-weight: 700; text-align: right; overflow-wrap: break-word; font-variant-numeric: tabular-nums; color: var(--text); }
 .glanceValue[data-tone='crit'], .glanceValue[data-tone='critical'] { color: var(--crit); }
 .glanceValue[data-tone='act'], .glanceValue[data-tone='action'] { color: var(--act); }
 .glanceAction { flex: none; }
