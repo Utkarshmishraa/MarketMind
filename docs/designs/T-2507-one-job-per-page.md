@@ -284,3 +284,13 @@ Cards: Act now *Needs fixing* (each with its fix in the drawer) · Watch *Tradin
 - Fail on a KPI strip with more than 6 tiles.
 - Fail on a banned word on a card face outside drawers: PCR, OI, ATM, FIFO, p95, CHASE, DECIDE, SHADOW, family, gate.
 - Before the Desk work: open Desk Review "Today" (audit row 15) and remove any third copy of the day's results.
+
+### 8.6 Desk Review "Today" (audit row 15, checked 31 Oct)
+`lib/desk-logic/desk-review.js` section `today` shows alert counts, idea outcomes, paper results and your trades, and has
+its own number formatters (`sgn`, `fix`). Decision:
+- **Today's idea outcomes** (hits, stops, R, rupees after costs per idea): home is Desk > Review > Today. The Desk owns
+  ideas.
+- **Paper results**: Backtest > Paper only. **Your trades**: Trades only. Review > Today links to both.
+- **Dashboard Evening recap**: market recap only, plus the link "Ideas today ›" to Review > Today. The Ideas, Hits,
+  Stops and Total R tiles are deleted from the recap and from `drawerTiles.js`.
+- `desk-review.js` uses the shared formatters; its local `sgn`/`fix`/`r2` are deleted (wave 1 formatters, M5).
