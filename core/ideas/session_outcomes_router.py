@@ -29,14 +29,13 @@ def _costs() -> dict | None:
 
 
 async def _positions(tracker_url: str | None) -> tuple[list[dict] | None, str | None]:
-    """T-861: the Tracker's personal positions (open and closed today) for the taken-vs-not match, or (None, reason)."""
-    from ideas.ideas import monitor
-    try:
-        timeout = monitor.load_monitoring()["tracker_timeout_seconds"]
-    except monitor.MonitoringConfigError as exc:
-        return None, f"monitoring config invalid: {exc}"
-    with monitor.shared_tracker_read():   # T-2263: a read model; joins the Desk's identical Tracker read in flight
-        body, reason = await monitor.tracker_positions(tracker_url, timeout)
+    """T-861: the Tracker's personal positions (open and closed today) for the taken-vs-not match, or (None, reason).
+    Slow list 31 Oct (browser p95 2.0 s, 13-46 ms warm): every read, even one answered from the kept report, first
+    waited for its own Tracker round trip (up to monitoring.tracker_timeout_seconds, 5 s, while trades was starting
+    or busy). It now reads the one kept Tracker positions answer the risk reads share (risk_budget_router.
+    fetch_positions: the same status=all body, an identical read in flight joined, a failure never kept)."""
+    from ideas.risk_budget_router import fetch_positions
+    body, reason = await fetch_positions(tracker_url)
     return (body["items"], None) if body is not None else (None, reason)
 
 

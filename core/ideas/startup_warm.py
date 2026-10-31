@@ -39,6 +39,9 @@ DESK_READS: tuple[tuple[str, str], ...] = (
     ("acks", "/api/ideas/alerts/acks"),
     ("outcomes", "/api/ideas/session-outcomes"),
     ("picks", "/api/ideas/picks"),
+    # slow list 31 Oct (browser p95 1.4 s, 11-58 ms warm): the Desk's config read was the one Desk source left cold,
+    # its first read after a start loading the params, risk and guardrail config and the risk budget on the request path
+    ("config", "/api/ideas/ideas/config"),
 )
 # T-2361 (perf probe 30 Oct 06:01: /backtesting settled 4.1 s; backtest/families 3.5-8.3 s on the first read after a
 # start, 23 ms kept): other pages' slow first reads, exactly as their client asks (core/web/lib/api-client.js). The
@@ -46,6 +49,10 @@ DESK_READS: tuple[tuple[str, str], ...] = (
 # warm here is the one place that covers all of them.
 PAGE_READS: tuple[tuple[str, str], ...] = (
     ("families", "/api/ideas/backtest/families"),
+    # T-2510 (perf probe 31 Oct: /system's batch-health 522-583 ms only in the probes right after a deploy, 74-154 ms
+    # warm): its first read after a start paid the cold minute-archive scan (head + tail of ~220 files on the
+    # Windows-backed volume, kept by file stat afterwards), the calendar and the jobs imports
+    ("batch_health", "/api/ideas/batch-health"),
 )
 WARM_READS: tuple[tuple[str, str], ...] = DESK_READS + PAGE_READS
 Getter = Callable[[str, str], Awaitable[int]]

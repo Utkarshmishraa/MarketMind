@@ -106,13 +106,11 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None, wa
 
     @router.get("/api/ideas/outside-calls/watchlist")
     async def outside_calls_watchlist():
-        rows = await catalogue()
-
         async def positions():
             from ideas.risk_budget_router import fetch_positions
             return await fetch_positions(tracker_url)
-        try:
-            return await outside_watchlist.view(trading_db, rows, lambda c: quotes(c, False),
+        try:   # the catalogue only when an open call has no saved contract (outside_watchlist.view)
+            return await outside_watchlist.view(trading_db, catalogue, lambda c: quotes(c, False),
                                                 positions if tracker_url else None, regime=await regime())
         except Exception as exc:
             _log.warning("outside_watchlist_view_failed error=%s", type(exc).__name__)
