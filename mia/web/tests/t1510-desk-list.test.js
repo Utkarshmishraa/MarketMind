@@ -45,10 +45,12 @@ describe('T-1510 the Charts list is the Desk list', () => {
       session: null, limits: {}}, {now: NOW});
     const want = desk.lanes.map(l => ({group: l.id, title: l.title, ids: l.rows.map(r => r.key)}));
     const rail = railModel({desk: deskSections(DESK_FIXTURE, {now: NOW})});
-    // T-2196: My trades leads the rail, then the Desk's other lanes in the Desk's order (T-2340: the indices are in the pick bar)
+    // T-2196: My trades leads the rail (the shared row model's; T-2507 B2: the Desk itself lists no trade), then the
+    // Desk's lanes in the Desk's order (T-2340: the indices are in the pick bar)
     expect(rail[0].id).toBe('desk-active');
     const got = rail.map(s => ({group: s.lane, title: s.title, ids: s.items.map(i => i.deskKey)}));
-    expect(got).toEqual(want);
+    expect(got.filter(s => s.group !== 'active')).toEqual(want);
+    expect(want.some(s => s.group === 'active')).toBe(false);
     // the fixture really fills the lanes the trader reads first (an empty Desk would make the comparison vacuous)
     expect(got.find(s => s.group === 'active').ids).toEqual(['pos:P1']);
     expect(got.find(s => s.group === 'decide').ids.length).toBeGreaterThan(0);

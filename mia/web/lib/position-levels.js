@@ -6,6 +6,7 @@
 //   positionLevels an open position's levels from the Tracker's one level block (level_sources, T-1311 / T-1529), built on
 //                  the stop in force (lib/stop-in-force.js, T-2050: your plan > your GTT > MIA's rule stop); a tighter MIA
 //                  trail rides along as its own labelled fact, never as the stop. Was desk-rows.js positionLevels.
+//                  T-2507 B2: no Desk reader any more (the trades lane moved to Trades).
 (function () {
   const {num} = require('./desk-logic/fmt-core.js');
   const {stopInForce} = require('./stop-in-force.js');
@@ -33,8 +34,8 @@
   // T-1311 rule (owner 22 Oct ~14:50: "system should keep its own sl and mine for reference"): SL and targets are MIA's
   // own levels and the stop in force; the owner's GTT triggers and own stop ride along as "your GTT", for reference only.
   // T-1529: the Tracker always sends level_sources; a row without it has NO known levels (`unavailable`), shown as "levels
-  // UNAVAILABLE", never "NO STOP" and never the broker GTT triggers read as MIA's levels.
-  const LEVELS_UNAVAILABLE = 'levels UNAVAILABLE (no level block from the Tracker)';
+  // UNAVAILABLE", never "NO STOP" and never the broker GTT triggers read as MIA's levels. T-2507 B2: the Desk's trades
+  // lane is gone; this is the registry's reader of an owned trade's levels (lib/fact-homes.json trade-levels, Trades).
   function positionLevels(r) {
     const ls = r && r.level_sources && typeof r.level_sources === 'object' ? r.level_sources : null;
     const mia = ls && ls.mia && typeof ls.mia === 'object' ? ls.mia : null;
@@ -56,5 +57,5 @@
     return {stop, source, sourceText, trail, trailText, targets, yours: gtt, yoursText, unavailable: !mia};
   }
 
-  module.exports = Object.freeze({levelsOfItem, riskText, positionLevels, LEVELS_UNAVAILABLE});
+  module.exports = Object.freeze({levelsOfItem, riskText, positionLevels});
 })();

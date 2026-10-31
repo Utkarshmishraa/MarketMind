@@ -9,12 +9,10 @@
   const {TEST_TITLE, TEST_LABEL, testGate, moneyFromEntry} = require('./fmt-core.js');
   // T-2288: the helpers the Desk list's row model (desk-rows.js) needs live in desk-format-core.js (the Charts list loads
   // only that file); read here, never copied, and re-exported below.
-  const {num, dateOf, price, istClock, wholeText, words, istDay, todayIst, stampAt, tsOf, kiteName, kiteExpiry,
+  const {num, dateOf, price, istClock, words, istDay, todayIst, stampAt, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, gateVerdict, gateValue, approveBlockReason, ageLabel, coarseDuration, staleAge,
     leftText, tradeSide, sideLabel, reviewLines} = require('./desk-format-core.js');
-  const {stopInForce} = require('../stop-in-force.js');
-  const {sentenceMoney} = require('../ui-core/money.js');   // T-2507: the shared rupee format (whole rupees, true minus)   // T-2050: the one stop of an open leg
-  const {rText} = require('../r-format.js');   // T-2155: the one R text
+  const {sentenceMoney} = require('../ui-core/money.js');   // T-2507: the shared rupee format (whole rupees, true minus)
   // T-389 performance: the formatters are built once (Intl objects are costly to create). Same locales and options as
   // the toLocale*String calls they replace, so the output is identical (ECMA-402: toLocaleString = Intl.*Format.format).
   const DT_IST = new Intl.DateTimeFormat('en-IN', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
@@ -139,14 +137,6 @@
   // only ever the trade's own multiple, written "trade R".
   const UNK = 'UNKNOWN';
   const rs = v => (num(v) ? `₹${price(v)}` : `a price ${UNK}`);
-  const signR = v => rText(v, {unit: false});   // T-2155: the one R text (lib/r-format.js)
-  const lotWords = (qty, lot, lots) => {
-    const q = num(qty) ? Math.abs(qty) : null;
-    const l = num(lots) ? lots : q != null && num(lot) && lot > 0 && Number.isInteger(q / lot) ? q / lot : null;
-    if (l != null && q != null) return `${l} lot${l === 1 ? '' : 's'} (${wholeText(q)} qty)`;
-    return q != null ? `${wholeText(q)} qty` : '';
-  };
-  const pnlWords = (v, basis) => (!num(v) ? `profit or loss ${UNK}` : v === 0 ? `no profit or loss ${basis}` : `${v > 0 ? 'profit' : 'loss'} ${sentenceMoney(Math.abs(v))} ${basis}`);
   const toneOf = v => (!num(v) || v === 0 ? '' : v > 0 ? 'up' : 'down');
   const keyCard = (label, value, sub, tone) => ({label, value, sub: sub || '', tone: tone || ''});
   /** Price ladder, highest first; each rung says what it means for the whole position in ₹ from the entry (gross). */
@@ -161,62 +151,6 @@
       const fine = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}₹${price(Math.abs(v))}`;   // per-share rungs keep the paise
       return {...p, value: price(p.price), rupees: rupees == null ? '' : paise ? fine(rupees) : sentenceMoney(rupees, {sign: true}), tone: toneOf(rupees)};
     });
-  }
-  /** An open position of yours (the desk row's /monitor record). leg = the risk-day leg (charges included) when present. */
-  // T-612.7 (user Q3, 9 Oct): noPnl = the desk's version: no open P&L figure (sentence, card, the ladder's Now rung); Personal
-  // trades keeps them. Risk at the stop stays (an input to the decision).
-  function plainPosition(r, {leg, stale, asOf, marketClosed, noPnl} = {}) {   // T-924: no oneR (no personal 1R, T-882)
-    const o = r || {};
-    const sell = String(o.side || '').toUpperCase() === 'SELL';
-    // T-2050: the stop in force (Tracker level_sources.in_force: your plan > your GTT > MIA rule); a tighter MIA trail is
-    // its own labelled fact. A row without an in-force answer keeps its own stop.
-    const force = o.level_sources && o.level_sources.in_force ? stopInForce(o) : null;
-    const stop = force ? force.stop : num(o.current_stop) ? o.current_stop : num(o.stop) ? o.stop : null;
-    const ruleStop = !force || force.source === 'MIA_RULE';
-    const stop0 = num(o.initial_stop) ? o.initial_stop : num(o.stop) && !o.stop_trailed ? o.stop : null;
-    const t = Array.isArray(o.targets) ? o.targets.filter(num) : [];
-    const sign = sell ? -1 : 1;
-    // 9 Oct rehearsal: ONE trade R, the Tracker's risk_now.r_multiple_now (passed through /monitor), never recomputed
-    // here from the average and the rule stop (the desk said −0.43 while Personal trades said −0.15 for the same leg).
-    const tradeR = num(o.r_multiple_now) ? o.r_multiple_now : null;
-    // the open P&L is the Tracker's fills figure; when it is UNKNOWN (fills disagree with Kite) the average is not a
-    // P&L basis either, so the ladder shows no rupees instead of a figure the P&L line calls UNKNOWN
-    const pnlKnown = num(o.pnl);
-    const size = lotWords(o.quantity, o.lot_size, o.lots);
-    const nowWords = !num(o.ltp) ? `The price now is ${UNK}.`
-      : `${stale ? `The last price was ${rs(o.ltp)} (STALE${asOf ? ` as of ${asOf}` : ''})` : marketClosed ? `The last price at the close was ${rs(o.ltp)}` : `It is now ${rs(o.ltp)}`}${noPnl ? '' : ` — open ${pnlWords(o.pnl, 'before charges')}`}${num(tradeR) ? ` (${signR(tradeR)} trade R)` : ''}.`;
-    const sentence = `You ${sell ? 'sold' : 'bought'} ${size ? `${size} ` : ''}at ${rs(o.avg_price)} (average). ${nowWords}`;
-    const move = sell ? 'rises' : 'falls';
-    let risk;
-    if (!num(stop)) risk = {text: 'No stop is set, so the possible loss cannot be measured and no stop alert can fire.', unknown: true};
-    else {
-      const withCharges = leg && num(leg.pnl_at_stop);
-      const gross = num(o.avg_price) && num(o.quantity) ? sign * (stop - o.avg_price) * Math.abs(o.quantity) : null;
-      const v = withCharges ? leg.pnl_at_stop : gross;
-      risk = !num(v) ? {text: `If the price ${move} to the stop ${rs(stop)}, the loss is ${UNK}.`, unknown: true}
-        : v >= 0 ? {text: `If the price ${move} to the stop ${rs(stop)}, you keep about ${sentenceMoney(v)} ${withCharges ? 'after charges' : 'before charges'}: the stop is past your entry.`, unknown: false}
-          : {text: `If the price ${move} to the stop ${rs(stop)}, you lose about ${sentenceMoney(Math.abs(v))} ${withCharges ? 'including charges' : 'before charges'}.`, unknown: false};
-    }
-    const cards = [
-      keyCard('Entry ₹', num(o.avg_price) ? price(o.avg_price) : UNK, 'your average price'),
-      keyCard('Now ₹', num(o.ltp) ? price(o.ltp) : UNK, stale ? `STALE${asOf ? ` · ${asOf}` : ''}` : marketClosed ? 'last price at the close' : 'Kite price', stale ? 'stale' : ''),
-      keyCard('Stop ₹', num(stop) ? price(stop) : UNK, num(stop) ? [ruleStop ? (o.stop_trailed && num(o.initial_stop) ? `trailed · at entry ${price(o.initial_stop)}` : 'current stop') : `in force · ${force.word}`,
-        force && force.trail ? `${force.trail.word} ${price(force.trail.stop)}` : ''].filter(Boolean).join(' · ') : 'no stop set', num(stop) ? '' : 'act'),
-      keyCard('Target ₹', t.length ? price(t[0]) : '—', t.length ? `T1${t[1] != null ? ` · T2 ${price(t[1])}` : ''}` : 'no target'),
-      ...(noPnl ? [] : [keyCard('P&L now', num(o.pnl) ? sentenceMoney(o.pnl, {sign: true}) : UNK, 'before charges', stale ? 'stale' : toneOf(o.pnl))]),
-      keyCard('Trade R now', num(tradeR) ? signR(tradeR) : UNK, num(tradeR) ? 'from the stop at entry' : 'Tracker: no stop at entry', num(tradeR) ? '' : 'act'),
-    ];
-    const pts = [
-      ...t.slice(0, 2).map((v, i) => ({key: `t${i + 1}`, label: `Target ${i + 1}`, price: v, kind: 'target', note: 'if reached'})),
-      {key: 'now', label: 'Now', price: o.ltp, kind: 'now', note: stale ? 'STALE' : 'last price'},
-      {key: 'entry', label: 'Entry', price: o.avg_price, kind: 'entry', note: 'your average'},
-      {key: 'stop', label: 'Stop', price: stop, kind: 'stop', note: ruleStop ? (o.stop_trailed ? 'trailed' : 'current') : `in force · ${force.word}`},
-      ...(force && force.trail ? [{key: 'trail', label: force.trail.word, price: force.trail.stop, kind: 'stop', note: 'not the stop in force'}] : []),
-      ...(num(stop0) && stop0 !== stop ? [{key: 'stop0', label: 'Stop at entry', price: stop0, kind: 'stop', note: '−1 trade R here'}] : []),
-    ];
-    const ladder = priceLadder(pts, {entry: o.avg_price, qty: pnlKnown ? o.quantity : null, side: sell ? 'SELL' : 'BUY'});
-    if (noPnl && ladder) ladder.forEach(r => { if (r.kind === 'now') { r.rupees = ''; r.tone = ''; } });
-    return {sentence, risk, cards, ladder};
   }
   /** An idea's levels (entry trigger, stop, targets) for a beginner; per-lot rupees when the lot size is known. */
   function plainIdea({entry, stop, targets, lot, side, option, short} = {}) {
@@ -381,7 +315,7 @@
   // T-1473: the ONE plain-words map shared with the web (mia/web/lib/ui-core/plain-words.js, an ES module the page hands
   // over as globalThis.MIA_PLAIN). Read when text is rendered; without it (a page that does not load it) text passes unchanged.
   const plainText = s => { const P = globalThis.MIA_PLAIN; return P && typeof s === 'string' ? P.plainText(s) : s; };
-  const MIA_FMT = Object.freeze({plainText, tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, plainPosition, plainIdea, plainIdeaRisk, priceLadder, PLAIN_TERMS, testGate, TEST_LABEL, TEST_TITLE, num, price, ist, istClock, words, eventWords, istDay, sessionDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
+  const MIA_FMT = Object.freeze({plainText, tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, plainIdea, plainIdeaRisk, priceLadder, PLAIN_TERMS, testGate, TEST_LABEL, TEST_TITLE, num, price, ist, istClock, words, eventWords, istDay, sessionDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
     approveBlockReason, lotsText, ageLabel, coarseDuration, staleAge, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows, reviewLines});
   module.exports = MIA_FMT;

@@ -4,7 +4,7 @@
 // 2026): an idea's case answers "take, watch or reject, and how big?" in urgency order: act now (Decision with the four
 // answers folded in, Size), watch (Trade levels, Against the plan, Past results), information (Option strike context,
 // This idea's alerts, AI note). How it was ranked and the idea's step facts (alert, idea, evidence, risk) are in the
-// Decision card's drawer. An open trade or an ended idea keeps its own step cards (My trade, Outcome). On a phone the case
+// Decision card's drawer. An ended idea or a closed trade keeps its own step cards (Outcome). On a phone the case
 // is Decision, Size and Trade levels only. Facts only from the model; this file draws them.
 import FactRows from '@/components/ui/FactRows';
 import {factLabel, factValue} from '@/lib/ui-core/fact-format.js';
@@ -140,7 +140,7 @@ export function caseCards(row, ctx) {
     body: <OptionWallsLine row={row} now={ctx.now} staleAfterS={ctx.staleAfterS ?? null} learn={ctx.learn} />}});
   out.push({key: 'events', card: {id: 'events', title: V.CARD_NAMES.events, body: eventsBody(M.caseEvents(row, ctx.isAcked))}});
   out.push({key: 'ai', card: {id: 'ai', title: V.CARD_NAMES.ai, body: <AiNote core={ctx.aiCore} row={row} brief />, full: <AiNote core={ctx.aiCore} row={row} />}});
-  // an open trade's or an ended idea's own steps (My trade, Outcome, ...) stay cards of their own
+  // an ended idea's or a closed trade's own steps (Outcome, ...) stay cards of their own
   // (how it was ranked rides in the first one's drawer: drawer only, never a card face)
   if (!ideaCase) {
     cards.forEach((c, i) => {

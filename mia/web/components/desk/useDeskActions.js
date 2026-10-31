@@ -1,7 +1,7 @@
 'use client';
 // T-1574: the Desk's writes, the SAME endpoints and bodies as the old Desk (desk-v2.js decide / doAck / doSnooze /
-// postLink / adopt): Monitor this idea / Reject record a decision (POST /inbox/{event_id}/approve|reject), acknowledge and
-// snooze mark an alert, "I took this" / Skip / Track with this plan are bookkeeping links, a process note is the user's
+// postLink): Monitor this idea / Reject record a decision (POST /inbox/{event_id}/approve|reject), acknowledge and
+// snooze mark an alert, "I took this" / Skip are bookkeeping links, a process note is the user's
 // own review record (T-1657). Every write is one click (one
 // request per item at a time: a double click never sends a second POST). Nothing here places, modifies or cancels an
 // order; the server records and refuses remote writes on its own.
@@ -78,19 +78,6 @@ export function useDeskActions(readOnly) {
       setTimeout(() => refresh('monitor'), 800);
     } catch (e) { say(key, `${F.words(action)} failed: ${e.message}`); }
   });
-  const adopt = (act, reason) => once(`adopt:${act.positionId}:${act.ideaId}`, async () => {
-    if (readOnly || !act.ideaId || !act.positionId) return;
-    const key = `adopt:${act.positionId}:${act.ideaId}`;
-    say(key, 'Checking the match…');
-    try {
-      await post(`${API}/links/adopt?mode=live`, {idea_id: act.ideaId, position_id: act.positionId, ...(reason ? {override_reason: reason} : {})});
-      say(key, reason ? '✓ adopted after entry · override recorded · nothing ordered' : '✓ adopted after entry · bookkeeping only, nothing ordered');
-      setTimeout(() => refresh('monitor'), 800);
-    } catch (e) {
-      const need = /Adoption needs an override reason \(at least (\d+) characters\)/i.exec(e.message || '');
-      say(key, need ? `override:${need[1]}` : `Track with this plan failed: ${e.message}`);
-    }
-  });
   // T-1657: the user's process note on an idea (POST /ideas/{idea_id}/process); the server checks the vocabulary and
   // limits and its refusal reaches the form as the thrown message. One request per idea at a time.
   const processBusy = useRef(new Set());
@@ -101,7 +88,7 @@ export function useDeskActions(readOnly) {
     try { return await post(`${API}/ideas/${encodeURIComponent(ideaId)}/process?mode=live`, body); }
     finally { processBusy.current.delete(ideaId); }
   };
-  return {feedback, localAcks, decide, ack, snooze, link, adopt, saveProcess};
+  return {feedback, localAcks, decide, ack, snooze, link, saveProcess};
 }
 
 /** The feedback key of one step action (the text shown beside its buttons). */
@@ -111,6 +98,5 @@ export function feedbackKey(act, row) {
   if (act.id === 'snooze') return `snooze:${act.group}`;
   if (act.id === 'took') return `link:enter:${act.link ?? row?.src?.link_id}`;
   if (act.id === 'skip') return `link:skip:${act.link}`;
-  if (act.id === 'adopt') return `adopt:${act.positionId}:${act.ideaId}`;
   return `act:${act.id}`;
 }

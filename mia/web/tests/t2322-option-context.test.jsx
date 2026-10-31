@@ -12,7 +12,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {CONTEXT_NOTE, NOT_TESTED, OI_LEARN, chainContext, optionCardLine, wallPlacement} from '../lib/option-context.js';
 import {OI_TOGGLES, oiOverlay} from '../components/chart/oi-levels.js';
-import OptionWallsLine, {optionSubjectOf} from '../components/desk/OptionWallsLine.jsx';
+import OptionWallsLine, {optionSubjectOf, strikeContextLine} from '../components/desk/OptionWallsLine.jsx';
 import {INSIGHT_QUERIES} from '../hooks/useMarketInsight';
 import {pageOrder} from '../lib/urgency.js';
 
@@ -106,34 +106,46 @@ describe('T-2322 the Desk option-card line', () => {
     expect(optionSubjectOf({kind: 'idea', src: {payload: {contract: {...contract, option_type: null}}}, idea: null})).toBeNull();
   });
 
-  it('live 30 Oct: your open index option and a contract waiting for its trigger get the line too', () => {
-    // the Tracker's /monitor active row (NIFTY NOV 22850 CE, your own trade: no idea linked) names underlying, strike and type
-    const position = {kind: 'position', src: {tradingsymbol: 'NIFTY26NOV22850CE', kind: 'OPTION', underlying: 'NIFTY', strike: 22850, option_type: 'CE', idea: null}};
-    expect(optionSubjectOf(position)).toEqual({underlying: 'NIFTY', strike: 22850, optionType: 'CE', stop: null});
-    const linked = {...position, src: {...position.src, idea: {idea_id: 'I2', underlying_invalidation: 22800}}};
-    expect(optionSubjectOf(linked).stop).toBe(22800);
-    expect(optionSubjectOf({kind: 'position', src: {tradingsymbol: 'NIFTY26NOVFUT', kind: 'FUTURE', underlying: 'NIFTY'}})).toBeNull();
+  it('live 30 Oct: a contract waiting for its trigger gets the line too; an open trade has none on the Desk (T-2507 B2: Trades)', () => {
+    expect(optionSubjectOf({kind: 'position', src: {tradingsymbol: 'NIFTY26NOV22850CE', kind: 'OPTION', underlying: 'NIFTY', strike: 22850, option_type: 'CE', idea: null}})).toBeNull();
     const watch = {kind: 'watch', src: {payload: {contract: {underlying: 'NIFTY', strike: 22900, option_type: 'CE'}}}, waitFacts: {voidAt: 22880}};
     expect(optionSubjectOf(watch)).toEqual({underlying: 'NIFTY', strike: 22900, optionType: 'CE', stop: 22880});
     expect(optionSubjectOf({kind: 'watch', src: {payload: {symbol: 'NIFTY', bullish_above: 22961.95}}})).toBeNull();   // index levels: no contract
     const client = new QueryClient({defaultOptions: {queries: {retry: false, gcTime: Infinity}}});
     const chain = {...CHAIN, walls: {...CHAIN.walls, support_strike: 22800, resistance_strike: 23000}, strike_comparison: []};
     client.setQueryData(INSIGHT_QUERIES.oi('NIFTY').queryKey, chain);
-    const html = renderToStaticMarkup(<QueryClientProvider client={client}><OptionWallsLine row={position} now={NOW} staleAfterS={120} /></QueryClientProvider>);
+    const html = renderToStaticMarkup(<QueryClientProvider client={client}><OptionWallsLine row={watch} now={NOW} staleAfterS={120} /></QueryClientProvider>);
     expect(html).toMatch(/data-testid="option-walls-line"[^>]*data-state="ready"/);
-    expect(text(html)).toContain('NIFTY option chain: your 22,850 CE strike is between today');
-    expect(text(html)).toMatch(/22,800 put wall[\s\S]*23,000 call wall/);
+    expect(text(html)).toContain('NIFTY: your 22,900 CE strike is between the most put positions (22,800) and the most call positions (23,000)');
     client.clear();
   });
 
-  it('renders the line from the chart\'s chain read (same query key) and adds the chart\'s Learn words in Learn mode', () => {
+  // T-2507 B2 (design 8.2 / 8.3): the line says what the positions at the strike are doing in option-context.js words
+  // ("Calls being written at 25,400"), never OI, wall, writer or buyer on the face; the untested note is the tooltip.
+  // Fails on the old code: the line was optionCardLine's "today's 25,300 call wall (most call OI)" with no build-up words.
+  it('says where the strike sits and what positions there are doing, in plain words', () => {
+    const atm = {data: [{symbol: 'NIFTY', strikes_matrix: [{strike: 25400, call: {buildup: 'SHORT_BUILDUP'}, put: {buildup: 'LONG_BUILDUP'}}]}]};
+    const line = strikeContextLine(option(25400, 'CE', 25050), CHAIN, atm, {nowMs: NOW, staleAfterS: 120});
+    expect(line).toMatchObject({state: 'ready', asOf: Date.parse(CHAIN.timestamp), title: CONTEXT_NOTE});
+    expect(line.text).toBe('NIFTY: your 25,400 CE strike is above the most call positions (25,300) · Calls being written at 25,400 · '
+      + 'underlying stop 25,050 is between the most put positions (25,000) and the most call positions (25,300) · as of 11:40 · context, not a signal');
+    expect(strikeContextLine(option(24900, 'PE'), CHAIN, atm, {nowMs: NOW}).text).toMatch(/^NIFTY: your 24,900 PE strike is below the most put positions \(25,000\) · as of/);
+    expect(strikeContextLine(option(25300, 'PE'), CHAIN, null, {nowMs: NOW}).text).toMatch(/strike is at the most call positions · as of/);
+    for (const l of [line, strikeContextLine(option(25000, 'PE'), CHAIN, atm, {nowMs: NOW})]) expect(l.text).not.toMatch(/\bOI\b|wall|writer|buyer|build-?up/i);
+    expect(strikeContextLine(option(1500, 'CE', null, 'RELIANCE'), null, null).text).toBe('Option strike context: option chain built for indices only.');
+    expect(strikeContextLine(option(25400), null, null, {error: 'HTTP 503'}).text).toBe('Option chain of NIFTY unavailable (HTTP 503).');
+    expect(strikeContextLine({underlying: 'NIFTY', strike: 25000, optionType: 'FUT'}, CHAIN, atm)).toBeNull();
+  });
+
+  it('renders the line from the chart\'s chain read (same query keys) and adds the chart\'s Learn words in Learn mode', () => {
     const client = new QueryClient({defaultOptions: {queries: {retry: false, gcTime: Infinity}}});
     client.setQueryData(INSIGHT_QUERIES.oi('NIFTY').queryKey, CHAIN);
+    client.setQueryData(INSIGHT_QUERIES.atm().queryKey, {data: [{symbol: 'NIFTY', strikes_matrix: [{strike: 25400, call: {buildup: 'LONG_BUILDUP'}}]}]});
     const contract = {underlying: 'NIFTY', strike: 25400, option_type: 'CE'};
     const row = {kind: 'waiting', src: {idea: {contract}}};
     const html = renderToStaticMarkup(<QueryClientProvider client={client}><OptionWallsLine row={row} now={NOW} staleAfterS={120} learn /></QueryClientProvider>);
     expect(html).toMatch(/data-testid="option-walls-line"[^>]*data-state="ready"/);
-    expect(text(html)).toContain("your 25,400 CE strike is above today's 25,300 call wall (most call OI) · as of 11:40");
+    expect(text(html)).toContain('your 25,400 CE strike is above the most call positions (25,300) · Calls being bought at 25,400 · as of 11:40');
     expect(text(html)).toContain(text(OI_LEARN.support));
     expect(text(html)).toContain(text(OI_LEARN.resist));
     const plain = renderToStaticMarkup(<QueryClientProvider client={client}><OptionWallsLine row={row} now={NOW} /></QueryClientProvider>);

@@ -35,8 +35,9 @@ describe('desk-view.js: the chart of a row (shared by both Desks)', () => {
     expect(V.chartSourceOf({key: 'x'})).toBeNull();
   });
   it('the levels drawn on it: entry, stop and at most three targets; unknown levels left out', () => {
-    const row = {kind: 'position', src: {avg_price: 100, current_stop: 90, targets: [130, 150, 170, 190]}};
+    const row = {kind: 'waiting', src: {idea: {entry: 100, stop: 90, targets: [130, 150, 170, 190]}}};
     expect(V.chartLevelList(row).map(l => `${l.key}:${l.price}:${l.tone}`)).toEqual(['Entry:100:info', 'SL:90:crit', 'T1:130:dec', 'T2:150:dec', 'T3:170:dec']);
+    expect(V.chartLevelList({kind: 'position', src: {avg_price: 100, current_stop: 90}})).toEqual([]);   // T-2507 B2: no trade on the Desk
     expect(V.chartLevelList({kind: 'paper', src: {entry: null, stop: 0, targets: []}})).toEqual([]);
   });
 });
@@ -44,7 +45,7 @@ describe('desk-view.js: the chart of a row (shared by both Desks)', () => {
 describe('desk-view.js: TEST data, the daily cap and the flood line', () => {
   it('the TEST DATA line names the replay and says it is never forwarded or approvable', () => {
     expect(V.testBanner({label: 'TEST / HISTORICAL REPLAY (SIMULATED)', replay: {default_sessions: ['2026-10-05']}}))
-      .toBe('TEST DATA · TEST / HISTORICAL REPLAY (SIMULATED) (2026-10-05) · never forwarded, never approvable · your live trades stay on top · press Live to return');
+      .toBe('TEST DATA · TEST / HISTORICAL REPLAY (SIMULATED) (2026-10-05) · never forwarded, never approvable · your live trades stay on Trades · press Live to return');
   });
   it('the cap line folds today\'s later ideas and opens them on click', () => {
     expect(V.capLineOf({capped: 0}, 1, false)).toBeNull();
@@ -76,10 +77,12 @@ describe('desk-view.js: TEST data, the daily cap and the flood line', () => {
     expect(V.displayMarks({lanes, rows, flood: null})).toEqual({shown: ['7', 'c1', 'a1'], collapsed: [], capped: ['9']});
     expect(V.displayMarks({lanes, rows, flood: {groups: []}})).toEqual({shown: ['7', 'c1'], collapsed: ['a1'], capped: ['9']});
   });
-  it('the phone tabs: your trades, every idea section (T-2129: named with the lane words)', () => {
-    const lanes = [{id: 'active', total: 12}, {id: 'decide', total: 3}, {id: 'entry', total: 2}, {id: 'done', total: 5}];
-    expect(V.phoneTabCounts(lanes).map(t => t.text)).toEqual(['Trades 12', 'Ready / watch 10']);   // T-2129: was 'Ideas 10'
-    expect(V.phoneTabOf('held')).toBe('ideas');
+  // T-2507 B2 (lead, 31 Oct 2026): one tab per Desk lane; your open trades are on Trades. Old code: a 'Trades' tab first.
+  it('the phone tabs: one per Desk lane, named and counted with the lane words; no trades tab', () => {
+    const lanes = [{id: 'decide', total: 3}, {id: 'watch', total: 2}, {id: 'done', total: 5}];
+    expect(V.phoneTabCounts(lanes).map(t => t.text)).toEqual(['Ready 3', 'Not takeable now 2', 'Done today 5']);
+    expect(V.PHONE_TABS.map(([id]) => id)).toEqual(['decide', 'watch', 'done']);
+    expect(V.phoneTabOf('watch')).toBe('watch');
   });
 });
 

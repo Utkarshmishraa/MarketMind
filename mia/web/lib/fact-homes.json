@@ -111,7 +111,7 @@
       "allowed_links": ["/dashboard", "/chart"]},
     {"id": "strike-context", "kind": "fact", "name": "Option strike context of the selected idea (one line)",
       "home": {"page": "/orchestrator", "card": "Option strike context"},
-      "module": "lib/option-context.js", "function": "optionCardLine",
+      "module": "components/desk/OptionWallsLine.jsx", "function": "strikeContextLine",
       "derived_from": ["option-walls"], "allowed_links": []},
     {"id": "news-stories", "kind": "fact", "name": "News stories matched to symbols",
       "home": {"page": "/news", "card": "Stories by group (and the ?symbol= filter)"},

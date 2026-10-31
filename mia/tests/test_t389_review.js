@@ -7,6 +7,7 @@ const path = require('node:path');
 const {test} = require('node:test');
 const dash = path.join(__dirname, '../web/lib/desk-logic');
 const M = require(path.join(dash, 'desk-model.js'));
+const R = require(path.join(dash, 'desk-rows.js'));
 const T = require(path.join(dash, 'desk-tour.js'));
 
 const NOW = Date.parse('2026-10-13T06:00:00Z');   // Tue 13 Oct 2026 11:30 IST (SIMULATED clock)
@@ -93,7 +94,7 @@ test('cap line: today\'s new ideas past the daily cap fold at the bottom of To a
   assert.deepEqual(lane(open).rows.map(r => [r.key, Boolean(r.capped)]), [['q:B', false], ['q:C', false], ['q:A', true]]);   // the capped card stays below
   assert.equal(lane(M.buildDesk(s, {now: NOW, alertCap: null})).capped, 0);
   assert.equal(lane(M.buildDesk({...s, testQueue: s.monitor.queue}, {now: NOW, test: true, alertCap: 1})).capped, 0);
-  assert.equal(M.buildDesk(s, {now: NOW, alertCap: 1}).lanes.find(l => l.id === 'active').rows.length, 1);   // own trades untouched
+  assert.equal(R.buildDesk(s, {now: NOW, alertCap: 1}).lanes.find(l => l.id === 'active').rows.length, 1);   // own trades untouched (Charts rail)
 });
 
 test('flood mode: ACTION alerts grouped by type all day; CRITICAL never grouped; alerts on no row are listed', () => {
@@ -102,12 +103,14 @@ test('flood mode: ACTION alerts grouped by type all day; CRITICAL never grouped;
       {event_id: 'd1', event_at: iso(3), event_type: 'WATCH_LOST', tier: 'action'}]);   // T-890: a live no-row type (DAILY_BUDGET_LOW is retired)
   const calm = M.buildDesk(src({monitor: monitor({alerts})}), {now: NOW});
   assert.equal(calm.flood, null);
-  assert.equal(calm.byKey.get('pos:p1').alerts.filter(g => g.tier === 'action').length, 3);   // 20 min apart > 300 s window
+  assert.equal(R.buildDesk(src({monitor: monitor({alerts})}), {now: NOW}).byKey.get('pos:p1').alerts.filter(g => g.tier === 'action').length, 3);   // 20 min apart > 300 s window
   const fl = M.buildDesk(src({monitor: monitor({alerts, alert_stats: {flood: true, flood_threshold: 10, window_minutes: 10, current_window: 14}})}), {now: NOW});
-  const row = fl.byKey.get('pos:p1');
+  const row = R.buildDesk(src({monitor: monitor({alerts, alert_stats: {flood: true, flood_threshold: 10, window_minutes: 10, current_window: 14}})}), {now: NOW}).byKey.get('pos:p1');
   assert.equal(row.alerts.filter(g => g.tier === 'action').length, 1); assert.equal(row.alerts.find(g => g.tier === 'action').count, 3);
   assert.equal(row.alerts.filter(g => g.tier === 'critical').length, 2);
   assert.deepEqual(fl.flood.groups.map(g => [g.type, g.events, g.rows]), [['STOP_NEAR', 3, 1], ['WATCH_LOST', 1, 0]]);
+  // T-2507 B2: a group on your trade selects no Desk row (the trade is on Trades)
+  assert.deepEqual(fl.flood.groups.map(g => g.firstKey), [null, null]);
   assert.deepEqual(fl.looseOpen.map(g => g.id), ['d1']);
 });
 
