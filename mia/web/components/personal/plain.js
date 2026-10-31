@@ -4,6 +4,7 @@
 // Nothing new is computed that the file did not already show; unknown stays UNKNOWN with its reason, never zero.
 import {DASH, displayNameOf, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum} from '@/lib/personal-trades';
 import {plainText} from './plain-basis';
+import {tradeRisk} from '@/lib/open-risk';
 import stopForce from '@/lib/stop-in-force.js';   // T-2050: the one stop of an open leg
 import fmtCore from '@/lib/desk-logic/fmt-core.js';   // T-2376: the one per-lot money rule
 import {entryStopOf, fmtTradeR, isOption, istHM, stopSourceWord, underlyingLine, UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE} from './model';
@@ -51,26 +52,22 @@ export function openSentence(p = {}, {stale, lastSync} = {}) {
 
 /** "If the price falls to the stop …, you lose about …" from the Tracker's risk at the current stop (charges included). */
 export function riskSentence(p = {}) {
-  const r = p.risk_now || {};
-  const move = sideOf(p) === 'SELL' ? 'rises' : 'falls';
-  if (!isNum(r.stop)) return {text: 'No stop is set, so the possible loss cannot be measured and no stop alert can fire.', unknown: true};
+  // T-2507 C: the figures are lib/open-risk.js tradeRisk's (the one reader of the money at the stop); this only words them
+  const t = tradeRisk(p), why = p.risk_now?.reason;
+  const sell = sideOf(p) === 'SELL';
+  if (t.state === 'nostop') return {text: 'No stop is set, so the possible loss cannot be measured and no stop alert can fire.', unknown: true};
   // T-2228 (live 29 Oct, RELIANCE NOV 1200 CE: "If the price falls to MIA rule stop 38.15" while the price was 27.70):
   // a price already past the stop (below it for a buy, above it for a short) says the stop is passed, never "if"
-  const sell = sideOf(p) === 'SELL';
-  if (isNum(p.ltp) && (sell ? Number(p.ltp) > Number(r.stop) : Number(p.ltp) < Number(r.stop))) {
-    return {text: `The price ${rs(p.ltp)} is already ${sell ? 'above' : 'below'} ${stopSourceWord(r.stop_source)} ${rs(r.stop)}: the stop has been passed.`, unknown: false, passed: true};
+  if (t.passed) return {text: `The price ${rs(p.ltp)} is already ${sell ? 'above' : 'below'} ${stopSourceWord(t.source)} ${rs(t.stop)}: the stop has been passed.`, unknown: false, passed: true};
+  const where = `If the price ${sell ? 'rises' : 'falls'} to ${stopSourceWord(t.source)} ${rs(t.stop)}`;
+  // T-2050 (live 29 Oct, RELIANCE NOV 1200 CE): the result at the stop is directional. With charges unknown the Tracker's
+  // gross figure (risk_now.gross_at_stop, before charges) is said as such; a stop past the entry keeps a gain, not a loss.
+  if (t.state === 'unknown') {
+    if (t.gross === null) return {text: `${where}, the loss is ${UNKNOWN}${why ? ` (${why})` : ''}.`, unknown: true};
+    return {text: `${where}, you ${t.gross >= 0 ? 'keep' : 'lose'} about ${abs(t.gross)} before charges (${why ? `charges ${UNKNOWN}: ${why}` : `charges ${UNKNOWN}`}).`, unknown: false};
   }
-  const where = `If the price ${move} to ${stopSourceWord(r.stop_source)} ${rs(r.stop)}`;
-  // T-2050 (live 29 Oct, RELIANCE NOV 1200 CE: "the loss is not known" at the stop 38.15 above the 32.15 entry while the
-  // ladder showed +6,000 there): the result at the stop is directional. With charges unknown the Tracker's gross figure
-  // (risk_now.gross_at_stop, before charges) is said as such; a stop past the entry keeps a gain, it is not a loss.
-  if (!isNum(r.risk_at_stop)) {
-    if (!isNum(r.gross_at_stop)) return {text: `${where}, the loss is ${UNKNOWN}${r.reason ? ` (${r.reason})` : ''}.`, unknown: true};
-    const g = Number(r.gross_at_stop), why = r.reason ? `charges ${UNKNOWN}: ${r.reason}` : `charges ${UNKNOWN}`;
-    return {text: `${where}, you ${g >= 0 ? 'keep' : 'lose'} about ${abs(g)} before charges (${why}).`, unknown: false};
-  }
-  if (Number(r.risk_at_stop) <= 0) return {text: `${where}, you keep about ${abs(-Number(r.risk_at_stop))} including charges.`, unknown: false};
-  return {text: `${where}, you lose about ${abs(r.risk_at_stop)} including charges.`, unknown: false};
+  if (t.state === 'locked') return {text: `${where}, you keep about ${abs(-t.value)} including charges.`, unknown: false};
+  return {text: `${where}, you lose about ${abs(t.value)} including charges.`, unknown: false};
 }
 
 const card = (key, label, value, sub, t, unknown) => ({key, label, value, sub, tone: t, unknown: Boolean(unknown)});

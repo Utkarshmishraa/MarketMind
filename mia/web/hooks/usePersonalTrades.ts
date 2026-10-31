@@ -8,7 +8,7 @@
 // - positions every 15 s (in session too, T-1767 G10 lead decision; 5 s only while the phase is unknown and a position is
 //   open; personalPollMs; the positions dataset);
 // - live prices every 1 s while a position is open (LIVE_PRICES_MS; the prices dataset);
-// - Kite positions every 15 s, risk-day every 60 s;
+// - Kite positions every 15 s (the money at risk is on each position, risk_now; the header reads risk-day itself);
 // - off-market (the shell's session/mode answer, lib/poll-cadence) every read above at most every 15 min (time-awareness
 //   G10 #1: 1 s prices + 5 s positions all night with a carried position were ~4,300 requests an hour per browser);
 // - closed trades every 30 s only while the exchange session is open (PERSONAL_TRADES_SESSION_POLL_MS), as the lean
@@ -65,13 +65,12 @@ export function personalAnalyticsQuery(period: string, enabled: boolean) {
 
 /** All reads of the page. `plan` is model.readPlan({view}); `range` the Earlier lane's dates; `period` Performance's;
  * `selectedId` the selected trade: when it is a closed leg of the lean list, its whole file is read and laid over it. */
-export function usePersonalTrades({plan, range, period, selectedId = null}: {plan: {analytics: boolean; riskDay: boolean}; range: Range; period: string;
+export function usePersonalTrades({plan, range, period, selectedId = null}: {plan: {analytics: boolean}; range: Range; period: string;
   selectedId?: string | null}) {
-  // the positions, prices and risk-day datasets (query-core DATASETS): the same reads as the shell, Charts and Portfolio
+  // the positions and prices datasets (query-core DATASETS): the same reads as the shell, Charts and Portfolio
   const positionsQ = useQuery(datasetQuery<Body>('personalPositions') as any) as any;
   const positions = pollState<Body>(positionsQ);
   const live = pollState<Body>(useQuery(datasetQuery<Body>('personalPrices', {enabled: hasOpenPosition(positions.data), select: withReceivedAt}) as any) as any);
-  const riskDay = pollState<Body>(useQuery(datasetQuery<Body>('riskDay', {enabled: plan.riskDay}) as any) as any);
   const kitePositions = pollState<Body>(useQuery(kitePositionsQuery()));
   const sessionOpen = marketPhase(useShellSession()) === 'session';   // the shell's one session/mode answer
   const tradesQ = useQuery(personalTradesQuery(range, sessionOpen));
@@ -85,7 +84,7 @@ export function usePersonalTrades({plan, range, period, selectedId = null}: {pla
   const trades = {...listed, data: merged,
     error: problem || (tradesQ.error ? (tradesQ.error as Error).message || 'unavailable' : '')};
   const analytics = pollState(useQuery(personalAnalyticsQuery(period, plan.analytics)));
-  return {positions, live, riskDay, kitePositions, trades, analytics, trade};
+  return {positions, live, kitePositions, trades, analytics, trade};
 }
 
 /** Writes: Sync now, my own-trade plan, the Console tradebook import. Each re-reads what it changed. */

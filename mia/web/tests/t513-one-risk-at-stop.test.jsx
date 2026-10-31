@@ -3,9 +3,7 @@
 // facts-only shapes (T-885: no 1R or daily budget).
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
-import { riskNowLine } from '../lib/personal-trades.js';
 import { riskSentence } from '../components/personal/plain.js';
-import { stopRisk } from '../components/personal/model.js';
 // T-2507: the header total and each Trades row read the one module lib/open-risk.js
 import { openRiskTotal, tradeRisk } from '../lib/open-risk.js';
 
@@ -22,18 +20,17 @@ const riskDay = { daily_budget: null, one_r: null, one_r_available: null, realis
 
 describe('T-513 one risk at the stop, one open-risk figure', () => {
   it('Personal trades and the desk read the same risk at the current stop (₹8,563.48), never 3,155.75 or 45,045', () => {
-    expect(riskNowLine(item).text).toContain('₹8,563.48');
+    expect(tradeRisk(item).value).toBe(8563.48);
     expect(riskSentence(item).text).toContain('₹8,563.48');
     expect(desk.riskAtStopNow(item, null)).toBe(8563.48);
     expect(desk.riskAtStopNow(monitorRow, riskDay)).toBe(8563.48);
-    expect(JSON.stringify([riskNowLine(item), riskSentence(item)])).not.toMatch(/3,155\.75|45,045/);
+    expect(JSON.stringify([tradeRisk(item), riskSentence(item)])).not.toMatch(/3,155\.75|45,045/);
   });
   it('the header total and the Trades row show the same risk (GET /risk-day open_risk = the leg risk_now), no budget', () => {
     const panel = openRiskTotal(riskDay);
     expect(panel).toMatchObject({ risk: 8563.48, state: 'ok' });
     expect(panel.text).toBe('1 open · ₹8,563 at stops');
     expect(tradeRisk(item)).toMatchObject({ value: 8563.48, text: '₹8,563 to stop' });
-    expect(stopRisk({ riskDay }).text).toBe('₹8,563.48');
-    expect(JSON.stringify([panel, stopRisk({ riskDay })])).not.toMatch(/budget|1R|account R|R \(acct\)/i);
+    expect(JSON.stringify([panel, tradeRisk(item)])).not.toMatch(/budget|1R|account R|R \(acct\)/i);
   });
 });

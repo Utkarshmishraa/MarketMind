@@ -6,8 +6,9 @@
 import Popover from '../ui/Popover';
 import {
   DASH, IN, LEVELS_LABEL, displayNameOf, eventLabel, fmtHold, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum,
-  kiteExpiryLabel, outcomeLabel, riskNowLine, sizingOf, sortedEvents, verdictOf,
+  kiteExpiryLabel, outcomeLabel, sizingOf, sortedEvents, verdictOf,
 } from '@/lib/personal-trades';
+import {tradeRisk} from '@/lib/open-risk';
 import {formatNumber} from '@/lib/ui-core/intl-cache.js';
 import CopyKiteSymbol from './CopyKiteSymbol';
 import PnlContractFigures from './PnlContractFigures';
@@ -230,11 +231,11 @@ function Review({p, ctx}) {
   </>;
 }
 
-/** Step 4: the stop trade R uses (recorded at entry), the current stop, risk now and per lot in ₹, Kite cash (facts, T-885). */
+/** Step 4: the stop trade R uses (recorded at entry), the current stop, the money to the stop (lib/open-risk.js tradeRisk) and per lot in ₹ (facts, T-885). */
 function Risk({p, ctx, open}) {
   const entry = entryStopOf(open ? p : {...p, exit_at: p.exit_at ?? null});
   const sizing = open ? sizingOf(p) : null;
-  const risk = open ? riskNowLine(p) : null;
+  const risk = open ? tradeRisk(p) : null;
   const qty = isNum(p.quantity) ? Math.abs(Number(p.quantity)) : null, lot = isNum(p.lot_size) ? Number(p.lot_size) : null;
   return <>
     {open && !isNum(p.risk_now?.stop) ? <p className={styles.warn}>NO STOP: risk and trade R cannot be measured and no stop alert can fire.</p> : null}
@@ -242,9 +243,9 @@ function Risk({p, ctx, open}) {
     <KV items={[
       ['Stop recorded at entry (trade R uses this)', entry.stop != null ? `${fmtPrice(entry.stop)} · ${stopSourceWord(entry.source)}${entry.at ? ` · ${istHM(entry.at)}` : ''}` : `${UNKNOWN_VALUE}: none recorded`],
       open ? ['Current stop', isNum(p.risk_now?.stop) ? `${fmtPrice(p.risk_now.stop)} · ${stopSourceWord(p.risk_now.stop_source)}` : `${UNKNOWN_VALUE}: no stop set`] : null,
-      open ? ['Risk at the current stop', plainBasis(risk.text).text, risk.unknown ? 'act' : undefined, risk.title] : null,
+      open ? ['Money to the current stop', risk.state === 'unknown' ? `${UNKNOWN_VALUE}: ${plainBasis(risk.reason).text}` : risk.text, ['unknown', 'nostop'].includes(risk.state) ? 'act' : undefined,
+        [risk.title, risk.entryCharges !== null ? `entry charges ${fmtRupees(risk.entryCharges, {signed: false})}, exit charges ${fmtRupees(risk.exitCharges, {signed: false})}, exit slippage ${fmtRupees(risk.exitSlippage, {signed: false})}` : ''].filter(Boolean).join(': ')] : null,
       open ? ['Risk per lot (entry stop, gross)', sizing && isNum(sizing.oneLotRisk) ? fmtRupees(sizing.oneLotRisk, {signed: false}) : `${UNKNOWN_VALUE}: no stop recorded at entry`, undefined, sizing?.text || undefined] : null,
-      open && ctx.strip?.cash ? ['Kite cash', ctx.strip.cash.text.replace(/^Kite cash /, ''), ctx.strip.cash.value === null ? 'act' : undefined] : null,
       open ? ['Lots held', qty != null && lot ? fmtInt(qty / lot) : DASH] : null,
     ]} />
     <p className={styles.note}>When both existed at entry, trade R uses the MIA rule stop (as the Tracker does); otherwise your first stop. Risk now uses the farther stop from price, with entry and exit charges and exit slippage.</p>
