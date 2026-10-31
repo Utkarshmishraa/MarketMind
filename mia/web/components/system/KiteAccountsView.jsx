@@ -5,13 +5,15 @@
 //               Kite API use (each family against its documented limit) · Broker accounts and holdings import
 // Was the Kite tab (settings/Settings.jsx: account facts, the key-rule table, the strategies register, the data and system
 // sections) and the Accounts tab: account cash is the Desk Size card's (8.1), every setting is on Storage and settings,
-// the register is Backtest's, the machine facts are Health's. Container only: the Kite status, the operations board's
-// limiter counts and the broker accounts -> kite-accounts-model.js / settings/model.js kiteTabView -> PageLayout.
+// the register is Backtest's, the machine facts are Health's. Container only: the operations board (T-2514: its
+// header.readiness kite item is the one Kite reading; its limiter counts), the broker's Kite status (key saved, login
+// time) and the broker accounts -> kite-accounts-model.js / settings/model.js kiteTabView -> PageLayout.
 // Writes only what the owner presses (save the key, log in, disconnect, the account forms); places no order.
 import {useEffect, useState} from 'react';
 import {PageLayout, Chip} from '@/components/ui';
 import {completeKiteWithSavedSecret} from '@/lib/api-client';
 import {phaseOf} from '@/lib/session-phase';
+import {kiteItem} from '@/lib/readiness';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
 import {useBrokerAccounts, useKiteStatus} from '@/hooks/useSystem';
 import {consumeRequestToken} from '../../app/kite-callback/consume';
@@ -47,11 +49,13 @@ export default function KiteAccountsView({config}) {
   const kite = useKiteStatus({enabled: !dev});
   const board = useOpsBoard();
   const accounts = useBrokerAccounts();
-  const notice = useTokenNotice(() => kite.refetch());
+  const refetch = () => { kite.refetch(); board.refetch(); };
+  const notice = useTokenNotice(refetch);
   const now = Date.now();
-  const state = !dev && kite.status === 'pending' ? null
-    : kiteTabView({status: kite.isError ? null : kite.data, statusError: kite.error?.message || '', phase: phaseOf(config, now),
-      machineRole: config?.machine?.role, now});
+  const item = board.isError ? null : kiteItem(board.data?.header);
+  const state = !item && board.isPending ? null
+    : kiteTabView({item, status: kite.isError ? null : kite.data || null, error: board.error?.message || (item ? '' : 'the readiness answer did not arrive'),
+      phase: phaseOf(config, now), now});
   const usage = board.isError ? null : board.data ? board.data.header?.kite_usage || null : undefined;
   const kpis = kiteAccountsKpis({state, usage, boardFailed: board.isError, accounts: accounts.isError ? null : accounts.data,
     accountsFailed: accounts.isError});
@@ -59,7 +63,7 @@ export default function KiteAccountsView({config}) {
   const cards = [
     {id: 'kite-connection', title: 'Kite connection', urgency: state?.attention ? 'act' : 'info',
       chip: state ? <Chip tone={TONE[state.tone] || 'info'}>{state.tag}</Chip> : null,
-      body: state ? <KiteConnection state={state} status={kite.isError ? null : kite.data} redirect={config?.kiteRedirect} onChanged={() => kite.refetch()} />
+      body: state ? <KiteConnection state={state} status={kite.isError ? null : kite.data} redirect={config?.kiteRedirect} onChanged={refetch} />
         : <p className="ui-state" role="status">Reading the Kite status…</p>},
     {id: 'kite-use', title: 'Kite API use', urgency: summary.tone === 'critical' ? 'act' : summary.tone === 'action' && usage ? 'watch' : 'info',
       ...(board.data?.computed_at ? {asOf: board.data.computed_at, staleAfterS: 120} : {}),

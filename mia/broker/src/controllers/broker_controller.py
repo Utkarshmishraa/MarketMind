@@ -91,7 +91,7 @@ def _live_machine_only() -> None:
     """T-490: save key/secret, open Kite login and the token exchange run only on the live machine (CLAUDE.md "No
     Kite on the dev machine": Kite allows one session per API key, so a dev login logs the live machine out).
     Unknown role fails closed. Disconnect and status stay available everywhere."""
-    from src.services.machine_role import kite_login_refusal
+    from src.services.kite_login import kite_login_refusal
 
     reason = kite_login_refusal()
     if reason:

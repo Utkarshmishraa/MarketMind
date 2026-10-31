@@ -355,6 +355,8 @@ services:
       # Kite history calls). Set 'measure' for one session to compare, the code default is kite_history.
       ORCHESTRATOR_UNDERLYING_BARS: engine
       ORCHESTRATOR_DB_PATH: /var/lib/mia/orchestrator/orchestrator.sqlite3
+      # T-2514: the machine role (shared/machine_role.py): on a dev PC "no Kite login" is readiness information, by design
+      MARKETMIND_ROLE: ${MARKETMIND_ROLE:-}
       AI_BASE_URL: http://broker:8000
       SERVER_INTERNAL_URL: http://broker:8000
       TRADE_TRACKER_URL: http://trades:8002

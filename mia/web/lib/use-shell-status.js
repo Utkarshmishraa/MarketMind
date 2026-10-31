@@ -2,14 +2,14 @@
 // T-394.2: ONE shared status hook for the App shell strip. Its reads are the query-core datasets (one leader tab per
 // browser reads each and every tab shares the answer; paused while the tab is hidden, re-read when it comes back):
 //   - the Orchestrator session mode (exchange calendar)        dataset sessionMode  GET /api/orchestrator/session/mode
-//   - the Kite connection (booleans only)                      dataset kiteStatus   GET /broker/kite/status (server)
 //   - the Kite stream (WS) as the signal engine reports it     dataset shellStream  GET /api/shell/stream
 //   - today's readiness checks, once a minute                  dataset sessionToday GET /session/today (server)
 //   - the index prices for the Market panel, the ONE poll of the app GET /api/market/indices (Orchestrator relay)
 //   - MIA's config (schedule, calendar, rules, stale limit)     GET /api/orchestrator/config-context (T-1208; on start and on visibility)
 //   - this web server's machine role and read-only flag        GET /api/shell/machine (on start and on visibility)
-//   - the Ready and Data chips: the board's header facts         dataset shellHealth  GET /api/shell/health (T-1697, T-2509)
-// Read-only: every call is a GET. Nothing secret is kept: the Kite body is reduced to four booleans.
+//   - the Ready, Kite and Data chips: the board's header facts   dataset shellHealth  GET /api/shell/health (T-1697, T-2509;
+//     T-2514: the Kite chip reads the server's kite item there, no Kite status read of its own)
+// Read-only: every call is a GET. Nothing secret is kept.
 import {useEffect, useState} from 'react';
 import {getJson} from './get-json';
 import {useMiaRefresh} from './mia-refresh';
@@ -28,15 +28,6 @@ export const SHELL_POLL_MS = 15000;
 // rule's slow period (lib/poll-cadence; was its own session list and 60 s). Unknown session polls at the fast rate.
 export const INDICES_SESSION_MS = SHELL_POLL_MS;
 export const shellIndicesPollMs = (session) => sessionPeriod(INDICES_SESSION_MS, session || null);
-
-/** Only the four booleans the strip needs; the rest of the body (key hint etc.) is dropped. null when unreadable. */
-export function kiteBooleans(body) {
-  if (!body || typeof body.connected !== 'boolean') return null;
-  return {connected: body.connected, hasCredentials: Boolean(body.hasCredentials), tokenExpired: Boolean(body.tokenExpired),
-    tokenUnverified: Boolean(body.tokenUnverified),
-    // T-839: when the Kite login was saved (a time, never a credential)
-    connectedSince: typeof body.connectedSince === 'string' && Number.isFinite(Date.parse(body.connectedSince)) ? body.connectedSince : null};
-}
 
 /** T-1208: this web server's own facts (machine role from its environment, read-only flag); THROWS when unreadable. */
 export async function fetchShellMachine() {
@@ -74,7 +65,6 @@ export function useShellStatus() {
     staleTime: 15_000, refetchOnWindowFocus: false, retry: false});
   const operationsQuery = useDataset('shellHealth', {select: shellHealthOf});   // T-1697 / T-2509: the board's header facts
   const sessionQ = useDataset('sessionMode');
-  const kiteQ = useDataset('kiteStatus');
   const streamQ = useDataset('shellStream');
   const todayQ = useDataset('sessionToday');
   const session = known(sessionQ, sessionOf);
@@ -98,7 +88,7 @@ export function useShellStatus() {
     return () => clearTimeout(timer);
   }, [session, sessionQ.refetch]);
 
-  const reload = () => Promise.all([sessionQ.refetch(), kiteQ.refetch(), streamQ.refetch(), todayQ.refetch()]);
+  const reload = () => Promise.all([sessionQ.refetch(), operationsQuery.refetch(), streamQ.refetch(), todayQ.refetch()]);
   useMiaRefresh(async () => {
     setBusy(true);
     // the Refresh button re-reads the status and the index prices (the one indices poll is the shell's, T-1399)
@@ -109,7 +99,7 @@ export function useShellStatus() {
   const sessionAt = Math.max(sessionQ.dataUpdatedAt || 0, sessionQ.errorUpdatedAt || 0);
   // the status read's period now (the header clock turns amber after 3 missed polls: off-market they are a minute apart)
   const pollMs = Number(periodOf('sessionMode', undefined)) || SHELL_POLL_MS;
-  return {session, sessionAt: sessionAt || null, pollMs, kite: known(kiteQ, kiteBooleans),
+  return {session, sessionAt: sessionAt || null, pollMs,
     // the WS line keeps its last answer through a failed read; the readiness checks too (they change slowly)
     stream: streamQ.data ?? (streamQ.isError ? null : undefined), today: todayQ.isError ? null : todayQ.data,
     at: sessionAt || null, indices: indicesQuery.data ?? null, indicesAt: indicesQuery.dataUpdatedAt || null,

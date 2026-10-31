@@ -3,7 +3,7 @@
 // with its reason, never a default figure. T-2507: used by System › Kite and accounts (the Kite connection) and System ›
 // Storage and settings (every setting with its enforcement chip); the Kite tab's cash lines and key-rule table are gone.
 import {hmText, istNow} from '@/lib/market-calendar';
-import {KITE_TOKEN, kiteState} from '@/lib/kite-state';
+import {KITE_TOKEN, kiteValidUntil} from '@/lib/kite-state';
 import {plainText, statusWord} from '@/lib/plain-words';
 import {istStamp} from '@/lib/ist-format';
 
@@ -72,8 +72,10 @@ export function anchoredTime(row, field = '') {
 }
 
 // ── Kite session (trader review must-fix 3) ──────────────────────────────────────────────────────────────────────────
-// T-2507 wave 1 (audit M1): the login state is lib/kite-state.js kiteState (the one reader, with the Kite Connect docs
-// fact KITE_TOKEN: a login ends at 06:00 IST the next day); this is the Kite tab's wording of it.
+// T-2514: the login state is the server's kite item (mia/ideas/header_facts.py kite_item in the board's
+// header.readiness: the one Kite reading, which also knows the machine role); this is the Kite tab's wording of it, with
+// the Kite Connect docs fact KITE_TOKEN (a login ends at 06:00 IST the next day). The broker's own status body adds only
+// the details of this tab: whether a key is saved and when the login was made.
 const IN_MARKET = new Set(['SESSION', 'AUCTION', 'POSTAUCTION']);
 
 /**
@@ -82,8 +84,10 @@ const IN_MARKET = new Set(['SESSION', 'AUCTION', 'POSTAUCTION']);
  *   primary: the login is the page's main action (false while connected: T-1483, a healthy session looks calm and the
  *     page never invites a login that could log the live machine out)
  *   code: LOADING | UNREADABLE | DEV_PC | NOT_CONFIGURED | CONNECTED | UNVERIFIED | ENDED_IN_SESSION | BEFORE_OPEN | EXPIRED
+ * `item` = the server's kite item (lib/readiness.js kiteItem); undefined/null = not answered (`loading`) or not read
+ * (`error` says why); `status` = the broker's Kite status body (hasApiKey, connectedSince) or null.
  */
-export function kiteTabView({status, statusError = '', phase = null, machineRole = null, now = Date.now(), loading = false}) {
+export function kiteTabView({item, status = null, error = '', phase = null, now = Date.now(), loading = false}) {
   const docs = `Kite Connect docs, read ${KITE_TOKEN.read}`;
   const end = KITE_TOKEN.expiresAt;
   const preopen = phase?.times?.preopen ? hmText(phase.times.preopen[0]) : null;
@@ -91,30 +95,31 @@ export function kiteTabView({status, statusError = '', phase = null, machineRole
   const noticed = istNow(now) ? hmText(istNow(now).minutes) : '';
   // T-1080 root cause (RECURRING, 20 Oct): while the status was still loading it read as UNREADABLE (attention), so the
   // page opened on Kite and jumped to Rules when the status arrived; "checking" is its own calm state.
-  const k = kiteState({kite: status ?? null, machine: machineRole, now, loading, error: statusError});
-  const base = {step2: k.state !== 'dev', login: 'Open Kite login', primary: true};
-  if (k.state === 'dev') {
+  const state = item?.state || (loading && !error ? 'checking' : 'unreadable');
+  const base = {step2: state !== 'dev', login: 'Open Kite login', primary: true};
+  if (state === 'dev') {
     return {...base, code: 'DEV_PC', tag: 'DO NOT LOG IN', tone: 'act', attention: false,
       line: 'Development PC: never log in here. Kite allows one session per API key, so a login here logs the live machine out.',
       banner: null};
   }
-  if (k.state === 'checking') return {...base, code: 'LOADING', tag: 'LOADING', tone: 'info', attention: false, line: 'Reading the Kite status...', banner: null};
-  if (k.state === 'unreadable') {
+  if (state === 'checking') return {...base, code: 'LOADING', tag: 'LOADING', tone: 'info', attention: false, line: 'Reading the Kite status...', banner: null};
+  if (state === 'unreadable') {
     return {...base, code: 'UNREADABLE', tag: UNAVAILABLE, tone: 'act', attention: true,
-      line: `Kite status unreadable${statusError ? ` (${statusError})` : ''}. This is not the same as disconnected.`, banner: null};
+      line: `Kite status unreadable${error ? ` (${error})` : ''}. This is not the same as disconnected.`, banner: null};
   }
-  if (k.state === 'no-key') {
+  if (state === 'unconfigured' && status?.hasApiKey === false) {
     return {...base, code: 'NOT_CONFIGURED', tag: 'NOT CONNECTED', tone: 'act', attention: true,
       line: 'No API key saved on this machine yet: start with step 1.', banner: null};
   }
-  if (k.state === 'connected') {
+  if (state === 'connected') {
     // T-2142 (owner 29 Oct: the Kite tab held old data): the server reports the login time (connectedSince, T-839)
-    const since = k.since ? istStamp(k.since) : '';
-    return {...base, code: 'CONNECTED', tag: 'CONNECTED', tone: 'ok', attention: false, login: 'Log in again', primary: false, validUntil: k.validUntil,
-      line: `Connected (checked ${noticed} by a live call) · valid until ${k.validUntil} (${docs}) · ${since ? `logged in ${since}` : 'login time not recorded by the MarketMind server'}`,
+    const since = status?.connectedSince ? istStamp(status.connectedSince) : '';
+    const validUntil = kiteValidUntil(now);
+    return {...base, code: 'CONNECTED', tag: 'CONNECTED', tone: 'ok', attention: false, login: 'Log in again', primary: false, validUntil,
+      line: `Connected (checked ${noticed} by a live call) · valid until ${validUntil} (${docs}) · ${since ? `logged in ${since}` : 'login time not recorded by the MarketMind server'}`,
       banner: null};
   }
-  if (k.state === 'unverified') {
+  if (state !== 'expired' && state !== 'unconfigured') {
     return {...base, code: 'UNVERIFIED', tag: 'UNVERIFIED', tone: 'act', attention: true,
       line: 'Kite could not be reached to check the session. That is not the same as expired: check again shortly.', banner: null};
   }

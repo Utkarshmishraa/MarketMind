@@ -24,6 +24,8 @@ def test_server_receives_the_host_resolved_machine_role():
     services = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]
     assert services["broker"]["environment"]["MARKETMIND_ROLE"] == "${MARKETMIND_ROLE:-}"
     assert services["web"]["environment"]["MARKETMIND_ROLE"] == "${MARKETMIND_ROLE:-}"
+    # T-2514: decisions reads it too (header.readiness: a dev PC's missing Kite login is information, not a fix)
+    assert services["ideas"]["environment"]["MARKETMIND_ROLE"] == "${MARKETMIND_ROLE:-}"
 
 
 def test_diagnostics_log_is_redacted_before_it_is_written(monkeypatch, tmp_path):

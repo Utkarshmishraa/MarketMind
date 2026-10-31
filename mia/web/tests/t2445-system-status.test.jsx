@@ -8,7 +8,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import BOARD_LIVE from './fixtures/t1623-board-live-24-oct.json';
 import STORAGE from './fixtures/t1516-storage-view.json';
-import {servedReadiness} from './support/served-readiness.js';
+import {SERVED_IDS, servedReadiness} from './support/served-readiness.js';
 
 const read = data => ({data, isError: false, isFetched: true, status: 'success', dataUpdatedAt: 1, refetch: () => {}});
 const state = vi.hoisted(() => ({readiness: null}));
@@ -58,10 +58,10 @@ describe('T-2507 System › Health screen', () => {
     expect(html).not.toMatch(/999626a0cd53|marketmind\/ai:prod/);          // no raw incident text on the main view
   });
 
-  it('the server\'s six readiness items are the rows, no web-only check (cash read, recorder, market data)', async () => {
+  it('the server\'s nine readiness items are the rows (T-2514: market data, cash read and recorder are server items again)', async () => {
     const html = await render();
-    for (const id of ['kite', 'ban', 'cal', 'data', 'services', 'jobs']) expect(html, id).toContain(`data-testid="health-${id}"`);
-    for (const id of ['risk', 'rec', 'market']) expect(html, id).not.toContain(`data-testid="health-${id}"`);
+    for (const id of SERVED_IDS) expect(html, id).toContain(`data-testid="health-${id}"`);
+    expect(html).not.toContain('data-testid="health-risk"');   // no web-only check of its own
   });
 
   it('logged in and the ban list loaded: no Needs fixing for them, no login or ban button', async () => {
