@@ -30,3 +30,6 @@ after_exit_card_minutes: 5         # T-993 (owner 17 Oct 2026, finding T-981): h
                                    # (D-006); UNCALIBRATED: the owner named 5 minutes, no study of his trades set it yet
 reentry_lookback_days: 30          # T-993: the calendar days of your own trades the re-entry record counts (display);
                                    # UNCALIBRATED: a recent-enough window chosen with the owner, not derived from data
+losing_types_lookback_days: 60     # T-993 part 3: the calendar days of your own closed trades the "Trade types that lost
+                                   # you money" checklist (Trades > History > Performance) counts (display, never a
+                                   # gate, D-006); UNCALIBRATED: two months of trades, chosen for the brief, not from data

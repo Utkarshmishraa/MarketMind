@@ -287,7 +287,8 @@ describe('fact registry (lib/fact-homes.json)', () => {
 
 // T-2509 W: a fact computed on the server names its backend function; the web module is only its reader
 describe('server-computed facts (T-2509: one computation, on the server)', () => {
-  const SERVED = ['readiness', 'readiness-checks', 'kite-health', 'ban-list-health', 'data-freshness', 'room-today'];
+  const SERVED = ['readiness', 'readiness-checks', 'kite-health', 'ban-list-health', 'data-freshness', 'room-today',
+    'idea-type-results', 'losing-types'];   // T-993 parts 3 and 5: both computed by core/trades/analytics.py
   it('name an existing backend module and the function that computes them', () => {
     for (const id of SERVED) {
       const f = FACTS.find(x => x.id === id)!;

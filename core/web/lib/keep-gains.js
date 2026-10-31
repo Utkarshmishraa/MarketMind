@@ -71,3 +71,29 @@ export function gaveBackRows(record) {
     empty: g ? 'No finished session recorded yet. The best point is recorded from the first live session after this change.'
       : 'The trades service did not send the per-session record.'};
 }
+
+const LOSING_NAMES = {THIN: 'Thin contracts', OWN_CALL: 'Own calls'};
+
+/**
+ * T-993 part 3, Trades › History › Performance: the trade types that lost you money over the lookback, one checklist
+ * line each, from the analytics read's `losing_types` (core/trades/analytics.py losing_types; only types with a net
+ * below zero are sent): "Own calls: 45 of 123 won, net −₹4,580 (60 days)". Facts about your own trades, never advice.
+ * -> {lines: [{key, text, unpriced}], empty, notes: [..], unavailable}
+ */
+export function losingTypeLines(losingTypes) {
+  const l = obj(losingTypes);
+  if (!l) return {lines: [], empty: '', notes: [], unavailable: 'Not available: the trades service did not send the trade-type record.'};
+  if (l.state !== 'OK') return {lines: [], empty: '', notes: [], unavailable: `Not available: ${l.reason || 'the trade-type record is not known'}.`};
+  const days = num(l.lookback_days);
+  const lines = (Array.isArray(l.rows) ? l.rows : []).filter(obj).map(r => ({key: r.type,
+    text: `${LOSING_NAMES[r.type] || 'Other trades'}: ${num(r.wins) ?? 0} of ${num(r.trades) ?? 0} won, net ${sentenceMoney(num(r.net_pnl), {sign: true})} (${days} days)`,
+    unpriced: num(r.n_unpriced) ? `${plural(r.n_unpriced, 'trade', 'trades')} without a known result left out of the net` : ''}));
+  const notes = [];
+  const unknownBand = num(l.band_unknown), notChecked = num(l.not_checked);
+  if (unknownBand) notes.push(`${plural(unknownBand, 'trade has', 'trades have')} no recorded contract volume, so ${unknownBand === 1 ? 'it is' : 'they are'} not counted as thin.`);
+  if (notChecked) notes.push(`${plural(notChecked, 'trade is', 'trades are')} not matched to the ideas yet, so not counted as own calls.`);
+  if ((Array.isArray(l.not_told) ? l.not_told : []).some(n => obj(n)?.type === 'BEFORE_TRIGGER')) {
+    notes.push('Ideas taken before they triggered are not listed: the stored trades cannot tell them apart, so they count as own calls.');
+  }
+  return {lines, empty: `No losing trade type in the last ${days} days.`, notes, unavailable: ''};
+}

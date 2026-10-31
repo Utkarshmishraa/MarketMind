@@ -553,13 +553,69 @@ def by_idea_type(trades: list[dict], matches: dict[str, dict] | None) -> dict:
             groups[("OWN_CALL", None)].append(t)
 
     def row(kind: str, idea_type: str | None, rows: list[dict]) -> dict:
-        priced = [t["pnl"] for t in rows if t["pnl"] is not None]
-        return {"kind": kind, "idea_type": idea_type, "trades": len(rows), "wins": sum(1 for p in priced if p > 0),
-                "losses": sum(1 for p in priced if p < 0), "net_pnl": _r2(sum(priced)) if priced else None,
-                "n_unpriced": len(rows) - len(priced)}
+        r = _tally(rows)
+        return {"kind": kind, "idea_type": idea_type, "trades": r["trades"], "wins": r["wins"], "losses": r["losses"],
+                "net_pnl": r["net_pnl"], "n_unpriced": r["n_unpriced"]}
     rows = [row(kind, idea_type, items) for (kind, idea_type), items in groups.items()]
     rows.sort(key=lambda r: (r["kind"] == "OWN_CALL", r["net_pnl"] is None, -(r["net_pnl"] or 0), r["idea_type"] or ""))
-    return {"rows": rows, "not_checked": len(not_checked), "trades": len(trades)}
+    # T-993 part 5: the alert trades vs own calls scoreboard, the same groups summed (no second matching, same basis)
+    ideas = [t for (kind, _), items in groups.items() if kind == "IDEA" for t in items]
+    scoreboard = [{"kind": "IDEA", **_score(ideas)}, {"kind": "OWN_CALL", **_score(groups.get(("OWN_CALL", None), []))}]
+    return {"rows": rows, "scoreboard": scoreboard, "not_checked": len(not_checked), "trades": len(trades)}
+
+
+def _tally(rows: list[dict]) -> dict:
+    """Trades, wins, losses, net (trades with a known P&L) and the unpriced count of a group of normalised rows."""
+    priced = [t["pnl"] for t in rows if t["pnl"] is not None]
+    return {"trades": len(rows), "priced": len(priced), "wins": sum(1 for p in priced if p > 0),
+            "losses": sum(1 for p in priced if p < 0), "net_pnl": _r2(sum(priced)) if priced else None,
+            "n_unpriced": len(rows) - len(priced)}
+
+
+def _score(rows: list[dict]) -> dict:
+    """T-993 part 5: a scoreboard row: trades, wins, win rate and average net over the trades with a known P&L."""
+    r = _tally(rows)
+    n = r["priced"]
+    return {**r, "win_rate_pct": round(r["wins"] / n * 100, 1) if n else None,
+            "avg_net": _r2(r["net_pnl"] / n) if n else None}
+
+
+# ── trade types with a losing record (T-993 part 3) ───────────────────────────────────────────────────────────────
+
+LOSING_TYPES_BASIS = ("your own closed trades over the lookback, on the same P&L basis as Performance. Thin contract = "
+                      "the contract's recorded day volume at your entry order was below risk.yaml option_quality."
+                      "min_option_volume (orders are recorded from T-977 on; a trade with no order record has no band "
+                      "and is not counted as thin). Own call = no MarketMind idea matched the trade (Results by idea "
+                      "type). Only a type whose net is below zero is listed.")
+NOT_TOLD = [{"type": "BEFORE_TRIGGER",
+             "reason": "an idea taken before it triggered cannot be told from the stored data: a trade is matched to "
+                       "an idea only at or after the idea's alert, and the time a watched idea was first shown is not "
+                       "recorded, so such a trade is counted as an own call"}]
+
+
+def losing_types(trades: list[dict], matches: dict[str, dict] | None, bands: dict[str, str] | None,
+                 lookback_days: float | None, today: date) -> dict:
+    """T-993 part 3 (advisory, D-006): the trade types that lost him money over the last ``lookback_days`` calendar days
+    up to ``today``: a thin contract (``bands``: position id -> THIN | LIQUID | UNKNOWN, trades.order_history.leg_band)
+    and an own call (``matches``: the recorded idea match; a trade not checked yet is neither). Per type: trades, wins,
+    net; only types with a net below zero are listed. Facts about his trades; never advice, never a block."""
+    if lookback_days is None:
+        return {"state": "UNAVAILABLE", "lookback_days": None, "from": None, "rows": [], "not_told": NOT_TOLD,
+                "reason": "the lookback (guardrails.yaml losing_types_lookback_days) is not readable",
+                "basis": LOSING_TYPES_BASIS}
+    floor = today - timedelta(days=int(lookback_days))
+    window = [t for t in trades if floor <= t["exit_at"].date() <= today]
+    groups = {
+        "THIN": [t for t in window if (bands or {}).get(str(t["id"])) == "THIN"],
+        "OWN_CALL": [t for t in window if ((matches or {}).get(str(t["id"])) or {}).get("state") == "OWN_CALL"],
+    }
+    rows = [{"type": key, **_tally(items)} for key, items in groups.items()]
+    rows = sorted((r for r in rows if r["net_pnl"] is not None and r["net_pnl"] < 0), key=lambda r: r["net_pnl"])
+    return {"state": "OK", "lookback_days": int(lookback_days), "from": floor.isoformat(), "trades": len(window),
+            "rows": rows, "not_told": NOT_TOLD,
+            "band_unknown": sum(1 for t in window if (bands or {}).get(str(t["id"]), "UNKNOWN") == "UNKNOWN"),
+            "not_checked": sum(1 for t in window if str(t["id"]) not in (matches or {})),
+            "reason": None, "basis": LOSING_TYPES_BASIS}
 
 
 # ── period + report ──────────────────────────────────────────────────────────────────────────────────────────
@@ -578,8 +634,11 @@ def period_bounds(period: str, today: date) -> tuple[date, date]:
 
 def report(rows: list[dict], start: date, end: date, period: str, basis: str = "net",
            now: datetime | None = None, costs_config_version: str | None = None,
-           idea_matches: dict[str, dict] | None = None) -> dict:
-    trades = [t for t in normalise(rows, basis) if start <= t["exit_at"].date() <= end]
+           idea_matches: dict[str, dict] | None = None, bands: dict[str, str] | None = None,
+           losing_lookback_days: float | None = None) -> dict:
+    """``rows`` may reach back before ``start``: the trade-type checklist (``losing_types``) counts its own lookback."""
+    every = normalise(rows, basis)
+    trades = [t for t in every if start <= t["exit_at"].date() <= end]
     points, mdd = equity_curve(trades)
     findings = behaviour(trades)
     over = overview(trades)
@@ -602,6 +661,7 @@ def report(rows: list[dict], start: date, end: date, period: str, basis: str = "
         "calendar": calendar(trades, start if period != "all" else (first or start), end),
         "breakdowns": breakdowns(trades), "behaviour": findings, "fixes": top_fixes(findings),
         "by_idea_type": by_idea_type(trades, idea_matches),   # T-2512
+        "losing_types": losing_types(every, idea_matches, bands, losing_lookback_days, end),   # T-993 part 3
         "limitations": [
             "Computed from the Trade Tracker's stored personal legs (fills basis, FIFO). Days before capture "
             "started, or days the Tracker missed, are absent; there is no per-day capture record yet, so an empty "

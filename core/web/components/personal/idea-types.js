@@ -20,6 +20,16 @@ export function ideaTypeRows(byIdeaType) {
       unpriced: r.n_unpriced ? `${r.n_unpriced} without a known result` : ''};
   });
   const pending = Number(byIdeaType.not_checked) || 0;
-  return {rows, empty: !rows.length,
+  // T-993 part 5: the scoreboard pair, the server's sums of the same groups (`scoreboard`; win rate and per-trade net
+  // over the trades with a known result). Formatting only.
+  const scoreboard = (Array.isArray(byIdeaType.scoreboard) ? byIdeaType.scoreboard : []).map(s => {
+    const own = s.kind === 'OWN_CALL';
+    const money = v => (v == null ? 'unknown' : sentenceMoney(v, {sign: true}));
+    return {key: own ? 'score-own' : 'score-ideas', name: own ? 'Your own calls' : 'From MarketMind ideas', own,
+      trades: s.trades, winRate: s.win_rate_pct == null ? '—' : `${Math.round(s.win_rate_pct)}%`,
+      net: money(s.net_pnl), perTrade: money(s.avg_net),
+      tone: s.net_pnl == null || s.net_pnl === 0 ? undefined : s.net_pnl > 0 ? 'up' : 'down'};
+  });
+  return {rows, scoreboard, empty: !rows.length,
     pendingLine: pending ? `${pending} trade${pending === 1 ? '' : 's'} not matched to the ideas yet` : ''};
 }
