@@ -6,8 +6,9 @@ import {positionPriceStatus, livePriceLine} from '../components/personal/live-pr
 import {ageState} from '../components/chart/model';
 import {dataState} from '../components/market-insight/lib/labels';
 import {ageText as insightAge} from '../components/market-insight/model';
-import {kiteView} from '../components/shell/model';
-import {dataCheck, routineAt} from '../components/session/model';
+import {kiteChip} from '../components/shell/market-panel';
+import {dataFreshness} from '../lib/data-freshness';
+import {dataCheck, routineAt} from '../lib/readiness';
 import {configContext} from './support/config-context.js';
 import {ageLabel, bannerItems} from '../components/alerts-global/model';
 import {computeIndicatorTally} from '../lib/indicator-tally';
@@ -44,9 +45,11 @@ describe('T-806 one age clamp, signed skew metadata', () => {
       expect(st).toMatchObject({secs:0,title:TITLE}); expect(st.text).toContain('0 s');
     }
   });
-  it('shared shell Kite view retains the source skew', () => {
-    expect(kiteView({kite:{connected:true},machine:'live',phase:{id:'ACTIVE'},stamps:[FUTURE],staleSeconds:120,now:NOW}))
-      .toMatchObject({age:0,title:TITLE,short:'Kite · 0 s'});
+  it('header Data chip retains the quote source skew; the Kite chip carries no quote age', () => {
+    const d=dataFreshness({status:{stamps:[FUTURE],at:NOW},now:NOW,staleSeconds:120});
+    expect(d.text).toMatch(/^Prices 0 s · /); expect(d.title).toContain(TITLE);
+    const k=kiteChip({kite:{connected:true},machine:{role:'live'}},NOW,{id:'ACTIVE'});
+    expect(k.text).not.toMatch(/\d+ s\b/); expect(k.full).not.toContain(TITLE);
   });
   it('Session data health explains the future quote and chain stamps', () => {
     const c=dataCheck({config,routine:routineAt(config,NOW),now:NOW,
