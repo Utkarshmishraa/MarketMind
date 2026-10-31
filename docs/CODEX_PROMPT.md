@@ -89,12 +89,13 @@ and hand back the `GUARDS PASSED <sha>` line for each.
    Extend `tests/ops/architecture/test_t2508_no_codenames.py` to cover both words. Extending a guard is allowed;
    weakening one is not.
 
-5. **T-2538 to T-2566,** one page area at a time (Dashboard, Desk, Trades, Options, Charts, News), in this order per
+5. **T-2538 to T-2572,** one page area at a time (Dashboard, Desk, Trades, Options, Charts, News), in this order per
    area:
    - accessible names
    - honest empty states
    - loading states
    - plain error states with Retry
+   - KPI help text (T-2567 to T-2572)
    - then T-2550 page help text, T-2551 glossary, T-2552 README, T-2553 MVC ledger, T-2554 Dev board release history
 
    `python scripts/tasks.py list --owner Codex` lists them. Never touch `components/system`, `backtesting`,
