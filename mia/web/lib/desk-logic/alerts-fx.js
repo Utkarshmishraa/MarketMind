@@ -11,7 +11,8 @@
 // a static highlight, prefers-reduced-motion = static outline + the banner, no Notification API. Server text is written with
 // textContent only (no HTML string building anywhere in this file).
 (function () {
-  // T-1724: only price and hhmm are used here, so the small fmt-core.js, not the whole Desk formatting file
+  // T-1724: only price is used here, so the small fmt-core.js, not the whole Desk formatting file; T-2507: HH:MM is
+  // lib/ist-format.js istClock
   const F = require('./fmt-core.js');
   const {stopInForce} = require('../stop-in-force.js');   // T-2050: the one stop of an open leg
   // UNCALIBRATED defaults: every number below is a first guess, not tuned to any data. Edit here. Nothing here is a trading value or a stop / target rule.
@@ -382,7 +383,8 @@
   // Top-ranked = the idea's underlying + direction (CE / long = BUY, PE / short = SELL) is in the day's ranked shortlist
   // (the daily scan ranked by score, cut to ideas.yaml ranking.top_n). Policy not loaded or invalid: the earlier behaviour
   // (every new idea may chime), so a config or network error never silences anything. Pure.
-  const istHHMM = ms => { try { return F.hhmm(ms); } catch { return ''; } };
+  const {istClock} = require('../ist-format.js');
+  const istHHMM = ms => { try { return istClock(ms); } catch { return ''; } };
   function ideaSubject(item) {
     const p = (item && item.payload) || {}, c = p.contract || item?.contract || {};
     const ts = str(c.tradingsymbol || item?.tradingsymbol).toUpperCase();

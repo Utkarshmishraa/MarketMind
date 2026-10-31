@@ -1,6 +1,6 @@
 // 9 Oct 2026 (user, INOXWIND pick case file): watch-only rows get a plain sentence and key cards (trigger, stop,
-// target, distance now in ₹ and %, score), the steps that do not apply collapse into ONE muted line, the market-context
-// card never shows an empty header, and the AI panel explains a pick from its own figures (computed, never "AI").
+// target, distance now in ₹ and %, score), the steps that do not apply collapse into ONE muted line (T-2507: the market-context
+// card is deleted), and the AI panel explains a pick from its own figures (computed, never "AI").
 // Fixture: the pick as the user saw it (INOXWIND, SELL below the 20-day low 62.50, stop 66.50, T1 60.50), SIMULATED LTP.
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -54,13 +54,6 @@ test('the not-applicable steps of a pick collapse into ONE muted line', () => {
   assert.equal(F.naLine(na, 'pick'), "Steps 3–6 · Evidence, risk, decision and your trade don't apply to a watch-only pick.");
   assert.equal(F.naLine([na[0]], 'observed'), "Step 3 · Evidence doesn't apply to a watch-only signal.");
   assert.equal(F.plainWatchRow(row).sentence, F.plainPick(PICK).sentence, 'the Idea step of a pick row leads with the plain sentence');
-});
-
-test('market context: "unavailable: reason", never an empty header', () => {
-  assert.equal(F.contextText('none', 'INOXWIND'), 'Market context unavailable: Insight returned no context for INOXWIND (the Insight service is not answering, or it has no data for this symbol yet). Nothing is inferred.');
-  assert.match(F.contextText('nosymbol', null), /^Market context unavailable: this row has no underlying symbol/);
-  assert.match(F.contextText('nopanel', 'NIFTY'), /^Market context unavailable: /);
-  assert.match(F.contextText('loading', 'NIFTY'), /NIFTY/);
 });
 
 test('AI panel: a pick is explained from its own figures (computed, not AI) and a question carries them', async () => {

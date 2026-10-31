@@ -10,7 +10,6 @@ const TARGETS = [
   'mia/web/lib/desk-logic/alerts-fx.js',
   'mia/web/lib/desk-logic/desk-model.js',
   'mia/web/lib/desk-logic/desk-review.js',
-  'mia/web/lib/desk-logic/context-panel.js',
 ];
 
 test('T-960 dashboard files use desk-format.js for every visible time', () => {

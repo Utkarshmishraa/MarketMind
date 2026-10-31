@@ -10,11 +10,10 @@
 // never as live. Server text is written with textContent only.
 (function () {
   const F = require('./desk-format.js');
-  const PLAN = require('../ui-core/nifty-plan.js');
   const {rText} = require('../r-format.js');   // T-2155: the one R text
   const str = v => (v === null || v === undefined ? '' : String(v));
   const fin = v => typeof v === 'number' && Number.isFinite(v);
-  const money = v => (fin(v) ? `₹${v.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : '—');
+  const {exactMoney} = require('../ui-core/money.js');   // T-2507: the shared rupee format
   const ageText = s => (!fin(s) ? 'age unknown' : F.ageLabel(s));
   const SIDE_TONE = {CALLS: 'up', PUTS: 'down', NONE: 'mute'};
   const STATUS_TONE = {AGREES: 'up', DISAGREES: 'down', NEUTRAL: 'mute', UNAVAILABLE: 'mute', PASS: 'up', FAIL: 'down'};
@@ -33,9 +32,9 @@
     if (!rc.available) return {line: str(rc.reason) || 'No contract', verified: false, tone: 'mute', label: str(rc.label), risk: '', checks: [], insight: null};
     const p = rc.premium || {}, t = rc.truth || {verified: false, checks: []};
     const verified = Boolean(t.verified);
-    const prem = verified ? `premium ${money(p.ltp)} · age ${ageText(p.age_seconds)}` : `not verified: ${str(t.reason) || 'checks failed'}`;
+    const prem = verified ? `premium ${exactMoney(p.ltp)} · age ${ageText(p.age_seconds)}` : `not verified: ${str(t.reason) || 'checks failed'}`;
     const r = rc.risk || {};
-    const risk = verified && r.available ? `1 lot (${r.lot_size}) risks ${money(r.risk_per_lot)} at the rule's stop ${money(r.stop)}${fin(r.r) ? ` = ${rText(r.r, {signed: false})}` : ` (R unavailable: ${str(r.r_reason)})`}`
+    const risk = verified && r.available ? `1 lot (${r.lot_size}) risks ${exactMoney(r.risk_per_lot)} at the rule's stop ${exactMoney(r.stop)}${fin(r.r) ? ` = ${rText(r.r, {signed: false})}` : ` (R unavailable: ${str(r.r_reason)})`}`
       : verified ? `R not computed: ${str(r.reason)}` : 'no R figure (not verified)';
     return {line: `${str(rc.text)} · ${prem}`, verified, tone: verified ? '' : 'mute', label: str(rc.label), risk, lot: rc.lot_size,
       checks: (t.checks || []).map(c => ({name: str(c.name), status: str(c.status), detail: str(c.detail), tone: STATUS_TONE[c.status] || 'mute'})),
@@ -71,37 +70,6 @@
   }
   // T-531 D7: the chip shows the checks without the failed names (they stay in the title and the details popover)
   const chipChecksText = s => str(s).replace(/ failed \([^)]*\)/, ' failed');
-  // T-1448: the day's NIFTY plan in the NIFTY side drawer (GET /premarket-plan session_plan). Words only from the service
-  // (status, close time); the bias age is shown in minute steps and only when the service marks the bias stale (T-1445:
-  // no ticking timer). T-1601: one builder for both Desks (desk-v2.js renderSessionPlan, the React Desk's NIFTY drawer).
-  // {rows: [[label, value, tone]], status, history: [line], empty, note}
-  const PLAN_NOTE = 'The 09:30 plan from the opening range; context, not a signal. Nothing here places an order.';
-  // T-1528: the words come from lib/ui-core/nifty-plan.js, the Dashboard card's own builder
-  function sessionPlanView(sp, now) {
-    const lv = n => PLAN.planLevel(fin(n) ? Number(n) : null);
-    const b = sp && sp.bias || null;
-    const staleText = PLAN.biasStale(b, now);
-    const rows = [['Bias', b ? `${b.value === 'UNAVAILABLE' ? 'Not available' : b.value || 'Not available'}${b.as_of ? ` · as of ${F.hhmm(b.as_of)}` : ''}${staleText ? ` · ${staleText}` : ''}` : 'Not available', b && b.stale ? 'warn' : '']];
-    const history = ((sp && sp.history) || []).map(h => {
-      const l = h.levels || {};
-      return `${h.session} · set ${h.set_at_ist || '?'} · above ${lv(l.bullish_above) || 'Not available'} · below ${lv(l.bearish_below) || 'Not available'}`
-        + ` · ${PLAN.historyStatus(h)}`;
-    });
-    const out = {history, empty: 'No earlier NIFTY plans recorded.', note: PLAN_NOTE};
-    const t = sp && sp.today;
-    if (!t) return {...out, rows: [...rows, ['Plan', `Not available: ${(sp && sp.reason) || 'the premarket plan has no session plan'}`, 'mute']], status: 'UNAVAILABLE'};
-    const status = PLAN.planStatus(t);
-    const l = t.levels || {};
-    rows.push(['Set', t.set_at_ist ? `${t.set_at_ist} IST` : 'Not available (set time not recorded)', ''],
-      ['Status', status, t.status === 'LAPSED' ? 'mute' : 'info'],
-      ['Bullish above', `${lv(l.bullish_above) || 'Not available'}${(l.upside || []).length ? ` → ${l.upside.map(lv).join(' → ')}` : ''}`, ''],
-      ['Bearish below', `${lv(l.bearish_below) || 'Not available'}${(l.downside || []).length ? ` → ${l.downside.map(lv).join(' → ')}` : ''}`, '']);
-    for (const side of ['CE', 'PE']) {
-      const c = t.contracts && t.contracts[side], why = t.contract_reasons && t.contract_reasons[side];
-      if (c || why) rows.push([`${side} to watch`, c ? `${c.label}${c.lot_size ? ` (lot ${c.lot_size})` : ''}` : why, c ? '' : 'mute']);
-    }
-    return {...out, rows, status};
-  }
   // T-1601: the bias block of the NIFTY drawer for a failed read with no earlier answer (both Desks say the same)
   const errorView = error => ({bias: {text: `NIFTY bias unavailable (${error})`, tone: 'mute', state: 'ERROR', why: 'The Desk watch could not be read; nothing is inferred.', sub: ''}, contract: null, checks: ''});
   // T-1607: a failed refresh after an earlier answer keeps that answer, marked (both Desks say the same); no earlier answer
@@ -109,6 +77,6 @@
   const afterFailure = (payload, error) => (payload && typeof payload === 'object'
     ? {...payload, bias: {...(payload.bias || {}), state: 'STALE', text: 'NIFTY bias: last answer (refresh failed)', reason: error || 'unavailable'}} : null);
   const WATCH_NOTE = 'Read-only: the NIFTY bias from the Desk watch. Nothing here places an order, raises an alert or changes an idea.';
-  const api = {view, errorView, afterFailure, biasView, contractView, insightView, checksLine, chipChecksText, indexNoneView, sessionPlanView, WATCH_NOTE};
+  const api = {view, errorView, afterFailure, biasView, contractView, insightView, checksLine, chipChecksText, indexNoneView, WATCH_NOTE};
   module.exports = api;
 })();

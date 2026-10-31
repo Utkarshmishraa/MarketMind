@@ -7,20 +7,21 @@
 // "approval" field only says whether the UI may SHOW an Approve button (the server decides and records).
 (function () {
   const F = require('./desk-format.js');
+  const {percentOf, sentenceMoney, signedNumber} = require('../ui-core/money.js');   // T-2507: the shared rupee format (whole rupees, true minus)
   const {moneyFromEntry} = require('./fmt-core.js');   // T-2376: the one per-lot money rule
-  const {num, money, price, signedMoney, words, hhmm, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
+  const {num, price, words, istClock, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-1655: the Desk list's row model (buildDesk and everything it uses) lives in desk-rows.js, shared with the Charts list
   const R = require('./desk-rows.js');
   const {positionLevels, LEVELS_UNAVAILABLE} = require('../position-levels.js');   // T-2507 audit M7: the one levels reader
   const {stamp, SETTINGS, LANES, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, tierOfAlert, RETIRED_ALERT_TYPES,
-    SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, signedNum, rText, premiumFacts,
-    hardToExitLine, levelsOfItem, displayName, istClock, phaseOf, expiryFacts, positionPriceWord,
-    PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, watchingRows, entryWaitRows,
+    SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, rText, premiumFacts,
+    hardToExitLine, levelsOfItem, displayName, phaseOf, expiryFacts, positionPriceWord,
+    PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, pastResults, watchingRows, entryWaitRows,
     ideaStage, endedCounts, closedRows, orderLane, OPTION_SYM, FUTURE_SYM, sellMarked, ideaSideOf,
     INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, VERDICT_WORDS,
     familyEvidence, joinBacktestFamilies, joinSharedFacts, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,
-    productTag, HHMM_RE, closedReview, kv, decisionNote, ageText, setDeskNow} = R;
+    productTag, HHMM_RE, closedReview, kv, decisionNote, ageText, setDeskNow, indexQuoteOf} = R;
   // T-1601: a section's empty line, one text for its list and its KPI drawer on both Desks
   const laneEmpty = id => (LANES.find(l => l.id === id) || {}).empty || '';
   // The display order of the sections, which is also the j / k order and the "g then 1-4" numbering
@@ -76,15 +77,14 @@
   function levelText(f) {
     if (!num(f.level)) return `${f.label} —`;
     if (!num(f.points)) return `${f.label} ${price(f.level)}`;
-    const rupees = num(f.perLot) ? ` = ${signedMoney(f.perLot)}/lot` : ' (lot size unknown)';
-    return `${f.label} ${price(f.level)} (${signedNum(f.points)}${rupees})`;   // T-887: points and rupees only
+    const rupees = num(f.perLot) ? ` = ${sentenceMoney(f.perLot, {sign: true})}/lot` : ' (lot size unknown)';
+    return `${f.label} ${price(f.level)} (${signedNumber(f.points)}${rupees})`;   // T-887: points and rupees only
   }
   // T-400 sizing (design 5.1-5.6 and 9.1; review M1-M8), facts only since T-882 / T-887. The server's own block
   // (item.sizing from risk_budget.idea_sizing: all-in loss with charges and slippage, cash per lot, the lots the Kite cash
   // covers) is the only source of "lots that fit". Without it (a waiting row, an older server) nothing "fits" (review M3).
   // `oneR`, `oneRAvailable`, `cap`, `oneRText` and `capText` stay in the shape and are always null: no personal 1R or
   // capital cap exists, even when an older server body still carries one. Information only (D-006).
-  const pctText = v => (num(v) ? `${(v * 100).toFixed(1)} %` : null);
   function sizingFacts({entry, stop, lotSize, budget, server}) {
     const src = 'sizing facts (/api/orchestrator/risk-budget, config/risk_budget.yaml; T-400, T-882)';
     const s = server && typeof server === 'object' && ('lots_that_fit' in server || 'lots_that_fit_by_risk' in server || 'fit' in server) ? server : null;
@@ -123,9 +123,9 @@
     const z = sz || {};
     const be = num(z.breakEvenPremium) ? ` · break-even premium ${price(z.breakEvenPremium)}` : '';
     if (num(z.lossAtStop) && num(z.costs)) {
-      return {text: `−${money(z.lossAtStop + z.costs)} after charges (${money(z.costs)} round-trip charges)${be}`, tone: ''};
+      return {text: `−${sentenceMoney(z.lossAtStop + z.costs)} after charges (${sentenceMoney(z.costs)} round-trip charges)${be}`, tone: ''};
     }
-    if (num(z.lossAtStop)) return {text: `−${money(z.lossAtStop)} before charges; charges UNAVAILABLE${be}`, tone: 'act'};
+    if (num(z.lossAtStop)) return {text: `−${sentenceMoney(z.lossAtStop)} before charges; charges UNAVAILABLE${be}`, tone: 'act'};
     return {text: `UNAVAILABLE${z.server === false ? ' (no server sizing)' : ''}${be}`, tone: 'act'};
   }
   // T-882 (owner 16 Oct: no personal rules): no daily budget. The desk shows the open risk at the current stops of your
@@ -134,8 +134,8 @@
     if (!rd || typeof rd !== 'object') return {ok: false, text: 'Open risk UNAVAILABLE: /risk-day not loaded', strip: 'Open risk UNAVAILABLE (not loaded)', reason: 'not loaded'};
     const un = rd.unavailable || {};
     const known = num(rd.open_risk);
-    const text = known ? `Open risk at the stops ${money(rd.open_risk)} (your tracked trades)` : `Open risk UNAVAILABLE: ${un.used || 'unknown'}`;
-    const strip = known ? `Open risk ${money(rd.open_risk)}` : `Open risk UNAVAILABLE: ${un.used || 'unknown'}`;
+    const text = known ? `Open risk at the stops ${sentenceMoney(rd.open_risk)} (your tracked trades)` : `Open risk UNAVAILABLE: ${un.used || 'unknown'}`;
+    const strip = known ? `Open risk ${sentenceMoney(rd.open_risk)}` : `Open risk UNAVAILABLE: ${un.used || 'unknown'}`;
     return {ok: known, text, strip, openR: null, reason: known ? null : (un.used || 'unknown'), usedPct: null};
   }
   // design 9.1 lines from the T-400 card facts (item.stop_check, item.time_facts, item.exposure); UNAVAILABLE with reasons
@@ -146,7 +146,7 @@
     const tf = item?.time_facts;
     if (tf) {
       const un = tf.unavailable || {};
-      const bits = [tf.plan_exit_at ? `plan exit ${hhmm(tf.plan_exit_at)}${num(tf.minutes_to_plan_exit) ? ` (${tf.minutes_to_plan_exit} min)` : ''}` : `plan exit UNAVAILABLE (${un.plan_exit || 'unknown'})`,
+      const bits = [tf.plan_exit_at ? `plan exit ${istClock(tf.plan_exit_at)}${num(tf.minutes_to_plan_exit) ? ` (${tf.minutes_to_plan_exit} min)` : ''}` : `plan exit UNAVAILABLE (${un.plan_exit || 'unknown'})`,
         tf.mis_square_off_at ? `Zerodha MIS square-off ${tf.mis_square_off_at} (MIS only)` : null,
         tf.fo_close_at ? `F&O close ${tf.fo_close_at}` : null,
         // T-1450 (left from T-878): days to expiry in words, calendar and trading days named
@@ -154,7 +154,7 @@
         tf.expires_today ? 'EXPIRES TODAY' : null].filter(Boolean);
       out.push(kv('Time', bits.join(' · '), tf.expires_today ? 'act' : ''));
       out.push(kv('Theta', num(tf.theta_to_plan_exit_rupees_per_lot)
-        ? `${money(tf.theta_to_plan_exit_rupees_per_lot)}/lot to plan exit (MODELLED)${num(tf.theta_per_day_points) ? ` · ${signedNum(tf.theta_per_day_points)} pts/day` : ''}`
+        ? `${sentenceMoney(tf.theta_to_plan_exit_rupees_per_lot)}/lot to plan exit (MODELLED)${num(tf.theta_per_day_points) ? ` · ${signedNumber(tf.theta_per_day_points)} pts/day` : ''}`
         : `UNAVAILABLE: ${un.theta || 'not computed'}`));
     }
     const ex = item?.exposure;
@@ -189,12 +189,12 @@
     const list = Array.isArray(facts) ? facts : [];
     return list.map(f => {
       const label = EXIT_LABELS[f.key] || f.label || f.key, full = f.label || f.key;
-      const at = f.as_of ? ` · as of ${hhmm(f.as_of)}` : '';
+      const at = f.as_of ? ` · as of ${istClock(f.as_of)}` : '';
       if (f.state !== 'OK' || !num(f.value)) return {label, full, text: `UNAVAILABLE: ${f.reason || 'no value'}`, tone: 'act'};
       const v = Number(f.value);
       const text = f.key === 'bid' || f.key === 'ask' ? price(v)
         : f.key === 'spread_pct' ? `${v.toFixed(2)}% of premium`
-        : f.key === 'minutes_since_last_trade' ? `${v < 1 ? 'under 1' : v.toFixed(v < 10 ? 1 : 0)} min ago${f.last_trade_at ? ` at ${hhmm(f.last_trade_at)}` : ''}`
+        : f.key === 'minutes_since_last_trade' ? `${v < 1 ? 'under 1' : v.toFixed(v < 10 ? 1 : 0)} min ago${f.last_trade_at ? ` at ${istClock(f.last_trade_at)}` : ''}`
         : `${v.toLocaleString('en-IN', {maximumFractionDigits: 1})} lots`;
       return {label, full, text: `${text}${at}`, tone: ''};
     });
@@ -204,7 +204,7 @@
     if (!ev || typeof ev !== 'object') return '';
     const side = ev.side === 'ask' ? 'best ask' : 'best bid';
     if (ev.basis === 'BEST_BID' || ev.basis === 'BEST_ASK') {
-      return `${side} ${price(ev.price)}${num(ev.ltp) ? ` · LTP ${price(ev.ltp)}` : ''}${ev.as_of ? ` · as of ${hhmm(ev.as_of)}` : ''}`;
+      return `${side} ${price(ev.price)}${num(ev.ltp) ? ` · LTP ${price(ev.ltp)}` : ''}${ev.as_of ? ` · as of ${istClock(ev.as_of)}` : ''}`;
     }
     return `LTP ${num(ev.price) ? price(ev.price) : '—'} · ${side} ${ev.reason ? `UNAVAILABLE: ${String(ev.reason).replace(/^best (bid|ask) unavailable: /, '')}` : 'UNAVAILABLE'}`;
   }
@@ -255,16 +255,9 @@
       return {id: String(q.id || ''), colour: PLAIN_TONE[colour] ? colour : 'GREY', tone: PLAIN_TONE[colour] || 'unk',
         question: String(q.question || names[q.id] || q.id || ''), text: String(q.answer_text || q.text || q.a || 'Unknown'), basis: q.basis ? String(q.basis) : ''};
     });
-    const r = p.rupees && typeof p.rupees === 'object' ? p.rupees
-      : Array.isArray(p.rs) ? {at_stop: p.rs[0], at_t1: p.rs[1], at_t2: p.rs[2], lots_cash_allows: p.rs[3]} : {};
-    const rs = v => (num(v) ? `${v < 0 ? '−' : '+'}₹${Math.abs(Math.round(v)).toLocaleString('en-IN')}` : '—');
-    const rupees = [num(r.at_stop) && `at the stop ${rs(r.at_stop)}`, num(r.at_t1) && `at T1 ${rs(r.at_t1)}`, num(r.at_t2) && `at T2 ${rs(r.at_t2)}`].filter(Boolean);
-    // the Money card (T-1361 spec 2.1 card 2): one line per level, a loss in red, a gain in green
-    const rupeeLines = [[`Lose at the stop`, r.at_stop], ['Make at T1', r.at_t1], ['Make at T2', r.at_t2]]
-      .filter(([, v]) => num(v)).map(([k, v]) => [k, `${rs(v)} per lot`, v < 0 ? PLAIN_TONE.RED : PLAIN_TONE.GREEN]);
-    return {answers, next: String(p.next_text || p.next || ''), rupeeLines, per: r.per ? `Per ${r.per}` : '', rupees: rupees.length ? `${rupees.join(' · ')}${r.per ? ` (${r.per})` : ' per lot'}` : '',
-      lots: Number.isInteger(r.lots_cash_allows) ? `your cash allows ${r.lots_cash_allows} lot${r.lots_cash_allows === 1 ? '' : 's'}` : '',
-      label: String(p.label || 'Facts in plain words - not advice')};
+    // T-2507: the rupees at each level are the Trade levels card's and the money per lot the Size card's (the Money card
+    // and its rupee lines are gone); the four answers fold into the Decision card
+    return {answers, next: String(p.next_text || p.next || ''), label: String(p.label || 'Facts in plain words - not advice')};
   }
   // The '?' marks: the server's one glossary (GET /desk/day-policy `glossary`); without it this small local copy of the
   // same terms, so a mark never shows blank. Facts only, never what to do.
@@ -383,10 +376,10 @@
       giveBack = {ok: false, text: 'Given back —', title: `Given back from today's peak UNAVAILABLE: ${(d && d.give_back_reason) || 'not in the Tracker day block'}.`};
     } else {
       const r = null, pct = num(d.given_back_pct_of_peak) ? d.given_back_pct_of_peak : null;   // T-887: no R against a 1R
-      const at = d.peak_realised_net_at ? hhmm(d.peak_realised_net_at) : null;
+      const at = d.peak_realised_net_at ? istClock(d.peak_realised_net_at) : null;
       giveBack = {ok: true, value: given, peak, r, pct, at,
-        text: `Back ${money(given)}`,   // short so the strip stays one row at 1920; % and the peak are in the title
-        title: `Given back from today's peak: ${money(given)}${pct !== null ? `, ${pct} % of the peak` : ''}. Peak realised net ${signedMoney(peak)}${at ? ` at ${at} IST` : ' (start of day)'}. Basis: ${basis}. A fact: no threshold, nothing is blocked (D-006).`};
+        text: `Back ${sentenceMoney(given)}`,   // short so the strip stays one row at 1920; % and the peak are in the title
+        title: `Given back from today's peak: ${sentenceMoney(given)}${pct !== null ? `, ${pct} % of the peak` : ''}. Peak realised net ${sentenceMoney(peak, {sign: true})}${at ? ` at ${at} IST` : ' (start of day)'}. Basis: ${basis}. A fact: no threshold, nothing is blocked (D-006).`};
     }
     const a = d && d.entries_advisory && typeof d.entries_advisory === 'object' ? d.entries_advisory : null;
     const limit = a && num(a.limit) ? a.limit : null, entries = d && num(d.entries_today) ? d.entries_today : null;
@@ -408,7 +401,7 @@
     if (row.kind === 'position') {
       const r = row.src;
       for (const a of (r.alerts || [])) {
-        if (/STOP_TRAIL|STOP_MOVED|TRAIL_MOVED|STOP_TO_COST/.test(String(a.type || ''))) out.push(`stop moved${num(a.price) ? ` to ${price(a.price)}` : ''} at ${hhmm(a.at)} (${words(a.type).toLowerCase()})`);
+        if (/STOP_TRAIL|STOP_MOVED|TRAIL_MOVED|STOP_TO_COST/.test(String(a.type || ''))) out.push(`stop moved${num(a.price) ? ` to ${price(a.price)}` : ''} at ${istClock(a.at)} (${words(a.type).toLowerCase()})`);
       }
       if (r.stop_trailed && num(r.initial_stop) && num(r.current_stop) && r.initial_stop !== r.current_stop) out.push(`stop ${price(r.initial_stop)} → ${price(r.current_stop)} (current stop)`);
     }
@@ -416,7 +409,7 @@
     if (num(day.entries_today)) out.push(`${day.entries_today} ${day.entries_today === 1 ? 'entry' : 'entries'}${row.kind === 'idea' ? ' so far' : ''} today (from your fills)${maxTrades ? ` · your advisory limit ${maxTrades}${day.entries_today > maxTrades ? ' (over; advisory, nothing is blocked)' : ''}` : ''}`);
     if (row.kind === 'position') {
       const r = row.src, last = src.limits?.last_entry_time;
-      if (r.opened_at && typeof last === 'string' && HHMM_RE.test(last) && hhmm(r.opened_at) > last) out.push(`entered ${hhmm(r.opened_at)}, after the last entry time ${last} (advisory)`);
+      if (r.opened_at && typeof last === 'string' && HHMM_RE.test(last) && istClock(r.opened_at) > last) out.push(`entered ${istClock(r.opened_at)}, after the last entry time ${last} (advisory)`);
       if (/^(NRML|CNC)$/.test(String(r.product || '').toUpperCase()) && row.marketClosed) out.push(`${String(r.product).toUpperCase()} · carried overnight (not auto squared off)`);
       for (const b of (Array.isArray(r.verdict?.broken) ? r.verdict.broken : [])) {   // Tracker advisory rules (D-006): facts, never advice, never blocking
         const t = typeof b === 'string' ? words(b).toLowerCase() : (b && (b.text || b.label || words(b.code || b.rule || '').toLowerCase()));
@@ -469,7 +462,7 @@
   function heldSizing(r) {
     const z = r?.sizing;
     if (!z || typeof z !== 'object') return '';
-    const bits = [num(z.one_lot_risk) ? `1 lot ${money(z.one_lot_risk)}` : null, num(z.risk_at_stop) ? `held quantity ${money(z.risk_at_stop)}` : null].filter(Boolean);
+    const bits = [num(z.one_lot_risk) ? `1 lot ${sentenceMoney(z.one_lot_risk)}` : null, num(z.risk_at_stop) ? `held quantity ${sentenceMoney(z.risk_at_stop)}` : null].filter(Boolean);
     return bits.length ? `Entry size: ${bits.join(', ')} to the entry stop, before charges (information only, D-006).` : '';
   }
 
@@ -502,15 +495,15 @@
         notes: [crit ? 'Rule stop reached. Your decision; MarketMind places no orders.' + (readOnly ? '' : ' A CRITICAL alert can be acknowledged, never snoozed.') : '',
           isSnoozed(newest.id) ? 'Snoozed: quiet until the snooze ends.' : '', row.alerts.length > 1 ? `${row.alerts.length} alert groups on this row; all are in "this row's events".` : ''].filter(Boolean),
         actions: acts, group: newest,
-        headline: [kv('Event', `${F.eventWords(a.event_type)}${newest.count > 1 ? ` ×${newest.count}` : ''}`, crit ? 'crit' : newest.tier === 'action' ? 'act' : ''), kv('Time', hhmm(a.event_at)),
+        headline: [kv('Event', `${F.eventWords(a.event_type)}${newest.count > 1 ? ` ×${newest.count}` : ''}`, crit ? 'crit' : newest.tier === 'action' ? 'act' : ''), kv('Time', istClock(a.event_at)),
           ...(num(a.price) ? [kv('Price', price(a.price))] : []), ...(isAcked(newest) ? [kv('Status', 'ACKNOWLEDGED')] : isSnoozed(newest.id) ? [kv('Status', 'SNOOZED')] : [])]});
     } else if (kind === 'idea') steps.push({n: 1, id: 'alert', title: 'Alert', state: row.approvable ? 'dec' : 'done', chip: {text: row.chip.text, tone: row.chip.tone}, lines: [kv('Event', `${F.eventWords(row.src.payload?.event_type || 'new idea')} · ${stamp(itemTimeIso(row.src))}`)], notes: [row.approvable ? 'New idea to approve (needs decision; no sound).' : 'Information.'], actions: [],
-      headline: [kv('Event', F.eventWords(row.src.payload?.event_type || 'new idea')), kv('Detected', hhmm(itemTimeIso(row.src))),
-        kv('Tier', row.approvable ? 'DECIDE (no siren)' : row.chip.text, row.approvable ? '' : row.chip.tone === 'crit' ? 'crit' : row.chip.tone === 'act' ? 'act' : ''),
+      headline: [kv('Event', F.eventWords(row.src.payload?.event_type || 'new idea')), kv('Detected', istClock(itemTimeIso(row.src))),
+        kv('Tier', row.approvable ? 'Decide now (no siren)' : row.chip.text, row.approvable ? '' : row.chip.tone === 'crit' ? 'crit' : row.chip.tone === 'act' ? 'act' : ''),
         ...(row.soundNote ? [kv('Sound', row.soundNote)] : [])]});
-    else if (row.lane === 'ended' && row.stage) steps.push({n: 1, id: 'alert', title: 'Ended', state: 'done', chip: {text: row.stage.label, tone: row.chip.tone}, lines: [kv('Ended', `${row.stage.label}${row.stage.at ? ` ${hhmm(row.stage.at)}` : ''}`), ...(row.stage.reason ? [kv('Reason', row.stage.reason)] : []), ...(row.stage.paperText ? [kv('Paper', row.stage.paperText)] : [])],
+    else if (row.lane === 'ended' && row.stage) steps.push({n: 1, id: 'alert', title: 'Ended', state: 'done', chip: {text: row.stage.label, tone: row.chip.tone}, lines: [kv('Ended', `${row.stage.label}${row.stage.at ? ` ${istClock(row.stage.at)}` : ''}`), ...(row.stage.reason ? [kv('Reason', row.stage.reason)] : []), ...(row.stage.paperText ? [kv('Paper', row.stage.paperText)] : [])],
       notes: ['Ended today: read-only. It stays listed in the time order it first fired (D-05).', row.stage.paper ? 'Paper: the engine kept tracking an idea you did not approve; its result is information only and never sounds.' : ''].filter(Boolean), actions: [],
-      headline: [kv('Ended', `${row.stage.label}${row.stage.at ? ` ${hhmm(row.stage.at)}` : ''}`, row.chip.tone === 'crit' ? 'crit' : ''), ...(row.stage.reason ? [kv('Reason', row.stage.reason)] : []), ...(row.stage.paperText ? [kv('Paper', row.stage.paperText)] : []), kv('First fired', row.sortAt > 0 ? hhmm(new Date(row.sortAt).toISOString()) : 'UNKNOWN')]});
+      headline: [kv('Ended', `${row.stage.label}${row.stage.at ? ` ${istClock(row.stage.at)}` : ''}`, row.chip.tone === 'crit' ? 'crit' : ''), ...(row.stage.reason ? [kv('Reason', row.stage.reason)] : []), ...(row.stage.paperText ? [kv('Paper', row.stage.paperText)] : []), kv('First fired', row.sortAt > 0 ? istClock(new Date(row.sortAt).toISOString()) : 'UNKNOWN')]});
     else steps.push({n: 1, id: 'alert', title: 'Alert', state: 'done', chip: {text: 'NONE', tone: 'mute'}, lines: [], notes: [kind === 'pick' || kind === 'observed' || kind === 'watch' || kind === 'approaching' ? 'Information only; no acknowledgement needed.' : 'No alert on this row.'], actions: [],
       headline: [], chipText: 'Alert · none'});
     const watchKind = ['watch', 'pick', 'observed', 'approaching'].includes(kind);
@@ -618,7 +611,7 @@
       const liq = liquidityFacts(item);
       if (liq) {
         lines.push(kv('Quote', `${liq.verdict} · bid ${price(liq.bid)} / ask ${price(liq.ask)}${liq.asOf ? ` · as of ${stamp(liq.asOf)}` : ''}`, liq.verdict === 'OK' ? '' : 'act'));
-        lines.push(kv('Spread', num(liq.spread) ? `${price(liq.spread)} = ${money(liq.perLot)}/lot${num(liq.pctOfRisk) ? ` (${liq.pctOfRisk.toFixed(1)}% of the 1-lot risk)` : ''}${num(liq.spreadPct) ? ` · ${liq.spreadPct.toFixed(2)}%${num(liq.limits.max_spread_pct) ? ` (limit ≤ ${liq.limits.max_spread_pct}%)` : ''}` : ''}` : 'no two-sided quote'));
+        lines.push(kv('Spread', num(liq.spread) ? `${price(liq.spread)} = ${sentenceMoney(liq.perLot)}/lot${num(liq.pctOfRisk) ? ` (${liq.pctOfRisk.toFixed(1)}% of the 1-lot risk)` : ''}${num(liq.spreadPct) ? ` · ${liq.spreadPct.toFixed(2)}%${num(liq.limits.max_spread_pct) ? ` (limit ≤ ${liq.limits.max_spread_pct}%)` : ''}` : ''}` : 'no two-sided quote'));
         if (hl.length < 4) hl.push(liq.verdict !== 'OK' ? kv('Quote', liq.verdict, 'act')
           : kv('Spread', num(liq.pctOfRisk) ? `${liq.pctOfRisk.toFixed(1)} % of 1-lot risk · OK` : num(liq.spread) ? `${price(liq.spread)} · OK` : 'no two-sided quote', num(liq.spread) ? '' : 'act'));
         lines.push(kv('Volume / OI', `${num(liq.volumeLots) ? liq.volumeLots.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—'} lots (limit ≥ ${liq.limits.min_volume_lots ?? '—'} lots) · OI ${num(liq.oiLots) ? liq.oiLots.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—'} lots (limit ≥ ${liq.limits.min_oi_lots ?? '—'} lots)`));
@@ -639,7 +632,7 @@
       // T-603 (units stay honest): a cash stock idea has no option premium, so its evidence never shows a premium line
       if (p && instrumentOf(row).kind !== 'EQUITY') {
         lines.push(kv('Premium now', `${p.text}${p.basis ? ` (${p.basis})` : ''}${num(p.limit) ? ` · chase limit ${p.limit}%` : ' · chase limit not in this payload'}`, p.chase ? 'act' : ''));
-        if (hl.length < 4) hl.push(kv('Premium', num(p.vsEntry) ? `${p.vsEntry > 0 ? '+' : p.vsEntry < 0 ? '−' : ''}${Math.abs(p.vsEntry).toFixed(1)} % vs entry${num(p.limit) ? ` (chase ${p.limit} %)` : ''}${p.chase ? ' · CHASE' : ''}` : p.text, p.chase ? 'act' : ''));
+        if (hl.length < 4) hl.push(kv('Premium', num(p.vsEntry) ? `${p.vsEntry > 0 ? '+' : p.vsEntry < 0 ? '−' : ''}${Math.abs(p.vsEntry).toFixed(1)} % vs entry${num(p.limit) ? ` (chase ${p.limit} %)` : ''}${p.chase ? ' · price ran past entry' : ''}` : p.text, p.chase ? 'act' : ''));
       }
       // T-872 / T-870: the rule's basis and its family's measured edge (study result, never a gate)
       const fev = row.familyEvidence;
@@ -674,9 +667,9 @@
       const rd = riskDayFacts(row.src.risk_day || src.riskDay);
       const disc = disciplineFacts(row, src, now).filter(t => !(row.src.exposure && /^you hold /.test(t)));   // the exposure block says it with ρ
       const oneLot = num(sz.lossPerLot)
-        ? `risk to stop ${money(sz.lossAtStop)} + charges ${money(sz.costs)} + slippage ${money(sz.slippage)} = ${money(sz.lossPerLot)}`
-        : num(sz.lossAtStop) ? `risk to stop ${money(sz.lossAtStop)}; all-in loss UNAVAILABLE (${sz.unavailable.costs || sz.unavailable.slippage || sz.unavailable.sizing || 'charges unknown'})` : `UNAVAILABLE: ${sz.unavailable.levels || 'entry, stop or lot size missing'}`;
-      const be = num(sz.beAfter) ? `${pctText(sz.beAfter)} after costs${num(sz.beBefore) ? ` (${pctText(sz.beBefore)} before)` : ''}${sz.beTarget ? ` at ${sz.beTarget}` : ''}`
+        ? `risk to stop ${sentenceMoney(sz.lossAtStop)} + charges ${sentenceMoney(sz.costs)} + slippage ${sentenceMoney(sz.slippage)} = ${sentenceMoney(sz.lossPerLot)}`
+        : num(sz.lossAtStop) ? `risk to stop ${sentenceMoney(sz.lossAtStop)}; all-in loss UNAVAILABLE (${sz.unavailable.costs || sz.unavailable.slippage || sz.unavailable.sizing || 'charges unknown'})` : `UNAVAILABLE: ${sz.unavailable.levels || 'entry, stop or lot size missing'}`;
+      const be = num(sz.beAfter) ? `${percentOf(sz.beAfter, 1)} after costs${num(sz.beBefore) ? ` (${percentOf(sz.beBefore, 1)} before)` : ''}${sz.beTarget ? ` at ${sz.beTarget}` : ''}`
         : `UNAVAILABLE: ${sz.server ? 'all-in loss or target unknown' : 'no server sizing for this row'}`;
       // T-1120 (owner 23 Oct): the server's one plain line of account facts (risk_budget.entry_facts); never a size
       const ef = row.src.sizing && typeof row.src.sizing.entry_facts?.text === 'string' ? row.src.sizing.entry_facts : null;
@@ -686,22 +679,22 @@
         lines: [...(kind === 'idea' ? [kv('Sizing facts', factsLine, ef && !Object.keys(ef.unknown || {}).length ? '' : 'act')] : []),
           kv('Open risk', rd.text, rd.ok ? '' : 'act'),
           kv('1 lot', oneLot),
-          kv('Kite cash', num(budget?.live_cash) ? `${money(budget.live_cash)}${budget.capital?.live_cash_as_of ? ` (${hhmm(budget.capital.live_cash_as_of)})` : ''}` : `UNAVAILABLE (${(budget?.unavailable || {}).live_cash || 'not read'})`, num(budget?.live_cash) ? '' : 'act'),
-          ...(num(sz.modelled) ? [kv('Sized on', `${sz.sizedOn || 'the larger loss'} · modelled invalidation loss ${money(sz.modelled)} (MODELLED)`)] : []),
+          kv('Kite cash', num(budget?.live_cash) ? `${sentenceMoney(budget.live_cash)}${budget.capital?.live_cash_as_of ? ` (${istClock(budget.capital.live_cash_as_of)})` : ''}` : `UNAVAILABLE (${(budget?.unavailable || {}).live_cash || 'not read'})`, num(budget?.live_cash) ? '' : 'act'),
+          ...(num(sz.modelled) ? [kv('Sized on', `${sz.sizedOn || 'the larger loss'} · modelled invalidation loss ${sentenceMoney(sz.modelled)} (MODELLED)`)] : []),
           kv('Lots that fit', sz.text, sz.fit === 'DOES_NOT_FIT' ? 'act' : sz.fit === 'UNAVAILABLE' ? 'act' : ''),
-          kv('Worst case', num(sz.worstCase) ? `${money(sz.worstCase)} per lot if the premium goes to zero` : `UNAVAILABLE${sz.server ? ' (buy charges unknown)' : ' (no server sizing)'}`),
+          kv('Worst case', num(sz.worstCase) ? `${sentenceMoney(sz.worstCase)} per lot if the premium goes to zero` : `UNAVAILABLE${sz.server ? ' (buy charges unknown)' : ' (no server sizing)'}`),
           ...(it.c ? [(f => kv('If the stop fills', f.text, f.tone))(stopFillFacts(sz))] : []),   // T-373
           kv('Break-even', be),
           ...cardFactLines(row.src),
-          kv('Capital', `1 lot ${money(sz.notional)}`)],
+          kv('Capital', `1 lot ${sentenceMoney(sz.notional)}`)],
         notes: [`Source: ${sz.source}; today GET /api/orchestrator/risk-day. Facts only (T-882): no personal limit applies; nothing is enforced or ordered. The stop is never tightened to fit.`,
           ...(row.src?._detail === 'error' ? [`The card's evidence read failed (${row.src._detail_reason || 'network'}): server sizing and card facts are missing until it answers (retrying).`] : []),
           ...(sz.notes || []), ...disc], actions: [],
         headline: [
-          kv('1 lot loses', num(sz.lossPerLot) ? `${money(sz.lossPerLot)} all-in` : num(sz.lossAtStop) ? `${money(sz.lossAtStop)} to stop · charges UNAVAILABLE` : 'UNAVAILABLE', num(sz.lossPerLot) ? '' : 'act'),
+          kv('1 lot loses', num(sz.lossPerLot) ? `${sentenceMoney(sz.lossPerLot)} all-in` : num(sz.lossAtStop) ? `${sentenceMoney(sz.lossAtStop)} to stop · charges UNAVAILABLE` : 'UNAVAILABLE', num(sz.lossPerLot) ? '' : 'act'),
           kv('Lots that fit', sz.fit === 'DOES_NOT_FIT' ? '0 (less than one lot)' : num(sz.fits) ? `${sz.fits}${sz.binding ? ` · ${sz.binding}` : ''}` : `UNAVAILABLE${sz.atMost ? ` · at most ${sz.atMost.lots}` : ''}`, num(sz.fits) && sz.fit !== 'DOES_NOT_FIT' ? '' : 'act'),
-          kv('Kite cash', num(budget?.live_cash) ? money(budget.live_cash) : 'UNAVAILABLE', num(budget?.live_cash) ? '' : 'act'),
-          kv('Worst case', num(sz.worstCase) ? `${money(sz.worstCase)}/lot (${it.c ? 'premium' : 'price'} to 0)` : 'UNAVAILABLE', num(sz.worstCase) ? '' : 'act')]});
+          kv('Kite cash', num(budget?.live_cash) ? sentenceMoney(budget.live_cash) : 'UNAVAILABLE', num(budget?.live_cash) ? '' : 'act'),
+          kv('Worst case', num(sz.worstCase) ? `${sentenceMoney(sz.worstCase)}/lot (${it.c ? 'premium' : 'price'} to 0)` : 'UNAVAILABLE', num(sz.worstCase) ? '' : 'act')]});
     } else if (kind === 'position') {
       // T-400 review M1: risk at the current stop is measured from the AVERAGE ENTRY (with charges, from /risk-day when it
       // has this leg), never from the LTP; a missing stop is UNKNOWN, never zero.
@@ -710,18 +703,18 @@
       const sign = r.side === 'SELL' ? -1 : 1;
       const gross = num(stop) && num(r.avg_price) && num(r.quantity) ? sign * (stop - r.avg_price) * Math.abs(r.quantity) : null;
       // T-887: rupees only (no R against a personal 1R); the trade's own R is the separate "Trade R now"
-      const atStop = leg && num(leg.pnl_at_stop) ? `${signedMoney(leg.pnl_at_stop)} if the stop ${price(stop)} fills (from entry ${price(r.avg_price)}, charges and slippage included)`
-        : num(gross) ? `${signedMoney(gross)} if the stop ${price(stop)} fills (from entry ${price(r.avg_price)}, gross: charges not included${leg?.reason ? `: ${leg.reason}` : ''})` : 'UNKNOWN: no stop set';
+      const atStop = leg && num(leg.pnl_at_stop) ? `${sentenceMoney(leg.pnl_at_stop, {sign: true})} if the stop ${price(stop)} fills (from entry ${price(r.avg_price)}, charges and slippage included)`
+        : num(gross) ? `${sentenceMoney(gross, {sign: true})} if the stop ${price(stop)} fills (from entry ${price(r.avg_price)}, gross: charges not included${leg?.reason ? `: ${leg.reason}` : ''})` : 'UNKNOWN: no stop set';
       const tradeRNow = num(r.r_multiple_now) ? r.r_multiple_now : null;   // the Tracker's risk_now.r_multiple_now: one trade R everywhere (9 Oct)
       steps.push({n: 4, id: 'risk', title: 'Risk and size', state: num(stop) ? 'done' : 'warn', chip: {text: num(stop) ? 'AT CURRENT STOP' : 'UNKNOWN', tone: num(stop) ? 'info' : 'act'},
         lines: [kv('At current stop', atStop, num(stop) ? '' : 'act'), kv('Trade R now', num(tradeRNow) ? `${rText(tradeRNow).replace(' R', '')} (LTP ${price(r.ltp)})` : 'R unknown (no stop at entry)'),
           // T-976: what an exit gets now: the fresh best bid (short: best ask), the LTP only as a labelled fallback
           ...(r.exit_value ? [kv('Exit value', exitValueText(r.exit_value), /^BEST_/.test(r.exit_value.basis) ? '' : 'act'),
-            ...(num(r.exit_value.value) ? [kv('Exit total', `${money(r.exit_value.value)} for ${Math.abs(r.quantity)} qty at the ${r.exit_value.basis === 'LTP' ? 'LTP' : r.exit_value.side}`)] : [])] : []),
+            ...(num(r.exit_value.value) ? [kv('Exit total', `${sentenceMoney(r.exit_value.value)} for ${Math.abs(r.quantity)} qty at the ${r.exit_value.basis === 'LTP' ? 'LTP' : r.exit_value.side}`)] : [])] : []),
           ...(r.exit_liquidity ? exitFactLines(r.exit_liquidity.facts).map(f => kv(f.label, f.text, f.tone)) : [])],
         notes: [heldSizing(r) || 'Entry sizing: not in this record (the stop is unknown).', ...disciplineFacts(row, src, now)], actions: [],
         headline: [
-          kv('At current stop', leg && num(leg.pnl_at_stop) ? `${signedMoney(leg.pnl_at_stop)} (with charges)` : num(gross) ? `${signedMoney(gross)} (gross)` : 'UNKNOWN: no stop set', num(stop) ? '' : 'act'),
+          kv('At current stop', leg && num(leg.pnl_at_stop) ? `${sentenceMoney(leg.pnl_at_stop, {sign: true})} (with charges)` : num(gross) ? `${sentenceMoney(gross, {sign: true})} (gross)` : 'UNKNOWN: no stop set', num(stop) ? '' : 'act'),
           kv('Trade R now', num(tradeRNow) ? rText(tradeRNow) : 'UNKNOWN (no stop at entry)', num(tradeRNow) ? (tradeRNow > 0 ? 'up' : tradeRNow < 0 ? 'down' : '') : 'act'),
           kv('Stop', num(stop) ? `${price(stop)}${r.stop_trailed ? ' (trailed)' : ''}` : ideaStopText(r), num(stop) ? 'crit' : 'act'),
           ...(r.exit_value ? [kv('Exit value', exitValueText(r.exit_value), /^BEST_/.test(r.exit_value.basis) ? '' : 'act')] : [])]});
@@ -741,9 +734,9 @@
     } else if (kind === 'waiting' || (kind === 'position' && row.src.link)) {
       const at = kind === 'waiting' ? row.src.approved_at : row.src.link?.entered_at;
       steps.push({n: 5, id: 'decision', title: 'Decision', state: 'done', chip: {text: 'APPROVED', tone: 'info'}, lines: [], notes: [`Approved by you${at ? ` (${stamp(at)})` : ''} · recorded only.`], actions: [],
-        headline: [kv(kind === 'waiting' ? 'Approved' : 'Approved · entered', at ? hhmm(at) : 'time UNKNOWN'), kv('Records', 'your decision only · nothing is ordered')]});
+        headline: [kv(kind === 'waiting' ? 'Approved' : 'Approved · entered', at ? istClock(at) : 'time UNKNOWN'), kv('Records', 'your decision only · nothing is ordered')]});
     } else if (kind === 'decided' || kind === 'ended') steps.push({n: 5, id: 'decision', title: 'Decision', state: 'done', chip: {text: words(row.src.status), tone: 'mute'}, lines: [], notes: [decisionNote(row.src)], actions: [],
-      headline: [kv('Status', `${words(row.src.status)}${row.src.decided_at ? ` ${hhmm(row.src.decided_at)}` : ''}`), ...(row.src.decision_note ? [kv('Reason', decisionNote(row.src).replace(/^[a-z ]+:\s*/, ''))] : []),
+      headline: [kv('Status', `${words(row.src.status)}${row.src.decided_at ? ` ${istClock(row.src.decided_at)}` : ''}`), ...(row.src.decision_note ? [kv('Reason', decisionNote(row.src).replace(/^[a-z ]+:\s*/, ''))] : []),
         ...(kind === 'ended' && row.stage?.approved != null ? [kv('Approved', row.stage.approved ? 'yes' : 'no (paper)')] : [])]});
     else if (watchKind) steps.push(NA(5, 'decision', 'Decision', 'No Monitor / Reject: information only, watch only.', 'information only'));
     else steps.push(NA(5, 'decision', 'Decision', 'Nothing to approve.', 'nothing to approve'));
@@ -756,7 +749,7 @@
       const planLevels = plan ? levelsOfItem(null, plan) : null;
       const planExit = plan?.time_facts?.plan_exit_at || plan?.plan_exit_at || null;
       const stale = row.stale;
-      const asOfText = row.asOf ? hhmm(row.asOf) : '?';
+      const asOfText = row.asOf ? istClock(row.asOf) : '?';
       const exits = row.alerts.filter(g => /TIME_EXIT|EXPIRY_EXIT/.test(String(g.latest.event_type)));
       steps.push({n: 6, id: 'trade', title: 'My trade', state: stale ? 'warn' : row.chip.tone === 'crit' ? 'now' : 'done', chip: {text: row.chip.text, tone: row.chip.tone},
         lines: [kv('Fills', `${r.side || ''} ${r.quantity ?? '—'}${num(r.lots) ? ` (${r.lots} lot × ${lotOf(r.lot_size) ?? '?'})` : ''} @ ${price(r.avg_price)}${r.opened_at ? ` · ${stamp(r.opened_at)}` : ' · carried'}`),
@@ -789,7 +782,7 @@
           kv('LTP', `${price(r.ltp)}${row.marketClosed ? ' · market closed' : stale ? ` · STALE as of ${asOfText}` : num(r.quote_age_seconds) ? '' : ' · age UNKNOWN'}`, stale ? 'stale' : ''),
           ...(!plan ? [
             kv('Stop', num(stop) ? `${price(stop)}${r.stop_trailed ? ' (trailed)' : ''}` : ideaStopText(r), num(stop) ? 'crit' : 'act'),
-            exits.length ? kv('Exit rule', `${words(exits[0].latest.event_type)} ${hhmm(exits[0].latest.event_at)}`, 'act') : kv('Targets', t.map(price).join(' / ') || 'none set', t.length ? 'up' : 'act'),
+            exits.length ? kv('Exit rule', `${words(exits[0].latest.event_type)} ${istClock(exits[0].latest.event_at)}`, 'act') : kv('Targets', t.map(price).join(' / ') || 'none set', t.length ? 'up' : 'act'),
           ] : []),
         ]});
     } else if (kind === 'waiting') {
@@ -797,13 +790,13 @@
       steps.push({n: 6, id: 'trade', title: 'My trade', state: 'dec', chip: {text: 'NOT ENTERED', tone: 'info'}, lines: [kv('Lapses', F.leftText(row.src.lapse_at))],
         notes: ['Buy in Kite (you place the order); an exact-symbol buy links automatically, otherwise use "I took this". Bookkeeping only.'], actions: acts,
         headline: [kv('Status', 'NOT ENTERED'), kv('Lapses', F.leftText(row.src.lapse_at), 'act')]});
-    } else if (kind === 'closed') steps.push({n: 6, id: 'trade', title: 'My trade', state: 'done', chip: {text: 'CLOSED', tone: 'mute'}, lines: [kv('Fills', `${price(row.src.avg_price)} → ${price(row.src.exit_price)}`), kv('P&L', `${signedMoney(row.src.pnl)} (gross)`)], notes: [], actions: [],
-      headline: [kv('Closed', hhmm(row.src.closed_at)), kv('Exit', `${price(row.src.avg_price)} → ${price(row.src.exit_price)}`)]});
+    } else if (kind === 'closed') steps.push({n: 6, id: 'trade', title: 'My trade', state: 'done', chip: {text: 'CLOSED', tone: 'mute'}, lines: [kv('Fills', `${price(row.src.avg_price)} → ${price(row.src.exit_price)}`), kv('P&L', `${sentenceMoney(row.src.pnl, {sign: true})} (gross)`)], notes: [], actions: [],
+      headline: [kv('Closed', istClock(row.src.closed_at)), kv('Exit', `${price(row.src.avg_price)} → ${price(row.src.exit_price)}`)]});
     else steps.push(NA(6, 'trade', 'My trade', kind === 'idea' ? 'Not entered.' : 'No trade of yours on this row.', kind === 'idea' ? 'not entered' : 'none'));
     // 7 Outcome
     const oc = row.ideaId && src.outcomes ? (src.outcomes.items || []).find(x => x.idea_id === row.ideaId) : null;
     if (oc) steps.push({n: 7, id: 'outcome', title: 'Outcome', state: 'done', chip: {text: words(oc.outcome || oc.status || 'RECORDED'), tone: 'info'}, lines: Object.entries(oc).filter(([k, v]) => ['outcome', 'r_multiple', 'net_rupees_1_lot', 'reason'].includes(k) && v != null).map(([k, v]) => kv(words(k), String(v))), notes: ['From your own rules and fills, not advice.'], actions: [],
-      headline: Object.entries(oc).filter(([k, v]) => ['outcome', 'r_multiple', 'net_rupees_1_lot', 'reason'].includes(k) && v != null).slice(0, 4).map(([k, v]) => kv({outcome: 'Outcome', r_multiple: 'Trade R', net_rupees_1_lot: 'Net, 1 lot', reason: 'Reason'}[k], k === 'net_rupees_1_lot' && num(v) ? `${signedMoney(v)} (after costs)` : k === 'r_multiple' && num(v) ? rText(v) : words(String(v))))});
+      headline: Object.entries(oc).filter(([k, v]) => ['outcome', 'r_multiple', 'net_rupees_1_lot', 'reason'].includes(k) && v != null).slice(0, 4).map(([k, v]) => kv({outcome: 'Outcome', r_multiple: 'Trade R', net_rupees_1_lot: 'Net, 1 lot', reason: 'Reason'}[k], k === 'net_rupees_1_lot' && num(v) ? `${sentenceMoney(v, {sign: true})} (after costs)` : k === 'r_multiple' && num(v) ? rText(v) : words(String(v))))});
     else if (kind === 'position') steps.push({n: 7, id: 'outcome', title: 'Outcome', state: 'open', chip: {text: 'OPEN', tone: 'mute'}, lines: [], notes: ['Written after the trade closes.'], actions: [],
       headline: [], chipText: 'Outcome · open (written after it closes)'});
     else if (kind === 'closed') {
@@ -833,7 +826,7 @@
     const sl = (facts || []).find(f => f.label === 'SL') || {};
     const tg = (targets || []).filter(num).slice(0, 3);
     return [kv('Entry', num(entry) ? `${unit} ${side === 'SELL' ? 'below' : 'above'} ${price(entry)}` : 'UNKNOWN', num(entry) ? '' : 'act'),
-      kv('Stop', num(stop) ? `${price(stop)}${num(sl.perLot) ? ` · ${signedMoney(sl.perLot)}/lot` : ''}` : 'UNKNOWN', num(stop) ? 'crit' : 'act'),
+      kv('Stop', num(stop) ? `${price(stop)}${num(sl.perLot) ? ` · ${sentenceMoney(sl.perLot, {sign: true})}/lot` : ''}` : 'UNKNOWN', num(stop) ? 'crit' : 'act'),
       kv('Targets', tg.length ? tg.map((t, i) => `T${i + 1} ${price(t)}`).join(' · ') : 'UNKNOWN', tg.length ? 'up' : 'act'),
       kv('Horizon', horizon === CARRY_NEUTRAL ? 'OPTION (may be carried)' : horizon || 'UNKNOWN')];
   }
@@ -924,11 +917,11 @@
     ['No orders', 'Decision support only: MarketMind never places orders.', 'There is no order code; Kite is read through a read-only allowlist.', 'CLAUDE.md non-negotiable rules'],
     ['UNAVAILABLE / fail-closed', 'A check that could not run. Fail-closed means it counts as not passed.', 'Alert-quality gates never show PASS with an UNAVAILABLE check; approving needs a written reason, or is impossible if BLOCKED.', 'D-006; risk_gate.py'],
     ['Lots that fit', 'How many lots your Kite cash covers at one lot\'s cash cost (premium + buy charges).', 'Facts only: no personal limit applies (T-882). Information only.', 'risk_budget.py idea_sizing; T-882'],
-    ['Alert tiers', 'CRITICAL interrupts; ACTION is visible and quiet; DECIDE is a highlight; INFO never interrupts.', 'Only alerts about trades you hold can be CRITICAL or ACTION. Square, triangle, diamond, circle: the shape carries the tier, not only the colour.', 'alerts.yaml tiers'],
+    ['Alert tiers', 'CRITICAL interrupts; ACTION is visible and quiet; Decide now is a highlight; INFO never interrupts.', 'Only alerts about trades you hold can be CRITICAL or ACTION. Square, triangle, diamond, circle: the shape carries the tier, not only the colour.', 'alerts.yaml tiers'],
     ['Early-exit warning', 'A prompt that something moved against an open trade before the stop.', 'Display only; never moves the stop. Review the position; it is not a stop.', 'T-331; early_exit.yaml'],
     ['Rule match (unproven)', 'A rule found the setup; that does not mean it makes money.', 'Shown with backtest n and the after-cost result; "edge NONE SHOWN" is the default.', 'D-008, D-009; T-363'],
     ['Stop-limit entry', 'Buy only if the premium trades up to a trigger; the limit caps the price paid.', '"Above 96.00" means a stop-limit trigger at 96.00, never a plain limit (which fills at once below).', 'Trader review 7 Oct, item 2'],
-    ['CHASE', 'The live premium is further above the entry than the chase limit allows.', 'The limit is the risk gate\'s premium_chase check (risk.yaml entry.max_premium_chase_percent); the desk never uses a number of its own.', 'risk.yaml; risk_gate.py'],
+    ['Price ran past entry', 'The live premium is further above the entry than the chase limit allows.', 'The limit is the risk gate\'s premium_chase check (risk.yaml entry.max_premium_chase_percent); the desk never uses a number of its own.', 'risk.yaml; risk_gate.py'],
   ]);
   const WHY_BY_CHIP = {
     'STOP REACHED': ['You hold this trade and its price reached the rule stop, so it is CRITICAL. The decision to exit is yours.', 'alerts.yaml tiers.critical', 'Stop and trail'],
@@ -940,10 +933,10 @@
     'EXPIRY EXIT': ['The contract is near its expiry rule. Your decision; its tier is unchanged until you decide (Q3).', 'ideas.yaml options (expiry week: exit at the F&O close, T-1610)', 'Alert tiers'],
     'CONTRACT?': ['The contract you hold is not listed as valid any more. It is still shown because you hold it.', 'contract_validity.py', 'UNAVAILABLE / fail-closed'],
     DECIDE: ['A rule matched and every risk check ran without a block, so it waits for your decision. No sound.', 'risk.yaml idea_gate', 'Rule match (unproven)'],
-    UNAVAILABLE: ['At least one risk check could not run, so the verdict is not PASS. The card is Watch only until every check runs; read step 3.', 'risk_gate.py (fail-closed)', 'UNAVAILABLE / fail-closed'],
-    'GATE BLOCK': ['A risk check failed. The card is Watch only: no written reason releases it.', 'risk.yaml idea_gate', 'UNAVAILABLE / fail-closed'],
+    UNAVAILABLE: ['At least one risk check could not run, so the verdict is not PASS. The card is not takeable now until every check runs; read step 3.', 'risk_gate.py (fail-closed)', 'UNAVAILABLE / fail-closed'],
+    'GATE BLOCK': ['A risk check failed. The card is not takeable now: no written reason releases it.', 'risk.yaml idea_gate', 'UNAVAILABLE / fail-closed'],
     BLOCKED: ['A server blocker (thin or missing quote, invalid levels, or a non-overridable check) stops approval. No override.', 'risk.yaml idea_gate.non_overridable_checks', 'UNAVAILABLE / fail-closed'],
-    'BACKTEST SAYS THIS LOSES': ['The backtest gate held this idea: its family loses money after costs in the backtest. It never chimes and is Watch only: no written reason releases it.', 'risk.yaml backtest_gate', 'Rule match (unproven)'],
+    'BACKTEST SAYS THIS LOSES': ['The backtest gate held this idea: its family loses money after costs in the backtest. It never chimes and is not takeable now: no written reason releases it.', 'risk.yaml backtest_gate', 'Rule match (unproven)'],
     'RULES BROKEN': ['This trade of yours closed today with at least one of your own rules broken; "what happened, what to learn" is in step 7.', 'your Kite fills; risk gate limits; early_exit.yaml', 'Stop and trail'],
     TEST: ['Replayed from recorded sessions. TEST data is never forwarded and never approvable.', 'test-mode (FT-07)', 'No orders'],
   };
@@ -1004,7 +997,7 @@
       const gateFailed = [...((queue && queue.blocked) || []), ...((queue && queue.hard_to_exit) || []), ...((queue && queue.held) || [])].filter(inSeg).length;
       const others = Object.entries(reasons).sort((a, b) => b[1] - a[1]);
       const otherText = others.map(([r, n]) => r === 'session_budget'
-        ? `${n} ${REASON_TEXT[r]}${num(s.budget_cap) ? ` of ${s.budget_cap}` : ''}${s.budget_full_at ? ` (from ${hhmm(s.budget_full_at)})` : ''}`
+        ? `${n} ${REASON_TEXT[r]}${num(s.budget_cap) ? ` of ${s.budget_cap}` : ''}${s.budget_full_at ? ` (from ${istClock(s.budget_full_at)})` : ''}`
         : `${n} ${REASON_TEXT[r] || words(r).toLowerCase()}`).join('; ');
       const otherCount = others.reduce((n, [, c]) => n + c, 0);
       const alerted = Math.max(0, (s.shown || 0) - gateFailed);
@@ -1014,8 +1007,8 @@
       const limitsOn = Boolean(reasons.session_budget || reasons.window || reasons.sector);
       const why = seg === 'FNO'
         ? (limitsOn ? 'F&O count limits are ON (session cap, one per 15-minute window, one per sector), so some ideas were held back. ' : 'F&O has no count limit (your decision, 8 Oct): every idea whose gates all pass is alerted. ')
-          + 'An idea that fails a check (risk, ban list, liquidity, entry not reached, time window) is never dropped: it is listed under Watch only with its one blocking reason. The backtest result is shown on every card as advice, never as a block (owner, 29 Oct). '
-          + 'Only an idea that passes every check is Ready to take, and only that change makes a sound. '
+          + 'An idea that fails a check (risk, ban list, liquidity, entry not reached, time window) is never dropped: it is listed under Not takeable now with its one blocking reason. The backtest result is shown on every card as advice, never as a block (owner, 29 Oct). '
+          + 'Only an idea that passes every check is Ready, and only that change makes a sound. '
           + 'A duplicate is the same underlying and option type already alerted this session. Held-back ideas are still tracked (Review -> Paper ideas). '
           + 'The count-limit switch is notifications.fno_count_limits in config/ideas.yaml (off since 8 Oct). Counts start from when this record was added.'
         : 'Stock ideas need the minimum score in config/ideas.yaml (notifications.min_equity_score); the per-session count cap is off unless notifications.equity_count_limits is on. Held-back ideas are still tracked (Review -> Paper ideas).';
@@ -1023,17 +1016,17 @@
     }
     return out.length ? out : null;
   }
-  // T-1348 (owner 22 Oct ~15:00: "one day strip ... no duplicate counts"): the ONE line over the sections: open trades, ideas
-  // to decide and the alerts that reached you today; the per-segment gate / duplicate counts, the kept-for-review list and
-  // the info-alert count are its details (behind "why?"). Replaces the stage chips and the F&O / info notice lines.
+  // T-1348 (owner 22 Oct ~15:00: "one day strip ... no duplicate counts"): the ONE line of the day: ideas ready and the
+  // alerts that reached you today; the per-segment counts, the kept-for-review list and the info-alert count are its
+  // details (the Alerts today drawer). T-2507: the open-trade count left it (a Trades fact; the header carries it).
   function deskDayLine(desk, monitor) {
     const lane = id => (desk && desk.lanes ? desk.lanes.find(l => l.id === id) : null);
-    const open = lane('active') ? lane('active').total : 0, decide = lane('decide') ? lane('decide').toDecide : 0;
+    const decide = lane('decide') ? lane('decide').toDecide : 0;
     const segs = silencedLine(monitor?.silenced, 'ALL', monitor?.queue) || [];
     const alerted = segs.length ? segs.reduce((n, l) => n + l.alerted, 0) : null;
     const info = infoAlertLine(desk);
-    const text = `${open} open · ${decide} to decide · ${alerted === null ? 'alerts —' : `${alerted} alerts today`}`;
-    return {open, decide, alerted, text, details: segs, info, kept: keptForReview(monitor?.silenced, 'ALL'),
+    const text = `${decide} ready · ${alerted === null ? 'alerts —' : `${alerted} alerts today`}`;
+    return {decide, alerted, text, details: segs, info, kept: keptForReview(monitor?.silenced, 'ALL'),
       title: [text, ...segs.map(l => l.text), info].filter(Boolean).join(' · ')};
   }
   // Alert-flow audit 9 Oct 2026: the entries kept out of the inbox today, one line each with the rule that kept them out
@@ -1042,7 +1035,7 @@
     const items = silenced && Array.isArray(silenced.items) ? silenced.items : [];
     const rows = items.filter(i => i && (!segment || segment === 'ALL' || (i.segment || 'FNO') === segment)).map(i => ({
       key: String(i.event_id || ''), at: i.at || null,
-      text: `${hhmm(i.at)} · ${words(String(i.type || 'IDEA'))} · ${i.label || i.symbol || i.idea_id || '—'} — ${REASON_TEXT[i.reason] || words(String(i.reason || 'unknown')).toLowerCase()}`}));
+      text: `${istClock(i.at)} · ${words(String(i.type || 'IDEA'))} · ${i.label || i.symbol || i.idea_id || '—'} — ${REASON_TEXT[i.reason] || words(String(i.reason || 'unknown')).toLowerCase()}`}));
     const more = num(silenced?.total) && silenced.total > items.length ? silenced.total - items.length : 0;
     return {rows, more};
   }
@@ -1058,7 +1051,7 @@
   }
 
   // T-1833: the day, carry and context facts live in desk-day.js (re-exported in the api below)
-  const {GAP_TEXT, carryFacts, PAPER_LABEL, summaryGate, countingBasis, dailySummary, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, niftyContextCard, ADVISORY_TEXT, lossPatternBanner, weakEntryOf, chaseOf, guardWarnings, dayReviewView} = require('./desk-day.js');
+  const {GAP_TEXT, carryFacts, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, niftyContextCard, ADVISORY_TEXT, lossPatternBanner, weakEntryOf, chaseOf, guardWarnings, dayReviewView} = require('./desk-day.js');
 
   // owner 23 Oct: one sticky verdict per card. state: Map key -> {shown, cand, n, seq}; seq = the data refresh counter.
   // The shown verdict changes only after the opposite raw verdict is seen on 2 consecutive refreshes.
@@ -1123,7 +1116,7 @@
     const reason = typeof evidence.reason === 'string' && evidence.reason.trim() ? evidence.reason.trim() : 'Reason not provided';
     return {word, reason, title: `${word}: ${reason}`};
   }
-  const CHIP_TONE = f => (f === PAST_SL ? 'crit' : f === 'CHASE' || /EXIT|EXPIRES/.test(f) ? 'act' : 'info');
+  const CHIP_TONE = f => (f === PAST_SL ? 'crit' : /^Price ran/.test(f) || /EXIT/.test(f) ? 'act' : 'info');
   function rowView(row, glossary, selected) {
     const weak = row.kind === 'idea' || row.kind === 'position' ? weakEntryOf(row.src) : null;
     const plain = row.kind === 'idea' ? plainOf(row.src, glossary || null) : null;
@@ -1154,7 +1147,7 @@
       // T-2111: Ready to take says why (the passing checks), the risk for 1 lot and since when; Watch only says so with its
       // one blocking reason; T-2112: a watched idea's paper result and distances (labelled paper)
       take: row.desk && row.desk.action === 'TAKE' && !row.test ? {why: R.verdictText(row).why, risk: row.desk.risk,
-        since: row.desk.readySince ? `Ready since ${hhmm(row.desk.readySince)}` : 'Ready now'} : null,
+        since: row.desk.readySince ? `Ready since ${istClock(row.desk.readySince)}` : 'Ready now'} : null,
       watch: R.verdictText(row).watch,
       paper: row.desk && row.desk.action !== 'TAKE' ? row.desk.paper || '' : '',
       // T-2261 (owner 29 Oct 2026): the backtest verdict as advice on every card (amber when it loses or has no figure,
@@ -1174,6 +1167,8 @@
       chips: chips.map(([text, tone]) => ({text, tone: row.kind === 'position' && text === 'T1 HIT' ? 'ok' : tone})),
       dim: Boolean(row.dim), test: Boolean(row.test), capped: Boolean(row.capped), pastSl: Boolean(row.pastSl),
       evidence,
+      // T-2507 (design 8.4.1): days to expiry on every row with a contract ("Expires in 2 sessions", "Expires today")
+      dte: row.expiry ? {text: row.expiry.text.split(' · ')[0], today: Boolean(row.expiry.today)} : null,
       ariaLabel: `${row.name}${row.side ? ` · ${row.side}` : ''}. ${row.chip ? row.chip.text : ''}${evidence ? `. Trade evidence: ${evidence.word}. ${evidence.reason}` : ''}${row.pastSl ? `. ${PAST_SL}` : ''}${weak ? `. ${weak.text}` : ''}`,
       sig: [row.name, row.side, line2, row.sub, row.dist, row.desk && [row.desk.action, row.desk.reason, row.desk.why, row.desk.risk, row.desk.readySince, row.desk.paper, row.desk.backtest && row.desk.backtest.text], row.carry && row.carry.expiry, row.carry && row.carry.cost, row.lvl || row.holdLine || '', row.metric, row.metricTone, row.chip, row.ideaStatus && row.ideaStatus.word, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, selected, weak && weak.text, evidence && [evidence.word, evidence.reason], plain && plain.answers.map(a => [a.colour, a.text])],
     };
@@ -1188,7 +1183,7 @@
     return {shown, head, hidden: !head, expanded: shown === list.length};
   }
   // T-1401: a folded footer section's short title (its full title, with the newest time, is the tooltip)
-  const FOOTER_SHORT = Object.freeze({done: 'Finished'});
+  const FOOTER_SHORT = Object.freeze({done: 'Done today'});
   // The read bundle buildDesk / caseSteps / ticketOf take, from the Desk's reads (one shape for both Desks)
   function srcBundle(d) {
     const r = d || {};
@@ -1253,61 +1248,61 @@
     }
     return {...row, src: {...s, _detail: (detail && detail.state) || 'loading', _detail_reason: (detail && detail.reason) || null}};
   }
-  // T-1401 (T-1394 section 6.2): the KPI strip's six facts in priority order, each from one field the Desk already reads,
-  // with the age of that read and its basis. `reads`: {monitor, monitorError, riskDay, watch, at: {source: epoch ms},
-  // err: {source: message}}. The drawer body of each KPI is the caller's (by id); `loss` rides on the losses KPI.
   // T-1184 (spec 7.3): the approve button's words, one place
   const APPROVE_LABEL = 'Monitor this idea';
   const APPROVE_MEANS = 'MarketMind monitors this alert for you (entry, stop, targets). It records your decision only: no order is placed, it is not a trade of yours and the gates still apply';
+  // T-2507 (design 8.2 Desk, owner 31 Oct 2026): the strip answers "which idea do I take, watch or reject": Ready, Not
+  // takeable now (with its most common reason), Alerts today and Favoured side; the page adds Room today (lib/room-today.js).
+  // Open trades, the day net and losses in a row are Trades facts (the header carries the open count; the losses warning
+  // banner stays on the Desk).
+  // the short head of a blocking reason ("No live price: no quote" -> "no live price") and the most common one
+  const reasonHead = r => { const t = String(r || '').split(/:| — | · /)[0].trim(); return t ? t[0].toLowerCase() + t.slice(1) : ''; };
+  function topReason(rows) {
+    const n = new Map();
+    for (const r of rows) { const h = reasonHead(r.desk && r.desk.reason); if (h) n.set(h, (n.get(h) || 0) + 1); }
+    return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+  }
+  // T-1401: each KPI from one field the Desk already reads, with the age of that read and its basis. `reads`: {monitor,
+  // monitorError, watch, niftyCtx, at: {source: epoch ms}, err: {source: message}}. The drawer body is the caller's (by id).
   function deskKpiFacts(desk, reads, now) {
     const d = reads || {}, at = d.at || {}, err = d.err || {};
     const lane = id => (desk && desk.lanes ? desk.lanes.find(l => l.id === id) : null) || {rows: [], total: 0};
     const mon = !d.monitorError && d.monitor ? at.monitor || null : null;
     const monReason = d.monitorError ? `Orchestrator not answering (${d.monitorError})` : '';
     const loading = !d.monitor && !d.monitorError;
-    const act = lane('active'), dec = lane('decide'), wat = lane('watch');
-    const atStop = act.rows.filter(r => r.chip?.text === 'STOP REACHED' || r.pastSl).length;
-    const near = act.rows.filter(r => r.chip?.text === 'STOP NEAR').length;
+    const dec = lane('decide'), wat = lane('watch');
     const newest = Math.max(0, ...dec.rows.map(r => r.sortAt || 0));
     const k = [];
-    k.push({id: 'open', label: 'Open trades', loading, value: desk.trackerDown ? null : String(act.rows.filter(r => r.lane === 'active').length),   // T-2111: open trades only (My trades also lists approved ideas)
-      reason: desk.trackerDown ? 'Trade Tracker unavailable: positions UNKNOWN' : monReason,
-      change: atStop ? `${atStop} at its stop` : near ? `${near} near stop` : '', state: atStop ? 'crit' : near ? 'act' : 'info',
-      asOf: mon, staleAfterS: 60, source: 'GET /monitor active (Tracker positions)', help: 'Your open trades; red when one is at its stop'});
-    k.push({id: 'decide', label: 'Ready to take', loading, value: String(dec.total), unit: dec.total === 1 ? 'idea' : 'ideas', reason: monReason,
-      change: newest ? `newest ${hhmm(new Date(newest).toISOString())}` : '', state: dec.total ? 'dec' : 'info',
+    k.push({id: 'decide', label: 'Ready', loading, value: String(dec.total), unit: dec.total === 1 ? 'idea' : 'ideas', reason: monReason,
+      change: newest ? `newest ${istClock(new Date(newest).toISOString())}` : '', state: dec.total ? 'dec' : 'info',
       asOf: mon, staleAfterS: 60, source: 'GET /monitor queue desk_action TAKE: every check passes (server verdict)', help: 'Ideas on which every check passes; nothing else is ever listed here'});
-    k.push({id: 'watch', label: 'Watch only', loading, value: String(wat.total), reason: monReason,
-      change: '', state: 'info',
-      asOf: mon, staleAfterS: 60, source: 'GET /monitor queue desk_action WATCH: each with its one blocking reason', help: 'Ideas to watch, not to trade: each says what blocks it'});
-    const pat = d.riskDay?.pattern || null, streak = (Array.isArray(pat?.checks) ? pat.checks : []).find(c => c && c.name === 'loss_streak') || null;
-    const loss = lossPatternBanner(pat, now);
-    const lossN = num(pat?.facts?.losses_in_a_row) ? pat.facts.losses_in_a_row : num(streak?.value) ? streak.value : null;
-    k.push({id: 'losses', label: 'Losses in a row', loading: !at.riskDay && !err.riskDay, value: lossN === null ? null : String(lossN),
-      reason: !d.riskDay ? 'risk-day not readable' : pat?.status === 'UNKNOWN' ? 'your trades today could not be read' : pat?.enabled === false ? 'loss warnings are off' : 'not in the risk-day answer',
-      change: num(streak?.limit) ? `warns at ${streak.limit}` : '', state: loss && loss.state === 'WARN' ? 'act' : 'info',
-      asOf: at.riskDay || null, staleAfterS: 120, source: 'GET /risk-day pattern.facts.losses_in_a_row (your preference, advisory)', help: 'Losing trades in a row today; advisory only, nothing is blocked', loss});
+    const top = topReason(wat.rows);
+    k.push({id: 'watch', label: 'Not takeable now', loading, value: String(wat.total), reason: monReason,
+      change: wat.total && top ? top : '', state: 'info',
+      asOf: mon, staleAfterS: 60, source: 'GET /monitor queue desk_action WATCH: each with its one blocking reason', help: 'Ideas you cannot take now; each row says what blocks it'});
+    const day = deskDayLine(desk, d.monitor);
+    k.push({id: 'alerts', label: 'Alerts today', loading, value: day.alerted === null ? null : String(day.alerted),
+      reason: monReason || 'GET /monitor has no notification summary', change: day.info || '', state: 'info',
+      asOf: mon, staleAfterS: 60, source: 'GET /monitor silenced (alerts that reached you today)', help: 'Idea alerts that reached you today; Review › Alert history lists every one'});
     const b = d.watch?.bias || null;
     const side = b && b.state !== 'UNAVAILABLE' && b.side ? ({CALLS: 'Calls', PUTS: 'Puts', NONE: 'None'}[b.side] || words(b.side)) : null;
     const watchAt = at.watch || null;
     const context = niftyContextCard(d.niftyCtx, {now, receivedAt: at.niftyCtx || null, error: err.niftyCtx, phase: desk.phase});
     const closedContext = !side && context.state === 'closed';
-    k.push({id: 'nifty', label: 'NIFTY side', loading: !watchAt && !err.watch && !closedContext, value: side || (closedContext ? 'Closed' : null),
+    k.push({id: 'nifty', label: 'Favoured side', loading: !watchAt && !err.watch && !closedContext, value: side || (closedContext ? 'Closed' : null),
       reason: closedContext ? context.line : b ? (b.reason || 'NIFTY bias unavailable') : 'GET /desk/watch not readable',
       change: closedContext ? context.age.text : b && b.since_ist ? `since ${b.since_ist}` : '', state: b && b.state === 'STALE' ? 'act' : 'info',
       asOf: closedContext ? now : watchAt && b && num(b.age_seconds) ? watchAt - b.age_seconds * 1000 : watchAt, staleAfterS: 600,
-      source: 'GET /desk/watch bias (NIFTY context, closed 5-minute bars): context, not a price and not a signal', help: 'Which side the NIFTY context favours; context only'});
-    // T-2113 (owner request 22, live 29 Oct): the Desk's day net KPI (the page adds it second, from the one dayNetKpi of
-    // lib/personal-trades.js) took the sixth place of "Finished", whose exits and ended ideas are the list's Finished section
+      source: 'GET /desk/watch bias (NIFTY context rule, closed 5-minute bars): context, not a price and not a signal', help: 'Which side the NIFTY context rule favours today; context only'});
     return k;
   }
   const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionPriceWord, isLastStreamTrade, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, laneEmpty, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, ideaStage, endedCounts, laneOrder, lanesInOrder, viewRows, assetSections: R.assetSections, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, stopFillFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
-    unitOf, instrumentOf, plainOf, PLAIN_TONE, glossaryText, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, deskDayLine,
-    levelsOfItem, displayName, phaseOf, expiryFacts, decidedEntriesToday, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
+    unitOf, instrumentOf, plainOf, PLAIN_TONE, glossaryText, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, pastResults, deskDayLine,
+    levelsOfItem, displayName, phaseOf, expiryFacts, decidedEntriesToday, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,
-    carryFacts, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
+    carryFacts, GAP_TEXT,
     niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, familyEvidence, VERDICT_WORDS,
     ADVISORY_TEXT, lossPatternBanner, weakEntryOf, guardWarnings, dayReviewView, chaseOf, joinBacktestFamilies, joinSharedFacts,
-    focusTarget, srcBundle, caseEvents, rowView, watchLaneView, FOOTER_SHORT, API_BASE, SOURCES, CASE_DETAIL_KEYS, caseDetailNeeded, withCaseDetail, deskKpiFacts});
+    focusTarget, srcBundle, caseEvents, indexQuoteOf, rowView, watchLaneView, FOOTER_SHORT, API_BASE, SOURCES, CASE_DETAIL_KEYS, caseDetailNeeded, withCaseDetail, deskKpiFacts});
   module.exports = api;
 })();

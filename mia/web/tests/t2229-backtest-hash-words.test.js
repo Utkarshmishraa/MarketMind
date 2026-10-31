@@ -29,7 +29,7 @@ describe('T-2229 no build hashes in a backtest reason', () => {
   });
   it("the Desk's Watch only line (Desk card and Charts rail) says it in words", () => {
     const v = R.verdictText({desk: R.deskVerdict({desk_action: 'WATCH', watch_reason: LIVE})});
-    expect(v.watch).toMatch(/^Watch only — do not trade · Backtest held it: no backtest figure: the backtest results are from before today's rule change/);
+    expect(v.watch).toMatch(/^Not takeable now · Backtest held it: no backtest figure: the backtest results are from before today's rule change/);
     expect(v.watch).not.toMatch(HASH);
   });
 });

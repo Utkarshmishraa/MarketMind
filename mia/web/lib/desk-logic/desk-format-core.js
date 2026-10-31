@@ -6,21 +6,19 @@
 // functions only: no DOM, fetch or storage. Decision support only: nothing here sizes, approves or orders anything.
 (function () {
   const {coarseDuration} = require('../ui-core/age.js');   // T-1524: the ONE age rule of web and Desk
-  const {num, dateOf, price, hhmm} = require('./fmt-core.js');   // T-1724
+  const {num, dateOf, price} = require('./fmt-core.js');   // T-1724
   // Age labels: "45 s", "2 min", "1 h 57 min"; after 24 h, the source's IST date. T-1524: the web's own ageLabel
   // (lib/ist-format.js), no second copy; whole minutes floored like lib/ui-core/age.js.
-  const {ageLabel} = require('../ist-format.js');
+  const {ageLabel, istClock} = require('../ist-format.js');
+  const {sentenceMoney} = require('../ui-core/money.js');   // T-2507: the shared rupee format (whole rupees, true minus)   // T-2507: the one HH:MM (IST) of the app
   // T-389 performance: the formatters are built once (Intl objects are costly to create). Same locales and options as
   // the toLocale*String calls they replace, so the output is identical (ECMA-402: toLocaleString = Intl.*Format.format).
-  const NF_MONEY = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 2});
   const NF_WHOLE = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 0});
   const DT_DAY = new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'});
   // T-960 (gate fix, 17 Oct): the day has no leading zero ("8 Oct"), the same as the client's one IST format
   // (lib/ist-format.js istDate: "5 Oct"), so the Desk and the app print one date and ageLabel matches the client after 24 h.
   const DT_DDMON = new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short'});
-  const money = v => num(v) ? `₹${NF_MONEY.format(v)}` : '—';
   const wholeText = v => NF_WHOLE.format(v);   // a whole number in Indian grouping ("1,20,000"); desk-format's lot words
-  const signedMoney = v => num(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}₹${NF_WHOLE.format(Math.abs(v))}` : '—';
   const words = s => String(s || '').replaceAll('_', ' ');
   // T-254: one date/time vocabulary (IST). HH:MM today, "5 Oct 11:35" on another day; never a bare time that could
   // belong to two sessions (FT-18).
@@ -38,8 +36,8 @@
   // T-802: "today" comes from the caller's clock when it has one (the desk model's opts.now), else the wall clock.
   const stampAt = (iso, nowMs) => {
     if (!dateOf(iso)) return '—';
-    return istDay(iso) === todayIst(nowMs) ? hhmm(iso)
-      : `${DT_DDMON.format(dateOf(iso))} ${hhmm(iso)}`;
+    return istDay(iso) === todayIst(nowMs) ? istClock(iso)
+      : `${DT_DDMON.format(dateOf(iso))} ${istClock(iso)}`;
   };
   const tsOf = iso => Date.parse(iso) || 0;
   // User 5 Oct: names as Zerodha Kite shows them.
@@ -75,7 +73,7 @@
     if (g.verdict === 'PASS') return {text: 'PASS', cls: 'pass', unavailable, ran, total: checks.length};
     return {text: String(g.verdict || 'UNAVAILABLE'), cls: 'na', unavailable, ran, total: checks.length};
   }
-  const gateValue = (v, unit) => v == null ? '—' : unit === 'rupees' ? money(v) : unit === 'percent' ? `${v}%`
+  const gateValue = (v, unit) => v == null ? '—' : unit === 'rupees' ? sentenceMoney(v) : unit === 'percent' ? `${v}%`
     : unit === 'ratio' && typeof v === 'number' ? v.toFixed(2) : `${typeof v === 'number' ? v.toLocaleString('en-IN') : v}${unit && unit !== 'IST' ? ` ${unit}` : ''}`;
   // T-278 / T-318 / T-335: server blockers (blocked_by LIQUIDITY_NO_QUOTE / INVALID_LEVELS); no override. Since the owner
   // decision of 22 Oct 2026 the server no longer sends LIQUIDITY_THIN (a THIN quote is a gate BLOCK approvable with a
@@ -98,7 +96,7 @@
     const t = Date.parse(iso);
     if (Number.isNaN(t)) return 'no lapse time';
     const mins = Math.round((t - Date.now()) / 60000);
-    return mins > 0 ? `lapses ${hhmm(iso)} · ${mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins} min`} left` : `lapses ${hhmm(iso)} · due now`;
+    return mins > 0 ? `lapses ${istClock(iso)} · ${mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins} min`} left` : `lapses ${istClock(iso)} · due now`;
   };
   // T-652 (user 10 Oct: "buy sell options are coming together"): the side an idea is TRADED on. Every option idea the
   // engine posts is a long option (T-049: buy CE = bullish, buy PE = bearish; orchestrator/ideas/service.py); its payload
@@ -140,7 +138,7 @@
     return {available: true, lines, broken: broken.map(c => c.id), unchecked: unchecked.map(c => c.id), toLearn: review.learn || '',
       badge: REVIEW_BADGE[review.verdict] || REVIEW_BADGE.MISSING};
   }
-  const MIA_FMT_DESK_CORE = Object.freeze({num, dateOf, price, hhmm, money, wholeText, signedMoney, words, istDay, todayIst, stampAt, tsOf,
+  const MIA_FMT_DESK_CORE = Object.freeze({num, dateOf, price, istClock, wholeText, words, istDay, todayIst, stampAt, tsOf,
     kiteName, kiteExpiry, LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, gateVerdict, gateValue, approveBlockReason, ageLabel, coarseDuration,
     staleAge, leftText, tradeSide, sideLabel, reviewLines});
   module.exports = MIA_FMT_DESK_CORE;

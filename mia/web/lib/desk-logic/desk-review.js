@@ -19,7 +19,7 @@
   const isNum = v => typeof v === 'number' && Number.isFinite(v);
   // T-2507 wave 1 (audit M5): the shared number formats (lib/ui-core/money.js: half up and binary-safe, 262.725 -> 262.73;
   // the true minus sign; "—" for a missing value), no local copies
-  const {exactMoney, signedNumber} = require('../ui-core/money.js');
+  const {sentenceMoney, signedNumber} = require('../ui-core/money.js');
   const {sessionStep} = require('../market-calendar.js');
   // T-558 (review 9 Oct F5): the row's R / ₹ are the ACTUAL result at the idea's own exit; "if booked at T1" is a separate,
   // labelled COUNTERFACTUAL line, never mixed into what happened. Pure (tested in tests/test_t558_outcomes_honest.js).
@@ -68,7 +68,7 @@
     const a = r.entry_at || r.triggered_at, b = r.exit_at || r.outcome_at;
     const mins = finite(r.minutes_to_outcome) ? r.minutes_to_outcome : (a && b ? (Date.parse(String(b).replace(' ', 'T')) - Date.parse(String(a).replace(' ', 'T'))) / 60000 : null);
     const dur = finite(mins) && mins >= 0 ? (mins >= 60 ? `${Math.floor(mins / 60)} h ${Math.round(mins % 60)} min` : `${Math.round(mins)} min`) : null;
-    return [a ? F.hhmm(a) : null, b ? `→ ${F.hhmm(b)}` : '→ still open', dur].filter(Boolean).join(' ');
+    return [a ? F.istClock(a) : null, b ? `→ ${F.istClock(b)}` : '→ still open', dur].filter(Boolean).join(' ');
   }
   // ── T-1601: the Review sections as pure views, one builder for both Desks (the BUILDERS below draw them with
   // renderBlocks; the React Desk's ReviewDrawer draws the same blocks). A view is {status, blocks}; a block is one of
@@ -77,45 +77,6 @@
   //   {t: 'cards', items: [{title, tag: [text, tone], blocks}]}   {t: 'cols', items: [{blocks}]}
   // and a cell is a string, {text, strong, num} | {tag, tone} | {href, text} | {select: rowKey, text} | {action, text}.
   // Every testid the old Review carried rides on the block (`testid`, `kind`). Words only from the service and the model.
-  const sRupeesV = v => exactMoney(v, {sign: true});
-  const cnt = v => (isNum(v) ? String(v) : '—');
-  function summaryView(sm, today) {
-    if (!sm || !sm.available) return {status: sm ? sm.text : '', blocks: []};
-    const b = [{t: 'h3', text: 'Alerts today'}];
-    if (sm.alerts.unavailable) b.push({t: 'empty', text: sm.alerts.unavailable});
-    else {
-      b.push({t: 'table', headers: ['Segment', 'Alerted', 'Failed a gate (kept for review)', 'Duplicates', 'Held back'],
-        rows: [...sm.alerts.segments.map(r => [r.segment === 'FNO' ? 'F&O' : 'Stocks', r.alerted, r.gateFailed, r.duplicates, r.heldBack]),
-          ['Total', sm.alerts.total.alerted, sm.alerts.total.gateFailed, sm.alerts.total.duplicates, sm.alerts.total.heldBack]]});
-      b.push({t: 'note', text: sm.alerts.note});
-    }
-    b.push({t: 'h3', text: `Paper ideas by rank tier (${sm.paper.label})`});
-    if (sm.paper.unavailable) b.push({t: 'empty', text: sm.paper.unavailable});
-    else b.push({t: 'table', headers: ['Tier', 'Ideas', 'Entered', 'T1 hit', 'Stop hit', 'Open', 'Time exit', 'Gross ₹ 1 lot'],
-      rows: sm.paper.tiers.map(t => [t.title, t.ideas, t.entered, t.t1, t.stop, t.open, t.timeExit, t.gross === null ? '—' : `${sRupeesV(t.gross)}${t.grossMissing ? ` (${t.grossMissing} without a figure)` : ''}`])});
-    b.push({t: 'note', text: `${sm.paper.rankNote} ${sm.paper.basis}`});
-    b.push({t: 'h3', text: 'Your trades today (Trade Tracker, from your Kite fills)'});
-    if (sm.mine.unavailable) b.push({t: 'empty', text: sm.mine.unavailable});
-    else {
-      const mi = sm.mine;
-      b.push({t: 'kv', rows: [{k: 'Counting basis', v: mi.basis ? mi.basis.text : '—'},
-        {k: 'Entries today', v: cnt(mi.entries)}, {k: 'Completed legs', v: cnt(mi.completed)}, {k: 'Open legs', v: cnt(mi.openLegs)},
-        {k: 'Wins / losses', v: `${cnt(mi.wins)} / ${cnt(mi.losses)} (${mi.basis ? mi.basis.winsBasis : 'completed legs'})`},
-        {k: 'Carried legs closed today', v: mi.basis && mi.basis.carried !== null ? (mi.basis.carriedNames.length ? mi.basis.carriedNames.join(', ') : String(mi.basis.carried)) : 'UNKNOWN (no closed-leg records)'},
-        {k: 'Gross (completed legs, from entry)', v: sRupeesV(mi.gross)}, {k: 'Open P&L (from entry, latest price)', v: sRupeesV(mi.open)},
-        {k: 'Charges paid today', v: isNum(mi.charges) ? `₹${mi.charges.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : '—'},
-        {k: 'Day net (Kite positions P&L − charges)', v: isNum(mi.net) ? `${sRupeesV(mi.net)}${mi.netLabel ? ` · ${mi.netLabel}` : ''}` : `— ${mi.netReason || ''}`.trim(),
-          tone: isNum(mi.net) ? (mi.net < 0 ? 'crit' : 'info') : ''},
-        {k: 'Today\'s move from the previous close (not the day net)', v: sRupeesV(mi.m2m)}]});
-      b.push({t: 'note', text: mi.source});
-    }
-    b.push({t: 'h3', text: 'Advisory rules broken'});
-    // T-887: no "Above 1R" row (no per-trade personal limit exists, T-882)
-    b.push({t: 'kv', rows: [{k: 'Late entries', v: sm.rules.late.text}, {k: 'Over the trades-per-day limit', v: sm.rules.overLimit.text}]});
-    b.push({t: 'note', text: sm.rules.note});
-    return {status: `Today's summary · ${today} · from ${sm.from} IST · read-only, nothing is sent outside the app.`, blocks: b};
-  }
-
   // Results by day (GET /session-outcomes?date=)
   const OUTCOME = {T1_BEFORE_STOP: ['T1 before stop', 'info'], STOP_FIRST: ['Stop first', 'crit'], EXPIRED: ['Expired', 'act'], OPEN: ['Open', 'mute'], NOT_ENTERED: ['Not entered', 'mute']};
   const OUTCOME_INDEX = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']);
@@ -130,7 +91,7 @@
       {k: 'Net ₹ 1 lot (after costs)', v: isNum(s.net_rupees_1_lot) ? `${signedNumber(s.net_rupees_1_lot, 0)} (known for ${s.rupees_known ?? '?'} of ${k.entered ?? '?'})` : '—'},
       ...counterfactualSummary(s)]});
     const fam = Object.entries(s.by_family || {}), why = Object.entries(s.by_reason || {});
-    b.push({t: 'kv', rows: [{k: 'By family', v: fam.length ? fam.map(([f, x]) => `${F.words(f)}: ${x.t1} T1 · ${x.stop_first} stop · ${x.expired} expired · ${x.open} open`).join(' | ') : 'none yet'},
+    b.push({t: 'kv', rows: [{k: 'By idea type', v: fam.length ? fam.map(([f, x]) => `${F.words(f)}: ${x.t1} T1 · ${x.stop_first} stop · ${x.expired} expired · ${x.open} open`).join(' | ') : 'none yet'},
       {k: 'Failures by reason', v: why.length ? why.map(([c, n]) => `${F.words(c)}: ${n}`).join(' · ') : 'none'}]});
     const items = Array.isArray(d.items) ? d.items : [];
     if (!items.length) b.push({t: 'empty', text: 'No ideas triggered on this session.'});
@@ -164,7 +125,7 @@
       if (never.length) list.push({t: 'fold', testid: 'never-entered', summary: `${never.length} idea${never.length === 1 ? '' : 's'} never reached an entry (no result)`, items: never.map(item)});
       b.push({t: 'rlist', items: list});
     }
-    return {status: `Session ${d.session || day} · updated ${F.hhmm(d.as_of)} IST · ${d.note || ''} Decision support · outcome record · not orders.`, blocks: b};
+    return {status: `Session ${d.session || day} · updated ${F.istClock(d.as_of)} IST · ${d.note || ''} Decision support · outcome record · not orders.`, blocks: b};
   }
   const outcomesFail = e => (/404/.test(String(e && e.message)) ? 'Session outcomes not available in this build.' : `Could not refresh session outcomes (${(e && e.message) || 'network'}); the last data stays shown.`);
 
@@ -173,7 +134,7 @@
     if (d.state === 'UNAVAILABLE') return {status: null, blocks: [{t: 'empty', text: `Why-no-alert summary unavailable: ${d.reason || 'no reason given'}`}]};
     const gateText = g => (!g ? 'not recorded' : [g.verdict, g.code, g.mode && `(${g.mode})`].filter(Boolean).join(' ') || 'not recorded');
     const rows = Array.isArray(d.families) ? d.families : [];
-    return {status: `Session ${d.session || day} · updated ${F.hhmm(d.as_of)} IST · ${d.basis || ''}`,
+    return {status: `Session ${d.session || day} · updated ${F.istClock(d.as_of)} IST · ${d.basis || ''}`,
       blocks: rows.length ? [{t: 'table', testid: 'why-quiet', head: true, headers: ['Idea family', 'Ideas', 'Alerted', 'Held back', 'Backtest gate', 'Why'],
         rowData: rows.map(r => ({family: r.family})), rows: rows.map(r => [F.words(r.family), String(r.ideas || 0), String(r.alerted || 0), String(r.held || 0), r.gate_text || gateText(r.gate), r.verdict || ''])}]
         : [{t: 'empty', text: 'No idea family produced anything on this session yet.'}]};
@@ -191,7 +152,7 @@
     if (c.status !== 'OK') return `${counts} — too few for a rate (minimum ${c.min_n})`;
     const pc = v => `${Math.round(v * 100)}%`;
     const ci = Array.isArray(c.hit_rate_ci) ? `, ${Math.round(c.ci_level * 100)}% range ${pc(c.hit_rate_ci[0])}–${pc(c.hit_rate_ci[1])}` : '';
-    return `${counts} (${pc(c.hit_rate)}${ci})${c.net_rupees_1_lot == null ? '' : ` · net ${F.signedMoney(c.net_rupees_1_lot)} (1 lot, paper)`}`;
+    return `${counts} (${pc(c.hit_rate)}${ci})${c.net_rupees_1_lot == null ? '' : ` · net ${sentenceMoney(c.net_rupees_1_lot, {sign: true})} (1 lot, paper)`}`;
   }
   // T-1850: the OPEN alert candidates of the nightly search (GET /alert-review/candidates, REPLAY / SIMULATED). A card per
   // candidate: the flaw it targets, the one parameter it changes, development and holdout against the current rules.
@@ -202,7 +163,7 @@
     reason: 'Write why (at least a few words)'});
   const periodText = p => {
     if (!p || !p.current || !p.candidate) return 'not scored';
-    const e = v => F.signedMoney(v);   // "—" when not a number
+    const e = v => sentenceMoney(v, {sign: true});   // "—" when not a number
     return `${p.candidate.trades} trades · expectancy ${e(p.candidate.expectancy_rupees)} vs ${e(p.current.expectancy_rupees)} now (per trade, after costs)`;
   };
   /** d = the candidates body (or null) -> {status, note, cards: [{id, title, lines: [{k, v}], approve: {disabled, title}}]}. */
@@ -245,7 +206,7 @@
     return {capText: `Alerts/day cap: ${cap ? cap : 'no cap'} (change it in the ? menu; your own-trade alerts are never capped)`,
       status: `Today: ${d?.count ?? items.length} · critical ${d?.by_tier?.critical ?? 0} · action ${d?.by_tier?.action ?? 0} · info ${d?.by_tier?.info ?? 0}. Study data: every alert generated today.`,
       blocks: [items.length ? {t: 'table', headers: ['Time', 'Tier', 'Type', 'Symbol', 'Shown as', 'Summary'],
-        rows: items.map(r => [F.hhmm(r.event_at), r.tier, F.words(r.event_type).toLowerCase(), r.name || r.tradingsymbol || r.symbol || '—', shownAs(r), r.summary || ''])}
+        rows: items.map(r => [F.istClock(r.event_at), r.tier, F.words(r.event_type).toLowerCase(), r.name || r.tradingsymbol || r.symbol || '—', shownAs(r), r.summary || ''])}
         : {t: 'empty', text: 'No alerts recorded today yet.'}]};
   }
   const alertsCsvHref = (api, day) => `${api}/alerts/history.csv?date=${encodeURIComponent(day)}`;
@@ -317,7 +278,7 @@
     return out;
   }
   /** The TEST line while the Desk shows a Test-a-day run at the slider time. */
-  const testDayBanner = (run, atMs) => `TEST DATA · Test a day of ${run.session} at ${F.hhmm(new Date(atMs).toISOString())} IST (SIMULATED) · never forwarded, never approvable · press Live to return`;
+  const testDayBanner = (run, atMs) => `TEST DATA · Test a day of ${run.session} at ${F.istClock(new Date(atMs).toISOString())} IST (SIMULATED) · never forwarded, never approvable · press Live to return`;
 
   // ── T-1607: Day replay (POST /replay/kite), one set of rules for both Desks (replay-view.js and the React Desk) ─────
   const REPLAY_TFS = Object.freeze([[5, '5m'], [15, '15m'], [60, '1h']]);
@@ -352,11 +313,18 @@
   function replayDetail(row) {
     if (!row) return '';
     const bc = row.broader_context || {};
-    return `${F.hhmm(row.timestamp)} IST · NIFTY ${row.spot}\n5m ${row.regime} · 15m ${(bc['15m'] && bc['15m'].trend) || 'unavailable'} · 1h ${(bc['60m'] && bc['60m'].trend) || 'unavailable'}\nRecorded: ${(row.recorded_decisions || []).map(d => d.decision).join(', ') || 'none'} · eligibility ${row.trade_eligibility}\nMissing evidence: ${(row.blocks || []).join(', ')}\nHigher timeframe candles are reconstructed through the selected replay time; the last may be partial. Decisions remain based on closed original candles.`;
+    return `${F.istClock(row.timestamp)} IST · NIFTY ${row.spot}\n5m ${row.regime} · 15m ${(bc['15m'] && bc['15m'].trend) || 'unavailable'} · 1h ${(bc['60m'] && bc['60m'].trend) || 'unavailable'}\nRecorded: ${(row.recorded_decisions || []).map(d => d.decision).join(', ') || 'none'} · eligibility ${row.trade_eligibility}\nMissing evidence: ${(row.blocks || []).join(', ')}\nHigher timeframe candles are reconstructed through the selected replay time; the last may be partial. Decisions remain based on closed original candles.`;
   }
   const replaySummary = (d, session) => `${session} · ${d.summary.candles_replayed} candles · ${d.summary.recorded_alerts} recorded alerts. Ctrl + scroll to zoom, drag to pan. ${(d.limitations || []).join(' ')}`;
 
-  const VIEWS = {summaryView, outcomesView, outcomesFail, quietView, quietFail, flawsView, candidatesView, CANDIDATE_TEXT, alertsView, alertsCsvHref,
+  const VIEWS = {outcomesView, outcomesFail, quietView, quietFail, flawsView, candidatesView, CANDIDATE_TEXT, alertsView, alertsCsvHref,
     watchingView, testDayView, testDaySteps, testDayLatest, testDayNoRun, testDayBanner, TEST_DAY_TEXT, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary};
-  module.exports = {SECTIONS, HOMES, momentHref, spanText, outcomeExitLines, counterfactualSummary, ...VIEWS};
+  // T-2507: `?review=alerts|today` (the alert rail's "see all", the Dashboard's "Ideas today") opens the Review on that
+  // section; the id or null
+  function sectionFromSearch(search) {
+    let id = null;
+    try { id = new URLSearchParams(String(search || '')).get('review'); } catch { id = null; }
+    return SECTIONS.some(s => s.id === id) ? id : null;
+  }
+  module.exports = {SECTIONS, HOMES, sectionFromSearch, momentHref, spanText, outcomeExitLines, counterfactualSummary, ...VIEWS};
 })();

@@ -66,12 +66,13 @@ describe('T-373 / T-2243 the case file of a view=desk entry card', () => {
     const risk = M.caseSteps(merged, src, {now: NOW}).find(x => x.id === 'risk');
     const line = risk.lines.find(l => l.k === 'If the stop fills');
     expect(line).toBeTruthy();
-    expect(line.v).toBe('−₹2,447.62 after charges (₹41.37 round-trip charges) · break-even premium 21.97');
+    // T-2507: rupees in the shared sentence format (lib/ui-core/money.js sentenceMoney: whole rupees)
+    expect(line.v).toBe('−₹2,448 after charges (₹41 round-trip charges) · break-even premium 21.97');
   });
 
   it('says UNAVAILABLE instead of inventing charges', () => {
     expect(M.stopFillFacts({lossAtStop: 2406.25, costs: null, breakEvenPremium: null}))
-      .toEqual({text: '−₹2,406.25 before charges; charges UNAVAILABLE', tone: 'act'});
+      .toEqual({text: '−₹2,406 before charges; charges UNAVAILABLE', tone: 'act'});
     expect(M.stopFillFacts({server: false}).text).toBe('UNAVAILABLE (no server sizing)');
   });
 
