@@ -21,11 +21,11 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the data folders
 from src.core.swr import SWRCache
 
 router = APIRouter()
 IST = timezone(timedelta(hours=5, minutes=30))
-MIA_ROOT = Path(__file__).resolve().parents[3]
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 STEPS = ("zerodha_login", "health_check", "mode_check", "recorder_check")
 _lock = threading.Lock()
@@ -197,7 +197,7 @@ def session_today() -> dict:
     measured = _session_inputs()
     inputs = measured.value
     kite, health, aiad = (inputs[k] for k in ("kite", "health", "aiad"))
-    recorder = MIA_ROOT / "replay_lab" / "data" / "live_sessions" / day / "session_log.jsonl"
+    recorder = BACKTEST_DATA_DIR / "live_sessions" / day / "session_log.jsonl"
     recorder_age = (datetime.now(timezone.utc).timestamp() - recorder.stat().st_mtime) if recorder.exists() else None
     recorder_last = _last_record_type(recorder) if recorder_age is not None else None
     services = {k: v for k, v in health.items() if k in {"platform", "orchestrator", "server", "insight", "tracker"}}

@@ -8,7 +8,9 @@ Facts per Python file: imports, Kite calls (kiteconnect, KiteConnect / KiteTicke
 endpoint), SQLite opens (sqlite3.connect, connect_db, Repository(...)) and the SQLite file names the file names, route
 decorators, schedulers (scheduler libraries, `while True` loops that sleep or wait), function definitions, wall-clock
 reads (T-1388: datetime.now / date.today / time.time / time.monotonic / asyncio.sleep ..., aliases resolved) and the
-modules a file loads (``loads``: absolute names, ``from x import y`` as x and x.y, relative imports resolved).
+modules a file loads (``loads``: absolute names, ``from x import y`` as x and x.y, relative imports resolved) and the
+data paths it builds from an old service folder name (T-2519 ``data_paths``: ``"replay_lab" / "data"``, a path string
+such as ``"orchestrator/data/x"``; comments, docstrings and prose strings are not paths).
 Facts per browser file: function declarations / arrow constants and the /monitor URLs it fetches.
 Each file is assigned to the service (or the shared set) of docs/architecture/owners.yaml by longest path prefix.
 """
@@ -55,6 +57,12 @@ JS_MONITOR = re.compile(r"[\"'`](?:\$\{[^}]*\}|/api/orchestrator)?/monitor(?:\?|
 CONFIG_DIR = "mia/config"
 CONFIG_NOT_SCANNED = {"settings_registry.yaml"}   # documents the other files' defaults; not a schedule of its own
 CONFIG_SCHEDULE_KEY = re.compile(r"^(loop|cron|crontab|at_ist)$|_slots_ist$")
+# T-2519: the old service folder names that still hold the data (mia/shared/data_dirs.py is the one list) and what a
+# data path joins them with: the data folders, a database file or the Kite env file
+OLD_DATA_FOLDERS = {"server", "orchestrator", "trade_tracker", "replay_lab", "insight_data"}
+DATA_PART = re.compile(r"^(data|\.cache|reports|\.env\.local|[\w.-]+\.(sqlite3|sqlite|db))$")
+DATA_PATH_TEXT = re.compile(r"(?:^|/)(?:server|orchestrator|trade_tracker|replay_lab|insight_data)/"
+                            r"(?:data|\.cache|reports|\.env\.local|[\w.-]+\.(?:sqlite3|sqlite|db))(?:/|$)")
 # T-1388: the wall-clock reads the engine path makes only through ideas.clock
 WALL_CLOCK_READS = {"datetime.datetime.now", "datetime.datetime.utcnow", "datetime.datetime.today", "datetime.date.today",
                     "time.time", "time.time_ns", "time.monotonic", "time.monotonic_ns", "time.perf_counter",
@@ -83,6 +91,7 @@ class PyFile:
     notifier: list[tuple[int, str]] = field(default_factory=list)      # (line, enclosing function) T-1182 sends
     clock_reads: list[tuple[int, str, str]] = field(default_factory=list)  # (line, read, enclosing function) T-1388
     loads: set[str] = field(default_factory=set)                       # modules imported anywhere (T-1388 closure)
+    data_paths: list[tuple[int, str]] = field(default_factory=list)    # (line, path) T-2519 old folder + data folder
 
 
 @dataclass
@@ -261,6 +270,24 @@ def _clock_reads(tree: ast.AST) -> list[tuple[int, str, str]]:
     return sorted(out)
 
 
+def _text(node: ast.AST) -> str | None:
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def _adjacent_parts(node: ast.AST) -> list[tuple[str, str]]:
+    """T-2519: two string parts joined next to each other in a path: ``a / "x" / "y"`` (each ``/`` once: its right
+    operand and the left operand's last part) or two neighbouring arguments of a call (``os.path.join(a, "x", "y")``,
+    ``Path("x", "y")``)."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        left = node.left.right if isinstance(node.left, ast.BinOp) and isinstance(node.left.op, ast.Div) else node.left
+        parts = [(_text(left), _text(node.right))]
+    elif isinstance(node, ast.Call):
+        parts = [(_text(a), _text(b)) for a, b in zip(node.args, node.args[1:])]
+    else:
+        return []
+    return [(a, b) for a, b in parts if a is not None and b is not None]
+
+
 def scan_python(rel: str, text: str, service: str | None) -> PyFile:
     tree = ast.parse(text, filename=rel)
     out = PyFile(rel, service)
@@ -274,6 +301,9 @@ def scan_python(rel: str, text: str, service: str | None) -> PyFile:
     def visit(node: ast.AST, func: str) -> None:
         for child in ast.iter_child_nodes(node):
             name = child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else func
+            for first, second in _adjacent_parts(child):
+                if first in OLD_DATA_FOLDERS and DATA_PART.match(second):
+                    out.data_paths.append((child.lineno, f"{first}/{second}"))
             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 out.defs.append((child.lineno, child.name))
                 for deco in child.decorator_list:
@@ -303,6 +333,8 @@ def scan_python(rel: str, text: str, service: str | None) -> PyFile:
                     out.kite.append((child.lineno, "rest_url"))
                 for db in DB_NAME.findall(child.value):
                     out.db_names.add(db.rsplit("/", 1)[-1])
+                if not any(c.isspace() for c in child.value) and DATA_PATH_TEXT.search(child.value):   # not prose
+                    out.data_paths.append((child.lineno, child.value))
             elif isinstance(child, ast.While) and isinstance(child.test, ast.Constant) and child.test.value is True:
                 if _sleeps(child):
                     out.schedulers.append((child.lineno, "sleep_loop", func))

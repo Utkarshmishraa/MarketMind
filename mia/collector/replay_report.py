@@ -34,6 +34,8 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Iterable, Optional, Sequence
 
+import shared.data_dirs   # T-2519: the one list of the data folders
+
 from . import bars as bars_mod
 from . import scanner as scanner_mod
 from .bars import IST, bucket_end
@@ -61,10 +63,7 @@ EIGHT = (
     ("C7 09:30-14:30 window", ("window",)),
     ("C8 30-min cooldown", ("cooldown",)),
 )
-DEFAULT_DATA_DIRS = (
-    MIA_ROOT / "replay_lab" / "data" / "minute_history" / "minute",
-    MIA_ROOT.parent.parent / "Market Inteli Assist" / "replay_lab" / "data" / "minute_history" / "minute",
-)
+DEFAULT_DATA_DIRS = (shared.data_dirs.BACKTEST_DATA_DIR / "minute_history" / "minute",)
 
 
 # --- pure helpers (unit-tested) ------------------------------------------------------------------------------------------

@@ -43,6 +43,7 @@ from pathlib import Path
 import yaml
 
 from ideas.test_mode import LABEL   # the one TEST label
+from shared.data_dirs import BACKTEST_DATA_DIR, IDEAS_DATA_DIR   # T-2519: the one list of the data folders
 
 MIA = Path(__file__).resolve().parents[1]
 ALERTS_YAML = MIA / "config" / "alerts.yaml"
@@ -248,7 +249,7 @@ def expected_state_at(alerts: dict, at: datetime) -> dict[str, dict]:
 
 def _forbidden_paths() -> set[Path]:
     """Live stores a check must never write: the Orchestrator database (T-1851: the shared replay store is retired)."""
-    out = {(MIA / "orchestrator" / "data" / "orchestrator.sqlite3").resolve()}
+    out = {(IDEAS_DATA_DIR / "orchestrator.sqlite3").resolve()}
     if os.getenv("ORCHESTRATOR_DB_PATH", "").strip():
         out.add(Path(os.environ["ORCHESTRATOR_DB_PATH"]).expanduser().resolve())
     return out
@@ -479,7 +480,7 @@ def default_data_root() -> Path | None:
         from backtest.core import load_config, resolve
         candidates += [resolve(r) for r in (load_config().get("data") or {}).get("roots") or []]
     except Exception:  # noqa: BLE001
-        candidates.append(MIA / "replay_lab" / "data")
+        candidates.append(BACKTEST_DATA_DIR)
     for path in candidates:
         if (path / "universe" / "day").is_dir() and any((path / "universe" / "day").glob("*.json")):
             return path
@@ -487,7 +488,7 @@ def default_data_root() -> Path | None:
 
 
 def available_sessions(root: Path | None, symbol: str = "RELIANCE") -> list[str]:
-    path = (root or MIA / "replay_lab" / "data") / "universe" / "15minute" / f"{symbol}.json"
+    path = (root or BACKTEST_DATA_DIR) / "universe" / "15minute" / f"{symbol}.json"
     if not path.is_file():
         files = sorted((path.parent).glob("*.json")) if path.parent.is_dir() else []
         if not files:

@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from shared.data_dirs import IDEAS_DATA_DIR   # T-2508: the data keeps its folder (mia/orchestrator/data)
+from shared.data_dirs import BROKER_ENV_FILE, IDEAS_DATA_DIR   # T-2508: the data keeps its folder
 
 
 def trading_db_path() -> Path:
@@ -98,12 +98,7 @@ def load_settings() -> Settings:
 
     db_path = trading_db_path()
 
-    default_kite_env_file = (
-        Path(__file__).resolve().parent.parent / "server" / ".env.local"
-    )
-    kite_env_file = Path(
-        os.getenv("SERVER_KITE_ENV_FILE", str(default_kite_env_file))
-    ).expanduser()
+    kite_env_file = Path(os.getenv("SERVER_KITE_ENV_FILE", str(BROKER_ENV_FILE))).expanduser()
     from ideas.loopback_url import require_loopback
     insight_data_url = require_loopback(os.getenv("INSIGHT_DATA_BASE_URL", "").strip() or None, "http://127.0.0.1:8004",
                                         "INSIGHT_DATA_BASE_URL")

@@ -25,6 +25,7 @@ from typing import Any, Callable
 
 from . import ENGINE_VERSION, capabilities, scanner as scanner_mod
 from shared.contracts.kite_history import HISTORY_COMPLETE_GRACE_SECONDS
+import shared.data_dirs   # T-2519: the one list of the data folders
 
 from .config import MIA_ROOT, Config, ConfigError, load_config
 from .guard import apply_cpu_guard, gpu_evidence
@@ -415,7 +416,8 @@ class Engine:
         await self._backfill(list(self.runtimes), today, full_day=True)
 
     def _history_path(self, symbol: str) -> Path:
-        base = self.history_dir or (self.mia_root / "replay_lab" / "data" / "minute_history" / "minute")
+        replay = shared.data_dirs.under(self.mia_root, shared.data_dirs.BACKTEST_DATA_DIR)
+        base = self.history_dir or (replay / "minute_history" / "minute")
         return base / f"{self._mods['store'].safe_symbol(symbol)}.json"
 
     def _sessions_needed(self) -> int:

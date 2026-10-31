@@ -21,6 +21,8 @@ from datetime import date
 from pathlib import Path
 from typing import Iterable
 
+from shared.data_dirs import IDEAS_DATA_DIR   # T-2519: the one list of the data folders
+
 MIA_ROOT = Path(__file__).resolve().parent
 CONFIG_FILE = MIA_ROOT / "config" / "nifty50_constituents.json"
 RUNTIME_FILE_NAME = "index_nifty50.json"   # not the source name: the event store writes <source>.json for its own record
@@ -149,7 +151,7 @@ def candidate_paths() -> list[Path]:
     events_dir = os.environ.get("MARKET_EVENTS_DIR")
     if events_dir:
         out.append(Path(events_dir) / RUNTIME_FILE_NAME)
-    out.append(MIA_ROOT / "orchestrator" / "data" / "market_events" / RUNTIME_FILE_NAME)
+    out.append(IDEAS_DATA_DIR / "market_events" / RUNTIME_FILE_NAME)
     out.append(CONFIG_FILE)
     return out
 

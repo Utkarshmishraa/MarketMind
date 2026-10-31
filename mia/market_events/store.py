@@ -23,6 +23,8 @@ from zoneinfo import ZoneInfo
 
 import yaml
 
+from shared.data_dirs import IDEAS_DATA_DIR   # T-2519: the one list of the data folders
+
 IST = ZoneInfo("Asia/Kolkata")
 MIA_ROOT = Path(__file__).resolve().parents[1]
 CONFIG_PATH = MIA_ROOT / "config" / "market_events.yaml"
@@ -44,7 +46,7 @@ def data_dir(config: dict | None = None) -> Path:
     if override:
         return Path(override)
     config = config if config is not None else load_config()
-    return resolve(config.get("data_dir") or "orchestrator/data/market_events")
+    return resolve(config.get("data_dir") or IDEAS_DATA_DIR / "market_events")
 
 
 def cache_dir(config: dict | None = None) -> Path:
@@ -54,7 +56,7 @@ def cache_dir(config: dict | None = None) -> Path:
     if override:
         return Path(override) / "cache"
     config = config if config is not None else load_config()
-    return resolve(config.get("cache_dir") or "orchestrator/data/market_events/cache")
+    return resolve(config.get("cache_dir") or IDEAS_DATA_DIR / "market_events" / "cache")
 
 
 def to_date(value: date | str) -> date:

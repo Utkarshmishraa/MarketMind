@@ -35,6 +35,7 @@ from typing import Any, Callable
 from fastapi import APIRouter
 
 from config_cache import load_yaml
+from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the data folders
 from ideas.backtest_summary import certification_of
 
 _log = logging.getLogger(__name__)
@@ -254,7 +255,7 @@ def observed_counts(connect: Callable | None) -> dict:
 def research_ledger_path(config_dir: Path | None = None) -> Path:
     """The signal engine's ledger (collector/config.py: env MIA_SIGNAL_DATA_DIR, else data.root, else default)."""
     root = os.environ.get(SIGNAL_DATA_ENV) or _get(_load(Path(config_dir or CONFIG_DIR), "signal_engine.yaml"), "data.root")
-    base = Path(root) if root else MIA / "replay_lab" / "data" / "market_minds"
+    base = Path(root) if root else BACKTEST_DATA_DIR / "market_minds"
     return base / "state" / "engine.sqlite3"
 
 

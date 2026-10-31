@@ -33,6 +33,7 @@ from statistics import mean
 from typing import Callable, Optional, Sequence
 
 from shared.contracts import indicators as ind
+from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the data folders
 from backtest import trial_ledger
 
 from strategy_lab.stats import bootstrap_ci
@@ -76,7 +77,7 @@ def hold_reason(now: datetime) -> str | None:
 
 def history_dir() -> Path:
     env = os.getenv("MIA_MINUTE_HISTORY_DIR", "").strip()
-    base = Path(env) if env else Path(__file__).resolve().parents[1] / "replay_lab" / "data" / "minute_history"
+    base = Path(env) if env else BACKTEST_DATA_DIR / "minute_history"
     return base / "minute"
 
 
