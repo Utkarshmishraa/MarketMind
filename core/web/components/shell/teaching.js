@@ -12,7 +12,7 @@ const at = (v) => (v === null || v === undefined ? '?' : hmText(v));
 /** "why?" for the phase pill, with the boundaries of today's schedule era. */
 export function phaseWhy(phase, config) {
   const t = phase?.times || {};
-  const base = 'The phase comes from the Orchestrator\'s exchange calendar (core/config/session_schedule.yaml, NSE circulars '
+  const base = 'The phase comes from the ideas service\'s exchange calendar (core/config/session_schedule.yaml, NSE circulars '
     + 'CMTR/74466 and FAOP/74467; holidays from market_calendar.json, NSE/FAOP/71777). The browser clock is used only for the '
     + 'countdown. If the calendar cannot be read the strip says NO CALENDAR: no new alerts, never "open".';
   switch (phase?.id) {

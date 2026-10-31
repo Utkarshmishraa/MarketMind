@@ -406,7 +406,7 @@ export async function getPersonalAnalytics(period = 'month', fetcher) {
 export async function adoptIdeaPlan({positionId, ideaId, reason = ''}, fetcher) {
   return call(fetcher, `${orchestratorBaseUrl()}/api/ideas/links/adopt?mode=live`,
     { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ idea_id: ideaId, position_id: positionId, ...(reason ? { override_reason: reason } : {}) }) }, 'Orchestrator');
+      body: JSON.stringify({ idea_id: ideaId, position_id: positionId, ...(reason ? { override_reason: reason } : {}) }) }, 'ideas service');
 }
 
 // The user's plan for an OPEN position (used for R and the outcome only; not the MIA rule stop, no alert).

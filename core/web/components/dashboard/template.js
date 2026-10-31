@@ -81,7 +81,7 @@ export function dashboardKpis(view) {
       help: 'NIFTY 50 at the open against the previous close, in points. Before the open it is the pre-open price against the close; not known before pre-open prices arrive.',
       source: 'market/indices indices[NIFTY].open (pre-open: last) vs previous_close; next session from the served schedule'},
     {id: 'trend', label: 'Market trend', ...trendKpi, asOf: trend.asOf || view.planAsOf || null, staleAfterS: 24 * 3600, help: WHY.trend,
-      source: 'premarket-plan session_plan.bias (the Orchestrator regime snapshot)'},
+      source: 'premarket-plan session_plan.bias (the ideas service regime snapshot)'},
     {id: 'stocks', label: 'Stocks up / down', ...stocks, asOf: indexAsOf, staleAfterS: stale, closed, help: WHY.breadth,
       source: 'market/indices breadth.advances / declines / constituents_quoted (the shell\'s one read)'},
     {id: 'sectors', label: 'Sectors up', ...sectorsUp, asOf: view.heatAsOf || null, staleAfterS: stale, closed, help: WHY.sectors,

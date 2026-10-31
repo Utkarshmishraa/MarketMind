@@ -112,7 +112,7 @@ function switchRows(switches) {
       : ' · from the settings file (not changed here yet)';
     return {
       id, name: title, state: !sw ? 'unknown' : current === 'off' || current === 'kite_history' ? 'off' : 'on',
-      value: sw ? `${word(sw.value)}${changed}` : switches === null ? 'not reported (Orchestrator unreachable)' : 'checking…',
+      value: sw ? `${word(sw.value)}${changed}` : switches === null ? 'not reported (ideas service unreachable)' : 'checking…',
       affects, change: 'Here, by you only (one saved value for every device); viewers see it but cannot change it.',
       detail: '', writable: Boolean(sw), readOnly: sw ? null : 'no-endpoint', switchName: name,
       choices: sw ? Object.keys(labels) : [], labels, selected: current,
@@ -136,11 +136,11 @@ export function buildControls({overview = null, today = null, testMode = null, e
   const mode = s['engine.mode']?.display || s['engine.mode']?.value;
   const health = engine?.health?.status;
   add({
-    id: 'engine', name: 'Signal engine',
+    id: 'engine', name: 'market data collector',
     state: !mode ? 'unknown' : String(mode).startsWith('submit') ? 'on' : 'off',
     value: `${mode ? `mode ${mode}` : 'mode not reported'}${health ? ` · engine ${String(health).toLowerCase()}` : ''}`,
-    affects: 'Orchestrator approval inbox: observe records signals only; submit turns each into an approvable idea that is not proven yet.',
-    change: how(s['engine.mode'], 'Signal Engine Mode icon or `marketmind engine mode observe|submit` (Tools).'),
+    affects: 'ideas service approval inbox: observe records signals only; submit turns each into an approvable idea that is not proven yet.',
+    change: how(s['engine.mode'], 'market data collector Mode icon or `marketmind engine mode observe|submit` (Tools).'),
     detail: s['engine.mode']?.meaning || '',
   });
 
@@ -163,9 +163,9 @@ export function buildControls({overview = null, today = null, testMode = null, e
     id: 'alert-cap', name: 'Alerts shown per day (display cap)',
     state: capKnown ? (alertCap.value == null ? 'off' : 'on') : 'unknown',
     value: capKnown ? (alertCap.value == null ? 'No cap' : `${alertCap.value} per day`) + (alertCap.set_at ? ` · set ${String(alertCap.set_at).slice(0, 16).replace('T', ' ')} UTC${alertCap.source ? ` from ${alertCap.source}` : ''}` : '')
-      : alertCap === null ? 'not reported (Orchestrator unreachable)' : 'checking…',
+      : alertCap === null ? 'not reported (ideas service unreachable)' : 'checking…',
     affects: 'Alert feed only: after this many new-idea ACTION / INFO alerts today the rest collapse into one line and stay in the alert history. Alerts about your own taken trades are never capped. Nothing is approved, sent or ordered.',
-    change: 'Here, or the Alerts/day selector on the Orchestrator dashboard (same saved value for every device).',
+    change: 'Here, or the Alerts/day selector on the ideas service dashboard (same saved value for every device).',
     detail: capKnown && alertCap.rule ? String(alertCap.rule) : '',
     writable: capKnown, readOnly: capKnown ? null : 'no-endpoint',
     choices: capKnown ? alertCapChoices(alertCap) : [],
@@ -179,7 +179,7 @@ export function buildControls({overview = null, today = null, testMode = null, e
     id: 'day-loss', name: 'Daily loss limit (warning only)',
     state: lossKnown ? (limit === null ? 'off' : 'on') : 'unknown',
     value: lossKnown ? (limit === null ? 'No limit' : `${sentenceMoney(limit)} per day`) + (dayLoss.set_at ? ` · set ${String(dayLoss.set_at).slice(0, 16).replace('T', ' ')} UTC${dayLoss.source ? ` from ${dayLoss.source}` : ''}` : '')
-      : dayLoss === null ? 'not reported (Orchestrator unreachable)' : 'checking…',
+      : dayLoss === null ? 'not reported (ideas service unreachable)' : 'checking…',
     affects: 'Desk Room today only: amber near this limit, red past it. It only warns: it never blocks, gates or sizes a trade, and nothing is approved, sent or ordered.',
     change: 'Here (one saved value for every device); leave it empty for no limit.',
     detail: '', input: 'rupees',
@@ -206,7 +206,7 @@ export function buildControls({overview = null, today = null, testMode = null, e
   add({
     id: 'recorder', name: 'Session recorder', state: rec?.status === 'PASS' ? 'on' : rec?.status === 'FAIL' ? 'off' : 'unknown',
     value: rec?.detail || (today ? 'not reported' : 'checking…'),
-    affects: 'Timing evidence for the after-market review (reads the Orchestrator inbox only). Starts itself at 08:50.',
+    affects: 'Timing evidence for the after-market review (reads the ideas service inbox only). Starts itself at 08:50.',
     change: 'Starts automatically; manual start in docs/MONDAY_RUNBOOK.md §12 (Tools).',
   });
 
@@ -230,8 +230,8 @@ export function buildControls({overview = null, today = null, testMode = null, e
   // Learn mode default (Orchestrator dashboard coach, per browser).
   add({
     id: 'learn', name: 'Learn mode (default)', state: 'on', value: 'ON by default · per browser',
-    affects: 'Orchestrator dashboard: plain-words explanations next to each card. Display only.',
-    change: 'The Learn ON/OFF switch on the Orchestrator dashboard (remembered in that browser).',
+    affects: 'ideas service dashboard: plain-words explanations next to each card. Display only.',
+    change: 'The Learn ON/OFF switch on the ideas service dashboard (remembered in that browser).',
   });
 
   // AI explanation service (AIAD).

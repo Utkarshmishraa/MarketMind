@@ -20,7 +20,7 @@
   // T-1607: THE test-mode gate of the whole client: {available, enabled, marketLive, label, reason}.
   const TEST_LABEL = 'TEST / HISTORICAL REPLAY';
   function testGate(status) {
-    if (!status || typeof status !== 'object') return {available: false, enabled: false, marketLive: null, reason: 'TEST data is off: the Orchestrator has not reported the test-mode status (live data only).', label: TEST_LABEL};
+    if (!status || typeof status !== 'object') return {available: false, enabled: false, marketLive: null, reason: 'TEST data is off: the ideas service has not reported the test-mode status (live data only).', label: TEST_LABEL};
     const available = status.available === undefined ? status.active === true : status.available === true;
     const why = String(status.reason || 'UNKNOWN').toLowerCase().replace(/_/g, ' ');
     return {available, enabled: status.enabled === true, marketLive: typeof status.market_live === 'boolean' ? status.market_live : null,

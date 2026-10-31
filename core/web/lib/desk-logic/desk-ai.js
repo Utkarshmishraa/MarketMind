@@ -247,7 +247,7 @@
       if (!r.ok) return {available: false, reason: (body && (body.reason || body.detail)) || `HTTP ${r.status}`};
       return body;
     } catch (e) {
-      throw new Error(e && e.name === 'AbortError' ? 'The AI took too long; try again' : 'Orchestrator not reachable');
+      throw new Error(e && e.name === 'AbortError' ? 'The AI took too long; try again' : 'ideas service not reachable');
     } finally { if (t) clearTimeout(t); }
   }
 

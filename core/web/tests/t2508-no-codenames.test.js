@@ -12,6 +12,8 @@ import ts from 'typescript';
 const WEB = path.resolve(__dirname, '..');
 const DIRS = ['components', 'lib', 'hooks', 'app'];
 const WORD = /\b(?:MIA|AIAD)\b/;
+const SERVICE_WORD = /\b(?:Orchestrator|Signal [Ee]ngine)\b/;
+const OTHER_AGENT = /^(?:components\/(?:system|backtesting|paper-ledger|ai)\/)/;
 const ALLOWED = {
   // 'relative/path.js': {strings: ['exact string'], why: '...'}
 };
@@ -43,7 +45,9 @@ function scan() {
   for (const file of DIRS.flatMap(d => files(path.join(WEB, d)))) {
     const rel = path.relative(WEB, file).split(path.sep).join('/');
     for (const {line, text} of visibleStrings(file, readFileSync(file, 'utf8'))) {
-      if (!WORD.test(text)) continue;
+      if (!WORD.test(text) && (OTHER_AGENT.test(rel) || !SERVICE_WORD.test(text))) continue;
+      // These are legacy input keys translated to plain output, never displayed themselves.
+      if (rel === 'lib/ui-core/plain-words.js' && ['Orchestrator regime snapshot', 'Orchestrator session outcomes', 'Orchestrator inbox'].includes(text)) continue;
       if (ALLOWED[rel]?.strings.includes(text)) { used.add(`${rel}\0${text}`); continue; }
       hits.push(`${rel}:${line}: ${JSON.stringify(text.slice(0, 120))}`);
     }
@@ -52,7 +56,7 @@ function scan() {
 }
 
 describe('no product codename on screen (T-2508)', () => {
-  it('no visible web string says MIA or AIAD', () => {
+  it('no visible web string uses retired product or service names', () => {
     expect(scan().hits).toEqual([]);
   });
 
@@ -69,6 +73,10 @@ describe('no product codename on screen (T-2508)', () => {
       '// MIA comment', "const a = 'MIA rule stop';", 'const b = `x ${1} AIAD y`;', 'const k = "MIA_RULE";',
       "const owner = 'mia';", 'const el = <h3>Your day vs MIA</h3>;', '/* AIAD block */',
     ].join('\n');
+    expect(SERVICE_WORD.test('Orchestrator unavailable')).toBe(true);
+    expect(SERVICE_WORD.test('Signal engine unavailable')).toBe(true);
+    expect(SERVICE_WORD.test('Signal Engine unavailable')).toBe(true);
+    expect(SERVICE_WORD.test('orchestrator_evidence')).toBe(false);
     const found = visibleStrings('x.jsx', src).filter(s => WORD.test(s.text)).map(s => s.line);
     expect(found).toEqual([2, 3, 6]);
   });

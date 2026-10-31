@@ -24,9 +24,9 @@ export const WHY = {
 export const LEARN = {
   alert: 'A trade that started from an alert links back to it here, with the delay and the premium move against the chase limit.',
   idea: 'For a trade of your own, the rule levels are still computed: they show where the rules would put the stop and targets.',
-  evidence: 'Evidence exists only for an Orchestrator idea: the checks as at approval and the backtest.',
+  evidence: 'Evidence exists only for an ideas service idea: the checks as at approval and the backtest.',
   risk: 'trade R is measured from the stop recorded at entry. Moving the stop later never changes it; the move is shown as a fact.',
-  approval: 'Only an Orchestrator idea has an approval. Your own trades show N/A here.',
+  approval: 'Only an ideas service idea has an approval. Your own trades show N/A here.',
   trade: 'Every figure comes from your Kite fills (FIFO). Gross while open; net after charges once closed.',
   outcome: 'The review uses only your own rules and fills: what held, what broke and what it cost. Not advice.',
 };
@@ -42,7 +42,7 @@ export const GLOSSARY = [
   ['Exit slip', 'How far past the stop the exit filled: points, rupees and trade R.', 'A 1-2 point slip on a 16-point NIFTY ATM stop is 0.06-0.13 trade R.', 'Tracker exit_slip'],
   ['n and interval', 'How many trades a figure rests on, and its 95% range.', 'A rate needs n ≥ 20 before it is a headline.', 'analytics.py'],
   ['What to fix', 'Measured behaviour checks (revenge, averaging down, late day...) with their rule, n and rupee impact.', 'A check below its minimum sample says "not enough data".', 'trade analytics'],
-  ['Loss if every stop fills', 'The open risk: from entry to each current stop, charges and slippage included.', 'A fact; nothing is blocked.', 'Orchestrator day risk: open risk'],
+  ['Loss if every stop fills', 'The open risk: from entry to each current stop, charges and slippage included.', 'A fact; nothing is blocked.', 'ideas service day risk: open risk'],
 ];
 
 export const LEARN_KEY = 'mia.pt.learn';

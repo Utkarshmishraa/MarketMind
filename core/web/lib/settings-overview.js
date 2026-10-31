@@ -11,7 +11,7 @@ export async function loadSettingsOverview({ fetchImpl = (...args) => fetch(...a
   try {
     const response = await fetchImpl(`${base}${SETTINGS_OVERVIEW_PATH}`, { signal: controller.signal });
     const body = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(typeof body?.detail === 'string' ? body.detail : `The Orchestrator could not list the settings (HTTP ${response.status})`);
+    if (!response.ok) throw new Error(typeof body?.detail === 'string' ? body.detail : `The ideas service could not list the settings (HTTP ${response.status})`);
     return body;
   } finally {
     clearTimeout(timer);

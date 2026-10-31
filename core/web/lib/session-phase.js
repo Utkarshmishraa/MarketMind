@@ -131,7 +131,7 @@ export function shellPhase({server, config, now}) {
   const out = (id, extra = {}) => ({id, tone: TONE[id], times: t, date, ...extra, label: phaseText(id, {...extra, t, date, minutes, config})});
 
   if (!server || typeof server.mode !== 'string') {
-    return out('UNVERIFIED', {reason: 'the exchange calendar (Orchestrator session mode) could not be read'});
+    return out('UNVERIFIED', {reason: 'the exchange calendar (ideas service session mode) could not be read'});
   }
   if (server.mode === 'UNKNOWN' || server.calendar_verified === false) {
     return out('UNVERIFIED', {reason: server.label || 'the exchange calendar is not verified for today'});
@@ -140,7 +140,7 @@ export function shellPhase({server, config, now}) {
   if (server.trading_day === false) return out('CLOSED', {weekend: true, next: nextSession(config, date)});
   // A trading day according to the server. If core/config says holiday or weekend, the two calendars disagree: unverified.
   if (local && (local.id === 'HOLIDAY' || local.id === 'WEEKEND')) {
-    return out('UNVERIFIED', {reason: `the Orchestrator calendar says trading day, core/config says ${local.id.toLowerCase()}`});
+    return out('UNVERIFIED', {reason: `the ideas service calendar says trading day, core/config says ${local.id.toLowerCase()}`});
   }
   const session = String(server.session || '');
   if (session === 'PRE_MARKET') return out('PREOPEN');

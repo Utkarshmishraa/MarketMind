@@ -365,7 +365,7 @@ export function Q3View({ ctx }) {
         <IvSmile chain={chain} frozen={frozen.frozen} contract={contract} />
       </MiCard>}>
       <MiCard name="liquidity" className={s.grow1} title={`Liquidity and cost · ${name}`} st={chainSt} data={chain} staleAfter={ctx.staleAfter}
-        info="Pick a call or put at ATM ±2 (a deep-linked strike is added). Bid and ask come from Kite market depth in the chain snapshot (options.py best bid/ask). Limits: risk.yaml option_quality (UNVALIDATED), read in lots the way the Orchestrator gate reads them; the gate re-reads the live quote at approval. Decision support only.">
+        info="Pick a call or put at ATM ±2 (a deep-linked strike is added). Bid and ask come from Kite market depth in the chain snapshot (options.py best bid/ask). Limits: risk.yaml option_quality (UNVALIDATED), read in lots the way the ideas service gate reads them; the gate re-reads the live quote at approval. Decision support only.">
         <div className={s.picker} role="group" aria-label="Contract" data-viz="picker">
           {picks.length ? picks.map(c => {
             const leg = chainLeg(chain, c.strike, c.type);
@@ -452,7 +452,7 @@ export function IvSmile({ chain, frozen, contract }) {
 // bid/ask bar and the cost of one lot as a stacked bar. Built only from the loaded chain leg and the risk.yaml limits.
 const CHIP_TONE = { PASS: 'ok', FAIL: 'crit', UNAVAILABLE: 'act' };
 const VERDICT_TONE = { OK: 'ok', THIN: 'act', 'NO QUOTE': 'crit' };
-const FAIL_NOTE = 'Misses the risk.yaml limit: the Orchestrator gate (risk_gate.py) counts it FAIL; the ideas liquidity card (liquidity.py) calls it THIN';
+const FAIL_NOTE = 'Misses the risk.yaml limit: the ideas service gate (risk_gate.py) counts it FAIL; the ideas liquidity card (liquidity.py) calls it THIN';
 
 /** A 0..2×limit track with the limit at the middle; past 2×limit the fill stops at the end with a ›. */
 function LimitMeter({ value, limit, kind, label }) {
