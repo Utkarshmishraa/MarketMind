@@ -1,5 +1,5 @@
-"""T-1976: decisions' display reads of closed bars (the Desk chart, the idea review fallback, the watch chart) on the bar
-grid.
+"""T-1976: decisions' display reads of closed bars (the Desk chart, the idea review fallback, the watch chart) on the
+bar grid.
 
 Live 26 Oct: Kite history sat at the limiter target all session and decisions ("orchestrator-candles") made most of the
 calls. The idea passes already read each closed bar once (BarCache, T-1976 / T-2166 / T-2189), but the display reads
