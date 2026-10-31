@@ -10,11 +10,12 @@ the contracts it will read next (the engine's lease lasts ``leases.ttl_s``, 5 mi
   was missing). These are the Desk's cards and what its quick view opens, so every contract a reader quotes is held.
 
 T-2430: with ``ideas.option_bars_lease_picks`` on (default off) and ``ideas.option_bars_source`` measure or stream, the
-fast pass also leases (tier C, ``PICK_LEASE_TTL_S``) the contracts it is about to read for its hot symbols (the staged
+fast pass also leases (tier P, ``PICK_LEASE_TTL_S``) the contracts it is about to read for its hot symbols (the staged
 picks: one option-series read per pick per minute, 30 Oct 4,966 rate-limited history requests), right before reading
 them (``lease_picks``), so their bars come from the stream and the live measure compares them. At most
 ``ideas.option_bars_pick_lease_max`` picks are held at once (no code default: unset or invalid = no pick lease), so
-picks can never fill the engine's lease cap (leases.max_contracts) and crowd out a position's tier-D lease.
+picks never take most of the engine's lease cap (leases.max_contracts). T-2526: picks are their own lowest tier P, so
+when that cap is full the engine evicts the oldest pick for an idea's C or a position's D lease instead of refusing it.
 
 The engine then subscribes them on its one Kite WebSocket, records their tick tape (so a replay can prove stage 3)
 and builds their 1-minute bars. Reading those bars is a separate switch (``ideas.option_bars_source``, default
@@ -165,7 +166,7 @@ class StreamLeases:
         return out
 
     async def lease_picks(self, client, picks: dict[int, str], max_leases: int) -> dict:
-        """T-2430: lease the fast pass's picked contracts (tier C, PICK_LEASE_TTL_S) before the pass reads their bars;
+        """T-2430: lease the fast pass's picked contracts (tier P, PICK_LEASE_TTL_S) before the pass reads their bars;
         a pick posted within PICK_RENEW_S is skipped. At most ``max_leases`` picks are held at once (a pick counts until
         its lease can have run out): a held pick is renewed, a new one only while there is room; the rest are not sent
         (``pick_over_max``). Never raises; a pick not leased, or refused (CAP, WATCH_CAP), only means its bars keep
@@ -185,7 +186,7 @@ class StreamLeases:
                 self.counters["pick_over_max"] += 1
         if client is None or not due:
             return out
-        await self._post(client, "C", due, PICK_LEASE_TTL_S, out)
+        await self._post(client, "P", due, PICK_LEASE_TTL_S, out)   # T-2526: below C and D
         if not out["failed"]:
             self._picked.update(dict.fromkeys(due, now))
         self.counters["pick_leased"] += out["leased"]

@@ -11,6 +11,7 @@ from ideas.api import create_app
 from ideas.ideas import liquidity, ws_quotes
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_runtime import make_settings
+from shared.observability.service_token import service_headers
 
 LIMITS = {"max_bid_ask_spread_percent": 2.0, "min_option_volume": 100, "min_option_oi": 500}
 NOW = datetime(2026, 10, 6, 5, 0, tzinfo=timezone.utc)
@@ -492,7 +493,8 @@ class EngineClient:
     async def __aexit__(self, *a):
         return False
 
-    async def get(self, url, params=None):
+    async def post(self, url, params=None, headers=None):
+        assert headers == service_headers() != {}                     # T-2528: the lease read carries the token
         self.calls.append((url, dict(params or {})))
         wanted = (params or {}).get("tokens", "").split(",")
         body = {"ws": {"state": "connected", "connected": True},
@@ -639,7 +641,7 @@ class _ws_timeout:   # noqa: N801 - the engine accepts the request and does not 
     async def __aexit__(self, *a):
         return False
 
-    async def get(self, url, params=None):
+    async def post(self, url, params=None, headers=None):
         import httpx
         raise httpx.ReadTimeout("SIMULATED: engine busy")
 

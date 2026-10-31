@@ -28,6 +28,7 @@ from typing import Any, Awaitable, Callable
 import httpx
 
 from shared.contracts.session_date import IST
+from shared.observability.service_token import service_headers   # T-2528: the tick stream leases tokens
 from trades.price_freshness import tick_is_live
 
 log = logging.getLogger(__name__)
@@ -149,7 +150,7 @@ class TickFeed:
         params = {"tokens": ",".join(str(t) for t in sorted(tokens)), "heartbeat_s": self.heartbeat_s, "tier": "D"}
         timeout = httpx.Timeout(connect=5.0, read=max(10.0, 4 * self.heartbeat_s), write=5.0, pool=5.0)
         async with httpx.AsyncClient(timeout=timeout, transport=self.transport) as client:
-            async with client.stream("GET", url, params=params) as response:
+            async with client.stream("POST", url, params=params, headers=service_headers()) as response:   # T-2528
                 if response.status_code != 200:
                     raise RuntimeError(f"tick stream HTTP {response.status_code}")
                 async for line in response.aiter_lines():

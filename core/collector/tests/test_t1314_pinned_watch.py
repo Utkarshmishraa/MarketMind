@@ -146,7 +146,7 @@ def test_ticks_endpoints_accept_the_chart_tier():
     col_ = SimpleNamespace(want=lambda tokens, tier="D": seen.append(tier) or [],
                            watch_view=lambda tokens: {"ws": {"state": "connected", "connected": True}, "ticks": {}})
     client = TestClient(create_app(SimpleNamespace(collector=col_, disabled=False)))
-    assert client.get("/ticks/latest", params={"tokens": "7", "tier": "V"}).status_code == 200
+    assert client.post("/ticks/latest", params={"tokens": "7", "tier": "V"}).status_code == 200
     assert seen == ["V"]
 
 

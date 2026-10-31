@@ -169,13 +169,13 @@ class Client:
         return Reply({"started": [r["token"] for r in json["contracts"]], "renewed": [], "refused": {}})
 
 
-def test_picks_are_leased_in_tier_c_and_not_posted_again_within_the_pass():
+def test_picks_are_leased_in_tier_p_and_not_posted_again_within_the_pass():
     clock = [1000.0]
     leases, client = StreamLeases(base="http://e", clock=lambda: clock[0]), Client()
     run(leases.lease_picks(client, {11: "NIFTY25NOV24500CE", 12: "NIFTY25NOV24500PE"}, 10))
     assert client.posts == [{"contracts": [{"token": 11, "symbol": "NIFTY25NOV24500CE"},
                                            {"token": 12, "symbol": "NIFTY25NOV24500PE"}],
-                             "tier": "C", "ttl_s": stream_leases.PICK_LEASE_TTL_S}]
+                             "tier": "P", "ttl_s": stream_leases.PICK_LEASE_TTL_S}]   # T-2526: below C and D
     clock[0] += 5                                               # the next chunk of the same pass picks 11 again
     run(leases.lease_picks(client, {11: "NIFTY25NOV24500CE", 13: "NIFTY25NOV24600CE"}, 10))
     assert client.posts[-1]["contracts"] == [{"token": 13, "symbol": "NIFTY25NOV24600CE"}]
@@ -227,7 +227,7 @@ def test_the_fast_pass_leases_its_picks_only_with_the_pick_switch_on_and_measure
     assert service.manager.client.posts == []
     service.option_bars = bar_source.MEASURE
     run(service._lease_picks(picks, ON))
-    assert [p["tier"] for p in service.manager.client.posts] == ["C"]
+    assert [p["tier"] for p in service.manager.client.posts] == ["P"]
     service.option_bars, service.stream_leases = bar_source.STREAM, StreamLeases(base="http://e")
     monkeypatch.setattr(ports, "bars", lambda: object())       # a Test-a-day sandbox run: never
     run(service._lease_picks(picks, ON))

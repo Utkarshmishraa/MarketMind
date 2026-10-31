@@ -195,7 +195,7 @@ DEAD_FLAG = "MARKETMIND_API_TOKEN_REQUIRED"
 TOKEN_ENV = "MARKETMIND_SERVICE_TOKEN_FILE"
 TOKEN_HOLDERS = {s["name"] for s in SERVICES if s["tier"] == 1}   # every always-on service; never on-demand ai
 GUARDED_APPS = {"ideas": "core/ideas/api.py", "trades": "core/trades/api.py", "broker": "core/broker/src/app_factory.py",
-                "collector": "core/collector/service.py"}   # T-2502: POST /leases
+                "collector": "core/collector/service.py"}   # T-2502: POST /leases; T-2528: POST /ticks/latest, /ticks/stream
 CODE_SUFFIXES = {".py", ".js", ".jsx", ".mjs", ".ts", ".tsx", ".sh", ".ps1", ".yaml", ".yml"}
 CODE_SKIP = {"node_modules", ".venv", "venv", "__pycache__", ".next", "local-data"}
 

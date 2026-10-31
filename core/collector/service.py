@@ -1495,7 +1495,8 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
 
     # -- price watch (8 Oct 2026, "position prices lag"): the Tracker's open-position contracts on the engine's ONE
     # Kite WebSocket. A read leases the tokens (collector.WATCH_LEASE_S); ticks never enter spool, bars or signals.
-    # Loopback only (service.host); prices only, no account data, no Kite REST call.
+    # T-2528: the lease subscribes up to 200 tokens, so both routes are POSTs and need the service token like
+    # POST /leases (the ai container shares the private network and has no token); prices only, no Kite REST call.
     def _tokens(raw: str | None):
         parts = [p.strip() for p in (raw or "").split(",") if p.strip()]
         if len(parts) > 200 or not all(p.isdigit() and len(p) <= 12 for p in parts):
@@ -1509,13 +1510,14 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
     # the ai container is on the same network and has no token); market data only, no account data.
     @app.post("/leases")
     async def leases_post(body: dict = Body(...)):
-        """``{"contracts": [{"token": int, "symbol": "NIFTY26OCT24500CE"}, ...], "tier": "C"|"D", "ttl_s": 300}``:
-        lease (or renew) option contracts into the stream: subscribed, tick tape recorded, 1m bars built."""
+        """``{"contracts": [{"token": int, "symbol": "NIFTY26OCT24500CE"}, ...], "tier": "D"|"C"|"P", "ttl_s": 300}``:
+        lease (or renew) option contracts into the stream: subscribed, tick tape recorded, 1m bars built. Tiers
+        (T-2526): D open positions, C ideas and Desk cards, P the fast pass's picks; a full cap evicts a lower tier."""
         from fastapi.responses import JSONResponse
         rows = body.get("contracts") if isinstance(body, dict) else None
         tier = str((body or {}).get("tier") or "C").upper() if isinstance(body, dict) else "C"
         ttl = (body or {}).get("ttl_s") if isinstance(body, dict) else None
-        if not isinstance(rows, list) or len(rows) > 200 or tier not in ("C", "D") or (
+        if not isinstance(rows, list) or len(rows) > 200 or tier not in ("D", "C", "P") or (
                 ttl is not None and (isinstance(ttl, bool) or not isinstance(ttl, (int, float)) or not 1 <= ttl <= 3600)):
             return JSONResponse(status_code=422, content={"error": "INVALID_LEASE"})
         contracts = {}
@@ -1573,7 +1575,7 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         return StreamingResponse(events(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
-    @app.get("/ticks/latest")
+    @app.post("/ticks/latest")
     async def ticks_latest(tokens: str = Query(default=""), tier: str = Query(default="D", pattern="^[CDVcdv]$")):
         from fastapi.responses import JSONResponse
         wanted = _tokens(tokens)
@@ -1585,7 +1587,7 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         refused = c.want(wanted, tier=tier)
         return {**c.watch_view(wanted), "refused": refused, "as_of": datetime.now(timezone.utc).isoformat()}
 
-    @app.get("/ticks/stream")
+    @app.post("/ticks/stream")
     async def ticks_stream(tokens: str = Query(default=""), heartbeat_s: float = Query(default=5.0, ge=0.5, le=30),
                            tier: str = Query(default="D", pattern="^[CDVcdv]$"),
                            once: bool = Query(default=False)):

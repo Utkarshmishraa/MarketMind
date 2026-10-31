@@ -44,6 +44,8 @@ class Hanging:
         self.calls.append(url)
         await asyncio.Event().wait()
 
+    post = get                                                          # T-2528: the engine read is a POST
+
 
 async def _with_heartbeat(coro, bound: float = BOUND):
     """Run ``coro`` while a heartbeat ticks every 20 ms; returns (result, elapsed s, worst heartbeat lateness s)."""

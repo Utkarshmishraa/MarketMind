@@ -1,31 +1,33 @@
 """Kite WebSocket subscription tiers (DF-4 / T-808, master prompt 4.3). Pure: no I/O, no clock.
 
 The documented capacity (https://kite.trade/docs/connect/v3/websocket/, read 8 Oct 2026: 3 connections per API key,
-3000 instruments per connection; re-read 22 Oct 2026) is shared by five tiers, highest priority first:
+3000 instruments per connection; re-read 22 Oct 2026) is shared by six tiers, highest priority first:
 
     D  active trade monitoring   manually confirmed open positions       full   never evicted by a lower tier
     C  options / futures         the Desk's contracts (pending, approaching, held ideas)   full
+    P  fast-pass picks           contracts the ideas fast pass is about to read (T-2526)   full
     V  chart and page prices     a chart or page reading one instrument  full   evicted first (T-1314)
     B  candidate monitoring      the signal engine's underlying universe full   (fixed at start, never evicted)
     A  broad discovery           eligible underlyings beyond B           ltp    not configured yet
 
 B is the engine's universe (subscribed at connect, full mode: the freshness checks need the exchange timestamp that
 only full-mode packets carry). B is PINNED (T-1314): a read of a B token is answered from its ticks and never leased,
-so it can never be evicted or unsubscribed. D, C and V are leased on the same connection inside
+so it can never be evicted or unsubscribed. D, C, P and V are leased on the same connection inside
 ``min(ws.watch_max, capacity - |B|)``. When that room is full, a request evicts the lowest-tier lease (least recently
 read first) only if its own tier is strictly higher; otherwise it is refused and counted. Nothing here claims
-coverage a tier does not have: an unconfigured tier reports zero.
+coverage a tier does not have: an unconfigured tier reports zero. The bar leases (``leases.max_contracts``) use the
+same order inside their own cap (T-2526): D > C > P, a full cap evicts the lowest-tier, oldest bar lease.
 """
 from __future__ import annotations
 
 from typing import Mapping, Optional
 
-ORDER = ("D", "C", "V", "B", "A")                # highest priority first
+ORDER = ("D", "C", "P", "V", "B", "A")           # highest priority first
 RANK = {t: i for i, t in enumerate(ORDER)}       # lower = more important
-MODE = {"D": "full", "C": "full", "V": "full", "B": "full", "A": "ltp"}
-LABEL = {"D": "active trade monitoring", "C": "options and futures analysis", "V": "chart and page prices",
-         "B": "candidate monitoring", "A": "broad market discovery"}
-LEASABLE = ("D", "C", "V")
+MODE = {"D": "full", "C": "full", "P": "full", "V": "full", "B": "full", "A": "ltp"}
+LABEL = {"D": "active trade monitoring", "C": "options and futures analysis", "P": "fast-pass picks",
+         "V": "chart and page prices", "B": "candidate monitoring", "A": "broad market discovery"}
+LEASABLE = ("D", "C", "P", "V")
 
 
 def normalise(tier: Optional[str], default: str = "D") -> str:
@@ -35,8 +37,9 @@ def normalise(tier: Optional[str], default: str = "D") -> str:
 
 
 def eviction_victim(leases: Mapping[int, tuple[str, float]], tier: str) -> Optional[int]:
-    """The lease to drop so a ``tier`` request fits, or None (refuse). ``leases``: token -> (tier, last_read).
-    Only a strictly lower tier is evicted, and among those the lowest tier, then the least recently read lease."""
+    """The lease to drop so a ``tier`` request fits, or None (refuse). ``leases``: token -> (tier, stamp), the stamp
+    being the last read (watch leases) or the start (bar leases). Only a strictly lower tier is evicted, and among
+    those the lowest tier, then the smallest stamp (least recently read / oldest)."""
     want = RANK[tier]
     lower = [(RANK[t], start, tok) for tok, (t, start) in leases.items() if RANK[t] > want]
     if not lower:
