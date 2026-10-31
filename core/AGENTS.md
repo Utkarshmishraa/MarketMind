@@ -1,4 +1,4 @@
-# MIA folder notes (every coding agent)
+# core folder notes (every coding agent)
 
 Everything else (who does what, branches, worktrees, the board, workflow, tests, releases) is in the repository-root
 `CLAUDE.md`; commands are in `docs/COMMANDS.md`. Domain ownership is `docs/architecture/owners.yaml` (generated into
@@ -21,9 +21,9 @@ service by hand on another port.
 | Signal engine (`collector`) | 8005 | approve or execute trades (observe-only) |
 | Web app (`web`) | 3000 (published 4000 live / 3000 local) | call broker APIs from the browser; keep sensitive data in localStorage |
 
-New AI features go to AIAD, not MIA (`docs/AI_MIGRATION_PLAN.md`).
+New AI features go to ai/, not core/ (`docs/AI_MIGRATION_PLAN.md`).
 
-## MIA safety rules
+## core safety rules
 
 - **No order execution.** Never call `place_order`, `modify_order` or `cancel_order`; demo, replay and manual charts
   never approve a live trade.

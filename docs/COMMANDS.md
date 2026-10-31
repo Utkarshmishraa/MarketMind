@@ -79,6 +79,12 @@ Rules that keep tripping agents:
 - **Nested quotes break in `wsl.exe ... bash -c "..."` from PowerShell** (`|`, `$`, `^` get eaten). Anything with a pipe or
   a variable goes into a script file (session scratchpad, or `scripts/.tmp_*.sh`, deleted afterwards) and runs as
   `wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/c/.../script.sh`.
+- **Machine paths keep the old folder names (T-2508 R2, 31 Oct 2026, deliberate):** the repository's top folders are
+  `core/` (was `mia/`) and `ai/` (was `aiad/`), but the WSL test environment lives outside the repository and keeps its
+  paths: `/opt/marketmind/mia/.venv` (core's Python), `/opt/marketmind/aiad/.venv` (ai's) and the deployed WSL copy under
+  `/opt/marketmind/mia` (its `replay_lab/data`). Moving them means reinstalling on every machine for no gain, so scripts
+  and docs name them as they are. Inside the images the code root stays `/opt/mia` (`/opt/aiad` for ai) and every data
+  mount target is unchanged.
 - **WSL tests need `TMPDIR=/dev/shm`** (the WSL disk's fsync is slow; the orchestrator suite otherwise takes 25+ min).
 - **Nothing heavy 08:15-15:45 IST on trading days** (gate, builds, load tests share the WSL VM with the live stack).
 - **One gate at a time, and no load tests during it:** timing tests fail under extra load.

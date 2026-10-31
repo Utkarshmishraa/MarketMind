@@ -1,4 +1,4 @@
-# AIAD — Local-first intelligence orchestrator
+# ai (once AIAD) — Local-first intelligence orchestrator
 
 Architecture review package, 3 October 2026. No application runtime has been implemented.
 
@@ -26,9 +26,9 @@ Nothing here calls a cloud provider, downloads a model, or unloads a model. Requ
 already resident (for example, loaded by another application) can make Ollama reload it with different
 placement; the run reports that when observed.
 
-## Screens live in MIA (backend only)
+## Screens live in the web app (backend only)
 
 AIAD is backend only (T-1225, owner 22 Oct 2026): models, news ingestion, knowledge/RAG and the AI JSON APIs. It serves
-no web pages. Every AI screen (the AI board, News & knowledge) is a page of the MIA web app under `/ai`; in Docker the
+no web pages. Every AI screen (the AI board, News & knowledge) is a page of the web app (`core/web`) under `/ai`; in Docker the
 `ai` service starts on demand with `scripts/mm.ps1 ai on`. A guard (`tests/ops/architecture`) fails if a web app or an
 HTML route comes back here.

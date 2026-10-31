@@ -1,11 +1,12 @@
 # MarketMind
 
-Market Minds Intelli Assist — one bundle for two projects that run together on a Windows PC in Docker Desktop:
+Market Minds Intelli Assist — one repository with two top folders that run together on a Windows PC in Docker Desktop
+(T-2508 R2, owner 31 Oct 2026: `mia/` became `core/`, `aiad/` became `ai/`):
 
-| Project | What it does | URL |
+| Folder | What it does | URL |
 |---|---|---|
-| **MIA** — Market Inteli Assist (`core/`) | Market dashboard, Orchestrator (ideas, risk gates, approval inbox), Trade Tracker. Decision support only — **never places orders**. | <http://127.0.0.1:4000> |
-| **AIAD** (`ai/`) | The AI backend: local models, news, knowledge; no page of its own (its screens are the MIA app's AI tab) | inside the app |
+| **core** (`core/`) | Market dashboard, ideas (risk gates, approval inbox), trades tracking, the web app. Decision support only — **never places orders**. | <http://127.0.0.1:4000> |
+| **ai** (`ai/`) | The AI backend: local models, news, knowledge; no page of its own (its screens are the web app's AI tab) | inside the app |
 
 > **Something broken and nobody around to help?** Follow [docs/OPERATIONS.md](docs/OPERATIONS.md) — every command,
 > symptom → fix, and how to roll back. The essentials are in [Operate](#operate) below.

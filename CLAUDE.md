@@ -1,7 +1,8 @@
 # MarketMind — instructions for all coding agents
 
-MarketMind is two projects in one repository. **MIA** (Market Inteli Assist) handles market data, Orchestrator decisions
-and risk, trade tracking and the dashboards. **AIAD** is the local AI app. Both run as one Docker stack on the owner's
+MarketMind is one repository with two top folders. **core** (`core/`, once MIA, Market Inteli Assist) handles market
+data, ideas decisions and risk, trade tracking and the dashboards. **ai** (`ai/`, once AIAD) is the local AI backend.
+Both run as one Docker stack on the owner's
 Windows machine: the live app on http://127.0.0.1:4000, the local copy on http://localhost:3000.
 MarketMind is decision support only: **the system never places, modifies or cancels a broker order.**
 
@@ -44,7 +45,7 @@ problems) → `docs/CURRENT_STATE.md` → `docs/BOARD.md` (status block + your t
 - **Honest data.** Demo, replay and simulated data are always labelled.
 - **AI.** AI never approves, sizes or executes trades. Local Qwen is first-class. Claude and Codex CLIs are allowed
   only on machines that opt in via `AIAD_ANALYSIS_PROVIDERS`; they receive evidence only, never credentials, and every
-  answer is labelled with its provider. New AI features go to AIAD, not MIA (`docs/AI_MIGRATION_PLAN.md`).
+  answer is labelled with its provider. New AI features go to ai/, not core/ (`docs/AI_MIGRATION_PLAN.md`).
 - **Market rules from primary sources.** Market rules and trading logic are verified from primary sources (NSE,
   SEBI, exchange or broker docs) with URL and date, never from the user's statements (D-004).
 - **One owner, enforced (owner, 22 Oct 2026).** Ownership is `docs/architecture/owners.yaml`: one owner per domain,

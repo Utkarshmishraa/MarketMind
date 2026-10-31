@@ -1,9 +1,9 @@
-# Market Inteli Assist (MIA)
+# core (once Market Inteli Assist, MIA)
 
 Intraday NIFTY and stock F&O research, analysis and decision support (bought CE/PE only).
 **No automatic order execution**: there are no `place_order` / `modify_order` / `cancel_order` calls anywhere.
 
-MIA is one folder of the MarketMind repository. It runs in Docker Desktop with AIAD; the old WSL/systemd install
+core is one folder of the MarketMind repository. It runs in Docker Desktop with ai/; the old WSL/systemd install
 (`bootstrap.ps1`, the `mia` CLI, `/opt/mia` units) is retired. Everything about running, testing and releasing lives
 in the repository root, not here:
 

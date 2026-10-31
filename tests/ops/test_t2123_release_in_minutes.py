@@ -176,6 +176,24 @@ def test_the_check_fails_on_an_unhealthy_container_or_a_wrong_build_stamp():
     assert not r["ok"] and "build stamp is 99999999" in r["problems"]["web"]
 
 
+def test_the_check_reads_the_key_reads_of_the_deployed_commit():
+    """T-2508 R2: a rollback to a commit from before the web address rename checks that commit's own health_reads."""
+    old = {"services": [{"name": "ideas", "health_reads": ["/mia-backend/orchestrator/health/ready"]}]}
+
+    class Out:
+        returncode, stdout = 0, json.dumps(old)
+    asked = []
+    rows = pdc.services_rows(ROOT, "abcdef12", show=lambda ref: asked.append(ref) or Out())
+    assert asked == ["abcdef12:deploy/docker/services.json"]
+    assert rows["ideas"]["health_reads"] == ["/mia-backend/orchestrator/health/ready"]
+
+    class Missing:
+        returncode, stdout = 128, ""
+    here = pdc.services_rows(ROOT, "abcdef12", show=lambda ref: Missing())
+    assert here["ideas"]["health_reads"] == ["/api/ideas/health/ready"]   # unknown commit: this checkout's list
+    assert pdc.services_rows(ROOT)["ideas"]["health_reads"] == ["/api/ideas/health/ready"]
+
+
 def test_the_check_writes_one_attempt_folder_and_the_rollback_history_only_for_a_passed_live_check(tmp_path):
     hist = tmp_path / "local-data" / "deploy-smoke" / "good-history.txt"
     hist.parent.mkdir(parents=True)
