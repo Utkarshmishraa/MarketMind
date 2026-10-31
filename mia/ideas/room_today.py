@@ -18,8 +18,9 @@ from __future__ import annotations
 
 import json
 import math
-from datetime import datetime, timezone
 from typing import Any
+
+from ideas import clock as clk
 
 PREF = "day_loss_rupees"
 # Presentation threshold of the amber state (no market value): the room left is at or under this share of the limit.
@@ -82,7 +83,7 @@ def set_limit(repo, value: Any, source: str = "System") -> dict:
         stored = round(stored, 2)
     with repo.connect() as c:
         c.execute("INSERT INTO ui_prefs (pref, value, set_at, source) VALUES (?, ?, ?, ?)",
-                  (PREF, json.dumps(stored), datetime.now(timezone.utc).isoformat(), str(source or "System")[:40]))
+                  (PREF, json.dumps(stored), clk.now().isoformat(), str(source or "System")[:40]))
     return read_limit(repo)
 
 

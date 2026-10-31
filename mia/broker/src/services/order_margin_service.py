@@ -24,13 +24,12 @@ import math
 import threading
 import time
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
 import httpx
 
 from src.services import broker_positions as bp
 
-IST = ZoneInfo("Asia/Kolkata")
+IST = bp.IST   # the server's one IST zone (broker_positions)
 log = logging.getLogger(__name__)
 
 # The ONE Kite write-method call MarketMind makes, and it is a calculation (owner 31 Oct 2026). Primary source:

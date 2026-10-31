@@ -33,8 +33,8 @@ def token_day(now: Any) -> str:
 
 def token_valid_until(now: Any) -> Any:
     """The next 06:00 IST at or after ``now`` (an aware datetime): when a token that works now stops working."""
-    from datetime import datetime, timedelta, timezone
-    ist = timezone(timedelta(hours=5, minutes=30), "IST")
+    from datetime import datetime, timedelta
+    from shared.session import IST as ist   # the one IST zone
     local = now.astimezone(ist)
     reset = datetime(local.year, local.month, local.day, TOKEN_RESET_HOUR_IST, tzinfo=ist)
     return reset if local < reset else reset + timedelta(days=1)
