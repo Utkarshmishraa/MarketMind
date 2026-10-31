@@ -8,32 +8,9 @@ import {istDate, istDateKey, istDateWeekday} from '@/lib/ist-format';
 import {dayNetKpi, dayNetView, isNum} from '@/lib/personal-trades';
 import {emptyLine} from '@/lib/ui-core/empty-words.js';
 import {closedReview, isHoldingsSale, matchesFilter} from './model';
+import {keptTodayLine} from '@/lib/keep-gains';
 
 const num = v => (isNum(v) ? Number(v) : null);
-
-function GainDetails({give, gains}) {
-  const sincePeak = num(gains.entriesSincePeak);
-  const minutes = num(gains.minutesSinceLastExit);
-  const record = gains.reentryRecord || {};
-  const attempts = num(record.within_5_minutes ?? record.reentries_within_5m ?? record.reentries ?? record.attempts ?? record.count);
-  const wins = num(record.wins ?? record.won ?? record.win_count);
-  const days = gains.gaveBackDays || [];
-  const dayRows = days.map((row, i) => {
-    const day = row?.day || row?.date || row?.session_day;
-    const peak = num(row?.peak_realised_net ?? row?.peak);
-    const given = num(row?.given_back_from_peak ?? row?.given_back ?? row?.amount);
-    if (!day || peak === null || given === null) return null;
-    return <li key={`${day}-${i}`}>{day}: kept {kpiMoney(peak - given)} of {kpiMoney(peak)}</li>;
-  }).filter(Boolean);
-  return <section aria-label="Keep the gains" data-testid="keep-gains">
-    {give?.state === 'ok' && num(gains.kept) !== null ? <p data-testid="keep-today-line">Kept today {kpiMoney(gains.kept)} of the {kpiMoney(give.peak)} best result{num(gains.current) < 0 ? ` · current result ${kpiMoney(gains.current)}` : ''}{sincePeak === null ? '' : ` · ${sincePeak} trade${sincePeak === 1 ? '' : 's'} opened since`}</p> : null}
-    {minutes !== null && minutes >= 0 && minutes <= 5 ? <section data-testid="just-exited-card" aria-label="Just exited">
-      <b>Just exited · {minutes < 1 ? 'less than 1' : Math.floor(minutes)} min ago</b>
-      <p>{attempts !== null && wins !== null ? `Re-entries within 5 minutes: ${wins} of ${attempts} won.` : 'Your re-entry record is not available yet.'}</p>
-    </section> : null}
-    {dayRows.length ? <section aria-label="Recent give-back days" data-testid="gave-back-history"><b>Recent give-back days</b><ul>{dayRows}</ul></section> : null}
-  </section>;
-}
 
 /** The rows on the page that broke a rule / have no stop (the two red chips). */
 // T-2395 (live 30 Oct: 'Rule broken 20 trades' with one trade today): the rows each tab lists. The Today tiles and chips
@@ -90,8 +67,7 @@ export function tradesKpis({day, strip, lanes, ctx, loading, error, staleAfterS 
   const {trades, wins, losses} = dn;   // T-2507 audit M6: the day block's counts, read once by dayNetView
   const open = [...(lanes?.open || []), ...(lanes?.carried || [])];
   const unreal = num(strip?.open?.value);
-  const give = strip?.discipline?.giveBack || null;
-  const gains = strip?.discipline?.keepGains || {};
+  const kept = keptTodayLine(day?.kept_today);   // T-993: the trades service's best point of the day net
   const charges = dn.charges;
   const breakdown = day?.charges_breakdown && typeof day.charges_breakdown === 'object' ? Object.entries(day.charges_breakdown) : [];
   return [
@@ -123,11 +99,19 @@ export function tradesKpis({day, strip, lanes, ctx, loading, error, staleAfterS 
       change: wins !== null && losses !== null && wins + losses > 0 ? `${Math.round((100 * wins) / (wins + losses))} % won` : '',
       numeric: wins !== null && losses !== null && wins + losses > 0 ? wins / (wins + losses) : null, rules: [{op: '<', value: 0.5, state: 'act'}],
       help: 'Closed trades today that made money / lost money.', source: 'Tracker personal/positions day.wins / day.losses'}),
-    na({id: 'giveback', label: 'Profit given back', ...base, loading, value: give && give.state === 'ok' ? kpiMoney(give.value) : null,
-      reason: give && give.state !== 'ok' ? give.sub : undefined,
-      change: give && give.state === 'ok' ? `from today's best ${kpiMoney(give.peak)}` : '', numeric: give?.value ?? null, rules: [{op: '>', value: 0, state: 'act'}],
-      help: "How much of today's best closed result you have given back since. A fact; nothing is blocked.", source: `Tracker day.given_back_from_peak · peak_realised_net (${give?.basis || 'closed legs, net'})`,
-      detail: <><p>{give?.sub || 'Given-back figures are not available yet.'}</p><GainDetails give={give} gains={gains} /></>}),
+    // T-993 (owner 17 Oct, T-981): Profit given back from the day's best point of THE day net (recorded by the trades
+    // service), with the Kept today line beside Net today: "Best today ₹8,200 at 10:41 · kept 62% · 3 trades since"
+    na({id: 'giveback', label: 'Profit given back', ...base, loading, value: kept.value,
+      reason: kept.value === null ? kept.reason : undefined,
+      change: kept.line, numeric: kept.givenBack, rules: [{op: '>', value: 0, state: 'act'}],
+      help: "How much of today's best day net (after charges) you have given back since, and how much of it you keep now. A fact about your own trades; nothing is blocked.",
+      source: 'trades service day.kept_today (keep_gains.kept_today: the running best of the day net)',
+      detail: <div data-testid="keep-gains">
+        {kept.line ? <p data-testid="keep-today-line">{kept.line}</p> : null}
+        {kept.reason ? <p>{kept.reason}</p> : null}
+        <p>{day?.kept_today?.basis || 'Basis: the day net every screen shows.'}</p>
+        <p>The record of earlier days (best, close, given back) is in History › Performance.</p>
+      </div>}),
     na(rulesTile(ruleBreaks(lanes || {}, ctx || {}), base, loading)),
   ];
 }

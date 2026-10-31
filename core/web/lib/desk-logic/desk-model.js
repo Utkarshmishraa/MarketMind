@@ -366,23 +366,11 @@
   }
 
   // ── day strip discipline facts (user 8 Oct 2026, second risk opinion §3; D-006: facts, no threshold, nothing blocked) ─
-  // day = the Tracker day block (GET /monitor closed_today.day). Give-back from today's peak realised net (closed legs,
-  // exit order, net of charges) and entries today vs the advisory guardrails.yaml trades_per_day, with the Tracker's flag
-  // text from the 10th entry. Unknown figures say so in words; nothing is recomputed here.
+  // day = the Tracker day block (GET /monitor closed_today.day): entries today vs the advisory guardrails.yaml
+  // trades_per_day, with the Tracker's flag text from the 10th entry. Unknown figures say so in words. T-993: the
+  // give-back from a realised-only peak is retired (Trades' Profit given back reads the recorded best point).
   function dayStripFacts(day) {
     const d = day && typeof day === 'object' ? day : null;
-    const peak = d && num(d.peak_realised_net) ? d.peak_realised_net : null, given = d && num(d.given_back_from_peak) ? d.given_back_from_peak : null;
-    const basis = (d && d.give_back_basis) || "today's closed legs, exit order, net of charges";
-    let giveBack;
-    if (peak === null || given === null) {
-      giveBack = {ok: false, text: 'Given back —', title: `Given back from today's peak UNAVAILABLE: ${(d && d.give_back_reason) || 'not in the Tracker day block'}.`};
-    } else {
-      const r = null, pct = num(d.given_back_pct_of_peak) ? d.given_back_pct_of_peak : null;   // T-887: no R against a 1R
-      const at = d.peak_realised_net_at ? istClock(d.peak_realised_net_at) : null;
-      giveBack = {ok: true, value: given, peak, r, pct, at,
-        text: `Back ${sentenceMoney(given)}`,   // short so the strip stays one row at 1920; % and the peak are in the title
-        title: `Given back from today's peak: ${sentenceMoney(given)}${pct !== null ? `, ${pct} % of the peak` : ''}. Peak realised net ${sentenceMoney(peak, {sign: true})}${at ? ` at ${at} IST` : ' (start of day)'}. Basis: ${basis}. A fact: no threshold, nothing is blocked (D-006).`};
-    }
     const a = d && d.entries_advisory && typeof d.entries_advisory === 'object' ? d.entries_advisory : null;
     const limit = a && num(a.limit) ? a.limit : null, entries = d && num(d.entries_today) ? d.entries_today : null;
     const reached = !!(a && a.reached === true);
@@ -392,7 +380,7 @@
         `Counting basis: ${(a && a.basis) || 'entry = a leg opened today (first fill); carried legs are not entries'}.`,
         limit !== null ? `Advisory limit ${limit} (${a.source || 'guardrails.yaml trades_per_day'}); information only, nothing is blocked (D-006).` : 'No advisory trades-per-day limit in the day block.',
         a && a.history && a.history.basis ? `History basis: ${a.history.basis}.` : null].filter(Boolean).join(' ')};
-    return {giveBack, entries: entriesFact};
+    return {entries: entriesFact};
   }
 
   // ── discipline facts (trader review 9): plain, silent text; only what the payloads let us compute ──────────────────

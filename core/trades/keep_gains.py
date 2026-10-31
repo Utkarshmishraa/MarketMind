@@ -31,7 +31,7 @@ REENTRY_BASIS = ("your stored legs: a re-entry is a leg opened within the window
                  "a net above 0 after charges; open re-entries are not counted; legs with unknown P&L are left out and "
                  "counted")
 GAVE_BACK_BASIS = ("per session: the best point recorded by the trades service, the day net it closed with, and "
-                   "best - close; sessions before recording began (T-993, 31 Oct 2026) show their close only")
+                   "best minus close; sessions before recording began (31 Oct 2026) show their close only")
 GAVE_BACK_SESSIONS_SHOWN = 10   # display: the Performance card's rows (owner brief, T-993 part 3)
 
 

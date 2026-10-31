@@ -72,7 +72,6 @@ test('T-887: the level facts carry rupees only, never R against an old 1R', () =
   assert.doesNotMatch(facts.map(M.levelText).join(' '), /\bR\b/);
   const sz = M.sizingFacts({entry: 100, stop: 80, lotSize: 65, budget: OLD_BUDGET, server: qItem('A', 5).sizing});
   assert.equal(sz.oneR, null); assert.equal(sz.cap, null); assert.equal(sz.oneRAvailable, null);
-  assert.equal(M.dayStripFacts(DAY).giveBack.r, null);
 });
 
 test('T-887 / T-2507: Room today never takes a limit from an old daily budget', () => {

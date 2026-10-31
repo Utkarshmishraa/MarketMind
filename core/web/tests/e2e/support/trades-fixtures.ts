@@ -56,7 +56,10 @@ export const POSITIONS = {
     // T-2113: the Tracker's one day net: -6,800 realised - 220 open - 139 charges paid today
     day_net: {value: -7159, realised: -6800, unrealised: -220, charges: 139, charges_closed: 139, charges_open: 0, legs: 4, open_legs: 2,
       state: 'LIVE', stale: false, as_of: iso(11_000), label: 'live', source: 'Trade Tracker fills (fixture)'},
-    peak_realised_net: 2930.5, given_back_from_peak: 9869.5, peak_realised_net_at: at('10:40:00')},
+    // T-993: the trades service's recorded best point of the day net (SIMULATED)
+    kept_today: {session: '2026-10-23', state: 'OK', best: 2930.5, best_at: at('10:40:00'), now: -7159, kept_pct: 0, given_back: 10089.5,
+      trades_since: 2, basis: 'the day net every screen shows (fixture)', reason: null},
+    after_exit: null, gave_back_sessions: {rows: [], basis: 'fixture'}},
   sync: {last_ok_sync_at: iso(11_000), last_sync_status: 'OK', market: 'OPEN'},
 };
 export const TRADES = {items: [closedLeg(0), closedLeg(1, '2026-10-23', -9870), closedLeg(2, '2026-10-21'), closedLeg(3, '2026-10-20', -400)], totals: null};
