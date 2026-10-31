@@ -440,16 +440,14 @@ class _NotKept(Exception):
         self.summary = summary
 
 
-def page_summary() -> dict:
-    """T-2362 (perf probe 30 Oct 06:01 IST: 3.9 s against 500 ms): every read opened the gate store and rebuilt the
-    family table, the by-regime splits, the example trades and the recent windows, although they change only when a
-    backtest run (or an owner approval reference) writes the store, the night run rewrites its trades files, or a
-    deploy changes the rule version. One answer is now kept per (store file, rule version) and rebuilt only when the
-    store file or its WAL, or the trades / loss-filter files change size or mtime (config_cache.memo_by_stat, the one
-    stat memo). The freshness line is read per request (its own one-minute cache): it moves with the clock, not the
-    store. A read failure (UNAVAILABLE, here or in the recent rows) is returned and never kept."""
-    from config_cache import memo_by_stat
-    from ideas import backtest_freshness
+def _keepable(answer: dict) -> bool:
+    """A page answer that may be kept: a stated read failure (here or in the recent rows) never is."""
+    return answer.get("state") in KEPT_STATES and (answer.get("recent") or {}).get("state") != "UNAVAILABLE"
+
+
+def _page_inputs() -> tuple[Path, str, list[Path]] | None:
+    """(store file, rule version, the files the kept answer depends on), or None when the store or its version cannot
+    be read (the uncached build then states the failure)."""
     from backtest.core import gate_store
     try:
         path = _store_file()
@@ -458,7 +456,7 @@ def page_summary() -> dict:
         log.warning("backtest_families_key_unreadable error=%s", type(exc).__name__)
         path = version = None
     if version is None:
-        return _page_build()
+        return None
     # The WAL counts while it holds pages: a read-only open of a checkpointed store creates an EMPTY one (no change)
     wal = path.with_name(path.name + "-wal")
     inputs = [path] + ([wal] if wal.is_file() and wal.stat().st_size > 0 else [])
@@ -473,17 +471,27 @@ def page_summary() -> dict:
             inputs.append(report)
     except Exception:  # noqa: BLE001 - the list states its own read failure
         pass
+    return path, version, inputs
+
+
+def _kept_page(path: Path, version: str, inputs: list[Path]) -> dict:
+    """The page answer without its freshness line, kept per (store file, rule version) while no input file changes
+    (config_cache.memo_by_stat), or the stated read failure (returned, never kept)."""
+    from config_cache import memo_by_stat
 
     def compute() -> dict:
         built = _page_build()
-        if built.get("state") not in KEPT_STATES or (built.get("recent") or {}).get("state") == "UNAVAILABLE":
+        if not _keepable(built):
             raise _NotKept(built)
         return built
-
     try:
-        kept = memo_by_stat(("t2362_families", str(path), version), inputs, compute)
+        return memo_by_stat(("t2362_families", str(path), version), inputs, compute)
     except _NotKept as failed:
         return failed.summary
+
+
+def _with_freshness(kept: dict) -> dict:
+    from ideas import backtest_freshness
     try:
         freshness = backtest_freshness.current_cached()
     except Exception as exc:  # noqa: BLE001 - as build_summary: stated, never "current"
@@ -491,11 +499,58 @@ def page_summary() -> dict:
     return {**kept, "freshness": freshness}
 
 
+def page_summary() -> dict:
+    """T-2362 (perf probe 30 Oct 06:01 IST: 3.9 s against 500 ms): every read opened the gate store and rebuilt the
+    family table, the by-regime splits, the example trades and the recent windows, although they change only when a
+    backtest run (or an owner approval reference) writes the store, the night run rewrites its trades files, or a
+    deploy changes the rule version. One answer is now kept per (store file, rule version) and rebuilt only when the
+    store file or its WAL, or the trades / loss-filter files change size or mtime (config_cache.memo_by_stat, the one
+    stat memo). The freshness line is read per request (its own one-minute cache): it moves with the clock, not the
+    store. A read failure (UNAVAILABLE, here or in the recent rows) is returned and never kept."""
+    key = _page_inputs()
+    if key is None:
+        return _page_build()
+    kept = _kept_page(*key)
+    return _with_freshness(kept) if _keepable(kept) else kept
+
+
 def build_router() -> APIRouter:
+    """T-2362 follow-up (perf probe 30 Oct 16:08-05:01 IST: backtest/families 3.1-5.1 s, /backtesting settled 5.3 s,
+    while a kept read answers in 60-300 ms): the kept answer was dropped on ANY change of its input files, so every read
+    while a backtest run, the after-close chain or the night run was writing the gate store (its WAL moves on every
+    commit) or its trades files waited for a full rebuild (3-5 s). The route now keeps the last good answer per
+    (store file, rule version) in read_flights.KeptAnswers: the files' size / mtime are its SOFT version, so a read
+    after such a write is answered at once from the kept answer, marked ``rebuilding: true`` (the figures are those of
+    the previous store state), while ONE background build replaces it; identical concurrent builds are shared. A new
+    rule version (a deploy) or no kept answer yet (covered at start-up by startup_warm) is built while the read waits,
+    and a stated read failure is never kept, exactly as before."""
+    import asyncio
+    import math
+    import time
+
+    from config_cache import _stats
+    from ideas.read_flights import KeptAnswers
+
     router = APIRouter()
+    kept = KeptAnswers(time.monotonic, math.inf, math.inf, max_queries=4, keepable=_keepable,
+                       on_error=lambda exc: log.warning("backtest_families_rebuild_failed error=%s", type(exc).__name__))
+    router.families_kept = kept   # tests and diagnosis: the kept answers and the background build in flight
+
+    def key_and_stamp():
+        key = _page_inputs()
+        return key, (_stats(key[2]) if key is not None else None)
 
     @router.get("/api/ideas/backtest/families")
-    def backtest_families():   # sync def: threadpool (SQLite reads)
-        return page_summary()
+    async def backtest_families():   # every SQLite / file read runs in a worker thread
+        key, stamp = await asyncio.to_thread(key_and_stamp)
+        if key is None:
+            return await asyncio.to_thread(_page_build)
+        path, version, inputs = key
+        how, answer = await kept.read((str(path), version), None, stamp,
+                                      lambda: asyncio.to_thread(_kept_page, path, version, inputs))
+        if not _keepable(answer):
+            return answer
+        body = await asyncio.to_thread(_with_freshness, answer)
+        return {**body, "rebuilding": True} if how == "stale" else body
 
     return router

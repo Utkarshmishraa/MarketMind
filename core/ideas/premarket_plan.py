@@ -765,7 +765,14 @@ class PremarketPlanService:
     T-966 (17 Oct live: GET /premarket-plan took 5.9 s and held the Desk's "Today's plan" row): a plan older than
     cache_seconds but younger than ``serve_while_rebuilding_seconds`` is returned at once, with ``rebuilding: true`` and
     its own ``as_of`` (never re-stamped), while ONE background build replaces it. Older than that, or no plan yet, the
-    read waits for the build as before (0 = always wait)."""
+    read waits for the build as before (0 = always wait).
+
+    T-2216 (perf probe 30 Oct 20:27-03:00 IST: the half-hourly first read 3.1-3.3 s, once the plan was just over
+    serve_while_rebuilding_seconds old, so the read waited for all 14 sources, the engine scanner and Insight health
+    each up to their 3 s deadline): off-market (shared.session.quiet_since: no price, scan or tick can change) a plan
+    built inside the current quiet spell is served at once at ANY age, marked ``rebuilding`` with its own ``as_of``,
+    while the one background build replaces it. In the session, and when the calendar cannot say (None), the window
+    above holds as before."""
 
     def __init__(self, sources: dict[str, Source], cache_seconds: float = 15.0, clock: Callable[[], datetime] | None = None,
                  serve_while_rebuilding_seconds: float = 0.0) -> None:
@@ -773,6 +780,7 @@ class PremarketPlanService:
         self.serve_while_rebuilding_seconds = serve_while_rebuilding_seconds
         self.clock = clock or clk.now
         self._cached: tuple[float, dict] | None = None
+        self._built_at: datetime | None = None   # T-2216: when the cached plan's build started (self.clock)
         self._lock = asyncio.Lock()
         self._rebuild: asyncio.Task | None = None
 
@@ -786,7 +794,7 @@ class PremarketPlanService:
     async def plan(self) -> dict:
         hit = self._cached
         age = clk.monotonic() - hit[0] if hit else None
-        if hit and self.cache_seconds <= age < self.serve_while_rebuilding_seconds:
+        if hit and self.cache_seconds <= age and (age < self.serve_while_rebuilding_seconds or self._quiet_kept()):
             loop = asyncio.get_running_loop()
             if self._rebuild is None or self._rebuild.done() or self._rebuild.get_loop() is not loop:
                 self._rebuild = loop.create_task(self._build())
@@ -794,10 +802,20 @@ class PremarketPlanService:
             return {**hit[1], "rebuilding": True}
         return await self._build()
 
+    def _quiet_kept(self) -> bool:
+        """T-2216: the cached plan was built inside the current quiet spell (fails closed: None means in session or
+        unverified, so the read waits for the build)."""
+        built = self._built_at
+        if built is None:
+            return False
+        since = shared.session.quiet_since(self.clock())
+        return since is not None and built >= since
+
     async def _build(self) -> dict:
         async with self._lock:
             if self._cached and clk.monotonic() - self._cached[0] < self.cache_seconds:
                 return self._cached[1]
+            started = self.clock()   # T-2216: a plan whose sources were read before the close never counts as quiet
             names = [n for n in self.sources if n != "static"]
             values = dict(zip(names, await asyncio.gather(*(self._one(n) for n in names))))
             inp: dict[str, Any] = dict((await self._one("static")) or {}) if "static" in self.sources else {}
@@ -819,5 +837,5 @@ class PremarketPlanService:
             inp.update(outcomes=out.get("body"), outcomes_date=out.get("date"),
                        today_outcomes=out.get("today_body"), today_outcomes_date=out.get("today_date"))
             plan = build_plan(inp, self.clock())
-            self._cached = (clk.monotonic(), plan)
+            self._cached, self._built_at = (clk.monotonic(), plan), started
             return plan

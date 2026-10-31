@@ -127,4 +127,10 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
     monitor_snapshot = MonitorSnapshot(
         monitor_build, shape_monitor, encode_monitor, monitor_writes,
         lambda: (shared.MONITOR_REUSE_SECONDS, MONITOR_IDLE_REVALIDATE_SECONDS, MONITOR_PRICE_REFRESH_SECONDS),
-        getattr(live, "change_bus", None), slow_seconds=lambda: MONITOR_SLOW_SECONDS)
+        getattr(live, "change_bus", None), slow_seconds=lambda: MONITOR_SLOW_SECONDS,
+        wall=lambda: _monitor_clock())   # T-2252: off-market reads served from the kept build (monitor.clock)
+
+
+def _monitor_clock():
+    from ideas.ideas import monitor
+    return monitor.clock()
