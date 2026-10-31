@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 31 Oct 2026 15:19 IST (after `eea51a122`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 31 Oct 2026 15:20 IST (after `ab0ae9dd0`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
 | Claude | 3 | 366 | 9 | 100 | 937 |
-| Codex |  | 126 |  | 2 | 245 |
+| Codex |  | 126 |  | 3 | 245 |
 | User |  | 1 | 1 | 1 | 8 |
-| **All (1809)** | **3** | **493** | **10** | **103** | **1190** |
+| **All (1810)** | **3** | **493** | **10** | **104** | **1190** |
 
 **In Progress:** T-2532 (Claude), T-2307 (Claude), T-2315 (Claude)
 
@@ -1141,6 +1141,7 @@ history. MIA's **Development** page reads this file.
 | T-2534 | P3 S3 · Holdings stock pop-up draws its own candle chart (duplicate of Charts): replace with 'Open in Charts ›' | Codex | TODO | From T-2454 (1). core/web/components/StockAnalysisModal.jsx draws components/holdings/CandleChart + IndicatorChart, duplicating the Charts page. Replace the chart block with one link 'Open <symbol> in Charts ›' (/chart?symbol=...); keep the decision panel. Delete CandleChart / IndicatorChart and their CSS/tests if nothing else imports them (rg -w). Acceptance: no chart code in the modal; the link opens Charts for the symbol; no dead files. Test: `Vitest: tests that import StockAnalysisModal or holdings charts (rg -l) + fact-homes.test.ts`. |
 | T-2535 | P3 S3 · core/AGENTS.md and ai/AGENTS.md service tables still use old names (Server API, Orchestrator, Trade Tracker, Insight data, Signal engine) | Codex | TODO | After T-2508 (31 Oct) the services are broker, ideas, trades, market-data, collector (compose names). Update the two tables and their safety lines to the new names, keeping every rule word for word otherwise. Docs only. Test: `pytest tests/ops/architecture (doc guards) + bash scripts/cleanup-check.sh`. |
 | T-2536 | P3 S3 Desk shared-pieces test still expects SOURCES in desk-model.js | Claude | DONE; fixed by the lead in 51155e3f2 (the test checks SOURCES lives only in desk-sources.js); the release gate's desk node tests run it | Found during T-2533 targeted checks. core/tests/test_t1655_desk_rows.js fails SOURCES stays in desk-model.js on unchanged develop base ba9fcb9b2 as well as the wording branch; T-2524 moved the read table to desk-sources.js. Acceptance: test verifies the actual single read-table owner without weakening the one-owner assertion. Files: core/tests/test_t1655_desk_rows.js. Test: node --test core/tests/test_t1655_desk_rows.js. |
+| T-2537 | P3 S3 · Server-sent text still says 'Orchestrator' / 'Signal engine' (API answers the web shows): plain words | Codex | TODO | Follow-up of T-2533 (web strings, merged). Change served user-facing strings in core/ideas, core/broker, core/trades, core/market_data, core/collector and ai/src (labels, reasons, error messages the web displays) to plain words ('the ideas service', 'the data collector'); do NOT change stored values, field names, env names, log event names or telemetry service ids. Extend tests/ops/architecture/test_t2508_no_codenames.py to check both words on served strings (extending is allowed, never weakening). Avoid core/ideas/header_facts.py (agent glance owns it now). |
 | T-2479 | P2 · [perf] read today over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
 | T-2481 | P2 · [perf] read status over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
@@ -3084,6 +3085,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2534 | 2026-10-31 |  |  |  |
 | T-2535 | 2026-10-31 |  |  |  |
 | T-2536 | 2026-10-31 |  |  | 2026-10-31 |
+| T-2537 | 2026-10-31 |  |  |  |
 | T-2479 | 2026-10-30 |  |  |  |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  |  |
