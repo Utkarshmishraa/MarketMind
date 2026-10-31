@@ -122,7 +122,7 @@ const STATE = {act: 'crit', watch: 'act', info: 'ok'};
 
 /** The KPI strip: did tonight's jobs run, what failed, warnings, when is the next run, when the chain ended. */
 export function jobsKpis({health, rows, next, ready = true, failed = {}}) {
-  const source = 'System › Jobs (batch-health, AIAD batches)';
+  const source = 'System › Jobs (batch-health, AI batches)';
   const ids = [['ran', 'Tonight’s jobs'], ['failed', 'Failed'], ['warn', 'Warnings'], ['next', 'Next run'], ['ended', 'Chain ended']];
   if (!ready) return ids.map(([id, label]) => ({id, label, value: null, loading: true, source}));
   const chain = health?.chain && typeof health.chain === 'object' ? health.chain : {};

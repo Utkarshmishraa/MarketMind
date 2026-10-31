@@ -73,7 +73,7 @@ def test_refresh_logs_only_a_declared_safe_reason(caplog):
 
     cache._refresh("k")
 
-    assert "error=AIAD news page unavailable" in caplog.text
+    assert "error=AI news page unavailable" in caplog.text
     assert "remote text must not enter logs" not in caplog.text
 
 
@@ -92,14 +92,14 @@ def test_refresh_never_formats_an_arbitrary_exception(caplog):
 
 def test_refresh_logs_safe_reason_declared_by_exception_type(caplog):
     class AIADUnavailable(SafeReason):
-        safe_reason = "AIAD down"
+        safe_reason = "AI service down"
 
     cache = SWRCache("t-explicit-reason", lambda key: None, fresh_seconds=10, stale_seconds=60)
     cache._load = lambda key: (_ for _ in ()).throw(AIADUnavailable())
 
     cache._refresh("k")
 
-    assert "error=AIAD down" in caplog.text
+    assert "error=AI service down" in caplog.text
 
 
 def test_refresh_falls_back_to_exception_class_when_safe_reason_is_not_declared(caplog):

@@ -26,7 +26,7 @@ def test_aiad_text_answer_keeps_the_sources_aiad_sent(monkeypatch):
 
 def test_the_desk_explanation_body_lists_the_library_sources():
     async def answer_fn(question, evidence, purpose):
-        return {"answer": "Why it fired: SIMULATED breakout at 100.", "provider": {"label": "qwen via AIAD (local model)"},
+        return {"answer": "Why it fired: SIMULATED breakout at 100.", "provider": {"label": "qwen (local model)"},
                 "checks": [], "sources": SOURCES, "retrieval": {"used": True, "count": 1}}
 
     app = FastAPI()

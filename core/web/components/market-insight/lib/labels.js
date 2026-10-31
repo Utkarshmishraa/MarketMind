@@ -8,7 +8,7 @@ import {CODES, plainText} from '@/lib/plain-words';
 // - Every PCR carries its strike window.
 // - Everything here is Kite-derived (Insight data :8004) and never counts as independent confirmation of Kite.
 
-export const PROVIDER_NOTE = 'Kite via MIA Insight data (:8004). Kite-derived: not independent confirmation of Kite.';
+export const PROVIDER_NOTE = 'Kite via Insight data (:8004). Kite-derived: not independent confirmation of Kite.';
 export const AGREEMENT_LABEL = 'Agreement index';
 export const AGREEMENT_NOTE = 'Uncalibrated 0-100 measure of how one-sided the rule readings are; not a probability, certainty or conviction.';
 export const SCORE_NOTE = 'Score (uncalibrated): not a probability or conviction.';

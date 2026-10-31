@@ -33,7 +33,7 @@ function Block({res, label, brief = false}) {
         : res.status === 'loading' ? <p className={styles.state}>{res.pending ? 'The AI is writing this explanation; it appears here when ready.' : 'Asking the AI assistant…'}</p>
           : res.status === 'unavailable' ? <p className={styles.note}>AI assistant unavailable: {res.reason}</p>
             : res.status === 'withheld' ? <p className={styles.note}>{res.reason}</p>
-              : <div className={styles.ai}><AiLabel provider={String(res.provider || 'AIAD').replace(/^.*?\bvia\b/i, 'via')} /> {brief
+              : <div className={styles.ai}><AiLabel provider={String(res.provider || 'local AI').replace(/^.*?\bvia\b/i, 'via')} /> {brief
                 ? <p className={styles.notice} data-testid="ai-brief">{AI.briefText(res.text)}</p> : <AiText text={res.text} />}
                 {res.dataQuality && !brief ? <p className={styles.state}>data quality (computed): {res.dataQuality}</p> : null}</div>}
     </div>
@@ -66,7 +66,7 @@ export default function AiNote({core, row, brief = false}) {
         {own.text ? <p className={styles.notice}>{brief ? AI.briefText(own.text) : own.text}</p> : null}
         {own.why.length && !brief ? <p className={styles.state}>Why it is listed: {own.why.join('; ')}.</p> : null}
         {brief ? null : <p className={styles.state}>{own.note}</p>}
-      </div> : !subject ? <p className={styles.state} title="This row has no MIA idea or decision behind it: nothing for the AI to explain. You can still ask about today below.">AI: no idea to explain · Ask ▸</p>
+      </div> : !subject ? <p className={styles.state} title="This row has no idea or decision behind it: nothing for the AI to explain. You can still ask about today below.">AI: no idea to explain · Ask ▸</p>
         : down && core.aiOff() && (!res || res.status === 'queued') ? <p className={styles.note} data-testid="ai-off">{down}</p>
         : down && (!res || res.status === 'queued') ? <Block res={{status: 'unavailable', reason: `${down} (asked again automatically in about 2 minutes)`}} />
           : <Block res={res} brief={brief} />}

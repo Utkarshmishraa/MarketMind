@@ -65,7 +65,7 @@ class Up:
                                                     for tf, v in self.atr.items()}})
         if path == "/api/ideas/levels":
             return httpx.Response(200, json={
-                "status": "AVAILABLE", "label": "MIA rule levels", "stop": 96.0, "targets": [150.0, 170.0, 190.0],
+                "status": "AVAILABLE", "label": "rule levels", "stop": 96.0, "targets": [150.0, 170.0, 190.0],
                 "underlying_invalidation": 24940.0, "setup_timeframe": "15m", "inputs": {"spot": 25000.0},
                 "method": "test", "config_version": "t", "entry_price": 120.0,
                 "trailing": {"mode": "off", "trailing_stop": 96.0, "moved": False, "state": {}},
@@ -197,7 +197,7 @@ def test_premium_stop_hit_still_works_when_the_spot_is_unavailable(env):
     up.rows = [row(65, 95.5)]
     poll(tracker, up, NOW + timedelta(minutes=1))
     hit = [e for e in up.inbox if e["event_type"] == "STOP_HIT"][0]
-    assert "at or through the MIA rule stop 96.0" in hit["message"] and "No SL-M on options" in hit["message"]
+    assert "at or through the rule stop 96.0" in hit["message"] and "No SL-M on options" in hit["message"]
 
 
 def _closed(up, legs, at):

@@ -117,9 +117,9 @@ test('flood mode: ACTION alerts grouped by type all day; CRITICAL never grouped;
 // T-1525: the shared fixture review a Tracker sends on a closed leg (trades/personal_trades.py closed_rule_review);
 // the Desk row, its case step and the Review card render these checks and judge no rule themselves.
 const TRACKER_REVIEW = {verdict: 'RULES_BROKEN', broken: ['exitStop'], learn: 'Exit past the stop cost ₹312.00 (0.30 trade R): exit with a limit order when the stop is reached.',
-  checks: [{id: 'stop', label: 'Stop recorded at entry', status: 'KEPT', detail: 'MIA rule stop 76.60'},
+  checks: [{id: 'stop', label: 'Stop recorded at entry', status: 'KEPT', detail: 'rule stop 76.60'},
     {id: 'window', label: 'Entry inside 09:15–15:15', status: 'KEPT', detail: 'entry 10:43 (risk.yaml last_new_entry_time_ist: the spot freezes at 15:15)'},
-    {id: 'chase', label: 'Fill within the chase limit 10%', status: 'N/A', detail: 'personal trade, no MIA alert linked'},
+    {id: 'chase', label: 'Fill within the chase limit 10%', status: 'N/A', detail: 'personal trade, no alert linked'},
     {id: 'exitStop', label: 'Exit at or before the stop', status: 'BROKEN', detail: 'exit 71.80 was 4.80 pts past the stop 76.60: ₹312.00 = 0.30 trade R'},
     {id: 'plan', label: 'Exit before the plan time 15:15', status: 'N/A', detail: 'held overnight (NRML: shown, not judged)'},
     {id: 'size', label: 'Size within the lots the cash allowed', status: 'UNAVAILABLE', detail: 'sizing at entry is not stored with a closed leg'}]};

@@ -29,12 +29,12 @@ def test_a_slow_name_lookup_is_cut_at_the_deadline_and_not_repeated(monkeypatch,
     t = time.monotonic()
     first = news_reader.list_news("IN", False, True, 1, 0, 18, False)
     took = time.monotonic() - t
-    assert took < 2.0, f"the first read waited {took:.1f} s for AIAD (deadline 0.5 s)"
+    assert took < 2.0, f"the first read waited {took:.1f} s for AI service (deadline 0.5 s)"
     assert first["freshness"]["status"] == "STALE"
-    assert "AIAD did not answer (TimeoutError)" in first["freshness"]["reason"]
+    assert "AI service did not answer (TimeoutError)" in first["freshness"]["reason"]
     t = time.monotonic()
     second = news_reader.list_news("IN", False, True, 1, 0, 18, False)
-    assert time.monotonic() - t < 0.5 and len(calls) == 1, "AIAD was asked again inside the retry window"
+    assert time.monotonic() - t < 0.5 and len(calls) == 1, "AI service was asked again inside the retry window"
     assert second["freshness"]["reason"] == first["freshness"]["reason"]
     assert [i["id"] for i in second["items"]] == ["raw-old-1"]
 

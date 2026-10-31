@@ -41,7 +41,7 @@ TIME_STOP = "TIME_STOP_APPROACHING"
 NEAR_STOP = "NEAR_STOP_ADVERSE_MOMENTUM"
 CAUSES = (UNDERLYING_INVALIDATION, VWAP_EMA, MOMENTUM, INDEX_AGAINST, TIME_STOP, NEAR_STOP)
 SEVERITIES = ("high", "medium", "low")
-PREFIX = "Your position (personal trade) — MIA rule levels, decision support only, no orders placed"
+PREFIX = "Your position (personal trade) — rule levels, decision support only, no orders placed"
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS early_exit_warnings (
@@ -514,7 +514,7 @@ def _file_alert(store, trade: dict, warning: dict, now: datetime, event_id: str,
     from ideas.inbox import ALERT_ONLY
     name = trade.get("name") or trade["key"]
     message = (f"{PREFIX}. Early-exit warning for {name}: {warning['reason']} "
-               f"(severity {warning['severity']}, R now {warning['r_now']:+.2f}). Uncalibrated: acting on every such warning lost R in MIA's own study. "
+               f"(severity {warning['severity']}, R now {warning['r_now']:+.2f}). Uncalibrated: acting on every such warning lost R in the system's own study. "
                "The rule stop is unchanged. This is a rule-based prompt, not a prediction. Your decision.")
     payload = {"event_type": EVENT_TYPE, "cause": warning["id"], "severity": warning["severity"],
                "position_id": trade["key"] if trade["kind"] == "position" else None,

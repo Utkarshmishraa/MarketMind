@@ -25,7 +25,7 @@ from ideas.ideas.series import IST, Bar
 from ideas.ideas.simulate import session_close_at
 from ideas.ideas.staged import expiry_floor, staged_levels
 
-LABEL = "MIA rule levels — decision support, not advice"
+LABEL = "Rule levels — decision support, not advice"
 KINDS = {"OPTION", "FUTURE", "EQUITY"}
 log = logging.getLogger(__name__)
 
@@ -60,7 +60,7 @@ def validate(req: dict) -> tuple[dict, list[str]]:
     if side not in {"BUY", "SELL"}:
         reasons.append("side must be BUY or SELL")
     if kind == "OPTION" and side == "SELL":
-        reasons.append("MIA's option rules cover bought options only (side BUY); short options have no rule levels")
+        reasons.append("The option rules cover bought options only (side BUY); short options have no rule levels")
     entry = _num(req.get("entry_price"))
     if entry is None or entry <= 0:
         reasons.append("entry_price missing or not positive")
@@ -141,7 +141,7 @@ def risk_block(entry: float, stop: float, targets: list[float], quantity: int, l
     lots = quantity / lot_size
     subject = {"entry": entry, "stop": stop, "targets": targets, "contract": {"lot_size": lot_size}}
     context = {"day_state": None,
-               "day_state_reason": "personal trades are not part of MIA's daily risk state (evidence only)"}
+               "day_state_reason": "personal trades are not part of the daily risk state (evidence only)"}
     checks = [risk_gate._run("risk_reward", subject, context, risk, {"lots": lots})]
     from ideas import guardrails
     guard = guardrails.load()
@@ -358,7 +358,7 @@ def apply_plan(out: dict, plan: dict, req: dict, *, params: dict | None = None,
     if plan.get("link_basis") == "AUTO_ALERT":
         # T-1338: the user bought the exact contract of an alerted idea without approving it; the trade is tracked on
         # that idea's plan, labelled as an automatic link (never "approved")
-        out.update(basis="ALERTED_IDEA_PLAN", method=f"plan of MIA idea {plan['idea_id']} (linked automatically: you "
+        out.update(basis="ALERTED_IDEA_PLAN", method=f"plan of idea {plan['idea_id']} (linked automatically: you "
                    "bought its exact contract after the alert, not approved on the Desk; your own stop on the "
                    "position still wins in the Tracker)")
     else:
@@ -391,7 +391,7 @@ async def levels_for(service, req: dict) -> dict:
             log.warning("personal_levels_plan_check_failed error=%s", type(exc).__name__)
             linked = None
         if not linked:
-            return {"status": "NO_PLAN", "basis": None, "reasons": ["this position is not linked to an MIA idea"]}
+            return {"status": "NO_PLAN", "basis": None, "reasons": ["this position is not linked to an idea"]}
     try:
         ctx, spot, source, notes = await gather(service, req, now)
     except Exception as exc:  # fail closed: UNAVAILABLE, never a guess

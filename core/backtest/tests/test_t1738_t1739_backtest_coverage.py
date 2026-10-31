@@ -298,7 +298,7 @@ def _go(tmp_path, client, session=FRI):
 @pytest.mark.parametrize("answer", [
     Answer(503, {"status": "TOKEN_EXPIRED", "message": "Kite session expired"},
            {"Retry-After": "60", "X-MarketMind-Unavailable": "kite-login"}),
-    Answer(503, {"status": "UNCONFIGURED", "message": "Kite is not logged in (log in from MIA Settings)"},
+    Answer(503, {"status": "UNCONFIGURED", "message": "Kite is not logged in (log in from Settings)"},
            {"Retry-After": "60", "X-MarketMind-Unavailable": "kite-login"}),
     Answer(403, {"error_type": "TokenException"}),
 ], ids=["token-expired", "not-logged-in", "kite-403"])

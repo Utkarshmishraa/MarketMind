@@ -65,7 +65,7 @@ def run_once(*, fetch: collector.Fetch | None = None, now: datetime | None = Non
         conn = store.connect(timeout=10.0)
         try:
             if not store.acquire_lease(conn, holder, now):
-                return {"status": "BUSY", "reason": "another AIAD process holds the news writer lease"}
+                return {"status": "BUSY", "reason": "another AI process holds the news writer lease"}
             try:
                 batch = _rotation.select(sources.build_sources())
                 got = collector.collect(batch, **({"fetch": fetch} if fetch else {}),

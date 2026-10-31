@@ -35,7 +35,7 @@ def run(transport: httpx.BaseTransport | None = None, timeout: float = 120.0, pa
     base = os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/")
     token = client_token(TOKEN_FILE_ENV)
     if not token:
-        return 1, {"status": "UNCONFIGURED", "reason": "no AIAD client token"}
+        return 1, {"status": "UNCONFIGURED", "reason": "no AI client token"}
     try:
         with httpx.Client(transport=transport, timeout=httpx.Timeout(timeout, connect=5.0)) as client:
             response = client.post(f"{base}{path}", headers={"Authorization": f"Bearer {token}"})

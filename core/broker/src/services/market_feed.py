@@ -1230,6 +1230,6 @@ def get_metrics() -> dict:
             "retentionDays": int(os.environ.get("NEWS_RETENTION_DAYS", "90")),
         },
         "scanner": scanner_stats,
-        "ai": {"provider": "AIAD", "note": "Models, GPU and knowledge store are managed by AIAD"},
+        "ai": {"provider": "local AI", "note": "Models, GPU and knowledge store are managed by the AI service"},
         "service": {"name": "server", "port": ai_port},
     }

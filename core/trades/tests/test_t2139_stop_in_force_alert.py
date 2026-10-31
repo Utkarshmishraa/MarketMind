@@ -74,7 +74,7 @@ def test_a_tighter_mia_trail_crossed_while_your_gtt_stop_holds_is_a_notice_not_a
     notices = [e for e in upstream.inbox if e["event_type"] == MIA_STOP_REACHED]
     assert len(notices) == 1                                  # once per MIA level, never on every poll
     note = notices[0]
-    assert "MIA trail 54.25 crossed; your broker GTT stop 45.0 is the stop in force and still holds" in note["message"]
+    assert "rule trail 54.25 crossed; your broker GTT stop 45.0 is the stop in force and still holds" in note["message"]
     assert (note["stop_source"], note["stop_in_force"], note["mia_stop"]) == ("BROKER_GTT", 45.0, 54.25)
     assert note["detail"]["trail"]["initial_stop"] == 42.0
     fact = from_inbox({"event_id": note["event_id"], "status": "ALERT_ONLY", "category": "PERSONAL_TRADE",
@@ -117,7 +117,7 @@ def test_mias_rule_stop_crossed_under_a_farther_gtt_stop_is_not_a_stop_hit(env):
     poll(tracker, up, T400_NOW + timedelta(minutes=1))
     assert "STOP_HIT" not in up.types()                       # old: STOP_HIT 'the MIA rule stop 96.0'
     note = [e for e in up.inbox if e["event_type"] == MIA_STOP_REACHED][0]
-    assert "MIA rule stop 96.0 crossed; your broker GTT stop 80.0 is the stop in force" in note["message"]
+    assert "rule stop 96.0 crossed; your broker GTT stop 80.0 is the stop in force" in note["message"]
     up.rows[0]["last_price"] = 79.0
     poll(tracker, up, T400_NOW + timedelta(minutes=2))
     assert [e for e in up.inbox if e["event_type"] == "STOP_HIT"][0]["message"].count("your broker GTT stop 80.0") == 1
@@ -130,7 +130,7 @@ def test_without_your_stop_mias_stop_is_the_stop_in_force_and_alerts_as_before(e
     up.rows[0]["last_price"] = 95.0
     poll(tracker, up, T400_NOW + timedelta(minutes=1))
     hit = [e for e in up.inbox if e["event_type"] == "STOP_HIT"]
-    assert len(hit) == 1 and "the MIA rule stop 96.0" in hit[0]["message"] and hit[0]["stop_source"] == "MIA_RULE"
+    assert len(hit) == 1 and "the rule stop 96.0" in hit[0]["message"] and hit[0]["stop_source"] == "MIA_RULE"
     assert MIA_STOP_REACHED not in up.types()
 
 
@@ -146,7 +146,7 @@ class ShortUp(Up):
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/ideas/levels":
             return httpx.Response(200, json={
-                "status": "AVAILABLE", "label": "MIA rule levels", "stop": 130.0, "targets": [110.0, 100.0, 90.0],
+                "status": "AVAILABLE", "label": "rule levels", "stop": 130.0, "targets": [110.0, 100.0, 90.0],
                 "method": "test", "config_version": "t", "entry_price": 120.0,
                 "trailing": {"mode": "off", "trailing_stop": 130.0, "moved": False, "state": {}},
                 "risk": {"rupees_to_stop": 650.0, "reward_risk_t1": 1.0}})

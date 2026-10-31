@@ -246,7 +246,7 @@ def discover(
             status="unreachable",
             loopback=loopback,
             error=(
-                "Ollama is not reachable. Start it yourself (AIAD never starts it); "
+                "Ollama is not reachable. Start it yourself (the AI service never starts it); "
                 "no cloud fallback is used."
             ),
         )

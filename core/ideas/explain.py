@@ -197,7 +197,7 @@ def idea_evidence(idea: dict[str, Any], review: dict[str, Any], quote: dict[str,
     slim["card_state"] = state
     slim["data_mode_note"] = ("data_mode only says live session versus historical replay; whether the option has a "
                               "live price now is card_state.quote, and whether the idea entered is card_state.entered")
-    return fit({"note": "One MIA trade idea and its computed review. MarketMind never places orders: its ideas are not "
+    return fit({"note": "One trade idea and its computed review. MarketMind never places orders: its ideas are not "
                         "traded by the system. The user's own trades are in the Trade Tracker, not in this evidence.",
                 "idea": slim, "review": review})
 
@@ -206,5 +206,5 @@ def dashboard_evidence(parts: dict[str, Any]) -> dict[str, Any]:
     parts = dict(parts)
     if isinstance(parts.get("latest_decision"), dict):
         parts["latest_decision"] = compact_decision(parts["latest_decision"])
-    return fit({"note": "What MIA's Orchestrator dashboard shows right now. MarketMind never places orders: MIA's "
+    return fit({"note": "What the Orchestrator dashboard shows right now. MarketMind never places orders: its "
                 "ideas and decisions are not traded by the system; the user's own trades are in the Trade Tracker.", **parts})

@@ -10,7 +10,7 @@ const num = v => typeof v === 'number' && Number.isFinite(v);
 const obj = v => (v && typeof v === 'object' ? v : null);
 
 // Source words: the Tracker's STOP_PRECEDENCE names (USER / USER_AT_ENTRY are the older spellings of your own stop).
-const SOURCE_WORD = Object.freeze({USER_PLAN: 'your plan', USER: 'your plan', USER_AT_ENTRY: 'your plan', BROKER_GTT: 'GTT', MIA_RULE: 'MIA rule'});
+const SOURCE_WORD = Object.freeze({USER_PLAN: 'your plan', USER: 'your plan', USER_AT_ENTRY: 'your plan', BROKER_GTT: 'GTT', MIA_RULE: 'rule'});
 const sourceWord = s => SOURCE_WORD[String(s || '').toUpperCase()] || null;
 const isShort = row => String(row?.side || '').toUpperCase() === 'SELL';
 const {fixed} = require('./ui-core/money.js');   // T-2507 audit M5: the one price format
@@ -31,7 +31,7 @@ function stopInForce(row) {
   const miaStop = mia && num(mia.stop) ? mia.stop : null;
   const sign = isShort(r) ? -1 : 1;
   const tighter = miaStop !== null && stop !== null && String(source).toUpperCase() !== 'MIA_RULE' && sign * (miaStop - stop) > 0;
-  const trail = tighter ? {stop: miaStop, word: mia.trailed ? 'MIA trail' : 'MIA rule stop'} : null;
+  const trail = tighter ? {stop: miaStop, word: mia.trailed ? 'Rule trail' : 'Rule stop'} : null;
   const word = sourceWord(source);
   const inForce = stop === null ? null : `${trail ? 'your stop in force ' : ''}${fixed(stop)}${word ? ` (${word})` : ''}`;
   const text = trail ? `${trail.word} ${fixed(trail.stop)} · ${inForce}` : inForce;

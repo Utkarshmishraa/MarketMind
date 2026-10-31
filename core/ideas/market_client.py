@@ -59,7 +59,7 @@ def kite_token_state(witness: Mapping[str, Any] | None, *, has_credentials: bool
     """
     if not has_credentials:
         return {"state": "unconfigured", "checked_at": None,
-                "detail": "No Kite API key / access token stored: log in from MIA Settings"}
+                "detail": "No Kite API key / access token stored: log in from Settings"}
     state = (witness or {}).get("state")
     detail = (witness or {}).get("detail")
     if state == "VALID":
@@ -68,7 +68,7 @@ def kite_token_state(witness: Mapping[str, Any] | None, *, has_credentials: bool
     if state == "EXPIRED":
         return {"state": "expired", "checked_at": utc_iso(now),
                 "detail": f"{detail or 'Kite rejected the access token'} (checked by the market-data service): "
-                          "log in again from MIA Settings"}
+                          "log in again from Settings"}
     return {"state": "unverified", "checked_at": None,
             "detail": f"Token stored; the market-data service has not confirmed it ({state or 'no answer'})"}
 
@@ -266,8 +266,8 @@ class MarketClient:
             **{key: payload[key] for key in ("source", "provider", "indices", "vix", "breadth") if key in payload},
             "orchestrator": {
                 "feed": "INSIGHT_DATA",
-                "label": f"Kite via MIA Insight data ({upstream or 'unlabelled'})"
-                         if provider == "KITE" else f"{provider} via MIA Insight data ({upstream or 'unlabelled'})",
+                "label": f"Kite via Insight data ({upstream or 'unlabelled'})"
+                         if provider == "KITE" else f"{provider} via Insight data ({upstream or 'unlabelled'})",
                 "status": status.value,
                 "note": note,
                 "observed_at": utc_iso(observed) if observed else None,

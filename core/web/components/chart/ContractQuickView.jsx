@@ -33,7 +33,7 @@ function Levels({levels}) {
   );
   return (
     <section className={styles.levels} aria-label="Levels" data-testid="quick-view-levels" data-count={levels.lines.length}>
-      <div><h3>MIA levels</h3>{list(mia, 'mia')}</div>
+      <div><h3>Rule levels</h3>{list(mia, 'mia')}</div>
       <div><h3>Your levels</h3>{list(yours, 'yours')}</div>
       {levels.notes.length && !levels.lines.length ? <p className={styles.dim}>{levels.notes[0]}</p> : null}
     </section>

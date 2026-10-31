@@ -33,12 +33,12 @@ LIBRARY_MODULES = ("aiad.knowledge", "aiad.intelligence.library", "aiad.intellig
 
 EXPLANATION = {
     "core/ideas/ideas/router/idea_review.py":
-        "GET /ideas/{id}/review?narrative=true: AIAD's grounded Q&A explains a closed idea's computed review to the "
+        "GET /ideas/{id}/review?narrative=true: the AI service's grounded Q&A explains a closed idea's computed review to the "
         "trader (answer_question); the text is returned on the review screen and stored nowhere the engine reads",
 }
 NOT_REACHING = {
     "core/ideas/aiad_validation.py":
-        "the advisory idea check calls market/explain_decision (AIAD runner._run_text; only answer_question reads the "
+        "the advisory idea check calls market/explain_decision (AI service runner._run_text; only answer_question reads the "
         "library) and imports aiad_text only for the client token; its verdict never changes the idea or its alert "
         "(ideas/store.py)",
 }
@@ -84,7 +84,7 @@ def reaching() -> dict[str, list[str]]:
 
 def test_no_decision_gate_sizing_or_alert_module_reaches_the_ai_library():
     bad = reaching()
-    assert not bad, ("MIA decision code reaches the AI library (RAG never decides; docs/reviews/2026-10-31-rag-research"
+    assert not bad, ("Orchestrator decision code reaches the AI library (RAG never decides; docs/reviews/2026-10-31-rag-research"
                      ".md F): move the call to an explanation route, or add a reasoned EXPLANATION entry for the "
                      "owner to review:\n" + "\n".join(f"{rel}: {', '.join(why)}" for rel, why in sorted(bad.items())))
 

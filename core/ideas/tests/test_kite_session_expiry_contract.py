@@ -26,7 +26,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 def expired_response() -> httpx.Response:
     """Exactly what market_data's KiteError handler returns for an expired token."""
     return httpx.Response(_STATUS_HTTP[TOKEN_EXPIRED],
-                          json={"detail": "Kite session expired: log in again from MIA Settings",
+                          json={"detail": "Kite session expired: log in again from Settings",
                                 "status": TOKEN_EXPIRED, "provider": "KITE"},
                           request=httpx.Request("GET", "http://market-data:8004/api/market/historical/1/minute"))
 

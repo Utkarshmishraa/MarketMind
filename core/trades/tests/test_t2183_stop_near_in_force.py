@@ -28,7 +28,7 @@ def test_with_mias_stop_in_force_stop_near_names_the_stop_in_force_never_your_st
     near = [e for e in up.inbox if e["event_type"] == "STOP_NEAR"]
     assert len(near) == 1
     msg = near[0]["message"]
-    assert "the premium 110.0 is above the stop in force, the MIA rule stop 96.0" in msg
+    assert "the premium 110.0 is above the stop in force, the rule stop 96.0" in msg
     assert "your stop" not in msg                             # old: "Watch it: a close through is your stop."
     assert (near[0]["stop_source"], near[0]["stop_in_force"]) == ("MIA_RULE", 96.0)
 
@@ -41,7 +41,7 @@ def test_with_mias_stop_in_force_one_atr_away_names_the_mia_rule_stop(env):
     poll(tracker, up, NOW + timedelta(minutes=1))
     near = [e for e in up.inbox if e["event_type"] == "STOP_NEAR"]
     assert len(near) == 1
-    assert "one average bar from the stop in force, the MIA rule stop 96.0" in near[0]["message"]
+    assert "one average bar from the stop in force, the rule stop 96.0" in near[0]["message"]
     assert "your stop" not in near[0]["message"]              # old: "one average bar from your stop."
 
 
@@ -71,7 +71,7 @@ def test_with_your_gtt_stop_in_force_a_touch_of_mias_invalidation_is_an_info_not
     notes = [e for e in up.inbox if e["event_type"] == MIA_STOP_REACHED]
     assert len(notes) == 1                                    # once per level
     msg = notes[0]["message"]
-    assert "touched MIA's underlying invalidation 24,940.00" in msg
+    assert "touched the rule's underlying invalidation 24,940.00" in msg
     assert "your broker GTT stop 80.0 is the stop in force and still holds" in msg
     assert (notes[0]["stop_source"], notes[0]["stop_in_force"]) == ("BROKER_GTT", 80.0)
     fact = from_inbox({"event_id": notes[0]["event_id"], "status": "ALERT_ONLY", "category": "PERSONAL_TRADE",
@@ -89,7 +89,7 @@ class PutUp(Up):
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/ideas/levels":
             return httpx.Response(200, json={
-                "status": "AVAILABLE", "label": "MIA rule levels", "stop": 96.0, "targets": [150.0, 170.0, 190.0],
+                "status": "AVAILABLE", "label": "rule levels", "stop": 96.0, "targets": [150.0, 170.0, 190.0],
                 "underlying_invalidation": 25060.0, "setup_timeframe": "15m", "inputs": {"spot": 25000.0},
                 "method": "test", "config_version": "t", "entry_price": 120.0,
                 "trailing": {"mode": "off", "trailing_stop": 96.0, "moved": False, "state": {}},
@@ -115,4 +115,4 @@ def test_a_long_put_is_directional_the_invalidation_above_the_spot(tmp_path):
     up.spot = 25022.0                                          # 38 pts (1 ATR) below 25,060
     poll(tracker, up, NOW + timedelta(minutes=2))
     near = [e for e in up.inbox if e["event_type"] == "STOP_NEAR"]
-    assert len(near) == 1 and "the stop in force, the MIA rule stop 96.0" in near[0]["message"]
+    assert len(near) == 1 and "the stop in force, the rule stop 96.0" in near[0]["message"]

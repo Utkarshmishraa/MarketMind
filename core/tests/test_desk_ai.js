@@ -17,7 +17,7 @@ function harness(reply) {
   const flush = () => new Promise(r => setImmediate(r));
   return {core, calls, timers, flush, advance: ms => { t += ms; }, setCritical: v => { critical = v; }};
 }
-const ok = {available: true, text: 'Why it fired: SIMULATED breakout. What to check: stop 80. Data quality: LIVE.', provider: 'qwen via AIAD (local model)'};
+const ok = {available: true, text: 'Why it fired: SIMULATED breakout. What to check: stop 80. Data quality: LIVE.', provider: 'qwen (local model)'};
 const ideaRow = (id, extra = {}) => ({key: `q:e-${id}`, kind: 'idea', ideaId: `i-${id}`, src: {}, ...extra});
 
 test('opening a case file asks once per subject; the answer is cached', async () => {
@@ -96,7 +96,7 @@ test('T-1195: a stopped AI is the plain off state, not an error', async () => {
   await h.flush();
   assert.equal(h.core.aiOff(), true);
   assert.equal(h.core.unavailable(), 'AI is off: start it on System');
-  const failing = harness({available: false, reason: 'AIAD HTTP 401'});
+  const failing = harness({available: false, reason: 'AI service HTTP 401'});
   failing.core.opened(ideaRow('1'));
   await failing.flush();
   assert.equal(failing.core.aiOff(), false, 'a real failure stays "unavailable"');
@@ -114,10 +114,10 @@ test('held during a CRITICAL moment, then asked', async () => {
 });
 
 test('AIAD unavailable: the reason is kept (never blank), nothing is cached, one retry after 2 minutes', async () => {
-  const h = harness({available: false, reason: 'AIAD HTTP 401'});
+  const h = harness({available: false, reason: 'AI service HTTP 401'});
   h.core.opened(ideaRow('1'));
   await h.flush();
-  assert.equal(h.core.unavailable(), 'AIAD HTTP 401');
+  assert.equal(h.core.unavailable(), 'AI service HTTP 401');
   assert.equal(h.core.result('idea:live:i-1').status, 'queued');
   h.core.opened(ideaRow('2'));            // another row while AIAD is down: no request
   await h.flush();
@@ -151,9 +151,9 @@ test('T-515: an answer that failed the evidence check marks only that row; other
 test('T-515: validation shapes (validation.passed false, warnings) are withheld; infrastructure reasons stay unavailable', () => {
   assert.equal(AI.answerFailedCheck({available: false, validation: {passed: false, checks: []}}), true);
   assert.equal(AI.answerFailedCheck({available: false, warnings: ['generation unavailable: trade_instruction: buy']}), true);
-  for (const reason of ['generation unavailable: no configured provider answered', 'AIAD HTTP 503', 'AIAD unreachable: ConnectError',
+  for (const reason of ['generation unavailable: no configured provider answered', 'AI service HTTP 503', 'AI service unreachable: ConnectError',
     'AIAD still working (timeout); try again shortly', 'busy with another AI request; it will be asked again shortly',
-    'generation unavailable: no local model fits the free VRAM', 'AIAD status failed']) {
+    'generation unavailable: no local model fits the free VRAM', 'AI service status failed']) {
     assert.equal(AI.answerFailedCheck({available: false, reason}), false, reason);
   }
 });

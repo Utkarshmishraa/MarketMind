@@ -233,17 +233,17 @@
     const whole = v => `₹${Math.round(Math.abs(v)).toLocaleString('en-IN')}`;
     if (c.state === 'STALE') {
       const age = num(c.age_s) ? `Price ${F.coarseDuration(c.age_s)} old` : 'Price age unknown';   // T-1445 / T-1524: whole minutes, floored
-      const text = `${age}: how far it is past MIA's entry${num(c.entry) ? ` ${exactMoney(Math.abs(c.entry))}` : ''} is not worked out from an old price`;
+      const text = `${age}: how far it is past the idea's entry${num(c.entry) ? ` ${exactMoney(Math.abs(c.entry))}` : ''} is not worked out from an old price`;
       return {state: 'STALE', tone: 'info', text, short: age, tip: `${text}. ${ADVISORY_TEXT}.`};
     }
     if (c.state !== 'PAST_ENTRY' || !num(c.moved) || !num(c.price) || !num(c.entry)) return null;
     const mine = c.basis === 'your average fill';
     const what = mine ? `Your average fill ${exactMoney(Math.abs(c.price))}` : `Live buy price ${exactMoney(Math.abs(c.price))}`;
-    const parts = [`${what} is ${exactMoney(Math.abs(c.moved))} past MIA's entry ${exactMoney(Math.abs(c.entry))}`];
+    const parts = [`${what} is ${exactMoney(Math.abs(c.moved))} past the idea's entry ${exactMoney(Math.abs(c.entry))}`];
     if (num(c.per_lot)) parts.push(`${whole(c.per_lot)} per lot`);
     if (num(c.share_of_t1)) parts.push(`${Math.round(c.share_of_t1)}% of the way to T1`);
     const rr = [num(c.rr_t1) && `${c.rr_t1.toFixed(2)} to T1`, num(c.rr_t2) && `${c.rr_t2.toFixed(2)} to T2`].filter(Boolean);
-    const text = `${parts.join(' · ')}${rr.length ? ` · reward:risk from ${mine ? 'your fill' : 'here'} ${rr.join(', ')} (MIA's stop)` : ''}`;
+    const text = `${parts.join(' · ')}${rr.length ? ` · reward:risk from ${mine ? 'your fill' : 'here'} ${rr.join(', ')} (the idea's stop)` : ''}`;
     const short = num(c.per_lot) ? `Ran ${whole(c.per_lot)}/lot past entry` : `Ran ${exactMoney(Math.abs(c.moved))} past entry`;
     return {state: 'PAST_ENTRY', tone: c.tone === 'act' ? 'act' : 'info', text, short, mine, perLot: num(c.per_lot) ? c.per_lot : null, tip: `${text}. ${ADVISORY_TEXT}.`};
   }
@@ -268,7 +268,7 @@
         {k: 'Weak entries (reward:risk under the minimum)', v: n(y.weak_entries), tone: num(y.weak_entries) && y.weak_entries > 0 ? 'act' : ''},
         {k: 'Flips (opposite side soon after a loss)', v: n(y.flips), tone: num(y.flips) && y.flips > 0 ? 'act' : ''}] : [],
       byUnderlying: y && Array.isArray(y.by_underlying) ? y.by_underlying.filter(Boolean).map(u => ({k: String(u.underlying || '—'), v: `${n(u.trades)} trade${u.trades === 1 ? '' : 's'} · ${sentenceMoney(u.net, {sign: true})}`, tone: num(u.net) && u.net < 0 ? 'crit' : ''})) : []};
-    const mia = {title: "MIA's paper ideas", tag: 'SIMULATED · PAPER', unavailable: m ? null : (missing(/mia|idea|paper/i)?.reason || 'not reported'),
+    const mia = {title: 'Paper ideas', tag: 'SIMULATED · PAPER', unavailable: m ? null : (missing(/mia|idea|paper/i)?.reason || 'not reported'),
       label: m ? [m.label, m.source].filter(Boolean).join(' · ') : '',
       rows: m ? [{k: 'Ideas alerted', v: n(m.ideas_alerted)}, {k: 'T1 before stop', v: n(m.t1_before_stop)}, {k: 'Stopped', v: n(m.stopped)}, {k: 'Still open', v: n(m.open)},
         {k: 'Net after costs (paper, 1 lot)', v: sentenceMoney(m.net_after_costs, {sign: true}), tone: num(m.net_after_costs) ? (m.net_after_costs < 0 ? 'crit' : 'up') : ''}] : []};

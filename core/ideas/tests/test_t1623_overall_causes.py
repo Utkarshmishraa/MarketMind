@@ -14,7 +14,7 @@ LIVE_STATUS = {"overall": "FAULT", "market_session": "CLOSED", "market_open": Fa
     "workers": {"status": "OK", "workers": []},
     "services": {"status": "OK", "services": []},
     "kite": {"status": "FAULT", "state": "expired", "judged_by": "insight_data",
-             "detail": "Kite rejected the access token (HTTP 403 TokenException): log in again from MIA Settings "
+             "detail": "Kite rejected the access token (HTTP 403 TokenException): log in again from Settings "
                        "(checked by the Insight data service)",
              "alarms": [{"code": "KITE_EXPIRED", "message": "Kite rejected the access token: log in again"}]},
     "data": {"status": "OK", "market_trading": False, "providers": []},

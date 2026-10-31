@@ -355,7 +355,7 @@ def usage(now: float | None = None, base: Path | None = None) -> dict:
             "requests_last_hour": sum(r[1] for r in rows),
             "status": "AT_LIMIT" if worst >= 95 else "NEAR_LIMIT" if worst >= 80 else "OK",
         }
-    return {"source": "kite_limiter (every MIA service's Kite REST call)", "limits_source":
+    return {"source": "kite_limiter (every service's Kite REST call)", "limits_source":
             f"{LIMITS_SOURCE.get('url')} (read {LIMITS_SOURCE.get('retrieved')})", "families": families,
             "status": "AT_LIMIT" if any(f["status"] == "AT_LIMIT" for f in families.values())
             else "NEAR_LIMIT" if any(f["status"] == "NEAR_LIMIT" for f in families.values()) else "OK"}

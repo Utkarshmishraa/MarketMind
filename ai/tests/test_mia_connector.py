@@ -99,7 +99,7 @@ def test_failures_become_short_safe_messages():
 
     with pytest.raises(ConnectorError) as e:
         make(lambda r: httpx.Response(500, text=secret_body))()
-    assert str(e.value) == "MIA returned HTTP 500" and "abc123" not in str(e.value)
+    assert str(e.value) == "The Orchestrator returned HTTP 500" and "abc123" not in str(e.value)
     with pytest.raises(ConnectorError, match="not JSON"):
         make(lambda r: httpx.Response(200, text=secret_body))()
 
@@ -108,7 +108,7 @@ def test_failures_become_short_safe_messages():
 
     with pytest.raises(ConnectorError) as e2:
         make(refuse)()
-    assert str(e2.value) == "MIA is not reachable" and "abc123" not in str(e2.value)
+    assert str(e2.value) == "The Orchestrator is not reachable" and "abc123" not in str(e2.value)
 
     def slow(request):
         raise httpx.ReadTimeout("slow")
@@ -139,7 +139,7 @@ def test_health_reports_unreachable_instead_of_raising():
     def refuse(request):
         raise httpx.ConnectError("no")
 
-    assert connector(refuse).health() == {"reachable": False, "detail": "MIA is not reachable"}
+    assert connector(refuse).health() == {"reachable": False, "detail": "The Orchestrator is not reachable"}
     assert connector(lambda r: ok({"status": "ok"})).health() == {"reachable": True, "status": "ok"}
 
 

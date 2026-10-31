@@ -40,4 +40,4 @@ def test_review_reports_reasons_ai_outcomes_and_put_direction(tmp_path):
     assert x["outcome"] == "TARGET_HIT" and x["result_pct"] == 20.0 and i["by_kind"]["OPTION"]["hit_rate"] == 1.0
     assert x["underlying_path"]["move_15m_pct"] > 0  # NIFTY fell after a PE entry: favourable
     report = sr.render("2026-10-05", "LIVE", d, i, sr.operator_evidence(tmp_path / "none", "2026-10-05"))
-    assert "Why MIA did not signal" in report and "TARGET_HIT" in report
+    assert "Why no idea was signalled" in report and "TARGET_HIT" in report

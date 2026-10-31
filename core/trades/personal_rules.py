@@ -132,7 +132,7 @@ def verdict_for(p: dict) -> dict | None:
         if trail is not None and s * (trail - (advised if advised is not None else active)) > 0:
             advised = trail
         advice = "" if advised is None else (
-            f" · advice: move it to {'cost ' if advised == entry else 'the MIA trail '}{_fmt_price(advised)}")
+            f" · advice: move it to {'cost ' if advised == entry else 'the rule trail '}{_fmt_price(advised)}")
         nxt = f" · next T{reached + 1} {_fmt_price(targets[reached])}"
         if lots is None or lots < 2:
             return {"action": "HOLD", "tone": "good", "stop": active, "advised_stop": advised,
@@ -233,8 +233,8 @@ def advisory_rules(p: dict, sizing: dict | None, limits: dict, *, entries_today:
                     "source": "guardrails.yaml trades_per_day"})
     if str(p.get("product") or "").upper() == "NRML" and (p.get("carried") or after_close):
         out.append({"rule": "carried_overnight_nrml",
-                    "text": "NRML position held past the session close: overnight gap risk; MIA rules are intraday",
-                    "source": "MIA rules are intraday only by default"})   # D-001
+                    "text": "NRML position held past the session close: overnight gap risk; the rules are intraday",
+                    "source": "the rules are intraday only by default"})   # D-001
     return out
 
 
@@ -247,7 +247,7 @@ REVIEW_BASIS = ("your fills, the stop recorded at entry and the risk / exit-time
 ANCHOR_FILLS = "LEG_FIRST_FILL"                  # the first fill of THIS leg (fills_basis first_entry_price)
 ANCHOR_KITE = "KITE_AVERAGE_NO_EXIT_TODAY"       # Kite's net average, only while the contract had no exit today
 ANCHOR_WAIT_REASON = ("waiting for this leg's own fills: Kite's average price of this contract includes legs already "
-                      "closed today, so no MIA rule levels are asked for yet")
+                      "closed today, so no rule levels are asked for yet")
 ANCHOR_FIX_REASON = ("the levels were computed from Kite's average price of the contract, which included legs closed "
                      "earlier today, not this leg's own entry")
 
@@ -311,7 +311,7 @@ def stop_side_problem(side: str | None, entry, stop) -> str | None:
     long = side != "SELL"
     if (entry - stop if long else stop - entry) > 0:
         return None
-    return (f"the MIA rule stop {stop:g} is {'at or above' if long else 'at or below'} the entry {entry:g} of this "
+    return (f"the rule stop {stop:g} is {'at or above' if long else 'at or below'} the entry {entry:g} of this "
             f"{'long' if long else 'short'} leg (a stop must be {'below' if long else 'above'} the entry): no stop shown")
 
 
@@ -348,7 +348,7 @@ def no_stop_reason_of(pos: dict) -> str:
         return problem
     if not pos.get("levels_requested_at"):
         return "opened and closed between two Tracker reads: no levels were requested"
-    return "; ".join(str(r) for r in ((pos.get("levels") or {}).get("reasons") or [])[:2]) or "MIA rule levels were unavailable"
+    return "; ".join(str(r) for r in ((pos.get("levels") or {}).get("reasons") or [])[:2]) or "rule levels were unavailable"
 
 
 def closed_trade_risk(pos: dict) -> tuple[float | None, float | None]:
@@ -431,7 +431,7 @@ def closed_rule_review(pos: dict, *, event_types, idea_linked: bool, limits: dic
     problem = entry_stop_problem(pos)
     if stop is None and problem:   # T-2031: the system's levels were not this leg's own: not the trader's rule break
         checks.append({"id": "stop", "label": "Stop recorded at entry", "status": "UNAVAILABLE",
-                       "detail": f"no valid MIA rule stop for this leg: {problem}"})
+                       "detail": f"no valid rule stop for this leg: {problem}"})
     elif stop is None:
         checks.append({"id": "stop", "label": "Stop recorded at entry", "status": "BROKEN",
                        "detail": f"no stop recorded: {no_stop_reason_of(pos)}; trade R is unknown"})
@@ -441,7 +441,7 @@ def closed_rule_review(pos: dict, *, event_types, idea_linked: bool, limits: dic
         checks.append({"id": "stop", "label": "Stop recorded at entry", "status": "KEPT",
                        "detail": (f"your stop {_fmt_price(stop)}, first recorded {when.strftime('%H:%M')} "
                                   f"({round((when - opened).total_seconds() / 60)} min after the entry {entry_hm})") if late
-                       else f"{'MIA rule stop' if source == 'MIA_RULE' else 'your stop'} {_fmt_price(stop)}"})
+                       else f"{'rule stop' if source == 'MIA_RULE' else 'your stop'} {_fmt_price(stop)}"})
     # 2 entry inside the window [open + opening minutes, last entry) (T-874: an entry AT the last entry is outside)
     day = opened.date() if opened else None
     opens_at = shared.session.session_open_at(day) if day else None   # the continuous-session open of that day's era
@@ -468,7 +468,7 @@ def closed_rule_review(pos: dict, *, event_types, idea_linked: bool, limits: dic
     label = f"Fill within the chase limit {chase:g}%" if chase is not None else "Fill within the chase limit"
     checks.append({"id": "chase", "label": label, "status": "UNAVAILABLE" if idea_linked else "N/A",
                    "detail": "the linked idea's entry is not stored with the leg (the Orchestrator's chase check on the "
-                             "open row is the measured one)" if idea_linked else "personal trade, no MIA alert linked"})
+                             "open row is the measured one)" if idea_linked else "personal trade, no alert linked"})
     # 4 exit at or before the stop
     if stop is None:
         checks.append({"id": "exitStop", "label": "Exit at or before the stop", "status": "N/A", "detail": "no stop recorded"})
@@ -680,10 +680,10 @@ def entries_advisory(entries_today: int | None, limit: int | None, history: dict
 
 
 LEVEL_RULE = ("One stop per position, by precedence (owner 26 Oct, T-2003): your own plan stop, else your broker GTT stop, "
-              "else MIA's rule stop (with its trail); `in_force` names the one in force and its source. MIA's own levels "
+              "else the rule stop (with its trail); `in_force` names the one in force and its source. The rule's own levels "
               "stay beside it for reference")
 STOP_PRECEDENCE = ("USER_PLAN", "BROKER_GTT", "MIA_RULE")
-STOP_SOURCE_LABEL = {"USER_PLAN": "your plan stop", "BROKER_GTT": "your broker GTT stop", "MIA_RULE": "MIA rule stop"}
+STOP_SOURCE_LABEL = {"USER_PLAN": "your plan stop", "BROKER_GTT": "your broker GTT stop", "MIA_RULE": "the rule stop"}
 
 
 def _gtt_level(pos: dict, label: str) -> float | None:

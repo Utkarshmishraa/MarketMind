@@ -29,7 +29,7 @@ const showGroup = id => {
  *  Indicators = the lines and panes computed from the candles; Options lines = the option chain's levels (T-2320). */
 export const TOOLBAR_GROUPS = Object.freeze([
   {id: 'lines', label: 'Lines', items: [
-    show('ideas', 'MIA levels', 'MIA idea levels and the rule stop / targets of your trade'),
+    show('ideas', 'Rule levels', 'Idea levels and the rule stop / targets of your trade'),
     show('mine', 'Your levels', 'Your fills, your own stop and your broker GTT'),
     ...LEVEL_GROUPS.filter(g => g.id !== 'idea').map(g => group(g.id)),
     showGroup('labels'), showGroup('sessions')]},

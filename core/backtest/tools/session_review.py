@@ -161,7 +161,7 @@ def render(day: str, mode: str, d: dict, i: dict, ops: dict) -> str:
         lines += [f"- {d['total']} decisions: {d['by_decision']} · provider conflicts {d['conflicts']} · data confidence {d['data_confidence']}",
                   f"- AI validations: {d['ai']['validated']} {d['ai']['by_status']} · errors {d['ai']['errors']} · median latency {d['ai']['median_latency_s']} s"]
         if d["no_trade_reasons"]:
-            lines += ["", "Why MIA did not signal (top NO_TRADE reasons):"] + [f"- {n}× {r}" for r, n in d["no_trade_reasons"]]
+            lines += ["", "Why no idea was signalled (top NO_TRADE reasons):"] + [f"- {n}× {r}" for r, n in d["no_trade_reasons"]]
         if d["actionable"]:
             lines += ["", "| Time | Decision | Data | AI status | AI error | Model | Latency |", "|---|---|---|---|---|---|---|"]
             for a in d["actionable"]:

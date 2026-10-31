@@ -100,8 +100,8 @@ class SettingsSummary(BaseModel):
     service: str
     port: int
     scheduler: str
-    gpu: str = "Managed by AIAD"  # hardware detection moved to AIAD (T-104)
-    npu: str = "Managed by AIAD"
+    gpu: str = "Managed by the AI service"  # hardware detection moved to AI service (T-104)
+    npu: str = "Managed by the AI service"
     dbSizeBytes: int
 
 

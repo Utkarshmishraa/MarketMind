@@ -29,4 +29,4 @@ def test_an_always_on_host_still_reports_the_failure(monkeypatch):
     monkeypatch.setenv("MARKETMIND_AI_MODE", "always")
     monkeypatch.setattr(ai_gateway, "request", _refused)
     status = ai_gateway._read_status()
-    assert status["off"] is False and status["error"] == "AIAD unreachable: ConnectError"
+    assert status["off"] is False and status["error"] == "AI service unreachable: ConnectError"

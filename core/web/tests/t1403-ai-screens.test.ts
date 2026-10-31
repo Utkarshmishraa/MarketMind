@@ -42,8 +42,8 @@ describe('System › AI', () => {
     expect(c.model.rows[0]).toEqual({label: 'Loaded', value: 'qwen2.5:7b-instruct'});
     // T-2142: from AIAD's own 7-day request record, never the server's in-memory usage (empty after a restart)
     expect(c.tasks.rows).toEqual([{label: 'Desk answers and explanations', value: '41 calls · 2 failed'},
-      {label: 'Reading MIA evidence into the library', value: '12 calls · 0 failed'}]);
-    expect(c.tasks.footer).toBe("last 7 days · AIAD's own request record");
+      {label: 'Reading Orchestrator evidence into the library', value: '12 calls · 0 failed'}]);
+    expect(c.tasks.footer).toBe("last 7 days · the AI service's own request record");
     expect(systemAiCards({...on, helped: {state: 'OK', by_task: [{task: 'x', calls: 9, ok: 9, failed: 0}]}, requests: {}}).find((x) => x.id === 'tasks')!.rows)
       .toEqual([]);
     expect(plainTask('market-explain-decision')).toBe('Explaining an idea');
@@ -62,7 +62,7 @@ describe('System › AI', () => {
       {label: 'Explaining a decision',
         value: '100 calls · 28 failed — 17 answer withheld (it used trade words), 8 answer failed checks, 1 machine too busy for the model, 2 other'},
       {label: 'Desk answers and explanations', value: '1,111 calls · 14 failed — 14 machine too busy for the model'},
-      {label: 'Reading MIA evidence into the library', value: '690 calls · 0 failed'},
+      {label: 'Reading Orchestrator evidence into the library', value: '690 calls · 0 failed'},
       {label: 'Writing text', value: '5 calls · 1 failed'}]);
     for (const r of rows) expect(r.value).not.toMatch(/\b[a-z]+_[a-z_]+\b/);   // no internal reason code on screen
   });
@@ -80,7 +80,7 @@ describe('System › AI', () => {
     const c = byId(systemAiCards(on));
     expect(c.sources.rows[0]).toEqual({label: 'Desk answers, 7 days', value: '12 · 5 used the library'});
     expect(c.sources.rows[1]).toEqual({label: 'SIMULATED Ltd wins order', value: '21 Oct · News · answer 22 Oct, 10:40 IST'});
-    expect(byId(systemAiCards({...on, retrieval: null})).sources).toMatchObject({state: 'na', reason: 'AIAD sent no retrieval summary'});
+    expect(byId(systemAiCards({...on, retrieval: null})).sources).toMatchObject({state: 'na', reason: 'the AI service sent no retrieval summary'});
   });
   it('T-2142: an AI job run on an earlier day shows its date, and a job that never ran says so', () => {
     const jobs = byId(systemAiCards({...on, jobs: [{name: 'Decision evidence intake', status: 'OK', last_run_at: '2026-10-20T05:28:00Z'},

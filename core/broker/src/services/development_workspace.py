@@ -263,7 +263,7 @@ def batch_snapshot() -> dict:
     # Jobs that run in AIAD (evidence intake, daily reference comparison), shown here so one page covers all.
     # T-1277: they link the in-app AI page; the separate AIAD web app (:3100) is retired (T-1225).
     for job in aiad_jobs():
-        jobs.append({**job, 'href': '/news' if job.get('id') == 'aiad-news' else '/ai', 'source': 'AIAD /v1/operations/jobs'})
+        jobs.append({**job, 'href': '/news' if job.get('id') == 'aiad-news' else '/ai', 'source': 'AI service /v1/operations/jobs'})
     jobs.append({'id': 'broker-fill-capture', 'name': 'Broker fill capture', 'owner': 'MarketMind server / Portfolio',
         'status': 'WORKER_RUNNING' if trade_journal._worker and trade_journal._worker.is_alive() else 'WORKER_STOPPED',
         'interval_seconds': 60, 'history': [], 'result': {},
@@ -271,4 +271,4 @@ def batch_snapshot() -> dict:
         'source': 'trade_journal.py', 'href': '/portfolio'})
     return {'observed_at': now, 'jobs': jobs, 'read_only': True,
         'limitations': ['Opening this page does not run jobs or call a broker.', 'Unknown schedule or missing history is not a successful run.',
-            'AIAD jobs are read from AIAD; if AIAD is down they show as UNAVAILABLE.', 'Model training is not scheduled.']}
+            'AI jobs are read from the AI service; if the AI service is down they show as UNAVAILABLE.', 'Model training is not scheduled.']}

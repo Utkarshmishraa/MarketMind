@@ -152,7 +152,7 @@ def test_auto_link_on_a_unique_exact_symbol_match(env):
     body = build(store, "10:21")
     row = body["active"][0]
     assert row["source"] == "MIA_IDEA" and row["link"]["basis"] == "AUTO_SYMBOL" and row["idea"]["idea_id"] == "a"
-    assert row["source_label"] == "MIA idea · linked auto" and body["waiting"] == []
+    assert row["source_label"] == "Idea · linked auto" and body["waiting"] == []
     assert store.link(link["link_id"])["state"] == "ENTERED"
 
 
@@ -184,7 +184,7 @@ def test_unapproved_match_is_only_a_hint(env):
     store.save_ideas([make_idea("u", "X26OCT100CE", 1)])
     tracker.items = [position("p1", "X26OCT100CE", "10:20")]
     row = build(store, "10:21")["active"][0]
-    assert row["link"] is None and row["hint"] == {"idea_ids": ["u"], "note": "matches MIA idea (not approved)"}
+    assert row["link"] is None and row["hint"] == {"idea_ids": ["u"], "note": "matches an idea (not approved)"}
     assert store.links() == []
 
 

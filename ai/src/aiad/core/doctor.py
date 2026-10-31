@@ -39,7 +39,7 @@ def run_doctor(endpoint: str = DEFAULT_ENDPOINT) -> DoctorReport:
     if any(m.cloud_backed for m in disc.installed):
         warnings.append("Cloud-backed Ollama models detected; they are excluded from LOCAL_ONLY.")
     if not any("qwen" in m.id.lower() for m in models):
-        warnings.append("No Qwen-family model installed (AIAD never downloads models automatically).")
+        warnings.append("No Qwen-family model installed (the AI service never downloads models automatically).")
     for g in hw.gpus:
         if g.vram_free is not None and g.vram_total and g.vram_free < 0.1 * g.vram_total:
             warnings.append(

@@ -111,7 +111,7 @@ def test_aiad_status_after_its_ttl_is_served_without_waiting_for_aiad(monkeypatc
     clock.t += ai_gateway._STATUS_TTL + 1
     started = time.monotonic()
     assert ai_gateway.status()["available"] is True
-    assert time.monotonic() - started < SLOW / 2, "a status read after 20 s waited for AIAD (old: every 20 s)"
+    assert time.monotonic() - started < SLOW / 2, "a status read after 20 s waited for AI service (old: every 20 s)"
     _join("aiad-status")
     assert calls == ["/v1/intelligence/status"] * 2
 
@@ -137,7 +137,7 @@ def test_news_pages_are_reused_and_keep_aiads_own_freshness(monkeypatch, stored)
     first = news_reader.list_news("ALL", False, True, 1, 0, 20, False)
     started = time.monotonic()
     again = news_reader.list_news("ALL", False, True, 1, 0, 20, False)
-    assert time.monotonic() - started < SLOW / 2 and len(calls) == 1, "the same page was asked of AIAD again"
+    assert time.monotonic() - started < SLOW / 2 and len(calls) == 1, "the same page was asked of AI service again"
     assert again["items"] == first["items"] and again["freshness"]["asOf"] == page["fetched_at"]
     other = news_reader.list_news("IN", True, True, 2, 0, 20, False)   # another query is its own page
     assert len(calls) == 2 and other["freshness"]["status"] == "OK"

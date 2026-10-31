@@ -33,8 +33,8 @@ const TRADE = {status: 'OPEN', side: 'BUY', quantity: 75, avg_price: 160, ltp: 1
 describe('T-2050 one stop in force on every reader', () => {
   it('the shared rule: the stop in force, and a tighter MIA trail as its own labelled line', () => {
     const f = stopInForce(ROW);
-    expect(f).toMatchObject({stop: 120, source: 'BROKER_GTT', trail: {stop: 150.6, word: 'MIA trail'}});
-    expect(f.text).toBe('MIA trail 150.60 · your stop in force 120.00 (GTT)');
+    expect(f).toMatchObject({stop: 120, source: 'BROKER_GTT', trail: {stop: 150.6, word: 'Rule trail'}});
+    expect(f.text).toBe('Rule trail 150.60 · your stop in force 120.00 (GTT)');
     // MIA in force: no second line
     expect(stopInForce({...ROW, level_sources: {...SOURCES, in_force: {stop: 150.6, source: 'MIA_RULE'}}}).trail).toBeNull();
     // a MIA stop LOOSER than your stop is not shown as a trail
@@ -48,7 +48,7 @@ describe('T-2050 one stop in force on every reader', () => {
   });
 
   it('the levels reader: SL is the stop in force with its source; the MIA trail is a labelled extra, never SL', () => {
-    expect(positionLevels(ROW)).toMatchObject({stop: 120, source: 'BROKER_GTT', trailText: 'MIA trail 150.60'});
+    expect(positionLevels(ROW)).toMatchObject({stop: 120, source: 'BROKER_GTT', trailText: 'Rule trail 150.60'});
   });
 
   it('alerts: the approach check and the banner measure the stop in force, not the trail', () => {
@@ -65,20 +65,20 @@ describe('T-2050 one stop in force on every reader', () => {
     const closed = [0, 1].map(i => ({time: t0 + i * 300, open: 150, high: 155, low: 148, close: 152, volume: 10}));
     const tile = chartKpis({d: {closed, lastPrice: 152, age: {tone: 'LIVE', secs: 3}}, view: {option: true, trade: TRADE}, staleSeconds: 60}).find(k => k.id === 'stop');
     expect(tile).toMatchObject({value: '32.00', unit: 'away', change: '−₹2,400'});
-    expect(tile.help).toContain('MIA trail 150.60 · your stop in force 120.00 (GTT)');
+    expect(tile.help).toContain('Rule trail 150.60 · your stop in force 120.00 (GTT)');
     const titles = tradeLines(TRADE, []).lines.map(l => l.title);
     expect(titles).toContain('YOUR GTT STOP 120.00 · IN FORCE');
-    expect(titles).toContain('MIA TRAIL 150.60 (not in force)');
+    expect(titles).toContain('RULE TRAIL 150.60 (not in force)');
   });
 
   it('Trades: the row and the Stop card show the stop in force; a USER_PLAN source is "your stop", not "no stop"', () => {
     const levels = openRowLevels(TRADE);
     expect(levels.find(l => l.key === 'stop')).toMatchObject({value: '120.00', secondary: 'GTT'});
-    expect(levels.find(l => l.key === 'trail')).toMatchObject({label: 'MIA trail', value: '150.60'});
+    expect(levels.find(l => l.key === 'trail')).toMatchObject({label: 'Rule trail', value: '150.60'});
     const card = keyCards(TRADE, {open: true, now: NOW}).find(c => c.key === 'stop');
     expect(card.value).toBe('120.00');
-    expect(card.sub).toContain('MIA trail 150.60 (not in force)');
-    expect(priceLadder(TRADE, {open: true}).map(r => r.label)).toEqual(expect.arrayContaining(['Stop', 'MIA trail']));
+    expect(card.sub).toContain('Rule trail 150.60 (not in force)');
+    expect(priceLadder(TRADE, {open: true}).map(r => r.label)).toEqual(expect.arrayContaining(['Stop', 'Rule trail']));
     expect(stopSourceWord('USER_PLAN')).toBe('your stop');
     const own = {...TRADE, level_sources: {...SOURCES, in_force: {stop: 125, source: 'USER_PLAN'}}, risk_now: {stop: 125, stop_source: 'USER_PLAN'}};
     expect(openRowLevels(own).find(l => l.key === 'stop')).toMatchObject({value: '125.00', title: 'Stop in force · your stop'});
@@ -92,7 +92,7 @@ describe('T-2050 one stop in force on every reader', () => {
 const STKB = {status: 'OPEN', side: 'BUY', quantity: 1000, avg_price: 32.15, entry_price: 32.15, anchor_entry: 39.35, ltp: 22.4,
   lot_size: 500, kind: 'OPTION', exchange: 'NFO',
   levels: {status: 'AVAILABLE', stop: 33.9, targets: [43.05, 46.4, 49.9], trailing_stop: 38.15, current_stop: 38.15},
-  level_sources: {in_force: {stop: 38.15, source: 'MIA_RULE', label: 'MIA rule stop'},
+  level_sources: {in_force: {stop: 38.15, source: 'MIA_RULE', label: 'the rule stop'},
     mia: {source: 'MIA_RULE', status: 'AVAILABLE', stop: 38.15, initial_stop: 33.9, trailed: true, targets: [43.05, 46.4, 49.9]},
     yours: {source: 'BROKER_GTT', gtt_status: 'NO_MATCHING_ACTIVE_EXIT', gtt_stop: null, own_stop: null}},
   risk_now: {stop: 38.15, stop_source: 'MIA_RULE', risk_at_stop: null, r_multiple_now: -5.57},
@@ -103,17 +103,17 @@ describe('T-2050 live 29 Oct: the Trades rule levels show the stop in force', ()
     const lv = ruleLevels(STKB);
     const stops = lv.rows.filter(r => r.key === 'stop' || r.key === 'trail');
     expect(stops).toHaveLength(1);
-    expect(stops[0]).toMatchObject({key: 'stop', label: 'Stop in force (MIA rule)', value: 38.15});
-    expect(lv.stopText).toBe('Stop in force ₹38.15 (MIA rule)');
+    expect(stops[0]).toMatchObject({key: 'stop', label: 'Stop in force (rule)', value: 38.15});
+    expect(lv.stopText).toBe('Stop in force ₹38.15 (rule)');
     expect(JSON.stringify(lv)).not.toMatch(/33\.9/);
     expect(entryStopOf(STKB).stop).toBe(33.9);   // trade R's base, shown as "Stop at entry" only
   });
   it('your GTT in force: the tighter MIA trail is the labelled second line; a closed leg keeps its levels at entry', () => {
     const gtt = {...STKB, level_sources: {...STKB.level_sources, in_force: {stop: 36, source: 'BROKER_GTT'}}};
     const rows = ruleLevels(gtt).rows.filter(r => r.key === 'stop' || r.key === 'trail');
-    expect(rows.map(r => [r.label, r.value])).toEqual([['Stop in force (GTT)', 36], ['MIA trail (not in force)', 38.15]]);
+    expect(rows.map(r => [r.label, r.value])).toEqual([['Stop in force (GTT)', 36], ['Rule trail (not in force)', 38.15]]);
     const closed = ruleLevels({...STKB, status: 'CLOSED'});
-    expect(closed.rows[0]).toMatchObject({label: 'Stop (MIA rule)', value: 33.9});
-    expect(closed.stopText).toBe("MIA's rule stop ₹33.90");
+    expect(closed.rows[0]).toMatchObject({label: 'Stop (rule)', value: 33.9});
+    expect(closed.stopText).toBe('Rule stop ₹33.90');
   });
 });

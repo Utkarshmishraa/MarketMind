@@ -48,7 +48,7 @@ LIVE_SESSIONS = frozenset({MarketSession.ACTIVE, MarketSession.LATE_SESSION, Mar
 HISTORY_MINUTES = 14 * 24 * 60          # the retained 5m window (continuous EMA200; T-369 / C-001)
 _STEP = timedelta(minutes=5)
 SOURCE_STATE = {"state": "SINGLE_SOURCE", "keys": ["ZERODHA"],
-                "label": "Kite via MIA market-data (one live source; Insight is Kite-derived, not independent)"}
+                "label": "Kite via the market-data service (one live source; Insight is Kite-derived, not independent)"}
 NOT_AVAILABLE = "not available (T-2144: the retired NIFTY engine was its only source)"
 
 

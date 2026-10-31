@@ -174,7 +174,7 @@ def report(data_dir: Path, conn: sqlite3.Connection, *, knowledge_db: Path, arch
     log = request_log_stats(conn, now)
     repo_bytes, repo_complete = dir_bytes(data_dir / "repo-index")
     stores: list[dict[str, Any]] = [
-        {"id": "aiad-db", "name": "AIAD database (request log, observations, reference ledger)",
+        {"id": "aiad-db", "name": "AI database (request log, observations, reference ledger)",
          "path": str(aiad_db), "bytes": sqlite_bytes(aiad_db), "details": log,
          "retention": "request detail kept for the detail window, then compacted (summary kept)"},
         {"id": "knowledge", "name": "Knowledge store (documents, revisions, search cache)",
@@ -187,10 +187,10 @@ def report(data_dir: Path, conn: sqlite3.Connection, *, knowledge_db: Path, arch
     if archive_dir is not None:
         size, complete = dir_bytes(archive_dir)
         stores.append({"id": "archive", "name": "Reference archive (screenshots, exports)", "path": str(archive_dir),
-                       "bytes": size, "complete": complete, "details": {}, "retention": "kept; never deleted by AIAD"})
+                       "bytes": size, "complete": complete, "details": {}, "retention": "kept; never deleted by the AI service"})
     if models_bytes is not None:
         stores.append({"id": "models", "name": "Local models (Ollama; managed by Ollama)", "path": None,
-                       "bytes": models_bytes, "details": {}, "retention": "managed by Ollama; AIAD never removes models"})
+                       "bytes": models_bytes, "details": {}, "retention": "managed by Ollama; the AI service never removes models"})
 
     filesystems: dict[Any, dict[str, Any]] = {}
     for store in stores:

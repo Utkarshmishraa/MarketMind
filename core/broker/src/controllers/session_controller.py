@@ -206,7 +206,7 @@ def session_today() -> dict:
                "Valid for today" if kite.get("tokenValid") else ("Expired: log in again" if kite.get("hasAccessToken") else "Not logged in")),
         _check("Services", bool(services) and all(v == "healthy" for v in services.values()) if services else None,
                ", ".join(f"{k} {v}" for k, v in services.items()) or "Orchestrator health unavailable"),
-        _check("AI analysis (AIAD)", bool(aiad.get("available")), "Available" if aiad.get("available") else aiad.get("error") or "Unavailable (market features unaffected)"),
+        _check("AI analysis (local)", bool(aiad.get("available")), "Available" if aiad.get("available") else aiad.get("error") or "Unavailable (market features unaffected)"),
         _recorder_check(datetime.now(IST), recorder_age, recorder_last),
     ]
     confirmations = {row["step"]: row for row in _read_jsonl(folder / "confirmations.jsonl")}

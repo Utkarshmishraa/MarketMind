@@ -225,8 +225,8 @@ def fit_ideas(evidence: dict[str, Any], limit: int = EVIDENCE_MAX_CHARS) -> dict
     return evidence
 
 
-IDEAS_NOTE = ("MIA's ideas of the day are in 'day_ideas': whole-day counts plus a compact list with the outcome so far. "
-              "Ideas are what MIA offers; the user's own trades are separate.")
+IDEAS_NOTE = ("The system's ideas of the day are in 'day_ideas': whole-day counts plus a compact list with the outcome so far. "
+              "Ideas are what the system offers; the user's own trades are separate.")
 
 
 def with_day_ideas(evidence: dict[str, Any], ideas: list[dict[str, Any]]) -> dict[str, Any]:
@@ -309,7 +309,7 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
 
     def provider_label(out: dict) -> str:
         p = out.get("provider")
-        return p.get("label") if isinstance(p, dict) and p.get("label") else (out.get("model") or "AIAD")
+        return p.get("label") if isinstance(p, dict) and p.get("label") else (out.get("model") or "local AI")
 
     def finish(text: str, out: dict, extra: dict | None = None, live: bool = False) -> dict:
         text = plain_words((text or "").strip())
@@ -317,7 +317,7 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         if live:
             text, removed = drop_test_wording(text)
         if not text:
-            return unavailable("AIAD returned an empty answer")
+            return unavailable("AI service returned an empty answer")
         hits = guard_hits(text)
         if hits:
             log.warning("desk_ai_withheld hits=%s", hits[:3])
@@ -545,9 +545,9 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         # for the owner: the web write proxy marks the owner's writes (from_this_pc), nobody else can set the marker.
         personal = await personal_safe() if from_this_pc(request.headers) else OWNER_ONLY_PERSONAL
         evidence = with_day_ideas({
-            "note": "MIA evidence (MarketMind never places orders: MIA's ideas are not traded by the system). "
-                    "MIA's ideas are not the user's trades; the user's own trades are in 'personal_trades'.",
-            "focus_note": "'focus' is the row the user has open on the desk (none when that row has no MIA idea or "
+            "note": "Orchestrator evidence (MarketMind never places orders: its ideas are not traded by the system). "
+                    "The system's ideas are not the user's trades; the user's own trades are in 'personal_trades'.",
+            "focus_note": "'focus' is the row the user has open on the desk (none when that row has no idea or "
                           "decision). Answer in plain words, never field names.",
             "ideas_note": IDEAS_NOTE, "data_mode": LIVE_LABEL, "session": today,
             "is_today": True, "focus": focus,
@@ -617,7 +617,7 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         except Exception as exc:   # noqa: BLE001 - the debrief still runs; the gap is stated in the evidence
             personal = {"available": False, "date": day, "reason": f"Trade Tracker read failed ({type(exc).__name__})"}
         evidence = with_day_ideas({
-            "note": "One session of MIA (MarketMind never places orders: MIA's ideas are not traded by the system) "
+            "note": "One session of the Orchestrator (MarketMind never places orders: its ideas are not traded by the system) "
                     "plus the user's own trades "
                     "from the Trade Tracker (advisory, read-only).",
             "ideas_note": IDEAS_NOTE, "data_mode": LIVE_LABEL, "session": day, "is_today": day == _today_ist(),

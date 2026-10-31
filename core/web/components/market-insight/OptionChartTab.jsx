@@ -94,7 +94,7 @@ export function OptionChartView({ symbol, setSymbol, optionType, setOptionType, 
           : <EmptyState state="waiting" what={`5-minute candles for ${label}`} />}
       </Panel>
       <Panel title="Option premium ADX & DMI momentum (5-min)">
-        <EmptyState state="unavailable" title="ADX not available per option" reason="MIA's Insight data service computes ADX only for the index (see the ATM ± 2 corridor banner), not per option." />
+        <EmptyState state="unavailable" title="ADX not available per option" reason="The Insight data service computes ADX only for the index (see the ATM ± 2 corridor banner), not per option." />
       </Panel>
       <AtmSignalsTable {...atm} session={session} now={now} onOpenChart={onOpenChart} initialSymbol={symbol} />
     </div>

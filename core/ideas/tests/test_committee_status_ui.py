@@ -43,4 +43,4 @@ def test_personal_event_message_states_the_rule_levels_label_once(tmp_path):
              "event_timestamp": datetime.now(timezone.utc).isoformat()}
     assert client.post("/api/ideas/inbox/personal-events", json=event).status_code == 200
     message = store.inbox.get("p9")["message"]
-    assert message.count("MIA rule levels") == 1 and message.endswith("Near the stop 42.")
+    assert message.count("rule levels") == 1 and message.endswith("Near the stop 42.")

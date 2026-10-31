@@ -96,8 +96,8 @@ export function quickLevels({position, idea, symbol}) {
     const {lines, notes} = tradeLines(position, [], {basis: 'premium'});
     return {lines: lines.map(l => ({...l, owner: OWNER(l.title)})), notes};
   }
-  const lines = idea ? ideaLevelsFor(symbol, [idea]).map(l => ({...l, title: `MIA IDEA ${l.title}`, owner: 'mia'})) : [];
-  return {lines, notes: idea ? [] : ['No levels: no trade of yours and no MIA idea on this contract.']};
+  const lines = idea ? ideaLevelsFor(symbol, [idea]).map(l => ({...l, title: `IDEA ${l.title}`, owner: 'mia'})) : [];
+  return {lines, notes: idea ? [] : ['No levels: no trade of yours and no idea on this contract.']};
 }
 
 /** OI / IV / spread / liquidity, only those that are known (never a guessed value). */
@@ -128,7 +128,7 @@ export function quickLinks({position, idea}) {
   }
   if (idea) {
     const status = str(idea.status).toUpperCase() || 'UNKNOWN';
-    out.push({id: 'idea', kind: 'MIA idea', status, text: `${str(idea.symbol || idea.underlying)} · ${status.toLowerCase().replace(/_/g, ' ')}${idea.side ? ` · ${str(idea.side).toLowerCase()}` : ''}`,
+    out.push({id: 'idea', kind: 'Idea', status, text: `${str(idea.symbol || idea.underlying)} · ${status.toLowerCase().replace(/_/g, ' ')}${idea.side ? ` · ${str(idea.side).toLowerCase()}` : ''}`,
       href: '/orchestrator'});
   }
   return out;

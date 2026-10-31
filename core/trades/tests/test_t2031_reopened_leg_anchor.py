@@ -157,7 +157,7 @@ def test_a_stop_above_a_long_entry_is_never_stored_or_alerted(setup):
     assert upstream.level_entries == [79.2]
     assert leg4["levels"]["status"] == "UNAVAILABLE" and leg4["levels"]["stop"] is None
     assert leg4["levels"]["current_stop"] is None
-    assert leg4["levels"]["reasons"] == ["the MIA rule stop 87.12 is at or above the entry 79.2 of this long leg "
+    assert leg4["levels"]["reasons"] == ["the rule stop 87.12 is at or above the entry 79.2 of this long leg "
                                          "(a stop must be below the entry): no stop shown"]
     assert "STOP_HIT" not in event_types(tracker, ist("14:18:00"))
 

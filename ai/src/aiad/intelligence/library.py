@@ -37,7 +37,7 @@ SKIP_TYPES = frozenset({"orchestrator_review", *RETIRED_SOURCE_TYPES})
 # misdated feed items (docs/reviews/2026-10-31-rag-research.md E.3, J-2). UNCALIBRATED: no answer-quality study yet.
 # AIAD_LIBRARY_MAX_AGE_DAYS overrides it on a machine; a question that asks for history ignores it.
 LIBRARY_MAX_AGE_DAYS = max(1, int(os.environ.get("AIAD_LIBRARY_MAX_AGE_DAYS", "30") or 30))
-NOTE = ("Related stored news and notes from the knowledge library (background only: not MIA's evidence, not advice). "
+NOTE = ("Related stored news and notes from the knowledge library (background only: not the Orchestrator's evidence, not advice). "
         "When you use one, name its title and date.")
 _HISTORY_WORDS = re.compile(r"\b(history|historical|historically|past (?:year|years|months)|last year|years ago|"
                             r"in (?:19|20)\d\d|since (?:19|20)\d\d|long[- ]term)\b", re.I)

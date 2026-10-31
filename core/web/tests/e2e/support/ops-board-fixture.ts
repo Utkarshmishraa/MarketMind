@@ -14,10 +14,10 @@ const card = (id: string, label: string, service: string, over: Record<string, u
   baseline: {days: 7, sample_size: 900, p95_ms: 170, rate_5xx: 0}, baseline_comparable: true, window: 'last hour', ...over,
 });
 
-const AI_CARD_ON = {id: 'ai', label: 'AI', service: 'AIAD', health: 'OK', degrading: false, degrading_reasons: [],
+const AI_CARD_ON = {id: 'ai', label: 'AI', service: 'AI service', health: 'OK', degrading: false, degrading_reasons: [],
   baseline_comparable: false, p50_ms: 2100, p95_ms: 6400, error_rate: 0.02, requests_24h: 96, throughput_per_min: 0.067,
   sparkline: [], window: 'last 24 hours'};
-const AI_CARD_OFF = {id: 'ai', label: 'AI', service: 'AIAD', health: 'UNAVAILABLE', degrading: false, degrading_reasons: [],
+const AI_CARD_OFF = {id: 'ai', label: 'AI', service: 'AI service', health: 'UNAVAILABLE', degrading: false, degrading_reasons: [],
   message: 'AI is off (on demand; trading never waits on it)', sparkline: []};
 
 const cards = (aiCard: Record<string, unknown>) => [
@@ -75,7 +75,7 @@ const AI_ON = {
 };
 
 const AI_OFF = {state: 'UNAVAILABLE', message: 'AI is off (on demand; trading never waits on it)',
-  reason: 'AIAD unreachable: ConnectError'};
+  reason: 'AI service unreachable: ConnectError'};
 
 const board = (ai: Record<string, unknown>, aiCard: Record<string, unknown>) => ({
   schema: 'mm.operations_board.v1', computed_at: BOARD_AT, read_only: true, cache_ttl_seconds: 10, cache_age_seconds: 2, refreshing: false,

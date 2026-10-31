@@ -123,7 +123,7 @@ const TASK_WORDS: Record<string, string> = {
   'market-explain-decision': 'Explaining an idea', 'knowledge-publish': 'Publishing knowledge', 'text-generation': 'Writing text',
   'news-summary': 'News summaries', 'market-debrief': 'Day debrief',
   'market/answer_question': 'Desk answers and explanations', 'market/explain_decision': 'Explaining a decision',
-  'text/generate': 'Writing text', 'knowledge/intake': 'Reading MIA evidence into the library',
+  'text/generate': 'Writing text', 'knowledge/intake': 'Reading Orchestrator evidence into the library',
   'knowledge/publish': 'Publishing knowledge', 'knowledge/search': 'Library searches', 'knowledge/purge': 'Library clean-up',
 };
 export const plainTask = (task: string) => TASK_WORDS[task] || task.replace(/[-_/]/g, ' ');
@@ -153,7 +153,7 @@ function taskRows(ai: OpsBoardAi | undefined | null): Row[] {
  * own date, the last index refresh (after-close chain job knowledge_refresh) and the engine (ai.knowledge.index). */
 export function libraryCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   const k = rec(ai?.knowledge), idx = rec(k.index);
-  if (!Object.keys(k).length) return {id: 'library', title: 'Knowledge index', state: 'na', reason: 'AIAD sent no knowledge summary'};
+  if (!Object.keys(k).length) return {id: 'library', title: 'Knowledge index', state: 'na', reason: 'the AI service sent no knowledge summary'};
   const status = str(idx.last_refresh_status);
   const refreshed = status === 'NO_RUNS' || !idx.last_refresh_at ? 'not refreshed yet (runs after the close)'
     : `${when(idx.last_refresh_at) || '—'}${status && status !== 'OK' ? ` · ${status}` : ''}`;
@@ -168,7 +168,7 @@ export function libraryCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
 /** T-2143: how often Desk answers used the library (7 days) and the newest answers' sources (title, date). */
 export function sourcesCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   const r = rec(ai?.retrieval);
-  if (!Object.keys(r).length) return {id: 'sources', title: 'Answers and their sources', state: 'na', reason: 'AIAD sent no retrieval summary'};
+  if (!Object.keys(r).length) return {id: 'sources', title: 'Answers and their sources', state: 'na', reason: 'the AI service sent no retrieval summary'};
   const latest = list(r.latest).map(rec);
   const rows: Row[] = [{label: `Desk answers, ${num(r.window_days) ?? 7} days`, value: `${fmtCount(r.answers) ?? 0} · ${fmtCount(r.with_sources) ?? 0} used the library`}];
   for (const a of latest) {
@@ -212,7 +212,7 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
       {label: 'Timed out, last hour', value: fmtCount(errors.timeouts_expired_jobs) ?? '—'},
     ]},
     {id: 'tasks', title: 'What it does', rows: taskRows(ai),
-      footer: `last ${num(rec(ai?.requests).window_days) ?? 7} days · AIAD's own request record`},
+      footer: `last ${num(rec(ai?.requests).window_days) ?? 7} days · the AI service's own request record`},
     libraryCard(ai), readCard(ai), sourcesCard(ai),
     {id: 'checked', title: 'Checked answers by task', rows: byTaskRows(list(validation.by_task), (r) => (num(r.pass_rate) === null ? '—' : `${percentOf(r.pass_rate)} pass`),
       (r) => (num(r.pass_rate) !== null && (r.pass_rate as number) < 0.5 ? 'crit' : undefined)), footer: 'Pass: every number matches its evidence'},
@@ -250,7 +250,7 @@ export function gpuName(name: unknown): string {
 /** T-2448: what the library holds by kind of source (was News › Knowledge, now System › AI only). */
 export function readCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   const k = rec(ai?.knowledge);
-  if (!Object.keys(k).length) return {id: 'read', title: 'What it has read', state: 'na', reason: 'AIAD sent no knowledge summary'};
+  if (!Object.keys(k).length) return {id: 'read', title: 'What it has read', state: 'na', reason: 'the AI service sent no knowledge summary'};
   // T-2493: source types with one label (news + market_news) are one row, their counts added
   const merged = new Map<string, {n: number | null; any: boolean}>();
   for (const t of list(k.source_types)) {

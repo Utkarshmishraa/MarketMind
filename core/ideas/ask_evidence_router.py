@@ -158,7 +158,7 @@ def _aiad() -> tuple[str, str]:
 async def aiad_news(symbol: str | None, timeout: float) -> dict[str, Any] | None:
     base, token = _aiad()
     if not token:
-        raise RuntimeError("AIAD not configured")
+        raise RuntimeError("AI service not configured")
     from ideas.loopback_url import service_client
     params = {"q": symbol or "market", "limit": NEWS_LIMIT, "news_only": "true", **({"symbol": symbol} if symbol else {})}
     async with service_client(timeout) as client:
@@ -169,7 +169,7 @@ async def aiad_news(symbol: str | None, timeout: float) -> dict[str, Any] | None
 async def aiad_ask(body: dict[str, Any]) -> dict[str, Any]:
     base, token = _aiad()
     if not token:
-        return {"available": False, "reason": "the AI is not set up on this machine (no AIAD client token)"}
+        return {"available": False, "reason": "the AI is not set up on this machine (no AI client token)"}
     from ideas.loopback_url import service_client, within
     try:
         async with service_client(ASK_AI_WAIT_S) as client:

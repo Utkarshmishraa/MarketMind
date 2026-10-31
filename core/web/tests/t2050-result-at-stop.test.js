@@ -15,16 +15,16 @@ describe('T-2050 the result at the stop in force', () => {
   it('live shape: +6,000 before charges kept, never "the loss is not known"', () => {
     const reason = 'entry charges unknown on STKB NOV 1200 CE (fills or costs.yaml unavailable)';
     const live = {...STKB, risk_now: {...STKB.risk_now, gross_at_stop: 6000, reason}};
-    expect(riskSentence(live)).toEqual({text: `If the price falls to MIA rule stop ₹38.15, you keep about ₹6,000.00 before charges (charges not known: ${reason}).`, unknown: false});
+    expect(riskSentence(live)).toEqual({text: `If the price falls to the rule stop ₹38.15, you keep about ₹6,000.00 before charges (charges not known: ${reason}).`, unknown: false});
   });
   it('directional for a short, and a known net gain is kept including charges', () => {
     const short = {...STKB, side: 'SELL', ltp: 35, risk_now: {stop: 40, stop_source: 'BROKER_GTT', risk_at_stop: null, gross_at_stop: -7850, reason: null}};
     expect(riskSentence(short).text).toBe('If the price rises to your broker GTT stop ₹40.00, you lose about ₹7,850.00 before charges (charges not known).');
     const locked = {...STKB, risk_now: {...STKB.risk_now, risk_at_stop: -5850.5, gross_at_stop: 6000}};
-    expect(riskSentence(locked).text).toBe('If the price falls to MIA rule stop ₹38.15, you keep about ₹5,850.50 including charges.');
+    expect(riskSentence(locked).text).toBe('If the price falls to the rule stop ₹38.15, you keep about ₹5,850.50 including charges.');
   });
   it('nothing known: unknown with the reason', () => {
     const none = {...STKB, risk_now: {...STKB.risk_now, gross_at_stop: null, reason: 'entry, quantity or side unknown'}};
-    expect(riskSentence(none)).toEqual({text: 'If the price falls to MIA rule stop ₹38.15, the loss is not known (entry, quantity or side unknown).', unknown: true});
+    expect(riskSentence(none)).toEqual({text: 'If the price falls to the rule stop ₹38.15, the loss is not known (entry, quantity or side unknown).', unknown: true});
   });
 });

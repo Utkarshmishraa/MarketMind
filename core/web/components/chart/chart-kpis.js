@@ -47,7 +47,7 @@ export function chartKpis({d, view, staleSeconds, loading = false}) {
   // T-2376 (T-1529 retire): the stop is the Tracker's stop in force only; no fallback to raw levels (a second rule)
   const stop = force && force.known ? finite(force.stop) : null;
   const stopWhat = force && force.known && force.text ? `Stop in force ${force.text}` : `Stop now ${fixed(stop)}`;
-  const STOP_SOURCE = 'Tracker level_sources.in_force (your plan > your GTT > MIA rule) × quantity';
+  const STOP_SOURCE = 'Tracker level_sources.in_force (your plan > your GTT > rule) × quantity';
   const t1 = finite(Array.isArray(t?.levels?.targets) ? t.levels.targets[0] : null);
   const open = t && t.status === 'OPEN';
   const noTrade = !t ? 'no trade of yours on this symbol today' : !open ? 'your trade on this symbol is closed' : null;

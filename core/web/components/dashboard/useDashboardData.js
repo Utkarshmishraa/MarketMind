@@ -34,7 +34,7 @@ export function useInsightIndices(ms = 60_000) {
 // failure causes stay distinct: upstream unavailable, timeout, or offline.
 export function scanStatusError(error) {
   const reason = error?.name === 'AbortError' ? 'timed out'
-    : error?.name === 'TypeError' ? 'network error (MIA web client not reachable)'
+    : error?.name === 'TypeError' ? 'network error (web app not reachable)'
       : String(error?.message || '').trim();
   return reason ? `Scan status unavailable: ${reason}` : 'Scan status unavailable';
 }

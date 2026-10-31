@@ -140,11 +140,11 @@ def test_knowledge_search_endpoint_returns_citations(monkeypatch, tmp_path):
 def test_ai_status_reports_aiad_and_mia_runs_no_model(monkeypatch):
     from src.services import ai_gateway
 
-    monkeypatch.setattr(ai_gateway, "status", lambda: {"available": True, "provider": "AIAD",
+    monkeypatch.setattr(ai_gateway, "status", lambda: {"available": True, "provider": "local AI",
                                                        "capabilities": ["text/generate"], "local_only": True})
     client = TestClient(create_app())
     body = client.get("/ai/status").json()
-    assert body["provider"] == "AIAD" and body["local_only"] is True and "usage" in body
+    assert body["provider"] == "local AI" and body["local_only"] is True and "usage" in body
     for retired in ("/ai/llm-status", "/ai/gpu-stats", "/ai/usage", "/ai/metrics", "/capabilities"):
         assert client.get(retired).status_code == 404
 

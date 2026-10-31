@@ -248,7 +248,7 @@ def test_personal_position_can_adopt_one_exact_pending_idea_after_fresh_gates(de
     assert store.inbox.get(event_id)["status"] == "APPROVED" and len(store.links()) == 1
     active = _monitor(c, store).json()["active"][0]
     assert active["link"]["adopted_after_entry"] is True
-    assert active["source_label"] == "MIA idea · adopted after entry"
+    assert active["source_label"] == "Idea · adopted after entry"
 
 
 def test_adoption_refuses_ambiguous_or_nonmatching_personal_positions(demo):

@@ -17,9 +17,9 @@ from trades.storage import TradeRepository
 UTC = timezone.utc
 T0 = datetime(2026, 10, 22, 8, 5, tzinfo=UTC)   # 13:35 IST, SIMULATED
 RULE = {"status": "AVAILABLE", "basis": "RULE_LEVELS", "stop": 13.15, "targets": [17.0, 19.0], "method": "rule"}
-NO_PLAN = {"status": "NO_PLAN", "basis": None, "reasons": ["this position is not linked to an MIA idea"]}
+NO_PLAN = {"status": "NO_PLAN", "basis": None, "reasons": ["this position is not linked to an idea"]}
 PLAN = {"status": "AVAILABLE", "basis": "ALERTED_IDEA_PLAN", "stop": 13.40, "targets": [16.5, 18.5],
-        "idea_id": "750ba83d", "link_id": "lk", "method": "plan of MIA idea 750ba83d (linked automatically: ...)"}
+        "idea_id": "750ba83d", "link_id": "lk", "method": "plan of idea 750ba83d (linked automatically: ...)"}
 
 
 @pytest.fixture()

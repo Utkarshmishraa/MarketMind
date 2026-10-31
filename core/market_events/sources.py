@@ -86,7 +86,7 @@ class PoliteHttp:
         self._last: dict[str, float] = {}
         self._handshaken: set[str] = set()
         self.client = httpx.Client(
-            headers={"User-Agent": http_config.get("user_agent") or "MarketMind-MIA/1.0",
+            headers={"User-Agent": http_config.get("user_agent") or "MarketMind/1.0",
                      "Accept": "application/json,text/csv,text/html;q=0.9,*/*;q=0.8",
                      "Accept-Language": "en-US,en;q=0.9"},
             timeout=float(http_config.get("timeout_seconds", self.request_timeout)), follow_redirects=True, transport=transport)

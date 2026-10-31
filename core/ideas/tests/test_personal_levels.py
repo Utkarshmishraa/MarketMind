@@ -46,7 +46,7 @@ def test_option_levels_reuse_staged_engine_and_label():
                      risk=RISK, now=OPENED)
     contract = Contract("APLAPOLLO26OCT2140PE", 0, "APLAPOLLO", date(2026, 10, 27), 2140.0, "PE", 350)
     stop, targets, vol, invalidation = staged_levels(51.0, 2159.9, contract, OPENED, 45.0, PARAMS["staged"])
-    assert out["status"] == "AVAILABLE" and out["label"] == "MIA rule levels — decision support, not advice"
+    assert out["status"] == "AVAILABLE" and out["label"] == "Rule levels — decision support, not advice"
     assert out["stop"] == stop and out["targets"] == list(targets) and out["underlying_invalidation"] == invalidation
     assert out["config_version"] == PARAMS["config_version"] and out["inputs"]["implied_vol"] == vol
     risk = out["risk"]
@@ -124,7 +124,7 @@ def _app(tmp_path, service=None):
 def test_levels_route_fails_closed_when_kite_is_down(tmp_path):
     client, _ = _app(tmp_path)
     body = client.post("/api/ideas/levels", json=option_req()).json()
-    assert body["status"] == "UNAVAILABLE" and body["label"].startswith("MIA rule levels")
+    assert body["status"] == "UNAVAILABLE" and body["label"].startswith("Rule levels")
     assert any("catalogue" in n for n in body["notes"])
 
 
@@ -174,7 +174,7 @@ def test_personal_events_filed_as_personal_trade_with_label(tmp_path):
     assert ok.status_code == 200 and ok.json()["status"] == "accepted"
     item = store.inbox.get("p1")
     assert item["category"] == "PERSONAL_TRADE" and item["status"] == "ALERT_ONLY"   # T-229: never pending
-    assert item["message"].startswith("Your position (personal trade) — MIA rule levels, decision support only")
+    assert item["message"].startswith("Your position (personal trade) — rule levels, decision support only")
     assert client.post("/api/ideas/inbox/personal-events", json=event).status_code == 200  # idempotent
     bad = client.post("/api/ideas/inbox/personal-events", json={**event, "event_id": "p2", "category": "TRADE"})
     assert bad.status_code == 422

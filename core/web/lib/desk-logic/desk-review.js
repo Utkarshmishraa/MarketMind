@@ -289,7 +289,7 @@
     empty: s => `${s} · No closed session candles. Select an earlier session.`,
     emptyBox: s => `No closed session candles for ${s}. Pick an earlier session date.`,
     fail: m => `Kite replay unavailable: ${m}`,
-    failBox: m => `No replay chart: the historical candles come from Kite and Kite is not available (${m}). Log in from MIA Settings → Connect Zerodha, then press Load. Recorded sessions can still be reviewed under Triggered → Replay.`,
+    failBox: m => `No replay chart: the historical candles come from Kite and Kite is not available (${m}). Log in from Settings → Connect Zerodha, then press Load. Recorded sessions can still be reviewed under Triggered → Replay.`,
   });
   /** The session before today (IST) that the Day replay offers first (YYYY-MM-DD), from the served session days
    *  (schedule.session_days.days); '' when they cannot say (the trader picks). Time-awareness G10 #3: was the UTC date of

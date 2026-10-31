@@ -7,7 +7,7 @@ import {createLearnPreference} from '../ui/learn-preference';
 // D-001, D-006, T-353, T-400, T-885 (facts only: no personal account unit or budget).
 
 export const WHY = {
-  noStop: 'No stop is recorded for this position (neither the MIA rule stop nor yours), so the money at risk and trade R cannot be measured and no stop alert can fire. "Set my stop" records it for R and the outcome only; no order is placed.',
+  noStop: 'No stop is recorded for this position (neither the rule stop nor yours), so the money at risk and trade R cannot be measured and no stop alert can fire. "Set my stop" records it for R and the outcome only; no order is placed.',
   noStopClosed: 'No stop was recorded while this trade was open, so trade R is unknown. It is never imputed afterwards.',
   stopReached: 'The price is at or through the stop the risk is measured to. The line shows how far past the stop, what that costs, the time since and the quantity still to exit. Options have no SL-M: the exit is a limit order you place in Kite.',
   timeExit: 'The plan exit time (early_exit.yaml time_stop.last_exit_ist) has passed with the position still open. An intraday option still open after it is a classic avoidable loss. MIS positions are squared off by Zerodha at its MIS time.',
@@ -22,8 +22,8 @@ export const WHY = {
 };
 
 export const LEARN = {
-  alert: 'A trade that started from an MIA alert links back to it here, with the delay and the premium move against the chase limit.',
-  idea: 'For a trade of your own, the MIA rule levels are still computed: they show where the rules would put the stop and targets.',
+  alert: 'A trade that started from an alert links back to it here, with the delay and the premium move against the chase limit.',
+  idea: 'For a trade of your own, the rule levels are still computed: they show where the rules would put the stop and targets.',
   evidence: 'Evidence exists only for an Orchestrator idea: the checks as at approval and the backtest.',
   risk: 'trade R is measured from the stop recorded at entry. Moving the stop later never changes it; the move is shown as a fact.',
   approval: 'Only an Orchestrator idea has an approval. Your own trades show N/A here.',
@@ -36,7 +36,7 @@ export const GLOSSARY = [
   ['Kite cash and lots', 'Kite cash is your account cash as Kite last reported it, with its age.', 'Lots the cash allows = Kite cash ÷ the cash one lot needs. A fact, not a size instruction.', 'Kite margins (read-only)'],
   ['Fills basis', 'Entry, exit and P&L come from your executed fills, first in first out. Kite\'s day-average price is never used.', 'Gross until the close; net = gross − charges.', 'fill matching (fills_basis.py)'],
   ['Charges', 'Brokerage ₹20 per executed order + GST, STT 0.15% on the sell, exchange, SEBI and stamp duty.', 'Charged per order, so a partial exit pays brokerage again.', 'costs.yaml (zerodha.com/charges)'],
-  ['Stop and trail', 'The MIA rule stop (and its trail) and your own stop. Risk now uses the farther of the two from price; trade R uses the stop recorded at entry.', 'The MIA rule stop is preferred for trade R when both existed at entry.', 'Tracker stop used for risk'],
+  ['Stop and trail', 'The rule stop (and its trail) and your own stop. Risk now uses the farther of the two from price; trade R uses the stop recorded at entry.', 'The rule stop is preferred for trade R when both existed at entry.', 'Tracker stop used for risk'],
   ['Partial exit', 'Part of the position sold while the rest stays open. A leg runs flat to flat, so the realised part sits inside an open leg.', 'Realised today includes it; each exit order pays brokerage.', 'fills_basis.py'],
   ['Plan exit and MIS square-off', 'Plan exit 15:15 is your policy time for intraday plans (MIS, a contract expiring today, an intraday idea); a carried NRML option has no plan exit and shows its expiry, holding cost per day and gap risk instead. Zerodha squares off MIS F&O at its MIS time; NRML is not squared off. F&O trades to 15:40.', 'From early_exit.yaml, broker_rules.yaml and the session schedule.', 'broker_rules.yaml (Zerodha support)'],
   ['Exit slip', 'How far past the stop the exit filled: points, rupees and trade R.', 'A 1-2 point slip on a 16-point NIFTY ATM stop is 0.06-0.13 trade R.', 'Tracker exit_slip'],

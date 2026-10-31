@@ -218,7 +218,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(requested, [("GET", "127.0.0.1", "/api/market/option-chain/NIFTY")])
         self.assertEqual(response.json()["provider"], "KITE")
-        self.assertEqual(response.json()["provider_label"], "KITE via MIA Insight data")
+        self.assertEqual(response.json()["provider_label"], "KITE via Insight data")
         self.assertEqual(response.json()["source"], "KITE_LIVE")
         self.assertEqual(response.json()["strikes"][0]["strikePrice"], 25000)
 

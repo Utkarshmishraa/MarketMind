@@ -51,8 +51,8 @@ def test_exit_0_without_a_result_is_failed_for_a_job_that_must_produce_output(tm
 
 def test_nothing_present_is_failed_with_the_jobs_own_words(tmp_path):
     code, outcomes, _, _ = run(tmp_path, Writes(dict(produced=0, present=0, expected=67,
-                                                      detail="0 of 67 entered MIA ideas labelled")))
-    assert outcomes[0].status == FAILED and outcomes[0].reason == "produced nothing: 0 of 67 entered MIA ideas labelled"
+                                                      detail="0 of 67 entered Orchestrator ideas labelled")))
+    assert outcomes[0].status == FAILED and outcomes[0].reason == "produced nothing: 0 of 67 entered Orchestrator ideas labelled"
 
 
 def test_an_empty_session_with_nothing_expected_is_not_a_failure(tmp_path):

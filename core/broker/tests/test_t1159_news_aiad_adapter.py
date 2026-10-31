@@ -53,7 +53,7 @@ def stored(monkeypatch, tmp_path):
     market_feed._persist_snapshot([item], [], [])   # fixture setup writes the old store directly
 
     def no_network(_source):
-        raise AssertionError("the server must not fetch news while AIAD is the writer")
+        raise AssertionError("the server must not fetch news while the AI service is the writer")
 
     monkeypatch.setattr(market_feed, "_fetch_source", no_network)
     return db_path
@@ -166,13 +166,13 @@ def test_detail_route_reads_the_aiad_story(monkeypatch, stored):
 
 @pytest.mark.parametrize("answer, reason", [
     (httpx.ConnectError("connection refused"), "AI is off: start it on System"),   # T-1812
-    (httpx.ReadTimeout("slow"), "AIAD did not answer (ReadTimeout)"),
-    (FakeResponse(403, {"detail": "capability news/read is not granted"}), "AIAD refused the news read (HTTP 403)"),
-    (FakeResponse(200, {"schema_version": "aiad.news.v1", "status": "UNAVAILABLE", "reason": "no news has been ingested by AIAD yet",
-                        "items": []}), "no news has been ingested by AIAD yet"),
-    (FakeResponse(200, {"schema_version": "aiad.news.v2", "status": "OK"}), "AIAD answered an unknown news schema ('aiad.news.v2')"),
+    (httpx.ReadTimeout("slow"), "AI service did not answer (ReadTimeout)"),
+    (FakeResponse(403, {"detail": "capability news/read is not granted"}), "AI service refused the news read (HTTP 403)"),
+    (FakeResponse(200, {"schema_version": "aiad.news.v1", "status": "UNAVAILABLE", "reason": "no news has been ingested by the AI service yet",
+                        "items": []}), "no news has been ingested by the AI service yet"),
+    (FakeResponse(200, {"schema_version": "aiad.news.v2", "status": "OK"}), "AI service answered an unknown news schema ('aiad.news.v2')"),
     (FakeResponse(200, {"schema_version": "aiad.news.v1", "status": "OK", "items": [{"title": "no key"}]}),
-     "AIAD answered a malformed news page (KeyError)"),
+     "AI service answered a malformed news page (KeyError)"),
 ])
 def test_aiad_off_serves_the_stored_headlines_labelled_stale(monkeypatch, stored, answer, reason):
     aiad_answers(monkeypatch, answer)
@@ -197,7 +197,7 @@ def test_no_client_token_is_stale_too(monkeypatch, stored):
 
 def test_rollback_serves_the_server_feed_and_never_calls_aiad(monkeypatch, stored):
     monkeypatch.setenv("MARKETMIND_NEWS_WRITER", "server")
-    calls = aiad_answers(monkeypatch, AssertionError("AIAD must not be called"))
+    calls = aiad_answers(monkeypatch, AssertionError("AI service must not be called"))
     monkeypatch.setattr(market_feed, "list_news", lambda **kw: {"items": [], "total": 0, "fetchedAt": "t", "kw": kw})
     out = news_reader.list_news("IN", False, True, 1, 0, 18, True)
     assert out["freshness"]["source"] == "server" and out["kw"]["force"] is True and calls == []

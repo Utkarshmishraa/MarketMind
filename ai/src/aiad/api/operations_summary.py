@@ -272,12 +272,12 @@ def knowledge_view(metrics_fn: Callable[[], dict], indexed_since_fn: Callable[[s
 # of the frozen AIAD checkout (scripts/run-daily-reference.ps1); nothing starts it in the Docker stack, so "NO_RUNS" read
 # as "waiting for its 16:30 run" for days. Until it has a scheduler (owner decision) it says it has none.
 REFERENCE_NOT_SCHEDULED = ("Not scheduled on this machine: nothing starts it in the Docker stack (its old Windows task "
-                           "belonged to the retired AIAD checkout). Run it by hand with ai-router reference daily.")
+                           "belonged to the retired AI checkout). Run it by hand with ai-router reference daily.")
 
 
 def news_job(news_runs: list[dict], interval_seconds: int) -> dict[str, Any]:
     """T-2142: AIAD's news job (the one news writer since T-1159), from its own run records (news_runs)."""
-    return {"id": "aiad-news", "name": "Market news collection", "owner": "AIAD / News",
+    return {"id": "aiad-news", "name": "Market news collection", "owner": "AI / News",
             "interval_seconds": interval_seconds, "status": news_runs[0]["status"] if news_runs else "NO_RUNS",
             "last_run_at": news_runs[0]["at"] if news_runs else None,
             "result": {k: news_runs[0].get(k) for k in ("sources_ok", "sources_total", "stored", "new")} if news_runs else {},
@@ -289,12 +289,12 @@ def news_job(news_runs: list[dict], interval_seconds: int) -> dict[str, Any]:
 def refresh_job(runs: list[dict]) -> dict[str, Any]:
     """T-2143: the knowledge index refresh, started by MIA's after-close chain (job knowledge_refresh)."""
     keep = ("documents", "chunks", "fts_added", "fts_removed", "cache_expired", "seconds", "newest_document_at")
-    return {"id": "aiad-knowledge-refresh", "name": "Knowledge index refresh", "owner": "AIAD / Knowledge",
+    return {"id": "aiad-knowledge-refresh", "name": "Knowledge index refresh", "owner": "AI / Knowledge",
             "interval_seconds": None, "status": runs[0]["status"] if runs else "NO_RUNS",
             "last_run_at": runs[0]["at"] if runs else None,
             "result": {k: runs[0].get(k) for k in keep} if runs else {},
             "history": [{"at": r["at"], "status": r["status"], **{k: r.get(k) for k in keep}} for r in runs],
-            "coverage": "Once per session in the after-close chain (MIA job knowledge_refresh): repairs and merges the "
+            "coverage": "Once per session in the after-close chain (after-close job knowledge_refresh): repairs and merges the "
                         "search index on the CPU (hashed vectors; no GPU or embedding model needed)."}
 
 
@@ -331,15 +331,15 @@ def jobs_view(conn: sqlite3.Connection, intake_runs: list[dict], *, news: dict[s
                         "ORDER BY id DESC LIMIT 20").fetchall()
     runs = intake_runs
     return ([news] if news else []) + [
-        {"id": "aiad-knowledge-intake", "name": "Decision evidence intake", "owner": "AIAD / Knowledge",
+        {"id": "aiad-knowledge-intake", "name": "Decision evidence intake", "owner": "AI / Knowledge",
          "interval_seconds": None, "status": runs[0]["status"] if runs else "NO_RUNS",
          "last_run_at": runs[0]["at"] if runs else None,
          "history": [{"at": r["at"], "status": r["status"], "observed": r.get("observed"),
                       "indexed": r.get("indexed"), "error_count": len(r.get("errors") or [])} for r in runs],
-         "coverage": runs[0]["coverage"] if runs else "No fixed interval is published by AIAD."},
+         "coverage": runs[0]["coverage"] if runs else "No fixed interval is published by the AI service."},
         refresh_job(refresh_runs or []),
-        {"id": "aiad-reference-daily", "name": "Daily reference comparison (Liquide vs MIA)",
-         "owner": "AIAD / Reference", "interval_seconds": None,
+        {"id": "aiad-reference-daily", "name": "Daily reference comparison (Liquide vs MarketMind)",
+         "owner": "AI / Reference", "interval_seconds": None,
          "status": refs[0][2] if refs else "NOT_SCHEDULED", "last_run_at": refs[0][1] if refs else None,
          "history": [{"at": r[1], "session": r[0], "status": r[2]} for r in refs],
          "coverage": REFERENCE_NOT_SCHEDULED + " NO_REFERENCE means no alerts were recorded."},

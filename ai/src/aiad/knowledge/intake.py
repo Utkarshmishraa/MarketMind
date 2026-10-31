@@ -45,7 +45,7 @@ def _index(kind: str, key: str, evidence: dict[str, Any], received: str) -> bool
         source_type=kind, source_key=identity, title=f'{kind.replace("_", " ")} · {key}', body=raw,
         symbol=str(evidence.get("instrument") or evidence.get("symbol") or ""),
         published_at=str(evidence.get("created_at") or evidence.get("generated_at") or evidence.get("as_of") or received),
-        source_name="MIA Orchestrator HTTP evidence",
+        source_name="Orchestrator HTTP evidence",
         metadata={"external_id": key, "payload_sha256": sha256(raw.encode()).hexdigest(), "received_at": received,
                   "mode": evidence.get("mode", "UNKNOWN")})
     return bool(result.get("updated")) and not result.get("locked")

@@ -15,7 +15,7 @@ def evidence_of(prompt: str):
 
 
 def big_evidence():
-    return {"note": "MIA evidence (SIMULATED)", "data_mode": "SIMULATED", "session": "2026-10-15",
+    return {"note": "Orchestrator evidence (SIMULATED)", "data_mode": "SIMULATED", "session": "2026-10-15",
             "focus": {"idea_id": "i-1", "entry": 100, "stop": 80},
             "session_totals": {"ideas_total": 120, "ideas_complete": True, "ideas_by_status": {"LAPSED": 120},
                                "decisions_total": 60, "decisions_complete": True,

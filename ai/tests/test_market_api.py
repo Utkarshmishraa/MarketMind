@@ -81,7 +81,7 @@ def test_status_when_mia_is_down_is_a_clean_unreachable_not_an_error(env):
     client, state, _ = env
     state["down"] = True
     body = client.get("/v1/market/status", headers=H).json()
-    assert body["reachable"] is False and body["detail"] == "MIA is not reachable" and body["nifty_context"] is None
+    assert body["reachable"] is False and body["detail"] == "The Orchestrator is not reachable" and body["nifty_context"] is None
     assert "abc123" not in json.dumps(body)
 
 
@@ -127,7 +127,7 @@ def test_analytics_surface_a_down_mia_and_a_down_tracker_as_502_with_safe_text(e
     client, state, _ = env
     state["down"] = True
     r = client.get("/v1/market/analytics", headers=H)
-    assert r.status_code == 502 and r.json()["detail"] == "MIA could not provide paper trades: MIA is not reachable" and "abc123" not in r.text
+    assert r.status_code == 502 and r.json()["detail"] == "The Orchestrator could not provide paper trades: The Orchestrator is not reachable" and "abc123" not in r.text
     state["down"] = False
     state["trades"] = {"status": "TRADE_TRACKER_UNAVAILABLE", "items": "x"}
     assert client.get("/v1/market/analytics", headers=H).status_code == 502
@@ -159,7 +159,7 @@ def test_explain_when_mia_is_down_is_an_error_event_and_makes_no_model_call(env)
     state["down"] = True
     with client.stream("POST", "/v1/market/explain", json={}, headers=H) as r:
         ev = events(r)
-    assert ev[-1] == {"type": "error", "code": "MIA", "message": "MIA is not reachable"} and seen == []
+    assert ev[-1] == {"type": "error", "code": "MIA", "message": "The Orchestrator is not reachable"} and seen == []
 
 
 def test_explain_validates_its_input(env):
@@ -174,4 +174,4 @@ def test_a_mia_url_that_points_at_the_internet_is_refused(tmp_path):
     migrate(connect(db))
     client = TestClient(create_app("tok", db_path=db, mia_url="http://example.com"), base_url="http://127.0.0.1:8766")
     r = client.get("/v1/market/status", headers=H)
-    assert r.status_code == 503 and r.json()["detail"] == "MIA URL host must be localhost or a private IP address"
+    assert r.status_code == 503 and r.json()["detail"] == "Orchestrator URL host must be localhost or a private IP address"

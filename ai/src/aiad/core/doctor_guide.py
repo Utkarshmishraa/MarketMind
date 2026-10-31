@@ -84,7 +84,7 @@ def doctor_guide_prompt() -> str:
         "- Exit code is 0 when Ollama is reachable, exit code 1 when it is not.\n"
         "- Warnings you must explain, each with what to do:\n"
         "  1. Ollama is not reachable: start Ollama yourself; no cloud fallback is used.\n"
-        "  2. No Qwen-family model installed: install one yourself with the Ollama CLI; AIAD never "
+        "  2. No Qwen-family model installed: install one yourself with the Ollama CLI; the AI service never "
         "downloads models automatically.\n"
         "  3. Cloud-backed Ollama models detected: they are excluded from LOCAL_ONLY.\n"
         "  4. Ollama endpoint is not loopback: inference is not verified local or private.\n"

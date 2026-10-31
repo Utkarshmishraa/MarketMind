@@ -28,7 +28,7 @@ REQ = httpx.Request("POST", "http://ai:8766/v1/intelligence/analyze")
 def test_off_only_when_no_connection_on_an_on_demand_host(monkeypatch, mode, exc, off):
     monkeypatch.setenv("MARKETMIND_AI_MODE", mode)
     assert ai_state.is_off(exc) is off
-    assert ai_state.unreachable_reason(exc) == (ai_state.AI_OFF_TEXT if off else f"AIAD unreachable: {type(exc).__name__}")
+    assert ai_state.unreachable_reason(exc) == (ai_state.AI_OFF_TEXT if off else f"AI service unreachable: {type(exc).__name__}")
 
 
 def test_orchestrator_ai_calls_raise_the_off_text(monkeypatch):

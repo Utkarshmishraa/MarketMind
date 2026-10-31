@@ -101,7 +101,7 @@ def test_t1323_mia_counts_live_only_and_labelled():
     m = body()["mia"]
     assert (m["ideas_alerted"], m["t1_before_stop"], m["stopped"], m["open"]) == (3, 1, 1, 1)
     assert m["net_after_costs"] == 400.0 and m["excluded_non_live"] == 1
-    assert m["label"] == "MIA paper ideas (simulated fills, not your trades)"
+    assert m["label"] == "Paper ideas (simulated fills, not your trades)"
 
 
 def test_t1323_overlap_same_underlying_and_side():

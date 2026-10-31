@@ -41,5 +41,5 @@ def test_provider_label_comes_from_the_model_path_not_a_constant():
     assert cloud["location"] == "cloud" and cloud["model"] == "claude-cli" and "cloud" in cloud["label"]
     assert "local" not in cloud["label"]
     local = provider({"model_path": [{"model_id": "qwen3:14b", "location": "local"}]})
-    assert local["label"] == "qwen3:14b via AIAD (local model)"
+    assert local["label"] == "qwen3:14b (local model)"
     assert provider({})["location"] == "unknown"

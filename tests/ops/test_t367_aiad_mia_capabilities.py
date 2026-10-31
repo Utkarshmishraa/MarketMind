@@ -60,7 +60,7 @@ def mia_calls() -> set[str]:
 
 def test_every_mia_call_to_aiad_is_listed():
     unknown = mia_calls() - set(ROUTES)
-    assert not unknown, f"a new MIA -> AIAD call: map it to its capability in ROUTES (and the grant list): {unknown}"
+    assert not unknown, f"a new MIA -> AI service call: map it to its capability in ROUTES (and the grant list): {unknown}"
 
 
 def test_the_route_table_matches_aiad():

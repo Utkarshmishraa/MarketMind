@@ -851,7 +851,7 @@ def create_app(
                 "source": None,
                 "indices": [],
                 "orchestrator": {"status": "UNAVAILABLE", "observed_at": None, "feed": "INSIGHT_DATA",
-                                 "label": "Kite via MIA Insight data (unavailable)", "note": str(exc)},
+                                 "label": "Kite via Insight data (unavailable)", "note": str(exc)},
             }
 
     @app.get("/api/market/quotes")
@@ -1145,7 +1145,7 @@ def create_app(
                 "instrument": symbol,
                 "status": "UNAVAILABLE",
                 "provider": "KITE",
-                "provider_label": "Kite via MIA Insight data (unavailable)",
+                "provider_label": "Kite via Insight data (unavailable)",
                 "strikes": [],
                 "reason": str(exc),
             }
@@ -1154,7 +1154,7 @@ def create_app(
             **payload,
             "instrument": payload.get("symbol") or symbol,
             "provider": provider,
-            "provider_label": f"{provider} via MIA Insight data",
+            "provider_label": f"{provider} via Insight data",
         }
 
     @app.get("/api/ideas/history")

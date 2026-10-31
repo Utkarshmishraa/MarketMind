@@ -27,7 +27,7 @@ from ideas.operations import Operations
 from ideas.storage import Repository
 
 LOGIN_HEADERS = {"Retry-After": "60", "X-MarketMind-Unavailable": "kite-login"}
-EXPIRED_BODY = {"detail": "Kite session expired: log in again from MIA Settings", "status": "TOKEN_EXPIRED",
+EXPIRED_BODY = {"detail": "Kite session expired: log in again from Settings", "status": "TOKEN_EXPIRED",
                 "provider": "KITE"}
 
 

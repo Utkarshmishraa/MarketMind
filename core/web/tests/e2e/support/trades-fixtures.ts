@@ -41,9 +41,9 @@ function closedReviewOf(slipped: boolean) {
   const check = (id: string, label: string, status: string, detail: string) => ({id, label, status, detail});
   return {verdict: slipped ? 'RULES_BROKEN' : 'PARTLY_CHECKED', broken: slipped ? ['exitStop'] : [],
     learn: slipped ? 'Exit past the stop cost ₹1,500.00 (0.50 trade R): exit with a limit order when the stop is reached.' : 'Nothing broken.',
-    checks: [check('stop', 'Stop recorded at entry', 'KEPT', 'MIA rule stop 4.00'),
+    checks: [check('stop', 'Stop recorded at entry', 'KEPT', 'rule stop 4.00'),
       check('window', 'Entry inside 09:15–15:15', 'KEPT', 'entry 10:02 (risk.yaml last_new_entry_time_ist: the spot freezes at 15:15)'),
-      check('chase', 'Fill within the chase limit 10%', 'N/A', 'personal trade, no MIA alert linked'),
+      check('chase', 'Fill within the chase limit 10%', 'N/A', 'personal trade, no alert linked'),
       slipped ? check('exitStop', 'Exit at or before the stop', 'BROKEN', 'exit 3.70 was 0.30 pts past the stop 4.00: ₹1,500.00 = 0.50 trade R')
         : check('exitStop', 'Exit at or before the stop', 'KEPT', 'stop not reached'),
       check('plan', 'Exit before the plan time 15:15', 'KEPT', 'exit 10:40 (early_exit.yaml)'),

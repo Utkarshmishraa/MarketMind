@@ -7,7 +7,7 @@ import { formatNumber } from './ui-core/intl-cache.js';
 import { addDays, dayState } from './market-calendar.js';
 
 export const PERSONAL_LABEL = 'Personal trade';
-export const LEVELS_LABEL = 'MIA rule levels — decision support, not advice';
+export const LEVELS_LABEL = 'Rule levels — decision support, not advice';
 export const DASH = '—';
 
 export const isNum = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
@@ -382,7 +382,7 @@ export function outcomeLabel(t = {}) {
   const code = t.outcome;
   if (!code) return { label: DASH, title: undefined, noStop: false };
   const noStop = code === 'NO_STOP_RECORDED' || code === 'NO_LEVELS';
-  const src = t.stop_source === 'USER' ? ' (your stop)' : t.stop_source === 'MIA_RULE' ? ' (MIA rule stop)' : '';
+  const src = t.stop_source === 'USER' ? ' (your stop)' : t.stop_source === 'MIA_RULE' ? ' (rule stop)' : '';
   return { label: `${OUTCOME_WORDS[code] || eventName(code)}${noStop ? '' : src}`, noStop,
     title: noStop ? `No stop was recorded for this trade${t.no_stop_reason ? `: ${t.no_stop_reason}` : ''}. R is unknown. Set your own stop on an open position (Open positions → expand → "Set my stop").` : undefined };
 }

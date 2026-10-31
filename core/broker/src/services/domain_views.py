@@ -180,7 +180,7 @@ def get_settings_view() -> dict:
     scheduler_value = f"Enabled ({scheduler.get('intervalMinutes', '?')}m)" if scheduler.get("enabled") else "Disabled"
 
     settings = [
-        {"key": "AI", "value": "Provided by AIAD (models, GPU and knowledge are managed there)"},
+        {"key": "AI", "value": "Provided by the AI service (models, GPU and knowledge are managed there)"},
         {"key": "Scheduler", "value": scheduler_value},
         {"key": "Database Size", "value": _human_bytes(db.get("sizeBytes", 0))},
         {"key": "Storage Cap (GB)", "value": str(db.get("storageMaxGb", 0))},
@@ -194,7 +194,7 @@ def get_settings_view() -> dict:
             "service": str(service.get("name", "server")),
             "port": int(service.get("port", 8000)),
             "scheduler": scheduler_value,
-            "ai": "AIAD",
+            "ai": "AI service",
             "dbSizeBytes": int(db.get("sizeBytes", 0)),
         },
         "settings": settings,

@@ -66,7 +66,7 @@ class Upstream:
             moved = bool(trail and trail.get("peak", 0) >= 55.5)
             stop = 54.25 if moved else 42.0
             return httpx.Response(200, json={
-                "status": "AVAILABLE", "label": "MIA rule levels — decision support, not advice", "stop": 42.0,
+                "status": "AVAILABLE", "label": "Rule levels — decision support, not advice", "stop": 42.0,
                 "targets": [60.0, 65.0, 72.0], "underlying_invalidation": 2178.0, "method": "staged.staged_levels",
                 "config_version": "abc", "entry_price": 51.0,
                 "trailing": {"mode": "apply", "step_r": 0.5, "lock_r": 0.75, "moved": moved, "trailing_stop": stop,
@@ -133,7 +133,7 @@ def test_open_levels_once_events_deduped_and_delivered(setup):
     assert view["underlying_as_of"] == (NOW + timedelta(minutes=1)).isoformat()
     assert view["underlying_source"] == "SIGNAL_ENGINE"
     assert view["underlying_reason"] is None
-    assert view["levels"]["label"] == "MIA rule levels — decision support, not advice"
+    assert view["levels"]["label"] == "Rule levels — decision support, not advice"
     assert view["risk"]["rupees_to_stop"] == 6300.0 and "one_r" not in view["risk"]   # T-887: no personal 1R
     assert "within_limit" not in view["risk"] and "per_trade_limit" not in view["risk"]
     # asked once per new position; T-1338: a minute later the young leg only checks whether it is linked to an idea
@@ -335,7 +335,7 @@ def test_t1115_a_trailed_stop_hit_is_a_trailing_stop_hit_with_its_history(setup)
     assert types(tracker) == ["PERSONAL_OPENED", "TARGET_1_HIT", "TRAIL_MOVED", "TRAILING_STOP_HIT"]
     hit = upstream.inbox[-1]
     assert hit["event_type"] == "TRAILING_STOP_HIT"
-    assert "at or through the MIA trailing stop 54.25 (trailed from 42, last moved at 10:05 IST)" in hit["message"]
+    assert "at or through the rule trailing stop 54.25 (trailed from 42, last moved at 10:05 IST)" in hit["message"]
     trail = hit["detail"]["trail"]
     assert (trail["initial_stop"], trail["stop"], trail["moves"]) == (42.0, 54.25, 1)
     assert [(m["from"], m["to"]) for m in trail["history"]] == [(42.0, 54.25)]
@@ -379,7 +379,7 @@ def test_t2003_one_stop_in_force_owner_plan_then_gtt_then_mia_rule():
     gtt = {"status": "AVAILABLE", "triggers": [{"label": "STOP_TRIGGER", "trigger": 89.6, "price": 89.0,
                                                 "covers_position": True}]}
     rule = {"side": "BUY", "levels": {"status": "AVAILABLE", "stop": 133.4, "targets": [200.0]}, "current_stop": 133.4}
-    assert stop_in_force(rule) == {"stop": 133.4, "source": "MIA_RULE", "label": "MIA rule stop"}
+    assert stop_in_force(rule) == {"stop": 133.4, "source": "MIA_RULE", "label": "the rule stop"}
     with_gtt = {**rule, "broker_gtt": gtt}
     assert stop_in_force(with_gtt)["stop"] == 89.6 and stop_in_force(with_gtt)["source"] == "BROKER_GTT"
     planned = {**with_gtt, "user_plan": {"stop": 120.0}}
@@ -418,7 +418,7 @@ def test_t1115_an_untrailed_stop_hit_stays_the_plain_stop_hit(setup):
     upstream.ltp = 41.0
     run(sync(upstream, tracker, NOW + timedelta(minutes=1)))
     hit = upstream.inbox[-1]
-    assert hit["event_type"] == "STOP_HIT" and "the MIA rule stop 42.0" in hit["message"] and "detail" not in hit
+    assert hit["event_type"] == "STOP_HIT" and "the rule stop 42.0" in hit["message"] and "detail" not in hit
 
 
 def test_failed_read_never_closes_or_emits(setup):
@@ -924,7 +924,7 @@ def test_closed_leg_lots_are_its_quantity_over_the_lot_size_not_the_last_kite_ro
     assert tracker.positions(NOW, "closed")["items"][0]["lots"] == 2
     inputs = tracker.positions(NOW, "closed")["items"][0]["risk_inputs"]
     assert inputs["charges"] is not None and inputs["charges_basis"] == "FILLS_ORDER_IDS"
-    assert inputs["charges_source"].startswith("MIA estimate: config/costs.yaml")
+    assert inputs["charges_source"].startswith("Estimate: config/costs.yaml")
 
 
 def test_verdict_lists_broken_advisory_rules_instead_of_within_rules_and_keeps_the_action(setup):

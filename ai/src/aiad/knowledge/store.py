@@ -1224,7 +1224,7 @@ def import_from_sqlite(source_path: str, *, merge: bool = False) -> dict:
     with _DB_LOCK, _connect_db() as conn:
         existing = conn.execute("SELECT COUNT(1) FROM rag_documents").fetchone()[0]
         if existing and not merge:
-            raise RuntimeError("AIAD knowledge store is not empty; use --merge to add only missing documents")
+            raise RuntimeError("AI knowledge store is not empty; use --merge to add only missing documents")
         conn.execute("ATTACH DATABASE ? AS src", (f"file:{source_path}?mode=ro",))
 
         def shared(table, drop=()):

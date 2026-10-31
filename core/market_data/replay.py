@@ -50,7 +50,7 @@ def create_replay_app(tape_dir: Path | str, clock: ReplayClock) -> FastAPI:
         raise FileNotFoundError(f"no recorded option-quote tape for {session} in {folder}")
     tape = TapeReplay(paths)
     label = f"REPLAY of {session}: recorded quotes, Kite is never contacted"
-    app = FastAPI(title="MIA Insight data (REPLAY)")
+    app = FastAPI(title="Insight data (REPLAY)")
     app.state.tape, app.state.clock = tape, clock
 
     def replay_meta() -> dict:
