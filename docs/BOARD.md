@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 31 Oct 2026 15:12 IST (after `f0651f51b`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 31 Oct 2026 15:14 IST (after `58a6a9686`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 3 | 367 | 9 | 101 | 935 |
-| Codex |  | 126 |  |  | 244 |
+| Claude | 3 | 367 | 9 | 100 | 935 |
+| Codex |  | 126 |  | 3 | 244 |
 | User |  | 1 | 1 | 1 | 8 |
-| **All (1806)** | **3** | **494** | **10** | **102** | **1187** |
+| **All (1808)** | **3** | **494** | **10** | **104** | **1187** |
 
 **In Progress:** T-2532 (Claude), T-2307 (Claude), T-2315 (Claude)
 
@@ -1137,7 +1137,9 @@ history. MIA's **Development** page reads this file.
 | T-2530 | P3 S3 · alert_review.exit_event treats only terminal kinds as an exit; an idea that ended on a final staged target shows no exit in alert review | Claude | TODO | T-1653 agent 31 Oct: use event_kinds.closes_idea(kind, final) there too; changes review behaviour, so test with a staged-target fixture and check the review counts. Test: `pytest ideas alert_review tests`. |
 | T-2531 | P2 S3 · Pre-commit hook must refuse merge conflict markers (merge 4fbbf79bb committed them; fixed in 8dcb0fcdc) | Claude | IN REVIEW; pre-commit refuses staged conflict marker lines; test_t1705_regen 10 passed (new case fails on the old hook) | 31 Oct: a failed file write during conflict resolution left <<<<<<< / >>>>>>> in tests/ops/test_app_mvc_migration_inventory.py and git add + commit accepted it. Add a marker check for staged files to .githooks/pre-commit (and the dev gate), with a test. Test: `hook test + scripts tests`. |
 | T-2532 | P1 S2 · System and Backtest cards show rows of sentences; make every row a short answer, sentence in the drawer (owner 31 Oct) | Claude | IN PROGRESS | Owner 31 Oct (multiple choice: 'Rows of sentences'; 'check all pages under system and backtest'): cards list 'label · full sentence' rows (System Health Trading readiness: 'Kite login · Kite login needed: the token has expired', 'Market data · Market closed: last update 23 h 47 min ago; nothing new until the next session'; Dashboard Last session links). All 10 views (System Health, Kite and accounts, Services and jobs, Storage and settings, AI; Backtest Idea types, Paper, Tuning, Test a day, My strategies): each row = short label + 1-3 word state/number + urgency dot; the sentence in the drawer; a guard caps card-face row words. Test: `Vitest system/backtest/paper tests + guard; live look at 1366`. |
-| T-2533 | P3 S3 · User-facing text still says 'Orchestrator' (the old name of the ideas service): plain words | Claude | TODO | After T-2508 wording (31 Oct): e.g. 'Reading Orchestrator evidence…', 'The Orchestrator is not reachable'. Use 'the ideas service' / plain words; extend the codename guards to 'Orchestrator' and 'Signal engine' on user-facing strings. Test: `Vitest t2508-no-codenames + test_t2508_no_codenames.py`. |
+| T-2533 | P3 S3 · User-facing text still says 'Orchestrator' (the old name of the ideas service): plain words | Codex | TODO | After T-2508 wording (31 Oct): e.g. 'Reading Orchestrator evidence', 'The Orchestrator is not reachable'. Use 'the ideas service' / plain words; extend the codename guards to 'Orchestrator' and 'Signal engine' on user-facing strings. Test: `Vitest t2508-no-codenames + test_t2508_no_codenames.py`. CODEX SCOPE (lead 31 Oct): web strings only, outside components/system, components/backtesting, components/paper-ledger, components/ai (agent glance owns those) and outside tests/e2e. Files: the components/lib strings that show 'Orchestrator' or 'Signal engine' to a user, plus core/web/tests/t2508-no-codenames.test.js (add both words). Acceptance: no user-visible 'Orchestrator' / 'Signal engine' in core/web outside the excluded folders; the guard fails on the old strings. Test: Vitest t2508-no-codenames + every test asserting a changed string (rg the old words). |
+| T-2534 | P3 S3 · Holdings stock pop-up draws its own candle chart (duplicate of Charts): replace with 'Open in Charts ›' | Codex | TODO | From T-2454 (1). core/web/components/StockAnalysisModal.jsx draws components/holdings/CandleChart + IndicatorChart, duplicating the Charts page. Replace the chart block with one link 'Open <symbol> in Charts ›' (/chart?symbol=...); keep the decision panel. Delete CandleChart / IndicatorChart and their CSS/tests if nothing else imports them (rg -w). Acceptance: no chart code in the modal; the link opens Charts for the symbol; no dead files. Test: `Vitest: tests that import StockAnalysisModal or holdings charts (rg -l) + fact-homes.test.ts`. |
+| T-2535 | P3 S3 · core/AGENTS.md and ai/AGENTS.md service tables still use old names (Server API, Orchestrator, Trade Tracker, Insight data, Signal engine) | Codex | TODO | After T-2508 (31 Oct) the services are broker, ideas, trades, market-data, collector (compose names). Update the two tables and their safety lines to the new names, keeping every rule word for word otherwise. Docs only. Test: `pytest tests/ops/architecture (doc guards) + bash scripts/cleanup-check.sh`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
 | T-2481 | P2 · [perf] read status over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
@@ -3078,6 +3080,8 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2531 | 2026-10-31 |  | 2026-10-31 |  |
 | T-2532 | 2026-10-31 | 2026-10-31 |  |  |
 | T-2533 | 2026-10-31 |  |  |  |
+| T-2534 | 2026-10-31 |  |  |  |
+| T-2535 | 2026-10-31 |  |  |  |
 | T-2479 | 2026-10-30 |  |  |  |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  |  |
