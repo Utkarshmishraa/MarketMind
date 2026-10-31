@@ -9,6 +9,13 @@ the contracts it will read next (the engine's lease lasts ``leases.ttl_s``, 5 mi
 * tier C: today's option ideas still waiting for their entry (the service's ENTRY_PENDING_STATUSES; T-1148: WATCH_ONLY
   was missing). These are the Desk's cards and what its quick view opens, so every contract a reader quotes is held.
 
+T-2430: with ``ideas.option_bars_lease_picks`` on (default off) and ``ideas.option_bars_source`` measure or stream, the
+fast pass also leases (tier C, ``PICK_LEASE_TTL_S``) the contracts it is about to read for its hot symbols (the staged
+picks: one option-series read per pick per minute, 30 Oct 4,966 rate-limited history requests), right before reading
+them (``lease_picks``), so their bars come from the stream and the live measure compares them. At most
+``ideas.option_bars_pick_lease_max`` picks are held at once (no code default: unset or invalid = no pick lease), so
+picks can never fill the engine's lease cap (leases.max_contracts) and crowd out a position's tier-D lease.
+
 The engine then subscribes them on its one Kite WebSocket, records their tick tape (so a replay can prove stage 3)
 and builds their 1-minute bars. Reading those bars is a separate switch (``ideas.option_bars_source``, default
 kite_history): leasing changes no idea, no entry and no exit. Lease failures are logged at most once a minute and never
@@ -29,6 +36,10 @@ _log = logging.getLogger(__name__)
 ENGINE_URL_ENV = "SIGNAL_ENGINE_URL"
 TIMEOUT_S = 1.5
 LEASE_TTL_S = 300.0                 # the engine's default (config/signal_engine.yaml leases.ttl_s)
+# T-2430: a fast-pass pick is renewed by every pass that picks it (one a minute); two missed passes end it, so a strike
+# the pass moved away from frees its room (leases.max_contracts) sooner than an idea's. UNCALIBRATED, a load control.
+PICK_LEASE_TTL_S = 150.0
+PICK_RENEW_S = 45.0                 # a pick renewed this recently is not posted again within the pass (chunks repeat)
 MAX_PER_CALL = 200                  # the engine's per-request limit
 OPTION_EXCHANGES = ("NFO", "BFO")
 WAITING = ("PENDING", "APPROACHING", "WATCH")
@@ -74,9 +85,23 @@ def lease_targets(active_ideas: list[dict], today_ideas: list[dict], entered_lin
     return {"D": held, "C": waiting}
 
 
-def enabled(params: dict | None) -> bool:
-    value = (params or {}).get("option_bars_lease", True)
+def _on(value) -> bool:
     return value is True or str(value).strip().lower() in ("true", "1", "yes", "on")
+
+
+def enabled(params: dict | None) -> bool:
+    return _on((params or {}).get("option_bars_lease", True))
+
+
+def pick_lease_max(params: dict | None) -> int:
+    """T-2430: how many fast-pass picks may hold a lease at once. 0 (no pick lease) unless
+    ``ideas.option_bars_lease_picks`` is on and ``ideas.option_bars_pick_lease_max`` is a whole number >= 0 (no code
+    default: a missing or invalid value fails closed)."""
+    params = params or {}
+    value = params.get("option_bars_pick_lease_max")
+    if not _on(params.get("option_bars_lease_picks", False)) or isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    return max(0, value)
 
 
 class StreamLeases:
@@ -85,8 +110,10 @@ class StreamLeases:
     def __init__(self, base: str | None = None, clock=clk.monotonic) -> None:
         self._base, self._clock = base, clock
         self._logged_at = -1e18
-        self.counters = {"renewals": 0, "leased": 0, "refused": 0, "failed": 0, "last_tokens": 0}
+        self.counters = {"renewals": 0, "leased": 0, "refused": 0, "failed": 0, "last_tokens": 0,
+                         "pick_leased": 0, "pick_refused": 0, "pick_over_max": 0}
         self.last_refused: dict[str, str] = {}
+        self._picked: dict[int, float] = {}          # T-2430: pick token -> when its lease was last posted
 
     def base(self) -> str:
         if self._base:
@@ -100,28 +127,32 @@ class StreamLeases:
             self._logged_at = now
             _log.warning(text, *args)
 
+    async def _post(self, client, tier: str, contracts: dict[int, str], ttl_s: float, out: dict) -> None:
+        """POST ``contracts`` as ``tier`` leases (MAX_PER_CALL a request) into ``out``. Never raises."""
+        rows = [{"token": t, "symbol": s} for t, s in sorted(contracts.items())]
+        for i in range(0, len(rows), MAX_PER_CALL):
+            try:
+                response = await client.post(f"{self.base()}/leases", timeout=TIMEOUT_S, headers=service_headers(),
+                                             json={"contracts": rows[i:i + MAX_PER_CALL], "tier": tier, "ttl_s": ttl_s})
+                body = response.json() if getattr(response, "status_code", 0) == 200 else None
+            except Exception as exc:   # noqa: BLE001 - leasing is an optimisation; a pass never fails on it
+                body, error = None, type(exc).__name__
+            else:
+                error = f"HTTP {getattr(response, 'status_code', 0)}"
+            if not isinstance(body, dict):
+                out["failed"] += 1
+                self._warn("stream_lease_failed tier=%s error=%s", tier, error)
+                continue
+            out["leased"] += len(body.get("started") or []) + len(body.get("renewed") or [])
+            out["refused"].update({str(k): str(v) for k, v in (body.get("refused") or {}).items()})
+
     async def renew(self, client, targets: dict[str, dict[int, str]], ttl_s: float = LEASE_TTL_S) -> dict:
         """One POST per tier (D first, so it is never refused for room a C lease took). Never raises."""
         out = {"leased": 0, "refused": {}, "failed": 0}
         if client is None:
             return out
         for tier in ("D", "C"):
-            rows = [{"token": t, "symbol": s} for t, s in sorted((targets.get(tier) or {}).items())]
-            for i in range(0, len(rows), MAX_PER_CALL):
-                try:
-                    response = await client.post(f"{self.base()}/leases", timeout=TIMEOUT_S, headers=service_headers(),
-                                                 json={"contracts": rows[i:i + MAX_PER_CALL], "tier": tier, "ttl_s": ttl_s})
-                    body = response.json() if getattr(response, "status_code", 0) == 200 else None
-                except Exception as exc:   # noqa: BLE001 - leasing is an optimisation; a pass never fails on it
-                    body, error = None, type(exc).__name__
-                else:
-                    error = f"HTTP {getattr(response, 'status_code', 0)}"
-                if not isinstance(body, dict):
-                    out["failed"] += 1
-                    self._warn("stream_lease_failed tier=%s error=%s", tier, error)
-                    continue
-                out["leased"] += len(body.get("started") or []) + len(body.get("renewed") or [])
-                out["refused"].update({str(k): str(v) for k, v in (body.get("refused") or {}).items()})
+            await self._post(client, tier, targets.get(tier) or {}, ttl_s, out)
         self.counters["renewals"] += 1
         self.counters["leased"] = out["leased"]
         self.counters["refused"] = len(out["refused"])
@@ -130,5 +161,36 @@ class StreamLeases:
         self.last_refused = dict(list(out["refused"].items())[:20])
         if out["refused"]:
             self._warn("stream_lease_refused count=%d reasons=%s", len(out["refused"]),
+                       ",".join(sorted(set(out["refused"].values()))))
+        return out
+
+    async def lease_picks(self, client, picks: dict[int, str], max_leases: int) -> dict:
+        """T-2430: lease the fast pass's picked contracts (tier C, PICK_LEASE_TTL_S) before the pass reads their bars;
+        a pick posted within PICK_RENEW_S is skipped. At most ``max_leases`` picks are held at once (a pick counts until
+        its lease can have run out): a held pick is renewed, a new one only while there is room; the rest are not sent
+        (``pick_over_max``). Never raises; a pick not leased, or refused (CAP, WATCH_CAP), only means its bars keep
+        coming from history (labelled history_fallback in stream mode)."""
+        out = {"leased": 0, "refused": {}, "failed": 0}
+        now = self._clock()
+        self._picked = {t: at for t, at in self._picked.items() if now - at < PICK_LEASE_TTL_S}
+        room = max(0, int(max_leases) - len(self._picked))
+        due: dict[int, str] = {}
+        for token, symbol in sorted(picks.items()):
+            if token in self._picked:
+                if now - self._picked[token] >= PICK_RENEW_S:
+                    due[token] = symbol
+            elif room > 0:
+                due[token], room = symbol, room - 1
+            else:
+                self.counters["pick_over_max"] += 1
+        if client is None or not due:
+            return out
+        await self._post(client, "C", due, PICK_LEASE_TTL_S, out)
+        if not out["failed"]:
+            self._picked.update(dict.fromkeys(due, now))
+        self.counters["pick_leased"] += out["leased"]
+        self.counters["pick_refused"] += len(out["refused"])
+        if out["refused"]:
+            self._warn("stream_pick_lease_refused count=%d reasons=%s", len(out["refused"]),
                        ",".join(sorted(set(out["refused"].values()))))
         return out

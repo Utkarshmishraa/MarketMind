@@ -73,7 +73,11 @@ Proposed (one engine, no second bar builder):
   close (`ticks/symbol=<tradingsymbol>/date=<day>/part.parquet`), so a replay can prove stage 3.
 - **Read switch:** `ideas.option_bars_source` (config/ideas.yaml, registry `data.option_bars_source`, UNCALIBRATED):
   `kite_history` (default; the engine is never asked for an option contract) | `stream` (`GET /bars/{t}?leased=true`
-  first, under bar_source's rules; any window the engine cannot prove complete and current goes to history whole).
+  first, under bar_source's rules; T-2430: only the minutes the engine cannot prove complete and current go to one
+  history read of that span, every bar labelled `stream` / `history_fallback`) | `measure` (history serves; the engine's
+  proven minutes are compared, `timeliness.bar_source.option_measure`, log `bar_source_compare kind=option`). With
+  `measure` or `stream` and `ideas.option_bars_lease_picks` on (default off), the fast pass also leases the contracts it
+  picks (tier C, 150 s, at most `ideas.option_bars_pick_lease_max` at once) before reading their bars.
   Without `?leased=true` the engine answers UNKNOWN_TOKEN for a contract, so no other reader picks its bars up.
 
 ### 2b. Quotes from the stream first (T-1148, owner 24 Oct 2026: "lets get data from stream as that's more reliable and fast")

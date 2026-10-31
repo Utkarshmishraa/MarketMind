@@ -38,11 +38,15 @@ Option contracts (T-1552 stage 3, docs/architecture/market-data-owner.md section
 ``measure`` (T-2028, the shadow step before ``stream``): exactly ``kite_history`` for the caller, plus a shadow read of
 the engine's bars of the LEASED contract for the same window, compared bar by bar with the history answer (open / high /
 low / close within one option tick, volume counted apart) in ``EngineBars.option_meter``; changes no idea.
-``stream``: the engine's bars of the LEASED contract first (``GET /bars/{token}?leased=true``), under exactly the rules
-above; any window the engine cannot prove complete and current (lease not started, back-fill pending, a gap, a missing
-or stale bar) falls through to the history endpoint for the whole window. The switch to ``stream`` is made only after a
-replay of a recorded day with option tick tapes gives identical ideas / entries / exits
-(backtest/tools/stage3_compare.py; owner rule).
+``stream``: the engine's bars of the LEASED contract (``GET /bars/{token}?leased=true``) for every bucket the engine
+proves complete (from ``covers_from`` through ``complete_through``); T-2430: only the minutes it cannot prove (before
+``covers_from``: lease just started, back-fill pending, a healed gap; after ``complete_through`` beyond the lag: the
+engine is behind) come from ONE history read of just that span, and every returned bar is labelled
+(``Candle.source``: ``stream`` / ``history_fallback``). The engine unable to answer at all (unknown token, gap open,
+down) is one history read of the window, every bar ``history_fallback``. In ``measure`` the comparison covers the same
+minutes stream mode would serve from the engine (a partly covered window too), and ``BarMeter.shares`` reports the
+share of bars within one tick and the share missing on either side (the after-close report's rule,
+backtest/tools/option_bar_shadow.py). The switch to ``stream`` is made only after that proof (owner rule).
 """
 from __future__ import annotations
 
@@ -51,6 +55,7 @@ import logging
 import os
 from collections import deque
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 from ideas import candles as _candles
@@ -72,6 +77,7 @@ LEASED_UNKNOWN_BACKOFF_S = 60.0  # a contract not (yet) leased: ask again soon (
 KITE_HISTORY, STREAM = "kite_history", "stream"
 MEASURE, ENGINE = "measure", "engine"
 OPTION_BARS_SOURCES = (KITE_HISTORY, MEASURE, STREAM)
+SOURCE_STREAM, SOURCE_FALLBACK = "stream", "history_fallback"   # T-2430: an option bar's label in stream mode
 UNDERLYING_BARS_MODES = (KITE_HISTORY, MEASURE, ENGINE)
 METER_HOURS_KEPT = 24          # IST hours of per-caller call counts kept in memory
 METER_SAMPLES_KEPT = 20        # last differing bars kept for the report
@@ -207,8 +213,9 @@ class BarMeter:
     window (closed bars, matched by open time). Memory only; ``report()`` is the readable view and every finished
     caller-hour is logged once as ``bar_source_hour``."""
 
-    def __init__(self, now: Callable[[], datetime] = clk.now) -> None:
+    def __init__(self, now: Callable[[], datetime] = clk.now, name: str = "underlying") -> None:
         self._now = now
+        self.name = name
         self.hours: dict[str, dict[str, dict[str, int]]] = {}
         self.compare = {"windows": 0, "identical": 0, "bars_compared": 0, "price_mismatch": 0,
                         "volume_mismatch": 0, "engine_missing": 0, "engine_extra": 0, "max_price_diff": 0.0}
@@ -223,6 +230,14 @@ class BarMeter:
                     _log.info("bar_source_hour caller=%s hour=%s history_reads=%d engine_could_serve=%d "
                               "engine_served=%d identical=%d", name, done, row.get("history_reads", 0),
                               row.get("engine_could_serve", 0), row.get("engine_served", 0), row.get("identical", 0))
+                if self.compare["windows"]:   # T-2430: the comparison so far, once an hour (the live proof's log line)
+                    shares = self.shares()
+                    _log.info("bar_source_compare kind=%s hour=%s windows=%d identical=%d bars_compared=%d "
+                              "price_mismatch=%d engine_missing=%d engine_extra=%d max_price_diff=%s "
+                              "within_share_pct=%s missing_share_pct=%s", self.name, done, self.compare["windows"],
+                              self.compare["identical"], self.compare["bars_compared"], self.compare["price_mismatch"],
+                              self.compare["engine_missing"], self.compare["engine_extra"],
+                              self.compare["max_price_diff"], shares["within_share_pct"], shares["missing_share_pct"])
             self.hours[hour] = {}
             for old in sorted(self.hours)[:-METER_HOURS_KEPT]:
                 self.hours.pop(old)
@@ -262,9 +277,18 @@ class BarMeter:
             self.count(caller, "identical")
         return same
 
+    def shares(self) -> dict:
+        """T-2430: the after-close report's two verdict inputs (backtest/tools/option_bar_shadow.py) over the live
+        comparison: % of compared bars within the tolerance, % of the overlap minutes missing on either side."""
+        stats = self.compare
+        compared, missing = stats["bars_compared"], stats["engine_missing"] + stats["engine_extra"]
+        overlap = compared + missing
+        return {"within_share_pct": round((compared - stats["price_mismatch"]) / compared * 100, 3) if compared else None,
+                "missing_share_pct": round(missing / overlap * 100, 3) if overlap else None}
+
     def report(self) -> dict:
         return {"hours": {h: {name: dict(row) for name, row in rows.items()} for h, rows in self.hours.items()},
-                "compare": dict(self.compare), "samples": list(self.samples)}
+                "compare": dict(self.compare), "shares": self.shares(), "samples": list(self.samples)}
 
 
 class EngineBars:
@@ -277,9 +301,11 @@ class EngineBars:
         self._unknown: dict[int, float] = {}
         self.counters = {"engine_reads": 0, "engine_served": 0, "engine_unavailable": 0, "history_reads": 0,
                          "engine_shadow": 0, "option_engine_reads": 0, "option_engine_served": 0,
-                         "option_history_reads": 0, "option_engine_shadow": 0}
+                         "option_history_reads": 0, "option_engine_shadow": 0,
+                         # T-2430 (stream): windows the engine served in part, and the bars served by label
+                         "option_engine_partial": 0, "option_stream_bars": 0, "option_fallback_bars": 0}
         self.meter = BarMeter()
-        self.option_meter = BarMeter()   # T-2028: option contracts' shadow comparison, kept apart from underlyings
+        self.option_meter = BarMeter(name="option")   # T-2028: option contracts' comparison, apart from underlyings
 
     def report(self) -> dict:
         """Counters, the switch and the measurement (T-1176; option contracts under ``option_measure``, T-2028):
@@ -346,9 +372,15 @@ def default_engine() -> EngineBars | None:
 
 # ----------------------------------------------------------------------------- the one read
 
-async def _from_engine(engine: EngineBars, client, token: int, interval: str, start: datetime,
-                       end: datetime, leased: bool = False, shadow: bool = False) -> list[Candle] | None:
-    """The engine's answer for the window, or None. ``shadow`` (measure mode): counted apart, never served."""
+def _bump(engine: EngineBars, key: str, n: int = 1) -> None:
+    engine.counters[key] = engine.counters.get(key, 0) + n
+
+
+async def _engine_part(engine: EngineBars, client, token: int, interval: str, start: datetime, end: datetime,
+                       leased: bool = False) -> tuple[list[Candle], datetime, datetime] | None:
+    """(bars, first, complete_through): the ``interval`` bars the engine proves complete inside [start, end], with
+    ``first`` the open of the first whole bucket its gap-free series holds (a bucket the series starts inside is not
+    the engine's). None when the engine cannot answer at all (down, unknown token, a gap open)."""
     minutes = RESAMPLE_MINUTES[interval]
     since = bucket_open(start, minutes)
     answer = await engine.minute_bars(client, token, since, leased=leased) if leased else \
@@ -356,24 +388,95 @@ async def _from_engine(engine: EngineBars, client, token: int, interval: str, st
     if answer is None:
         return None
     bars, covers_from, through = answer
-    if covers_from is None or covers_from > since:
-        return None                  # the engine's series does not reach back to the window: history answers
-    if through < end - timedelta(minutes=minutes) - ENGINE_MAX_LAG:
-        return None                  # the engine is behind (socket stalled, warm-up): history answers
+    if covers_from is None:
+        return None
+    first = max(since, bucket_open(covers_from, minutes))
+    if first < covers_from:
+        first += timedelta(minutes=minutes)
     # T-1313: [start, end] selects bars by OPEN time, like the history API (a completed-window caller ends inside the
     # last closed bar); the engine's watermark alone decides which buckets are complete.
-    out = [c for c in resample(bars, interval, through) if start <= c.open_time <= end]
-    engine.counters[("option_engine_shadow" if leased else "engine_shadow") if shadow else "engine_served"] += 1
+    out = [c for c in resample(bars, interval, through) if first <= c.open_time and start <= c.open_time <= end]
+    return out, first, through
+
+
+def _behind(through: datetime, end: datetime, interval: str) -> bool:
+    """The engine's watermark is more than one bar + ENGINE_MAX_LAG behind the window end (socket stalled, warm-up)."""
+    return through < end - timedelta(minutes=RESAMPLE_MINUTES[interval]) - ENGINE_MAX_LAG
+
+
+async def _from_engine(engine: EngineBars, client, token: int, interval: str, start: datetime,
+                       end: datetime, shadow: bool = False) -> list[Candle] | None:
+    """An underlying's engine answer for the WHOLE window, or None. ``shadow`` (measure mode): counted apart."""
+    part = await _engine_part(engine, client, token, interval, start, end)
+    if part is None:
+        return None
+    out, first, through = part
+    if first > bucket_open(start, RESAMPLE_MINUTES[interval]) or _behind(through, end, interval):
+        return None                  # the series does not reach back to the window, or is behind: history answers
+    engine.counters["engine_shadow" if shadow else "engine_served"] += 1
     return out
+
+
+def _labelled(candles: list[Candle], source: str) -> list[Candle]:
+    return [replace(c, source=source) for c in candles]
+
+
+async def _option_stream(engine: EngineBars, client, token: int, interval: str, start: datetime, end: datetime,
+                         history: History) -> list[Candle]:
+    """T-2430 (``stream``): the leased contract's engine bars for every bucket the engine proves complete, and ONE
+    history read for only the minutes it cannot prove (before its first whole bucket and / or after its watermark when
+    it is behind). Every bar is labelled ``stream`` or ``history_fallback``."""
+    _bump(engine, "option_engine_reads")
+    part = await _engine_part(engine, client, token, interval, start, end, leased=True)
+    if part is None:
+        _bump(engine, "option_history_reads")
+        fetched = _labelled(await history(token, interval, start, end), SOURCE_FALLBACK)
+        _bump(engine, "option_fallback_bars", len(fetched))
+        return fetched
+    bars, first, through = part
+    minutes = RESAMPLE_MINUTES[interval]
+    step = timedelta(minutes=minutes)
+    last = bucket_open(through, minutes) - step          # open of the engine's last closed bucket
+    head, tail = first > bucket_open(start, minutes), _behind(through, end, interval)
+    served = _labelled(bars, SOURCE_STREAM)
+    _bump(engine, "option_stream_bars", len(served))
+    if not (head or tail):
+        _bump(engine, "option_engine_served")
+        return served
+    if served:
+        _bump(engine, "option_engine_partial")
+    _bump(engine, "option_history_reads")
+    lo = start if head else max(start, last + step)
+    hi = end if tail else min(end, first - timedelta(minutes=1))
+    filled = _labelled([c for c in await history(token, interval, lo, hi)
+                        if c.open_time < first or c.open_time > last], SOURCE_FALLBACK)
+    _bump(engine, "option_fallback_bars", len(filled))
+    return sorted(served + filled, key=lambda c: c.open_time)
+
+
+async def _shadow(engine: EngineBars, client, token: int, interval: str, start: datetime, end: datetime,
+                  leased: bool) -> tuple[list[Candle], datetime | None, bool] | None:
+    """measure mode's engine side: (bars, first, whole). An underlying is compared only on a window the engine could
+    serve whole (T-1176); an option contract (T-2430) on every bucket the engine proves complete, exactly the bars
+    ``stream`` would serve from the engine (history is compared from ``first`` on)."""
+    if not leased:
+        bars = await _from_engine(engine, client, token, interval, start, end, shadow=True)
+        return None if bars is None else (bars, None, True)
+    part = await _engine_part(engine, client, token, interval, start, end, leased=True)
+    if part is None:
+        return None
+    bars, first, through = part
+    _bump(engine, "option_engine_shadow")
+    whole = first <= bucket_open(start, RESAMPLE_MINUTES[interval]) and not _behind(through, end, interval)
+    return bars, first, whole
 
 
 async def _measured(engine: EngineBars, meter: BarMeter, client, token: int, interval: str, start: datetime,
                     end: datetime, history: History, caller: str, leased: bool = False,
                     tolerance: float = 0.0) -> list[Candle]:
     """The one shadow read (measure mode: underlyings T-1176, option contracts T-2028): ``history``'s answer is
-    returned unchanged; the engine's bars of the same window are read alongside and compared in ``meter``."""
-    shadow = asyncio.ensure_future(_from_engine(engine, client, token, interval, start, end, leased=leased,
-                                                shadow=True))
+    returned unchanged; the engine's bars of the same minutes are read alongside and compared in ``meter``."""
+    shadow = asyncio.ensure_future(_shadow(engine, client, token, interval, start, end, leased))
     try:
         fetched = await history(token, interval, start, end)
     except BaseException:
@@ -385,8 +488,12 @@ async def _measured(engine: EngineBars, meter: BarMeter, client, token: int, int
         _log.warning("bar_source_shadow_failed caller=%s token=%s error=%s", caller, token, type(exc).__name__)
         seen = None
     if seen is not None:
-        meter.count(caller, "engine_could_serve")
-        meter.compare_window(caller, token, interval, seen, fetched, tolerance=tolerance)
+        bars, first, whole = seen
+        meter.count(caller, "engine_could_serve" if whole else "engine_could_serve_part")
+        if whole or bars:    # a part without one engine bar has nothing to compare
+            meter.compare_window(caller, token, interval, bars,
+                                 fetched if first is None else [c for c in fetched if c.open_time >= first],
+                                 tolerance=tolerance)
     return fetched
 
 
@@ -400,16 +507,13 @@ async def read_candles(token: int, interval: str, start: datetime, end: datetime
     compared, never returned; engine = engine 1m bars (resampled) when the engine can answer the whole window, else
     ``history``. Engine candles are always closed; history candles keep their ``is_closed`` flag (the trailing one
     can still be forming). ``caller`` names the reader in the measurement (ideas, nifty_pipeline, ...).
-    T-1552: an ``option_contract`` reads the engine only with ``option_source`` = stream (its leased series);
-    with kite_history (the default) it is the history endpoint alone, exactly the behaviour before stage 3; with
-    measure (T-2028) it is the history answer, with the leased series compared alongside (within one tick)."""
+    T-1552: an ``option_contract`` reads the engine only with ``option_source`` = stream (its leased series, T-2430:
+    history only for the minutes the engine cannot prove, every bar labelled); with kite_history (the default) it is
+    the history endpoint alone, exactly the behaviour before stage 3; with measure (T-2028) it is the history answer,
+    with the leased series compared alongside (within one tick) on the minutes the engine proves complete."""
     if option_contract:
         if engine is not None and option_source == STREAM and interval in RESAMPLE_MINUTES:
-            engine.counters["option_engine_reads"] += 1
-            served = await _from_engine(engine, client, token, interval, start, end, leased=True)
-            if served is not None:
-                engine.counters["option_engine_served"] += 1
-                return served
+            return await _option_stream(engine, client, token, interval, start, end, history)
         if engine is None:
             return await history(token, interval, start, end)
         engine.counters["option_history_reads"] += 1
