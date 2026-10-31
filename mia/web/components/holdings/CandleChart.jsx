@@ -34,7 +34,7 @@ export default function CandleChart({ candles = [], signals = [], srLevels = [],
       layout: {
         background: { type: 'solid', color: pal.plot },
         textColor: pal.text,
-        fontFamily: "'IBM Plex Mono', monospace",
+        fontFamily: pal.font,
         fontSize: 11,
       },
       grid: {

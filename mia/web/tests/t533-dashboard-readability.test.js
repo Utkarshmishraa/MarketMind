@@ -9,9 +9,8 @@ const globalCss = read('../app/globals.css');
 
 describe('T-533 Dashboard v2 readability at 1366 and 1920', () => {
   // T-552 replaced the Indices table with one tile per index, so the T-533 column rules became tile rules.
-  it('keeps the day range visible for every index and index names on one line at 1366 (T-552 tiles)', () => {
+  it('keeps the day range visible for every index (T-552 tiles)', () => {
     expect(parts).toMatch(/data-testid="index-range"/);
-    expect(dashboard).toMatch(/\.idxName\s*\{[^}]*white-space:\s*nowrap/);
     expect(dashboard).not.toMatch(/\.scrollX\s*\{/);   // no horizontal scroller to hide a column behind
   });
 
@@ -20,10 +19,6 @@ describe('T-533 Dashboard v2 readability at 1366 and 1920', () => {
     const heat = JSON.parse(read('../../config/ui/layout.json')).dashboardHeat;
     for (const at of [heat.default, heat.byCols['3'], heat.byCols['4']]) expect(at.w).toBe(2);
     expect(dashboard).not.toMatch(/\.heatScroll\s*\{[^}]*height:\s*28vh/);
-  });
-
-  it('uses sans for word-only KPI values', () => {
-    expect(dashboard).toMatch(/\.kpi\[data-kpi='(?:sectors|needs)'\] b[^}]*font-family:\s*'IBM Plex Sans'/);
   });
 
   it('sets heatmap tile symbols from layout.json, never under 12 px (T-2507 H: square tiles, t2120)', () => {

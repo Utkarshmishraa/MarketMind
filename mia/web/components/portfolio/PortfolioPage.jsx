@@ -324,7 +324,7 @@ function SignalBadge({ value }) {
   return (
     <span style={{
       padding: '2px 7px', borderRadius: 999, fontSize: 12, fontWeight: 700,
-      background: `color-mix(in srgb, ${tone} 12%, transparent)`, color: tone, fontFamily: "'IBM Plex Mono',monospace", whiteSpace: 'nowrap',
+      background: `color-mix(in srgb, ${tone} 12%, transparent)`, color: tone, fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap',
     }}>
       {v >= 0 ? '+' : '−'}{fixed(n(Math.abs(v)))}%
     </span>
@@ -361,7 +361,7 @@ function PortfolioDecisionCard({ decision, onOpen, showRupees = false }) {
       <div style={{ padding: '12px 13px' }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
           <div>
-            <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text)', fontFamily: "'IBM Plex Mono',monospace" }}>{decision.symbol}</div>
+            <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text)', fontFamily: 'var(--font-mono)' }}>{decision.symbol}</div>
             <div style={{ marginTop: 3, fontSize: 12, color: 'var(--muted)' }}>
               {position.pnlPct == null ? 'Position context available' : `${position.pnlPct >= 0 ? '+' : ''}${fixed(n(position.pnlPct))}% since entry`}
             </div>
@@ -369,7 +369,7 @@ function PortfolioDecisionCard({ decision, onOpen, showRupees = false }) {
           <span style={{
             padding: '3px 8px', borderRadius: 999, border: `1px solid color-mix(in srgb, ${tone} 40.00%, transparent)`,
             background: `color-mix(in srgb, ${tone} 10.98%, transparent)`, color: tone, fontSize: 12, fontWeight: 800,
-            fontFamily: "'IBM Plex Mono',monospace",
+            fontFamily: 'var(--font-mono)',
           }}>{decision.recommendationLabel || decision.recommendation}</span>
         </div>
 
@@ -385,7 +385,7 @@ function PortfolioDecisionCard({ decision, onOpen, showRupees = false }) {
             ['Health', health == null ? '—' : `${fixed(n(health), 0)}/100`],
           ].map(([label, value]) => (
             <div key={label} style={{ padding: '6px 7px', borderRadius: 7, background: 'var(--surface-soft)', border: '1px solid var(--surface-soft)' }}>
-              <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{label}</div>
+              <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: 'var(--font-mono)' }}>{label}</div>
               <div style={{ marginTop: 2, fontSize: 12, color: 'var(--text)', fontWeight: 700 }}>{value}</div>
             </div>
           ))}
@@ -406,7 +406,7 @@ function PortfolioDecisionCard({ decision, onOpen, showRupees = false }) {
               ['History', decision.evidenceContexts?.historical],
             ].filter(([, context]) => context).map(([label, context]) => (
               <div key={label} title={context.note} style={{ padding: '5px 6px', borderRadius: 6, background: 'var(--surface-soft)', border: '1px solid var(--surface-soft)', minWidth: 0 }}>
-                <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{label} · {Math.round(n(context.score))}/100</div>
+                <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: 'var(--font-mono)' }}>{label} · {Math.round(n(context.score))}/100</div>
                 <div style={{ marginTop: 2, fontSize: 12, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{context.label}</div>
               </div>
             ))}
@@ -546,29 +546,29 @@ function AddRowForm({ onAdd }) {
   const inp = {
     padding: '6px 9px', borderRadius: 7, border: '1px solid var(--border)',
     background: 'var(--surface-soft)', color: 'var(--text)', fontSize: 12, outline: 'none',
-    fontFamily: "'IBM Plex Mono',monospace",
+    fontFamily: 'var(--font-mono)',
   };
 
   return (
     <form onSubmit={submit} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        <label htmlFor="holding-instrument" style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>INSTRUMENT *</label>
+        <label htmlFor="holding-instrument" style={{ fontSize: 12, color: 'var(--muted)', fontFamily: 'var(--font-mono)' }}>INSTRUMENT *</label>
         <input id="holding-instrument" value={form.instrument} onChange={handle('instrument')} placeholder="e.g. SBIN" style={{ ...inp, width: 120, textTransform: 'uppercase' }} />
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        <label htmlFor="holding-qty" style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>QTY *</label>
+        <label htmlFor="holding-qty" style={{ fontSize: 12, color: 'var(--muted)', fontFamily: 'var(--font-mono)' }}>QTY *</label>
         <input id="holding-qty" type="number" value={form.qty} onChange={handle('qty')} placeholder="0" style={{ ...inp, width: 80 }} min="0" />
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        <label htmlFor="holding-avgCost" style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>AVG COST *</label>
+        <label htmlFor="holding-avgCost" style={{ fontSize: 12, color: 'var(--muted)', fontFamily: 'var(--font-mono)' }}>AVG COST *</label>
         <input id="holding-avgCost" type="number" value={form.avgCost} onChange={handle('avgCost')} placeholder="0.00" style={{ ...inp, width: 100 }} min="0" step="0.01" />
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        <label htmlFor="holding-ltp" style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>LTP</label>
+        <label htmlFor="holding-ltp" style={{ fontSize: 12, color: 'var(--muted)', fontFamily: 'var(--font-mono)' }}>LTP</label>
         <input id="holding-ltp" type="number" value={form.ltp} onChange={handle('ltp')} placeholder="0.00" style={{ ...inp, width: 100 }} min="0" step="0.01" />
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        <label htmlFor="holding-dayChg" style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>DAY CHG %</label>
+        <label htmlFor="holding-dayChg" style={{ fontSize: 12, color: 'var(--muted)', fontFamily: 'var(--font-mono)' }}>DAY CHG %</label>
         <input id="holding-dayChg" type="number" value={form.dayChg} onChange={handle('dayChg')} placeholder="0.00" style={{ ...inp, width: 90 }} step="0.01" />
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -872,7 +872,7 @@ export default function PortfolioPage() {
             style={{
               padding: '7px 10px', borderRadius: 7, border: '1px solid var(--border)',
               background: 'var(--surface-soft)', color: 'var(--text)', fontSize: 12, outline: 'none',
-              fontFamily: "'IBM Plex Mono',monospace", width: 160,
+              fontFamily: 'var(--font-mono)', width: 160,
             }}
           />
         )}
@@ -967,7 +967,7 @@ export default function PortfolioPage() {
       )}
 
       {rows.length > 0 && (
-        <div style={{ marginBottom: 12, color: 'var(--muted)', fontSize: 12, fontFamily: "'IBM Plex Mono',monospace" }}>
+        <div style={{ marginBottom: 12, color: 'var(--muted)', fontSize: 12, fontFamily: 'var(--font-mono)' }}>
           Showing {sorted.length} of {rows.length} holdings · View: {viewMode.toUpperCase()} · Sort: {sortBy.toUpperCase()} ({sortDir})
         </div>
       )}
@@ -1090,14 +1090,14 @@ export default function PortfolioPage() {
                     flex: '1 1 180px', padding: '12px 14px', borderRadius: 10,
                     background: 'var(--surface-soft)', border: '1px solid var(--border)',
                   }}>
-                    <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 4 }}>{item.label}</div>
+                    <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: 'var(--font-mono)', marginBottom: 4 }}>{item.label}</div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 3 }}>
-                      <span style={{ fontSize: 22, fontWeight: 800, color: 'var(--text)', fontFamily: "'IBM Plex Mono',monospace" }}>{item.value}</span>
+                      <span style={{ fontSize: 22, fontWeight: 800, color: 'var(--text)', fontFamily: 'var(--font-mono)' }}>{item.value}</span>
                       {item.badge && (
                         <span style={{
                           fontSize: 12, fontWeight: 700, padding: '2px 6px', borderRadius: 999,
                           background: `color-mix(in srgb, ${item.badgeColor} 13.33%, transparent)`, color: item.badgeColor,
-                          border: `1px solid color-mix(in srgb, ${item.badgeColor} 26.67%, transparent)`, fontFamily: "'IBM Plex Mono',monospace",
+                          border: `1px solid color-mix(in srgb, ${item.badgeColor} 26.67%, transparent)`, fontFamily: 'var(--font-mono)',
                         }}>{item.badge}</span>
                       )}
                     </div>
@@ -1119,7 +1119,7 @@ export default function PortfolioPage() {
                     ['Evidence readiness', `${insights.decisionSummary.averageReadiness}%`],
                   ].map(([label, value]) => (
                     <div key={label}>
-                      <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{label}</div>
+                      <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: 'var(--font-mono)' }}>{label}</div>
                       <div style={{ marginTop: 2, fontSize: 16, color: 'var(--text)', fontWeight: 800 }}>{value}</div>
                     </div>
                   ))}
@@ -1131,7 +1131,7 @@ export default function PortfolioPage() {
 
               {Array.isArray(insights.holdingDecisions) && insights.holdingDecisions.length > 0 && (
                 <div style={{ marginBottom: 16 }}>
-                  <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 8 }}>
+                  <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: 'var(--font-mono)', marginBottom: 8 }}>
                     CURRENT POSITION ACTIONS
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: 9 }}>
@@ -1153,7 +1153,7 @@ export default function PortfolioPage() {
               {/* Red flags per stock */}
               {insights.redFlags.length > 0 && (
                 <div>
-                  <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 8 }}>
+                  <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: 'var(--font-mono)', marginBottom: 8 }}>
                     RED FLAG DETAILS
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -1163,7 +1163,7 @@ export default function PortfolioPage() {
                         background: 'color-mix(in srgb, var(--sell-text) 7%, transparent)', border: '1px solid color-mix(in srgb, var(--sell-text) 20%, transparent)',
                         display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap',
                       }}>
-                        <span style={{ fontWeight: 700, color: 'var(--text)', fontSize: 12, minWidth: 80, fontFamily: "'IBM Plex Mono',monospace" }}>{rf.symbol}</span>
+                        <span style={{ fontWeight: 700, color: 'var(--text)', fontSize: 12, minWidth: 80, fontFamily: 'var(--font-mono)' }}>{rf.symbol}</span>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                           {rf.flags.map((f, i) => (
                             <span key={i} style={{
@@ -1181,7 +1181,7 @@ export default function PortfolioPage() {
 
               {/* Per-stock analyst table */}
               <details style={{ marginTop: 14 }}>
-                <summary style={{ fontSize: 12, color: 'var(--muted)', cursor: 'pointer', fontFamily: "'IBM Plex Mono',monospace" }}>
+                <summary style={{ fontSize: 12, color: 'var(--muted)', cursor: 'pointer', fontFamily: 'var(--font-mono)' }}>
                   Show per-stock analyst data ▸
                 </summary>
                 <div style={{ overflowX: 'auto', marginTop: 10 }}>
@@ -1189,23 +1189,23 @@ export default function PortfolioPage() {
                     <thead>
                       <tr style={{ borderBottom: '1px solid var(--border)' }}>
                         {['Stock', 'Beta', 'PE', showRupees ? 'Target ₹' : 'Target', 'Forecast', 'Drawdown', 'Analyst', 'Weight'].map(h => (
-                          <th key={h} style={{ padding: '6px 10px', textAlign: 'left', fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{h}</th>
+                          <th key={h} style={{ padding: '6px 10px', textAlign: 'left', fontSize: 12, color: 'var(--muted)', fontFamily: 'var(--font-mono)' }}>{h}</th>
                         ))}
                       </tr>
                     </thead>
                     <tbody>
                       {insights.stocks.filter(s => !s.error).map(s => (
                         <tr key={s.symbol} style={{ borderBottom: '1px solid var(--border)' }}>
-                          <td style={{ padding: '7px 10px', fontWeight: 700, color: 'var(--text)', fontFamily: "'IBM Plex Mono',monospace" }}>{s.symbol}</td>
-                          <td style={{ padding: '7px 10px', color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{s.beta ?? '—'}</td>
-                          <td style={{ padding: '7px 10px', color: s.pe > 50 ? 'var(--sell-text)' : 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{s.pe ?? '—'}</td>
-                          <td style={{ padding: '7px 10px', color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{s.targetPrice && showRupees ? `₹${s.targetPrice}` : '—'}</td>
-                          <td style={{ padding: '7px 10px', color: s.forecastPct > 0 ? 'var(--buy-text)' : 'var(--sell-text)', fontWeight: 600, fontFamily: "'IBM Plex Mono',monospace" }}>
+                          <td style={{ padding: '7px 10px', fontWeight: 700, color: 'var(--text)', fontFamily: 'var(--font-mono)' }}>{s.symbol}</td>
+                          <td style={{ padding: '7px 10px', color: 'var(--muted)', fontFamily: 'var(--font-mono)' }}>{s.beta ?? '—'}</td>
+                          <td style={{ padding: '7px 10px', color: s.pe > 50 ? 'var(--sell-text)' : 'var(--muted)', fontFamily: 'var(--font-mono)' }}>{s.pe ?? '—'}</td>
+                          <td style={{ padding: '7px 10px', color: 'var(--muted)', fontFamily: 'var(--font-mono)' }}>{s.targetPrice && showRupees ? `₹${s.targetPrice}` : '—'}</td>
+                          <td style={{ padding: '7px 10px', color: s.forecastPct > 0 ? 'var(--buy-text)' : 'var(--sell-text)', fontWeight: 600, fontFamily: 'var(--font-mono)' }}>
                             {s.forecastPct ? `${s.forecastPct > 0 ? '+' : ''}${s.forecastPct}%` : '—'}
                           </td>
-                          <td style={{ padding: '7px 10px', color: s.drawdownPct < -20 ? 'var(--sell-text)' : 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{s.drawdownPct ? `${s.drawdownPct}%` : '—'}</td>
+                          <td style={{ padding: '7px 10px', color: s.drawdownPct < -20 ? 'var(--sell-text)' : 'var(--muted)', fontFamily: 'var(--font-mono)' }}>{s.drawdownPct ? `${s.drawdownPct}%` : '—'}</td>
                           <td style={{ padding: '7px 10px', color: 'var(--muted)' }}>{s.analystRating ?? '—'}</td>
-                          <td style={{ padding: '7px 10px', color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{s.weight}%</td>
+                          <td style={{ padding: '7px 10px', color: 'var(--muted)', fontFamily: 'var(--font-mono)' }}>{s.weight}%</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1236,7 +1236,7 @@ export default function PortfolioPage() {
                 padding: '14px 16px', borderRadius: 12, background: 'color-mix(in srgb, var(--buy-text) 7%, transparent)',
                 border: '1px solid color-mix(in srgb, var(--buy-text) 20%, transparent)',
               }}>
-                <div style={{ fontSize: 12, color: 'var(--buy-text)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 6 }}>
+                <div style={{ fontSize: 12, color: 'var(--buy-text)', fontFamily: 'var(--font-mono)', marginBottom: 6 }}>
                   BEST PERFORMER
                 </div>
                 <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text)' }}>{best.instrument}</div>
@@ -1255,7 +1255,7 @@ export default function PortfolioPage() {
                 padding: '14px 16px', borderRadius: 12, background: 'color-mix(in srgb, var(--sell-text) 7%, transparent)',
                 border: '1px solid color-mix(in srgb, var(--sell-text) 20%, transparent)',
               }}>
-                <div style={{ fontSize: 12, color: 'var(--sell-text)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 6 }}>
+                <div style={{ fontSize: 12, color: 'var(--sell-text)', fontFamily: 'var(--font-mono)', marginBottom: 6 }}>
                   ⚠ BIGGEST DRAG
                 </div>
                 <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text)' }}>{worst.instrument}</div>
@@ -1276,7 +1276,7 @@ export default function PortfolioPage() {
                 padding: '14px 16px', borderRadius: 12, background: 'var(--surface)',
                 border: '1px solid var(--border)',
               }}>
-                <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 6 }}>
+                <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: 'var(--font-mono)', marginBottom: 6 }}>
                   CONCENTRATION RISK
                 </div>
                 <div style={{ fontSize: 16, fontWeight: 700, color: riskCol }}>{risk}</div>
@@ -1295,7 +1295,7 @@ export default function PortfolioPage() {
                 padding: '14px 16px', borderRadius: 12, background: 'var(--surface)',
                 border: '1px solid var(--border)',
               }}>
-                <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 6 }}>
+                <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: 'var(--font-mono)', marginBottom: 6 }}>
                   PORTFOLIO HEALTH
                 </div>
                 <div style={{ fontSize: 16, fontWeight: 700, color: hc }}>{health}</div>

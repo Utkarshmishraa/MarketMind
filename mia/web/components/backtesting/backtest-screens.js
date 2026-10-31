@@ -6,6 +6,7 @@
 // as such; nothing here approves, sizes or places a trade.
 import {familiesView, familyName, moneyOrUnknown, shareOrUnknown} from './model';
 import {backtestStatus} from '@/lib/ui-core/backtest-status.js';
+import {trendWord} from '@/lib/ui-core/nifty-plan.js';
 import {LEARN} from './teaching';
 
 const list = v => (Array.isArray(v) ? v : []);
@@ -80,7 +81,8 @@ export function familyKpis({families, errors = {}}) {
 /** T-1478: what a family card's figure covers (the server's `cells` count; unknown stays unsaid as a number). */
 export const familyScope = f => `idea type total over ${num(f?.cells) !== null ? `${Number(f.cells).toLocaleString('en-IN')} cells` : 'every cell'} (all regimes and symbols)`;
 
-const TREND_NAMES = {TREND_UP: 'Trending up', RANGE: 'Sideways', TREND_DOWN: 'Trending down', unknown: 'Trend unknown'};
+/** A regime row's name: the one trend-word map (T-2522); a regime with no word reads "Trend not known", never its code. */
+const regimeName = code => (trendWord(code).known ? trendWord(code).text : 'Trend not known');
 const count = n => Number(n || 0).toLocaleString('en-IN');
 const span = w => (w?.from_session && w?.to_session ? `${shortDay(w.from_session)}–${shortDay(w.to_session)}` : null);
 const fewWord = f => (f?.enough === false ? ' · too few to judge' : '');
@@ -149,7 +151,7 @@ export function familyCards(families, istStamp) {
       // T-1535: money wears the direction colours (gain up / loss down) with its sign; the chip stays neutral, never red
       tone: head === null ? 'none' : head > 0 ? 'gain' : head < 0 ? 'loss' : 'none', word: resultWord(head),
       line, lines, meaning: familyMeaning(lead === 'recent' ? r20 : null, longRun),
-      regimes: list(f.by_regime).map(g => ({key: g.regime, text: `${TREND_NAMES[g.regime] || g.regime}: ${moneyOrUnknown(g.expectancy_rs)} per trade · ${count(g.trades)} trades`})),
+      regimes: list(f.by_regime).map(g => ({key: g.regime, text: `${regimeName(g.regime)}: ${moneyOrUnknown(g.expectancy_rs)} per trade · ${count(g.trades)} trades`})),
       lossFilter: !recentHead ? null : lf
         ? `Last ${lf.sessions} sessions: the loss filters held back ${count(lf.filtered_trades)} trades that would have made ${moneyOrUnknown(lf.filtered_expectancy_rs)} each; without the filters the average would be ${moneyOrUnknown(lf.old_rule?.expectancy_rs)} per trade.`
         : `Last ${win['60']?.sessions ?? 60} sessions: the loss filters held back no trade of this idea type.`,

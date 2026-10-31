@@ -33,7 +33,8 @@ export function chartColor(tone, { alpha = 1, theme = themeOf() } = {}) {
 export function chartPalette(doc = typeof document === 'undefined' ? null : document) {
   const t = themeTokens(themeOf(doc));
   const light = themeOf(doc) === 'light';
-  return {plot: t.plot, text: t.muted, grid: t.line, up: t.up, down: t.down,
+  // T-2517: `font` is the one monospace stack (tokens.json font.mono): a canvas cannot read var(--font-mono)
+  return {plot: t.plot, text: t.muted, grid: t.line, up: t.up, down: t.down, font: tokens.font.mono,
     upSoft: withAlpha(t.up, light ? 0.30 : 0.35), downSoft: withAlpha(t.down, light ? 0.28 : 0.30),
     cross: withAlpha(t.dec, light ? 0.50 : 0.55), neutral: withAlpha(t.muted, light ? 0.35 : 0.40)};
 }

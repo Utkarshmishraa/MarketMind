@@ -40,7 +40,7 @@
 .restart .line[data-tone='crit'] { color: var(--crit); }
 .causes { margin: 0; padding-left: 16px; font-size: var(--f12); }
 .command { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
-.command code { font-family: 'IBM Plex Mono', Consolas, monospace; font-size: var(--f12); user-select: all; overflow-wrap: anywhere; }   /* anywhere: a command line with long paths */
+.command code { font-family: var(--font-mono); font-size: var(--f12); user-select: all; overflow-wrap: anywhere; }   /* anywhere: a command line with long paths */
 .btnDanger { justify-self: start; padding: 1px 8px; border: 1px solid var(--crit); border-radius: var(--r-control); background: transparent; color: var(--crit);
   font: inherit; font-size: var(--f12); line-height: 18px; font-weight: 600; cursor: pointer; }
 .btnDanger:disabled { opacity: 0.5; cursor: not-allowed; }
