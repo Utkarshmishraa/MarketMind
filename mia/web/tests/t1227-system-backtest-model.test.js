@@ -1,7 +1,8 @@
 // T-1227: the System and Backtest pages are containers (hook -> mapper -> components/ui). These are the mappers: words,
 // groups and formatted numbers only, every state and figure from the server. Fixture bodies only (SIMULATED).
 import {describe, expect, it} from 'vitest';
-import {accountsView, freshness, settingsGroups} from '../components/system/model.js';
+import {accountsView, settingsGroups} from '../components/system/model.js';
+import {buildControls} from '../lib/session-controls.js';
 import {
   activeLimitReached, chartLink, exampleRows, familiesView, strategyRuns,
 } from '../components/backtesting/model.js';
@@ -27,16 +28,26 @@ describe('System overview mapper', () => {
     expect(settingsGroups(SETTINGS, 'nothing like this')).toEqual([]);
   });
 
-  // T-2507 audit M11: the old overview mapper (jobRow, overviewView) is gone; jobs are jobs-model.js and system-screens.js
-  it('says when the read time of a section is unknown', () => {
-    expect(freshness(null)).toEqual({text: 'Freshness unavailable', title: 'Read time not available'});
+  // T-2507: Every setting is the one list: each registry row carries its enforcement chip; the Checks controls are its
+  // first group and the alerts-per-day cap is found by searching for it (old code: three lists, no cap here)
+  it('every row carries its enforcement chip; the controls lead; "alerts per day" finds the writable cap', () => {
+    const rows = [...SETTINGS, {id: 'rules.risk_gate_details', group: 'Rules', value: {non_overridable_checks: ['fo_ban'], min_override_chars: 20}},
+      {id: 'rules.max_spread_pct', group: 'Rules', label: 'Bid-ask spread', enforcement: 'ENFORCED', value: 5}];
+    const controls = buildControls({overview: {settings: rows}, alertCap: {value: 10, choices: [5, 10, 20]}});
+    const all = settingsGroups(rows, '', controls);
+    expect(all[0].group).toBe('Controls');
+    const spread = all.find(g => g.group === 'Rules').rows.find(r => r.key === 'rules.max_spread_pct');
+    expect(spread.chip).toMatchObject({code: 'OVERRIDE', label: 'ENFORCED · override with written reason (20+ characters)'});
+    const found = settingsGroups(rows, 'alerts shown per day', controls);
+    expect(found.map(g => g.group)).toEqual(['Controls']);
+    expect(found[0].rows[0]).toMatchObject({key: 'control-alert-cap', control: {id: 'alert-cap', selected: '10', choices: ['', '5', '10', '20']}});
+    expect(settingsGroups(rows, 'ENFORCED · override').flatMap(g => g.rows.map(r => r.key))).toContain('rules.max_spread_pct');   // search by chip
   });
 
-  it('accounts group by broker; an unreadable body is an empty list, not a crash', () => {
-    const view = accountsView([{id: 1, broker: 'zerodha'}, {id: 2, broker: 'groww'}, {id: 3}], {settings: [{key: 'k', value: 1}]});
+  it('accounts group by broker; an unreadable body is an empty list, not a crash (the Accounts status table is gone)', () => {
+    const view = accountsView([{id: 1, broker: 'zerodha'}, {id: 2, broker: 'groww'}, {id: 3}]);
     expect(Object.fromEntries(Object.entries(view.brokerGroups).map(([k, v]) => [k, v.length]))).toEqual({zerodha: 1, groww: 1, unknown: 1});
-    expect(view.sysSettings).toHaveLength(1);
-    expect(accountsView(undefined, null)).toEqual({accounts: [], sysSettings: [], brokerGroups: {}});
+    expect(accountsView(undefined)).toEqual({accounts: [], brokerGroups: {}});
   });
 });
 

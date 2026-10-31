@@ -1,15 +1,43 @@
 'use client';
-
+// T-819 / T-2507: the Research scans drawer of System › Services and jobs (it moved here when System › Checks retired):
+// run a research scan (MarketMind server scan + the Orchestrator idea scan; progress), the replay test-mode label, and the
+// service health read with the reasons the health response gives. Research never approves, forwards or orders a trade.
 import {useState} from 'react';
 import {getTickerScanStatus, triggerTickerScan} from '@/lib/api-client';
 import {ageText, timestampAge} from '@/lib/ist-format';
 import {ORCHESTRATOR_URL, useOrchestratorIdeas, useScanStatus} from '../dashboard/useDashboardData';
 import {useOrchestratorHealth} from '@/hooks/useSystem';
-import {serviceHealthLines} from './model';
-import {SERVICE_LABELS} from '@/lib/service-labels';
-import styles from './Session.module.css';
+import {SERVICE_LABELS, serviceLabel} from '@/lib/service-labels';
+import styles from './ResearchOperations.module.css';
 
 const HEALTH_SERVICES = ['platform', 'orchestrator', 'server', 'insight', 'tracker', 'zerodha'];
+
+function platformReason(health) {
+  const reasons = [];
+  for (const key of health?.required || []) {
+    const state = health?.[key];
+    if (state && state !== 'healthy') reasons.push(`${serviceLabel(key)} reports ${state}`);
+  }
+  if (health?.zerodha === 'expired') reasons.push(`Kite session: ${health.zerodha_detail || 'the health read reports an expired session'}`);
+  return reasons.length ? reasons.join('; ') : 'the health response marks the platform degraded but supplies no cause';
+}
+
+/** The reasons the health response gives for each part that is not healthy, one line each ("<label>: why"). */
+export function serviceHealthLines(health, error = '') {
+  if (!health) return error ? [`Detailed service reasons unavailable (${error})`] : [];
+  const lines = [];
+  if (health.platform && health.platform !== 'healthy') lines.push(`${serviceLabel('platform')}: ${platformReason(health)}`);
+  if (health.insight && health.insight !== 'healthy') lines.push(`${serviceLabel('insight')}: ${health.insight_detail || `the health response reports ${health.insight}`}`);
+  if (health.orchestrator && health.orchestrator !== 'healthy') {
+    const ready = health.ready_detail || {};
+    const reasons = [
+      Array.isArray(ready.failed_workers) && ready.failed_workers.length ? `failed workers: ${ready.failed_workers.join(', ')}` : '',
+      ready.database_writable === false ? `database not writable${ready.database_error ? `: ${ready.database_error}` : ''}` : '',
+    ].filter(Boolean);
+    lines.push(`${serviceLabel('orchestrator')}: ${reasons.join('; ') || 'health reports degraded without a cause'}`);
+  }
+  return lines;
+}
 
 export async function runResearchScan(trigger = triggerTickerScan, post = fetch) {
   await Promise.all([

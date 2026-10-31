@@ -74,7 +74,7 @@ function levelOf(job, alert, stopped) {
 function todoOf(job, level, next) {
   if (level !== 'act') return {todo: null, action: null};
   if (job.failure_class === 'LOGIN_NEEDED') {
-    return {todo: 'Log in to Kite; the job runs again by itself after the login.', action: {href: '/system?view=settings', label: 'Kite tab'}};
+    return {todo: 'Log in to Kite; the job runs again by itself after the login.', action: {href: '/system?view=kite', label: 'Kite and accounts'}};
   }
   if (isChain(job)) {
     if (job.next_attempt_at && !job.retry_stopped) {

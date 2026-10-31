@@ -10,7 +10,7 @@ import {configContext} from './support/config-context.js';
 vi.mock('../components/ui/Drawer', () => ({useDrawer: () => ({open() {}}), DrawerProvider: ({children}) => children, DrawerEntry: () => null}));
 
 const {jobRows, jobsCardPlan, jobsKpis, nextChainRun} = await import('../components/system/jobs-model.js');
-const {JobRow, JobRecord} = await import('../components/system/JobsView.jsx');
+const {JobRow, JobRecord} = await import('../components/system/JobRows.jsx');
 
 const {schedule} = configContext();
 const IST = (iso) => Date.parse(`${iso}+05:30`);
@@ -80,7 +80,7 @@ describe('T-2492 Jobs: one row per job, failures first, each with one thing to d
     const by = Object.fromEntries(rows.map((r) => [r.key, r]));
     expect(by['scheduler-market_events'].todo).toMatch(/^Nothing to do yet: it tries again at 18:30/);
     expect(by['scheduler-paper_replay'].todo).toMatch(/^Log in to Kite/);
-    expect(by['scheduler-paper_replay'].action).toEqual({href: '/system?view=settings', label: 'Kite tab'});
+    expect(by['scheduler-paper_replay'].action).toEqual({href: '/system?view=kite', label: 'Kite and accounts'});
     expect(by['scheduler-scoreboard'].todo).toBeNull();
     expect(by['scheduler-market_events'].sub).toMatch(/^Market-data archive: failed with exit code 2/);
   });

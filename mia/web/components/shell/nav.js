@@ -22,30 +22,28 @@ export const PAGES = Object.freeze([
   {id: 'news', href: '/news', label: PAGE_NAMES['/news'], key: 'n', match: ['/news', '/ai/news'], icon: 'news',
     desc: 'News: India and world market stories'},
   {id: 'backtest', href: '/backtesting', label: PAGE_NAMES['/backtesting'], key: 'b', match: ['/backtesting', '/paper-ledger'], icon: 'play',
-    desc: 'Backtest: idea families, paper results and replays'},
+    desc: 'Backtest: idea types, paper results and replays'},
   {id: 'system', href: '/system', label: PAGE_NAMES['/system'], key: 's', match: ['/system', '/ai', '/development', '/kite-callback', '/settings'], icon: 'settings',
-    desc: 'System: Kite login, services, checks, jobs and storage'},
+    desc: 'System: ready to trade, Kite and accounts, services and jobs, storage and settings, AI'},
 ]);
 
-// Each page's tabs (short labels so the header fits at 1366; System has six, its Accounts view stays one click away in
-// the System page's own view links until P5 moves it). `href` may carry a query (a view of the same route);
+// Each page's tabs (short labels so the header fits at 1366). `href` may carry a query (a view of the same route);
 // `localOnly` = only on this PC (the Development board). A page with fewer than two tabs shows none.
 export const PAGE_TABS = Object.freeze({
   // T-1402 (spec 6.3 / 6.4): Trades Today · History · Holdings.
   trades: [{href: '/personal-trades', label: 'Today'}, {href: '/personal-trades?tab=history', label: 'History', title: 'Earlier trades, performance, journal and import'}, {href: '/portfolio', label: 'Holdings'}],
-  // T-1403 P6 / P7 (spec 3.1): Backtest Idea families · Paper · Test a day · My strategies; News India · World · Knowledge
-  backtest: [{href: '/backtesting', label: 'Idea families'}, {href: '/paper-ledger', label: 'Paper'},
+  // T-1403 P6 / P7 (spec 3.1; T-2507 8.3: Idea types): Backtest Idea types · Paper · Test a day · My strategies; News India · World · Knowledge
+  backtest: [{href: '/backtesting', label: 'Idea types'}, {href: '/paper-ledger', label: 'Paper'},
     {href: '/backtesting?tab=alert-review', label: 'Tuning', title: 'Alert review: replay alert flaws and tuning candidates'},
     {href: '/backtesting?tab=test-day', label: 'Test a day', title: 'Run one recorded day through the real idea lanes and read the report; the Desk can open the run'},
     {href: '/backtesting?tab=my-strategies', label: 'My strategies', title: 'Build your own strategies and read their night results (research only)'}],
   news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'}],
+  // T-2507 (design 4 and 8.2): five System tabs, one job each
   system: [
-    {href: '/system', label: 'Health', title: 'What needs you now, in plain words'},   // T-2445
-    {href: '/system?view=services', label: 'Services', title: 'Every service with restart, nightly jobs, data collection and every setting'},
-    {href: '/system?view=checks', label: 'Checks', title: 'Each check with why, the fix and its action; notes'},
-    {href: '/system?view=settings', label: 'Kite', title: 'Kite connection, account facts, rules and market data'},
-    {href: '/system?view=jobs', label: 'Jobs', title: 'Every nightly job with schedule, result and history'},
-    {href: '/system?view=storage', label: 'Storage', title: 'What data is kept, how many days, size, growth, retention and backups'},   // T-1516
+    {href: '/system', label: 'Health', title: 'Ready to trade? Every check, what needs fixing and its fix'},
+    {href: '/system?view=kite', label: 'Kite and accounts', title: 'Kite login, API key, permissions, Kite API use, broker accounts and holdings import'},
+    {href: '/system?view=services', label: 'Services and jobs', title: 'Every service with restart, every job, the F&O ban list, data collection and slow pages'},
+    {href: '/system?view=storage', label: 'Storage and settings', title: 'Stores, backups, disk left and every setting'},
     {href: '/system?tab=ai', label: 'AI', title: 'Is the local AI ready and how fast it answers'},
     {href: '/development', label: 'Dev board', localOnly: true, title: 'Development board (this PC only)'},
   ],

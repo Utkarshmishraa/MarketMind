@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {ResearchOperationsView, runResearchScan} from '../components/session/ResearchOperations';
+import {ResearchOperationsView, runResearchScan, serviceHealthLines} from '../components/system/ResearchOperations';
 
 const now = Date.parse('2026-10-08T11:41:58+05:30');
 const props = {now, scan: {data: {running: false, progressPct: 0}, at: now},
@@ -35,7 +35,7 @@ describe('Session research tools', () => {
       zerodha: 'expired', zerodha_detail: 'Kite access token expired', insight: 'degraded', insight_detail: 'Kite token state: EXPIRED',
     }, at: now}} />);
     expect(html).toContain('MarketMind platform');
-    expect(html).toContain('Insight data');
+    expect(html).toContain('Market data');
     expect(html).toContain('Kite session: Kite access token expired');
     expect(html).toContain('Kite token state: EXPIRED');
     expect(html).not.toContain('<dt>server</dt>');

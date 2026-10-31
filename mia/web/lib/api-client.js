@@ -172,12 +172,6 @@ export async function getAuditView() {
   return response.json();
 }
 
-export async function getSettingsView() {
-  const response = await tracedFetch('/api/settings');
-  if (!response.ok) throw new Error('Failed to fetch settings data');
-  return response.json();
-}
-
 export async function getFinanceAccounts() {
   const response = await tracedFetch('/api/finance/accounts');
   if (!response.ok) throw new Error('Failed to fetch finance accounts');
@@ -765,6 +759,5 @@ async function sessionPost(path, body) {
   return data;
 }
 export const getSessionNotes = () => aiFetch('/session/notes');
-export const confirmSessionStep = (step, note = '') => sessionPost('/session/confirm', { step, note });
 export const addSessionNote = (text, category = 'observation') => sessionPost('/session/notes', { text, category });
 export const addSessionScreenshot = (payload) => sessionPost('/session/screenshots', payload);

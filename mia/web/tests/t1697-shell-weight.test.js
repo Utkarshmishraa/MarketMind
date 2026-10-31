@@ -67,10 +67,12 @@ describe('T-1697 the shell loads only what every page needs', () => {
     expect(src).not.toMatch(/const (num|dateOf|price|hhmm) = |function testGate|NF_PRICE|DT_HHMM/);   // no second copy
     for (const k of ['TEST_LABEL', 'TEST_TITLE']) expect(fmt[k], k).toBe(core[k]);
     for (const v of [1234.5, -0.05, NaN, null]) expect(fmt.price(v)).toBe(core.price(v));
-    expect(fmt.hhmm('2026-10-24T04:05:00Z')).toBe(core.hhmm('2026-10-24T04:05:00Z'));
+    // the clock comes from desk-format-core (it reads lib/ist-format.js istClock): one function, one answer
+    const deskCore = (await import('../lib/desk-logic/desk-format-core.js')).default;
+    expect(fmt.istClock('2026-10-24T04:05:00Z')).toBe(deskCore.istClock('2026-10-24T04:05:00Z'));
+    expect(deskCore.istClock('2026-10-24T04:05:00Z')).toBe('09:35');
     expect(fmt.testGate({available: true})).toEqual(core.testGate({available: true}));
     expect(core.price(1234.5)).toBe('1,234.50');
-    expect(core.hhmm('2026-10-24T04:05:00Z')).toBe('09:35');
     expect(core.testGate(null)).toMatchObject({available: false, label: 'TEST / HISTORICAL REPLAY'});
   });
 
@@ -110,10 +112,15 @@ describe('T-1697 the shell loads only what every page needs', () => {
     expect(build.plugins.map(p => p.constructor.name)).toEqual(['OtherPlugin']);
   });
 
-  it('the System pill reads a lean view of the board: overall, incidents today, computed at', () => {
+  // T-2507: the Ready and Data chips read the lean view: overall, causes, incidents today, the collector and market data
+  // cards (health, resting, freshness), computed at; nothing else of the board
+  it('the header chips read a lean view of the board: overall, causes, incidents, capture cards, computed at', () => {
     const lean = shellHealth(BOARD_AI_ON);
-    expect(lean).toEqual({schema: SHELL_HEALTH_SCHEMA, computed_at: BOARD_AI_ON.computed_at,
-      header: {overall: BOARD_AI_ON.header.overall, incidents_today: {count: BOARD_AI_ON.header.incidents_today.count}}});
+    expect(lean).toMatchObject({schema: SHELL_HEALTH_SCHEMA, computed_at: BOARD_AI_ON.computed_at,
+      header: {overall: BOARD_AI_ON.header.overall, incidents_today: {count: BOARD_AI_ON.header.incidents_today.count}, causes: []}});
+    expect(Object.keys(lean.capture).sort()).toEqual(['collector', 'market-data']);
+    expect(lean.capture['market-data']).toMatchObject({health: 'WARN', resting: false});
+    expect(Object.keys(lean.capture['market-data']).sort()).toEqual(['freshness', 'health', 'resting']);
     expect(JSON.stringify(lean).length).toBeLessThan(JSON.stringify(BOARD_AI_ON).length / 20);
     expect(shellHealth({...BOARD_AI_ON, schema: 'something.else'})).toBeNull();   // never "OK" from an unknown body
     expect(shellHealthOf(BOARD_AI_ON)).toBeNull();   // the full board is not the pill's answer

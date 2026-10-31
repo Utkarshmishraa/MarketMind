@@ -4,7 +4,7 @@
 // (after a divider) · right end: the IST clock (HH:MM; the refresh age on hover, amber when the status read is stale), the
 // Refresh icon, the alert icon (T-2116: the count of open alerts, critical highlighted; it opens and closes the alerts
 // rail) and the ? menu (About this page, Help, Tour, Learn mode, Density, version). No status, no prices, no money here: those live only in
-// the Market & status strip under the header.
+// the Market & status strip under the header (T-2507: the ? menu also says No orders, a fixed fact, not a status).
 // Pure props, so it is tested with fixed inputs. Read-only: nothing here changes a mode, an approval, a setting or an order.
 import Link from 'next/link';
 import {useEffect, useRef, useState} from 'react';
@@ -15,6 +15,7 @@ import Icon from '../ui/Icon';
 import {useDismiss} from '../ui/Popover';
 import {alertButtonView} from '@/lib/ui-core/rail.js';
 import {alertsHref} from '../alerts-global/alert-count';
+import {NO_ORDERS_LINE} from './model';
 import styles from './Shell.module.css';
 import {plainText} from '@/lib/plain-words';
 
@@ -60,6 +61,8 @@ function HelpMenu({learn, onLearn, density, onDensity, onAbout, onHelp, onTour, 
             <button type="button" className="ui-plain" aria-pressed={density === 'comfort'} onClick={() => onDensity('comfort')} title="Comfort: larger rows">Comfort</button>
             <button type="button" className="ui-plain" aria-pressed={density === 'compact'} onClick={() => onDensity('compact')} title="Compact: denser rows">Compact</button>
           </div>
+          {/* T-2507 (design 8.1): the one fixed fact, not a status (it left the strip) */}
+          <span className={styles.menuNote} role="none" data-testid="no-orders-line">{NO_ORDERS_LINE}</span>
           <span className={styles.menuVersion} role="none" data-testid="marketmind-version" aria-label={`Version ${version}`} title={`Version ${version}`}>Version {plainText(version)}</span>
         </div>
       ) : null}

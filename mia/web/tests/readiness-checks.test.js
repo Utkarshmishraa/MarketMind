@@ -1,25 +1,20 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { tradingSessions } from '../lib/market-calendar.js';
 import path from 'node:path';
+import { tradingSessions } from '../lib/market-calendar.js';
 import { describe, expect, it } from 'vitest';
-import { renderToStaticMarkup } from 'react-dom/server';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { machineRole } from '../components/session/server-config.js';
+import { machineRole } from '../components/system/server-config.js';
 import { configContext } from './support/config-context.js';
-import { SYSTEM_KEYS } from '../hooks/useSystem';
 import {
-  attemptLine, banCheck, buildChecks, calendarCheck, CHECK_SLOTS, cashCheck, controlRows, dataCheck, expiryKind, kiteCheck, NEVER_FROM_BROWSER,
-  readiness, readMark, READ_STEPS, riskRows, routineAt, sessionChecks, serviceHealthLines, serviceSummary, SERVICE_LABELS, validateBanPaste,
-} from '../components/session/model.js';
-import { LEARN, readLearn, writeLearn, LEARN_KEY } from '../components/session/teaching.js';
-import Session, { BAN_FETCH_PATH, banFetchMessage, noteBody, noteView, ReadinessSummary, READ_PATHS, retryBanFetch, SessionView } from '../components/session/Session.jsx';
-import AfterMount from '../components/ui/AfterMount.jsx';
+  attemptLine, banCheck, calendarCheck, cashCheck, dataCheck, expiryKind, routineAt, sessionChecks, serviceSummary,
+} from '../lib/readiness.js';
+import { BAN_FETCH_PATH, banFetchMessage, retryBanFetch } from '../lib/ban-list.js';
+import { SERVICE_LABELS } from '../lib/service-labels.js';
+import { serviceHealthLines } from '../components/system/ResearchOperations.jsx';
 import { auctionWhy } from '../components/shell/teaching.js';
-// T-1227: the containers read through React Query hooks, so a render needs a client (no request leaves a server render).
-const withQuery = el => <QueryClientProvider client={new QueryClient()}>{el}</QueryClientProvider>;
 
-// T-396 Session and checks. Config is the Orchestrator's config/context answer over MIA's REAL files (schedule,
+// T-396 / T-2507: the before-you-trade checks (lib/readiness.js; they were System › Checks, now System › Health items).
+// Config is the Orchestrator's config/context answer over MIA's REAL files (schedule,
 // calendar, risk.yaml, broker_rules.yaml, the batches.yaml ban-list slots; T-1208), so a config change moves these tests
 // with it; the machine role is the web server's environment (here: live). Endpoint bodies below are SIMULATED.
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -114,44 +109,10 @@ describe('routine phases (live from 06:00 on a trading day)', () => {
     const r = R('08:30:00', '2026-10-20');
     expect(r.id).toBe('HOLIDAY');
     expect(r.text).toMatch(/next session Wed 21 Oct/);
-    const checks = buildChecks({ config, routine: r, now: ist('2026-10-20', '08:30:00') });
-    expect(checks.map(c => c.id)).toEqual(['cal']);
-    expect(checks[0].state).toBe('N/A');
-    expect(readiness(checks, r).state).toBe('NO CHECKS');
+    expect(calendarCheck({ config, routine: r, facts: FACTS }).state).toBe('N/A');
   });
   it('weekend', () => {
     expect(R('10:00:00', '2026-10-10').id).toBe('WEEKEND');
-  });
-});
-
-describe('1. Kite login', () => {
-  const r = R('08:52:00');
-  it('PASS only from the profile call, with the 06:00-next-day expiry', () => {
-    const c = kiteCheck({ status: { tokenValid: true }, readAt: stamp('08:52:00'), routine: r });
-    expect(c.state).toBe('PASS');
-    expect(c.detail).toMatch(/verified by a Kite profile call/);
-    expect(c.detail).toMatch(/expires 06:00 Fri 9 Oct/);
-    expect(c.detail).not.toMatch(/00:00|midnight/);
-  });
-  it('FAIL names what stops: Kite cash and lots UNAVAILABLE, fix on the live PC', () => {
-    const c = kiteCheck({ status: { tokenValid: false, tokenExpired: true, hasAccessToken: true }, readAt: stamp('08:52:00'), routine: r });
-    expect(c.state).toBe('FAIL');
-    expect(c.consequence).toMatch(/Kite cash and the lots it allows read UNAVAILABLE/);
-    expect(c.consequence).not.toMatch(/1R/);
-    expect(c.fix).toMatch(/live PC only/);
-  });
-  it('unreadable status: UNAVAILABLE with Kite cash and lots UNAVAILABLE; Kite down: UNKNOWN', () => {
-    const c = kiteCheck({ status: null, error: 'HTTP 502', routine: r });
-    expect(c.state).toBe('UNAVAILABLE');
-    expect(c.detail).toMatch(/Kite cash and lots UNAVAILABLE/);
-    expect(kiteCheck({ status: { tokenValid: false, tokenUnverified: true }, routine: r }).state).toBe('UNKNOWN');
-    expect(kiteCheck({ status: { tokenValid: false, hasAccessToken: false }, routine: r }).detail).toMatch(/not logged in/);
-  });
-  it('development PC: N/A, never log in here', () => {
-    const c = kiteCheck({ status: null, machine: { role: 'dev', source: 'x' }, routine: r });
-    expect(c.state).toBe('N/A');
-    expect(c.detail).toMatch(/never log in here/);
-    expect(c.action).toBe(null);
   });
 });
 
@@ -160,7 +121,7 @@ describe('2. F&O ban list', () => {
   it('PASS from the automatic NSE fetch, with the file header and the trade date', () => {
     const c = banCheck({ health: HEALTH_OK, banList: BANLIST_OK, routine: R('08:52:00'), facts });
     expect(c.state).toBe('PASS');
-    expect(c.detail).toMatch(/source NSE fo_secban.csv · trade date 08-OCT-2026 · "Securities in Ban For Trade Date 08-OCT-2026" · fetched \d\d:\d\d · 0 names/);
+    expect(c.detail).toMatch(/source NSE · trade date 08-OCT-2026 · fetched \d\d:\d\d · 0 names/);
   });
   it('missing fails closed at any hour of a trading day (T-396: no UNKNOWN before the first fetch), with attempts, Retry NSE fetch and paste', () => {
     const early = banCheck({ health: HEALTH_MISSING, banList: { loads: [] }, routine: R('07:00:00'), facts });
@@ -172,7 +133,7 @@ describe('2. F&O ban list', () => {
     expect(c.lines.join(' ')).toMatch(/trade date 07-OCT-2026, not today/);
     expect(c.consequence).toMatch(/fails closed/);
     expect(c.consequence).toMatch(/indices are exempt/);
-    expect(c.action).toMatchObject({ kind: 'retry', label: 'Retry NSE fetch', paste: true });
+    expect(c.action).toMatchObject({ kind: 'ban', label: 'Fix the ban list' });   // T-2507: Retry NSE fetch and paste, in the Health drawer
     expect(c.detail).toMatch(/next automatic try 08:55/);   // the last morning slot (T-411 timer, 8 Oct)
     const late = banCheck({ health: HEALTH_MISSING, banList: { loads: [] }, routine: R('09:10:00'), facts });
     expect(late.detail).toMatch(/next automatic try 17:30 \(that one is for the next trading day\)/);
@@ -194,17 +155,17 @@ describe('2b. F&O ban list from the Orchestrator state (T-396)', () => {
   it('PASS names the source, the file\'s trade date, the fetch time, the count and the names', () => {
     const c = banCheck({ state: { today: D, trading_day: true, check: 'PASS', list: LIST, attempts: [] }, routine: R('08:52:00'), facts });
     expect(c.state).toBe('PASS');
-    expect(c.detail).toMatch(/^source NSE fo_secban.csv · "Securities in Ban For Trade Date 08-OCT-2026" · fetched \d\d:\d\d · 4 names: AMBUJACEM, BANDHANBNK, LICHSGFIN, SAIL$/);
+    expect(c.detail).toMatch(/^source NSE · trade date 08-OCT-2026 · fetched \d\d:\d\d · 4 names: AMBUJACEM, BANDHANBNK, LICHSGFIN, SAIL$/);
   });
   it('a pasted list says so', () => {
     const c = banCheck({ state: { today: D, check: 'PASS', list: { ...LIST, source: 'MANUAL', count: 0, names: [] }, attempts: [] }, routine: R('08:52:00'), facts });
-    expect(c.detail).toMatch(/^source MANUAL \(pasted\) · "Securities in Ban For Trade Date 08-OCT-2026" · loaded \d\d:\d\d · 0 names$/);
+    expect(c.detail).toMatch(/^source MANUAL \(pasted\) · trade date 08-OCT-2026 · loaded \d\d:\d\d · 0 names$/);
   });
   it('FAIL lists every attempt with its error and offers Retry NSE fetch and paste', () => {
     const c = banCheck({ state: STATE_FAIL, routine: R('08:50:00'), facts });
     expect(c.state).toBe('FAIL');
     expect(c.lines).toEqual([expect.stringMatching(/^\d\d:\d\d timer: FAILED \(HTTP 403 after 1 attempt\(s\)\)$/), expect.stringMatching(/^\d\d:\d\d timer: FAILED \(ReadTimeout after 1 attempt\(s\)\)$/)]);
-    expect(c.action).toMatchObject({ kind: 'retry', label: 'Retry NSE fetch', paste: true });
+    expect(c.action).toMatchObject({ kind: 'ban', label: 'Fix the ban list' });
     expect(c.consequence).toMatch(/fails closed/);
     const wait = banCheck({ state: { ...STATE_FAIL, retry: { wait_seconds: 42 } }, routine: R('08:50:00'), facts });
     expect(wait.lines.join(' ')).toMatch(/possible in 42 s/);
@@ -221,11 +182,9 @@ describe('2b. F&O ban list from the Orchestrator state (T-396)', () => {
       fallback: { as_of_date: '2026-10-07', label, list: { ...LIST, as_of_date: '2026-10-07', count: 1, names: ['SAIL'] } } };
     const c = banCheck({ state, routine: R('08:50:00'), facts });
     expect(c.state).toBe('WARN');
-    expect(c.detail).toMatch(/^previous day's ban list \(07 Oct\) — today's not loaded yet · source NSE fo_secban.csv · 1 name: SAIL/);
+    expect(c.detail).toMatch(/^previous day's ban list \(07 Oct\) — today's not loaded yet · source NSE · 1 name: SAIL/);
     expect(c.consequence).toMatch(/previous trading day's list until today's loads/);
-    expect(c.action).toMatchObject({ kind: 'retry', label: 'Retry NSE fetch' });
-    expect(readiness([{ state: 'PASS', title: 'a' }, c], R('09:30:00'))).toMatchObject({ state: 'PASS' });
-    expect(readiness([{ state: 'PASS', title: 'a' }, c], R('09:30:00')).text).toMatch(/WARN F&O ban list for today/);
+    expect(c.action).toMatchObject({ kind: 'ban', label: 'Fix the ban list' });
     // batch-health fallback (no state route): same WARN with the label
     const viaHealth = banCheck({ health: { ...HEALTH_MISSING, ban_list: { ...HEALTH_MISSING.ban_list, fallback: { as_of_date: '2026-10-07', label } } },
       banList: { loads: [] }, routine: R('08:50:00'), facts });
@@ -238,36 +197,20 @@ describe('2b. F&O ban list from the Orchestrator state (T-396)', () => {
     expect(attemptLine({ attempted_at: stamp('17:30:05', '2026-10-07'), trigger: 'RETRY', status: 'OK', file_trade_date: '2026-10-07', count: 1 }))
       .toMatch(/^\d\d:\d\d Retry NSE fetch: OK · file trade date 07-OCT-2026 · 1 name$/);
   });
-  it('buildChecks passes the state to the ban check', () => {
-    const checks = buildChecks({ config, routine: R('08:52:00'), now: ist(D, '08:52:00'), banState: { today: D, check: 'PASS', list: LIST, attempts: [] } });
-    expect(checks.find(c => c.id === 'ban').state).toBe('PASS');
-  });
   it('Retry NSE fetch posts once to the fetch route and reports what NSE answered', async () => {
     const calls = [];
     const ok = { attempt: { status: 'OK', file_trade_date: D, count: 4 }, state: { today: D } };
     const body = await retryBanFetch(async (url, init) => { calls.push([url, init.method]); return { ok: true, json: async () => ok }; });
     expect(calls).toEqual([[expect.stringMatching(/\/api\/orchestrator\/ban-list\/fetch$/), 'POST']]);
     expect(BAN_FETCH_PATH).toBe('/api/orchestrator/ban-list/fetch');
-    expect(banFetchMessage(body)).toBe('NSE fo_secban.csv loaded · Securities in Ban For Trade Date 08-OCT-2026 · 4 names');
-    expect(banFetchMessage({ attempt: { status: 'FAILED', error: 'HTTP 403 after 1 attempt(s)' } })).toMatch(/FAILED: HTTP 403.*paste is the fallback/);
-    expect(banFetchMessage({ attempt: { status: 'OK', file_trade_date: '2026-10-07', count: 1 }, state: { today: D } })).toMatch(/not today \(08-OCT-2026\) · check still FAILS/);
+    expect(banFetchMessage(body)).toBe('NSE ban list loaded · trade date 08-OCT-2026 · 4 names');
+    expect(banFetchMessage({ attempt: { status: 'FAILED', error: 'HTTP 403 after 1 attempt(s)' } })).toMatch(/failed: HTTP 403.*paste NSE’s list instead/);
+    expect(banFetchMessage({ attempt: { status: 'OK', file_trade_date: '2026-10-07', count: 1 }, state: { today: D } })).toMatch(/not today \(08-OCT-2026\): the list is still not loaded/);
     await expect(retryBanFetch(async () => ({ ok: false, status: 429, json: async () => ({ detail: 'retry in 40 s' }) }))).rejects.toThrow(/NSE fetch not run: retry in 40 s/);
   });
   it('unreadable: UNAVAILABLE (fails closed); not a trading day: N/A', () => {
     expect(banCheck({ health: null, banList: null, healthError: 'HTTP 500', routine: R('09:00:00'), facts }).state).toBe('UNAVAILABLE');
     expect(banCheck({ health: { ban_list: { trading_day: false } }, banList: { loads: [] }, routine: R('09:00:00'), facts }).state).toBe('N/A');
-  });
-  it('the paste fallback refuses a wrong-date list and a list without its header', () => {
-    const wrong = validateBanPaste('Securities in Ban For Trade Date 07-OCT-2026: NIL', D);
-    expect(wrong.ok).toBe(false);
-    expect(wrong.error).toBe('Refused: the text is for trade date 07-OCT-2026, not today (08-OCT-2026).');
-    expect(validateBanPaste('SAIL\nRBLBANK', D).ok).toBe(false);
-    const nil = validateBanPaste('Securities in Ban For Trade Date 08-OCT-2026: NIL', D);
-    expect(nil).toMatchObject({ ok: true, payload: { symbols: [], as_of: D, source: 'MANUAL' } });
-    const two = validateBanPaste('Securities in Ban For Trade Date 08-OCT-2026:\n1,SAIL\n2,RBLBANK', D);
-    expect(two.payload.symbols).toEqual(['SAIL', 'RBLBANK']);
-    // T-396: The server is asked to refuse it too, so a page left open past midnight cannot load a stale list
-    expect(two.payload).toMatchObject({ as_of: D, header_trade_date: D, require_today: true, source: 'MANUAL' });
   });
 });
 
@@ -279,12 +222,12 @@ describe('3. Calendar, expiries and events', () => {
     expect(all).toMatch(/NIFTY weekly Tue 13 Oct · 4 trading days counting today and the expiry day · then weekly Mon 19 Oct/);
     expect(all).toMatch(/BANKNIFTY monthly Tue 27 Oct/);
     expect(all).toMatch(/Tue 20 Oct is an exchange holiday · next session after it Wed 21 Oct/);
-    expect(all).toMatch(/min_days_to_expiry 1 \(risk.yaml\) counts calendar days/);
-    expect(all).toMatch(/events today:/);
+    expect(all).toMatch(/minimum days to expiry 1 counts calendar days/);
+    expect(all).not.toMatch(/events today:/);   // T-2507: events are the Dashboard's (its Events card)
   });
   it('expiry day: EXPIRES TODAY with no fresh entry, plan exit, MIS and F&O close from config', () => {
     const c = calendarCheck({ config, routine: R('08:52:00', '2026-10-13'), facts: FACTS, plan: null, planError: 'x' });
-    expect(c.lines[0]).toBe('NIFTY EXPIRES TODAY · no fresh entry on expiring contracts (risk.yaml min_days_to_expiry 1) · plan exit 15:15 (early_exit.yaml) · Zerodha MIS 15:26 (broker_rules.yaml) · F&O close 15:40');
+    expect(c.lines[0]).toBe('NIFTY expires today · no fresh entry on expiring contracts (minimum days to expiry 1) · plan exit 15:15 · Zerodha MIS 15:26 · F&O close 15:40');
   });
   // T-1652: the MIS square-off follows the server schedule reader's day answer, not the raw regular-day broker_rules.yaml
   // value. The 8 Nov expiry is a SIMULATED contract (whether an expiry can fall on a Muhurat session is an open rule
@@ -296,10 +239,10 @@ describe('3. Calendar, expiries and events', () => {
     for (const hms of ['14:30:00', '16:00:00']) {                                 // Sun 8 Nov, Muhurat (NSE/FAOP/76940)
       const c = at('2026-11-08', hms);
       expect(c.state).toBe('PASS');
-      expect(c.lines[0]).toMatch(/^NIFTY EXPIRES TODAY .* Zerodha MIS UNAVAILABLE \(Zerodha has not published MIS square-off times for Diwali Muhurat trading\) · F&O close 15:40$/);
+      expect(c.lines[0]).toMatch(/^NIFTY expires today .* Zerodha MIS not available \(Zerodha has not published MIS square-off times for Diwali Muhurat trading\) · F&O close 15:40$/);
       expect(c.lines[0]).not.toMatch(/15:26/);
     }
-    expect(at('2026-11-09', '10:00:00').lines[0]).toMatch(/Zerodha MIS 15:26 \(broker_rules.yaml\) · F&O close 15:40$/);
+    expect(at('2026-11-09', '10:00:00').lines[0]).toMatch(/Zerodha MIS 15:26 · F&O close 15:40$/);
   });
   // T-2180: the server now answers the day's MIS per segment (facts.misToday, market_contracts/broker_mis.py). On a
   // special session with its own cited row the page shows those times with the citation; without one it stays not
@@ -316,7 +259,7 @@ describe('3. Calendar, expiries and events', () => {
     expect(muhurat(withMis(MUHURAT_MIS), expiry).lines[0]).toMatch(/Zerodha MIS 15:26 \(Zerodha bulletin 461711, checked 29 Oct 2026\) · F&O close 15:40$/);
   });
   it('Muhurat 8 Nov 14:30 without a cited time: not known, never the regular-day times (fail closed)', () => {
-    const notKnown = 'Zerodha MIS square-off today (Diwali Muhurat trading): UNAVAILABLE · Zerodha has not published MIS square-off times for this session; do not assume the regular-day times';
+    const notKnown = 'Zerodha MIS square-off today (Diwali Muhurat trading): not available · Zerodha has not published MIS square-off times for this session; do not assume the regular-day times';
     for (const misToday of [undefined, { ...MUHURAT_MIS, evidence: [] }, { ...MUHURAT_MIS, day: '2026-10-23' },
       { ...MUHURAT_MIS, fo: null, cas_stocks: null, non_cas_stocks: null }]) {
       const lines = muhurat(withMis(misToday)).lines;
@@ -324,7 +267,7 @@ describe('3. Calendar, expiries and events', () => {
       expect(lines.join(' ')).not.toMatch(/15:12|15:25/);
     }
     expect(muhurat(withMis({ ...MUHURAT_MIS, cas_stocks: null })).lines).toContain(
-      'Zerodha MIS square-off today (Diwali Muhurat trading): F&O contracts 15:26 · stocks with F&O UNAVAILABLE · other stocks 15:25 (Zerodha bulletin 461711, checked 29 Oct 2026)');
+      'Zerodha MIS square-off today (Diwali Muhurat trading): F&O contracts 15:26 · stocks with F&O not available · other stocks 15:25 (Zerodha bulletin 461711, checked 29 Oct 2026)');
   });
   it('closing-auction teaching on a special session names only the cited F&O time, else leaves it out', () => {
     const phase = { times: {} };
@@ -354,8 +297,8 @@ describe('4. Data health', () => {
   it('before the open quote age and the chain are UNKNOWN, never FAIL', () => {
     const c = dataCheck({ ...base, routine: R('08:45:00'), now: ist(D, '08:45:00'), indices: null });
     expect(c.state).toBe('UNKNOWN');
-    expect(c.lines.join(' ')).toMatch(/Kite quote age: n\/a before 09:00/);
-    expect(c.lines.join(' ')).toMatch(/first snapshot after 09:15 \(UNKNOWN until then, not a failure\)/);
+    expect(c.lines.join(' ')).toMatch(/Kite quote age: none before 09:00/);
+    expect(c.lines.join(' ')).toMatch(/first snapshot after 09:15 \(waiting, not a failure\)/);
     expect(c.lines.join(' ')).toMatch(/holiday list 2026 verified/);
     expect(c.lines.join(' ')).toMatch(/previous-session candles \(Wed 7 Oct\) synced/);
     expect(c.lines.join(' ')).toMatch(/lots BANKNIFTY 30, NIFTY 65|lots NIFTY 65, BANKNIFTY 30/);
@@ -373,7 +316,7 @@ describe('4. Data health', () => {
       minute_history_data: {session: '2026-10-07', state: 'SYNCED', files_with_session: 235, files_total: 235, latest_candle_session: '2026-10-07'} };
     const synced = dataCheck({...base, health: dockerHealth, routine: R('10:00:05'), now,
       indices: {indices: [{timestamp: stamp('10:00:00')}]}});
-    expect(synced.lines.join(' | ')).toContain('previous-session candles (Wed 7 Oct) synced · Windows history 235/235 archive files');
+    expect(synced.lines.join(' | ')).toContain('previous-session candles (Wed 7 Oct) synced · 235/235 archive files');
     expect(synced.state).toBe('PASS');
     const partial = {...dockerHealth, minute_history_data: {...dockerHealth.minute_history_data, state: 'PARTIAL', files_with_session: 234}};
     expect(dataCheck({...base, health: partial, routine: R('10:00:05'), now,
@@ -381,12 +324,11 @@ describe('4. Data health', () => {
   });
   it('reports the latest chain capture and fails closed when live snapshots go stale or missing', () => {
     const now = ist(D, '10:00:05');
-    expect(SYSTEM_KEYS.chainSnapshots(D)).toEqual(['next', '/api/market-insight/snapshots/status', D]);
     const fresh = dataCheck({...base, routine: R('10:00:05'), now});
-    expect(fresh.lines.join(' | ')).toContain('chain snapshot 5 s old (captured 10:00:00; stale after 120 s)');
+    expect(fresh.lines.join(' | ')).toContain('option chain snapshot 5 s old (captured 10:00:00; old after 120 s)');
     const stale = dataCheck({...base, routine: R('10:03:00'), now: ist(D, '10:03:00'),
       chainSnapshots: {date: D, symbols: {NIFTY: {snapshots: 2, last: stamp('10:00:00')}}}});
-    expect(stale.lines.join(' | ')).toContain('chain snapshot 3 min old');
+    expect(stale.lines.join(' | ')).toContain('option chain snapshot 3 min old');
     expect(stale.state).toBe('FAIL');
     expect(dataCheck({...base, routine: R('10:00:05'), now, chainSnapshots: {date: D, symbols: {}}}).state).toBe('FAIL');
     expect(dataCheck({...base, routine: R('10:00:05'), now, chainSnapshots: {date: '2026-10-07', symbols: {NIFTY: {last: stamp('10:00:00')}}}}).state).toBe('FAIL');
@@ -396,10 +338,10 @@ describe('4. Data health', () => {
     const closed = dataCheck({...base, routine: R('18:00:00'), now,
       indices: {indices: [{symbol: 'NIFTY', timestamp: stamp('17:35:05')}]},
       chainSnapshots: {date: D, symbols: {NIFTY: {snapshots: 375, last: stamp('15:29:00')}}}});
-    expect(closed.lines.join(' | ')).toContain('Kite quote closed · last 17:35:05 · 24 min old');   // T-1524: 24 min 55 s, floored
-    expect(closed.lines.join(' | ')).toContain('Insight chain closed · last 15:29:00 · 2 h 31 min old');
+    expect(closed.lines.join(' | ')).toContain('Kite quotes closed · last 17:35:05 · 24 min old');   // T-1524: 24 min 55 s, floored
+    expect(closed.lines.join(' | ')).toContain('option chain closed · last 15:29:00 · 2 h 31 min old');
     expect(closed.state).toBe('UNKNOWN');
-    expect(closed.detail).toBe('market closed; latest readings are reference only');
+    expect(closed.detail).toBe('market closed; the latest readings are for reference');
   });
 });
 
@@ -421,152 +363,16 @@ describe('5-8. Cash read, services, mode, recorder', () => {
     expect(sessionChecks({ today: null, error: 'HTTP 500' })[0].state).toBe('UNAVAILABLE');
   });
   it('uses page names for service ids and shows degradation causes returned by the health read', () => {
-    expect(SERVICE_LABELS).toMatchObject({server: 'MarketMind server', insight: 'Insight data', orchestrator: 'Decisions', tracker: 'Trades', ai: 'AI'});
+    expect(SERVICE_LABELS).toMatchObject({server: 'Broker connection', insight: 'Market data', orchestrator: 'Ideas and alerts', tracker: 'Trades', ai: 'AI'});
     expect(serviceSummary('platform degraded, orchestrator healthy, server healthy, insight degraded, tracker healthy, ai healthy'))
-      .toBe('MarketMind platform degraded · Decisions healthy · MarketMind server healthy · Insight data degraded · Trades healthy · AI healthy');
+      .toBe('MarketMind platform degraded · Ideas and alerts healthy · Broker connection healthy · Market data degraded · Trades healthy · AI healthy');
     const lines = serviceHealthLines({platform: 'degraded', required: ['orchestrator', 'server', 'tracker'], orchestrator: 'healthy', server: 'healthy', tracker: 'healthy',
       zerodha: 'expired', zerodha_detail: 'Kite EXPIRED', insight: 'degraded', insight_detail: 'Kite token state: EXPIRED'});
-    expect(lines).toEqual(['MarketMind platform: Kite session: Kite EXPIRED', 'Insight data: Kite token state: EXPIRED']);
+    expect(lines).toEqual(['MarketMind platform: Kite session: Kite EXPIRED', 'Market data: Kite token state: EXPIRED']);
     const [services] = sessionChecks({today: {...TODAY_OK, checks: TODAY_OK.checks.map(row => row.name === 'Services'
-      ? {...row, status: 'FAIL', detail: 'platform degraded, insight degraded'} : row)}, serviceHealth: {
-      platform: 'degraded', required: ['server'], server: 'healthy', zerodha: 'expired', zerodha_detail: 'Kite token expired',
-      insight: 'degraded', insight_detail: 'Insight health returned UNREACHABLE',
-    }});
-    expect(services.detail).toContain('MarketMind platform degraded · Insight data degraded');
-    expect(services.lines).toEqual(['MarketMind platform: Kite session: Kite token expired', 'Insight data: Insight health returned UNREACHABLE']);
-    expect(sessionChecks({today: TODAY_OK, serviceHealthError: 'HTTP 503'})[0].lines).toEqual(['Detailed service reasons unavailable (HTTP 503)']);
-  });
-  it('readiness: FAIL names the failing check; UNKNOWN is waiting, not a failure; read mark needs every step', () => {
-    const checks = [{ id: 'a', title: 'A', state: 'PASS' }, { id: 'b', title: 'Ban', state: 'FAIL' }, { id: 'c', title: 'C', state: 'N/A' }];
-    expect(readiness(checks, R('09:05:00'))).toMatchObject({ state: 'FAIL', pass: 1, total: 2 });
-    expect(readiness([{ state: 'PASS' }, { state: 'UNKNOWN' }], R('08:30:00')).state).toBe('WAITING');
-    expect(readiness([{ state: 'PASS' }], R('09:30:00')).state).toBe('PASS');
-    expect(readMark({ confirmations: { zerodha_login: { confirmed_at: stamp('09:07:00') } } })).toBe(null);
-    expect(readMark({ confirmations: Object.fromEntries(READ_STEPS.map(s => [s, { confirmed_at: stamp('09:07:00') }])) })).toBe(stamp('09:07:00'));
-  });
-});
-
-describe('account facts (T-885: facts only, no 1R / daily budget / capital cap rows)', () => {
-  it('PC rows: the Kite base with its source, Kite cash with its read time and age, the open risk at the stops', () => {
-    const rows = riskRows(RISK, { open_risk: 1653.89, used: 1653.89 }, { routine: R('09:30:00'), now: Date.parse(stamp('09:30:00')) });
-    expect(rows.map(r => r.k)).toEqual(['Capital base (Kite)', 'Kite cash now', 'Open risk at the stops']);
-    expect(rows[0].v).toMatch(/₹3,42,500.00 = Kite opening balance ₹3,42,500.00 − collateral ₹0.00 \(collateral relation UNVERIFIED\) · read 09:02/);
-    expect(rows[1].v).toMatch(/₹54,773.05 · read 09:29 \(1 min ago\)/);
-    expect(rows[2].v).toMatch(/₹1,653.89 · from entry to each current stop, charges and slippage included/);
-    const all = rows.map(r => `${r.k} ${r.v}`).join(' ');
-    expect(all).not.toMatch(/1R|Daily budget|Capital cap|your cap|risk percent|recommended|binding|\d R\b/i);
-    expect(riskRows(RISK_EMPTY, null, { routine: R('08:30:00') })[0].v).toMatch(/UNKNOWN until the first margins read/);
-    expect(riskRows(RISK_EMPTY, null, { routine: R('09:30:00') })[1].v).toMatch(/UNAVAILABLE · Kite live cash unknown/);
-    expect(riskRows(RISK, null, { routine: R('09:30:00'), dayError: 'HTTP 502' })[2].v).toBe('UNAVAILABLE (HTTP 502)');
-  });
-});
-
-describe('controls: every row of today, honest', () => {
-  const input = { overview: { settings: [{ id: 'alerts.budget', value: { options_per_session: 3, staged_ideas_per_session: 4, equity_per_side_per_session: 5 } }, { id: 'engine.mode', display: 'submit' }] },
-    today: TODAY_OK, alertCap: { value: 5, choices: [3, 5, 10] }, remoteViewer: false, batch: HEALTH_OK };
-  it('keeps all 11 current rows without obsolete Wi-Fi access or forwarding controls', () => {
-    const rows = controlRows(input);
-    expect(rows).toHaveLength(9);
-    expect(rows.map(r => r.id)).not.toContain('forwarding');   // T-1183
-    for (const id of ['alert-budget', 'study']) expect(rows.map(r => r.id)).toContain(id);
-    expect(rows.find(r => r.id === 'alert-budget').affects).toMatch(/tracked, never shown/);
-    expect(rows.find(r => r.id === 'batches').value).toMatch(/backtest cache: last success 2026-10-07/);
-  });
-  it('the engine mode stays safe; alert cap is available in the owner app', () => {
-    const pc = controlRows(input);
-    for (const id of NEVER_FROM_BROWSER) expect(pc.find(r => r.id === id).writable).toBe(false);
-    expect(pc.filter(r => r.writable).map(r => r.id)).toEqual(['alert-cap']);
-    expect(controlRows(input).filter(r => r.writable).map(r => r.id)).toEqual(['alert-cap']);
-  });
-});
-
-describe('the page', () => {
-  const routine = R('08:52:00');
-  const checks = buildChecks({ config, routine, now: ist(D, '08:52:00'), kite: { tokenValid: true }, kiteAt: stamp('08:52:00'), health: HEALTH_MISSING, banList: { loads: [] },
-    contractFacts: FACTS, plan: null, indices: null, risk: RISK_EMPTY, sessionToday: TODAY_OK });
-  const props = { routine, machine: config.machine, checks, ready: readiness(checks, routine), readMark: null, notes: [noteView({ recorded_at: stamp('09:05:00'), category: 'other', text: '[rule / mistake] NIFTY · chased' })],
-    notesError: '', screenshots: 0, learn: true, message: '' };
-  const handlers = { readAll() {}, retry() {}, pasteBan() {}, saveNote() {}, saveShot() {}, saveCap() {} };
-  it('orders the eight checks: Kite, ban, calendar, data, cash, services, mode, recorder', () => {
-    expect(checks.map(c => c.id)).toEqual(['kite', 'ban', 'cal', 'data', 'risk', 'services', 'rec']);
-  });
-  it('PC: why, mark-read, paste fallback, notes, the one control, teaching', () => {
-    const html = renderToStaticMarkup(<SessionView {...props} risk={riskRows(RISK_EMPTY, null, { routine })} controls={controlRows({ alertCap: { value: null, choices: [5] } })} handlers={handlers} />);
-    const t = text(html);
-    expect(t).toMatch(/I read the checks/);
-    expect(t).toMatch(/NSE unreachable\? Paste/);
-    expect(t).toMatch(/readiness FAIL/);
-    expect(html).toMatch(/data-control="alert-cap" data-writable="true"/);
-    expect((html.match(/<select/g) || []).length).toBe(2);   // note category + the alert cap
-    expect(t).toMatch(/rule \/ mistake · NIFTY · chased/);
-    expect(t).toMatch(/Learn A stored token can be dead/);
-  });
-  it('former phone viewer flags do not hide owner controls or risk values', () => {
-    const html = renderToStaticMarkup(<SessionView {...props} phone risk={riskRows(RISK, null, {routine})}
-      controls={controlRows({ alertCap: { value: 5, choices: [5] } })} handlers={handlers} />);
-    expect(html).toMatch(/<textarea|<form/);
-    expect(html).toContain('₹3,42,500.00');
-    expect(html).not.toContain('Read-only (remote)');
-  });
-  it('notes keep the API categories: "rule / mistake" is saved as other with a prefix, symbol optional', () => {
-    expect(noteBody('rule / mistake', 'nifty', ' chased ')).toEqual({ category: 'other', text: '[rule / mistake] NIFTY · chased' });
-    expect(noteBody('price', '', 'stale')).toEqual({ category: 'price', text: 'stale' });
-  });
-  it('reads only existing GET routes', () => {
-    expect(Object.keys(READ_PATHS)).toContain('banList');
-    expect(READ_PATHS.banState).toBe('/api/orchestrator/ban-list/state');
-    expect(Object.values(READ_PATHS).join(' ')).not.toMatch(/margins/);
-  });
-});
-
-describe('one Session layout (T-1198: the v1 Session control and its ?session= switch are retired)', () => {
-  const store = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; };
-  it('T-910: the server renders only the stable placeholder (the layout mounts in the browser)', () => {
-    // A server render at the server's clock and zone hydrated other text (React #418/#423/#425); the e2e spec
-    // t1198-v1-retired checks ?session=v1 renders v2 in a real browser.
-    expect(renderToStaticMarkup(withQuery(<AfterMount placeholder={<div data-testid="session-placeholder" aria-busy="true" />}><Session config={config} /></AfterMount>)))
-      .toBe('<div data-testid="session-placeholder" aria-busy="true"></div>');
-  });
-  it('learn preference survives a blocked storage', () => {
-    const s = store();
-    writeLearn(true, s);
-    expect(s.getItem(LEARN_KEY)).toBe('on');
-    expect(readLearn(s)).toBe(true);
-    expect(readLearn({ getItem() { throw new Error('x'); } })).toBe(false);
-  });
-});
-
-describe('Session teaching', () => {
-  it('names the delta-adjusted FutEq open interest used for the F&O ban threshold', () => {
-    expect(LEARN.ban).toMatch(/delta-adjusted \(FutEq\) open interest/i);
-  });
-});
-
-describe('T-663 System readiness card keeps its shape while it loads and settles', () => {
-  // one entry per tile: [whole, slot id, state, the tile's markup up to the next tile]
-  const tiles = html => html.split(/(?=<li [^>]*data-check-slot=)/).slice(1).map(part => [part, part.match(/data-check-slot="([^"]+)"/)[1], part.match(/data-state="([^"]+)"/)[1], part]);
-  it('the slots are the trading-day checklist, in order', () => {
-    const at = ist(D, '10:00:00');
-    expect(buildChecks({ config, routine: routineAt(config, at), now: at }).map(c => ({ id: c.id, title: c.title }))).toEqual(CHECK_SLOTS);
-  });
-  it('before mount the compact card draws one LOADING tile per check, not a one-line placeholder that grows on mount', () => {
-    const html = renderToStaticMarkup(withQuery(<Session config={config} compact />));
-    expect(html).not.toContain('Loading today');
-    expect(html).toContain('aria-busy="true"');
-    expect(tiles(html).map(m => [m[1], m[2]])).toEqual(CHECK_SLOTS.map(s => [s.id, 'LOADING']));
-    expect(html).not.toMatch(/ data-check="/);   // no real check is claimed before a read
-  });
-  it('every tile has the same face whatever its state: tag, one title line and an explanation slot, text only on attention', () => {
-    const routine = routineAt(config, ist(D, '10:00:00'));
-    const checks = ['PASS', 'FAIL', 'UNKNOWN', 'WARN'].map((state, i) => ({ id: `c${i}`, title: `Check ${i}`, state, detail: `why ${state}`, lines: state === 'FAIL' ? ['line one'] : [] }));
-    const html = renderToStaticMarkup(<ReadinessSummary routine={routine} checks={checks} ready={{ state: 'FAIL' }} />);
-    const found = tiles(html);
-    expect(found.map(m => m[2])).toEqual(['PASS', 'FAIL', 'UNKNOWN', 'WARN']);
-    for (const m of found) expect(m[3].match(/<small[^>]*>/g)).toHaveLength(1);   // the slot exists in every state
-    expect(text(found[0][3])).not.toContain('why PASS');
-    expect(text(found[2][3])).not.toContain('why UNKNOWN');
-    expect(text(found[1][3])).toContain('why FAIL');
-    expect(text(found[1][3])).toContain('line one');
-    expect(text(found[3][3])).toContain('why WARN');
+      ? {...row, status: 'FAIL', detail: 'platform degraded, insight degraded'} : row)}});
+    expect(services.state).toBe('FAIL');
+    expect(services.detail).toContain('MarketMind platform degraded · Market data degraded');
+    expect(serviceHealthLines(null, 'HTTP 503')).toEqual(['Detailed service reasons unavailable (HTTP 503)']);
   });
 });

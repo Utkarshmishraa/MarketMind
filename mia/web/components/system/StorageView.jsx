@@ -1,4 +1,6 @@
 'use client';
+// T-2507 (design 4): System › Storage and settings: the stores card, then Every setting (EverySetting.jsx, the one
+// settings list with each rule's enforcement chip and the controls, the alerts-per-day cap included).
 // T-1516 (owner 23 Oct 22:50): System › Storage. What each data store holds, how many days it keeps, its size and growth
 // a day, its retention rule and the setting that sets it, the last copies (after-close, nightly snapshot, hourly safety,
 // external drive) and the days of disk left at the current growth. Urgency first: the KPI strip (copies, the two disks,
@@ -6,8 +8,9 @@
 // lists the stores most urgent first (the service's order). One compact table; a store's details open in the drawer.
 // Read-only: GET /api/operations/storage (useStorage), nothing here writes, places, modifies or cancels anything.
 import {PageLayout, DataTable, useAgeNow, useDrawer} from '@/components/ui';
-import {useStorage} from '@/hooks/useSystem';
+import {useSettingsOverview, useStorage} from '@/hooks/useSystem';
 import {backupRows, diskRows, headline, storageKpis, storeRows} from './storage-model';
+import EverySetting, {SettingsWords} from './EverySetting';
 import styles from './StorageView.module.css';
 
 function Pairs({rows, testId}) {
@@ -63,10 +66,10 @@ export default function StorageView() {
   }
   const head = headline(view);
   const rows = storeRows(view, now);
-  return <main className={styles.screen} data-page="system-storage" data-system-view="storage">
-    <h1 className="ui-sr">System · Storage</h1>
-    <PageLayout label="System · Storage" kpis={kpis}>
-      <div className={styles.body} role="region" aria-label="System · Storage" tabIndex={0}>
+  const overview = useSettingsOverview();
+  const cards = [
+    {id: 'stores', title: 'Data stores', urgency: head?.tone === 'crit' ? 'act' : head?.tone === 'act' ? 'watch' : 'info',
+      body: <div className={styles.body} data-testid="storage-stores">
         {q.isError ? <p role="alert" className={styles.line} data-tone="crit">The storage view did not answer.</p> : null}
         {q.isPending ? <p role="status" className="ui-state">Reading the storage survey…</p> : null}
         {head ? <div className={styles.head} data-testid="storage-headline" data-tone={head.tone}>
@@ -76,7 +79,12 @@ export default function StorageView() {
         {view ? <DataTable label="Data stores" columns={COLUMNS} rows={rows} rowKey={r => r.id}
           empty={<p role="status" className="ui-state">No storage survey yet: the host measures the stores every 6 hours.</p>} /> : null}
         <p className={styles.foot}>Read-only. Sizes are measured by this machine's watchdog every 6 hours, outside market hours; copies and free space every minute.</p>
-      </div>
-    </PageLayout>
+      </div>},
+    {id: 'settings', title: 'Every setting', urgency: 'info', body: <EverySetting />,
+      detail: <SettingsWords rows={Array.isArray(overview.data?.settings) ? overview.data.settings : []} />},
+  ];
+  return <main className={styles.screen} data-page="system-storage" data-system-view="storage">
+    <h1 className="ui-sr">System · Storage and settings</h1>
+    <PageLayout label="System · Storage and settings" kpis={kpis} cards={cards} />
   </main>;
 }

@@ -370,6 +370,14 @@ export const RETIRED_COPIES: Array<[string, string, string]> = [
   ['components/system/model.js', 'jobRow', 'M11: components/system/jobs-model.js jobRows'],
   ['components/system/model.js', 'afterCloseChainView', 'M11: components/system/jobs-model.js'],
   ['components/system/model.js', 'overviewView', 'M11: dead (no caller)'],
+  ['components/system/system-screens.js', 'jobsCard', 'T-2507: the Services "Nightly jobs" card; the jobs are jobs-model.js jobRows'],
+  ['components/system/system-screens.js', 'servicesKpis', 'T-2507: Nightly jobs, Incidents today, Kite API use and Data tiles deleted; Overall is overallKpi'],
+  ['components/shell/system-health.js', 'systemHealthLine', 'T-2507: the System pill; the Ready chip is lib/readiness.js headerReadiness'],
+  ['components/shell/model.js', 'kiteView', 'T-2507: the Kite chip is market-panel.js kiteChip; the quote age is lib/data-freshness.js'],
+  ['components/shell/market-panel.js', 'statusView', 'T-2507: lib/data-freshness.js dataFreshness (prices and capture) and kiteChip'],
+  ['components/settings/model.js', 'liveCashLine', 'T-2507 8.1: cash is the Desk Size card\'s (lib/account-cash.js)'],
+  ['components/settings/model.js', 'baseLine', 'T-2507 8.1: cash is the Desk Size card\'s (lib/account-cash.js)'],
+  ['components/settings/model.js', 'keyRows', 'T-2507: one Every setting list (components/system/model.js settingsGroups)'],
   ['lib/batch-health.js', 'banListHint', 'M12: lib/ban-list.js banListState'],
   ['lib/desk-logic/desk-model.js', 'dayLine', 'M6: renamed deskDayLine (two different functions had one name)'],
   ['components/dashboard/model.js', 'signedPct', 'M5: lib/ui-core/money.js moveText'],
@@ -457,13 +465,13 @@ async function kpiStrips(): Promise<Record<string, Array<{label: string}>>> {
   out['/backtesting'] = familyKpis({families: null});
   const {paperKpis} = await import('../components/paper-ledger/paper-board.js');
   out['/paper-ledger'] = paperKpis({live: null, replay: null, outside: null});
-  const {healthAreas, healthKpis, healthSummary} = await import('../components/system/health-summary.js');
-  const s = healthSummary({now: Date.parse('2026-10-30T10:00:00+05:30')});
-  out['/system'] = healthKpis(s, healthAreas(s), true);
-  const {servicesKpis} = await import('../components/system/system-screens.js');
-  out['/system?view=services'] = servicesKpis({board: null, batch: null});
+  const {healthKpis, healthSummary} = await import('../components/system/health-summary.js');
+  out['/system'] = healthKpis(healthSummary({now: Date.parse('2026-10-30T10:00:00+05:30')}), true);
+  const {kiteAccountsKpis} = await import('../components/system/kite-accounts-model.js');
+  out['/system?view=kite'] = kiteAccountsKpis({state: null, usage: undefined, accounts: undefined});
+  const {overallKpi} = await import('../components/system/system-screens.js');
   const {jobsKpis} = await import('../components/system/jobs-model.js');
-  out['/system?view=jobs'] = jobsKpis({health: null, rows: [], next: null});
+  out['/system?view=services'] = [overallKpi({board: null}), ...jobsKpis({health: null, rows: [], next: null})];
   const {storageKpis} = await import('../components/system/storage-model.js');
   out['/system?view=storage'] = storageKpis(null);
   const {systemAiKpis} = await import('../components/ai/ai-screens.ts');

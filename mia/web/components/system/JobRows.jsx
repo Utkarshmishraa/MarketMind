@@ -1,25 +1,16 @@
 'use client';
-// T-2492 follow-up (live check 30 Oct night: Jobs still had the old table): System › Jobs on the one-layout template.
-//   KPI strip   did tonight's jobs run (done of all), what failed, warnings, when the next run is, when the chain ended
-//   cards       Needs a look (only when something does: failures first, each with ONE what-to-do line) · After-close
-//               jobs · Through the day · F&O ban list (the loader form, kept on Jobs)
-//   row         state dot, the job in plain words, its state, last run; then duration and next run
-//   drawer      a job's name: its full record (what it covers, the incident, last run, schedule, duration, the error,
-//               the latest result, every recorded run, the source)
-// Container only: the reads the old page made (hooks/useSystem useBatchHealth + useBatchOverview, polled every 30 s
-// while the tab is visible) and the served session calendar -> ./jobs-model (every word, level and order) -> PageLayout.
-// Read-only except the ban-list load; triggers no job rerun or broker request.
-import {PageLayout, useDrawer} from '@/components/ui';
-import {useBatchHealth, useBatchOverview} from '@/hooks/useSystem';
-import {useServedSchedule} from '@/hooks/query-core';
+// T-2492 / T-2507 (design 4: Jobs joined Services in System › Services and jobs): one job row and its full record.
+//   row         state dot, the job in plain words, its state, last run; then duration and next run; a failure's what to do
+//   drawer      a job's name: its full record (what it covers, the incident, last run, schedule, duration, the error, the
+//               latest result, every recorded run, the source)
+// Every word and level comes from ./jobs-model (jobRows); read-only, triggers no job rerun or broker request.
+import {useDrawer} from '@/components/ui';
 import {plainText} from '@/lib/plain-words';
-import BanListPanel from '@/components/BanListPanel';
 import Dot from './Dot';
 import {readableValue} from './setting-value';
-import {durationOf, jobRows, jobsCardPlan, jobsKpis, nextChainRun, when} from './jobs-model';
+import {durationOf, when} from './jobs-model';
 import styles from './SystemScreens.module.css';
 
-const POLL_MS = 30_000;
 const SOURCE_FIELDS = /^(source|module|path|file)$/i;
 
 function resultLines(value) {
@@ -77,32 +68,6 @@ export function JobRow({row}) {
   </li>;
 }
 
-const rowsBody = (plan) => (plan.rows.length ? <ul className={styles.items} data-card-rows={plan.id}>{plan.rows.map(r => <JobRow key={r.key} row={r} />)}</ul>
+/** A job card's rows (or its empty line). */
+export const jobRowsBody = (plan) => (plan.rows.length ? <ul className={styles.items} data-card-rows={plan.id}>{plan.rows.map(r => <JobRow key={r.key} row={r} />)}</ul>
   : <p className="ui-state">{plan.empty}</p>);
-
-export default function JobsView() {
-  const overview = useBatchOverview({pollMs: POLL_MS});
-  const health = useBatchHealth({pollMs: POLL_MS});
-  const schedule = useServedSchedule();
-  const ready = overview.status !== 'pending' && health.status !== 'pending';
-  const hb = health.isError ? null : health.data ?? null;
-  const ob = overview.isError ? null : overview.data ?? null;
-  const next = nextChainRun(schedule, Date.now(), hb?.chain || null);
-  const rows = ready ? jobRows({health: hb, overview: ob, next}) : [];
-  const kpis = jobsKpis({health: hb, rows, next, ready, failed: {health: health.isError, overview: overview.isError}});
-  const plans = ready ? jobsCardPlan(rows, {health: hb, overviewFailed: overview.isError, healthFailed: health.isError}) : [];
-  const asOf = hb?.observed_at || ob?.observed_at || null;
-  const cards = plans.map(p => (p.id === 'ban'
-    ? {id: 'ban', title: p.title, urgency: p.missing ? 'act' : 'info', chip: p.missing ? <span className="ui-chip" data-tone="crit">MISSING</span> : null,
-      body: <>
-        <p className="ui-state">{p.missing ? 'Today’s list was not loaded by the nightly job: paste it below.' : 'Load or replace a day’s list by hand when the nightly job could not.'}</p>
-        <BanListPanel missing={p.missing} onLoaded={() => health.refetch()} />
-      </>}
-    : {id: p.id, title: p.title, urgency: p.urgency, count: p.rows.length, state: p.state, reason: p.reason, footer: p.footer,
-      ...(asOf ? {asOf, staleAfterS: 600} : {}), body: rowsBody(p)}));
-  return <main className={styles.screen} data-page="system-jobs" data-system-view="jobs">
-    <h1 className="ui-sr">System · Jobs</h1>
-    <PageLayout label="System · Jobs" kpis={kpis} fill
-      top={ready ? null : <p className="ui-state" role="status">Reading the job status…</p>} cards={cards} />
-  </main>;
-}

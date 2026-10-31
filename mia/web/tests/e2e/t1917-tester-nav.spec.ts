@@ -1,6 +1,5 @@
 import {test, expect, type Page} from './support/test';
 import {SHELL_NOW, mockShell} from './support/shell-fixtures';
-import {AT, MONITOR, PREMARKET_PLAN, mockBackends} from './support/dashboard-fixtures';
 import {mockTrades} from './support/trades-fixtures';
 
 // T-1917 (owner 25 Oct): a tester (a Tailscale login not in MIA_OWNER_TAILSCALE_LOGINS; the server says so in
@@ -81,32 +80,6 @@ test.describe('T-1981 owner trades are private', () => {
       await page.route(glob, (route) => route.fulfill(refused));
     }
   };
-  const OWNER_MONEY = /₹332|₹268|₹600|NIFTY 25200 CE/;
-  const strippedMonitor = () => {
-    const {active: _a, closed_today: _c, ...rest} = MONITOR as Record<string, unknown>;
-    return {...rest, active: [], counts: {...MONITOR.counts, active: null}, alerts: [], private_to_owner: PRIVATE};
-  };
-
-  test('a tester Dashboard says the trades are private and shows no owner money', async ({page}) => {
-    await page.clock.setFixedTime(new Date(AT));
-    await mockBackends(page, strippedMonitor() as unknown as typeof MONITOR, PREMARKET_PLAN, AT);
-    await refusePersonal(page);
-    await asTester(page);
-    await page.goto('/dashboard');
-    const day = page.locator('[data-kpi="day"]');
-    await expect(day.locator('.ui-kpi-value')).toHaveText('Private', {timeout: 40_000});
-    await day.click();
-    await expect(page.locator('.ui-drawer[data-open="true"]').getByTestId('owner-trades-private')).toHaveText(PRIVATE);
-    await expect(page.locator('body')).not.toContainText(OWNER_MONEY);
-  });
-
-  test('the owner Dashboard keeps the My day money', async ({page}) => {
-    await page.clock.setFixedTime(new Date(AT));
-    await mockBackends(page, MONITOR, PREMARKET_PLAN, AT);
-    await page.goto('/dashboard');
-    await expect(page.locator('[data-kpi="day"] .ui-kpi-value')).toHaveText('−₹332', {timeout: 40_000});
-    await expect(page.getByTestId('owner-trades-private')).toHaveCount(0);
-  });
 
   test('a tester Trades page shows one plain line and no owner trade row', async ({page}) => {
     await page.clock.setFixedTime(SHELL_NOW);

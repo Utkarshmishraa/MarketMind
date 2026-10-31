@@ -1,4 +1,4 @@
-// T-396 (server only; imported by app/system/page.jsx and app/api/shell/machine): which machine this is. It comes from
+// T-396 / T-2507 (server only; imported by app/system/page.jsx and app/api/shell/machine): which machine this is. It comes from
 // the web server's environment (MARKETMIND_ROLE, /etc/mia/mia.conf MIA_ROLE, deploy/live-machines.txt), not from
 // mia/config, so it stays here; every mia/config value comes from the Orchestrator's config/context read (T-1208,
 // lib/config-context.js). Nothing secret is read: mia.conf is scanned for MIA_ROLE only.

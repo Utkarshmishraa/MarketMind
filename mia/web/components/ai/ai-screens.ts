@@ -58,7 +58,7 @@ export function modelKnown(model: ModelCheck | null | undefined) {
   return Boolean(model && model.state && model.state !== 'unavailable');
 }
 
-/** System › AI KPIs (spec 6.9): AI, Answer time, Slowest answers, Errors 24 h, Answers that pass, GPU memory free. */
+/** System › AI KPIs (spec 6.9): AI, Answer time, Slowest answers, Errors 24 h, Answers with sources (T-2507 8.3), GPU memory free. */
 export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelCheck | null = null): AiKpi[] {
   const on = aiIsOn(ai);
   const at = str(ai?.fetched_at);
@@ -85,7 +85,7 @@ export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelChec
       off('p50', 'Answer time', 'How long a typical answer takes', 'ai.latency.p50_seconds'),
       off('p95', 'Slowest answers', 'The slowest 1 in 20 answers', 'ai.latency.p95_seconds'),
       off('errors', 'Errors, 24 h', 'Share of AI requests that failed in the last 24 h', 'ai.errors.error_rate'),
-      off('pass', 'Answers that pass', 'Share of checked answers whose numbers match their evidence, 7 days', 'ai.usefulness.validation.pass_rate'),
+      off('pass', 'Answers with sources', 'Share of checked answers whose numbers match their evidence, 7 days', 'ai.usefulness.validation.pass_rate'),
       off('gpu', 'GPU memory free', 'Free graphics memory for the model', 'ai.runtime.gpus[0].vram_free'),
     ];
   }
@@ -105,7 +105,7 @@ export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelChec
       numeric: errRate === null ? null : errRate * 100, rules: [{op: '>', value: 5, state: 'act'}],
       reason: errRate === null ? 'the activity report has no error rate' : undefined,
       help: 'Share of AI requests that failed in the last 24 h', source: 'ai.errors.error_rate', ...base},
-    {id: 'pass', label: 'Answers that pass', value: pass === null ? null : fixed(pass * 100, 0), unit: '%', change: '7 days', numeric: pass === null ? null : pass * 100,
+    {id: 'pass', label: 'Answers with sources', value: pass === null ? null : fixed(pass * 100, 0), unit: '%', change: '7 days', numeric: pass === null ? null : pass * 100,
       rules: [{op: '<', value: 50, state: 'crit'}, {op: '<', value: 70, state: 'act'}],
       reason: pass === null ? 'no answer was checked in 7 days' : undefined,
       help: 'Share of checked answers whose numbers match their evidence, 7 days', source: 'ai.usefulness.validation.pass_rate', ...base},

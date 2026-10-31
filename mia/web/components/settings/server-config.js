@@ -4,7 +4,7 @@
 // schedule and facts come from the Orchestrator's config/context read). Nothing secret is read: mia.conf is scanned for
 // this one key.
 import {readFile} from 'node:fs/promises';
-import {MIA_CONF} from '../session/server-config';
+import {MIA_CONF} from '../system/server-config';
 
 export const REDIRECT_KEY = 'MIA_KITE_REDIRECT_URL';
 
