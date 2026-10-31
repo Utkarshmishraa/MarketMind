@@ -5,10 +5,9 @@
 (function(factory){
   const facts=require('../ui-core/fact-format.js');
   const backtest=require('../ui-core/backtest-status.js');
-  const levels=require('../position-levels.js');   // T-2507 audit M7: the one levels reader
   const money=require('../ui-core/money.js');   // T-2507: the shared money and percent formats
-  module.exports=factory(require('./desk-model.js'),require('./desk-format.js'),()=>facts,backtest,levels,money);
-})(function(M,F,FX,BT,PL,MO){
+  module.exports=factory(require('./desk-model.js'),require('./desk-format.js'),()=>facts,backtest,money);
+})(function(M,F,FX,BT,MO){
   const numeric=v=>typeof v==='number'&&Number.isFinite(v);
   const UNKNOWN='UNKNOWN';
   const forbidden=/\b1R\b|1 R =|daily budget|risk percent/i;
@@ -211,7 +210,7 @@
   }
   // T-1480 (design review 23 Oct, proposal 5): the three act-now facts of an open or near-entry card, always in the case
   // header: the stop, the loss at the stop (per lot) and how far the price is from what happens next (an idea: its entry,
-  // or the trigger of an approaching one; an open trade: its stop). Each says plainly when it is not known. Words only from
+  // or the trigger of an approaching one). Each says plainly when it is not known. Words only from
   // figures the ticket already has; null for the other kinds (picks, watch rows, ended rows).
   // T-2507: how far the price is above (a short: below) the stop, the case header's "to stop" for every card with a stop
   function toStopText(stop,current,side){
@@ -220,39 +219,31 @@
     const gap=(side==='SELL'?stop-current:current-stop)/current*100;
     return gap<=0?'at or past the stop':`${MO.percentOf(gap/100,gap<1?2:1)} ${side==='SELL'?'below':'above'} the stop`;
   }
-  function actNow({kind,isPosition,appr,stop,current,side,premium,perLot,lv}){
-    if(!isPosition&&kind!=='idea'&&kind!=='waiting')return null;
-    const stopFact={label:isPosition?'Current stop':'Stop',text:numeric(stop)?price(stop):appr?'not set yet':'none set'};
+  function actNow({kind,appr,stop,premium,perLot,lv}){
+    if(kind!=='idea'&&kind!=='waiting')return null;
+    const stopFact={label:'Stop',text:numeric(stop)?price(stop):appr?'not set yet':'none set'};
     const lossText=appr&&!numeric(stop)?'set with the entry':!numeric(stop)?'no stop, loss not limited':perLot('SL')||'loss per lot unknown (lot size missing)';
     let dist;
     if(appr){
       const spot=lv&&numeric(lv.spot)?lv.spot:null;
       const gap=numeric(appr.trigger)&&numeric(spot)&&spot>0?Math.abs(spot-appr.trigger)/spot*100:null;
       dist=gap!==null?`${MO.percentOf(gap/100,gap<1?2:1)} to trigger (event spot)`:'distance to trigger unknown';
-    }else if(isPosition)dist=toStopText(stop,current,side);
-    else dist=premium?.closed?premium.text:numeric(premium?.vsEntry)?M.toEntryText(premium.vsEntry):'distance to entry unknown (no live price)';
-    return {stop:stopFact,loss:{label:'Loss at the stop',text:lossText},dist:{label:appr?'To trigger':isPosition?'To stop':'To entry',text:dist}};
+    }else dist=premium?.closed?premium.text:numeric(premium?.vsEntry)?M.toEntryText(premium.vsEntry):'distance to entry unknown (no live price)';
+    return {stop:stopFact,loss:{label:'Loss at the stop',text:lossText},dist:{label:appr?'To trigger':'To entry',text:dist}};
   }
   function ticketOf(row,steps,src,now){
     const r=row||{},s=r.src||{},kind=r.kind,idea=kind==='waiting'?s.idea:r.idea;
     const isIdea=['idea','waiting','ended','decided'].includes(kind);
-    const isPosition=kind==='position';
     const phase=M.phaseOf(src?.session,src?.dayPolicy,now);
     let closed=phase.id==='closed';
     let entry=null,stop=null,targets=[],unit='price',lot=null,side='UNKNOWN',sideLabel='UNKNOWN',premium=null;
-    let plain=null,contract=null,appr=null,yours=null,itemLv=null,posLv=null,levels=null,indexQ=null;
+    let plain=null,contract=null,appr=null,itemLv=null,levels=null,indexQ=null;
     if(isIdea){
       if(kind!=='waiting')itemLv=M.levelsOfItem(s,idea);   // T-1529: read once (the act-now facts reuse it)
       const lv=kind==='waiting'?{entry:idea?.entry,stop:idea?.stop,targets:idea?.targets||[],c:idea?.contract}:itemLv;
       ({entry,stop,targets, c:contract}=lv);unit=contract?'premium':'price';lot=F.lotOf(contract?.lot_size,s.liquidity?.lot_size,s.lot_size);
       const sd=M.ideaSideOf(s,{...(idea||{}),contract});side=sd.side;sideLabel=sd.label;premium=M.premiumFacts(s,now,src?.monitor?.config?.quote_stale_seconds);closed=closed||Boolean(premium.closed)/* Closed-market fix: pre-open too */;
       /* T-1288: an APPROACHING row has no premium entry or stop yet; the ticket shows the underlying trigger instead */appr=kind!=='waiting'&&M.approachPlan?M.approachPlan(s,idea):null;
-    }else if(isPosition){
-      /* T-1311 follow-up: SL and targets are MIA's (level_sources.mia), the same as the row; your GTT rides along as yours */
-      const lv=PL.positionLevels(s);posLv=lv;entry=s.avg_price;stop=lv.stop;targets=lv.targets;yours=lv.yoursText?{label:/^your GTT/.test(lv.yoursText)?'Your GTT':'Yours',text:lv.yoursText.replace(/^your GTT /,''),...lv.yours}:null;unit=s.kind==='OPTION'?'premium':'price';side=s.side||'UNKNOWN';lot=s.lot_size;
-      const lots=numeric(s.quantity)&&numeric(lot)&&lot>0&&s.quantity%lot===0?` (${s.quantity/lot} lot${s.quantity/lot===1?'':'s'})`:'';
-      sideLabel=`${side} ${s.quantity??'UNKNOWN'}${lots}`;
-      plain=F.plainPosition(s,{noPnl:true});
     }else if(kind==='watch'){
       /* T-2394 (live 30 Oct: 'TRIGGER UNKNOWN · NOW UNKNOWN · quote time missing'): a watch row read the cards of the other
          watch kinds. An index watch says its two levels and the live index price (the shell's index read); a contract watch
@@ -275,13 +266,10 @@
     }
     const facts=M.levelFacts({entry,stop,targets:(targets||[]).filter(numeric),lotSize:lot,side,all:true});
     const perLot=label=>{const value=facts.find(f=>f.label===label)?.perLot;return numeric(value)?rupeeAmount(value,true)+'/lot':''};
-    const seconds=isPosition?s.quote_age_seconds:isIdea||premium?premium?.ageS:levels?indexQ?.ageS:s.price?.age_seconds??s.quote_age_seconds??s.age_seconds;
-    /* T-1327: a position priced from the stream's last trade (no trade since) is not ageing by its trade time; code review
-       23 Oct #1: it is STALE exactly when the Tracker says so (quote_stale from its own stale answer), never by its source */
-    const lastTrade=isPosition&&M.isLastStreamTrade(s);
-    const stale=!closed&&(lastTrade?Boolean(s.quote_stale):Boolean(s.quote_stale)||Boolean(premium?.stale)||numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds);
+    const seconds=isIdea||premium?premium?.ageS:levels?indexQ?.ageS:s.price?.age_seconds??s.quote_age_seconds??s.age_seconds;
+    const stale=!closed&&(Boolean(s.quote_stale)||Boolean(premium?.stale)||numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds);
     // Half the server stale limit is an ageing presentation cue, never a gate or trading rule.
-    const ageing=!lastTrade&&numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds*.5;
+    const ageing=numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds*.5;
     const ageState=closed?'closed':stale?'stale':!numeric(seconds)?'unknown':ageing?'ageing':'fresh';
     const detected=isIdea&&s.event_at?` · detected ${F.stamp(s.event_at).replace(/ IST$/,'')}`:'';
     const age=closed?`CLOSED · last ${src?.monitor?.as_of?F.stamp(src.monitor.as_of).replace(/ IST$/,''):'UNKNOWN'}`:
@@ -291,32 +279,27 @@
     const ageTitle=numeric(seconds)&&!closed&&!stale?`Quote of ${F.stamp(new Date(now-seconds*1000).toISOString()).replace(/ IST$/,'')}${detected}`:'';
     const why=M.whyLine(r);
     const reason=(s.payload?.detail?.reasons||idea?.reasons||[])[0]||why.text||'Information only';
-    const basis=isPosition?(s.link?'From MIA idea':'Your trade'):isIdea?reason:'Information only · UNPROVEN';
+    const basis=isIdea?reason:'Information only · UNPROVEN';
     const rawHorizon=isIdea?M.horizonOf(s,idea,contract):'';
-    const horizon=isPosition?r.product||s.product||'PRODUCT UNKNOWN':isIdea?(/^OPTION/.test(rawHorizon)?'OPTION · may carry':/^see the notification/.test(rawHorizon)?'HORIZON UNKNOWN':short(rawHorizon,4)):'';
-    const current=isPosition?s.ltp:isIdea||premium?premium?.live:levels?indexQ?.value:s.ltp??s.price?.value;
-    const act=actNow({kind,isPosition,appr,stop,current,side,premium,perLot,lv:itemLv});
-    /* T-1480: an idea's NOW sub is its distance to the entry (or trigger) in words (act.dist); a position keeps its price
-       word there and shows the distance to its stop in a cell of its own */
-    const nowSub=isIdea&&act&&!appr?act.dist.text:isIdea&&premium?.display?(numeric(premium.live)?`${premium.basis} · ${premium.stale?'STALE':'live'}`:premium.reason||'no quote'):isIdea?'':isPosition?(r.priceWord||M.positionPriceWord(s)||'Kite quote'):premium?(numeric(premium.live)?`premium ${premium.basis} · ${premium.stale?'STALE':'live'}`:premium.reason||'no live quote'):levels?(indexQ?`${levels.sym} index · live`:'no index price'):plain?.cards?.find(c=>/Distance/.test(c.label))?.value||'';
-    const noSide=!isIdea&&!isPosition&&side==='UNKNOWN';
-    return {instrument:r.name||UNKNOWN,direction:noSide?'— no side':`${/bearish|SELL|PE/.test(sideLabel)?'▼':'▲'} ${sideLabel}`,glyph:noSide?'':/bearish|SELL|PE/.test(sideLabel)?'▼':'▲',sideLabel,horizonTip:rawHorizon,status:isIdea||isPosition?r.chip?.text||UNKNOWN:'INFORMATION ONLY',
+    const horizon=isIdea?(/^OPTION/.test(rawHorizon)?'OPTION · may carry':/^see the notification/.test(rawHorizon)?'HORIZON UNKNOWN':short(rawHorizon,4)):'';
+    const current=isIdea||premium?premium?.live:levels?indexQ?.value:s.ltp??s.price?.value;
+    const act=actNow({kind,appr,stop,premium,perLot,lv:itemLv});
+    /* T-1480: an idea's NOW sub is its distance to the entry (or trigger) in words (act.dist) */
+    const nowSub=isIdea&&act&&!appr?act.dist.text:isIdea&&premium?.display?(numeric(premium.live)?`${premium.basis} · ${premium.stale?'STALE':'live'}`:premium.reason||'no quote'):isIdea?'':premium?(numeric(premium.live)?`premium ${premium.basis} · ${premium.stale?'STALE':'live'}`:premium.reason||'no live quote'):levels?(indexQ?`${levels.sym} index · live`:'no index price'):plain?.cards?.find(c=>/Distance/.test(c.label))?.value||'';
+    const noSide=!isIdea&&side==='UNKNOWN';
+    return {instrument:r.name||UNKNOWN,direction:noSide?'— no side':`${/bearish|SELL|PE/.test(sideLabel)?'▼':'▲'} ${sideLabel}`,glyph:noSide?'':/bearish|SELL|PE/.test(sideLabel)?'▼':'▲',sideLabel,horizonTip:rawHorizon,status:isIdea?r.chip?.text||UNKNOWN:'INFORMATION ONLY',
       horizon,age:age?short(age):'',ageTitle,ageState,test:Boolean(r.test),gone:Boolean(r.gone),kind,
       entry:appr?{label:'TRIGGER',value:numeric(appr.trigger)?price(appr.trigger):UNKNOWN,sub:`${appr.underlying} ${appr.dir} · entry not set yet`}:
         /* T-2394: an index watch's two levels, each with its side */
-        levels?{label:'TRIGGERS',value:[numeric(levels.up)?`above ${price(levels.up)}`:'',numeric(levels.down)?`below ${price(levels.down)}`:''].filter(Boolean).join(' / ')||'no levels in this answer',sub:`${levels.sym} index · calls above, puts below`}:{label:isPosition?'AVG':isIdea?`ENTRY ${side==='SELL'?'≤':'≥'}`:'TRIGGER',value:price(entry),sub:unit},
-      /* T-1480: the stop cell's sub is the loss at the stop for every open or near-entry card (a position's too); a
-         position's trailed-from note rides in `note` (the Levels card and the cell's tooltip) */
-      stop:{label:isPosition?'CURRENT STOP':'STOP',value:numeric(stop)?price(stop):appr?'not set yet':isPosition?'NO STOP':levels?'none':'none set',sub:act?act.loss.text:isPosition?'current stop':appr&&!numeric(stop)?'set with the entry':levels?'levels only, not a trade':perLot('SL'),
-        /* T-2050: a position's stop is the one in force; its source and a tighter MIA trail are said beside it, never as the stop */
-        note:isPosition?[posLv&&posLv.sourceText?posLv.sourceText.replace(/^ \((.*)\)$/,'$1'):'',posLv&&posLv.trailText,(!posLv||posLv.source==='MIA_RULE')&&s.stop_trailed&&numeric(s.initial_stop)?`initial ${price(s.initial_stop)}`:''].filter(Boolean).join(' · '):''},
+        levels?{label:'TRIGGERS',value:[numeric(levels.up)?`above ${price(levels.up)}`:'',numeric(levels.down)?`below ${price(levels.down)}`:''].filter(Boolean).join(' / ')||'no levels in this answer',sub:`${levels.sym} index · calls above, puts below`}:{label:isIdea?`ENTRY ${side==='SELL'?'≤':'≥'}`:'TRIGGER',value:price(entry),sub:unit},
+      /* T-1480: the stop cell's sub is the loss at the stop for every near-entry card */
+      stop:{label:'STOP',value:numeric(stop)?price(stop):appr?'not set yet':levels?'none':'none set',sub:act?act.loss.text:appr&&!numeric(stop)?'set with the entry':levels?'levels only, not a trade':perLot('SL')},
       act,
       targets:(targets||[]).filter(numeric).slice(0,3).map((v,i)=>({label:`T${i+1}`,value:price(v),sub:perLot(`T${i+1}`)})),
       now:{label:'NOW',value:levels&&!numeric(current)?'not available':price(current),sub:isIdea&&act&&!appr?nowSub:short(compact(nowSub))},
       basis:{text:short(safeTip(basis)||'Information only',8),tip:safeTip(reason)},
       /* owner 23 Oct: the Levels card is the FULL ladder (every target, not the header's T1-T3) */
       allTargets:(targets||[]).filter(numeric).map((v,i)=>({label:`T${i+1}`,value:price(v),sub:perLot(`T${i+1}`)})),   // T-1529: levelFacts' money, no second copy
-      yours,
       ladder:{entry,stop,targets:(targets||[]).filter(numeric).slice(0,3),unit,ltp:current,ltpLabel:'now',side}};
   }
   // T-888: an alert text over `max` words is cut at its last phrase boundary inside the limit (': ', ' · ', '; ', ', ', ' ('),
@@ -335,13 +318,13 @@
   // why?, the measured edge and the decision. Words and figures only from the model and the ticket (T); nothing new.
   const WARN_RANK=t=>(/PAST SL/.test(t)?0:/weak|R:R/i.test(t)?1:/HARD TO EXIT/.test(t)?2:/HELD/.test(t)?3:/CONFLICT/.test(t)?4:/Price ran/.test(t)?5:6);
   const KIND_LABEL={ended:'Ended today · read-only',waiting:'Approved idea · waiting for your entry',idea:'Idea to approve',pick:"Today's pick",observed:'Observed signal',watch:'Index watch',approaching:'Paper idea (approaching)',closed:'Closed today',decided:'Decided today'};
-  const kindLabel=row=>row.kindLabel||(row.kind==='position'?(row.src&&row.src.link?'Active · from an MIA idea':'Active · personal position'):KIND_LABEL[row.kind]||String(row.kind||'').replaceAll('_',' '));
+  const kindLabel=row=>row.kindLabel||KIND_LABEL[row.kind]||String(row.kind||'').replaceAll('_',' ');
   function caseHead(row,steps,T,src,ctx){
     const c0=ctx||{},now=c0.now,phase=c0.phase||M.phaseOf(src&&src.session,src&&src.dayPolicy,now);
-    const s=row.src||{},isIdea=row.kind==='idea',ideaLike=isIdea||row.kind==='position';
-    const weak=ideaLike?M.weakEntryOf(s):null;
+    const s=row.src||{},isIdea=row.kind==='idea';
+    const weak=isIdea?M.weakEntryOf(s):null;
     const guards=isIdea?M.guardWarnings(s):[];
-    const chase=ideaLike?M.chaseOf(s):null;
+    const chase=isIdea?M.chaseOf(s):null;
     const c=isIdea?M.levelsOfItem(s,row.idea).c:row.kind==='waiting'?s.idea&&s.idea.contract:null;
     const sd=isIdea||row.kind==='waiting'?M.ideaSideOf(s,isIdea?{...(row.idea||{}),contract:c}:s.idea):null;
     const exp=row.expiry||(c&&c.expiry?M.expiryFacts(c.expiry,phase,now,src&&src.sessionDays):null);
@@ -388,7 +371,7 @@
       warnings:warns.slice(0,2),more:warns.slice(2),cells,act:T.act,
       guardNote:guards.length?`${guards.map(g=>g.text).join(' · ')}`:'',chaseNote:chase?{text:chase.text,tone:chase.tone}:null,advisory:M.ADVISORY_TEXT,
       age:{text:T.age,state:T.ageState,title:T.ageTitle},symbol:F.kiteSymbolText(row.symbol)||'',exchange:row.exchange||'NFO',
-      kite:Boolean(row.symbol&&(row.kind==='position'||isIdea||row.kind==='waiting')),
+      kite:Boolean(row.symbol&&(isIdea||row.kind==='waiting')),
       why:why.text?{label:`Why am I seeing this: ${row.chip?row.chip.text:String(row.kind||'').replaceAll('_',' ')}`,text:`${why.text}${why.source?` Source: ${why.source}.`:''}`,term:why.term||null}:null,
       // T-2018: a paper-only option idea says why in one plain line (the server refuses its approval)
       paperNote:row.paperOnly?row.paperOnly.reason:'',
@@ -404,7 +387,6 @@
     const rows=[{key:'entry',label:T.entry.label,value:T.entry.value,sub:T.entry.label==='TRIGGER'?T.entry.sub:'',tone:''},
       {key:'stop',label:T.stop.label,value:T.stop.value,sub:[T.stop.sub==='current stop'?'':T.stop.sub,T.stop.note].filter(Boolean).join(' · ').replace(/\s*·\s*/g,', '),tone:'act'},
       ...(T.allTargets||[]).map(t=>({key:t.label,label:t.label,value:t.value,sub:String(t.sub||'').replace(/\s*·\s*/g,', '),tone:''}))];
-    if(T.yours&&T.yours.text)rows.push({key:'yours',label:T.yours.label||'Your GTT',value:T.yours.text,sub:'yours, for reference',tone:'mute'});   // T-1311: never SL / T1
     rows.push({key:'now',label:T.now.label,value:T.now.value,sub:String(T.now.sub||'').replace(/\s*·\s*/g,', '),tone:T.ageState==='stale'?'act':''});
     return {rows,label:`${lad.unit==='premium'?'option premium':'price'} in ₹, per lot where known`};
   }
@@ -429,7 +411,6 @@
   function chartLevelsOf(row){
     const s=(row&&row.src)||{};
     if(!row)return {};
-    if(row.kind==='position'){const lv=PL.positionLevels(s);return {entry:s.avg_price,stop:lv.unavailable?s.current_stop??s.stop:lv.stop,targets:s.targets||[]};}   // T-2050: the stop in force (a row without a level block keeps its own stop)
     if(row.kind==='idea'){const l=M.levelsOfItem(s,row.idea);return {entry:l.entry,stop:l.stop,targets:l.targets||[]};}
     if(row.kind==='waiting')return {entry:s.idea&&s.idea.entry,stop:s.idea&&s.idea.stop,targets:(s.idea&&s.idea.targets)||[]};
     if(row.kind==='pick')return {entry:s.levels&&s.levels.entry,stop:s.levels&&s.levels.stop,targets:(s.levels&&s.levels.targets)||[]};
@@ -462,7 +443,7 @@
   // TEST data: the one state line while the Desk shows replayed rows (testMode = GET /test-mode)
   function testBanner(testMode){
     const t=testMode||{};
-    return `TEST DATA · ${t.label||'replay'} (${((t.replay&&t.replay.default_sessions)||[]).join(', ')}) · never forwarded, never approvable · your live trades stay on top · press Live to return`;
+    return `TEST DATA · ${t.label||'replay'} (${((t.replay&&t.replay.default_sessions)||[]).join(', ')}) · never forwarded, never approvable · your live trades stay on Trades · press Live to return`;
   }
   // T-1607: the Orchestrator-down line over the case (both Desks): the rows stay the last known, never blanked or inferred
   function monitorDownLine(monitor,error){
@@ -511,13 +492,13 @@
     for(const r of (d&&d.rows)||[])(r.alerts||[]).forEach(g=>{if(g.tier==='critical'||(g.tier==='action'&&!d.flood))shown.push(...g.ids.map(String));else if(g.tier==='action')collapsed.push(...g.ids.map(String));});
     return {shown,collapsed,capped};
   }
-  // T-1348: the phone's two tabs: your trades, and every idea section (Ready to take, Watch only, Finished). T-2129: the
-  // second tab says the lane words (was 'Ideas', the pre-T-2111 name).
-  const PHONE_TABS=Object.freeze([['active','Trades'],['ideas','Ready / watch']]);
-  const phoneTabOf=laneId=>(laneId==='active'?'active':'ideas');
+  // T-2507 B2 (lead, 31 Oct 2026): the phone's tabs are the Desk's lanes, one each (Ready, Not takeable now, Done today);
+  // your open trades are on Trades. A tab says its lane's words and count.
+  const PHONE_TABS=Object.freeze([['decide','Ready'],['watch','Not takeable now'],['done','Done today']]);
+  const phoneTabOf=laneId=>laneId;
   function phoneTabCounts(lanes){
-    const n={active:0,ideas:0};
-    (lanes||[]).forEach(l=>{n[phoneTabOf(l.id)]+=l.total||0;});
+    const n=Object.fromEntries(PHONE_TABS.map(([id])=>[id,0]));
+    (lanes||[]).forEach(l=>{if(l.id in n)n[l.id]+=l.total||0;});
     return PHONE_TABS.map(([id,label])=>({id,label,count:n[id],text:`${label} ${n[id]}`}));
   }
   // T-1607: the Desk's keys, ONE map for both Desks (spec 9 + trader review; no key approves or rejects). deskKeyOf(key,
@@ -526,11 +507,11 @@
   const STEP_IDS=Object.freeze(['alert','idea','evidence','risk','decision','trade','outcome']);
   const KEY_HELP=Object.freeze([['j / ↓, k / ↑','next / previous row'],['Enter','into the case file'],['1 … 7',"bring that step's card into view (flash)"],['Esc','clear the flash · back to the list · close the chart or a popover'],
     ['a','acknowledge the selected row\'s alert'],['Shift+A','acknowledge all ACTION alerts (never CRITICAL)'],['s','snooze the selected ACTION alert 15 min (never CRITICAL)'],
-    ['c','copy the Kite symbol'],['f','open the chart (reference only)'],['g then 1-4','jump to a section: 1 My trades, 2 Ready, 3 Not takeable now, 4 Done today'],['?','this sheet']]);
+    ['c','copy the Kite symbol'],['f','open the chart (reference only)'],['g then 1-3','jump to a section: 1 Ready, 2 Not takeable now, 3 Done today'],['?','this sheet']]);
   const SNOOZE_KEY_MIN=15;
   const typingIn=t=>Boolean(t&&(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName||'')||t.isContentEditable));
   function deskKeyOf(k,gPending){
-    if(gPending&&/^[1-6]$/.test(k))return {id:'lane',n:Number(k)};
+    if(gPending&&/^[1-3]$/.test(k))return {id:'lane',n:Number(k)};
     if(/^[1-7]$/.test(k))return {id:'step',n:Number(k),step:STEP_IDS[Number(k)-1]};
     if(k==='j'||k==='ArrowDown')return {id:'move',dir:1};
     if(k==='k'||k==='ArrowUp')return {id:'move',dir:-1};

@@ -91,7 +91,3 @@ test('a full row (no view=desk, e.g. replay) is unchanged: no loading state with
   assert.match(text(step(all, 'risk')), /Lots that fit: 1/);
 });
 
-test('T-501: an unlinked fill with no stop names the approved idea stop, labelled not yours', () => {
-  assert.equal(M.ideaStopText({idea_stop: {stop: 84.5}}), 'NO STOP · idea stop 84.50 (not yours)');
-  assert.equal(M.ideaStopText({}), 'NO STOP');
-});

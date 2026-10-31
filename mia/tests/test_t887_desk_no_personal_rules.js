@@ -51,7 +51,7 @@ test('T-887: no desk step, strip or why-line describes a 1R, daily budget or cap
   const s = src();
   const desk = M.buildDesk(s, {now: NOW});
   const rows = desk.lanes.flatMap(l => l.rows);
-  assert.ok(rows.some(r => r.kind === 'position') && rows.some(r => r.kind === 'idea'));
+  assert.ok(rows.some(r => r.kind === 'idea') && !rows.some(r => r.kind === 'position'), 'T-2507 B2: no open trade on the Desk');
   for (const row of rows) {
     const steps = M.caseSteps(row, s, {now: NOW});
     for (const st of steps) {
@@ -66,9 +66,7 @@ test('T-887: no desk step, strip or why-line describes a 1R, daily budget or cap
   assert.equal(hit(texts(M.GLOSSARY)), null, 'glossary');
 });
 
-test('T-887: the held-size note and the level facts carry rupees only, never R against an old 1R', () => {
-  const held = M.heldSizing(pos('25200', {sizing: {budget: 6000, one_lot_risk: 9780, risk_at_stop: 9780, lots_that_fit: 0, flag: 'SKIP_SIZE', text: 'skip: one lot is above 1R'}}), OLD_BUDGET);
-  assert.match(held, /₹9,780/); assert.doesNotMatch(held, /\bR\b|fit|above/);
+test('T-887: the level facts carry rupees only, never R against an old 1R', () => {
   const facts = M.levelFacts({entry: 100, stop: 80, targets: [130], lotSize: 65, oneR: 6000, side: 'BUY'});
   assert.deepEqual(facts.map(f => f.r), [null, null]);
   assert.doesNotMatch(facts.map(M.levelText).join(' '), /\bR\b/);

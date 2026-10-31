@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 31 Oct 2026 10:04 IST (after `06e6f45b6`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 31 Oct 2026 10:44 IST (after `9eba6fcd6`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 4 | 357 | 9 | 97 | 927 |
+| Claude | 4 | 357 | 9 | 98 | 927 |
 | Codex |  | 126 |  |  | 244 |
 | User |  | 1 | 1 | 1 | 8 |
-| **All (1785)** | **4** | **484** | **10** | **98** | **1179** |
+| **All (1786)** | **4** | **484** | **10** | **99** | **1179** |
 
 **In Progress:** T-2507 (Claude), T-2508 (Claude), T-2307 (Claude), T-2315 (Claude)
 
@@ -1117,6 +1117,7 @@ history. MIA's **Development** page reads this file.
 | T-2510 | P2 · [perf] read batch-health over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read batch-health 544 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 31 Oct 09:33 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-2511 | P2 · [perf] api decisions /api/orchestrator/risk-day over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: API read decisions /api/orchestrator/risk-day 560.408 ms against its budget 500.0 ms (in-app timing, over budget for 17 min, 31 Oct 09:36 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-2512 | P2 S3 · Trades History 'Results by idea type': personal legs carry no idea link (backend gap) | Claude | TODO | T-2507 C (31 Oct): the design's History card 'Results by idea type' cannot be built: Tracker personal legs have no idea id/family link (T-391.3 gap). Needs the Tracker to record the idea a trade came from (matched at entry from the Desk alert or by contract+time), then the History card groups net per idea type. Test: `trades tracker pytest + Vitest trades-history`. |
+| T-2513 | P2 S3 · Trades: 'Track with this plan' (adopt) and trade evidence on the selected trade; Trades uses positionLevels | Claude | TODO | T-2507 B2 (31 Oct): the Desk My trades lane is gone (open trades have one home, Trades). It was the only place for 'Track with this plan' (POST /links/adopt with an override reason) and the T-1896 trade-evidence chip. Move both to Trades > selected trade, and make Trades read owned-trade levels through lib/position-levels.js positionLevels (registry 'trade-levels'), which has no production caller now. Links to T-2512: adopting a plan is the trade->idea link that 'Results by idea type' needs. Test: `Vitest personal-trades, t2507 trades, fact-homes`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
 | T-2481 | P2 · [perf] read status over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
@@ -3036,6 +3037,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2510 | 2026-10-31 |  |  |  |
 | T-2511 | 2026-10-31 |  |  |  |
 | T-2512 | 2026-10-31 |  |  |  |
+| T-2513 | 2026-10-31 |  |  |  |
 | T-2479 | 2026-10-30 |  |  |  |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  |  |

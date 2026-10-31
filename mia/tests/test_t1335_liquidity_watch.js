@@ -9,6 +9,7 @@ const {test} = require('node:test');
 const dashboard = path.join(__dirname, '../web/lib/desk-logic');
 const M = require(path.join(dashboard, 'desk-model.js'));
 const fx = require(path.join(dashboard, 'alerts-fx.js'));
+const R = require(path.join(dashboard, 'desk-rows.js'));
 
 const NOW = Date.parse('2026-10-22T10:30:00+05:30');
 const at = s => new Date(NOW - s * 1000).toISOString();
@@ -31,16 +32,20 @@ test('liquidity watch kinds have their own labels and plain lines', () => {
   assert.equal(M.tierOfAlert(WORSE), 'action');
 });
 
-test('each alert sits on the row it is about: the position, and the pending idea card', () => {
+test('each alert sits on the row it is about: the position (shared row model), and the pending idea card', () => {
   const contract = {tradingsymbol: 'SIMY26OCT200PE', option_type: 'PE', lot_size: 1000, underlying: 'SIMY', strike: 200, expiry: '2026-10-27'};
   const src = {monitor: {active: [{key: 'P1', position_id: 'P1', tradingsymbol: 'SIMX26OCT100CE', name: 'SIMULATED X OCT 100 CE', exchange: 'NFO',
     side: 'BUY', quantity: 1000, lots: 1, avg_price: 10, ltp: 9.5, stop: 8, targets: [12], opened_at: at(900), quote_age_seconds: 3, status: 'OPEN'}],
   alerts: [WORSE, BETTER], waiting: [], queue: {items: [{event_id: 'e1', status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', event_at: at(60),
     title: 'SIMULATED Y', payload: {symbol: 'SIMY', event_type: 'IDEA', price: 10, idea_id: 'I1', contract, detail: {stop: 8, targets: [12]}},
     risk_gate: {verdict: 'PASS', checks: []}, liquidity: {verdict: 'OK', bid: 9.95, ask: 10.05, as_of: at(3), lot_size: 1000}}], blocked: [], held: [], watch: []}}, ideas: []};
+  const rows = R.buildDesk(src, {now: NOW});
+  assert.deepEqual(rows.byKey.get('pos:P1').alerts.map(g => M.alertKindOf(g.latest)), ['LIQUIDITY_WORSENED']);
   const desk = M.buildDesk(src, {now: NOW});
   const kindsOn = key => desk.byKey.get(key).alerts.map(g => M.alertKindOf(g.latest));
-  assert.deepEqual(kindsOn('pos:P1'), ['LIQUIDITY_WORSENED']);
+  // T-2507 B2: the Desk has no trade row, and the trade's alert is not on its "alerts not on a row" line either
+  assert.equal(desk.byKey.has('pos:P1'), false);
+  assert.deepEqual(desk.loose.map(g => M.alertKindOf(g.latest)), []);
   assert.deepEqual(kindsOn('q:e1'), ['LIQUIDITY_IMPROVED']);
   assert.equal(desk.byKey.get('q:e1').tier, 'action');
 });

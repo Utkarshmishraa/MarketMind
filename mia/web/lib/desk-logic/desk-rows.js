@@ -7,13 +7,12 @@
 (function () {
   const F = require('./desk-format-core.js');   // T-2288: only the helpers the row model uses (not the whole desk-format.js)
   const {trackerPriceWord} = require('../position-price-word.js');
-  const {carryWords} = require('../carry-words.js');
   const {stopInForce} = require('../stop-in-force.js');   // T-2050: the one stop of an open leg (Tracker in_force)   // T-2100: a carried option's expiry, holding cost and gap note
   const {rText} = require('../r-format.js');   // T-2155: the one R text (a trade's own R)
   const {plainText: plainWords} = require('../ui-core/plain-words.js');   // T-2229: a server reason in words (no build hashes)
   const {percentOf, sentenceMoney, signedNumber} = require('../ui-core/money.js');   // T-2507: the shared money and percent formats
   const {dayLabel, expiryInfo, expiryWords} = require('../market-calendar.js');   // T-2507: the one day label ("Fri 9 Oct")
-  const {levelsOfItem, riskText, positionLevels, LEVELS_UNAVAILABLE} = require('../position-levels.js');   // T-2383: a card's levels, one place (shared with the Alert box)
+  const {levelsOfItem, riskText} = require('../position-levels.js');   // T-2383: a card's levels, one place (shared with the Alert box)
   const {num, price, words, istClock, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-802: the desk model's dates follow its own clock (opts.now), so a fixed clock in a test or replay never shows a
@@ -37,7 +36,8 @@
   // paper results), in the time order they first fired (D-05 / T-592). Stacked / phone order mirrors the old one.
   const NOTHING_READY = 'Nothing is ready to take now.';
   const LANES = Object.freeze([
-    // owner 18 Oct (approve-to-track U-3): My trades first, then what to decide, then tracked ideas waiting for your buy
+    // T-2507 B2 (lead, 31 Oct 2026): your open trades, for the Charts rail only (components/chart/desk-list.js, T-2196:
+    // first in its list). The Desk shows no trades lane (desk-model.js buildDesk); open trades live on Trades.
     {id: 'active', title: 'My trades', empty: 'No open trades.'},
     // T-2111 (owner 28 Oct, docs/reviews/2026-10-28-ui-rethink.md A1-A3: "users take a trade the moment it lands on the
     // Desk; they cannot tell take from watch"): ONE action lane. Ready to take lists only the rows the server judged TAKE
@@ -48,10 +48,10 @@
     {id: 'watch', title: 'Not takeable now', empty: 'Nothing waiting.'},
     {id: 'done', title: 'Done today', empty: 'No idea has ended today.', footer: true},
   ]);
-  // T-1348: each row's phase (row.lane: active, waiting, approve, entrywait, ended, hardexit, held). T-2111: My trades holds
-  // your open trades and the ideas you approved that wait for your buy; an ended idea is Finished; every other row is Ready
-  // to take only on the server's TAKE verdict (sectionOf), else Watch only.
-  const SECTION_OF = Object.freeze({active: 'active', waiting: 'active', ended: 'done'});
+  // T-1348: each row's phase (row.lane: active, waiting, approve, entrywait, ended, hardexit, held). My trades holds your
+  // open trades; an ended idea is Done today; every other row, an idea you approved that waits for your entry included
+  // (T-2507 B2), is Ready only on the server's TAKE verdict (sectionOf), else Not takeable now.
+  const SECTION_OF = Object.freeze({active: 'active', ended: 'done'});
   // T-2111: the server's verdict on a queue row (desk_action.py): {action: 'TAKE' | 'WATCH', reason, why, risk, readySince,
   // paper}. A row without one (an older server) is Watch only: fails closed, never Ready to take.
   const NO_VERDICT = 'no take-or-watch verdict from the server on this card';
@@ -330,7 +330,7 @@
     return {label: p.label.trim(), reason: typeof p.reason === 'string' && p.reason.trim() ? p.reason.trim() : 'Paper only: this idea cannot be approved.'};
   }
   const baseRow = (o) => {
-    const row = {lvl: '', alerts: [], tier: null, chip: null, metric: '', metricTone: '', test: false, approvable: false, approval: {mode: 'none', reason: ''},
+    const row = {lvl: '', alerts: [], tier: null, chip: null, metric: '', test: false, approvable: false, approval: {mode: 'none', reason: ''},
       dim: false, positionId: null, symbol: null, exchange: null, ideaId: null, token: null, segment: 'FNO', group: null, flags: [], triggerAt: null, desk: null, ...o};
     const paper = paperOnlyOf(row.src);
     row.paperOnly = paper;
@@ -341,46 +341,20 @@
   // T-1762: the Desk uses the one answer-age check of Personal Trades (lib/position-price-word.js trackerPriceWord) on the
   // Desk's own clock; a stale `live` word becomes `last trade`.
   function positionPriceWord(r, now = deskNow ?? Date.now()) { return trackerPriceWord(r, now); }
-  // Keep the established price word intact; the client-clock age is its own row field.
-  function positionPriceAge(r, now = deskNow ?? Date.now()) {
-    if (positionPriceWord(r, now) !== 'last trade') return '';
-    const block = r && r.price && typeof r.price === 'object' ? r.price : {};
-    const answered = num(r?.price_answered_at) ? r.price_answered_at : Date.parse(r?.price_at || block.price_at || '');
-    if (!Number.isFinite(answered) || !Number.isFinite(now)) return '';
-    const ageS = Math.max(0, (now - answered) / 1000);
-    const age = ageS < 60 ? `${Math.floor(ageS)} s` : F.coarseDuration(ageS);
-    return `${age} old`;
-  }
   // T-1445: a position's age shows only once it is stale, as STALE · N min (whole minutes, never seconds)
   const staleWord = F.staleAge;
-  function positionRow(r, cfg, now, phase, linkedIdea, sessionDays = null) {
-    linkedIdea = linkedIdea || r.idea || null;
+  // T-2507 B2: an open trade as the Charts rail lists it (its name, the price line, the Tracker leg it opens); the trade
+  // itself (levels, risk, P&L) is on Trades
+  function positionRow(r, now, phase) {
     const closed = Boolean((phase && phase.id === 'closed') || r.quote_state === 'MARKET_CLOSED');   // 8 Oct: after the close an old quote is the closing price, not STALE
     const stale = Boolean(r.quote_stale) && !closed;   // code review 23 Oct #1: the Tracker's stale answer, never overridden by the source
-    const asOf = num(r.quote_age_seconds) ? new Date(now - r.quote_age_seconds * 1000).toISOString() : null;
-    const carried = r.opened_at_basis === 'CARRIED_FROM_EARLIER_SESSION' || !r.opened_at;
-    const levels = positionLevels(r), stopNow = levels.stop;
-    const priceWord = positionPriceWord(r, now), priceAge = positionPriceAge(r, now);
+    const priceWord = positionPriceWord(r, now);
     const priceTail = closed ? ' · market closed' : `${stale ? ` · ${staleWord(r.quote_age_seconds)}` : ''}${priceWord ? ` · ${priceWord}` : ''}`;
-    const rNow = num(r.r_multiple_now) ? r.r_multiple_now : null;
-    return baseRow({key: `pos:${r.key}`, lane: 'active', kind: 'position', src: r, approvedPlan: linkedIdea, positionId: String(r.position_id || r.key), symbol: r.tradingsymbol,
-      expiry: expiryFacts(r.expiry, phase, now, sessionDays),
-      exchange: r.exchange || 'NFO', token: r.instrument_token, ideaId: r.link?.idea_id || null, segment: r.exchange === 'NSE' ? 'STOCK' : 'FNO',
-      adoptableIdeaId: !r.link && Array.isArray(r.hint?.idea_ids) && r.hint.idea_ids.length === 1 ? r.hint.idea_ids[0] : null,
-      sortAt: tsOf(r.opened_at || r.first_seen), carried, group: carried ? 'carried' : null, name: r.name || r.tradingsymbol || '—',
-      sub: `${r.link ? `MIA idea · ${r.link.adopted_after_entry ? 'adopted after entry · ' : ''}${ideaTimeLabel(linkedIdea, 'ACTIVE')}` : 'personal'} · ${num(r.lots) ? `${r.lots} lot` : num(r.quantity) ? `${r.quantity} qty` : ''}${r.opened_at ? ` · opened ${istClock(r.opened_at)}` : ' · carried'} · LTP ${price(r.ltp)}${r.exit_value && /^BEST_/.test(r.exit_value.basis) ? ` · exit ${r.exit_value.side} ${price(r.exit_value.price)}` : ''}${priceTail}`,
-      // T-1348: the price line of the one row format: LTP, its age (or STALE / market closed), live or delayed; and who it is
-      line2: `LTP ${price(r.ltp)}${r.exit_value && /^BEST_/.test(r.exit_value.basis) ? ` · exit ${r.exit_value.side} ${price(r.exit_value.price)}` : ''}${priceTail} · ${r.link ? 'MIA idea' : 'personal'}${num(r.lots) ? ` · ${r.lots} lot` : ''}`,
-      side: [r.side, r.option_type].filter(Boolean).join(' ') || '',
-      // T-1311 rule (owner 22 Oct ~14:50: "sl should stay unfined across"): SL is MIA's own stop; a stop read from the
-      // broker GTT is the owner's, so the row shows it only as "your GTT"
-      lvl: levels.unavailable ? levelsLine([`avg ${price(r.avg_price)}`, LEVELS_UNAVAILABLE])
-        : levelsLine([`avg ${price(r.avg_price)}`, num(stopNow) ? `SL ${price(stopNow)}${levels.sourceText}` : (num(r.idea_stop?.stop) ? `NO STOP · idea SL ${price(r.idea_stop.stop)} (not yours)` : 'NO STOP'),
-          `T1 ${num(levels.targets[0]) ? price(levels.targets[0]) : '—'}`, levels.trailText, levels.yoursText]),
-      // T-612 (Q3): no P&L figure on the desk; the row shows the Tracker's trade R now (how far towards target or stop)
-      metric: num(rNow) ? rText(rNow) : 'R —', metricTone: stale ? 'stale' : num(rNow) ? (rNow > 0 ? 'up' : rNow < 0 ? 'down' : '') : '',
-      stale, marketClosed: closed, asOf, dim: Boolean(r.closing), closing: Boolean(r.closing), stopNow, priceWord, priceAge, product: productTag(r, now),
-      noStop: !levels.unavailable && !num(stopNow), levelsUnavailable: levels.unavailable, carry: carryWords(r.time_facts)});
+    return baseRow({key: `pos:${r.key}`, lane: 'active', kind: 'position', src: r, positionId: String(r.position_id || r.key), symbol: r.tradingsymbol,
+      ideaId: r.link?.idea_id || null, segment: r.exchange === 'NSE' ? 'STOCK' : 'FNO',
+      sortAt: tsOf(r.opened_at || r.first_seen), carried: r.opened_at_basis === 'CARRIED_FROM_EARLIER_SESSION' || !r.opened_at, name: r.name || r.tradingsymbol || '—',
+      // T-1348: the price line: LTP, its age (or STALE / market closed), live or delayed; and who it is
+      line2: `LTP ${price(r.ltp)}${r.exit_value && /^BEST_/.test(r.exit_value.basis) ? ` · exit ${r.exit_value.side} ${price(r.exit_value.price)}` : ''}${priceTail} · ${r.link ? 'MIA idea' : 'personal'}${num(r.lots) ? ` · ${r.lots} lot` : ''}`});
   }
   const MONITORING = 'MONITORING';   // T-1184: the chip of an approved idea (spec 7.3)
   function waitingRow(w, ideasById) {
@@ -795,30 +769,8 @@
   function closedRows(m) {
     return (Array.isArray(m?.closed_today?.items) ? m.closed_today.items : []).map(c => baseRow({key: `closed:${c.key || c.position_id || c.tradingsymbol}|${c.closed_at}`, lane: null, kind: 'closed', src: c, symbol: c.tradingsymbol,
       sortAt: tsOf(c.closed_at), name: c.name || c.tradingsymbol || '—', sub: `closed ${istClock(c.closed_at)} · ${price(c.avg_price)} → ${price(c.exit_price)}`,
-      metric: sentenceMoney(c.pnl, {sign: true}), metricTone: num(c.pnl) ? (c.pnl > 0 ? 'up' : c.pnl < 0 ? 'down' : '') : '', chip: {text: 'CLOSED', tone: 'mute'}, tier: 'info', dim: true}));
+      metric: sentenceMoney(c.pnl, {sign: true}), chip: {text: 'CLOSED', tone: 'mute'}, tier: 'info', dim: true}));
   }
-  // Row state chip + tier for My trades (after alerts are attached). Time / expiry exits are prominent on the row, but
-  // their tier stays what the server stamps (Q3: the CRITICAL set is unchanged until the user decides).
-  function positionState(row, isAcked) {
-    const r = row.src;
-    const open = row.alerts.filter(g => !isAcked(g));
-    const types = open.map(g => String(g.latest.event_type || '').toUpperCase());
-    const top = open.reduce((t, g) => (TIER_RANK[g.tier] > TIER_RANK[t] ? g.tier : t), 'info');
-    row.tier = open.length ? top : row.alerts.length ? 'acked' : null;
-    const has = re => types.some(t => re.test(t));
-    if (row.closing) row.chip = {text: 'CLOSED', tone: 'mute'};
-    else if (r.contract_state && !['VALID', 'UNVERIFIED'].includes(r.contract_state)) row.chip = {text: 'CONTRACT?', tone: 'crit'};
-    else if (open.some(g => g.tier === 'critical')) row.chip = {text: 'STOP REACHED', tone: 'crit'};
-    else if (has(/TIME_EXIT/)) row.chip = {text: 'TIME EXIT', tone: 'act'};
-    else if (has(/EXPIRY_EXIT/)) row.chip = {text: 'EXPIRY EXIT', tone: 'act'};
-    else if (Array.isArray(r.early_exit?.active) && r.early_exit.active.length) row.chip = {text: 'EARLY EXIT', tone: 'act'};
-    else if (has(/TARGET/)) row.chip = {text: 'T1 HIT', tone: 'act'};
-    else if (has(/STOP_NEAR/)) row.chip = {text: 'STOP NEAR', tone: 'act'};
-    else if (row.noStop) row.chip = {text: 'NO STOP', tone: 'act'};
-    else row.chip = {text: r.verdict?.action || 'OPEN', tone: 'mute'};
-    if (types.some(t => /TIME_EXIT|EXPIRY_EXIT/.test(t))) row.flags.push(types.find(t => /TIME_EXIT|EXPIRY_EXIT/.test(t)).replace('_', ' '));
-  }
-
   // T-2009 (owner 26 Oct: "the latest alert is always on top"): every lane lists its cards by the trigger / alert time the
   // card shows ("triggered 14:10 IST", "trigger set", "entry detected"; row.triggerAt), NEWEST FIRST; a card with no
   // trigger time comes after the timed ones, newest idea time (sortAt) first; the immutable key breaks ties. Nothing live
@@ -827,8 +779,8 @@
   const byNewest = (a, b) => (b.sortAt - a.sortAt) || String(a.key).localeCompare(String(b.key));
   const byTrigger = (a, b) => ((a.triggerAt ? 0 : 1) - (b.triggerAt ? 0 : 1)) || ((b.triggerAt || 0) - (a.triggerAt || 0)) || byNewest(a, b);
   function orderLane(id, rows) {
-    // T-2111: your open trades first, then the ideas you approved that wait for your buy
-    if (id === 'active') return rows.slice().sort((a, b) => (a.lane === 'waiting' ? 1 : 0) - (b.lane === 'waiting' ? 1 : 0) || (a.carried ? 1 : 0) - (b.carried ? 1 : 0) || byTrigger(a, b));
+    // your open trades: dated entries first, then carried
+    if (id === 'active') return rows.slice().sort((a, b) => (a.carried ? 1 : 0) - (b.carried ? 1 : 0) || byTrigger(a, b));
     return rows.slice().sort(byTrigger);
   }
 
@@ -1081,7 +1033,7 @@
     const rows = [];
     const trackerDown = m.active == null && Boolean(src.monitor);
     // T-612 (Q2 / Q4): open positions only; a closed (or closing) leg leaves the desk for Personal trades
-    (m.active || []).filter(r => !r.closing).forEach(r => rows.push(positionRow(r, m.config || {}, now, phase, ideasById.get(r.link?.idea_id), src.sessionDays || null)));
+    (m.active || []).filter(r => !r.closing).forEach(r => rows.push(positionRow(r, now, phase)));
     (m.waiting || []).forEach(w => rows.push(waitingRow(w, ideasById)));
     // T-1563: held cards with their family's backtest values; T-2128: every card with the body's shared market-wide facts
     const q = o.test ? src.testQueue : joinBacktestFamilies(joinSharedFacts(m)).queue;
@@ -1126,8 +1078,7 @@
     const groups = groupAlerts(m.alerts || [], m.alerts_policy?.group_window_seconds || m.config?.dedupe_seconds, {flood: floodOn});
     const loose = attachAlerts([...rows, ...closedLegs], groups);
     for (const row of rows) {
-      if (row.kind === 'position') positionState(row, isAcked);
-      else if (row.alerts.some(g => !isAcked(g) && (g.tier === 'critical' || g.tier === 'action')) && row.lane !== 'ended') {
+      if (row.alerts.some(g => !isAcked(g) && (g.tier === 'critical' || g.tier === 'action')) && row.lane !== 'ended') {
         row.tier = row.alerts.filter(g => !isAcked(g)).reduce((t, g) => (TIER_RANK[g.tier] > TIER_RANK[t] ? g.tier : t), row.tier || 'info');
       }
       row.snoozed = row.alerts.some(g => g.tier === 'action' && isSnoozed(g.id));
@@ -1167,8 +1118,7 @@
       const whyNone = m.queue && m.queue.why_none && typeof m.queue.why_none.text === 'string' ? m.queue.why_none.text : '';
       if (def.id === 'decide' && !o.test && whyNone) empty = `${NOTHING_READY} ${whyNone}`;
       if (def.id === 'active' && trackerDown) empty = `Positions UNKNOWN: Trade Tracker unavailable (${m.active_reason || 'no reason given'}). Never read this as "no positions".`;
-      // T-2111: My trades also lists the ideas you approved, so with the Tracker down the warning is the lane's own line
-      const note = def.id === 'active' && trackerDown && all.length ? empty : def.note;
+      const note = def.note;
       if ((def.id === 'decide' || def.id === 'watch') && phase.id === 'pre') empty = 'Ideas start after the opening window.';
       if ((def.id === 'decide' || def.id === 'watch') && !src.monitor) empty = 'Approval queue unavailable. No approval status is inferred.';
       if (def.id === 'decide' && capped.length && !visible.length) empty = 'Every idea today is past your daily cap: see the line below.';
@@ -1254,14 +1204,6 @@
   // T-589: after the close an old age is the last value of the session, not a fault: the Kite and Insight pills read
   // 'closed' in the neutral tone (as positionRow does for an old quote); an error stays red at any time.
   const marketClosed = phase => Boolean(phase && phase.id === 'closed');
-  // 8 Oct 2026: product chip for a held leg: NRML / CNC carried overnight vs MIS intraday; unknown stays unknown
-  function productTag(r, now) {
-    const prod = String(r?.product || '').toUpperCase() || (/^(NRML|CNC|MIS)\b/.exec(String(r?.time_facts?.mis_note || '')) || [])[1] || '';
-    const carried = r?.opened_at_basis === 'CARRIED_FROM_EARLIER_SESSION' || (r?.opened_at && F.istDay(r.opened_at) !== F.istDay(new Date(now).toISOString()));
-    if (prod === 'MIS') return 'MIS · INTRADAY';
-    if (prod === 'NRML' || prod === 'CNC') return `${prod}${carried ? ' · carried overnight' : ' · carries overnight'}`;
-    return null;
-  }
   // ── after the close: "what happened, what to learn" (Teaching pattern 5; Main.dc.html D1 / D3) ──────────────────────
   // T-1525: the rule checks (KEPT / BROKEN / N/A / UNAVAILABLE) are the Tracker's (closed_today item `review`, built once
   // in trade_tracker/personal_trades.py closed_rule_review) and rendered by F.reviewLines; this page judges no rule.
@@ -1319,11 +1261,11 @@
   function setDeskNow(now) { deskNow = now; }
   const api = Object.freeze({stamp, paperOnlyOf, SETTINGS, LANES, SECTION_OF, sectionOf, deskVerdict, WATCH_ONLY, verdictText, ASSET_SECTIONS, assetOf, assetSections, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, tierOfAlert, RETIRED_ALERT_TYPES,
     SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, rText, premiumFacts,
-    hardToExitLine, levelsOfItem, displayName, phaseOf, expiryFacts, positionPriceWord, positionPriceAge,
+    hardToExitLine, levelsOfItem, displayName, phaseOf, expiryFacts, positionPriceWord,
     PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, backtestFigures, pastResults, watchingRows, entryWaitRows,
     ideaStage, endedCounts, closedRows, orderLane, OPTION_SYM, FUTURE_SYM, sellMarked, ideaSideOf,
     INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, VERDICT_WORDS,
     familyEvidence, joinBacktestFamilies, joinSharedFacts, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,
-    MONITORING, productTag, HHMM_RE, closedReview, kv, decisionNote, ageText, setDeskNow, ideaTimeLabel, indexQuoteOf});
+    MONITORING, HHMM_RE, closedReview, kv, decisionNote, ageText, setDeskNow, ideaTimeLabel, indexQuoteOf});
   module.exports = api;
 })();

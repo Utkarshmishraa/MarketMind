@@ -93,9 +93,9 @@ the owner's written "remove".
 26. DESK-23: "Kept for review (not sent to you): N" popover.
 27. DESK-35: "Opening quiet" rule line ("new ideas are collected silently; CRITICAL still interrupts").
 28. DESK-41: List width grip (drag, arrow keys, double-click reset).
-29. DESK-42: Key-hint footer and the Desk keyboard (j/k, Enter, 1-7, a, Shift+A, s, c, f, g 1-4, ?, Esc).
+29. DESK-42: Key-hint footer and the Desk keyboard (j/k, Enter, 1-7, a, Shift+A, s, c, f, g 1-3 since T-2507 B2, ?, Esc).
 30. DESK-45: Copy Kite symbol / Open Kite / Chart buttons on the case header.
-31. DESK-47: Fact cards "My trade" (I took this → Link position, Skip, Track with this plan) and "Outcome". The 8 cards
+31. DESK-47: Fact cards "My trade" (I took this → Link position, Skip; Track with this plan left with the trades lane, T-2507 B2) and "Outcome". The 8 cards
     of 6.2 do not include them.
 32. DESK-49: Score card "Score X / 100 · how it is made". The spec invariant says no score wording. The owner must
     confirm its removal.
@@ -363,16 +363,16 @@ own output, captured before it was deleted (`mia/web/tests/fixtures/t1645-old-de
 | DESK-35 | Opening quiet rule line | alert bar | one state line over the case card | KEPT (T-1401) |
 | DESK-36 | URGENT / STALE PRICE / WARNING / NOTE fx-banner, Acknowledge all | alert bar | Alert box | MERGED (Alert box) |
 | DESK-37 | Entry alarm "Acknowledge / stop sound" | overlay | Alert box | MERGED (Alert box) |
-| DESK-38 | List lanes: My trades, Ideas (Decide now / Waiting), Hard to exit, Held by backtest | list column | list column: My trades, Decide now, Waiting for entry (head + nearest, rows on "all" at 1366), folded Done today · Hard to exit · Held by backtest | KEPT (T-1401); T-1580: Hard to exit and Held by backtest are one Take with care section (chips HARD TO EXIT, BACKTEST SAYS THIS LOSES) |
+| DESK-38 | List lanes: My trades, Ideas (Decide now / Waiting), Hard to exit, Held by backtest | list column | list column: My trades, Decide now, Waiting for entry (head + nearest, rows on "all" at 1366), folded Done today · Hard to exit · Held by backtest | KEPT (T-1401); T-1580: Hard to exit and Held by backtest are one Take with care section (chips HARD TO EXIT, BACKTEST SAYS THIS LOSES); T-2507 B2: My trades MOVED to Trades (one link line "n open trades ›" on the Desk); lanes Ready, Not takeable now, Done today |
 | DESK-39 | Lane folds, More / Show fewer, cap line, ended summary, new-rows pill | list column | list column | KEPT |
 | DESK-40 | Row card (glyph, distance, weak entry, chips, PAST SL) | list column | list column 4-line card | KEPT |
 | DESK-41 | List width grip | list column | kept on the list edge; the default width is the layout token (400 / 480), double-click resets to it | KEPT (T-1401) |
-| DESK-42 | Key hint footer + Desk keyboard (j/k, Enter, 1-7, a, Shift+A, s, c, f, g 1-4, ?, Esc) | list foot / keys | Desk ? sheet "Keys" (g then 1-6 now); the key hint line under the list on narrow screens | KEPT (T-1401) |
+| DESK-42 | Key hint footer + Desk keyboard (j/k, Enter, 1-7, a, Shift+A, s, c, f, g 1-4, ?, Esc) | list foot / keys | Desk ? sheet "Keys" (g then 1-3 since T-2507 B2); the key hint line under the list on narrow screens | KEPT (T-1401) |
 | DESK-43 | Case ticket (name, direction, status, horizon, age, measured / UNPROVEN) | case column | 3-line case card | KEPT |
 | DESK-44 | Levels E / SL / T1-T3 / NOW | case column | case card / "Premium today" card | KEPT |
 | DESK-45 | Copy Kite symbol, Open Kite, Chart, why? | case header | case card line 3 (Copy, Open Kite, Chart, why?) | KEPT (T-1401) |
 | DESK-46 | Decision bar (Track / Track anyway with reason / Reject; recorded only) | case column | case card decision buttons | KEPT |
-| DESK-47 | Fact cards "My trade" (I took this, Link position, Skip, Track with this plan) and "Outcome" | case column | card grid cards "My trade" and "Outcome" (with their buttons) | KEPT (T-1401) |
+| DESK-47 | Fact cards "My trade" (I took this, Link position, Skip, Track with this plan) and "Outcome" (T-2507 B2: Track with this plan left with the trades lane) | case column | card grid cards "My trade" and "Outcome" (with their buttons) | KEPT (T-1401) |
 | DESK-48 | Fact cards Alert, Idea, Evidence, Risk and size, Decision; plain "Four questions", "Money" | case column | card grid: Four questions, Money, Decision, Trade, Evidence, AI note, Idea, Alert, Risk, Outcome, Market context, Events, ranking (at most 10, the rest behind More (n)) | KEPT (T-1401) |
 | DESK-49 | Score card "Score X / 100" | case column | card "How the engine ranked this idea" ("Ranking points x of 100: an ordering aid, not a rating and not advice") | KEPT (T-1401, plain wording) |
 | DESK-50 | Row events + "Market context (Insight)" cards | case column | cards Events, Market | KEPT |

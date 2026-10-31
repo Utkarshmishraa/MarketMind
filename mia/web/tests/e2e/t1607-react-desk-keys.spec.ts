@@ -3,7 +3,7 @@ import {type DeskFixture, openNew, readyNew, selectNew, startDeskFixture, noFram
 
 // T-1607 (3, 4, 6): the old Desk's keys, tab title and help / tour in the React Desk (/orchestrator; ?desk=new until T-1645), on the old
 // Desk's SIMULATED fixture (tests/e2e/desk-fixture.cjs) with its fixed clock (11:30 IST, in session). The checks follow
-// desk-v2-cases.cjs (j / k, g then 1-4 since T-2111, a acknowledges the selected row's CRITICAL, the "(N)" tab title). Fails on the old
+// desk-v2-cases.cjs (j / k, g then 1-3 since T-2507 B2 (no My trades lane), a acknowledges the selected row's CRITICAL, the "(N)" tab title). Fails on the old
 // React Desk: no key but F did anything, the tab title had no CRITICAL count, and there was no ? sheet and no tour.
 
 let fx: DeskFixture;
@@ -16,24 +16,26 @@ const caseKey = (page: Page) => page.getByTestId('react-desk').getAttribute('dat
 const laneKeys = (page: Page, lane: string) => page.locator(`[data-testid="desk-list"] section[data-lane="${lane}"] [data-testid="desk-row"]`)
   .evaluateAll(ns => ns.map(n => n.getAttribute('data-key')));
 
-test('keys: j / k walk the sections, g then 1-4 jumps to a section (a folded one opens), typing in a field is ignored', async ({page}) => {
+test('keys: j / k walk the sections, g then 1-3 jumps to a section (a folded one opens), typing in a field is ignored', async ({page}) => {
   await openNew(page, fx);
   await readyNew(page);
-  const active = await laneKeys(page, 'active');
+  expect(await page.locator('[data-testid="desk-list"] section[data-lane="active"]').count(), 'T-2507 B2: no My trades lane').toBe(0);
   const decide = await laneKeys(page, 'decide');
-  expect(active.length).toBeGreaterThan(1);
-  await selectNew(page, active[active.length - 1]!);
+  const watch = await laneKeys(page, 'watch');
+  expect(decide.length).toBeGreaterThan(0);
+  expect(watch.length).toBeGreaterThan(0);
+  await selectNew(page, decide[decide.length - 1]!);
   await page.locator('body').press('j');
-  await expect.poll(() => caseKey(page)).toBe(decide[0]);   // j steps from My trades into Ready to take
+  await expect.poll(() => caseKey(page)).toBe(watch[0]);   // j steps from Ready into Not takeable now
   await page.locator('body').press('k');
-  await expect.poll(() => caseKey(page)).toBe(active[active.length - 1]);
+  await expect.poll(() => caseKey(page)).toBe(decide[decide.length - 1]);
   await page.locator('body').press('g'); await page.locator('body').press('1');
-  await expect.poll(() => caseKey(page)).toBe(active[0]);
-  await page.locator('body').press('g'); await page.locator('body').press('2');
   await expect.poll(() => caseKey(page)).toBe(decide[0]);
-  // g then 4 = Finished (T-2111: the last of four lanes), folded by default: it opens (in both the Options and Stocks
+  await page.locator('body').press('g'); await page.locator('body').press('2');
+  await expect.poll(() => caseKey(page)).toBe(watch[0]);
+  // g then 3 = Done today (the last of three lanes), folded by default: it opens (in both the Options and Stocks
   // sections) and its first row is selected
-  for (const [n, id] of [['4', 'done']] as const) {
+  for (const [n, id] of [['3', 'done']] as const) {
     const lanes = page.locator(`[data-testid="desk-list"] [data-asset] section[data-lane="${id}"]`);
     await expect(lanes).toHaveCount(2);
     for (const l of await lanes.all()) await expect(l).toHaveAttribute('data-folded', 'true');
@@ -44,7 +46,7 @@ test('keys: j / k walk the sections, g then 1-4 jumps to a section (a folded one
     await expect.poll(() => caseKey(page)).toBe(keys[0]);
   }
   // Enter moves into the case file (its first action)
-  await page.locator('body').press('g'); await page.locator('body').press('2');
+  await page.locator('body').press('g'); await page.locator('body').press('1');
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press('Enter');
   await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="desk-case"]')))).toBe(true);
@@ -66,17 +68,15 @@ test('keys 1-7 bring that step\'s card into view and flash it; Esc clears the fl
   await expect(flashed).toHaveCount(0);
 });
 
-test('a acknowledges the selected row\'s CRITICAL alert; the tab title counts the unacknowledged CRITICAL alerts', async ({page}) => {
+// T-2507 B2: the fixture's CRITICAL alert is on your trade p3, which is on Trades now (no Desk row to acknowledge from)
+test('the tab title counts the unacknowledged CRITICAL alerts, a trade\'s too; the trade has no Desk row', async ({page}) => {
   await openNew(page, fx);
   await readyNew(page);
   // T-1645: the old Desk this was compared with is deleted; the count is the fixture's CRITICAL alerts (al-crit among them)
   await expect(page).toHaveTitle(/^\(\d+\) Desk · MarketMind$/);
   const n = Number(/^\((\d+)\)/.exec(await page.title())?.[1] || 0);
   expect(n).toBeGreaterThan(0);
-  await selectNew(page, 'pos:p3');
-  await page.locator('body').press('a');
-  await expect.poll(() => fx.posts.some(p => p.path.endsWith('/alerts/ack') && p.key === 'al-crit')).toBe(true);
-  await expect(page).toHaveTitle(n > 1 ? `(${n - 1}) Desk · MarketMind` : 'Desk · MarketMind');
+  await expect(page.locator('[data-testid="desk-row"][data-key="pos:p3"]')).toHaveCount(0);
 });
 
 test('? opens the help sheet (keys, glossary, the tour); the tour waits as a chip in session, runs Next / Back / Skip', async ({page}) => {

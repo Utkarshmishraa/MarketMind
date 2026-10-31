@@ -63,7 +63,7 @@ test('rowView: at most two chips, the row\'s status chip always among them; line
   const v = M.rowView({kind: 'pick', name: 'SIM', flags: ['Price ran past entry', 'INDEX FROZEN'], chip: {text: 'BLOCKED', tone: 'crit'}});
   assert.deepEqual(v.chips.map(c => [c.text, c.tone]), [['Price ran past entry', 'act'], ['BLOCKED', 'crit']]);
   assert.equal(M.rowView({kind: 'pick', name: 'SIM', holdLine: 'H', lvl: 'L'}).line3, 'L');   // T-1580: levels first, the hold line only without levels
-  assert.equal(M.rowView(desk.byKey.get('pos:p3')).glyph, 'critical');
+  assert.equal(M.rowView({kind: 'pick', name: 'SIM', tier: 'critical'}).glyph, 'critical');
 });
 
 test('watchLaneView (T-2111): Watch only shows its first 3 at every desktop width, all when opened or on a phone', () => {
@@ -79,23 +79,25 @@ test('watchLaneView (T-2111): Watch only shows its first 3 at every desktop widt
 });
 
 test('caseEvents: this row\'s alert groups newest first, in words', () => {
-  const ev = M.caseEvents(desk.byKey.get('pos:p3'), () => false);
-  assert.ok(ev.length >= 1);
-  assert.match(ev[0].text, /stop hit at 89\.50/);
-  assert.equal(M.caseEvents(desk.byKey.get('pos:p3'), () => true)[0].tier, 'acked');
+  // T-2507 B2: the fixture's stop alert is on your trade (Trades now); an idea row's own groups read the same way
+  const row = {kind: 'idea', alerts: [{id: 'g1', tier: 'critical', count: 1, latest: {event_type: 'STOP_HIT', event_at: new Date(T0).toISOString(), price: 89.5}},
+    {id: 'g2', tier: 'action', count: 2, latest: {event_type: 'STOP_NEAR', event_at: new Date(T0 - 60000).toISOString(), price: 92}}]};
+  const ev = M.caseEvents(row, () => false);
+  assert.deepEqual(ev.map(e => e.text), ['stop hit at 89.50', 'stop near ×2 at 92.00']);
+  assert.equal(M.caseEvents(row, () => true)[0].tier, 'acked');
+  assert.equal(desk.byKey.has('pos:p3'), false, 'no trade row on the Desk');
 });
 
 test('levelsCardOf / caseHead: the full ladder, the act-now facts and the ranked warnings of the case header', () => {
-  const row = desk.byKey.get('pos:p3');
+  const row = desk.byKey.get('q:25150');
   const steps = M.caseSteps(row, src, {now: T0, isAcked: () => false, isSnoozed: () => false, readOnly: false});
   const T = V.ticketOf(row, steps, src, T0);
   const L = V.levelsCardOf(T);
-  assert.deepEqual(L.rows.map(r => [r.label, r.value]), [['AVG', '100.00'], ['CURRENT STOP', '90.00'], ['T1', '130.00'], ['NOW', T.now.value]]);   // T-2507: the price now joins the Trade levels card
+  assert.deepEqual(L.rows.map(r => [r.key, r.value]), [['entry', '100.00'], ['stop', '80.00'], ['T1', '130.00'], ['T2', '150.00'], ['now', T.now.value]]);   // T-2507: the price now joins the Trade levels card
   assert.equal(L.label, 'option premium in ₹, per lot where known');
   const h = V.caseHead(row, steps, T, src, {now: T0});
-  assert.equal(h.status.text, 'STOP REACHED');
   assert.deepEqual(h.cells.map(c => c.field), ['stop', 'dist']);   // T-2507: the header keeps the stop and "to stop" only
-  assert.equal(h.cells.find(c => c.field === 'dist').value, '18.9% above the stop');
+  assert.match(h.cells.find(c => c.field === 'dist').value, /above the stop$/);
   assert.equal(V.WARN_RANK('PAST SL'), 0);
   assert.ok(V.WARN_RANK('HARD TO EXIT') < V.WARN_RANK('HELD'));
   assert.equal(V.levelsCardOf({entry: {label: 'ENTRY ≥', value: 'UNKNOWN'}, ladder: {}}), null, 'no level at all: no card');

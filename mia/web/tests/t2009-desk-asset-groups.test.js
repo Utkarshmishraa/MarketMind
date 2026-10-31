@@ -73,13 +73,15 @@ describe('T-2009 the Desk list in two sections, Options then Stocks (equity)', (
       expect(sectionLane(opt, l.id).rows.every(r => R.assetOf(r) === 'option')).toBe(true);
       expect(sectionLane(stk, l.id).rows.every(r => R.assetOf(r) === 'stock')).toBe(true);
     }
-    // T-2111: the approved stock idea waiting for your buy is in My trades
-    expect([sectionLane(opt, 'active').total, sectionLane(stk, 'active').total]).toEqual([1, 2]);
+    // T-2507 B2: My trades (the Charts rail's) holds open trades only; the approved stock idea waiting for your buy is
+    // Not takeable now (no server TAKE verdict)
+    expect([sectionLane(opt, 'active').total, sectionLane(stk, 'active').total]).toEqual([1, 1]);
+    expect(sectionLane(stk, 'watch').rows.map(r => r.ideaId)).toContain('I-W1');
     expect(sectionLane(opt, 'decide').rows.map(r => r.ideaId)).toEqual(['I-O2', 'I-O1']);
     expect(sectionLane(stk, 'decide').rows.map(r => r.ideaId)).toEqual(['I-S1']);
     expect([opt.total, stk.total]).toEqual([3, 3]);
     // an empty lane says so in one line: the section's own line when the lane has rows elsewhere, else the lane's line
-    expect(sectionLane(opt, 'watch').empty).toBe(lane(desk, 'watch').empty);
+    expect(sectionLane(opt, 'watch').empty).toBe('No option rows here.');   // B2: the waiting stock idea is in this lane
     const onlyOption = R.assetSections([{...lane(desk, 'decide'), rows: lane(desk, 'decide').rows.filter(r => R.assetOf(r) === 'option')}]);
     expect(onlyOption[1].lanes[0].empty).toBe('No stock rows here.');
   });
@@ -148,11 +150,6 @@ describe('T-2009 the plain-answer dots draw green, orange and red', () => {
     expect(ruled('dot', M.PLAIN_TONE.GREEN)).toBe(true);
     // T-2507: the Money card's rupee lines are gone (the Trade levels card and the Size card hold the money)
     expect(M.plainOf(LIVE_STOCK_CARD, null).rupeeLines).toBeUndefined();
-  });
-  it('an open trade\'s metric tone (R up or down) has a colour rule', () => {
-    const row = lane(R.buildDesk(MIXED, {now: NOW}), 'active').rows.find(r => r.positionId === 'P1');
-    expect(['up', 'down', '']).toContain(row.metricTone);
-    for (const t of ['up', 'down']) expect(ruled('rmetric', t), `.rmetric[data-tone="${t}"]`).toBe(true);
   });
 });
 

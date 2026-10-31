@@ -212,6 +212,9 @@ export default function DeskApp() {
   useEffect(() => {
     if (!focusReq || !reads.monitor) return;
     const hit = M.focusTarget(desk, focusReq, isAcked);
+    // T-2507 B2: an alert on a trade of yours opens that trade on Trades (its one home), never a Desk copy
+    const trades = M.tradeFocusHref(hit);
+    if (trades) { setFocusReq(null); window.location.assign(trades); return; }
     if (hit) {
       laneFoldKeys(hit.row.lane).forEach(k => { if (folds[k] === false) setFold(k, true); });
       setSelected(hit.key);
@@ -272,7 +275,7 @@ export default function DeskApp() {
   useEffect(() => { setPageTitle(M.composeTitle(crit, null, baseTitle()).title); }, [crit]);
   useEffect(() => () => setPageTitle(null), []);
   const list = <DeskList desk={env.phone ? phoneTab.list(desk) : desk} selected={selected} flash={focusMark?.key || null} glossary={glossary} onSelect={setSelected} bp={env.bp} phone={env.phone} folds={folds} setFold={setFold}
-    isAcked={isAcked} laneFoot={lane => <CapLine lane={lane} test={test} />} since={lastLook} />;
+    isAcked={isAcked} laneFoot={lane => <CapLine lane={lane} test={test} />} since={lastLook} riskDay={reads.riskDay} />;
   const top = (
     <>
       <DeskOutsideWatchlist />

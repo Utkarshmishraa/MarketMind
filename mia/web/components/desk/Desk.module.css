@@ -14,7 +14,6 @@
 button.lanehead { cursor: pointer; }
 .lanehead .count { color: var(--muted); font-weight: 400; }
 .lanesum, .laneempty, .lanebelow { margin: 0; font-size: var(--f12); color: var(--muted); }
-.laneempty[data-tone="bad"] { color: var(--crit); }
 .row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; grid-template-areas: "g name metric" "g sub sub" "g lvl lvl" "g chips chips";
   gap: 1px 6px; width: 100%; min-height: var(--row-card); padding: 6px 8px; text-align: left; background: var(--panel); color: var(--text);
   border: 1px solid var(--line); border-radius: var(--radius); font: inherit; font-size: var(--f12); cursor: pointer; }
@@ -27,26 +26,11 @@ button.lanehead { cursor: pointer; }
 .glyph[data-tier="action"] { background: var(--act); }
 .glyph[data-tier="info"] { background: var(--info); }
 .glyph[data-tier="acked"] { border: 1px solid var(--muted); }
-.glyph[data-tone="ok"] { background: var(--ok); }
-.glyph[data-tone="act"] { background: var(--act); }
-.glyph[data-tone="crit"] { background: var(--crit); }
-.glyph[data-tone="none"] { background: var(--muted); }
-/* T-2085: a My trades card carries its tone on its left edge too (the legend over the list names the colours) */
-.row[data-tone="ok"] { border-left: 3px solid var(--ok); }
-.row[data-tone="act"] { border-left: 3px solid var(--act); }
-.row[data-tone="crit"] { border-left: 3px solid var(--crit); }
-.legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; font-size: var(--f12); color: var(--muted); }
-.legendItem { display: inline-flex; align-items: center; gap: 4px; }
-.legend .glyph { margin-top: 0; }
+/* T-2507 B2: the one line about your open trades (a link to Trades) */
+.opentrades { font-size: var(--f12); color: var(--muted); }
 .rname { grid-area: name; font-size: var(--f14); font-weight: 600; min-width: 0; overflow-wrap: break-word; }
 .rmetric { grid-area: metric; font-variant-numeric: tabular-nums; }
 /* T-2009: the row metric's tone (desk-rows.js metricTone: R or P&L up = green, down = red, stale = muted) */
-.rmetric[data-tone="up"] { color: var(--ok); }
-.rmetric[data-tone="down"] { color: var(--crit); }
-.rmetric[data-tone="stale"] { color: var(--muted); }
-.rmetric[data-tone="ok"] { color: var(--ok); }
-.rmetric[data-tone="act"] { color: var(--act); }
-.rmetric[data-tone="crit"] { color: var(--crit); }
 .rsub { grid-area: sub; display: flex; flex-wrap: wrap; gap: 0 6px; color: var(--muted); }
 .rdist[data-tone="crit"] { color: var(--crit); }
 .rdist[data-tone="near"] { color: var(--act); }

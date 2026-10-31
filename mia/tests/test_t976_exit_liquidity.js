@@ -73,17 +73,13 @@ test('missing exit facts read UNAVAILABLE with the server reason', () => {
   assert.deepEqual(lines, [{label: 'Last trade', full: 'Since the last trade', text: 'UNAVAILABLE: the quote (source KITE_WS_LIVE) carries no last-trade time', tone: 'act'}]);
 });
 
-test('an open option leg shows its exit at the fresh best bid with the basis, else the LTP labelled with why', () => {
+test('an open option leg (the Charts rail line) shows its exit at the fresh best bid', () => {
   const pos = {key: 'pI', position_id: 'pI', tradingsymbol: 'IEX26OCT107PE', name: 'SIM IEX OCT 107 PE', exchange: 'NFO', side: 'BUY', quantity: 4350, lots: 1, lot_size: 4350,
     avg_price: 2.31, ltp: 2.05, quote_age_seconds: 5, opened_at: iso(90), status: 'OPEN', stop: 1.8, current_stop: 1.8, targets: [3.1],
     exit_value: {basis: 'BEST_BID', price: 1.99, ltp: 2.05, side: 'bid', as_of: iso(0.5), value: 8656.5, vs_ltp: -0.06},
     exit_liquidity: {facts: facts()}};
-  const d = M.buildDesk(src({}, [pos]), {now: NOW});
-  const row = d.byKey.get('pos:pI');
-  assert.match(row.sub, /LTP ₹?2\.05 · exit bid ₹?1\.99/, `old code showed only the LTP: ${row.sub}`);
-  const risk = JSON.stringify(M.caseSteps(row, src({}, [pos]), {now: NOW}).find(s => s.id === 'risk'));
-  assert.match(risk, /Exit value.*best bid 1\.99 · LTP 2\.05 · as of 10:54/);
-  assert.match(risk, /Exit volume.*2 lots/);
-  assert.equal(M.exitValueText({basis: 'LTP', price: 2.05, side: 'bid', reason: 'best bid unavailable: the quote is 180s old (limit 60s)'}),
-    'LTP 2.05 · best bid UNAVAILABLE: the quote is 180s old (limit 60s)');
+  // T-2507 B2: the trade itself (exit value, exit liquidity) is on Trades; the Desk has no row for it
+  const row = require(path.join(__dirname, '../web/lib/desk-logic/desk-rows.js')).buildDesk(src({}, [pos]), {now: NOW}).byKey.get('pos:pI');
+  assert.match(row.line2, /LTP ₹?2\.05 · exit bid ₹?1\.99/, `old code showed only the LTP: ${row.line2}`);
+  assert.equal(M.buildDesk(src({}, [pos]), {now: NOW}).byKey.has('pos:pI'), false);
 });

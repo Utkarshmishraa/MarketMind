@@ -8,6 +8,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {roomToday} from '../lib/room-today.js';
 import {deskKpis} from '../components/desk/desk-kpis.js';
 import {PHONE_CARDS, caseCards} from '../components/desk/deskCards.jsx';
+import {OpenTradesLink} from '../components/desk/DeskList.jsx';
 
 const require = createRequire(import.meta.url);
 const M = require('../lib/desk-logic/desk-model.js');
@@ -166,5 +167,43 @@ describe('Review and the AI note', () => {
   });
   it('the AI note\'s face is its first sentence', () => {
     expect(AI.briefText('**Calls lead.** The spread is thin; T1 is 25 points away.')).toBe('Calls lead.');
+  });
+});
+
+// T-2507 B2 (lead, 31 Oct 2026): the Desk decides on ideas only. Open trades have one home, Trades; an alert on one opens
+// it there; the Desk keeps one link line built on the header's own open-risk reader. Fails on the old code: a My trades
+// lane (rows, keys, phone tab), a Desk copy of the trade's case, and no open-trades link.
+describe('B2: no My trades lane on the Desk', () => {
+  const POS = {key: 'P9', position_id: 'P9', tradingsymbol: 'NIFTY26N0324400CE', name: 'SIM NIFTY 24400 CE', exchange: 'NFO', side: 'BUY',
+    option_type: 'CE', quantity: 75, lots: 1, lot_size: 75, avg_price: 120, ltp: 118, opened_at: at(30), quote_age_seconds: 2};
+  const STOP = {event_id: 'stop-P9', event_at: at(1), event_type: 'STOP_HIT', tier: 'critical', category: 'PERSONAL_TRADE', position_id: 'P9', tradingsymbol: POS.tradingsymbol};
+  const withTrade = M.buildDesk(M.srcBundle({...src, monitor: {...src.monitor, active: [POS], alerts: [STOP]}}), {now: NOW});
+  it('the lanes are Ready, Not takeable now and Done today; no trade row to select or walk to', () => {
+    expect(withTrade.lanes.map(l => l.id)).toEqual(['decide', 'watch', 'done']);
+    expect(withTrade.byKey.has('pos:P9')).toBe(false);
+    expect(M.viewRows(withTrade, M.laneOrder()).some(r => r.kind === 'position')).toBe(false);
+    expect(M.defaultSelection(withTrade)).toBe('q:E-T1');
+  });
+  it('g then 1-3 jump to the three lanes; g then 4 is no lane', () => {
+    expect(V.deskKeyOf('3', true)).toEqual({id: 'lane', n: 3});
+    expect(V.deskKeyOf('4', true)).not.toMatchObject({id: 'lane'});
+    expect([1, 2, 3].map(n => V.laneOfKey(withTrade, n).id)).toEqual(['decide', 'watch', 'done']);
+    expect(V.KEY_HELP.find(([k]) => k.startsWith('g then'))).toEqual(['g then 1-3', 'jump to a section: 1 Ready, 2 Not takeable now, 3 Done today']);
+  });
+  it('an alert on your trade stays CRITICAL and opens that trade on Trades, never a Desk copy', () => {
+    expect(withTrade.critical.map(c => c.group.latest.event_id)).toEqual(['stop-P9']);
+    const hit = M.focusTarget(withTrade, 'stop-P9', () => false);
+    expect(M.tradeFocusHref(hit)).toBe('/personal-trades?trade=P9');
+    expect(M.tradeFocusHref(M.focusTarget(withTrade, 'E-T1', () => false))).toBeNull();
+    expect(M.tradeFocusHref({row: null, group: {latest: {category: 'PERSONAL_TRADE'}}})).toBe('/personal-trades?sort=risk');
+  });
+  it('one link line, "n open trades ›", from the header\'s open-risk reader; nothing when none are open', () => {
+    const riskDay = {open_risk: 900, legs: [{name: 'A', current_stop: 100}, {name: 'B', current_stop: 90}]};
+    const html = renderToStaticMarkup(<OpenTradesLink riskDay={riskDay} />);
+    expect(html).toContain('href="/personal-trades?sort=risk"');
+    expect(html).toContain('2 open trades ›');
+    expect(renderToStaticMarkup(<OpenTradesLink riskDay={{...riskDay, legs: [riskDay.legs[0]]}} />)).toContain('1 open trade ›');
+    expect(renderToStaticMarkup(<OpenTradesLink riskDay={{open_risk: 0, legs: []}} />)).toBe('');
+    expect(renderToStaticMarkup(<OpenTradesLink riskDay={null} />)).toBe('');
   });
 });

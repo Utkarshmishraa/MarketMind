@@ -9,6 +9,7 @@ const {test} = require('node:test');
 const DASH = path.join(__dirname, '../web/lib/desk-logic');
 const M = require(path.join(DASH, 'desk-model.js'));
 const FX = require(path.join(DASH, 'alerts-fx.js'));
+const R = require(path.join(DASH, 'desk-rows.js'));
 
 const NOW = Date.parse('2026-10-22T05:25:00Z');   // Thu 22 Oct 2026 10:55 IST (SIMULATED clock)
 const iso = minAgo => new Date(NOW - minAgo * 60000).toISOString();
@@ -44,10 +45,12 @@ test('T-2111: a hard-to-exit card is Watch only with its liquidity reason: HARD 
   assert.equal(M.deskDayLine(d, src({}).monitor).decide, 1, 'the day line counts only the Ideas to decide');
 });
 
-test('T-2111 / T-2507 lanes: My trades, Ready, Not takeable now, then the folded Done today (Take with care and Waiting for entry price are gone)', () => {
+test('T-2111 / T-2507 lanes: Ready, Not takeable now, then the folded Done today; My trades only in the Charts rail model (T-2507 B2)', () => {
   assert.deepEqual([...M.FOLDED_BY_DEFAULT], ['done']);
   assert.deepEqual([...M.FOLDED_ON_PHONE], ['watch', 'done'], 'T-2114: on a phone Watch only is folded too');
-  assert.deepEqual(M.LANES.map(l => [l.id, l.title]), [['active', 'My trades'], ['decide', 'Ready'], ['watch', 'Not takeable now'], ['done', 'Done today']]);
+  assert.deepEqual(M.LANES.map(l => [l.id, l.title]), [['decide', 'Ready'], ['watch', 'Not takeable now'], ['done', 'Done today']]);
+  assert.deepEqual(M.laneOrder(), ['decide', 'watch', 'done'], 'g then 1-3 and j / k walk the Desk lanes only');
+  assert.deepEqual(R.LANES.map(l => l.id), ['active', 'decide', 'watch', 'done'], 'the shared row model keeps your trades for the Charts rail');
   assert.deepEqual(M.LANES.filter(l => l.footer).map(l => l.id), ['done']);
 });
 
