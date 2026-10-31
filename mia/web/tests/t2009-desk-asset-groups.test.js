@@ -81,7 +81,7 @@ describe('T-2009 the Desk list in two sections, Options then Stocks (equity)', (
     expect(sectionLane(stk, 'decide').rows.map(r => r.ideaId)).toEqual(['I-S1']);
     expect([opt.total, stk.total]).toEqual([3, 3]);
     // an empty lane says so in one line: the section's own line when the lane has rows elsewhere, else the lane's line
-    expect(sectionLane(opt, 'watch').empty).toBe(lane(desk, 'watch').empty);
+    expect(sectionLane(opt, 'watch').empty).toBe('No option rows here.');   // B2: the waiting stock idea is in this lane
     const onlyOption = R.assetSections([{...lane(desk, 'decide'), rows: lane(desk, 'decide').rows.filter(r => R.assetOf(r) === 'option')}]);
     expect(onlyOption[1].lanes[0].empty).toBe('No stock rows here.');
   });

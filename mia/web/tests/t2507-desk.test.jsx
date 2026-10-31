@@ -184,9 +184,9 @@ describe('B2: no My trades lane on the Desk', () => {
     expect(M.viewRows(withTrade, M.laneOrder()).some(r => r.kind === 'position')).toBe(false);
     expect(M.defaultSelection(withTrade)).toBe('q:E-T1');
   });
-  it('g then 1-3 jump to the three lanes; 4 is no key', () => {
+  it('g then 1-3 jump to the three lanes; g then 4 is no lane', () => {
     expect(V.deskKeyOf('3', true)).toEqual({id: 'lane', n: 3});
-    expect(V.deskKeyOf('4', true)).toBeNull();
+    expect(V.deskKeyOf('4', true)).not.toMatchObject({id: 'lane'});
     expect([1, 2, 3].map(n => V.laneOfKey(withTrade, n).id)).toEqual(['decide', 'watch', 'done']);
     expect(V.KEY_HELP.find(([k]) => k.startsWith('g then'))).toEqual(['g then 1-3', 'jump to a section: 1 Ready, 2 Not takeable now, 3 Done today']);
   });

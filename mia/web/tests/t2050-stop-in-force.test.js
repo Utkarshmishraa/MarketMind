@@ -13,6 +13,7 @@ import {keyCards, priceLadder} from '../components/personal/plain.js';
 
 const require = createRequire(import.meta.url);
 const {stopInForce} = require('../lib/stop-in-force.js');
+const {positionLevels} = require('../lib/position-levels.js');   // the registry's trade-levels reader
 const FX = require('../lib/desk-logic/alerts-fx.js');
 
 const NOW = Date.parse('2026-10-26T06:00:00Z');   // 11:30 IST, SIMULATED
@@ -44,6 +45,10 @@ describe('T-2050 one stop in force on every reader', () => {
     const short = {...ROW, side: 'SELL', level_sources: {...SOURCES, in_force: {stop: 180, source: 'USER_PLAN'}, mia: {...SOURCES.mia, stop: 170, trailed: true}}};
     expect(stopInForce(short)).toMatchObject({stop: 180, source: 'USER_PLAN', trail: {stop: 170}});
     expect(stopInForce({...short, level_sources: {...short.level_sources, mia: {...SOURCES.mia, stop: 190}}}).trail).toBeNull();
+  });
+
+  it('the levels reader: SL is the stop in force with its source; the MIA trail is a labelled extra, never SL', () => {
+    expect(positionLevels(ROW)).toMatchObject({stop: 120, source: 'BROKER_GTT', trailText: 'MIA trail 150.60'});
   });
 
   it('alerts: the approach check and the banner measure the stop in force, not the trail', () => {

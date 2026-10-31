@@ -186,7 +186,7 @@ test('discipline facts are plain text from existing data only', () => {
   const s = src();
   const desk = M.buildDesk(s, {now: NOW});
   const facts = M.disciplineFacts(desk.byKey.get('q:A'), s, NOW);
-  assert.ok(facts.some(t => /4 entries today/.test(t)));   // 8 Oct wording: entries against the advisory limit
+  assert.ok(facts.some(t => /4 entries so far today/.test(t)));   // 8 Oct wording: entries against the advisory limit
   assert.ok(facts.some(t => /last loss closed 7 min ago/.test(t)));
   const m = monitor(); m.active[0].tradingsymbol = 'NIFTY26O1325100PE';
   const s2 = src({monitor: m});

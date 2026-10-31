@@ -3,11 +3,14 @@
 //   levelsOfItem   a queue card's levels (entry, stop, targets, trigger, spot, reward:risk as served). T-2383 (owner
 //                  30 Oct 07:08: "phone: glance AND decide"): moved out of desk-rows.js so the shell's Alert box shows a new
 //                  idea's levels without the whole Desk row model.
-//   riskText       the server's risk for one lot of a card.
-// T-2507 B2: an open position's levels left with the Desk's trades lane; Trades reads the stop in force itself
-// (lib/stop-in-force.js).
+//   positionLevels an open position's levels from the Tracker's one level block (level_sources, T-1311 / T-1529), built on
+//                  the stop in force (lib/stop-in-force.js, T-2050: your plan > your GTT > MIA's rule stop); a tighter MIA
+//                  trail rides along as its own labelled fact, never as the stop. Was desk-rows.js positionLevels.
+//                  T-2507 B2: no Desk reader any more (the trades lane moved to Trades).
 (function () {
   const {num} = require('./desk-logic/fmt-core.js');
+  const {stopInForce} = require('./stop-in-force.js');
+  const {fixed} = require('./ui-core/money.js');
 
   function levelsOfItem(item, idea) {
     const pay = (item && item.payload) || {};
@@ -28,5 +31,31 @@
   // T-2111: the server's risk for one lot of a card (desk_action.py risk_1_lot.text, "Risk 1 lot: ₹2,380 (...)"), or ''
   const riskText = item => (item && item.risk_1_lot && typeof item.risk_1_lot.text === 'string' ? item.risk_1_lot.text : '');
 
-  module.exports = Object.freeze({levelsOfItem, riskText});
+  // T-1311 rule (owner 22 Oct ~14:50: "system should keep its own sl and mine for reference"): SL and targets are MIA's
+  // own levels and the stop in force; the owner's GTT triggers and own stop ride along as "your GTT", for reference only.
+  // T-1529: the Tracker always sends level_sources; a row without it has NO known levels (`unavailable`), shown as "levels
+  // UNAVAILABLE", never "NO STOP" and never the broker GTT triggers read as MIA's levels. T-2507 B2: the Desk's trades
+  // lane is gone; this is the registry's reader of an owned trade's levels (lib/fact-homes.json trade-levels, Trades).
+  function positionLevels(r) {
+    const ls = r && r.level_sources && typeof r.level_sources === 'object' ? r.level_sources : null;
+    const mia = ls && ls.mia && typeof ls.mia === 'object' ? ls.mia : null;
+    const yours = ls && ls.yours && typeof ls.yours === 'object' ? ls.yours : {};
+    // an older level block without in_force keeps MIA's stop
+    const force = ls && ls.in_force ? stopInForce(r) : null;
+    const stop = force ? force.stop : mia && num(mia.stop) ? mia.stop : null;
+    const source = force ? force.source : stop === null ? null : 'MIA_RULE';
+    const targets = ((mia && mia.targets) || []).filter(num);
+    const gtt = {stop: num(yours.gtt_stop) ? yours.gtt_stop : null, target: num(yours.gtt_target) ? yours.gtt_target : null, ownStop: num(yours.own_stop) ? yours.own_stop : null};
+    // the stop in force is said once (as SL); the reference list leaves it out
+    const gttStopRef = num(gtt.stop) && !(source === 'BROKER_GTT' && gtt.stop === stop) ? gtt.stop : null;
+    const ownStopRef = num(gtt.ownStop) && !(source === 'USER_PLAN' && gtt.ownStop === stop) ? gtt.ownStop : null;
+    const gttParts = [num(gttStopRef) ? `SL ${fixed(gttStopRef)}` : '', num(gtt.target) ? `T ${fixed(gtt.target)}` : ''].filter(Boolean);
+    const yoursText = [gttParts.length ? `your GTT ${gttParts.join(' / ')}` : '', num(ownStopRef) ? `your stop ${fixed(ownStopRef)}` : ''].filter(Boolean).join(' · ');
+    const sourceText = force && force.word && source !== 'MIA_RULE' ? ` (${force.word})` : '';
+    const trail = force ? force.trail : null;
+    const trailText = trail ? `${trail.word} ${fixed(trail.stop)}` : '';
+    return {stop, source, sourceText, trail, trailText, targets, yours: gtt, yoursText, unavailable: !mia};
+  }
+
+  module.exports = Object.freeze({levelsOfItem, riskText, positionLevels});
 })();
