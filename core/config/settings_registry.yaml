@@ -550,7 +550,7 @@ settings:
     kind: yaml
     file: core/config/ideas.yaml
     path: option_bars_source
-  default: measure
+  default: stream
   label: Option contract bars from
   meaning: 'Where decisions read option contracts'' intraday (1m / 5m / 15m) bars. kite_history = the market-data history endpoint only (the behaviour before stage 3). stream = the signal engine''s 1-minute bars of the leased contract, built from its WebSocket ticks, for every minute the engine proves complete; T-2430: only the minutes it cannot prove (lease just started, back-fill pending, a gap, the engine behind) come from one Kite history read of just that span, and every bar is labelled stream or history_fallback (counts in timeliness.bar_source: option_stream_bars, option_fallback_bars, option_engine_partial, option_history_reads). measure (T-2028, the shadow step) = exactly kite_history, plus the engine''s bars of the leased contract read alongside and compared bar by bar on the minutes the engine proves complete (open, high, low, close within one tick of 0.05; volume counted apart) in GET /api/ideas/ideas/status, timeliness.bar_source.option_measure (compare, shares: within_share_pct and missing_share_pct, the inputs of the after-close option_bar_shadow verdict) and once an hour in the log line bar_source_compare kind=option; changes no idea. With measure or stream and data.option_bars_lease_picks on, the fast pass also leases the contracts it picks.'
   unit: choice
@@ -601,7 +601,7 @@ settings:
     kind: yaml
     file: core/config/ideas.yaml
     path: option_bars_lease_picks
-  default: false
+  default: true
   label: Lease the fast pass's picked option contracts into the stream
   meaning: 'T-2430: while option_bars_source is measure or stream (and option_bars_lease is on), the fast pass also leases the option contracts it picks for its hot symbols (tier C, 150 s, renewed by every pass that picks them) right before reading their 1-minute bars, so stream mode serves them from the engine and measure compares them. At most data.option_bars_pick_lease_max picks are held at once. Off = no pick lease (picks read from Kite history, as before). Changes no idea, entry or exit while option_bars_source is kite_history or measure.'
   unit: on/off
