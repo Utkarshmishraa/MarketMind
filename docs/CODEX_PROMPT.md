@@ -29,6 +29,15 @@ and your ticket: `python scripts/tasks.py list --owner Codex`, then `python scri
 - The guards in `tests/ops/architecture`, `tests/ops/test_t1530_one_set_per_concept.py`,
   `core/ideas/tests/test_settings_registry.py`: never weaken them to make a change pass.
 
+## Since 31 Oct 2026 (read before any change)
+- Layout: `core/` (services `broker`, `ideas`, `trades`, `market_data`, `collector`, `jobs`, `backtest`, `shared`; web app
+  `core/web`; config `core/config`) and `ai/` (the local AI app). Browser addresses are `/api/<service>/...`
+  (`core/web/lib/front-door-routes.json`). The names MIA / AIAD are retired on screen.
+- One job per page, one home per fact (`docs/designs/T-2507-one-job-per-page.md`): never add a fact to a page that is
+  not its home; `core/web/tests/fact-homes.test.ts` fails if you do. Plain words on card faces (no PCR, OI, ATM, codes).
+- Retire means delete: no dead code, no shims; `bash scripts/cleanup-check.sh` must pass.
+- Hand back the line `GUARDS PASSED <sha>` from `scripts\mm.ps1 guards <your worktree>` (PowerShell).
+
 ## Hard rules (from `CLAUDE.md`)
 - Never place, modify or cancel a broker order; never read, print, log or commit secrets; never log in to Kite.
 - No changes 08:15–15:45 IST on trading days.
