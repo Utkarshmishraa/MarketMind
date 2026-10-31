@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 31 Oct 2026 15:39 IST (after `b8f0d03e7`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 31 Oct 2026 15:44 IST (after `cd896decc`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 3 | 367 | 10 | 94 | 942 |
+| Claude | 3 | 367 | 10 | 100 | 942 |
 | Codex | 3 | 127 |  | 31 | 247 |
 | User |  | 1 | 1 | 1 | 8 |
-| **All (1845)** | **6** | **495** | **11** | **126** | **1197** |
+| **All (1851)** | **6** | **495** | **11** | **132** | **1197** |
 
 **In Progress:** T-2532 (Claude), T-2534 (Codex), T-2537 (Codex), T-2556 (Codex), T-2307 (Claude), T-2315 (Claude)
 
@@ -1177,6 +1177,12 @@ history. MIA's **Development** page reads this file.
 | T-2570 | P3 S3 · Options: every KPI tile's info (?) text says in plain words what the number means and where it comes from (at most 2 sentences) | Codex | TODO | Owner 31 Oct Codex batch. In core/web/components/market-insight: each KPI tile's help/info text (the ? popover / title) answers 'what does this number mean' and 'where does it come from' in at most two plain sentences; no codes (PCR, OI, ATM, FIFO, p95), no file names, no ticket ids on the face (the source line may name the service in plain words). Acceptance: a Vitest test reads every KPI definition of the page model and checks each has help text of 1-2 sentences without banned words; fails on the old code where a tile had no help or jargon. Files: only core/web/components/market-insight (their kpi/model files) and the test. |
 | T-2571 | P3 S3 · Charts: every KPI tile's info (?) text says in plain words what the number means and where it comes from (at most 2 sentences) | Codex | TODO | Owner 31 Oct Codex batch. In core/web/components/chart: each KPI tile's help/info text (the ? popover / title) answers 'what does this number mean' and 'where does it come from' in at most two plain sentences; no codes (PCR, OI, ATM, FIFO, p95), no file names, no ticket ids on the face (the source line may name the service in plain words). Acceptance: a Vitest test reads every KPI definition of the page model and checks each has help text of 1-2 sentences without banned words; fails on the old code where a tile had no help or jargon. Files: only core/web/components/chart (their kpi/model files) and the test. |
 | T-2572 | P3 S3 · News: every KPI tile's info (?) text says in plain words what the number means and where it comes from (at most 2 sentences) | Codex | TODO | Owner 31 Oct Codex batch. In core/web/components/ai/news: each KPI tile's help/info text (the ? popover / title) answers 'what does this number mean' and 'where does it come from' in at most two plain sentences; no codes (PCR, OI, ATM, FIFO, p95), no file names, no ticket ids on the face (the source line may name the service in plain words). Acceptance: a Vitest test reads every KPI definition of the page model and checks each has help text of 1-2 sentences without banned words; fails on the old code where a tile had no help or jargon. Files: only core/web/components/ai/news (their kpi/model files) and the test. |
+| T-2573 | P1 S2 · Desk KPI strip never becomes ready at 390 px (phone) - regression after T-2523/T-2524 | Claude | TODO | e2e t1481 T-1727 fails on develop 1dc28a91e and later, passed before the Desk started its reads before its chunk (T-2524 desk-reads/desk-sources). Find why the phone Desk never marks its KPIs ready (joined query keys? the page-started reads vs useDeskReads?). Fix at the root with a unit test plus the e2e. |
+| T-2574 | P2 S2 · /system header is 1,503 px wide at 1366: the six page tabs push the clock, alerts and ? off screen | Claude | TODO | e2e t1394-shell every-page-at-1366. Web shell (components/shell Strip/nav). The System page tabs (Health, Kite and accounts, Services and jobs, Storage and settings, AI, Dev board) must fit or fold into a More menu; layout values from the one config. |
+| T-2575 | P2 S3 · Market strip: 'Log in to Kite: System > Kite and accounts' is cut off when Kite is logged out | Claude | TODO | e2e t1394-shell honest states. The red login line must show in full (wrap or a short form 'Log in to Kite ›' with the full line in its title). |
+| T-2576 | P2 S2 · Phone: the index ticker box is 0 px wide and the Market strip overflows a 384 px screen | Claude | TODO | e2e t2116 ticker at 384 px. The ticker must scroll inside the strip; no horizontal page scroll on a phone. |
+| T-2577 | P3 S3 · Options page: layout shift ~0.008 (the Find card moves 70 px down ~0.66 s after load) | Claude | TODO | e2e t895 expects 0. Reserve the space of whatever loads above the Find card (one card flow placement, T-2507 L) so nothing moves. |
+| T-2578 | P3 S3 · Desk help still says '1 ... 7' for the case cards; steps 1-3 now live in the Decision drawer | Claude | TODO | From the tests infra agent 31 Oct. Update the Desk keyboard help words to the current case cards. |
 | T-2479 | P2 · [perf] read today over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
 | T-2481 | P2 · [perf] read status over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
@@ -3156,6 +3162,12 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2570 | 2026-10-31 |  |  |  |
 | T-2571 | 2026-10-31 |  |  |  |
 | T-2572 | 2026-10-31 |  |  |  |
+| T-2573 | 2026-10-31 |  |  |  |
+| T-2574 | 2026-10-31 |  |  |  |
+| T-2575 | 2026-10-31 |  |  |  |
+| T-2576 | 2026-10-31 |  |  |  |
+| T-2577 | 2026-10-31 |  |  |  |
+| T-2578 | 2026-10-31 |  |  |  |
 | T-2479 | 2026-10-30 |  |  |  |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  |  |
