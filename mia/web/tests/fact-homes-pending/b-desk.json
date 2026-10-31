@@ -1,0 +1,48 @@
+{
+  "wave2": {
+    "net-today": {
+      "/orchestrator": "delete the Desk day-net KPI and its drawer; the Desk gets \"Room today\" instead (8.1, 8.2 Desk)"
+    }
+  },
+  "words": {},
+  "kpi_count": {},
+  "formatters": {
+    "lib/desk-logic/context-panel.js": [
+      "fmt",
+      "signed"
+    ],
+    "lib/desk-logic/desk-day.js": [
+      "rupeesSigned",
+      "inr"
+    ],
+    "lib/desk-logic/desk-format-core.js": [
+      "money",
+      "signedMoney"
+    ],
+    "lib/desk-logic/desk-format.js": [
+      "pctText"
+    ],
+    "lib/desk-logic/desk-model.js": [
+      "pctText"
+    ],
+    "lib/desk-logic/desk-rows.js": [
+      "signedNum",
+      "ageWords",
+      "pctOf",
+      "rupeesLot",
+      "pct1"
+    ],
+    "lib/desk-logic/desk-view.js": [
+      "fmtAge",
+      "fmtRupees",
+      "fmtPct",
+      "pct"
+    ],
+    "lib/desk-logic/desk-watch.js": [
+      "money"
+    ],
+    "lib/desk-logic/fmt-core.js": [
+      "hhmm"
+    ]
+  }
+}

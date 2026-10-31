@@ -11,7 +11,7 @@ import {
 import {positionPriceStatus} from './live-prices';
 import {plainText} from './plain-basis';
 import {marketSession} from '@/lib/trading-window';
-import {misOfDay, specialSession} from '@/lib/market-calendar';
+import {specialSession, squareOffOf} from '@/lib/market-calendar';
 import carryWordsModule from '@/lib/carry-words.js';
 import stopForce from '@/lib/stop-in-force.js';
 import fmtCore from '@/lib/desk-logic/fmt-core.js';   // T-2376: the one per-lot money rule
@@ -626,13 +626,6 @@ export function exitSourceOf(t = {}) {
 
 /** A closed MIS leg that ended at or after the MIS square-off time may be the broker square-off. With the Tracker's
  * exit source (T-391.BE3) the fact states it; without one (UNKNOWN or an older payload) it stays "possibly". */
-// T-2181: the MIS square-off segment of a leg (market_contracts/broker_mis.py SEGMENTS): F&O contracts, else a stock,
-// whose time depends on whether it has F&O (not on the leg): known only when both stock times are the same.
-function misOfLeg(t, m) {
-  const kind = String(t.kind || '').toUpperCase();
-  if (kind === 'OPTION' || kind === 'FUTURE') return m.fo || null;
-  return m.cas_stocks && m.cas_stocks === m.non_cas_stocks ? m.cas_stocks : null;
-}
 export function squareOffFact(t = {}, config = {}) {
   const src = exitSourceOf(t);
   if (src?.broker === true) return src.text;
@@ -641,16 +634,14 @@ export function squareOffFact(t = {}, config = {}) {
   const why = src ? src.text : unavailableText('exit source not recorded');
   // T-2181: a leg closed on a special session is judged only against that day's own cited Zerodha time (config/context
   // facts.misToday, T-2180); without one the square-off time is not known, never the regular-day time.
-  const exitDay = istDay(t.exit_at), special = specialSession(config?.schedule, exitDay);
-  const day = special ? misOfDay(config, exitDay) : null;
-  const mis = special ? (day ? misOfLeg(t, day) : null) : config?.facts?.misFo;
+  const exitDay = istDay(t.exit_at), {time: mis, special, evidence} = squareOffOf(config, exitDay, t.kind);
   if (special && !mis) {
     return `Closed at ${istHM(t.exit_at)} on a special session (${special.name || exitDay}): the Zerodha MIS square-off time for it is ${UNKNOWN} (Zerodha has not published it; the regular-day time does not apply), so a broker square-off cannot be ruled out (${why}).`;
   }
   if (!mis) return null;
   if (istHM(t.exit_at) < mis) return null;
   const f = config.facts;
-  return `Closed at ${istHM(t.exit_at)}, at or after the Zerodha MIS square-off ${mis}${day ? ` (${special.name || 'special session'}, ${day.evidence[0].title})` : ''}: possibly an exit by broker square-off (${why}). Charges model may be incomplete${isNum(f.squareOffCharge) ? ` (RMS ₹${f.squareOffCharge} + ${f.squareOffGstPct ?? DASH}% GST per order is not in costs.yaml)` : ''}.`;
+  return `Closed at ${istHM(t.exit_at)}, at or after the Zerodha MIS square-off ${mis}${evidence ? ` (${special.name || 'special session'}, ${evidence.title})` : ''}: possibly an exit by broker square-off (${why}). Charges model may be incomplete${isNum(f.squareOffCharge) ? ` (RMS ₹${f.squareOffCharge} + ${f.squareOffGstPct ?? DASH}% GST per order is not in costs.yaml)` : ''}.`;
 }
 
 // ── Performance ────────────────────────────────────────────────────────────────────────────────────────────────

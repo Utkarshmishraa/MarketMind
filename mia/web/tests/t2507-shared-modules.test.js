@@ -4,7 +4,7 @@
 import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';
 import {exactMoney, fixed, moveText, percentOf, roundHalfUp, signedNumber} from '../lib/ui-core/money.js';
-import {addDays, dayLabel, sessionStep, tradingSessions} from '../lib/market-calendar.js';
+import {addDays, dayLabel, expiryWords, sessionStep, squareOffOf, tradingSessions} from '../lib/market-calendar.js';
 import {closingAuctionNote, phaseOf} from '../lib/session-phase.js';
 import {kiteState, kiteValidUntil} from '../lib/kite-state.js';
 import {accountCash} from '../lib/account-cash.js';
@@ -160,5 +160,28 @@ describe('M6 / M7 one day block and one levels reader', () => {
     const r = {side: 'BUY', level_sources: {in_force: {stop: 95, source: 'USER_PLAN'}, mia: {stop: 92, targets: [125]}, yours: {gtt_stop: 85}}};
     expect(levels.positionLevels(r)).toMatchObject({stop: 95, source: 'USER_PLAN', targets: [125], yoursText: 'your GTT SL 85.00', unavailable: false});
     expect(levels.positionLevels({}).unavailable).toBe(true);
+  });
+});
+
+// T-2507 step 0: days to expiry in words and the square-off time, shared by the Desk and Trades (each had its own or none).
+describe('expiry words and square-off time (market-calendar)', () => {
+  it('says today, tomorrow, N sessions, or the date when the count is not known', () => {
+    expect(expiryWords({known: true, isExpiryDay: true, sessionsLeft: 1})).toBe('Expires today');
+    expect(expiryWords({known: true, isExpiryDay: false, sessionsLeft: 2})).toBe('Expires tomorrow');
+    expect(expiryWords({known: true, isExpiryDay: false, sessionsLeft: 4})).toBe('Expires in 3 sessions');
+    expect(expiryWords({known: true, isExpiryDay: false, sessionsLeft: null, label: 'Tue 3 Nov'})).toBe('Expires Tue 3 Nov');
+    expect(expiryWords({known: false})).toBe(null);
+  });
+  it("uses the served regular-day time, and on a special session only the day's own cited time", () => {
+    const regular = {facts: {misFo: '15:20'}, schedule: {session_days: {special: {}}}};
+    expect(squareOffOf(regular, '2026-11-02', 'OPTION')).toEqual({time: '15:20', special: null});
+    expect(squareOffOf({facts: {}}, '2026-11-02', 'OPTION').time).toBe(null);
+    const muhurat = {name: 'Muhurat'};
+    const cited = {schedule: {session_days: {special: {'2026-11-08': muhurat}}}, facts: {misFo: '15:20', misToday: {
+      day: '2026-11-08', special: true, fo: '19:05', cas_stocks: '19:00', non_cas_stocks: '18:55', evidence: [{title: 'Zerodha notice'}]}}};
+    expect(squareOffOf(cited, '2026-11-08', 'FUTURE')).toMatchObject({time: '19:05', special: muhurat});
+    expect(squareOffOf(cited, '2026-11-08', 'EQUITY')).toMatchObject({time: null});        // stock times disagree
+    const unpublished = {schedule: cited.schedule, facts: {misFo: '15:20'}};
+    expect(squareOffOf(unpublished, '2026-11-08', 'OPTION')).toMatchObject({time: null, special: muhurat});   // never the regular time
   });
 });

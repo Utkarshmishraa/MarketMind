@@ -26,75 +26,27 @@ type Fact = {id: string; kind: 'fact' | 'action'; name: string; home: {page: str
 const FACTS: Fact[] = REG.facts;
 const PAGES: Record<string, string> = REG.pages;
 
-// ── wave-2 work list: placements that need a page move (design section 8.2). Each line is the page that still shows the
-// fact, with what wave 2 does there. ───────────────────────────────────────────────────────────────────────────────────
-export const PENDING_WAVE2: Record<string, Record<string, string>> = {
-  'net-today': {
-    '/dashboard': 'delete the "My day, net" KPI and its MyDayDetail drawer; at most a link "Trades ›" (8.2 Dashboard)',
-    '/orchestrator': 'delete the Desk day-net KPI and its drawer; the Desk gets "Room today" instead (8.1, 8.2 Desk)',
-  },
-  'cash': {
-    '/portfolio': 'delete Cash from the Holdings KPI strip (8.2 Holdings); cash moves to the Desk Size card',
-    '/system?view=settings': 'delete the Kite tab "Account facts" cash line; it lives on the Desk Size card (8.1)',
-    '/system?view=checks': 'Checks retires; its "Account facts today" block is deleted (8.1 Readiness)',
-  },
-  'kite-state': {
-    '/system?view=checks': 'Checks retires; the Kite check becomes the Health Kite item (8.1 Readiness)',
-  },
-  'option-walls': {
-    '/dashboard': 'delete the "Option chain · all indices" card (section 3)',
-  },
-  'news-stories': {
-    '/dashboard': 'delete the "Market news" card; the KPI links to News (section 3)',
-    '/market-insight': 'the research "News" card becomes a link to News with the symbol filter (section 3)',
-  },
-  'events': {
-    '/system?view=checks': 'Checks retires; the calendar check moves to Health (8.1 Readiness)',
-  },
-  'strategies-register': {
-    '/system?view=settings': 'delete the Kite tab "Strategies with results" copy (section 3)',
-  },
-};
-
-// Card titles and KPI labels with a banned word (section 8.3 renames them in wave 2): page -> the exact texts.
-export const PENDING_WORDS: Record<string, string[]> = {
-  '/backtesting': ['Idea families', 'Idea families, ranked'],           // 8.3: "Idea types", "Idea types, ranked"
-  '/market-insight': ['ATM straddle', 'OI share'],                       // 8.3: "Expected move by expiry"; "OI share" deleted
-  '/paper-ledger': ['Your marks by idea family', 'Paper scores by idea family'],   // 8.3: "Idea types" everywhere
-};
-// KPI strips with more than 6 tiles (section 8.2 sets each page's strip in wave 2): page -> its tile count today.
-export const PENDING_KPI_COUNT: Record<string, number> = {};
-// Local formatters wave 2 deletes with the card that uses them (file -> names, with the reason in the comment).
-// Each is the page module the named wave-2 agent rewrites (design section 7.2); it switches them to lib/ui-core/money.js,
-// lib/ist-format.js and lib/ui-core/age.js there. Wave 1 replaced the shared-model copies (dashboard, settings, Checks,
-// System, AI, Backtest, Options research and walls, Charts KPIs, Desk Review, stop in force, strategy register).
-export const PENDING_FORMATTERS: Record<string, string[]> = {
-  // Desk agent: the Desk's CommonJS formatting layer and its cards
-  'lib/desk-logic/context-panel.js': ['fmt', 'signed'],
-  'lib/desk-logic/desk-day.js': ['rupeesSigned', 'inr'],
-  'lib/desk-logic/desk-format-core.js': ['money', 'signedMoney'],
-  'lib/desk-logic/desk-format.js': ['pctText'],
-  'lib/desk-logic/desk-model.js': ['pctText'],
-  'lib/desk-logic/desk-rows.js': ['signedNum', 'ageWords', 'pctOf', 'rupeesLot', 'pct1'],
-  'lib/desk-logic/desk-view.js': ['fmtAge', 'fmtRupees', 'fmtPct', 'pct'],
-  'lib/desk-logic/desk-watch.js': ['money'],
-  'lib/desk-logic/fmt-core.js': ['hhmm'],
-  // Trades and Holdings agent
-  'lib/personal-trades.js': ['fmtPrice', 'fmtRupees', 'fmtPct', 'fmtTime', 'fmtDateTime', 'pct', 'fmtRate'],
-  'components/personal/live-prices.js': ['ageWords'],
-  'components/ManualTradeJournal.jsx': ['rupees'],
-  'components/portfolio/PortfolioPage.jsx': ['fmt', 'fmtCur'],
-  'components/portfolio/holdings-cards.jsx': ['pct'],
-  'components/portfolio/holdings-template.jsx': ['pct', 'rupees'],
-  'components/StockAnalysisModal.jsx': ['fmt', 'money'],
-  'components/StockDecisionPanel.jsx': ['fmtPrice'],
-  // Options, Charts and News agent
-  'components/market-insight/lib/format.js': ['rupees', 'signed', 'pct', 'fixed'],
-  'components/market-insight/Questions.jsx': ['pct'],
-  'components/market-insight/model.js': ['fmtAge'],
-  'components/chart/model.js': ['fmtPrice'],
-  'lib/ask-marketmind.js': ['fmt'],
-};
+// ── wave-2 work list (design section 8.2): one file per wave-2 agent in tests/fact-homes-pending/ (a: Dashboard and
+// Backtest, b: Desk, c: Trades, d: Options/Charts/News, e: System and header), so no two agents edit one file. Each file
+// holds `wave2` (fact -> page -> what wave 2 does there), `words` (page -> card/KPI texts with a banned word),
+// `kpi_count` (page -> tile count over 6) and `formatters` (file -> local formatter names). Every entry is an `it.fails`
+// case: the suite turns red the day a page is fixed and its line is not deleted. Nothing may be added without a ticket;
+// when every file is empty the folder is deleted.
+type Pending = {wave2: Record<string, Record<string, string>>; words: Record<string, string[]>;
+  kpi_count: Record<string, number>; formatters: Record<string, string[]>};
+const PENDING_DIR = path.join(ROOT, 'tests/fact-homes-pending');
+const PENDING: Pending[] = fs.existsSync(PENDING_DIR)
+  ? fs.readdirSync(PENDING_DIR).filter(f => f.endsWith('.json')).sort()
+    .map(f => JSON.parse(fs.readFileSync(path.join(PENDING_DIR, f), 'utf8')) as Pending)
+  : [];
+const merge = <T>(pick: (p: Pending) => Record<string, T>, join: (a: T, b: T) => T) => PENDING.reduce((out, p) => {
+  for (const [k, v] of Object.entries(pick(p) || {})) out[k] = k in out ? join(out[k], v) : v;
+  return out;
+}, {} as Record<string, T>);
+export const PENDING_WAVE2 = merge(p => p.wave2, (a, b) => ({...a, ...b}));
+export const PENDING_WORDS = merge(p => p.words, (a, b) => [...a, ...b]);
+export const PENDING_KPI_COUNT = merge(p => p.kpi_count, (_a, b) => b);
+export const PENDING_FORMATTERS = merge(p => p.formatters, (a, b) => [...a, ...b]);
 
 // ── import graph ─────────────────────────────────────────────────────────────────────────────────────────────────────
 const EXTS = ['', '.js', '.jsx', '.ts', '.tsx', '.cjs', '.mjs', '.json', '/index.js', '/index.ts', '/index.tsx', '/index.jsx'];
