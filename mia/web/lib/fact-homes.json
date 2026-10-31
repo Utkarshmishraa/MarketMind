@@ -71,7 +71,7 @@
       "derived_from": ["open-risk"], "allowed_links": ["header"]},
     {"id": "net-today", "kind": "fact", "name": "Net today, won / lost, losses in a row, rules broken",
       "home": {"page": "/personal-trades", "card": "KPI strip"},
-      "module": "lib/personal-trades.js", "function": "dayNetView", "also": ["dayNetKpi", "monitorDayNetKpi"],
+      "module": "lib/personal-trades.js", "function": "dayNetView", "also": ["dayNetKpi"],
       "allowed_links": ["/dashboard", "/orchestrator"]},
     {"id": "room-today", "kind": "fact", "name": "Room today (loss against the personal limit, advisory)",
       "home": {"page": "/orchestrator", "card": "KPI Room today"},
