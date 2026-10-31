@@ -20,7 +20,7 @@ import styles from './StrategyRegister.module.css';
 function RuleChanges({entries = [], missing = false}) {
   return (
     <details className={styles.improve} data-testid="improvement-log">
-      <summary>Rule changes ({entries.length}){missing ? ' · current version not recorded' : ''}</summary>
+      <summary title={missing ? 'The current rule version is not recorded in the rule changelog.' : undefined}>Rule changes ({entries.length}){missing ? ' · version not recorded' : ''}</summary>
       {entries.length ? (
         <ol className={styles.improveList}>
           {entries.map(e => (

@@ -14,7 +14,7 @@ const kvRows = rows => rows.map((r, i) => { const w = words(r.v); return {key: `
 
 /** T-2532: {t: 'glance'} rows -> GlanceRows: a short label and value; the sentence (plain words) or the list opens in the drawer. */
 const glanceRows = rows => rows.map(r => ({key: r.k, label: r.label, value: r.value, level: r.level, title: r.label,
-  sentence: r.sentence ? plainText(r.sentence) : undefined,
+  sentence: r.sentence ? plainText(r.sentence) : r.items?.length ? r.items.map(plainText).join('; ') : undefined,
   detail: r.items?.length ? <ul className={styles.list} data-kind="unavailable" data-testid={r.testid}>{r.items.map((x, j) => <li key={j}>{plainText(x)}</li>)}</ul> : undefined}));
 
 function Cell({c, ctx, inSummary}) {

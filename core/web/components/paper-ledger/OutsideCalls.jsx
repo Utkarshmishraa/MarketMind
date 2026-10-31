@@ -102,7 +102,7 @@ export function useOutsideCallCards() {
         <GlanceRows scope={`outside-best-${m.key}`} testId="outside-best" rows={[{key: 'best', label: 'More per call', ...bestRow(bestPerCall(m.raw))}]} />
       </section>) : <p className={own.line}>No outside call yet</p>}
     </div> : null}
-  </section>, footer: 'After costs, 1 lot each, on paper'};
+  </section>, footer: 'After costs, 1 lot, paper'};
   // T-2532: what an outside call is, in the card's drawer (its title); the face is the form
   const add = {id: 'outside-add', title: 'Add an outside call', urgency: 'info', chip: label,
     detail: <p className={own.line} data-testid="outside-add-about">{ABOUT}</p>, body: <>
