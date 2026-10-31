@@ -30,10 +30,11 @@ import httpx
 from fastapi import APIRouter, Request   # module level: with postponed annotations FastAPI resolves 'Request' from these globals
 
 import ai_state
-from config_cache import load_yaml   # module level like ai_state: a read never depends on sys.path at call time
 from shared.observability.ops_minutes import counts_as_server_error, minute_stats, request_weight
 from shared.observability.percentile import nearest_rank
 from shared.observability.redact import redact_text
+
+from ideas.ideas import params
 
 _log = logging.getLogger("ideas.ops_board")
 
@@ -423,13 +424,16 @@ def _freshness(card: str, sources: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def build_card(card: str, label: str, service: str, probe_name: str | None, *, status: dict, summary: dict,
-               probe: dict, hist: dict, jobs: dict | None = None) -> dict[str, Any]:
+               probe: dict, hist: dict, jobs: dict | None = None, starting: dict | None = None) -> dict[str, Any]:
     sources = status.get("sources") or {}
     current = (summary.get("request_metrics") or {}).get(service) or {}
     n = int(current.get("sample_size") or 0)
     probed = probe["services"].get(probe_name) if probe_name else None
     runtime = (probed or {}).get("runtime") or {}
-    health_parts = [PROBE_HEALTH.get((probed or {}).get("status"))] if probed else [OK if n else UNAVAILABLE]
+    # T-2521: a probe that found the service not answering inside the start window (``starting``) is a start, not down
+    start = starting if starting and (probed or {}).get("status") == "UNAVAILABLE" else None
+    health_parts = [UNAVAILABLE if start else PROBE_HEALTH.get((probed or {}).get("status"))] if probed \
+        else [OK if n else UNAVAILABLE]
     restarts_24h = hist.get("restarts", {}).get(probe_name) if probe_name else None
     stack_restarts_24h = hist.get("stack_restarts", {}).get(probe_name) if probe_name else None
     if card == "ideas":
@@ -445,9 +449,12 @@ def build_card(card: str, label: str, service: str, probe_name: str | None, *, s
         health_parts.append(WARN)
     freshness = _freshness(card, sources)
     deg = degradation(current, hist.get("baseline", {}).get(service), freshness)
+    health = _worst(*[h for h in health_parts if h]) if any(health_parts) else UNAVAILABLE
     return {
         "id": card, "label": label, "service": service,
-        "health": _worst(*[h for h in health_parts if h]) if any(health_parts) else UNAVAILABLE,
+        "health": health,
+        **({"starting": True, "starting_since": start["since"], "starting_until": start["until"],
+            "message": start["message"]} if start and health != FAULT else {}),
         "degrading": deg["degrading"], "degrading_reasons": deg["reasons"],
         "p50_ms": current.get("p50_ms"), "p95_ms": current.get("p95_ms"),
         "rate_5xx": round(int(current.get("errors") or 0) / _requests(current), 4) if _requests(current) else None,
@@ -517,6 +524,61 @@ def apply_rest(cards: list[dict[str, Any]], rest: dict[str, Any]) -> None:
     for c in cards:
         if c["id"] == COLLECTOR_CARD and c["health"] in (FAULT, UNAVAILABLE):
             c.update(health=UNAVAILABLE, resting=True, message=COLLECTOR_REST_MESSAGE)
+
+
+# ── starting (T-2521) ─────────────────────────────────────────────────────────────────────────────────────────
+# Live 31 Oct (after the cd68eab9f deploy): Broker, Trades, Web and Market data read FAULT for about 6 minutes while
+# Docker had them healthy. A card's health is the newest 60 s probe report, and a deploy or the morning start restarts
+# the stack in dependency order (broker and market-data, then ideas, then trades, then web, each healthy only after its
+# start period): the probes taken while a service was being recreated or had not started yet said UNAVAILABLE, and that
+# FAULT stood until a later probe found it answering. A service that does not answer inside the start window of a real
+# restart signal now reads as starting; after the window it is down again.
+DEPLOY_MARKS = ("maintenance", "last-deploy")   # Run-Docker.ps1: a deploy is recreating containers / its compose up ended
+
+
+def restart_signal(now: datetime, *, state_dir: Path | None = None, process_started: Any = None) -> dict | None:
+    """The newest restart signal at or before ``now``, or None: this service's own start (``process_started``, the
+    process start ``GET /version`` reports; a deploy or the morning start recreates ideas with the stack, and trades and
+    web start only once it is healthy) and the deploy marks Run-Docker.ps1 leaves in the read-only watchdog folder
+    (``maintenance`` while a deploy recreates containers, ``last-deploy`` when its compose up ended; watchdog.py
+    DEPLOY_MARK). A signal after ``now`` (another clock) is not used, so a down service is never hidden by it."""
+    if process_started is None:
+        from shared.observability.version import build_info
+        process_started = build_info("ideas")["started_at"]
+    signals = [(at, "this service started") for at in [_parse_iso(process_started)] if at]
+    folder = state_dir or _state_dir()
+    for name in DEPLOY_MARKS:
+        path = folder / name
+        if path.is_file():   # no mark = no deploy signal
+            signals.append((datetime.fromtimestamp(path.stat().st_mtime, timezone.utc), "a deploy"))
+    past = [s for s in signals if s[0] <= now]
+    if not past:
+        return None
+    at, why = max(past, key=lambda s: s[0])
+    return {"at": at, "why": why}
+
+
+def start_window(signal: dict | None, now: datetime, grace_seconds: float | None) -> dict | None:
+    """{since, until, message} while ``now`` is within ``grace_seconds`` (config/logging.yaml
+    operations.startup_grace_seconds) of the restart ``signal``; None otherwise (a service still not answering is down)."""
+    if signal is None or grace_seconds is None:
+        return None
+    from ideas.clock import ist_hhmm
+    since, until = signal["at"], signal["at"] + timedelta(seconds=grace_seconds)
+    if now > until:
+        return None
+    return {"since": _iso(since), "until": _iso(until),
+            "message": f"Starting after a restart at {ist_hhmm(since)} IST ({signal['why']}); shown as down if it "
+                       f"still does not answer by {ist_hhmm(until)} IST"}
+
+
+def startup_grace_seconds() -> float:
+    """config/logging.yaml operations.startup_grace_seconds (settings registry ops.startup_grace). Raises when missing."""
+    from shared.observability.settings import get as get_setting
+    value = float(get_setting("operations", "startup_grace_seconds"))
+    if value <= 0:
+        raise ValueError(f"operations.startup_grace_seconds must be > 0, got {value:g}")
+    return value
 
 
 def ai_card(ai: dict[str, Any]) -> dict[str, Any]:
@@ -608,11 +670,14 @@ class OpsBoard:
                  jobs: Callable[[datetime], dict] = jobs_state, slow: Callable[[], dict] | None = None,
                  rest: Callable[[datetime], dict] = night_rest,
                  collection: Callable[[], Awaitable[dict]] | None = None, ban: Callable[[], dict] | None = None,
-                 schedule: Callable[[], Any] | None = None, quote_stale: Callable[[], float | None] | None = None,
+                 schedule: Callable[[], Any] | None = None, quote_stale: Callable[[], float] | None = None,
                  machine: Callable[[], str | None] | None = None, cash: Callable[[datetime], dict] | None = None,
                  recorder: Callable[[], Awaitable[dict]] | None = None, contracts: Callable[[], dict] | None = None,
-                 facts: Callable[[], dict] | None = None):
+                 facts: Callable[[], dict] | None = None, restart: Callable[[datetime], dict | None] = restart_signal,
+                 startup_grace: Callable[[], float] = startup_grace_seconds):
         self.status_get, self.summary, self.store = status_get, summary, store
+        # T-2521: the newest restart signal and the start window's length (config/logging.yaml)
+        self.restart, self.startup_grace = restart, startup_grace
         self.slow = slow        # T-1661: the dev perf capture (Operations.slow); None = not wired
         self.jobs = jobs
         self.rest = rest        # T-2474: the rest cycle's state (collector / night rest) at the board's time
@@ -620,7 +685,7 @@ class OpsBoard:
         # session schedule and the one quote stale limit (None = not wired: said as not read, never as fine)
         self.collection, self.ban = collection, ban
         self.schedule = schedule or _schedule
-        self.quote_stale = quote_stale or quote_stale_seconds
+        self.quote_stale = quote_stale or params.quote_stale_seconds   # T-2520: the one reader
         # T-2514: the machine role (shared/machine_role.py), the start-of-day cash read state (when, never the figure),
         # the broker's session checks (the recorder), the contract facts and config_context's facts (ban slots,
         # misToday); None = not wired, said as such
@@ -679,6 +744,16 @@ class OpsBoard:
             value = {"baseline": {}, "sparklines": {}, "restarts": {}, "stack_restarts": {}, "error": type(exc).__name__}
         self._history = (self._monotonic(), value)
         return value
+
+    def _read_start(self, now: datetime) -> tuple[dict | None, float | None, str | None]:
+        """(start window or None, its length, why it could not be read). An unreadable length: no service reads as
+        starting (one not answering stays down) and the board says why in ``thresholds``."""
+        try:
+            grace = self.startup_grace()
+        except (KeyError, ValueError) as exc:
+            _log.warning("ops_board_startup_grace_unreadable error=%s", type(exc).__name__)
+            return None, None, f"operations.startup_grace_seconds not readable ({type(exc).__name__}: {exc})"
+        return start_window(self.restart(now), now, grace), grace, None
 
     def _read_slow(self) -> dict[str, Any] | None:
         if self.slow is None:
@@ -745,9 +820,10 @@ class OpsBoard:
         cash, cash_error = self._call("cash", self.cash, now)
         contracts, contracts_error = self._call("contracts", self.contracts)
         facts = self._call("facts", self.facts)[0]
+        budget, budget_error = self._call("quote_stale", self.quote_stale)   # T-2520: unread = said, never "fresh"
         return header_facts.build(status=status, cards=cards, rest=rest, collection=collection[0],
                                   collection_error=collection[1], ban=ban[0], ban_error=ban[1], schedule=schedule,
-                                  now=now, budget_seconds=self.quote_stale(), machine=machine, cash=cash,
+                                  now=now, budget_seconds=budget, budget_error=budget_error, machine=machine, cash=cash,
                                   cash_error=cash_error, recorder=recorder[0], recorder_error=recorder[1],
                                   contracts=contracts, contracts_error=contracts_error, facts=facts)
 
@@ -761,10 +837,11 @@ class OpsBoard:
             asyncio.to_thread(self._read_history, now), self.ai.get(), asyncio.to_thread(self.jobs, now))
         slow = await asyncio.to_thread(self._read_slow)
         rest = await asyncio.to_thread(self._read_rest, now)
+        starting, grace, grace_error = await asyncio.to_thread(self._read_start, now)
         collection, ban, recorder = await asyncio.gather(self._read_collection(), asyncio.to_thread(self._read_ban),
                                                          self._read_recorder())
         cards = [build_card(card, label, service, probe_name, status=status, summary=summary, probe=probe, hist=hist,
-                            jobs=jobs) for card, label, service, probe_name in CARDS]
+                            jobs=jobs, starting=starting) for card, label, service, probe_name in CARDS]
         apply_rest(cards, rest)
         cards.insert(6, ai_card(ai))      # ideas, collector, market-data, broker, trades, jobs, ai, web
         sources = status.get("sources") or {}
@@ -802,7 +879,9 @@ class OpsBoard:
             "thresholds": {"degrading_ratio": DEGRADING_RATIO, "baseline_days": BASELINE_DAYS,
                            "min_samples": MIN_SAMPLES, "error_rate_floor": ERROR_RATE_FLOOR,
                            "decision_freshness_budget_seconds": DECISION_FRESHNESS_BUDGET_SECONDS,
-                           "history_cache_seconds": HISTORY_CACHE_SECONDS, "ai_timeout_seconds": AI_TIMEOUT_SECONDS},
+                           "history_cache_seconds": HISTORY_CACHE_SECONDS, "ai_timeout_seconds": AI_TIMEOUT_SECONDS,
+                           "startup_grace_seconds": grace,
+                           **({"startup_grace_error": grace_error} if grace_error else {})},
             "sources": {"status": "/api/system/status", "summary": "/api/operations/summary",
                         "history": "operational_events + operational_minutes + operational_reports",
                         "ai": "AIAD /v1/operations/summary"},
@@ -812,17 +891,6 @@ class OpsBoard:
 def _schedule() -> Any:
     import shared.session
     return shared.session.load()
-
-
-def quote_stale_seconds() -> float | None:
-    """The one quote stale limit (ideas.yaml monitoring.quote_stale_seconds, the shell's and the Desk's); None when
-    unreadable (prices are then not judged stale, and the age is still served)."""
-    try:
-        value = ((load_yaml(Path(__file__).resolve().parents[1] / "config" / "ideas.yaml") or {})
-                 .get("monitoring") or {}).get("quote_stale_seconds")
-    except Exception:  # noqa: BLE001 - unreadable config: prices are not judged stale (the age is still served)
-        return None
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
 
 
 RECORDER_TIMEOUT_SECONDS = 2.0

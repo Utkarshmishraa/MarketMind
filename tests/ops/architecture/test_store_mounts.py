@@ -120,8 +120,8 @@ def test_the_server_only_reads_the_replay_volume():
     mount = next(m for m in server["volumes"] if m.get("source") == "replay-data")
     assert mount["read_only"] is True
     text = (ROOT / "mia" / "broker" / "src" / "controllers" / "session_controller.py").read_text(encoding="utf-8")
-    assert '"replay_lab" / "data" / "live_sessions"' in text
+    assert 'BACKTEST_DATA_DIR / "live_sessions"' in text   # T-2519: replay_lab/data through shared.data_dirs
     writes = [p for p in (ROOT / "mia" / "broker" / "src").rglob("*.py")
-              if "replay_lab" in (t := p.read_text(encoding="utf-8", errors="ignore"))
-              and re.search(r"replay_lab.{0,80}(write_|mkdir|open\([^)]*[\"'][aw])", t)]
+              if re.search(r"(replay_lab|BACKTEST_DATA_DIR).{0,80}(write_|mkdir|open\([^)]*[\"'][aw])",
+                           p.read_text(encoding="utf-8", errors="ignore"))]
     assert not writes, writes

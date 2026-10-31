@@ -275,9 +275,11 @@ def expiry_kind(expiry: date, all_expiries: Iterable[date]) -> str:
 
 
 def truth_checks(*, contract: dict | None, listed: dict | None, today: date, min_days: int, quote: dict | None,
-                 quote_stale_seconds: float, spot_age_seconds: float | None, spot_limit_seconds: float,
-                 now: datetime) -> dict:
-    """Each check PASS / FAIL with the detail; ``verified`` only when every check passes."""
+                 quote_stale_seconds: float | None, spot_age_seconds: float | None, spot_limit_seconds: float,
+                 now: datetime, quote_stale_error: str | None = None) -> dict:
+    """Each check PASS / FAIL with the detail; ``verified`` only when every check passes. T-2520: no quote stale limit
+    (``quote_stale_seconds`` None, ``quote_stale_error`` says why) fails QUOTE_FRESH: a quote is never fresh against
+    a limit nobody configured."""
     checks: list[dict] = []
 
     def add(name: str, ok: bool, detail: str) -> None:
@@ -302,9 +304,11 @@ def truth_checks(*, contract: dict | None, listed: dict | None, today: date, min
     as_of = _parse(q.get("as_of"))
     age = (now - as_of).total_seconds() if as_of else None
     live = str(q.get("source") or "") in ("KITE_LIVE", "NSE_LIVE", "FYERS_LIVE")
-    fresh = age is not None and -5 <= age <= quote_stale_seconds and live and _real(q.get("ltp"))
+    limit = quote_stale_seconds
+    fresh = age is not None and limit is not None and -5 <= age <= limit and live and _real(q.get("ltp"))
     add("QUOTE_FRESH", fresh,
-        (f"live quote {age:.0f} s old (limit {quote_stale_seconds:.0f} s), source {q.get('source')}" if age is not None
+        (f"quote stale limit not read ({quote_stale_error or 'not configured'})" if limit is None
+         else f"live quote {age:.0f} s old (limit {limit:.0f} s), source {q.get('source')}" if age is not None
          else "no live quote") + ("" if _real(q.get("ltp")) else "; no last price") +
         ("" if live or not q else " (not a live feed)") +
         ("" if fresh or not q.get("reasons") else f": {'; '.join(q.get('reasons') or [])}"))

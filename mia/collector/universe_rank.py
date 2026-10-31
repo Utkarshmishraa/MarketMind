@@ -97,7 +97,9 @@ def _stock_files(history_dir: Path) -> tuple[dict[str, Path], int]:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    from .config import MIA_ROOT, load_config
+    import shared.data_dirs
+
+    from .config import load_config
     ap = argparse.ArgumentParser(description="Print the proposed liquidity-ranked scanner universe and why (read-only; changes nothing).")
     ap.add_argument("--history-dir", help="nightly minute history (default: replay_lab/data/minute_history/minute)")
     ap.add_argument("--config", help="signal_engine.yaml")
@@ -106,7 +108,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = ap.parse_args(argv)
     cfg = load_config(args.config)
     u = cfg.scanner.universe
-    hist = Path(args.history_dir) if args.history_dir else MIA_ROOT / "replay_lab" / "data" / "minute_history" / "minute"
+    replay = shared.data_dirs.BACKTEST_DATA_DIR
+    hist = Path(args.history_dir) if args.history_dir else replay / "minute_history" / "minute"
     if not hist.is_dir():
         print(f"no history directory: {hist}", file=sys.stderr)
         return 2

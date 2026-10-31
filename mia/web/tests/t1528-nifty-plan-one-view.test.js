@@ -5,6 +5,7 @@
 import {describe, expect, it} from 'vitest';
 import {niftyPlanView} from '../components/dashboard/NiftyPlanCard.jsx';
 import {marketTrend} from '../components/dashboard/model.js';
+import {dashboardKpis} from '../components/dashboard/template.js';
 import {planLevels, planSide} from '../lib/ui-core/nifty-plan.js';
 
 const NOW = Date.parse('2026-10-26T11:00:00+05:30');
@@ -29,6 +30,21 @@ describe('one NIFTY plan view (Dashboard; the Desk links to it)', () => {
     expect(niftyPlanView(plan('APPROVED', 45))).toMatchObject({status: 'approved'});
     expect(marketTrend({session_plan: plan('APPROVED', 45)}, NOW)).toMatchObject({value: 'Trend up', stale: 'STALE · 1 min'});
     expect(niftyPlanView(plan('LAPSED', 7300)).status).toBe('window closed 10:15');
+  });
+
+  // T-2522 (live 31 Oct: "RANGE" on the Dashboard): every trend code the regime owner sends reads as a word; a code with
+  // no word reads "Not known" and the drawer's reason names it. Old code: plain('RANGE') kept "RANGE".
+  it.each([['TREND_UP', 'Trend up'], ['TREND_DOWN', 'Trend down'], ['RANGE', 'Sideways']])('trend %s reads %s', (code, word) => {
+    const t = marketTrend({session_plan: {bias: {value: code, as_of: '2026-10-26T09:00:00+05:30', stale: false}}}, NOW);
+    expect(t).toMatchObject({value: word});
+    expect(t.reason).toBeUndefined();
+  });
+  it('an unknown trend code reads Not known, with the code only in the reason', () => {
+    const t = marketTrend({session_plan: {bias: {value: 'CHOPPY', as_of: '2026-10-26T09:00:00+05:30', stale: false}}}, NOW);
+    expect(t.value).toBe('Not known');
+    expect(t.reason).toContain('CHOPPY');
+    const kpi = dashboardKpis({trend: t}).find(k => k.id === 'trend');
+    expect(kpi).toMatchObject({value: 'Not known', reason: t.reason});
   });
 
   // T-2507 (design 8.1): one reader of the plan's two levels for the Dashboard card and the Desk's "Against the plan"

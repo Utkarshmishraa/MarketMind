@@ -78,7 +78,7 @@ describe('T-2341 Backtest families page model', () => {
   });
 
   it('the drawer facts: long run by market trend, the loss-filter effect and the real-option sample', () => {
-    expect(staged.regimes.map(r => r.text)).toEqual(['Trending up: −₹210 per trade · 20,000 trades', 'Sideways: −₹340 per trade · 32,175 trades']);
+    expect(staged.regimes.map(r => r.text)).toEqual(['Trend up: −₹210 per trade · 20,000 trades', 'Sideways: −₹340 per trade · 32,175 trades']);
     expect(staged.lossFilter).toBe('Last 60 sessions: the loss filters held back 300 trades that would have made −₹420 each; without the filters the average would be −₹293 per trade.');
     expect(staged.realOption).toBe('120 trades on real option prices, +₹48 each · too few to judge.');
     expect(cards[1].lossFilter).toBe('Last 60 sessions: the loss filters held back no trade of this idea type.');

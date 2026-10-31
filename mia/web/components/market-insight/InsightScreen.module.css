@@ -3,7 +3,7 @@
    names below are this page's aliases of those tokens, for .root and the template's .scope alike; --s3, --plot, primary,
    learn and demo have no token and are mixed from tokens (tokens.json is frozen; --s3 and --plot are the live chart's
    mixes). Up/down use blue/orange plus a sign. */
-:is(.root, .scope) {
+.scope {
   --s1: var(--panel); --s2: var(--panel2); --s3: color-mix(in srgb, var(--panel2), var(--lineStrong) 12%);
   --plot: color-mix(in srgb, var(--bg), var(--panel)); --line2: var(--lineStrong);
   --tx: var(--text); --mu: var(--muted); --dim: var(--faint);
@@ -11,30 +11,19 @@
   --learn: color-mix(in srgb, var(--ok) 60%, var(--text)); --learnBg: var(--okBg); --learnL: var(--okL);
   --demo: var(--act); --onDemo: var(--bg);
 }
-:global(:root[data-theme='light']) :is(.root, .scope) {
+:global(:root[data-theme='light']) .scope {
   --pri: var(--up); --priL: color-mix(in srgb, var(--up) 75%, var(--text)); --onpri: var(--panel);
 }
-.root {
-  --sans: 'IBM Plex Sans', system-ui, sans-serif; --mono: 'IBM Plex Mono', ui-monospace, monospace;
-  --r-sm: 4px; --r-md: 6px; --r-lg: 8px; --gap: 12px; --z-drawer: 20; --z-popover: 30; --z-banner: 40;
-  --shadow2: 0 6px 18px rgba(0, 0, 0, 0.35); --shadow3: 0 16px 48px rgba(0, 0, 0, 0.55);
-  /* T-895 type scale: four sizes only (the Desk's --dv-fs-* numbers) */
-  --fs-meta: 12px; --fs-body: 14px; --fs-title: 16px; --fs-value: 20px;
-  font-family: var(--sans); font-size: 14px; line-height: 1.42; color: var(--tx); background: var(--bg);
-  display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 4px 0 18px; position: relative;
-}
-:global(:root[data-theme='light']) .root {
-  --shadow2: 0 6px 18px rgba(0, 0, 0, 0.12); --shadow3: 0 16px 48px rgba(0, 0, 0, 0.2);
-}
-:is(.root, .scope) * { box-sizing: border-box; }
+
+.scope * { box-sizing: border-box; }
 /* T-1534: calls and puts are identities, not price directions, so they no longer wear up blue / down orange. Calls take the
    act family, puts the dec family. Validated with the dataviz palette validator: light act/dec pass every check; on the
    dark panel the pure tokens are too light for fills: calls mix act 68 % into the panel, puts take the dec
    family's own decL step. Dark on the panel colour: lightness, chroma, colour-blind ΔE 22.3, normal-vision ΔE 22.4 and
    contrast all pass (a dec mix read grey: chroma 0.084). */
-:is(.root, .scope) { --ce: color-mix(in srgb, var(--act) 68%, var(--s1)); --pe: var(--decL); }
-:global(:root[data-theme='light']) :is(.root, .scope) { --ce: var(--act); --pe: var(--dec); }
-:is(.root, .scope) button, :is(.root, .scope) a, :is(.root, .scope) select { font: inherit; color: inherit; }
+.scope { --ce: color-mix(in srgb, var(--act) 68%, var(--s1)); --pe: var(--decL); }
+:global(:root[data-theme='light']) .scope { --ce: var(--act); --pe: var(--dec); }
+.scope button, .scope a, .scope select { font: inherit; color: inherit; }
 /* T-895 OI ladder: ATM ±10, calls left / puts right, markers on the strike axis, the spot line at its true place */
 .ladder { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ladderHead { display: flex; align-items: center; gap: 2px; min-height: 22px; }
@@ -77,16 +66,10 @@
 .ladderKey[data-runner] { background-image: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--s1) 60%, transparent) 3px 5px); }
 .ladderGone { margin: 0; font: 600 var(--fs-meta)/16px var(--sans); color: var(--crit); }
 .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
-.up { color: var(--up); } .down { color: var(--down); } .mu { color: var(--mu); } .dim { color: var(--dim); }
-.act { color: var(--act); } .crit { color: var(--crit); } .ok { color: var(--ok); }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.mu { color: var(--mu); } .dim { color: var(--dim); }
+.act { color: var(--act); }
 
 /* strip */
-.strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 4px 8px; font-size: var(--fs-meta); }
-/* T-895: the shared InsightHeader (MarketInsight.module.css) sits flat in the one-row strip, at the meta size */
-.strip > :global(div:first-child) { padding: 0; border: 0; background: transparent; gap: 8px; }
-.strip button, .strip a, .strip span { font-size: var(--fs-meta); }
-.strip button, .strip a { min-height: 28px; padding-top: 2px; padding-bottom: 2px; }
 .grow { flex: 1 1 auto; }
 .pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: var(--fs-meta); color: var(--mu); background: var(--s2); white-space: nowrap; }
 .pill[data-tone='ok'] { color: var(--ok); border-color: transparent; background: var(--okBg); }
@@ -99,7 +82,6 @@
 .btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--s2); color: var(--tx); border-radius: var(--r-md); padding: 5px 12px; cursor: pointer; text-decoration: none; font-size: 14px; min-height: 32px; }
 .btn:hover { background: var(--s3); }
 .btn[aria-pressed='true'] { background: var(--learnBg); border-color: var(--learnL); color: var(--learn); }
-.btnPri { composes: btn; background: var(--pri); border-color: var(--priL); color: var(--onpri); }
 .link { background: none; border: 0; padding: 0; color: var(--dec); cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; font-size: inherit; }
 
 /* banners */
@@ -110,21 +92,12 @@
 .banner[data-tone='learn'] { background: var(--learnBg); border-color: var(--learnL); color: var(--learn); }
 .banner strong { letter-spacing: 0.04em; }
 
-.whyBtn { background: none; border: 0; border-radius: 999px; color: var(--dim); font-size: var(--fs-meta); padding: 0; cursor: pointer; text-transform: none; letter-spacing: 0; min-height: 24px; min-width: 24px; }
-.whyBtn:hover { color: var(--tx); }
-.whyBtn[aria-expanded='true'] { color: var(--learn); background: var(--learnBg); }
-
-.win { font: 600 var(--fs-meta)/16px var(--mono); color: var(--dim); }
 .glyphRow { display: inline-flex; flex-wrap: wrap; min-width: 0; white-space: normal; align-items: baseline; gap: 4px; font: 600 var(--fs-body)/20px var(--sans); }   /* T-1534: build-up in words; sans, and it wraps in a narrow drawer */
 .cardRows .glyphRow { flex-wrap: nowrap; white-space: nowrap; }   /* a compact card row is one line (fixed height, CLS 0) */
 .side { font: 600 var(--fs-meta)/16px var(--sans); color: var(--dim); }
 .glyphCount { cursor: help; }
 .glyphCount + .side { margin-left: 6px; }
 .weak { font: 600 var(--fs-meta)/16px var(--sans); color: var(--act); border: 1px solid var(--actL); background: var(--actBg); border-radius: var(--r-sm); padding: 0 4px; cursor: help; }
-.microTrack { position: relative; display: block; flex: 1 1 24px; min-width: 24px; height: 5px; border-radius: 4px; background: var(--s3); }
-.microMarker { position: absolute; top: -2px; width: 2px; height: 9px; background: var(--tx); transform: translateX(-50%); }
-.sessionDots { display: flex; gap: 3px; height: 5px; flex: 0 1 70px; min-width: 20px; }
-.sessionDots i { display: block; flex: 1; border-radius: 3px; background: var(--dec); }
 
 /* T-895 freshness chip: glyph + word + age, never colour alone */
 .fresh { display: inline-flex; align-items: center; gap: 4px; font: 600 var(--fs-meta)/16px var(--sans); letter-spacing: 0.02em; color: var(--mu); white-space: nowrap; border-radius: var(--r-sm); }
@@ -142,20 +115,9 @@
 .info > .infoBtn:hover, .info > .infoBtn[aria-expanded='true'] { color: var(--learn); background: var(--learnBg); }
 .infoPop { position: absolute; top: 100%; left: 0; z-index: var(--z-popover); background: var(--s2); border: 1px solid var(--learnL); border-radius: var(--r-lg);
   padding: 8px 12px; box-shadow: var(--shadow2); font: 400 var(--fs-meta)/16px var(--sans); color: var(--tx); white-space: normal; text-align: left; }
-.provenance { display: inline-flex; align-items: center; font-size: var(--fs-meta); white-space: nowrap; }
-.popover { position: absolute; top: calc(100% + 4px); left: 0; z-index: var(--z-popover); width: min(320px, 90vw); background: var(--s2); border: 1px solid var(--learnL); border-radius: var(--r-lg); padding: 8px 12px; box-shadow: var(--shadow2); font-size: var(--fs-meta); line-height: 16px; color: var(--tx); }
 
 /* main grid */
-.main { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 10px; align-items: start; }
-.rail { background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; position: sticky; top: 8px; }
-.railHead { padding: 8px 12px 4px; font-size: 12px; letter-spacing: 0.07em; color: var(--dim); font-weight: 600; text-transform: uppercase; }
-.qBtn { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; background: transparent; border: 0; border-top: 1px solid var(--line); color: var(--tx); padding: 9px 12px; cursor: pointer; min-height: 52px; }
-.qBtn:hover { background: var(--s2); }
-.qBtn[aria-selected='true'] { background: var(--s3); box-shadow: inset 3px 0 0 var(--dec); }
-.qTitle { font-weight: 600; font-size: 14px; }
-.qSub { font-size: 12px; color: var(--mu); }
 /* T-895 question view: columns of self-contained cards (owner, 17 Oct): the answer card | the detail card(s) stacked */
-.view { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; min-width: 0; align-items: stretch; }
 .detail, .colA { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
 .cutList { margin: 0; display: flex; flex-direction: column; justify-content: space-around; gap: 2px; flex: 1 1 auto; }
 .cutList > .gauge { flex: 0 0 auto; }
@@ -177,7 +139,7 @@
 .facts { --card-min: 180px; margin: 0; gap: 8px; }   /* T-2357: a fit-grid (globals.css) */
 .tallOnly { display: none; }
 @media (min-height: 860px) { .tallOnly { display: flex; } }
-:is(.root, .scope) .tbl { font-size: var(--fs-body); }
+.scope .tbl { font-size: var(--fs-body); }
 .fact { display: grid; grid-template-rows: 16px 26px 16px; border-left: 3px solid var(--decL); padding-left: 8px; min-width: 0; }
 .fact dt { font: 600 var(--fs-meta)/16px var(--sans); letter-spacing: 0.05em; text-transform: uppercase; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* the t895 spec fails on any cut label */
 .fact dd { margin: 0; min-width: 0; }
@@ -190,7 +152,6 @@
 .toolBtn:hover { background: var(--s3); }
 .legend { display: flex; flex-wrap: wrap; gap: 2px 12px; font: 400 var(--fs-meta)/16px var(--sans); color: var(--dim); }
 .keyCe { color: var(--ce); } .keyPe { color: var(--pe); }
-.cutChip { font: 600 var(--fs-meta)/16px var(--sans); color: var(--act); border: 1px solid var(--actL); background: var(--actBg); border-radius: var(--r-sm); padding: 0 6px; }
 .glyph { font: 600 var(--fs-body)/20px var(--mono); }
 /* ΔOI paired columns from a zero line */
 .doi { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(96px, 1fr) auto auto; gap: 2px 6px; flex: 1 1 auto; min-height: 0; }
@@ -215,8 +176,6 @@
 .gaugeBand { position: absolute; top: 0; bottom: 0; background: var(--s2); border-left: 1px dashed var(--act); border-right: 1px dashed var(--act); }
 .gaugeParity { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--line2); }
 .gaugeTick { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--act); transform: translateX(-50%); }
-/* an opened reference fold gets the whole panel width (its tables need it); closed, the cards stay in two columns */
-.view:has(details[data-fold][open]) { grid-template-columns: minmax(0, 1fr); }
 .gaugeTrack > i { position: absolute; top: -3px; width: 4px; height: 16px; border-radius: 2px; background: var(--tx); transform: translateX(-50%); }
 .gaugeAxis { display: flex; justify-content: space-between; margin: 0 48px 0 40px; font: 400 var(--fs-meta)/16px var(--mono); color: var(--dim); }
 .gauge > p { margin: 0; font-size: var(--fs-meta); }
@@ -270,27 +229,8 @@
 .smileCol > i[data-clip] { width: auto; height: auto; border-radius: 0; background: none; font: 400 10px/1 var(--sans); }
 .smileCol > i[data-clip='top'] { transform: translate(-50%, 100%); } .smileCol > i[data-clip='bottom'] { transform: translate(-50%, 0); }
 .smileCol > i[data-clip][data-side='CE'] { color: var(--ce); } .smileCol > i[data-clip][data-side='PE'] { color: var(--pe); }
-/* day range and breadth */
-.indexRows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; }
-.indexRows > li { flex: 1 1 0; display: flex; max-height: 72px; }
-.indexRows > li > button { height: 100%; }
-.indexRow { display: grid; grid-template-columns: minmax(0, 1.4fr) 1fr 0.8fr 1fr; align-items: center; gap: 8px; width: 100%; text-align: left; background: var(--s2); border: 1px solid var(--line); border-radius: var(--r-md); padding: 4px 8px; font-size: var(--fs-meta); cursor: pointer; }
-.indexRow[aria-pressed='true'] { border-color: var(--decL); box-shadow: inset 3px 0 0 var(--dec); }
-.indexName { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-.card { background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 10px 12px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.cardHead { margin: 0; font-size: 12px; letter-spacing: 0.07em; color: var(--dim); text-transform: uppercase; font-weight: 600; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.answer { border-color: var(--decL); }
-.answerTitle { margin: 0; font-size: 16px; font-weight: 700; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
-.lead { margin: 0; font-size: 14px; }
 .learnLine { border-left: 3px solid var(--learnL); background: var(--learnBg); color: var(--learn); padding: 6px 10px; border-radius: var(--r-sm); font-size: 14px; }
 .terms { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--dim); }
-.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 10px; }
-
-.kv { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 14px; }
-.kv > div { display: flex; flex-direction: column; min-width: 0; }
-.kv dt { font-size: 12px; color: var(--dim); }
-.kv dd { margin: 0; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 14px; overflow-wrap: break-word; }
 .caveat { font-size: 12px; color: var(--mu); font-style: italic; margin: 0; overflow-wrap: break-word; }
 
 .tblWrap { overflow-x: auto; max-width: 100%; }
@@ -304,8 +244,6 @@
 .tbl td.n, .tbl th.n { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .tbl td.k, .tbl th.k { text-align: center; font-family: var(--mono); font-weight: 600; background: var(--s2); }
 .tbl tr[data-atm='true'] td { background: var(--s3); }
-.tbl td.wrap { white-space: normal; min-width: 200px; }
-.tbl th.wrapHead, .tbl td.wrapCell { white-space: normal; min-width: 90px; }
 .shadeCe { background: linear-gradient(to left, color-mix(in srgb, var(--ce) 22%, transparent) var(--w, 0%), transparent var(--w, 0%)); }
 .shadePe { background: linear-gradient(to right, color-mix(in srgb, var(--pe) 22%, transparent) var(--w, 0%), transparent var(--w, 0%)); }
 
@@ -338,7 +276,6 @@
 .costBar i[data-seg='ltp'] { background: var(--dec); }
 .costBar i[data-seg='ask'] { background: var(--act); }
 
-
 .glossCard { position: fixed; right: 16px; bottom: 16px; z-index: var(--z-popover); width: min(380px, calc(100vw - 32px)); background: var(--s2); border: 1px solid var(--learnL); border-radius: var(--r-lg); padding: 12px 14px; box-shadow: var(--shadow2); display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 .glossCard h3 { margin: 0; font-size: 14px; }
 
@@ -346,77 +283,28 @@
 .details { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--s2); padding: 4px 12px; }
 .details > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 .details[open] > summary { margin-bottom: 8px; }
-.footer { font-size: 12px; color: var(--dim); border-top: 1px solid var(--line); padding-top: 8px; }
 
 /* T-595: under the shared shell, keep the insight context and OI visual on one screen. */
 @media (min-width: 1181px) {
-  /* T-1170: the 36 px top bar fits its contents; the page gives back those 8 px in its own gaps, so every answer still fits 1366x768 */
-  .root.screen { flex: 1 1 0; height: 100%; min-height: 0; overflow: hidden; padding: 2px 4px 0; gap: 5px; }
-  .screen > header { display: none; }
-  .screen > .strip { flex-wrap: nowrap; flex: 0 0 auto; gap: 8px; height: 36px; padding: 2px 8px; }
-  .screen > .strip > :global(div:first-child) { min-width: 0; flex-wrap: nowrap; }
-  .screen > .strip > :global(div:first-child) > :global(div) { flex-wrap: nowrap; }
-  /* T-608: OI concentration ~30%, questions ~70% (was 60/40) */
-  .main { flex: 1 1 0; min-height: 0; grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); gap: 8px; align-items: stretch; }
   .visualPanel { min-width: 0; min-height: 0; overflow: hidden; background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 4px 10px 8px; }
-  .questionPanel { min-width: 0; min-height: 0; overflow: hidden; }
   .visualPanel { display: flex; flex-direction: column; gap: 6px; }
   .visualTitle { margin: 0; font-size: 12px; letter-spacing: .07em; color: var(--dim); text-transform: uppercase; }
   /* T-895: the ladder's 21 rows share the column height. T-1145: with no strikes the column keeps its size (no re-flow) */
   .ladderBody { flex: 1 1 0; }
   .ladderEmpty { flex: 1 1 0; display: grid; place-items: center; text-align: center; color: var(--dim); font-size: var(--fs-meta); padding: 8px; }
-  .questionPanel { display: flex; flex-direction: column; gap: 6px; container-type: inline-size; }
-  /* T-608: every question is a visible button: 3 x 2 grid, one row of 6 when the panel is wide enough; never a sideways rail */
-  .rail { position: static; flex: 0 0 auto; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; overflow: visible; background: transparent; border: 0; border-radius: 0; }
-  .railHead { display: none; }
-  .qBtn { width: auto; min-width: 0; align-items: center; justify-content: center; text-align: center; min-height: 32px; padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--s2); color: var(--mu); }
-  .qBtn[aria-selected='true'] { background: var(--s3); color: var(--tx); border-color: var(--decL); box-shadow: inset 0 -3px 0 var(--dec); }
-  .qBtn[aria-selected='true'] .qTitle { font-weight: 700; }
-  .qTitle { font-size: 12px; font-weight: 600; white-space: nowrap; }
-  .screen .qBtn { min-height: max(32px, var(--tap-min)) !important; }
-  @container (max-width: 560px) { .rail { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-  .qSub { display: none; }
-  .view { flex: 1 1 0; min-height: 0; overflow: auto; scrollbar-width: thin; }
-  .answer, .card { padding: 7px 9px; gap: 5px; }
-  .answerTitle { font-size: 14px; }
-  .lead, .caveat { font-size: 12px; }
-  .kv { gap: 4px 8px; }
-  .kv dd { font-size: 12px; }
-  .root .tbl { font-size: var(--fs-meta); }
+  .caveat { font-size: 12px; }
   .tbl th, .tbl td { padding: 4px 6px; }
-  .tableFold { border-top: 1px solid var(--line); padding-top: 6px; }
-  .tableFold > summary { cursor: pointer; color: var(--mu); font-size: 12px; }
-  .footer { display: none; }
 }
 
-@media (min-width: 1200px) and (max-width: 1440px) {
-  .strip { flex-wrap: nowrap; }
-  .controlLearn, .controlTour { display: none; }
-}
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
-  .main { grid-template-columns: minmax(0, 1fr); }
-  .rail { position: static; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; }
-  .railHead { width: 100%; padding: 0; }
-  .qBtn { width: auto; flex: 1 1 calc(50% - 6px); border: 1px solid var(--line); border-radius: var(--r-lg); min-height: 44px; }
-  .qSub { display: none; }
-  .strip { gap: 6px; }
-  .view { grid-template-columns: minmax(0, 1fr); }
   .ladderBody { grid-auto-rows: 20px; }
   .doi { min-height: 200px; }
 }
-@media (prefers-reduced-motion: reduce) { .root * { transition: none !important; animation: none !important; } }
-/* T-1053: each index row's own day line (IndexSpark) on its own line under the numbers, full row width */
-.indexRow > .indexSpark, .indexRow > .microTrack { grid-column: 1 / -1; }
-.indexSpark { display: block; width: 100%; height: 28px; min-width: 0; }
-/* T-1145 (owner 20 Oct: Index move 'reloads' when an index is clicked): the placeholder keeps the line's 28 px, so the
-   rows never grow when the 5-minute line arrives (a 0 px placeholder made 'All indices' jump 204 -> 316 px) */
-span.indexSpark { height: 28px; }
-span.indexSpark[data-state="none"] { border-bottom: 1px dashed var(--line); }
 
 /* T-1402 (T-1394 spec 6.4): Options on the one-layout template. `.scope` carries this page's colour words (not its old
    --gap: the template's zones use the layout token) into the cards; the zones size from the layout tokens. */
 .scope {
-  --sans: 'IBM Plex Sans', system-ui, sans-serif; --mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --sans: var(--font-sans); --mono: var(--font-mono);
   --r-sm: 4px; --r-md: 6px; --r-lg: 8px; --z-drawer: 20; --z-popover: 30; --z-banner: 40;
   --shadow2: 0 6px 18px rgba(0, 0, 0, 0.35); --shadow3: 0 16px 48px rgba(0, 0, 0, 0.55);
   /* T-895 type scale: four sizes only (the Desk's --dv-fs-* numbers) */

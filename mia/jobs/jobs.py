@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 import yaml
 
 import shared.session
+from shared.data_dirs import IDEAS_DATA_DIR   # T-2519: the one list of the data folders
 from jobs import blackout
 from config_cache import load_yaml
 
@@ -398,7 +399,8 @@ def parse_config(raw: dict) -> Settings:
                         not_before=str(not_before).strip() if not_before is not None else None,
                         critical=bool(entry.get("critical", False)),
                         collector=bool(entry.get("collector", False))))
-    state = os.getenv("BATCH_SCHEDULER_STATE") or settings.get("state_file") or "orchestrator/data/batch_scheduler/state.json"
+    state = (os.getenv("BATCH_SCHEDULER_STATE") or settings.get("state_file")
+             or IDEAS_DATA_DIR / "batch_scheduler" / "state.json")
     market_close, market_close_spec = _time_or_anchor(settings.get("market_close_ist", DEFAULT_CLOSE_SPEC),
                                                       "market_close_ist")
     live_end, live_end_spec = _time_or_anchor(settings.get("live_window_end_ist", DEFAULT_LIVE_END_SPEC), "live_window_end_ist")

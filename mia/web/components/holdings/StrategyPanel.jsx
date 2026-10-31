@@ -103,11 +103,11 @@ export default function StrategyPanel({ strategies = [], activeSignals = [], for
                   <tbody>
                     {[...s.signals].reverse().slice(0, 8).map((sig, i) => (
                       <tr key={i}>
-                        <td style={{ fontFamily: 'IBM Plex Mono, monospace', fontSize: 11 }}>{sig.date}</td>
+                        <td style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>{sig.date}</td>
                         <td>
                           <span className={`signal-pill ${sig.signal === 'BUY' ? 'sig-buy' : 'sig-sell'}`}>{sig.signal}</span>
                         </td>
-                        <td style={{ fontFamily: 'IBM Plex Mono, monospace', fontSize: 11 }}>₹{formatPrice(sig.price)}</td>
+                        <td style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>₹{formatPrice(sig.price)}</td>
                         <td style={{ color: 'var(--muted)', fontSize: 11 }}>{sig.note}</td>
                       </tr>
                     ))}

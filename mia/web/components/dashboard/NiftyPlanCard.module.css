@@ -1,7 +1,7 @@
 /* T-1448 / T-2507: the day's NIFTY plan card (three lines) and the drawer's earlier plans */
 .plan { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .line { margin: 0; overflow-wrap: break-word; }
-.line strong { font-family: var(--font-mono, ui-monospace), monospace; }
+.line strong { font-family: var(--font-mono); }
 .history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
 .history li { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 2px 8px; align-items: baseline; }
-.history strong { font-family: var(--font-mono, ui-monospace), monospace; overflow-wrap: break-word; }
+.history strong { font-family: var(--font-mono); overflow-wrap: break-word; }

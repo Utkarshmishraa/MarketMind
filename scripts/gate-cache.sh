@@ -13,8 +13,8 @@
 # when no full uncached gate passed in the last GATE_CACHE_MAX_AGE_DAYS (7) days, or when the commit changes a compose
 # file, a Dockerfile or a dependency manifest since that run. The guards (step 0) never come from the cache.
 
-FRONT_INPUTS=(mia/web mia/ideas/aiad_text.py mia/config mia/tests tests/e2e docs/designs docs/architecture
-              deploy scripts)
+FRONT_INPUTS=(mia/web mia/ideas/aiad_text.py mia/ideas/regime_vocab.py mia/config mia/tests tests/e2e docs/designs
+              docs/architecture deploy scripts)   # T-2522: fact-homes reads the regime codes the server sends
 # job ids whose inputs are FRONT_INPUTS (the rest: the whole tree)
 gate_cache_front() { case "$1" in clientbuild|cliente2e|vitest|djs|e2enode|ui-*) return 0 ;; esac; return 1; }
 # files whose change turns the cache off until the next full uncached pass (git pathspecs)

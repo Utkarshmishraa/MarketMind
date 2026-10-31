@@ -47,7 +47,6 @@ for (const [module, selector] of [
   ['chart/LiveChart.module.css', 'why'],
   ['settings/Settings.module.css', 'why'],
   ['shell/Shell.module.css', 'why'],
-  ['market-insight/InsightScreen.module.css', 'whyBtn'],
 ]) {
   describe(`${module} ${selector} target`, () => {
     const css = read(`../components/${module}`);

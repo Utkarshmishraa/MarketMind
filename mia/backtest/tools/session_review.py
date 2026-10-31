@@ -20,9 +20,9 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from backtest.baseline import rate_block
+from shared.data_dirs import BACKTEST_DATA_DIR, BROKER_DATA_DIR, IDEAS_DATA_DIR   # T-2519: the data folders
 
 IST = timezone(timedelta(hours=5, minutes=30))
-ROOT = Path(__file__).resolve().parents[2]
 HORIZONS = (5, 10, 15, 30, 60)
 EXIT_EVENTS = {"TARGET_HIT", "STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_EXIT", "IDEA_EXPIRED"}
 
@@ -195,11 +195,11 @@ def render(day: str, mode: str, d: dict, i: dict, ops: dict) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--date", required=True)
-    parser.add_argument("--orchestrator-db", default=str(ROOT / "orchestrator" / "data" / "orchestrator.sqlite3"))
+    parser.add_argument("--orchestrator-db", default=str(IDEAS_DATA_DIR / "orchestrator.sqlite3"))
     parser.add_argument("--ideas-db", default=None, help="default: the orchestrator database (live ideas)")
     parser.add_argument("--mode", default="LIVE")
-    parser.add_argument("--minute-dir", default=str(ROOT / "replay_lab" / "data" / "minute_history" / "minute"))
-    parser.add_argument("--session-dir", default=str(ROOT / "server" / "data" / "session"))
+    parser.add_argument("--minute-dir", default=str(BACKTEST_DATA_DIR / "minute_history" / "minute"))
+    parser.add_argument("--session-dir", default=str(BROKER_DATA_DIR / "session"))
     parser.add_argument("--out", default=None, help="folder for SESSION_REVIEW.md/.json (default: print)")
     args = parser.parse_args()
     day = date.fromisoformat(args.date).isoformat()

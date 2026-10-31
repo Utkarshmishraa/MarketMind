@@ -17,6 +17,7 @@ from typing import Any
 import yaml
 
 import shared.session
+import shared.data_dirs   # T-2519: the one list of the data folders
 
 CONFIG_ENV = "MIA_SIGNAL_ENGINE_CONFIG"
 DATA_DIR_ENV = "MIA_SIGNAL_DATA_DIR"
@@ -274,7 +275,7 @@ class Config(Node):
         super().__init__(data)
         object.__setattr__(self, "source", source)
         configured = os.environ.get(DATA_DIR_ENV) or data["data"].root
-        root = Path(configured) if configured else MIA_ROOT / "replay_lab" / "data" / "market_minds"
+        root = Path(configured) if configured else shared.data_dirs.BACKTEST_DATA_DIR / "market_minds"
         object.__setattr__(self, "data_root", root)
         object.__setattr__(self, "hash", config_hash(self))
 

@@ -47,7 +47,7 @@ import shutil
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from shared.data_dirs import MARKET_DATA_CACHE_DIR   # T-2508: the cache keeps its folder (mia/insight_data/.cache)
+from shared.data_dirs import BACKTEST_DATA_DIR, MARKET_DATA_CACHE_DIR   # T-2508: the data keeps its folder
 from file_integrity import sha256_file
 
 import shared.session
@@ -58,7 +58,6 @@ log = logging.getLogger(__name__)
 FORMAT = "mia-insight-archive/1"
 TABLE_FILES = ("chain_snapshots", "chain_rows", "index_snapshots")
 BARS_FILE = "minute_bars"
-_MIA_ROOT = Path(__file__).resolve().parents[1]
 _HEADER = re.compile(r'"(from|to)"\s*:\s*"(\d{4}-\d{2}-\d{2})"')
 
 
@@ -85,7 +84,7 @@ def archive_dir() -> Path:
 
 def minute_history_dir() -> Path:
     value = os.getenv("MIA_MINUTE_HISTORY_DIR", "").strip()
-    return Path(value) if value else _MIA_ROOT / "replay_lab" / "data" / "minute_history"
+    return Path(value) if value else BACKTEST_DATA_DIR / "minute_history"
 
 
 def archive_until() -> date:

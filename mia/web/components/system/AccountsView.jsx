@@ -67,7 +67,7 @@ return (
 style={{
 fontSize: 12,
 fontWeight: 700,
-fontFamily: "'IBM Plex Mono', monospace",
+fontFamily: 'var(--font-mono)',
 padding: '2px 8px',
 borderRadius: 999,
 background: meta.bg,
@@ -161,7 +161,7 @@ background: 'color-mix(in srgb, var(--buy-text) 20%, var(--surface))',
 color: 'var(--text)',
 padding: '1px 7px',
 borderRadius: 999,
-fontFamily: "'IBM Plex Mono', monospace",
+fontFamily: 'var(--font-mono)',
 letterSpacing: '0.05em',
 }}
 >
@@ -202,7 +202,7 @@ ACTIVE </span>
       style={{
         fontSize: 12,
         color: 'var(--muted)',
-        fontFamily: "'IBM Plex Mono', monospace",
+        fontFamily: 'var(--font-mono)',
         flexShrink: 0,
       }}
     >
@@ -274,7 +274,7 @@ ACTIVE </span>
           style={{
             fontSize: 12,
             color: 'var(--muted)',
-            fontFamily: "'IBM Plex Mono', monospace",
+            fontFamily: 'var(--font-mono)',
             wordBreak: 'break-all',
             flex: 1,
             minWidth: 0,
@@ -810,7 +810,7 @@ Broker Connections </div>
               fontSize: 12,
               color: 'var(--muted)',
               fontFamily:
-                "'IBM Plex Mono', monospace",
+                'var(--font-mono)',
             }}
           >
             Nickname *
@@ -849,7 +849,7 @@ Broker Connections </div>
               fontSize: 12,
               color: 'var(--muted)',
               fontFamily:
-                "'IBM Plex Mono', monospace",
+                'var(--font-mono)',
             }}
           >
             Broker
@@ -896,7 +896,7 @@ Broker Connections </div>
               fontSize: 12,
               color: 'var(--muted)',
               fontFamily:
-                "'IBM Plex Mono', monospace",
+                'var(--font-mono)',
             }}
           >
             MCP Server{' '}
@@ -1313,7 +1313,7 @@ Broker Connections </div>
                 color:
                   'var(--muted)',
                 fontFamily:
-                  "'IBM Plex Mono', monospace",
+                  'var(--font-mono)',
                 whiteSpace:
                   'nowrap',
               }}
@@ -1369,7 +1369,7 @@ rows={8}
 style={{
 ...inputStyle,
 fontFamily:
-"'IBM Plex Mono', monospace",
+'var(--font-mono)',
 fontSize: 12,
 resize: 'vertical',
 lineHeight: 1.5,

@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the data folders
 from shared.observability.sqlite_pool import pooled_connection
 
 from strategy_lab.user_spec import LABEL, Bounds, UserSpecError, load_bounds, parse_spec
@@ -54,7 +55,7 @@ def default_path() -> Path:
     if override:
         return Path(override)
     root = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
-    base = Path(root) if root else Path(__file__).resolve().parents[1] / "replay_lab" / "data"
+    base = Path(root) if root else BACKTEST_DATA_DIR
     return base / "strategy_lab" / "user_strategies.sqlite3"
 
 

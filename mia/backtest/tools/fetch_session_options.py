@@ -16,7 +16,7 @@ import json
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its folder (mia/replay_lab/data)
+from shared.data_dirs import BACKTEST_DATA_DIR, IDEAS_DATA_DIR   # T-2508: the data keeps its folder
 
 import httpx
 
@@ -24,9 +24,8 @@ from backtest.kite_session import KiteSessionInvalid, exit_session_invalid
 from backtest.tools.fetch_minute_history import fetch, merge_candles
 from backtest.tools.fetch_universe import IST
 
-MIA = Path(__file__).resolve().parents[2]
 OUT = BACKTEST_DATA_DIR / "universe" / "options_minute"
-LIVE_DB = MIA / "orchestrator" / "data" / "orchestrator.sqlite3"
+LIVE_DB = IDEAS_DATA_DIR / "orchestrator.sqlite3"
 MAX_FAILED_SHARE = 0.5
 INSIGHT_STATE = Path(__import__("os").getenv("MIA_INSIGHT_STATE_DIR") or "/var/lib/mia/insight-data")
 CHAIN_WIDTH = 10   # T-1066: strikes each side of the closing ATM, calls and puts, nearest expiry, every index

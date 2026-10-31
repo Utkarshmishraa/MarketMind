@@ -226,7 +226,7 @@ export default function LiveChart({ config }) {
       const pal = chartPalette();
       const { plot, text, grid, up, down } = pal;
       const chart = createChart(el, chartInteractionOptions({
-        layout: { background: { color: plot }, textColor: text, fontFamily: "'IBM Plex Mono', ui-monospace, monospace" },
+        layout: { background: { color: plot }, textColor: text, fontFamily: pal.font },
         grid: { vertLines: { color: grid }, horzLines: { color: grid } },
         // T-1510: the same price-axis width and right offset as the other pane, so one time has one x on both
         rightPriceScale: { borderColor: grid, minimumWidth: PRICE_AXIS_PX },

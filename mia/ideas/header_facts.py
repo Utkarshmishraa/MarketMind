@@ -314,6 +314,8 @@ def market_item(card: dict | None, source: dict | None, collection: dict | None,
         if view.get("level") in ("act", "check") else ""
     if card.get("resting"):
         return _item("market", INFO, "Resting overnight: it starts with the morning start")
+    if card.get("starting"):   # T-2521: not answering inside the board's start window after a restart
+        return _item("market", WATCH, f"Starting after a restart ({age_text}){gap}")
     if card.get("health") in ("FAULT", "UNAVAILABLE"):
         return _item("market", ACT, f"Not answering ({age_text}){gap}")
     trading = src.get("market_trading") if isinstance(src.get("market_trading"), bool) else market_open
@@ -350,12 +352,17 @@ def cash_item(cash: dict | None, now: datetime, *, machine: str | None = None,
 
 
 def services_item(cards: list[dict]) -> dict[str, Any]:
-    """The service cards (the AI card and a collector that rests on purpose are not 'down')."""
+    """The service cards (the AI card and a collector that rests on purpose are not 'down'; T-2521: a service starting
+    after a restart, inside the board's start window, is watched, not down)."""
     judged = [c for c in cards if c.get("id") not in ("ai", "jobs") and not c.get("resting")]
     down = [c.get("label") or c.get("id") for c in judged if c.get("health") == "FAULT"]
+    starting = [c.get("label") or c.get("id") for c in judged if c.get("starting")]
     warn = [c.get("label") or c.get("id") for c in judged if c.get("health") == "WARN"]
     if down:
-        return _item("services", ACT, "Down: " + ", ".join(down))
+        return _item("services", ACT, "Down: " + ", ".join(down) + (f"; starting: {', '.join(starting)}"
+                                                                     if starting else ""))
+    if starting:
+        return _item("services", WATCH, "Starting after a restart: " + ", ".join(starting))
     if warn:
         return _item("services", WATCH, "Needs a look: " + ", ".join(warn))
     return _item("services", INFO, "All services answering")
@@ -404,8 +411,11 @@ def readiness(items: list[dict]) -> dict[str, Any]:
 
 # ── header.data ───────────────────────────────────────────────────────────────────────────────────────────────────────
 def data_freshness(*, cards: list[dict], rest: dict | None, collection: dict | None, collection_error: str | None,
-                   market_open: bool, budget_seconds: float | None, now: datetime) -> dict[str, Any]:
-    """{prices_age_seconds, budget_seconds, capture, capture_reason, as_of, market_open} (see the module text)."""
+                   market_open: bool, budget_seconds: float | None, now: datetime,
+                   budget_error: str | None = None) -> dict[str, Any]:
+    """{prices_age_seconds, budget_seconds, capture, capture_reason, as_of, market_open} (see the module text).
+    T-2520: an unread quote stale limit (``budget_seconds`` None, ``budget_error`` says why) is a gap while the market
+    trades, never fresh. T-2521: a collector / market-data card starting after a restart is a gap, not down."""
     by_id = {c.get("id"): c for c in cards}
     view = collection or {}
     ticks = view.get("ticks") or {}
@@ -418,12 +428,15 @@ def data_freshness(*, cards: list[dict], rest: dict | None, collection: dict | N
         out.update(capture=RESTING, capture_reason="the collector rests after the day's work; the morning start "
                                                    "starts it again")
         return out
-    down = [c.get("label") or c.get("id") for c in (collector, market) if c and c.get("health") in ("FAULT",
-                                                                                                    "UNAVAILABLE")]
+    down = [c.get("label") or c.get("id") for c in (collector, market)
+            if c and not c.get("starting") and c.get("health") in ("FAULT", "UNAVAILABLE")]
     if down:
         out.update(capture=DOWN, capture_reason="not answering: " + ", ".join(down))
         return out
-    reasons = []
+    reasons = [f"{c.get('label') or c.get('id')} starting after a restart" for c in (collector, market)
+               if c.get("starting")]
+    if market_open and budget_seconds is None:
+        reasons.append(f"quote stale limit not read ({budget_error or 'not configured'})")
     if market_open and age is not None and budget_seconds and age > budget_seconds:
         reasons.append(f"newest tick {age:.0f} s old (limit {budget_seconds:.0f} s)")
     if market_open and ticks.get("state") == "unavailable":
@@ -440,7 +453,7 @@ def data_freshness(*, cards: list[dict], rest: dict | None, collection: dict | N
 
 def build(*, status: dict, cards: list[dict], rest: dict | None, collection: dict | None,
           collection_error: str | None, ban: dict | None, ban_error: str | None, schedule: Any, now: datetime,
-          budget_seconds: float | None, machine: str | None = None, cash: dict | None = None,
+          budget_seconds: float | None, budget_error: str | None = None, machine: str | None = None, cash: dict | None = None,
           cash_error: str | None = "not wired", recorder: dict | None = None, recorder_error: str | None = "not wired",
           contracts: dict | None = None, contracts_error: str | None = "not wired",
           facts: dict | None = None) -> dict[str, Any]:
@@ -451,7 +464,7 @@ def build(*, status: dict, cards: list[dict], rest: dict | None, collection: dic
     market_open = bool(status.get("market_open"))
     f = facts or {}
     data = data_freshness(cards=cards, rest=rest, collection=collection, collection_error=collection_error,
-                          market_open=market_open, budget_seconds=budget_seconds, now=now)
+                          market_open=market_open, budget_seconds=budget_seconds, now=now, budget_error=budget_error)
     today: date = now.astimezone(shared.session.IST).date()
     try:
         day_state, coverage = schedule.day_state(today), schedule.coverage(today)

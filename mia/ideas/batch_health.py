@@ -22,6 +22,7 @@ from urllib.parse import urlparse
 from fastapi import APIRouter
 
 from ideas.clock import IST
+from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the data folders
 
 INCIDENT, WARNING = "INCIDENT", "WARNING"
 FAILED_STATES = ("FAILED", "TIMEOUT")
@@ -44,7 +45,7 @@ def minute_history_coverage(session: date, *, data_dir: Path | None = None) -> d
         if configured:
             data_dir = Path(configured)
         else:
-            root = Path(os.getenv("MIA_BACKTEST_DATA_DIR") or Path(__file__).resolve().parents[1] / "replay_lab" / "data")
+            root = Path(os.getenv("MIA_BACKTEST_DATA_DIR") or BACKTEST_DATA_DIR)
             data_dir = root / "minute_history" / "minute"
     target, folder = session.isoformat(), Path(data_dir)
     try:

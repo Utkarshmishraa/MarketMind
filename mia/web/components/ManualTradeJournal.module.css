@@ -15,7 +15,6 @@
 .form label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); min-width: 0; white-space: nowrap; }
 .span2 { grid-column: span 2; }
 .span3 { grid-column: span 3; }
-.span4 { grid-column: span 4; }
 .form input, .form select, .exitForm input { height: 28px; min-width: 0; width: 100%; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border);
   background: var(--surface-soft); color: var(--text); font: inherit; font-size: 13.5px; color-scheme: dark; }
 :global([data-theme='light']) .form input, :global([data-theme='light']) .form select, :global([data-theme='light']) .exitForm input { color-scheme: light; }
@@ -69,7 +68,7 @@
 
 @media (max-width: 640px) {
   .form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .span2, .span3, .span4 { grid-column: 1 / -1; }
+  .span2, .span3 { grid-column: 1 / -1; }
   .total { margin-left: 0; }
   /* T-256 phone: a hidden absolute tooltip still widens the scroll area; on a phone it is a fixed bottom sheet shown on focus/hover */
   .tooltip { display: none; }

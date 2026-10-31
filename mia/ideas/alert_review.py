@@ -46,6 +46,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from shared.contracts.event_kinds import TERMINAL_EVENT_KINDS
+from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the data folders
 from ideas.paper_ledger import LIVE, PaperLedger, ledger_path
 from ideas import clock as clk, reward_risk
 
@@ -58,7 +59,7 @@ TAGGED, CLEAR, UNAVAILABLE = "TAGGED", "CLEAR", "UNAVAILABLE"
 EXIT_CONFIG_ERROR = 2
 CONFIG_FILE = Path(__file__).resolve().parents[1] / "config" / "alert_review.yaml"
 MINUTE_DIR_ENV = "MIA_MINUTE_HISTORY_DIR"
-DEFAULT_MINUTE_DIR = Path(__file__).resolve().parents[1] / "replay_lab" / "data" / "minute_history"
+DEFAULT_MINUTE_DIR = BACKTEST_DATA_DIR / "minute_history"
 TAPE_WINDOW_S = 60
 ENTRY_TYPES = ("ACTIVATED", "NEW_IDEA")
 PREMIUM_RULES = {"last_5m_high"}
