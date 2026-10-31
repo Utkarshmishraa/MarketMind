@@ -218,6 +218,7 @@ def test_repeated_projections_never_store_a_headline_twice(monkeypatch, env):
     news_events.project_now()
     news_events.project_now()
     sentiment_collector.analyse_recent_headlines(hours=24)
+    sentiment_collector.analyse_recent_headlines(hours=24)
     assert len(sentiment_rows(env)) == 1
 
 
