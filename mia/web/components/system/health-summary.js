@@ -94,7 +94,10 @@ export function readinessItem(x, figure = null) {
   const until = x.valid_until ? istClock(x.valid_until) : '';
   const tab = TAB_NAMES[x.fix_href] || 'the page that fixes it';
   const fix = FIXES[x.id] || {todo: `Open ${tab}: it says what to fix.`, action: {kind: 'link', href: x.fix_href, label: `Open ${tab}`}};
-  return item(x.id, x.title, x.level, x.words, x.words, {meta: until ? `until ${until}` : '', figure, lines: x.lines || [], ...fix});
+  // the Kite tile follows the server's Kite state (T-2514): a dev PC is never "OK", a login is OK with its end time
+  const kite = x.id === 'kite' && x.level === 'info' && !figure ? {dev: {value: 'Dev PC', change: 'no login, by design'},
+    connected: {value: until ? `OK until ${until}` : 'OK', change: ''}}[x.state] || null : null;
+  return item(x.id, x.title, x.level, x.words, x.words, {meta: until ? `until ${until}` : '', figure: figure || kite, lines: x.lines || [], ...fix});
 }
 
 /** The Health KPI "Services n of m up" from the board's service cards (the AI has its own item; a resting one is not up). */
@@ -296,7 +299,7 @@ export function healthKpis(summary, ready = true) {
     const x = byId[id];
     if (!x) return {id, label, value: null, loading: !summary.board, reason: summary.board ? 'not in the server\'s readiness answer' : undefined, source};
     const fig = x.figure;
-    const value = fig ? fig.value : id === 'kite' && x.level === 'info' ? (x.meta ? `OK ${x.meta}` : 'OK') : x.word;
+    const value = fig ? fig.value : x.word;
     const change = fig ? fig.change : '';
     return {id, label, value, change: String(change || '').length <= 20 ? change : '', state: TONE[x.level] || 'info', help: x.text, source};
   };

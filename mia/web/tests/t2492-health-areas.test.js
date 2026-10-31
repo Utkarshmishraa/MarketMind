@@ -90,6 +90,12 @@ describe('T-2507 Health KPIs: Ready to trade, Kite, Services, Tonight\'s jobs, B
     }
   });
 
+  it("a dev PC: the Kite tile says Dev PC (the server's state), never OK (local copy 31 Oct showed 'OK')", () => {
+    const r = calm();
+    r.board.header.readiness = servedReadiness({kite: {level: 'info', state: 'dev', machine: 'dev', words: 'Dev PC: no Kite login, by design', valid_until: null}});
+    const k = Object.fromEntries(healthKpis(healthSummary(r)).map(x => [x.id, x]));
+    expect(k.kite).toMatchObject({value: 'Dev PC', change: 'no login, by design', state: 'ok'});
+  });
   it('logged out: Ready to trade says 1 to fix and names Kite login (the server\'s verdict); Kite is red; AI off is no KPI', () => {
     const r = calm();
     r.board.header.readiness = servedReadiness({kite: {level: 'act', words: 'Kite login needed: the token has expired'}});
