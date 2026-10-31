@@ -247,7 +247,7 @@ try {
     Check "Run-Docker takes 'a,b' as two services ($($dry.Trim()))" ($dry -match '\(web, ideas\): BUILD \(missing: marketmind/web:[0-9a-f]{8}, marketmind/ideas:[0-9a-f]{8}\)')
     $src = Get-Content -Raw -LiteralPath $rd
     $up = $src.Substring($src.IndexOf("'up' {"))
-    Check 'Run-Docker: the -NoBuild refusal and the image pre-flight come before the compose up' ($up.IndexOf('T-2442: -NoBuild') -gt 0 -and $up.IndexOf('T-2442: image pre-flight') -gt $up.IndexOf('T-2442: -NoBuild') -and $up.IndexOf("@('up', '--detach', '--no-build', '--no-deps')") -gt $up.IndexOf('T-2442: image pre-flight'))
+    Check 'Run-Docker: the -NoBuild refusal and the image pre-flight come before the compose up' ($up.IndexOf('T-2442: -NoBuild') -gt 0 -and $up.IndexOf('T-2442: image pre-flight') -gt $up.IndexOf('T-2442: -NoBuild') -and $up.IndexOf('Get-MmUpArgs') -gt $up.IndexOf('T-2442: image pre-flight'))   # T-2508: the up words are Get-MmUpArgs
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
