@@ -83,6 +83,18 @@ describe('T-2103 the Charts page first bundle', () => {
     expect('AI_CHIP' in core).toBe(false);
   });
 
+  // T-2103 (next build 31 Oct): the option-chain overlay's read definitions (hooks/useMarketInsight with the Options
+  // page's model, labels and relay, ~55 KB of source) shipped with every Charts load though every Option chain switch
+  // starts off. Old code: the page graph reached hooks/useMarketInsight.ts and components/market-insight/model.js.
+  it('the option-chain read code loads only when a switch is on', () => {
+    const graph = staticGraph(join(WEB, 'app', 'chart', 'page.jsx'));
+    expect(graph).toContain('components/chart/oi-levels.js');             // the switches and their words stay
+    expect(graph).not.toContain('hooks/useMarketInsight.ts');
+    expect(graph).not.toContain('components/market-insight/model.js');
+    expect(graph).not.toContain('components/market-insight/lib/api.js');
+    expect(withoutComments(read(join(WEB, 'components', 'chart', 'LiveChart.jsx')))).toContain("import('@/hooks/useMarketInsight')");
+  });
+
   it('one loader: no namespace or dynamic import of the chart library anywhere else', () => {
     const offenders = APP_SOURCES.filter(f => f !== LOADER).filter(f => {
       const src = withoutComments(read(f));

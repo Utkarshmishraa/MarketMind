@@ -7,7 +7,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { serverBaseUrl } from '@/lib/backend-transport';
 import { getJson } from '@/lib/get-json';
-import { useDataset } from '@/hooks/query-core';
+import { QUERY_KEYS, useDataset } from '@/hooks/query-core';
 import { subscribeLivePricesStream } from '@/lib/api-client';
 import { istDateTimeLong, istTickFormatter } from '@/lib/ist-format';
 import { useAgeNow } from '@/components/ui/use-now';
@@ -15,7 +15,7 @@ import { chartInteractionOptions, wireChartInteraction, wireTouchPan, stepCrossh
 import {createLineSeriesAdder} from '@/lib/chart-line-series';
 import {loadChartLibrary} from '@/lib/chart-library';   // T-2103: only the library parts MIA draws with
 import {
-  CHART_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, rangeForTimeframe, timeframeForRange, seriesPoints,
+  CHART_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, rangeForTimeframe, readFirstThenOlder, timeframeForRange, seriesPoints,
 } from '@/lib/chart-history';
 import { chartNow, deriveChart } from './derive';
 import { chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, defaultSelection, historyRequest, inFreeze, isIntraday, indexPicks, istDate, railModel, readoutText, resolveView } from './model';
@@ -29,7 +29,6 @@ import { LiveChartView } from './LiveChartView';
 import { drawnLines, drawnMarkers, sessionDividers, paintPriceLines, parseChartLink, parseReplayLink, replayLines, replayNote } from './display';
 import { chartToggleDefaults, flipToggle, readChartToggles, writeChartToggles } from './toolbar-model';
 import { oiOverlay, oiSymbol } from './oi-levels';
-import { INSIGHT_QUERIES } from '@/hooks/useMarketInsight';
 import { CHART_INDICATORS as INDICATORS, supertrendColor } from './catalogue';
 import { indicatorColor } from '@/lib/chart-history';
 import { candleColors, chartColor, chartPalette } from '@/lib/chart-palette';
@@ -356,31 +355,29 @@ export default function LiveChart({ config }) {
     requestRef.current = controller;
     setLoading(true);
     try {
-      const body = await getJson(`${SERVER}/zerodha/candles/history?${historyRequest({ symbol, exchange }, { timeframe, range })}`, controller.signal, HISTORY_TIMEOUT_MS);
-      if (controller.signal.aborted) return;
-      const got = Math.floor(Date.now() / 1000);
+      const url = q => `${SERVER}/zerodha/candles/history?${historyRequest({ symbol, exchange }, q)}`;
       // T-1106 (owner, live-checked 22 Oct): right after the open 1D also loads the previous session (one older page when
       // fewer than 60 bars) so EMA 20 is ready without a drag. The paired pane follows this span via historyStart (T-1309).
-      let complete = body;
-      if (range === '1D' && isIntraday(timeframe) && body.candles?.length > 0 && body.candles.length < 60 && autoHistoryKeyRef.current !== key) {
+      // T-2103 / T-1986: the selected range is drawn as soon as it answers; the older page is merged in after it.
+      const olderFor = body => {
+        if (!(range === '1D' && isIntraday(timeframe) && body.candles?.length > 0 && body.candles.length < 60 && autoHistoryKeyRef.current !== key)) return null;
         autoHistoryKeyRef.current = key;
-        try {
-          const older = await getJson(`${SERVER}/zerodha/candles/history?${historyRequest({ symbol, exchange }, {
-            timeframe, range: 'MAX', before: body.candles[0].time, days: 7,
-          })}`, controller.signal, HISTORY_TIMEOUT_MS);
-          if (controller.signal.aborted) return;
-          if (older.candles?.length) complete = { ...body, candles: mergeCandles(older.candles, body.candles) };
-        } catch {
-          if (controller.signal.aborted) return;
-          /* the current session remains usable if older history is unavailable */
-        }
-      }
-      cacheRef.current.set(key, { payload: complete, receivedSec: got });
-      setPayload(prev => (prev && prev.__key === key && prev.candles?.length > (complete.candles?.length || 0)
-        ? { ...complete, __key: key, candles: mergeCandles(prev.candles, complete.candles) } : { ...complete, __key: key }));   // keep scrolled-back history
-      retryRef.current.failures = 0;
-      setReceivedSec(got); setError('');
-      setNote(body.partial && body.error ? body.error : '');
+        return { timeframe, range: 'MAX', before: body.candles[0].time, days: 7 };
+      };
+      const got = { at: null };
+      const show = (complete, { first }) => {
+        if (first) got.at = Math.floor(Date.now() / 1000);
+        cacheRef.current.set(key, { payload: complete, receivedSec: got.at });
+        setPayload(prev => (prev && prev.__key === key && prev.candles?.length > (complete.candles?.length || 0)
+          ? { ...complete, __key: key, candles: mergeCandles(prev.candles, complete.candles) } : { ...complete, __key: key }));   // keep scrolled-back history
+        if (!first) return;
+        retryRef.current.failures = 0;
+        setReceivedSec(got.at); setError('');
+        setNote(complete.partial && complete.error ? complete.error : '');
+        setLoading(false);
+      };
+      await readFirstThenOlder({ first: { timeframe, range }, olderFor, show, aborted: () => controller.signal.aborted,
+        read: q => getJson(url(q), controller.signal, HISTORY_TIMEOUT_MS) });
     } catch (e) {
       if (!controller.signal.aborted) {
         setError(e.message || 'request failed');
@@ -447,9 +444,23 @@ export default function LiveChart({ config }) {
   // while an Option chain switch is on and the chart is an index or a contract on one; drawn on the index pane
   const oiSym = oiSymbol(view, pair);
   const oiWanted = Boolean(oiSym && Object.values(oiOn || {}).some(Boolean));
-  const oiRead = useQuery({ ...INSIGHT_QUERIES.oi(oiSym || 'NIFTY'), enabled: oiWanted });
+  // T-2103: the read's definition is the Options page's (hooks/useMarketInsight INSIGHT_QUERIES.oi, the one shared key),
+  // and its code (with the Options page's model) is downloaded only when a switch is turned on: every switch starts off,
+  // so the Charts page's first JavaScript no longer carries it. Until it arrives the read is the same key, not started.
+  const [oiCode, setOiCode] = useState(null);   // {queries} | {error}
+  useEffect(() => {
+    if (!oiWanted || oiCode?.queries) return undefined;
+    let on = true;
+    import('@/hooks/useMarketInsight').then(m => { if (on) setOiCode({ queries: m.INSIGHT_QUERIES }); },
+      e => { if (on) setOiCode({ error: `code not loaded (${e?.message || 'network'})` }); });   // said on the chart
+    return () => { on = false; };
+  }, [oiWanted, oiCode?.queries]);
+  const oiKey = oiSym || 'NIFTY';
+  const oiRead = useQuery(oiCode?.queries ? { ...oiCode.queries.oi(oiKey), enabled: oiWanted }
+    : { queryKey: QUERY_KEYS.insight('oi/analytics', { symbol: oiKey }), queryFn: () => null, enabled: false });
+  const oiError = oiRead.error ? oiRead.error.message || 'unavailable' : oiWanted && oiCode?.error ? oiCode.error : '';
   const oi = useMemo(() => oiOverlay(oiWanted ? oiRead.data : null, { on: oiOn, symbol: oiSym, nowMs: minuteSec * 1000, staleAfterS: config?.staleSeconds ?? null,
-    error: oiRead.error ? oiRead.error.message || 'unavailable' : '' }), [oiWanted, oiRead.data, oiRead.error, oiOn, oiSym, minuteSec, config?.staleSeconds]);
+    error: oiError }), [oiWanted, oiRead.data, oiError, oiOn, oiSym, minuteSec, config?.staleSeconds]);
   const oiMain = pair ? NO_LINES : oi.lines;   // a pair draws them on its underlying pane (peerLevels below)
   const base = useMemo(() => {
     const derived = deriveChart({ payload: loaded ? payload : null, timeframe, nowSec: minuteSec, receivedSec, config, view, journal, ideas, groupsOn, visible: visibleRef.current, error });   // visibleTick (deps) re-runs this on pan / zoom

@@ -155,7 +155,7 @@ describe('T-2320 the Option chain switches of the toolbar', () => {
       expect(html).toMatch(new RegExp(`data-learn="oi:${t2.id}"`));
     }
     const page = read('components/chart/LiveChart.jsx');
-    expect(page).toMatch(/INSIGHT_QUERIES\.oi\(/);
+    expect(page).toMatch(/oiCode\.queries\.oi\(oiKey\)/);   // T-2103: INSIGHT_QUERIES, loaded when a switch is on
     expect(page).toMatch(/enabled: oiWanted/);
     expect(page).toMatch(/const oiWanted = Boolean\(oiSym && Object\.values\(oiOn/);
   });
