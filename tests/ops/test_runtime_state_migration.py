@@ -110,6 +110,8 @@ def test_migrated_server_path_environment_keeps_all_persistent_stores_external(t
 
     import importlib.util
 
+    # T-2508: platform_service reads its data folder from shared.data_dirs (core/shared), as the broker image runs it
+    monkeypatch.syspath_prepend(str(ROOT / "core"))
     platform_path = ROOT / "core" / "broker" / "src" / "services" / "platform_service.py"
     spec = importlib.util.spec_from_file_location("platform_service_t286", platform_path)
     platform = importlib.util.module_from_spec(spec)
