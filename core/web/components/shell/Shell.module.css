@@ -66,6 +66,7 @@
   text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; }
 .critNotice > span:not(.critOpen) { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
 p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down line (a status, not a button) */
+.critNotice:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }   /* T-1484: full width at the strip's edge, the shell clips an outer ring */
 .critOpen { margin-left: auto; flex: none; text-decoration: underline; }
 
 /* ---- page content (the page keeps its own body until its page ticket moves it onto the template) ---- */
