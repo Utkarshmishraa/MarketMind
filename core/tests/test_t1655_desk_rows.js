@@ -17,7 +17,10 @@ test('T-1655 desk-model.js re-exports the list bindings of desk-rows.js (same ob
   assert.deepEqual(M.LANES.map(l => l.id), ['decide', 'watch', 'done']);
   const rows = fs.readFileSync(path.join(dashboard, 'desk-rows.js'), 'utf8');
   assert.ok(!/require\(['"]\.\/desk-model\.js['"]\)/.test(rows), 'desk-rows.js must not need desk-model.js');
-  for (const name of ['caseSteps', 'deskKpiFacts', 'SOURCES']) assert.ok(M[name] && !(name in R), `${name} stays in desk-model.js`);
+  for (const name of ['caseSteps', 'deskKpiFacts']) assert.ok(M[name] && !(name in R), `${name} stays in desk-model.js`);
+  // T-2524: the Desk read table lives in desk-sources.js (the page starts the reads before the Desk chunk loads)
+  const S = require(path.join(dashboard, 'desk-sources.js'));
+  assert.ok(S.SOURCES && !('SOURCES' in M) && !('SOURCES' in R), 'SOURCES lives only in desk-sources.js');
 });
 
 test('T-1655 caseSteps and buildDesk set the one clock the moved stamps read (T-802)', () => {
