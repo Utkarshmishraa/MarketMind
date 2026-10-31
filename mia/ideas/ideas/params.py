@@ -66,6 +66,20 @@ def load_params(path: Path | None = None) -> dict[str, Any]:
     return params
 
 
+def quote_stale_seconds(params: dict | None = None) -> float:
+    """T-2520: THE reader of the quote stale limit, ideas.yaml ``monitoring.quote_stale_seconds`` (settings registry
+    alerts.quote_stale): the Desk's quote check, the monitor, the board's data chip and the config facts the pages read.
+    ``params`` = an already loaded ideas.yaml (load_params() or the parsed file); None reads it. Missing, not a number
+    or not > 0 raises ValueError with the reason: no code default, the caller fails closed and says why. The number is
+    returned as written (120 stays 120 in a JSON answer)."""
+    source = load_params() if params is None else params
+    block = source.get("monitoring") if isinstance(source, dict) else None
+    value = block.get("quote_stale_seconds") if isinstance(block, dict) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        raise ValueError(f"config/ideas.yaml monitoring.quote_stale_seconds must be a number > 0, got {value!r}")
+    return value
+
+
 def plan_exit_spec(path: Path | None = None) -> str:
     """T-2348: the plan exit time spec (early_exit.yaml ``time_stop.last_exit_ist``; 'INDEX.close'). A missing key fails
     (no code default: the plan exit has one owner)."""

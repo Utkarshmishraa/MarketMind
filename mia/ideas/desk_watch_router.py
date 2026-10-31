@@ -131,14 +131,17 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
         bias = dw.bias_block(readings, cfg, now, fresh_s)
         out["bias"] = bias
         params = staged = {}
-        quote_stale = 120.0
+        from ideas.ideas.params import load_params, quote_stale_seconds
         try:
-            from ideas.ideas.params import load_params
             params = await asyncio.to_thread(load_params)
             staged = params.get("staged") or {}
-            quote_stale = float(((params.get("monitoring") or {}).get("quote_stale_seconds")) or 120)
         except Exception as exc:  # noqa: BLE001
             log.warning("desk_watch_params_failed error=%s", type(exc).__name__)
+        try:   # T-2520: the one reader; no limit = the quote check fails with the reason (never a 120 s default)
+            quote_stale = (quote_stale_seconds(params), None)
+        except ValueError as exc:
+            log.warning("desk_watch_quote_stale_unread reason=%s", exc)
+            quote_stale = (None, str(exc))
         # Insight (Kite-derived) NIFTY context, also the live spot when fresh
         try:
             insight = await market_context_service.get("NIFTY")
@@ -227,8 +230,8 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
             q = await quote(payload)
         truth = dw.truth_checks(contract=payload, listed=listed, today=today,
                                 min_days=int(staged["index_min_sessions_to_expiry"]), quote=q,  # T-597 (sessions <= days)
-                                quote_stale_seconds=quote_stale, spot_age_seconds=spot_age,
-                                spot_limit_seconds=fresh_s, now=now)
+                                quote_stale_seconds=quote_stale[0], quote_stale_error=quote_stale[1],
+                                spot_age_seconds=spot_age, spot_limit_seconds=fresh_s, now=now)
         out = {**base, "available": True, "contract": payload, "expiry_kind": kind,
                "text": f"Rule's contract: {chosen.label} ({kind})", "lot_size": chosen.lot_size,
                "instrument_list_loaded_at": loaded_at, "truth": truth,
