@@ -55,7 +55,10 @@ def test_windows_runner_does_not_create_a_phone_passcode_or_extra_ingress():
 
 def test_windows_runner_removes_services_from_the_previous_compose_setup():
     runner = DOCKER_RUNNER.read_text(encoding="utf-8")
-    assert "@('up', '--detach', '--no-build', '--remove-orphans')" in runner
+    # T-2508: the up words are DeployImages.ps1 Get-MmUpArgs; a whole-set up (also the dev stack's) removes the orphans
+    helper = (DOCKER_RUNNER.parent / "DeployImages.ps1").read_text(encoding="utf-8-sig")
+    assert "$words = @('up', '--detach', '--no-build')" in helper and "if ($WholeSet) { $words += '--remove-orphans' }" in helper
+    assert "$dockerArgs += Get-MmUpArgs -Service $Service -WholeSet" in runner
     assert "@('down', '--remove-orphans')" in runner
 
 
@@ -64,7 +67,9 @@ def test_windows_runner_can_recreate_named_services_only():
     runner = DOCKER_RUNNER.read_text(encoding="utf-8")
     assert "[string[]]$Service = @()" in runner
     assert "& docker @dockerArgs @buildProfile build @Service" in runner   # T-1172: + the ai profile on a full build
-    assert "@('up', '--detach', '--no-build', '--no-deps') + $Service" in runner
+    helper = (DOCKER_RUNNER.parent / "DeployImages.ps1").read_text(encoding="utf-8-sig")
+    assert "if ($named.Count -gt 0) { $words += '--no-deps' }" in helper   # T-2508: Get-MmUpArgs
+    assert "if (-not $WholeSetUp) {" in runner and "$dockerArgs += Get-MmUpArgs -Service $Service" in runner
     # T-1495: the names are checked against services.json (no copy in a ValidateSet)
     assert "$AllServices = Get-MmServices" in runner and "not a service" in runner
 

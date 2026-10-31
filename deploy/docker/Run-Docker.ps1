@@ -318,6 +318,9 @@ $opsConf = Read-MmOpsConf -Path (Join-Path $PSScriptRoot '..\ops.conf')
 $env:MIA_FREEZE_START = "$($opsConf['FREEZE_START'])".Trim()
 $env:MIA_FREEZE_END = "$($opsConf['FREEZE_END'])".Trim()
 if (-not $StackEnv.kite_login) { $env:MARKETMIND_ROLE = 'dev' }   # T-490: the server refuses Kite login, keys and token exchange
+# T-2508: an up with no -Service is of the project's whole set (Get-MmUpArgs: it removes the project's orphans), also on
+# the dev stack, whose whole set is named below
+$WholeSetUp = $Service.Count -eq 0
 if ($Stack -eq 'dev') {
     if ($Action -in @('up', 'build') -and $Service.Count -eq 0) { $Service = $DevServices }
     if (@($Service | Where-Object { $_ -notin $DevServices })) { throw "T-1137: the dev stack runs only $($DevServices -join ', ')" }
@@ -490,7 +493,7 @@ try {
         'up' {
             # T-2123 cutover guard: a full up runs --remove-orphans, which would remove the collector still created by the
             # old one-project compose (it carries this project's label); it moves to its own project first
-            if ($Service.Count -eq 0) {
+            if ($WholeSetUp) {
                 $legacyApp = try { Get-MmContainerLabel "$Project-live-signals" 'com.docker.compose.project' } catch { '' }
                 if ($legacyApp -eq $Project) { throw "T-2123: $Project-live-signals still runs in the app project: move it to its own project first, off-market: scripts\mm.ps1 deploy collector <sha> (a full up would remove it as an orphan)" }
             }
@@ -568,19 +571,19 @@ try {
                     throw "T-2442: image pre-flight: missing $($missing -join ', ') after the build; no container was recreated or stopped"
                 }
             }
-            if ($Service.Count -gt 0) {
-                $dockerArgs += @('up', '--detach', '--no-build', '--no-deps') + $Service
+            if (-not $WholeSetUp) {
+                $dockerArgs += Get-MmUpArgs -Service $Service
                 Write-Host "Recreating only: $($Service -join ', '); the other services keep their running version." -ForegroundColor Yellow
             } elseif ($Stack -eq 'prod' -and -not $RestartAll) {
                 # T-1707: recreate only the services whose image or compose config changed; the others keep running
                 $restart = Get-MmRestartPlan -Services $upServices -Prefix $Project -Tag $env:MARKETMIND_IMAGE_TAG -ComposeArgs $dockerArgs
                 $RestartedServices = $restart.Recreate
                 Write-Host (Format-MmRestartLine -Plan $restart) -ForegroundColor Cyan
-                if ($restart.Recreate) { $dockerArgs += @('up', '--detach', '--no-build', '--no-deps', '--remove-orphans') + $restart.Recreate }
+                if ($restart.Recreate) { $dockerArgs += Get-MmUpArgs -Service $restart.Recreate -WholeSet }
                 else { $skipCompose = $true }
             } else {
                 if ($Stack -eq 'prod') { Write-Host 'T-1707: -RestartAll given: every service is recreated.' -ForegroundColor Cyan }
-                $dockerArgs += @('up', '--detach', '--no-build', '--remove-orphans')
+                $dockerArgs += Get-MmUpArgs -Service $Service -WholeSet   # dev: its whole set ($DevServices)
             }
         }
         # T-1172: down, build, ps and logs include the on-demand AI services (down stops them too; build keeps their images current)

@@ -209,6 +209,21 @@ function Get-MmDeployServices {
     return @($AllServices | Where-Object { $_ -notin $AiServices })
 }
 
+function Get-MmUpArgs {
+    # T-2508: the compose words of an app 'up', the one rule for orphans. An up of the project's whole set (a full deploy,
+    # the restart plan of one, the local copy's whole dev set) removes the containers of services the compose file no
+    # longer has (a renamed service's old container: 31 Oct, marketmind-dev-decisions and -server kept running after the
+    # rename because the local copy's up named its services and so never ran --remove-orphans). An up of named services
+    # (a hotfix, -Service) never does. Only this project's containers: the collector's own project (<stack>-feed) is
+    # another project, never an orphan of this one.
+    param([string[]]$Service = @(), [switch]$WholeSet)
+    $named = @($Service | Where-Object { $_ })
+    $words = @('up', '--detach', '--no-build')
+    if ($named.Count -gt 0) { $words += '--no-deps' }
+    if ($WholeSet) { $words += '--remove-orphans' }
+    return @($words + $named)
+}
+
 function Get-MmShaMismatch {
     # T-1422 / T-1550: every service the deploy covers must run, and run the image content this SHA built
     # (marketmind/<service>:<sha8>, T-1416). Returns one line per problem; empty = deployed.
