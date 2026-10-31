@@ -1,23 +1,12 @@
 'use client';
 import { backendFetch } from '@/lib/api-client';
 
-import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
 import StrategyPanel from '@/components/holdings/StrategyPanel';
 import PeerTable from '@/components/holdings/PeerTable';
 import StockDecisionPanel from '@/components/StockDecisionPanel';
 import { computeIndicatorTally } from '@/lib/indicator-tally';
 import {fixed, sentenceMoney} from '@/lib/ui-core/money.js';
-
-const CandleChart = dynamic(() => import('@/components/holdings/CandleChart'), {ssr: false,
-  loading: () => <div className="candle-chart-wrap" aria-busy="true"><div className="chart-overlay-bar" aria-hidden="true"><span className="overlay-btn">EMA 9</span></div><div style={{height: 480}} /></div>});
-const indicatorPlaceholder = (label, height) => () => <div className="indicator-panel" aria-busy="true"><div className="indicator-label">{label}</div><div style={{height}} /></div>;
-const RSIPanel = dynamic(() => import('@/components/holdings/IndicatorChart').then(mod => mod.RSIPanel), {
-  ssr: false, loading: indicatorPlaceholder('RSI 14 (Daily)', 150)});
-const MACDPanel = dynamic(() => import('@/components/holdings/IndicatorChart').then(mod => mod.MACDPanel), {
-  ssr: false, loading: indicatorPlaceholder('MACD (12, 26, 9)', 150)});
-const VolumePanel = dynamic(() => import('@/components/holdings/IndicatorChart').then(mod => mod.VolumePanel), {
-  ssr: false, loading: indicatorPlaceholder('Volume', 130)});
 
 // ── small helpers ──────────────────────────────────────────────────────────
 
@@ -393,7 +382,6 @@ export default function StockAnalysisModal({
 
   const rating = data ? computeIndicatorTally(data, holdingRow) : null;
   const summary = data?.summary || {};
-  const candles = data?.candles || [];
   const srLevels = data?.srLevels || [];
   const strategies = data?.strategies || [];
 
@@ -845,33 +833,12 @@ export default function StockAnalysisModal({
               </SectionAnchor>
 
               <SectionAnchor title={tabLabel.chart} sectionRef={(node) => { sectionRefs.current.chart = node; }}>
-                {data ? (
-                  <div>
-                    <CandleChart
-                      candles={candles}
-                      signals={strategies.find(s => s.id === 'ema_cross')?.signals || []}
-                      srLevels={srLevels}
-                      height={480}
-                    />
-                    <div style={{ marginTop: 10, fontSize: 11, color: 'var(--muted)' }}>
-                      Buy/Sell markers shown from EMA Crossover strategy. Toggle indicators using the buttons above the chart.
-                    </div>
-                  </div>
-                ) : (
-                  <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--muted)' }}>
-                    <div style={{ fontSize: 32, marginBottom: 12 }}>📈</div>
-                    <div style={{ fontSize: 14, marginBottom: 6 }}>Price chart unavailable</div>
-                    <div style={{ fontSize: 12 }}>Candle data could not be loaded for <strong style={{ color: 'var(--text)' }}>{symbol}</strong>.</div>
-                  </div>
-                )}
+                <a href={`/chart?symbol=${encodeURIComponent(symbol)}`}>Open {symbol} in Charts ›</a>
               </SectionAnchor>
 
               <SectionAnchor title={tabLabel.indicators} sectionRef={(node) => { sectionRefs.current.indicators = node; }}>
                 {data ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    <RSIPanel    candles={candles} height={150} />
-                    <MACDPanel   candles={candles} height={150} />
-                    <VolumePanel candles={candles} height={130} />
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12, marginTop: 4 }}>
                       {[
                         { label: 'RSI 14 (Daily)', value: fixed(Number(summary.rsiContexts?.daily?.value ?? summary.currentRsi) || 0, 1), note: `${summary.rsiLabel} · ${summary.rsiContexts?.daily?.source || 'daily candles'}`, noteColor: summary.rsiLabel === 'oversold' ? 'var(--buy-text)' : summary.rsiLabel === 'overbought' ? 'var(--sell-text)' : 'var(--watch-text)' },
