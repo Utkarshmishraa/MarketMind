@@ -26,7 +26,7 @@ async function cutTexts(root: Locator) {
   });
 }
 
-// ── Trades: the orders-at-placement table (in the result card's drawer) and the reconcile pill ─────────────────────────
+// ── Trades: the orders-at-placement table (in the result card's drawer) and the reconcile summary ─────────────────────────
 const at = (hms: string) => `2026-10-16T${hms}+05:30`;
 const liquidity = {day_lots: 13, final: true, band: 'THIN', thin_below_lots: 100, as_of: at('15:29:50'), band_basis: 'fixture'};
 const order = (side: string, placed: string, filled: string, wait: number, limit: number, bid: number, ask: number, words: string, cancelled: unknown[] = []) => ({
@@ -78,7 +78,7 @@ test('Trades: the orders-at-placement table shows every column in the drawer, no
   expect(await cutTexts(table)).toEqual([]);
 });
 
-test('Trades: the reconcile pill never cuts its figure; both totals are in its tooltip', async ({page}) => {
+test('Trades: the reconcile summary (T-2507: a <summary> in the Trades list footer) never cuts its figure; both totals are in its tooltip', async ({page}) => {
   const items = POSITIONS.items as Array<Record<string, unknown>>;
   await mockTrades(page);
   await page.route('**/broker/kite/positions', r => r.fulfill(json({net: items.filter(p => p.status !== 'CLOSED').map(p => ({tradingsymbol: p.tradingsymbol, quantity: 0, pnl: 3990,
@@ -87,7 +87,8 @@ test('Trades: the reconcile pill never cuts its figure; both totals are in its t
     await page.clock.setFixedTime(NOW);
     await page.setViewportSize({width: w, height: 768});
     await page.goto('/personal-trades');
-    const pill = page.getByTestId('reconcile-state');
+    const pill = page.getByTestId('pt-footer').locator('summary[data-testid="reconcile-state"]');
+    await pill.scrollIntoViewIfNeeded({timeout: 40_000});
     await expect(pill).toBeVisible({timeout: 40_000});
     expect(await cutTexts(pill), `pill at ${w}`).toEqual([]);
   }
