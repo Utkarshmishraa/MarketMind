@@ -18,7 +18,7 @@ describe('aiStatus', () => {
 
   it('the News Feed KPI says AI busy at the info level, not Stored / AI is off', () => {
     const page = {items: [], total: 0, fetchedAt: '2026-10-22T05:30:00Z', ingestion: {sourceCount: 3, errors: []}} as never;
-    const feed = newsKpis([page], {stories: [], view: {mine: [], watch: [], other: [], india: [], market: [], touching: 0}, aiBusy: 'AI busy · status 40 s old', now: NOW}).find((k) => k.id === 'feed')!;
+    const feed = newsKpis([page], {stories: [], view: {mine: [], watch: [], other: [], market: []}, aiBusy: 'AI busy · status 40 s old', now: NOW}).find((k) => k.id === 'feed')!;
     expect(feed).toMatchObject({value: 'OK', change: 'AI busy · status 40 s old', state: 'info'});
   });
 });

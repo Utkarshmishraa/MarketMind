@@ -1,12 +1,14 @@
 'use client';
 // T-1223 / T-1403 P7 / T-2448 / T-2490 (owner 30 Oct 2026: "look at the screen and understand what has to be done ...
-// club them, show similar details in the same places"): News › India and News › World on the one-layout template.
-//   KPI strip   what touches you, in numbers (./news-screens newsKpis): your stocks in the news, the biggest move among
-//               them, the newest story on them, feed health, India effect, newest story.
-//   toolbar     one slim row over the cards (window, search, NSE-linked, the count, Refresh, Load more); no tall card.
+// club them, show similar details in the same places"), T-2507 (design 8.2): News › India and News › World on the
+// one-layout template.
+//   KPI strip   one tile per card, then freshness (./news-screens newsKpis): your trades and holdings, watchlist and ideas,
+//               market-wide, newest, feed.
+//   toolbar     one slim row over the cards (window, search, NSE-linked, the count, Refresh, Load more); no tall card. With
+//               ?symbol= (the link other pages give) only that symbol's stories, with "Show all".
 //   cards       one ROW PER SYMBOL (symbol, move today, why it touches you, story count, newest headline, time IST):
-//               Your positions and holdings (act) · Watchlist and today's ideas (watch) · Other stocks in the news; then
-//               stories that name no stock: India effect · Market-wide. A row opens the drawer with every story in full.
+//               Your trades and holdings (act) · Watchlist and ideas (watch) · Market-wide (stories naming no stock) ·
+//               Other stocks. A row opens the drawer with every story in full.
 //   drawer      a symbol: move, why, quick view, every story; a story: headline, source, AI summary (labelled with its
 //               provider), the source's own summary, India context, the original link.
 // Index prices live in the market strip and the AI library figures on System › AI, so neither is repeated here.
@@ -34,6 +36,8 @@ import {mapFeed, NEWS_PAGE_SIZE, rowTime, WINDOWS, type StoryView} from './model
 import {groupBySymbol, holdingSymbols, ideaSymbols, movePct, movesBySymbol, MOVE_UNAVAILABLE, positionSymbols, symbolsNeedingPrice,
   TIE_WORD, watchlistSymbols, type SymbolRow} from './priority';
 import {newsCardPlan, newsKpis, ROWS_IN_CARD, type CardPlan} from './news-screens';
+import {storiesOn} from '@/lib/story-match';
+import {INDICES} from '@/components/chart/quick-contract';
 import own from './News.module.css';
 
 const selectAi = (board: OpsBoard) => board.ai;
@@ -118,10 +122,12 @@ export function StoryRows({stories, now}: {stories: StoryView[]; now: number}) {
 }
 
 /** The slim toolbar over the cards (owner: no tall "Find stories" card, no empty column under it). */
-export function NewsToolbar({windowHours, onWindow, search, onSearch, linkedOnly, onLinked, count, onRefresh, refreshing, refreshDisabled, onMore, moreLabel, moreDisabled, error}: {
+export function NewsToolbar({windowHours, onWindow, search, onSearch, linkedOnly, onLinked, count, onRefresh, refreshing, refreshDisabled, onMore, moreLabel, moreDisabled, error, focus = '', allHref = '/news'}: {
   windowHours: number; onWindow: (h: number) => void; search: string; onSearch: (s: string) => void; linkedOnly: boolean; onLinked: (v: boolean) => void;
-  count: string; onRefresh: () => void; refreshing: boolean; refreshDisabled: boolean; onMore: () => void; moreLabel: string; moreDisabled: boolean; error: string}) {
+  count: string; onRefresh: () => void; refreshing: boolean; refreshDisabled: boolean; onMore: () => void; moreLabel: string; moreDisabled: boolean; error: string;
+  focus?: string; allHref?: string}) {
   return <div className={own.toolbar} role="search" aria-label="Find stories" data-testid="news-toolbar">
+    {focus ? <span className="ui-chip" data-testid="news-focus">Only {focus} · <a href={allHref}>Show all</a></span> : null}
     <select value={windowHours} onChange={(e) => onWindow(Number(e.target.value))} aria-label="Publication window">
       {WINDOWS.map((w) => <option key={w.hours} value={w.hours}>{w.label}</option>)}
     </select>
@@ -152,12 +158,13 @@ function toCard(plan: CardPlan, now: number): GridCard {
   return {...head, footer: extra, body: <p className="ui-state" data-testid="news-line">{plan.line}</p>};
 }
 
-export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
+export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' | 'world'; symbol?: string}) {
+  const focus = symbol.trim().toUpperCase();
   const client = useQueryClient();
   const [now, setNow] = useState(() => Date.now());
   const [windowHours, setWindowHours] = useState<number>(72);
   const [offsets, setOffsets] = useState<number[]>([0]);
-  const [linkedOnly, setLinkedOnly] = useState(tab === 'india');   // India: stories matched to an NSE symbol
+  const [linkedOnly, setLinkedOnly] = useState(tab === 'india' && !focus);   // India: stories matched to an NSE symbol (an index is rarely tagged)
   const [search, setSearch] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState('');
@@ -171,7 +178,11 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
   const closed = layoutPhase(useShellSession()) === 'closed';
   const ai = useOpsBoard(selectAi);
   const bodies = pages.map((p) => p.data as NewsPageBody | undefined);
-  const feed = mapFeed(bodies, {region: tab === 'india' ? 'IN' : 'WORLD', linkedOnly, search}, now);
+  const mapped = mapFeed(bodies, {region: tab === 'india' ? 'IN' : 'WORLD', linkedOnly, search}, now);
+  // T-2507: /news?symbol=X (the one story matcher, lib/story-match), an index also by its name ("NIFTY 50")
+  const aliases = INDICES.filter((i) => i.symbol === focus).map((i) => i.label);
+  const feed = focus ? {...mapped, stories: storiesOn(mapped.stories, focus, aliases) as StoryView[]} : mapped;
+  if (focus) feed.matching = feed.stories.length;
   // T-1296: a slow AI status read is 'AI busy' with the age of the last good read, never 'AI is off'
   const aiState = useAiStatus(ai.data);
   const aiOff = aiState.kind === 'off';
@@ -230,7 +241,8 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
     linkedOnly={linkedOnly} onLinked={setLinkedOnly} count={first.isSuccess ? `${feed.matching} shown · ${feed.loaded} of ${feed.total} loaded` : 'Reading the news feed…'}
     onRefresh={refresh} refreshing={busy} refreshDisabled={first.isPending || busy}
     onMore={() => setOffsets((list) => (list.includes(feed.nextOffset) ? list : [...list, feed.nextOffset]))}
-    moreLabel={loadingMore ? 'Loading…' : feed.hasMore ? 'Load more' : 'All loaded'} moreDisabled={loadingMore || !feed.hasMore} error={refreshError} />;
+    moreLabel={loadingMore ? 'Loading…' : feed.hasMore ? 'Load more' : 'All loaded'} moreDisabled={loadingMore || !feed.hasMore} error={refreshError}
+    focus={focus} allHref={tab === 'world' ? '/news?tab=world' : '/news'} />;
   const label = tab === 'india' ? 'News · India' : 'News · World';
   return (
     <main className={own.screen} data-page="news" data-tab={tab}>

@@ -162,7 +162,7 @@ describe('Charts', () => {
 
 // T-1435: the Feed KPI carries every failed source by name (reason, when), not only a count.
 describe('News failed sources (T-1435)', () => {
-  const EMPTY = {stories: [], view: {mine: [], watch: [], other: [], india: [], market: [], touching: 0}};
+  const EMPTY = {stories: [], view: {mine: [], watch: [], other: [], market: []}};
   const at = new Date(NOW - 60_000).toISOString();
   const body = {fetchedAt: at, ingestion: {sourceCount: 4, errors: [{source: 'Reuters RSS', error: 'timeout'}, {name: 'ET RSS', message: 'HTTP 503'}, 'plain', {}]}, items: []};
   it('names each source, reads other key names, and falls back to the feed read time', () => {

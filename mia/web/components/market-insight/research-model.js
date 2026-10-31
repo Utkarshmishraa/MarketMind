@@ -8,8 +8,7 @@
 //   per keystroke) and the four NSE option indices (components/chart/model INDICES);
 // - past ideas: the Orchestrator's ideas list (newest first), with each idea's own status and realised legs.
 // Decision support only: nothing here approves, sizes or orders anything.
-import {INDICES} from '@/components/chart/model';
-import {isIndexSymbol} from '@/components/chart/quick-contract';
+import {INDICES, isIndexSymbol} from '@/components/chart/quick-contract';
 import {stockChoices} from '@/components/chart/stock-search';
 import {istDate} from '@/lib/ist-format';
 import {signedNumber} from '@/lib/ui-core/money.js';

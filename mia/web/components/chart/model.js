@@ -13,17 +13,10 @@ import { sessionTimes } from '@/lib/session-phase';
 import { chartColor } from '@/lib/chart-palette';
 import stopForce from '@/lib/stop-in-force.js';   // T-2050: the one stop of an open leg
 import { ownTradesFirst } from '@/lib/urgency';   // T-2196: My trades first, the one rule
-import { INDEX_SYMBOLS, isIndexSymbol } from './quick-contract';
+import { INDEX_SYMBOLS, INDICES, isIndexSymbol } from './quick-contract';
 
 // T-1697: the index list lives in the light ./quick-contract.js (Trades reads it without this model)
 export {INDEX_SYMBOLS, isIndexSymbol};
-// The rail's indices (Fin NIFTY kept from today's page, review should-fix).
-export const INDICES = [
-  { symbol: 'NIFTY', label: 'NIFTY 50' },
-  { symbol: 'BANKNIFTY', label: 'Bank NIFTY' },
-  { symbol: 'FINNIFTY', label: 'Fin NIFTY' },
-  { symbol: 'MIDCPNIFTY', label: 'Midcap NIFTY' },
-];
 export const INTERVAL_SECONDS = { minute: 60, '5minute': 300, '15minute': 900, '60minute': 3600 };
 export const isIntraday = tf => tf in INTERVAL_SECONDS;
 
