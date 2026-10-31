@@ -15,9 +15,6 @@
     "components/market-insight/model.js": [
       "fmtAge"
     ],
-    "components/chart/model.js": [
-      "fmtPrice"
-    ],
     "lib/ask-marketmind.js": [
       "fmt"
     ]

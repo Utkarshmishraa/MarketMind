@@ -6,8 +6,8 @@ import {AT, mockBackends} from './support/chart-fixtures';
 // (picker rail, one toolbar, the chart, the context cards). SIMULATED trades, journal, ideas and candles
 // (support/chart-fixtures), fixed clock (Thu 8 Oct 2026 11:41 IST), layout numbers from the one config. Fails on the old
 // page: no KPI strip, a "Charts" page title row, the loading banner above the chart pushed it down when data arrived
-// (CLS 0.51 live). FUNCTIONAL: Premium now with its age, To your stop / To Target 1 in rupees for the open position,
-// Day range, Volume, Last candle; every tool the toolbar had (Range, Timeframe, Indicators, Levels, Show, Refresh).
+// (CLS 0.51 live). FUNCTIONAL: Price now with its age, To your stop / To Target 1 in rupees for the open position,
+// Chart high-low, Volume (T-2507: five tiles; the last candle's age is in the chart corner); every tool the toolbar had (Range, Timeframe, Indicators, Levels, Show, Refresh).
 // UX: one screen at 1366 and 1920, controls first, nothing moves when the data arrives, every "?" has a size.
 for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.desktop, '1920']] as const) {
   test(`T-1403 Charts at ${size.w}x${size.h}: KPI strip over the chart, levels in rupees, one screen, no shift`, async ({page}) => {
@@ -21,10 +21,10 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
     await page.goto('/chart');
     await expect(page.getByTestId('live-chart-frame').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 60_000});
     await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 30_000});
-    await expect(page.locator('.ui-kpi:not([data-kpi-hidden])')).toHaveCount(LAYOUT.bp[bp].kpis);
-    await expect(page.locator('[data-kpi="price"]')).toContainText('Premium now');
+    await expect(page.locator('.ui-kpi:not([data-kpi-hidden])')).toHaveCount(Math.min(LAYOUT.bp[bp].kpis, 5));
+    await expect(page.locator('[data-kpi="price"]')).toContainText('Price now');
     await expect(page.locator('[data-kpi="price"] .ui-kpi-value')).not.toHaveText('Not available');
-    await expect(page.getByRole('link', {name: 'Open in Trades', exact: true})).toBeVisible();
+    await expect(page.getByRole('link', {name: 'Open in Trades ›', exact: true})).toBeVisible();
     await expect(page.getByRole('link', {name: 'Open in Personal trades', exact: true})).toHaveCount(0);
     // the open leg: BUY 130, stop in force 112 (T-2050), Target 1 131.6 -> rupees for the 130 shown with a sign
     await expect(page.locator('[data-kpi="stop"]')).toContainText('-₹');

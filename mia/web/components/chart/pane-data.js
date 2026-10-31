@@ -2,12 +2,12 @@
 // history read cleaned, the forming bar from the Kite stream on top, the overlays and lines it draws, and its price with
 // the T-1445 freshness words. Moved here from the retired IdeaComparisonPanel (T-853, T-1107, T-1121) so every pane uses
 // the same rules. No DOM, no network.
+import {fixed} from '@/lib/ui-core/money.js';   // T-2507: the one price format (was chart/model.js fmtPrice)
 import {buildLevelLines, indicatorColor, seriesPoints} from '@/lib/chart-history';
 import {computeIndicators} from './indicators';
 import {CHART_INDICATORS} from './catalogue';
 import {SHOW_DEFAULT, drawnLines} from './display';
 import {ltpFreshness, quickLtp} from './quick-view-model';
-import {fmtPrice} from './model';
 
 export function cleanHistory(body) {
   return (Array.isArray(body?.candles) ? body.candles : []).map(c => {
@@ -76,5 +76,5 @@ export function paneDrawing(candles, levels, {indOn = {}, groupsOn = {}, show = 
 export function panePrice({tick = null, lastCandle = null, intervalS = 300, source = '', nowMs, staleSeconds = null, closed = false}) {
   const ltp = quickLtp({tick, lastCandle: lastCandle ? {...lastCandle, time: lastCandle.time + intervalS - 300} : null, historySource: source, closed});
   const words = ltp.source.startsWith('last 5-minute candle close') ? `last closed candle · ${source || 'candle history'}` : ltp.source;
-  return {...ltp, source: words, text: ltp.value === null ? '—' : fmtPrice(ltp.value), ...ltpFreshness(ltp, {nowMs, staleSeconds, closed})};
+  return {...ltp, source: words, text: ltp.value === null ? '—' : fixed(ltp.value), ...ltpFreshness(ltp, {nowMs, staleSeconds, closed})};
 }

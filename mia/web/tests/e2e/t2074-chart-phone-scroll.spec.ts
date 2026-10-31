@@ -42,7 +42,7 @@ for (const viewport of [{width: 384, height: 723}, {width: 698, height: 616}]) {
     expect(plotGeometry.scrollTop, 'scrolling to the plot moves the Charts page').toBeGreaterThan(0);
     expect(plotGeometry.intersectsPage, 'the plot enters the Charts page viewport').toBe(true);
 
-    const levels = page.getByRole('button', {name: 'Levels and last 20 candles'});
+    const levels = page.getByRole('button', {name: 'Last 20 candles'});
     await levels.evaluate(target => {
       const container = target.closest<HTMLElement>('#shell-content')!;
       container.scrollTop += target.getBoundingClientRect().top - container.getBoundingClientRect().top;
@@ -50,7 +50,7 @@ for (const viewport of [{width: 384, height: 723}, {width: 698, height: 616}]) {
     const levelsGeometry = await page.evaluate(() => {
       const pageEl = document.querySelector<HTMLElement>('#shell-content')!;
       const levelsEl = [...document.querySelectorAll<HTMLButtonElement>('button')]
-        .find(button => button.textContent?.trim() === 'Levels and last 20 candles')!;
+        .find(button => button.textContent?.trim() === 'Last 20 candles')!;
       const pageRect = pageEl.getBoundingClientRect();
       const levelsRect = levelsEl.getBoundingClientRect();
       return {

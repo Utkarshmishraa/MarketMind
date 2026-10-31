@@ -131,24 +131,27 @@ describe('Charts', () => {
   // T-2376: the Tracker sends the stop in force (level_sources.in_force, T-2050); raw levels are never read for the stop
   const trade = {status: 'OPEN', side: 'BUY', quantity: 130, levels: {status: 'AVAILABLE', current_stop: 98, targets: [110]},
     level_sources: {in_force: {stop: 98, source: 'MIA_RULE'}, mia: {stop: 98}}};
-  it('Premium now, rupees to the stop and to Target 1 for the quantity, day range, volume, last candle', () => {
-    const v = byId(chartKpis({d: {closed, lastPrice: 103, age: {tone: 'LIVE', secs: 3}}, view: {option: true, trade}, staleSeconds: 60}));
-    expect(v.price).toMatchObject({label: 'Premium now', value: '103.00', state: 'ok', ageS: 3});
+  it('Price now, rupees to the stop and to Target 1 for the quantity, chart high-low, volume (T-2507: five tiles, no Last candle)', () => {
+    const kpis = chartKpis({d: {closed, lastPrice: 103, age: {tone: 'LIVE', secs: 3}}, view: {option: true, trade}, staleSeconds: 60});
+    expect(kpis.map(k => k.label)).toEqual(['Price now', 'To your stop', 'To Target 1', 'Chart high-low', 'Volume today']);
+    const v = byId(kpis);
+    expect(v.price).toMatchObject({label: 'Price now', value: '103.00', unit: 'premium', state: 'ok', ageS: 3});
     expect(v.stop).toMatchObject({value: '5.00', unit: 'away', change: '−₹650'});
     expect(v.t1).toMatchObject({value: '7.00', unit: 'to go', change: '+₹910'});
     expect(v.range.value).toBe('6.00');
     expect(v.volume).toMatchObject({value: '30', unit: 'contracts'});
-    expect(v.candle).toMatchObject({value: '09:25', unit: 'IST'});
+    expect(v.candle).toBeUndefined();   // T-2507: the newest candle's time is the chart corner's age
     expect(candleSession(closed)).toMatchObject({open: 100, high: 105, low: 99, volume: 30});
   });
   it('T-1478: the Price now change names its basis (from the open), never a bare % beside the strip\'s prev-close %', () => {
     const v = byId(chartKpis({d: {closed, lastPrice: 103, age: {tone: 'LIVE', secs: 3}}, view: {option: true, trade}, staleSeconds: 60}));
-    expect(v.price.change).toBe('+3.0 % from open');
+    expect(v.price.change).toBe('+3.0 % from the open');
     expect(v.price.help).toMatch(/Change: from the shown session's first candle open to the price now \(not the previous close the market strip uses\)\.$/);
   });
-  it('no trade: the levels say so; an index has no volume; a stop already passed is red', () => {
+  it('no trade: the levels say so; an index has no price tile (the header has it) and no volume; a stop already passed is red', () => {
     const v = byId(chartKpis({d: {closed, lastPrice: 103, age: {}, indexSeries: true}, view: {option: false, trade: null}}));
-    expect(v.price.label).toBe('Price now');
+    expect(v.price).toBeUndefined();
+    expect(byId(chartKpis({d: {closed, lastPrice: 103, age: {}}, view: {option: false, trade: null}})).price.label).toBe('Price now');
     expect(v.stop.reason).toBe('no trade of yours on this symbol today');
     expect(v.volume.reason).toBe('indices have no traded volume');
     expect(byId(chartKpis({d: {closed, lastPrice: 97, age: {}}, view: {option: true, trade}})).stop).toMatchObject({unit: 'past', state: 'crit'});

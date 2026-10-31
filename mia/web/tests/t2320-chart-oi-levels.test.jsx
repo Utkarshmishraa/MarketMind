@@ -130,7 +130,7 @@ describe('T-2320 the Option chain switches of the toolbar', () => {
     expect(src).toMatch(/T-2323/);
   });
 
-  it('the page shows the OI note, the Option chain card and the Learn notes; the chart reads the chain only when a switch is on', () => {
+  it('the page shows the OI note and the Help notes, no Option chain card (Options owns the walls, T-2507); the chart reads the chain only when a switch is on', () => {
     const view = resolveView({kind: 'index', symbol: 'NIFTY'}, []);
     const t = chartToggleDefaults();
     const {schedule, calendar, staleSeconds} = configContext();
@@ -141,12 +141,13 @@ describe('T-2320 the Option chain switches of the toolbar', () => {
     const oi = oiOverlay(CHAIN, {on: ALL_ON, symbol: 'NIFTY', nowMs: NOW, staleAfterS: 120});
     const noop = () => {};
     const html = render(<LiveChartView d={{...d, lines: [...d.lines, ...oi.lines]}} view={view} sections={railModel({})} indices={indexPicks()} selectedKey="index:NIFTY"
-      range="1D" timeframe="5minute" {...t} oiOn={ALL_ON} oiSymbol="NIFTY" oi={oi} learn loading={false} note="" readout="" showTable={false}
+      range="1D" timeframe="5minute" {...t} oiOn={ALL_ON} oiSymbol="NIFTY" oi={oi} loading={false} note="" readout="" showTable={false}
       symbolIdeas={[]} stockValue="" onSelect={noop} onStockChange={noop} onStockSubmit={noop} onRange={noop} onTimeframe={noop} onRefresh={noop}
       onFocusLevel={noop} onToggleTable={noop} onToggle={noop} chartSlot={<div />} />);
     expect(html).toMatch(/data-testid="live-chart-oi-note"[^>]*data-oi-state="ready"/);
     expect(text(html)).toContain('OI levels of NIFTY (expiry 2026-10-13) from the option chain, as of 11:40');
-    expect(text(html)).toMatch(/Option chain context · walls held no more often than other strikes \(10 sessions\).*Most put OI 25,000 · \+4,12,300 today.*Most call OI 25,300 · -2,30,500 today · weak.*Max pain 25,150.*PCR \(OI\) 0\.87/);
+    expect(html).not.toContain('data-testid="live-chart-oi-card"');   // T-2507: the walls' figures are the Options page's
+    expect(text(html)).not.toMatch(/PCR \(OI\)|Most put OI 25,000/);
     expect(html).toMatch(/data-testid="live-chart-level"[^>]*aria-label="Focus chart on PUT OI 25,000/);
     expect(text(html)).toContain('from the option chain, as of 11:40');   // the Levels card names the source under each OI line
     for (const t2 of OI_TOGGLES) {
