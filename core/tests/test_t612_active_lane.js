@@ -73,7 +73,7 @@ test('SAFETY: a stop alert on a PERSONAL open position is CRITICAL: tab-title co
   const d = M.buildDesk(src(), {now: NOW});
   assert.deepEqual(d.critical.map(c => [c.key, c.group.latest.event_id]), [['pos:25150', 'stop-personal']]);
   assert.deepEqual(d.criticalRows, [], 'no Desk row to select: the trade is on Trades (T-2507 B2)');
-  assert.equal(M.composeTitle(d.critical.length), '(1) Orchestrator desk');
+  assert.equal(M.composeTitle(d.critical.length), '(1) Desk');
   assert.notEqual(M.defaultSelection(d), 'pos:25150');
   assert.equal(M.tradeFocusHref(M.focusTarget(d, 'stop-personal', () => false)), '/personal-trades?trade=25150');
   const acked = M.buildDesk(src(), {now: NOW, isAcked: g => g.id === 'stop-personal'});
@@ -88,7 +88,7 @@ test('SAFETY (fails closed): a CRITICAL alert whose position closed, or that mat
   assert.deepEqual(keys, ['stop-closed', 'stop-personal', 'stop-unknown']);
   assert.ok(d.critical.find(c => c.group.latest.event_id === 'stop-closed').closed, 'the closed leg is named for the banner');
   assert.equal(d.critical.find(c => c.group.latest.event_id === 'stop-unknown').row, null);
-  assert.equal(M.composeTitle(d.critical.length), '(3) Orchestrator desk');
+  assert.equal(M.composeTitle(d.critical.length), '(3) Desk');
   // T-2507 B2: a stop alert on a closed leg (no position id here) opens Trades by risk; one on an untracked position id
   // opens that id on Trades
   assert.equal(M.tradeFocusHref(M.focusTarget(d, 'stop-closed', () => false)), '/personal-trades?sort=risk');

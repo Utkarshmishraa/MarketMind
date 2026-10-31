@@ -912,7 +912,7 @@
   }
   // Tab title: the React Desk's own title, "(N) <page name>" with its CRITICAL count. alerts-global/tab-title.js is the one
   // title writer; its hidden-tab "(!)" flash wins over this page title while it runs (T-1607).
-  function composeTitle(critCount, base = 'ideas service desk') {
+  function composeTitle(critCount, base = 'Desk') {
     return critCount ? `(${critCount}) ${base}` : base;
   }
 
