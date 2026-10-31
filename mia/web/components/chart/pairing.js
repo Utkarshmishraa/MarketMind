@@ -11,7 +11,8 @@
 //   GTT / own stop on the contract, the idea's invalidation / trigger and your invalidation on the underlying).
 // Read-only research display: nothing here places, changes or suggests an order.
 import {ideaLevelsFor} from '@/lib/chart-history';
-import {INDEX_SYMBOLS, INDICES, contractLabel, isOptionTrade, tradeLines} from './model';
+import {INDEX_SYMBOLS, contractLabel, isOptionTrade, tradeLines} from './model';
+import {INDICES} from './quick-contract';
 
 const MONTHS = 'JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC';
 // The Kite tradingsymbol shapes the Tracker, the ideas and the server already carry (e.g. NIFTY26OCT25200CE,

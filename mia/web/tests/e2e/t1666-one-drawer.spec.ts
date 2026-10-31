@@ -146,7 +146,7 @@ for (const v of [...PAGES.filter(p => p.path !== '/orchestrator'), ...MORE_VIEWS
   });
 }
 
-test('T-1666 Options, the screenshot: 5-minute option chart and Liquidity and cost are never two drawers; Back keeps the picked strike', async ({page}) => {
+test('T-1666 Options, the screenshot: 5-minute option chart and Easy to trade? (T-2507: was Liquidity and cost) are never two drawers; Back keeps the picked strike', async ({page}) => {
   test.setTimeout(120_000);
   await watchDrawers(page);
   await page.clock.setFixedTime(new Date(F.NOW));
@@ -154,7 +154,7 @@ test('T-1666 Options, the screenshot: 5-minute option chart and Liquidity and co
   await page.goto('/market-insight?symbol=NIFTY');
   await settle(page);
   const card = page.locator('article.ui-card[data-card="liquidity"]');
-  // the order of the screenshot: the 5-minute option chart is open, then Liquidity and cost is opened
+  // the order of the screenshot: the 5-minute option chart is open, then Easy to trade? is opened
   await page.getByTestId('mi-tools').locator('[data-drawer-launcher="optionChart"] button').click();
   await expect(page.locator(`${OPEN}[data-drawer="optionChart"]`)).toBeVisible();
   await expect(page.locator(`${OPEN} .ui-drawer-title`)).toHaveText('5-minute option chart');
@@ -167,7 +167,7 @@ test('T-1666 Options, the screenshot: 5-minute option chart and Liquidity and co
   await expect(page.locator(DRAWER)).toHaveCount(1);
   await expect(page.locator(`${OPEN} [data-drawer-back]`)).toHaveCount(0);
 
-  // inside Liquidity and cost: pick a contract, scroll, open the 5-minute option chart from its drawer -> it stacks
+  // inside Easy to trade?: pick a contract, scroll, open the 5-minute option chart from its drawer -> it stacks
   const liq = page.locator(OPEN);
   const pick = liq.locator('[data-viz="picker"] button').nth(1);
   await pick.click();
@@ -179,7 +179,7 @@ test('T-1666 Options, the screenshot: 5-minute option chart and Liquidity and co
   await expect(page.locator(DRAWER)).toHaveCount(1);
   await expect(page.locator(`${OPEN} [data-drawer-back]`)).toBeFocused();
 
-  // Back: Liquidity and cost again, the picked contract and the scroll kept
+  // Back: Easy to trade? again, the picked contract and the scroll kept
   await page.locator(`${OPEN} [data-drawer-back]`).click();
   await expect(page.locator(`${OPEN}[data-drawer="card:liquidity"][data-depth="1"]`)).toBeVisible();
   await expect(page.locator(OPEN).locator('[data-viz="picker"] button').nth(1)).toHaveAttribute('aria-pressed', 'true');

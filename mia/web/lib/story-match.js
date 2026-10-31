@@ -1,6 +1,6 @@
 // T-2507 wave 1 (audit M10): the ONE matcher of news stories to NSE symbols. The News page groups by it (home of the
-// stories), Holdings lists the stories on what you hold, the Dashboard counts the stories on your trades and ideas, and the
-// Options research card lists a symbol's stories. Pure; no fetch.
+// stories) and filters to one symbol (/news?symbol=, the link the Options and other pages give), Holdings lists the stories
+// on what you hold and the Dashboard counts the stories on your trades and ideas. Pure; no fetch.
 // Was: dashboard/template.js mySymbols / tickersOf / newsView's filter, portfolio/holdings-view.js newsBySymbol,
 // ai/news/model.ts symbols mapping and the News grouping's symbol list.
 
@@ -27,6 +27,16 @@ export function storiesAbout(stories, symbols = null) {
     }
   }
   return out;
+}
+
+/** The stories about one symbol (the News page's `?symbol=` filter): those that name it, and, because an index is rarely
+ *  tagged, those whose headline names it (or `aliases`, e.g. "NIFTY 50") as a word. Story order kept; [] for no symbol. */
+export function storiesOn(stories, symbol, aliases = []) {
+  const sym = String(symbol || '').trim().toUpperCase();
+  if (!SYMBOL.test(sym)) return [];
+  const named = new Set(storiesAbout(stories, [sym]).get(sym) || []);
+  const words = [sym, ...aliases.map(a => String(a).toUpperCase())].map(w => new RegExp(`(^|[^A-Z0-9&])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^A-Z0-9&]|$)`));
+  return (stories || []).filter(s => named.has(s) || words.some(re => re.test(String(s?.title || '').toUpperCase())));
 }
 
 /** The trader's symbols on the Desk monitor: the underlyings of the open trades and of the ideas waiting. */

@@ -2,6 +2,7 @@
 // T-398 Live chart: chart-first. Symbol rail (My trades, Ideas, Indices, any stock), toolbar
 // (symbol, Premium/Underlying, range, timeframe), one chart instance updated with setData (never recreated), context
 // panel (indicators, levels, on this symbol). Read-only: no order code, nothing here is a buy or sell signal.
+import {fixed} from '@/lib/ui-core/money.js';   // T-2507: the one price format (was chart/model.js fmtPrice)
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { serverBaseUrl } from '@/lib/backend-transport';
@@ -17,7 +18,7 @@ import {
   CHART_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, rangeForTimeframe, timeframeForRange, seriesPoints,
 } from '@/lib/chart-history';
 import { chartNow, deriveChart } from './derive';
-import { chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, defaultSelection, fmtPrice, historyRequest, inFreeze, isIntraday, indexPicks, istDate, railModel, readoutText, resolveView } from './model';
+import { chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, defaultSelection, historyRequest, inFreeze, isIntraday, indexPicks, istDate, railModel, readoutText, resolveView } from './model';
 import { pairForTrade, paneLevels, resolvePair, timesSignature, withWhitespace } from './pairing';
 import { deskSections } from './desk-list';
 import { useShellSession } from '@/lib/shell-session';
@@ -27,7 +28,6 @@ import { liveBar, nextLiveCandle, liveIntervalSeconds, liveOhlcText } from './li
 import { LiveChartView } from './LiveChartView';
 import { drawnLines, drawnMarkers, sessionDividers, paintPriceLines, parseChartLink, parseReplayLink, replayLines, replayNote } from './display';
 import { chartToggleDefaults, flipToggle, readChartToggles, writeChartToggles } from './toolbar-model';
-import { readLearn } from '@/components/shell/teaching';
 import { oiOverlay, oiSymbol } from './oi-levels';
 import { INSIGHT_QUERIES } from '@/hooks/useMarketInsight';
 import { CHART_INDICATORS as INDICATORS, supertrendColor } from './catalogue';
@@ -115,7 +115,6 @@ export default function LiveChart({ config }) {
   // T-2340: the toolbar's switches (toolbar-model.js): indicators, level groups and the show groups, kept per viewer
   const [toggles, setToggles] = useState(chartToggleDefaults);
   const { indOn, groupsOn, show, oiOn } = toggles;
-  const [learn, setLearn] = useState(false);   // the shell's Learn mode (header ? menu), read once on mount
   const [showTable, setShowTable] = useState(false);
   const [readout, setReadout] = useState('');
   const [stock, setStock] = useState('');
@@ -135,7 +134,6 @@ export default function LiveChart({ config }) {
   const prefsLoaded = useRef(false);
   useEffect(() => {
     setToggles(readChartToggles(window.localStorage));
-    setLearn(readLearn());
     prefsLoaded.current = 'loading';
   }, []);
   useEffect(() => {
@@ -620,7 +618,7 @@ export default function LiveChart({ config }) {
     const price = Number(level?.price);
     if (!Number.isFinite(price) || price <= 0) return;
     pendingFocusRef.current = level;
-    setFocusedLevel({ price, label: `${level.title} at ${fmtPrice(price)}` });
+    setFocusedLevel({ price, label: `${level.title} at ${fixed(price)}` });
     if (focusPriceScale(chartRef.current, level)) pendingFocusRef.current = null;
   }, []);
   const shownLines = drawnLines(d.lines, show);
@@ -633,7 +631,7 @@ export default function LiveChart({ config }) {
       liveStatus={chartStreamStatus} liveCandleTime={liveCandle?.time} liveOhlc={liveOhlcText(drawnLive)} staleSeconds={config?.staleSeconds ?? null}
       sessionDividerDate={(() => { const dates = [...new Set(d.closed.map(c => istDate(c.time)))]; return dates.length > 1 ? dates[0] : undefined; })()}
       trendState={(d.trend?.lines || []).map(l => `${l.id}:${l.broken ? 'broken' : 'intact'}`).join(' ') || undefined}
-      indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggle={b => setToggles(prev => flipToggle(prev, b.kind, b.id))} learn={learn} oiOn={oiOn} oiSymbol={oiSym} oi={oi} loading={loading} painted={paintedKey === key} note={[replayLink && view?.chartSymbol === replayLink.symbol ? replayNote(replayLink) : '', note].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
+      indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggle={b => setToggles(prev => flipToggle(prev, b.kind, b.id))} oiOn={oiOn} oiSymbol={oiSym} oi={oi} loading={loading} painted={paintedKey === key} note={[replayLink && view?.chartSymbol === replayLink.symbol ? replayNote(replayLink) : '', note].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
       pair={pair} peerLevels={peerLevels} decided={decided} onFocusLevel={focusLevel} timeSync={timeSync}
       onAligned={times => setAlignTimes(prev => (prev?.key === `${key}|${pairKey}` && timesSignature(prev.times) === timesSignature(times) ? prev : { key: `${key}|${pairKey}`, times }))}
       historyStart={d.closed[0]?.time} nowMs={nowSec * 1000} marketClosed={marketShut}

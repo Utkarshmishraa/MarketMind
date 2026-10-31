@@ -700,3 +700,34 @@ Endpoints: `GET /api/broker/kite/status`, `POST /api/broker/kite/complete`.
 | KCB-04 | Countdown "Returning to Settings in 3s" → /system | page | → System › Kite tab | MOVED |
 | KCB-05 | "Open Kite login again" link | page | same | KEPT |
 | KCB-06 | "Back to System" + "Log in only on the live desk PC" warning | page | same | KEPT |
+
+## 16. T-2507 one job per page (owner 31 Oct 2026, docs/designs/T-2507-one-job-per-page.md section 8)
+
+Moves and deletions of wave 2. Each deletion is the owner's design decision (one home per fact); the fact stays on its home.
+
+| ID | Feature | Was | Now | Status |
+|---|---|---|---|---|
+| INS-18 | "<index> today" card (day range, gap, breadth, spot timeline) | Options card | Dashboard index cards (index-day, the Dashboard's fact) | DELETED (owner, T-2507) |
+| INS-19 | Rules · Reference | Options card | "Rules and reference" drawer, from the Find a contract card | MOVED |
+| INS-31 | Near-price signals in plain words ("Calls being written at 25,050", lib/option-context) | Near-the-money counts card | Options card "Near-price signals" | MOVED (new words) |
+| INS-32 | Find a stock or option contract ("nifty nov 23000 ce") | picker above the page | Options card "Find a contract" | MOVED |
+| INS-33 | News on the symbol | research "News" card | link "News on <symbol> ›" to /news?symbol= | MOVED (link) |
+| INS-34 | Price card, Key levels card (walls, max pain, idea levels), Options picture card, Max pain card, OI share KPI | Options research / cards | header (price), Charts and Desk (levels), Options KPIs and ladder marker (walls, max pain, puts vs calls) | DELETED (owner, T-2507) |
+| CHART-06 | Level groups | toolbar groups | the "Lines" menu (three menus: Lines, Indicators, Options lines) | MOVED |
+| CHART-26 | Last candle time | KPI "Last candle" | the chart corner, with its age | MOVED |
+| CHART-27 | Ideas on this symbol | "On this symbol" card | card "Past ideas on this symbol" | MOVED |
+| CHART-28 | Option chain card (walls, max pain, PCR), "Levels drawn" table, On this symbol fills / P&L / MIA levels, Learn card | Charts cards | Options (walls), the one Trade levels list, Trades trade file ("Open in Trades ›"), the Help fold under the chart | DELETED (owner, T-2507) |
+| NEWS-19 | Market-wide stories (was "India effect, no stock named" + "Market-wide") | two News cards | one card and KPI "Market-wide" | MERGED |
+| NEWS-20 | Biggest move / Newest on yours / India effect / Newest story KPIs | News KPI strip | the row's move; KPIs Your trades and holdings, Watchlist and ideas, Market-wide, Newest, Feed | DELETED (owner, T-2507) |
+| TRD-16 | Fills sync | status pill | "Fills synced HH:MM" card footer (data-testid=fills-sync) | MOVED |
+| TRD-18 | Reconcile | status pill | a `<summary>` in the Trades list footer (data-testid=reconcile-state) | MOVED |
+| TRD-39 | Evening notes with screenshots | System › Checks notes form | Trades › History › "Journal and evening notes" (#evening-notes, data-testid=evening-notes) | MOVED |
+| PORT-23 | Holdings "Needs a look" KPI | – | Holdings KPI (data-kpi=needs) | NEW |
+| PORT-21 | Holdings Cash and Imported-list KPIs | Holdings KPI strip | cash: Desk › Size (money needed per lot); the imported list stays on its card | DELETED (owner, T-2507) |
+| DASH-16 | "My day, net" KPI and its drawer | Dashboard KPI | Trades KPI "Net today" (the home of net today) | DELETED (owner, T-2507) |
+| DASH-26 | "To approve on the Desk" card rows | Dashboard card | one line "N waiting ›" (data-testid=desk-waiting, DASH-41) linking the Desk | MOVED (link) |
+| DASH-29 | "Open the desk" link | Dashboard card | the "N waiting ›" line (DASH-41) | MERGED |
+| DASH-33..36 | KPIs Opening gap, Market trend, Next event, News on your trades | – | Dashboard KPI strip (data-kpi gap, trend, event, news) | NEW |
+| DASH-37..40 | Cards NIFTY plan, Bank NIFTY today, Events, phase card (Morning brief / Yesterday's result / Evening recap) | Morning brief, Levels to watch, Evening recap | Dashboard cards (data-card niftyplan, bank, events, phase) | MOVED |
+| DASH-41 | Ideas on the Desk ("N waiting ›", hidden at 0) | To approve card | Dashboard card line | NEW |
+| BT-03 | Idea families ranked | Backtest | "Idea types, ranked"; KPIs Make money, Lose money, Passed all tests, Trades tested, Results as of; Paper "Hit Target 1 before the stop" | RENAMED |

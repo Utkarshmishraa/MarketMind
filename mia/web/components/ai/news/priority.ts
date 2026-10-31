@@ -4,8 +4,7 @@
 //   mine    one row per stock you have an open position in or hold (positions first, then holdings)
 //   watch   one row per stock on your outside-call watchlist or in a live MarketMind idea today (watchlist first)
 //   other   one row per other stock in the news
-//   india   stories that name no stock but have a channel into Indian markets
-//   market  every other story that names no stock
+//   market  every story that names no stock ("Market-wide", T-2507): those with a channel into Indian markets first
 // A symbol's tie is its highest one (position > holding > watchlist > idea > other); inside a section rows go by tie,
 // then the newest story first. A row holds EVERY loaded story naming its symbol (newest first), so its count is honest.
 // The stock's move today: Kite's own day change for a holding, else the batched price read the page already has;
@@ -24,10 +23,7 @@ export interface NewsView {
   mine: SymbolRow[];
   watch: SymbolRow[];
   other: SymbolRow[];
-  india: StoryView[];
   market: StoryView[];
-  /** distinct stories naming a stock in mine or watch */
-  touching: number;
 }
 
 /** "RELIANCE26NOVFUT" / "NIFTY2511324500CE" / "RELIANCE" -> the stock or index it is about ("RELIANCE", "NIFTY"). */
@@ -130,12 +126,12 @@ export function groupBySymbol(stories: ReadonlyArray<StoryView>, mine: Mine = {}
     watchlist: new Set(mine.watchlist || []), idea: new Set(mine.ideas || [])};
   const moves = mine.moves || new Map<string, number>();
   const bySym = new Map<string, StoryView[]>();
-  const india: StoryView[] = [], market: StoryView[] = [];
+  const market: StoryView[] = [];
   // an index, commodity or currency is a row only when it is yours (an index position); otherwise the story is market news
   const rowSymbols = (story: StoryView) => story.symbols.filter((sym) => symbolKind(sym) === 'stock' || Object.values(sets).some((set) => set.has(sym)));
   for (const story of stories) {
     const named = rowSymbols(story);
-    if (!named.length) { (story.india ? india : market).push(story); continue; }
+    if (!named.length) { market.push(story); continue; }
     for (const sym of named) {
       const list = bySym.get(sym) || [];
       if (!list.some((s) => s.key === story.key)) list.push(story);
@@ -154,15 +150,8 @@ export function groupBySymbol(stories: ReadonlyArray<StoryView>, mine: Mine = {}
   rows.sort((a, b) => TIES.indexOf(a.tie) - TIES.indexOf(b.tie) || ms(b.newestAt) - ms(a.newestAt) || a.symbol.localeCompare(b.symbol));
   const mineRows = rows.filter((r) => r.tie === 'position' || r.tie === 'holding');
   const watchRows = rows.filter((r) => r.tie === 'watchlist' || r.tie === 'idea');
-  const touching = new Set([...mineRows, ...watchRows].flatMap((r) => r.stories.map((s) => s.key))).size;
   return {mine: mineRows, watch: watchRows, other: rows.filter((r) => r.tie === 'other'),
-    india: india.sort(newestFirst), market: market.sort(newestFirst), touching};
-}
-
-/** The stocks of yours (mine + watch rows) with a move today known, biggest move (either way) first. */
-export function biggestMove(view: Pick<NewsView, 'mine' | 'watch'>): SymbolRow | null {
-  const known = [...view.mine, ...view.watch].filter((r) => typeof r.move.pct === 'number');
-  return known.sort((a, b) => Math.abs(b.move.pct as number) - Math.abs(a.move.pct as number))[0] || null;
+    market: market.sort((x, y) => Number(Boolean(y.india)) - Number(Boolean(x.india)) || newestFirst(x, y))};
 }
 
 /** The symbols the page should ask prices for: every stock of yours in the news that Kite's holdings did not already

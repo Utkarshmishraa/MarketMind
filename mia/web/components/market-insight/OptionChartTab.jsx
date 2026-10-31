@@ -8,7 +8,8 @@ import { underlyingIdentity } from '@/components/chart/pairing';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
 import { BtnGroup, BuildupPill, DataStateBar, Panel, Pill, Stat } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
-import { DASH, fixed, isNum, lakhs, rupees, strike as fmtStrike } from './lib/format';
+import { DASH, isNum, lakhs, strike as fmtStrike } from './lib/format';
+import { exactMoney, fixed } from '@/lib/ui-core/money.js';
 import { SYMBOLS } from './lib/labels';
 
 // Original option_chart.js (OPTION PINESCRIPT CHART): index, CALLS / PUTS, ATM ± 2 strike pills (strike, tag, LTP,
@@ -59,7 +60,7 @@ export function OptionChartView({ symbol, setSymbol, optionType, setOptionType, 
             const o = ottFor(atm.data, symbol, c.strike, optionType);
             return (
               <button key={c.strike} type="button" className={s.btn} aria-pressed={c.strike === strike} onClick={() => setStrike(c.strike)}>
-                <strong>{fmtStrike(c.strike)}</strong> <Pill>{c.strike_tag}</Pill> {rupees(c.ltp, 1)}{' '}
+                <strong>{fmtStrike(c.strike)}</strong> <Pill>{c.strike_tag}</Pill> {exactMoney(c.ltp, { digits: 1 })}{' '}
                 <span className={s.tiny}>{o?.opt_above_ott === true ? '▲ OTT' : o?.opt_above_ott === false ? '▼ OTT' : 'OTT n/a'}</span>
               </button>
             );
@@ -69,7 +70,7 @@ export function OptionChartView({ symbol, setSymbol, optionType, setOptionType, 
       </Panel>
       <Panel title={`${label} (5-min option chart)`} actions={<Pill tone={ott?.opt_above_ott ? 'bull' : 'neutral'}>{trigger}</Pill>}>
         <div className={s.stats}>
-          <Stat label="Option premium (LTP)" value={rupees(contract?.ltp ?? last?.close)} sub={contract ? `bid ${rupees(contract.bid)} / ask ${rupees(contract.ask)}` : last ? 'last candle close' : undefined} />
+          <Stat label="Option premium (LTP)" value={exactMoney(contract?.ltp ?? last?.close)} sub={contract ? `bid ${exactMoney(contract.bid)} / ask ${exactMoney(contract.ask)}` : last ? 'last candle close' : undefined} />
           <Stat label="OTT line" value={DASH} sub="The data service sends no option OTT line value" />
           <Stat label="Distance from OTT" value={isNum(ott?.opt_distance) ? `+${fixed(ott.opt_distance, 2)} pts` : DASH} sub={ott ? trigger : 'Strike outside the ATM ± 2 signals'} />
           <Stat label="Open interest (OI)" value={lakhs(contract?.oi ?? last?.oi)} sub={`change ${lakhs(contract?.oi_chg, { sign: true })} (vs previous session close)`} />

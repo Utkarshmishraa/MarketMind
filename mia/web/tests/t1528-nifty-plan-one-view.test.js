@@ -3,12 +3,10 @@
 // "STALE · 45 s" on the Dashboard and "STALE · 0 min" on the Desk. T-2507: the Dashboard says the bias as its Market
 // trend KPI (model.js marketTrend), the plan card the levels. SIMULATED fixture, fixed clock.
 import {describe, expect, it} from 'vitest';
-import {createRequire} from 'node:module';
 import {niftyPlanView} from '../components/dashboard/NiftyPlanCard.jsx';
 import {marketTrend} from '../components/dashboard/model.js';
 import {planLevels, planSide} from '../lib/ui-core/nifty-plan.js';
 
-const W = createRequire(import.meta.url)('../lib/desk-logic/desk-watch.js');
 const NOW = Date.parse('2026-10-26T11:00:00+05:30');
 const plan = (status, staleAgoS) => ({
   bias: {value: 'TREND_UP', as_of: new Date(NOW - staleAgoS * 1000).toISOString(), stale: staleAgoS > 0},
@@ -17,21 +15,20 @@ const plan = (status, staleAgoS) => ({
     {session: '2026-10-22', set_at_ist: '09:30', status: 'LAPSED', window_closes_ist: '10:15', levels: {}}],
 });
 
-describe('one NIFTY plan view for Dashboard and Desk', () => {
+describe('one NIFTY plan view (Dashboard; the Desk links to it)', () => {
   it.each([['PENDING', 0], ['APPROVED', 45], ['LAPSED', 7300], ['REJECTED', 200]])('status %s, bias stale %i s', (status, ago) => {
     const web = niftyPlanView(plan(status, ago));
     const trend = marketTrend({session_plan: plan(status, ago)}, NOW);
-    const desk = W.sessionPlanView(plan(status, ago), NOW);
-    expect(desk.status).toBe(web.status);
-    if (trend.stale) expect(desk.rows[0][1].endsWith(` · ${trend.stale}`)).toBe(true);
-    else expect(desk.rows[0][1]).not.toContain('STALE');
-    expect(desk.history.map(h => h.split(' · ').at(-1))).toEqual(web.history.map(h => h.status));
+    const WORDS = {PENDING: 'window open until 10:15', APPROVED: 'approved', LAPSED: 'window closed 10:15', REJECTED: 'rejected'};
+    expect(web.status).toBe(WORDS[status]);
+    expect(Boolean(trend.stale)).toBe(ago > 0);
+    expect(web.history.map(h => h.status)).toEqual(['approved', 'closed 10:15']);
   });
 
   it('the words themselves: lower case status, whole-minute stale age', () => {
     expect(niftyPlanView(plan('APPROVED', 45))).toMatchObject({status: 'approved'});
     expect(marketTrend({session_plan: plan('APPROVED', 45)}, NOW)).toMatchObject({value: 'Trend up', stale: 'STALE · 1 min'});
-    expect(W.sessionPlanView(plan('LAPSED', 7300), NOW).status).toBe('window closed 10:15');
+    expect(niftyPlanView(plan('LAPSED', 7300)).status).toBe('window closed 10:15');
   });
 
   // T-2507 (design 8.1): one reader of the plan's two levels for the Dashboard card and the Desk's "Against the plan"

@@ -10,7 +10,6 @@ const FORMATTERS = [
   'mia/web/lib/desk-logic/desk-model.js',
   'mia/web/lib/desk-logic/desk-view.js',
   'mia/web/lib/desk-logic/desk-watch.js',
-  'mia/web/lib/desk-logic/context-panel.js',
 ];
 
 test('T-959 Desk age thresholds live in desk-format.js', () => {

@@ -17,8 +17,7 @@ import {useQuery} from '@tanstack/react-query';
 import {QUERY_KEYS} from '@/hooks/query-core';
 import {fetchShellMachine} from '@/lib/use-shell-status';
 import {deskKpis} from './desk-kpis';
-import {sentenceMoney} from '@/lib/ui-core/money.js';
-import {M, V, ackState, deskReadOnly} from './desk-core';
+import {M, V, REVIEW, ackState, deskReadOnly} from './desk-core';
 import {useCaseDetail, useDeskNow, useDeskReads, useDeskRefresh} from './useDeskReads';
 import {useDeskActions} from './useDeskActions';
 import {useAiCore} from './AiNote';
@@ -41,8 +40,22 @@ import {useDeskInPage} from '@/components/alerts-global/desk-presence';
 import {DeskHelp, DeskTour, TourChip, useDeskKeys, useDeskTour} from './DeskKeys';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import {readLearn, writeLearn} from '@/components/shell/teaching';
-import DeskPriorAlerts from './DeskPriorAlerts';
 import DeskOutsideWatchlist from './DeskOutsideWatchlist';   // T-2435 your watchlist of outside calls
+
+/** T-2507 (design 8.4.6): when this viewer last looked at the Desk (per-viewer convenience, this browser only): read once
+ *  on arrival, written when the page is hidden or left. null = no earlier look known. */
+export const LAST_LOOK_KEY = 'mia.desk.lastLook';
+function useLastLook() {
+  const [since] = useState(() => { try { const v = Number(window.localStorage.getItem(LAST_LOOK_KEY)); return v > 0 ? v : null; } catch { return null; } });
+  useEffect(() => {
+    const save = () => { try { window.localStorage.setItem(LAST_LOOK_KEY, String(Date.now())); } catch { /* convenience only */ } };
+    const onHide = () => { if (document.visibilityState === 'hidden') save(); };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', save);
+    return () => { save(); document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', save); };
+  }, []);
+  return since;
+}
 
 /** T-1261: how long an Alerts-button focus flashes its card (or shows "No active alerts"): 3 s, under 3 flashes a second. */
 export const FOCUS_FLASH_MS = 3000;
@@ -57,35 +70,44 @@ function RowButtons({rows, empty, extra, onSelect}) {
 
 function kpiDetail(k, desk, reads, now, onSelect) {
   const lane = id => desk.lanes.find(l => l.id === id) || {rows: [], total: 0};
-  if (k.id === 'open') return <RowButtons rows={lane('active').rows} empty={M.laneEmpty('active')} onSelect={onSelect} />;
+  if (k.id === 'decide') return <RowButtons rows={lane('decide').rows} empty={lane('decide').empty || M.laneEmpty('decide')} onSelect={onSelect} />;
   if (k.id === 'watch') return <RowButtons rows={lane('watch').rows} empty={M.laneEmpty('watch')} extra={r => r.desk?.reason || r.chip?.text || ''} onSelect={onSelect} />;
-  if (k.id === 'decide') {
+  if (k.id === 'alerts') {
     const d = M.deskDayLine(desk, reads.monitor), s = reads.monitor?.alert_stats;
-    return <div><RowButtons rows={lane('decide').rows} empty={lane('decide').empty || M.laneEmpty('decide')} onSelect={onSelect} /><h3>Today</h3><p className={styles.notice}>{d.text}</p>
+    return <div data-testid="desk-alerts-detail"><p className={styles.notice}>{d.text}</p>
       {s ? <p className={styles.notice}>{`Alert load: ${s.current_window} alerts in the last ${s.window_minutes} min (${String(s.level).toUpperCase()})`}</p> : null}
       {d.details.map((l, i) => <p key={i} className={styles.notice}>{l.text}</p>)}
       {d.details.length ? <p className={styles.state}>{d.details[0].why}</p> : null}
       {d.kept.rows.length ? <div><p className={styles.state}>{`Kept for review (not sent to you): ${d.kept.rows.length}${d.kept.more ? ` newest of ${d.kept.rows.length + d.kept.more}` : ''}`}</p>
         {d.kept.rows.map((r, i) => <p key={i} className={styles.notice}>{r.text}</p>)}</div> : null}
       <p className={styles.notice}>{d.info ? `${d.info} ` : 'No info alerts today. '}<ReviewAt section="alerts" title="Review → Alert history: every alert today">Alert history</ReviewAt></p>
-      <p className={styles.notice}>{V.DECIDE_NOTE}</p><DeskPriorAlerts reads={reads} /></div>;
+      <p className={styles.notice}>{V.DECIDE_NOTE}</p></div>;
   }
-  if (k.id === 'losses') {
-    const loss = k.loss;
-    return <div data-testid="loss-warning" data-state={loss?.state} title={loss?.tip}>{loss
-      ? <><p className={styles.notice}>{`⚠ ${loss.head || (loss.state === 'WARN' ? 'Loss warning' : 'Loss check unknown')}: ${loss.text}`}</p><p className={styles.advisory}>{loss.advisory}</p></>
-      : <><p className={styles.notice}>No loss warning today.</p><p className={styles.advisory}>{M.ADVISORY_TEXT}</p></>}</div>;
+  if (k.id === 'room') {
+    const loss = M.lossPatternBanner(reads.riskDay?.pattern || null, now);
+    return <div data-testid="desk-room-detail"><p className={styles.notice}>{[k.value, k.change].filter(Boolean).join(' · ') || k.reason}</p>
+      {loss ? <p className={styles.notice}>{`${loss.head || 'Loss check unknown'}: ${loss.text}`}</p> : null}
+      <p className={styles.advisory}>{M.ADVISORY_TEXT}. Your net today, after charges, is on Trades.</p>
+      <a className="ui-btn" href="/personal-trades">Trades ›</a></div>;
   }
-  if (k.id === 'nifty') return <NiftyDrawer />;   // T-1601: bias, session plan and context (reads the live Desk)
-  if (k.id === 'daynet' && k.dayNet) {
-    const dn = k.dayNet;
-    return <div data-testid="desk-day-net-detail"><p className={styles.notice}>{`Day net ${sentenceMoney(dn.value)} = ${dn.partsLine} (${dn.label || 'as of unknown'})`}</p>
-      {dn.m2mLine ? <p className={styles.state}>{dn.m2mLine}</p> : null}
-      {dn.reason ? <p className={styles.state}>{dn.reason}</p> : null}<p className={styles.advisory}>{dn.source || ''}</p></div>;
-  }
+  if (k.id === 'nifty') return <NiftyDrawer />;   // T-1601: bias and context (reads the live Desk); the plan lives on the Dashboard
   return null;
 }
 
+/** T-2507: `?review=alerts|today` opens the Review on that section (the alert rail's "see all", the Dashboard's "Ideas today"). */
+function ReviewFromUrl({src, now}) {
+  const drawer = useDrawer();
+  const done = useRef(false);
+  useEffect(() => {
+    if (done.current) return;
+    done.current = true;
+    const section = REVIEW.sectionFromSearch(window.location.search);
+    if (!section) return;
+    try { window.localStorage.setItem(REVIEW_KEY, section); } catch { /* preference only */ }
+    openReview(drawer, src, now);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
 
 const openReview = (drawer, src, now) => drawer.open({id: 'desk-review', title: 'Review', body: <ReviewDrawer src={src} now={now} />});
 /** A button that opens the Review on one section (the old Desk's "Alert history" in the Decide drawer). */
@@ -131,6 +153,7 @@ export default function DeskApp() {
   const reads = useDeskReads({outcomes: phase === 'closed' || selectedKind.current === 'closed'});
   const test = useDeskTest();
   const phoneTab = usePhoneTab();
+  const lastLook = useLastLook();
   useDeskInPage();
   // the page renders only in the browser (app/orchestrator/page.jsx picks the Desk in an effect), so the first render knows the screen
   // T-1917: the shell's machine read (shared cache) says whether this request may act (a tester never may)
@@ -230,9 +253,10 @@ export default function DeskApp() {
   const kpis = deskKpis(desk, reads, now).map(k => ({...k, detail: kpiDetail(k, desk, reads, now, setSelected)}));
   const loading = !reads.monitor && !reads.monitorError;
   // T-1607: the old Desk's state lines; T-1645: + its tools-line pills as lines: the alert load (amber / red), the advisory
-  // entry count once reached, "backtest results not current" (T-978)
+  // entry count once reached; T-2507: the losing-streak warning (advisory). Backtest staleness rides on each idea's Past
+  // results chip, not a banner.
   const lines = [...V.stateLines({desk, monitor: reads.monitor, monitorError: reads.monitorError, src, now}), V.alertLoadLine(reads.monitor),
-    V.entriesLine(M.stripFacts(src, now, desk.phase)), V.backtestLine(reads.dayPolicy)].filter(Boolean);
+    V.entriesLine(M.stripFacts(src, now, desk.phase)), V.lossLine(M.lossPatternBanner(reads.riskDay?.pattern || null, now))].filter(Boolean);
   const back = useCallback(() => setSelected(null), []);
   usePhoneBack(env.phone && Boolean(row), back);
   useAlertMarks(desk, {test: test.on, readOnly: env.readOnly});
@@ -248,7 +272,7 @@ export default function DeskApp() {
   useEffect(() => { setPageTitle(M.composeTitle(crit, null, baseTitle()).title); }, [crit]);
   useEffect(() => () => setPageTitle(null), []);
   const list = <DeskList desk={env.phone ? phoneTab.list(desk) : desk} selected={selected} flash={focusMark?.key || null} glossary={glossary} onSelect={setSelected} bp={env.bp} phone={env.phone} folds={folds} setFold={setFold}
-    isAcked={isAcked} laneFoot={lane => <CapLine lane={lane} test={test} />} />;
+    isAcked={isAcked} laneFoot={lane => <CapLine lane={lane} test={test} />} since={lastLook} />;
   const top = (
     <>
       <DeskOutsideWatchlist />
@@ -263,22 +287,23 @@ export default function DeskApp() {
       <TestBanner test={test} />
       {/* T-1607: the Desk's state lines, urgent first (desk-view.js stateLines, as the old Desk) */}
       {lines.map(ln => <p key={ln.key} className={styles.stateline} data-tone={ln.tone} role={ln.tone === 'bad' ? 'alert' : 'status'} title={ln.title}
-        data-testid={ln.key === 'mon' ? 'desk-monitor-down' : `desk-state-${ln.key}`}>{ln.text}</p>)}
+        data-testid={ln.key === 'mon' ? 'desk-monitor-down' : ln.key === 'loss' ? 'loss-warning' : `desk-state-${ln.key}`}>{ln.text}</p>)}
       {focusMark?.none ? <p className={styles.stateline} role="status" data-testid="desk-focus-none">{NO_ACTIVE_ALERTS}</p> : null}
       <DeskTour tour={tour} />
       <DeskKeys ctx={keyCtx} tour={tour} src={src} now={now} />
+      <ReviewFromUrl src={src} now={now} />
       <AlertLine desk={desk} isAcked={isAcked} actions={actions} readOnly={env.readOnly} onSelect={setSelected} />
       <DeskChartKeys row={row} test={test.on} />
       {env.phone && !row ? <><PhoneTabs desk={desk} tab={phoneTab.tab} onTab={phoneTab.setTab} />{list}</> : null}
-      {row && head ? <DeskCase row={row} head={head} steps={steps} readOnly={env.readOnly} actions={actions} test={test.on} onBack={env.phone ? back : null}
-        now={now} staleAfterS={reads.monitor?.config?.quote_stale_seconds ?? null} learn={learn} />
+      {row && head ? <DeskCase row={row} head={head} steps={steps} readOnly={env.readOnly} actions={actions} test={test.on} onBack={env.phone ? back : null} />
         : env.phone ? null : <p className={styles.empty} data-testid="desk-case-empty">{loading ? 'Loading desk…' : 'Select a row'}</p>}
       {row && row.src?._detail === 'error' ? <p className={styles.note} title={`GET /inbox/${row.src.event_id}: ${row.src._detail_reason || 'network'}`}>Evidence read failed · retrying</p> : null}
     </>
   );
   const live = useMemo(() => ({desk, reads, src, now, select: setSelected, readOnly: env.readOnly, setTest: test.set, showTestRun: test.pick}), [desk, reads, src, now, env.readOnly, test.set, test.pick]);   // T-1601: what drawers read
   const boot = useBootHold(env.phone, reads, test.capAnswered);   // T-937: the phone shows the Desk once, settled
-  const cards = row && T ? caseCards(row, {T, steps, glossary, isAcked, actions, monitor: reads.monitor, openIdea, aiCore, test: test.on, readOnly: env.readOnly, learn}) : undefined;
+  const cards = row && T ? caseCards(row, {T, steps, head, glossary, isAcked, actions, monitor: reads.monitor, openIdea, aiCore, test: test.on, readOnly: env.readOnly, learn,
+    phone: env.phone, budget: reads.budget, riskDay: reads.riskDay, plan: reads.plan, indices: reads.indices, now, staleAfterS: reads.monitor?.config?.quote_stale_seconds ?? null}) : undefined;
   return (
     <div ref={rootRef} className={styles.root} data-testid="react-desk" data-boot={boot} data-case={row ? row.key : ''} data-test={test.on ? 'true' : undefined} data-phone={env.phone ? 'true' : undefined} data-pending={row?.src?._detail === 'loading' ? 'detail' : ''}>
       <BootMask state={boot} />

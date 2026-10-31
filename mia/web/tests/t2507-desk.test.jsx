@@ -1,0 +1,170 @@
+// T-2507 wave 2 B (owner 31 Oct 2026, docs/designs/T-2507-one-job-per-page.md 8.1, 8.2 Desk, 8.4, 8.6): the Desk answers
+// "which idea do I take, watch or reject, and how big?". Behaviour on SIMULATED data with a fixed clock; each block fails
+// on the old code (day net / open trades / losses KPIs, "Watch only", no Size, Room today, Against the plan, Past results
+// chip, expiry words, new-since count or ?review= target; the Review Today day summary; the phone's full case).
+import {createRequire} from 'node:module';
+import {describe, expect, it} from 'vitest';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {roomToday} from '../lib/room-today.js';
+import {deskKpis} from '../components/desk/desk-kpis.js';
+import {PHONE_CARDS, caseCards} from '../components/desk/deskCards.jsx';
+
+const require = createRequire(import.meta.url);
+const M = require('../lib/desk-logic/desk-model.js');
+const V = require('../lib/desk-logic/desk-view.js');
+const REVIEW = require('../lib/desk-logic/desk-review.js');
+const AI = require('../lib/desk-logic/desk-ai.js');
+const {sizeView} = require('../lib/desk-logic/size-view.js');
+const {againstPlan} = require('../lib/desk-logic/against-plan.js');
+
+const NOW = Date.parse('2026-10-28T05:00:00Z');   // Wed 28 Oct 10:30 IST
+const at = min => new Date(NOW - min * 60000).toISOString();
+const card = (id, min, over = {}) => ({event_id: `E-${id}`, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', event_at: at(min),
+  payload: {symbol: 'NIFTY', event_type: 'ACTIVATED', side: 'BUY', price: 120, idea_id: id,
+    contract: {tradingsymbol: `NIFTY26N03${id}CE`, option_type: 'CE', lot_size: 75, underlying: 'NIFTY', strike: 24400, expiry: '2026-11-03'},
+    detail: {stop: 100, targets: [150, 170]}},
+  risk_gate: {verdict: 'PASS', checks: []}, ...over});
+const TAKE = card('T1', 4, {desk_action: 'TAKE', why_take: 'Risk checks pass', ready_since: at(2)});
+const W1 = card('W1', 3, {desk_action: 'WATCH', watch_reason: 'Price ran: 14% above the entry'});
+const W2 = card('W2', 50, {desk_action: 'WATCH', watch_reason: 'Price ran: 11% above the entry'});
+const W3 = card('W3', 60, {desk_action: 'WATCH', watch_reason: 'No live price: no quote'});
+// the verified session calendar from 28 Oct: Wed 28 .. Tue 3 Nov (no holiday)
+const days = ['2026-10-28', '2026-10-29', '2026-10-30', '2026-11-02', '2026-11-03'];
+const sessionDays = {days: Object.fromEntries([...days.map(d => [d, 'OPEN']), ['2026-10-31', 'WEEKEND'], ['2026-11-01', 'WEEKEND']]),
+  from: '2026-10-28', to: '2026-11-03', verified: true};
+const SILENCED = {by_segment: {FNO: {shown: 5, silenced: 0, by_reason: {}}, STOCK: {shown: 1, silenced: 0, by_reason: {}}}};
+const src = {session: {mode: 'LIVE', calendar_verified: true}, limits: {}, sessionDays,
+  monitor: {config: {}, active: [], waiting: [], alerts: [], silenced: SILENCED,
+    queue: {items: [TAKE, W1, W2, W3], blocked: [], hard_to_exit: [], held: [], notices: [], watch: []}}};
+const desk = M.buildDesk(M.srcBundle(src), {now: NOW});
+const RISK_DAY = {realised_net: -2350.4, pattern: {facts: {losses_in_a_row: 1}}, account: {live_cash: 50000}};
+
+describe('the KPI strip: Ready, Not takeable now, Alerts today, Favoured side, Room today', () => {
+  const k = deskKpis(desk, {monitor: src.monitor, riskDay: RISK_DAY, at: {monitor: NOW, riskDay: NOW}, err: {}}, NOW);
+  it('has these five tiles and no day net, open trades or losses in a row', () => {
+    expect(k.map(x => x.label)).toEqual(['Ready', 'Not takeable now', 'Alerts today', 'Favoured side', 'Room today']);
+    expect(k.map(x => x.id)).not.toEqual(expect.arrayContaining(['daynet', 'open', 'losses']));
+  });
+  it('Not takeable now names its most common reason; Alerts today counts what reached you', () => {
+    const watch = k.find(x => x.id === 'watch'), alerts = k.find(x => x.id === 'alerts');
+    expect([watch.value, watch.change]).toEqual(['3', 'price ran']);
+    expect(alerts.value).toBe('6');
+  });
+  it('Room today: the loss and the streak, no limit set, advisory', () => {
+    const room = k.find(x => x.id === 'room');
+    expect([room.value, room.change, room.state]).toEqual(['₹2,350 lost today', '1 loss in a row · no limit set', 'info']);
+  });
+});
+
+describe('Room today takes the advisory limit only from room_today (T-2509), never an old daily_budget', () => {
+  it('no limit: nothing is left; a winning day lost nothing', () => {
+    expect(roomToday({realised_net: 900, daily_budget: 18000}).value).toBe('₹0 lost today');
+    expect(roomToday({realised_net: 900, daily_budget: 18000}).left).toBeNull();
+    expect(roomToday(null).reason).toBe('risk-day not readable');
+  });
+  it('with a served limit: what is left, amber near it, red at it', () => {
+    expect(roomToday({realised_net: -4000, room_today: {limit: 10000, left: 6000}})).toMatchObject({value: '₹6,000 left', change: '₹4,000 lost today', state: 'info'});
+    expect(roomToday({realised_net: -8000, room_today: {limit: 10000, left: 2000}}).state).toBe('act');
+    expect(roomToday({realised_net: -10000, room_today: {limit: 10000, left: 0}}).state).toBe('crit');
+  });
+});
+
+describe('Size: money needed per lot states limits only and never suggests a size', () => {
+  const BUY = {cash_per_lot: 9150.5, loss_per_lot_all_in: 1612.4, loss_per_lot_at_stop: 1500, lots_that_fit_by_cash: 5,
+    at_most: {lots: 3, by: 'cash'}, kelly_full: 0.2, kelly_fractional: 0.05, alternatives: ['a smaller strike'], text: 'Lots that fit: 5', unavailable: {}};
+  it('option buying: cash per lot, risk to the stop, what the cash covers; room has no limit yet', () => {
+    const v = sizeView(BUY, {budget: {live_cash: 47000}, room: roomToday(RISK_DAY)});
+    expect(v.rows.map(r => [r.label, r.value])).toEqual([['1 lot needs (cash)', '₹9,151'], ['Risks to the stop', '₹1,612 per lot with charges'],
+      ['Cash covers', '5 lots (Kite cash ₹47,000)'], ["Today's room allows", 'No limit set']]);
+    expect(JSON.stringify(v)).not.toMatch(/at most|kelly|smaller strike|Lots that fit/i);
+    expect(v.note).toBe('You pick the size; the app never suggests one.');
+  });
+  it('option selling and futures: margin "not available yet" with the server reason (T-2509 adds margin_per_lot)', () => {
+    const v = sizeView({cash_per_lot: null, loss_per_lot_at_stop: 4000, unavailable: {margin: 'Kite order margins not allowed yet'}}, {});
+    expect(v.margin).toBe(true);
+    expect(v.rows[0]).toMatchObject({label: '1 lot needs (margin)', value: 'Not available yet: Kite order margins not allowed yet'});
+    expect(v.rows[1].value).toBe('₹4,000 per lot before charges');
+    expect(sizeView({cash_per_lot: null, margin_per_lot: 120000, lots_that_fit_by_margin: 1, loss_per_lot_at_stop: 4000, unavailable: {}}, {}).rows[0].value).toBe('₹1,20,000');
+  });
+  it("today's room allows whole lots once a limit exists", () => {
+    expect(sizeView(BUY, {room: {left: 5000}}).rows[3].value).toBe('3 lots');
+  });
+});
+
+describe('Against the plan: one line placing the idea against the day\'s NIFTY plan', () => {
+  const plan = {today: {levels: {bullish_above: 24350, bearish_below: 24180}}};
+  it('a bought call above the calls level agrees; a bought put above the puts level is not yet', () => {
+    expect(againstPlan({underlying: 'NIFTY', optionType: 'CE', side: 'BUY'}, plan, 24410).text).toBe('Plan: calls above 24,350 · now 24,410 · agrees');
+    expect(againstPlan({underlying: 'NIFTY', optionType: 'PE', side: 'BUY'}, plan, 24410)).toMatchObject({state: 'not-yet', text: 'Plan: puts below 24,180 · now 24,410 · not yet'});
+  });
+  it('segment-generic: a sold put leans up; another underlying and a missing plan say so', () => {
+    expect(againstPlan({underlying: 'NIFTY', optionType: 'PE', side: 'SELL'}, plan, 24410).state).toBe('agrees');
+    expect(againstPlan({underlying: 'BANKNIFTY', optionType: 'CE', side: 'BUY'}, plan, 1).state).toBe('other');
+    expect(againstPlan({underlying: 'NIFTY', optionType: 'CE', side: 'BUY'}, null, 1).state).toBe('no-plan');
+  });
+});
+
+describe('lanes and rows', () => {
+  it('rows carry days to expiry in the calendar\'s words', () => {
+    expect(M.rowView(desk.byKey.get('q:E-T1'), null, false).dte).toEqual({text: 'Expires in 4 sessions', today: false});
+  });
+  it('"new since HH:MM" counts the rows that arrived after your last look', () => {
+    expect(V.newSinceText(desk.lanes.find(l => l.id === 'watch').rows, NOW - 10 * 60000)).toBe('1 new since 10:20');
+    expect(V.newSinceText([], NOW)).toBe('');
+    expect(V.newSinceText(desk.lanes.find(l => l.id === 'watch').rows, null)).toBe('');
+  });
+});
+
+describe('the case: header, Past results, cards in urgency order, phone', () => {
+  const row = desk.byKey.get('q:E-T1');
+  const steps = M.caseSteps(row, M.srcBundle(src), {now: NOW});
+  const T = V.ticketOf(row, steps, M.srcBundle(src), NOW);
+  const withBt = {...M.srcBundle(src), dayPolicy: {backtest_results: {state: 'STALE', stale: true, covered_through: '2026-10-26'}}};
+  it('the header keeps the stop and how far the price is from it', () => {
+    const head = V.caseHead(row, steps, T, M.srcBundle(src), {now: NOW});
+    expect(head.cells.map(c => c.field)).toEqual(['stop', 'dist']);
+    expect(head.cells[1].label).toBe('To stop');
+  });
+  it('Past results: net per lot, trades and the date, "not current" when the night run did not finish', () => {
+    const item = {payload: {backtest_gate: {expectancy: -186, n: 1240, as_of: '2026-10-27'}}};
+    expect(M.pastResults(item).text).toBe('Past results −₹186/lot after costs · 1,240 trades · to Tue 27 Oct');
+    const head = V.caseHead({...row, src: {...row.src, ...item}}, steps, T, withBt, {now: NOW});
+    expect(head.past).toMatchObject({stale: true, tone: 'act'});
+    expect(head.past.text).toMatch(/· not current$/);
+    expect(head.measured).toBeUndefined();
+  });
+  const ctx = {T, steps, head: V.caseHead(row, steps, T, M.srcBundle(src), {now: NOW}), isAcked: () => false, actions: {}, aiCore: null, test: true,
+    readOnly: true, learn: false, budget: {live_cash: 47000}, riskDay: RISK_DAY, plan: null, indices: null, now: NOW};
+  it('cards: act now, watch, information; no Four questions, Money or Market context card', () => {
+    const ids = caseCards(row, ctx).map(c => c.id);
+    expect(ids.slice(0, 5)).toEqual(['decision', 'size', 'levels', 'plan', 'past']);
+    expect(ids).not.toEqual(expect.arrayContaining(['plain', 'money', 'context', 'risk', 'score']));
+    const titles = caseCards(row, ctx).map(c => c.title);
+    expect(titles.slice(0, 3)).toEqual(['Decision', 'Money needed per lot', 'Trade levels']);
+  });
+  it('the phone shows Decision, Size and Trade levels only', () => {
+    expect(caseCards(row, {...ctx, phone: true}).map(c => c.id)).toEqual(PHONE_CARDS);
+  });
+  it('the Size card never renders a suggested size', () => {
+    const size = caseCards({...row, src: {...row.src, sizing: {cash_per_lot: 9000, lots_that_fit_by_cash: 5, at_most: {lots: 3, by: 'cash'}, text: 'Lots that fit: 5', unavailable: {}}}}, ctx)
+      .find(c => c.id === 'size');
+    const html = renderToStaticMarkup(size.body);
+    expect(html).toContain('5 lots');
+    expect(html).not.toMatch(/at most|Lots that fit/i);
+  });
+});
+
+describe('Review and the AI note', () => {
+  it('?review=alerts|today opens that section; anything else nothing', () => {
+    expect(REVIEW.sectionFromSearch('?review=alerts')).toBe('alerts');
+    expect(REVIEW.sectionFromSearch('?x=1&review=today')).toBe('today');
+    expect(REVIEW.sectionFromSearch('?review=summary')).toBeNull();
+  });
+  it('Today is the ideas\' outcomes only (no alert counts, paper tiers or your trades)', () => {
+    expect(REVIEW.summaryView).toBeUndefined();
+    expect(REVIEW.SECTIONS.find(s => s.id === 'today').blurb).not.toMatch(/paper|your trades/i);
+  });
+  it('the AI note\'s face is its first sentence', () => {
+    expect(AI.briefText('**Calls lead.** The spread is thin; T1 is 25 points away.')).toBe('Calls lead.');
+  });
+});

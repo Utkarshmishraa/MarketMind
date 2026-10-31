@@ -1,9 +1,9 @@
 'use client';
 // T-1574: the selected row's case header in React (the old Desk's compact ticket, T-1348 / T-1480): line 1 contract,
-// side, status, horizon and at most two warnings (+n), the levels inline with the act-now facts (stop, loss at the stop,
-// distance), the advisory guard / chase sentences, line 2 the quote age, the Kite symbol with Copy, Open Kite (where YOU
-// place the order), Quick view (the shell's one Contract quick view), why?, the measured edge and the decision buttons.
-// T-2322: an option card adds one line placing its strike and underlying stop against today's OI walls (OptionWallsLine).
+// side, status, horizon (the expiry) and at most two warnings (+n); T-2507: only the stop (with the loss at it) and how
+// far the price is from it (entry, targets and the price now are the Trade levels card's); the advisory guard / chase
+// sentences; line 2 the quote age, the Kite symbol with Copy, Open Kite (where YOU place the order), Quick view (the
+// shell's one Contract quick view), why?, the Past results chip and the decision buttons.
 // Every word is desk-view.js caseHead / ticketOf on desk-model.js caseSteps. Decision support only: the buttons record a
 // decision through the same endpoints as the old Desk; nothing is ordered.
 import {useState} from 'react';
@@ -12,10 +12,9 @@ import {contractOf} from './desk-core';
 import {hasChart, useDeskChartOpen} from './DeskChart';
 import {Chip} from './DeskList';
 import StepActions from './StepActions';
-import OptionWallsLine from './OptionWallsLine';
 import styles from './Desk.module.css';
 
-export default function DeskCase({row, head, steps, readOnly, actions, test = false, onBack = null, now = Date.now(), staleAfterS = null, learn = false}) {
+export default function DeskCase({row, head, steps, readOnly, actions, test = false, onBack = null}) {
   const openChart = useDeskChartOpen(test);   // T-1601: the quick view, or the drawer chart for a TEST row / a row with no contract
   const [whyOpen, setWhyOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -39,7 +38,7 @@ export default function DeskCase({row, head, steps, readOnly, actions, test = fa
         {moreOpen ? head.more.map(w => <Chip key={w.text} text={w.text} tone={w.tone} title={w.tip} testid={w.testid} />) : null}
         {head.test ? <Chip text="TEST" tone="test" /> : null}
       </div>
-      <ul className={styles.levels} aria-label="Levels" data-testid="case-levels">
+      <ul className={styles.levels} aria-label="Stop" data-testid="case-levels">
         {head.cells.map((c, i) => (
           <li key={`${c.field}-${i}`} className={styles.lvl} data-field={c.field} data-kind={c.kind} data-state={c.state || undefined} title={c.title} aria-label={`${c.label} ${c.value}${c.sub ? ` ${c.sub}` : ''}`}>
             <span className={styles.lvlk}>{c.kind === 'stop' ? '◆ ' : c.kind === 'target' ? '┆ ' : ''}{c.label}</span>
@@ -51,8 +50,6 @@ export default function DeskCase({row, head, steps, readOnly, actions, test = fa
       {head.paperNote ? <p className={styles.note} role="status" data-testid="paper-only-note">{head.paperNote}</p> : null}
       {head.guardNote ? <p className={styles.note} role="status" data-testid="guard-note"><strong>⚠ </strong>{head.guardNote} · <span className={styles.advisory}>{head.advisory}</span></p> : null}
       {head.chaseNote ? <p className={styles.note} role="status" data-testid="chase-note" data-tone={head.chaseNote.tone}>{head.chaseNote.tone === 'act' ? <strong>⚠ </strong> : null}{head.chaseNote.text} · <span className={styles.advisory}>{head.advisory}</span></p> : null}
-      {/* T-2322: where an option's strike and underlying stop sit against today's OI walls (context only, lib/option-context.js) */}
-      {test ? null : <OptionWallsLine row={row} now={now} staleAfterS={staleAfterS} learn={learn} />}
       <div className={styles.l2} data-testid="case-line2">
         {head.age.text ? <span className={styles.state} data-field="age" data-state={head.age.state} title={head.age.title || undefined}>{head.age.text}</span> : null}
         {readOnly ? <Chip text="READ-ONLY" tone="mute" title="This screen is read-only (phone or LAN): no acknowledge, snooze, approve or reject here; act on the desk PC." /> : null}
@@ -62,7 +59,7 @@ export default function DeskCase({row, head, steps, readOnly, actions, test = fa
         {hasChart(row) ? <button type="button" className="ui-btn" data-quick-view="desk" title={qv ? 'Contract quick view in the app: chart, price, MIA and your levels (key F; Esc closes)' : 'Chart (key F), reference only: opens in the drawer; Esc closes it'}
           onClick={ev => { ev.stopPropagation(); openChart(row); }}>{qv ? 'Quick view' : 'Chart'}</button> : null}
         {head.why ? <button type="button" className="ui-btn" aria-expanded={whyOpen} title={head.why.label} aria-label={head.why.label} onClick={() => setWhyOpen(o => !o)}>why?</button> : null}
-        {head.measured ? <Chip text={head.measured.text} tone={head.measured.tone} title={head.measured.tip} aria-label={head.measured.label} data-field="measured" data-verdict={head.measured.verdict} /> : null}
+        {head.past ? <Chip text={head.past.text} tone={head.past.tone} title={head.past.tip} aria-label={head.past.label} data-field="past-results" data-stale={head.past.stale || undefined} /> : null}
         {decision && decision.actions.length ? <span className={styles.decision} role="group" aria-label="Your decision (recorded only; nothing is ordered)" data-testid="case-decision">
           <span className={styles.state}>recorded only</span>
           <StepActions step={decision} row={row} actions={actions} />

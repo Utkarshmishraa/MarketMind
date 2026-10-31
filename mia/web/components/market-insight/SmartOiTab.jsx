@@ -5,7 +5,8 @@ import MultiLine from './MultiLine';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
 import { DataStateBar, Panel, Pill, BtnGroup } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
-import { DASH, fixed, isNum, price } from './lib/format';
+import { DASH, isNum, price } from './lib/format';
+import { fixed } from '@/lib/ui-core/money.js';
 import { SYMBOLS } from './lib/labels';
 
 // Original smart_oi_view.js (SMART OI TRENDS): index, expiry, 1/3/5/15 m, Live / Historical with a date, strike range

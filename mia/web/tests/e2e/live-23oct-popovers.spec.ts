@@ -1,6 +1,5 @@
 import {test, expect, type Locator, type Page} from './support/test';
 import {mockInsightContext} from './support/config-context';
-import {AT, MONITOR, PREMARKET_PLAN, mockBackends} from './support/dashboard-fixtures';
 import {NOW, mockTrades} from './support/trades-fixtures';
 import {mockShell} from './support/shell-fixtures';
 import * as F from '../market-insight-fixtures.js';
@@ -9,6 +8,7 @@ import * as F from '../market-insight-fixtures.js';
 // "Events today (i)", Trades "Why am I seeing this?"), and the Events note was hidden under the Sectors card (it opened
 // inside the Levels card's own scroll box). Now every popover is the shared components/ui/Popover: Esc closes it and puts
 // focus back on its button, a click outside closes it, and it floats above the cards inside the viewport.
+// T-2507: the Dashboard's Levels card and its Events note are gone (the Events card has no popover).
 // SIMULATED backends (support fixtures), fixed clock. FUNCTIONAL: each opens with its words and closes both ways.
 // UX: the open note is the topmost thing at its own centre (nothing covers it) and fully on screen.
 const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
@@ -39,18 +39,6 @@ async function expectClosesBothWays(page: Page, button: Locator, note: () => Loc
   await outside.click({position: {x: 4, y: 4}});
   await expect(note()).toHaveCount(0);
 }
-
-test('Dashboard "Events today (i)": Esc and a click outside close it, focus returns, it floats above the Sectors card', async ({page}) => {
-  await page.clock.setFixedTime(new Date(AT));
-  await mockBackends(page, MONITOR, PREMARKET_PLAN, AT);
-  // T-1765: with the heatmap centred, Levels to watch is listed under More at 1366; it is tested where it is drawn
-  await page.goto('/dashboard');
-  await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
-  await page.setViewportSize({width: 390, height: 900});
-  const levels = page.locator('[data-card="plan"]');
-  const button = levels.getByRole('button', {name: 'Events details'});
-  await expectClosesBothWays(page, button, () => page.locator('#pre-info-events-today'), page.locator('body'));
-});
 
 test('Trades "Why am I seeing this?": Esc and a click outside close it, focus returns, nothing covers it', async ({page}) => {
   await mockTrades(page);

@@ -63,5 +63,5 @@ test('TEST lane: "Loading the Test-a-day run…" while the queue loads, the repl
   assert.match(shown.title, /TEST of Thu 8 Oct \(latest replay; none today\)$/);
   const none = lane(M.buildDesk({...base, testQueue: F.testQueueRows({items: []}, '2026-10-09')}, {now: NOW, test: true}));
   assert.match(none.empty, /^No TEST rows in this run at this time\./);   // T-1851: a Test-a-day run with no rows
-  assert.equal(lane(M.buildDesk(base, {now: NOW})).title, 'Watch only', 'live title unchanged');
+  assert.equal(lane(M.buildDesk(base, {now: NOW})).title, 'Not takeable now', 'live title unchanged');
 });

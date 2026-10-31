@@ -34,7 +34,7 @@ export const FIXTURE_RENDERERS = {
 };
 
 export const SCREEN_DATA = {
-  config: F.q(F.CONTEXT_CONFIG), session: F.q({ ...F.OPEN, current_date_ist: '2026-10-07' }), indices: F.q(F.INDICES), provider: F.q(F.PROVIDER),
+  config: F.q(F.CONTEXT_CONFIG), session: F.q({ ...F.OPEN, current_date_ist: '2026-10-07' }), provider: F.q(F.PROVIDER),
   oi: F.q(F.OI), atm, smartMoney: F.q(F.SMART_MONEY), chain: F.q(F.CHAIN), decision: F.q(F.DECISION),
 };
 

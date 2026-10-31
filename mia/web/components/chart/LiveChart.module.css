@@ -102,7 +102,6 @@
 .card { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
 .cardHead { margin: 0 0 8px; font-size: 12px; letter-spacing: .07em; color: var(--dim); text-transform: uppercase; font-weight: 600; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .cardHead .dim { text-transform: none; letter-spacing: 0; font-weight: 400; }
-.h3 { font-size: 14px; margin: 10px 0 4px; }
 .toggles { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .toggles li { display: inline-flex; align-items: center; gap: 3px; }
 .chip { border: 1px solid var(--line); background: var(--s2); color: var(--mu); border-radius: 999px; padding: 3px 10px; font-size: 13px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; min-height: 28px; }
@@ -277,7 +276,12 @@
 .stockForm .stockResults { position: absolute; top: 100%; left: 0; right: 0; margin-top: 4px; z-index: 40; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
 .toggleBar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
 .toggleGroup { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
-.toggleGroupLabel { font-size: 12px; letter-spacing: .05em; text-transform: uppercase; color: var(--dim); margin-right: 2px; }
+/* T-2507: the three switch menus (Lines, Indicators, Options lines); the open menu floats over the chart, never pushes it */
+.toggleMenu { position: relative; }
+.toggleMenuHead { cursor: pointer; font-size: 12px; color: var(--mu); padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; min-height: 26px; display: inline-flex; align-items: center; }
+.toggleMenu[open] > .toggleGroup { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; width: max-content; max-width: min(520px, 90vw); padding: 8px; background: var(--s1); border: 1px solid var(--line); border-radius: 8px; }
+/* T-2507: the newest closed candle's time and age in the chart corner (was the "Last candle" KPI) */
+.candleAge { position: absolute; top: 4px; right: 8px; z-index: 2; font-size: 12px; color: var(--mu); background: var(--s1); padding: 0 4px; border-radius: 4px; pointer-events: none; font-variant-numeric: tabular-nums; }
 .toggle { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; min-height: 26px; background: var(--s2); color: var(--mu); font-size: 12px; cursor: pointer; white-space: nowrap; }
 .toggle::before { content: ''; width: 7px; height: 7px; border-radius: 50%; border: 1px solid currentColor; flex: none; }
 .toggle[aria-pressed='true'] { color: var(--tx); background: var(--s3); border-color: var(--decL); }   /* no bold: a switch never changes width (CLS) */

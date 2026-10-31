@@ -1,14 +1,15 @@
 // T-2079 (live 29 Oct 03:20): the Desk banner read "⚠ Backtest results from 28 Oct · not current" with no reason while
-// 28 Oct was the last session, and the Backtest page said "older rules". Old code: desk-view backtestLine printed "not
-// current" for any stale verdict and the Backtest KPI had its own words. Now ONE wording (lib/ui-core/backtest-status.js):
-// current / rules changed (rebuild running, done ~HH:MM) / partial (which series). SIMULATED verdicts, fixed clock.
+// 28 Oct was the last session, and the Backtest page said "older rules". Now ONE wording (lib/ui-core/backtest-status.js):
+// current / rules changed (rebuild running, done ~HH:MM) / partial (which series). T-2507 (design 8.1): the Desk's banner
+// is gone; each idea's Past results chip carries the same words ("not current" on its face, the reason as its tooltip).
+// SIMULATED verdicts, fixed clock.
 import {describe, expect, it} from 'vitest';
 import {createRequire} from 'node:module';
 import {backtestStatus} from '../lib/ui-core/backtest-status.js';
 import {familyKpis} from '../components/backtesting/backtest-screens.js';
 import {familiesView} from '../components/backtesting/model.js';
 
-const V = createRequire(import.meta.url)('../lib/desk-logic/desk-view.js');
+const M = createRequire(import.meta.url)('../lib/desk-logic/desk-model.js');
 const NOW = Date.parse('2026-10-29T03:35:00+05:30');
 const SHORT = ['COROMANDEL', 'CUB', 'DATAPATTNS', 'KARURVYSYA', 'NAVINFLUOR', 'RESPONIND', 'SYRMA'];
 const base = {covered_through: '2026-10-28', expected_session: '2026-10-27', message: 'server sentence'};
@@ -17,7 +18,9 @@ const MINOR = {...base, state: 'PARTIAL', stale: false,
 const RULES = {...MINOR, rules: {state: 'CHANGED', finished_at: '2026-10-28T11:33:52+00:00',
   rebuild: {started_at: '2026-10-28T22:00:00+00:00', done: 50, total: 200, eta: '2026-10-28T22:40:00+00:00'}}};
 const PARTIAL = {...base, state: 'PARTIAL', stale: true, partial_series: {symbols: ['NIFTY 50'], count: 1, layers: ['option prices'], minor: false}};
-const line = v => V.backtestLine({backtest_results: v}, NOW);
+// the Past results chip of one idea whose backtest made +₹120 / lot over 340 trades, under the given results status
+const ITEM = {payload: {backtest_gate: {expectancy: 120, n: 340, as_of: '2026-10-28'}}};
+const line = v => { const p = M.pastResults(ITEM, backtestStatus(v, {now: NOW})); return p.stale ? {text: `⚠ ${p.tip.split('. ')[1]}`, chip: p.text} : null; };
 
 describe('T-2079 one backtest wording for the Desk and the Backtest page', () => {
   it('current with a few short series: the Desk says nothing, the page says current and names them', () => {
@@ -28,6 +31,7 @@ describe('T-2079 one backtest wording for the Desk and the Backtest page', () =>
   });
   it('rules changed: says so with the rebuild finish time, on both', () => {
     expect(line(RULES).text).toBe('⚠ Rules changed since the last run (28 Oct): rebuild running, done ~04:10');
+    expect(line(RULES).chip).toBe('Past results +₹120/lot after costs · 340 trades · to Wed 28 Oct · not current');
     const kpi = familyKpis({families: {state: 'OLDER_VERSION', families: [], freshness: RULES}, paper: undefined}).find(k => k.id === 'through');
     expect(kpi.change).toBe('rules changed');
     expect(kpi.help).toContain('Rules changed since the last run (28 Oct): rebuild running, done ~04:10');

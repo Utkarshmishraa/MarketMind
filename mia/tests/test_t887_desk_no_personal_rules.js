@@ -8,7 +8,6 @@ const path = require('node:path');
 const {test} = require('node:test');
 const dash = path.join(__dirname, '../web/lib/desk-logic');
 const M = require(path.join(dash, 'desk-model.js'));
-const rankOf = require(path.join(dash, 'alerts-fx.js')).rankOf;
 
 const PERSONAL = /\b1R\b|daily (loss )?budget|capital cap|account R|R \(acct\)/i;
 const NOW = Date.parse('2026-10-13T06:00:00Z');   // Tue 13 Oct 2026 11:30 IST (SIMULATED clock)
@@ -48,7 +47,7 @@ const src = () => ({budget: OLD_BUDGET, riskDay: OLD_RISK_DAY, session: {mode: '
 const texts = v => JSON.stringify(v, (k, x) => (typeof x === 'function' ? undefined : x));
 const hit = s => { const m = PERSONAL.exec(s); return m ? s.slice(Math.max(0, m.index - 80), m.index + 60) : null; };
 
-test('T-887: no desk step, strip, why-line or summary describes a 1R, daily budget or capital cap, even from an old server body', () => {
+test('T-887: no desk step, strip or why-line describes a 1R, daily budget or capital cap, even from an old server body', () => {
   const s = src();
   const desk = M.buildDesk(s, {now: NOW});
   const rows = desk.lanes.flatMap(l => l.rows);
@@ -64,8 +63,6 @@ test('T-887: no desk step, strip, why-line or summary describes a 1R, daily budg
   }
   assert.equal(hit(texts(M.stripFacts(s, NOW))), null, 'strip');
   assert.equal(hit(texts(M.dayStripFacts(DAY))), null, 'day strip');
-  const policy = {new_idea_sound: {summary_from_ist: '11:00', valid: true}, ranking: {available: false}};
-  assert.equal(hit(texts(M.dailySummary(s, policy, NOW, rankOf))), null, 'daily summary');
   assert.equal(hit(texts(M.GLOSSARY)), null, 'glossary');
 });
 
@@ -78,4 +75,14 @@ test('T-887: the held-size note and the level facts carry rupees only, never R a
   const sz = M.sizingFacts({entry: 100, stop: 80, lotSize: 65, budget: OLD_BUDGET, server: qItem('A', 5).sizing});
   assert.equal(sz.oneR, null); assert.equal(sz.cap, null); assert.equal(sz.oneRAvailable, null);
   assert.equal(M.dayStripFacts(DAY).giveBack.r, null);
+});
+
+test('T-887 / T-2507: Room today states the loss and the streak with no limit, even when an old body still carries a daily budget', () => {
+  // the interim until T-2509 serves an advisory room_today: no personal daily-loss limit exists, so nothing is "left"
+  const {roomToday} = require(path.join(__dirname, '../web/lib/room-today.js'));
+  const room = roomToday({...OLD_RISK_DAY, pattern: {facts: {losses_in_a_row: 2}}});
+  assert.equal(room.limit, null); assert.equal(room.left, null);
+  assert.equal(room.value, '₹1,411 lost today');
+  assert.equal(room.change, '2 losses in a row · no limit set');
+  assert.equal(hit(texts(room)), null);
 });

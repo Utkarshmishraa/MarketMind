@@ -92,7 +92,7 @@ export default function ProcessNote({ideaId, readOnly, save, lessonOnly = false,
         {lessonRecorded ? <p className={styles.state} data-testid="lesson-recorded">Lesson recorded once.</p> : null}
       </> : null}
       {newest.length ? <ol className={styles.events} aria-label="Your saved notes" data-testid="process-notes">
-        {newest.map((n, i) => <li key={`${n.recorded_at}-${i}`} data-testid="process-saved"><span className={styles.tm}>{F.hhmm(n.recorded_at)}</span><span /><span>{noteLine(n) || 'empty note'}</span></li>)}
+        {newest.map((n, i) => <li key={`${n.recorded_at}-${i}`} data-testid="process-saved"><span className={styles.tm}>{F.istClock(n.recorded_at)}</span><span /><span>{noteLine(n) || 'empty note'}</span></li>)}
       </ol> : <p className={styles.state}>No note on this idea yet.</p>}
       {notes.length > SHOWN ? <p className={styles.label}>{notes.length - SHOWN} earlier note{notes.length - SHOWN === 1 ? '' : 's'} not shown</p> : null}
       {lessonOnly ? null : readOnly ? <p className={styles.state}>Read-only screen: write your note on the desk PC.</p> : (

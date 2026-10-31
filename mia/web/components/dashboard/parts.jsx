@@ -79,23 +79,6 @@ export function IndexToday({row, phase, spark, can, selected, onSelect, prev = n
   );
 }
 
-/** Breadth as one stacked bar: advancing, unchanged (only when the quoted count is supplied), declining. */
-export function BreadthBar({breadth}) {
-  if (!isNum(breadth?.advances) || !isNum(breadth?.declines)) return null;
-  const quoted = isNum(breadth.quoted) && breadth.quoted >= breadth.advances + breadth.declines ? breadth.quoted : breadth.advances + breadth.declines;
-  if (!quoted) return null;
-  const flat = quoted - breadth.advances - breadth.declines;
-  const w = v => `${(v / quoted) * 100}%`;
-  return (
-    <span className={styles.breadthBar} role="img" data-testid="breadth-bar" data-viz
-      aria-label={`${breadth.advances} advancing, ${breadth.declines} declining${flat ? `, ${flat} unchanged` : ''} of ${quoted} quoted`}>
-      <i data-dir="up" style={{width: w(breadth.advances)}} />
-      {flat > 0 && <i data-flat style={{width: w(flat)}} />}
-      <i data-dir="down" style={{width: w(breadth.declines)}} />
-    </span>
-  );
-}
-
 // ── events: today's, and the next session's once the market has closed (model.js eventsView groups) ────────────────
 export function EventsBody({events}) {
   if (!events.groups.length) return <EmptyState state="unavailable" title="Events not available" reason={events.detail} />;

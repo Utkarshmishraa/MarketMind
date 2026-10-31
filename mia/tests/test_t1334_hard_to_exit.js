@@ -34,7 +34,7 @@ test('T-2111: a hard-to-exit card is Watch only with its liquidity reason: HARD 
   const row = d.byKey.get('q:H3');
   assert.deepEqual(row.chip, {text: 'HARD TO EXIT', tone: 'act'});
   assert.equal(row.approval.mode, 'none', 'old code: approvable with a written reason (Take with care)');
-  assert.equal(row.approval.reason, 'Watch only — do not trade: Too little volume: 2 lots (min 100).');
+  assert.equal(row.approval.reason, 'Not takeable now: Too little volume: 2 lots (min 100).');
   assert.equal(row.hardToExit, thinLine);
   assert.equal(row.soundNote, 'hard to exit: skipped, no sound');
   const lane = id => d.lanes.find(l => l.id === id);
@@ -44,10 +44,10 @@ test('T-2111: a hard-to-exit card is Watch only with its liquidity reason: HARD 
   assert.equal(M.deskDayLine(d, src({}).monitor).decide, 1, 'the day line counts only the Ideas to decide');
 });
 
-test('T-2111 lanes: My trades, Ready to take, Watch only, then the folded Finished (Take with care and Waiting for entry price are gone)', () => {
+test('T-2111 / T-2507 lanes: My trades, Ready, Not takeable now, then the folded Done today (Take with care and Waiting for entry price are gone)', () => {
   assert.deepEqual([...M.FOLDED_BY_DEFAULT], ['done']);
   assert.deepEqual([...M.FOLDED_ON_PHONE], ['watch', 'done'], 'T-2114: on a phone Watch only is folded too');
-  assert.deepEqual(M.LANES.map(l => [l.id, l.title]), [['active', 'My trades'], ['decide', 'Ready to take'], ['watch', 'Watch only'], ['done', 'Finished']]);
+  assert.deepEqual(M.LANES.map(l => [l.id, l.title]), [['active', 'My trades'], ['decide', 'Ready'], ['watch', 'Not takeable now'], ['done', 'Done today']]);
   assert.deepEqual(M.LANES.filter(l => l.footer).map(l => l.id), ['done']);
 });
 
@@ -56,7 +56,7 @@ test('a skipped hard-to-exit card counts as failed a gate, never as alerted', ()
   const line = M.silencedLine(silenced, 'FNO', {items: [card('OK4')], hard_to_exit: [thin('H4')], blocked: [card('G4', {risk_gate: {verdict: 'BLOCK', checks: []}})], held: []});
   assert.equal(line[0].gateFailed, 2, 'old code counted the thin card as alerted');
   assert.equal(line[0].alerted, 1);
-  assert.match(line[0].why, /listed under Watch only with its one blocking reason\./);
+  assert.match(line[0].why, /listed under Not takeable now with its one blocking reason\./);
   assert.match(line[0].why, /The backtest result is shown on every card as advice, never as a block/);   // owner D-011, 29 Oct (T-2261)
-  assert.match(line[0].why, /Only an idea that passes every check is Ready to take/);
+  assert.match(line[0].why, /Only an idea that passes every check is Ready,/);
 });

@@ -124,19 +124,19 @@ describe('T-2009 every lane lists its cards newest trigger time first', () => {
   });
 });
 
-describe('T-2111 Finished is the one folded footer lane; Take with care is gone', () => {
+describe('T-2111 Done today (was Finished) is the one folded footer lane; Take with care is gone', () => {
   it('is last in the lanes, folds by default, and no phase order names care or entry', () => {
     expect(R.LANES.at(-1).id).toBe('done');
     expect(R.LANES.at(-1).footer).toBe(true);
     expect(M.FOLDED_BY_DEFAULT).toEqual(['done']);
-    expect(M.FOOTER_SHORT).toEqual({done: 'Finished'});
+    expect(M.FOOTER_SHORT).toEqual({done: 'Done today'});
     const order = require('../../config/ui/order.json').desk;
     for (const phase of Object.keys(order)) expect(order[phase]).not.toEqual(expect.arrayContaining(['care']));
     for (const phase of Object.keys(order)) expect(order[phase]).not.toEqual(expect.arrayContaining(['entry']));
   });
 });
 
-describe('T-2009 the plain-answer dots and money lines draw green, orange and red', () => {
+describe('T-2009 the plain-answer dots draw green, orange and red', () => {
   const ruled = (cls, tone) => new RegExp(`\\.${cls}\\[data-tone="${tone}"\\][^{]*\\{[^}]*background`).test(CSS)
     || new RegExp(`\\.${cls}\\[data-tone="${tone}"\\][^{]*\\{[^}]*color`).test(CSS);
   it('a live card\'s RED and AMBER answers use tones the Desk CSS colours (old code: "bad" / "care", grey)', () => {
@@ -146,9 +146,8 @@ describe('T-2009 the plain-answer dots and money lines draw green, orange and re
     expect(v.dots.map(d => d.tone)).toEqual(['unk', 'crit', 'unk', 'act']);
     for (const d of v.dots.filter(x => x.tone !== 'unk')) expect(ruled('dot', d.tone), `.dot[data-tone="${d.tone}"]`).toBe(true);
     expect(ruled('dot', M.PLAIN_TONE.GREEN)).toBe(true);
-    const money = M.plainOf(LIVE_STOCK_CARD, null).rupeeLines;
-    expect(money.map(([k, , t]) => [k, t])).toEqual([['Lose at the stop', 'crit'], ['Make at T1', 'ok']]);
-    for (const [, , t] of money) expect(ruled('money', t), `.money[data-tone="${t}"]`).toBe(true);
+    // T-2507: the Money card's rupee lines are gone (the Trade levels card and the Size card hold the money)
+    expect(M.plainOf(LIVE_STOCK_CARD, null).rupeeLines).toBeUndefined();
   });
   it('an open trade\'s metric tone (R up or down) has a colour rule', () => {
     const row = lane(R.buildDesk(MIXED, {now: NOW}), 'active').rows.find(r => r.positionId === 'P1');

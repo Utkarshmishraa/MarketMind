@@ -15,7 +15,7 @@ import { FIXTURE_RENDERERS, OptionsPrint, SCREEN_DATA } from './market-insight-s
 import * as F from './market-insight-fixtures.js';
 
 // T-898 (Market Insight correctness; audit docs/reviews/2026-10/insight-audit-and-redesign-2026-10-17.md Part A). SIMULATED
-// fixtures only. Each case fails on the code before T-898.
+// fixtures only. Each case fails on the code before T-898. T-2507: Rules and reference (q4 / ref) open as the 'rules' drawer.
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MIA = path.resolve(HERE, '../..');
 const COMPONENTS = path.resolve(HERE, '../components/market-insight');
@@ -26,7 +26,7 @@ const actions = new Proxy({}, { get: () => noop });
 const UI = { bandWhy: '', aWhy: false, term: '', tour: 0, learn: false };
 const base = { session: F.OPEN, now: F.NOW };
 const page = (q, over = {}) => renderToStaticMarkup(<OptionsPrint symbol="NIFTY" symbols={['NIFTY', 'BANKNIFTY']} pair="NIFTY_BANKNIFTY" q={q}
-  strike={null} drawer={over.drawer || null} now={F.NOW} actions={actions} renderers={FIXTURE_RENDERERS} staleAfter={F.CONTEXT_CONFIG.stale_after_seconds}
+  strike={null} drawer={over.drawer ?? (['q4', 'ref'].includes(q) ? 'rules' : null)} now={F.NOW} actions={actions} renderers={FIXTURE_RENDERERS} staleAfter={F.CONTEXT_CONFIG.stale_after_seconds}
   ui={UI} data={over.data || SCREEN_DATA} />);
 const ADVICE = /\b(BUY|SELL)\b (CE|PE)/;
 
@@ -46,8 +46,8 @@ describe('T-1086 Insight last-session index move', () => {
 });
 
 describe('T-898 M20: one meaning per build-up colour', () => {
-  // The service's reading per leg: insight_data/signals.py READING (1 bullish, -1 bearish, 0 closing / non-directional).
-  const src = readFileSync(path.join(MIA, 'insight_data', 'signals.py'), 'utf8');
+  // The service's reading per leg: market_data/signals.py READING (1 bullish, -1 bearish, 0 closing / non-directional).
+  const src = readFileSync(path.join(MIA, 'market_data', 'signals.py'), 'utf8');
   const reading = {};
   for (const m of src.matchAll(/\("(CE|PE)", "([A-Z_]+)"\): \((-?\d), "/g)) reading[`${m[1]}_${m[2]}`] = Number(m[3]);
   const TONE = { 1: 'bull', '-1': 'bear' };
@@ -118,8 +118,8 @@ describe('T-898 M18: the build-up window is named', () => {
   it('band, Q2 title, Q2 answer and Q2 / Q4 meta read the same-day window', () => {
     const q1 = text(page('q1'));
     const html = page('q1');
-    // T-1402: the band's build-up counts are the Near-the-money card, which names the window
-    const band = text(html.slice(html.indexOf('data-card="atm"'), html.indexOf('</article>', html.indexOf('data-card="atm"'))));
+    // T-1402: the band's build-up counts are the Near-price signals card (T-2507), which names the window in its drawer
+    const band = text(html.slice(html.indexOf('data-card="signals"'), html.indexOf('</article>', html.indexOf('data-card="signals"'))));
     expect(band).toContain('since 09:15 today');
     expect(band).not.toContain('vs previous session');
     const whole = text(page('q2'));
@@ -133,7 +133,7 @@ describe('T-898 M18: the build-up window is named', () => {
 
 describe('T-898 M6a / M7a / M15: factual OI wording', () => {
   it('no writer, floor, resistance or "in the way" labels on the page or its OI panels', () => {
-    const all = ['q1', 'q2', 'q3', 'q4', 'q5', 'ref'].map(q => text(page(q))).join(' ')
+    const all = ['q1', 'q2', 'q3', 'q4', 'ref'].map(q => text(page(q))).join(' ')
       + text(renderToStaticMarkup(<SmartMoneyBlock symbol="NIFTY" sm={F.SMART_MONEY} oiData={F.OI} loading={false} {...base} />))
       + text(renderToStaticMarkup(<OiSymbolBlock symbol="NIFTY" data={F.OI} loading={false} {...base} />))
       + text(renderToStaticMarkup(<AtmSignalsTable data={F.ATM} loading={false} {...base} />));
@@ -153,8 +153,8 @@ describe('T-898 M25b: no advice verbs, no strategy suggestion', () => {
   });
 
   it('no BUY / SELL verbs, no iron condor, no target / stop / POP on any question, and UNCALIBRATED beside the cut-offs', () => {
-    for (const q of ['q1', 'q2', 'q3', 'q4', 'q5', 'ref']) {
-      const t = text(page(q, { drawer: q === 'q4' ? 'matrix' : null }));
+    for (const q of ['q1', 'q2', 'q3', 'q4', 'ref']) {
+      const t = text(page(q, { drawer: q === 'q4' ? 'matrix' : undefined }));
       expect(t, q).not.toMatch(ADVICE);
       expect(t, q).not.toMatch(/iron condor|Model POP|Target 1|Stop loss|T1:|SL:/i);
     }

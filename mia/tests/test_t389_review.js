@@ -47,15 +47,15 @@ test('T-400 step 4: design 9.1 lines from item.sizing, risk_day, stop_check, tim
   // T-882: no 1R, daily budget or capital-cap lines (no personal rules), even when the budget body still carries them
   assert.equal(v('1R'), undefined); assert.equal(v('Daily budget'), undefined);
   assert.deepEqual(step.lines.map(l => l.k).slice(0, 6), ['Sizing facts', 'Open risk', '1 lot', 'Kite cash', 'Lots that fit', 'Worst case']);   // T-1120: the one facts line first
-  assert.equal(v('Open risk'), 'Open risk at the stops ₹1,724.28 (your tracked trades)');
+  assert.equal(v('Open risk'), 'Open risk at the stops ₹1,724 (your tracked trades)');
   assert.doesNotMatch(v('Open risk'), /budget|left|\bR\b|−₹1,411/);   // T-612.7 (Q3): no realised P&L figure
   assert.equal(v('Kite cash'), '₹2,85,000');
   // T-882: rupees only, no R multiple
-  assert.equal(v('1 lot'), 'risk to stop ₹1,300 + charges ₹62.7 + slippage ₹70.2 = ₹1,432.9');
+  assert.equal(v('1 lot'), 'risk to stop ₹1,300 + charges ₹63 + slippage ₹70 = ₹1,433');
   assert.equal(v('Lots that fit'), 'Lots that fit: 43 (by cash 43). Binding: cash.');
-  assert.equal(v('Worst case'), '₹6,512.4 per lot if the premium goes to zero');
+  assert.equal(v('Worst case'), '₹6,512 per lot if the premium goes to zero');
   assert.equal(v('Capital'), '1 lot ₹6,500');
-  assert.equal(v('Break-even'), '48.6 % after costs (40.0 % before) at t1');
+  assert.equal(v('Break-even'), '48.6% after costs (40.0% before) at t1');
   assert.match(v('Stop vs vol'), /1\.58 ATR\(15m\).*OK/);
   assert.match(v('Time'), /plan exit 15:15 \(225 min\) · Zerodha MIS square-off 15:26 \(MIS only\) · F&O close 15:40 · 7 calendar days to expiry \(5 trading days\)$/);   // T-1450: days to expiry in words, the day kind named
   assert.match(v('Theta'), /₹46\/lot to plan exit \(MODELLED\) · −14\.61 pts\/day/);   // T-887: no R against a 1R

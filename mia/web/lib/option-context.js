@@ -2,8 +2,8 @@
 // answer (through the web app's read-only Insight relay, hooks/useMarketInsight INSIGHT_QUERIES.oi; insight_data/options.py
 // computes every figure: walls = wall_summary, max_pain, pcr = the ALL_RECORDED window) and derives, once, what the pages
 // say about it: the put and call walls with today's change, max pain, PCR, the expiry, and how old the chain is (stale /
-// last session). The chart's OI lines (components/chart/oi-levels.js), the Desk's option-card line and the Dashboard's
-// all-indices card all read this module; none computes a figure of its own. It is context, never a signal: no idea,
+// last session). The Options page, the chart's OI lines (components/chart/oi-levels.js) and the Desk's option-card line
+// all read this module; none computes a figure of its own. It is context, never a signal: no idea,
 // approval, lane or size reads it, and every place says "not yet tested" until the study T-2323 has measured it.
 //
 // Definitions (primary source, NSE):
@@ -22,15 +22,13 @@
 // Pure: no DOM, no fetch.
 import {ageOf, durationText, ist} from './ui-core/age.js';
 import {numberText} from './ui-core/fact-format.js';
-import {INDEX_SYMBOLS, isIndexSymbol} from '../components/chart/quick-contract.js';
+import {isIndexSymbol} from '../components/chart/quick-contract.js';
 
 // T-2323 (30 Oct study, docs/reviews/2026-10-30-oi-wall-study.md): on our first 10 recorded sessions a wall held no more
 // often than an ordinary strike at the same distance (42% vs 46%), so no page calls a wall support or resistance
 export const NOT_TESTED = 'on our first 10 sessions walls held no more often than ordinary strikes';
 export const CONTEXT_NOTE = `context, not a signal · ${NOT_TESTED}`;
 export const OI_NO_CHAIN = 'option chain built for indices only';
-/** The indices market-data builds an option chain for (the Dashboard card shows each, side by side). */
-export const CHAIN_INDICES = INDEX_SYMBOLS;
 
 /** The teaching words (the shell's Learn mode), one per figure: the chart's switches, the Desk line and the Dashboard card. */
 export const OI_LEARN = {
@@ -48,6 +46,32 @@ export const OI_LEARN = {
     + 'at-the-money strike +-20). Above 1, more puts are open than calls; below 1, more calls. Context from the option chain, not a '
     + 'signal; not measured on our data yet.',
 };
+
+// T-2507 (design 8.3): the plain words for what the option positions at a strike are doing, one phrase per build-up class
+// the service gives (insight_data/signals.py). Writing = selling an option to open (short build-up: OI up, price down);
+// buying = long build-up (OI up, price up); covering / unwinding close positions (OI down). OI never shows who holds a
+// contract (T-898 M6a), so the words name what happens to the contracts, never a "writer". The Options page and the Desk's
+// strike line say these words; "build-up" and the class codes stay in the drawers.
+const SIDE_WORD = {CE: ['Calls'], PE: ['Puts']};
+const POSITION_WORDS = {
+  SHORT_BUILDUP: ([many]) => `${many} being written`,
+  LONG_BUILDUP: ([many]) => `${many} being bought`,
+  SHORT_COVERING: ([many]) => `${many} being bought back`,
+  LONG_UNWINDING: ([many]) => `${many} being sold off`,
+};
+/** "Calls being written", "Puts being bought", ... for one leg (CE / PE) and the service's build-up class; null when the
+ *  leg or the class is unknown (never guessed from a price change). */
+export function positionWords(leg, buildup) {
+  const side = SIDE_WORD[String(leg || '').toUpperCase()];
+  const words = POSITION_WORDS[String(buildup || '').toUpperCase()];
+  return side && words ? words(side) : null;
+}
+/** One near-price signal in words: "Calls being written at 24,500"; null when positionWords is. */
+export function strikeSignalText(leg, buildup, strike) {
+  const words = positionWords(leg, buildup);
+  const k = num(strike);
+  return words ? (k === null ? words : `${words} at ${level(k)}`) : null;
+}
 
 const CLOSED_SOURCES = new Set(['KITE_CLOSED', 'KITE_LAST_SESSION']);
 export const num = v => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
@@ -161,33 +185,4 @@ export function optionCardLine(subject, body, {nowMs = Date.now(), staleAfterS =
   if (stop) parts.push(`underlying stop ${sym} ${level(num(subject.stop))} sits ${stop.text}`);
   parts.push(ctx.when, CONTEXT_NOTE);
   return {state: readState(ctx), asOf: ctx.asOf, text: parts.join(' · ')};
-}
-
-const changeText = c => (c === null ? '' : ` (${c > 0 ? '+' : c < 0 ? '−' : ''}${numberText(Math.abs(c))} today)`);
-
-/**
- * One index's column of the Dashboard's "Option chain · all indices" card: PCR, put wall, call wall, max pain and the
- * time. An index without an answer says why (loading, the read failed, or the answer carries none of the figures).
- * -> {symbol, state, rows: [{key, label, value}], when, reason}
- */
-export function indexChainSummary(symbol, body, {nowMs = Date.now(), staleAfterS = null, loading = false, error = ''} = {}) {
-  const sym = String(symbol || '').toUpperCase();
-  const ctx = chainContext(body, {nowMs, staleAfterS});
-  if (!ctx) {
-    return error ? {symbol: sym, state: 'unavailable', rows: [], when: '', reason: `chain read failed (${error})`}
-      : {symbol: sym, state: 'loading', rows: [], when: '', reason: loading ? 'reading…' : 'not read yet'};
-  }
-  const f = ctx.facts;
-  if (!f.support && !f.resist && f.pcr === null && f.maxPain === null) {
-    return {symbol: sym, state: 'unavailable', rows: [], when: ctx.when,
-      reason: ctx.closed ? 'the last session\'s chain carries no walls, PCR or max pain (no live Kite read off-market)' : 'this chain answer carries no walls, PCR or max pain'};
-  }
-  const na = 'n/a';
-  const rows = [
-    {key: 'pcr', label: 'PCR', value: f.pcr === null ? na : f.pcr.toFixed(2)},
-    {key: 'support', label: 'Put wall (most put OI)', value: f.support ? `${level(f.support.strike)}${changeText(f.support.change)}${f.support.weak ? ' · weak' : ''}` : na},
-    {key: 'resist', label: 'Call wall (most call OI)', value: f.resist ? `${level(f.resist.strike)}${changeText(f.resist.change)}${f.resist.weak ? ' · weak' : ''}` : na},
-    {key: 'maxPain', label: 'Max pain', value: f.maxPain === null ? na : level(f.maxPain)},
-  ];
-  return {symbol: sym, state: readState(ctx), rows, when: ctx.when, expiry: f.expiry, reason: ''};
 }

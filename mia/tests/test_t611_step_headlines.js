@@ -81,7 +81,7 @@ test('idea to approve: Checks PASS, Backtest n= with UNPROVEN, 1 lot loses ... R
   assert.match(fact(by(st, 'evidence'), 'Backtest'), /^symbol · n 101 · −₹128(\.00)?\/lot · UNPROVEN$/);
   assert.equal(by(st, 'evidence').headline.find(h => h.k === 'Backtest').tone, 'crit', 'a losing backtest is toned crit');
   // T-882: rupees all-in, no R; the Kite cash binds; no day-budget headline, the Kite cash instead
-  assert.match(fact(by(st, 'risk'), '1 lot loses'), /^₹1,432\.90? all-in$/);
+  assert.match(fact(by(st, 'risk'), '1 lot loses'), /^₹1,433 all-in$/);
   assert.equal(fact(by(st, 'risk'), 'Lots that fit'), '43 · cash');
   assert.equal(fact(by(st, 'risk'), 'Day budget'), undefined);
   assert.equal(fact(by(st, 'risk'), 'Kite cash'), '₹2,85,000');

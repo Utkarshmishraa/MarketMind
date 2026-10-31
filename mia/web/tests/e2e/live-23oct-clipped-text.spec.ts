@@ -7,7 +7,7 @@ import {BOARD_AI_ON} from './support/ops-board-fixture';
 import * as F from '../market-insight-fixtures.js';
 
 // Live finding on production f314c097 (23 Oct 2026): text cut off on six pages: the Trades orders-at-placement table and
-// the "Reconcile: Kite ₹3,990 · N…" pill, the Options Near-the-money drawer line, the Backtest example-trades table, the
+// the "Reconcile: Kite ₹3,990 · N…" pill, the Options Near-price signals drawer line, the Backtest example-trades table, the
 // News pinned-story dates, the AI GPU name and the System KPI values at 851 px ("S.", "0.."). Each now wraps or says less
 // in words; a number is never cut. SIMULATED payloads, fixed clock, the owner's screen sizes (1366 and 851 px wide).
 // FUNCTIONAL: the words and figures are there. UX: nothing in view is clipped (no hidden column, no ellipsis on a figure).
@@ -26,7 +26,7 @@ async function cutTexts(root: Locator) {
   });
 }
 
-// ── Trades: the orders-at-placement table (in the result card's drawer) and the reconcile pill ─────────────────────────
+// ── Trades: the orders-at-placement table (in the result card's drawer) and the reconcile summary ─────────────────────────
 const at = (hms: string) => `2026-10-16T${hms}+05:30`;
 const liquidity = {day_lots: 13, final: true, band: 'THIN', thin_below_lots: 100, as_of: at('15:29:50'), band_basis: 'fixture'};
 const order = (side: string, placed: string, filled: string, wait: number, limit: number, bid: number, ask: number, words: string, cancelled: unknown[] = []) => ({
@@ -78,7 +78,7 @@ test('Trades: the orders-at-placement table shows every column in the drawer, no
   expect(await cutTexts(table)).toEqual([]);
 });
 
-test('Trades: the reconcile pill never cuts its figure; both totals are in its tooltip', async ({page}) => {
+test('Trades: the reconcile summary (T-2507: a <summary> in the Trades list footer) never cuts its figure; both totals are in its tooltip', async ({page}) => {
   const items = POSITIONS.items as Array<Record<string, unknown>>;
   await mockTrades(page);
   await page.route('**/broker/kite/positions', r => r.fulfill(json({net: items.filter(p => p.status !== 'CLOSED').map(p => ({tradingsymbol: p.tradingsymbol, quantity: 0, pnl: 3990,
@@ -87,14 +87,15 @@ test('Trades: the reconcile pill never cuts its figure; both totals are in its t
     await page.clock.setFixedTime(NOW);
     await page.setViewportSize({width: w, height: 768});
     await page.goto('/personal-trades');
-    const pill = page.getByTestId('reconcile-state');
+    const pill = page.getByTestId('pt-footer').locator('summary[data-testid="reconcile-state"]');
+    await pill.scrollIntoViewIfNeeded({timeout: 40_000});
     await expect(pill).toBeVisible({timeout: 40_000});
     expect(await cutTexts(pill), `pill at ${w}`).toEqual([]);
   }
 });
 
-// ── Options: the Near-the-money drawer line ────────────────────────────────────────────────────────────────────────────
-test('Options: the Near-the-money drawer explanation wraps instead of being cut', async ({page}) => {
+// ── Options: the Near-price signals drawer line (T-2507: was Near-the-money) ────────────────────────────────────────────────────────────────────────────
+test('Options: the Near-price signals drawer explanation wraps instead of being cut', async ({page}) => {
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockShell(page);
   await mockInsightContext(page, F.CONTEXT_CONFIG);
@@ -107,7 +108,7 @@ test('Options: the Near-the-money drawer explanation wraps instead of being cut'
   await page.setViewportSize({width: 1366, height: 768});
   await page.goto('/market-insight');
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
-  await page.locator('[data-card="atm"] .ui-card-title').click();
+  await page.locator('[data-card="signals"] .ui-card-title').click();
   const drawer = page.locator('.ui-drawer[data-open="true"]');
   await expect(drawer).toBeVisible();
   expect(await cutTexts(drawer.locator('.ui-drawer-body'))).toEqual([]);

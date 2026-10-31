@@ -1,9 +1,8 @@
 'use client';
-// T-1601: the "NIFTY side" KPI's drawer in the React Desk, the old Desk's drawer in the same order with the same words:
-// the context line and its age (desk-model.js niftyContextCard), the NIFTY bias with the rule's contract, its truth checks
-// and the Market Insight cross-check (desk-watch.js view, GET /desk/watch), today's NIFTY plan and the last sessions
-// (desk-watch.js sessionPlanView, GET /premarket-plan session_plan), the context details and why. Read-only context,
-// not a signal: nothing here places an order, raises an alert or changes an idea.
+// T-1601: the "Favoured side" KPI's drawer in the React Desk: the context line and its age (desk-model.js
+// niftyContextCard), the NIFTY bias with the rule's contract, its truth checks and the Market Insight cross-check
+// (desk-watch.js view, GET /desk/watch), the context details and why; T-2507: the day's NIFTY plan is a link to the
+// Dashboard (its one home). Read-only context, not a signal: nothing here places an order, raises an alert or changes an idea.
 import FactRows from '@/components/ui/FactRows';
 import {factLabel, factValue} from '@/lib/ui-core/fact-format.js';
 import {M, WATCH} from './desk-core';
@@ -34,21 +33,6 @@ function Bias({v}) {
   );
 }
 
-function Plan({sp, now}) {
-  const view = WATCH.sessionPlanView(sp, now);
-  return (
-    <section data-testid="desk-nifty-plan" aria-label="Today's NIFTY plan">
-      <h4>Today&apos;s NIFTY plan</h4>
-      <dl className="ui-facts">{view.rows.map(([k, v, tone], i) => (
-        <div key={i} className="ui-fact"><dt>{factLabel(k)}</dt>
-          <dd className="ui-tone" data-tone={tone === 'warn' ? 'act' : tone === 'mute' ? 'calm' : tone || 'calm'} data-testid={k === 'Status' ? 'desk-nifty-plan-status' : k === 'Set' ? 'desk-nifty-plan-set' : undefined}>{factValue(v)}</dd></div>))}</dl>
-      <h4>Last sessions</h4>
-      {view.history.length ? <ul className={styles.list} data-testid="desk-nifty-plan-history">{view.history.map((h, i) => <li key={i}>{h}</li>)}</ul> : <p className={styles.note}>{view.empty}</p>}
-      <p className={styles.note}>{view.note}</p>
-    </section>
-  );
-}
-
 export default function NiftyDrawer() {
   const live = useDeskLive();
   if (!live) return null;
@@ -63,7 +47,8 @@ export default function NiftyDrawer() {
         {card.line}{age ? <span className={card.age.stale ? styles.stale : styles.note}>{` ${age}`}</span> : null}</p>
       {card.notice ? <p className={styles.banner}>{card.notice.text}</p> : null}
       <Bias v={watch} />
-      <Plan sp={reads.plan?.session_plan || null} now={now} />
+      {/* T-2507: the day's NIFTY plan lives on the Dashboard; the Desk places each idea against it (Against the plan) */}
+      <p className={styles.note} data-testid="desk-nifty-plan-link"><a href="/dashboard">Today's NIFTY plan: see Dashboard ›</a></p>
       {card.detail ? <p className={styles.note}>{card.detail}</p> : null}
       {card.sections.map(s => <section key={s.id} data-section={s.id}><h4>{s.title}</h4>
         <FactRows rows={niftyFactRows(s.rows.map(([k, v, tone, labelTag]) => [k, labelTag ? `${labelTag}: ${v.slice(labelTag.length).replace(/^:\s*/, '')}` : v, tone]))} />

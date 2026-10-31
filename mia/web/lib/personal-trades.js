@@ -239,16 +239,6 @@ export function dayNetKpi(day, { id = 'daynet', label = 'My day, net', loading =
     help: `Your day as Kite's positions P&L shows it: every trade closed today or open now, from its own entry, at the latest price, minus the brokerage, taxes and fees paid today. Off-market: the last session's figure, with its date.${dn.m2mLine ? ` ${dn.m2mLine}.` : ''}` };
 }
 
-/** T-2113 (owner request 22): the Desk's day net KPI from the /monitor read it already loads (closed_today.day is the
- *  Tracker day block passed through); `dayNet` feeds its drawer. A read for someone who is not the owner says Private. */
-export function monitorDayNetKpi(monitor, monitorError = '') {
-  const loading = !monitor && !monitorError;
-  if (monitor?.private_to_owner) return { id: 'daynet', label: 'My day, net', loading, value: 'Private', reason: monitor.private_to_owner };
-  const day = monitor?.closed_today?.day || null;
-  const kpi = dayNetKpi(day, { loading });
-  return { ...kpi, dayNet: dayNetView(day), ...(monitorError && kpi.value === null ? { reason: `Orchestrator not answering (${monitorError})` } : {}) };
-}
-
 /** Sum only contract values that Tracker has supplied; an unknown leg makes the aggregate unknown with its reason. */
 export function aggregatePnlContract(items, field) {
   const rows = Array.isArray(items) ? items : [];
