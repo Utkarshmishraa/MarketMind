@@ -387,19 +387,22 @@ def _desk_rows(body: dict, now) -> dict:
 
 
 def _desk_model_check(body: dict, now) -> None:
-    """The real /monitor body through the real desk model: the linked trade is a My trades row tagged with its idea,
-    the idea's T1 / trail / stop updates are on that row with their times, and nothing in the queue is approvable."""
+    """The real /monitor body through the real row models: the linked trade is a My trades row of the shared row model
+    (desk-rows.js: the Charts rail and an alert's trade; T-2507 took the lane off the Desk) tagged with its idea, the
+    idea's T1 / trail / stop updates are on that row with their times, and nothing in the Desk's queue is approvable."""
     node = shutil.which("node")
     if node is None:
         pytest.skip("node not installed")
     script = """
 const path = require('node:path');
-const F = require(path.join(process.argv[1], 'desk-format.js'));
+const R = require(path.join(process.argv[1], 'desk-rows.js'));
 const M = require(path.join(process.argv[1], 'desk-model.js'));
 let raw = ''; process.stdin.on('data', d => raw += d); process.stdin.on('end', () => {
   const {monitor, now} = JSON.parse(raw);
-  const desk = M.buildDesk({monitor, ideas: [], history: []}, {now});
-  const mine = desk.lanes.find(l => l.id === 'active').rows;   // T-612: the 'mine' lane is now 'active' (open positions)
+  const src = {monitor, ideas: [], history: []};
+  const desk = M.buildDesk(src, {now});
+  if (desk.lanes.some(l => l.id === 'active')) throw new Error('the Desk shows no My trades lane (T-2507)');
+  const mine = R.buildDesk(src, {now}).lanes.find(l => l.id === 'active').rows;   // open positions (T-612)
   const out = mine.map(r => ({key: r.key, ideaId: r.ideaId, kind: r.kind, sub: r.sub, chip: r.chip,
     alerts: r.alerts.map(g => ({type: g.latest.event_type, at: g.latest.event_at, tier: g.tier}))}));
   const ideas = desk.lanes.find(l => l.id === 'decide').rows;   // T-1401: Decide now holds the approvable and the tracked-waiting rows
