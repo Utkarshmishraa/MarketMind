@@ -7,7 +7,8 @@ import {ageLabel, ageReading, istClock, istDateKey} from '@/lib/ist-format';
 //          session  config/session_schedule.yaml + market_calendar.json (read on the server, never hard-coded here)
 // Read-only research display: nothing here places, changes or suggests an order.
 import { RANGE_TIMEFRAMES, TIMEFRAMES, RANGES, aggregateWeeks, ideaLevelsFor, serverInterval } from '@/lib/chart-history';
-import { eraFor, sessionTimes, hmText, dayLabel } from '@/components/dashboard/schedule';
+import { eraFor, hmText, dayLabel } from '@/lib/market-calendar';
+import { sessionTimes } from '@/lib/session-phase';
 import { chartColor } from '@/lib/chart-palette';
 import stopForce from '@/lib/stop-in-force.js';   // T-2050: the one stop of an open leg
 import { ownTradesFirst } from '@/lib/urgency';   // T-2196: My trades first, the one rule

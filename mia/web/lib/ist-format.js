@@ -15,6 +15,12 @@ export function istClock(value, seconds = false) {
   return valid(date) ? fmt(date, {hour: '2-digit', minute: '2-digit', ...(seconds ? {second: '2-digit'} : {})}) : '';
 }
 
+/** "15:25 IST" (the System pages' time label); '' for a missing or invalid value. */
+export function istClockLabel(value) {
+  const clock = istClock(value);
+  return clock ? `${clock} IST` : '';
+}
+
 // "5 Oct" (IST calendar date)
 export function istDate(value) {
   if (value === null || value === undefined || value === '') return '';

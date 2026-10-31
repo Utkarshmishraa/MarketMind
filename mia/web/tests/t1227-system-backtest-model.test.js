@@ -1,7 +1,7 @@
 // T-1227: the System and Backtest pages are containers (hook -> mapper -> components/ui). These are the mappers: words,
 // groups and formatted numbers only, every state and figure from the server. Fixture bodies only (SIMULATED).
 import {describe, expect, it} from 'vitest';
-import {accountsView, freshness, jobRow, overviewView, settingsGroups} from '../components/system/model.js';
+import {accountsView, freshness, settingsGroups} from '../components/system/model.js';
 import {
   activeLimitReached, chartLink, exampleRows, familiesView, strategyRuns,
 } from '../components/backtesting/model.js';
@@ -27,20 +27,8 @@ describe('System overview mapper', () => {
     expect(settingsGroups(SETTINGS, 'nothing like this')).toEqual([]);
   });
 
-  it('a job shows its IST run time and a clear state word', () => {
-    expect(jobRow({job: 'backtest_run', status: 'SUCCESS', finished_at: '2026-10-19T01:40:00Z'})).toMatchObject({name: 'backtest run', tone: 'ok', ran: expect.stringMatching(/^Last run /)});
-    expect(jobRow({job: 'certify', status: 'FAILED'})).toMatchObject({tone: 'critical', ran: 'Last run not recorded'});
-  });
-
-  it('carries the stale-backtest warning, the missing ban list and each section stamp from the server', () => {
-    const view = overviewView({
-      batch: {observed_at: 'B', jobs: [{job: 'a', status: 'OK'}], alerts: [{kind: 'BACKTEST_RESULTS_STALE', summary: 'Backtest 2 days old', message: 'why'}]},
-      settings: {settings: SETTINGS, generated_at: 'S'},
-    });
-    expect(view.jobs).toHaveLength(1);
-    expect(view.staleBacktest).toEqual({text: 'Backtest 2 days old', title: 'why'});
-    expect(view.stamps).toEqual({health: 'B', jobs: 'B', settings: 'S'});
-    expect(overviewView({}).stamps).toEqual({health: null, jobs: null, settings: null});
+  // T-2507 audit M11: the old overview mapper (jobRow, overviewView) is gone; jobs are jobs-model.js and system-screens.js
+  it('says when the read time of a section is unknown', () => {
     expect(freshness(null)).toEqual({text: 'Freshness unavailable', title: 'Read time not available'});
   });
 

@@ -11,7 +11,7 @@ import {
 import {positionPriceStatus} from './live-prices';
 import {plainText} from './plain-basis';
 import {marketSession} from '@/lib/trading-window';
-import {misOfDay, specialSession} from '@/components/dashboard/schedule';
+import {misOfDay, specialSession} from '@/lib/market-calendar';
 import carryWordsModule from '@/lib/carry-words.js';
 import stopForce from '@/lib/stop-in-force.js';
 import fmtCore from '@/lib/desk-logic/fmt-core.js';   // T-2376: the one per-lot money rule

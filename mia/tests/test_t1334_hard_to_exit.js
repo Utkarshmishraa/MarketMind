@@ -41,7 +41,7 @@ test('T-2111: a hard-to-exit card is Watch only with its liquidity reason: HARD 
   assert.deepEqual(lane('watch').rows.map(r => r.key), ['q:H3']);
   assert.deepEqual(lane('decide').rows.map(r => r.key), ['q:OK3'], 'only the TAKE card is Ready to take');
   assert.equal(lane('decide').toDecide, 1);
-  assert.equal(M.dayLine(d, src({}).monitor).decide, 1, 'the day line counts only the Ideas to decide');
+  assert.equal(M.deskDayLine(d, src({}).monitor).decide, 1, 'the day line counts only the Ideas to decide');
 });
 
 test('T-2111 lanes: My trades, Ready to take, Watch only, then the folded Finished (Take with care and Waiting for entry price are gone)', () => {

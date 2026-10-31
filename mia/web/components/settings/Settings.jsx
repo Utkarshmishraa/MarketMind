@@ -5,6 +5,7 @@
 // Localhost and the private Tailscale Serve entry point use the same full owner settings UI.
 // Decides nothing; never places, modifies or cancels an order; changes no setting.
 import {useEffect, useMemo, useState} from 'react';
+import {phaseOf} from '@/lib/session-phase';
 import {completeKiteWithSavedSecret} from '@/lib/api-client';
 import {asRead, useBrokerAccounts, useKiteStatus, useRiskBudget, useSettingsOverview, useStrategyRegister} from '@/hooks/useSystem';
 import {consumeRequestToken} from '../../app/kite-callback/consume';
@@ -13,7 +14,7 @@ import {DataSection, SystemSection} from './OtherSections';
 import {AccountFactsPanel, RulesRegistry} from './RulesSection';
 import StrategiesSection from './StrategiesSection';
 import {
-  UNAVAILABLE, baseLine, frozenAt, initialSection, keyRows, kiteState, phaseFor,
+  UNAVAILABLE, baseLine, frozenAt, initialSection, keyRows, kiteTabView,
 } from './model';
 import {Glossary, Tag} from './parts';
 import {TOUR, glossaryItems, readLearn, writeLearn} from './teaching';
@@ -63,7 +64,7 @@ export default function Settings({config}) {
   // T-1080: the starting section is decided ONCE, when the Kite status first answers, and never flips afterwards
   useEffect(() => {
     if (kite.loading || section !== null) return;
-    setSection(initialSection(kiteState({status: kite.data, statusError: kite.error, phase: phaseFor(config, Date.now()),
+    setSection(initialSection(kiteTabView({status: kite.data, statusError: kite.error, phase: phaseOf(config, Date.now()),
       machineRole: config?.machine?.role, now: Date.now()})));
   }, [kite.loading]);   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -78,8 +79,8 @@ export default function Settings({config}) {
 /** Pure view (unit-tested with fixtures). */
 export function SettingsView({config, now = Date.now(), learn = false, onLearn, section = null, onSection,
   kite = {}, budget = {}, overview = {}, accounts = {}, register = {}, notice = '', onChanged}) {
-  const phase = useMemo(() => phaseFor(config, now), [config, now]);
-  const state = kiteState({status: kite.data, statusError: kite.error, phase, machineRole: config?.machine?.role, now,
+  const phase = useMemo(() => phaseOf(config, now), [config, now]);
+  const state = kiteTabView({status: kite.data, statusError: kite.error, phase, machineRole: config?.machine?.role, now,
     frozenAt: frozenAt(budget.data), loading: Boolean(kite.loading)});
   const rows = useMemo(() => keyRows(overview.data?.settings || [], {times: phase?.times || null, eraId: phase?.era || null}),
     [overview.data, phase]);

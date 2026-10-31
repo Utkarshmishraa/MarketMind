@@ -13,6 +13,7 @@ import {keyCards, priceLadder} from '../components/personal/plain.js';
 const require = createRequire(import.meta.url);
 const {stopInForce} = require('../lib/stop-in-force.js');
 const M = require('../lib/desk-logic/desk-model.js');
+const {positionLevels} = require('../lib/position-levels.js');   // T-2507 audit M7: the one levels reader
 const F = require('../lib/desk-logic/desk-format.js');
 const FX = require('../lib/desk-logic/alerts-fx.js');
 
@@ -48,7 +49,7 @@ describe('T-2050 one stop in force on every reader', () => {
   });
 
   it('Desk MY TRADES row: SL is the stop in force with its source; the MIA trail is a labelled extra, never SL', () => {
-    const lv = M.positionLevels(ROW);
+    const lv = positionLevels(ROW);
     expect(lv).toMatchObject({stop: 120, source: 'BROKER_GTT', trailText: 'MIA trail 150.60'});
     const desk = M.buildDesk({session: {mode: 'LIVE', calendar_verified: true}, limits: {}, monitor: {config: {}, active: [ROW], waiting: [], alerts: [], queue: {}}}, {now: NOW});
     const row = desk.byKey.get('pos:K1');
@@ -82,7 +83,7 @@ describe('T-2050 one stop in force on every reader', () => {
     const t0 = Math.floor(Date.parse('2026-10-26T09:15:00+05:30') / 1000);
     const closed = [0, 1].map(i => ({time: t0 + i * 300, open: 150, high: 155, low: 148, close: 152, volume: 10}));
     const tile = chartKpis({d: {closed, lastPrice: 152, age: {tone: 'LIVE', secs: 3}}, view: {option: true, trade: TRADE}, staleSeconds: 60}).find(k => k.id === 'stop');
-    expect(tile).toMatchObject({value: '32.00', unit: 'away', change: '-₹2,400'});
+    expect(tile).toMatchObject({value: '32.00', unit: 'away', change: '−₹2,400'});
     expect(tile.help).toContain('MIA trail 150.60 · your stop in force 120.00 (GTT)');
     const titles = tradeLines(TRADE, []).lines.map(l => l.title);
     expect(titles).toContain('YOUR GTT STOP 120.00 · IN FORCE');

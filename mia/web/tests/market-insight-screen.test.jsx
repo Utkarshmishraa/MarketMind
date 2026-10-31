@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
+import { expiryInfo, previousSessionDay as previousTradingDay, tradingSessions } from '../lib/market-calendar.js';
+import { wallsSummary } from '../lib/option-context.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
@@ -11,8 +13,8 @@ import { ChartDrawer } from '../components/market-insight/parts.jsx';
 import { LiquidityVisual } from '../components/market-insight/Questions.jsx';
 import OiLadder, { ladderRows, spotPosition } from '../components/market-insight/OiLadder.jsx';
 import {
-  CHART_ENDPOINTS, DRAWERS, QUESTIONS, QUESTION_IDS, expiryInfo, liquidity, liquidityChecks, parseDeepLink, pickerContracts, previousTradingDay, requestPlan,
-  toLots, tradingSessions, wallsSummary, buildupCounts, countsShort, fmtAge, ageText,
+  CHART_ENDPOINTS, DRAWERS, QUESTIONS, QUESTION_IDS, liquidity, liquidityChecks, parseDeepLink, pickerContracts, requestPlan,
+  toLots, buildupCounts, countsShort, fmtAge, ageText,
 } from '../components/market-insight/model.js';
 import { GLOSSARY, TEACH, TOUR } from '../components/market-insight/teach.js';
 import { insightContext } from '../hooks/useMarketInsight';
@@ -306,7 +308,8 @@ describe('spot frozen from 15:15', () => {
   it('spot-based values and the futures proxy are explained in plain words while the spot is frozen', () => {
     const t = T({ data: frozen });
     expect(t).toContain('SPOT FROZEN');
-    expect(t).toContain('Index spot is frozen from 15:15 to 15:35 (closing auction). Spot-based values are not available during this window. The expiring series settles on the 15:30 index close; options trade to 15:40.');
+    // T-2507 audit M4: the one closing-auction note (lib/session-phase.js), then this page's expiry fact
+    expect(t).toContain('Closing auction 15:15–15:35: index and stock prices are frozen, not live. Options trade to 15:40. Spot-based values are not available in this window. The expiring series settles on the 15:30 index close.');
     expect(t).toContain('NIFTY futures are not available as a live proxy in the Insight feed.');
     expect(t).not.toContain('FROZEN 25,010.5');                            // T-1402: the spot is the Market panel's
     expect(t).toContain('distance not available (spot frozen)');             // largest-OI distances (KPI drawers)

@@ -1,12 +1,13 @@
 import {DrawerProvider, KpiStrip} from '@/components/ui';
 import {chartKpis} from './chart-kpis';
+import { candleSession } from '@/lib/market-day';
 // T-398 Live chart: the presentational layer (no effects, no network), so the server renderer and the tests can
 // render every state. The chart canvas itself is passed in as `chartSlot` by LiveChart.
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import styles from './LiveChart.module.css';
 import { RANGES, TIMEFRAMES, indicatorColor, rangeForTimeframe } from '@/lib/chart-history';
 import { CHART_INDICATORS as INDICATORS } from './catalogue';
-import { hmText } from '@/components/dashboard/schedule';
+import { hmText } from '@/lib/market-calendar';
 import PairedChart from './PairedChart';
 import {
   contractLabel, fmtPrice, fmtQty, istHM, istHMS, lastCandlesRows, readoutText, timeframeButtons, timeframeLabel, TIMEFRAME_FOOTNOTE, MINE_STYLES, INTERVAL_SECONDS,
@@ -257,21 +258,8 @@ function OiCard({ oi }) {
   );
 }
 
-// T-1142: the space the toggles used now shows the shown session in numbers, from closed candles (never a signal).
-export function sessionFacts(closed, indexSeries = false, timeframe = '5minute') {
-  const bars = (closed || []).filter(c => c && Number.isFinite(c.time));
-  if (!bars.length) return null;
-  const dayOf = c => Math.floor((c.time + 19800) / 86400);   // IST calendar day
-  const last = dayOf(bars.at(-1));
-  const today = bars.filter(c => dayOf(c) === last);
-  const open = Number(today[0].open), close = Number(today.at(-1).close);
-  const high = Math.max(...today.map(c => Number(c.high))), low = Math.min(...today.map(c => Number(c.low)));
-  const volume = indexSeries ? null : today.reduce((sum, c) => sum + (Number(c.volume) || 0), 0);
-  return { open, high, low, close, change: close - open, pct: open ? ((close - open) / open) * 100 : null, range: high - low,
-    candles: today.length, from: istHM(today[0].time), to: istHM(today.at(-1).time + (INTERVAL_SECONDS[timeframe] || 0)), volume };
-}
-
-function SessionCard({ facts, indexSeries }) {
+// T-1142 / T-2507 audit M13: the shown session from closed candles (lib/market-day.js candleSession; never a signal)
+function SessionCard({ facts, timeframe, indexSeries }) {
   const sign = x => (x > 0 ? '+' : '');
   return (
     <section className={styles.card} aria-labelledby="live-chart-sess" data-testid="live-chart-session-facts">
@@ -284,7 +272,7 @@ function SessionCard({ facts, indexSeries }) {
           <div><dt>From open</dt><dd className={styles.num} data-dir={facts.change > 0 ? 'up' : facts.change < 0 ? 'down' : undefined}>
             {sign(facts.change)}{fmtPrice(facts.change)}{facts.pct === null ? '' : ` (${sign(facts.pct)}${facts.pct.toFixed(2)}%)`}</dd></div>
           <div><dt>Range</dt><dd className={styles.num}>{fmtPrice(facts.range)}</dd></div>
-          <div><dt>Candles</dt><dd className={styles.num}>{facts.candles} · {facts.from}–{facts.to} IST</dd></div>
+          <div><dt>Candles</dt><dd className={styles.num}>{facts.candles} · {istHM(facts.firstTime)}–{istHM(facts.lastTime + (INTERVAL_SECONDS[timeframe] || 0))} IST</dd></div>
           <div><dt>Volume</dt><dd className={styles.num}>{indexSeries ? 'n/a (index)' : fmtQty(facts.volume)}</dd></div>
         </dl>
       )}
@@ -468,7 +456,7 @@ export function LiveChartView(p) {
         <aside className={`${styles.context} ${styles.side}`} aria-label="Context" data-side="context" data-folded={sideOpen ? undefined : 'true'}>
           {/* T-2118: on a phone the context folds under the chart (the button shows only there; wider screens show the cards) */}
           <button type="button" className={styles.sideFold} aria-expanded={sideOpen} onClick={() => setSideOpen(v => !v)}>Session, levels and symbol notes</button>
-          <SessionCard facts={sessionFacts(d.closed, d.indexSeries, p.timeframe)} indexSeries={d.indexSeries} />
+          <SessionCard facts={candleSession(d.closed, {indexSeries: d.indexSeries})} timeframe={p.timeframe} indexSeries={d.indexSeries} />
           <LevelsCard trendReason={d.trend?.reason || ''} groupsOn={p.groupsOn} show={show} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why} />
           <OnSymbolCard view={view} fills={d.fills} fillsAsOfText={d.fillsAsOf} symbolIdeas={p.symbolIdeas || []}
             lastPrice={d.lastPrice} nowMs={p.nowMs} />

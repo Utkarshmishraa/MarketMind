@@ -4,7 +4,7 @@
 // /api/orchestrator/paper-ledger?kind=LIVE|REPLAY (server-scored paper cells). Formatting and colour rules only: every
 // figure, verdict and state comes from the server; unknown stays unknown (never 0). Replay / paper figures are labelled
 // as such; nothing here approves, sizes or places a trade.
-import {familiesView, familyName, pct, rupees} from './model';
+import {familiesView, familyName, moneyOrUnknown, shareOrUnknown} from './model';
 import {backtestStatus} from '@/lib/ui-core/backtest-status.js';
 import {LEARN} from './teaching';
 
@@ -110,7 +110,7 @@ export function sinceLine(recent, previous) {
   if (!added.length) return 'No new session since the previous run.';
   const head = `The newest run added ${added.length} session${added.length === 1 ? '' : 's'} (${days(added)})`;
   const f = recent?.since_previous_run;
-  return f ? `${head}: ${count(f.trades)} trades, ${rupees(f.expectancy_rs)} each.` : `${head}: no trade of this family.`;
+  return f ? `${head}: ${count(f.trades)} trades, ${moneyOrUnknown(f.expectancy_rs)} each.` : `${head}: no trade of this family.`;
 }
 
 /**
@@ -135,26 +135,26 @@ export function familyCards(families, istStamp) {
     const lead = num(r20?.expectancy_rs) !== null ? 'recent' : 'long';
     const longFigures = `${count(f.trades)} trades · Target 1 hit ${r.t1} · ${familyScope(f)}`;
     // T-1478: the family total over every cell (all regimes and symbols), so it never reads as a Desk card's own cell
-    const line = lead === 'long' ? `per trade after costs · ${longFigures}` : `Long run ${r.sessions} (development sessions): ${rupees(longRun)} per trade · ${longFigures}`;
+    const line = lead === 'long' ? `per trade after costs · ${longFigures}` : `Long run ${r.sessions} (development sessions): ${moneyOrUnknown(longRun)} per trade · ${longFigures}`;
     const lines = [
-      lead === 'recent' ? {id: 'last20', text: `Last ${win['20']?.sessions ?? 20} sessions${span(win['20']) ? ` (${span(win['20'])})` : ''}: ${count(r20.trades)} trades · Target 1 hit ${pct(r20.t1_rate)}${fewWord(r20)}`} : null,
-      r60 ? {id: 'last60', text: `Last ${win['60']?.sessions ?? 60} sessions${span(win['60']) ? ` (${span(win['60'])})` : ''}: ${rupees(r60.expectancy_rs)} per trade · ${count(r60.trades)} trades${fewWord(r60)}`} : null,
+      lead === 'recent' ? {id: 'last20', text: `Last ${win['20']?.sessions ?? 20} sessions${span(win['20']) ? ` (${span(win['20'])})` : ''}: ${count(r20.trades)} trades · Target 1 hit ${shareOrUnknown(r20.t1_rate)}${fewWord(r20)}`} : null,
+      r60 ? {id: 'last60', text: `Last ${win['60']?.sessions ?? 60} sessions${span(win['60']) ? ` (${span(win['60'])})` : ''}: ${moneyOrUnknown(r60.expectancy_rs)} per trade · ${count(r60.trades)} trades${fewWord(r60)}`} : null,
       {id: 'long', text: line},
       recentHead ? {id: 'since', text: sinceLine(recent, recentHead.previous_run)} : null,
     ].filter(x => x && x.text);
     const lf = recent?.loss_filter;
     const real = recent?.real_option;
-    return {id: `fam-${r.key}`, family: r.family, title: `${r.name} · ${r.side}`, value: head === null ? 'Not tested' : `${rupees(head)}`,
+    return {id: `fam-${r.key}`, family: r.family, title: `${r.name} · ${r.side}`, value: head === null ? 'Not tested' : `${moneyOrUnknown(head)}`,
       valueLabel: lead === 'recent' ? `per trade after costs, last ${win['20']?.sessions ?? 20} sessions` : 'per trade after costs, long run',
       // T-1535: money wears the direction colours (gain up / loss down) with its sign; the chip stays neutral, never red
       tone: head === null ? 'none' : head > 0 ? 'gain' : head < 0 ? 'loss' : 'none', word: resultWord(head),
       line, lines, meaning: familyMeaning(lead === 'recent' ? r20 : null, longRun),
-      regimes: list(f.by_regime).map(g => ({key: g.regime, text: `${TREND_NAMES[g.regime] || g.regime}: ${rupees(g.expectancy_rs)} per trade · ${count(g.trades)} trades`})),
+      regimes: list(f.by_regime).map(g => ({key: g.regime, text: `${TREND_NAMES[g.regime] || g.regime}: ${moneyOrUnknown(g.expectancy_rs)} per trade · ${count(g.trades)} trades`})),
       lossFilter: !recentHead ? null : lf
-        ? `Last ${lf.sessions} sessions: the loss filters held back ${count(lf.filtered_trades)} trades that would have made ${rupees(lf.filtered_expectancy_rs)} each; without the filters the average would be ${rupees(lf.old_rule?.expectancy_rs)} per trade.`
+        ? `Last ${lf.sessions} sessions: the loss filters held back ${count(lf.filtered_trades)} trades that would have made ${moneyOrUnknown(lf.filtered_expectancy_rs)} each; without the filters the average would be ${moneyOrUnknown(lf.old_rule?.expectancy_rs)} per trade.`
         : `Last ${win['60']?.sessions ?? 60} sessions: the loss filters held back no trade of this family.`,
       realOption: !recentHead ? null : real
-        ? `${count(real.trades)} trades on real option prices, ${rupees(real.expectancy_rs)} each${fewWord(real)}.`
+        ? `${count(real.trades)} trades on real option prices, ${moneyOrUnknown(real.expectancy_rs)} each${fewWord(real)}.`
         : 'No trade on real option prices yet.',
       learn: lead === 'recent' ? [LEARN.recent] : [],
       learnDetail: [LEARN.regime, LEARN.lossFilter, LEARN.realOption],
@@ -191,8 +191,8 @@ const EVIDENCE = {REAL_OPTION: 'real option prices', EQUITY: 'share prices', MOD
 export function checkText(c) {
   const have = num(c.have), need = num(c.need), short = num(c.short);
   if (c.kind === 'text' || have === null || need === null) return c.detail || 'cannot be measured yet';
-  if (c.kind === 'rupees') return `${rupees(have)} per trade, needs ${rupees(need)} or more`;
-  if (c.kind === 'share') return `${pct(have)}, needs ${pct(need)} or more`;
+  if (c.kind === 'rupees') return `${moneyOrUnknown(have)} per trade, needs ${moneyOrUnknown(need)} or more`;
+  if (c.kind === 'share') return `${shareOrUnknown(have)}, needs ${shareOrUnknown(need)} or more`;
   if (c.kind === 'p') return `score ${CHECK_NUM(have)}, needs to beat ${CHECK_NUM(need)}`;
   return `${CHECK_NUM(have)} of ${CHECK_NUM(need)} needed${short !== null ? ` (${CHECK_NUM(short)} short)` : ''}`;
 }

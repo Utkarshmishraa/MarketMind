@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { DASHBOARD_MONITOR_PATH, DESK_MONITOR_PATH, MONITOR_PATH } from '../components/alerts-global/monitor-paths.js';
 import { DATASETS } from '../hooks/query-core';
 import { toApprove, yourDayView } from '../components/dashboard/model.js';
-import { mySymbols } from '../components/dashboard/template.js';
+import { monitorSymbols as mySymbols } from '../lib/story-match.js';
 
 const NOW = Date.parse('2026-10-29T05:00:00Z');
 const fullItem = (n) => ({

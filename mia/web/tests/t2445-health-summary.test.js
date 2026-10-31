@@ -85,7 +85,7 @@ describe('T-2445 health summary', () => {
     md.freshness = {age_seconds: 4, budget_seconds: 60, market_trading: true, over_budget: false};
     expect(marketItem({board})).toMatchObject({urgency: 'info', text: 'Live: last update 4 s ago.'});
     md.freshness = {age_seconds: 300, budget_seconds: 60, market_trading: true, over_budget: true};
-    expect(marketItem({board})).toMatchObject({urgency: 'act', text: 'Late: last update 5 min ago, it should be within 60 s.'});
+    expect(marketItem({board})).toMatchObject({urgency: 'act', text: 'Late: last update 5 min ago, it should be within 1 min.'});
     expect(marketItem({board}).todo).toMatch(/Kite login first/);
     md.health = 'FAULT';
     expect(marketItem({board}).text).toMatch(/^The market data service is not answering/);

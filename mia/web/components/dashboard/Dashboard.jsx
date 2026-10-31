@@ -20,12 +20,15 @@ import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightI
 import {LIVE_PHASES, useIndexSparks} from './IndexSpark';
 import styles from './Dashboard.module.css';
 import {
-  breadthView, eventsView, freezeNote, freshness, gapFor, indexName, movers, newestStamp, prevDayRange, PROVIDER,
-  sectorStats, signedPct, isLoading, LOADING, yourDayView, toApprove,
+  eventsView, freshness, indexName, movers, newestStamp, prevDayRange, PROVIDER,
+  sectorStats, isLoading, LOADING, yourDayView, toApprove,
 } from './model';
+import {breadthView, gapFor} from '@/lib/market-day';
+import {moveText} from '@/lib/ui-core/money.js';
 
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
-import {dayLabel, istNow, isAfterClose, phaseAt} from './schedule';
+import {dayLabel, istNow} from '@/lib/market-calendar';
+import {isAfterClose, phaseAt, phaseAuctionNote} from '@/lib/session-phase';
 import {orderedSections, pageOrder} from '@/lib/urgency';
 import {LAST_SESSION_SOURCE, lastSessionLabel} from '@/lib/last-session';
 import {useMonitor, usePremarketPlan} from './useDashboard';
@@ -89,7 +92,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
   const indexStamp = newestStamp(indexRows.map(r => r.timestamp)) || insight?.data?.orchestrator?.observed_at || null;
   const indexFresh = {...freshness(indexStamp, now, staleSeconds, phase), error: insight?.error || ''};
   if (insight?.error) indexFresh.stale = true;
-  const frozen = freezeNote(phase);
+  const frozen = phaseAuctionNote(phase).text;   // T-2507 audit M4: the one closing-auction note
 
   const items = universe?.items || [];
   const heatStamp = newestStamp(items.map(i => i.quoteTimestamp));
@@ -124,8 +127,8 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
   const events = eventsView(plan?.data, plan?.error);
   const moverLists = movers(items, ui.moversBasis, 6, phase);
   const briefMovers = {unavailable: moverLists.unavailable,
-    rising: moverLists.rising.map(row => ({...row, displayMove: signedPct(row.move)})),
-    falling: moverLists.falling.map(row => ({...row, displayMove: signedPct(row.move)}))};
+    rising: moverLists.rising.map(row => ({...row, displayMove: moveText(row.move)})),
+    falling: moverLists.falling.map(row => ({...row, displayMove: moveText(row.move)}))};
   const best = sectors[0], worst = sectors.length > 1 ? sectors[sectors.length - 1] : null;
 
   return {
@@ -144,8 +147,8 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
     dashboardAsOf: heatStamp, dashboardStale: heatFresh.stale || Boolean(frozen),
     dashboardLoading: ['LOADING', 'SWITCHING', 'FILLING'].includes(universe?.status),
     moverLists, briefMovers,
-    sectorLeaders: best ? [{...best, displayMove: signedPct(best.avg)}] : [],
-    sectorLaggards: worst ? [{...worst, displayMove: signedPct(worst.avg)}] : [],
+    sectorLeaders: best ? [{...best, displayMove: moveText(best.avg)}] : [],
+    sectorLaggards: worst ? [{...worst, displayMove: moveText(worst.avg)}] : [],
   };
 }
 

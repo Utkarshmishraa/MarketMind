@@ -5,6 +5,7 @@
 // only draws and labels them, it computes nothing. It is context, never a signal: no idea, approval or size reads it,
 // and the lines carry "not yet tested" until the study T-2323 has measured them on our recorded sessions.
 import {CONTEXT_NOTE, OI_LEARN, OI_NO_CHAIN, chainContext} from '@/lib/option-context';
+import {signedNumber} from '@/lib/ui-core/money.js';
 import {chartColor} from '@/lib/chart-palette';
 import {INDEX_SYMBOLS, fmtQty} from './model';
 
@@ -23,7 +24,6 @@ export function oiSymbol(view, pair) {
   return INDEX_SYMBOLS.includes(s) ? s : null;
 }
 
-const signed = n => (n > 0 ? `+${fmtQty(n)}` : n < 0 ? `-${fmtQty(-n)}` : '0');
 
 /**
  * The OI lines and words for the chart from one /api/oi/analytics answer. `on`: the switches; `nowMs`: the page clock;
@@ -47,7 +47,7 @@ export function oiOverlay(body, {on = OI_DEFAULT, symbol = null, nowMs = Date.no
   const line = (id, title, price, lineStyle, lineWidth = 1) => ({id: `oi:${id}`, group: 'oi', title, price, color: chartColor('info'),
     lineWidth, lineStyle: style ?? lineStyle, source: label});
   const lines = [];
-  const changeText = c => (c === null ? 'change today n/a' : `${signed(c)} today`);
+  const changeText = c => (c === null ? 'change today n/a' : `${signedNumber(c, 0)} today`);
   if (on.support) {
     if (facts.support) lines.push(line('support', `PUT OI ${fmtQty(facts.support.strike)} · ${changeText(facts.support.change)}${facts.support.weak ? ' · weak' : ''}`, facts.support.strike, 0));
     else missing.push('support');

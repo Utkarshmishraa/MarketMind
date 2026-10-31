@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useRef, useEffect, useMemo, useDeferredValue } from 'react';
+import {accountCash} from '@/lib/account-cash';
 import dynamic from 'next/dynamic';
 import {useDataset} from '@/hooks/query-core';
 import { randomId } from '@/lib/uuid';
@@ -1336,9 +1337,11 @@ export default function PortfolioPage() {
   const kiteReason = portfolio.kiteHoldings.data && !portfolio.kiteHoldings.data.ok ? broker.detail || broker.title
     : portfolio.kiteHoldings.isError ? 'Kite holdings could not be read' : null;
   const account = riskDay.data?.account || null;
-  const cashReason = riskDay.error ? `risk-day not readable (${riskDay.error.message || 'error'})` : riskDay.data && !isFinite(Number(account?.live_cash)) ? account?.unavailable || 'risk-day sent no cash figure' : null;
-  const kpis = holdingsKpis({kite, kiteAt, kiteReason, broker, cash: riskDay.data ? (isFinite(Number(account?.live_cash)) ? Number(account.live_cash) : null) : undefined,
-    cashAt: account?.live_cash_as_of || null, cashReason, imported: rows.length, importedPnl: rows.length ? summary.totalPnl : null,
+  // T-2507 audit M14: the one account reader (lib/account-cash.js)
+  const cashFact = accountCash(account, {missing: 'risk-day sent no cash figure'});
+  const cashReason = riskDay.error ? `risk-day not readable (${riskDay.error.message || 'error'})` : riskDay.data && cashFact.cash === null ? cashFact.cashReason : null;
+  const kpis = holdingsKpis({kite, kiteAt, kiteReason, broker, cash: riskDay.data ? cashFact.cash : undefined,
+    cashAt: cashFact.cashAsOf, cashReason, imported: rows.length, importedPnl: rows.length ? summary.totalPnl : null,
     importedState: holdingsRead.state, showRupees, closed: !marketOpen});
   // T-1576 (lead decision 24 Oct; t595 empty band at 1673): with nothing imported, the Imported list, Insights and the
   // Portfolio summary each have one line to say, so they take one row and the Kite holdings card takes the height:
@@ -1355,10 +1358,10 @@ export default function PortfolioPage() {
     ...(kite ? {} : {state: kiteReason ? 'na' : undefined, reason: kiteReason || undefined}),
     chip: <span className="ui-chip" data-tone={broker.tone === 'good' ? 'ok' : broker.tone === 'warn' ? 'act' : 'info'}>{kite ? 'read-only' : 'not read'}</span>,
     body: <KiteHoldingsBody rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={portfolio.kiteHoldings.data?.syncedAt} />};
-  const cashCard = {id: 'cash', title: 'Cash and margin', asOf: account?.live_cash_as_of || undefined, staleAfterS: 900,
+  const cashCard = {id: 'cash', title: 'Cash and margin', asOf: cashFact.cashAsOf || undefined, staleAfterS: 900,
     body: <dl className={styles.facts}>
-      <div><dt>Cash in Kite</dt><dd>{showRupees && isFinite(Number(account?.live_cash)) ? fmtCur(account.live_cash) : showRupees ? cashReason || 'reading…' : HIDDEN}</dd></div>
-      <div><dt>Day start</dt><dd>{showRupees && isFinite(Number(account?.opening_balance)) ? fmtCur(account.opening_balance) : '—'}</dd></div>
+      <div><dt>Cash in Kite</dt><dd>{showRupees && cashFact.cash !== null ? fmtCur(cashFact.cash) : showRupees ? cashReason || 'reading…' : HIDDEN}</dd></div>
+      <div><dt>Day start</dt><dd>{showRupees && cashFact.openingBalance !== null ? fmtCur(cashFact.openingBalance) : '—'}</dd></div>
     </dl>};
   const importedCard = {id: 'imported', title: 'Imported list', w: 2, chip: rows.length ? <span className="ui-chip">{rows.length} stocks</span> : null, body: importedBody};
   const insightsCard = {id: 'insights', title: 'Insights', w: noImport && !fourCols ? 1 : 2, body: insightsBody};   // wide beside the 2-wide Imported list: no blank cell at 4 columns (t595)

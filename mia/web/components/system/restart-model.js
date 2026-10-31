@@ -2,7 +2,7 @@
 // tests/e2e/t1519-service-restart.spec.ts drives it through the page. Inputs: one service card (system-screens
 // serviceCards) and the restart state (GET /api/system/restart: the host watchdog's allow-list, rules, results and the
 // waiting request). Every rule is decided by the watchdog; this file only words what it published.
-import {fmtIst} from '@/components/ai/model';
+import {istClockLabel} from '@/lib/ist-format';
 
 const list = v => (Array.isArray(v) ? v : []);
 const HOUR_MS = 3600_000;
@@ -57,10 +57,10 @@ export function restartPanel(svc, state, {now = Date.now(), stateError = false} 
   let result = null;
   if (pending) {
     result = {tone: 'act', outcome: 'pending',
-      text: `Waiting for the host watchdog (asked ${fmtIst(pending.requested_at) || 'just now'}; it checks every ${state?.interval_seconds || 60} s).`};
+      text: `Waiting for the host watchdog (asked ${istClockLabel(pending.requested_at) || 'just now'}; it checks every ${state?.interval_seconds || 60} s).`};
   } else if (recent) {
     const [tone, word] = OUTCOME[recent.outcome] || ['act', recent.outcome];
-    result = {tone, outcome: recent.outcome, text: `${word} ${fmtIst(recent.decided_at) || ''}: ${recent.reason}`.replace(/\s+:/, ':')};
+    result = {tone, outcome: recent.outcome, text: `${word} ${istClockLabel(recent.decided_at) || ''}: ${recent.reason}`.replace(/\s+:/, ':')};
   }
   return {
     name, cause,

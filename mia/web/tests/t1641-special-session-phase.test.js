@@ -8,7 +8,8 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
-import {dayStatus, eraFor, nearestSession, phaseAt, phaseLabel} from '../components/dashboard/schedule.js';
+import {dayStatus, eraFor, nearestSession} from '../lib/market-calendar.js';
+import {phaseAt, phaseLabel} from '../lib/session-phase.js';
 import {configContext} from './support/config-context.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -21,7 +22,7 @@ describe('T-1641 Muhurat Sun 8 Nov 2026 on a fixed clock', () => {
     const sat = at('2026-11-07', '10:00:00');
     expect(sat.id).toBe('WEEKEND');
     expect(sat.next).toBe('2026-11-08');
-    expect(phaseLabel(sat)).toBe('WEEKEND · next session Sun 08 Nov');
+    expect(phaseLabel(sat)).toBe('WEEKEND · next session Sun 8 Nov');
   });
 
   it('Sun 8 Nov 14:30: in session with the Muhurat times', () => {
@@ -38,7 +39,7 @@ describe('T-1641 Muhurat Sun 8 Nov 2026 on a fixed clock', () => {
     const closed = at('2026-11-08', '16:00:00');
     expect(closed.id).toBe('CLOSED');
     expect(closed.closeOf).toBe('2026-11-08');
-    expect(phaseLabel(closed)).toBe('CLOSED · session of Sun 08 Nov · index close 15:35 · F&O 15:40');
+    expect(phaseLabel(closed)).toBe('CLOSED · session of Sun 8 Nov · index close 15:35 · F&O 15:40');
   });
 
   it('Mon 9 Nov: a regular session whose previous session is Muhurat', () => {
@@ -56,7 +57,7 @@ describe('T-1641 Muhurat Sun 8 Nov 2026 on a fixed clock', () => {
     const noDays = {...config, schedule: {...schedule, session_days: null}};
     expect(phaseAt(noDays, Date.parse('2026-11-09T10:00:00+05:30')).id).toBe('UNVERIFIED');
     expect(phaseAt(noDays, Date.parse('2026-11-07T10:00:00+05:30')).id).toBe('UNVERIFIED');
-    const src = readFileSync(path.resolve(here, '../components/dashboard/schedule.js'), 'utf8');
+    const src = readFileSync(path.resolve(here, '../lib/market-calendar.js'), 'utf8');
     expect(src).not.toMatch(/special_sessions_pending_times|calendar\.holidays|weekdayOf\(iso\)\s*;?\s*\n\s*if \(wd/);
   });
 });

@@ -17,28 +17,29 @@
     today: 'KEEP', quiet: 'KEEP', alerts: 'KEEP',
   });
   const isNum = v => typeof v === 'number' && Number.isFinite(v);
-  const r2 = v => Math.round((v + Math.sign(v) * 1e-9) * 100) / 100;   // 262.725 -> 262.73 (binary-safe half up)
-  const fix = (v, d = 2) => r2(v).toLocaleString('en-IN', {minimumFractionDigits: d, maximumFractionDigits: d});
+  // T-2507 wave 1 (audit M5): the shared number formats (lib/ui-core/money.js: half up and binary-safe, 262.725 -> 262.73;
+  // the true minus sign; "—" for a missing value), no local copies
+  const {exactMoney, signedNumber} = require('../ui-core/money.js');
+  const {sessionStep} = require('../market-calendar.js');
   // T-558 (review 9 Oct F5): the row's R / ₹ are the ACTUAL result at the idea's own exit; "if booked at T1" is a separate,
   // labelled COUNTERFACTUAL line, never mixed into what happened. Pure (tested in tests/test_t558_outcomes_honest.js).
   const fin = v => typeof v === 'number' && Number.isFinite(v);
-  const sgn = (v, d, u) => (fin(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('en-IN', {minimumFractionDigits: d, maximumFractionDigits: d})}${u || ''}` : '—');
   const outcomeExitLines = r => {
     const out = [];
-    if (r.exit_reason) out.push({k: 'Exit (actual)', v: `${r.exit_reason} · ${sgn(r.r_multiple, 2, ' R')}${fin(r.net_rupees_1_lot) ? ` · ₹ ${sgn(r.net_rupees_1_lot, 0)} after costs` : ''}`});
+    if (r.exit_reason) out.push({k: 'Exit (actual)', v: `${r.exit_reason} · ${signedNumber(r.r_multiple, 2, ' R')}${fin(r.net_rupees_1_lot) ? ` · ₹ ${signedNumber(r.net_rupees_1_lot, 0)} after costs` : ''}`});
     else if (r.outcome === 'T1_BEFORE_STOP') out.push({k: 'Exit (actual)', v: 'still open after T1 (stop at cost, nothing booked yet)'});
     const ee = r.exit_efficiency;   // T-824: RESEARCH, never a gate
-    if (ee && fin(ee.value)) out.push({k: 'Exit efficiency (research)', v: `${Math.round(ee.value * 100)}% of the best ${sgn(ee.best_r, 2, ' R')} kept (net ${sgn(ee.net_r, 2, ' R')} after costs) · RESEARCH`});
+    if (ee && fin(ee.value)) out.push({k: 'Exit efficiency (research)', v: `${Math.round(ee.value * 100)}% of the best ${signedNumber(ee.best_r, 2, ' R')} kept (net ${signedNumber(ee.net_r, 2, ' R')} after costs) · RESEARCH`});
     else if (ee && ee.reason && !fin(ee.value)) out.push({k: 'Exit efficiency (research)', v: `not computable: ${ee.reason}`});
     if (r.outcome === 'T1_BEFORE_STOP' && fin(r.counterfactual_t1_exit_r)) {
-      out.push({k: 'If booked at T1 (counterfactual)', v: `${sgn(r.counterfactual_t1_exit_r, 2, ' R')}${fin(r.counterfactual_t1_exit_net_rupees_1_lot) ? ` · ₹ ${sgn(r.counterfactual_t1_exit_net_rupees_1_lot, 0)} after costs` : ''} · COUNTERFACTUAL, not what the idea did`, tone: 'act'});
+      out.push({k: 'If booked at T1 (counterfactual)', v: `${signedNumber(r.counterfactual_t1_exit_r, 2, ' R')}${fin(r.counterfactual_t1_exit_net_rupees_1_lot) ? ` · ₹ ${signedNumber(r.counterfactual_t1_exit_net_rupees_1_lot, 0)} after costs` : ''} · COUNTERFACTUAL, not what the idea did`, tone: 'act'});
     }
     return out;
   };
   const counterfactualSummary = s => {
     const cf = s?.counterfactual_t1_exit || {}, act = s?.realised_r || {};
-    const lines = [{k: 'Actual R (sum)', v: fin(act.sum) ? `${sgn(act.sum, 2, ' R')} over ${act.n} closed` : '—'}];
-    if (fin(cf.r_sum)) lines.push({k: 'If every T1 had been booked (counterfactual)', v: `${sgn(cf.r_sum, 2, ' R')} over ${cf.n}${fin(cf.net_rupees_1_lot) ? ` · ₹ ${sgn(cf.net_rupees_1_lot, 0)} 1 lot after costs` : ''} · COUNTERFACTUAL, not part of the totals above`, tone: 'act'});
+    const lines = [{k: 'Actual R (sum)', v: fin(act.sum) ? `${signedNumber(act.sum, 2, ' R')} over ${act.n} closed` : '—'}];
+    if (fin(cf.r_sum)) lines.push({k: 'If every T1 had been booked (counterfactual)', v: `${signedNumber(cf.r_sum, 2, ' R')} over ${cf.n}${fin(cf.net_rupees_1_lot) ? ` · ₹ ${signedNumber(cf.net_rupees_1_lot, 0)} 1 lot after costs` : ''} · COUNTERFACTUAL, not part of the totals above`, tone: 'act'});
     const ee = s?.exit_efficiency;   // T-824: RESEARCH, with n; no number below the sample floor
     if (ee) lines.push({k: 'Exit efficiency (research)', v: fin(ee.median) ? `median ${Math.round(ee.median * 100)}% of the best move kept · n ${ee.n} · RESEARCH` : `${ee.state} · RESEARCH`});
     if (s?.t1_then_trailed_at_cost) lines.push({k: 'T1 then trailed at cost', v: `${s.t1_then_trailed_at_cost} idea(s) touched T1 and closed at about entry: nothing is booked at T1`});
@@ -76,7 +77,7 @@
   //   {t: 'cards', items: [{title, tag: [text, tone], blocks}]}   {t: 'cols', items: [{blocks}]}
   // and a cell is a string, {text, strong, num} | {tag, tone} | {href, text} | {select: rowKey, text} | {action, text}.
   // Every testid the old Review carried rides on the block (`testid`, `kind`). Words only from the service and the model.
-  const sRupeesV = v => (isNum(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}₹${fix(Math.abs(v))}` : '—');
+  const sRupeesV = v => exactMoney(v, {sign: true});
   const cnt = v => (isNum(v) ? String(v) : '—');
   function summaryView(sm, today) {
     if (!sm || !sm.available) return {status: sm ? sm.text : '', blocks: []};
@@ -120,14 +121,13 @@
   const OUTCOME_INDEX = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']);
   function outcomesView(d, day) {
     const s = d.summary || {}, k = s.counts || {};
-    const signed = (v, dd, u) => (isNum(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('en-IN', {minimumFractionDigits: dd, maximumFractionDigits: dd})}${u || ''}` : '—');
     const ex = Object.entries(s.excluded_from_live || {});
     const b = [];
     if (ex.length) b.push({t: 'banner', kind: 'test', text: `${ex.map(([p, n]) => `${n} ${p}`).join(' · ')} row(s) below are NOT live and are excluded from the totals.`});
     b.push({t: 'kv', rows: [{k: 'Triggered', v: String(k.triggered || 0)}, {k: 'T1 before stop', v: String(k.t1_before_stop || 0)}, {k: 'Stop first', v: String(k.stop_first || 0)},
       {k: 'Expired', v: String(k.expired || 0)}, {k: 'Open', v: String(k.open || 0)}, {k: 'Not entered', v: String(k.not_entered || 0)},
       {k: 'Win rate', v: isNum(s.win_rate) ? `${Math.round(s.win_rate * 100)}%` : '—'},
-      {k: 'Net ₹ 1 lot (after costs)', v: isNum(s.net_rupees_1_lot) ? `${signed(s.net_rupees_1_lot, 0)} (known for ${s.rupees_known ?? '?'} of ${k.entered ?? '?'})` : '—'},
+      {k: 'Net ₹ 1 lot (after costs)', v: isNum(s.net_rupees_1_lot) ? `${signedNumber(s.net_rupees_1_lot, 0)} (known for ${s.rupees_known ?? '?'} of ${k.entered ?? '?'})` : '—'},
       ...counterfactualSummary(s)]});
     const fam = Object.entries(s.by_family || {}), why = Object.entries(s.by_reason || {});
     b.push({t: 'kv', rows: [{k: 'By family', v: fam.length ? fam.map(([f, x]) => `${F.words(f)}: ${x.t1} T1 · ${x.stop_first} stop · ${x.expired} expired · ${x.open} open`).join(' | ') : 'none yet'},
@@ -141,10 +141,10 @@
       const triggeredAt = r.triggered_at || r.entry_at;
       const sum = [{text: triggeredAt ? `Triggered ${F.stamp(triggeredAt)} IST` : 'Triggered · time unavailable', num: true}, {text: r.tradingsymbol || r.symbol || '—', strong: true}, F.words(r.family) || '—',
         {text: r.outcome === 'NOT_ENTERED' ? 'not entered' : spanText(r, F), num: true},
-        {text: isNum(r.entry) && r.entry > 0 ? `${F.price(r.entry)} / ${F.price(r.stop)} / ${F.price((r.targets || [])[0])}` : 'levels set at entry', num: true}, {tag: out[0], tone: out[1]}, {text: signed(r.r_multiple, 2, ' R'), num: true},
-        {text: isNum(r.net_rupees_1_lot) ? `₹ ${signed(r.net_rupees_1_lot, 0)}` : '₹ —', num: true}];
+        {text: isNum(r.entry) && r.entry > 0 ? `${F.price(r.entry)} / ${F.price(r.stop)} / ${F.price((r.targets || [])[0])}` : 'levels set at entry', num: true}, {tag: out[0], tone: out[1]}, {text: signedNumber(r.r_multiple, 2, ' R'), num: true},
+        {text: isNum(r.net_rupees_1_lot) ? `₹ ${signedNumber(r.net_rupees_1_lot, 0)}` : '₹ —', num: true}];
       if (r.exit_reason && r.outcome === 'T1_BEFORE_STOP') sum.push({tag: r.exit_reason, tone: 'mute'});
-      if (isNum(r.mfe_r)) sum.push({text: `best ${signed(r.mfe_r, 2, ' R')}`, num: true});
+      if (isNum(r.mfe_r)) sum.push({text: `best ${signedNumber(r.mfe_r, 2, ' R')}`, num: true});
       const href = momentHref(r);
       if (href) sum.push({href, text: r.tradingsymbol && r.tradingsymbol !== r.symbol && OUTCOME_INDEX.has(r.symbol) ? 'Price vs OI at entry ↗' : 'Chart at entry ↗'});
       if (r.provenance && r.provenance !== 'LIVE') sum.push({tag: r.provenance, tone: 'test'});
@@ -153,10 +153,10 @@
         {k: 'Backtest gate', v: g.backtest ? [g.backtest.verdict, g.backtest.code, g.backtest.mode && `(${g.backtest.mode})`].filter(Boolean).join(' ') : 'not recorded'},
         {k: 'Risk gate at entry', v: g.risk ? [g.risk.verdict, (g.risk.failed || []).length ? `failed ${g.risk.failed.join(', ')}` : null].filter(Boolean).join(' · ') : 'not recorded'},
         {k: 'Targets · lot', v: `${(r.targets || []).map(F.price).join(' / ') || '—'} · lot ${isNum(r.lot_size) ? r.lot_size : '—'}`},
-        {k: 'Excursion (paper)', v: `best ${signed(r.mfe_r, 2, ' R')} · worst ${signed(r.mae_r, 2, ' R')}`},
+        {k: 'Excursion (paper)', v: `best ${signedNumber(r.mfe_r, 2, ' R')} · worst ${signedNumber(r.mae_r, 2, ' R')}`},
         ...outcomeExitLines(r),
         ...(r.failure_code ? [{k: 'Why it failed', v: `${F.words(r.failure_code)}: ${r.failure_reason || ''}`, tone: 'act'}] : []),
-        {k: 'Rupees, 1 lot', v: isNum(r.net_rupees_1_lot) ? `gross ${signed(r.gross_rupees_1_lot, 2)} − costs ${F.price(r.costs_rupees_1_lot)} = ${signed(r.net_rupees_1_lot, 2)}` : 'not computable from the stored evidence'}]}]};
+        {k: 'Rupees, 1 lot', v: isNum(r.net_rupees_1_lot) ? `gross ${signedNumber(r.gross_rupees_1_lot, 2)} − costs ${F.price(r.costs_rupees_1_lot)} = ${signedNumber(r.net_rupees_1_lot, 2)}` : 'not computable from the stored evidence'}]}]};
     };
     const entered = items.filter(r => r.outcome !== 'NOT_ENTERED'), never = items.filter(r => r.outcome === 'NOT_ENTERED');
     if (items.length) {
@@ -333,7 +333,7 @@
    *  (schedule.session_days.days); '' when they cannot say (the trader picks). Time-awareness G10 #3: was the UTC date of
    *  `now - 24 h` with a weekday skip (before 05:30 IST "yesterday" was two days back; holidays were offered). */
   function replayDefaultDate(nowMs, days) {
-    return F.servedSession(days, F.todayIst(nowMs), -1).day || '';
+    return sessionStep(days, F.todayIst(nowMs), -1).day || '';
   }
   /** Bars {time, open, high, low, close} of the timeline up to `pos`, grouped by `minutes` from the 09:15 IST open. */
   function replayBars(timeline, pos, minutes) {

@@ -153,7 +153,7 @@ export function periodOf(name: DatasetName, data: unknown): number | false {
 /** Time-awareness G10 #3: the session schedule with the server reader's day answers (schedule.session_days) from the
  * shell's ONE config/context read (lib/use-shell-status; this hook never reads it a second time). null until it is read,
  * or outside the app's query provider. Pages take day facts (next / previous session, special sessions) from it with
- * components/dashboard/schedule.js, never from a weekday or holiday rule of their own. */
+ * lib/market-calendar.js, never from a weekday or holiday rule of their own. */
 export function useServedSchedule(): any {
   const client = useContext(QueryClientContext);
   const get = () => (client?.getQueryData(QUERY_KEYS.configContext) as {schedule?: unknown} | undefined)?.schedule ?? null;

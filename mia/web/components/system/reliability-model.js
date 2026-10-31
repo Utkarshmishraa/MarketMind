@@ -5,12 +5,12 @@
 // a guess. Watch only where a configured limit exists (the quote age limit, the API budgets, a labelled recorder gap);
 // everything else is information.
 import {istClock, istDateWeekday} from '@/lib/ist-format';
+import {percentOf} from '@/lib/ui-core/money.js';
 
 const rec = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const list = v => (Array.isArray(v) ? v : []);
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const pct = share => `${Math.round(share * 100)}%`;
 /** 'LIQUIDITY_WORSENED' -> 'liquidity worsened' (no internal code on screen). */
 export const kindWords = kind => String(kind || 'alert').toLowerCase().replace(/_/g, ' ');
 /** 2000 -> '2.0 s', 120 -> '0.12 s'. */
@@ -38,7 +38,7 @@ function freshness(m) {
   const hourText = h => `${h.hour}:00–${String(Number(h.hour) + 1).padStart(2, '0')}:00`;
   const noTime = m.no_time ? ` ${m.no_time} had no quote time at all.` : '';
   const text = m.old
-    ? `${m.old} of ${plural(m.moments, 'decision moment')} (${pct(m.old / m.moments)}) used a quote older than ${limit}.${noTime}`
+    ? `${m.old} of ${plural(m.moments, 'decision moment')} (${percentOf(m.old / m.moments)}) used a quote older than ${limit}.${noTime}`
     : `All ${plural(m.moments, 'decision moment')} used a quote within ${limit}.${noTime}`;
   const notes = [worst ? `Worst hour: ${hourText(worst)}, ${worst.old} of ${worst.moments} late.` : null,
     'Decision moments: each Ready card when first shown and each alert that rests on a live quote.', bars].filter(Boolean);
@@ -71,9 +71,9 @@ function capture(m) {
     ? ` ${plural(m.gap_minutes, 'minute')} not recorded, labelled: ${gaps.slice(0, 3).map(g => `${g.from}${g.to !== g.from ? `–${g.to}` : ''} (${g.reason})`).join('; ')}${gaps.length > 3 ? '; …' : ''}.`
     : ' No labelled gap.';
   const text = worst
-    ? `${sets.length === 1 ? worst.name : `Lowest: ${worst.name}`}, ${worst.minutes} of ${m.expected_minutes} session minutes (${pct(worst.share ?? 0)}).${gapText}`
+    ? `${sets.length === 1 ? worst.name : `Lowest: ${worst.name}`}, ${worst.minutes} of ${m.expected_minutes} session minutes (${percentOf(worst.share ?? 0)}).${gapText}`
     : `Nothing recorded yet of ${m.expected_minutes} session minutes.${gapText}`;
-  const notes = [...sets.map(d => `${d.name}: ${d.minutes} of ${d.expected} (${pct(d.share ?? 0)}).`), engine];
+  const notes = [...sets.map(d => `${d.name}: ${d.minutes} of ${d.expected} (${percentOf(d.share ?? 0)}).`), engine];
   return line('capture', gaps.length || !worst ? 'watch' : 'info', text,
     gaps.length || !worst ? 'Open Services and data collection; charts show these minutes as not recorded, never filled in.' : null, notes);
 }
@@ -128,7 +128,7 @@ function tileOf(id, m, level) {
     if (m.status === 'no_session') return t('—', 'no session');
     if (m.status !== 'measured' || !m.expected_minutes) return t('—', 'not recorded');
     const shares = list(m.datasets).map(d => d.share ?? 0);
-    return t(shares.length ? pct(Math.min(...shares)) : '0%');
+    return t(shares.length ? percentOf(Math.min(...shares)) : '0%');
   }
   if (id === 'deploys') return num(m.stack_restarts) !== null ? t(String(m.stack_restarts)) : t('—', 'not available');
   const slow = list(m.services).filter(s => s.over_budget).length;

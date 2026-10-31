@@ -3,7 +3,8 @@
 // mia/orchestrator/ops_board.py). Pure (unit-tested in tests/t1403-ai-screens.test.ts). Formatting and colour rules only:
 // every state (runtime ready, AI off, validation) comes from the server; nothing here approves, sizes or places a trade.
 import type {OpsBoardAi} from '@/hooks/useOpsBoard';
-import {AI_OFF_TEXT, aiStatus, fmtAge, fmtBytes, fmtCount, type AiStatusView} from './model';
+import {AI_OFF_TEXT, aiStatus, fmtBytes, fmtCount, type AiStatusView} from './model';
+import {fixed, percentOf} from '@/lib/ui-core/money.js';
 import {istDate, istDateTime} from '@/lib/ist-format';
 import {plainCode} from '@/lib/plain-words';
 
@@ -14,7 +15,6 @@ const rec = (v: unknown): Rec => (v && typeof v === 'object' && !Array.isArray(v
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-const pct = (rate: unknown): string | null => (num(rate) === null ? null : String(Math.round((rate as number) * 100)));
 const secs = (v: unknown): string | null => {
   const n = num(v);
   return n === null ? null : n >= 10 ? n.toFixed(0) : n.toFixed(1);
@@ -105,7 +105,7 @@ export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelChec
       numeric: errRate === null ? null : errRate * 100, rules: [{op: '>', value: 5, state: 'act'}],
       reason: errRate === null ? 'the activity report has no error rate' : undefined,
       help: 'Share of AI requests that failed in the last 24 h', source: 'ai.errors.error_rate', ...base},
-    {id: 'pass', label: 'Answers that pass', value: pct(pass), unit: '%', change: '7 days', numeric: pass === null ? null : pass * 100,
+    {id: 'pass', label: 'Answers that pass', value: pass === null ? null : fixed(pass * 100, 0), unit: '%', change: '7 days', numeric: pass === null ? null : pass * 100,
       rules: [{op: '<', value: 50, state: 'crit'}, {op: '<', value: 70, state: 'act'}],
       reason: pass === null ? 'no answer was checked in 7 days' : undefined,
       help: 'Share of checked answers whose numbers match their evidence, 7 days', source: 'ai.usefulness.validation.pass_rate', ...base},
@@ -214,7 +214,7 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
     {id: 'tasks', title: 'What it does', rows: taskRows(ai),
       footer: `last ${num(rec(ai?.requests).window_days) ?? 7} days · AIAD's own request record`},
     libraryCard(ai), readCard(ai), sourcesCard(ai),
-    {id: 'checked', title: 'Checked answers by task', rows: byTaskRows(list(validation.by_task), (r) => (num(r.pass_rate) === null ? '—' : `${pct(r.pass_rate)} % pass`),
+    {id: 'checked', title: 'Checked answers by task', rows: byTaskRows(list(validation.by_task), (r) => (num(r.pass_rate) === null ? '—' : `${percentOf(r.pass_rate)} pass`),
       (r) => (num(r.pass_rate) !== null && (r.pass_rate as number) < 0.5 ? 'crit' : undefined)), footer: 'Pass: every number matches its evidence'},
     {id: 'jobs', title: 'AI jobs', rows: list(ai?.jobs).map(rec).map((j) => ({label: String(j.name ?? j.id ?? ''), value: `${String(j.status ?? '—')} · ${when(j.last_run_at) || 'never run'}`}))},   // T-2142: with the date: a run days ago never reads as today
     {id: 'admission', title: 'Where each task runs', rows: Object.entries(rec(runtime.admission)).map(([task, d]) => ({label: plainTask(task),

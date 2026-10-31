@@ -3,7 +3,8 @@
 // Schedule.trading_window, which the Trade Tracker uses to check the same fill: the earliest continuous open and the
 // latest end of continuous trading or of a closing auction over all segments of the day's era (closing-auction era:
 // F&O trades to its own close, after the cash close). No clock literal: a missing schedule or era gives null.
-import {eraFor, hm, hmText, nearestSession, phaseAt} from '@/components/dashboard/schedule';
+import {eraFor, hm, hmText, nearestSession} from './market-calendar.js';
+import {phaseAt} from './session-phase.js';
 
 /** {open, close} minutes after midnight IST plus 'HH:MM' texts, or null when the schedule cannot say. */
 export function tradingWindow(schedule, isoDay) {

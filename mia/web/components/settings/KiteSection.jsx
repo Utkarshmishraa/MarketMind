@@ -8,7 +8,8 @@
 import {useState} from 'react';
 import {KITE_LOGIN_PATH, disconnectKite, getKiteDiagnostics, saveKiteAppCredentials} from '@/lib/api-client';
 import {copyPlainText} from '@/lib/clipboard';
-import {KITE_DOC, PROBE_LABEL, keyHintText, probeCause} from './model';
+import {PROBE_LABEL, keyHintText, probeCause} from './model';
+import {KITE_TOKEN} from '@/lib/kite-state';
 import {Banner, LearnLine, Tag, Why} from './parts';
 import {LEARN} from './teaching';
 import styles from './Settings.module.css';
@@ -69,7 +70,7 @@ export function DiagnosticsTable({result, status}) {
   );
 }
 
-/** The PC's Kite section. `state` = kiteState(...); `status` = the server's status body (or null). */
+/** The PC's Kite section. `state` = kiteTabView(...); `status` = the server's status body (or null). */
 export function KiteConnection({state, status, redirect, cashLine, learn, onChanged, initialDiag = null}) {
   const [form, setForm] = useState({apiKey: '', apiSecret: ''});
   const [busy, setBusy] = useState('');
@@ -167,7 +168,7 @@ export function KiteConnection({state, status, redirect, cashLine, learn, onChan
         <button type="button" className={`${styles.btn} ${styles.neg}`} onClick={disconnect} disabled={busy === 'disc' || !status?.hasAccessToken}>Disconnect</button>
         <span className={styles.note}>{KITE_TEXT.disconnect} Asks to confirm.</span>
       </div>
-      <p className={styles.note}>Session expiry: {KITE_DOC.sessionEndIst} IST the next day (<a href={KITE_DOC.url} target="_blank" rel="noopener noreferrer">{KITE_DOC.source}</a>, read {KITE_DOC.read}).</p>
+      <p className={styles.note}>Session expiry: {KITE_TOKEN.expiresAt} IST the next day (<a href={KITE_TOKEN.url} target="_blank" rel="noopener noreferrer">{KITE_TOKEN.source}</a>, read {KITE_TOKEN.read}).</p>
       {msg ? <p className={styles.msg} role="status">{msg}</p> : null}
     </section>
   );

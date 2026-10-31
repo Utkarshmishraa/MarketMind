@@ -3,42 +3,27 @@
 // price, India VIX, session, Kite or open risk here: those live once, in the Market & status panel. Unit-tested in
 // tests/dashboard.test.jsx.
 import {kpiMoney} from '../../lib/ui-core/money.js';
-import {isNum, price, signedPct, withoutUnavailable} from './model';
+import {isNum, price, withoutUnavailable} from './model';
+import {monitorSymbols, storiesAbout} from '../../lib/story-match.js';
 import {WHY} from './teaching';
 
 const n = v => Number(v);
 // KPI text budget (layout.json text.kpiChangeMax = 12): a change longer than that is cut with an ellipsis
 const fit = (text, max = 12) => (String(text).length <= max ? String(text) : `${String(text).slice(0, max - 1)}…`);
 
-/** The trader's symbols: the underlyings of the open trades and of the ideas waiting on the Desk (monitor payload). */
-export function mySymbols(monitor) {
-  const out = new Set();
-  const under = v => String(v || '').toUpperCase().match(/^[A-Z&-]+/)?.[0] || '';
-  for (const row of monitor?.active || []) {
-    const s = row.underlying || row.symbol || under(row.tradingsymbol);
-    if (s) out.add(String(s).toUpperCase());
-  }
-  for (const item of monitor?.queue?.items || []) {
-    const s = item.symbol || item.payload?.contract?.underlying || under(item.payload?.contract?.tradingsymbol);
-    if (s) out.add(String(s).toUpperCase());
-  }
-  return [...out];
-}
-
-const tickersOf = story => (Array.isArray(story?.tickers) ? story.tickers : [])
-  .map(t => String(typeof t === 'string' ? t : t?.symbol || t?.ticker || '').toUpperCase()).filter(Boolean);
-
 /** Market news for the page: the newest stories (one card), and the ones naming the trader's symbols (one KPI). */
 export function newsView(news, monitor) {
   const body = news?.data || null;
   const items = Array.isArray(body?.items) ? body.items : [];
-  const mine = new Set(mySymbols(monitor));
+  const mine = monitorSymbols(monitor);
   const time = s => Date.parse(s?.publishedAt || s?.published_at || '') || 0;
   const newest = [...items].sort((a, b) => time(b) - time(a));
-  const about = newest.filter(s => tickersOf(s).some(t => mine.has(t)));
-  const named = [...new Set(about.flatMap(s => tickersOf(s).filter(t => mine.has(t))))];
+  const byMine = storiesAbout(newest, mine);   // T-2507 audit M10: the one story-to-symbol matcher
+  const hit = new Set([...byMine.values()].flat());
+  const about = newest.filter(s => hit.has(s));
+  const named = [...new Set(about.flatMap(s => [...byMine.keys()].filter(k => byMine.get(k).includes(s))))];
   return {available: Boolean(body), error: news?.error || '', loading: !body && !news?.error, asOf: body?.fetchedAt || null,
-    stories: newest, about, named, symbols: [...mine]};
+    stories: newest, about, named, symbols: mine};
 }
 
 /**
@@ -114,5 +99,3 @@ export function dashboardKpis(view) {
     : k.value === null && !k.loading ? {...k, change: undefined} : k));   // T-584: reading, not "Not available", before the first index answer
 }
 
-/** A move with its sign and arrow ("▲ +0.75%"), for card rows. */
-export const moveText = v => signedPct(v);

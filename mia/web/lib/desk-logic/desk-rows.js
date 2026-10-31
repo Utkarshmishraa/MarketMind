@@ -11,7 +11,8 @@
   const {stopInForce} = require('../stop-in-force.js');   // T-2050: the one stop of an open leg (Tracker in_force)   // T-2100: a carried option's expiry, holding cost and gap note
   const {rText} = require('../r-format.js');   // T-2155: the one R text (a trade's own R)
   const {plainText: plainWords} = require('../ui-core/plain-words.js');   // T-2229: a server reason in words (no build hashes)
-  const {levelsOfItem, riskText} = require('../item-levels.js');   // T-2383: a card's levels, one place (shared with the Alert box)
+  const {dayLabel} = require('../market-calendar.js');   // T-2507: the one day label ("Fri 9 Oct")
+  const {levelsOfItem, riskText, positionLevels, LEVELS_UNAVAILABLE} = require('../position-levels.js');   // T-2383: a card's levels, one place (shared with the Alert box)
   const {num, money, price, signedMoney, words, hhmm, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
   // T-802: the desk model's dates follow its own clock (opts.now), so a fixed clock in a test or replay never shows a
@@ -334,37 +335,8 @@
     return row;
   };
 
-  // T-1311 rule (owner 22 Oct ~14:50: "system should keep its own sl and mine for reference"): on the row SL and T1 are
-  // MIA's own levels; the owner's GTT triggers ride along as "your GTT", never as SL / T1
-  // T-1311 follow-up: THE levels of an open position, from the monitor's one level block. mia = MIA's own SL and targets
-  // (level_sources.mia; the row's current_stop is MIA's stop too); yours = your GTT stop / target and your own stop
-  // (level_sources.yours), for reference only, never SL or T1. T-1529: the Tracker always sends level_sources
-  // (personal_trades.py, passed through by monitor.py); a row without it has NO known levels: `unavailable`, shown as
-  // "levels UNAVAILABLE", never "NO STOP" and never the broker GTT triggers read as MIA's levels (the old fallback).
-  const LEVELS_UNAVAILABLE = 'levels UNAVAILABLE (no level block from the Tracker)';
-  function positionLevels(r) {
-    const ls = r && r.level_sources && typeof r.level_sources === 'object' ? r.level_sources : null;
-    const mia = ls && ls.mia && typeof ls.mia === 'object' ? ls.mia : null;
-    const yours = ls && ls.yours && typeof ls.yours === 'object' ? ls.yours : {};
-    // T-2050: SL is the stop IN FORCE (level_sources.in_force: your plan > your GTT > MIA rule, with its source); a
-    // tighter MIA trail rides along as its own labelled fact (`trail`), never as SL. An older level block without
-    // in_force keeps MIA's stop.
-    const force = ls && ls.in_force ? stopInForce(r) : null;
-    const stop = force ? force.stop : mia && num(mia.stop) ? mia.stop : null;
-    const source = force ? force.source : stop === null ? null : 'MIA_RULE';
-    const targets = ((mia && mia.targets) || []).filter(num);
-    const gtt = {stop: num(yours.gtt_stop) ? yours.gtt_stop : null, target: num(yours.gtt_target) ? yours.gtt_target : null, ownStop: num(yours.own_stop) ? yours.own_stop : null};
-    // the stop in force is said once (as SL); the reference list leaves it out
-    const gttStopRef = num(gtt.stop) && !(source === 'BROKER_GTT' && gtt.stop === stop) ? gtt.stop : null;
-    const ownStopRef = num(gtt.ownStop) && !(source === 'USER_PLAN' && gtt.ownStop === stop) ? gtt.ownStop : null;
-    const gttParts = [num(gttStopRef) ? `SL ${price(gttStopRef)}` : '', num(gtt.target) ? `T ${price(gtt.target)}` : ''].filter(Boolean);
-    const yoursText = [gttParts.length ? `your GTT ${gttParts.join(' / ')}` : '', num(ownStopRef) ? `your stop ${price(ownStopRef)}` : ''].filter(Boolean).join(' · ');
-    const sourceText = force && force.word && source !== 'MIA_RULE' ? ` (${force.word})` : '';
-    const trail = force ? force.trail : null;
-    const trailText = trail ? `${trail.word} ${price(trail.stop)}` : '';
-    return {stop, source, sourceText, trail, trailText, targets, yours: gtt, yoursText, unavailable: !mia};
-  }
-  // T-1762: the Desk uses the same answer-age check as Personal Trades; a stale `live` word becomes `last trade`.
+  // T-1762: the Desk uses the one answer-age check of Personal Trades (lib/position-price-word.js trackerPriceWord) on the
+  // Desk's own clock; a stale `live` word becomes `last trade`.
   function positionPriceWord(r, now = deskNow ?? Date.now()) { return trackerPriceWord(r, now); }
   // Keep the established price word intact; the client-clock age is its own row field.
   function positionPriceAge(r, now = deskNow ?? Date.now()) {
@@ -1329,17 +1301,16 @@
     while (st && note.toLowerCase().startsWith(`${st}:`)) note = note.slice(st.length + 1).trim();
     return note ? `${st}: ${note}` : st;
   }
-  const dayLabel = iso => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', {timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short'});
   const ageText = (seconds, now = deskNow ?? Date.now()) => num(seconds) ? F.ageLabel(seconds, now) : 'age unknown';
   // desk-model.js caseSteps sets the same clock as buildDesk (T-802)
   function setDeskNow(now) { deskNow = now; }
   const api = Object.freeze({stamp, paperOnlyOf, SETTINGS, LANES, SECTION_OF, sectionOf, deskVerdict, WATCH_ONLY, verdictText, ASSET_SECTIONS, assetOf, assetSections, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, tierOfAlert, RETIRED_ALERT_TYPES,
     SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, signedNum, rText, premiumFacts,
-    hardToExitLine, levelsOfItem, displayName, istClock, phaseOf, expiryFacts, positionLevels, positionPriceWord, positionPriceAge,
+    hardToExitLine, levelsOfItem, displayName, istClock, phaseOf, expiryFacts, positionPriceWord, positionPriceAge,
     PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, watchingRows, entryWaitRows,
     ideaStage, endedCounts, closedRows, orderLane, OPTION_SYM, FUTURE_SYM, sellMarked, ideaSideOf,
     INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, VERDICT_WORDS,
     familyEvidence, joinBacktestFamilies, joinSharedFacts, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,
-    LEVELS_UNAVAILABLE, MONITORING, productTag, HHMM_RE, closedReview, kv, decisionNote, dayLabel, ageText, setDeskNow, ideaTimeLabel});
+    MONITORING, productTag, HHMM_RE, closedReview, kv, decisionNote, ageText, setDeskNow, ideaTimeLabel});
   module.exports = api;
 })();

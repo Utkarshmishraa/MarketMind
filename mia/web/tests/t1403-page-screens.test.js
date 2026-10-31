@@ -3,7 +3,8 @@ import {servicesKpis, serviceCards, jobsCard, kiteUseRows, jobsHealth, incidents
 import {familyKpis, familyCards, resultWord, shortDay} from '../components/backtesting/backtest-screens';
 import {paperKpi} from '../components/paper-ledger/paper-board';
 import {newsKpis} from '../components/ai/news/news-screens';
-import {chartKpis, sessionOf} from '../components/chart/chart-kpis';
+import {chartKpis} from '../components/chart/chart-kpis';
+import {candleSession} from '../lib/market-day.js';
 import {BOARD_AI_ON} from './e2e/support/ops-board-fixture';
 import LIVE_BOARD from './fixtures/t1623-board-live-24-oct.json';
 
@@ -133,12 +134,12 @@ describe('Charts', () => {
   it('Premium now, rupees to the stop and to Target 1 for the quantity, day range, volume, last candle', () => {
     const v = byId(chartKpis({d: {closed, lastPrice: 103, age: {tone: 'LIVE', secs: 3}}, view: {option: true, trade}, staleSeconds: 60}));
     expect(v.price).toMatchObject({label: 'Premium now', value: '103.00', state: 'ok', ageS: 3});
-    expect(v.stop).toMatchObject({value: '5.00', unit: 'away', change: '-₹650'});
+    expect(v.stop).toMatchObject({value: '5.00', unit: 'away', change: '−₹650'});
     expect(v.t1).toMatchObject({value: '7.00', unit: 'to go', change: '+₹910'});
     expect(v.range.value).toBe('6.00');
     expect(v.volume).toMatchObject({value: '30', unit: 'contracts'});
     expect(v.candle).toMatchObject({value: '09:25', unit: 'IST'});
-    expect(sessionOf(closed)).toMatchObject({open: 100, high: 105, low: 99, volume: 30});
+    expect(candleSession(closed)).toMatchObject({open: 100, high: 105, low: 99, volume: 30});
   });
   it('T-1478: the Price now change names its basis (from the open), never a bare % beside the strip\'s prev-close %', () => {
     const v = byId(chartKpis({d: {closed, lastPrice: 103, age: {tone: 'LIVE', secs: 3}}, view: {option: true, trade}, staleSeconds: 60}));

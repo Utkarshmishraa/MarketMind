@@ -8,6 +8,7 @@ const {test} = require('node:test');
 const dash = path.join(__dirname, '../web/lib/desk-logic');
 const M = require(path.join(dash, 'desk-model.js'));
 const V = require(path.join(dash, 'desk-view.js'));
+const {positionLevels} = require(path.join(dash, '../position-levels.js'));
 
 const NOW = Date.parse('2026-10-26T06:00:00Z');
 const gtt = {status: 'AVAILABLE', triggers: [{label: 'STOP_TRIGGER', trigger: 85, price: 84.9, quantity: 65, covers_position: true},
@@ -23,7 +24,7 @@ test('no level block: UNAVAILABLE on the row and in the case file, never the GTT
   assert.equal(row.lvl, 'avg 100.00 · levels UNAVAILABLE (no level block from the Tracker)');
   assert.equal(row.noStop, false);
   assert.equal(row.levelsUnavailable, true);
-  const lv = M.positionLevels(pos({}));
+  const lv = positionLevels(pos({}));
   assert.deepEqual([lv.stop, lv.targets, lv.yoursText], [null, [], '']);   // old: 90, [130] and "your GTT SL 85.00 / T 150.00"
   const step = M.caseSteps(row, {monitor: {active: [row.src]}}, {now: NOW}).find(s => s.id === 'trade');
   assert.equal(step.lines.find(l => l.k === 'Current stop').v, 'levels UNAVAILABLE (no level block from the Tracker)');

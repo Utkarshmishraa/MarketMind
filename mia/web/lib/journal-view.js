@@ -55,7 +55,7 @@ export function closedRow(t = {}) {
 // Today's Kite view. Open rows come from the positions feed (open only); closed legs come from /trades. Counts and every
 // rupee total come from the Tracker's `day` block (T-256) and are never re-added here, so Session control cannot disagree
 // with the Dashboard or the Orchestrator. A missing block leaves the total unknown (null), not 0.
-export function kiteView(positions, trades) {
+export function kiteTodayView(positions, trades) {
   const open = (positions?.items || []).filter(p => String(p.status || 'OPEN').toUpperCase() !== 'CLOSED').map(positionRow);
   const closed = (trades?.items || []).map(closedRow);
   const day = positions?.day || null;
@@ -72,7 +72,7 @@ export async function loadKiteToday(fetcher, now = Date.now()) {
   const [pos, trd] = await Promise.allSettled([getPersonalPositions(fetcher), getPersonalTrades({ from: today, to: today }, fetcher)]);
   const errors = [pos, trd].filter(r => r.status === 'rejected').map(r => kiteProblem(r.reason));
   if (errors.length === 2) throw new Error(errors[0]);
-  const view = kiteView(pos.status === 'fulfilled' ? pos.value : null, trd.status === 'fulfilled' ? trd.value : null);
+  const view = kiteTodayView(pos.status === 'fulfilled' ? pos.value : null, trd.status === 'fulfilled' ? trd.value : null);
   return { ...view, today, error: errors[0] || '' };
 }
 

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import DaySummary from '../components/DaySummary.jsx';
 import { KiteTodayBody } from '../components/ManualTradeJournal.jsx';
 import { dayFigures, dayRows, getPersonalDay } from '../lib/day-summary';
-import { kiteView } from '../lib/journal-view';
+import { kiteTodayView } from '../lib/journal-view';
 import { DASH } from '../lib/personal-trades';
 
 // T-256 / FT-02: the SAME Tracker `day` block must give the SAME figures on Session control, the Dashboard header and
@@ -26,7 +26,7 @@ describe('one day summary everywhere', () => {
   });
 
   it('Session control (Kite section) and the standalone summary print the same figures', () => {
-    const view = kiteView({ items: [], day: DAY }, { items: [] });
+    const view = kiteTodayView({ items: [], day: DAY }, { items: [] });
     const session = text(renderToStaticMarkup(<KiteTodayBody view={view} />));
     for (const part of [fig.total, fig.realised, fig.unrealised, fig.counts, fig.entries]) expect(session).toContain(part);
     const alone = text(renderToStaticMarkup(<DaySummary day={DAY} />));
@@ -44,7 +44,7 @@ describe('one day summary everywhere', () => {
   });
 
   it('shows the Kite totals from the server even when fewer rows are listed (never re-added)', () => {
-    const view = kiteView({ items: [], day: DAY }, { items: [{ id: 't1', tradingsymbol: 'NIFTY26O0622400CE', gross_pnl: 100, net_pnl: 90, quantity: 75 }] });
+    const view = kiteTodayView({ items: [], day: DAY }, { items: [{ id: 't1', tradingsymbol: 'NIFTY26O0622400CE', gross_pnl: 100, net_pnl: 90, quantity: 75 }] });
     expect(view.totals).toMatchObject({ closed: 18, open: 2, pnl: -2098.25 });
   });
 
@@ -65,7 +65,7 @@ describe('open vs closed (T-256, FT-03)', () => {
     gross_pnl: -600, net_pnl: -680, exit_at: '2026-10-05T06:30:00Z' };
 
   it('lists open positions in the table and closed legs only inside a collapsed "Closed today" fold, with per-leg P&L and no verdict', () => {
-    const html = renderToStaticMarkup(<KiteTodayBody view={kiteView({ items: [OPEN], day: DAY }, { items: [CLOSED] })} />);
+    const html = renderToStaticMarkup(<KiteTodayBody view={kiteTodayView({ items: [OPEN], day: DAY }, { items: [CLOSED] })} />);
     const [beforeFold, fold] = html.split('<details');
     expect(beforeFold).toContain('NIFTY 6th w OCT 22400 CE');
     expect(beforeFold).not.toContain('BANKNIFTY');
@@ -77,7 +77,7 @@ describe('open vs closed (T-256, FT-03)', () => {
   });
 
   it('says "no open positions" when only closed legs exist', () => {
-    const html = text(renderToStaticMarkup(<KiteTodayBody view={kiteView({ items: [], day: DAY }, { items: [CLOSED] })} />));
+    const html = text(renderToStaticMarkup(<KiteTodayBody view={kiteTodayView({ items: [], day: DAY }, { items: [CLOSED] })} />));
     expect(html).toContain('No open positions in the Kite account');
   });
 });

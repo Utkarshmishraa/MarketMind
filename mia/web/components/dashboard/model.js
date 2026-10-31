@@ -3,8 +3,14 @@ import {ageSeconds, ageText, timestampAge} from '@/lib/ist-format';
 // UNAVAILABLE with its reason, never 0 and never an assumed number. No risk is computed here (T-400 is server-side).
 import {istClock} from '@/lib/ist-format';
 import {dayNetView} from '@/lib/personal-trades';
-import {dayLabel, hmText, istNow, isAfterClose, isBeforeOpen} from './schedule';
+import {dayLabel, hmText, istNow} from '@/lib/market-calendar';
+import {isAfterClose, isBeforeOpen} from '@/lib/session-phase';
+import {OPEN_PHASES} from '@/lib/market-day';
+import {exactMoney, fixed, moveText} from '@/lib/ui-core/money.js';
 import {UNAVAILABLE as UNAVAILABLE_WORDS, UNAVAILABLE_VALUE} from '@/lib/missing-words';
+
+// T-1129 (seen live 20 Oct): zero is a plain ₹0.00 (no sign; data-dir flat = neutral colour), never '+₹0.00'
+const signedDeskRupees = v => exactMoney(v, {sign: true});
 
 // T-1506: the one wording of a missing figure (lib/missing-words.js), as a value or the start of a line
 export const NOT_AVAILABLE = UNAVAILABLE_VALUE;
@@ -19,35 +25,11 @@ export const isLoading = source => Boolean(source) && !source.data && !source.er
 export const isNum = v => v !== null && v !== undefined && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v));
 const n = v => Number(v);
 
-// ── formatting ──────────────────────────────────────────────────────────────────────────────────────────────────
-export function price(v, digits = 2) {
-  return isNum(v) && n(v) > 0 ? n(v).toLocaleString('en-IN', {minimumFractionDigits: digits, maximumFractionDigits: digits}) : '—';
-}
-export function signedPct(v, digits = 2) {
-  if (!isNum(v)) return '—';
-  const x = n(v);
-  return `${x > 0 ? '▲ +' : x < 0 ? '▼ −' : ''}${Math.abs(x).toFixed(digits)}%`;
-}
-export function signedPts(v, digits = 2) {
-  if (!isNum(v)) return '—';
-  const x = n(v);
-  return `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toLocaleString('en-IN', {minimumFractionDigits: digits, maximumFractionDigits: digits})}`;
-}
-export function rupees(v) {
-  if (!isNum(v)) return '—';
-  const x = n(v);
-  return `${x < 0 ? '−' : ''}₹${Math.abs(x).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
-}
-export function signedRupees(v) {
-  if (!isNum(v)) return '—';
-  return `${n(v) > 0 ? '+' : ''}${rupees(v)}`;
-}
-// T-1129 (seen live 20 Oct): zero is a plain ₹0.00 (no sign; data-dir flat = neutral colour), never '+₹0.00'
-const signedDeskRupees = v => isNum(v) && n(v) === 0 ? rupees(0) : signedRupees(v);
+// ── formatting: the shared number formats (lib/ui-core/money.js, T-2507 wave 1 audit M5) ────────────────────────
+/** A price (only a positive quote is a price): "23,240.80", or "—". */
+export const price = (v, digits = 2) => (isNum(v) && n(v) > 0 ? fixed(n(v), digits) : '—');
 export const dir = v => (!isNum(v) ? 'flat' : n(v) > 0 ? 'up' : n(v) < 0 ? 'down' : 'flat');
 
-/** "HH:MM:SS" IST of an instant, '' when unreadable. */
-export const istClockSeconds = value => istClock(value, true);
 
 // ── data age (review must-fix 6): from the quote timestamp, counting up between polls (ageSeconds / ageText: lib/ist-format)
 /** The newest of several timestamps (ISO strings), or null. */
@@ -64,7 +46,7 @@ export function freshness(stamp, now, staleSeconds, phase) {
   const s = ageSeconds(stamp, now);
   const reading = timestampAge(stamp, now);
   const skew = reading.title ? {title: reading.title} : {};
-  const clock = stamp ? istClockSeconds(stamp) : '';
+  const clock = stamp ? istClock(stamp, true) : '';
   if (s === null) return {stale: true, text: `as of ${UNAVAILABLE_WORDS} (no quote timestamp)`, age: null};
   // A quote stamped today after the configured indicative pre-open is newer than the prior session close.
   // Keep its own age instead of labelling it as yesterday's close until continuous trading begins.
@@ -107,38 +89,6 @@ export const NSE_NAME = {NIFTY: 'NIFTY 50', BANKNIFTY: 'NIFTY BANK', FINNIFTY: '
 export const PROVIDER = {NIFTY: 'NSE:NIFTY 50', BANKNIFTY: 'NSE:NIFTY BANK', FINNIFTY: 'NSE:NIFTY FIN SERVICE', MIDCPNIFTY: 'NSE:NIFTY MID SELECT'};
 export const indexName = row => NSE_NAME[row?.symbol] || row?.name || row?.symbol || '—';
 
-const todayIst = (stamp, phase) => {
-  const at = istNow(stamp);
-  return at && phase?.date && at.date === phase.date ? at : null;
-};
-
-/**
- * Gap = today's open vs the previous close (review must-fix 1). UNAVAILABLE before the F&O pre-open ends (from the
- * schedule) and until a pre-open price with today's timestamp arrives.
- */
-export function gapFor(row, phase) {
-  const t = phase?.times || {};
-  if (!row) return {value: null, text: `${NOT_AVAILABLE} · index not in the feed`};
-  if (!['EARLY', 'PREOPEN', 'SESSION', 'AUCTION', 'POSTAUCTION', 'CLOSED'].includes(phase?.id)) {
-    return {value: null, text: `${NOT_AVAILABLE} · no session today`};
-  }
-  if (!t.foPreopen) return {value: null, text: `${NOT_AVAILABLE} · this schedule era has no F&O pre-open`};
-  const from = t.foPreopen[1];
-  if (phase.minutes < from) return {value: null, text: `Pre-open prices from about ${hmText(from)}`,
-    detail: `Indicative F&O prices usually arrive from about ${hmText(from)}. The gap is shown after a current-day price arrives.`};
-  const stamp = todayIst(row.timestamp, phase);
-  if (!stamp || stamp.minutes < from) return {value: null, text: `${NOT_AVAILABLE} · no pre-open price received yet today`};
-  const isIndicative = phase?.id === 'PREOPEN';
-  const reference = isIndicative ? row.last : row.open;
-  if (!isNum(reference) || n(reference) <= 0 || !isNum(row.previous_close) || n(row.previous_close) <= 0) {
-    return {value: null, text: `${NOT_AVAILABLE} · open or previous close missing in the quote`};
-  }
-  const value = (n(reference) / n(row.previous_close) - 1) * 100;
-  const digits = isIndicative || (value !== 0 && Math.abs(value) < 0.1) ? 3 : 2;
-  return {value, text: `${isIndicative ? 'Indicative pre-open ' : ''}${signedPct(value, digits)} · as of ${istClockSeconds(row.timestamp)}`,
-    basis: isIndicative ? 'indicative_preopen' : 'open'};
-}
-
 /** Preserve sub-0.01% movements that would otherwise display as 0.00% beside a nonzero point move. */
 export function indexPercentChange(row) {
   if (row?.move_label?.startsWith('last session') && isNum(row.percent_change)) return n(row.percent_change);
@@ -150,16 +100,7 @@ export function indexPercentChange(row) {
 
 export function indexPercentText(row) {
   const value = indexPercentChange(row);
-  return signedPct(value, value !== null && value !== 0 && Math.abs(value) < 0.1 ? 3 : 2);
-}
-
-/** Last vs today's open (review must-fix 3): only once the session has opened and the open is today's. */
-const OPEN_PHASES = ['SESSION', 'AUCTION', 'POSTAUCTION', 'CLOSED'];
-export function fromOpen(row, phase) {
-  if (!OPEN_PHASES.includes(phase?.id)) return null;
-  if (!todayIst(row?.timestamp, phase) || !isNum(row?.open) || n(row.open) <= 0 || !isNum(row?.last) || n(row.last) <= 0) return null;
-  const pts = n(row.last) - n(row.open);
-  return {pts, pct: pts / n(row.open) * 100};
+  return moveText(value, value !== null && value !== 0 && Math.abs(value) < 0.1 ? 3 : 2);
 }
 
 // ── companies: breadth, sectors, movers ─────────────────────────────────────────────────────────────────────────
@@ -198,26 +139,9 @@ export function movers(items, basis = 'prev', limit = 6, phase = null) {
     falling: rows.filter(r => r.move < 0).sort((a, b) => a.move - b.move).slice(0, limit)};
 }
 
-/** One breadth figure for the whole app (the Insight feed's NIFTY 50 count, with its n). */
-export function breadthView(insight) {
-  const b = insight?.data?.breadth;
-  if (!b || !isNum(b.advances) || !isNum(b.declines)) return {main: NOT_AVAILABLE, sub: 'breadth not in the index feed'};
-  const quoted = isNum(b.constituents_quoted) ? `${b.constituents_quoted} quoted` : 'quoted count not supplied';
-  return {main: `${b.advances} ▲ · ${b.declines} ▼`, sub: `NIFTY 50 · ${quoted}${isNum(b.ratio) ? ` · A/D ${n(b.ratio).toFixed(2)}` : ''}`,
-    advances: n(b.advances), declines: n(b.declines), quoted: isNum(b.constituents_quoted) ? n(b.constituents_quoted) : null};
-}
-
-/** Auction freeze (review must-fix 4): from the CM_CAS auction start every CAS stock's continuous LTP stops. */
-export function freezeNote(phase) {
-  const t = phase?.times || {};
-  if (phase?.id === 'AUCTION') {
-    return `auction ${hmText(t.auction?.[0])}–${hmText(t.auction?.[1])} · official close after ${hmText(t.cmCloseKnown ?? t.auction?.[1])} · these prices are frozen, not live`;
-  }
-  return '';
-}
-
 // ── my day (the Tracker's own day summary through the desk monitor) ─────────────────────────────────────────────
-/** Your day from the Tracker's own day summary (fills basis); nothing is recomputed. */
+/** Your day from the Tracker's own day summary (fills basis) through dayNetView (T-2507 audit M6: the wins, trades and
+ *  open figures are the Tracker's, read once there); nothing is recomputed. */
 export function yourDayView(monitor, monitorError = '') {
   // T-1981: the front door stripped the owner's trades from this read (not the owner): one plain line, no figures
   if (monitor?.private_to_owner) return {main: 'Private', sub: monitor.private_to_owner, private: true, contractItems: []};
@@ -232,14 +156,12 @@ export function yourDayView(monitor, monitorError = '') {
   // T-2113 V2: the open part of the headline is the open legs' P&L from their own entry (the Tracker's open_gross)
   const open = dn.openGross != null ? `open ${signedDeskRupees(dn.openGross)} gross` : day.open_legs ? `open ${UNAVAILABLE_WORDS}` : `open ${signedDeskRupees(0)} gross`;
   // T-552: the same figures split for the KPI tiles (nothing recomputed)
-  const openText = isNum(day.unrealised) ? signedDeskRupees(day.unrealised) : day.open_legs ? NOT_AVAILABLE : signedDeskRupees(0);
-  const wins = contractItems.filter(item => isNum(item?.net_today) && n(item.net_today) > 0).length;
+  const openText = dn.unrealised !== null ? signedDeskRupees(dn.unrealised) : day.open_legs ? NOT_AVAILABLE : signedDeskRupees(0);
   const charges = dn.charges != null ? `charges ${signedDeskRupees(-dn.charges)}` : `charges ${UNAVAILABLE_WORDS}`;
   return {main: net, sub: `day net incl. open · ${open} · ${charges}${dn.label ? ` · ${dn.label}` : ''}`, tone: dir(dn.value),
     net: dn.value, dayNet: dn,
     partsText: `Day net ${net} = ${dn.partsLine} (${dn.label || 'as of unknown'})`, m2mText: dn.m2mLine,
-    wins: contractItems.length ? wins : null,
-    open: isNum(day.unrealised) ? n(day.unrealised) : null, openText, trades: isNum(day.trades) ? n(day.trades) : null,
+    wins: dn.wins, losses: dn.losses, open: dn.unrealised, openText, trades: dn.trades,
     contractItems, contractBasis: dn.basis, contractReason: dn.value == null ? dn.reason : null};
 }
 

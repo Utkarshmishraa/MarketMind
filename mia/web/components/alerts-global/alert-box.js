@@ -5,7 +5,7 @@
 // checks unreadable); INFO is folded (count only); Seen = acknowledged (local or server), folded. Order: unacknowledged
 // CRITICAL pinned on top newest first, then everything else newest first. Plain words: no codes, no ids.
 import {evaluate} from './model';
-import itemLevels from '../../lib/item-levels.js';
+import itemLevels from '../../lib/position-levels.js';
 import fmtCore from '../../lib/desk-logic/fmt-core.js';
 
 const WORD = {
@@ -23,7 +23,7 @@ const ideaContract = (i) => str(i?.contract?.tradingsymbol || i?.payload?.contra
 
 /**
  * T-2383 (owner 30 Oct 07:08: on the phone the trader glances AND decides): a new idea's entry, stop and the server's
- * risk for one lot, read by the Desk's own rule (lib/item-levels.js), as one line: "Entry 121.68 · Stop
+ * risk for one lot, read by the Desk's own rule (lib/position-levels.js), as one line: "Entry 121.68 · Stop
  * 100.00 · Risk 1 lot: ₹2,380 (...)". A level the card does not carry yet is said in words; '' when it carries none.
  */
 export function ideaLevelsLine(item) {

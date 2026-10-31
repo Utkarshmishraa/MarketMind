@@ -4,9 +4,11 @@
 // limiter count the old "Kite API use" block read from /api/operations/summary, so that second read is gone) and the
 // nightly jobs (GET /api/orchestrator/batch-health). Formatting and colour rules only: every state comes from the server.
 // Session, SHADOW, Kite OK and open risk are in the Market & status panel, so no KPI here repeats them.
-import {mapSystemCard, fmtIst} from '@/components/ai/model';
+import {mapSystemCard} from '@/components/ai/model';
+import {istClockLabel} from '@/lib/ist-format';
 import {kiteUsageRows, kiteUsageSummary} from './kite-usage';
-import {jobRow} from './model';
+import {displayWords, jobTone} from './model';
+import {istStamp} from '@/lib/ist-format';
 import {plainText} from '@/lib/plain-words';
 
 const rec = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
@@ -125,7 +127,7 @@ export function servicesKpis({board, batch, errors = {}}) {
     change: human ? `${human} need${human === 1 ? 's' : ''} you` : count ? 'none need you' : 'none',
     state: incidentsState(count, human), asOf: boardAt, staleAfterS: SYSTEM_STALE_AFTER_S,
     help: 'Incidents recorded today; those that need you are named in the drawer.', source: 'operations/board header.incidents_today',
-    detail: list(inc.latest).length ? list(inc.latest).map(l => `${l.title || 'incident'}${fmtIst(l.at) ? ` · ${fmtIst(l.at)}` : ''}${l.needs_human ? ' · needs you' : ''}`).join('\n') : undefined,
+    detail: list(inc.latest).length ? list(inc.latest).map(l => `${l.title || 'incident'}${istClockLabel(l.at) ? ` · ${istClockLabel(l.at)}` : ''}${l.needs_human ? ' · needs you' : ''}`).join('\n') : undefined,
   } : wait('incidents', 'Incidents today', 'Incidents recorded today.', 'operations/board header.incidents_today', errors.board, 'the operations board did not answer');
 
   const usage = header.kite_usage || null;
@@ -166,6 +168,19 @@ export function serviceCards(board) {
       stats: v.stats, sparkline: v.sparkline, sparklineLabel: v.sparklineLabel, footer: v.footer, freshness: v.freshness, service: v.service,
     };
   });
+}
+
+// T-2507 wave 1 (audit M11): the Services card's one row per nightly job (was system/model.js jobRow, beside an
+// after-close chain view and a dead overview; the Jobs tab, jobs-model.js, owns the full job list and the chain).
+/** One nightly job: its name, status word and tone, and the last run in IST (the server's own field names). */
+function jobRow(job) {
+  const name = job?.job || job?.name || job?.id;
+  const ran = job?.finished_at || job?.last_run_at || job?.started_at;
+  return {
+    key: `${name}-${job?.session || ''}`, name: displayWords(String(name || 'Job').replace(/_/g, ' ')),
+    status: displayWords(job?.status || 'Status unavailable'), tone: jobTone(job?.status),
+    ran: ran ? `Last run ${istStamp(ran)}` : 'Last run not recorded', ranTitle: ran ? `Last run ${istStamp(ran)}` : undefined,
+  };
 }
 
 /** The nightly jobs card: its health answer (the same as the tile's), rows and the stale-backtest warning. */

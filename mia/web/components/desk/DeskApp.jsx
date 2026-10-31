@@ -16,7 +16,7 @@ import {ALERT_FOCUS_EVENT, focusFromSearch, NO_ACTIVE_ALERTS} from '@/components
 import {useQuery} from '@tanstack/react-query';
 import {QUERY_KEYS} from '@/hooks/query-core';
 import {fetchShellMachine} from '@/lib/use-shell-status';
-import {monitorDayNetKpi} from '@/lib/personal-trades';
+import {deskKpis} from './desk-kpis';
 import {sentenceMoney} from '@/lib/ui-core/money.js';
 import {M, V, ackState, deskReadOnly} from './desk-core';
 import {useCaseDetail, useDeskNow, useDeskReads, useDeskRefresh} from './useDeskReads';
@@ -60,7 +60,7 @@ function kpiDetail(k, desk, reads, now, onSelect) {
   if (k.id === 'open') return <RowButtons rows={lane('active').rows} empty={M.laneEmpty('active')} onSelect={onSelect} />;
   if (k.id === 'watch') return <RowButtons rows={lane('watch').rows} empty={M.laneEmpty('watch')} extra={r => r.desk?.reason || r.chip?.text || ''} onSelect={onSelect} />;
   if (k.id === 'decide') {
-    const d = M.dayLine(desk, reads.monitor), s = reads.monitor?.alert_stats;
+    const d = M.deskDayLine(desk, reads.monitor), s = reads.monitor?.alert_stats;
     return <div><RowButtons rows={lane('decide').rows} empty={lane('decide').empty || M.laneEmpty('decide')} onSelect={onSelect} /><h3>Today</h3><p className={styles.notice}>{d.text}</p>
       {s ? <p className={styles.notice}>{`Alert load: ${s.current_window} alerts in the last ${s.window_minutes} min (${String(s.level).toUpperCase()})`}</p> : null}
       {d.details.map((l, i) => <p key={i} className={styles.notice}>{l.text}</p>)}
@@ -86,12 +86,6 @@ function kpiDetail(k, desk, reads, now, onSelect) {
   return null;
 }
 
-/** T-2113 (owner request 22): the Desk KPIs = the Desk's own facts with the one day net KPI second (dayNetKpi, the same
- *  figure, date and label as Trades and the Dashboard, read from the /monitor day block the Desk already loads). */
-function deskKpis(desk, reads, now) {
-  const [first, ...rest] = M.deskKpiFacts(desk, reads, now);
-  return [first, monitorDayNetKpi(reads.monitor, reads.monitorError), ...rest];
-}
 
 const openReview = (drawer, src, now) => drawer.open({id: 'desk-review', title: 'Review', body: <ReviewDrawer src={src} now={now} />});
 /** A button that opens the Review on one section (the old Desk's "Alert history" in the Decide drawer). */

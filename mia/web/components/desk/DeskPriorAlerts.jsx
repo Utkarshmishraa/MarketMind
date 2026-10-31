@@ -4,6 +4,7 @@ import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {refetchOnReturn, sessionPeriod} from '@/lib/poll-cadence';
 import {useServedSchedule} from '@/hooks/query-core';
+import {sessionStep} from '@/lib/market-calendar';
 import {alertLine, resultText} from './prior-alerts-model';   // T-2230: each line in words, the result from the idea's status
 import {F, deskApi} from './desk-core';
 import {DESK_KEY} from './useDeskReads';
@@ -29,7 +30,7 @@ function AlertGroup({title, day, items, outcomes, outcomeError, loading, error, 
 export default function DeskPriorAlerts({reads}) {
   const schedule = useServedSchedule();
   const today = F.todayIst();
-  const previous = F.servedSession(schedule?.session_days?.days, today, -1).day;
+  const previous = sessionStep(schedule?.session_days?.days, today, -1).day;
   const historyUrl = day => `${deskApi('/alerts/history')}?date=${encodeURIComponent(day)}`;
   const outcomesUrl = day => `${deskApi('/session-outcomes')}?date=${encodeURIComponent(day)}`;
   const previousHistory = useQuery({...poll('previous-history', historyUrl(previous || ''), 60000), enabled: Boolean(previous)});

@@ -1,5 +1,5 @@
-import {ageLabel, istClock as formatIstClock, istDateKey} from '@/lib/ist-format';
-import {previousSessionDay} from '@/components/dashboard/schedule';
+import {ageLabel, istClock as formatIstClock} from '@/lib/ist-format';
+import {isIsoDay} from '@/lib/market-calendar';
 // T-392 Market insight ("context first, then questions"): pure functions behind the band, the five questions and
 // the request plan. No React, no fetch. Every number is Kite-derived (Insight data :8004) and never counts as
 // independent confirmation of Kite. Nothing here approves, sizes or places anything.
@@ -88,79 +88,11 @@ export function parseDeepLink(params) {
   };
 }
 
-// ── dates, holidays, expiry ─────────────────────────────────────────────────────────────────────────────────────────
-const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+// ── dates ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+// T-2507 wave 1 (audit M3): the calendar (session days, expiry, trading sessions) is lib/market-calendar.js; only this
+// page's short date words stay here.
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const isIso = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
-const utc = iso => new Date(`${iso}T00:00:00Z`);
-export const addDays = (iso, n) => { const d = utc(iso); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-export const dayLabel = iso => (isIso(iso) ? `${DAY[utc(iso).getUTCDay()]} ${utc(iso).getUTCDate()} ${MON[utc(iso).getUTCMonth()]}` : DASH);
-export const shortDate = iso => (isIso(iso) ? `${String(utc(iso).getUTCDate()).padStart(2, '0')} ${MON[utc(iso).getUTCMonth()]}` : DASH);
-// T-1652: whether a day is a session is the server schedule reader's answer (`days`: ISO date -> OPEN | WEEKEND |
-// HOLIDAY | SPECIAL_PENDING, config/session_days.json written by mia/market_schedule.py), so a served special session
-// (Muhurat Sun 8 Nov 2026) is a session and this file holds no weekday / holiday rule. A day the map does not cover is
-// unknown: the walk stops and the count is null (shown as n/a), never a guess.
-const dayState = (days, iso) => (days && typeof days === 'object' && typeof days[iso] === 'string' ? days[iso] : null);
-export const isTradingDay = (iso, days) => isIso(iso) && dayState(days, iso) === 'OPEN';
-
-/** IST calendar date of an ISO stamp. */
-export function istDate(stamp) {
-  return istDateKey(stamp);
-}
-
-/** The shared schedule walk: Market Insight uses the server's session-day answers, never a weekday guess. */
-export const previousTradingDay = previousSessionDay;
-
-/** Trading sessions from `from` to `to`, both included (today counts while it is a trading day); null when the
- *  reader's day answers do not cover every day of the span. */
-export function tradingSessions(from, to, days) {
-  if (!isIso(from) || !isIso(to) || !days || to < from) return null;
-  let n = 0;
-  for (let d = from, i = 0; d <= to && i < 400; d = addDays(d, 1), i += 1) {
-    const state = dayState(days, d);
-    if (state === null) return null;
-    if (state === 'OPEN') n += 1;
-  }
-  return n;
-}
-
-/**
- * Expiry as Kite lists it (the contract's real date; never inferred from a weekday rule, instruments.yaml) with the
- * holiday it was moved for: when the next calendar day is an exchange holiday (the reader's HOLIDAY: a weekday that is
- * not a session), the series expires on the previous trading day (NSE/FAOP/68747, design section 16: Mon 19 Oct
- * because 20 Oct is a holiday). `sessionDays`: the reader's day answers (config route `session_days`).
- */
-export function expiryInfo({ expiry, today, sessionDays, nextExpiry = null }) {
-  if (!isIso(expiry)) return { known: false, reason: 'expiry not in the Insight payload' };
-  const covered = dayState(sessionDays, expiry) !== null;
-  const next = addDays(expiry, 1);
-  const shift = covered && dayState(sessionDays, next) === 'HOLIDAY' ? { holiday: next, label: dayLabel(next) } : null;
-  const sessionsLeft = covered && isIso(today) ? tradingSessions(today, expiry, sessionDays) : null;
-  return {
-    known: true, date: expiry, label: dayLabel(expiry), isExpiryDay: today === expiry, shift, sessionsLeft,
-    holidaysKnown: covered,
-    holidaysReason: !covered ? `the verified session calendar does not cover ${expiry} (session_days.json)`
-      : sessionsLeft === null && isIso(today) ? `the verified session calendar does not cover every day from ${today}`
-        : sessionsLeft === null ? "today's date is not known" : '',
-    next: isIso(nextExpiry) ? { date: nextExpiry, label: dayLabel(nextExpiry) } : null,
-  };
-}
-
-/** The next listed expiry after `expiry`, from any loaded payload that lists expiries (never invented). */
-export function nextListedExpiry(expiry, ...lists) {
-  const all = lists.flat().filter(isIso).sort();
-  return all.find(d => d > expiry) || null;
-}
-
-// ── session, freshness, source ──────────────────────────────────────────────────────────────────────────────────────
-/** Spot frozen 15:15-15:35 (closing auction): the service's session flag, the times from session_schedule.yaml. */
-export function frozenInfo(session, schedule) {
-  const frozen = Boolean(session?.index_frozen);
-  const f = schedule?.index_frozen, fo = schedule?.fo_continuous, instant = schedule?.expiry_instant;
-  const parts = [`Index spot is frozen${f ? ` from ${f[0]} to ${f[1]}` : ''} (closing auction).`, 'Spot-based values are not available during this window.'];
-  if (instant || fo) parts.push(`The expiring series settles on the ${instant || 'official'} index close${fo ? `; options trade to ${fo[1]}` : ''}.`);
-  return { frozen, text: parts.join(' '), since: f ? f[0] : null };
-}
+export const shortDate = iso => (isIsoDay(iso) ? `${iso.slice(8, 10)} ${MON[Number(iso.slice(5, 7)) - 1]}` : DASH);
 
 const DEMO = /DEMO|SIMULAT|REPLAY|MOCK|TEST|FIXTURE/i;
 export const isDemoSource = src => Boolean(src && DEMO.test(String(src)));
@@ -259,24 +191,6 @@ export function pcrWindows(entry, oi) {
     recorded: isNum(oi?.pcr) ? oi.pcr : null,
     recordedWindow: OI_ANALYTICS_PCR_WINDOW,
   };
-}
-
-/** The largest put and call OI strikes, with runner-up, margin, WEAK (the service's flag) and the distance from spot. */
-export function wallsSummary(oi, { spot, nearWallPct = null, frozen = false } = {}) {
-  const w = oi?.walls;
-  if (!w) return null;
-  const side = (k, type) => {
-    const strike = w[`${k}_strike`];
-    if (!isNum(strike)) return null;
-    const distance = !frozen && isNum(spot) ? Math.round((strike - spot) * 100) / 100 : null;
-    const pctAway = distance !== null && spot ? Math.abs(distance) / spot * 100 : null;
-    return {
-      type, strike, oi: w[`${k}_oi`], runnerUp: w[`${k}_runner_up_strike`], margin: w[`${k}_margin_pct`],
-      strength: w[`${k}_strength`] || null, weak: String(w[`${k}_strength`] || '').toUpperCase() === 'WEAK',
-      distance, near: pctAway !== null && isNum(nearWallPct) ? pctAway <= nearWallPct : null,
-    };
-  };
-  return { put: side('support', 'PE'), call: side('resistance', 'CE'), rangePts: w.wall_range_pts ?? null, caveat: w.caveat || null };
 }
 
 /** T-895: one glyph per build-up class (shape, not colour), with its word in the legend and the cell. */
