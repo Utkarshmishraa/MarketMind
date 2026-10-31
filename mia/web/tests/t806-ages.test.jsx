@@ -8,15 +8,12 @@ import {dataState} from '../components/market-insight/lib/labels';
 import {ageText as insightAge} from '../components/market-insight/model';
 import {kiteChip} from '../components/shell/market-panel';
 import {dataFreshness} from '../lib/data-freshness';
-import {dataCheck, routineAt} from '../lib/readiness';
-import {configContext} from './support/config-context.js';
 import {ageLabel, bannerItems} from '../components/alerts-global/model';
 import {computeIndicatorTally} from '../lib/indicator-tally';
 import {formatPublishedAt} from '../components/ai/news/model';
 
 const NOW = Date.parse('2026-10-15T07:00:00Z'), FUTURE = '2026-10-15T07:00:06Z';
 const TITLE = 'source clock ahead of this PC by 6 s';
-const config = configContext();   // the Orchestrator's config/context answer (T-1208)
 
 describe('T-806 one age clamp, signed skew metadata', () => {
   it('preserves unknown and positive ages and clamps negative ages once', () => {
@@ -45,16 +42,11 @@ describe('T-806 one age clamp, signed skew metadata', () => {
       expect(st).toMatchObject({secs:0,title:TITLE}); expect(st.text).toContain('0 s');
     }
   });
-  it('header Data chip retains the quote source skew; the Kite chip carries no quote age', () => {
-    const d=dataFreshness({status:{stamps:[FUTURE],at:NOW},now:NOW,staleSeconds:120});
-    expect(d.text).toMatch(/^Prices 0 s · /); expect(d.title).toContain(TITLE);
+  it('header Data chip shows the server\'s tick age (T-2509: never signed); the Kite chip carries no quote age', () => {
+    const d=dataFreshness({lean:{header:{data:{prices_age_seconds:-6,budget_seconds:60,capture:'OK',market_open:true}}},at:NOW,now:NOW});
+    expect(d.text).toBe('Prices 0 s · capture OK');
     const k=kiteChip({kite:{connected:true},machine:{role:'live'}},NOW,{id:'ACTIVE'});
     expect(k.text).not.toMatch(/\d+ s\b/); expect(k.full).not.toContain(TITLE);
-  });
-  it('Session data health explains the future quote and chain stamps', () => {
-    const c=dataCheck({config,routine:routineAt(config,NOW),now:NOW,
-      indices:{indices:[{timestamp:FUTURE}]},chainSnapshots:{date:'2026-10-15',symbols:{NIFTY:{last:FUTURE}}}});
-    expect(c.skewTitle).toBe(TITLE); expect(c.lines.join(' ')).toContain('0 s');
   });
   it('Personal sync, underlying and stream prices preserve the skew', () => {
     const sync={last_ok_sync_at:FUTURE};

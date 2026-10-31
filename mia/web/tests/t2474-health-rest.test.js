@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest';
-import {aiItem, healthSummary, servicesItem} from '../components/system/health-summary';
+import {aiItem, healthSummary, servicesFigure} from '../components/system/health-summary';
+import {servedReadiness} from './support/served-readiness.js';
 import {internalTokens} from '../lib/ui-core/plain-words.js';
 import BOARD_LIVE from './fixtures/t1623-board-live-24-oct.json';
 
@@ -26,26 +27,21 @@ function board({rest = SESSION, collector = 'OK', resting = false, runtime = RUN
   return b;
 }
 
+// T-2509 W: whether a resting collector is "down" is the server's rule now (mia/ideas/header_facts.py services_item, tested
+// in mia/ideas/tests/test_t2509_header_facts.py); Health shows the served item and counts the cards for its KPI.
 describe('T-2474 Health at night: the rest cycle is information, not down', () => {
-  it('a collector resting by the rest cycle reads "resting until the morning start" as information (old: act now, Down)', () => {
-    const s = servicesItem({board: board({rest: NIGHT, collector: 'UNAVAILABLE', resting: true})});
-    expect(s.urgency).toBe('info');
-    expect(s.text).not.toMatch(/Down/);
-    expect(s.text).toBe('6 services are running. Live signals: resting until the morning start (stopped on purpose after the day’s work).');
-    expect(s.todo).toBeNull();
+  it('the Services KPI counts a resting collector as resting, never down (old: act now, Down)', () => {
+    expect(servicesFigure(board({rest: NIGHT, collector: 'UNAVAILABLE', resting: true}))).toEqual({value: '6 of 7', change: '1 resting'});
   });
 
-  it('a collector down in pre-open or session (never marked resting) is act now', () => {
-    const s = servicesItem({board: board({rest: SESSION, collector: 'FAULT'})});
-    expect(s).toMatchObject({urgency: 'act', text: expect.stringMatching(/^Down: Live signals\./)});
+  it('a collector down in pre-open or session (never marked resting) is down', () => {
+    expect(servicesFigure(board({rest: SESSION, collector: 'FAULT'}))).toEqual({value: '6 of 7', change: '1 down'});
   });
 
-  it('another service down at night is still act now, and the resting collector is said apart', () => {
+  it('another service down at night is still down, the resting collector apart', () => {
     const b = board({rest: NIGHT, collector: 'UNAVAILABLE', resting: true});
     b.cards.find(c => c.id === 'broker').health = 'FAULT';
-    const s = servicesItem({board: b});
-    expect(s.urgency).toBe('act');
-    expect(s.text).toMatch(/^Down: Server\. Live signals: resting until the morning start/);
+    expect(servicesFigure(b)).toEqual({value: '5 of 7', change: '1 down'});
   });
 });
 
@@ -80,8 +76,9 @@ describe('T-2474 Health AI: never Ready without a reachable model runtime', () =
   });
 
   it('the live 30 Oct night screen: nothing to act on, no internal code on screen', () => {
-    const s = healthSummary({board: board({rest: NIGHT, collector: 'UNAVAILABLE', resting: true, runtime: RUNTIME_DOWN}), dev: true,
-      now: Date.parse('2026-10-30T21:17:00+05:30')});
+    const night = board({rest: NIGHT, collector: 'UNAVAILABLE', resting: true, runtime: RUNTIME_DOWN});
+    night.header.readiness = servedReadiness();   // the server's services item excludes a resting collector
+    const s = healthSummary({board: night});
     const byId = Object.fromEntries(s.items.map(x => [x.id, x]));
     expect(byId.services.urgency).toBe('info');
     expect(byId.ai.urgency).toBe('info');

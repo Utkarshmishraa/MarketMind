@@ -1,27 +1,25 @@
 'use client';
 // T-2445 / T-2492 / T-2507 (design 8.1 and 8.2): System › Health, "is the machine fine, and can I trade?".
-//   KPI strip   Ready to trade (the header chip's verdict, lib/readiness.js) · Kite (good until) · Services (n of m up) ·
-//               Tonight's jobs (n of m) · Backups
+//   KPI strip   Ready to trade (the server's readiness verdict, the header chip's) · Kite (good until) · Services (n of m
+//               up) · Tonight's jobs (n of m) · Backups
 //   cards       Act now: Needs fixing (every item that blocks trading, each with its Fix in the drawer: Log in on Kite,
 //               Retry NSE fetch / paste NSE's list, or the tab that fixes it) · Watch: Trading readiness (Kite, ban list,
-//               calendar and expiries, today's data, market data, the start-of-day cash read), Automation (jobs,
-//               services, the session recorder) · Info: Safety (backups, incidents), AI
-//   row         shape+colour dot, name, 2-4 word state, age or count; a watch item carries one "What to do" line
-//   drawer      a card's title: every item's full sentence and its evidence lines; an item's Fix: what to do and the fix
-// Every before-you-trade check that was System › Checks is an item here with the same rule (lib/readiness.js). One place
-// per fact: Kite details on Kite and accounts, service cards and jobs on Services and jobs, stores on Storage and
-// settings, the model on AI; Health shows the state and links there. Container only: the reads -> lib/readiness.js and
-// health-summary.js (every word and level) -> PageLayout. Writes only what the owner presses (the Kite login link, Retry
-// NSE fetch, the ban-list load). Places, modifies or cancels no order.
+//               session calendar, today's data), Automation (jobs, services) · Info: Safety (backups, incidents), AI
+//   row         shape+colour dot, name, its state, age or count; a watch item carries one "What to do" line
+//   drawer      a card's title: every item's full sentence and where its details live; an item's Fix: what to do and the fix
+// T-2509 W: the readiness items are computed ONCE, on the server (mia/ideas/header_facts.py, the operations board's
+// header.readiness); this page and the header chip only read them (lib/readiness.js). One place per fact: Kite details on
+// Kite and accounts, service cards and jobs on Services and jobs, stores on Storage and settings, the model on AI; Health
+// shows the state and links there. Container only: the reads -> health-summary.js (words and levels) -> PageLayout.
+// Writes only what the owner presses (the Kite login link, Retry NSE fetch, the ban-list load). Places, modifies or
+// cancels no order.
 import {useEffect, useState} from 'react';
 import {PageLayout, useDrawer} from '@/components/ui';
 import {KITE_LOGIN_PATH} from '@/lib/api-client';
 import {banFetchMessage, retryBanFetch} from '@/lib/ban-list';
-import {banCheck, calendarCheck, cashCheck, dataCheck, routineAt, sessionChecks} from '@/lib/readiness';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
-import {useDataCollection, useReadinessReads, useStorage} from '@/hooks/useSystem';
+import {useBatchHealth, useStorage} from '@/hooks/useSystem';
 import BanListPanel from '@/components/BanListPanel';
-import {useNow} from '@/components/ui/use-now';
 import {healthPlaced} from './system-screens';
 import {healthAreas, healthKpis, healthSummary, loginNotice, needsFixing} from './health-summary';
 import Dot from './Dot';
@@ -133,47 +131,23 @@ export function healthCards({summary, areas, board, onBan}) {
 }
 
 const body = q => (q.isError ? null : q.data);
-const settledRead = r => !r.loading;
 
-export default function SystemStatus({config}) {
-  const dev = config?.machine?.role === 'dev';
-  const now = useNow() ?? Date.now();
-  const routine = routineAt(config, now);
+export default function SystemStatus() {
   const board = useOpsBoard();
   const storage = useStorage();
-  const collection = useDataCollection();
-  const r = useReadinessReads({date: routine.date || '', kite: !dev});
+  const batch = useBatchHealth({pollMs: 60_000});
   const notice = useKiteNotice();
-  const iso = v => (v ? new Date(v).toISOString() : null);
-  // the before-you-trade checks (lib/readiness.js): a check is drawn once its reads answered
-  const ready = {
-    ban: [r.banState, r.health, r.banList].every(settledRead), cal: settledRead(r.facts),
-    data: [r.facts, r.health, r.indices, r.chainSnapshots, r.today].every(settledRead), risk: settledRead(r.risk), today: settledRead(r.today),
-  };
-  const sessionPair = ready.today ? sessionChecks({today: r.today.data, error: r.today.error, readAt: iso(r.today.at)}) : [null, null];
-  const checks = {
-    ban: ready.ban ? banCheck({state: r.banState.data, stateError: r.banState.error, health: r.health.data, healthError: r.health.error,
-      banList: r.banList.data, banError: r.banList.error, routine, facts: config?.facts, readAt: iso(r.banState.at || r.banList.at || r.health.at)}) : null,
-    cal: ready.cal ? calendarCheck({config, routine, facts: r.facts.data, factsError: r.facts.error, readAt: iso(r.facts.at)}) : null,
-    data: ready.data ? dataCheck({config, routine, now, facts: r.facts.data, factsError: r.facts.error, health: r.health.data, indices: r.indices.data,
-      indicesError: r.indices.error, chainSnapshots: r.chainSnapshots.data, chainSnapshotsError: r.chainSnapshots.error, today: r.today.data}) : null,
-    risk: ready.risk ? cashCheck({risk: r.risk.data, riskError: r.risk.error, routine, readAt: iso(r.risk.at)}) : null,
-    services: sessionPair[0], rec: sessionPair[1],
-  };
-  const summary = healthSummary({
-    board: body(board), batch: r.health.data, kite: dev ? undefined : r.kite.error ? null : r.kite.data ?? undefined,
-    storage: body(storage), collection: body(collection), checks, dev, now,
-    failed: {board: board.isError, batch: Boolean(r.health.error && !r.health.data), kite: Boolean(r.kite.error && !r.kite.data), storage: storage.isError},
-  });
+  const summary = healthSummary({board: body(board), batch: body(batch), storage: body(storage),
+    failed: {board: board.isError, storage: storage.isError}});
   const areas = healthAreas(summary);
   // CLS 0 (T-2163): the cards are placed once every read that decides a card's place has answered or failed
-  const placed = healthPlaced({board, collection, batch: {status: r.health.loading ? 'pending' : 'success'}, dev})
-    && (dev || settledRead(r.kite)) && Boolean(storage.isFetched || storage.status !== 'pending');
+  const placed = healthPlaced({board, batch}) && Boolean(storage.isFetched || storage.status !== 'pending');
   // the morning start opens /system#kite (deploy/docker/rest_cycle.py KITE_LOGIN_PAGE): bring the Kite row into view
   useEffect(() => {
     if (placed && window.location.hash === '#kite') document.getElementById('kite')?.scrollIntoView({block: 'center'});
   }, [placed]);
-  const onBan = () => Promise.all([r.banState.reload(), r.health.reload(), r.banList.reload()]);
+  // after a ban-list fix the board is read again (the server's ban item answers from the new list)
+  const onBan = () => board.refetch();
   const cards = placed ? healthCards({summary, areas, board: body(board), onBan}) : [];
   const top = !placed ? <p className="ui-state" role="status" data-testid="health-loading">Checking every part of MarketMind…</p>
     : notice ? <p className="ui-state" role="status" data-testid="health-kite-notice">{notice}</p> : null;

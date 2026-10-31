@@ -77,11 +77,14 @@ test('T-887: the level facts carry rupees only, never R against an old 1R', () =
 
 test('T-887 / T-2507: Room today never takes a limit from an old daily budget', () => {
   const {roomToday} = require(path.join(__dirname, '../web/lib/room-today.js'));
+  // T-2509 W: an old body (no room_today) is not known, never a limit or room of its own
   const room = roomToday({...OLD_RISK_DAY, pattern: {facts: {losses_in_a_row: 2}}});
-  assert.equal(room.limit, null); assert.equal(room.left, null);
-  assert.equal(room.value, '₹1,411 lost today');
-  assert.equal(room.change, '2 losses in a row · no limit set');
-  assert.equal(hit(texts(room)), null);
+  assert.equal(room.limit, null); assert.equal(room.left, null); assert.equal(room.value, null);
+  assert.equal(room.state, 'NOT_SERVED');
+  const none = roomToday({...OLD_RISK_DAY, room_today: {limit: null, used: 1411, left: null, losses_in_a_row: 2, state: 'NO_LIMIT', blocking: false}});
+  assert.equal(none.value, 'No limit set');
+  assert.equal(none.change, '₹1,411 lost today · 2 losses in a row');
+  assert.equal(hit(texts(none)), null);
 });
 
 test('T-2509: the warning-only daily-loss limit (owner 31 Oct 2026) only colours Room today; the Desk is unchanged', () => {
@@ -90,8 +93,8 @@ test('T-2509: the warning-only daily-loss limit (owner 31 Oct 2026) only colours
   const {roomToday} = require(path.join(__dirname, '../web/lib/room-today.js'));
   const near = {limit: 5000, used: 4000, left: 1000, losses_in_a_row: 2, warn_at: 3750, state: 'NEAR', blocking: false};
   const over = {...near, used: 6000, left: -1000, state: 'OVER'};
-  assert.equal(roomToday({...OLD_RISK_DAY, room_today: near}).state, 'act');
-  assert.equal(roomToday({...OLD_RISK_DAY, room_today: over}).state, 'crit');
+  assert.equal(roomToday({...OLD_RISK_DAY, room_today: near}).tone, 'act');
+  assert.equal(roomToday({...OLD_RISK_DAY, room_today: over}).tone, 'crit');
   const shape = s => M.buildDesk(s, {now: NOW}).lanes.map(l => [l.id, l.rows.map(r => [r.key, r.kind, r.action, r.state])]);
   const plain = src();
   const limited = src(); limited.riskDay = {...OLD_RISK_DAY, room_today: over};

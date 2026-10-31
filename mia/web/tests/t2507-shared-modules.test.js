@@ -13,7 +13,6 @@ import {banListState} from '../lib/ban-list.js';
 import {candleSession} from '../lib/market-day.js';
 import {chainWalls, wallsSummary} from '../lib/option-context.js';
 import {dayNetView} from '../lib/personal-trades.js';
-import {kiteItem} from '../components/system/health-summary.js';
 import {kiteChip} from '../components/shell/market-panel.js';
 import {kiteTabView} from '../components/settings/model.js';
 
@@ -87,12 +86,10 @@ describe('M1 one Kite state behind the header, Health and Kite and accounts', ()
   it('every page says the same state for one body', () => {
     const expired = {connected: false, hasApiKey: true, tokenExpired: true, tokenValid: false, hasAccessToken: true};
     expect(kiteChip({kite: expired}, now, {id: 'SESSION'})).toMatchObject({text: 'Kite logged out', loggedOut: true});
-    expect(kiteItem({kite: expired, now}).state).toBe('Logged out');
     expect(kiteTabView({status: expired, phase: {id: 'SESSION'}, now}).code).toBe('ENDED_IN_SESSION');
     // the old Checks copy read only tokenValid: a body with connected true and no tokenValid is logged in everywhere
     const ok = {connected: true, hasApiKey: true};
     expect(kiteChip({kite: ok}, now, {id: 'SESSION'}).text).toBe('Kite OK until 06:00');
-    expect(kiteItem({kite: ok, now}).state).toBe('Logged in');
     expect(kiteTabView({status: ok, phase: {id: 'SESSION'}, now}).code).toBe('CONNECTED');
   });
 });

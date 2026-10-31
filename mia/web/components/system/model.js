@@ -46,11 +46,12 @@ export function settingRow(row, index, group, gate = null) {
 }
 
 /** T-2507: a control (lib/session-controls.js buildControls: the alerts-per-day cap, the signal engine...) as a row of
- *  Every setting; the one writable control (the alerts-per-day cap) carries its choices. */
+ *  Every setting; a writable control carries its choices (the alerts-per-day cap) or its input kind (T-2509 W: the
+ *  daily-loss limit in rupees). */
 export function controlRow(c) {
   return {key: `control-${c.id}`, label: displayWords(c.name), text: displayWords(c.value), lines: null, meaning: displayWords(c.affects),
     hover: c.change ? `Change: ${displayWords(c.change)}` : undefined, evidence: [], chip: null,
-    control: c.writable ? {id: c.id, choices: c.choices || [], selected: c.selected ?? ''} : null};
+    control: c.writable ? {id: c.id, choices: c.choices || [], selected: c.selected ?? '', input: c.input || null} : null};
 }
 
 export const CONTROLS_GROUP = 'Controls';

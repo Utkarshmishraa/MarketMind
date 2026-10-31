@@ -2,8 +2,8 @@
 // shell's one status hook (lib/use-shell-status.js: session mode, Kite booleans, WS stream, the lean board view, the ONE
 // /api/market/indices poll) and the shared risk-day read (/api/orchestrator/risk-day open_risk + its open legs; no maths
 // here). The strip, in this order: Session "In session · 3 h 19 m left" (+ the holiday or special-session line) · Kite
-// "Kite OK until 06:00" · Data "Prices 2 s · capture OK" (lib/data-freshness.js; the status read age is its tooltip) ·
-// Ready (lib/readiness.js headerReadiness) · Open risk "3 open · ₹16,394 at stops" · Alerts (alerts-global/alert-count.js)
+// "Kite OK until 06:00" · Data "Prices 2 s · capture OK" (lib/data-freshness.js, the reader of the board's header.data;
+// the status read age is its tooltip) · Ready (lib/readiness.js headerReadiness, the reader of header.readiness) · Open risk "3 open · ₹16,394 at stops" · Alerts (alerts-global/alert-count.js)
 // · the index rows. Open risk is lib/open-risk.js openRiskTotal (the one reader; never a P&L figure). Unit-tested in
 // tests/shell.test.jsx and tests/t2507-header-strip.test.js.
 import {ageOf, quoteStaleLimit} from '../../lib/ui-core/age.js';
@@ -150,9 +150,8 @@ export function marketPanelView(status, now, risk) {
   const session = sessionView(status, now);
   const phase = session.phase || null;
   const ws = wsView(status?.stream);
-  const closed = Boolean(phase && CLOSED_PHASES.has(phase.id));
   return {session, kite: kiteChip(status, now, phase), ws,
-    data: dataFreshness({status, now, closed, wsDown: ws.tone === 'critical', staleSeconds: quoteStaleLimit(status?.context)}),
+    data: dataFreshness({lean: status?.operations || null, pending: Boolean(status?.operationsPending), failed: Boolean(status?.operationsError), at: status?.at, now}),
     ready: headerReadiness(status?.operations || null, {pending: Boolean(status?.operationsPending), failed: Boolean(status?.operationsError)}),
     risk: openRiskTotal(risk?.data ?? null, risk || {}), indices: indicesView(status, now, phase)};
 }

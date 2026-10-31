@@ -1,108 +1,72 @@
-// T-2507 (design 8.1 Readiness): System › Checks retires; every check it ran is a System › Health item with the SAME
-// pass rule (lib/readiness.js, moved from components/session/model.js), one test per check below. Each test fails on the
-// old code: Health had no calendar, data, cash-read, services-check or recorder item, and its ban-list item read only
-// batch-health (no previous-day warning, no NSE fetch attempts). SIMULATED bodies, a fixed clock and the real
-// config/context answer (tests/support/config-context.js).
+// T-2507 (design 8.1 Readiness) / T-2509 W: the readiness answer is computed ONCE, on the server
+// (mia/ideas/header_facts.py; its per-check rules are tested in mia/ideas/tests/test_t2509_header_facts.py). The web only
+// reads it: lib/readiness.js turns the served header.readiness into the chip's words and tone, and System › Health shows
+// each served item with its level and words as served and its fix. Each test fails on the old code: the web computed its
+// own checks (lib/readiness.js banCheck, calendarCheck, dataCheck ...) and read only `causes` and a {word, tone} block the
+// server never sent. SIMULATED served bodies.
 import {describe, expect, it} from 'vitest';
-import {banCheck, calendarCheck, cashCheck, checkItem, dataCheck, routineAt, sessionChecks, readiness} from '../lib/readiness.js';
-import {banItem, calendarItem, cashReadItem, dataItem, healthSummary, kiteItem, recorderItem, servicesItem} from '../components/system/health-summary.js';
-import {configContext} from './support/config-context.js';
+import {headerReadiness, readinessItems, readinessWords} from '../lib/readiness.js';
+import {healthSummary} from '../components/system/health-summary.js';
+import {servedItem, servedReadiness} from './support/served-readiness.js';
 
-const REAL = configContext();
-const config = {schedule: REAL.schedule, calendar: REAL.calendar, staleSeconds: 120, facts: {minDaysToExpiry: 1, misFo: '15:26', banSlots: ['08:05', '17:30']}};
-const IST = (d, t) => Date.parse(`${d}T${t}:00+05:30`);
-const DAY = '2026-10-29';   // a Thursday session
-const at = t => IST(DAY, t);
-const routine = t => routineAt(config, at(t));
 const byId = items => Object.fromEntries(items.map(x => [x.id, x]));
+const board = readiness => ({schema: 'mm.operations_board.v1', header: readiness === undefined ? {} : {readiness}, cards: []});
 
-describe('the before-you-trade checks as Health items (one rule each, was System › Checks)', () => {
-  it('Kite login: logged in passes; expired is act now with the login; the same kiteState rule as the old check', () => {
-    expect(kiteItem({kite: {connected: true, hasApiKey: true}, now: at('10:00')})).toMatchObject({level: 'info', state: 'Logged in'});
-    expect(kiteItem({kite: {connected: false, hasApiKey: true, tokenExpired: true}, now: at('10:00')}))
-      .toMatchObject({level: 'act', action: {kind: 'login'}});
-    expect(kiteItem({kite: {connected: true}, dev: true, now: at('10:00')}).level).toBe('info');   // the dev PC never logs in
+describe('the one verdict, read from the server (lib/readiness.js readinessWords)', () => {
+  it('READY with nothing to watch is "Ready"; a watch item keeps Ready and names it', () => {
+    expect(readinessWords(servedReadiness())).toMatchObject({state: 'ready', word: 'Ready', tone: 'ok', count: 0, watch: 0});
+    const w = readinessWords(servedReadiness({jobs: {level: 'watch', words: 'A nightly job failed'}}));
+    expect(w).toMatchObject({state: 'ready', word: 'Ready · 1 to watch', tone: 'act'});
+    expect(w.title).toContain('A nightly job failed');
   });
-
-  it('F&O ban list: today\'s list passes; the previous day\'s in use is a warning; none is act now with Retry / paste', () => {
-    const r = routine('09:30');
-    const pass = banCheck({state: {check: 'PASS', list: {as_of_date: DAY, source: 'NSE', names: ['SAIL'], count: 1, file_trade_date: DAY}}, routine: r, facts: config.facts});
-    expect(banItem({check: pass})).toMatchObject({level: 'info', state: 'Loaded'});
-    const warn = banCheck({state: {check: 'WARN', reason: 'today not loaded', fallback: {label: 'previous day’s ban list (28 Oct)', list: {names: ['SAIL'], count: 1}}, attempts: []}, routine: r, facts: config.facts});
-    expect(banItem({check: warn})).toMatchObject({level: 'watch', state: 'Yesterday’s in use'});
-    const fail = banCheck({state: {check: 'FAIL', reason: 'NSE timed out', attempts: [{attempted_at: '2026-10-29T02:35:00Z', trigger: 'TIMER', status: 'FAILED', error: 'ReadTimeout'}]}, routine: r, facts: config.facts});
-    const item = banItem({check: fail});
-    expect(item).toMatchObject({level: 'act', state: 'Not loaded', action: {kind: 'ban', label: 'Fix the ban list'}});
-    expect(item.lines[0]).toMatch(/^08:05 timer: FAILED \(ReadTimeout\)/);
-    expect(item.text).toMatch(/next automatic try 17:30/);
-    // no state route and no batch-health answer: fails closed (could not check), never fine
-    expect(banItem({check: banCheck({stateError: 'HTTP 502', routine: r, facts: config.facts})}).level).toBe('unknown');
+  it('FIX names the served worst item by its title and counts the rest; the reason is the tooltip', () => {
+    const v = readinessWords(servedReadiness({kite: {level: 'act', words: 'Kite login needed: the token has expired'},
+      ban: {level: 'act', words: 'Ban list missing: stock-option ideas are held'}}));
+    expect(v).toMatchObject({state: 'fix', word: '2 to fix: Kite login +1', tone: 'crit', count: 2});
+    expect(v.title).toBe('To fix: Kite login needed: the token has expired. Opens System › Health.');
   });
-
-  it('Calendar and expiries: a verified trading day passes and names an expiry today; a weekend needs nothing', () => {
-    const facts = {symbols: {NIFTY: {symbol: 'NIFTY', nearest_expiry: DAY, expiries: [DAY, '2026-11-03'], state: 'FRESH'}}};
-    const c = calendarCheck({config, routine: routine('10:00'), facts});
-    expect(c.state).toBe('PASS');
-    expect(calendarItem({check: c})).toMatchObject({level: 'info', state: 'Expiry today'});
-    expect(c.lines[0]).toMatch(/^NIFTY expires today/);
-    const weekend = calendarCheck({config, routine: routineAt(config, IST('2026-10-31', '10:00')), facts});
-    expect(calendarItem({check: weekend})).toMatchObject({level: 'info', state: 'No session today'});
-    expect(calendarItem({check: calendarCheck({config, routine: routine('10:00'), facts: null, factsError: 'HTTP 502'})}).state).toBe('Expiries not known');
+  it('a board without header.readiness (an older server during a deploy) is "Not checked", never a verdict of its own', () => {
+    for (const served of [undefined, null, {}, {state: 'MAYBE'}]) {
+      expect(readinessWords(served)).toMatchObject({state: 'unknown', word: 'Not checked', tone: 'act'});
+    }
+    expect(readinessWords(undefined).title).toMatch(/did not send its readiness answer/);
   });
-
-  it('Today\'s data: a stale quote in session is act now; before the open it waits (not a failure)', () => {
-    const facts = {ready_time_ist: '08:30', symbols: {NIFTY: {symbol: 'NIFTY', state: 'FRESH', lot_size: 75, kite_fetched_at: '2026-10-29T02:40:00Z'}}};
-    const health = {minute_history_data: {session: '2026-10-28', state: 'SYNCED', files_total: 10, files_with_session: 10}};
-    const chain = {date: DAY, symbols: {NIFTY: {last: '2026-10-29T04:59:00Z'}}};
-    const quote = iso => ({indices: [{symbol: 'NIFTY', timestamp: iso}]});
-    const fresh = dataCheck({config, routine: routine('10:30'), now: at('10:30'), facts, health, indices: quote('2026-10-29T04:59:50Z'), chainSnapshots: chain, today: null});
-    expect(dataItem({check: fresh})).toMatchObject({level: 'info', state: 'Today’s'});
-    const stale = dataCheck({config, routine: routine('10:30'), now: at('10:30'), facts, health, indices: quote('2026-10-29T04:40:00Z'), chainSnapshots: chain, today: null});
-    expect(dataItem({check: stale})).toMatchObject({level: 'act', state: 'Not ready'});
-    const early = dataCheck({config, routine: routine('08:00'), now: at('08:00'), facts, health, indices: null, chainSnapshots: null, today: null});
-    expect(dataItem({check: early}).level).not.toBe('act');
+  it('the header chip: pending, unreadable, a failed refresh keeps the last answer as last known', () => {
+    expect(headerReadiness(null, {pending: true})).toMatchObject({state: 'pending', word: 'Checking…'});
+    expect(headerReadiness(null, {failed: true})).toMatchObject({state: 'unknown', word: 'Ready: not known', tone: 'act'});
+    const lean = {header: {readiness: servedReadiness()}};
+    expect(headerReadiness(lean)).toMatchObject({word: 'Ready', tone: 'ok'});
+    const stale = headerReadiness(lean, {failed: true});
+    expect(stale).toMatchObject({stale: true, tone: 'act'});
+    expect(stale.title).toMatch(/^Last known status \(the latest check failed\)/);
   });
-
-  it('Start-of-day cash read: read passes (the figure is never shown here); not read after the pre-open is act now', () => {
-    const read = cashCheck({risk: {equity: 250000, capital: {base: 250000, as_of: '2026-10-29T03:31:00Z'}}, routine: routine('10:00')});
-    expect(cashReadItem({check: read})).toMatchObject({level: 'info', state: 'Read'});
-    expect(cashReadItem({check: read}).text).not.toMatch(/₹|250,000|2,50,000/);
-    const missing = cashCheck({risk: {equity: null, unavailable: {base: 'Kite session not valid'}}, routine: routine('10:00')});
-    expect(cashReadItem({check: missing})).toMatchObject({level: 'act', state: 'Not read', action: {kind: 'login'}});
-    expect(cashReadItem({check: cashCheck({risk: {equity: null}, routine: routine('08:00')})}).state).toBe('Before the pre-open');
-  });
-
-  it('Services healthy: the server\'s own check failing makes the Services item act now, naming the part', () => {
-    const [svc] = sessionChecks({today: {checks: [{name: 'Services', status: 'FAIL', detail: 'orchestrator degraded, server healthy'}]}});
-    expect(svc.state).toBe('FAIL');
-    const item = servicesItem({board: {cards: [{id: 'ideas', label: 'Ideas', health: 'OK'}], header: {}}, check: svc});
-    expect(item).toMatchObject({level: 'act', state: 'Not healthy'});
-    expect(item.text).toContain('Ideas and alerts degraded');
-  });
-
-  it('Session recorder: running passes; stopped is act now; unreadable could not check', () => {
-    const [, rec] = sessionChecks({today: {checks: [{name: 'Session recorder', status: 'PASS', detail: 'Running'}]}});
-    expect(recorderItem({check: rec})).toMatchObject({level: 'info', state: 'Recording'});
-    const [, stopped] = sessionChecks({today: {checks: [{name: 'Session recorder', status: 'FAIL', detail: 'No write for 20 min'}]}});
-    expect(recorderItem({check: stopped})).toMatchObject({level: 'act', state: 'Stopped'});
-    expect(recorderItem({check: sessionChecks({today: null, error: 'HTTP 500'})[1]}).level).toBe('unknown');
+  it('items keep their served level; an unknown level is watch, never fine', () => {
+    const items = readinessItems({items: [servedItem('ban', {level: 'act'}), servedItem('cal', {level: 'weird'})]});
+    expect(items.map(i => [i.id, i.level])).toEqual([['ban', 'act'], ['cal', 'watch']]);
   });
 });
 
-describe('the one verdict (lib/readiness.js readiness): the header chip and the Health KPI', () => {
-  it('only act-now items block; watch items are said; the worst item names the chip', () => {
-    expect(readiness([{id: 'kite', short: 'Kite login', level: 'act'}, {id: 'ai', level: 'watch', title: 'AI'}])).toMatchObject({state: 'fix', word: '1 to fix: Kite login', tone: 'crit'});
-    expect(readiness([{id: 'ai', level: 'watch', title: 'AI'}])).toMatchObject({state: 'ready', word: 'Ready · 1 to watch', tone: 'act'});
-    expect(readiness([])).toMatchObject({state: 'ready', word: 'Ready', tone: 'ok'});
-    expect(readiness([], {pending: true}).state).toBe('pending');
+describe('System › Health shows the served items as they are, each with its fix', () => {
+  it('the six served items, their words as the state, the Kite expiry as the age', () => {
+    const s = healthSummary({board: board(servedReadiness())});
+    const all = byId(s.items);
+    for (const id of ['kite', 'ban', 'cal', 'data', 'services', 'jobs']) expect(all[id], id).toBeTruthy();
+    expect(all.kite).toMatchObject({level: 'info', state: 'Kite OK until 06:00', meta: 'until 06:00', todo: null, action: null});
+    expect(all.ban.state).toBe('Ban list loaded (3 names)');
+    expect(['risk', 'rec', 'market'].some(id => id in all)).toBe(false);   // no web-only checks
   });
-  it('a check maps FAIL to act now, WARN to watch, UNAVAILABLE to could not check, UNKNOWN / PASS / N/A to fine', () => {
-    const c = state => checkItem({id: 'x', title: 'X', state, detail: 'd', fix: 'f'}).level;
-    expect(['FAIL', 'WARN', 'UNAVAILABLE', 'UNKNOWN', 'PASS', 'N/A'].map(c)).toEqual(['act', 'watch', 'unknown', 'info', 'info', 'info']);
+  it('an act item: the Kite login, the ban-list fixes, or the tab of its fix_href', () => {
+    const s = healthSummary({board: board(servedReadiness({kite: {level: 'act', words: 'Kite login needed: the token has expired'},
+      ban: {level: 'act', words: 'Ban list missing: stock-option ideas are held'}, cal: {level: 'act', words: 'Session calendar not verified for today: no new alerts'}}))});
+    const all = byId(s.items);
+    expect(all.kite.action).toEqual({kind: 'login', label: 'Log in on Kite'});
+    expect(all.ban.action).toEqual({kind: 'ban', label: 'Fix the ban list'});
+    expect(all.cal.action).toEqual({kind: 'link', href: '/system?view=services', label: 'Open Services and jobs'});
+    expect(s.items.slice(0, 3).map(x => x.id)).toEqual(['kite', 'ban', 'cal']);   // act now first
   });
-  it('Health holds every check as an item (old code: 8 items, no calendar, data, cash read or recorder)', () => {
-    const ids = healthSummary({now: at('10:00')}).items.map(x => x.id);
-    for (const id of ['kite', 'ban', 'cal', 'data', 'risk', 'services', 'rec']) expect(ids).toContain(id);
-    expect(byId(healthSummary({now: at('10:00')}).items).cal.state).toBe('Checking…');
+  it('an older board with no readiness block: one "Not checked" item, watch, never fine', () => {
+    const s = healthSummary({board: board(undefined)});
+    expect(byId(s.items).readiness).toMatchObject({level: 'unknown', state: 'Not checked', urgency: 'watch'});
+    expect(s.items.some(x => x.id === 'kite')).toBe(false);
   });
 });

@@ -119,7 +119,7 @@ export function caseCards(row, ctx) {
       body: decisionBody(row, plain, dec, ctx), full: groupsBody(['alert', 'idea', 'evidence', 'decision'].map(card).filter(Boolean), score)}});
     const risk = card('risk');
     out.push({key: 'size', card: {id: 'size', title: V.CARD_NAMES.size,
-      body: <SizeCard sizing={row.src?.sizing || null} budget={ctx.budget || null} room={roomToday(ctx.riskDay)} />, full: risk ? groupsBody([risk]) : null}});
+      body: <SizeCard row={row} budget={ctx.budget || null} room={roomToday(ctx.riskDay)} />, full: risk ? groupsBody([risk]) : null}});
   }
   const L = T ? V.levelsCardOf(T) : null;
   if (L) out.push({key: 'levels', card: {id: 'levels', title: V.CARD_NAMES.levels, body: levelsBody(L, row, ctx.test)}});

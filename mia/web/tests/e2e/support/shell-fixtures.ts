@@ -19,6 +19,12 @@ export const indicesBody = ({ageMs = 7000, missing = false} = {}) => missing ? {
   ],
   vix: {current: 15.76, change: 0.08, percent_change: 0.51}, breadth: {advances: 14, declines: 36, constituents_quoted: 50}});
 
+/** T-2509: the board with the server's two header facts (mia/ideas/header_facts.py), all fine. SIMULATED. */
+const SHELL_BOARD = () => ({schema: 'mm.operations_board.v1', computed_at: iso(5000), header: {overall: 'OK', incidents_today: {count: 0},
+  readiness: {state: 'READY', count: 0, watch_count: 0, worst: null, items: [
+    {id: 'kite', title: 'Kite login', level: 'info', words: 'Kite OK until 06:00', fix_href: '/system?view=kite', valid_until: '2026-10-24T06:00:00+05:30'}]},
+  data: {prices_age_seconds: 7, budget_seconds: 60, capture: 'OK', capture_reason: null, as_of: iso(5000), market_open: true}}});
+
 export const RISK_DAY = {open_risk: 16394, realised_net: -42264, used: 58658, legs: [{name: 'A'}, {name: 'B'}, {name: 'C'}], unavailable: {}};
 
 export const ALERTS_VIEW = {mode: 'live', as_of: iso(2000), view: 'alerts',
@@ -66,9 +72,9 @@ export async function mockShell(page: Page, o: ShellMockOptions = {}) {
     if (p.endsWith('/session/today')) return route.fulfill(json({checks: [{name: 'Session recorder', status: 'PASS', detail: 'SIMULATED: recording'}]}));
     if (p.endsWith('/api/market/indices')) return route.fulfill(json(o.indices === undefined ? indicesBody() : o.indices));
     if (p.endsWith('/api/orchestrator/settings-overview')) return route.fulfill(json({settings: [{id: 'engine.mode', value: 'observe'}]}));
-    if (p.endsWith('/api/operations/board')) return route.fulfill(json({schema: 'mm.operations_board.v1', header: {overall: 'OK', incidents_today: {count: 0}}, computed_at: iso(5000)}));
-    // T-1697: the System pill reads the web server's lean view of that board
-    if (p === SHELL_HEALTH_PATH) return route.fulfill(json(shellHealth({schema: 'mm.operations_board.v1', header: {overall: 'OK', incidents_today: {count: 0}}, computed_at: iso(5000)})));
+    if (p.endsWith('/api/operations/board')) return route.fulfill(json(SHELL_BOARD()));
+    // T-1697 / T-2509: the Ready and Data chips read the web server's lean view of that board (its header facts)
+    if (p === SHELL_HEALTH_PATH) return route.fulfill(json(shellHealth(SHELL_BOARD())));
     if (p.endsWith('/api/orchestrator/risk-day')) return route.fulfill(json(o.riskDay === undefined ? RISK_DAY : o.riskDay));
     if (p.endsWith('/api/orchestrator/monitor') && url.searchParams.get('view') === 'alerts') return route.fulfill(json(o.alerts === undefined ? ALERTS_VIEW : o.alerts, {ETag: '"fixture-1"'}));
     if (p.endsWith('/api/orchestrator/alerts/acks')) return route.fulfill(json({acks: []}));
