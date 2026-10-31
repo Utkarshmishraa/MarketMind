@@ -3,7 +3,8 @@ import {isIsoDay} from '@/lib/market-calendar';
 // T-392 Market insight ("context first, then questions"): pure functions behind the band, the five questions and
 // the request plan. No React, no fetch. Every number is Kite-derived (Insight data :8004) and never counts as
 // independent confirmation of Kite. Nothing here approves, sizes or places anything.
-import { DASH, isNum, lakhs, price, signed, strike as fmtStrike } from './lib/format';
+import { DASH, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
+import { signedNumber } from '@/lib/ui-core/money.js';
 import { BUILDUP_KEYS, OI_ANALYTICS_PCR_WINDOW, buildupLabel, dataState, pcrWindowLabel } from './lib/labels';
 
 // ── structure ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -13,7 +14,6 @@ export const QUESTIONS = [
   { id: 'q1', title: 'Where is open interest concentrated?', short: 'OI concentration', sub: 'largest OI per side, by strike' },
   { id: 'q2', title: 'Who is building positions?', short: 'Who is building', sub: 'build-up near the money, flow' },
   { id: 'q3', title: 'Is it liquid, and what does it cost?', short: 'Liquidity & cost', sub: 'bid/ask, spread per lot, lots' },
-  { id: 'q5', title: 'How is the index moving?', short: 'Index move', sub: 'numbers first; chart on request' },
   // T-895: "What do the rules read?" (q4) merged into Reference: unvalidated rule readings are reference, not a main answer
   { id: 'ref', title: 'What do the rules read? Reference', short: 'Rules · Reference', sub: 'rule readings (unvalidated), radar, flow' },
 ];
@@ -31,10 +31,13 @@ export const DRAWERS = {
   pvo: { q: 'q3', short: 'Price vs OI', icon: '▤', title: 'Price vs OI for a strike', from: 'Price vs OI matrix', desc: 'CE and PE price vs OI, straddle and strike PCR through the day. Loaded only when opened.' },
   optionChart: { q: 'q3', short: 'Option chart', icon: '▤', title: '5-minute option chart', from: 'Option chart', desc: 'Option candles with OTT and ADX/DMI. Loaded only when opened.' },
   matrix: { q: 'ref', short: 'ATM ±2 matrix', icon: '▦', title: 'Full ATM ±2 signals matrix', from: 'Live ATM ± 2 signals & matrix', desc: 'Every strike, filters and the 5-minute chart buttons. Opened on request.' },
-  indexChart: { q: 'q5', short: 'Index chart', icon: '▤', title: 'Index chart', from: 'Index chart', desc: 'Index candles at 1/3/5/15 minutes. Loaded only when opened.' },
+  indexChart: { q: 'q1', short: 'Index chart', icon: '▤', title: 'Index chart', from: 'Index chart', desc: 'Index candles at 1/3/5/15 minutes. Loaded only when opened.' },
   // T-608: the two wide reference tables open as drawers, so the question panel never scrolls sideways
   chain: { q: 'q3', short: 'Full chain', icon: '▦', title: 'Full option chain', from: 'Option chain matrix', label: 'Open table',
     desc: 'Every strike of the loaded chain, calls and puts. Drawn from the chain payload already loaded; opened on request.' },
+  // T-2507 (design 8.2: Rules / reference leave the card grid): the rule readings, cut-offs and flow folds, on request
+  rules: { q: 'ref', short: 'Rules and reference', icon: '?', title: 'Rules and reference', from: 'Rules · Reference',
+    desc: 'What the rules read near the price, their cut-offs (not yet tested) and the reference folds. Opened on request.' },
   confluence: { q: 'ref', short: 'Confluence', icon: '▦', title: 'Option confluence (ATM ±2)', from: 'Option confluence (ATM ± 2)', label: 'Open table',
     desc: 'Per-strike confluence matrix and the corridor summary (uncalibrated). Loaded only when opened.' },
 };
@@ -47,9 +50,9 @@ export const CHART_ENDPOINTS = ['smart-oi/trend', 'smart-oi/dates', 'option-char
 // data those cards draw is read with the band; before, it was read only while its question tab was open and the cards
 // stayed on "Loading option chain…" / without decision data
 const BAND = ['market/session', 'oi/analytics', 'signals/atm-signals', 'signals/smart-money', 'context-config', 'market/option-chain', 'signals/decision'];
-const BY_QUESTION = { q1: [], q2: [], q3: [], q5: [], ref: [] };
+const BY_QUESTION = { q1: [], q2: [], q3: [], ref: [] };
 const BY_DRAWER = {
-  oi: [], oiTable: [], matrix: [],
+  oi: [], oiTable: [], matrix: [], rules: [],
   lab: ['buildup-lab/dates', 'buildup-lab/strikes', 'buildup-lab/timeline'],
   smartOi: ['smart-oi/dates', 'smart-oi/trend'],
   pvo: ['price-vs-oi/dates', 'price-vs-oi/data'],
@@ -102,30 +105,11 @@ export function cardState(q, { session, now, staleAfter }) {
   return dataState({ data: q?.data, error: q?.error, loading: q?.loading, session, now, staleAfter: staleAfter ?? null });
 }
 
-/**
- * T-2233 (live 29 Oct: "NIFTY today" read "TIME UNKNOWN · source time not reported"): the index feed carries its source
- * time per index row (`timestamp`) and in the Orchestrator's `orchestrator.observed_at`, never at the top level where the
- * shared data state looks (snapshot_last / timestamp). Lift the shown index's own row time (else the observation time)
- * to the top so the card states its age; a payload that already has a top-level stamp is left as it is.
- */
-export function indicesWithSourceTime(query, symbol) {
-  const d = query?.data;
-  if (!d || typeof d !== 'object' || d.snapshot_last || d.timestamp) return query;
-  const row = (d.indices || []).find(r => r?.symbol === symbol);
-  const stamp = row?.timestamp || d.orchestrator?.observed_at || null;
-  return stamp ? { ...query, data: { ...d, timestamp: stamp } } : query;
-}
-
 /** The age beside a state pill: "30 s", or a clear source-time note for an unstamped live payload. */
 export function ageText(st) {
   if (!st) return '';
-  if (isNum(st.age)) return fmtAge(st.age);
+  if (isNum(st.age)) return ageLabel(st.age);   // the one age format (lib/ist-format; T-2507: was fmtAge)
   return st.kind === 'LIVE' ? 'time not reported by source' : '';
-}
-
-/** 42 -> "42 s", 600 -> "10 min", 30734 -> "8 h 32 min". */
-export function fmtAge(sec) {
-  return isNum(sec) ? ageLabel(sec) : DASH;
 }
 
 /** HH:MM IST of an ISO stamp (null when the stamp is missing or unreadable). */
@@ -139,7 +123,7 @@ export function istClock(stamp) {
  * constant close time (audit P3). `ageing` (more than half the stale limit) is presentation only, not a trading rule.
  */
 export function freshChip(st, data, { staleAfter = null } = {}) {
-  const age = st && isNum(st.age) ? fmtAge(st.age) : '';
+  const age = st && isNum(st.age) ? ageLabel(st.age) : '';
   const title = st ? (st.title || [st.label, st.detail].filter(Boolean).join(' · ')) : '';
   const chip = (state, glyph, word, tail = '') => ({ state, title, text: `${glyph} ${word}${tail ? ` ${tail}` : ''}` });
   if (!st || st.kind === 'LOADING') return chip('LOADING', '◌', 'LOADING');
@@ -197,7 +181,6 @@ export function pcrWindows(entry, oi) {
 export const BUILDUP_GLYPH = { LONG_BUILDUP: '◆', SHORT_BUILDUP: '▼', SHORT_COVERING: '◇', LONG_UNWINDING: '△', UNCLASSIFIED: '□' };
 export const BUILDUP_WORD = { LONG_BUILDUP: 'Long build-up', SHORT_BUILDUP: 'Short build-up', SHORT_COVERING: 'Short covering', LONG_UNWINDING: 'Long unwinding', UNCLASSIFIED: 'Unclassified' };
 
-const SHORT = { LONG_BUILDUP: 'LB', SHORT_BUILDUP: 'SB', SHORT_COVERING: 'SC', LONG_UNWINDING: 'LU', UNCLASSIFIED: 'UN' };
 export const BUILDUP_ORDER = [...BUILDUP_KEYS, 'UNCLASSIFIED'];
 
 /** Build-up counts per side over the ATM ±2 matrix, as the service classed them (no cherry-picking, must-fix 4). */
@@ -213,9 +196,6 @@ export function buildupCounts(entry) {
   return { ce, pe, strikes: rows.length };
 }
 
-export function countsShort(side) {
-  return BUILDUP_ORDER.filter(k => side[k].length).map(k => `${SHORT[k]} ${side[k].length}`).join(' · ') || 'none';
-}
 export function countsWords(side) {
   return BUILDUP_ORDER.filter(k => side[k].length)
     .map(k => `${side[k].length} ${(k === 'UNCLASSIFIED' ? 'unclassified' : buildupLabel(k).name.toLowerCase())} (${side[k].map(fmtStrike).join(', ')})`).join(', ') || 'none';
@@ -345,9 +325,9 @@ export function answerQ4(entry, decision) {
 
 export function answerQ5(symbol, row, walls, vix, frozen) {
   if (!row) return `No index level for ${symbol} from the Insight data service.`;
-  const head = frozen ? `${symbol} spot is FROZEN at ${price(row.last)} (closing auction)` : `${symbol} is ${signed(row.change)} (${signed(row.percent_change, 2, '%')}) vs the previous close`;
+  const head = frozen ? `${symbol} spot is FROZEN at ${price(row.last)} (closing auction)` : `${symbol} is ${signedNumber(row.change)} (${signedNumber(row.percent_change, 2, '%')}) vs the previous close`;
   const between = walls?.put && walls?.call ? `, between the largest OI strikes ${fmtStrike(walls.put.strike)} and ${fmtStrike(walls.call.strike)}` : '';
-  const v = isNum(vix?.current) ? `; India VIX ${vix.current.toFixed(2)} (${signed(vix.percent_change, 2, '%')}), context only` : '';
+  const v = isNum(vix?.current) ? `; India VIX ${vix.current.toFixed(2)} (${signedNumber(vix.percent_change, 2, '%')}), context only` : '';
   return `${head}${between}${v}.`;
 }
 

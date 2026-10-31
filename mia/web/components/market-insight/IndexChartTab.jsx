@@ -5,7 +5,8 @@ import CandlesChart, { cleanCandles, istEpoch } from './CandlesChart';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
 import { BtnGroup, DataStateBar, Panel, Pill } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
-import { fixed } from './lib/format';
+import {  } from './lib/format';
+import { fixed } from '@/lib/ui-core/money.js';
 import { SYMBOLS } from './lib/labels';
 
 // Original index_chart.js (INDEX PINESCRIPT CHART): index (4) and interval (1/3/5/15 min) selectors, live candles.

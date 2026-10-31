@@ -3,7 +3,8 @@ import { useState } from 'react';
 import s from './MarketInsight.module.css';
 import { BtnGroup, BuildupPill, DataStateBar, Panel, Pill } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
-import { DASH, enumLabel, fixed, isNum, price, rupees, strike as fmtStrike } from './lib/format';
+import { DASH, enumLabel, isNum, price, strike as fmtStrike } from './lib/format';
+import { exactMoney, fixed } from '@/lib/ui-core/money.js';
 import { MODEL_IV_LABEL, RULE_MATCH, SCORE_NOTE, SYMBOLS, UNCALIBRATED, changeWindowText, modelIvNote, patternName, patternText, pcrBand, pcrWindowLabel } from './lib/labels';
 
 // Original atm_signals_table.js (LIVE ATM ± 2 SIGNALS & STRIKE MATRIX): index pills, filter modes (strike matrix,
@@ -35,7 +36,7 @@ function ottText(side) {
 function Leg({ side, align, leg }) {
   return (
     <div style={{ textAlign: align }}>
-      <div><strong>{rupees(side?.ltp)}</strong> <span className={isNum(side?.pchange) && side.pchange < 0 ? s.bear : s.bull}>{isNum(side?.pchange) ? `${side.pchange >= 0 ? '+' : ''}${side.pchange.toFixed(1)}%` : DASH}</span></div>
+      <div><strong>{exactMoney(side?.ltp)}</strong> <span className={isNum(side?.pchange) && side.pchange < 0 ? s.bear : s.bull}>{isNum(side?.pchange) ? `${side.pchange >= 0 ? '+' : ''}${side.pchange.toFixed(1)}%` : DASH}</span></div>
       <div>OI: <strong>{side?.oi_formatted || DASH}</strong> <span className={s.muted}>({side?.oi_chg_formatted || DASH})</span></div>
       <div><BuildupPill value={side?.buildup} side={leg} /> <span className={s.tiny}>{ottText(side)}</span></div>
       {side?.reading ? <div className={`${s.tiny} ${s.muted}`}>{side.reading}</div> : null}
@@ -136,7 +137,7 @@ export function TopPicksTable({ entries, onOpenChart }) {
               <td className="left"><strong>{t.strike_label || fmtStrike(t.strike)}</strong>
                 <div className={s.tiny}>OI {t.oi_formatted || DASH} ({t.oi_chg_formatted || DASH})</div>
                 <div className={s.tiny}>{t.option_ott_confirmed ? '▲ Option above its OTT' : '▼ Option not above its OTT'} · {t.rule_match || RULE_MATCH}</div></td>
-              <td>{rupees(t.ltp)}</td>
+              <td>{exactMoney(t.ltp)}</td>
               <td>{fixed(t.tqs_score, 0)} <span className={s.muted}>/100</span></td>
               <td className="left"><div className={s.tiny}>{e.bot_status || DASH}</div>
                 <button type="button" className={s.btn} onClick={() => onOpenChart && onOpenChart(e.symbol, t.strike, t.option_type || (role === 'BUYER' ? 'CE' : 'PE'))}>View 5m chart</button></td>

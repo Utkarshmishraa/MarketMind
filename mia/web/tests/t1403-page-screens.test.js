@@ -88,12 +88,13 @@ describe('Backtest', () => {
   const fam = (family, side, trades, rs) => ({family, side, trades, expectancy_rs: rs, t1_rate: 0.5, from_session: '2016-10-21', to_session: '2026-10-01', certification: 'NOT_CERTIFIED'});
   const body = {state: 'OK', run: {finished_at: '2026-10-22T20:00:00Z'}, freshness: {state: 'CURRENT', stale: false, covered_through: '2026-10-21'},
     families: [fam('A', 'CE', 10, -390), fam('B', 'PE', 5, 140), fam('C', 'CE', 0, null)]};
-  it('T-2491 five KPIs: make / lose money of the tested, certified, trades tested, results through (paper figures are Paper\'s)', () => {
+  it('T-2491 / T-2507 five KPIs: Make money, Lose money, Passed all tests, Trades tested, Results as of (paper figures are Paper\'s)', () => {
     const v = byId(familyKpis({families: body}));
-    expect(Object.keys(v)).toEqual(['made', 'lost', 'certified', 'trades', 'through']);
+    expect(Object.keys(v)).toEqual(['made', 'lost', 'passed', 'trades', 'through']);
+    expect(Object.values(v).map(k => k.label)).toEqual(['Make money', 'Lose money', 'Passed all tests', 'Trades tested', 'Results as of']);
     expect(v.made).toMatchObject({value: '1', unit: 'of 2', state: 'ok'});
     expect(v.lost).toMatchObject({value: '1', unit: 'of 2', state: 'info'});   // T-1535: a past loss is a fact, not the red act-now state
-    expect(v.certified).toMatchObject({value: '0', unit: 'of 3', state: 'info'});
+    expect(v.passed).toMatchObject({value: '0', unit: 'of 3', state: 'info'});
     expect(v.trades).toMatchObject({value: '15', change: '2016-2026'});
     expect(v.through).toMatchObject({value: '21 Oct', change: 'current', state: 'ok'});
     expect(byId(familyKpis({families: {...body, state: 'OLDER_VERSION'}})).through).toMatchObject({change: 'rules changed', state: 'act'});
@@ -106,7 +107,7 @@ describe('Backtest', () => {
     const cells = Array.from({length: 22}, (_, i) => ({n: i < 2 ? 40 : i < 6 ? 8 : 7, status: i < 2 ? 'OK' : 'INSUFFICIENT_SAMPLE'}));
     const kpi = paperKpi({status: 'OK', min_n: 30, cells});
     expect(kpi).toMatchObject({value: '224', unit: 'trades', change: 'minimum 30 to judge', state: 'info'});
-    expect(kpi.help).toContain('2 of 22 families have enough');
+    expect(kpi.help).toContain('2 of 22 idea types have enough');
     expect(paperKpi({status: 'OK', cells: [{n: 3, status: 'INSUFFICIENT_SAMPLE'}]}))
       .toMatchObject({value: '3', change: 'minimum not reported', state: 'act'});
     expect(paperKpi({status: 'OK', min_n: 30, cells: []}))
@@ -118,10 +119,10 @@ describe('Backtest', () => {
     expect(resultWord(-1)).toBe('Lost money in testing');
     expect(shortDay('2026-10-21')).toBe('21 Oct');
   });
-  it('T-1478: a family card says it is the family total over every cell, never one Desk card\'s cell', () => {
+  it('T-1478: an idea type card says it is the idea type total over every cell, never one Desk card\'s cell', () => {
     const {cards} = familyCards({...body, families: [{...body.families[0], cells: 50}, {...body.families[1], cells: undefined}]}, () => '22 Oct');
-    expect(cards[0].line).toMatch(/ · family total over 50 cells \(all regimes and symbols\)$/);
-    expect(cards[1].line).toMatch(/ · family total over every cell \(all regimes and symbols\)$/);
+    expect(cards[0].line).toMatch(/ · idea type total over 50 cells \(all regimes and symbols\)$/);
+    expect(cards[1].line).toMatch(/ · idea type total over every cell \(all regimes and symbols\)$/);
   });
 });
 
@@ -131,24 +132,27 @@ describe('Charts', () => {
   // T-2376: the Tracker sends the stop in force (level_sources.in_force, T-2050); raw levels are never read for the stop
   const trade = {status: 'OPEN', side: 'BUY', quantity: 130, levels: {status: 'AVAILABLE', current_stop: 98, targets: [110]},
     level_sources: {in_force: {stop: 98, source: 'MIA_RULE'}, mia: {stop: 98}}};
-  it('Premium now, rupees to the stop and to Target 1 for the quantity, day range, volume, last candle', () => {
-    const v = byId(chartKpis({d: {closed, lastPrice: 103, age: {tone: 'LIVE', secs: 3}}, view: {option: true, trade}, staleSeconds: 60}));
-    expect(v.price).toMatchObject({label: 'Premium now', value: '103.00', state: 'ok', ageS: 3});
+  it('Price now, rupees to the stop and to Target 1 for the quantity, chart high-low, volume (T-2507: five tiles, no Last candle)', () => {
+    const kpis = chartKpis({d: {closed, lastPrice: 103, age: {tone: 'LIVE', secs: 3}}, view: {option: true, trade}, staleSeconds: 60});
+    expect(kpis.map(k => k.label)).toEqual(['Price now', 'To your stop', 'To Target 1', 'Chart high-low', 'Volume today']);
+    const v = byId(kpis);
+    expect(v.price).toMatchObject({label: 'Price now', value: '103.00', unit: 'premium', state: 'ok', ageS: 3});
     expect(v.stop).toMatchObject({value: '5.00', unit: 'away', change: '−₹650'});
     expect(v.t1).toMatchObject({value: '7.00', unit: 'to go', change: '+₹910'});
     expect(v.range.value).toBe('6.00');
     expect(v.volume).toMatchObject({value: '30', unit: 'contracts'});
-    expect(v.candle).toMatchObject({value: '09:25', unit: 'IST'});
+    expect(v.candle).toBeUndefined();   // T-2507: the newest candle's time is the chart corner's age
     expect(candleSession(closed)).toMatchObject({open: 100, high: 105, low: 99, volume: 30});
   });
   it('T-1478: the Price now change names its basis (from the open), never a bare % beside the strip\'s prev-close %', () => {
     const v = byId(chartKpis({d: {closed, lastPrice: 103, age: {tone: 'LIVE', secs: 3}}, view: {option: true, trade}, staleSeconds: 60}));
-    expect(v.price.change).toBe('+3.0 % from open');
+    expect(v.price.change).toBe('+3.0 % from the open');
     expect(v.price.help).toMatch(/Change: from the shown session's first candle open to the price now \(not the previous close the market strip uses\)\.$/);
   });
-  it('no trade: the levels say so; an index has no volume; a stop already passed is red', () => {
+  it('no trade: the levels say so; an index has no price tile (the header has it) and no volume; a stop already passed is red', () => {
     const v = byId(chartKpis({d: {closed, lastPrice: 103, age: {}, indexSeries: true}, view: {option: false, trade: null}}));
-    expect(v.price.label).toBe('Price now');
+    expect(v.price).toBeUndefined();
+    expect(byId(chartKpis({d: {closed, lastPrice: 103, age: {}}, view: {option: false, trade: null}})).price.label).toBe('Price now');
     expect(v.stop.reason).toBe('no trade of yours on this symbol today');
     expect(v.volume.reason).toBe('indices have no traded volume');
     expect(byId(chartKpis({d: {closed, lastPrice: 97, age: {}}, view: {option: true, trade}})).stop).toMatchObject({unit: 'past', state: 'crit'});
@@ -159,7 +163,7 @@ describe('Charts', () => {
 
 // T-1435: the Feed KPI carries every failed source by name (reason, when), not only a count.
 describe('News failed sources (T-1435)', () => {
-  const EMPTY = {stories: [], view: {mine: [], watch: [], other: [], india: [], market: [], touching: 0}};
+  const EMPTY = {stories: [], view: {mine: [], watch: [], other: [], market: []}};
   const at = new Date(NOW - 60_000).toISOString();
   const body = {fetchedAt: at, ingestion: {sourceCount: 4, errors: [{source: 'Reuters RSS', error: 'timeout'}, {name: 'ET RSS', message: 'HTTP 503'}, 'plain', {}]}, items: []};
   it('names each source, reads other key names, and falls back to the feed read time', () => {

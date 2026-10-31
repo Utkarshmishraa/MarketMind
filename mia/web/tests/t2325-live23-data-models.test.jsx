@@ -2,7 +2,6 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {NetKpi} from '../components/personal/Performance.jsx';
 import {readCard, sourceTypeLabel} from '../components/ai/ai-screens';
-import {breadthFor} from '../components/market-insight/Questions.jsx';
 import {sessionPoints, timelineSeries} from '../components/market-insight/OiAnalyticsTab.jsx';
 import {BOARD_AI_ON} from './e2e/support/ops-board-fixture';
 
@@ -40,12 +39,6 @@ describe('T-2325 live 23 Oct data models', () => {
     const ai = {...BOARD_AI_ON.ai, knowledge: {...(BOARD_AI_ON.ai.knowledge || {}), source_types: [
       {sourceType: 'market_news', count: 1200}, {sourceType: 'orchestrator_decision', count: 9}, {sourceType: 'news', count: 300}]}};
     expect(readCard(ai).rows).toEqual([{label: 'News', value: '1,500'}, {label: 'Desk decisions', value: '9'}]);
-  });
-
-  it('keeps the single NIFTY breadth off BANKNIFTY', () => {
-    const breadth = {advances: 31, declines: 19};
-    expect(breadthFor('BANKNIFTY', breadth)).toBeNull();
-    expect(breadthFor('NIFTY', breadth)).toEqual(breadth);
   });
 
   it('keeps one monotonic OI point per minute for the selected expiry', () => {

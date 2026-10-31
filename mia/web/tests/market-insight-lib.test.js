@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { insightRelayPath } from '../components/market-insight/lib/relay-paths.js';
 import { insightApi, insightGet, RELAY } from '../components/market-insight/lib/api.js';
-import { DASH, lakhs, oiChangePct, pct, price } from '../components/market-insight/lib/format.js';
+import { DASH, lakhs, oiChangePct, price } from '../components/market-insight/lib/format.js';
 import { buildupLabel, dataState, pcrWindowLabel } from '../components/market-insight/lib/labels.js';
 import { GET } from '../app/api/market-insight/[...path]/route.js';
 import { CLOSED, NOW, OI, OPEN } from './market-insight-fixtures.js';
@@ -103,7 +103,6 @@ describe('formatting and labels', () => {
 
   it('prints a dash for a missing value, never zero', () => {
     expect(price(null)).toBe(DASH);
-    expect(pct(undefined)).toBe(DASH);
     expect(lakhs(null)).toBe(DASH);
     expect(lakhs(9500000)).toBe('95.00 L');
     expect(lakhs(-12500000, { sign: true })).toBe('-1.25 Cr');

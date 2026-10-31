@@ -1,3 +1,4 @@
+import {fixed} from '@/lib/ui-core/money.js';   // T-2507: the one price format (was chart/model.js fmtPrice)
 import {ageLabel, ageReading, istClock, istDateKey} from '@/lib/ist-format';
 // T-398 Live chart: pure view model (no DOM, no network) so every rule is unit-tested.
 // Sources: candles  GET {server}/zerodha/candles/history (Kite, cached by the server)
@@ -12,22 +13,14 @@ import { sessionTimes } from '@/lib/session-phase';
 import { chartColor } from '@/lib/chart-palette';
 import stopForce from '@/lib/stop-in-force.js';   // T-2050: the one stop of an open leg
 import { ownTradesFirst } from '@/lib/urgency';   // T-2196: My trades first, the one rule
-import { INDEX_SYMBOLS, isIndexSymbol } from './quick-contract';
+import { INDEX_SYMBOLS, INDICES, isIndexSymbol } from './quick-contract';
 
 // T-1697: the index list lives in the light ./quick-contract.js (Trades reads it without this model)
 export {INDEX_SYMBOLS, isIndexSymbol};
-// The rail's indices (Fin NIFTY kept from today's page, review should-fix).
-export const INDICES = [
-  { symbol: 'NIFTY', label: 'NIFTY 50' },
-  { symbol: 'BANKNIFTY', label: 'Bank NIFTY' },
-  { symbol: 'FINNIFTY', label: 'Fin NIFTY' },
-  { symbol: 'MIDCPNIFTY', label: 'Midcap NIFTY' },
-];
 export const INTERVAL_SECONDS = { minute: 60, '5minute': 300, '15minute': 900, '60minute': 3600 };
 export const isIntraday = tf => tf in INTERVAL_SECONDS;
 
 const num = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
-export const fmtPrice = v => (num(v) === null ? '—' : Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 export const fmtQty = v => (num(v) === null ? '—' : Math.abs(Number(v)).toLocaleString('en-IN'));
 export const istHM = sec => { const d = Number.isFinite(Number(sec)) ? new Date(Number(sec) * 1000) : null; return d ? (istClock(d) || null) : null; };
 export const istHMS = sec => { const d = Number.isFinite(Number(sec)) ? new Date(Number(sec) * 1000) : null; return d ? (istClock(d, true) || null) : null; };
@@ -253,8 +246,8 @@ export function closeMarks(closed, zones, timeframe) {
     const day = (closed || []).filter(c => istDate(c.time) === z.date);
     const cont = day.filter(c => c.time + step <= z.start).at(-1);
     const after = day.filter(c => c.time >= z.start).at(-1);
-    if (cont) out.push({ id: `close:cont:${z.date}`, group: 'prev', title: `LAST CONTINUOUS ${z.startText} ${fmtPrice(cont.close)}`, price: cont.close, color: chartColor('muted'), lineStyle: 2, lineWidth: 1 });
-    if (after) out.push({ id: `close:off:${z.date}`, group: 'prev', title: `OFFICIAL CLOSE ${z.endText} ${fmtPrice(after.close)}`, price: after.close, color: chartColor('info'), lineStyle: 0, lineWidth: 1 });
+    if (cont) out.push({ id: `close:cont:${z.date}`, group: 'prev', title: `LAST CONTINUOUS ${z.startText} ${fixed(cont.close)}`, price: cont.close, color: chartColor('muted'), lineStyle: 2, lineWidth: 1 });
+    if (after) out.push({ id: `close:off:${z.date}`, group: 'prev', title: `OFFICIAL CLOSE ${z.endText} ${fixed(after.close)}`, price: after.close, color: chartColor('info'), lineStyle: 0, lineWidth: 1 });
   }
   return out;
 }
@@ -322,7 +315,7 @@ export function fillMarkers(fills, candles, trade, { priced = true } = {}) {
   for (const { bar, side, qty, n, first, last, price } of groups.values()) {
     const opening = trade ? side === trade.side : true;
     const when = n > 1 && last !== first ? `${istHMS(first)}–${istHMS(last)}` : istHMS(first);
-    const text = `${opening ? '' : 'exit '}${side} ${fmtQty(qty)} @ ${n > 1 ? 'avg ' : ''}${fmtPrice(price)}${n > 1 ? ` (${n} fills)` : ''} ${when}`;
+    const text = `${opening ? '' : 'exit '}${side} ${fmtQty(qty)} @ ${n > 1 ? 'avg ' : ''}${fixed(price)}${n > 1 ? ` (${n} fills)` : ''} ${when}`;
     const buy = side === 'BUY';
     const f = { price };
     const color = chartColor(buy ? 'up' : 'down');
@@ -347,7 +340,7 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   const add = (key, title, price, { tone, ...style }) => { const p = num(price); if (p !== null) lines.push({ id: `mine:${key}:${p}`, group: 'mine', owner: /^YOUR\b/.test(title) ? 'yours' : 'mia', title, price: p, color: chartColor(tone), ...style }); };
   if (basis === 'underlying') {
     const inv = num(lv.underlying_invalidation);
-    if (inv !== null) add('inv', `MIA INVALIDATION ${fmtPrice(inv)} (underlying points)`, inv, MINE.inv);
+    if (inv !== null) add('inv', `MIA INVALIDATION ${fixed(inv)} (underlying points)`, inv, MINE.inv);
     else notes.push('No underlying invalidation in the Tracker data for this trade: not drawn.');
     notes.push('Entry, stop and target lines are premium prices: they are drawn on the contract chart.');
     return { lines, notes };
@@ -358,14 +351,14 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   const fillText = journalOk ? `${opening} fill${opening === 1 ? '' : 's'}${carried ? ' today + carried' : ''}` : 'fill count unavailable';
   const avg = num(trade.avg_price), first = num(trade.anchor_entry);
   if (trade.status === 'OPEN') {
-    if (avg !== null) add('avg', `YOUR OPEN AVG ${fmtPrice(avg)} (${fillText})${carriedTag}`, avg, MINE.avg);
+    if (avg !== null) add('avg', `YOUR OPEN AVG ${fixed(avg)} (${fillText})${carriedTag}`, avg, MINE.avg);
     else notes.push('Open average unknown (fills and Kite disagree, or the carried price cannot be derived): not drawn.');
   } else {
     const entryAvg = num(trade.entry_price ?? trade.avg_price);
-    if (entryAvg !== null) add('entry', `YOUR ENTRY AVG ${fmtPrice(entryAvg)} (${fillText})${carriedTag}`, entryAvg, MINE.avg);
-    if (num(trade.exit_price) !== null) add('exit', `YOUR EXIT AVG ${fmtPrice(trade.exit_price)}`, trade.exit_price, MINE.exit);
+    if (entryAvg !== null) add('entry', `YOUR ENTRY AVG ${fixed(entryAvg)} (${fillText})${carriedTag}`, entryAvg, MINE.avg);
+    if (num(trade.exit_price) !== null) add('exit', `YOUR EXIT AVG ${fixed(trade.exit_price)}`, trade.exit_price, MINE.exit);
   }
-  if (first !== null && first !== avg) add('first', `YOUR FIRST ENTRY ${fmtPrice(first)}${carriedTag}`, first, MINE.first);
+  if (first !== null && first !== avg) add('first', `YOUR FIRST ENTRY ${fixed(first)}${carriedTag}`, first, MINE.first);
   else if (first === null) notes.push('First entry price not in the Tracker data: anchor not drawn.');
   // T-1311 (owner 22 Oct: "system should keep its own sl and mine for reference"): the rule's stop and targets are MIA's;
   // the broker GTT triggers and your own stop are YOUR. T-1529: ONE source, the Tracker's level_sources (every leg, open
@@ -382,28 +375,21 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   const force = src.in_force ? stopForce.stopInForce(trade) : null;
   const tag = (source, v) => (force && force.stop !== null && force.source === source && force.stop === v ? ' · IN FORCE' : '');
   const stopEntry = num(mia.initial_stop);
-  if (stopEntry !== null) add('stopEntry', `${owner} STOP AT ENTRY ${fmtPrice(stopEntry)}${tag('MIA_RULE', stopEntry)}`, stopEntry, MINE.stopEntry);
+  if (stopEntry !== null) add('stopEntry', `${owner} STOP AT ENTRY ${fixed(stopEntry)}${tag('MIA_RULE', stopEntry)}`, stopEntry, MINE.stopEntry);
   else notes.push('No stop recorded at entry in the Tracker data: not drawn.');
   const stopNow = num(mia.stop);
   if (stopNow !== null && stopNow !== stopEntry) {
-    add('stopNow', force?.trail && force.trail.stop === stopNow ? `${force.trail.word.toUpperCase()} ${fmtPrice(stopNow)} (not in force)`
-      : `${owner} STOP NOW ${fmtPrice(stopNow)}${mia.trailed ? ' (trailed)' : ''}${tag('MIA_RULE', stopNow)}`, stopNow, MINE.stopNow);
+    add('stopNow', force?.trail && force.trail.stop === stopNow ? `${force.trail.word.toUpperCase()} ${fixed(stopNow)} (not in force)`
+      : `${owner} STOP NOW ${fixed(stopNow)}${mia.trailed ? ' (trailed)' : ''}${tag('MIA_RULE', stopNow)}`, stopNow, MINE.stopNow);
   }
   else if (stopNow === null && trade.status === 'OPEN') notes.push('No current stop in the Tracker data: not drawn.');
   const own = num(yours.own_stop);
-  if (own !== null) add('own', `YOUR OWN STOP ${fmtPrice(own)} (your plan)${tag('USER_PLAN', own)}`, own, MINE.ownStop);
-  (Array.isArray(mia.targets) ? mia.targets : []).slice(0, 3).forEach((t, i) => add(`t${i}`, `${owner} T${i + 1} ${fmtPrice(t)}`, t, MINE.target));
+  if (own !== null) add('own', `YOUR OWN STOP ${fixed(own)} (your plan)${tag('USER_PLAN', own)}`, own, MINE.ownStop);
+  (Array.isArray(mia.targets) ? mia.targets : []).slice(0, 3).forEach((t, i) => add(`t${i}`, `${owner} T${i + 1} ${fixed(t)}`, t, MINE.target));
   const gs = num(yours.gtt_stop), gt = num(yours.gtt_target);
-  if (gs !== null) add('gttStop', `YOUR GTT STOP ${fmtPrice(gs)}${tag('BROKER_GTT', gs)}`, gs, MINE.ownStop);
-  if (gt !== null) add('gttTarget', `YOUR GTT TARGET ${fmtPrice(gt)}`, gt, { ...MINE.target, lineStyle: 4 });
+  if (gs !== null) add('gttStop', `YOUR GTT STOP ${fixed(gs)}${tag('BROKER_GTT', gs)}`, gs, MINE.ownStop);
+  if (gt !== null) add('gttTarget', `YOUR GTT TARGET ${fixed(gt)}`, gt, { ...MINE.target, lineStyle: 4 });
   return { lines, notes };
-}
-
-export function fillsAsOf(journal) {
-  if (!journal) return 'fills: not loaded';
-  if (journal.status !== 'AVAILABLE') return `fills unavailable (trade journal ${String(journal.status || 'UNAVAILABLE').toLowerCase()})`;
-  const t = toSec(journal.as_of);
-  return t === null ? 'fills: time unknown' : `fills as of ${istHM(t)}`;
 }
 
 // ── the last-price age (must-fix 4) ───────────────────────────────────────────────────────────────────────────
@@ -471,7 +457,7 @@ export function readoutText(c, timeframe, { index = false } = {}) {
   if (!c) return '';
   const when = isIntraday(timeframe) ? `${dayLabel(istDate(c.time))} ${istHM(c.time)}` : dayLabel(istDate(c.time));
   const vol = index ? 'V n/a (index)' : `V ${fmtQty(c.volume)}`;
-  return `${when} · O ${fmtPrice(c.open)} H ${fmtPrice(c.high)} L ${fmtPrice(c.low)} C ${fmtPrice(c.close)} · ${vol}`;
+  return `${when} · O ${fixed(c.open)} H ${fixed(c.high)} L ${fixed(c.low)} C ${fixed(c.close)} · ${vol}`;
 }
 
 export function lastCandlesRows(closed, n = 20) {

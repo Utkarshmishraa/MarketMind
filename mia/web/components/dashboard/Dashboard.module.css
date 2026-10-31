@@ -121,11 +121,6 @@ span.sparkSvg { display: block; height: 100%; }
 .heatKey i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; }
 .heatKey small { margin-left: 6px; font-size: 11px; }
 /* T-1536: a 2 px surface gap between the breadth segments */
-.breadthBar { display: flex; gap: 2px; height: 12px; border-radius: 6px; overflow: hidden; margin: 5px 0 3px; }
-.breadthBar i { display: block; height: 100%; }
-.breadthBar i[data-dir='up'] { background: var(--up); }
-.breadthBar i[data-dir='down'] { background: var(--down); }
-.breadthBar i[data-flat] { background: var(--line2); }
 
 /* ── panels ───────────────────────────────────────────────────────────────────────────────────────────────────── */
 .card { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; min-width: 0; }

@@ -187,10 +187,6 @@
 .facts { --card-min: 180px; margin: 0; gap: 8px; }   /* T-2357: a fit-grid (globals.css) */
 .tallOnly { display: none; }
 @media (min-height: 860px) { .tallOnly { display: flex; } }
-.timeline { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(64px, 1fr) auto; gap: 2px 6px; flex: 1 1 auto; min-height: 0; }
-.timelinePlot { width: 100%; height: 100%; color: var(--up); border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.timelinePlot > svg { display: block; width: 100%; height: 100%; }
-.timeline > .rangeAxis { grid-column: 2; }
 :is(.root, .scope) .tbl { font-size: var(--fs-body); }
 .fact { display: grid; grid-template-rows: 16px 26px 16px; border-left: 3px solid var(--decL); padding-left: 8px; min-width: 0; }
 .fact dt { font: 600 var(--fs-meta)/16px var(--sans); letter-spacing: 0.05em; text-transform: uppercase; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* the t895 spec fails on any cut label */
@@ -285,12 +281,6 @@
 .smileCol > i[data-clip='top'] { transform: translate(-50%, 100%); } .smileCol > i[data-clip='bottom'] { transform: translate(-50%, 0); }
 .smileCol > i[data-clip][data-side='CE'] { color: var(--ce); } .smileCol > i[data-clip][data-side='PE'] { color: var(--pe); }
 /* day range and breadth */
-.range { display: flex; flex-direction: column; justify-content: center; gap: 4px; flex: 1 1 auto; }
-.rangeTrack { position: relative; display: block; height: 10px; border-radius: 5px; background: var(--s3); margin: 4px 0; }
-.rangeTrack > b { position: absolute; top: -3px; width: 2px; height: 16px; background: var(--mu); transform: translateX(-50%); }
-.rangeTrack > b[data-mark='prev'] { background: none; border-left: 2px dotted var(--mu); }
-.rangeTrack > i { position: absolute; top: -6px; width: 4px; height: 22px; border-radius: 2px; background: var(--tx); transform: translateX(-50%); }
-.rangeAxis { display: flex; justify-content: space-between; gap: 8px; font: 400 var(--fs-meta)/16px var(--mono); color: var(--dim); }
 .indexRows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; }
 .indexRows > li { flex: 1 1 0; display: flex; max-height: 72px; }
 .indexRows > li > button { height: 100%; }
@@ -480,6 +470,9 @@ span.indexSpark[data-state="none"] { border-bottom: 1px dashed var(--line); }
 .cardSplit .mirrorTrack { height: 12px; min-height: 12px; }
 .cardSplit .legend { flex-wrap: nowrap; gap: 0 8px; white-space: nowrap; }
 .cardLaunchers { display: flex; flex-wrap: wrap; gap: 4px; }
+/* T-2507: the near-price signals, one plain line each ("Calls being written at 25,050") */
+.cardSignals { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.cardSignals li { line-height: 20px; }
 
 /* T-1394 port (gate 23 Oct): the question views were drawn for a wide panel; inside a one-column template card
    (spec 3.3) they cut their labels and scrolled sideways. Root cause: fixed one-line rows (16 / 26 / 16 px, nowrap +

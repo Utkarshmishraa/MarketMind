@@ -59,7 +59,7 @@ describe('OI analytics', () => {
     for (const part of ['Put / call ratio (PCR) · recorded ATM ±20 window', '1.12', 'ATM ±5 PCR 0.94 (ATM ±5 strikes)',
       'OI share (calls : puts)', 'calls 47.2 % : puts 52.8 %', 'Largest put OI', '24900 PE', 'CLEAR (margin 22.5% to runner-up 24800)', '25200 CE', 'WEAK', 'no evidence',
       'NIFTY intraday OI timeline (ATM ±20 strikes)', 'PCR (recorded ATM ±20 window, per snapshot): 1.12',
-      'NIFTY strike OI (ATM ±15 strikes)', 'Max Pain: 24950', 'ATM: 25000', 'Spot: 25010.5', 'Live']) expect(t).toContain(part);
+      'NIFTY strike OI (ATM ±15 strikes)', 'Max Pain: 24950', 'ATM: 25000', 'Spot: 25,010.5', 'Live']) expect(t).toContain(part);
     expect(sessionPoints(F.OI.timeline)).toHaveLength(2);
     expect(timelineSeries([{ ce_oi: null, pe_oi: 5 }], 'diff')).toEqual([[null]]);
     expect(visibleStrikes(F.OI.strike_comparison, 25000, 1).map(r => r.strike)).toEqual([24950, 25000, 25050]);
@@ -119,7 +119,7 @@ describe('smart money', () => {
   it('shows the agreement index and consistent-with flow labels, no conviction or institution claim', () => {
     const t = R(<SmartMoneyBlock symbol="NIFTY" sm={F.SMART_MONEY} oiData={F.OI} loading={false} {...base} />);
     for (const part of ['Agreement index / 100', '40', 'BULLISH', '+₹1.25 Cr net', 'consistent with put writing', '+₹2.10 Cr', '+₹0.85 Cr',
-      'RANGE: 300 PTS', '24900 PE', '25200 CE', '₹215.4 (3.2%)', 'STABLE', 'Max pain (descriptive only): 24950']) expect(t).toContain(part);
+      'RANGE: 300 PTS', '24900 PE', '25200 CE', '₹215.40 (3.2%)', 'STABLE', 'Max pain (descriptive only): 24950']) expect(t).toContain(part);
     expect(t).not.toMatch(/conviction|institutional/i);
     const ins = R(<SmartMoneyBlock symbol="NIFTY" sm={{ status: 'INSUFFICIENT_DATA', reason: 'needs >= 2 recorded snapshots of the session', bias: 'INSUFFICIENT_DATA' }} loading={false} {...base} />);
     expect(ins).toContain('Insufficient data needs >= 2 recorded snapshots of the session');
@@ -160,7 +160,7 @@ describe('smart OI', () => {
   it('maps toolbar, HUD, pills and footer', () => {
     const t = R(<SmartOiView symbol="NIFTY" setSymbol={noop} interval={5} setInterval={noop} mode="LIVE" setMode={noop} dates={[]} date={null} setDate={noop}
       range="ALL" setRange={noop} data={F.SMART_OI} loading={false} reload={noop} {...base} />);
-    for (const part of ['NIFTY SPOT 25,010.5', 'Expiry: 2026-10-13', 'Strikes 24000 - 26000 (41)', 'O: 24990.0', 'C: 25010.5', 'Smart OI: +4,50,000',
+    for (const part of ['NIFTY SPOT 25,010.5', 'Expiry: 2026-10-13', 'Strikes 24000 - 26000 (41)', 'O: 24,990.0', 'C: 25,010.5', 'Smart OI: +4,50,000',
       'Put OI (chg day) 0.17 Cr', 'Call OI (chg day) 0.12 Cr', 'PE-CE (chg day) 0.05 Cr', 'OI PCR 1.061', 'Vol PCR (total) 0.990', 'Neutral: 1.00',
       'Selected candle: 2026-10-07 ● 09:20 IST (Index: 2/2)', 'Window: recorded ATM ±20 window']) expect(t).toContain(part);
   });
@@ -171,7 +171,7 @@ describe('index and option charts', () => {
     expect(indexCandles(F.SMART_OI)).toHaveLength(2);
     const t = R(<IndexChartView symbol="NIFTY" setSymbol={noop} interval={5} setInterval={noop} data={F.SMART_OI} loading={false} {...base} />);
     expect(t).toContain('not exchange OHLC bars');
-    expect(t).toContain('C 25010.5');
+    expect(t).toContain('C 25,010.5');
   });
   it('option chart shows pills, status and says which original overlays the service does not provide', () => {
     const atm = F.q(F.ATM);

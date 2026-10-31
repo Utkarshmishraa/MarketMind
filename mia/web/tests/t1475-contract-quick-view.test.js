@@ -76,7 +76,7 @@ describe('what the quick view shows', () => {
     expect(quickLtp({position: {...LEG, price: {...LEG.price, state: 'last trade', label: 'last trade 11:20 · Kite stream (no trade since)'}}, nowMs: NOW}).source)
       .toBe('Your trade · last trade · 4 s old');
     // batch 2 review #2: the Tracker said 'live' 4 s before NOW; a minute later with no newer answer it is no longer live
-    expect(quickLtp({position: LEG, nowMs: NOW + 60_000}).source).toBe('Your trade · last trade · 64 s old');
+    expect(quickLtp({position: LEG, nowMs: NOW + 60_000}).source).toBe('Your trade · last trade · 1 min old');   // T-2507 C: the one age format (lib/ui-core/age.js, whole units floored)
     expect(ltpFreshness(fresh, {nowMs: NOW, staleSeconds: 120}).chip).toBe('');
     const old = quickLtp({position: null, facts: {ltp: 120.5, ltpAt: NOW - 7 * 60_000, ltpSource: 'option chain snapshot'}});
     expect(old.source).toBe('option chain snapshot');

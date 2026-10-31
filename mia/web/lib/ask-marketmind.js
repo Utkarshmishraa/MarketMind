@@ -4,6 +4,7 @@
 // (wording guard + figure check) before it reached the browser, with the sources and the provider label. A missing fact
 // reads "not available" with its reason; nothing is invented. The conversation id is kept in memory only (the history
 // itself is in AIAD's database on the PC, never in browser storage). The AI never approves, sizes or places a trade.
+import {numberText} from './ui-core/fact-format.js';   // T-2507: the one number format (was a local fmt)
 
 export const ASK_EVENT = 'mm:ask';          // window.dispatchEvent(new CustomEvent(ASK_EVENT, {detail: {symbol}}))
 export const EVIDENCE_PATH = '/api/orchestrator/ask/evidence';
@@ -88,7 +89,6 @@ export function askReducer(state, action) {
 }
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const fmt = (v) => (num(v) === null ? null : num(v).toLocaleString('en-IN', {maximumFractionDigits: 2}));
 const IST_TIME = new Intl.DateTimeFormat('en-IN', {hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata'});
 const IST_DAY = new Intl.DateTimeFormat('en-IN', {day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata'});
 export function istTime(iso) {
@@ -109,20 +109,20 @@ export function factRows(facts) {
     ? {key, label, available: true, value: value || NOT_AVAILABLE, detail: detail || null}
     : {key, label, available: false, value: NOT_AVAILABLE, detail: missing(part)});
   const p = items.price, l = items.levels, t = items.trend, i = items.idea, b = items.backtest, ban = items.ban_list, n = items.news;
-  const change = num(p?.change_pct) !== null ? ` (${p.change_pct > 0 ? '+' : ''}${fmt(p.change_pct)}%)` : '';
+  const change = num(p?.change_pct) !== null ? ` (${p.change_pct > 0 ? '+' : ''}${numberText(p.change_pct)}%)` : '';
   const priceWhen = [istTime(p?.as_of), p?.source ? `source ${String(p.source).replace(/_/g, ' ').toLowerCase()}` : null,
     p?.stale ? 'not fresh' : null].filter(Boolean).join(' · ');
-  const lv = [num(l?.support) !== null ? `support ${fmt(l.support)}` : null, num(l?.resistance) !== null ? `resistance ${fmt(l.resistance)}` : null,
-    num(l?.max_pain) !== null ? `max pain ${fmt(l.max_pain)}` : null].filter(Boolean).join(' · ');
+  const lv = [num(l?.support) !== null ? `support ${numberText(l.support)}` : null, num(l?.resistance) !== null ? `resistance ${numberText(l.resistance)}` : null,
+    num(l?.max_pain) !== null ? `max pain ${numberText(l.max_pain)}` : null].filter(Boolean).join(' · ');
   const ideaValue = i?.available ? [i.view, i.entered ? 'entered' : 'not entered yet', i.status ? words(i.status) : null].filter(Boolean).join(' · ') : null;
   const checks = Array.isArray(i?.rule_checks) && i.rule_checks.length
     ? `rule checks: ${i.rule_checks.map((c) => `${c.name} ${c.passed === true ? 'passed' : c.passed === false ? 'failed' : 'not read'}`).join(', ')}` : null;
   const banValue = ban?.available ? (ban.in_ban === true ? 'in the F&O ban today' : ban.in_ban === false ? 'not in the F&O ban' : `${ban.count} names in the F&O ban`) : null;
   const stories = n?.available ? (n.stories || []) : [];
   return [
-    row('price', 'Price', p, num(p?.last) !== null ? `${fmt(p.last)}${change}` : null, priceWhen),
+    row('price', 'Price', p, num(p?.last) !== null ? `${numberText(p.last)}${change}` : null, priceWhen),
     row('levels', 'Levels', l, lv || null, l?.expiry ? `option expiry ${l.expiry}` : null),
-    row('trend', 'Market trend', t, words(t?.bias), num(t?.score) !== null ? `score ${fmt(t.score)}` : null),
+    row('trend', 'Market trend', t, words(t?.bias), num(t?.score) !== null ? `score ${numberText(t.score)}` : null),
     row('idea', 'Live idea', i, ideaValue, checks),
     row('backtest', 'Backtest', b, b?.available ? `${b.family}: ${words(b.verdict)}` : null,
       b?.available ? [num(b.n) !== null ? `${b.n} trades` : null, b.note].filter(Boolean).join(' · ') : null),
