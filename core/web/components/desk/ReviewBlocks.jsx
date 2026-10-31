@@ -4,6 +4,7 @@
 // map (lib/ui-core/plain-words.js plainText, what the old Desk's kvList and table use); the raw text stays in the
 // tooltip. A cell that acts: {select} opens that row's case file, {open} another Review section, {action} the
 // caller's button. Presentation only: nothing here approves, orders or hides anything.
+import EmptyState from '@/components/ui/EmptyState';
 import FactRows from '@/components/ui/FactRows';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {plainText} from '@/lib/ui-core/plain-words.js';
@@ -47,7 +48,7 @@ export default function ReviewBlocks({blocks, ctx = {}}) {
   return (blocks || []).map((b, i) => {
     if (b.t === 'h3') return <h3 key={i}>{b.text}</h3>;
     if (b.t === 'note') return <p key={i} className={styles.note}>{b.text}</p>;
-    if (b.t === 'empty') return <p key={i} className={styles.empty}>{b.text}</p>;
+    if (b.t === 'empty') return <EmptyState key={i} title={b.text || 'No recorded results'} reason="This view fills when the selected session has recorded results." />;
     if (b.t === 'banner') return <p key={i} className={styles.banner} data-kind={b.kind}>{b.text}</p>;
     if (b.t === 'kv') return <FactRows key={i} rows={kvRows(b.rows)} />;
     if (b.t === 'glance') return <GlanceRows key={i} scope={b.testid || `review-${i}`} testId={b.testid} rows={glanceRows(b.rows)} />;

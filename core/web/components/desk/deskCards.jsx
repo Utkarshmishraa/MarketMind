@@ -6,6 +6,7 @@
 // This idea's alerts, AI note). How it was ranked and the idea's step facts (alert, idea, evidence, risk) are in the
 // Decision card's drawer. An ended idea or a closed trade keeps its own step cards (Outcome). On a phone the case
 // is Decision, Size and Trade levels only. Facts only from the model; this file draws them.
+import EmptyState from '@/components/ui/EmptyState';
 import FactRows from '@/components/ui/FactRows';
 import {factLabel, factValue} from '@/lib/ui-core/fact-format.js';
 import {roomToday} from '@/lib/room-today';
@@ -38,7 +39,7 @@ function levelsBody(L, row, test) {
 
 function stepBody(c, st, row, ctx) {
   return <div className={styles.facts} data-step={c.id} data-testid={`step-${c.id}`}>
-    {c.face.length ? <FactRows rows={rows(c.face)} label={`${c.title}: facts`} /> : null}
+    {c.face.length ? <FactRows rows={rows(c.face)} label={`${c.title}: facts`} /> : !(st.actions || []).length ? <EmptyState state="unavailable" title="No recorded facts" reason="This idea has not supplied facts for this step. They appear when its record is updated." /> : null}
     <StepActions step={st} row={row} actions={ctx.actions} monitor={ctx.monitor} onOpenIdea={ctx.openIdea} />
     {/* T-1645: the old Desk's Learn mode (desk-v2.js: one explanation line per case step), from the header's one Learn switch */}
     {ctx.learn && M.STEP_LEARN[c.id] && !st.na ? <p className={styles.learn} data-testid="learn-line">{M.STEP_LEARN[c.id]}</p> : null}
@@ -57,7 +58,7 @@ function groupsBody(cards, extra = null) {
 }
 
 function eventsBody(items) {
-  if (!items.length) return <p className={styles.state}>No alerts on this idea yet.</p>;
+  if (!items.length) return <EmptyState title="No alerts on this idea yet." reason="Alerts appear here when this idea meets an alert condition." today />;
   return <ol className={styles.events}>{items.map((i, k) => <li key={k}><span className={styles.tm}>{F.istClock(i.at)}</span><span className={styles.glyph} data-tier={i.tier} /><span>{text(i.text)}</span></li>)}</ol>;
 }
 
