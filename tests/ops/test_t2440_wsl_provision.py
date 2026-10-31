@@ -17,8 +17,7 @@ pytestmark = pytest.mark.skipif(shutil.which("bash") is None or os.name == "nt",
 
 
 def run(*args):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    return subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True, env=env, timeout=120)
+    return subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True, timeout=120)   # runs no git
 
 
 def fake_python(tmp_path, micro, level):
