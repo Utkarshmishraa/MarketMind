@@ -36,13 +36,14 @@ describe('Trades > History KPIs', () => {
 });
 
 describe('History default range (this week on a weekend or holiday)', () => {
-  const days = {days: {'2026-10-30': 'OPEN', '2026-10-31': 'WEEKEND', '2026-11-01': 'WEEKEND', '2026-11-10': 'HOLIDAY'}};
+  const days = {days: {'2026-10-24': 'WEEKEND', '2026-10-25': 'WEEKEND', '2026-10-26': 'OPEN', '2026-10-27': 'OPEN', '2026-10-28': 'OPEN', '2026-10-29': 'OPEN',
+    '2026-10-30': 'OPEN', '2026-10-31': 'WEEKEND', '2026-11-01': 'WEEKEND', '2026-11-09': 'OPEN', '2026-11-10': 'HOLIDAY'}};
   it('a session day keeps the last 30 days', () => {
     expect(defaultRange(Date.parse('2026-10-30T10:00:00+05:30'), days)).toEqual({from: '2026-09-30', to: '2026-10-30'});
   });
   it('a Saturday, a Sunday or a holiday opens on this week from Monday', () => {
     expect(defaultRange(Date.parse('2026-10-31T10:00:00+05:30'), days)).toEqual({from: '2026-10-26', to: '2026-10-31'});
     expect(defaultRange(Date.parse('2026-11-01T10:00:00+05:30'), days)).toEqual({from: '2026-10-26', to: '2026-11-01'});
-    expect(defaultRange(Date.parse('2026-11-10T10:00:00+05:30'), days)).toEqual({from: '2026-11-09', to: '2026-11-10'});
+    expect(defaultRange(Date.parse('2026-11-10T10:00:00+05:30'), days)).toEqual({from: '2026-11-09', to: '2026-11-10'});   // 8 Nov not covered: the walk stops
   });
 });

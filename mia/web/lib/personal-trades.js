@@ -4,7 +4,7 @@
 import { serverBaseUrl, trackerBaseUrl } from './backend-transport';
 import { kpiMoney, sentenceMoney } from './ui-core/money.js';
 import { formatNumber } from './ui-core/intl-cache.js';
-import { dayState } from './market-calendar.js';
+import { addDays, dayState } from './market-calendar.js';
 
 export const PERSONAL_LABEL = 'Personal trade';
 export const LEVELS_LABEL = 'MIA rule levels — decision support, not advice';
@@ -48,8 +48,16 @@ export function defaultRange(now = Date.now(), sessionDays = null) {
   const to = istDate(now, 0);
   const state = dayState(sessionDays, to);
   if (state !== 'WEEKEND' && state !== 'HOLIDAY') return { from: istDate(now, 30), to };
-  const weekday = (new Date(`${to}T00:00:00Z`).getUTCDay() + 6) % 7;   // Monday 0 … Sunday 6
-  return { from: istDate(now, weekday), to };
+  // this week = back over today's weekend, then back to the day after the previous weekend, all in the calendar's own
+  // answers (market_schedule; never a weekday rule); a day the calendar does not cover ends the walk
+  let from = to;
+  for (let i = 0; i < 3 && dayState(sessionDays, from) === 'WEEKEND'; i += 1) from = addDays(from, -1);
+  for (let i = 0; i < 7; i += 1) {
+    const before = dayState(sessionDays, addDays(from, -1));
+    if (before !== 'OPEN' && before !== 'HOLIDAY') break;
+    from = addDays(from, -1);
+  }
+  return { from, to };
 }
 
 // Zerodha Kite names (user, 5 Oct 2026): show contracts the way Kite does and copy the exact Kite tradingsymbol.
