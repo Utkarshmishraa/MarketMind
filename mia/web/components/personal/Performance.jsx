@@ -3,12 +3,14 @@
 // what to fix, the trading calendar from market_calendar.json); each chart opens on request only (review must-fix 9).
 // Descriptive statistics of your own past trades, no advice.
 import {useEffect, useState} from 'react';
-import {DASH, fmtDateTime, fmtInt, fmtRate, fmtRupees, isNum, metricText} from '@/lib/personal-trades';
+import {DASH, fmtInt, isNum, metricText} from '@/lib/personal-trades';
 import {EquityChart, PERIODS} from './EquityChart';
 import {equityByDay, fmtTradeR, monthsBetween, rBuckets, ruleAdherence, tradingMonth, unavailableText, UNAVAILABLE} from './model';
 import AfterMount from '@/components/ui/AfterMount';
 import DayVsMia from './DayVsMia';
 import styles from './PersonalTrades.module.css';
+import {exactMoney, percentOf} from '@/lib/ui-core/money.js';
+import {istDateTime} from '@/lib/ist-format';
 
 const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
 const ci = m => (Array.isArray(m?.ci95) && m.ci95.length === 2 ? m.ci95 : null);
@@ -28,11 +30,11 @@ function Kpi({label, metric, fmt, extra}) {
  * `n_missing_costs` without (live 23 Oct: "Net P&L —" beside a win rate and an equity curve). The page read only `value`,
  * so one trade without charges blanked the figure; now the partial sum is shown, labelled with its coverage. */
 export function NetKpi({metric}) {
-  if (isNum(metric?.value) || !isNum(metric?.partial_value)) return <Kpi label="Net P&L" metric={metric} fmt={v => fmtRupees(v)} />;
+  if (isNum(metric?.value) || !isNum(metric?.partial_value)) return <Kpi label="Net P&L" metric={metric} fmt={v => exactMoney(v, {sign: true})} />;
   const missing = Number(metric.n_missing_costs) || 0, total = (Number(metric.n) || 0) + missing;
   return <div className={styles.kpi} data-testid="net-pnl-partial" title="Sum of the closed trades whose charges are known; the others are not counted">
     <span>Net P&amp;L</span>
-    <b className={styles.num}>{fmtRupees(metric.partial_value)}</b>
+    <b className={styles.num}>{exactMoney(metric.partial_value, {sign: true})}</b>
     <small>{fmtInt(metric.n)} of {fmtInt(total)} trades with charges · {fmtInt(missing)} without charges not counted</small>
   </div>;
 }
@@ -60,9 +62,9 @@ export function FixList({fixes, findings}) {
     {top.length ? <ol className={styles.fixList}>{top.map(f => <li key={f.id} data-testid="fix">
       <b>{f.title}</b> <span className={styles.dim}>· {f.n_flagged} of {f.n_base} trades</span>
       <div>Rule: {f.rule}</div>
-      <div>Avg net of these {fmtRupees(f.effect?.expectancy_flagged)} vs {fmtRupees(f.effect?.expectancy_rest)} for the rest (n={f.effect?.n_rest}) · impact <b data-tone="down">{fmtRupees(f.impact_inr)}</b></div>
+      <div>Avg net of these {exactMoney(f.effect?.expectancy_flagged, {sign: true})} vs {exactMoney(f.effect?.expectancy_rest, {sign: true})} for the rest (n={f.effect?.n_rest}) · impact <b data-tone="down">{exactMoney(f.impact_inr, {sign: true})}</b></div>
       <details><summary>Show the {(f.trades || []).length} trades</summary>
-        <ul>{(f.trades || []).map(t => <li key={t.id}>{fmtDateTime(t.entry_at)} · {t.name} · <span data-tone={tone(t.pnl)}>{fmtRupees(t.pnl)}</span>{isNum(t.r) ? ` · ${fmtTradeR(t.r)} (gross)` : ''}</li>)}</ul>
+        <ul>{(f.trades || []).map(t => <li key={t.id}>{(istDateTime(t.entry_at) || DASH)} · {t.name} · <span data-tone={tone(t.pnl)}>{exactMoney(t.pnl, {sign: true})}</span>{isNum(t.r) ? ` · ${fmtTradeR(t.r)} (gross)` : ''}</li>)}</ul>
       </details>
     </li>)}</ol> : <p className={styles.empty}>Nothing to fix yet: no behaviour check has met its minimum sample with a negative impact.</p>}
     {all.length ? <details><summary className={styles.dim}>All checks ({all.length})</summary>
@@ -85,8 +87,8 @@ export function TradingCalendar({months, schedule, cells}) {
           if (c.kind === 'weekend') return <td key={j} data-kind="weekend" title={`${c.date}: weekend`}>{c.day}{c.conflict ? <small>P&amp;L on a non-trading day: check the data</small> : null}</td>;
           if (c.kind === 'holiday') return <td key={j} data-kind="holiday" title={`${c.date}: NSE holiday (market_calendar.json)`}>{c.day}<small>HOLIDAY</small>{c.conflict ? <small>P&amp;L on a holiday: check the data</small> : null}</td>;
           const note = c.kind === 'special' ? ' (special session)' : c.kind === 'unverified' ? ' (day not verified by the session schedule)' : '';
-          return <td key={j} data-kind={c.kind} data-tone={tone(c.net)} title={(c.recorded ? `${c.date}: net ${fmtRupees(c.net)} · ${c.n} trade${c.n === 1 ? '' : 's'}${c.unknown ? ` (${c.unknown} unknown)` : ''}` : `${c.date}: no trades recorded (not a confirmed zero)`) + note}>
-            {c.day}{c.kind === 'special' ? <small>SPECIAL</small> : null}<small>{c.recorded ? (isNum(c.net) ? fmtRupees(Math.round(Number(c.net))).replace('.00', '') : DASH) : ''}</small></td>;
+          return <td key={j} data-kind={c.kind} data-tone={tone(c.net)} title={(c.recorded ? `${c.date}: net ${exactMoney(c.net, {sign: true})} · ${c.n} trade${c.n === 1 ? '' : 's'}${c.unknown ? ` (${c.unknown} unknown)` : ''}` : `${c.date}: no trades recorded (not a confirmed zero)`) + note}>
+            {c.day}{c.kind === 'special' ? <small>SPECIAL</small> : null}<small>{c.recorded ? (isNum(c.net) ? exactMoney(Math.round(Number(c.net)), {sign: true}).replace('.00', '') : DASH) : ''}</small></td>;
         })}</tr>)}</tbody>
       </table>;
     })}
@@ -134,17 +136,17 @@ export default function Performance({data, error, period, onPeriod, trades = [],
             <h3 className={styles.sub}>Results</h3>
             <div className={styles.kpis}>
         <NetKpi metric={ov.net_pnl} />
-        <Kpi label="Win rate" metric={ov.win_rate} fmt={fmtRate} />
+        <Kpi label="Win rate" metric={ov.win_rate} fmt={v => percentOf(v)} />
       </div>
       <details className={styles.performanceMore}>
         <summary>More results</summary>
         <div className={styles.kpis}>
-        <Kpi label="Expectancy (₹, net)" metric={ov.expectancy} fmt={v => fmtRupees(v)} />
+        <Kpi label="Expectancy (₹, net)" metric={ov.expectancy} fmt={v => exactMoney(v, {sign: true})} />
         <Kpi label="Expectancy (trade R, gross)" metric={ov.expectancy_r} fmt={v => fmtTradeR(v)} />
         <Kpi label="Profit factor" metric={ov.profit_factor} fmt={v => Number(v).toFixed(2)} />
-        <div className={styles.kpi}><span>Max drawdown</span><b className={styles.num}>{isNum(mdd?.value) ? fmtRupees(mdd.value) : DASH}</b>
+        <div className={styles.kpi}><span>Max drawdown</span><b className={styles.num}>{isNum(mdd?.value) ? exactMoney(mdd.value, {sign: true}) : DASH}</b>
           <small>n={mdd?.n ?? 0}</small></div>
-        <div className={styles.kpi}><span>Charges</span><b className={styles.num}>{isNum(ov.charges?.value) ? fmtRupees(ov.charges.value, {signed: false}) : DASH}</b>
+        <div className={styles.kpi}><span>Charges</span><b className={styles.num}>{isNum(ov.charges?.value) ? exactMoney(ov.charges.value) : DASH}</b>
           <small>{isNum(ov.charges?.drag_pct_of_gross) ? `${ov.charges.drag_pct_of_gross}% of gross` : DASH} · n={ov.charges?.n ?? 0}</small></div>
         <div className={styles.kpi}><span>Longest losing streak</span><b className={styles.num}>{isNum(ov.streaks?.longest_loss) ? fmtInt(ov.streaks.longest_loss) : DASH}</b><small>n={ov.streaks?.n ?? 0}</small></div>
       </div>
@@ -160,8 +162,8 @@ export default function Performance({data, error, period, onPeriod, trades = [],
           {charts.equity && !noCharts ? <EquityChart points={data.equity} /> : null}
           {days.length ? <details className={styles.performanceMore}><summary>Daily figures ({days.length})</summary><table className={styles.table} data-testid="equity-table">
             <thead><tr><th scope="col">Date</th><th scope="col" className={styles.r}>Net</th><th scope="col" className={styles.r}>Cumulative</th><th scope="col" className={styles.r}>Drawdown ₹</th></tr></thead>
-            <tbody>{days.map(d => <tr key={d.date}><td>{d.date}</td><td className={styles.r} data-tone={tone(d.net)}>{fmtRupees(d.net)}</td><td className={styles.r} data-tone={tone(d.cumulative)}>{fmtRupees(d.cumulative)}</td>
-              <td className={styles.r}>{fmtRupees(d.drawdown)}</td></tr>)}</tbody>
+            <tbody>{days.map(d => <tr key={d.date}><td>{d.date}</td><td className={styles.r} data-tone={tone(d.net)}>{exactMoney(d.net, {sign: true})}</td><td className={styles.r} data-tone={tone(d.cumulative)}>{exactMoney(d.cumulative, {sign: true})}</td>
+              <td className={styles.r}>{exactMoney(d.drawdown, {sign: true})}</td></tr>)}</tbody>
           </table></details> : <p className={styles.empty}>No closed trades with a known P&amp;L in this period.</p>}</section>
           <section className={styles.performanceCard} data-content-card><h3 className={styles.sub}>Rule adherence</h3>
             <p className={styles.dim}>{adherence.filter(a => a.n > 0).length} checks measured</p>

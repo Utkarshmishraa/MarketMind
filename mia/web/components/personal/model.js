@@ -5,9 +5,7 @@ import {ageLabel, istClock, istDate, istDateKey, istStamp, timestampAge} from '@
 // are the backend's numbers. The few sums and ratios below (points × quantity, a level's distance ÷ the entry risk) are
 // arithmetic on those numbers, each labelled with its basis. A missing input is UNAVAILABLE or UNKNOWN, never 0.
 // Decision support only: nothing here places, modifies or cancels an order.
-import {
-  DASH, IN, aggregatePnlContract, displayNameOf, fmtInt, fmtPrice, fmtRMultiple, fmtRupees, isNum, kiteDisplayName, kiteSymbol,
-} from '@/lib/personal-trades';
+import {DASH, IN, aggregatePnlContract, displayNameOf, fmtInt, fmtRMultiple, isNum, kiteDisplayName, kiteSymbol} from '@/lib/personal-trades';
 import {positionPriceStatus} from './live-prices';
 import {plainText} from './plain-basis';
 import {marketSession} from '@/lib/trading-window';
@@ -19,6 +17,7 @@ import fmtCore from '@/lib/desk-logic/fmt-core.js';   // T-2376: the one per-lot
 const {moneyFromEntry} = fmtCore;
 import {formatNumber} from '@/lib/ui-core/intl-cache.js';
 import {UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE, unavailableText} from '@/lib/missing-words';   // T-2050: the one stop of an open leg
+import {exactMoney, fixed} from '@/lib/ui-core/money.js';
 
 const {carryWords} = carryWordsModule;
 
@@ -158,8 +157,8 @@ export function ruleLevels(p = {}) {
     : [{key: 'stop', label: 'Stop (MIA rule)', ...levelMeasure(lv.stop, p)},
       ...(isNum(lv.trailing_stop) ? [{key: 'trail', label: 'Trail (MIA rule, now)', ...levelMeasure(lv.trailing_stop, p)}] : [])];
   targets.slice(0, 3).forEach((t, i) => rows.push({key: `t${i + 1}`, label: `T${i + 1}`, ...levelMeasure(t, p)}));
-  const stopText = !force?.known ? `MIA's rule stop ₹${fmtPrice(lv.stop)}`
-    : force.stop === null ? 'No stop in force' : `Stop in force ₹${fmtPrice(force.stop)} (${force.word || 'source unknown'})`;
+  const stopText = !force?.known ? `MIA's rule stop ₹${fixed(lv.stop)}`
+    : force.stop === null ? 'No stop in force' : `Stop in force ₹${fixed(force.stop)} (${force.word || 'source unknown'})`;
   return {available: true, rows, stopText, invalidation: num(lv.underlying_invalidation), method: lv.method || null,
     configVersion: lv.config_version || null, underlying: p.underlying || null};
 }
@@ -176,10 +175,10 @@ export function partialExit(p = {}) {
   const open = num(p.unrealised) ?? num(p.pnl);
   const heldText = held != null && most != null ? `held ${fmtInt(held)} of ${fmtInt(most)} lot${most === 1 ? '' : 's'}`
     : qty != null && max != null ? `held qty ${fmtInt(qty)} of ${fmtInt(max)}` : `held ${UNKNOWN}`;
-  const realisedText = net != null ? `realised ${fmtRupees(net)} net` : realised != null ? `realised ${fmtRupees(realised)} gross (exit charges ${UNKNOWN})` : `realised ${UNKNOWN}`;
+  const realisedText = net != null ? `realised ${exactMoney(net, {sign: true})} net` : realised != null ? `realised ${exactMoney(realised, {sign: true})} gross (exit charges ${UNKNOWN})` : `realised ${UNKNOWN}`;
   return {held, most, realisedGross: realised, charges, realisedNet: net, openGross: open,
-    text: `${heldText} · ${realisedText} · open ${fmtRupees(open)} gross`,
-    chargesNote: charges != null ? `partial-exit charges ${fmtRupees(charges, {signed: false})} (₹20 + GST brokerage per exit order, costs.yaml)` : null};
+    text: `${heldText} · ${realisedText} · open ${exactMoney(open, {sign: true})} gross`,
+    chargesNote: charges != null ? `partial-exit charges ${exactMoney(charges)} (₹20 + GST brokerage per exit order, costs.yaml)` : null};
 }
 
 /** Stop reached on an open leg NOW (T-2219: lib/stop-in-force.js stopReachedNow, the one rule; an old hit the price has
@@ -200,7 +199,7 @@ export function stopReachedText(s) {
   if (!s) return null;
   return [
     s.pts == null ? `past the stop ${UNKNOWN}` : `past the stop ${IN(s.pts)} pts`,
-    s.rupees == null ? null : fmtRupees(s.rupees, {signed: false}),
+    s.rupees == null ? null : exactMoney(s.rupees),
     isNum(s.tradeR) ? fmtTradeR(s.tradeR) : null,
     s.since ? `since ${istHM(s.since)}` : null,
     s.qty == null ? null : `qty to exit ${fmtInt(s.qty)}`,
@@ -321,8 +320,8 @@ export function dayDiscipline(day) {
   } else {
     const pct = num(d.given_back_pct_of_peak);
     giveBack = {state: 'ok', value: given, peak, at, pct,
-      text: fmtRupees(given, {signed: false}),
-      sub: `from peak ${fmtRupees(peak)}${at ? ` at ${at}` : ' (start of day)'}${pct !== null ? ` · ${IN(pct, 1)}% of the peak` : ''} · net, closed legs`,
+      text: exactMoney(given),
+      sub: `from peak ${exactMoney(peak, {sign: true})}${at ? ` at ${at}` : ' (start of day)'}${pct !== null ? ` · ${IN(pct, 1)}% of the peak` : ''} · net, closed legs`,
       basis};
   }
   const a = d?.entries_advisory || null;
@@ -387,7 +386,7 @@ export function closedSummary(rows = []) {
   const nets = rows.map(r => r?.p?.net_since_entry).filter(isNum).map(Number);
   const unknown = rows.length - nets.length;
   const net = nets.length ? nets.reduce((a, b) => a + b, 0) : null;
-  const text = rows.length === 0 ? 'none' : net == null ? `net ${UNKNOWN}` : `net ${fmtRupees(net)}${unknown ? ` · ${fmtInt(unknown)} net ${UNKNOWN}` : ''}`;
+  const text = rows.length === 0 ? 'none' : net == null ? `net ${UNKNOWN}` : `net ${exactMoney(net, {sign: true})}${unknown ? ` · ${fmtInt(unknown)} net ${UNKNOWN}` : ''}`;
   return {count: rows.length, net, unknown, text,
     title: unknown ? `${fmtInt(unknown)} closed trade(s) have no net after charges yet; they are not added as zero` : 'Sum of Tracker net_since_entry contract values for the listed closed trades'};
 }
@@ -446,7 +445,7 @@ export function underlyingLine(p = {}, now = Date.now()) {
   const source = p.underlying_source || 'source not known';
   const timestamp = Number.isFinite(stamp) ? istStamp(stamp, true) : 'timestamp unavailable';
   const ageReason = seconds == null ? ` · ${p.underlying_reason || 'Tracker supplied no underlying_as_of timestamp'}` : '';
-  return {text: `${name} spot ₹${fmtPrice(spot)} · ${age}`, listText: `Spot ₹${fmtPrice(spot)} · ${shortAge}`, title: reading.title || `${name} spot: underlying price, not the option premium · ${source} · ${timestamp}${ageReason}`};
+  return {text: `${name} spot ₹${fixed(spot)} · ${age}`, listText: `Spot ₹${fixed(spot)} · ${shortAge}`, title: reading.title || `${name} spot: underlying price, not the option premium · ${source} · ${timestamp}${ageReason}`};
 }
 
 /**
@@ -463,11 +462,11 @@ export function openRowLevels(p = {}) {
   const stop = num(force.stop), r = num(p.risk_now?.r_multiple_now);
   const lvWhy = p.levels?.status && p.levels.status !== 'AVAILABLE' ? `MIA rule levels ${UNAVAILABLE}` : 'no MIA rule target';
   return [
-    {key: 'avg', label: 'Avg', value: isNum(p.avg_price) ? fmtPrice(p.avg_price) : DASH, title: isNum(p.avg_price) ? 'Average of the lots still open (oldest lots sold first)' : `Average of the lots still open ${UNKNOWN}`},
-    {key: 'stop', label: 'Stop', value: stop != null ? fmtPrice(stop) : 'none', tone: stop != null ? undefined : 'act', ...(stop != null && force.word ? {secondary: force.word} : {}),
+    {key: 'avg', label: 'Avg', value: isNum(p.avg_price) ? fixed(p.avg_price) : DASH, title: isNum(p.avg_price) ? 'Average of the lots still open (oldest lots sold first)' : `Average of the lots still open ${UNKNOWN}`},
+    {key: 'stop', label: 'Stop', value: stop != null ? fixed(stop) : 'none', tone: stop != null ? undefined : 'act', ...(stop != null && force.word ? {secondary: force.word} : {}),
       title: stop != null ? `Stop in force · ${stopSourceWord(force.source)}` : 'No stop set: risk and trade R cannot be measured'},
-    ...(force.trail ? [{key: 'trail', label: force.trail.word, value: fmtPrice(force.trail.stop), tone: 'mute', title: `${force.trail.word}: tighter than the stop in force, for reference only (not the stop)`}] : []),
-    {key: 't1', label: 'T1', value: t1 != null ? fmtPrice(t1) : DASH, title: t1 != null ? `Target 1 (${broker ? 'broker GTT trigger' : 'MIA rule'})` : lvWhy},
+    ...(force.trail ? [{key: 'trail', label: force.trail.word, value: fixed(force.trail.stop), tone: 'mute', title: `${force.trail.word}: tighter than the stop in force, for reference only (not the stop)`}] : []),
+    {key: 't1', label: 'T1', value: t1 != null ? fixed(t1) : DASH, title: t1 != null ? `Target 1 (${broker ? 'broker GTT trigger' : 'MIA rule'})` : lvWhy},
     {key: 'r', label: 'R', value: r != null ? fmtRMultiple(r) : DASH, tone: r == null || r === 0 ? undefined : r > 0 ? 'up' : 'down', title: r != null ? 'trade R now, from the stop recorded at entry' : `trade R ${UNKNOWN}: no stop recorded at entry`},
   ];
 }
@@ -497,22 +496,22 @@ export function rowView(row, ctx = {}) {
     const qty = num(p.quantity), lot = num(p.lot_size);
     const lots = qty != null && lot ? `${fmtInt(Math.abs(qty) / lot)} lot${Math.abs(qty) / lot === 1 ? '' : 's'}` : qty != null ? `qty ${fmtInt(Math.abs(qty))}` : DASH;
     const priceStatus = positionPriceStatus(p, ctx.priceQuote, ctx.now);
-    return {name, product, chip, priceTitle: priceStatus.title, metric: fmtRupees(openPnlOf(p)), metricValue: openPnlOf(p),
-      sub: [p.side, lots, `${isOption(p) ? 'Premium' : 'LTP'} ${fmtPrice(p.ltp)} · ${priceStatus.text}`].filter(Boolean).join(' · '),
+    return {name, product, chip, priceTitle: priceStatus.title, metric: exactMoney(openPnlOf(p), {sign: true}), metricValue: openPnlOf(p),
+      sub: [p.side, lots, `${isOption(p) ? 'Premium' : 'LTP'} ${fixed(p.ltp)} · ${priceStatus.text}`].filter(Boolean).join(' · '),
       underlying: isOption(p) ? underlyingLine(p, ctx.now) : null,
       facts: openRowFacts(p, ctx),
       levels: openRowLevels(p).map(level => {
         if (level.key !== 'avg') return level;
         const basis = kitePositionLine(ctx.kite, p);
         const k = ctx.kite?.bySymbol?.[String(p.tradingsymbol || '').toUpperCase()];
-        return basis ? {...level, secondary: `Kite ${fmtPrice(k.avg)}`, secondaryTitle: basis} : level;
+        return basis ? {...level, secondary: `Kite ${fixed(k.avg)}`, secondaryTitle: basis} : level;
       })};
   }
   // net trade R (T-400); a Tracker without r_net still sends the gross multiple, labelled as gross
   const r = isNum(p.r_net) ? `${fmtTradeR(p.r_net)} net` : isNum(p.r_multiple) ? `${fmtTradeR(p.r_multiple)} gross` : `trade R ${UNKNOWN}`;
   const entryDay = istDay(p.entry_at), exitDay = istDay(p.exit_at);
   const when = `${exitDay === istDay(ctx.now ?? Date.now()) ? '' : `${exitDay?.slice(5) || ''} `}${entryDay && entryDay !== exitDay ? `${entryDay.slice(5)} ` : ''}${istHM(p.entry_at) || DASH}→${istHM(p.exit_at) || DASH}`;
-  return {name, product, chip, metric: isNum(p.net_since_entry) ? fmtRupees(p.net_since_entry) : isNum(p.gross_since_entry) ? fmtRupees(p.gross_since_entry) : unavailableText(p.gross_since_entry_reason || 'Tracker did not send gross_since_entry'), metricValue: num(p.net_since_entry) ?? num(p.gross_since_entry),
+  return {name, product, chip, metric: isNum(p.net_since_entry) ? exactMoney(p.net_since_entry, {sign: true}) : isNum(p.gross_since_entry) ? exactMoney(p.gross_since_entry, {sign: true}) : unavailableText(p.gross_since_entry_reason || 'Tracker did not send gross_since_entry'), metricValue: num(p.net_since_entry) ?? num(p.gross_since_entry),
     sub: [isHoldingsSale(p) ? `sold from holdings ${istHM(p.exit_at) || DASH}` : when, isHoldingsSale(p) ? null : r,
       isNum(p.net_since_entry) ? 'net' : `gross · charges ${p.charges_since_entry_reason || UNKNOWN}`].filter(Boolean).join(' · ')};
 }
@@ -545,7 +544,7 @@ export function fillsTable(p = {}) {
       text: unavailableText(p.fills_reason || 'the Tracker sends the leg totals, not each fill')};
   }
   const rows = p.fills.map((f, i) => ({key: `${f.trade_id ?? 'fill'}-${i}`, time: istHMS(f.time) || DASH, side: f.side || DASH,
-    qty: isNum(f.qty) ? fmtInt(f.qty) : DASH, price: fmtPrice(f.price), tradeId: f.trade_id ?? DASH, orderId: f.order_id ?? DASH,
+    qty: isNum(f.qty) ? fmtInt(f.qty) : DASH, price: fixed(f.price), tradeId: f.trade_id ?? DASH, orderId: f.order_id ?? DASH,
     effect: f.effect === 'OPEN' ? 'entry' : f.effect === 'CLOSE' ? 'exit' : DASH}));
   const count = isNum(p.fill_count) ? Number(p.fill_count) : rows.length;
   return {available: true, rows, count, text: `${fmtInt(count)} Kite fill${count === 1 ? '' : 's'} (from the Tracker's fills, the same fills as the leg figures)`};
@@ -559,7 +558,7 @@ export function exitSourceOf(t = {}) {
   if (s === 'BROKER_MIS_SQUARE_OFF' || s === 'BROKER_PLACED') {
     const c = t.square_off_charge;
     const charge = c && isNum(c.total)
-      ? `square-off charge ${fmtRupees(c.total, {signed: false})} (${fmtInt(c.orders)} order${c.orders === 1 ? '' : 's'} × ₹${c.rupees_per_order} + ${c.gst_pct}% GST, broker_rules.yaml) is in the net`
+      ? `square-off charge ${exactMoney(c.total)} (${fmtInt(c.orders)} order${c.orders === 1 ? '' : 's'} × ₹${c.rupees_per_order} + ${c.gst_pct}% GST, broker_rules.yaml) is in the net`
       : `square-off charge ${UNKNOWN}${c?.reason ? ` (${c.reason})` : ''}`;
     return {source: s, broker: true,
       text: `${s === 'BROKER_MIS_SQUARE_OFF' ? 'Exit by broker MIS square-off' : 'Exit order placed by the broker'} (Kite order placed by someone other than your account) · ${charge}`};
@@ -754,7 +753,7 @@ export function kitePositionLine(kite, p) {
   // T-2228: a carried position's Kite average also counts the lots carried from an earlier session, never "today's buys" only
   const carried = Boolean(p?.carried) || (isNum(k.overnight) && k.overnight !== 0);
   const what = carried ? "the lots carried from an earlier session and today's buys" : "all of today's buys";
-  return `Kite position: average ₹${fmtPrice(k.avg)}${isNum(k.pnl) ? `, P&L ${fmtRupees(k.pnl)}${k.repriced ? ' at the live price' : ''}` : ''} (${what}${sold}). MIA shows the lots still open (oldest lots sold first).`;
+  return `Kite position: average ₹${fixed(k.avg)}${isNum(k.pnl) ? `, P&L ${exactMoney(k.pnl, {sign: true})}${k.repriced ? ' at the live price' : ''}` : ''} (${what}${sold}). MIA shows the lots still open (oldest lots sold first).`;
 }
 
 
@@ -793,7 +792,7 @@ export function kiteBreakdown(reconcile, positionsBody) {
     const explanation = [row.kite
       ? `Kite averages ${quantityBasis}${sold ? `; includes ${fmtInt(sold)} sold today` : ''}.`
       : 'Kite did not return this contract.',
-      open.length ? `MIA shows ${open.length} open FIFO leg${open.length === 1 ? '' : 's'}${open.map(leg => leg.avg === null ? '' : ` at ${fmtPrice(leg.avg)}`).join('')}, after earlier lots were sold.` : 'MIA shows the closed FIFO legs separately.',
+      open.length ? `MIA shows ${open.length} open FIFO leg${open.length === 1 ? '' : 's'}${open.map(leg => leg.avg === null ? '' : ` at ${fixed(leg.avg)}`).join('')}, after earlier lots were sold.` : 'MIA shows the closed FIFO legs separately.',
       'Day P&L adds closed legs and open lots at the same live prices, before charges.',
       row.kite?.repriced ? 'Kite P&L is re-priced from its lagging position quote to MIA’s live price.' : '',
       !row.legs.length ? 'MIA leg details have not been returned; see the unallocated total below.' : '',

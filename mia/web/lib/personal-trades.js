@@ -3,7 +3,7 @@
 // and nothing here places, modifies or cancels an order. Unknown values render as "—", never 0.
 import { serverBaseUrl, trackerBaseUrl } from './backend-transport';
 import { kpiMoney, sentenceMoney } from './ui-core/money.js';
-import { formatDate, formatNumber } from './ui-core/intl-cache.js';
+import { formatNumber } from './ui-core/intl-cache.js';
 import { dayState } from './market-calendar.js';
 
 export const PERSONAL_LABEL = 'Personal trade';
@@ -30,18 +30,6 @@ export function fmtRMultiple(v) { return isNum(v) ? `${sign(Number(v))}${IN(Math
 export function fmtInt(v) { return isNum(v) ? formatNumber(v, 'en-IN') : DASH; }
 export function toneOf(v) { return !isNum(v) ? undefined : Number(v) > 0 ? 'up' : Number(v) < 0 ? 'down' : undefined; }
 
-const IST = { timeZone: 'Asia/Kolkata' };
-export function fmtTime(v) {
-  if (!v) return DASH;
-  const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? DASH : formatDate(d, 'en-IN', { ...IST, hour: '2-digit', minute: '2-digit', hour12: false });
-}
-export function fmtDateTime(v) {
-  if (!v) return DASH;
-  const d = new Date(v);
-  if (Number.isNaN(d.getTime())) return DASH;
-  return `${formatDate(d, 'en-IN', { ...IST, day: '2-digit', month: 'short' })} ${fmtTime(v)}`;
-}
 export function fmtHold(minutes) {
   if (!isNum(minutes)) return DASH;
   const m = Math.max(0, Math.round(Number(minutes)));
@@ -181,8 +169,8 @@ export function ladder(p = {}) {
   if (hi === lo) { lo -= 1; hi += 1; }
   // A short (stop above entry) reads right-to-left so the bar always runs stop → targets.
   const inverted = stop > entry;
-  const pct = v => { const x = ((v - lo) / (hi - lo)) * 100; return inverted ? 100 - x : x; };
-  return { marks: marks.map(m => ({ ...m, pct: pct(m.value) })), ltpPct: ltp == null ? null : pct(ltp), inverted };
+  const place = v => { const x = ((v - lo) / (hi - lo)) * 100; return inverted ? 100 - x : x; };
+  return { marks: marks.map(m => ({ ...m, pct: place(m.value) })), ltpPct: ltp == null ? null : place(ltp), inverted };
 }
 
 export function sortedEvents(events) {
@@ -443,7 +431,6 @@ export function metricText(m, fmt = v => String(v)) {
   if (!isNum(m.value)) return { value: DASH, note: m.reason ? String(m.reason).replace(/_/g, ' ').toLowerCase() : `n=${m.n ?? 0}` };
   return { value: fmt(Number(m.value)), note: `n=${m.n}` };
 }
-export const fmtRate = v => (isNum(v) ? `${Math.round(Number(v) * 100)}%` : DASH);
 
 export async function getPersonalAnalytics(period = 'month', fetcher) {
   const q = new URLSearchParams({ period });

@@ -8,13 +8,9 @@ import {
   resolveInvestmentView,
   resolvePortfolioAction,
 } from '@/lib/stock-decision';
+import {exactMoney} from '@/lib/ui-core/money.js';
 
 export const DESK_SIZING = 'Sizing comes from the Desk';
-
-function fmtPrice(value) {
-  if (value == null || Number.isNaN(Number(value))) return '—';
-  return `₹${Number(value).toFixed(2)}`;
-}
 
 function Metric({ label, value, color }) {
   return (
@@ -96,7 +92,7 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
     technicalSignal: analysis.signal,
     plan,
     hasActivePosition: hasPositionContext,
-    formatPrice: fmtPrice,
+    formatPrice: v => exactMoney(v),
   });
   const triggerConfidence = envelope.confidence?.value ?? Math.round(Number(analysis.confidence || 0) * 100);
   const evidenceCoverage = Number(readiness.value ?? 0);
@@ -108,7 +104,7 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
     hasActivePosition: hasPositionContext,
     positionDecision: analysis.positionDecision,
     plan,
-    formatPrice: fmtPrice,
+    formatPrice: v => exactMoney(v),
   });
 
   return (
@@ -142,17 +138,17 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
         <Metric label={entryMetric.label} value={entryMetric.value} color="var(--buy-text)" />
         <Metric label="Trigger score (uncalibrated, not a probability)" value={`${triggerConfidence}`} />
         <Metric label="Decision score (uncalibrated, not a probability)" value={`${decisionConfidence}`} color="var(--buy-text)" />
-        <Metric label="LTP" value={fmtPrice(price.current)} />
-        <Metric label="Day H/L" value={`${fmtPrice(price.dayHigh)} / ${fmtPrice(price.dayLow)}`} />
+        <Metric label="LTP" value={exactMoney(price.current)} />
+        <Metric label="Day H/L" value={`${exactMoney(price.dayHigh)} / ${exactMoney(price.dayLow)}`} />
         <Metric label="1D change" value={`${Number(price.pctChange || 0) >= 0 ? '+' : ''}${price.pctChange ?? 0}%`} color={Number(price.pctChange || 0) >= 0 ? 'var(--buy-text)' : 'var(--sell-text)'} />
         <Metric label="RSI 14 (Daily)" value={rsiDaily ?? '—'} color={rsiDaily == null ? 'var(--muted)' : rsiDaily > 70 ? 'var(--sell-text)' : rsiDaily < 30 ? 'var(--buy-text)' : 'var(--watch-text)'} />
         <Metric label="RSI 14 (Weekly)" value={rsiWeekly ?? '—'} color={rsiWeekly == null ? 'var(--muted)' : rsiWeekly > 70 ? 'var(--sell-text)' : rsiWeekly < 30 ? 'var(--buy-text)' : 'var(--watch-text)'} />
         <Metric label="MACD histogram" value={indicators.macd?.histogram ?? '—'} color={Number(indicators.macd?.histogram || 0) >= 0 ? 'var(--buy-text)' : 'var(--sell-text)'} />
         <Metric label="Volume" value={indicators.volumeRatio == null ? '—' : `${indicators.volumeRatio}×`} />
-        <Metric label="SMA 20" value={fmtPrice(indicators.sma20)} />
-        <Metric label="SMA 200" value={fmtPrice(indicators.sma200)} />
-        <Metric label="52W H/L" value={`${fmtPrice(price.high52w)} / ${fmtPrice(price.low52w)}`} />
-        <Metric label="Support / resistance" value={`${fmtPrice(levels.support)} / ${fmtPrice(levels.resistance)}`} />
+        <Metric label="SMA 20" value={exactMoney(indicators.sma20)} />
+        <Metric label="SMA 200" value={exactMoney(indicators.sma200)} />
+        <Metric label="52W H/L" value={`${exactMoney(price.high52w)} / ${exactMoney(price.low52w)}`} />
+        <Metric label="Support / resistance" value={`${exactMoney(levels.support)} / ${exactMoney(levels.resistance)}`} />
       </div>
 
       {(rsiContexts.daily?.asOf || rsiContexts.weekly?.asOf) && (
@@ -202,7 +198,7 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 8 }}>
             <Metric label="Investment readiness" value={`${readiness.value ?? 0}% evidence coverage`} />
             <Metric label="Technical risk" value={`${risk.score ?? '—'}/100 · ${risk.band || '—'}`} />
-            <Metric label="ATR" value={risk.atr == null ? '—' : `${fmtPrice(risk.atr)} · ${risk.atrPct}%`} />
+            <Metric label="ATR" value={risk.atr == null ? '—' : `${exactMoney(risk.atr)} · ${risk.atrPct}%`} />
             <Metric label="Plan status" value={String(plan.status || '—').toUpperCase()} />
             <Metric label="Horizon" value={plan.horizon || '—'} />
             <Metric label="Risk / reward" value={plan.riskReward == null ? 'Not established' : `1:${plan.riskReward}`} />
@@ -241,11 +237,11 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
             <div style={{ border: '1px solid color-mix(in srgb, var(--buy-text) 25%, transparent)', borderRadius: 9, padding: 10 }}>
               <div style={{ fontSize: 10, color: 'var(--buy-text)', fontWeight: 700, marginBottom: 7 }}>CONDITIONAL TRADE PLAN</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 8 }}>
-                <Metric label="Aggressive entry" value={plan.aggressiveEntry ? `${fmtPrice(plan.aggressiveEntry.low)} – ${fmtPrice(plan.aggressiveEntry.high)}` : '—'} />
-                <Metric label="Conservative entry" value={plan.conservativeEntry ? `${fmtPrice(plan.conservativeEntry.low)} – ${fmtPrice(plan.conservativeEntry.high)}` : '—'} />
-                <Metric label="ATR stop" value={fmtPrice(plan.atrStop)} />
-                <Metric label="Technical stop" value={fmtPrice(plan.technicalStop)} />
-                {(plan.targets || []).map((target) => <Metric key={target.label} label={target.label} value={fmtPrice(target.value)} />)}
+                <Metric label="Aggressive entry" value={plan.aggressiveEntry ? `${exactMoney(plan.aggressiveEntry.low)} – ${exactMoney(plan.aggressiveEntry.high)}` : '—'} />
+                <Metric label="Conservative entry" value={plan.conservativeEntry ? `${exactMoney(plan.conservativeEntry.low)} – ${exactMoney(plan.conservativeEntry.high)}` : '—'} />
+                <Metric label="ATR stop" value={exactMoney(plan.atrStop)} />
+                <Metric label="Technical stop" value={exactMoney(plan.technicalStop)} />
+                {(plan.targets || []).map((target) => <Metric key={target.label} label={target.label} value={exactMoney(target.value)} />)}
               </div>
               {(plan.entryRationale || []).length > 0 && (
                 <div style={{ marginTop: 8 }}>
@@ -259,11 +255,11 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
                 <div style={{ marginTop: 8, borderTop: '1px solid color-mix(in srgb, var(--buy-text) 20%, transparent)', paddingTop: 7 }}>
                   <div style={{ fontSize: 10, color: 'var(--buy-text)', fontWeight: 700, marginBottom: 4 }}>RISK/REWARD CALCULATION</div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 7 }}>
-                    <Metric label="Reference entry" value={fmtPrice(plan.riskRewardBreakdown.referenceEntry)} />
-                    <Metric label="Stop" value={fmtPrice(plan.riskRewardBreakdown.effectiveStop)} />
-                    <Metric label="Risk/share" value={fmtPrice(plan.riskRewardBreakdown.riskPerShare)} color="var(--sell-text)" />
-                    <Metric label="Target" value={fmtPrice(plan.riskRewardBreakdown.target)} />
-                    <Metric label="Reward/share" value={fmtPrice(plan.riskRewardBreakdown.rewardPerShare)} color="var(--buy-text)" />
+                    <Metric label="Reference entry" value={exactMoney(plan.riskRewardBreakdown.referenceEntry)} />
+                    <Metric label="Stop" value={exactMoney(plan.riskRewardBreakdown.effectiveStop)} />
+                    <Metric label="Risk/share" value={exactMoney(plan.riskRewardBreakdown.riskPerShare)} color="var(--sell-text)" />
+                    <Metric label="Target" value={exactMoney(plan.riskRewardBreakdown.target)} />
+                    <Metric label="Reward/share" value={exactMoney(plan.riskRewardBreakdown.rewardPerShare)} color="var(--buy-text)" />
                     <Metric label="R:R" value={`1:${plan.riskRewardBreakdown.ratio}`} color="var(--buy-text)" />
                   </div>
                 </div>
@@ -293,7 +289,7 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
             <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700, marginBottom: 7 }}>DYNAMIC LEVELS</div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {[...(envelope.levels?.supports || []), ...(envelope.levels?.resistances || [])].map((level) => (
-                <span key={`${level.label}-${level.value}`} style={{ fontSize: 10, color: 'var(--buy-text)' }}>{level.label}: {fmtPrice(level.value)}</span>
+                <span key={`${level.label}-${level.value}`} style={{ fontSize: 10, color: 'var(--buy-text)' }}>{level.label}: {exactMoney(level.value)}</span>
               ))}
               {envelope.levels?.priceDiscovery && <span style={{ fontSize: 10, color: 'var(--buy-text)' }}>Price discovery: no confirmed overhead resistance</span>}
             </div>

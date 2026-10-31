@@ -1,8 +1,10 @@
 'use client';
 // The Trades performance equity curve (T-1198: kept from the retired v1 Performance section; Performance uses it).
 
-import { fmtDateTime, fmtRupees } from '@/lib/personal-trades';
+
 import styles from './TradeParts.module.css';
+import {NO_VALUE, exactMoney} from '@/lib/ui-core/money.js';
+import {istDateTime} from '@/lib/ist-format';
 
 export const PERIODS = [['today', 'Today'], ['week', 'This week'], ['month', 'This month'], ['all', 'All']];
 
@@ -26,17 +28,17 @@ export function EquityChart({ points }) {
   const worst = Math.min(...dd);
   return <figure className={styles.chart}>
     <svg viewBox={`0 0 ${W} ${H}`} role="img" preserveAspectRatio="none" className={styles.chartSvg}
-      aria-label={`Realised net equity over ${pts.length} trades: ends ${fmtRupees(last.equity)}, deepest drawdown ${fmtRupees(worst)}`}>
+      aria-label={`Realised net equity over ${pts.length} trades: ends ${exactMoney(last.equity, {sign: true})}, deepest drawdown ${exactMoney(worst, {sign: true})}`}>
       <line x1={P} x2={W - P} y1={y(0)} y2={y(0)} className={styles.zero} />
       <path d={`${upper} ${lower} Z`} className={styles.ddBand} />
       <path d={line} className={styles.eqLine} />
       {eq.map((v, i) => (i ? <circle key={i} cx={x(i)} cy={y(v)} r="2.5" className={styles.eqDot}>
-        <title>{`${fmtDateTime(pts[i - 1].at)} · equity ${fmtRupees(v)} · drawdown ${fmtRupees(dd[i])}`}</title></circle> : null))}
+        <title>{`${(istDateTime(pts[i - 1].at) || NO_VALUE)} · equity ${exactMoney(v, {sign: true})} · drawdown ${exactMoney(dd[i], {sign: true})}`}</title></circle> : null))}
     </svg>
     <figcaption className={styles.source}>Realised net equity by trade (exit order), starting at ₹0; shaded = drawdown below the running peak. n={pts.length}</figcaption>
     <details><summary className={styles.source}>Table</summary>
       <table className={styles.table}><thead><tr><th scope="col">Exit</th><th scope="col" className={styles.num}>Equity</th><th scope="col" className={styles.num}>Drawdown</th></tr></thead>
-        <tbody>{pts.map(p => <tr key={`${p.id}-${p.at}`}><td>{fmtDateTime(p.at)}</td><td className={styles.num}>{fmtRupees(p.equity)}</td><td className={styles.num}>{fmtRupees(p.drawdown)}</td></tr>)}</tbody></table>
+        <tbody>{pts.map(p => <tr key={`${p.id}-${p.at}`}><td>{(istDateTime(p.at) || NO_VALUE)}</td><td className={styles.num}>{exactMoney(p.equity, {sign: true})}</td><td className={styles.num}>{exactMoney(p.drawdown, {sign: true})}</td></tr>)}</tbody></table>
     </details>
   </figure>;
 }

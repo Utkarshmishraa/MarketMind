@@ -6,24 +6,7 @@
     "lib/personal-trades.js": [
       "fmtPrice",
       "fmtRupees",
-      "fmtPct",
-      "fmtTime",
-      "fmtDateTime",
-      "pct",
-      "fmtRate"
-    ],
-    "components/personal/live-prices.js": [
-      "ageWords"
-    ],
-    "components/ManualTradeJournal.jsx": [
-      "rupees"
-    ],
-    "components/StockAnalysisModal.jsx": [
-      "fmt",
-      "money"
-    ],
-    "components/StockDecisionPanel.jsx": [
-      "fmtPrice"
+      "fmtPct"
     ]
   }
 }
