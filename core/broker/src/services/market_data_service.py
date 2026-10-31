@@ -922,6 +922,9 @@ def analyze_ticker(symbol: str, exchange: str = "NSE") -> dict:
     cache_key = f"{symbol}:{exchange}"
     cached = _cache_get(cache_key)
     if cached:
+        if cached.get("decisionCoverage"):   # T-1259: the News label as of this read, not as of the cached analysis
+            from src.services import news_events
+            return {**cached, "decisionCoverage": news_events.label_news_layer(cached["decisionCoverage"])}
         return cached
 
     try:

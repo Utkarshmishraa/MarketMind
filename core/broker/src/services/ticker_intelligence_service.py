@@ -2413,6 +2413,9 @@ def scan_single_ticker(symbol: str, exchange_hint: str = "", force: bool = False
                             cached = json.loads(snapshot_json)
                             cached["_snapshotAge"] = round(age_seconds)
                             cached["_fromCache"] = True
+                            if cached.get("decisionCoverage"):   # T-1259: the News label as of this read
+                                from src.services import news_events
+                                cached["decisionCoverage"] = news_events.label_news_layer(cached["decisionCoverage"])
                             return cached
                         except (json.JSONDecodeError, TypeError):
                             pass
