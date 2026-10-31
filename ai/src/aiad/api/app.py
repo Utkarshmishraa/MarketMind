@@ -710,7 +710,7 @@ def create_app(
         out["retention"] = runtime_settings.request_detail_days(conn)
         out["mia"] = {"evidence_retention": "managed by the ideas service",
                       "detail": "The ideas service keeps its own decisions, ideas and paper trades; the AI service cannot read or "
-                                "change their retention (no Orchestrator API exposes it)."}
+                                "change their retention (no ideas service API exposes it)."}
         return out
 
     @app.get("/v1/data/storage", dependencies=[Depends(guard)])

@@ -160,7 +160,7 @@ def risk_block(entry: float, stop: float, targets: list[float], quantity: int, l
             "min_reward_risk": _num((risk.get("entry") or {}).get("min_risk_reward")),
             "checks": checks, "config": {"file": "config/risk.yaml", "version": version},
             "note": "Whole-position rupees (quantity x points) to the rule stop, gross; the day facts (realised "
-                    "net + open risk from your tracked trades) are computed by the Tracker and the Orchestrator."}
+                    "net + open risk from your tracked trades) are computed by the Tracker and the ideas service."}
 
 
 def _is_index(contract: Contract, params: dict) -> bool:
