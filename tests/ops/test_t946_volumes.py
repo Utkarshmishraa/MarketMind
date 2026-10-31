@@ -78,24 +78,24 @@ def test_every_hot_path_is_a_nocopy_volume_and_binds_are_only_the_kept_list():
 
 
 def test_the_kite_env_file_stays_on_its_d_bind_outside_the_server_data_volume():
-    server = COMPOSE["services"]["server"]
+    server = COMPOSE["services"]["broker"]
     mounts = {m["target"]: m for m in server["volumes"]}
     assert server["environment"]["SERVER_KITE_ENV_FILE"] == "/var/lib/mia/server-kite/.env.local"
     kite = mounts["/var/lib/mia/server-kite"]
     assert kite["type"] == "bind" and kite["source"] == DATA_ROOT + "server-state" and not kite.get("read_only")
     assert mounts["/opt/mia/server/data"]["type"] == "volume" and mounts["/opt/mia/server/data"]["source"] == "server-state"
     assert ".env.local" in VOLUMES["server-state"]["exclude"] and ".kite-env-*" in VOLUMES["server-state"]["exclude"]
-    others = [n for n, m in _mounts() if m["type"] == "bind" and m["source"].endswith("/server-state") and n != "server"]
+    others = [n for n, m in _mounts() if m["type"] == "bind" and m["source"].endswith("/server-state") and n != "broker"]
     assert others == []   # no other service ever sees the Kite env folder
 
 
 def test_host_written_folders_stay_binds_laid_over_the_volume():
-    decisions = {m["target"]: m for m in COMPOSE["services"]["decisions"]["volumes"]}
-    morning = decisions["/var/lib/mia/orchestrator/morning-check"]
+    ideas = {m["target"]: m for m in COMPOSE["services"]["ideas"]["volumes"]}
+    morning = ideas["/var/lib/mia/orchestrator/morning-check"]
     assert morning["type"] == "bind" and morning["source"].endswith("/orchestrator-state/morning-check") and morning["read_only"]
-    assert COMPOSE["services"]["decisions"]["environment"]["MARKETMIND_VERIFY_DIR"] == "/var/lib/mia/orchestrator/morning-check"
+    assert COMPOSE["services"]["ideas"]["environment"]["MARKETMIND_VERIFY_DIR"] == "/var/lib/mia/orchestrator/morning-check"
     assert "morning-check" in VOLUMES["orchestrator-state"]["exclude"]
-    assert decisions["/var/lib/mia/watchdog"]["type"] == "bind" and decisions["/var/lib/mia/watchdog"]["read_only"]
+    assert ideas["/var/lib/mia/watchdog"]["type"] == "bind" and ideas["/var/lib/mia/watchdog"]["read_only"]
     jobs = {m["target"]: m for m in COMPOSE["services"]["jobs"]["volumes"]}
     assert jobs["/var/lib/mia/archive-outbox"]["type"] == "bind"   # Mirror-Archive.ps1 reads it on the host
     assert jobs["/var/lib/mia/tracker-ro"]["type"] == "volume" and jobs["/var/lib/mia/tracker-ro"]["read_only"] is True

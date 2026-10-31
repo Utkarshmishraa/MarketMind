@@ -1,5 +1,5 @@
 # Logging and retention settings (T-251, R-077 "keep all logs for post-market analysis").
-# Read by market_observability.settings (services). Two levels only (section: key: scalar | [a, b]).
+# Read by shared.observability.settings (services). Two levels only (section: key: scalar | [a, b]).
 # Any value can be overridden by the environment variable MIA_<SECTION>_<KEY> (upper case), e.g.
 # MIA_LOGGING_REQUEST_SUCCESS_GET_SAMPLE=1 puts every request back into the Operations collector.
 

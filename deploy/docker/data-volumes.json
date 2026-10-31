@@ -3,7 +3,7 @@
   "volumes": [
     {"key": "orchestrator-state", "host_dir": "orchestrator-state", "owner": "10001:10001",
      "exclude": ["morning-check"],
-     "why": "decisions SQLite (orchestrator, evidence, observability), settings snapshots: written every few seconds (T-1640: jobs only reads it; the paper ledger, scheduler state and market events it used to write here live in jobs-state, and the old copies stay until the owner removes them); archive/ = the verified daily Operations and decision-evidence archive the hourly prune writes before it deletes (T-1630)"},
+     "why": "ideas SQLite (orchestrator, evidence, observability), settings snapshots: written every few seconds (T-1640: jobs only reads it; the paper ledger, scheduler state and market events it used to write here live in jobs-state, and the old copies stay until the owner removes them); archive/ = the verified daily Operations and decision-evidence archive the hourly prune writes before it deletes (T-1630)"},
     {"key": "tracker-state", "host_dir": "tracker-state", "owner": "10001:10001", "exclude": [],
      "why": "trades SQLite (positions, fills, lifecycle)"},
     {"key": "insight-data-state", "host_dir": "insight-data-state", "owner": "10001:10001", "exclude": [],
@@ -22,7 +22,7 @@
     {"key": "client-cache", "host_dir": "client-cache", "owner": "1000:1000", "exclude": [], "copy": false,
      "why": "the web app's Next.js cache: disposable, rebuilt on demand"},
     {"key": "jobs-state", "host_dir": "jobs-state", "owner": "10001:10001", "exclude": [],
-     "why": "T-1640: what the jobs batches write (paper-ledger SQLite, batch scheduler state and results, market events + NSE cache, budget reports, the nightly market-data archive); read-only in decisions and market-data. Never a D: folder: its first content is the one-time copy batch_scheduler/store_move.py makes from orchestrator-state / insight-data-state (those old files are kept)"}
+     "why": "T-1640: what the jobs batches write (paper-ledger SQLite, batch scheduler state and results, market events + NSE cache, budget reports, the nightly market-data archive); read-only in ideas and market-data. Never a D: folder: its first content is the one-time copy jobs/store_move.py makes from orchestrator-state / insight-data-state (those old files are kept)"}
   ],
   "kept_binds": [
     {"host_dir": "secrets", "why": "the machine's service token (secret)"},
@@ -31,16 +31,16 @@
     {"host_dir": "server-state", "why": "only for the Kite env file .env.local (secret): mounted at /var/lib/mia/server-kite; the server writes it with an atomic rename, which a single-file bind mount cannot take"},
     {"host_dir": "server-candles/config", "why": "market_config.json / universe: small, rarely written config"},
     {"host_dir": "server-candles/tickers", "why": "offline instrument lists: rarely written"},
-    {"host_dir": "orchestrator-state/morning-check", "why": "written on the HOST by scripts/go_no_go.py (08:30 task); decisions reads it read-only"},
-    {"host_dir": "watchdog", "why": "written on the HOST by deploy/docker/watchdog.py; decisions reads it read-only"},
+    {"host_dir": "orchestrator-state/morning-check", "why": "written on the HOST by scripts/go_no_go.py (08:30 task); ideas reads it read-only"},
+    {"host_dir": "watchdog", "why": "written on the HOST by deploy/docker/watchdog.py; ideas reads it read-only"},
     {"host_dir": "archive-outbox", "why": "read on the HOST by Mirror-Archive.ps1 (copies to the external drive)"},
-    {"host_dir": "restart-requests", "why": "T-1519: decisions writes the owner's restart request file; the HOST watchdog reads it (one small file)"}
+    {"host_dir": "restart-requests", "why": "T-1519: ideas writes the owner's restart request file; the HOST watchdog reads it (one small file)"}
   ],
   "safety": {"volume": "safety", "keep": 3, "window_ist": ["09:00", "16:00"], "interval_minutes": 60},
   "after_close": {"folder": "local-data\\volume-backup", "keep_days": 2, "times_ist": ["16:10"]},
   "compaction": {"volume": "orchestrator-state", "database": "orchestrator-observability.sqlite3", "tmp": ".compact-tmp",
                  "min_free_mb": 200, "min_free_ratio": 0.2,
-                 "why": "T-1649: the hourly Operations prune (T-1630) frees pages but the file keeps its peak size (~0.9 GB, 903 MB measured 24 Oct with 0 free pages: nothing pruned yet). Nightly-Compact.ps1 (after a verified 04:30 snapshot) runs market_observability.compaction: once a full VACUUM that switches to incremental auto_vacuum when at least min_free_mb AND min_free_ratio of the file are free, afterwards only PRAGMA incremental_vacuum. tmp: VACUUM's temporary copy, on the volume itself (the container /tmp is a 64 MB tmpfs)"},
+                 "why": "T-1649: the hourly Operations prune (T-1630) frees pages but the file keeps its peak size (~0.9 GB, 903 MB measured 24 Oct with 0 free pages: nothing pruned yet). Nightly-Compact.ps1 (after a verified 04:30 snapshot) runs shared.observability.compaction: once a full VACUUM that switches to incremental auto_vacuum when at least min_free_mb AND min_free_ratio of the file are free, afterwards only PRAGMA incremental_vacuum. tmp: VACUUM's temporary copy, on the volume itself (the container /tmp is a 64 MB tmpfs)"},
   "backup_key": {"file": "secrets/backup-key", "mount": "/run/marketmind-backup/backup-key", "deferred_by_owner": "24 Oct 2026: skip creating the key for now",
                  "why": "T-1449: the AES-256 key of the encrypted backups (data_backup.snapshot keygen, created once by the owner, never printed). file: below the environment's data folder (a kept bind, outside every backup: the snapshot's secret list skips it); mount: where the throwaway snapshot container reads it (read-only). No key file yet = the copies stay unencrypted and every run records encrypted:false plus a warn incident"}
 }

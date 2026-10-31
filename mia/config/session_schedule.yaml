@@ -1,6 +1,6 @@
 # NSE session schedule: the ONE source of exchange session timings for every MIA service (T-360, decision D-003).
 #
-# Read ONLY through mia/market_schedule.py (standard library, no package imports between services). Every service
+# Read ONLY through mia/shared/session.py (standard library, no package imports between services). Every service
 # (Orchestrator, signal engine, Insight data, Server, Trade Tracker, batch scheduler) parses this same file.
 #
 # Rules for editing (the system follows the real exchange schedule, also when it changes in future):
@@ -272,7 +272,7 @@ eras:
         frozen: ["15:30", "15:50"]
         official_close_known_at: "15:50"
         close_method: "INDEX_FROM_CAS_CLOSES"
-# Special sessions (T-1548, 24 Oct 2026; served by mia/market_schedule.py since T-1613): exchange sessions on a day
+# Special sessions (T-1548, 24 Oct 2026; served by mia/shared/session.py since T-1613): exchange sessions on a day
 # that is otherwise closed (a Sunday), with their own timings from the NSE circular. A row is SERVED (the day is a
 # trading day with THESE windows for every consumer) only when it has verified_on, circulars, evidence rows (url, title,
 # retrieved), all four segments, and a session_span equal to its windows (earliest pre-open start .. latest end of

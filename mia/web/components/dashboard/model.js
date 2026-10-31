@@ -2,15 +2,14 @@ import {ageSeconds, ageText, timestampAge} from '@/lib/ist-format';
 // T-395 Dashboard: pure read models. Every figure comes from an existing endpoint; a missing input reads
 // UNAVAILABLE with its reason, never 0 and never an assumed number. No risk is computed here (T-400 is server-side).
 import {istClock} from '@/lib/ist-format';
-import {dayNetView} from '@/lib/personal-trades';
 import {dayLabel, hmText, istNow} from '@/lib/market-calendar';
 import {isAfterClose, isBeforeOpen} from '@/lib/session-phase';
 import {OPEN_PHASES} from '@/lib/market-day';
-import {exactMoney, fixed, moveText} from '@/lib/ui-core/money.js';
+import {fixed} from '@/lib/ui-core/money.js';
+import {plain} from '@/lib/plain-words';
+import {biasStale} from '@/lib/ui-core/nifty-plan.js';
+import rFormat from '@/lib/r-format.js';
 import {UNAVAILABLE as UNAVAILABLE_WORDS, UNAVAILABLE_VALUE} from '@/lib/missing-words';
-
-// T-1129 (seen live 20 Oct): zero is a plain ₹0.00 (no sign; data-dir flat = neutral colour), never '+₹0.00'
-const signedDeskRupees = v => exactMoney(v, {sign: true});
 
 // T-1506: the one wording of a missing figure (lib/missing-words.js), as a value or the start of a line
 export const NOT_AVAILABLE = UNAVAILABLE_VALUE;
@@ -18,8 +17,6 @@ export const NOT_AVAILABLE = UNAVAILABLE_VALUE;
 export const withoutUnavailable = s => { const t = String(s); return t.startsWith(NOT_AVAILABLE) ? t.slice(NOT_AVAILABLE.length).replace(/^\s*[:·]?\s*/, '') : t; };
 // The code word System › Checks still prints (components/session/model.js imports it; not a Dashboard word any more).
 export const UNAVAILABLE = 'UNAVAILABLE';
-/** T-547: shown until a source's first answer arrives (a slow first call is not an error). */
-export const LOADING = 'loading…';
 /** True while a polled source has neither data nor an error yet. */
 export const isLoading = source => Boolean(source) && !source.data && !source.error;
 export const isNum = v => v !== null && v !== undefined && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v));
@@ -89,20 +86,6 @@ export const NSE_NAME = {NIFTY: 'NIFTY 50', BANKNIFTY: 'NIFTY BANK', FINNIFTY: '
 export const PROVIDER = {NIFTY: 'NSE:NIFTY 50', BANKNIFTY: 'NSE:NIFTY BANK', FINNIFTY: 'NSE:NIFTY FIN SERVICE', MIDCPNIFTY: 'NSE:NIFTY MID SELECT'};
 export const indexName = row => NSE_NAME[row?.symbol] || row?.name || row?.symbol || '—';
 
-/** Preserve sub-0.01% movements that would otherwise display as 0.00% beside a nonzero point move. */
-export function indexPercentChange(row) {
-  if (row?.move_label?.startsWith('last session') && isNum(row.percent_change)) return n(row.percent_change);
-  if (isNum(row?.change) && isNum(row?.previous_close) && n(row.previous_close) > 0) {
-    return n(row.change) / n(row.previous_close) * 100;
-  }
-  return isNum(row?.percent_change) ? n(row.percent_change) : null;
-}
-
-export function indexPercentText(row) {
-  const value = indexPercentChange(row);
-  return moveText(value, value !== null && value !== 0 && Math.abs(value) < 0.1 ? 3 : 2);
-}
-
 // ── companies: breadth, sectors, movers ─────────────────────────────────────────────────────────────────────────
 const priced = item => isNum(item?.dayChangePct) && item.quoteStatus !== 'MISSING';
 
@@ -139,77 +122,73 @@ export function movers(items, basis = 'prev', limit = 6, phase = null) {
     falling: rows.filter(r => r.move < 0).sort((a, b) => a.move - b.move).slice(0, limit)};
 }
 
-// ── my day (the Tracker's own day summary through the desk monitor) ─────────────────────────────────────────────
-/** Your day from the Tracker's own day summary (fills basis) through dayNetView (T-2507 audit M6: the wins, trades and
- *  open figures are the Tracker's, read once there); nothing is recomputed. */
-export function yourDayView(monitor, monitorError = '') {
-  // T-1981: the front door stripped the owner's trades from this read (not the owner): one plain line, no figures
-  if (monitor?.private_to_owner) return {main: 'Private', sub: monitor.private_to_owner, private: true, contractItems: []};
-  const day = monitor?.closed_today?.day;
-  const contractItems = Array.isArray(monitor?.closed_today?.items) ? monitor.closed_today.items : [];
-  if (!monitor) return {main: NOT_AVAILABLE, sub: monitorError || 'desk monitor unreadable'};
-  if (!day) return {main: NOT_AVAILABLE, sub: monitor.active_reason || 'Trade Tracker day summary not available'};
-  // T-2113: the net is the Tracker's ONE day net (realised + open P&L - charges paid today), never a sum of the closed
-  // rows here (that left out the open legs: 28 Oct showed -2,472.37 for a -13,393.64 day)
-  const dn = dayNetView(day);
-  const net = dn.value != null ? signedDeskRupees(dn.value) : `${NOT_AVAILABLE}: ${dn.reason || 'day net not known'}`;
-  // T-2113 V2: the open part of the headline is the open legs' P&L from their own entry (the Tracker's open_gross)
-  const open = dn.openGross != null ? `open ${signedDeskRupees(dn.openGross)} gross` : day.open_legs ? `open ${UNAVAILABLE_WORDS}` : `open ${signedDeskRupees(0)} gross`;
-  // T-552: the same figures split for the KPI tiles (nothing recomputed)
-  const openText = dn.unrealised !== null ? signedDeskRupees(dn.unrealised) : day.open_legs ? NOT_AVAILABLE : signedDeskRupees(0);
-  const charges = dn.charges != null ? `charges ${signedDeskRupees(-dn.charges)}` : `charges ${UNAVAILABLE_WORDS}`;
-  return {main: net, sub: `day net incl. open · ${open} · ${charges}${dn.label ? ` · ${dn.label}` : ''}`, tone: dir(dn.value),
-    net: dn.value, dayNet: dn,
-    partsText: `Day net ${net} = ${dn.partsLine} (${dn.label || 'as of unknown'})`, m2mText: dn.m2mLine,
-    wins: dn.wins, losses: dn.losses, open: dn.unrealised, openText, trades: dn.trades,
-    contractItems, contractBasis: dn.basis, contractReason: dn.value == null ? dn.reason : null};
-}
-
-/** Previous day's high and low (to judge the gap) from the pre-market plan backdrop; its own reason when not held. */
+/** Yesterday's high and low of an index from the pre-market plan backdrop (stored closed daily candle), for the range
+ *  bar's marks: {high, low, text}; the numbers are null with the plan's own reason when not held. */
 export function prevDayRange(plan, symbol) {
   const b = plan?.backdrop?.indices?.[symbol];
-  if (!b) return `${NOT_AVAILABLE} · pre-market plan unreadable`;
-  if (isNum(b.pdh) && isNum(b.pdl)) return `high ${price(b.pdh)} · low ${price(b.pdl)}`;
-  return `${NOT_AVAILABLE} · ${b.reasons?.pdh || b.reasons?.pdl || 'not held'}`;
+  if (!b) return {high: null, low: null, text: `${NOT_AVAILABLE} · pre-market plan unreadable`};
+  if (isNum(b.pdh) && isNum(b.pdl)) return {high: n(b.pdh), low: n(b.pdl), text: `yesterday ${price(b.pdl)}–${price(b.pdh)}`};
+  return {high: null, low: null, text: `${NOT_AVAILABLE} · ${b.reasons?.pdh || b.reasons?.pdl || 'not held'}`};
 }
 
-/** Events today from the pre-market plan calendar block (config/event_calendar.yaml). */
-export function eventsView(plan, error = '') {
+export const eventText = e => `${e.label}${(e.symbols || []).length ? ` (${e.symbols.join(', ')})` : ''}`;
+
+/**
+ * T-2507 (design 8.2 / 8.4.9): the Events card from the pre-market plan calendar (config/event_calendar.yaml): today's
+ * events while today is a session, and the next session's once the market has closed (after the close, on a weekend or
+ * a holiday: `nextDay`, the next session the calendar names, Monday after a weekend). `groups` = [{when, items, empty}]; `text` is
+ * today's list in one line (System › Checks reads it until it retires). The next session's list is the plan's
+ * `calendar.events_next` ({session, items}); until the plan serves it, the group says so (never an invented date).
+ */
+export function eventsView(plan, error = '', phase = null, nextDay = phase?.next || null) {
   const cal = plan?.calendar;
-  if (!cal) return {text: 'Events unavailable', detail: error || 'The pre-market calendar could not be read.', items: []};
+  if (!cal) return {text: 'Events unavailable', detail: error || 'The pre-market calendar could not be read.', items: [], groups: []};
   const items = Array.isArray(cal.events_today) ? cal.events_today : [];
-  if (!items.length) {
-    return {items, text: 'No market events listed for today', detail: `${cal.events_reason || 'No events are listed for today.'} The calendar does not include a last-updated date, so this is not a safety signal.`};
+  const text = items.length ? items.map(eventText).join(' · ') : 'No market events listed for today';
+  const detail = items.length ? 'Events listed in the pre-market calendar. Check each event and its linked symbols before making a decision.'
+    : `${cal.events_reason || 'No events are listed for today.'} The calendar does not include a last-updated date, so this is not a safety signal.`;
+  const closedDay = ['WEEKEND', 'HOLIDAY'].includes(phase?.id);
+  const groups = closedDay ? [] : [{when: 'Today', items, empty: 'No market events listed for today'}];
+  if (closedDay || isAfterClose(phase?.id)) {
+    const next = cal.events_next || null;
+    const day = next?.session || nextDay;
+    groups.push({when: day ? `Next session · ${dayLabel(day)}` : 'Next session',
+      items: Array.isArray(next?.items) ? next.items : [],
+      empty: next ? 'No market events listed for the next session' : `${NOT_AVAILABLE} · the plan lists today's events only`});
   }
-  return {items, text: items.map(e => `${e.label}${(e.symbols || []).length ? ` (${e.symbols.join(', ')})` : ''}`).join(' · '),
-    detail: 'Events listed in the pre-market calendar. Check each event and its linked symbols before making a decision.'};
+  return {items, text, detail, groups};
 }
 
-// T-1402: the "To approve" card (inventory DASH-26 kept): the first ideas waiting on the Desk with the premium now vs
-// their entry and the CHASE / DECIDE state from the risk gate. Decisions happen on the Desk; nothing is approved here.
-export function premiumFacts(item, now) {
-  const q = item && typeof item.liquidity === 'object' && item.liquidity ? item.liquidity : null;
-  const pay = item?.payload || {};
-  const entry = isNum(pay.price) ? n(pay.price) : null;
-  const live = q ? (isNum(q.ask) ? n(q.ask) : isNum(q.ltp) ? n(q.ltp) : isNum(q.bid) ? n(q.bid) : null) : null;
-  const basis = q ? (isNum(q.ask) ? 'ask' : isNum(q.ltp) ? 'LTP' : isNum(q.bid) ? 'bid' : null) : null;
-  const age = q?.as_of ? ageSeconds(q.as_of, now) : null;
-  const chk = (item?.risk_gate?.checks || []).find(c => c.name === 'premium_chase') || null;
-  const limit = chk && isNum(chk.limit) ? n(chk.limit) : null;
-  const vsEntry = live !== null && entry !== null && entry > 0 ? (live / entry - 1) * 100 : null;
-  const chase = Boolean((vsEntry !== null && limit !== null && vsEntry > limit) || (chk && chk.status === 'FAIL'));
-  const text = live === null ? 'no live quote'
-    : `now ${price(live)}${basis ? ` (${basis})` : ''}${entry !== null ? ` vs entry ${price(entry)}` : ' · entry missing'}${vsEntry !== null ? ` (${vsEntry > 0 ? '+' : vsEntry < 0 ? '−' : ''}${Math.abs(vsEntry).toFixed(1)}%)` : ''}${age !== null ? ` · ${ageText(age)}` : ''}`;
-  return {live, entry, vsEntry, limit, chase, age, text, ...(timestampAge(q?.as_of, now).title ? {title: timestampAge(q.as_of, now).title} : {})};
+/** The first event to come: today's first while today is a session, else the next session's. null when none is listed. */
+export function nextEvent(events) {
+  for (const g of events?.groups || []) if (g.items.length) return {when: g.when, text: eventText(g.items[0]), more: g.items.length - 1};
+  return null;
 }
-export const itemName = item => {
-  const c = item?.payload?.contract || {};
-  return c.display_name || c.tradingsymbol || item?.symbol || item?.title || '—';
-};
-export function toApprove(monitor, now) {
-  if (!monitor) return {available: false, top: [], count: 0};
-  const queue = monitor.queue?.items || [];
-  const count = isNum(monitor.counts?.queue) ? n(monitor.counts.queue) : queue.length;
-  const top = queue.slice(0, 4).map(item => ({key: item.event_id, name: itemName(item), facts: premiumFacts(item, now), segment: item.segment}));
-  return {available: true, top, count, label: count > top.length ? `top ${top.length} of ${count}` : `${top.length}`, asOf: monitor.as_of || null};
+
+/** The market trend (the regime owner's word, design 8.3 "Market trend") from the plan's bias, in plain words; `stale` is
+ *  the shared "STALE · 3 min" words (lib/ui-core/nifty-plan.js biasStale, the same as the Desk's NIFTY drawer). */
+export function marketTrend(plan, now = null) {
+  const bias = plan?.session_plan?.bias || plan?.morning_brief?.bias || null;
+  if (!bias) return {value: null, reason: 'the pre-market plan has no market trend reading'};
+  if (!bias.value || bias.value === 'UNAVAILABLE') return {value: null, reason: bias.reason || 'no market trend reading'};
+  const word = plain(bias.value);
+  return {value: word.text.charAt(0).toUpperCase() + word.text.slice(1), title: word.title, asOf: bias.as_of || null, stale: biasStale(bias, now)};
+}
+
+/** Yesterday's result in one line: the ideas' total R and how many reached Target 1 or the stop first (the plan's
+ *  morning_brief.yesterday: Orchestrator session outcomes of the previous session). */
+export function yesterdayLine(plan) {
+  const y = plan?.morning_brief?.yesterday;
+  if (!y) return {text: `${NOT_AVAILABLE} · the pre-market plan has no result for yesterday`, asOf: null};
+  if (!isNum(y.total_r)) return {text: `${NOT_AVAILABLE} · ${y.reason || 'total R not held'}`, asOf: y.as_of || null};
+  const counts = isNum(y.wins) && isNum(y.losses) ? ` · ${y.wins} reached Target 1 · ${y.losses} hit the stop` : '';
+  return {text: `Ideas yesterday ${rFormat.rText(n(y.total_r))}${counts}`, asOf: y.as_of || null};
+}
+
+/** Ideas waiting on the Desk (the monitor queue count): {count, asOf}; null until the monitor answers. The decision is
+ *  the Desk's; the Dashboard only links to it. */
+export function deskWaiting(monitor) {
+  if (!monitor) return null;
+  const count = isNum(monitor.counts?.queue) ? n(monitor.counts.queue) : (monitor.queue?.items || []).length;
+  return {count, asOf: monitor.as_of || null};
 }

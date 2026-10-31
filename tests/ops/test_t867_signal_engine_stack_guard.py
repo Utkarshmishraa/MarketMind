@@ -1,4 +1,4 @@
-"""T-867: the release gate ran mia/signal_engine/tests in a venv without pyarrow/duckdb, so test_scanner_service.py
+"""T-867: the release gate ran mia/collector/tests in a venv without pyarrow/duckdb, so test_scanner_service.py
 and six other files skipped at import and the gate still printed [PASS]. These tests pin the guard: the gate sets
 SIGNAL_ENGINE_REQUIRE_STACK=1, and under it the suite fails (not skips) when any package of the engine's optional stack
 is missing. The stack list is the one the engine and the Docker image use (signal-engine.optional.txt)."""
@@ -13,8 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MIA = ROOT / "mia"
 GATE = (ROOT / "scripts/release-gate.sh").read_text(encoding="utf-8")
-CONFTEST = MIA / "signal_engine/tests/conftest.py"
-SMALL = "signal_engine/tests/test_store.py"
+CONFTEST = MIA / "collector/tests/conftest.py"
+SMALL = "collector/tests/test_store.py"
 
 
 def _collect(env_extra: dict[str, str], shadow: Path | None = None) -> subprocess.CompletedProcess:
@@ -35,7 +35,7 @@ def test_gate_exports_the_require_stack_switch_before_any_suite():
 def test_required_stack_matches_engine_and_image_pins():
     sys.path.insert(0, str(MIA))
     try:
-        from signal_engine import capabilities
+        from collector import capabilities
     finally:
         sys.path.remove(str(MIA))
     text = CONFTEST.read_text(encoding="utf-8")

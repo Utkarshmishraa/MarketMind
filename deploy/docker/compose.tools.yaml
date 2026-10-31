@@ -15,7 +15,7 @@ name: marketmind-tools
 services:
   tools:
     profiles: [tools]
-    image: marketmind/decisions:${MARKETMIND_IMAGE_TAG:?set MARKETMIND_IMAGE_TAG to the decisions image tag to run}
+    image: marketmind/ideas:${MARKETMIND_IMAGE_TAG:?set MARKETMIND_IMAGE_TAG to the ideas image tag to run}
     user: "10001:10001"           # the stack's service user (compose.yaml), so volume files keep their owner
     init: true
     working_dir: /opt/mia

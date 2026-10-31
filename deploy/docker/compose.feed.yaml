@@ -2,22 +2,23 @@
 # service, in off-market hours; rest of the app deploys anytime"): the collector's OWN compose project, <stack>-feed
 # (Run-Docker.ps1 -Action feed-up --project-name marketmind-prod-feed / marketmind-dev-feed).
 #   * its own image and build context: ${MARKETMIND_FEED_CONTEXT} holds only the modules the collector imports
-#     (scripts/feed_context.py: the import closure of signal_engine), mia/config and the requirements, so an app change
+#     (scripts/feed_context.py: the import closure of collector), mia/config and the requirements, so an app change
 #     outside that closure never changes this image;
 #   * the ONLY way to change it is `scripts/mm.ps1 deploy collector <sha>`, refused 08:15-15:45 IST on trading days
-#     (market_schedule, no override); no app deploy, rollback, --remove-orphans or watchdog restart touches this
+#     (shared.session, no override); no app deploy, rollback, --remove-orphans or watchdog restart touches this
 #     project (another project's orphans are never this project's); the night rest after the after-close chain and the
 #     morning start (owner 29 Oct) stop and start it with the app, off-market;
 #   * the SAME data: the app project's named volumes (external here, deploy/docker/data-volumes.json names) and its
 #     internal backend network (external here: in-stack names such as market-data:8004 resolve; the app project
 #     creates it); read-only mounts for what it only reads (insight-data-state, the Kite session, the secrets folder).
-#   * container name and role unchanged (<stack>-live-signals, marketmind/live-signals:<tag>, http://live-signals:8005).
+#   * container name and role (T-2508 R1, was collector): <stack>-collector, marketmind/collector:<tag>, http://collector:8005.
 name: marketmind-feed
 
 services:
-  live-signals:
-    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-live-signals   # T-972: says what it does
-    image: marketmind/live-signals:${MARKETMIND_IMAGE_TAG:-prod}
+  # T-2508 R1: the collector was `live-signals` (code mia/collector, was mia/signal_engine); its volumes keep their names
+  collector:
+    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-collector   # T-972: says what it does
+    image: marketmind/collector:${MARKETMIND_IMAGE_TAG:-prod}
     build:
       context: ${MARKETMIND_FEED_CONTEXT:?Run Run-Docker.ps1 -Action feed-up first}
       dockerfile_inline: |
@@ -43,7 +44,7 @@ services:
         USER 10001:10001
         ENV PYTHONPATH=/opt/mia
         CMD ["python", "-c", "import time; time.sleep(3600)"]
-    command: [python, -m, signal_engine]
+    command: [python, -m, collector]
     user: "10001:10001"
     read_only: true
     tmpfs:
@@ -58,14 +59,14 @@ services:
       MARKETMIND_DOCKER_NETWORK: "1"
       MIA_LOG_FORMAT: text
       MIA_KITE_LIMITER_DIR: /var/lib/mia/kite-limiter
-      MARKET_TELEMETRY_URL: http://decisions:8001/api/operations/events
+      MARKET_TELEMETRY_URL: http://ideas:8001/api/operations/events
       MARKETMIND_BUILD_SHA: ${MARKETMIND_BUILD_SHA:-}
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
       MIA_SIGNAL_DATA_DIR: /opt/mia/replay_lab/data/market_minds
       INSIGHT_DATA_BASE_URL: http://market-data:8004
-      SIGNAL_ENGINE_URL: http://live-signals:8005
+      SIGNAL_ENGINE_URL: http://collector:8005
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind

@@ -23,8 +23,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "mia"))
 
-from orchestrator import settings_overview as so  # noqa: E402
-from orchestrator.config import trading_db_path  # noqa: E402  T-1251: the decisions store's place, from its owner
+from ideas import settings_overview as so  # noqa: E402
+from ideas.config import trading_db_path  # noqa: E402  T-1251: the ideas store's place, from its owner
 
 GROUPS = ("limits", "rules", "engine", "alerts", "data", "ops", "safety")
 # T-887: no 1R, daily budget, trades-per-day or opening-window tile (personal rules removed, T-882 / T-874)
@@ -60,9 +60,9 @@ def live_budget(now=None) -> dict | None:
     if not path.is_file():
         return None
     try:
-        from market_contracts import risk_config
-        from orchestrator import capital_snapshot, risk_budget
-        from orchestrator.storage import Repository
+        from shared.contracts import risk_config
+        from ideas import capital_snapshot, risk_budget
+        from ideas.storage import Repository
         capital_snapshot.bind(Repository(path))
         cfg = risk_config.load_config()
         cap = capital_snapshot.capital(cfg, None, "Kite margins not read yet", now or datetime.now(timezone.utc))

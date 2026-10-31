@@ -1,6 +1,6 @@
 # T-828 (paper ledger, owner go-ahead 16 Oct 2026): which config values ARE each strategy family's rules.
 #
-# orchestrator/rule_version.py hashes exactly these values (parsed, so comments and edits elsewhere never change it)
+# ideas/rule_version.py hashes exactly these values (parsed, so comments and edits elsewhere never change it)
 # into a per-family rule_version stamped on every idea event, so a change to one family's rules starts a NEW sample
 # for that family only and samples of different versions are never pooled (T-830 scoring).
 #
@@ -10,7 +10,7 @@
 # T-830) and early_exit.yaml (warnings; they never change a lifecycle outcome).
 #
 # Kept apart from strategies.yaml on purpose: that file is part of the backtest gate's config version
-# (replay_lab/backtest/gate_store.py), and editing this declaration must not void the gate cache.
+# (backtest/core/gate_store.py), and editing this declaration must not void the gate cache.
 schema_version: 1
 families:
   STAGED_BREAKOUT: &staged

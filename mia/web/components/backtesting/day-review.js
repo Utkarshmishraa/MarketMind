@@ -85,7 +85,7 @@ export function cardDetail(c, barSources = null) {
   return {
     facts: [
       ['Contract', `${c.contract || c.symbol} · ${c.direction}`],
-      ['Idea family', familyName(c.family)],
+      ['Idea type', familyName(c.family)],
       ['Time (IST)', istDateTime(c.time) || 'not stored'],
       ['On the Desk', c.state_words],
       ['Card levels', `entry ${price(c.levels?.entry)} · stop ${price(c.levels?.stop)} · targets ${list(c.levels?.targets).map(price).join(' / ') || NO_VALUE}`],

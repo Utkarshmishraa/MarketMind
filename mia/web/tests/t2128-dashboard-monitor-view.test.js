@@ -5,10 +5,9 @@ import { describe, expect, it } from 'vitest';
 
 import { DASHBOARD_MONITOR_PATH, DESK_MONITOR_PATH, MONITOR_PATH } from '../components/alerts-global/monitor-paths.js';
 import { DATASETS } from '../hooks/query-core';
-import { toApprove, yourDayView } from '../components/dashboard/model.js';
+import { deskWaiting } from '../components/dashboard/model.js';
 import { monitorSymbols as mySymbols } from '../lib/story-match.js';
 
-const NOW = Date.parse('2026-10-29T05:00:00Z');
 const fullItem = (n) => ({
   event_id: `e${n}`, symbol: 'RELIANCE', title: `IDEA ${n} (SIMULATED)`, segment: 'FNO', status: 'PENDING',
   message: 'SIMULATED '.repeat(50), backtest: { view: 'summary', summary: { n: 3 } }, approval: { state: 'REFUSED' },
@@ -34,12 +33,12 @@ describe('the Dashboard reads its own monitor view', () => {
     expect(MONITOR_PATH).toBe('/api/orchestrator/monitor?mode=live&view=alerts');
   });
 
-  it('To approve, My day and my symbols read the same on the trimmed view as on the full body', () => {
+  // T-2507: the Dashboard reads only the waiting count and the symbols now (the To approve table and My day left)
+  it('the ideas waiting and my symbols read the same on the trimmed view as on the full body', () => {
     const full = body(fullItem, [{ position_id: 'p1', underlying: 'TCS', tradingsymbol: 'TCS26OCT4000CE', ltp: 12, pnl: 5 }]);
     const view = body(viewItem, [{ position_id: 'p1', underlying: 'TCS', tradingsymbol: 'TCS26OCT4000CE' }]);
-    expect(toApprove(view, NOW)).toEqual(toApprove(full, NOW));
-    expect(toApprove(view, NOW).top[0].facts.live).toBe(10.6);
-    expect(yourDayView(view)).toEqual(yourDayView(full));
+    expect(deskWaiting(view)).toEqual(deskWaiting(full));
+    expect(deskWaiting(view).count).toBe(6);
     expect(mySymbols(view)).toEqual(mySymbols(full));
     expect(mySymbols(view)).toEqual(['TCS', 'RELIANCE']);
   });

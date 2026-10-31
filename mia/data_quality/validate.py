@@ -15,9 +15,9 @@ def _continuous_window(day, kind: str = "STOCK") -> Optional[tuple[time, time]]:
     the day's own era, so Muhurat's 14:20 open is not ~305 "missing" bars from 09:15). Recorded history is judged by
     the times of the date's era (``any_day``: the bars prove the session even in a year whose holiday list is not
     verified); None when no era covers the date (callers must then say UNVERIFIED, never guess 09:15 / 15:30)."""
-    import market_schedule
+    import shared.session
     try:
-        return market_schedule.load().window(day, SEGMENT_FOR_KIND.get(kind, "CM_CAS"), any_day=True)
+        return shared.session.load().window(day, SEGMENT_FOR_KIND.get(kind, "CM_CAS"), any_day=True)
     except Exception:
         return None
 

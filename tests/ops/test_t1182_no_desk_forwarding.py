@@ -21,11 +21,11 @@ import yaml
 from architecture.index import NOTIFIER_TEXT, ROOT, index
 from architecture.rules import exceptions_of, result_for
 
-ORCH = ROOT / "mia" / "orchestrator"
+ORCH = ROOT / "mia" / "ideas"
 
 
 def _orchestrator_modules(root: Path = ROOT):
-    for path in sorted((root / "mia" / "orchestrator").rglob("*.py")):
+    for path in sorted((root / "mia" / "ideas").rglob("*.py")):
         rel = path.relative_to(root)
         if not {"tests", "__pycache__"} & set(rel.parts) and not path.name.startswith("test_"):
             yield path
@@ -65,7 +65,7 @@ def test_no_shipped_default_or_code_turns_forwarding_on():
     assert not [r.get("id") for r in rows if isinstance(r, dict)
                 and r.get("source", {}).get("name") in {"NOTIFICATION_FORWARDING_ENABLED", "NOTIFICATION_SERVICE_URL"}]
     assert not [r["id"] for r in rows if isinstance(r, dict) and r.get("source", {}).get("service") == "notifier"]
-    for rel in ("mia/orchestrator/.env.example",):
+    for rel in ("mia/ideas/.env.example",):
         text = (ROOT / rel).read_text(encoding="utf-8")
         assert not re.search(r"^\s*NOTIFICATION_(FORWARDING_ENABLED|SERVICE_URL)=", text, re.M), rel
     compose = yaml.safe_load((ROOT / "deploy/docker/compose.yaml").read_text(encoding="utf-8"))
@@ -101,12 +101,12 @@ def test_approved_rows_are_never_forwarded_even_with_the_retired_switch_on(tmp_p
     import httpx
     from fastapi.testclient import TestClient
 
-    from orchestrator.api import create_app
-    from orchestrator.storage import Repository
-    from orchestrator.tests.test_runtime import make_settings
+    from ideas.api import create_app
+    from ideas.storage import Repository
+    from ideas.tests.test_runtime import make_settings
 
     monkeypatch.setenv("NOTIFICATION_FORWARDING_ENABLED", "true")   # read by nothing since T-1183
-    from market_observability.service_token import ENV, HEADER, LOOPBACK_WRITE_HEADER   # T-1190: writes need the token
+    from shared.observability.service_token import ENV, HEADER, LOOPBACK_WRITE_HEADER   # T-1190: writes need the token
     (tmp_path / "service-token").write_text("t1182-token", encoding="utf-8")
     monkeypatch.setenv(ENV, str(tmp_path / "service-token"))
     settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)

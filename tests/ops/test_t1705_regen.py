@@ -53,7 +53,7 @@ def test_staged_paths_pick_their_generators():
     assert _names(regen.triggered(["docs/architecture/diagrams/services.svg"], gens)) == ["architecture"]
     assert _names(regen.triggered(["docs/board.json", "docs/BOARD.md"], gens)) == ["board"]
     assert "batches_table" in _names(regen.triggered(["mia/config/batches.yaml"], gens))
-    assert regen.triggered(["mia/orchestrator/api.py", "README.md"], gens) == []
+    assert regen.triggered(["mia/ideas/api.py", "README.md"], gens) == []
 
 
 def test_check_passes_on_the_committed_tree():

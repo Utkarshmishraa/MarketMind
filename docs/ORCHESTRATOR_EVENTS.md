@@ -12,9 +12,9 @@ Tests: `mia/tests/test_t586_desk_push.js`, `mia/web/tests/t586-data-hub.test.js`
 `mia/web/tests/e2e/t586-one-poller.spec.ts`. Polling stays
 the fallback and the source of the data: an event only says *what changed*, never *what it now is*.
 
-Code: `mia/orchestrator/events.py` (bus, store hooks), `mia/orchestrator/api.py` (`/api/orchestrator/events`),
-publish points in `mia/orchestrator/ideas/store.py`, `mia/orchestrator/inbox.py`, `mia/orchestrator/alert_acks.py`.
-Tests: `mia/orchestrator/tests/test_t586_change_events.py`.
+Code: `mia/ideas/events.py` (bus, store hooks), `mia/ideas/api.py` (`/api/orchestrator/events`),
+publish points in `mia/ideas/ideas/store.py`, `mia/ideas/inbox.py`, `mia/ideas/alert_acks.py`.
+Tests: `mia/ideas/tests/test_t586_change_events.py`.
 
 ## Endpoint
 
@@ -27,7 +27,7 @@ without `no-transform` Next's response compression gzips the proxied stream and 
   resume (for example after a page reload), pass `?last_event_id=<id>`. The header wins when both are present.
 - `GET /api/orchestrator/events/stats`: in-memory counters (`subscribers`, `peak_subscribers`, `connects`,
   `disconnects`, `published`, `changes`, `drops`, `resync_slow_consumer`, `resync_gap`, `replayed`, `seq`, `epoch`,
-  `ring_size`, `ring_oldest`, `queue_size`, `heartbeat_seconds`). The same counters go to market_observability as
+  `ring_size`, `ring_oldest`, `queue_size`, `heartbeat_seconds`). The same counters go to shared.observability as
   `sse_subscriber_connected`, `sse_subscriber_disconnected` and `sse_resync` (WARNING). These are throttled to one
   per event name every 30 s.
 
@@ -76,7 +76,7 @@ NIFTY decision engine):
 
 ## Alert ids (T-911)
 
-One alert service (`orchestrator/alerts/`) creates every alert. Each alert has a stable `alert_id`
+One alert service (`ideas/alerts/`) creates every alert. Each alert has a stable `alert_id`
 (`sha256(kind|subject|IST session)[:24]`); a repeat of the same alert in the same session is `alert_key = <alert_id>#n`.
 Every alert carries `data_as_of`, `data_age_s`, `data_source` and `expires_at` (tier TTL from `config/alerts.yaml`,
 `service.ttl_seconds` / `ttl_by_kind`). A repeat inside the kind's cooldown is stored as SUPPRESSED; an escalated or

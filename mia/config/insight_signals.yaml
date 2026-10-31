@@ -1,4 +1,4 @@
-# config/insight_signals.yaml — definitions and weights for the Kite-built Insight analytics (mia/insight_data/signals.py):
+# config/insight_signals.yaml — definitions and weights for the Kite-built Insight analytics (mia/market_data/signals.py):
 # /api/confluence/{symbol}, /api/signals/decision/{symbol}, /api/signals/smart-money/{symbol}.
 # EVERY number here is a conventional starting value, UNCALIBRATED: nothing has been fitted to outcomes. The responses list
 # each component with its value, vote and effective weight, so a score can always be traced back to these keys.

@@ -96,7 +96,7 @@ def _two_era_schedule(first_to: str, second_from: str, verified: tuple[str, str]
     text = ('schema_version: 1\nexchange: "NSE"\ntimezone: "Asia/Kolkata"\nholiday_calendar: "market_calendar.json"\n'
             "eras:\n" + era("ERA-NOW", "2026-09-07", f'"{first_to}"', "15:40", verified[0])
             + era("ERA-NEXT", second_from, "null", "15:45", verified[1]))
-    ms = gen.mm_policy.market_schedule(ROOT)
+    ms = gen.mm_policy.session_module(ROOT)
     sched = ms.parse_schedule(text, ROOT / "mia" / "config" / "market_calendar.json", "two-eras.yaml")
     assert not sched.errors, sched.errors
     return sched

@@ -1,14 +1,14 @@
 name: marketmind-prod   # owner 20 Oct: stacks are prod and dev
 
-# T-1602: the ONE quote-tape folder (quote_tape.TAPE_DIR_ENV). Every service that writes or reads the tape (decisions,
+# T-1602: the ONE quote-tape folder (quote_tape.TAPE_DIR_ENV). Every service that writes or reads the tape (ideas,
 # market-data, jobs) sets MIA_QUOTE_TAPE_DIR from this anchor and mounts replay-data at /opt/mia/replay_lab/data; 23 Oct
 # the jobs container lacked the reader's variable and every nightly paper-ledger / alert-review run saw no tape.
 x-quote-tape-dir: &quote-tape-dir /opt/mia/replay_lab/data/live_sessions
 
 # T-1640 (from T-1567, each service writes only its own store): the jobs-owned volume jobs-state, mounted read-write in
-# jobs only, at /var/lib/mia/jobs. The batches write here (and nowhere in another service's volume); decisions (paper
+# jobs only, at /var/lib/mia/jobs. The batches write here (and nowhere in another service's volume); ideas (paper
 # ledger, alert review, batch card, market events) and market-data (the archive its snapshot prune checks) mount it
-# read-only and find the files by the same variables, each path written once below. batch_scheduler/store_move.py
+# read-only and find the files by the same variables, each path written once below. jobs/store_move.py
 # copies the files from their old places once, at the first jobs start (the old files are kept).
 x-jobs-state-dir: &jobs-state-dir /var/lib/mia/jobs
 x-paper-ledger-db: &paper-ledger-db /var/lib/mia/jobs/orchestrator-paper-ledger.sqlite3
@@ -26,7 +26,7 @@ x-python-defaults: &python-defaults
     # the image), so a requirements change or a pruned layer cache downloads only what changed. Same files, same versions.
     # T-1749: the source comes from the `source` stage, which drops what no Python service runs (the web app, every
     # tests folder, the board). The image is then byte-identical for a commit that changed only those, so the deploy
-    # keeps the running container; BOARD.md goes only into the server (`server` target, its one reader).
+    # keeps the running container; BOARD.md goes only into the broker (`broker`, its one reader).
     dockerfile_inline: |
       FROM python:3.11-slim AS source
       COPY . /src
@@ -46,7 +46,7 @@ x-python-defaults: &python-defaults
       COPY --from=source /src /opt/mia
       RUN chown -R 10001:10001 /opt/mia/server/data
       USER 10001:10001
-      ENV PYTHONPATH=/opt/mia:/opt/mia/server
+      ENV PYTHONPATH=/opt/mia:/opt/mia/broker
       CMD ["python", "-c", "import time; time.sleep(3600)"]
     target: api
   user: "10001:10001"
@@ -58,14 +58,14 @@ x-python-defaults: &python-defaults
   restart: unless-stopped
   networks: [backend]
   environment: &python-environment
-    PYTHONPATH: /opt/mia:/opt/mia/server
+    PYTHONPATH: /opt/mia:/opt/mia/broker
     PYTHONDONTWRITEBYTECODE: "1"
     PYTHONUNBUFFERED: "1"
     MARKETMIND_DOCKER_NETWORK: "1"
     MIA_LOG_FORMAT: text   # T-1138: docker logs read as plain sentences; structured events go to the central collector
     MIA_KITE_LIMITER_DIR: /var/lib/mia/kite-limiter
     # T-770: the Operations collector, not each container's own loopback.
-    MARKET_TELEMETRY_URL: http://decisions:8001/api/operations/events
+    MARKET_TELEMETRY_URL: http://ideas:8001/api/operations/events
     # Provenance: the commit the image was built from (images carry no git), stamped on every decision.
     MARKETMIND_BUILD_SHA: ${MARKETMIND_BUILD_SHA:-}
   logging: &bounded-logging
@@ -75,7 +75,7 @@ x-python-defaults: &python-defaults
       max-file: "3"
 
 # T-2123: the runtime + pyarrow/duckdb/numba recipe of the jobs image (nightly jobs read the engine's Parquet bars,
-# T-780). The collector (live-signals) is no longer in this project: deploy/docker/compose.feed.yaml, its own project
+# T-780). The collector is no longer in this project: deploy/docker/compose.feed.yaml, its own project
 # <stack>-feed with its own build context, so no app deploy, rest of this project or --remove-orphans touches it.
 x-signal-stack-build: &signal-stack-build
     context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
@@ -102,7 +102,7 @@ x-signal-stack-build: &signal-stack-build
       COPY --from=source /src /opt/mia
       RUN chown -R 10001:10001 /opt/mia/server/data
       USER 10001:10001
-      ENV PYTHONPATH=/opt/mia:/opt/mia/server
+      ENV PYTHONPATH=/opt/mia:/opt/mia/broker
       CMD ["python", "-c", "import time; time.sleep(3600)"]
 
 services:
@@ -124,8 +124,8 @@ services:
         # T-1745: the Desk's shared logic lives in web/lib/desk-logic (no second folder to copy);
         # tests/ops/test_t1745_web_imports_stay_in_image.py fails when the web app imports from outside web/ and config/.
         # T-1810: no commit stamp in the build (it changed the image on every commit); the container's environment has it
-        ARG SERVER_INTERNAL_URL=http://server:8000
-        ARG ORCHESTRATOR_INTERNAL_URL=http://decisions:8001
+        ARG SERVER_INTERNAL_URL=http://broker:8000
+        ARG ORCHESTRATOR_INTERNAL_URL=http://ideas:8001
         ARG TRACKER_INTERNAL_URL=http://trades:8002
         ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 SERVER_INTERNAL_URL=$${SERVER_INTERNAL_URL} \
             ORCHESTRATOR_INTERNAL_URL=$${ORCHESTRATOR_INTERNAL_URL} TRACKER_INTERNAL_URL=$${TRACKER_INTERNAL_URL}
@@ -147,8 +147,8 @@ services:
         USER node
         CMD ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "0.0.0.0", "--port", "3000"]
       args:
-        SERVER_INTERNAL_URL: http://server:8000
-        ORCHESTRATOR_INTERNAL_URL: http://decisions:8001
+        SERVER_INTERNAL_URL: http://broker:8000
+        ORCHESTRATOR_INTERNAL_URL: http://ideas:8001
         TRACKER_INTERNAL_URL: http://trades:8002
     ports:
       - "127.0.0.1:${MARKETMIND_WEB_PORT:-4000}:3000"   # T-1603: environments.json prod port; the dev stack sets its own
@@ -185,17 +185,17 @@ services:
       # T-1810: the commit this container runs, shown by the ? menu and checked by the smoke (GET /api/shell/machine)
       MARKETMIND_BUILD_SHA: ${MARKETMIND_BUILD_SHA:?Run Run-Docker.ps1 first}
       PERF_CAPTURE_ENABLED: ${PERF_CAPTURE_ENABLED:-0}   # T-1661: deploy/ops.conf's dev perf capture switch (the page beacon)
-      SERVER_INTERNAL_URL: http://server:8000
-      ORCHESTRATOR_INTERNAL_URL: http://decisions:8001
+      SERVER_INTERNAL_URL: http://broker:8000
+      ORCHESTRATOR_INTERNAL_URL: http://ideas:8001
       TRACKER_INTERNAL_URL: http://trades:8002
       INSIGHT_DATA_INTERNAL_URL: http://market-data:8004
-      COLLECTOR_INTERNAL_URL: http://live-signals:8005   # T-1141: the top bar's WS status (the engine holds the Kite stream)
+      COLLECTOR_INTERNAL_URL: http://collector:8005   # T-1141: the top bar's WS status (the engine holds the Kite stream)
       MARKETMIND_ROLE: ${MARKETMIND_ROLE:-}
       # Per host (T-760): set by Run-Docker.ps1 -KiteRedirectUrl; unset = NOT CONFIGURED.
       MIA_KITE_REDIRECT_URL: ${MARKETMIND_KITE_REDIRECT_URL:-}
     depends_on:
-      server: {condition: service_healthy}
-      decisions: {condition: service_healthy}
+      broker: {condition: service_healthy}
+      ideas: {condition: service_healthy}
       trades: {condition: service_healthy}
       market-data: {condition: service_healthy}
     healthcheck:
@@ -213,10 +213,12 @@ services:
     cpus: 1
     logging: *bounded-logging
 
-  server:
-    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-server   # T-972: says what it does
+  # T-2508 R1 (owner 31 Oct 2026: names say the job): broker was `server` (code mia/broker, was mia/server). Its data
+  # keeps the old names: the server-state / server-candles volumes at /opt/mia/server/data (no data moves).
+  broker:
+    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-broker   # T-972: says what it does
     <<: *python-defaults
-    image: marketmind/server:${MARKETMIND_IMAGE_TAG:-prod}
+    image: marketmind/broker:${MARKETMIND_IMAGE_TAG:-prod}
     build:
       <<: *python-build
       target: api   # T-2358: no board in the image; the live board is the read-only docs bind below
@@ -241,11 +243,11 @@ services:
       MODELS_DIR: /opt/mia/server/data/models
       TICKERS_DIR: /opt/mia/server/data/tickers
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
-      AI_BASE_URL: http://decisions:8001
-      ORCHESTRATOR_URL: http://decisions:8001
-      ORCHESTRATOR_API_BASE_URL: http://decisions:8001
+      AI_BASE_URL: http://ideas:8001
+      ORCHESTRATOR_URL: http://ideas:8001
+      ORCHESTRATOR_API_BASE_URL: http://ideas:8001
       INSIGHT_DATA_INTERNAL_URL: http://market-data:8004
-      SIGNAL_ENGINE_URL: http://live-signals:8005
+      SIGNAL_ENGINE_URL: http://collector:8005
       # T-914: after a Kite login the server asks the Tracker for an immediate positions read.
       TRADE_TRACKER_URL: http://trades:8002
       # T-490: the server refuses the Kite login / token exchange unless this is 'live' (resolved on the host, T-917).
@@ -336,11 +338,13 @@ services:
     cpus: 1
     logging: *bounded-logging
 
-  decisions:
-    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-decisions   # T-972: says what it does
+  # T-2508 R1: ideas was `decisions` (code mia/ideas, was mia/orchestrator). The orchestrator-state volume keeps its
+  # name and its mount points (/var/lib/mia/orchestrator, /opt/mia/orchestrator/data); the web routes keep /api/orchestrator.
+  ideas:
+    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-ideas   # T-972: says what it does
     <<: *python-defaults
-    image: marketmind/decisions:${MARKETMIND_IMAGE_TAG:-prod}
-    command: [uvicorn, orchestrator.main:app, --host, 0.0.0.0, --port, "8001", --timeout-graceful-shutdown, "3"]
+    image: marketmind/ideas:${MARKETMIND_IMAGE_TAG:-prod}
+    command: [uvicorn, ideas.main:app, --host, 0.0.0.0, --port, "8001", --timeout-graceful-shutdown, "3"]
     environment:
       <<: *python-environment
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
@@ -351,8 +355,8 @@ services:
       # Kite history calls). Set 'measure' for one session to compare, the code default is kite_history.
       ORCHESTRATOR_UNDERLYING_BARS: engine
       ORCHESTRATOR_DB_PATH: /var/lib/mia/orchestrator/orchestrator.sqlite3
-      AI_BASE_URL: http://server:8000
-      SERVER_INTERNAL_URL: http://server:8000
+      AI_BASE_URL: http://broker:8000
+      SERVER_INTERNAL_URL: http://broker:8000
       TRADE_TRACKER_URL: http://trades:8002
       INSIGHT_DATA_BASE_URL: http://market-data:8004
       TRACKER_URL: http://trades:8002
@@ -362,7 +366,7 @@ services:
       MIA_PAPER_LEDGER_DB: *paper-ledger-db
       BATCH_SCHEDULER_STATE: *batch-state-file
       MARKET_EVENTS_DIR: *market-events-dir
-      SIGNAL_ENGINE_URL: http://live-signals:8005
+      SIGNAL_ENGINE_URL: http://collector:8005
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       AIAD_URL: http://ai:8766
       AIAD_CLIENT_TOKEN_FILE: /run/aiad/client-token
@@ -371,18 +375,18 @@ services:
       # Retry NSE fetch path; same address as jobs).
       MARKETMIND_WEB_URL: http://127.0.0.1:${MARKETMIND_WEB_PORT:-4000}
       WEB_INTERNAL_URL: http://web:3000
-      MARKET_EVENTS_BAN_PUSH_URL: http://decisions:8001/api/orchestrator/ban-list
+      MARKET_EVENTS_BAN_PUSH_URL: http://ideas:8001/api/orchestrator/ban-list
       # T-1211: scripts/go_no_go.py (Windows, scheduled 08:30) writes go-no-go-*.md to
       # local-data/docker/orchestrator-state/morning-check; the Desk pre-market checklist reads it from here.
       MARKETMIND_VERIFY_DIR: /var/lib/mia/orchestrator/morning-check
       # T-1276: the host watchdog (deploy/docker/watchdog.py) writes local-data/docker/watchdog/status.json every run;
       # the Watchdog card (orchestrator system_status) reads it here, read-only. The AI card words follow this host's AI mode.
       MARKETMIND_STATE_DIR: /var/lib/mia/watchdog
-      MARKETMIND_RESTART_REQUESTS_DIR: /var/lib/mia/restart-requests   # T-1519: the one file decisions writes for the watchdog
+      MARKETMIND_RESTART_REQUESTS_DIR: /var/lib/mia/restart-requests   # T-1519: the one file ideas writes for the watchdog
       MARKETMIND_AI_MODE: ${MARKETMIND_AI_MODE:-on-demand}
       MARKETMIND_WEB_PORT: ${MARKETMIND_WEB_PORT:-4000}   # T-1603: the published web port, for the Desk redirect (api.py web_desk_url)
       PERF_CAPTURE_ENABLED: ${PERF_CAPTURE_ENABLED:-0}   # T-1661: deploy/ops.conf's dev perf capture switch (/api/operations/slow)
-      # T-1392 Test a day: the run requests decisions writes (its own volume) and the run folders jobs writes (jobs-state,
+      # T-1392 Test a day: the run requests ideas writes (its own volume) and the run folders jobs writes (jobs-state,
       # read-only here); the change freeze from deploy/ops.conf FREEZE_START / FREEZE_END (Run-Docker.ps1; unset = the
       # whole trading day is held)
       MIA_TEST_DAY_REQUESTS_DIR: &test-day-requests /var/lib/mia/orchestrator/test-day/requests
@@ -415,7 +419,7 @@ services:
         volume:
           nocopy: true
       # T-762: the same folder at the code's default orchestrator/data path (market events, index constituents),
-      # which was read-only in the image, so the jobs service's writes and the decisions service's reads meet.
+      # which was read-only in the image, so the jobs service's writes and the ideas service's reads meet.
       - type: volume
         source: orchestrator-state
         target: /opt/mia/orchestrator/data
@@ -442,7 +446,7 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      # T-1519: System > Health's Restart button. decisions writes ONE request file here (pending.json) and nothing else;
+      # T-1519: System > Health's Restart button. ideas writes ONE request file here (pending.json) and nothing else;
       # the host watchdog reads it as untrusted data and runs the allow-listed `docker restart` itself. No container
       # gets the Docker socket; the outcome comes back through the read-only watchdog folder above (restarts.json).
       - type: bind
@@ -455,7 +459,7 @@ services:
         target: /opt/mia/replay_lab/data
         volume:
           nocopy: true
-      # T-1640: the jobs-owned store (paper ledger, batch state, market events), read-only: decisions never writes it
+      # T-1640: the jobs-owned store (paper ledger, batch state, market events), read-only: ideas never writes it
       - type: volume
         source: jobs-state
         target: *jobs-state-dir
@@ -463,7 +467,7 @@ services:
         volume:
           nocopy: true
     depends_on:
-      server: {condition: service_healthy}
+      broker: {condition: service_healthy}
       market-data: {condition: service_healthy}
     # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
     # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
@@ -486,16 +490,16 @@ services:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-trades   # T-972: says what it does
     <<: *python-defaults
     image: marketmind/trades:${MARKETMIND_IMAGE_TAG:-prod}
-    command: [uvicorn, trade_tracker.api:create_app, --factory, --host, 0.0.0.0, --port, "8002"]
+    command: [uvicorn, trades.api:create_app, --factory, --host, 0.0.0.0, --port, "8002"]
     environment:
       <<: *python-environment
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
-      SERVER_API_BASE_URL: http://server:8000
-      APPROVAL_INBOX_URL: http://decisions:8001/api/orchestrator/inbox/events
+      SERVER_API_BASE_URL: http://broker:8000
+      APPROVAL_INBOX_URL: http://ideas:8001/api/orchestrator/inbox/events
       TRACKER_DB_PATH: /var/lib/mia/tracker/tracker.sqlite3
-      ORCHESTRATOR_URL: http://decisions:8001
-      ORCHESTRATOR_API_BASE_URL: http://decisions:8001
-      SIGNAL_ENGINE_URL: http://live-signals:8005
+      ORCHESTRATOR_URL: http://ideas:8001
+      ORCHESTRATOR_API_BASE_URL: http://ideas:8001
+      SIGNAL_ENGINE_URL: http://collector:8005
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
@@ -510,7 +514,7 @@ services:
         volume:
           nocopy: true
     depends_on:
-      decisions: {condition: service_healthy}
+      ideas: {condition: service_healthy}
     # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
     # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
     # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
@@ -530,7 +534,7 @@ services:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-market-data   # T-972: says what it does
     <<: *python-defaults
     image: marketmind/market-data:${MARKETMIND_IMAGE_TAG:-prod}
-    command: [uvicorn, insight_data.api:create_app, --factory, --host, 0.0.0.0, --port, "8004"]
+    command: [uvicorn, market_data.api:create_app, --factory, --host, 0.0.0.0, --port, "8004"]
     environment:
       <<: *python-environment
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
@@ -539,7 +543,7 @@ services:
       MIA_MINUTE_HISTORY_DIR: /opt/mia/replay_lab/data/minute_history
       MIA_QUOTE_TAPE_DIR: *quote-tape-dir   # T-827: live option quotes for the off-hours replay
       MIA_ARCHIVE_DIR: *archive-dir         # T-1640: the nightly archive, read-only here (jobs-state)
-      SIGNAL_ENGINE_URL: http://live-signals:8005   # T-1314: option quotes from the engine's live ticks first, REST fallback
+      SIGNAL_ENGINE_URL: http://collector:8005   # T-1314: option quotes from the engine's live ticks first, REST fallback
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
@@ -570,7 +574,7 @@ services:
         volume:
           nocopy: true
       # T-1640: the nightly archive (written by the jobs batch insight_archive), read-only: the snapshot prune checks
-      # that a day is archived and verified before it deletes it (insight_data.archive.prune_blocker)
+      # that a day is archived and verified before it deletes it (market_data.archive.prune_blocker)
       - type: volume
         source: jobs-state
         target: *jobs-state-dir
@@ -578,7 +582,7 @@ services:
         volume:
           nocopy: true
     # T-1137 (owner 25 Oct): market-mirror is the only network the dev stack's web may join (compose.dev-mirror.yaml);
-    # on it only this container answers, so the dev web reaches market data and never server / decisions / trades
+    # on it only this container answers, so the dev web reaches market data and never broker / ideas / trades
     networks: [backend, kite-egress, market-mirror]
     # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
     # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
@@ -595,14 +599,14 @@ services:
     logging: *bounded-logging
 
   # T-762 (C-04): the after-close batches, F&O ban list and live-session recorder (the WSL systemd timers) for
-  # Docker on any host. batch_scheduler.loop runs each job as a child process on the mia/config/batches.yaml schedule.
+  # Docker on any host. jobs.loop runs each job as a child process on the mia/config/batches.yaml schedule.
   jobs:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-jobs   # T-972: says what it does
     <<: *python-defaults
     # The signal-stack build (runtime + pyarrow/duckdb): nightly jobs read the engine's Parquet bars (T-780).
     image: marketmind/jobs:${MARKETMIND_IMAGE_TAG:-prod}
     build: *signal-stack-build
-    command: [python, -m, batch_scheduler.loop]
+    command: [python, -m, jobs.loop]
     environment:
       <<: *python-environment
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
@@ -614,12 +618,12 @@ services:
       MARKET_EVENTS_DIR: *market-events-dir
       MIA_ARCHIVE_DIR: *archive-dir
       MIA_BUDGET_REPORT_DIR: /var/lib/mia/jobs/budget_reports
-      SCHEDULER_ORCHESTRATOR_URL: http://decisions:8001
+      SCHEDULER_ORCHESTRATOR_URL: http://ideas:8001
       SCHEDULER_HEARTBEAT: /tmp/scheduler-heartbeat
-      MARKET_EVENTS_BAN_PUSH_URL: http://decisions:8001/api/orchestrator/ban-list
-      AI_BASE_URL: http://server:8000
-      SERVER_INTERNAL_URL: http://server:8000
-      ORCHESTRATOR_URL: http://decisions:8001
+      MARKET_EVENTS_BAN_PUSH_URL: http://ideas:8001/api/orchestrator/ban-list
+      AI_BASE_URL: http://broker:8000
+      SERVER_INTERNAL_URL: http://broker:8000
+      ORCHESTRATOR_URL: http://ideas:8001
       INSIGHT_DATA_BASE_URL: http://market-data:8004
       INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
@@ -628,7 +632,7 @@ services:
       MIA_QUOTE_TAPE_DIR: *quote-tape-dir
       MIA_MINUTE_HISTORY_DIR: /opt/mia/replay_lab/data/minute_history
       MIA_SIGNAL_DATA_DIR: /opt/mia/replay_lab/data/market_minds
-      SIGNAL_ENGINE_URL: http://live-signals:8005
+      SIGNAL_ENGINE_URL: http://collector:8005
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       # T-1470 / T-1454: alert_review and traded_contracts read the owner's trades from the Tracker's read API over the
       # backend network (without it the jobs fell back to 127.0.0.1:8002 inside their own container and read no trades)
@@ -636,10 +640,10 @@ services:
       # T-1540: the batches import the ideas store, which hands idea events to AIAD validation. AIAD_CLIENT_TOKEN_FILE is
       # not set here, so validation stays off in jobs; the address is still the real one, not 127.0.0.1:8766 in this container.
       AIAD_URL: http://ai:8766
-      # T-1206: the loop's knowledge-intake request (batch_scheduler.aiad_intake) alone reads the client token, by its own
+      # T-1206: the loop's knowledge-intake request (jobs.aiad_intake) alone reads the client token, by its own
       # variable (so the validation above stays off)
       SCHEDULER_AIAD_TOKEN_FILE: /run/aiad/client-token
-      # T-1392 Test a day: the requests (decisions' volume, read-only here) and the run folders this service writes
+      # T-1392 Test a day: the requests (ideas' volume, read-only here) and the run folders this service writes
       MIA_TEST_DAY_REQUESTS_DIR: *test-day-requests
       MIA_TEST_DAY_RUNS_DIR: *test-day-runs
       MIA_FREEZE_START: ${MIA_FREEZE_START:-}
@@ -670,7 +674,7 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      # T-1640: the decisions store, READ-ONLY (the batches read its databases; decisions keeps them open, so their WAL
+      # T-1640: the ideas store, READ-ONLY (the batches read its databases; ideas keeps them open, so their WAL
       # files exist for a read-only reader). Mounted at both paths the code uses (ORCHESTRATOR_DB_PATH and the
       # orchestrator/data default of the research tools). The store's old jobs files are the copy source of store_move.
       - type: volume
@@ -716,7 +720,7 @@ services:
           create_host_path: true
     networks: [backend, kite-egress]
     depends_on:
-      decisions: {condition: service_healthy}
+      ideas: {condition: service_healthy}
       market-data: {condition: service_healthy}
     # Batch jobs (backtests) are CPU heavy: keep them from starving the live services. 17 Oct: the backtest-result
     # rebuild hit 3 GB and thrashed (equity phase, 50 of 755 symbols in ~45 min); heavy jobs run after the close, when the
@@ -792,7 +796,7 @@ services:
       AIAD_DATA_DIR: /var/lib/aiad
       AIAD_BIND_HOST: 0.0.0.0
       AIAD_SERVICE_HOST: ai
-      AIAD_MIA_URL: http://decisions:8001   # T-1881: without it the evidence intake asked 127.0.0.1 (the ai container itself)
+      AIAD_MIA_URL: http://ideas:8001   # T-1881: without it the evidence intake asked 127.0.0.1 (the ai container itself)
       AIAD_OLLAMA_URL: http://host.docker.internal:11434
       AIAD_OLLAMA_DOCKER_HOST: "1"
       AIAD_OLLAMA_HOST: windows_host

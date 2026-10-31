@@ -2,8 +2,8 @@
 that service, in off-market hours") and T-2099 (owner 29 Oct: the night rest stops both projects and the local AI; the
 host watchdog starts everything again on a trading morning, also after a PC restart; the owner only logs in to Kite).
 
-* the collector (live-signals) runs in its own compose project <stack>-feed with its own image and build context (the
-  import closure of signal_engine), on the app project's network and volumes (external), with a LIVENESS healthcheck;
+* the collector runs in its own compose project <stack>-feed with its own image and build context (the
+  import closure of collector), on the app project's network and volumes (external), with a LIVENESS healthcheck;
 * the watchdog never restarts it (an alert instead), also not for a capture-down state in session (T-2067);
 * MM_NOW is honoured only under tests (review 26 Oct #7);
 * the morning start: from deploy/ops.conf MORNING_START (a schedule anchor) on a session day until that day's night rest.
@@ -40,16 +40,16 @@ COMPOSE = yaml.safe_load((ROOT / "deploy" / "docker" / "compose.yaml").read_text
 FEED = yaml.safe_load((ROOT / "deploy" / "docker" / "compose.feed.yaml").read_text(encoding="utf-8"))
 
 SERVICES = json.loads((ROOT / "deploy" / "docker" / "services.json").read_text(encoding="utf-8"))["services"]
-IST = timezone(timedelta(hours=5, minutes=30))   # fixture clocks only (the code reads market_schedule)
+IST = timezone(timedelta(hours=5, minutes=30))   # fixture clocks only (the code reads shared.session)
 
 
 # ---------------------------------------------------------------- the feed project
 def test_the_collector_is_its_own_project_with_its_own_context_on_the_same_network_and_volumes():
-    assert "live-signals" not in COMPOSE["services"]
-    assert [s["name"] for s in SERVICES if s.get("project") == "feed"] == ["live-signals"]
-    ls = FEED["services"]["live-signals"]
+    assert "collector" not in COMPOSE["services"]
+    assert [s["name"] for s in SERVICES if s.get("project") == "feed"] == ["collector"]
+    ls = FEED["services"]["collector"]
     assert ls["build"]["context"].startswith("${MARKETMIND_FEED_CONTEXT")       # never the shared mia/ context
-    assert ls["container_name"].endswith("-live-signals") and ls["image"].startswith("marketmind/live-signals:")
+    assert ls["container_name"].endswith("-collector") and ls["image"].startswith("marketmind/collector:")
     assert FEED["networks"]["backend"] == {"external": True, "name": "${MARKETMIND_NAME_PREFIX:-marketmind-prod}_backend"}
     for key, vol in FEED["volumes"].items():
         assert vol["external"] is True and vol["name"] == "${MARKETMIND_NAME_PREFIX:-marketmind-prod}-" + key
@@ -64,14 +64,14 @@ def test_the_collector_is_its_own_project_with_its_own_context_on_the_same_netwo
 def test_the_feed_context_holds_only_the_collectors_import_closure_and_it_imports(tmp_path):
     out = tmp_path / "feed"
     n, m = fc.build(ROOT / "mia", out)
-    assert (out / "signal_engine" / "__main__.py").is_file() and (out / "requirements" / "runtime.lock.txt").is_file()
+    assert (out / "collector" / "__main__.py").is_file() and (out / "requirements" / "runtime.lock.txt").is_file()
     assert (out / "config").is_dir()
-    for app in ("orchestrator/api.py", "server", "web", "trade_tracker", "insight_data/api.py"):
+    for app in ("ideas/api.py", "broker", "web", "trades", "market_data/api.py"):
         assert not (out / app).exists(), app                                   # app code never enters the image
     assert not list(out.rglob("tests"))
     if sys.platform.startswith("linux"):   # the deployed interpreter: every collector module imports from the context alone
         mods = sorted(p.relative_to(out).with_suffix("").as_posix().replace("/", ".")
-                      for p in (out / "signal_engine").glob("*.py") if p.name != "__init__.py")
+                      for p in (out / "collector").glob("*.py") if p.name != "__init__.py")
         code = ("import importlib, sys; sys.path[:0] = [sys.argv[1]];\n"
                 "for name in sys.argv[2:]:\n m = importlib.import_module(name)\n"
                 " assert m.__file__.startswith(sys.argv[1]), (name, m.__file__)\n")
@@ -96,15 +96,15 @@ def rows(**over):
 def test_an_unhealthy_collector_is_a_handover_never_a_restart():
     state = {}
     for _ in range(4):
-        actions, state = wd.decide(rows(live_signals={"health": "unhealthy"}), state, 0.0)
+        actions, state = wd.decide(rows(collector={"health": "unhealthy"}), state, 0.0)
     assert not [a for a in actions if a["action"] == "restart"]
-    (a,) = [a for a in actions if a["service"] == "live-signals"]
+    (a,) = [a for a in actions if a["service"] == "collector"]
     assert a["action"] == "handover" and "never restarts the collector" in a["reason"]
-    # a decisions problem is still healed as before (the rule is the collector's only)
+    # a ideas problem is still healed as before (the rule is the collector's only)
     state = {}
     for _ in range(3):
-        actions, state = wd.decide(rows(decisions={"health": "unhealthy"}), state, 0.0)
-    assert [a["action"] for a in actions if a["service"] == "decisions"] == ["restart"]
+        actions, state = wd.decide(rows(ideas={"health": "unhealthy"}), state, 0.0)
+    assert [a["action"] for a in actions if a["service"] == "ideas"] == ["restart"]
 
 
 def test_a_capture_down_collector_in_session_is_one_stream_incident_and_no_restart():
@@ -116,17 +116,17 @@ def test_a_capture_down_collector_in_session_is_one_stream_incident_and_no_resta
     actions += wd.stream_actions(healthy, lambda name: body)
     assert not [a for a in actions if a["action"] == "restart"]
     incidents = wd.service_incidents({}, actions, healthy, "2026-10-29T05:00:00+00:00", in_session=True)
-    assert list(incidents) == ["live-signals:stream"] and incidents["live-signals:stream"]["restart_offer"] is False
+    assert list(incidents) == ["collector:stream"] and incidents["collector:stream"]["restart_offer"] is False
 
 
 def test_an_owner_restart_of_the_collector_in_session_is_refused_even_when_confirmed():
     now = datetime(2026, 10, 29, 5, 0, tzinfo=timezone.utc)
-    req = {"id": "a" * 16, "service": "live-signals", "requested_at": now.isoformat(), "reason": "stuck",
+    req = {"id": "a" * 16, "service": "collector", "requested_at": now.isoformat(), "reason": "stuck",
            "confirm_in_session": True, "by": "owner"}
-    d = wd.owner_restart_decision(req, now, in_session=True, recent=[], budget=2, present={"live-signals"},
+    d = wd.owner_restart_decision(req, now, in_session=True, recent=[], budget=2, present={"collector"},
                                   freeze=("08:15", "15:45"))
     assert d["outcome"] == "refused" and "collector" in d["reason"]
-    off = wd.owner_restart_decision(req, now, in_session=False, recent=[], budget=2, present={"live-signals"},
+    off = wd.owner_restart_decision(req, now, in_session=False, recent=[], budget=2, present={"collector"},
                                     freeze=("08:15", "15:45"))
     assert off["outcome"] == "restart"
 
@@ -230,8 +230,8 @@ class FakeHost:
         self.commands.append(argv)
         if argv[:2] == ["docker", "ps"]:
             project = argv[3].split("=", 2)[-1]
-            names = ["live-signals"] if project.endswith("-feed") else [s["name"] for s in SERVICES
-                                                                         if s["tier"] == 1 and s["name"] != "live-signals"]
+            names = ["collector"] if project.endswith("-feed") else [s["name"] for s in SERVICES
+                                                                         if s["tier"] == 1 and s["name"] != "collector"]
             return 0, "\n".join(f"{n} Up 1 minute (healthy)" for n in names)
         return 0, ""
 

@@ -36,7 +36,7 @@ problems) → `docs/CURRENT_STATE.md` → `docs/BOARD.md` (status block + your t
 - **No order execution.** `place_order`, `modify_order` and `cancel_order` are never called. Kite MCP is limited
   to a read-only allowlist.
 - **No credential exposure.** Secrets live only on the machine, in the server's Kite env file
-  (`SERVER_KITE_ENV_FILE`: `/opt/mia/server/data/.env.local` in the server container, on the host
+  (`SERVER_KITE_ENV_FILE`: `/opt/mia/server/data/.env.local` in the broker container, on the host
   `local-data/docker/server-state/.env.local`). Never read, print, log or commit them.
 - **Safe defaults stay on.** MarketMind has no order code and Kite is limited to a read-only allowlist; approval
   checks every alert's quality before it is shown as takeable; a strategy family goes live only when certified and
@@ -52,21 +52,21 @@ problems) → `docs/CURRENT_STATE.md` → `docs/BOARD.md` (status block + your t
   primary-source citation (URL, title, retrieved date) in the settings registry or `strategies.yaml`, otherwise it is
   UNVALIDATED / UNCALIBRATED. The guards in `tests/ops/architecture` (run on every develop push) must never be weakened
   to pass: move the code to its owner, or add a reasoned, ticketed exception for the owner to review.
-- **Shared plumbing.** Logging goes only through `market_observability`. SQLite connections go only through
+- **Shared plumbing.** Logging goes only through `shared.observability`. SQLite connections go only through
   `connect_db()` or `Repository.connect()` (WAL + busy_timeout).
 - **Gates.** Alert-quality gates fail CLOSED. Personal limits are advisory, never gates (D-006).
 - **No Kite on the dev machine.** A dev machine never logs in to Kite: Kite allows one session per API key, so a login
   there would log the live machine out.
 - **Every process is time-aware (owner, 24 Oct 2026).** Any decision that depends on the time of day reads the one
-  session owner `mia/market_schedule.py` (session state, pre-open, close and bar finality, holidays, special sessions;
-  IST via `orchestrator.clock`), never its own clock rule or a hard-coded time. Off-market a service serves its last
+  session owner `mia/shared/session.py` (session state, pre-open, close and bar finality, holidays, special sessions;
+  IST via `ideas.clock`), never its own clock rule or a hard-coded time. Off-market a service serves its last
   good data labelled and never blocks a read on a source that cannot change; in session freshness rules apply; an
   unverified day fails closed.
 - **Change freeze.** No changes 08:15–15:45 IST on trading days (one window: `deploy/ops.conf` FREEZE_START/END);
   releases any other time, night included. The hotfix lane (`scripts/mm.ps1 hotfix`) is for urgent fixes inside it.
-- **Data collection is never touched by a deploy (owner, 28-29 Oct 2026, T-2123).** The collector (live-signals) runs
+- **Data collection is never touched by a deploy (owner, 28-29 Oct 2026, T-2123).** The collector runs
   in its own compose project `<stack>-feed` with its own image; `scripts/mm.ps1 deploy collector <sha>` is the ONLY way
-  to change it, refused 08:15–15:45 IST on trading days (market_schedule) with no override. No app deploy, rollback,
+  to change it, refused 08:15–15:45 IST on trading days (shared.session) with no override. No app deploy, rollback,
   `--remove-orphans` or watchdog restart touches it; a capture problem is an alert, never an automatic restart. The
   night rest after the after-close chain stops everything (both projects, Ollama; never the PC) and the host watchdog
   starts it all again on a trading morning (MORNING_START) or after a PC restart; the owner's only step is the Kite

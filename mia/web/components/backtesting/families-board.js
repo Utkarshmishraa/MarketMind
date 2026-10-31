@@ -1,6 +1,6 @@
 // T-2491 (owner 30 Oct 2026 night: "look at the screen and understand what has to be done ... club them, show similar
 // details in the same places ... too complex"): the Backtest › Idea families board model. Pure (unit-tested in
-// tests/t2491-backtest-board.test.jsx). Input: the one read GET /api/orchestrator/backtest/families (the latest COMPLETE
+// tests/t2491-backtest-board.test.jsx). The long run by market trend is each idea type's drawer only (T-2507). Input: the one read GET /api/orchestrator/backtest/families (the latest COMPLETE
 // nightly run per idea family and side, freshness, rules version, recent windows, judged_exit (T-2421) and
 // closest_to_certified (T-2432)). It ranks, labels and places the server's figures; it computes no statistic of its own
 // and unknown stays unknown (never 0). REPLAY figures, advisory (D-011); nothing here approves, sizes or places a trade.
@@ -11,7 +11,6 @@
 //   certChecklist   closest to certified as a checklist: each failing check, have / need (no prose)
 //   attention       what is wrong (results not current, older rules, partial data, recent rows missing) in short lines
 //   statusLine      the one line under the KPIs: exit judged, results through, run time (replaces the "How current" card)
-//   trendMatrix     family x market trend (long run), signed rupees
 import {familyName, moneyOrUnknown, shareOrUnknown} from './model';
 import {closestView, shortDay} from './backtest-screens';
 import {backtestStatus} from '@/lib/ui-core/backtest-status.js';
@@ -21,11 +20,11 @@ const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const count = n => Number(n || 0).toLocaleString('en-IN');
 const toneOf = v => (v === null ? 'none' : v > 0 ? 'gain' : v < 0 ? 'loss' : 'none');
 
-/** Certification state as a short chip: word + tone (never colour alone). */
+/** The test result as a short chip: word + tone (never colour alone). T-2507: "Certified" reads "Passed all tests". */
 export const CERT_CHIP = {
-  CERTIFIED: {word: 'Certified', tone: 'ok'},
+  CERTIFIED: {word: 'Passed all tests', tone: 'ok'},
   REJECTED: {word: 'Failed holdout', tone: 'act'},
-  NOT_CERTIFIED: {word: 'Not certified', tone: 'info'},
+  NOT_CERTIFIED: {word: 'Not passed yet', tone: 'info'},
 };
 export const certChip = c => CERT_CHIP[c] || {word: 'Not known', tone: 'info'};
 
@@ -72,14 +71,6 @@ export function rangeScale(rows) {
 /** Where a figure sits on the shared bar, in percent from the left (0 = the middle). */
 export const barPos = (v, max) => (max ? Math.max(0, Math.min(100, 50 + (v / max) * 50)) : 50);
 
-/** The counts the KPI strip shows: tested, making money, losing money, certified. */
-export function familyCounts(body) {
-  const rows = list(body?.families);
-  const tested = rows.filter(r => num(r.expectancy_rs) !== null);
-  return {total: rows.length, tested: tested.length, made: tested.filter(r => r.expectancy_rs > 0).length,
-    lost: tested.filter(r => r.expectancy_rs < 0).length, certified: rows.filter(r => r.certification === 'CERTIFIED').length};
-}
-
 const CHECK_NUM = v => (Math.round(v * 100) / 100).toLocaleString('en-IN');
 /** One check's have / need in figures (kind from the server: rupees, share, p, count, text). */
 export function checkFigures(c) {
@@ -92,8 +83,9 @@ export function checkFigures(c) {
 }
 
 /**
- * T-2432 as a checklist: the cells in the server's order (fewest failing checks first), each failing check with what it
- * has and what certification needs. `state`: missing (an answer from before T-2432: no card), na, empty, ok.
+ * T-2432 as a checklist: the cells in the server's order (fewest failing tests first), each failing test with what it
+ * has and what passing needs; `missing` names the tests still missing (T-2507: the card says it in one line, the
+ * have / need table is the drawer's). `state`: missing (an answer from before T-2432: no card), na, empty, ok.
  */
 export function certChecklist(body, limit = 3) {
   const v = closestView(body, limit);
@@ -101,7 +93,7 @@ export function certChecklist(body, limit = 3) {
   return {
     state: v.state, reason: v.reason || null, old: v.old || null, more: v.more, bar: v.bar || null, basis: v.basis || null,
     rows: v.rows.map((r, i) => ({key: r.key, rank: r.rank, title: r.title, evidence: r.evidence, stage: r.stage,
-      failing: raw[i]?.failing ?? r.checks.length,
+      failing: raw[i]?.failing ?? r.checks.length, missing: list(raw[i]?.checks).map(c => c.label).join(', ') || 'not stated',
       checks: list(raw[i]?.checks).map(c => ({id: c.id, label: c.label, ...checkFigures(c)}))})),
   };
 }
@@ -129,20 +121,4 @@ export function attention(body) {
   if (body.state === 'OLDER_VERSION' && body.judged_exit) out.push({id: 'exit', text: `The rules now judge the ${body.judged_exit}; these figures may have judged another exit.`});
   if (body.recent && body.recent.state !== 'OK') out.push({id: 'recent', text: `Last 20 / 60 sessions not available: ${body.recent.reason || 'no reason given'}.`});
   return out;
-}
-
-const TRENDS = [['TREND_UP', 'Up'], ['RANGE', 'Sideways'], ['TREND_DOWN', 'Down']];
-/** Family x market trend (the long run split by the NIFTY daily trend), signed rupees per trade; unknown stays empty. */
-export function trendMatrix(body) {
-  const fams = list(body?.families).filter(f => list(f.by_regime).length);
-  if (!fams.length) return null;
-  return {cols: TRENDS.map(([id, label]) => ({id, label})),
-    rows: familyRows({families: fams}).map(r => {
-      const f = fams.find(x => `${x.family}-${x.side}` === r.key);
-      return {key: r.key, title: r.title, cells: TRENDS.map(([id]) => {
-        const g = list(f.by_regime).find(x => x.regime === id);
-        const v = num(g?.expectancy_rs);
-        return {id, text: v === null ? '—' : moneyOrUnknown(v), tone: toneOf(v), trades: g ? count(g.trades) : null};
-      })};
-    })};
 }

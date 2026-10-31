@@ -3,7 +3,7 @@
 // Read-only Playwright smoke of the LIVE stack after a deploy: every page loads, renders content, throws no uncaught
 // error, and serves the deployed build. Any non-GET request from the pages is aborted, so the smoke can never write,
 // approve or order. T-1275: plus ONE write that changes nothing (scripts/smoke-write-probe.cjs: POST along the browser's
-// path through the web write proxy, refused by decisions at body validation); it fails the smoke when browser writes do
+// path through the web write proxy, refused by ideas at body validation); it fails the smoke when browser writes do
 // not reach the backend with the service token (the T-1273 defect: every write answered the proxy's own 404).
 // T-1539: a page whose /api or /mia-backend read still answers 5xx after one retry FAILS the smoke (5xx was only a
 // console warning, so a deploy with a broken API passed); requests that failed in the browser (net::ERR_FAILED ...)
@@ -71,12 +71,12 @@ function isApiRead(url, base) {
   } catch { return false; }
 }
 
-/** A 503 the services give BY DESIGN while the market session is closed or Kite is logged out (decisions'
+/** A 503 the services give BY DESIGN while the market session is closed or Kite is logged out (ideas'
  * tracker_quotes, candle and broker-session routes): an honest state, recorded as a warning, not a broken deploy. */
 const HONEST_503 = /market session is not active|market hours|kite|broker session|credentials unavailable/i;
 /** T-1699 (24 Oct 12:12: `mm dev up` served the local copy but reported FAILED): on an environment without a Kite login
  * (environments.json kite_login false, the dev stack) the instrument catalogues have no source BY DESIGN: the server's
- * index catalogue ("Index catalogue unavailable; check broker connection") and decisions' watch catalogue ("Insight
+ * index catalogue ("Index catalogue unavailable; check broker connection") and ideas' watch catalogue ("Insight
  * instrument catalogue unavailable (503)"). Production, where Kite is expected, keeps failing on them. */
 const NO_KITE_503 = /check broker connection|instrument catalogue unavailable/i;
 const isHonestUnavailable = (status, detail, kiteLogin = KITE_LOGIN) => status === 503

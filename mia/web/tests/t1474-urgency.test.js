@@ -39,9 +39,9 @@ describe('T-1474 one urgency scale', () => {
       .toEqual([ids[2], ids[1], ids[0], ...ids.slice(3)]);
   });
 
-  // T-2322: + the "Option chain · all indices" card (oichain)
+  // T-2507 (design 8.2): Ideas on the Desk, the one phase card, the NIFTY plan, the index cards, Events, Sectors, Moves, heatmap
   it('defines every Dashboard card once for each market phase', () => {
-    const expected = ['approve', 'brief', 'pre', 'niftyplan', 'recap', 'n50', 'bank', 'breadth', 'oichain', 'plan', 'sectors', 'moves', 'news', 'heat'];
+    const expected = ['desk', 'phase', 'niftyplan', 'n50', 'bank', 'events', 'sectors', 'moves', 'heat'];
     for (const phase of ['preopen', 'session', 'closed']) {
       const order = pageOrder('dashboard', phase);
       expect([...order].sort()).toEqual([...expected].sort());

@@ -27,6 +27,6 @@ def test_secret_files_are_ignored(path):
     assert ignored(path), path
 
 
-@pytest.mark.parametrize("path", ["deploy/x.env.example", "mia/orchestrator/.env.example"])
+@pytest.mark.parametrize("path", ["deploy/x.env.example", "mia/ideas/.env.example"])
 def test_templates_are_not_ignored(path):
     assert not ignored(path), path

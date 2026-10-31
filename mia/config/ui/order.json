@@ -38,54 +38,9 @@
     ]
   },
   "dashboard": {
-    "preopen": [
-      "approve",
-      "brief",
-      "pre",
-      "niftyplan",
-      "recap",
-      "n50",
-      "sectors",
-      "moves",
-      "bank",
-      "breadth",
-      "oichain",
-      "plan",
-      "news",
-      "heat"
-    ],
-    "session": [
-      "approve",
-      "niftyplan",
-      "recap",
-      "n50",
-      "sectors",
-      "moves",
-      "bank",
-      "breadth",
-      "oichain",
-      "plan",
-      "news",
-      "heat",
-      "brief",
-      "pre"
-    ],
-    "closed": [
-      "approve",
-      "recap",
-      "niftyplan",
-      "n50",
-      "sectors",
-      "moves",
-      "bank",
-      "breadth",
-      "oichain",
-      "plan",
-      "news",
-      "heat",
-      "brief",
-      "pre"
-    ]
+    "preopen": ["desk", "phase", "niftyplan", "n50", "bank", "events", "sectors", "moves", "heat"],
+    "session": ["desk", "niftyplan", "n50", "bank", "events", "sectors", "moves", "heat", "phase"],
+    "closed": ["desk", "phase", "niftyplan", "n50", "bank", "events", "sectors", "moves", "heat"]
   },
   "options": {
     "preopen": [

@@ -111,7 +111,7 @@ test('flood mode: ACTION alerts grouped by type all day; CRITICAL never grouped;
   assert.deepEqual(fl.looseOpen.map(g => g.id), ['d1']);
 });
 
-// T-1525: the shared fixture review a Tracker sends on a closed leg (trade_tracker/personal_trades.py closed_rule_review);
+// T-1525: the shared fixture review a Tracker sends on a closed leg (trades/personal_trades.py closed_rule_review);
 // the Desk row, its case step and the Review card render these checks and judge no rule themselves.
 const TRACKER_REVIEW = {verdict: 'RULES_BROKEN', broken: ['exitStop'], learn: 'Exit past the stop cost ₹312.00 (0.30 trade R): exit with a limit order when the stop is reached.',
   checks: [{id: 'stop', label: 'Stop recorded at entry', status: 'KEPT', detail: 'MIA rule stop 76.60'},

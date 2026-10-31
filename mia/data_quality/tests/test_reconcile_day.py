@@ -5,7 +5,7 @@ import json
 from datetime import date, datetime, timedelta, timezone
 
 from data_quality import reconcile_day
-from signal_engine.types import Bar
+from collector.types import Bar
 
 IST = timezone(timedelta(hours=5, minutes=30))
 DAY = date(2026, 10, 15)

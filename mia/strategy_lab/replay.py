@@ -2,7 +2,7 @@
 
     python -m strategy_lab.replay --history-dir replay_lab/data/minute_history/minute --from 2026-09-01 --to 2026-10-14
 
-Same path as live: 1m -> complete 5m/15m bars (signal_engine.bars.aggregate), the engine's own IndicatorSeries, and
+Same path as live: 1m -> complete 5m/15m bars (collector.bars.aggregate), the engine's own IndicatorSeries, and
 ``evaluate_bar`` on every closed 5m bar with only that day's bars up to it (causal). The first CANDIDATE per strategy,
 symbol, direction and day is traded on the NEXT 5m bar's open (realistic order timing); it exits at the first target
 (1R), the invalidation (checked first when both fall in one bar), or the close of the bar ending at ``last_exit``.
@@ -20,9 +20,9 @@ from pathlib import Path
 from statistics import mean
 from typing import Iterable, Optional
 
-from signal_engine.bars import aggregate
-from signal_engine.indicators import IndicatorSeries
-from signal_engine.warmup import load_minute_history
+from collector.bars import aggregate
+from collector.indicators import IndicatorSeries
+from collector.warmup import load_minute_history
 
 from strategy_lab.spec import load_specs
 from strategy_lab.stats import bootstrap_ci  # noqa: F401  (re-exported: the one session bootstrap)

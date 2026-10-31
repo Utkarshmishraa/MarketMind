@@ -1,9 +1,9 @@
 """T-1532: the host watchdog does less per run (every minute): the redactor loads once per process, ops.conf is read by
-the one parser (scripts/mm_policy.py), the decisions readiness probe (a `docker exec`) runs at most every
+the one parser (scripts/mm_policy.py), the ideas readiness probe (a `docker exec`) runs at most every
 READY_PROBE_EVERY_S while healthy, and ports and the hotfix lane's per-service facts come from the services.json rows.
 
-Before: redact() re-imported mia/market_observability/redact.py on every call, read_ready() spawned
-`docker exec decisions python -c ...` every run, watchdog.ops_conf() was a second ops.conf parser (it cut any '#'),
+Before: redact() re-imported mia/shared/observability/redact.py on every call, read_ready() spawned
+`docker exec ideas python -c ...` every run, watchdog.ops_conf() was a second ops.conf parser (it cut any '#'),
 and scripts/hotfix_plan.py kept OWNED / PY_SUITE / PAGES / ALSO_IN tables outside services.json. No Docker is used.
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ def _load(path: Path, name: str):
 wd = _load(DOCKER / "watchdog.py", "watchdog_t1532")
 hp = _load(ROOT / "scripts" / "hotfix_plan.py", "hotfix_plan_t1532")
 SERVICES = json.loads((DOCKER / "services.json").read_text(encoding="utf-8"))["services"]
-DECISIONS = [{"name": "marketmind-prod-decisions", "service": "decisions", "status": "running", "health": "healthy"}]
+DECISIONS = [{"name": "marketmind-prod-ideas", "service": "ideas", "status": "running", "health": "healthy"}]
 
 
 def test_watchdog_redactor_loads_once_per_process(monkeypatch):
@@ -68,7 +68,7 @@ def test_watchdog_ready_probe_skips_docker_exec_while_healthy():
         calls.append(name)
         return {"ready": True, "degraded": [], "degraded_detail": []}
 
-    ids = {"decisions": {"id": "abc123"}}
+    ids = {"ideas": {"id": "abc123"}}
     state, now = {}, 1_000_000.0
     for tick in range(10):   # ten one-minute runs, the state carried like run() does
         new_state = dict(state)
@@ -90,36 +90,36 @@ def test_watchdog_ready_probe_reads_again_for_a_new_container_or_a_degraded_body
 
     state = {}
     new_state = {}
-    wd.ready_actions(DECISIONS, wd.cached_ready_reader(state, new_state, {"decisions": {"id": "old"}}, 0.0, reader))
+    wd.ready_actions(DECISIONS, wd.cached_ready_reader(state, new_state, {"ideas": {"id": "old"}}, 0.0, reader))
     state = new_state
-    new_state = dict(state)   # a deploy recreated decisions: a new id is probed at once
-    wd.ready_actions(DECISIONS, wd.cached_ready_reader(state, new_state, {"decisions": {"id": "new"}}, 60.0, reader))
+    new_state = dict(state)   # a deploy recreated ideas: a new id is probed at once
+    wd.ready_actions(DECISIONS, wd.cached_ready_reader(state, new_state, {"ideas": {"id": "new"}}, 60.0, reader))
     assert len(calls) == 2
     body["now"] = degraded
     state = {}
     for tick in range(3):   # a degraded body is never trusted from the cache: reported every run
         new_state = dict(state)
-        acts = wd.ready_actions(DECISIONS, wd.cached_ready_reader(state, new_state, {"decisions": {"id": "x"}},
+        acts = wd.ready_actions(DECISIONS, wd.cached_ready_reader(state, new_state, {"ideas": {"id": "x"}},
                                                                   60.0 * tick, reader))
         assert acts and acts[0]["degraded"] == ["ideas_fast_pass"]
         assert "ready_probe" not in new_state
         state = new_state
     body["now"] = None   # unreadable: not cached either
     new_state = {}
-    wd.cached_ready_reader({}, new_state, {"decisions": {"id": "x"}}, 0.0, reader)("d")
+    wd.cached_ready_reader({}, new_state, {"ideas": {"id": "x"}}, 0.0, reader)("d")
     assert "ready_probe" not in new_state
 
 
 def test_watchdog_ports_come_from_one_place():
-    decisions = next(s for s in SERVICES if s["name"] == "decisions")
+    ideas = next(s for s in SERVICES if s["name"] == "ideas")
     compose = yaml.safe_load((DOCKER / "compose.yaml").read_text(encoding="utf-8"))["services"]
-    cmd = [str(x) for x in compose["decisions"]["command"]]
-    assert cmd[cmd.index("--port") + 1] == str(decisions["port"])
-    assert wd.READY_URL == f"http://127.0.0.1:{decisions['port']}/health/ready"
+    cmd = [str(x) for x in compose["ideas"]["command"]]
+    assert cmd[cmd.index("--port") + 1] == str(ideas["port"])
+    assert wd.READY_URL == f"http://127.0.0.1:{ideas['port']}/health/ready"
     env = json.loads((DOCKER / "environments.json").read_text(encoding="utf-8"))["environments"]["prod"]
     assert wd.PUBLISHED == {"web": int(env["port"])}
-    # no host script carries a loopback address with the production web port or the decisions port
-    literal = re.compile(r"(?:127\.0\.0\.1|localhost):(?:%s|%s)(?!\d)" % (env["port"], decisions["port"]))
+    # no host script carries a loopback address with the production web port or the ideas port
+    literal = re.compile(r"(?:127\.0\.0\.1|localhost):(?:%s|%s)(?!\d)" % (env["port"], ideas["port"]))
     hits = []
     for pattern in ("deploy/docker/*.py", "deploy/docker/*.ps1", "deploy/docker/*.sh", "scripts/*.py", "scripts/*.ps1",
                     "scripts/*.sh", "scripts/*.cjs"):
@@ -133,12 +133,12 @@ def test_watchdog_ports_come_from_one_place():
 
 def test_hotfix_plan_service_facts_are_the_services_json_rows():
     src = (ROOT / "scripts" / "hotfix_plan.py").read_text(encoding="utf-8")
-    assert '"mia/orchestrator/"' not in src and '"/personal-trades"' not in src   # no second per-service table
+    assert '"mia/ideas/"' not in src and '"/personal-trades"' not in src   # no second per-service table
     assert hp.OWNED == {s["name"]: tuple(s["owns"]) for s in SERVICES}
-    assert hp.OWNED["decisions"] == ("mia/orchestrator/", "mia/replay_lab/", "mia/tests/")
+    assert hp.OWNED["ideas"] == ("mia/ideas/", "mia/backtest/", "mia/tests/")
     assert not hasattr(hp, "ALSO_IN")   # T-1745: no file is copied into two images any more (the Desk logic is in mia/web)
-    assert hp.PY_SUITE == {"server": ("mia/server", "tests"), "decisions": ("mia", "orchestrator/tests"),
-                           "trades": ("mia", "trade_tracker/tests"), "market-data": ("mia", "insight_data/tests")}
+    assert hp.PY_SUITE == {"broker": ("mia/broker", "tests"), "ideas": ("mia", "ideas/tests"),
+                           "trades": ("mia", "trades/tests"), "market-data": ("mia", "market_data/tests")}
     assert not hasattr(hp, "PAGES")   # T-2123: no browser smoke after a deploy; the check reads services.json itself
     for s in SERVICES:   # every owned prefix and also-copied file exists in the repository
         assert all((ROOT / prefix).is_dir() for prefix in s["owns"]), s["name"]

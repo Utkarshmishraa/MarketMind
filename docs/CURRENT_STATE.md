@@ -184,7 +184,7 @@ Older hand-off blocks (7-24 Oct) are in git history (`git log -p docs/CURRENT_ST
 
 | Doc | Says | Reality |
 |---|---|---|
-| `mia/SERVICE_RESPONSIBILITIES.md` (2 Oct) | Insight is Fyers-backed; Tracker not built | Insight is Kite-built (`insight_data`), the Fyers provider was removed 21 Oct; Tracker is live; superseded by `docs/ARCHITECTURE.md` section 2 |
+| `mia/SERVICE_RESPONSIBILITIES.md` (2 Oct) | Insight is Fyers-backed; Tracker not built | Insight is Kite-built (`market_data`), the Fyers provider was removed 21 Oct; Tracker is live; superseded by `docs/ARCHITECTURE.md` section 2 |
 | Old notes, runbooks of 6-9 Oct | WSL/systemd stack, `marketmind update`, `Launch-MarketMind.cmd`, port 3000 (the live app) | Docker Desktop, `scripts/mm.ps1`, live port 4000 (3000 is the local copy since T-1603) |
 | Anything naming the trading mode SHADOW / PAPER / ALERT | a mode switch | deleted 28 Oct (T-2122); decision support only |
 

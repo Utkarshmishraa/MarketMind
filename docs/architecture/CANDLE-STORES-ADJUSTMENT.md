@@ -15,5 +15,5 @@ fetched a day once and keeps it can then hold unadjusted old days beside adjuste
 | Live session recorder | `replay-data/live_sessions/` | Events, not prices | Not affected. |
 
 Rule: one series per symbol is either all adjusted (Kite history) or recorded live and labelled so; the two are
-never merged after a re-adjustment. Tests: `signal_engine/tests/test_t820_warmup_readjusted.py`,
-`replay_lab/tests/test_t820_backtest_readjusted.py` (both fail on the behaviour before T-820).
+never merged after a re-adjustment. Tests: `collector/tests/test_t820_warmup_readjusted.py`,
+`backtest/tests/test_t820_backtest_readjusted.py` (both fail on the behaviour before T-820).

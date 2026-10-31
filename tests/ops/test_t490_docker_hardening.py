@@ -22,7 +22,7 @@ RAW_LOG = (f"INFO request headers authorization: Bearer {FAKE}\n"
 
 def test_server_receives_the_host_resolved_machine_role():
     services = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]
-    assert services["server"]["environment"]["MARKETMIND_ROLE"] == "${MARKETMIND_ROLE:-}"
+    assert services["broker"]["environment"]["MARKETMIND_ROLE"] == "${MARKETMIND_ROLE:-}"
     assert services["web"]["environment"]["MARKETMIND_ROLE"] == "${MARKETMIND_ROLE:-}"
 
 
@@ -32,7 +32,7 @@ def test_diagnostics_log_is_redacted_before_it_is_written(monkeypatch, tmp_path)
 
     monkeypatch.setattr(wd, "_docker", fake_docker)
     monkeypatch.setattr(wd.time, "sleep", lambda s: None)
-    path = wd.diagnose("marketmind-local-decisions-1", tmp_path / "diagnostics", "20261017T000000Z")
+    path = wd.diagnose("marketmind-local-ideas-1", tmp_path / "diagnostics", "20261017T000000Z")
     text = path.read_text(encoding="utf-8")
     assert FAKE not in text
     assert "[REDACTED]" in text and "most recent call first" in text   # the hang evidence itself is kept

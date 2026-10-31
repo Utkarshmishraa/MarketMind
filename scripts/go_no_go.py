@@ -17,7 +17,7 @@ restarts, starts or changes anything. Fail closed: a source that does not answer
 FAIL, never a guessed PASS. Exit 0 = GO (or not a trading day), 1 = NO-GO, 2 = not armed (not the live machine).
 
 The result goes to local-data/docker/orchestrator-state/morning-check/ as go-no-go-<IST stamp>.md (the format the
-Desk's pre-market plan reads: the decisions service sees the folder as /var/lib/mia/orchestrator/morning-check, so a
+Desk's pre-market plan reads: the ideas service sees the folder as /var/lib/mia/orchestrator/morning-check, so a
 NO-GO shows as a BLOCK row on the Desk checklist) plus go-no-go-latest.json. Thresholds come from deploy/ops.conf.
 """
 from __future__ import annotations
@@ -204,7 +204,7 @@ def _day(iso: str | None) -> str:
 def backtest_data_item(bt) -> tuple[str, str, str, str]:
     """T-1742 (docs/designs/backtest-data-freshness.md P5; 24 Oct: the morning would have said GO with the night Kite
     fetch failed): the session the backtest's data runs through and where it came from, from batch-health's
-    backtest_results (orchestrator/backtest_freshness.py). Never a NO-GO: the shadow gate blocks nothing, the owner
+    backtest_results (ideas/backtest_freshness.py). Never a NO-GO: the shadow gate blocks nothing, the owner
     decides. PASS only when the results are current."""
     if not isinstance(bt, dict):
         return BACKTEST_ITEM, WARN, "freshness not reported by batch-health", "see MIA -> System -> Batch jobs"
@@ -239,7 +239,7 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
     else:
         add(f"Web app ({WEB})", PASS, "dashboard answers")
     commits, unread = {}, []
-    for name, base in (("server", SERVER), ("decisions", ORCH), ("trades", TRACKER)):
+    for name, base in (("broker", SERVER), ("ideas", ORCH), ("trades", TRACKER)):
         _, body = env.http(f"{base}/version", 6)
         commit = _get(body, "commit")
         if not commit or commit == "unknown":
@@ -263,17 +263,17 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
             add("Running code", WARN, f"{running[:8]} on every service; origin/main is {origin[:8]}",
                 "run the session on the deployed release; update only in the evening window")
 
-    # 3. platform health and readiness (decisions /health: orchestrator, server, tracker, Kite session)
+    # 3. platform health and readiness (ideas /health: orchestrator, server, tracker, Kite session)
     code, health = env.http(f"{ORCH}/api/orchestrator/health", 10)
     if code != 200 or not isinstance(health, dict):
-        add("Services healthy and ready", FAIL, f"decisions /health HTTP {code or 'no answer'} through the web app",
+        add("Services healthy and ready", FAIL, f"ideas /health HTTP {code or 'no answer'} through the web app",
             "scripts\\mm.ps1 status; do not deploy, roll back if a release caused it")
-        add("Kite session", FAIL, "unknown: decisions /health did not answer",
+        add("Kite session", FAIL, "unknown: ideas /health did not answer",
             "MIA -> Settings -> Connect Zerodha (the user logs in; this tool never does)")
     else:
         problems = []
         if health.get("ready") is not True:
-            problems.append(f"decisions NOT READY ({json.dumps(health.get('ready_detail'))[:160]})")
+            problems.append(f"ideas NOT READY ({json.dumps(health.get('ready_detail'))[:160]})")
         for key in ("orchestrator", "server", "tracker"):
             if health.get(key) != "healthy":
                 problems.append(f"{key} is {health.get(key)}")
@@ -285,7 +285,7 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
         if problems:
             add("Services healthy and ready", FAIL, "; ".join(problems), "scripts\\mm.ps1 status; roll back if a release caused it")
         else:
-            add("Services healthy and ready", PASS, "decisions, server, trades")
+            add("Services healthy and ready", PASS, "ideas, server, trades")
         kite = health.get("zerodha")
         if kite == "connected":
             add("Kite session", PASS, "connected" + (f" ({health.get('insight')} market data)" if health.get("insight") else ""))
@@ -326,10 +326,10 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
             add("Today's F&O ban list", WARN, "NOT LOADED - stock F&O ideas stay blocked (index ideas unaffected)",
                 "LOAD IT on MIA -> System (it tries NSE, otherwise you paste the list)")
         # G9: the day and today's freeze end from the one hold rule (a special session's end included), the previous
-        # session from the one walk (mia/market_schedule.py previous_session)
+        # session from the one walk (mia/shared/session.py previous_session)
         freeze = mm_policy.freeze_at(now, conf, root)
         closed_today = bool(freeze["session"]) and freeze["end"] is not None and freeze["clock"] >= freeze["end"]
-        walk = mm_policy.market_schedule(root).previous_session
+        walk = mm_policy.session_module(root).previous_session
         prev = (today if closed_today else walk(today, schedule=mm_policy.session_reader(conf, root))).isoformat()   # last COMPLETED session
         bad, missing, advisory = [], [], []
         advisory_jobs = set(str(conf.get("ADVISORY_BATCH_JOBS", "")).replace(",", " ").split())
@@ -383,13 +383,13 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
         add("Orchestrator mode", PASS, "LIVE data")
     elif (code == 200 and isinstance(tm, dict) and tm.get("active") and code2 == 200
           and tm.get("market_session") in ("CLOSED", "POST_MARKET", "HOLIDAY")):
-        # replay_lab/settings.yaml ships test_mode.enabled with allow_during_market_hours false: the Orchestrator
-        # turns replay off by itself from 09:00 IST (orchestrator/test_mode.py), so a closed-market read is expected.
+        # backtest/settings.yaml ships test_mode.enabled with allow_during_market_hours false: the Orchestrator
+        # turns replay off by itself from 09:00 IST (ideas/test_mode.py), so a closed-market read is expected.
         add("Orchestrator mode", PASS, f"replay mode is on while the market is {tm.get('market_session')}; it switches itself off "
             "from 09:00 IST. Re-check after 09:00: it must read LIVE")
     else:
         add("Orchestrator mode", FAIL, "TEST/REPLAY mode is active" if _get(tm, "active") else f"mode unreadable (HTTP {code}/{code2})",
-            "switch off test mode in replay_lab/settings.yaml (after the close), then restart")
+            "switch off test mode in backtest/settings.yaml (after the close), then restart")
     return out
 
 

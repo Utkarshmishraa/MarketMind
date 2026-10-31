@@ -55,8 +55,8 @@ def test_no_kite_client_sends_a_write_to_an_order_path():
 
 def test_the_guard_sees_every_service_and_the_new_ask_code():
     scanned = {rel.as_posix() for rel, _ in _sources()}
-    for must in ("mia/server/src/services/trade_journal.py", "mia/insight_data/kite.py", "mia/signal_engine/collector.py",
-                 "mia/orchestrator/ask_evidence_router.py", "mia/orchestrator/desk_ai_router.py",
+    for must in ("mia/broker/src/services/trade_journal.py", "mia/market_data/kite.py", "mia/collector/collector.py",
+                 "mia/ideas/ask_evidence_router.py", "mia/ideas/desk_ai_router.py",
                  "aiad/src/aiad/api/app.py", "aiad/src/aiad/intelligence/ask.py", "mia/web/middleware.js"):
         assert must in scanned, must
 

@@ -1,38 +1,29 @@
 'use client';
-// T-1448 (owner 23 Oct): the day's NIFTY plan stays on the Dashboard all session. The Morning brief leaves at the open
-// and the 09:30 INDEX_PLAN row lapses at its window close (approval_lapse rule, config/ideas.yaml), so this card shows
-// the premarket-plan `session_plan` read model in every phase: the bias, when the plan was set, its levels and contracts,
-// and after the window closes "window closed HH:MM" while the levels stay readable. Display only: the service decides the
-// status and the close time; nothing here is a signal, an approval or an order.
-// T-1445: no ticking age. The bias says "STALE · N min" only when the service marks it stale.
+// T-1448 / T-2507 (design 8.2: "NIFTY plan: two levels, where price is against them, at most 3 lines"): the day's NIFTY
+// plan on the Dashboard all session, from the premarket-plan `session_plan` read model. The face says the bullish and
+// the bearish level and where NIFTY is against them; the status, set time, next levels, contracts and earlier plans are
+// in the drawer (drawerTiles niftyPlanTiles + PlanHistory). The market trend is the KPI strip's. Display only: the
+// service decides the status; nothing here is a signal, an approval or an order.
 import styles from './NiftyPlanCard.module.css';
-import {Bias, Level} from './MorningBrief';
-import {biasStale, historyStatus, planLevel as levelText, planStatus} from '@/lib/ui-core/nifty-plan.js';
-import {useAgeNow} from '@/components/ui';
+import {historyStatus, planLevel as levelText, planLevels, planSide, planStatus, PLAN_SIDE_WORDS} from '@/lib/ui-core/nifty-plan.js';
 
-const SOURCE = 'Orchestrator inbox';   // said in words by the shared map (lib/ui-core/plain-words.js)
-
-/** Pure: the card's words from GET /premarket-plan `session_plan` and the page clock (fixed in tests). */
-export function niftyPlanView(sessionPlan, now) {
+/** Pure: the plan's words from GET /premarket-plan `session_plan` and the NIFTY index price (null: not said). */
+export function niftyPlanView(sessionPlan, niftyLast = null) {
   const sp = sessionPlan || null;
-  const bias = sp?.bias || null;
   const t = sp?.today || null;
-  const setAt = t?.set_at_ist ? `set ${t.set_at_ist} IST` : '';
-  const status = planStatus(t);   // T-1528: the same words as the Desk's NIFTY drawer (lib/ui-core/nifty-plan.js)
   const lv = t?.levels || {};
-  const stamp = t?.set_at ? t.set_at : null;   // T-1943: an ISO time (said as IST HH:MM) or "not read yet"
-  const level = (label, value) => ({label, value, text: levelText(value), source: SOURCE, as_of: stamp, stale: false,
-    reason: `${label} not in today's plan`});
+  const levels = planLevels(t);
+  const side = planSide(levels, niftyLast);
   return {
     available: Boolean(t), reason: sp ? (sp.reason || '') : 'the premarket plan has no session plan',
-    bias, biasStale: biasStale(bias, now), setAt, status, closed: t?.status === 'LAPSED',
-    text: t?.text || '',
-    above: t ? level('bullish above', lv.bullish_above) : null,
-    below: t ? level('bearish below', lv.bearish_below) : null,
+    setAt: t?.set_at_ist ? `set ${t.set_at_ist} IST` : '', status: planStatus(t), closed: t?.status === 'LAPSED',
+    above: t ? {text: levelText(lv.bullish_above), reason: 'bullish above not in today\'s plan'} : null,
+    below: t ? {text: levelText(lv.bearish_below), reason: 'bearish below not in today\'s plan'} : null,
+    where: side ? PLAN_SIDE_WORDS[side] : '', side,
     upside: (lv.upside || []).map(levelText).filter(Boolean),
     downside: (lv.downside || []).map(levelText).filter(Boolean),
-    contracts: ['CE', 'PE'].map(side => ({side, label: t?.contracts?.[side]?.label || '', lot: t?.contracts?.[side]?.lot_size ?? null,
-      reason: t?.contract_reasons?.[side] || ''})).filter(c => c.label || c.reason),
+    contracts: ['CE', 'PE'].map(c => ({side: c, label: t?.contracts?.[c]?.label || '', lot: t?.contracts?.[c]?.lot_size ?? null,
+      reason: t?.contract_reasons?.[c] || ''})).filter(c => c.label || c.reason),
     history: (sp?.history || []).map(h => ({session: h.session, setAt: h.set_at_ist ? `set ${h.set_at_ist}` : '',
       status: historyStatus(h),
       above: levelText(h.levels?.bullish_above), below: levelText(h.levels?.bearish_below)})),
@@ -46,34 +37,14 @@ export function PlanHistory({history}) {
   </li>)}</ul>;
 }
 
-/** T-1944 (lead decision 26 Oct): ONE pre-market home, the Dashboard Morning brief. While the brief is on the page
- * (`briefShown`) the market bias is there only and this card links to it; in the session (the brief has left) the bias
- * is shown here, so it is never on screen twice. */
-export function BriefLink() {
-  const go = () => document.querySelector('[data-card="brief"]')?.scrollIntoView({block: 'start'});
-  return <p className={styles.meta} data-testid="nifty-plan-brief-link">Market bias and the day's overview:{' '}
-    <button type="button" className="ui-btn" onClick={go}>Morning brief</button></p>;
-}
-
-export default function NiftyPlanCard({sessionPlan, briefShown = false}) {
-  const now = useAgeNow();
-  const v = niftyPlanView(sessionPlan, now);
+/** The card face: at most three lines (bullish level, bearish level, where NIFTY is). */
+export default function NiftyPlanCard({view}) {
+  if (!view.available) return <p className="ui-state" data-testid="nifty-plan-status">Not available ({view.reason || 'no NIFTY plan recorded today'})</p>;
   return (
-    <section className={styles.card} data-testid="nifty-plan" data-closed={v.closed || undefined} aria-label="NIFTY plan today">
-      {briefShown ? <BriefLink /> : <Bias bias={v.bias} testid="nifty-plan-bias">
-        {v.biasStale ? <small className={styles.stale} data-testid="nifty-plan-bias-age">{v.biasStale}</small> : null}
-      </Bias>}
-      <div className={styles.plan}>
-        {v.available ? <>
-          <p className={styles.meta}><span data-testid="nifty-plan-set">{v.setAt}</span>
-            <span className={styles.status} data-testid="nifty-plan-status" data-closed={v.closed || undefined}>{v.status}</span></p>
-          {v.text ? <p className={styles.text} data-testid="nifty-plan-text">{v.text}</p> : null}
-          <Level value={v.above} />{v.upside.length ? <small className={styles.path}>then {v.upside.join(' → ')}</small> : null}
-          <Level value={v.below} />{v.downside.length ? <small className={styles.path}>then {v.downside.join(' → ')}</small> : null}
-          {v.contracts.map(c => <small key={c.side} className={styles.path}>{c.side}: {c.label ? `${c.label}${c.lot ? ` (lot ${c.lot})` : ''}` : c.reason}</small>)}
-        </> : <p data-testid="nifty-plan-status">Not available ({v.reason ||'no NIFTY plan recorded today'})</p>}
-      </div>
-      <small className={styles.note}>Levels from the 09:30 plan; context, not a signal · never an order</small>
-    </section>
+    <div className={styles.plan} data-testid="nifty-plan" data-closed={view.closed || undefined}>
+      <p className={styles.line} data-testid="nifty-plan-above">Bullish above <strong>{view.above.text || `not set (${view.above.reason})`}</strong></p>
+      <p className={styles.line} data-testid="nifty-plan-below">Bearish below <strong>{view.below.text || `not set (${view.below.reason})`}</strong></p>
+      {view.where ? <p className={styles.line} data-testid="nifty-plan-where" data-side={view.side}>{view.where}</p> : null}
+    </div>
   );
 }

@@ -21,9 +21,9 @@ export const resultWord = v => (v === null || v === undefined ? 'Not tested' : v
 const STALE_AFTER_S = 36 * 3600;   // the nightly run: a day and a half old is stale
 
 /**
- * T-2491: the Idea families KPIs, the page's 3-second answer in numbers: how many families make money and lose money
- * after costs (long run, the gate's basis), how many are certified (and how close the nearest one is), trades tested and
- * how current the results are. The paper figures are Backtest › Paper's (never repeated here). `families` is the body
+ * T-2491 / T-2507 (design 8.2): the Idea types KPIs, the page's 3-second answer in numbers: how many idea types make money
+ * and lose money after costs (long run, the gate's basis), how many passed all tests (and how close the nearest one is),
+ * trades tested and how current the results are. The paper figures are Backtest › Paper's (never repeated here). `families` is the body
  * (undefined while not read, null when the read failed).
  */
 export function familyKpis({families, errors = {}}) {
@@ -37,11 +37,11 @@ export function familyKpis({families, errors = {}}) {
     const why = families ? `Backtest results unavailable: ${families.reason || 'no reason given'}` : failedWhy;
     const failed = Boolean(families) || errors.families;
     return [
-      wait('made', 'Make money', 'Families whose average trade made money after costs', 'families[].expectancy_rs > 0', failed, why),
-      wait('lost', 'Lose money', 'Families whose average trade lost money after costs', 'families[].expectancy_rs < 0', failed, why),
-      wait('certified', 'Certified', 'Families that passed certification', 'families[].certification', failed, why),
+      wait('made', 'Make money', 'Idea types whose average trade made money after costs', 'families[].expectancy_rs > 0', failed, why),
+      wait('lost', 'Lose money', 'Idea types whose average trade lost money after costs', 'families[].expectancy_rs < 0', failed, why),
+      wait('passed', 'Passed all tests', 'Idea types that passed every test', 'families[].certification', failed, why),
       wait('trades', 'Trades tested', 'Modelled trades in the latest run', 'sum families[].trades', failed, why),
-      wait('through', 'Results through', 'The last session the latest complete run covers', 'freshness.covered_through', failed, why),
+      wait('through', 'Results as of', 'The last session the latest complete run covers', 'freshness.covered_through', failed, why),
     ];
   }
   const tested = rows.filter(r => num(r.expectancy_rs) !== null);
@@ -55,21 +55,21 @@ export function familyKpis({families, errors = {}}) {
   const status = backtestStatus(fresh, {olderRules: older});
   const closest = closestView(families, 1);
   const first = list(families.closest_to_certified?.cells)[0];
-  const near = closest.state === 'ok' ? `nearest ${first?.failing ?? '?'} short`
+  const near = closest.state === 'ok' ? `nearest misses ${first?.failing ?? '?'}`
     : closest.state === 'empty' ? 'none waiting' : closest.state === 'na' ? 'list not known' : undefined;
   const base = {asOf: runAt, staleAfterS: STALE_AFTER_S};
   const of = `of ${tested.length}`;
   return [
     {id: 'made', label: 'Make money', value: String(made), unit: of, change: 'after costs', changeValue: made ? 1 : undefined, changeKind: 'money',
-      state: made ? 'ok' : 'info', ...base, help: 'Idea families (each side counted) whose average modelled trade made money after modelled costs, over the long run.', source: 'families[].expectancy_rs > 0'},
+      state: made ? 'ok' : 'info', ...base, help: 'Idea types (each side counted) whose average modelled trade made money after modelled costs, over the long run.', source: 'families[].expectancy_rs > 0'},
     {id: 'lost', label: 'Lose money', value: String(lost), unit: of, change: 'advisory', changeValue: lost ? -1 : undefined, changeKind: 'money',
       // T-1535: a historical loss is a calm fact (advisory, D-011), never the red "act now" state
-      state: 'info', ...base, help: 'Families whose average modelled trade lost money after costs; the backtest verdict is advisory (D-011) and never holds a card.', source: 'families[].expectancy_rs < 0'},
-    {id: 'certified', label: 'Certified', value: String(certified), unit: `of ${rows.length}`, change: near, state: certified ? 'ok' : 'info', ...base,
-      help: 'Families that passed certification (enough trades and sessions, the t-score, the false-discovery test and one holdout test).', source: 'families[].certification; closest_to_certified.cells[0].failing'},
+      state: 'info', ...base, help: 'Idea types whose average modelled trade lost money after costs; the backtest verdict is advisory (D-011) and never holds a card.', source: 'families[].expectancy_rs < 0'},
+    {id: 'passed', label: 'Passed all tests', value: String(certified), unit: `of ${rows.length}`, change: near, state: certified ? 'ok' : 'info', ...base,
+      help: 'Idea types that passed every test (enough trades and sessions, the t-score, the false-discovery test and one holdout test).', source: 'families[].certification; closest_to_certified.cells[0].failing'},
     {id: 'trades', label: 'Trades tested', value: trades.toLocaleString('en-IN'), change: years.length ? `${years[0]}-${years[years.length - 1]}` : undefined, state: 'info', ...base,
-      help: 'Modelled trades in the latest run, all families.', source: 'sum families[].trades, from_session / to_session'},
-    {id: 'through', label: 'Results through', value: shortDay(fresh.covered_through) || (fresh.state ? 'Unknown' : null),
+      help: 'Modelled trades in the latest run, all idea types.', source: 'sum families[].trades, from_session / to_session'},
+    {id: 'through', label: 'Results as of', value: shortDay(fresh.covered_through) || (fresh.state ? 'Unknown' : null),
       change: status.short, state: status.tone, ...base,
       reason: fresh.covered_through ? undefined : fresh.message || 'no covered session reported',
       help: `${status.text}.${older ? ` ${families.older_note || ''}` : ''}`,
@@ -78,7 +78,7 @@ export function familyKpis({families, errors = {}}) {
 }
 
 /** T-1478: what a family card's figure covers (the server's `cells` count; unknown stays unsaid as a number). */
-export const familyScope = f => `family total over ${num(f?.cells) !== null ? `${Number(f.cells).toLocaleString('en-IN')} cells` : 'every cell'} (all regimes and symbols)`;
+export const familyScope = f => `idea type total over ${num(f?.cells) !== null ? `${Number(f.cells).toLocaleString('en-IN')} cells` : 'every cell'} (all regimes and symbols)`;
 
 const TREND_NAMES = {TREND_UP: 'Trending up', RANGE: 'Sideways', TREND_DOWN: 'Trending down', unknown: 'Trend unknown'};
 const count = n => Number(n || 0).toLocaleString('en-IN');
@@ -99,7 +99,7 @@ export function familyMeaning(recent, longRun) {
         : longRun > 0 ? 'Doing worse lately than its long run.'
           : now > longRun ? 'Still losing lately, but less than over the long run.'
             : 'Losing lately, and more than over the long run.';
-  return `${words}${recent.enough === false ? ' The recent sample is below the certification minimum, so it may be luck.' : ''}`;
+  return `${words}${recent.enough === false ? ' The recent sample is below the minimum the tests need, so it may be luck.' : ''}`;
 }
 
 /** What the newest run added for one family: the sessions after the previous run's last covered session. */
@@ -110,7 +110,7 @@ export function sinceLine(recent, previous) {
   if (!added.length) return 'No new session since the previous run.';
   const head = `The newest run added ${added.length} session${added.length === 1 ? '' : 's'} (${days(added)})`;
   const f = recent?.since_previous_run;
-  return f ? `${head}: ${count(f.trades)} trades, ${moneyOrUnknown(f.expectancy_rs)} each.` : `${head}: no trade of this family.`;
+  return f ? `${head}: ${count(f.trades)} trades, ${moneyOrUnknown(f.expectancy_rs)} each.` : `${head}: no trade of this idea type.`;
 }
 
 /**
@@ -152,15 +152,13 @@ export function familyCards(families, istStamp) {
       regimes: list(f.by_regime).map(g => ({key: g.regime, text: `${TREND_NAMES[g.regime] || g.regime}: ${moneyOrUnknown(g.expectancy_rs)} per trade · ${count(g.trades)} trades`})),
       lossFilter: !recentHead ? null : lf
         ? `Last ${lf.sessions} sessions: the loss filters held back ${count(lf.filtered_trades)} trades that would have made ${moneyOrUnknown(lf.filtered_expectancy_rs)} each; without the filters the average would be ${moneyOrUnknown(lf.old_rule?.expectancy_rs)} per trade.`
-        : `Last ${win['60']?.sessions ?? 60} sessions: the loss filters held back no trade of this family.`,
+        : `Last ${win['60']?.sessions ?? 60} sessions: the loss filters held back no trade of this idea type.`,
       realOption: !recentHead ? null : real
         ? `${count(real.trades)} trades on real option prices, ${moneyOrUnknown(real.expectancy_rs)} each${fewWord(real)}.`
         : 'No trade on real option prices yet.',
       learn: lead === 'recent' ? [LEARN.recent] : [],
       learnDetail: [LEARN.regime, LEARN.lossFilter, LEARN.realOption],
-      sessions: r.sessions, verdict: r.verdict,
-      // spec 6.7: no "Unproven" next to a figure; the holdout verdict in plain words
-      certWord: r.certification === 'NOT_CERTIFIED' ? 'not certified yet' : r.verdict,
+      sessions: r.sessions,
       certification: r.certification, examples: r.examples, examplesLabel: r.examplesLabel, row: r};
   });
   return {cards, view};
@@ -187,7 +185,7 @@ const STAGE = {
 };
 const EVIDENCE = {REAL_OPTION: 'real option prices', EQUITY: 'share prices', MODELLED: 'modelled option prices'};
 
-/** One missed check in plain words: what it has, what certification needs, by how much it is short. */
+/** One missed test in plain words: what it has, what passing needs, by how much it is short. */
 export function checkText(c) {
   const have = num(c.have), need = num(c.need), short = num(c.short);
   if (c.kind === 'text' || have === null || need === null) return c.detail || 'cannot be measured yet';
@@ -205,18 +203,18 @@ export function checkText(c) {
 export function closestView(body, limit = 8) {
   const c = body?.closest_to_certified;
   if (!c) return {state: 'missing', rows: [], more: 0};
-  if (c.state === 'UNAVAILABLE') return {state: 'na', reason: c.reason || 'no certification result yet', rows: [], more: 0};
+  if (c.state === 'UNAVAILABLE') return {state: 'na', reason: c.reason || 'no test result yet', rows: [], more: 0};
   const all = list(c.cells);
   const t = c.thresholds || {};
   return {
     state: all.length ? 'ok' : 'empty', rows: all.slice(0, limit).map(r => ({
       key: `${r.family}|${r.side}|${r.layer}`, rank: r.rank, title: `${familyName(r.family)} · ${r.side}`,
-      evidence: EVIDENCE[r.evidence] || 'modelled prices', stage: STAGE[r.status] || 'Not certified yet',
-      misses: `${r.failing} ${r.failing === 1 ? 'check' : 'checks'} to pass`,
+      evidence: EVIDENCE[r.evidence] || 'modelled prices', stage: STAGE[r.status] || 'Not passed yet',
+      misses: `${r.failing} ${r.failing === 1 ? 'test' : 'tests'} to pass`,
       checks: list(r.checks).map(k => ({id: k.id, label: k.label, text: checkText(k)})),
     })), more: Math.max(0, all.length - limit),
-    old: c.current === false ? 'This list comes from a certification run for older rules.' : null,
-    bar: `Certification needs ${t.trades ?? '?'} trades, ${t.sessions ?? '?'} trading days, a day-by-day t-score of ${t.t_stat ?? '?'}, `
+    old: c.current === false ? 'This list comes from a test run for older rules.' : null,
+    bar: `Passing all tests needs ${t.trades ?? '?'} trades, ${t.sessions ?? '?'} trading days, a day-by-day t-score of ${t.t_stat ?? '?'}, `
       + `the false-discovery test at ${t.fdr_q ?? '?'} and ${t.holdout_trades ?? '?'} holdout trades.`,
     basis: c.basis || null,
   };

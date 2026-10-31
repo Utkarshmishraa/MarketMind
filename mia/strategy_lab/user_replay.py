@@ -5,17 +5,17 @@
 For each ACTIVE user strategy (latest version), at most once per night:
 
 1. Stored 1-minute history of its index (``replay_lab/data/minute_history/minute``) -> complete bars of its timeframe.
-2. The sessions are split by ``replay_lab.splits.embargoed_split`` (validation.yaml). Only the DEVELOPMENT sessions
+2. The sessions are split by ``backtest.splits.embargoed_split`` (validation.yaml). Only the DEVELOPMENT sessions
    are loaded into the evaluation at all: holdout and embargo bars are dropped before any indicator is computed, so a
    user strategy never looks at the holdout (T-1155).
 3. On every closed bar inside the entry window where every condition holds (indicators from
-   ``market_contracts.indicators``, causal), the first signal of a session enters at the NEXT bar's open; stop =
+   ``shared.contracts.indicators``, causal), the first signal of a session enters at the NEXT bar's open; stop =
    ``stop_atr`` x ATR(14) = 1R, target = ``target_r`` R, stop checked first on an ambiguous bar, else exit at the
    close of the bar ending at ``exit_by``. Gross R on the underlying index: no option premium, spread, theta or cost.
 4. The run is stored in the user store and appended to the trial ledger (``backtest/trials.jsonl``, scope USER), so
    every attempt counts in the multiple-testing record. Results are never ranked against the approved families.
 
-Limits: refuses to start inside the Kite / market-hours blackout (batch_scheduler.blackout: backtest.yaml
+Limits: refuses to start inside the Kite / market-hours blackout (jobs.blackout: backtest.yaml
 fetch.blackout_ist, 08:45-15:45 IST, on a day that is or may be a session, UNKNOWN included; G8 item 7: the one rule
 the night jobs obey, no clock of its own) and stops when it would begin; a per-strategy
 and a per-night time budget (research_strategies.yaml ``user_strategies.night_job``); low CPU priority (nice 10).
@@ -32,8 +32,8 @@ from pathlib import Path
 from statistics import mean
 from typing import Callable, Optional, Sequence
 
-from market_contracts import indicators as ind
-from replay_lab import trial_ledger
+from shared.contracts import indicators as ind
+from backtest import trial_ledger
 
 from strategy_lab.stats import bootstrap_ci
 from strategy_lab.user_spec import (LABEL, IndicatorCondition, Operand, UserStrategySpec, ValueCondition,
@@ -68,9 +68,9 @@ class UserTrade:
 
 
 def hold_reason(now: datetime) -> str | None:
-    """Why no user strategy may run at ``now`` (the one Kite / market-hours blackout rule, market_schedule's tri-state
-    day answer), or None. batch_scheduler.blackout imports no live module."""
-    from batch_scheduler import blackout
+    """Why no user strategy may run at ``now`` (the one Kite / market-hours blackout rule, shared.session's tri-state
+    day answer), or None. jobs.blackout imports no live module."""
+    from jobs import blackout
     return "inside the market-hours blackout (config/backtest.yaml fetch.blackout_ist)" if blackout.active_now(now) else None
 
 
@@ -83,11 +83,11 @@ def history_dir() -> Path:
 def load_bars(path: Path, timeframe: str) -> list[Candle]:
     """Complete bars of ``timeframe`` (09:15-anchored) from a stored Kite 1-minute file; [] when missing.
 
-    Reads the file itself (``candles`` = ``[[ts, o, h, l, c, v]]``) instead of signal_engine.warmup, whose module also
+    Reads the file itself (``candles`` = ``[[ts, o, h, l, c, v]]``) instead of collector.warmup, whose module also
     holds the Kite REST client: a user strategy has no path to Kite code (T-1244)."""
     from data_quality.validate import parse_kite_ts
-    from signal_engine.bars import aggregate, in_session      # the one 1m -> tf aggregation (pure data helpers)
-    from signal_engine.types import Bar
+    from collector.bars import aggregate, in_session      # the one 1m -> tf aggregation (pure data helpers)
+    from collector.types import Bar
     try:
         meta = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -109,7 +109,7 @@ def load_bars(path: Path, timeframe: str) -> list[Candle]:
 
 def development_only(bars: Sequence[Candle], split: Callable | None = None) -> tuple[list[Candle], dict]:
     """Drop every bar outside the development split BEFORE evaluation (holdout and embargo never reach it)."""
-    from replay_lab.splits import embargoed_split
+    from backtest.splits import embargoed_split
     sessions = sorted({b.ts_open.date().isoformat() for b in bars})
     result = (split or embargoed_split)(sessions)
     dev = set(result["development"])
@@ -288,7 +288,7 @@ def main(argv=None) -> int:
     except (AttributeError, OSError):
         pass
     report = run_night(args.night.isoformat())
-    from batch_scheduler.result import report as batch_report
+    from jobs.result import report as batch_report
     done = [r for r in report["runs"] if r["status"] not in ("DEFERRED",)]
     batch_report(produced=sum(r["status"] in ("COMPLETE", "NO_DATA", "TIMED_OUT", "FAILED") for r in done),
                  present=len(done), expected=None, detail=json.dumps(report["runs"])[:400],

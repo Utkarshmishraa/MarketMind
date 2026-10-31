@@ -13,7 +13,7 @@ Evidence (T-1459, one folder per attempt): local-data/deploy-smoke/<UTC stamp>-<
 latest.txt names it. A passed check of the live stack puts the commit at the top of good-history.txt (the one writer;
 newest first, no duplicate, 20 kept): the rollback targets.
 
-    python scripts/post_deploy_check.py --sha <sha> --services web,decisions [--stamp <sha|none>] [--base URL]
+    python scripts/post_deploy_check.py --sha <sha> --services web,ideas [--stamp <sha|none>] [--base URL]
                                        [--prefix marketmind-prod] [--wait 180] [--root <repo>]
 Exit 0 = PASS, 1 = FAIL.
 """

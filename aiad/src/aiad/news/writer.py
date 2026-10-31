@@ -2,7 +2,7 @@
 
 MARKETMIND_NEWS_WRITER = "server" puts the MIA server's old collector back in charge (rollback); any other value,
 or none, makes AIAD the writer. MIA's server resolves the same variable with the same rule
-(`mia/server/src/services/news_writer.py`), so for every configuration exactly one of the two registers a writer
+(`mia/broker/src/services/news_writer.py`), so for every configuration exactly one of the two registers a writer
 (tests/ops/test_news_single_writer.py). Keep the two files identical in behaviour; they cannot import each other
 (separate images).
 """

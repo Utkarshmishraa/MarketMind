@@ -54,7 +54,7 @@ def idle_keep_alive() -> str | int:
         return raw
 
 
-# G9 (time-awareness audit, 24 Oct 2026): MIA owns the market calendar (mia/market_schedule.py); AIAD keeps no clock
+# G9 (time-awareness audit, 24 Oct 2026): MIA owns the market calendar (mia/shared/session.py); AIAD keeps no clock
 # rule of its own (the old AIAD_MARKET_WINDOW_IST 08:55-15:45 + weekday rule held the GPU ~6 h on a weekday holiday and,
 # not knowing Muhurat Sun 8 Nov 2026, kept only the idle keep-alive there, so the host watchdog reloaded the model every
 # 10 minutes). The caller that knows the session tells AIAD the IST day and the end of today's session window:

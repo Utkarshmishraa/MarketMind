@@ -1,5 +1,5 @@
 {
- "generated_by": "python mia/market_schedule.py write (T-1641); do not edit by hand",
+ "generated_by": "python mia/shared/session.py write (T-1641); do not edit by hand",
  "inputs": [
   "config/session_schedule.yaml",
   "config/market_calendar.json"

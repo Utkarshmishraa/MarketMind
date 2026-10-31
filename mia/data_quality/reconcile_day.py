@@ -22,7 +22,7 @@ DATA = Path(os.getenv("MIA_BACKTEST_DATA_DIR") or MIA / "replay_lab" / "data")
 
 
 def kite_bars(history_dir: Path, session: date) -> dict:
-    from signal_engine.types import Bar
+    from collector.types import Bar
     out = {}
     for path in sorted(history_dir.glob("*.json")):
         meta = json.loads(path.read_text(encoding="utf-8"))
@@ -43,7 +43,7 @@ def kite_bars(history_dir: Path, session: date) -> dict:
 
 def engine_bars(store_root: Path, symbols, session: date) -> tuple[dict, str | None]:
     try:
-        from signal_engine.store import ParquetStore
+        from collector.store import ParquetStore
         store = ParquetStore(store_root)
         return {s: store.read_bars(s, session) for s in symbols}, None
     except Exception as exc:                 # pyarrow missing or store unreadable: say so, never pretend OK
@@ -51,7 +51,7 @@ def engine_bars(store_root: Path, symbols, session: date) -> tuple[dict, str | N
 
 
 def run(session: date, history_dir: Path, store_root: Path, out_dir: Path) -> dict:
-    from signal_engine.reconcile_sample import compare_bar_sets, summary
+    from collector.reconcile_sample import compare_bar_sets, summary
     kite = kite_bars(history_dir, session)
     engine, problem = engine_bars(store_root, list(kite), session)
     report = ({"status": "UNAVAILABLE", "reason": problem} if problem else

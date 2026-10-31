@@ -17,12 +17,12 @@
 <rect class="mm-zone" x="196" y="20" width="262" height="594" rx="6" fill="none" stroke="currentColor" stroke-dasharray="5 4"/>
 <text class="mm-t mm-small mm-muted" x="206" y="36" text-anchor="start" font-size="12" fill="currentColor">internal network: no published port</text>
 <rect class="mm-box" x="206" y="48" width="242" height="72" rx="6" fill="none" stroke="currentColor"/>
-<text class="mm-t mm-strong" x="214" y="65" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">server :8000</text>
+<text class="mm-t mm-strong" x="214" y="65" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">broker :8000</text>
 <text class="mm-t mm-small mm-muted" x="214" y="82" text-anchor="start" font-size="12" fill="currentColor">Kite login and your account reads</text>
 <text class="mm-t mm-small mm-muted" x="214" y="97" text-anchor="start" font-size="12" fill="currentColor">(positions, orders, margins), news,</text>
 <text class="mm-t mm-small mm-muted" x="214" y="112" text-anchor="start" font-size="12" fill="currentColor">charts</text>
 <rect class="mm-box" x="206" y="128" width="242" height="72" rx="6" fill="none" stroke="currentColor"/>
-<text class="mm-t mm-strong" x="214" y="145" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">decisions :8001</text>
+<text class="mm-t mm-strong" x="214" y="145" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">ideas :8001</text>
 <text class="mm-t mm-small mm-muted" x="214" y="162" text-anchor="start" font-size="12" fill="currentColor">trade ideas, the risk and alert</text>
 <text class="mm-t mm-small mm-muted" x="214" y="177" text-anchor="start" font-size="12" fill="currentColor">gates, the approval inbox, the Desk</text>
 <rect class="mm-box" x="206" y="208" width="242" height="72" rx="6" fill="none" stroke="currentColor"/>
@@ -35,7 +35,7 @@
 <text class="mm-t mm-small mm-muted" x="214" y="322" text-anchor="start" font-size="12" fill="currentColor">the one Kite REST owner: quotes,</text>
 <text class="mm-t mm-small mm-muted" x="214" y="337" text-anchor="start" font-size="12" fill="currentColor">option chains, OI, candle history</text>
 <rect class="mm-box" x="206" y="368" width="242" height="72" rx="6" fill="none" stroke="currentColor"/>
-<text class="mm-t mm-strong" x="214" y="385" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">live-signals :8005</text>
+<text class="mm-t mm-strong" x="214" y="385" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">collector :8005</text>
 <text class="mm-t mm-small mm-muted" x="440" y="385" text-anchor="end" font-size="12" fill="currentColor">capture</text>
 <text class="mm-t mm-small mm-muted" x="214" y="402" text-anchor="start" font-size="12" fill="currentColor">the one Kite WebSocket: ticks,</text>
 <text class="mm-t mm-small mm-muted" x="214" y="417" text-anchor="start" font-size="12" fill="currentColor">1-minute bars, observe-only signals</text>

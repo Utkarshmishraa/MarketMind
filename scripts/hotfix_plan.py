@@ -165,7 +165,7 @@ def _imports(text: str, dotted: str, stem: str) -> bool:
 
 def select_python(service: str, changed: list[str], tests: dict[str, str]) -> tuple[list[str], list[str]]:
     """(test files relative to the suite's run dir, changed source files no test covers). ``tests`` maps every test
-    file of the suite (relative to its run dir, e.g. 'orchestrator/tests/test_x.py') to its text."""
+    file of the suite (relative to its run dir, e.g. 'ideas/tests/test_x.py') to its text."""
     run_dir, tdir = PY_SUITE[service]
     base = run_dir.rstrip("/") + "/"
     chosen: set[str] = {t for t in tests if "contract" in PurePosixPath(t).name}
@@ -330,7 +330,7 @@ def timing_files(tests: dict[str, str]) -> set[str]:
     return {f for f, text in tests.items() if scan.has_timing_marker(text)}
 
 
-GATE_STORE = "mia/replay_lab/backtest/gate_store.py"
+GATE_STORE = "mia/backtest/core/gate_store.py"
 
 
 def backtest_inputs(read) -> set[str]:
@@ -352,8 +352,8 @@ def backtest_inputs(read) -> set[str]:
     return out
 
 
-REBUILD_NOTE = ("the deploy starts the same-day rebuild when decisions or jobs restarts (python -m "
-                "replay_lab.backtest.stale_check --rebuild in the jobs service, deploy/docker/Run-Docker.ps1); otherwise "
+REBUILD_NOTE = ("the deploy starts the same-day rebuild when ideas or jobs restarts (python -m "
+                "backtest.core.stale_check --rebuild in the jobs service, deploy/docker/Run-Docker.ps1); otherwise "
                 "the after-close chain's backtest_stale_rebuild rebuilds it")
 
 
@@ -367,7 +367,7 @@ def backtest_check(changed: list[str], read, held: bool) -> tuple[list[str], lis
         return [], []
     files = ", ".join(hit)
     if held:
-        return [f"{files}: in the backtest fingerprint (mia/replay_lab/backtest/gate_store.py); changing it in session "
+        return [f"{files}: in the backtest fingerprint (mia/backtest/core/gate_store.py); changing it in session "
                 "makes every backtest result stale (every Desk verdict a version mismatch, no backtest figure) until the "
                 "night rebuild"], []
     return [], [f"changes the backtest fingerprint ({files}): {REBUILD_NOTE}"]
@@ -395,8 +395,8 @@ def plan(service: str, changed: list[str], read, listdir, diff: str = "", held: 
         out["run_dir"] = run_dir
         out["pytest"] = [t for t in chosen if t not in timing]
         out["pytest_timing"] = [t for t in chosen if t in timing]
-    if service in ("decisions", "web"):
-        # mia/tests (decisions) holds the node tests of the Desk's shared logic, which the web image runs (T-1745)
+    if service in ("ideas", "web"):
+        # mia/tests (ideas) holds the node tests of the Desk's shared logic, which the web image runs (T-1745)
         node_tests = {f: read(f) for f in listdir("mia/tests/", (".js",))}
         chosen, unc = select_node(changed, node_tests)
         out["node"] = chosen
@@ -427,7 +427,7 @@ def plan(service: str, changed: list[str], read, listdir, diff: str = "", held: 
 # manifest (tests/guards.txt: architecture lane) is run by the runner itself (scripts/impact-gate.sh), so it is left out
 # here. Playwright specs are never selected: the full suite (with them) runs nightly off-market as a report.
 ALWAYS_FILE = "tests/impact-always.txt"
-PY_ROOTS = (("mia/server/", ""), ("mia/", ""), ("aiad/src/", ""))   # repo prefix -> import root (PYTHONPATH order)
+PY_ROOTS = (("mia/broker/", ""), ("mia/", ""), ("aiad/src/", ""))   # repo prefix -> import root (PYTHONPATH order)
 PS_TESTS = "deploy/docker/tests/"
 AREA_PREFIX = (   # path prefix -> area (first match wins); services.json `owns` give the service areas
     ("mia/config/", "config"), ("mia/requirements/", "config"), ("docs/designs/", "config"),
@@ -454,7 +454,7 @@ def area_of(path: str) -> str:
 
 
 def _module_of(path: str) -> list[str]:
-    """The import names of a repo .py file under each import root (mia/server/src/x.py is both src.x and server.src.x)."""
+    """The import names of a repo .py file under each import root (mia/broker/src/x.py is both src.x and server.src.x)."""
     out = []
     for prefix, _ in PY_ROOTS:
         if path.startswith(prefix):
@@ -515,8 +515,8 @@ def python_graph(sources: dict[str, str]) -> dict[str, set[str]]:
 
 def suite_of(test: str) -> str:
     """The directory a Python test file runs from (its suite's run dir), as the release gate runs it."""
-    if test.startswith("mia/server/"):
-        return "mia/server"
+    if test.startswith("mia/broker/"):
+        return "mia/broker"
     if test.startswith("aiad/"):
         return "aiad"
     if test.startswith("mia/"):
@@ -617,14 +617,14 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
         if not hits and not (f.endswith(".ps1") and ps):
             # fail safe: the file's own area suite runs whole
             top = PurePosixPath(f).parts
-            if f.startswith("mia/server/"):
-                whole("mia/server/tests/", f"no test reaches {f}")
+            if f.startswith("mia/broker/"):
+                whole("mia/broker/tests/", f"no test reaches {f}")
             elif f.startswith("aiad/"):
                 whole("aiad/tests/", f"no test reaches {f}")
             elif f.startswith("mia/") and len(top) > 2 and any(t.startswith(f"mia/{top[1]}/tests/") for t in tests):
                 whole(f"mia/{top[1]}/tests/", f"no test reaches {f}")
             elif f.startswith("mia/config/"):
-                whole("mia/orchestrator/tests/", f"no test names {f} (the settings registry owner reads mia/config)")
+                whole("mia/ideas/tests/", f"no test names {f} (the settings registry owner reads mia/config)")
             elif area_of(f) == "deploy tooling":
                 whole("tests/ops/", f"no test reaches {f}")
                 if f.endswith(".ps1"):

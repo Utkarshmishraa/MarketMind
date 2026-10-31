@@ -24,7 +24,7 @@ def test_retired_units_are_gone_and_no_installer_installs_them():
 
 def test_watchdog_verify_and_readiness_no_longer_probe_the_retired_port():
     paths = (
-        "mia/server/src/controllers/system_controller.py",
+        "mia/broker/src/controllers/system_controller.py",
     )
     for path in paths:
         source = read(path)
