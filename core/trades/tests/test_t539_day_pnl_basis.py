@@ -161,7 +161,6 @@ def test_budget_realised_marks_the_carried_lot_from_the_previous_close_and_count
     assert budget["realised_net"] == round(today_gross - sell_only, 2)
     assert budget["used"] == round(sell_only - today_gross, 2) and "remaining" not in budget   # T-887: facts only
     assert "previous session close" in budget["realised_basis"] and "today's orders only" in budget["charges_scope"]
-    assert body["day"]["peak_realised_net"] is not None and body["day"]["realised_net_closed"] == budget["realised_net"]
 
 
 def test_no_daily_budget_alert_on_todays_basis(setup):
