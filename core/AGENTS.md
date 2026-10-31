@@ -14,11 +14,11 @@ service by hand on another port.
 
 | Service (compose name) | Port inside the stack | Must NOT |
 |---|---|---|
-| Server API (`broker`) | 8000 | import Orchestrator packages; expose tokens to the browser |
-| Orchestrator (`ideas`) | 8001 | place orders; read the Server database directly; import Server packages |
-| Trade Tracker (`trades`) | 8002 | make trading decisions; approve signals |
-| Insight data, Kite (`market-data`) | 8004 | place orders; return credentials; count as independent of Kite |
-| Signal engine (`collector`) | 8005 | approve or execute trades (observe-only) |
+| broker | 8000 | import ideas packages; expose tokens to the browser |
+| ideas | 8001 | place orders; read the broker database directly; import broker packages |
+| trades | 8002 | make trading decisions; approve signals |
+| market-data | 8004 | place orders; return credentials; count as independent of Kite |
+| collector | 8005 | approve or execute trades (observe-only) |
 | Web app (`web`) | 3000 (published 4000 live / 3000 local) | call broker APIs from the browser; keep sensitive data in localStorage |
 
 New AI features go to ai/, not core/ (`docs/AI_MIGRATION_PLAN.md`).
@@ -27,10 +27,10 @@ New AI features go to ai/, not core/ (`docs/AI_MIGRATION_PLAN.md`).
 
 - **No order execution.** Never call `place_order`, `modify_order` or `cancel_order`; demo, replay and manual charts
   never approve a live trade.
-- **Orchestrator approval first.** Only the Orchestrator approves F&O setups; the Tracker monitors approved trades.
+- **ideas approval first.** Only the ideas approves F&O setups; the trades monitors approved trades.
   Live alerts stay blocked while required evidence, risk checks or strategy validation is missing (alert-quality gates
   fail closed).
-- **Insight data is Kite-derived.** `core/market_data` builds market data from Kite, so it is never independent
+- **market-data is Kite-derived.** `core/market_data` builds market data from Kite, so it is never independent
   confirmation of Kite.
 - **Honest data.** DEMO, MOCK, REPLAY and SIMULATED data is labelled and never looks like a live recommendation.
 - **Shared plumbing.** Operational logging goes only through `shared.observability` (no per-service file loggers);
