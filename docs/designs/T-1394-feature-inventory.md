@@ -5,9 +5,10 @@ the spec `docs/designs/T-1394-layout-system.md` (sections 2, 2.1, 2.2, 3, 5, 6.1
 `docs/designs/T-1394-mockup/index.html`. Owner, 23 Oct: "Make sure entire UI changes are made including AIAD screen, no
 duplicate information on multiple screens, layout should be followed, no existing feature should be removed."
 
-Guard: `mia/web/tests/e2e/t1394-feature-inventory.spec.ts`, driven by `t1394-feature-inventory.json` next to it. It
-checks the key controls and facts below on today's app (mocked backends, fixed clock). As each page moves, update the
-selector in the JSON to the item's new place. Never delete an item: an item leaves only with an owner decision recorded
+Guard: none since 30 Oct 2026. `mia/web/tests/e2e/t1394-feature-inventory.spec.ts` read `t1394-feature-inventory.json`
+next to it and checked the key controls and facts below on the app (mocked backends, fixed clock); the Playwright slimming
+of 30 Oct (commit `a4695626`) deleted the spec although `docs/reviews/2026-10-30-playwright-inventory.md` marked it KEEP.
+The JSON is still kept current: as each page moves, update the selector in the JSON to the item's new place. Never delete an item: an item leaves only with an owner decision recorded
 in this file.
 
 Status words:
@@ -731,3 +732,12 @@ Moves and deletions of wave 2. Each deletion is the owner's design decision (one
 | DASH-37..40 | Cards NIFTY plan, Bank NIFTY today, Events, phase card (Morning brief / Yesterday's result / Evening recap) | Morning brief, Levels to watch, Evening recap | Dashboard cards (data-card niftyplan, bank, events, phase) | MOVED |
 | DASH-41 | Ideas on the Desk ("N waiting ›", hidden at 0) | To approve card | Dashboard card line | NEW |
 | BT-03 | Idea families ranked | Backtest | "Idea types, ranked"; KPIs Make money, Lose money, Passed all tests, Trades tested, Results as of; Paper "Hit Target 1 before the stop" | RENAMED |
+| SHELL-14, DESK-08 | Mode chip "SHADOW · no orders" | header strip | the Ready chip ("Ready" / "1 to fix: …", opens Health); "No orders, decision support only" in the ? menu | DELETED (owner, T-2507 8.1) |
+| SHELL-15 | System health chip | header strip | the Ready chip | DELETED (owner, T-2507 8.1) |
+| SYS-02, SYS-21..27, SYS-13b | System › Checks tab (before you trade, evening notes, controls) | System tab | every check is a Health item with its fix in the drawer; evening notes in Trades › History › Journal (TRD-39); the alerts-per-day cap in Every setting | DELETED (owner, T-2507 8.1) |
+| SYS-13 | Health "Trading readiness" link to Checks | Health card | the card's own items and their drawers | DELETED (owner, T-2507) |
+| SYS-06 | Kite API use | Services KPI | System › Kite and accounts KPI "Kite API use" and card (`?view=kite`) | MOVED |
+| SYS-37 | Broker accounts and holdings import | `?view=accounts` | System › Kite and accounts (`?view=kite`) | MOVED |
+| SYS-12, SYS-42, SYS-43 | Jobs tab (job list, F&O ban-list loader) | `?view=jobs` | System › Services and jobs (`?view=services`) | MERGED |
+| SYS-16 | Research scans | Services "Jobs" card | the "Through the day" card's footer button (`data-card=jobs-other`) | MOVED |
+| SYS-17, SYS-28 | Every setting and its search | Services / `?view=settings` | System › Storage and settings card "Every setting" (`?view=storage`) | MOVED |

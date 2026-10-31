@@ -76,14 +76,6 @@
      "sel": "[data-testid=\"shell-header\"] time[data-chip=\"clock\"]"
     },
     {
-     "id": "SHELL-14",
-     "sel": "[data-testid=\"market-panel\"] [data-chip=\"mode\"]"
-    },
-    {
-     "id": "SHELL-15",
-     "sel": "[data-testid=\"market-panel\"] [data-chip=\"system\"]"
-    },
-    {
      "id": "SHELL-19",
      "sel": "role=menu[name=\"Help and display\"] >> [data-control=\"about\"]"
     },
@@ -343,10 +335,6 @@
     {
      "id": "DESK-07",
      "sel": "[data-chip=\"kite\"]"
-    },
-    {
-     "id": "DESK-08",
-     "sel": "[data-chip=\"mode\"]"
     },
     {
      "id": "DESK-11",
@@ -1006,10 +994,6 @@
      "sel": "[data-system-page]"
     },
     {
-     "id": "SYS-02",
-     "sel": "data-testid=page-tabs >> role=link[name=\"Checks\"]"
-    },
-    {
      "id": "SYS-07",
      "sel": "data-testid=health-incidents"
     },
@@ -1018,15 +1002,11 @@
      "sel": "data-testid=health-kite"
     },
     {
-     "id": "SYS-13",
-     "sel": "[data-card=\"health-trading\"] a[href=\"/system?view=checks\"]"
-    },
-    {
      "id": "SYS-15",
      "sel": "data-testid=health-jobs"
     }
    ],
-   "_items": "T-2492 (30 Oct): /system is System › Health (plain-word area cards); the ops-board KPIs, the watchdog, Kite API use, research scans and every setting moved to System › Services, the ban-list loader to System › Jobs"
+   "_items": "T-2507 (31 Oct): /system is System › Health (Needs fixing, Trading readiness, Automation, Safety, AI; every before-you-trade check with its fix in the drawer). Checks retired; Kite and accounts, Services and jobs, Storage and settings are the other tabs"
   },
   {
    "page": "System services",
@@ -1036,16 +1016,12 @@
     {
      "id": "SYS-05",
      "sel": "[data-kpi=\"overall\"]"
-    },
-    {
-     "id": "SYS-06",
-     "sel": "[data-kpi=\"kiteuse\"]"
     }
    ]
   },
   {
-   "page": "System jobs",
-   "path": "/system?view=jobs",
+   "page": "System services and jobs: ban list",
+   "path": "/system?view=services",
    "mock": "board",
    "items": [
     {
@@ -1060,7 +1036,7 @@
    "mock": "board",
    "steps": [
     {
-     "click": "[data-card=\"jobs\"] >> role=button[name=\"Research scans\"]"
+     "click": "[data-card=\"jobs-other\"] >> role=button[name=\"Research scans\"]"
     }
    ],
    "items": [
@@ -1088,13 +1064,8 @@
   },
   {
    "page": "System settings search",
-   "path": "/system?view=services",
+   "path": "/system?view=storage",
    "mock": "board",
-   "steps": [
-    {
-     "click": "role=button[name=\"Search every setting\"]"
-    }
-   ],
    "items": [
     {
      "id": "SYS-17",
@@ -1103,51 +1074,32 @@
    ]
   },
   {
-   "page": "System checks",
-   "path": "/system?view=checks",
-   "mock": "board",
-   "items": [
-    {
-     "id": "SYS-21",
-     "sel": "[data-session-page]"
-    },
-    {
-     "id": "SYS-22",
-     "sel": "section[aria-label=\"Before you trade\"]"
-    },
-    {
-     "id": "SYS-25",
-     "sel": "section[aria-label=\"Notes for the evening review\"]"
-    },
-    {
-     "id": "SYS-27",
-     "sel": "details[aria-label=\"Controls\"]"
-    },
-    {
-     "id": "SYS-13b",
-     "sel": "section[aria-label=\"Before you trade\"] [data-check]"
-    }
-   ]
-  },
-  {
    "page": "System settings",
-   "path": "/system?view=settings",
+   "path": "/system?view=storage",
    "mock": "board",
    "items": [
     {
      "id": "SYS-28",
-     "sel": "role=navigation[name=\"Settings sections\"]"
+     "sel": "data-testid=system-settings"
     }
    ]
   },
   {
-   "page": "System accounts",
-   "path": "/system?view=accounts",
+   "page": "System Kite and accounts",
+   "path": "/system?view=kite",
    "mock": "board",
    "items": [
     {
      "id": "SYS-37",
      "sel": "data-testid=system-accounts"
+    },
+    {
+     "id": "SYS-06",
+     "sel": "[data-kpi=\"use\"]"
+    },
+    {
+     "id": "SYS-06b",
+     "sel": "data-testid=kite-usage"
     }
    ]
   },
