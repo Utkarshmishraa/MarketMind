@@ -32,7 +32,7 @@ SCHEMA = (
 
 # Operations service id -> its per-service p95 budget key in core/config/ui/perf-budget.json apiP95Ms (the service names
 # in deploy/docker/services.json). Read by ideas/budget_report.py and shared/observability/page_timing.py.
-BUDGET_SERVICES = {"ORCHESTRATOR": "decisions", "INSIGHT_DATA": "market-data", "TRACKER": "trades", "SERVER": "server"}
+BUDGET_SERVICES = {"ORCHESTRATOR": "ideas", "INSIGHT_DATA": "market-data", "TRACKER": "trades", "SERVER": "broker"}
 
 _NUM = "IN ('integer','real')"
 # One row per (minute, service, event) of the operational_events rows chosen by {where}. Invalid JSON payloads still

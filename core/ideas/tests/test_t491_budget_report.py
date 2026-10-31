@@ -31,8 +31,8 @@ def test_sampled_fast_reads_are_weighted_so_the_p95_is_not_biased_slow():
     rows = [("ORCHESTRATOR", "/api/ideas/picks", 12.0, 0.25)] * 76
     rows += [("ORCHESTRATOR", "/api/ideas/picks", 1500.0, None)] * 16
     report = br.build(rows, BUDGETS, SESSION, WINDOW)
-    decisions = _svc(report, "decisions")
-    assert decisions["p95_ms"] == 12.0 and decisions["verdict"] == "WITHIN" and decisions["reads"] == 320
+    ideas = _svc(report, "ideas")
+    assert ideas["p95_ms"] == 12.0 and ideas["verdict"] == "WITHIN" and ideas["reads"] == 320
     unweighted = br.weighted_p95([(d, 1.0) for _, _, d, _ in rows])
     assert unweighted == 1500.0                       # what an unweighted p95 of the kept rows would have said
 
@@ -44,7 +44,7 @@ def test_over_budget_names_the_slow_paths_and_a_quiet_service_is_no_data_not_wit
     trades = _svc(report, "trades")
     assert trades["verdict"] == "OVER" and trades["budget_p95_ms"] == BUDGETS["trades"]
     assert trades["slow_paths"] == [{"path": "/api/trades/status", "p95_ms": 900.0, "reads": 30}]
-    assert _svc(report, "server")["verdict"] == "NO DATA" and _svc(report, "server")["p95_ms"] is None
+    assert _svc(report, "broker")["verdict"] == "NO DATA" and _svc(report, "broker")["p95_ms"] is None
     assert report["verdict"] == "OVER" and report["over"] == ["trades"]
     assert br.build([], BUDGETS, SESSION, WINDOW)["verdict"] == "NO DATA"
 
@@ -75,7 +75,7 @@ def test_the_job_reads_the_day_from_the_observability_file_and_writes_the_report
     ])
     assert br.main(["--session", SESSION, "--db", str(db)]) == 0
     report = json.loads((tmp_path / "budget_reports" / f"budget-{SESSION}.json").read_text(encoding="utf-8"))
-    assert (_svc(report, "decisions")["recorded_rows"], _svc(report, "decisions")["p95_ms"]) == (2, 60.0)
+    assert (_svc(report, "ideas")["recorded_rows"], _svc(report, "ideas")["p95_ms"]) == (2, 60.0)
     assert _svc(report, "market-data")["verdict"] == "OVER" and report["window_utc"][0] == "2026-10-21T18:30:00+00:00"
     assert "budget report 2026-10-22: OVER" in capsys.readouterr().out
 

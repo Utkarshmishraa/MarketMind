@@ -1,5 +1,5 @@
 """T-1515 (owner 23 Oct 2026 22:45: "response time of each page is too slow"): every read the Desk makes on load
-answers inside the decisions service's per-endpoint budget (core/config/ui/perf-budget.json apiP95Ms.decisions; the first
+answers inside the decisions service's per-endpoint budget (core/config/ui/perf-budget.json apiP95Ms.ideas; the first
 Desk snapshot build inside pages.desk.refreshP95Ms; one config, no literal here) on the 9 Oct-sized SIMULATED desk
 fixture.
 
@@ -20,7 +20,7 @@ import pytest
 pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
 
 BUDGET = json.loads((Path(__file__).resolve().parents[2] / "config" / "ui" / "perf-budget.json").read_text("utf-8"))
-API_P95_MS = BUDGET["apiP95Ms"]["decisions"]
+API_P95_MS = BUDGET["apiP95Ms"]["ideas"]
 DESK_REFRESH_MS = BUDGET["pages"]["desk"]["refreshP95Ms"]
 API = "/api/ideas"
 # The Desk's load reads (desk-sources.js SOURCES + the shell's alerts view; T-1645: the React Desk), each read once per poll.

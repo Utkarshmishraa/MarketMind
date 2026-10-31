@@ -239,11 +239,13 @@ split_verdict() {   # name: combine p1 (parallel, timing files ignored) and p2 (
 # --collect-only; gate_shards.py deals the collected files into n lists (whole files, collection order kept, balanced
 # by earlier runs' per-file seconds in $GATE_CACHE). The aggregate FAILS when the shards' tests do not add up to the
 # collection's count, so a shard can never drop a test silently.
+# T-2379: the root pytest.ini makes the repository root pytest's rootdir, which names the collected files from there;
+# --rootdir "$dir" keeps the plan's paths (and the shards' junit names) relative to the folder the shards run in.
 shard_plan() {   # id name dir n nprefix prefix... pytest-args...
   local id="$1" name="$2" dir="$3" n="$4" np="$5"; shift 5
   local prefix=("${@:1:$np}"); shift "$np"
   local log c; log="$(logname "$name").collect"
-  (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "${prefix[@]}" -m pytest "$@" --collect-only) >"$log" 2>&1; c=$?
+  (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "${prefix[@]}" -m pytest --rootdir "$dir" "$@" --collect-only) >"$log" 2>&1; c=$?
   if [ "$c" = 0 ]; then
     "$MIA_PY" "$GATE_SHARDS_PY" plan --collect-log "$log" --shards "$n" --out-prefix "$RES/$id.shard" \
       --weights "$GATE_SHARD_SEED" --weights "$GATE_CACHE/durations-$id.json" >>"$log" 2>&1 || c=3
@@ -258,7 +260,7 @@ shard_run() {    # id name k dir nprefix prefix... suite-args...
   if [ "$(cat "$RES/$id.collect.code" 2>/dev/null)" != 0 ]; then echo 5 >"$log.code"; return 0; fi
   while IFS= read -r f; do [ -n "$f" ] && files+=("$f"); done <"$RES/$id.shard.$k"
   if [ "${#files[@]}" = 0 ]; then echo 5 >"$log.code"; return 0; fi
-  (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "${prefix[@]}" -m pytest "${files[@]}" "$@" --junitxml="$RES/$id.s$k.xml") >"$log" 2>&1
+  (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "${prefix[@]}" -m pytest --rootdir "$dir" "${files[@]}" "$@" --junitxml="$RES/$id.s$k.xml") >"$log" 2>&1
   echo $? >"$log.code"
 }
 shard_agg() {    # id name n split(0|1): the suite's one result, as run (split=0) or run_part p1 (split=1) leaves it

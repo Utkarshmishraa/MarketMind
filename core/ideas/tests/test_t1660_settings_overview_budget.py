@@ -4,7 +4,7 @@ took ~1.0 s in the page and ~0.5 s alone, on every read.
 Root cause (profiled on the real registry): each read parsed the settings registry and ~30 settings YAML files again,
 ~95 % of the read. They now go through the one parse-once-per-content cache (core/config_cache.py, T-1515; an edit is
 read on the next call). These tests fail on the old code (31 files parsed again; p95 ~0.7-0.9 s on the dev PC). The
-budget is the decisions service's per-endpoint p95 in core/config/ui/perf-budget.json (apiP95Ms.decisions; one config,
+budget is the decisions service's per-endpoint p95 in core/config/ui/perf-budget.json (apiP95Ms.ideas; one config,
 no literal here)."""
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 from ideas import settings_overview as so
 
 BUDGET = json.loads((Path(__file__).resolve().parents[2] / "config" / "ui" / "perf-budget.json").read_text("utf-8"))
-DECISIONS_P95_MS = BUDGET["apiP95Ms"]["decisions"]
+DECISIONS_P95_MS = BUDGET["apiP95Ms"]["ideas"]
 
 
 def test_a_repeat_overview_parses_no_settings_file_again(tmp_path, monkeypatch):

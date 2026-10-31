@@ -27,7 +27,7 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
     await expect(page.getByRole('link', {name: 'Open in Trades ›', exact: true})).toBeVisible();
     await expect(page.getByRole('link', {name: 'Open in Personal trades', exact: true})).toHaveCount(0);
     // the open leg: BUY 130, stop in force 112 (T-2050), Target 1 131.6 -> rupees for the 130 shown with a sign
-    await expect(page.locator('[data-kpi="stop"]')).toContainText('-₹');
+    await expect(page.locator('[data-kpi="stop"]')).toContainText('−₹');   // the one money format's minus sign (U+2212)
     await page.locator('[data-kpi="stop"]').click();
     await expect(page.locator('.ui-drawer')).toContainText(/Stop in force 112(\.00)? \(rule\); rupees for 130/);
     await page.keyboard.press('Escape');

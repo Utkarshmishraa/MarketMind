@@ -14,7 +14,7 @@ for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080
         await openNew(page, fx, {fixedTime: new Date('2026-10-27T11:05:00+05:30'), override: u => u.pathname.endsWith('/monitor')
           ? {...fx.snapshot, active: [], waiting: [], alerts: [], queue: {items, held: [], blocked: [], hard_to_exit: [], notices: [], watch: []}} : undefined});
         if (width === 384) {
-          await page.getByTestId('desk-phone-tabs').locator('[data-tab="ideas"]').click();   // T-2129: "Ready / watch"
+          await page.getByTestId('desk-phone-tabs').locator('[data-tab="watch"]').click();   // T-2507: the Ready / Not takeable now / Done today tabs
           await unfoldAll(page);   // the phone folds the Watch only section
         }
         await readyNew(page);
@@ -32,7 +32,8 @@ for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080
       await mockShell(page);
       await page.clock.setFixedTime(new Date('2026-10-27T11:05:00+05:30'));
       await page.goto('/dashboard');
-      const title = page.locator('.ui-card-title').last();
+      // owner 30 Oct: only a card with more than it shows has a title that opens a drawer (the others are plain headings)
+      const title = page.locator('button.ui-card-title').last();
       await expect(title).toBeVisible();
       expect(await page.locator('.ui-page').first().evaluate(n => getComputedStyle(n).flexShrink), 'long page context cannot collapse the card canvas').toBe('0');
       await page.locator('.ui-page').first().evaluate(root => {

@@ -4,10 +4,11 @@ import {type DeskFixture, caseCard, openNew, readyNew, selectNew, startDeskFixtu
 
 // T-1574: the old Desk's browser suites (tests/e2e/desk-*-ui.cjs), ported check by check to the React Desk on the SAME
 // SIMULATED fixture and fixed clock. Ported so far, each test naming its source suite:
-//  - desk-case-cards-ui: the six KPIs, each with its value or reason; a click opens its basis in the drawer, Esc closes it
+//  - desk-case-cards-ui: the KPIs (T-2507 wave 2: Ready, Not takeable now, Alerts today, Favoured side, Room today),
+//    each with its value or reason; a click opens its basis in the drawer, Esc closes it
 //  - desk-alert-focus-ui: ?focus=latest opens the CRITICAL card (the open trade at its stop)
-//  - desk-case-order-ui: the Levels card is the first card of the case grid (top-left), then by priority
-//  - desk-loss-warnings-ui: "Losses in a row" warns (advisory) and its drawer says so; nothing is blocked
+//  - desk-case-order-ui: T-2507 (design 8.2): an idea's case is in urgency order, Decision first, then Size
+//  - desk-loss-warnings-ui: a losing streak is one advisory line over the case (T-2507: the Losses KPI is a Trades fact)
 //  - desk-no-timers-ui: a fresh card shows no age chip and no "N s" counter
 //  - desk-plain-words-ui: no internal code in the visible text of the list, every case file and the Review
 //  - desk-held-families-ui + T-1572: a held card shows its backtest numbers (backtest_hold.figures, the server shape)
@@ -23,13 +24,17 @@ test('desk-case-cards: the six KPIs with a value or a reason; a KPI opens its ba
   await openNew(page, fx);
   await readyNew(page);
   const ids = await page.locator('[data-testid="react-desk"] .ui-kpis [data-kpi]').evaluateAll(ns => ns.map(n => (n as HTMLElement).dataset.kpi));
-  expect(ids).toEqual(['open', 'daynet', 'decide', 'watch', 'losses', 'nifty']);   // T-2111: Watch only; T-2113: the day net second (Finished is the list's footer)
-  const open = page.locator('[data-testid="react-desk"] [data-kpi="open"]');
-  await expect(open.locator('.ui-kpi-value')).toHaveText('12');
-  await open.click();
+  // T-2507 wave 2 (design 8.2 Desk): open trades, the day net and losses in a row are Trades facts and left this strip
+  expect(ids).toEqual(['decide', 'watch', 'alerts', 'nifty', 'room']);
+  for (const id of ids) {
+    const kpi = page.locator(`[data-testid="react-desk"] [data-kpi="${id}"]`);
+    expect(((await kpi.locator('.ui-kpi-value').textContent()) || (await kpi.getAttribute('title')) || '').trim(), `${id}: a value or a reason`).not.toBe('');
+  }
+  const decide = page.locator('[data-testid="react-desk"] [data-kpi="decide"]');
+  await expect(decide.locator('.ui-kpi-value')).toHaveText(/^\d+\s*ideas?$/);
+  await decide.click();
   const drawer = page.locator('.ui-drawer[data-open="true"]');
-  await expect(drawer).toHaveAttribute('data-drawer', 'kpi:open');
-  await expect(drawer.getByRole('button', {name: /SIMULATED NIFTY 13th w OCT 25150 CE/})).toBeVisible();   // the list behind it
+  await expect(drawer).toHaveAttribute('data-drawer', 'kpi:decide');
   await page.keyboard.press('Escape');
   await expect(page.locator('.ui-drawer[data-open="true"]')).toHaveCount(0);
 });
@@ -40,32 +45,28 @@ test('desk-alert-focus: ?focus=latest on a trade\'s CRITICAL opens that trade on
   await expect(page).toHaveURL(/\/personal-trades\?trade=p3$/);
 });
 
-test('desk-case-order: the Levels card is first (top-left), the action cards right after it', async ({page}) => {
+test('desk-case-order: an idea\'s case is in urgency order, Decision first (top-left), then Size, then Trade levels', async ({page}) => {
   await openNew(page, fx);
   await readyNew(page);
   for (const key of ['q:25100']) {
     await selectNew(page, key);
     const order = await page.locator('[data-testid="react-desk"] .ui-grid article.ui-card[data-card]').evaluateAll(ns => ns
       .map(n => ({id: (n as HTMLElement).dataset.card, r: n.getBoundingClientRect()})).sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left).map(x => x.id));
-    expect(order[0], `${key}: Levels first`).toBe('levels');
-    expect(order.indexOf('decision'), `${key}: the card to act on comes next`).toBe(1);
+    expect(order.slice(0, 3), `${key}: act now (Decision, Size), then watch (Trade levels)`).toEqual(['decision', 'size', 'levels']);
   }
 });
 
-test('desk-loss-warnings: three losses in a row warn (advisory, nothing blocked)', async ({page}) => {
+test('desk-loss-warnings: three losses in a row are one advisory line over the case (nothing blocked)', async ({page}) => {
   const riskDay = await (await fetch(`${fx.base}/api/ideas/risk-day`)).json();
   riskDay.pattern = {enabled: true, status: 'WARN', facts: {losses_in_a_row: 3, realised_net: -2400},
     checks: [{name: 'loss_streak', label: 'Losing trades in a row today', status: 'WARN', value: 3, limit: 3, text: '3 losing trades in a row today.'}], warnings: []};
   await openNew(page, fx, {override: u => (u.pathname.endsWith('/risk-day') ? riskDay : undefined)});
   await readyNew(page);
-  const kpi = page.locator('[data-testid="react-desk"] [data-kpi="losses"]');
-  await expect(kpi.locator('.ui-kpi-value')).toHaveText('3');
-  await expect(kpi).toHaveAttribute('data-state', 'act');
-  await kpi.click();
-  const warn = page.locator('.ui-drawer[data-open="true"] [data-testid="loss-warning"]');
-  await expect(warn).toHaveAttribute('data-state', 'WARN');
-  await expect(warn).toContainText(/advisory/i);
-  await expect(warn).toContainText('nothing is blocked');
+  await expect(page.locator('[data-testid="react-desk"] [data-kpi="losses"]')).toHaveCount(0);   // T-2507: a Trades fact
+  const warn = page.getByTestId('loss-warning');
+  await expect(warn).toHaveText(/^⚠ Losing streak: .*3 losing trades in a row.* · Advisory — nothing is blocked$/);
+  await expect(warn).toHaveAttribute('data-tone', 'warn');
+  await expect(warn).toHaveAttribute('title', /advisory only: nothing is blocked/);
 });
 
 test('desk-no-timers: a fresh card shows no age chip and no seconds counter', async ({page}) => {
@@ -131,8 +132,12 @@ test('desk-held-families + T-1572: a held card shows its backtest numbers from b
   await expect(line3).not.toHaveAttribute('title', /not in this answer/);
   await selectNew(page, `q:${held.event_id}`);
   await expect(await caseCard(page, 'levels')).toBeVisible();
-  const gateFact = page.locator('[data-testid="react-desk"] .ui-facts .ui-fact')
+  // T-2507 (design 8.2): the idea's step facts (the backtest gate among them) open in the Decision card's drawer
+  await (await caseCard(page, 'decision')).locator('.ui-card-title').click();
+  const gateFact = page.locator('.ui-drawer[data-open="true"] .ui-facts .ui-fact')
     .filter({has: page.getByText('Backtest gate', {exact: true})}).locator('dd[data-tone]');
-  await expect(gateFact).toHaveCount(1);
-  await expect(gateFact).toHaveAttribute('data-tone', 'info');
+  // the drawer holds the step's headline (what holding means) and its full fact with the reason: both held, in info tone
+  await expect(gateFact).toHaveCount(2);
+  for (const fact of await gateFact.all()) await expect(fact).toHaveAttribute('data-tone', 'info');
+  await expect(gateFact).toHaveText(['Held, watch only, not approvable', /^Held, (?!watch only).*negative expectancy/]);
 });

@@ -73,6 +73,9 @@ test.describe('T-1951 one touch-target floor on a phone (coarse pointer, 384x800
     await page.goto('/chart');
     await expect(page.getByTestId('live-chart-frame').getByRole('heading', {level: 2})).toBeVisible({timeout: 60_000});
     const quick = page.getByTestId('live-chart-toggles');
+    // T-2507 D: the switches sit in three menus (Lines, Indicators, Options lines); the menu heads are touch targets too
+    await expectAllTappable(page, '[data-testid="live-chart-toggles"]', 3);
+    for (const group of ['lines', 'indicators', 'oi']) await quick.locator(`[data-toggle-group="${group}"] > summary`).click();
     await expect(quick.getByRole('button', {name: /VWAP/})).toBeVisible();
     await expectAllTappable(page, '[data-testid="live-chart-toggles"]', 20);
     await expectAllTappable(page, '[data-testid="chart-pick-bar"]', 5);

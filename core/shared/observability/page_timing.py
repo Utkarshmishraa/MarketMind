@@ -46,7 +46,7 @@ EVENT = "page_timing"
 MAX_ROWS = 20000          # page views read per window (one trader: a few hundred a day)
 MAX_API_ROWS = 100000     # service request rows read per window (newest first)
 MAX_DAYS = 7              # owner 24 Oct: aggregates cover at most 7 days
-SERVICE_LABELS = {"decisions": "Decisions", "market-data": "Market data", "trades": "Trades", "server": "Server",
+SERVICE_LABELS = {"ideas": "Ideas and alerts", "market-data": "Market data", "trades": "Trades", "broker": "Broker connection",
                   "SIGNAL_ENGINE": "Live signals", "BATCH_SCHEDULER": "Jobs", "INSIGHT": "Insight"}
 _ID = re.compile(r"^(?:\d+|[0-9a-f]{8}-[0-9a-f-]{27,}|[0-9a-f]{16,}|[A-Za-z0-9_-]{32,})$", re.I)
 _ACRONYMS = {"atm": "ATM", "oi": "OI", "pcr": "PCR", "vix": "VIX", "iv": "IV", "ai": "AI", "fno": "F&O", "nse": "NSE",
