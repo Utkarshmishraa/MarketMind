@@ -49,6 +49,31 @@ export const OI_LEARN = {
     + 'signal; not measured on our data yet.',
 };
 
+// T-2507 (design 8.3): the plain words for what the option positions at a strike are doing, one phrase per build-up class
+// the service gives (insight_data/signals.py). Writing = selling an option to open (short build-up: OI up, price down);
+// buying = long build-up (OI up, price up); covering / unwinding close positions (OI down). The Options page and the Desk's
+// strike line say these words; "build-up", "writers" and the class codes stay in the drawers.
+const SIDE_WORD = {CE: ['Calls', 'Call'], PE: ['Puts', 'Put']};
+const POSITION_WORDS = {
+  SHORT_BUILDUP: ([many]) => `${many} being written`,
+  LONG_BUILDUP: ([many]) => `${many} being bought`,
+  SHORT_COVERING: ([, one]) => `${one} writers buying back`,
+  LONG_UNWINDING: ([, one]) => `${one} buyers selling out`,
+};
+/** "Calls being written", "Puts being bought", ... for one leg (CE / PE) and the service's build-up class; null when the
+ *  leg or the class is unknown (never guessed from a price change). */
+export function positionWords(leg, buildup) {
+  const side = SIDE_WORD[String(leg || '').toUpperCase()];
+  const words = POSITION_WORDS[String(buildup || '').toUpperCase()];
+  return side && words ? words(side) : null;
+}
+/** One near-price signal in words: "Calls being written at 24,500"; null when positionWords is. */
+export function strikeSignalText(leg, buildup, strike) {
+  const words = positionWords(leg, buildup);
+  const k = num(strike);
+  return words ? (k === null ? words : `${words} at ${level(k)}`) : null;
+}
+
 const CLOSED_SOURCES = new Set(['KITE_CLOSED', 'KITE_LAST_SESSION']);
 export const num = v => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 const dayText = ms => new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short'}).format(ms);
