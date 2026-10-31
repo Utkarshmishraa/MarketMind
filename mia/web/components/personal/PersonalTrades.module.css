@@ -328,3 +328,9 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 }
 .alertList li[data-tone="crit"] { color: var(--crit); }
 .alertList li[data-tone="act"] { color: var(--act); }
+/* T-2507 C: evening notes (Trades > History > Journal and evening notes) */
+.noteForm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0; }
+.noteList { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13.5px; }
+.noteShots { margin-top: 8px; }
+.noteShots summary { cursor: pointer; color: var(--mu); min-height: 32px; display: flex; align-items: center; }
+.inlineHead { display: inline; }

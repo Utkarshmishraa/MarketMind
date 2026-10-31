@@ -19,7 +19,7 @@
 // rows and reports the reason (pollState).
 import {useMemo} from 'react';
 import {keepPreviousData, useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
-import {backendFetch} from '@/lib/api-client';
+import {addSessionNote, addSessionScreenshot, backendFetch, getSessionNotes} from '@/lib/api-client';
 import {serverBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {getPersonalAnalytics, getPersonalTrade, getPersonalTrades, importTradebook, setPersonalPlan, syncPersonal, withTradeDetail} from '@/lib/personal-trades';
@@ -107,4 +107,22 @@ export function usePersonalActions() {
     importTradebook: (file: File) => tradebook.mutateAsync(file),
     refreshRows,
   };
+}
+
+// T-2507 C: the evening notes (Trades > History > Journal and evening notes; moved from System > Checks). The notes key is
+// the one System used ('server', '/session/notes'), so both read one cache; screenshots are counted from the server's
+// own list for its day. Notes and screenshots stay on this machine (the server's session folder).
+export const EVENING_KEYS = {notes: ['server', '/session/notes'] as const, screenshots: ['server', '/session/screenshots'] as const};
+export function useEveningNotes() {
+  const client = useQueryClient();
+  const notes = pollState(useQuery({queryKey: EVENING_KEYS.notes, queryFn: getSessionNotes, ...PERSONAL_POLL, refetchInterval: 60_000}));
+  const shots = pollState(useQuery({queryKey: EVENING_KEYS.screenshots, queryFn: () => getJson(`${serverBaseUrl()}/session/screenshots`),
+    ...PERSONAL_POLL, refetchInterval: 300_000}));
+  const note = useMutation({mutationFn: ({text, category}: {text: string; category: string}) => addSessionNote(text, category),
+    onSuccess: () => client.invalidateQueries({queryKey: EVENING_KEYS.notes})});
+  const shot = useMutation({mutationFn: (payload: Record<string, unknown>) => addSessionScreenshot(payload),
+    onSuccess: () => client.invalidateQueries({queryKey: EVENING_KEYS.screenshots})});
+  return {notes, screenshots: shots,
+    saveNote: (text: string, category: string) => note.mutateAsync({text, category}),
+    saveScreenshot: (payload: Record<string, unknown>) => shot.mutateAsync(payload)};
 }

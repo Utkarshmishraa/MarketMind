@@ -1,9 +1,10 @@
 'use client';
-// T-391 Journal, import and reconcile view. The ManualTradeJournal (T-166/T-385, MANUAL records, evidence only) and the
-// Console tradebook import stay reachable here. The nightly reconcile has no backend endpoint yet: owner 17 Oct, a
-// feature that does not exist takes one short line (detail in its tooltip, no ticket id), never a paragraph or a
-// made-up "matched".
+// T-391 / T-2507 C (design 8.2 Trades > History): Journal and evening notes. The evening notes with screenshots (the one
+// home, anchor #evening-notes), the ManualTradeJournal (T-166/T-385, MANUAL records, evidence only) and, last and
+// folded, the Console tradebook import. The contract-note reconcile has no backend endpoint yet: owner 17 Oct, a
+// feature that does not exist takes one short line (detail in its tooltip, no ticket id).
 import ManualTradeJournal from '../ManualTradeJournal';
+import EveningNotes from './EveningNotes';
 import TradebookImport from './TradebookImport';
 import {ticket} from './model';
 import styles from './PersonalTrades.module.css';
@@ -21,13 +22,14 @@ export function ReconcileBlock() {
 
 export default function JournalView({onImport, onImported, schedule = null}) {
   return <div className={styles.stack}>
-    <ReconcileBlock />
-    <section className={styles.panel} aria-labelledby="pt2-import">
-      <h2 id="pt2-import">Console tradebook import</h2>
-      <TradebookImport onImport={onImport} onImported={onImported} />
-      <p className={styles.dim}>Kite&apos;s API gives only today&apos;s orders and fills; older history comes from the Console tradebook import. The Console export range is not verified (cite Zerodha with a date before relying on it).</p>
-    </section>
+    <EveningNotes />
     {/* T-385: Kite rows are not repeated here (kite={false}); records are MANUAL, evidence only, never risk inputs. */}
     <ManualTradeJournal kite={false} title="Manual trade journal (MANUAL, outside this Kite account)" schedule={schedule} />
+    <details className={styles.panel} data-testid="tradebook-import">
+      <summary><h2 id="pt2-import" className={styles.inlineHead}>Import tradebook</h2></summary>
+      <TradebookImport onImport={onImport} onImported={onImported} />
+      <p className={styles.dim}>Kite&apos;s API gives only today&apos;s orders and fills; older history comes from the Console tradebook import. The Console export range is not verified (cite Zerodha with a date before relying on it).</p>
+      <ReconcileBlock />
+    </details>
   </div>;
 }

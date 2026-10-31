@@ -34,6 +34,7 @@ import {byUrgency, orderSections, urgencyOf} from '@/lib/urgency';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
 import {GLOSSARY} from './teaching';
+import {EVENING_NOTES_ANCHOR} from './evening-notes';
 import {Tag, TradeHead, tradeCards} from './TradeFile';
 import {useContractQuickView} from '@/components/chart/quick-view-context';
 import styles from './PersonalTrades.module.css';
@@ -262,7 +263,7 @@ function TradesList(props) {
   </>;
 }
 
-const HISTORY_VIEWS = [['trade', 'Selected trade'], ['performance', 'Performance'], ['journal', 'Journal and import']];
+const HISTORY_VIEWS = [['trade', 'Selected trade'], ['performance', 'Performance'], ['journal', 'Journal and evening notes']];
 
 /** Pure render of the page (tests use it with simulated payloads). */
 export function PersonalTradesView(props) {
@@ -329,6 +330,14 @@ function OwnerPersonalTrades({config}) {
     Promise.all([positions.reload(), trades.reload(), riskDay.reload(), plan.analytics ? analytics.reload() : null]).then(() => markRefreshed());
   });
 
+  // T-2507 C: /personal-trades?tab=history#evening-notes (the Dashboard's evening recap link) opens the Journal at the notes
+  useEffect(() => {
+    if (tab !== 'history' || window.location.hash !== `#${EVENING_NOTES_ANCHOR}`) return;
+    setView('journal');
+  }, [tab]);
+  useEffect(() => {
+    if (view === 'journal' && historyViews.JournalView && window.location.hash === `#${EVENING_NOTES_ANCHOR}`) document.getElementById(EVENING_NOTES_ANCHOR)?.scrollIntoView?.();
+  }, [view, historyViews.JournalView]);
   // deep link ?trade=<position_id> opens that trade's cards (shared id with the Tracker)
   useEffect(() => {
     const id = params?.get('trade');

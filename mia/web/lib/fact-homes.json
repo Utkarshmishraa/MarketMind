@@ -195,6 +195,6 @@
       "module": null, "function": null, "component": "components/chart/ContractQuickView.jsx", "allowed_links": []},
     {"id": "evening-notes", "kind": "action", "name": "Add evening notes",
       "home": {"page": "/personal-trades", "card": "Journal and evening notes"},
-      "module": null, "function": null, "allowed_links": []}
+      "module": null, "function": null, "component": "components/personal/EveningNotes.jsx", "allowed_links": ["/dashboard"]}
   ]
 }
