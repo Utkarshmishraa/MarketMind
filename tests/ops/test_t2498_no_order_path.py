@@ -26,13 +26,13 @@ MUTATION_NAMES = re.compile(r"\b(?:place|modify|cancel|exit)_(?:order|gtt|mf_ord
 _WRITE = r"""(?:\.(?:post|put|patch|delete)\s*\(|method\s*[:=]\s*['"](?:POST|PUT|PATCH|DELETE)['"])"""
 _PATH = r"""['"`][^'"`]*/(?:orders|gtt|portfolio/positions|alerts)\b"""
 KITE_WRITE = re.compile(f"{_WRITE}.*{_PATH}|{_PATH}.*{_WRITE}", re.IGNORECASE)
-CALCULATION_FILE = "mia/broker/src/services/order_margin_service.py"
+CALCULATION_FILE = "core/broker/src/services/order_margin_service.py"
 CALCULATION_PATHS = re.compile(r"/margins/(?:orders|basket)\b")
 KITE_HOST = re.compile(r"api\.kite\.trade|KITE_(?:API_)?BASE|kite_base|ZERODHA_API_BASE", re.IGNORECASE)
 
 
 def _sources():
-    for top in ("mia", "aiad"):
+    for top in ("core", "ai"):
         for path in sorted((ROOT / top).rglob("*")):
             rel = path.relative_to(ROOT)
             if (path.suffix in SUFFIXES and path.is_file() and SKIP_PARTS.isdisjoint(rel.parts)
@@ -63,9 +63,9 @@ def test_no_kite_client_sends_a_write_to_an_order_path():
 
 def test_the_guard_sees_every_service_and_the_new_ask_code():
     scanned = {rel.as_posix() for rel, _ in _sources()}
-    for must in ("mia/broker/src/services/trade_journal.py", "mia/market_data/kite.py", "mia/collector/collector.py",
-                 "mia/ideas/ask_evidence_router.py", "mia/ideas/desk_ai_router.py",
-                 "aiad/src/aiad/api/app.py", CALCULATION_FILE, "aiad/src/aiad/intelligence/ask.py", "mia/web/middleware.js"):
+    for must in ("core/broker/src/services/trade_journal.py", "core/market_data/kite.py", "core/collector/collector.py",
+                 "core/ideas/ask_evidence_router.py", "core/ideas/desk_ai_router.py",
+                 "ai/src/aiad/api/app.py", CALCULATION_FILE, "ai/src/aiad/intelligence/ask.py", "core/web/middleware.js"):
         assert must in scanned, must
 
 

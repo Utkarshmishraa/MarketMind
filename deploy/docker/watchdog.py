@@ -102,7 +102,7 @@ DEPLOYED_ACTION = "deployed"
 DEPLOY_MARK_SLACK_S = 120   # the Docker VM clock and the Windows file time may differ by this much
 HOUR = 3600.0
 GIB = 1024 ** 3
-REDACT_MODULE = ROOT / "mia" / "shared" / "observability" / "redact.py"
+REDACT_MODULE = ROOT / "core" / "shared" / "observability" / "redact.py"
 POLICY_MODULE = ROOT / "scripts" / "mm_policy.py"
 
 
@@ -135,7 +135,7 @@ def resting_action(marker: dict) -> dict:
     return {"service": "stack", "action": RESTING_ACTION,
             "reason": f"stopped for the night after the after-close chain of {marker.get('session')} "
                       f"(since {marker.get('since')}); morning: scripts\\mm.ps1 start"}
-WITHHELD = "[log capture withheld: the shared redaction (mia/shared/observability/redact.py) could not be loaded]\n"
+WITHHELD = "[log capture withheld: the shared redaction (core/shared/observability/redact.py) could not be loaded]\n"
 
 
 def _load_redactor(path: Path = REDACT_MODULE):
@@ -418,7 +418,7 @@ def ai_state(rows: list[dict]) -> str:
 # `ai-router warm --until <end>` in the container (the same load as `mm ai on`). G9 (24 Oct 2026): the window is the one
 # hold rule (scripts/mm_policy.py day_window) over schedule anchors, so it is 08:55-15:45 on a regular day and
 # 14:00-15:50 on Muhurat Sun 8 Nov 2026 (widened to the special session's span); --until tells AIAD that end, so no
-# keep-alive lasts beyond it (aiad/core/warm.py has no clock rule of its own).
+# keep-alive lasts beyond it (ai/core/warm.py has no clock rule of its own).
 # Owner decision 30 Oct 2026 (T-2459, replacing T-2206's 30-minute idle unload): the model is loaded ONCE per
 # verified session day, so the first answer at the open is fast, and AIAD keeps it until the session end told here;
 # the watchdog never loads it again that day (state `ai_warm_day`). The next
@@ -918,7 +918,7 @@ def owner_restart_step(rows: list[dict], actions: list[dict], conf: dict, now: f
 # Each run the watchdog turns its own actions into incidents, one per service problem (a container: unhealthy, down,
 # restarted, restart failed, restart budget used; the collector's price stream: down or silent in session), and publishes
 # them in <state>/service-alerts.json (the read-only folder ideas already mounts for restarts.json). ideas'
-# alert producer (mia/ideas/alerts/ops_facts.py) reports each incident to the ONE alert service as a CRITICAL fact
+# alert producer (core/ideas/alerts/ops_facts.py) reports each incident to the ONE alert service as a CRITICAL fact
 # and resolves it once the incident is gone. A file, not an HTTP write: this host process holds no service token (a
 # secret) and ideas has no published port. An incident keeps its id and start time until the service is healthy
 # again, so one problem is one alert however many runs it lasts; a later problem is a new incident.
@@ -1100,11 +1100,11 @@ def warm_step(rows: list[dict], state: dict, new_state: dict, conf: dict, now: f
         return {"action": "none", "reason": "ai container not running"}       # cheap: no calendar, no Ollama
     schedule = schedule_fn()
     if schedule is None:
-        return {"action": "none", "reason": "market calendar could not load (mia/shared/session.py)"}
+        return {"action": "none", "reason": "market calendar could not load (core/shared/session.py)"}
     try:   # G9: the one hold rule decides the day and the window
         window = POLICY.day_window(at.astimezone(IST).date(), AI_WARM_START, AI_WARM_END, schedule)
     except Exception:   # noqa: BLE001 - a reader that cannot answer means "no automatic load", never a crash
-        return {"action": "none", "reason": "market calendar could not answer for today (mia/shared/session.py)"}
+        return {"action": "none", "reason": "market calendar could not answer for today (core/shared/session.py)"}
     pre = ai_warm_decision(at, rows, [], window=window, manual_off=off, warmed_day=warmed_day)
     if pre["action"] == "none":
         return pre                           # Ollama is not asked outside the window or after the day's load
@@ -1297,8 +1297,8 @@ def memory_step(conf: dict, state: dict, new_state: dict, now: float, *, dry_run
 # Every run refreshes the backup results and the backup drive's free space in <state>/storage.json (cheap: two small
 # result files); every STORAGE_SURVEY_EVERY_S, outside the change freeze (POLICY.freeze_at), a throwaway
 # container of the running ideas image mounts every data volume READ-ONLY and measures the stores
-# (mia/data_backup/storage_survey.py, at nice 19 / idle I/O, no network). Decisions reads the file read-only.
-SURVEY_MODULE = ROOT / "mia" / "data_backup" / "storage_survey.py"
+# (core/data_backup/storage_survey.py, at nice 19 / idle I/O, no network). Decisions reads the file read-only.
+SURVEY_MODULE = ROOT / "core" / "data_backup" / "storage_survey.py"
 VOLUMES_FILE = ROOT / "deploy" / "docker" / "data-volumes.json"
 STORAGE_SURVEY_EVERY_S = 6 * 3600     # sizes change slowly; four measurements a day give the daily growth sample
 STORAGE_SURVEY_TIMEOUT_S = 300

@@ -1,4 +1,4 @@
-"""Generate the job table of docs/BATCHES_AND_CALENDAR.md from mia/config/batches.yaml (T-1538).
+"""Generate the job table of docs/BATCHES_AND_CALENDAR.md from core/config/batches.yaml (T-1538).
 
     python scripts/batches_table.py            print the table
     python scripts/batches_table.py --check    exit 1 when the doc differs from batches.yaml
@@ -19,9 +19,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import generated_block  # noqa: E402 - the one generated-block helper (scripts/generated_block.py)
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "mia" / "config" / "batches.yaml"
+SOURCE = ROOT / "core" / "config" / "batches.yaml"
 DOC = ROOT / "docs" / "BATCHES_AND_CALENDAR.md"
-BEGIN = "<!-- batches-table: generated from mia/config/batches.yaml by scripts/batches_table.py; do not edit -->"
+BEGIN = "<!-- batches-table: generated from core/config/batches.yaml by scripts/batches_table.py; do not edit -->"
 END = "<!-- /batches-table -->"
 HEADER = ("| Job | Module | When (IST) | Days | Catch-up | Timeout | Waits for |", "|---|---|---|---|---|---|---|")
 

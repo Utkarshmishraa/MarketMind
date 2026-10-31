@@ -13,5 +13,5 @@
     "local-data": true,
     ".claude/worktrees": true
   },
-  "python.analysis.extraPaths": ["mia"]
+  "python.analysis.extraPaths": ["core"]
 }

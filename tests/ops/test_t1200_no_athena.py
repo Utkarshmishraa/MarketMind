@@ -24,14 +24,14 @@ HISTORY = (
     "docs/architecture/target-2026-10/MASTER-SPEC.md",   # the frozen target specification
     "docs/transformation/LEDGER.md",        # the transformation ledger (dated entries)
     "evidence/",                            # captured evidence
-    "mia/evidence/",                        # captured evidence (MIA)
-    "mia/docs/PROJECT_TRACKER.md",          # superseded tracker, kept for its history
-    "aiad/docs/audits/",                    # AIAD's founding reuse audit
-    "aiad/docs/trials/",                    # trial records
-    "aiad/docs/MASTER_BUILD_SPECIFICATION.md",   # AIAD's founding specification
-    "aiad/docs/CLAUDE_REVIEW.md",           # founding review
-    "aiad/docs/INITIAL_BOARD.md",           # founding board
-    "aiad/docs/evaluation/knowledge_heldout_v1.json",   # frozen evaluation corpus (T-118 scores depend on its text)
+    "core/evidence/",                        # captured evidence (MIA)
+    "core/docs/PROJECT_TRACKER.md",          # superseded tracker, kept for its history
+    "ai/docs/audits/",                    # AIAD's founding reuse audit
+    "ai/docs/trials/",                    # trial records
+    "ai/docs/MASTER_BUILD_SPECIFICATION.md",   # AIAD's founding specification
+    "ai/docs/CLAUDE_REVIEW.md",           # founding review
+    "ai/docs/INITIAL_BOARD.md",           # founding board
+    "ai/docs/evaluation/knowledge_heldout_v1.json",   # frozen evaluation corpus (T-118 scores depend on its text)
 )
 SELF = "tests/ops/test_t1200_no_athena.py"
 
@@ -91,5 +91,5 @@ def test_the_allowlist_holds_only_existing_paths():
 
 
 def test_the_guard_catches_the_name_in_code_and_in_file_names(tmp_path):
-    assert WORD.search("ATHENA_INTERNAL_URL") and WORD.search("mia/athena/app/ai") and WORD.search("Athena page")
+    assert WORD.search("ATHENA_INTERNAL_URL") and WORD.search("core/athena/app/ai") and WORD.search("Athena page")
     assert not is_history("scripts/release-gate.sh") and is_history("docs/handoffs/CODEX.md")

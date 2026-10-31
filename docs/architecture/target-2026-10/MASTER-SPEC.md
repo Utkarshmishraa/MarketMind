@@ -459,10 +459,10 @@ Verify the current versions of:
 
 - `deploy/docker/compose.yaml`
 - `deploy/docker/compose.dev-mirror.yaml`
-- `mia/athena/app/ai/src/app_factory.py`
-- `mia/athena/app/ai/src/services/ticker_intelligence_service.py`
-- `mia/athena/app/ai/src/services/event_sinks.py`
-- `mia/athena/app/ai/src/services/ai_gateway.py`
+- `core/athena/app/ai/src/app_factory.py`
+- `core/athena/app/ai/src/services/ticker_intelligence_service.py`
+- `core/athena/app/ai/src/services/event_sinks.py`
+- `core/athena/app/ai/src/services/ai_gateway.py`
 - Signal Engine implementation
 - Orchestrator implementation
 - Tracker implementation

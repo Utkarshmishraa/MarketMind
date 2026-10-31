@@ -6,10 +6,10 @@ set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 SHA="${1:-}"
 export PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin TMPDIR=/dev/shm
-# T-2290: Playwright from the install that matches mia/web/package-lock.json (scripts/nm-cache.sh nm_for: the cached
+# T-2290: Playwright from the install that matches core/web/package-lock.json (scripts/nm-cache.sh nm_for: the cached
 # `npm ci` the gate uses; the first run after a lock change installs it once), never a shared folder
 . "$REPO/scripts/nm-cache.sh"
-NODE_PATH="$(nm_for "$REPO/mia/web")"; export NODE_PATH
+NODE_PATH="$(nm_for "$REPO/core/web")"; export NODE_PATH
 # T-1575: production's URL from the one list of environments (deploy/docker/environments.json); the dev stack passes its own
 PROD_URL="$(node -p 'require(process.argv[1]).environments.prod.url' "$REPO/deploy/docker/environments.json")"
 BASE="${2:-${SMOKE_BASE:-$PROD_URL}}"
@@ -32,7 +32,7 @@ if [ "$BASE" = "$PROD_URL" ] && [ -f "$DIR/last-good-run.txt" ]; then
 fi
 # T-1253: $4 = the pages to smoke, comma separated (a one-service hotfix passes its service's pages); empty = every page
 if [ -z "$NODE_PATH" ]; then
-  echo "[FAIL] post-deploy smoke: no node_modules matching mia/web/package-lock.json (scripts/nm-cache.sh nm_for)"; code=1
+  echo "[FAIL] post-deploy smoke: no node_modules matching core/web/package-lock.json (scripts/nm-cache.sh nm_for)"; code=1
 else
   node "$REPO/scripts/post-deploy-smoke.cjs" --base "$BASE" ${SHA:+--sha "$SHA"} --stamp "${3:-$SHA}" ${4:+--pages "$4"} \
     ${BASELINE:+--baseline "$BASELINE"} --out "$OUT"

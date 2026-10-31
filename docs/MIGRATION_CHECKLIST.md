@@ -35,7 +35,7 @@ Facts moved from Claude's local auto-memory into these docs:
 | Session transcripts | `C:\Users\utkar\.claude\projects\...\*.jsonl` | not needed; do not commit |
 | Untracked evidence | `evidence/feedback/2026-10-05/session-notes-handwritten.webp`, `evidence/testing/2026-10-04/*`, `evidence/testing/2026-10-06/` | may contain personal info: copy by hand if wanted, never commit without checking |
 | Private UI screenshots | `evidence/private/` (gitignored) | optional copy |
-| Uncommitted partial edit | `mia/web/app/orchestrator/page.jsx` | finish or discard before moving |
+| Uncommitted partial edit | `core/web/app/orchestrator/page.jsx` | finish or discard before moving |
 | Codex config | `C:\Users\utkar\.codex\` (contains `auth.json`) | never copy into the repo; log in again on the new machine |
 | Dev WSL runtime data (DBs, caches, replay data, history) | `/opt/mia/*/data`, `/var/lib/mia`, `/opt/mia/replay_lab/data` inside WSL | rebuildable; to keep it use **Export MarketMind Session** / **Import MarketMind Session** (`C:\ProgramData\MarketMind\Sessions`) |
 
@@ -47,7 +47,7 @@ Target values (WSL, Docker Desktop, containers, scheduled tasks, Tailscale, memo
 - **Git identity:** `git config user.name` and `user.email` (the user's own).
 - **Install the runtime:** Docker Desktop (WSL2 backend), then follow `docs/DOCKER-LOCAL.md` and the deploy commands in
   `docs/COMMANDS.md` (`scripts/mm.ps1 deploy <sha>`). WSL Ubuntu-22.04 is only needed for the release gate
-  (`mia/scripts/bootstrap-wsl.sh`). Pull the Ollama models the machine can hold.
+  (`core/scripts/bootstrap-wsl.sh`). Pull the Ollama models the machine can hold.
 - **WSL networking (gate only):** `.wslconfig` mirrored mode is used on the live machine. Choose deliberately on a dev
   machine. Tailscale Serve exposes the private app entry point; the retired LAN gateway is not installed.
 - **Claude Code:** sign in. Project instructions load from `CLAUDE.md`.
@@ -71,8 +71,8 @@ Leave the dev machine's Kite unconfigured, or with an expired token.
    and Claude Code.
 2. Install Docker Desktop and deploy the stack with the commands in `docs/COMMANDS.md` (`scripts/mm.ps1 deploy <sha>`).
    The WSL test environment (venv, Node and client build the release gate uses) comes from
-   `wsl -d Ubuntu-22.04 -u root -- bash /mnt/<drive>/<path>/MarketMind/mia/scripts/bootstrap-wsl.sh`. The WSL systemd
-   runtime and its launchers (`Launch-MarketMind.cmd`, `mia/bootstrap.ps1`, the `marketmind` CLI) were retired on 21-22 Oct 2026.
+   `wsl -d Ubuntu-22.04 -u root -- bash /mnt/<drive>/<path>/MarketMind/core/scripts/bootstrap-wsl.sh`. The WSL systemd
+   runtime and its launchers (`Launch-MarketMind.cmd`, `core/bootstrap.ps1`, the `marketmind` CLI) were retired on 21-22 Oct 2026.
 3. Run the release gate on HEAD to prove the toolchain works. Expect PASS:
    ```powershell
    wsl -d Ubuntu-22.04 -- bash /mnt/<drive>/<path>/MarketMind/scripts/release-gate.sh HEAD

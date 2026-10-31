@@ -1,4 +1,4 @@
-"""T-1387: the Test-a-day sandbox (mia/backtest/sandbox) never imports a Kite client.
+"""T-1387: the Test-a-day sandbox (core/backtest/sandbox) never imports a Kite client.
 
 A Kite client module is any module the architecture index records a Kite fact for (kiteconnect import, KiteConnect /
 KiteTicker construction, an api.kite.trade URL), the ``kiteconnect`` package itself, the Insight gateway client, and
@@ -14,12 +14,12 @@ import pytest
 
 from .index import index
 
-SANDBOX = "mia/backtest/sandbox"
+SANDBOX = "core/backtest/sandbox"
 EXTRA_CLIENTS = {"kiteconnect", "shared.contracts.market_data_client"}
 
 
 def _module_of(rel: str) -> str | None:
-    for prefix in ("mia/", "aiad/src/"):
+    for prefix in ("core/", "ai/src/"):
         if rel.startswith(prefix) and rel.endswith(".py"):
             mod = rel[len(prefix):-3].replace("/", ".")
             return mod[:-len(".__init__")] if mod.endswith(".__init__") else mod

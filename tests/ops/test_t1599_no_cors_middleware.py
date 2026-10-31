@@ -11,12 +11,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SKIP_PARTS = {"tests", "node_modules", ".venv", "venv", "__pycache__", ".next"}
 CORS = re.compile(r"CORSMiddleware|fastapi\.middleware\.cors|starlette\.middleware\.cors|flask_cors")
-SERVICE_APPS = ["mia/ideas/api.py", "mia/market_data/api.py", "mia/broker/src/app_factory.py",
-                "mia/trades/api.py"]
+SERVICE_APPS = ["core/ideas/api.py", "core/market_data/api.py", "core/broker/src/app_factory.py",
+                "core/trades/api.py"]
 
 
 def _service_sources():
-    for top in ("mia", "aiad"):
+    for top in ("core", "ai"):
         for path in sorted((ROOT / top).rglob("*.py")):
             rel = path.relative_to(ROOT)
             if SKIP_PARTS.isdisjoint(rel.parts) and not path.name.startswith("test_"):

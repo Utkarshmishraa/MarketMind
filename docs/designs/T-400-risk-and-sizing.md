@@ -423,29 +423,29 @@ There is no ceiling and no fallback.
 
 | File:line | Today | Replace with |
 |---|---|---|
-| `mia/config/guardrails.yaml:10` | `per_trade_loss_rupees: 1500` | delete |
-| `mia/config/guardrails.yaml:11` | `daily_loss_rupees: 2500` | delete |
-| `mia/config/settings_registry.yaml:44-63` (`limits.per_trade_loss`, `default: 1500` at :51, glance at :63) | row | delete; new row `limits.risk_pct` with glance `one_r` |
-| `mia/config/settings_registry.yaml:64-82` (`limits.daily_loss`, `default: 2500` at :70, glance at :82) | row | delete; new row `limits.daily_limit_r` with glance `daily_budget` |
-| `mia/config/settings_registry.yaml:4328` | "…the rupee ceilings above, which still decide" | "1R and the daily budget are computed; no ceiling exists" |
-| `mia/config/risk_budget.yaml:1-3` | header says enforced limits stay in risk.yaml | correct the header |
-| `mia/config/risk.yaml:5-9` | header names Rs 1,500 / Rs 2,500 | "test values removed 8 Oct 2026 (T-400)" |
-| `mia/orchestrator/risk_budget.py:79-85, 95-96, 109-114, 121-122` | guardrail ceilings, effective = min | effective = computed; `ceilings` key removed |
-| `mia/orchestrator/option_guide.py:58-63, 200-211` | budget from the guardrails | `one_r_available` and `remaining` from §5.6 |
-| `mia/orchestrator/ideas/levels.py:141-164` | `budget = per_trade_loss_rupees` | 1R available |
-| `mia/orchestrator/ideas/risk_gate.py:203-245` | `_per_trade_risk`, `_daily_loss_remaining` read the guardrails | delete the helpers; keep `REMOVED_CHECKS` |
-| `mia/orchestrator/ideas/router.py:756-760` | `/ideas/config` limits from the guardrails | `one_r_rupees`, `daily_budget_rupees` |
-| `mia/orchestrator/premarket_plan.py:106-146` | "No single trade may risk more than Rs …" | "1R ₹3,000 (1 % of Kite cash) · daily budget ₹9,000 (3 R)" |
-| `mia/orchestrator/risk.py:422-446` | meter limit = guardrail daily | daily budget |
-| `mia/orchestrator/guardrails.py:66, 70-75, 99-104` | `card_risk`, `daily_loss`, `trade_loss` rows | delete; keep `trades_today` and `cooldown` (open question 4) |
-| `mia/trade_tracker/personal_trades.py:96-100, 699-716` | DAILY_LIMIT_REACHED from the guardrail | DAILY_BUDGET_USED (§7) |
-| `mia/orchestrator/dashboard/ideas-view.js:1198-1202` | `max_daily_loss_rupees` (and the per-lot vs daily bug) | `one_r_available` |
-| `mia/orchestrator/dashboard/dashboard.js:647-652` | meter over `daily_loss_limit_rupees` | daily budget fields |
-| `aiad/src/aiad/intelligence/trade_desk.py:43` | "the daily loss limit (Rs 2,500) is reached" | "your daily loss budget is used" |
-| `scripts/settings_overview.py:44-50` via registry glance; `mia/orchestrator/settings_overview.py:459-461` (order list) | Morning Check "YOUR LIMITS AT A GLANCE" prints 1500 / 2500 | glance tags `one_r`, `daily_budget`, `capital_base` |
+| `core/config/guardrails.yaml:10` | `per_trade_loss_rupees: 1500` | delete |
+| `core/config/guardrails.yaml:11` | `daily_loss_rupees: 2500` | delete |
+| `core/config/settings_registry.yaml:44-63` (`limits.per_trade_loss`, `default: 1500` at :51, glance at :63) | row | delete; new row `limits.risk_pct` with glance `one_r` |
+| `core/config/settings_registry.yaml:64-82` (`limits.daily_loss`, `default: 2500` at :70, glance at :82) | row | delete; new row `limits.daily_limit_r` with glance `daily_budget` |
+| `core/config/settings_registry.yaml:4328` | "…the rupee ceilings above, which still decide" | "1R and the daily budget are computed; no ceiling exists" |
+| `core/config/risk_budget.yaml:1-3` | header says enforced limits stay in risk.yaml | correct the header |
+| `core/config/risk.yaml:5-9` | header names Rs 1,500 / Rs 2,500 | "test values removed 8 Oct 2026 (T-400)" |
+| `core/orchestrator/risk_budget.py:79-85, 95-96, 109-114, 121-122` | guardrail ceilings, effective = min | effective = computed; `ceilings` key removed |
+| `core/orchestrator/option_guide.py:58-63, 200-211` | budget from the guardrails | `one_r_available` and `remaining` from §5.6 |
+| `core/orchestrator/ideas/levels.py:141-164` | `budget = per_trade_loss_rupees` | 1R available |
+| `core/orchestrator/ideas/risk_gate.py:203-245` | `_per_trade_risk`, `_daily_loss_remaining` read the guardrails | delete the helpers; keep `REMOVED_CHECKS` |
+| `core/orchestrator/ideas/router.py:756-760` | `/ideas/config` limits from the guardrails | `one_r_rupees`, `daily_budget_rupees` |
+| `core/orchestrator/premarket_plan.py:106-146` | "No single trade may risk more than Rs …" | "1R ₹3,000 (1 % of Kite cash) · daily budget ₹9,000 (3 R)" |
+| `core/orchestrator/risk.py:422-446` | meter limit = guardrail daily | daily budget |
+| `core/orchestrator/guardrails.py:66, 70-75, 99-104` | `card_risk`, `daily_loss`, `trade_loss` rows | delete; keep `trades_today` and `cooldown` (open question 4) |
+| `core/trade_tracker/personal_trades.py:96-100, 699-716` | DAILY_LIMIT_REACHED from the guardrail | DAILY_BUDGET_USED (§7) |
+| `core/orchestrator/dashboard/ideas-view.js:1198-1202` | `max_daily_loss_rupees` (and the per-lot vs daily bug) | `one_r_available` |
+| `core/orchestrator/dashboard/dashboard.js:647-652` | meter over `daily_loss_limit_rupees` | daily budget fields |
+| `ai/src/aiad/intelligence/trade_desk.py:43` | "the daily loss limit (Rs 2,500) is reached" | "your daily loss budget is used" |
+| `scripts/settings_overview.py:44-50` via registry glance; `core/orchestrator/settings_overview.py:459-461` (order list) | Morning Check "YOUR LIMITS AT A GLANCE" prints 1500 / 2500 | glance tags `one_r`, `daily_budget`, `capital_base` |
 | Docs: `docs/DECISIONS.md:23`, `docs/CURRENT_STATE.md:79`, `docs/OPERATIONS.md:69,181`, `docs/PERSONAL_TRADES.md:201,337`, `docs/LIQUIDE_PLAN.md:94`, `docs/designs/T-323-risk-budget.md:3-4`, `docs/designs/T-362.md:41-42`, `docs/designs/T-389-orchestrator-desk-redesign.md:154,169` | the values as limits | computed wording |
 | Canvas: `docs/designs/canvases/orchestrator-desk/project/Main.dc.html:176,372,388,420,436,452,563`, `Phone.dc.html:107` | ₹1,500 / ₹2,500 | the §9.1 lines |
-| Tests (assert the values as limits): `orchestrator/tests/test_risk_budget.py:11,30,35-39,125,165,177,181`; `test_option_guide.py:63,133`; `test_personal_levels.py:21,242-247,258`; `test_picks.py:64`; `test_premarket_plan.py:47,62`; `test_semantic_rules.py:134`; `test_settings_overview.py:27,32,61,121,138`; `test_t362_fail_closed.py:105-106,286,364-368`; `test_invalid_inputs.py:430,547`; `trade_tracker/tests/test_personal_trades.py:29,426-428,456`; `test_position_verdict.py:19,65`; `mia/tests/test_coach.js:9`; client `personal-blotter.test.jsx:15,21`, `personal-trades.test.js:219-220`, `rules-and-limits.test.jsx:18,21,40,43`, `ui-list-7oct.test.jsx:100,105`; e2e `tests/e2e/coach-ui.cjs:50`, `orch-polish-shots.cjs:51,103`, `plan-ui.cjs:37-38,84` | 1500 / 2500 | the §11 figures |
+| Tests (assert the values as limits): `orchestrator/tests/test_risk_budget.py:11,30,35-39,125,165,177,181`; `test_option_guide.py:63,133`; `test_personal_levels.py:21,242-247,258`; `test_picks.py:64`; `test_premarket_plan.py:47,62`; `test_semantic_rules.py:134`; `test_settings_overview.py:27,32,61,121,138`; `test_t362_fail_closed.py:105-106,286,364-368`; `test_invalid_inputs.py:430,547`; `trade_tracker/tests/test_personal_trades.py:29,426-428,456`; `test_position_verdict.py:19,65`; `core/tests/test_coach.js:9`; client `personal-blotter.test.jsx:15,21`, `personal-trades.test.js:219-220`, `rules-and-limits.test.jsx:18,21,40,43`, `ui-list-7oct.test.jsx:100,105`; e2e `tests/e2e/coach-ui.cjs:50`, `orch-polish-shots.cjs:51,103`, `plan-ui.cjs:37-38,84` | 1500 / 2500 | the §11 figures |
 
 Not changed:
 - `1500` or `2500` used as a delay, a price, a strike, a byte count or a bar count (for example `candles.py:65`,

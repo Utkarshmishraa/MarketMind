@@ -2,7 +2,7 @@
 
 Owner ask (23 Oct 2026, 23:25 and 23:30): one market-data owner so no data is fetched twice; "optimise our data layer so
 it keeps fetching and data is passed to other services, no direct Kite call". This page is stage 1: what calls Kite
-today, how often, and what read replaces each path that is not the data-layer gateway (`mia/market_data`). The plan
+today, how often, and what read replaces each path that is not the data-layer gateway (`core/market_data`). The plan
 for moving them is [market-data-owner.md](market-data-owner.md); the guard that keeps the list from growing is
 `tests/ops/architecture/test_kite_gateway.py` (exceptions in `docs/architecture/owners.yaml` -> `kite_gateway`).
 
@@ -17,7 +17,7 @@ for moving them is [market-data-owner.md](market-data-owner.md); the guard that 
   estimated from the server's route counts (sample x4) and each route's cache rule in the code; marked "est.".
 - Session = 09:15-15:30 IST. Scripts: session scratchpad `t1520/m2.py`, `m4.py`, `m8.py` (T-1429 method: `t1429/`).
 - Kite limits per endpoint class (one API key for every service): quote 1/s, historical 3/s, other 10/s
-  (https://kite.trade/docs/connect/v3/exceptions/, retrieved 2026-10-23; now in `mia/config/kite_limits.yaml`).
+  (https://kite.trade/docs/connect/v3/exceptions/, retrieved 2026-10-23; now in `core/config/kite_limits.yaml`).
 
 ## Totals, 23 Oct (IST day)
 
@@ -37,7 +37,7 @@ not the limiter, is what has to fall (T-1429).
 
 `Calls` are 23 Oct, IST day (session in brackets). Replacement = the read that replaces a non-gateway path.
 
-### Through the gateway (market-data, `mia/market_data`) - stays; the cache is what changes
+### Through the gateway (market-data, `core/market_data`) - stays; the cache is what changes
 
 | Service (caller tag) | module:function -> route | Endpoint | Calls | Cacheability |
 |---|---|---|---:|---|
@@ -87,12 +87,12 @@ not the limiter, is what has to fall (T-1429).
   0 Kite calls; test `test_restart_with_a_warm_day_cache_makes_no_kite_call`), not the per-minute newest-bar reads.
 - **One queue per endpoint class, limiter in one place**: the per-process `MIN_INTERVAL` spacer is gone, the class
   queue covers the slot grant only (a slow answer no longer delays the next grant), limits live in
-  `mia/config/kite_limits.yaml` with the citation. At 53 ms p50 these change throughput only for slow answers
+  `core/config/kite_limits.yaml` with the citation. At 53 ms p50 these change throughput only for slow answers
   (p99 183 ms; the 0.4 s historical slot is longer).
 - **Priority lanes per class (T-1976, 28 Oct)**: the class queue in market-data is ordered urgent (signal-engine
   warm-up and gap refills, insight-recorder, decisions' market provider `orchestrator`: open-position quotes) before
   normal (every other tag) before bulk (orchestrator-candles, backtest, replay-lab, jobs, warm-ups); lanes in
-  `mia/config/kite_limits.yaml` `lanes`, the slot spacing (budget) unchanged. A shared quote batch queues in its readers'
+  `core/config/kite_limits.yaml` `lanes`, the slot spacing (budget) unchanged. A shared quote batch queues in its readers'
   highest lane. Each `kite_market_request` row carries `lane` and `queue_wait_ms` (in-process queue + shared limiter);
   `/health` -> `kite_queue_waits` sums them per family and caller (calls, total and longest wait).
 - **Per-read upstream record (T-1976)**: every Kite-backed read in market-data (historical candles, quotes) emits one
@@ -111,8 +111,8 @@ option contracts the engine does not stream. Leasing those contracts into the st
 
 ## Account reads on order updates (T-1556, owner 24 Oct 2026)
 
-`mia/config/tracker.yaml` `tracker.account_reads`: **poll** (default, today: positions, GTTs and the trade journal on
-every 3 s Tracker pass) or **events** (`mia/trades/account_reads.py`): a Kite order update (WebSocket order
+`core/config/tracker.yaml` `tracker.account_reads`: **poll** (default, today: positions, GTTs and the trade journal on
+every 3 s Tracker pass) or **events** (`core/trades/account_reads.py`): a Kite order update (WebSocket order
 postback, https://kite.trade/docs/connect/v3/websocket/, retrieved 2026-10-24) passed through by live-signals
 (`GET :8005/orders/stream`, contract: [market-data-owner.md](market-data-owner.md) section 7) reads positions + GTTs at once (+ the trade journal on a
 fill, + the order book) and keeps the 3 s cadence for 15 s; between updates positions every 20 s, GTTs every 60 s, the
@@ -121,7 +121,7 @@ journal every 5 min (all UNCALIBRATED). Today's 3 s cadence comes back by itself
 live tick, and after a positions change no update announced. Stop / target / trail / plan-exit checks still run every
 3 s pass on the live tick (with a fresh underlying quote), so no check uses an older price than before (T-1514).
 
-Simulated session (09:15-15:30, fake Kite + fake order updates, server caches modelled; `simulate()` of `mia/trades/tests/test_t1556_account_reads.py` run over 22,500 s; passes exactly 3 s apart, so
+Simulated session (09:15-15:30, fake Kite + fake order updates, server caches modelled; `simulate()` of `core/trades/tests/test_t1556_account_reads.py` run over 22,500 s; passes exactly 3 s apart, so
 "poll" is ~12 % above the measured ~6,680 positions reads). Kite calls per session:
 
 | Scenario | poll (today) | events | saved | worst stop-alert delay poll / events | fill seen after poll / events |

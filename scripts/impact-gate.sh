@@ -111,8 +111,8 @@ while IFS= read -r why; do [ -n "$why" ] && echo "  whole suite: $why"; done < <
 
 pycmd() {   # run dir -> CMD: the pytest command of that suite, as the full gate runs it
   case "$1" in
-    aiad) CMD=(env "PYTHONPATH=$S/aiad/src" "$AIAD_PY" -m pytest -q -p no:cacheprovider) ;;
-    mia/broker) CMD=("$MIA_PY" -m pytest -q -p no:cacheprovider -k "not native_windows") ;;
+    ai) CMD=(env "PYTHONPATH=$S/ai/src" "$AIAD_PY" -m pytest -q -p no:cacheprovider) ;;
+    core/broker) CMD=("$MIA_PY" -m pytest -q -p no:cacheprovider -k "not native_windows") ;;
     *) CMD=("$MIA_PY" -m pytest -q -p no:cacheprovider) ;;
   esac
 }
@@ -180,13 +180,13 @@ while IFS=$'\t' read -r key run_dir files; do
 done <"$W/plan.txt"
 vit="$(get VITEST)"; node_t="$(get NODE)"; ps_t="$(get PS)"
 if [ -n "$vit" ]; then
-  [ -f "$S/scripts/nm-cache.sh" ] && { . "$S/scripts/nm-cache.sh"; CLIENT_NM="$(nm_for "$S/mia/web" "$CLIENT_NM")"; }
-  mkdir -p "$S/mia/web/node_modules"
-  [ -n "$CLIENT_NM" ] && for e in "$CLIENT_NM"/* "$CLIENT_NM"/.bin; do [ -e "$S/mia/web/node_modules/$(basename "$e")" ] || ln -sn "$e" "$S/mia/web/node_modules/$(basename "$e")"; done
-  if [ "$vit" = ALL ]; then spec "$(job_est vitest-all 120)" vitest "mia-client vitest (all files)" "$S/mia/web" timeout 600 ./node_modules/.bin/vitest run
-  else read -r -a V <<<"$vit"; spec "$(job_est vitest 20)" vitest "mia-client vitest (${#V[@]} files)" "$S/mia/web" timeout 300 ./node_modules/.bin/vitest run "${V[@]#mia/web/}"; fi
+  [ -f "$S/scripts/nm-cache.sh" ] && { . "$S/scripts/nm-cache.sh"; CLIENT_NM="$(nm_for "$S/core/web" "$CLIENT_NM")"; }
+  mkdir -p "$S/core/web/node_modules"
+  [ -n "$CLIENT_NM" ] && for e in "$CLIENT_NM"/* "$CLIENT_NM"/.bin; do [ -e "$S/core/web/node_modules/$(basename "$e")" ] || ln -sn "$e" "$S/core/web/node_modules/$(basename "$e")"; done
+  if [ "$vit" = ALL ]; then spec "$(job_est vitest-all 120)" vitest "mia-client vitest (all files)" "$S/core/web" timeout 600 ./node_modules/.bin/vitest run
+  else read -r -a V <<<"$vit"; spec "$(job_est vitest 20)" vitest "mia-client vitest (${#V[@]} files)" "$S/core/web" timeout 300 ./node_modules/.bin/vitest run "${V[@]#core/web/}"; fi
 fi
-if [ -n "$node_t" ]; then read -r -a N <<<"$node_t"; spec "$(job_est node 10)" node "desk node tests (${#N[@]} files)" "$S/mia" node --test "${N[@]#mia/}"; fi
+if [ -n "$node_t" ]; then read -r -a N <<<"$node_t"; spec "$(job_est node 10)" node "desk node tests (${#N[@]} files)" "$S/core" node --test "${N[@]#core/}"; fi
 if [ -n "$ps_t" ]; then read -r -a P <<<"$ps_t"; spec "$(job_est winps 30)" winps "Windows script tests (${#P[@]})" "$S" bash "$S/scripts/win-script-tests.sh" "$S" "$W/res/winps.detail.log" "${P[@]}"; fi
 queue_heaviest_first
 wait

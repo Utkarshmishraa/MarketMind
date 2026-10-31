@@ -51,7 +51,7 @@ if [ "$GATE_AREA" = all ] || [ "$GATE_AREA" = client ]; then
 fi
 MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
 # T-867: the signal-engine tests fail (not skip) when MIA_PY lacks pyarrow/polars/duckdb/numba
-# (mia/collector/tests/conftest.py); provision with mia/scripts/install-signal-engine-optional.sh.
+# (core/collector/tests/conftest.py); provision with core/scripts/install-signal-engine-optional.sh.
 export SIGNAL_ENGINE_REQUIRE_STACK=1
 # The deployed AIAD venv has no pytest; the dev venv does (pip install -e "aiad[dev]").
 AIAD_PY="${AIAD_PY:-$( [ -x /var/tmp/aiad-test/bin/python ] && echo /var/tmp/aiad-test/bin/python || echo /opt/marketmind/aiad/.venv/bin/python)}"
@@ -112,7 +112,7 @@ SHARED_GITCFG_SNAPSHOT="$(python3 "$REPO/scripts/git_env.py" snapshot "$REPO")" 
 # The files a next build rewrites in place (tsconfig.json, next-env.d.ts) get their own copy, so src/ never changes.
 git -c safe.directory='*' -C "$REPO" archive "$COMMIT" | tar -x -C "$WORK" || { echo "git archive failed"; exit 2; }
 cp -al "$WORK/." "$WEB/" || { echo "hard-link copy of the commit failed"; exit 2; }
-for _f in mia/web/tsconfig.json mia/web/next-env.d.ts; do
+for _f in core/web/tsconfig.json core/web/next-env.d.ts; do
   [ -f "$WEB/$_f" ] && cp --remove-destination "$WORK/$_f" "$WEB/$_f"
 done
 echo "Release gate for $sha in $ROOT (parallel, GATE_JOBS=$GATE_JOBS$([ "$GATE_AREA" = all ] || echo ", area $GATE_AREA only"))"
@@ -283,7 +283,7 @@ ORDER=(); declare -A JW=() JD=() JC=() JL=() JS=() JT0=() JT1=() PIDJ=() SPLIT=(
 declare -A PYSHARDS=([orch]="$GATE_ORCH_SHARDS") PYDEF=()
 # T-1531: the area of every job: the one table `--area` (scripts/precheck.sh client|python|ops) selects from, so a
 # precheck runs exactly the gate's suites of that area. client = the browser and JavaScript suites, python = the pytest
-# suites of mia/ and aiad/, ops = tests/ops, the shell tests and the Docker context check. A job with no area here stops the
+# suites of core/ and ai/, ops = tests/ops, the shell tests and the Docker context check. A job with no area here stops the
 # gate (exit 2): it can never drop silently out of a precheck.
 area_of() {
   case "$1" in
@@ -350,7 +350,7 @@ link_modules() {   # per-entry links: tools write caches (node_modules/.vite) in
 client_e2e() {   # scripts/client-e2e.sh (the Playwright specs, every backend mocked) and its verdict line
   if [ -f "$WEB/scripts/client-e2e.sh" ]; then
     local ce_out="$LOGS/client-e2e.out" ce_rc
-    CLIENT_E2E_LOGDIR="$LOGS/client-e2e-logs" bash "$WEB/scripts/client-e2e.sh" "$WEB/mia/web" >"$ce_out" 2>&1
+    CLIENT_E2E_LOGDIR="$LOGS/client-e2e-logs" bash "$WEB/scripts/client-e2e.sh" "$WEB/core/web" >"$ce_out" 2>&1
     ce_rc=$?
     cat "$ce_out"
     [ "$ce_rc" = 0 ] || fail "client-e2e-runner"
@@ -358,7 +358,7 @@ client_e2e() {   # scripts/client-e2e.sh (the Playwright specs, every backend mo
     if [ "$ce_rc" = 1 ] && ! grep -q '^\[FAIL\]' "$ce_out"; then echo "[FAIL] client e2e — runner exited 1 without a result"; fail "client-e2e"; fi
   else echo "[FAIL] client e2e — scripts/client-e2e.sh missing from this commit"; fail "client-e2e"; fi
 }
-WEB_C="$WEB/mia/web"
+WEB_C="$WEB/core/web"
 # T-659: a commit whose package-lock differs from the deployed one gets its own cached `npm ci` (scripts/nm-cache.sh).
 if [ -f "$WEB/scripts/nm-cache.sh" ]; then
   . "$WEB/scripts/nm-cache.sh"
@@ -383,7 +383,7 @@ fi
 WEB_ON=0; [ -x "$CLIENT_NM/.bin/vitest" ] && WEB_ON=1
 
 # --- Python suites, in src/ (long ones first)
-pysuite orch "orchestrator+replay" "$WORK/mia" ideas/tests 1 "$MIA_PY" -q -p no:cacheprovider
+pysuite orch "orchestrator+replay" "$WORK/core" ideas/tests 1 "$MIA_PY" -q -p no:cacheprovider
 # T-1132 (owner 20 Oct: faster gate): the client e2e chain (~210 s at 4 workers) is the gate's critical path;
 # outside market hours it runs 6 Playwright workers on 3 slots (every spec is mocked with a fixed clock).
 # T-1406: outside market hours one client-e2e slot per three gate slots (2..4) and two Playwright workers per slot: 6 workers
@@ -398,26 +398,26 @@ else E2E_W=$(( (GATE_JOBS + 1) / 3 )); [ "$E2E_W" -lt 2 ] && E2E_W=2; [ "$E2E_W"
 # T-1665: never more Playwright workers than free memory carries (one per PW_GB_PER_WORKER GB, deploy/ops.conf)
 PW_WORKERS="$(source "$REPO/scripts/heavy-run.sh" && heavy_pw_workers "$PW_WORKERS")"; export PW_WORKERS
 [ "$WEB_ON" = 1 ] && job cliente2e "$E2E_W" "$web_deps" "client e2e" client_e2e
-pysuite server "server" "$WORK/mia/broker" tests 1 "$MIA_PY" -q -p no:cacheprovider -k "not native_windows"
+pysuite server "server" "$WORK/core/broker" tests 1 "$MIA_PY" -q -p no:cacheprovider -k "not native_windows"
 i=0
-# mia/tests contains JavaScript; its node/browser jobs below own that coverage.
+# core/tests contains JavaScript; its node/browser jobs below own that coverage.
 # Registering it with pytest produced exit 5 (no tests), never Python coverage.
 for d in trades/tests shared/observability/tests collector/tests strategy_lab/tests data_quality/tests data_backup/tests jobs/tests; do
-  i=$((i+1)); [ -d "$WORK/mia/$d" ] && pysuite "mia$i" "mia-$d" "$WORK/mia" "$d" 1 "$MIA_PY" -q -p no:cacheprovider
+  i=$((i+1)); [ -d "$WORK/core/$d" ] && pysuite "mia$i" "mia-$d" "$WORK/core" "$d" 1 "$MIA_PY" -q -p no:cacheprovider
 done
-[ -d "$WORK/mia/market_data/tests" ] && pysuite insight "insight_data" "$WORK/mia" market_data/tests 1 "$MIA_PY" -q -p no:cacheprovider
+[ -d "$WORK/core/market_data/tests" ] && pysuite insight "insight_data" "$WORK/core" market_data/tests 1 "$MIA_PY" -q -p no:cacheprovider
 # T-1492: the fixture day 09:15-13:00 in the run_day sandbox, a restart, 13:00-15:30 with the candidate over the same
 # store: every pass completes with no store / inbox ValueError and no history conflict (the 23 Oct 13:27 failure)
-pysuite restart "restart mid-session over a recorded store" "$WORK/mia" backtest/tests/test_restart_midday.py 1 "$MIA_PY" -q -p no:cacheprovider
+pysuite restart "restart mid-session over a recorded store" "$WORK/core" backtest/tests/test_restart_midday.py 1 "$MIA_PY" -q -p no:cacheprovider
 # T-1531: the rest of backtest/tests (backtest, sandbox, archive and study tests) was run by no gate suite
-pysuite replay "replay_lab" "$WORK/mia" backtest/tests 1 "$MIA_PY" -q -p no:cacheprovider --ignore=backtest/tests/test_restart_midday.py
+pysuite replay "replay_lab" "$WORK/core" backtest/tests 1 "$MIA_PY" -q -p no:cacheprovider --ignore=backtest/tests/test_restart_midday.py
 # PYTHONPATH makes the exported source win over an editable install that points at the working tree.
-pysuite aiad "aiad" "$WORK/aiad" tests 3 env PYTHONPATH="$WORK/aiad/src" "$AIAD_PY" -q -p no:cacheprovider
+pysuite aiad "aiad" "$WORK/ai" tests 3 env PYTHONPATH="$WORK/ai/src" "$AIAD_PY" -q -p no:cacheprovider
 # The ADR-8 import-boundary tests (ideas/tests/test_t290_t289_hardening.py) run in the orchestrator suite; the old
 # separate "-k imports" job ran the same tests a second time (owner 24 Oct 2026: no duplicate gate items).
 
 # T-1645 (owner 24 Oct 2026): the old framed Desk and its browser panel scripts (gate O-08) are deleted; the
-# React Desk's browser checks are client e2e specs (mia/web/tests/e2e/*react-desk*, t1645-*).
+# React Desk's browser checks are client e2e specs (core/web/tests/e2e/*react-desk*, t1645-*).
 
 # --- T-979 docker context: begin
 # Owner 24 Oct 2026: the gate no longer builds the 7 images (the deploy builds them again, Run-Docker builds before it
@@ -445,13 +445,13 @@ job dockerctx 1 "" "docker context (COPY sources in the deploy context)" docker_
 # --- T-255: dashboard JS syntax, dashboard behaviour (node --test), ops policy + go/no-go
 dashboard_js() {
   local js_bad=0 f
-  for f in "$WORK"/mia/web/lib/desk-logic/*.js; do node --check "$f" >/dev/null 2>&1 || { echo "[FAIL] node --check $(basename "$f")"; js_bad=1; }; done
+  for f in "$WORK"/core/web/lib/desk-logic/*.js; do node --check "$f" >/dev/null 2>&1 || { echo "[FAIL] node --check $(basename "$f")"; js_bad=1; }; done
   [ "$js_bad" = 0 ] && echo "[PASS] dashboard JS syntax" || fail "dashboard-js"
 }
 job djs 1 "" "dashboard JS syntax" dashboard_js
-if ls "$WORK"/mia/tests/*.js >/dev/null 2>&1; then
-  # T-811: every mia/tests/*.js file (a hand-kept list let date drift and stale fixtures go unseen, T-802 / T-811)
-  job nodetest 1 "" "orchestrator dashboard (node --test)" run "orchestrator dashboard (node --test)" "$WORK/mia" node --test $(cd "$WORK/mia" && ls tests/*.js)
+if ls "$WORK"/core/tests/*.js >/dev/null 2>&1; then
+  # T-811: every core/tests/*.js file (a hand-kept list let date drift and stale fixtures go unseen, T-802 / T-811)
+  job nodetest 1 "" "orchestrator dashboard (node --test)" run "orchestrator dashboard (node --test)" "$WORK/core" node --test $(cd "$WORK/core" && ls tests/*.js)
 fi
 if [ -d "$WORK/tests/ops" ]; then
   pysuite ops "ops policy + go/no-go" "$WORK" tests/ops 1 "$MIA_PY" -q -p no:cacheprovider

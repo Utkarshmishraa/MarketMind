@@ -44,18 +44,18 @@ def test_the_gates_read_the_marker_and_no_hand_kept_list_is_left():
 
 
 def test_the_marker_is_registered_for_mia_and_ops():
-    for conftest in ("mia/conftest.py", "tests/ops/conftest.py", "mia/broker/tests/conftest.py"):
+    for conftest in ("core/conftest.py", "tests/ops/conftest.py", "core/broker/tests/conftest.py"):
         assert '"markers", "timing:' in (ROOT / conftest).read_text(encoding="utf-8"), conftest
     # T-1733: aiad runs with its own pyproject as the ini file
     import tomllib
-    aiad = tomllib.loads((ROOT / "aiad" / "pyproject.toml").read_text(encoding="utf-8"))
+    aiad = tomllib.loads((ROOT / "ai" / "pyproject.toml").read_text(encoding="utf-8"))
     assert any(m.startswith("timing:") for m in aiad["tool"]["pytest"]["ini_options"].get("markers", [])), "aiad markers"
 
 
 def test_the_files_c5fc7ebb_missed_are_marked():
     marked = timing_files(ROOT)
-    for rel in ("mia/ideas/tests/test_t1515_endpoint_budget.py",
-                "mia/market_data/tests/test_t1086_off_market_last_session.py"):
+    for rel in ("core/ideas/tests/test_t1515_endpoint_budget.py",
+                "core/market_data/tests/test_t1086_off_market_last_session.py"):
         assert rel in marked, rel
 
 
@@ -63,13 +63,13 @@ def test_the_files_c5fc7ebb_missed_are_marked():
 def test_marked_files_leave_the_parallel_run_and_run_one_process_each(tmp_path):
     # the gate's own timing_files()/is_guard() on a fake export: the marked file is split out, the guard is not
     work = tmp_path / "src"
-    (work / "mia" / "x" / "tests").mkdir(parents=True)
-    (work / "mia" / "x" / "tests" / "test_fast.py").write_text("def test_a():\n    pass\n", encoding="utf-8")
+    (work / "core" / "x" / "tests").mkdir(parents=True)
+    (work / "core" / "x" / "tests" / "test_fast.py").write_text("def test_a():\n    pass\n", encoding="utf-8")
     start, end = GATE.index("is_guard() {"), GATE.index("guard_ignores() {")
-    script = "\n".join([f'WORK="{work}"', "TIMING=(mia/x/tests/test_slow.py mia/x/tests/test_guard.py mia/y/tests/test_z.py)",
-                        "GUARD_ENTRIES=(tests/ops/architecture mia/x/tests/test_guard.py)",
-                        f'touch "{work}/mia/x/tests/test_slow.py" "{work}/mia/x/tests/test_guard.py"',
-                        GATE[start:end], f'timing_files "{work}/mia" x/tests'])
+    script = "\n".join([f'WORK="{work}"', "TIMING=(core/x/tests/test_slow.py core/x/tests/test_guard.py core/y/tests/test_z.py)",
+                        "GUARD_ENTRIES=(tests/ops/architecture core/x/tests/test_guard.py)",
+                        f'touch "{work}/core/x/tests/test_slow.py" "{work}/core/x/tests/test_guard.py"',
+                        GATE[start:end], f'timing_files "{work}/core" x/tests'])
     out = subprocess.run([BASH, "-c", script], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
     assert out.stdout.split() == ["x/tests/test_slow.py"]

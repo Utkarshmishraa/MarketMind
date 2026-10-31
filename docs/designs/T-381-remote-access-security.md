@@ -14,8 +14,8 @@ IP. Tonight = LAN read-only with a switch (already built: T-231, another agent e
 
 What exists today (read, not run): `scripts/Set-PhoneAccess.ps1` (LAN: netsh portproxy `<LAN IP>:3000 ->
 127.0.0.1:3001`, firewall rule Private profile + LocalSubnet), `scripts/Set-RemoteAccess.ps1` (Tailscale: proxy on
-the 100.64.0.0/10 address, optional `tailscale serve`), `mia/scripts/web-access.sh` (passcode hash, hosts, env
-file, units), `mia/athena/app/client/scripts/lan-gateway.mjs` (loopback gateway, marks requests), `lib/web-access.mjs`
+the 100.64.0.0/10 address, optional `tailscale serve`), `core/scripts/web-access.sh` (passcode hash, hosts, env
+file, units), `core/athena/app/client/scripts/lan-gateway.mjs` (loopback gateway, marks requests), `lib/web-access.mjs`
 + `middleware.js` (Host allow-list, signed cookie, same-site writes, read-only over HTTP). Every service unit binds
 127.0.0.1 (`deploy/systemd/*.service.in`; `ss -ltnp` confirmed on the dev WSL by audit W3-R-006).
 
@@ -226,7 +226,7 @@ Gaps and confirmations:
    Confirmed by static read and by the audit's `ss -ltnp` on the dev WSL. **UNVERIFIED on the 5070 Ti** and
    **re-check after mirrored mode**: in mirrored mode a Linux bind on 127.0.0.1 stays local, but anything bound
    to 0.0.0.0 becomes LAN-reachable subject to the Hyper-V firewall; run the curl test below after any WSL change.
-2. **Notifier (:8003)**: not installed (no `notifier/` directory in `mia/`, no unit); no client proxy for it.
+2. **Notifier (:8003)**: not installed (no `notifier/` directory in `core/`, no unit); no client proxy for it.
    No gap today; when it lands it must bind 127.0.0.1 and get a rewrite only if the page needs it.
 3. **GET with side effects**: none found in the route inventory (all mutations are POST/PUT/PATCH/DELETE). Keep it
    that way: a GET that mutates would bypass the read-only rule.

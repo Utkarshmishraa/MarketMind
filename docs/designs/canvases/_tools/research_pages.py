@@ -1,10 +1,10 @@
 """Research lab canvas (T-399). Revision 2 (8 Oct 2026) applies docs/reviews/2026-10/ux-T-399-review.md.
 
 Every DEMO figure on the page is computed here from one generated trade list per run (must-fix 5): costs per trade
-from the named costs.yaml block (read from mia/config/costs.yaml at generation time), the session-clustered bootstrap
+from the named costs.yaml block (read from core/config/costs.yaml at generation time), the session-clustered bootstrap
 at backtest.yaml gate_cache settings (90 %, 2000 samples), month walk-forward folds, profit factor, drawdown, the
 cost-adjusted break-even rate and trade R. The split, embargo and minimum samples follow validation.yaml and
-risk.yaml backtest_gate. Sessions are weekdays of 2026 less the NSE holidays in mia/config/market_calendar.json.
+risk.yaml backtest_gate. Sessions are weekdays of 2026 less the NSE holidays in core/config/market_calendar.json.
 """
 import datetime as dt
 import json
@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 _CANVASES = os.path.dirname(HERE)
 ds_build.ROOT = gen_states.ROOT = gen_teaching.ROOT = _CANVASES
 REPO = os.path.abspath(os.path.join(HERE, '..', '..', '..', '..'))
-CFG = os.path.join(REPO, 'mia', 'config')
+CFG = os.path.join(REPO, 'core', 'config')
 COSTS = yaml.safe_load(open(os.path.join(CFG, 'costs.yaml'), encoding='utf-8'))
 VAL = yaml.safe_load(open(os.path.join(CFG, 'validation.yaml'), encoding='utf-8'))
 BT = yaml.safe_load(open(os.path.join(CFG, 'backtest.yaml'), encoding='utf-8'))
@@ -40,7 +40,7 @@ MIN_HOLD = VAL['minimum_sample']['holdout_trades']
 HORIZON = VAL['labelling']['horizon_sessions']
 EMBARGO = HORIZON  # proposed: as many sessions as a trade can stay open (today's code has none)
 NOTIONAL = BT['engine']['equity']['notional_rupees']
-NIFTY_LOT = 65  # mia/config/instruments.yaml (verified against the Kite NFO list 2026-10-04)
+NIFTY_LOT = 65  # core/config/instruments.yaml (verified against the Kite NFO list 2026-10-04)
 
 
 def sessions(start, end):
@@ -382,7 +382,7 @@ body = '''<div class="page">
         <div class="oos"><sc-for list="{{res.oos}}" as="o" hint-placeholder-count="3"><div><b>{{o.k}}</b><span>{{o.d}}</span><strong>{{o.v}}</strong></div></sc-for></div><p class="note">{{res.embargo}}</p></sc-if>
       <h3 style="margin-top:12px">2 · {{res.netTitle}}</h3><dl class="kv"><sc-for list="{{res.net}}" as="x" hint-placeholder-count="5"><div><dt>{{x.k}}</dt><dd class="{{x.c}}">{{x.v}}</dd></div></sc-for></dl>
       <sc-if value="{{res.small}}" hint-placeholder-val="{{false}}"><p class="note">Not shown: sample too small (n below {{minDev}}).</p></sc-if>
-      <details style="margin-top:6px" open=""><summary class="note">Costs: the block and every rate (mia/config/costs.yaml as of {{costsAsOf}})</summary><dl class="kv" style="grid-template-columns:1fr;margin-top:6px"><sc-for list="{{res.rates}}" as="x" hint-placeholder-count="8"><div><dt>{{x.k}}</dt><dd>{{x.v}}</dd></div></sc-for></dl></details>
+      <details style="margin-top:6px" open=""><summary class="note">Costs: the block and every rate (core/config/costs.yaml as of {{costsAsOf}})</summary><dl class="kv" style="grid-template-columns:1fr;margin-top:6px"><sc-for list="{{res.rates}}" as="x" hint-placeholder-count="8"><div><dt>{{x.k}}</dt><dd>{{x.v}}</dd></div></sc-for></dl></details>
       <h3 style="margin-top:12px">3 · Shape</h3><dl class="kv"><sc-for list="{{res.shape}}" as="x" hint-placeholder-count="5"><div><dt>{{x.k}}</dt><dd>{{x.v}}</dd></div></sc-for></dl>
       <sc-if value="{{learn}}" hint-placeholder-val="{{false}}"><p class="learnline">Read the sample first, then the after-cost expectancy and its interval, then development against walk-forward and the sealed holdout. A win rate means little alone: compare it with the break-even rate after costs.</p></sc-if>
       <sc-if value="{{res.hasCurve}}" hint-placeholder-val="{{true}}"><div class="ondemand" style="margin-top:10px"><span>Equity curve (development, after costs) and the trade list, on request.</span><button type="button" class="btn" onClick="{{openChart}}">Open equity chart</button></div></sc-if>

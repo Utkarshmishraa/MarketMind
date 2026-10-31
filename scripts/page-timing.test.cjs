@@ -30,7 +30,7 @@ test('the ideas event stream, the price stream and EventSource requests are stre
   assert.equal(isStream(req('http://x/api/orchestrator/events')), true);
   assert.equal(isStream(req('http://x/api/zerodha/prices/stream?symbols=A')), true);
   assert.equal(isStream(req('http://x/anything', 'eventsource')), true);
-  // T-2110: the browser's front-door paths, the one rule shared with the in-app beacon (mia/web/lib/stream-paths.cjs)
+  // T-2110: the browser's front-door paths, the one rule shared with the in-app beacon (core/web/lib/stream-paths.cjs)
   assert.equal(isStream(req('http://x/mia-backend/server/zerodha/prices/stream?symbols=NSE%3ANIFTY')), true);
   assert.equal(isStream(req('http://x/mia-backend/orchestrator/api/orchestrator/events')), true);
   assert.equal(isStream(req('http://x/api/market-insight/stream-health')), false);
@@ -102,7 +102,7 @@ test('first content is a fresh card with data, a Desk row or the chart; a loadin
 
 // T-2008 (perf probe 29 Oct: /personal-trades settled 10.5-13.7 s, 12-15 reads of /personal/prices, slowest read
 // < 0.6 s; 1.2 s once no position was open): the open positions' live prices are read every 1 s, so each repeat started
-// inside the quiet gap and the page "loaded" until a timer slipped. The beacon's rule (mia/web/lib/poll-repeat.cjs).
+// inside the quiet gap and the page "loaded" until a timer slipped. The beacon's rule (core/web/lib/poll-repeat.cjs).
 test('a path polling every 1 s after its first answer does not keep the page loading (old: the last poll)', async () => {
   const page = new EventEmitter();
   const clock = fakeClock();

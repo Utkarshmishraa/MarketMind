@@ -9,7 +9,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\docker\Run-Dock
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\docker\Run-Docker.ps1 -Action ps
 ```
 
-Open `http://127.0.0.1:4000`. The runner archives only committed `mia/` source and builds the isolated Docker images from that revision. It does not copy ignored local databases, environment files, or build output into the image. Persistent Docker state is bind-mounted from `C:\DONOTDELETE\MarketMind\local-data\docker`; the folder is Git-ignored, so container recreation does not erase it and it is not part of the image.
+Open `http://127.0.0.1:4000`. The runner archives only committed `core/` source and builds the isolated Docker images from that revision. It does not copy ignored local databases, environment files, or build output into the image. Persistent Docker state is bind-mounted from `C:\DONOTDELETE\MarketMind\local-data\docker`; the folder is Git-ignored, so container recreation does not erase it and it is not part of the image.
 
 ## Remote access
 

@@ -97,7 +97,7 @@ def job_table(tmp_path: Path, *, shards: int = 1, timing=(), guards=(), meminfo_
     for tool in ("vitest", "next"):
         (nm / tool).write_text("#!/bin/sh\n", encoding="utf-8")
         (nm / tool).chmod(0o755)
-    (tmp / "web" / "mia" / "web").mkdir(parents=True, exist_ok=True)
+    (tmp / "web" / "core" / "web").mkdir(parents=True, exist_ok=True)
     dump = tmp / "dump"
     helpers = _between(gate, HELPERS_START, TABLE_START)
     table = _between(gate, TABLE_START, FAIL_ORDER_AT)
@@ -198,7 +198,7 @@ def recording_bin(tmp_path: Path, names: tuple[str, ...], log: Path) -> Path:
 NM_SCRIPTS = ("scripts/nm-cache.sh", "scripts/nm-check.cjs")
 
 
-def nm_cached_install(repo: Path, cache_root: Path, app: str = "mia/web") -> Path:
+def nm_cached_install(repo: Path, cache_root: Path, app: str = "core/web") -> Path:
     """T-2290: give ``repo/app`` a package-lock and put its install where nm_for (scripts/nm-cache.sh) caches the
     `npm ci` of that lock (``cache_root``/<app basename>-<sha256[:16]>), so a script calling ``nm_for`` gets it
     without npm. Copy NM_SCRIPTS into the repo with ``fake_repo(real=...)``. Returns the node_modules path."""

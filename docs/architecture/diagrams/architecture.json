@@ -7,18 +7,18 @@
   "deploy/docker/services.json",
   "deploy/docker/environments.json",
   "deploy/docker/data-volumes.json",
-  "mia/config/storage_stores.json",
-  "mia/config/batches.yaml",
-  "mia/config/kite_limits.yaml",
-  "mia/config/signal_engine.yaml",
-  "mia/config/ideas.yaml",
-  "mia/config/tracker.yaml",
-  "mia/config/session_schedule.yaml",
-  "mia/config/backtest.yaml",
-  "mia/web/lib/front-door-routes.json",
+  "core/config/storage_stores.json",
+  "core/config/batches.yaml",
+  "core/config/kite_limits.yaml",
+  "core/config/signal_engine.yaml",
+  "core/config/ideas.yaml",
+  "core/config/tracker.yaml",
+  "core/config/session_schedule.yaml",
+  "core/config/backtest.yaml",
+  "core/web/lib/front-door-routes.json",
   "docs/architecture/owners.yaml",
-  "mia/web/lib/desk-logic/desk-poll.js",
-  "mia/web/lib/api-client.js"
+  "core/web/lib/desk-logic/desk-poll.js",
+  "core/web/lib/api-client.js"
  ],
  "internal_networks": [
   "backend",
@@ -1172,57 +1172,57 @@
   "option_bars_source": "measure",
   "account_reads": "poll",
   "gateway_owner": [
-   "mia/market_data/",
-   "mia/kite_limiter.py"
+   "core/market_data/",
+   "core/kite_limiter.py"
   ],
   "direct_callers": [
    {
-    "path": "mia/ideas/operations.py",
+    "path": "core/ideas/operations.py",
     "reason": "reads the shared limiter's per-minute usage counts for the System 'Kite API use' card; makes no Kite call",
     "ticket": "T-1554"
    },
    {
-    "path": "mia/broker/src/controllers/broker_controller.py",
+    "path": "core/broker/src/controllers/broker_controller.py",
     "reason": "user-run Kite permission probe (/broker/kite/diagnostics: profile, margins, quote, ltp, historical)",
     "ticket": "T-1554"
    },
    {
-    "path": "mia/broker/src/services/broker_config_service.py",
+    "path": "core/broker/src/services/broker_config_service.py",
     "reason": "names the Kite MCP endpoint of a broker account (MCP holdings / candle fallback)",
     "ticket": "T-1554"
    },
    {
-    "path": "mia/broker/src/services/candle_sync.py",
+    "path": "core/broker/src/services/candle_sync.py",
     "reason": "Kite MCP get_historical_data day-candle fallback after the market-data history read (kept 25 Oct: use unproven, each use now logs kite_mcp_fallback_used)",
     "ticket": "T-1554"
    },
    {
-    "path": "mia/broker/src/services/mcp_sse_client.py",
+    "path": "core/broker/src/services/mcp_sse_client.py",
     "reason": "Kite MCP SSE transport (read-only tool allowlist) used by the candle and holdings fallbacks",
     "ticket": "T-1554"
    },
    {
-    "path": "mia/broker/src/services/holdings_sync_service.py",
+    "path": "core/broker/src/services/holdings_sync_service.py",
     "reason": "holdings: Kite MCP fallback (kept 25 Oct: its use in the last 7 days is unproven, each use now logs kite_mcp_fallback_used)",
     "ticket": "T-1554"
    },
    {
-    "path": "mia/broker/src/services/broker_positions.py",
+    "path": "core/broker/src/services/broker_positions.py",
     "reason": "the server's Kite REST reader: positions, orders, order history, GTTs, profile, holdings, margins (other class, shared limiter, single flight)",
     "ticket": "T-1520"
    },
    {
-    "path": "mia/broker/src/services/trade_journal.py",
+    "path": "core/broker/src/services/trade_journal.py",
     "reason": "fill capture: GET /trades, /orders, /user/profile through the shared limiter",
     "ticket": "T-1520"
    },
    {
-    "path": "mia/broker/src/services/kite_auth_service.py",
+    "path": "core/broker/src/services/kite_auth_service.py",
     "reason": "Kite login and session token (POST /session/token, profile check at login). STAYS with the server (owner 23 Oct): the gateway reads the session file it writes",
     "ticket": "T-1520"
    },
    {
-    "path": "mia/collector/collector.py",
+    "path": "core/collector/collector.py",
     "reason": "the one Kite WebSocket (KiteTicker): live ticks for the engine, option quotes and the server price stream",
     "ticket": "T-1520"
    }
@@ -1262,7 +1262,7 @@
    "file": "2-market-data-flow.svg",
    "legend": [
     "One API key for every service; the limiter spaces calls below Kite's limits: quote 1/s (target 0.8/s); historical 3/s (target 2.5/s); other 10/s (target 8/s) (source: https://kite.trade/docs/connect/v3/exceptions/, retrieved 2026-10-23).",
-    "Market REST owner: mia/market_data/, mia/kite_limiter.py. The one WebSocket: collector (1 connection, watch cap 1000, bar leases 400, lease 300 s).",
+    "Market REST owner: core/market_data/, core/kite_limiter.py. The one WebSocket: collector (1 connection, watch cap 1000, bar leases 400, lease 300 s).",
     "Named direct Kite callers still to move to the owner (10): operations.py, broker_controller.py, broker_config_service.py, candle_sync.py, mcp_sse_client.py, holdings_sync_service.py, broker_positions.py, trade_journal.py, kite_auth_service.py, collector.py.",
     "Switches now: option bars from measure; trades' account reads poll; signal engine observe."
    ],

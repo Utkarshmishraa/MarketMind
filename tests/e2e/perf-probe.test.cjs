@@ -13,12 +13,12 @@ const {EventEmitter} = require('node:events');
 const {execFile} = require('node:child_process');
 const ROOT = path.join(__dirname, '..', '..');
 const SMOKE = path.join(ROOT, 'scripts', 'post-deploy-smoke.cjs');
-// T-2290: Playwright from the install matching mia/web/package-lock.json (scripts/nm-cache.sh nm_for), never a shared folder
+// T-2290: Playwright from the install matching core/web/package-lock.json (scripts/nm-cache.sh nm_for), never a shared folder
 const NODE_MODULES = process.env.NODE_PATH || require('node:child_process').execFileSync('bash',
-  ['-c', '. "$0/scripts/nm-cache.sh" && nm_for "$0/mia/web"', ROOT], {encoding: 'utf8'}).trim();
+  ['-c', '. "$0/scripts/nm-cache.sh" && nm_for "$0/core/web"', ROOT], {encoding: 'utf8'}).trim();
 const smoke = require(SMOKE);
 const {trackQuiet} = require(path.join(ROOT, 'scripts', 'page-timing.cjs'));
-const REAL = JSON.parse(fs.readFileSync(path.join(ROOT, 'mia', 'config', 'ui', 'perf-budget.json'), 'utf8'));
+const REAL = JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'config', 'ui', 'perf-budget.json'), 'utf8'));
 
 // --- settled time and read names without a browser --------------------------------------------------------------
 const req = (url, type = 'fetch') => ({url: () => url, resourceType: () => type});

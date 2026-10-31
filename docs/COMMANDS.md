@@ -30,12 +30,12 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 | `start-desired` | T-2442: start the app stack exactly as the desired-stack record says (`local-data\deploy-smoke\desired.json`; while no record exists yet: `last-good.txt` for every service), from the commit-tagged images: `Run-Docker.ps1 -Action up -Ref <sha8> -ReuseImages -NoBuild`, one run per commit (one commit = the whole stack as before; after a one-service hotfix two runs, each `-Service a,b`). Pre-flight first: every `marketmind/<service>:<sha8>` image it needs exists, otherwise `refused (T-2442 image pre-flight): missing ...`, exit 3, nothing started. Never a build. Under the one deploy lock. By hand inside the change freeze while the app stack runs it is refused (it would recreate services in session); `start` runs it with `-FromStart`; dry run of one commit: `Run-Docker.ps1 -Action up -Ref <sha8> -ReuseImages -NoBuild -DryRun` (`REFUSED: -NoBuild and missing ...` or `REUSE`). Stubbed test: `deploy/docker/tests/Test-DesiredStack.ps1` |
 | `start` (or `morning`) `[-NoWait]` | T-2063: THE morning command (`deploy/docker/rest_cycle.py start`). Starts Ollama (ai-mode always), the production stack as the desired-stack record says (T-2442: `mm start-desired`, no build; allowed in the freeze because it starts the same images, the reason goes with it; refused with exit 3 while a deploy holds the deploy lock) and then the collector from its existing image (`-Action feed-up -StartOnly`: never a build, never a recreate of a running collector). T-2099: the host watchdog runs `mm start -NoWait` by itself from `deploy/ops.conf` MORNING_START on a session day (and after a PC restart, until that day's rest), never inside a deploy, logging each start / failed start in `rest-log.jsonl` and retrying with back-off; waits up to 15 min until every tier-1 service is `(healthy)`, runs `settings_overview.py --verify-live --expect-sha <ideas' recorded sha>` (it compares ideas' `/version`) and `go_no_go.py --no-log`, prints `NEXT: log in to Kite: http://127.0.0.1:4000/system#kite`, then waits (up to 180 min) for ideas `/health` `zerodha: connected`, then for the contract facts (`FRESH`), runs the go/no-go again and prints the backtest results / version and last night's chain line. Exit 0 = GO. It removes the resting marker and records the newest closed session as "awake" (that session's catch-up chain never stops the stack). Fake-host test: `tests/ops/test_t2063_rest_and_morning_start.py` |
 | `rest [session]` | T-2063: stop the production stack (`Run-Docker.ps1 -Action down`: both projects, the collector's first, containers only, volumes and images stay; never the PC) and the local AI (`taskkill` of `ollama app.exe` / `ollama.exe`) for the night; writes `local-data\docker\watchdog\resting` first (the watchdog then shows one "resting" row) and a `rest-log.jsonl` row. Refused inside the change freeze. Normally started by the watchdog once the after-close chain's summary is done (`deploy/ops.conf` `CHAIN_REST_ENABLED`, default 1). T-2442: refused while a deploy holds the deploy lock (the watchdog waits for it too). A deploy during the rest starts the app stack and clears the resting mark (see `deploy`). Morning: `start` |
-| `rest-collector [session]` | T-2344: stop only the collector's project (`Run-Docker.ps1 -Action feed-down`) once its own after-close work is done: the day's tick tape compacted and every `collector: true` job of `mia/config/batches.yaml` SUCCESS. The watchdog runs it by itself on today's verified session after the close; refused inside the change freeze (no override); a `rest-log.jsonl` row. The app stack still rests after the whole chain; `start` brings both up. Fake-host test: `tests/ops/test_t2063_rest_and_morning_start.py` |
+| `rest-collector [session]` | T-2344: stop only the collector's project (`Run-Docker.ps1 -Action feed-down`) once its own after-close work is done: the day's tick tape compacted and every `collector: true` job of `core/config/batches.yaml` SUCCESS. The watchdog runs it by itself on today's verified session after the close; refused inside the change freeze (no override); a `rest-log.jsonl` row. The app stack still rests after the whole chain; `start` brings both up. Fake-host test: `tests/ops/test_t2063_rest_and_morning_start.py` |
 | `dev up\|down [-Mirror]` | the local copy on http://localhost:3000 (T-1137; T-1575: the one local environment, `deploy/docker/environments.json`): own containers, data and images; Kite login refused; replay data, or `-Mirror` = production's live market data read-only. Never touches production. Prints its one URL; exit 1 when the stack did not come up. |
-| `hotfix <sha> <service> [-OwnerReason '<why>']` | the always-available light lane (T-1131, T-1253; the old order `<service> <sha>` still works): rules and changed-area selection in `scripts/hotfix_plan.py`, reduced gate `scripts/hotfix-check.sh` at nice 15 / ionice idle (Python parts, node, vitest and ops guards at once, then the wall-clock files one after the other; target under 90 s), then only that service, its post-deploy check, automatic rollback. **Refused** (waits for 15:45 + full gate): more than one service, a service other than the named one, `deploy/` / compose / Dockerfile, `package*.json` / `mia/requirements/` / `pyproject.toml`, schema migrations (a `*migrat*` / `.sql` file or CREATE/ALTER/DROP TABLE in the diff), `mia/config/` (risk limits, calendars, settings), shared MIA code, the capture services `collector` / `jobs` / `market-data` (T-2105: its minute Recorder), a changed source file no test reaches (web: every vitest file runs instead; no Playwright, no next build: T-2123). **T-2208 emergency path (owner 30 Oct):** `hotfix <sha> market-data -OwnerReason '<why>'` lets a market-data fix in during the freeze, only when its trading data is wrong and the owner gave the reason: the same checks for that one service (every other refusal stays: its own files only), then lane `emergency` in `deploy-log.tsv` with the check folder, the reason and the Windows user (`owner-reason.txt` in the evidence folder), the post-deploy check and the automatic rollback as always. market-data's minute Recorder misses the restart's minutes. Never `collector` (the collector, its own project: untouched) or `jobs`, reason or not; an empty reason is refused (`services.json` `emergency_hotfix`, `Get-MmEmergencyHotfix` in `deploy/docker/DeployEvidence.ps1`). Evidence: `local-data/deploy-smoke/hotfix/<stamp>-<sha8>-<service>/` (`plan.txt`, `gate.log`, `deploy.txt`) and `hotfix/log.tsv`. T-2442: the hotfix takes the deploy lock before its checks and sets only its service in the desired-stack record, so the morning start keeps it. Dry run of the checks only (WSL): `bash scripts/hotfix-check.sh <sha> <service>` |
-| `ai on\|off\|status` | T-1258: depends on this host's ai-mode (`local-data\docker\ai-mode`, set once with `Run-Docker.ps1 -AiMode always\|on-demand`; news writer `-NewsWriter aiad\|server`; unset = on-demand + server; on-demand + aiad is refused). **always** (this PC): `ai` runs with the stack (it writes the news, internet egress via `compose.ai-always.yaml`); `on` / `off` only load or unload the model in Ollama (`ai-router warm [--unload]`), never stop the container; `status` shows the container and whether a model is loaded. **on-demand** (the T-1172 service): `on` / `off` start or stop only `ai` (compose profile `ai`; T-1225: its screens are the web app's AI tab) through `Run-Docker.ps1 -Action ai-on\|ai-off`, from the images the last full deploy built (never a build); `status` shows them. AI off is a normal state (exit 0); trading never waits on it. Any time, also in market hours. A deploy or rollback redeploys AI only if it is running. New 21 Oct: not yet run on the live PC. |
+| `hotfix <sha> <service> [-OwnerReason '<why>']` | the always-available light lane (T-1131, T-1253; the old order `<service> <sha>` still works): rules and changed-area selection in `scripts/hotfix_plan.py`, reduced gate `scripts/hotfix-check.sh` at nice 15 / ionice idle (Python parts, node, vitest and ops guards at once, then the wall-clock files one after the other; target under 90 s), then only that service, its post-deploy check, automatic rollback. **Refused** (waits for 15:45 + full gate): more than one service, a service other than the named one, `deploy/` / compose / Dockerfile, `package*.json` / `core/requirements/` / `pyproject.toml`, schema migrations (a `*migrat*` / `.sql` file or CREATE/ALTER/DROP TABLE in the diff), `core/config/` (risk limits, calendars, settings), shared MIA code, the capture services `collector` / `jobs` / `market-data` (T-2105: its minute Recorder), a changed source file no test reaches (web: every vitest file runs instead; no Playwright, no next build: T-2123). **T-2208 emergency path (owner 30 Oct):** `hotfix <sha> market-data -OwnerReason '<why>'` lets a market-data fix in during the freeze, only when its trading data is wrong and the owner gave the reason: the same checks for that one service (every other refusal stays: its own files only), then lane `emergency` in `deploy-log.tsv` with the check folder, the reason and the Windows user (`owner-reason.txt` in the evidence folder), the post-deploy check and the automatic rollback as always. market-data's minute Recorder misses the restart's minutes. Never `collector` (the collector, its own project: untouched) or `jobs`, reason or not; an empty reason is refused (`services.json` `emergency_hotfix`, `Get-MmEmergencyHotfix` in `deploy/docker/DeployEvidence.ps1`). Evidence: `local-data/deploy-smoke/hotfix/<stamp>-<sha8>-<service>/` (`plan.txt`, `gate.log`, `deploy.txt`) and `hotfix/log.tsv`. T-2442: the hotfix takes the deploy lock before its checks and sets only its service in the desired-stack record, so the morning start keeps it. Dry run of the checks only (WSL): `bash scripts/hotfix-check.sh <sha> <service>` |
+| `ai on\|off\|status` | T-1258: depends on this host's ai-mode (`local-data\docker\ai-mode`, set once with `Run-Docker.ps1 -AiMode always\|on-demand`; news writer `-NewsWriter ai\|server`; unset = on-demand + server; on-demand + aiad is refused). **always** (this PC): `ai` runs with the stack (it writes the news, internet egress via `compose.ai-always.yaml`); `on` / `off` only load or unload the model in Ollama (`ai-router warm [--unload]`), never stop the container; `status` shows the container and whether a model is loaded. **on-demand** (the T-1172 service): `on` / `off` start or stop only `ai` (compose profile `ai`; T-1225: its screens are the web app's AI tab) through `Run-Docker.ps1 -Action ai-on\|ai-off`, from the images the last full deploy built (never a build); `status` shows them. AI off is a normal state (exit 0); trading never waits on it. Any time, also in market hours. A deploy or rollback redeploys AI only if it is running. New 21 Oct: not yet run on the live PC. |
 | (System › Services) **Restart…** on a failing service card | T-1519, not an `mm` verb: the button asks the host watchdog (POST `/api/system/restart` on ideas through the web write proxy, service token; one request file, no Docker in any container); the watchdog runs `docker restart marketmind-prod-<service>` on its next run under its own rules (services.json name; collector / jobs / ideas refused 08:15-15:45 IST on trading days without the in-session tick; `OWNER_RESTART_BUDGET` per hour, `deploy/ops.conf`) and writes `local-data\docker\watchdog
-| (HTTP) `GET /ai/model`, `POST /ai/model/warm` | T-1221 / T-1271, the board's Start AI card (`/ai`), not an `mm` verb. Server :8000 relays to AIAD `GET /v1/model` / `POST /v1/model/warm` with the server's AIAD client token (capability `model/warm`). `GET` = model state `loaded\|idle\|loading\|unavailable` + `checked_at` (read-only; AIAD off = `unavailable`, never an error). `POST` (a write: the T-1190 service token, added by the web proxy) starts ONE background load in Ollama (the same load as `ai-router warm`; never starts or stops a container); 202 = started, 429 = one is running or one ran under a minute ago. The server sends MIA's calendar answer for today (`session_day`, `trading_day` from `mia/shared/session.py`), so on an NSE holiday the model is kept only for the idle keep-alive (`AIAD_KEEP_ALIVE`, 30m), on a session day to the end the caller tells AIAD (`session_until`; else the end the watchdog told, G9). A start also clears today's `mm ai off` marker. Read from the PC through the web app (T-1575: the server publishes no port): `curl.exe -s http://127.0.0.1:4000/mia-backend/server/ai/model`. Automatic: `deploy/docker/watchdog.py` loads the model with `ai-router warm --until <end>` on verified session days inside its warm window (the one hold rule over `AI_WARM_START`/`AI_WARM_END` = `CM_CAS.open-20m`/`FO.close+5m`: 08:55-15:45 IST on a regular day, 14:00-15:50 on Muhurat; G9) unless `mm ai off` ran today: off writes `local-data\docker\aiad-state\ai-manual-off` (the IST day) and the watchdog leaves the model off for the rest of that day's window; `mm ai on` or Start AI removes it. |
+| (HTTP) `GET /ai/model`, `POST /ai/model/warm` | T-1221 / T-1271, the board's Start AI card (`/ai`), not an `mm` verb. Server :8000 relays to AIAD `GET /v1/model` / `POST /v1/model/warm` with the server's AIAD client token (capability `model/warm`). `GET` = model state `loaded\|idle\|loading\|unavailable` + `checked_at` (read-only; AIAD off = `unavailable`, never an error). `POST` (a write: the T-1190 service token, added by the web proxy) starts ONE background load in Ollama (the same load as `ai-router warm`; never starts or stops a container); 202 = started, 429 = one is running or one ran under a minute ago. The server sends MIA's calendar answer for today (`session_day`, `trading_day` from `core/shared/session.py`), so on an NSE holiday the model is kept only for the idle keep-alive (`AIAD_KEEP_ALIVE`, 30m), on a session day to the end the caller tells AIAD (`session_until`; else the end the watchdog told, G9). A start also clears today's `mm ai off` marker. Read from the PC through the web app (T-1575: the server publishes no port): `curl.exe -s http://127.0.0.1:4000/mia-backend/server/ai/model`. Automatic: `deploy/docker/watchdog.py` loads the model with `ai-router warm --until <end>` on verified session days inside its warm window (the one hold rule over `AI_WARM_START`/`AI_WARM_END` = `CM_CAS.open-20m`/`FO.close+5m`: 08:55-15:45 IST on a regular day, 14:00-15:50 on Muhurat; G9) unless `mm ai off` ran today: off writes `local-data\docker\aiad-state\ai-manual-off` (the IST day) and the watchdog leaves the model off for the rest of that day's window; `mm ai on` or Start AI removes it. |
 
 ### Known problems (add a line whenever a command fails for an environment reason, and fix `mm.ps1` in the same commit)
 
@@ -56,11 +56,11 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 | 13 | Disk 97 % busy, CPUs half idle, tests crawl while several agents test at once (23 Oct) | every suite read straight from `/mnt/d` / `/mnt/c` goes through WSL's Windows-drive bridge (`wslservice` ~425 MB/s) | copy the tree to `/dev/shm` or `/var/tmp` (`git archive <sha> \| tar -x -C /var/tmp/x`, or tar without node_modules/.next), get node_modules from `nm_for` (`scripts/nm-cache.sh`, known problem 21; never link `/opt` by hand), run there, delete after. Single small test files from `/mnt/d` are fine |
 | 14 | A deploy rolled back with "<svc> does not run marketmind/<svc>:<sha8>" although the deploy was fine (23 Oct, ai) | Docker's containerd store gives each build a new index id even for identical images; the check compared ids, not content | fixed (T-1550): `mm.ps1` compares image content with one coverage rule. Still: don't `docker stop` production containers by hand before a deploy |
 | 15 | `mm ai off` to free memory, then the AI stays off for the rest of the day and deploys skip it | `mm ai off` writes today's manual-off marker on purpose | to free memory only, unload the model: `ollama stop <model>` (check with `ollama ps`); use `mm ai off` only when AI should stay off today |
-| 16 | `scripts/collaboration-targeted-playwright.sh` exits "no targeted Playwright specs supplied" | it needs the spec paths after the client dir | pass them: `bash scripts/collaboration-targeted-playwright.sh "$PWD/mia/web" tests/e2e/<spec>.spec.ts ...` (all: `$(cd mia/web && ls tests/e2e/*.spec.ts)`) |
+| 16 | `scripts/collaboration-targeted-playwright.sh` exits "no targeted Playwright specs supplied" | it needs the spec paths after the client dir | pass them: `bash scripts/collaboration-targeted-playwright.sh "$PWD/core/web" tests/e2e/<spec>.spec.ts ...` (all: `$(cd core/web && ls tests/e2e/*.spec.ts)`) |
 | 17 | A gate "passed" while suites failed (d37fdbf2, 23 Oct) | its work folder in shared `/tmp` was deleted mid-run by another gate / an old shared-tmp cleanup | fixed (T-1561): one gate at a time, own folder under `/var/tmp/marketmind-gate-runs`, missing result = FAIL. Clean up only with `bash scripts/run-gate.sh --cleanup` |
 | 18 | `docker run -v marketmind-dev-...:/v ... ls /v` from Git Bash: `cannot access 'V:/'` (24 Oct, T-1595) | Git Bash (MSYS) rewrites container paths that start with `/` into Windows paths | run `docker run` / `docker exec` with container paths from PowerShell (or `MSYS_NO_PATHCONV=1`); `scripts\dev-replay-day.ps1` is PowerShell |
 | 19 | Every git command on Windows fails "fatal: Invalid path '/mnt'" (25 Oct, twice) | a git command run from WSL inside a Windows worktree (`/mnt/d/MarketMind/.claude/worktrees/...`, e.g. `precheck.sh` run in place or `git worktree repair`) wrote `core.worktree = /mnt/...` into the SHARED `.git/config` | remove that line from `D:\MarketMind\.git\config`; never run git, precheck or the gate from WSL inside a worktree folder: use `scripts/collaboration-wsl-check.sh <objects> <sha> precheck.sh ...` (its own disposable repo) or a `git archive` Linux copy. T-1628: never export `GIT_DIR` / `GIT_WORK_TREE` to make WSL git work there either: test fixtures then re-init the real repo (core.worktree) and write its `[user]`. Ops tests and fixture scripts strip every `GIT_*` (`scripts/git_env.py`), and every gate/precheck ends `[FAIL] shared git config` when the shared config has a core.worktree or another user |
-| 20 | `test_t229_dashboard` LF-endings test fails only in a Linux copy made with Windows `git archive` | Windows git writes CRLF for `text=auto` files in an archive (e.g. `mia/web/lib/desk-logic/desk-model.js`) | make copies with `git -c core.eol=lf archive <sha>`; the gate's own copy (collaboration-wsl-check) is not affected |
+| 20 | `test_t229_dashboard` LF-endings test fails only in a Linux copy made with Windows `git archive` | Windows git writes CRLF for `text=auto` files in an archive (e.g. `core/web/lib/desk-logic/desk-model.js`) | make copies with `git -c core.eol=lf archive <sha>`; the gate's own copy (collaboration-wsl-check) is not affected |
 | 12 | An agent says "No python on Windows" and edits by hand instead of running `scripts/tasks.py` or a test | `python3` on Windows is the Microsoft Store alias stub (`WindowsApps\python3.exe`), which runs nothing | on Windows always call `python` (Python 3.10, `C:\Users\utkar\AppData\Local\Programs\Python\Python310`) or `.venv-win\Scripts\python.exe`; never `python3`. Tests still run in WSL (`/opt/marketmind/mia/.venv/bin/python`) |
 | 11 | A good deploy reports exit code 127 in Git Bash (255 / -1 in PowerShell) when Run-Docker.ps1 is called as `powershell.exe -Command "& ...; exit $LASTEXITCODE"` | not a missing command: `& docker ... \| Select-Object -First 1` cuts the pipe, so PowerShell 5.1 sets `$LASTEXITCODE = -1`, and the wrapper exits with it | Run-Docker.ps1 takes `@(& docker ...)[0]` and ends with `exit 0`; `mm.ps1` runs it with `-File` and was never affected; guard `tests/ops/test_t1468_native_exit_code.py` |
 | 21 | Vitest `portfolio-xlsx.test.jsx` fails "expected 0.18.5 to match /^0\.20\./" outside any change (29 Oct, T-2135) | the shared WSL `/opt/marketmind/mia/web/node_modules` (a 15 Oct install, no provisioning script) has xlsx 0.18.5; the lock pins the SheetJS 0.20.3 tarball from cdn.sheetjs.com. Linking it by hand skips the lock check | never link `/opt/marketmind/mia/web/node_modules` by hand: `nm_for` (`scripts/nm-cache.sh`) checks the installed versions against the commit's lock (`node scripts/nm-check.cjs <lock> <node_modules>`, `[FAIL]` names each differing package) and otherwise uses a cached `npm ci` of the lock; one Vitest file runs through `scripts/collaboration-targeted.sh`. T-2290: every script (gates, hotfix check, smoke, perf probe, e2e node tests) calls `nm_for` with no default folder, so nothing needs `/opt/marketmind/mia/web/node_modules`; a `CLIENT_NM` override is checked against the lock first |
@@ -87,57 +87,57 @@ Rules that keep tripping agents:
 
 ```powershell
 # One Python test file or folder (MIA services); add -k NAME to pick tests
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t911_alert_service.py'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t911_alert_service.py'
 # Ops / Docker / policy tests (repository root)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops'
-# T-1515 page speed: endpoint budgets (mia/config/ui/perf-budget.json apiP95Ms / pages.desk.refreshP95Ms), the list
+# T-1515 page speed: endpoint budgets (core/config/ui/perf-budget.json apiP95Ms / pages.desk.refreshP95Ms), the list
 # reads encoded off the event loop, no config YAML re-parsed on a warm Desk refresh, the config caches
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t1515_endpoint_budget.py ideas/tests/test_t1515_config_cache.py'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t1515_endpoint_budget.py ideas/tests/test_t1515_config_cache.py'
 # T-1549 backtest rebuild resumes after a jobs restart (byte-identical result); T-1568 ideas event-loop hot paths
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider backtest/tests/test_t1549_rebuild_resume.py ideas/tests/test_t1568_loop_stalls.py'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider backtest/tests/test_t1549_rebuild_resume.py ideas/tests/test_t1568_loop_stalls.py'
 # T-1515: /news with AIAD off (deadline + retry window); the smoke's page timing (node tests, no live stack)
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia/broker && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_t1515_news_aiad_down.py'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core/broker && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_t1515_news_aiad_down.py'
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && PATH=/opt/node/bin:$PATH node --test scripts/page-timing.test.cjs'
-# T-1515 mocked page-load budget spec: mia/web/tests/e2e/t1515-page-load-budget.spec.ts (run it with the targeted
+# T-1515 mocked page-load budget spec: core/web/tests/e2e/t1515-page-load-budget.spec.ts (run it with the targeted
 # Playwright runner in an isolated Linux copy, "T-1434" bullet below; the gate's client e2e runs it too)
 # T-1148 quotes from the stream first: market-data /quotes, ideas display reads, the engine view, the one rule
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider market_data/tests/test_t1148_stream_quotes.py ideas/tests/test_t1148_quiet_stream.py collector/tests/test_t1148_stream_quotes.py'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider market_data/tests/test_t1148_stream_quotes.py ideas/tests/test_t1148_quiet_stream.py collector/tests/test_t1148_stream_quotes.py'
 # T-2509 Desk / header backend: Kite margin calculation (broker), sizing margin, Room today, header readiness / data,
 # next-session events, the Dashboard's desk_action; the guard on the one Kite calculation is tests/ops/test_t2498_no_order_path.py
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider broker/tests/test_t2509_order_margin_route.py ideas/tests/test_t2509_size_margin.py ideas/tests/test_t2509_room_today.py ideas/tests/test_t2509_header_facts.py ideas/tests/test_t2509_events_next.py ideas/tests/test_t2128_dashboard_view.py'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider broker/tests/test_t2509_order_margin_route.py ideas/tests/test_t2509_size_margin.py ideas/tests/test_t2509_room_today.py ideas/tests/test_t2509_header_facts.py ideas/tests/test_t2509_events_next.py ideas/tests/test_t2128_dashboard_view.py'
 # T-586 follow-up / T-1565 (one poller per browser, list deltas): the server deltas, the Desk's conditional GET + bridge,
 # the web data hub (Vitest, "One client unit-test file" bullet below: tests/t586-data-hub.test.js) and the mocked browser
-# spec mia/web/tests/e2e/t586-one-poller.spec.ts (targeted Playwright runner, as T-1515's)
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t1565_list_deltas.py ideas/tests/test_t1564_read_etags.py'
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && for f in tests/test_t586_desk_push.js tests/test_t1565_desk_delta.js tests/test_desk_poll.js; do /opt/node/bin/node --test $f || exit 1; done'
+# spec core/web/tests/e2e/t586-one-poller.spec.ts (targeted Playwright runner, as T-1515's)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t1565_list_deltas.py ideas/tests/test_t1564_read_etags.py'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && for f in tests/test_t586_desk_push.js tests/test_t1565_desk_delta.js tests/test_desk_poll.js; do /opt/node/bin/node --test $f || exit 1; done'
 # Architecture guards (ownership, imports, UI maths, citations; T-1233..T-1241). T-1704: every develop push and the
 # release gate's step 0 run the whole guard manifest instead (tests/guards.txt): `scripts\mm.ps1 guards [worktree|sha]`
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops/architecture'
 # Regenerate docs/ARCHITECTURE.md section 2 after editing docs/architecture/owners.yaml (Git Bash; --check to compare)
 python scripts/owners_table.py --write
-# Regenerate mia/config/session_days.json (the web client's day answers, T-1641) after editing session_schedule.yaml or
+# Regenerate core/config/session_days.json (the web client's day answers, T-1641) after editing session_schedule.yaml or
 # market_calendar.json (Git Bash; `check` to compare; ideas/tests/test_t1641_special_sessions_everywhere.py guards it)
-python mia/shared/session.py write
-# Regenerate mia/web/tests/fixtures/config-context.json (T-1208: the Orchestrator's config/context payload for the client
-# unit tests and e2e mocks) after editing any mia/config file it reads (Windows `python`, from mia/; `check` to compare;
+python core/shared/session.py write
+# Regenerate core/web/tests/fixtures/config-context.json (T-1208: the Orchestrator's config/context payload for the client
+# unit tests and e2e mocks) after editing any core/config file it reads (Windows `python`, from core/; `check` to compare;
 # ideas/tests/test_t1208_config_context.py guards it)
 cd mia && python -m ideas.config_context write
-# T-1611 current-architecture drawings (SVG + architecture.json in mia/web/public/architecture/current and
+# T-1611 current-architecture drawings (SVG + architecture.json in core/web/public/architecture/current and
 # docs/architecture/diagrams), generated from compose / environments / services / data-volumes, storage_stores.json,
 # batches.yaml, kite_limits.yaml, front-door-routes.json, owners.yaml: regenerate after editing any of them (Windows
 # `python` or the WSL venv; --check to compare). Guard: tests/ops/test_t1611_architecture_diagrams.py; view test:
-# mia/web/tests/t1611-architecture-view.test.jsx ("One client unit-test file" bullet below)
+# core/web/tests/t1611-architecture-view.test.jsx ("One client unit-test file" bullet below)
 python scripts/architecture_diagrams.py
-# UI tokens / layout / perf budgets (T-1394): regenerate both ui-tokens.css + mia/web/lib/ui-layout.js after an edit of
-# mia/config/ui/*.json (--check to compare); guard: tests/ops/test_ui_tokens.py
+# UI tokens / layout / perf budgets (T-1394): regenerate both ui-tokens.css + core/web/lib/ui-layout.js after an edit of
+# core/config/ui/*.json (--check to compare); guard: tests/ops/test_ui_tokens.py
 python scripts/ui_tokens.py --check
 # Desk / dashboard JS unit tests
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && /opt/node/bin/node tests/test_t911_alert_ids.js'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && /opt/node/bin/node tests/test_t911_alert_ids.js'
 # Test tiers (T-2123, docs/PROCESS.md 5b): while developing run ONLY the targeted tests above (one file, one Vitest
 # file); a push to develop runs scripts/dev-gate.sh (architecture lane + syntax); every deploy needs the change-impact
 # gate (mm gate); the full suite runs nightly as a report (mm nightly). Precheck = one area of the full suite (T-1531: `release-gate.sh --area <area>`;
 # all = the full gate), for a release candidate, not every push: client = vitest, next build, client e2e, dashboard JS,
-# node --test (mia/tests, tests/e2e/*.test.cjs); python = every mia/ and aiad/ pytest suite
+# node --test (core/tests, tests/e2e/*.test.cjs); python = every core/ and ai/ pytest suite
 # incl. backtest; ops = tests/ops, shell tests, Windows deploy-script tests (powershell.exe through WSL interop), the
 # Docker context check; ops/all also run cleanup-check.sh
 wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mnt/d/MarketMind/scripts/precheck.sh ops
@@ -188,17 +188,17 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/
   Substitute the current task worktree path and exact SHA. It runs `scripts/precheck.sh client` in a disposable Linux
   checkout of that commit. Do not export `GIT_DIR` / `GIT_WORK_TREE` into tests or rewrite the native pointer.
 - **One client unit-test file (Vitest), without the 20-minute precheck:** in a script file, copy the client to
-  `/dev/shm` without its Windows `node_modules` (`tar -C /mnt/d/MarketMind/mia/web --exclude=./node_modules
+  `/dev/shm` without its Windows `node_modules` (`tar -C /mnt/d/MarketMind/core/web --exclude=./node_modules
   --exclude=./.next -cf - . | tar -C /dev/shm/vt -xf -`), then `PATH=/opt/node/bin:$PATH bash
   /mnt/d/MarketMind/scripts/collaboration-targeted.sh /dev/shm/vt tests/<file>.test.js` (it links node_modules that
   match the lock, known problem 21) and delete the copy.
-- **T-1434 Backtest sample wording (verified 23 Oct; WSL, isolated Linux source copy, `mia/web`):**
+- **T-1434 Backtest sample wording (verified 23 Oct; WSL, isolated Linux source copy, `core/web`):**
   `./node_modules/.bin/vitest run tests/t1403-page-screens.test.js --maxWorkers=2 --minWorkers=1`.
   The old `vitest run components/backtesting` filter selects no tests. For the mocked browser checks, from the
-  Linux copy's repository root run `CI=1 PW_WORKERS=2 TMPDIR=/var/tmp nice -n 10 bash scripts/collaboration-targeted-playwright.sh "$PWD/mia/web" tests/e2e/t1434-paper-sample-wording.spec.ts tests/e2e/t1394-backtest.spec.ts`.
-  The Desk's shared logic is inside the web app (`mia/web/lib/desk-logic`, T-1745); `mia/web` and `mia/config` are enough.
+  Linux copy's repository root run `CI=1 PW_WORKERS=2 TMPDIR=/var/tmp nice -n 10 bash scripts/collaboration-targeted-playwright.sh "$PWD/core/web" tests/e2e/t1434-paper-sample-wording.spec.ts tests/e2e/t1394-backtest.spec.ts`.
+  The Desk's shared logic is inside the web app (`core/web/lib/desk-logic`, T-1745); `core/web` and `core/config` are enough.
   The runner builds with dead backend ports and uses the browser test safety net; no live-service checks.
-- **The Desk's browser checks (T-1645):** the client Playwright specs `mia/web/tests/e2e/*react-desk*.spec.ts` and
+- **The Desk's browser checks (T-1645):** the client Playwright specs `core/web/tests/e2e/*react-desk*.spec.ts` and
   `t1645-*.spec.ts`, run with the targeted Playwright runner
   (T-1434 bullet above) on the Desk's SIMULATED fixture `tests/e2e/desk-fixture.cjs`.
 - **Cleanup check (part of done, owner 18 Oct):** `bash scripts/cleanup-check.sh` (Git Bash or WSL) fails on untracked files,
@@ -252,7 +252,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Scan-Images.ps
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Install-ImageScan.ps1
 # Retired scheduled tasks (owner 24 Oct 2026: "everything old should be removed"; their installers are deleted), once
 # per machine: the WSL cache drop now runs in the watchdog's memory step every 30 min; the session latency log
-# (local-data\latency, read by nothing) is replaced by the perf probe's apiReads in mia/config/ui/perf-budget.json
+# (local-data\latency, read by nothing) is replaced by the perf probe's apiReads in core/config/ui/perf-budget.json
 Unregister-ScheduledTask -TaskName 'MarketMind WSL cache drop' -Confirm:$false -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName 'MarketMind session latency' -Confirm:$false -ErrorAction SilentlyContinue
 ```
 - App: http://127.0.0.1:4000 (AI screens: its AI tab, `/ai`; the AI backend runs always on this PC, on demand elsewhere: `mm ai status`); the local copy: http://localhost:3000 (`mm dev up`). These two are the only environments (T-1575: `deploy/docker/environments.json`, [routes and environments](architecture/routes-and-environments.md)); the ports changed on 24 Oct 2026 (T-1603: live 4000, local 3000); old 3017 / 3100 / 8001 addresses are retired. After the first deploy on the new port, point Tailscale Serve at it once: `tailscale serve --bg http://127.0.0.1:4000`.
@@ -316,8 +316,8 @@ docker volume ls --filter name=marketmind-prod-
 docker run --rm -v marketmind-prod-safety:/s:ro marketmind/ideas:prod ls -la /s
 # T-1516 what each store holds, days, size, growth, retention, the copies, disk left: System > Storage
 # (GET /api/operations/storage). The watchdog writes local-data\docker\watchdog\storage.json every run and measures the
-# volumes (read-only container, mia/data_backup/storage_survey.py) every 6 h outside 08:15-15:45 IST; the store list and
-# the urgency limits are mia/config/storage_stores.json. Measure now: delete "survey_attempt_at" from that file, then
+# volumes (read-only container, core/data_backup/storage_survey.py) every 6 h outside 08:15-15:45 IST; the store list and
+# the urgency limits are core/config/storage_stores.json. Measure now: delete "survey_attempt_at" from that file, then
 python deploy\docker\watchdog.py
 # T-1661 dev perf probe (watchdog-scheduled every 30 min while deploy\ops.conf PERF_CAPTURE_ENABLED=1; docs/OPERATIONS.md
 # "Dev perf probe"). Run one by hand (read-only; writes local-data\perf-probe\<stamp>.json + latest.json):
@@ -325,10 +325,10 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mn
 # Its slowness tickets ("[perf] ..." rows, owner Claude) are written by the watchdog with scripts/tasks.py on the checkout and
 # LEFT UNCOMMITTED: the lead commits docs/board.json + docs/BOARD.md with the next board change. Tests (no live stack):
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops/test_t1661_perf_capture.py'
-# (T-2290: the tests, the probe and the smoke take node_modules from nm_for, the cached `npm ci` of mia/web's lock)
+# (T-2290: the tests, the probe and the smoke take node_modules from nm_for, the cached `npm ci` of core/web's lock)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && PATH=/opt/node/bin:$PATH node --test tests/e2e/perf-probe.test.cjs tests/e2e/post-deploy-smoke.test.cjs'
 # T-1551 tick spool keep rule (daily clean_spool in collector, its record on System > Storage)
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider -k tick_spool_retention collector/tests ideas/tests/test_t1551_storage_cleanup.py ../tests/ops/test_t1551_tick_spool_retention_survey.py'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider -k tick_spool_retention collector/tests ideas/tests/test_t1551_storage_cleanup.py ../tests/ops/test_t1551_tick_spool_retention_survey.py'
 # Window tests (fixed clock, no Docker)
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-VolumeMigrationHold.ps1
 ```
@@ -383,7 +383,7 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli list"
 ```
 ```powershell
 # targeted tests: chain order, a failure continues, the kept-later wait, no chain on a non-trading day, Muhurat, summary
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider jobs/tests/test_t2063_after_close_chain.py jobs/tests/test_t978_night_schedule.py'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider jobs/tests/test_t2063_after_close_chain.py jobs/tests/test_t978_night_schedule.py'
 # the night rest and the morning start (fake host)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops/test_t2063_rest_and_morning_start.py tests/ops/test_t2442_desired_stack.py'
 # T-2442: the desired-stack record, the deploy lock and the image pre-flight (stubbed; Windows PowerShell)
@@ -398,9 +398,9 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
 - Regime report (T-2246, read-only on the cache; after a finished run): `python -m backtest.core.regime_report`
   in the jobs container (`--regime-source daily` = the rows' own daily trend, fast; `--since <YYYY-MM-DD>` = a fresh
   holdout; `--format json`). Before the jobs image carries the module, pipe it in (PowerShell, nothing is copied):
-  `Get-Content -Raw mia\backtest\core\regime_report.py | docker exec -i marketmind-prod-jobs sh -c "cd /opt/mia && python - --out /tmp/t2246" > regime_report.md`
+  `Get-Content -Raw core\backtest\core\regime_report.py | docker exec -i marketmind-prod-jobs sh -c "cd /opt/mia && python - --out /tmp/t2246" > regime_report.md`
 - About 20 minutes with 3 workers. Editing the ideas / strategies / costs / validation / risk / backtest config or
-  `mia/backtest/core/gate_store.py` makes the results stale until this rebuild.
+  `core/backtest/core/gate_store.py` makes the results stale until this rebuild.
 - Owner-only approval commands (T-1152 / T-1263; never run by a job or an agent), in the jobs container
   (`cd /opt/mia && python -m ...`): `backtest.core.certify approve FAMILY SIDE --ref REFERENCE` binds the approval
   to one evidence manifest (code, settings, dataset, cost model; a later change HOLDs it as MANIFEST_MISMATCH);
@@ -408,13 +408,13 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
   `backtest.core.approvals rollback FAMILY SIDE --to <earlier manifest digest> --reason "why"`,
   `backtest.core.approvals show FAMILY SIDE` (read-only).
 
-## Budget report (T-491: evening p95 per service vs mia/config/ui/perf-budget.json apiP95Ms, read-only, no Kite call)
+## Budget report (T-491: evening p95 per service vs core/config/ui/perf-budget.json apiP95Ms, read-only, no Kite call)
 
 ```powershell
 # The evening job (batches.yaml budget_report, 16:45); re-run one session. Report (T-1640, the jobs volume): /var/lib/mia/jobs/budget_reports/budget-<date>.json in marketmind-prod-jobs
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --job budget_report --force-session <YYYY-MM-DD>"
 # Tests (WSL)
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t491_budget_report.py'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t491_budget_report.py'
 ```
 
 ## Jobs-owned volume (T-1640: jobs writes only jobs-state; ideas and market-data read it read-only)
@@ -425,7 +425,7 @@ docker exec marketmind-prod-jobs sh -c "cat /var/lib/mia/jobs/moved-T-1640.json"
 # Run the same copy by hand (idempotent: copies only what is missing, never overwrites, exit 1 = a copy failed)
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.store_move"
 # Tests (WSL)
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider jobs/tests/test_t1640_store_move.py ../tests/ops/test_t1640_jobs_state_volume.py ../tests/ops/architecture/test_store_mounts.py'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider jobs/tests/test_t1640_store_move.py ../tests/ops/test_t1640_jobs_state_volume.py ../tests/ops/architecture/test_store_mounts.py'
 ```
 
 ## Alert review (T-1343: nightly flaw tags, read-only inputs, no Kite call)
@@ -434,40 +434,40 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/
 # The nightly job (batches.yaml alert_review, 16:45 after paper_ledger); re-run one session
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --job alert_review --force-session <YYYY-MM-DD>"
 # Tests (WSL)
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests -k alert_review'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests -k alert_review'
 ```
 - CLI: `python -m ideas.alert_review --session YYYY-MM-DD [--db D] [--ledger L] [--minute-dir M] [--tapes ROOT ...]
   [--tracker-url U | --no-tracker | --trades-file F] [--from-outcomes] [--allow-missing-bars] [--json OUT]`. DEFERRED
   (not a failure) while the session's paper-ledger run or archived 1-minute bars are missing. A live check runs it on
   read-only copies (sqlite3 backup API) in `/dev/shm`, never on the live files.
 - Read: `GET /api/orchestrator/alert-review/board?weeks=1` (Desk Review > "Alert flaws & tuning"). Desk test:
-  `mia/web/tests/e2e/t1601-react-desk-context-review.spec.ts` (targeted Playwright runner).
+  `core/web/tests/e2e/t1601-react-desk-context-review.spec.ts` (targeted Playwright runner).
 
 ## Test a day (T-1383 sandbox: the live idea lanes over one recorded session, SIMULATED, no Kite / network / orders)
 
 ```powershell
 # One recorded day from its after-close volume backup (default --source local-data/volume-backup/<date>); refused
 # 08:15-15:45 IST on trading days (CPU-heavy, ~1 h for a full day, ~0.8 GB RAM); output on the WSL disk, never a live volume
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m backtest.sandbox.run_day --date 2026-10-22 --out /var/tmp/test-a-day/2026-10-22-a'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m backtest.sandbox.run_day --date 2026-10-22 --out /var/tmp/test-a-day/2026-10-22-a'
 # Tests (fixture day, two runs compared)
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider backtest/tests -k run_day'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider backtest/tests -k run_day'
 # The report of a run (T-1391): REPORT.md + report.json in the run folder; light (seconds), writes only into the run folder.
 # Live side default = the store the run was copied from (read-only); or --live-db PATH / --snapshot <day_snapshot dir>;
 # --trades-file F (owner's trades, JSON list of Tracker items) for the chased-fill tag
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m backtest.sandbox.report --run /var/tmp/test-a-day/2026-10-22-a'
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider backtest/tests -k sandbox_report'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m backtest.sandbox.report --run /var/tmp/test-a-day/2026-10-22-a'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider backtest/tests -k sandbox_report'
 # T-1552 / T-1553 stage-3 proof: the day twice (A option bars from Kite history, B from the recorded option tick tapes)
 # and compare.json (bars per contract, ideas / entries / exits, verdict IDENTICAL | DIFFERENT | NO_OPTION_TAPES).
 # Two full runs: after hours only. --bars-only compares the bars without the idea runs (seconds)
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m backtest.tools.stage3_compare --date 2026-10-26 --out /var/tmp/stage3/2026-10-26'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m backtest.tools.stage3_compare --date 2026-10-26 --out /var/tmp/stage3/2026-10-26'
 # One arm alone: run_day ... --option-bars stream (default kite_history)
 # Tests: engine leases / contract bars / order updates, ideas switch, harness (fixture day)
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider collector/tests/test_t1552_leases.py collector/tests/test_t1552_contract_bars.py ideas/tests/test_t1552_option_bars_switch.py backtest/tests/test_t1552_stage3_compare.py'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider collector/tests/test_t1552_leases.py collector/tests/test_t1552_contract_bars.py ideas/tests/test_t1552_option_bars_switch.py backtest/tests/test_t1552_stage3_compare.py'
 # T-2204 bar shadow (read-only, seconds, off-market): the leased contracts' stream-built 1m / 5m candles (tick tapes)
 # vs the Kite bars market-data held that day (history_days.sqlite3, no Kite call); verdict vs the UNCALIBRATED
 # option_bar_shadow threshold in backtest/settings.yaml. In the jobs container (inputs are its volumes):
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.tools.option_bar_shadow --session 2026-10-29 --out /tmp/option_bar_shadow"
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider backtest/tests/test_t2204_option_bar_shadow.py'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider backtest/tests/test_t2204_option_bar_shadow.py'
 ```
 - **Run and read a replay report (T-1595, PowerShell):**
   `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\dev-replay-day.ps1 -Date 2026-10-23` runs the
@@ -489,7 +489,7 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/
   fresh service over a copy of its sandbox store (no rewind), as a mid-session restart or deploy does; the manifest
   says `resumed_from` and lists `passes.card_errors` / `passes.history_conflicts`. The release gate's "restart
   mid-session over a recorded store" suite runs it on the fixture day (09:15-13:00, restart, 13:00-15:30; ~1.5 min):
-  `wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider backtest/tests/test_restart_midday.py'`
+  `wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider backtest/tests/test_restart_midday.py'`
 
 ## Cleanup
 

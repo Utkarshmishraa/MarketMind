@@ -1,6 +1,6 @@
 # T-283: hooks wanted in `ideas-view.js` (for the agent that owns it)
 
-`mia/orchestrator/dashboard/alert-acks.js` works today without touching `ideas-view.js`: it catches the **Ack** and
+`core/orchestrator/dashboard/alert-acks.js` works today without touching `ideas-view.js`: it catches the **Ack** and
 **Acknowledge all** clicks by event delegation on the document (capture phase), posts them to
 `POST /api/orchestrator/alerts/ack`, and every 2 s decorates the existing `.alerts-feed .alert-row` nodes (`is-acked`,
 disabled button, snooze buttons on ACTION rows, "snoozed 4m" chip). Limits of that approach, and the minimal hooks that

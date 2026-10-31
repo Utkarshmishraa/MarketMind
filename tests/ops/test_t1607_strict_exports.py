@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[2]
-WEB = ROOT / "mia" / "web"
+WEB = ROOT / "core" / "web"
 
 
 def test_next_build_fails_on_a_missing_named_export():

@@ -89,14 +89,14 @@ header (that repeats what the panel shows).
 ### 2.2 Repeated displays removed (current app, file references)
 | Today | File (current code) | After |
 |---|---|---|
-| Dashboard index KPI line (NIFTY 50 tile) and favourite index list | `mia/web/components/dashboard/Dashboard.jsx` l.25 (`FAVOURITES`), l.54-121 (`indexRows`, KPI `nifty` l.108, gaps l.121) | prices deleted; KPIs page-specific (6.1); the index cards become "NIFTY 50 today" charts with low / high / previous close |
+| Dashboard index KPI line (NIFTY 50 tile) and favourite index list | `core/web/components/dashboard/Dashboard.jsx` l.25 (`FAVOURITES`), l.54-121 (`indexRows`, KPI `nifty` l.108, gaps l.121) | prices deleted; KPIs page-specific (6.1); the index cards become "NIFTY 50 today" charts with low / high / previous close |
 | Dashboard's own index polls | `dashboard/useDashboard.js` l.18 (`/api/market/indices`, 15 s), `dashboard/useDashboardData.js` l.58 `useInsightIndices` (second read of the same prices via the insight relay) | one shell poll; both page reads deleted |
-| Top bar status pills: phase + countdown, Kite, WS, data source, SHADOW why | `mia/web/components/shell/Strip.jsx` l.28-33, l.119-175 (`Pill` kite l.132, ws l.134, data l.172, mode l.175) | moved into the Market panel (WS folds into "Data 2 s", its detail behind "?"); the strip leaves only name + nav + tabs |
-| Footer (status meta + links) | `mia/web/components/shell/Shell.jsx` l.151-160 (`footer`, `footerMeta`, `footerItems` l.65) | deleted |
-| Desk session strip (Kite, mode, refresh) and NIFTY / BANKNIFTY header quotes | `mia/orchestrator/dashboard/desk-v2.js` l.188-199 (`dv-strip`), l.192 (`quote('NIFTY'…)`, `quote('BANKNIFTY'…)`), l.644-653 (Kite / mode text) | deleted from the Desk; the Market panel shows them. Kept: the NIFTY market-context line l.239-267 becomes the "NIFTY side" KPI and the Market card (context, not a price) |
-| Options spot row / context band price | `mia/web/components/market-insight/ContextBand.jsx` l.54-82 (index row and spot from `indices`), `InsightScreen.jsx` l.65 / l.84 (its own `indices` read) | spot price deleted (panel); KPI "At the money" strike + expiry; the page's indices read deleted |
-| Charts rail "indices" section with prices | `mia/web/components/chart/LiveChartView.jsx` l.54 (`railSection` `indices`) | picker keeps the index names to open a chart, no prices |
-| System session block and Kite chips | `mia/web/components/system/SystemWorkspace.jsx` l.9 / l.74 (`<Session compact />`) | session state deleted here (panel); the Kite login action stays on the Kite tab; KPI "Kite login good until" |
+| Top bar status pills: phase + countdown, Kite, WS, data source, SHADOW why | `core/web/components/shell/Strip.jsx` l.28-33, l.119-175 (`Pill` kite l.132, ws l.134, data l.172, mode l.175) | moved into the Market panel (WS folds into "Data 2 s", its detail behind "?"); the strip leaves only name + nav + tabs |
+| Footer (status meta + links) | `core/web/components/shell/Shell.jsx` l.151-160 (`footer`, `footerMeta`, `footerItems` l.65) | deleted |
+| Desk session strip (Kite, mode, refresh) and NIFTY / BANKNIFTY header quotes | `core/orchestrator/dashboard/desk-v2.js` l.188-199 (`dv-strip`), l.192 (`quote('NIFTY'…)`, `quote('BANKNIFTY'…)`), l.644-653 (Kite / mode text) | deleted from the Desk; the Market panel shows them. Kept: the NIFTY market-context line l.239-267 becomes the "NIFTY side" KPI and the Market card (context, not a price) |
+| Options spot row / context band price | `core/web/components/market-insight/ContextBand.jsx` l.54-82 (index row and spot from `indices`), `InsightScreen.jsx` l.65 / l.84 (its own `indices` read) | spot price deleted (panel); KPI "At the money" strike + expiry; the page's indices read deleted |
+| Charts rail "indices" section with prices | `core/web/components/chart/LiveChartView.jsx` l.54 (`railSection` `indices`) | picker keeps the index names to open a chart, no prices |
+| System session block and Kite chips | `core/web/components/system/SystemWorkspace.jsx` l.9 / l.74 (`<Session compact />`) | session state deleted here (panel); the Kite login action stays on the Kite tab; KPI "Kite login good until" |
 | Desk header "If every stop fills" risk pill (T-1382) | `desk-v2.js` header chips | already removed in the space-optimised List; risk only in the panel |
 
 ## 3. The page template
@@ -188,10 +188,10 @@ rule, as-of time) and today's history. Opened from a card title, a KPI, or a lis
 ## 4. Layout tokens and config (one source)
 
 One source, two outputs, one guard:
-- `mia/config/ui/tokens.json`: colours (section 3.2 of T-1361), type scale 12/14/16/20, radius, spacing step.
-- `mia/config/ui/layout.json`: the layout values below (the mockup's `LAYOUT` object is this file).
-- `scripts/ui_tokens.py` generates `mia/web/app/ui-tokens.css` and `mia/orchestrator/dashboard/ui-tokens.css` (identical
-  `:root` blocks, header "generated, do not edit") and `mia/web/lib/ui-layout.js` (the layout numbers for code and tests).
+- `core/config/ui/tokens.json`: colours (section 3.2 of T-1361), type scale 12/14/16/20, radius, spacing step.
+- `core/config/ui/layout.json`: the layout values below (the mockup's `LAYOUT` object is this file).
+- `scripts/ui_tokens.py` generates `core/web/app/ui-tokens.css` and `core/orchestrator/dashboard/ui-tokens.css` (identical
+  `:root` blocks, header "generated, do not edit") and `core/web/lib/ui-layout.js` (the layout numbers for code and tests).
 - Guard `tests/ops/test_ui_tokens.py`: both CSS files equal the generator output byte for byte; no hex colour or px layout
   value outside the token files in `globals.css` / `desk-v2.css` (allow-list for legacy until each page is moved).
 
@@ -216,7 +216,7 @@ instead of literal pixels, so a reviewed layout change is one config edit.
 
 One spec, two thin implementations, the same CSS classes and tokens, one parity test.
 
-| Component | Web (`mia/web/components/ui/`) | Desk (`mia/orchestrator/dashboard/`) | Contract |
+| Component | Web (`core/web/components/ui/`) | Desk (`core/orchestrator/dashboard/`) | Contract |
 |---|---|---|---|
 | Tokens | `ui-tokens.css` (generated) | `ui-tokens.css` (generated) | section 4 |
 | `Shell` (top bar, nav, risk pill, status group) | `shell/Shell.jsx`, `Strip.jsx` | `desk-shell.js` (stand-alone only) | section 2 |
@@ -227,7 +227,7 @@ One spec, two thin implementations, the same CSS classes and tokens, one parity 
 | `Chip` | `StatusChip.tsx` | `.dv-chip` | word + tier colour, never colour only |
 | `Money` | new `Money.tsx` | `desk-format.js` | `₹42,264`, `-₹2,161`, `+₹4,821`; per lot and total; sentence form "Rs" allowed in prose |
 | `Age` | `StatusChip` variant | `.dv-age` | "8 s", amber over the stale limit, red over 3x |
-| `Glossary "?"` | new `Glossary.tsx` | `desk-model.js` glossary | one file `mia/config/glossary.yaml` (T-1359) |
+| `Glossary "?"` | new `Glossary.tsx` | `desk-model.js` glossary | one file `core/config/glossary.yaml` (T-1359) |
 | `ShowDetails` / "more" | new | `.dv-more` | grows the card one row or opens the drawer |
 | `Drawer` | new `Drawer.tsx` | new `ui-drawer.js` | section 3.5; Esc, focus trap, one at a time |
 | `EmptyState` / `StaleState` / `UnavailableState` | existing, aligned | `.dv-empty` | one line, reason in words, last good time |
@@ -236,7 +236,7 @@ One spec, two thin implementations, the same CSS classes and tokens, one parity 
 | `AiLabel` | `ui/AiChip.jsx` -> `AiLabel` | Desk AI note chip | "AI · model · local / provider" + "not advice" on every AI answer |
 
 **Keeping the two identical.** (1) The packing and formatting logic (`layoutCards`, money, age, KPI state rules) is
-plain ES modules in `mia/web/lib/ui-core/*.js`, served to the Desk as static files and imported by React: one code, not
+plain ES modules in `core/web/lib/ui-core/*.js`, served to the Desk as static files and imported by React: one code, not
 two copies. (2) Both render the same class names on the same tokens. (3) `tests/e2e/ui-parity.cjs` renders the same
 fixture KPI strip and card grid in the web (Playwright on `/` fixture route) and the Desk (`desk-fixture.cjs`) and compares
 computed boxes and styles per component (heights, paddings, font sizes, colours) within 1 px. (4) The token guard of
@@ -345,8 +345,8 @@ AI (`ai.runtime.state`), Answer time (`latency.p50_seconds`), Slowest answers (`
 
 ### 6.9 AI screens (owner 22 Oct ~20:35: "redesign should handle aiad pages as well")
 
-AIAD is backend only (T-1225; `aiad/README.md` "Screens live in MIA"; a `tests/ops/architecture` guard fails if an HTML route
-comes back to `aiad/`). Its screens today are two MIA pages: `/ai` (AI board: `components/ai/AiBoard.tsx`,
+AIAD is backend only (T-1225; `ai/README.md` "Screens live in MIA"; a `tests/ops/architecture` guard fails if an HTML route
+comes back to `ai/`). Its screens today are two MIA pages: `/ai` (AI board: `components/ai/AiBoard.tsx`,
 `AiBoardParts.tsx`, `AiTabs.tsx`) and `/ai/news` (News & knowledge: `components/ai/news/NewsBoard.tsx`), plus AI answers
 inside other pages (Desk AI note card, Dashboard "Ask about a stock" `components/dashboard/ResearchDrawer.jsx` via
 `/api/knowledge/ask`, the `ui/AiChip.jsx` provider chip). In the one layout they become tabs of existing pages with the
@@ -404,10 +404,10 @@ probe in ticket F2.
 ### 7.2 Budget per page (targets; the gate fails above them)
 | Metric | Budget | How measured | Test to extend |
 |---|---|---|---|
-| KPI strip visible (all KPI values painted) | <= 800 ms on the owner's PC class (live PC, RTX 5070 Ti laptop), <= 1.5 s on the dev PC | Playwright: navigation start -> `[data-kpi-ready]` attribute set when every KPI has a value or a reason | new `mia/web/tests/e2e/t1394-perf-budget.spec.ts`; Desk: `tests/e2e/desk-perf-ui.cjs` |
+| KPI strip visible (all KPI values painted) | <= 800 ms on the owner's PC class (live PC, RTX 5070 Ti laptop), <= 1.5 s on the dev PC | Playwright: navigation start -> `[data-kpi-ready]` attribute set when every KPI has a value or a reason | new `core/web/tests/e2e/t1394-perf-budget.spec.ts`; Desk: `tests/e2e/desk-perf-ui.cjs` |
 | LCP | <= 1.0 s (loopback) | PerformanceObserver `largest-contentful-paint` | same spec |
 | CLS | **0** on load and across 3 polls (<= 0.001 measured) | `layout-shift` observer while the fake clock advances 3 poll intervals with changed fixture data | extend `tests/e2e/cls-check.cjs` (today it checks load only) |
-| First-10-s transfer per web page | <= 330 KB (T-1283 B6), JS <= 230 KB, CSS <= 40 KB, data <= 60 KB | Playwright `request.sizes()` on mocked data | extend `mia/web/tests/e2e/t1266-page-weight.spec.ts` with per-type budgets from `mia/config/ui/perf-budget.json` |
+| First-10-s transfer per web page | <= 330 KB (T-1283 B6), JS <= 230 KB, CSS <= 40 KB, data <= 60 KB | Playwright `request.sizes()` on mocked data | extend `core/web/tests/e2e/t1266-page-weight.spec.ts` with per-type budgets from `core/config/ui/perf-budget.json` |
 | Desk first-10-s transfer | <= 600 KB now, <= 400 KB after the one-writer snapshot (T-1380) | same, `desk-fixture.cjs` | new `tests/e2e/desk-weight-ui.cjs` |
 | Desk refresh (poll -> painted) | < 1 s p95 (with T-1380) | timestamp in the snapshot vs paint mark `desk:painted` | `desk-perf-ui.cjs` + live probe |
 | Interaction latency | card "more" <= 100 ms; drawer first frame <= 100 ms (slide 200 ms); Alert box Seen <= 300 ms to visual (optimistic, server confirms) | Playwright: event -> `requestAnimationFrame` paint mark (`performance.measure`) | `t1394-perf-budget.spec.ts`, `desk-alert-review-ui.cjs` |
@@ -415,7 +415,7 @@ probe in ticket F2.
 | No duplicate reads | each URL at most once in the first 10 s; `/api/market/indices` exactly one request per poll for the whole app (today: Dashboard reads it twice, Options and the Desk once more) | request log in the weight spec | `t1266-page-weight.spec.ts` |
 | DOM size | <= 1,500 nodes per page | `document.querySelectorAll('*').length` | weight spec |
 | Heap | no growth > 20 % over 10 min of polls | `performance.memory` in a soak | existing client heap check (T-1121) |
-Budgets live in `mia/config/ui/perf-budget.json`; the specs read them. Over budget on the release gate = fail; the owner
+Budgets live in `core/config/ui/perf-budget.json`; the specs read them. Over budget on the release gate = fail; the owner
 can approve a thin, reasoned exception per page in the ticket (owner 22 Oct "gates warn, owner decides").
 
 ## 8. Freeze plan (after the owner approves the mockup)
@@ -423,8 +423,8 @@ can approve a thin, reasoned exception per page in the ticket (owner 22 Oct "gat
 > Retired 24 Oct 2026 (owner: "everything old should be removed"): the lock (`FROZEN.sha256`, its guard test and the
 > commit-msg hook) was deleted; points 1-2 below and row F1 are history. Visual baselines and behaviour tests stay.
 
-1. **Lock** `mia/config/ui/tokens.json`, `layout.json`, `perf-budget.json`, the component contract (section 5) and the
-   generated CSS. `mia/config/ui/FROZEN.sha256` holds their hashes.
+1. **Lock** `core/config/ui/tokens.json`, `layout.json`, `perf-budget.json`, the component contract (section 5) and the
+   generated CSS. `core/config/ui/FROZEN.sha256` holds their hashes.
 2. **Guard** `tests/ops/test_ui_freeze.py` (runs on every develop push and in the release gate): recomputes the hashes and
    fails when they differ from `FROZEN.sha256`. `FROZEN.sha256` may change only in a commit whose message contains
    `UI-CHANGE approved by owner (T-xxxx)`, checked by `.githooks/commit-msg` and again in the gate (`git log` of that file);
@@ -450,10 +450,10 @@ can approve a thin, reasoned exception per page in the ticket (owner 22 Oct "gat
 
 | # | Ticket | Files | Acceptance | Test |
 |---|---|---|---|---|
-| B0 | Tokens + layout + perf-budget config, generator, token guard | `mia/config/ui/*.json`, `scripts/ui_tokens.py`, generated CSS x2, `mia/web/lib/ui-layout.js` | one source; both CSS identical; no drift | `tests/ops/test_ui_tokens.py` |
-| B1 | Shared core: `layoutCards`, money, age, KPI state rules as ES modules | `mia/web/lib/ui-core/*.js` | pure, unit-tested, served to the Desk | `npx vitest run lib/ui-core` |
-| B2 | Web components: PageBar, KpiStrip/KpiCard, Card, CardGrid, Drawer, states | `mia/web/components/ui/*` | section 3 on a fixture page; no page scroll at 1366 | `t1394-components.spec.ts` (+ baselines) |
-| B3 | Desk components (vanilla) on the same core and classes | `mia/orchestrator/dashboard/ui-*.js`, `desk-v2.css` | parity within 1 px | `tests/e2e/ui-parity.cjs` |
+| B0 | Tokens + layout + perf-budget config, generator, token guard | `core/config/ui/*.json`, `scripts/ui_tokens.py`, generated CSS x2, `core/web/lib/ui-layout.js` | one source; both CSS identical; no drift | `tests/ops/test_ui_tokens.py` |
+| B1 | Shared core: `layoutCards`, money, age, KPI state rules as ES modules | `core/web/lib/ui-core/*.js` | pure, unit-tested, served to the Desk | `npx vitest run lib/ui-core` |
+| B2 | Web components: PageBar, KpiStrip/KpiCard, Card, CardGrid, Drawer, states | `core/web/components/ui/*` | section 3 on a fixture page; no page scroll at 1366 | `t1394-components.spec.ts` (+ baselines) |
+| B3 | Desk components (vanilla) on the same core and classes | `core/orchestrator/dashboard/ui-*.js`, `desk-v2.css` | parity within 1 px | `tests/e2e/ui-parity.cjs` |
 | B4 | Shell: one header (pages + tabs), right rail = Market & status panel (one `/api/market/indices` poll) + Alert box, footer deleted, 8-page nav + redirects (absorbs W1/W2, D1) | `shell/Shell.jsx`, `Strip.jsx`, new `shell/MarketPanel.jsx` + Desk `ui-market.js`, `alerts-global/AlertBox.jsx`, `alerts-fx.js` | section 2; one indices request per poll for the whole app; no price / session / Kite / risk anywhere else (assert absent) | `t1394-shell.spec.ts`, `t1360-alert-box.spec.ts`, `desk-alert-box-ui.cjs` |
 | B4b | Remove the repeated displays of section 2.2 page by page (lands with each page ticket) | files in 2.2 | none of the listed elements render | each page spec asserts their absence |
 | B5 | Perf harness: budgets from config, CLS across polls, interaction marks, duplicate-read check | `t1394-perf-budget.spec.ts`, `cls-check.cjs`, `t1266-page-weight.spec.ts` | fails on today's numbers where over | itself |
@@ -465,7 +465,7 @@ can approve a thin, reasoned exception per page in the ticket (owner 22 Oct "gat
 | P6 | Backtest + Paper results + Test a day (absorbs W8 part) | `components/backtesting/*`, `paper-ledger/*` | CLS 0.18 -> 0; older-version label | `t1394-backtest.spec.ts` |
 | P7 | News + Knowledge tab, System › AI tab (AI screens, section 6.9; absorbs W8 part) | `components/ai/*`, `components/ai/news/*`, `dashboard/ResearchDrawer.jsx`, `ui/AiChip.jsx`, `app/ai*` redirects | story cards, Knowledge KPIs, provider label on every answer, AI-off state | `t1394-news.spec.ts`, `t1394-ai.spec.ts` |
 | P8 | Charts (absorbs W7) | `components/chart/*` | CLS 0.51 -> 0; one positions read; one chart | `t1394-charts.spec.ts` |
-| F1 | Freeze: FROZEN.sha256 + guard + commit-msg hook + all visual baselines | `mia/config/ui/FROZEN.sha256`, `tests/ops/test_ui_freeze.py`, `.githooks/commit-msg` | change without the owner note fails | itself |
+| F1 | Freeze: FROZEN.sha256 + guard + commit-msg hook + all visual baselines | `core/config/ui/FROZEN.sha256`, `tests/ops/test_ui_freeze.py`, `.githooks/commit-msg` | change without the owner note fails | itself |
 | F2 | Live performance probe in the gate's post-deploy smoke (read-only) | `scripts/` probe from `t1394/perf.cjs` | report per page vs budget | smoke |
 Order: B0 -> B1 -> B2 + B3 -> B4 -> B5 -> P1 (Desk first: owner's choice) -> P2 -> P3 -> P4 -> P5 -> P6 -> P7 -> P8 -> F1
 (F1 can land right after the owner's freeze, before the pages, so every page lands on frozen tokens).

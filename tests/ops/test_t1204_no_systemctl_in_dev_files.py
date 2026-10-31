@@ -27,7 +27,7 @@ def test_no_tracked_runtime_file_calls_systemctl():
     for rel in tracked():
         path = ROOT / rel
         if (Path(rel).suffix not in SUFFIXES or not path.is_file()
-                or rel.startswith(("docs/", "evidence/", "aiad/docs/", "tests/", "mia/evidence/"))
+                or rel.startswith(("docs/", "evidence/", "ai/docs/", "tests/", "core/evidence/"))
                 or "/tests/" in rel or "node_modules" in rel):
             continue
         for n, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
@@ -37,8 +37,8 @@ def test_no_tracked_runtime_file_calls_systemctl():
 
 
 def test_the_retired_dev_helpers_are_gone():
-    for rel in ("mia/scripts/dev/deploy-client.sh", "mia/scripts/dev/status-loop.sh", "mia/scripts/dev/watch-service.sh",
-                "mia/.vscode/tasks.json"):
+    for rel in ("core/scripts/dev/deploy-client.sh", "core/scripts/dev/status-loop.sh", "core/scripts/dev/watch-service.sh",
+                "core/.vscode/tasks.json"):
         assert not (ROOT / rel).exists(), rel
 
 
@@ -48,5 +48,5 @@ def test_operations_doc_gives_no_systemd_commands():
     sections now give the jobs / collector container commands or mm.ps1 verbs (docs/COMMANDS.md)."""
     text = (ROOT / "docs" / "OPERATIONS.md").read_text(encoding="utf-8")
     bad = [f"{n}: {l.strip()[:100]}" for n, l in enumerate(text.splitlines(), 1)
-           if re.search(r"\b(systemctl|journalctl)\b|\.timer\b|mia-collector|mia\.target", l)]
+           if re.search(r"\b(systemctl|journalctl)\b|\.timer\b|mia-collector|core\.target", l)]
     assert bad == [], "\n".join(bad)

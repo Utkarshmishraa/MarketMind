@@ -1,6 +1,6 @@
 """T-402 News canvas (Main, Phone, States, Teaching). Revised 8 Oct 2026 for docs/reviews/2026-10/ux-T-402-review.md.
 Run from this folder: python news_pages.py. Writes ../news/project/*. All stories are DEMO data.
-The India context lines are the real output of mia/athena/app/ai/src/services/news_context.py on the demo text
+The India context lines are the real output of core/athena/app/ai/src/services/news_context.py on the demo text
 (imported below), never typed in."""
 import importlib.util
 import json
@@ -16,7 +16,7 @@ _CANVASES = os.path.dirname(_TOOLS)
 _REPO = os.path.dirname(os.path.dirname(os.path.dirname(_CANVASES)))
 ds_build.ROOT = gen_teaching.ROOT = gen_states.ROOT = _CANVASES   # write into canvases/<folder>/project
 
-_spec = importlib.util.spec_from_file_location('news_context', os.path.join(_REPO, 'mia', 'athena', 'app', 'ai', 'src', 'services', 'news_context.py'))
+_spec = importlib.util.spec_from_file_location('news_context', os.path.join(_REPO, 'core', 'athena', 'app', 'ai', 'src', 'services', 'news_context.py'))
 news_context = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(news_context)
 

@@ -2,7 +2,7 @@
 
 User, 6 Oct 2026: the system should avoid hitting stop-loss scenarios and alert the user to exit BEFORE if a signal appears.
 
-**What it is.** For an open position (and an activated idea) `mia/orchestrator/ideas/early_exit.py` evaluates six standard
+**What it is.** For an open position (and an activated idea) `core/orchestrator/ideas/early_exit.py` evaluates six standard
 adverse-move causes on closed 5-minute bars while the price is still above the stop: (1) underlying closes beyond the
 idea's invalidation level, (2) a bar closes back through VWAP / 20-EMA against the trade after entry, (3) two adverse bars
 with widening range on above-average volume, (4) NIFTY was with the trade at entry and closes two bars against its VWAP,
@@ -11,7 +11,7 @@ with widening range on above-average volume, (4) NIFTY was with the trade at ent
 
 **What it is not.** It never moves, tightens or replaces the stop (R-083), never orders, approves or forwards anything.
 The rule stop stays the exit level; the line reads "Consider exiting before the stop: <reason>". Thresholds are the
-UNCALIBRATED defaults of `mia/config/early_exit.yaml` (registered in the settings registry); the replay study
+UNCALIBRATED defaults of `core/config/early_exit.yaml` (registered in the settings registry); the replay study
 (`replay_lab/tools/early_exit_study.py`, `docs/reviews/2026-10/14-early-exit-study.md`) reports hit and false-alarm rates and
 tunes nothing.
 

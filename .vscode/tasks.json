@@ -26,12 +26,12 @@
       "problemMatcher": []
     },
     {
-      "label": "MM: test - Python file or folder under mia/ (pytest in WSL)",
+      "label": "MM: test - Python file or folder under core/ (pytest in WSL)",
       "type": "process",
       "command": "wsl.exe",
       "args": [
         "-d", "Ubuntu-22.04", "-u", "root", "--", "bash", "-c",
-        "cd \"$PWD/mia\" && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider $MM_TARGET"
+        "cd \"$PWD/core\" && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider $MM_TARGET"
       ],
       "options": { "cwd": "${workspaceFolder}", "env": { "MM_TARGET": "${input:miaTestTarget}", "WSLENV": "MM_TARGET" } },
       "presentation": { "reveal": "always", "panel": "shared" },
@@ -55,7 +55,7 @@
       "command": "wsl.exe",
       "args": [
         "-d", "Ubuntu-22.04", "-u", "root", "--", "bash", "-c",
-        "rm -rf /dev/shm/vt; mkdir -p /dev/shm/vt; tar -C \"$PWD/mia/web\" --exclude=./node_modules --exclude=./.next -cf - . | tar -C /dev/shm/vt -xf -; export PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin; bash \"$PWD/scripts/collaboration-targeted.sh\" /dev/shm/vt \"$MM_TARGET\"; rm -rf /dev/shm/vt"
+        "rm -rf /dev/shm/vt; mkdir -p /dev/shm/vt; tar -C \"$PWD/core/web\" --exclude=./node_modules --exclude=./.next -cf - . | tar -C /dev/shm/vt -xf -; export PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin; bash \"$PWD/scripts/collaboration-targeted.sh\" /dev/shm/vt \"$MM_TARGET\"; rm -rf /dev/shm/vt"
       ],
       "options": { "cwd": "${workspaceFolder}", "env": { "MM_TARGET": "${input:webTestFile}", "WSLENV": "MM_TARGET" } },
       "presentation": { "reveal": "always", "panel": "shared" },
@@ -102,7 +102,7 @@
     {
       "id": "webTestFile",
       "type": "promptString",
-      "description": "One Vitest file relative to mia/web",
+      "description": "One Vitest file relative to core/web",
       "default": "tests/t586-data-hub.test.js"
     }
   ]

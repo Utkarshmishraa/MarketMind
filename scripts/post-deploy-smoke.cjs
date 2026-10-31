@@ -9,7 +9,7 @@
 // console warning, so a deploy with a broken API passed); requests that failed in the browser (net::ERR_FAILED ...)
 // are counted per page and compared with the last good run (--baseline <its result.json>).
 // T-1404 (T-1394 section 10, F2): a read-only performance probe per page, reported against that page's budget in the one
-// config (mia/config/ui/perf-budget.json): first content, LCP, CLS, transfer / JS / CSS / data KB, DOM nodes. Over budget
+// config (core/config/ui/perf-budget.json): first content, LCP, CLS, transfer / JS / CSS / data KB, DOM nodes. Over budget
 // is a WARNING with both figures (the budgets gate in the release gate's Playwright specs, not in the live smoke).
 // T-1661 (owner 24 Oct: "capture slowness automatically"): every page's SETTLED time (until no /api or /mia-backend read
 // has been in flight for 1 s, capped) and every data read's duration and size, against the budgets in the one config.
@@ -31,9 +31,9 @@ const {trackQuiet, firstContentMs, isStream, CAP_MS} = require('./page-timing.cj
 const arg = (name, dflt) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : dflt; };
 // T-1661: the scheduled read-only perf probe (no write probe, no stamp, no screenshots)
 const PROBE = process.argv.includes('--probe');
-// T-1515: the per-page budgets (one config, mia/config/ui/perf-budget.json): over budget is a WARNING with the figure.
+// T-1515: the per-page budgets (one config, core/config/ui/perf-budget.json): over budget is a WARNING with the figure.
 // --budget <file> is for the node tests only (a fixture budget).
-const BUDGET = JSON.parse(fs.readFileSync(arg('budget', path.join(__dirname, '..', 'mia', 'config', 'ui', 'perf-budget.json')), 'utf8'));
+const BUDGET = JSON.parse(fs.readFileSync(arg('budget', path.join(__dirname, '..', 'core', 'config', 'ui', 'perf-budget.json')), 'utf8'));
 // T-1575: production's URL from the one list of environments (deploy/docker/environments.json)
 const ENVIRONMENTS = require(path.join(__dirname, '..', 'deploy', 'docker', 'environments.json')).environments;
 const PROD_URL = ENVIRONMENTS.prod.url;

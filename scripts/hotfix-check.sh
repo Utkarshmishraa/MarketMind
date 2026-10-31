@@ -98,16 +98,16 @@ if [ "${#PYT[@]}" -gt 0 ]; then
 fi
 [ "${#OPS[@]}" -gt 0 ] && check "ops guards (${#OPS[@]} files)" "$S" "$MIA_PY" -m pytest "${OPS[@]}" -q -p no:cacheprovider &
 for f in "${JSC[@]}"; do (node --check "$S/$f") >/dev/null 2>&1 && say "[PASS] node --check $f" || { say "[FAIL] node --check $f"; fail js-syntax; }; done
-[ "${#NODE[@]}" -gt 0 ] && check "desk node tests" "$S/mia" node --test "${NODE[@]#mia/}" &
+[ "${#NODE[@]}" -gt 0 ] && check "desk node tests" "$S/core" node --test "${NODE[@]#core/}" &
 link_modules() { mkdir -p "$2"; for e in "$1"/* "$1"/.bin; do [ -e "$2/$(basename "$e")" ] || ln -sn "$e" "$2/$(basename "$e")"; done; }
 if [ "${#VIT[@]}" -gt 0 ]; then
-  [ -f "$S/scripts/nm-cache.sh" ] && { . "$S/scripts/nm-cache.sh"; CLIENT_NM="$(nm_for "$S/mia/web" "$CLIENT_NM")"; }
-  [ -n "$CLIENT_NM" ] && link_modules "$CLIENT_NM" "$S/mia/web/node_modules"
+  [ -f "$S/scripts/nm-cache.sh" ] && { . "$S/scripts/nm-cache.sh"; CLIENT_NM="$(nm_for "$S/core/web" "$CLIENT_NM")"; }
+  [ -n "$CLIENT_NM" ] && link_modules "$CLIENT_NM" "$S/core/web/node_modules"
 fi
 # T-2123: no Playwright and no next build in the release path (the deploy builds the image before it replaces anything;
 # the nightly full suite runs the specs); VITEST ALL = no unit test reaches a changed file, so every vitest file runs
-if [ "${VIT[*]:-}" = ALL ]; then check "mia-client vitest (all files)" "$S/mia/web" timeout 600 ./node_modules/.bin/vitest run &
-elif [ "${#VIT[@]}" -gt 0 ]; then check "mia-client vitest (${#VIT[@]} files)" "$S/mia/web" timeout 300 ./node_modules/.bin/vitest run "${VIT[@]}" & fi
+if [ "${VIT[*]:-}" = ALL ]; then check "mia-client vitest (all files)" "$S/core/web" timeout 600 ./node_modules/.bin/vitest run &
+elif [ "${#VIT[@]}" -gt 0 ]; then check "mia-client vitest (${#VIT[@]} files)" "$S/core/web" timeout 300 ./node_modules/.bin/vitest run "${VIT[@]}" & fi
 wait
 T_TIM=$(date +%s)
 for f in "${PYTT[@]}"; do check "pytest $SERVICE $(basename "$f")" "$S/$RUN_DIR" "$MIA_PY" -m pytest "$f" -q -p no:cacheprovider "${DUR[@]}"; done

@@ -188,7 +188,7 @@ heading), `/login` (LAN sign-in). Names only, no page: `/fno`, `/signals`, `/ana
 | T-394.1 | Nav groups and More sections | `components/AppShell.jsx` | the groups of section 2; no hamburger above 780 px at 1366 | vitest + e2e at 1366/1920 |
 | T-394.2 | Strip with the shared status hook | `components/HeaderStatus.jsx`, new `lib/use-shell-status.js` | one poll per 15 s, paused while hidden | vitest |
 | T-394.3 | Global critical banner + sound lock | new `components/ShellBanner.jsx`; reads the desk's T-389.1 alerts bus (no second poll) | banner on every page; the sound owner polls alerts while hidden; one tab sounds; desk same-origin or hands sound over | vitest + e2e two tabs + the desk iframe |
-| T-394.4 | Page name rule: remove in-page titles | `components/ui/PageHeader.jsx`, pages, `mia/orchestrator/dashboard/index.html` brand | one name per page | e2e text check |
+| T-394.4 | Page name rule: remove in-page titles | `components/ui/PageHeader.jsx`, pages, `core/orchestrator/dashboard/index.html` brand | one name per page | e2e text check |
 | T-394.5 | Command palette (read-only) | new `components/CommandPalette.jsx` | no action results; Esc returns focus | vitest |
 | T-394.6 | LAN mode: no write controls rendered; LAN-reachable system links *Codex* | `lib/web-access.mjs`, `SystemLinks.jsx`, `system_controller.py` | no 127.0.0.1 link on a LAN session | e2e via the gateway |
 | T-394.7 | Phone bottom bar and More sheet | AppShell CSS | 390x844: no horizontal scroll | e2e |

@@ -3,9 +3,9 @@
 Request (user, 6 Oct 2026): the UI should start flashing or making sound when something urgent needs attention (target approaching or hit, stop approaching, ...), usable by pros and newbies. Presentation only: no trading value, level, approval or order is touched; every number is an UNCALIBRATED first guess (top of `alerts-fx.js`, overridable with `window.MIA_FX_CONFIG`).
 
 ## Files
-- `mia/orchestrator/dashboard/alerts-fx.js` (logic + browser layer), `alerts-fx.css` (classes only). Loaded by `trade-alarm.js` (no `index.html` edit). Allowlisted in `orchestrator-routes.cjs` `ROOT_FILES` and `api.py` (`/{name}.js` set + an explicit `/alerts-fx.css` route).
+- `core/orchestrator/dashboard/alerts-fx.js` (logic + browser layer), `alerts-fx.css` (classes only). Loaded by `trade-alarm.js` (no `index.html` edit). Allowlisted in `orchestrator-routes.cjs` `ROOT_FILES` and `api.py` (`/{name}.js` set + an explicit `/alerts-fx.css` route).
 - `trade-alarm.js` now also honours the header mute / volume.
-- Tests: `mia/tests/test_t341_alerts_fx.js` (decision logic + static checks), `tests/e2e/alerts-fx-ui.cjs` (headless Chromium, stubbed AudioContext, screenshots in `evidence/private/ui-review/fx/`).
+- Tests: `core/tests/test_t341_alerts_fx.js` (decision logic + static checks), `tests/e2e/alerts-fx-ui.cjs` (headless Chromium, stubbed AudioContext, screenshots in `evidence/private/ui-review/fx/`).
 
 ## Inputs (read-only GETs, same endpoints as the panels)
 `/api/orchestrator/monitor?mode=live` (alerts, active rows, `queue.items`, `alerts_policy`, `alert_stats.flood`) every 15 s. ideas-view.js emits nothing per alert, so this file polls. Acknowledge goes through `MIA_ALERT_ACKS.ack` (alert-acks.js, `/alerts/ack`); derived events (approach) are acknowledged locally (sessionStorage).

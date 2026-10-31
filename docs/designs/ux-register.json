@@ -1,5 +1,5 @@
 {
-  "_comment": "T-390 UX design register. Edited by the lead in git only. lead_status: DRAFT | IN_REVIEW | BUILDING | BUILT. The user's approvals, change requests, reopens and comments are NOT stored here: they are appended on the PC to mia/athena/data/ux-reviews.jsonl (or UX_REVIEWS_PATH) from the /ux-designs page. Read that log before building.",
+  "_comment": "T-390 UX design register. Edited by the lead in git only. lead_status: DRAFT | IN_REVIEW | BUILDING | BUILT. The user's approvals, change requests, reopens and comments are NOT stored here: they are appended on the PC to core/athena/data/ux-reviews.jsonl (or UX_REVIEWS_PATH) from the /ux-designs page. Read that log before building.",
   "designs": [
     {
       "id": "orchestrator-desk",

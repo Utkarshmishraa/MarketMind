@@ -1,6 +1,6 @@
 # T-053 — Bars that touch both the stop and the target (intrabar ambiguity)
 
-Date: 5 Oct 2026 · Ticket: T-053 (decision), used by T-182 (`mia/replay_lab/outcomes.py`) · Status: research
+Date: 5 Oct 2026 · Ticket: T-053 (decision), used by T-182 (`core/replay_lab/outcomes.py`) · Status: research
 complete, rule implemented, user decision **confirmed** (no disagreement).
 
 ## The problem

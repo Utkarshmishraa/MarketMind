@@ -1,7 +1,7 @@
 # T-323 capital-based risk budget (R-092): information first
 
 Status: built as a DISPLAYED layer. Nothing is enforced (D-006). T-400 (8 Oct 2026, user: the rupee ceilings in
-`mia/config/risk.yaml` "were just for testing; get them off completely") removed the ceilings: the per-trade figure is
+`core/config/risk.yaml` "were just for testing; get them off completely") removed the ceilings: the per-trade figure is
 1R and the daily figure is the computed daily budget, nothing else. The user confirmed the risk percent (2 %, 6 Oct).
 Current design: `docs/designs/T-400-risk-and-sizing.md`; where this file differs, T-400 wins.
 

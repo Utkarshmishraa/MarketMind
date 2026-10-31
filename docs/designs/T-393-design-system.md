@@ -144,7 +144,7 @@ The daily budget is "realised net loss + loss if every stop fills, from entry, c
 ## 6. Teaching layer components
 
 The five patterns of T-389 section 13 ("why?", glossary, tour, Learn mode, after-the-close review) are components
-of the system. Content comes from one versioned file, proposed as `mia/config/teach-content.yaml`, shared by the
+of the system. Content comes from one versioned file, proposed as `core/config/teach-content.yaml`, shared by the
 client and the Orchestrator dashboard. Each entry carries its source (a DECISIONS id, config key or review section).
 Numbers are templated from live config. The T-363 grep test covers teaching text.
 
@@ -200,5 +200,5 @@ Numbers are templated from live config. The T-363 grep test covers teaching text
 | T-393.2 | Adopt tokens in the client shell and globals | `app/globals.css`, `components/AppShell.jsx` | no hex colour left in `globals.css` except the tokens file | grep test |
 | T-393.3 | Component kit (Button, Tag, Pill, Row, Lane, Step, Kpi, Table, Banner, Drawer, Empty); map the existing `Icon`, `IconButton`, `KeyValueRows`, `PageHeader`, never overwrite them | `components/ui/*` | vitest snapshots in both themes; axe contrast check | vitest + axe |
 | T-393.4 | Teaching components (Why, Glossary, LearnLine, TourStep) + `teach-content.yaml` loader | `components/ui/teach/*` | sources exist; no layout shift on toggle | vitest |
-| T-393.5 | Static dashboard imports the token file *Codex* | `mia/orchestrator/dashboard/index.html`, `dashboard.css` | three palettes removed | headless smoke |
+| T-393.5 | Static dashboard imports the token file *Codex* | `core/orchestrator/dashboard/index.html`, `dashboard.css` | three palettes removed | headless smoke |
 | T-393.6 | Contrast and focus audit | all pages | 4.5:1 in both themes; visible focus | axe in the release gate |

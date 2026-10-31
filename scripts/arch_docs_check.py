@@ -3,8 +3,8 @@
 
 A branch whose diff against its merge base with main touches the stack's shape -- deploy/docker/compose.yaml,
 deploy/docker/services.json, deploy/docker/data-volumes.json, docs/architecture/owners.yaml, or a store schema (an added
-or removed CREATE TABLE / CREATE INDEX line in a non-test file under mia/) -- must also touch docs/ARCHITECTURE.md or a
-generated architecture doc (docs/architecture/diagrams/, mia/web/public/architecture/current/). Otherwise the
+or removed CREATE TABLE / CREATE INDEX line in a non-test file under core/) -- must also touch docs/ARCHITECTURE.md or a
+generated architecture doc (docs/architecture/diagrams/, core/web/public/architecture/current/). Otherwise the
 architecture lane fails with a plain message naming what to update.
 
 The only skip: every non-merge commit in the branch that touches the file carries a line
@@ -40,7 +40,7 @@ TRIGGERS = {
 }
 SCHEMA_HINT = "section 4 'Stores and writers'"
 DOC = "docs/ARCHITECTURE.md"
-GENERATED_DOCS = ("docs/architecture/diagrams/", "mia/web/public/architecture/current/")
+GENERATED_DOCS = ("docs/architecture/diagrams/", "core/web/public/architecture/current/")
 SCHEMA = re.compile(r"\bCREATE\s+(?:UNIQUE\s+)?(?:TABLE|INDEX)\b", re.IGNORECASE)
 SKIP = re.compile(r"^\s*\[arch-docs: no change\][ \t]*(?P<reason>[^\n]*)$", re.MULTILINE)
 MIN_REASON = 10
@@ -52,8 +52,8 @@ def is_doc(path: str) -> bool:
 
 
 def is_store_code(path: str) -> bool:
-    """A non-test file under mia/ (tests create throwaway tables all the time)."""
-    if not path.startswith("mia/"):
+    """A non-test file under core/ (tests create throwaway tables all the time)."""
+    if not path.startswith("core/"):
         return False
     parts = path.split("/")
     name = parts[-1]
@@ -125,7 +125,7 @@ def record(repo: Path, commit: str = "HEAD") -> dict:
         raise SystemExit(f"arch_docs_check: no {' or '.join(MAIN_REFS)} in {repo}; cannot find the merge base")
     base = _git(repo, "merge-base", main, sha).strip()
     changed = [p for p in _git(repo, "diff", "--name-only", base, sha).splitlines() if p]
-    schema = schema_files(_git(repo, "diff", "-U0", "--no-color", base, sha, "--", "mia/"))
+    schema = schema_files(_git(repo, "diff", "-U0", "--no-color", base, sha, "--", "core/"))
     commits = []
     for chunk in _git(repo, "log", "--no-merges", "--format=%x1e%H%x1f%B%x1f", "--name-only",
                       f"{base}..{sha}").split("\x1e"):

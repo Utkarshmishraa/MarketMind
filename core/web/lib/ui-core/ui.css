@@ -1,0 +1,270 @@
+/* T-1398 (T-1394 sections 3 and 5): the ONE stylesheet of the shared layout components, for web and Desk. The web app
+   imports it once (app/layout.jsx); the stand-alone Desk loads the same file as /ui-core/ui.css. Both render the same
+   class names on the same tokens (ui-tokens.css, generated from core/config/ui/*.json), so the two can never drift
+   (parity test: core/web/tests/e2e/t1394-ui-parity.spec.ts). Layout values come only from the tokens; the few media
+   queries below mirror layout.json bp (phone maxWidth 599) and are checked against it by tests/ui-core-css.test.js. */
+
+/* the components size from their own tokens, never from the host page (web body 15/1.5, Desk dashboard.css) */
+.ui-page, .ui-page *, .ui-page *::before, .ui-page *::after { box-sizing: border-box; }
+
+/* ---- page template: KPI strip, then content (optional list column + main) ---- */
+/* overflow: clip (not only hidden): a hidden box is still a scroll container, so moving focus into the drawer while it slid
+   in from the right scrolled the whole page sideways and left it there (live 23 Oct, Dashboard / Backtest at 851 px). A
+   clipped box cannot be scrolled, so opening a drawer, a toggle or a popover never moves the page. */
+.ui-page { position: relative; height: 100%; min-height: 0; min-width: 0; display: grid; grid-template-rows: var(--kpi-h) minmax(0, 1fr);
+  row-gap: var(--gap); padding: var(--pad); box-sizing: border-box; overflow: hidden; overflow: clip; font-family: var(--font-sans); font-size: var(--f14); line-height: 1.4; color: var(--text); }
+.ui-page[data-kpis="none"] { grid-template-rows: minmax(0, 1fr); }
+.ui-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); min-height: 0; min-width: 0; }
+/* T-1643: the list column takes at most 45% of the content, so in a narrow window (851 px: 571 px of content) the cards
+   beside it stay readable (the 400 px list left them 147 px, 70 px each). From about 1190 px up the layout's --list-w
+   applies unchanged. The Desk's list is sized by the viewer's drag (T-1645 ListGrip: its own narrowest list and case
+   pane), so it keeps --list-w as set. */
+.ui-content[data-list="list"] { grid-template-columns: min(var(--list-w), 45%) minmax(0, 1fr); }
+.ui-content[data-list="list"]:where([data-ui-page="Desk"] *) { grid-template-columns: var(--list-w) minmax(0, 1fr); }
+.ui-content[data-list="picker"] { grid-template-columns: var(--picker-w) minmax(0, 1fr); }
+.ui-list { min-height: 0; min-width: 0; overflow: auto; display: flex; flex-direction: column; gap: calc(var(--space)); padding-right: var(--gap);
+  border-right: 1px solid var(--line); scrollbar-width: thin; }
+.ui-main { min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); }
+/* T-2419: beside a list or picker the main column (the selected case and its cards) stays in view while the page scroller
+   moves the list, and scrolls on its own when taller than the visible page (--ui-scroller-h: PageLayout measures the
+   scroller). One column (phone rule below) keeps the natural flow. */
+.ui-content[data-list] > .ui-main { position: sticky; top: 0; align-self: start; max-height: var(--ui-scroller-h, 100vh); overflow-y: auto; overscroll-behavior: contain; }
+
+/* ---- KPI strip + KPI card (section 3.2): --kpis columns; extra KPIs wrap into a clipped second row (no layout shift) ---- */
+.ui-kpis { display: grid; grid-template-columns: repeat(var(--kpis), minmax(0, 1fr)); grid-template-rows: var(--kpi-h); grid-auto-rows: var(--kpi-h);
+  column-gap: var(--gap); row-gap: var(--gap); height: var(--kpi-h); overflow: hidden; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.ui-kpi { box-sizing: border-box; height: var(--kpi-h); min-width: 0; margin: 0; border: 1px solid var(--line); border-left: 3px solid var(--info);
+  border-radius: var(--radius); background: var(--panel); color: var(--text); padding: 6px 10px; display: grid;
+  grid-template-rows: 16px 26px; row-gap: 4px; text-align: left; font: inherit; cursor: pointer; }
+.ui-kpi:focus-visible, .ui-card-title:focus-visible, .ui-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* T-1484 (WCAG 2.4.7): the KPI strip, the list column and the cards clip their content, which hid a ring drawn outside the
+   focused control; inside them the ring is drawn inside the control's own box, so it is always seen */
+.ui-kpis :focus-visible, .ui-list :focus-visible, .ui-card :focus-visible,
+.ui-content[data-list] > .ui-main :focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }   /* T-2428: the main column beside a list scrolls (T-2419), so it clips too */
+.ui-kpi-l1, .ui-kpi-l2 { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; white-space: nowrap; min-width: 0; }
+/* T-1667 (851 px: "50 % won" squeezed to 0 px): the change words never shrink; when they do not fit beside the number
+   they wrap to a second line that is clipped, so they show in full or not at all (the card's title keeps them) */
+.ui-kpi-l2 { flex-wrap: wrap; height: 26px; overflow: hidden; row-gap: 0; }
+.ui-kpi-label { font-size: var(--f12); line-height: 16px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* live 23 Oct at 851 px ("S.", "0.."): the age chip and the change words give way first; the number is never cut */
+.ui-kpi-age { font-size: var(--f12); line-height: 16px; color: var(--faint); flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ui-kpi-value { font-size: var(--f20); line-height: 26px; font-weight: 600; font-variant-numeric: proportional-nums; flex: none; white-space: nowrap; }
+/* T-1533: the '+N' hint on the last visible KPI when the strip folds the rest into its drawer; never shrinks */
+.ui-kpi-more { font-size: var(--f12); line-height: 16px; color: var(--muted); flex: none; }
+.ui-kpi-unit { font-size: var(--f12); font-weight: 400; color: var(--muted); margin-left: 3px; }
+.ui-kpi-change { font-size: var(--f12); line-height: 16px; flex: 0 0 auto; color: var(--muted); }
+.ui-kpi[data-state="ok"] { border-left-color: var(--ok); }
+.ui-kpi[data-state="act"] { border-left-color: var(--act); }
+.ui-kpi[data-state="crit"] { border-left-color: var(--crit); }
+.ui-kpi[data-state="dec"] { border-left-color: var(--dec); }
+.ui-kpi[data-age="stale"] .ui-kpi-value { color: var(--faint); }
+.ui-kpi[data-age="stale"] .ui-kpi-age { color: var(--act); }
+.ui-kpi[data-age="stale"][data-age-tone="crit"] .ui-kpi-age { color: var(--crit); }
+.ui-kpi[data-age="unavailable"] .ui-kpi-value { font-size: var(--f14); font-weight: 600; color: var(--muted); }
+/* a narrow KPI (live 23 Oct: five KPIs in an 851 px window, "S." and "0.."): the value steps down a size so it stays whole */
+.ui-kpi { container-type: inline-size; }
+@container (max-width: 120px) {
+  .ui-kpi-value { font-size: var(--f14); }
+  .ui-kpi[data-age="unavailable"] .ui-kpi-value { font-size: var(--f12); }
+}
+.ui-q { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--line); font-size: var(--f12);
+  color: var(--muted); margin-left: 3px; line-height: 1; vertical-align: 1px; cursor: help; }
+
+/* tone words (class ui-tone) shared by KPI changes, the Market panel and cards: price direction blue / orange, money green / red */
+.ui-tone[data-tone="up"] { color: var(--up); }
+.ui-tone[data-tone="down"] { color: var(--down); }
+.ui-tone[data-tone="ok"] { color: var(--ok); }
+.ui-tone[data-tone="crit"] { color: var(--crit); }
+.ui-tone[data-tone="act"] { color: var(--act); }
+.ui-tone[data-tone="dec"] { color: var(--dec); }
+.ui-tone[data-tone="info"] { color: var(--muted); }
+
+/* ---- card grid (section 3.3, T-2115 owner 28-29 Oct): a masonry of one-pixel rows. CardGrid gives each card the rows of
+   its own measured height plus the gap, starting where breakpoint.js placeCards puts it (T-2507 L: the column that ends
+   highest, so no column is left with a hole), so a card is exactly as tall as its content: no stretch,
+   no equal-height rows, align-self start; the next card in a column sits one gap below it. Columns: --cols (CardGrid).
+   T-1643: --card-min-w = the narrowest card the grid draws (CardGrid fits its columns to it: breakpoint.js fitCols);
+   its value is core/config/ui/layout.json cardMinW (generated into ui-tokens.css by scripts/ui_tokens.py). ---- */
+.ui-grid { flex: none; min-width: 0; display: grid; column-gap: var(--gap); row-gap: 0; grid-template-columns: repeat(var(--cols, var(--cols-full)), minmax(0, 1fr));
+  grid-auto-rows: 1px; grid-auto-flow: row dense; align-items: start; }
+.ui-card { box-sizing: border-box; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text);
+  display: flex; flex-direction: column; min-width: 0; margin: 0; align-self: start; }
+.ui-grid-tools { display: flex; justify-content: flex-end; flex: none; }
+.ui-card-head { display: flex; gap: 6px; align-items: center; padding: 6px 10px 2px; white-space: nowrap; min-width: 0; flex: none; }
+.ui-card-title { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: var(--f14); font-weight: 700;
+  overflow: hidden; text-overflow: ellipsis; min-width: 0; text-align: left; cursor: pointer; }
+.ui-card-title:not([data-plain]):hover { text-decoration: underline; }
+/* owner 30 Oct: a title that opens more detail shows a chevron; a plain heading has none (and a normal cursor) */
+.ui-card-title:not([data-plain])::after { content: " ›"; color: var(--muted); font-weight: 400; }
+.ui-card-title[data-plain] { cursor: default; }
+.ui-card-right { margin-left: auto; display: flex; gap: 4px; align-items: center; flex: none; }
+/* T-1562 root cause: the right-hand chips were `flex: none` while the title could shrink to 0, so a long chip (System AI
+   "AI · <model> · local · not advice") squeezed the title "Local model" to zero width. The title never gives way to chips:
+   it keeps its whole width (flex-shrink 0) and the chips take what is left, a long chip ending in "…" (its full text stays
+   in its tooltip). Only a title longer than the head minus a small floor for the chips (30% or 6em) ends in "…" itself.
+   Age and buttons stay whole.
+   T-1895: the floor is kept only for a head that has a chip. With only an age and buttons on the right (they never
+   shrink) the title takes the rest of the head, so "To approve on the Desk" (165 px) beside "more" (50 px) in a 258 px
+   card is whole instead of being cut at the 30 % floor (159 px). */
+.ui-card-head > .ui-card-title { flex: 0 0 auto; max-width: 100%; }
+.ui-card-head:has(> .ui-card-right > .ui-chip) > .ui-card-title { max-width: calc(100% - min(30%, 6em) - 6px); }
+.ui-card-head:has(> .ui-card-right):not(:has(> .ui-card-right > .ui-chip)) > .ui-card-title { flex-shrink: 1; }
+.ui-card-head:not(:has(> .ui-card-right > .ui-chip)) > .ui-card-right { min-width: auto; }
+.ui-card-head > .ui-card-right { flex: 0 1 auto; min-width: 0; justify-content: flex-end; }
+/* live 29 Oct ("ACKNOWL…", "AT C…" on the Desk): a state chip is never cut; the head wraps it to its own line instead */
+.ui-card-right > .ui-chip { flex: none; white-space: nowrap; }
+.ui-card-head:has(> .ui-card-right > .ui-chip) { flex-wrap: wrap; }
+.ui-card-right > :not(.ui-chip) { flex: none; }
+.ui-card-body { position: relative; padding: 2px 10px 6px; font-size: var(--f14); min-width: 0; overflow-wrap: break-word; }
+.ui-card-foot { padding: 0 10px 6px; font-size: var(--f12); color: var(--faint); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; min-width: 0; overflow-wrap: break-word; flex: none; }   /* T-2141: wraps (a card is as tall as its content), never wider than the card */
+.ui-card[data-state="stale"] .ui-card-title { color: var(--muted); }
+.ui-card[data-state="stale"] .ui-card-body { color: var(--faint); }
+.ui-card[data-state="na"] .ui-card-body { color: var(--muted); font-size: var(--f12); }
+/* T-2114: the one fold control (FoldHead for lanes and list sections, the card's fold button) and its folded summary;
+   T-2115: a card's drag grip (wide screens). Touch screens get the shared --tap-min floor from the rule below. */
+.ui-fold-head { display: flex; align-items: baseline; gap: var(--space); width: 100%; margin: 0; padding: 2px 0; border: 0; background: none;
+  color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.ui-fold-btn, .ui-card-grip { flex: none; display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin: 0; padding: 0; border: 0;
+  border-radius: var(--r-control); background: none; color: var(--muted); font: inherit; font-size: var(--f12); line-height: 1; cursor: pointer; }
+.ui-card-grip { cursor: grab; touch-action: none; }
+.ui-grid[data-dragging] .ui-card-grip { cursor: grabbing; }
+.ui-card[data-drop] { outline: 2px dashed var(--focus); outline-offset: -2px; }
+.ui-fold-mark { flex: none; width: 1em; color: var(--muted); }
+/* the marks are drawn here, so a header's text is only its title and count */
+.ui-fold-mark::before, .ui-fold-btn::before { content: '\25BE'; }
+[aria-expanded="false"] > .ui-fold-mark::before, .ui-fold-btn[aria-expanded="false"]::before { content: '\25B8'; }
+.ui-card-grip::before { content: '\283F'; }
+.ui-fold-sum { font-size: var(--f12); font-weight: 400; color: var(--muted); white-space: nowrap; text-transform: none; letter-spacing: 0; }
+.ui-fold-head:hover, .ui-fold-btn:hover, .ui-card-grip:hover { color: var(--text); }
+.ui-fold-head:focus-visible, .ui-fold-btn:focus-visible, .ui-card-grip:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.ui-card[data-folded] .ui-card-head { padding-bottom: 6px; }
+.ui-btn { border: 1px solid var(--line); background: var(--panel2); color: var(--muted); border-radius: var(--r-control); font: inherit; font-size: var(--f12);
+  line-height: 18px; padding: 0 6px; cursor: pointer; white-space: nowrap; }
+.ui-btn:hover { color: var(--text); border-color: var(--lineStrong); }
+/* owner 30 Oct: "few buttons have white background not matching with ui at all" - a <button> without a class (e.g. the
+   F&O ban list's Load) fell back to the browser's white face. Every button gets the .ui-btn look at zero specificity
+   (:where), so any styled button (class or module rule) still wins; none can be drawn by the browser default again. */
+:where(button, input[type='button'], input[type='submit'], input[type='reset']) { border: 1px solid var(--line);
+  background: var(--panel2); color: var(--muted); border-radius: var(--r-control); font: inherit; font-size: var(--f12);
+  line-height: 18px; padding: 0 6px; cursor: pointer; }
+:where(button, input[type='button'], input[type='submit'], input[type='reset']):where(:hover) { color: var(--text); border-color: var(--lineStrong); }
+:where(button, input[type='button'], input[type='submit'], input[type='reset']):where(:disabled) { opacity: .55; cursor: default; }
+/* T-2492 (live check 30 Oct night: the ban list's text box and date, Test a day's date and timeframe were drawn white by
+   the browser): every text box, date, number, select and textarea takes the same face as the buttons, at zero
+   specificity, so a page's own styled control still wins; check boxes and radios take the focus colour. */
+:where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='hidden'], [type='file'], [type='color'], [type='button'], [type='submit'], [type='reset']), select, textarea) {
+  border: 1px solid var(--line); background: var(--panel2); color: var(--text); border-radius: var(--r-control); font: inherit; font-size: var(--f12);
+  line-height: 18px; padding: 1px 6px; max-width: 100%; }
+:where(select option) { background: var(--panel); color: var(--text); }
+:where(input[type='checkbox'], input[type='radio']) { accent-color: var(--focus); }
+
+/* ---- chips, ages and the one-line states ---- */
+.ui-chip { display: inline-block; border: 1px solid var(--line); border-radius: var(--r-label); padding: 0 5px; font-size: var(--f12); font-weight: 600;
+  line-height: 18px; white-space: nowrap; color: var(--info); background: var(--infoBg); }
+.ui-chip[data-tone="ok"] { color: var(--ok); background: var(--okBg); border-color: var(--okL); }
+.ui-chip[data-tone="act"] { color: var(--act); background: var(--actBg); border-color: var(--actL); }
+.ui-chip[data-tone="crit"] { color: var(--crit); background: var(--critBg); border-color: var(--critL); }
+.ui-chip[data-tone="dec"] { color: var(--dec); background: var(--decBg); border-color: var(--decL); }
+.ui-age { font-size: var(--f12); color: var(--faint); white-space: nowrap; }
+.ui-age[data-state="stale"] { color: var(--act); }
+.ui-age[data-state="stale"].ui-tone[data-tone="crit"] { color: var(--crit); }
+.ui-state { margin: 0; font-size: var(--f12); line-height: 16px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ui-state[data-kind="stale"] { color: var(--act); }
+/* a plain link in a page takes its line's colour, underlined (the browser's #0000ee failed contrast on the dark panels, t617) */
+.ui-page a:not([class]) { color: inherit; text-decoration: underline; }
+.ui-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* ---- drawer (section 3.5): over the content from the right, var(--drawer-w) of the page area; one at a time ---- */
+.ui-drawer { position: absolute; top: 0; right: 0; bottom: 0; width: var(--drawer-w); z-index: 30; box-sizing: border-box; background: var(--bg);
+  border-left: 1px solid var(--lineStrong); box-shadow: -14px 0 28px rgba(0, 0, 0, .45); display: flex; flex-direction: column; gap: var(--gap);
+  padding: var(--pad); transform: translateX(103%); visibility: hidden; transition: transform .2s ease-out, visibility 0s linear .2s; }
+.ui-drawer[data-open="true"] { transform: none; visibility: visible; transition: transform .2s ease-out; }
+/* T-1666: one drawer in the app; a chart or a wide table takes the wide size, and the page still shows beside it */
+.ui-drawer[data-size="wide"] { width: var(--drawer-w-wide); }
+/* every stacked drawer stays mounted (its state kept for Back); only the top panel is attached */
+/* T-1943 (owner 26 Oct, live 29 Oct: every drawer 489x732 for 3 lines): the drawer is as tall as its content, at most the
+   visible page area (the shell's measured box, else its own positioned box), then its body scrolls. [data-open][role]
+   outranks the shell's fixed top/bottom placement, which keeps its top and width. */
+.ui-drawer[data-open][role] { bottom: auto; height: auto;
+  max-height: calc(100% - var(--shell-content-top, 0px) - var(--shell-content-bottom, 0px)); }
+.ui-drawer-panels { display: contents; }
+.ui-drawer-panel { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--gap); }
+.ui-drawer-back { flex: none; }
+.ui-drawer-head .ui-state { font-weight: 400; }   /* a line of state beside the title (the Options chart source) */
+.ui-drawer-head { display: flex; gap: 8px; align-items: center; font-size: var(--f16); font-weight: 700; white-space: nowrap; min-width: 0; }
+.ui-drawer-title { overflow: hidden; text-overflow: ellipsis; min-width: 0; margin: 0; font-size: var(--f16); }
+.ui-drawer-close { margin-left: auto; }
+.ui-drawer-body { flex: 0 1 auto; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel);
+  padding: 10px; font-size: var(--f14); }
+/* the drawer is the whole view: a one-line state there wraps instead of being cut (live 23 Oct, Options Near-the-money) */
+.ui-drawer-body .ui-state { white-space: normal; overflow: visible; overflow-wrap: break-word; }
+@media (prefers-reduced-motion: reduce) { .ui-drawer, .ui-drawer[data-open="true"] { transition: none; } }
+
+/* ---- header page tabs (section 3.1): the current page's tabs after a divider, plus at most one control ---- */
+.ui-tabs { display: flex; flex: none; gap: 2px; align-items: center; padding-left: 8px; border-left: 1px solid var(--line); white-space: nowrap; }
+.ui-tab { color: var(--muted); text-decoration: none; padding: 4px 6px; border-radius: var(--r-control); font-size: var(--f14); line-height: 18px; }
+.ui-tab:hover { color: var(--text); }
+.ui-tab[aria-current="page"] { background: var(--panel2); color: var(--text); }
+/* T-1953: a page link or tab held until the viewer's role is known: it keeps its space and shows nothing */
+[data-held="role"] { visibility: hidden; pointer-events: none; }
+.ui-tabs-ctl { margin-left: 6px; display: flex; gap: 6px; align-items: center; font-size: var(--f12); color: var(--muted); }
+
+/* T-1951: the ONE touch-target floor. On a touch screen (pointer: coarse) every control is at least --touch-target
+   (layout.json touchTarget, 44 px) both ways. Root cause of the misses on real phones (26 Oct): there was no shared rule,
+   only per-module copies, and each lost to a stronger selector: the comfort density floor in globals.css (36 px, a long
+   :not() chain) beat the Charts chips, and the header page tabs (ui-tab, 26 px) had no touch rule at all. :where() keeps
+   the selector at zero specificity and !important lets the floor win over any module or density size on touch only;
+   a mouse layout never changes. Inline text links ignore min-height (inline boxes), so prose does not grow.
+   --tap-min is the floor in force (0 with a mouse): a fixed-height row that holds a control grows to it with
+   max(<its height>, var(--tap-min)) instead of a second coarse-pointer rule (the phone index ticker, Shell.module.css). */
+:root { --tap-min: 0px; }
+@media (pointer: coarse) {
+  :root { --tap-min: var(--touch-target); }
+  :where(a[href], button, summary, select, input:not([type='hidden'], [type='checkbox'], [type='radio']), [role='button'], [role='tab'],
+    [role='switch'], [role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox']):not(:where(.ui-chip, [data-chip], .ui-badge)) {
+    min-height: var(--tap-min) !important; min-width: var(--tap-min) !important; }
+  /* T-2157 (owner 29 Oct): a chip, badge or label is not grown to 44 px (it made phones look oversized); a chip that is a
+     link or button keeps the WCAG 2.5.8 AA minimum of 24 x 24 px (https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html, retrieved 29 Oct 2026) */
+  :where(a[href], button, [role='button']):where(.ui-chip, [data-chip], .ui-badge) { min-height: 24px !important; min-width: 24px !important; }
+}
+
+/* ---- KPI wrap, phone and medium (T-2173 / T-2178, window size classes: up to bp.phone.landscapeMaxWidth, a phone
+   portrait, a phone held sideways and a foldable or small tablet; live 29 Oct: the sideways strip scrolled on phones and
+   a foldable open at 698 px squeezed 5 KPIs to 125 px with cut labels): the KPIs wrap into rows of tiles no narrower than
+   --kpi-w (layout.json bp.phone.kpiWidth), label and age wrap, never a sideways scroll ---- */
+@media (max-width: 1023px) {
+  .ui-kpis { grid-template-columns: repeat(auto-fit, minmax(min(var(--kpi-w), 100%), 1fr)); grid-template-rows: none; grid-auto-flow: row;
+    grid-auto-rows: max-content; height: auto; overflow: visible; }
+  .ui-kpi { height: auto; min-height: max-content; grid-template-rows: max-content max-content; align-content: start; }
+  .ui-kpi-l1, .ui-kpi-l2 { white-space: normal; }
+  .ui-kpi-l1 { flex-wrap: wrap; }
+  .ui-kpi-l2 { height: auto; min-height: 26px; overflow: visible; }
+  .ui-kpi-change { flex: 0 1 auto; min-width: 0; overflow-wrap: break-word; }
+  .ui-kpi-label, .ui-kpi-age { overflow: visible; text-overflow: clip; }
+  /* Page modules can set their own rows; the shared rule wins so every KPI has room for wrapped copy. */
+  .ui-page .ui-kpis .ui-kpi { height: auto; min-height: calc(var(--kpi-h) + 48px); grid-template-rows: auto auto; }
+  .ui-page .ui-kpis .ui-kpi-l2 { height: auto; overflow: visible; }
+}
+
+/* ---- phone (layout.json bp.phone.maxWidth = 599): KPIs wrap into rows, cards stack at their natural height ---- */
+@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+  /* the rows keep their natural height: stretched auto rows grew the KPI strip while the cards loaded (T-452 CLS 0.13) */
+  /* T-1727 (T-1481): the page grows down (overflow-y visible) but clips sideways: the closed drawer waits off screen to the
+     right (translateX), and clip (not hidden) is no scroll container, so a focus move never pans the page. One rule for every
+     template page (the four page-level copies in Dashboard / Trades / Holdings / News are deleted). */
+  .ui-page { height: auto; overflow: visible; overflow-x: clip; grid-template-rows: auto auto; align-content: start; }
+  .ui-content, .ui-content[data-list] { grid-template-columns: minmax(0, 1fr); }
+  .ui-list { border-right: 0; padding-right: 0; overflow: visible; }
+  .ui-content[data-list] > .ui-main { position: static; max-height: none; overflow: visible; }
+  .ui-drawer { width: 100%; }
+}
+
+/* T-1512: fact rows (lib/ui-core/fact-format.js): label | value in the normal font, aligned columns, tabular figures;
+   the KPI drawer (web KpiStrip and Desk ui-kpi.js) and card drawers that list facts (components/ui/FactRows) */
+.ui-facts { display: grid; margin: 8px 0 0; min-width: 0; }
+.ui-fact { display: grid; grid-template-columns: minmax(88px, 34%) minmax(0, 1fr); gap: 2px 12px; align-items: baseline; padding: 4px 0; border-top: 1px solid var(--line); min-width: 0; }
+.ui-fact:first-child { border-top: 0; }
+.ui-fact dt { margin: 0; font-size: var(--f12); line-height: 16px; color: var(--muted); }
+.ui-fact dd { margin: 0; font-size: var(--f14); line-height: 18px; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: break-word; min-width: 0; }
+.ui-fact dd[data-tone="calm"] { color: var(--text); }
+.ui-factlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: var(--f14); line-height: 18px; font-variant-numeric: tabular-nums; }

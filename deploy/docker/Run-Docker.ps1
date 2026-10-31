@@ -200,7 +200,7 @@ if ($unsafePath) { throw 'Refusing to build: committed MIA source contains a cre
 
 $contextBase = Join-Path $PSScriptRoot '.docker-context'
 $contextRoot = Join-Path $contextBase $sha
-$miaContext = Join-Path $contextRoot 'mia'
+$miaContext = Join-Path $contextRoot 'core'
 if (-not (Test-Path -LiteralPath $miaContext)) {
     New-Item -ItemType Directory -Path $contextRoot -Force | Out-Null
     $archivePath = Join-Path $contextRoot 'source.tar'
@@ -213,7 +213,7 @@ if (-not (Test-Path -LiteralPath $miaContext)) {
         $spec = @()
         try { $spec = @(& git -C $repoRoot show "${sha}:deploy/docker/context-paths.txt" 2>$null); if ($LASTEXITCODE -ne 0) { $spec = @() } } catch { $spec = @() }
         if (-not $spec) {
-            $spec = @('mia', 'aiad/src', 'aiad/pyproject.toml', 'aiad/requirements', 're:^docs/designs/ux-register\.json$',
+            $spec = @('core', 'ai/src', 'ai/pyproject.toml', 'ai/requirements', 're:^docs/designs/ux-register\.json$',
                 're:^docs/designs/[^/]+\.md$', 're:^docs/designs/design-system/tokens\.json$',
                 're:^docs/reviews/[^/]+/[^/]*prereg[^/]*\.md$')
         }
@@ -259,8 +259,8 @@ Get-ChildItem -LiteralPath $contextBase -Directory | Where-Object { $_.Name -ne 
     ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
 
 $env:MARKETMIND_DOCKER_CONTEXT = "./.docker-context/$sha"
-# T-2123: the collector's own build context: only the modules it imports, mia/config and the requirements
-# (scripts/feed_context.py from the commit's mia/ context), so an app change outside them never changes its image
+# T-2123: the collector's own build context: only the modules it imports, core/config and the requirements
+# (scripts/feed_context.py from the commit's core/ context), so an app change outside them never changes its image
 $env:MARKETMIND_FEED_CONTEXT = "./.docker-context/$sha/feed"
 if ($Action -eq 'feed-up' -and -not $StartOnly -and -not (Test-Path -LiteralPath (Join-Path $contextRoot 'feed\collector'))) {
     . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')   # Get-MmPythonCandidates: the host Python

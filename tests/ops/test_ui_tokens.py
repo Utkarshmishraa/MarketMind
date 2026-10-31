@@ -1,8 +1,8 @@
 """T-1396 (T-1394 section 4, owner 22 Oct 2026: one UI layout): one token / layout / performance-budget config,
 two generated outputs, one guard.
 
-mia/config/ui/{tokens,layout,perf-budget}.json are the only source; scripts/ui_tokens.py generates the web token CSS and
-mia/web/lib/ui-layout.js (T-1645: the old Desk's copy of the CSS went with the old Desk). This fails when an output was
+core/config/ui/{tokens,layout,perf-budget}.json are the only source; scripts/ui_tokens.py generates the web token CSS and
+core/web/lib/ui-layout.js (T-1645: the old Desk's copy of the CSS went with the old Desk). This fails when an output was
 edited by hand or not regenerated after a config change, or when a value the spec and the tests rely on is missing.
 Fix: edit the JSON and run `python scripts/ui_tokens.py`; never edit the generated files."""
 from __future__ import annotations
@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("ui_tokens", ROOT / "scripts" / "ui_tokens.py")
 ui_tokens = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ui_tokens)
-CONFIG = ROOT / "mia" / "config" / "ui"
+CONFIG = ROOT / "core" / "config" / "ui"
 
 
 def _text(rel: str) -> str:
@@ -80,7 +80,7 @@ def test_layout_values_the_spec_relies_on():
     assert f"@media (max-width: {bp['phone']['maxWidth']}px)" in _text(ui_tokens.WEB_CSS)
     # T-1951: the one coarse-pointer tap floor (WCAG 2.5.5: 44 x 44 CSS px) is a token, and the one rule in ui.css reads it
     assert layout["touchTarget"] >= 44 and css["touch-target"] == f"{layout['touchTarget']}px"
-    assert "var(--touch-target)" in _text("mia/web/lib/ui-core/ui.css")
+    assert "var(--touch-target)" in _text("core/web/lib/ui-core/ui.css")
     # owner 22 Oct 19:05: the IST clock stays in the header (right end with Refresh and the ? menu holding Help, Learn,
     # Density and version from the old footer); the Market panel has no second clock
     header = layout["header"]

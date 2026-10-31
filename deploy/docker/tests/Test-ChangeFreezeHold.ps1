@@ -36,7 +36,7 @@ try {
 
     # editing ops.conf moves the hold (no copy of the window anywhere else)
     $moved = Join-Path $tmp 'moved.conf'
-    Set-Content -LiteralPath $moved -Value @('FREEZE_START=13:00', 'FREEZE_END="14:00"   # quoted', 'CALENDAR_FILE=mia/config/market_calendar.json') -Encoding ascii
+    Set-Content -LiteralPath $moved -Value @('FREEZE_START=13:00', 'FREEZE_END="14:00"   # quoted', 'CALENDAR_FILE=core/config/market_calendar.json') -Encoding ascii
     Check (-not (Get-ChangeFreezeHold -Now '2026-10-23T12:00:00+05:30' -OpsConf $moved).Held) 'FREEZE_START=13:00: 12:00 must be free'
     Check ((Get-ChangeFreezeHold -Now '2026-10-23T13:30:00+05:30' -OpsConf $moved).Held) 'FREEZE_START=13:00: 13:30 must be held'
     Check (-not (Get-ChangeFreezeHold -Now '2026-10-23T14:00:00+05:30' -OpsConf $moved).Held) 'FREEZE_END="14:00": 14:00 must be free'

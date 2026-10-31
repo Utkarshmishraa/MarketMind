@@ -240,7 +240,7 @@ This endpoint is for Tracker use only.
 
 ### T-229 monitoring endpoints (Orchestrator)
 
-Design: `docs/designs/T-229-monitoring-focus.md`. Timings come from `mia/config/ideas.yaml` `monitoring:`. They are
+Design: `docs/designs/T-229-monitoring-focus.md`. Timings come from `core/config/ideas.yaml` `monitoring:`. They are
 bookkeeping and touch no broker.
 
 - `GET /api/orchestrator/monitor?mode=live[&segment=FNO|STOCK]` returns `{as_of, version, active, active_reason,
@@ -430,7 +430,7 @@ the quote age limit, or the stream is switched off, the REST snapshot stays the 
 | Variable | Default | Unit | What it does | Set by |
 |---|---|---|---|---|
 | `PERSONAL_TICK_EVAL_MIN_SECONDS` | `0.25` | seconds | A position is re-checked at most this often from ticks; coalesced, the newest tick is always the one checked (a load control, not a market number) | not set in any unit file (code default) |
-| `ws.watch_max` in `mia/config/signal_engine.yaml` (T-1314; the old `SIGNAL_ENGINE_WATCH_MAX` variable is retired) | `1000` | tokens | Most leased instruments (positions, Desk contracts, chart prices) on the engine's Kite connection on top of the always-subscribed universe; more are refused (counted in `/health` `collector.watch.refused`); clamped to Kite's 3000 per connection minus the universe | config file |
+| `ws.watch_max` in `core/config/signal_engine.yaml` (T-1314; the old `SIGNAL_ENGINE_WATCH_MAX` variable is retired) | `1000` | tokens | Most leased instruments (positions, Desk contracts, chart prices) on the engine's Kite connection on top of the always-subscribed universe; more are refused (counted in `/health` `collector.watch.refused`); clamped to Kite's 3000 per connection minus the universe | config file |
 
 ## Configuration (environment; defaults in brackets)
 
@@ -451,7 +451,7 @@ the quote age limit, or the stream is switched off, the REST snapshot stays the 
 | `PERSONAL_TRADES_HTTP_TIMEOUT_SECONDS` [10] | Tracker | Upstream HTTP timeout |
 | `PERSONAL_SESSION_OPEN_IST` [09:15] | Tracker | Session window start |
 | `PERSONAL_SESSION_CLOSE_IST` [15:30] | Tracker | Session window end |
-| `MARKET_CALENDAR_PATH` [mia/config/market_calendar.json] | Tracker | Market calendar file |
+| `MARKET_CALENDAR_PATH` [core/config/market_calendar.json] | Tracker | Market calendar file |
 | `KITE_API_BASE_URL` [https://api.kite.trade] | Server | Kite base URL |
 | `BROKER_POSITIONS_TIMEOUT_SECONDS` [8] | Server | Kite request timeout |
 | `PERSONAL_HISTORY_MAX_DAYS` [400] | Server | Longest history range |

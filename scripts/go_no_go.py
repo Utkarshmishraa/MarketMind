@@ -44,7 +44,7 @@ PASS, WARN, FAIL = "PASS", "WARN", "FAIL"
 # T-1575: production's web origin from the one list of environments (deploy/docker/environments.json)
 PROD = json.loads((mm_policy.ROOT / "deploy" / "docker" / "environments.json").read_text(encoding="utf-8"))["environments"]["prod"]
 WEB = os.environ.get("MARKETMIND_WEB_ORIGIN", PROD["url"]).rstrip("/")
-# the web app's front door to each service (mia/web/lib/front-door-routes.json); never the framed Desk's /api/* paths
+# the web app's front door to each service (core/web/lib/front-door-routes.json); never the framed Desk's /api/* paths
 ORCH, SERVER, TRACKER = (f"{WEB}/mia-backend/{s}" for s in ("orchestrator", "server", "tracker"))
 # Tier 1 (T-1172): every compose service except the on-demand AI ones. T-1495: read from the one service list,
 # deploy/docker/services.json, which tests/ops checks against compose.yaml.
@@ -326,7 +326,7 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
             add("Today's F&O ban list", WARN, "NOT LOADED - stock F&O ideas stay blocked (index ideas unaffected)",
                 "LOAD IT on MIA -> System (it tries NSE, otherwise you paste the list)")
         # G9: the day and today's freeze end from the one hold rule (a special session's end included), the previous
-        # session from the one walk (mia/shared/session.py previous_session)
+        # session from the one walk (core/shared/session.py previous_session)
         freeze = mm_policy.freeze_at(now, conf, root)
         closed_today = bool(freeze["session"]) and freeze["end"] is not None and freeze["clock"] >= freeze["end"]
         walk = mm_policy.session_module(root).previous_session

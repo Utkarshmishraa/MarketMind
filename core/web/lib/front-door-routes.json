@@ -1,0 +1,51 @@
+{
+  "_doc": "T-1575 (owner 24 Oct: remove proxies that are not needed, one route table): the ONE list of every way a browser request reaches a MarketMind service. The web app is the single front door: the services sit on Docker's internal network (no published port), and the service token that writes need is attached by the web server, never by the browser. Readers: lib/front-door.cjs (next.config.js rewrites and redirects, middleware.js, lib/service-write-routes.js, the route handlers' service origins), and the guards core/web/tests/t1575-front-door.test.js and tests/ops/test_t1575_routes_and_environments.py (no route outside this list; a removed route stays removed). Doc: docs/architecture/routes-and-environments.md.",
+  "services": {
+    "server": {"compose": "broker", "port": 8000, "port_env": "AI_PORT", "url_env": ["SERVER_INTERNAL_URL"]},
+    "orchestrator": {"compose": "ideas", "port": 8001, "port_env": "ORCHESTRATOR_PORT", "url_env": ["ORCHESTRATOR_INTERNAL_URL"]},
+    "tracker": {"compose": "trades", "port": 8002, "port_env": "TRACKER_PORT", "url_env": ["TRACKER_INTERNAL_URL"]},
+    "insightData": {"compose": "market-data", "port": 8004, "port_env": "INSIGHT_DATA_PORT", "url_env": ["INSIGHT_DATA_INTERNAL_URL"]},
+    "collector": {"compose": "collector", "port": 8005, "port_env": "COLLECTOR_PORT", "url_env": ["COLLECTOR_INTERNAL_URL"]}
+  },
+  "proxies": [
+    {"prefix": "/mia-backend/server", "service": "server", "why": "every page's server reads; writes go to the write proxy"},
+    {"prefix": "/mia-backend/orchestrator", "service": "orchestrator", "why": "every page's decisions reads; writes go to the write proxy"},
+    {"prefix": "/mia-backend/tracker", "service": "tracker", "why": "every page's trades reads; writes go to the write proxy"}
+  ],
+  "server_api": {
+    "why": "T-1598: the browser's /api/<domain>/* calls (lib/api-client.js tracedFetch) go to the server proxy as /<domain>/*, and /api/<renamed>/* as /<its server path>/*; every other /api/ path stays on this origin (a handler above, or the framed Desk)",
+    "service": "server",
+    "domains": ["news", "sources", "ai", "knowledge", "finance", "zerodha", "research", "tickers", "stocks", "broker", "portfolio",
+      "orders", "audit", "settings", "ledger-maintenance"],
+    "renamed": {}
+  },
+  "handlers": [
+    {"path": "/api/service-write/[backend]/[...path]", "services": ["server", "orchestrator", "tracker"], "why": "the browser's writes; middleware.js sends them here and the web server attaches the service token"},
+    {"path": "/api/broker/kite/credentials", "services": ["server"], "why": "saves the Kite key/secret server-side with the service token; the reply is filtered so nothing secret comes back"},
+    {"path": "/api/broker/kite/login", "services": ["server"], "why": "redirects to Kite with a login URL the server builds; the browser never sees the key"},
+    {"path": "/api/development/board", "services": ["server"], "why": "T-1283: the Development page's board read with lean rows (the tickets' details only per ticket or for a search), from the server's local-only GET /development/board"},
+    {"path": "/api/market-insight/[...path]", "services": ["insightData"], "why": "an allow-list of market-data's read paths (components/market-insight/lib/relay-paths.js)"},
+    {"path": "/api/private-read/[...path]", "services": ["orchestrator"], "why": "T-1981: a mixed decisions read (monitor, inbox, alerts, outcomes, day review) for anyone who is not the owner, with the owner's positions, personal alerts and P&L stripped (lib/owner-private.mjs; middleware.js sends it here)"},
+    {"path": "/api/shell/machine", "services": [], "why": "the status bar's machine role (live / dev) and read-only flag, from this web server's environment (not core/config)"},
+    {"path": "/api/shell/health", "services": ["orchestrator"], "why": "T-1697: the System pill's lean view of decisions' operations board (overall, incidents today, computed at) on every page"},
+    {"path": "/api/shell/stream", "services": ["collector"], "why": "the status bar's WS state from the collector's /health; the collector has no proxy prefix"}
+  ],
+  "redirects": [
+    {"sources": ["/fno", "/fno/:path*", "/signals", "/analysis"], "destination": "/dashboard", "why": "user 8 Oct: these never had a page; old bookmarks land on the Dashboard"},
+    {"sources": ["/settings", "/session", "/batches", "/audit", "/ledger-maintenance"], "destination": "/system", "why": "their screens are tabs of System"},
+    {"sources": ["/ai"], "destination": "/system?tab=ai", "why": "T-1403: the AI board is System > AI"},
+    {"sources": ["/ai/news"], "destination": "/news", "why": "T-1403: News is /news again"},
+    {"sources": ["/chat"], "destination": "/news?tab=knowledge", "why": "T-1225: the AIAD web app is retired"},
+    {"sources": ["/holdings"], "destination": "/portfolio", "why": "live check 29 Oct: /holdings was a 404; Holdings is the /portfolio page (Trades > Holdings, lib/page-names.js)"}
+  ],
+  "removed": [
+    {"path": "/api/zerodha/prices/stream", "why": "T-1209: one live-price stream path; the browser opens /mia-backend/server/zerodha/prices/stream (the server answers no-transform, so the rewrite passes each message as sent)"},
+    {"path": "/api/shell/context", "why": "T-1208: core/config is read by the Orchestrator only (GET /api/orchestrator/config-context); the machine role moved to /api/shell/machine"},
+    {"path": "/api/market-insight/context", "why": "T-1208: the Market insight context is part of the Orchestrator's config/context answer"},
+    {"path": "/documentation/:id", "why": "T-1575: no page or Desk file ever linked it (the Orchestrator's README endpoint went with it)"},
+    {"path": "/api/data-sources", "why": "T-1166: Kite is the one market-data provider, so the data-source selector (this relay and market-data's /api/sources) is deleted; payloads still name their provider and source"},
+    {"path": "http://localhost:3000 (next dev), :3017 (VS Code preview)", "why": "T-1575: one local copy, the dev stack"},
+    {"path": "/orchestrator-ui/*, the framed Desk's root files, /ui-core/:file", "why": "T-1645 (owner 24 Oct 2026): the old framed Desk is deleted; /orchestrator is the React Desk"},
+    {"path": "/api/orchestrator/*, /api/operations/*, /api/market/*, /api/providers/* (bare, without /mia-backend/orchestrator)", "why": "T-1757: the old same_origin_api rewrites; every browser read and write to decisions uses /mia-backend/orchestrator (the Paper ledger was the last bare caller)"}
+  ]
+}

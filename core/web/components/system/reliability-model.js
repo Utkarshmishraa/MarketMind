@@ -1,0 +1,156 @@
+// T-2443 (reliability review 30 Oct): System › Health "Daily reliability", the trader's numbers of one session in plain
+// words. Pure (unit-tested in tests/t2443-reliability-model.test.js). The numbers come from GET
+// /api/operations/reliability (core/orchestrator/reliability_day.py), computed from what the stack already records; a
+// measure the stack does not record says "not recorded yet" (or "not available here") with what would record it, never
+// a guess. Watch only where a configured limit exists (the quote age limit, the API budgets, a labelled recorder gap);
+// everything else is information.
+import {istClock, istDateWeekday} from '@/lib/ist-format';
+import {percentOf} from '@/lib/ui-core/money.js';
+
+const rec = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+const list = v => (Array.isArray(v) ? v : []);
+const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** 'LIQUIDITY_WORSENED' -> 'liquidity worsened' (no internal code on screen). */
+export const kindWords = kind => String(kind || 'alert').toLowerCase().replace(/_/g, ' ');
+/** 2000 -> '2.0 s', 120 -> '0.12 s'. */
+export const secs = ms => (num(ms) === null ? '?' : ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${(ms / 1000).toFixed(2)} s`);
+
+/** The order and titles of the five measures. */
+export const MEASURES = Object.freeze([
+  ['freshness', 'Data age at decision time'],
+  ['alerts', 'Alerts withdrawn or repeated'],
+  ['capture', 'Minutes of the session recorded'],
+  ['deploys', 'Deploys and hotfixes'],
+  ['restart_latency', 'Reads just after a restart'],
+]);
+
+const line = (id, level, text, todo = null, notes = []) => ({id, title: Object.fromEntries(MEASURES)[id], level, text, todo, notes});
+const couldNot = (id, m) => line(id, 'watch', `Could not check: ${m.why || 'this number could not be read'}.`,
+  'Reload the page in a minute; if it stays, open Every service.');
+
+function freshness(m) {
+  if (m.status !== 'measured') return line('freshness', 'info', 'Not recorded yet: no record of the cards and alerts is kept on this machine.');
+  const bars = 'Bar age at decision time: not recorded yet (the card record keeps the quote’s age, not its bar’s; storing the bar’s close time with each card would measure it).';
+  const limit = `${num(m.limit_seconds) ?? 60} s`;
+  if (!m.moments) return line('freshness', 'info', 'No Ready card or quote-based alert yet this session.', null, [bars]);
+  const worst = list(m.by_hour).filter(h => h.old).sort((a, b) => b.old / b.moments - a.old / a.moments)[0];
+  const hourText = h => `${h.hour}:00–${String(Number(h.hour) + 1).padStart(2, '0')}:00`;
+  const noTime = m.no_time ? ` ${m.no_time} had no quote time at all.` : '';
+  const text = m.old
+    ? `${m.old} of ${plural(m.moments, 'decision moment')} (${percentOf(m.old / m.moments)}) used a quote older than ${limit}.${noTime}`
+    : `All ${plural(m.moments, 'decision moment')} used a quote within ${limit}.${noTime}`;
+  const notes = [worst ? `Worst hour: ${hourText(worst)}, ${worst.old} of ${worst.moments} late.` : null,
+    'Decision moments: each Ready card when first shown and each alert that rests on a live quote.', bars].filter(Boolean);
+  return line('freshness', m.old ? 'watch' : 'info', text,
+    m.old ? 'Open Services and data collection: late quotes usually mean market data was slow at that hour.' : null, notes);
+}
+
+function alerts(m) {
+  if (m.status !== 'measured') return line('alerts', 'info', 'Not recorded yet: no alert log is kept on this machine.');
+  if (!m.firings) return line('alerts', 'info', 'No alert fired this session.');
+  const within = `${num(m.within_seconds) ?? 60} s`;
+  const text = `${plural(m.firings, 'alert')} fired; ${m.withdrawn} withdrawn within ${within}; ${plural(m.repeat_firings, 'repeat firing')} of the same setup.`;
+  const notes = [
+    ...list(m.withdrawn_examples).slice(0, 3).map(w => `Withdrawn: ${w.symbol} (${kindWords(w.kind)}) after ${Math.round(w.seconds)} s.`),
+    ...list(m.repeat_examples).slice(0, 3).map(r => `Repeated: ${r.symbol} ${kindWords(r.kind)} fired ${r.firings} times.`),
+    'Your own dismissals and alerts replaced by a stronger one are not counted as withdrawn.'];
+  return line('alerts', 'info', text, null, notes);
+}
+
+function capture(m) {
+  const engine = 'Tick tape and live bars per minute: not recorded yet (the engine keeps them per day; a per-minute count would measure it).';
+  if (m.status === 'error') return {...couldNot('capture', m), notes: [engine]};
+  if (m.status === 'no_session') return line('capture', 'info', `No market session on this day (${m.why}).`, null, [engine]);
+  if (m.status !== 'measured') return line('capture', 'info', 'Not recorded yet: market data does not report minutes per dataset (it needs the newer market-data build).', null, [engine]);
+  const sets = list(m.datasets);
+  if (!m.expected_minutes) return line('capture', 'info', 'The session has just opened: nothing to count yet.', null, [engine]);
+  const worst = [...sets].sort((a, b) => (a.share ?? 1) - (b.share ?? 1))[0];
+  const gaps = list(m.gaps);
+  const gapText = gaps.length
+    ? ` ${plural(m.gap_minutes, 'minute')} not recorded, labelled: ${gaps.slice(0, 3).map(g => `${g.from}${g.to !== g.from ? `–${g.to}` : ''} (${g.reason})`).join('; ')}${gaps.length > 3 ? '; …' : ''}.`
+    : ' No labelled gap.';
+  const text = worst
+    ? `${sets.length === 1 ? worst.name : `Lowest: ${worst.name}`}, ${worst.minutes} of ${m.expected_minutes} session minutes (${percentOf(worst.share ?? 0)}).${gapText}`
+    : `Nothing recorded yet of ${m.expected_minutes} session minutes.${gapText}`;
+  const notes = [...sets.map(d => `${d.name}: ${d.minutes} of ${d.expected} (${percentOf(d.share ?? 0)}).`), engine];
+  return line('capture', gaps.length || !worst ? 'watch' : 'info', text,
+    gaps.length || !worst ? 'Open Services and data collection; charts show these minutes as not recorded, never filled in.' : null, notes);
+}
+
+function deploys(m) {
+  if (m.status === 'error') return couldNot('deploys', m);
+  const seen = [];
+  if (num(m.stack_restarts) !== null) {
+    seen.push(m.stack_restarts
+      ? `Seen here: the whole app restarted ${m.stack_restarts === 1 ? 'once' : `${m.stack_restarts} times`} this day (a deploy, a rollback or a Docker restart all look the same from inside).`
+      : 'Seen here: the whole app did not restart this day.');
+  }
+  const last = rec(m.last_deploy);
+  if (last.at) seen.push(`The last deploy finished ${istDateWeekday(last.at)} at ${istClock(last.at)}.`);
+  return line('deploys', 'info',
+    'Not available here: deploys, rollbacks, hotfixes and minutes off the last good build are recorded on the PC, where no service can read them.',
+    null, [...seen, 'Copying that record into the folder the services already read would show it here.']);
+}
+
+function restartLatency(m) {
+  if (m.status === 'error') return couldNot('restart_latency', m);
+  if (!m.restarts) return line('restart_latency', 'info', 'No service restarted this day.');
+  const services = list(m.services);
+  const slow = services.filter(s => s.over_budget);
+  const about = s => {
+    const a = rec(s.after), st = rec(s.steady);
+    if (!a.reads) return `${s.service}: no read in the ${Math.round((num(m.after_seconds) ?? 300) / 60)} minutes after its restart.`;
+    return `${s.service}: 95% of reads within ${secs(a.p95_ms)} just after a restart (${plural(a.reads, 'read')}, the first ${secs(a.first_ms)})`
+      + `${st.reads ? ` vs ${secs(st.p95_ms)} the rest of the day` : ''}${num(s.budget_ms) !== null ? `; limit ${secs(s.budget_ms)}` : ''}.`;
+  };
+  const text = `${plural(m.restarts, 'restart')} this day. ${slow.length ? `Slow after a restart: ${slow.map(s => s.service).join(', ')}.` : 'Reads after a restart stayed within their limits.'}`;
+  return line('restart_latency', slow.length ? 'watch' : 'info', text,
+    slow.length ? 'Nothing to do now; first reads after a restart are slow until the service warms its answers.' : null, services.map(about));
+}
+
+const BUILD = {freshness, alerts, capture, deploys, restart_latency: restartLatency};
+
+/**
+ * T-2492 (owner 30 Oct: "a block of text"): the one number of each measure for the card's compact tile: value (short),
+ * a small label, and the line's level (watch colour). '—' with a "not recorded" label where the stack records nothing;
+ * the sentences stay in the drawer (the card's lines).
+ */
+const TILE_LABEL = Object.freeze({freshness: 'on old quotes', alerts: 'alerts withdrawn', capture: 'session recorded',
+  deploys: 'app restarts', restart_latency: 'service restarts'});
+function tileOf(id, m, level) {
+  const t = (value, label = TILE_LABEL[id]) => ({id, value, label, level, title: Object.fromEntries(MEASURES)[id]});
+  if (!m) return t('—', 'not recorded');
+  if (m.status === 'error') return t('—', 'could not check');
+  if (id === 'freshness') return m.status === 'measured' && m.moments ? t(`${m.old} of ${m.moments}`) : t('—', m.status === 'measured' ? 'no decision yet' : 'not recorded');
+  if (id === 'alerts') return m.status === 'measured' ? (m.firings ? t(`${m.withdrawn} of ${m.firings}`) : t('0', 'alerts fired')) : t('—', 'not recorded');
+  if (id === 'capture') {
+    if (m.status === 'no_session') return t('—', 'no session');
+    if (m.status !== 'measured' || !m.expected_minutes) return t('—', 'not recorded');
+    const shares = list(m.datasets).map(d => d.share ?? 0);
+    return t(shares.length ? percentOf(Math.min(...shares)) : '0%');
+  }
+  if (id === 'deploys') return num(m.stack_restarts) !== null ? t(String(m.stack_restarts)) : t('—', 'not available');
+  const slow = list(m.services).filter(s => s.over_budget).length;
+  return t(String(num(m.restarts) ?? 0), slow ? `restarts · ${slow} slow` : TILE_LABEL[id]);
+}
+
+/**
+ * The card: {level, word, headline, lines[], tiles[]}. ``body`` is the read (undefined while reading), ``failed`` its error.
+ */
+export function reliabilityCard(body, {failed = false} = {}) {
+  if (!body) {
+    return failed
+      ? {level: 'watch', word: 'Could not check', headline: 'Could not check: the daily numbers did not answer. Reload the page in a minute.', lines: [], tiles: []}
+      : {level: 'info', word: 'Reading', headline: 'Reading today’s numbers…', lines: [], tiles: []};
+  }
+  const byId = Object.fromEntries(list(body.measures).map(m => [m?.id, rec(m)]));
+  const lines = MEASURES.map(([id]) => (byId[id] ? BUILD[id](byId[id]) : line(id, 'info', 'Not recorded yet.')));
+  const watch = lines.filter(l => l.level === 'watch');
+  const day = body.day ? istDateWeekday(`${body.day}T12:00:00+05:30`) : 'this session';
+  const headline = watch.length
+    ? `${day}: ${plural(watch.length, 'number')} to watch (${watch.map(l => l.title.toLowerCase()).join(', ')}).`
+    : `${day}: no number needs a look.`;
+  const tiles = lines.map(l => tileOf(l.id, byId[l.id], l.level));
+  return {level: watch.length ? 'watch' : 'info', word: watch.length ? 'Watch' : 'Fine', headline, day, lines, tiles};
+}

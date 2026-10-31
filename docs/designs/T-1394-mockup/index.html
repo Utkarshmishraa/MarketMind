@@ -7,7 +7,7 @@
 <!-- T-1394 mockup: ONE layout for every page (shell + page bar + KPI strip + equal-height half-height card grid + drawer + one Alert box).
      FIXTURE DATA ONLY (values shaped like the real payloads read on 22 Oct); no live data, no network, no external scripts. -->
 <style>
-/* ===== tokens: the same names and values as docs/designs/T-1394-layout-system.md section 4 (mia/config/ui/tokens.json) ===== */
+/* ===== tokens: the same names and values as docs/designs/T-1394-layout-system.md section 4 (core/config/ui/tokens.json) ===== */
 :root{
   --bg:#0d1117;--panel:#151b23;--panel2:#1b222c;--line:#2a3340;--text:#e6edf3;--muted:#9aa9bd;--faint:#6b7889;
   --up:#79b8ff;--down:#f0883e;--crit:#ff8a80;--critBg:#3b1c1e;--critL:#7a3236;
@@ -196,7 +196,7 @@ button{font:inherit;color:inherit}
 </div>
 <div class="stage" id="stage"></div>
 <script>
-// ===== layout config: the ONE source of layout values (spec section 4: mia/config/ui/layout.json). Tests read these, not pixels. =====
+// ===== layout config: the ONE source of layout values (spec section 4: core/config/ui/layout.json). Tests read these, not pixels. =====
 const LAYOUT={
   topH:36, barH:0, mktH:186, kpiH:60, gap:8, pad:8, rows:4, maxCards:10, rowCard:86, drawerPct:45,
   bp:{1366:{h:768,box:280,list:400,cols:{full:3,list:2},kpis:5}, 1920:{h:1080,box:320,list:480,cols:{full:4,list:3},kpis:6}},

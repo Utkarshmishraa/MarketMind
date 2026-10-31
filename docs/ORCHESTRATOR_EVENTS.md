@@ -1,20 +1,20 @@
 # Orchestrator event stream: change events (T-586)
 
 Server side shipped 9 Oct 2026 (T-586). The web app's tabs elect one leader tab
-(`mia/web/lib/data-hub.js`, BroadcastChannel heartbeat; the oldest visible tab). Only the leader opens the stream and
+(`core/web/lib/data-hub.js`, BroadcastChannel heartbeat; the oldest visible tab). Only the leader opens the stream and
 fetches shared reads; it relays every frame to the other tabs and drops the answers a `change` names in every tab, so
 the next read is one request for the browser. `desk-poll.js` provides the `CHANGE_PATHS` type-to-URL map and a 250 ms
 coalescer for the shared reads.
 Push first: while the stream is open, a read an event covers polls only every `PUSH_SAFETY_MS` (120 s); when it is not,
 the normal cadence comes back. A hidden tab polls nothing while the stream is open (a `whileHidden` alert source is woken
 by its event instead). The list reads answer deltas (`since=<cursor>`, `http_perf.DELTA_READS`, T-1565).
-Tests: `mia/tests/test_t586_desk_push.js`, `mia/web/tests/t586-data-hub.test.js`,
-`mia/web/tests/e2e/t586-one-poller.spec.ts`. Polling stays
+Tests: `core/tests/test_t586_desk_push.js`, `core/web/tests/t586-data-hub.test.js`,
+`core/web/tests/e2e/t586-one-poller.spec.ts`. Polling stays
 the fallback and the source of the data: an event only says *what changed*, never *what it now is*.
 
-Code: `mia/ideas/events.py` (bus, store hooks), `mia/ideas/api.py` (`/api/orchestrator/events`),
-publish points in `mia/ideas/ideas/store.py`, `mia/ideas/inbox.py`, `mia/ideas/alert_acks.py`.
-Tests: `mia/ideas/tests/test_t586_change_events.py`.
+Code: `core/ideas/events.py` (bus, store hooks), `core/ideas/api.py` (`/api/orchestrator/events`),
+publish points in `core/ideas/ideas/store.py`, `core/ideas/inbox.py`, `core/ideas/alert_acks.py`.
+Tests: `core/ideas/tests/test_t586_change_events.py`.
 
 ## Endpoint
 

@@ -23,10 +23,10 @@ _spec.loader.exec_module(hp)
 STORE = (ROOT / hp.GATE_STORE).read_text(encoding="utf-8")
 CHECK = (ROOT / "scripts/hotfix-check.sh").read_text(encoding="utf-8")
 MM = (ROOT / "scripts/mm.ps1").read_text(encoding="utf-8-sig")
-LIFECYCLE = "mia/ideas/ideas/lifecycle.py"
+LIFECYCLE = "core/ideas/ideas/lifecycle.py"
 FILES = {
     hp.GATE_STORE: STORE,
-    "mia/ideas/tests/test_lifecycle.py": "from ideas.ideas import lifecycle\n",
+    "core/ideas/tests/test_lifecycle.py": "from ideas.ideas import lifecycle\n",
 }
 ls = lambda pre, suf: sorted(f for f in FILES if f.startswith(pre) and f.endswith(suf))   # noqa: E731
 
@@ -39,9 +39,9 @@ def _store_tuple(name: str) -> tuple:
 
 def test_the_fingerprint_list_is_gate_stores_own():
     inputs = hp.backtest_inputs(lambda p: STORE if p == hp.GATE_STORE else "")
-    assert inputs == ({f"mia/{n}" for n in _store_tuple("IMPLEMENTATION_FILES")}
-                      | {f"mia/config/{n}" for n in _store_tuple("VERSIONED_CONFIG")})
-    assert "mia/config/ideas.yaml" in inputs and LIFECYCLE in inputs
+    assert inputs == ({f"core/{n}" for n in _store_tuple("IMPLEMENTATION_FILES")}
+                      | {f"core/config/{n}" for n in _store_tuple("VERSIONED_CONFIG")})
+    assert "core/config/ideas.yaml" in inputs and LIFECYCLE in inputs
 
 
 def test_in_the_freeze_a_fingerprint_hotfix_is_refused_naming_the_files():
@@ -62,7 +62,7 @@ def test_off_market_it_is_a_note_naming_the_rebuild():
 
 
 def test_a_change_outside_the_fingerprint_is_neither_refused_nor_noted():
-    assert hp.backtest_check(["mia/ideas/ideas/policy.py"], lambda p: FILES.get(p, ""), held=True) == ([], [])
+    assert hp.backtest_check(["core/ideas/ideas/policy.py"], lambda p: FILES.get(p, ""), held=True) == ([], [])
 
 
 def test_the_hotfix_check_passes_off_market_only_when_the_freeze_guard_says_not_held():
@@ -90,8 +90,8 @@ def test_no_override_option_exists():
 @pytest.mark.usefixtures("git_sandbox")
 def test_the_deploy_subcommand_reads_the_commit_diff_and_its_own_gate_store(tmp_path):
     repo = tmp_path / "r"
-    (repo / "mia/backtest/core").mkdir(parents=True)
-    (repo / "mia/ideas/ideas").mkdir(parents=True)
+    (repo / "core/backtest/core").mkdir(parents=True)
+    (repo / "core/ideas/ideas").mkdir(parents=True)
     (repo / hp.GATE_STORE).write_text(STORE, encoding="utf-8")
     (repo / LIFECYCLE).write_text("x = 1\n", encoding="utf-8")
     git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True, text=True)  # noqa: E731

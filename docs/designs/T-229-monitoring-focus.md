@@ -63,7 +63,7 @@ ambiguity.
 
 ## 1. Current state, panel by panel
 
-### 1.1 Orchestrator page (`mia/orchestrator/dashboard/`), Triggered tab (default)
+### 1.1 Orchestrator page (`core/orchestrator/dashboard/`), Triggered tab (default)
 
 | Panel (file) | Lists | Sort | Refresh | Why it shifts |
 |---|---|---|---|---|
@@ -80,7 +80,7 @@ closes. Today that meant 20 cycles. The first panel ever added is opened automat
 
 Evidence / Replay / Operations tabs (`dashboard.js`, 30 s): no trade rows, so they are out of scope.
 
-### 1.2 Athena client (`mia/athena/app/client/`)
+### 1.2 Athena client (`core/athena/app/client/`)
 
 | Place | Lists | Refresh | Issue |
 |---|---|---|---|
@@ -195,7 +195,7 @@ idea's reasons and invalidation when linked, and a "Charts" button that focuses 
 
 ### 2.5 Contract validity
 
-The check lives in a new module, `mia/orchestrator/contract_validity.py`, owned by the Orchestrator:
+The check lives in a new module, `core/orchestrator/contract_validity.py`, owned by the Orchestrator:
 
 ```
 contract_state(contract, catalogue_rows | None, today) -> VALID | EXPIRED | INVALID_CONTRACT | UNVERIFIED
@@ -223,7 +223,7 @@ The check is applied at four points:
 
 ### 2.6 Lapse rules (all from config)
 
-`mia/config/ideas.yaml` gets a new block (values are proposals and need user confirmation):
+`core/config/ideas.yaml` gets a new block (values are proposals and need user confirmation):
 
 ```yaml
 monitoring:
@@ -409,22 +409,22 @@ All three batches are Claude-owned (T-229). Before editing, each batch must:
 
 **Files:**
 
-- `mia/orchestrator/inbox.py`: statuses `ALERT_ONLY` and `LAPSED`, the migrations, `lapse()`, and
+- `core/orchestrator/inbox.py`: statuses `ALERT_ONLY` and `LAPSED`, the migrations, `lapse()`, and
   `pending_by_segment` exclusions.
-- `mia/orchestrator/ideas/router.py`:
+- `core/orchestrator/ideas/router.py`:
   - `accept_personal_event` → ALERT_ONLY;
   - approve → create the link;
   - `/monitor`, `/links/*`;
   - `inbox?view=queue`;
   - ideas `contract_state`/`approval`.
-- `mia/orchestrator/ideas/store.py`: the link table, `void_reason`, the voided-event filter in `ideas()`, and the
+- `core/orchestrator/ideas/store.py`: the link table, `void_reason`, the voided-event filter in `ideas()`, and the
   auto-link pass.
-- `mia/orchestrator/ideas/staged.py`: the expiry fix (RC5).
-- `mia/orchestrator/contract_validity.py` (**new**).
-- `mia/orchestrator/ideas/monitor.py` (**new**): assembles `/monitor` and runs the lapse sweep and auto-link.
-- `mia/config/ideas.yaml`: the `monitoring:` block.
-- `mia/trade_tracker/personal_trades.py`: `status` filter and `verdict_for`.
-- `mia/docs` / `docs/PERSONAL_TRADES.md`: endpoint notes.
+- `core/orchestrator/ideas/staged.py`: the expiry fix (RC5).
+- `core/orchestrator/contract_validity.py` (**new**).
+- `core/orchestrator/ideas/monitor.py` (**new**): assembles `/monitor` and runs the lapse sweep and auto-link.
+- `core/config/ideas.yaml`: the `monitoring:` block.
+- `core/trade_tracker/personal_trades.py`: `status` filter and `verdict_for`.
+- `core/docs` / `docs/PERSONAL_TRADES.md`: endpoint notes.
 
 **Tests:**
 
@@ -458,7 +458,7 @@ All three batches are Claude-owned (T-229). Before editing, each batch must:
 
 **Files:**
 
-- `mia/orchestrator/dashboard/active-trades.js` (**new**): keyed table, queue, waiting list, alerts feed, one poll.
+- `core/orchestrator/dashboard/active-trades.js` (**new**): keyed table, queue, waiting list, alerts feed, one poll.
 - `index.html`: the section host at the top of the Triggered view, plus the script tag.
 - `workspace.js`: Triggered = [active-trades, triggered-ideas].
 - `ideas-view.js`:

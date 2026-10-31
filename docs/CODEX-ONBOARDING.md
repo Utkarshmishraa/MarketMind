@@ -37,21 +37,21 @@ rule/threshold edits (`risk.yaml`, `ideas.yaml`, `costs.yaml`, …): those need 
 - **T-408** no WATCH_LOST on a planned restart; **T-411** NSE downloads with a browser UA, ban-list retries 07:30–08:55; **T-413** one shared Kite limiter `/run/mia/kite-limiter`.
 - **T-261/T-262:** `/health/live` + `/health/ready` with heartbeats, Restart=always; `/monitor` off the event loop with single-flight + 2 s reuse.
 - **T-267** fast pass after each 1-minute close; **T-406** exit source from the order book (YOUR_ORDER / BROKER_SQUARE_OFF); **T-410** signal-engine readiness on `/health` + 30-session history bootstrap; **T-412** conditional link UPDATE keeps a user skip.
-- **Local AI:** `qwen3.5:9b-q8_0` (fallback `qwen3.5:9b`), CPUWeight=20 + Nice=10, `AIAD_NUM_THREAD=6`, num_ctx 8192, one model / one request at a time, no model pulls in the freeze (`aiad/src/aiad/core/warm.py`, `scripts/install-suite.sh`).
+- **Local AI:** `qwen3.5:9b-q8_0` (fallback `qwen3.5:9b`), CPUWeight=20 + Nice=10, `AIAD_NUM_THREAD=6`, num_ctx 8192, one model / one request at a time, no model pulls in the freeze (`ai/src/aiad/core/warm.py`, `scripts/install-suite.sh`).
 - **Freeze now starts 08:15** (no night warning). `Update MarketMind` refuses commits not on GitHub; one update at a time (flock).
 - Designs: tokens **v1.1** (`docs/designs/design-system/tokens.json`); UX review revisions on canvases; code follow-ups wait in T-414.
 
 ## 3. Where things live
 | Service (systemd unit) | Port | Code |
 |---|---|---|
-| mia-server (Kite session, quotes, news, journal) | 8000 | `mia/broker` |
-| mia-orchestrator (ideas, risk, desk at `/dashboard`) | 8001 | `mia/ideas` (desk JS/CSS `orchestrator/dashboard/`) |
-| mia-tracker (personal trades, risk-day) | 8002 | `mia/trades` |
-| mia-insight-data (chain, OI, instruments, snapshots) | 8004 | `mia/market_data` |
-| mia-collector (signal engine, observe-only) | 8005 | `mia/collector` |
-| mia-client (Next.js app) | 3000 | `mia/web` (`components/*-v2/`, `tests/`); private remote access via Windows Tailscale Serve |
-| aiad-api (backend only; screens are MIA `/ai`) / Ollama | 8766 / 11434 | `aiad/` |
-- Configs: `mia/config/*.yaml` (instruments, ideas, risk, alerts, session_schedule, settings_registry), `deploy/ops.conf`, `mia/config/market_calendar.json`. Units: `mia/deploy/systemd/`, `deploy/systemd/`.
+| mia-server (Kite session, quotes, news, journal) | 8000 | `core/broker` |
+| mia-orchestrator (ideas, risk, desk at `/dashboard`) | 8001 | `core/ideas` (desk JS/CSS `orchestrator/dashboard/`) |
+| mia-tracker (personal trades, risk-day) | 8002 | `core/trades` |
+| mia-insight-data (chain, OI, instruments, snapshots) | 8004 | `core/market_data` |
+| mia-collector (signal engine, observe-only) | 8005 | `core/collector` |
+| mia-client (Next.js app) | 3000 | `core/web` (`components/*-v2/`, `tests/`); private remote access via Windows Tailscale Serve |
+| aiad-api (backend only; screens are MIA `/ai`) / Ollama | 8766 / 11434 | `ai/` |
+- Configs: `core/config/*.yaml` (instruments, ideas, risk, alerts, session_schedule, settings_registry), `deploy/ops.conf`, `core/config/market_calendar.json`. Units: `core/deploy/systemd/`, `deploy/systemd/`.
 - Board `docs/BOARD.md` (read your row only). Designs `docs/designs/` (`T-393-design-system.md`, `ux-register.json`). Reviews `docs/reviews/2026-10/`. Decisions `docs/audit/2026-10/DECISION-LEDGER.md`. Rules matrix `docs/audit/2026-10/RULES-VERIFICATION.md`.
 
 ## 4. Tests (run from PowerShell; Git Bash mangles `/mnt` paths)

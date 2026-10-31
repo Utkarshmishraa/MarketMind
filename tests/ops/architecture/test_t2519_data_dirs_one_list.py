@@ -1,8 +1,8 @@
-"""T-2519: ``mia/shared/data_dirs.py`` is the one list of the on-disk data folders.
+"""T-2519: ``core/shared/data_dirs.py`` is the one list of the on-disk data folders.
 
 The 31 Oct service rename (T-2508) kept every data folder and volume under its old name on purpose (no historical data
-moves): mia/server/data, mia/orchestrator/data, mia/trade_tracker/data, mia/replay_lab/data, mia/insight_data/.cache, in
-Docker /opt/mia/<old>/data. Only data_dirs.py names them. Any other module of mia/ that joins an old service folder
+moves): core/server/data, core/orchestrator/data, core/trade_tracker/data, core/replay_lab/data, core/insight_data/.cache, in
+Docker /opt/mia/<old>/data. Only data_dirs.py names them. Any other module of core/ that joins an old service folder
 name with a data folder, a database file or the Kite env file (``MIA / "replay_lab" / "data"``,
 ``os.path.join(root, "orchestrator", "data")``, a default such as ``"orchestrator/data/market_events"``) fails this
 guard: build the path from a data_dirs name (``under(root, ...)`` for another root). Comments, docstrings and help
@@ -21,10 +21,10 @@ import yaml
 
 from .index import ROOT, index, scan_python
 
-DATA_DIRS = "mia/shared/data_dirs.py"
+DATA_DIRS = "core/shared/data_dirs.py"
 COMPOSE = ("deploy/docker/compose.yaml", "deploy/docker/compose.feed.yaml")
 
-# accessor -> the literal path it replaced, relative to the MIA root (mia/ in a checkout, /opt/mia in Docker)
+# accessor -> the literal path it replaced, relative to the MIA root (core/ in a checkout, /opt/mia in Docker)
 OLD_LITERALS = {
     "BROKER_DATA_DIR": "server/data",
     "IDEAS_DATA_DIR": "orchestrator/data",
@@ -45,8 +45,8 @@ def _data_dirs():
 
 def test_only_data_dirs_builds_an_old_data_path():
     found = [f"{rel}:{line}: {path}" for rel, item in sorted(index().py.items())
-             if rel.startswith("mia/") and rel != DATA_DIRS for line, path in item.data_paths]
-    assert not found, ("build these data paths from mia/shared/data_dirs.py (the one list of the old-named data "
+             if rel.startswith("core/") and rel != DATA_DIRS for line, path in item.data_paths]
+    assert not found, ("build these data paths from core/shared/data_dirs.py (the one list of the old-named data "
                        "folders, T-2519):\n" + "\n".join(found))
 
 
@@ -76,13 +76,13 @@ HELP = "default: orchestrator/data/orchestrator.sqlite3 (the live database)"
 OK = MIA / "replay_lab" / "notes" / "data"
 URL = "/api/orchestrator/alerts"
 '''
-    found = sorted(line for line, _ in scan_python("mia/x.py", source, None).data_paths)
+    found = sorted(line for line, _ in scan_python("core/x.py", source, None).data_paths)
     assert found == [5, 6, 7, 8, 9, 10, 11, 12]
 
 
 def test_each_accessor_is_the_old_literal_path_in_a_checkout():
     dd = _data_dirs()
-    mia = ROOT / "mia"
+    mia = ROOT / "core"
     assert dd.MIA_ROOT == mia
     for name, rel in OLD_LITERALS.items():
         assert getattr(dd, name) == mia / rel, name

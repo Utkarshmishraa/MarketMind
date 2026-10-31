@@ -5,7 +5,7 @@ Decision support - not orders. A standard professional routine: plan before the 
 ## Endpoint
 
 `GET /api/orchestrator/premarket-plan` (schema `premarket_plan/1`). Read model only; never calls Kite, approves, alerts or orders.
-Built by `mia/orchestrator/premarket_plan.py` (pure `build_plan` + `PremarketPlanService`, 15 s cache, each source guarded with an
+Built by `core/orchestrator/premarket_plan.py` (pure `build_plan` + `PremarketPlanService`, 15 s cache, each source guarded with an
 8 s timeout so one failure becomes null + reason). Wiring: `premarket_plan_router.py`, included from `api.py` with one line.
 
 | Section | Source (already held by the Orchestrator) |

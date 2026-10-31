@@ -23,8 +23,8 @@ def python_route_declarations(path: str) -> int:
 
 def test_migration_ledger_covers_the_current_application_surface():
     ledger = LEDGER.read_text(encoding="utf-8")
-    client_pages = files_below(Path("mia/web/app"), "page.jsx")
-    next_routes = files_below(Path("mia/web/app/api"), "route.js")
+    client_pages = files_below(Path("core/web/app"), "page.jsx")
+    next_routes = files_below(Path("core/web/app/api"), "route.js")
     next_methods = sum(
         len(NEXT_HANDLER_EXPORT.findall(route.read_text(encoding="utf-8")))
         for route in next_routes
@@ -32,10 +32,10 @@ def test_migration_ledger_covers_the_current_application_surface():
     counts = {
         "Web Next.js pages": len(client_pages),
         "Web Next.js API": len(next_routes),
-        "Server FastAPI": python_route_declarations("mia/broker/src"),
-        "Orchestrator FastAPI": python_route_declarations("mia/ideas"),
-        "Trade Tracker FastAPI": python_route_declarations("mia/trades"),
-        "Insight Data FastAPI": python_route_declarations("mia/market_data"),
+        "Server FastAPI": python_route_declarations("core/broker/src"),
+        "Orchestrator FastAPI": python_route_declarations("core/ideas"),
+        "Trade Tracker FastAPI": python_route_declarations("core/trades"),
+        "Insight Data FastAPI": python_route_declarations("core/market_data"),
     }
     expected = {
         "Web Next.js pages": 15,   # T-1398: + /ui-fixture (the one-layout component check page, FIXTURE data); T-1403: + /news, - /ai and /ai/news (next.config redirects). T-1225: - /chat (now a next.config redirect). 22 Oct (T-1217/T-1223): - /news, + /ai, + /ai/news. T-986: - /ux-designs. 21-22 Oct retirement: - /audit, /batches, /ledger-maintenance, /session, /settings
@@ -48,7 +48,7 @@ def test_migration_ledger_covers_the_current_application_surface():
     assert counts == expected
     assert next_methods == 12   # T-1981: + GET /api/private-read/[...path]. T-1209: - GET /api/zerodha/prices/stream. T-1166: - GET /api/data-sources. T-1697: + GET /api/shell/health. T-1283: + GET /api/development/board. T-1208: - 2 config GETs, + GET /api/shell/machine. T-1575: - POST /api/data-sources (no caller). T-1190: + POST/PUT/PATCH/DELETE of the service-write proxy
     # T-1225 (owner 22 Oct): the AIAD web app is retired; AIAD serves no page (tests/ops/architecture guard)
-    assert not (ROOT / "aiad" / "apps").exists()
+    assert not (ROOT / "ai" / "apps").exists()
     assert next_methods + sum(expected[key] for key in (
         "Server FastAPI", "Orchestrator FastAPI", "Trade Tracker FastAPI", "Insight Data FastAPI"
     )) == 351   # T-2509: + GET /broker/kite/order-margin, + GET/POST /api/orchestrator/ui-prefs/day-loss. T-2455: - 6 retired signal calibration routes. T-2450: + 2 Ask MarketMind routes. T-2443: + GET /api/operations/reliability. T-2452: - 3 old daily-engine backtest routes. T-2444: + GET /development/summary. T-2435: + 3 watchlist routes. T-2144 (30 Oct): - 5 retired NIFTY-engine routes. T-2218: + 3 outside-call routes. T-1955: + GET /api/market/option-context/{symbol}. T-2284: + POST/GET /api/orchestrator/ban-list/mwpl. T-2241: + GET /api/tracker/personal/trades/{trade_id}. T-2144: - 7 uncalled old NIFTY-engine routes. T-2149: - POST /knowledge/sync, - GET /knowledge/sync/status. T-2122: - GET /api/orchestrator/release. T-2124: + GET /api/operations/data-collection. T-1981: + GET /api/private-read/[...path]. T-2037: + POST /api/orchestrator/alerts/dismiss. T-1915: + GET /api/tracker/settings-effective. T-1392: + 4 Test-a-day routes, - 5 retired replay runner routes. T-1346: + 2 alert-review candidate routes. T-1554: + 2 market-data gateway reads. T-1209: - GET /api/zerodha/prices/stream. T-1770: + POST /broker/kite/trade-journal/capture. T-1166: - GET /api/data-sources, - GET/POST /api/sources. T-1645: - 15 old Desk static routes. T-1680: + 1 test fixture route. T-1697: + GET /api/shell/health. T-1283: + GET /api/development/board. T-1661: + GET /api/operations/slow, + 1 test fixture route. T-1208: + GET /api/orchestrator/config-context, - 2 web config GETs, + GET /api/shell/machine. T-1657: + GET /ideas/{idea_id}/process. T-494: + POST /ideas/{idea_id}/process. T-1565: + 1 test fixture route. T-1594: + 3 Day review routes. T-1575: - /documentation, - POST /api/data-sources. T-1566: + GET /api/market/option-chain-symbols. T-1519: + GET/POST /api/system/restart. T-1516: + GET /api/operations/storage. T-1398: + 3 Desk static one-layout routes. 22 Oct: + GET /api/orchestrator/alert-review/board (T-1343). + GET /api/orchestrator/personal/day-review (T-1323). T-1221: + 2 server /ai/model relay routes. T-1190: + 4 service-write proxy handlers. 22 Oct: + 8 ideas routes (strategy register, ops board, user strategies); T-1225: - 2 AIAD web handlers

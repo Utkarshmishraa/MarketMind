@@ -3,7 +3,7 @@
 # folders) on one commit's tree, the one runner for the full gate (scripts/release-gate.sh) and the change-impact gate
 # (scripts/impact-gate.sh).
 #   bash scripts/win-script-tests.sh <tree> <log file> [Test-*.ps1 repo paths ...]      (none given = every one)
-# They run on Windows PowerShell through WSL interop, one after another, on the tree's deploy/, scripts/, mia/config/
+# They run on Windows PowerShell through WSL interop, one after another, on the tree's deploy/, scripts/, core/config/
 # extracted to a Windows temp folder: run from \\wsl.localhost their $PSScriptRoot is provider-qualified and the scripts
 # they start with -File refuse it ("The given path's format is not supported"). Prints ONE [PASS]/[FAIL] line; exit 0/1.
 set -u
@@ -19,9 +19,9 @@ fi
 wtmp="$("$ps" -NoProfile -NonInteractive -Command '[IO.Path]::GetTempPath()' </dev/null 2>/dev/null | tr -d '\r')"
 wdir=""; [ -n "$wtmp" ] && wdir="$(mktemp -d "$(wslpath -u "$wtmp")/mm-gate-ps.XXXXXX" 2>/dev/null)"
 # a one-commit git repo: Run-Docker.ps1 (Test-DeployImages) reads the commit id of the folder it runs from.
-# mia/shared/session.py: the ops tools' one hold rule (scripts/mm_policy.py, G9) reads it; without it every day is held
-# aiad/requirements: the deploy record's AIAD lock digest (T-1791, DeployEvidence.ps1) is read from this copy's commit
-if [ -z "$wdir" ] || ! tar -C "$TREE" -cf - deploy scripts mia/config mia/shared/session.py aiad/requirements | tar -x -C "$wdir" \
+# core/shared/session.py: the ops tools' one hold rule (scripts/mm_policy.py, G9) reads it; without it every day is held
+# ai/requirements: the deploy record's AIAD lock digest (T-1791, DeployEvidence.ps1) is read from this copy's commit
+if [ -z "$wdir" ] || ! tar -C "$TREE" -cf - deploy scripts core/config core/shared/session.py ai/requirements | tar -x -C "$wdir" \
    || ! { git -C "$wdir" init -q && git -C "$wdir" add -A \
           && git -C "$wdir" -c user.name=gate -c user.email=gate@localhost commit -qm "gate copy"; } >/dev/null 2>&1; then
   echo "[FAIL] Windows script tests — could not extract the commit to a Windows temp folder (${wtmp:-no TEMP})"

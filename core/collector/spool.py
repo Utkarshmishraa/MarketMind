@@ -1,0 +1,430 @@
+"""Crash-safe local tick spool (design 3.2 / D5): ``spool/YYYY-MM-DD/ticks-HH.ndjson`` under the data root.
+
+Every tick is appended (and flushed to the OS) BEFORE the engine processes it; ``fsync`` runs at most every
+``fsync_every_s`` seconds (0 = every append). Each line is a JSON array with a per-day sequence number so a
+replay after a crash never yields a tick twice and ``ack`` marks how far the consumer got:
+
+    [seq, token, symbol, ts_exchange_us|null, ts_recv_us, ltp, volume_cum|null, ltq|null, prev_close|null,
+     last_trade_time_us|null]
+
+T-2275 added the 10th field; a 9-field line (written before it) still reads, with ``last_trade_time`` None.
+
+A process crash can leave a truncated last line: replay skips it (counted) and the writer starts the next
+record on a fresh line. The spool holds market data, not logs.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import shutil
+import threading
+import time
+from dataclasses import dataclass
+from datetime import date, datetime, time as dtime, timedelta, timezone
+from pathlib import Path
+from typing import Callable, Iterable, Iterator, List, Optional, Tuple
+
+from .bars import IST, current_schedule
+from .types import Tick
+from .telemetry import emitter
+
+log = logging.getLogger("collector.spool")
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+ACK_NAME = "ack"
+COMPACTED_MARKER = ".compacted"
+
+
+_emit = emitter(log)
+
+
+def _us(dt: Optional[datetime]) -> Optional[int]:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.astimezone(timezone.utc)
+    return (dt - _EPOCH) // timedelta(microseconds=1)
+
+
+def _dt(us: Optional[int]) -> Optional[datetime]:
+    return None if us is None else _EPOCH + timedelta(microseconds=us)
+
+
+def encode(seq: int, t: Tick) -> str:
+    return json.dumps([seq, t.token, t.symbol, _us(t.ts_exchange), _us(t.ts_recv), t.ltp, t.volume_cum,
+                       t.ltq, t.prev_close, _us(t.last_trade_time)], separators=(",", ":"), allow_nan=False)
+
+
+def decode(line: str) -> Tuple[int, Tick]:
+    a = json.loads(line)
+    if not isinstance(a, list) or not 9 <= len(a) <= 10:     # 9: a line written before T-2275 (no last_trade_time)
+        raise ValueError("bad spool record")
+    seq = int(a[0])
+    return seq, Tick(token=int(a[1]), symbol=str(a[2]), ts_exchange=_dt(a[3]), ts_recv=_dt(a[4]),
+                     ltp=float(a[5]), volume_cum=a[6], ltq=a[7], prev_close=a[8],
+                     last_trade_time=_dt(a[9]) if len(a) == 10 else None)
+
+
+def day_dir(root: Path, day: date) -> Path:
+    return Path(root) / "spool" / day.isoformat()
+
+
+def _day_files(root: Path, day: date) -> List[Path]:
+    d = day_dir(root, day)
+    return sorted(d.glob("ticks-*.ndjson")) if d.is_dir() else []
+
+
+@dataclass
+class ReplayStats:
+    lines: int = 0
+    corrupt: int = 0
+    duplicates: int = 0
+    yielded: int = 0
+
+
+def _seq_prefix(raw: bytes) -> Optional[int]:
+    """The sequence number of one record from its ``[seq,`` prefix, without decoding the rest (cheap skip)."""
+    try:
+        return int(raw[1:raw.index(b",")]) if raw[:1] == b"[" else None
+    except ValueError:
+        return None
+
+
+class SpoolCursor:
+    """Reads one day's spool forward in batches and remembers where it stopped (file + byte offset), so a reader can
+    follow a spool that is still being written (T-2067: restart recovery reads the tail while live ticks are appended).
+    Corrupt lines and duplicate/rewound sequence numbers are skipped (a record is kept only if its seq is greater than
+    every seq already yielded, and greater than ``after_seq``). A last line without its newline is not consumed yet:
+    the writer may be mid-write; a later ``read`` picks it up whole."""
+
+    def __init__(self, root: Path, day: date, after_seq: int = 0, stats: Optional[ReplayStats] = None):
+        self.root, self.day, self.after = Path(root), day, int(after_seq)
+        self.last = int(after_seq)
+        self.stats = stats if stats is not None else ReplayStats()
+        self._idx, self._pos = 0, 0
+
+    def read(self, limit: int, final: bool = False) -> List[Tuple[int, Tick]]:
+        """Up to ``limit`` records after the last one returned. ``final``: the spool is complete (one-shot readers), so
+        a last line without its newline is a crash-truncated record and is counted corrupt instead of waited for."""
+        out: List[Tuple[int, Tick]] = []
+        st = self.stats
+        files = _day_files(self.root, self.day)
+        while len(out) < limit and self._idx < len(files):
+            with open(files[self._idx], "rb") as fh:
+                fh.seek(self._pos)
+                while len(out) < limit:
+                    raw = fh.readline()
+                    if not raw or not raw.endswith(b"\n") and not final:
+                        break                                  # end of file, or a line still being written
+                    self._pos += len(raw)
+                    st.lines += 1
+                    seq = _seq_prefix(raw)
+                    if seq is not None and seq <= self.last:   # already yielded / before the checkpoint: no decode
+                        st.duplicates += 1 if seq > self.after else 0
+                        continue
+                    try:
+                        seq, tick = decode(raw.decode("utf-8"))
+                    except (ValueError, TypeError, UnicodeDecodeError, OverflowError):
+                        st.corrupt += 1
+                        continue
+                    if seq <= self.last:
+                        st.duplicates += 1 if seq > self.after else 0
+                        continue
+                    self.last = seq
+                    st.yielded += 1
+                    out.append((seq, tick))
+            if len(out) < limit and self._idx < len(files) - 1:
+                self._idx, self._pos = self._idx + 1, 0         # an older hour file is complete: move on
+            else:
+                break
+        return out
+
+
+def replay_spool_seq(root: Path, day: date, after_seq: int = 0, stats: Optional[ReplayStats] = None
+                     ) -> Iterator[Tuple[int, Tick]]:
+    """Yield ``(seq, Tick)`` in file order through ``SpoolCursor`` (same skip rules)."""
+    cursor = SpoolCursor(root, day, after_seq, stats)
+    while True:
+        chunk = cursor.read(10_000, final=True)
+        if not chunk:
+            break
+        yield from chunk
+    if cursor.stats.corrupt:
+        _emit("spool_corrupt", day=day.isoformat(), lines=cursor.stats.corrupt)
+
+
+def replay_spool(root: Path, day: date, stats: Optional[ReplayStats] = None) -> Iterator[Tick]:
+    for _seq, tick in replay_spool_seq(root, day, 0, stats):
+        yield tick
+
+
+def read_ack(root: Path, day: date) -> int:
+    try:
+        return int((day_dir(root, day) / ACK_NAME).read_text(encoding="ascii").strip() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
+def _last_seq_in(path: Path) -> int:
+    """Highest valid sequence number in one file (scans back from the end, then the whole file)."""
+    try:
+        size = path.stat().st_size
+        with open(path, "rb") as fh:
+            fh.seek(max(0, size - 65536))
+            lines = fh.read().splitlines()
+            for raw in reversed(lines):
+                try:
+                    return decode(raw.decode("utf-8"))[0]
+                except (ValueError, TypeError, UnicodeDecodeError):
+                    continue
+            if size > 65536:
+                best = 0
+                fh.seek(0)
+                for raw in fh:
+                    try:
+                        best = max(best, decode(raw.decode("utf-8"))[0])
+                    except (ValueError, TypeError, UnicodeDecodeError):
+                        continue
+                return best
+    except OSError:
+        pass
+    return 0
+
+
+class SpoolWriter:
+    """Append-only, thread-safe, one file per IST hour of receive time."""
+
+    def __init__(self, root: Path, fsync_every_s: float = 1.0, clock: Callable[[], float] = time.time):
+        self.root = Path(root)
+        self.fsync_every_s = float(fsync_every_s)
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._fh = None
+        self._path: Optional[Path] = None
+        self._day: Optional[date] = None
+        self._seq = 0
+        self._last_fsync = clock()
+        self._dirty = False
+        self.appended = 0
+        self.errors = 0
+
+    @property
+    def last_seq(self) -> int:
+        return self._seq
+
+    def _open(self, ts_recv: datetime) -> None:
+        local = ts_recv.astimezone(IST)
+        path = day_dir(self.root, local.date()) / f"ticks-{local:%H}.ndjson"
+        if path == self._path and self._fh is not None:
+            return
+        if self._fh is not None:
+            self._sync()
+            self._fh.close()
+        if local.date() != self._day:
+            self._day = local.date()
+            files = _day_files(self.root, self._day)
+            self._seq = max((_last_seq_in(f) for f in files), default=0)     # resume after restart
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._fh = open(path, "ab")
+        self._path = path
+        if path.stat().st_size and not _ends_with_newline(path):
+            self._fh.write(b"\n")                    # truncated last line from a crash: isolate it
+            self._fh.flush()
+
+    def append(self, t: Tick) -> int:
+        return self.append_many([t])
+
+    def append_many(self, ticks: Iterable[Tick]) -> int:
+        """Write a batch, flush to the OS, fsync per policy. Returns the last sequence number."""
+        with self._lock:
+            for t in ticks:
+                self._open(t.ts_recv)
+                self._seq += 1
+                self._fh.write(encode(self._seq, t).encode("utf-8") + b"\n")
+                self.appended += 1
+                self._dirty = True
+            if self._fh is not None:
+                self._fh.flush()
+                self._maybe_fsync()
+            return self._seq
+
+    def _maybe_fsync(self) -> None:
+        now = self._clock()
+        if self._dirty and now - self._last_fsync >= self.fsync_every_s:
+            self._sync()
+
+    def _sync(self) -> None:
+        if self._fh is not None and self._dirty:
+            self._fh.flush()
+            os.fsync(self._fh.fileno())
+            self._dirty = False
+        self._last_fsync = self._clock()
+
+    def sync(self) -> None:
+        with self._lock:
+            self._sync()
+
+    def tip(self, day: date) -> int:
+        """The highest sequence number of ``day`` on disk: this writer's own when it writes that day, else read from the
+        day's files (a restarted process that has not appended yet)."""
+        with self._lock:
+            if self._day == day:
+                return self._seq
+        return max((_last_seq_in(f) for f in _day_files(self.root, day)), default=0)
+
+    def ack(self, seq: int, day: Optional[date] = None) -> None:
+        """Record that every tick up to ``seq`` was processed (atomic replace). ``day``: the spool day the seq belongs
+        to (restart recovery acks before this writer has opened the day); default the day being written."""
+        with self._lock:
+            day = day or self._day
+            if day is None:
+                return
+            d = day_dir(self.root, day)
+            d.mkdir(parents=True, exist_ok=True)
+            tmp = d / (ACK_NAME + ".tmp")
+            tmp.write_text(str(int(seq)), encoding="ascii")
+            os.replace(tmp, d / ACK_NAME)
+
+    def close(self) -> None:
+        with self._lock:
+            if self._fh is not None:
+                self._sync()
+                self._fh.close()
+                self._fh = None
+                self._path = None
+
+
+# --- when ticks are spooled (T-1606) -----------------------------------------------------------------------------------
+def tape_window(day: date, schedule=None) -> Optional[Tuple[dtime, dtime]]:
+    """[earliest phase start, latest phase end) of ``day``'s schedule era over every segment and phase (pre-open,
+    continuous, closing auction, post-close: 09:00-16:00 IST in the CAS era), or None when the day is no session.
+
+    A session day is a verified trading day (``Schedule.is_trading_day``) or, when the calendar does not know the day
+    (UNKNOWN), a weekday that is not a known closed day (``may_be_session``): ticks of a day that may be a session are
+    evidence and are kept. Weekends, holidays and special sessions with pending timings spool nothing."""
+    sched = schedule if schedule is not None else current_schedule()
+    answer = sched.is_trading_day(day)
+    if answer is False or (answer is None and not sched.may_be_session(day)):
+        return None
+    era = sched.era_of(day)
+    if era is None:
+        return None
+    windows = [w for seg in era.segments.values() for w in seg.values()
+               if isinstance(w, tuple) and len(w) == 2 and all(isinstance(x, dtime) for x in w)]
+    return (min(w[0] for w in windows), max(w[1] for w in windows)) if windows else None
+
+
+def tape_open(epoch: float, schedule=None) -> bool:
+    """T-1606: a tick received at ``epoch`` belongs to the day's tick tape (inside that IST day's ``tape_window``).
+    Before, every tick the socket delivered was spooled: folders for weekends and files for 00-01 h and 22-23 h."""
+    local = datetime.fromtimestamp(epoch, IST)
+    w = tape_window(local.date(), schedule)
+    return w is not None and w[0] <= local.time().replace(tzinfo=None) < w[1]
+
+
+def _ends_with_newline(path: Path) -> bool:
+    with open(path, "rb") as fh:
+        fh.seek(-1, os.SEEK_END)
+        return fh.read(1) == b"\n"
+
+
+# --- caps -------------------------------------------------------------------------------------
+def spool_size_mb(root: Path) -> float:
+    base = Path(root) / "spool"
+    if not base.is_dir():
+        return 0.0
+    return sum(f.stat().st_size for f in base.rglob("*") if f.is_file()) / 1_048_576
+
+
+def mark_compacted(root: Path, day: date) -> None:
+    d = day_dir(root, day)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / COMPACTED_MARKER).write_text("ok", encoding="ascii")
+
+
+def prune_spool(root: Path, today: date, keep_days: int, max_mb: Optional[float] = None) -> dict:
+    """Age and size caps. Only days that are verified-compacted (marker) and older than ``keep_days`` are
+    deleted; if the spool is still above ``max_mb`` the oldest compacted days go next. A day that was never
+    compacted is evidence and is NEVER deleted (``over_cap`` / ``kept_uncompacted`` report it instead)."""
+    base = Path(root) / "spool"
+    removed: List[str] = []
+    kept_uncompacted: List[str] = []
+    if not base.is_dir():
+        return {"removed": removed, "kept_uncompacted": kept_uncompacted, "over_cap": False}
+    days = []
+    for d in sorted(base.iterdir()):
+        try:
+            days.append((date.fromisoformat(d.name), d))
+        except ValueError:
+            continue
+    for day, d in days:
+        if (today - day).days > keep_days:
+            if (d / COMPACTED_MARKER).exists():
+                shutil.rmtree(d, ignore_errors=True)
+                removed.append(d.name)
+            else:
+                kept_uncompacted.append(d.name)
+    over = False
+    if max_mb is not None:
+        for day, d in days:
+            if spool_size_mb(root) <= max_mb:
+                break
+            if d.exists() and day != today and (d / COMPACTED_MARKER).exists():
+                shutil.rmtree(d, ignore_errors=True)
+                removed.append(d.name)
+        over = spool_size_mb(root) > max_mb
+    if removed:
+        _emit("spool_pruned", days=removed)
+    return {"removed": removed, "kept_uncompacted": kept_uncompacted, "over_cap": over}
+
+
+# --- the one daily clean-up (T-1551) -----------------------------------------------------------------------------------
+CLEANUP_NAME = "cleanup.json"
+CLEANUP_SCHEMA = "mm.spool_cleanup.v1"
+
+
+def cleanup_path(root: Path) -> Path:
+    """The record of the last clean-up: ``spool/cleanup.json`` (not a day folder, so pruning never touches it). The
+    storage survey reads it read-only for System > Storage (core/config/storage_stores.json ``cleanup``)."""
+    return Path(root) / "spool" / CLEANUP_NAME
+
+
+def clean_spool(root: Path, today: date, keep_days: int, compact: Callable[[date], object],
+                now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> dict:
+    """T-1551: enforce ``data.spool_keep_days`` (the one setting) on every past day, not only on the day a session ended.
+
+    A past day older than the rule without a ``.compacted`` marker (ticks spooled on a weekend, a day the engine was not
+    running at the close, a failed end of day) is first compacted to Parquet through ``compact`` (the store's verified
+    compaction); only then may ``prune_spool`` delete it. A day whose compaction fails stays, with its error in the
+    record. A compaction that verified no valid tick marks the day. Today is never touched. The result is written
+    atomically to ``cleanup.json`` and returned."""
+    base = Path(root) / "spool"
+    compacted: List[str] = []
+    failed: List[dict] = []
+    if base.is_dir():
+        for d in sorted(base.iterdir()):
+            try:
+                day = date.fromisoformat(d.name)
+            except ValueError:
+                continue
+            if not d.is_dir() or (today - day).days <= keep_days or (d / COMPACTED_MARKER).exists():
+                continue
+            try:
+                compact(day)
+                if not (d / COMPACTED_MARKER).exists():
+                    mark_compacted(root, day)        # the verified compaction found no valid tick to keep
+                compacted.append(d.name)
+            except Exception as exc:                 # one day's failure never stops the others
+                failed.append({"day": d.name, "error": f"{type(exc).__name__}: {str(exc)[:160]}"})
+    pruned = prune_spool(root, today, keep_days)
+    record = {"schema": CLEANUP_SCHEMA, "at": now().astimezone(timezone.utc).isoformat(), "day": today.isoformat(),
+              "keep_days": int(keep_days), "removed": pruned["removed"], "compacted_late": compacted,
+              "kept_uncompacted": pruned["kept_uncompacted"], "failed": failed, "ok": not failed,
+              "spool_mb": round(spool_size_mb(root), 1)}
+    base.mkdir(parents=True, exist_ok=True)
+    tmp = base / (CLEANUP_NAME + ".tmp")
+    tmp.write_text(json.dumps(record, separators=(",", ":")), encoding="utf-8")
+    os.replace(tmp, cleanup_path(root))
+    _emit("spool_cleaned", day=today.isoformat(), removed=len(pruned["removed"]), compacted_late=len(compacted),
+          failed=len(failed))
+    return record

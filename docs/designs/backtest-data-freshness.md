@@ -16,9 +16,9 @@ because the evening Kite jobs fetched it before the night fetch failed. It has i
 
 ### 1.1 What the backtest reads
 
-`mia/replay_lab/backtest/data.py` `Cache.candles(kind, symbol)` merges, by candle timestamp (later wins):
+`core/replay_lab/backtest/data.py` `Cache.candles(kind, symbol)` merges, by candle timestamp (later wins):
 
-1. the existing replay caches named in `mia/config/backtest.yaml` `data.existing`, which the backtest never writes:
+1. the existing replay caches named in `core/config/backtest.yaml` `data.existing`, which the backtest never writes:
    - day: `universe/day/{symbol}.json`, `minute_history/day/{file}.json`, `history/{file}_day.json`
    - 5minute: `universe/5minute/{symbol}.json`, `history/{file}_5minute.json`
    - minute: `minute_history/minute/{file}.json`, `universe/minute/{symbol}.json`, `history/{file}_minute.json`
@@ -125,7 +125,7 @@ calendar-based claim.
 - Kite session (https://kite.trade/docs/connect/v3/user/, retrieved 2026-10-24): the access token expires "at 6 AM on
   the next day (regulatory requirement)". It can be invalidated earlier by a logout or a master logout from Kite Web.
   A 01:30 IST job therefore depends on a token that can die at any moment after the evening.
-- Our schedule (`mia/market_schedule.py`, from the NSE circulars it cites): `day_bar_end` is the end of the CM
+- Our schedule (`core/market_schedule.py`, from the NSE circulars it cites): `day_bar_end` is the end of the CM
   post-close session (CAS era 16:00). `bars_final_at` = quiet-since close + `BAR_SETTLE_SECONDS` (300 s, UNCALIBRATED:
   no Kite document says when a bar is final). This is the one finality rule already in the code base (merged 24 Oct).
 - Reproducible research pipelines snapshot each ingestion. Zipline (https://zipline.ml4trading.io/bundles.html,
@@ -195,7 +195,7 @@ Order of preference for session D, best first:
 ## 3. Gaps in our system and the enhancement plan (priority order)
 
 Effort: S = under half a day, M = 1-2 days, L = more. Every change ships with tests that fail on today's behaviour.
-UI parts are Codex's lane (`mia/web`). Tests run in WSL as `docs/COMMANDS.md` describes.
+UI parts are Codex's lane (`core/web`). Tests run in WSL as `docs/COMMANDS.md` describes.
 
 ### P1. Coverage says what the data holds, not when the run finished
 
@@ -203,17 +203,17 @@ Gap: `covered_through` = run finish date (1.5). The page says "current through 2
 and the option ladder stop at 22 Oct.
 
 Build:
-- `mia/replay_lab/backtest/cli.py` / `engine.py`: the run writes a `data_coverage` block into `stats.json` and the gate
+- `core/replay_lab/backtest/cli.py` / `engine.py`: the run writes a `data_coverage` block into `stats.json` and the gate
   run row. Per layer and interval: the newest session used, the share of symbols at that session, the source mix
   (KITE_HISTORICAL / KITE_EVENING_CACHE / KITE_RESAMPLED_1M), the symbols stuck one or more sessions behind (count and
   the important ones by name: NIFTY 50, NIFTY BANK, NIFTY FIN SERVICE, INDIA VIX), and partial sessions (bar count
   below the schedule).
-- `mia/orchestrator/ideas/backtest_gate.py` `covered_through` and `mia/orchestrator/backtest_freshness.py`:
+- `core/orchestrator/ideas/backtest_gate.py` `covered_through` and `core/orchestrator/backtest_freshness.py`:
   `covered_through` = min(run date rule, newest session the regime benchmark and the F&O index underlyings have in
   full). New state `PARTIAL` with a plain sentence such as: "Results include Fri 23 Oct for stocks and daily bars;
   index 5-minute bars and option prices are only to Thu 22 Oct (last night's Kite fetch failed)." Gates warn and the
   owner decides (owner, 22 Oct): no verdict is blocked by this.
-- `mia/web/components/backtesting/backtest-screens.js` ("Results through" KPI): shows the date and the source, plus the
+- `core/web/components/backtesting/backtest-screens.js` ("Results through" KPI): shows the date and the source, plus the
   PARTIAL wording (Codex ticket, Playwright spec on mocked data with a fixed clock).
 
 Tests: `replay_lab/backtest/tests` (a fixture where the 5-minute index series is one session behind ->
@@ -232,11 +232,11 @@ Gaps:
   next trading night (Tue 27 Oct 01:30 for Fri 23 Oct), even if the owner logs in earlier.
 
 Build:
-- `mia/replay_lab/backtest/data.py` `_historical`: call `raise_if_session_invalid(response)` before the retry loop
+- `core/replay_lab/backtest/data.py` `_historical`: call `raise_if_session_invalid(response)` before the retry loop
   decides, and map `KiteSessionInvalid` to `SessionExpired`. Stop the run at once (exit 77, one reason).
 - The same file: wrap the catalogue call so a connection failure to market-data is reported in the T-1659
   dependency-down form.
-- `mia/batch_scheduler` (the runner): a `backtest_fetch` round that ended SESSION_EXPIRED or DEPENDENCY_DOWN is
+- `core/batch_scheduler` (the runner): a `backtest_fetch` round that ended SESSION_EXPIRED or DEPENDENCY_DOWN is
   retried at the next batch slot outside the blackout once the Kite session is valid again (the same login check the
   Kite jobs use), including weekend and holiday slots for the missed session. It must never start inside the night hold
   or the change freeze.
@@ -250,7 +250,7 @@ for the next valid-login slot and not for the next session only. Effort M. Risk 
 Gap: everything the backtest's own cache needs for session D waits until 01:30 on a token that may be gone. The
 evening jobs already prove the token is good at 16:15-16:56.
 
-Build: a new `backtest_tail` job in `mia/config/batches.yaml`: `replay_lab.backtest.cli fetch --session-tail`
+Build: a new `backtest_tail` job in `core/config/batches.yaml`: `replay_lab.backtest.cli fetch --session-tail`
 (newest session only: day, 5minute, minute for the fetch universe, plus the option ladder). Proposed slot 20:00 (an
 existing batch slot; network work at 2 requests/second, little CPU; the 22 Oct night fetch did 2,490 requests in
 22 min). `kite_heavy: true`, `depends_on: [market-data]`. Inside `fetch`, the recorded coverage is clamped:
@@ -269,7 +269,7 @@ Gap: on 23 Oct the backtest could have had 5-minute bars for 528 more stocks (Ki
 index underlyings (once minute_history keeps 15:15-15:29) and INDIA VIX (CSV on disk), all Kite data. It used none of
 them.
 
-Build: `mia/replay_lab/backtest/data.py`:
+Build: `core/replay_lab/backtest/data.py`:
 - `Cache` reads `vix/india_vix_{day,5minute}.csv` as an existing source for INDIA VIX.
 - A derived source for `5minute`: resample Kite 1-minute (`minute_history/minute`) for sessions after the newest own
   5-minute session, and only when the session's 1-minute bar count matches the schedule for that instrument class.

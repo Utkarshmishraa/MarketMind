@@ -1,6 +1,6 @@
 # Dependency vulnerability scan — 15 Oct 2026 (master prompt Part 10)
 
-Scanned what production installs, not the WSL test environment: `mia/requirements/runtime.lock.txt` and
+Scanned what production installs, not the WSL test environment: `core/requirements/runtime.lock.txt` and
 `signal-engine.optional.txt` (the python-api and signal-engine images) with **pip-audit 2.10.1**, the client lockfiles
 with **npm audit** (npm 10.8.2). The AIAD web app's lockfile has no advisories. Usage was checked inside the
 production image (`pip show` Required-by) and by searching every `.py` file for imports.
@@ -23,7 +23,7 @@ jusText, lxml, lxml_html_clean, RapidFuzz, regex, SQLAlchemy, sqlmodel, structlo
 Verified by importing every non-test module (385) inside the rebuilt python-api and signal-engine images: 0 failures;
 all eight containers healthy after the deploy (15 Oct ~22:50 IST).
 
-## Client (mia/web package-lock: 11 advisories)
+## Client (core/web package-lock: 11 advisories)
 
 | Package | Severity | Ships to production? | Action |
 |---|---|---|---|
@@ -34,5 +34,5 @@ all eight containers healthy after the deploy (15 Oct ~22:50 IST).
 
 ## Re-run
 `scratchpad` scripts were throwaway; the commands are: `npm audit --package-lock-only --json` in each client folder, and
-`pip-audit -r mia/requirements/runtime.lock.txt --no-deps --disable-pip` (pip-audit installed in a throwaway venv,
+`pip-audit -r core/requirements/runtime.lock.txt --no-deps --disable-pip` (pip-audit installed in a throwaway venv,
 never into the app images). Recommended monthly and before each promotion to main.

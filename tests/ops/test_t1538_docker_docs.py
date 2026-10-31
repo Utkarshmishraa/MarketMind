@@ -16,8 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 LIVE_DOCS = ["README.md", "AGENTS.md", "CLAUDE.md", "docs/OWNER-GUIDE.md", "docs/COMMANDS.md", "docs/ARCHITECTURE.md",
              "docs/OPERATIONS.md", "docs/DOCKER-LOCAL.md", "docs/PROJECT_CONTEXT.md", "docs/MONDAY_RUNBOOK.md",
              "docs/PERSONAL_TRADES.md", "docs/CODEX-ONBOARDING.md", "docs/BATCHES_AND_CALENDAR.md",
-             "docs/MIGRATION_CHECKLIST.md", "docs/architecture/routes-and-environments.md", "mia/README.md",
-             "mia/AGENTS.md", ".claude/skills/mm-deploy/SKILL.md", ".claude/skills/mm-live-check/SKILL.md"]
+             "docs/MIGRATION_CHECKLIST.md", "docs/architecture/routes-and-environments.md", "core/README.md",
+             "core/AGENTS.md", ".claude/skills/mm-deploy/SKILL.md", ".claude/skills/mm-live-check/SKILL.md"]
 UNPUBLISHED = r"(?:800\d|8766)\b"
 HOST_CURL = re.compile(r"curl(?:\.exe)?\s[^`\n]*?(?:localhost|127\.0\.0\.1|\[::1\])?:" + UNPUBLISHED)
 HOST_URL = re.compile(r"https?://(?:localhost|127\.0\.0\.1|\[::1\]):" + UNPUBLISHED + r"/")
@@ -63,7 +63,7 @@ def test_the_batch_job_table_is_generated_from_batches_yaml():
     spec = importlib.util.spec_from_file_location("batches_table", ROOT / "scripts" / "batches_table.py")
     table = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(table)
-    cfg = yaml.safe_load(read("mia/config/batches.yaml"))
+    cfg = yaml.safe_load(read("core/config/batches.yaml"))
     doc = read("docs/BATCHES_AND_CALENDAR.md")
     assert table.current(doc) == table.block(cfg), "run python scripts/batches_table.py --write"
     for job in cfg["jobs"]:

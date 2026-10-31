@@ -110,7 +110,7 @@ read-only fills/orders/positions over HTTP (`_local()` guard) and never calls Ki
 and capture. Orchestrator is not involved (no decision). The browser calls only Tracker (existing
 `trackerBaseUrl()` pattern in `lib/personal-trades.js`).
 
-New Tracker module `mia/trade_tracker/personal_analytics.py` (pure functions over normalised trades) + routes:
+New Tracker module `core/trade_tracker/personal_analytics.py` (pure functions over normalised trades) + routes:
 
 ```
 GET  /api/tracker/personal/analytics?period=today|week|month|all|custom&from=&to=&basis=net|gross
@@ -190,7 +190,7 @@ coverage; low-sample: tile value replaced by "needs n ≥ 20 (have k)".
 |---|---|---|---|
 | T-353a | MCP read-only tool allowlist + stop sending REST token + delete local CLI fallback (F-W5-1..4) | `mcp_sse_client.py`, `holdings_sync_service.py`, `candle_sync.py`, `requirements.txt` (Claude) | refuse 7 write/login names + unknown with 0 requests; allow 15 read names; drift test; existing R-004 tests green |
 | T-353b | Capture orders + EOD positions + capture_runs; fills range/orders/eod endpoints | `trade_journal.py`, `broker_positions.py`, `broker_controller.py` (Claude) | MockTransport Kite; idempotent re-run; missing-day row |
-| T-353c | Synthetic fixtures generator: seeded trades (options CE/PE, scale-in/out, partial fills, flips, overnight carry, expiry worthless/exercised, rejections, revenge/oversize/opening-minute patterns with known answers) + golden metric JSON | `mia/trade_tracker/tests/fixtures/personal_synth.py` (Claude) | determinism (seed → same sha256) |
+| T-353c | Synthetic fixtures generator: seeded trades (options CE/PE, scale-in/out, partial fills, flips, overnight carry, expiry worthless/exercised, rejections, revenge/oversize/opening-minute patterns with known answers) + golden metric JSON | `core/trade_tracker/tests/fixtures/personal_synth.py` (Claude) | determinism (seed → same sha256) |
 | T-353d | Reconciliation + FIFO round trips + charges (reuse `fills_basis`, `costs_for`; extend costs.yaml to all segments with source date) | `personal_analytics.py` (recon part), `config/costs.yaml` (Claude) | golden cases incl. UNRECONCILED, BASIS_UNKNOWN, expiry |
 | T-353e | Metrics + behaviour checks + config yaml | `personal_analytics.py`, `config/personal_analytics.yaml` (Claude) | each metric vs hand-computed fixture; min-n → null+LOW_SAMPLE; Wilson/bootstrap fixed seed |
 | T-353f | Tracker routes + Console import parser | `personal_trades.py` router, `personal_import.py` (Claude) | header variants, unknown header 422, duplicate/conflict rows, size cap, cross-site guard |

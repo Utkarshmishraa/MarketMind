@@ -22,7 +22,7 @@ Base rate: SEBI's FY25 study (press coverage, UNVERIFIED primary PDF) reports ~9
 - Weekly expiry: one benchmark index per exchange (NSE: NIFTY only) since 20 Nov 2024; NSE expiry weekday Tuesday from
   1 Sep 2025 (UNVERIFIED on nseindia.com); a holiday moves it to the previous trading day (MarketMind shows NIFTY weekly
   Mon 19 Oct because Tue 20 Oct is a holiday). BANKNIFTY is monthly-only.
-- Costs: already in `mia/config/costs.yaml` from primary sources: options STT 0.15% of premium on the sell side (NSE
+- Costs: already in `core/config/costs.yaml` from primary sources: options STT 0.15% of premium on the sell side (NSE
   FATAX73524, from 1 Apr 2026), NSE transaction charge 0.03553%, stamp 0.003% buy side, GST 18%.
 - Session: derivatives close 15:40 and F&O stocks' closing auction 15:15-15:35 from 3 Aug 2026 (already in
   `config/session_schedule.yaml` from NSE CMTR/74466 and FAOP/74467).

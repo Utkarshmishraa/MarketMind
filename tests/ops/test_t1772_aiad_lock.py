@@ -1,4 +1,4 @@
-"""T-1772: the AIAD image installs a hash-pinned lock built from aiad/pyproject.toml, so one commit always builds the
+"""T-1772: the AIAD image installs a hash-pinned lock built from ai/pyproject.toml, so one commit always builds the
 same packages (before: pip resolved pyproject's open ranges at build time). No Docker is called."""
 import re
 import tomllib
@@ -9,7 +9,7 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 ROOT = Path(__file__).resolve().parents[2]
-LOCK = ROOT / "aiad" / "requirements" / "runtime.lock.txt"
+LOCK = ROOT / "ai" / "requirements" / "runtime.lock.txt"
 PIN = re.compile(r"^([A-Za-z0-9._-]+)==([^\s\\]+)\s*\\?$")
 
 
@@ -36,7 +36,7 @@ def test_every_locked_package_is_pinned_with_hashes():
 
 
 def test_every_pyproject_dependency_is_locked_inside_its_range():
-    deps = tomllib.loads((ROOT / "aiad" / "pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
+    deps = tomllib.loads((ROOT / "ai" / "pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
     pins = locked()
     for dep in map(Requirement, deps):
         name = canonicalize_name(dep.name)
@@ -55,8 +55,8 @@ def test_ai_image_installs_only_the_hashed_lock():
     assert "COPY requirements/build.lock.txt /tmp/aiad-build.lock.txt" in ai
     build = next(l for l in ai.splitlines() if "-r /tmp/aiad-build.lock.txt" in l)
     assert "--require-hashes" in build and "--only-binary=:all:" in build
-    lock = (ROOT / "aiad" / "requirements" / "build.lock.txt").read_text(encoding="utf-8")
+    lock = (ROOT / "ai" / "requirements" / "build.lock.txt").read_text(encoding="utf-8")
     assert re.search(r"^setuptools==[\d.]+ \\\n\s+--hash=sha256:[0-9a-f]{64}$", lock, re.M)
     assert "aiad-requirements.txt" not in ai and "['project']['dependencies']" not in ai
     context = (ROOT / "deploy" / "docker" / "context-paths.txt").read_text(encoding="utf-8").split()
-    assert "aiad/requirements" in context   # the lock reaches the build context
+    assert "ai/requirements" in context   # the lock reaches the build context

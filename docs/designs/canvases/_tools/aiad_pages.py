@@ -1,6 +1,6 @@
 """T-404 AIAD canvas (Main, Phone, States, Teaching). Revised 8 Oct 2026 for docs/reviews/2026-10/ux-T-404-review.md.
-Run from this folder: python aiad_pages.py. Writes ../aiad/project/*. All figures are DEMO data.
-The provider orders shown are the forms AIAD_ANALYSIS_PROVIDERS accepts (aiad/providers/cli_agents.py provider_order:
+Run from this folder: python aiad_pages.py. Writes ../ai/project/*. All figures are DEMO data.
+The provider orders shown are the forms AIAD_ANALYSIS_PROVIDERS accepts (ai/providers/cli_agents.py provider_order:
 default "local" = cloud off); the canvas lets the reviewer preview three machines, the build shows the real one read-only."""
 import os
 
@@ -66,7 +66,7 @@ body = '''<div class="page">
 
       <sc-if value="{{isKb}}" hint-placeholder-val="{{false}}"><section class="card"><h3>Knowledge search <span class="from">?tab=knowledge&amp;symbol= links from MIA keep working</span></h3><p class="note" style="color:var(--mu);font-size:13px">Question, symbol, source type and "as of" time; results show title, date and two cited excerpts with links. Retrieval relevance is how close the text is to the question, not factual confidence.</p></section></sc-if>
 
-      <sc-if value="{{isRepo}}" hint-placeholder-val="{{false}}"><section class="card"><h3>Repository proposals</h3><p class="note" style="color:var(--mu);font-size:13px;margin:0 0 8px">Propose a patch in an attached repository. Proposing writes nothing. Apply writes to the repository (it can include mia/config).</p><button type="button" class="btn btn-off" aria-disabled="true">Apply: disabled during the change freeze 08:30-15:45 IST</button></section></sc-if>
+      <sc-if value="{{isRepo}}" hint-placeholder-val="{{false}}"><section class="card"><h3>Repository proposals</h3><p class="note" style="color:var(--mu);font-size:13px;margin:0 0 8px">Propose a patch in an attached repository. Proposing writes nothing. Apply writes to the repository (it can include core/config).</p><button type="button" class="btn btn-off" aria-disabled="true">Apply: disabled during the change freeze 08:30-15:45 IST</button></section></sc-if>
 
       <sc-if value="{{isReq}}" hint-placeholder-val="{{false}}"><section class="card" style="padding:0"><div class="lanehead"><span>Requests · today</span><span>Explain and Ask are kept for the retention window; Chat is not stored</span></div>
         <table class="tbl"><thead><tr><th>Time</th><th>Client</th><th>Capability</th><th>Answered by</th><th>Evidence as of</th><th>Data quality</th><th class="n">Seconds</th><th>Attempt path</th><th>Status</th></tr></thead><tbody>

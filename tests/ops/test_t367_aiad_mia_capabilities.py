@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 RUN_DOCKER = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8")
 # T-2159 (Structure B A1): the knowledge routes are in api/knowledge_routes.py, registered by app.py create_app
-AIAD_APP = "\n".join((ROOT / "aiad" / "src" / "aiad" / "api" / name).read_text(encoding="utf-8")
+AIAD_APP = "\n".join((ROOT / "ai" / "src" / "ai" / "api" / name).read_text(encoding="utf-8")
                      for name in ("app.py", "knowledge_routes.py"))
 SOURCES = ("*.py", "*.ts", "*.tsx", "*.js", "*.mjs")
 SKIP = re.compile(r"(^|/)(tests?|__tests__|node_modules|\.next)(/|$)")
@@ -35,10 +35,10 @@ ROUTES = {
 }
 # every intelligence request MIA sends: (file, the request text that names it, capability)
 INTELLIGENCE = [
-    ("mia/broker/src/services/ai_gateway.py", '"domain": "text", "task": "generate"', "text/generate"),
-    ("mia/ideas/aiad_text.py", '"domain": "text", "task": "generate"', "text/generate"),
-    ("mia/ideas/aiad_text.py", '"task": "answer_question"', "market/answer_question"),
-    ("mia/ideas/aiad_validation.py", '"domain": "market", "task": "explain_decision"', "market/explain_decision"),
+    ("core/broker/src/services/ai_gateway.py", '"domain": "text", "task": "generate"', "text/generate"),
+    ("core/ideas/aiad_text.py", '"domain": "text", "task": "generate"', "text/generate"),
+    ("core/ideas/aiad_text.py", '"task": "answer_question"', "market/answer_question"),
+    ("core/ideas/aiad_validation.py", '"domain": "market", "task": "explain_decision"', "market/explain_decision"),
 ]
 
 
@@ -51,7 +51,7 @@ def granted() -> list[str]:
 def mia_calls() -> set[str]:
     found = set()
     for pattern in SOURCES:
-        for f in (ROOT / "mia").rglob(pattern):
+        for f in (ROOT / "core").rglob(pattern):
             rel = f.relative_to(ROOT).as_posix()
             if not SKIP.search(rel):
                 found.update(PATH_RE.findall(f.read_text(encoding="utf-8", errors="replace")))

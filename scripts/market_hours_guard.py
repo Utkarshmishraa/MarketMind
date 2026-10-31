@@ -5,7 +5,7 @@ runs `--json`), so Windows and WSL ask the same rule.
 
 The rule is scripts/mm_policy.py day_window: deploy/ops.conf FREEZE_START / FREEZE_END (schedule anchors, resolved for
 the day: 08:15-15:45 on a regular day, Muhurat Sun 8 Nov 2026 13:20-15:50) on a day the session schedule
-(mia/shared/session.py over ops.conf CALENDAR_FILE) says is or may be a session. Fail safe, hold more never less: an
+(core/shared/session.py over ops.conf CALENDAR_FILE) says is or may be a session. Fail safe, hold more never less: an
 ops.conf without a valid window, an unknown or pending day's missing timings, or a missing reader hold the whole day.
 
     python3 scripts/market_hours_guard.py "release gate"     # exit 0 = go on, 2 = refused (message on stderr)

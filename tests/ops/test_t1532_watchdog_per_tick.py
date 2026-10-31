@@ -2,7 +2,7 @@
 the one parser (scripts/mm_policy.py), the ideas readiness probe (a `docker exec`) runs at most every
 READY_PROBE_EVERY_S while healthy, and ports and the hotfix lane's per-service facts come from the services.json rows.
 
-Before: redact() re-imported mia/shared/observability/redact.py on every call, read_ready() spawned
+Before: redact() re-imported core/shared/observability/redact.py on every call, read_ready() spawned
 `docker exec ideas python -c ...` every run, watchdog.ops_conf() was a second ops.conf parser (it cut any '#'),
 and scripts/hotfix_plan.py kept OWNED / PY_SUITE / PAGES / ALSO_IN tables outside services.json. No Docker is used.
 """
@@ -133,12 +133,12 @@ def test_watchdog_ports_come_from_one_place():
 
 def test_hotfix_plan_service_facts_are_the_services_json_rows():
     src = (ROOT / "scripts" / "hotfix_plan.py").read_text(encoding="utf-8")
-    assert '"mia/ideas/"' not in src and '"/personal-trades"' not in src   # no second per-service table
+    assert '"core/ideas/"' not in src and '"/personal-trades"' not in src   # no second per-service table
     assert hp.OWNED == {s["name"]: tuple(s["owns"]) for s in SERVICES}
-    assert hp.OWNED["ideas"] == ("mia/ideas/", "mia/backtest/", "mia/tests/")
-    assert not hasattr(hp, "ALSO_IN")   # T-1745: no file is copied into two images any more (the Desk logic is in mia/web)
-    assert hp.PY_SUITE == {"broker": ("mia/broker", "tests"), "ideas": ("mia", "ideas/tests"),
-                           "trades": ("mia", "trades/tests"), "market-data": ("mia", "market_data/tests")}
+    assert hp.OWNED["ideas"] == ("core/ideas/", "core/backtest/", "core/tests/")
+    assert not hasattr(hp, "ALSO_IN")   # T-1745: no file is copied into two images any more (the Desk logic is in core/web)
+    assert hp.PY_SUITE == {"broker": ("core/broker", "tests"), "ideas": ("core", "ideas/tests"),
+                           "trades": ("core", "trades/tests"), "market-data": ("core", "market_data/tests")}
     assert not hasattr(hp, "PAGES")   # T-2123: no browser smoke after a deploy; the check reads services.json itself
     for s in SERVICES:   # every owned prefix and also-copied file exists in the repository
         assert all((ROOT / prefix).is_dir() for prefix in s["owns"]), s["name"]

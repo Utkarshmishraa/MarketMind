@@ -14,8 +14,8 @@ Rules for every ticket:
 Test commands (run from the repository root inside WSL, as in `docs/COMMANDS.md`):
 - `PY` = `/opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider`
 - Orchestrator / Tracker: `cd mia && $PY orchestrator/tests/<file> trade_tracker/tests/<file>`
-- Athena API: `cd mia/athena/app/ai && $PY tests/<file>`
-- Dashboard JS: `node --test mia/tests/<file>.js`
+- Athena API: `cd core/athena/app/ai && $PY tests/<file>`
+- Dashboard JS: `node --test core/tests/<file>.js`
 - Athena client: the vitest suite in the WSL copy (the release gate runs it)
 
 Order: T-400.1 → T-400.2 → T-400.3 → (T-400.4, T-400.5, T-400.6, T-400.7, T-400.8 in parallel, disjoint files) →
@@ -27,13 +27,13 @@ T-400.9 → T-400.10 / T-400.11 → T-400.12 / T-400.13 / T-400.14.
 
 Why: the 1R base and the cash that fits must come from Kite, not from a typed number (design §3, input I-1, I-2).
 Today no route exposes funds. `get_margins` is on the MCP read-only allowlist
-(`mia/athena/app/ai/src/services/mcp_sse_client.py:38-43`), and Athena already GETs `https://api.kite.trade/user/margins` in the
+(`core/athena/app/ai/src/services/mcp_sse_client.py:38-43`), and Athena already GETs `https://api.kite.trade/user/margins` in the
 diagnostics probe (`broker_controller.py:234`).
 
 Files:
-- new `mia/athena/app/ai/src/services/margins_service.py`
-- `mia/athena/app/ai/src/controllers/broker_controller.py` (new `GET /broker/kite/margins`, next to `/broker/kite/positions` at line 358)
-- new `mia/athena/app/ai/tests/test_margins_route.py`
+- new `core/athena/app/ai/src/services/margins_service.py`
+- `core/athena/app/ai/src/controllers/broker_controller.py` (new `GET /broker/kite/margins`, next to `/broker/kite/positions` at line 358)
+- new `core/athena/app/ai/tests/test_margins_route.py`
 
 Build:
 - GET only (`/user/margins/equity`, Kite Connect v3), through the shared `kite_limiter` and `kite_auth_service`, like
@@ -53,7 +53,7 @@ Acceptance:
 - A 403 gives 503 with `SESSION_INVALID`.
 - A grep test shows no `place_order|modify_order|cancel_order` and no logging of the response text in the new files.
 
-Tests: `cd mia/athena/app/ai && $PY tests/test_margins_route.py tests/test_broker_positions.py`
+Tests: `cd core/athena/app/ai && $PY tests/test_margins_route.py tests/test_broker_positions.py`
 
 ---
 
@@ -61,13 +61,13 @@ Tests: `cd mia/athena/app/ai && $PY tests/test_margins_route.py tests/test_broke
 
 Why: today `risk_budget.yaml` `equity.manual_rupees: 300000` is the 1R base (source MANUAL). `build_budget` also invents
 numbers when a setting is missing (`risk_pct` 1.0, range 0.5/2.0, `daily_limit_r` 3.0, capital 4.0 percent:
-`mia/orchestrator/risk_budget.py:70-78, 99-104`). Design §4.1.
+`core/orchestrator/risk_budget.py:70-78, 99-104`). Design §4.1.
 
 Files:
-- `mia/orchestrator/risk_budget.py`, `mia/orchestrator/risk_budget_router.py`
-- `mia/config/risk_budget.yaml`
-- new `mia/orchestrator/capital_snapshot.py` (one row per IST date, stored through `Repository.connect()`)
-- `mia/orchestrator/tests/test_risk_budget.py`, new `mia/orchestrator/tests/test_capital_snapshot.py`
+- `core/orchestrator/risk_budget.py`, `core/orchestrator/risk_budget_router.py`
+- `core/config/risk_budget.yaml`
+- new `core/orchestrator/capital_snapshot.py` (one row per IST date, stored through `Repository.connect()`)
+- `core/orchestrator/tests/test_risk_budget.py`, new `core/orchestrator/tests/test_capital_snapshot.py`
 
 Build:
 - `equity.source_url` defaults to `http://127.0.0.1:8000/broker/kite/margins` (loopback only, as today).
@@ -101,44 +101,44 @@ Tests: `cd mia && $PY orchestrator/tests/test_risk_budget.py orchestrator/tests/
 Why: the user, 8 Oct 2026: "get them off completely". The removal list is design §10.
 
 Files (code and config):
-- `mia/config/guardrails.yaml:10-11` (delete both keys)
-- `mia/orchestrator/guardrails.py:66, 70-75, 99-104` (delete the `card_risk`, `daily_loss` and `trade_loss` rows; keep
+- `core/config/guardrails.yaml:10-11` (delete both keys)
+- `core/orchestrator/guardrails.py:66, 70-75, 99-104` (delete the `card_risk`, `daily_loss` and `trade_loss` rows; keep
   `trades_today` and `cooldown`)
-- `mia/orchestrator/risk_budget.py:79-85, 95-96, 109-114, 121-122` (no ceilings; effective = computed)
-- `mia/orchestrator/option_guide.py:58-63, 200-211` (budget from the risk budget: 1R available, see T-400.4)
-- `mia/orchestrator/ideas/levels.py:141-164` (sizing budget = 1R from the risk budget)
-- `mia/orchestrator/ideas/risk_gate.py:203-245` (delete `_personal_limit`, `_per_trade_risk`, `_daily_loss_remaining`;
+- `core/orchestrator/risk_budget.py:79-85, 95-96, 109-114, 121-122` (no ceilings; effective = computed)
+- `core/orchestrator/option_guide.py:58-63, 200-211` (budget from the risk budget: 1R available, see T-400.4)
+- `core/orchestrator/ideas/levels.py:141-164` (sizing budget = 1R from the risk budget)
+- `core/orchestrator/ideas/risk_gate.py:203-245` (delete `_personal_limit`, `_per_trade_risk`, `_daily_loss_remaining`;
   keep `REMOVED_CHECKS` so that an old config cannot revive them)
-- `mia/orchestrator/ideas/router.py:756-760` (the `/ideas/config` limits: `one_r_rupees`, `daily_budget_rupees` from the
+- `core/orchestrator/ideas/router.py:756-760` (the `/ideas/config` limits: `one_r_rupees`, `daily_budget_rupees` from the
   risk budget)
-- `mia/orchestrator/premarket_plan.py:106-146` (words from 1R and the daily budget)
-- `mia/orchestrator/risk.py:422-446` (`risk_today` from the daily budget, T-400.4)
-- `mia/trade_tracker/personal_trades.py:96-100, 699-716` (the daily alert reads the daily budget, T-400.9)
-- `mia/config/settings_registry.yaml:44-82` (delete `limits.per_trade_loss` and `limits.daily_loss`; new rows in T-400.13);
+- `core/orchestrator/premarket_plan.py:106-146` (words from 1R and the daily budget)
+- `core/orchestrator/risk.py:422-446` (`risk_today` from the daily budget, T-400.4)
+- `core/trade_tracker/personal_trades.py:96-100, 699-716` (the daily alert reads the daily budget, T-400.9)
+- `core/config/settings_registry.yaml:44-82` (delete `limits.per_trade_loss` and `limits.daily_loss`; new rows in T-400.13);
   `:4328` (delete "the rupee ceilings above, which still decide")
-- `mia/config/risk_budget.yaml:1-3` (header comment: no ceilings exist)
-- `mia/config/risk.yaml:5-9` (header comment: say that the test values are removed)
-- `aiad/src/aiad/intelligence/trade_desk.py:43` (string "the daily loss limit (Rs 2,500) is reached" → "your daily
+- `core/config/risk_budget.yaml:1-3` (header comment: no ceilings exist)
+- `core/config/risk.yaml:5-9` (header comment: say that the test values are removed)
+- `ai/src/aiad/intelligence/trade_desk.py:43` (string "the daily loss limit (Rs 2,500) is reached" → "your daily
   loss budget is used")
 
 Tests to update (they assert 1,500 / 2,500 as limits; replace with the computed values of design §11):
-`mia/orchestrator/tests/test_risk_budget.py:11,30,35-39,125,165,177,181`, `test_option_guide.py:63,133`,
+`core/orchestrator/tests/test_risk_budget.py:11,30,35-39,125,165,177,181`, `test_option_guide.py:63,133`,
 `test_personal_levels.py:21,242-247,258`, `test_picks.py:64`, `test_premarket_plan.py:47,62`,
 `test_semantic_rules.py:134`, `test_settings_overview.py:27,32,61,121,138`, `test_t362_fail_closed.py:105-106,286,364-368`,
-`test_invalid_inputs.py:430,547`; `mia/trade_tracker/tests/test_personal_trades.py:29,426-428,456`,
-`test_position_verdict.py:19,65`; `mia/tests/test_coach.js:9`.
+`test_invalid_inputs.py:430,547`; `core/trade_tracker/tests/test_personal_trades.py:29,426-428,456`,
+`test_position_verdict.py:19,65`; `core/tests/test_coach.js:9`.
 Leave alone: `test_risk_today.py:25-28` (1500.0 is a loss amount, not a limit), `test_personal_levels.py:77-86`
 (an INFY price of 1500), every `1500` / `2500` that is a delay, a price, a strike or a byte count.
 
 Acceptance:
-- `grep -rnE "per_trade_loss_rupees|daily_loss_rupees: *2500|\b1,?500\b.*(limit|budget|guardrail)|\b2,?500\b.*(limit|budget|guardrail)" mia aiad/src scripts`
+- `grep -rnE "per_trade_loss_rupees|daily_loss_rupees: *2500|\b1,?500\b.*(limit|budget|guardrail)|\b2,?500\b.*(limit|budget|guardrail)" mia ai/src scripts`
   finds nothing outside the board archive, the audit folder and the dated reviews.
 - New test `test_t400_no_test_limits.py`: `guardrails.load()` has no rupee keys, `build_budget` has no `ceilings` key,
   and `option_guide.budget` with a 1R of 3000 gives `effective` 3000 (not 1500).
 - The Morning Check "YOUR LIMITS AT A GLANCE" no longer prints 1500 or 2500 (`scripts/settings_overview.py glance_text`
   over the new registry).
 
-Tests: `cd mia && $PY orchestrator/tests trade_tracker/tests` and `node --test mia/tests/test_coach.js`
+Tests: `cd mia && $PY orchestrator/tests trade_tracker/tests` and `node --test core/tests/test_coach.js`
 
 ---
 
@@ -148,10 +148,10 @@ Why: design §5.6. The daily budget is computed from capital and the per-trade s
 loss and the open risk to the stops. Advisory only (D-006). No "stop the day" rule (R-100).
 
 Files:
-- new `mia/orchestrator/daily_budget.py` (pure)
-- `mia/orchestrator/risk.py` (`risk_today`)
-- `mia/orchestrator/risk_budget_router.py` (adds `GET /api/orchestrator/risk-day`)
-- new `mia/orchestrator/tests/test_daily_budget.py`
+- new `core/orchestrator/daily_budget.py` (pure)
+- `core/orchestrator/risk.py` (`risk_today`)
+- `core/orchestrator/risk_budget_router.py` (adds `GET /api/orchestrator/risk-day`)
+- new `core/orchestrator/tests/test_daily_budget.py`
 
 Build:
 - `daily_budget = daily_limit_r × 1R` (R from T-400.2).
@@ -176,8 +176,8 @@ Tests: `cd mia && $PY orchestrator/tests/test_daily_budget.py orchestrator/tests
 Why: design §5.1-5.5. Today `idea_sizing` sizes against the guardrail ceiling, ignores the cash available, and the UI
 shows the break-even hit rate before costs (`desk-model.js:563`, `ideas-view.js:1192`).
 
-Files: `mia/orchestrator/risk_budget.py` (`idea_sizing`, `item_sizing`), `mia/orchestrator/tests/test_risk_budget.py`,
-new `mia/orchestrator/tests/test_t400_sizing.py`
+Files: `core/orchestrator/risk_budget.py` (`idea_sizing`, `item_sizing`), `core/orchestrator/tests/test_risk_budget.py`,
+new `core/orchestrator/tests/test_t400_sizing.py`
 
 Build:
 - `lots_by_risk = floor(one_r_available / all_in_loss_per_lot)`, where all-in = gross to the stop + round-trip charges
@@ -206,8 +206,8 @@ Tests: `cd mia && $PY orchestrator/tests/test_t400_sizing.py orchestrator/tests/
 Why: design §5.7. A stop inside the normal bar range is likely to be hit by noise (Kaminski and Lo (2014) [L14]). Shown as
 a fact, with an advisory label when it is too tight or too wide.
 
-Files: new `mia/orchestrator/stop_check.py` (pure), `mia/orchestrator/ideas/router.py` (attach `stop_check` to entry
-cards), `mia/orchestrator/ideas/levels.py` (attach to personal levels), new `mia/orchestrator/tests/test_stop_check.py`
+Files: new `core/orchestrator/stop_check.py` (pure), `core/orchestrator/ideas/router.py` (attach `stop_check` to entry
+cards), `core/orchestrator/ideas/levels.py` (attach to personal levels), new `core/orchestrator/tests/test_stop_check.py`
 
 Build:
 - Inputs: the underlying invalidation distance in points, ATR(14, Wilder) of the setup timeframe (signal engine
@@ -230,11 +230,11 @@ Tests: `cd mia && $PY orchestrator/tests/test_stop_check.py`
 Why: design §6 and §5.8. These facts exist in `option_guide.py` but are not on the cards.
 
 Files:
-- `mia/orchestrator/option_guide.py` (export `time_facts(contract, entry, plan_exit, chain_leg, now)`)
-- new `mia/config/broker_rules.yaml` (dated, with source URLs): `zerodha.mis_square_off_ist.fo` and the auto
+- `core/orchestrator/option_guide.py` (export `time_facts(contract, entry, plan_exit, chain_leg, now)`)
+- new `core/config/broker_rules.yaml` (dated, with source URLs): `zerodha.mis_square_off_ist.fo` and the auto
   square-off charge (design §2 sources Z-1, Z-2)
-- `mia/config/settings_registry.yaml` (cover the new file; the registry guard test requires it)
-- new `mia/orchestrator/tests/test_time_facts.py`
+- `core/config/settings_registry.yaml` (cover the new file; the registry guard test requires it)
+- new `core/orchestrator/tests/test_time_facts.py`
 
 Build:
 - `dte_calendar`, `dte_trading` (holiday calendar), `expires_today`.
@@ -256,8 +256,8 @@ Tests: `cd mia && $PY orchestrator/tests/test_time_facts.py orchestrator/tests/t
 Why: design §5.9. This is the trader review must-fix 9 ("you hold BANKNIFTY OCT 56500 PE, opposite direction,
 correlated index").
 
-Files: new `mia/orchestrator/exposure.py` (pure), `mia/orchestrator/ideas/router.py` (attach `exposure` to entry cards),
-new `mia/orchestrator/tests/test_exposure.py`
+Files: new `core/orchestrator/exposure.py` (pure), `core/orchestrator/ideas/router.py` (attach `exposure` to entry cards),
+new `core/orchestrator/tests/test_exposure.py`
 
 Build:
 - Open positions come from the Tracker (`/api/tracker/personal/positions?status=open`). Unreadable → UNKNOWN, never "none".
@@ -278,8 +278,8 @@ Tests: `cd mia && $PY orchestrator/tests/test_exposure.py`
 
 Why: design §7. Exact, timely, not nagging.
 
-Files: `mia/trade_tracker/personal_trades.py` (`_check`, `_daily_limit_check`, new `_time_check`), `mia/config/alerts.yaml`
-(tiers), `mia/trade_tracker/tests/test_personal_trades.py`, new `mia/trade_tracker/tests/test_t400_alerts.py`
+Files: `core/trade_tracker/personal_trades.py` (`_check`, `_daily_limit_check`, new `_time_check`), `core/config/alerts.yaml`
+(tiers), `core/trade_tracker/tests/test_personal_trades.py`, new `core/trade_tracker/tests/test_t400_alerts.py`
 
 Build:
 - `STOP_NEAR`: when the distance to the current stop is at most 1 × ATR(14) of the setup timeframe (from the levels
@@ -302,8 +302,8 @@ Tests: `cd mia && $PY trade_tracker/tests/test_t400_alerts.py trade_tracker/test
 
 ## T-400.10 Orchestrator case file step 4 and the status strip (Codex, small)
 
-Files: `mia/orchestrator/dashboard/desk-model.js` (`sizingFacts`, step 4 at lines 551-571), `mia/orchestrator/dashboard/ideas-view.js:1188-1203`
-(the bug: it compares the 1-lot risk with the DAILY amount), `mia/tests/test_desk_model.js` (new or extended)
+Files: `core/orchestrator/dashboard/desk-model.js` (`sizingFacts`, step 4 at lines 551-571), `core/orchestrator/dashboard/ideas-view.js:1188-1203`
+(the bug: it compares the 1-lot risk with the DAILY amount), `core/tests/test_desk_model.js` (new or extended)
 
 Build: render exactly the step 4 lines in design §9.1 from the server blocks `sizing`, `stop_check`, `time_facts`,
 `exposure` and `/risk-day`. The client computes nothing that the server sends. Show "break-even after costs". Remove
@@ -312,14 +312,14 @@ Build: render exactly the step 4 lines in design §9.1 from the server blocks `s
 Acceptance: a fixture card renders the design §9.1 text line for line. A card without `sizing` shows "Lots that fit:
 UNAVAILABLE (reason)". No "1,500" or "2,500" appears.
 
-Tests: `node --test mia/tests/test_desk_model.js mia/tests/test_desk_poll.js`
+Tests: `node --test core/tests/test_desk_model.js core/tests/test_desk_poll.js`
 
 ---
 
 ## T-400.11 Personal trades page (Codex, small)
 
-Files: `mia/athena/app/client/components/personal/PersonalTrades.jsx`, `mia/athena/app/client/lib/personal-trades.js`,
-`mia/athena/app/client/tests/personal-trades.test.js`, `mia/athena/app/client/tests/personal-blotter.test.jsx`
+Files: `core/athena/app/client/components/personal/PersonalTrades.jsx`, `core/athena/app/client/lib/personal-trades.js`,
+`core/athena/app/client/tests/personal-trades.test.js`, `core/athena/app/client/tests/personal-blotter.test.jsx`
 
 Build: the design §9.2 lines (risk at the current stop in ₹ and R, R-multiple now, net after charges, the daily budget
 bar, time to plan exit, the discipline facts). Fixtures use budget 3000 instead of 1500.
@@ -346,9 +346,9 @@ Acceptance: the grep in T-400.3 finds nothing in `docs/` outside `docs/reviews/`
 
 ## T-400.13 Settings registry and Morning Check (Claude)
 
-Files: `mia/config/settings_registry.yaml`, `mia/orchestrator/settings_overview.py:459-471` (glance order),
-`scripts/settings_overview.py:44-50`, `mia/orchestrator/tests/test_settings_overview.py`,
-`mia/athena/app/client/tests/rules-and-limits.test.jsx`, `mia/athena/app/client/tests/ui-list-7oct.test.jsx`
+Files: `core/config/settings_registry.yaml`, `core/orchestrator/settings_overview.py:459-471` (glance order),
+`scripts/settings_overview.py:44-50`, `core/orchestrator/tests/test_settings_overview.py`,
+`core/athena/app/client/tests/rules-and-limits.test.jsx`, `core/athena/app/client/tests/ui-list-7oct.test.jsx`
 
 Build: new rows `limits.risk_pct` (glance `one_r`: "1R ₹3,000 = your setting 1 % (recommended 0.5-1 %) of the Kite
 start-of-day cash ₹3,00,000"), `limits.daily_limit_r` (glance `daily_budget`), `limits.capital_base` (glance: the source

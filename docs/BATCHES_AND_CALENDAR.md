@@ -1,11 +1,11 @@
 # Daily batches and the market event calendar (T-012, T-024)
 
-Both live in `mia/` and are configured in YAML; nothing (URLs, times, symbols) is hard-coded.
+Both live in `core/` and are configured in YAML; nothing (URLs, times, symbols) is hard-coded.
 
 | Piece | Code | Config | Runtime data (git-ignored) |
 |---|---|---|---|
-| Event calendar download (T-012) | `mia/market_events/` | `mia/config/market_events.yaml` | `mia/orchestrator/data/market_events/` (`MARKET_EVENTS_DIR` overrides) |
-| Batch scheduler (T-024) | `mia/jobs/` | `mia/config/batches.yaml` | `mia/orchestrator/data/batch_scheduler/state.json` (`BATCH_SCHEDULER_STATE` overrides) |
+| Event calendar download (T-012) | `core/market_events/` | `core/config/market_events.yaml` | `core/orchestrator/data/market_events/` (`MARKET_EVENTS_DIR` overrides) |
+| Batch scheduler (T-024) | `core/jobs/` | `core/config/batches.yaml` | `core/orchestrator/data/batch_scheduler/state.json` (`BATCH_SCHEDULER_STATE` overrides) |
 
 ## Market event calendar (T-012)
 
@@ -86,7 +86,7 @@ python -m jobs.cli status | list
   session. Failures retry `max_retries` times in the run and again on the next run.
 - A job whose module is not installed yet (`market_data.archive`, `backtest.tools.scoreboard` today) is
   SKIPPED with a reason, not failed, and re-checked next run.
-- Jobs run as `python -m module args` from `mia/`, with `{session}` substituted, killed (whole process group)
+- Jobs run as `python -m module args` from `core/`, with `{session}` substituted, killed (whole process group)
   after `timeout_seconds`. State is written after each job under an exclusive lock (`state.json.lock`).
 - Logging: `shared.observability` events `batch_job_start`, `batch_job_result`, `batch_runner_busy`,
   `batch_calendar_unverified`; job output goes to the jobs container's log (`docker logs marketmind-prod-jobs`).
@@ -95,7 +95,7 @@ python -m jobs.cli status | list
 
 Configured jobs (the close is `market_close_ist` in batches.yaml settings; generated, never edited by hand):
 
-<!-- batches-table: generated from mia/config/batches.yaml by scripts/batches_table.py; do not edit -->
+<!-- batches-table: generated from core/config/batches.yaml by scripts/batches_table.py; do not edit -->
 | Job | Module | When (IST) | Days | Catch-up | Timeout | Waits for |
 |---|---|---|---|---|---|---|
 | `replay_catalogue` | `backtest.tools.catalogue` | close + 30 min | trading days | latest | 10 min | market-data |

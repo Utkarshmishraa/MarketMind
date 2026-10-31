@@ -17,7 +17,7 @@
     guards [worktree|sha]     the guard manifest tests/guards.txt (every repo-wide check, ~1 min) on a commit's LF archive in
                               /dev/shm (T-1704); prints GUARDS PASSED <sha8>, the line agents hand back with. Any time.
     precheck <area>           scripts/precheck.sh client|python|ops|all (WSL)
-    test-js                   Desk/dashboard node tests: node --test mia/tests/*.js (WSL)
+    test-js                   Desk/dashboard node tests: node --test core/tests/*.js (WSL)
     deploy <sha> [service]    Docker deploy of a gated SHA, then the post-deploy check (T-2123, scripts/post_deploy_check.py:
                               each covered container healthy + its key HTTP reads, seconds; the "smoke" of the records
                               below); a failed check redeploys the last good SHA
@@ -345,7 +345,7 @@ function WatchDecisions([string]$service) {
     if ($seconds -le 0) { Say 'ideas watch off (DEPLOY_WATCH_SECONDS=0)'; return $null }
     # T-2309: the market schedule (the one hold rule, default window: cash open-30m to F&O close+5m) says in or off
     # session; an unanswered rule counts as in session (Held), so the watch waits for fast passes, never less
-    $session = if ((Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json')).Held) { 'in' } else { 'off' }
+    $session = if ((Get-MarketHoursHold -CalendarFile (Join-Path $repo 'core\config\market_calendar.json')).Held) { 'in' } else { 'off' }
     Say "watching ideas for up to $seconds s, $session session (errors roll back, slowness does not; stops early when clean)"
     $v = Invoke-MmDecisionsWatch -BaseUrl $ProdEnv.url -Container "$($ProdEnv.name)-ideas" -Seconds $seconds `
         -EverySeconds (& $num 'DEPLOY_WATCH_EVERY_SECONDS' 20) -ErrorReads (& $num 'DEPLOY_WATCH_ERROR_READS' 3) -FastFailures (& $num 'DEPLOY_WATCH_FAST_FAILURES' 2) `

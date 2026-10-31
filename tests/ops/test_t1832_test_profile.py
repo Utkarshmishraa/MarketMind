@@ -31,7 +31,7 @@ def test_test_container_is_only_in_the_test_profile_and_not_in_the_stack():
 
 
 def test_image_is_the_pinned_playwright_version_of_the_web_lock_file():
-    lock = json.loads((ROOT / "mia" / "web" / "package-lock.json").read_text(encoding="utf-8"))
+    lock = json.loads((ROOT / "core" / "web" / "package-lock.json").read_text(encoding="utf-8"))
     version = lock["packages"]["node_modules/playwright"]["version"]
     assert spec()["services"]["test"]["image"] == f"mcr.microsoft.com/playwright:v{version}-noble"
 

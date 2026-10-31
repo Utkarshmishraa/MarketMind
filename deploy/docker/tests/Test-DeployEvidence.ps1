@@ -225,7 +225,7 @@ try {
         $mmSrc -match [regex]::Escape('$script:Lane = $em.Lane; $script:LaneEvidence = "$evidence; $($em.Evidence)"') -and
         $mmSrc -match [regex]::Escape("`$a += @('-EmergencyReason', `$script:EmergencyReason)") -and
         $mmSrc -match [regex]::Escape("`$checkArgs += '--owner-approved'"))
-    $lockBytes = [System.Text.Encoding]::UTF8.GetBytes((((& git -C $repoRoot show "${lockHead}:aiad/requirements/runtime.lock.txt") -join "`n") + "`n"))
+    $lockBytes = [System.Text.Encoding]::UTF8.GetBytes((((& git -C $repoRoot show "${lockHead}:ai/requirements/runtime.lock.txt") -join "`n") + "`n"))
     $want = (Get-FileHash -Algorithm SHA256 -InputStream ([System.IO.MemoryStream]::new($lockBytes))).Hash.ToLowerInvariant()
     Check "deploy-log.tsv: the AIAD lock digest is the committed file's sha256 ($($c2[7]))" ($c2[7] -eq "aiad-lock sha256:$want")
 

@@ -5,7 +5,7 @@ the spec `docs/designs/T-1394-layout-system.md` (sections 2, 2.1, 2.2, 3, 5, 6.1
 `docs/designs/T-1394-mockup/index.html`. Owner, 23 Oct: "Make sure entire UI changes are made including AIAD screen, no
 duplicate information on multiple screens, layout should be followed, no existing feature should be removed."
 
-Guard: none since 30 Oct 2026. `mia/web/tests/e2e/t1394-feature-inventory.spec.ts` read `t1394-feature-inventory.json`
+Guard: none since 30 Oct 2026. `core/web/tests/e2e/t1394-feature-inventory.spec.ts` read `t1394-feature-inventory.json`
 next to it and checked the key controls and facts below on the app (mocked backends, fixed clock); the Playwright slimming
 of 30 Oct (commit `a4695626`) deleted the spec although `docs/reviews/2026-10-30-playwright-inventory.md` marked it KEEP.
 The JSON is still kept current: as each page moves, update the selector in the JSON to the item's new place. Never delete an item: an item leaves only with an owner decision recorded
@@ -309,7 +309,7 @@ Endpoints: `market/indices`, `broker/kite/dashboard/{indices,members,quotes}`, `
 | DESKW-04 | `?focus=<id>` alert focus → card flash / "No active alerts" | iframe | Alert box → Desk | MERGED (Alert box) |
 | DESKW-05 | "Orchestrator unreachable since HH:MM · positions UNKNOWN" | page | kept on the Desk page (one line instead of the frame); T-1645: on the React Desk it is the state line "Orchestrator DOWN · rows as of HH:MM · retrying" over the last rows (`t1607-react-desk-reads.spec.ts`) | KEPT (T-1401) |
 
-## 4. Desk (`mia/orchestrator/dashboard/index.html` + `desk-*.js`; T-1401: only inside the web shell, the stand-alone mode is retired, owner 23 Oct)
+## 4. Desk (`core/orchestrator/dashboard/index.html` + `desk-*.js`; T-1401: only inside the web shell, the stand-alone mode is retired, owner 23 Oct)
 
 Endpoints: `monitor?view=desk`, `picks`, `observed-signals`, `premarket-plan`, `session/mode`, `risk-budget`, `risk-day`,
 `ideas`, `ideas/config`, `inbox`, `test-mode`, `alerts/history`, `desk/day-policy`, `nifty-context`, `family-evidence`,
@@ -317,12 +317,12 @@ Endpoints: `monitor?view=desk`, `picks`, `observed-signals`, `premarket-plan`, `
 
 **T-1645 (owner 24 Oct 2026: "everything old should be removed", "retire and delete old screen now"):** the old Desk
 page (`index.html`, `desk-v2.js`, its CSS and panel scripts) is deleted; every DESK row below now lives in the React Desk
-at `/orchestrator` (`mia/web/components/desk`). The guard `mia/web/tests/e2e/t1394-feature-inventory.json` checks each
+at `/orchestrator` (`core/web/components/desk`). The guard `core/web/tests/e2e/t1394-feature-inventory.json` checks each
 item there; an item drawn only in its own state (the alert-load, entries, backtest and loose-alerts lines, the tour chip,
 read-only, the list foot, the alert cap) names the React Desk spec that proves it (`provenBy`). DESK-06 (the Insight pill)
 is retired: its source, the old layout's provider badge, was never updated after 21 Oct, so it never showed; the
 Insight data status is the shell's Market and status panel. The facts of each card are pinned against the old Desk's
-own output, captured before it was deleted (`mia/web/tests/fixtures/t1645-old-desk-*.json`).
+own output, captured before it was deleted (`core/web/tests/fixtures/t1645-old-desk-*.json`).
 
 | ID | Feature | Today where | After where | Status |
 |---|---|---|---|---|

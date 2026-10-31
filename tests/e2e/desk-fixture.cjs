@@ -90,9 +90,9 @@ const stagedIdea = item => ({...item, payload: {...item.payload, backtest_gate: 
 const feEdge = (group, label, measure, ns, ci, n, sessions, dev) => ({group, group_label: label, measure_name: 'underlying T1 before stop (live rules, B0)', no_skill_basis: 'timed driftless walk with the same distances (SIMULATED)',
   verdict: ci[1] + 0.005 < ns ? 'BELOW_CHANCE' : ci[0] - 0.005 > ns ? 'ABOVE_CHANCE' : 'AT_CHANCE', verdict_reason: 'SIMULATED (symmetric 95 % interval rule)', measure, no_skill_rate: ns, ci, ci_rounding: 0.005, n, sessions, split: 'held_out', layer: 'MODELLED', as_of: '2026-10-16',
   source: 'SIMULATED fixture study', study: 'SIMULATED', variant: 'B0', development: dev, history: []});
-const familyEvidence = () => ({never_a_gate: true, min_n: 30, basis_file: 'mia/config/family_basis.yaml', note: 'SIMULATED fixture',
+const familyEvidence = () => ({never_a_gate: true, min_n: 30, basis_file: 'core/config/family_basis.yaml', note: 'SIMULATED fixture',
   verdict_rule: 'SIMULATED: below only when the 95 % interval is under the no-skill rate, above only when it is over it; else no edge shown.',
-  families: {STAGED_BREAKOUT: {family: 'STAGED_BREAKOUT', label: 'Staged option breakout (CE)', basis: 'rules fitted to 15 alerts of an external app', source: 'mia/config/ideas.yaml staged (SIMULATED)',
+  families: {STAGED_BREAKOUT: {family: 'STAGED_BREAKOUT', label: 'Staged option breakout (CE)', basis: 'rules fitted to 15 alerts of an external app', source: 'core/config/ideas.yaml staged (SIMULATED)',
     status: 'MEASURED_BELOW_CHANCE', primary_group: 'stock',
     edge: feEdge('STOCK_CE', 'stock CE entries', 0.559, 0.603, [0.53, 0.59], null, 8, {verdict: 'BELOW_CHANCE', measure: 0.538, no_skill_rate: 0.593, ci: [0.50, 0.57], n: null, sessions: 25, split: 'development', layer: 'MODELLED', as_of: '2026-10-16'}),
     groups: {stock: feEdge('STOCK_CE', 'stock CE entries', 0.559, 0.603, [0.53, 0.59], null, 8, null), NIFTY: feEdge('NIFTY', 'NIFTY staged entries (CE and PE together)', 0.464, 0.519, [0.43, 0.50], 690, 121, null)}}}});
@@ -214,7 +214,7 @@ function handle(req, res) {
   requests.push(p + u.search);
   if (p === '/__fixture/latency') { try { latency = JSON.parse(u.searchParams.get('ms') || '{}') || {}; } catch { latency = {}; } arrivals.length = 0; return json(res, {latency}); }
   // T-1645: the old Desk page and its files (index.html, desk-v2.js, the /__shell and /__frame stand-ins) are deleted; this
-  // fixture is only the React Desk's SIMULATED backend now (the app's proxy sends /api/... here, mia/web/tests/e2e/support/react-desk.ts)
+  // fixture is only the React Desk's SIMULATED backend now (the app's proxy sends /api/... here, core/web/tests/e2e/support/react-desk.ts)
   if (p === '/__fixture/slowmon') { slowMonitor = u.searchParams.get('on') === '1'; return json(res, {slowMonitor}); }
   if (p === '/__fixture/t603') { t603 = u.searchParams.get('on') === '1'; t603More = u.searchParams.get('more') === '1'; return json(res, {t603, t603More}); }
   if (p === '/__fixture/t612') { t612 = u.searchParams.get('on') === '1'; return json(res, {t612}); }

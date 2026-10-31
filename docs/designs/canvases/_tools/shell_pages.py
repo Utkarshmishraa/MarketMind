@@ -1,6 +1,6 @@
 """T-394 app shell canvas (Main, Phone, States, Teaching). Revised 8 Oct 2026 for docs/reviews/2026-10/ux-T-394-review.md
-and the shipped shell v2 phase 1 (mia/athena/app/client/components/shell-v2). Run from this folder: python shell_pages.py.
-Writes ../app-shell/project/*. All figures are DEMO data; every time and rule is read from mia/config (cited inline)."""
+and the shipped shell v2 phase 1 (core/athena/app/client/components/shell-v2). Run from this folder: python shell_pages.py.
+Writes ../app-shell/project/*. All figures are DEMO data; every time and rule is read from core/config (cited inline)."""
 import json
 
 import ds_build
@@ -59,7 +59,7 @@ a.pill{text-decoration:none;min-height:24px}
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:45}
 '''
 
-# Strip content per preview time. Every time comes from mia/config: session_schedule.yaml era NSE-CAS-2026-08
+# Strip content per preview time. Every time comes from core/config: session_schedule.yaml era NSE-CAS-2026-08
 # (CM_CAS preopen 09:00-09:15, continuous to 15:15, auction 15:15-15:35; FO preopen 09:00-09:08, continuous to 15:40;
 # INDEX frozen 15:15-15:35, close known 15:35; index_option_expiry_instant 15:30), risk.yaml (opening no-trade 15 min,
 # last_new_entry_time_ist 14:45), early_exit.yaml last_exit_ist 15:15 (policy), broker_rules.yaml MIS F&O 15:26
@@ -246,7 +246,7 @@ write(F, 'Phone.dc.html', page('Shell phone', pbody, pscript, 390, 844))
 # ---------------------------------------------------------------- states
 gen_states.write(F, {
     'title': 'Shell states', 'h1': 'App shell: states of the strip and navigation',
-    'intro': 'The shell is the one place that tells the trader whether the system can be trusted right now: the session phase from the exchange calendar, the Kite login, the oldest quote age, the mode and the device. Every page inherits these states. Times are read from mia/config, never typed into the UI.',
+    'intro': 'The shell is the one place that tells the trader whether the system can be trusted right now: the session phase from the exchange calendar, the Kite login, the oldest quote age, the mode and the device. Every page inherits these states. Times are read from core/config, never typed into the UI.',
     'lanes_title': 'Session phase in the strip (from the exchange calendar, never the browser clock alone)',
     'lanes': [
         ['Trading day', 'session_schedule.yaml era NSE-CAS-2026-08 · risk.yaml · early_exit.yaml · broker_rules.yaml', True, [

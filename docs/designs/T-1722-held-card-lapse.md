@@ -58,7 +58,7 @@ The same exit and notice events of a not-held idea are lapsed at the end of the 
 90 rows); the held ones stay.
 
 Live `GET /api/orchestrator/inbox?mode=live&limit=200` (the Desk's `deskInbox` dataset, polled every 60 s,
-`mia/web/hooks/query-core.ts`), Sat 24 Oct ~13:45 IST:
+`core/web/hooks/query-core.ts`), Sat 24 Oct ~13:45 IST:
 
 | | rows | body bytes | share |
 |---|---|---|---|
@@ -73,7 +73,7 @@ in `FULL_STATUSES` (`orchestrator/ideas/router.py`): about 7.3 KB per held row a
 Every full option row also joins the one batched Kite quote request per annotate call.
 
 What the Desk does with those rows: nothing. The React Desk and the Charts list use this read only for
-`decidedEntriesToday` (`mia/orchestrator/dashboard/desk-rows.js`), which keeps today's rows only; the held lane comes
+`decidedEntriesToday` (`core/orchestrator/dashboard/desk-rows.js`), which keeps today's rows only; the held lane comes
 from `/monitor`, which already reads today only (T-1703). On Saturday all 144 held rows are fetched, annotated, sent
 and thrown away by the client.
 
@@ -157,7 +157,7 @@ If the owner prefers no approval-rule change now: ship D (page only) and the fin
   helper; no second cutoff table.
 - Files: `orchestrator/ideas/monitor.py` (window helper), `orchestrator/ideas/router.py` (`approval_decision` held
   branch and finding 1, `FULL_STATUSES` use in the inbox list, the approve route's `check_before_approval` call),
-  `mia/config/risk.yaml` comment and the settings registry entry with the owner's quote, docs/DECISIONS.md.
+  `core/config/risk.yaml` comment and the settings registry entry with the owner's quote, docs/DECISIONS.md.
 - Tests (fixed clock): a held ACTIVATED card is OVERRIDE at +10 min and REFUSED at +31 min and on the next session;
   a held TRAILING_STOP_HIT card is REFUSED at any time; the held paper track and day review still list the card as
   held; the inbox list row of an out-of-window held card is the light shape; `test_t1680_list_reads.py` still passes.

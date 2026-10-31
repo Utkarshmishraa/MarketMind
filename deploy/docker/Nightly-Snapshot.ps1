@@ -10,7 +10,7 @@
   T-989: Windows runs a missed 04:30 task when the laptop wakes (-StartWhenAvailable). Started inside 08:45-15:45 IST
   on a trading day, the snapshot would load the live machine's disk during the session, so the script then takes no
   snapshot, appends a "skipped" line to nightly.jsonl and exits 0; the next night's 04:30 run takes it. Trading days
-  come from mia\config\market_calendar.json (the NSE holiday list the batch scheduler uses): a weekday that is not a
+  come from core\config\market_calendar.json (the NSE holiday list the batch scheduler uses): a weekday that is not a
   listed holiday. A calendar that is missing, unreadable or for another year counts every weekday as a trading day
   (fail safe, as shared.session's UNKNOWN). -Now, -SnapshotRoot, -CalendarFile and -RunDockerScript exist for the
   fixed-clock test (deploy\docker\tests\Test-NightlySnapshotHold.ps1).
@@ -45,7 +45,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $snapRoot = if ($SnapshotRoot) { $SnapshotRoot } else { Join-Path $root 'local-data\snapshots' }
-if (-not $CalendarFile) { $CalendarFile = Join-Path $root 'mia\config\market_calendar.json' }
+if (-not $CalendarFile) { $CalendarFile = Join-Path $root 'core\config\market_calendar.json' }
 if (-not $RunDockerScript) { $RunDockerScript = Join-Path $PSScriptRoot 'Run-Docker.ps1' }
 New-Item -ItemType Directory -Path $snapRoot -Force | Out-Null
 $log = Join-Path $snapRoot 'nightly.jsonl'

@@ -28,36 +28,36 @@ PY = ("-q", "-p", "no:cacheprovider")
 MIA_DIRS = ("trades/tests", "shared/observability/tests", "collector/tests", "strategy_lab/tests",
             "data_quality/tests", "data_backup/tests")
 REGISTRATIONS = {
-    "clientbuild": ("2", (), ("run", "mia-client production build", "$WEB/mia/web", "env", "NEXT_TELEMETRY_DISABLED=1",
+    "clientbuild": ("2", (), ("run", "mia-client production build", "$WEB/core/web", "env", "NEXT_TELEMETRY_DISABLED=1",
                               "AI_PORT=9", "ORCHESTRATOR_PORT=9", "TRACKER_PORT=9", "timeout", "900",
                               "./node_modules/.bin/next", "build")),
-    "orch": ("1", (), ("run", "orchestrator+replay", "$WORK/mia", "MIA_PY", "-m", "pytest", "ideas/tests", *PY)),
+    "orch": ("1", (), ("run", "orchestrator+replay", "$WORK/core", "MIA_PY", "-m", "pytest", "ideas/tests", *PY)),
     # T-1132: same job, deps and command; its slot weight follows the market hours (owner 24 Oct: no visual regression)
     "cliente2e": (None, ("clientbuild",), ("client_e2e",)),
-    "server": ("1", (), ("run", "server", "$WORK/mia/broker", "MIA_PY", "-m", "pytest", "tests", *PY,
+    "server": ("1", (), ("run", "server", "$WORK/core/broker", "MIA_PY", "-m", "pytest", "tests", *PY,
                          "-k", "not native_windows")),
-    **{f"mia{k}": ("1", (), ("run", f"mia-{d}", "$WORK/mia", "MIA_PY", "-m", "pytest", d, *PY))
+    **{f"mia{k}": ("1", (), ("run", f"mia-{d}", "$WORK/core", "MIA_PY", "-m", "pytest", d, *PY))
        for k, d in enumerate(MIA_DIRS, 1)},
-    "insight": ("1", (), ("run", "insight_data", "$WORK/mia", "MIA_PY", "-m", "pytest", "market_data/tests", *PY)),
-    "aiad": ("1", (), ("run", "aiad", "$WORK/aiad", "env", "PYTHONPATH=$WORK/aiad/src", "AIAD_PY", "-m", "pytest",
+    "insight": ("1", (), ("run", "insight_data", "$WORK/core", "MIA_PY", "-m", "pytest", "market_data/tests", *PY)),
+    "aiad": ("1", (), ("run", "aiad", "$WORK/ai", "env", "PYTHONPATH=$WORK/ai/src", "AIAD_PY", "-m", "pytest",
                        "tests", *PY)),
     "djs": ("1", (), ("dashboard_js",)),
     "ops": ("1", (), ("run", "ops policy + go/no-go", "$WORK", "MIA_PY", "-m", "pytest", "tests/ops", *PY)),
-    "vitest": ("1", (), ("run", "mia-client vitest", "$WEB/mia/web", "timeout", "600", "./node_modules/.bin/vitest",
+    "vitest": ("1", (), ("run", "mia-client vitest", "$WEB/core/web", "timeout", "600", "./node_modules/.bin/vitest",
                          "run")),
     # T-979, owner 24 Oct 2026: the image build became the COPY-source check on the deploy's build context
     # (tests/ops/test_t979_gate_docker_images.py)
     "dockerctx": ("1", (), ("docker_context",)),
 }
 
-TIMING = """mia/ideas/tests/test_shutdown.py
-mia/ideas/tests/test_t262_monitor_load.py mia/ideas/tests/test_t374_reliability.py
-mia/ideas/tests/test_t412_t262_followup.py mia/ideas/tests/test_t530_loop_stall.py
-mia/ideas/tests/test_t566_inbox_diet.py mia/ideas/tests/test_ws_a_http.py
-mia/trades/tests/test_live_ticks.py mia/trades/tests/test_t261_health_ready.py
-mia/collector/tests/test_scanner.py mia/market_data/tests/test_option_quote.py
-mia/broker/tests/test_v14_session_today_cache.py
-mia/ideas/tests/test_t1515_endpoint_budget.py mia/market_data/tests/test_t1086_off_market_last_session.py""".split()
+TIMING = """core/ideas/tests/test_shutdown.py
+core/ideas/tests/test_t262_monitor_load.py core/ideas/tests/test_t374_reliability.py
+core/ideas/tests/test_t412_t262_followup.py core/ideas/tests/test_t530_loop_stall.py
+core/ideas/tests/test_t566_inbox_diet.py core/ideas/tests/test_ws_a_http.py
+core/trades/tests/test_live_ticks.py core/trades/tests/test_t261_health_ready.py
+core/collector/tests/test_scanner.py core/market_data/tests/test_option_quote.py
+core/broker/tests/test_v14_session_today_cache.py
+core/ideas/tests/test_t1515_endpoint_budget.py core/market_data/tests/test_t1086_off_market_last_session.py""".split()
 # owner 24 Oct 2026: the last two failed gate c5fc7ebb under parallel load (wall-clock asserts), so they joined the list
 
 FAIL_ORDER = ("orch insight mia1 mia2 mia3 mia4 server aiad vitest clientbuild cliente2e djs "
@@ -79,9 +79,9 @@ def test_every_pre_t929_suite_is_registered_with_its_old_command(tmp_path):
         assert job is not None, f"gate job {jid} is no longer registered"
         assert job.command == command, (jid, job.command)
         assert job.deps == deps and (weight is None or job.weight == weight), job
-    # T-811: node --test runs every mia/tests/*.js file of the commit (a hand-kept list let stale fixtures go unseen)
-    js = tuple(sorted(f"tests/{p.name}" for p in (ROOT / "mia" / "tests").glob("*.js")))
-    assert js and table.jobs["nodetest"].command == ("run", "orchestrator dashboard (node --test)", "$WORK/mia", "node",
+    # T-811: node --test runs every core/tests/*.js file of the commit (a hand-kept list let stale fixtures go unseen)
+    js = tuple(sorted(f"tests/{p.name}" for p in (ROOT / "core" / "tests").glob("*.js")))
+    assert js and table.jobs["nodetest"].command == ("run", "orchestrator dashboard (node --test)", "$WORK/core", "node",
                                                      "--test", *js)
 
 
@@ -89,19 +89,19 @@ def test_every_pre_t929_suite_is_registered_with_its_old_command(tmp_path):
 def test_a_timing_file_leaves_the_parallel_run_and_runs_serially_with_the_same_args(tmp_path):
     # the parallel part ignores the timing file and the step-0 guard; the serial phase runs the timing file alone with
     # the suite's own args, so the set of tests and their arguments are unchanged
-    slow, guard = "mia/ideas/tests/test_shutdown.py", "mia/ideas/tests/test_no_date_today.py"
+    slow, guard = "core/ideas/tests/test_shutdown.py", "core/ideas/tests/test_no_date_today.py"
     table = job_table(tmp_path, timing=[slow], guards=[guard])
     ignore_guard = "--ignore=ideas/tests/test_no_date_today.py"
-    assert table.jobs["orch"].command == ("run_part", "orchestrator+replay", "p1", "$WORK/mia", "MIA_PY", "-m", "pytest",
+    assert table.jobs["orch"].command == ("run_part", "orchestrator+replay", "p1", "$WORK/core", "MIA_PY", "-m", "pytest",
                                           "ideas/tests", *PY, ignore_guard,
                                           "--ignore=ideas/tests/test_shutdown.py")
-    assert table.timing_runs == {"orch": ("run_timing", "orchestrator+replay", "$WORK/mia", "1", "MIA_PY", "1",
+    assert table.timing_runs == {"orch": ("run_timing", "orchestrator+replay", "$WORK/core", "1", "MIA_PY", "1",
                                           "ideas/tests/test_shutdown.py", *PY, ignore_guard)}
 
 
 # Owner 24 Oct 2026 (lean release gate): visual regression and screenshots, the informational mutation floor, the
 # Docker image build (the deploy builds them) and the second run of the ADR-8 import tests are out of the gate too.
-RETIRED = ("aiadbuild", "aiadtsc", "aiad-web", "aiad/apps/web", "NEXT_PUBLIC_AIAD_URL", "AIAD_WEB",
+RETIRED = ("aiadbuild", "aiadtsc", "aiad-web", "ai/apps/web", "NEXT_PUBLIC_AIAD_URL", "AIAD_WEB",
            "visual regression", "visual-regression", "SHOTS=", "e2e-shots", "mutation_floor", "MUTATION_FLOOR",
            "compose --project-name", " build >>", "pysuite adr8")
 
@@ -129,7 +129,7 @@ def test_timing_files_and_failed_suite_order_are_unchanged(tmp_path):
 @linux
 def test_shards_run_the_suite_command_and_only_the_start_order_changes(tmp_path):
     one, three = job_table(tmp_path / "one"), job_table(tmp_path / "three", shards=3)
-    label, mia = "orchestrator+replay", "$WORK/mia"
+    label, mia = "orchestrator+replay", "$WORK/core"
     # collection = the suite's own target and args; each shard = the same args on its files; the aggregate keeps the
     # suite's id and label, so its verdict line and FAIL_ORDER slot are the old ones
     assert three.jobs["orch-plan"].command == ("shard_plan", "orch", label, mia, "3", "1", "MIA_PY", "ideas/tests",

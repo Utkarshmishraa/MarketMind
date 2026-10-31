@@ -16,7 +16,7 @@ candidates; I approve each change before it goes live."
 - Candidate cards.
 
 ## Placement (decisions domain, no second engine)
-- `mia/orchestrator/alert_review.py`: the tagger, its storage, the board view and the CLI.
+- `core/orchestrator/alert_review.py`: the tagger, its storage, the board view and the CLI.
   - Inputs: paper-ledger LIVE rows, idea_events / idea_notify_log / idea_alert_snapshots, the successor chain
     (`store.successor_id`), and the archived 1-minute bars (`series.bars_from_kite` -> `bar_source.resample`, ATR from
     `market_contracts.indicators.atr`).
@@ -37,7 +37,7 @@ candidates; I approve each change before it goes live."
 
 ## Rules
 - The tags are review labels. No gate, policy or risk module imports the tagger (guard test), and nothing writes
-  `mia/config` from it.
+  `core/config` from it.
 - Definitions and cuts are pre-registered in `docs/reviews/2026-10/t1343-flaw-tags-v1-prereg.md`.
   - Every cut is UNCALIBRATED (settings registry `alerts.alert_review_cuts`).
   - A changed cut is a new tag version.

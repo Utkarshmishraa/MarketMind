@@ -4,7 +4,7 @@ Source: docs/reviews/2026-10/21-market-expert-round2.md (advisor decisions, foll
 
 ## 1. Option volume/OI units (T-345)
 - Insight `totalTradedVolume` / `openInterest` are UNITS (contracts x lot). risk.py compares them with limits documented in lots (min_option_volume 100, min_option_oi 500), so the check never bound for NIFTY.
-- `mia/orchestrator/pipeline.py`: `units_to_lots(units, lot_size)` divides by `facts.lot_size` from the fresh Kite contract facts already read there. A missing or non-positive lot size gives None, which risk.py reads as OPTION_VOLUME/OI_UNAVAILABLE (fail-safe, as before). risk.py is unchanged. The option evidence keeps the raw units and adds `lot_size`, `volume_lots`, `open_interest_lots`.
+- `core/orchestrator/pipeline.py`: `units_to_lots(units, lot_size)` divides by `facts.lot_size` from the fresh Kite contract facts already read there. A missing or non-positive lot size gives None, which risk.py reads as OPTION_VOLUME/OI_UNAVAILABLE (fail-safe, as before). risk.py is unchanged. The option evidence keeps the raw units and adds `lot_size`, `volume_lots`, `open_interest_lots`.
 - Thresholds unchanged. New keys `option_quality.nifty_weekly` (enabled false; 1000 lots, 5000 lots, 1.0 percent) record the advisor's proposal. UNVERIFIED practitioner rules of thumb; nothing reads them. Tune from archived chain snapshots (T-164/T-183) after 20 sessions.
 
 ## 2. Reward:risk basis

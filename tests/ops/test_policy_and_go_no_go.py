@@ -140,7 +140,7 @@ def test_no_wsl_service_port_is_probed_any_more():
 
 
 def test_desk_premarket_plan_reads_the_file_this_check_writes(tmp_path):
-    sys.path.insert(0, str(SCRIPTS.parent / "mia"))
+    sys.path.insert(0, str(SCRIPTS.parent / "core"))
     from ideas import premarket_plan as pp
     results = [go_no_go.Result("Kite session", go_no_go.FAIL, "expired")]
     go_no_go.write_log("text", results, "NO-GO", datetime(2026, 10, 6, 3, 0, tzinfo=timezone.utc), tmp_path)

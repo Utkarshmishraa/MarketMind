@@ -1,0 +1,186 @@
+// T-1217 / T-1219: the AI board's mapper. It turns GET /api/operations/board (mm.operations_board.v1, typed in
+// hooks/useOpsBoard.ts, built by core/orchestrator/ops_board.py) into the words and formatted numbers the dumb
+// primitives show. Formatting only: every state (health, DEGRADING, freshness over budget, AI UNAVAILABLE) is decided
+// by the server and passed through; nothing here compares, sums or thresholds a number.
+import type {ChipState} from '@/components/ui';
+import {istClockLabel} from '@/lib/ist-format';
+import {durationOrNull} from '@/lib/ui-core/age.js';
+import {percentOf} from '@/lib/ui-core/money.js';
+
+// T-2507 audit M5: the shared percent rule (lib/ui-core/money.js), null when the value is missing
+const percentOrNull = (rate: unknown, digits: number): string | null => (num(rate) === null ? null : percentOf(rate as number, digits));
+import type {BoardHealth, OpsBoard, OpsBoardHeader, OpsSystemCard} from '@/hooks/useOpsBoard';
+
+export const AI_OFF_TEXT = 'AI is off (on demand; trading never waits on it)';
+/** T-1296: the server's words when AIAD is running but its status read took too long (ops_board AI_SLOW_MESSAGE). */
+export const AI_SLOW_PREFIX = 'AI is running but its status read was too slow';
+
+type Rec = Record<string, unknown>;
+const rec = (v: unknown): Rec => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Rec) : {});
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+/** Server health word -> chip state. Unknown words show as UNAVAILABLE, never as healthy. */
+export function healthChip(health: unknown): ChipState {
+  return health === 'OK' || health === 'WARN' || health === 'FAULT' ? health : 'UNAVAILABLE';
+}
+
+/** Header overall (OK / DEGRADED / FAULT / UNAVAILABLE) -> chip state. */
+export function overallChip(overall: unknown): {state: ChipState; label?: string} {
+  if (overall === 'OK') return {state: 'OK'};
+  if (overall === 'DEGRADED') return {state: 'WARN', label: 'DEGRADED'};
+  if (overall === 'FAULT') return {state: 'FAULT'};
+  return {state: 'UNAVAILABLE'};
+}
+
+export function fmtMs(v: unknown): string | null {
+  const n = num(v);
+  if (n === null) return null;
+  return n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)} s` : `${Math.round(n)} ms`;
+}
+
+export function fmtBytes(v: unknown): string | null {
+  const n = num(v);
+  if (n === null) return null;
+  if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(1)} GB`;
+  return `${Math.round(n / 1024 ** 2)} MB`;
+}
+
+export function fmtCount(v: unknown): string | null {
+  const n = num(v);
+  return n === null ? null : n.toLocaleString('en-IN', {maximumFractionDigits: 2});
+}
+
+
+// ── AI on / busy / off (T-1296) ─────────────────────────────────────────────────────────────────────────────
+
+export type AiKind = 'on' | 'busy' | 'off' | 'unknown';
+export interface AiStatusView { kind: AiKind; text: string }
+
+/**
+ * T-1296 (live 22 Oct: News said 'AI is off: not analysed' while the model answered): a slow status read is AI busy,
+ * never AI off. `lastOkAt` = fetched_at of the last read that answered, so the trader sees how old the facts are.
+ */
+export function aiStatus(ai: {state?: unknown; message?: unknown} | null | undefined, lastOkAt: string | null = null, now = Date.now()): AiStatusView {
+  if (!ai) return {kind: 'unknown', text: 'AI status not read yet'};
+  if (ai.state === 'OK') return {kind: 'on', text: 'AI on'};
+  const message = str(ai.message);
+  if (message && message.startsWith(AI_SLOW_PREFIX)) {
+    const at = lastOkAt ? Date.parse(lastOkAt) : NaN;
+    const age = Number.isFinite(at) ? durationOrNull((now - at) / 1000) : null;
+    return {kind: 'busy', text: age ? `AI busy · status ${age} old` : 'AI busy · status not read yet'};
+  }
+  return {kind: 'off', text: message || AI_OFF_TEXT};
+}
+
+// ── header strip ──────────────────────────────────────────────────────────────────────────────────────────────
+
+export interface HeaderView {
+  overall: {state: ChipState; label?: string};
+  degrading: string[];
+  session: string | null;
+  kite: {state: ChipState; label: string; detail: string | null};
+  watchdog: {state: ChipState; detail: string | null; title: string | null; memory: string | null};
+  incidents: {state: ChipState; count: string | null; detail: string | null; latest: string | null};
+  computedAt: string | null;
+}
+
+const KITE_CHIP: Record<string, ChipState> = {OK: 'OK', NEAR_LIMIT: 'WARN', AT_LIMIT: 'FAULT'};
+
+export function mapHeader(header: OpsBoardHeader | undefined, computedAt?: string, labels: Record<string, string> = {}): HeaderView {
+  const h = header || ({} as OpsBoardHeader);
+  const kite = rec(h.kite_usage);
+  const kiteStatus = str(kite.status);
+  const families = Object.entries(rec(kite.families))
+    .map(([name, f]) => `${name} ${fmtCount(rec(f).requests_last_hour) ?? '—'}/h`);
+  const wd = rec(h.watchdog);
+  const inc = rec(h.incidents_today);
+  const latest = rec(list(inc.latest)[0]);
+  return {
+    overall: overallChip(h.overall),
+    degrading: list(h.degrading).map((id) => labels[String(id)] || String(id)),
+    session: str(h.market_session),
+    kite: {state: (kiteStatus && KITE_CHIP[kiteStatus]) || 'UNAVAILABLE', label: kiteStatus ? kiteStatus.replace('_', ' ') : 'UNAVAILABLE',
+      detail: families.length ? families.join(' · ') : str(kite.reason)},
+    watchdog: {state: healthChip(wd.status), detail: durationOrNull(wd.age_seconds) ? `checked ${durationOrNull(wd.age_seconds)} ago` : null,
+      title: str(wd.reason), memory: str(wd.memory)},   // T-1665: the dev memory guard's plain line
+    incidents: {state: healthChip(inc.status), count: fmtCount(inc.count),
+      detail: num(inc.needs_human) !== null ? `${fmtCount(inc.needs_human)} need you` : null,
+      latest: str(latest.title) ? `${latest.title}${istClockLabel(latest.at) ? ` · ${istClockLabel(latest.at)}` : ''}` : null},
+    computedAt: istClockLabel(computedAt),
+  };
+}
+
+// ── one system card ───────────────────────────────────────────────────────────────────────────────────────────
+
+export interface Stat { key: string; label: string; value: string | null; unit?: string }
+
+export interface SystemCardView {
+  id: string;
+  title: string;
+  service: string;
+  health: ChipState;
+  degrading: boolean;
+  reasons: string[];
+  message: string | null;
+  stats: Stat[];
+  sparkline: Array<number | null>;
+  sparklineLabel: string;
+  freshness: {state: ChipState; detail: string} | null;
+  footer: string;
+}
+
+export function mapSystemCard(card: OpsSystemCard): SystemCardView {
+  const fresh = card.freshness;
+  const freshAge = fresh ? durationOrNull(fresh.age_seconds) : null;
+  const ai = card.id === 'ai';
+  const stats: Stat[] = [
+    // T-2507 L (design 8.3: p95 -> "Slow replies"): plain labels where the card shows them ("more"); the keys keep the terms
+    {key: 'p50', label: 'Typical reply', value: fmtMs(card.p50_ms)},
+    {key: 'p95', label: 'Slow replies', value: fmtMs(card.p95_ms)},
+    ai ? {key: 'errors', label: 'Errors', value: percentOrNull(card.error_rate, 1)}
+      : {key: '5xx', label: '5xx', value: percentOrNull(card.rate_5xx, 2)},
+    {key: 'throughput', label: 'Throughput', value: fmtCount(card.throughput_per_min), unit: '/min'},
+  ];
+  if (!ai) {
+    stats.push({key: 'cpu', label: 'CPU', value: num(card.cpu_percent) === null ? null : `${card.cpu_percent} %`, unit: 'one core'});
+    stats.push({key: 'rss', label: 'Memory', value: fmtBytes(card.rss_bytes), unit: 'RSS'});
+    stats.push({key: 'restarts', label: 'Restarts', value: fmtCount(card.restarts_24h), unit: '24 h'});
+  } else {
+    stats.push({key: 'requests', label: 'Requests', value: fmtCount(card.requests_24h), unit: '24 h'});
+  }
+  if (card.id === 'jobs') stats.push({key: 'failures', label: 'Failed jobs', value: fmtCount(card.batch_failures_24h), unit: '24 h'});
+  return {
+    id: card.id,
+    title: card.label || card.id,
+    service: card.service,
+    health: healthChip(card.health as BoardHealth),
+    degrading: card.degrading === true,
+    reasons: list(card.degrading_reasons).map(String),
+    message: str(card.message),
+    stats,
+    sparkline: list(card.sparkline).map((v) => num(v)),
+    sparklineLabel: `${card.label || card.id}: ${str(card.sparkline_metric) || 'mean latency per hour, last 24 h'}`,
+    freshness: fresh
+      ? {state: fresh.over_budget || (num(fresh.age_seconds) !== null && num(fresh.budget_seconds) !== null
+          && fresh.age_seconds! > fresh.budget_seconds!) ? 'STALE' : freshAge === null ? 'UNAVAILABLE' : 'LIVE',
+        detail: freshAge === null ? 'no data age' : `data ${freshAge} old${num(fresh.budget_seconds) !== null ? ` (budget ${durationOrNull(fresh.budget_seconds)})` : ''}`}
+      : null,
+    footer: [card.window || 'last hour', card.baseline_comparable === false && !ai ? 'too few requests to compare with the 7-day baseline' : null]
+      .filter(Boolean).join(' · '),
+  };
+}
+
+// ── the whole board ───────────────────────────────────────────────────────────────────────────────────────────
+
+export interface BoardView {
+  header: HeaderView;
+  cards: SystemCardView[];
+}
+
+export function mapBoard(board: OpsBoard): BoardView {
+  const cards = list(board.cards).map((c) => mapSystemCard(c as OpsSystemCard));
+  const labels = Object.fromEntries(cards.map((c) => [c.id, c.title]));
+  return {header: mapHeader(board.header, board.computed_at, labels), cards};   // T-1403: the AI figures are System › AI (./ai-screens)
+}

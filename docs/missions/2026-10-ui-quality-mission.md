@@ -11,14 +11,14 @@ that stay fixed, proven by automated tests that run in the release gate. It is N
 | Surface | Tech | URL | Owner of fixes |
 |---|---|---|---|
 | web client (Dashboard, Personal trades, Market insight, Live chart, News, Portfolio, Session, Settings, System, Batches, Development, UX designs, Insight original, Chat, Audit, Backtesting, Ledger maintenance, Login/Kite callback, Orchestrator frame) | Next.js 14 (React), CSS modules + `app/globals.css` tokens, dark default + `data-theme='light'` | http://127.0.0.1:4000 (live), http://localhost:3000 (local copy) | Claude (layout/logic), Codex (small CSS/text fixes) |
-| Desk v2 (the trading desk) | Plain JS served by the Orchestrator (`mia/orchestrator/dashboard/desk-*.js|css`), no React | inside the web app (`/orchestrator`, framed; merges into the web app with T-1574) | Claude only (one owner, many shared files) |
+| Desk v2 (the trading desk) | Plain JS served by the Orchestrator (`core/orchestrator/dashboard/desk-*.js|css`), no React | inside the web app (`/orchestrator`, framed; merges into the web app with T-1574) | Claude only (one owner, many shared files) |
 Back ends the UI reads (only through the web app, `docs/architecture/routes-and-environments.md`): Orchestrator :8001, Server :8000, Tracker :8002, Insight data :8004, signal engine :8005.
 
 ## 3. What already exists (reuse; do NOT redo)
 - Audits: `docs/reviews/2026-10/t529-live-ui-audit.md` (routes x 1366/1920), `postsession-2026-10-09/C-ui-dynamism.md` (live feel,
   one screen per page), `rereview-2026-10-09/` (T-511 areas), `t583-font-floor-2026-10-09.md` (font floor matrix).
-- Tests: client vitest (84 files, ~1,290 tests), `mia/tests/*.js` node tests (~250, desk), browser suites `tests/e2e/*-ui.cjs` (desk)
-  and `mia/web/tests/e2e/*.spec.ts` (mocked single-screen specs: t552, t595, t607, t608, t610), the release gate
+- Tests: client vitest (84 files, ~1,290 tests), `core/tests/*.js` node tests (~250, desk), browser suites `tests/e2e/*-ui.cjs` (desk)
+  and `core/web/tests/e2e/*.spec.ts` (mocked single-screen specs: t552, t595, t607, t608, t610), the release gate
   (`scripts/release-gate.sh`) and the agent pre-check (`scripts/precheck.sh client|python|ops|all`).
 - Design approval: the in-app UX designs page (`/ux-designs`) and `docs/designs/` screenshots. There is no Figma. Where no approved
   design exists, a proposal is a proposal: it goes to the user (decisions as multiple choice), it is never treated as approved.

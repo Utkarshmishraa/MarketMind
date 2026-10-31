@@ -48,7 +48,7 @@ def test_the_collector_is_its_own_project_with_its_own_context_on_the_same_netwo
     assert "collector" not in COMPOSE["services"]
     assert [s["name"] for s in SERVICES if s.get("project") == "feed"] == ["collector"]
     ls = FEED["services"]["collector"]
-    assert ls["build"]["context"].startswith("${MARKETMIND_FEED_CONTEXT")       # never the shared mia/ context
+    assert ls["build"]["context"].startswith("${MARKETMIND_FEED_CONTEXT")       # never the shared core/ context
     assert ls["container_name"].endswith("-collector") and ls["image"].startswith("marketmind/collector:")
     assert FEED["networks"]["backend"] == {"external": True, "name": "${MARKETMIND_NAME_PREFIX:-marketmind-prod}_backend"}
     for key, vol in FEED["volumes"].items():
@@ -58,12 +58,12 @@ def test_the_collector_is_its_own_project_with_its_own_context_on_the_same_netwo
     assert mounts["insight-data-state"].get("read_only") is True               # a reader mounts read-only
     # T-2067: the healthcheck is liveness; capture-down (/health 503) is an alert, never a restart
     assert "/health/live" in " ".join(ls["healthcheck"]["test"])
-    assert COMPOSE["services"]["jobs"]["build"]["context"].endswith("/mia")    # jobs keeps its own (app) recipe
+    assert COMPOSE["services"]["jobs"]["build"]["context"].endswith("/core")    # jobs keeps its own (app) recipe
 
 
 def test_the_feed_context_holds_only_the_collectors_import_closure_and_it_imports(tmp_path):
     out = tmp_path / "feed"
-    n, m = fc.build(ROOT / "mia", out)
+    n, m = fc.build(ROOT / "core", out)
     assert (out / "collector" / "__main__.py").is_file() and (out / "requirements" / "runtime.lock.txt").is_file()
     assert (out / "config").is_dir()
     for app in ("ideas/api.py", "broker", "web", "trades", "market_data/api.py"):

@@ -15,7 +15,7 @@ name: marketmind-test
 services:
   test:
     profiles: [test]
-    # the version mia/web/package-lock.json resolves @playwright/test to (playwright 1.56.1); browsers ship in the image.
+    # the version core/web/package-lock.json resolves @playwright/test to (playwright 1.56.1); browsers ship in the image.
     # Source: https://playwright.dev/docs/docker (read 25 Oct 2026): tags v<version>-noble, "always pin your Docker image",
     # --init, a non-root user (pwuser) for the Chromium sandbox, and --ipc=host for Chromium (see shm_size below).
     image: mcr.microsoft.com/playwright:v1.56.1-noble

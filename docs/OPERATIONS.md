@@ -8,7 +8,7 @@ T-1162/T-1178/T-1204 (21-22 Oct 2026): the WSL/systemd runtime is retired: the d
 Repair, Tools, Morning Check, session export/import/study, data build, ban-list load, engine mode, fault drills, crash
 report), the `marketmind` and `mia` CLIs, the WSL and Windows watchdogs, the permission and post-update scripts and the
 cold-start drill are deleted. WSL Ubuntu-22.04 keeps only the release gate's test environment
-(`mia/scripts/bootstrap-wsl.sh`). Paths such as `/opt/mia` or `/var/lib/mia` in the feature sections further down
+(`core/scripts/bootstrap-wsl.sh`). Paths such as `/opt/mia` or `/var/lib/mia` in the feature sections further down
 describe the retired WSL layout and are kept as history until each section is rewritten.
 
 ## 0. Starting points
@@ -38,14 +38,14 @@ describe the retired WSL layout and are kept as history until each section is re
 
 ## 1a. After the close: one chain, then the machine rests (T-2063, owner 26 Oct 2026)
 
-- **One chain.** At 16:00 IST (close + 30 min, `mia/config/batches.yaml`; Muhurat and other special sessions move it
+- **One chain.** At 16:00 IST (close + 30 min, `core/config/batches.yaml`; Muhurat and other special sessions move it
   with their own close) the jobs container runs every batch job in the listed order in ONE pass: the evening jobs, then
   the heavy backtest and research jobs that used to wait for 01:30 / 02:00, then `chain_summary`. Each job starts when
   the one before it ends, under its own timeout; a failed job is recorded and the chain goes on. A non-trading day has
   no session, so no chain.
 - **What still waits.** Only the jobs that read the day's daily candles (`vix_history`, `replay_universe`) wait inside the chain until the day bars are final (`not_before: day_bars_final`, about 16:05).
   The heavy jobs (`hold: night`) never start inside the 08:45-15:45 market-day hold. Why the night times went: see the
-  header of `mia/config/batches.yaml` (office hours replaced by the owner's 26 Oct decision; one job at a time, so no
+  header of `core/config/batches.yaml` (office hours replaced by the owner's 26 Oct decision; one job at a time, so no
   shared Kite history budget; the Kite token is safest the same evening).
 - **The summary.** `chain_summary` checks every job's result and writes one summary (System > Jobs: GET
   `/mia-backend/orchestrator/api/orchestrator/batch-health` field `chain`; file `chain/latest.json` next to the
@@ -53,7 +53,7 @@ describe the retired WSL layout and are kept as history until each section is re
   ~HH:MM at the worst" from the measured run times of the last 10 sessions.
 - **The rest.** The host watchdog (every minute) reads that summary from the jobs container; once the newest closed
   session's chain is done (no job waiting, deferred or due for a retry) AND every `critical: true` job in
-  `mia/config/batches.yaml` succeeded (insight_archive, kite_archive, backtest_fetch, backtest_run; T-2098), it runs
+  `core/config/batches.yaml` succeeded (insight_archive, kite_archive, backtest_fetch, backtest_run; T-2098), it runs
   `scripts\mm.ps1 rest <session>` once; otherwise it writes one `rest_held` reason to the rest log and the stack stays up.
   The rest: the production stack stops
   (`Run-Docker.ps1 -Action down`: containers only, volumes and images stay) and the local AI (Ollama) stops. Never
@@ -63,7 +63,7 @@ describe the retired WSL layout and are kept as history until each section is re
   Log: `local-data\docker\watchdog\rest-log.jsonl`. Code: `deploy/docker/rest_cycle.py`.
 - **The collector rests first (T-2344).** The collector does not wait for the whole chain (backtests until ~18:30-19:00):
   on today's verified trading day after the close, once its own end of day is done (the day's tick tape compacted:
-  the spool `.compacted` marker) and every `collector: true` job of `mia/config/batches.yaml` succeeded
+  the spool `.compacted` marker) and every `collector: true` job of `core/config/batches.yaml` succeeded
   (signal_outcomes, live_reconcile, kite_archive: the jobs that read its signals, live bars and tick tape), the
   watchdog runs `scripts\mm.ps1 rest-collector <session>` once: only the collector's project stops
   (`Run-Docker.ps1 -Action feed-down`, the same command the full rest runs first); the app stack keeps running and
@@ -172,7 +172,7 @@ Copies: hourly 09:00-16:00 IST on trading days a low-priority safety copy of eve
 volume `marketmind-prod-safety` (newest 3); after the close (16:10, once a day) a verified copy of every volume to
 `local-data/volume-backup/<date>/<volume>/` (newest 2 days); the nightly snapshot (04:30, `local-data/snapshots`) reads
 the volumes too, leaving out secrets, the web build cache and refetchable caches (T-1558: the market-data history cache
-`insight-data-state/history_days.sqlite3`, refilled from Kite after a restore; the list is the stores marked `"snapshot": {"excluded": true}` in `mia/config/storage_stores.json`).
+`insight-data-state/history_days.sqlite3`, refilled from Kite after a restore; the list is the stores marked `"snapshot": {"excluded": true}` in `core/config/storage_stores.json`).
 `deploy/docker/Copy-BackupToDrive.ps1` copies the newest verified one of those (nightly snapshot with a passed restore
 drill, or after-close copy) to the external disk, never the live files. Disk: the volumes grow inside the Docker Desktop disk (C: unless
 its data root was moved): check with `docker system df -v`. Commands, rollback and restore: `docs/COMMANDS.md`, Data volumes.
@@ -202,7 +202,7 @@ to `data-volumes.json` `exclude` in the same change.
 ## 7. Training-data archive (T-183)
 
 The Kite subscription ends around **4 Nov 2026**; every recorded session before then cannot be fetched again.
-After each session the `insight_archive` job (jobs container, `mia/config/batches.yaml`: 30 min after the close on
+After each session the `insight_archive` job (jobs container, `core/config/batches.yaml`: 30 min after the close on
 trading days; a run missed while the stack was down catches up on the next start) exports every completed, not yet archived session to
 `/var/lib/mia/jobs/archive/YYYY-MM-DD/` (T-1640: the jobs-owned volume `jobs-state`; market-data reads it read-only):
 
@@ -236,8 +236,8 @@ Full Monday procedure: [`MONDAY_RUNBOOK.md`](MONDAY_RUNBOOK.md). Tickets and own
 | Piece | Check | If it is wrong |
 |---|---|---|
 | Release gate (every release) | `scripts/mm.ps1 gate` ([`COMMANDS.md`](COMMANDS.md)) ends with RELEASE GATE PASSED | Do not push; the FAIL lines name the suite and test |
-| Risk gate on approval cards (T-181) | Each pending card shows PASS / BLOCK / UNAVAILABLE with reasons; reward:risk 1.5 comes from `mia/config/risk.yaml`; the per-trade and daily rupee checks are removed from the gate (T-400: size is shown against 1R = your `risk_pct` x Kite start-of-day cash, advisory) | UNAVAILABLE "needs a live quote" is normal in phase 1; BLOCK means a limit is broken — the card is still shown |
-| Trailing-stop notices | STOP_TRAILED cards give the new stop, current premium and next/final target (`exits.trailing` in `mia/config/ideas.yaml`) | Set `mode: "off"` there and deploy to stop them |
+| Risk gate on approval cards (T-181) | Each pending card shows PASS / BLOCK / UNAVAILABLE with reasons; reward:risk 1.5 comes from `core/config/risk.yaml`; the per-trade and daily rupee checks are removed from the gate (T-400: size is shown against 1R = your `risk_pct` x Kite start-of-day cash, advisory) | UNAVAILABLE "needs a live quote" is normal in phase 1; BLOCK means a limit is broken — the card is still shown |
+| Trailing-stop notices | STOP_TRAILED cards give the new stop, current premium and next/final target (`exits.trailing` in `core/config/ideas.yaml`) | Set `mode: "off"` there and deploy to stop them |
 | Kite contract facts (T-189) | `curl.exe -s http://127.0.0.1:4000/mia-backend/orchestrator/api/orchestrator/contract-facts` (through the web app: no service publishes a port) — NIFTY FRESH after 08:35 IST | CONTRACT_FACTS_MISSING/EARLY blocks NIFTY ideas on purpose: check the market-data service is healthy (System > Health, `docker ps`) |
 | After-close batches (T-024) | `docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli status"`; `docker logs --tail 50 marketmind-prod-jobs` | It retries missed days on the next run; exit 75 (busy) is normal |
 | Historical backtest (T-190) | Approval cards show a Backtest row (REAL_OPTION or MODELLED); `docs/BACKTEST.md` | "UNAVAILABLE" until the nightly fetch/run has data for that symbol; fetches never run 08:45-15:45 IST |
@@ -284,11 +284,11 @@ timer are retired with the WSL runtime, and their scripts (`mm_logs.py`, `sessio
 deleted (P19). Raw Operations events leave the hot store only after their verified daily `ops-events` archive file holds
 them (the session-bundle prune gate went with the bundle). The evening budget report (T-491) is the `budget_report`
 jobs batch: `jobs-state/budget_reports/budget-<date>.json` (T-1640), weighted p95 per service against
-`mia/config/ui/perf-budget.json` `apiP95Ms`.
+`core/config/ui/perf-budget.json` `apiP95Ms`.
 
 **Telemetry and decision evidence have their own files (T-567).** Next to `orchestrator.sqlite3` (trading data only):
 
-| File | Holds | Hot window (`mia/config/logging.yaml`, to calibrate) |
+| File | Holds | Hot window (`core/config/logging.yaml`, to calibrate) |
 |---|---|---|
 | `orchestrator-observability.sqlite3` | `operational_events`, `operational_reports` | `retention.operations_events_days` 14 |
 | `orchestrator-evidence.sqlite3` | `decision_evidence` (append-only; UPDATE/DELETE blocked except by retention) | `retention.decision_evidence_days` 30 |
@@ -318,7 +318,7 @@ The `collector` container (:8005 on the backend network only) streams ticks from
 makes the platform unhealthy. Its numbers are **UNPROVEN and
 UNCALIBRATED** (no backtest or live record on this system yet); it never places orders and never notifies.
 
-**Mode (your decision).** `mia/config/signal_engine.yaml` -> `gateway.mode`:
+**Mode (your decision).** `core/config/signal_engine.yaml` -> `gateway.mode`:
 `observe` (default) records signals and shows them in the dashboard **Engine strip**, no inbox item; `submit` lets the
 Orchestrator create an approvable idea (family `INTRADAY_44EMA_PULLBACK`, UNPROVEN) in the approval inbox, where the
 usual risk gate applies (with the committed `targets_r[0]=1.0` most signals will be BLOCKED by the 1.5 reward:risk gate: that is the
@@ -350,7 +350,7 @@ command above) or on System > Health.
 
 **Tick spool clean-up (T-1551).** One owner, one setting: the engine's `clean_spool` runs once a day on every day (after
 the close and the day's end of day on a trading day, any time on a weekend or holiday) and keeps `data.spool_keep_days`
-(`mia/config/signal_engine.yaml`) days before today. A past day without a `.compacted` marker is turned into Parquet ticks
+(`core/config/signal_engine.yaml`) days before today. A past day without a `.compacted` marker is turned into Parquet ticks
 first (verified), then removed; a day whose compaction fails stays and is named in `spool/cleanup.json`, the record that
 System > Storage shows as "Last clean-up" (older than 36 h, failed or missing = Check). Nothing else (batches, jobs,
 watchdog, Daily-Cleanup.ps1) deletes the spool.
@@ -358,7 +358,7 @@ watchdog, Daily-Cleanup.ps1) deletes the spool.
 ## Change freeze, morning check, self-healing and drills (T-255, R-078)
 
 The rules are in `docs/PROCESS.md`; the numbers are in **one file**, `deploy/ops.conf` (freeze window, disk and clock
-limits, watchdog thresholds and back-off, drill budgets). The holiday calendar is `mia/config/market_calendar.json`.
+limits, watchdog thresholds and back-off, drill budgets). The holiday calendar is `core/config/market_calendar.json`.
 
 **Change freeze.** On an NSE trading day, 08:15-15:45 IST, `scripts/mm.ps1 gate` and `deploy` refuse
 (`deploy/docker/MarketHoursHold.ps1`, holiday-aware); the hotfix lane (`scripts/mm.ps1 hotfix <service> <sha>`) is the
@@ -381,7 +381,7 @@ watchdog (`deploy/docker/perf_capture.py`, called once per run; no other schedul
   `scripts/perf-probe.sh` in WSL, detached: ONE headless browser opens every page of the live app in turn, read-only
   (`post-deploy-smoke.cjs --probe`: no write probe, no screenshots, every non-GET aborted), and records each page's
   settled time (no `/api` or `/mia-backend` read in flight for 1 s, 20 s cap) and every data read's time and size, plus
-  the key API reads of `mia/config/ui/perf-budget.json` `apiReads`, timed directly through the front door. Output:
+  the key API reads of `core/config/ui/perf-budget.json` `apiReads`, timed directly through the front door. Output:
   `local-data\perf-probe\<UTC stamp>.json` + `latest.json` (+ `probe.log`); the probe keeps the newest
   `PERF_PROBE_KEEP` (48 = one day) itself (the one trim; `tests/e2e/perf-probe.test.cjs` guards it).
 - Budgets: `perf-budget.json` (page `settledMs`, else 3000 ms; read `reads[name]` / `reads.default` /
@@ -406,7 +406,7 @@ the `--probe` / `--keep` branch of `scripts/post-deploy-smoke.cjs` (`reportProbe
 remove `local-data\perf-probe` and `local-data\docker\watchdog\perf-capture.json`. Keep the smoke's settled time, the
 per-read / API-read budgets and the 3x-budget deploy failure (they are the release check, not the dev probe).
 
-**Release gate.** `scripts/release-gate.sh` also runs the Desk modules' behaviour tests (`node --test mia/tests`),
+**Release gate.** `scripts/release-gate.sh` also runs the Desk modules' behaviour tests (`node --test core/tests`),
 the React Desk's client e2e specs (Playwright on mocks), and the ops tests.
 
 **One gate, one job table (T-642, T-1531).** `scripts/release-gate.sh` runs every suite on bounded workers
@@ -439,7 +439,7 @@ session, then remove; rollback = point units back. Prerequisite: a restore test 
 ## F&O ban list (T-216)
 
 NSE publishes the ban list as a static file; Kite has no ban-list API. Sources: the jobs container's ban-list slots (Mon-Fri,
-`ban_list_slots_ist` in `mia/config/batches.yaml`; one gentle request per attempt, attempts 90 s apart, trade date from the file header, skips a loaded list and closed
+`ban_list_slots_ist` in `core/config/batches.yaml`; one gentle request per attempt, attempts 90 s apart, trade date from the file header, skips a loaded list and closed
 days, exits 0 when NSE is unreachable), the nightly `market_events` batch, and the **Load F&O ban list** panel on the Batch page
 (paste NSE's text, symbols per line or comma-separated; tick "No stocks in ban" for an empty list). Check:
 `docker logs --tail 200 marketmind-prod-jobs` (the `ban_list` runs). The incident `FO_BAN_LIST_NOT_LOADED` clears as soon
@@ -456,7 +456,7 @@ row count) or the `combined_oi` runs in `docker logs marketmind-prod-jobs`.
 ## Scanner, per-stock indicators and the price-action pre-filter (R-088, T-310..T-312)
 
 Display and observe only: no alert, no approvable item, no order. UNPROVEN, every threshold UNCALIBRATED (`scanner:` block of
-`mia/config/signal_engine.yaml`, design `docs/designs/T-310-scanner.md`). The engine (:8005) computes it from the same ticks and
+`core/config/signal_engine.yaml`, design `docs/designs/T-310-scanner.md`). The engine (:8005) computes it from the same ticks and
 CLOSED bars as the signal rules: previous-day close/high/low (PDC, PDH, PDL), change and gap vs PDC, rising/falling/flat, breakout /
 breakdown (a closed 5m bar beyond PDH/PDL when `confirm_on_close`), opening-range breakout, inside day, time-of-day relative volume.
 - `GET :8005/scanner` and `GET :8005/indicators/{symbol}` (Orchestrator: `/api/orchestrator/scanner`, `/api/orchestrator/indicators/{symbol}`,
@@ -473,12 +473,12 @@ breakdown (a closed 5m bar beyond PDH/PDL when `confirm_on_close`), opening-rang
   `scanner.prefilter.enabled: false` (restart the engine). The previous close now follows the design: the tick's value wins, a >0.3%
   difference to the stored close is logged as `pdc_mismatch`.
 - Replay comparison (off / on / on + require_tag on the same cached history, descriptive only, nothing tuned):
-  `cd /mnt/d/MarketMind/mia && /opt/marketmind/mia/.venv/bin/python -m collector.replay_report --prefilter-compare --out docs/reviews/2026-10/10-prefilter-replay.md [--sessions N] [--symbols A B]`
+  `cd /mnt/d/MarketMind/core && /opt/marketmind/mia/.venv/bin/python -m collector.replay_report --prefilter-compare --out docs/reviews/2026-10/10-prefilter-replay.md [--sessions N] [--symbols A B]`
   (about 5 s per symbol; keep the process attached to the WSL session or it is killed). Report: `docs/reviews/2026-10/10-prefilter-replay.md`.
 
 ## Insight computed analytics: option confluence, signal radar / trade guide, smart money (R-065)
 
-`mia/market_data` (`signals.py`, `signals_api.py`, config `mia/config/insight_signals.yaml`) computes `GET /api/confluence/{symbol}?range=N`,
+`core/market_data` (`signals.py`, `signals_api.py`, config `core/config/insight_signals.yaml`) computes `GET /api/confluence/{symbol}?range=N`,
 `/api/signals/decision/{symbol}` and `/api/signals/smart-money/{symbol}` (previously HTTP 501) from the recorded Kite snapshots
 (`snapshots.db`) and, while the session is open, the live chain. They keep working when Kite is closed: the last recorded session is used and
 the payload says so (`source: KITE_CLOSED`, `note`). Every payload carries `provider: KITE`, `computed: true`, `status` (OK / PARTIAL /
@@ -511,7 +511,7 @@ INSUFFICIENT_DATA is HTTP 200 with null values; nothing is zero-filled. Weights 
 
 `GET /api/orchestrator/picks` (Orchestrator :8001): up to `board.max_picks` (5) stocks nearing a breakout / breakdown with entry, stop and
 targets, tracked from WATCHING to their outcome. Decision support only: nothing is approved, alerted or ordered; a triggered pick is not an
-idea (the existing pipeline creates the idea; the board only links its `idea_id`). Settings: `mia/config/picks.yaml` (all UNCALIBRATED).
+idea (the existing pipeline creates the idea; the board only links its `idea_id`). Settings: `core/config/picks.yaml` (all UNCALIBRATED).
 Design and score rationale: `docs/designs/T-324-picks.md`.
 - Re-ranks only at `board.rescore_times_ist` (and refills a slot when a pick becomes INVALID / EXPIRED); a triggered pick is locked in its slot.
 - Persistence: tables `picks_rows`, `picks_events`, `picks_sessions` in the orchestrator database (append-only events, one board per session date).
@@ -545,7 +545,7 @@ Design and score rationale: `docs/designs/T-324-picks.md`.
   names, and private `*.ts.net` names are allowed; other hosts are refused.
 - **Config snapshot (ADR-11):** the first NIFTY context refresh of each IST trading day (T-2144: was the retired
   decision cycle) stores a SHA-256 and a copy of
-  `mia/config/*.yaml` in `config_snapshots` (orchestrator DB, never deleted). A later difference stores a new row
+  `core/config/*.yaml` in `config_snapshots` (orchestrator DB, never deleted). A later difference stores a new row
   and raises one `CONFIG_CHANGED_MID_SESSION` Operations event naming the files. Read-only; no behaviour changes.
 - **Clock (P1-8):** `ideas.security_guards.clock_status()` reads `chronyc tracking` or `timedatectl`
   (WARN above `MIA_CLOCK_WARN_SECONDS`, default 2) or compares a server `Date` header. It is not yet shown on the
@@ -588,7 +588,7 @@ GET /api/orchestrator/risk-budget shows `one_r`, `daily_budget_rupees`, `equity`
 
 ## T-300 signal engine shadow outcomes (observe-only evidence)
 
-After the close, `python -m collector.outcomes [--date YYYY-MM-DD]` (run from `mia/` with the MIA venv; default is the
+After the close, `python -m collector.outcomes [--date YYYY-MM-DD]` (run from `core/` with the MIA venv; default is the
 last session that has OBSERVED engine signals) walks the stored 1-minute bars of the underlying after each observed signal
 and records, in the engine's own `state/engine.sqlite3` table `signal_outcomes`: first of stop / 1R / 1.5R / 14:30 time exit
 (stop wins a same-bar tie), MAE and MFE in R, minutes to the event, direction-aware (CE long, PE short). Idempotent: a
@@ -611,7 +611,7 @@ added here. (The WSL session report that showed these outcomes was deleted with 
 - AIAD stays ADVISORY: the go/no-go "Local AI model (advisory)" line reports it without failing; in Docker it is on
   demand (`scripts/mm.ps1 ai on|off|status`) and trading never waits on it.
 - Local model in market hours (T-1221, T-1271, T-2206). The Docker watchdog loads the model ONCE per trading day at
-  the warm window start (08:55 IST; the market calendar, `mia/shared/session.py`), so the first answer at the open
+  the warm window start (08:55 IST; the market calendar, `core/shared/session.py`), so the first answer at the open
   is fast; a failed load is retried every 10 minutes until one succeeds. After that the model stays loaded until
   the session end the watchdog told AIAD (`--until`; 15:45 on a regular day), every request and the Start AI card keeping
   it for the time left (owner decision 30 Oct 2026, T-2459, replacing the 30-minute idle unload of T-2206); with no
@@ -653,15 +653,15 @@ the settings registry):
 `precheck.sh`, `run-gate.sh` and `release-gate.sh`; delete the reaper block in `scripts/agent-scratch-cleanup.sh`; delete
 the T-1665 section and `memory` lines in `deploy/docker/watchdog.py` (keep the T-1279 cache drop and the `memory`
 state it writes), the `memory` field in
-`mia/ideas/system_status.py` / `ops_board.py`, `mia/web/components/ai/model.ts` and the `board-memory` line in
-`mia/web/components/system/SystemHealth.jsx`; delete the "Dev memory guard" keys in `deploy/ops.conf` and their
-settings-registry entries; delete `tests/ops/test_t1665_memory_guard.py`, `mia/web/tests/e2e/t1665-system-memory-line.spec.ts`,
+`core/ideas/system_status.py` / `ops_board.py`, `core/web/components/ai/model.ts` and the `board-memory` line in
+`core/web/components/system/SystemHealth.jsx`; delete the "Dev memory guard" keys in `deploy/ops.conf` and their
+settings-registry entries; delete `tests/ops/test_t1665_memory_guard.py`, `core/web/tests/e2e/t1665-system-memory-line.spec.ts`,
 this section and the COMMANDS.md block. Until then `DEV_MEMORY_GUARD=0` turns all three off (a held state is lifted on
 the next watchdog run).
 
 ## Reporting baseline for hit rates (T-293)
 
-Reporting only; no rule, threshold or gate changes. `mia/backtest/baseline.py` is the one place that computes and
+Reporting only; no rule, threshold or gate changes. `core/backtest/baseline.py` is the one place that computes and
 prints a T1 / hit rate. A rate is shown only together with its n, the no-skill rate for the same stop/target geometry
 (driftless walk: 1/(1+RR); `shuffle_baseline` measures it from stored bars), the break-even rate after costs
 ((1+c)/(1+RR), c from `config/costs.yaml` via the cost model) and a Wilson interval. Below `reporting.min_n`
@@ -679,11 +679,11 @@ Existing fields are unchanged.
 `GET /api/orchestrator/option-guide?symbol=NIFTY&side=BUY|SELL&stop=<underlying level>[&entry=&expiry=YYYY-MM-DD&exit_minutes=60&hold_trading_days=0]` (T-400: the old `realised_loss` / `open_risk` query values are gone; the server computes the daily budget)
 (`BUY` = long CE, `SELL` = long PE). It reads the chain from the Insight data service on loopback (:8004, never Kite) and returns
 the ATM strike and one strike either side: modelled Black-Scholes delta and theta from the chain IV (European approximation,
-rate from `mia/config/option_guide.yaml`), mid premium, spread %, OI and volume in lots, risk per lot at the TECHNICAL stop
+rate from `core/config/option_guide.yaml`), mid premium, spread %, OI and volume in lots, risk per lot at the TECHNICAL stop
 (MODELLED, the larger of delta x move and a Black-Scholes reprice at the planned exit time, plus costs from `costs.yaml` and exit
 slippage), lots that fit 1R available = min(1R, daily budget left) from the T-400 daily budget block (`DOES_NOT_FIT` at 0; UNAVAILABLE when the block is missing; the stop is never tightened),
 theta cost to the planned exit, trading-day count to expiry from `market_calendar.json`, IV percentile (null until
-`iv_history.min_days` sessions are stored in the Insight `snapshots.db`) and `EVENT_IN_WINDOW` from `mia/config/event_calendar.yaml`.
+`iv_history.min_days` sessions are stored in the Insight `snapshots.db`) and `EVENT_IN_WINDOW` from `core/config/event_calendar.yaml`.
 A debit-spread alternative appears only when `hold_trading_days` > 0. A null or implausible IV shows n/a, never a number.
 There is no rupee ceiling and no fallback: without the daily budget block (Kite margins not read) the budget is UNAVAILABLE and no row can claim FITS.
 `event_calendar.yaml` ships empty: add RBI policy, Budget and result dates only from a primary source (schema in its header).
@@ -692,7 +692,7 @@ Nothing is selected, ranked, alerted or ordered. Design and open data gaps: `doc
 ## Signal engine data back-fill and validation report (T-302 / T-301)
 
 `python -m collector.backfill [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--symbols A B] [--dry-run] [--data-dir D] [--root R]`
-(run in `mia/`, WSL venv) fills the engine's Hive Parquet store (`replay_lab/data/market_minds/bars_1m/symbol=X/date=Y/part.parquet`)
+(run in `core/`, WSL venv) fills the engine's Hive Parquet store (`replay_lab/data/market_minds/bars_1m/symbol=X/date=Y/part.parquet`)
 from the nightly `minute_history/minute/*.json` files. Idempotent and resumable; a partition that already has a part file is never
 touched (live wins). Back-filled partitions carry the sidecar `_source.json` (`{"source": "BACKFILL"}`) and bars tagged
 `HIST_BACKFILL`; a part file without the sidecar is live-recorded. `--dry-run` writes nothing. No Kite call. The warm-up
@@ -724,7 +724,7 @@ Licences are as published by each project on PyPI at the verification date; re-c
 ## Option ideas are paper only (owner 26 Oct 2026)
 
 One switch, `OPTION_PAPER_ONLY` (environment of the `ideas` service; code default ON in
-`mia/ideas/ideas/paper_only.py`, not shared config, so it can change in a one-service hotfix). While ON, every
+`core/ideas/ideas/paper_only.py`, not shared config, so it can change in a one-service hotfix). While ON, every
 option idea family (STAGED_BREAKOUT / STAGED_BREAKDOWN, INTRADAY_BREAKOUT / INTRADAY_BREAKDOWN, BREAKOUT, PULLBACK, any
 other) is still generated, stored and tracked as a paper outcome, but raises no alert (no sound, no banner), is never in
 Ready to take / Take with care, carries `paper_only: {label: "PAPER ONLY"}` and its approval is REFUSED with "Paper only:
@@ -761,7 +761,7 @@ Environment (defaults in brackets): `ALERT_SNOOZE_MINUTES` [5,15] allowed snooze
 how far back `GET /alerts/acks` reads.
 `GET /api/orchestrator/session/mode` returns `PRE_OPEN | LIVE | CLOSING | CLOSED | HOLIDAY | UNKNOWN` from the exchange
 calendar (`config/market_calendar.json` through `MarketSessionEngine`), never from the browser clock; UNKNOWN when the
-calendar is not verified for today. PRE_OPEN is the schedule's pre-open (`mia/shared/session.py`: 09:00-09:15 on a regular day). The
+calendar is not verified for today. PRE_OPEN is the schedule's pre-open (`core/shared/session.py`: 09:00-09:15 on a regular day). The
 dashboard shows it as a badge in the top bar (`alert-acks.js`). Hooks wanted in `ideas-view.js`: `docs/designs/T-283-hooks.md`.
 
 ## Early-exit warnings before the stop (T-331, R-096)
@@ -770,7 +770,7 @@ dashboard shows it as a badge in the top bar (`alert-acks.js`). Hooks wanted in 
 panel) when standard adverse-move evidence appears while the price is still above the rule stop: underlying beyond the
 invalidation level, a 5-minute close back through VWAP / EMA20 against you, two adverse widening bars on above-average
 volume, NIFTY turning against the trade, the last-exit time near, or price close to the stop with adverse closes. It is a
-warning only: the rule stop is not moved, nothing is ordered, and the thresholds are UNCALIBRATED (`mia/config/early_exit.yaml`,
+warning only: the rule stop is not moved, nothing is ordered, and the thresholds are UNCALIBRATED (`core/config/early_exit.yaml`,
 registered in the settings registry; `enabled: false` switches it off). Each cause fires once per position (table
 `early_exit_warnings`, created idempotently, never deleted) as one quiet ACTION-tier alert `EARLY_EXIT_WARNING`, grouped by the
 alert budget; a near-stop warning after the Tracker's STOP_NEAR is merged, not repeated. Causes without data (no bars, no
@@ -781,7 +781,7 @@ usefulness: `python -m backtest.tools.early_exit_study --sessions ... --out docs
 
 ## Engine leftovers, optional filters and scanner universe (T-280, T-281, T-303, T-306; all observe-only, UNPROVEN)
 
-Every new switch below defaults to the old behaviour. Config: `mia/config/signal_engine.yaml`; each is registered in `settings_registry.yaml`.
+Every new switch below defaults to the old behaviour. Config: `core/config/signal_engine.yaml`; each is registered in `settings_registry.yaml`.
 
 - **Restart (T-281).** After a mid-session restart the spool replay rebuilds minutes the REST back-fill already installed; they are
   now skipped (the Kite bar stays), so a minute is never duplicated in `rt.today`, the Parquet flush, VWAP or relative volume, and the
@@ -821,7 +821,7 @@ Their numbers are separate evidence sets; neither approves a trade.
 
 ## Startup-schedule P1/P2 closures (R-095, 6 Oct 2026; shipped untested against a live session, verified by fake-clock tests)
 
-- **Batch catch-up never competes with the live session.** Jobs marked `kite_heavy: true` in `mia/config/batches.yaml`
+- **Batch catch-up never competes with the live session.** Jobs marked `kite_heavy: true` in `core/config/batches.yaml`
   (`minute_history`, `session_options`, `replay_universe`, `backtest_fetch`) are DEFERRED (not run, state `DEFERRED` with
   the reason) when the runner starts on a trading day between `live_window_start_ist` and `live_window_end_ist`
   (09:15-15:30 IST). DEFERRED is not final: the next run after the close runs them. Light jobs are unaffected; weekends,
@@ -843,7 +843,7 @@ and stop commands. The retired Wi-Fi gateway, WSL port proxy, passcode login and
 logins. It is machine-only (never commit the value): set it once as a Windows user environment variable,
 `[Environment]::SetEnvironmentVariable('MIA_OWNER_TAILSCALE_LOGINS', '<login>[,<login>...]', 'User')`, open a new
 terminal and redeploy the web container; `deploy/docker/compose.yaml` passes it from the deploying shell to the web
-container. Check: `docker inspect marketmind-prod-web --format '{{range .Config.Env}}{{println .}}{{end}}' | Select-String MIA_OWNER`. Roles (`mia/web/lib/host-guard.mjs` `accessRole`, from the request headers):
+container. Check: `docker inspect marketmind-prod-web --format '{{range .Config.Env}}{{println .}}{{end}}' | Select-String MIA_OWNER`. Roles (`core/web/lib/host-guard.mjs` `accessRole`, from the request headers):
 - **owner**: this PC (loopback, not through Serve) or a Tailscale login in the list: every page, writes allowed.
 - **tester**: any other signed-in Tailscale login: Dashboard, Desk, Trades, Options, Charts, Backtest and System › AI
   only (`components/shell/nav.js` `testerPageAllowed`); every other page answers "Not available on this screen", the

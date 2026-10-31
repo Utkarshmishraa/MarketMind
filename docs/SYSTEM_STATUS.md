@@ -3,9 +3,9 @@
 Server slice built 10 Oct 2026 (T-491, 01 ADR-13 / P1-2). It gives the shell's system strip one cheap, cached answer
 in place of a fan-out on every poll. The shell UI change is Codex's lane (see "Client change needed" below).
 
-Code: `mia/ideas/system_status.py` (cache, sources, wiring). The route is mounted from
-`Operations.router()` in `mia/ideas/operations.py`, which the Orchestrator app already includes.
-Tests: `mia/ideas/tests/test_t491_system_status.py`.
+Code: `core/ideas/system_status.py` (cache, sources, wiring). The route is mounted from
+`Operations.router()` in `core/ideas/operations.py`, which the Orchestrator app already includes.
+Tests: `core/ideas/tests/test_t491_system_status.py`.
 
 ## Endpoint
 
@@ -68,7 +68,7 @@ Incident report files carry no open or closed state, so "open incidents" means *
 
 Alarm codes: `WORKER_NOT_READY`, `WORKER_DEGRADED`, `SERVICE_DOWN`, `KITE_EXPIRED`, `INCIDENT_NEEDS_HUMAN` and `WATCHDOG_STALE`.
 
-## Client change needed (Codex lane: `mia/web`)
+## Client change needed (Codex lane: `core/web`)
 
 1. In `lib/use-shell-status.js`, add `fetchSystemStatus(fetcher)`.
    - It GETs `${orchestratorBaseUrl()}/api/system/status` and returns null unless `body.schema === 'mm.system_status.v1'`.
@@ -102,7 +102,7 @@ Alarm codes: `WORKER_NOT_READY`, `WORKER_DEGRADED`, `SERVICE_DOWN`, `KITE_EXPIRE
 - Publishing `status` changes on the SSE stream (ADR step 3).
 - The watchdog reading this endpoint.
 - The middleware error items of the T-491 row (zero unhandled exceptions, MemoryHigh, logger names). The budget report
-  is the `budget_report` evening jobs batch (`mia/ideas/budget_report.py`).
+  is the `budget_report` evening jobs batch (`core/ideas/budget_report.py`).
 
 ## Slow pages and APIs: `GET /api/operations/slow` (T-1661, dev perf capture)
 
@@ -114,11 +114,11 @@ answer as `slow`, and an INCIDENT adds a WARN cause `{"id": "slow", "label": "Sl
 
 Three kinds of item, one rule (`shared/observability/page_timing.py judge`):
 
-- `page`: a page view's settled time, from the web app's beacon (`mia/web/lib/page-timing.js`, one `page_timing`
+- `page`: a page view's settled time, from the web app's beacon (`core/web/lib/page-timing.js`, one `page_timing`
   event per view, service CLIENT): from the view's start until its last data read finished and none started for 1 s.
 - `read`: one `/api/*` or `/mia-backend/*` read as the browser saw it (PerformanceResourceTiming; path only).
 - Never an item (T-2110): the long-lived streams (`perf-budget.json capture.streams`, one rule read by
-  `mia/web/lib/stream-paths.cjs` and `page_timing.is_stream_path`: the price stream, the decisions event stream, any
+  `core/web/lib/stream-paths.cjs` and `page_timing.is_stream_path`: the price stream, the decisions event stream, any
   EventSource or `text/event-stream` answer). They are not reads and do not keep a page loading; the answer's
   `streams` list is their connection health (`opened`, `no_event`, `errors`, `first_event_p50_ms` / `first_event_p95_ms`,
   time from opening to the first event), information only, never judged against a read budget.
@@ -128,7 +128,7 @@ Three kinds of item, one rule (`shared/observability/page_timing.py judge`):
 
 Over budget = p95 (sample-weighted nearest rank) above the budget with enough samples (`capture.minSamples` 3 page
 views / reads, `capture.apiMinSamples` 20 requests) in a window; INCIDENT = over budget over the last 15 min with
-`capture.incidentMinSamples` 5 / `capture.apiIncidentMinSamples` 20. Budgets: one file, `mia/config/ui/perf-budget.json`,
+`capture.incidentMinSamples` 5 / `capture.apiIncidentMinSamples` 20. Budgets: one file, `core/config/ui/perf-budget.json`,
 the same names the live probe (part B, `deploy/docker/perf_capture.py`, `scripts/post-deploy-smoke.cjs`) reads: a
 page's settled time `pages[name].settledMs` / `defaults.settledMs` (3 s; `null` = not budgeted, never listed), a
 browser read `reads[name]` / `reads.default` / `defaults.readMs` (500 ms; `name` = the probe's `readName`, the last path
@@ -179,18 +179,18 @@ answers `enabled: false`, no card, no board cause. Storage: the raw `page_timing
 archive-before-prune); the p50/p95 are computed in memory over at most 7 days and never stored (System › Storage,
 "Operations log"). To remove part A, delete in one commit:
 
-- `mia/web/lib/page-timing.js`, its loader effect in `mia/web/components/shell/Shell.jsx`, `perfCapture` in
-  `mia/web/app/api/shell/machine/route.js` and `recordEvent` in `mia/web/lib/telemetry.js`
-- `mia/web/components/system/SlowPages.jsx`, its lines in `SystemHealth.jsx` and the `.slowList` / `.slowRow` rules in
+- `core/web/lib/page-timing.js`, its loader effect in `core/web/components/shell/Shell.jsx`, `perfCapture` in
+  `core/web/app/api/shell/machine/route.js` and `recordEvent` in `core/web/lib/telemetry.js`
+- `core/web/components/system/SlowPages.jsx`, its lines in `SystemHealth.jsx` and the `.slowList` / `.slowRow` rules in
   `SystemScreens.module.css`
-- `mia/shared/observability/page_timing.py`; in `mia/ideas/operations.py` the page_timing drop in `accept`,
-  `slow()`, `SLOW_*` and the `/slow` route; in `mia/ideas/ops_board.py` `slow_causes`, `_read_slow`, the `slow`
+- `core/shared/observability/page_timing.py`; in `core/ideas/operations.py` the page_timing drop in `accept`,
+  `slow()`, `SLOW_*` and the `/slow` route; in `core/ideas/ops_board.py` `slow_causes`, `_read_slow`, the `slow`
   argument and the `slow` key
-- the `capture` section of `mia/config/ui/perf-budget.json` (then `python scripts/ui_tokens.py`), the T-1661
-  sentence in `mia/config/storage_stores.json` operations-log `holds` (then `python scripts/architecture_diagrams.py`),
+- the `capture` section of `core/config/ui/perf-budget.json` (then `python scripts/ui_tokens.py`), the T-1661
+  sentence in `core/config/storage_stores.json` operations-log `holds` (then `python scripts/architecture_diagrams.py`),
   and, once part B is retired too, `PERF_CAPTURE_ENABLED` in compose, `Run-Docker.ps1` and `run-docker.sh`
-- tests: `mia/shared/observability/tests/test_t1661_page_timing.py`, `mia/ideas/tests/test_t1661_slow_api.py`,
-  `mia/web/tests/e2e/t1661-slow-pages.spec.ts`, and this section
+- tests: `core/shared/observability/tests/test_t1661_page_timing.py`, `core/ideas/tests/test_t1661_slow_api.py`,
+  `core/web/tests/e2e/t1661-slow-pages.spec.ts`, and this section
 - keep: the weighted `nearest_rank` (budget_report uses it), `ops_minutes.BUDGET_SERVICES`, the request telemetry's
   `route` / `caller` fields (`shared/observability/client.py _route_and_caller`, general request metadata) and
   `defaults.settledMs` / `defaults.readMs` and the top-level `routes` page map (shared with the smoke and the probe)

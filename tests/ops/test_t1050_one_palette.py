@@ -6,7 +6,7 @@ the tokens.json values, every font declaration names the one font token, and the
 stylesheet may only go down (tests/ops/palette_ratchet.json; lower it when you remove some, never raise it).
 
 T-2517 (31 Oct): the one font was IBM Plex, named in ~200 places but never loaded, so every browser fell back (Consolas
-on Windows). The stacks now name the system fonts the app really gets, ONCE (mia/config/ui/tokens.json font.sans /
+on Windows). The stacks now name the system fonts the app really gets, ONCE (core/config/ui/tokens.json font.sans /
 font.mono -> --font-sans / --font-mono); a stylesheet or an inline style uses the token, never a family of its own."""
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CLIENT = ROOT / "mia" / "web"
+CLIENT = ROOT / "core" / "web"
 TOKENS = json.loads((ROOT / "docs" / "designs" / "design-system" / "tokens.json").read_text(encoding="utf-8"))
 CSS_ROOTS = (CLIENT / "app", CLIENT / "components")   # T-1745: the Desk has no stylesheet of its own any more
 
@@ -52,7 +52,7 @@ def test_inline_styles_use_the_font_token():
 
 def test_no_font_is_named_that_the_app_never_loads():
     """T-2517: the app ships no web font, so no source names IBM Plex (it never loaded: the browsers fell back)."""
-    roots = (CLIENT / "app", CLIENT / "components", CLIENT / "lib", ROOT / "mia" / "config" / "ui")
+    roots = (CLIENT / "app", CLIENT / "components", CLIENT / "lib", ROOT / "core" / "config" / "ui")
     named = sorted(str(p.relative_to(ROOT)) for base in roots for p in base.rglob("*")
                    if p.is_file() and p.suffix in {".css", ".js", ".jsx", ".ts", ".tsx", ".json"}
                    and "node_modules" not in p.parts and "IBM Plex" in p.read_text(encoding="utf-8"))

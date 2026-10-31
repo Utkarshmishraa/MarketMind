@@ -2,7 +2,7 @@
 
 User requirement (5 Oct 2026 night): "not 10 trades a day but at max 5 till we test our system... the 5 best of all the results... track the
 stocks nearing breakout/breakdown with proper entry, exit and SL values like Liquide does." Industry-adopted methods only, nothing forced,
-thresholds in `mia/config/picks.yaml` (UNCALIBRATED defaults), decision support only (no order, no Telegram, nothing auto-approved).
+thresholds in `core/config/picks.yaml` (UNCALIBRATED defaults), decision support only (no order, no Telegram, nothing auto-approved).
 R-094: every pick carries backtest evidence and its approval state.
 
 ## 1. Sources (no new level rules)

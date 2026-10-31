@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 # G9 (time-awareness audit, 24 Oct 2026): Windows scheduled-task times are IST, converted to this PC's clock
 # (ConvertTo-HostTriggerTime, MarketHoursHold.ps1), and the morning check gets a one-time trigger for every upcoming
-# special session in mia\config\session_days.json with the same 45 min lead before its cash open (Muhurat Sun 8 Nov 2026:
+# special session in core\config\session_days.json with the same 45 min lead before its cash open (Muhurat Sun 8 Nov 2026:
 # 13:35). Fails on the old installers: Mon-Fri 08:30 only, so the Sunday Muhurat check never ran, and every -At was the
 # IST digits in the PC's local clock. Registers nothing: the installer's function is read from its source.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-TaskTimes.ps1
@@ -28,7 +28,7 @@ $fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefin
 Check ($null -ne $fn) 'Install-MorningCheck.ps1 defines Get-SpecialSessionChecks'
 $MorningCheckLeadMinutes = [int]([regex]::Match($src, '\$MorningCheckLeadMinutes = (\d+)').Groups[1].Value)
 Invoke-Expression $fn.Extent.Text
-$days = Join-Path $root 'mia\config\session_days.json'
+$days = Join-Path $root 'core\config\session_days.json'
 $checks = @(Get-SpecialSessionChecks -SessionDays $days -From '2026-10-24')
 Check (@($checks | Where-Object { $_.Day -eq '2026-11-08' -and $_.At -eq '13:35' }).Count -eq 1) "Muhurat 8 Nov 2026 check at 13:35 IST (got $(($checks | ForEach-Object { "$($_.Day) $($_.At)" }) -join ', '))"
 Check (@($checks | Where-Object { $_.Day -eq '2026-02-01' }).Count -eq 0) 'a past special session gets no trigger'

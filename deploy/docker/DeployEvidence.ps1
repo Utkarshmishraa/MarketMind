@@ -343,11 +343,11 @@ function Get-MmDeployEvidence {
 }
 
 function Get-MmAiadLockDigest {
-    # T-1791 (T-1772 follow-up): 'sha256:<hex>' of the AIAD dependency lock (aiad/requirements/runtime.lock.txt) as
+    # T-1791 (T-1772 follow-up): 'sha256:<hex>' of the AIAD dependency lock (ai/requirements/runtime.lock.txt) as
     # committed at $Ref - the exact bytes the ai image installs from - or 'none' when the commit has no lock / no repo.
     param([string]$Repo = '', [string]$Ref = '')
     if (-not $Repo -or -not $Ref) { return 'none' }
-    $psi = New-Object System.Diagnostics.ProcessStartInfo 'git', "-C `"$Repo`" cat-file blob ${Ref}:aiad/requirements/runtime.lock.txt"
+    $psi = New-Object System.Diagnostics.ProcessStartInfo 'git', "-C `"$Repo`" cat-file blob ${Ref}:ai/requirements/runtime.lock.txt"
     $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
     try {
         $p = [System.Diagnostics.Process]::Start($psi)

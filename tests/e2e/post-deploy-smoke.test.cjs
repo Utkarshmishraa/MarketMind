@@ -12,9 +12,9 @@ const http = require('node:http');
 const {execFile} = require('node:child_process');
 const ROOT = path.join(__dirname, '..', '..');
 const SMOKE = path.join(ROOT, 'scripts', 'post-deploy-smoke.cjs');
-// T-2290: Playwright from the install matching mia/web/package-lock.json (scripts/nm-cache.sh nm_for), never a shared folder
+// T-2290: Playwright from the install matching core/web/package-lock.json (scripts/nm-cache.sh nm_for), never a shared folder
 const NODE_MODULES = process.env.NODE_PATH || require('node:child_process').execFileSync('bash',
-  ['-c', '. "$0/scripts/nm-cache.sh" && nm_for "$0/mia/web"', ROOT], {encoding: 'utf8'}).trim();
+  ['-c', '. "$0/scripts/nm-cache.sh" && nm_for "$0/core/web"', ROOT], {encoding: 'utf8'}).trim();
 const smoke = require(SMOKE);
 
 // --- the page check without a browser --------------------------------------------------------------------------
@@ -192,7 +192,7 @@ test('smoke: the dev stack (no Kite login) passes on the index-catalogue 503; pr
 
 // --- T-1404: the per-page performance probe against the budget config -------------------------------------------
 // Old smoke: only first content was compared, with the DEFAULT budget for every page; nothing else was measured.
-const BUDGET = JSON.parse(fs.readFileSync(path.join(ROOT, 'mia', 'config', 'ui', 'perf-budget.json'), 'utf8'));
+const BUDGET = JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'config', 'ui', 'perf-budget.json'), 'utf8'));
 
 test('each page is held to its own budget from the one config (defaults overridden; null = not budgeted)', () => {
   const desk = smoke.pageBudget('/orchestrator');
