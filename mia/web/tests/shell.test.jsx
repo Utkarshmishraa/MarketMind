@@ -11,7 +11,7 @@ import Shell, {pageViewportBounds, pageDrawerWidths} from '../components/shell/S
 import Strip, { clockView, istHeaderClock } from '../components/shell/Strip.jsx';
 import { indicesView, kiteChip, marketPanelView, sessionView } from '../components/shell/market-panel.js';
 import { openRiskTotal as openRiskView } from '../lib/open-risk.js';
-import { allLinks, documentTitleFor, isTypingTarget, PAGES, pageFor, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
+import { documentTitleFor, isTypingTarget, PAGES, pageFor, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
 import { NO_ORDERS_LINE, countdown, phaseShort } from '../components/shell/model.js';
 import { shellPhase } from '../lib/session-phase.js';
 import { INDICES_SESSION_MS, kiteBooleans, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
@@ -134,9 +134,11 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
     '/backtesting', '/chart', '/development', '/paper-ledger', '/news'];   // T-1403: /ai and /ai/news redirect to System › AI and News
 
   it('links every old route, as a page or a page tab', () => {
-    const hrefs = allLinks(true).map(i => i.href.split('?')[0]);
+    // every link the shell offers: the pages and each page's tabs (this PC's tabs only when local)
+    const links = local => PAGES.flatMap(p => [p, ...pageTabs(p.href, '', local)]).map(i => i.href);
+    const hrefs = links(true).map(h => h.split('?')[0]);
     for (const route of todayRoutes) expect(hrefs).toContain(route);
-    expect(allLinks(false).map(i => i.href)).not.toContain('/development');   // this PC only
+    expect(links(false)).not.toContain('/development');   // this PC only
     expect(hrefs.some(h => /^https?:/.test(h))).toBe(false);
   });
 

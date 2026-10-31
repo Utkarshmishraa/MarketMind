@@ -272,7 +272,7 @@ export default function DeskApp() {
     unfold: id => laneFoldKeys(id).forEach(k => { if (folds[k] === false) setFold(k, true); })};
   // T-1607: the tab title counts every unacknowledged CRITICAL (any section or none); the shell's "(!)" flash wins over it
   const crit = desk.critical?.length || 0;
-  useEffect(() => { setPageTitle(M.composeTitle(crit, null, baseTitle()).title); }, [crit]);
+  useEffect(() => { setPageTitle(M.composeTitle(crit, baseTitle())); }, [crit]);
   useEffect(() => () => setPageTitle(null), []);
   const list = <DeskList desk={env.phone ? phoneTab.list(desk) : desk} selected={selected} flash={focusMark?.key || null} glossary={glossary} onSelect={setSelected} bp={env.bp} phone={env.phone} folds={folds} setFold={setFold}
     isAcked={isAcked} laneFoot={lane => <CapLine lane={lane} test={test} />} since={lastLook} riskDay={reads.riskDay} />;

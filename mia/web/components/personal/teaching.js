@@ -45,13 +45,5 @@ export const GLOSSARY = [
   ['Loss if every stop fills', 'The open risk: from entry to each current stop, charges and slippage included.', 'A fact; nothing is blocked.', 'Orchestrator day risk: open risk'],
 ];
 
-export const TOUR = [
-  ['Strip', 'Today in one line: realised (incl. partial exits), open P&L with the Kite age, the loss if every stop fills (not available while a position has no stop) and the trade count.'],
-  ['List', 'Open now, closed today and earlier trades. Filters keep their lane headers. The chip says why a row needs you.'],
-  ['Trade file', 'One trade, one file: the same seven steps as the Orchestrator desk where they apply. N/A steps keep their place.'],
-  ['Review', 'Step 7 of a closed trade: what happened and what to learn, from your own rules and fills.'],
-  ['Performance', 'Tables by default (equity by day, trade-R buckets, rule adherence, calendar); charts open on request.'],
-];
-
 export const LEARN_KEY = 'mia.pt.learn';
 export const {readLearn, writeLearn} = createLearnPreference(LEARN_KEY);

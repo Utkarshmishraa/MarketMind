@@ -5,16 +5,6 @@
 import {liveResult} from '@/lib/use-live-query';
 import {useDataset} from '@/hooks/query-core';
 
-/** The custom-poll paths this page reads (tests assert none is a chart request). The monitor and the premarket plan are
- * query-core datasets (monitorDashboard, premarketPlan: one read per browser). T-1402: the
- * index answer is the shell's one read (hooks/useMarketIndices), open risk lives in the Market panel, CRITICAL alerts in the
- * Alert box: the page reads none of them itself. */
-export const POLL_PATHS = Object.freeze({
-  companyQuotes: '/api/broker/kite/dashboard/quotes',
-  members: '/api/broker/kite/dashboard/members',
-  catalogue: '/api/broker/kite/dashboard/indices',
-});
-
 /**
  * T-547: the timeout is staged. `load(attempt)` gets the attempt number so a caller can give each try a longer timeout
  * (STAGED_MS). A timeout before the first answer is a slow call, not a failure: it is retried and the page keeps

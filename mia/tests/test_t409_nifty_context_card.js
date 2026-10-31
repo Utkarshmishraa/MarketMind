@@ -56,9 +56,10 @@ test('full context: plain direction, levels, Kite-derived Insight, integrity, la
   assert.match(ins.title, /Kite-derived/);
   assert.ok(ins.notes.some(n => /computed from Kite data: not an independent source/.test(n)));
   const iv = Object.fromEntries(ins.rows.map(r => [r[0], r[1]]));
-  assert.equal(iv['OI support wall'], '25,000.00'); assert.equal(iv['OI resistance wall'], '25,300.00');
+  assert.equal(iv['Most put positions at'], '25,000.00'); assert.equal(iv['Most call positions at'], '25,300.00');
   assert.equal(iv['Puts vs calls · whole chain'], '1.12 (neutral)'); assert.equal(iv['Max pain'], '25,100.00');
   assert.ok(!('PCR' in iv), 'T-2507: plain words, no PCR row label');
+  assert.ok(!ins.rows.some(r => /wall/i.test(r[0])), 'T-2507 Y: plain words, no "OI support / resistance wall" row label');
   const integ = sec(card, 'integrity');
   assert.match(integ.title, /PASS/);
   assert.ok(integ.notes[0].startsWith('Single live source: Kite'), integ.notes[0]);

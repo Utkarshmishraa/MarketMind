@@ -139,8 +139,8 @@
     const ins = p.insight || {};
     const insLabel = ins.source_label || 'Insight (computed from Kite data: not an independent source)';
     sections.push({id: 'insight', title: 'Option-chain levels · Kite-derived', rows: ins.available ? [
-      ['OI support wall', strikeOf(ins.oi_support) !== null ? price(strikeOf(ins.oi_support)) : '—'],
-      ['OI resistance wall', strikeOf(ins.oi_resistance) !== null ? price(strikeOf(ins.oi_resistance)) : '—'],
+      ['Most put positions at', strikeOf(ins.oi_support) !== null ? price(strikeOf(ins.oi_support)) : '—'],
+      ['Most call positions at', strikeOf(ins.oi_resistance) !== null ? price(strikeOf(ins.oi_resistance)) : '—'],
       ['Puts vs calls · whole chain', ins.pcr && num(ins.pcr.value) ? `${ins.pcr.value}${ins.pcr.band ? ` (${words(ins.pcr.band).toLowerCase()})` : ''}` : (num(ins.pcr) ? String(ins.pcr) : '—')],
       ['Max pain', strikeOf(ins.max_pain) !== null ? price(strikeOf(ins.max_pain)) : '—'],
       ['As of', `${ins.as_of ? istClock(ins.as_of) : '—'}${ins.stale ? (closedNow ? ' · market closed' : ' · STALE') : ''}${ins.expiry ? ` · expiry ${ins.expiry}` : ''}`, ins.stale && !closedNow ? 'warn' : '']]

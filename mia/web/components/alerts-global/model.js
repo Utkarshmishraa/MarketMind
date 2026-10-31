@@ -137,9 +137,6 @@ export function bannerLine(item) {
 /** Acknowledge = seen. Offered only when the server said this session may write (not read-only, flag known). */
 export const canAcknowledge = (readOnly) => readOnly === false;
 
-/** The items left after acknowledging (local and server acknowledgements). */
-export const unacked = (items, isAcked) => (items || []).filter((i) => !isAcked(i.id));
-
 /** The body of POST /alerts/ack for one banner item (the desk's alerts-fx sends the same fields). */
 export const ackBody = (item) => ({key: item.id, symbol: item.symbol || '', kind: item.event,
   tier: item.severity === 'critical' ? 'critical' : 'action', source: 'web-shell'});

@@ -13,7 +13,7 @@
 // Read-only GETs, plus one POST /alerts/ack when the user presses Acknowledge (= seen; never offered on a read-only session).
 import {setTitleFlash} from './tab-title';
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {publishMonitor, publishMonitorAcks, publishMonitorUnchanged, setMonitorRequester} from './monitor-feed';
+import {publishMonitor, publishMonitorAcks, publishMonitorUnchanged} from './monitor-feed';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {canonicalKey, getDataHub} from '@/lib/data-hub';
@@ -289,8 +289,6 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
     });
     s.coord = coord;
     coord.start();
-    // T-1181: a subscriber's early read (the Dashboard opening with no answer from the last interval); never a second loop
-    setMonitorRequester(() => { if (coord.shouldPoll(document.hidden) && Date.now() - s.lastPoll >= ALERTS_POLL_MS) poll(); });
     if (document.hasFocus && document.hasFocus()) coord.focus();
     const onFocus = () => coord.focus();
     const onVisible = () => {
@@ -356,7 +354,6 @@ export function useGlobalAlerts(pathname, readOnly, startedAt = null) {
       document.removeEventListener('keydown', unlock);
       detach(); offDesk();
       coord.stop(); s.coord = null;
-      setMonitorRequester(null);
       setTitleFlash(null);
     };
   }, [s, poll, ingest, show, enableSound, playEffect, publish, toggleSound, startedAt]);

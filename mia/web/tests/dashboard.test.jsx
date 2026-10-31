@@ -14,7 +14,6 @@ import {
 } from '../components/dashboard/model.js';
 import { ageText } from '../lib/ist-format.js';
 import { WHY, GLOSSARY } from '../components/dashboard/teaching.js';
-import { POLL_PATHS } from '../components/dashboard/useDashboard.js';
 import { buildView, DashboardView, dashboardCards } from '../components/dashboard/Dashboard.jsx';
 import { LAYOUT } from '../lib/ui-layout.js';
 import { dashboardKpis } from '../components/dashboard/template.js';
@@ -316,7 +315,6 @@ describe('UNAVAILABLE paths', () => {
   it('T-513 (D-02): the Dashboard does not repeat open risk; GET /risk-day stays the one source (read by the shell)', () => {
     const { html } = page(ist(D, '11:00:00'));
     expect(html).not.toMatch(/data-testid="open-risk"|Open risk|loss if every open stop fills/);
-    expect(POLL_PATHS.riskDay).toBeUndefined();   // the page no longer reads risk-day (the shell's Market panel does)
   });
   it('breadth shows unavailable; events use plain fallback copy', () => {
     // T-1141: readiness is shown once, in the app shell; the Dashboard no longer repeats it or polls for it
@@ -324,7 +322,6 @@ describe('UNAVAILABLE paths', () => {
     expect(html).not.toMatch(/data-testid="readiness"|readinessReserve|System \d+\/\d+/);
     expect(html).not.toContain('Index prices · ');   // T-1399: the index price age is in the header strip
     expect(html).not.toContain('Kite indices');
-    expect(Object.keys(POLL_PATHS)).not.toContain('sessionToday');
     expect(breadthView({ data: {} }).main).toBe('Not available');
     expect(eventsView(null, 'timed out')).toEqual({detail: 'timed out', groups: []});
     expect(eventsView({ calendar: { events_today: [] } }).groups).toEqual([{when: 'Today', items: [], empty: 'No market events listed for today'}]);
@@ -357,7 +354,6 @@ describe('from the desk', () => {
 
 describe('no chart request before opening; research drawer on demand', () => {
   it('the page polls no chart endpoint and renders no chart or drawer until a company is opened', () => {
-    expect(Object.values(POLL_PATHS).some(p => /chart/i.test(p))).toBe(false);
     const { html } = page(ist(D, '11:00:00'));
     expect(html).not.toMatch(/<canvas|<svg[^>]*class="[^"]*recharts|company research/);
     const withDrawer = renderToStaticMarkup(<DashboardPrint view={buildView(inputs(ist(D, '11:00:00')))} ui={{ ...ui, research: 'BEL' }} set={set} universe={universe} now={ist(D, '11:00:00')} />);
@@ -410,7 +406,7 @@ describe('one canonical dashboard', () => {
 
 // T-2507 (design 8.2, owner 31 Oct; old code: the heatmap was the second card on a 3- or 4-column grid, before NIFTY 50
 // today): the cards read in urgency order on every grid and in every phase: act now (Ideas on the Desk), then watch
-// (NIFTY plan, NIFTY 50 today, NIFTY BANK today, Events), then info (Sectors, Biggest moves, Heatmap, the phase card).
+// (NIFTY plan, NIFTY 50 today, Bank NIFTY today, Events), then info (Sectors, Biggest moves, Heatmap, the phase card).
 // T-1765 keeps the heatmap wide beside one-column cards on the grids layout.json lists.
 describe('T-2507 Dashboard cards in urgency order (act now, watch, info)', () => {
   const ACT = ['desk'], WATCH = ['niftyplan', 'n50', 'bank', 'events'], INFO = ['sectors', 'moves', 'heat', 'phase'];
@@ -426,6 +422,11 @@ describe('T-2507 Dashboard cards in urgency order (act now, watch, info)', () =>
       expect(ids[0], at).toBe('desk');
       for (const id of ['n50', 'bank', 'events', 'sectors', 'moves']) expect(ids.indexOf(id), `${at}: ${id} before the heatmap`).toBeLessThan(ids.indexOf('heat'));
     }
+  });
+  it('T-2507 Y (design 8.2): the bank index card is "Bank NIFTY today" in plain words, never the feed name "NIFTY BANK"', () => {
+    const cards = dashboardCards({view: buildView(inputs(ist(D, '11:00:00'))), ui, set, universe, cols: 3});
+    expect(cards.find(c => c.id === 'bank').title).toBe('Bank NIFTY today');
+    expect(cards.find(c => c.id === 'n50').title).toBe('NIFTY 50 today');
   });
   it('keeps the heatmap wide beside one-column cards on three and four columns (T-1765)', () => {
     const view = buildView(inputs(ist(D, '11:00:00')));

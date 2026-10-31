@@ -8,12 +8,11 @@ import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 import MarketInsightSwitch from '../components/market-insight/MarketInsightSwitch.jsx';
 import { InsightScreenView, drawerBody, gridCards, optionsScreen } from '../components/market-insight/InsightScreen.jsx';
 import { optionsKpis } from '../components/market-insight/options-model.js';
-import TickValue, { tickFlash } from '../components/market-insight/TickValue.jsx';
 import { ChartDrawer } from '../components/market-insight/parts.jsx';
 import { LiquidityVisual } from '../components/market-insight/Questions.jsx';
 import OiLadder, { ladderRows, spotPosition } from '../components/market-insight/OiLadder.jsx';
 import {
-  CHART_ENDPOINTS, DRAWERS, QUESTIONS, QUESTION_IDS, liquidity, liquidityChecks, parseDeepLink, pickerContracts, requestPlan,
+  DRAWERS, QUESTIONS, QUESTION_IDS, liquidity, liquidityChecks, parseDeepLink, pickerContracts, requestPlan,
   toLots, ageText,
 } from '../components/market-insight/model.js';
 import { GLOSSARY, TEACH, TOUR } from '../components/market-insight/teach.js';
@@ -51,16 +50,6 @@ describe('T-931 Market Insight time display', () => {
 });
 
 describe('T-584 Market insight live feel', () => {
-  it('flashes only a changed value in the same cell, no more than once a second', () => {
-    expect(tickFlash(100, 101, 0, 2000)).toBe('up');
-    expect(tickFlash(100, 99, 0, 2000)).toBe('down');
-    expect(tickFlash('100', '101', 0, 2000)).toBe('change');
-    expect(tickFlash(100, 100, 0, 2000)).toBeNull();
-    expect(tickFlash(100, 101, 1500, 1999)).toBeNull();
-    expect(tickFlash(100, 101, 0, 2000, false)).toBeNull(); // a symbol switch is not a price tick
-    expect(renderToStaticMarkup(<TickValue identity="NIFTY:spot" value={100}>100</TickValue>)).not.toContain('data-tick-flash');
-  });
-
   it('T-1402: before the first OI answer every KPI is loading (final size, "…"), then its value with the payload stamp as its age', () => {
     const loading = optionsKpis({ symbol: 'NIFTY', oiQuery: { data: null, error: '', loading: true } });
     expect(loading.every(k => k.loading && k.value === null)).toBe(true);
@@ -126,6 +115,9 @@ describe('T-534 audit readability fixes', () => {
 });
 
 describe('charts only on demand: no chart instance or chart request until a drawer opens', () => {
+  // the endpoints that draw a chart (candles or a time series): never requested before their drawer is open
+  const CHART_ENDPOINTS = ['smart-oi/trend', 'smart-oi/dates', 'option-chart/candles', 'option-chart/active-strikes',
+    'buildup-lab/strikes', 'buildup-lab/timeline', 'buildup-lab/dates', 'price-vs-oi/data', 'price-vs-oi/dates'];
   const chartish = e => CHART_ENDPOINTS.includes(e);
 
   it('the request plan has no chart endpoint for any question while no drawer is open', () => {

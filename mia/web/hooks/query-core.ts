@@ -28,7 +28,6 @@ export const QUERY_KEYS = {
   settingsOverview: ['orchestrator', '/api/orchestrator/settings-overview'] as const,
   marketIndices: ['orchestrator', '/api/market/indices'] as const,
   dashboardMarket: (resource: string, params = '') => ['server', `/broker/kite/dashboard/${resource}`, params] as const,
-  systemStatus: ['system-status'] as const,
   opsBoard: ['ops-board'] as const,
   serviceRestart: ['orchestrator', '/api/system/restart'] as const,   // T-1519: System › Health Restart (hooks/useServiceRestart.ts)
   paperLedger: (kind: 'LIVE' | 'REPLAY') => ['orchestrator', '/api/orchestrator/paper-ledger', kind] as const,

@@ -7,7 +7,7 @@ import {ageLabel, ageReading, istClock, istDateKey} from '@/lib/ist-format';
 //          ideas    GET {orchestrator}/api/orchestrator/ideas?mode=live
 //          session  config/session_schedule.yaml + market_calendar.json (read on the server, never hard-coded here)
 // Read-only research display: nothing here places, changes or suggests an order.
-import { RANGE_TIMEFRAMES, TIMEFRAMES, RANGES, aggregateWeeks, ideaLevelsFor, serverInterval } from '@/lib/chart-history';
+import { RANGE_TIMEFRAMES, TIMEFRAMES, RANGES, aggregateWeeks, serverInterval } from '@/lib/chart-history';
 import { eraFor, hmText, dayLabel } from '@/lib/market-calendar';
 import { sessionTimes } from '@/lib/session-phase';
 import { chartColor } from '@/lib/chart-palette';
@@ -468,8 +468,5 @@ export function chartAriaLabel(title, timeframe, lines) {
   const lv = (lines || []).map(l => l.title).filter(Boolean);
   return `Candlestick chart, ${title}, ${timeframeLabel(timeframe)} candles. ${lv.length ? `Levels: ${lv.join('; ')}.` : 'No levels drawn.'} Focus it and use the arrow keys to read candles.`;
 }
-
-/** The idea / pick lines for the symbol shown (option ideas draw only their underlying invalidation). */
-export const ideaLines = (symbol, ideas) => (symbol ? ideaLevelsFor(symbol, ideas) : []);
 
 export const UNDERLYING_FROZEN_NOTE = (start, end) => `Underlying frozen: trigger/invalidation not checkable ${start}–${end}.`;

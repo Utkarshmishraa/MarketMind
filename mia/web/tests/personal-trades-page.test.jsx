@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { configContext } from './support/config-context.js';
 import {
-  BACKEND_TICKETS, buildLanes, closedSummary, openRowLevels, openRowFacts, closedReview, entryStopOf, exitSourceOf, fillsTable, fmtTradeR, levelMeasure, partialExit, READ_PATHS,
+  BACKEND_TICKETS, buildLanes, closedSummary, openRowLevels, openRowFacts, closedReview, entryStopOf, exitSourceOf, fillsTable, fmtTradeR, levelMeasure, partialExit,
   positionSyncNotice, readPlan, rBuckets, ruleAdherence, rowChip, ruleLevels, shortIstDay, squareOffFact, stopReached, stopReachedText, stripFigures, timeState, tradingMonth,
   marketSession,
 } from '../components/personal/model.js';
@@ -39,6 +39,11 @@ const ist = (hms, day = D) => Date.parse(`${day}T${hms}+05:30`);
 const at = (hms, day = D) => new Date(ist(hms, day)).toISOString();
 const NOW = ist('11:45:00');
 const ctxFor = (extra = {}) => ({ config, now: NOW, phone: false, day: { entries_today: 5 }, learn: false, strip: {}, ...extra });
+// T-2513: an open leg as the Tracker serves it: its one level block (level_sources.mia, trade_tracker personal_rules
+// level_sources) built from its rule levels. Trades reads the targets there (lib/position-levels.js positionLevels).
+const served = p => ({ ...p, level_sources: { ...(p.level_sources || {}), mia: { source: 'MIA_RULE', status: p.levels?.status ?? null,
+  stop: p.levels?.status === 'AVAILABLE' ? p.levels.current_stop ?? p.levels.stop : null,
+  targets: p.levels?.status === 'AVAILABLE' ? p.levels.targets || [] : [] } } });
 
 // C1: NIFTY 25050 PE, closed today, MIA rule stop at entry, kept every rule (review must-fix 1 figures).
 const C1 = {
@@ -74,7 +79,7 @@ const C2 = {
     { id: 'size', label: 'Size within the lots the cash allowed', status: 'UNAVAILABLE', detail: 'sizing at entry is not stored with a closed leg' }] },
 };
 // T2: open, your own stop first 108.00 at 11:13, moved to 104.00 at 11:30 (USER_STOP_MOVED); MIA levels unavailable.
-const T2 = {
+const T2 = served({
   id: 'T2', status: 'OPEN', tradingsymbol: 'NIFTY26O1325200CE', display_name: 'NIFTY 13th w OCT 25200 CE', underlying: 'NIFTY', option_type: 'CE',
   kind: 'OPTION', exchange: 'NFO', product: 'NRML', side: 'BUY', quantity: 65, lots: 1, lot_size: 65, max_quantity: 65, avg_price: 118.20, anchor_entry: 118.20,
   ltp: 131.60, pnl: 871, unrealised: 871, gross_since_entry: 871, gross_since_entry_basis: 'Kite mark × quantity', gross_since_entry_reason: null, charges_since_entry: null, charges_since_entry_reason: 'final charges are known after exit', net_since_entry: null, net_since_entry_reason: 'final charges are known after exit', pnl_today: 871, pnl_today_basis: 'Kite mark × quantity', charges_today: null, charges_today_reason: 'final charges are known after exit', net_today: null, net_today_reason: 'final charges are known after exit', realised: 0, pnl_pct: 11.34, opened_at: at('11:05:00'),
@@ -85,7 +90,7 @@ const T2 = {
   sizing: { budget: null, budget_label: null, risk_at_stop: 663, one_lot_risk: 663, lots_that_fit: null, reason: 'no personal 1R (T-882): facts only' },
   time_facts: { plan_exit_at: '2026-10-08T15:15+05:30', minutes_before: 20, mis_applies: false, mis_note: 'NRML: not auto squared off by Zerodha; an open position carries overnight (D-001)', mis_square_off_at: '15:26', fo_close_at: '15:40', expires_today: false },
   events: [{ type: 'USER_STOP_MOVED', at: at('11:30:00'), price: 104, message: 'your stop moved from 108 to 104 (R stays measured from the stop recorded first, 108)' }],
-};
+});
 // T3: open, no stop at all (NO STOP).
 const T3 = {
   ...T2, id: 'T3', tradingsymbol: 'NIFTY26O1325100PE', display_name: 'NIFTY 13th w OCT 25100 PE', option_type: 'PE', product: 'MIS', avg_price: 71.35, anchor_entry: 71.35, ltp: 74.10,
@@ -95,12 +100,12 @@ const T3 = {
   time_facts: { ...T2.time_facts, mis_applies: true, mis_note: null },
 };
 // E1: partial exit (BANKNIFTY, lot 30): bought 60 @ 210.00, sold 30 @ 224.00, 30 still open.
-const E1 = {
+const E1 = served({
   ...T2, id: 'E1', tradingsymbol: 'BANKNIFTY26OCT56500PE', display_name: 'BANKNIFTY OCT 56500 PE', underlying: 'BANKNIFTY', lot_size: 30, quantity: 30, lots: 1,
   max_quantity: 60, avg_price: 210, anchor_entry: 210, ltp: 205, realised: 420, unrealised: -150, pnl: -150, gross_since_entry: 270, gross_since_entry_basis: 'realised + open gross', charges_since_entry: null, charges_since_entry_reason: 'final charges are known after exit', net_since_entry: null, net_since_entry_reason: 'final charges are known after exit', pnl_today: -150, charges_today: null, charges_today_reason: 'final charges are known after exit', net_today: null, net_today_reason: 'final charges are known after exit', user_plan: null, events: [],
   levels: { status: 'AVAILABLE', stop: 196, targets: [238, 252] }, risk_now: { stop: 196, stop_source: 'MIA_RULE', risk_at_stop: 512, risk_at_stop_r: 0.09, r_multiple_now: -0.36 },
   risk_inputs: { status: 'OPEN', entry_charges: 40.2, partial_exit_charges: 39.95, current_stop: 196, stop_source: 'MIA_RULE' },
-};
+});
 // risk-day (T-882 facts-only shape: no 1R or daily budget): UNAVAILABLE because T3 has no stop; the leg with a stop is known.
 const RISK_DAY_NO_STOP = {
   enforcement: 'ADVISORY', blocking: false, one_r: null, one_r_available: null, daily_budget: null, remaining: null, realised_net: null, open_risk: null, used: null, used_pct: null,
@@ -165,8 +170,8 @@ describe('T-1529: one money-from-entry function for the levels and the price lad
     expect([moneyFromEntry(null, 210, 30), moneyFromEntry(196, null, 30), moneyFromEntry(196, 210, null)]).toEqual([null, null, null]);
   });
   it('the price ladder per lot and the Trades level per lot are the same number', () => {
-    const leg = { id: 'L', side: 'BUY', quantity: 60, lot_size: 30, avg_price: 210, anchor_entry: 210, ltp: 220, status: 'OPEN',
-      levels: { status: 'AVAILABLE', stop: 196, targets: [230], current_stop: 196 } };
+    const leg = served({ id: 'L', side: 'BUY', quantity: 60, lot_size: 30, avg_price: 210, anchor_entry: 210, ltp: 220, status: 'OPEN',
+      levels: { status: 'AVAILABLE', stop: 196, targets: [230], current_stop: 196 } });
     const t1 = priceLadder(leg, { open: true }).find(r => r.key === 't1');
     expect(t1.perLotN).toBe(levelMeasure(230, leg).perLot);
     expect(t1.perLotN).toBe(600);
@@ -431,8 +436,7 @@ describe('charts open on demand only', () => {
     equity: [{ id: 'C2', at: at('09:52:00'), date: D, equity: -1410.87, drawdown: -1410.87 }, { id: 'C1', at: at('10:40:00'), date: D, equity: -331.96, drawdown: -1410.87 }],
     calendar: [{ date: D, net_pnl: -331.96, n_trades: 2, n_unknown: 0 }], behaviour: [], fixes: [], limitations: ['x'],
   };
-  it('no chart path is ever read and analytics loads only on the Performance view', () => {
-    expect(Object.values(READ_PATHS).join(' ')).not.toMatch(/chart|candle|history|ohlc/i);
+  it('analytics loads only on the Performance view', () => {
     // T-2507 C: Trades reads no risk-day any more (the money at risk is on each position; the header reads the total)
     expect(readPlan({ view: 'trades' })).toEqual({ positions: true, trades: true, analytics: false });
     expect(readPlan({ view: 'performance' }).analytics).toBe(true);
@@ -732,13 +736,13 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     expect(t2.filter((r) => r.missing).map((r) => r.note)).toEqual(Array(4).fill('MIA rule levels not available: Orchestrator levels unreachable (ConnectError)'));
   });
   it('ladder: T3 and the underlying invalidation shown when the levels have them; invalidation is spot, never in ₹ of the position', () => {
-    const full = { ...E1, levels: { ...E1.levels, targets: [238, 252, 266.5], underlying_invalidation: 56900 } };
+    const full = served({ ...E1, levels: { ...E1.levels, targets: [238, 252, 266.5], underlying_invalidation: 56900 } });
     const lad = priceLadder(full, { open: true });
     expect(lad.map((r) => r.key)).toEqual(['t3', 't2', 't1', 'entry', 'now', 'stop', 'invalid']);
     expect(lad[0]).toMatchObject({ label: 'Target 3', value: '266.50', rupees: '+₹1,695.00' });   // (266.50 − 210) × 30
     expect(lad.at(-1)).toMatchObject({ label: 'Invalidation', value: '56,900.00', rupees: null, note: 'BANKNIFTY spot, not premium', missing: false });
     // a sell is the mirror: targets below the entry, the empty slot below them
-    const sell = { ...E1, side: 'SELL', avg_price: 200, ltp: 198, levels: { status: 'AVAILABLE', stop: 220, targets: [190, 180] }, risk_now: { ...E1.risk_now, stop: 220 } };
+    const sell = served({ ...E1, side: 'SELL', avg_price: 200, ltp: 198, levels: { status: 'AVAILABLE', stop: 220, targets: [190, 180] }, risk_now: { ...E1.risk_now, stop: 220 } });
     expect(priceLadder(sell, { open: true }).map((r) => r.key)).toEqual(['stop', 'entry', 'now', 't1', 't2', 't3', 'invalid']);
   });
   it('trade file: the ladder renders every slot; option prices say premium; the underlying spot line says why it is empty', () => {

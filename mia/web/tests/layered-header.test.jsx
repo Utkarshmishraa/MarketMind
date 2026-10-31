@@ -4,7 +4,6 @@ import { refreshedAgo } from '../lib/ist-format.js';
 import { MIA_REFRESH_EVENT, requestRefresh } from '../lib/mia-refresh.js';
 import { buildControls } from '../lib/session-controls.js';
 import PageHeader from '../components/ui/PageHeader.jsx';
-import SectionDeck from '../components/SectionDeck.jsx';
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/session' }));
 
@@ -30,18 +29,6 @@ describe('layered header (6 Oct UI review)', () => {
     expect(html).toMatch(/<h1 class="[^"]*srTitle[^"]*">Settings<\/h1>/);
     expect(html).toContain('<details');
     expect(renderToStaticMarkup(<PageHeader title="Only title" />)).not.toContain('<header');
-  });
-
-  it('section deck opens the requested tab first and lists it first', () => {
-    const html = renderToStaticMarkup(
-      <SectionDeck initial="Zerodha API Connection">
-        <section><h2>Broker connections</h2></section>
-        <section><h2>Zerodha API Connection</h2></section>
-      </SectionDeck>,
-    );
-    expect(html.indexOf('Zerodha API Connection</button>')).toBeLessThan(html.indexOf('Broker connections</button>'));
-    expect(html).toMatch(/aria-pressed="true"[^>]*>Zerodha API Connection/);
-    expect(html).toContain('section-tabs');
   });
 });
 

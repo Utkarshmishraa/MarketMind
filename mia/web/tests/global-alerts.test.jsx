@@ -17,7 +17,7 @@ import { alertBox, checkedView } from '../components/alerts-global/alert-box.js'
 import fx from '../components/alerts-global/fx.js';
 import { createShellSound } from '../components/alerts-global/coordinator.js';
 import { ackBody, bannerItems, bannerLine, canAcknowledge, evaluate, isBannerEffect, PREFS_KEY, readDaySet, readPrefs, readReceipts,
-  RECEIVED_KEY, soundsToPlay, stampReceipts, unacked, writeDaySet, writePrefs } from '../components/alerts-global/model.js';
+  RECEIVED_KEY, soundsToPlay, stampReceipts, writeDaySet, writePrefs } from '../components/alerts-global/model.js';
 import { createSoundToggle, isSoundToggleEvent } from '../components/alerts-global/sound-toggle.js';
 import { SoundButton } from '../components/alerts-global/AlertBox.jsx';
 
@@ -76,7 +76,6 @@ describe('model: the desk rules decide what is CRITICAL (alerts-fx.js, imported,
     expect(bannerItems(effects, monitor(), NOW)).toHaveLength(0);
     expect(soundsToPlay(effects)).toHaveLength(0);
     const items = bannerItems(evaluate({ monitor: monitor(), now: NOW }).effects, monitor(), NOW);
-    expect(unacked(items, acked)).toHaveLength(0);
     expect(ackBody(items[0])).toEqual({ key: 'E-STOP-1', symbol: 'NIFTY 24500 CE', kind: 'STOP_HIT', tier: 'critical', source: 'web-shell' });
   });
 

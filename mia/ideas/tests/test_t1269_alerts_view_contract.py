@@ -25,6 +25,9 @@ FULL = {
                 "ltp": 101.5, "avg_price": 110.0, "side": "BUY", "stop": 95.0, "current_stop": 99.0, "targets": [130.0],
                 "closing": False, "quote_stale": True, "quote_age_seconds": 400, "pnl": -8.5, "risk_now": {"stop": 99.0},
                 "link": {"link_id": "l1", "idea_id": "i1", "basis": "AUTO"}, "idea": {"big": "x" * 500},
+                "evidence": {"version": 1, "state": "SUPPORTED", "reason": "matches the alert", "association": "INFERRED",
+                             "idea_id": "i1", "checks": {"direction": True}, "inputs_hash": "h" * 64},
+                "hint": {"idea_ids": ["i1"], "note": "x" * 200},
                 "alerts": [{"type": "STOP_TRAILED", "at": "2026-10-22T09:50:00+05:30",
                             "detail": {"previous_stop": 95.0, "new_stop": 99.0, "note": "x" * 200}},
                            {"type": "TARGET_1_HIT", "at": "2026-10-22T09:40:00+05:30"}]}],
@@ -60,6 +63,8 @@ def test_alerts_view_carries_the_rows_the_shell_evaluates():
                    "current_stop": 99.0, "stop": 95.0, "ltp": 101.5, "closing": False, "quote_stale": True,
                    "quote_age_seconds": 400, "avg_price": 110.0, "side": "BUY", "targets": [130.0],
                    "link": {"idea_id": "i1"},
+                   # T-2513: the Trades evidence chip and the hinted idea of "Track with this plan" (state, reason, ids)
+                   "evidence": {"state": "SUPPORTED", "reason": "matches the alert"}, "hint": {"idea_ids": ["i1"]},
                    "alerts": [{"type": "STOP_TRAILED", "at": "2026-10-22T09:50:00+05:30",
                                "detail": {"previous_stop": 95.0, "new_stop": 99.0}}]}   # trail events only
     assert view["queue"]["items"] == [{"event_id": "q1", "status": "PENDING_APPROVAL", "category": "OPTION_IDEA",

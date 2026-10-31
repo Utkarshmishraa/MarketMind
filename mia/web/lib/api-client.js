@@ -69,10 +69,6 @@ async function aiFetch(path) {
   return response.json();
 }
 
-export async function getNews(queryString) {
-  return aiFetch('/news?' + queryString);
-}
-
 export async function getMarketNews({ offset = 0, limit = 60, refresh = false, windowHours = 72, signal } = {}) {
   const params = new URLSearchParams({
     window_hours: String(windowHours),
@@ -92,11 +88,6 @@ export async function getMarketNews({ offset = 0, limit = 60, refresh = false, w
   return data;
 }
 
-// T-177: AI models moved to AIAD (T-104); the server ignores the old ai_model query parameter.
-export async function getDetail(id) {
-  return aiFetch('/news/' + encodeURIComponent(id));
-}
-
 export async function getBatchOverview() {
   return aiFetch('/operations/batches');
 }
@@ -111,16 +102,6 @@ export async function getBatchHealth() {
     const response=await tracedFetch(`${base}/api/orchestrator/batch-health`,{signal:controller.signal});
     if(!response.ok)throw new Error('Orchestrator batch health unavailable');
     return response.json();
-  } finally {clearTimeout(timer);}
-}
-
-// T-1143: Kite REST use per endpoint family from the shared limiter (Orchestrator Operations summary; metadata only).
-export async function getKiteUsage() {
-  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),8000);
-  try {
-    const response=await tracedFetch(`${orchestratorBaseUrl()}/api/operations/summary`,{signal:controller.signal});
-    if(!response.ok)throw new Error('Operations summary unavailable');
-    return (await response.json())?.market_data_requests || null;
   } finally {clearTimeout(timer);}
 }
 
@@ -148,99 +129,8 @@ export async function loadFnoBanList(payload) {
   } finally {clearTimeout(timer);}
 }
 
-export async function getLedgerMaintenance() {
-  const response = await tracedFetch('/api/ledger-maintenance');
-  if (!response.ok) throw new Error('Failed to fetch ledger maintenance data');
-  return response.json();
-}
-
-export async function getOrdersView() {
-  const response = await tracedFetch('/api/orders');
-  if (!response.ok) throw new Error('Failed to fetch orders data');
-  return response.json();
-}
-
-export async function getPortfolioView() {
-  const response = await tracedFetch('/api/portfolio');
-  if (!response.ok) throw new Error('Failed to fetch portfolio data');
-  return response.json();
-}
-
-export async function getAuditView() {
-  const response = await tracedFetch('/api/audit');
-  if (!response.ok) throw new Error('Failed to fetch audit data');
-  return response.json();
-}
-
-export async function getFinanceAccounts() {
-  const response = await tracedFetch('/api/finance/accounts');
-  if (!response.ok) throw new Error('Failed to fetch finance accounts');
-  return response.json();
-}
-
-export async function createFinanceAccount(payload) {
-  const response = await tracedFetch('/api/finance/accounts', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  if (!response.ok) throw new Error('Failed to create finance account');
-  return response.json();
-}
-
-export async function getFinanceTransactions(accountId) {
-  const suffix = accountId ? '?account_id=' + encodeURIComponent(accountId) : '';
-  const response = await tracedFetch('/api/finance/transactions' + suffix);
-  if (!response.ok) throw new Error('Failed to fetch finance transactions');
-  return response.json();
-}
-
-export async function runSalaryCredit(payload) {
-  const response = await tracedFetch('/api/finance/salary-credit', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  if (!response.ok) throw new Error('Failed to run salary credit');
-  return response.json();
-}
-
-export async function getFinanceForecast() {
-  const response = await tracedFetch('/api/finance/forecast');
-  if (!response.ok) throw new Error('Failed to fetch finance forecast');
-  return response.json();
-}
-
-export async function getConsolidatedNews(queryString) {
-  const response = await tracedFetch('/api/news/consolidated?' + queryString);
-  if (!response.ok) throw new Error('Failed to fetch consolidated news');
-  return response.json();
-}
-
-export async function getStockDeepDive(ticker) {
-  const response = await tracedFetch('/api/stocks/' + encodeURIComponent(ticker) + '/deep-dive');
-  if (!response.ok) throw new Error('Failed to fetch stock deep dive');
-  return response.json();
-}
-
-export async function getZerodhaHoldings(portfolioId = 'utkarsh') {
-  const response = await tracedFetch(`/api/zerodha/holdings?portfolio=${encodeURIComponent(portfolioId)}`, { cache: 'no-store' });
-  if (!response.ok) {
-    return [];
-  }
-  const holdings = await response.json();
-  // Attach data-source metadata so the UI can show live vs cached banner
-  const source = response.headers.get('X-Holdings-Source') || 'live';
-  const syncedAt = response.headers.get('X-Holdings-Synced-At') || '';
-  if (Array.isArray(holdings)) {
-    holdings._source = source;
-    holdings._syncedAt = syncedAt;
-  }
-  return holdings;
-}
-
-// T-256: like getZerodhaHoldings but keeps the failure reason (the server's own detail) instead of returning [] - an
-// empty list on a failed read would be shown as "no holdings". Never throws.
+// T-256: the holdings read keeps the failure reason (the server's own detail) instead of returning [] - an empty list
+// on a failed read would be shown as "no holdings". Never throws.
 export async function getKiteHoldingsResult(portfolioId = 'utkarsh') {
   try {
     const response = await tracedFetch(`/api/zerodha/holdings?portfolio=${encodeURIComponent(portfolioId)}`, { cache: 'no-store' });
@@ -249,26 +139,6 @@ export async function getKiteHoldingsResult(portfolioId = 'utkarsh') {
     return { ok: true, status: response.status, detail: '', rows: Array.isArray(body) ? body : [],
       source: response.headers.get('X-Holdings-Source') || '', syncedAt: response.headers.get('X-Holdings-Synced-At') || '' };
   } catch { return { ok: false, status: 0, detail: 'The MarketMind server did not answer', rows: [] }; }
-}
-
-export async function getZerodhaPortfolioAnalysis(portfolioId = 'utkarsh') {
-  const params = new URLSearchParams({ portfolio: portfolioId });
-  const response = await tracedFetch('/api/zerodha/portfolio-analysis?' + params.toString());
-  if (!response.ok) {
-    return {
-      concentrationRisk: 'unknown',
-      sectorExposure: [],
-      pnlCommentary: 'Live portfolio analysis is temporarily unavailable. Showing fallback state.',
-      insights: [],
-      holdingInsights: [],
-      mutualFunds: [],
-      mutualFundInsights: [],
-      activeBroker: '',
-      activeAccount: '',
-      generatedAt: new Date().toISOString(),
-    };
-  }
-  return response.json();
 }
 
 // T-1928 (live 28-29 Oct: reads the services answer in 0.7 s took 3.6 s in the browser): the app is served over HTTP/1.1,
@@ -384,128 +254,6 @@ export function subscribeLivePricesStream(onPrice, symbols) {
   } };
 }
 
-/**
- * Subscribe to the server WebSocket that pushes combined { holdings, prices }
- * state every 5s. Connects directly to the AI backend (Next.js route handlers
- * cannot proxy WebSocket upgrades). Auto-reconnects with backoff on drop, and
- * calls onStatus('connected'|'reconnecting'|'closed') so the UI can show a
- * clear live/stale indicator instead of silently going blank.
- * @param {string}   portfolioId
- * @param {(payload: object) => void} onMessage
- * @param {(status: string) => void=} onStatus
- * @returns {{ close: () => void }}
- */
-export function subscribePortfolioSocket(portfolioId, onMessage, onStatus) {
-  let ws = null;
-  let closedByCaller = false;
-  let retryMs = 1000;
-  let retryTimer = null;
-
-  const wsBase = AI_BASE_URL.replace(/^http/, 'ws');
-
-  const connect = () => {
-    if (closedByCaller) return;
-    // Remote streams use the same-origin proxy, which does not carry WebSockets.
-    if (!/^wss?:\/\//.test(wsBase)) { onStatus?.('closed'); return; }
-    try {
-      ws = new WebSocket(`${wsBase}/ws/portfolio?portfolio=${encodeURIComponent(portfolioId)}`);
-    } catch {
-      onStatus?.('closed');
-      return;
-    }
-    ws.onopen = () => {
-      if (closedByCaller) {
-        ws.close();
-        return;
-      }
-      retryMs = 1000;
-      onStatus?.('connected');
-    };
-    ws.onmessage = (evt) => {
-      try { onMessage(JSON.parse(evt.data)); } catch { /* ignore parse errors */ }
-    };
-    ws.onerror = () => { /* onclose follows; handled there */ };
-    ws.onclose = () => {
-      if (closedByCaller) return;
-      onStatus?.('reconnecting');
-      retryTimer = setTimeout(connect, retryMs);
-      retryMs = Math.min(retryMs * 2, 15000);
-    };
-  };
-
-  connect();
-
-  return {
-    close: () => {
-      closedByCaller = true;
-      if (retryTimer) clearTimeout(retryTimer);
-      if (ws && ws.readyState === 1) ws.close();
-      onStatus?.('closed');
-    },
-  };
-}
-
-/**
- * Subscribe to the server WebSocket that pushes ticker scan status every 2s.
- * Replaces HTTP polling of /tickers/scan/status. Same auto-reconnect pattern
- * as subscribePortfolioSocket.
- * @param {(status: object) => void} onMessage
- * @param {(status: string) => void=} onStatus
- * @returns {{ close: () => void }}
- */
-export function subscribeScanStatusSocket(onMessage, onStatus) {
-  let ws = null;
-  let closedByCaller = false;
-  let retryMs = 1000;
-  let retryTimer = null;
-
-  const wsBase = AI_BASE_URL.replace(/^http/, 'ws');
-
-  const connect = () => {
-    if (closedByCaller) return;
-    // Remote streams use the same-origin proxy, which does not carry WebSockets.
-    if (!/^wss?:\/\//.test(wsBase)) { onStatus?.('closed'); return; }
-    try {
-      ws = new WebSocket(`${wsBase}/ws/scan-status`);
-    } catch {
-      onStatus?.('closed');
-      return;
-    }
-    ws.onopen = () => {
-      if (closedByCaller) {
-        ws.close();
-        return;
-      }
-      retryMs = 1000;
-      onStatus?.('connected');
-    };
-    ws.onmessage = (evt) => {
-      try {
-        const payload = JSON.parse(evt.data);
-        if (payload?.type === 'status') onMessage(payload.status);
-      } catch { /* ignore parse errors */ }
-    };
-    ws.onerror = () => { /* onclose follows; handled there */ };
-    ws.onclose = () => {
-      if (closedByCaller) return;
-      onStatus?.('reconnecting');
-      retryTimer = setTimeout(connect, retryMs);
-      retryMs = Math.min(retryMs * 2, 15000);
-    };
-  };
-
-  connect();
-
-  return {
-    close: () => {
-      closedByCaller = true;
-      if (retryTimer) clearTimeout(retryTimer);
-      if (ws && ws.readyState === 1) ws.close();
-      onStatus?.('closed');
-    },
-  };
-}
-
 export async function getTickerScanStatus() {
   const response = await tracedFetch('/api/tickers/scan/status', { cache: 'no-store' });
   if (!response.ok) {
@@ -526,24 +274,6 @@ export async function triggerTickerScan(payload = {}) {
   });
   if (!response.ok) {
     let message = 'Failed to trigger ticker scan';
-    try {
-      const body = await response.json();
-      if (body?.detail) message = body.detail;
-      else if (body?.message) message = body.message;
-    } catch {}
-    throw new Error(message);
-  }
-  return response.json();
-}
-
-export async function syncTickerUniverse(forceRefresh = true) {
-  const response = await tracedFetch('/api/tickers/universe', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ forceRefresh: forceRefresh !== false }),
-  });
-  if (!response.ok) {
-    let message = 'Failed to sync ticker universe';
     try {
       const body = await response.json();
       if (body?.detail) message = body.detail;

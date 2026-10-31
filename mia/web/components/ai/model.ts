@@ -14,7 +14,6 @@ import type {BoardHealth, OpsBoard, OpsBoardHeader, OpsSystemCard} from '@/hooks
 export const AI_OFF_TEXT = 'AI is off (on demand; trading never waits on it)';
 /** T-1296: the server's words when AIAD is running but its status read took too long (ops_board AI_SLOW_MESSAGE). */
 export const AI_SLOW_PREFIX = 'AI is running but its status read was too slow';
-export const DASH = null;   // StatTile shows null as an em dash read as "unavailable"
 
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Rec) : {});

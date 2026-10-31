@@ -14,7 +14,7 @@ import {chartToggleDefaults, flipToggle, learnNotes, readChartToggles, toolbarBu
 import {LiveChartView} from '../components/chart/LiveChartView.jsx';
 import {deriveChart} from '../components/chart/derive.js';
 import {indexPicks, railModel, resolveView} from '../components/chart/model.js';
-import {pairForIdea} from '../components/chart/pairing.js';
+import {resolvePair} from '../components/chart/pairing.js';
 import {drawnLines, priceLineOptions} from '../components/chart/display.js';
 import {configContext} from './support/config-context.js';
 
@@ -90,8 +90,8 @@ describe('T-2320 the OI overlay from a chain answer', () => {
     expect(oiOverlay(null, {on: ALL_ON, symbol: 'NIFTY', error: 'HTTP 503'}).note).toBe('Option chain of NIFTY unavailable (HTTP 503); no OI levels drawn.');
     expect(oiSymbol(resolveView({kind: 'index', symbol: 'BANKNIFTY'}, []), null)).toBe('BANKNIFTY');
     expect(oiSymbol(resolveView({kind: 'stock', symbol: 'RELIANCE'}, []), null)).toBeNull();
-    const idea = {id: 'I', kind: 'OPTION', symbol: 'NIFTY', underlying: 'NIFTY', option_type: 'CE', contract: {tradingsymbol: 'NIFTY26O1325200CE', exchange: 'NFO'}};
-    expect(oiSymbol(resolveView({kind: 'stock', symbol: 'NIFTY26O1325200CE', exchange: 'NFO'}, []), pairForIdea(idea))).toBe('NIFTY');
+    const pair = resolvePair({symbol: 'NIFTY26O1325200CE', exchange: 'NFO', underlying: 'NIFTY', kind: 'OPTION'});
+    expect(oiSymbol(resolveView({kind: 'stock', symbol: 'NIFTY26O1325200CE', exchange: 'NFO'}, []), pair)).toBe('NIFTY');
   });
 
   it('an OI line keeps its title and axis label on the chart and passes the show filter', () => {
