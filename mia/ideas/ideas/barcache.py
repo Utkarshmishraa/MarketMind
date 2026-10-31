@@ -65,6 +65,32 @@ def completed_end(interval: str, now: datetime) -> datetime:
     return last_completed_open(interval, now) + timedelta(minutes=INTERVAL_MINUTES[interval]) - _LAST_SECOND
 
 
+def first_open_from(interval: str, at: datetime) -> datetime:
+    """Open (IST) of the first bar of ``interval`` that opens at or after ``at`` (the 09:15-IST grid of
+    ``last_completed_open``). A naive ``at`` is read as IST."""
+    local = at.astimezone(IST) if at.tzinfo else at.replace(tzinfo=IST)
+    step = timedelta(minutes=INTERVAL_MINUTES[interval])
+    anchor = local.replace(hour=9, minute=15, second=0, microsecond=0)
+    return anchor - step * ((anchor - local) // step)
+
+
+async def read_closed(read, token: int, interval: str, start: datetime, now: datetime) -> list:
+    """T-1976: the CLOSED bars of [start, now] through ``read(token, interval, from, to)`` (the one bar path), for a
+    display read (Desk chart, idea review) whose ``start`` is any instant (now - 20 days, an entry time). Live 26 Oct:
+    such a window (``from`` inside a bar, ``to`` = now) has edges market-data cannot split into its day pieces, so it was
+    an exact window that is never stored (it holds the forming bar) and every read was a whole multi-day Kite call (the
+    Desk chart polls every 30 s). The window now starts at the first bar opening at or after ``start`` and ends inside
+    the last closed bar (``completed_end``): the same bars (a bar is in when it opens at or after ``start``; the forming
+    bar was always dropped by these readers), and market-data serves every bar it holds, asking Kite only for new ones.
+    Intervals off the intraday grid (``day``) keep the window as asked. No closed bar in the window: [] with no read."""
+    if interval not in INTERVAL_MINUTES:
+        return await read(token, interval, start, now)
+    first, end = first_open_from(interval, start), completed_end(interval, now)
+    if end < first:
+        return []
+    return await read(token, interval, first, end)
+
+
 _QUIET_MEMO: list[tuple[datetime, tuple]] = []   # (now, its session answers): a pass asks with one ``now``
 
 

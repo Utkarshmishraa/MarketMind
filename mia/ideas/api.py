@@ -18,6 +18,7 @@ from ideas.instruments import contract_facts_worker, get_contract_facts, get_reg
 from ideas.config import Settings, load_settings
 from ideas.kite_messages import KITE_LOGIN_MESSAGE
 from ideas.market_client import AUTH_FAILED, MarketClient, ProviderError, kite_token_state
+from ideas.ideas.barcache import read_closed
 from ideas.ideas.risk_gate import DayRiskMeter
 from ideas.storage import Repository, utc_iso
 from ideas.clock import IST
@@ -537,8 +538,9 @@ def create_app(
             now = datetime.now(timezone.utc)
             days = {'1m':7, '3m':14, '5m':14, '15m':30, '60m':60, 'day':365}[timeframe]
             try:
-                candles = await bar_source.insight_history(market.client, strict=False)(
-                    instrument_token, timeframe, now-timedelta(days=days), now)
+                # T-1976: on the bar grid, closed bars only (barcache.read_closed): market-data serves held bars
+                candles = await read_closed(bar_source.insight_history(market.client, strict=False),
+                                            instrument_token, timeframe, now-timedelta(days=days), now)
             except PermissionError as exc:
                 raise HTTPException(503, str(exc)) from exc
             candles = [c for c in candles if c.is_closed and c.close_time <= now][-500:]
