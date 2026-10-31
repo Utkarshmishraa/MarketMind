@@ -19,6 +19,8 @@
 // T-2509 W (owner 31 Oct 2026): the second control, your own daily-loss limit (GET/POST /api/ideas/ui-prefs/day-loss,
 //   ideas/room_today.py; stored like the alerts-per-day cap, shared by every device; empty clears it). It only colours the
 //   Desk's Room today (amber near it, red past it); it never blocks, gates or sizes a trade (D-006).
+// T-2430 (owner 31 Oct 2026): beside it, the two live option-bar switches (SWITCH_CONTROLS below), flipped in session
+//   with no deploy; they change where option prices come from, never an approval, a size or an order.
 
 import {sentenceMoney} from './ui-core/money.js';
 
@@ -70,13 +72,61 @@ export function dayLossBody(text, source = 'web') {
   return {value, source};
 }
 
+// T-2430 (owner 31 Oct 2026): the two live option-bar switches, changed in session with no deploy (GET
+// /api/ideas/ui-prefs/switches, POST .../switches/<name>; core/ideas/runtime_switches.py). Owner only: a viewer's write is
+// refused by the web proxy and by decisions. They apply on the next pass, within a minute.
+export const SWITCHES_PATH = '/api/ideas/ui-prefs/switches';
+const ON_OFF = {true: 'on', false: 'off'};
+export const SWITCH_CONTROLS = [
+  {
+    name: 'option_bars_source', id: 'option-bars', title: 'Option bars from',
+    labels: {kite_history: 'Kite history', measure: 'Measure', stream: 'Live stream'},
+    affects: 'Where decisions get the minute-by-minute prices of option contracts. Kite history: asked from Kite every minute. Measure: still from Kite, with the live stream checked beside it (no idea changes). Live stream: from the live price stream, and from Kite only for a minute the stream missed. Applies at once (within a minute), no deploy.',
+  },
+  {
+    name: 'option_bars_lease_picks', id: 'lease-picks', title: 'Subscribe the fast pass\'s contracts',
+    labels: {on: 'On', off: 'Off'},
+    affects: 'Whether the option contracts the fast pass is checking are added to the live price stream, so their prices can come from it (with Option bars from Measure or Live stream). Off: their prices come from Kite. Positions keep their place in the stream either way. Applies at once (within a minute), no deploy.',
+  },
+];
+
+/** A switch value as the select holds it ('on' / 'off' for on/off switches). */
+const choiceOf = (value) => (typeof value === 'boolean' ? ON_OFF[value] : String(value ?? ''));
+
+/** Body for POST ui-prefs/switches/<name> from a select value; refuses a value that is not one of the switch's choices. */
+export function switchBody(name, selected, source = 'web') {
+  const spec = SWITCH_CONTROLS.find(s => s.name === name);
+  if (!spec || !(selected in spec.labels)) throw new Error(`Choose one of: ${spec ? Object.values(spec.labels).join(', ') : 'nothing'}`);
+  return {value: selected === 'on' ? true : selected === 'off' ? false : selected, source};
+}
+
+/** The switch rows of the controls. switches: undefined = still loading, null = endpoint unreadable (read-only). */
+function switchRows(switches) {
+  const known = Boolean(switches) && typeof switches === 'object';
+  return SWITCH_CONTROLS.map(({name, id, title, labels, affects}) => {
+    const sw = known ? switches[name] : null;
+    const current = sw ? choiceOf(sw.value) : '';
+    const word = (v) => labels[choiceOf(v)] || 'not set';
+    const changed = sw?.set_at
+      ? ` · changed ${String(sw.set_at).slice(0, 16).replace('T', ' ')} UTC by ${sw.set_by || 'the owner'}${sw.previous != null ? ` (was ${word(sw.previous)})` : ''}`
+      : ' · from the settings file (not changed here yet)';
+    return {
+      id, name: title, state: !sw ? 'unknown' : current === 'off' || current === 'kite_history' ? 'off' : 'on',
+      value: sw ? `${word(sw.value)}${changed}` : switches === null ? 'not reported (Orchestrator unreachable)' : 'checking…',
+      affects, change: 'Here, by you only (one saved value for every device); viewers see it but cannot change it.',
+      detail: '', writable: Boolean(sw), readOnly: sw ? null : 'no-endpoint', switchName: name,
+      choices: sw ? Object.keys(labels) : [], labels, selected: current,
+    };
+  });
+}
+
 const how = (row, fallback) => (row?.how_to_change ? String(row.how_to_change) : fallback);
 
 /**
  * @param {{overview?: any, today?: any, testMode?: any, engine?: any, batch?: any, alertCap?: any}} input
  * @returns {Array<{id:string,name:string,state:'on'|'off'|'unknown',value:string,affects:string,change:string,detail:string,writable:boolean,readOnly:'safety'|'no-endpoint'|null,link?:string,choices?:string[],selected?:string}>}
  */
-export function buildControls({overview = null, today = null, testMode = null, engine = null, batch = null, alertCap = undefined, dayLoss = undefined} = {}) {
+export function buildControls({overview = null, today = null, testMode = null, engine = null, batch = null, alertCap = undefined, dayLoss = undefined, switches = undefined} = {}) {
   const s = byId(overview);
   const c = checkMap(today);
   const out = [];
@@ -136,6 +186,9 @@ export function buildControls({overview = null, today = null, testMode = null, e
     writable: lossKnown, readOnly: lossKnown ? null : 'no-endpoint',
     choices: [], selected: limit === null ? '' : String(limit),
   });
+
+  // T-2430: next to the daily-loss limit, the two live option-bar switches
+  out.push(...switchRows(switches));
 
   // Replay / test mode.
   const tst = s['safety.test_mode'];

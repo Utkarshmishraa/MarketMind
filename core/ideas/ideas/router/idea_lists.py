@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 
 from ideas import clock as clk
-from ideas import test_mode
+from ideas import runtime_switches, test_mode
 from ideas.http_perf import IDEAS_CHANGE_TYPES, READ_REVALIDATE_SECONDS, json_body, read_versions
 from ideas.ideas.barcache import read_closed
 from ideas.ideas.ranking import idea_segment, top_view
@@ -100,7 +100,12 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
 
     @router.get("/api/ideas/ideas/status")
     async def scan_status():
-        return service.state
+        # T-2430: timeliness.bar_source.switches = the live option-bar switches as the next pass reads them (the owner's
+        # value or the yaml default, with its source), shown off-market too, when no pass runs
+        timeliness = service.state.get("timeliness") or {}
+        switches = await asyncio.to_thread(runtime_switches.view)
+        return {**service.state, "timeliness": {**timeliness, "bar_source": {**(timeliness.get("bar_source") or {}),
+                                                                             "switches": switches}}}
 
     @router.get("/api/ideas/ideas/stock-profiles")
     async def stock_profiles(symbols: str = Query(default="", max_length=4000)):

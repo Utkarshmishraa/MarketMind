@@ -24,7 +24,7 @@ import httpx
 import shared.session
 
 from shared.observability.incidents import IncidentLog
-from ideas import bar_source, risk_budget
+from ideas import bar_source, risk_budget, runtime_switches
 from ideas.candles import KiteHistoryError, fetch_zerodha_batch_quotes
 from ideas.ideas import backtest_gate, ban_gate, index_plan, liquidity, loss_filters, ports, risk_gate
 from ideas.ideas.barcache import BarCache, BarCacheStore
@@ -349,8 +349,9 @@ class IdeasService:
     def params(self) -> dict:
         """config/ideas.yaml (load_params). T-1568/T-1719: called on the event loop by every pass and signal; load_params
         parses the YAML once per content (config_cache.parse_yaml, T-1669) and hands each caller its own deep copy, so
-        an edit applies on the next call without a restart."""
-        return load_params()
+        an edit applies on the next call without a restart. T-2430: the owner's live switches (option_bars_source,
+        option_bars_lease_picks; ideas.runtime_switches) are laid over the file's values."""
+        return runtime_switches.apply(load_params())
 
     def last_completed_session(self, now: datetime | None = None) -> date:
         """The newest session whose DAY bar is final. G7 / time-awareness audit #15: today counts only once
@@ -1003,6 +1004,7 @@ class IdeasService:
         deadline = began + self.tuning.slow_budget_s
         # T-1249: the urgent equity sweep may not start requests in the option lane's reserved slice of the budget
         equity_deadline = began + self.tuning.slow_budget_s * (1.0 - self.tuning.option_budget_share)
+        await runtime_switches.refresh()   # T-2430: the owner's live switches, read every pass (no restart)
         params = self.params()
         self.option_bars = bar_source.option_bars_source(params)   # T-1552
         tokens, contracts = await self.catalogue()
@@ -1368,6 +1370,7 @@ class IdeasService:
         await self._day_ready(today)          # T-1429: a restart's one-off warm start, before the pass clock starts
         history_before = self.history_calls["fast"]
         began = clk.monotonic()
+        await runtime_switches.refresh()   # T-2430: the owner's live switches, read every pass (no restart)
         params = self.params()
         self.option_bars = bar_source.option_bars_source(params)   # T-1552
         tokens, contracts = await self.catalogue()

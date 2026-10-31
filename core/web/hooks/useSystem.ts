@@ -11,7 +11,7 @@ import {
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {loadSettingsOverview} from '@/lib/settings-overview';
-import {ALERT_CAP_PATH, DAY_LOSS_PATH} from '@/lib/session-controls';
+import {ALERT_CAP_PATH, DAY_LOSS_PATH, SWITCHES_PATH} from '@/lib/session-controls';
 import {fetchStaged, STAGED_MS} from '@/components/dashboard/useDashboard';
 import {datasetKey, datasetQuery, QUERY_KEYS, readDataset, type DatasetName} from './query-core';
 
@@ -29,6 +29,7 @@ export const SYSTEM_KEYS = {
   signalEngine: ['orchestrator', '/api/ideas/signal-engine'],
   alertCap: ['orchestrator', ALERT_CAP_PATH],
   dayLoss: ['orchestrator', DAY_LOSS_PATH],
+  switches: ['orchestrator', SWITCHES_PATH],
   storage: ['orchestrator', '/api/operations/storage'],
   dataCollection: ['orchestrator', '/api/operations/data-collection'],
   reliability: ['orchestrator', '/api/operations/reliability'],
@@ -101,5 +102,6 @@ export function useControlReads() {
     engine: useSessionRead(SYSTEM_KEYS.signalEngine, () => orch('/api/ideas/signal-engine'), 300_000),
     cap: useSessionRead(SYSTEM_KEYS.alertCap, () => orch(ALERT_CAP_PATH), 300_000),
     dayLoss: useSessionRead(SYSTEM_KEYS.dayLoss, () => orch(DAY_LOSS_PATH), 300_000),
+    switches: useSessionRead(SYSTEM_KEYS.switches, () => orch(SWITCHES_PATH), 60_000),   // T-2430: live option-bar switches
   };
 }

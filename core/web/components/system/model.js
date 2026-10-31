@@ -51,7 +51,8 @@ export function settingRow(row, index, group, gate = null) {
 export function controlRow(c) {
   return {key: `control-${c.id}`, label: displayWords(c.name), text: displayWords(c.value), lines: null, meaning: displayWords(c.affects),
     hover: c.change ? `Change: ${displayWords(c.change)}` : undefined, evidence: [], chip: null,
-    control: c.writable ? {id: c.id, choices: c.choices || [], selected: c.selected ?? '', input: c.input || null} : null};
+    control: c.writable ? {id: c.id, choices: c.choices || [], selected: c.selected ?? '', input: c.input || null,
+      switchName: c.switchName || null, labels: c.labels || null} : null};   // T-2430: a live switch and its choice words
 }
 
 export const CONTROLS_GROUP = 'Controls';
